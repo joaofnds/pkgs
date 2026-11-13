@@ -85,14 +85,17 @@ describe("BrokerProbe wiring", () => {
 		// the instanceId is unused for a competing subscription
 		const durable = durableFor(sub, "");
 		await broker.consume(sub, async () => {});
+		// a delete that beats the first pull surfaces only as heartbeats_missed, about 30 s later
+		await waitFor(
+			async () => (await jsm.consumers.info(STREAM, durable)).num_waiting > 0,
+		);
 
 		await jsm.consumers.delete(STREAM, durable);
 
 		await waitFor(() => probe.consumerStalledCalls.length > 0, {
-			timeout: 30000,
 			message: "a durable deleted server-side should surface via the probe",
 		});
-	}, 40000);
+	});
 
 	it("reports neither a stall nor a degradation on an intentional stop", async () => {
 		const broker = await start();
