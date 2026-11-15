@@ -17,13 +17,13 @@ import {
 	TimeoutError,
 } from "@nats-io/nats-core";
 import { NodeConnectionOptions } from "@nats-io/transport-node";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { EXPIRES_MS } from "../src/consume-options";
 import { NatsStreamsBroker } from "../src/index";
 import { durableFor, subjectFor } from "../src/subject";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { NATS_URL, NatsHarness } from "./support/nats-harness";
 
-const NATS_URL = "nats://localhost:4223";
 const RECONNECT_BUDGET: NodeConnectionOptions = {
 	maxReconnectAttempts: 2,
 	reconnectTimeWait: 200,
@@ -61,41 +61,7 @@ class Deliveries {
 	}
 }
 
-describe("connection loss", () => {
-	const open: NatsStreamsBroker[] = [];
-	let proxy: FaultProxy;
-	let probe: RecordingBrokerProbe;
-
-	beforeEach(async () => {
-		proxy = await FaultProxy.start(NATS_URL);
-		probe = new RecordingBrokerProbe();
-	});
-
-	afterEach(async () => {
-		try {
-			await Promise.all(open.splice(0).map((broker) => broker.close()));
-		} finally {
-			proxy.close();
-		}
-	});
-
-	async function start(
-		servers: string,
-		brokerProbe = probe,
-	): Promise<NatsStreamsBroker> {
-		return startWith({ servers, ...RECONNECT_BUDGET }, brokerProbe);
-	}
-
-	async function startWith(
-		nats: NodeConnectionOptions,
-		brokerProbe = probe,
-	): Promise<NatsStreamsBroker> {
-		const broker = new NatsStreamsBroker({ nats, ackWait: 2000 }, brokerProbe);
-		await broker.connect();
-		open.push(broker);
-		return broker;
-	}
-
+describe.concurrent("connection loss", () => {
 	async function consuming(
 		broker: NatsStreamsBroker,
 		sub: Subscription,
@@ -109,7 +75,7 @@ describe("connection loss", () => {
 		return deliveries;
 	}
 
-	function spendReconnectBudget(): void {
+	function spendReconnectBudget(proxy: FaultProxy): void {
 		proxy.refuseNew();
 		proxy.sever();
 	}
@@ -118,12 +84,15 @@ describe("connection loss", () => {
 		it(
 			"reports the consumer stalled through a long outage and resumes after it",
 			async () => {
-				const broker = await startWith({ servers: proxy.url });
+				await using harness = await NatsHarness.start();
+				const proxy = await harness.proxy();
+				const { probe } = harness;
+				const broker = await harness.startBroker({ servers: proxy.url });
 				const sub = subscription(uniqueTopic(), "outage");
 				const deliveries = await consuming(broker, sub);
 				const cutAt = Date.now();
 
-				spendReconnectBudget();
+				spendReconnectBudget(proxy);
 				await waitFor(() => probe.consumerStalledCalls.length > 0, {
 					timeout: OUTAGE_STALL_TIMEOUT_MS,
 					message: "an outage past the stall bound should be reported",
@@ -170,8 +139,11 @@ describe("connection loss", () => {
 				});
 			}
 
-			async function cut(): Promise<number> {
-				spendReconnectBudget();
+			async function cut(
+				proxy: FaultProxy,
+				probe: RecordingBrokerProbe,
+			): Promise<number> {
+				spendReconnectBudget(proxy);
 				await waitFor(() => probe.disconnectedCount > 0, {
 					message: "the client should notice the cut before the emit",
 				});
@@ -185,14 +157,16 @@ describe("connection loss", () => {
 			}
 
 			it("rejects an emit after the stated bound", async () => {
+				await using harness = await NatsHarness.start();
+				const proxy = await harness.proxy();
 				const topic = uniqueTopic();
 				const dispatches = new FakeProbe();
 				const flume = flumeOn(
-					await startWith({ servers: proxy.url }),
+					await harness.startBroker({ servers: proxy.url }),
 					dispatches,
 				);
 				await flume.emit(topic, "before");
-				const emittedAt = await cut();
+				const emittedAt = await cut(proxy, harness.probe);
 
 				await expect(flume.emit(topic, "during")).rejects.toBeInstanceOf(
 					TimeoutError,
@@ -205,11 +179,13 @@ describe("connection loss", () => {
 			});
 
 			it("rejects a broker's first emit after the same bound", async () => {
+				await using harness = await NatsHarness.start();
+				const proxy = await harness.proxy();
 				const flume = flumeOn(
-					await startWith({ servers: proxy.url }),
+					await harness.startBroker({ servers: proxy.url }),
 					new FakeProbe(),
 				);
-				const emittedAt = await cut();
+				const emittedAt = await cut(proxy, harness.probe);
 
 				await expect(flume.emit(uniqueTopic(), "first")).rejects.toBeInstanceOf(
 					TimeoutError,
@@ -222,11 +198,17 @@ describe("connection loss", () => {
 
 	describe("when the reconnect budget runs out", () => {
 		it("reports the consumer stopped with the close cause", async () => {
-			const broker = await start(proxy.url);
+			await using harness = await NatsHarness.start();
+			const proxy = await harness.proxy();
+			const { probe } = harness;
+			const broker = await harness.startBroker({
+				servers: proxy.url,
+				...RECONNECT_BUDGET,
+			});
 			const sub = subscription(uniqueTopic(), "n2");
 			await consuming(broker, sub);
 
-			spendReconnectBudget();
+			spendReconnectBudget(proxy);
 
 			await waitFor(() => probe.consumerStoppedCalls.length > 0, {
 				timeout: 10_000,
@@ -242,10 +224,16 @@ describe("connection loss", () => {
 		});
 
 		it("rejects a later emit at once with the connection-closed error", async () => {
-			const broker = await start(proxy.url);
+			await using harness = await NatsHarness.start();
+			const proxy = await harness.proxy();
+			const { probe } = harness;
+			const broker = await harness.startBroker({
+				servers: proxy.url,
+				...RECONNECT_BUDGET,
+			});
 			const sub = subscription(uniqueTopic(), "closed");
 			await consuming(broker, sub);
-			spendReconnectBudget();
+			spendReconnectBudget(proxy);
 			await waitFor(() => probe.consumerStoppedCalls.length > 0, {
 				timeout: 10_000,
 				message: "the budget should run out and close the connection",
@@ -260,13 +248,22 @@ describe("connection loss", () => {
 		});
 
 		it("leaves a broker connected straight to the server delivering", async () => {
-			const cut = await start(proxy.url);
+			await using harness = await NatsHarness.start();
+			const proxy = await harness.proxy();
+			const { probe } = harness;
+			const cut = await harness.startBroker({
+				servers: proxy.url,
+				...RECONNECT_BUDGET,
+			});
 			await consuming(cut, subscription(uniqueTopic(), "cut"));
 			const directProbe = new RecordingBrokerProbe();
-			const direct = await start(NATS_URL, directProbe);
+			const direct = await harness.startBroker(
+				{ servers: NATS_URL, ...RECONNECT_BUDGET },
+				directProbe,
+			);
 			const sub = subscription(uniqueTopic(), "direct");
 			const deliveries = await consuming(direct, sub);
-			spendReconnectBudget();
+			spendReconnectBudget(proxy);
 			await waitFor(() => probe.consumerStoppedCalls.length > 0, {
 				timeout: 10_000,
 				message: "the cut broker should spend its reconnect budget",

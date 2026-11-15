@@ -6,24 +6,14 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
-import { FaultProxy } from "@joaofnds/flume-test-support";
-import {
-	JetStreamApiCodes,
-	JetStreamClient,
-	JetStreamManager,
-	jetstream,
-	jetstreamManager,
-} from "@nats-io/jetstream";
-import { NatsConnection } from "@nats-io/nats-core";
-import { connect } from "@nats-io/transport-node";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { JetStreamApiCodes } from "@nats-io/jetstream";
+import { describe, expect, it } from "vitest";
 import { EXPIRES_MS, IDLE_HEARTBEAT_MS } from "../src/consume-options";
 import { NatsStreamsBroker } from "../src/index";
 import { ensureStream } from "../src/jetstream-topology";
 import { durableFor, STREAM, subjectFor } from "../src/subject";
-import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { NatsHarness } from "./support/nats-harness";
 
-const NATS_URL = "nats://localhost:4223";
 // the running consume() re-reads its durable only after it has missed two
 // heartbeats, then waits out its pending pull before pulling again
 const RESUME_TIMEOUT_MS = 2 * IDLE_HEARTBEAT_MS + EXPIRES_MS;
@@ -39,40 +29,9 @@ const LOSS_REASONS = [
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-describe(NatsStreamsBroker, () => {
-	const open: NatsStreamsBroker[] = [];
-	let admin: NatsConnection;
-	let jsm: JetStreamManager;
-	let js: JetStreamClient;
-	let probe: RecordingBrokerProbe;
-
-	beforeEach(async () => {
-		admin = await connect({ servers: NATS_URL });
-		jsm = await jetstreamManager(admin);
-		js = jetstream(admin);
-		probe = new RecordingBrokerProbe();
-	});
-
-	afterEach(async () => {
-		try {
-			await Promise.all(open.splice(0).map((broker) => broker.close()));
-		} finally {
-			await admin.close();
-		}
-	});
-
-	async function start(servers = NATS_URL): Promise<NatsStreamsBroker> {
-		const broker = new NatsStreamsBroker(
-			{ nats: { servers }, ackWait: 2000 },
-			probe,
-		);
-		await broker.connect();
-		open.push(broker);
-		return broker;
-	}
-
-	async function streamExists(): Promise<boolean> {
-		return jsm.streams.info(STREAM).then(
+describe.concurrent(NatsStreamsBroker, () => {
+	async function streamExists(harness: NatsHarness): Promise<boolean> {
+		return harness.jsm.streams.info(STREAM).then(
 			() => true,
 			() => false,
 		);
@@ -105,7 +64,9 @@ describe(NatsStreamsBroker, () => {
 		it(
 			"recreates the stream from the consumers and resumes every one",
 			async () => {
-				const broker = await start();
+				await using harness = await NatsHarness.start("stream-loss-consumers");
+				const { jsm, js, probe } = harness;
+				const broker = await harness.startBroker();
 				const consumers = [
 					await consuming(broker, "first"),
 					await consuming(broker, "second"),
@@ -113,12 +74,14 @@ describe(NatsStreamsBroker, () => {
 
 				await jsm.streams.delete(STREAM);
 
-				await waitFor(streamExists, {
+				await waitFor(() => streamExists(harness), {
 					message: "the consumers should recreate the stream",
 				});
-				for (const { topic } of consumers) {
-					await js.publish(subjectFor(topic.name), encode("after"));
-				}
+				await Promise.all(
+					consumers.map(({ topic }) =>
+						js.publish(subjectFor(topic.name), encode("after")),
+					),
+				);
 				await waitFor(
 					() => consumers.every(({ received }) => received.includes("after")),
 					{
@@ -142,20 +105,13 @@ describe(NatsStreamsBroker, () => {
 		);
 
 		describe("by another client that recreates it during an outage", () => {
-			let proxy: FaultProxy;
-
-			beforeEach(async () => {
-				proxy = await FaultProxy.start(NATS_URL);
-			});
-
-			afterEach(() => {
-				proxy.close();
-			});
-
 			it(
 				"delivers what the recreated stream received before the consumer came back",
 				async () => {
-					const broker = await start(proxy.url);
+					await using harness = await NatsHarness.start("stream-loss-outage");
+					const { jsm, js, probe } = harness;
+					const proxy = await harness.proxy();
+					const broker = await harness.startBroker({ servers: proxy.url });
 					const { topic, received } = await consuming(broker, "returning");
 					proxy.refuseNew();
 					proxy.sever();
@@ -176,7 +132,9 @@ describe(NatsStreamsBroker, () => {
 		});
 
 		it("recreates the stream from a publish", async () => {
-			const broker = await start();
+			await using harness = await NatsHarness.start("stream-loss-publish");
+			const { jsm } = harness;
+			const broker = await harness.startBroker();
 			const topic = new Topic(uniqueTopic());
 			await broker.publish(topic, encode("before"));
 			await jsm.streams.delete(STREAM);
@@ -191,7 +149,9 @@ describe(NatsStreamsBroker, () => {
 		it(
 			"leaves it deleted while the stream survives",
 			async () => {
-				const broker = await start();
+				await using harness = await NatsHarness.start("stream-loss-durable");
+				const { jsm, probe } = harness;
+				const broker = await harness.startBroker();
 				const { durable } = await consuming(broker, "orphaned");
 
 				await jsm.consumers.delete(STREAM, durable);
