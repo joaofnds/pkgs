@@ -118,6 +118,17 @@ describe(FaultProxy, () => {
 		expect(new URL(proxy.url).protocol).toBe("echo:");
 	});
 
+	it("closes live connections when its scope ends", async () => {
+		const client = await connect();
+		await client.echo("ping");
+
+		{
+			using _scope = proxy;
+		}
+
+		await expect(client.closed).resolves.toBeUndefined();
+	});
+
 	describe("stallOn", () => {
 		it("holds client traffic carrying the pattern until resume, whatever its case", async () => {
 			const client = await connect();

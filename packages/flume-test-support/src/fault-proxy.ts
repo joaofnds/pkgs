@@ -5,7 +5,7 @@ interface Pair {
 	readonly upstream: net.Socket;
 }
 
-export class FaultProxy {
+export class FaultProxy implements Disposable {
 	private readonly server: net.Server;
 	private readonly pairs = new Set<Pair>();
 	private readonly buffered: Array<() => void> = [];
@@ -87,6 +87,10 @@ export class FaultProxy {
 		this.buffered.length = 0;
 		this.sever();
 		this.server.close();
+	}
+
+	[Symbol.dispose](): void {
+		this.close();
 	}
 
 	private connect(client: net.Socket): void {

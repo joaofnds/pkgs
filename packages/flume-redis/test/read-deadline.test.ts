@@ -9,7 +9,7 @@ import {
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { isReadDeadlineError } from "../src/errors";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
@@ -41,24 +41,7 @@ class Deliveries {
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-describe("read deadline", () => {
-	let probe: RecordingBrokerProbe;
-	let proxy: FaultProxy;
-
-	beforeEach(async () => {
-		probe = new RecordingBrokerProbe();
-		proxy = await FaultProxy.start(REDIS_URL);
-	});
-
-	afterEach(() => {
-		proxy.resume();
-		proxy.close();
-	});
-
-	async function start(): Promise<BrokerHarness> {
-		return BrokerHarness.start({ redis: { url: proxy.url } }, probe);
-	}
-
+describe.concurrent("read deadline", () => {
 	async function publish(harness: BrokerHarness, topic: string): Promise<void> {
 		await harness.maint.xAdd(topic, "*", { payload: Buffer.from(encode("m")) });
 	}
@@ -66,7 +49,12 @@ describe("read deadline", () => {
 	it(
 		"replaces the read client and keeps delivering when a read never answers",
 		async () => {
-			await using harness = await start();
+			using proxy = await FaultProxy.start(REDIS_URL);
+			const probe = new RecordingBrokerProbe();
+			await using harness = await BrokerHarness.start(
+				{ redis: { url: proxy.url } },
+				probe,
+			);
 			const topic = uniqueTopic();
 			const deliveries = new Deliveries();
 			await harness.broker.consume(
@@ -103,7 +91,12 @@ describe("read deadline", () => {
 	it(
 		"reports a stalled reclaim turn, never a reclaim failure",
 		async () => {
-			await using harness = await start();
+			using proxy = await FaultProxy.start(REDIS_URL);
+			const probe = new RecordingBrokerProbe();
+			await using harness = await BrokerHarness.start(
+				{ redis: { url: proxy.url } },
+				probe,
+			);
 			const topic = uniqueTopic();
 			const deliveries = new Deliveries();
 			proxy.stallOn("XAUTOCLAIM");
@@ -137,7 +130,12 @@ describe("read deadline", () => {
 	it(
 		"reports a stalled delivery-count batch, never a reclaim failure",
 		async () => {
-			await using harness = await start();
+			using proxy = await FaultProxy.start(REDIS_URL);
+			const probe = new RecordingBrokerProbe();
+			await using harness = await BrokerHarness.start(
+				{ redis: { url: proxy.url } },
+				probe,
+			);
 			const topic = uniqueTopic();
 			const deliveries = new Deliveries();
 			// nack() is a no-op that issues no command, so the entry stays in the PEL
@@ -180,6 +178,7 @@ describe("read deadline", () => {
 	it(
 		"does not fire on a handler batch that outlives the deadline",
 		async () => {
+			const probe = new RecordingBrokerProbe();
 			const clientName = `flume-slow-${Date.now()}`;
 			await using harness = await BrokerHarness.start(
 				{
