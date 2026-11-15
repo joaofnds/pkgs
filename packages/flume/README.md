@@ -95,13 +95,25 @@ await flume.start();
 await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
 
 // on shutdown
-await flume.stop();
-await broker.close();
+try {
+  await flume.stop();
+} finally {
+  await broker.close();
+}
 ```
 
 `Flume` does not own the broker connection — construct and `connect()` the broker
 yourself, then hand it in. That keeps the lifecycle explicit and lets a producer and a
 consumer share construction code while connecting independently.
+
+`flume.stop()` stops every consumer at once and settles when all of them have, so one that
+fails or hangs does not keep the others running, although a stop that never settles keeps
+`flume.stop()` from settling too. If any fail, it rejects with a `WorkerStopFailedError`, an
+`AggregateError` whose `errors` hold one `ConsumerStopFailedError` per failure, in subscription
+order. Each names its `topic` and its `subscription`, the `{namespace}:{name}` the broker
+sees, and carries the broker's error as its
+`cause`. Close the broker in a `finally`, as above, so a failed stop still closes the
+connection.
 
 ## Concepts
 

@@ -29,8 +29,11 @@ await flume.start();
 await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
 
 // on shutdown
-await flume.stop();
-await broker.close();
+try {
+  await flume.stop();
+} finally {
+  await broker.close();
+}
 ```
 
 `Flume` does not own the broker connection — construct and `connect()` the broker

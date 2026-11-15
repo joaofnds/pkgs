@@ -3,6 +3,8 @@ import { DeadLetter } from "../domain/dead-letter";
 import {
 	type Bytes,
 	type Codec,
+	type Consumer,
+	type DeliveredMessage,
 	DeliveryMode,
 	Dispatcher,
 	DuplicateSubscriptionError,
@@ -11,10 +13,12 @@ import {
 	JsonCodec,
 	type Probe,
 	RetryPolicy,
+	type RunningConsumer,
 	Subscription,
 	Topic,
 	Worker,
 	WorkerAlreadyStartedError,
+	WorkerStopFailedError,
 } from "../index";
 import { OrderProbe } from "../test-support/order-probe";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
@@ -42,8 +46,11 @@ describe(Worker, () => {
 		handler = new RecordingHandler();
 	});
 
-	function worker(withProbe: Probe = probe): Worker {
-		return new Worker(broker, broker, codec, clock, withProbe);
+	function worker(
+		withProbe: Probe = probe,
+		withConsumer: Consumer = broker,
+	): Worker {
+		return new Worker(withConsumer, broker, codec, clock, withProbe);
 	}
 
 	function subscription(
@@ -504,4 +511,93 @@ describe(Worker, () => {
 			broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
 		).rejects.toThrow();
 	});
+
+	describe("when consumers fail to stop", () => {
+		const first = new Error("first stop failed");
+		const third = new Error("third stop failed");
+		const failing = (error: Error) => async () => {
+			throw error;
+		};
+		const stopFailure = (subscription: string, cause: Error) => ({
+			name: "ConsumerStopFailedError",
+			topic: topic.name,
+			subscription,
+			cause,
+		});
+
+		it("still stops every other consumer and rejects with every cause", async () => {
+			const subs = ["first", "second", "third"].map((name) =>
+				subscription({ name }),
+			);
+			const consumer = new StopOverridingConsumer(
+				broker,
+				new Map([
+					["first", failing(first)],
+					["third", failing(third)],
+				]),
+			);
+			const w = worker(probe, consumer);
+			for (const sub of subs) w.register(sub);
+			await w.start();
+
+			const stopping = w.stop();
+
+			await expect(stopping).rejects.toThrow(WorkerStopFailedError);
+			await expect(stopping).rejects.toMatchObject({
+				errors: [stopFailure("first", first), stopFailure("third", third)],
+			});
+			await expect(
+				broker.deliverFresh(subs[1], { id: "1", body: envelopeBytes({}) }),
+			).rejects.toThrow("is stopped");
+		});
+
+		it("rejects when a single consumer fails to stop", async () => {
+			const consumer = new StopOverridingConsumer(
+				broker,
+				new Map([["first", failing(first)]]),
+			);
+			const w = worker(probe, consumer);
+			w.register(subscription({ name: "first" }));
+			await w.start();
+
+			await expect(w.stop()).rejects.toMatchObject({
+				errors: [stopFailure("first", first)],
+			});
+		});
+
+		it("stops the other consumers while one stop never settles", async () => {
+			const subs = ["first", "second"].map((name) => subscription({ name }));
+			const consumer = new StopOverridingConsumer(
+				broker,
+				new Map([["first", () => new Promise<void>(() => {})]]),
+			);
+			const w = worker(probe, consumer);
+			for (const sub of subs) w.register(sub);
+			await w.start();
+
+			void w.stop();
+
+			await expect(
+				broker.deliverFresh(subs[1], { id: "1", body: envelopeBytes({}) }),
+			).rejects.toThrow("is stopped");
+		});
+	});
 });
+
+class StopOverridingConsumer implements Consumer {
+	constructor(
+		private readonly inner: Consumer,
+		private readonly stops: ReadonlyMap<string, () => Promise<void>>,
+	) {}
+
+	async consume(
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<RunningConsumer> {
+		const running = await this.inner.consume(sub, deliver);
+		const stop = this.stops.get(sub.name);
+		if (!stop) return running;
+
+		return { stop };
+	}
+}

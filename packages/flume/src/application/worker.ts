@@ -8,15 +8,20 @@ import { Consumer, DeliveredMessage, RunningConsumer } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { Publisher } from "../ports/publisher";
+import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
 import { Envelope } from "./envelope";
 import { GuardedProbe } from "./guarded-probe";
 import { WorkerAlreadyStartedError } from "./worker-already-started-error";
+import { WorkerStopFailedError } from "./worker-stop-failed-error";
 
 export class Worker {
 	private readonly probe: Probe;
 	private readonly subscriptions = new Map<string, Subscription>();
-	private readonly running: RunningConsumer[] = [];
+	private readonly running: {
+		readonly sub: Subscription;
+		readonly consumer: RunningConsumer;
+	}[] = [];
 	private started = false;
 
 	constructor(
@@ -45,17 +50,31 @@ export class Worker {
 		}
 		this.started = true;
 		for (const sub of this.subscriptions.values()) {
-			const running = await this.consumer.consume(sub, (msg) =>
+			const consumer = await this.consumer.consume(sub, (msg) =>
 				this.process(sub, msg),
 			);
-			this.running.push(running);
+			this.running.push({ sub, consumer });
 		}
 	}
 
 	async stop(): Promise<void> {
-		const running = this.running.splice(0);
-		for (const consumer of running) {
-			await consumer.stop();
+		const results = await Promise.allSettled(
+			this.running.splice(0).map(({ sub, consumer }) =>
+				consumer.stop().catch((cause: unknown) => {
+					throw new ConsumerStopFailedError({
+						topic: sub.topic.name,
+						subscription: sub.name,
+						cause,
+					});
+				}),
+			),
+		);
+		const failures = results.flatMap((result) =>
+			result.status === "rejected" ? [result.reason] : [],
+		);
+
+		if (failures.length > 0) {
+			throw new WorkerStopFailedError(failures);
 		}
 	}
 

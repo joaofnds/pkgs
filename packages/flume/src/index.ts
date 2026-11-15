@@ -1,3 +1,4 @@
+export * from "./application/consumer-stop-failed-error";
 export * from "./application/dispatcher";
 export * from "./application/duplicate-subscription-error";
 export * from "./application/envelope";
@@ -8,6 +9,7 @@ export * from "./application/truncated-envelope-error";
 export * from "./application/unsupported-envelope-version-error";
 export * from "./application/worker";
 export * from "./application/worker-already-started-error";
+export * from "./application/worker-stop-failed-error";
 export * from "./clock/system-clock";
 export * from "./codec/json-codec";
 export * from "./domain/dead-letter";

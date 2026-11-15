@@ -28,8 +28,11 @@ flume.on("order.placed", "charge-card", {
 await flume.start();
 await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
 
-await flume.stop();
-await broker.close();
+try {
+  await flume.stop();
+} finally {
+  await broker.close();
+}
 ```
 
 ## Install
