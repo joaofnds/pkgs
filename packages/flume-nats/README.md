@@ -84,6 +84,24 @@ the client's connection-closed error instead. The core probe reports either thro
 `dispatchFailed`. A rejected emit can still have been stored, because the client may send the
 buffered publish once it reconnects, so emitting it again can deliver the event twice.
 
+## Stream loss
+
+If the `flume` stream is deleted while the broker runs, the adapter recreates it with its
+default settings, so to recreate the stream with settings of your own, stop every broker
+first. A `publish()` that finds no stream recreates it and publishes once more. Each running
+consumer reports `consumerStalled` with a reason naming the missing durable or stream,
+recreates the stream if no other client has, recreates its durable, and resumes within about a
+minute. A consumer that was cut off when the stream went resumes within about a minute and a
+half of its reconnect. The messages the deleted stream held are gone. Every message in the
+recreated stream arrived after the loss, so a durable the consumer recreates starts from the
+stream's first message, even for a subscription that starts from new messages only. A durable
+that `consume()` creates on a broker started after the loss still starts at the subscription's
+own position, so it skips what the recreated stream already holds.
+
+If only a durable is deleted and its stream survives, the consumer keeps reporting the stall
+and nothing is recreated, because a new durable cannot take up the deleted one's position. It
+would either skip the stream's backlog or deliver all of it again.
+
 ## Performance
 
 The adapter dispatches up to `concurrency` deliveries at a time (default 10; 1 means

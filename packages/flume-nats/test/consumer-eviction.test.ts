@@ -16,7 +16,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { consumeOptionsFor } from "../src/consume-options";
 import { ConsumerDrain } from "../src/consumer-drain";
 import { ConsumerRegistry } from "../src/consumer-registry";
-import { ensureConsumer, ensureStream } from "../src/jetstream-topology";
+import {
+	deliverPolicyFor,
+	ensureConsumer,
+	ensureStream,
+} from "../src/jetstream-topology";
 import { NoopBrokerProbe } from "../src/noop-broker-probe";
 import { durableFor, STREAM } from "../src/subject";
 
@@ -45,7 +49,7 @@ describe("ConsumerRegistry against a live JetStream consumer", () => {
 		sub = subscription(uniqueTopic());
 		// the instanceId is unused for a competing subscription
 		durable = durableFor(sub, "");
-		await ensureConsumer(jsm, durable, sub, 2000);
+		await ensureConsumer(jsm, durable, sub, 2000, deliverPolicyFor(sub));
 	});
 
 	afterEach(async () => {

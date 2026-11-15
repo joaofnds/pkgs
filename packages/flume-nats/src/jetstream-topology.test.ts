@@ -15,21 +15,29 @@ import {
 } from "@nats-io/jetstream";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+	deliverPolicyFor,
 	ensureConsumer,
 	ensureStream,
 	JetStreamAdmin,
 } from "./jetstream-topology";
 import { STREAM, STREAM_SUBJECTS, subjectFor } from "./subject";
 
-function subscription(topic: string): Subscription {
+function subscription(
+	topic: string,
+	startFrom: "new" | "beginning" = "new",
+): Subscription {
 	return new Subscription({
 		topic: new Topic(topic),
 		name: "workers",
 		handler: { async handle() {} },
 		retry: new RetryPolicy({ maxAttempts: 3 }),
 		delivery: DeliveryMode.Competing,
+		startFrom,
 	});
 }
+
+const EXISTING_CREATED = "2026-11-14T03:00:00.000000000Z";
+const ADDED_CREATED = "2026-11-14T03:05:00.000000000Z";
 
 type StreamAddConfig = Partial<StreamConfig> & { name: string };
 
@@ -41,13 +49,13 @@ class FakeJetStreamAdmin implements JetStreamAdmin {
 	private consumerInfoError?: unknown;
 
 	readonly streams = {
-		info: async (): Promise<unknown> => {
+		info: async (): Promise<{ created: string }> => {
 			if (this.streamInfoError) throw this.streamInfoError;
-			return {};
+			return { created: EXISTING_CREATED };
 		},
-		add: async (cfg: StreamAddConfig): Promise<unknown> => {
+		add: async (cfg: StreamAddConfig): Promise<{ created: string }> => {
 			this.addedStreams.push(cfg);
-			return {};
+			return { created: ADDED_CREATED };
 		},
 	};
 
@@ -90,8 +98,9 @@ describe(ensureStream, () => {
 			}),
 		);
 
-		await ensureStream(admin);
+		const created = await ensureStream(admin);
 
+		expect(created).toBe(ADDED_CREATED);
 		expect(admin.addedStreams).toEqual([
 			{
 				name: STREAM,
@@ -99,6 +108,13 @@ describe(ensureStream, () => {
 				retention: RetentionPolicy.Limits,
 			},
 		]);
+	});
+
+	it("resolves with an existing stream's creation time and adds none", async () => {
+		const created = await ensureStream(admin);
+
+		expect(created).toBe(EXISTING_CREATED);
+		expect(admin.addedStreams).toEqual([]);
 	});
 
 	describe("when the lookup fails for any other reason", () => {
@@ -120,7 +136,7 @@ describe(ensureConsumer, () => {
 		admin = new FakeJetStreamAdmin();
 	});
 
-	it("creates the consumer when the lookup reports it missing", async () => {
+	it("creates the consumer at the given deliver policy when the lookup reports it missing", async () => {
 		admin.failConsumerInfo(
 			new JetStreamApiError({
 				code: 404,
@@ -134,6 +150,7 @@ describe(ensureConsumer, () => {
 			"orders__workers",
 			subscription("orders"),
 			5000,
+			DeliverPolicy.All,
 		);
 
 		expect(admin.addedConsumers).toEqual([
@@ -141,7 +158,7 @@ describe(ensureConsumer, () => {
 				durable_name: "orders__workers",
 				filter_subject: subjectFor("orders"),
 				ack_policy: AckPolicy.Explicit,
-				deliver_policy: DeliverPolicy.New,
+				deliver_policy: DeliverPolicy.All,
 				ack_wait: 5_000_000_000,
 				max_deliver: -1,
 			},
@@ -154,6 +171,7 @@ describe(ensureConsumer, () => {
 			"orders__workers",
 			subscription("orders"),
 			5000,
+			DeliverPolicy.New,
 		);
 
 		expect(admin.addedConsumers).toEqual([]);
@@ -165,10 +183,30 @@ describe(ensureConsumer, () => {
 			admin.failConsumerInfo(failure);
 
 			await expect(
-				ensureConsumer(admin, "orders__workers", subscription("orders"), 5000),
+				ensureConsumer(
+					admin,
+					"orders__workers",
+					subscription("orders"),
+					5000,
+					DeliverPolicy.New,
+				),
 			).rejects.toBe(failure);
 
 			expect(admin.addedConsumers).toEqual([]);
 		});
+	});
+});
+
+describe(deliverPolicyFor, () => {
+	it("starts a subscription from the beginning at the first message", () => {
+		expect(deliverPolicyFor(subscription("orders", "beginning"))).toBe(
+			DeliverPolicy.All,
+		);
+	});
+
+	it("starts a new subscription at the next message", () => {
+		expect(deliverPolicyFor(subscription("orders", "new"))).toBe(
+			DeliverPolicy.New,
+		);
 	});
 });

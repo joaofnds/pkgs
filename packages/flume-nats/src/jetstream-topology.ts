@@ -10,10 +10,14 @@ import {
 } from "@nats-io/jetstream";
 import { STREAM, STREAM_SUBJECTS, subjectFor } from "./subject";
 
+interface CreatedStream {
+	readonly created: string;
+}
+
 export interface JetStreamAdmin {
 	streams: {
-		info(stream: string): Promise<unknown>;
-		add(cfg: Partial<StreamConfig> & { name: string }): Promise<unknown>;
+		info(stream: string): Promise<CreatedStream>;
+		add(cfg: Partial<StreamConfig> & { name: string }): Promise<CreatedStream>;
 	};
 	consumers: {
 		info(stream: string, consumer: string): Promise<unknown>;
@@ -25,18 +29,26 @@ function hasApiCode(error: unknown, code: number): boolean {
 	return error instanceof JetStreamApiError && error.code === code;
 }
 
-export async function ensureStream(admin: JetStreamAdmin): Promise<void> {
+// resolves with the stream's creation time, which a deleted and recreated
+// stream changes
+export async function ensureStream(admin: JetStreamAdmin): Promise<string> {
 	try {
-		await admin.streams.info(STREAM);
+		const info = await admin.streams.info(STREAM);
+		return info.created;
 	} catch (error) {
 		if (!hasApiCode(error, JetStreamApiCodes.StreamNotFound)) throw error;
 
-		await admin.streams.add({
+		const info = await admin.streams.add({
 			name: STREAM,
 			subjects: STREAM_SUBJECTS,
 			retention: RetentionPolicy.Limits,
 		});
+		return info.created;
 	}
+}
+
+export function deliverPolicyFor(sub: Subscription): DeliverPolicy {
+	return sub.startFrom === "beginning" ? DeliverPolicy.All : DeliverPolicy.New;
 }
 
 export async function ensureConsumer(
@@ -44,6 +56,7 @@ export async function ensureConsumer(
 	durable: string,
 	sub: Subscription,
 	ackWaitMs: number,
+	deliverPolicy: DeliverPolicy,
 ): Promise<void> {
 	try {
 		await admin.consumers.info(STREAM, durable);
@@ -56,8 +69,7 @@ export async function ensureConsumer(
 		durable_name: durable,
 		filter_subject: subjectFor(sub.topic.name),
 		ack_policy: AckPolicy.Explicit,
-		deliver_policy:
-			sub.startFrom === "beginning" ? DeliverPolicy.All : DeliverPolicy.New,
+		deliver_policy: deliverPolicy,
 		ack_wait: ackWaitMs * 1_000_000,
 		max_deliver: -1,
 	});
