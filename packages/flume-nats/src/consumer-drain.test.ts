@@ -3,12 +3,16 @@ import { JsMsg } from "@nats-io/jetstream";
 import { ClosedConnectionError } from "@nats-io/nats-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsumerDrain } from "./consumer-drain";
+import { ConsumerEndedError } from "./consumer-ended-error";
 import { subjectFor } from "./subject";
+import { FakeConnection } from "./test-support/fake-connection";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 
 const TOPIC = new Topic("orders");
 const DURABLE = "orders__workers";
 const CONCURRENCY = 10;
+const STOP_REQUESTED = () => true;
+const NO_STOP_REQUESTED = () => false;
 
 function message(seq: number): JsMsg {
 	return {
@@ -34,45 +38,51 @@ async function* sourceFailingWith(
 
 describe(ConsumerDrain, () => {
 	let probe: RecordingBrokerProbe;
+	let connection: FakeConnection;
 
 	beforeEach(() => {
 		probe = new RecordingBrokerProbe();
+		connection = new FakeConnection();
 	});
 
 	it("delivers every message from the source in order", async () => {
 		const delivered: string[] = [];
 
-		await new ConsumerDrain(probe, CONCURRENCY).drain(
-			sourceOf(message(1), message(2)),
-			TOPIC,
-			DURABLE,
-			async (msg) => {
-				delivered.push(msg.id);
-			},
-		);
+		await new ConsumerDrain(
+			probe,
+			CONCURRENCY,
+			connection,
+			STOP_REQUESTED,
+		).drain(sourceOf(message(1), message(2)), TOPIC, DURABLE, async (msg) => {
+			delivered.push(msg.id);
+		});
 
 		expect(delivered).toEqual(["1", "2"]);
 		expect(probe.deliveryFailures).toEqual([]);
 	});
 
 	it("reports every failed delivery and keeps draining", async () => {
-		await new ConsumerDrain(probe, CONCURRENCY).drain(
-			sourceOf(message(1), message(2)),
-			TOPIC,
-			DURABLE,
-			async () => {
-				throw new Error("deliver boom");
-			},
-		);
+		await new ConsumerDrain(
+			probe,
+			CONCURRENCY,
+			connection,
+			STOP_REQUESTED,
+		).drain(sourceOf(message(1), message(2)), TOPIC, DURABLE, async () => {
+			throw new Error("deliver boom");
+		});
 
 		expect(probe.deliveryFailures).toHaveLength(2);
-		expect(probe.consumerStoppedCalls).toEqual([]);
 	});
 
 	it("reports a source failure as a consumer stop", async () => {
 		const failure = new Error("permission violation");
 
-		await new ConsumerDrain(probe, CONCURRENCY).drain(
+		await new ConsumerDrain(
+			probe,
+			CONCURRENCY,
+			connection,
+			NO_STOP_REQUESTED,
+		).drain(
 			sourceFailingWith(failure, message(1)),
 			TOPIC,
 			DURABLE,
@@ -84,48 +94,22 @@ describe(ConsumerDrain, () => {
 		]);
 	});
 
-	it("reports no consumer stop when the source ends cleanly", async () => {
-		await new ConsumerDrain(probe, CONCURRENCY).drain(
-			sourceOf(message(1)),
-			TOPIC,
-			DURABLE,
-			async () => {},
-		);
-
-		expect(probe.consumerStoppedCalls).toEqual([]);
-	});
-
-	it("reports no consumer stop when the connection closes", async () => {
-		await new ConsumerDrain(probe, CONCURRENCY).drain(
-			sourceFailingWith(new ClosedConnectionError(), message(1)),
-			TOPIC,
-			DURABLE,
-			async () => {},
-		);
-
-		expect(probe.consumerStoppedCalls).toEqual([]);
-	});
-
-	it("pins the error name an expected shutdown carries", () => {
-		expect(new ClosedConnectionError().name).toBe("ClosedConnectionError");
-	});
-
 	it("dispatches one delivery at a time at concurrency 1", async () => {
 		const resolvers: Array<() => void> = [];
 		let inFlight = 0;
 		let maxInFlight = 0;
 
-		const drainDone = new ConsumerDrain(probe, 1).drain(
-			sourceOf(message(1), message(2)),
-			TOPIC,
-			DURABLE,
-			async () => {
-				inFlight += 1;
-				maxInFlight = Math.max(maxInFlight, inFlight);
-				await new Promise<void>((resolve) => resolvers.push(resolve));
-				inFlight -= 1;
-			},
-		);
+		const drainDone = new ConsumerDrain(
+			probe,
+			1,
+			connection,
+			STOP_REQUESTED,
+		).drain(sourceOf(message(1), message(2)), TOPIC, DURABLE, async () => {
+			inFlight += 1;
+			maxInFlight = Math.max(maxInFlight, inFlight);
+			await new Promise<void>((resolve) => resolvers.push(resolve));
+			inFlight -= 1;
+		});
 
 		await vi.waitFor(() => expect(resolvers).toHaveLength(1));
 		resolvers[0]();
@@ -134,5 +118,159 @@ describe(ConsumerDrain, () => {
 		await drainDone;
 
 		expect(maxInFlight).toBe(1);
+	});
+
+	describe("when a stop was requested", () => {
+		it("reports no consumer stop when the source ends cleanly", async () => {
+			await new ConsumerDrain(
+				probe,
+				CONCURRENCY,
+				connection,
+				STOP_REQUESTED,
+			).drain(sourceOf(message(1)), TOPIC, DURABLE, async () => {});
+
+			expect(probe.consumerStoppedCalls).toEqual([]);
+		});
+
+		it("reports no consumer stop when the connection closes with work in flight", async () => {
+			await new ConsumerDrain(
+				probe,
+				CONCURRENCY,
+				connection,
+				STOP_REQUESTED,
+			).drain(
+				sourceFailingWith(new ClosedConnectionError(), message(1)),
+				TOPIC,
+				DURABLE,
+				async () => {},
+			);
+
+			expect(probe.consumerStoppedCalls).toEqual([]);
+		});
+	});
+
+	describe("when no stop was requested", () => {
+		it("reports the connection's close cause when the source ends cleanly", async () => {
+			const cause = new Error("connection refused");
+			connection.closeWith(cause);
+
+			await new ConsumerDrain(
+				probe,
+				CONCURRENCY,
+				connection,
+				NO_STOP_REQUESTED,
+			).drain(sourceOf(message(1)), TOPIC, DURABLE, async () => {});
+
+			expect(probe.consumerStoppedCalls).toEqual([
+				{ subject: subjectFor(TOPIC.name), durable: DURABLE, error: cause },
+			]);
+		});
+
+		it("reports the connection's close cause when the source throws a closed-connection error", async () => {
+			const cause = new Error("connection refused");
+			connection.closeWith(cause);
+
+			await new ConsumerDrain(
+				probe,
+				CONCURRENCY,
+				connection,
+				NO_STOP_REQUESTED,
+			).drain(
+				sourceFailingWith(new ClosedConnectionError(), message(1)),
+				TOPIC,
+				DURABLE,
+				async () => {},
+			);
+
+			expect(probe.consumerStoppedCalls).toEqual([
+				{ subject: subjectFor(TOPIC.name), durable: DURABLE, error: cause },
+			]);
+		});
+
+		it("reports an ended consumer when the source ends with the connection open", async () => {
+			await new ConsumerDrain(
+				probe,
+				CONCURRENCY,
+				connection,
+				NO_STOP_REQUESTED,
+			).drain(sourceOf(message(1)), TOPIC, DURABLE, async () => {});
+
+			expect(probe.consumerStoppedCalls).toEqual([
+				{
+					subject: subjectFor(TOPIC.name),
+					durable: DURABLE,
+					error: new ConsumerEndedError(),
+				},
+			]);
+		});
+
+		it("reports while every delivery slot is held by a hung handler", async () => {
+			const cause = new Error("connection refused");
+			let release = () => {};
+			const held = new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			const drained = new ConsumerDrain(
+				probe,
+				1,
+				connection,
+				NO_STOP_REQUESTED,
+			).drain(sourceOf(message(1), message(2)), TOPIC, DURABLE, () => held);
+
+			connection.closeWith(cause);
+
+			await vi.waitFor(() =>
+				expect(probe.consumerStoppedCalls).toEqual([
+					{ subject: subjectFor(TOPIC.name), durable: DURABLE, error: cause },
+				]),
+			);
+			release();
+			await drained;
+		});
+
+		describe("when the connection closes without a cause", () => {
+			it("reports an ended consumer when the source ends cleanly", async () => {
+				connection.closeWith();
+
+				await new ConsumerDrain(
+					probe,
+					CONCURRENCY,
+					connection,
+					NO_STOP_REQUESTED,
+				).drain(sourceOf(message(1)), TOPIC, DURABLE, async () => {});
+
+				expect(probe.consumerStoppedCalls).toEqual([
+					{
+						subject: subjectFor(TOPIC.name),
+						durable: DURABLE,
+						error: new ConsumerEndedError(),
+					},
+				]);
+			});
+
+			it("reports an ended consumer when the source throws a closed-connection error", async () => {
+				connection.closeWith();
+
+				await new ConsumerDrain(
+					probe,
+					CONCURRENCY,
+					connection,
+					NO_STOP_REQUESTED,
+				).drain(
+					sourceFailingWith(new ClosedConnectionError(), message(1)),
+					TOPIC,
+					DURABLE,
+					async () => {},
+				);
+
+				expect(probe.consumerStoppedCalls).toEqual([
+					{
+						subject: subjectFor(TOPIC.name),
+						durable: DURABLE,
+						error: new ConsumerEndedError(),
+					},
+				]);
+			});
+		});
 	});
 });

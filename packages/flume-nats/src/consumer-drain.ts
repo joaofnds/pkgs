@@ -1,17 +1,21 @@
 import { DeliveredMessage, Topic } from "@joaofnds/flume";
 import { JsMsg } from "@nats-io/jetstream";
 import { BrokerProbe } from "./broker-probe";
+import { ConsumerEndedError } from "./consumer-ended-error";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
 import { subjectFor } from "./subject";
 
-function isExpectedShutdown(error: unknown): boolean {
-	return error instanceof Error && error.name === "ClosedConnectionError";
+export interface ConnectionClosure {
+	isClosed(): boolean;
+	closed(): Promise<unknown>;
 }
 
 export class ConsumerDrain {
 	constructor(
 		private readonly probe: BrokerProbe,
 		private readonly concurrency: number,
+		private readonly connection: ConnectionClosure,
+		private readonly stopRequested: () => boolean,
 	) {}
 
 	async drain(
@@ -20,7 +24,24 @@ export class ConsumerDrain {
 		durable: string,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<void> {
+		let reported = false;
+		const reportStop = (error: unknown) => {
+			if (reported || this.stopRequested()) return;
+
+			reported = true;
+			this.probe.consumerStopped({
+				subject: subjectFor(topic.name),
+				durable,
+				error,
+			});
+		};
+
+		void this.connection.closed().then((cause) => {
+			reportStop(cause instanceof Error ? cause : new ConsumerEndedError());
+		});
+
 		const inFlight = new Set<Promise<void>>();
+		let failure: unknown;
 
 		try {
 			for await (const msg of source) {
@@ -33,13 +54,11 @@ export class ConsumerDrain {
 			}
 		} catch (error) {
 			// never rethrown: drain() is un-awaited, so a rethrow becomes an unhandled rejection
-			if (!isExpectedShutdown(error)) {
-				this.probe.consumerStopped({
-					subject: subjectFor(topic.name),
-					durable,
-					error,
-				});
-			}
+			failure = error;
+		}
+
+		if (!this.connection.isClosed()) {
+			reportStop(failure ?? new ConsumerEndedError());
 		}
 
 		await Promise.allSettled(inFlight);

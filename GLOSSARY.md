@@ -27,6 +27,15 @@ choice.
   a redelivery whose count exceeds it (`sub.retry.exhaustedBy`) is dead-lettered
   without running the handler. `deliveryCount` is broker-owned, so infrastructure
   faults (ack failures) also consume the budget — accepted on PKGS-27.
+- **reconnect budget**: how many times a broker client tries to reconnect after losing
+  its server before it gives up and closes the connection (NATS `maxReconnectAttempts`,
+  default 10). Spending it ends every consumer on that connection. Distinct from the
+  retry budget, which counts handler invocations per message.
+- **stop request**: the host asking for a consumer to end, through `RunningConsumer.stop()`
+  or the broker's `close()`. A consumer that ends without one has died, and is reported
+  through `consumerStopped`.
+- **terminal state**: what the host can observe and act on when a consumer has ended
+  without a stop request (PKGS-17, doc-43 W2).
 - **dead-letter (DLQ)** — parking an exhausted message on `{topic}:dead:{name}`
   as a `DeadLetter` frame, then acking the original. Decision is the core
   `Worker`'s; the adapter has no dead-letter code path.

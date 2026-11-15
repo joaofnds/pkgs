@@ -122,6 +122,30 @@ describe("BrokerProbe wiring", () => {
 		expect(probe.consumerDegradedCalls).toEqual([]);
 	});
 
+	it("reports no consumer stop when a consumer is stopped on a live connection", async () => {
+		const broker = await start();
+		const topic = uniqueTopic();
+		const received: DeliveredMessage[] = [];
+		const consumer = await broker.consume(
+			subscription(topic, "h"),
+			async (msg) => {
+				received.push(msg);
+				await msg.ack();
+			},
+		);
+		await broker.publish(new Topic(topic), encode("hi"));
+		await waitFor(() => received.length === 1, {
+			message: "the consumer should be delivering before it is stopped",
+		});
+
+		await consumer.stop();
+
+		// the drain reports from a callback after its iterator ends, so a
+		// synchronous assertion here would pass even against a regression
+		await sleep(500);
+		expect(probe.consumerStoppedCalls).toEqual([]);
+	});
+
 	it("keeps delivering messages when the broker probe throws", async () => {
 		const broker = await start(new ThrowingBrokerProbe());
 		const topic = uniqueTopic();

@@ -85,7 +85,7 @@ export class NatsStreamsBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
-		const { js, jsm } = await this.ready();
+		const { nc, js, jsm } = await this.ready();
 		const durable = durableFor(sub, this.options.instanceId);
 		await ensureConsumer(jsm, durable, sub, this.options.ackWait);
 
@@ -102,12 +102,9 @@ export class NatsStreamsBroker implements Broker {
 			subjectFor(sub.topic.name),
 			durable,
 		);
-		void new ConsumerDrain(this.probe, this.options.concurrency).drain(
-			messages,
-			sub.topic,
-			durable,
-			deliver,
-		);
+		void new ConsumerDrain(this.probe, this.options.concurrency, nc, () =>
+			this.running.stopRequested(messages),
+		).drain(messages, sub.topic, durable, deliver);
 
 		return {
 			stop: async () => {

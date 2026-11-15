@@ -1,15 +1,7 @@
-import { Status } from "@nats-io/nats-core";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ConnectionLifecycle, StatusEmitter } from "./connection-lifecycle";
+import { ConnectionLifecycle } from "./connection-lifecycle";
+import { FakeConnection } from "./test-support/fake-connection";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
-
-class FakeConnection implements StatusEmitter {
-	constructor(private readonly events: Status[]) {}
-
-	async *status(): AsyncIterable<Status> {
-		for (const event of this.events) yield event;
-	}
-}
 
 const SERVER = "nats://localhost:4222";
 

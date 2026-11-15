@@ -60,12 +60,9 @@ describe("ConsumerRegistry against a live JetStream consumer", () => {
 		const messages = await consumer.consume(consumeOptionsFor(1));
 		const registry = new ConsumerRegistry();
 		registry.add(messages);
-		void new ConsumerDrain(new NoopBrokerProbe(), 1).drain(
-			messages,
-			sub.topic,
-			durable,
-			async () => {},
-		);
+		void new ConsumerDrain(new NoopBrokerProbe(), 1, nc, () =>
+			registry.stopRequested(messages),
+		).drain(messages, sub.topic, durable, async () => {});
 
 		await nc.close();
 

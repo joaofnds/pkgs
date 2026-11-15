@@ -5,6 +5,7 @@ export interface ConsumerHandle {
 
 export class ConsumerRegistry {
 	private readonly handles = new Set<ConsumerHandle>();
+	private readonly stopped = new WeakSet<ConsumerHandle>();
 
 	get size(): number {
 		return this.handles.size;
@@ -17,7 +18,13 @@ export class ConsumerRegistry {
 
 	stop(handle: ConsumerHandle): void {
 		if (!this.handles.delete(handle)) return;
+
+		this.stopped.add(handle);
 		handle.stop();
+	}
+
+	stopRequested(handle: ConsumerHandle): boolean {
+		return this.stopped.has(handle);
 	}
 
 	stopAll(): void {

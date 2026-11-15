@@ -91,4 +91,50 @@ describe(ConsumerRegistry, () => {
 			for (const handle of handles) expect(handle.stopCalls).toBe(1);
 		});
 	});
+
+	describe("stopRequested", () => {
+		it("is false for a consumer never stopped", () => {
+			const registry = new ConsumerRegistry();
+			const handle = new FakeConsumerHandle();
+			registry.add(handle);
+
+			expect(registry.stopRequested(handle)).toBe(false);
+		});
+
+		it("is true once the consumer is stopped", () => {
+			const registry = new ConsumerRegistry();
+			const handle = new FakeConsumerHandle();
+			registry.add(handle);
+
+			registry.stop(handle);
+
+			expect(registry.stopRequested(handle)).toBe(true);
+		});
+
+		it("is true for every consumer stopped together", () => {
+			const registry = new ConsumerRegistry();
+			const handles = [new FakeConsumerHandle(), new FakeConsumerHandle()];
+			for (const handle of handles) registry.add(handle);
+
+			registry.stopAll();
+
+			expect(handles.map((handle) => registry.stopRequested(handle))).toEqual([
+				true,
+				true,
+			]);
+		});
+
+		describe("when the consumer terminated on its own", () => {
+			it("stays false", async () => {
+				const registry = new ConsumerRegistry();
+				const handle = new FakeConsumerHandle();
+				registry.add(handle);
+
+				handle.terminate();
+				await handle.closed();
+
+				expect(registry.stopRequested(handle)).toBe(false);
+			});
+		});
+	});
 });
