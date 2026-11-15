@@ -1,13 +1,21 @@
 import {
 	DeliveredMessage,
 	DeliveryMode,
+	Flume,
+	JsonCodec,
 	RetryPolicy,
 	Subscription,
+	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
-import { ConnectionError } from "@nats-io/nats-core";
+import {
+	ClosedConnectionError,
+	ConnectionError,
+	TimeoutError,
+} from "@nats-io/nats-core";
 import { NodeConnectionOptions } from "@nats-io/transport-node";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { EXPIRES_MS } from "../src/consume-options";
@@ -21,6 +29,9 @@ const RECONNECT_BUDGET: NodeConnectionOptions = {
 	reconnectTimeWait: 200,
 };
 const OUTAGE_STALL_TIMEOUT_MS = 40_000;
+// the README's bound on each server request an emit makes
+const STATED_REQUEST_BOUND_MS = 5_000;
+const TIMER_SLACK_MS = 1_000;
 
 function subscription(topic: string, name: string): Subscription {
 	return new Subscription({
@@ -144,6 +155,69 @@ describe("connection loss", () => {
 			},
 			OUTAGE_STALL_TIMEOUT_MS + EXPIRES_MS + 20_000,
 		);
+
+		describe("during an outage", () => {
+			function flumeOn(
+				broker: NatsStreamsBroker,
+				dispatches: FakeProbe,
+			): Flume {
+				return new Flume({
+					namespace: "outage",
+					broker,
+					codec: new JsonCodec(),
+					clock: new SystemClock(),
+					probe: dispatches,
+				});
+			}
+
+			async function cut(): Promise<number> {
+				spendReconnectBudget();
+				await waitFor(() => probe.disconnectedCount > 0, {
+					message: "the client should notice the cut before the emit",
+				});
+				return Date.now();
+			}
+
+			function expectWithinStatedBound(emittedAt: number): void {
+				const elapsed = Date.now() - emittedAt;
+				expect(elapsed).toBeGreaterThanOrEqual(STATED_REQUEST_BOUND_MS);
+				expect(elapsed).toBeLessThan(STATED_REQUEST_BOUND_MS + TIMER_SLACK_MS);
+			}
+
+			it("rejects an emit after the stated bound", async () => {
+				const topic = uniqueTopic();
+				const dispatches = new FakeProbe();
+				const flume = flumeOn(
+					await startWith({ servers: proxy.url }),
+					dispatches,
+				);
+				await flume.emit(topic, "before");
+				const emittedAt = await cut();
+
+				await expect(flume.emit(topic, "during")).rejects.toBeInstanceOf(
+					TimeoutError,
+				);
+
+				expectWithinStatedBound(emittedAt);
+				expect(dispatches.dispatchFailedCalls).toEqual([
+					{ topic: new Topic(topic), error: expect.any(TimeoutError) },
+				]);
+			});
+
+			it("rejects a broker's first emit after the same bound", async () => {
+				const flume = flumeOn(
+					await startWith({ servers: proxy.url }),
+					new FakeProbe(),
+				);
+				const emittedAt = await cut();
+
+				await expect(flume.emit(uniqueTopic(), "first")).rejects.toBeInstanceOf(
+					TimeoutError,
+				);
+
+				expectWithinStatedBound(emittedAt);
+			});
+		});
 	});
 
 	describe("when the reconnect budget runs out", () => {
@@ -165,6 +239,24 @@ describe("connection loss", () => {
 					error: expect.any(ConnectionError),
 				},
 			]);
+		});
+
+		it("rejects a later emit at once with the connection-closed error", async () => {
+			const broker = await start(proxy.url);
+			const sub = subscription(uniqueTopic(), "closed");
+			await consuming(broker, sub);
+			spendReconnectBudget();
+			await waitFor(() => probe.consumerStoppedCalls.length > 0, {
+				timeout: 10_000,
+				message: "the budget should run out and close the connection",
+			});
+			const emittedAt = Date.now();
+
+			await expect(
+				broker.publish(sub.topic, encode("after")),
+			).rejects.toBeInstanceOf(ClosedConnectionError);
+
+			expect(Date.now() - emittedAt).toBeLessThan(TIMER_SLACK_MS);
 		});
 
 		it("leaves a broker connected straight to the server delivering", async () => {

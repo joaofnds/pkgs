@@ -38,6 +38,10 @@ interface Connection {
 	readonly jsm: JetStreamManager;
 }
 
+// the README's stated bound on each server request, set explicitly so a client
+// release that changes its own default cannot move it
+const REQUEST_TIMEOUT_MS = 5_000;
+
 export class NatsStreamsBroker implements Broker {
 	private connection?: Connection;
 	private streamReady = false;
@@ -57,11 +61,11 @@ export class NatsStreamsBroker implements Broker {
 		const nc = await connect(this.options.nats);
 
 		try {
-			const jsm = await jetstreamManager(nc);
+			const jsm = await jetstreamManager(nc, { timeout: REQUEST_TIMEOUT_MS });
 			this.connection = {
 				nc,
 				lifecycle: new ConnectionLifecycle(this.probe),
-				js: jetstream(nc),
+				js: jetstream(nc, { timeout: REQUEST_TIMEOUT_MS }),
 				jsm,
 			};
 		} catch (error) {

@@ -77,6 +77,13 @@ deleted during the outage. If you set a finite `maxReconnectAttempts`, the clien
 connection once those attempts run out, and each consumer reports `consumerStopped` with the
 cause.
 
+An `emit` made while the connection is down never hangs. Each request it makes to the server
+waits at most 5 s, so while the client is reconnecting the emit rejects with the client's
+`TimeoutError` after 5 s, and once a finite budget has closed the connection it rejects with
+the client's connection-closed error instead. The core probe reports either through
+`dispatchFailed`. A rejected emit can still have been stored, because the client may send the
+buffered publish once it reconnects, so emitting it again can deliver the event twice.
+
 ## Performance
 
 The adapter dispatches up to `concurrency` deliveries at a time (default 10; 1 means
