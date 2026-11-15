@@ -107,6 +107,14 @@ degrades to competing and reclaim may steal a peer's in-flight work.
 `reaper.trim` is opt-in and off by default: live streams are never length-trimmed, since
 that would drop entries a slow group still needs.
 
+## What a resolved call means
+
+`publish()`, and so `emit`, resolves once Redis has replied to the `XADD`, which means the
+entry is in the stream. `ack()` resolves once Redis has replied to the `XACK` that carries it.
+The acks a consumer requests before its next flush share one `XACK`, so when that command
+fails every one of them rejects, and the core reports each as `ackFailed`. How long a write
+survives a Redis crash after the reply depends on the server's persistence settings.
+
 ## Dead-letter redrive
 
 The adapter can replay a dead-letter stream back onto its live topic. It is idempotent on

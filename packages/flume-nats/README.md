@@ -52,9 +52,18 @@ own client version.
   and sees every event.
 - **Delivery count** comes from JetStream's `deliveryCount` (1 on the first delivery,
   broker-tracked on redelivery); `nack()` maps to `nak()` and `ack()` to a fire-and-forget
-  `msg.ack()` (a lost ack just redelivers after `ack_wait`, so at-least-once holds without
-  paying a confirmation round-trip per message). `max_deliver` is unlimited — the core
-  `Worker` owns the dead-letter decision and acks to stop redelivery.
+  `msg.ack()`. `max_deliver` is unlimited, because the core `Worker` owns the dead-letter
+  decision and acks to stop redelivery.
+
+## What a resolved call means
+
+`publish()`, and so `emit`, resolves only after the server's PubAck, which says the stream
+has stored the message. How long it survives a server crash after that depends on the stream's
+storage and replication. `ack()` resolves once the client has queued the ack, without waiting
+for the server, so it resolves even while the connection is stalled, and the client does not
+reject it after the connection has closed either, so `ackFailed` does not fire on this
+adapter. An ack the server never receives redelivers the message after `ackWait`, which
+at-least-once delivery allows, and skipping the confirmation saves a round trip per message.
 
 ## Connection loss
 
