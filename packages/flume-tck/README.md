@@ -5,7 +5,7 @@ port-level behaviors that every `Broker` adapter must satisfy, so a new adapter
 proves its conformance by running the shared suite instead of re-writing the tests.
 
 It is a **source-only, test-time** package — it ships TypeScript, never a build, and
-is consumed under the adapter's own vitest (which transforms it). Production code
+is consumed under the adapter's Bun test runner. Production code
 never imports it.
 
 ## Usage
@@ -40,13 +40,8 @@ brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
 });
 ```
 
-Because it's source-only, the adapter's vitest config must transform it rather than
-externalize it:
-
-```ts
-// vitest.config.ts
-test: { server: { deps: { inline: [/@joaofnds\/flume-tck/] } } }
-```
+Bun loads the kit's TypeScript source directly. Run the adapter's Nx test target
+to build dependencies and manage its test server.
 
 ### The quiet window
 

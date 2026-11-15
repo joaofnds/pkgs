@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	DeadLetter,
 	Flume,
@@ -8,7 +9,6 @@ import {
 } from "@joaofnds/flume";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BrokerNotConnectedError, RedisStreamsBroker } from "../src/index";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 
@@ -26,11 +26,11 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 	beforeEach(async () => {
 		harness = await BrokerHarness.start();
 		broker = harness.broker;
-	});
+	}, 30_000);
 
 	afterEach(async () => {
 		await harness.stop();
-	});
+	}, 30_000);
 
 	const deadStream = (topic: string) => `${topic}:dead:${NAMESPACE}:flaky`;
 

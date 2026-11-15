@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";

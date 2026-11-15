@@ -2,8 +2,7 @@
 // fast as a bounded in-flight window allows (pausable, so the orchestrator can
 // cap the unconsumed backlog); role:"consumer" acks every delivery. Both stream
 // published/processed counts back every 250ms; the orchestrator derives steady-
-// state throughput from the deltas. No top-level await — tsx transforms these to
-// CJS, which forbids it.
+// state throughput from the deltas.
 
 import { setTimeout as sleep } from "node:timers/promises";
 import { parentPort, workerData } from "node:worker_threads";

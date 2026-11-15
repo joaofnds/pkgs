@@ -1,3 +1,4 @@
+import { describe, expect, it } from "bun:test";
 import {
 	DeliveredMessage,
 	DeliveryMode,
@@ -17,7 +18,6 @@ import {
 	TimeoutError,
 } from "@nats-io/nats-core";
 import { NodeConnectionOptions } from "@nats-io/transport-node";
-import { describe, expect, it } from "vitest";
 import { NatsStreamsBroker } from "../src/index";
 import { durableFor, subjectFor } from "../src/subject";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";

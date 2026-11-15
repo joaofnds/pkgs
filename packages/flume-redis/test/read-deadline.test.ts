@@ -1,3 +1,4 @@
+import { describe, expect, it } from "bun:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
 	DeliveredMessage,
@@ -9,7 +10,6 @@ import {
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
-import { describe, expect, it } from "vitest";
 import { isReadDeadlineError } from "../src/errors";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { BrokerHarness, REDIS_URL } from "./support/harness";

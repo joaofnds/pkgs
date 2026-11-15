@@ -1,0 +1,13 @@
+{
+	"include": ["scripts/**/*.ts"],
+	"compilerOptions": {
+		"strict": true,
+		"noEmit": true,
+		"target": "esnext",
+		"module": "preserve",
+		"moduleResolution": "bundler",
+		"types": ["bun"],
+		"skipLibCheck": true,
+		"moduleDetection": "force"
+	}
+}

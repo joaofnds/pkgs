@@ -1,6 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import { Topic } from "@joaofnds/flume";
 import { uniqueTopic } from "@joaofnds/flume-tck";
-import { describe, expect, it } from "vitest";
 import { STREAM, STREAM_SUBJECTS } from "../src/subject";
 import { NatsHarness } from "./support/nats-harness";
 

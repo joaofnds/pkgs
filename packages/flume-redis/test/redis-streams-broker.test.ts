@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
 	DeliveredMessage,
@@ -10,7 +11,6 @@ import {
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { Throughput, Ticker } from "@joaofnds/throughput";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BrokerAlreadyConnectedError, RedisStreamsBroker } from "../src/index";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { BrokerHarness } from "./support/harness";
@@ -77,11 +77,11 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 	beforeEach(async () => {
 		harness = await BrokerHarness.start();
 		broker = harness.broker;
-	});
+	}, 30_000);
 
 	afterEach(async () => {
 		await harness.stop();
-	});
+	}, 30_000);
 
 	it("removes an acked message from the pending set", async () => {
 		const topic = uniqueTopic();

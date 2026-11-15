@@ -5,11 +5,10 @@ every adapter and a BullMQ baseline and runs them through the same matrix on the
 Redis, so the numbers are directly comparable. Private (never published).
 
 ```
-pnpm --filter @joaofnds/flume-bench bench
+bun run nx bench @joaofnds/flume-bench
 ```
 
-Runs `benchmark/throughput.bench.ts` via tsx with `--expose-gc` (mitata wants manual
-GC) inside a docker-compose Redis (port 6381). For each variant (payload × count ×
+Runs `benchmark/throughput.bench.ts` under Bun inside a docker-compose Redis (port 6381). For each variant (payload × count ×
 concurrency) it reports, all on the same backend:
 
 - **throughput** — msg/s from mitata's median op time (warmup + multiple samples)
@@ -17,17 +16,18 @@ concurrency) it reports, all on the same backend:
 - **redis ops** — data-plane commands per message + Lua (EVAL/EVALSHA) calls, from
   `CONFIG RESETSTAT` + `INFO commandstats`
 
-`pnpm --filter @joaofnds/flume-bench bench:profile` runs the single-system event-loop /
-Redis-CPU profiler instead.
+`bun run nx bench:profile @joaofnds/flume-bench` runs the single-system event-loop /
+Redis-CPU profiler under Node. Bun currently returns zero event-loop utilization,
+so this profiler retains Node for meaningful measurements.
 
 ## Saturation harness
 
 ```
-pnpm --filter @joaofnds/flume-bench bench:sat
+bun run nx bench:sat @joaofnds/flume-bench
 ```
 
 `benchmark/saturation.ts` answers a different question than the matrix above: **how far
-can Flume push each backend, and who is the bottleneck at the ceiling?** A single Node
+can Flume push each backend, and who is the bottleneck at the ceiling?** A single Bun
 event loop tops out long before a multi-threaded server does, so this harness drives load
 from **worker threads** (one producer or one consumer per thread), ramps the thread count
 `1 → cores`, and at each step reports sustained throughput alongside **client CPU**
@@ -39,7 +39,7 @@ from **worker threads** (one producer or one consumer per thread), ramps the thr
 - **shared** — all load on one topic + one competing group (single-stream contention).
 
 The `bound by` column reads the knee: `backend cpu` (server near its core ceiling —
-redis is one thread, nats many), `client cpu` (Node near the host's cores), or
+redis is one thread, nats many), `client cpu` (Bun near the host's cores), or
 `unsaturated` (neither — the limit is serialization/contention, e.g. NATS's single
 catch-all stream). `SAT_FAST=1` runs a 2-step ramp for a quick check. Backends are
 **redis** (6381) and **nats** (4223); BullMQ is dropped here — it's a comparative-matrix

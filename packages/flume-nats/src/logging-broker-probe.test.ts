@@ -1,5 +1,5 @@
+import { beforeEach, describe, expect, it } from "bun:test";
 import { ProbeLogger } from "@joaofnds/flume";
-import { beforeEach, describe, expect, it } from "vitest";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 
 interface Line {
@@ -31,7 +31,7 @@ describe(LoggingBrokerProbe, () => {
 	beforeEach(() => {
 		logger = new RecordingLogger();
 		probe = new LoggingBrokerProbe(logger);
-	});
+	}, 30_000);
 
 	it("logs a connection at info", () => {
 		probe.connected();

@@ -1,23 +1,32 @@
 {
 	"name": "root",
 	"private": true,
-	"packageManager": "pnpm@11.24.0",
+	"packageManager": "bun@1.4.4",
 	"engines": {
-		"node": ">=26"
+		"node": ">=26",
+		"bun": ">=1.4.4"
 	},
 	"scripts": {
-		"build": "nx run-many --target=build",
-		"check": "biome check .",
-		"lint": "biome check --write --unsafe .",
-		"test": "nx run-many --target=test",
-		"typecheck": "nx run-many --target=typecheck",
-		"version": "nx release --skip-publish",
-		"publish": "nx release publish"
+		"build": "bun run nx run-many --target=build",
+		"check": "bun fmt --check && bun --bun biome check .",
+		"lint": "bun --bun biome check --write --unsafe . && bun fmt",
+		"test": "bun run nx run-many --target=test",
+		"typecheck": "bun check --no-script -p tsconfig.json && bun run nx run-many --target=typecheck",
+		"version": "bun run nx release --skip-publish",
+		"publish": "bun run nx release publish",
+		"format": "bun fmt",
+		"check:node": "node --test scripts/node-compatibility.test.cjs",
+		"nx": "bun node_modules/nx/dist/bin/nx.js"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.5.10",
-		"@nx/js": "23.1.1",
-		"nx": "23.1.1",
-		"vitest": "^4.1.11"
-	}
+		"@nx/js": "23.2.1",
+		"nx": "23.2.1",
+		"@types/bun": "^1.4.4",
+		"typescript": "6.0.3"
+	},
+	"workspaces": [
+		"packages/*"
+	],
+	"trustedDependencies": []
 }

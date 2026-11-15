@@ -4,7 +4,7 @@
 // where read/process pipelining would help; the first wants less per-message JS,
 // the second wants fewer/cheaper commands. Runs the real FlumeSystem path and
 // reports client event-loop utilization + process CPU against Redis server CPU.
-//   pnpm --filter @joaofnds/flume bench:profile
+//   bun run nx bench:profile @joaofnds/flume-bench
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createClient } from "redis";

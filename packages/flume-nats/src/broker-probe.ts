@@ -6,9 +6,7 @@ export type StallReason =
 	| "connection_lost";
 
 export type DegradationReason =
-	| "no_responders"
-	| "exceeded_limits"
-	| "status_watch_failed";
+	"no_responders" | "exceeded_limits" | "status_watch_failed";
 
 export interface ConsumerStop {
 	readonly subject: string;

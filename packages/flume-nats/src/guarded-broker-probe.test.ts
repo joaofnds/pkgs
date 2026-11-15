@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "bun:test";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "./test-support/throwing-broker-probe";
@@ -10,7 +10,7 @@ describe(GuardedBrokerProbe, () => {
 	beforeEach(() => {
 		delegate = new RecordingBrokerProbe();
 		probe = new GuardedBrokerProbe(delegate);
-	});
+	}, 30_000);
 
 	it("forwards every call to the delegate", () => {
 		const stopped = new Error("stopped");

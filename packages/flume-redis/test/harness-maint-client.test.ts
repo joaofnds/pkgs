@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { BrokerHarness } from "./support/harness";
 
 describe("harness maint client", () => {
 	// An 'error' on an EventEmitter with no listener is an uncaught exception that
-	// kills the vitest worker. node-redis emits one on every socket fault.
+	// kills the test worker. node-redis emits one on every socket fault.
 	it("has a listener for the socket faults node-redis emits", async () => {
 		const harness = await BrokerHarness.start();
 

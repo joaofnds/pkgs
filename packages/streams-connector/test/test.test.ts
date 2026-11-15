@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import { EventEmitter2 } from "@nestjs/event-emitter";
 import { StreamsConnectorModule } from "../src";
 import { FakeApp } from "./fake-app";

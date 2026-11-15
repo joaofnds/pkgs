@@ -38,7 +38,7 @@ try {
 ## Install
 
 ```
-pnpm add @joaofnds/flume @joaofnds/flume-nats @nats-io/transport-node @nats-io/jetstream
+bun add @joaofnds/flume @joaofnds/flume-nats @nats-io/transport-node @nats-io/jetstream
 ```
 
 `@nats-io/transport-node` and `@nats-io/jetstream` are peer dependencies — bring your

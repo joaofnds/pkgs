@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it } from "bun:test";
 import { waitFor } from "@joaofnds/flume-tck";
 import {
 	ConsumerConfig,
@@ -6,7 +7,6 @@ import {
 	JetStreamApiError,
 	StreamConfig,
 } from "@nats-io/jetstream";
-import { beforeEach, describe, expect, it } from "vitest";
 import { JetStreamAdmin } from "./jetstream-topology";
 import { StreamRecovery } from "./stream-recovery";
 import { STREAM } from "./subject";
@@ -110,12 +110,12 @@ describe(StreamRecovery, () => {
 			},
 			ORIGINAL,
 		).watch(notifications);
-	});
+	}, 30_000);
 
 	describe("when the stream is deleted", () => {
 		beforeEach(() => {
 			admin.deleteStream();
-		});
+		}, 30_000);
 
 		it("recreates the stream and then the durable", async () => {
 			notifications.push(consumerDeleted);

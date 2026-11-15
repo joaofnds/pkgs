@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "bun:test";
 import { AckBatch } from "./ack-batch";
 
 describe("AckBatch", () => {
@@ -6,7 +6,7 @@ describe("AckBatch", () => {
 
 	beforeEach(() => {
 		batch = new AckBatch();
-	});
+	}, 30_000);
 
 	it("reports empty until an id is added", () => {
 		expect(batch.isEmpty()).toBe(true);

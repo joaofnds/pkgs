@@ -1,3 +1,4 @@
+import { afterEach, describe, expect, it } from "bun:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
 	Broker,
@@ -13,7 +14,6 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
-import { afterEach, describe, expect, it } from "vitest";
 import { Collector } from "./collector";
 import { uniqueTopic, waitFor } from "./wait";
 
@@ -81,7 +81,7 @@ export function brokerContractTests<B extends Broker>(
 
 		afterEach(async () => {
 			await Promise.all(open.splice(0).map((b) => closeBroker(b)));
-		});
+		}, 30_000);
 
 		function rawSub(
 			topic: string,

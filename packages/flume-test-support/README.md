@@ -12,8 +12,7 @@ Fault support for the flume suites:
 
 It is a private, source-only, test-time package. It ships TypeScript and is never
 built, and production code never imports it. A consuming package adds it as a
-workspace dev dependency and lists it in its vitest config's
-`server.deps.inline`, next to `@joaofnds/flume-tck`.
+workspace dev dependency. Bun loads its TypeScript source directly.
 
 It is kept apart from `@joaofnds/flume/testing` because that entry point is
 published from a dependency-free, runtime-neutral core, while the proxy needs

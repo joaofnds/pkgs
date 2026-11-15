@@ -1,3 +1,4 @@
+import { describe, expect, it } from "bun:test";
 import {
 	DeliveredMessage,
 	DeliveryMode,
@@ -7,7 +8,6 @@ import {
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
-import { describe, expect, it } from "vitest";
 import { NatsStreamsBroker } from "../src/index";
 import { ensureStream } from "../src/jetstream-topology";
 import { durableFor, STREAM, subjectFor } from "../src/subject";
@@ -89,12 +89,15 @@ describe.concurrent(NatsStreamsBroker, () => {
 						message: "every consumer should resume on the recreated stream",
 					},
 				);
-				expect(probe.consumerStalledCalls).toEqual(
+				expect(
+					probe.consumerStalledCalls.filter(({ reason }) =>
+						LOSS_REASONS.includes(reason),
+					),
+				).toEqual(
 					expect.arrayContaining(
 						consumers.map(({ topic }) =>
 							expect.objectContaining({
 								subject: subjectFor(topic.name),
-								reason: expect.toBeOneOf(LOSS_REASONS),
 							}),
 						),
 					),

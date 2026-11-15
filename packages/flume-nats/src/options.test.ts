@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { InvalidConcurrencyError } from "./invalid-concurrency-error";
 import { NatsStreamsBroker } from "./nats-streams-broker";
 import { NatsBrokerOptions, resolveOptions } from "./options";
@@ -6,7 +6,7 @@ import { NatsBrokerOptions, resolveOptions } from "./options";
 const NATS: NatsBrokerOptions["nats"] = { servers: "localhost:4223" };
 
 describe(resolveOptions, () => {
-	it.for([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])(
+	it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])(
 		"rejects concurrency %j with a named error carrying the value",
 		(concurrency) => {
 			expect(() => resolveOptions({ nats: NATS, concurrency })).toThrow(
@@ -27,7 +27,7 @@ describe(resolveOptions, () => {
 		expect(resolveOptions({ nats: NATS }).idleHeartbeat).toBe(15_000);
 	});
 
-	it.for([500, 501, 30_000])(
+	it.each([500, 501, 30_000])(
 		"accepts an idle heartbeat of %i ms",
 		(idleHeartbeat) => {
 			expect(resolveOptions({ nats: NATS, idleHeartbeat }).idleHeartbeat).toBe(
@@ -36,7 +36,7 @@ describe(resolveOptions, () => {
 		},
 	);
 
-	it.for([0, 499, 500.5, 30_001, Number.NaN, Number.POSITIVE_INFINITY])(
+	it.each([0, 499, 500.5, 30_001, Number.NaN, Number.POSITIVE_INFINITY])(
 		"rejects an idle heartbeat of %j at broker construction",
 		(idleHeartbeat) => {
 			expect(

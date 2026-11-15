@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it } from "bun:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
 	DeliveredMessage,
@@ -13,7 +14,6 @@ import {
 } from "@joaofnds/flume";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
-import { beforeEach, describe, expect, it } from "vitest";
 import { BrokerClosedError } from "../src/broker-closed-error";
 import { ConsumerStall } from "../src/consumer-stall";
 import { isNoGroupError } from "../src/errors";
@@ -70,7 +70,7 @@ describe("BrokerProbe wiring", () => {
 
 	beforeEach(() => {
 		probe = new RecordingBrokerProbe();
-	});
+	}, 30_000);
 
 	async function start(
 		overrides: Parameters<typeof BrokerHarness.start>[0] = {},

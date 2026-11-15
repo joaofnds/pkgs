@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { DeliveryMode, RetryPolicy, Subscription, Topic } from "../index";
 import { RecordingHandler } from "../testing/recording-handler";
 

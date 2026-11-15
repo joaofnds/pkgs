@@ -21,14 +21,13 @@ jobs:
           fetch-depth: 0
           filter: tree:0
 
-      - uses: pnpm/action-setup@v6
+      - uses: oven-sh/setup-bun@v2
         with:
-          version: 11.24.0
+          bun-version: 1.4.4
 
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-          cache: pnpm
           registry-url: https://npm.pkg.github.com
           scope: "@joaofnds"
 
@@ -36,14 +35,22 @@ jobs:
         run: |
           git config --global user.name "${{ github.actor }}"
           git config --global user.email "${{ github.actor }}@users.noreply.github.com"
-      - run: pnpm install
-      - run: pnpm run check
-      - run: pnpm run build
-      - run: pnpm run typecheck
-      - run: pnpm run test
-      - run: pnpm run version
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun run build
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run check:node
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: bun run check:node
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: bun run version
         if: github.event_name == 'push'
-      - run: pnpm run publish
+      - run: bun run publish
         if: github.event_name == 'push'
       - name: push the release commit and tags
         if: github.event_name == 'push'

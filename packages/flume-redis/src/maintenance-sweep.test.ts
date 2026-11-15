@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { MaintenanceSweep } from "./maintenance-sweep";
 import { SweepAlreadyStartedError } from "./sweep-already-started-error";
 

@@ -1,3 +1,4 @@
+import { describe, expect, it } from "bun:test";
 import {
 	Broker,
 	DeliveryMode,
@@ -9,7 +10,6 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { FakeBroker } from "@joaofnds/flume/testing";
-import { describe, expect, it } from "vitest";
 import { DeliveryLedger, LedgerInstance } from "../src/delivery-ledger";
 import { LossyNetwork } from "../src/lossy-network";
 import { LostEventsError } from "../src/lost-events-error";

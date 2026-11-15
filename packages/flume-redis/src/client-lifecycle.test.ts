@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "bun:test";
 import { ClientLifecycle, LifecycleEmitter } from "./client-lifecycle";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 
@@ -44,7 +44,7 @@ describe(ClientLifecycle, () => {
 		client = new FakeClient();
 		lifecycle = new ClientLifecycle(probe);
 		lifecycle.watch(client);
-	});
+	}, 30_000);
 
 	it("reports connected on the first ready", () => {
 		client.emit("ready");

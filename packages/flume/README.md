@@ -43,7 +43,7 @@ same interface without touching the core.
 Published to GitHub Packages under the `@joaofnds` scope.
 
 ```
-pnpm add @joaofnds/flume
+bun add @joaofnds/flume
 ```
 
 The core (`@joaofnds/flume`) has **zero runtime dependencies**. Add a broker adapter for
@@ -51,7 +51,7 @@ the backend you run — [`@joaofnds/flume-redis`](../flume-redis) (Redis Streams
 [`@joaofnds/flume-nats`](../flume-nats) (NATS JetStream):
 
 ```
-pnpm add @joaofnds/flume-redis redis      # or: @joaofnds/flume-nats nats
+bun add @joaofnds/flume-redis redis      # or: @joaofnds/flume-nats nats
 ```
 
 ## Entry points

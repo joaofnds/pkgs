@@ -18,11 +18,10 @@
   },
   "scripts": {
     "prebuild": "rm -rf dist",
-    "build": "tsc --build",
-    "typecheck": "tsc -p tsconfig.test.json",
-    "pretest": "pnpm run typecheck && docker compose up -d",
-    "test": "vitest run",
-    "posttest": "docker compose down"
+    "build": "bun --bun tsc --build",
+    "typecheck": "bun check --no-script -p tsconfig.test.json",
+    "pretest": "bun run typecheck",
+    "test": "bun ../../scripts/with-services.ts bun test --parallel=4 --timeout=20000"
   },
   "dependencies": {
     "@joaofnds/flume": "workspace:^",

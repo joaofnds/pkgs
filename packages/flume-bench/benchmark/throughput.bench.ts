@@ -12,7 +12,7 @@
 //
 // BullMQ has no native broadcast, so broadcast is a Flume-only sub-sweep.
 //
-// Out of the default test path: `pnpm --filter @joaofnds/flume-bench bench`.
+// Out of the default test path: `bun run nx bench @joaofnds/flume-bench`.
 import { setTimeout as sleep } from "node:timers/promises";
 import { bench, measure, run, summary } from "mitata";
 import { createClient } from "redis";
@@ -72,7 +72,7 @@ function out(line: string): void {
 	process.stdout.write(`${line}\n`);
 }
 
-// Retries the connect so `pnpm bench` (compose up -d, then immediately tsx)
+// Retries the connect so the benchmark command (compose up, then Bun)
 // doesn't race Redis accepting connections.
 async function connectMaint() {
 	for (let attempt = 0; attempt < 50; attempt++) {

@@ -1,7 +1,7 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Clock } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { ConsumerNotification } from "@nats-io/jetstream";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	BrokerProbe,
 	ConsumerDegradation,
@@ -175,7 +175,7 @@ describe(ConsumerHealth, () => {
 
 	beforeEach(() => {
 		probe = new RecordingBrokerProbe();
-	});
+	}, 30_000);
 
 	it.each(STALLING)(
 		"reports $reason as a consumer stall",
@@ -290,7 +290,7 @@ describe(ConsumerHealth, () => {
 		).resolves.toBeUndefined();
 	});
 
-	it.for([500, 15_000, 30_000])(
+	it.each([500, 15_000, 30_000])(
 		"schedules outage checks at the configured %i ms heartbeat interval",
 		async (idleHeartbeat) => {
 			const ticker = new FakeTicker();
@@ -330,12 +330,12 @@ describe(ConsumerHealth, () => {
 				DURABLE,
 				() => ended,
 			);
-		});
+		}, 30_000);
 
 		afterEach(async () => {
 			notifications.stop();
 			await watching;
-		});
+		}, 30_000);
 
 		async function resume(): Promise<void> {
 			connection.reconnect();

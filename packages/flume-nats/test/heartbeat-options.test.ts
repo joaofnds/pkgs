@@ -1,3 +1,4 @@
+import { describe, expect, it } from "bun:test";
 import {
 	DeliveryMode,
 	RetryPolicy,
@@ -5,13 +6,12 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { uniqueTopic } from "@joaofnds/flume-tck";
-import { describe, expect, it } from "vitest";
 import { NatsStreamsBroker } from "../src/index";
 import { durableFor } from "../src/subject";
 import { NatsHarness } from "./support/nats-harness";
 
 describe(NatsStreamsBroker, () => {
-	it.for([
+	it.each([
 		{
 			name: "default",
 			idleHeartbeat: undefined,

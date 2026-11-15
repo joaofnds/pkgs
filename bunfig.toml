@@ -1,0 +1,11 @@
+[install]
+linker = "isolated"
+
+[fmt]
+useTabs = true
+printWidth = 80
+ignorePatterns = ["backlog/**", ".boris/**", "**/*.md"]
+
+[[fmt.overrides]]
+files = ["packages/*/package.json"]
+options = { useTabs = false, tabWidth = 2 }

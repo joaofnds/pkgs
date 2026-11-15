@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "bun:test";
 import {
 	ConnectionLifecycle,
 	ConnectionListener,
@@ -25,7 +25,7 @@ describe(ConnectionLifecycle, () => {
 
 	beforeEach(() => {
 		probe = new RecordingBrokerProbe();
-	});
+	}, 30_000);
 
 	it("reports disconnected on a disconnect status", async () => {
 		await new ConnectionLifecycle(probe).watch(

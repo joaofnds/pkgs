@@ -11,7 +11,7 @@
 // a warmup, measure steady-state processed/s over a window while sampling client
 // and backend CPU.
 //
-// Out of the default test path: `pnpm --filter @joaofnds/flume-bench bench:sat`.
+// Out of the default test path: `bun run nx bench:sat @joaofnds/flume-bench`.
 
 import { cpus } from "node:os";
 import { join } from "node:path";
@@ -112,7 +112,6 @@ class Fleet {
 		this.published.set(id, 0);
 		this.processed.set(id, 0);
 		const worker = new Worker(join(__dirname, "sat-worker.ts"), {
-			execArgv: ["--import", "tsx"],
 			workerData: cfg,
 		});
 		this.workers.push(worker);
@@ -376,7 +375,7 @@ function printPeaks(
 async function main(): Promise<void> {
 	progress(`cores=${CORES}  ramp=${RAMP.join(",")}  payload=${PAYLOAD}B`);
 	out(
-		`legend — bound by: "backend cpu" = server core ≥${SATURATED * 100}% of its ceiling (redis=1 thread, nats=${CORES}); "client cpu" = node ≥${SATURATED * 100}% of ${CORES} cores; "unsaturated" = neither, so the limit is serialization/contention or the ramp ran out.`,
+		`legend — bound by: "backend cpu" = server core ≥${SATURATED * 100}% of its ceiling (redis=1 thread, nats=${CORES}); "client cpu" = Bun ≥${SATURATED * 100}% of ${CORES} cores; "unsaturated" = neither, so the limit is serialization/contention or the ramp ran out.`,
 	);
 	const containers = new Map<string, string>();
 	for (const sys of SYSTEMS)

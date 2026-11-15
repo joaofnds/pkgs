@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it } from "bun:test";
 import {
 	DeliveryMode,
 	RetryPolicy,
@@ -13,7 +14,6 @@ import {
 	RetentionPolicy,
 	StreamConfig,
 } from "@nats-io/jetstream";
-import { beforeEach, describe, expect, it } from "vitest";
 import {
 	deliverPolicyFor,
 	ensureConsumer,
@@ -87,7 +87,7 @@ describe(ensureStream, () => {
 
 	beforeEach(() => {
 		admin = new FakeJetStreamAdmin();
-	});
+	}, 30_000);
 
 	it("creates the stream when the lookup reports it missing", async () => {
 		admin.failStreamInfo(
@@ -134,7 +134,7 @@ describe(ensureConsumer, () => {
 
 	beforeEach(() => {
 		admin = new FakeJetStreamAdmin();
-	});
+	}, 30_000);
 
 	it("creates the consumer at the given deliver policy when the lookup reports it missing", async () => {
 		admin.failConsumerInfo(

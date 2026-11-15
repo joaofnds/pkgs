@@ -16,8 +16,22 @@
 		"nx-release-publish": {
 			"dependsOn": ["^build"],
 			"options": {
-				"registry": "https://npm.pkg.github.com"
+				"registry": "https://npm.pkg.github.com",
+				"tag": "latest"
 			}
+		},
+		"typecheck": {
+			"dependsOn": ["^build"],
+			"cache": true
+		},
+		"bench": {
+			"dependsOn": ["^build"]
+		},
+		"bench:sat": {
+			"dependsOn": ["^build"]
+		},
+		"bench:profile": {
+			"dependsOn": ["^build"]
 		}
 	},
 	"plugins": [],
@@ -39,5 +53,12 @@
 			"tag": true
 		}
 	},
-	"analytics": false
+	"analytics": false,
+	"namedInputs": {
+		"default": ["{projectRoot}/**/*", "sharedGlobals"],
+		"sharedGlobals": [
+			"{workspaceRoot}/scripts/**/*",
+			"{workspaceRoot}/bunfig.toml"
+		]
+	}
 }

@@ -1,3 +1,4 @@
+import { describe, expect, it } from "bun:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
 	DeliveredMessage,
@@ -9,7 +10,6 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
-import { describe, expect, it } from "vitest";
 import { BrokerHarness } from "./support/harness";
 
 const NOOP: EventHandler = { async handle() {} };

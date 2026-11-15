@@ -5,21 +5,29 @@
 		"clientKind": "git",
 		"useIgnoreFile": true
 	},
-	"files": { "includes": ["**", "!backlog", "!.boris"] },
-	"assist": { "actions": { "source": { "organizeImports": "on" } } },
+	"files": {
+		"includes": ["**", "!backlog", "!.boris"]
+	},
+	"assist": {
+		"actions": {
+			"source": {
+				"organizeImports": "on"
+			}
+		}
+	},
 	"linter": {
 		"enabled": true,
 		"rules": {
 			"preset": "recommended",
-			"complexity": { "noStaticOnlyClass": "off" },
-			"style": { "useImportType": "off" }
+			"complexity": {
+				"noStaticOnlyClass": "off"
+			},
+			"style": {
+				"useImportType": "off"
+			}
 		}
 	},
-	"formatter": { "enabled": true },
-	"overrides": [
-		{
-			"includes": ["packages/*/package.json"],
-			"formatter": { "indentStyle": "space", "indentWidth": 2 }
-		}
-	]
+	"formatter": {
+		"enabled": false
+	}
 }

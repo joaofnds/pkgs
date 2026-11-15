@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
 	DeliveredMessage,
@@ -10,7 +11,6 @@ import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/nats-core";
 import { connect } from "@nats-io/transport-node";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BrokerProbe, NatsStreamsBroker } from "../src/index";
 import { durableFor, STREAM } from "../src/subject";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
@@ -40,12 +40,12 @@ describe("BrokerProbe wiring", () => {
 		probe = new RecordingBrokerProbe();
 		admin = await connect({ servers: NATS_URL });
 		jsm = await jetstreamManager(admin);
-	});
+	}, 30_000);
 
 	afterEach(async () => {
 		await Promise.all(open.splice(0).map((broker) => broker.close()));
 		await admin.close();
-	});
+	}, 30_000);
 
 	async function start(
 		brokerProbe: BrokerProbe = probe,

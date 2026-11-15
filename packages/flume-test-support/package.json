@@ -12,16 +12,14 @@
     "directory": "packages/flume-test-support"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "pretest": "pnpm run typecheck",
-    "test": "vitest run"
+    "typecheck": "bun check --no-script -p tsconfig.json",
+    "pretest": "bun run typecheck",
+    "test": "bun test --parallel=4"
   },
   "dependencies": {
     "@joaofnds/flume": "workspace:^"
   },
   "devDependencies": {
-    "@types/node": "^26.3.0",
-    "typescript": "^7.0.2",
-    "vitest": "^4.1.11"
+    "@types/node": "^26.3.0"
   }
 }

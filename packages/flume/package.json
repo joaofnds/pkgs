@@ -28,10 +28,10 @@
   },
   "scripts": {
     "prebuild": "rm -rf dist",
-    "build": "tsc --build",
-    "typecheck": "tsc -p tsconfig.test.json",
-    "pretest": "pnpm run typecheck",
-    "test": "vitest run"
+    "build": "bun --bun tsc --build",
+    "typecheck": "bun check --no-script -p tsconfig.test.json",
+    "pretest": "bun run typecheck",
+    "test": "bun test --parallel=4"
   },
   "devDependencies": {
     "@types/node": "^26.3.0",

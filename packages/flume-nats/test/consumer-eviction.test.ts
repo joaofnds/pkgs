@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	DeliveryMode,
 	RetryPolicy,
@@ -12,7 +13,6 @@ import {
 } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/nats-core";
 import { connect } from "@nats-io/transport-node";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { consumeOptionsFor, IDLE_HEARTBEAT_MS } from "../src/consume-options";
 import { ConsumerDrain } from "../src/consumer-drain";
 import { ConsumerRegistry } from "../src/consumer-registry";
@@ -50,12 +50,12 @@ describe("ConsumerRegistry against a live JetStream consumer", () => {
 		// the instanceId is unused for a competing subscription
 		durable = durableFor(sub, "");
 		await ensureConsumer(jsm, durable, sub, 2000, deliverPolicyFor(sub));
-	});
+	}, 30_000);
 
 	afterEach(async () => {
 		await jsm.consumers.delete(STREAM, durable);
 		await admin.close();
-	});
+	}, 30_000);
 
 	it("drops the entry when the connection closes under the consumer", async () => {
 		const nc = await connect({ servers: NATS_URL });

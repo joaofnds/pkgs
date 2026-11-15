@@ -60,7 +60,7 @@ and coarse rather than scheduled to the millisecond.
 Published to GitHub Packages under the `@joaofnds` scope.
 
 ```
-pnpm add @joaofnds/flume @joaofnds/flume-redis redis
+bun add @joaofnds/flume @joaofnds/flume-redis redis
 ```
 
 `redis` is a peer dependency — bring your own client version. `@joaofnds/flume` (the

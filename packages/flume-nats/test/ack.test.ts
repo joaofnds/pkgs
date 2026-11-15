@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	DeliveredMessage,
 	DeliveryMode,
@@ -10,7 +11,6 @@ import { FaultProxy } from "@joaofnds/flume-test-support";
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/nats-core";
 import { connect } from "@nats-io/transport-node";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NatsStreamsBroker } from "../src/index";
 import { durableFor, STREAM } from "../src/subject";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
@@ -46,7 +46,7 @@ describe("NatsDeliveredMessage", () => {
 			retry: new RetryPolicy({ maxAttempts: 3 }),
 			delivery: DeliveryMode.Competing,
 		});
-	});
+	}, 30_000);
 
 	afterEach(async () => {
 		proxy.resume();
@@ -60,7 +60,7 @@ describe("NatsDeliveredMessage", () => {
 				proxy.close();
 			}
 		}
-	});
+	}, 30_000);
 
 	// a competing durable ignores the instance id
 	const durable = (): string => durableFor(sub, "");
@@ -80,7 +80,7 @@ describe("NatsDeliveredMessage", () => {
 				acked = true;
 			});
 			proxy.stallOn(ACK_PAYLOAD);
-		});
+		}, 30_000);
 
 		it("resolves ack() before the server has the ack", async () => {
 			await broker.publish(sub.topic, new TextEncoder().encode("held"));

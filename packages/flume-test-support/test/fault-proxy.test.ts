@@ -1,5 +1,3 @@
-import net from "node:net";
-import { setTimeout as sleep } from "node:timers/promises";
 import {
 	afterAll,
 	afterEach,
@@ -8,7 +6,9 @@ import {
 	describe,
 	expect,
 	it,
-} from "vitest";
+} from "bun:test";
+import net from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import { FaultProxy } from "../src/fault-proxy";
 
 class EchoServer {

@@ -1,7 +1,8 @@
+import { beforeEach, describe, expect, it } from "bun:test";
 import { Topic } from "@joaofnds/flume";
+import { waitFor } from "@joaofnds/flume-tck";
 import { JsMsg } from "@nats-io/jetstream";
 import { ClosedConnectionError } from "@nats-io/nats-core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsumerDrain } from "./consumer-drain";
 import { ConsumerEndedError } from "./consumer-ended-error";
 import { subjectFor } from "./subject";
@@ -43,7 +44,7 @@ describe(ConsumerDrain, () => {
 	beforeEach(() => {
 		probe = new RecordingBrokerProbe();
 		connection = new FakeConnection();
-	});
+	}, 30_000);
 
 	it("delivers every message from the source in order", async () => {
 		const delivered: string[] = [];
@@ -111,9 +112,11 @@ describe(ConsumerDrain, () => {
 			inFlight -= 1;
 		});
 
-		await vi.waitFor(() => expect(resolvers).toHaveLength(1));
+		await waitFor(() => resolvers.length === 1);
+		expect(resolvers).toHaveLength(1);
 		resolvers[0]();
-		await vi.waitFor(() => expect(resolvers).toHaveLength(2));
+		await waitFor(() => resolvers.length === 2);
+		expect(resolvers).toHaveLength(2);
 		resolvers[1]();
 		await drainDone;
 
@@ -219,11 +222,10 @@ describe(ConsumerDrain, () => {
 
 			connection.closeWith(cause);
 
-			await vi.waitFor(() =>
-				expect(probe.consumerStoppedCalls).toEqual([
-					{ subject: subjectFor(TOPIC.name), durable: DURABLE, error: cause },
-				]),
-			);
+			await waitFor(() => probe.consumerStoppedCalls.length > 0);
+			expect(probe.consumerStoppedCalls).toEqual([
+				{ subject: subjectFor(TOPIC.name), durable: DURABLE, error: cause },
+			]);
 			release();
 			await drained;
 		});

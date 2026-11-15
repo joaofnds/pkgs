@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import { ConsumerHandle, ConsumerRegistry } from "./consumer-registry";
 
 class FakeConsumerHandle implements ConsumerHandle {

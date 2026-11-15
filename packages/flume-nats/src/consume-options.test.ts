@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 import {
 	consumeOptionsFor,
 	EXPIRES_MS,
@@ -6,7 +6,7 @@ import {
 } from "./consume-options";
 
 describe(consumeOptionsFor, () => {
-	it.for([
+	it.each([
 		{ idleHeartbeat: 500, expires: 1000 },
 		{ idleHeartbeat: 15_000, expires: 30_000 },
 		{ idleHeartbeat: 30_000, expires: 60_000 },
@@ -22,7 +22,7 @@ describe(consumeOptionsFor, () => {
 		},
 	);
 
-	it.for([
+	it.each([
 		{ concurrency: 1, maxMessages: 2, thresholdMessages: 1 },
 		{ concurrency: 2, maxMessages: 2, thresholdMessages: 1 },
 		{ concurrency: 3, maxMessages: 3, thresholdMessages: 2 },
@@ -46,7 +46,7 @@ describe(consumeOptionsFor, () => {
 		},
 	);
 
-	it.for(
+	it.each(
 		Array.from({ length: 64 }, (_, i) => i + 1).concat(Number.MAX_SAFE_INTEGER),
 	)(
 		"keeps the progress invariant for every concurrency, e.g. %i",
