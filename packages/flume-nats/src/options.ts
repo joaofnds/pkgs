@@ -1,5 +1,6 @@
 import { hostname } from "node:os";
 import { NodeConnectionOptions } from "@nats-io/transport-node";
+import { IDLE_HEARTBEAT_MS } from "./consume-options";
 import { InvalidConcurrencyError } from "./invalid-concurrency-error";
 
 export interface NatsBrokerOptions {
@@ -13,6 +14,7 @@ export interface NatsBrokerOptions {
 	// first is handled, so a handler duration approaching ackWait risks its
 	// redelivery.
 	readonly ackWait?: number;
+	readonly idleHeartbeat?: number;
 }
 
 export interface ResolvedNatsOptions {
@@ -20,6 +22,7 @@ export interface ResolvedNatsOptions {
 	readonly instanceId: string;
 	readonly concurrency: number;
 	readonly ackWait: number;
+	readonly idleHeartbeat: number;
 }
 
 // nats-core reads -1 as no limit on reconnect attempts
@@ -33,6 +36,17 @@ export function resolveOptions(
 		throw new InvalidConcurrencyError(concurrency);
 	}
 
+	const idleHeartbeat = options.idleHeartbeat ?? IDLE_HEARTBEAT_MS;
+	if (
+		!Number.isInteger(idleHeartbeat) ||
+		idleHeartbeat < 500 ||
+		idleHeartbeat > 30_000
+	) {
+		throw new RangeError(
+			`idleHeartbeat must be an integer between 500 and 30000 ms, got ${idleHeartbeat}`,
+		);
+	}
+
 	return {
 		nats: {
 			noAsyncTraces: true,
@@ -43,5 +57,6 @@ export function resolveOptions(
 		instanceId: options.instanceId ?? `${hostname()}:${process.pid}`,
 		concurrency,
 		ackWait: options.ackWait ?? 5000,
+		idleHeartbeat,
 	};
 }

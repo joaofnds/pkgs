@@ -73,12 +73,19 @@ at-least-once delivery allows, and skipping the confirmation saves a round trip 
 The adapter reconnects without limit by default (`maxReconnectAttempts: -1`, overridable
 through your connection options), so consumers resume once the server is back, however
 long it was gone. While the connection is down, each consumer reports `consumerStalled`
-with reason `connection_lost` to the broker probe after 30 s, which is two of JetStream's
-15 s idle-heartbeat intervals, and again every 15 s until, after the reconnect, it asks the
+with reason `connection_lost` to the broker probe after two idle-heartbeat intervals,
+and again every interval until, after the reconnect, it asks the
 server for messages or reports a stall of its own, such as `consumer_not_found` for a durable
 deleted during the outage. If you set a finite `maxReconnectAttempts`, the client closes the
 connection once those attempts run out, and each consumer reports `consumerStopped` with the
 cause.
+
+`idleHeartbeat` sets that interval in milliseconds, defaulting to 15,000, so an outage
+is first reported after 30 seconds by default. It accepts whole milliseconds from 500
+through 30,000. Pull requests expire after twice the heartbeat interval; that expiry
+also sets the client's jittered retry delay for a missing durable. Smaller values
+shorten recovery waits and increase heartbeat, pull, and retry traffic. Keep the default
+unless you need a different recovery cadence.
 
 An `emit` made while the connection is down never hangs. Each request it makes to the server
 waits at most 5 s, so while the client is reconnecting the emit rejects with the client's
@@ -93,7 +100,8 @@ If the `flume` stream is deleted while the broker runs, the adapter recreates it
 default settings, so to recreate the stream with settings of your own, stop every broker
 first. A `publish()` that finds no stream recreates it and publishes once more. Each running
 consumer reports `consumerStalled` with a reason naming the missing durable or stream,
-recreates the stream if no other client has, recreates its durable, and resumes within about a
+recreates the stream if no other client has, recreates its durable, and, with the default
+heartbeat interval, resumes within about a
 minute. A consumer that was cut off when the stream went resumes within about a minute and a
 half of its reconnect. The messages the deleted stream held are gone. Every message in the
 recreated stream arrived after the loss, so a durable the consumer recreates starts from the

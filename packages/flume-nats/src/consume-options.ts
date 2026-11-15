@@ -3,7 +3,13 @@ import { ConsumeMessages } from "@nats-io/jetstream";
 export const EXPIRES_MS = 30_000;
 export const IDLE_HEARTBEAT_MS = 15_000;
 
-export function consumeOptionsFor(concurrency: number): ConsumeMessages {
+export function consumeOptionsFor({
+	concurrency,
+	idleHeartbeat,
+}: {
+	readonly concurrency: number;
+	readonly idleHeartbeat: number;
+}): ConsumeMessages {
 	const max_messages = Math.max(concurrency, 2);
 	const threshold_messages = Math.min(
 		Math.round(0.75 * max_messages),
@@ -23,7 +29,7 @@ export function consumeOptionsFor(concurrency: number): ConsumeMessages {
 	return {
 		max_messages,
 		threshold_messages,
-		expires: EXPIRES_MS,
-		idle_heartbeat: IDLE_HEARTBEAT_MS,
+		expires: 2 * idleHeartbeat,
+		idle_heartbeat: idleHeartbeat,
 	};
 }

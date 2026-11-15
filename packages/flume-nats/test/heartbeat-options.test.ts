@@ -1,0 +1,52 @@
+import {
+	DeliveryMode,
+	RetryPolicy,
+	Subscription,
+	Topic,
+} from "@joaofnds/flume";
+import { uniqueTopic } from "@joaofnds/flume-tck";
+import { describe, expect, it } from "vitest";
+import { NatsStreamsBroker } from "../src/index";
+import { durableFor } from "../src/subject";
+import { NatsHarness } from "./support/nats-harness";
+
+describe(NatsStreamsBroker, () => {
+	it.for([
+		{
+			name: "default",
+			idleHeartbeat: undefined,
+			heartbeatNanos: 15_000_000_000,
+			expiresNanos: 30_000_000_000,
+		},
+		{
+			name: "configured",
+			idleHeartbeat: 500,
+			heartbeatNanos: 500_000_000,
+			expiresNanos: 1_000_000_000,
+		},
+	])(
+		"sends the $name heartbeat and expiry to JetStream",
+		async ({ idleHeartbeat, heartbeatNanos, expiresNanos }) => {
+			await using harness = await NatsHarness.start("shared", {
+				idleHeartbeat,
+			});
+			const broker = await harness.startBroker();
+			const sub = new Subscription({
+				topic: new Topic(uniqueTopic()),
+				name: "heartbeat",
+				handler: { async handle() {} },
+				retry: new RetryPolicy({ maxAttempts: 3 }),
+				delivery: DeliveryMode.Competing,
+			});
+			const requests = await harness.observePull(durableFor(sub, ""));
+
+			await broker.consume(sub, async (message) => message.ack());
+
+			const request = await requests[Symbol.asyncIterator]().next();
+			expect(request.value?.json()).toMatchObject({
+				idle_heartbeat: heartbeatNanos,
+				expires: expiresNanos,
+			});
+		},
+	);
+});

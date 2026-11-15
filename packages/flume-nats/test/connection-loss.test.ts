@@ -18,17 +18,21 @@ import {
 } from "@nats-io/nats-core";
 import { NodeConnectionOptions } from "@nats-io/transport-node";
 import { describe, expect, it } from "vitest";
-import { EXPIRES_MS } from "../src/consume-options";
 import { NatsStreamsBroker } from "../src/index";
 import { durableFor, subjectFor } from "../src/subject";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
-import { NATS_URL, NatsHarness } from "./support/nats-harness";
+import {
+	NATS_URL,
+	NatsHarness,
+	RECOVERY_IDLE_HEARTBEAT_MS,
+} from "./support/nats-harness";
 
 const RECONNECT_BUDGET: NodeConnectionOptions = {
 	maxReconnectAttempts: 2,
 	reconnectTimeWait: 200,
 };
-const OUTAGE_STALL_TIMEOUT_MS = 40_000;
+const OUTAGE_STALL_TIMEOUT_MS = 5_000;
+const OUTAGE_RESUME_TIMEOUT_MS = 10_000;
 // the README's bound on each server request an emit makes
 const STATED_REQUEST_BOUND_MS = 5_000;
 const TIMER_SLACK_MS = 1_000;
@@ -82,9 +86,11 @@ describe.concurrent("connection loss", () => {
 
 	describe("with the default reconnect options", () => {
 		it(
-			"reports the consumer stalled through a long outage and resumes after it",
+			"reports the consumer stalled after two heartbeat intervals and resumes",
 			async () => {
-				await using harness = await NatsHarness.start();
+				await using harness = await NatsHarness.start("shared", {
+					idleHeartbeat: RECOVERY_IDLE_HEARTBEAT_MS,
+				});
 				const proxy = await harness.proxy();
 				const { probe } = harness;
 				const broker = await harness.startBroker({ servers: proxy.url });
@@ -104,15 +110,12 @@ describe.concurrent("connection loss", () => {
 					message: "the connection should come back once the server does",
 				});
 				await broker.publish(sub.topic, encode("after"));
-				// at-least-once lets "before" arrive again after the cut, and a
-				// failed first consumer.info() after the reconnect retries after
-				// EXPIRES_MS
 				await waitFor(() => deliveries.received("after"), {
-					timeout: EXPIRES_MS + 5_000,
+					timeout: OUTAGE_RESUME_TIMEOUT_MS,
 					message: "the consumer should resume after the outage",
 				});
 
-				expect(outageMs).toBeGreaterThanOrEqual(30_000);
+				expect(outageMs).toBeGreaterThanOrEqual(2 * RECOVERY_IDLE_HEARTBEAT_MS);
 				expect(probe.consumerStalledCalls[0]).toEqual({
 					subject: subjectFor(sub.topic.name),
 					durable: durableFor(sub, ""),
@@ -122,7 +125,7 @@ describe.concurrent("connection loss", () => {
 				});
 				expect(probe.consumerStoppedCalls).toEqual([]);
 			},
-			OUTAGE_STALL_TIMEOUT_MS + EXPIRES_MS + 20_000,
+			OUTAGE_STALL_TIMEOUT_MS + OUTAGE_RESUME_TIMEOUT_MS + 5_000,
 		);
 
 		describe("during an outage", () => {

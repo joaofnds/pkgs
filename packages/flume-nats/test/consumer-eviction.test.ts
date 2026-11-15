@@ -13,7 +13,7 @@ import {
 import { NatsConnection } from "@nats-io/nats-core";
 import { connect } from "@nats-io/transport-node";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { consumeOptionsFor } from "../src/consume-options";
+import { consumeOptionsFor, IDLE_HEARTBEAT_MS } from "../src/consume-options";
 import { ConsumerDrain } from "../src/consumer-drain";
 import { ConsumerRegistry } from "../src/consumer-registry";
 import {
@@ -61,7 +61,9 @@ describe("ConsumerRegistry against a live JetStream consumer", () => {
 		const nc = await connect({ servers: NATS_URL });
 		const js = jetstream(nc);
 		const consumer = await js.consumers.get(STREAM, durable);
-		const messages = await consumer.consume(consumeOptionsFor(1));
+		const messages = await consumer.consume(
+			consumeOptionsFor({ concurrency: 1, idleHeartbeat: IDLE_HEARTBEAT_MS }),
+		);
 		const registry = new ConsumerRegistry();
 		registry.add(messages);
 		void new ConsumerDrain(new NoopBrokerProbe(), 1, nc, () =>

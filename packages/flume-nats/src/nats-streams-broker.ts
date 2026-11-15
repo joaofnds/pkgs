@@ -120,15 +120,13 @@ export class NatsStreamsBroker implements Broker {
 		await ensureDurable(deliverPolicyFor(sub));
 
 		const consumer = await js.consumers.get(STREAM, durable);
-		const messages = await consumer.consume(
-			consumeOptionsFor(this.options.concurrency),
-		);
+		const messages = await consumer.consume(consumeOptionsFor(this.options));
 		// registered before any await: notify() only reaches listeners already
 		// registered, and the initial pull fires from the constructor
 		const status = messages.status();
 		const recoveryStatus = messages.status();
 		this.running.add(messages);
-		void new ConsumerHealth(this.probe).watch(
+		void new ConsumerHealth(this.probe, this.options.idleHeartbeat).watch(
 			status,
 			lifecycle,
 			subjectFor(sub.topic.name),

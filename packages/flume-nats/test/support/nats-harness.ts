@@ -4,12 +4,21 @@ import {
 	jetstream,
 	jetstreamManager,
 } from "@nats-io/jetstream";
-import { NatsConnection } from "@nats-io/nats-core";
+import {
+	NatsConnection,
+	Subscription as NatsSubscription,
+} from "@nats-io/nats-core";
 import { connect, NodeConnectionOptions } from "@nats-io/transport-node";
-import { BrokerProbe, NatsStreamsBroker } from "../../src/index";
+import {
+	BrokerProbe,
+	NatsBrokerOptions,
+	NatsStreamsBroker,
+} from "../../src/index";
+import { STREAM } from "../../src/subject";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 
 export const NATS_URL = "nats://localhost:4223";
+export const RECOVERY_IDLE_HEARTBEAT_MS = 500;
 
 export class NatsHarness implements AsyncDisposable {
 	private readonly brokers: NatsStreamsBroker[] = [];
@@ -21,11 +30,15 @@ export class NatsHarness implements AsyncDisposable {
 		private readonly connection: NatsConnection,
 		readonly jsm: JetStreamManager,
 		private readonly nats: NodeConnectionOptions,
+		private readonly brokerOptions: Pick<NatsBrokerOptions, "idleHeartbeat">,
 	) {
 		this.js = jetstream(connection);
 	}
 
-	static async start(account = "shared"): Promise<NatsHarness> {
+	static async start(
+		account = "shared",
+		brokerOptions: Pick<NatsBrokerOptions, "idleHeartbeat"> = {},
+	): Promise<NatsHarness> {
 		const nats = { servers: NATS_URL, user: account, pass: "test" };
 		const connection = await connect(nats);
 
@@ -34,6 +47,7 @@ export class NatsHarness implements AsyncDisposable {
 				connection,
 				await jetstreamManager(connection),
 				nats,
+				brokerOptions,
 			);
 		} catch (error) {
 			await connection.close();
@@ -46,7 +60,7 @@ export class NatsHarness implements AsyncDisposable {
 		probe: BrokerProbe = this.probe,
 	): Promise<NatsStreamsBroker> {
 		const broker = new NatsStreamsBroker(
-			{ nats: { ...this.nats, ...nats }, ackWait: 2000 },
+			{ ...this.brokerOptions, nats: { ...this.nats, ...nats }, ackWait: 2000 },
 			probe,
 		);
 		this.brokers.push(broker);
@@ -59,6 +73,16 @@ export class NatsHarness implements AsyncDisposable {
 		const proxy = await FaultProxy.start(NATS_URL);
 		this.proxies.push(proxy);
 		return proxy;
+	}
+
+	async observePull(durable: string): Promise<NatsSubscription> {
+		const requests = this.connection.subscribe(
+			`$JS.API.CONSUMER.MSG.NEXT.${STREAM}.${durable}`,
+			{ max: 1 },
+		);
+		await this.connection.flush();
+
+		return requests;
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {

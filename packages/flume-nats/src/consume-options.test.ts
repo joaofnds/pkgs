@@ -7,6 +7,22 @@ import {
 
 describe(consumeOptionsFor, () => {
 	it.for([
+		{ idleHeartbeat: 500, expires: 1000 },
+		{ idleHeartbeat: 15_000, expires: 30_000 },
+		{ idleHeartbeat: 30_000, expires: 60_000 },
+	])(
+		"expires pulls after two $idleHeartbeat ms heartbeats",
+		({ idleHeartbeat, expires }) => {
+			expect(consumeOptionsFor({ concurrency: 10, idleHeartbeat })).toEqual({
+				max_messages: 10,
+				threshold_messages: 8,
+				idle_heartbeat: idleHeartbeat,
+				expires,
+			});
+		},
+	);
+
+	it.for([
 		{ concurrency: 1, maxMessages: 2, thresholdMessages: 1 },
 		{ concurrency: 2, maxMessages: 2, thresholdMessages: 1 },
 		{ concurrency: 3, maxMessages: 3, thresholdMessages: 2 },
@@ -16,7 +32,10 @@ describe(consumeOptionsFor, () => {
 	])(
 		"derives max_messages $maxMessages and threshold_messages $thresholdMessages for concurrency $concurrency",
 		({ concurrency, maxMessages, thresholdMessages }) => {
-			const options = consumeOptionsFor(concurrency);
+			const options = consumeOptionsFor({
+				concurrency,
+				idleHeartbeat: IDLE_HEARTBEAT_MS,
+			});
 
 			expect(options).toMatchObject({
 				max_messages: maxMessages,
@@ -32,7 +51,10 @@ describe(consumeOptionsFor, () => {
 	)(
 		"keeps the progress invariant for every concurrency, e.g. %i",
 		(concurrency) => {
-			const options = consumeOptionsFor(concurrency);
+			const options = consumeOptionsFor({
+				concurrency,
+				idleHeartbeat: IDLE_HEARTBEAT_MS,
+			});
 
 			expect(options.max_messages).toBeGreaterThanOrEqual(2);
 			expect(options.threshold_messages).toBeGreaterThanOrEqual(1);
@@ -45,6 +67,10 @@ describe(consumeOptionsFor, () => {
 	);
 
 	it("returns a fresh object on every call", () => {
-		expect(consumeOptionsFor(10)).not.toBe(consumeOptionsFor(10));
+		expect(
+			consumeOptionsFor({ concurrency: 10, idleHeartbeat: IDLE_HEARTBEAT_MS }),
+		).not.toBe(
+			consumeOptionsFor({ concurrency: 10, idleHeartbeat: IDLE_HEARTBEAT_MS }),
+		);
 	});
 });

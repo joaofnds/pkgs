@@ -2,13 +2,8 @@ import { Clock, SystemClock } from "@joaofnds/flume";
 import { ConsumerNotification } from "@nats-io/jetstream";
 import { BrokerProbe, DegradationReason, StallReason } from "./broker-probe";
 import { ConnectionEvents, ConnectionListener } from "./connection-lifecycle";
-import { IDLE_HEARTBEAT_MS } from "./consume-options";
 import { CancelTicks, SystemTicker, Ticker } from "./ticker";
 
-// A status notification is paced by the server, not by flume, so emission is
-// bounded rather than passed straight through. One second is fifteen times
-// faster than the fastest real signal (idle_heartbeat defaults to 15s), so the
-// bound never delays a genuine report.
 export const REPORT_INTERVAL_MS = 1000;
 
 type ReportedVerdict =
@@ -64,6 +59,7 @@ class Outage implements ConnectionListener {
 	private hasReconnected = false;
 
 	constructor(
+		private readonly idleHeartbeat: number,
 		private readonly ticker: Ticker,
 		private readonly hasEnded: () => boolean,
 		private readonly report: () => void,
@@ -74,7 +70,7 @@ class Outage implements ConnectionListener {
 		if (this.cancel) return;
 
 		this.ticks = 0;
-		this.cancel = this.ticker.every(IDLE_HEARTBEAT_MS, () => this.tick());
+		this.cancel = this.ticker.every(this.idleHeartbeat, () => this.tick());
 	}
 
 	reconnected(): void {
@@ -107,6 +103,7 @@ class Outage implements ConnectionListener {
 export class ConsumerHealth {
 	constructor(
 		private readonly probe: BrokerProbe,
+		private readonly idleHeartbeat: number,
 		private readonly clock: Clock = new SystemClock(),
 		private readonly ticker: Ticker = new SystemTicker(),
 	) {}
@@ -119,7 +116,7 @@ export class ConsumerHealth {
 		hasEnded: () => boolean,
 	): Promise<void> {
 		const states = new Map<string, ReasonState>();
-		const outage = new Outage(this.ticker, hasEnded, () =>
+		const outage = new Outage(this.idleHeartbeat, this.ticker, hasEnded, () =>
 			this.probe.consumerStalled({
 				subject,
 				durable,

@@ -8,18 +8,16 @@ import {
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { describe, expect, it } from "vitest";
-import { EXPIRES_MS, IDLE_HEARTBEAT_MS } from "../src/consume-options";
 import { NatsStreamsBroker } from "../src/index";
 import { ensureStream } from "../src/jetstream-topology";
 import { durableFor, STREAM, subjectFor } from "../src/subject";
-import { NatsHarness } from "./support/nats-harness";
+import {
+	NatsHarness,
+	RECOVERY_IDLE_HEARTBEAT_MS,
+} from "./support/nats-harness";
 
-// the running consume() re-reads its durable only after it has missed two
-// heartbeats, then waits out its pending pull before pulling again
-const RESUME_TIMEOUT_MS = 2 * IDLE_HEARTBEAT_MS + EXPIRES_MS;
-// a consumer back from an outage first retries its durable after a failed
-// lookup, then waits out the same resume
-const OUTAGE_RESUME_TIMEOUT_MS = EXPIRES_MS + RESUME_TIMEOUT_MS;
+const RESUME_TIMEOUT_MS = 10_000;
+const OUTAGE_RESUME_TIMEOUT_MS = 15_000;
 
 const LOSS_REASONS = [
 	"consumer_deleted",
@@ -64,7 +62,9 @@ describe.concurrent(NatsStreamsBroker, () => {
 		it(
 			"recreates the stream from the consumers and resumes every one",
 			async () => {
-				await using harness = await NatsHarness.start("stream-loss-consumers");
+				await using harness = await NatsHarness.start("stream-loss-consumers", {
+					idleHeartbeat: RECOVERY_IDLE_HEARTBEAT_MS,
+				});
 				const { jsm, js, probe } = harness;
 				const broker = await harness.startBroker();
 				const consumers = [
@@ -108,7 +108,9 @@ describe.concurrent(NatsStreamsBroker, () => {
 			it(
 				"delivers what the recreated stream received before the consumer came back",
 				async () => {
-					await using harness = await NatsHarness.start("stream-loss-outage");
+					await using harness = await NatsHarness.start("stream-loss-outage", {
+						idleHeartbeat: RECOVERY_IDLE_HEARTBEAT_MS,
+					});
 					const { jsm, js, probe } = harness;
 					const proxy = await harness.proxy();
 					const broker = await harness.startBroker({ servers: proxy.url });
@@ -149,7 +151,9 @@ describe.concurrent(NatsStreamsBroker, () => {
 		it(
 			"leaves it deleted while the stream survives",
 			async () => {
-				await using harness = await NatsHarness.start("stream-loss-durable");
+				await using harness = await NatsHarness.start("stream-loss-durable", {
+					idleHeartbeat: RECOVERY_IDLE_HEARTBEAT_MS,
+				});
 				const { jsm, probe } = harness;
 				const broker = await harness.startBroker();
 				const { durable } = await consuming(broker, "orphaned");

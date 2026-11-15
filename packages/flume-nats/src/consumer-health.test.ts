@@ -129,13 +129,12 @@ function watch(
 	source: AsyncIterable<ConsumerNotification>,
 	clock?: Clock,
 ): Promise<void> {
-	return new ConsumerHealth(probe, clock, new FakeTicker()).watch(
-		source,
-		new FakeConnectionEvents(),
-		SUBJECT,
-		DURABLE,
-		() => false,
-	);
+	return new ConsumerHealth(
+		probe,
+		IDLE_HEARTBEAT_MS,
+		clock,
+		new FakeTicker(),
+	).watch(source, new FakeConnectionEvents(), SUBJECT, DURABLE, () => false);
 }
 
 // lets the health watch's loop take what was pushed to its feed
@@ -291,6 +290,27 @@ describe(ConsumerHealth, () => {
 		).resolves.toBeUndefined();
 	});
 
+	it.for([500, 15_000, 30_000])(
+		"schedules outage checks at the configured %i ms heartbeat interval",
+		async (idleHeartbeat) => {
+			const ticker = new FakeTicker();
+			const notifications = new Feed<ConsumerNotification>();
+			const connection = new FakeConnectionEvents();
+			const watching = new ConsumerHealth(
+				probe,
+				idleHeartbeat,
+				new FakeClock(),
+				ticker,
+			).watch(notifications, connection, SUBJECT, DURABLE, () => false);
+
+			connection.disconnect();
+			notifications.stop();
+			await watching;
+
+			expect(ticker.intervals).toEqual([idleHeartbeat]);
+		},
+	);
+
 	describe("when the connection is lost", () => {
 		let ticker: FakeTicker;
 		let notifications: Feed<ConsumerNotification>;
@@ -303,7 +323,7 @@ describe(ConsumerHealth, () => {
 			notifications = new Feed();
 			connection = new FakeConnectionEvents();
 			ended = false;
-			watching = new ConsumerHealth(probe, new FakeClock(), ticker).watch(
+			watching = new ConsumerHealth(probe, 500, new FakeClock(), ticker).watch(
 				notifications,
 				connection,
 				SUBJECT,
@@ -322,12 +342,6 @@ describe(ConsumerHealth, () => {
 			notifications.push(NEXT);
 			await settled();
 		}
-
-		it("ticks once per idle heartbeat interval", async () => {
-			connection.disconnect();
-
-			expect(ticker.intervals).toEqual([IDLE_HEARTBEAT_MS]);
-		});
 
 		it("runs one set of ticks when a disconnect repeats", async () => {
 			connection.disconnect();
