@@ -46,9 +46,10 @@ own client version.
 
 ## How it maps onto JetStream
 
-- **One stream** (`flume`) binds the `flume.>` wildcard; every topic is published under
-  a `flume.` prefix, so arbitrary topic strings (including the `{topic}:dead:{name}`
-  dead-letter subjects the core Worker produces) are captured without per-topic setup.
+- **One stream** (`flume`) binds the `flume.>` wildcard. Each topic becomes
+  `flume.{topic}` without escaping, so topic names must form valid NATS publish
+  subjects. This also captures the `{topic}:dead:{name}` dead-letter subjects the core
+  Worker produces without per-topic setup.
 - **One durable consumer per (topic, subscription)**, keyed like Redis's per-stream
   group. Competing consumers share a durable and JetStream load-balances across the
   bound clients; **broadcast** appends the `instanceId` so every instance owns a durable

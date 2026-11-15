@@ -1,8 +1,5 @@
 import { DeliveryMode, Subscription } from "@joaofnds/flume";
 
-// One JetStream stream captures every Flume subject. Topics are arbitrary
-// strings, so each is published under a "flume." prefix and the stream binds the
-// "flume.>" wildcard. The stream name itself has no dots.
 export const STREAM = "flume";
 const SUBJECT_PREFIX = "flume.";
 export const STREAM_SUBJECTS = [`${SUBJECT_PREFIX}>`];
