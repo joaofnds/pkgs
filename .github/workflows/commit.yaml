@@ -16,18 +16,18 @@ jobs:
     env:
       NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           filter: tree:0
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: 1.4.4
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 26
+          node-version: 26.13.1
           registry-url: https://npm.pkg.github.com
           scope: "@joaofnds"
 
@@ -41,13 +41,13 @@ jobs:
       - run: bun run typecheck
       - run: bun run test
       - run: bun run check:node
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 24
+          node-version: 24.22.3
       - run: bun run check:node
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.1.0
         with:
-          node-version: 26
+          node-version: 26.13.1
       - run: bun run version
         if: github.event_name == 'push'
       - run: bun run publish

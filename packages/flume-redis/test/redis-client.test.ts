@@ -17,10 +17,10 @@ import { isClientClosedError } from "../src/index";
 // until someone re-observes the behaviours and edits the constant in the same
 // commit — otherwise the record would quietly start lying.
 //
-// peerDependencies.redis is ^6.0.0 while this file pins what the workspace
+// peerDependencies.redis is ^6.3.1 while this file pins what the workspace
 // installs. Green here says nothing about the rest of the range.
 
-const PROBED_VERSION = "6.2.1";
+const PROBED_VERSION = "6.3.1";
 const REDIS_URL = "redis://localhost:6381";
 const REFUSED_URL = "redis://localhost:6399";
 
@@ -74,24 +74,12 @@ describe("@redis/client", () => {
 		expect(() => write.emit("error", new Error("boom"))).not.toThrow();
 	});
 
-	// Guards the isOpen guards before destroy() in ConsumerLoop.abortReadClient
-	// and ConsumerLoop.stop. destroy() returns void and throws synchronously —
-	// it does not reject — so an unguarded destroy() on an already-stopped
-	// consumer would throw where nothing is awaiting it.
-	it("throws ClientClosedError synchronously when destroy() is called on a client that is not open", () => {
+	it("leaves an unopened client closed when destroy() is repeated", () => {
 		const client = createClient({ url: REFUSED_URL });
 
-		let thrown: unknown;
-		expect(() => {
-			try {
-				client.destroy();
-			} catch (error) {
-				thrown = error;
-				throw error;
-			}
-		}).toThrow();
-		expect(thrown).toBeInstanceOf(ClientClosedError);
-		expect(isClientClosedError(thrown)).toBe(true);
+		expect(() => client.destroy()).not.toThrow();
+		expect(() => client.destroy()).not.toThrow();
+		expect(client.isOpen).toBe(false);
 	});
 
 	// Guards the four connect() sites — RedisStreamsBroker.connect, .consume and
@@ -163,33 +151,8 @@ describe("@redis/client", () => {
 		await Promise.allSettled([connecting, bareSettlement]);
 	});
 
-	// Guards the same four connect() sites, from the other side: their await is
-	// both what trusts the settlement and the only handler on the promise.
-	//
-	// ConsumerLoop.replaceReadClient already carries the conclusion in a
-	// comment — connect() resolves on a client destroyed mid-connect, so isOpen
-	// is what says the replacement succeeded. These two pin why a resolved connect() is
-	// not evidence: one address, two destroy() timings, opposite settlements,
-	// isOpen false either way.
-	//
-	// The discriminator is whether destroy() lands while a connection attempt is
-	// in flight or during the backoff between attempts, and nothing else. In
-	// flight, RedisSocket's connect catch sees !isOpen and rethrows without
-	// scheduling a retry, so connect() rejects; during the backoff, the retry
-	// loop's condition goes false and it returns normally, so connect()
-	// resolves. Probed across the first, second and third 'reconnecting': the
-	// ordinal makes no difference, only the delay after it does.
-	//
-	// So these wait for a 'reconnecting' purely to reach a known point in the
-	// cycle. Destroying immediately after one lands inside the next attempt;
-	// waiting first lands in the backoff. ECONNREFUSED arrives in well under a
-	// millisecond, so the boundary between the two sits between 1ms and 5ms and
-	// the 50ms wait clears it by a wide margin.
-	//
-	// One way to get this wrong: waiting with node:events' once(client, ...)
-	// crashes the run rather than rejecting, because that helper binds its own
-	// 'error' listener which removes itself when it fires, leaving the client
-	// bare for the next socket fault. Wait on the client's own once() instead.
+	// Both an in-flight attempt and a retry backoff reject after destroy().
+	// The promise still needs a handler even when shutdown was intentional.
 	describe("connect() settlement after destroy()", () => {
 		it("rejects when destroy() lands inside a connection attempt", async () => {
 			const client = createWriteClient({
@@ -206,22 +169,20 @@ describe("@redis/client", () => {
 			expect(client.isOpen).toBe(false);
 		});
 
-		it("resolves when destroy() lands in the backoff between attempts", async () => {
+		it("rejects when destroy() lands in the backoff between attempts", async () => {
 			const client = createWriteClient({
 				url: REFUSED_URL,
-				socket: { connectTimeout: 200 },
+				socket: { connectTimeout: 200, reconnectStrategy: () => 200 },
+			});
+			const failedAttempt = new Promise<Error>((resolve) => {
+				client.once("error", resolve);
 			});
 			const connecting = client.connect();
 
-			// The attempt that follows fails in under a millisecond, so 50ms lands
-			// in the backoff after it.
-			await nextReconnect(client);
-			await new Promise((resolve) => setTimeout(resolve, 50));
+			const connectionError = await failedAttempt;
 			client.destroy();
 
-			// connect() resolves with the client itself, so a truthy resolution
-			// value is not evidence of a usable connection either.
-			await expect(connecting).resolves.toBe(client);
+			await expect(connecting).rejects.toBe(connectionError);
 			expect(client.isOpen).toBe(false);
 		});
 	});

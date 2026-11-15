@@ -156,8 +156,8 @@ export class ConsumerLoop implements ConsumerHandle {
 		this.readClient = client;
 		await this.withReadDeadline("connect", (fresh) => fresh.connect());
 
-		// connect() resolves on a client destroyed mid-connect, so isOpen is what
-		// says the replacement succeeded. ReadDeadlineError, never ClientClosedError:
+		// A stop can race readiness, so isOpen confirms the replacement is usable.
+		// ReadDeadlineError, never ClientClosedError:
 		// the latter would route through stopsConsumer and stop a recoverable consumer.
 		if (!client.isOpen) {
 			this.abortReadClient(client);

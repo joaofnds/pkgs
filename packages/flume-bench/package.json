@@ -23,10 +23,10 @@
     "@nats-io/jetstream": "^3.4.0",
     "@nats-io/nats-core": "^3.4.0",
     "@nats-io/transport-node": "^3.4.0",
-    "@types/node": "^26.3.0",
-    "bullmq": "^6.2.2",
+    "@types/node": "^26.6.6",
+    "bullmq": "^6.7.6",
     "ioredis": "^6.0.0",
     "mitata": "^1.0.34",
-    "redis": "^6.2.1"
+    "redis": "^6.3.1"
   }
 }

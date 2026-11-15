@@ -15,18 +15,27 @@
 		"version": "bun run nx release --skip-publish",
 		"publish": "bun run nx release publish",
 		"format": "bun fmt",
-		"check:node": "node --test scripts/node-compatibility.test.cjs",
+		"check:node": "node --test scripts/*compatibility.test.cjs",
 		"nx": "bun node_modules/nx/dist/bin/nx.js"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.5.10",
-		"@nx/js": "23.2.1",
-		"nx": "23.2.1",
+		"@biomejs/biome": "^2.6.8",
+		"@nx/js": "24.0.6",
+		"nx": "24.0.6",
 		"@types/bun": "^1.4.4",
 		"typescript": "6.0.3"
 	},
 	"workspaces": [
 		"packages/*"
 	],
-	"trustedDependencies": []
+	"trustedDependencies": [],
+	"overrides": {
+		"baseline-browser-mapping": "2.11.37",
+		"brace-expansion": "5.0.13",
+		"browserslist": "4.29.5",
+		"minimatch": "11.0.8"
+	},
+	"patchedDependencies": {
+		"nx@24.0.6": "patches/nx@24.0.6.patch"
+	}
 }

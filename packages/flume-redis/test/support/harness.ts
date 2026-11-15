@@ -145,7 +145,7 @@ export class BrokerHarness {
 		stream: string,
 	): Promise<Array<{ id: string; payload: Buffer }>> {
 		const range = await this.maint.xRange(stream, "-", "+");
-		return range.map((entry) => ({
+		return (range ?? []).map((entry) => ({
 			id: entry.id.toString(),
 			payload: entry.message.payload,
 		}));

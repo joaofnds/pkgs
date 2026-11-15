@@ -170,7 +170,7 @@ export class RedisStreamsBroker implements Broker {
 		let skipped = 0;
 		try {
 			const entries = await readClient.xRange(deadStream, "-", "+");
-			for (const entry of entries) {
+			for (const entry of entries ?? []) {
 				const deadLetter = DeadLetter.parse(bodyOf(entry.message));
 				const seen = await writeClient.sIsMember(
 					redrivenKey,

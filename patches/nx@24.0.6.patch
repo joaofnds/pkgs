@@ -1,0 +1,79 @@
+diff --git a/dist/src/command-line/release/utils/repository-git-tags.js b/dist/src/command-line/release/utils/repository-git-tags.js
+index f0b60f36fbffc315b25589d0afff6a4335245245..9951998b0e8555af608bf196637c353a0255c276 100644
+--- a/dist/src/command-line/release/utils/repository-git-tags.js
++++ b/dist/src/command-line/release/utils/repository-git-tags.js
+@@ -110,10 +110,7 @@ async function _RepoGitTags_alwaysCheckAllBranches(checkAllBranchesWhen) {
+             // Check if any glob pattern matches next
+             if (!alwaysCheckAllBranches) {
+                 alwaysCheckAllBranches = checkAllBranchesWhen.some((pattern) => {
+-                    const r = minimatch_1.minimatch.makeRe(pattern, { dot: true });
+-                    if (!r) {
+-                        return false;
+-                    }
++                    const r = require("../../../utils/legacy-glob-matcher").makeRe(pattern, { dot: true });
+                     return r.test(currentBranch);
+                 });
+             }
+diff --git a/dist/src/generators/utils/glob.js b/dist/src/generators/utils/glob.js
+index af0e4c3a456ca9e650f0796ed378ae3eb8535ca7..7da2b03fe0617008e1ffde059e959c223de67606 100644
+--- a/dist/src/generators/utils/glob.js
++++ b/dist/src/generators/utils/glob.js
+@@ -33,10 +33,7 @@ async function globAsync(tree, patterns) {
+ function combineGlobResultsWithTree(tree, patterns, results) {
+     const matches = new Set(results);
+     const combinedGlob = (0, globs_1.combineGlobPatterns)(patterns);
+-    const matcher = minimatch_1.minimatch.makeRe(combinedGlob);
+-    if (!matcher) {
+-        throw new Error('Invalid glob pattern: ' + combinedGlob);
+-    }
++    const matcher = require("../../utils/legacy-glob-matcher").makeRe(combinedGlob);
+     for (const change of tree.listChanges()) {
+         if (change.type !== 'UPDATE' && matcher.test(change.path)) {
+             if (change.type === 'CREATE') {
+diff --git a/dist/src/utils/find-matching-projects.js b/dist/src/utils/find-matching-projects.js
+index cadad9dca44f733fbe9f97e6fd96da40ce68157a..0e3689147947c56bdf095b710cb729ade80fb03b 100644
+--- a/dist/src/utils/find-matching-projects.js
++++ b/dist/src/utils/find-matching-projects.js
+@@ -204,13 +204,8 @@ exports.getMatchingStringsWithCache = (() => {
+         }
+         const patternCache = minimatchCache.get(pattern);
+         if (!regexCache.has(pattern)) {
+-            const regex = minimatch_1.minimatch.makeRe(pattern, { dot: true });
+-            if (regex) {
+-                regexCache.set(pattern, regex);
+-            }
+-            else {
+-                throw new Error('Invalid glob pattern ' + pattern);
+-            }
++            const regex = require("./legacy-glob-matcher").makeRe(pattern, { dot: true });
++            regexCache.set(pattern, regex);
+         }
+         const matcher = regexCache.get(pattern);
+         return items.filter((item) => {
+diff --git a/dist/src/utils/legacy-glob-matcher.js b/dist/src/utils/legacy-glob-matcher.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..cf7dc6e1a9468f70430cdcdae3c64d56f356a930
+--- /dev/null
++++ b/dist/src/utils/legacy-glob-matcher.js
+@@ -0,0 +1,21 @@
++"use strict";
++const { Minimatch } = require("minimatch");
++exports.makeRe = (pattern, options) => {
++    const matcher = new Minimatch(pattern, options);
++    const alternatives = matcher.globSet.map((expanded) => ({
++        pattern: expanded,
++        matcher: new Minimatch(expanded, { ...options, nonegate: true }),
++        root: expanded.endsWith("/**")
++            ? new Minimatch(expanded.replace(/(?:\/\*\*)+$/, ""), { ...options, nonegate: true })
++            : undefined,
++    }));
++    return {
++        test(value) {
++            const matched = alternatives.some((alternative) =>
++                (alternative.matcher.match(value) &&
++                    (!value.endsWith("/") || alternative.pattern.endsWith("/") || alternative.pattern.endsWith("**"))) ||
++                alternative.root?.match(value));
++            return matcher.negate ? value.length > 0 && !matched : matched;
++        },
++    };
++};
