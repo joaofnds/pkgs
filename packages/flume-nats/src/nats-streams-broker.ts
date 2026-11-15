@@ -33,6 +33,7 @@ import { durableFor, STREAM, subjectFor } from "./subject";
 
 interface Connection {
 	readonly nc: NatsConnection;
+	readonly lifecycle: ConnectionLifecycle;
 	readonly js: JetStreamClient;
 	readonly jsm: JetStreamManager;
 }
@@ -53,18 +54,23 @@ export class NatsStreamsBroker implements Broker {
 	}
 
 	async connect(): Promise<void> {
-		const nc = await connect({ noAsyncTraces: true, ...this.options.nats });
+		const nc = await connect(this.options.nats);
 
 		try {
 			const jsm = await jetstreamManager(nc);
-			this.connection = { nc, js: jetstream(nc), jsm };
+			this.connection = {
+				nc,
+				lifecycle: new ConnectionLifecycle(this.probe),
+				js: jetstream(nc),
+				jsm,
+			};
 		} catch (error) {
 			await nc.close();
 			throw error;
 		}
 
 		this.probe.connected();
-		void new ConnectionLifecycle(this.probe).watch(nc);
+		void this.connection.lifecycle.watch(nc);
 	}
 
 	async close(): Promise<void> {
@@ -85,7 +91,7 @@ export class NatsStreamsBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
-		const { nc, js, jsm } = await this.ready();
+		const { nc, lifecycle, js, jsm } = await this.ready();
 		const durable = durableFor(sub, this.options.instanceId);
 		await ensureConsumer(jsm, durable, sub, this.options.ackWait);
 
@@ -99,8 +105,10 @@ export class NatsStreamsBroker implements Broker {
 		this.running.add(messages);
 		void new ConsumerHealth(this.probe).watch(
 			status,
+			lifecycle,
 			subjectFor(sub.topic.name),
 			durable,
+			() => this.running.stopRequested(messages) || nc.isClosed(),
 		);
 		void new ConsumerDrain(this.probe, this.options.concurrency, nc, () =>
 			this.running.stopRequested(messages),

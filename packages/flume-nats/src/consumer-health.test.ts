@@ -1,7 +1,7 @@
 import { Clock } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { ConsumerNotification } from "@nats-io/jetstream";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	BrokerProbe,
 	ConsumerDegradation,
@@ -9,7 +9,11 @@ import {
 	DegradationReason,
 	StallReason,
 } from "./broker-probe";
+import { IDLE_HEARTBEAT_MS } from "./consume-options";
 import { ConsumerHealth, REPORT_INTERVAL_MS } from "./consumer-health";
+import { FakeConnectionEvents } from "./test-support/fake-connection-events";
+import { FakeTicker } from "./test-support/fake-ticker";
+import { Feed } from "./test-support/feed";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "./test-support/throwing-broker-probe";
 
@@ -76,19 +80,21 @@ const DEGRADING: DegradationCase[] = [
 	},
 ];
 
+const NEXT: ConsumerNotification = {
+	type: "next",
+	options: {
+		batch: 10,
+		no_wait: false,
+		expires: 30_000,
+		max_bytes: 0,
+		idle_heartbeat: 15_000,
+	},
+};
+
 const ROUTINE: ConsumerNotification[] = [
 	{ type: "debug", code: 100, description: "ignored status" },
 	{ type: "discard", messagesLeft: 3, bytesLeft: 512 },
-	{
-		type: "next",
-		options: {
-			batch: 10,
-			no_wait: false,
-			expires: 30_000,
-			max_bytes: 0,
-			idle_heartbeat: 15_000,
-		},
-	},
+	NEXT,
 	{ type: "heartbeat", lastConsumerSequence: 7, lastStreamSequence: 9 },
 	{ type: "flow_control" },
 	{ type: "consumer_pinned", id: "pin-1" },
@@ -123,7 +129,18 @@ function watch(
 	source: AsyncIterable<ConsumerNotification>,
 	clock?: Clock,
 ): Promise<void> {
-	return new ConsumerHealth(probe, clock).watch(source, SUBJECT, DURABLE);
+	return new ConsumerHealth(probe, clock, new FakeTicker()).watch(
+		source,
+		new FakeConnectionEvents(),
+		SUBJECT,
+		DURABLE,
+		() => false,
+	);
+}
+
+// lets the health watch's loop take what was pushed to its feed
+function settled(): Promise<void> {
+	return new Promise((resolve) => setImmediate(resolve));
 }
 
 async function* sourceOf(
@@ -272,5 +289,197 @@ describe(ConsumerHealth, () => {
 		await expect(
 			watch(new ThrowingBrokerProbe(), sourceOf(DELETED, NO_RESPONDERS)),
 		).resolves.toBeUndefined();
+	});
+
+	describe("when the connection is lost", () => {
+		let ticker: FakeTicker;
+		let notifications: Feed<ConsumerNotification>;
+		let connection: FakeConnectionEvents;
+		let ended: boolean;
+		let watching: Promise<void>;
+
+		beforeEach(() => {
+			ticker = new FakeTicker();
+			notifications = new Feed();
+			connection = new FakeConnectionEvents();
+			ended = false;
+			watching = new ConsumerHealth(probe, new FakeClock(), ticker).watch(
+				notifications,
+				connection,
+				SUBJECT,
+				DURABLE,
+				() => ended,
+			);
+		});
+
+		afterEach(async () => {
+			notifications.stop();
+			await watching;
+		});
+
+		async function resume(): Promise<void> {
+			connection.reconnect();
+			notifications.push(NEXT);
+			await settled();
+		}
+
+		it("ticks once per idle heartbeat interval", async () => {
+			connection.disconnect();
+
+			expect(ticker.intervals).toEqual([IDLE_HEARTBEAT_MS]);
+		});
+
+		it("runs one set of ticks when a disconnect repeats", async () => {
+			connection.disconnect();
+
+			connection.disconnect();
+
+			expect(ticker.running).toBe(1);
+		});
+
+		it("reports nothing on the first tick", async () => {
+			connection.disconnect();
+
+			ticker.tick();
+
+			expect(probe.consumerStalledCalls).toEqual([]);
+		});
+
+		it("reports the consumer stalled on the second tick", async () => {
+			connection.disconnect();
+
+			ticker.tick(2);
+
+			expect(probe.consumerStalledCalls).toEqual([stall("connection_lost", 1)]);
+		});
+
+		it("reports again on every later tick", async () => {
+			connection.disconnect();
+
+			ticker.tick(4);
+
+			expect(probe.consumerStalledCalls).toEqual([
+				stall("connection_lost", 1),
+				stall("connection_lost", 1),
+				stall("connection_lost", 1),
+			]);
+		});
+
+		it("keeps reporting after a reconnect until the consumer pulls", async () => {
+			connection.disconnect();
+			connection.reconnect();
+
+			ticker.tick(2);
+
+			expect(probe.consumerStalledCalls).toEqual([stall("connection_lost", 1)]);
+		});
+
+		it("keeps reporting through a pull made during the outage", async () => {
+			connection.disconnect();
+			notifications.push(NEXT);
+			await settled();
+
+			ticker.tick(2);
+
+			expect(probe.consumerStalledCalls).toEqual([stall("connection_lost", 1)]);
+		});
+
+		it("stops reporting at the first pull after a reconnect", async () => {
+			connection.disconnect();
+			ticker.tick(2);
+
+			await resume();
+			ticker.tick(2);
+
+			expect(probe.consumerStalledCalls).toEqual([stall("connection_lost", 1)]);
+			expect(ticker.running).toBe(0);
+		});
+
+		it("reports nothing when the consumer pulls again before the second tick", async () => {
+			connection.disconnect();
+			ticker.tick();
+
+			await resume();
+			ticker.tick(3);
+
+			expect(probe.consumerStalledCalls).toEqual([]);
+		});
+
+		it("keeps reporting when the connection drops again before the consumer pulls", async () => {
+			connection.disconnect();
+			connection.reconnect();
+			connection.disconnect();
+
+			notifications.push(NEXT);
+			await settled();
+			ticker.tick(2);
+
+			expect(probe.consumerStalledCalls).toEqual([stall("connection_lost", 1)]);
+		});
+
+		it("counts a later outage from its own start", async () => {
+			connection.disconnect();
+			ticker.tick();
+			await resume();
+
+			connection.disconnect();
+			ticker.tick();
+
+			expect(probe.consumerStalledCalls).toEqual([]);
+		});
+
+		it("keeps reporting a later outage through a pull made during it", async () => {
+			connection.disconnect();
+			await resume();
+			connection.disconnect();
+
+			notifications.push(NEXT);
+			await settled();
+			ticker.tick(2);
+
+			expect(probe.consumerStalledCalls).toEqual([stall("connection_lost", 1)]);
+		});
+
+		it("hands over to the consumer's own failure once it reports one after a reconnect", async () => {
+			connection.disconnect();
+			connection.reconnect();
+
+			notifications.push({
+				type: "consumer_not_found",
+				name: DURABLE,
+				stream: "flume",
+				count: 1,
+			});
+			await settled();
+			ticker.tick(2);
+
+			expect(probe.consumerStalledCalls).toEqual([
+				stall("consumer_not_found", 1, 1),
+			]);
+			expect(ticker.running).toBe(0);
+		});
+
+		// stop() reaches the status listeners only through the message iterator,
+		// which a drain with every slot held by a hung handler never reads
+		it("stops reporting once the consumer has ended while its status stays open", async () => {
+			connection.disconnect();
+			ticker.tick();
+
+			ended = true;
+			ticker.tick();
+
+			expect(probe.consumerStalledCalls).toEqual([]);
+			expect(ticker.running).toBe(0);
+		});
+
+		it("stops its ticks and unsubscribes when the consumer ends", async () => {
+			connection.disconnect();
+
+			notifications.stop();
+			await watching;
+
+			expect(ticker.running).toBe(0);
+			expect(connection.subscribers).toBe(0);
+		});
 	});
 });

@@ -2,7 +2,8 @@ export type StallReason =
 	| "consumer_deleted"
 	| "consumer_not_found"
 	| "stream_not_found"
-	| "heartbeats_missed";
+	| "heartbeats_missed"
+	| "connection_lost";
 
 export type DegradationReason =
 	| "no_responders"

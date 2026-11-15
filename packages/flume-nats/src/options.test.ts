@@ -23,6 +23,35 @@ describe(resolveOptions, () => {
 		expect(resolveOptions({ nats: NATS }).concurrency).toBe(10);
 	});
 
+	it("reconnects without limit by default", () => {
+		expect(resolveOptions({ nats: NATS }).nats.maxReconnectAttempts).toBe(-1);
+	});
+
+	it("keeps a reconnect budget the caller sets", () => {
+		const nats = { ...NATS, maxReconnectAttempts: 3 };
+
+		expect(resolveOptions({ nats }).nats.maxReconnectAttempts).toBe(3);
+	});
+
+	// the client reads an explicit undefined as 0 and gives up after one attempt
+	it("reconnects without limit when the caller passes an unset budget", () => {
+		const nats = { ...NATS, maxReconnectAttempts: undefined };
+
+		expect(resolveOptions({ nats }).nats.maxReconnectAttempts).toBe(-1);
+	});
+
+	it("turns off async traces unless the caller turns them on", () => {
+		expect(resolveOptions({ nats: NATS }).nats.noAsyncTraces).toBe(true);
+		expect(
+			resolveOptions({ nats: { ...NATS, noAsyncTraces: false } }).nats
+				.noAsyncTraces,
+		).toBe(false);
+	});
+
+	it("passes the caller's connection options through", () => {
+		expect(resolveOptions({ nats: NATS }).nats.servers).toBe(NATS.servers);
+	});
+
 	it("rejects an invalid concurrency at broker construction", () => {
 		expect(() => new NatsStreamsBroker({ nats: NATS, concurrency: 0 })).toThrow(
 			new InvalidConcurrencyError(0),

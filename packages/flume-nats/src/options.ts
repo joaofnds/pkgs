@@ -22,6 +22,9 @@ export interface ResolvedNatsOptions {
 	readonly ackWait: number;
 }
 
+// nats-core reads -1 as no limit on reconnect attempts
+const UNLIMITED_RECONNECT_ATTEMPTS = -1;
+
 export function resolveOptions(
 	options: NatsBrokerOptions,
 ): ResolvedNatsOptions {
@@ -31,7 +34,12 @@ export function resolveOptions(
 	}
 
 	return {
-		nats: options.nats,
+		nats: {
+			noAsyncTraces: true,
+			...options.nats,
+			maxReconnectAttempts:
+				options.nats.maxReconnectAttempts ?? UNLIMITED_RECONNECT_ATTEMPTS,
+		},
 		instanceId: options.instanceId ?? `${hostname()}:${process.pid}`,
 		concurrency,
 		ackWait: options.ackWait ?? 5000,

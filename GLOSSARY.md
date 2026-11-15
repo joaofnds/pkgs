@@ -29,7 +29,8 @@ choice.
   faults (ack failures) also consume the budget — accepted on PKGS-27.
 - **reconnect budget**: how many times a broker client tries to reconnect after losing
   its server before it gives up and closes the connection (NATS `maxReconnectAttempts`,
-  default 10). Spending it ends every consumer on that connection. Distinct from the
+  which flume-nats sets to unlimited unless the caller sets it). Spending it ends every
+  consumer on that connection. Distinct from the
   retry budget, which counts handler invocations per message.
 - **stop request**: the host asking for a consumer to end, through `RunningConsumer.stop()`
   or the broker's `close()`. A consumer that ends without one has died, and is reported

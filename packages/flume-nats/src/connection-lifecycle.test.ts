@@ -1,9 +1,24 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { ConnectionLifecycle } from "./connection-lifecycle";
+import {
+	ConnectionLifecycle,
+	ConnectionListener,
+} from "./connection-lifecycle";
 import { FakeConnection } from "./test-support/fake-connection";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 
 const SERVER = "nats://localhost:4222";
+
+class RecordingListener implements ConnectionListener {
+	readonly events: string[] = [];
+
+	disconnected(): void {
+		this.events.push("disconnected");
+	}
+
+	reconnected(): void {
+		this.events.push("reconnected");
+	}
+}
 
 describe(ConnectionLifecycle, () => {
 	let probe: RecordingBrokerProbe;
@@ -37,5 +52,33 @@ describe(ConnectionLifecycle, () => {
 
 		expect(probe.disconnectedCount).toBe(0);
 		expect(probe.reconnectedCount).toBe(0);
+	});
+
+	it("tells a subscriber of each disconnect and reconnect, in order", async () => {
+		const lifecycle = new ConnectionLifecycle(probe);
+		const listener = new RecordingListener();
+		lifecycle.subscribe(listener);
+
+		await lifecycle.watch(
+			new FakeConnection([
+				{ type: "disconnect", server: SERVER },
+				{ type: "reconnect", server: SERVER },
+			]),
+		);
+
+		expect(listener.events).toEqual(["disconnected", "reconnected"]);
+	});
+
+	it("tells a listener nothing once it unsubscribes", async () => {
+		const lifecycle = new ConnectionLifecycle(probe);
+		const listener = new RecordingListener();
+		const unsubscribe = lifecycle.subscribe(listener);
+
+		unsubscribe();
+		await lifecycle.watch(
+			new FakeConnection([{ type: "disconnect", server: SERVER }]),
+		);
+
+		expect(listener.events).toEqual([]);
 	});
 });

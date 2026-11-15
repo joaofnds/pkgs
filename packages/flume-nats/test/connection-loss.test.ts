@@ -10,6 +10,7 @@ import { FaultProxy } from "@joaofnds/flume-test-support";
 import { ConnectionError } from "@nats-io/nats-core";
 import { NodeConnectionOptions } from "@nats-io/transport-node";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { EXPIRES_MS } from "../src/consume-options";
 import { NatsStreamsBroker } from "../src/index";
 import { durableFor, subjectFor } from "../src/subject";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
@@ -19,6 +20,7 @@ const RECONNECT_BUDGET: NodeConnectionOptions = {
 	maxReconnectAttempts: 2,
 	reconnectTimeWait: 200,
 };
+const OUTAGE_STALL_TIMEOUT_MS = 40_000;
 
 function subscription(topic: string, name: string): Subscription {
 	return new Subscription({
@@ -39,6 +41,13 @@ class Deliveries {
 		this.messages.push(msg);
 		await msg.ack();
 	};
+
+	received(text: string): boolean {
+		const body = encode(text);
+		return this.messages.some(
+			(msg) => Buffer.compare(Buffer.from(msg.body), Buffer.from(body)) === 0,
+		);
+	}
 }
 
 describe("connection loss", () => {
@@ -63,10 +72,14 @@ describe("connection loss", () => {
 		servers: string,
 		brokerProbe = probe,
 	): Promise<NatsStreamsBroker> {
-		const broker = new NatsStreamsBroker(
-			{ nats: { servers, ...RECONNECT_BUDGET }, ackWait: 2000 },
-			brokerProbe,
-		);
+		return startWith({ servers, ...RECONNECT_BUDGET }, brokerProbe);
+	}
+
+	async function startWith(
+		nats: NodeConnectionOptions,
+		brokerProbe = probe,
+	): Promise<NatsStreamsBroker> {
+		const broker = new NatsStreamsBroker({ nats, ackWait: 2000 }, brokerProbe);
 		await broker.connect();
 		open.push(broker);
 		return broker;
@@ -89,6 +102,49 @@ describe("connection loss", () => {
 		proxy.refuseNew();
 		proxy.sever();
 	}
+
+	describe("with the default reconnect options", () => {
+		it(
+			"reports the consumer stalled through a long outage and resumes after it",
+			async () => {
+				const broker = await startWith({ servers: proxy.url });
+				const sub = subscription(uniqueTopic(), "outage");
+				const deliveries = await consuming(broker, sub);
+				const cutAt = Date.now();
+
+				spendReconnectBudget();
+				await waitFor(() => probe.consumerStalledCalls.length > 0, {
+					timeout: OUTAGE_STALL_TIMEOUT_MS,
+					message: "an outage past the stall bound should be reported",
+				});
+				const outageMs = Date.now() - cutAt;
+				proxy.acceptNew();
+				await waitFor(() => probe.reconnectedCount > 0, {
+					timeout: 10_000,
+					message: "the connection should come back once the server does",
+				});
+				await broker.publish(sub.topic, encode("after"));
+				// at-least-once lets "before" arrive again after the cut, and a
+				// failed first consumer.info() after the reconnect retries after
+				// EXPIRES_MS
+				await waitFor(() => deliveries.received("after"), {
+					timeout: EXPIRES_MS + 5_000,
+					message: "the consumer should resume after the outage",
+				});
+
+				expect(outageMs).toBeGreaterThanOrEqual(30_000);
+				expect(probe.consumerStalledCalls[0]).toEqual({
+					subject: subjectFor(sub.topic.name),
+					durable: durableFor(sub, ""),
+					reason: "connection_lost",
+					occurrences: 1,
+					consecutive: undefined,
+				});
+				expect(probe.consumerStoppedCalls).toEqual([]);
+			},
+			OUTAGE_STALL_TIMEOUT_MS + EXPIRES_MS + 20_000,
+		);
+	});
 
 	describe("when the reconnect budget runs out", () => {
 		it("reports the consumer stopped with the close cause", async () => {

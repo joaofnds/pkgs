@@ -56,6 +56,18 @@ own client version.
   paying a confirmation round-trip per message). `max_deliver` is unlimited — the core
   `Worker` owns the dead-letter decision and acks to stop redelivery.
 
+## Connection loss
+
+The adapter reconnects without limit by default (`maxReconnectAttempts: -1`, overridable
+through your connection options), so consumers resume once the server is back, however
+long it was gone. While the connection is down, each consumer reports `consumerStalled`
+with reason `connection_lost` to the broker probe after 30 s, which is two of JetStream's
+15 s idle-heartbeat intervals, and again every 15 s until, after the reconnect, it asks the
+server for messages or reports a stall of its own, such as `consumer_not_found` for a durable
+deleted during the outage. If you set a finite `maxReconnectAttempts`, the client closes the
+connection once those attempts run out, and each consumer reports `consumerStopped` with the
+cause.
+
 ## Performance
 
 The adapter dispatches up to `concurrency` deliveries at a time (default 10; 1 means

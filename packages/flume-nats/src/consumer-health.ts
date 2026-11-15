@@ -1,6 +1,9 @@
 import { Clock, SystemClock } from "@joaofnds/flume";
 import { ConsumerNotification } from "@nats-io/jetstream";
 import { BrokerProbe, DegradationReason, StallReason } from "./broker-probe";
+import { ConnectionEvents, ConnectionListener } from "./connection-lifecycle";
+import { IDLE_HEARTBEAT_MS } from "./consume-options";
+import { CancelTicks, SystemTicker, Ticker } from "./ticker";
 
 // A status notification is paced by the server, not by flume, so emission is
 // bounded rather than passed straight through. One second is fifteen times
@@ -50,18 +53,81 @@ function consecutiveOf(notification: ConsumerNotification): number | undefined {
 		: undefined;
 }
 
+// The library turns its heartbeat monitor off while disconnected, so an outage
+// is counted here instead, on the monitor's own schedule: two missed intervals
+// before the first report, then one report per interval.
+const OUTAGE_TICKS_BEFORE_STALL = 2;
+
+class Outage implements ConnectionListener {
+	private cancel?: CancelTicks;
+	private ticks = 0;
+	private hasReconnected = false;
+
+	constructor(
+		private readonly ticker: Ticker,
+		private readonly hasEnded: () => boolean,
+		private readonly report: () => void,
+	) {}
+
+	disconnected(): void {
+		this.hasReconnected = false;
+		if (this.cancel) return;
+
+		this.ticks = 0;
+		this.cancel = this.ticker.every(IDLE_HEARTBEAT_MS, () => this.tick());
+	}
+
+	reconnected(): void {
+		this.hasReconnected = true;
+	}
+
+	// a reconnect alone is not recovery: the consumer can sit re-checking its
+	// durable with nothing delivered, so the outage ends only when the consumer
+	// pulls again or reports a failure of its own, which then speaks for it
+	heardFrom(): void {
+		if (this.hasReconnected) this.end();
+	}
+
+	end(): void {
+		this.cancel?.();
+		this.cancel = undefined;
+	}
+
+	private tick(): void {
+		if (this.hasEnded()) {
+			this.end();
+			return;
+		}
+
+		this.ticks += 1;
+		if (this.ticks >= OUTAGE_TICKS_BEFORE_STALL) this.report();
+	}
+}
+
 export class ConsumerHealth {
 	constructor(
 		private readonly probe: BrokerProbe,
 		private readonly clock: Clock = new SystemClock(),
+		private readonly ticker: Ticker = new SystemTicker(),
 	) {}
 
 	async watch(
 		source: AsyncIterable<ConsumerNotification>,
+		connection: ConnectionEvents,
 		subject: string,
 		durable: string,
+		hasEnded: () => boolean,
 	): Promise<void> {
 		const states = new Map<string, ReasonState>();
+		const outage = new Outage(this.ticker, hasEnded, () =>
+			this.probe.consumerStalled({
+				subject,
+				durable,
+				reason: "connection_lost",
+				occurrences: 1,
+			}),
+		);
+		const unsubscribe = connection.subscribe(outage);
 
 		try {
 			// the body never awaits: the status listener is an unbounded queue,
@@ -70,6 +136,9 @@ export class ConsumerHealth {
 				// a type the library sends but does not declare must not throw in
 				// here: that would end health reporting for the process lifetime
 				const verdict = VERDICTS[notification.type] ?? IGNORED;
+				if (notification.type === "next" || verdict.kind === "stalled") {
+					outage.heardFrom();
+				}
 				if (verdict.kind === "ignored") continue;
 
 				const state = this.stateFor(states, verdict);
@@ -81,6 +150,9 @@ export class ConsumerHealth {
 			this.flush(states, subject, durable);
 		} catch {
 			this.reportWatchFailure(states, subject, durable);
+		} finally {
+			unsubscribe();
+			outage.end();
 		}
 	}
 
