@@ -68,7 +68,8 @@ choice.
 - **TCK / contract suite** — `@joaofnds/flume-tck`'s `brokerContractTests`: the
   cross-adapter port contract, run by each adapter against its real backend,
   asserting observable behavior only (no backend introspection, no fault
-  injection). Behavior needing a fault seam is pinned in the core suite instead.
+  injection). Behavior needing a fault seam is pinned outside it, in the core
+  suite or in an adapter's own suite through `@joaofnds/flume-test-support`.
 - **deliverFresh / redeliver** — `FakeBroker`'s two distinct drivers, kept
   separate because the Redis adapter cannot honor "count accurate on every
   delivery".

@@ -185,6 +185,10 @@ importers:
         version: 4.1.11(@types/node@26.3.0)(vite@8.0.16(@types/node@26.3.0)(esbuild@0.28.1)(tsx@4.23.12)(yaml@2.9.0))
 
   packages/flume-test-support:
+    dependencies:
+      '@joaofnds/flume':
+        specifier: workspace:^
+        version: link:../flume
     devDependencies:
       '@types/node':
         specifier: ^26.3.0
