@@ -1,0 +1,24 @@
+{
+  "name": "@joaofnds/flume-test-support",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "author": "joaofnds <joaofnds@joaofnds.com>",
+  "repository": {
+    "url": "https://github.com/joaofnds/pkgs.git",
+    "type": "git",
+    "directory": "packages/flume-test-support"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "pretest": "pnpm run typecheck",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.3.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.11"
+  }
+}

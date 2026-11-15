@@ -1,0 +1,12 @@
+{
+	"include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"],
+	"compilerOptions": {
+		"noEmit": true,
+		"lib": ["esnext"],
+		"module": "commonjs",
+		"skipLibCheck": true,
+		"strict": true,
+		"target": "esnext",
+		"types": ["node"]
+	}
+}

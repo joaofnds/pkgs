@@ -8,11 +8,11 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
+import { FaultProxy } from "@joaofnds/flume-test-support";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isReadDeadlineError } from "../src/errors";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
-import { StallingProxy } from "./support/stalling-proxy";
 
 const NOOP_HANDLER: EventHandler = { async handle() {} };
 const CASE_TIMEOUT = 30_000;
@@ -43,11 +43,11 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 describe("read deadline", () => {
 	let probe: RecordingBrokerProbe;
-	let proxy: StallingProxy;
+	let proxy: FaultProxy;
 
 	beforeEach(async () => {
 		probe = new RecordingBrokerProbe();
-		proxy = await StallingProxy.start();
+		proxy = await FaultProxy.start(REDIS_URL);
 	});
 
 	afterEach(() => {

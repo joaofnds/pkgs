@@ -5,35 +5,36 @@ interface Pair {
 	readonly upstream: net.Socket;
 }
 
-// A TCP proxy in front of the shared test server that can stop forwarding on
-// demand. It stalls only its own connections, so the other test files running in
-// parallel against the same server are untouched.
-export class StallingProxy {
+export class FaultProxy {
 	private readonly server: net.Server;
 	private readonly pairs = new Set<Pair>();
 	private readonly buffered: Array<() => void> = [];
 	private pattern?: string;
 	private stalled = false;
+	private refusing = false;
 
 	private constructor(
 		server: net.Server,
+		private readonly scheme: string,
 		private readonly upstreamHost: string,
 		private readonly upstreamPort: number,
 	) {
 		this.server = server;
 	}
 
-	static async start(
-		upstream = "redis://localhost:6381",
-	): Promise<StallingProxy> {
-		const url = new URL(upstream);
+	static async start(upstreamUrl: string): Promise<FaultProxy> {
+		const upstream = new URL(upstreamUrl);
+		if (upstream.port === "") {
+			throw new Error(`fault proxy upstream has no port: ${upstreamUrl}`);
+		}
 		const server = net.createServer();
-		const proxy = new StallingProxy(
+		const proxy = new FaultProxy(
 			server,
-			url.hostname,
-			Number(url.port || 6379),
+			upstream.protocol,
+			upstream.hostname,
+			Number(upstream.port),
 		);
-		server.on("connection", (client) => proxy.accept(client));
+		server.on("connection", (client) => proxy.connect(client));
 		await new Promise<void>((resolve) =>
 			server.listen(0, "127.0.0.1", resolve),
 		);
@@ -43,15 +44,15 @@ export class StallingProxy {
 	get url(): string {
 		const address = this.server.address();
 		if (address === null || typeof address === "string") {
-			throw new Error("stalling proxy is not listening");
+			throw new Error("fault proxy is not listening");
 		}
-		return `redis://127.0.0.1:${address.port}`;
+		return `${this.scheme}//127.0.0.1:${address.port}`;
 	}
 
 	// Arms the stall: the first client→server chunk carrying `pattern` stops
 	// forwarding on every connection, including ones dialled after the stall.
 	stallOn(pattern: string): void {
-		this.pattern = pattern;
+		this.pattern = pattern.toUpperCase();
 		this.stalled = false;
 	}
 
@@ -62,27 +63,45 @@ export class StallingProxy {
 		for (const flush of pending) flush();
 	}
 
-	close(): void {
-		this.pattern = undefined;
-		this.stalled = false;
-		this.buffered.length = 0;
+	sever(): void {
 		for (const pair of [...this.pairs]) {
 			pair.client.destroy();
 			pair.upstream.destroy();
 		}
 		this.pairs.clear();
+	}
+
+	// Keeps listening but closes each new connection on arrival. Closing the
+	// listener instead would free the port for anything else to bind.
+	refuseNew(): void {
+		this.refusing = true;
+	}
+
+	acceptNew(): void {
+		this.refusing = false;
+	}
+
+	close(): void {
+		this.pattern = undefined;
+		this.stalled = false;
+		this.buffered.length = 0;
+		this.sever();
 		this.server.close();
 	}
 
-	private accept(client: net.Socket): void {
-		const upstream = net.connect(this.upstreamPort, this.upstreamHost);
-		const pair: Pair = { client, upstream };
-		this.pairs.add(pair);
-
+	private connect(client: net.Socket): void {
 		// Without these listeners a write onto a destroyed socket is an uncaught
 		// exception that kills the vitest worker.
 		client.on("error", () => {});
+		if (this.refusing) {
+			client.destroy();
+			return;
+		}
+
+		const upstream = net.connect(this.upstreamPort, this.upstreamHost);
 		upstream.on("error", () => {});
+		const pair: Pair = { client, upstream };
+		this.pairs.add(pair);
 
 		const drop = (): void => {
 			this.pairs.delete(pair);

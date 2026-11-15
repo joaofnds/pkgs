@@ -8,8 +8,13 @@ export default defineConfig({
 		environment: "node",
 		testTimeout: 20000,
 		hookTimeout: 30000,
-		// @joaofnds/flume-tck ships TypeScript source (a vitest helper, never
-		// built), so vitest must transform it rather than externalize it.
-		server: { deps: { inline: [/@joaofnds\/flume-tck/] } },
+		// @joaofnds/flume-tck and @joaofnds/flume-test-support ship TypeScript
+		// source (vitest helpers, never built), so vitest must transform them
+		// rather than externalize them.
+		server: {
+			deps: {
+				inline: [/@joaofnds\/flume-tck/, /@joaofnds\/flume-test-support/],
+			},
+		},
 	},
 });
