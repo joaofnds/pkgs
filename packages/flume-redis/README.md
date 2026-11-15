@@ -103,6 +103,16 @@ option name and the value: `InvalidTimeoutError`, `InvalidCountError`,
 `InvalidBroadcastOptionsError`. `readTimeout: 0` is the one worth calling out: `BLOCK 0`
 waits forever, and no client-side timeout in `@redis/client` 6.x will cut it short.
 
+`redis.socket.socketTimeout` is optional. A connection that receives nothing for that
+long is closed, and `@redis/client`'s default reconnect strategy does not reconnect after
+a socket timeout. When you set one, the broker sends a `PING` on each connection every
+half `socketTimeout`, replacing any `pingInterval` you passed, so an idle connection stays
+open. An idle read connection otherwise hears from the server only once per
+`readTimeout`, so a `socketTimeout` must be an integer from twice `readTimeout` up to
+2147483647, Node's largest timer, or `InvalidSocketTimeoutError` is thrown at construction.
+A `socketTimeout` of 0 arms no timeout in `@redis/client`, so the broker leaves it and your
+`pingInterval` as they are.
+
 In containerized fleets where pids collide (pid 1 per container) or hostnames are
 shared, **override both `consumerName` and `instanceId`** — otherwise broadcast
 degrades to competing and reclaim may steal a peer's in-flight work.

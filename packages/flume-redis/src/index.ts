@@ -14,6 +14,7 @@ export * from "./invalid-count-error";
 export * from "./invalid-idle-time-error";
 export * from "./invalid-interval-error";
 export * from "./invalid-rate-error";
+export * from "./invalid-socket-timeout-error";
 export * from "./invalid-timeout-error";
 export * from "./logging-broker-probe";
 export * from "./noop-broker-probe";

@@ -72,16 +72,25 @@ export class BrokerHarness {
 	}
 
 	async clientIds(name: string): Promise<string[]> {
-		const list = String(await this.maint.sendCommand(["CLIENT", "LIST"]));
-		return list
-			.split("\n")
-			.filter((line) => line.includes(`name=${name}`))
-			.flatMap((line) => line.match(/^id=(\d+)/)?.[1] ?? []);
+		const lines = await this.clientList();
+		return lines.filter((line) => line.includes(`name=${name}`)).flatMap(idOf);
+	}
+
+	async idsByLastCommand(name: string, command: string): Promise<string[]> {
+		const lines = await this.clientList();
+		return lines
+			.filter(
+				(line) =>
+					line.includes(`name=${name}`) && line.includes(`cmd=${command}`),
+			)
+			.flatMap(idOf);
 	}
 
 	async killNamedClients(name: string): Promise<number> {
-		const ids = await this.clientIds(name);
+		return this.killClients(await this.clientIds(name));
+	}
 
+	async killClients(ids: readonly string[]): Promise<number> {
 		for (const id of ids) {
 			await this.maint.sendCommand(["CLIENT", "KILL", "ID", id]);
 		}
@@ -141,6 +150,15 @@ export class BrokerHarness {
 			payload: entry.message.payload,
 		}));
 	}
+
+	private async clientList(): Promise<string[]> {
+		return String(await this.maint.sendCommand(["CLIENT", "LIST"])).split("\n");
+	}
 }
 
 export type { ResolvedOptions };
+
+function idOf(clientListLine: string): string[] {
+	const id = clientListLine.match(/^id=(\d+)/)?.[1];
+	return id === undefined ? [] : [id];
+}

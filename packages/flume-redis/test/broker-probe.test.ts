@@ -267,15 +267,28 @@ describe("BrokerProbe wiring", () => {
 
 	it("reports a stop when a consumer's read client closes itself", async () => {
 		await using harness = await start({
-			redis: { url: REDIS_URL, socket: { socketTimeout: 300 } },
-			readTimeout: 1000,
+			redis: {
+				url: REDIS_URL,
+				name: "flume-reader",
+				socket: { reconnectStrategy: false },
+			},
 		});
 		const topic = uniqueTopic();
-
 		await harness.broker.consume(
 			subscription(topic, "h"),
 			new Deliveries().deliver,
 		);
+
+		let readers: string[] = [];
+		await waitFor(
+			async () => {
+				readers = await harness.idsByLastCommand("flume-reader", "xreadgroup");
+				return readers.length === 1;
+			},
+			{ message: "the read client should block in XREADGROUP" },
+		);
+
+		await harness.killClients(readers);
 
 		await waitFor(() => probe.consumerStoppedCalls.length === 1, {
 			message: "a read client that closed itself should surface as a stop",
@@ -308,8 +321,14 @@ describe("BrokerProbe wiring", () => {
 
 	it("reports a write client that gave up reconnecting", async () => {
 		await using harness = await start({
-			redis: { url: REDIS_URL, socket: { socketTimeout: 300 } },
+			redis: {
+				url: REDIS_URL,
+				name: "flume-writer",
+				socket: { reconnectStrategy: false },
+			},
 		});
+
+		expect(await harness.killNamedClients("flume-writer")).toBe(1);
 
 		await waitFor(() => probe.connectionAbandonedCalls.length === 1, {
 			message: "a write client that gave up should surface as abandoned",
@@ -319,6 +338,56 @@ describe("BrokerProbe wiring", () => {
 		await expect(
 			harness.broker.publish(new Topic(uniqueTopic()), encode("after")),
 		).rejects.toBeInstanceOf(BrokerClosedError);
+	});
+
+	it("keeps both clients open on an idle server under a socket timeout", async () => {
+		const readTimeout = 500;
+		await using harness = await start({
+			redis: {
+				url: REDIS_URL,
+				name: "flume-idle",
+				socket: { socketTimeout: 2 * readTimeout },
+			},
+			readTimeout,
+		});
+		await harness.broker.consume(
+			subscription(uniqueTopic(), "h"),
+			new Deliveries().deliver,
+		);
+
+		await sleep(4 * readTimeout);
+
+		expect(await harness.clientIds("flume-idle")).toHaveLength(2);
+		expect(probe.connectionAbandonedCalls).toEqual([]);
+		expect(probe.consumerStoppedCalls).toEqual([]);
+	});
+
+	it("keeps a consumer's read client open while its handler outlasts the socket timeout", async () => {
+		const readTimeout = 500;
+		const socketTimeout = 2 * readTimeout;
+		await using harness = await start({
+			redis: { url: REDIS_URL, socket: { socketTimeout } },
+			readTimeout,
+		});
+		const topic = uniqueTopic();
+		const deliveries = new Deliveries();
+		const handlerDelays = [2.5 * socketTimeout];
+		await harness.broker.consume(subscription(topic, "h"), async (msg) => {
+			await sleep(handlerDelays.shift() ?? 0);
+			await deliveries.deliver(msg);
+		});
+
+		await harness.broker.publish(new Topic(topic), encode("slow"));
+		await waitFor(() => deliveries.messages.length === 1, {
+			timeout: 4 * socketTimeout,
+			message: "the slow handler should finish",
+		});
+		await harness.broker.publish(new Topic(topic), encode("next"));
+
+		await waitFor(() => deliveries.messages.length === 2, {
+			message: "the read client should still deliver after the slow handler",
+		});
+		expect(probe.consumerStoppedCalls).toEqual([]);
 	});
 
 	it("survives a killed connection and resumes delivering", async () => {

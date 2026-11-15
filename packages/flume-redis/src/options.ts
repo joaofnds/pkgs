@@ -4,6 +4,7 @@ import { InvalidCountError } from "./invalid-count-error";
 import { InvalidIdleTimeError } from "./invalid-idle-time-error";
 import { InvalidIntervalError } from "./invalid-interval-error";
 import { InvalidRateError } from "./invalid-rate-error";
+import { InvalidSocketTimeoutError } from "./invalid-socket-timeout-error";
 import { InvalidTimeoutError } from "./invalid-timeout-error";
 
 export class InvalidBroadcastOptionsError extends Error {
@@ -69,6 +70,8 @@ const DEFAULT_REAPER: ReaperOptions = {
 	trim: false,
 };
 
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 export function resolveOptions(
 	options: RedisStreamsBrokerOptions,
 ): ResolvedOptions {
@@ -86,6 +89,7 @@ export function resolveOptions(
 	requireRate("reclaim.throughputThreshold", reclaim.throughputThreshold);
 	requireInterval("reaper.interval", reaper.interval);
 	requireInterval("broadcast.heartbeatInterval", broadcast.heartbeatInterval);
+	requireSocketTimeout(options.redis.socket?.socketTimeout, readTimeout);
 	if (broadcast.heartbeatTtl <= broadcast.heartbeatInterval) {
 		throw new InvalidBroadcastOptionsError(
 			broadcast.heartbeatInterval,
@@ -94,7 +98,7 @@ export function resolveOptions(
 	}
 
 	return {
-		redis: options.redis,
+		redis: withKeepalive(options.redis),
 		consumerName: options.consumerName ?? defaultId,
 		instanceId: options.instanceId ?? defaultId,
 		readTimeout,
@@ -103,6 +107,30 @@ export function resolveOptions(
 		broadcast,
 		reaper,
 	};
+}
+
+function withKeepalive(redis: RedisClientOptions): RedisClientOptions {
+	const socketTimeout = redis.socket?.socketTimeout;
+	if (!socketTimeout) return redis;
+
+	return { ...redis, pingInterval: Math.floor(socketTimeout / 2) };
+}
+
+function requireSocketTimeout(
+	socketTimeout: number | undefined,
+	readTimeout: number,
+): void {
+	if (socketTimeout === undefined || socketTimeout === 0) return;
+
+	if (
+		Number.isSafeInteger(socketTimeout) &&
+		socketTimeout >= 2 * readTimeout &&
+		socketTimeout <= MAX_TIMER_MS
+	) {
+		return;
+	}
+
+	throw new InvalidSocketTimeoutError({ socketTimeout, readTimeout });
 }
 
 function requireInterval(option: string, value: number): void {
