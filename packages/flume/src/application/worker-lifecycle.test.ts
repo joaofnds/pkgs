@@ -594,11 +594,15 @@ describe("worker lifetime", () => {
 		ConsumerLifetime.failConnection(
 			[first.lifetime, second.lifetime, broker],
 			"exhausted",
+			"replacement handshake ended",
+			"original connection ended",
 		);
 		expect(await b.terminal).toMatchObject({
 			status: "terminal",
 			scope: "connection",
 			name: "b",
+			cause: "replacement handshake ended",
+			recoveryCause: "original connection ended",
 		});
 		expect(await run.ended).toMatchObject({
 			status: "terminal",

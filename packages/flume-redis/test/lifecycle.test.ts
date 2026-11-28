@@ -205,6 +205,7 @@ describe("Redis connection ownership", () => {
 				subscriptions: [{ name: "process", maxAttempts: 3 }],
 			})),
 			redis: { url: REDIS_URL, name, socket: { reconnectStrategy: false } },
+			managedReplacement: { episodeTimeoutMs: 1000 },
 		});
 		const sub = subscription();
 		const sibling = subscription("sibling");
@@ -235,6 +236,49 @@ describe("Redis connection ownership", () => {
 			expect(healthy.lifetime.state.status).toBe("running");
 		} finally {
 			release.resolve();
+		}
+	});
+
+	it("lets the host isolate an exhausted reader before any revival", async () => {
+		const name = uniqueTopic();
+		await using h = await BrokerHarness.start({
+			members: [{ name: "jobs", namespace: "orders" }],
+			redis: { url: REDIS_URL, name, socket: { reconnectStrategy: false } },
+		});
+		const writers = await h.clientIds(name);
+		const decisions: string[] = [];
+		const app = new Flume({
+			broker: h.broker,
+			namespace: "orders",
+			codec: new JsonCodec(),
+			clock: new SystemClock(),
+			probe: new FakeProbe(),
+			onConsumerEnded(outcome) {
+				decisions.push(outcome.status);
+				if (
+					outcome.status === "stalled" &&
+					outcome.recovery === "replace-reader"
+				)
+					return "isolate";
+			},
+		});
+		const member = h.manifest.topics[0].subscriptions[0];
+		const handle = app.on(member, { async handle() {} });
+		try {
+			await app.start();
+			const read = newClient(await h.clientIds(name), writers);
+			await h.killClients([read]);
+			await waitFor(() => handle.state.status === "terminal");
+			expect(decisions).toEqual(["stalled"]);
+			expect(handle.state).toMatchObject({
+				status: "terminal",
+				scope: "subscription",
+				reason: "exhausted",
+			});
+			expect((await h.clientIds(name)).sort()).toEqual(writers.sort());
+			await app.emit("orders", "still writable");
+		} finally {
+			await app.stop();
 		}
 	});
 

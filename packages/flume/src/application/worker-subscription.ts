@@ -47,6 +47,7 @@ export class WorkerSubscription {
 		private readonly onFailure: (
 			failure: ConsumerFailure,
 			source: WorkerSubscription,
+			decision?: "stop" | "isolate",
 		) => void,
 	) {
 		const binding = this;
@@ -103,6 +104,7 @@ export class WorkerSubscription {
 			bindings.map((binding) => binding.lifetime),
 			failure.reason,
 			failure.cause,
+			...recoveryCause(failure),
 		);
 	}
 
@@ -110,16 +112,21 @@ export class WorkerSubscription {
 		consumer: Consumer,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
+		beforeReplacement: (cause: unknown) => "stop" | "isolate" | undefined,
 	): Promise<void> {
+		let decision: "stop" | "isolate" | undefined;
 		this.preparing = Promise.resolve().then(() => {
 			signal.throwIfAborted();
-			return consumer.prepare(this.sub, deliver, signal);
+			return consumer.prepare(this.sub, deliver, signal, (cause) => {
+				decision = beforeReplacement(cause);
+				return decision === undefined && !signal.aborted;
+			});
 		});
 		this.handle = await this.preparing;
 		this.detach = this.handle.lifetime.observeTerminal((outcome) => {
 			this.shutdown.abort();
 			if (outcome.status === "terminal") {
-				this.reportFailure(outcome);
+				this.reportFailure(outcome, decision);
 			} else if (!this.active && !signal.aborted) {
 				this.reportFailure({
 					status: "terminal",
@@ -154,13 +161,21 @@ export class WorkerSubscription {
 			});
 	}
 
-	private reportFailure(failure: ConsumerFailure): void {
-		this.onFailure(failure, this);
+	private reportFailure(
+		failure: ConsumerFailure,
+		decision?: "stop" | "isolate",
+	): void {
+		this.onFailure(failure, this, decision);
 		this.end(failure);
 	}
 
 	end(failure: ConsumerFailure): void {
-		this.lifetime.fail(failure.reason, failure.cause, failure.scope);
+		this.lifetime.fail(
+			failure.reason,
+			failure.cause,
+			failure.scope,
+			...recoveryCause(failure),
+		);
 	}
 
 	close(): Promise<void> {
@@ -201,4 +216,8 @@ export class WorkerSubscription {
 			});
 		}
 	}
+}
+
+function recoveryCause(failure: ConsumerFailure): [cause?: unknown] {
+	return Object.hasOwn(failure, "recoveryCause") ? [failure.recoveryCause] : [];
 }

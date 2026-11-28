@@ -57,6 +57,11 @@ const mutations = [
 		"delivery observed after stop",
 	],
 	[
+		"missing-stop",
+		"settles successive deliveries across worker lifetimes on one broker",
+		"successor did not settle its delivery",
+	],
+	[
 		"late-history",
 		"does not deliver events published before a startFrom:new subscription",
 		"historical record during the quiet window",

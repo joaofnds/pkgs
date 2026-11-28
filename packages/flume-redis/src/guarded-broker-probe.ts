@@ -7,6 +7,10 @@ import { RedriveResult } from "./redrive-result";
 export class GuardedBrokerProbe implements BrokerProbe<unknown> {
 	constructor(private readonly delegate: BrokerProbe) {}
 
+	policyFailed(cause: unknown): void {
+		observeSafely(() => this.delegate.policyFailed?.(observeFailure(cause)));
+	}
+
 	connected(): void {
 		observeSafely(() => this.delegate.connected());
 	}

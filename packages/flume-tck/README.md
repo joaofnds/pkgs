@@ -31,9 +31,8 @@ handle the event while the first callback is held.
 
 The suite waits `quietWindowMs` before closing observations that require no
 further deliveries. It defaults to **250 ms** and must exceed the adapter's
-redelivery window to catch a missing ack. The NATS fixture uses a 2,000 ms ack
-deadline and a 3,000 ms observation window. The Redis fixture uses a 750 ms
-minimum idle time and a 1,000 ms observation window. `deliveryTimeoutMs` bounds
+redelivery window to catch a missing ack. The NATS fixture waits 18.5 seconds with an 18-second acknowledgement lease.
+The Redis fixture allows 18 seconds for its 16-second idle threshold and reclaim sweep. `deliveryTimeoutMs` bounds
 the wait for an expected delivery and defaults to **5,000 ms**.
 
 ## What it covers

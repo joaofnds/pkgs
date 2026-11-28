@@ -1,12 +1,15 @@
 import { describe, expect, it } from "bun:test";
+import { once } from "node:events";
 import {
+	DeliveredMessage,
 	DeliveryMode,
 	ManagedReplacementOptions,
 	RetryPolicy,
+	SettlementUnconfirmedError,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
+import { uniqueTopic, waitFor, waitForResult } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { NatsStreamsBroker } from "../src";
@@ -14,10 +17,10 @@ import { addressFor, consumerAddressFor } from "../src/nats-address";
 import { NATS_URL, NatsHarness } from "./support/nats-harness";
 import { ReloadableNats } from "./support/reloadable-nats";
 
-function subscriber(name: string): Subscription {
+function subscriber(topic: string, name = topic): Subscription {
 	return new Subscription({
 		name,
-		topic: new Topic(name),
+		topic: new Topic(topic),
 		delivery: DeliveryMode.Competing,
 		retry: new RetryPolicy({ maxAttempts: 2 }),
 		handler: { async handle() {} },
@@ -74,6 +77,109 @@ describe("NATS managed replacement", () => {
 				expect(lifetime.state.status).toBe("running");
 		},
 	);
+
+	it("rebinds with rotated credentials and confirms a fresh sibling delivery on the replacement socket", async () => {
+		const generation = uniqueTopic();
+		await using harness = await NatsHarness.start("shared", {
+			generation,
+			idleHeartbeat: 500,
+		});
+		// The restricted fixture principal cannot inspect this topic/subscription.
+		const denied = subscriber("bind-deny", "held");
+		const healthy = subscriber("healthy");
+		await harness.provision({ subscriptions: [denied, healthy] });
+		let dials = 0;
+		const proxy = await harness.proxy(() => dials++);
+		let principal = "shared";
+		const handshakes: string[] = [];
+		const broker = await harness.startBroker(
+			{
+				servers: proxy.url,
+				reconnect: false,
+				user: undefined,
+				pass: undefined,
+				authenticator: () => {
+					handshakes.push(principal);
+					return { user: principal, pass: "test" };
+				},
+			},
+			undefined,
+			{ managedReplacement: { initialMs: 100 } },
+		);
+		const received = Promise.withResolvers<DeliveredMessage>();
+		const revoked = await broker.consume(denied, async (message) =>
+			received.resolve(message),
+		);
+		const confirmed: string[] = [];
+		const sibling = await broker.consume(healthy, async (message) => {
+			await message.ack();
+			confirmed.push(message.id);
+		});
+		await broker.publish(denied.topic, Uint8Array.of(1));
+		const old = await waitForResult(
+			received.promise,
+			"held JetStream delivery",
+		);
+		await broker.publish(healthy.topic, Uint8Array.of(1));
+		await waitFor(() => confirmed.length === 1);
+		expect(handshakes).toEqual(["shared"]);
+		expect(proxy.activeConnections).toBe(1);
+
+		if (!old.execution)
+			throw new Error("missing registered delivery execution");
+		const retiring = once(old.execution.signal, "abort", {
+			signal: AbortSignal.timeout(5000),
+		});
+		proxy.sever();
+		await retiring;
+		// NATS reads credentials synchronously at each handshake. Publish the
+		// refreshed principal after the old receiving session has been revoked.
+		principal = "restricted";
+		const original = consumerAddressFor(denied, generation, "unused");
+		expect(
+			await waitForResult(
+				revoked.lifetime.terminal,
+				"restricted consumer refusal",
+			),
+		).toMatchObject({
+			status: "terminal",
+			scope: "subscription",
+			reason: "refused",
+			cause: {
+				cause: {
+					name: "PermissionViolationError",
+					operation: "publish",
+					subject: `$JS.API.CONSUMER.INFO.${original.stream.name}.${original.durable}`,
+				},
+			},
+		});
+		await waitFor(() => harness.probe.reconnectedCount === 1);
+		await expect(old.ack()).rejects.toBeInstanceOf(SettlementUnconfirmedError);
+		await broker.publish(healthy.topic, Uint8Array.of(2));
+		await waitFor(() => confirmed.length === 2);
+
+		expect(confirmed).toEqual(["1", "2"]);
+		const address = consumerAddressFor(healthy, generation, "unused");
+		const info = await harness.jsm.consumers.info(
+			address.stream.name,
+			address.durable,
+		);
+		expect(info.ack_floor.stream_seq).toBe(2);
+		expect(info.num_ack_pending).toBe(0);
+		expect(
+			await harness.jsm.consumers.info(original.stream.name, original.durable),
+		).toMatchObject({
+			ack_floor: { stream_seq: 0 },
+			num_ack_pending: 1,
+		});
+		expect(sibling.lifetime.state.status).toBe("running");
+		expect(broker.lifetime.state.status).toBe("running");
+		expect(handshakes).toEqual(["shared", "restricted"]);
+		expect(dials).toBe(2);
+		expect(proxy.activeConnections).toBe(1);
+		await broker.close();
+		await waitFor(() => proxy.activeConnections === 0);
+	});
 
 	it("leaves a deleted durable missing while restoring its healthy sibling", async () => {
 		const generation = uniqueTopic();

@@ -57,16 +57,18 @@ export class ConsumerLoop implements ConsumerHandle {
 	private sockets: RedisSockets;
 	private readonly handle: RedisHandle;
 	private readonly recovery: RedisReaderRecovery;
+	private readonly allowReaderReplacement?: (cause: unknown) => boolean;
 	private readonly throughput: Throughput;
 	readonly lifetime = new ConsumerLifetime("starting");
 	private readonly shutdown = new AbortController();
 	private activated = false;
 	private inFlight = 0;
+	private quiesced?: PromiseWithResolvers<void>;
 	private readClientAborted = false;
-	private readFault?: unknown;
 	private opening?: Promise<void>;
 	private consecutiveReadFailures = 0;
 	private reclaimCursor = "0";
+	private pendingCursor?: string;
 	private readonly schedule: RedisReclaimSchedule;
 	private readonly binding: DeliveryBinding;
 	private deliverySession?: AbortSignal;
@@ -92,6 +94,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		sockets: RedisSockets;
 		handle: RedisHandle;
 		recovery: RedisReaderRecovery;
+		allowReaderReplacement?: (cause: unknown) => boolean;
 		throughput: Throughput;
 		brokerThroughput: Throughput;
 		options: ResolvedOptions;
@@ -112,6 +115,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		this.sockets = props.sockets;
 		this.handle = props.handle;
 		this.recovery = props.recovery;
+		this.allowReaderReplacement = props.allowReaderReplacement;
 		this.throughput = props.throughput;
 		this.brokerThroughput = props.brokerThroughput;
 		this.options = props.options;
@@ -151,7 +155,6 @@ export class ConsumerLoop implements ConsumerHandle {
 				if (
 					reason === "exhausted" &&
 					this.activated &&
-					this.inFlight === 0 &&
 					this.connection.control.client.isReady
 				) {
 					this.abortReadClient(error);
@@ -204,27 +207,27 @@ export class ConsumerLoop implements ConsumerHandle {
 
 	private async readLoop(): Promise<void> {
 		while (!this.shutdown.signal.aborted) {
-			if (this.readClientAborted) {
-				try {
-					this.opening = this.replaceReadClient();
-					await this.opening;
-				} catch (error) {
-					if (this.shutdown.signal.aborted) return;
-
-					this.fail(connectionFailure(error), error);
-					return;
-				} finally {
-					this.opening = undefined;
-				}
+			if (this.opening) {
+				const opening = this.opening;
+				await opening;
+				if (this.shutdown.signal.aborted) return;
+				if (this.opening === opening) this.opening = undefined;
+				continue;
 			}
 
 			const batch = await this.binding.reserve(this.options.readCount);
-			const reclaim = this.schedule.reclaimNext();
+			if (this.opening || this.shutdown.signal.aborted) {
+				batch.release();
+				continue;
+			}
+			const reclaim =
+				this.pendingCursor === undefined && this.schedule.reclaimNext();
 			try {
 				await this.turn(batch, reclaim);
 			} catch (error) {
 				if (this.shutdown.signal.aborted) return;
-				if (reclaim && !isReadDeadlineError(error))
+				if (this.opening) this.recordStall(error);
+				else if (reclaim && !isReadDeadlineError(error))
 					this.probe.reclaimFailed(error);
 				else await this.stallConsumer(error);
 			}
@@ -234,7 +237,9 @@ export class ConsumerLoop implements ConsumerHandle {
 	private async turn(batch: DeliveryBatch, reclaim: boolean): Promise<void> {
 		const sockets = this.sockets;
 		try {
-			if (reclaim) {
+			if (this.pendingCursor !== undefined) {
+				await this.readOwnPending(batch, this.pendingCursor);
+			} else if (reclaim) {
 				await this.reclaimTurn(batch);
 			} else {
 				await this.readTurn(batch);
@@ -306,6 +311,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		} catch (error) {
 			// destroy() after the race settles: destroying first would reject the
 			// in-flight command with DisconnectsClientError and win the race with it.
+			if (client !== this.readClient) throw error;
 			const reason = commandFailure(error);
 			if (reason) this.fail(reason, error);
 			else if (isClientClosedError(error) && !this.readClientAborted)
@@ -318,13 +324,36 @@ export class ConsumerLoop implements ConsumerHandle {
 	}
 
 	private abortReadClient(error: unknown): void {
-		this.readFault = error;
+		if (this.readClientAborted || this.shutdown.signal.aborted) return;
 		this.readClientAborted = true;
 		this.lifetime.stall();
 		this.sockets.revoke();
+		if (!this.shouldReplaceReader(error)) {
+			this.fail("exhausted", error);
+			return;
+		}
+		this.opening = this.replaceReadClient(error).catch((cause) => {
+			if (!this.shutdown.signal.aborted)
+				this.fail(connectionFailure(cause), cause);
+		});
 	}
 
-	private async replaceReadClient(): Promise<void> {
+	private shouldReplaceReader(cause: unknown): boolean {
+		if (!this.allowReaderReplacement) return true;
+		try {
+			const decision: unknown = this.allowReaderReplacement(cause);
+			if (typeof decision === "boolean") return decision;
+			void Promise.resolve(decision).catch(() => {});
+			this.probe.policyFailed?.(
+				new TypeError("reader recovery policy must return a boolean"),
+			);
+		} catch (error) {
+			this.probe.policyFailed?.(error);
+		}
+		return false;
+	}
+
+	private async replaceReadClient(cause: unknown): Promise<void> {
 		await this.recovery.recover(
 			this.stream,
 			this.group,
@@ -339,15 +368,24 @@ export class ConsumerLoop implements ConsumerHandle {
 				this.sockets = sockets;
 				this.watchReader(reader);
 				this.readClientAborted = false;
-				this.readFault = undefined;
+				this.pendingCursor = "0-0";
 			},
 			{
-				cause: this.readFault,
+				cause,
 				onAttemptFailed: (cause) => this.recordStall(cause),
 				openSockets: () => this.handle.sockets(),
-				predecessor: this.sockets.close(),
+				predecessor: Promise.resolve().then(() => this.retireReader()),
 			},
 		);
+	}
+
+	private async retireReader(): Promise<void> {
+		const closed = this.sockets.close();
+		if (this.inFlight === 0) return closed;
+		// The managed episode bounds this wait. A revoked handler can still be
+		// running application code after its physical reader has gone away.
+		this.quiesced = Promise.withResolvers<void>();
+		await Promise.all([closed, this.quiesced.promise]);
 	}
 
 	private async readTurn(batch: DeliveryBatch): Promise<void> {
@@ -380,6 +418,48 @@ export class ConsumerLoop implements ConsumerHandle {
 				this.throughput.hit();
 				this.dispatch(batch, entry, 1, check, session);
 			}
+	}
+
+	private async readOwnPending(
+		batch: DeliveryBatch,
+		cursor: string,
+	): Promise<void> {
+		const { reply, check, session } = await this.withReadDeadline(
+			"readOwnPending",
+			async (client) => {
+				if (batch.remainingPullWaitMs() === 0) return this.missedPullWindow();
+				const streams = await client.sendCommand<
+					[Buffer, [Buffer, Buffer[] | null][]][] | null
+				>([
+					"XREADGROUP",
+					"GROUP",
+					this.group,
+					this.options.consumerName,
+					"COUNT",
+					String(batch.count),
+					"STREAMS",
+					this.stream,
+					cursor,
+				]);
+				return streams?.[0]?.[1] ?? [];
+			},
+		);
+		if (!reply) return;
+		this.consecutiveReadFailures = 0;
+		this.refreshHealth();
+		const rows = reply;
+		const last = rows.at(-1);
+		if (!last) {
+			this.pendingCursor = undefined;
+			return;
+		}
+		const entries: StreamEntry[] = [];
+		for (const [id, fields] of rows) {
+			if (fields) entries.push([id, fields]);
+			else this.report(idOf(id), "trimmed-pending");
+		}
+		await this.dispatchPending(batch, entries, check, session);
+		this.pendingCursor = idOf(last[0]);
 	}
 
 	private async missedPullWindow(): Promise<null> {
@@ -449,8 +529,22 @@ export class ConsumerLoop implements ConsumerHandle {
 		this.reclaimCursor = nextCursor === "0-0" ? "0" : nextCursor;
 		for (const deletedId of deleted ?? [])
 			this.report(idOf(deletedId), "trimmed-pending");
-		if (!pending.length) return;
+		const delivered = await this.dispatchPending(
+			batch,
+			pending,
+			check,
+			session,
+		);
+		if (delivered) this.probe.reclaimed(delivered);
+	}
 
+	private async dispatchPending(
+		batch: DeliveryBatch,
+		pending: StreamEntry[],
+		check: () => void,
+		session: AbortSignal,
+	): Promise<number> {
+		if (!pending.length) return 0;
 		const { reply: counts } = await this.withReadDeadline(
 			"xPendingRange",
 			(client) => {
@@ -467,7 +561,7 @@ export class ConsumerLoop implements ConsumerHandle {
 			this.dispatch(batch, entry, count, check, session);
 			delivered++;
 		}
-		if (delivered) this.probe.reclaimed(delivered);
+		return delivered;
 	}
 
 	throughputPerSecond(): number {
@@ -585,6 +679,10 @@ export class ConsumerLoop implements ConsumerHandle {
 					await this.handler(message);
 				} finally {
 					this.inFlight--;
+					if (this.inFlight === 0 && this.quiesced) {
+						this.quiesced.resolve();
+						this.quiesced = undefined;
+					}
 				}
 			}, session)
 			.catch((cause) => {

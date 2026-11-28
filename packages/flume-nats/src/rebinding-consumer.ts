@@ -43,6 +43,7 @@ export class RebindingConsumer implements PreparedConsumer {
 		owner: ConsumerLifetime,
 		reason: ConsumerFailureReason,
 		cause: unknown,
+		recoveryCause: unknown,
 	): void {
 		const live = [...handles].filter((handle) => handle.live);
 		for (const handle of live) {
@@ -55,6 +56,7 @@ export class RebindingConsumer implements PreparedConsumer {
 			[...live.map((handle) => handle.owner), owner],
 			reason,
 			cause,
+			recoveryCause,
 		);
 	}
 

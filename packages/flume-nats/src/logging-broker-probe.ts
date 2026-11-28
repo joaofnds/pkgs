@@ -1,3 +1,4 @@
+import type { FailureObservation } from "@joaofnds/flume";
 import { ConsoleProbeLogger, ProbeLogger } from "@joaofnds/flume";
 import {
 	BrokerProbe,
@@ -12,6 +13,10 @@ export class LoggingBrokerProbe implements BrokerProbe {
 	constructor(
 		private readonly logger: ProbeLogger = new ConsoleProbeLogger(),
 	) {}
+
+	policyFailed(failure: FailureObservation) {
+		return this.logger.warn("flume.broker.policy_failed", { failure });
+	}
 
 	connected() {
 		return this.logger.info("flume.broker.connected", {});

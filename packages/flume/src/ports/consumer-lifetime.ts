@@ -8,6 +8,7 @@ export interface ConsumerFailure {
 	readonly reason: ConsumerFailureReason;
 	readonly scope: "connection" | "subscription";
 	readonly cause?: unknown;
+	readonly recoveryCause?: unknown;
 }
 
 export type ConsumerOutcome = { readonly status: "stopped" } | ConsumerFailure;
@@ -81,20 +82,29 @@ export class ConsumerLifetime implements ConsumerObservation {
 		reason: ConsumerFailureReason,
 		cause?: unknown,
 		scope: ConsumerFailure["scope"] = "subscription",
+		...recovery: [cause?: unknown]
 	): void {
-		this.finish({ status: "terminal", reason, scope, cause });
+		this.finish({
+			status: "terminal",
+			reason,
+			scope,
+			cause,
+			...(recovery.length && { recoveryCause: recovery[0] }),
+		});
 	}
 
 	static failConnection(
 		owners: Iterable<ConsumerLifetime>,
 		reason: ConsumerFailureReason,
 		cause?: unknown,
+		...recovery: [cause?: unknown]
 	): void {
 		const outcome: ConsumerFailure = Object.freeze({
 			status: "terminal",
 			scope: "connection",
 			reason,
 			cause,
+			...(recovery.length && { recoveryCause: recovery[0] }),
 		});
 		const affected: ConsumerLifetime[] = [];
 		for (const owner of owners) {

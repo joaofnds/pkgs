@@ -13,6 +13,10 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		private readonly logger: ProbeLogger = new ConsoleProbeLogger(),
 	) {}
 
+	policyFailed(failure: FailureObservation) {
+		return this.logger.warn("flume.broker.policy_failed", { failure });
+	}
+
 	connected(): void | PromiseLike<void> {
 		return this.logger.info("flume.broker.connected", {});
 	}

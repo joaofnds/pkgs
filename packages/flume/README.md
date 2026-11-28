@@ -177,6 +177,8 @@ if (outcome.status === "terminal") {
 
 `flume.ended` and `worker.ended` resolve on intentional shutdown or a failure that ends the worker. After startup commits, a subscription-local failure defaults to isolation. A binding refusal during startup rolls back the whole run. To stop a running worker on a local failure, return `"stop"` from the optional synchronous `onConsumerEnded(failure)` policy. A connection failure ends every dependent subscription. The worker outcome includes the affected subscriptions, the original failure, and any errors collected during cleanup. The subscription state changes even when a handler is still busy. On a requested stop, `ended` reports `stopped` and cleanup errors reach the callers of `stop()`. A producer can observe the connection directly through `broker.lifetime`.
 
+A recoverable native end reaches the same policy with `status: "stalled"` before a replacement dials. For `recovery: "replace-reader"`, return `"revive"` to replace that reader or `"isolate"` to end its subscription. For `recovery: "replace-connection"`, return `"reconnect"` to request a new connection or `"stop"` to veto it. Returning `undefined` uses the adapter default. If several hosts share a connection, any attached host can veto replacement. Read the terminal observation for the outcome of an unsuccessful recovery.
+
 ## Concepts
 
 **Event handler.** Anything with `handle(event): Promise<void>`. The handler is the

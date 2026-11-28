@@ -66,13 +66,17 @@ export class NatsReplacement {
 		return Array.from(this.subscribers.keys(), (handle) => handle.owner);
 	}
 
-	async recover(
-		cause: unknown,
-		owner: ConsumerLifetime,
-		signal: AbortSignal,
-		install: (session: NatsSession) => void,
-		predecessor: Promise<void>,
-	): Promise<void> {
+	async recover(episode: {
+		readonly cause: unknown;
+		readonly reason: ConsumerFailureReason;
+		readonly owner: ConsumerLifetime;
+		readonly signal: AbortSignal;
+		readonly permission: AbortSignal;
+		readonly install: (session: NatsSession) => void;
+		readonly predecessor: Promise<void>;
+	}): Promise<void> {
+		const { cause, owner, install, predecessor } = episode;
+		const signal = AbortSignal.any([episode.signal, episode.permission]);
 		owner.stall();
 		try {
 			await this.gate.recover(
@@ -131,7 +135,17 @@ export class NatsReplacement {
 				cause,
 			);
 		} catch (error) {
-			if (signal.aborted) return;
+			if (episode.signal.aborted) return;
+			if (episode.permission.aborted) {
+				RebindingConsumer.failConnection(
+					this.subscribers.keys(),
+					owner,
+					episode.reason,
+					cause,
+					cause,
+				);
+				return;
+			}
 
 			const reason =
 				error instanceof ConsumerBindingError
@@ -145,6 +159,7 @@ export class NatsReplacement {
 				owner,
 				reason,
 				error,
+				cause,
 			);
 		}
 	}

@@ -39,10 +39,17 @@ export interface PreparedConsumer extends RunningConsumer {
 
 export interface Consumer {
 	readonly lifetime?: ConsumerObservation;
+	observeConnectionRecovery?(
+		decide: (
+			cause: unknown,
+			reason: "exhausted" | "refused",
+		) => "reconnect" | "stop" | undefined,
+	): () => void;
 	prepare(
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal?: AbortSignal,
+		allowReaderReplacement?: (cause: unknown) => boolean,
 	): Promise<PreparedConsumer>;
 }
 

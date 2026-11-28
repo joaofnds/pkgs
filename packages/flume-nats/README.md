@@ -314,7 +314,7 @@ jitter ceiling accepts 1–5,000 ms. A synchronous `reconnectDelayHandler` can r
 timing settings, returning a nominal 250–35,000 ms. Each evaluation samples
 within 20% of that delay, clamped to 250–35,000 ms. Invalid callback results
 end the native episode.
-With a finite native reconnect budget, the client closes once that budget runs out. By default the broker and its affected subscriptions then report a terminal outcome. Set `managedReplacement: {}` to have Flume open one replacement connection for the broker and rebind compatible subscriptions after transient exhaustion.
+With a finite native reconnect budget, the client closes once that budget runs out. By default the broker and its affected subscriptions then report a terminal outcome. Set `managedReplacement: {}` to enable bounded replacement after transient exhaustion. A host can also return `"reconnect"` from its synchronous `onConsumerEnded` callback when the observation has `recovery: "replace-connection"`. Check the reported reason and cause before returning a decision. Credential rejection or expiry requires an explicit reconnect decision, for example after refreshing credentials. An attached host returning `"stop"` ends the connection for every subscriber. When hosts alone authorize replacement, stopping the last consenting host cancels the pending redial.
 
 ```ts
 new NatsStreamsBroker({

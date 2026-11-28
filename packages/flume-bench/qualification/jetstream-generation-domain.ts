@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { TopologyManifest } from "@joaofnds/flume";
+import { DeliveryAdmission, TopologyManifest } from "@joaofnds/flume";
 import type {
 	GenerationChange,
 	GenerationDomain,
@@ -112,6 +112,8 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 		return new NatsStreamsBroker({
 			nats: this.options(node, `worker-${generation}`),
 			topology: this.route(generation).topology,
+			// Each worker in this cutover represents a separate application replica.
+			admission: new DeliveryAdmission(),
 			concurrency: 1,
 		});
 	}

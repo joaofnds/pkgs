@@ -125,6 +125,8 @@ The adapter uses the Redis 6.3.1 peer for native queue and socket retirement. Th
 
 The Redis client reconnects an existing reader first. After its native attempts end with a transient failure, Flume can replace the reader and bind its existing group. One subscription can start five replacements per rolling minute. Readers share ten starts per minute and two concurrent attempts per broker. A missing group requires operator action.
 
+A reader deadline revokes the read socket and its outstanding deliveries before the host's recovery policy runs. Replacement waits for the predecessor socket to close and its running handlers to return. A stuck handler can exhaust the episode. A replacement first reads the named consumer's own pending entries and retrieves their native delivery counts, including entries too recent for ordinary reclaim. Other consumers keep their pending entries under the configured idle threshold.
+
 Omit `redis.socket.reconnectStrategy` to inherit the driver's policy, or set it to
 `false` to disable native retries. A synchronous strategy receives the native
 zero-based retry count and cause. Return `false` or an `Error` to stop, or an

@@ -19,6 +19,7 @@ export interface RedisDeliveryIssue {
 }
 
 export interface BrokerProbe<Failure = FailureObservation> {
+	policyFailed?(cause: Failure): void;
 	connected(): void;
 	disconnected(): void;
 	reconnected(): void;

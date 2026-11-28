@@ -429,6 +429,7 @@ export class RedisStreamsBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal?: AbortSignal,
+		allowReaderReplacement?: (cause: unknown) => boolean,
 	): Promise<PreparedConsumer> {
 		const connection = this.requireConnection();
 		return withRedisDeadline(
@@ -436,7 +437,9 @@ export class RedisStreamsBroker implements Broker {
 			this.options.settlement.timeoutMs,
 			signal ? [connection.signal, signal] : [connection.signal],
 			(stop) =>
-				connection.track(() => this.bind(connection, sub, deliver, stop)),
+				connection.track(() =>
+					this.bind(connection, sub, deliver, stop, allowReaderReplacement),
+				),
 		);
 	}
 
@@ -445,6 +448,7 @@ export class RedisStreamsBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
+		allowReaderReplacement?: (cause: unknown) => boolean,
 	): Promise<PreparedConsumer> {
 		if (sub.backoff || sub.hasRetryDelayOverride)
 			throw new UnsupportedRetryDelayError();
@@ -545,6 +549,7 @@ export class RedisStreamsBroker implements Broker {
 				);
 			signal.throwIfAborted();
 			const loop = new ConsumerLoop({
+				allowReaderReplacement,
 				binding,
 				topic: sub.topic,
 				stream,

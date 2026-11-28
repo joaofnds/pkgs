@@ -111,7 +111,7 @@ export class ContractFixture<B extends Broker> {
 		return created;
 	}
 
-	flume(broker: B): Flume {
+	flume(broker: B, probe = new FakeProbe()): Flume {
 		const generation = this.generation;
 		const prepare: Broker["prepare"] = (sub, deliver, signal) =>
 			this.prepare(broker, sub, deliver, generation, signal);
@@ -129,7 +129,7 @@ export class ContractFixture<B extends Broker> {
 			},
 			codec: new JsonCodec(),
 			clock: new SystemClock(),
-			probe: new FakeProbe(),
+			probe,
 		});
 		this.flumes.push(flume);
 		return flume;

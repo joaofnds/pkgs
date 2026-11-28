@@ -53,6 +53,7 @@ import {
 	natsConnectionFailure,
 	natsFailureReason,
 } from "./nats-failure-reason";
+import { NatsRecoveryPolicies } from "./nats-recovery-policies";
 import { NatsReplacement } from "./nats-replacement";
 import { NatsSession } from "./nats-session";
 import { NatsTopology } from "./nats-topology";
@@ -67,7 +68,8 @@ import { PullReplyInbox } from "./pull-reply-inbox";
 export class NatsStreamsBroker implements Broker {
 	readonly publishWindow: PublishWindow;
 	private connection?: NatsSession;
-	private readonly replacement?: NatsReplacement;
+	private readonly replacement: NatsReplacement;
+	private readonly recoveryPolicies: NatsRecoveryPolicies;
 	private revocation = new AbortController();
 	private recovering?: Promise<void>;
 	private dialDebt?: Promise<void>;
@@ -105,12 +107,15 @@ export class NatsStreamsBroker implements Broker {
 		this.grants = registeredGrants(options.broadcastGrants);
 		this.publishWindow = new PublishWindow(this.options.transport);
 		this.probe = new GuardedBrokerProbe(probe);
-		if (options.managedReplacement !== undefined)
-			this.replacement = new NatsReplacement(
-				options.managedReplacement,
-				this.options,
-				this.probe,
-			);
+		this.recoveryPolicies = new NatsRecoveryPolicies(
+			options.managedReplacement !== undefined,
+			(cause) => this.probe.policyFailed(cause),
+		);
+		this.replacement = new NatsReplacement(
+			options.managedReplacement ?? {},
+			this.options,
+			this.probe,
+		);
 	}
 
 	get transportSettings() {
@@ -202,27 +207,42 @@ export class NatsStreamsBroker implements Broker {
 		owner.resume();
 	}
 
+	observeConnectionRecovery(
+		policy: Parameters<NatsRecoveryPolicies["observe"]>[0],
+	) {
+		return this.recoveryPolicies.observe(policy);
+	}
+
 	private connectionEnded(connection: NatsSession, cause: unknown): void {
 		const error = cause ?? new ConsumerEndedError();
 		const reason = natsConnectionFailure(cause);
-		if (this.replacement && reason === "exhausted") {
+		const eligible = reason === "exhausted" || reason === "refused";
+		if (eligible) this.owner.stall();
+		const permission = eligible
+			? this.recoveryPolicies.decide(error, reason)
+			: undefined;
+		if (permission) {
 			this.connection = undefined;
-			this.owner.stall();
 			const recover = this.replacement;
 			const signal = this.revocation.signal;
 			// The prior connection may own an OS lookup even after the SDK
 			// declares its native retry budget exhausted.
 			this.dialDebt = connection.close();
-			this.recovering = recover.recover(
-				cause,
-				this.owner,
-				signal,
-				(candidate) => {
-					this.install(candidate);
-					this.probe.reconnected();
-				},
-				this.dialDebt,
-			);
+			this.recovering = recover
+				.recover({
+					cause: error,
+					reason,
+					owner: this.owner,
+					signal,
+					permission: permission.signal,
+					install: (candidate) => {
+						permission.finish();
+						this.install(candidate);
+						this.probe.reconnected();
+					},
+					predecessor: this.dialDebt,
+				})
+				.finally(permission.finish);
 			const debt = this.dialDebt;
 			void debt.then(
 				() => {
@@ -238,7 +258,8 @@ export class NatsStreamsBroker implements Broker {
 			this.owner,
 			reason,
 			error,
-			this.replacement?.connectionOwners(),
+			this.replacement.connectionOwners(),
+			eligible ? error : undefined,
 		);
 	}
 
@@ -271,7 +292,7 @@ export class NatsStreamsBroker implements Broker {
 			const results = await Promise.allSettled([
 				...stops,
 				connection?.close(),
-				this.replacement?.stop(),
+				this.replacement.stop(),
 				this.recovering,
 				this.dialDebt,
 				this.opening?.catch(() => {}),
@@ -496,7 +517,6 @@ export class NatsStreamsBroker implements Broker {
 			signal,
 			false,
 		);
-		if (!this.replacement) return handle;
 
 		return this.replacement.register(handle, (candidate, attempt) =>
 			this.bindExisting(

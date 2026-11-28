@@ -54,6 +54,7 @@ export interface RetryFallback {
 }
 
 export interface BrokerProbe {
+	policyFailed?(cause: FailureObservation): void;
 	connected(): void;
 	disconnected(): void;
 	reconnected(): void;

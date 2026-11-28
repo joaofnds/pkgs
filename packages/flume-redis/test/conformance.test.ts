@@ -1,6 +1,10 @@
-import { afterAll, expect, setDefaultTimeout } from "bun:test";
-import { TopologyManifest } from "@joaofnds/flume";
-import { brokerContractTests } from "@joaofnds/flume-tck";
+import { afterAll, expect, it, setDefaultTimeout } from "bun:test";
+import { Topic, TopologyManifest } from "@joaofnds/flume";
+import {
+	brokerContractTests,
+	expectTerminalProducer,
+	uniqueTopic,
+} from "@joaofnds/flume-tck";
 import { createClient, RESP_TYPES } from "redis";
 import {
 	RedisAddresses,
@@ -12,7 +16,7 @@ import { runtimeUser } from "./support/runtime-user";
 
 setDefaultTimeout(140_000);
 
-import { REDIS_URL } from "./support/endpoint";
+import { BrokerHarness, REDIS_URL } from "./support/harness";
 
 const TEST_RECLAIM = {
 	interval: 250,
@@ -142,5 +146,18 @@ brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
 		}),
 	redrive: (broker, args) => broker.redriveDeadLetters(args),
 	deliveryTimeoutMs: 120000,
-	quietWindowMs: 1_000,
+	quietWindowMs: TEST_RECLAIM.minIdleTime + 4 * TEST_RECLAIM.interval + 1000,
+});
+
+it("refuses a new producer-only facade after its native connection ends", async () => {
+	const name = uniqueTopic();
+	const topic = new Topic("orders");
+	await using harness = await BrokerHarness.start({
+		redis: { url: REDIS_URL, name, socket: { reconnectStrategy: false } },
+	});
+	await harness.broker.publish(topic, Uint8Array.of(1));
+
+	expect(await harness.killNamedClients(name)).toBe(1);
+
+	await expectTerminalProducer(harness.broker, topic.name);
 });

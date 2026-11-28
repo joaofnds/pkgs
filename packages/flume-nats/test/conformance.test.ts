@@ -1,6 +1,10 @@
 import { afterAll, expect, it, setDefaultTimeout } from "bun:test";
 import { DeliveryAdmission, Topic, TopologyManifest } from "@joaofnds/flume";
-import { brokerContractTests, uniqueTopic } from "@joaofnds/flume-tck";
+import {
+	brokerContractTests,
+	expectTerminalProducer,
+	uniqueTopic,
+} from "@joaofnds/flume-tck";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 import { addressFor, NatsStreamsBroker } from "../src";
@@ -86,6 +90,24 @@ brokerContractTests<NatsStreamsBroker>("NatsStreamsBroker", {
 	closeBroker: (broker) => broker.close(),
 	deliveryTimeoutMs: leaseMs + 3000,
 	quietWindowMs: leaseMs + 500,
+});
+
+it("refuses a new producer-only facade after its native connection ends", async () => {
+	const topic = new Topic(uniqueTopic());
+	await using harness = await NatsHarness.start("shared", {
+		generation: uniqueTopic(),
+	});
+	await harness.provision({ topics: [topic] });
+	const proxy = await harness.proxy();
+	const broker = await harness.startBroker({
+		servers: proxy.url,
+		reconnect: false,
+	});
+	await broker.publish(topic, Uint8Array.of(1));
+
+	proxy.sever();
+
+	await expectTerminalProducer(broker, topic.name);
 });
 
 it("refuses topology mutation on the same credential used by every conformance runtime", async () => {

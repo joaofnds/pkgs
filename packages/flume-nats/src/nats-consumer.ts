@@ -101,6 +101,7 @@ export class NatsConsumer implements PreparedConsumer {
 		reason: ConsumerFailureReason,
 		cause: unknown,
 		stableOwners: readonly ConsumerLifetime[] = [],
+		recoveryCause?: unknown,
 	): void {
 		const affected = [...handles].filter(
 			(handle) => !handle.ending.signal.aborted,
@@ -109,6 +110,7 @@ export class NatsConsumer implements PreparedConsumer {
 			[...affected.map((handle) => handle.owner), ...stableOwners, broker],
 			reason,
 			cause,
+			recoveryCause,
 		);
 		for (const handle of affected) handle.closeFailed(cause);
 	}
