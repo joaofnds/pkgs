@@ -59,6 +59,48 @@ the supporting act. Numbers vary run-to-run on a shared laptop; the direction is
 New adapters (e.g. `@joaofnds/flume-nats`) join the comparison by adding a `BenchSystem`
 implementation in `benchmark/bench-systems.ts`.
 
+## Resilience qualification measurements
+
+Record the exact artifact hash, runtime, resolved client and broker versions, host
+and storage configuration, broker topology, fixture seed, and effective options
+for every observation. Run defaults and tuned options separately. Keep the same
+offered load, payload mix, handler durations, entitlements and fault schedule when
+comparing configurations.
+
+For each reference workload and deployment profile, warm up for 15 seconds and
+then measure three independent 60-second steady samples. Run bursts and recovery
+as separate cases with their own clocks. Start steady runs with empty pending and
+parking state. For prefilled fault cases, record the initial occupancy and
+pending sets. Report each sample's counts and p50, p95 and p99. Report the min
+and max across samples as the observed spread.
+
+- Count offered sends, confirmed admissions, pre-send refusals, broker rejections,
+  and unknown outcomes separately. Reconcile broker records and distinct
+  `(event, effect scope)` pairs against independent ledgers, including parking and
+  replay.
+- Report confirmed settlement throughput as distinct entitled effects with both a
+  committed effect and confirmed settlement per measured second. Report durable
+  parking, redelivery and unresolved settlement separately. Assign each pair to
+  the window of its first confirmed settlement observed by the oracle. For the
+  JetStream ack comparison, use the same external settlement oracle on both sides
+  and record client-facing acknowledgement latency independently.
+- Measure queue-entry to publish outcome, confirmed admission to effect commit,
+  and effect commit to settlement confirmation. Use monotonic elapsed time within
+  one clock domain. Record the synchronization error bound for cross-host samples.
+  Assign latency to the sample containing the operation's start endpoint. Follow
+  that cohort through the declared observation deadline and count unfinished
+  observations separately from completed latency samples.
+- Record time from fault injection to detection, from dependency availability to
+  the first confirmed settlement, and from that settlement to backlog recovery.
+  Report uncovered confirmed IDs, peak live and queued credits, heap, sockets,
+  broker storage and backlog. Keep the fault cut points and failed runs in the record.
+  Recovery completes when the independent ledger reconciles every outstanding
+  entitlement at the declared ingress cut point as settled or durably parked.
+  Include unread records and record the offered-load policy during recovery.
+
+The reference workloads and fault thresholds are qualification inputs. The matrix
+and saturation commands above measure their own workloads and hardware.
+
 ## License
 
 Apache-2.0. See [LICENSE](../../LICENSE).
