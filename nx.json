@@ -27,6 +27,7 @@
 		"qualify:pressure": {
 			"dependsOn": ["^build"]
 		},
+		"qualify:redis-pressure-incident": { "dependsOn": ["^build"] },
 		"qualify:redis-generation": {
 			"dependsOn": ["^build"]
 		},

@@ -174,6 +174,22 @@ bun run nx test @joaofnds/flume --skip-nx-cache -- generation-cutover.test.ts
 bun run nx qualify:pressure @joaofnds/flume-redis --skip-nx-cache --output-style=static
 ```
 
+### Redis controller death during pressure recovery
+
+```sh
+bun run nx qualify:redis-pressure-incident @joaofnds/flume-bench --skip-nx-cache --output-style=static
+```
+
+Each Redis process starts with a 64 MiB memory ceiling and `noeviction`. The fixture kills a separate controller process immediately after Redis confirms the primary's ACL save during a resume. It restarts the replica on its original volume. A fresh journal reader rejects a wrong generation and an incomplete fleet, then retires the uncertain action after independently verifying the original primary, the old replica and its replacement. A transaction queued on the old administrator’s connection loses permission to execute. The standard cutover transfers the incident reservation and checks the original job’s archived bytes, outbox entry, effect and settlement receipt before admitting the successor.
+
+The infrastructure witness enumerates Compose containers and queries Redis inside them independently of the pressure controller’s network destinations. Both endpoints refuse the successor application password until the pressure operator verifies the fleet. A successor worker then commits and acknowledges a unique job. After refusing a delayed predecessor request, the fixture compares both nodes with the host ledger and checks the archived evidence references.
+
+The run prints its unique Compose project and temporary directory. It removes the containers, network, volumes, private credentials and journals on exit. If the qualification parent is killed, run the following from `packages/flume-bench`, using only the project printed by that run. After verifying that the project has been removed, delete its printed temporary directory.
+
+```sh
+FLUME_LAB_PASSWORD=unused docker compose -p "$project" -f qualification/redis-generation-compose.yaml down --volumes
+```
+
 ## Resilience qualification measurements
 
 Record the exact artifact hash, runtime, resolved client and broker versions, host

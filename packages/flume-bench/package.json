@@ -12,6 +12,7 @@
   "scripts": {
     "test": "bun test benchmark/*.test.ts",
     "typecheck": "bun check --no-script -p tsconfig.json",
+    "qualify:redis-pressure-incident": "bun qualification/redis-pressure-incident.ts",
     "qualify:redis-generation": "bun qualification/redis-generation-cutover.ts",
     "qualify:nats-generation": "bun qualification/jetstream-generation-cutover.ts",
     "qualify:topology": "bun qualification/registered-topology.ts",

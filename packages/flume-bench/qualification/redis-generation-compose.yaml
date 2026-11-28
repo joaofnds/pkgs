@@ -12,7 +12,7 @@ x-redis: &redis
       if [ "$$ROLE" = replica ]; then
         set -- --replicaof primary 6379 --masteruser infrastructure --masterauth "$$FLUME_LAB_PASSWORD"
       fi
-      exec redis-server --aclfile /data/users.acl --appendonly yes --appendfsync always --maxmemory-policy noeviction "$$@"
+      exec redis-server --aclfile /data/users.acl --appendonly yes --appendfsync always --maxmemory 64mb --maxmemory-policy noeviction "$$@"
 
 services:
   primary:
