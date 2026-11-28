@@ -11,21 +11,16 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import {
-	NatsStreamsBroker,
-	streamFor as natsStream,
-	subjectFor,
-} from "@joaofnds/flume-nats";
-import {
-	RedisStreamsBroker,
-	streamFor as redisStream,
-} from "@joaofnds/flume-redis";
-import { jetstreamManager } from "@nats-io/jetstream";
-import { NatsConnection } from "@nats-io/nats-core";
-import { connect } from "@nats-io/transport-node";
 import { Worker as BullWorker, Job, Queue } from "bullmq";
-import { createClient } from "redis";
 import { BenchBatch } from "./bench-batch";
+import {
+	type BenchNatsConnection,
+	declarationFor,
+	openBroker,
+	type ProvisionedFixture,
+	provisionNats,
+	provisionRedis,
+} from "./bench-topology";
 
 export interface Variant {
 	readonly count: number;
@@ -58,8 +53,6 @@ export async function timedBatch(
 	return durationNs;
 }
 
-const HOUR = 3_600_000;
-
 function publishBatch(
 	batch: BenchBatch,
 	broker: Publisher,
@@ -86,37 +79,32 @@ function publishBatch(
 
 let topicSeq = 0;
 
-export class FlumeSystem implements BenchSystem {
-	readonly name = "flume";
-	private broker!: RedisStreamsBroker;
-	private trimmer!: ReturnType<typeof createClient>;
+abstract class FlumeBenchmark implements BenchSystem {
+	abstract readonly name: string;
+	private broker?: ReturnType<typeof openBroker>;
+	private fixture?: ProvisionedFixture;
 	private topic!: Topic;
 	private variant!: Variant;
 	private batch?: BenchBatch;
 	private reader?: RunningConsumer;
 
-	constructor(private readonly url: string) {}
+	protected abstract provision(
+		topic: string,
+		variant: Variant,
+	): Promise<ProvisionedFixture>;
 
 	async setup(variant: Variant): Promise<void> {
 		this.variant = variant;
-		this.broker = new RedisStreamsBroker({
-			redis: { url: this.url },
-			readTimeout: 50,
-			readCount: variant.concurrency,
-			// Background loops parked far beyond the run so they never add Redis
-			// commands or steal CPU mid-measurement.
-			reclaim: {
-				interval: HOUR,
-				minIdleTime: HOUR,
-				throughputThreshold: 1e9,
-			},
-			broadcast: { heartbeatInterval: HOUR, heartbeatTtl: 2 * HOUR },
-			reaper: { interval: HOUR, trim: false },
-		});
+		this.topic = new Topic(`bench.${this.name}.${topicSeq++}`);
+		this.fixture = await this.provision(this.topic.name, variant);
+		const instanceId = variant.mode === "broadcast" ? "member" : undefined;
+		this.broker = openBroker(
+			this.fixture.deployment,
+			variant.concurrency,
+			undefined,
+			instanceId,
+		);
 		await this.broker.connect();
-		this.trimmer = createClient({ url: this.url });
-		await this.trimmer.connect();
-		this.topic = new Topic(`bench.flume.${topicSeq++}`);
 		const sub = new Subscription({
 			topic: this.topic,
 			name: "b",
@@ -127,49 +115,89 @@ export class FlumeSystem implements BenchSystem {
 					? DeliveryMode.Broadcast
 					: DeliveryMode.Competing,
 			startFrom: "new",
+			instanceId,
 		});
 		this.reader = await this.broker.consume(sub, async (msg) => {
 			if (!this.batch) throw new Error("delivery outside a benchmark batch");
 			await this.batch.deliver(msg);
 		});
 	}
-
 	async runBatch(collectLatency: boolean): Promise<void> {
-		const { count, concurrency } = this.variant;
-		this.batch = new BenchBatch(count, collectLatency);
+		if (!this.broker) throw new Error("benchmark has not started");
+		this.batch = new BenchBatch(this.variant.count, collectLatency);
 		await publishBatch(
 			this.batch,
 			this.broker,
 			this.topic,
 			this.variant.payload,
-			concurrency,
+			this.variant.concurrency,
 			this.reader,
 		);
 	}
-
 	async prune(): Promise<void> {
-		// Bound the stream: acked entries stay in it until trimmed, so without
-		// this, warmup+samples pile GBs onto one stream across mitata iterations.
-		// Bench hygiene (one approx-trim per batch), not Flume's production behavior.
-		await this.trimmer.sendCommand([
-			"XTRIM",
-			redisStream(this.topic),
-			"MAXLEN",
-			"~",
-			"1000",
-		]);
+		await this.fixture?.prune(this.topic);
 	}
-
 	takeLatencies(): number[] {
 		return this.batch?.latencies ?? [];
 	}
-
 	async teardown(): Promise<void> {
 		try {
 			await this.broker?.close();
 		} finally {
-			if (this.trimmer?.isOpen) await this.trimmer.close();
+			await this.fixture?.close();
 		}
+	}
+}
+
+function batchDeclaration(topic: string, variant: Variant) {
+	return declarationFor([
+		{
+			name: topic,
+			subscriptions: [
+				{
+					name: "b",
+					delivery: variant.mode,
+					instanceId: variant.mode === "broadcast" ? "member" : undefined,
+					maxAttempts: 1,
+				},
+			],
+		},
+	]);
+}
+
+export class FlumeSystem extends FlumeBenchmark {
+	readonly name = "flume";
+	constructor(
+		private readonly runtimeUrl: string,
+		private readonly adminUrl: string,
+	) {
+		super();
+	}
+	protected provision(topic: string, variant: Variant) {
+		return provisionRedis(
+			batchDeclaration(topic, variant),
+			this.runtimeUrl,
+			this.adminUrl,
+		);
+	}
+}
+
+export class NatsSystem extends FlumeBenchmark {
+	readonly name = "nats";
+	constructor(
+		private readonly runtime: BenchNatsConnection,
+		private readonly admin: BenchNatsConnection,
+	) {
+		super();
+	}
+	protected provision(topic: string, variant: Variant) {
+		const bytes = (variant.count + 1000) * (variant.payload + 512);
+		return provisionNats(
+			batchDeclaration(topic, variant),
+			this.runtime,
+			this.admin,
+			bytes,
+		);
 	}
 }
 
@@ -236,87 +264,6 @@ export class BullSystem implements BenchSystem {
 					await this.queue.close();
 				}
 			}
-		}
-	}
-}
-
-export class NatsSystem implements BenchSystem {
-	readonly name = "nats";
-	private broker!: NatsStreamsBroker;
-	private nc!: NatsConnection;
-	private subject!: string;
-	private topic!: Topic;
-	private variant!: Variant;
-	private batch?: BenchBatch;
-	private reader?: RunningConsumer;
-
-	constructor(
-		private readonly servers: string,
-		private readonly token: string,
-	) {}
-
-	async setup(variant: Variant): Promise<void> {
-		this.variant = variant;
-		this.broker = new NatsStreamsBroker({
-			nats: { servers: this.servers, token: this.token },
-			concurrency: variant.concurrency,
-			// Park ack_wait far beyond the run so no redelivery fires mid-measurement.
-			ackWait: HOUR,
-		});
-		await this.broker.connect();
-		this.nc = await connect({ servers: this.servers, token: this.token });
-		this.topic = new Topic(`bench.nats.${topicSeq++}`);
-		this.subject = subjectFor(this.topic);
-		const sub = new Subscription({
-			topic: this.topic,
-			name: "b",
-			handler: { async handle() {} },
-			retry: new RetryPolicy({ maxAttempts: 1 }),
-			delivery:
-				variant.mode === "broadcast"
-					? DeliveryMode.Broadcast
-					: DeliveryMode.Competing,
-			startFrom: "new",
-		});
-		this.reader = await this.broker.consume(sub, async (msg) => {
-			if (!this.batch) throw new Error("delivery outside a benchmark batch");
-			await this.batch.deliver(msg);
-		});
-	}
-
-	async runBatch(collectLatency: boolean): Promise<void> {
-		const { count, concurrency } = this.variant;
-		this.batch = new BenchBatch(count, collectLatency);
-		await publishBatch(
-			this.batch,
-			this.broker,
-			this.topic,
-			this.variant.payload,
-			concurrency,
-			this.reader,
-		);
-	}
-
-	async prune(): Promise<void> {
-		// Bound the stream like the Flume system trims its Redis stream — acked
-		// JetStream messages persist until purged, so without this the stream grows
-		// across mitata iterations. Bench hygiene, not adapter behavior.
-		const jsm = await jetstreamManager(this.nc);
-		await jsm.streams.purge(natsStream().name, {
-			filter: this.subject,
-			keep: 1000,
-		});
-	}
-
-	takeLatencies(): number[] {
-		return this.batch?.latencies ?? [];
-	}
-
-	async teardown(): Promise<void> {
-		try {
-			await this.broker?.close();
-		} finally {
-			await this.nc?.close();
 		}
 	}
 }

@@ -39,7 +39,11 @@ export async function takeSnapshot(
 	);
 }
 
-export function confirmedPerSecond(before: Snapshot, after: Snapshot): number {
+export function confirmedPerSecond(
+	before: Snapshot,
+	after: Snapshot,
+	metric: "processed" | "acknowledged" = "processed",
+): number {
 	if (before.size !== after.size)
 		throw new Error("consumer snapshot membership changed");
 	let rate = 0;
@@ -48,7 +52,7 @@ export function confirmedPerSecond(before: Snapshot, after: Snapshot): number {
 		if (!end || end.round !== start.round + 1)
 			throw new Error("missing consecutive consumer snapshots");
 		const elapsedMs = end.timeMs - start.timeMs;
-		const confirmed = end.processed - start.processed;
+		const confirmed = end[metric] - start[metric];
 		if (
 			!Number.isFinite(elapsedMs) ||
 			elapsedMs <= 0 ||

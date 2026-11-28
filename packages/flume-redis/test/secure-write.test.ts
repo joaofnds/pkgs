@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { createServer, TLSSocket } from "node:tls";
 import { promisify } from "node:util";
 import { waitFor } from "@joaofnds/flume-tck";
-import { RedisCommandLane } from "../src/redis-command-lane";
+import { testCommandLane } from "./support/command-lane";
 import { REDIS_URL } from "./support/harness";
 
 it("retires bytes on the authenticated TLS socket before recovering the Redis lane", async () => {
@@ -52,7 +52,7 @@ it("retires bytes on the authenticated TLS socket before recovering the Redis la
 		const address = server.address();
 		if (!address || typeof address === "string")
 			throw new Error("TLS fixture did not bind");
-		const lane = new RedisCommandLane(
+		const lane = testCommandLane(
 			{
 				socket: {
 					host: "127.0.0.1",
@@ -83,6 +83,7 @@ it("retires bytes on the authenticated TLS socket before recovering the Redis la
 
 			expect(physical.socket.writableLength).toBe(0);
 			await waitFor(() => lane.client.isReady);
+			await lane.registration.verify();
 			expect(await lane.run((writer) => writer.ping())).toBe("PONG");
 			expect(lane.sockets.current()?.socket).not.toBe(physical.socket);
 			expect(lane.client._getQueue().pendingCount).toBe(0);

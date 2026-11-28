@@ -1,32 +1,58 @@
 # @joaofnds/flume-redis
 
-Redis Streams broker adapter for [`@joaofnds/flume`](../flume) — durable,
-at-least-once event processing backed by Redis Streams, using **only plain
-commands** (`XADD`, `XREADGROUP`, `XACK`, `XAUTOCLAIM`) and **never `EVAL`/Lua**.
+Redis Streams broker adapter for [Flume](../flume). Producers append to provisioned streams and workers consume through durable Redis groups. Provisioning, publication, settlement and maintenance use native Redis commands.
 
-Before starting producers, use your administration connection to provision each live
-and parking stream in its intended generation. For a new billing subscription the
-following registration creates an empty stream and a durable group. Repeat provisioning
-only after verifying an existing group's position. Redrive requires its live destination
-to exist.
+## Provision a generation
+
+The operator and application share a declarative manifest. A competing member has one group shared by all replicas. Give each broadcast member its own stable `instanceId`.
 
 ```ts
-import { DeliveryMode, Topic } from "@joaofnds/flume";
-import { RedisAddresses } from "@joaofnds/flume-redis";
+import { TopologyManifest } from "@joaofnds/flume";
 
-const addresses = new RedisAddresses("v2");
-const live = new Topic("order.placed");
-const registration = { topic: live, namespace: "billing", name: "charge-card", delivery: DeliveryMode.Competing };
-await admin.xGroupCreate(addresses.stream(live), addresses.group(registration, ""), "$", { MKSTREAM: true });
-const parking = new Topic(live.name, { namespace: "billing", subscription: "charge-card", delivery: DeliveryMode.Competing });
-await admin.xGroupCreate(addresses.stream(parking), "billing-parking-inspection", "0", { MKSTREAM: true });
+const manifest = new TopologyManifest({
+  generation: "billing-v1",
+  topics: [{
+    name: "order.placed",
+    subscriptions: [{ namespace: "billing", name: "charge-card", startFrom: "new" }],
+  }],
+});
 ```
+
+In the administrative process, create a private journal directory once. Subsequent invocations reopen that directory with `DeploymentJournal.open`. Its authority identifies this deployment, including across process restarts. Supply a dedicated RESP2 admin connection and transfer the confirmed registration to application processes through trusted deployment configuration.
+
+```ts
+import { DeploymentJournal } from "@joaofnds/flume/operator";
+import { RedisTopologyOperator } from "@joaofnds/flume-redis/operator";
+import { createClient } from "redis";
+
+const journal = DeploymentJournal.create("/var/lib/flume/billing", "billing");
+const admin = createClient({ url: process.env.REDIS_ADMIN_URL, RESP: 2 });
+await admin.connect();
+try {
+  const operator = new RedisTopologyOperator(journal, admin, manifest);
+  const registration = await operator.provision();
+  await saveDeploymentConfiguration({ registration });
+} finally {
+  await admin.close();
+}
+```
+
+`provisionRoutes()` establishes empty live and parking streams. `enroll(member)` records a concrete Redis ID before group creation. For `new`, this is the observed stream tail. For `beginning`, the first read includes the earliest entry retained at enrollment. An interrupted enrollment resumes at the saved ID. A previously confirmed but missing group requires operator intervention. Confirmed groups retain their pending entries and unread position on repeat startup.
+
+## Run a worker
+
+Use the deployment's manifest and registration with the worker's restricted Redis credentials. Each writer connection checks the native generation seal and declared routes before accepting work. A reader verifies its registration, start policy and native group before pulling.
 
 ```ts
 import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe } from "@joaofnds/flume";
 import { RedisStreamsBroker } from "@joaofnds/flume-redis";
 
-const broker = new RedisStreamsBroker({ redis: { url: "redis://localhost:6379" } });
+const { registration } = await loadDeploymentConfiguration();
+const broker = new RedisStreamsBroker({
+  manifest,
+  registration,
+  redis: { url: process.env.REDIS_RUNTIME_URL },
+});
 await broker.connect();
 
 const flume = new Flume({
@@ -67,7 +93,7 @@ permanent failure, the outcome carries its `reason`, `scope`, and driver cause.
 
 A lost read socket affects its subscription. A terminal writer affects all
 subscriptions sharing that broker. Redis reports a missing group on a read. While
-a handler is busy, the heartbeat also checks that group with a one-entry
+a handler is busy, a read-only health check inspects that group with a one-entry
 `XPENDING` query. A handler can still be executing after a terminal outcome.
 Its attempt to acknowledge through that closed consumer will reject.
 
@@ -111,6 +137,7 @@ The default nominal delays start at one second, double after each failed start, 
 
 ```ts
 new RedisStreamsBroker({
+  manifest, registration,
   redis: { url },
   managedReplacement: { attemptTimeoutMs: 2500 },
 });
@@ -122,10 +149,10 @@ A synchronous `backoff({ attempt, owner, failure })` callback can return a nomin
 
 ```ts
 new RedisStreamsBroker({
+  manifest, registration,
   redis: { url: "redis://localhost:6379" },
-  generation: "v2",                // generation shared by producers and consumers (default v2)
   consumerName: "billing-worker-1", // identity within a competing group (defaults to a fresh UUID)
-  instanceId: "billing-worker-1",   // identity of a broadcast group (defaults to the broker's fresh UUID)
+  instanceId: "billing-worker-1",   // optional when the subscription supplies its stable member ID
   readTimeout: 5000,                // integer >= 1: the XREADGROUP BLOCK, in ms
   readCount: 10,                    // 1–512: batch size, claim page size, in-flight concurrency
   transport: {
@@ -137,8 +164,7 @@ new RedisStreamsBroker({
     minIdleTime: 30000,             // integer >= 0: how long a message sits unacked before a peer may claim it
     throughputThreshold: 1000,      // finite >= 0: claim only while THIS consumer's throughput is below this, in msg/s
   },
-  broadcast: { heartbeatInterval: 10000, heartbeatTtl: 30000 },
-  reaper: { interval: 30000, trim: false },
+  healthCheckInterval: 10000,       // interval in ms between held-group checks
 });
 ```
 
@@ -152,15 +178,9 @@ peers took traffic in the window.) Of the two slow-consumer mitigations,
 deliberately. The throughput gate is a secondary proxy for a peer process sitting
 mid-handler, and no in-process number can observe that directly.
 
-Every numeric option is parsed at construction, so a value outside its domain throws
-instead of degrading somewhere deep in the adapter. The errors are exported and carry the
-option name and the value: `InvalidTimeoutError`, `InvalidCountError`,
-`InvalidIntervalError`, `InvalidIdleTimeError`, `InvalidRateError`, and
-`InvalidBroadcastOptionsError`. `readTimeout: 0` is the one worth calling out: `BLOCK 0`
-waits forever, and no client-side timeout in `@redis/client` 6.x will cut it short.
-The read timeout leaves 5000 ms of headroom within the runtime timer range for the
-read deadline. Reaper and heartbeat intervals also fit that timer range. The heartbeat
-TTL is a safe integer greater than the heartbeat interval.
+Invalid numeric options fail during construction. A positive `readTimeout` bounds
+`XREADGROUP BLOCK` and leaves 5000 ms within the JavaScript timer range for the
+read deadline. `healthCheckInterval` also fits that timer range.
 
 `redis.socket.socketTimeout` is optional. A connection that receives nothing for that
 long is closed, and `@redis/client`'s default reconnect strategy does not reconnect after
@@ -172,35 +192,79 @@ open. An idle read connection otherwise hears from the server only once per
 A `socketTimeout` of 0 arms no timeout in `@redis/client`, so the broker leaves it and your
 `pingInterval` as they are.
 
-Each broker gets a fresh UUID for its default consumer and instance identity.
-Configure a unique `instanceId` for each named broadcast member. An intentional
-stop destroys that member's Redis group, including its pending list and cursor.
-Starting it again with the same ID creates a new group at its configured
-`startFrom` position. With the default `new`, it skips entries already in the
-stream. Competing groups keep their positions across stop. Competing replicas
-must use distinct `consumerName` values when overriding the defaults.
+Each broker gets a fresh UUID for its default Redis consumer name. Overridden competing consumer names must be distinct. On graceful stop, the broker closes the reader and retains the durable group, pending entries and unread position. A returning broadcast member must bind the same declared instance. A new incarnation must fence the old principal before taking over that member.
 
-Keep `reaper.trim: false` (the default) for retained production work. The
-legacy opt-in sweep reads each group's oldest pending ID or last-delivered ID,
-then issues `XTRIM MINID`. Group membership and pending state can change
-between those operations. Heartbeat expiry can also remove a broadcast
-group that still owns pending or unread entries. Preserve parking records for
-redrive. Production retention requires privileged maintenance that fences stale
-readers and membership changes and proves a settled prefix across all entitled
-groups. That procedure is pending qualification.
+## Attach a broadcast worker
 
-## Redis addresses
+Give each process incarnation a freshly issued grant for its declared broadcast member. The grant identifies the deployment authority, generation, member parking address, issuance ID and authenticated Redis principal. Transfer it alongside the registration and that principal's credentials. A process can attach its member through the ordinary facade.
 
-Use the same `generation` for producers, consumers, and redrive tools that share Redis
-state. Live streams, parking streams, consumer groups, heartbeat and registry keys,
-and redrive receipts each have their own generation-scoped addresses. Topic names,
-namespaces, subscription names, and broadcast instance IDs are encoded independently.
-Use `streamFor(topic, generation)` from this package to resolve a physical Redis stream
-for inspection. Pass a parking `Topic` to resolve its parking stream.
+In the operator process, construct the issuer with
+`redisBroadcastGrantOperator(journal, admin, manifest, registration, credentialFence)`
+from `@joaofnds/flume-redis/operator`. Call
+`issuer.issue(member, freshPrincipal, journal.status().revision)`. The
+deployment-specific fence inventories the eligible endpoints, withdraws the
+previous principal and verifies its retirement, including existing
+connections. On first issuance it verifies exclusive control of the member.
+After an interruption, reopen the journal and repeat the request with its
+original revision. The operator uses the saved issuance ID.
 
-The `v2` default starts a fresh set of Redis streams and groups. Keys from the previous
-address format stay in Redis at their original locations. Direct calls to `publish`
-accept frames up to 64 KiB for live topics and 80 KiB for parking topics.
+```ts
+const broker = new RedisStreamsBroker({
+  manifest, registration, broadcastGrants: [grant],
+  redis: { url: process.env.REDIS_RUNTIME_URL },
+});
+await broker.connect();
+// Construct Flume with this broker and the member's namespace.
+flume.on(member, handler);
+await flume.start();
+```
+
+The operator gives each incarnation `ACL WHOAMI` and a dedicated ACL selector granting `SETNX` on its one claim key. The broker spends that claim before opening a reader and verifies the saved nonce on reconnect. A lost claim reply or a restarted process needs a new issuance. Graceful shutdown retains the original claim, pending entries and unread position. Before issuing the successor, revoke the previous principal and retire its connections and outstanding administration on every endpoint eligible to serve the generation. An asynchronous replica must remain isolated until its grant history and fences have been checked. Each claim governs attachment by the managed adapter. Processes with raw stream permissions share the trust boundary of the underlying stream.
+
+## Redis addresses and permissions
+
+The manifest generation scopes streams, groups, enrollment records, parking and redrive receipts. Topic, namespace, subscription and broadcast member names are independently encoded. Use `streamFor(topic, manifest.generation)` to inspect a live or parking address. The live frame limit is 64 KiB and the parking limit is 80 KiB.
+
+Provision the runtime role with generation-scoped read access to the registration keys (`GET`), route type (`TYPE`), and groups (`XINFO GROUPS`). Delivery uses `XREADGROUP`, `XAUTOCLAIM`, `XPENDING` and `XACK`. Grant `XADD` only for declared live and parking streams. Saturation sampling adds `XLEN`. Redrive also needs `XRANGE` and receipt-scoped `SISMEMBER`/`SADD`. Keep `XGROUP`, `XTRIM`, key deletion, policy changes and ACL administration on the operator connection. Administrative updates use `WATCH`, `MULTI` and `EXEC`. Redis authorizes stream keys across groups, so workers sharing a key must belong to one trust domain.
+
+Only the operator trims live history. On Redis 8.2 or later it checks every declared group's original enrollment, last-delivered ID and oldest pending entry, then intersects the settled prefix with independent handling or parking evidence. An absent group, uncertain evidence or a pending gap pins the affected range. Each call selects up to 64 entries and observes at most 65 live frames. A changed membership revision invalidates the native transaction. The final command uses an explicit exclusive ID and Redis's `ACKED` guard. A retry keeps that same cutoff. Parking records stay available for redrive.
+
+### Retire an idle consumer
+
+After committing a successor generation, call
+`RedisRetirementOperator.retireConsumer(member, consumerName, successor, expectedRevision)`
+from `@joaofnds/flume-redis/operator`. Supply the shared deployment journal,
+its cutover, the retired manifest and registration, and a dedicated RESP2
+controller connection for every registered ingress. Name the writable endpoint
+in `{writer, endpoints}`. The controller must have exclusive authority over
+ACLs and retired-generation mutations. Each endpoint must use that controller
+identity and have at most 256 ACL users.
+
+The operator verifies the physical fence, coverage and native membership, then
+checks that every other principal lacks read and claim permission for the
+retired stream. Redis stream watches allow a concurrent `XREADGROUP` to
+complete. Revoked reader access is therefore required through deletion.
+A consumer-scoped `XPENDING` reads at most one entry. A pending entry returns
+`{state: "retained", pending: id}`. An uncertain observation or changed
+membership refuses deletion. A confirmed empty consumer returns
+`{state: "absent"}` after `XGROUP DELCONSUMER`. This operation preserves the
+group, its unread position, and pending entries owned by other consumers.
+
+Use an asynchronous evidence provider that leaves the event loop responsive. It receives an `AbortSignal` as its second argument. Set `evidence.timeoutMs` to override the 5000 ms budget shared by all host lookups in a single operation, including revalidation. A deadline aborts the signal and releases the journal writer. A still-pending host promise retains a separate deployment-wide read permit. An overlapping lookup receives `SettlementEvidenceReadError` with reason `busy`. The timed-out caller receives reason `timeout`. Settle the host promise after its I/O retires. Use cancellation and a service-side deadline so a remote query also terminates when its operator process exits. A late reply cannot authorize deletion.
+
+## Control storage pressure
+
+Use a dedicated capacity domain with finite `maxmemory`, `noeviction`, a persistent ACL file, and an inventory of every administrator and runtime principal. The operator samples `INFO memory` and pauses live `XADD` at 75% of configured memory by updating and saving the declared role selectors. Existing writers see the same server-side refusal as newly connected writers. Settlement, reclaim, parking, grant claims and redrive receipts retain their permissions. Resume after authorized trimming has restored headroom and the operator has verified the roles.
+
+Sampling leaves an interval in which additional pushes can reach the hard Redis limit. At that limit a parking write can also receive `OOM`. A failed parking attempt leaves the original pending for retry. Redis memory used for eviction accounting, RSS, persistence files and replication buffers are separate capacity measurements. A replica can continue applying the primary’s replication stream while its local live-write permissions are closed.
+
+Run `RedisPressureOperator` from an administrative process independent of the workers. Give it the registered journal and receipt and the full inventory of the primary and its promotable replicas. Each inventory entry pins the expected Redis run ID, role, memory ceiling, administrators, and each runtime principal's allowed live and parking topics. Pass a string in `runtimeUsers` only when the principal owns all declared streams. A scoped writer uses `{ principal, live, parking }`, including `live: []` for a parking-only principal.
+
+Call `sample(journal.status().revision)` on the deployment's polling interval. It verifies peer addresses, replication lineage and native roles. A crossing on any node pauses live writes across the inventory and persists the ACL file on each node. After an operator process restart, reopen the journal with the same verified inventory. `resume(journal.status().revision)` checks every node's headroom and requires a positive trim receipt for this generation newer than the pause. If a resume fails to persist the ACL on any node, the operator restores the fleet pause and reports the error. A rollback that still needs work remains pending in the journal.
+
+The first recorded pressure action binds the generation to its Redis run IDs and roles. If Redis restarts or a replica is promoted after that point, keep the affected endpoints and application credentials fenced. Follow the deployment cutover procedure to provision a fresh topology generation, enroll its subscriptions, and initialize its pressure operator with the new registration receipt and verified endpoint inventory before admitting application traffic. Run the new pressure operator’s first sample against every eligible endpoint while the deployment fence is still held. If the old journal has a pending pressure operation and its pinned inventory can no longer be verified, the journal blocks cutover. Keep the deployment fenced and escalate for recovery. The operator has no same-generation inventory replacement or way to abandon that pending command.
+
+Run `bun run nx qualify:pressure @joaofnds/flume-redis` against a local Docker Unix socket to exercise both boundaries. The qualification starts an isolated 8 MiB noeviction Redis with append-only persistence, two independent producers, pending and unread groups, and a 50 ms sampling interval. Separate primary and replica runs cross each threshold with zero application connections. Reloading each node’s saved ACL verifies both the pause and per-principal resume. The qualification removes its Docker resources and temporary journals on exit.
 
 ## What a resolved call means
 
@@ -241,6 +305,7 @@ A one-field override inherits the other admission limits. Inspect the immutable
 
 ```ts
 const broker = new RedisStreamsBroker({
+  manifest, registration,
   redis: { url: "redis://localhost:6379" },
   transport: { publish: { maxCount: 32 } },
 });
@@ -255,6 +320,11 @@ count identifies too few entries to attribute success to any individual caller.
 The entire batch receives `SettlementUnconfirmedError`. A missing reply also
 leaves settlement unconfirmed. A full count confirms the group entries in this
 generation. Same-generation reclaim can change which delivery attempt handles an entry.
+
+Each delivery captures the reader, control and publishing connections that were
+registered when it arrived. Replacing any of them expires that delivery's
+permission to acknowledge or park. A new worker can reclaim the pending entry
+and process it under its own registration.
 
 ## Dead-letter redrive
 

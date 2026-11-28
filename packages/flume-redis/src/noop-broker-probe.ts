@@ -7,9 +7,7 @@ export class NoopBrokerProbe implements BrokerProbe {
 	connectionAbandoned(): void {}
 	reclaimed(): void {}
 	reclaimFailed(): void {}
-	reaped(): void {}
-	reapFailed(): void {}
-	heartbeatFailed(): void {}
+	healthCheckFailed(): void {}
 	redrove(): void {}
 	consumerStalled(): void {}
 	consumerStopped(): void {}

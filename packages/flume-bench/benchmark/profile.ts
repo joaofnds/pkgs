@@ -8,7 +8,7 @@
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createClient } from "redis";
-import { redisUrl } from "./bench-endpoints";
+import { redisAdminUrl, redisUrl } from "./bench-endpoints";
 import { fixed, num, table } from "./bench-report";
 import { FlumeSystem, type Variant } from "./bench-systems";
 
@@ -30,7 +30,7 @@ interface MaintClient {
 async function connectMaint(): Promise<MaintClient> {
 	for (let attempt = 0; attempt < 50; attempt++) {
 		const client = createClient({
-			url: redisUrl,
+			url: redisAdminUrl,
 			RESP: 2,
 			socket: { reconnectStrategy: false, connectTimeout: 1000 },
 		});
@@ -70,7 +70,7 @@ async function main(): Promise<void> {
 	cleanup.defer(async () => {
 		await maint.close();
 	});
-	const flume = new FlumeSystem(redisUrl);
+	const flume = new FlumeSystem(redisUrl, redisAdminUrl);
 	cleanup.defer(() => flume.teardown());
 	await flume.setup(VARIANT);
 

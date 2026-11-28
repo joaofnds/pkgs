@@ -9,7 +9,6 @@ import { Codec } from "../ports/codec";
 import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
-import { Publisher } from "../ports/publisher";
 import { Envelope } from "./envelope";
 import { GuardedProbe } from "./guarded-probe";
 import { ConsumerEndPolicy, WorkerRun } from "./worker-run";
@@ -21,7 +20,6 @@ export class Worker {
 
 	constructor(
 		consumer: Consumer,
-		private readonly publisher: Publisher,
 		private readonly codec: Codec,
 		private readonly clock: Clock,
 		probe: Probe,
@@ -80,7 +78,7 @@ export class Worker {
 					parkedAt: this.clock.now(),
 				},
 			});
-			await this.publisher.publish(topic, deadLetter.toBytes());
+			await msg.park(topic, deadLetter.toBytes());
 			await this.ack(sub, msg);
 			this.probe.deadLettered(sub, msg);
 			return;

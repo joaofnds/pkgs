@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { InvalidFlumeConfigurationError } from "@joaofnds/flume";
+import {
+	InvalidFlumeConfigurationError,
+	TopologyManifest,
+} from "@joaofnds/flume";
 import {
 	InvalidIdleTimeError,
 	InvalidRateError,
@@ -10,11 +13,21 @@ import {
 import { InvalidCountError } from "./invalid-count-error";
 import { InvalidIntervalError } from "./invalid-interval-error";
 import {
-	InvalidBroadcastOptionsError,
 	RedisStreamsBrokerOptions,
 	resolveOptions,
+	resolveReclaim,
 } from "./options";
+import { RedisRegistration } from "./redis-registration";
 
+const manifest = new TopologyManifest({
+	generation: "test",
+	topics: [{ name: "orders", subscriptions: [] }],
+});
+const registration = new RedisRegistration(
+	manifest,
+	"options-test",
+	resolveReclaim(),
+).receipt;
 const redis = { url: "redis://localhost:6381" };
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
@@ -23,24 +36,20 @@ const INTERVAL_OPTIONS = [
 		option: "reclaim.interval",
 		maximum: Number.MAX_SAFE_INTEGER,
 		withInterval: (interval: number): RedisStreamsBrokerOptions => ({
+			manifest,
+			registration,
 			redis,
 			reclaim: { interval },
 		}),
 	},
 	{
-		option: "reaper.interval",
+		option: "healthCheckInterval",
 		maximum: MAX_TIMER_MS,
-		withInterval: (interval: number): RedisStreamsBrokerOptions => ({
+		withInterval: (healthCheckInterval: number): RedisStreamsBrokerOptions => ({
 			redis,
-			reaper: { interval },
-		}),
-	},
-	{
-		option: "broadcast.heartbeatInterval",
-		maximum: MAX_TIMER_MS,
-		withInterval: (heartbeatInterval: number): RedisStreamsBrokerOptions => ({
-			redis,
-			broadcast: { heartbeatInterval },
+			manifest,
+			registration,
+			healthCheckInterval,
 		}),
 	},
 ];
@@ -62,62 +71,27 @@ const intervalCases = INTERVAL_OPTIONS.flatMap(
 );
 
 describe("resolveOptions", () => {
-	it.each(["", "\ud800", "é".repeat(65)])(
-		"rejects generation %j before connecting",
-		(generation) => {
-			const thrown = thrownBy(() => resolveOptions({ redis, generation }));
-
-			expect(thrown).toBeInstanceOf(InvalidFlumeConfigurationError);
-			expect(thrown).toMatchObject({ field: "generation" });
-		},
-	);
-
 	it("gives each broker a distinct default identity within one process", () => {
-		const resolved = resolveOptions({ redis });
+		const resolved = resolveOptions({ manifest, registration, redis });
 
-		expect(resolved.consumerName).toBe(resolved.instanceId);
-		expect(resolved.instanceId).not.toBe(
-			resolveOptions({ redis: {} }).instanceId,
+		expect(resolved.instanceId).toBeUndefined();
+		expect(resolved.consumerName).not.toBe(
+			resolveOptions({ manifest, registration, redis: {} }).consumerName,
 		);
 	});
 
 	it("accepts the default intervals", () => {
-		expect(() => resolveOptions({ redis })).not.toThrow();
-	});
-
-	it("accepts the largest read batch in the benchmark matrix", () => {
-		expect(resolveOptions({ redis, readCount: 500 }).readCount).toBe(500);
-	});
-
-	it("rejects a broadcast TTL that is not above the heartbeat interval", () => {
 		expect(() =>
-			resolveOptions({
-				redis,
-				broadcast: { heartbeatInterval: 1000, heartbeatTtl: 1000 },
-			}),
-		).toThrow(InvalidBroadcastOptionsError);
-	});
-
-	it("accepts a broadcast TTL safely above the interval", () => {
-		expect(() =>
-			resolveOptions({
-				redis,
-				broadcast: { heartbeatInterval: 1000, heartbeatTtl: 3000 },
-			}),
+			resolveOptions({ manifest, registration, redis }),
 		).not.toThrow();
 	});
 
-	it.each([1000.5, Number.NaN, Number.POSITIVE_INFINITY])(
-		"rejects a broadcast TTL that Redis cannot accept (%s)",
-		(heartbeatTtl) => {
-			expect(() =>
-				resolveOptions({
-					redis,
-					broadcast: { heartbeatInterval: 1000, heartbeatTtl },
-				}),
-			).toThrow(InvalidBroadcastOptionsError);
-		},
-	);
+	it("accepts the largest read batch in the benchmark matrix", () => {
+		expect(
+			resolveOptions({ manifest, registration, redis, readCount: 500 })
+				.readCount,
+		).toBe(500);
+	});
 
 	it.each(intervalCases)(
 		"rejects $option of $value",
@@ -130,7 +104,9 @@ describe("resolveOptions", () => {
 	);
 
 	it.each(REJECTED_COUNTS)("rejects readCount of %s", (value) => {
-		const thrown = thrownBy(() => resolveOptions({ redis, readCount: value }));
+		const thrown = thrownBy(() =>
+			resolveOptions({ manifest, registration, redis, readCount: value }),
+		);
 
 		expect(thrown).toBeInstanceOf(InvalidCountError);
 		expect(thrown).toMatchObject({ option: "readCount", value });
@@ -138,7 +114,7 @@ describe("resolveOptions", () => {
 
 	it.each(REJECTED_TIMEOUTS)("rejects readTimeout of %s", (value) => {
 		const thrown = thrownBy(() =>
-			resolveOptions({ redis, readTimeout: value }),
+			resolveOptions({ manifest, registration, redis, readTimeout: value }),
 		);
 
 		expect(thrown).toBeInstanceOf(InvalidTimeoutError);
@@ -146,11 +122,15 @@ describe("resolveOptions", () => {
 	});
 
 	it("accepts the smallest readTimeout that still blocks", () => {
-		expect(() => resolveOptions({ redis, readTimeout: 1 })).not.toThrow();
+		expect(() =>
+			resolveOptions({ manifest, registration, redis, readTimeout: 1 }),
+		).not.toThrow();
 	});
 
 	it("accepts a read timeout whose deadline reaches the timer limit", () => {
 		const resolved = resolveOptions({
+			manifest,
+			registration,
 			redis,
 			readTimeout: MAX_TIMER_MS - 5000,
 		});
@@ -160,7 +140,12 @@ describe("resolveOptions", () => {
 
 	it.each(REJECTED_IDLE_TIMES)("rejects reclaim.minIdleTime of %s", (value) => {
 		const thrown = thrownBy(() =>
-			resolveOptions({ redis, reclaim: { minIdleTime: value } }),
+			resolveOptions({
+				manifest,
+				registration,
+				redis,
+				reclaim: { minIdleTime: value },
+			}),
 		);
 
 		expect(thrown).toBeInstanceOf(InvalidIdleTimeError);
@@ -169,7 +154,12 @@ describe("resolveOptions", () => {
 
 	it("accepts a reclaim.minIdleTime of zero, which claims anything pending", () => {
 		expect(() =>
-			resolveOptions({ redis, reclaim: { minIdleTime: 0 } }),
+			resolveOptions({
+				manifest,
+				registration,
+				redis,
+				reclaim: { minIdleTime: 0 },
+			}),
 		).not.toThrow();
 	});
 
@@ -177,7 +167,12 @@ describe("resolveOptions", () => {
 		"rejects reclaim.throughputThreshold of %s",
 		(value) => {
 			const thrown = thrownBy(() =>
-				resolveOptions({ redis, reclaim: { throughputThreshold: value } }),
+				resolveOptions({
+					manifest,
+					registration,
+					redis,
+					reclaim: { throughputThreshold: value },
+				}),
 			);
 
 			expect(thrown).toBeInstanceOf(InvalidRateError);
@@ -192,27 +187,23 @@ describe("resolveOptions", () => {
 		"accepts a reclaim.throughputThreshold of %s",
 		(value) => {
 			expect(() =>
-				resolveOptions({ redis, reclaim: { throughputThreshold: value } }),
+				resolveOptions({
+					manifest,
+					registration,
+					redis,
+					reclaim: { throughputThreshold: value },
+				}),
 			).not.toThrow();
 		},
 	);
-
-	it("rejects a zero heartbeat interval before the TTL rule", () => {
-		const thrown = thrownBy(() =>
-			resolveOptions({
-				redis,
-				broadcast: { heartbeatInterval: 0, heartbeatTtl: 0 },
-			}),
-		);
-
-		expect(thrown).toBeInstanceOf(InvalidIntervalError);
-	});
 
 	describe("with a socket timeout", () => {
 		const readTimeout = 500;
 		const withSocketTimeout = (
 			socketTimeout: number,
 		): RedisStreamsBrokerOptions => ({
+			manifest,
+			registration,
 			redis: { ...redis, pingInterval: 60_000, socket: { socketTimeout } },
 			readTimeout,
 		});
@@ -254,7 +245,11 @@ describe("resolveOptions", () => {
 
 		it("keeps the caller's ping interval without a socket timeout", () => {
 			expect(
-				resolveOptions({ redis: { ...redis, pingInterval: 60_000 } }).redis,
+				resolveOptions({
+					manifest,
+					registration,
+					redis: { ...redis, pingInterval: 60_000 },
+				}).redis,
 			).toEqual({ ...redis, pingInterval: 60_000 });
 		});
 	});
@@ -270,7 +265,11 @@ function thrownBy(resolve: () => unknown): unknown {
 }
 
 describe("RedisStreamsBroker transport settings", () => {
-	const connection = { redis: { url: "redis://:hidden@localhost:6381" } };
+	const connection = {
+		manifest,
+		registration,
+		redis: { url: "redis://:hidden@localhost:6381" },
+	};
 
 	it("inherits untouched limits and exposes only immutable admission settings", () => {
 		const broker = new RedisStreamsBroker({

@@ -20,6 +20,25 @@ export class RedisConnection {
 		return this.controller.signal;
 	}
 
+	/** Compound operations may finish only on the same registered command sockets. */
+	pinWriters(): () => void {
+		const control = this.control.registration.current(),
+			publisher = this.publisher.registration.current();
+		const check = () => {
+			if (
+				!control ||
+				control !== this.control.registration.current() ||
+				!publisher ||
+				publisher !== this.publisher.registration.current()
+			)
+				throw new RedisCommandRefused(
+					"Redis command socket changed or is unverified",
+				);
+		};
+		check();
+		return check;
+	}
+
 	track<T>(open: (signal: AbortSignal) => Promise<T>): Promise<T> {
 		this.signal.throwIfAborted();
 		if (this.pending.size >= this.maxOpening)

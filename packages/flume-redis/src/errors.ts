@@ -1,4 +1,5 @@
 import {
+	ConsumerBindingError,
 	ConsumerFailureReason,
 	InvalidFlumeConfigurationError,
 } from "@joaofnds/flume";
@@ -31,6 +32,7 @@ export function asBrokerError(error: unknown): BrokerError {
 export function commandFailure(
 	error: unknown,
 ): ConsumerFailureReason | undefined {
+	if (error instanceof ConsumerBindingError) return error.reason;
 	if (!(error instanceof ErrorReply)) return;
 
 	if (isNoGroupError(error)) return "missing-topology";

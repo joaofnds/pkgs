@@ -15,19 +15,20 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
-import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
+import { waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
-import { RedisCommandLane } from "../src/redis-command-lane";
 import { RedisCommandRefused } from "../src/redis-command-refused";
+import { testCommandLane } from "./support/command-lane";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 
 it("limits publishes while the broker reply is lost and settles a held delivery on its reserved connection", async () => {
 	using proxy = await FaultProxy.start(REDIS_URL);
 	await using fixture = await BrokerHarness.start({
+		members: [{ name: "receiver", maxAttempts: 1 }],
 		redis: { url: proxy.url },
 		transport: { publish: { maxCount: 1, timeoutMs: 300 } },
 	});
-	const topic = new Topic(uniqueTopic());
+	const topic = new Topic("orders");
 	const held = Promise.withResolvers<DeliveredMessage>();
 	const release = Promise.withResolvers<void>();
 	const sub = new Subscription({
@@ -104,10 +105,9 @@ it("limits publishes while the broker reply is lost and settles a held delivery 
 
 it("distinguishes a queued command from bytes already given to a corked Redis socket", async () => {
 	await using fixture = await BrokerHarness.start();
-	const topic = new Topic(uniqueTopic());
-	await fixture.provision(topic);
+	const topic = new Topic("orders");
 	const stream = fixture.stream(topic);
-	const lane = new RedisCommandLane({ url: REDIS_URL }, 3, 500);
+	const lane = testCommandLane({ url: REDIS_URL }, 3, 500);
 	await lane.open(new AbortController().signal);
 	try {
 		const physical = lane.sockets.current();
@@ -159,8 +159,7 @@ it("returns the retained logical ID on a lost facade reply and reuses it on a ho
 		redis: { url: proxy.url },
 		transport: { publish: { timeoutMs: 200 } },
 	});
-	const topic = new Topic(uniqueTopic());
-	await fixture.provision(topic);
+	const topic = new Topic("orders");
 	const app = new Flume({
 		namespace: "producer",
 		broker: fixture.broker,
@@ -202,8 +201,7 @@ it("rejects disconnected publishes without replaying them on the next socket", a
 		redis: { url: proxy.url },
 		transport: { publish: { maxCount: 2, timeoutMs: 300 } },
 	});
-	const topic = new Topic(uniqueTopic());
-	await fixture.provision(topic);
+	const topic = new Topic("orders");
 	proxy.refuseNew();
 	proxy.sever();
 	await waitFor(() => fixture.broker.lifetime.state.status === "stalled");
@@ -235,9 +233,8 @@ it("rejects disconnected publishes without replaying them on the next socket", a
 
 it("retires SDK commands, socket bytes and their credits before close completes", async () => {
 	await using fixture = await BrokerHarness.start();
-	const topic = new Topic(uniqueTopic());
-	await fixture.provision(topic);
-	const lane = new RedisCommandLane({ url: REDIS_URL }, 4, 5000);
+	const topic = new Topic("orders");
+	const lane = testCommandLane({ url: REDIS_URL }, 4, 5000);
 	await lane.open(new AbortController().signal);
 	try {
 		const physical = lane.sockets.current();
@@ -291,9 +288,8 @@ it("retires SDK commands, socket bytes and their credits before close completes"
 
 it("keeps an answered command charged while its socket still owns a write buffer", async () => {
 	await using fixture = await BrokerHarness.start();
-	const topic = new Topic(uniqueTopic());
-	await fixture.provision(topic);
-	const lane = new RedisCommandLane({ url: REDIS_URL }, 2, 3000);
+	const topic = new Topic("orders");
+	const lane = testCommandLane({ url: REDIS_URL }, 2, 3000);
 	await lane.open(new AbortController().signal);
 	try {
 		const physical = lane.sockets.current();
@@ -332,8 +328,7 @@ it("charges staging and wire copies to one byte ceiling before Redis receives th
 	await using fixture = await BrokerHarness.start({
 		transport: { publish: { maxBytes: 64 * 1024 } },
 	});
-	const topic = new Topic(uniqueTopic());
-	await fixture.provision(topic);
+	const topic = new Topic("orders");
 	const app = new Flume({
 		namespace: "producer",
 		broker: fixture.broker,
@@ -361,10 +356,11 @@ it("charges staging and wire copies to one byte ceiling before Redis receives th
 it("returns unconfirmed settlement after Redis removes the entry and its XACK reply is lost", async () => {
 	using proxy = await FaultProxy.start(REDIS_URL);
 	await using fixture = await BrokerHarness.start({
+		members: [{ name: "worker", maxAttempts: 1 }],
 		redis: { url: proxy.url },
 		transport: { settlement: { timeoutMs: 200 } },
 	});
-	const topic = new Topic(uniqueTopic());
+	const topic = new Topic("orders");
 	const sub = new Subscription({
 		topic,
 		name: "worker",

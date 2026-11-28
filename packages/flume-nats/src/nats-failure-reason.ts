@@ -1,4 +1,4 @@
-import { ConsumerFailureReason } from "@joaofnds/flume";
+import { ConsumerBindingError, ConsumerFailureReason } from "@joaofnds/flume";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import { JetStreamStatusError } from "@nats-io/jetstream/internal";
 import {
@@ -35,6 +35,7 @@ function classify(
 	error: unknown,
 	fallback: ConsumerFailureReason,
 ): ConsumerFailureReason {
+	if (error instanceof ConsumerBindingError) return error.reason;
 	if (
 		error instanceof JetStreamApiError &&
 		(error.code === JetStreamApiCodes.StreamNotFound ||

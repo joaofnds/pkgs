@@ -59,7 +59,7 @@ choice.
   processed (with timing), failed, ackFailed, deadLettered. Guarded intrinsically
   (`GuardedProbe`); best-effort, never load-bearing.
 - **BrokerProbe (adapter)** — each adapter's operational port (connection
-  lifecycle, reclaim/reap/heartbeat, stalls). Kept off the core Probe so broker
+  lifecycle, reclaim, health checks and stalls). Kept off the core Probe so broker
   mechanics never leak through the hexagonal port.
 - **symptom vs cause** — the log-level rule (`ProbeLogger` TSDoc,
   `.boris/CONTEXT.md`): a member reporting impact is a symptom and logs at

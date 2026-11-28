@@ -1,5 +1,10 @@
 import { afterEach, describe } from "bun:test";
-import { Broker, Topic } from "@joaofnds/flume";
+import {
+	Broker,
+	ManifestSubscription,
+	Topic,
+	TopologyManifest,
+} from "@joaofnds/flume";
 import { ContractFixture } from "./contract-fixture";
 import {
 	registerDeliveryTests,
@@ -31,6 +36,9 @@ export interface BrokerCapabilities {
 }
 
 export interface MakeBrokerOptions {
+	readonly manifest: TopologyManifest;
+	/** Selects credentials for this member while leaving the broker instance option unset. */
+	readonly broadcastMember?: ManifestSubscription;
 	// distinct identity within a competing group (drives the competing-consumers test).
 	readonly consumerName?: string;
 	// distinct identity for a broadcast group (drives the broadcast test).
@@ -43,9 +51,17 @@ export interface RedriveOutcome {
 }
 
 export interface BrokerContractOptions<B extends Broker> {
-	makeBroker(options?: MakeBrokerOptions): Promise<B>;
+	makeBroker(options: MakeBrokerOptions): Promise<B>;
 	closeBroker(broker: B): Promise<void>;
-	provision?(topic: Topic): Promise<void>;
+	provisionTopology?(manifest: TopologyManifest): Promise<void>;
+	provisionSubscription?(
+		manifest: TopologyManifest,
+		member: ManifestSubscription,
+	): Promise<void>;
+	readParking?(
+		manifest: TopologyManifest,
+		topic: Topic,
+	): Promise<readonly Uint8Array[]>;
 	readonly capabilities: BrokerCapabilities;
 	// required iff capabilities.redrive — the adapter's redriveDeadLetters method.
 	redrive?(broker: B, parking: Topic): Promise<RedriveOutcome>;

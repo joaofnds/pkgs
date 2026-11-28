@@ -1,5 +1,12 @@
 import { expect, it } from "bun:test";
-import { Broker, DeliveredMessage, DeliveryMode, Topic } from "@joaofnds/flume";
+import {
+	Broker,
+	DeliveredMessage,
+	DeliveryMode,
+	JsonRecord,
+	Topic,
+} from "@joaofnds/flume";
+import { RecordingHandler } from "@joaofnds/flume/testing";
 import { ContractFixture, encode } from "./contract-fixture";
 import { uniqueTopic } from "./wait";
 
@@ -46,6 +53,7 @@ export function registerCompetingTests<B extends Broker>(
 ): void {
 	it("splits work across competing consumers in the same group", async () => {
 		const topic = new Topic(uniqueTopic());
+		await fixture.deploy(topic.name, [{ name: "shared" }]);
 		const first = await fixture.broker({ consumerName: "tck-instance-a" });
 		const second = await fixture.broker({ consumerName: "tck-instance-b" });
 		const a: DeliveredMessage[] = [];
@@ -98,8 +106,9 @@ export function registerSubscriptionTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
 	it("delivers every event to each independent subscription", async () => {
-		const broker = await fixture.broker();
 		const topic = new Topic(uniqueTopic());
+		await fixture.deploy(topic.name, [{ name: "first" }, { name: "second" }]);
+		const broker = await fixture.broker();
 		const first: DeliveredMessage[] = [];
 		const second: DeliveredMessage[] = [];
 		await fixture.consume(broker, topic, "first", recordDelivery(first));
@@ -120,8 +129,57 @@ export function registerSubscriptionTests<B extends Broker>(
 export function registerBroadcastTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
+	if (fixture.options.provisionSubscription) {
+		it("binds each declared broadcast instance through the facade", async () => {
+			const topic = uniqueTopic();
+			const instances = ["east", "west"];
+			await fixture.deploy(
+				topic,
+				instances.map((instanceId) => ({
+					name: "cache",
+					namespace: fixture.namespace,
+					delivery: DeliveryMode.Broadcast,
+					instanceId,
+				})),
+			);
+			const east = new RecordingHandler();
+			const west = new RecordingHandler();
+			const eastMember = fixture.member(topic, "cache", "east");
+			const westMember = fixture.member(topic, "cache", "west");
+			const first = fixture.flume(
+				await fixture.broker({ broadcastMember: eastMember }),
+			);
+			const second = fixture.flume(
+				await fixture.broker({ broadcastMember: westMember }),
+			);
+			first.on(eastMember, east);
+			second.on(westMember, west);
+			await first.start();
+			await second.start();
+
+			await first.emit(topic, new JsonRecord([["key", "item"]]));
+			await fixture.waitFor(
+				() => east.events.length > 0 && west.events.length > 0,
+			);
+			await fixture.quiet();
+			expect(east.payloads()).toEqual([{ key: "item" }]);
+			expect(west.payloads()).toEqual([{ key: "item" }]);
+		});
+	}
 	it("delivers every event to each instance's own broadcast group", async () => {
 		const topic = new Topic(uniqueTopic());
+		await fixture.deploy(topic.name, [
+			{
+				name: "cache",
+				delivery: DeliveryMode.Broadcast,
+				instanceId: "tck-inst-a",
+			},
+			{
+				name: "cache",
+				delivery: DeliveryMode.Broadcast,
+				instanceId: "tck-inst-b",
+			},
+		]);
 		const a = await fixture.broker({ instanceId: "tck-inst-a" });
 		const b = await fixture.broker({ instanceId: "tck-inst-b" });
 		const first: DeliveredMessage[] = [];

@@ -17,8 +17,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { bench, measure, run, summary } from "mitata";
 import { createClient } from "redis";
 import {
-	natsToken,
-	natsUrl,
+	natsAdmin,
+	natsRuntime,
+	redisAdminUrl,
 	redisConnection,
 	redisUrl,
 } from "./bench-endpoints";
@@ -81,7 +82,7 @@ function out(line: string): void {
 async function connectMaint() {
 	for (let attempt = 0; attempt < 50; attempt++) {
 		const client = createClient({
-			url: redisUrl,
+			url: redisAdminUrl,
 			RESP: 2,
 			socket: { reconnectStrategy: false, connectTimeout: 1000 },
 		});
@@ -302,9 +303,9 @@ async function warmup(): Promise<void> {
 		mode: "competing",
 	};
 	const systems: BenchSystem[] = [
-		new FlumeSystem(redisUrl),
+		new FlumeSystem(redisUrl, redisAdminUrl),
 		new BullSystem(redisConnection),
-		new NatsSystem(natsUrl, natsToken),
+		new NatsSystem(natsRuntime, natsAdmin),
 	];
 	const rounds = FAST ? 1 : 3;
 	for (const system of systems) {
@@ -316,6 +317,14 @@ async function warmup(): Promise<void> {
 			await system.prune?.();
 		}
 	}
+	if (FAST) {
+		const system = new FlumeSystem(redisUrl, redisAdminUrl);
+		await using cleanup = new AsyncDisposableStack();
+		cleanup.defer(() => system.teardown());
+		await system.setup({ ...variant, count: 64, mode: "broadcast" });
+		await system.runBatch(false);
+		progress("Redis broadcast warmup confirmed 64 submitted originals");
+	}
 }
 
 async function headline(): Promise<void> {
@@ -325,7 +334,7 @@ async function headline(): Promise<void> {
 		concurrency: 16,
 		mode: "competing",
 	};
-	const flume = new FlumeSystem(redisUrl);
+	const flume = new FlumeSystem(redisUrl, redisAdminUrl);
 	const bull = new BullSystem(redisConnection);
 	await using cleanup = new AsyncDisposableStack();
 	cleanup.defer(() => flume.teardown());
@@ -358,13 +367,21 @@ async function main(): Promise<void> {
 	for (const variant of variants) {
 		progress(`[${++done}/${variants.length}] competing ${label(variant)} …`);
 		results.push(
-			await measureSystem(new FlumeSystem(redisUrl), variant, maint),
+			await measureSystem(
+				new FlumeSystem(redisUrl, redisAdminUrl),
+				variant,
+				maint,
+			),
 		);
 		results.push(
 			await measureSystem(new BullSystem(redisConnection), variant, maint),
 		);
 		results.push(
-			await measureSystem(new NatsSystem(natsUrl, natsToken), variant, maint),
+			await measureSystem(
+				new NatsSystem(natsRuntime, natsAdmin),
+				variant,
+				maint,
+			),
 		);
 	}
 
@@ -380,7 +397,11 @@ async function main(): Promise<void> {
 				};
 				progress(`[broadcast] flume ${label(variant)} …`);
 				broadcast.push(
-					await measureSystem(new FlumeSystem(redisUrl), variant, maint),
+					await measureSystem(
+						new FlumeSystem(redisUrl, redisAdminUrl),
+						variant,
+						maint,
+					),
 				);
 			}
 		}

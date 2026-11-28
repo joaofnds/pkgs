@@ -7,6 +7,7 @@ import {
 } from "@joaofnds/flume";
 import { ConsumerNotification, JsMsg } from "@nats-io/jetstream";
 import { PermissionViolationError } from "@nats-io/nats-core";
+import { BrokerNotConnectedError } from "./broker-not-connected-error";
 import { ConnectionEvents } from "./connection-lifecycle";
 import { ConsumerDrain } from "./consumer-drain";
 import { ConsumerEndedError } from "./consumer-ended-error";
@@ -23,6 +24,8 @@ export interface NatsMessageSource extends AsyncIterable<JsMsg> {
 
 interface Binding {
 	readonly address: ConsumerAddress;
+	readonly recheck: (force?: boolean) => void | Promise<void>;
+	readonly verified: () => boolean;
 	readonly open: () => Promise<NatsMessageSource>;
 	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
 	readonly connection: ConnectionEvents;
@@ -51,9 +54,26 @@ export class NatsConsumer implements PreparedConsumer {
 	) {
 		this.unsubscribe = binding.connection.subscribe({
 			disconnected: () => this.owner.stall(),
-			reconnected: () => {},
+			reconnected: () => {
+				void this.verify();
+			},
 			refused: (error) => this.refused(error),
 		});
+	}
+
+	private async verify(force = false): Promise<boolean> {
+		try {
+			await this.binding.recheck(force);
+			return !this.ending.signal.aborted && this.binding.connection.connected;
+		} catch (cause) {
+			if (
+				!(cause instanceof BrokerNotConnectedError) &&
+				this.binding.connection.connected &&
+				!this.binding.connectionClosed()
+			)
+				this.fail(natsFailureReason(cause, "refused"), cause);
+			return false;
+		}
 	}
 
 	get lifetime(): ConsumerObservation {
@@ -111,6 +131,10 @@ export class NatsConsumer implements PreparedConsumer {
 		try {
 			const messages = await this.binding.open();
 			this.messages = messages;
+			const admission = AbortSignal.any([
+				this.ending.signal,
+				this.binding.revoked,
+			]);
 			const health = new ConsumerHealth(
 				this.probe,
 				this.options.idleHeartbeat,
@@ -129,11 +153,8 @@ export class NatsConsumer implements PreparedConsumer {
 			).drain(
 				messages,
 				this.binding.address,
-				(msg) => {
-					this.heardFrom();
-					return this.binding.deliver(msg);
-				},
-				AbortSignal.any([this.ending.signal, this.binding.revoked]),
+				(msg) => this.deliver(msg, admission),
+				admission,
 			);
 			this.closed = Promise.all([
 				health,
@@ -155,6 +176,18 @@ export class NatsConsumer implements PreparedConsumer {
 		}
 	}
 
+	private async deliver(
+		msg: DeliveredMessage,
+		admission: AbortSignal,
+	): Promise<void> {
+		if (!this.binding.verified() && !(await this.verify())) return;
+
+		if (admission.aborted || !this.binding.verified()) return;
+
+		if (this.binding.connection.connected) this.owner.resume();
+		await this.binding.deliver(msg);
+	}
+
 	private sourceEnded(cause: unknown): void {
 		if (!this.binding.connectionClosed())
 			this.fail(natsFailureReason(cause, "failed"), cause);
@@ -169,6 +202,7 @@ export class NatsConsumer implements PreparedConsumer {
 				break;
 			case "heartbeats_missed":
 				this.owner.stall();
+				if (this.binding.connection.connected) void this.verify(true);
 				break;
 			case "heartbeat":
 				this.heardFrom();
@@ -176,7 +210,8 @@ export class NatsConsumer implements PreparedConsumer {
 	}
 
 	private heardFrom(): void {
-		if (this.binding.connection.connected) this.owner.resume();
+		if (this.binding.connection.connected && this.binding.verified())
+			this.owner.resume();
 	}
 
 	private refused(error: PermissionViolationError): void {

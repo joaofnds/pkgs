@@ -11,6 +11,8 @@ import { createWriteClient, WriteClient, whileOpening } from "./clients";
 import { RedisCommandRefused } from "./redis-command-refused";
 import { RedisHandle } from "./redis-handle";
 import { RedisHandles } from "./redis-handles";
+import { RedisTopologyClient } from "./redis-registration";
+import { RedisSocketRegistration } from "./redis-socket-registration";
 import { RedisSockets } from "./redis-sockets";
 
 const EMPTY_WRITE = Buffer.alloc(0);
@@ -42,17 +44,24 @@ function refusedBeforeWrite(cause: unknown): boolean {
 export class RedisCommandLane {
 	readonly client: WriteClient;
 	readonly sockets: RedisSockets;
+	readonly registration: RedisSocketRegistration;
 	private readonly pending = new Map<AbortController, Promise<void>>();
 
 	constructor(
 		options: RedisClientOptions,
 		private readonly maxCount: number,
 		private readonly timeoutMs: number,
+		inspect: (client: RedisTopologyClient) => Promise<unknown>,
 		private readonly handle: RedisHandle = new RedisHandles().reserve(),
 	) {
 		this.sockets = handle.sockets();
 		this.client = createWriteClient(this.sockets.options(options));
 		this.sockets.watch(this.client);
+		this.registration = new RedisSocketRegistration(
+			this.client,
+			this.sockets,
+			inspect,
+		);
 	}
 
 	open(signal: AbortSignal): Promise<void> {
@@ -64,7 +73,7 @@ export class RedisCommandLane {
 				whileOpening(
 					this.client,
 					signal,
-					async () => {},
+					() => this.registration.verify(signal),
 					() => this.sockets.revoke(),
 				),
 			)
@@ -89,7 +98,7 @@ export class RedisCommandLane {
 		command: (writer: WriteClient) => Promise<T>,
 		release: () => void = () => {},
 	): Promise<T> {
-		const physical = this.sockets.current();
+		const physical = this.registration.current();
 		const remaining = Math.ceil(deadline - performance.now());
 		if (
 			!physical ||

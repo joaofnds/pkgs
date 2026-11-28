@@ -30,7 +30,6 @@ describe(NatsStreamsBroker, () => {
 			await using harness = await NatsHarness.start("shared", {
 				idleHeartbeat,
 			});
-			const broker = await harness.startBroker();
 			const sub = new Subscription({
 				topic: new Topic(uniqueTopic()),
 				name: "heartbeat",
@@ -38,7 +37,9 @@ describe(NatsStreamsBroker, () => {
 				retry: new RetryPolicy({ maxAttempts: 3 }),
 				delivery: DeliveryMode.Competing,
 			});
-			const requests = await harness.observePull(competingAddress(sub).durable);
+			await harness.provision({ subscriptions: [sub] });
+			const broker = await harness.startBroker();
+			const requests = await harness.observePull(competingAddress(sub));
 
 			await broker.consume(sub, async (message) => message.ack());
 

@@ -12,6 +12,18 @@ import { NatsRequests } from "./nats-requests";
 import { ResolvedNatsOptions } from "./options";
 
 export class NatsSession {
+	private checking = Promise.resolve();
+
+	// A recovered socket can have more registered durables than control credits.
+	// Each handle has at most one pending verification for this socket.
+	reinspect<T>(check: () => Promise<T>): Promise<T> {
+		const result = this.checking.then(check);
+		this.checking = result.then(
+			() => {},
+			() => {},
+		);
+		return result;
+	}
 	private constructor(
 		readonly nc: NatsConnectionImpl,
 		readonly requests: NatsRequests,

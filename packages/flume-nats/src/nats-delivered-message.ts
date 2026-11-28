@@ -9,6 +9,7 @@ import {
 import { JsMsg } from "@nats-io/jetstream";
 
 export interface Settlement {
+	park(destination: Topic, frame: Bytes): Promise<void>;
 	ack(): Promise<boolean>;
 	nack(): Promise<void>;
 }
@@ -37,6 +38,10 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		this.body = msg.data;
 		// deliveryCount is 1 on the first delivery, broker-tracked on every redelivery.
 		this.deliveryCount = msg.info.deliveryCount;
+	}
+
+	park(destination: Topic, frame: Bytes): Promise<void> {
+		return this.settlement.park(destination, frame);
 	}
 
 	ack(): Promise<void> {

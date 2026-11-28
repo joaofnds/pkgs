@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import dns from "node:dns";
 import { setTimeout as delay } from "node:timers/promises";
-import { Topic } from "@joaofnds/flume";
+import { Topic, TopologyManifest } from "@joaofnds/flume";
 import { TimeoutError } from "@nats-io/transport-node";
-import { NatsStreamsBroker } from "../../src";
+import { NatsStreamsBroker, NatsTopology } from "../../src";
 import { socketOf } from "../../src/nats-dial";
 import { NatsSession } from "../../src/nats-session";
 
@@ -52,8 +52,23 @@ async function verify() {
 			});
 		},
 	);
+	const generation = process.env.FLUME_DNS_GENERATION,
+		saved = process.env.FLUME_DNS_RECEIPTS;
+	assert(generation && saved);
 	const broker = new NatsStreamsBroker({
-		generation: process.env.FLUME_DNS_GENERATION,
+		topology: new NatsTopology(
+			new TopologyManifest({
+				generation,
+				topics: [{ name: "recovered", subscriptions: [] }],
+			}),
+			{ streams: JSON.parse(saved), consumers: [] },
+			{
+				profile: "single-node-test",
+				ackWaitMs: 2000,
+				liveBytes: 1024 ** 2,
+				parkingBytes: 1024 ** 2,
+			},
+		),
 		nats: {
 			servers: process.env.FLUME_DNS_TEST_URL,
 			user: "shared",

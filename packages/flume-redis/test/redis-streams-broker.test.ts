@@ -11,11 +11,11 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
+import { waitFor } from "@joaofnds/flume-tck";
 import { Throughput, Ticker } from "@joaofnds/throughput";
 import { BrokerAlreadyConnectedError, RedisStreamsBroker } from "../src/index";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
-import { BrokerHarness } from "./support/harness";
+import { BrokerHarness, disconnectedOptions } from "./support/harness";
 
 // Adapter-specific behaviors that assert Redis Streams internals — the PEL, the
 // read loop's reclaim turn and its cursor, the throughput gate. The cross-adapter port contract
@@ -77,7 +77,9 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 	let broker: RedisStreamsBroker;
 
 	beforeEach(async () => {
-		harness = await BrokerHarness.start();
+		harness = await BrokerHarness.start({
+			members: [{ name: "h", maxAttempts: 3 }],
+		});
 		broker = harness.broker;
 	}, 30_000);
 
@@ -86,7 +88,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 	}, 30_000);
 
 	it("removes an acked message from the pending set", async () => {
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		await broker.consume(subscription(topic, "h"), deliveries.deliver);
 
@@ -103,7 +105,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 	});
 
 	it("confirms concurrent acknowledgements of a single delivered entry", async () => {
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const delivery = Promise.withResolvers<DeliveredMessage>();
 		const release = Promise.withResolvers<void>();
 		await broker.consume(subscription(topic, "h"), async (msg) => {
@@ -126,8 +128,9 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 	});
 
 	it("reports server rejection when the destination stream is absent", async () => {
-		const topic = new Topic(uniqueTopic());
+		const topic = new Topic("orders");
 
+		await harness.maint.del(harness.stream(topic));
 		const sent = broker.publish(topic, encode("absent"));
 
 		await expect(sent).rejects.toMatchObject({ outcome: "rejected" });
@@ -138,10 +141,9 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 	it.each([1, 2])(
 		"leaves every acknowledgement unconfirmed when %i of two entries already left the pending set",
 		async (alreadySettled) => {
-			const topic = uniqueTopic();
+			const topic = "orders";
 			const stream = harness.stream(topic);
 			const group = harness.group(topic, "h");
-			await harness.maint.xGroupCreate(stream, group, "0", { MKSTREAM: true });
 			const pending = await Promise.all([
 				harness.maint.xAdd(stream, "*", { payload: "one" }),
 				harness.maint.xAdd(stream, "*", { payload: "two" }),
@@ -180,7 +182,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 	);
 
 	it("redelivers a nacked message from the consumer's read loop", async () => {
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		deliveries.mode = "nack";
 		await broker.consume(subscription(topic, "h"), deliveries.deliver);
@@ -193,9 +195,12 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 	});
 
 	it("redelivers a backlog larger than one claim page without re-claiming the head", async () => {
-		await using paged = await BrokerHarness.start({ readCount: 5 });
+		await using paged = await BrokerHarness.start({
+			members: [{ name: "h", maxAttempts: 3 }],
+			readCount: 5,
+		});
 
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		deliveries.mode = "nack";
 		await paged.broker.consume(subscription(topic, "h"), deliveries.deliver);
@@ -218,6 +223,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 
 	it("takes at most one reclaim turn per reclaim.interval", async () => {
 		await using spaced = await BrokerHarness.start({
+			members: [{ name: "h", maxAttempts: 3 }],
 			reclaim: {
 				interval: 60_000,
 				minIdleTime: 50,
@@ -225,7 +231,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 			},
 		});
 
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		deliveries.mode = "nack";
 		await spaced.broker.consume(subscription(topic, "h"), deliveries.deliver);
@@ -239,6 +245,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 
 	it("does not reclaim while local throughput is above the gate threshold", async () => {
 		await using gated = await BrokerHarness.start({
+			members: [{ name: "h", maxAttempts: 3 }],
 			reclaim: {
 				interval: 50,
 				minIdleTime: 50,
@@ -246,7 +253,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 			},
 		});
 
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		deliveries.mode = "nack";
 		await gated.broker.consume(subscription(topic, "h"), deliveries.deliver);
@@ -261,6 +268,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 	it("resumes reclaiming once throughput falls back under the threshold", async () => {
 		await using gated = await BrokerHarness.start(
 			{
+				members: [{ name: "h", maxAttempts: 3 }],
 				reclaim: {
 					interval: 50,
 					minIdleTime: 50,
@@ -271,7 +279,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 			() => new Throughput(2, 50),
 		);
 
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		deliveries.mode = "nack";
 		await gated.broker.consume(subscription(topic, "h"), deliveries.deliver);
@@ -289,11 +297,15 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 
 	it("reclaims for an idle consumer while a peer consumer is hot", async () => {
 		await using peers = await BrokerHarness.start({
+			topics: ["hot", "idle"].map((name) => ({
+				name,
+				subscriptions: [{ name, maxAttempts: 3 }],
+			})),
 			reclaim: { interval: 50, minIdleTime: 100, throughputThreshold: 1 },
 		});
 
-		const hotTopic = uniqueTopic();
-		const idleTopic = uniqueTopic();
+		const hotTopic = "hot";
+		const idleTopic = "idle";
 		const hot = new Deliveries();
 		const idle = new Deliveries();
 		idle.mode = "nack";
@@ -322,13 +334,13 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 	it("builds one throughput for the broker gauge and one for each consumer", async () => {
 		const tickers = new FakeTickers();
 		await using own = await BrokerHarness.start(
-			{},
+			{ members: [{ name: "h", maxAttempts: 3 }] },
 			undefined,
 			() => new Throughput(60, 1000, tickers.next()),
 		);
 
 		await own.broker.consume(
-			subscription(uniqueTopic(), "h"),
+			subscription("orders", "h"),
 			new Deliveries().deliver,
 		);
 
@@ -339,11 +351,11 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 		const probe = new RecordingBrokerProbe();
 		const tickers = new FakeTickers();
 		await using own = await BrokerHarness.start(
-			{},
+			{ members: [{ name: "h", maxAttempts: 3 }] },
 			probe,
 			() => new Throughput(60, 1000, tickers.next()),
 		);
-		const topic = uniqueTopic();
+		const topic = "orders";
 		await own.broker.consume(
 			subscription(topic, "h"),
 			new Deliveries().deliver,
@@ -362,11 +374,11 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 		const probe = new RecordingBrokerProbe();
 		const tickers = new FakeTickers();
 		await using own = await BrokerHarness.start(
-			{},
+			{ members: [{ name: "h", maxAttempts: 3 }] },
 			probe,
 			() => new Throughput(60, 1000, tickers.next()),
 		);
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const running = await own.broker.consume(
 			subscription(topic, "h"),
 			new Deliveries().deliver,
@@ -382,7 +394,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 
 	describe("connect", () => {
 		it("refuses a second connect and leaves the first connection usable", async () => {
-			const topic = uniqueTopic();
+			const topic = "orders";
 			const deliveries = new Deliveries();
 			await broker.consume(subscription(topic, "h"), deliveries.deliver);
 
@@ -398,6 +410,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 
 		it("resets its clients when the connection fails, so a retry is not refused", async () => {
 			const unreachable = new RedisStreamsBroker({
+				...disconnectedOptions(),
 				redis: {
 					url: "redis://localhost:6399",
 					socket: { reconnectStrategy: false },

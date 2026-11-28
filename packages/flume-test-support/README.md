@@ -22,7 +22,13 @@ published from a dependency-free, runtime-neutral core, while the proxy needs
 
 ```ts
 const proxy = await FaultProxy.start("redis://localhost:6381");
-const broker = new RedisStreamsBroker({ redis: { url: proxy.url } });
+// The operator has already provisioned the fixture's manifest.
+const { registration } = await loadDeploymentConfiguration();
+const broker = new RedisStreamsBroker({
+  manifest,
+  registration,
+  redis: { url: proxy.url, username: runtimeUser, password: runtimePassword },
+});
 
 proxy.stallOn("XREADGROUP"); // stop forwarding once a client sends this
 proxy.resume();              // flush what was held and forward again
@@ -91,7 +97,8 @@ ledger can correlate it with observations.
 
 Competing members share their entitlement. Broadcast members each require an explicit
 fixture identity. To observe the same member across a restart, pass the same
-fixture `instanceId` and configure the corresponding identity on the broker.
+fixture `instanceId`. On real adapters, provision this stable member and supply
+the fresh runtime grant and credentials issued for the restarted process.
 The first registration defines its enrollment boundary. Use `startFrom:
 "beginning"` for retained history. Start newly enrolled instances before sending
 traffic to them. An unresolved or unknown publication prevents a new tail

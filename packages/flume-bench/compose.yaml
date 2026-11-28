@@ -11,7 +11,11 @@ services:
       - "127.0.0.1::6379"
   nats:
     image: nats:2.15.3-alpine3.22
-    command:
-      ["-js", "--auth", "${FLUME_LAB_PASSWORD:?use the benchmark target}"]
+    command: ["-c", "/etc/nats/bench.conf"]
+    volumes:
+      - ./benchmark/nats-bench.conf:/etc/nats/bench.conf:ro
+    environment:
+      FLUME_LAB_PASSWORD: ${FLUME_LAB_PASSWORD:?use the benchmark target}
+      FLUME_BENCH_RUNTIME_PASSWORD: ${FLUME_BENCH_RUNTIME_PASSWORD:?use the benchmark target}
     ports:
       - "127.0.0.1::4222"

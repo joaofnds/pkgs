@@ -6,6 +6,8 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	PreparedConsumer,
+	PublishOutcomeError,
+	SettlementUnconfirmedError,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
@@ -21,6 +23,7 @@ interface Registration {
 }
 
 interface Group {
+	readonly parking?: Topic;
 	readonly topic: Topic;
 	readonly instanceId?: string;
 	readonly registrations: Registration[];
@@ -82,7 +85,9 @@ export class LossyNetwork {
 
 	private groupFor(sub: Subscription, instanceId: string): Group {
 		const targetInstance =
-			sub.delivery === DeliveryMode.Broadcast ? instanceId : undefined;
+			sub.delivery === DeliveryMode.Broadcast
+				? (sub.instanceId ?? instanceId)
+				: undefined;
 		const key = JSON.stringify([sub.key(), targetInstance]);
 		const existing = this.groups.get(key);
 		if (existing) return existing;
@@ -91,6 +96,7 @@ export class LossyNetwork {
 			sub.startFrom === "beginning" ? 0 : this.logOf(sub.topic).length;
 		const created: Group = {
 			topic: sub.topic,
+			parking: sub.topic.parking ? undefined : sub.parkingTopic(targetInstance),
 			instanceId: targetInstance,
 			registrations: [],
 			cursor,
@@ -125,13 +131,27 @@ export class LossyNetwork {
 			body: message.body,
 			deliveryCount,
 			instanceId: group.instanceId,
-			ack: async () => {},
+			park: async (destination, frame) => {
+				if (registration.stopped || !group.parking?.equals(destination))
+					throw new PublishOutcomeError(
+						"refused",
+						new Error(
+							"parking requires the original active subscription and destination",
+						),
+					);
+				this.append(destination, frame);
+			},
+			ack: async () => {
+				if (registration.stopped) throw new SettlementUnconfirmedError();
+			},
 			nack: async () => {
+				if (registration.stopped) throw new SettlementUnconfirmedError();
 				const [next] = group.registrations.filter((r) => !r.stopped);
 				if (next) this.send(next, group, message, deliveryCount + 1);
 			},
 		};
 		setImmediate(() => {
+			if (registration.stopped) return;
 			registration.deliver(delivered).catch(() => {});
 		});
 	}

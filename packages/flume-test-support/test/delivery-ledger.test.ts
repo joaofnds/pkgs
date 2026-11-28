@@ -9,6 +9,7 @@ import {
 	JsonCodec,
 	PublishOutcomeError,
 	RetryPolicy,
+	SettlementUnconfirmedError,
 	Subscription,
 	SystemClock,
 	Topic,
@@ -651,6 +652,10 @@ describe(DeliveryLedger, () => {
 
 			await broker.redeliver(route(), { id: "record-1", body, count: 2 });
 			for (const receipt of receipts) ledger.observe(receipt);
+			release.resolve();
+			await expect(oldDelivery).rejects.toBeInstanceOf(
+				SettlementUnconfirmedError,
+			);
 
 			await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
 			expect(ledger.counts(charge, ORDER)).toEqual({
@@ -660,7 +665,7 @@ describe(DeliveryLedger, () => {
 			});
 		} finally {
 			release.resolve();
-			await oldDelivery;
+			await Promise.allSettled([oldDelivery]);
 		}
 	});
 

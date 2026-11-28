@@ -12,6 +12,9 @@
   "scripts": {
     "test": "bun test benchmark/*.test.ts",
     "typecheck": "bun check --no-script -p tsconfig.json",
+    "qualify:redis-generation": "bun qualification/redis-generation-cutover.ts",
+    "qualify:nats-generation": "bun qualification/jetstream-generation-cutover.ts",
+    "qualify:topology": "bun qualification/registered-topology.ts",
     "qualify:brokers": "bun qualification/broker-failover.ts",
     "bench": "bun benchmark/run-bench.ts bun benchmark/throughput.bench.ts",
     "bench:sat": "bun benchmark/run-bench.ts bun benchmark/saturation.ts",
@@ -20,6 +23,7 @@
   "devDependencies": {
     "@joaofnds/flume": "workspace:^",
     "@joaofnds/flume-nats": "workspace:^",
+    "@joaofnds/flume-test-support": "workspace:^",
     "@joaofnds/flume-redis": "workspace:^",
     "@joaofnds/throughput": "workspace:^",
     "@nats-io/jetstream": "^3.4.0",

@@ -3,7 +3,8 @@ import { once } from "node:events";
 import net from "node:net";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { resolveOptions } from "../../src/options";
-import { RedisCommandLane } from "../../src/redis-command-lane";
+import { testCommandLane } from "./command-lane";
+import { disconnectedOptions } from "./harness";
 
 async function main() {
 	const [policy, closeAt, host] = process.argv.slice(1);
@@ -28,8 +29,9 @@ async function main() {
 	server.listen(0, "127.0.0.1");
 	await once(server, "listening");
 	const { port } = server.address() as net.AddressInfo;
-	const lane = new RedisCommandLane(
+	const lane = testCommandLane(
 		resolveOptions({
+			...disconnectedOptions(),
 			redis: {
 				socket: {
 					host,

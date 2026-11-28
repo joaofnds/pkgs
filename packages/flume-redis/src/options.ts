@@ -1,6 +1,8 @@
 import {
-	DEFAULT_TOPOLOGY_GENERATION,
+	BroadcastGrant,
+	InvalidFlumeConfigurationError,
 	ManagedReplacementOptions,
+	TopologyManifest,
 	TransportOptions,
 	TransportSettings,
 	validateAddressPart,
@@ -13,30 +15,12 @@ import { InvalidRateError } from "./invalid-rate-error";
 import { InvalidSocketTimeoutError } from "./invalid-socket-timeout-error";
 import { InvalidTimeoutError } from "./invalid-timeout-error";
 import { redisReconnectOptions } from "./redis-reconnect-options";
-
-export class InvalidBroadcastOptionsError extends Error {
-	constructor(heartbeatInterval: number, heartbeatTtl: number) {
-		super(
-			`broadcast heartbeatTtl (${heartbeatTtl}ms) must be a safe integer greater than heartbeatInterval (${heartbeatInterval}ms)`,
-		);
-		this.name = "InvalidBroadcastOptionsError";
-	}
-}
+import { RedisTopologyReceipt } from "./redis-registration";
 
 export interface ReclaimOptions {
 	readonly interval: number;
 	readonly minIdleTime: number;
 	readonly throughputThreshold: number;
-}
-
-export interface BroadcastOptions {
-	readonly heartbeatInterval: number;
-	readonly heartbeatTtl: number;
-}
-
-export interface ReaperOptions {
-	readonly interval: number;
-	readonly trim: boolean;
 }
 
 export type RedisTransportOptions = TransportOptions;
@@ -45,14 +29,15 @@ export interface RedisStreamsBrokerOptions {
 	readonly transport?: RedisTransportOptions;
 	readonly managedReplacement?: ManagedReplacementOptions;
 	readonly redis: RedisClientOptions;
-	readonly generation?: string;
+	readonly manifest: TopologyManifest;
+	readonly broadcastGrants?: readonly BroadcastGrant[];
+	readonly registration: RedisTopologyReceipt;
 	readonly consumerName?: string;
 	readonly instanceId?: string;
 	readonly readTimeout?: number;
 	readonly readCount?: number;
 	readonly reclaim?: Partial<ReclaimOptions>;
-	readonly broadcast?: Partial<BroadcastOptions>;
-	readonly reaper?: Partial<ReaperOptions>;
+	readonly healthCheckInterval?: number;
 }
 
 export interface ResolvedOptions {
@@ -61,13 +46,12 @@ export interface ResolvedOptions {
 	readonly redis: RedisClientOptions;
 	readonly generation: string;
 	readonly consumerName: string;
-	readonly instanceId: string;
+	readonly instanceId?: string;
 	readonly readTimeout: number;
 	readonly readDeadline: number;
 	readonly readCount: number;
 	readonly reclaim: ReclaimOptions;
-	readonly broadcast: BroadcastOptions;
-	readonly reaper: ReaperOptions;
+	readonly healthCheckInterval: number;
 }
 
 const DEFAULT_READ_TIMEOUT = 5000;
@@ -78,15 +62,6 @@ const DEFAULT_RECLAIM: ReclaimOptions = {
 	minIdleTime: 30000,
 	throughputThreshold: 1000,
 };
-const DEFAULT_BROADCAST: BroadcastOptions = {
-	heartbeatInterval: 10000,
-	heartbeatTtl: 30000,
-};
-const DEFAULT_REAPER: ReaperOptions = {
-	interval: 30000,
-	trim: false,
-};
-
 const MAX_TIMER_MS = 2 ** 31 - 1;
 const READ_DEADLINE_GRACE_MS = 5000;
 
@@ -94,41 +69,29 @@ export function resolveOptions(
 	options: RedisStreamsBrokerOptions,
 ): ResolvedOptions {
 	const defaultId = crypto.randomUUID();
-	const {
-		generation = DEFAULT_TOPOLOGY_GENERATION,
-		consumerName = defaultId,
-		instanceId = defaultId,
-	} = options;
+	const { consumerName = defaultId, instanceId } = options;
 	const readTimeout = options.readTimeout ?? DEFAULT_READ_TIMEOUT;
 	const readCount = options.readCount ?? DEFAULT_READ_COUNT;
-	const reclaim = { ...DEFAULT_RECLAIM, ...options.reclaim };
-	const broadcast = { ...DEFAULT_BROADCAST, ...options.broadcast };
-	const reaper = { ...DEFAULT_REAPER, ...options.reaper };
+	const reclaim = resolveReclaim(options.reclaim);
+	const healthCheckInterval = options.healthCheckInterval ?? 10000;
 
-	validateAddressPart(generation, "generation");
+	if (!(options.manifest instanceof TopologyManifest))
+		throw new InvalidFlumeConfigurationError(
+			"redis.manifest",
+			"a declared TopologyManifest",
+		);
+	if (options.registration === null || typeof options.registration !== "object")
+		throw new InvalidFlumeConfigurationError(
+			"redis.registration",
+			"the trusted operator receipt",
+		);
+	const generation = options.manifest.generation;
 	validateAddressPart(consumerName, "consumerName");
-	validateAddressPart(instanceId, "instanceId");
+	if (instanceId !== undefined) validateAddressPart(instanceId, "instanceId");
 	requireTimeout("readTimeout", readTimeout);
 	requireCount("readCount", readCount);
-	requireInterval("reclaim.interval", reclaim.interval);
-	requireIdleTime("reclaim.minIdleTime", reclaim.minIdleTime);
-	requireRate("reclaim.throughputThreshold", reclaim.throughputThreshold);
-	requireInterval("reaper.interval", reaper.interval, MAX_TIMER_MS);
-	requireInterval(
-		"broadcast.heartbeatInterval",
-		broadcast.heartbeatInterval,
-		MAX_TIMER_MS,
-	);
+	requireInterval("healthCheckInterval", healthCheckInterval, MAX_TIMER_MS);
 	requireSocketTimeout(options.redis.socket?.socketTimeout, readTimeout);
-	if (
-		!Number.isSafeInteger(broadcast.heartbeatTtl) ||
-		broadcast.heartbeatTtl <= broadcast.heartbeatInterval
-	) {
-		throw new InvalidBroadcastOptionsError(
-			broadcast.heartbeatInterval,
-			broadcast.heartbeatTtl,
-		);
-	}
 
 	const transport = new TransportSettings(options.transport, "redis.transport");
 	return {
@@ -142,8 +105,7 @@ export function resolveOptions(
 		readDeadline: readTimeout + READ_DEADLINE_GRACE_MS,
 		readCount,
 		reclaim,
-		broadcast,
-		reaper,
+		healthCheckInterval,
 	};
 }
 
@@ -205,4 +167,14 @@ function requireCount(option: string, value: number): void {
 		return;
 
 	throw new InvalidCountError(option, value, MAX_READ_COUNT);
+}
+
+export function resolveReclaim(
+	input?: Partial<ReclaimOptions>,
+): ReclaimOptions {
+	const reclaim = { ...DEFAULT_RECLAIM, ...input };
+	requireInterval("reclaim.interval", reclaim.interval);
+	requireIdleTime("reclaim.minIdleTime", reclaim.minIdleTime);
+	requireRate("reclaim.throughputThreshold", reclaim.throughputThreshold);
+	return reclaim;
 }

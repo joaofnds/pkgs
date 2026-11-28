@@ -6,6 +6,8 @@ import {
 	DeliveryMode,
 	Flume,
 	JsonCodec,
+	ManifestSubscription,
+	ManifestSubscriptionInput,
 	PreparedConsumer,
 	RetryPolicy,
 	RunningConsumer,
@@ -13,6 +15,7 @@ import {
 	Subscription,
 	SystemClock,
 	Topic,
+	TopologyManifest,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import type {
@@ -20,7 +23,7 @@ import type {
 	MakeBrokerOptions,
 } from "./broker-contract";
 import { Collector } from "./collector";
-import { waitFor } from "./wait";
+import { uniqueTopic, waitFor } from "./wait";
 
 export const encode = (text: string): Uint8Array =>
 	new TextEncoder().encode(text);
@@ -34,14 +37,70 @@ export class ContractFixture<B extends Broker> {
 		Promise<void> | undefined
 	>();
 	private generation = 0;
+	private manifest?: TopologyManifest;
 
 	constructor(readonly options: BrokerContractOptions<B>) {
 		this.namespace = options.namespace ?? "tck";
 	}
 
-	async broker(overrides?: MakeBrokerOptions): Promise<B> {
+	async provision(
+		topic: string,
+		subscriptions: readonly ManifestSubscriptionInput[],
+	): Promise<void> {
+		if (this.manifest) throw new Error("fixture topology already provisioned");
 		const generation = this.generation;
-		const created = await this.options.makeBroker(overrides);
+		const manifest = new TopologyManifest({
+			generation: uniqueTopic("tck"),
+			topics: [{ name: topic, subscriptions }],
+		});
+		await this.options.provisionTopology?.(manifest);
+		if (generation !== this.generation)
+			throw new Error("fixture closed during provisioning");
+		this.manifest = manifest;
+	}
+
+	member(
+		topic: string,
+		name: string,
+		instanceId?: string,
+	): ManifestSubscription {
+		const partition = this.requireManifest().partition(new Topic(topic));
+		const member = partition.subscriptions.find(
+			(entry) => entry.name === name && entry.instanceId === instanceId,
+		);
+		if (!member) throw new Error("unknown fixture subscription");
+		return member;
+	}
+
+	async enroll(): Promise<void> {
+		const manifest = this.requireManifest();
+		for (const partition of manifest.topics) {
+			for (const member of partition.subscriptions) {
+				await this.options.provisionSubscription?.(manifest, member);
+			}
+		}
+	}
+
+	async deploy(
+		topic: string,
+		subscriptions: readonly ManifestSubscriptionInput[],
+	): Promise<void> {
+		await this.provision(topic, subscriptions);
+		await this.enroll();
+	}
+
+	private requireManifest(): TopologyManifest {
+		if (!this.manifest)
+			throw new Error("provision the fixture before starting a broker");
+		return this.manifest;
+	}
+
+	async broker(overrides?: Omit<MakeBrokerOptions, "manifest">): Promise<B> {
+		const generation = this.generation;
+		const created = await this.options.makeBroker({
+			...overrides,
+			manifest: this.requireManifest(),
+		});
 		if (this.generation !== generation) {
 			await cleanup("late broker close", () =>
 				this.options.closeBroker(created),
@@ -81,13 +140,18 @@ export class ContractFixture<B extends Broker> {
 		topic: Topic,
 		name: string,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
-		options: { delivery?: DeliveryMode; startFrom?: StartFrom } = {},
+		options: {
+			namespace?: string;
+			delivery?: DeliveryMode;
+			startFrom?: StartFrom;
+		} = {},
 	): Promise<RunningConsumer> {
 		const subscription = new Subscription({
+			namespace: options.namespace,
 			topic,
 			name,
 			handler: { async handle() {} },
-			retry: new RetryPolicy({ maxAttempts: 3 }),
+			retry: new RetryPolicy({ maxAttempts: 5 }),
 			delivery: options.delivery ?? DeliveryMode.Competing,
 			startFrom: options.startFrom,
 		});
@@ -145,15 +209,15 @@ export class ContractFixture<B extends Broker> {
 		broker: B,
 		topic: string,
 		name: string,
-	): Promise<Collector> {
+	): Promise<() => Promise<readonly Uint8Array[]>> {
+		const parking = this.parkingTopic(topic, name);
+		const manifest = this.requireManifest();
+		const read = this.options.readParking;
+		if (read) return () => read(manifest, parking);
+
 		const collector = new Collector();
-		await this.consume(
-			broker,
-			this.parkingTopic(topic, name),
-			"tck-dead-watch",
-			collector.deliver,
-		);
-		return collector;
+		await this.consume(broker, parking, "tck-dead-watch", collector.deliver);
+		return async () => collector.messages.map((message) => message.body);
 	}
 
 	parkingTopic(topic: string, subscription: string): Topic {
@@ -164,7 +228,10 @@ export class ContractFixture<B extends Broker> {
 		});
 	}
 
-	waitFor(predicate: () => boolean, message?: string): Promise<void> {
+	waitFor(
+		predicate: () => boolean | Promise<boolean>,
+		message?: string,
+	): Promise<void> {
 		return waitFor(predicate, {
 			timeout: this.options.deliveryTimeoutMs,
 			message,
@@ -177,6 +244,7 @@ export class ContractFixture<B extends Broker> {
 
 	async close(): Promise<void> {
 		this.generation += 1;
+		this.manifest = undefined;
 		const brokers = this.brokers.splice(0);
 		const consumers = [...this.consumers.entries()];
 		this.consumers.clear();

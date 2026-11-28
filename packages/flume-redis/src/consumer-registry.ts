@@ -2,7 +2,6 @@ export interface ConsumerHandle {
 	stop(): Promise<void> | void;
 	readonly stream: string;
 	readonly group: string;
-	readonly broadcast: boolean;
 	throughputPerSecond(): number;
 }
 

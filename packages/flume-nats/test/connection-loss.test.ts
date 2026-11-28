@@ -16,8 +16,8 @@ import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { NodeConnectionOptions } from "@nats-io/transport-node";
 import { NatsStreamsBroker } from "../src/index";
-import { subjectFor } from "../src/nats-address";
-import { competingAddress, LIVE_STREAM } from "../src/test-support/addresses";
+import { addressFor, subjectFor } from "../src/nats-address";
+import { competingAddress } from "../src/test-support/addresses";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import {
 	NATS_URL,
@@ -90,8 +90,10 @@ describe.concurrent("connection loss", () => {
 				});
 				const proxy = await harness.proxy();
 				const { probe } = harness;
-				const broker = await harness.startBroker({ servers: proxy.url });
 				const sub = subscription(uniqueTopic(), "outage");
+				await harness.provision({ subscriptions: [sub] });
+				const broker = await harness.startBroker({ servers: proxy.url });
+
 				const { deliveries, handle } = await consuming(broker, sub);
 				const cutAt = Date.now();
 
@@ -156,6 +158,7 @@ describe.concurrent("connection loss", () => {
 				await using harness = await NatsHarness.start();
 				const proxy = await harness.proxy();
 				const topic = uniqueTopic();
+				await harness.provision({ topics: [new Topic(topic)] });
 				const dispatches = new FakeProbe();
 				const flume = flumeOn(
 					await harness.startBroker({ servers: proxy.url }),
@@ -184,20 +187,25 @@ describe.concurrent("connection loss", () => {
 				});
 				await flume.emit(topic, "after");
 				const subject = subjectFor(new Topic(topic));
-				const { state } = await harness.jsm.streams.info(LIVE_STREAM.name, {
-					subjects_filter: subject,
-				});
+				const { state } = await harness.jsm.streams.info(
+					addressFor(new Topic(topic), harness.generation).stream.name,
+					{
+						subjects_filter: subject,
+					},
+				);
 				expect(state.subjects?.[subject]).toBe(2);
 			});
 
 			it("refuses a disconnected broker’s first emit before setup", async () => {
 				await using harness = await NatsHarness.start();
 				const proxy = await harness.proxy();
+				const topic = uniqueTopic();
+				await harness.provision({ topics: [new Topic(topic)] });
 				const flume = flumeOn(
 					await harness.startBroker({ servers: proxy.url }),
 					new FakeProbe(),
 				);
-				const topic = uniqueTopic();
+
 				const emittedAt = await cut(proxy, harness.probe);
 
 				await expect(flume.emit(topic, "first")).rejects.toMatchObject({
@@ -212,9 +220,12 @@ describe.concurrent("connection loss", () => {
 				});
 				await flume.emit(topic, "after");
 				const subject = subjectFor(new Topic(topic));
-				const { state } = await harness.jsm.streams.info(LIVE_STREAM.name, {
-					subjects_filter: subject,
-				});
+				const { state } = await harness.jsm.streams.info(
+					addressFor(new Topic(topic), harness.generation).stream.name,
+					{
+						subjects_filter: subject,
+					},
+				);
 				expect(state.subjects?.[subject]).toBe(1);
 			});
 		});
@@ -225,11 +236,13 @@ describe.concurrent("connection loss", () => {
 			await using harness = await NatsHarness.start();
 			const proxy = await harness.proxy();
 			const { probe } = harness;
+			const sub = subscription(uniqueTopic(), "n2");
+			await harness.provision({ subscriptions: [sub] });
 			const broker = await harness.startBroker({
 				servers: proxy.url,
 				...RECONNECT_BUDGET,
 			});
-			const sub = subscription(uniqueTopic(), "n2");
+
 			await consuming(broker, sub);
 
 			spendReconnectBudget(proxy);
@@ -251,11 +264,13 @@ describe.concurrent("connection loss", () => {
 			await using harness = await NatsHarness.start();
 			const proxy = await harness.proxy();
 			const { probe } = harness;
+			const sub = subscription(uniqueTopic(), "closed");
+			await harness.provision({ subscriptions: [sub] });
 			const broker = await harness.startBroker({
 				servers: proxy.url,
 				...RECONNECT_BUDGET,
 			});
-			const sub = subscription(uniqueTopic(), "closed");
+
 			await consuming(broker, sub);
 			spendReconnectBudget(proxy);
 			await waitFor(() => probe.consumerStoppedCalls.length > 0, {
@@ -275,17 +290,20 @@ describe.concurrent("connection loss", () => {
 			await using harness = await NatsHarness.start();
 			const proxy = await harness.proxy();
 			const { probe } = harness;
+			const cutSub = subscription(uniqueTopic(), "cut");
+			const sub = subscription(uniqueTopic(), "direct");
+			await harness.provision({ subscriptions: [cutSub, sub] });
 			const cut = await harness.startBroker({
 				servers: proxy.url,
 				...RECONNECT_BUDGET,
 			});
-			await consuming(cut, subscription(uniqueTopic(), "cut"));
+			await consuming(cut, cutSub);
 			const directProbe = new RecordingBrokerProbe();
 			const direct = await harness.startBroker(
 				{ servers: NATS_URL, ...RECONNECT_BUDGET },
 				directProbe,
 			);
-			const sub = subscription(uniqueTopic(), "direct");
+
 			const { deliveries } = await consuming(direct, sub);
 			spendReconnectBudget(proxy);
 			await waitFor(() => probe.consumerStoppedCalls.length > 0, {

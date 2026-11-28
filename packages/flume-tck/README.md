@@ -10,49 +10,13 @@ never imports it.
 
 ## Usage
 
-In an adapter package, add it as a dev dependency and call `brokerContractTests` from
-a test file with a factory that produces a connected broker against your real backend:
+Call `brokerContractTests` with the adapter’s capabilities and a factory that opens a connected runtime broker. Each test supplies a fresh generation manifest to `makeBroker`. The Redis and JetStream conformance tests are complete factory examples. [Redis](../flume-redis/test/conformance.test.ts) · [JetStream](../flume-nats/test/conformance.test.ts)
 
-```ts
-// packages/flume-redis/test/conformance.test.ts
-import { brokerContractTests } from "@joaofnds/flume-tck";
-import { RedisStreamsBroker } from "../src/index";
-import { BrokerHarness } from "./support/harness";
+For an explicitly provisioned adapter, supply three fixture operations with separate admin credentials.
 
-brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
-  capabilities: {
-    redelivery: true,
-    startFromBeginning: true,
-    broadcast: true,
-    redrive: true,
-  },
-  async makeBroker(options) {
-    const broker = new RedisStreamsBroker({
-      redis: { url: "redis://localhost:6381" },
-      consumerName: options?.consumerName,
-      instanceId: options?.instanceId,
-      readTimeout: 100,
-      readCount: 1,
-      reclaim: { interval: 50, minIdleTime: 750, throughputThreshold: 1_000_000 },
-      broadcast: { heartbeatInterval: 25, heartbeatTtl: 100 },
-      reaper: { interval: 1000, trim: false },
-    });
-    await broker.connect();
-    return broker;
-  },
-  closeBroker: (broker) => broker.close(),
-  async provision(topic) {
-    await using admin = await BrokerHarness.start();
-    await admin.provision(topic);
-  },
-  quietWindowMs: 1000,
-  redrive: (broker, args) => broker.redriveDeadLetters(args),
-});
-```
-
-The Redis fixture provisions the stream through a separate admin connection.
-This lets the suite publish before enrolling a consumer. Redis rejects a
-publication to a missing stream.
+- `provisionTopology(manifest)` creates live and parking routes before clients publish.
+- `provisionSubscription(manifest, member)` establishes the durable's initial position. The suite can publish before this call, and again after it while the subscriber is offline. Connecting the runtime must preserve that position.
+- `readParking(manifest, topic)` returns the stored parking frames. This observation reads retained data without acknowledging it or enrolling another subscription.
 
 Bun loads the kit's TypeScript source directly. Run the adapter's Nx test target
 to build dependencies and manage its test server.
@@ -74,11 +38,7 @@ the wait for an expected delivery and defaults to **5,000 ms**.
 
 ## What it covers
 
-The suite asserts **observable port behavior** — never broker internals. It drives the
-`Broker` port (`publish` / `consume`) and the `Flume` facade, observes via the handler's
-recorded events and by consuming the dead-letter topic, and uses no backend
-introspection. Adapter-internal mechanics (Redis PEL, reclaim cursors, NATS ack_wait)
-stay in the adapter's own tests.
+The suite drives the broker and Flume facade and records the events each handler receives. Parking checks read the original stored frames. Adapter-specific checks for Redis pending entries, reclaim cursors and JetStream acknowledgement floors live in the adapter packages.
 
 The base suite covers fresh delivery with `deliveryCount` 1, non-UTF-8 round-trip,
 exactly-once processing, `startFrom:"new"`, exact deliveries across competing

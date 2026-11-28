@@ -24,10 +24,8 @@ describe(resolveOptions, () => {
 		expect(resolveOptions({ nats: NATS }).concurrency).toBe(10);
 	});
 
-	it("gives independent brokers distinct default instance IDs", () => {
-		expect(resolveOptions({ nats: NATS }).instanceId).not.toBe(
-			resolveOptions({ nats: NATS }).instanceId,
-		);
+	it("uses the manifest member identity when no broker identity is configured", () => {
+		expect(resolveOptions({ nats: NATS }).instanceId).toBeUndefined();
 	});
 
 	it("defaults the idle heartbeat to 15 seconds", () => {

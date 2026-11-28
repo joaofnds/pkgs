@@ -1,3 +1,4 @@
+import { Socket } from "node:net";
 import {
 	activateConsumer,
 	Broker,
@@ -6,6 +7,9 @@ import {
 	ConsumerLifetime,
 	ConsumerObservation,
 	DeliveredMessage,
+	DeliveryMode,
+	InvalidFlumeConfigurationError,
+	ManifestSubscription,
 	PreparedConsumer,
 	PublishAdmissionError,
 	PublishOutcomeError,
@@ -29,16 +33,16 @@ import { consumeOptionsFor } from "./consume-options";
 import { ConsumerEndedError } from "./consumer-ended-error";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import {
-	deliverPolicyFor,
-	ensureConsumer,
-	ensureStream,
-} from "./jetstream-topology";
-import {
 	addressFor,
 	ConsumerAddress,
-	consumerAddressFor,
-	StreamAddress,
+	durableAddressFor,
+	expectedStreamHeaderBytes,
 } from "./nats-address";
+import {
+	NatsBroadcastClaim,
+	NatsBroadcastGrant,
+	registeredGrants,
+} from "./nats-broadcast-grant";
 import { NatsConsumer } from "./nats-consumer";
 import { socketOf, startDial } from "./nats-dial";
 import {
@@ -47,6 +51,7 @@ import {
 } from "./nats-failure-reason";
 import { NatsReplacement } from "./nats-replacement";
 import { NatsSession } from "./nats-session";
+import { NatsTopology } from "./nats-topology";
 import { NoopBrokerProbe } from "./noop-broker-probe";
 import {
 	NatsBrokerOptions,
@@ -62,7 +67,18 @@ export class NatsStreamsBroker implements Broker {
 	private revocation = new AbortController();
 	private recovering?: Promise<void>;
 	private dialDebt?: Promise<void>;
-	private readonly readyStreams = new Map<string, string>();
+	private readonly readyStreams = new Map<string, Socket>();
+	private readonly registration?: NatsTopology;
+	private readonly grants: ReadonlyMap<string, NatsBroadcastGrant>;
+
+	private get topology(): NatsTopology {
+		if (!this.registration)
+			throw new InvalidFlumeConfigurationError(
+				"nats.topology",
+				"committed registration receipts",
+			);
+		return this.registration;
+	}
 	private readonly running = new Set<NatsConsumer>();
 	private readonly preparing = new Set<Promise<PreparedConsumer>>();
 	private owner = new ConsumerLifetime("starting");
@@ -77,6 +93,8 @@ export class NatsStreamsBroker implements Broker {
 		probe: BrokerProbe = new NoopBrokerProbe(),
 	) {
 		this.options = resolveOptions(options);
+		this.registration = options.topology;
+		this.grants = registeredGrants(options.broadcastGrants);
 		this.publishWindow = new PublishWindow(this.options.transport);
 		this.probe = new GuardedBrokerProbe(probe);
 		if (options.managedReplacement !== undefined)
@@ -158,6 +176,7 @@ export class NatsStreamsBroker implements Broker {
 		const { nc, requests, lifecycle } = connection;
 		lifecycle.subscribe({
 			disconnected: () => {
+				this.readyStreams.clear();
 				requests.retireClosedSockets();
 				owner.stall();
 			},
@@ -263,10 +282,19 @@ export class NatsStreamsBroker implements Broker {
 		}
 	}
 
-	async publish(
+	publish(
 		topic: Topic,
 		body: Bytes,
 		staged?: PublishReservation,
+	): Promise<void> {
+		return this.publishConfirmed(topic, body, staged);
+	}
+
+	private async publishConfirmed(
+		topic: Topic,
+		body: Bytes,
+		staged?: PublishReservation,
+		origin?: () => NatsSession,
 	): Promise<void> {
 		let address: ReturnType<typeof addressFor>;
 		try {
@@ -294,12 +322,10 @@ export class NatsStreamsBroker implements Broker {
 		};
 		let submitted = false;
 		try {
-			const connection = this.connected();
-			connection.requests.requireConnected();
+			const connection = origin ? origin() : this.connected();
+			const socket = connection.requests.connectedSocket();
 			// max_payload includes the encoded headers but excludes the HPUB line.
-			const headerBytes = Buffer.byteLength(
-				`NATS/1.0\r\nNats-Expected-Stream: ${stream.name}\r\n\r\n`,
-			);
+			const headerBytes = expectedStreamHeaderBytes(stream);
 			if (
 				body.byteLength + headerBytes >
 				(connection.nc.info?.max_payload ?? 0)
@@ -314,22 +340,26 @@ export class NatsStreamsBroker implements Broker {
 				owners++;
 				return connection.requests.run(start, release);
 			};
-			if (!this.readyStreams.has(stream.name)) {
+			if (this.readyStreams.get(stream.name) !== socket) {
 				const scoped = connection.requests.boundedConnection(
 					transport.remainingMs,
 					admit,
 				);
 				const admin = await jetstreamManager(scoped, { checkAPI: false });
-				const created = await ensureStream(admin, stream);
-				if (this.connection !== connection) throw new BrokerNotConnectedError();
-
-				this.readyStreams.set(stream.name, created);
+				await this.topology.inspectStream(admin, topic);
+				if (
+					this.connection !== connection ||
+					connection.requests.connectedSocket() !== socket
+				)
+					throw new BrokerNotConnectedError();
+				this.readyStreams.set(stream.name, socket);
 			}
 
 			const timeout = transport.remainingMs();
 			if (!timeout) throw new PublishAdmissionError("deadline");
 
 			const ack = await admit(() => {
+				origin?.();
 				submitted = true;
 				return connection.js.publish(subject, bytes, {
 					timeout,
@@ -397,59 +427,117 @@ export class NatsStreamsBroker implements Broker {
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
 		signal?.throwIfAborted();
-		const address = consumerAddressFor(
+		const member = this.topology.manifest.requireSubscription(
 			sub,
-			this.options.generation,
 			this.options.instanceId,
 		);
-		const connection = await this.ready(address.stream);
+		let claim: NatsBroadcastClaim | undefined;
+		if (member.delivery === DeliveryMode.Broadcast) {
+			const grant = this.grants.get(member.parking.key());
+			if (!grant)
+				throw new ConsumerBindingError(
+					"refused",
+					new Error("missing broadcast grant"),
+				);
+			claim = new NatsBroadcastClaim(
+				this.topology,
+				member,
+				grant,
+				this.options.nats.user,
+			);
+		}
+		const address = durableAddressFor(
+			member,
+			this.options.generation,
+			member.instanceId,
+		);
+		const connection = this.connected();
 		const handle = await this.bindExisting(
 			connection,
 			address,
-			sub,
+			member,
+			claim,
 			deliver,
 			signal,
 			false,
 		);
 		if (!this.replacement) return handle;
 
-		const created = this.readyStreams.get(address.stream.name);
-		return this.replacement.register(handle, async (candidate, attempt) => {
-			if (
-				(await candidate.jsm.streams.info(address.stream.name)).created !==
-				created
-			)
-				throw new ConsumerBindingError(
-					"missing-topology",
-					new Error("stream was replaced"),
-				);
-
-			return this.bindExisting(candidate, address, sub, deliver, attempt, true);
-		});
+		return this.replacement.register(handle, (candidate, attempt) =>
+			this.bindExisting(
+				candidate,
+				address,
+				member,
+				claim,
+				deliver,
+				attempt,
+				true,
+			),
+		);
 	}
 
 	private async bindExisting(
 		connection: NatsSession,
 		address: ConsumerAddress,
-		sub: Subscription,
+		member: ManifestSubscription,
+		claim: NatsBroadcastClaim | undefined,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal | undefined,
-		requireExisting: boolean,
+		replacement: boolean,
 	): Promise<NatsConsumer> {
-		const descriptor = await ensureConsumer(connection.jsm, address, {
-			ackWaitMs: this.options.ackWait,
-			maxAttempts: sub.retry.maxAttempts,
-			startPolicy: deliverPolicyFor(sub),
-			requireExisting,
-		});
-		const inbox = new PullReplyInbox(connection.control);
+		let checked = connection.requests.connectedSocket();
+		const inspect = async (socket: Socket) => {
+			await this.topology.inspectStream(connection.jsm, member.parking);
+			const descriptor = await this.topology.inspectConsumer(
+				connection.jsm,
+				member,
+			);
+			if (claim)
+				await claim.verify(
+					connection,
+					this.options.settlement.timeoutMs,
+					signal,
+				);
+			if (connection.requests.connectedSocket() !== socket)
+				throw new BrokerNotConnectedError();
+			this.readyStreams.set(address.stream.name, socket);
+			return descriptor;
+		};
+		const descriptor = await inspect(checked);
+		let verification: { socket: Socket; result: Promise<void> } | undefined;
+		const recheck = (force = false) => {
+			const current = connection.requests.connectedSocket();
+			if (!force && current === checked) return;
+			if (verification?.socket !== current) {
+				verification = {
+					socket: current,
+					result: connection
+						.reinspect(async () => {
+							if (
+								connection.requests.connectedSocket() !== current ||
+								signal?.aborted
+							)
+								throw new BrokerNotConnectedError();
+							await inspect(current);
+							checked = current;
+						})
+						.finally(() => {
+							if (verification?.socket === current) verification = undefined;
+						}),
+				};
+			}
+			return verification.result;
+		};
+		const inbox = new PullReplyInbox(connection.control, () =>
+			socketOf(connection.nc),
+		);
 		const pulls = jetstream(inbox.connection, {
 			timeout: this.options.settlement.timeoutMs,
 		});
 		const durable = pulls.consumers.getConsumerFromInfo(descriptor);
 		signal?.throwIfAborted();
 		if (
-			(!requireExisting && this.connection !== connection) ||
+			(!replacement && this.connection !== connection) ||
 			connection.nc.isClosed()
 		)
 			throw new BrokerNotConnectedError();
@@ -457,22 +545,50 @@ export class NatsStreamsBroker implements Broker {
 		const handle = new NatsConsumer(
 			{
 				address,
-				open: () => durable.consume(consumeOptionsFor(this.options)),
+				open: async () => {
+					await recheck();
+					// Flume verifies the full registration on reconnect and on missed
+					// heartbeats. A second SDK INFO per durable races the same control slots.
+					return durable.consume({
+						...consumeOptionsFor(this.options),
+						bind: true,
+					});
+				},
+				recheck,
+				verified: () =>
+					!checked.destroyed && checked === socketOf(connection.nc),
 				deliver,
 				connection: connection.lifecycle,
 				revoked: inbox.revoked,
 				settlementFor: (msg, revoked) => {
-					const socket = socketOf(connection.nc);
+					const socket = inbox.socketFor(msg);
 					const guarded = () => {
 						if (
 							revoked.aborted ||
+							this.connection !== connection ||
 							!socket ||
 							socket.destroyed ||
 							socket !== socketOf(connection.nc)
 						)
 							throw new BrokerNotConnectedError();
+						return connection;
 					};
 					return {
+						park: async (destination, frame) => {
+							if (!member.parking.equals(destination))
+								throw new PublishOutcomeError(
+									"refused",
+									new Error(
+										"parking destination differs from the enrolled member",
+									),
+								);
+							await this.publishConfirmed(
+								member.parking,
+								frame,
+								undefined,
+								guarded,
+							);
+						},
 						ack: () => {
 							guarded();
 							return connection.requests.control(async () => {
@@ -505,18 +621,6 @@ export class NatsStreamsBroker implements Broker {
 	private connected(): NatsSession {
 		if (!this.connection) throw new BrokerNotConnectedError();
 		return this.connection;
-	}
-
-	private async ready(stream: StreamAddress): Promise<NatsSession> {
-		const connection = this.connected();
-		if (this.readyStreams.has(stream.name)) return connection;
-
-		const created = await ensureStream(connection.jsm, stream);
-		if (this.connection !== connection) throw new BrokerNotConnectedError();
-
-		this.readyStreams.set(stream.name, created);
-
-		return connection;
 	}
 }
 

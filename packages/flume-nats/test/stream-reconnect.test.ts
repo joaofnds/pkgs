@@ -1,24 +1,28 @@
 import { describe, expect, it } from "bun:test";
 import { Topic } from "@joaofnds/flume";
 import { uniqueTopic } from "@joaofnds/flume-tck";
-import { LIVE_STREAM } from "../src/test-support/addresses";
+import { addressFor } from "../src/nats-address";
 import { NatsHarness } from "./support/nats-harness";
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 describe("NatsStreamsBroker reconnect", () => {
-	it("recreates the stream when a reconnect finds it deleted", async () => {
+	it("refuses a missing stream after closing and reconnecting", async () => {
 		await using harness = await NatsHarness.start("stream-reconnect");
-		const { jsm } = harness;
+		const topic = new Topic(uniqueTopic());
+		await harness.provision({ topics: [topic] });
 		const broker = await harness.startBroker();
-		await broker.publish(new Topic(uniqueTopic()), encode("before"));
+		await broker.publish(topic, encode("before"));
 		await broker.close();
-		await jsm.streams.delete(LIVE_STREAM.name);
-
+		const stream = addressFor(topic, harness.generation).stream;
+		await harness.jsm.streams.delete(stream.name);
 		await broker.connect();
-		await broker.publish(new Topic(uniqueTopic()), encode("after"));
-
-		const info = await jsm.streams.info(LIVE_STREAM.name);
-		expect(info.config.subjects).toEqual([`${LIVE_STREAM.subjectPrefix}.>`]);
+		await expect(broker.publish(topic, encode("after"))).rejects.toMatchObject({
+			outcome: "refused",
+		});
+		await expect(harness.jsm.streams.info(stream.name)).rejects.toHaveProperty(
+			"code",
+			10059,
+		);
 	});
 });

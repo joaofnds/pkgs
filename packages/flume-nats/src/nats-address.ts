@@ -9,14 +9,17 @@ import {
 	validateParkingRole,
 } from "@joaofnds/flume";
 
-type StreamRole = "live" | "parking";
-
 export interface StreamAddress {
 	readonly name: string;
-	readonly subjectPrefix: string;
 }
 
-interface TopicAddress {
+export function expectedStreamHeaderBytes(stream: StreamAddress): number {
+	return Buffer.byteLength(
+		`NATS/1.0\r\nNats-Expected-Stream: ${stream.name}\r\n\r\n`,
+	);
+}
+
+export interface TopicAddress {
 	readonly stream: StreamAddress;
 	readonly subject: string;
 }
@@ -36,27 +39,6 @@ function bounded(value: string, field: string, maximum: number): string {
 		throw new InvalidFlumeConfigurationError(field, `at most ${maximum} bytes`);
 	}
 	return value;
-}
-
-export function streamFor(
-	generation = DEFAULT_TOPOLOGY_GENERATION,
-	role: StreamRole = "live",
-): StreamAddress {
-	if (role !== "live" && role !== "parking") {
-		throw new InvalidFlumeConfigurationError(
-			"nats.stream.role",
-			"live or parking",
-		);
-	}
-	const token = encodeAddressPart(generation);
-	return {
-		name: bounded(
-			`flume_${role}_${token}`,
-			"nats.stream",
-			MAX_JETSTREAM_NAME_BYTES,
-		),
-		subjectPrefix: `flume_v2.${token}.${role}`,
-	};
 }
 
 function namespaceParts(namespace: string | undefined): string[] {
@@ -82,19 +64,24 @@ function topicParts(topic: Topic): string[] {
 	];
 }
 
-export function addressFor(topic: Topic, generation: string): TopicAddress {
-	const stream = streamFor(
-		generation,
-		topic.parking === undefined ? "live" : "parking",
+export function addressFor(
+	topic: Topic,
+	generation = DEFAULT_TOPOLOGY_GENERATION,
+): TopicAddress {
+	const role = topic.parking === undefined ? "live" : "parking";
+	const subject = bounded(
+		[
+			"flume_v3",
+			encodeAddressPart(generation),
+			role,
+			...topicParts(topic),
+		].join("."),
+		"nats.subject",
+		MAX_SUBJECT_BYTES,
 	);
-	return {
-		stream,
-		subject: bounded(
-			[stream.subjectPrefix, ...topicParts(topic)].join("."),
-			"nats.subject",
-			MAX_SUBJECT_BYTES,
-		),
-	};
+	// "~" occurs in no base64url token. Replacing the delimiters is injective
+	// and preserves the exact subject's byte bound in the stream name.
+	return { stream: { name: subject.replaceAll(".", "~") }, subject };
 }
 
 export function subjectFor(
@@ -109,10 +96,22 @@ export function consumerAddressFor(
 	generation: string,
 	configuredInstanceId: string,
 ): ConsumerAddress {
-	validateDeliveryMode(sub.delivery);
-	const address = addressFor(sub.topic, generation);
 	const instanceId =
 		sub.delivery === DeliveryMode.Broadcast ? configuredInstanceId : undefined;
+	const address = durableAddressFor(sub, generation, instanceId);
+	if (sub.topic.parking === undefined)
+		addressFor(sub.parkingTopic(instanceId), generation);
+	return address;
+}
+
+export function durableAddressFor(
+	sub: Pick<Subscription, "topic" | "name" | "namespace" | "delivery">,
+	generation: string,
+	instanceId: string | undefined,
+): ConsumerAddress {
+	validateDeliveryMode(sub.delivery);
+	validateParkingRole(sub.delivery, instanceId);
+	const address = addressFor(sub.topic, generation);
 	const parts = [
 		...topicParts(sub.topic),
 		...namespaceParts(sub.namespace),
@@ -125,9 +124,6 @@ export function consumerAddressFor(
 		"nats.durable",
 		MAX_JETSTREAM_NAME_BYTES,
 	);
-	if (sub.topic.parking === undefined) {
-		addressFor(sub.parkingTopic(instanceId), generation);
-	}
 
 	return { ...address, topic: sub.topic, durable, instanceId };
 }

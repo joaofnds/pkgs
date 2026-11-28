@@ -8,10 +8,9 @@ import {
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
-import { DeliverPolicy, JetStreamApiCodes } from "@nats-io/jetstream";
+import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { NatsStreamsBroker } from "../src";
-import { ensureConsumer, ensureStream } from "../src/jetstream-topology";
-import { consumerAddressFor, streamFor } from "../src/nats-address";
+import { addressFor, consumerAddressFor } from "../src/nats-address";
 import { NATS_URL, NatsHarness } from "./support/nats-harness";
 import { ReloadableNats } from "./support/reloadable-nats";
 
@@ -24,24 +23,6 @@ function subscriber(name: string): Subscription {
 		handler: { async handle() {} },
 	});
 }
-async function provision(
-	harness: NatsHarness,
-	generation: string,
-	subscriptions: Subscription[],
-): Promise<void> {
-	await ensureStream(harness.jsm, streamFor(generation));
-	for (const sub of subscriptions)
-		await ensureConsumer(
-			harness.jsm,
-			consumerAddressFor(sub, generation, "unused"),
-			{
-				ackWaitMs: 2000,
-				maxAttempts: 2,
-				startPolicy: DeliverPolicy.New,
-			},
-		);
-}
-
 describe("NATS managed replacement", () => {
 	it.each([
 		{ label: "inherited timing", policy: {}, minimum: 500 },
@@ -61,7 +42,7 @@ describe("NATS managed replacement", () => {
 			await using harness = await NatsHarness.start("shared", { generation });
 			const first = subscriber("orders"),
 				second = subscriber("refunds");
-			await provision(harness, generation, [first, second]);
+			await harness.provision({ subscriptions: [first, second] });
 			const dials: number[] = [];
 			const proxy = await harness.proxy(() => dials.push(performance.now()));
 			const broker = await harness.startBroker(
@@ -99,7 +80,7 @@ describe("NATS managed replacement", () => {
 		await using harness = await NatsHarness.start("shared", { generation });
 		const lost = subscriber("lost"),
 			healthy = subscriber("intact");
-		await provision(harness, generation, [lost, healthy]);
+		await harness.provision({ subscriptions: [lost, healthy] });
 		const proxy = await harness.proxy();
 		const broker = await harness.startBroker(
 			{ servers: proxy.url, reconnect: false },
@@ -191,7 +172,7 @@ it("isolates acknowledgement-policy drift while an intact sibling resumes", asyn
 	await using harness = await NatsHarness.start("shared", { generation });
 	const drift = subscriber("drift"),
 		healthy = subscriber("healthy");
-	await provision(harness, generation, [drift, healthy]);
+	await harness.provision({ subscriptions: [drift, healthy] });
 	const proxy = await harness.proxy();
 	const broker = await harness.startBroker(
 		{ servers: proxy.url, reconnect: false },
@@ -226,12 +207,12 @@ it("isolates acknowledgement-policy drift while an intact sibling resumes", asyn
 
 it("refuses activation after stopping a prepared managed consumer", async () => {
 	await using harness = await NatsHarness.start();
+	const sub = subscriber(uniqueTopic());
+	await harness.provision({ subscriptions: [sub] });
 	const broker = await harness.startBroker({}, undefined, {
 		managedReplacement: {},
 	});
-	const handle = await broker.prepare(subscriber(uniqueTopic()), async (msg) =>
-		msg.ack(),
-	);
+	const handle = await broker.prepare(sub, async (msg) => msg.ack());
 	await handle.stop();
 
 	await expect(handle.activate()).rejects.toThrow();
@@ -241,7 +222,8 @@ it("restores a live subscription when a previously used parking stream disappear
 	const generation = uniqueTopic();
 	await using harness = await NatsHarness.start("shared", { generation });
 	const healthy = subscriber("healthy");
-	await provision(harness, generation, [healthy]);
+	const unrelated = subscriber("unrelated");
+	await harness.provision({ subscriptions: [healthy, unrelated] });
 	const proxy = await harness.proxy();
 	const broker = await harness.startBroker(
 		{ servers: proxy.url, reconnect: false },
@@ -253,9 +235,9 @@ it("restores a live subscription when a previously used parking stream disappear
 		await msg.ack();
 		received.resolve();
 	});
-	await broker.publish(healthy.parkingTopic(), Uint8Array.of(1));
+	await broker.publish(unrelated.parkingTopic(), Uint8Array.of(1));
 	proxy.sever();
-	const parking = streamFor(generation, "parking").name;
+	const parking = addressFor(unrelated.parkingTopic(), generation).stream.name;
 	await harness.jsm.streams.delete(parking);
 
 	await waitFor(() => harness.probe.reconnectedCount === 1);
@@ -345,14 +327,14 @@ it.each([
 it("keeps activation pending while a replacement is detached and rejects it when stopped", async () => {
 	await using harness = await NatsHarness.start();
 	const proxy = await harness.proxy();
+	const sub = subscriber(uniqueTopic());
+	await harness.provision({ subscriptions: [sub] });
 	const broker = await harness.startBroker(
 		{ servers: proxy.url, reconnect: false },
 		undefined,
 		{ managedReplacement: { initialMs: 1000 } },
 	);
-	const handle = await broker.prepare(subscriber(uniqueTopic()), async (msg) =>
-		msg.ack(),
-	);
+	const handle = await broker.prepare(sub, async (msg) => msg.ack());
 	proxy.sever();
 	await waitFor(() => handle.lifetime.state.status === "stalled");
 	let finished = false;

@@ -24,6 +24,18 @@
 			"dependsOn": ["^build"],
 			"cache": true
 		},
+		"qualify:pressure": {
+			"dependsOn": ["^build"]
+		},
+		"qualify:redis-generation": {
+			"dependsOn": ["^build"]
+		},
+		"qualify:nats-generation": {
+			"dependsOn": ["^build"]
+		},
+		"qualify:topology": {
+			"dependsOn": ["^build"]
+		},
 		"bench": {
 			"dependsOn": ["^build"]
 		},

@@ -45,6 +45,7 @@
         "@joaofnds/flume": "workspace:^",
         "@joaofnds/flume-nats": "workspace:^",
         "@joaofnds/flume-redis": "workspace:^",
+        "@joaofnds/flume-test-support": "workspace:^",
         "@joaofnds/throughput": "workspace:^",
         "@nats-io/jetstream": "^3.4.0",
         "@nats-io/nats-core": "^3.4.0",

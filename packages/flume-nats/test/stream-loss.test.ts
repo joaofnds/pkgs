@@ -3,16 +3,15 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	RetryPolicy,
-	RunningConsumer,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { NatsStreamsBroker } from "../src/index";
-import { ensureStream } from "../src/jetstream-topology";
-import { subjectFor } from "../src/nats-address";
-import { competingAddress, LIVE_STREAM } from "../src/test-support/addresses";
+
+import { addressFor, subjectFor } from "../src/nats-address";
+import { competingAddress } from "../src/test-support/addresses";
 import {
 	NatsHarness,
 	RECOVERY_IDLE_HEARTBEAT_MS,
@@ -24,23 +23,17 @@ const OUTAGE_RESUME_TIMEOUT_MS = 15_000;
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 describe.concurrent(NatsStreamsBroker, () => {
-	async function consuming(
-		broker: NatsStreamsBroker,
-		name: string,
-	): Promise<{
-		topic: Topic;
-		durable: string;
-		received: string[];
-		handle: RunningConsumer;
-	}> {
-		const topic = new Topic(uniqueTopic());
-		const sub = new Subscription({
+	function subscription(name: string, topic = new Topic(uniqueTopic())) {
+		return new Subscription({
 			topic,
 			name,
 			handler: { async handle() {} },
 			retry: new RetryPolicy({ maxAttempts: 3 }),
 			delivery: DeliveryMode.Competing,
 		});
+	}
+	async function consuming(broker: NatsStreamsBroker, sub: Subscription) {
+		const { topic } = sub;
 		const received: string[] = [];
 		const handle = await broker.consume(sub, async (msg: DeliveredMessage) => {
 			received.push(new TextDecoder().decode(msg.body));
@@ -59,11 +52,15 @@ describe.concurrent(NatsStreamsBroker, () => {
 				await using harness = await NatsHarness.start("stream-loss-consumers", {
 					idleHeartbeat: RECOVERY_IDLE_HEARTBEAT_MS,
 				});
+				const sub = subscription("first"),
+					other = subscription("second", sub.topic);
+				await harness.provision({ subscriptions: [sub, other] });
 				const broker = await harness.startBroker();
-				const first = await consuming(broker, "first");
-				const second = await consuming(broker, "second");
+				const first = await consuming(broker, sub),
+					second = await consuming(broker, other);
+				const name = competingAddress(sub).stream.name;
 
-				await harness.jsm.streams.delete(LIVE_STREAM.name);
+				await harness.jsm.streams.delete(name);
 
 				const outcomes = await Promise.all([
 					first.handle.lifetime.terminal,
@@ -73,9 +70,10 @@ describe.concurrent(NatsStreamsBroker, () => {
 					expect.objectContaining({ reason: "missing-topology" }),
 					expect.objectContaining({ reason: "missing-topology" }),
 				]);
-				await expect(
-					harness.jsm.streams.info(LIVE_STREAM.name),
-				).rejects.toHaveProperty("code", JetStreamApiCodes.StreamNotFound);
+				await expect(harness.jsm.streams.info(name)).rejects.toHaveProperty(
+					"code",
+					JetStreamApiCodes.StreamNotFound,
+				);
 			},
 			RESUME_TIMEOUT_MS + 20_000,
 		);
@@ -89,17 +87,17 @@ describe.concurrent(NatsStreamsBroker, () => {
 					});
 					const { jsm, js, probe } = harness;
 					const proxy = await harness.proxy();
+					const sub = subscription("returning");
+					await harness.provision({ subscriptions: [sub] });
+					const name = competingAddress(sub).stream.name;
 					const broker = await harness.startBroker({ servers: proxy.url });
-					const { topic, received, handle } = await consuming(
-						broker,
-						"returning",
-					);
+					const { topic, received, handle } = await consuming(broker, sub);
 					proxy.refuseNew();
 					proxy.sever();
 					await waitFor(() => probe.disconnectedCount > 0);
 
-					await jsm.streams.delete(LIVE_STREAM.name);
-					await ensureStream(jsm, LIVE_STREAM);
+					await jsm.streams.delete(name);
+					await jsm.streams.add({ name, subjects: [subjectFor(topic)] });
 					await js.publish(subjectFor(topic), encode("during"));
 					proxy.acceptNew();
 
@@ -116,16 +114,18 @@ describe.concurrent(NatsStreamsBroker, () => {
 		it("rejects a publish to a deleted stream and leaves it missing", async () => {
 			await using harness = await NatsHarness.start("stream-loss-publish");
 			const { jsm } = harness;
-			const broker = await harness.startBroker();
 			const topic = new Topic(uniqueTopic());
+			await harness.provision({ topics: [topic] });
+			const broker = await harness.startBroker();
+			const name = addressFor(topic, harness.generation).stream.name;
 			await broker.publish(topic, encode("before"));
-			await jsm.streams.delete(LIVE_STREAM.name);
+			await jsm.streams.delete(name);
 
 			await expect(
 				broker.publish(topic, encode("after")),
 			).rejects.toMatchObject({ outcome: "rejected" });
 
-			await expect(jsm.streams.info(LIVE_STREAM.name)).rejects.toMatchObject({
+			await expect(jsm.streams.info(name)).rejects.toMatchObject({
 				code: JetStreamApiCodes.StreamNotFound,
 			});
 		});
@@ -139,11 +139,15 @@ describe.concurrent(NatsStreamsBroker, () => {
 					idleHeartbeat: RECOVERY_IDLE_HEARTBEAT_MS,
 				});
 				const { jsm } = harness;
+				const lost = subscription("orphaned"),
+					intact = subscription("survivor", lost.topic);
+				await harness.provision({ subscriptions: [lost, intact] });
 				const broker = await harness.startBroker();
-				const { durable, handle } = await consuming(broker, "orphaned");
-				const sibling = await consuming(broker, "survivor");
+				const { durable, handle } = await consuming(broker, lost);
+				const sibling = await consuming(broker, intact);
+				const name = competingAddress(lost).stream.name;
 
-				await jsm.consumers.delete(LIVE_STREAM.name, durable);
+				await jsm.consumers.delete(name, durable);
 
 				expect(await handle.lifetime.terminal).toMatchObject({
 					status: "terminal",
@@ -153,9 +157,10 @@ describe.concurrent(NatsStreamsBroker, () => {
 				await broker.publish(sibling.topic, encode("after"));
 				await waitFor(() => sibling.received.includes("after"));
 				expect(sibling.handle.lifetime.state.status).toBe("running");
-				await expect(
-					jsm.consumers.info(LIVE_STREAM.name, durable),
-				).rejects.toHaveProperty("code", JetStreamApiCodes.ConsumerNotFound);
+				await expect(jsm.consumers.info(name, durable)).rejects.toHaveProperty(
+					"code",
+					JetStreamApiCodes.ConsumerNotFound,
+				);
 			},
 			RESUME_TIMEOUT_MS + 20_000,
 		);

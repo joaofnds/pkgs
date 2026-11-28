@@ -40,7 +40,7 @@ export class NatsRequests {
 	) {
 		this.client = nc;
 	}
-	private native(): Socket {
+	connectedSocket(): Socket {
 		const protocol = this.client.protocol;
 		const socket = socketOf(this.client);
 		if (
@@ -56,7 +56,7 @@ export class NatsRequests {
 	}
 
 	requireConnected(): void {
-		this.native();
+		this.connectedSocket();
 	}
 
 	boundedConnection(
@@ -105,7 +105,7 @@ export class NatsRequests {
 	): Promise<T> {
 		let native: Socket;
 		try {
-			native = this.native();
+			native = this.connectedSocket();
 		} catch (cause) {
 			release();
 			return Promise.reject(cause);

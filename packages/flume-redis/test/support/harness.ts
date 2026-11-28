@@ -1,7 +1,9 @@
 import {
-	DEFAULT_TOPOLOGY_GENERATION,
 	DeliveryMode,
+	ManifestSubscriptionInput,
+	ManifestTopicInput,
 	Topic,
+	TopologyManifest,
 } from "@joaofnds/flume";
 import { Throughput } from "@joaofnds/throughput";
 import { createClient, RESP_TYPES } from "redis";
@@ -10,9 +12,14 @@ import {
 	BrokerProbe,
 	RedisStreamsBroker,
 	RedisStreamsBrokerOptions,
+	RedisTopologyAdmin,
 	ResolvedOptions,
 } from "../../src/index";
+import { resolveReclaim } from "../../src/options";
 import { RedisAddresses } from "../../src/redis-addresses";
+import { RedisRegistration } from "../../src/redis-registration";
+
+import { runtimeUser } from "./runtime-user";
 
 export const REDIS_URL = "redis://localhost:6381";
 
@@ -31,42 +38,135 @@ function maintClient() {
 	return client;
 }
 
+export function fixtureManifest(
+	topics: readonly ManifestTopicInput[] = [
+		{ name: "orders", subscriptions: [] },
+	],
+	generation: string = crypto.randomUUID(),
+): TopologyManifest {
+	return new TopologyManifest({ generation, topics });
+}
+// Disconnected constructor and dial-failure tests cannot obtain a broker receipt.
+export function disconnectedOptions(manifest = fixtureManifest()) {
+	return {
+		manifest,
+		registration: new RedisRegistration(
+			manifest,
+			"offline-fixture",
+			resolveReclaim(),
+		).receipt,
+	};
+}
+export type FixtureOptions = Partial<RedisStreamsBrokerOptions> & {
+	readonly topics?: readonly ManifestTopicInput[];
+	readonly generation?: string;
+	readonly members?: readonly ManifestSubscriptionInput[];
+};
 export class BrokerHarness {
 	private constructor(
 		readonly broker: RedisStreamsBroker,
 		readonly maint: ReturnType<typeof maintClient>,
 		readonly addresses: RedisAddresses,
+		readonly manifest: TopologyManifest,
+		readonly registration: Awaited<
+			ReturnType<RedisTopologyAdmin["provisionRoutes"]>
+		>,
+		private readonly revoke?: () => Promise<void>,
 	) {}
 
 	static async start(
-		overrides: Partial<RedisStreamsBrokerOptions> = {},
+		overrides: FixtureOptions = {},
 		probe?: BrokerProbe,
 		throughput?: () => Throughput,
 	): Promise<BrokerHarness> {
 		const maint = maintClient();
 		await maint.connect();
-
-		const broker = new RedisStreamsBroker(
-			{
-				redis: { url: REDIS_URL },
-				readTimeout: 100,
-				reclaim: TEST_RECLAIM,
-				...overrides,
-			},
-			probe,
-			throughput,
-		);
-		await broker.connect();
-		return new BrokerHarness(
-			broker,
-			maint,
-			new RedisAddresses(overrides.generation ?? DEFAULT_TOPOLOGY_GENERATION),
-		);
+		let revoke: (() => Promise<void>) | undefined;
+		try {
+			const manifest =
+				overrides.manifest ??
+				fixtureManifest(
+					overrides.topics ?? [
+						{ name: "orders", subscriptions: overrides.members ?? [] },
+					],
+					overrides.generation,
+				);
+			const reclaim = overrides.reclaim ?? TEST_RECLAIM;
+			const admin = new RedisTopologyAdmin(
+				maint,
+				manifest,
+				overrides.registration?.authority ?? crypto.randomUUID(),
+				reclaim,
+			);
+			const registration = await admin.provisionRoutes();
+			for (const { subscriptions } of manifest.topics)
+				for (const member of subscriptions)
+					await admin.enroll(member, await admin.captureFrontier(member));
+			const broadcast = manifest.topics
+				.flatMap((part) => part.subscriptions)
+				.filter((member) => member.instanceId !== undefined);
+			const member =
+				overrides.instanceId === undefined
+					? broadcast.length === 1
+						? broadcast[0]
+						: undefined
+					: broadcast.find((m) => m.instanceId === overrides.instanceId);
+			const user = member
+				? await runtimeUser(maint, manifest, registration, reclaim, member)
+				: undefined;
+			revoke = user?.close;
+			const broker = new RedisStreamsBroker(
+				{
+					redis: { url: REDIS_URL },
+					readTimeout: 100,
+					reclaim: TEST_RECLAIM,
+					...overrides,
+					...(user
+						? {
+								redis: {
+									url: REDIS_URL,
+									...overrides.redis,
+									username: user.username,
+									password: user.password,
+								},
+								broadcastGrants: user.grants,
+							}
+						: {}),
+					manifest,
+					registration,
+				},
+				probe,
+				throughput,
+			);
+			await broker.connect();
+			return new BrokerHarness(
+				broker,
+				maint,
+				new RedisAddresses(manifest.generation),
+				manifest,
+				registration,
+				revoke,
+			);
+		} catch (error) {
+			try {
+				await revoke?.();
+			} finally {
+				await maint.close();
+			}
+			throw error;
+		}
 	}
 
 	async stop(): Promise<void> {
-		await this.broker.close();
-		await this.maint.close();
+		try {
+			await this.broker.close();
+		} finally {
+			try {
+				await this.revoke?.();
+			} finally {
+				await this.maint.close();
+			}
+		}
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {
@@ -140,15 +240,6 @@ export class BrokerHarness {
 		);
 	}
 
-	async provision(topic: Topic | string): Promise<void> {
-		await this.maint.xGroupCreate(
-			this.stream(topic),
-			"fixture-inspector",
-			"0",
-			{ MKSTREAM: true },
-		);
-	}
-
 	async streamLength(stream: string | Topic): Promise<number> {
 		return this.maint.xLen(this.stream(stream));
 	}
@@ -164,39 +255,6 @@ export class BrokerHarness {
 
 	async keyExists(key: string): Promise<boolean> {
 		return (await this.maint.exists(key)) > 0;
-	}
-
-	async seedOrphanBroadcastGroup(
-		stream: string,
-		group: string,
-		startId = "0",
-	): Promise<void> {
-		try {
-			await this.maint.xGroupCreate(this.stream(stream), group, startId, {
-				MKSTREAM: true,
-			});
-		} catch (error) {
-			if (!(error instanceof Error) || !error.message.includes("BUSYGROUP")) {
-				throw error;
-			}
-		}
-		await this.maint.sAdd(
-			this.addresses.registryKey(this.stream(stream)),
-			group,
-		);
-	}
-
-	async registryMembers(stream: string): Promise<string[]> {
-		const members = await this.maint.sMembers(
-			this.addresses.registryKey(this.stream(stream)),
-		);
-		return members.map((member) => String(member));
-	}
-
-	async corruptBroadcastRegistry(stream: string): Promise<void> {
-		const key = this.addresses.registryKey(this.stream(stream));
-		await this.maint.del(key);
-		await this.maint.set(key, "not-a-set");
 	}
 
 	async entries(

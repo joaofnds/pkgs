@@ -14,7 +14,7 @@ import { BrokerHarness, REDIS_URL } from "./support/harness";
 function subscription() {
 	return new Subscription({
 		name: "worker",
-		topic: new Topic(uniqueTopic()),
+		topic: new Topic("orders"),
 		delivery: DeliveryMode.Competing,
 		retry: new RetryPolicy({ maxAttempts: 1 }),
 		handler: { async handle() {} },
@@ -33,7 +33,10 @@ it("bounds prepared readers and both writer lanes to sixteen physical handles", 
 			ready();
 		},
 	};
-	await using fixture = await BrokerHarness.start({ redis: { socket } });
+	await using fixture = await BrokerHarness.start({
+		members: [{ name: "worker", maxAttempts: 1 }],
+		redis: { socket },
+	});
 	const readers = [];
 	for (let i = 0; i < 14; i++)
 		readers.push(await fixture.broker.prepare(subscription(), deliver));
@@ -68,9 +71,10 @@ it("bounds prepared readers and both writer lanes to sixteen physical handles", 
 it("refuses excess concurrent preparation before any additional TCP connection is accepted", async () => {
 	using proxy = await FaultProxy.start(REDIS_URL);
 	await using fixture = await BrokerHarness.start({
+		members: [{ name: "worker", maxAttempts: 1 }],
 		redis: { url: proxy.url },
 	});
-	proxy.stallOn("XGROUP");
+	proxy.stallOn("XINFO");
 	const results = Array.from({ length: 20 }, () =>
 		fixture.broker.prepare(subscription(), deliver).then(
 			() => true,
@@ -93,6 +97,7 @@ it("holds a stopped reader's place until its overlapping replacement resolver ha
 	let hold = false;
 	const pending: Array<() => void> = [];
 	await using fixture = await BrokerHarness.start({
+		members: [{ name: "worker", maxAttempts: 1 }],
 		redis: {
 			name,
 			socket: {
@@ -156,6 +161,7 @@ it("reports the reader episode timeout while the predecessor still owns its nati
 		},
 	};
 	await using fixture = await BrokerHarness.start({
+		members: [{ name: "worker", maxAttempts: 1 }],
 		redis: { socket },
 		managedReplacement: { initialMs: 4, maximumMs: 4, episodeTimeoutMs: 1000 },
 	});
@@ -201,6 +207,7 @@ it("retains a reader's admission through its armed native retry beyond the broke
 	let failing = false;
 	let resolutions = 0;
 	await using fixture = await BrokerHarness.start({
+		members: [{ name: "worker", maxAttempts: 1 }],
 		redis: {
 			name,
 			socket: {

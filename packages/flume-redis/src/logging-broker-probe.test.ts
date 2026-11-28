@@ -89,34 +89,12 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
-	it("logs reaped resources at info with the counts", () => {
-		probe.reaped({ groupsDestroyed: 2, streamsTrimmed: 3 });
-
-		expect(logger.lines).toEqual([
-			{
-				level: "info",
-				event: "flume.broker.reaped",
-				fields: { groupsDestroyed: 2, streamsTrimmed: 3 },
-			},
-		]);
-	});
-
-	it("logs a reap failure at warn with the reason", () => {
-		probe.reapFailed(new Error("reap blew up"));
+	it("logs a health check failure at warn with the reason", () => {
+		probe.healthCheckFailed(new Error("hb blew up"));
 
 		expect(logger.lines[0]).toEqual({
 			level: "warn",
-			event: "flume.broker.reap_failed",
-			fields: { error: "reap blew up" },
-		});
-	});
-
-	it("logs a heartbeat failure at warn with the reason", () => {
-		probe.heartbeatFailed(new Error("hb blew up"));
-
-		expect(logger.lines[0]).toEqual({
-			level: "warn",
-			event: "flume.broker.heartbeat_failed",
+			event: "flume.broker.health_check_failed",
 			fields: { error: "hb blew up" },
 		});
 	});

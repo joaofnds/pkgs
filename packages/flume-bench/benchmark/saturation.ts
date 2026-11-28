@@ -1,4 +1,10 @@
-import { natsToken, natsUrl, redisUrl } from "./bench-endpoints";
+import {
+	natsAdmin,
+	natsRuntime,
+	natsUrl,
+	redisAdminUrl,
+	redisUrl,
+} from "./bench-endpoints";
 // Saturation harness: ramp concurrent producer+consumer worker threads against
 // each backend until either the client (Node) or the backend (redis / nats)
 // saturates its CPU, and report which. Distinct from throughput.bench.ts
@@ -19,27 +25,18 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { inspect } from "node:util";
 import { Worker } from "node:worker_threads";
-import {
-	DeliveryMode,
-	RetryPolicy,
-	Subscription,
-	Topic,
-} from "@joaofnds/flume";
-import { NatsStreamsBroker, streamFor } from "@joaofnds/flume-nats";
-import {
-	JetStreamApiCodes,
-	JetStreamApiError,
-	jetstreamManager,
-	RetentionPolicy,
-} from "@nats-io/jetstream";
-import { connect } from "@nats-io/transport-node";
-import { createClient } from "redis";
 import { fixed, num, table } from "./bench-report";
+import {
+	declarationFor,
+	provisionNats,
+	provisionRedis,
+} from "./bench-topology";
 import { resolveContainer, sampleContainerCores } from "./sat-metrics";
+import { type SaturationTopology, saturationRamp } from "./sat-ramp";
 import { confirmedPerSecond, takeSnapshot } from "./sat-snapshot";
+import { submissionLedger } from "./sat-submissions";
 import type { SystemKind, WorkerConfig, WorkerToMain } from "./sat-types";
 
-const HOUR = 3_600_000;
 const CORES = cpus().length;
 const FAST = process.env.SAT_FAST !== undefined;
 
@@ -64,11 +61,6 @@ const SYSTEMS: ReadonlyArray<{
 ];
 
 const TOPOLOGIES = ["independent", "shared"] as const;
-type Topology = (typeof TOPOLOGIES)[number];
-
-const RAMP = uniqueAscending(
-	(FAST ? [1, 2] : [1, 2, 4, 8, 12, CORES]).filter((w) => w <= CORES),
-);
 const PAYLOAD = 64;
 const READ_COUNT = 4;
 const PUB_INFLIGHT = 16;
@@ -81,16 +73,13 @@ const BACKLOG_LOW = 150_000;
 interface Row {
 	readonly W: number;
 	readonly throughput: number;
+	readonly acknowledgements: number;
 	readonly clientCores: number;
 	readonly backendCores: number;
 	readonly bound: string;
 }
 
 const epoch = (): number => performance.timeOrigin + performance.now();
-
-function uniqueAscending(values: number[]): number[] {
-	return [...new Set(values)].sort((a, b) => a - b);
-}
 
 const SATURATED = 0.7;
 
@@ -142,6 +131,11 @@ class Fleet {
 		this.processed.set(id, 0);
 		const worker = new Worker(join(__dirname, "sat-worker.ts"), {
 			workerData: cfg,
+			env: {
+				...process.env,
+				FLUME_LAB_PASSWORD: "",
+				FLUME_BENCH_BULL_PASSWORD: "",
+			},
 		});
 		const exit = new Promise<number>((resolve) =>
 			worker.once("exit", (code) => {
@@ -239,88 +233,11 @@ function sum(map: Map<number, number>): number {
 	return total;
 }
 
-async function cleanupBackend(system: SystemKind, url: string): Promise<void> {
-	if (system === "nats") {
-		const nc = await connect({ servers: url, token: natsToken });
-		try {
-			const jsm = await jetstreamManager(nc);
-			await jsm.streams.delete(streamFor().name);
-		} catch (error) {
-			if (!(
-				error instanceof JetStreamApiError &&
-				error.code === JetStreamApiCodes.StreamNotFound
-			))
-				throw error;
-		} finally {
-			await nc.close();
-		}
-		return;
-	}
-	const client = createClient({ url });
-	await client.connect();
-	try {
-		await client.sendCommand(["FLUSHDB"]);
-	} finally {
-		await client.close();
-	}
-}
-
-async function ensureNatsStream(url: string): Promise<void> {
-	const nc = await connect({
-		servers: url,
-		token: natsToken,
-		noAsyncTraces: true,
-	});
-	await using cleanup = new AsyncDisposableStack();
-	cleanup.defer(() => nc.close());
-	const jsm = await jetstreamManager(nc);
-	const stream = streamFor();
-	try {
-		await jsm.streams.info(stream.name);
-	} catch (error) {
-		if (!(
-			error instanceof JetStreamApiError &&
-			error.code === JetStreamApiCodes.StreamNotFound
-		))
-			throw error;
-		await jsm.streams.add({
-			name: stream.name,
-			subjects: [`${stream.subjectPrefix}.>`],
-			retention: RetentionPolicy.Limits,
-		});
-	}
-}
-
-async function ensureNatsSharedConsumer(
-	url: string,
-	topic: string,
-	subName: string,
-): Promise<void> {
-	const broker = new NatsStreamsBroker({
-		nats: { servers: url, token: natsToken },
-		concurrency: 1,
-		ackWait: HOUR,
-	});
-	await using cleanup = new AsyncDisposableStack();
-	cleanup.defer(() => broker.close());
-	await broker.connect();
-	const sub = new Subscription({
-		topic: new Topic(topic),
-		name: subName,
-		handler: { async handle() {} },
-		retry: new RetryPolicy({ maxAttempts: 1 }),
-		delivery: DeliveryMode.Competing,
-		startFrom: "new",
-	});
-	const running = await broker.consume(sub, async () => {});
-	await running.stop();
-}
-
-function topicFor(topology: Topology, index: number): string {
+function topicFor(topology: SaturationTopology, index: number): string {
 	return topology === "independent" ? `sat-${index}` : "sat-shared";
 }
 
-function subNameFor(topology: Topology, topic: string): string {
+function subNameFor(topology: SaturationTopology, topic: string): string {
 	return topology === "independent" ? topic : "shared";
 }
 
@@ -328,26 +245,42 @@ async function runStep(
 	system: SystemKind,
 	url: string,
 	containerId: string,
-	topology: Topology,
+	topology: SaturationTopology,
 	workers: number,
 ): Promise<Row> {
-	await cleanupBackend(system, url);
-	if (system === "nats") {
-		await ensureNatsStream(url);
-		if (topology === "shared") {
-			await ensureNatsSharedConsumer(url, "sat-shared", "shared");
-		}
-	}
-
-	const fleet = new Fleet();
+	const topics = Array.from(
+		{ length: topology === "shared" ? 1 : workers },
+		(_, i) => {
+			const name = topicFor(topology, i);
+			return {
+				name,
+				subscriptions: [{ name: subNameFor(topology, name), maxAttempts: 1 }],
+			};
+		},
+	);
+	const declaration = declarationFor(topics);
 	await using cleanup = new AsyncDisposableStack();
+	const fixture =
+		system === "redis"
+			? await provisionRedis(declaration, url, redisAdminUrl)
+			: await provisionNats(
+					declaration,
+					natsRuntime,
+					natsAdmin,
+					Math.floor(((FAST ? 64 : 512) * 1024 ** 2) / topics.length),
+				);
+	cleanup.defer(() => fixture.close());
+	const ledger = submissionLedger(workers);
+	const fleet = new Fleet();
 	cleanup.defer(() => fleet.stopAll());
 	for (let i = 0; i < workers; i++) {
 		const topic = topicFor(topology, i);
 		await fleet.spawn({
 			role: "consumer",
-			system,
-			url,
+			deployment: fixture.deployment,
+			ledger,
+			producerIndex: i,
+			topology,
 			topic,
 			subName: subNameFor(topology, topic),
 			payload: PAYLOAD,
@@ -360,8 +293,10 @@ async function runStep(
 		const topic = topicFor(topology, i);
 		await fleet.spawn({
 			role: "producer",
-			system,
-			url,
+			deployment: fixture.deployment,
+			ledger,
+			producerIndex: i,
+			topology,
 			topic,
 			subName: subNameFor(topology, topic),
 			payload: PAYLOAD,
@@ -404,7 +339,9 @@ async function runStep(
 	}
 	const cpu1 = process.cpuUsage(cpu0);
 	const wallMs = epoch() - t0;
-	const throughput = confirmedPerSecond(start, await fleet.snapshot());
+	const end = await fleet.snapshot();
+	const throughput = confirmedPerSecond(start, end);
+	const acknowledgements = confirmedPerSecond(start, end, "acknowledged");
 	const clientCores = (cpu1.user + cpu1.system) / 1000 / wallMs;
 	const backendCores =
 		samples.length > 0
@@ -420,17 +357,36 @@ async function runStep(
 		clientCores / CORES,
 		backendCores / backendCeiling,
 	);
-	return { W: workers, throughput, clientCores, backendCores, bound };
+	return {
+		W: workers,
+		throughput,
+		acknowledgements,
+		clientCores,
+		backendCores,
+		bound,
+	};
 }
 
-function printCurve(name: string, topology: Topology, rows: Row[]): void {
+function printCurve(
+	name: string,
+	topology: SaturationTopology,
+	rows: Row[],
+): void {
 	out(`\n## SATURATION — ${name} / ${topology} (${PAYLOAD}B payload)\n`);
 	out(
 		table(
-			["workers", "msg/s", "client cores", "backend cores", "bound by"],
+			[
+				"workers",
+				"unique/s",
+				"acks/s",
+				"client cores",
+				"backend cores",
+				"bound by",
+			],
 			rows.map((r) => [
 				String(r.W),
 				num(r.throughput),
+				num(r.acknowledgements),
 				fixed(r.clientCores),
 				fixed(r.backendCores),
 				r.bound,
@@ -440,7 +396,7 @@ function printCurve(name: string, topology: Topology, rows: Row[]): void {
 }
 
 function printPeaks(
-	peaks: Array<{ name: string; topology: Topology; row: Row }>,
+	peaks: Array<{ name: string; topology: SaturationTopology; row: Row }>,
 ): void {
 	out("\n## PEAK — best sustained throughput per system × topology\n");
 	out(
@@ -448,7 +404,7 @@ function printPeaks(
 			[
 				"system",
 				"topology",
-				"peak msg/s",
+				"peak unique/s",
 				"@workers",
 				"client cores",
 				"backend cores",
@@ -468,7 +424,7 @@ function printPeaks(
 }
 
 async function main(): Promise<void> {
-	progress(`cores=${CORES}  ramp=${RAMP.join(",")}  payload=${PAYLOAD}B`);
+	progress(`cores=${CORES}  payload=${PAYLOAD}B`);
 	out(
 		`legend — bound by: "backend cpu" = server core ≥${SATURATED * 100}% of its ceiling (redis=1 thread, nats=${CORES}); "client cpu" = Bun ≥${SATURATED * 100}% of ${CORES} cores; "unsaturated" = neither, so the limit is serialization/contention or the ramp ran out.`,
 	);
@@ -476,7 +432,8 @@ async function main(): Promise<void> {
 	for (const sys of SYSTEMS)
 		containers.set(sys.name, resolveContainer(sys.service));
 
-	const peaks: Array<{ name: string; topology: Topology; row: Row }> = [];
+	const peaks: Array<{ name: string; topology: SaturationTopology; row: Row }> =
+		[];
 	for (const sys of SYSTEMS) {
 		const containerId = containers.get(sys.name);
 		if (containerId === undefined) continue;
@@ -484,7 +441,7 @@ async function main(): Promise<void> {
 			const rows: Row[] = [];
 			let best = 0;
 			let plateau = 0;
-			for (const workers of RAMP) {
+			for (const workers of saturationRamp(CORES, FAST, topology)) {
 				progress(`[${sys.name}/${topology}] W=${workers} …`);
 				const row = await runStep(
 					sys.system,

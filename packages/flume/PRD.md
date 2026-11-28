@@ -261,6 +261,7 @@ interface DeliveredMessage {
   // on redelivery. Attempt-accounting rule: §7/§8.
   readonly deliveryCount: number;
   readonly instanceId?: string; // present on broadcast deliveries
+  park(destination: Topic, frame: Bytes): Promise<void>;
   ack(): Promise<void>;  // processed OK — remove from the pending set (XACK)
   nack(): Promise<void>; // leave pending → reclaim loop redelivers it later
 }
@@ -395,9 +396,12 @@ differently — through one `deliver` callback, keyed on `deliveryCount`:
   reclaim loop will, after `minIdleTime`.
 - **Redelivery** (reclaim via `XAUTOCLAIM`, `deliveryCount > 1`): the **only**
   occasion with an authoritative count, so the **only** place the dead-letter
-  decision is made. `deliveryCount > maxAttempts` → publish to the handler's
-  parking address, `ack` the original, emit
-  `deadLettered`. Otherwise run the handler again (ack/nack as above).
+  decision is made. When `deliveryCount > maxAttempts`, the worker calls
+  `msg.park` with the handler's parking address. The adapter must bind parking
+  and settlement to the delivery's original session. If that session has been
+  replaced, the adapter refuses the stale operation. Once parking is confirmed,
+  the worker acknowledges the original and reports `deadLettered` after the
+  acknowledgement succeeds. Within the retry budget it runs the handler again.
 
 So a failing message's retry latency is `~minIdleTime` per attempt (reclaim-
 driven), and dead-lettering happens on the reclaim pass that pushes the count past
@@ -429,7 +433,7 @@ Maps Flume concepts onto Redis Streams, reusing the techniques proven in
 | ack                            | `XACK` |
 | nack                           | no-op (leave in PEL) → reclaimed after idle |
 | dead-letter                    | the core publishes the logical ID and original live frame to the subscription's parking stream, then settles the original |
-| group creation                 | idempotent `XGROUP CREATE … <start> MKSTREAM`, catch `BUSYGROUP` |
+| group creation                 | the operator records the requested frontier, creates the group, and verifies its enrollment receipt before runtime attachment |
 | group start position            | `$` (default — only events after the group is created; a newly-added handler does **not** see in-flight/historical events) or `0` (replay history), from `subscription.startFrom` |
 
 The facade sets the namespace on each subscription. The Redis adapter encodes
@@ -438,7 +442,7 @@ instance in the relevant physical addresses. Live and parking streams use
 separate address spaces within a generation.
 
 **Redis clients.** Each broker owns one publish client and a separate client
-for settlement and maintenance. Each subscription has a blocking read client.
+for settlement and health checks. Each subscription has a blocking read client.
 The reference cap of 16 physical clients leaves room for 14 readers.
 `XREADGROUP` occupies a reader connection until Redis returns or the read
 times out. The same reader issues `XAUTOCLAIM` between blocking reads.
@@ -483,25 +487,20 @@ compatibility notes: `XAUTOCLAIM` needs **Redis ≥ 6.2**, and the blocking
 `XREADGROUP` loop needs a **TCP Redis that supports `BLOCK`** — a pure
 HTTP/serverless Redis would force a polling fallback (open Q §15).
 
-**Retention and trimming.** Redis defaults to `reaper.trim: false`.
-A group's oldest pending entry can precede its last-delivered ID. Length-based
-trimming, or trimming up to the minimum last-delivered ID alone, can erase
-pending or unread work. Parking records are retained evidence for redrive and
-also require a retention policy.
+**Retention and trimming.** Acknowledging a message advances one group's
+position. Other entitled groups may still need the same entry. A privileged
+operator checks every declared group's enrollment, delivery frontier and oldest
+pending entry against independent evidence of handling or parking. It selects
+up to 64 entries and observes at most one additional entry to establish the
+exclusive cutoff. A changed membership revision invalidates the transaction.
+Redis 8.2 or later supplies the final native `ACKED` guard. An uncertain trim
+retains its original cutoff for reconciliation. Missing evidence holds the data
+and can leave producers under capacity pressure. Parking records remain
+available for redrive.
 
-The legacy optional trim reads group state and pending entries, then issues
-`XTRIM MINID`. Group admission, acknowledgements and retirement can change
-between those commands. The legacy heartbeat reaper can destroy broadcast groups
-after their TTL expires. A delayed member can still hold an entitlement or
-return to its group. Neither operation qualifies as safe production retention.
-
-P4 requires a privileged maintenance owner that fences membership changes and
-stale readers, preserves every entitled group's pending and unread work, and
-removes only a proven settled prefix. Bound the work examined in each pass.
-Where that proof is unavailable, retain the data and surface capacity pressure.
-The production qualification must exercise out-of-order settlement, new
-beginning groups, stale maintainers and retirement of the last group before
-enabling automatic removal.
+Runtime credentials cannot trim streams or destroy groups. Graceful shutdown
+preserves broadcast membership. Removing a retired consumer requires fencing
+its old credentials and establishing that its pending list is empty.
 
 ---
 
@@ -511,17 +510,18 @@ This was called out as a first-class concern. Most of it is handled by the
 broker adapter, but the contract the core guarantees:
 
 - **Competing consumers (default).** Instances of the same handler share one
-  consumer group → each event is processed once across the fleet. Add machines →
-  throughput scales. Each process must use a **unique consumer name** (default:
-  a fresh UUID, overridable) so reclaim can steal from crashed instances.
+  consumer group. A pending event can reach another instance after a crash or
+  an unconfirmed acknowledgement. Each process uses a unique consumer name
+  (a fresh UUID by default) so survivors can reclaim its pending work.
 - **Broadcast (opt-in).** Each enrolled instance has its own group and receives
   the events to which it is entitled. Retiring that group can discard its pending
-  and unread position. The legacy TTL reaper acts on an expired heartbeat.
-  Production retirement requires the fenced membership procedure in §8.
+  and unread position. Graceful shutdown retains that position. See §8 for
+  the fenced retirement procedure.
 - **Crash recovery.** Messages stuck in a dead consumer's pending set are
   reclaimed by survivors after `minIdleTime` → at-least-once preserved.
-- **Producer/consumer split.** The API tier constructs a `Dispatcher` (Publisher
-  only); the worker tier constructs a `Worker` (Consumer + Publisher for DLQ).
+- **Producer/consumer split.** The API tier supplies a `Publisher` to its
+  `Dispatcher`. The worker tier supplies a `Consumer` to its `Worker`. Each
+  delivery provides the operations to park, acknowledge or request redelivery.
   One process can do both. This replaces bee's `enableListeners`/`enableWorkers`
   booleans with explicit object composition.
 - **No global ordering** across instances; **at-least-once**, so **handlers must
@@ -544,7 +544,7 @@ broker adapter, but the contract the core guarantees:
   publish IDs and subscription addresses.
 - **Broker (Redis).** Configure the connection, `instanceId`, consumer name,
   `readTimeout`, `readCount` and reclaim `interval` and `minIdleTime`. Reclaim
-  controls the native retry cadence. `reaper.trim` defaults to `false`. Keep
+  controls the native retry cadence. Only the retention operator trims live history. Keep
   parking records for redrive under the retention requirements in §8.
 - **Per subscription:** `topic`, `name` (durable group identity, **unique per
   topic**), `retry` (`maxAttempts` only), `delivery` (Competing | Broadcast),
@@ -583,7 +583,7 @@ The **adapter** operational plane is a *separate*, adapter-owned `BrokerProbe`
 port (one per adapter — Redis and NATS each have their own), so Redis/NATS
 mechanics never leak through the core port. The core `Probe` reports domain
 events; the `BrokerProbe` reports infrastructure events (connection lifecycle,
-reclaim/reaper counts and failures, redrive results, delivery failures).
+reclaim counts, health check failures, redrive results and delivery failures).
 Saturation **gauges** are an on-demand *query* (`RedisStreamsBroker.sampleSaturation()`),
 not a probe push — gauges are pull-shaped and a sampling timer would put
 continuous Redis load on the system even when unobserved (see §11.1).
@@ -605,25 +605,12 @@ breaking release. It governs the adapter-owned `BrokerProbe` ports only. The cor
 unassignable types (`SubscriptionObservation`, `DeliveryObservation`, `ProcessingTiming`), so a
 swap is already a compile error and the rule would buy nothing.
 
-### 11.1 Coverage status (audited 2026-06-23)
+### 11.1 Operational signals
 
-The five gaps from the prior audit are now closed. Golden signals (latency, errors,
-traffic, saturation) plus queue-specific signals (backlog depth, pending, lag,
-reclaim/reaper health) are observable:
-
-1. **Swallowed adapter failures — surfaced, and the maintenance plane is bounded.**
-   `flume-redis`'s `reap()`/`heartbeat()` timers route rejections to
-   `BrokerProbe.reapFailed`/`heartbeatFailed`, and a failing reclaim turn is classified in
-   the consumer's read loop and routed to `reclaimFailed` (no more `.catch(() => {})`).
-   `flume-nats`'s `handle()` routes delivery failures to `BrokerProbe.deliveryFailed`;
-   `drain()` stays silent (it only fires on expected shutdown teardown). A throwing-probe
-   test proves messaging is unaffected in both adapters. Each of the two Redis timers runs
-   **at most one sweep at a time**: a tick arriving while its predecessor is in flight is
-   skipped and counted, and the guard is released even when the sweep rejects. `reap()` reads
-   **one bounded `SSCAN` page** of the broadcast-group registry per stream per sweep, with the
-   cursor kept per stream, so the reply is bounded by the page rather than by the fleet and a
-   crowded registry cannot starve the streams behind it. A second `connect()` is **refused** with
-   `BrokerAlreadyConnectedError` rather than silently replacing the clients and timers.
+1. **Consumer health.** A Redis reclaim failure reaches
+   `BrokerProbe.reclaimFailed`. A failed periodic health check reaches
+   `healthCheckFailed`. A check still in flight causes the next tick to skip.
+   JetStream reports delivery failures through `BrokerProbe.deliveryFailed`.
 2. **Latency — instrumented.** `Worker` is `Clock`-injected and times the handler;
    `processed(sub, msg, timing)` carries `handlerDurationMs` and `endToEndLatencyMs`
    (`end − envelope.dispatchedAt`, un-clamped — clock skew is a real signal).
@@ -631,8 +618,7 @@ reclaim/reaper health) are observable:
 3. **Produce-side failure — instrumented.** `dispatchFailed(topic, error)` on the
    core `Probe`; `Dispatcher` emits it when `publish` throws, then rethrows (guarded).
 4. **Adapter operational plane — observed.** `BrokerProbe` (adapter-owned, guarded,
-   no-op + logging impls): Redis emits `reclaimed`/`reclaimFailed`, `reaped`/`reapFailed`,
-   `heartbeatFailed`, `redrove({redriven, skipped})`, and `connected`/`disconnected`/
+   no-op + logging impls): Redis emits `reclaimed`/`reclaimFailed`, `healthCheckFailed`, `redrove({redriven, skipped})`, and `connected`/`disconnected`/
    `reconnected` (via the write client's lifecycle); NATS emits the NATS-shaped subset
    (`connected`/`disconnected`/`reconnected` + `deliveryFailed`).
 5. **Saturation / backlog — exposed.** `RedisStreamsBroker.sampleSaturation()` returns
@@ -640,9 +626,8 @@ reclaim/reaper health) are observable:
    per stream) and `throughputPerSecond` (that consumer's own in-memory `Throughput`, the
    number its reclaim gate reads), broker-wide `throughputPerSecond` (a second
    `Throughput`, this process across every consumer), and
-   `reapSweepsSkipped` / `heartbeatSweepsSkipped` — the ticks each maintenance timer dropped
-   because its previous sweep was still running. A rising skip count is the operator-visible
-   statement that maintenance is not keeping up; both are in-memory and cost no Redis call.
+   `healthChecksSkipped`. A rising skip count means a previous check was still
+   active when the next tick arrived.
 
 **Remaining (tracked, lower priority):**
 - **No metrics sink ships.** Only logging impls (`LoggingProbe`, `LoggingBrokerProbe`)
@@ -752,7 +737,7 @@ genuinely transport-agnostic, not Redis-shaped.
    tests against Redis on 6381. **Plus a throughput benchmark vs a BullMQ
    baseline** (reuse `@joaofnds/throughput`) to test the "leaner than Bull"
    hypothesis with numbers, not assertions.
-3. **M3 — Scaling, ops & ergonomics.** Broadcast mode **+ its group reaper** (§8),
+3. **M3 — Scaling, ops & ergonomics.** Broadcast mode with durable group membership (§8),
    unique consumer-name defaults, producer/consumer-split wiring docs, `Probe`
    production impl, and a DLQ redrive utility that copies stored frames to
    the original live topic.

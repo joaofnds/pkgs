@@ -12,9 +12,10 @@ import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/nats-core";
 import { connect } from "@nats-io/transport-node";
 import { BrokerProbe, NatsStreamsBroker } from "../src/index";
-import { competingAddress, LIVE_STREAM } from "../src/test-support/addresses";
+import { competingAddress } from "../src/test-support/addresses";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
+import { RegisteredFixture } from "./support/registered-topology";
 
 const NATS_URL = "nats://localhost:4223";
 
@@ -48,10 +49,17 @@ describe("BrokerProbe wiring", () => {
 	}, 30_000);
 
 	async function start(
+		sub?: Subscription,
 		brokerProbe: BrokerProbe = probe,
 	): Promise<NatsStreamsBroker> {
 		const broker = new NatsStreamsBroker(
-			{ nats: { servers: NATS_URL }, ackWait: 2000 },
+			{
+				nats: { servers: NATS_URL },
+				ackWait: 2000,
+				topology:
+					sub &&
+					(await RegisteredFixture.provision(jsm, { subscriptions: [sub] })),
+			},
 			brokerProbe,
 		);
 		await broker.connect();
@@ -66,9 +74,10 @@ describe("BrokerProbe wiring", () => {
 	});
 
 	it("reports a delivery failure instead of dropping it", async () => {
-		const broker = await start();
 		const topic = uniqueTopic();
-		await broker.consume(subscription(topic, "h"), async () => {
+		const sub = subscription(topic, "h");
+		const broker = await start(sub);
+		await broker.consume(sub, async () => {
 			throw new Error("deliver boom");
 		});
 
@@ -80,8 +89,8 @@ describe("BrokerProbe wiring", () => {
 	});
 
 	it("detaches an arbitrary delivery thrown by a raw callback from its probe", async () => {
-		const broker = await start();
 		const sub = subscription(uniqueTopic(), "throwing");
+		const broker = await start(sub);
 		await broker.consume(sub, async (msg) => {
 			throw msg;
 		});
@@ -96,41 +105,40 @@ describe("BrokerProbe wiring", () => {
 		});
 		expect(Object.isFrozen(observation)).toBe(true);
 		const info = await jsm.consumers.info(
-			LIVE_STREAM.name,
+			competingAddress(sub).stream.name,
 			competingAddress(sub).durable,
 		);
 		expect(info.num_ack_pending).toBe(1);
 	});
 
 	it("reports a terminal stop without a subsequent stall when the durable disappears", async () => {
-		const broker = await start();
 		const sub = subscription(uniqueTopic(), "h");
+		const broker = await start(sub);
 		// the instanceId is unused for a competing subscription
 		const durable = competingAddress(sub).durable;
 		await broker.consume(sub, async () => {});
 		// a delete that beats the first pull surfaces only as heartbeats_missed, about 30 s later
 		await waitFor(
 			async () =>
-				(await jsm.consumers.info(LIVE_STREAM.name, durable)).num_waiting > 0,
+				(await jsm.consumers.info(competingAddress(sub).stream.name, durable))
+					.num_waiting > 0,
 		);
 
-		await jsm.consumers.delete(LIVE_STREAM.name, durable);
+		await jsm.consumers.delete(competingAddress(sub).stream.name, durable);
 
 		await waitFor(() => probe.consumerStoppedCalls.length > 0);
 		expect(probe.consumerStalledCalls).toEqual([]);
 	});
 
 	it("reports neither a stall nor a degradation on an intentional stop", async () => {
-		const broker = await start();
 		const topic = uniqueTopic();
+		const sub = subscription(topic, "h");
+		const broker = await start(sub);
 		const received: DeliveredMessage[] = [];
-		const consumer = await broker.consume(
-			subscription(topic, "h"),
-			async (msg) => {
-				received.push(msg);
-				await msg.ack();
-			},
-		);
+		const consumer = await broker.consume(sub, async (msg) => {
+			received.push(msg);
+			await msg.ack();
+		});
 		await broker.publish(new Topic(topic), encode("hi"));
 		// prove the consumer and its status watcher were live, so the absence
 		// asserted below is not vacuous
@@ -149,16 +157,14 @@ describe("BrokerProbe wiring", () => {
 	});
 
 	it("reports no consumer stop when a consumer is stopped on a live connection", async () => {
-		const broker = await start();
 		const topic = uniqueTopic();
+		const sub = subscription(topic, "h");
+		const broker = await start(sub);
 		const received: DeliveredMessage[] = [];
-		const consumer = await broker.consume(
-			subscription(topic, "h"),
-			async (msg) => {
-				received.push(msg);
-				await msg.ack();
-			},
-		);
+		const consumer = await broker.consume(sub, async (msg) => {
+			received.push(msg);
+			await msg.ack();
+		});
 		await broker.publish(new Topic(topic), encode("hi"));
 		await waitFor(() => received.length === 1, {
 			message: "the consumer should be delivering before it is stopped",
@@ -173,10 +179,11 @@ describe("BrokerProbe wiring", () => {
 	});
 
 	it("keeps delivering messages when the broker probe throws", async () => {
-		const broker = await start(new ThrowingBrokerProbe());
 		const topic = uniqueTopic();
+		const sub = subscription(topic, "h");
+		const broker = await start(sub, new ThrowingBrokerProbe());
 		const received: DeliveredMessage[] = [];
-		await broker.consume(subscription(topic, "h"), async (msg) => {
+		await broker.consume(sub, async (msg) => {
 			received.push(msg);
 			await msg.ack();
 		});

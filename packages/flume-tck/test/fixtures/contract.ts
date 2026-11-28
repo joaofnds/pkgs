@@ -9,6 +9,7 @@ const modes: readonly (Mutation | "lossy")[] = [
 	"later-duplicate",
 	"missing-stop",
 	"late-history",
+	"enroll-at-attach",
 ];
 const mutation = modes.find((mode) => mode === process.env.FLUME_TCK_MUTATION);
 if (!mutation) throw new Error("unknown FLUME_TCK_MUTATION");
@@ -23,9 +24,12 @@ brokerContractTests(mutation, {
 		broadcast: true,
 		redrive: false,
 	},
+	provisionSubscription: network
+		? async (_manifest, member) => network.enroll(member)
+		: undefined,
 	async makeBroker(options) {
 		const instance = options?.instanceId ?? "default";
-		if (network) return network.connect(instance);
+		if (network) return network.connect(options.instanceId);
 
 		return { ...lossy.broker(instance), async close() {} };
 	},

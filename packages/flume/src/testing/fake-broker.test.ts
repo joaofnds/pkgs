@@ -40,6 +40,38 @@ describe(FakeBroker, () => {
 		expect(delivered[0].deliveryCount).toBe(3);
 	});
 
+	it("refuses a replaced registration's parking and settlement", async () => {
+		const old = await broker.deliverFresh(sub, {
+			id: "1",
+			body: new Uint8Array(),
+		});
+		await broker.consume(sub, async () => {});
+		const fresh = await broker.redeliver(sub, {
+			id: "1",
+			body: new Uint8Array(),
+			count: 2,
+		});
+		const parking = sub.parkingTopic();
+
+		await expect(old.park(parking, old.body)).rejects.toMatchObject({
+			outcome: "refused",
+		});
+		await expect(old.ack()).rejects.toMatchObject({
+			name: "SettlementUnconfirmedError",
+		});
+		expect(broker.publishedTo(parking)).toHaveLength(0);
+		await expect(fresh.park(sub.topic, fresh.body)).rejects.toMatchObject({
+			outcome: "refused",
+		});
+		expect(broker.publishedTo(sub.topic)).toHaveLength(0);
+		await fresh.park(parking, fresh.body);
+		await fresh.ack();
+
+		expect(broker.publishedTo(parking)).toHaveLength(1);
+		expect(old.acked).toBe(false);
+		expect(fresh.acked).toBe(true);
+	});
+
 	it("refuses a redelivery with a fresh-delivery count", async () => {
 		await expect(
 			broker.redeliver(sub, { id: "1", body: new Uint8Array(), count: 1 }),

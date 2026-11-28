@@ -14,7 +14,7 @@ import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { deadline, usernamePasswordAuthenticator } from "@nats-io/nats-core";
 import { NatsStreamsBroker } from "../src/index";
 import { subjectFor } from "../src/nats-address";
-import { competingAddress, LIVE_STREAM } from "../src/test-support/addresses";
+import { competingAddress } from "../src/test-support/addresses";
 import {
 	NatsHarness,
 	RECOVERY_IDLE_HEARTBEAT_MS,
@@ -60,8 +60,10 @@ describe("JetStream lifecycle ownership", () => {
 
 	it("holds a prepared durable at its position until activation", async () => {
 		await using harness = await NatsHarness.start();
-		const broker = await harness.startBroker();
 		const sub = subscription();
+		await harness.provision({ subscriptions: [sub] });
+		const broker = await harness.startBroker();
+
 		const received = Promise.withResolvers<void>();
 		const prepared = await broker.prepare(sub, async (m) => {
 			await m.ack();
@@ -69,7 +71,7 @@ describe("JetStream lifecycle ownership", () => {
 		});
 		await broker.publish(sub.topic, new Uint8Array([1]));
 		const info = await harness.jsm.consumers.info(
-			LIVE_STREAM.name,
+			competingAddress(sub).stream.name,
 			competingAddress(sub).durable,
 		);
 		expect(info.num_pending).toBe(1);
@@ -84,12 +86,15 @@ describe("JetStream lifecycle ownership", () => {
 
 	it("isolates a refused pull from a sibling on the same connection", async () => {
 		await using harness = await NatsHarness.start();
+		const sibling = subscription();
+		const refused = subscription("deny");
+		await harness.provision({ subscriptions: [sibling, refused] });
 		const broker = await harness.startBroker({
 			user: "restricted",
 			pass: "test",
 		});
-		const denied = await broker.consume(subscription("deny"), async () => {});
-		const sibling = subscription();
+		const denied = await broker.consume(refused, async () => {});
+
 		const delivered = Promise.withResolvers<void>();
 		const healthy = await broker.consume(sibling, async (msg) => {
 			await msg.ack();
@@ -107,12 +112,16 @@ describe("JetStream lifecycle ownership", () => {
 	});
 
 	it("reports a refused binding before activating a consumer", async () => {
-		await using harness = await NatsHarness.start();
+		await using harness = await NatsHarness.start("shared", {
+			generation: uniqueTopic(),
+		});
+		const sub = subscription("bind-deny");
+		await harness.provision({ subscriptions: [sub] });
 		const broker = await harness.startBroker({
 			user: "restricted",
 			pass: "test",
 		});
-		const binding = broker.prepare(subscription("bind-deny"), async () => {});
+		const binding = broker.prepare(sub, async () => {});
 		await expect(binding).rejects.toBeInstanceOf(ConsumerBindingError);
 		await expect(binding).rejects.toMatchObject({ reason: "refused" });
 		expect(broker.lifetime.state.status).toBe("running");
@@ -126,6 +135,9 @@ describe("JetStream lifecycle ownership", () => {
 			server.url,
 		);
 		const proxy = await harness.proxy();
+		const held = subscription();
+		const sibling = subscription();
+		await harness.provision({ subscriptions: [held, sibling] });
 		const broker = await harness.startBroker(
 			{
 				servers: proxy.url,
@@ -137,12 +149,11 @@ describe("JetStream lifecycle ownership", () => {
 			harness.probe,
 			{ concurrency: 1 },
 		);
-		const held = subscription();
-		const sibling = subscription();
+
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const received = Promise.withResolvers<void>();
-		const pulls = await harness.observePull(competingAddress(held).durable);
+		const pulls = await harness.observePull(competingAddress(held));
 		try {
 			const blocked = await broker.consume(held, () => {
 				entered.resolve();
@@ -184,6 +195,8 @@ describe("JetStream lifecycle ownership", () => {
 		});
 		const proxy = await harness.proxy();
 		let user = "shared";
+		const sub = subscription("bind-deny");
+		await harness.provision({ subscriptions: [sub] });
 		const broker = await harness.startBroker(
 			{
 				servers: proxy.url,
@@ -196,7 +209,7 @@ describe("JetStream lifecycle ownership", () => {
 			harness.probe,
 			{ concurrency: 1 },
 		);
-		const sub = subscription("bind-deny");
+
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		try {
@@ -258,6 +271,23 @@ describe("JetStream lifecycle ownership", () => {
 	it("reports both subscriptions when the shared connection ends with both handlers held", async () => {
 		await using harness = await NatsHarness.start();
 		const proxy = await harness.proxy();
+		const firstTopic = uniqueTopic();
+		const secondTopic = uniqueTopic();
+		const pendingMember = (topic: string, name: string) =>
+			new Subscription({
+				topic: new Topic(topic),
+				name,
+				namespace: "held",
+				delivery: DeliveryMode.Competing,
+				retry: new RetryPolicy({ maxAttempts: 5 }),
+				handler: { async handle() {} },
+			});
+		await harness.provision({
+			subscriptions: [
+				pendingMember(firstTopic, "a"),
+				pendingMember(secondTopic, "b"),
+			],
+		});
 		const broker = await harness.startBroker(
 			{ servers: proxy.url, reconnect: false },
 			harness.probe,
@@ -273,8 +303,7 @@ describe("JetStream lifecycle ownership", () => {
 		const release = Promise.withResolvers<void>();
 		const firstEntered = Promise.withResolvers<void>();
 		const secondEntered = Promise.withResolvers<void>();
-		const firstTopic = uniqueTopic();
-		const secondTopic = uniqueTopic();
+
 		const first = flume.on(firstTopic, "a", {
 			handle: () => {
 				firstEntered.resolve();
@@ -329,12 +358,14 @@ describe("JetStream lifecycle ownership", () => {
 				idleHeartbeat: RECOVERY_IDLE_HEARTBEAT_MS,
 			});
 			const proxy = await harness.proxy();
+			const sub = subscription();
+			await harness.provision({ subscriptions: [sub] });
 			const broker = await harness.startBroker(
 				{ servers: proxy.url, reconnect: false },
 				harness.probe,
 				{ concurrency: 1 },
 			);
-			const sub = subscription();
+
 			const entered = Promise.withResolvers<void>();
 			const release = Promise.withResolvers<void>();
 			const handle = await broker.consume(sub, () => {
@@ -349,7 +380,7 @@ describe("JetStream lifecycle ownership", () => {
 					proxy.sever();
 				} else
 					await harness.jsm.consumers.delete(
-						LIVE_STREAM.name,
+						competingAddress(sub).stream.name,
 						competingAddress(sub).durable,
 					);
 

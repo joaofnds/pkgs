@@ -5,7 +5,7 @@ import { JetStreamStatusError } from "@nats-io/jetstream/internal";
 import { PermissionViolationError } from "@nats-io/nats-core";
 import { ConsumerEndedError } from "./consumer-ended-error";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
-import { streamFor, subjectFor } from "./nats-address";
+import { addressFor } from "./nats-address";
 import { NatsConsumer, NatsMessageSource } from "./nats-consumer";
 import { NatsReplacement } from "./nats-replacement";
 import { resolveOptions } from "./options";
@@ -16,8 +16,7 @@ import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 const topic = new Topic("orders");
 const address = {
 	topic,
-	stream: streamFor(),
-	subject: subjectFor(topic),
+	...addressFor(topic),
 	durable: "workers",
 };
 
@@ -36,6 +35,7 @@ describe(NatsConsumer, () => {
 		open: () => Promise<NatsMessageSource> = async () => source,
 		deliver: (msg: DeliveredMessage) => Promise<void> = async () => {},
 		revoked = new AbortController().signal,
+		verification = { async recheck() {}, verified: () => true },
 	) {
 		return new NatsConsumer(
 			{
@@ -45,16 +45,59 @@ describe(NatsConsumer, () => {
 				connection,
 				connectionClosed: () => false,
 				settlementFor: (msg) => ({
+					park: async () => {},
 					ack: () => msg.ackAck(),
 					nack: async () => msg.nak(),
 				}),
 				revoked,
+				...verification,
 				release: () => {},
 			},
 			new GuardedBrokerProbe(probe),
 			{ concurrency: 1, idleHeartbeat: 1000 },
 		);
 	}
+
+	it("admits a verified delivery only while its receiving inbox remains active", async () => {
+		const entered = Promise.withResolvers<void>();
+		const resume = Promise.withResolvers<void>();
+		const revoked = new AbortController();
+		let verified = false;
+		const delivered: string[] = [];
+		const handle = bind(
+			async () => source,
+			async (msg) => {
+				delivered.push(msg.id);
+			},
+			revoked.signal,
+			{
+				verified: () => verified,
+				async recheck() {
+					entered.resolve();
+					await resume.promise;
+					verified = true;
+				},
+			},
+		);
+		try {
+			await handle.activate();
+			source.push({
+				seq: 1,
+				data: Uint8Array.of(1),
+				info: { deliveryCount: 1 },
+			} as JsMsg);
+			await entered.promise;
+			revoked.abort();
+			resume.resolve();
+			await new Promise<void>((done) => setImmediate(done));
+
+			expect(verified).toBe(true);
+			expect(delivered).toEqual([]);
+		} finally {
+			resume.resolve();
+			await handle.stop();
+		}
+	});
 
 	it("closes a late pull once and shares its completion with every stop caller", async () => {
 		const opening = Promise.withResolvers<NatsMessageSource>();

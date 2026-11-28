@@ -2,7 +2,6 @@ import { observeFailure, observeSafely } from "@joaofnds/flume";
 import { BrokerProbe } from "./broker-probe";
 import { ConsumerStall } from "./consumer-stall";
 import { ConsumerStop } from "./consumer-stop";
-import { ReapResult } from "./reap-result";
 import { RedriveResult } from "./redrive-result";
 
 export class GuardedBrokerProbe implements BrokerProbe<unknown> {
@@ -34,23 +33,8 @@ export class GuardedBrokerProbe implements BrokerProbe<unknown> {
 		observeSafely(() => this.delegate.reclaimFailed(observeFailure(error)));
 	}
 
-	reaped(result: ReapResult): void {
-		observeSafely(() =>
-			this.delegate.reaped(
-				Object.freeze({
-					groupsDestroyed: result.groupsDestroyed,
-					streamsTrimmed: result.streamsTrimmed,
-				}),
-			),
-		);
-	}
-
-	reapFailed(error: unknown): void {
-		observeSafely(() => this.delegate.reapFailed(observeFailure(error)));
-	}
-
-	heartbeatFailed(error: unknown): void {
-		observeSafely(() => this.delegate.heartbeatFailed(observeFailure(error)));
+	healthCheckFailed(error: unknown): void {
+		observeSafely(() => this.delegate.healthCheckFailed(observeFailure(error)));
 	}
 
 	redrove(result: RedriveResult): void {

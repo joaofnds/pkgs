@@ -5,7 +5,9 @@ import {
 	ConsumerLifetime,
 	DeliveredMessage,
 	DeliveryMode,
+	ManifestSubscription,
 	PreparedConsumer,
+	PublishOutcomeError,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
@@ -16,7 +18,8 @@ export type Mutation =
 	| "all-to-one"
 	| "later-duplicate"
 	| "missing-stop"
-	| "late-history";
+	| "late-history"
+	| "enroll-at-attach";
 
 interface Entry {
 	readonly id: string;
@@ -25,6 +28,7 @@ interface Entry {
 }
 
 interface Consumer {
+	readonly parking?: Topic;
 	readonly deliver: (message: DeliveredMessage) => Promise<void>;
 	readonly instanceId?: string;
 	busy: boolean;
@@ -46,21 +50,25 @@ export class MemoryBrokerNetwork {
 
 	constructor(private readonly mutation: Mutation) {}
 
-	connect(instance: string): Broker & { close(): Promise<void> } {
+	connect(instance?: string): Broker & { close(): Promise<void> } {
 		this.brokers += 1;
 		const owned: Consumer[] = [];
 		const lifetime = new ConsumerLifetime();
 		const prepare: Broker["prepare"] = async (sub, deliver) => {
+			const instanceId =
+				sub.delivery === DeliveryMode.Broadcast
+					? (sub.instanceId ?? instance)
+					: undefined;
 			const consumer = {
+				parking: sub.topic.parking ? undefined : sub.parkingTopic(instanceId),
 				deliver,
-				instanceId:
-					sub.delivery === DeliveryMode.Broadcast ? instance : undefined,
+				instanceId,
 				busy: false,
 				stopped: false,
 				stopRequested: false,
 			};
 			owned.push(consumer);
-			return this.prepare(instance, sub, consumer);
+			return this.prepare(instanceId, sub, consumer);
 		};
 		return {
 			lifetime,
@@ -87,25 +95,47 @@ export class MemoryBrokerNetwork {
 		}
 	}
 
-	private prepare(
-		instance: string,
-		sub: Subscription,
-		consumer: Consumer,
-	): PreparedConsumer {
+	enroll(member: ManifestSubscription): void {
+		if (this.mutation !== "enroll-at-attach")
+			this.group(member, member.instanceId);
+	}
+
+	private group(
+		sub: Pick<
+			Subscription,
+			"name" | "topic" | "namespace" | "delivery" | "startFrom"
+		>,
+		instance?: string,
+	): Group {
 		const topicKey = sub.topic.key();
 		const groups = this.groups.get(topicKey) ?? new Map<string, Group>();
 		this.groups.set(topicKey, groups);
 		const key = JSON.stringify([
-			sub.key(),
+			sub.namespace,
+			sub.name,
+			sub.delivery,
 			sub.delivery === DeliveryMode.Broadcast ? instance : null,
 		]);
+		const existing = groups.get(key);
+		if (existing) return existing;
+
 		const history =
 			sub.startFrom === "beginning" ? (this.logs.get(topicKey) ?? []) : [];
-		const group = groups.get(key) ?? {
+		const group: Group = {
 			consumers: [],
 			pending: history.map((entry) => ({ entry, count: 1 })),
 		};
 		groups.set(key, group);
+		return group;
+	}
+
+	private prepare(
+		instance: string | undefined,
+		sub: Subscription,
+		consumer: Consumer,
+	): PreparedConsumer {
+		const topicKey = sub.topic.key();
+		const group = this.group(sub, instance);
 		if (this.mutation === "late-history" && sub.startFrom === "new") {
 			for (const old of this.logs.get(topicKey) ?? [])
 				this.enqueueAgain(group, old, 0, 35);
@@ -150,6 +180,19 @@ export class MemoryBrokerNetwork {
 			entry.body,
 			count,
 			consumer.instanceId,
+			{
+				isCurrent: () => !consumer.stopRequested && !consumer.stopped,
+				publish: async (destination, frame) => {
+					if (!consumer.parking?.equals(destination))
+						throw new PublishOutcomeError(
+							"refused",
+							new Error(
+								"parking destination differs from the source subscription",
+							),
+						);
+					this.publish(destination, frame);
+				},
+			},
 		);
 		// Rejection leaves the message unsettled without requesting a retry.
 		await Promise.resolve()

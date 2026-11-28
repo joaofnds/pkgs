@@ -17,9 +17,15 @@ export function streamFor(
 
 export class RedisAddresses {
 	private readonly prefix: string;
+	readonly aclPattern: string;
+	readonly seal: string;
+	readonly membershipRevision: string;
 
 	constructor(generation: string) {
 		this.prefix = `flume:${encodeAddressPart(generation)}`;
+		this.aclPattern = `~${this.prefix}:*`;
+		this.seal = `${this.prefix}:manifest`;
+		this.membershipRevision = `${this.prefix}:membership-revision`;
 	}
 
 	stream(topic: Topic): string {
@@ -40,16 +46,25 @@ export class RedisAddresses {
 		return `${this.prefix}:group:${this.streamAddress(sub.topic)}:${subscription}`;
 	}
 
+	claimKey(issuanceId: string): string {
+		return `${this.prefix}:claim:${encodeAddressPart(issuanceId)}`;
+	}
+	issuedKey(issuanceId: string): string {
+		return `${this.prefix}:issuance:${encodeAddressPart(issuanceId)}`;
+	}
+	activeGrantKey(group: string): string {
+		return `${this.prefix}:active-grant:${group}`;
+	}
+	principalKey(principal: string): string {
+		return `${this.prefix}:principal:${encodeAddressPart(principal)}`;
+	}
+
 	redriveKey(parking: Topic): string {
 		return `${this.prefix}:redrive:${this.streamAddress(parking)}`;
 	}
 
-	registryKey(stream: string): string {
-		return `${this.prefix}:registry:${stream}`;
-	}
-
-	heartbeatKey(group: string): string {
-		return `${this.prefix}:heartbeat:${group}`;
+	routeKey(stream: string): string {
+		return `${this.prefix}:route:${stream}`;
 	}
 
 	specificationKey(group: string): string {

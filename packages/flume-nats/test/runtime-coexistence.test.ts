@@ -11,6 +11,8 @@ it("reconnects one of two Flume clients while stock TCP and WebSocket clients re
 	await using server = await ReloadableNats.start({ websocket: true });
 	await using harness = await NatsHarness.start("shared", {}, server.url);
 	const proxy = await harness.proxy();
+	const topic = new Topic(uniqueTopic());
+	await harness.provision({ topics: [topic] });
 	const [first, second] = await Promise.all([
 		harness.startBroker({
 			servers: proxy.url,
@@ -30,7 +32,6 @@ it("reconnects one of two Flume clients while stock TCP and WebSocket clients re
 		pass: "test",
 	});
 	const received = Promise.withResolvers<string>();
-	const topic = new Topic(uniqueTopic());
 	ws.subscribe("control", {
 		max: 1,
 		callback: (_err, msg) => received.resolve(msg.string()),

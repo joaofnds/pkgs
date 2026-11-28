@@ -10,6 +10,8 @@ export interface DeliveredMessage {
 	readonly body: Bytes;
 	readonly deliveryCount: number;
 	readonly instanceId?: string;
+	/** Confirm parking through the original delivery session before settling it. */
+	park(destination: Topic, frame: Bytes): Promise<void>;
 	ack(): Promise<void>;
 	nack(): Promise<void>;
 }

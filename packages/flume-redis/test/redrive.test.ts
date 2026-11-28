@@ -14,7 +14,11 @@ import {
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { BrokerNotConnectedError, RedisStreamsBroker } from "../src/index";
-import { BrokerHarness, REDIS_URL } from "./support/harness";
+import {
+	BrokerHarness,
+	disconnectedOptions,
+	REDIS_URL,
+} from "./support/harness";
 
 // Adapter-specific: the SISMEMBER idempotency gate and its {redriven, skipped}
 // accounting are Redis mechanics. The portable redrive behavior (re-publish so
@@ -28,7 +32,18 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 	let broker: RedisStreamsBroker;
 
 	beforeEach(async () => {
-		harness = await BrokerHarness.start();
+		harness = await BrokerHarness.start({
+			members: [
+				{ name: "flaky", namespace: NAMESPACE, maxAttempts: 1 },
+				...["replica:a", "replica:b"].map((instanceId) => ({
+					name: "jobs:*>",
+					namespace: NAMESPACE,
+					delivery: DeliveryMode.Broadcast,
+					instanceId,
+					maxAttempts: 1,
+				})),
+			],
+		});
 		broker = harness.broker;
 	}, 30_000);
 
@@ -60,10 +75,9 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 	}
 
 	it("round-trips a non-UTF-8 body back onto the live topic", async () => {
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const parking = parkingTopic(topic);
 		const body = Buffer.from([0xff, 0xfe, 0x00, 0x01, 0xfd, 0x80]);
-		await harness.provision(topic);
 		const frame = parked(parking, "1-0", body);
 		await harness.maint.xAdd(harness.stream(parking), "*", {
 			payload: Buffer.from(frame),
@@ -78,7 +92,7 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 	});
 
 	it("tracks redrive receipts separately for each broadcast parking address", async () => {
-		const topic = new Topic(uniqueTopic());
+		const topic = new Topic("orders");
 		const subscription = new Subscription({
 			topic,
 			name: "jobs:*>",
@@ -89,11 +103,6 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 		});
 		const first = subscription.parkingTopic("replica:a");
 		const second = subscription.parkingTopic("replica:b");
-		await Promise.all(
-			[topic, first, second].map((destination) =>
-				harness.provision(destination),
-			),
-		);
 		const body = Uint8Array.of(0xff);
 		await broker.publish(first, parked(first, "same-event", body));
 		await broker.publish(second, parked(second, "same-event", body));
@@ -108,7 +117,10 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 	});
 
 	it("refuses a redrive on a broker that was never connected", async () => {
-		const unconnected = new RedisStreamsBroker({ redis: { url: REDIS_URL } });
+		const unconnected = new RedisStreamsBroker({
+			...disconnectedOptions(),
+			redis: { url: REDIS_URL },
+		});
 
 		await expect(
 			unconnected.redriveDeadLetters(parkingTopic(uniqueTopic())),
@@ -117,14 +129,13 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 
 	it("rejects a live topic as a parking source", async () => {
 		await expect(
-			broker.redriveDeadLetters(new Topic(uniqueTopic())),
+			broker.redriveDeadLetters(new Topic("orders")),
 		).rejects.toBeInstanceOf(InvalidFlumeConfigurationError);
 	});
 
 	it("skips the same original ID on a second redrive", async () => {
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const parking = parkingTopic(topic);
-		await harness.provision(parking);
 		const handler = new RecordingHandler();
 		handler.shouldFail = true;
 		const flume = new Flume({

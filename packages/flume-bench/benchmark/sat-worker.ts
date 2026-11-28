@@ -1,4 +1,3 @@
-import { natsToken } from "./bench-endpoints";
 // One saturation load unit, run on its own thread. role:"producer" publishes as
 // fast as a bounded in-flight window allows (pausable, so the orchestrator can
 // cap the unconsumed backlog); role:"consumer" acks every delivery. Both stream
@@ -14,22 +13,18 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { NatsStreamsBroker } from "@joaofnds/flume-nats";
-import { RedisStreamsBroker } from "@joaofnds/flume-redis";
+import { openBroker } from "./bench-topology";
+import { SaturationSubmissions } from "./sat-submissions";
 import type { MainToWorker, WorkerConfig, WorkerToMain } from "./sat-types";
 
-type ManagedBroker = Broker & {
-	connect(): Promise<void>;
-	close(): Promise<void>;
-};
-
-const HOUR = 3_600_000;
 const cfg = workerData as WorkerConfig;
+const originals = new SaturationSubmissions(cfg.ledger);
 const port = parentPort;
 if (port === null) throw new Error("sat-worker must run as a worker thread");
 
 let published = 0;
 let processed = 0;
+let acknowledged = 0;
 let resume: PromiseWithResolvers<void> | undefined;
 const stop = Promise.withResolvers<void>();
 let stopped = false;
@@ -39,6 +34,7 @@ port.on("message", (msg: MainToWorker) => {
 		post({
 			type: "snapshot",
 			round: msg.round,
+			acknowledged,
 			processed,
 			timeMs: performance.now(),
 		});
@@ -57,29 +53,6 @@ function post(msg: WorkerToMain): void {
 	port?.postMessage(msg);
 }
 
-function makeBroker(): ManagedBroker {
-	if (cfg.system === "nats") {
-		return new NatsStreamsBroker({
-			nats: { servers: cfg.url, token: natsToken },
-			concurrency: cfg.readCount,
-			ackWait: HOUR,
-		});
-	}
-	return new RedisStreamsBroker({
-		redis: { url: cfg.url },
-		readTimeout: 50,
-		readCount: cfg.readCount,
-		consumerName: cfg.consumerName,
-		reclaim: {
-			interval: HOUR,
-			minIdleTime: HOUR,
-			throughputThreshold: 1e9,
-		},
-		broadcast: { heartbeatInterval: HOUR, heartbeatTtl: 2 * HOUR },
-		reaper: { interval: HOUR, trim: false },
-	});
-}
-
 function subscription(): Subscription {
 	return new Subscription({
 		topic: new Topic(cfg.topic),
@@ -93,7 +66,7 @@ function subscription(): Subscription {
 
 async function pump(broker: Broker): Promise<void> {
 	const topic = new Topic(cfg.topic);
-	const body = Buffer.alloc(Math.max(cfg.payload, 8), 1);
+
 	const publish = async () => {
 		try {
 			while (!stopped) {
@@ -101,7 +74,10 @@ async function pump(broker: Broker): Promise<void> {
 					await resume.promise;
 					continue;
 				}
-				await broker.publish(topic, body);
+				await broker.publish(
+					topic,
+					originals.submit(cfg.producerIndex, cfg.payload),
+				);
 				published++;
 			}
 		} catch (error) {
@@ -118,7 +94,7 @@ async function pump(broker: Broker): Promise<void> {
 }
 
 async function main(): Promise<void> {
-	const broker = makeBroker();
+	const broker = openBroker(cfg.deployment, cfg.readCount, cfg.consumerName);
 	await using cleanup = new AsyncDisposableStack();
 	cleanup.defer(() => broker.close());
 	await broker.connect();
@@ -133,8 +109,17 @@ async function main(): Promise<void> {
 		void failed.promise.catch(() => {});
 		const running = await broker.consume(subscription(), async (msg) => {
 			try {
+				if (msg.topic.name !== cfg.topic)
+					throw new Error("received a delivery on another topic");
 				await msg.ack();
-				processed++;
+				acknowledged++;
+				if (
+					originals.confirm(
+						msg.body,
+						cfg.topology === "independent" ? cfg.producerIndex : undefined,
+					)
+				)
+					processed++;
 			} catch (error) {
 				failed.reject(error);
 				throw error;

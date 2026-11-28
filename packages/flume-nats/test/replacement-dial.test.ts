@@ -1,13 +1,18 @@
 import { expect, it } from "bun:test";
 import { once } from "node:events";
 import { createServer, type Socket } from "node:net";
+import { Topic } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { NatsStreamsBroker } from "../src";
-import { streamFor } from "../src/nats-address";
+import { addressFor } from "../src/nats-address";
 import { closeConnection, startDial } from "../src/nats-dial";
 import { NatsSession } from "../src/nats-session";
 import { resolveOptions } from "../src/options";
 import { NatsHarness } from "./support/nats-harness";
+import {
+	fixtureManifest,
+	RegisteredFixture,
+} from "./support/registered-topology";
 
 it.each(["INFO", "TLS"])(
 	"discards the physical dial while the peer withholds the %s handshake",
@@ -58,6 +63,12 @@ async function runDnsCase(mode: string, expectedDials: number) {
 	const proxy = await harness.proxy(() => dials++);
 	const url = new URL(proxy.url);
 	url.hostname = "held.flume.test";
+	const topic = new Topic("recovered");
+	const fixture = new RegisteredFixture(
+		harness.jsm,
+		fixtureManifest({ generation, topics: [topic] }),
+	);
+	await fixture.routes();
 	const built = await Bun.build({
 		entrypoints: [require.resolve("./support/node-dns-retirement.ts")],
 		target: "node",
@@ -71,6 +82,7 @@ async function runDnsCase(mode: string, expectedDials: number) {
 			...process.env,
 			FLUME_DNS_MODE: mode,
 			FLUME_DNS_GENERATION: generation,
+			FLUME_DNS_RECEIPTS: JSON.stringify(fixture.streams),
 			FLUME_DNS_TEST_URL: url.href,
 		},
 		stdin: new Blob([await built.outputs[0].text()]),
@@ -84,7 +96,7 @@ async function runDnsCase(mode: string, expectedDials: number) {
 	expect(status, stderr).toBe(0);
 	expect(dials).toBe(expectedDials);
 	if (mode === "delayed-recovery" || mode === "temporary-dns") {
-		const name = streamFor(generation).name;
+		const name = addressFor(topic, generation).stream.name;
 		expect(
 			(await harness.jsm.streams.getMessage(name, { seq: 1 }))?.data,
 		).toEqual(Uint8Array.of(73));

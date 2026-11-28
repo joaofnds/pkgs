@@ -8,16 +8,29 @@ import {
 import { uniqueTopic } from "@joaofnds/flume-tck";
 import { deliveryEvidenceScenario } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
-import { streamFor, subjectFor } from "../src/nats-address";
-import { competingAddress, LIVE_STREAM } from "../src/test-support/addresses";
+import { addressFor } from "../src/nats-address";
+import { competingAddress } from "../src/test-support/addresses";
 import { NatsHarness } from "./support/nats-harness";
 
 it("reconciles committed effects and retained parking after restarting JetStream consumers (seed 28)", async () => {
 	await using harness = await NatsHarness.start();
 	const proxy = await harness.proxy();
+	const topicName = uniqueTopic();
+	await harness.provision({
+		subscriptions: [
+			new Subscription({
+				topic: new Topic(topicName),
+				name: "receipt",
+				namespace: "ledger",
+				retry: new RetryPolicy({ maxAttempts: 2 }),
+				delivery: DeliveryMode.Competing,
+				handler: { async handle() {} },
+			}),
+		],
+	});
 	await deliveryEvidenceScenario({
 		seed: 28,
-		topic: uniqueTopic(),
+		topic: topicName,
 		quietFor: 2100,
 		open: (phase) =>
 			harness.startBroker(
@@ -37,20 +50,20 @@ it("reconciles committed effects and retained parking after restarting JetStream
 				retry: new RetryPolicy({ maxAttempts: 1 }),
 			});
 			const info = await harness.jsm.consumers.info(
-				LIVE_STREAM.name,
+				competingAddress(sub).stream.name,
 				competingAddress(sub).durable,
 			);
 
 			return info.num_ack_pending === 0 && info.num_pending === 0;
 		},
 		async parking({ topic, namespace, subscription }) {
-			const stream = streamFor(undefined, "parking");
-			const subject = subjectFor(
+			const { stream, subject } = addressFor(
 				new Topic(topic, {
 					namespace,
 					subscription,
 					delivery: DeliveryMode.Competing,
 				}),
+				harness.generation,
 			);
 			const info = await harness.jsm.streams
 				.info(stream.name, { subjects_filter: subject })

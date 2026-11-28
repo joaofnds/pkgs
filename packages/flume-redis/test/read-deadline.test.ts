@@ -10,7 +10,7 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
+import { waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
@@ -85,10 +85,14 @@ describe.concurrent("read deadline", () => {
 			using proxy = await FaultProxy.start(REDIS_URL);
 			const probe = new ReadDeadlineProbe();
 			await using harness = await BrokerHarness.start(
-				{ redis: { url: proxy.url }, managedReplacement: probe.recovery },
+				{
+					members: [{ name: "deadline-read", maxAttempts: 3 }],
+					redis: { url: proxy.url },
+					managedReplacement: probe.recovery,
+				},
 				probe,
 			);
-			const topic = uniqueTopic();
+			const topic = "orders";
 			const deliveries = new Deliveries();
 			await harness.broker.consume(
 				subscription(topic, "deadline-read"),
@@ -116,10 +120,14 @@ describe.concurrent("read deadline", () => {
 			using proxy = await FaultProxy.start(REDIS_URL);
 			const probe = new ReadDeadlineProbe();
 			await using harness = await BrokerHarness.start(
-				{ redis: { url: proxy.url }, managedReplacement: probe.recovery },
+				{
+					members: [{ name: "deadline-claim", maxAttempts: 3 }],
+					redis: { url: proxy.url },
+					managedReplacement: probe.recovery,
+				},
 				probe,
 			);
-			const topic = uniqueTopic();
+			const topic = "orders";
 			const deliveries = new Deliveries();
 			proxy.stallOn("XAUTOCLAIM");
 			await harness.broker.consume(
@@ -148,10 +156,14 @@ describe.concurrent("read deadline", () => {
 			using proxy = await FaultProxy.start(REDIS_URL);
 			const probe = new ReadDeadlineProbe();
 			await using harness = await BrokerHarness.start(
-				{ redis: { url: proxy.url }, managedReplacement: probe.recovery },
+				{
+					members: [{ name: "deadline-pending", maxAttempts: 3 }],
+					redis: { url: proxy.url },
+					managedReplacement: probe.recovery,
+				},
 				probe,
 			);
-			const topic = uniqueTopic();
+			const topic = "orders";
 			const deliveries = new Deliveries();
 			// nack() is a no-op that issues no command, so the entry stays in the PEL
 			// for the reclaim turn and no ack can deadlock behind the stall.
@@ -190,12 +202,13 @@ describe.concurrent("read deadline", () => {
 			const clientName = `flume-slow-${Date.now()}`;
 			await using harness = await BrokerHarness.start(
 				{
+					members: [{ name: "slow", maxAttempts: 3 }],
 					redis: { url: REDIS_URL, name: clientName },
 					readCount: 1,
 				},
 				probe,
 			);
-			const topic = uniqueTopic();
+			const topic = "orders";
 			const delivered: DeliveredMessage[] = [];
 			await harness.broker.consume(subscription(topic, "slow"), async (msg) => {
 				delivered.push(msg);

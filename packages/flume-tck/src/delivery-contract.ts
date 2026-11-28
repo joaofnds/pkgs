@@ -1,16 +1,36 @@
 import { expect, it } from "bun:test";
-import { Broker, JsonRecord, RetryPolicy, Topic } from "@joaofnds/flume";
+import {
+	Broker,
+	DeadLetter,
+	type DeliveredMessage,
+	JsonRecord,
+	Topic,
+	TopologyManifest,
+} from "@joaofnds/flume";
 import { RecordingHandler } from "@joaofnds/flume/testing";
 import { Collector } from "./collector";
 import { ContractFixture, encode } from "./contract-fixture";
 import { uniqueTopic } from "./wait";
 
+function parkingFrame(message: DeliveredMessage, destination: Topic) {
+	return new DeadLetter({
+		body: message.body,
+		details: {
+			source: { cause: "invalid-envelope", brokerId: message.id },
+			destination: destination.key(),
+			deliveryCount: message.deliveryCount,
+			parkedAt: new Date(0),
+		},
+	}).toBytes();
+}
+
 export function registerDeliveryTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
 	it("delivers a freshly published message with deliveryCount 1", async () => {
-		const broker = await fixture.broker();
 		const topic = new Topic(uniqueTopic());
+		await fixture.deploy(topic.name, [{ name: "h" }]);
+		const broker = await fixture.broker();
 		const collector = new Collector();
 		await fixture.consume(broker, topic, "h", collector.deliver);
 
@@ -21,9 +41,94 @@ export function registerDeliveryTests<B extends Broker>(
 		expect(collector.bodies()).toEqual(["hello"]);
 	});
 
-	it("round-trips a non-UTF-8 payload without corruption", async () => {
-		const broker = await fixture.broker();
+	it("parks only through the current delivery and its enrolled destination", async () => {
 		const topic = new Topic(uniqueTopic());
+		const namespace = fixture.namespace;
+		await fixture.deploy(topic.name, [
+			{ name: "source", namespace },
+			{ name: "sibling", namespace },
+		]);
+		const broker = await fixture.broker();
+		const source = fixture.member(topic.name, "source").parking;
+		const sibling = fixture.member(topic.name, "sibling").parking;
+		const readSource = await fixture.watchDeadLetters(
+			broker,
+			topic.name,
+			"source",
+		);
+		const readSibling = await fixture.watchDeadLetters(
+			broker,
+			topic.name,
+			"sibling",
+		);
+		let old: DeliveredMessage | undefined;
+		const first = await fixture.consume(
+			broker,
+			topic,
+			"source",
+			async (msg) => {
+				old = msg;
+			},
+			{ namespace },
+		);
+		await broker.publish(topic, encode("old"));
+		await fixture.waitFor(() => old !== undefined);
+		await first.stop();
+		if (!old) throw new Error("original delivery missing");
+		const stale = old;
+		const barrier = Promise.withResolvers<void>();
+		let current: DeliveredMessage | undefined;
+		try {
+			await fixture.consume(
+				broker,
+				topic,
+				"source",
+				async (msg) => {
+					if (new TextDecoder().decode(msg.body) !== "current") {
+						await msg.ack();
+						return;
+					}
+					current = msg;
+					await barrier.promise;
+				},
+				{ namespace },
+			);
+			await broker.publish(topic, encode("current"));
+			await fixture.waitFor(() => current !== undefined);
+			if (!current) throw new Error("replacement delivery missing");
+			await expect(
+				stale.park(source, parkingFrame(stale, source)),
+			).rejects.toMatchObject({
+				name: "PublishOutcomeError",
+				outcome: "refused",
+			});
+			await expect(stale.ack()).rejects.toMatchObject({
+				name: "SettlementUnconfirmedError",
+			});
+			await expect(
+				current.park(sibling, parkingFrame(current, sibling)),
+			).rejects.toMatchObject({
+				name: "PublishOutcomeError",
+				outcome: "refused",
+			});
+			const frame = parkingFrame(current, source);
+			await current.park(source, frame);
+			await current.ack();
+			barrier.resolve();
+			await fixture.waitFor(async () => (await readSource()).length > 0);
+			await fixture.quiet();
+			expect((await readSource()).map((bytes) => Array.from(bytes))).toEqual([
+				Array.from(frame),
+			]);
+			expect(await readSibling()).toEqual([]);
+		} finally {
+			barrier.resolve();
+		}
+	});
+	it("round-trips a non-UTF-8 payload without corruption", async () => {
+		const topic = new Topic(uniqueTopic());
+		await fixture.deploy(topic.name, [{ name: "h" }]);
+		const broker = await fixture.broker();
 		const payload = new Uint8Array([0xff, 0xfe, 0x00, 0x01, 0xfd, 0x80]);
 		const collector = new Collector();
 		await fixture.consume(broker, topic, "h", collector.deliver);
@@ -35,8 +140,9 @@ export function registerDeliveryTests<B extends Broker>(
 	});
 
 	it("delivers nothing more once the running consumer is stopped", async () => {
-		const broker = await fixture.broker();
 		const topic = new Topic(uniqueTopic());
+		await fixture.deploy(topic.name, [{ name: "h" }]);
+		const broker = await fixture.broker();
 		const collector = new Collector();
 		const running = await fixture.consume(
 			broker,
@@ -57,16 +163,18 @@ export function registerDeliveryTests<B extends Broker>(
 	});
 
 	it("does not deliver events published before a startFrom:new subscription", async () => {
-		const broker = await fixture.broker();
 		const topic = new Topic(uniqueTopic());
-		await fixture.options.provision?.(topic);
-		await broker.publish(topic, encode("old"));
+		await fixture.provision(topic.name, [{ name: "h", startFrom: "new" }]);
+		const producer = await fixture.broker();
+		await producer.publish(topic, encode("old"));
+		await fixture.enroll();
 
+		const broker = await fixture.broker();
 		const collector = new Collector();
 		await fixture.consume(broker, topic, "h", collector.deliver, {
 			startFrom: "new",
 		});
-		await broker.publish(topic, encode("new"));
+		await producer.publish(topic, encode("new"));
 		await fixture.waitFor(() => collector.messages.length >= 1);
 
 		await fixture.quiet();
@@ -75,17 +183,42 @@ export function registerDeliveryTests<B extends Broker>(
 			"historical record during the quiet window",
 		).toEqual(["new"]);
 	});
+	if (fixture.options.provisionSubscription) {
+		it("retains events published after enrollment while a new subscriber is offline", async () => {
+			const topic = new Topic(uniqueTopic());
+			await fixture.provision(topic.name, [{ name: "h", startFrom: "new" }]);
+			const producer = await fixture.broker();
+			await producer.publish(topic, encode("historical"));
+			await fixture.enroll();
+			await producer.publish(topic, encode("while-offline"));
+
+			const broker = await fixture.broker();
+			const collector = new Collector();
+			await fixture.consume(broker, topic, "h", collector.deliver);
+			await producer.publish(topic, encode("after-attach"));
+			await fixture.waitFor(() => collector.bodies().includes("after-attach"));
+			await fixture.quiet();
+			expect(
+				collector.bodies().sort(),
+				"enrollment boundary moved at attach",
+			).toEqual(["after-attach", "while-offline"]);
+		});
+	}
 }
 
 export function registerStartFromTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
 	it("replays events published before a startFrom:beginning subscription", async () => {
-		const broker = await fixture.broker();
 		const topic = new Topic(uniqueTopic());
-		await fixture.options.provision?.(topic);
-		await broker.publish(topic, encode("old"));
+		await fixture.provision(topic.name, [
+			{ name: "h", startFrom: "beginning" },
+		]);
+		const producer = await fixture.broker();
+		await producer.publish(topic, encode("old"));
+		await fixture.enroll();
 
+		const broker = await fixture.broker();
 		const collector = new Collector();
 		await fixture.consume(broker, topic, "h", collector.deliver, {
 			startFrom: "beginning",
@@ -99,14 +232,34 @@ export function registerStartFromTests<B extends Broker>(
 export function registerFlumeDeliveryTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
+	if (fixture.options.provisionTopology) {
+		it("refuses a handler declared for a different generation before delivery", async () => {
+			const topic = uniqueTopic();
+			const input = { name: "worker", namespace: fixture.namespace };
+			await fixture.deploy(topic, [input]);
+			const stale = new TopologyManifest({
+				generation: uniqueTopic("old"),
+				topics: [{ name: topic, subscriptions: [input] }],
+			});
+			const handler = new RecordingHandler();
+			const flume = fixture.flume(await fixture.broker());
+			flume.on(stale.topics[0].subscriptions[0], handler);
+
+			await expect(flume.start()).rejects.toMatchObject({
+				reason: "manifest-mismatch",
+			});
+			expect(handler.events).toHaveLength(0);
+		});
+	}
 	it("processes a published event exactly once", async () => {
-		const broker = await fixture.broker();
 		const topic = uniqueTopic();
+		await fixture.deploy(topic, [
+			{ name: "consume", namespace: fixture.namespace, maxAttempts: 3 },
+		]);
+		const broker = await fixture.broker();
 		const handler = new RecordingHandler();
 		const flume = fixture.flume(broker);
-		flume.on(topic, "consume", handler, {
-			retry: new RetryPolicy({ maxAttempts: 3 }),
-		});
+		flume.on(fixture.member(topic, "consume"), handler);
 		await flume.start();
 
 		await flume.emit(topic, new JsonRecord([["hello", "world"]]));

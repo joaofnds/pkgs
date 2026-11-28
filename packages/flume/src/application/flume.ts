@@ -48,7 +48,6 @@ export class Flume {
 		);
 		this.worker = new Worker(
 			props.broker,
-			props.broker,
 			props.codec,
 			props.clock,
 			props.probe,

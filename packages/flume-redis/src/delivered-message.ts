@@ -9,6 +9,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		readonly body: Bytes,
 		readonly deliveryCount: number,
 		private readonly acker: () => Promise<void>,
+		readonly park: (destination: Topic, frame: Bytes) => Promise<void>,
 		readonly instanceId?: string,
 	) {}
 

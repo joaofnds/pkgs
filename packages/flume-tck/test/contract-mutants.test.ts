@@ -1,6 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
-import { Broker, ConsumerLifetime, PreparedConsumer } from "@joaofnds/flume";
+import {
+	Broker,
+	ConsumerLifetime,
+	type DeliveredMessage,
+	PreparedConsumer,
+	Topic,
+} from "@joaofnds/flume";
+import { LossyNetwork } from "@joaofnds/flume-test-support";
 import { brokerContractTests } from "../src";
 import { ContractFixture } from "../src/contract-fixture";
 import { MemoryBrokerNetwork, Mutation } from "./fixtures/memory-broker";
@@ -54,6 +61,11 @@ const mutations = [
 		"does not deliver events published before a startFrom:new subscription",
 		"historical record during the quiet window",
 	],
+	[
+		"enroll-at-attach",
+		"retains events published after enrollment while a new subscriber is offline",
+		"enrollment boundary moved at attach",
+	],
 ] as const;
 
 async function runContract(mutation: Mutation | "lossy", testPattern = "") {
@@ -82,6 +94,66 @@ describe(brokerContractTests, () => {
 		expect(result.status).toBe(0);
 	});
 
+	it("preserves source-bound parking in the intentionally lossy broker", async () => {
+		const result = await runContract(
+			"lossy",
+			"parks only through the current delivery",
+		);
+		expect(result.output).toMatch(/\b1 pass\b/);
+		expect(result.status).toBe(0);
+	});
+	it.each(["healthy", "lossy"] as const)(
+		"refuses an old NACK and retries a current NACK in the %s network",
+		async (mode) => {
+			const memory = new MemoryBrokerNetwork("healthy");
+			const lossy = new LossyNetwork();
+			const fixture = new ContractFixture({
+				makeBroker: async () =>
+					mode === "healthy"
+						? memory.connect()
+						: { ...lossy.broker("worker"), async close() {} },
+				closeBroker: (b) => b.close(),
+				capabilities: {
+					redelivery: true,
+					redrive: false,
+					startFromBeginning: true,
+					broadcast: false,
+				},
+			});
+			try {
+				const topic = new Topic("in-process");
+				await fixture.deploy(topic.name, [{ name: "worker" }]);
+				const b = await fixture.broker();
+				let stale: DeliveredMessage | undefined;
+				const first = await fixture.consume(b, topic, "worker", async (m) => {
+					stale = m;
+				});
+				await b.publish(topic, Uint8Array.of(1));
+				await fixture.waitFor(() => stale !== undefined);
+				await first.stop();
+				if (!stale) throw new Error("original delivery missing");
+				const attempts: number[] = [];
+				await fixture.consume(b, topic, "worker", async (m) => {
+					if (m.body[0] === 2) {
+						attempts.push(m.deliveryCount);
+						if (m.deliveryCount === 1) {
+							await m.nack();
+							return;
+						}
+					}
+					await m.ack();
+				});
+				await expect(stale.nack()).rejects.toMatchObject({
+					name: "SettlementUnconfirmedError",
+				});
+				await b.publish(topic, Uint8Array.of(2));
+				await fixture.waitFor(() => attempts.length >= 2);
+				expect(attempts).toEqual([1, 2]);
+			} finally {
+				await fixture.close();
+			}
+		},
+	);
 	it.each(mutations)(
 		"rejects the %s broker in %s",
 		async (mutation, testName, failure) => {
@@ -161,6 +233,9 @@ describe(ContractFixture, () => {
 				redrive: false,
 			},
 		});
+		await fixture.deploy("topic", [
+			{ name: "consumer", namespace: fixture.namespace },
+		]);
 		const app = fixture.flume(await fixture.broker());
 		app.on("topic", "consumer", { async handle() {} });
 		const started = app.start();

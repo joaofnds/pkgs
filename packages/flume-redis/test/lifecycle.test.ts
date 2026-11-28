@@ -16,12 +16,16 @@ import { FaultProxy } from "@joaofnds/flume-test-support";
 import { Throughput, Ticker } from "@joaofnds/throughput";
 import { BrokerAlreadyConnectedError, RedisStreamsBroker } from "../src";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
-import { BrokerHarness, REDIS_URL } from "./support/harness";
+import {
+	BrokerHarness,
+	disconnectedOptions,
+	REDIS_URL,
+} from "./support/harness";
 
-function subscription(): Subscription {
+function subscription(topic = "orders"): Subscription {
 	return new Subscription({
 		name: "process",
-		topic: new Topic(uniqueTopic()),
+		topic: new Topic(topic),
 		handler: { async handle() {} },
 		retry: new RetryPolicy({ maxAttempts: 3 }),
 		delivery: DeliveryMode.Competing,
@@ -52,6 +56,7 @@ describe("Redis connection ownership", () => {
 		if (typeof address !== "object" || !address)
 			throw new Error("TCP fixture did not bind");
 		const broker = new RedisStreamsBroker({
+			...disconnectedOptions(),
 			redis: { socket: { host: "127.0.0.1", port: address.port } },
 		});
 		const connecting = broker.connect();
@@ -71,9 +76,10 @@ describe("Redis connection ownership", () => {
 		using proxy = await FaultProxy.start(REDIS_URL);
 		const name = uniqueTopic();
 		await using harness = await BrokerHarness.start({
+			members: [{ name: "process", maxAttempts: 3 }],
 			redis: { url: proxy.url, name },
 		});
-		proxy.stallOn("XGROUP");
+		proxy.stallOn("XINFO");
 		const binding = harness.broker.prepare(subscription(), async () => {});
 		const settled = Promise.allSettled([binding]);
 		try {
@@ -92,10 +98,11 @@ describe("Redis connection ownership", () => {
 		using proxy = await FaultProxy.start(REDIS_URL);
 		const name = uniqueTopic();
 		await using harness = await BrokerHarness.start({
+			members: [{ name: "process", maxAttempts: 3 }],
 			redis: { url: proxy.url, name },
 		});
 		const stop = new AbortController();
-		proxy.stallOn("XGROUP");
+		proxy.stallOn("XINFO");
 		const opening = harness.broker.prepare(
 			subscription(),
 			async () => {},
@@ -110,7 +117,6 @@ describe("Redis connection ownership", () => {
 			await waitFor(async () => (await harness.clientIds(name)).length === 1);
 			proxy.resume();
 			const live = subscription();
-			await harness.provision(live.topic);
 			await harness.broker.publish(live.topic, Uint8Array.of(1));
 			expect(await harness.streamLength(live.topic)).toBe(1);
 		} finally {
@@ -119,7 +125,9 @@ describe("Redis connection ownership", () => {
 	});
 
 	it("prepares the group without pulling before activation", async () => {
-		await using harness = await BrokerHarness.start();
+		await using harness = await BrokerHarness.start({
+			members: [{ name: "process", maxAttempts: 3 }],
+		});
 		const sub = subscription();
 		const handled = Promise.withResolvers<void>();
 		const reader = await harness.broker.prepare(sub, async (msg) => {
@@ -141,7 +149,7 @@ describe("Redis connection ownership", () => {
 		expect(await reader.lifetime.terminal).toEqual({ status: "stopped" });
 	});
 
-	it("releases a broadcast group's resources when its throughput ticker fails to stop", async () => {
+	it("releases a broadcast group's socket but retains its entitlement when its throughput ticker fails to stop", async () => {
 		const failure = new Error("ticker stop failed");
 		const ticker: Ticker = {
 			start() {},
@@ -152,7 +160,18 @@ describe("Redis connection ownership", () => {
 		const identity = uniqueTopic();
 		let throughput = new Throughput(20, 25);
 		await using harness = await BrokerHarness.start(
-			{ instanceId: identity, redis: { url: REDIS_URL, name: identity } },
+			{
+				members: [
+					{
+						name: "process",
+						maxAttempts: 3,
+						delivery: "broadcast",
+						instanceId: identity,
+					},
+				],
+				instanceId: identity,
+				redis: { url: REDIS_URL, name: identity },
+			},
 			undefined,
 			() => throughput,
 		);
@@ -169,7 +188,7 @@ describe("Redis connection ownership", () => {
 		const [stopped] = await Promise.allSettled([reader.stop()]);
 		await waitFor(async () => (await harness.clientIds(identity)).length === 1);
 
-		expect(await harness.groupNames(sub.topic.name)).not.toContain(group);
+		expect(await harness.groupNames(sub.topic.name)).toContain(group);
 		expect(await reader.lifetime.terminal).toEqual({ status: "stopped" });
 		expect(stopped).toMatchObject({
 			status: "rejected",
@@ -180,10 +199,14 @@ describe("Redis connection ownership", () => {
 	it("reports a lost reader while the handler is held and its sibling keeps delivering", async () => {
 		const name = uniqueTopic();
 		await using harness = await BrokerHarness.start({
+			topics: ["orders", "sibling"].map((name) => ({
+				name,
+				subscriptions: [{ name: "process", maxAttempts: 3 }],
+			})),
 			redis: { url: REDIS_URL, name, socket: { reconnectStrategy: false } },
 		});
 		const sub = subscription();
-		const sibling = subscription();
+		const sibling = subscription("sibling");
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const processed = Promise.withResolvers<void>();
@@ -214,61 +237,10 @@ describe("Redis connection ownership", () => {
 		}
 	});
 
-	it("detects a lost held group while another subscription cannot write its heartbeat", async () => {
-		await using admin = await BrokerHarness.start();
-		const user = uniqueTopic();
-		const probe = new RecordingBrokerProbe();
-		const entered = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<void>();
-		await admin.maint.sendCommand([
-			"ACL",
-			"SETUSER",
-			user,
-			"on",
-			">test-only",
-			"~*",
-			"+@all",
-		]);
-		try {
-			await using harness = await BrokerHarness.start(
-				{
-					redis: { url: REDIS_URL, username: user, password: "test-only" },
-					broadcast: { heartbeatInterval: 25, heartbeatTtl: 1000 },
-				},
-				probe,
-			);
-			const active = subscription();
-			const held = await harness.broker.consume(active, async () => {
-				entered.resolve();
-				await release.promise;
-			});
-			await harness.broker.consume(
-				new Subscription({
-					...subscription(),
-					delivery: DeliveryMode.Broadcast,
-				}),
-				async (msg) => msg.ack(),
-			);
-			await harness.broker.publish(active.topic, Uint8Array.of(1));
-			await entered.promise;
-			await admin.maint.sendCommand(["ACL", "SETUSER", user, "-set"]);
-			await waitFor(() => probe.heartbeatFailures.length > 0);
-			await admin.destroyConsumerGroup(
-				active.topic.name,
-				admin.group(active.topic.name, active.name),
-			);
-			expect(await held.lifetime.terminal).toMatchObject({
-				status: "terminal",
-				reason: "missing-topology",
-			});
-		} finally {
-			release.resolve();
-			await admin.maint.sendCommand(["ACL", "DELUSER", user]);
-		}
-	});
 	it("observes missing topology even while the group has no free handler", async () => {
 		await using harness = await BrokerHarness.start({
-			broadcast: { heartbeatInterval: 25, heartbeatTtl: 1000 },
+			members: [{ name: "process", maxAttempts: 3 }],
+			healthCheckInterval: 25,
 		});
 		const sub = subscription();
 		const entered = Promise.withResolvers<void>();
@@ -298,7 +270,9 @@ describe("Redis connection ownership", () => {
 	it.each(["subscription", "connection"] as const)(
 		"reports authentication refusal when the %s reconnects",
 		async (scope) => {
-			await using admin = await BrokerHarness.start();
+			await using admin = await BrokerHarness.start({
+				members: [{ name: "process", maxAttempts: 3 }],
+			});
 			const user = uniqueTopic();
 			const name = uniqueTopic();
 			await admin.maint.sendCommand([
@@ -312,6 +286,7 @@ describe("Redis connection ownership", () => {
 			]);
 			try {
 				await using harness = await BrokerHarness.start({
+					members: [{ name: "process", maxAttempts: 3 }],
 					redis: {
 						url: REDIS_URL,
 						username: user,
@@ -350,7 +325,9 @@ describe("Redis connection ownership", () => {
 	it.each(["XREADGROUP", "XPENDING"] as const)(
 		"isolates an explicit %s permission refusal",
 		async (operation) => {
-			await using admin = await BrokerHarness.start();
+			await using admin = await BrokerHarness.start({
+				members: [{ name: "process", maxAttempts: 3 }],
+			});
 			const user = uniqueTopic();
 			const release = Promise.withResolvers<void>();
 			await admin.maint.sendCommand([
@@ -365,8 +342,9 @@ describe("Redis connection ownership", () => {
 			]);
 			try {
 				await using harness = await BrokerHarness.start({
+					members: [{ name: "process", maxAttempts: 3 }],
 					redis: { url: REDIS_URL, username: user, password: "test-only" },
-					broadcast: { heartbeatInterval: 25, heartbeatTtl: 1000 },
+					healthCheckInterval: 25,
 				});
 				const sub = subscription();
 				const handle = await harness.broker.consume(sub, () => release.promise);
@@ -389,7 +367,9 @@ describe("Redis connection ownership", () => {
 	);
 
 	it("rejects a reader's first handshake after the writer's credentials rotate", async () => {
-		await using admin = await BrokerHarness.start();
+		await using admin = await BrokerHarness.start({
+			members: [{ name: "process", maxAttempts: 3 }],
+		});
 		const user = uniqueTopic();
 		await admin.maint.sendCommand([
 			"ACL",
@@ -402,6 +382,7 @@ describe("Redis connection ownership", () => {
 		]);
 		try {
 			await using harness = await BrokerHarness.start({
+				members: [{ name: "process", maxAttempts: 3 }],
 				redis: { url: REDIS_URL, username: user, password: "before" },
 			});
 			await admin.maint.sendCommand([
@@ -426,6 +407,7 @@ describe("Redis connection ownership", () => {
 
 	it("ends a refused writer lifetime without disclosing the connection URL", async () => {
 		const broker = new RedisStreamsBroker({
+			...disconnectedOptions(),
 			redis: {
 				url: "rediss://account:fixture-secret@localhost:6379",
 				socket: { tls: false },
@@ -445,8 +427,10 @@ describe("Redis connection ownership", () => {
 		await broker.close();
 	});
 
-	it("returns a typed binding refusal when the role cannot register a group", async () => {
-		await using admin = await BrokerHarness.start();
+	it("returns a typed binding refusal when the role cannot inspect the native group", async () => {
+		await using admin = await BrokerHarness.start({
+			members: [{ name: "process", maxAttempts: 3 }],
+		});
 		const user = uniqueTopic();
 		await admin.maint.sendCommand([
 			"ACL",
@@ -456,10 +440,11 @@ describe("Redis connection ownership", () => {
 			">test-only",
 			"~*",
 			"+@all",
-			"-xgroup",
+			"-xinfo|groups",
 		]);
 		try {
 			await using harness = await BrokerHarness.start({
+				members: [{ name: "process", maxAttempts: 3 }],
 				redis: { url: REDIS_URL, username: user, password: "test-only" },
 			});
 			const [binding] = await Promise.allSettled([
@@ -482,7 +467,13 @@ describe("Redis connection ownership", () => {
 		const name = uniqueTopic();
 		const probe = new RecordingBrokerProbe();
 		await using harness = await BrokerHarness.start(
-			{ redis: { url: REDIS_URL, name, socket: { reconnectStrategy: false } } },
+			{
+				members: ["orders", "receipts"].map((name) => ({
+					name,
+					namespace: "billing",
+				})),
+				redis: { url: REDIS_URL, name, socket: { reconnectStrategy: false } },
+			},
 			probe,
 		);
 		const writer = await harness.clientIds(name);
@@ -494,7 +485,7 @@ describe("Redis connection ownership", () => {
 			probe: new FakeProbe(),
 		});
 		const release = Promise.withResolvers<void>();
-		const topic = uniqueTopic();
+		const topic = "orders";
 		function register(name: string) {
 			const entered = Promise.withResolvers<void>();
 			const health = flume.on(topic, name, {
@@ -532,6 +523,10 @@ describe("Redis connection ownership", () => {
 		const probe = new RecordingBrokerProbe();
 		await using harness = await BrokerHarness.start(
 			{
+				topics: ["orders", "sibling"].map((name) => ({
+					name,
+					subscriptions: [{ name: "process", maxAttempts: 3 }],
+				})),
 				redis: { url: REDIS_URL, name, socket: { reconnectStrategy: false } },
 			},
 			probe,
@@ -551,7 +546,7 @@ describe("Redis connection ownership", () => {
 		}
 		try {
 			const first = await hold(subscription());
-			const second = await hold(subscription());
+			const second = await hold(subscription("sibling"));
 			first.lifetime.observeTerminal(() => second.stop());
 			await harness.killClients(writer);
 			const failure = {
@@ -572,6 +567,7 @@ describe("Redis connection ownership", () => {
 it("returns the connection deadline while a revoked DNS operation still prevents reopening", async () => {
 	const pending: Array<() => void> = [];
 	const broker = new RedisStreamsBroker({
+		...disconnectedOptions(),
 		redis: {
 			socket: {
 				host: "blocked.invalid",
@@ -603,6 +599,7 @@ it("refuses a managed reader whose native strategy is invalid on its first DNS f
 	let refusing = false;
 	let starts = 0;
 	await using fixture = await BrokerHarness.start({
+		members: [{ name: "process", maxAttempts: 3 }],
 		redis: {
 			name,
 			socket: {

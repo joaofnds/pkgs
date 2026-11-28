@@ -12,9 +12,12 @@ import {
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
-import { DiscardPolicy } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
-import { consumerAddressFor, streamFor, subjectFor } from "../src/nats-address";
+import {
+	addressFor,
+	consumerAddressFor,
+	subjectFor,
+} from "../src/nats-address";
 import { socketOf } from "../src/nats-dial";
 import { NatsSession } from "../src/nats-session";
 import { NatsHarness } from "./support/nats-harness";
@@ -25,12 +28,9 @@ describe("JetStream publish admission", () => {
 	it("keeps the timed-out window charged while replies are held and drains it on recovery", async () => {
 		const generation = uniqueTopic();
 		await using harness = await NatsHarness.start("shared", { generation });
-		const stream = streamFor(generation);
 		const topic = new Topic("orders");
-		await harness.jsm.streams.add({
-			name: stream.name,
-			subjects: [`${stream.subjectPrefix}.>`],
-		});
+		const { stream } = addressFor(topic, generation);
+		await harness.provision({ topics: [topic] });
 		const proxy = await harness.proxy();
 		const broker = await harness.startBroker(
 			{ servers: proxy.url },
@@ -81,13 +81,10 @@ describe("JetStream publish admission", () => {
 
 	it("returns unknown for a stored record whose reply was lost and retains a fresh retry after purge", async () => {
 		const generation = uniqueTopic();
-		const stream = streamFor(generation);
 		const topic = new Topic("orders");
+		const { stream } = addressFor(topic, generation);
 		await using harness = await NatsHarness.start("shared", { generation });
-		await harness.jsm.streams.add({
-			name: stream.name,
-			subjects: [`${stream.subjectPrefix}.>`],
-		});
+		await harness.provision({ topics: [topic] });
 		const proxy = await harness.proxy();
 		const broker = await harness.startBroker(
 			{ servers: proxy.url },
@@ -135,21 +132,16 @@ describe("JetStream publish admission", () => {
 
 	it("reports reject-new capacity and preserves the earlier record", async () => {
 		const generation = uniqueTopic();
-		const stream = streamFor(generation);
-		await using harness = await NatsHarness.start("shared", { generation });
-		await harness.jsm.streams.add({
-			name: stream.name,
-			subjects: [`${stream.subjectPrefix}.>`],
-			max_msgs: 1,
-			discard: DiscardPolicy.New,
-		});
-		const broker = await harness.startBroker();
 		const topic = new Topic("jobs");
+		const { stream } = addressFor(topic, generation);
+		await using harness = await NatsHarness.start("shared", { generation });
+		await harness.provision({ topics: [topic], liveBytes: 1024 });
+		const broker = await harness.startBroker();
 		await broker.publish(topic, encode("original"));
 
-		await expect(broker.publish(topic, encode("excess"))).rejects.toMatchObject(
-			{ outcome: "rejected", cause: { code: 10077 } },
-		);
+		await expect(
+			broker.publish(topic, new Uint8Array(1024)),
+		).rejects.toMatchObject({ outcome: "rejected", cause: { code: 10077 } });
 
 		expect((await harness.jsm.streams.info(stream.name)).state.messages).toBe(
 			1,
@@ -165,16 +157,17 @@ describe("JetStream publish admission", () => {
 
 	it("rejects a subject that now belongs to a different stream", async () => {
 		const generation = uniqueTopic();
-		const stream = streamFor(generation);
-		await using harness = await NatsHarness.start("shared", { generation });
-		const broker = await harness.startBroker();
 		const topic = new Topic("jobs");
+		const { stream } = addressFor(topic, generation);
+		await using harness = await NatsHarness.start("shared", { generation });
+		await harness.provision({ topics: [topic] });
+		const broker = await harness.startBroker();
 		await broker.publish(topic, encode("before"));
 		await harness.jsm.streams.delete(stream.name);
 		const replacement = `${stream.name}_replacement`;
 		await harness.jsm.streams.add({
 			name: replacement,
-			subjects: [`${stream.subjectPrefix}.>`],
+			subjects: [subjectFor(topic, generation)],
 		});
 
 		await expect(broker.publish(topic, encode("after"))).rejects.toMatchObject({
@@ -189,25 +182,22 @@ describe("JetStream publish admission", () => {
 	it("allows a confirmed acknowledgement while the entire publish window is reserved", async () => {
 		const generation = uniqueTopic();
 		await using harness = await NatsHarness.start("shared", { generation });
-		const stream = streamFor(generation);
 		const topic = new Topic("orders");
+		const { stream } = addressFor(topic, generation);
 		const blocked = new Topic("delayed");
-		await harness.jsm.streams.add({
-			name: stream.name,
-			subjects: [subjectFor(topic, generation)],
-		});
-		const broker = await harness.startBroker({}, undefined, {
-			transport: {
-				publish: { maxCount: 1, timeoutMs: 1000 },
-				settlement: { maxCount: 1 },
-			},
-		});
 		const sub = new Subscription({
 			topic,
 			name: "worker",
 			delivery: DeliveryMode.Competing,
 			handler: { async handle() {} },
 			retry: new RetryPolicy({ maxAttempts: 1 }),
+		});
+		await harness.provision({ subscriptions: [sub], topics: [blocked] });
+		const broker = await harness.startBroker({}, undefined, {
+			transport: {
+				publish: { maxCount: 1, timeoutMs: 1000 },
+				settlement: { maxCount: 1 },
+			},
 		});
 		const delivery = Promise.withResolvers<DeliveredMessage>();
 		await broker.consume(sub, async (msg) => delivery.resolve(msg));
@@ -218,12 +208,17 @@ describe("JetStream publish admission", () => {
 		// This subscriber receives the second request and withholds its reply.
 		// All other messages, including the settlement confirmation, pass normally.
 		await using observer = await connect({ servers: "localhost:4223" });
+		await broker.publish(blocked, encode("preflight"));
+		await harness.jsm.streams.delete(
+			addressFor(blocked, generation).stream.name,
+		);
 		const offered = Promise.withResolvers<void>();
 		observer.subscribe(subjectFor(blocked, generation), {
 			max: 1,
 			callback: () => offered.resolve(),
 		});
 		await observer.flush();
+
 		const pending = broker
 			.publish(blocked, encode("full"))
 			.catch((error: unknown) => error);
@@ -243,13 +238,18 @@ describe("JetStream publish admission", () => {
 	});
 	it("settles a sustained backlog with all sixteen handler and settlement slots in use", async () => {
 		const generation = uniqueTopic();
-		const stream = streamFor(generation),
-			topic = new Topic("orders");
+		const topic = new Topic("orders");
+		const { stream } = addressFor(topic, generation);
 		await using harness = await NatsHarness.start("shared", { generation });
-		await harness.jsm.streams.add({
-			name: stream.name,
-			subjects: [`${stream.subjectPrefix}.>`],
+		const sub = new Subscription({
+			topic,
+			name: "workers",
+			startFrom: "beginning",
+			delivery: DeliveryMode.Competing,
+			retry: new RetryPolicy({ maxAttempts: 2 }),
+			handler: { async handle() {} },
 		});
+		await harness.provision({ subscriptions: [sub] });
 		const subject = subjectFor(topic, generation);
 		for (let batch = 0; batch < 8; batch++)
 			await Promise.all(
@@ -265,14 +265,6 @@ describe("JetStream publish admission", () => {
 		let active = 0;
 		let peak = 0;
 		const full = Promise.withResolvers<void>();
-		const sub = new Subscription({
-			topic,
-			name: "workers",
-			startFrom: "beginning",
-			delivery: DeliveryMode.Competing,
-			retry: new RetryPolicy({ maxAttempts: 2 }),
-			handler: { async handle() {} },
-		});
 		await broker.consume(sub, async (message) => {
 			active++;
 			peak = Math.max(active, peak);
@@ -308,10 +300,11 @@ describe("JetStream publish admission", () => {
 it("reports an actual positive reply processed after its absolute deadline as unknown", async () => {
 	const generation = uniqueTopic();
 	await using harness = await NatsHarness.start("shared", { generation });
+	const topic = new Topic("orders");
+	await harness.provision({ topics: [topic] });
 	const broker = await harness.startBroker({}, undefined, {
 		transport: { publish: { timeoutMs: 100 } },
 	});
-	const topic = new Topic("orders");
 	await broker.publish(topic, encode("warmup"));
 	const session = Reflect.get(broker, "connection") as NatsSession;
 	const socket = socketOf(session.nc);
@@ -333,8 +326,11 @@ it("reports an actual positive reply processed after its absolute deadline as un
 		});
 		expect(delayed).toBe(true);
 		expect(
-			(await harness.jsm.streams.info(streamFor(generation).name)).state
-				.messages,
+			(
+				await harness.jsm.streams.info(
+					addressFor(topic, generation).stream.name,
+				)
+			).state.messages,
 		).toBe(2);
 	} finally {
 		socket.off("data", hold);

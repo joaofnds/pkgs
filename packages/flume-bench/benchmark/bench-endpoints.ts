@@ -11,13 +11,27 @@ assert.ok(
 assert.match(redis, /^127\.0\.0\.1:\d+$/);
 assert.match(nats, /^127\.0\.0\.1:\d+$/);
 
-const address = new URL(`redis://${redis}`);
-address.password = password;
+const runtime = process.env.FLUME_BENCH_RUNTIME_PASSWORD;
+const bull = process.env.FLUME_BENCH_BULL_PASSWORD;
+assert.ok(runtime && bull);
+const admin = new URL(`redis://${redis}`);
+admin.password = password;
+export const redisAdminUrl = admin.href;
+const address = new URL(admin.href);
+address.username = "runtime";
+address.password = runtime;
 export const redisUrl = address.href;
 export const redisConnection = {
 	host: address.hostname,
 	port: Number(address.port),
-	password,
+	username: "bull",
+	password: bull,
 };
 export const natsUrl = `nats://${nats}`;
-export const natsToken = password;
+export const natsAdmin = { servers: natsUrl, user: "admin", pass: password };
+export const natsRuntime = {
+	servers: natsUrl,
+	user: "runtime",
+	pass: runtime,
+	inboxPrefix: "_INBOX.BENCH",
+};

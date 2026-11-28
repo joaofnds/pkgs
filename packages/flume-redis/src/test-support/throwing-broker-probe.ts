@@ -19,13 +19,7 @@ export class ThrowingBrokerProbe implements BrokerProbe {
 	reclaimFailed(): void {
 		throw new Error("broker probe boom");
 	}
-	reaped(): void {
-		throw new Error("broker probe boom");
-	}
-	reapFailed(): void {
-		throw new Error("broker probe boom");
-	}
-	heartbeatFailed(): void {
+	healthCheckFailed(): void {
 		throw new Error("broker probe boom");
 	}
 	redrove(): void {

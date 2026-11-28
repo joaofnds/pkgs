@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { createClient } from "redis";
 import { LocalBrokerLab } from "../qualification/local-broker-lab";
 
 async function run(command: string[]) {
 	assert.ok(command.length, "A benchmark command is required");
 	const lab = await LocalBrokerLab.local();
+	const runtimePassword = `bench-${randomUUID()}`;
+	const bullPassword = randomUUID();
+	process.env.FLUME_BENCH_RUNTIME_PASSWORD = runtimePassword;
 	const compose = (...args: string[]) =>
 		lab.docker("compose", "-p", lab.project, "-f", "compose.yaml", ...args);
 	console.log("Disposable benchmark project", lab.project);
@@ -25,6 +30,44 @@ async function run(command: string[]) {
 		]);
 		for (const address of [redis, nats])
 			assert.match(address, /^127\.0\.0\.1:\d+$/);
+		const admin = createClient({
+			url: `redis://${redis}`,
+			password: lab.password,
+			RESP: 2,
+			socket: {
+				connectTimeout: 1000,
+				reconnectStrategy: (attempt) => (attempt < 10 ? 100 : false),
+			},
+		});
+		try {
+			await admin.connect();
+			await admin.sendCommand([
+				"ACL",
+				"SETUSER",
+				"bull",
+				"reset",
+				"on",
+				`>${bullPassword}`,
+				"~bull:bench.bullmq:*",
+				"&bull:bench.bullmq:*",
+				"+@read",
+				"+@write",
+				"+@connection",
+				"+@scripting",
+				"+@transaction",
+				"+@pubsub",
+				"-@admin",
+				"-@dangerous",
+				"+info",
+				"+client|setname",
+				"+client|setinfo",
+				"+eval",
+				"+evalsha",
+				"+script|load",
+			]);
+		} finally {
+			if (admin.isOpen) await admin.close();
+		}
 		if (interrupted) throw new Error("Benchmark interrupted");
 		child = spawn(command[0], command.slice(1), {
 			stdio: "inherit",
@@ -35,6 +78,7 @@ async function run(command: string[]) {
 				COMPOSE_PROJECT_NAME: lab.project,
 				COMPOSE_FILE: "compose.yaml",
 				FLUME_LAB_PASSWORD: lab.password,
+				FLUME_BENCH_BULL_PASSWORD: bullPassword,
 				FLUME_BENCH_REDIS: redis,
 				FLUME_BENCH_NATS: nats,
 			},

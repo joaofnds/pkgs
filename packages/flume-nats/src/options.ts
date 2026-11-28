@@ -11,10 +11,15 @@ import { IDLE_HEARTBEAT_MS } from "./consume-options";
 import { InvalidConcurrencyError } from "./invalid-concurrency-error";
 import { nativeReconnect } from "./native-reconnect";
 
+import { NatsBroadcastGrant } from "./nats-broadcast-grant";
+import { NatsTopology } from "./nats-topology";
+
 export interface NatsBrokerOptions {
+	readonly topology?: NatsTopology;
+	readonly broadcastGrants?: readonly NatsBroadcastGrant[];
 	readonly nats: NodeConnectionOptions;
 	readonly generation?: string;
-	// identity of a broadcast group per instance (defaults to a fresh UUID).
+	// Optional constraint on the stable broadcast identity declared by the member.
 	readonly instanceId?: string;
 	// max handler invocations in flight per consumer; 1 = serial.
 	readonly concurrency?: number;
@@ -31,7 +36,7 @@ export interface NatsBrokerOptions {
 export interface ResolvedNatsOptions {
 	readonly nats: NodeConnectionOptions;
 	readonly generation: string;
-	readonly instanceId: string;
+	readonly instanceId?: string;
 	readonly concurrency: number;
 	readonly ackWait: number;
 	readonly idleHeartbeat: number;
@@ -58,10 +63,19 @@ export function resolveOptions(
 		);
 	}
 
-	const generation = options.generation ?? DEFAULT_TOPOLOGY_GENERATION;
-	const instanceId = options.instanceId ?? crypto.randomUUID();
+	const generation =
+		options.generation ??
+		options.topology?.manifest.generation ??
+		DEFAULT_TOPOLOGY_GENERATION;
+	if (options.topology && options.topology.manifest.generation !== generation)
+		throw new InvalidFlumeConfigurationError(
+			"nats.generation",
+			"the registered manifest generation",
+		);
+	const instanceId = options.instanceId;
 	validateAddressPart(generation, "nats.generation");
-	validateAddressPart(instanceId, "nats.instanceId");
+	if (instanceId !== undefined)
+		validateAddressPart(instanceId, "nats.instanceId");
 
 	const concurrency = options.concurrency ?? 10;
 	if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
@@ -79,7 +93,13 @@ export function resolveOptions(
 			"an integer from 500 through 30000 ms",
 		);
 	}
-	const ackWait = options.ackWait ?? 5000;
+	const ackWait =
+		options.ackWait ?? options.topology?.profile.ackWaitMs ?? 30000;
+	if (options.topology && options.topology.profile.ackWaitMs !== ackWait)
+		throw new InvalidFlumeConfigurationError(
+			"nats.ackWait",
+			"the registered topology lease",
+		);
 	if (
 		!Number.isSafeInteger(ackWait) ||
 		ackWait < 1 ||

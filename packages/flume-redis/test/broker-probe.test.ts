@@ -92,7 +92,10 @@ describe("BrokerProbe wiring", () => {
 	async function start(
 		overrides: Parameters<typeof BrokerHarness.start>[0] = {},
 	): Promise<BrokerHarness> {
-		return BrokerHarness.start(overrides, probe);
+		return BrokerHarness.start(
+			{ members: [{ name: "h", maxAttempts: 3 }], ...overrides },
+			probe,
+		);
 	}
 
 	it("reports connected once the broker connects", async () => {
@@ -109,7 +112,7 @@ describe("BrokerProbe wiring", () => {
 				throughputThreshold: 1_000_000,
 			},
 		});
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		deliveries.mode = "nack";
 		await harness.broker.consume(subscription(topic, "h"), deliveries.deliver);
@@ -128,7 +131,7 @@ describe("BrokerProbe wiring", () => {
 
 	it("reports no reclaim for a consumer with nothing pending", async () => {
 		await using harness = await start();
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		await harness.broker.consume(subscription(topic, "h"), deliveries.deliver);
 
@@ -154,12 +157,15 @@ describe("BrokerProbe wiring", () => {
 		]);
 		try {
 			await using broker = await BrokerHarness.start(
-				{ redis: { url: REDIS_URL, username: user, password: "pw" } },
+				{
+					members: [{ name: "h", maxAttempts: 3 }],
+					redis: { url: REDIS_URL, username: user, password: "pw" },
+				},
 				probe,
 			);
 			const deliveries = new Deliveries();
 			const handle = await broker.broker.consume(
-				subscription(uniqueTopic(), "h"),
+				subscription("orders", "h"),
 				deliveries.deliver,
 			);
 			expect(await handle.lifetime.terminal).toMatchObject({
@@ -178,11 +184,15 @@ describe("BrokerProbe wiring", () => {
 		const timeline = new StallTimeline();
 		const name = uniqueTopic();
 		await using harness = await BrokerHarness.start(
-			{ redis: { url: REDIS_URL, name }, readTimeout: 2000 },
+			{
+				members: [{ name: "h", maxAttempts: 3 }],
+				redis: { url: REDIS_URL, name },
+				readTimeout: 2000,
+			},
 			timeline,
 		);
 		const handle = await harness.broker.consume(
-			subscription(uniqueTopic(), "h"),
+			subscription("orders", "h"),
 			new Deliveries().deliver,
 		);
 
@@ -202,10 +212,14 @@ describe("BrokerProbe wiring", () => {
 		const timeline = new StallTimeline();
 		const name = uniqueTopic();
 		await using harness = await BrokerHarness.start(
-			{ redis: { url: REDIS_URL, name }, readTimeout: 2000 },
+			{
+				members: [{ name: "h", maxAttempts: 3 }],
+				redis: { url: REDIS_URL, name },
+				readTimeout: 2000,
+			},
 			timeline,
 		);
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		const handle = await harness.broker.consume(
 			subscription(topic, "h"),
@@ -227,7 +241,7 @@ describe("BrokerProbe wiring", () => {
 
 	it("reports neither a reclaim failure nor a stop for a consumer that was stopped", async () => {
 		await using harness = await start();
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const running = await harness.broker.consume(
 			subscription(topic, "h"),
 			new Deliveries().deliver,
@@ -248,7 +262,7 @@ describe("BrokerProbe wiring", () => {
 				socket: { reconnectStrategy: false },
 			},
 		});
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		await harness.broker.consume(subscription(topic, "h"), deliveries.deliver);
 
@@ -271,7 +285,7 @@ describe("BrokerProbe wiring", () => {
 	it("reports no stop for a consumer the broker closed", async () => {
 		const harness = await start();
 		await harness.broker.consume(
-			subscription(uniqueTopic(), "h"),
+			subscription("orders", "h"),
 			new Deliveries().deliver,
 		);
 
@@ -307,7 +321,7 @@ describe("BrokerProbe wiring", () => {
 
 		expect(probe.disconnectedCount).toBe(0);
 		await expect(
-			harness.broker.publish(new Topic(uniqueTopic()), encode("after")),
+			harness.broker.publish(new Topic("orders"), encode("after")),
 		).rejects.toMatchObject({
 			outcome: "refused",
 			cause: expect.any(BrokerClosedError),
@@ -325,7 +339,7 @@ describe("BrokerProbe wiring", () => {
 			readTimeout,
 		});
 		await harness.broker.consume(
-			subscription(uniqueTopic(), "h"),
+			subscription("orders", "h"),
 			new Deliveries().deliver,
 		);
 
@@ -343,7 +357,7 @@ describe("BrokerProbe wiring", () => {
 			redis: { url: REDIS_URL, socket: { socketTimeout } },
 			readTimeout,
 		});
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		const handlerDelays = [2.5 * socketTimeout];
 		await harness.broker.consume(subscription(topic, "h"), async (msg) => {
@@ -368,7 +382,7 @@ describe("BrokerProbe wiring", () => {
 		await using harness = await start({
 			redis: { url: REDIS_URL, name: "flume-victim" },
 		});
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		await harness.broker.consume(subscription(topic, "h"), deliveries.deliver);
 		await harness.broker.publish(new Topic(topic), encode("before"));
@@ -388,49 +402,10 @@ describe("BrokerProbe wiring", () => {
 		});
 	});
 
-	it("reports the groups destroyed by the reaper", async () => {
-		await using harness = await start({
-			broadcast: { heartbeatInterval: 25, heartbeatTtl: 100 },
-			reaper: { interval: 40, trim: false },
-		});
-		const topic = uniqueTopic();
-		await harness.broker.consume(
-			subscription(topic, "cache", { delivery: DeliveryMode.Broadcast }),
-			new Deliveries().deliver,
-		);
-		await harness.seedOrphanBroadcastGroup(
-			topic,
-			harness.group(topic, "cache", { instanceId: "dead-inst" }),
-		);
-
-		await waitFor(() => probe.reapedCalls.length > 0, {
-			message: "the probe should observe the reaper destroying the orphan",
-		});
-		expect(probe.reapedCalls[0].groupsDestroyed).toBeGreaterThanOrEqual(1);
-		expect(probe.reapedCalls[0].streamsTrimmed).toBe(0);
-	});
-
-	it("reports a reaper failure instead of dropping it", async () => {
-		await using harness = await start({
-			reaper: { interval: 40, trim: false },
-		});
-		const topic = uniqueTopic();
-		await harness.broker.consume(
-			subscription(topic, "h"),
-			new Deliveries().deliver,
-		);
-
-		await harness.corruptBroadcastRegistry(topic);
-
-		await waitFor(() => probe.reapFailures.length > 0, {
-			message:
-				"a reaper hitting a corrupt registry key should surface via the probe",
-		});
-	});
-
 	it("keeps delivering messages when the broker probe throws", async () => {
 		await using hostile = await BrokerHarness.start(
 			{
+				members: [{ name: "h", maxAttempts: 3 }],
 				reclaim: {
 					interval: 50,
 					minIdleTime: 50,
@@ -439,7 +414,7 @@ describe("BrokerProbe wiring", () => {
 			},
 			new ThrowingBrokerProbe(),
 		);
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		await hostile.broker.consume(subscription(topic, "h"), deliveries.deliver);
 
@@ -452,7 +427,7 @@ describe("BrokerProbe wiring", () => {
 
 	it("stops a consumer's read loop without busy-spinning when its group is destroyed", async () => {
 		await using harness = await start();
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const group = harness.group(topic, "h");
 		await harness.broker.consume(
 			subscription(topic, "h"),
@@ -477,8 +452,10 @@ describe("BrokerProbe wiring", () => {
 	});
 
 	it("reports the result of a dead-letter redrive", async () => {
-		await using harness = await start();
-		const topic = uniqueTopic();
+		await using harness = await start({
+			members: [{ name: "flaky", namespace: NAMESPACE, maxAttempts: 1 }],
+		});
+		const topic = "orders";
 		const handler = new RecordingHandler();
 		handler.shouldFail = true;
 		const flume = new Flume({
@@ -498,7 +475,6 @@ describe("BrokerProbe wiring", () => {
 			subscription: "flaky",
 			delivery: DeliveryMode.Competing,
 		});
-		await harness.provision(parking);
 		await flume.emit(topic, new JsonRecord([["n", 1]]));
 		await waitFor(async () => (await harness.streamLength(parking)) > 0);
 

@@ -13,8 +13,10 @@ import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/nats-core";
 import { connect } from "@nats-io/transport-node";
 import { NatsStreamsBroker } from "../src/index";
-import { competingAddress, LIVE_STREAM } from "../src/test-support/addresses";
+import { addressFor } from "../src/nats-address";
+import { competingAddress } from "../src/test-support/addresses";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { RegisteredFixture } from "./support/registered-topology";
 
 const NATS_URL = "nats://localhost:4223";
 // the payload JetStream's client publishes for an ack
@@ -35,15 +37,6 @@ describe("NatsDeliveredMessage", () => {
 		admin = await connect({ servers: NATS_URL });
 		jsm = await jetstreamManager(admin);
 		probe = new RecordingBrokerProbe();
-		broker = new NatsStreamsBroker(
-			{
-				nats: { servers: proxy.url },
-				ackWait: ACK_WAIT_MS,
-				transport: { settlement: { timeoutMs: 300 } },
-			},
-			probe,
-		);
-		await broker.connect();
 		sub = new Subscription({
 			topic: new Topic(uniqueTopic()),
 			name: "stalled-ack",
@@ -51,6 +44,21 @@ describe("NatsDeliveredMessage", () => {
 			retry: new RetryPolicy({ maxAttempts: 3 }),
 			delivery: DeliveryMode.Competing,
 		});
+		const topology = await RegisteredFixture.provision(jsm, {
+			subscriptions: [sub],
+			ackWaitMs: ACK_WAIT_MS,
+		});
+		broker = new NatsStreamsBroker(
+			{
+				nats: { servers: proxy.url },
+				topology,
+				ackWait: ACK_WAIT_MS,
+				concurrency: 1,
+				transport: { settlement: { timeoutMs: 300 } },
+			},
+			probe,
+		);
+		await broker.connect();
 	}, 30_000);
 
 	afterEach(async () => {
@@ -59,7 +67,9 @@ describe("NatsDeliveredMessage", () => {
 			await broker.close();
 		} finally {
 			try {
-				await jsm.consumers.delete(LIVE_STREAM.name, durable()).catch(() => {});
+				await jsm.consumers
+					.delete(competingAddress(sub).stream.name, durable())
+					.catch(() => {});
 				await admin.close();
 			} finally {
 				proxy.close();
@@ -71,7 +81,10 @@ describe("NatsDeliveredMessage", () => {
 	const durable = (): string => competingAddress(sub).durable;
 
 	async function ackPending(): Promise<number> {
-		const info = await jsm.consumers.info(LIVE_STREAM.name, durable());
+		const info = await jsm.consumers.info(
+			competingAddress(sub).stream.name,
+			durable(),
+		);
 		return info.num_ack_pending;
 	}
 
@@ -117,8 +130,79 @@ describe("NatsDeliveredMessage", () => {
 		);
 		expect(await ackPending()).toBe(1);
 		expect(
-			(await jsm.consumers.info(LIVE_STREAM.name, durable())).num_redelivered,
+			(await jsm.consumers.info(competingAddress(sub).stream.name, durable()))
+				.num_redelivered,
 		).toBe(0);
+	});
+
+	it("rechecks a held parking write after its consumer stops", async () => {
+		const received = Promise.withResolvers<DeliveredMessage>();
+		const handle = await broker.consume(sub, async (msg) =>
+			received.resolve(msg),
+		);
+		await broker.publish(sub.topic, Uint8Array.of(1));
+		const message = await received.promise;
+		const parking = sub.parkingTopic();
+		const stream = addressFor(parking).stream.name;
+		await expect(
+			message.park(sub.topic, Uint8Array.of(2)),
+		).rejects.toMatchObject({ outcome: "refused" });
+
+		const inspected = proxy.stallOn(`$JS.API.STREAM.INFO.${stream}`);
+		const attempt = message.park(parking, Uint8Array.of(3));
+		await inspected;
+		const stopped = handle.stop();
+		proxy.resume();
+		await expect(attempt).rejects.toMatchObject({ outcome: "refused" });
+		await stopped;
+		expect((await jsm.streams.info(stream)).state.messages).toBe(0);
+		expect(await ackPending()).toBe(1);
+		await broker.publish(parking, Uint8Array.of(4));
+		expect((await jsm.streams.getMessage(stream, { seq: 1 }))?.data).toEqual(
+			Uint8Array.of(4),
+		);
+	});
+
+	it("parks only on the socket that received a buffered delivery", async () => {
+		const first = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const buffered = Promise.withResolvers<DeliveredMessage>();
+		const fresh = Promise.withResolvers<DeliveredMessage>();
+		const parking = sub.parkingTopic();
+		const stream = addressFor(parking).stream.name;
+		await broker.consume(sub, async (msg) => {
+			if (msg.id === "1") {
+				first.resolve();
+				await release.promise;
+			} else if (msg.id === "2") buffered.resolve(msg);
+			else fresh.resolve(msg);
+		});
+		try {
+			await broker.publish(sub.topic, Uint8Array.of(1));
+			await first.promise;
+			await broker.publish(sub.topic, Uint8Array.of(2));
+			await waitFor(async () => (await ackPending()) === 2);
+			// The independent server has issued both deliveries. A confirmed publish on
+			// the same socket passes its second MSG while the first slot is held.
+			await broker.publish(parking, Uint8Array.of(0));
+			proxy.sever();
+			await waitFor(() => probe.reconnectedCount > 0);
+			release.resolve();
+			const old = await buffered.promise;
+			await expect(old.park(parking, Uint8Array.of(2))).rejects.toMatchObject({
+				outcome: "refused",
+			});
+			expect((await jsm.streams.info(stream)).state.messages).toBe(1);
+			await broker.publish(sub.topic, Uint8Array.of(3));
+			const current = await fresh.promise;
+			await current.park(parking, Uint8Array.of(3));
+			expect((await jsm.streams.getMessage(stream, { seq: 2 }))?.data).toEqual(
+				Uint8Array.of(3),
+			);
+			await current.ack();
+		} finally {
+			release.resolve();
+		}
 	});
 
 	describe("when the connection is stalled", () => {

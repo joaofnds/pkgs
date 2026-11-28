@@ -6,7 +6,6 @@ import {
 import { BrokerProbe } from "./broker-probe";
 import { ConsumerStall } from "./consumer-stall";
 import { ConsumerStop } from "./consumer-stop";
-import { ReapResult } from "./reap-result";
 import { RedriveResult } from "./redrive-result";
 
 export class LoggingBrokerProbe implements BrokerProbe {
@@ -42,21 +41,8 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		});
 	}
 
-	reaped(result: ReapResult): void | PromiseLike<void> {
-		return this.logger.info("flume.broker.reaped", {
-			groupsDestroyed: result.groupsDestroyed,
-			streamsTrimmed: result.streamsTrimmed,
-		});
-	}
-
-	reapFailed(error: FailureObservation): void | PromiseLike<void> {
-		return this.logger.warn("flume.broker.reap_failed", {
-			error: error.message,
-		});
-	}
-
-	heartbeatFailed(error: FailureObservation): void | PromiseLike<void> {
-		return this.logger.warn("flume.broker.heartbeat_failed", {
+	healthCheckFailed(error: FailureObservation): void | PromiseLike<void> {
+		return this.logger.warn("flume.broker.health_check_failed", {
 			error: error.message,
 		});
 	}

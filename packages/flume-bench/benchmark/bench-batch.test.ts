@@ -12,6 +12,9 @@ test("duplicate and late confirmations cannot stand in for an original submissio
 			id: "broker-local-id",
 			deliveryCount: 1,
 			body: Buffer.from(JSON.stringify(payload)),
+			async park() {
+				assert.fail("unexpected parking");
+			},
 			async ack() {
 				processed.push(payload);
 			},

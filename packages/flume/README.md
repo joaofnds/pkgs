@@ -62,6 +62,7 @@ bun add @joaofnds/flume-nats @nats-io/transport-node@3.4.0 @nats-io/jetstream@3.
 
 | Import | Contents |
 | --- | --- |
+| `@joaofnds/flume/operator` | Persistent deployment journal, broadcast grant issuance and generation cutover |
 | `@joaofnds/flume` | core — `Flume`, `Dispatcher`, `Worker`, domain types, `JsonCodec`, `SystemClock`, `LoggingProbe` |
 | `@joaofnds/flume/testing` | `FakeBroker`, `FakeClock`, `FakeProbe`, `RecordingHandler` for unit tests with no broker |
 | [`@joaofnds/flume-redis`](../flume-redis) | `RedisStreamsBroker` and its options/errors — a separate package |
@@ -74,11 +75,61 @@ contract suite, and [`@joaofnds/flume-bench`](../flume-bench) compares them head
 
 ## Quick start
 
+Declare the workload once in a module shared by the operator and the application.
+
+```ts
+import { Topic, TopologyManifest } from "@joaofnds/flume";
+
+export const manifest = new TopologyManifest({
+  generation: "blue",
+  topics: [{
+    name: "order.placed",
+    subscriptions: [{ namespace: "billing", name: "charge-card" }],
+  }],
+});
+export const charge = manifest.member(new Topic("order.placed"), {
+  namespace: "billing",
+  name: "charge-card",
+});
+```
+
+Run provisioning in a separate operator process. Create the deployment journal
+once with `DeploymentJournal.create(directory, "billing")`. Keep its private
+directory on persistent storage and reopen it on subsequent runs. The example
+uses an application-owned configuration store to transfer the confirmed receipt
+to the worker.
+
+```ts
+import { DeploymentJournal } from "@joaofnds/flume/operator";
+import { RedisTopologyOperator } from "@joaofnds/flume-redis/operator";
+import { createClient } from "redis";
+import { manifest } from "./billing-topology";
+
+const journal = DeploymentJournal.open(directory, "billing");
+const admin = createClient({ url: process.env.REDIS_ADMIN_URL, RESP: 2 });
+await admin.connect();
+try {
+  const registration = await new RedisTopologyOperator(journal, admin, manifest).provision();
+  await saveDeploymentConfiguration({ registration });
+} finally {
+  await admin.close();
+}
+```
+
+Give each application process the saved receipt and restricted runtime
+credentials for its declared routes.
+
 ```ts
 import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe } from "@joaofnds/flume";
 import { RedisStreamsBroker } from "@joaofnds/flume-redis";
+import { manifest, charge } from "./billing-topology";
 
-const broker = new RedisStreamsBroker({ redis: { url: "redis://localhost:6379" } });
+const { registration } = await loadDeploymentConfiguration();
+const broker = new RedisStreamsBroker({
+  manifest,
+  registration,
+  redis: { url: process.env.REDIS_RUNTIME_URL },
+});
 await broker.connect();
 
 const flume = new Flume({
@@ -89,7 +140,7 @@ const flume = new Flume({
   probe: new LoggingProbe(),
 });
 
-flume.on("order.placed", "charge-card", {
+flume.on(charge, {
   async handle(event) {
     await chargeCard(event.payload);
   },
@@ -115,12 +166,12 @@ Each worker can start once. A successful start commits all subscription bindings
 `flume.on()` and `worker.register()` return a subscription observation. Read `state.status` for its current condition or await `terminal` for its final outcome. A subscription can be registered, starting, running, stalled, draining, stopped, or terminal. Call `flume.status()` or `worker.status()` for a snapshot of the broker and every registered subscription. A stall can recover on the existing connection. An isolated terminal subscription leaves healthy siblings running.
 
 ```ts
-const receipts = flume.on("order.placed", "send-receipt", sendReceipt);
+const chargeHealth = flume.on(charge, chargeHandler);
 await flume.start();
 
-const outcome = await receipts.terminal;
+const outcome = await chargeHealth.terminal;
 if (outcome.status === "terminal") {
-  console.error("Receipt subscription ended", outcome.scope, outcome.reason, outcome.cause);
+  console.error("Charge subscription ended", outcome.scope, outcome.reason, outcome.cause);
 }
 ```
 
@@ -148,6 +199,46 @@ class ChargeCard implements EventHandler<{ orderId: string; cents: number }> {
 with its own consumer group and cursor. A failing handler retries without blocking its
 siblings on the same topic. Names are scoped by the `Flume` namespace, so the same
 handler name in two services never collides.
+
+### Declaring a generation
+
+Share a handler-free `TopologyManifest` between deployment code and the
+application. Each live topic and its members’ parking destinations belong to
+one partition. A storage limit for parking applies across that partition,
+including all broadcast instances.
+
+```ts
+import { Topic, TopologyManifest } from "@joaofnds/flume";
+
+const topology = new TopologyManifest({
+  generation: "blue",
+  topics: [{
+    name: "orders",
+    subscriptions: [{ namespace: "billing", name: "charge", startFrom: "new" }],
+  }],
+});
+
+const charge = topology.member(new Topic("orders"), { namespace: "billing", name: "charge" });
+app.on(charge, chargeHandler); // app has namespace "billing"
+await app.start();
+```
+
+A competing membership defaults to `startFrom: "new"` and five attempts.
+A broadcast row requires a stable `instanceId`. Each named namespace must
+match the application using its declaration. An omitted namespace denotes an
+unscoped membership. An empty subscription list declares a producer-only route.
+The manifest accepts 1–64 live topics, up to 256 memberships across the
+generation, and 1–20 attempts per membership. Live topic names follow the same
+wildcard and reserved-routing restrictions as `emit`. JavaScript enumerates the
+own keys of each plain declaration object during validation, so apply an input
+size limit before parsing externally supplied declarations. Identifiers accept up to 128 UTF-8
+bytes. A backend may impose a shorter limit on the complete physical address.
+
+`topology.revision` is canonical declaration text. Reordering topics or
+members, or spelling out their defaults, preserves that revision. First
+enrollment records the start position at the broker. Constructing a manifest
+performs no I/O. Backend-specific provisioning, permissions and activation
+belong to the deployment owner.
 
 **Publishing and retrying.** An ordinary `emit(topic, payload)` creates an event
 ID. If the producer may retry the same event after a failed publish response,
@@ -182,20 +273,46 @@ flume.on("order.placed", "charge-card", handler, {
 });
 ```
 
-**Delivery mode.** `Competing` (default) load-balances a subscription across instances —
-one of them handles each event. `Broadcast` gives every instance its own group, so all
-of them see every event.
+**Delivery mode.** `Competing` shares one subscription across workers.
+`Broadcast` gives each enrolled instance its own position. Use the stable
+instance name from the manifest when binding the handler. The deployment
+operator supplies the adapter with the grant and runtime credentials for
+that incarnation.
 
 ```ts
-import { DeliveryMode } from "@joaofnds/flume";
-
-flume.on("config.changed", "reload-cache", handler, {
-  delivery: DeliveryMode.Broadcast,
+const cache = manifest.member(new Topic("config.changed"), {
+  namespace: "billing", name: "reload-cache", delivery: "broadcast", instanceId: "east",
 });
+flume.on(cache, handler);
 ```
 
-**Start position.** `startFrom: "new"` (default) reads only events dispatched after the
-subscription is created; `"beginning"` replays the whole stream.
+**Start position.** `startFrom: "new"` (default) starts after the broker frontier
+recorded at first enrollment. `"beginning"` includes history retained at that
+frontier. A worker reopening an enrolled subscription resumes its position.
+
+### Recovering a deployment operation
+
+Keep the journal on a private, local filesystem shared by the deployment's
+operator processes. `GenerationCutover` uses an independent infrastructure
+record of the active generation. Each recovery attempt atomically replaces
+the previous reservation token before it can change ingress. A late commit
+with a superseded token must fail. Opening a replacement generation requires
+evidence covering pending, unread and uncertain work. The operator closes
+ingress again before checking coverage, including after a journal restore.
+
+Read-only coverage checks share a 30-second budget per cutover attempt.
+Override it with `{ evidenceTimeoutMs }` in the third constructor argument.
+Implementations of `GenerationDomain.reconcile` use its `readEvidence`
+argument for host queries and a native deadline for each idempotent write.
+Remote evidence services need their own query deadline if a controller exits.
+
+If an interrupted trim or purge permanently loses its settlement evidence,
+inspect `journal.status().pending`. The deployment owner can call
+`journal.retirePendingRetention(operationId, fence)` with a controller that
+revokes the submitting credential, retires outstanding operations, and
+verifies the original resource identities at every eligible endpoint.
+Recovery keeps the exact cutoff and records the original outcome as
+`unknown`. Any further deletion needs fresh evidence.
 
 ## Configuration
 
@@ -231,8 +348,8 @@ Pluggable seams, all injected into `Flume`:
   structured JSON line per event. Supply a `ProbeLogger` to send those records
   to your logging system. `FakeProbe` records callbacks in tests.
 
-Broker-specific options (Redis connection, reclaim, broadcast, reaper, dead-letter
-redrive) are documented in [`@joaofnds/flume-redis`](../flume-redis).
+The Redis adapter documents connection settings, reclaim, broadcast membership,
+operator-controlled retention and dead-letter redrive. [Redis adapter guide](../flume-redis)
 
 The v2 binary envelope and generation-scoped broker addresses are a clean
 cutover. Use a fresh generation for this wire format.

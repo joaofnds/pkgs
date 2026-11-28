@@ -5,7 +5,6 @@ import {
 	DeliveredMessage,
 	Envelope,
 	JsonRecord,
-	RetryPolicy,
 	Topic,
 } from "@joaofnds/flume";
 import { RecordingHandler } from "@joaofnds/flume/testing";
@@ -35,8 +34,9 @@ export function registerRedeliveryTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
 	it("redelivers a nacked message with an incremented delivery count", async () => {
-		const broker = await fixture.broker();
 		const topic = new Topic(uniqueTopic());
+		await fixture.deploy(topic.name, [{ name: "h" }]);
+		const broker = await fixture.broker();
 		const collector = new Collector();
 		collector.mode = "nack";
 		await fixture.consume(broker, topic, "h", collector.deliver);
@@ -52,6 +52,7 @@ export function registerRedeliveryTests<B extends Broker>(
 
 	it("redelivers an unsettled message to a surviving consumer", async () => {
 		const topic = new Topic(uniqueTopic());
+		await fixture.deploy(topic.name, [{ name: "shared" }]);
 		const first = await fixture.broker({ consumerName: "tck-abandon-a" });
 		const second = await fixture.broker({ consumerName: "tck-abandon-b" });
 		const seen: DeliveredMessage[] = [];
@@ -81,8 +82,9 @@ export function registerRedeliveryTests<B extends Broker>(
 	});
 
 	it("redelivers after a delivery callback rejects", async () => {
-		const broker = await fixture.broker();
 		const topic = new Topic(uniqueTopic());
+		await fixture.deploy(topic.name, [{ name: "h" }]);
+		const broker = await fixture.broker();
 		const seen: DeliveredMessage[] = [];
 		await fixture.consume(broker, topic, "h", async (message) => {
 			seen.push(message);
@@ -106,14 +108,15 @@ export function registerDeadLetterTests<B extends Broker>(
 	it.each([1, 2])(
 		"dead-letters after exactly %i failing handler attempts",
 		async (maxAttempts) => {
-			const broker = await fixture.broker();
 			const topic = uniqueTopic();
+			await fixture.deploy(topic, [
+				{ name: "flaky", namespace: fixture.namespace, maxAttempts },
+			]);
+			const broker = await fixture.broker();
 			const handler = new RecordingHandler();
 			handler.shouldFail = true;
 			const flume = fixture.flume(broker);
-			flume.on(topic, "flaky", handler, {
-				retry: new RetryPolicy({ maxAttempts }),
-			});
+			flume.on(fixture.member(topic, "flaky"), handler);
 			await flume.start();
 			const dead = await fixture.watchDeadLetters(broker, topic, "flaky");
 
@@ -122,11 +125,11 @@ export function registerDeadLetterTests<B extends Broker>(
 			});
 
 			await fixture.waitFor(
-				() => dead.messages.length >= 1,
+				async () => (await dead()).length >= 1,
 				"an exhausted handler should dead-letter",
 			);
 			expect(handler.events).toHaveLength(maxAttempts);
-			const parked = DeadLetter.parse(dead.messages[0].body);
+			const parked = DeadLetter.parse((await dead())[0]);
 			const identity = Envelope.parse(parked.body).id;
 			expect(identity.producer).toBe(fixture.namespace);
 			expect(identity.value).toBe("request:42");
@@ -138,15 +141,22 @@ export function registerDeadLetterTests<B extends Broker>(
 	);
 
 	it("dead-letters a failing handler without affecting an independent handler on the same topic", async () => {
-		const broker = await fixture.broker();
 		const topic = uniqueTopic();
+		await fixture.deploy(
+			topic,
+			["healthy", "failing"].map((name) => ({
+				name,
+				namespace: fixture.namespace,
+				maxAttempts: 1,
+			})),
+		);
+		const broker = await fixture.broker();
 		const healthy = new RecordingHandler();
 		const failing = new RecordingHandler();
 		failing.shouldFail = true;
 		const flume = fixture.flume(broker);
-		const retry = new RetryPolicy({ maxAttempts: 1 });
-		flume.on(topic, "healthy", healthy, { retry });
-		flume.on(topic, "failing", failing, { retry });
+		flume.on(fixture.member(topic, "healthy"), healthy);
+		flume.on(fixture.member(topic, "failing"), failing);
 		await flume.start();
 		const failingDead = await fixture.watchDeadLetters(
 			broker,
@@ -161,14 +171,15 @@ export function registerDeadLetterTests<B extends Broker>(
 
 		await flume.emit(topic, new JsonRecord([["shared", true]]));
 		await fixture.waitFor(
-			() => healthy.events.length >= 1 && failingDead.messages.length >= 1,
+			async () =>
+				healthy.events.length >= 1 && (await failingDead()).length >= 1,
 		);
 		await fixture.quiet();
 
 		expect(healthy.payloads()).toEqual([{ shared: true }]);
 		expect(failing.payloads()).toEqual([{ shared: true }]);
-		expect(failingDead.messages).toHaveLength(1);
-		expect(healthyDead.messages).toHaveLength(0);
+		expect(await failingDead()).toHaveLength(1);
+		expect(await healthyDead()).toHaveLength(0);
 	});
 }
 
@@ -177,29 +188,31 @@ export function registerRedriveTests<B extends Broker>(
 	redrive: NonNullable<BrokerContractOptions<B>["redrive"]>,
 ): void {
 	it("reports zero on an empty or absent dead stream", async () => {
+		const topic = uniqueTopic();
+		await fixture.deploy(topic, [
+			{ name: "flaky", namespace: fixture.namespace },
+		]);
 		const broker = await fixture.broker();
-		const result = await redrive(
-			broker,
-			fixture.parkingTopic(uniqueTopic(), "flaky"),
-		);
+		const result = await redrive(broker, fixture.parkingTopic(topic, "flaky"));
 
 		expect(result).toEqual({ redriven: 0, skipped: 0 });
 	});
 
 	if (fixture.options.capabilities.redelivery) {
 		it("re-publishes a dead-lettered message so the handler reprocesses it", async () => {
-			const broker = await fixture.broker();
 			const topic = uniqueTopic();
+			await fixture.deploy(topic, [
+				{ name: "flaky", namespace: fixture.namespace, maxAttempts: 1 },
+			]);
+			const broker = await fixture.broker();
 			const handler = new RecordingHandler();
 			handler.shouldFail = true;
 			const flume = fixture.flume(broker);
-			flume.on(topic, "flaky", handler, {
-				retry: new RetryPolicy({ maxAttempts: 1 }),
-			});
+			flume.on(fixture.member(topic, "flaky"), handler);
 			await flume.start();
 			const dead = await fixture.watchDeadLetters(broker, topic, "flaky");
 			await flume.emit(topic, new JsonRecord([["n", 1]]));
-			await fixture.waitFor(() => dead.messages.length >= 1);
+			await fixture.waitFor(async () => (await dead()).length >= 1);
 			expect(handler.events).toHaveLength(1);
 			handler.shouldFail = false;
 

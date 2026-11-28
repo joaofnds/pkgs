@@ -3,8 +3,12 @@ import net from "node:net";
 import { waitFor } from "@joaofnds/flume-tck";
 import { createReadClient } from "../src/clients";
 import { resolveOptions } from "../src/options";
-import { RedisCommandLane } from "../src/redis-command-lane";
-import { BrokerHarness, REDIS_URL } from "./support/harness";
+import { testCommandLane } from "./support/command-lane";
+import {
+	BrokerHarness,
+	disconnectedOptions,
+	REDIS_URL,
+} from "./support/harness";
 
 describe("Redis native reconnect", () => {
 	test.each(["inherited", "callback"] as const)(
@@ -48,6 +52,7 @@ describe("Redis native reconnect", () => {
 							return retries === 1 ? 250 : false;
 						};
 			const options = resolveOptions({
+				...disconnectedOptions(),
 				redis: {
 					url: `redis://127.0.0.1:${port}`,
 					socket: { reconnectStrategy },
@@ -88,8 +93,9 @@ test("keeps one resolver request per ready Redis handle through repeated native 
 	let hold = false;
 	const pending: Array<() => void> = [];
 	const decisions: Error[] = [];
-	const lane = new RedisCommandLane(
+	const lane = testCommandLane(
 		resolveOptions({
+			...disconnectedOptions(),
 			redis: {
 				name,
 				socket: {
@@ -127,6 +133,7 @@ test("keeps one resolver request per ready Redis handle through repeated native 
 		hold = false;
 		pending.shift()?.();
 		await waitFor(() => lane.client.isReady);
+		await lane.registration.verify();
 		expect(await lane.run((writer) => writer.ping())).toBe("PONG");
 	} finally {
 		hold = false;

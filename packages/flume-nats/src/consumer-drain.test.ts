@@ -5,6 +5,7 @@ import { JsMsg } from "@nats-io/jetstream";
 import { ConsumerDrain } from "./consumer-drain";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { subjectFor } from "./nats-address";
+import { SettlementFor } from "./nats-delivered-message";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 
 const TOPIC = new Topic("orders");
@@ -14,6 +15,11 @@ const ADDRESS = {
 	durable: "orders__workers",
 };
 const CONCURRENCY = 10;
+const settlementFor: SettlementFor = (msg) => ({
+	park: async () => {},
+	ack: () => msg.ackAck(),
+	nack: async () => msg.nak(),
+});
 
 function message(seq: number): JsMsg {
 	return {
@@ -42,7 +48,7 @@ describe(ConsumerDrain, () => {
 		await new ConsumerDrain(
 			new GuardedBrokerProbe(probe),
 			CONCURRENCY,
-			(msg) => ({ ack: () => msg.ackAck(), nack: async () => msg.nak() }),
+			settlementFor,
 		).drain(
 			sourceOf(message(1), message(2)),
 			ADDRESS,
@@ -60,7 +66,7 @@ describe(ConsumerDrain, () => {
 		await new ConsumerDrain(
 			new GuardedBrokerProbe(probe),
 			CONCURRENCY,
-			(msg) => ({ ack: () => msg.ackAck(), nack: async () => msg.nak() }),
+			settlementFor,
 		).drain(
 			sourceOf(message(1), message(2)),
 			ADDRESS,
@@ -81,7 +87,7 @@ describe(ConsumerDrain, () => {
 		const drainDone = new ConsumerDrain(
 			new GuardedBrokerProbe(probe),
 			1,
-			(msg) => ({ ack: () => msg.ackAck(), nack: async () => msg.nak() }),
+			settlementFor,
 		).drain(
 			sourceOf(message(1), message(2)),
 			ADDRESS,
@@ -112,7 +118,7 @@ describe(ConsumerDrain, () => {
 		const draining = new ConsumerDrain(
 			new GuardedBrokerProbe(probe),
 			1,
-			(msg) => ({ ack: () => msg.ackAck(), nack: async () => msg.nak() }),
+			settlementFor,
 		).drain(
 			sourceOf(message(1), message(2)),
 			ADDRESS,

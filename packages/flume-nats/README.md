@@ -8,7 +8,8 @@ through JetStream streams and per-handler durable consumers.
 import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe } from "@joaofnds/flume";
 import { NatsStreamsBroker } from "@joaofnds/flume-nats";
 
-const broker = new NatsStreamsBroker({ nats: { servers: "nats://localhost:4222" } });
+// The deployment owner supplies its committed NatsTopology and runtime credentials.
+const broker = new NatsStreamsBroker({ topology, nats: runtimeConnection });
 await broker.connect();
 
 const flume = new Flume({
@@ -42,7 +43,7 @@ bun add @joaofnds/flume @joaofnds/flume-nats @nats-io/transport-node@3.4.0 @nats
 ```
 
 `@nats-io/transport-node` and `@nats-io/jetstream` are peer dependencies. The
-adapter uses durable metadata, which requires NATS Server 2.10 or later.
+replicated profile is exercised on NATS Server 2.15.3.
 The package bundles a private copy of the 3.4.0 TCP protocol and driver. This
 release of the SDK selects transport through a module-wide factory. The private
 copy makes an interrupted CONNECT handshake finish on socket closure. It
@@ -51,30 +52,168 @@ continue using their own TCP and WebSocket clients. SDK errors keep their
 public constructors. Native wire debugging exposes authenticated protocol frames and
 is refused. Supply a broker probe for connection and delivery diagnostics. Bundled license texts ship under `dist/licenses`.
 
-## How it maps onto JetStream
+## Register a generation
 
-- **Live and parking have separate streams within each generation.** Set
-  `generation` on publishers and consumers to select their shared topology.
-  The default is `v2`. An operation opens its live or parking stream on first use.
-- **Subjects and durables encode each address component.** The direct broker
-  port can address `order.*` literally. The Flume facade rejects wildcard and
-  reserved syntax on publish. Competing consumers share a durable
-  for the same topic, namespace, and subscription. Broadcast consumers include
-  their `instanceId` in both the durable and parking addresses so each instance
-  has its own delivery and parking history. Set a stable `instanceId` to
-  resume a broadcast durable after restart. The default generates a fresh UUID
-  per broker.
-- **Replica settings agree before binding.** A conflicting durable filter,
-  acknowledgement policy, `ackWait`, `maxAttempts`, redelivery configuration,
-  or start policy rejects with `InvalidFlumeConfigurationError`.
-- **Address and frame limits apply before publishing.** Resolved JetStream
-  names and subjects may use up to 255 bytes. The adapter checks the frame
-  bytes on publish and delivery, with limits of 64 KiB live and 80 KiB parking.
-  The stream setup below uses the server's storage and capacity defaults.
-- **Delivery count** comes from JetStream's `deliveryCount` (1 on the first delivery,
-  broker-tracked on redelivery). `nack()` maps to `nak()`. `ack()` uses JetStream’s
-  confirmed acknowledgement, `ackAck()`. `max_deliver` is unlimited, because the core `Worker` owns the dead-letter
-  decision and acks to stop redelivery.
+The deployment owner declares each live topic and its entitled subscriptions in a
+handler-free `TopologyManifest`. Each live topic has one file-backed stream
+with one exact subject. Each subscription and broadcast instance has its own
+parking stream. The replicated profile uses three replicas, Limits retention,
+DiscardNew, a 30 s acknowledgement lease, and byte limits of 768 MiB live and
+256 MiB parking per declared live topic. The owner divides the parking quota
+equally across the topic's declared members. A full partition refuses writes
+until the owner verifies and removes a settled prefix.
+
+Flume accepts live frames up to 64 KiB and parking frames up to 80 KiB.
+JetStream counts both headers and body toward the stream's `max_msg_size`.
+The operator adds exactly 36 bytes plus the physical stream name's byte length
+for the pinned client's `Nats-Expected-Stream` header block. A raw native
+publisher that omits that header can send a larger body up to the same combined
+ceiling. Managed consumers still enforce the Flume frame limit on delivery.
+
+The following declaration matches the billing worker above.
+
+```ts
+import { TopologyManifest } from "@joaofnds/flume";
+
+const manifest = new TopologyManifest({
+  generation: "billing-2026",
+  topics: [{
+    name: "order.placed",
+    subscriptions: [{ namespace: "billing", name: "charge-card", startFrom: "new" }],
+  }],
+});
+```
+
+On the administrative host, open the deployment's journal and provision the
+manifest with an admin JetStream manager. The operator subpaths load the
+local SQLite journal. Application workers only need the runtime package.
+
+```ts
+import { DeploymentJournal } from "@joaofnds/flume/operator";
+import { NatsTopologyOperator } from "@joaofnds/flume-nats/operator";
+import { NatsTopology } from "@joaofnds/flume-nats";
+
+const journal = DeploymentJournal.open(deploymentDirectory, "billing");
+const operator = new NatsTopologyOperator(journal, adminManager, manifest);
+const registration = await operator.provision();
+const topology = new NatsTopology(manifest, registration);
+```
+
+Create the journal once with `DeploymentJournal.create(directory, deployment)`
+in a new directory on durable local storage. Every administrative process for
+this deployment must use the same directory. Pass the serialized registration,
+manifest and profile settings to the runtime. The owner records a separate
+operation ID and receipt for each stream and durable. For staged enrollment,
+call `registerStream(topic)` for the live and parking addresses first, then
+`enroll(member)` at the intended start. A new member starts at the captured tail
+plus one. A beginning member starts at the first retained record. Retrying
+enrollment through the journal preserves that frontier across intervening writes.
+
+Before use, the runtime compares the stream and durable creation timestamps,
+exact subject, storage, retention, durable policy and manifest revision. A
+replacement socket must pass the same checks. Missing or incompatible resources
+prevent delivery.
+
+The `single-node-test` profile provisions one replica for disposable tests.
+Both profiles store one copy of a record per successful publish per replica.
+Stream and durable names and subjects are bounded to 255 bytes. The v3 physical
+namespace uses base64url-encoded components. The manifest and facade reserve routing
+wildcard syntax in live topic names.
+Broadcast enrollment requires a declared, stable instance identity. Calling
+`flume.on(member, handler)` uses the identity on that member. An explicit
+`NatsStreamsBroker` instance ID must agree with the declaration.
+
+Authorize the runtime to publish to its exact entitled live and parking subjects,
+`$JS.API.INFO`, the relevant `$JS.API.STREAM.INFO.<stream>` subjects,
+`$JS.API.CONSUMER.INFO.<stream>.<durable>`,
+`$JS.API.CONSUMER.MSG.NEXT.<stream>.<durable>`, and
+`$JS.ACK.<stream>.<durable>.>`. Assign a private `inboxPrefix` and allow
+subscriptions only beneath that prefix. The owner holds the credentials for
+create, update, delete and purge. Keep administrative changes fenced while
+writers or consumers can use a validated resource. An administrative bypass
+requires stopping ingress and reconciling the manifest against retained data.
+ACK and TERM share a native reply subject. Give settlement credentials only to
+the managed worker whose handling and parking outcomes the operator trusts.
+
+## Attach a broadcast member
+
+Provision the manifest with `NatsTopologyOperator.provision()` before issuing a
+grant. The deployment owner supplies the credential fence for every eligible
+endpoint. It inventories prior access, retires old connections and outstanding
+requests, and verifies the fence before the store changes the stable member's
+current issuance. Use a distinct NATS principal for each incarnation.
+
+```ts
+import { natsBroadcastGrantOperator } from "@joaofnds/flume-nats/operator";
+
+const issuer = natsBroadcastGrantOperator(journal, adminManager, topology, credentialFence);
+const grant = await issuer.issue(member, nextPrincipal, journal.status().revision);
+```
+
+The member's registered witness stream binds its durable, live stream and
+deployment authority to one physical incarnation. Each issuance uses two native compare-and-set writes. The first reserves the
+next grant and the second pins the creation timestamp of its one-use claim stream.
+A replay of a committed issuance verifies that physical stream still exists. A
+competing issuance based on the same predecessor must reconcile with the
+winner. The witness reserves 128 KiB per replica for at most 128 issuances.
+Its DiscardNew policy preserves every record. A member at its limit requires a
+new topology generation. Include the witness reservation, the claim streams
+and their JetStream metadata in the account's replicated storage budget.
+
+Pass that grant to the runtime alongside its own credential.
+
+```ts
+const broker = new NatsStreamsBroker({
+  topology, nats: runtimeConnection, broadcastGrants: [grant],
+});
+```
+
+Give that principal permission to publish to `$SYS.REQ.USER.INFO`, its exact
+`natsClaimAddress(grant).subject` and `$JS.API.STREAM.INFO.<claim-stream>`. For the registered member witness, allow
+`$JS.API.STREAM.INFO.<witness-stream>`
+in addition to the delivery permissions. Only the deployment authority can write the witness.
+The adapter compares the authenticated user returned by the server and the
+registered stream and durable identities. Before pulling, it publishes one
+claim with expected last subject sequence zero. The dedicated exact-subject
+stream holds at most one record, rejects further writes, denies record deletion
+and purge, and has no expiry. Its file budget is 1 KiB per replica per retained
+issuance, plus JetStream stream metadata and replication overhead.
+
+Only a confirmed claimant can activate its handle. Its native reconnect or
+managed connection replacement rechecks the original physical claim. A
+second handle, a copied grant, or a new process after a crash cannot consume
+under an already used grant. A lost claim reply can occupy the grant even
+though its caller cannot start. Before replacing it, the deployment operator
+must fence every previous credential and outstanding native request, then
+issue a new grant. A raw NATS client with pull or ACK permission can use that
+permission directly. Restrict credentials to the managed runtime and apply
+the deployment's physical fence when transferring ownership.
+
+## Reclaim a settled live prefix
+
+Construct `NatsRetentionOperator(journal, adminManager, topology, evidence)`
+from the operator subpath. Call `purge(liveTopic, journal.status().revision)`.
+The owner records the exact stream incarnation, membership, acknowledgement
+floors and exclusive cutoff before submitting a purge. Each call covers up to
+1,024 sequence numbers. The result's `through` is the last removed sequence,
+or the sequence immediately before the retained head when nothing is removable.
+
+Supply a `NatsSettlementEvidence` reader for the trusted host's committed
+effects and confirmed parking records. For each supplied stream incarnation,
+durable incarnation and entitled range, return the last consecutive stream
+sequence with verified evidence. Return `undefined` for an unverified first
+position. A missing effect, failed parking write or outstanding delivery pins
+that record and everything after it. Acknowledgements, TERM and finite-delivery
+exhaustion can move the native floor without a handler effect. Probe
+notifications carry no durable receipt for an application transaction.
+
+Use an asynchronous evidence provider that leaves the event loop responsive. It receives an `AbortSignal` as its second argument. Set `evidence.timeoutMs` to override the 5000 ms budget shared by all host lookups in a single operation, including revalidation. A deadline aborts the signal and releases the journal writer. A still-pending host promise retains a separate deployment-wide read permit. An overlapping lookup receives `SettlementEvidenceReadError` with reason `busy`. The timed-out caller receives reason `timeout`. Settle the host promise after its I/O retires. Use cancellation and a service-side deadline so a remote query also terminates when its operator process exits. A late reply cannot authorize deletion.
+
+If a purge reply is lost, retry the same command and revision through the same
+journal. Reconciliation uses the saved cutoff even if newer work has completed.
+Keep the stream's physical name bound to its original incarnation. Recreate
+lost topology under a fresh generation. Administrative changes outside this
+authority invalidate retention's concurrency guarantees.
 
 ## What a resolved call means
 
@@ -98,6 +237,11 @@ for each method separately. Calling the same method again returns its original
 result, including after stop. A first call made after the delivery's socket
 has been replaced or its consumer stopped rejects with `SettlementUnconfirmedError`.
 
+On retry exhaustion the worker parks through the delivery's original connection.
+The adapter checks that the consumer still owns that connection before sending
+to the member's declared parking subject. A refused park leaves the original
+delivery pending.
+
 The default `transport.publish` window admits up to 64 operations or 2 MiB
 with a 5 s deadline from admission. The byte limit covers core staging, the
 adapter snapshot and the framed socket write. `transport.settlement` reserves
@@ -114,7 +258,7 @@ A one-field override inherits the other admission limits. Inspect the immutable
 
 ```ts
 const broker = new NatsStreamsBroker({
-  nats: { servers: "nats://localhost:4222" },
+  topology, nats: runtimeConnection,
   transport: { publish: { maxCount: 32 } },
 });
 broker.transportSettings.publish.maxCount; // { value: 32, unit: "operations", source: "override" }
@@ -154,7 +298,7 @@ With a finite native reconnect budget, the client closes once that budget runs o
 
 ```ts
 new NatsStreamsBroker({
-  nats: { servers, maxReconnectAttempts: 3 },
+  topology, nats: { ...runtimeConnection, maxReconnectAttempts: 3 },
   managedReplacement: { attemptTimeoutMs: 2500 },
 });
 ```
@@ -179,11 +323,11 @@ the caller observes a timeout.
 When JetStream reports that an active subscription's durable or stream is missing,
 the handle's `lifetime.terminal` resolves with `reason: "missing-topology"` and
 `scope: "subscription"`. Its consumer ends even if a handler is still running.
-Other subscriptions whose durables survive can continue. A reconnect to an intact durable retains its position. Reconcile lost positions before restarting the worker. Binding a fresh worker can create the missing durable, and the default start policy skips messages already in the stream.
-
-On first use a newly connected broker can create a missing stream. Once a
-stream has been bound, a publish to a missing route is rejected. Restore the
-stream and its positions before resuming traffic.
+Other subscriptions whose resources survive can continue. A reconnect to an
+intact registered durable retains its pending and unread positions. Reconcile
+lost resources through the deployment owner before admitting work again.
+A fresh worker has read-only access to the registered topology. Publishing to
+an undeclared or missing partition cannot provision it.
 
 ## Performance
 

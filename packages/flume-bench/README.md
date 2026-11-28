@@ -6,6 +6,17 @@ The private comparative harness runs Flume over Redis Streams and JetStream alon
 bun run nx bench @joaofnds/flume-bench
 ```
 
+Before a sample, the fixture creates a fresh generation and provisions the
+declared live route, the parking routes and each consumer's enrollment.
+Redis runtimes verify the registration against the broker. JetStream runtimes
+use the native stream and consumer receipts. The data clients have separate
+credentials from the administrator used for setup, pruning and cleanup. BullMQ
+uses its own Redis account restricted to its queue.
+The single-node JetStream fixture uses file storage and a 30-second
+acknowledgement wait. Each partition reserves 1 MiB for parking. Each matrix
+live stream reserves one batch plus 1,000 retained records, allowing 512 bytes
+of overhead per payload. The fixture reports observed live storage and its reservation.
+
 The matrix varies payload size (64 B, 1 KiB and 16 KiB), batch size (1,000 or 10,000 messages) and concurrency (4, 8 or 16). Producers submit one window at a time. Each Flume publication has its own broker reply. BullMQ submits the same number of jobs per window with `addBulk`. The consumer uses the same concurrency as the producer, within JetStream's default 16 confirmed-ack credits. The dedicated Redis broadcast sweep uses concurrency 16.
 
 The three systems submit the same padded JSON string at each specified byte size. Each original submission carries its batch and sequence identity. The throughput clock starts before batch preparation and stops when every publication has returned and every original has a confirmed Redis XACK, JetStream acknowledgement or BullMQ completed-job event. Latency percentiles measure submission to the first matching handler receipt. Redis command and Lua counts come from `CONFIG RESETSTAT` and `INFO commandstats`. Connection setup, Redis stream trimming and JetStream purging run outside both measurements. A publish or settlement failure fails the batch. Set `BENCH_FAST=1` for a smoke run with one 1 KiB, 1,000-message competing variant at concurrency 16.
@@ -19,6 +30,14 @@ bun run nx bench:sat @joaofnds/flume-bench
 ```
 
 The harness ramps paired producer and consumer threads and measures confirmed settlements per second, process-wide client CPU and backend CPU from Docker. Each producer keeps up to 16 publications in flight, and each consumer reads or processes up to four deliveries concurrently. This leaves room in the separate settlement window for socket writes that outlive a broker reply. The orchestrator requests a timestamped confirmed count from each consumer after warmup and at the end of the measurement. It sums the per-consumer rates over those intervals. A missing worker snapshot fails the measurement. Periodic counters drive the backlog pause. A worker failure ends the run. Set `SAT_FAST=1` for the two-step ramp.
+
+The orchestrator enrolls every member before starting its workers and sends
+them the same declaration and receipts. Each 64-byte publication carries its
+producer and sequence. A shared confirmation bitmap counts the first
+acknowledgement of each submitted identity across consumers. The `unique/s`
+and `acks/s` columns report distinct confirmed originals and all confirmed
+delivery callbacks respectively. A step fails if a producer exceeds 4,194,304
+submissions or a consumer observes an unknown identity. The single-node saturation fixture reserves 64 MiB of live storage in the fast ramp and 512 MiB in the full ramp, divided across its live partitions.
 
 The independent topology gives each pair a separate topic and subscription. The shared topology puts all pairs on one topic and competing subscription. The CPU label compares Redis to one core and compares the client and NATS to the host core count.
 
@@ -36,17 +55,104 @@ bun run nx qualify:brokers @joaofnds/flume-bench --skip-nx-cache --output-style=
 
 The command runs as the local operator. It starts authenticated Redis 8.10.3 primary and replica processes with separate AOF volumes and three JetStream 2.15.3 servers with independent file stores. Credentials are generated per run. Only the NATS client ports are published, on random loopback ports.
 
-The Redis exercise retains a pending entry, partitions the replica, records a primary-only write, kills the primary and promotes the replica. It checks the missing ID on the promoted primary and reads the same ID from the old primary after restart. The JetStream exercise checks a three-replica stream and durable consumer, kills the elected stream leader, and attempts a publish through a connected minority after a second server fails. After quorum returns, it reads the confirmed records, the durable acknowledgement position, and any stored copy of the unconfirmed publish.
-
-Each run prints its project name, operation IDs, outcomes and elapsed times, then removes its containers, network and volumes. If the runner itself is killed before cleanup, use its printed project name from the package directory.
+To exercise Flume's deployment journal against the same replicated brokers, run the topology qualification from the repository root. It publishes one record before enrollment and another while the subscriber is offline, reopens the journal, checks the exact delivery position, and verifies that a replacement can resume with the original journal and that a fresh authority is refused. With an independent SQLite job receipt withheld, both operators retain the acknowledged job. They reclaim the covered prefix when the receipt becomes available and preserve the unread successor. This run also exposes Redis on a random loopback port.
 
 ```sh
-FLUME_LAB_PASSWORD=unused docker compose -p <printed-project-name> -f qualification/compose.yaml down --volumes
+bun run nx qualify:topology @joaofnds/flume-bench --skip-nx-cache --output-style=static
 ```
+
+The Redis exercise retains a pending entry, partitions the replica, records a primary-only write, kills the primary and promotes the replica. It checks the missing ID on the promoted primary and reads the same ID from the old primary after restart. The JetStream exercise checks a three-replica stream and durable consumer, kills the elected stream leader, and attempts a publish through a connected minority after a second server fails. After quorum returns, it reads the confirmed records, the durable acknowledgement position, and any stored copy of the unconfirmed publish.
+
+Each run prints its Compose project and, when it creates one, its temporary host
+directory. Normal completion removes its containers, volumes, network and host
+files. If the runner is killed, use the printed project name on the same Docker
+host, from `packages/flume-bench`. Select the Compose file for that project.
+
+| Printed project | Compose file for cleanup |
+| --- | --- |
+| Disposable Compose project, topology qualification, or JetStream generation qualification | `qualification/compose.yaml` |
+| Disposable Redis generation project or Redis retention project | `qualification/redis-generation-compose.yaml` |
+
+```sh
+FLUME_LAB_PASSWORD=unused docker compose -p "$project" -f "$compose_file" down --volumes
+```
+
+The topology run can print two project names. Clean each one that started.
+After the containers are down, inspect and remove the exact host directory
+printed by the interrupted run. It can contain the generated credentials and
+SQLite journals.
 
 This exercise measures broker process failures with retained storage on one Docker host. Physical power loss, independent disks and cross-site availability require their own evidence. End-to-end Flume recovery times include application detection, reconnect and confirmed settlement.
 
 The Redis clock runs from the primary kill request through acknowledgement of the surviving pending entry on the promoted replica (`promotedProgressMs`). JetStream reports two clocks. `electedWriteMs` ends at the first confirmed write after leader loss. `restoredConsumerMs` runs from restarting the two servers until the durable consumer has a leader and two current followers. The fixture checks the durable's saved position before it acknowledges another message. The `recoveredUnknown` array lists any records found for the publish that received no confirmation from the minority.
+
+The local qualification targets are 60 seconds from return of an intact
+dependency to confirmed application progress, and five minutes from an operator
+failover request to confirmed settlement. The catch-up workloads retain
+15 minutes of steady job input or five minutes of service events. Parking and
+redrive have a candidate 24-hour window. These are targets for the workload
+runs. A short generation cutover exercises only the events it actually drove.
+
+### Redis generation cutover
+
+```sh
+bun run nx qualify:redis-generation @joaofnds/flume-bench --skip-nx-cache --output-style=static
+```
+
+This fixture runs Redis 8.10.3 on a local primary and replica. Each process
+retains its append-only files and its own ACL file across restarts. The operator
+registers two physical Flume generations. A separate SQLite database records the
+host workload and its committed effects.
+
+Redis stores the deployment authority, pending operation and active generation
+under a key controlled by the infrastructure principal. Updating it requires a
+successful Redis transaction and a confirmed append-only flush at both nodes.
+The operator checks the recorded stream and group registrations, volume IDs and
+both copies of the activation record. The workload credentials cannot update
+that record. The exercise tests a fresh journal and two earlier state snapshots
+restored at the original journal path.
+
+The operator process exits after retiring the primary. A later restart of both
+brokers preserves the offline fence. The second operator exit occurs after the
+primary grants the successor its runtime credential. The successor publishes
+and reads an entry before recovery closes both generations on both endpoints.
+The test checks that a queued acknowledgement on that connection fails, the
+accepted entry remains pending, and the successor stays closed until a host
+receipt covers it. It also checks an expired receipt, an unread predecessor
+entry, and an old credential that survives only in a saved ACL file.
+
+After the next broker restart, a managed Flume worker reclaims the pending
+successor delivery at attempt two. The handler reuses the existing host effect
+and the worker confirms settlement. The fixture then retires one idle old
+consumer while two read attempts race its empty-pending check. The sole group
+keeps the other consumer’s pending original and an unread original.
+
+This exercise assumes the named primary and replica exhaust the accepting
+endpoints, a trusted infrastructure administrator, and retained broker and host
+storage. The independently stored Redis activation record must survive a journal
+rollback. Restoring every copy of that record and the host journal together
+requires an external source of truth. The runner prints its private project
+name and removes the containers, network, volumes and temporary databases.
+
+### JetStream generation cutover
+
+```sh
+bun run nx qualify:nats-generation @joaofnds/flume-bench --skip-nx-cache --output-style=static
+```
+
+This exercise runs three JetStream processes on one Docker host. Each has its
+own retained store and restart configuration. The local operator rotates the
+workload and administrator credentials on all three servers. A TCP proxy holds
+an old publish, acknowledgement and purge across the transition. The successor
+reuses a stream sequence so an acknowledgement reaching the wrong generation
+would settle a real pending job.
+
+The host keeps its outbox and effect receipts in SQLite. The operator has a
+separate journal and an independent record of the active generation. The run
+withholds an effect receipt and restores it from backup before finishing the
+cutover. The elapsed time includes fencing, evidence recovery, redelivery and
+final settlement for this workload. It is a different clock from the time to
+the first confirmed write after leader loss.
 
 ### Replaying a recovery decision
 
@@ -57,6 +163,16 @@ FLUME_RECOVERY_SEED=29991 bun run nx test @joaofnds/flume --skip-nx-cache -- man
 ```
 
 The seed reproduces the controller's decisions within the simulated clock. The Docker fixture exercises actual persistence and elections, whose elapsed times vary across runs.
+
+Two fixed-order tests also deliver an old generation commit immediately before
+or after the recovering controller claims authority. A separate Redis pressure
+exercise crosses the capacity threshold on each eligible node and verifies that
+live writes resume only after confirmed reclamation.
+
+```sh
+bun run nx test @joaofnds/flume --skip-nx-cache -- generation-cutover.test.ts
+bun run nx qualify:pressure @joaofnds/flume-redis --skip-nx-cache --output-style=static
+```
 
 ## Resilience qualification measurements
 

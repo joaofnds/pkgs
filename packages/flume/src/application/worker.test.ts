@@ -55,7 +55,7 @@ describe(Worker, () => {
 		withProbe: Probe = probe,
 		withConsumer: Consumer = broker,
 	): Worker {
-		return new Worker(withConsumer, broker, codec, clock, withProbe);
+		return new Worker(withConsumer, codec, clock, withProbe);
 	}
 
 	function subscription(
@@ -158,7 +158,7 @@ describe(Worker, () => {
 		expect(delivery.nacked).toBe(true);
 		expect(delivery.acked).toBe(false);
 		expect(handler.events).toHaveLength(0);
-		expect(broker.published).toHaveLength(0);
+		expect(delivery.parked).toBeUndefined();
 		expect(probe.failedCalls[0].error.name).toBe(InvalidDeliveryError.name);
 	});
 
@@ -259,7 +259,7 @@ describe(Worker, () => {
 			expect(crossed.nacked).toBe(true);
 			expect(crossed.acked).toBe(false);
 			expect(handler.events).toHaveLength(0);
-			expect(broker.published).toHaveLength(0);
+			expect(crossed.parked).toBeUndefined();
 			expect(probe.failedCalls[0].error.name).toBe(InvalidDeliveryError.name);
 		} finally {
 			await w.stop();
@@ -695,7 +695,7 @@ describe(Worker, () => {
 		const rawCodec = new RawBytesCodec();
 		const raw = new Uint8Array([0xff, 0xfe, 0x00, 0x10, 0x7f]);
 		const sub = subscription();
-		const w = new Worker(broker, broker, rawCodec, clock, probe);
+		const w = new Worker(broker, rawCodec, clock, probe);
 		w.register(sub);
 		await w.start();
 		const body = new Envelope({

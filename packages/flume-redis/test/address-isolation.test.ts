@@ -22,10 +22,15 @@ const retry = new RetryPolicy({ maxAttempts: 1 });
 
 describe("Redis address isolation", () => {
 	it("refuses an incompatible revision at the same durable address", async () => {
-		await using first = await BrokerHarness.start();
-		await using second = await BrokerHarness.start();
+		await using first = await BrokerHarness.start({
+			members: [{ name: "charge", maxAttempts: 1 }],
+		});
+		await using second = await BrokerHarness.start({
+			manifest: first.manifest,
+			registration: first.registration,
+		});
 		const registration = {
-			topic: new Topic(uniqueTopic()),
+			topic: new Topic("orders"),
 			name: "charge",
 			handler,
 			delivery: DeliveryMode.Competing,
@@ -46,9 +51,15 @@ describe("Redis address isolation", () => {
 		).rejects.toBeInstanceOf(InvalidFlumeConfigurationError);
 	});
 	it("binds competing and broadcast subscriptions to different groups", async () => {
-		const topic = new Topic(uniqueTopic());
+		const topic = new Topic("orders");
 		const instanceId = "worker:*>";
-		await using harness = await BrokerHarness.start({ instanceId });
+		await using harness = await BrokerHarness.start({
+			instanceId,
+			members: [
+				{ name: `cache:${instanceId}`, maxAttempts: 1 },
+				{ name: "cache", delivery: "broadcast", instanceId, maxAttempts: 1 },
+			],
+		});
 		const competing = new Subscription({
 			topic,
 			name: `cache:${instanceId}`,
@@ -71,8 +82,18 @@ describe("Redis address isolation", () => {
 	});
 
 	it("distinguishes separators in namespaces from separators in subscription names", async () => {
-		const topic = new Topic(`${uniqueTopic()}.:>*`);
-		await using harness = await BrokerHarness.start();
+		const topic = new Topic(`${uniqueTopic()}.:orders`);
+		await using harness = await BrokerHarness.start({
+			topics: [
+				{
+					name: topic.name,
+					subscriptions: [
+						{ name: "jobs", namespace: "team:one", maxAttempts: 1 },
+						{ name: "one:jobs", namespace: "team", maxAttempts: 1 },
+					],
+				},
+			],
+		});
 		const delivery = DeliveryMode.Competing;
 		const first = new Subscription({
 			topic,
@@ -97,9 +118,9 @@ describe("Redis address isolation", () => {
 		expect(await harness.groupNames(topic.name)).toHaveLength(2);
 	});
 
-	it("keeps a live topic with the former parking name separate from parking", async () => {
-		const topic = `${uniqueTopic()}:*>`;
-		const live = new Topic(`${topic}:dead:team:jobs`);
+	it("keeps an independent live audit stream separate from parking", async () => {
+		const topic = uniqueTopic();
+		const live = new Topic(`${topic}:audit:team:jobs`);
 		const parking = new Topic(topic, {
 			namespace: "team",
 			subscription: "jobs",
@@ -115,9 +136,12 @@ describe("Redis address isolation", () => {
 				parkedAt: new Date(0),
 			},
 		}).toBytes();
-		await using harness = await BrokerHarness.start();
-
-		await Promise.all([harness.provision(live), harness.provision(parking)]);
+		await using harness = await BrokerHarness.start({
+			topics: [
+				{ name: live.name, subscriptions: [] },
+				{ name: topic, subscriptions: [{ name: "jobs", namespace: "team" }] },
+			],
+		});
 		await harness.broker.publish(live, liveBytes);
 		await harness.broker.publish(parking, parkedBytes);
 
@@ -130,14 +154,16 @@ describe("Redis address isolation", () => {
 	});
 
 	it("preserves transferred frame bytes and logical IDs in separate generations", async () => {
-		const topic = new Topic(`${uniqueTopic()}:*>`);
+		const topic = new Topic(`${uniqueTopic()}:orders`);
 		const currentGeneration = "current:*>";
 		const replacementGeneration = "replacement:*>";
 		await using current = await BrokerHarness.start({
 			generation: currentGeneration,
+			topics: [{ name: topic.name, subscriptions: [] }],
 		});
 		await using replacement = await BrokerHarness.start({
 			generation: replacementGeneration,
+			topics: [{ name: topic.name, subscriptions: [] }],
 		});
 		const id = new EventId({ producer: "producer", value: "event" });
 		const bytes = new Envelope({
@@ -146,7 +172,6 @@ describe("Redis address isolation", () => {
 			payload: Uint8Array.of(0xff, 0xfe),
 		}).toBytes();
 
-		await Promise.all([current.provision(topic), replacement.provision(topic)]);
 		await current.broker.publish(topic, bytes);
 		const [copy] = await current.entries(topic);
 		await replacement.broker.publish(topic, copy.payload);
@@ -168,9 +193,13 @@ describe("Redis address isolation", () => {
 	});
 
 	it("delivers the broadcast instance ID with each message", async () => {
-		const topic = new Topic(uniqueTopic());
+		const topic = new Topic("orders");
 		const instanceId = "instance:*>";
-		await using harness = await BrokerHarness.start({ instanceId });
+		await using harness = await BrokerHarness.start({
+			members: [
+				{ name: "cache", delivery: "broadcast", instanceId, maxAttempts: 1 },
+			],
+		});
 		const delivery = Promise.withResolvers<DeliveredMessage>();
 		await harness.broker.consume(
 			new Subscription({
@@ -178,6 +207,7 @@ describe("Redis address isolation", () => {
 				name: "cache",
 				handler,
 				retry,
+				instanceId,
 				delivery: DeliveryMode.Broadcast,
 			}),
 			async (msg) => {
@@ -204,8 +234,14 @@ describe("Redis publish frame limits", () => {
 		"admits the maximum $address frame and rejects the next byte without appending",
 		async ({ maximum, parking }) => {
 			const topic = new Topic(uniqueTopic(), parking);
-			await using harness = await BrokerHarness.start();
-			await harness.provision(topic);
+			await using harness = await BrokerHarness.start({
+				topics: [
+					{
+						name: topic.name,
+						subscriptions: parking ? [{ name: "jobs" }] : [],
+					},
+				],
+			});
 			await harness.broker.publish(topic, new Uint8Array(maximum));
 
 			const oversized = harness.broker.publish(

@@ -1,6 +1,14 @@
+import { afterAll, expect } from "bun:test";
+import { TopologyManifest } from "@joaofnds/flume";
 import { brokerContractTests } from "@joaofnds/flume-tck";
-import { RedisStreamsBroker } from "../src/index";
-import { BrokerHarness } from "./support/harness";
+import { createClient, RESP_TYPES } from "redis";
+import {
+	RedisAddresses,
+	RedisStreamsBroker,
+	RedisTopologyAdmin,
+	RedisTopologyReceipt,
+} from "../src/index";
+import { runtimeUser } from "./support/runtime-user";
 
 const REDIS_URL = "redis://localhost:6381";
 const TEST_RECLAIM = {
@@ -8,7 +16,48 @@ const TEST_RECLAIM = {
 	minIdleTime: 750,
 	throughputThreshold: 1_000_000,
 };
-const FAST_BROADCAST = { heartbeatInterval: 25, heartbeatTtl: 100 };
+
+const authorities = new WeakMap<TopologyManifest, string>();
+const receipts = new WeakMap<TopologyManifest, RedisTopologyReceipt>();
+const users = new Set<string>();
+afterAll(async () => {
+	if (!users.size) return;
+	const client = connectAdmin();
+	await client.connect();
+	try {
+		await client.sendCommand(["ACL", "DELUSER", ...users]);
+	} finally {
+		await client.close();
+		users.clear();
+	}
+});
+async function withAdmin<T>(
+	manifest: TopologyManifest,
+	work: (
+		admin: RedisTopologyAdmin,
+		client: ReturnType<typeof connectAdmin>,
+	) => Promise<T>,
+): Promise<T> {
+	const client = connectAdmin();
+	await client.connect();
+	const authority = authorities.get(manifest) ?? crypto.randomUUID();
+	authorities.set(manifest, authority);
+	try {
+		return await work(
+			new RedisTopologyAdmin(client, manifest, authority, TEST_RECLAIM),
+			client,
+		);
+	} finally {
+		await client.close();
+	}
+}
+function connectAdmin() {
+	return createClient({
+		url: REDIS_URL,
+		RESP: 2,
+		disableOfflineQueue: true,
+	}).withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer });
+}
 
 brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
 	capabilities: {
@@ -18,24 +67,75 @@ brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
 		redrive: true,
 	},
 	async makeBroker(options) {
+		const registration = receipts.get(options.manifest);
+		if (!registration) throw new Error("Missing trusted fixture receipt");
+		const member =
+			options.broadcastMember ??
+			(options.instanceId === undefined
+				? undefined
+				: options.manifest.topics
+						.flatMap((part) => part.subscriptions)
+						.find((m) => m.instanceId === options.instanceId));
+		const { username, password, grants } = await withAdmin(
+			options.manifest,
+			async (_admin, client) =>
+				runtimeUser(
+					client,
+					options.manifest,
+					registration,
+					TEST_RECLAIM,
+					member,
+				),
+		);
+		users.add(username);
+		const restricted = createClient({ url: REDIS_URL, username, password });
+		await restricted.connect();
+		try {
+			const addresses = new RedisAddresses(options.manifest.generation),
+				stream = addresses.stream(options.manifest.topics[0].topic);
+			for (const command of [
+				["XGROUP", "CREATE", stream, "unauthorized", "0-0"],
+				["XGROUP", "DESTROY", stream, "unauthorized"],
+				["XTRIM", stream, "MAXLEN", "0"],
+				["SET", addresses.seal, "wrong"],
+			])
+				await expect(restricted.sendCommand(command)).rejects.toThrow("NOPERM");
+		} finally {
+			await restricted.close();
+		}
 		const broker = new RedisStreamsBroker({
-			redis: { url: REDIS_URL },
+			broadcastGrants: grants,
+			registration,
+			redis: { url: REDIS_URL, username, password },
+			manifest: options.manifest,
 			readTimeout: 100,
 			readCount: 1,
 			reclaim: TEST_RECLAIM,
-			broadcast: FAST_BROADCAST,
-			reaper: { interval: 1000, trim: false },
-			consumerName: options?.consumerName,
-			instanceId: options?.instanceId,
+			healthCheckInterval: 25,
+			consumerName: options.consumerName,
+			instanceId: options.instanceId,
 		});
 		await broker.connect();
 		return broker;
 	},
 	closeBroker: (broker) => broker.close(),
-	async provision(topic) {
-		await using admin = await BrokerHarness.start();
-		await admin.provision(topic);
-	},
+	provisionTopology: (manifest) =>
+		withAdmin(manifest, async (admin) => {
+			receipts.set(manifest, await admin.provisionRoutes());
+		}),
+	provisionSubscription: (manifest, member) =>
+		withAdmin(manifest, async (admin) =>
+			admin.enroll(member, await admin.captureFrontier(member)),
+		),
+	readParking: (manifest, topic) =>
+		withAdmin(manifest, async (_admin, client) => {
+			const entries = await client.xRange(
+				new RedisAddresses(manifest.generation).stream(topic),
+				"-",
+				"+",
+			);
+			return (entries ?? []).map((entry) => entry.message.payload);
+		}),
 	redrive: (broker, args) => broker.redriveDeadLetters(args),
 	quietWindowMs: 1_000,
 });

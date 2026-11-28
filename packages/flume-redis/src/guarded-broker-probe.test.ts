@@ -20,9 +20,7 @@ describe(GuardedBrokerProbe, () => {
 		probe.connectionAbandoned(new Error("gave up"));
 		probe.reclaimed(3);
 		probe.reclaimFailed(new Error("reclaim boom"));
-		probe.reaped({ groupsDestroyed: 2, streamsTrimmed: 1 });
-		probe.reapFailed(new Error("reap boom"));
-		probe.heartbeatFailed(new Error("hb boom"));
+		probe.healthCheckFailed(new Error("hb boom"));
 		probe.redrove({ redriven: 4, skipped: 1 });
 		probe.consumerStalled({
 			stream: "stream",
@@ -42,11 +40,7 @@ describe(GuardedBrokerProbe, () => {
 		expect(delegate.connectionAbandonedCalls).toHaveLength(1);
 		expect(delegate.reclaimedCounts).toEqual([3]);
 		expect(delegate.reclaimFailures).toHaveLength(1);
-		expect(delegate.reapedCalls).toEqual([
-			{ groupsDestroyed: 2, streamsTrimmed: 1 },
-		]);
-		expect(delegate.reapFailures).toHaveLength(1);
-		expect(delegate.heartbeatFailures).toHaveLength(1);
+		expect(delegate.healthCheckFailures).toHaveLength(1);
 		expect(delegate.redroveResults).toEqual([{ redriven: 4, skipped: 1 }]);
 		expect(delegate.consumerStalledCalls).toEqual([
 			{
@@ -108,11 +102,7 @@ describe(GuardedBrokerProbe, () => {
 		expect(() => throwing.connectionAbandoned(new Error("x"))).not.toThrow();
 		expect(() => throwing.reclaimed(1)).not.toThrow();
 		expect(() => throwing.reclaimFailed(new Error("x"))).not.toThrow();
-		expect(() =>
-			throwing.reaped({ groupsDestroyed: 1, streamsTrimmed: 1 }),
-		).not.toThrow();
-		expect(() => throwing.reapFailed(new Error("x"))).not.toThrow();
-		expect(() => throwing.heartbeatFailed(new Error("x"))).not.toThrow();
+		expect(() => throwing.healthCheckFailed(new Error("x"))).not.toThrow();
 		expect(() => throwing.redrove({ redriven: 0, skipped: 0 })).not.toThrow();
 		expect(() =>
 			throwing.consumerStalled({

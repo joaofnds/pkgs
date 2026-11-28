@@ -1,3 +1,4 @@
+import { DEFAULT_TOPOLOGY_GENERATION } from "@joaofnds/flume";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import {
 	JetStreamManager,
@@ -9,18 +10,22 @@ import {
 	Subscription as NatsSubscription,
 } from "@nats-io/nats-core";
 import { connect, NodeConnectionOptions } from "@nats-io/transport-node";
+import { NatsBroadcastGrant, NatsTopology } from "../../src";
 import {
 	BrokerProbe,
 	NatsBrokerOptions,
 	NatsStreamsBroker,
 } from "../../src/index";
-import { streamFor } from "../../src/nats-address";
+import { ConsumerAddress } from "../../src/nats-address";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
+import { FixtureRegistration, RegisteredFixture } from "./registered-topology";
 
 export const NATS_URL = "nats://localhost:4223";
 export const RECOVERY_IDLE_HEARTBEAT_MS = 500;
 
 export class NatsHarness implements AsyncDisposable {
+	private registered?: NatsTopology;
+	grants: readonly NatsBroadcastGrant[] = [];
 	private readonly brokers: NatsStreamsBroker[] = [];
 	private readonly proxies: FaultProxy[] = [];
 	readonly probe = new RecordingBrokerProbe();
@@ -61,11 +66,31 @@ export class NatsHarness implements AsyncDisposable {
 		}
 	}
 
+	get generation(): string {
+		return this.brokerOptions.generation ?? DEFAULT_TOPOLOGY_GENERATION;
+	}
+
+	async provision(spec: FixtureRegistration): Promise<NatsTopology> {
+		const fixture = await RegisteredFixture.setup(
+			this.jsm,
+			{
+				generation: this.generation,
+				...spec,
+			},
+			this.nats.user,
+		);
+		this.registered = fixture.topology();
+		this.grants = fixture.grants;
+		return this.registered;
+	}
+
 	async startBroker(
 		nats: NodeConnectionOptions = {},
 		probe: BrokerProbe = this.probe,
 		options: Pick<
 			NatsBrokerOptions,
+			| "topology"
+			| "broadcastGrants"
 			| "ackWait"
 			| "generation"
 			| "instanceId"
@@ -76,7 +101,9 @@ export class NatsHarness implements AsyncDisposable {
 	): Promise<NatsStreamsBroker> {
 		const broker = new NatsStreamsBroker(
 			{
-				ackWait: 2000,
+				topology: this.registered,
+				broadcastGrants: this.grants,
+				ackWait: this.registered?.profile.ackWaitMs ?? 2000,
 				...this.brokerOptions,
 				...options,
 				nats: { ...this.nats, ...nats },
@@ -95,11 +122,10 @@ export class NatsHarness implements AsyncDisposable {
 		return proxy;
 	}
 
-	async observePull(
-		durable: string,
-		generation = this.brokerOptions.generation,
-	): Promise<NatsSubscription> {
-		const stream = streamFor(generation);
+	async observePull({
+		stream,
+		durable,
+	}: ConsumerAddress): Promise<NatsSubscription> {
 		const requests = this.connection.subscribe(
 			`$JS.API.CONSUMER.MSG.NEXT.${stream.name}.${durable}`,
 			{ max: 1 },

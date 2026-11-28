@@ -10,6 +10,7 @@ import {
 	RunningConsumer,
 } from "../ports/consumer";
 import { ConsumerLifetime } from "../ports/consumer-lifetime";
+import { PublishOutcomeError } from "../ports/publish-outcome-error";
 import { FakeDeliveredMessage } from "./fake-delivered-message";
 import { PublishedMessage } from "./published-message";
 
@@ -109,14 +110,30 @@ export class FakeBroker implements Broker {
 		if (registration.stopped) {
 			throw new Error(`consumer for ${sub.key()} is stopped`);
 		}
+		const instanceId =
+			sub.delivery === DeliveryMode.Broadcast
+				? (registration.sub.instanceId ?? this.instanceId)
+				: undefined;
 		const delivered = new FakeDeliveredMessage(
 			message.topic ?? sub.topic,
 			message.id,
 			message.body,
 			message.deliveryCount,
-			sub.delivery === DeliveryMode.Broadcast
-				? (registration.sub.instanceId ?? this.instanceId)
-				: undefined,
+			instanceId,
+			{
+				isCurrent: () =>
+					!registration.stopped &&
+					registration === this.registrations.get(sub.key()),
+				publish: async (destination, frame) => {
+					if (!destination.equals(registration.sub.parkingTopic(instanceId)))
+						throw new PublishOutcomeError(
+							"refused",
+							new Error("parking destination differs from the subscription"),
+						);
+
+					await this.publish(destination, frame);
+				},
+			},
 		);
 		if (this.ackError !== undefined) {
 			delivered.failAckWith(this.ackError);

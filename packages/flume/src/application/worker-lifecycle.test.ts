@@ -39,7 +39,6 @@ function subscription(name: string) {
 function worker(consumer: Consumer, policy?: ConsumerEndPolicy) {
 	return new Worker(
 		consumer,
-		new FakeBroker(),
 		new JsonCodec(),
 		new FakeClock(),
 		new FakeProbe(),
@@ -502,7 +501,6 @@ describe("worker lifetime", () => {
 					return binding;
 				},
 			},
-			new FakeBroker(),
 			new JsonCodec(),
 			new FakeClock(),
 			probe,
@@ -625,7 +623,6 @@ describe("worker lifetime", () => {
 					return sub.name === "a" ? first : second;
 				},
 			},
-			new FakeBroker(),
 			new JsonCodec(),
 			new FakeClock(),
 			probe,

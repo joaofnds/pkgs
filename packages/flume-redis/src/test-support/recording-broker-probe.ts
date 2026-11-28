@@ -1,7 +1,6 @@
 import { BrokerProbe } from "../broker-probe";
 import { ConsumerStall } from "../consumer-stall";
 import { ConsumerStop } from "../consumer-stop";
-import { ReapResult } from "../reap-result";
 import { RedriveResult } from "../redrive-result";
 
 export class RecordingBrokerProbe implements BrokerProbe {
@@ -11,9 +10,7 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	readonly connectionAbandonedCalls: unknown[] = [];
 	readonly reclaimedCounts: number[] = [];
 	readonly reclaimFailures: unknown[] = [];
-	readonly reapedCalls: ReapResult[] = [];
-	readonly reapFailures: unknown[] = [];
-	readonly heartbeatFailures: unknown[] = [];
+	readonly healthCheckFailures: unknown[] = [];
 	readonly redroveResults: RedriveResult[] = [];
 	readonly consumerStalledCalls: ConsumerStall[] = [];
 	readonly consumerStoppedCalls: ConsumerStop[] = [];
@@ -42,16 +39,8 @@ export class RecordingBrokerProbe implements BrokerProbe {
 		this.reclaimFailures.push(error);
 	}
 
-	reaped(result: ReapResult): void {
-		this.reapedCalls.push(result);
-	}
-
-	reapFailed(error: unknown): void {
-		this.reapFailures.push(error);
-	}
-
-	heartbeatFailed(error: unknown): void {
-		this.heartbeatFailures.push(error);
+	healthCheckFailed(error: unknown): void {
+		this.healthCheckFailures.push(error);
 	}
 
 	redrove(result: RedriveResult): void {

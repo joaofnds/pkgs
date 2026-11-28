@@ -8,11 +8,10 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
-import { FaultProxy } from "@joaofnds/flume-test-support";
+import { waitFor } from "@joaofnds/flume-tck";
 import { Throughput } from "@joaofnds/throughput";
 import { BrokerSaturation } from "../src/index";
-import { BrokerHarness, REDIS_URL } from "./support/harness";
+import { BrokerHarness } from "./support/harness";
 
 const NOOP_HANDLER: EventHandler = { async handle() {} };
 
@@ -55,12 +54,16 @@ function snapshotFor(
 
 describe("saturation gauges", () => {
 	async function start(throughput?: () => Throughput): Promise<BrokerHarness> {
-		return BrokerHarness.start({}, undefined, throughput);
+		return BrokerHarness.start(
+			{ members: [{ name: "h", maxAttempts: 3 }] },
+			undefined,
+			throughput,
+		);
 	}
 
 	it("reports stream depth with no pending once every message is acked", async () => {
 		await using harness = await start();
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		await harness.broker.consume(subscription(topic, "h"), deliveries.deliver);
 
@@ -86,7 +89,7 @@ describe("saturation gauges", () => {
 
 	it("reports the pending count while messages stay unacked", async () => {
 		await using harness = await start();
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		deliveries.mode = "nack";
 		await harness.broker.consume(subscription(topic, "h"), deliveries.deliver);
@@ -105,51 +108,9 @@ describe("saturation gauges", () => {
 		expect(snapshot?.pendingCount).toBe(3);
 	});
 
-	it.each([
-		[
-			"heartbeat",
-			"SET",
-			"heartbeatSweepsSkipped",
-			{ broadcast: { heartbeatInterval: 10 } },
-		],
-		["reap", "SSCAN", "reapSweepsSkipped", { reaper: { interval: 10 } }],
-	] as const)(
-		"counts a skipped %s sweep while the previous sweep is still running",
-		async (sweep, command, gauge, options) => {
-			using proxy = await FaultProxy.start(REDIS_URL);
-			await using harness = await BrokerHarness.start({
-				redis: { url: proxy.url },
-				...options,
-			});
-			const consumer = await harness.broker.consume(
-				subscription(uniqueTopic(), "cache", DeliveryMode.Broadcast),
-				new Deliveries().deliver,
-			);
-
-			proxy.stallOn(`\r\n${command}\r\n`);
-			let stopping: Promise<void> | undefined;
-			try {
-				await waitFor(() => proxy.isStalled, {
-					message: `${sweep} sweep never reached the proxy`,
-				});
-				// Unregister the consumer now so sampling issues no Redis commands during the stall.
-				stopping = consumer.stop();
-				const before = (await harness.broker.sampleSaturation())[gauge];
-
-				await waitFor(
-					async () => (await harness.broker.sampleSaturation())[gauge] > before,
-					{ message: `${sweep} skip gauge did not increase during the stall` },
-				);
-			} finally {
-				proxy.resume();
-				await stopping;
-			}
-		},
-	);
-
 	it("reports local throughput per second after deliveries", async () => {
 		await using harness = await start(() => new Throughput(20, 25));
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		await harness.broker.consume(subscription(topic, "h"), deliveries.deliver);
 
@@ -166,9 +127,14 @@ describe("saturation gauges", () => {
 	});
 
 	it("reports a different throughput for a hot and an idle consumer", async () => {
-		await using harness = await start();
-		const hotTopic = uniqueTopic();
-		const idleTopic = uniqueTopic();
+		await using harness = await BrokerHarness.start({
+			topics: ["hot", "idle"].map((name) => ({
+				name,
+				subscriptions: [{ name, maxAttempts: 3 }],
+			})),
+		});
+		const hotTopic = "hot";
+		const idleTopic = "idle";
 		const drained = new Deliveries();
 		await harness.broker.consume(
 			subscription(hotTopic, "hot"),
@@ -212,13 +178,14 @@ describe("saturation gauges", () => {
 
 	it("counts only a redelivering consumer's fresh reads as throughput", async () => {
 		await using harness = await BrokerHarness.start({
+			members: [{ name: "h", maxAttempts: 3 }],
 			reclaim: {
 				interval: 50,
 				minIdleTime: 100,
 				throughputThreshold: 1_000_000,
 			},
 		});
-		const topic = uniqueTopic();
+		const topic = "orders";
 		const deliveries = new Deliveries();
 		deliveries.mode = "nack";
 		await harness.broker.consume(subscription(topic, "h"), deliveries.deliver);
