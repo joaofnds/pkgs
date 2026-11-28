@@ -6,11 +6,12 @@ import {
 	RedisPressureObservation,
 	RedisPressureProfile,
 } from "./redis-pressure";
+import { RedisPressureSession } from "./redis-pressure-connection";
+import { maxRedisPressureFleet } from "./redis-pressure-retirement";
 import {
 	drift,
 	fields,
 	RedisRegistration,
-	RedisTopologyClient,
 	RedisTopologyReceipt,
 	sameReceipt,
 } from "./redis-registration";
@@ -23,7 +24,7 @@ export type {
 
 /** A trusted physical endpoint. A recorded pressure action binds this inventory to the generation. */
 export interface RedisPressureEndpoint {
-	readonly client: RedisTopologyClient;
+	readonly client: RedisPressureSession;
 	readonly runId: string;
 	readonly role: "primary" | "replica";
 	readonly profile: RedisPressureProfile;
@@ -32,7 +33,7 @@ export interface RedisPressureEndpoint {
 interface Member {
 	readonly runId: string;
 	readonly role: "primary" | "replica";
-	readonly client: RedisTopologyClient;
+	readonly client: RedisPressureSession;
 	readonly pressure: RedisPressure;
 	readonly maxMemoryBytes: number;
 }
@@ -67,6 +68,7 @@ export class RedisPressureOperator {
 		if (
 			!Array.isArray(endpoints) ||
 			!endpoints.length ||
+			endpoints.length > maxRedisPressureFleet ||
 			endpoints.filter((node) => node.role === "primary").length !== 1 ||
 			new Set(endpoints.map((node) => node.runId)).size !== endpoints.length
 		)
@@ -77,6 +79,7 @@ export class RedisPressureOperator {
 			.map(({ client, profile, runId, role }) => {
 				if (
 					!/^[a-f0-9]{40}$/.test(runId) ||
+					client?.runId !== runId ||
 					(role !== "primary" && role !== "replica")
 				)
 					throw drift("pressure endpoint identity");
@@ -108,6 +111,9 @@ export class RedisPressureOperator {
 		]);
 	}
 	private authority() {
+		const pressure = this.journal.receipt(kind, this.manifest.generation);
+		if (pressure && JSON.parse(pressure).state === "retired")
+			throw drift("retired pressure generation");
 		const native = this.journal.receipt(
 			"redis.routes",
 			this.manifest.generation,
@@ -246,6 +252,11 @@ export class RedisPressureOperator {
 			_id,
 			checkpoint,
 		) => {
+			if (
+				checkpoint.saved !== undefined &&
+				checkpoint.saved !== "rollback-resume"
+			)
+				throw drift("pressure request is under physical retirement");
 			const before = await this.inspect();
 			if (action === "resume" && checkpoint.saved === undefined) {
 				this.reclaimed();

@@ -1,5 +1,9 @@
 export { redisBroadcastGrantOperator } from "./redis-broadcast-grant-operator";
 export {
+	RedisPressureConnection,
+	type RedisPressureSession,
+} from "./redis-pressure-connection";
+export {
 	type RedisFleetObservation,
 	type RedisPressureEndpoint,
 	type RedisPressureObservation,
@@ -7,6 +11,15 @@ export {
 	type RedisPressureProfile,
 	type RedisPressureWriter,
 } from "./redis-pressure-operator";
+export type {
+	PendingRedisPressure,
+	RedisPressureFenceProof,
+	RedisPressureGenerationWitness,
+	RedisPressureInventory,
+	RedisPressureRetirementFence,
+	RetiredRedisPressure,
+} from "./redis-pressure-retirement";
+export { retirePendingRedisPressure } from "./redis-pressure-retirement";
 export {
 	RedisRetentionOperator,
 	type RedisSettlementEvidence,

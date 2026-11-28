@@ -12,6 +12,7 @@ import {
 } from "../src/index";
 import { RedisBroadcastAuthority } from "../src/redis-broadcast-authority";
 import { RedisPressure } from "../src/redis-pressure";
+import { RedisPressureConnection } from "../src/redis-pressure-connection";
 import { RedisRetention } from "../src/redis-retention";
 import { fleetPressure } from "./pressure-fleet";
 
@@ -229,7 +230,14 @@ async function exercise(url: string) {
 			runtime.push(broker);
 		}
 		await admin.sendCommand(["ACL", "SAVE"]);
-		const pressure = new RedisPressure(admin, manifest, receipt, {
+		const runId = /^run_id:([a-f0-9]{40})\r?$/m.exec(
+			await admin.info("server"),
+		)?.[1];
+		assert.ok(runId);
+		const session = cleanup.use(
+			new RedisPressureConnection(runId, { url, password }),
+		);
+		const pressure = new RedisPressure(session, manifest, receipt, {
 			maxMemoryBytes: 8 * 1024 * 1024,
 			runtimeUsers,
 			adminUsers: ["default"],

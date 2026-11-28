@@ -7,6 +7,7 @@ import { Topic, TopologyManifest } from "@joaofnds/flume";
 import { DeploymentJournal } from "@joaofnds/flume/operator";
 import { createClient } from "redis";
 import { RedisAddresses } from "../src/redis-addresses";
+import { RedisPressureConnection } from "../src/redis-pressure-connection";
 import {
 	RedisPressureEndpoint,
 	RedisPressureOperator,
@@ -56,6 +57,9 @@ export async function fleetPressure(
 			if (client.isOpen) await client.close();
 		});
 		return client;
+	}
+	function session(runId: string, url: string) {
+		return close.use(new RedisPressureConnection(runId, { url, password }));
 	}
 	try {
 		const primary = await connect(primaryUrl),
@@ -147,7 +151,7 @@ export async function fleetPressure(
 			)?.[1];
 			assert.ok(runId);
 			endpoints.push({
-				client,
+				client: session(runId, role === "primary" ? primaryUrl : replicaUrl),
 				role,
 				runId,
 				profile: {
@@ -172,7 +176,7 @@ export async function fleetPressure(
 		await assert.rejects(
 			new RedisPressureOperator(journal, manifest, registration, [
 				endpoints[0],
-				{ ...endpoints[1], client: primary },
+				{ ...endpoints[1], client: session(endpoints[1].runId, primaryUrl) },
 			]).inspect(),
 		);
 		const writer = await connect(primaryUrl, users[0]);
@@ -307,6 +311,7 @@ export async function fleetPressure(
 				: {
 						...node,
 						client: {
+							runId: node.runId,
 							sendCommand: async (args: string[]) => {
 								if (
 									nativeErrors.length < failCount &&
@@ -400,7 +405,8 @@ export async function fleetPressure(
 		}
 		// A Redis restart changes its run ID even at the same logical endpoint.
 		if (small === "replica") {
-			const restarted = await connect(await faults.restartReplica());
+			const restartedUrl = await faults.restartReplica();
+			const restarted = await connect(restartedUrl);
 			await restarted.configSet("maxmemory", String(size("replica")));
 			await restarted.configSet("masterauth", password);
 			await restarted.sendCommand(["REPLICAOF", "pressure", "6379"]);
@@ -415,7 +421,9 @@ export async function fleetPressure(
 			)?.[1];
 			assert.ok(runId && runId !== original.runId);
 			const liveClient = endpoints.map((node) =>
-				node === original ? { ...node, client: restarted } : node,
+				node === original
+					? { ...node, client: session(original.runId, restartedUrl) }
+					: node,
 			);
 			await assert.rejects(
 				new RedisPressureOperator(
@@ -426,14 +434,16 @@ export async function fleetPressure(
 				).inspect(),
 				(err) =>
 					err instanceof Error &&
-					/role or replica count/.test(String(err.cause)),
+					/physical pressure endpoint run ID/.test(String(err.cause)),
 			);
 			const updated = new RedisPressureOperator(
 				journal,
 				manifest,
 				registration,
 				liveClient.map((node) =>
-					node.role === "replica" ? { ...node, runId } : node,
+					node.role === "replica"
+						? { ...node, runId, client: session(runId, restartedUrl) }
+						: node,
 				),
 			);
 			assert.equal((await updated.inspect()).length, 2);

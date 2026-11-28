@@ -262,7 +262,27 @@ Run `RedisPressureOperator` from an administrative process independent of the wo
 
 Call `sample(journal.status().revision)` on the deployment's polling interval. It verifies peer addresses, replication lineage and native roles. A crossing on any node pauses live writes across the inventory and persists the ACL file on each node. After an operator process restart, reopen the journal with the same verified inventory. `resume(journal.status().revision)` checks every node's headroom and requires a positive trim receipt for this generation newer than the pause. If a resume fails to persist the ACL on any node, the operator restores the fleet pause and reports the error. A rollback that still needs work remains pending in the journal.
 
-The first recorded pressure action binds the generation to its Redis run IDs and roles. If Redis restarts or a replica is promoted after that point, keep the affected endpoints and application credentials fenced. Follow the deployment cutover procedure to provision a fresh topology generation, enroll its subscriptions, and initialize its pressure operator with the new registration receipt and verified endpoint inventory before admitting application traffic. Run the new pressure operator’s first sample against every eligible endpoint while the deployment fence is still held. If the old journal has a pending pressure operation and its pinned inventory can no longer be verified, the journal blocks cutover. Keep the deployment fenced and escalate for recovery. The operator has no same-generation inventory replacement or way to abandon that pending command.
+For each inventory entry, use a dedicated `new RedisPressureConnection(runId, { url, username, password })` from `@joaofnds/flume-redis/operator`. Supply one direct endpoint per Redis process. A gateway that can change backends on the same open socket cannot satisfy the identity check. First use checks the native run ID on the command socket. The connection admits 16 requests and bounds each call, including the first handshake, by `timeoutMs` (5000 ms by default, configurable from 100 to 10000 ms). Dispose of a failed connection. A new connection to the enrolled run ID can reconcile a pending action. A replacement process needs a new generation.
+
+The first pressure action binds the generation to its run IDs and roles. The qualified fleet comprises one primary and up to 63 promotable replicas. Following a restart or role change, keep application ingress under the deployment fence. Provision and enroll a fresh generation with its actual inventory and run its first pressure sample under that fence.
+
+### Retire an interrupted pressure action
+
+A journal with a pending pressure action blocks generation cutover. If its original process has disappeared, reopen the original journal and read `journal.status().pending`. Pass that operation’s exact ID, manifest, registered receipt and original reclaim settings to the recovery function.
+
+```ts
+import { retirePendingRedisPressure } from "@joaofnds/flume-redis/operator";
+
+const retired = await retirePendingRedisPressure(
+  journal, manifest, registration, pending.operationId, retirementFence, reclaim,
+);
+```
+
+Implement `RedisPressureRetirementFence` with an infrastructure identity outside the pressure controller’s credentials. All controllers sharing this authority and journal must use the same qualified artifact. Its read-only witness must authenticate the active authority, generation and complete eligible fleet independently of the proposed inventory. Include every original run ID and every currently eligible replacement or promoted node, up to 128 distinct process identities after a complete substitution. Keep a durable record of physical exclusion for each unavailable original.
+
+The infrastructure owner compares the independent witness version and atomically reserves that authority and inventory for the exact incident. On every subsequent observation it returns the held operation ID, reservation token and original inventory reference. While that hold is active, prevent topology changes and admissions. Make each withdrawal conditional on the same hold. Revoke and persist application and old administrative access at every eligible endpoint, terminate already admitted clients, and account for buffered commands. Return separate durable evidence references for ingress closure and command retirement, both bound to the operation, token and exact run IDs. Set a finite service-side deadline on read-only evidence calls and honor their abort signals.
+
+A successful retirement records the original pause or resume outcome as `"unknown"`. Reopening that receipt performs no further withdrawal. Missing proof leaves the same incident pending. When the normal generation cutover takes over, transfer the independent hold atomically to its exact journaled operation, preserve the predecessor fence, and verify effects and parking before admitting the successor.
 
 Run `bun run nx qualify:pressure @joaofnds/flume-redis` against a local Docker Unix socket to exercise both boundaries. The qualification starts an isolated 8 MiB noeviction Redis with append-only persistence, two independent producers, pending and unread groups, and a 50 ms sampling interval. Separate primary and replica runs cross each threshold with zero application connections. Reloading each node’s saved ACL verifies both the pause and per-principal resume. The qualification removes its Docker resources and temporary journals on exit.
 

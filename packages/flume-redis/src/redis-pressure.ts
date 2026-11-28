@@ -1,9 +1,9 @@
 import { Topic, TopologyManifest, validateAddressPart } from "@joaofnds/flume";
 import { ReclaimOptions, resolveReclaim } from "./options";
+import { RedisPressureSession } from "./redis-pressure-connection";
 import {
 	drift,
 	RedisRegistration,
-	RedisTopologyClient,
 	RedisTopologyReceipt,
 } from "./redis-registration";
 import { runtimeAccess } from "./redis-runtime-acl";
@@ -72,7 +72,7 @@ export class RedisPressure {
 	private readonly maximum: number;
 
 	constructor(
-		private readonly client: RedisTopologyClient,
+		private readonly client: RedisPressureSession,
 		manifest: TopologyManifest,
 		receipt: RedisTopologyReceipt,
 		profile: RedisPressureProfile,
