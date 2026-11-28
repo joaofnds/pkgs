@@ -49,6 +49,11 @@ const mutations = [
 		"delivers nothing more once the running consumer is stopped",
 		"delivery observed after stop",
 	],
+	[
+		"late-history",
+		"does not deliver events published before a startFrom:new subscription",
+		"historical record during the quiet window",
+	],
 ] as const;
 
 async function runContract(mutation: Mutation | "lossy", testPattern = "") {

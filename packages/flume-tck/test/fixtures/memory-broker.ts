@@ -12,7 +12,11 @@ import {
 import { FakeDeliveredMessage } from "@joaofnds/flume/testing";
 
 export type Mutation =
-	"healthy" | "all-to-one" | "later-duplicate" | "missing-stop";
+	| "healthy"
+	| "all-to-one"
+	| "later-duplicate"
+	| "missing-stop"
+	| "late-history";
 
 interface Entry {
 	readonly id: string;
@@ -102,6 +106,10 @@ export class MemoryBrokerNetwork {
 			pending: history.map((entry) => ({ entry, count: 1 })),
 		};
 		groups.set(key, group);
+		if (this.mutation === "late-history" && sub.startFrom === "new") {
+			for (const old of this.logs.get(topicKey) ?? [])
+				this.enqueueAgain(group, old, 0, 35);
+		}
 		const lifetime = new ConsumerLifetime("starting");
 		return {
 			lifetime,

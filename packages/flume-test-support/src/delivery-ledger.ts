@@ -11,6 +11,7 @@ import {
 	Flume,
 	JsonRecord,
 	Probe,
+	PublishOutcomeError,
 	SubscribeOptions,
 	Subscription,
 } from "@joaofnds/flume";
@@ -261,7 +262,9 @@ export class DeliveryLedger {
 		} catch (error) {
 			emission.outcome = "unknown";
 			try {
-				emission.outcome = options.classifyFailure?.(error) ?? "unknown";
+				emission.outcome =
+					options.classifyFailure?.(error) ??
+					(error instanceof PublishOutcomeError ? error.outcome : "unknown");
 			} catch (classificationError) {
 				throw new AggregateError(
 					[error, classificationError],
@@ -291,7 +294,8 @@ export class DeliveryLedger {
 			get lifetime() {
 				return broker.lifetime;
 			},
-			publish: (topic, body) => broker.publish(topic, body),
+			publishWindow: broker.publishWindow,
+			publish: (topic, body, staged) => broker.publish(topic, body, staged),
 			prepare,
 			consume: async (sub, deliver) =>
 				activateConsumer(await prepare(sub, deliver)),

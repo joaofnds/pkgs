@@ -59,6 +59,7 @@ export function registerDeliveryTests<B extends Broker>(
 	it("does not deliver events published before a startFrom:new subscription", async () => {
 		const broker = await fixture.broker();
 		const topic = new Topic(uniqueTopic());
+		await fixture.options.provision?.(topic);
 		await broker.publish(topic, encode("old"));
 
 		const collector = new Collector();
@@ -68,7 +69,11 @@ export function registerDeliveryTests<B extends Broker>(
 		await broker.publish(topic, encode("new"));
 		await fixture.waitFor(() => collector.messages.length >= 1);
 
-		expect(collector.bodies()).toEqual(["new"]);
+		await fixture.quiet();
+		expect(
+			collector.bodies(),
+			"historical record during the quiet window",
+		).toEqual(["new"]);
 	});
 }
 
@@ -78,6 +83,7 @@ export function registerStartFromTests<B extends Broker>(
 	it("replays events published before a startFrom:beginning subscription", async () => {
 		const broker = await fixture.broker();
 		const topic = new Topic(uniqueTopic());
+		await fixture.options.provision?.(topic);
 		await broker.publish(topic, encode("old"));
 
 		const collector = new Collector();

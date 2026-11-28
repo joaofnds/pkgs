@@ -45,6 +45,7 @@ export interface RedriveOutcome {
 export interface BrokerContractOptions<B extends Broker> {
 	makeBroker(options?: MakeBrokerOptions): Promise<B>;
 	closeBroker(broker: B): Promise<void>;
+	provision?(topic: Topic): Promise<void>;
 	readonly capabilities: BrokerCapabilities;
 	// required iff capabilities.redrive — the adapter's redriveDeadLetters method.
 	redrive?(broker: B, parking: Topic): Promise<RedriveOutcome>;

@@ -7,6 +7,7 @@ import {
 	EventHandler,
 	Flume,
 	JsonCodec,
+	PublishOutcomeError,
 	RetryPolicy,
 	Subscription,
 	SystemClock,
@@ -43,6 +44,14 @@ function instance(
 		clock: new SystemClock(),
 		instanceId,
 	});
+}
+
+function rejectingBroker(failure: PublishOutcomeError): Broker {
+	const broker = new FakeBroker();
+	broker.publish = async () => {
+		throw failure;
+	};
+	return broker;
 }
 
 function route(
@@ -192,26 +201,71 @@ describe(DeliveryLedger, () => {
 		"records the %s publish outcome separately",
 		async (outcome) => {
 			const failure = new Error(outcome);
-			const broker = new FakeBroker();
 			const ledger = new DeliveryLedger();
-			const app = instance(ledger, {
-				publish: async () => {
-					throw failure;
-				},
-				lifetime: broker.lifetime,
-				prepare: broker.prepare.bind(broker),
-				consume: broker.consume.bind(broker),
-			});
+			const app = instance(
+				ledger,
+				rejectingBroker(new PublishOutcomeError(outcome, failure)),
+			);
 			app.subscribe(ORDERS, CHARGE);
 
-			await expect(
-				app.emit(ORDERS, ORDER, { classifyFailure: () => outcome }),
-			).rejects.toBe(failure);
+			await expect(app.emit(ORDERS, ORDER)).rejects.toMatchObject({
+				outcome,
+				cause: failure,
+			});
 
 			expect(ledger.outcome(ORDERS, ORDER)).toBe(outcome);
 			await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
 		},
 	);
+
+	it("uses the caller's classification while rethrowing the exact publish failure", async () => {
+		const cause = new Error("custom refusal");
+		const broker = rejectingBroker(new PublishOutcomeError("unknown", cause));
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, broker);
+		app.subscribe(ORDERS, CHARGE);
+		let observed: unknown;
+		const failure = await app
+			.emit(ORDERS, ORDER, {
+				classifyFailure(error) {
+					observed = error;
+					return "refused";
+				},
+			})
+			.catch((error: unknown) => error);
+
+		expect(failure).toBeInstanceOf(PublishOutcomeError);
+		expect(failure).toMatchObject({ outcome: "unknown", cause });
+		expect(observed).toBe(failure);
+		expect(ledger.outcome(ORDERS, ORDER)).toBe("refused");
+	});
+
+	it("records unknown and preserves both failures when the caller's classifier throws", async () => {
+		const broker = rejectingBroker(
+			new PublishOutcomeError("rejected", new Error("capacity")),
+		);
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, broker);
+		app.subscribe(ORDERS, CHARGE);
+		const classification = new Error("classifier failed");
+		let observed: unknown;
+		const failure = await app
+			.emit(ORDERS, ORDER, {
+				classifyFailure(error) {
+					observed = error;
+					throw classification;
+				},
+			})
+			.catch((error: unknown) => error);
+
+		expect(observed).toBeInstanceOf(PublishOutcomeError);
+		expect(failure).toBeInstanceOf(AggregateError);
+		expect(failure).toMatchObject({
+			cause: observed,
+			errors: [observed, classification],
+		});
+		expect(ledger.outcome(ORDERS, ORDER)).toBe("unknown");
+	});
 
 	it("keeps a pending publish visible until it completes", async () => {
 		const broker = new FakeBroker();
@@ -256,7 +310,10 @@ describe(DeliveryLedger, () => {
 		const charge = app.subscribe(ORDERS, CHARGE);
 		const audit = app.subscribe(ORDERS, "audit");
 		await start(app);
-		await expect(app.emit(ORDERS, ORDER)).rejects.toBe(lostReply);
+		await expect(app.emit(ORDERS, ORDER)).rejects.toMatchObject({
+			outcome: "unknown",
+			cause: lostReply,
+		});
 
 		await deliverOrder(broker);
 		ledger.observe(committed(charge));

@@ -1,15 +1,50 @@
 import net from "node:net";
+import { StringDecoder } from "node:string_decoder";
 
 interface Pair {
 	readonly client: net.Socket;
 	readonly upstream: net.Socket;
 }
 
+class RequestMarker {
+	private readonly streams = new WeakMap<
+		Pair,
+		{ decoder: StringDecoder; suffix: Buffer }
+	>();
+	private readonly needle: Buffer;
+
+	constructor(text: string) {
+		if (!text.length) throw new Error("request marker must be nonempty");
+		this.needle = Buffer.from(text.toUpperCase());
+	}
+
+	matches(pair: Pair, chunk: Buffer | string): boolean {
+		let stream = this.streams.get(pair);
+		if (!stream) {
+			stream = { decoder: new StringDecoder("utf8"), suffix: Buffer.alloc(0) };
+			this.streams.set(pair, stream);
+		}
+		// A read can end inside a UTF-8 code point. Fold only complete code
+		// points, then search their bytes with this socket's prior overlap.
+		const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+		const normalized = Buffer.from(stream.decoder.write(bytes).toUpperCase());
+		const request = Buffer.concat([stream.suffix, normalized]);
+		const offset = Math.max(0, request.length - this.needle.length + 1);
+		stream.suffix = Buffer.from(request.subarray(offset));
+		return request.includes(this.needle);
+	}
+}
+
 export class FaultProxy implements Disposable {
 	private readonly server: net.Server;
 	private readonly pairs = new Set<Pair>();
 	private readonly buffered: Array<() => void> = [];
-	private pattern?: string;
+	private stall?: { marker: RequestMarker; held(): void };
+	private replyFault?: {
+		readonly marker: RequestMarker;
+		readonly dropped: () => void;
+		connection?: Pair;
+	};
 	private stalled = false;
 	private refusing = false;
 
@@ -22,7 +57,10 @@ export class FaultProxy implements Disposable {
 		this.server = server;
 	}
 
-	static async start(upstreamUrl: string): Promise<FaultProxy> {
+	static async start(
+		upstreamUrl: string,
+		onDial?: () => void,
+	): Promise<FaultProxy> {
 		const upstream = new URL(upstreamUrl);
 		if (upstream.port === "") {
 			throw new Error(`fault proxy upstream has no port: ${upstreamUrl}`);
@@ -34,7 +72,10 @@ export class FaultProxy implements Disposable {
 			upstream.hostname,
 			Number(upstream.port),
 		);
-		server.on("connection", (client) => proxy.connect(client));
+		server.on("connection", (client) => {
+			onDial?.();
+			proxy.connect(client);
+		});
 		await new Promise<void>((resolve) =>
 			server.listen(0, "127.0.0.1", resolve),
 		);
@@ -57,21 +98,32 @@ export class FaultProxy implements Disposable {
 		return this.stalled;
 	}
 
-	// Arms the stall: the first client→server chunk carrying `pattern` stops
-	// forwarding on every connection, including ones dialled after the stall.
-	stallOn(pattern: string): void {
-		this.pattern = pattern.toUpperCase();
+	stallOn(pattern: string): Promise<void> {
+		const held = Promise.withResolvers<void>();
+		this.stall = { marker: new RequestMarker(pattern), held: held.resolve };
 		this.stalled = false;
+		return held.promise;
+	}
+
+	dropRepliesAfter(pattern: string): Promise<void> {
+		const dropped = Promise.withResolvers<void>();
+		this.replyFault = {
+			marker: new RequestMarker(pattern),
+			dropped: dropped.resolve,
+		};
+		return dropped.promise;
 	}
 
 	resume(): void {
-		this.pattern = undefined;
+		this.replyFault = undefined;
+		this.stall = undefined;
 		this.stalled = false;
 		const pending = this.buffered.splice(0);
 		for (const flush of pending) flush();
 	}
 
 	sever(): void {
+		this.replyFault = undefined;
 		for (const pair of [...this.pairs]) {
 			pair.client.destroy();
 			pair.upstream.destroy();
@@ -90,7 +142,7 @@ export class FaultProxy implements Disposable {
 	}
 
 	close(): void {
-		this.pattern = undefined;
+		this.stall = undefined;
 		this.stalled = false;
 		this.buffered.length = 0;
 		this.sever();
@@ -123,21 +175,27 @@ export class FaultProxy implements Disposable {
 		client.on("close", drop);
 		upstream.on("close", drop);
 
-		client.on("data", (chunk) => this.forward(chunk, upstream, true));
-		upstream.on("data", (chunk) => this.forward(chunk, client, false));
+		client.on("data", (chunk) => {
+			const fault = this.replyFault;
+			if (fault && !fault.connection && fault.marker.matches(pair, chunk))
+				fault.connection = pair;
+			if (!this.stalled && this.stall?.marker.matches(pair, chunk)) {
+				this.stalled = true;
+				this.stall.held();
+			}
+			this.forward(chunk, upstream);
+		});
+		upstream.on("data", (chunk) => {
+			if (this.replyFault?.connection === pair) {
+				this.replyFault.dropped();
+				return;
+			}
+
+			this.forward(chunk, client);
+		});
 	}
 
-	private forward(
-		chunk: string | Buffer,
-		destination: net.Socket,
-		fromClient: boolean,
-	): void {
-		if (fromClient && !this.stalled && this.pattern !== undefined) {
-			if (String(chunk).toUpperCase().includes(this.pattern)) {
-				this.stalled = true;
-			}
-		}
-
+	private forward(chunk: string | Buffer, destination: net.Socket): void {
 		if (!this.stalled) {
 			if (!destination.destroyed) destination.write(chunk);
 			return;

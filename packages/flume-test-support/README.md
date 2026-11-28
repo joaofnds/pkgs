@@ -36,11 +36,17 @@ proxy.close();
 drops credentials, a path such as a Redis database index, and a query, so pass
 those to the client separately.
 
-Every fault acts on all of the proxy's connections at once. Once any client sends
-the stall pattern, matched in any case, traffic stops both ways on every
-connection, including ones dialled later, until `resume()`. `sever()` closes them
-all and leaves a stall armed. Route only the clients a test means to fault
-through the proxy.
+`stallOn(pattern)` matches case-insensitive request bytes. Once any client
+matches, the proxy holds traffic in both directions across all of its current
+and subsequent connections until `resume()`. `sever()` closes current
+connections and leaves a stall armed.
+
+To lose a reply while the request can still reach the server, use
+`const dropped = proxy.dropRepliesAfter(pattern)` before sending. The first
+connection with a matching request keeps forwarding writes and drops subsequent
+reply bytes on that connection. Other connections continue normally.
+`await dropped` observes the first discarded reply bytes. `resume()` allows
+future replies through. Already discarded bytes cannot be recovered.
 
 `refuseNew()` followed by `sever()` is how a suite makes a client spend its
 reconnect budget. Refuse first, so a redial cannot be forwarded if the test
@@ -72,9 +78,11 @@ try {
 ```
 
 The ledger reserves each `(topic, key)` before publishing. Use a distinct fixture
-key for each operation. A successful publish is confirmed, and a failure is
-unknown unless the fixture supplies independent grounds to classify it as
-pre-send refused or broker rejected. `outcome(topic, key)` exposes the result.
+key for each operation. A successful publish is `confirmed`. For a typed
+`PublishOutcomeError`, the ledger records the adapter's `refused`, `rejected`
+or `unknown` outcome. Other failures default to `unknown`. The fixture may
+supply `classifyFailure` on an emit when it has independent evidence for a
+classification. `outcome(topic, key)` exposes the result.
 
 The default fixture emits a `JsonRecord` containing `ledgerTopic` and
 `ledgerKey`. For a custom codec, pass `{ payload }` as the third argument to

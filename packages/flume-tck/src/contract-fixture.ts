@@ -59,7 +59,8 @@ export class ContractFixture<B extends Broker> {
 		const flume = new Flume({
 			namespace: this.namespace,
 			broker: {
-				publish: (topic, body) => broker.publish(topic, body),
+				publishWindow: broker.publishWindow,
+				publish: (topic, body, staged) => broker.publish(topic, body, staged),
 				get lifetime() {
 					return broker.lifetime;
 				},

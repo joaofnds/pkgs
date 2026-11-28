@@ -17,6 +17,7 @@ a test file with a factory that produces a connected broker against your real ba
 // packages/flume-redis/test/conformance.test.ts
 import { brokerContractTests } from "@joaofnds/flume-tck";
 import { RedisStreamsBroker } from "../src/index";
+import { BrokerHarness } from "./support/harness";
 
 brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
   capabilities: {
@@ -30,15 +31,28 @@ brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
       redis: { url: "redis://localhost:6381" },
       consumerName: options?.consumerName,
       instanceId: options?.instanceId,
-      /* test-fast reclaim / broadcast tuning */
+      readTimeout: 100,
+      readCount: 1,
+      reclaim: { interval: 50, minIdleTime: 750, throughputThreshold: 1_000_000 },
+      broadcast: { heartbeatInterval: 25, heartbeatTtl: 100 },
+      reaper: { interval: 1000, trim: false },
     });
     await broker.connect();
     return broker;
   },
   closeBroker: (broker) => broker.close(),
+  async provision(topic) {
+    await using admin = await BrokerHarness.start();
+    await admin.provision(topic);
+  },
+  quietWindowMs: 1000,
   redrive: (broker, args) => broker.redriveDeadLetters(args),
 });
 ```
+
+The Redis fixture provisions the stream through a separate admin connection.
+This lets the suite publish before enrolling a consumer. Redis rejects a
+publication to a missing stream.
 
 Bun loads the kit's TypeScript source directly. Run the adapter's Nx test target
 to build dependencies and manage its test server.

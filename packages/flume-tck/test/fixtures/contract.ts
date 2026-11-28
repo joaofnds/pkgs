@@ -8,6 +8,7 @@ const modes: readonly (Mutation | "lossy")[] = [
 	"all-to-one",
 	"later-duplicate",
 	"missing-stop",
+	"late-history",
 ];
 const mutation = modes.find((mode) => mode === process.env.FLUME_TCK_MUTATION);
 if (!mutation) throw new Error("unknown FLUME_TCK_MUTATION");

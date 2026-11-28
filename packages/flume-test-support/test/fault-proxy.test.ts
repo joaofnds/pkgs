@@ -8,21 +8,27 @@ import {
 	it,
 } from "bun:test";
 import net from "node:net";
-import { setTimeout as sleep } from "node:timers/promises";
 import { FaultProxy } from "../src/fault-proxy";
 
 class EchoServer {
-	private constructor(private readonly server: net.Server) {}
+	private constructor(
+		private readonly server: net.Server,
+		readonly received: () => number,
+	) {}
 
 	static async start(): Promise<EchoServer> {
+		let bytes = 0;
 		const server = net.createServer((socket) => {
+			socket.on("data", (chunk) => {
+				bytes += chunk.length;
+			});
 			socket.on("error", () => {});
 			socket.pipe(socket);
 		});
 		await new Promise<void>((resolve) =>
 			server.listen(0, "127.0.0.1", resolve),
 		);
-		return new EchoServer(server);
+		return new EchoServer(server, () => bytes);
 	}
 
 	get url(): string {
@@ -65,13 +71,17 @@ class Client {
 	}
 
 	async echo(text: string): Promise<string> {
-		const reply = new Promise<string>((resolve) =>
-			this.socket.once("data", (chunk) => resolve(String(chunk))),
+		return (await this.echoBytes(Buffer.from(text))).toString();
+	}
+
+	async echoBytes(bytes: Buffer): Promise<Buffer> {
+		const reply = new Promise<Buffer>((resolve) =>
+			this.socket.once("data", resolve),
 		);
 		const closed = this.closed.then(() => {
 			throw new Error("connection closed before the echo");
 		});
-		this.socket.write(text);
+		this.socket.write(bytes);
 		return Promise.race([reply, closed]);
 	}
 
@@ -130,19 +140,80 @@ describe(FaultProxy, () => {
 	});
 
 	describe("stallOn", () => {
-		it("holds client traffic carrying the pattern until resume, whatever its case", async () => {
-			const client = await connect();
-			proxy.stallOn("ping");
+		it.each([
+			{
+				name: "ASCII case",
+				marker: "ping",
+				prefix: Buffer.from("PI"),
+				suffix: Buffer.from("nG"),
+			},
+			{
+				name: "split UTF-8 code point",
+				marker: "café",
+				prefix: Buffer.from([0x43, 0x41, 0x46, 0xc3]),
+				suffix: Buffer.from([0xa9]),
+			},
+		])(
+			"holds a marker across reads ($name) until the upstream receives it on resume",
+			async ({ marker, prefix, suffix }) => {
+				const client = await connect();
+				const control = await Client.connect(upstream.url);
+				clients.push(control);
+				const stalled = proxy.stallOn(marker);
+				expect(await client.echoBytes(prefix)).toEqual(prefix);
+				const before = upstream.received();
+				const reply = client.echoBytes(suffix);
+				try {
+					const observed = await Promise.race([
+						stalled.then(() => "held"),
+						reply.then(() => "escaped"),
+					]);
+					expect(observed).toBe("held");
+					// An independent client talks directly to the same upstream. Its
+					// round trip gives any mistakenly forwarded bytes time to arrive.
+					expect(await control.echo("barrier")).toBe("barrier");
+					expect(upstream.received() - before).toBe(
+						Buffer.byteLength("barrier"),
+					);
+				} finally {
+					proxy.resume();
+					expect(await reply).toEqual(suffix);
+				}
+			},
+		);
+	});
 
-			const reply = client.echo("PING");
-			const heldReply = await Promise.race([
-				reply,
-				sleep(50).then(() => "held"),
+	it("keeps partial marker bytes separately for every connection", async () => {
+		const first = await connect();
+		const second = await connect();
+		const stalled = proxy.stallOn("é");
+		const lead = Buffer.from([0xc3]);
+		const tail = Buffer.from([0xa9]);
+		expect(await first.echoBytes(lead)).toEqual(lead);
+		const reply = second.echoBytes(tail);
+		try {
+			const shared = await Promise.race([
+				reply.then(() => false),
+				stalled.then(() => true),
 			]);
+			expect(shared).toBe(false);
+		} finally {
 			proxy.resume();
+			await reply;
+		}
+	});
 
-			expect(heldReply).toBe("held");
-			expect(await reply).toBe("PING");
+	describe("dropRepliesAfter", () => {
+		it("drops the reply to a forwarded command while an independent connection keeps working", async () => {
+			const publishing = await connect();
+			const control = await connect();
+			const dropped = proxy.dropRepliesAfter("write");
+			const outcome = publishing.echo("WRITE").catch(() => "closed");
+
+			await dropped;
+			expect(await control.echo("ping")).toBe("ping");
+			proxy.sever();
+			expect(await outcome).toBe("closed");
 		});
 	});
 
@@ -169,6 +240,21 @@ describe(FaultProxy, () => {
 	});
 
 	describe("refuseNew", () => {
+		it("reports each inbound dial even when refusing new clients", async () => {
+			let dials = 0;
+			using observed = await FaultProxy.start(upstream.url, () => {
+				dials++;
+			});
+			observed.refuseNew();
+
+			const first = await Client.connect(observed.url);
+			await first.closed;
+			const second = await Client.connect(observed.url);
+			await second.closed;
+
+			expect(dials).toBe(2);
+		});
+
 		it("closes a new connection while the port stays bound", async () => {
 			proxy.refuseNew();
 
