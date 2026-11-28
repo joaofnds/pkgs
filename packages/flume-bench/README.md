@@ -46,6 +46,18 @@ FLUME_LAB_PASSWORD=unused docker compose -p <printed-project-name> -f qualificat
 
 This exercise measures broker process failures with retained storage on one Docker host. Physical power loss, independent disks and cross-site availability require their own evidence. End-to-end Flume recovery times include application detection, reconnect and confirmed settlement.
 
+The Redis clock runs from the primary kill request through acknowledgement of the surviving pending entry on the promoted replica (`promotedProgressMs`). JetStream reports two clocks. `electedWriteMs` ends at the first confirmed write after leader loss. `restoredConsumerMs` runs from restarting the two servers until the durable consumer has a leader and two current followers. The fixture checks the durable's saved position before it acknowledges another message. The `recoveredUnknown` array lists any records found for the publish that received no confirmation from the minority.
+
+### Replaying a recovery decision
+
+The Flume core suite also runs 32 deterministic schedules against the production replacement controller. It controls time, dial completion, cancellation and physical retirement. The test tracks occupied resources independently and prints the event history on failure. Replay an individual schedule from the repository root.
+
+```sh
+FLUME_RECOVERY_SEED=29991 bun run nx test @joaofnds/flume --skip-nx-cache -- managed-replacement-schedule.test.ts
+```
+
+The seed reproduces the controller's decisions within the simulated clock. The Docker fixture exercises actual persistence and elections, whose elapsed times vary across runs.
+
 ## Resilience qualification measurements
 
 Record the exact artifact hash, runtime, resolved client and broker versions, host
