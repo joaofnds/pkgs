@@ -7,9 +7,18 @@ import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 
 const pexecFile = promisify(execFile);
+const dockerLimits = {
+	timeout: 10_000,
+	killSignal: "SIGKILL" as const,
+	maxBuffer: 16 * 1024,
+};
 
 export function resolveContainer(service: string): string {
-	const id = execFileSync("docker", ["compose", "ps", "-q", service])
+	const id = execFileSync(
+		"docker",
+		["compose", "ps", "-q", service],
+		dockerLimits,
+	)
 		.toString()
 		.trim();
 	if (id === "") {
@@ -24,14 +33,15 @@ export function resolveContainer(service: string): string {
 // --no-stream samples one ~1s CPU delta on the daemon, off the event loop.
 export async function sampleContainerCores(
 	containerId: string,
+	signal: AbortSignal,
 ): Promise<number> {
-	const { stdout } = await pexecFile("docker", [
-		"stats",
-		"--no-stream",
-		"--format",
-		"{{.CPUPerc}}",
-		containerId,
-	]);
+	const { stdout } = await pexecFile(
+		"docker",
+		["stats", "--no-stream", "--format", "{{.CPUPerc}}", containerId],
+		{ ...dockerLimits, signal },
+	);
 	const pct = Number.parseFloat(stdout.trim().replace("%", ""));
-	return Number.isFinite(pct) ? pct / 100 : 0;
+	if (!Number.isFinite(pct))
+		throw new Error(`invalid Docker CPU reading: ${stdout.trim()}`);
+	return pct / 100;
 }

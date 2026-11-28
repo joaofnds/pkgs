@@ -1,10 +1,17 @@
 services:
   redis:
     image: redis:8.10.3-alpine3.23
+    command:
+      [
+        "redis-server",
+        "--requirepass",
+        "${FLUME_LAB_PASSWORD:?use the benchmark target}",
+      ]
     ports:
-      - 6381:6379
+      - "127.0.0.1::6379"
   nats:
     image: nats:2.15.3-alpine3.22
-    command: ["-js"]
+    command:
+      ["-js", "--auth", "${FLUME_LAB_PASSWORD:?use the benchmark target}"]
     ports:
-      - 4223:4222
+      - "127.0.0.1::4222"

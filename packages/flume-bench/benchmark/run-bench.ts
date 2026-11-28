@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { LocalBrokerLab } from "../qualification/local-broker-lab";
+
+async function run(command: string[]) {
+	assert.ok(command.length, "A benchmark command is required");
+	const lab = await LocalBrokerLab.local();
+	const compose = (...args: string[]) =>
+		lab.docker("compose", "-p", lab.project, "-f", "compose.yaml", ...args);
+	console.log("Disposable benchmark project", lab.project);
+	let interrupted: NodeJS.Signals | undefined;
+	let child: ReturnType<typeof spawn> | undefined;
+	const stop = (signal: NodeJS.Signals) => {
+		interrupted = signal;
+		child?.kill(signal);
+	};
+	process.on("SIGINT", stop);
+	process.on("SIGTERM", stop);
+	try {
+		await compose("up", "-d", "--wait", "--wait-timeout", "40");
+		const [redis, nats] = await Promise.all([
+			compose("port", "redis", "6379"),
+			compose("port", "nats", "4222"),
+		]);
+		for (const address of [redis, nats])
+			assert.match(address, /^127\.0\.0\.1:\d+$/);
+		if (interrupted) throw new Error("Benchmark interrupted");
+		child = spawn(command[0], command.slice(1), {
+			stdio: "inherit",
+			env: {
+				...process.env,
+				DOCKER_CONTEXT: "",
+				DOCKER_HOST: lab.endpoint,
+				COMPOSE_PROJECT_NAME: lab.project,
+				COMPOSE_FILE: "compose.yaml",
+				FLUME_LAB_PASSWORD: lab.password,
+				FLUME_BENCH_REDIS: redis,
+				FLUME_BENCH_NATS: nats,
+			},
+		});
+		const [code] = await once(child, "exit");
+		process.exitCode = typeof code === "number" ? code : 1;
+	} finally {
+		process.off("SIGINT", stop);
+		process.off("SIGTERM", stop);
+		await compose("down", "--volumes", "--timeout", "2");
+	}
+}
+void run(process.argv.slice(2)).catch((error) => {
+	console.error(error);
+	process.exitCode = 1;
+});

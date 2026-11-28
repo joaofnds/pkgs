@@ -17,17 +17,23 @@ export interface WorkerConfig {
 }
 
 export type MainToWorker =
+	| { readonly type: "snapshot"; readonly round: number }
 	| { readonly type: "pause" }
 	| { readonly type: "resume" }
 	| { readonly type: "stop" };
 
 export type WorkerToMain =
+	| {
+			readonly type: "snapshot";
+			readonly round: number;
+			readonly processed: number;
+			readonly timeMs: number;
+	  }
 	| { readonly type: "ready" }
 	| {
 			readonly type: "stat";
 			readonly published: number;
 			readonly processed: number;
-			readonly t: number;
 	  }
 	| { readonly type: "stopped" }
 	| { readonly type: "error"; readonly message: string };

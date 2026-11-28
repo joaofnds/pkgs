@@ -1,16 +1,16 @@
+import { natsToken } from "./bench-endpoints";
 // One saturation load unit, run on its own thread. role:"producer" publishes as
 // fast as a bounded in-flight window allows (pausable, so the orchestrator can
 // cap the unconsumed backlog); role:"consumer" acks every delivery. Both stream
-// published/processed counts back every 250ms; the orchestrator derives steady-
-// state throughput from the deltas.
+// periodic counters for backlog throttling. Measurement replies pair the current
+// confirmed count with the consumer's monotonic clock.
 
-import { setTimeout as sleep } from "node:timers/promises";
+import { inspect } from "node:util";
 import { parentPort, workerData } from "node:worker_threads";
 import {
 	type Broker,
 	DeliveryMode,
 	RetryPolicy,
-	type RunningConsumer,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
@@ -28,19 +28,27 @@ const cfg = workerData as WorkerConfig;
 const port = parentPort;
 if (port === null) throw new Error("sat-worker must run as a worker thread");
 
-const now = (): number => performance.timeOrigin + performance.now();
-
 let published = 0;
 let processed = 0;
-let paused = false;
+let resume: PromiseWithResolvers<void> | undefined;
 const stop = Promise.withResolvers<void>();
 let stopped = false;
 
 port.on("message", (msg: MainToWorker) => {
-	if (msg.type === "pause") paused = true;
-	else if (msg.type === "resume") paused = false;
-	else if (msg.type === "stop") {
+	if (msg.type === "snapshot") {
+		post({
+			type: "snapshot",
+			round: msg.round,
+			processed,
+			timeMs: performance.now(),
+		});
+	} else if (msg.type === "pause") resume ??= Promise.withResolvers<void>();
+	else if (msg.type === "resume") {
+		resume?.resolve();
+		resume = undefined;
+	} else if (msg.type === "stop") {
 		stopped = true;
+		resume?.resolve();
 		stop.resolve();
 	}
 });
@@ -52,7 +60,7 @@ function post(msg: WorkerToMain): void {
 function makeBroker(): ManagedBroker {
 	if (cfg.system === "nats") {
 		return new NatsStreamsBroker({
-			nats: { servers: cfg.url },
+			nats: { servers: cfg.url, token: natsToken },
 			concurrency: cfg.readCount,
 			ackWait: HOUR,
 		});
@@ -86,56 +94,75 @@ function subscription(): Subscription {
 async function pump(broker: Broker): Promise<void> {
 	const topic = new Topic(cfg.topic);
 	const body = Buffer.alloc(Math.max(cfg.payload, 8), 1);
-	const inflight = new Set<Promise<void>>();
-	while (!stopped) {
-		if (paused) {
-			await sleep(2);
-			continue;
+	const publish = async () => {
+		try {
+			while (!stopped) {
+				if (resume) {
+					await resume.promise;
+					continue;
+				}
+				await broker.publish(topic, body);
+				published++;
+			}
+		} catch (error) {
+			stopped = true;
+			resume?.resolve();
+			throw error;
 		}
-		while (inflight.size < cfg.pubInflight && !paused && !stopped) {
-			const task = broker
-				.publish(topic, body)
-				.then(() => {
-					published += 1;
-				})
-				.catch(() => {})
-				.finally(() => inflight.delete(task));
-			inflight.add(task);
-		}
-		if (inflight.size > 0) await Promise.race(inflight);
-		else await sleep(1);
-	}
-	await Promise.allSettled(inflight);
+	};
+	const results = await Promise.allSettled(
+		Array.from({ length: cfg.pubInflight }, publish),
+	);
+	const failed = results.find((result) => result.status === "rejected");
+	if (failed) throw failed.reason;
 }
 
 async function main(): Promise<void> {
 	const broker = makeBroker();
+	await using cleanup = new AsyncDisposableStack();
+	cleanup.defer(() => broker.close());
 	await broker.connect();
 	const ticker = setInterval(
-		() => post({ type: "stat", published, processed, t: now() }),
+		() => post({ type: "stat", published, processed }),
 		250,
 	);
 
-	let running: RunningConsumer | undefined;
+	cleanup.defer(() => clearInterval(ticker));
 	if (cfg.role === "consumer") {
-		running = await broker.consume(subscription(), async (msg) => {
-			await msg.ack();
-			processed += 1;
+		const failed = Promise.withResolvers<void>();
+		void failed.promise.catch(() => {});
+		const running = await broker.consume(subscription(), async (msg) => {
+			try {
+				await msg.ack();
+				processed++;
+			} catch (error) {
+				failed.reject(error);
+				throw error;
+			}
 		});
+		cleanup.defer(() => running.stop());
+		const cancel = running.lifetime.observeTerminal((outcome) => {
+			if (!stopped)
+				failed.reject(new Error("consumer ended", { cause: outcome }));
+		});
+		cleanup.defer(cancel);
 		post({ type: "ready" });
-		await stop.promise;
+		await Promise.race([stop.promise, failed.promise]);
 	} else {
 		post({ type: "ready" });
 		await pump(broker);
 	}
 
-	clearInterval(ticker);
-	post({ type: "stat", published, processed, t: now() });
-	if (running !== undefined) await running.stop();
-	await broker.close();
-	post({ type: "stopped" });
+	post({ type: "stat", published, processed });
 }
 
-main().catch((error) =>
-	post({ type: "error", message: String((error as Error)?.message ?? error) }),
-);
+main()
+	.then(
+		() => post({ type: "stopped" }),
+		(error) =>
+			post({
+				type: "error",
+				message: inspect(error, { depth: 4, showHidden: true }),
+			}),
+	)
+	.finally(() => port.close());

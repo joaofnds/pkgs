@@ -10,11 +10,12 @@
     "directory": "packages/flume-bench"
   },
   "scripts": {
+    "test": "bun test benchmark/*.test.ts",
     "typecheck": "bun check --no-script -p tsconfig.json",
     "qualify:brokers": "bun qualification/broker-failover.ts",
-    "bench": "bun ../../scripts/with-services.ts bun benchmark/throughput.bench.ts",
-    "bench:sat": "bun ../../scripts/with-services.ts bun benchmark/saturation.ts",
-    "bench:profile": "bun build benchmark/profile.ts --target=node --format=cjs --packages=external --sourcemap=linked --outdir=dist --entry-naming=profile.cjs && bun ../../scripts/with-services.ts node --enable-source-maps dist/profile.cjs"
+    "bench": "bun benchmark/run-bench.ts bun benchmark/throughput.bench.ts",
+    "bench:sat": "bun benchmark/run-bench.ts bun benchmark/saturation.ts",
+    "bench:profile": "bun build benchmark/profile.ts --target=node --format=cjs --packages=external --sourcemap=linked --outdir=dist --entry-naming=profile.cjs && bun benchmark/run-bench.ts node --enable-source-maps dist/profile.cjs"
   },
   "devDependencies": {
     "@joaofnds/flume": "workspace:^",

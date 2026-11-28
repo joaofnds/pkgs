@@ -1,63 +1,30 @@
 # @joaofnds/flume-bench
 
-Comparative benchmark harness for [`@joaofnds/flume`](../flume) adapters. It imports
-every adapter and a BullMQ baseline and runs them through the same matrix on the same
-Redis, so the numbers are directly comparable. Private (never published).
+The private comparative harness runs Flume over Redis Streams and JetStream alongside BullMQ. Each run starts its own authenticated Redis and JetStream containers and discovers their random loopback ports. Flume-Redis and BullMQ use the same Redis instance for that run. The runner removes its volumes when it finishes.
 
-```
+```sh
 bun run nx bench @joaofnds/flume-bench
 ```
 
-Runs `benchmark/throughput.bench.ts` under Bun inside a docker-compose Redis (port 6381). For each variant (payload × count ×
-concurrency) it reports, all on the same backend:
+The matrix varies payload size (64 B, 1 KiB and 16 KiB), batch size (1,000 or 10,000 messages) and concurrency (4, 8 or 16). Producers submit one window at a time. Each Flume publication has its own broker reply. BullMQ submits the same number of jobs per window with `addBulk`. The consumer uses the same concurrency as the producer, within JetStream's default 16 confirmed-ack credits. The dedicated Redis broadcast sweep uses concurrency 16.
 
-- **throughput** — msg/s from mitata's median op time (warmup + multiple samples)
-- **latency** — per-message dispatch→process p50/p95/p99 under burst
-- **redis ops** — data-plane commands per message + Lua (EVAL/EVALSHA) calls, from
-  `CONFIG RESETSTAT` + `INFO commandstats`
+The three systems submit the same padded JSON string at each specified byte size. Each original submission carries its batch and sequence identity. The throughput clock starts before batch preparation and stops when every publication has returned and every original has a confirmed Redis XACK, JetStream acknowledgement or BullMQ completed-job event. Latency percentiles measure submission to the first matching handler receipt. Redis command and Lua counts come from `CONFIG RESETSTAT` and `INFO commandstats`. Connection setup, Redis stream trimming and JetStream purging run outside both measurements. A publish or settlement failure fails the batch. Set `BENCH_FAST=1` for a smoke run with one 1 KiB, 1,000-message competing variant at concurrency 16.
 
-`bun run nx bench:profile @joaofnds/flume-bench` runs the single-system event-loop /
-Redis-CPU profiler under Node. Bun currently returns zero event-loop utilization,
-so this profiler retains Node for meaningful measurements.
+`bun run nx bench:profile @joaofnds/flume-bench` runs the Redis event-loop and CPU profiler under Node using 10,000 messages, 1 KiB payloads and concurrency 16. Its whole-run CPU and wall time include the trim between batches.
 
 ## Saturation harness
 
-```
+```sh
 bun run nx bench:sat @joaofnds/flume-bench
 ```
 
-`benchmark/saturation.ts` answers a different question than the matrix above: **how far
-can Flume push each backend, and who is the bottleneck at the ceiling?** A single Bun
-event loop tops out long before a multi-threaded server does, so this harness drives load
-from **worker threads** (one producer or one consumer per thread), ramps the thread count
-`1 → cores`, and at each step reports sustained throughput alongside **client CPU**
-(`process.cpuUsage`, process-wide so it covers the workers) and **backend CPU**
-(`docker stats` on the container). It sweeps two topologies per system:
+The harness ramps paired producer and consumer threads and measures confirmed settlements per second, process-wide client CPU and backend CPU from Docker. Each producer keeps up to 16 publications in flight, and each consumer reads or processes up to four deliveries concurrently. This leaves room in the separate settlement window for socket writes that outlive a broker reply. The orchestrator requests a timestamped confirmed count from each consumer after warmup and at the end of the measurement. It sums the per-consumer rates over those intervals. A missing worker snapshot fails the measurement. Periodic counters drive the backlog pause. A worker failure ends the run. Set `SAT_FAST=1` for the two-step ramp.
 
-- **independent** — each producer/consumer pair on its own topic/stream/group (spreads
-  load across shards/cores).
-- **shared** — all load on one topic + one competing group (single-stream contention).
+The independent topology gives each pair a separate topic and subscription. The shared topology puts all pairs on one topic and competing subscription. The CPU label compares Redis to one core and compares the client and NATS to the host core count.
 
-The `bound by` column reads the knee: `backend cpu` (server near its core ceiling —
-redis is one thread, nats many), `client cpu` (Bun near the host's cores), or
-`unsaturated` (neither — the limit is serialization/contention, e.g. NATS's single
-catch-all stream). `SAT_FAST=1` runs a 2-step ramp for a quick check. Backends are
-**redis** (6381) and **nats** (4223); BullMQ is dropped here — it's a comparative-matrix
-baseline, not a saturation target.
+## Historical comparison
 
-A full run of both harnesses, plus a one-off Dragonfly-vs-Redis comparison and the NATS
-adapter optimization that preceded this, is written up in [`REPORT.md`](./REPORT.md) — the
-saturation sweep is expensive (it pins every core), so all numbers are captured there.
-
-## The load-bearing result
-
-The **ops table**, not the raw msg/s: Flume over Redis Streams at **~1.0 commands/msg
-and 0.00 Lua/msg** vs BullMQ's **~32–37 commands/msg and ~2 EVAL/EVALSHA per msg** — the
-no-Lua / portability thesis as a hard number. Throughput (≈1.4–7×) and latency wins are
-the supporting act. Numbers vary run-to-run on a shared laptop; the direction is stable.
-
-New adapters (e.g. `@joaofnds/flume-nats`) join the comparison by adding a `BenchSystem`
-implementation in `benchmark/bench-systems.ts`.
+The original sweep used concurrency 50, 200 or 500, unbounded Flume publish bursts and locally queued JetStream acknowledgements. Its Redis command counts, backend comparisons and saturation curves describe that workload. Use the current matrix for comparisons with confirmed settlement. [Historical hardware, commands and measurements](./REPORT.md)
 
 ## Local replicated broker fixture
 

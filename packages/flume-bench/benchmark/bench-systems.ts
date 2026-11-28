@@ -5,7 +5,9 @@
 
 import {
 	DeliveryMode,
+	type Publisher,
 	RetryPolicy,
+	type RunningConsumer,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
@@ -23,6 +25,7 @@ import { NatsConnection } from "@nats-io/nats-core";
 import { connect } from "@nats-io/transport-node";
 import { Worker as BullWorker, Job, Queue } from "bullmq";
 import { createClient } from "redis";
+import { BenchBatch } from "./bench-batch";
 
 export interface Variant {
 	readonly count: number;
@@ -35,25 +38,49 @@ export interface BenchSystem {
 	readonly name: string;
 	setup(variant: Variant): Promise<void>;
 	// Publish variant.count messages and resolve once all are processed. When
-	// collectLatency is true, each message carries a send timestamp and the
-	// dispatch->process delay (ms) is recorded.
+	// collectLatency is true, record the dispatch-to-receipt delay once per submission.
 	runBatch(collectLatency: boolean): Promise<void>;
+	prune?(): Promise<void>;
 	takeLatencies(): number[];
 	teardown(): Promise<void>;
 }
 
-const HOUR = 3_600_000;
-
-function stamped(size: number): Buffer {
-	const buf = Buffer.alloc(Math.max(size, 8), 1);
-	buf.writeDoubleLE(performance.now(), 0);
-	return buf;
+// Mitata accepts a manual sample duration in nanoseconds. Bound retained
+// broker data between samples, outside the reported duration.
+export async function timedBatch(
+	system: Pick<BenchSystem, "runBatch" | "prune">,
+	now: () => number = () => performance.now(),
+): Promise<number> {
+	const start = now();
+	await system.runBatch(false);
+	const durationNs = (now() - start) * 1e6;
+	await system.prune?.();
+	return durationNs;
 }
 
-function readStamp(body: Uint8Array): number {
-	return new DataView(body.buffer, body.byteOffset, body.byteLength).getFloat64(
-		0,
-		true,
+const HOUR = 3_600_000;
+
+function publishBatch(
+	batch: BenchBatch,
+	broker: Publisher,
+	topic: Topic,
+	payloadBytes: number,
+	concurrency: number,
+	reader?: RunningConsumer,
+): Promise<void> {
+	return batch.run(
+		concurrency,
+		async (size) => {
+			await Promise.all(
+				Array.from({ length: size }, () =>
+					broker.publish(
+						topic,
+						Buffer.from(JSON.stringify(batch.submit(payloadBytes))),
+					),
+				),
+			);
+		},
+		reader,
 	);
 }
 
@@ -65,18 +92,10 @@ export class FlumeSystem implements BenchSystem {
 	private trimmer!: ReturnType<typeof createClient>;
 	private topic!: Topic;
 	private variant!: Variant;
-	private readonly shared: Buffer;
-	private processed = 0;
-	private collect = false;
-	private latencies: number[] = [];
-	private done = Promise.withResolvers<void>();
+	private batch?: BenchBatch;
+	private reader?: RunningConsumer;
 
-	constructor(
-		private readonly url: string,
-		payloadCeiling: number,
-	) {
-		this.shared = Buffer.alloc(Math.max(payloadCeiling, 8), 1);
-	}
+	constructor(private readonly url: string) {}
 
 	async setup(variant: Variant): Promise<void> {
 		this.variant = variant;
@@ -109,29 +128,26 @@ export class FlumeSystem implements BenchSystem {
 					: DeliveryMode.Competing,
 			startFrom: "new",
 		});
-		await this.broker.consume(sub, async (msg) => {
-			if (this.collect)
-				this.latencies.push(performance.now() - readStamp(msg.body));
-			await msg.ack();
-			if (++this.processed === this.variant.count) this.done.resolve();
+		this.reader = await this.broker.consume(sub, async (msg) => {
+			if (!this.batch) throw new Error("delivery outside a benchmark batch");
+			await this.batch.deliver(msg);
 		});
 	}
 
 	async runBatch(collectLatency: boolean): Promise<void> {
-		this.collect = collectLatency;
-		this.processed = 0;
-		this.latencies = [];
-		this.done = Promise.withResolvers<void>();
-		const { count, payload } = this.variant;
-		await Promise.all(
-			Array.from({ length: count }, () =>
-				this.broker.publish(
-					this.topic,
-					collectLatency ? stamped(payload) : this.shared,
-				),
-			),
+		const { count, concurrency } = this.variant;
+		this.batch = new BenchBatch(count, collectLatency);
+		await publishBatch(
+			this.batch,
+			this.broker,
+			this.topic,
+			this.variant.payload,
+			concurrency,
+			this.reader,
 		);
-		await this.done.promise;
+	}
+
+	async prune(): Promise<void> {
 		// Bound the stream: acked entries stay in it until trimmed, so without
 		// this, warmup+samples pile GBs onto one stream across mitata iterations.
 		// Bench hygiene (one approx-trim per batch), not Flume's production behavior.
@@ -145,26 +161,25 @@ export class FlumeSystem implements BenchSystem {
 	}
 
 	takeLatencies(): number[] {
-		const taken = this.latencies;
-		this.latencies = [];
-		return taken;
+		return this.batch?.latencies ?? [];
 	}
 
 	async teardown(): Promise<void> {
-		await this.broker.close();
-		await this.trimmer.close();
+		try {
+			await this.broker?.close();
+		} finally {
+			if (this.trimmer?.isOpen) await this.trimmer.close();
+		}
 	}
 }
 
 export class BullSystem implements BenchSystem {
 	readonly name = "bullmq";
-	private queue!: Queue;
-	private worker!: BullWorker;
+	private queue!: Queue<string>;
+	private worker!: BullWorker<string>;
 	private variant!: Variant;
-	private processed = 0;
-	private collect = false;
-	private latencies: number[] = [];
-	private done = Promise.withResolvers<void>();
+	private batch?: BenchBatch;
+	private failure?: Error;
 
 	constructor(private readonly connection: { host: string; port: number }) {}
 
@@ -174,44 +189,54 @@ export class BullSystem implements BenchSystem {
 			connection: this.connection,
 			defaultJobOptions: { removeOnComplete: true, removeOnFail: true },
 		});
-		await this.queue.obliterate({ force: true }).catch(() => {});
+		await this.queue.obliterate({ force: true });
 		this.worker = new BullWorker(
 			"bench.bullmq",
-			async (job: Job<{ t?: number; pad: string }>) => {
-				if (this.collect && job.data.t !== undefined) {
-					this.latencies.push(performance.now() - job.data.t);
-				}
-				if (++this.processed === this.variant.count) this.done.resolve();
+			async (job: Job<string>) => {
+				this.batch?.received(job.data);
 			},
 			{ connection: this.connection, concurrency: variant.concurrency },
 		);
+		this.worker.on("completed", (job) => this.batch?.confirm(job.data));
+		const failed = (error: Error) => {
+			this.failure = error;
+			this.batch?.fail(error);
+		};
+		this.worker.on("error", failed);
+		this.worker.on("failed", (_job, error) => failed(error));
 		await this.worker.waitUntilReady();
 	}
 
 	async runBatch(collectLatency: boolean): Promise<void> {
-		this.collect = collectLatency;
-		this.processed = 0;
-		this.latencies = [];
-		this.done = Promise.withResolvers<void>();
-		const pad = "x".repeat(this.variant.payload);
-		const jobs = Array.from({ length: this.variant.count }, () => ({
-			name: "job",
-			data: collectLatency ? { t: performance.now(), pad } : { pad },
-		}));
-		await this.queue.addBulk(jobs);
-		await this.done.promise;
+		if (this.failure) throw this.failure;
+		const batch = new BenchBatch(this.variant.count, collectLatency);
+		this.batch = batch;
+		await batch.run(this.variant.concurrency, async (size) => {
+			await this.queue.addBulk(
+				Array.from({ length: size }, () => ({
+					name: "job",
+					data: batch.submit(this.variant.payload),
+				})),
+			);
+		});
 	}
 
 	takeLatencies(): number[] {
-		const taken = this.latencies;
-		this.latencies = [];
-		return taken;
+		return this.batch?.latencies ?? [];
 	}
 
 	async teardown(): Promise<void> {
-		await this.worker.close();
-		await this.queue.obliterate({ force: true }).catch(() => {});
-		await this.queue.close();
+		try {
+			await this.worker?.close();
+		} finally {
+			if (this.queue) {
+				try {
+					await this.queue.obliterate({ force: true });
+				} finally {
+					await this.queue.close();
+				}
+			}
+		}
 	}
 }
 
@@ -222,29 +247,24 @@ export class NatsSystem implements BenchSystem {
 	private subject!: string;
 	private topic!: Topic;
 	private variant!: Variant;
-	private readonly shared: Buffer;
-	private processed = 0;
-	private collect = false;
-	private latencies: number[] = [];
-	private done = Promise.withResolvers<void>();
+	private batch?: BenchBatch;
+	private reader?: RunningConsumer;
 
 	constructor(
 		private readonly servers: string,
-		payloadCeiling: number,
-	) {
-		this.shared = Buffer.alloc(Math.max(payloadCeiling, 8), 1);
-	}
+		private readonly token: string,
+	) {}
 
 	async setup(variant: Variant): Promise<void> {
 		this.variant = variant;
 		this.broker = new NatsStreamsBroker({
-			nats: { servers: this.servers },
+			nats: { servers: this.servers, token: this.token },
 			concurrency: variant.concurrency,
 			// Park ack_wait far beyond the run so no redelivery fires mid-measurement.
 			ackWait: HOUR,
 		});
 		await this.broker.connect();
-		this.nc = await connect({ servers: this.servers });
+		this.nc = await connect({ servers: this.servers, token: this.token });
 		this.topic = new Topic(`bench.nats.${topicSeq++}`);
 		this.subject = subjectFor(this.topic);
 		const sub = new Subscription({
@@ -258,46 +278,45 @@ export class NatsSystem implements BenchSystem {
 					: DeliveryMode.Competing,
 			startFrom: "new",
 		});
-		await this.broker.consume(sub, async (msg) => {
-			if (this.collect)
-				this.latencies.push(performance.now() - readStamp(msg.body));
-			await msg.ack();
-			if (++this.processed === this.variant.count) this.done.resolve();
+		this.reader = await this.broker.consume(sub, async (msg) => {
+			if (!this.batch) throw new Error("delivery outside a benchmark batch");
+			await this.batch.deliver(msg);
 		});
 	}
 
 	async runBatch(collectLatency: boolean): Promise<void> {
-		this.collect = collectLatency;
-		this.processed = 0;
-		this.latencies = [];
-		this.done = Promise.withResolvers<void>();
-		const { count, payload } = this.variant;
-		await Promise.all(
-			Array.from({ length: count }, () =>
-				this.broker.publish(
-					this.topic,
-					collectLatency ? stamped(payload) : this.shared,
-				),
-			),
+		const { count, concurrency } = this.variant;
+		this.batch = new BenchBatch(count, collectLatency);
+		await publishBatch(
+			this.batch,
+			this.broker,
+			this.topic,
+			this.variant.payload,
+			concurrency,
+			this.reader,
 		);
-		await this.done.promise;
+	}
+
+	async prune(): Promise<void> {
 		// Bound the stream like the Flume system trims its Redis stream — acked
 		// JetStream messages persist until purged, so without this the stream grows
 		// across mitata iterations. Bench hygiene, not adapter behavior.
 		const jsm = await jetstreamManager(this.nc);
-		await jsm.streams
-			.purge(natsStream().name, { filter: this.subject, keep: 1000 })
-			.catch(() => {});
+		await jsm.streams.purge(natsStream().name, {
+			filter: this.subject,
+			keep: 1000,
+		});
 	}
 
 	takeLatencies(): number[] {
-		const taken = this.latencies;
-		this.latencies = [];
-		return taken;
+		return this.batch?.latencies ?? [];
 	}
 
 	async teardown(): Promise<void> {
-		await this.broker.close();
-		await this.nc.close();
+		try {
+			await this.broker?.close();
+		} finally {
+			await this.nc?.close();
+		}
 	}
 }

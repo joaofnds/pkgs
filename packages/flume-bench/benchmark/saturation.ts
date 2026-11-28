@@ -1,3 +1,4 @@
+import { natsToken, natsUrl, redisUrl } from "./bench-endpoints";
 // Saturation harness: ramp concurrent producer+consumer worker threads against
 // each backend until either the client (Node) or the backend (redis / nats)
 // saturates its CPU, and report which. Distinct from throughput.bench.ts
@@ -16,6 +17,7 @@
 import { cpus } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { inspect } from "node:util";
 import { Worker } from "node:worker_threads";
 import {
 	DeliveryMode,
@@ -24,11 +26,17 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { NatsStreamsBroker, streamFor } from "@joaofnds/flume-nats";
-import { jetstreamManager, RetentionPolicy } from "@nats-io/jetstream";
+import {
+	JetStreamApiCodes,
+	JetStreamApiError,
+	jetstreamManager,
+	RetentionPolicy,
+} from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 import { createClient } from "redis";
 import { fixed, num, table } from "./bench-report";
 import { resolveContainer, sampleContainerCores } from "./sat-metrics";
+import { confirmedPerSecond, takeSnapshot } from "./sat-snapshot";
 import type { SystemKind, WorkerConfig, WorkerToMain } from "./sat-types";
 
 const HOUR = 3_600_000;
@@ -44,13 +52,13 @@ const SYSTEMS: ReadonlyArray<{
 	{
 		name: "redis",
 		system: "redis",
-		url: "redis://localhost:6381",
+		url: redisUrl,
 		service: "redis",
 	},
 	{
 		name: "nats",
 		system: "nats",
-		url: "nats://localhost:4223",
+		url: natsUrl,
 		service: "nats",
 	},
 ];
@@ -59,13 +67,13 @@ const TOPOLOGIES = ["independent", "shared"] as const;
 type Topology = (typeof TOPOLOGIES)[number];
 
 const RAMP = uniqueAscending(
-	(FAST ? [1, 4] : [1, 2, 4, 8, 12, CORES]).filter((w) => w <= CORES),
+	(FAST ? [1, 2] : [1, 2, 4, 8, 12, CORES]).filter((w) => w <= CORES),
 );
 const PAYLOAD = 64;
-const READ_COUNT = 200;
-const PUB_INFLIGHT = 500;
-const WARMUP_MS = FAST ? 1500 : 3000;
-const MEASURE_MS = FAST ? 2500 : 5000;
+const READ_COUNT = 4;
+const PUB_INFLIGHT = 16;
+const WARMUP_MS = FAST ? 500 : 3000;
+const MEASURE_MS = FAST ? 1000 : 5000;
 const SAMPLES = FAST ? 1 : 3;
 const BACKLOG_HIGH = 400_000;
 const BACKLOG_LOW = 150_000;
@@ -101,11 +109,32 @@ function out(line: string): void {
 }
 
 class Fleet {
-	private readonly workers: Worker[] = [];
+	private readonly workers: Array<{
+		worker: Worker;
+		exit: Promise<number>;
+		role: WorkerConfig["role"];
+	}> = [];
+	private readonly failure = Promise.withResolvers<never>();
 	private readonly published = new Map<number, number>();
 	private readonly processed = new Map<number, number>();
+	private failed?: Error;
+	private closing = false;
 	private paused = false;
 	private nextId = 0;
+	private snapshotRound = 0;
+
+	constructor() {
+		void this.failure.promise.catch(() => {});
+	}
+
+	private fail(error: Error): void {
+		this.failed ??= error;
+		this.failure.reject(error);
+	}
+
+	watch<T>(work: Promise<T>): Promise<T> {
+		return Promise.race([this.failure.promise, work]);
+	}
 
 	spawn(cfg: WorkerConfig): Promise<void> {
 		const id = this.nextId++;
@@ -114,7 +143,14 @@ class Fleet {
 		const worker = new Worker(join(__dirname, "sat-worker.ts"), {
 			workerData: cfg,
 		});
-		this.workers.push(worker);
+		const exit = new Promise<number>((resolve) =>
+			worker.once("exit", (code) => {
+				resolve(code);
+				if (!this.closing || code !== 0)
+					this.fail(new Error(`worker ${id} exited with status ${code}`));
+			}),
+		);
+		this.workers.push({ worker, exit, role: cfg.role });
 
 		const ready = Promise.withResolvers<void>();
 		worker.on("message", (msg: WorkerToMain) => {
@@ -124,20 +160,25 @@ class Fleet {
 			} else if (msg.type === "ready") {
 				ready.resolve();
 			} else if (msg.type === "error") {
-				progress(`  worker ${id} error: ${msg.message}`);
-				ready.resolve();
+				this.fail(new Error(`worker ${id} ${cfg.role} failed: ${msg.message}`));
 			}
 		});
 		worker.on("error", (error) => {
 			const message = error instanceof Error ? error.message : String(error);
-			progress(`  worker ${id} thread error: ${message}`);
-			ready.resolve();
+			this.fail(new Error(`worker ${id} failed: ${message}`));
 		});
-		return ready.promise;
+		const deadline = setTimeout(
+			() => ready.reject(new Error(`benchmark ${cfg.role} startup timed out`)),
+			30_000,
+		);
+		return this.watch(ready.promise).finally(() => clearTimeout(deadline));
 	}
 
-	totalProcessed(): number {
-		return sum(this.processed);
+	snapshot() {
+		const consumers = this.workers
+			.filter((item) => item.role === "consumer")
+			.map((item) => item.worker);
+		return takeSnapshot(consumers, ++this.snapshotRound, this.failure.promise);
 	}
 
 	backlog(): number {
@@ -147,25 +188,48 @@ class Fleet {
 	setPaused(value: boolean): void {
 		if (this.paused === value) return;
 		this.paused = value;
-		for (const worker of this.workers) {
+		for (const { worker, role } of this.workers) {
+			if (role !== "producer") continue;
 			worker.postMessage({ type: value ? "pause" : "resume" });
 		}
 	}
 
 	async stopAll(): Promise<void> {
-		await Promise.all(
-			this.workers.map((worker) => {
-				const stopped = new Promise<void>((resolve) => {
-					worker.on("message", (msg: WorkerToMain) => {
-						if (msg.type === "stopped") resolve();
-					});
-				});
-				worker.postMessage({ type: "stop" });
-				return Promise.race([stopped, sleep(3000)]).then(() =>
-					worker.terminate(),
-				);
-			}),
-		);
+		this.closing = true;
+		const stops = async (role: WorkerConfig["role"]) => {
+			const results = await Promise.allSettled(
+				this.workers
+					.filter((item) => item.role === role)
+					.map(async ({ worker, exit }) => {
+						const deadline = AbortSignal.timeout(10_000);
+						const expired = () => {
+							void worker.terminate();
+						};
+						deadline.addEventListener("abort", expired, { once: true });
+						try {
+							worker.postMessage({ type: "stop" });
+							const code = await exit;
+							if (deadline.aborted || code !== 0)
+								throw new Error(
+									`benchmark ${role} failed shutdown (exit ${code})`,
+								);
+						} finally {
+							deadline.removeEventListener("abort", expired);
+						}
+					}),
+			);
+			const errors = results.flatMap((item) =>
+				item.status === "rejected" ? [item.reason] : [],
+			);
+			if (errors.length)
+				throw new AggregateError(errors, "benchmark worker shutdown failed");
+		};
+		try {
+			await stops("producer");
+		} finally {
+			await stops("consumer");
+		}
+		if (this.failed) throw this.failed;
 	}
 }
 
@@ -177,32 +241,54 @@ function sum(map: Map<number, number>): number {
 
 async function cleanupBackend(system: SystemKind, url: string): Promise<void> {
 	if (system === "nats") {
-		const nc = await connect({ servers: url });
-		const jsm = await jetstreamManager(nc);
-		await jsm.streams.delete(streamFor().name).catch(() => {});
-		await nc.close();
+		const nc = await connect({ servers: url, token: natsToken });
+		try {
+			const jsm = await jetstreamManager(nc);
+			await jsm.streams.delete(streamFor().name);
+		} catch (error) {
+			if (!(
+				error instanceof JetStreamApiError &&
+				error.code === JetStreamApiCodes.StreamNotFound
+			))
+				throw error;
+		} finally {
+			await nc.close();
+		}
 		return;
 	}
 	const client = createClient({ url });
 	await client.connect();
-	await client.sendCommand(["FLUSHALL"]).catch(() => {});
-	await client.close();
+	try {
+		await client.sendCommand(["FLUSHDB"]);
+	} finally {
+		await client.close();
+	}
 }
 
 async function ensureNatsStream(url: string): Promise<void> {
-	const nc = await connect({ servers: url, noAsyncTraces: true });
+	const nc = await connect({
+		servers: url,
+		token: natsToken,
+		noAsyncTraces: true,
+	});
+	await using cleanup = new AsyncDisposableStack();
+	cleanup.defer(() => nc.close());
 	const jsm = await jetstreamManager(nc);
 	const stream = streamFor();
 	try {
 		await jsm.streams.info(stream.name);
-	} catch {
+	} catch (error) {
+		if (!(
+			error instanceof JetStreamApiError &&
+			error.code === JetStreamApiCodes.StreamNotFound
+		))
+			throw error;
 		await jsm.streams.add({
 			name: stream.name,
 			subjects: [`${stream.subjectPrefix}.>`],
 			retention: RetentionPolicy.Limits,
 		});
 	}
-	await nc.close();
 }
 
 async function ensureNatsSharedConsumer(
@@ -211,10 +297,12 @@ async function ensureNatsSharedConsumer(
 	subName: string,
 ): Promise<void> {
 	const broker = new NatsStreamsBroker({
-		nats: { servers: url },
+		nats: { servers: url, token: natsToken },
 		concurrency: 1,
 		ackWait: HOUR,
 	});
+	await using cleanup = new AsyncDisposableStack();
+	cleanup.defer(() => broker.close());
 	await broker.connect();
 	const sub = new Subscription({
 		topic: new Topic(topic),
@@ -226,7 +314,6 @@ async function ensureNatsSharedConsumer(
 	});
 	const running = await broker.consume(sub, async () => {});
 	await running.stop();
-	await broker.close();
 }
 
 function topicFor(topology: Topology, index: number): string {
@@ -253,6 +340,8 @@ async function runStep(
 	}
 
 	const fleet = new Fleet();
+	await using cleanup = new AsyncDisposableStack();
+	cleanup.defer(() => fleet.stopAll());
 	for (let i = 0; i < workers; i++) {
 		const topic = topicFor(topology, i);
 		await fleet.spawn({
@@ -288,29 +377,34 @@ async function runStep(
 		else if (backlog < BACKLOG_LOW) fleet.setPaused(false);
 	}, 100);
 
-	await sleep(WARMUP_MS);
+	cleanup.defer(() => clearInterval(throttle));
+	await fleet.watch(sleep(WARMUP_MS));
 
+	const start = await fleet.snapshot();
 	const t0 = epoch();
 	const cpu0 = process.cpuUsage();
-	const p0 = fleet.totalProcessed();
+	const sampling = new AbortController();
 	const sampler = (async () => {
 		const cores: number[] = [];
 		for (let i = 0; i < SAMPLES; i++) {
-			cores.push(await sampleContainerCores(containerId));
+			cores.push(await sampleContainerCores(containerId, sampling.signal));
 		}
 		return cores;
 	})();
-	await sleep(MEASURE_MS);
-	const samples = await sampler;
-	const t1 = epoch();
+	const window = Promise.all([
+		sampler,
+		sleep(MEASURE_MS, undefined, { signal: sampling.signal }),
+	]);
+	let samples: number[];
+	try {
+		[samples] = await fleet.watch(window);
+	} finally {
+		sampling.abort();
+		await Promise.allSettled([window, sampler]);
+	}
 	const cpu1 = process.cpuUsage(cpu0);
-	const p1 = fleet.totalProcessed();
-
-	clearInterval(throttle);
-	await fleet.stopAll();
-
-	const wallMs = t1 - t0;
-	const throughput = (p1 - p0) / (wallMs / 1000);
+	const wallMs = epoch() - t0;
+	const throughput = confirmedPerSecond(start, await fleet.snapshot());
 	const clientCores = (cpu1.user + cpu1.system) / 1000 / wallMs;
 	const backendCores =
 		samples.length > 0
@@ -419,7 +513,7 @@ async function main(): Promise<void> {
 main().then(
 	() => process.exit(0),
 	(error) => {
-		process.stderr.write(`${(error as Error)?.stack ?? error}\n`);
+		process.stderr.write(`${inspect(error, { depth: 4, showHidden: true })}\n`);
 		process.exit(1);
 	},
 );

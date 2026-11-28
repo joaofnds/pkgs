@@ -8,14 +8,14 @@
 import { performance } from "node:perf_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createClient } from "redis";
+import { redisUrl } from "./bench-endpoints";
 import { fixed, num, table } from "./bench-report";
 import { FlumeSystem, type Variant } from "./bench-systems";
 
-const REDIS_URL = "redis://localhost:6381";
 const VARIANT: Variant = {
 	count: 10000,
 	payload: 1024,
-	concurrency: 200,
+	concurrency: 16,
 	mode: "competing",
 };
 const WARMUP = 3;
@@ -29,16 +29,20 @@ interface MaintClient {
 
 async function connectMaint(): Promise<MaintClient> {
 	for (let attempt = 0; attempt < 50; attempt++) {
-		const client = createClient({ url: REDIS_URL, RESP: 2 });
+		const client = createClient({
+			url: redisUrl,
+			RESP: 2,
+			socket: { reconnectStrategy: false, connectTimeout: 1000 },
+		});
 		try {
 			await client.connect();
 			return client;
 		} catch {
-			await client.close().catch(() => {});
+			client.destroy();
 			await sleep(200);
 		}
 	}
-	throw new Error("redis not reachable on 6381");
+	throw new Error("benchmark Redis did not become ready");
 }
 
 // Cumulative Redis server CPU seconds (user+sys). A delta over the run window
@@ -62,25 +66,33 @@ function verdict(clientUtil: number, redisCores: number): string {
 
 async function main(): Promise<void> {
 	const maint = await connectMaint();
-	const flume = new FlumeSystem(REDIS_URL, VARIANT.payload);
+	await using cleanup = new AsyncDisposableStack();
+	cleanup.defer(async () => {
+		await maint.close();
+	});
+	const flume = new FlumeSystem(redisUrl);
+	cleanup.defer(() => flume.teardown());
 	await flume.setup(VARIANT);
 
-	for (let i = 0; i < WARMUP; i++) await flume.runBatch(false);
+	for (let i = 0; i < WARMUP; i++) {
+		await flume.runBatch(false);
+		await flume.prune();
+	}
 
 	const elu0 = performance.eventLoopUtilization();
 	const cpu0 = process.cpuUsage();
 	const redis0 = await redisCpuSeconds(maint);
 	const wall0 = performance.now();
 
-	for (let i = 0; i < ITERS; i++) await flume.runBatch(false);
+	for (let i = 0; i < ITERS; i++) {
+		await flume.runBatch(false);
+		await flume.prune();
+	}
 
 	const wallSec = (performance.now() - wall0) / 1000;
 	const elu = performance.eventLoopUtilization(elu0);
 	const cpu = process.cpuUsage(cpu0);
 	const redisCores = ((await redisCpuSeconds(maint)) - redis0) / wallSec;
-
-	await flume.teardown();
-	await maint.close();
 
 	const msgs = VARIANT.count * ITERS;
 	const clientCores = (cpu.user + cpu.system) / 1e6 / wallSec;

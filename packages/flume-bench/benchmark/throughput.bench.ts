@@ -17,6 +17,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { bench, measure, run, summary } from "mitata";
 import { createClient } from "redis";
 import {
+	natsToken,
+	natsUrl,
+	redisConnection,
+	redisUrl,
+} from "./bench-endpoints";
+import {
 	fixed,
 	num,
 	parseCommandStats,
@@ -28,22 +34,20 @@ import {
 	BullSystem,
 	FlumeSystem,
 	NatsSystem,
+	timedBatch,
 	type Variant,
 } from "./bench-systems";
-
-const REDIS_URL = "redis://localhost:6381";
-const NATS_URL = "nats://localhost:4223";
-const CONNECTION = { host: "localhost", port: 6381 };
 
 // BENCH_FAST shrinks the matrix to one representative competing variant and skips
 // the broadcast sub-sweep + headline, for quick before/after iteration on a change.
 const FAST = process.env.BENCH_FAST !== undefined;
 const PAYLOADS = FAST ? [1024] : [64, 1024, 16384];
-const COUNTS = FAST ? [10000] : [1000, 10000];
-const CONCURRENCY = FAST ? [200] : [50, 200, 500];
-const MAX_PAYLOAD = Math.max(...PAYLOADS);
+const COUNTS = FAST ? [1000] : [1000, 10000];
+const CONCURRENCY = FAST ? [16] : [4, 8, 16];
 
-const SAMPLES = { warmup_samples: 3, min_samples: 8, max_samples: 16 };
+const SAMPLES = FAST
+	? { warmup_samples: 1, min_samples: 2, max_samples: 3 }
+	: { warmup_samples: 3, min_samples: 8, max_samples: 16 };
 
 // Minimal surface we need from the maintenance client — decouples the matrix
 // runner from node-redis's heavy RESP-pinned generic client type.
@@ -76,16 +80,20 @@ function out(line: string): void {
 // doesn't race Redis accepting connections.
 async function connectMaint() {
 	for (let attempt = 0; attempt < 50; attempt++) {
-		const client = createClient({ url: REDIS_URL, RESP: 2 });
+		const client = createClient({
+			url: redisUrl,
+			RESP: 2,
+			socket: { reconnectStrategy: false, connectTimeout: 1000 },
+		});
 		try {
 			await client.connect();
 			return client;
 		} catch {
-			await client.close().catch(() => {});
+			client.destroy();
 			await sleep(200);
 		}
 	}
-	throw new Error("redis not reachable on 6381");
+	throw new Error("benchmark Redis did not become ready");
 }
 
 async function throughput(
@@ -93,9 +101,7 @@ async function throughput(
 	count: number,
 ): Promise<{ msgPerSec: number; opP99Ms: number }> {
 	const stats = await measure(async function* () {
-		yield async () => {
-			await system.runBatch(false);
-		};
+		yield { manual: async () => timedBatch(system) };
 	}, SAMPLES);
 	return { msgPerSec: count / (stats.p50 / 1e9), opP99Ms: stats.p99 / 1e6 };
 }
@@ -113,6 +119,7 @@ async function latencyAndOps(
 	await maint.sendCommand(["CONFIG", "RESETSTAT"]);
 	await system.runBatch(true);
 	const info = String(await maint.sendCommand(["INFO", "commandstats"]));
+	await system.prune?.();
 	const stats = parseCommandStats(info);
 	const lat = system.takeLatencies();
 	return {
@@ -129,10 +136,11 @@ async function measureSystem(
 	variant: Variant,
 	maint: MaintClient,
 ): Promise<VariantResult> {
+	await using cleanup = new AsyncDisposableStack();
+	cleanup.defer(() => system.teardown());
 	await system.setup(variant);
 	const { msgPerSec, opP99Ms } = await throughput(system, variant.count);
 	const tail = await latencyAndOps(system, variant, maint);
-	await system.teardown();
 	return { variant, system: system.name, msgPerSec, opP99Ms, ...tail };
 }
 
@@ -288,21 +296,25 @@ function printBroadcast(results: VariantResult[]): void {
 // aren't penalized by cold-start relative to later ones.
 async function warmup(): Promise<void> {
 	const variant: Variant = {
-		count: FAST ? 2000 : 5000,
+		count: FAST ? 200 : 5000,
 		payload: 1024,
-		concurrency: 200,
+		concurrency: 16,
 		mode: "competing",
 	};
 	const systems: BenchSystem[] = [
-		new FlumeSystem(REDIS_URL, MAX_PAYLOAD),
-		new BullSystem(CONNECTION),
-		new NatsSystem(NATS_URL, MAX_PAYLOAD),
+		new FlumeSystem(redisUrl),
+		new BullSystem(redisConnection),
+		new NatsSystem(natsUrl, natsToken),
 	];
 	const rounds = FAST ? 1 : 3;
 	for (const system of systems) {
+		await using cleanup = new AsyncDisposableStack();
+		cleanup.defer(() => system.teardown());
 		await system.setup(variant);
-		for (let i = 0; i < rounds; i++) await system.runBatch(false);
-		await system.teardown();
+		for (let i = 0; i < rounds; i++) {
+			await system.runBatch(false);
+			await system.prune?.();
+		}
 	}
 }
 
@@ -310,33 +322,32 @@ async function headline(): Promise<void> {
 	const variant: Variant = {
 		count: 10000,
 		payload: 1024,
-		concurrency: 200,
+		concurrency: 16,
 		mode: "competing",
 	};
-	const flume = new FlumeSystem(REDIS_URL, MAX_PAYLOAD);
-	const bull = new BullSystem(CONNECTION);
+	const flume = new FlumeSystem(redisUrl);
+	const bull = new BullSystem(redisConnection);
+	await using cleanup = new AsyncDisposableStack();
+	cleanup.defer(() => flume.teardown());
+	cleanup.defer(() => bull.teardown());
 	await flume.setup(variant);
 	await bull.setup(variant);
 	out(`\n## HEADLINE — ${label(variant)} (mitata, native output)\n`);
 	summary(() => {
 		bench(`flume  ${label(variant)}`, async function* () {
-			yield async () => {
-				await flume.runBatch(false);
-			};
+			yield { manual: async () => timedBatch(flume) };
 		});
 		bench(`bullmq ${label(variant)}`, async function* () {
-			yield async () => {
-				await bull.runBatch(false);
-			};
+			yield { manual: async () => timedBatch(bull) };
 		});
 	});
-	await run();
-	await flume.teardown();
-	await bull.teardown();
+	await run({ throw: true });
 }
 
 async function main(): Promise<void> {
 	const maint = await connectMaint();
+	await using cleanup = new AsyncDisposableStack();
+	cleanup.defer(() => maint.close());
 
 	progress("warming up (jit + connections) …");
 	await warmup();
@@ -347,21 +358,13 @@ async function main(): Promise<void> {
 	for (const variant of variants) {
 		progress(`[${++done}/${variants.length}] competing ${label(variant)} …`);
 		results.push(
-			await measureSystem(
-				new FlumeSystem(REDIS_URL, MAX_PAYLOAD),
-				variant,
-				maint,
-			),
+			await measureSystem(new FlumeSystem(redisUrl), variant, maint),
 		);
 		results.push(
-			await measureSystem(new BullSystem(CONNECTION), variant, maint),
+			await measureSystem(new BullSystem(redisConnection), variant, maint),
 		);
 		results.push(
-			await measureSystem(
-				new NatsSystem(NATS_URL, MAX_PAYLOAD),
-				variant,
-				maint,
-			),
+			await measureSystem(new NatsSystem(natsUrl, natsToken), variant, maint),
 		);
 	}
 
@@ -372,16 +375,12 @@ async function main(): Promise<void> {
 				const variant: Variant = {
 					count: 10000,
 					payload,
-					concurrency: 200,
+					concurrency: 16,
 					mode,
 				};
 				progress(`[broadcast] flume ${label(variant)} …`);
 				broadcast.push(
-					await measureSystem(
-						new FlumeSystem(REDIS_URL, MAX_PAYLOAD),
-						variant,
-						maint,
-					),
+					await measureSystem(new FlumeSystem(redisUrl), variant, maint),
 				);
 			}
 		}
@@ -394,8 +393,6 @@ async function main(): Promise<void> {
 		printBroadcast(broadcast);
 		await headline();
 	}
-
-	await maint.close();
 }
 
 main().then(
