@@ -13,6 +13,7 @@ import { ConsumerEndedError } from "./consumer-ended-error";
 import { ConsumerHealth } from "./consumer-health";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { ConsumerAddress } from "./nats-address";
+import { SettlementFor } from "./nats-delivered-message";
 import { natsFailureReason } from "./nats-failure-reason";
 
 export interface NatsMessageSource extends AsyncIterable<JsMsg> {
@@ -26,6 +27,7 @@ interface Binding {
 	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
 	readonly connection: ConnectionEvents;
 	readonly revoked: AbortSignal;
+	readonly settlementFor: SettlementFor;
 	readonly connectionClosed: () => boolean;
 	readonly release: () => void;
 }
@@ -76,12 +78,13 @@ export class NatsConsumer implements PreparedConsumer {
 		broker: ConsumerLifetime,
 		reason: ConsumerFailureReason,
 		cause: unknown,
+		stableOwners: readonly ConsumerLifetime[] = [],
 	): void {
 		const affected = [...handles].filter(
 			(handle) => !handle.ending.signal.aborted,
 		);
 		ConsumerLifetime.failConnection(
-			[...affected.map((handle) => handle.owner), broker],
+			[...affected.map((handle) => handle.owner), ...stableOwners, broker],
 			reason,
 			cause,
 		);
@@ -122,6 +125,7 @@ export class NatsConsumer implements PreparedConsumer {
 			const drained = new ConsumerDrain(
 				this.probe,
 				this.options.concurrency,
+				this.binding.settlementFor,
 			).drain(
 				messages,
 				this.binding.address,

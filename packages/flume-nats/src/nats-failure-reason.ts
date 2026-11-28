@@ -3,16 +3,38 @@ import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import { JetStreamStatusError } from "@nats-io/jetstream/internal";
 import {
 	AuthorizationError,
+	ClosedConnectionError,
+	ConnectionError,
 	PermissionViolationError,
 	RequestError,
+	TimeoutError,
 	UserAuthenticationExpiredError,
 } from "@nats-io/nats-core";
+
+function underlyingCause(cause: unknown): unknown {
+	const wrappers = new Set<Error>();
+	while (
+		(cause instanceof RequestError || cause instanceof ConnectionError) &&
+		cause.cause !== undefined
+	) {
+		if (wrappers.has(cause)) return null;
+		wrappers.add(cause);
+		cause = cause.cause;
+	}
+	return cause;
+}
 
 export function natsFailureReason(
 	cause: unknown,
 	fallback: ConsumerFailureReason,
 ): ConsumerFailureReason {
-	const error = cause instanceof RequestError ? cause.cause : cause;
+	return classify(underlyingCause(cause), fallback);
+}
+
+function classify(
+	error: unknown,
+	fallback: ConsumerFailureReason,
+): ConsumerFailureReason {
 	if (
 		error instanceof JetStreamApiError &&
 		(error.code === JetStreamApiCodes.StreamNotFound ||
@@ -30,4 +52,27 @@ export function natsFailureReason(
 		return "refused";
 
 	return fallback;
+}
+
+const transientSocketCodes = new Set([
+	"ECONNRESET",
+	"ECONNREFUSED",
+	"EPIPE",
+	"ETIMEDOUT",
+	"ENETUNREACH",
+	"EHOSTUNREACH",
+	"EAI_AGAIN",
+]);
+
+export function natsConnectionFailure(cause: unknown): ConsumerFailureReason {
+	const error = underlyingCause(cause);
+	const transient =
+		error === undefined ||
+		error instanceof ConnectionError ||
+		error instanceof ClosedConnectionError ||
+		error instanceof TimeoutError ||
+		(error instanceof Error &&
+			"code" in error &&
+			transientSocketCodes.has(String(error.code)));
+	return classify(error, transient ? "exhausted" : "failed");
 }

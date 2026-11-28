@@ -4,18 +4,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { waitFor } from "@joaofnds/flume-tck";
-import { connect } from "@nats-io/transport-node";
+import { connect, type NodeConnectionOptions } from "@nats-io/transport-node";
 
 const run = promisify(execFile);
+
+interface ServerOptions {
+	readonly tls?: boolean;
+	readonly websocket?: boolean;
+	readonly maxPayload?: number;
+}
 
 export class ReloadableNats implements AsyncDisposable {
 	private constructor(
 		readonly url: string,
 		private readonly id: string,
 		private readonly directory: string,
+		private readonly options: ServerOptions,
+		readonly tls?: NodeConnectionOptions["tls"],
+		readonly websocketUrl?: string,
 	) {}
 
-	static async start(): Promise<ReloadableNats> {
+	static async start(options: ServerOptions = {}): Promise<ReloadableNats> {
+		const { tls, websocket } = options;
 		const { stdout: image } = await run(
 			"docker",
 			["compose", "images", "-q", "nats"],
@@ -24,13 +34,32 @@ export class ReloadableNats implements AsyncDisposable {
 		const directory = await mkdtemp(join(tmpdir(), "flume-nats-acl-"));
 		let id: string | undefined;
 		try {
-			await ReloadableNats.configure(directory, []);
+			if (tls)
+				await run("openssl", [
+					"req",
+					"-x509",
+					"-newkey",
+					"rsa:2048",
+					"-nodes",
+					"-days",
+					"1",
+					"-subj",
+					"/CN=localhost",
+					"-addext",
+					"subjectAltName=DNS:localhost,IP:127.0.0.1",
+					"-keyout",
+					join(directory, "key.pem"),
+					"-out",
+					join(directory, "cert.pem"),
+				]);
+			await ReloadableNats.configure(directory, [], options);
 			const container = await run("docker", [
 				"run",
 				"--detach",
 				"--rm",
 				"--publish",
 				"127.0.0.1::4222",
+				...(websocket ? ["--publish", "127.0.0.1::4224"] : []),
 				"--volume",
 				`${directory}:/test-config:ro`,
 				image.trim(),
@@ -39,15 +68,22 @@ export class ReloadableNats implements AsyncDisposable {
 			]);
 			id = container.stdout.trim();
 			const { stdout: address } = await run("docker", ["port", id, "4222/tcp"]);
+			const ws = websocket
+				? await run("docker", ["port", id, "4224/tcp"])
+				: undefined;
 			const server = new ReloadableNats(
 				`nats://${address.trim()}`,
 				id,
 				directory,
+				options,
+				tls ? { caFile: join(directory, "cert.pem") } : undefined,
+				ws ? `ws://${ws.stdout.trim()}` : undefined,
 			);
 			await waitFor(async () => {
 				try {
 					const ready = await connect({
 						servers: server.url,
+						tls: server.tls,
 						user: "shared",
 						pass: "test",
 						timeout: 500,
@@ -70,7 +106,7 @@ export class ReloadableNats implements AsyncDisposable {
 	}
 
 	async denySubscription(subject: string): Promise<void> {
-		await ReloadableNats.configure(this.directory, [subject]);
+		await ReloadableNats.configure(this.directory, [subject], this.options);
 		await run("docker", ["kill", "--signal=HUP", this.id]);
 		await waitFor(async () => {
 			const logs = await run("docker", ["logs", this.id]);
@@ -89,9 +125,18 @@ export class ReloadableNats implements AsyncDisposable {
 	private static async configure(
 		directory: string,
 		deny: string[],
+		{ tls, websocket, maxPayload }: ServerOptions,
 	): Promise<void> {
 		const config = {
 			port: 4222,
+			...(websocket && { websocket: { port: 4224, no_tls: true } }),
+			...(maxPayload && { max_payload: maxPayload }),
+			...(tls && {
+				tls: {
+					cert_file: "/test-config/cert.pem",
+					key_file: "/test-config/key.pem",
+				},
+			}),
 			jetstream: { store_dir: "/tmp/jetstream" },
 			authorization: {
 				users: [

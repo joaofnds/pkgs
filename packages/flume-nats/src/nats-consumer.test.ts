@@ -7,6 +7,8 @@ import { ConsumerEndedError } from "./consumer-ended-error";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { streamFor, subjectFor } from "./nats-address";
 import { NatsConsumer, NatsMessageSource } from "./nats-consumer";
+import { NatsReplacement } from "./nats-replacement";
+import { resolveOptions } from "./options";
 import { FakeConnectionEvents } from "./test-support/fake-connection-events";
 import { FakeMessageSource } from "./test-support/fake-message-source";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
@@ -42,6 +44,10 @@ describe(NatsConsumer, () => {
 				deliver,
 				connection,
 				connectionClosed: () => false,
+				settlementFor: (msg) => ({
+					ack: () => msg.ackAck(),
+					nack: async () => msg.nak(),
+				}),
 				revoked,
 				release: () => {},
 			},
@@ -112,6 +118,83 @@ describe(NatsConsumer, () => {
 		expect(connection.subscribers).toBe(0);
 	});
 
+	it("commits shared loss on replacement handles before an observer can stop its sibling", async () => {
+		const owner = new ConsumerLifetime();
+		const recovery = new NatsReplacement(
+			{},
+			resolveOptions({ nats: {} }),
+			probe,
+		);
+		const a = bind(),
+			b = bind();
+		const first = recovery.register(a, async () => bind());
+		const second = recovery.register(b, async () => bind());
+		first.lifetime.observeTerminal(() => {
+			void second.stop();
+		});
+
+		NatsConsumer.connectionLost(
+			[a, b],
+			owner,
+			"refused",
+			new Error("denied"),
+			recovery.connectionOwners(),
+		);
+
+		expect(await second.lifetime.terminal).toBe(await owner.terminal);
+		expect(await first.lifetime.terminal).toBe(await owner.terminal);
+		await Promise.all([first.stop(), second.stop()]);
+		expect(recovery.connectionOwners()).toEqual([]);
+	});
+
+	it("immediately removes an already-ended consumer from replacement membership", async () => {
+		const recovery = new NatsReplacement(
+			{},
+			resolveOptions({ nats: {} }),
+			probe,
+		);
+		const ended = bind();
+		await ended.stop();
+
+		const handle = recovery.register(ended, async () => bind());
+
+		expect((await handle.lifetime.terminal).status).toBe("stopped");
+		expect(recovery.connectionOwners()).toEqual([]);
+	});
+
+	it("reports a failed stop only after the other replacement handle also retires", async () => {
+		const recovery = new NatsReplacement(
+			{},
+			resolveOptions({ nats: {} }),
+			probe,
+		);
+		const failure = new Error("stop failed");
+		const failing = bind(async () => ({
+			status: () => source.status(),
+			[Symbol.asyncIterator]: () => source[Symbol.asyncIterator](),
+			stop: () => {
+				source.stop();
+				throw failure;
+			},
+		}));
+		const opening = Promise.withResolvers<NatsMessageSource>();
+		const sibling = bind(() => opening.promise);
+		const first = recovery.register(failing, async () => bind());
+		const second = recovery.register(sibling, async () => bind());
+		await first.activate();
+		const activated = second.activate().catch((cause) => cause);
+		const finished: unknown[] = [];
+		const closing = recovery.stop().catch((error) => finished.push(error));
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		const stillWaiting = finished.length === 0;
+		const otherSource = new FakeMessageSource();
+		opening.resolve(otherSource);
+		await closing;
+		expect(stillWaiting).toBe(true);
+		expect(finished[0]).toBeInstanceOf(AggregateError);
+		expect(await activated).toBeInstanceOf(ConsumerEndedError);
+		expect(otherSource.stops).toBe(1);
+	});
 	it("keeps a disconnected consumer stalled while a buffered message arrives", async () => {
 		const received = Promise.withResolvers<void>();
 		const handle = bind(

@@ -61,19 +61,19 @@
       "version": "0.3.0",
       "dependencies": {
         "@joaofnds/flume": "workspace:^",
+        "@nats-io/nats-core": "3.4.0",
       },
       "devDependencies": {
         "@joaofnds/flume-tck": "workspace:^",
         "@joaofnds/flume-test-support": "workspace:^",
-        "@nats-io/jetstream": "^3.4.0",
-        "@nats-io/nats-core": "^3.4.0",
-        "@nats-io/transport-node": "^3.4.0",
+        "@nats-io/jetstream": "3.4.0",
+        "@nats-io/transport-node": "3.4.0",
         "@types/node": "^26.6.6",
         "typescript": "^7.0.2",
       },
       "peerDependencies": {
-        "@nats-io/jetstream": "^3.4.0",
-        "@nats-io/transport-node": "^3.4.0",
+        "@nats-io/jetstream": "3.4.0",
+        "@nats-io/transport-node": "3.4.0",
       },
     },
     "packages/flume-redis": {

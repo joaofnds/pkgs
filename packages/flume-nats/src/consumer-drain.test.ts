@@ -39,7 +39,11 @@ describe(ConsumerDrain, () => {
 	it("delivers every message from the source in order", async () => {
 		const delivered: string[] = [];
 
-		await new ConsumerDrain(new GuardedBrokerProbe(probe), CONCURRENCY).drain(
+		await new ConsumerDrain(
+			new GuardedBrokerProbe(probe),
+			CONCURRENCY,
+			(msg) => ({ ack: () => msg.ackAck(), nack: async () => msg.nak() }),
+		).drain(
 			sourceOf(message(1), message(2)),
 			ADDRESS,
 			async (msg) => {
@@ -53,7 +57,11 @@ describe(ConsumerDrain, () => {
 	});
 
 	it("reports every failed delivery and keeps draining", async () => {
-		await new ConsumerDrain(new GuardedBrokerProbe(probe), CONCURRENCY).drain(
+		await new ConsumerDrain(
+			new GuardedBrokerProbe(probe),
+			CONCURRENCY,
+			(msg) => ({ ack: () => msg.ackAck(), nack: async () => msg.nak() }),
+		).drain(
 			sourceOf(message(1), message(2)),
 			ADDRESS,
 			async () => {
@@ -70,7 +78,11 @@ describe(ConsumerDrain, () => {
 		let inFlight = 0;
 		let maxInFlight = 0;
 
-		const drainDone = new ConsumerDrain(new GuardedBrokerProbe(probe), 1).drain(
+		const drainDone = new ConsumerDrain(
+			new GuardedBrokerProbe(probe),
+			1,
+			(msg) => ({ ack: () => msg.ackAck(), nack: async () => msg.nak() }),
+		).drain(
 			sourceOf(message(1), message(2)),
 			ADDRESS,
 			async () => {
@@ -97,7 +109,11 @@ describe(ConsumerDrain, () => {
 		const release = Promise.withResolvers<void>();
 		const stopping = new AbortController();
 		const delivered: string[] = [];
-		const draining = new ConsumerDrain(new GuardedBrokerProbe(probe), 1).drain(
+		const draining = new ConsumerDrain(
+			new GuardedBrokerProbe(probe),
+			1,
+			(msg) => ({ ack: () => msg.ackAck(), nack: async () => msg.nak() }),
+		).drain(
 			sourceOf(message(1), message(2)),
 			ADDRESS,
 			async (msg) => {

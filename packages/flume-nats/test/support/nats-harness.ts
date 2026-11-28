@@ -66,7 +66,12 @@ export class NatsHarness implements AsyncDisposable {
 		probe: BrokerProbe = this.probe,
 		options: Pick<
 			NatsBrokerOptions,
-			"ackWait" | "generation" | "instanceId" | "concurrency"
+			| "ackWait"
+			| "generation"
+			| "instanceId"
+			| "concurrency"
+			| "transport"
+			| "managedReplacement"
 		> = {},
 	): Promise<NatsStreamsBroker> {
 		const broker = new NatsStreamsBroker(
@@ -84,8 +89,8 @@ export class NatsHarness implements AsyncDisposable {
 		return broker;
 	}
 
-	async proxy(): Promise<FaultProxy> {
-		const proxy = await FaultProxy.start(this.serverUrl);
+	async proxy(onDial?: () => void): Promise<FaultProxy> {
+		const proxy = await FaultProxy.start(this.serverUrl, onDial);
 		this.proxies.push(proxy);
 		return proxy;
 	}

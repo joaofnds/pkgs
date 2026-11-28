@@ -4,6 +4,7 @@ import {
 	DeliveryMode,
 	Flume,
 	JsonCodec,
+	PublishOutcomeError,
 	RetryPolicy,
 	RunningConsumer,
 	Subscription,
@@ -13,11 +14,10 @@ import {
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
-import { ClosedConnectionError, TimeoutError } from "@nats-io/nats-core";
 import { NodeConnectionOptions } from "@nats-io/transport-node";
 import { NatsStreamsBroker } from "../src/index";
 import { subjectFor } from "../src/nats-address";
-import { competingAddress } from "../src/test-support/addresses";
+import { competingAddress, LIVE_STREAM } from "../src/test-support/addresses";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import {
 	NATS_URL,
@@ -27,12 +27,11 @@ import {
 
 const RECONNECT_BUDGET: NodeConnectionOptions = {
 	maxReconnectAttempts: 2,
-	reconnectTimeWait: 200,
+	reconnectTimeWait: 250,
+	reconnectJitter: 1,
 };
 const OUTAGE_STALL_TIMEOUT_MS = 5_000;
 const OUTAGE_RESUME_TIMEOUT_MS = 10_000;
-// the README's bound on each server request an emit makes
-const STATED_REQUEST_BOUND_MS = 5_000;
 const TIMER_SLACK_MS = 1_000;
 
 function subscription(topic: string, name: string): Subscription {
@@ -153,13 +152,7 @@ describe.concurrent("connection loss", () => {
 				return Date.now();
 			}
 
-			function expectWithinStatedBound(emittedAt: number): void {
-				const elapsed = Date.now() - emittedAt;
-				expect(elapsed).toBeGreaterThanOrEqual(STATED_REQUEST_BOUND_MS);
-				expect(elapsed).toBeLessThan(STATED_REQUEST_BOUND_MS + TIMER_SLACK_MS);
-			}
-
-			it("rejects an emit after the stated bound", async () => {
+			it("refuses an emit before a disconnected client queues it", async () => {
 				await using harness = await NatsHarness.start();
 				const proxy = await harness.proxy();
 				const topic = uniqueTopic();
@@ -171,33 +164,58 @@ describe.concurrent("connection loss", () => {
 				await flume.emit(topic, "before");
 				const emittedAt = await cut(proxy, harness.probe);
 
-				await expect(flume.emit(topic, "during")).rejects.toBeInstanceOf(
-					TimeoutError,
-				);
+				await expect(flume.emit(topic, "during")).rejects.toMatchObject({
+					outcome: "refused",
+				});
 
-				expectWithinStatedBound(emittedAt);
+				expect(Date.now() - emittedAt).toBeLessThan(TIMER_SLACK_MS);
 				expect(dispatches.dispatchFailedCalls).toEqual([
 					{
 						topic: { name: topic },
-						error: { name: TimeoutError.name, message: expect.any(String) },
+						error: {
+							name: PublishOutcomeError.name,
+							message: expect.any(String),
+						},
 					},
 				]);
+				proxy.acceptNew();
+				await waitFor(() => harness.probe.reconnectedCount > 0, {
+					timeout: OUTAGE_RESUME_TIMEOUT_MS,
+				});
+				await flume.emit(topic, "after");
+				const subject = subjectFor(new Topic(topic));
+				const { state } = await harness.jsm.streams.info(LIVE_STREAM.name, {
+					subjects_filter: subject,
+				});
+				expect(state.subjects?.[subject]).toBe(2);
 			});
 
-			it("rejects a broker's first emit after the same bound", async () => {
+			it("refuses a disconnected broker’s first emit before setup", async () => {
 				await using harness = await NatsHarness.start();
 				const proxy = await harness.proxy();
 				const flume = flumeOn(
 					await harness.startBroker({ servers: proxy.url }),
 					new FakeProbe(),
 				);
+				const topic = uniqueTopic();
 				const emittedAt = await cut(proxy, harness.probe);
 
-				await expect(flume.emit(uniqueTopic(), "first")).rejects.toBeInstanceOf(
-					TimeoutError,
-				);
+				await expect(flume.emit(topic, "first")).rejects.toMatchObject({
+					outcome: "refused",
+				});
 
-				expectWithinStatedBound(emittedAt);
+				expect(Date.now() - emittedAt).toBeLessThan(TIMER_SLACK_MS);
+
+				proxy.acceptNew();
+				await waitFor(() => harness.probe.reconnectedCount > 0, {
+					timeout: OUTAGE_RESUME_TIMEOUT_MS,
+				});
+				await flume.emit(topic, "after");
+				const subject = subjectFor(new Topic(topic));
+				const { state } = await harness.jsm.streams.info(LIVE_STREAM.name, {
+					subjects_filter: subject,
+				});
+				expect(state.subjects?.[subject]).toBe(1);
 			});
 		});
 	});
@@ -248,7 +266,7 @@ describe.concurrent("connection loss", () => {
 
 			await expect(
 				broker.publish(sub.topic, encode("after")),
-			).rejects.toBeInstanceOf(ClosedConnectionError);
+			).rejects.toMatchObject({ outcome: "refused" });
 
 			expect(Date.now() - emittedAt).toBeLessThan(TIMER_SLACK_MS);
 		});

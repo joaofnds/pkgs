@@ -1,11 +1,15 @@
 import {
 	DEFAULT_TOPOLOGY_GENERATION,
 	InvalidFlumeConfigurationError,
+	ManagedReplacementOptions,
+	TransportOptions,
+	TransportSettings,
 	validateAddressPart,
 } from "@joaofnds/flume";
 import { NodeConnectionOptions } from "@nats-io/transport-node";
 import { IDLE_HEARTBEAT_MS } from "./consume-options";
 import { InvalidConcurrencyError } from "./invalid-concurrency-error";
+import { nativeReconnect } from "./native-reconnect";
 
 export interface NatsBrokerOptions {
 	readonly nats: NodeConnectionOptions;
@@ -20,6 +24,8 @@ export interface NatsBrokerOptions {
 	// redelivery.
 	readonly ackWait?: number;
 	readonly idleHeartbeat?: number;
+	readonly managedReplacement?: ManagedReplacementOptions;
+	readonly transport?: TransportOptions;
 }
 
 export interface ResolvedNatsOptions {
@@ -29,15 +35,22 @@ export interface ResolvedNatsOptions {
 	readonly concurrency: number;
 	readonly ackWait: number;
 	readonly idleHeartbeat: number;
+	readonly transport: TransportSettings;
+	readonly settlement: TransportSettings["settlement"];
 }
 
-// nats-core reads -1 as no limit on reconnect attempts
-const UNLIMITED_RECONNECT_ATTEMPTS = -1;
 const MAX_ACK_WAIT_MS = Math.floor(Number.MAX_SAFE_INTEGER / 1_000_000);
 
 export function resolveOptions(
 	options: NatsBrokerOptions,
 ): ResolvedNatsOptions {
+	if (options.nats.debug) {
+		throw new InvalidFlumeConfigurationError(
+			"nats.debug",
+			"false to keep credentials out of native wire logs",
+		);
+	}
+
 	if (options.nats.waitOnFirstConnect) {
 		throw new InvalidFlumeConfigurationError(
 			"nats.waitOnFirstConnect",
@@ -78,13 +91,11 @@ export function resolveOptions(
 		);
 	}
 
+	const transport = new TransportSettings(options.transport, "nats.transport");
 	return {
-		nats: {
-			noAsyncTraces: true,
-			...options.nats,
-			maxReconnectAttempts:
-				options.nats.maxReconnectAttempts ?? UNLIMITED_RECONNECT_ATTEMPTS,
-		},
+		transport,
+		settlement: transport.settlement,
+		nats: nativeReconnect({ noAsyncTraces: true, ...options.nats }),
 		generation,
 		instanceId,
 		concurrency,

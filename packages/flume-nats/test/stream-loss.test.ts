@@ -113,7 +113,7 @@ describe.concurrent(NatsStreamsBroker, () => {
 			);
 		});
 
-		it("recreates the stream from a publish", async () => {
+		it("rejects a publish to a deleted stream and leaves it missing", async () => {
 			await using harness = await NatsHarness.start("stream-loss-publish");
 			const { jsm } = harness;
 			const broker = await harness.startBroker();
@@ -121,9 +121,13 @@ describe.concurrent(NatsStreamsBroker, () => {
 			await broker.publish(topic, encode("before"));
 			await jsm.streams.delete(LIVE_STREAM.name);
 
-			await broker.publish(topic, encode("after"));
+			await expect(
+				broker.publish(topic, encode("after")),
+			).rejects.toMatchObject({ outcome: "rejected" });
 
-			expect((await jsm.streams.info(LIVE_STREAM.name)).state.messages).toBe(1);
+			await expect(jsm.streams.info(LIVE_STREAM.name)).rejects.toMatchObject({
+				code: JetStreamApiCodes.StreamNotFound,
+			});
 		});
 	});
 

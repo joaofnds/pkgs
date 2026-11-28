@@ -17,17 +17,15 @@ interface CreatedStream {
 const START_POLICY_METADATA = "flume.startPolicy";
 const MAX_ATTEMPTS_METADATA = "flume.maxAttempts";
 
-export interface JetStreamAdmin {
+type DurableInfo = { config: Partial<ConsumerConfig> };
+export interface JetStreamAdmin<T extends DurableInfo = DurableInfo> {
 	streams: {
 		info(stream: string): Promise<CreatedStream>;
 		add(cfg: Partial<StreamConfig> & { name: string }): Promise<CreatedStream>;
 	};
 	consumers: {
-		info(
-			stream: string,
-			consumer: string,
-		): Promise<{ config: Partial<ConsumerConfig> }>;
-		add(stream: string, cfg: Partial<ConsumerConfig>): Promise<unknown>;
+		info(stream: string, consumer: string): Promise<T>;
+		add(stream: string, cfg: Partial<ConsumerConfig>): Promise<T>;
 	};
 }
 
@@ -60,21 +58,23 @@ export function deliverPolicyFor(sub: Subscription): DeliverPolicy {
 	return sub.startFrom === "beginning" ? DeliverPolicy.All : DeliverPolicy.New;
 }
 
-export async function ensureConsumer(
-	admin: JetStreamAdmin,
+export async function ensureConsumer<T extends DurableInfo>(
+	admin: JetStreamAdmin<T>,
 	{ stream, durable, subject }: ConsumerAddress,
 	{
 		ackWaitMs,
 		maxAttempts,
 		startPolicy,
 		createPolicy = startPolicy,
+		requireExisting = false,
 	}: {
 		readonly ackWaitMs: number;
 		readonly maxAttempts: number;
 		readonly startPolicy: DeliverPolicy;
 		readonly createPolicy?: DeliverPolicy;
+		readonly requireExisting?: boolean;
 	},
-): Promise<void> {
+): Promise<T> {
 	const config = {
 		durable_name: durable,
 		filter_subject: subject,
@@ -90,12 +90,16 @@ export async function ensureConsumer(
 	try {
 		const existing = await admin.consumers.info(stream.name, durable);
 		requireMatchingConfig(existing.config, config, startPolicy);
-		return;
+		return existing;
 	} catch (error) {
-		if (!hasApiCode(error, JetStreamApiCodes.ConsumerNotFound)) throw error;
+		if (
+			requireExisting ||
+			!hasApiCode(error, JetStreamApiCodes.ConsumerNotFound)
+		)
+			throw error;
 	}
 
-	await admin.consumers.add(stream.name, config);
+	return admin.consumers.add(stream.name, config);
 }
 
 function requireMatchingConfig(

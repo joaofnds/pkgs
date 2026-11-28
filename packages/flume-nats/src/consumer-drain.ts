@@ -2,12 +2,13 @@ import { DeliveredMessage } from "@joaofnds/flume";
 import { JsMsg } from "@nats-io/jetstream";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { ConsumerAddress } from "./nats-address";
-import { NatsDeliveredMessage } from "./nats-delivered-message";
+import { NatsDeliveredMessage, SettlementFor } from "./nats-delivered-message";
 
 export class ConsumerDrain {
 	constructor(
 		private readonly probe: GuardedBrokerProbe,
 		private readonly concurrency: number,
+		private readonly settlementFor: SettlementFor,
 	) {}
 
 	async drain(
@@ -27,7 +28,7 @@ export class ConsumerDrain {
 				if (ending.aborted) continue;
 
 				active += 1;
-				void this.handle(msg, address, deliver).finally(() => {
+				void this.handle(msg, address, deliver, ending).finally(() => {
 					active -= 1;
 					release();
 				});
@@ -47,9 +48,17 @@ export class ConsumerDrain {
 		msg: JsMsg,
 		{ topic, instanceId }: Omit<ConsumerAddress, "stream">,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
+		revoked: AbortSignal,
 	): Promise<void> {
 		try {
-			await deliver(new NatsDeliveredMessage(msg, topic, instanceId));
+			await deliver(
+				new NatsDeliveredMessage(
+					msg,
+					topic,
+					instanceId,
+					this.settlementFor(msg, revoked),
+				),
+			);
 		} catch (error) {
 			this.probe.deliveryFailed(error);
 		}

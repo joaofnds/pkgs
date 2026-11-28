@@ -269,7 +269,10 @@ describe(NatsStreamsBroker, () => {
 
 		await expect(
 			broker.publish(topic, new Uint8Array([1])),
-		).rejects.toBeInstanceOf(InvalidFlumeConfigurationError);
+		).rejects.toMatchObject({
+			outcome: "refused",
+			cause: expect.any(InvalidFlumeConfigurationError),
+		});
 		await expect(
 			harness.jsm.streams.info(streamFor(generation).name),
 		).rejects.toMatchObject({
@@ -293,7 +296,10 @@ describe(NatsStreamsBroker, () => {
 
 			await expect(
 				broker.publish(topic, new Uint8Array(maximum + 1)),
-			).rejects.toBeInstanceOf(FrameTooLargeError);
+			).rejects.toMatchObject({
+				outcome: "refused",
+				cause: expect.any(FrameTooLargeError),
+			});
 			await expect(harness.jsm.streams.info(stream.name)).rejects.toMatchObject(
 				{
 					code: JetStreamApiCodes.StreamNotFound,

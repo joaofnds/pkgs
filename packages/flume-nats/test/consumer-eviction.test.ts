@@ -32,7 +32,7 @@ function subscription(topic = uniqueTopic()): Subscription {
 }
 
 describe("JetStream lifecycle ownership", () => {
-	it("closes a single late socket before both close callers return", async () => {
+	it("aborts the single held handshake for both close callers", async () => {
 		await using harness = await NatsHarness.start();
 		const proxy = await harness.proxy();
 		proxy.stallOn("CONNECT");
@@ -45,12 +45,6 @@ describe("JetStream lifecycle ownership", () => {
 			const results = Promise.allSettled([first, second]);
 			const closes = [broker.close(), broker.close()];
 			expect(closes[0]).toBe(closes[1]);
-			const pending = await Promise.race([
-				closes[0].then(() => "closed"),
-				new Promise<string>((resolve) => setImmediate(resolve, "pending")),
-			]);
-			expect(pending).toBe("pending");
-			proxy.resume();
 			await Promise.all(closes);
 			expect((await results).map((result) => result.status)).toEqual([
 				"rejected",
@@ -137,7 +131,8 @@ describe("JetStream lifecycle ownership", () => {
 				servers: proxy.url,
 				user: "runtime",
 				pass: "test",
-				reconnectTimeWait: 100,
+				reconnectTimeWait: 250,
+				reconnectJitter: 1,
 			},
 			harness.probe,
 			{ concurrency: 1 },
@@ -195,7 +190,8 @@ describe("JetStream lifecycle ownership", () => {
 				user: undefined,
 				pass: undefined,
 				authenticator: usernamePasswordAuthenticator(() => user, "test"),
-				reconnectTimeWait: 100,
+				reconnectTimeWait: 250,
+				reconnectJitter: 1,
 			},
 			harness.probe,
 			{ concurrency: 1 },
@@ -227,19 +223,25 @@ describe("JetStream lifecycle ownership", () => {
 
 	it("preserves an unexpected credential provider failure after an established connection", async () => {
 		await using harness = await NatsHarness.start();
-		const proxy = await harness.proxy();
+		let dials = 0;
+		const proxy = await harness.proxy(() => dials++);
 		const cause = new Error("credential service failed");
 		let broken = false;
-		const broker = await harness.startBroker({
-			servers: proxy.url,
-			user: undefined,
-			pass: undefined,
-			reconnectTimeWait: 100,
-			authenticator: () => {
-				if (broken) throw cause;
-				return { user: "shared", pass: "test" };
+		const broker = await harness.startBroker(
+			{
+				servers: proxy.url,
+				user: undefined,
+				pass: undefined,
+				reconnectTimeWait: 250,
+				reconnectJitter: 1,
+				authenticator: () => {
+					if (broken) throw cause;
+					return { user: "shared", pass: "test" };
+				},
 			},
-		});
+			undefined,
+			{ managedReplacement: {} },
+		);
 
 		broken = true;
 		proxy.sever();
@@ -250,6 +252,7 @@ describe("JetStream lifecycle ownership", () => {
 			reason: "failed",
 			cause,
 		});
+		expect(dials).toBe(2);
 	});
 
 	it("reports both subscriptions when the shared connection ends with both handlers held", async () => {

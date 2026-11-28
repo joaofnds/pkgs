@@ -78,10 +78,10 @@ class FakeJetStreamAdmin implements JetStreamAdmin {
 		add: async (
 			_stream: string,
 			cfg: Partial<ConsumerConfig>,
-		): Promise<unknown> => {
+		): Promise<{ config: Partial<ConsumerConfig> }> => {
 			this.addedConsumers.push(cfg);
 			this.consumerConfig = cfg;
-			return {};
+			return { config: cfg };
 		},
 	};
 

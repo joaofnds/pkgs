@@ -2,20 +2,30 @@ import {
 	Bytes,
 	DeliveredMessage,
 	InvalidDeliveryError,
+	SettlementUnconfirmedError,
 	Topic,
 	validateTopicFrame,
 } from "@joaofnds/flume";
 import { JsMsg } from "@nats-io/jetstream";
 
+export interface Settlement {
+	ack(): Promise<boolean>;
+	nack(): Promise<void>;
+}
+export type SettlementFor = (msg: JsMsg, revoked: AbortSignal) => Settlement;
+
 export class NatsDeliveredMessage implements DeliveredMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
+	private confirmation?: Promise<void>;
+	private negative?: Promise<void>;
 
 	constructor(
-		private readonly msg: JsMsg,
+		msg: JsMsg,
 		readonly topic: Topic,
-		readonly instanceId?: string,
+		readonly instanceId: string | undefined,
+		private readonly settlement: Settlement,
 	) {
 		validateTopicFrame(topic, msg.data);
 		const sequence = msg.seq;
@@ -29,11 +39,31 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		this.deliveryCount = msg.info.deliveryCount;
 	}
 
-	async ack(): Promise<void> {
-		this.msg.ack();
+	ack(): Promise<void> {
+		this.confirmation ??= this.confirm();
+		return this.confirmation;
 	}
 
-	async nack(): Promise<void> {
-		await this.msg.nak();
+	private async confirm(): Promise<void> {
+		let confirmed: boolean;
+		try {
+			confirmed = await this.settlement.ack();
+		} catch (cause) {
+			throw new SettlementUnconfirmedError(cause);
+		}
+		if (!confirmed) throw new SettlementUnconfirmedError();
+	}
+
+	nack(): Promise<void> {
+		this.negative ??= this.negativeAck();
+		return this.negative;
+	}
+
+	private async negativeAck(): Promise<void> {
+		try {
+			await this.settlement.nack();
+		} catch (cause) {
+			throw new SettlementUnconfirmedError(cause);
+		}
 	}
 }
