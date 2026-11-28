@@ -29,11 +29,10 @@ the whole server for the script's duration. Under load that serializes every oth
 client; on managed Redis, `EVAL` is often throttled, priced per-command, or constrained
 in cluster mode. That bottleneck has forced a provider switch in production.
 
-The Redis Streams adapter — [`@joaofnds/flume-redis`](../flume-redis) — uses only plain
-commands (`XADD`, `XREADGROUP`, `XACK`, `XAUTOCLAIM`) and **never `EVAL`**. Measured
-against a BullMQ baseline it runs at **~1.0 commands/msg and 0.00 Lua/msg**, versus
-BullMQ's ~32–37 commands/msg and ~2 `EVAL`/msg. The no-scripting / portability win is the
-point; the throughput win (≈1.4–7× on every variant) is the supporting act.
+The Redis Streams adapter publishes, reads, acknowledges and reclaims messages
+with plain Redis commands. It requires no Lua scripting permission.
+For the workload, configuration and historical BullMQ comparison, see the
+[benchmark report](../flume-bench/REPORT.md).
 
 The broker is a port: the core never imports it, so other backends can implement the
 same interface without touching the core.
@@ -46,12 +45,17 @@ Published to GitHub Packages under the `@joaofnds` scope.
 bun add @joaofnds/flume
 ```
 
-The core (`@joaofnds/flume`) has **zero runtime dependencies**. Add a broker adapter for
-the backend you run — [`@joaofnds/flume-redis`](../flume-redis) (Redis Streams) or
-[`@joaofnds/flume-nats`](../flume-nats) (NATS JetStream):
+The core has zero runtime dependencies. For Redis Streams, add the adapter and
+its Redis driver.
 
+```sh
+bun add @joaofnds/flume-redis redis@6.3.1
 ```
-bun add @joaofnds/flume-redis redis      # or: @joaofnds/flume-nats nats
+
+For NATS JetStream, add the adapter and its two peer packages.
+
+```sh
+bun add @joaofnds/flume-nats @nats-io/transport-node@3.4.0 @nats-io/jetstream@3.4.0
 ```
 
 ## Entry points
@@ -147,7 +151,11 @@ handler name in two services never collides.
 
 **Publishing and retrying.** An ordinary `emit(topic, payload)` creates an event
 ID. If the producer may retry the same event after a failed publish response,
-store and reuse the ID under the same producer namespace.
+store and reuse the ID under the same producer namespace. A transport failure
+reports a `PublishOutcomeError` with an `outcome` and the original `cause`.
+A `refused` send stopped before submission. A `rejected` send received a
+definitive broker rejection. An `unknown` send may already be stored. The
+error carries the logical event ID once assigned, including generated IDs.
 
 ```ts
 await flume.emit("order.placed", new JsonRecord([["orderId", order.id]]), {
@@ -205,7 +213,10 @@ Pluggable seams, all injected into `Flume`:
   checks the size and copies bytes a caller already encoded. The receiving codec
   must understand those bytes.
 - **`admission`** limits the core dispatcher's in-flight frame staging. Defaults
-  are 64 operations and 2 MiB. Each active dispatch reserves one slot and an
+  are 64 operations and 2 MiB. Facades sharing a Redis or JetStream broker
+  share its transport budget. Use the adapter’s `transport.publish` options to
+  set its count, byte and deadline limits. A per-facade allowance can further
+  restrict staging. Each active dispatch reserves one slot and an
   allowance for its payload capacity and frame overhead until publish settles.
   At capacity, a publish rejects
   with `PublishAdmissionError` before encoding. Encoded payloads are limited to

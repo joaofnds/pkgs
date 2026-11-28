@@ -9,10 +9,10 @@ choice.
 
 - **ack** — the broker call that settles a delivered message as done and removes it
   from the pending set (Redis: XACK). Port: `DeliveredMessage.ack()`.
-- **ack failure** — an ack the broker refuses (connection down, client closed). An
-  infrastructure fault, distinct from a handler failure: the handler already
-  succeeded. Reported via `Probe.ackFailed` and propagated to the adapter's read
-  loop; never nacked. (`packages/flume/PRD.md` §11, PKGS-27.)
+- **ack failure** means the delivery's settlement could not be confirmed. The
+  broker may already have applied an acknowledgement whose reply was lost.
+  The worker reports the failure through `Probe.ackFailed`. A later delivery
+  can repeat an effect that already succeeded.
 - **nack** — the message stays pending for later redelivery. In flume-redis a
   documented no-op: the reclaim loop redelivers after `minIdleTime`.
 - **at-least-once** — the delivery guarantee: a message may be delivered and
@@ -27,11 +27,10 @@ choice.
   a redelivery whose count exceeds it (`sub.retry.exhaustedBy`) is dead-lettered
   without running the handler. `deliveryCount` is broker-owned, so infrastructure
   faults (ack failures) also consume the budget — accepted on PKGS-27.
-- **reconnect budget**: how many times a broker client tries to reconnect after losing
-  its server before it gives up and closes the connection (NATS `maxReconnectAttempts`,
-  which flume-nats sets to unlimited unless the caller sets it). Spending it ends every
-  consumer on that connection. Distinct from the
-  retry budget, which counts handler invocations per message.
+- **reconnect budget** limits attempts by the broker client to restore an
+  existing connection. When it is exhausted, an enabled managed replacement
+  policy can start a new client for the same topology, subject to its own
+  rate, concurrency and time limits. Message redelivery has a separate budget.
 - **stop request**: the host asking for a consumer to end, through `RunningConsumer.stop()`
   or the broker's `close()`. A consumer that ends without one has died, and is reported
   through `consumerStopped`.

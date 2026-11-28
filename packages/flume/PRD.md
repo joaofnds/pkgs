@@ -437,15 +437,12 @@ topic, namespace, local subscription name, delivery role and any broadcast
 instance in the relevant physical addresses. Live and parking streams use
 separate address spaces within a generation.
 
-**Clients.** A blocking read client per subscription plus one shared write
-client (a blocking `XREADGROUP` holds its connection for up to the read timeout;
-multiplexing other commands behind it would serialize). Reclaim needs no client
-of its own: the read loop issues `XAUTOCLAIM` between its own reads, when that
-connection is idle by construction. **Client: `redis` v6 (node-redis)** — proven in-repo by
-`streams-connector` for exactly these ops (`XAUTOCLAIM`/`XPENDING`), and keeping
-one Redis client across the monorepo avoids dependency sprawl. (If hard cluster /
-sentinel resilience later demands it, `ioredis` is the battle-tested fallback —
-revisit per-adapter, not now.)
+**Redis clients.** Each broker owns one publish client and a separate client
+for settlement and maintenance. Each subscription has a blocking read client.
+The reference cap of 16 physical clients leaves room for 14 readers.
+`XREADGROUP` occupies a reader connection until Redis returns or the read
+times out. The same reader issues `XAUTOCLAIM` between blocking reads.
+The adapter uses node-redis 6.3.1.
 
 **Binary reads (don't corrupt non-UTF-8 payloads).** node-redis v6 defaults to
 RESP3 and returns **strings** for blob replies, so a binary `Uint8Array` wire is
@@ -486,29 +483,25 @@ compatibility notes: `XAUTOCLAIM` needs **Redis ≥ 6.2**, and the blocking
 `XREADGROUP` loop needs a **TCP Redis that supports `BLOCK`** — a pure
 HTTP/serverless Redis would force a polling fallback (open Q §15).
 
-**Retention / trimming — at-least-once safety.** `MAXLEN ~` trimming on a *live*
-topic stream is **unsafe**: it deletes entries by age/count regardless of whether
-every consumer group has read them, so a slow handler's group can lose unread
-messages — breaking at-least-once (with per-handler groups, the slowest group
-sets the floor). Therefore **live topic streams are not `MAXLEN`-trimmed by
-default.** Safe reclamation, when needed, trims by `XTRIM … MINID <id>` where the
-id is the **minimum last-delivered id across all groups** (`XINFO GROUPS`) — never
-above what some group still needs. The **dead-letter** stream *may* use
-`MAXLEN ~` (it is already a terminal, loss-tolerant sink). The cost we accept:
-unbounded live-stream growth without a reaper; the MINID reaper is the sanctioned
-mitigation, not naive `MAXLEN`.
+**Retention and trimming.** Redis defaults to `reaper.trim: false`.
+A group's oldest pending entry can precede its last-delivered ID. Length-based
+trimming, or trimming up to the minimum last-delivered ID alone, can erase
+pending or unread work. Parking records are retained evidence for redrive and
+also require a retention policy.
 
-**Broadcast group lifecycle.** Broadcast uses a **per-instance** group, so a dead
-instance (autoscale-down, redeploy, crash) leaves an **orphaned group** whose
-last-delivered-id freezes forever. Two failures: orphan groups accumulate on hot
-streams (memory + `XINFO GROUPS` bloat), and — worse — a frozen group **pins the
-MINID reaper** (the min last-delivered-id across groups never advances), silently
-disabling all live-stream trimming. So broadcast requires a group reaper:
-heartbeat/TTL per instance, `XGROUP DESTROY` for groups whose heartbeat expired,
-and the MINID computation must **exclude dead/expired groups**. Design this before
-broadcast ships (M3) — without it, broadcast is a slow memory leak in any elastic
-fleet. (Competing mode is unaffected: siblings reclaim a dead consumer's PEL
-within the shared group.)
+The legacy optional trim reads group state and pending entries, then issues
+`XTRIM MINID`. Group admission, acknowledgements and retirement can change
+between those commands. The legacy heartbeat reaper can destroy broadcast groups
+after their TTL expires. A delayed member can still hold an entitlement or
+return to its group. Neither operation qualifies as safe production retention.
+
+P4 requires a privileged maintenance owner that fences membership changes and
+stale readers, preserves every entitled group's pending and unread work, and
+removes only a proven settled prefix. Bound the work examined in each pass.
+Where that proof is unavailable, retain the data and surface capacity pressure.
+The production qualification must exercise out-of-order settlement, new
+beginning groups, stale maintainers and retirement of the last group before
+enabling automatic removal.
 
 ---
 
@@ -521,10 +514,10 @@ broker adapter, but the contract the core guarantees:
   consumer group → each event is processed once across the fleet. Add machines →
   throughput scales. Each process must use a **unique consumer name** (default:
   a fresh UUID, overridable) so reclaim can steal from crashed instances.
-- **Broadcast (opt-in).** Each instance gets its own group → every instance
-  processes every event. For cache invalidation / fanout. Per-instance groups
-  **must be reaped** (§8 *Broadcast group lifecycle*) — orphaned groups otherwise
-  leak and freeze the MINID reaper.
+- **Broadcast (opt-in).** Each enrolled instance has its own group and receives
+  the events to which it is entitled. Retiring that group can discard its pending
+  and unread position. The legacy TTL reaper acts on an expired heartbeat.
+  Production retirement requires the fenced membership procedure in §8.
 - **Crash recovery.** Messages stuck in a dead consumer's pending set are
   reclaimed by survivors after `minIdleTime` → at-least-once preserved.
 - **Producer/consumer split.** The API tier constructs a `Dispatcher` (Publisher
@@ -536,14 +529,12 @@ broker adapter, but the contract the core guarantees:
 - **Effect identity.** `Event.id` remains stable across redelivery and replay of
   the original frame. A host can combine it with the intended effect's identity
   in its atomic receipt or use an idempotent downstream operation.
-- **Connection cost of per-handler groups (a hard limit, not a TODO).** Each
-  subscription runs its own blocking `XREADGROUP` (which monopolizes a
-  connection), plus the shared write client — so a worker holds
-  `≈ subscriptions + 1` connections, per instance. This **cannot** be multiplexed
-  away: one `XREADGROUP` reads many streams but only for a single group, and our
-  groups are per-handler. At ~40 handlers × 20 instances that's ~820 connections —
-  check it against your managed-Redis connection cap. It's a real ceiling on
-  handlers-per-worker, stated as such (not a deferred optimization).
+- **Redis connection capacity.** A broker reserves one handle for publishing and
+  one for settlement and control. Each subscription uses another handle for its
+  blocking `XREADGROUP`. The limit of 16 handles permits 14 concurrent readers
+  per broker. A retired subscription can still occupy a handle while its socket
+  closes or an outstanding DNS request completes. Allow for every broker instance
+  when setting the Redis connection budget.
 
 ---
 
@@ -551,11 +542,10 @@ broker adapter, but the contract the core guarantees:
 
 - **Flume (app-level):** `namespace` is the stable service identity for both
   publish IDs and subscription addresses.
-- **Broker (Redis):** connection options, `instanceId` / consumer name,
-  `readTimeout`, `readCount`, reclaim `interval` / `minIdleTime`. Retry *cadence*
-  lives here (reclaim timing), not on `RetryPolicy`. **No `MAXLEN` on live
-  streams** (§8); optional dead-letter `maxLen` and an optional MINID-reaper
-  interval.
+- **Broker (Redis).** Configure the connection, `instanceId`, consumer name,
+  `readTimeout`, `readCount` and reclaim `interval` and `minIdleTime`. Reclaim
+  controls the native retry cadence. `reaper.trim` defaults to `false`. Keep
+  parking records for redrive under the retention requirements in §8.
 - **Per subscription:** `topic`, `name` (durable group identity, **unique per
   topic**), `retry` (`maxAttempts` only), `delivery` (Competing | Broadcast),
   `startFrom` (`"new"` default | `"beginning"`).
@@ -604,7 +594,7 @@ finish independently of the next publish or delivery. A subscription snapshot
 identifies the topic, namespace, name, delivery mode and start position. A delivery
 snapshot records the topic, broker ID, delivery count and broadcast instance.
 Both snapshots and processing timing are frozen. Failure metadata preserves an
-error's name and message or describes a thrown value. Publish failures propagate to the publisher's caller. A handler failure triggers a nack and a failure observation. A successful nack completes the delivery callback. Each adapter guards its own operational probe.
+error's name and message or describes a thrown value. The dispatcher reports transport failures through PublishOutcomeError with the original cause, certainty of admission and the assigned logical event ID. A handler failure triggers a nack and a failure observation. A successful nack completes the delivery callback. Each adapter guards its own operational probe.
 
 **One rule sets every `BrokerProbe` signature: a member carrying more than one
 field takes a readonly record; a member carrying zero or one field stays
