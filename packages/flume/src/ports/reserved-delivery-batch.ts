@@ -1,7 +1,10 @@
 import { deliverySchedulingMarginMs } from "../domain/delivery-settings";
 import type { DeliveryBatch, DeliveryLimits } from "./delivery-admission";
 import { DeliveryAdmissionError } from "./delivery-admission-error";
-import { type DeliveryExecution, trackHandler } from "./delivery-execution";
+import {
+	type DeliveryExecution,
+	TrackedDeliveryExecution,
+} from "./delivery-execution";
 import type { RecoveryTime } from "./recovery/recovery-time";
 
 export class ReservedDeliveryBatch implements DeliveryBatch {
@@ -91,7 +94,7 @@ export class ReservedDeliveryBatch implements DeliveryBatch {
 			signal.addEventListener("abort", cancelled, { once: true });
 			cancelTimer = this.time.after(handlerTimeoutMs, expire);
 			return await work(
-				trackHandler(
+				new TrackedDeliveryExecution(
 					{
 						signal,
 						now: () => this.time.now(),

@@ -5,19 +5,33 @@ export interface DeliveryExecution {
 	assertCanSettle(): void;
 }
 
-const completions = new WeakMap<DeliveryExecution, () => void>();
+let finishTracked: (execution: DeliveryExecution) => void;
 
-export function trackHandler(
-	execution: DeliveryExecution,
-	finished: () => void,
-): DeliveryExecution {
-	const handle = Object.freeze(execution);
-	completions.set(handle, finished);
-	return handle;
+export class TrackedDeliveryExecution implements DeliveryExecution {
+	readonly #finished: () => void;
+	readonly signal: AbortSignal;
+	readonly now: () => number;
+	readonly assertCanInvoke: () => void;
+	readonly assertCanSettle: () => void;
+
+	constructor(execution: DeliveryExecution, finished: () => void) {
+		this.#finished = finished;
+		this.signal = execution.signal;
+		this.now = execution.now;
+		this.assertCanInvoke = execution.assertCanInvoke;
+		this.assertCanSettle = execution.assertCanSettle;
+		Object.freeze(this);
+	}
+
+	static {
+		finishTracked = (execution) => {
+			if (#finished in execution) execution.#finished();
+		};
+	}
 }
 
 export function finishHandler(execution: DeliveryExecution | undefined): void {
-	if (execution) completions.get(execution)?.();
+	if (execution) finishTracked(execution);
 }
 
 /** Narrow a delivery to its originating transport session. */
@@ -30,7 +44,7 @@ export function guardDeliveryExecution(
 		signal.throwIfAborted();
 		verify();
 	};
-	return trackHandler(
+	return new TrackedDeliveryExecution(
 		{
 			signal,
 			now: () => execution.now(),

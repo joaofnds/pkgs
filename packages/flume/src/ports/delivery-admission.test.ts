@@ -2,7 +2,11 @@ import { describe, expect, it } from "bun:test";
 import { FakeRecoveryTime } from "../test-support/fake-recovery-time";
 import { DeliveryAdmission } from "./delivery-admission";
 import { DeliveryAdmissionError } from "./delivery-admission-error";
-import { type DeliveryExecution, finishHandler } from "./delivery-execution";
+import {
+	type DeliveryExecution,
+	finishHandler,
+	guardDeliveryExecution,
+} from "./delivery-execution";
 
 const limits = {
 	slots: 1,
@@ -234,7 +238,10 @@ describe("delivery admission", () => {
 		const batch = await member.reserve(1);
 		await batch.run(async (execution) => {
 			await time.advance(9900);
-			finishHandler(execution);
+			const guarded = guardDeliveryExecution(execution, () => {});
+			finishHandler({ ...guarded });
+			guarded.assertCanInvoke();
+			finishHandler(guarded);
 			execution.assertCanSettle();
 			await time.advance(200);
 			execution.assertCanSettle();
