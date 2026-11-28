@@ -1,8 +1,11 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import {
 	Broker,
+	DeadLetter,
 	DeliveryMode,
+	Envelope,
 	EventHandler,
+	Flume,
 	JsonCodec,
 	RetryPolicy,
 	Subscription,
@@ -10,7 +13,13 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { FakeBroker } from "@joaofnds/flume/testing";
-import { DeliveryLedger, LedgerInstance } from "../src/delivery-ledger";
+import {
+	DeliveryLedger,
+	LedgerInstance,
+	LedgerObservation,
+} from "../src/delivery-ledger";
+import { LedgerDestination } from "../src/ledger-destination";
+import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LossyNetwork } from "../src/lossy-network";
 import { LostEventsError } from "../src/lost-events-error";
 import { ReusedKeyError } from "../src/reused-key-error";
@@ -18,41 +27,27 @@ import { UnwatchedTopicError } from "../src/unwatched-topic-error";
 
 const ORDERS = "orders";
 const REFUNDS = "refunds";
+const CHARGE = "charge";
+const ORDER = "order-1";
+const codec = new JsonCodec();
 
-class HungHandler implements EventHandler {
-	readonly started: Promise<void>;
-	private markStarted = (): void => {};
-
-	constructor() {
-		this.started = new Promise((resolve) => {
-			this.markStarted = resolve;
-		});
-	}
-
-	handle(): Promise<void> {
-		this.markStarted();
-		return new Promise(() => {});
-	}
-}
-
-const rejecting: EventHandler = {
-	async handle() {
-		throw new Error("handler failed");
-	},
-};
-
-function instance(ledger: DeliveryLedger, broker: Broker): LedgerInstance {
+function instance(
+	ledger: DeliveryLedger,
+	broker: Broker,
+	instanceId?: string,
+): LedgerInstance {
 	return ledger.instance({
 		namespace: "ns",
 		broker,
-		codec: new JsonCodec(),
+		codec,
 		clock: new SystemClock(),
+		instanceId,
 	});
 }
 
 function route(
-	topic: string,
-	name: string,
+	topic = ORDERS,
+	name = CHARGE,
 	delivery = DeliveryMode.Competing,
 ): Subscription {
 	return new Subscription({
@@ -64,239 +59,532 @@ function route(
 	});
 }
 
-async function deliverAll(
+function committed(
+	destination: LedgerDestination,
+	key = ORDER,
+	recordId = "commit-1",
+): LedgerObservation {
+	return { kind: "effect", destination, key, recordId };
+}
+
+async function deliverOrder(broker: FakeBroker, sub = route()) {
+	const [{ body }] = broker.publishedTo(ORDERS);
+
+	return broker.deliverFresh(sub, { id: "record-1", body });
+}
+
+function observeParkedWrite(
+	ledger: DeliveryLedger,
 	broker: FakeBroker,
-	sub: Subscription,
-): Promise<void> {
-	for (const [index, { body }] of broker
-		.publishedTo(sub.topic.name)
-		.entries()) {
-		await broker.deliverFresh(sub, { id: String(index), body });
-	}
+	destination: LedgerDestination,
+): void {
+	const [{ body }] = broker.publishedTo(
+		`${destination.topic}:dead:${destination.subscription}`,
+	);
+	const parked = DeadLetter.parse(body);
+	const payload = codec.decode(Envelope.parse(parked.body).payload);
+	expect(payload).toEqual({ ledgerTopic: ORDERS, ledgerKey: ORDER });
+
+	ledger.observe({
+		kind: "parking",
+		destination,
+		key: ORDER,
+		recordId: "parked-1",
+	});
 }
 
 describe(DeliveryLedger, () => {
-	it("passes when every emitted event reached its subscription", async () => {
-		const broker = new FakeBroker();
-		const ledger = new DeliveryLedger();
-		const app = instance(ledger, broker);
-		app.subscribe(ORDERS, "charge");
+	const running: Flume[] = [];
+
+	async function start(app: LedgerInstance): Promise<void> {
+		running.push(app.flume);
 		await app.flume.start();
-		await app.emit(ORDERS, "order-1");
+	}
 
-		await deliverAll(broker, route(ORDERS, "charge"));
-
-		await expect(ledger.verify({ within: 1000 })).resolves.toBeUndefined();
+	afterEach(async () => {
+		await Promise.all(running.splice(0).map((flume) => flume.stop()));
 	});
 
-	it("expects each subscription to handle only its own topic's events", async () => {
-		const broker = new FakeBroker();
+	it("requires time to observe completion in addition to the quiet window", async () => {
 		const ledger = new DeliveryLedger();
-		const app = instance(ledger, broker);
-		app.subscribe(ORDERS, "charge");
-		app.subscribe(REFUNDS, "notify");
-		await app.flume.start();
-		await app.emit(ORDERS, "order-1");
-		await app.emit(REFUNDS, "refund-1");
 
-		await deliverAll(broker, route(ORDERS, "charge"));
-		await deliverAll(broker, route(REFUNDS, "notify"));
-
-		await expect(ledger.verify({ within: 1000 })).resolves.toBeUndefined();
+		await expect(
+			ledger.verify({ within: 20, quietFor: 20 }),
+		).rejects.toBeInstanceOf(RangeError);
 	});
 
-	it("counts a dead-lettered event as reaching its subscription", async () => {
+	it("reserves a key before another concurrent emit can publish it", async () => {
 		const broker = new FakeBroker();
 		const ledger = new DeliveryLedger();
 		const app = instance(ledger, broker);
-		app.subscribe(ORDERS, "charge", {
+		app.subscribe(ORDERS, CHARGE);
+
+		const accepted = app.emit(ORDERS, ORDER);
+		const rejected = app.emit(ORDERS, ORDER);
+
+		await expect(rejected).rejects.toBeInstanceOf(ReusedKeyError);
+		await accepted;
+		expect(broker.publishedTo(ORDERS)).toHaveLength(1);
+	});
+
+	it("rejects a reused topic key after confirmation", async () => {
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, new FakeBroker());
+		app.subscribe(ORDERS, CHARGE);
+		await app.emit(ORDERS, ORDER);
+
+		await expect(app.emit(ORDERS, ORDER)).rejects.toBeInstanceOf(
+			ReusedKeyError,
+		);
+	});
+
+	it("rejects an unwatched topic before publication", async () => {
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, new FakeBroker());
+		app.subscribe(ORDERS, CHARGE);
+
+		await expect(app.emit(REFUNDS, ORDER)).rejects.toBeInstanceOf(
+			UnwatchedTopicError,
+		);
+	});
+
+	it.each(["refused", "rejected", "unknown"] as const)(
+		"records the %s publish outcome separately",
+		async (outcome) => {
+			const failure = new Error(outcome);
+			const broker = new FakeBroker();
+			const ledger = new DeliveryLedger();
+			const app = instance(ledger, {
+				publish: async () => {
+					throw failure;
+				},
+				consume: broker.consume.bind(broker),
+			});
+			app.subscribe(ORDERS, CHARGE);
+
+			await expect(
+				app.emit(ORDERS, ORDER, { classifyFailure: () => outcome }),
+			).rejects.toBe(failure);
+
+			expect(ledger.outcome(ORDERS, ORDER)).toBe(outcome);
+			await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+		},
+	);
+
+	it("keeps a pending publish visible until it completes", async () => {
+		const broker = new FakeBroker();
+		const pending = Promise.withResolvers<void>();
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, {
+			publish: async () => {
+				await pending.promise;
+			},
+			consume: broker.consume.bind(broker),
+		});
+		app.subscribe(ORDERS, CHARGE);
+		const publishing = app.emit(ORDERS, ORDER);
+
+		expect(ledger.outcome(ORDERS, ORDER)).toBe("pending");
+		try {
+			await expect(ledger.verify({ within: 0 })).rejects.toBeInstanceOf(
+				LostEventsError,
+			);
+		} finally {
+			pending.resolve();
+			await publishing;
+		}
+		expect(ledger.outcome(ORDERS, ORDER)).toBe("confirmed");
+	});
+
+	it("requires every entitled effect when an unknown publish is observed in delivery", async () => {
+		const broker = new FakeBroker();
+		const lostReply = new Error("lost publish reply");
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, {
+			async publish(topic, body) {
+				await broker.publish(topic, body);
+				throw lostReply;
+			},
+			consume: broker.consume.bind(broker),
+		});
+		const charge = app.subscribe(ORDERS, CHARGE);
+		const audit = app.subscribe(ORDERS, "audit");
+		await start(app);
+		await expect(app.emit(ORDERS, ORDER)).rejects.toBe(lostReply);
+
+		await deliverOrder(broker);
+		ledger.observe(committed(charge));
+
+		await expect(ledger.verify({ within: 0 })).rejects.toMatchObject(
+			new LostEventsError(new Map([['"ns:audit" on "orders"', [ORDER]]])),
+		);
+
+		await deliverOrder(broker, route(ORDERS, "audit"));
+		ledger.observe(committed(audit));
+		await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+		expect(ledger.outcome(ORDERS, ORDER)).toBe("unknown");
+	});
+
+	it("requires an observed effect even after the delivery was acknowledged", async () => {
+		const broker = new FakeBroker();
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, broker);
+		const charge = app.subscribe(ORDERS, CHARGE);
+		await start(app);
+		await app.emit(ORDERS, ORDER);
+
+		await deliverOrder(broker);
+
+		await expect(ledger.verify({ within: 0 })).rejects.toMatchObject(
+			new LostEventsError(new Map([['"ns:charge" on "orders"', [ORDER]]])),
+		);
+
+		ledger.observe(committed(charge));
+
+		await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+		expect(ledger.counts(charge, ORDER)).toEqual({
+			deliveries: 1,
+			effects: 1,
+			parking: 0,
+		});
+	});
+
+	it("reads independently committed effects after a consumer restart", async () => {
+		const broker = new FakeBroker();
+		const ledger = new DeliveryLedger();
+		const commits: LedgerObservation[] = [];
+		const first = instance(ledger, broker);
+		const handler: EventHandler = {
+			async handle(event) {
+				expect(event.payload).toEqual({
+					ledgerTopic: ORDERS,
+					ledgerKey: ORDER,
+				});
+				commits.push(committed(charge));
+			},
+		};
+		const charge = first.subscribe(ORDERS, CHARGE, { handler });
+		await start(first);
+		await first.emit(ORDERS, ORDER);
+		await deliverOrder(broker);
+		await first.flume.stop();
+		const successor = instance(ledger, broker);
+		successor.subscribe(ORDERS, CHARGE);
+
+		await start(successor);
+		for (const receipt of commits) {
+			ledger.observe(receipt);
+			ledger.observe(receipt);
+		}
+
+		await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+		expect(ledger.counts(charge, ORDER).effects).toBe(1);
+	});
+
+	it("reports distinct committed effects even for declared redelivery", async () => {
+		const broker = new FakeBroker();
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, broker);
+		const charge = app.subscribe(ORDERS, CHARGE);
+		await app.emit(ORDERS, ORDER, { allowRedelivery: true });
+
+		ledger.observe(committed(charge));
+		ledger.observe(committed(charge, ORDER, "commit-2"));
+
+		await expect(ledger.verify({ within: 0 })).rejects.toMatchObject({
+			destination: charge,
+			key: ORDER,
+			reason: "multiple committed effects",
+		});
+	});
+
+	it("catches a later duplicate inside the observation window", async () => {
+		const broker = new FakeBroker();
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, broker);
+		const charge = app.subscribe(ORDERS, CHARGE);
+		await start(app);
+		await app.emit(ORDERS, ORDER);
+		await deliverOrder(broker);
+		ledger.observe(committed(charge));
+
+		const verifying = ledger.verify({ within: 100, quietFor: 40 });
+		await deliverOrder(broker);
+
+		await expect(verifying).rejects.toBeInstanceOf(LedgerEvidenceError);
+	});
+
+	it("keeps repeated deliveries and parking distinct under a declared fault", async () => {
+		const broker = new FakeBroker();
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, broker);
+		const charge = app.subscribe(ORDERS, CHARGE, {
 			retry: new RetryPolicy({ maxAttempts: 1 }),
 		});
-		await app.flume.start();
-		await app.emit(ORDERS, "order-1");
+		await start(app);
+		await app.emit(ORDERS, ORDER, { allowRedelivery: true });
 		const [{ body }] = broker.publishedTo(ORDERS);
 
-		await broker.redeliver(route(ORDERS, "charge"), {
-			id: "1",
-			body,
-			count: 2,
+		await broker.redeliver(route(), { id: "original", body, count: 2 });
+		await broker.redeliver(route(), { id: "original", body, count: 3 });
+		await expect(ledger.verify({ within: 0 })).rejects.toBeInstanceOf(
+			LostEventsError,
+		);
+		observeParkedWrite(ledger, broker, charge);
+		ledger.observe({
+			kind: "parking",
+			destination: charge,
+			key: ORDER,
+			recordId: "parked-2",
 		});
 
-		await expect(ledger.verify({ within: 1000 })).resolves.toBeUndefined();
+		await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+		expect(ledger.counts(charge, ORDER)).toEqual({
+			deliveries: 2,
+			effects: 0,
+			parking: 2,
+		});
+		expect(broker.publishedTo("orders:dead:ns:charge")).toHaveLength(2);
 	});
 
-	it("waits until its deadline for a delivery still on the way", async () => {
+	it("reports delivery to the wrong topic even when the key exists there", async () => {
 		const broker = new FakeBroker();
 		const ledger = new DeliveryLedger();
 		const app = instance(ledger, broker);
-		app.subscribe(ORDERS, "charge");
-		await app.flume.start();
-		await app.emit(ORDERS, "order-1");
+		app.subscribe(ORDERS, CHARGE);
+		const notify = app.subscribe(REFUNDS, "notify");
+		await start(app);
+		await app.emit(ORDERS, ORDER);
+		await app.emit(REFUNDS, ORDER);
 
-		const verified = ledger.verify({ within: 1000 });
-		await deliverAll(broker, route(ORDERS, "charge"));
+		await deliverOrder(broker, route(REFUNDS, "notify"));
 
-		await expect(verified).resolves.toBeUndefined();
+		await expect(ledger.verify({ within: 0 })).rejects.toMatchObject({
+			destination: notify,
+			key: ORDER,
+			reason: "misrouted from orders via refunds",
+		});
 	});
 
-	it("expects a subscription that joined late only to handle later events", async () => {
-		const broker = new FakeBroker();
+	it("keeps independent subscriptions and broadcast instances separately entitled", async () => {
 		const ledger = new DeliveryLedger();
-		const app = instance(ledger, broker);
-		app.subscribe(ORDERS, "charge");
-		await app.flume.start();
-		await app.emit(ORDERS, "order-1");
-		const late = instance(ledger, broker);
-		late.subscribe(ORDERS, "audit");
-		await late.flume.start();
+		const firstBroker = new FakeBroker();
+		const secondBroker = new FakeBroker();
+		const first = instance(ledger, firstBroker, "first");
+		const second = instance(ledger, secondBroker, "second");
+		const broadcast = { delivery: DeliveryMode.Broadcast };
+		const charge = first.subscribe(ORDERS, CHARGE);
+		const firstCopy = first.subscribe(ORDERS, "audit", broadcast);
+		const secondCopy = second.subscribe(ORDERS, "audit", broadcast);
+		await start(first);
+		await start(second);
+		await first.emit(ORDERS, ORDER);
+		const [{ body }] = firstBroker.publishedTo(ORDERS);
+		const audit = route(ORDERS, "audit", DeliveryMode.Broadcast);
+
+		await deliverOrder(firstBroker);
+		await deliverOrder(firstBroker, audit);
+		ledger.observe(committed(charge));
+		ledger.observe(committed(firstCopy));
+
+		await expect(ledger.verify({ within: 0 })).rejects.toMatchObject(
+			new LostEventsError(
+				new Map([['"ns:audit" on "orders" at instance "second"', [ORDER]]]),
+			),
+		);
+
+		await secondBroker.deliverFresh(audit, { id: "record-1", body });
+		ledger.observe(committed(secondCopy));
+
+		await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+		expect(ledger.counts(firstCopy, ORDER).deliveries).toBe(1);
+		expect(ledger.counts(secondCopy, ORDER).deliveries).toBe(1);
+	});
+
+	it("requires the broker instance identity for a broadcast destination", () => {
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, new FakeBroker());
+
+		expect(() =>
+			app.subscribe(ORDERS, "audit", { delivery: DeliveryMode.Broadcast }),
+		).toThrow("explicit instanceId");
+	});
+
+	it("reports separately missing destinations with similar labels", async () => {
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, new FakeBroker(), "second");
+		app.subscribe("orders at instance second", "audit");
+		app.subscribe(ORDERS, "audit", { delivery: DeliveryMode.Broadcast });
+
+		await app.emit("orders at instance second", "competing-lost");
+		await app.emit(ORDERS, "broadcast-lost");
+
+		await expect(ledger.verify({ within: 0 })).rejects.toMatchObject(
+			new LostEventsError(
+				new Map([
+					['"ns:audit" on "orders at instance second"', ["competing-lost"]],
+					['"ns:audit" on "orders" at instance "second"', ["broadcast-lost"]],
+				]),
+			),
+		);
+	});
+
+	it("limits a new subscription's entitlement to events after enrollment", async () => {
+		const ledger = new DeliveryLedger();
+		const app = instance(ledger, new FakeBroker());
+		const charge = app.subscribe(ORDERS, CHARGE);
+		await app.emit(ORDERS, ORDER);
+		const audit = app.subscribe(ORDERS, "audit");
 		await app.emit(ORDERS, "order-2");
-		const [, { body }] = broker.publishedTo(ORDERS);
 
-		await deliverAll(broker, route(ORDERS, "charge"));
-		await broker.deliverFresh(route(ORDERS, "audit"), { id: "2", body });
+		ledger.observe(committed(charge));
+		ledger.observe(committed(charge, "order-2"));
+		ledger.observe(committed(audit, "order-2"));
 
-		await expect(ledger.verify({ within: 1000 })).resolves.toBeUndefined();
+		await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
 	});
 
-	describe("when a subscription misses events", () => {
-		it("names each missing key under the subscription that missed it", async () => {
-			const broker = new FakeBroker();
-			const ledger = new DeliveryLedger();
-			const app = instance(ledger, broker);
-			app.subscribe(ORDERS, "charge", { handler: rejecting });
-			app.subscribe(ORDERS, "audit");
-			await app.flume.start();
-			await app.emit(ORDERS, "order-1");
-			await app.emit(ORDERS, "order-2");
+	it("counts only the broadcast destination whose broker retains the parked frame", async () => {
+		const ledger = new DeliveryLedger();
+		const good = new FakeBroker();
+		const failing = new FakeBroker();
+		const first = instance(ledger, good, "first");
+		const second = instance(ledger, failing, "second");
+		const broadcast = {
+			delivery: DeliveryMode.Broadcast,
+			retry: new RetryPolicy({ maxAttempts: 1 }),
+		};
+		const firstCopy = first.subscribe(ORDERS, CHARGE, broadcast);
+		const secondCopy = second.subscribe(ORDERS, CHARGE, broadcast);
+		await start(first);
+		await start(second);
+		await first.emit(ORDERS, ORDER);
+		const [{ body }] = good.publishedTo(ORDERS);
+		const sub = route(ORDERS, CHARGE, DeliveryMode.Broadcast);
 
-			await deliverAll(broker, route(ORDERS, "charge"));
-			await deliverAll(broker, route(ORDERS, "audit"));
+		await deliverOrder(good, sub);
+		ledger.observe(committed(firstCopy));
+		await failing.redeliver(sub, { id: "record-1", body, count: 2 });
+		observeParkedWrite(ledger, failing, secondCopy);
 
-			await expect(ledger.verify({ within: 50 })).rejects.toMatchObject(
-				new LostEventsError(
-					new Map([["ns:charge on orders", ["order-1", "order-2"]]]),
-				),
-			);
+		await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+		expect(ledger.counts(firstCopy, ORDER)).toEqual({
+			deliveries: 1,
+			effects: 1,
+			parking: 0,
+		});
+		expect(ledger.counts(secondCopy, ORDER)).toEqual({
+			deliveries: 1,
+			effects: 0,
+			parking: 1,
 		});
 	});
 
-	describe("when broadcast instances share a subscription", () => {
-		async function broadcastPair(ledger: DeliveryLedger) {
-			const brokers = [new FakeBroker(), new FakeBroker()];
-			const [first, second] = brokers.map((broker) => {
-				const app = instance(ledger, broker);
-				app.subscribe(ORDERS, "charge", {
-					delivery: DeliveryMode.Broadcast,
-					retry: new RetryPolicy({ maxAttempts: 1 }),
-				});
-				return app;
-			});
-			await first.flume.start();
-			await second.flume.start();
-			await first.emit(ORDERS, "order-1");
-			const [{ body }] = brokers[0].publishedTo(ORDERS);
-			return { brokers, body };
+	it("rejects tail enrollment while a publish can still cross the boundary", async () => {
+		const broker = new FakeBroker();
+		const held = Promise.withResolvers<void>();
+		const ledger = new DeliveryLedger();
+		const publisher = instance(ledger, {
+			publish: async (topic, body) => {
+				await held.promise;
+				await broker.publish(topic, body);
+			},
+			consume: broker.consume.bind(broker),
+		});
+		publisher.subscribe(ORDERS, CHARGE);
+		const late = instance(ledger, broker);
+		const emitting = publisher.emit(ORDERS, ORDER);
+
+		try {
+			expect(() => late.subscribe(ORDERS, "new")).toThrow(LedgerEvidenceError);
+		} finally {
+			held.resolve();
+			await emitting;
 		}
-
-		const charge = route(ORDERS, "charge", DeliveryMode.Broadcast);
-
-		it("counts a dead letter under the instance that dead-lettered it", async () => {
-			const ledger = new DeliveryLedger();
-			const { brokers, body } = await broadcastPair(ledger);
-
-			await brokers[0].deliverFresh(charge, { id: "1", body });
-			await brokers[1].redeliver(charge, { id: "1", body, count: 2 });
-
-			await expect(ledger.verify({ within: 1000 })).resolves.toBeUndefined();
-		});
-
-		it("names the instance that missed an event", async () => {
-			const ledger = new DeliveryLedger();
-			const { brokers, body } = await broadcastPair(ledger);
-
-			await brokers[0].deliverFresh(charge, { id: "1", body });
-
-			await expect(ledger.verify({ within: 50 })).rejects.toMatchObject(
-				new LostEventsError(
-					new Map([["ns:charge on orders at instance 2", ["order-1"]]]),
-				),
-			);
-		});
 	});
 
-	describe("when a consumer stops mid-handler and a successor takes over", () => {
-		async function crashMidHandler(
-			ledger: DeliveryLedger,
-			broker: Broker,
-			deliver: () => Promise<void>,
-		): Promise<void> {
-			const hung = new HungHandler();
-			const crashed = instance(ledger, broker);
-			crashed.subscribe(ORDERS, "charge", { handler: hung });
-			await crashed.flume.start();
-			await crashed.emit(ORDERS, "order-1");
-			await deliver();
-			await hung.started;
-			await crashed.flume.stop();
-		}
-
-		it("passes against a broker that redelivers to the successor", async () => {
-			const broker = new FakeBroker();
-			const ledger = new DeliveryLedger();
-			await crashMidHandler(ledger, broker, async () => {
-				void deliverAll(broker, route(ORDERS, "charge"));
-			});
+	it("credits a redelivery and one receipt after the first consumer stops", async () => {
+		const broker = new FakeBroker();
+		const ledger = new DeliveryLedger();
+		const entered = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const first = instance(ledger, broker);
+		first.subscribe(ORDERS, CHARGE, {
+			handler: {
+				async handle() {
+					entered.resolve();
+					await release.promise;
+					throw new Error("interrupted");
+				},
+			},
+		});
+		await start(first);
+		await first.emit(ORDERS, ORDER, { allowRedelivery: true });
+		const [{ body }] = broker.publishedTo(ORDERS);
+		const oldDelivery = deliverOrder(broker);
+		try {
+			await entered.promise;
+			await first.flume.stop();
 			const successor = instance(ledger, broker);
-			successor.subscribe(ORDERS, "charge");
-			await successor.flume.start();
-			const [{ body }] = broker.publishedTo(ORDERS);
-
-			await broker.redeliver(route(ORDERS, "charge"), {
-				id: "0",
-				body,
-				count: 2,
+			const receipts: LedgerObservation[] = [];
+			const charge = successor.subscribe(ORDERS, CHARGE, {
+				handler: {
+					async handle() {
+						receipts.push(committed(charge));
+					},
+				},
 			});
+			await start(successor);
 
-			await expect(ledger.verify({ within: 1000 })).resolves.toBeUndefined();
+			await broker.redeliver(route(), { id: "record-1", body, count: 2 });
+			for (const receipt of receipts) ledger.observe(receipt);
+
+			await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+			expect(ledger.counts(charge, ORDER)).toEqual({
+				deliveries: 2,
+				effects: 1,
+				parking: 0,
+			});
+		} finally {
+			release.resolve();
+			await oldDelivery;
+		}
+	});
+
+	it("names a record lost by the deliberately lossy broker at the stop cut point", async () => {
+		const network = new LossyNetwork();
+		const ledger = new DeliveryLedger();
+		const entered = Promise.withResolvers<void>();
+		const held = Promise.withResolvers<void>();
+		const first = instance(ledger, network.broker("a"));
+		const charge = first.subscribe(ORDERS, CHARGE, {
+			handler: {
+				async handle() {
+					entered.resolve();
+					await held.promise;
+				},
+			},
 		});
-
-		it("fails against the lossy broker, naming the lost event", async () => {
-			const network = new LossyNetwork();
-			const ledger = new DeliveryLedger();
-			await crashMidHandler(ledger, network.broker("a"), async () => {});
-
+		await start(first);
+		try {
+			await first.emit(ORDERS, ORDER);
+			await entered.promise;
+			await first.flume.stop();
 			const successor = instance(ledger, network.broker("b"));
-			successor.subscribe(ORDERS, "charge");
-			await successor.flume.start();
+			successor.subscribe(ORDERS, CHARGE);
 
-			await expect(ledger.verify({ within: 200 })).rejects.toMatchObject(
-				new LostEventsError(new Map([["ns:charge on orders", ["order-1"]]])),
+			await start(successor);
+
+			await expect(ledger.verify({ within: 30 })).rejects.toMatchObject(
+				new LostEventsError(new Map([['"ns:charge" on "orders"', [ORDER]]])),
 			);
-		});
-	});
-
-	describe("when a key is emitted to a topic twice", () => {
-		it("rejects the second emit", async () => {
-			const ledger = new DeliveryLedger();
-			const app = instance(ledger, new FakeBroker());
-			app.subscribe(ORDERS, "charge");
-			await app.emit(ORDERS, "order-1");
-
-			await expect(app.emit(ORDERS, "order-1")).rejects.toMatchObject(
-				new ReusedKeyError(ORDERS, "order-1"),
-			);
-		});
-	});
-
-	describe("when an event goes to a topic no subscription watches", () => {
-		it("rejects the emit", async () => {
-			const ledger = new DeliveryLedger();
-			const app = instance(ledger, new FakeBroker());
-			app.subscribe(ORDERS, "charge");
-
-			await expect(app.emit(REFUNDS, "refund-1")).rejects.toMatchObject(
-				new UnwatchedTopicError(REFUNDS),
-			);
-		});
+			expect(ledger.counts(charge, ORDER)).toEqual({
+				deliveries: 1,
+				effects: 0,
+				parking: 0,
+			});
+		} finally {
+			held.resolve();
+		}
 	});
 });

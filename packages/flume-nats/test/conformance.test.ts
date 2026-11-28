@@ -14,6 +14,7 @@ brokerContractTests<NatsStreamsBroker>("NatsStreamsBroker", {
 		const broker = new NatsStreamsBroker({
 			nats: { servers: NATS_URL },
 			instanceId: options?.instanceId,
+			concurrency: 1,
 			ackWait: 2000,
 		});
 		await broker.connect();

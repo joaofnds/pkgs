@@ -12,12 +12,15 @@
     "directory": "packages/flume-tck"
   },
   "scripts": {
-    "typecheck": "bun check --no-script -p tsconfig.json"
+    "typecheck": "bun check --no-script -p tsconfig.json",
+    "pretest": "bun run typecheck",
+    "test": "bun test"
   },
   "dependencies": {
     "@joaofnds/flume": "workspace:^"
   },
   "devDependencies": {
+    "@joaofnds/flume-test-support": "workspace:^",
     "@types/node": "^26.6.6"
   }
 }

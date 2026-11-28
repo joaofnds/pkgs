@@ -5,8 +5,8 @@ Fault support for the flume suites:
 - `FaultProxy`, a TCP proxy in front of a suite's shared test server. It acts on
   its own connections only, so brokers connected straight to the server are
   untouched.
-- `DeliveryLedger`, which checks that every event whose emit resolved was handled
-  to completion, or dead-lettered, by each subscription.
+- `DeliveryLedger`, which reconciles confirmed publishes against independently observed
+  effects or retained parking for each entitled subscription.
 - `LossyNetwork`, a broker family that loses events on purpose, so a check can
   show that it notices a loss.
 
@@ -53,32 +53,46 @@ whatever process binds the freed port next.
 ```ts
 const ledger = new DeliveryLedger();
 const app = ledger.instance({ namespace: "ns", broker, codec, clock });
-app.subscribe("orders", "charge", { handler: chargeHandler });
+const destination = app.subscribe("orders", "charge", { handler: chargeHandler });
 await app.flume.start();
 
-await app.emit("orders", "order-1");
-
-await ledger.verify({ within: 5000 }); // throws LostEventsError naming each lost key
+try {
+  await app.emit("orders", "order-1");
+  const receipt = await readCommittedCharge("order-1");
+  ledger.observe({
+    destination,
+    key: "order-1",
+    kind: "effect",
+    recordId: receipt.id,
+  });
+  await ledger.verify({ within: 5000, quietFor: 250 });
+} finally {
+  await app.flume.stop();
+}
 ```
 
-Each `instance()` builds one Flume, the way one process runs one. The ledger
-names a subscription as Flume does, by topic and namespaced name. Instances of a
-competing subscription share it, so their keys merge. Each instance of a
-broadcast subscription is checked on its own, and a dead letter counts for the
-instance that dead-lettered it.
+The ledger reserves each `(topic, key)` before publishing. Use a distinct fixture
+key for each operation. A successful publish is confirmed, and a failure is
+unknown unless the fixture supplies independent grounds to classify it as
+pre-send refused or broker rejected. `outcome(topic, key)` exposes the result.
 
-The ledger owns the Flume's probe, which it uses to count dead letters, so a
-suite cannot attach a probe of its own to a ledger instance.
+Competing members share their entitlement. Broadcast members each require an explicit
+fixture identity. To observe the same member across a restart, pass the same
+fixture `instanceId` and configure the corresponding identity on the broker.
+The first registration defines its enrollment boundary. Use `startFrom:
+"beginning"` for retained history. Start newly enrolled instances before sending
+traffic to them. An unresolved or unknown publication prevents a new tail
+enrollment on that topic because the fixture cannot prove which side of the
+membership boundary contains the write.
 
-The ledger's key is the whole payload, `{ ledgerKey }`, because `emit` returns no
-id. A key counts as handled only once the handler resolves, because a handler
-that hung or threw did not process the event. A subscription is expected to
-handle every key emitted to its topic after it subscribed. Start the instance
-before emitting, since a broker that starts a group from new messages does not
-deliver what was emitted before `start()`, and the ledger would report it lost.
-Emitting to a topic no ledger subscription watches throws `UnwatchedTopicError`,
-since nothing would check it, and emitting a key twice to one topic throws
-`ReusedKeyError`, since a second loss under that key would go unseen.
+Use an independent reader to call `observe` with a committed effect receipt or a
+retained parking record. Stable record IDs let the same record be reread after a
+restart. The ledger tracks broker deliveries independently of that evidence.
+A handler return, an acknowledgement, or a probe event alone leaves the effect
+unchecked. `quietFor` must leave time before the deadline to observe completion and cover the fixture's possible delayed duplicate
+delivery. `allowRedelivery` on a specific faulted emit allows repeat delivery or
+parking records under that operation. Distinct committed receipts for the same
+effect still fail. `counts(destination, key)` reports each category.
 
 ## LossyNetwork
 

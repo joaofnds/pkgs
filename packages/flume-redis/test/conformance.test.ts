@@ -4,7 +4,7 @@ import { RedisStreamsBroker } from "../src/index";
 const REDIS_URL = "redis://localhost:6381";
 const TEST_RECLAIM = {
 	interval: 50,
-	minIdleTime: 50,
+	minIdleTime: 750,
 	throughputThreshold: 1_000_000,
 };
 const FAST_BROADCAST = { heartbeatInterval: 25, heartbeatTtl: 100 };
@@ -20,6 +20,7 @@ brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
 		const broker = new RedisStreamsBroker({
 			redis: { url: REDIS_URL },
 			readTimeout: 100,
+			readCount: 1,
 			reclaim: TEST_RECLAIM,
 			broadcast: FAST_BROADCAST,
 			reaper: { interval: 1000, trim: false },
@@ -31,4 +32,5 @@ brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
 	},
 	closeBroker: (broker) => broker.close(),
 	redrive: (broker, args) => broker.redriveDeadLetters(args),
+	quietWindowMs: 1_000,
 });

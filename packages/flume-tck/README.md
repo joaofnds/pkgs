@@ -43,15 +43,20 @@ brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
 Bun loads the kit's TypeScript source directly. Run the adapter's Nx test target
 to build dependencies and manage its test server.
 
-### The quiet window
+### Contenders and observation windows
 
-Three behaviors assert that *nothing further* arrives, so each waits before concluding:
-exactly-once processing, sibling-handler isolation, and no delivery after `stop()`. That
-wait is `quietWindowMs`, default **250**. Raise it above your adapter's redelivery window,
-or a dropped ack redelivers only after the assertion has already passed and the suite
-never sees it. `@joaofnds/flume-nats` configures `ackWait: 2000`, so it passes
-`quietWindowMs: 3000`; `@joaofnds/flume-redis` reclaims within about 100 ms and keeps the
-default.
+The competing case holds the first consumer's callback and requires the second
+consumer to handle a known later event before releasing it. Configure the adapter
+fixture for one active callback and at most two prefetched events per consumer.
+The reclaim or ack deadline leaves room for the second consumer to start and
+handle the event while the first callback is held.
+
+The suite waits `quietWindowMs` before closing observations that require no
+further deliveries. It defaults to **250 ms** and must exceed the adapter's
+redelivery window to catch a missing ack. The NATS fixture uses a 2,000 ms ack
+deadline and a 3,000 ms observation window. The Redis fixture uses a 750 ms
+minimum idle time and a 1,000 ms observation window. `deliveryTimeoutMs` bounds
+the wait for an expected delivery and defaults to **5,000 ms**.
 
 ## What it covers
 
@@ -61,18 +66,33 @@ recorded events and by consuming the dead-letter topic, and uses no backend
 introspection. Adapter-internal mechanics (Redis PEL, reclaim cursors, NATS ack_wait)
 stay in the adapter's own tests.
 
-Always-run behaviors: fresh delivery with `deliveryCount` 1, non-UTF-8 round-trip,
-exactly-once processing, `startFrom:"new"`, competing-consumer load balancing, and no
-further delivery once the `RunningConsumer` returned by `consume()` is stopped.
+The base suite covers fresh delivery with `deliveryCount` 1, non-UTF-8 round-trip,
+exactly-once processing, `startFrom:"new"`, exact deliveries across competing
+consumers and independent subscriptions, and no further delivery after `stop()`.
 
 Capability-gated behaviors (a broker declares what it supports; the rest are skipped):
 
 | Capability | Behaviors |
 | --- | --- |
-| `redelivery` | nacked redelivery with incremented count; the maxAttempts 1 & 2 dead-letter boundaries; sibling-handler isolation |
+| `redelivery` | Stable IDs and incremented counts after nack, callback rejection, or stop with unsettled work. Dead-letter boundaries at one and two attempts. Sibling-handler isolation. |
 | `startFromBeginning` | replays events published before the subscription |
-| `broadcast` | every instance receives every event |
-| `redrive` | re-publishes a dead-letter so the handler reprocesses; reports zero on an empty stream (requires a `redrive()` hook) |
+| `broadcast` | Each instance receives exactly one copy of every event. |
+| `redrive` | Requires a `redrive()` hook. The hook reports zero on an empty stream. When redelivery is also enabled, the handler reprocesses the replayed dead letter. |
+
+## Testing the kit
+
+Run `bun run nx test @joaofnds/flume-tck --skip-nx-cache` from the repository
+root. The in-process fixture has a healthy control and exercises the same suite
+against lost unsettled work, all work going to the first contender, a delayed
+duplicate, and delivery after stop. Each mutant must fail at its expected check.
+
+To replay one case, select its fixture and contract test name.
+
+```sh
+FLUME_TCK_MUTATION=later-duplicate bun test --timeout=1500 \
+  ./packages/flume-tck/test/fixtures/contract.ts \
+  -t 'splits work across competing consumers in the same group'
+```
 
 ## License
 

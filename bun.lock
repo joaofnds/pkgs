@@ -101,6 +101,7 @@
         "@joaofnds/flume": "workspace:^",
       },
       "devDependencies": {
+        "@joaofnds/flume-test-support": "workspace:^",
         "@types/node": "^26.6.6",
       },
     },
