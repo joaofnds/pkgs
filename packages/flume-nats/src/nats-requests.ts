@@ -22,7 +22,7 @@ class WriteBatch {
 
 interface ProgressFence {
 	readonly through: number;
-	readonly batch: WriteBatch;
+	readonly socket: Socket;
 	readonly reply: PromiseWithResolvers<void>;
 }
 
@@ -137,7 +137,7 @@ export class NatsRequests {
 				if (needsProgress)
 					void Promise.all([
 						batch.written.promise,
-						this.proveProgress(batch, position),
+						this.proveProgress(batch.socket, position),
 					]).then(finish);
 				else if (batch.complete) finish();
 				else void batch.written.promise.then(finish);
@@ -146,7 +146,7 @@ export class NatsRequests {
 			(cause) => {
 				void Promise.all([
 					batch.written.promise,
-					this.proveProgress(batch, position),
+					this.proveProgress(batch.socket, position),
 				]).then(finish);
 				throw cause;
 			},
@@ -168,23 +168,32 @@ export class NatsRequests {
 			protocol.connected &&
 			!this.client.isClosed()
 		)
-			void this.proveProgress(batch, this.sequence);
+			void this.proveProgress(batch.socket, this.sequence);
 		if (batch.socket.writableLength === 0) batch.release();
 		else batch.socket.write(EMPTY, () => batch.release());
 	}
 
-	private proveProgress(batch: WriteBatch, position: number): Promise<void> {
+	async pullProgress(socket: Socket): Promise<void> {
+		const position = ++this.sequence;
+		// Concurrent cancellations after the same network turn share a PONG.
+		// The session also resolves this fence when it retires the native socket;
+		// the Node transport removes socket listeners during shutdown.
+		await Promise.resolve();
+		await this.proveProgress(socket, position);
+	}
+
+	private proveProgress(native: Socket, position: number): Promise<void> {
 		for (const pending of this.progress)
-			if (pending.batch.socket === batch.socket && pending.through >= position)
+			if (pending.socket === native && pending.through >= position)
 				return pending.reply.promise;
 
 		const reply = Promise.withResolvers<void>();
-		const fence = { through: this.sequence, batch, reply };
+		const fence = { through: this.sequence, socket: native, reply };
 		this.progress.add(fence);
 		void reply.promise.then(() => this.progress.delete(fence));
 		const socket = socketOf(this.client);
 		if (
-			socket === batch.socket &&
+			socket === native &&
 			!this.client.isClosed() &&
 			this.client.protocol.connected
 		)
@@ -200,7 +209,7 @@ export class NatsRequests {
 		if (this.client.isClosed()) protocol.resetOutbound();
 		const socket = socketOf(this.client);
 		for (const fence of this.progress) {
-			const old = fence.batch.socket;
+			const old = fence.socket;
 			if (old.destroyed && (socket !== old || protocol.outbound.size() === 0))
 				fence.reply.resolve();
 		}

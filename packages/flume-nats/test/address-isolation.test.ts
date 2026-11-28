@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	DeliveredMessage,
 	DeliveryMode,
 	encodeAddressPart,
 	FrameTooLargeError,
@@ -384,29 +385,29 @@ describe(NatsStreamsBroker, () => {
 		expect(record?.data).toEqual(Uint8Array.of(5));
 	});
 
-	it("reports an oversized foreign frame without passing it to delivery", async () => {
+	it("delivers the invalid native frame for quarantine and preserves its healthy neighbour", async () => {
 		await using harness = await NatsHarness.start();
-
 		const topic = new Topic(uniqueTopic());
-		await harness.provision({ subscriptions: [subscription(topic, "worker")] });
+		const sub = subscription(topic, "worker");
+		await harness.provision({ subscriptions: [sub] });
 		const broker = await harness.startBroker();
-		const received = await recordDeliveries(
-			broker,
-			subscription(topic, "worker"),
-		);
-
-		await harness.js.publish(
-			subjectFor(topic),
-			new Uint8Array(MAX_LIVE_FRAME_BYTES + 1),
-		);
-		await broker.publish(topic, new Uint8Array([1]));
-
-		await waitFor(
-			() => harness.probe.deliveryFailures.length > 0 && received.length > 0,
-		);
-		expect(harness.probe.deliveryFailures[0]).toMatchObject({
-			name: FrameTooLargeError.name,
+		const received: DeliveredMessage[] = [];
+		await broker.consume(sub, async (msg) => {
+			received.push(msg);
+			if (!msg.invalidFrame) await msg.ack();
 		});
-		expect(received).toEqual([{ bytes: [1], instanceId: undefined }]);
+
+		const bytes = new Uint8Array(MAX_LIVE_FRAME_BYTES + 1);
+		await harness.js.publish(subjectFor(topic), bytes);
+		await broker.publish(topic, Uint8Array.of(1));
+
+		await waitFor(() => received.length === 2);
+		expect(received[0].invalidFrame).toMatchObject({
+			format: "native-body",
+			cause: expect.any(FrameTooLargeError),
+		});
+		expect(received[0].body).toEqual(bytes);
+		expect(received[1].invalidFrame).toBeUndefined();
+		expect(received[1].body).toEqual(Uint8Array.of(1));
 	});
 });

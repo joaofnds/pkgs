@@ -22,7 +22,11 @@ import { connect } from "@nats-io/transport-node";
 import { NatsRetention, NatsSettlementEvidence } from "../src/nats-retention";
 import { NatsHarness } from "./support/nats-harness";
 
-function obligation(topic: Topic, name = "worker") {
+function obligation(
+	topic: Topic,
+	name = "worker",
+	retryDelay?: { initialMs: number; maximumMs: number },
+) {
 	return new Subscription({
 		topic,
 		name,
@@ -30,6 +34,7 @@ function obligation(topic: Topic, name = "worker") {
 		startFrom: "beginning",
 		delivery: DeliveryMode.Competing,
 		retry: new RetryPolicy({ maxAttempts: 5 }),
+		retryDelay,
 		handler: { async handle() {} },
 	});
 }
@@ -326,11 +331,11 @@ it.each([true, false])(
 		await using harness = await NatsHarness.start("shared", {
 			generation: uniqueTopic(),
 		});
-		const sub = obligation(topic);
+		const sub = obligation(topic, "worker", { initialMs: 10, maximumMs: 20 });
 		const topology = await harness.provision({
 			subscriptions: [sub],
 			parkingBytes: space ? 4096 : 80,
-			ackWaitMs: 1000,
+			ackWaitMs: 30000,
 		});
 		const member = topology.manifest.requireSubscription(sub),
 			stream = topology.streamReceipt(topic),
@@ -344,6 +349,7 @@ it.each([true, false])(
 			clock: new SystemClock(),
 		});
 		const dest = app.subscribe(topic.name, sub.name, {
+			retryDelay: sub.retryDelay,
 			startFrom: "beginning",
 			handler: {
 				async handle() {

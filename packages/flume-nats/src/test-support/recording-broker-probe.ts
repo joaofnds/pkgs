@@ -3,13 +3,16 @@ import {
 	ConsumerDegradation,
 	ConsumerStall,
 	ConsumerStop,
+	DeliveryFailure,
+	RetryFallback,
 } from "../broker-probe";
 
 export class RecordingBrokerProbe implements BrokerProbe {
 	connectedCount = 0;
 	disconnectedCount = 0;
 	reconnectedCount = 0;
-	readonly deliveryFailures: unknown[] = [];
+	readonly retryFallbacks: RetryFallback[] = [];
+	readonly deliveryFailures: DeliveryFailure[] = [];
 	readonly consumerStoppedCalls: ConsumerStop[] = [];
 	readonly consumerStalledCalls: ConsumerStall[] = [];
 	readonly consumerDegradedCalls: ConsumerDegradation[] = [];
@@ -26,8 +29,12 @@ export class RecordingBrokerProbe implements BrokerProbe {
 		this.reconnectedCount += 1;
 	}
 
-	deliveryFailed(error: unknown): void {
-		this.deliveryFailures.push(error);
+	retryFallback(fallback: RetryFallback): void {
+		this.retryFallbacks.push(fallback);
+	}
+
+	deliveryFailed(failure: DeliveryFailure): void {
+		this.deliveryFailures.push(failure);
 	}
 
 	consumerStopped(stop: ConsumerStop): void {

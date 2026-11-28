@@ -58,13 +58,24 @@ describe(LoggingBrokerProbe, () => {
 	});
 
 	it("logs a delivery failure at error with the reason", () => {
-		probe.deliveryFailed(new Error("deliver blew up"));
+		const context = {
+			subject: "flume.orders",
+			durable: "orders__workers",
+			stage: "delivery",
+			position: "17",
+			dispatchEntered: false,
+		} as const;
+		probe.deliveryFailed({
+			name: "Error",
+			message: "deliver blew up",
+			...context,
+		});
 
 		expect(logger.lines).toEqual([
 			{
 				level: "error",
 				event: "flume.broker.delivery_failed",
-				fields: { error: "deliver blew up" },
+				fields: { error: "deliver blew up", ...context },
 			},
 		]);
 	});
@@ -183,8 +194,18 @@ describe(LoggingBrokerProbe, () => {
 		probe.deliveryFailed({
 			name: "ThrownValue",
 			message: "plain string reason",
+			subject: "flume.orders",
+			durable: "orders__workers",
+			stage: "pull",
+			dispatchEntered: false,
 		});
 
-		expect(logger.lines[0].fields.error).toBe("plain string reason");
+		expect(logger.lines[0].fields).toEqual({
+			error: "plain string reason",
+			subject: "flume.orders",
+			durable: "orders__workers",
+			stage: "pull",
+			dispatchEntered: false,
+		});
 	});
 });

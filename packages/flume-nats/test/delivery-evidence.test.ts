@@ -30,6 +30,7 @@ it("reconciles committed effects and retained parking after restarting JetStream
 	});
 	await deliveryEvidenceScenario({
 		seed: 28,
+		observationTimeoutMs: 35_000,
 		topic: topicName,
 		quietFor: 2100,
 		open: (phase) =>
@@ -88,4 +89,4 @@ it("reconciles committed effects and retained parking after restarting JetStream
 			return [{ id: String(parked.seq), body: parked.data }];
 		},
 	});
-}, 12_000);
+}, 45_000);

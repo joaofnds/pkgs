@@ -1,5 +1,5 @@
 import { ConsumerNotification, JsMsg } from "@nats-io/jetstream";
-import { NatsMessageSource } from "../nats-consumer";
+import { Dispatch, NatsMessageSource } from "../consumer-drain";
 import { Feed } from "./feed";
 
 export class FakeMessageSource
@@ -8,7 +8,17 @@ export class FakeMessageSource
 {
 	readonly notifications = new Feed<ConsumerNotification>();
 	stops = 0;
+	readonly stalled = false;
 
+	readonly execution = {
+		signal: new AbortController().signal,
+		assertCanSettle() {},
+		assertCanInvoke() {},
+		now: () => performance.now(),
+	};
+	async dispatch(deliver: Dispatch) {
+		for await (const msg of this) void deliver(msg, this.execution, () => {});
+	}
 	status(): AsyncIterable<ConsumerNotification> {
 		return this.notifications;
 	}

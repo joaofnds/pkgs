@@ -3,6 +3,8 @@ import {
 	BrokerProbe,
 	ConsumerDegradation,
 	ConsumerStall,
+	DeliveryFailure,
+	RetryFallback,
 } from "./broker-probe";
 
 export class GuardedBrokerProbe implements BrokerProbe {
@@ -20,8 +22,35 @@ export class GuardedBrokerProbe implements BrokerProbe {
 		observeSafely(() => this.delegate.reconnected());
 	}
 
-	deliveryFailed(error: unknown): void {
-		observeSafely(() => this.delegate.deliveryFailed(observeFailure(error)));
+	retryFallback(fallback: RetryFallback): void {
+		observeSafely(() =>
+			this.delegate.retryFallback?.(
+				Object.freeze({ owner: fallback.owner, reason: fallback.reason }),
+			),
+		);
+	}
+
+	deliveryFailed(failure: DeliveryFailure): void {
+		observeSafely(() => {
+			const { subject, durable, name, message } = failure;
+			const identity = { subject, durable, name, message };
+			const observation: DeliveryFailure =
+				failure.stage === "pull"
+					? {
+							...identity,
+							stage: "pull",
+							dispatchEntered: false,
+						}
+					: {
+							...identity,
+							stage: "delivery",
+							dispatchEntered: failure.dispatchEntered,
+							...(failure.position === undefined
+								? {}
+								: { position: failure.position }),
+						};
+			return this.delegate.deliveryFailed(Object.freeze(observation));
+		});
 	}
 
 	consumerStopped(stop: {

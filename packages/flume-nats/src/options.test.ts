@@ -7,7 +7,7 @@ import { NatsBrokerOptions, resolveOptions } from "./options";
 const NATS: NatsBrokerOptions["nats"] = { servers: "localhost:4223" };
 
 describe(resolveOptions, () => {
-	it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])(
+	it.each([0, -1, 17, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53])(
 		"rejects concurrency %j with a named error carrying the value",
 		(concurrency) => {
 			expect(() => resolveOptions({ nats: NATS, concurrency })).toThrow(
@@ -20,8 +20,8 @@ describe(resolveOptions, () => {
 		expect(resolveOptions({ nats: NATS, concurrency: 1 }).concurrency).toBe(1);
 	});
 
-	it("defaults concurrency to 10", () => {
-		expect(resolveOptions({ nats: NATS }).concurrency).toBe(10);
+	it("inherits the registered execution slots by default", () => {
+		expect(resolveOptions({ nats: NATS }).concurrency).toBeUndefined();
 	});
 
 	it("uses the manifest member identity when no broker identity is configured", () => {
@@ -32,7 +32,15 @@ describe(resolveOptions, () => {
 		expect(resolveOptions({ nats: NATS }).idleHeartbeat).toBe(15_000);
 	});
 
-	it.each([0, 10.25, Number.NaN, Number.POSITIVE_INFINITY, 9_007_199_255])(
+	it.each([
+		0,
+		14999,
+		120001,
+		10.25,
+		Number.NaN,
+		Number.POSITIVE_INFINITY,
+		9_007_199_255,
+	])(
 		"rejects acknowledgement wait %j before conversion to nanoseconds",
 		(ackWait) => {
 			expect(() => new NatsStreamsBroker({ nats: NATS, ackWait })).toThrow(
@@ -40,6 +48,14 @@ describe(resolveOptions, () => {
 			);
 		},
 	);
+
+	it("rejects null native deadlines or an invalid replica owner during configuration", () => {
+		for (const field of ["ackWait", "idleHeartbeat", "admission"]) {
+			expect(() => resolveOptions({ nats: NATS, [field]: null })).toThrow(
+				InvalidFlumeConfigurationError,
+			);
+		}
+	});
 
 	it.each([500, 501, 30_000])(
 		"accepts an idle heartbeat of %i ms",

@@ -3,6 +3,8 @@ import {
 	DeliveryMode,
 	encodeAddressPart,
 	InvalidFlumeConfigurationError,
+	MAX_LIVE_FRAME_BYTES,
+	MAX_PARKING_FRAME_BYTES,
 	Subscription,
 	Topic,
 	validateDeliveryMode,
@@ -17,6 +19,15 @@ export function expectedStreamHeaderBytes(stream: StreamAddress): number {
 	return Buffer.byteLength(
 		`NATS/1.0\r\nNats-Expected-Stream: ${stream.name}\r\n\r\n`,
 	);
+}
+
+/** The server counts headers and body together against max_msg_size. */
+export function streamFrameBytes(topic: Topic, stream: StreamAddress): number {
+	const bodyBytes =
+		topic.parking === undefined
+			? MAX_LIVE_FRAME_BYTES
+			: MAX_PARKING_FRAME_BYTES;
+	return bodyBytes + expectedStreamHeaderBytes(stream);
 }
 
 export interface TopicAddress {

@@ -20,7 +20,7 @@ import {
 } from "../src/nats-address";
 import { socketOf } from "../src/nats-dial";
 import { NatsSession } from "../src/nats-session";
-import { NatsHarness } from "./support/nats-harness";
+import { NATS_URL, NatsHarness } from "./support/nats-harness";
 
 const encode = (value: string) => new TextEncoder().encode(value);
 
@@ -207,7 +207,7 @@ describe("JetStream publish admission", () => {
 
 		// This subscriber receives the second request and withholds its reply.
 		// All other messages, including the settlement confirmation, pass normally.
-		await using observer = await connect({ servers: "localhost:4223" });
+		await using observer = await connect({ servers: NATS_URL });
 		await broker.publish(blocked, encode("preflight"));
 		await harness.jsm.streams.delete(
 			addressFor(blocked, generation).stream.name,

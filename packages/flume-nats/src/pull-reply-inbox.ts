@@ -1,36 +1,119 @@
 import { Socket } from "node:net";
+import { DeliveryBatch } from "@joaofnds/flume";
 import { JsMsg } from "@nats-io/jetstream";
 import { NatsConnection, SubscriptionOptions } from "@nats-io/nats-core";
+import { minimumFetchExpiresMs, pullHeartbeatMs } from "./consume-options";
 
+interface Pull {
+	socket: Socket;
+	batch: DeliveryBatch;
+	count: number;
+	expires: number;
+	cancel: () => void;
+	epoch: AbortSignal;
+	submitted: boolean;
+	completed: boolean;
+	inbox?: string;
+}
+
+/** The SDK reissues even a finite fetch on reconnect, to the original inbox. */
 export class PullReplyInbox {
-	private readonly received = new WeakMap<object, Socket>();
-	private readonly ended = new AbortController();
-	readonly revoked: AbortSignal = this.ended.signal;
+	private readonly received = new WeakMap<
+		object,
+		{ socket: Socket; reply: string }
+	>();
+	private active?: Pull;
 	readonly connection: NatsConnection;
 
 	constructor(
-		connection: NatsConnection,
+		native: NatsConnection,
 		private readonly socket: () => Socket | undefined,
+		private readonly progress: (socket: Socket) => Promise<void>,
 	) {
-		// JetStream's iterator can queue the native stop behind a held handler.
-		// Observe the reply callback on this consumer's connection view so its
-		// drain can advance to the SDK's original error.
 		const subscribe: NatsConnection["subscribe"] = (subject, options) =>
-			connection.subscribe(subject, this.watch(subject, options));
-		this.connection = new Proxy(connection, {
+			native.subscribe(subject, this.watch(subject, options));
+		const publish: NatsConnection["publish"] = (subject, data, options) => {
+			const pull = this.active;
+			if (
+				!pull ||
+				!options?.reply ||
+				options.reply !== pull.inbox ||
+				pull.submitted ||
+				!this.isCurrent(pull.socket)
+			)
+				return;
+			const remaining = Math.min(
+				pull.expires,
+				pull.batch.remainingPullWaitMs(),
+			);
+			if (remaining < minimumFetchExpiresMs) {
+				pull.cancel();
+				return;
+			}
+			if (remaining < pull.expires) {
+				// The SDK queued this function in its message iterator. Bound the native
+				// wire expiry again after any event-loop pause since fetch creation.
+				const command = JSON.parse(
+					typeof data === "string" ? data : new TextDecoder().decode(data),
+				);
+				command.expires = remaining * 1_000_000;
+				command.idle_heartbeat = pullHeartbeatMs(remaining) * 1_000_000;
+				data = JSON.stringify(command);
+				pull.expires = remaining;
+			}
+			// The SDK executes this queued iterator function even after stop() has
+			// unsubscribed. Only a live receiving binding can put NEXT on the wire.
+			if (pull.epoch.aborted || !this.isCurrent(pull.socket)) return;
+			pull.submitted = true;
+			native.publish(subject, data, options);
+		};
+		this.connection = new Proxy(native, {
 			get(target, key) {
 				if (key === "subscribe") return subscribe;
-
+				if (key === "publish") return publish;
 				const member: unknown = Reflect.get(target, key, target);
 				return typeof member === "function" ? member.bind(target) : member;
 			},
 		});
 	}
 
-	// JetStream 3.4.0 queues a JsMsgImpl wrapping the exact Msg its inbox
-	// received. Key by object identity so a buffered delivery retains its
-	// source socket, while discarded deliveries need no cleanup.
-	socketFor(delivery: JsMsg): Socket | undefined {
+	begin(
+		socket: Socket,
+		batch: DeliveryBatch,
+		expires: number,
+		epoch: AbortSignal,
+		cancel: () => void,
+	) {
+		const pull: Pull = {
+			socket,
+			batch,
+			count: 0,
+			expires,
+			cancel,
+			epoch,
+			submitted: false,
+			completed: false,
+		};
+		this.active = pull;
+		return () => {
+			if (this.active === pull) this.active = undefined;
+			if (!pull.submitted || pull.completed) return batch.release();
+			// Iterator cancellation unsubscribes locally. Retain unfilled credits
+			// until the server could no longer deliver, even after a delayed write.
+			// A local socket close ends further writes. Its final write can still
+			// have reached the broker immediately before disconnection.
+			void this.progress(pull.socket).then(() => {
+				const expiry = setTimeout(() => batch.release(), pull.expires);
+				expiry.unref();
+			});
+		};
+	}
+
+	isCurrent(socket: Socket): boolean {
+		return !socket.destroyed && socket === this.socket();
+	}
+
+	originFor(delivery: JsMsg) {
 		if ("msg" in delivery && delivery.msg && typeof delivery.msg === "object")
 			return this.received.get(delivery.msg);
 		return undefined;
@@ -41,17 +124,27 @@ export class PullReplyInbox {
 		options?: SubscriptionOptions,
 	): SubscriptionOptions | undefined {
 		const receive = options?.callback;
-		if (!receive) return options;
-
+		const pull = this.active;
+		if (!receive || !pull) return options;
+		pull.inbox = subject;
 		return {
 			...options,
 			callback: (error, msg) => {
-				if (error || (msg.subject === subject && msg.headers?.code === 400))
-					this.ended.abort();
-				else if (msg.subject !== subject && msg.reply) {
-					const socket = this.socket();
-					if (socket) this.received.set(msg, socket);
-				}
+				if (!error && msg.subject !== subject && msg.reply) {
+					if (
+						this.active !== pull ||
+						!pull.submitted ||
+						!this.isCurrent(pull.socket)
+					)
+						return;
+					this.received.set(msg, { socket: pull.socket, reply: msg.reply });
+					if (++pull.count === pull.batch.count) pull.completed = true;
+				} else if (
+					!error &&
+					msg.subject === subject &&
+					msg.headers?.code === 408
+				)
+					pull.completed = true;
 				return receive(error, msg);
 			},
 		};

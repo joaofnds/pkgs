@@ -1,7 +1,10 @@
-export class InvalidConcurrencyError extends Error {
+import { InvalidFlumeConfigurationError } from "@joaofnds/flume";
+
+export class InvalidConcurrencyError extends InvalidFlumeConfigurationError {
 	constructor(concurrency: number) {
 		super(
-			`concurrency must be a safe integer of at least 1, got ${concurrency}`,
+			"nats.concurrency",
+			`a safe integer from 1 through 16, got ${concurrency}`,
 		);
 		this.name = "InvalidConcurrencyError";
 	}

@@ -5,4 +5,4 @@ services:
     volumes:
       - ./test/nats.conf:/etc/nats/test.conf:ro
     ports:
-      - 4223:4222
+      - "127.0.0.1::4222"

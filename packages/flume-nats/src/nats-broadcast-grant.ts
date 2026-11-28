@@ -261,20 +261,23 @@ export class NatsBroadcastClaim {
 	async verify(
 		connection: NatsSession,
 		timeoutMs: number,
-		signal?: AbortSignal,
+		assertCurrent: () => void,
 	) {
+		assertCurrent();
 		const context = await connection.control.request("$SYS.REQ.USER.INFO");
 		const { data } = context.json<{ data?: { user?: string } }>();
 		requireMatch(
 			data?.user === this.grant.principal,
 			"claim.authenticatedPrincipal",
 		);
+		assertCurrent();
 		await verifyMemberHead(
 			connection.jsm,
 			this.topology,
 			this.member,
 			this.grant,
 		);
+		assertCurrent();
 		const info = await connection.jsm.streams.info(this.expected.name);
 		requireMatch(
 			info.created === this.grant.claim.created,
@@ -294,7 +297,7 @@ export class NatsBroadcastClaim {
 				"refused",
 				new Error("broadcast grant was already claimed"),
 			);
-		signal?.throwIfAborted();
+		assertCurrent();
 		const client = jetstream(connection.control, { timeout: timeoutMs });
 		const deadline = performance.now() + timeoutMs;
 		const { subject } = natsClaimAddress(this.grant);

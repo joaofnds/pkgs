@@ -47,6 +47,8 @@ export function fixtureManifest(spec: FixtureRegistration) {
 			startFrom: sub.startFrom,
 			maxAttempts: sub.retry.maxAttempts,
 			hookRevision: sub.hookRevision,
+			execution: sub.execution,
+			retryDelay: sub.retryDelay,
 			instanceId:
 				sub.delivery === DeliveryMode.Broadcast ? instanceId : undefined,
 		});
@@ -78,7 +80,7 @@ export class RegisteredFixture {
 			profile: "single-node-test",
 			liveBytes: 1024 ** 2,
 			parkingBytes: 1024 ** 2,
-			ackWaitMs: 2000,
+			ackWaitMs: 30000,
 			...options,
 		};
 		this.admin = new NatsTopologyAdmin(jsm, manifest, this.options);
@@ -136,7 +138,7 @@ export class RegisteredFixture {
 		principal?: string,
 	) {
 		const fixture = new RegisteredFixture(jsm, fixtureManifest(spec), {
-			ackWaitMs: spec.ackWaitMs ?? 2000,
+			ackWaitMs: spec.ackWaitMs ?? 30000,
 			liveBytes: spec.liveBytes ?? 1024 ** 2,
 			parkingBytes: spec.parkingBytes ?? 1024 ** 2,
 		});

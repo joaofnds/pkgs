@@ -127,7 +127,7 @@ describe("JetStream lifecycle ownership", () => {
 		expect(broker.lifetime.state.status).toBe("running");
 	});
 
-	it("isolates a denied native reply inbox on reconnect while its handler is held", async () => {
+	it("retires a denied old reply inbox and resumes siblings while its handler is held", async () => {
 		await using server = await ReloadableNats.start();
 		await using harness = await NatsHarness.start(
 			"shared",
@@ -175,14 +175,20 @@ describe("JetStream lifecycle ownership", () => {
 			await server.denySubscription(reply);
 			proxy.acceptNew();
 
-			expect(await deadline(blocked.lifetime.terminal, 3000)).toMatchObject({
-				status: "terminal",
-				scope: "subscription",
-				reason: "refused",
-			});
+			await waitFor(() => harness.probe.reconnectedCount > 0);
 			await broker.publish(sibling.topic, Uint8Array.of(2));
 			await deadline(received.promise, 3000);
 			expect(healthy.lifetime.state.status).toBe("running");
+			const nextPull = await harness.observePull(competingAddress(held));
+			release.resolve();
+			const next = await deadline(
+				nextPull[Symbol.asyncIterator]().next(),
+				3000,
+			);
+			expect(next.value?.reply).toBeTruthy();
+			expect(next.value?.reply).not.toBe(reply);
+			expect(blocked.lifetime.state.status).not.toBe("terminal");
+			nextPull.unsubscribe();
 		} finally {
 			release.resolve();
 			pulls.unsubscribe();

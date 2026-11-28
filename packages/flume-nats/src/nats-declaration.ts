@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import {
 	ConsumerBindingError,
-	MAX_LIVE_FRAME_BYTES,
+	deliveryPolicyRevision,
 	MAX_PARKING_FRAME_BYTES,
 	ManifestSubscription,
 	Topic,
@@ -12,7 +12,7 @@ import { JetStreamManager } from "@nats-io/jetstream";
 import {
 	addressFor,
 	durableAddressFor,
-	expectedStreamHeaderBytes,
+	streamFrameBytes,
 } from "./nats-address";
 import { NatsEnrollmentIntent, NatsStreamReceipt } from "./nats-topology";
 import {
@@ -50,6 +50,11 @@ export class NatsDeclaration {
 					"parking.capacity",
 				);
 			for (const member of partition.subscriptions) {
+				requireMatch(
+					member.execution.source.leaseMs !== "override" ||
+						member.execution.leaseMs === this.profile.ackWaitMs,
+					"subscription.execution.leaseMs",
+				);
 				addressFor(member.parking, manifest.generation);
 				durableAddressFor(member, manifest.generation, member.instanceId);
 			}
@@ -70,14 +75,10 @@ export class NatsDeclaration {
 			"parking.capacity",
 		);
 		const address = addressFor(topic, this.manifest.generation);
-		const maxFrame =
-			topic.parking === undefined
-				? MAX_LIVE_FRAME_BYTES
-				: MAX_PARKING_FRAME_BYTES;
 		return streamConfig(
 			address,
 			capacity,
-			maxFrame + expectedStreamHeaderBytes(address.stream),
+			streamFrameBytes(topic, address.stream),
 			this.profile.replicas,
 			this.metadata(operationId),
 		);
@@ -100,7 +101,9 @@ export class NatsDeclaration {
 				member.instanceId === declared.instanceId &&
 				member.maxAttempts === declared.maxAttempts &&
 				member.startFrom === declared.startFrom &&
-				member.hookRevision === declared.hookRevision,
+				member.hookRevision === declared.hookRevision &&
+				deliveryPolicyRevision(member.execution, member.retryDelay) ===
+					deliveryPolicyRevision(declared.execution, declared.retryDelay),
 			"membership",
 		);
 	}

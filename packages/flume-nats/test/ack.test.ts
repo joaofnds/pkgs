@@ -16,9 +16,9 @@ import { NatsStreamsBroker } from "../src/index";
 import { addressFor } from "../src/nats-address";
 import { competingAddress } from "../src/test-support/addresses";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { NATS_URL } from "./support/endpoint";
 import { RegisteredFixture } from "./support/registered-topology";
 
-const NATS_URL = "nats://localhost:4223";
 // the payload JetStream's client publishes for an ack
 const ACK_PAYLOAD = "+ACK";
 // long enough that the server never redelivers while the test holds the ack
@@ -117,6 +117,22 @@ describe("NatsDeliveredMessage", () => {
 		);
 	});
 
+	it("reports unconfirmed when the reply to a negative acknowledgement is lost", async () => {
+		const received = Promise.withResolvers<DeliveredMessage>();
+		await broker.consume(sub, async (message) => received.resolve(message));
+		await broker.publish(sub.topic, Uint8Array.of(1));
+		const message = await received.promise;
+		const dropped = proxy.dropRepliesAfter("-NAK");
+
+		const first = message.nack();
+		expect(message.nack()).toBe(first);
+		await expect(first).rejects.toBeInstanceOf(SettlementUnconfirmedError);
+		await dropped;
+		await expect(message.ack()).rejects.toBeInstanceOf(
+			SettlementUnconfirmedError,
+		);
+	});
+
 	it("refuses a held handler's NAK after the original socket reconnects", async () => {
 		const received = Promise.withResolvers<DeliveredMessage>();
 		await broker.consume(sub, async (msg) => received.resolve(msg));
@@ -163,43 +179,51 @@ describe("NatsDeliveredMessage", () => {
 		);
 	});
 
-	it("parks only on the socket that received a buffered delivery", async () => {
-		const first = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<void>();
-		const buffered = Promise.withResolvers<DeliveredMessage>();
-		const fresh = Promise.withResolvers<DeliveredMessage>();
+	it("bounds a held parking write by the settlement timeout", async () => {
+		const received = Promise.withResolvers<DeliveredMessage>();
+		await broker.consume(sub, async (message) => received.resolve(message));
+		await broker.publish(sub.topic, Uint8Array.of(1));
+		const message = await received.promise;
 		const parking = sub.parkingTopic();
-		const stream = addressFor(parking).stream.name;
-		await broker.consume(sub, async (msg) => {
-			if (msg.id === "1") {
-				first.resolve();
-				await release.promise;
-			} else if (msg.id === "2") buffered.resolve(msg);
-			else fresh.resolve(msg);
+		const address = addressFor(parking);
+		const stalled = proxy.stallOn(address.subject);
+		const attempt = message.park(parking, Uint8Array.of(3));
+		await stalled;
+		await expect(attempt).rejects.toMatchObject({ outcome: "unknown" });
+		expect(await ackPending()).toBe(1);
+	}, 2500);
+
+	it("leaves the next record at the broker while a stopped handler still holds the only credit", async () => {
+		const entered = Promise.withResolvers<DeliveredMessage>();
+		const release = Promise.withResolvers<void>();
+		const first = await broker.consume(sub, async (msg) => {
+			entered.resolve(msg);
+			await release.promise;
 		});
 		try {
 			await broker.publish(sub.topic, Uint8Array.of(1));
-			await first.promise;
-			await broker.publish(sub.topic, Uint8Array.of(2));
-			await waitFor(async () => (await ackPending()) === 2);
-			// The independent server has issued both deliveries. A confirmed publish on
-			// the same socket passes its second MSG while the first slot is held.
-			await broker.publish(parking, Uint8Array.of(0));
-			proxy.sever();
-			await waitFor(() => probe.reconnectedCount > 0);
-			release.resolve();
-			const old = await buffered.promise;
-			await expect(old.park(parking, Uint8Array.of(2))).rejects.toMatchObject({
-				outcome: "refused",
-			});
-			expect((await jsm.streams.info(stream)).state.messages).toBe(1);
-			await broker.publish(sub.topic, Uint8Array.of(3));
-			const current = await fresh.promise;
-			await current.park(parking, Uint8Array.of(3));
-			expect((await jsm.streams.getMessage(stream, { seq: 2 }))?.data).toEqual(
-				Uint8Array.of(3),
+			const old = await entered.promise;
+			await first.stop();
+			const received = Promise.withResolvers<DeliveredMessage>();
+			const replacement = await broker.consume(sub, async (msg) =>
+				received.resolve(msg),
 			);
-			await current.ack();
+			await broker.publish(sub.topic, Uint8Array.of(2));
+			await broker.publish(sub.topic, Uint8Array.of(3));
+			await replacement.stop();
+
+			expect(await ackPending()).toBe(1);
+			await expect(
+				old.park(sub.parkingTopic(), Uint8Array.of(1)),
+			).rejects.toMatchObject({ outcome: "refused" });
+			const third = await broker.consume(sub, async (msg) =>
+				received.resolve(msg),
+			);
+			release.resolve();
+			const next = await received.promise;
+			expect(next.id).toBe("2");
+			await next.ack();
+			await third.stop();
 		} finally {
 			release.resolve();
 		}

@@ -5,31 +5,26 @@ import {
 	DeliveredMessage,
 	PreparedConsumer,
 } from "@joaofnds/flume";
-import { ConsumerNotification, JsMsg } from "@nats-io/jetstream";
+import { ConsumerNotification } from "@nats-io/jetstream";
 import { PermissionViolationError } from "@nats-io/nats-core";
 import { BrokerNotConnectedError } from "./broker-not-connected-error";
 import { ConnectionEvents } from "./connection-lifecycle";
-import { ConsumerDrain } from "./consumer-drain";
+import { NatsMessageSource } from "./consumer-drain";
 import { ConsumerEndedError } from "./consumer-ended-error";
 import { ConsumerHealth } from "./consumer-health";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { ConsumerAddress } from "./nats-address";
-import { SettlementFor } from "./nats-delivered-message";
+import { NatsDeliveredMessage, SettlementFor } from "./nats-delivered-message";
 import { natsFailureReason } from "./nats-failure-reason";
-
-export interface NatsMessageSource extends AsyncIterable<JsMsg> {
-	stop(): void;
-	status(): AsyncIterable<ConsumerNotification>;
-}
 
 interface Binding {
 	readonly address: ConsumerAddress;
-	readonly recheck: (force?: boolean) => void | Promise<void>;
+	readonly recheck: (lifetime: AbortSignal) => void | Promise<void>;
 	readonly verified: () => boolean;
-	readonly open: () => Promise<NatsMessageSource>;
+	readonly open: (lifetime: AbortSignal) => Promise<NatsMessageSource>;
 	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
 	readonly connection: ConnectionEvents;
-	readonly revoked: AbortSignal;
+	readonly generation: string;
 	readonly settlementFor: SettlementFor;
 	readonly connectionClosed: () => boolean;
 	readonly release: () => void;
@@ -37,6 +32,7 @@ interface Binding {
 
 export class NatsConsumer implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime("starting");
+	readonly lifetime: ConsumerObservation;
 	private readonly ending = new AbortController();
 	private opening?: Promise<void>;
 	private messages?: NatsMessageSource;
@@ -48,10 +44,20 @@ export class NatsConsumer implements PreparedConsumer {
 		private readonly binding: Binding,
 		private readonly probe: GuardedBrokerProbe,
 		private readonly options: {
-			readonly concurrency: number;
 			readonly idleHeartbeat: number;
 		},
 	) {
+		const handle = this;
+		this.lifetime = Object.freeze({
+			get state() {
+				const state = handle.owner.state;
+				return state.status === "running" && handle.messages?.stalled
+					? Object.freeze({ status: "stalled" as const })
+					: state;
+			},
+			terminal: this.owner.terminal,
+			observeTerminal: this.owner.observeTerminal.bind(this.owner),
+		});
 		this.unsubscribe = binding.connection.subscribe({
 			disconnected: () => this.owner.stall(),
 			reconnected: () => {
@@ -61,9 +67,9 @@ export class NatsConsumer implements PreparedConsumer {
 		});
 	}
 
-	private async verify(force = false): Promise<boolean> {
+	private async verify(): Promise<boolean> {
 		try {
-			await this.binding.recheck(force);
+			await this.binding.recheck(this.ending.signal);
 			return !this.ending.signal.aborted && this.binding.connection.connected;
 		} catch (cause) {
 			if (
@@ -74,10 +80,6 @@ export class NatsConsumer implements PreparedConsumer {
 				this.fail(natsFailureReason(cause, "refused"), cause);
 			return false;
 		}
-	}
-
-	get lifetime(): ConsumerObservation {
-		return this.owner.observation;
 	}
 
 	activate(): Promise<void> {
@@ -129,12 +131,9 @@ export class NatsConsumer implements PreparedConsumer {
 
 	private async start(): Promise<void> {
 		try {
-			const messages = await this.binding.open();
+			const messages = await this.binding.open(this.ending.signal);
 			this.messages = messages;
-			const admission = AbortSignal.any([
-				this.ending.signal,
-				this.binding.revoked,
-			]);
+			const admission = this.ending.signal;
 			const health = new ConsumerHealth(
 				this.probe,
 				this.options.idleHeartbeat,
@@ -146,16 +145,19 @@ export class NatsConsumer implements PreparedConsumer {
 				() => this.ending.signal.aborted || this.binding.connectionClosed(),
 				(notification) => this.notified(notification),
 			);
-			const drained = new ConsumerDrain(
-				this.probe,
-				this.options.concurrency,
-				this.binding.settlementFor,
-			).drain(
-				messages,
-				this.binding.address,
-				(msg) => this.deliver(msg, admission),
-				admission,
-			);
+			const drained = messages.dispatch(async (msg, execution, onDispatch) => {
+				if (admission.aborted) return;
+				const { topic, instanceId } = this.binding.address;
+				const delivery = new NatsDeliveredMessage(
+					msg,
+					topic,
+					instanceId,
+					this.binding.settlementFor(msg, admission, execution),
+					execution,
+					this.binding.generation,
+				);
+				await this.deliver(delivery, admission, onDispatch);
+			});
 			this.closed = Promise.all([
 				health,
 				drained.then(
@@ -179,12 +181,15 @@ export class NatsConsumer implements PreparedConsumer {
 	private async deliver(
 		msg: DeliveredMessage,
 		admission: AbortSignal,
+		onDispatch: () => void,
 	): Promise<void> {
 		if (!this.binding.verified() && !(await this.verify())) return;
 
 		if (admission.aborted || !this.binding.verified()) return;
 
 		if (this.binding.connection.connected) this.owner.resume();
+		msg.execution?.assertCanInvoke();
+		onDispatch();
 		await this.binding.deliver(msg);
 	}
 
@@ -202,7 +207,6 @@ export class NatsConsumer implements PreparedConsumer {
 				break;
 			case "heartbeats_missed":
 				this.owner.stall();
-				if (this.binding.connection.connected) void this.verify(true);
 				break;
 			case "heartbeat":
 				this.heardFrom();

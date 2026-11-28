@@ -231,11 +231,31 @@ so a consumer can receive the same logical ID twice.
 delivery share the first result. A missing confirmation raises
 `SettlementUnconfirmedError`. The broker can already have applied an ack whose
 reply was lost, or it can redeliver a record whose ack never reached it.
-`nack()` submits a negative acknowledgement on the delivery's original connection.
-A resolved NAK reports local submission. Each delivery caches the first promise
-for each method separately. Calling the same method again returns its original
-result, including after stop. A first call made after the delivery's socket
-has been replaced or its consumer stopped rejects with `SettlementUnconfirmedError`.
+`nack()` resolves when JetStream confirms the delayed negative acknowledgement
+on the original delivery socket. The durable owns the retry schedule after
+confirmation, including when the worker exits. If the NAK never reaches
+JetStream, redelivery follows the fixed `ackWait` (30 seconds by default).
+Losing the reply to an accepted NAK raises `SettlementUnconfirmedError` while
+the durable keeps its accepted schedule. Repeated calls share their first result.
+The first choice of ACK or NAK prevents a conflicting settlement on that delivery.
+A closed binding, replaced socket or expired lease rejects a new settlement.
+
+By default the first retry delay ranges from 500 to 1,000 ms. The nominal
+interval doubles up to 100 seconds, with jitter sampled after capping it.
+The subscription's `retryDelay` fields and revisioned synchronous `backoff`
+hook tune the delay. Five broker deliveries are eligible by default. In the
+single-node qualification, five consecutive handler failures took 20.170 seconds
+from the first failure to confirmed parking and acknowledgement on delivery six.
+The five sampled delays total 15.5 to 31 seconds before broker and handler time.
+The same qualification with Redis's default native reclaim schedule took
+153.956 seconds.
+
+The registered durable allows 1,000 outstanding acknowledgements. A delayed
+negative acknowledgement occupies one of those positions until redelivery and
+settlement. With 999 outstanding, a fresh record was processed within a second.
+At 1,000 with unread work, the adapter checks the durable after an empty pull,
+reports `consumerStalled` with reason `max_ack_pending` and exposes the
+subscription as `stalled`. Delivery resumes when the durable can make progress.
 
 On retry exhaustion the worker parks through the delivery's original connection.
 The adapter checks that the consumer still owns that connection before sending
@@ -311,8 +331,18 @@ rebinding before its pending activation completes.
 
 `idleHeartbeat` sets that interval in milliseconds, defaulting to 15,000, so an outage
 is first reported after 30 seconds by default. It accepts whole milliseconds from 500
-through 30,000. Pull requests expire after twice the heartbeat interval.
+through 30,000. Each native pull expires after at most twice that interval.
+The adapter also caps its expiry at half the time remaining after the handler
+deadline, settlement deadline and five-second scheduling margin. The native
+heartbeat is half the resolved expiry. The lease must leave over one second for
+the capped pull so the SDK can submit its minimum one-second request.
 Smaller intervals shorten detection time and increase heartbeat and pull traffic.
+Two missed native heartbeats end the finite pull and mark the subscription
+stalled. Before requesting another batch, the adapter rechecks the registered
+stream and durable on the authenticated socket. A timed-out inspection retries
+at the resolved heartbeat interval. A confirmed missing or incompatible
+registration ends the subscription. The old pull keeps its unfilled positions
+until its native expiry or confirmed retirement.
 
 A publish during a known disconnect is refused before entering the native
 client queue. A publish already in flight can reach the stream before or after
@@ -331,20 +361,30 @@ an undeclared or missing partition cannot provision it.
 
 ## Performance
 
-The adapter dispatches up to `concurrency` deliveries at a time (default 10; 1 means
-serial delivery). Unlike the Redis adapter, where `readCount` is the `XREADGROUP` batch
-size and dispatch is batch-gated on the slowest handler, this is a sliding pool: a new
-pull starts as soon as any in-flight delivery finishes. The JetStream pull buffer that
-backs it (`max_messages` = `max(concurrency, 2)`) is derived, not caller-set — two is the
-smallest buffer the client can make progress on, so `concurrency: 1` still asks for a
-buffer of 2. That second buffered message's server-side `ackWait` clock runs while the
-first is handled, so a handler whose duration approaches `ackWait` risks its redelivery.
+Each logical subscription shares four execution slots per replica by default.
+A finite JetStream pull reserves its requested slots before submission and
+uses a fresh inbox on the verified socket. With one slot, a held handler
+leaves subsequent records at the broker. Changing the worker or socket
+preserves the charge until the callback returns. The registered
+`execution.slots` setting accepts 1 through 16. A broker `concurrency`
+setting must agree with an explicit member setting. When every slot holds
+a handler that ignored cancellation, subscription health reports `stalled` and
+the probe reports `execution_slots`. A replacement observes the same stall until
+a held handler returns.
 
 The adapter defaults the connection to `noAsyncTraces: true` (overridable via your
 connection options) to skip the client's per-request stack capture. Confirmed publishes
 keep their JetStream PubAck. Concurrent submissions share a socket write callback when the socket retains
 bytes. Timed-out requests can share a subsequent protocol PING. Confirmed settlement adds a broker
 round trip.
+
+Run `bun run nx run @joaofnds/flume-nats:qualify:drain-heap` to measure
+retained heap with a hung callback. Two fresh Node processes drive the built
+drain and its two-slot delivery admission through an in-memory finite pull
+source. After 50,000 warmup deliveries, one callback stays open in the held
+run and completes in the control. Each process confirms 250,000 further
+sequences in order and requires post-GC heap growth below 1 MiB. The
+confirmation is generated by the in-memory source. The gate needs no server.
 
 ## Capabilities
 

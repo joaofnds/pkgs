@@ -83,7 +83,7 @@ export class NatsTopologyProfile {
 		this.ackWaitMs = quantity(
 			"nats.topology.ackWaitMs",
 			ackWaitMs,
-			this.replicas === 3 ? 15000 : 1,
+			15000,
 			120000,
 		);
 		Object.freeze(this);

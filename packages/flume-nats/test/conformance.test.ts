@@ -1,11 +1,14 @@
-import { afterAll, expect, it } from "bun:test";
-import { Topic, TopologyManifest } from "@joaofnds/flume";
+import { afterAll, expect, it, setDefaultTimeout } from "bun:test";
+import { DeliveryAdmission, Topic, TopologyManifest } from "@joaofnds/flume";
 import { brokerContractTests, uniqueTopic } from "@joaofnds/flume-tck";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 import { addressFor, NatsStreamsBroker } from "../src";
 import { NATS_URL, NatsHarness } from "./support/nats-harness";
 import { RegisteredFixture } from "./support/registered-topology";
+
+const leaseMs = 18000;
+setDefaultTimeout(45000);
 
 const runtime = {
 	servers: NATS_URL,
@@ -34,7 +37,9 @@ brokerContractTests<NatsStreamsBroker>("NatsStreamsBroker", {
 	async provisionTopology(manifest) {
 		const admin = await NatsHarness.start("tck-admin");
 		admins.push(admin);
-		const fixture = new RegisteredFixture(admin.jsm, manifest);
+		const fixture = new RegisteredFixture(admin.jsm, manifest, {
+			ackWaitMs: leaseMs,
+		});
 		await fixture.routes();
 		fixtures.set(manifest, fixture);
 	},
@@ -69,6 +74,9 @@ brokerContractTests<NatsStreamsBroker>("NatsStreamsBroker", {
 				members.some((m) => m.parking.key() === grant.member),
 			),
 			nats: runtime,
+			admission: new DeliveryAdmission(),
+			idleHeartbeat: 500,
+			transport: { settlement: { timeoutMs: 200 } },
 			instanceId,
 			concurrency: 1,
 		});
@@ -76,7 +84,8 @@ brokerContractTests<NatsStreamsBroker>("NatsStreamsBroker", {
 		return broker;
 	},
 	closeBroker: (broker) => broker.close(),
-	quietWindowMs: 3000,
+	deliveryTimeoutMs: leaseMs + 3000,
+	quietWindowMs: leaseMs + 500,
 });
 
 it("refuses topology mutation on the same credential used by every conformance runtime", async () => {

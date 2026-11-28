@@ -1,35 +1,29 @@
-import { ConsumeMessages } from "@nats-io/jetstream";
+import { InvalidFlumeConfigurationError } from "@joaofnds/flume";
+import { FetchMessages } from "@nats-io/jetstream";
 
-export const EXPIRES_MS = 30_000;
 export const IDLE_HEARTBEAT_MS = 15_000;
 
-export function consumeOptionsFor({
-	concurrency,
-	idleHeartbeat,
-}: {
-	readonly concurrency: number;
-	readonly idleHeartbeat: number;
-}): ConsumeMessages {
-	const max_messages = Math.max(concurrency, 2);
-	const threshold_messages = Math.min(
-		Math.round(0.75 * max_messages),
-		max_messages - 1,
-	);
+export const minimumFetchExpiresMs = 1000;
 
-	if (
-		max_messages < 2 ||
-		threshold_messages < 1 ||
-		threshold_messages >= max_messages
-	) {
-		throw new Error(
-			`consume options invariant violated: max_messages=${max_messages}, threshold_messages=${threshold_messages}`,
+export function pullHeartbeatMs(expires: number): number {
+	return Math.floor(expires / 2);
+}
+
+export function fetchOptionsFor(
+	count: number,
+	heartbeat: number,
+	maxWaitMs: number,
+) {
+	const expires = Math.min(2 * heartbeat, maxWaitMs);
+	if (expires < minimumFetchExpiresMs)
+		throw new InvalidFlumeConfigurationError(
+			"nats.pull.expires",
+			"at least 1000 ms within the lease after execution, settlement and scheduling",
 		);
-	}
-
 	return {
-		max_messages,
-		threshold_messages,
-		expires: 2 * idleHeartbeat,
-		idle_heartbeat: idleHeartbeat,
-	};
+		max_messages: count,
+		expires,
+		idle_heartbeat: pullHeartbeatMs(expires),
+		bind: true,
+	} satisfies FetchMessages;
 }

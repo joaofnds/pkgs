@@ -15,9 +15,8 @@ import { BrokerProbe, NatsStreamsBroker } from "../src/index";
 import { competingAddress } from "../src/test-support/addresses";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
+import { NATS_URL } from "./support/endpoint";
 import { RegisteredFixture } from "./support/registered-topology";
-
-const NATS_URL = "nats://localhost:4223";
 
 function subscription(topic: string, name: string): Subscription {
 	return new Subscription({
@@ -55,7 +54,7 @@ describe("BrokerProbe wiring", () => {
 		const broker = new NatsStreamsBroker(
 			{
 				nats: { servers: NATS_URL },
-				ackWait: 2000,
+				ackWait: 30000,
 				topology:
 					sub &&
 					(await RegisteredFixture.provision(jsm, { subscriptions: [sub] })),
@@ -99,9 +98,15 @@ describe("BrokerProbe wiring", () => {
 		await waitFor(() => probe.deliveryFailures.length > 0);
 
 		const observation = probe.deliveryFailures[0];
+		const { subject, durable } = competingAddress(sub);
 		expect(observation).toEqual({
 			name: "ThrownValue",
 			message: "Non-Error object thrown",
+			subject,
+			durable,
+			stage: "delivery",
+			position: "1",
+			dispatchEntered: true,
 		});
 		expect(Object.isFrozen(observation)).toBe(true);
 		const info = await jsm.consumers.info(

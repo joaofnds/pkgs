@@ -1,66 +1,328 @@
-import { DeliveredMessage } from "@joaofnds/flume";
-import { JsMsg } from "@nats-io/jetstream";
-import { GuardedBrokerProbe } from "./guarded-broker-probe";
-import { ConsumerAddress } from "./nats-address";
-import { NatsDeliveredMessage, SettlementFor } from "./nats-delivered-message";
+import { Socket } from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
+import {
+	DeliveryAdmissionError,
+	DeliveryBatch,
+	DeliveryBinding,
+	DeliveryExecution,
+	guardDeliveryExecution,
+	PublishAdmissionError,
+} from "@joaofnds/flume";
+import {
+	Consumer,
+	ConsumerMessages,
+	ConsumerNotification,
+	JetStreamError,
+	JsMsg,
+} from "@nats-io/jetstream";
+import { QueuedIteratorImpl } from "@nats-io/nats-core/internal";
+import { BrokerNotConnectedError } from "./broker-not-connected-error";
+import { DeliveryFailurePoint } from "./broker-probe";
+import { ConnectionEvents } from "./connection-lifecycle";
+import {
+	fetchOptionsFor,
+	minimumFetchExpiresMs,
+	pullHeartbeatMs,
+} from "./consume-options";
+import { natsConnectionFailure } from "./nats-failure-reason";
+import { PullReplyInbox } from "./pull-reply-inbox";
 
-export class ConsumerDrain {
-	constructor(
-		private readonly probe: GuardedBrokerProbe,
-		private readonly concurrency: number,
-		private readonly settlementFor: SettlementFor,
-	) {}
+export type Dispatch = (
+	msg: JsMsg,
+	execution: DeliveryExecution,
+	onDispatch: () => void,
+) => Promise<void>;
 
-	async drain(
-		source: AsyncIterable<JsMsg>,
-		address: Omit<ConsumerAddress, "stream">,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-		ending: AbortSignal,
-	): Promise<void> {
-		let active = 0;
-		let wake: (() => void) | undefined;
-		const release = () => wake?.();
-		ending.addEventListener("abort", release, { once: true });
+export interface NatsMessageSource {
+	readonly stalled: boolean;
+	dispatch(deliver: Dispatch): Promise<void>;
+	stop(): void;
+	status(): AsyncIterable<ConsumerNotification>;
+}
+
+interface ConsumerDrainOptions {
+	readonly binding: DeliveryBinding;
+	readonly slots: number;
+	readonly idleHeartbeat: number;
+	readonly inbox: PullReplyInbox;
+	readonly durable: Consumer;
+	readonly connection: ConnectionEvents;
+	readonly verifiedSocket: (force?: boolean) => Promise<Socket>;
+	readonly report: (error: unknown, point: DeliveryFailurePoint) => void;
+	readonly atPendingLimit: (epoch: AbortSignal) => Promise<boolean>;
+	readonly reportStall: (reason: "execution_slots" | "max_ack_pending") => void;
+}
+
+const pullFailure = { stage: "pull", dispatchEntered: false } as const;
+
+export class ConsumerDrain implements NatsMessageSource {
+	private readonly notices = new QueuedIteratorImpl<ConsumerNotification>();
+	private readonly options: ReturnType<typeof fetchOptionsFor>;
+	private readonly unsubscribe: () => void;
+	private failure?: unknown;
+	private checking = false;
+	private inspectingPending = false;
+	private pendingLimit = false;
+	private deliverySequence = 0;
+	private readonly stopWatchingStalls: () => void;
+	private readonly stopped = new AbortController();
+	private ready = Promise.withResolvers<void>();
+	private current?: ConsumerMessages;
+	private disconnected = false;
+	private receiving = new AbortController();
+	constructor(private readonly config: ConsumerDrainOptions) {
+		const { slots, idleHeartbeat, binding, connection } = config;
+		this.options = fetchOptionsFor(slots, idleHeartbeat, binding.maxPullWaitMs);
+		this.disconnected = !connection.connected;
+		this.stopWatchingStalls = binding.observeStall((stalled) => {
+			if (stalled) this.config.reportStall("execution_slots");
+		});
+		this.unsubscribe = connection.subscribe({
+			disconnected: () => {
+				this.disconnected = true;
+				this.receiving.abort(new BrokerNotConnectedError());
+				this.current?.stop();
+			},
+			reconnected: () => {
+				this.disconnected = false;
+				this.receiving = new AbortController();
+				this.ready.resolve();
+				this.ready = Promise.withResolvers<void>();
+			},
+		});
+	}
+
+	get stalled(): boolean {
+		return this.config.binding.stalled || this.pendingLimit;
+	}
+
+	status() {
+		return this.notices;
+	}
+
+	async dispatch(deliver: Dispatch): Promise<void> {
+		let recheck = false;
 		try {
-			for await (const msg of source) {
-				// The SDK queues its final stop behind buffered messages. Keep
-				// advancing the iterator after cancellation to release that stop.
-				if (ending.aborted) continue;
-
-				active += 1;
-				void this.handle(msg, address, deliver, ending).finally(() => {
-					active -= 1;
-					release();
-				});
-				if (active === this.concurrency && !ending.aborted) {
-					await new Promise<void>((resolve) => {
-						wake = resolve;
-					});
-					wake = undefined;
+			while (!this.stopped.signal.aborted) {
+				if (this.disconnected) await this.ready.promise;
+				if (this.stopped.signal.aborted) break;
+				if (recheck) {
+					try {
+						await this.config.verifiedSocket(true);
+						recheck = false;
+					} catch (error) {
+						if (this.stopped.signal.aborted || this.disconnected) continue;
+						if (!retryableInspection(error)) throw error;
+						// Only one authenticated inspection per binding can run at a
+						// time. A healthy reply is required before another native pull.
+						await delay(this.options.idle_heartbeat, undefined, {
+							signal: this.stopped.signal,
+						}).catch((error) => {
+							if (!this.stopped.signal.aborted) throw error;
+						});
+						continue;
+					}
+				}
+				if (this.stopped.signal.aborted) break;
+				const batch = await this.reserve();
+				try {
+					await this.pull(batch, deliver);
+				} catch (error) {
+					if (this.stopped.signal.aborted || this.disconnected) continue;
+					// Pinned jetstream 3.4 terminates each non-ordered finite fetch
+					// with this error after emitting its missed-heartbeat notification.
+					if (
+						error instanceof JetStreamError &&
+						error.message === "heartbeats missed"
+					) {
+						recheck = true;
+						continue;
+					}
+					if (
+						error instanceof DeliveryAdmissionError &&
+						error.reason === "lease"
+					)
+						this.config.report(error, pullFailure);
+					else if (!(error instanceof BrokerNotConnectedError)) throw error;
+					// Let the event loop advance after a missed pull window or a socket
+					// that has disappeared ahead of its asynchronous disconnect event.
+					await new Promise<void>((wake) => setTimeout(wake, 50));
 				}
 			}
 		} finally {
-			ending.removeEventListener("abort", release);
+			this.notices.stop();
 		}
 	}
 
-	private async handle(
-		msg: JsMsg,
-		{ topic, instanceId }: Omit<ConsumerAddress, "stream">,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-		revoked: AbortSignal,
-	): Promise<void> {
+	private async reserve(): Promise<DeliveryBatch> {
+		// At saturation there is no outstanding pull to report a deleted
+		// durable. Continue read-only inspection while the application holds it.
+		const watchdog = setInterval(() => this.inspect(), this.options.expires);
 		try {
-			await deliver(
-				new NatsDeliveredMessage(
-					msg,
-					topic,
-					instanceId,
-					this.settlementFor(msg, revoked),
-				),
-			);
-		} catch (error) {
-			this.probe.deliveryFailed(error);
+			return await this.config.binding.reserve(this.config.slots);
+		} catch (cause) {
+			throw this.failure ?? cause;
+		} finally {
+			clearInterval(watchdog);
 		}
 	}
+
+	private inspect(): void {
+		if (this.disconnected || this.checking) return;
+		this.checking = true;
+		void this.config
+			.verifiedSocket(true)
+			.catch((cause) => {
+				// A healthy handler can hold the last control credit while waiting
+				// for its native ACK reply. Retry read-only inspection on the next tick.
+				if (retryableInspection(cause)) return;
+				if (
+					!this.stopped.signal.aborted &&
+					!this.disconnected &&
+					!(cause instanceof BrokerNotConnectedError)
+				) {
+					this.failure = cause;
+					this.stop();
+				}
+			})
+			.finally(() => {
+				this.checking = false;
+			});
+	}
+
+	private async pull(batch: DeliveryBatch, deliver: Dispatch): Promise<void> {
+		let retire = () => batch.release();
+		try {
+			if (this.stopped.signal.aborted || this.disconnected) return;
+			const socket = await this.config.verifiedSocket();
+			const epoch = this.receiving.signal;
+			const current = () => this.config.inbox.isCurrent(socket);
+			const assertSocket = () => {
+				if (!current()) throw new BrokerNotConnectedError();
+			};
+			const closed = () =>
+				this.stopped.signal.aborted || epoch.aborted || !current();
+			if (closed()) return;
+			const expires = Math.min(
+				this.options.expires,
+				batch.remainingPullWaitMs(),
+			);
+			if (expires < minimumFetchExpiresMs)
+				throw new DeliveryAdmissionError("lease");
+			let expired = false;
+			retire = this.config.inbox.begin(socket, batch, expires, epoch, () => {
+				expired = true;
+				this.current?.stop();
+			});
+			const source = await this.config.durable.fetch({
+				...this.options,
+				max_messages: batch.count,
+				expires,
+				idle_heartbeat: pullHeartbeatMs(expires),
+			});
+			this.current = source;
+			const forward = this.forward(source);
+			const before = this.deliverySequence;
+			if (closed()) source.stop();
+			try {
+				for await (const msg of source) {
+					if (closed()) continue;
+					this.deliverySequence++;
+					this.pendingLimit = false;
+					let dispatchEntered = false;
+					void batch
+						.run(
+							(execution) =>
+								deliver(
+									msg,
+									guardDeliveryExecution(execution, assertSocket),
+									() => {
+										dispatchEntered = true;
+									},
+								),
+							epoch,
+						)
+						.catch((error) =>
+							this.config.report(
+								error,
+								deliveryFailurePoint(msg, dispatchEntered),
+							),
+						);
+				}
+			} finally {
+				source.stop();
+				await forward;
+				this.current = undefined;
+			}
+			if (expired) throw new DeliveryAdmissionError("lease");
+			if (before === this.deliverySequence && !closed())
+				this.inspectPending(epoch, before);
+		} finally {
+			retire();
+		}
+	}
+
+	private inspectPending(epoch: AbortSignal, sequence: number) {
+		if (this.inspectingPending) return;
+		this.inspectingPending = true;
+		void this.config
+			.atPendingLimit(epoch)
+			.then((stalled) => {
+				if (
+					epoch.aborted ||
+					this.stopped.signal.aborted ||
+					sequence !== this.deliverySequence
+				)
+					return;
+				if (!this.pendingLimit && stalled)
+					this.config.reportStall("max_ack_pending");
+				this.pendingLimit = stalled;
+			})
+			.catch((error) => {
+				if (!epoch.aborted && !this.stopped.signal.aborted)
+					this.config.report(error, pullFailure);
+			})
+			.finally(() => {
+				this.inspectingPending = false;
+			});
+	}
+
+	private async forward(source: ConsumerMessages) {
+		for await (const event of source.status()) this.notices.push(event);
+	}
+	stop() {
+		if (this.stopped.signal.aborted) return;
+		this.stopped.abort();
+		this.receiving.abort();
+		this.unsubscribe();
+		this.stopWatchingStalls();
+		this.ready.resolve();
+		this.config.binding.close();
+		this.current?.stop();
+		this.notices.stop();
+	}
+}
+
+/** JetStream decodes the ACK reply subject lazily when reading the sequence. */
+export function deliveryFailurePoint(
+	msg: Pick<JsMsg, "seq">,
+	dispatchEntered: boolean,
+): DeliveryFailurePoint {
+	const point = { stage: "delivery", dispatchEntered } as const;
+	try {
+		const seq = msg.seq;
+		if (Number.isSafeInteger(seq) && seq > 0)
+			return { ...point, position: String(seq) };
+	} catch {
+		// An unreadable native position must still produce a scoped failure.
+	}
+	return point;
+}
+
+function retryableInspection(error: unknown) {
+	return (
+		error instanceof BrokerNotConnectedError ||
+		(error instanceof PublishAdmissionError && error.reason === "capacity") ||
+		natsConnectionFailure(error) === "exhausted"
+	);
 }

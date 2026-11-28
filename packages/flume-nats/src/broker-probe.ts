@@ -1,6 +1,10 @@
-import { FailureObservation } from "@joaofnds/flume";
+import { BackoffFallback, FailureObservation } from "@joaofnds/flume";
 
-export type StallReason = "heartbeats_missed" | "connection_lost";
+export type StallReason =
+	| "heartbeats_missed"
+	| "connection_lost"
+	| "execution_slots"
+	| "max_ack_pending";
 
 export type DegradationReason =
 	"no_responders" | "exceeded_limits" | "status_watch_failed";
@@ -26,11 +30,35 @@ export interface ConsumerDegradation {
 	readonly occurrences: number;
 }
 
+export type DeliveryFailurePoint =
+	| {
+			readonly stage: "pull";
+			readonly dispatchEntered: false;
+			readonly position?: never;
+	  }
+	| {
+			readonly stage: "delivery";
+			readonly dispatchEntered: boolean;
+			readonly position?: string;
+	  };
+
+export type DeliveryFailure = DeliveryFailurePoint &
+	FailureObservation & {
+		readonly subject: string;
+		readonly durable: string;
+	};
+
+export interface RetryFallback {
+	readonly owner: string;
+	readonly reason: BackoffFallback;
+}
+
 export interface BrokerProbe {
 	connected(): void;
 	disconnected(): void;
 	reconnected(): void;
-	deliveryFailed(error: FailureObservation): void;
+	retryFallback?(fallback: RetryFallback): void;
+	deliveryFailed(failure: DeliveryFailure): void;
 	consumerStopped(stop: ConsumerStop): void;
 	consumerStalled(stall: ConsumerStall): void;
 	consumerDegraded(degradation: ConsumerDegradation): void;

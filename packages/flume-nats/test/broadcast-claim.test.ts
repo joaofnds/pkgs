@@ -3,6 +3,7 @@ import { ChildProcess, fork } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
 import {
+	DeliveryAdmission,
 	DeliveryMode,
 	RetryPolicy,
 	Subscription,
@@ -180,6 +181,52 @@ it("admits one of two processes with an identical grant, retains the winner acro
 				}
 			}),
 		);
+	}
+});
+
+it("keeps a single-use broadcast grant unspent when local delivery admission is full", async () => {
+	await using owner = await NatsHarness.start("shared", {
+		generation: uniqueTopic(),
+	});
+	const sub = new Subscription({
+		topic: new Topic("copies"),
+		name: "copy",
+		delivery: DeliveryMode.Broadcast,
+		instanceId: "east",
+		handler: { async handle() {} },
+		retry: new RetryPolicy({ maxAttempts: 5 }),
+	});
+	await owner.provision({ subscriptions: [sub] });
+	const [grant] = owner.grants;
+	const admission = new DeliveryAdmission();
+	const limits = {
+		slots: 1,
+		leaseMs: 30000,
+		handlerTimeoutMs: 10000,
+		settlementTimeoutMs: 5000,
+		frameBytes: 65536,
+	};
+	const occupied = Array.from({ length: 256 }, (_, index) =>
+		admission.bind(String(index), limits),
+	);
+	const broker = await owner.startBroker({}, undefined, { admission });
+	try {
+		await expect(broker.consume(sub, async () => {})).rejects.toMatchObject({
+			reason: "capacity",
+		});
+		expect(
+			(await owner.jsm.streams.info(grant.claim.stream)).state.messages,
+		).toBe(0);
+	} finally {
+		for (const binding of occupied) binding.close();
+	}
+	const running = await broker.consume(sub, async () => {});
+	try {
+		expect(
+			(await owner.jsm.streams.info(grant.claim.stream)).state.messages,
+		).toBe(1);
+	} finally {
+		await running.stop();
 	}
 });
 

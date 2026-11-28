@@ -1,7 +1,9 @@
 import {
 	DEFAULT_TOPOLOGY_GENERATION,
+	DeliveryAdmission,
 	InvalidFlumeConfigurationError,
 	ManagedReplacementOptions,
+	TopologyMismatchError,
 	TransportOptions,
 	TransportSettings,
 	validateAddressPart,
@@ -15,6 +17,7 @@ import { NatsBroadcastGrant } from "./nats-broadcast-grant";
 import { NatsTopology } from "./nats-topology";
 
 export interface NatsBrokerOptions {
+	readonly admission?: DeliveryAdmission;
 	readonly topology?: NatsTopology;
 	readonly broadcastGrants?: readonly NatsBroadcastGrant[];
 	readonly nats: NodeConnectionOptions;
@@ -24,9 +27,6 @@ export interface NatsBrokerOptions {
 	// max handler invocations in flight per consumer; 1 = serial.
 	readonly concurrency?: number;
 	// how long the server waits for an ack before redelivering, in milliseconds.
-	// at concurrency 1 a second buffered message's ackWait clock runs while the
-	// first is handled, so a handler duration approaching ackWait risks its
-	// redelivery.
 	readonly ackWait?: number;
 	readonly idleHeartbeat?: number;
 	readonly managedReplacement?: ManagedReplacementOptions;
@@ -35,16 +35,15 @@ export interface NatsBrokerOptions {
 
 export interface ResolvedNatsOptions {
 	readonly nats: NodeConnectionOptions;
+	readonly admission: DeliveryAdmission;
 	readonly generation: string;
 	readonly instanceId?: string;
-	readonly concurrency: number;
+	readonly concurrency?: number;
 	readonly ackWait: number;
 	readonly idleHeartbeat: number;
 	readonly transport: TransportSettings;
 	readonly settlement: TransportSettings["settlement"];
 }
-
-const MAX_ACK_WAIT_MS = Math.floor(Number.MAX_SAFE_INTEGER / 1_000_000);
 
 export function resolveOptions(
 	options: NatsBrokerOptions,
@@ -77,12 +76,15 @@ export function resolveOptions(
 	if (instanceId !== undefined)
 		validateAddressPart(instanceId, "nats.instanceId");
 
-	const concurrency = options.concurrency ?? 10;
-	if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+	const concurrency = options.concurrency;
+	if (
+		concurrency !== undefined &&
+		(!Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 16)
+	) {
 		throw new InvalidConcurrencyError(concurrency);
 	}
 
-	const idleHeartbeat = options.idleHeartbeat ?? IDLE_HEARTBEAT_MS;
+	const { idleHeartbeat = IDLE_HEARTBEAT_MS } = options;
 	if (
 		!Number.isInteger(idleHeartbeat) ||
 		idleHeartbeat < 500 ||
@@ -93,26 +95,28 @@ export function resolveOptions(
 			"an integer from 500 through 30000 ms",
 		);
 	}
-	const ackWait =
-		options.ackWait ?? options.topology?.profile.ackWaitMs ?? 30000;
-	if (options.topology && options.topology.profile.ackWaitMs !== ackWait)
+	const { ackWait = options.topology?.profile.ackWaitMs ?? 30000 } = options;
+	if (!Number.isSafeInteger(ackWait) || ackWait < 15_000 || ackWait > 120_000) {
 		throw new InvalidFlumeConfigurationError(
 			"nats.ackWait",
-			"the registered topology lease",
-		);
-	if (
-		!Number.isSafeInteger(ackWait) ||
-		ackWait < 1 ||
-		ackWait > MAX_ACK_WAIT_MS
-	) {
-		throw new InvalidFlumeConfigurationError(
-			"nats.ackWait",
-			`an integer from 1 through ${MAX_ACK_WAIT_MS} ms`,
+			"an integer from 15000 through 120000 ms",
 		);
 	}
 
+	if (options.topology && options.topology.profile.ackWaitMs !== ackWait)
+		throw new TopologyMismatchError(
+			"nats.ackWait",
+			"the registered topology lease",
+		);
+	const { admission = DeliveryAdmission.shared } = options;
+	if (!(admission instanceof DeliveryAdmission))
+		throw new InvalidFlumeConfigurationError(
+			"nats.admission",
+			"a DeliveryAdmission replica owner",
+		);
 	const transport = new TransportSettings(options.transport, "nats.transport");
 	return {
+		admission,
 		transport,
 		settlement: transport.settlement,
 		nats: nativeReconnect({ noAsyncTraces: true, ...options.nats }),

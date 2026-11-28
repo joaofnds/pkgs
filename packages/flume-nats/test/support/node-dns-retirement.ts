@@ -64,7 +64,7 @@ async function verify() {
 			{ streams: JSON.parse(saved), consumers: [] },
 			{
 				profile: "single-node-test",
-				ackWaitMs: 2000,
+				ackWaitMs: 30000,
 				liveBytes: 1024 ** 2,
 				parkingBytes: 1024 ** 2,
 			},

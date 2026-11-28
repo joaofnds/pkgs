@@ -7,10 +7,12 @@ import { connect } from "@nats-io/transport-node";
 import { closeConnection, socketOf, startDial } from "../../src/nats-dial";
 import { NatsRequests } from "../../src/nats-requests";
 
+import { NATS_URL } from "./endpoint";
+
 async function observe() {
 	const name = `wire_${crypto.randomUUID().replaceAll("-", "")}`;
 	const options = {
-		servers: process.env.FLUME_TEST_NATS_URL ?? "localhost:4223",
+		servers: process.env.FLUME_TEST_NATS_URL ?? NATS_URL,
 		user: "shared",
 		pass: "test",
 		tls: process.env.FLUME_TEST_CA_FILE

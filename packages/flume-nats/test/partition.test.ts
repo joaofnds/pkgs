@@ -40,7 +40,7 @@ it("retries enrollment at its captured tail and reattaches without resetting the
 		profile: "single-node-test",
 		liveBytes: 1_048_576,
 		parkingBytes: 1_048_576,
-		ackWaitMs: 500,
+		ackWaitMs: 30000,
 	} as const;
 	const admin = new NatsTopologyAdmin(harness.jsm, manifest, options);
 	const stream = await admin.createStream(partition.topic, "stream-operation");
@@ -97,17 +97,18 @@ it("retries enrollment at its captured tail and reattaches without resetting the
 	});
 	const broker = await harness.startBroker({}, undefined, {
 		topology,
-		ackWait: 500,
+		ackWait: 30000,
 	});
 	const first = Promise.withResolvers<string>();
 	await broker.consume(sub, async (msg) => {
+		await msg.nack(500);
 		first.resolve(msg.id);
 	});
 	expect(await first.promise).toBe("2");
 	await broker.close();
 	const later = await harness.startBroker({}, undefined, {
 		topology,
-		ackWait: 500,
+		ackWait: 30000,
 	});
 	const redelivered = Promise.withResolvers<[string, number]>();
 	await later.consume(sub, async (msg) => {
@@ -233,7 +234,10 @@ it.each(["transform", "retention", "backoff", "missing"] as const)(
 
 it("rechecks all registered consumers after a reconnect with one reserved control credit", async () => {
 	const generation = uniqueTopic();
-	await using harness = await NatsHarness.start("shared", { generation });
+	await using harness = await NatsHarness.start("shared", {
+		generation,
+		idleHeartbeat: 500,
+	});
 	const topic = new Topic("shared");
 	const subscribers = ["one", "two", "three", "four"].map(
 		(name) =>

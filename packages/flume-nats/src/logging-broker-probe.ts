@@ -1,13 +1,11 @@
-import {
-	ConsoleProbeLogger,
-	FailureObservation,
-	ProbeLogger,
-} from "@joaofnds/flume";
+import { ConsoleProbeLogger, ProbeLogger } from "@joaofnds/flume";
 import {
 	BrokerProbe,
 	ConsumerDegradation,
 	ConsumerStall,
 	ConsumerStop,
+	DeliveryFailure,
+	RetryFallback,
 } from "./broker-probe";
 
 export class LoggingBrokerProbe implements BrokerProbe {
@@ -27,9 +25,18 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		return this.logger.info("flume.broker.reconnected", {});
 	}
 
-	deliveryFailed(error: FailureObservation) {
+	retryFallback({ owner, reason }: RetryFallback) {
+		return this.logger.warn("flume.broker.retry_fallback", { owner, reason });
+	}
+
+	deliveryFailed(failure: DeliveryFailure) {
 		return this.logger.error("flume.broker.delivery_failed", {
-			error: error.message,
+			error: failure.message,
+			subject: failure.subject,
+			durable: failure.durable,
+			stage: failure.stage,
+			dispatchEntered: failure.dispatchEntered,
+			...(failure.position === undefined ? {} : { position: failure.position }),
 		});
 	}
 

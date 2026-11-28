@@ -1,7 +1,17 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { deliveryFailurePoint } from "./consumer-drain";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "./test-support/throwing-broker-probe";
+
+const pullFailure = {
+	name: "Error",
+	message: "deliver boom",
+	subject: "flume.orders",
+	durable: "orders__workers",
+	stage: "pull",
+	dispatchEntered: false,
+} as const;
 
 describe(GuardedBrokerProbe, () => {
 	let delegate: RecordingBrokerProbe;
@@ -18,7 +28,8 @@ describe(GuardedBrokerProbe, () => {
 		probe.connected();
 		probe.disconnected();
 		probe.reconnected();
-		probe.deliveryFailed(new Error("deliver boom"));
+		const internal = { ...pullFailure, privateField: "not for probes" };
+		probe.deliveryFailed(internal);
 		probe.consumerStopped({
 			subject: "flume.orders",
 			durable: "orders__workers",
@@ -40,7 +51,8 @@ describe(GuardedBrokerProbe, () => {
 		expect(delegate.connectedCount).toBe(1);
 		expect(delegate.disconnectedCount).toBe(1);
 		expect(delegate.reconnectedCount).toBe(1);
-		expect(delegate.deliveryFailures).toHaveLength(1);
+		expect(delegate.deliveryFailures).toEqual([pullFailure]);
+		expect(Object.isFrozen(delegate.deliveryFailures[0])).toBe(true);
 		expect(delegate.consumerStoppedCalls).toEqual([
 			{
 				subject: "flume.orders",
@@ -67,13 +79,41 @@ describe(GuardedBrokerProbe, () => {
 		]);
 	});
 
+	it("reports a delivery with an unreadable native sequence without exposing its getter error", () => {
+		const point = deliveryFailurePoint(
+			{
+				get seq(): number {
+					throw new Error("private native reply");
+				},
+			},
+			false,
+		);
+		probe.deliveryFailed({
+			name: "Error",
+			message: "lease",
+			subject: "orders",
+			durable: "workers",
+			...point,
+		});
+		expect(delegate.deliveryFailures).toEqual([
+			{
+				name: "Error",
+				message: "lease",
+				subject: "orders",
+				durable: "workers",
+				stage: "delivery",
+				dispatchEntered: false,
+			},
+		]);
+	});
+
 	it("swallows errors thrown by the delegate", () => {
 		const throwing = new GuardedBrokerProbe(new ThrowingBrokerProbe());
 
 		expect(() => throwing.connected()).not.toThrow();
 		expect(() => throwing.disconnected()).not.toThrow();
 		expect(() => throwing.reconnected()).not.toThrow();
-		expect(() => throwing.deliveryFailed(new Error("x"))).not.toThrow();
+		expect(() => throwing.deliveryFailed(pullFailure)).not.toThrow();
 		expect(() =>
 			throwing.consumerStopped({
 				subject: "flume.orders",

@@ -18,9 +18,10 @@ import {
 } from "../../src/index";
 import { ConsumerAddress } from "../../src/nats-address";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
+import { NATS_URL } from "./endpoint";
 import { FixtureRegistration, RegisteredFixture } from "./registered-topology";
 
-export const NATS_URL = "nats://localhost:4223";
+export { NATS_URL };
 export const RECOVERY_IDLE_HEARTBEAT_MS = 500;
 
 export class NatsHarness implements AsyncDisposable {
@@ -95,6 +96,7 @@ export class NatsHarness implements AsyncDisposable {
 			| "generation"
 			| "instanceId"
 			| "concurrency"
+			| "admission"
 			| "transport"
 			| "managedReplacement"
 		> = {},
@@ -103,7 +105,7 @@ export class NatsHarness implements AsyncDisposable {
 			{
 				topology: this.registered,
 				broadcastGrants: this.grants,
-				ackWait: this.registered?.profile.ackWaitMs ?? 2000,
+				ackWait: this.registered?.profile.ackWaitMs ?? 30000,
 				...this.brokerOptions,
 				...options,
 				nats: { ...this.nats, ...nats },
@@ -120,6 +122,20 @@ export class NatsHarness implements AsyncDisposable {
 		const proxy = await FaultProxy.start(this.serverUrl, onDial);
 		this.proxies.push(proxy);
 		return proxy;
+	}
+
+	async observeInbox(subject: string) {
+		const messages = this.connection.subscribe(subject);
+		await this.connection.flush();
+		return messages;
+	}
+
+	async observeAcks({ stream, durable }: ConsumerAddress) {
+		const replies = this.connection.subscribe(
+			`$JS.ACK.${stream.name}.${durable}.>`,
+		);
+		await this.connection.flush();
+		return replies;
 	}
 
 	async observePull({

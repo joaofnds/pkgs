@@ -3,10 +3,11 @@ import { ConsumerLifetime, DeliveredMessage, Topic } from "@joaofnds/flume";
 import { JetStreamApiError, JsMsg } from "@nats-io/jetstream";
 import { JetStreamStatusError } from "@nats-io/jetstream/internal";
 import { PermissionViolationError } from "@nats-io/nats-core";
+import { NatsMessageSource } from "./consumer-drain";
 import { ConsumerEndedError } from "./consumer-ended-error";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { addressFor } from "./nats-address";
-import { NatsConsumer, NatsMessageSource } from "./nats-consumer";
+import { NatsConsumer } from "./nats-consumer";
 import { NatsReplacement } from "./nats-replacement";
 import { resolveOptions } from "./options";
 import { FakeConnectionEvents } from "./test-support/fake-connection-events";
@@ -34,12 +35,12 @@ describe(NatsConsumer, () => {
 	function bind(
 		open: () => Promise<NatsMessageSource> = async () => source,
 		deliver: (msg: DeliveredMessage) => Promise<void> = async () => {},
-		revoked = new AbortController().signal,
 		verification = { async recheck() {}, verified: () => true },
 	) {
 		return new NatsConsumer(
 			{
 				address,
+				generation: "test",
 				open,
 				deliver,
 				connection,
@@ -49,19 +50,17 @@ describe(NatsConsumer, () => {
 					ack: () => msg.ackAck(),
 					nack: async () => msg.nak(),
 				}),
-				revoked,
 				...verification,
 				release: () => {},
 			},
 			new GuardedBrokerProbe(probe),
-			{ concurrency: 1, idleHeartbeat: 1000 },
+			{ idleHeartbeat: 1000 },
 		);
 	}
 
 	it("admits a verified delivery only while its receiving inbox remains active", async () => {
 		const entered = Promise.withResolvers<void>();
 		const resume = Promise.withResolvers<void>();
-		const revoked = new AbortController();
 		let verified = false;
 		const delivered: string[] = [];
 		const handle = bind(
@@ -69,7 +68,6 @@ describe(NatsConsumer, () => {
 			async (msg) => {
 				delivered.push(msg.id);
 			},
-			revoked.signal,
 			{
 				verified: () => verified,
 				async recheck() {
@@ -87,7 +85,7 @@ describe(NatsConsumer, () => {
 				info: { deliveryCount: 1 },
 			} as JsMsg);
 			await entered.promise;
-			revoked.abort();
+			void handle.stop();
 			resume.resolve();
 			await new Promise<void>((done) => setImmediate(done));
 
@@ -213,8 +211,9 @@ describe(NatsConsumer, () => {
 		);
 		const failure = new Error("stop failed");
 		const failing = bind(async () => ({
+			stalled: false,
 			status: () => source.status(),
-			[Symbol.asyncIterator]: () => source[Symbol.asyncIterator](),
+			dispatch: (deliver) => source.dispatch(deliver),
 			stop: () => {
 				source.stop();
 				throw failure;
@@ -262,17 +261,21 @@ describe(NatsConsumer, () => {
 		const cause = new JetStreamStatusError("bad request", 400);
 		const entered = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
-		const revoked = new AbortController();
 		const handle = bind(
 			async () => ({
+				stalled: false,
 				status: () => source.status(),
 				stop: () => source.stop(),
-				async *[Symbol.asyncIterator]() {
-					yield {
-						seq: 1,
-						data: Uint8Array.of(1),
-						info: { deliveryCount: 1 },
-					} as JsMsg;
+				async dispatch(deliver) {
+					void deliver(
+						{
+							seq: 1,
+							data: Uint8Array.of(1),
+							info: { deliveryCount: 1 },
+						} as JsMsg,
+						source.execution,
+						() => {},
+					);
 					throw cause;
 				},
 			}),
@@ -280,13 +283,10 @@ describe(NatsConsumer, () => {
 				entered.resolve();
 				return release.promise;
 			},
-			revoked.signal,
 		);
 		try {
 			await handle.activate();
 			await entered.promise;
-
-			revoked.abort();
 
 			expect(await handle.lifetime.terminal).toEqual({
 				status: "terminal",

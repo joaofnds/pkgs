@@ -1,3 +1,4 @@
+import { PublishAdmissionError } from "@joaofnds/flume";
 import {
 	JetStreamClient,
 	JetStreamManager,
@@ -7,23 +8,72 @@ import {
 import { NatsConnection, NatsConnectionImpl } from "@nats-io/transport-node";
 import { BrokerProbe } from "./broker-probe";
 import { ConnectionLifecycle } from "./connection-lifecycle";
+import { Inspector } from "./nats-declaration";
 import { closeConnection } from "./nats-dial";
 import { NatsRequests } from "./nats-requests";
 import { ResolvedNatsOptions } from "./options";
 
 export class NatsSession {
-	private checking = Promise.resolve();
+	private checking = false;
+	private readonly waiting = new Set<() => void>();
 
-	// A recovered socket can have more registered durables than control credits.
-	// Each handle has at most one pending verification for this socket.
-	reinspect<T>(check: () => Promise<T>): Promise<T> {
-		const result = this.checking.then(check);
-		this.checking = result.then(
-			() => {},
-			() => {},
-		);
-		return result;
+	// Each of at most 256 bindings can inspect its registration and pending count.
+	// Retain the active turn until its native operation finishes, even when its
+	// caller stops. Waiting turns can be removed immediately.
+	async reinspect<T>(signal: AbortSignal, check: () => Promise<T>): Promise<T> {
+		signal.throwIfAborted();
+		if (this.waiting.size >= 512) throw new PublishAdmissionError("capacity");
+		return new Promise((resolve, reject) => {
+			const cancel = () => {
+				this.waiting.delete(start);
+				reject(signal.reason);
+			};
+			const start = () => {
+				this.checking = true;
+				void (async () => {
+					try {
+						signal.throwIfAborted();
+						resolve(await check());
+					} catch (error) {
+						reject(error);
+					} finally {
+						signal.removeEventListener("abort", cancel);
+						this.checking = false;
+						this.startNext();
+					}
+				})();
+			};
+			signal.addEventListener("abort", cancel, { once: true });
+			this.waiting.add(start);
+			this.startNext();
+		});
 	}
+
+	private startNext() {
+		if (this.checking) return;
+		const first = this.waiting.values().next();
+		if (first.done) return;
+		this.waiting.delete(first.value);
+		first.value();
+	}
+
+	inspector(assertCurrent: () => void): Inspector {
+		return {
+			streams: {
+				info: (...args) => {
+					assertCurrent();
+					return this.jsm.streams.info(...args);
+				},
+			},
+			consumers: {
+				info: (...args) => {
+					assertCurrent();
+					return this.jsm.consumers.info(...args);
+				},
+			},
+		};
+	}
+
 	private constructor(
 		readonly nc: NatsConnectionImpl,
 		readonly requests: NatsRequests,
