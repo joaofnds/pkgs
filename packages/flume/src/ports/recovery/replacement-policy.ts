@@ -1,6 +1,7 @@
 import { InvalidFlumeConfigurationError } from "../../domain/invalid-flume-configuration-error";
 import { observeFailure } from "../observe-failure";
 import { observeSafely } from "../observe-safely";
+import { optionBag } from "../option-bag";
 import { FailureObservation } from "../probe";
 import { RecoveryTime } from "./recovery-time";
 
@@ -50,7 +51,7 @@ export class ReplacementPolicy {
 
 	constructor(
 		limits: ReplacementLimits,
-		options: ManagedReplacementOptions,
+		input: ManagedReplacementOptions,
 		private readonly time: RecoveryTime,
 	) {
 		for (const [name, limit] of Object.entries({
@@ -64,11 +65,18 @@ export class ReplacementPolicy {
 					"a positive integer capacity",
 				);
 		}
-		if (!options || typeof options !== "object" || Array.isArray(options))
-			throw new InvalidFlumeConfigurationError(
-				limits.optionPath,
-				"an options object",
-			);
+		const options = optionBag(input, limits.optionPath, [
+			"initialMs",
+			"maximumMs",
+			"multiplier",
+			"jitterLowerFraction",
+			"attemptTimeoutMs",
+			"episodeTimeoutMs",
+			"startsPerMinute",
+			"concurrency",
+			"backoff",
+			"onBackoffFallback",
+		] satisfies (keyof ManagedReplacementOptions)[]);
 		const field = (name: keyof ManagedReplacementOptions) =>
 			`${limits.optionPath}.${name}`;
 		const bounded = (
@@ -160,18 +168,16 @@ export class ReplacementPolicy {
 			"concurrent starts",
 		);
 		this.queueLimit = limits.owners;
-		this.backoff = options.backoff;
-		this.onFallback = options.onBackoffFallback;
-		for (const [name, value] of [
-			["backoff", this.backoff],
-			["onBackoffFallback", this.onFallback],
-		] as const) {
-			if (value !== undefined && typeof value !== "function")
+		for (const name of ["backoff", "onBackoffFallback"] as const) {
+			if (options[name] !== undefined && typeof options[name] !== "function")
 				throw new InvalidFlumeConfigurationError(
 					field(name),
 					"a synchronous function",
 				);
 		}
+		this.backoff = options.backoff as ManagedReplacementOptions["backoff"];
+		this.onFallback =
+			options.onBackoffFallback as ManagedReplacementOptions["onBackoffFallback"];
 	}
 
 	delay(owner: string, attempt: number, cause?: unknown): number {

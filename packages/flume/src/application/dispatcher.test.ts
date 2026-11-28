@@ -12,6 +12,8 @@ import {
 	type Probe,
 	PublishAdmissionError,
 	type Publisher,
+	type PublishReservation,
+	PublishWindow,
 	Topic,
 } from "../index";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
@@ -75,7 +77,11 @@ describe(Dispatcher, () => {
 			billing.dispatch(topic, new JsonRecord([["userId", "123"]]), {
 				id: "request:42",
 			}),
-		).rejects.toBe(lostResponse);
+		).rejects.toMatchObject({
+			outcome: "unknown",
+			eventId: { producer: "billing", value: "request:42" },
+			cause: lostResponse,
+		});
 		await billing.dispatch(topic, new JsonRecord([["userId", "123"]]), {
 			id: "request:42",
 		});
@@ -90,6 +96,84 @@ describe(Dispatcher, () => {
 		expect(first.id.value).toBe("request:42");
 		expect(first.id.key()).toBe(retry.id.key());
 		expect(first.id.key()).not.toBe(other.id.key());
+	});
+
+	it.each([null, false, { timeoutMs: 100 }])(
+		"rejects unsupported facade admission %p with and without a broker window",
+		(admission) => {
+			for (const publishWindow of [undefined, new PublishWindow()]) {
+				expect(
+					() =>
+						new Dispatcher(
+							{ publishWindow, publish: async () => {} },
+							codec,
+							clock,
+							probe,
+							{
+								producer: "billing",
+								admission: admission as never,
+							},
+						),
+				).toThrow(InvalidFlumeConfigurationError);
+			}
+		},
+	);
+
+	it("can send a small event through the minimum shared byte window", async () => {
+		const publishWindow = new PublishWindow({ maxBytes: MAX_LIVE_FRAME_BYTES });
+		const frames: Bytes[] = [];
+		const publisher: Publisher = {
+			publishWindow,
+			async publish(_topic, body, staged) {
+				const request = publishWindow.transport(
+					2 * (body.byteLength + 160),
+					staged,
+				);
+				frames.push(Uint8Array.from(body));
+				request.release();
+			},
+		};
+		const producer = new Dispatcher(publisher, codec, clock, probe, {
+			producer: "billing",
+		});
+
+		await producer.dispatch(topic, "ok");
+
+		expect(frames).toHaveLength(1);
+		expect(publishWindow.snapshot()).toEqual({ count: 0, bytes: 0 });
+	});
+
+	it("keeps one shared publish charged after an unknown outcome until the transport releases it", async () => {
+		const window = new PublishWindow({ maxCount: 1 });
+		const sent = new Error("reply lost");
+		const copies: PublishReservation[] = [];
+		const publisher: Publisher = {
+			publishWindow: window,
+			async publish(_topic, body, staged) {
+				copies.push(window.transport(body.byteLength, staged));
+				throw sent;
+			},
+		};
+		const first = new Dispatcher(publisher, codec, clock, probe, {
+			producer: "billing",
+			createEventId: () => "generated",
+		});
+		const second = new Dispatcher(publisher, codec, clock, probe, {
+			producer: "receipts",
+		});
+
+		await expect(first.dispatch(topic, "order")).rejects.toMatchObject({
+			outcome: "unknown",
+			eventId: { producer: "billing", value: "generated" },
+			cause: sent,
+		});
+		await expect(second.dispatch(topic, "receipt")).rejects.toBeInstanceOf(
+			PublishAdmissionError,
+		);
+		expect(copies).toHaveLength(1);
+
+		copies[0].release();
+		expect(window.snapshot()).toEqual({ count: 0, bytes: 0 });
 	});
 
 	it.each([
@@ -194,7 +278,7 @@ describe(Dispatcher, () => {
 
 		await expect(
 			failing.dispatch(topic, new JsonRecord([["userId", "123"]])),
-		).rejects.toBe(boom);
+		).rejects.toMatchObject({ outcome: "unknown", cause: boom });
 
 		expect(probe.dispatchFailedCalls).toEqual([
 			{
@@ -217,7 +301,7 @@ describe(Dispatcher, () => {
 
 		await expect(
 			failing.dispatch(topic, new JsonRecord([["userId", "123"]])),
-		).rejects.toBe(boom);
+		).rejects.toMatchObject({ outcome: "unknown", cause: boom });
 	});
 
 	it("resolves after a successful publish even when the probe throws", async () => {

@@ -6,7 +6,6 @@ export * from "./application/envelope-error";
 export * from "./application/flume";
 export * from "./application/guarded-probe";
 export * from "./application/invalid-envelope-error";
-export * from "./application/publish-admission-error";
 export * from "./application/truncated-envelope-error";
 export * from "./application/unsupported-envelope-version-error";
 export * from "./application/worker";
@@ -53,7 +52,30 @@ export * from "./ports/observe-failure";
 export * from "./ports/observe-safely";
 export * from "./ports/probe";
 export * from "./ports/processing-timing";
+export * from "./ports/publish-admission-error";
+export * from "./ports/publish-outcome-error";
+export * from "./ports/publish-window";
 export * from "./ports/publisher";
+export {
+	ManagedReplacement,
+	type ReplacementActions,
+} from "./ports/recovery/managed-replacement";
+export {
+	ReplacementError,
+	type ReplacementFailure,
+} from "./ports/recovery/replacement-error";
+export type {
+	BackoffFallback,
+	ManagedReplacementOptions,
+	ReplacementBackoffContext,
+	ReplacementLimits,
+} from "./ports/recovery/replacement-policy";
+export * from "./ports/settlement-unconfirmed-error";
+export {
+	type EffectiveTransportSettings,
+	type TransportOptions,
+	TransportSettings,
+} from "./ports/transport-settings";
 export * from "./probe/console-probe-logger";
 export * from "./probe/logging-probe";
 export * from "./probe/probe-logger";

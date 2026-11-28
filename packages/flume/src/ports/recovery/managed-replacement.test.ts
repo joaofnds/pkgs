@@ -43,6 +43,35 @@ function outcome(
 }
 
 describe("ManagedReplacement", () => {
+	test.each([
+		[{ episodeTimoutMs: 1000 }, "connection.episodeTimoutMs"],
+		[new Date(0), "connection"],
+		[
+			{
+				get backoff() {
+					throw new Error("private value");
+				},
+			},
+			"connection.backoff",
+		],
+	] as const)(
+		"rejects malformed options with an actionable field path",
+		(options, field) => {
+			expect(
+				() =>
+					new ManagedReplacement(
+						connectionLimits,
+						options as ManagedReplacementOptions,
+					),
+			).toThrow(
+				expect.objectContaining({
+					name: "InvalidFlumeConfigurationError",
+					field,
+				}),
+			);
+		},
+	);
+
 	test("begins the attempt budget only once the predecessor has retired", async () => {
 		const time = new FakeRecoveryTime();
 		const gate = new ManagedReplacement(
