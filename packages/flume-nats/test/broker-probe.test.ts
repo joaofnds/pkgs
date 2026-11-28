@@ -79,7 +79,30 @@ describe("BrokerProbe wiring", () => {
 		});
 	});
 
-	it("reports a consumer stall when the durable is deleted underneath it", async () => {
+	it("detaches an arbitrary delivery thrown by a raw callback from its probe", async () => {
+		const broker = await start();
+		const sub = subscription(uniqueTopic(), "throwing");
+		await broker.consume(sub, async (msg) => {
+			throw msg;
+		});
+		await broker.publish(sub.topic, Uint8Array.of(1));
+
+		await waitFor(() => probe.deliveryFailures.length > 0);
+
+		const observation = probe.deliveryFailures[0];
+		expect(observation).toEqual({
+			name: "ThrownValue",
+			message: "Non-Error object thrown",
+		});
+		expect(Object.isFrozen(observation)).toBe(true);
+		const info = await jsm.consumers.info(
+			LIVE_STREAM.name,
+			competingAddress(sub).durable,
+		);
+		expect(info.num_ack_pending).toBe(1);
+	});
+
+	it("reports a terminal stop without a subsequent stall when the durable disappears", async () => {
 		const broker = await start();
 		const sub = subscription(uniqueTopic(), "h");
 		// the instanceId is unused for a competing subscription
@@ -93,9 +116,8 @@ describe("BrokerProbe wiring", () => {
 
 		await jsm.consumers.delete(LIVE_STREAM.name, durable);
 
-		await waitFor(() => probe.consumerStalledCalls.length > 0, {
-			message: "a durable deleted server-side should surface via the probe",
-		});
+		await waitFor(() => probe.consumerStoppedCalls.length > 0);
+		expect(probe.consumerStalledCalls).toEqual([]);
 	});
 
 	it("reports neither a stall nor a degradation on an intentional stop", async () => {

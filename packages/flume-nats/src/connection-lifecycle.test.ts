@@ -3,6 +3,7 @@ import {
 	ConnectionLifecycle,
 	ConnectionListener,
 } from "./connection-lifecycle";
+import { ConnectionStateProbe } from "./test-support/connection-state-probe";
 import { FakeConnection } from "./test-support/fake-connection";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 
@@ -43,6 +44,29 @@ describe(ConnectionLifecycle, () => {
 
 		expect(probe.reconnectedCount).toBe(1);
 		expect(probe.disconnectedCount).toBe(0);
+	});
+
+	it("updates the subscriber state before connection probes read it", async () => {
+		let subscriberConnected = true;
+		const observer = new ConnectionStateProbe(() => subscriberConnected);
+		const lifecycle = new ConnectionLifecycle(observer);
+		lifecycle.subscribe({
+			disconnected() {
+				subscriberConnected = false;
+			},
+			reconnected() {
+				subscriberConnected = true;
+			},
+		});
+
+		await lifecycle.watch(
+			new FakeConnection([
+				{ type: "disconnect", server: SERVER },
+				{ type: "reconnect", server: SERVER },
+			]),
+		);
+
+		expect(observer.readings).toEqual([false, true]);
 	});
 
 	it("ignores statuses that are not connection transitions", async () => {

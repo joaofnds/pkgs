@@ -1,7 +1,11 @@
-import { Subscription } from "../domain/subscription";
-import { Topic } from "../domain/topic";
-import { DeliveredMessage } from "../ports/consumer";
-import { Probe } from "../ports/probe";
+import {
+	ConsumerEndObservation,
+	DeliveryObservation,
+	FailureObservation,
+	Probe,
+	SubscriptionObservation,
+	TopicObservation,
+} from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { ConsoleProbeLogger } from "./console-probe-logger";
 import { ProbeLogger } from "./probe-logger";
@@ -11,61 +15,84 @@ export class LoggingProbe implements Probe {
 		private readonly logger: ProbeLogger = new ConsoleProbeLogger(),
 	) {}
 
-	dispatched(topic: Topic): void {
-		this.logger.info("flume.dispatched", { topic: topic.name });
+	consumerEnded(event: ConsumerEndObservation): void | PromiseLike<void> {
+		return this.logger.error("flume.consumer_ended", {
+			...event,
+			cause: event.cause.message,
+		});
 	}
 
-	dispatchFailed(topic: Topic, error: unknown): void {
-		this.logger.error("flume.dispatch_failed", {
+	policyFailed(cause: FailureObservation): void | PromiseLike<void> {
+		return this.logger.error("flume.consumer_policy_failed", {
+			error: cause.message,
+		});
+	}
+
+	dispatched(topic: TopicObservation): void | PromiseLike<void> {
+		return this.logger.info("flume.dispatched", { topic: topic.name });
+	}
+
+	dispatchFailed(
+		topic: TopicObservation,
+		error: FailureObservation,
+	): void | PromiseLike<void> {
+		return this.logger.error("flume.dispatch_failed", {
 			topic: topic.name,
-			error: this.reason(error),
+			error: error.message,
 		});
 	}
 
 	processed(
-		sub: Subscription,
-		msg: DeliveredMessage,
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
 		timing: ProcessingTiming,
-	): void {
-		this.logger.info("flume.processed", {
+	): void | PromiseLike<void> {
+		return this.logger.info("flume.processed", {
 			...this.context(sub, msg),
 			handlerDurationMs: timing.handlerDurationMs,
 			endToEndLatencyMs: timing.endToEndLatencyMs,
 		});
 	}
 
-	failed(sub: Subscription, msg: DeliveredMessage, error: unknown): void {
-		this.logger.warn("flume.failed", {
+	failed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void | PromiseLike<void> {
+		return this.logger.warn("flume.failed", {
 			...this.context(sub, msg),
-			error: this.reason(error),
+			error: error.message,
 		});
 	}
 
-	ackFailed(sub: Subscription, msg: DeliveredMessage, error: unknown): void {
-		this.logger.warn("flume.ack_failed", {
+	ackFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void | PromiseLike<void> {
+		return this.logger.warn("flume.ack_failed", {
 			...this.context(sub, msg),
-			error: this.reason(error),
+			error: error.message,
 		});
 	}
 
-	deadLettered(sub: Subscription, msg: DeliveredMessage): void {
-		this.logger.error("flume.dead_lettered", this.context(sub, msg));
+	deadLettered(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+	): void | PromiseLike<void> {
+		return this.logger.error("flume.dead_lettered", this.context(sub, msg));
 	}
 
 	private context(
-		sub: Subscription,
-		msg: DeliveredMessage,
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
 	): Record<string, unknown> {
 		return {
 			subscription: sub.name,
 			...(sub.namespace === undefined ? {} : { namespace: sub.namespace }),
-			topic: msg.topic.name,
+			topic: msg.topic,
 			id: msg.id,
 			deliveryCount: msg.deliveryCount,
 		};
-	}
-
-	private reason(error: unknown): string {
-		return error instanceof Error ? error.message : String(error);
 	}
 }

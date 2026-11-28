@@ -5,6 +5,7 @@ import {
 	Flume,
 	JsonCodec,
 	RetryPolicy,
+	RunningConsumer,
 	Subscription,
 	SystemClock,
 	Topic,
@@ -12,11 +13,7 @@ import {
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
-import {
-	ClosedConnectionError,
-	ConnectionError,
-	TimeoutError,
-} from "@nats-io/nats-core";
+import { ClosedConnectionError, TimeoutError } from "@nats-io/nats-core";
 import { NodeConnectionOptions } from "@nats-io/transport-node";
 import { NatsStreamsBroker } from "../src/index";
 import { subjectFor } from "../src/nats-address";
@@ -70,14 +67,14 @@ describe.concurrent("connection loss", () => {
 	async function consuming(
 		broker: NatsStreamsBroker,
 		sub: Subscription,
-	): Promise<Deliveries> {
+	): Promise<{ deliveries: Deliveries; handle: RunningConsumer }> {
 		const deliveries = new Deliveries();
-		await broker.consume(sub, deliveries.deliver);
+		const handle = await broker.consume(sub, deliveries.deliver);
 		await broker.publish(sub.topic, encode("before"));
 		await waitFor(() => deliveries.messages.length === 1, {
 			message: "the consumer should be delivering before the connection is cut",
 		});
-		return deliveries;
+		return { deliveries, handle };
 	}
 
 	function spendReconnectBudget(proxy: FaultProxy): void {
@@ -96,7 +93,7 @@ describe.concurrent("connection loss", () => {
 				const { probe } = harness;
 				const broker = await harness.startBroker({ servers: proxy.url });
 				const sub = subscription(uniqueTopic(), "outage");
-				const deliveries = await consuming(broker, sub);
+				const { deliveries, handle } = await consuming(broker, sub);
 				const cutAt = Date.now();
 
 				spendReconnectBudget(proxy);
@@ -105,6 +102,7 @@ describe.concurrent("connection loss", () => {
 					message: "an outage past the stall bound should be reported",
 				});
 				const outageMs = Date.now() - cutAt;
+				expect(handle.lifetime.state.status).toBe("stalled");
 				proxy.acceptNew();
 				await waitFor(() => probe.reconnectedCount > 0, {
 					timeout: 10_000,
@@ -116,6 +114,7 @@ describe.concurrent("connection loss", () => {
 					message: "the consumer should resume after the outage",
 				});
 
+				expect(handle.lifetime.state.status).toBe("running");
 				expect(outageMs).toBeGreaterThanOrEqual(2 * RECOVERY_IDLE_HEARTBEAT_MS);
 				expect(probe.consumerStalledCalls[0]).toEqual({
 					subject: subjectFor(sub.topic),
@@ -178,7 +177,10 @@ describe.concurrent("connection loss", () => {
 
 				expectWithinStatedBound(emittedAt);
 				expect(dispatches.dispatchFailedCalls).toEqual([
-					{ topic: new Topic(topic), error: expect.any(TimeoutError) },
+					{
+						topic: { name: topic },
+						error: { name: TimeoutError.name, message: expect.any(String) },
+					},
 				]);
 			});
 
@@ -222,7 +224,7 @@ describe.concurrent("connection loss", () => {
 				{
 					subject: subjectFor(sub.topic),
 					durable: competingAddress(sub).durable,
-					error: expect.any(ConnectionError),
+					error: expect.objectContaining({ name: "ConnectionError" }),
 				},
 			]);
 		});
@@ -266,7 +268,7 @@ describe.concurrent("connection loss", () => {
 				directProbe,
 			);
 			const sub = subscription(uniqueTopic(), "direct");
-			const deliveries = await consuming(direct, sub);
+			const { deliveries } = await consuming(direct, sub);
 			spendReconnectBudget(proxy);
 			await waitFor(() => probe.consumerStoppedCalls.length > 0, {
 				timeout: 10_000,

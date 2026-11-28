@@ -1,66 +1,46 @@
 import { DeliveredMessage } from "@joaofnds/flume";
 import { JsMsg } from "@nats-io/jetstream";
-import { BrokerProbe } from "./broker-probe";
-import { ConsumerEndedError } from "./consumer-ended-error";
+import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { ConsumerAddress } from "./nats-address";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
 
-export interface ConnectionClosure {
-	isClosed(): boolean;
-	closed(): Promise<unknown>;
-}
-
 export class ConsumerDrain {
 	constructor(
-		private readonly probe: BrokerProbe,
+		private readonly probe: GuardedBrokerProbe,
 		private readonly concurrency: number,
-		private readonly connection: ConnectionClosure,
-		private readonly stopRequested: () => boolean,
 	) {}
 
 	async drain(
 		source: AsyncIterable<JsMsg>,
 		address: Omit<ConsumerAddress, "stream">,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
+		ending: AbortSignal,
 	): Promise<void> {
-		let reported = false;
-		const reportStop = (error: unknown) => {
-			if (reported || this.stopRequested()) return;
-
-			reported = true;
-			this.probe.consumerStopped({
-				subject: address.subject,
-				durable: address.durable,
-				error,
-			});
-		};
-
-		void this.connection.closed().then((cause) => {
-			reportStop(cause instanceof Error ? cause : new ConsumerEndedError());
-		});
-
-		const inFlight = new Set<Promise<void>>();
-		let failure: unknown;
-
+		let active = 0;
+		let wake: (() => void) | undefined;
+		const release = () => wake?.();
+		ending.addEventListener("abort", release, { once: true });
 		try {
 			for await (const msg of source) {
-				const task = this.handle(msg, address, deliver);
-				inFlight.add(task);
-				task.finally(() => inFlight.delete(task));
-				if (inFlight.size >= this.concurrency) {
-					await Promise.race(inFlight);
+				// The SDK queues its final stop behind buffered messages. Keep
+				// advancing the iterator after cancellation to release that stop.
+				if (ending.aborted) continue;
+
+				active += 1;
+				void this.handle(msg, address, deliver).finally(() => {
+					active -= 1;
+					release();
+				});
+				if (active === this.concurrency && !ending.aborted) {
+					await new Promise<void>((resolve) => {
+						wake = resolve;
+					});
+					wake = undefined;
 				}
 			}
-		} catch (error) {
-			// never rethrown: drain() is un-awaited, so a rethrow becomes an unhandled rejection
-			failure = error;
+		} finally {
+			ending.removeEventListener("abort", release);
 		}
-
-		if (!this.connection.isClosed()) {
-			reportStop(failure ?? new ConsumerEndedError());
-		}
-
-		await Promise.allSettled(inFlight);
 	}
 
 	private async handle(

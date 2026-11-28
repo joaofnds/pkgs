@@ -102,17 +102,25 @@ try {
 }
 ```
 
-`Flume` does not own the broker connection — construct and `connect()` the broker
-yourself, then hand it in. That keeps the lifecycle explicit and lets a producer and a
-consumer share construction code while connecting independently.
+Connect the broker before starting a worker. The host owns the connection and can keep publishing after stopping its worker.
 
-`flume.stop()` stops every consumer at once and settles when all of them have, so one that
-fails or hangs does not keep the others running, although a stop that never settles keeps
-`flume.stop()` from settling too. If any fail, it rejects with a `WorkerStopFailedError`, an
-`AggregateError` whose `errors` hold one `ConsumerStopFailedError` per failure, in subscription
-order. Each names its `topic` and its local `subscription`, and carries the broker's error as its
-`cause`. Close the broker in a `finally`, as above, so a failed stop still closes the
-connection.
+Each worker can start once. A successful start commits all subscription bindings before native readers can pull. A failed binding rolls back the subscriptions already prepared. A reader that fails after commit reports an operational failure through its subscription observation. Calling `stop()` during startup closes admission and waits for any late handle to be disposed. Concurrent stop callers share one result. Every cleanup runs even if another throws. A failed subscription cleanup contributes its identity and cause to `WorkerStopFailedError.errors`. A failure detaching the broker observer contributes its original error. A cleanup that never finishes keeps shutdown pending.
+
+`stop()` closes admission and releases the worker's broker resources. A handler already executing can outlive it. If a handler uses an application-owned database or client, let those invocations finish before disposing of that dependency. Create a new worker for a new run.
+
+`flume.on()` and `worker.register()` return a subscription observation. Read `state.status` for its current condition or await `terminal` for its final outcome. A subscription can be registered, starting, running, stalled, draining, stopped, or terminal. Call `flume.status()` or `worker.status()` for a snapshot of the broker and every registered subscription. A stall can recover on the existing connection. An isolated terminal subscription leaves healthy siblings running.
+
+```ts
+const receipts = flume.on("order.placed", "send-receipt", sendReceipt);
+await flume.start();
+
+const outcome = await receipts.terminal;
+if (outcome.status === "terminal") {
+  console.error("Receipt subscription ended", outcome.scope, outcome.reason, outcome.cause);
+}
+```
+
+`flume.ended` and `worker.ended` resolve on intentional shutdown or a failure that ends the worker. After startup commits, a subscription-local failure defaults to isolation. A binding refusal during startup rolls back the whole run. To stop a running worker on a local failure, return `"stop"` from the optional synchronous `onConsumerEnded(failure)` policy. A connection failure ends every dependent subscription. The worker outcome includes the affected subscriptions, the original failure, and any errors collected during cleanup. The subscription state changes even when a handler is still busy. On a requested stop, `ended` reports `stopped` and cleanup errors reach the callers of `stop()`. A producer can observe the connection directly through `broker.lifetime`.
 
 ## Concepts
 
@@ -204,11 +212,13 @@ Pluggable seams, all injected into `Flume`:
   60 KiB, live frames to 64 KiB, and parking frames to 80 KiB.
 - **`Clock`** — `SystemClock` in production, `FakeClock` in tests. `dispatchedAt` is
   stamped from the clock, never global time.
-- **`Probe`** — observability hook called on dispatch / process / failure / ack
-  failure / dead-letter.
-  `LoggingProbe` emits one structured JSON line per event (override `ProbeLogger` to
-  route it elsewhere, see [Log levels](#log-levels)); `FakeProbe` is a no-op for tests. A
-  throwing probe can never make `emit` reject or block an ack.
+- **`Probe`** reports dispatch, processing, handler failure, acknowledgement
+  failure and parking. Optional `consumerEnded` reports the affected subscription and its reason. Optional `policyFailed` reports a problem applying the host policy. Delivery callbacks receive frozen subscription and message
+  metadata, including the broker ID and delivery count. Failure callbacks receive
+  the error name and message. Flume calls the probe after the broker operation
+  and contains both thrown errors and rejected callbacks. `LoggingProbe` writes a
+  structured JSON line per event. Supply a `ProbeLogger` to send those records
+  to your logging system. `FakeProbe` records callbacks in tests.
 
 Broker-specific options (Redis connection, reclaim, broadcast, reaper, dead-letter
 redrive) are documented in [`@joaofnds/flume-redis`](../flume-redis).

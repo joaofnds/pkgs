@@ -1,18 +1,52 @@
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { DeliveredMessage } from "../ports/consumer";
-import { Probe } from "../ports/probe";
+import { ConsumerFailure } from "../ports/consumer-lifetime";
+import { observeFailure } from "../ports/observe-failure";
+import { observeSafely } from "../ports/observe-safely";
+import {
+	DeliveryObservation,
+	Probe,
+	SubscriptionObservation,
+} from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 
-export class GuardedProbe implements Probe {
+export class GuardedProbe {
 	constructor(private readonly delegate: Probe) {}
 
 	dispatched(topic: Topic): void {
-		this.guard(() => this.delegate.dispatched(topic));
+		observeSafely(() =>
+			this.delegate.dispatched(Object.freeze({ name: topic.name })),
+		);
 	}
 
 	dispatchFailed(topic: Topic, error: unknown): void {
-		this.guard(() => this.delegate.dispatchFailed(topic, error));
+		observeSafely(() =>
+			this.delegate.dispatchFailed(
+				Object.freeze({ name: topic.name }),
+				observeFailure(error),
+			),
+		);
+	}
+
+	consumerEnded(failure: ConsumerFailure, sub?: Subscription): void {
+		observeSafely(() =>
+			this.delegate.consumerEnded?.(
+				Object.freeze({
+					scope: failure.scope,
+					reason: failure.reason,
+					topic: sub?.topic.name,
+					subscription: sub?.name,
+					namespace: sub?.namespace,
+					delivery: sub?.delivery,
+					cause: observeFailure(failure.cause),
+				}),
+			),
+		);
+	}
+
+	policyFailed(cause: unknown): void {
+		observeSafely(() => this.delegate.policyFailed?.(observeFailure(cause)));
 	}
 
 	processed(
@@ -20,26 +54,63 @@ export class GuardedProbe implements Probe {
 		msg: DeliveredMessage,
 		timing: ProcessingTiming,
 	): void {
-		this.guard(() => this.delegate.processed(sub, msg, timing));
+		observeSafely(() =>
+			this.delegate.processed(
+				observeSubscription(sub),
+				observeDelivery(msg),
+				Object.freeze({
+					handlerDurationMs: timing.handlerDurationMs,
+					endToEndLatencyMs: timing.endToEndLatencyMs,
+				}),
+			),
+		);
 	}
 
 	failed(sub: Subscription, msg: DeliveredMessage, error: unknown): void {
-		this.guard(() => this.delegate.failed(sub, msg, error));
+		observeSafely(() =>
+			this.delegate.failed(
+				observeSubscription(sub),
+				observeDelivery(msg),
+				observeFailure(error),
+			),
+		);
 	}
 
 	ackFailed(sub: Subscription, msg: DeliveredMessage, error: unknown): void {
-		this.guard(() => this.delegate.ackFailed(sub, msg, error));
+		observeSafely(() =>
+			this.delegate.ackFailed(
+				observeSubscription(sub),
+				observeDelivery(msg),
+				observeFailure(error),
+			),
+		);
 	}
 
 	deadLettered(sub: Subscription, msg: DeliveredMessage): void {
-		this.guard(() => this.delegate.deadLettered(sub, msg));
+		observeSafely(() =>
+			this.delegate.deadLettered(
+				observeSubscription(sub),
+				observeDelivery(msg),
+			),
+		);
 	}
+}
 
-	private guard(call: () => void): void {
-		try {
-			call();
-		} catch {
-			// swallow: a misbehaving probe must never break messaging
-		}
-	}
+function observeSubscription(sub: Subscription): SubscriptionObservation {
+	return Object.freeze({
+		topic: sub.topic.name,
+		namespace: sub.namespace,
+		name: sub.name,
+		delivery: sub.delivery,
+		startFrom: sub.startFrom,
+	});
+}
+
+function observeDelivery(msg: DeliveredMessage): DeliveryObservation {
+	return Object.freeze({
+		topic: msg.topic.name,
+		id: msg.id,
+		deliveryCount: msg.deliveryCount,
+		instanceId: msg.instanceId,
+	});
 }

@@ -43,6 +43,24 @@ describe("MaintenanceSweep", () => {
 		expect(reported).toEqual([failure]);
 	});
 
+	it("joins a failing sweep through its failure report during stop", async () => {
+		const gate = Promise.withResolvers<void>();
+		const failure = new Error("sweep failed");
+		const reported: unknown[] = [];
+		const sweep = new MaintenanceSweep(
+			() => gate.promise,
+			(error) => reported.push(error),
+			NEVER_FIRES_MS,
+		);
+		const running = sweep.run();
+
+		const reportedAtStop = sweep.stop().then(() => [...reported]);
+		gate.reject(failure);
+
+		await expect(reportedAtStop).resolves.toEqual([failure]);
+		await running;
+	});
+
 	it("enters the sweep again after a rejection", async () => {
 		let entered = 0;
 		const sweep = new MaintenanceSweep(

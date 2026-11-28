@@ -27,7 +27,7 @@ describe(GuardedBrokerProbe, () => {
 		probe.consumerStalled({
 			subject: "flume.orders",
 			durable: "orders__workers",
-			reason: "consumer_deleted",
+			reason: "heartbeats_missed",
 			occurrences: 1,
 		});
 		probe.consumerDegraded({
@@ -45,15 +45,16 @@ describe(GuardedBrokerProbe, () => {
 			{
 				subject: "flume.orders",
 				durable: "orders__workers",
-				error: stopped,
+				error: { name: "Error", message: "stopped" },
 			},
 		]);
 		expect(delegate.consumerStalledCalls).toEqual([
 			{
 				subject: "flume.orders",
 				durable: "orders__workers",
-				reason: "consumer_deleted",
+				reason: "heartbeats_missed",
 				occurrences: 1,
+				consecutive: undefined,
 			},
 		]);
 		expect(delegate.consumerDegradedCalls).toEqual([
@@ -84,7 +85,7 @@ describe(GuardedBrokerProbe, () => {
 			throwing.consumerStalled({
 				subject: "flume.orders",
 				durable: "orders__workers",
-				reason: "consumer_deleted",
+				reason: "heartbeats_missed",
 				occurrences: 1,
 			}),
 		).not.toThrow();

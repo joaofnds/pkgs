@@ -176,7 +176,10 @@ describe(LoggingBrokerProbe, () => {
 	});
 
 	it("stringifies a non-Error failure reason", () => {
-		probe.reclaimFailed("plain string reason");
+		probe.reclaimFailed({
+			name: "ThrownValue",
+			message: "plain string reason",
+		});
 
 		expect(logger.lines[0].fields.error).toBe("plain string reason");
 	});

@@ -10,7 +10,6 @@ import {
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
-import { isReadDeadlineError } from "../src/errors";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 
@@ -67,15 +66,17 @@ describe.concurrent("read deadline", () => {
 			proxy.stallOn("XREADGROUP");
 			await waitFor(
 				() =>
-					probe.consumerStalledCalls.some((s) => isReadDeadlineError(s.error)),
+					probe.consumerStalledCalls.some(
+						(s) => s.error.name === "ReadDeadlineError",
+					),
 				{
 					timeout: STALL_TIMEOUT,
 					message: "a read whose reply never comes should stall the consumer",
 				},
 			);
 
-			const stall = probe.consumerStalledCalls.find((s) =>
-				isReadDeadlineError(s.error),
+			const stall = probe.consumerStalledCalls.find(
+				(s) => s.error.name === "ReadDeadlineError",
 			);
 			expect(stall?.consecutive).toBe(2);
 			expect(probe.consumerStoppedCalls).toEqual([]);
@@ -109,7 +110,9 @@ describe.concurrent("read deadline", () => {
 
 			await waitFor(
 				() =>
-					probe.consumerStalledCalls.some((s) => isReadDeadlineError(s.error)),
+					probe.consumerStalledCalls.some(
+						(s) => s.error.name === "ReadDeadlineError",
+					),
 				{
 					timeout: STALL_TIMEOUT,
 					message: "a claim whose reply never comes should stall the consumer",
@@ -156,7 +159,9 @@ describe.concurrent("read deadline", () => {
 			proxy.stallOn("XPENDING");
 			await waitFor(
 				() =>
-					probe.consumerStalledCalls.some((s) => isReadDeadlineError(s.error)),
+					probe.consumerStalledCalls.some(
+						(s) => s.error.name === "ReadDeadlineError",
+					),
 				{
 					timeout: STALL_TIMEOUT,
 					message: "a pending batch whose reply never comes should stall",
@@ -216,7 +221,9 @@ describe.concurrent("read deadline", () => {
 				new Set(before),
 			);
 			expect(
-				probe.consumerStalledCalls.filter((s) => isReadDeadlineError(s.error)),
+				probe.consumerStalledCalls.filter(
+					(s) => s.error.name === "ReadDeadlineError",
+				),
 			).toEqual([]);
 		},
 		CASE_TIMEOUT,

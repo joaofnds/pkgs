@@ -20,48 +20,12 @@ import { ThrowingBrokerProbe } from "./test-support/throwing-broker-probe";
 const SUBJECT = "flume.orders";
 const DURABLE = "orders__workers";
 
-const DELETED: ConsumerNotification = {
-	type: "consumer_deleted",
-	code: 409,
-	description: "consumer deleted",
-};
+const MISSED: ConsumerNotification = { type: "heartbeats_missed", count: 2 };
 
 const NO_RESPONDERS: ConsumerNotification = {
 	type: "no_responders",
 	code: 503,
 };
-
-interface StallCase {
-	notification: ConsumerNotification;
-	reason: StallReason;
-	// the library's own consecutive-failure count. Only heartbeats_missed and
-	// consumer_not_found carry one; the reachable stream_not_found emits
-	// { type, name } alone.
-	consecutive?: number;
-}
-
-const STALLING: StallCase[] = [
-	{ notification: DELETED, reason: "consumer_deleted" },
-	{
-		notification: {
-			type: "consumer_not_found",
-			name: DURABLE,
-			stream: "flume",
-			count: 1,
-		},
-		reason: "consumer_not_found",
-		consecutive: 1,
-	},
-	{
-		notification: { type: "stream_not_found", name: "flume" },
-		reason: "stream_not_found",
-	},
-	{
-		notification: { type: "heartbeats_missed", count: 2 },
-		reason: "heartbeats_missed",
-		consecutive: 2,
-	},
-];
 
 interface DegradationCase {
 	notification: ConsumerNotification;
@@ -91,7 +55,10 @@ const NEXT: ConsumerNotification = {
 	},
 };
 
-const ROUTINE: ConsumerNotification[] = [
+const HEALTH_SILENT: ConsumerNotification[] = [
+	{ type: "consumer_deleted", code: 409, description: "consumer deleted" },
+	{ type: "consumer_not_found", name: DURABLE, stream: "flume", count: 1 },
+	{ type: "stream_not_found", name: "flume" },
 	{ type: "debug", code: 100, description: "ignored status" },
 	{ type: "discard", messagesLeft: 3, bytesLeft: 512 },
 	NEXT,
@@ -177,17 +144,14 @@ describe(ConsumerHealth, () => {
 		probe = new RecordingBrokerProbe();
 	}, 30_000);
 
-	it.each(STALLING)(
-		"reports $reason as a consumer stall",
-		async ({ notification, reason, consecutive }) => {
-			await watch(probe, sourceOf(notification));
+	it("reports missed heartbeats with their consecutive count", async () => {
+		await watch(probe, sourceOf(MISSED));
 
-			expect(probe.consumerStalledCalls).toEqual([
-				stall(reason, 1, consecutive),
-			]);
-			expect(probe.consumerDegradedCalls).toEqual([]);
-		},
-	);
+		expect(probe.consumerStalledCalls).toEqual([
+			stall("heartbeats_missed", 1, 2),
+		]);
+		expect(probe.consumerDegradedCalls).toEqual([]);
+	});
 
 	it.each(DEGRADING)(
 		"reports $reason as a consumer degradation",
@@ -199,12 +163,15 @@ describe(ConsumerHealth, () => {
 		},
 	);
 
-	it.each(ROUTINE)("reports nothing for $type", async (notification) => {
-		await watch(probe, sourceOf(notification));
+	it.each(HEALTH_SILENT)(
+		"reports no degradation or stall for $type",
+		async (notification) => {
+			await watch(probe, sourceOf(notification));
 
-		expect(probe.consumerStalledCalls).toEqual([]);
-		expect(probe.consumerDegradedCalls).toEqual([]);
-	});
+			expect(probe.consumerStalledCalls).toEqual([]);
+			expect(probe.consumerDegradedCalls).toEqual([]);
+		},
+	);
 
 	it("emits once per reason per report interval, counting the suppressed arrivals", async () => {
 		const clock = new FakeClock();
@@ -213,38 +180,40 @@ describe(ConsumerHealth, () => {
 			probe,
 			scripted(
 				clock,
-				DELETED,
-				DELETED,
-				DELETED,
+				MISSED,
+				MISSED,
+				MISSED,
 				{ advance: REPORT_INTERVAL_MS },
-				DELETED,
+				MISSED,
 			),
 			clock,
 		);
 
 		expect(probe.consumerStalledCalls).toEqual([
-			stall("consumer_deleted", 1),
-			stall("consumer_deleted", 3),
+			stall("heartbeats_missed", 1, 2),
+			stall("heartbeats_missed", 3, 2),
 		]);
 	});
 
 	it("flushes the suppressed residue when the source ends", async () => {
 		const clock = new FakeClock();
 
-		await watch(probe, scripted(clock, DELETED, DELETED), clock);
+		await watch(probe, scripted(clock, MISSED, MISSED), clock);
 
 		expect(probe.consumerStalledCalls).toEqual([
-			stall("consumer_deleted", 1),
-			stall("consumer_deleted", 1),
+			stall("heartbeats_missed", 1, 2),
+			stall("heartbeats_missed", 1, 2),
 		]);
 	});
 
 	it("bounds each reason on its own schedule", async () => {
 		const clock = new FakeClock();
 
-		await watch(probe, scripted(clock, DELETED, NO_RESPONDERS), clock);
+		await watch(probe, scripted(clock, MISSED, NO_RESPONDERS), clock);
 
-		expect(probe.consumerStalledCalls).toEqual([stall("consumer_deleted", 1)]);
+		expect(probe.consumerStalledCalls).toEqual([
+			stall("heartbeats_missed", 1, 2),
+		]);
 		expect(probe.consumerDegradedCalls).toEqual([
 			degradation("no_responders", 1),
 		]);
@@ -255,9 +224,11 @@ describe(ConsumerHealth, () => {
 			type: "not_a_real_type",
 		} as unknown as ConsumerNotification;
 
-		await watch(probe, sourceOf(unknown, DELETED));
+		await watch(probe, sourceOf(unknown, MISSED));
 
-		expect(probe.consumerStalledCalls).toEqual([stall("consumer_deleted", 1)]);
+		expect(probe.consumerStalledCalls).toEqual([
+			stall("heartbeats_missed", 1, 2),
+		]);
 	});
 
 	it("flushes the residue and reports status_watch_failed when the loop throws", async () => {
@@ -265,13 +236,13 @@ describe(ConsumerHealth, () => {
 
 		await watch(
 			probe,
-			failing(scripted(clock, DELETED, DELETED), new Error("status boom")),
+			failing(scripted(clock, MISSED, MISSED), new Error("status boom")),
 			clock,
 		);
 
 		expect(probe.consumerStalledCalls).toEqual([
-			stall("consumer_deleted", 1),
-			stall("consumer_deleted", 1),
+			stall("heartbeats_missed", 1, 2),
+			stall("heartbeats_missed", 1, 2),
 		]);
 		expect(probe.consumerDegradedCalls).toEqual([
 			degradation("status_watch_failed", 1),
@@ -279,14 +250,14 @@ describe(ConsumerHealth, () => {
 	});
 
 	it("reports no status_watch_failed when the source ends cleanly", async () => {
-		await watch(probe, sourceOf(DELETED));
+		await watch(probe, sourceOf(MISSED));
 
 		expect(probe.consumerDegradedCalls).toEqual([]);
 	});
 
 	it("resolves even when every probe call throws", async () => {
 		await expect(
-			watch(new ThrowingBrokerProbe(), sourceOf(DELETED, NO_RESPONDERS)),
+			watch(new ThrowingBrokerProbe(), sourceOf(MISSED, NO_RESPONDERS)),
 		).resolves.toBeUndefined();
 	});
 
@@ -458,17 +429,12 @@ describe(ConsumerHealth, () => {
 			connection.disconnect();
 			connection.reconnect();
 
-			notifications.push({
-				type: "consumer_not_found",
-				name: DURABLE,
-				stream: "flume",
-				count: 1,
-			});
+			notifications.push(MISSED);
 			await settled();
 			ticker.tick(2);
 
 			expect(probe.consumerStalledCalls).toEqual([
-				stall("consumer_not_found", 1, 1),
+				stall("heartbeats_missed", 1, 2),
 			]);
 			expect(ticker.running).toBe(0);
 		});

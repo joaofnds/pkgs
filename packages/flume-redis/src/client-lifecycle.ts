@@ -1,48 +1,50 @@
+import { ConsumerFailureReason } from "@joaofnds/flume";
 import { BrokerProbe } from "./broker-probe";
+import { TerminationEmitter, watchTermination } from "./clients";
 
-export interface LifecycleEmitter {
-	readonly isOpen: boolean;
+export interface LifecycleEmitter extends TerminationEmitter {
 	on(event: "ready" | "reconnecting", listener: () => void): unknown;
-	on(event: "error", listener: (error: unknown) => void): unknown;
+	on(
+		event: "error" | "terminated",
+		listener: (error: unknown) => void,
+	): unknown;
+}
+
+interface ConnectionObserver {
+	ready(): void;
+	reconnecting(): void;
+	ended(reason: ConsumerFailureReason, error: unknown): void;
 }
 
 type ConnectionState = "idle" | "up" | "down";
 
 export class ClientLifecycle {
 	private state: ConnectionState = "idle";
-	private abandoned = false;
 	private stopped = false;
 
-	constructor(private readonly probe: BrokerProbe) {}
+	constructor(private readonly probe: BrokerProbe<unknown>) {}
 
-	watch(client: LifecycleEmitter): void {
+	watch(client: LifecycleEmitter, observer?: ConnectionObserver): void {
 		client.on("ready", () => {
 			if (this.stopped) return;
-
-			if (this.state === "idle") {
-				this.state = "up";
-				this.probe.connected();
-				return;
-			}
-
+			const first = this.state === "idle";
 			this.state = "up";
-			this.probe.reconnected();
+			observer?.ready();
+			if (first) this.probe.connected();
+			else this.probe.reconnected();
 		});
 		client.on("reconnecting", () => {
-			if (this.stopped) return;
-			if (this.state !== "up") return;
+			if (this.stopped || this.state !== "up") return;
 
 			this.state = "down";
+			observer?.reconnecting();
 			this.probe.disconnected();
 		});
-		client.on("error", (error) => {
+		watchTermination(client, (reason, error) => {
 			if (this.stopped) return;
-			if (client.isOpen) return;
-			if (this.state === "idle") return;
-			if (this.abandoned) return;
-
-			this.abandoned = true;
-			this.probe.connectionAbandoned(error);
+			this.stopped = true;
+			observer?.ended(reason, error);
+			if (this.state !== "idle") this.probe.connectionAbandoned(error);
 		});
 	}
 

@@ -1,4 +1,8 @@
-import { ConsoleProbeLogger, ProbeLogger } from "@joaofnds/flume";
+import {
+	ConsoleProbeLogger,
+	FailureObservation,
+	ProbeLogger,
+} from "@joaofnds/flume";
 import { BrokerProbe } from "./broker-probe";
 import { ConsumerStall } from "./consumer-stall";
 import { ConsumerStop } from "./consumer-stop";
@@ -10,78 +14,74 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		private readonly logger: ProbeLogger = new ConsoleProbeLogger(),
 	) {}
 
-	connected(): void {
-		this.logger.info("flume.broker.connected", {});
+	connected(): void | PromiseLike<void> {
+		return this.logger.info("flume.broker.connected", {});
 	}
 
-	disconnected(): void {
-		this.logger.error("flume.broker.disconnected", {});
+	disconnected(): void | PromiseLike<void> {
+		return this.logger.error("flume.broker.disconnected", {});
 	}
 
-	reconnected(): void {
-		this.logger.info("flume.broker.reconnected", {});
+	reconnected(): void | PromiseLike<void> {
+		return this.logger.info("flume.broker.reconnected", {});
 	}
 
-	connectionAbandoned(error: unknown): void {
-		this.logger.error("flume.broker.connection_abandoned", {
-			error: this.reason(error),
+	connectionAbandoned(error: FailureObservation): void | PromiseLike<void> {
+		return this.logger.error("flume.broker.connection_abandoned", {
+			error: error.message,
 		});
 	}
 
-	reclaimed(count: number): void {
-		this.logger.info("flume.broker.reclaimed", { count });
+	reclaimed(count: number): void | PromiseLike<void> {
+		return this.logger.info("flume.broker.reclaimed", { count });
 	}
 
-	reclaimFailed(error: unknown): void {
-		this.logger.error("flume.broker.reclaim_failed", {
-			error: this.reason(error),
+	reclaimFailed(error: FailureObservation): void | PromiseLike<void> {
+		return this.logger.error("flume.broker.reclaim_failed", {
+			error: error.message,
 		});
 	}
 
-	reaped(result: ReapResult): void {
-		this.logger.info("flume.broker.reaped", {
+	reaped(result: ReapResult): void | PromiseLike<void> {
+		return this.logger.info("flume.broker.reaped", {
 			groupsDestroyed: result.groupsDestroyed,
 			streamsTrimmed: result.streamsTrimmed,
 		});
 	}
 
-	reapFailed(error: unknown): void {
-		this.logger.warn("flume.broker.reap_failed", {
-			error: this.reason(error),
+	reapFailed(error: FailureObservation): void | PromiseLike<void> {
+		return this.logger.warn("flume.broker.reap_failed", {
+			error: error.message,
 		});
 	}
 
-	heartbeatFailed(error: unknown): void {
-		this.logger.warn("flume.broker.heartbeat_failed", {
-			error: this.reason(error),
+	heartbeatFailed(error: FailureObservation): void | PromiseLike<void> {
+		return this.logger.warn("flume.broker.heartbeat_failed", {
+			error: error.message,
 		});
 	}
 
-	redrove(result: RedriveResult): void {
-		this.logger.info("flume.broker.redrove", {
+	redrove(result: RedriveResult): void | PromiseLike<void> {
+		return this.logger.info("flume.broker.redrove", {
 			redriven: result.redriven,
 			skipped: result.skipped,
 		});
 	}
 
-	consumerStalled(stall: ConsumerStall): void {
-		this.logger.error("flume.broker.consumer_stalled", {
+	consumerStalled(stall: ConsumerStall): void | PromiseLike<void> {
+		return this.logger.error("flume.broker.consumer_stalled", {
 			stream: stall.stream,
 			group: stall.group,
 			consecutive: stall.consecutive,
-			error: this.reason(stall.error),
+			error: stall.error.message,
 		});
 	}
 
-	consumerStopped(stop: ConsumerStop): void {
-		this.logger.error("flume.broker.consumer_stopped", {
+	consumerStopped(stop: ConsumerStop): void | PromiseLike<void> {
+		return this.logger.error("flume.broker.consumer_stopped", {
 			stream: stop.stream,
 			group: stop.group,
-			error: this.reason(stop.error),
+			error: stop.error.message,
 		});
-	}
-
-	private reason(error: unknown): string {
-		return error instanceof Error ? error.message : String(error);
 	}
 }

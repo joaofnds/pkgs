@@ -30,7 +30,7 @@ export interface PublishAdmission {
 }
 
 export class Dispatcher {
-	private readonly probe: Probe;
+	private readonly probe: GuardedProbe;
 	private readonly producer: string;
 	private readonly encodePayload?: Codec["encodeInto"];
 	private readonly createEventId: () => string;

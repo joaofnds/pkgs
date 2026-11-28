@@ -38,6 +38,13 @@ const MAX_ACK_WAIT_MS = Math.floor(Number.MAX_SAFE_INTEGER / 1_000_000);
 export function resolveOptions(
 	options: NatsBrokerOptions,
 ): ResolvedNatsOptions {
+	if (options.nats.waitOnFirstConnect) {
+		throw new InvalidFlumeConfigurationError(
+			"nats.waitOnFirstConnect",
+			"false so the initial connection attempt can finish",
+		);
+	}
+
 	const generation = options.generation ?? DEFAULT_TOPOLOGY_GENERATION;
 	const instanceId = options.instanceId ?? crypto.randomUUID();
 	validateAddressPart(generation, "nats.generation");

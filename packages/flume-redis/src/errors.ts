@@ -1,4 +1,5 @@
-import { ClientClosedError } from "redis";
+import { ConsumerFailureReason } from "@joaofnds/flume";
+import { ClientClosedError, ErrorReply, ReconnectStrategyError } from "redis";
 import { BrokerClosedError } from "./broker-closed-error";
 import { BrokerError } from "./broker-error";
 import { ReadDeadlineError } from "./read-deadline-error";
@@ -16,8 +17,26 @@ export function isReadDeadlineError(error: unknown): boolean {
 }
 
 export function asBrokerError(error: unknown): BrokerError {
+	if (error instanceof BrokerError) return error;
+
 	if (isClientClosedError(error)) {
 		return new BrokerClosedError({ cause: error });
 	}
 	return new BrokerError("redis command failed", { cause: error });
+}
+
+export function commandFailure(
+	error: unknown,
+): ConsumerFailureReason | undefined {
+	if (!(error instanceof ErrorReply)) return;
+
+	if (isNoGroupError(error)) return "missing-topology";
+
+	if (/^(?:WRONGPASS|NOAUTH|NOPERM)\b/.test(error.message)) return "refused";
+}
+
+export function connectionFailure(error: unknown): ConsumerFailureReason {
+	const cause =
+		error instanceof ReconnectStrategyError ? error.socketError : error;
+	return commandFailure(cause) ?? "exhausted";
 }

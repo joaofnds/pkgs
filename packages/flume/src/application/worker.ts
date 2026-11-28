@@ -3,88 +3,57 @@ import { DeadLetter, ParkingSource } from "../domain/dead-letter";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Event } from "../domain/event";
 import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
-import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { Subscription } from "../domain/subscription";
 import { Clock } from "../ports/clock";
 import { Codec } from "../ports/codec";
-import { Consumer, DeliveredMessage, RunningConsumer } from "../ports/consumer";
+import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { Publisher } from "../ports/publisher";
-import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
-import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
 import { Envelope } from "./envelope";
 import { GuardedProbe } from "./guarded-probe";
-import { WorkerAlreadyStartedError } from "./worker-already-started-error";
-import { WorkerStopFailedError } from "./worker-stop-failed-error";
+import { ConsumerEndPolicy, WorkerRun } from "./worker-run";
+import { SubscriptionHealth } from "./worker-subscription";
 
 export class Worker {
-	private readonly probe: Probe;
-	private readonly subscriptions = new Map<string, Subscription>();
-	private readonly running: {
-		readonly sub: Subscription;
-		readonly consumer: RunningConsumer;
-	}[] = [];
-	private started = false;
+	private readonly probe: GuardedProbe;
+	private readonly run: WorkerRun;
 
 	constructor(
-		private readonly consumer: Consumer,
+		consumer: Consumer,
 		private readonly publisher: Publisher,
 		private readonly codec: Codec,
 		private readonly clock: Clock,
 		probe: Probe,
+		onConsumerEnded?: ConsumerEndPolicy,
 	) {
 		this.probe = new GuardedProbe(probe);
-	}
-
-	register(sub: Subscription): void {
-		if (this.started) {
-			throw new WorkerAlreadyStartedError();
-		}
-		if (sub.topic.parking !== undefined) {
-			throw new InvalidFlumeConfigurationError(
-				"subscription.topic",
-				"a live topic",
-			);
-		}
-		if (this.subscriptions.has(sub.key())) {
-			throw new DuplicateSubscriptionError(sub.topic.name, sub.name);
-		}
-		this.subscriptions.set(sub.key(), sub);
-	}
-
-	async start(): Promise<void> {
-		if (this.started) {
-			throw new WorkerAlreadyStartedError();
-		}
-		this.started = true;
-		for (const sub of this.subscriptions.values()) {
-			const consumer = await this.consumer.consume(sub, (msg) =>
-				this.process(sub, msg),
-			);
-			this.running.push({ sub, consumer });
-		}
-	}
-
-	async stop(): Promise<void> {
-		const results = await Promise.allSettled(
-			this.running.splice(0).map(({ sub, consumer }) =>
-				consumer.stop().catch((cause: unknown) => {
-					throw new ConsumerStopFailedError({
-						topic: sub.topic.name,
-						subscription: sub.name,
-						cause,
-					});
-				}),
-			),
+		this.run = new WorkerRun(
+			consumer,
+			(sub, msg) => this.process(sub, msg),
+			this.probe,
+			onConsumerEnded,
 		);
-		const failures = results.flatMap((result) =>
-			result.status === "rejected" ? [result.reason] : [],
-		);
+	}
 
-		if (failures.length > 0) {
-			throw new WorkerStopFailedError(failures);
-		}
+	status() {
+		return this.run.status();
+	}
+
+	get ended() {
+		return this.run.ended;
+	}
+
+	register(sub: Subscription): SubscriptionHealth {
+		return this.run.register(sub);
+	}
+
+	start(): Promise<void> {
+		return this.run.start();
+	}
+
+	stop(): Promise<void> {
+		return this.run.stop();
 	}
 
 	private async process(

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
-import { Broker, RunningConsumer } from "@joaofnds/flume";
+import { Broker, ConsumerLifetime, PreparedConsumer } from "@joaofnds/flume";
 import { brokerContractTests } from "../src";
 import { ContractFixture } from "../src/contract-fixture";
 import { MemoryBrokerNetwork, Mutation } from "./fixtures/memory-broker";
@@ -131,11 +131,15 @@ describe(brokerContractTests, () => {
 describe(ContractFixture, () => {
 	it("closes a late consumer handle from a Flume start after fixture cleanup", async () => {
 		const entered = Promise.withResolvers<void>();
-		const release = Promise.withResolvers<RunningConsumer>();
+		const release = Promise.withResolvers<PreparedConsumer>();
 		const observed: string[] = [];
 		const broker: Broker = {
+			lifetime: new ConsumerLifetime(),
 			async publish() {},
-			consume: async () => {
+			async consume() {
+				throw new Error("unexpected consume");
+			},
+			prepare: async () => {
 				entered.resolve();
 				return release.promise;
 			},
@@ -157,8 +161,12 @@ describe(ContractFixture, () => {
 		const started = app.start();
 		await entered.promise;
 
-		await fixture.close();
+		const closing = fixture.close();
 		release.resolve({
+			lifetime: new ConsumerLifetime(),
+			async activate() {
+				throw new Error("late activation");
+			},
 			async stop() {
 				observed.push("stop");
 			},
@@ -167,6 +175,7 @@ describe(ContractFixture, () => {
 		await expect(started).rejects.toThrow(
 			"consumer completed after fixture closed",
 		);
-		expect(observed).toEqual(["close", "stop"]);
+		await closing;
+		expect(observed).toEqual(["stop", "close"]);
 	});
 });

@@ -196,7 +196,12 @@ describe(Dispatcher, () => {
 			failing.dispatch(topic, new JsonRecord([["userId", "123"]])),
 		).rejects.toBe(boom);
 
-		expect(probe.dispatchFailedCalls).toEqual([{ topic, error: boom }]);
+		expect(probe.dispatchFailedCalls).toEqual([
+			{
+				topic: { name: topic.name },
+				error: { name: "Error", message: "broker down" },
+			},
+		]);
 		expect(probe.dispatchedTopics).toHaveLength(0);
 	});
 

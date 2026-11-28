@@ -5,6 +5,7 @@ import {
 } from "../connection-lifecycle";
 
 export class FakeConnectionEvents implements ConnectionEvents {
+	connected = true;
 	private readonly listeners = new Set<ConnectionListener>();
 
 	get subscribers(): number {
@@ -17,10 +18,12 @@ export class FakeConnectionEvents implements ConnectionEvents {
 	}
 
 	disconnect(): void {
+		this.connected = false;
 		for (const listener of this.listeners) listener.disconnected();
 	}
 
 	reconnect(): void {
+		this.connected = true;
 		for (const listener of this.listeners) listener.reconnected();
 	}
 }

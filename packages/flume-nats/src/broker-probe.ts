@@ -1,9 +1,6 @@
-export type StallReason =
-	| "consumer_deleted"
-	| "consumer_not_found"
-	| "stream_not_found"
-	| "heartbeats_missed"
-	| "connection_lost";
+import { FailureObservation } from "@joaofnds/flume";
+
+export type StallReason = "heartbeats_missed" | "connection_lost";
 
 export type DegradationReason =
 	"no_responders" | "exceeded_limits" | "status_watch_failed";
@@ -11,7 +8,7 @@ export type DegradationReason =
 export interface ConsumerStop {
 	readonly subject: string;
 	readonly durable: string;
-	readonly error: unknown;
+	readonly error: FailureObservation;
 }
 
 export interface ConsumerStall {
@@ -33,7 +30,7 @@ export interface BrokerProbe {
 	connected(): void;
 	disconnected(): void;
 	reconnected(): void;
-	deliveryFailed(error: unknown): void;
+	deliveryFailed(error: FailureObservation): void;
 	consumerStopped(stop: ConsumerStop): void;
 	consumerStalled(stall: ConsumerStall): void;
 	consumerDegraded(degradation: ConsumerDegradation): void;

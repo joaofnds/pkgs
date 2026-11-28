@@ -1,70 +1,81 @@
-import { Subscription } from "../domain/subscription";
-import { Topic } from "../domain/topic";
-import { DeliveredMessage } from "../ports/consumer";
-import { Probe } from "../ports/probe";
+import {
+	DeliveryObservation,
+	FailureObservation,
+	Probe,
+	SubscriptionObservation,
+	TopicObservation,
+} from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 
 export interface ProcessedCall {
-	sub: Subscription;
-	msg: DeliveredMessage;
+	sub: SubscriptionObservation;
+	msg: DeliveryObservation;
 	timing: ProcessingTiming;
 }
 
 export interface FailedCall {
-	sub: Subscription;
-	msg: DeliveredMessage;
-	error: unknown;
+	sub: SubscriptionObservation;
+	msg: DeliveryObservation;
+	error: FailureObservation;
 }
 
 export interface DispatchFailedCall {
-	topic: Topic;
-	error: unknown;
+	topic: TopicObservation;
+	error: FailureObservation;
 }
 
 export interface AckFailedCall {
-	sub: Subscription;
-	msg: DeliveredMessage;
-	error: unknown;
+	sub: SubscriptionObservation;
+	msg: DeliveryObservation;
+	error: FailureObservation;
 }
 
 export interface DeadLetteredCall {
-	sub: Subscription;
-	msg: DeliveredMessage;
+	sub: SubscriptionObservation;
+	msg: DeliveryObservation;
 }
 
 export class FakeProbe implements Probe {
-	readonly dispatchedTopics: Topic[] = [];
+	readonly dispatchedTopics: TopicObservation[] = [];
 	readonly dispatchFailedCalls: DispatchFailedCall[] = [];
 	readonly processedCalls: ProcessedCall[] = [];
 	readonly failedCalls: FailedCall[] = [];
 	readonly ackFailedCalls: AckFailedCall[] = [];
 	readonly deadLetteredCalls: DeadLetteredCall[] = [];
 
-	dispatched(topic: Topic): void {
+	dispatched(topic: TopicObservation): void {
 		this.dispatchedTopics.push(topic);
 	}
 
-	dispatchFailed(topic: Topic, error: unknown): void {
+	dispatchFailed(topic: TopicObservation, error: FailureObservation): void {
 		this.dispatchFailedCalls.push({ topic, error });
 	}
 
 	processed(
-		sub: Subscription,
-		msg: DeliveredMessage,
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
 		timing: ProcessingTiming,
 	): void {
 		this.processedCalls.push({ sub, msg, timing });
 	}
 
-	failed(sub: Subscription, msg: DeliveredMessage, error: unknown): void {
+	failed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void {
 		this.failedCalls.push({ sub, msg, error });
 	}
 
-	ackFailed(sub: Subscription, msg: DeliveredMessage, error: unknown): void {
+	ackFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void {
 		this.ackFailedCalls.push({ sub, msg, error });
 	}
 
-	deadLettered(sub: Subscription, msg: DeliveredMessage): void {
+	deadLettered(sub: SubscriptionObservation, msg: DeliveryObservation): void {
 		this.deadLetteredCalls.push({ sub, msg });
 	}
 }

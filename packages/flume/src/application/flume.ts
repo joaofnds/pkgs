@@ -10,6 +10,8 @@ import { Broker } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { Dispatcher, PublishAdmission, PublishOptions } from "./dispatcher";
 import { Worker } from "./worker";
+import { ConsumerEndPolicy } from "./worker-run";
+import { SubscriptionHealth } from "./worker-subscription";
 
 const DEFAULT_MAX_ATTEMPTS = 5;
 
@@ -31,6 +33,7 @@ export class Flume {
 		clock: Clock;
 		probe: Probe;
 		admission?: PublishAdmission;
+		onConsumerEnded?: ConsumerEndPolicy;
 	}) {
 		validateAddressPart(props.namespace, "namespace");
 		this.namespace = props.namespace;
@@ -47,6 +50,7 @@ export class Flume {
 			props.codec,
 			props.clock,
 			props.probe,
+			props.onConsumerEnded,
 		);
 	}
 
@@ -71,8 +75,8 @@ export class Flume {
 		name: string,
 		handler: EventHandler,
 		options: SubscribeOptions = {},
-	): void {
-		this.worker.register(
+	): SubscriptionHealth {
+		return this.worker.register(
 			new Subscription({
 				topic: new Topic(topic),
 				namespace: this.namespace,
@@ -85,6 +89,14 @@ export class Flume {
 				startFrom: options.startFrom,
 			}),
 		);
+	}
+
+	status() {
+		return this.worker.status();
+	}
+
+	get ended() {
+		return this.worker.ended;
 	}
 
 	start(): Promise<void> {

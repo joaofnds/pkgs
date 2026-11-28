@@ -36,9 +36,22 @@ try {
 }
 ```
 
-`Flume` does not own the broker connection — construct and `connect()` the broker
-yourself, then hand it in. That keeps the lifecycle explicit and lets a producer and a
-consumer share construction code while connecting independently.
+The host owns the Redis connection. Call `flume.stop()` to stop that worker and
+`broker.close()` when every caller has finished using the shared broker.
+
+## Observing a connection or consumer
+
+Read `broker.lifetime.state` for the shared writer and `handle.lifetime.state` for
+the handle returned by `broker.consume()`. A driver reconnect can move a running
+consumer to `stalled` and back to `running` on the original group. Each lifetime's
+`terminal` promise resolves once. Intentional shutdown yields `stopped`. On a
+permanent failure, the outcome carries its `reason`, `scope`, and driver cause.
+
+A lost read socket affects its subscription. A terminal writer affects all
+subscriptions sharing that broker. Redis reports a missing group on a read. While
+a handler is busy, the heartbeat also checks that group with a one-entry
+`XPENDING` query. A handler can still be executing after a terminal outcome.
+Its attempt to acknowledge through that closed consumer will reject.
 
 ## Why a plain-command adapter
 
@@ -118,9 +131,12 @@ A `socketTimeout` of 0 arms no timeout in `@redis/client`, so the broker leaves 
 `pingInterval` as they are.
 
 Each broker gets a fresh UUID for its default consumer and instance identity.
-For a stable broadcast position, configure a unique `instanceId` for each
-intended member. Competing replicas must use distinct `consumerName` values
-when overriding the defaults.
+Configure a unique `instanceId` for each named broadcast member. An intentional
+stop destroys that member's Redis group, including its pending list and cursor.
+Starting it again with the same ID creates a new group at its configured
+`startFrom` position. With the default `new`, it skips entries already in the
+stream. Competing groups keep their positions across stop. Competing replicas
+must use distinct `consumerName` values when overriding the defaults.
 
 `reaper.trim` is opt-in and off by default: live streams are never length-trimmed, since
 that would drop entries a slow group still needs.

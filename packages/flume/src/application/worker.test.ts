@@ -3,6 +3,7 @@ import { DeadLetter } from "../domain/dead-letter";
 import {
 	type Bytes,
 	type Consumer,
+	ConsumerLifetime,
 	type DeliveredMessage,
 	DeliveryMode,
 	Dispatcher,
@@ -14,9 +15,9 @@ import {
 	JsonCodec,
 	MAX_PARKING_FRAME_BYTES,
 	MAX_PAYLOAD_BYTES,
+	type PreparedConsumer,
 	type Probe,
 	RetryPolicy,
-	type RunningConsumer,
 	Subscription,
 	Topic,
 	Worker,
@@ -133,9 +134,13 @@ describe(Worker, () => {
 			throw new Error("delivery callback not registered");
 		};
 		const consumer: Consumer = {
-			async consume(_subscription, deliver) {
+			async prepare(_subscription, deliver) {
 				receive = deliver;
-				return { async stop() {} };
+				return {
+					lifetime: new ConsumerLifetime(),
+					async activate() {},
+					async stop() {},
+				};
 			},
 		};
 		const w = worker(probe, consumer);
@@ -154,7 +159,7 @@ describe(Worker, () => {
 		expect(delivery.acked).toBe(false);
 		expect(handler.events).toHaveLength(0);
 		expect(broker.published).toHaveLength(0);
-		expect(probe.failedCalls[0].error).toBeInstanceOf(InvalidDeliveryError);
+		expect(probe.failedCalls[0].error.name).toBe(InvalidDeliveryError.name);
 	});
 
 	it("fits the largest encoded payload and largest scoped identity in broadcast parking", async () => {
@@ -439,7 +444,10 @@ describe(Worker, () => {
 
 			expect(handler.events).toHaveLength(1);
 			expect(probe.ackFailedCalls).toHaveLength(1);
-			expect(probe.ackFailedCalls[0].error).toBe(ackError);
+			expect(probe.ackFailedCalls[0].error).toEqual({
+				name: ackError.name,
+				message: ackError.message,
+			});
 			expect(probe.failedCalls).toHaveLength(0);
 			expect(probe.processedCalls).toHaveLength(0);
 		});
@@ -523,11 +531,38 @@ describe(Worker, () => {
 		});
 	});
 
+	it("preserves the failed delivery and its bytes for redelivery when a probe attempts to settle or overwrite it", async () => {
+		const observer = Object.assign(new FakeProbe(), {
+			failed(_sub: unknown, msg: object) {
+				Reflect.get(msg, "ack")?.call(msg);
+				Reflect.get(msg, "body")?.fill(0);
+			},
+		});
+		const sub = subscription();
+		const w = worker(observer);
+		w.register(sub);
+		await w.start();
+		const body = envelopeBytes("original payload");
+		handler.shouldFail = true;
+
+		const first = await broker.deliverFresh(sub, { id: "1", body });
+		handler.shouldFail = false;
+		const second = await broker.redeliver(sub, { id: "1", body, count: 2 });
+
+		expect(first.acked).toBe(false);
+		expect(first.nacked).toBe(true);
+		expect(second.acked).toBe(true);
+		expect(handler.payloads()).toEqual([
+			"original payload",
+			"original payload",
+		]);
+	});
+
 	describe("reports to the probe only after the broker side-effect", () => {
 		it("acks before reporting a processed message", async () => {
 			const order = new OrderProbe();
 			const sub = subscription();
-			const w = worker(order);
+			const w = worker(order, order.observe(broker));
 			w.register(sub);
 			await w.start();
 
@@ -545,7 +580,7 @@ describe(Worker, () => {
 			handler.shouldFail = true;
 			const order = new OrderProbe();
 			const sub = subscription();
-			const w = worker(order);
+			const w = worker(order, order.observe(broker));
 			w.register(sub);
 			await w.start();
 
@@ -562,7 +597,7 @@ describe(Worker, () => {
 		it("reports ackFailed without a nack when the ack fails", async () => {
 			const order = new OrderProbe();
 			const sub = subscription();
-			const w = worker(order);
+			const w = worker(order, order.observe(broker));
 			w.register(sub);
 			await w.start();
 			broker.failAcksWith(new Error("ack rejected"));
@@ -580,7 +615,7 @@ describe(Worker, () => {
 			handler.shouldFail = true;
 			const order = new OrderProbe();
 			const sub = subscription({ maxAttempts: 1 });
-			const w = worker(order);
+			const w = worker(order, order.observe(broker));
 			w.register(sub);
 			await w.start();
 			const body = envelopeBytes({ x: 1 });
@@ -723,14 +758,18 @@ class StopOverridingConsumer implements Consumer {
 		private readonly stops: ReadonlyMap<string, () => Promise<void>>,
 	) {}
 
-	async consume(
+	async prepare(
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<RunningConsumer> {
-		const running = await this.inner.consume(sub, deliver);
+	): Promise<PreparedConsumer> {
+		const running = await this.inner.prepare(sub, deliver);
 		const stop = this.stops.get(sub.name);
 		if (!stop) return running;
 
-		return { stop };
+		return {
+			lifetime: running.lifetime,
+			activate: () => running.activate(),
+			stop,
+		};
 	}
 }

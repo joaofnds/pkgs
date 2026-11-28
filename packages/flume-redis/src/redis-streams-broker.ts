@@ -1,10 +1,15 @@
 import {
+	activateConsumer,
 	Broker,
 	Bytes,
+	ConsumerBindingError,
+	ConsumerLifetime,
+	ConsumerObservation,
 	DeadLetter,
 	DeliveredMessage,
 	DeliveryMode,
 	InvalidFlumeConfigurationError,
+	PreparedConsumer,
 	RunningConsumer,
 	StartFrom,
 	Subscription,
@@ -12,16 +17,24 @@ import {
 	validateTopicFrame,
 } from "@joaofnds/flume";
 import { Throughput } from "@joaofnds/throughput";
+import { RESP_TYPES } from "redis";
 import { BrokerAlreadyConnectedError } from "./broker-already-connected-error";
+import { BrokerClosedError } from "./broker-closed-error";
 import { BrokerNotConnectedError } from "./broker-not-connected-error";
 import { BrokerProbe } from "./broker-probe";
 import { BrokerSaturation } from "./broker-saturation";
 import { ClientLifecycle } from "./client-lifecycle";
-import { createReadClient, createWriteClient, WriteClient } from "./clients";
+import {
+	createReadClient,
+	createWriteClient,
+	ReadClient,
+	WriteClient,
+	whileOpening,
+} from "./clients";
 import { ConsumerLoop } from "./consumer-loop";
 import { ConsumerHandle, ConsumerRegistry } from "./consumer-registry";
 import { ConsumerSaturation } from "./consumer-saturation";
-import { asBrokerError } from "./errors";
+import { asBrokerError, commandFailure } from "./errors";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { MaintenanceSweep } from "./maintenance-sweep";
 import { NoopBrokerProbe } from "./noop-broker-probe";
@@ -31,6 +44,7 @@ import {
 	resolveOptions,
 } from "./options";
 import { RedisAddresses } from "./redis-addresses";
+import { RedisConnection } from "./redis-connection";
 import { RedriveResult } from "./redrive-result";
 import { minStreamId } from "./stream-id";
 import { bodyOf, PAYLOAD_FIELD } from "./stream-message";
@@ -44,12 +58,14 @@ export class RedisStreamsBroker implements Broker {
 	private readonly addresses: RedisAddresses;
 	private readonly createThroughput: () => Throughput;
 	private readonly throughput: Throughput;
-	private readonly probe: BrokerProbe;
-	private writeClient?: WriteClient;
+	private readonly probe: BrokerProbe<unknown>;
+	private connection?: RedisConnection;
+	private health = new ConsumerLifetime("starting");
+	private closing?: Promise<void>;
 	private lifecycle?: ClientLifecycle;
 	private readonly heartbeatSweep: MaintenanceSweep;
 	private readonly reapSweep: MaintenanceSweep;
-	private readonly consumers = new ConsumerRegistry();
+	private readonly consumers = new ConsumerRegistry<ConsumerLoop>();
 	private readonly registryCursors = new Map<string, string>();
 
 	constructor(
@@ -76,37 +92,129 @@ export class RedisStreamsBroker implements Broker {
 		);
 	}
 
-	async connect(): Promise<void> {
-		if (this.writeClient !== undefined) throw new BrokerAlreadyConnectedError();
-
-		try {
-			this.writeClient = createWriteClient(this.options.redis);
-			this.lifecycle = new ClientLifecycle(this.probe);
-			this.lifecycle.watch(this.writeClient);
-			await this.writeClient.connect();
-		} catch (error) {
-			this.lifecycle?.stop();
-			await Promise.allSettled([this.writeClient?.close()]);
-			this.writeClient = undefined;
-			this.lifecycle = undefined;
-			throw error;
-		}
-
-		this.throughput.start();
-		this.heartbeatSweep.start();
-		this.reapSweep.start();
+	get lifetime(): ConsumerObservation {
+		return this.health.observation;
 	}
 
-	async close(): Promise<void> {
+	async connect(): Promise<void> {
+		if (this.connection) throw new BrokerAlreadyConnectedError();
+
+		if (
+			this.health.state.status === "terminal" ||
+			this.health.state.status === "stopped"
+		)
+			this.health = new ConsumerLifetime("starting");
+		this.closing = undefined;
+		let writer: WriteClient;
+		try {
+			writer = createWriteClient(this.options.redis);
+		} catch {
+			// The SDK can include the credential-bearing URL in configuration errors.
+			const error = new InvalidFlumeConfigurationError(
+				"redis",
+				"valid Redis connection options with compatible URL and TLS settings",
+			);
+			this.health.fail("refused", error, "connection");
+			throw error;
+		}
+		const connection = new RedisConnection(writer, this.health);
+		this.connection = connection;
+		this.lifecycle = new ClientLifecycle(this.probe);
+		this.lifecycle.watch(writer, {
+			reconnecting: () => {
+				connection.lifetime.stall();
+				for (const loop of this.consumers) loop.refreshHealth();
+			},
+			ready: () => {
+				connection.lifetime.resume();
+				for (const loop of this.consumers) loop.refreshHealth();
+			},
+			ended: (reason, error) => {
+				const active = connection.lifetime.state.status !== "starting";
+				connection.revoke();
+				const affected = [...this.consumers];
+				ConsumerLifetime.failConnection(
+					[connection.lifetime, ...affected.map((loop) => loop.lifetime)],
+					reason,
+					error,
+				);
+				for (const loop of affected) loop.ended(error);
+				if (active) void this.close().catch(() => {});
+			},
+		});
+		try {
+			await connection.track((signal) =>
+				whileOpening(writer, signal, async () => {
+					this.throughput.start();
+					this.heartbeatSweep.start();
+					this.reapSweep.start();
+				}),
+			);
+		} catch (error) {
+			if (this.connection !== connection) throw error;
+
+			if (!this.closing) {
+				connection.lifetime.fail("failed", error, "connection");
+			}
+			try {
+				await this.close();
+			} catch (cleanup) {
+				throw new AggregateError(
+					[error, cleanup],
+					"Redis connection and rollback failed",
+					{ cause: error },
+				);
+			}
+			throw error;
+		}
+	}
+
+	close(): Promise<void> {
+		if (this.closing) return this.closing;
+
+		const connection = this.connection;
+		if (!connection) {
+			this.health.stop();
+			return Promise.resolve();
+		}
+
+		const barrier = Promise.withResolvers<void>();
+		this.closing = barrier.promise;
+		connection.lifetime.drain();
 		this.lifecycle?.stop();
-		this.heartbeatSweep.stop();
-		this.reapSweep.stop();
-		this.throughput.stop();
-		await this.cleanupBroadcastGroups();
-		this.consumers.stopAll();
-		await Promise.allSettled([this.writeClient?.close()]);
-		this.writeClient = undefined;
-		this.lifecycle = undefined;
+		connection.revoke();
+		void this.closeConnection(connection)
+			.finally(() => {
+				this.connection = undefined;
+			})
+			.then(barrier.resolve, barrier.reject);
+		return barrier.promise;
+	}
+
+	private async closeConnection(connection: RedisConnection): Promise<void> {
+		const operations = [
+			this.heartbeatSweep.stop(),
+			this.reapSweep.stop(),
+			this.consumers.stopAll(),
+			connection.settled(),
+			Promise.resolve().then(() => this.throughput.stop()),
+		];
+		const deadline = setTimeout(
+			() => connection.writer.destroy(),
+			this.options.readDeadline,
+		);
+		try {
+			const results = await Promise.allSettled(operations);
+			const failures = results.flatMap((result) =>
+				result.status === "rejected" ? [result.reason] : [],
+			);
+			if (failures.length)
+				throw new AggregateError(failures, "Redis shutdown failed");
+		} finally {
+			clearTimeout(deadline);
+			connection.writer.destroy();
+			connection.lifetime.stop();
+		}
 	}
 
 	async publish(topic: Topic, body: Bytes): Promise<void> {
@@ -126,52 +234,78 @@ export class RedisStreamsBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
+		return activateConsumer(await this.prepare(sub, deliver));
+	}
+
+	async prepare(
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal?: AbortSignal,
+	): Promise<PreparedConsumer> {
+		const connection = this.requireConnection();
+		return connection.track((shutdown) =>
+			this.bind(
+				connection.writer,
+				sub,
+				deliver,
+				signal ? AbortSignal.any([shutdown, signal]) : shutdown,
+			),
+		);
+	}
+
+	private async bind(
+		writer: WriteClient,
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal: AbortSignal,
+	): Promise<PreparedConsumer> {
 		const stream = this.addresses.stream(sub.topic);
 		const broadcast = sub.delivery === DeliveryMode.Broadcast;
 		const group = this.addresses.group(sub, this.options.instanceId);
-		await this.claimSubscriptionSpec(group, sub);
-		await this.ensureGroup(stream, group, sub.startFrom);
-
-		if (broadcast) {
-			await this.registerBroadcastGroup(stream, group);
-		}
-
 		const readClient = createReadClient(this.options.redis);
-		await readClient.connect();
+		try {
+			await whileOpening(readClient, signal, async () => {
+				await this.claimSubscriptionSpec(readClient, group, sub);
+				await this.ensureGroup(readClient, stream, group, sub.startFrom);
+				if (broadcast)
+					await this.registerBroadcastGroup(readClient, stream, group);
+			});
+			signal.throwIfAborted();
+			const loop = new ConsumerLoop({
+				topic: sub.topic,
+				stream,
+				group,
+				broadcast,
+				handler: deliver,
+				readClient,
+				throughput: this.createThroughput(),
+				brokerThroughput: this.throughput,
+				options: this.options,
+				writeClient: writer,
+				probe: this.probe,
+				registry: this.consumers,
+				releaseGroup: () => this.destroyBroadcastGroup(writer, stream, group),
+			});
+			const stop = this.consumers.add(loop);
+			return {
+				lifetime: loop.lifetime.observation,
+				activate: () => loop.activate(),
+				stop,
+			};
+		} catch (error) {
+			readClient.destroy();
+			const reason = commandFailure(error);
+			if (reason) throw new ConsumerBindingError(reason, error);
 
-		const throughput = this.createThroughput();
-		throughput.start();
-
-		const loop = new ConsumerLoop({
-			topic: sub.topic,
-			stream,
-			group,
-			broadcast,
-			handler: deliver,
-			readClient,
-			throughput,
-			brokerThroughput: this.throughput,
-			options: this.options,
-			writeClient: () => this.requireWriteClient(),
-			probe: this.probe,
-			registry: this.consumers,
-		});
-		this.consumers.add(loop);
-		loop.start();
-
-		return {
-			stop: async () => {
-				this.consumers.stop(loop);
-				if (broadcast) await this.destroyBroadcastGroup(stream, group);
-			},
-		};
+			throw error;
+		}
 	}
 
 	private async claimSubscriptionSpec(
+		client: ReadClient,
 		group: string,
 		sub: Subscription,
 	): Promise<void> {
-		const client = this.requireWriteClient();
 		const revision = JSON.stringify([
 			sub.startFrom,
 			sub.retry.maxAttempts,
@@ -198,13 +332,16 @@ export class RedisStreamsBroker implements Broker {
 	}
 
 	private async registerDurableSpec(
-		client: WriteClient,
+		client: ReadClient,
 		group: string,
 		revision: string,
 	): Promise<string | null> {
 		const key = this.addresses.specificationKey(group);
 		const claimed = await client.set(key, revision, { condition: "NX" });
-		return claimed === null ? client.get(key) : revision;
+		if (claimed !== null) return revision;
+
+		const existing = await client.get(key);
+		return existing?.toString() ?? null;
 	}
 
 	async redriveDeadLetters(parking: Topic): Promise<RedriveResult> {
@@ -215,8 +352,9 @@ export class RedisStreamsBroker implements Broker {
 		const redrivenKey = this.addresses.redriveKey(parking);
 		const live = new Topic(parking.name);
 		const writeClient = this.requireWriteClient();
-		const readClient = createReadClient(this.options.redis);
-		await readClient.connect();
+		const readClient = writeClient.withTypeMapping({
+			[RESP_TYPES.BLOB_STRING]: Buffer,
+		});
 
 		let redriven = 0;
 		let skipped = 0;
@@ -240,8 +378,6 @@ export class RedisStreamsBroker implements Broker {
 			}
 		} catch (error) {
 			throw asBrokerError(error);
-		} finally {
-			await readClient.close();
 		}
 
 		const result: RedriveResult = { redriven, skipped };
@@ -289,28 +425,30 @@ export class RedisStreamsBroker implements Broker {
 	}
 
 	private async ensureGroup(
+		client: ReadClient,
 		stream: string,
 		group: string,
 		startFrom: StartFrom,
 	): Promise<void> {
 		const start = startFrom === "beginning" ? "0" : "$";
 		try {
-			await this.requireWriteClient().xGroupCreate(stream, group, start, {
+			await client.xGroupCreate(stream, group, start, {
 				MKSTREAM: true,
 			});
 		} catch (error) {
 			if (error instanceof Error && error.message.includes("BUSYGROUP")) {
 				return;
 			}
-			throw asBrokerError(error);
+			throw error;
 		}
 	}
 
 	private async heartbeat(): Promise<void> {
-		const writeClient = this.writeClient;
+		const writeClient = this.connection?.writer;
 		if (writeClient === undefined) return;
+		const consumers = [...this.consumers];
 		const refreshes: Promise<unknown>[] = [];
-		for (const consumer of this.consumers) {
+		for (const consumer of consumers) {
 			if (!consumer.broadcast) continue;
 			refreshes.push(
 				writeClient.set(this.addresses.heartbeatKey(consumer.group), "1", {
@@ -321,14 +459,27 @@ export class RedisStreamsBroker implements Broker {
 				}),
 			);
 		}
-		await Promise.all(refreshes);
+		const refreshResults = Promise.allSettled(refreshes);
+		const failures: unknown[] = [];
+		for (const consumer of consumers) {
+			try {
+				await consumer.checkHeldGroup();
+			} catch (error) {
+				failures.push(error);
+			}
+		}
+		for (const result of await refreshResults) {
+			if (result.status === "rejected") failures.push(result.reason);
+		}
+		if (failures.length)
+			throw new AggregateError(failures, "Redis heartbeat checks failed");
 	}
 
 	private async registerBroadcastGroup(
+		writeClient: ReadClient,
 		stream: string,
 		group: string,
 	): Promise<void> {
-		const writeClient = this.requireWriteClient();
 		// Heartbeat key written BEFORE registry SADD: a reaper racing between the two writes
 		// would destroy a brand-new group if the key were absent when it checks the registry.
 		await writeClient.set(this.addresses.heartbeatKey(group), "1", {
@@ -338,7 +489,7 @@ export class RedisStreamsBroker implements Broker {
 	}
 
 	private async reap(): Promise<void> {
-		const writeClient = this.writeClient;
+		const writeClient = this.connection?.writer;
 		if (writeClient === undefined) return;
 		const streams = new Set<string>();
 		for (const consumer of this.consumers) streams.add(consumer.stream);
@@ -444,28 +595,28 @@ export class RedisStreamsBroker implements Broker {
 		return lastDeliveredId;
 	}
 
-	private async cleanupBroadcastGroups(): Promise<void> {
-		if (this.writeClient === undefined) return;
-		for (const consumer of this.consumers) {
-			if (!consumer.broadcast) continue;
-			await this.destroyBroadcastGroup(consumer.stream, consumer.group).catch(
-				() => {},
-			);
-		}
-	}
-
 	private async destroyBroadcastGroup(
+		writeClient: WriteClient,
 		stream: string,
 		group: string,
 	): Promise<void> {
-		const writeClient = this.requireWriteClient();
 		await writeClient.xGroupDestroy(stream, group);
 		await writeClient.sRem(this.addresses.registryKey(stream), group);
 		await writeClient.del(this.addresses.heartbeatKey(group));
 	}
 
 	private requireWriteClient(): WriteClient {
-		if (this.writeClient === undefined) throw new BrokerNotConnectedError();
-		return this.writeClient;
+		return this.requireConnection().writer;
+	}
+
+	private requireConnection(): RedisConnection {
+		if (this.health.state.status === "terminal") throw new BrokerClosedError();
+
+		if (!this.connection || this.health.state.status === "starting")
+			throw new BrokerNotConnectedError();
+
+		if (this.connection.signal.aborted) throw new BrokerClosedError();
+
+		return this.connection;
 	}
 }

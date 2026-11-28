@@ -15,9 +15,9 @@ type HealthVerdict = ReportedVerdict | { readonly kind: "ignored" };
 const IGNORED: HealthVerdict = { kind: "ignored" };
 
 const VERDICTS: Record<ConsumerNotification["type"], HealthVerdict> = {
-	consumer_deleted: { kind: "stalled", reason: "consumer_deleted" },
-	consumer_not_found: { kind: "stalled", reason: "consumer_not_found" },
-	stream_not_found: { kind: "stalled", reason: "stream_not_found" },
+	consumer_deleted: IGNORED,
+	consumer_not_found: IGNORED,
+	stream_not_found: IGNORED,
 	heartbeats_missed: { kind: "stalled", reason: "heartbeats_missed" },
 	no_responders: { kind: "degraded", reason: "no_responders" },
 	exceeded_limits: { kind: "degraded", reason: "exceeded_limits" },
@@ -37,15 +37,6 @@ interface ReasonState {
 	lastEmittedAt: number;
 	suppressed: number;
 	consecutive?: number;
-}
-
-// Only these two notifications carry the library's own consecutive-failure
-// count; the reachable stream_not_found emits { type, name } alone.
-function consecutiveOf(notification: ConsumerNotification): number | undefined {
-	return notification.type === "heartbeats_missed" ||
-		notification.type === "consumer_not_found"
-		? notification.count
-		: undefined;
 }
 
 // The library turns its heartbeat monitor off while disconnected, so an outage
@@ -114,6 +105,7 @@ export class ConsumerHealth {
 		subject: string,
 		durable: string,
 		hasEnded: () => boolean,
+		onNotification?: (notification: ConsumerNotification) => void,
 	): Promise<void> {
 		const states = new Map<string, ReasonState>();
 		const outage = new Outage(this.idleHeartbeat, this.ticker, hasEnded, () =>
@@ -132,6 +124,9 @@ export class ConsumerHealth {
 			for await (const notification of source) {
 				// a type the library sends but does not declare must not throw in
 				// here: that would end health reporting for the process lifetime
+				onNotification?.(notification);
+				if (hasEnded()) break;
+
 				const verdict = VERDICTS[notification.type] ?? IGNORED;
 				if (notification.type === "next" || verdict.kind === "stalled") {
 					outage.heardFrom();
@@ -140,13 +135,16 @@ export class ConsumerHealth {
 
 				const state = this.stateFor(states, verdict);
 				state.suppressed += 1;
-				state.consecutive = consecutiveOf(notification);
+				state.consecutive =
+					notification.type === "heartbeats_missed"
+						? notification.count
+						: undefined;
 				if (this.due(state)) this.emit(state, subject, durable);
 			}
 
-			this.flush(states, subject, durable);
+			if (!hasEnded()) this.flush(states, subject, durable);
 		} catch {
-			this.reportWatchFailure(states, subject, durable);
+			if (!hasEnded()) this.reportWatchFailure(states, subject, durable);
 		} finally {
 			unsubscribe();
 			outage.end();

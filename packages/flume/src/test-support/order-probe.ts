@@ -1,4 +1,4 @@
-import { DeliveredMessage } from "../ports/consumer";
+import { Consumer } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 
@@ -10,6 +10,24 @@ export interface ProbeCall {
 
 export class OrderProbe implements Probe {
 	readonly calls: ProbeCall[] = [];
+	private current?: FakeDeliveredMessage;
+
+	observe(consumer: Consumer): Consumer {
+		return {
+			prepare: (sub, deliver, signal) =>
+				consumer.prepare(
+					sub,
+					(msg) => {
+						if (!(msg instanceof FakeDeliveredMessage))
+							throw new Error("expected a fake broker delivery");
+
+						this.current = msg;
+						return deliver(msg);
+					},
+					signal,
+				),
+		};
+	}
 
 	dispatched(): void {
 		this.calls.push({ call: "dispatched", acked: false, nacked: false });
@@ -17,25 +35,27 @@ export class OrderProbe implements Probe {
 
 	dispatchFailed(): void {}
 
-	processed(_sub: unknown, msg: DeliveredMessage, _timing: unknown): void {
-		this.record("processed", msg);
+	processed(): void {
+		this.record("processed");
 	}
 
-	failed(_sub: unknown, msg: DeliveredMessage): void {
-		this.record("failed", msg);
+	failed(): void {
+		this.record("failed");
 	}
 
-	ackFailed(_sub: unknown, msg: DeliveredMessage): void {
-		this.record("ackFailed", msg);
+	ackFailed(): void {
+		this.record("ackFailed");
 	}
 
-	deadLettered(_sub: unknown, msg: DeliveredMessage): void {
-		this.record("deadLettered", msg);
+	deadLettered(): void {
+		this.record("deadLettered");
 	}
 
-	private record(call: ProbeCall["call"], msg: DeliveredMessage): void {
-		const acked = msg instanceof FakeDeliveredMessage ? msg.acked : false;
-		const nacked = msg instanceof FakeDeliveredMessage ? msg.nacked : false;
+	private record(call: ProbeCall["call"]): void {
+		if (!this.current)
+			throw new Error("expected a broker delivery before its probe event");
+
+		const { acked, nacked } = this.current;
 		this.calls.push({ call, acked, nacked });
 	}
 }

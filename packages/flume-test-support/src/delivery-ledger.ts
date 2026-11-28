@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+	activateConsumer,
 	Broker,
 	Clock,
 	Codec,
@@ -277,13 +278,23 @@ export class DeliveryLedger {
 		codec: Codec,
 		instance: string | undefined,
 	): Broker {
-		return {
-			publish: (topic, body) => broker.publish(topic, body),
-			consume: (sub, deliver) =>
-				broker.consume(sub, (message) => {
+		const prepare: Broker["prepare"] = (sub, deliver, signal) =>
+			broker.prepare(
+				sub,
+				(message) => {
 					this.delivered(sub, instance, codec, message);
 					return deliver(message);
-				}),
+				},
+				signal,
+			);
+		return {
+			get lifetime() {
+				return broker.lifetime;
+			},
+			publish: (topic, body) => broker.publish(topic, body),
+			prepare,
+			consume: async (sub, deliver) =>
+				activateConsumer(await prepare(sub, deliver)),
 		};
 	}
 

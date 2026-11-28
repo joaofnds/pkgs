@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
+import { LoggingBrokerProbe } from "./logging-broker-probe";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "./test-support/throwing-broker-probe";
 
@@ -52,12 +53,50 @@ describe(GuardedBrokerProbe, () => {
 				stream: "stream",
 				group: "group",
 				consecutive: 2,
-				error: new Error("stall"),
+				error: { name: "Error", message: "stall" },
 			},
 		]);
 		expect(delegate.consumerStoppedCalls).toEqual([
-			{ stream: "stream", group: "group", error: new Error("nogroup") },
+			{
+				stream: "stream",
+				group: "group",
+				error: { name: "Error", message: "nogroup" },
+			},
 		]);
+	});
+
+	it("detaches redrive results and strips capabilities from observed failures", () => {
+		const result = { redriven: 2, skipped: 1 };
+		const fault = Object.assign(new Error("lost"), {
+			body: Uint8Array.of(1),
+			ack() {},
+		});
+		probe.redrove(result);
+		probe.consumerStopped({ stream: "orders", group: "billing", error: fault });
+		const observed = delegate.redroveResults[0];
+		expect(observed).not.toBe(result);
+		expect(Reflect.set(observed, "redriven", 0)).toBe(false);
+		expect(result.redriven).toBe(2);
+		expect(delegate.consumerStoppedCalls[0].error).toEqual({
+			name: "Error",
+			message: "lost",
+		});
+		expect(Object.isFrozen(delegate.consumerStoppedCalls[0].error)).toBe(true);
+	});
+
+	it("contains a rejection from the logger after returning to the broker", async () => {
+		const called = Promise.withResolvers<void>();
+		const logger = new LoggingBrokerProbe({
+			async info() {
+				called.resolve();
+				throw new Error("logger unavailable");
+			},
+			warn() {},
+			error() {},
+		});
+		new GuardedBrokerProbe(logger).connected();
+		await called.promise;
+		await new Promise<void>((resolve) => setImmediate(resolve));
 	});
 
 	it("swallows errors thrown by the delegate", () => {

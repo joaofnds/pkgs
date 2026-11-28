@@ -1,7 +1,7 @@
 import { SweepAlreadyStartedError } from "./sweep-already-started-error";
 
 export class MaintenanceSweep {
-	private inFlight = false;
+	private inFlight?: Promise<void>;
 	private skippedTicks = 0;
 	private timer?: ReturnType<typeof setInterval>;
 
@@ -21,11 +21,10 @@ export class MaintenanceSweep {
 		this.timer = setInterval(() => this.run(), this.intervalMs);
 	}
 
-	stop(): void {
-		if (this.timer === undefined) return;
-
+	async stop(): Promise<void> {
 		clearInterval(this.timer);
 		this.timer = undefined;
+		await this.inFlight;
 	}
 
 	async run(): Promise<void> {
@@ -34,13 +33,13 @@ export class MaintenanceSweep {
 			return;
 		}
 
-		this.inFlight = true;
+		this.inFlight = Promise.resolve()
+			.then(() => this.sweep())
+			.catch((error) => this.reportFailure(error));
 		try {
-			await this.sweep();
-		} catch (error) {
-			this.reportFailure(error);
+			await this.inFlight;
 		} finally {
-			this.inFlight = false;
+			this.inFlight = undefined;
 		}
 	}
 }

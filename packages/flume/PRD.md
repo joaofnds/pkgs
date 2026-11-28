@@ -241,10 +241,12 @@ interface Publisher {
 // redeliveries through this one callback; `deliveryCount` distinguishes them. The
 // adapter owns all redelivery mechanics (reclaim, idle timeouts, group mgmt).
 interface Consumer {
-  consume(
+  readonly lifetime?: ConsumerObservation;
+  prepare(
     sub: Subscription,
     deliver: (msg: DeliveredMessage) => Promise<void>,
-  ): Promise<RunningConsumer>;
+    signal?: AbortSignal,
+  ): Promise<PreparedConsumer>;
 }
 
 interface DeliveredMessage {
@@ -263,11 +265,13 @@ interface DeliveredMessage {
   nack(): Promise<void>; // leave pending → reclaim loop redelivers it later
 }
 
-interface RunningConsumer { stop(): Promise<void>; }
+interface RunningConsumer { readonly lifetime: ConsumerObservation; stop(): Promise<void>; }
+interface PreparedConsumer extends RunningConsumer { activate(): Promise<void>; }
 
-// A broker is just both roles. Redis adapter implements both; the API tier may
-// only construct the Publisher half, the worker tier only the Consumer half.
-type Broker = Publisher & Consumer;
+interface Broker extends Publisher, Consumer {
+  readonly lifetime: ConsumerObservation;
+  consume(sub: Subscription, deliver: (msg: DeliveredMessage) => Promise<void>): Promise<RunningConsumer>;
+}
 
 interface Codec {
   encodeInto?(value: unknown, destination: Bytes): number;
@@ -276,20 +280,20 @@ interface Codec {
 
 interface Clock { now(): Date; }
 
-// Observability port — real metrics/logs in prod, no-op fake in tests.
-// Best-effort and never load-bearing: implementations MUST NOT throw, and the
-// core guards every call (§11) so a misbehaving probe can never make dispatch
-// reject after a successful publish, nor block an ack/nack. Synchronous, no
-// control-flow side-effects.
+// Flume guards these callbacks and observes their results independently of settlement.
 interface Probe {
-  dispatched(topic: Topic): void;
-  dispatchFailed(topic: Topic, error: unknown): void;
-  processed(sub: Subscription, msg: DeliveredMessage, timing: ProcessingTiming): void;
-  failed(sub: Subscription, msg: DeliveredMessage, error: unknown): void;
-  ackFailed(sub: Subscription, msg: DeliveredMessage, error: unknown): void;
-  deadLettered(sub: Subscription, msg: DeliveredMessage): void;
+  consumerEnded?(event: ConsumerEndObservation): void;
+  policyFailed?(error: FailureObservation): void;
+  dispatched(topic: TopicObservation): void;
+  dispatchFailed(topic: TopicObservation, error: FailureObservation): void;
+  processed(sub: SubscriptionObservation, msg: DeliveryObservation, timing: ProcessingTiming): void;
+  failed(sub: SubscriptionObservation, msg: DeliveryObservation, error: FailureObservation): void;
+  ackFailed(sub: SubscriptionObservation, msg: DeliveryObservation, error: FailureObservation): void;
+  deadLettered(sub: SubscriptionObservation, msg: DeliveryObservation): void;
 }
 ```
+
+An adapter's `prepare` binds the subscription and returns a handle that owns its acquired resources. Pulling or claiming a message must wait until `activate`. The worker commits only after all bindings succeed, then activates them. An activation may deliver its first message before its promise resolves. The raw broker's `consume` binds and activates in one call. Stopping either a prepared or an active handle must release its acquisitions.
 
 ### Core application services
 
@@ -594,12 +598,13 @@ Saturation **gauges** are an on-demand *query* (`RedisStreamsBroker.sampleSatura
 not a probe push — gauges are pull-shaped and a sampling timer would put
 continuous Redis load on the system even when unobserved (see §11.1).
 
-**Best-effort, never load-bearing.** Probe implementations must not throw, and
-the core guards every probe call (wraps it, swallows errors) so observability can
-never change messaging behavior — a thrown probe must not make `dispatch` reject
-after a successful publish, nor prevent an `ack`/`nack`. Each adapter applies the
-same guard to its `BrokerProbe` (`GuardedBrokerProbe`). Broker side-effects always
-complete before the probe call, and the probe call is always last in its branch (§5).
+**Best-effort observation.** The core calls each probe after the broker operation
+and contains synchronous exceptions and promise rejections. Async callbacks can
+finish independently of the next publish or delivery. A subscription snapshot
+identifies the topic, namespace, name, delivery mode and start position. A delivery
+snapshot records the topic, broker ID, delivery count and broadcast instance.
+Both snapshots and processing timing are frozen. Failure metadata preserves an
+error's name and message or describes a thrown value. Publish failures propagate to the publisher's caller. A handler failure triggers a nack and a failure observation. A successful nack completes the delivery callback. Each adapter guards its own operational probe.
 
 **One rule sets every `BrokerProbe` signature: a member carrying more than one
 field takes a readonly record; a member carrying zero or one field stays
@@ -607,7 +612,7 @@ positional.** It exists because a published port's positional arguments of the
 same type are silently swappable at a call site and cannot grow a field without a
 breaking release. It governs the adapter-owned `BrokerProbe` ports only. The core
 `Probe` is deliberately exempt: its multi-argument members take mutually
-unassignable types (`Subscription`, `DeliveredMessage`, `ProcessingTiming`), so a
+unassignable types (`SubscriptionObservation`, `DeliveryObservation`, `ProcessingTiming`), so a
 swap is already a compile error and the rule would buy nothing.
 
 ### 11.1 Coverage status (audited 2026-06-23)

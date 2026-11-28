@@ -1,15 +1,28 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { Bytes, DeliveredMessage, Topic } from "@joaofnds/flume";
+import {
+	Bytes,
+	ConsumerFailureReason,
+	ConsumerLifetime,
+	DeliveredMessage,
+	Topic,
+} from "@joaofnds/flume";
 import { Throughput } from "@joaofnds/throughput";
 import { AckBatch } from "./ack-batch";
+import { BrokerClosedError } from "./broker-closed-error";
 import { BrokerProbe } from "./broker-probe";
-import { createReadClient, ReadClient, WriteClient } from "./clients";
+import {
+	createReadClient,
+	ReadClient,
+	WriteClient,
+	watchTermination,
+	whileOpening,
+} from "./clients";
 import { ConsumerHandle, ConsumerRegistry } from "./consumer-registry";
 import { RedisDeliveredMessage } from "./delivered-message";
 import {
 	asBrokerError,
+	commandFailure,
 	isClientClosedError,
-	isNoGroupError,
 	isReadDeadlineError,
 } from "./errors";
 import { ResolvedOptions } from "./options";
@@ -27,18 +40,23 @@ export class ConsumerLoop implements ConsumerHandle {
 	private readonly handler: (msg: DeliveredMessage) => Promise<void>;
 	private readClient: ReadClient;
 	private readonly throughput: Throughput;
-	private stopped = false;
+	readonly lifetime = new ConsumerLifetime("starting");
+	private readonly shutdown = new AbortController();
+	private activated = false;
+	private inFlight = 0;
 	private readClientAborted = false;
+	private opening?: Promise<void>;
 	private consecutiveReadFailures = 0;
 	private reclaimCursor = "0";
 	private lastReclaimAt = 0;
 	private ackBatch = new AckBatch();
 
 	private readonly options: ResolvedOptions;
-	private readonly writeClient: () => WriteClient;
+	private readonly writeClient: WriteClient;
 	private readonly brokerThroughput: Throughput;
-	private readonly probe: BrokerProbe;
-	private readonly registry: ConsumerRegistry;
+	private readonly probe: BrokerProbe<unknown>;
+	private readonly registry: ConsumerRegistry<ConsumerLoop>;
+	private readonly releaseGroup: () => Promise<void>;
 
 	constructor(props: {
 		topic: Topic;
@@ -50,9 +68,10 @@ export class ConsumerLoop implements ConsumerHandle {
 		throughput: Throughput;
 		brokerThroughput: Throughput;
 		options: ResolvedOptions;
-		writeClient: () => WriteClient;
-		probe: BrokerProbe;
-		registry: ConsumerRegistry;
+		writeClient: WriteClient;
+		probe: BrokerProbe<unknown>;
+		registry: ConsumerRegistry<ConsumerLoop>;
+		releaseGroup: () => Promise<void>;
 	}) {
 		this.topic = props.topic;
 		this.stream = props.stream;
@@ -66,28 +85,93 @@ export class ConsumerLoop implements ConsumerHandle {
 		this.writeClient = props.writeClient;
 		this.probe = props.probe;
 		this.registry = props.registry;
+		this.releaseGroup = props.releaseGroup;
+		this.watchReader(this.readClient);
 	}
 
-	start(): void {
-		this.readLoop();
+	async activate(): Promise<void> {
+		this.shutdown.signal.throwIfAborted();
+		if (this.activated) return;
+
+		this.activated = true;
+		this.throughput.start();
+		this.lifetime.resume();
+		this.refreshHealth();
+		void this.readLoop().catch((error) => this.fail("failed", error));
+	}
+
+	private watchReader(client: ReadClient): void {
+		client.on("reconnecting", () => this.refreshHealth());
+		client.on("ready", () => this.refreshHealth());
+		watchTermination(client, (reason, error) => {
+			if (this.readClient === client) this.fail(reason, error);
+		});
+	}
+
+	refreshHealth(): void {
+		if (!this.activated) return;
+
+		if (
+			!this.readClient.isReady ||
+			!this.writeClient.isReady ||
+			this.consecutiveReadFailures > 0
+		) {
+			this.lifetime.stall();
+		} else {
+			this.lifetime.resume();
+		}
+	}
+
+	async checkHeldGroup(): Promise<void> {
+		if (
+			this.inFlight === 0 ||
+			this.shutdown.signal.aborted ||
+			!this.writeClient.isReady
+		)
+			return;
+
+		try {
+			await this.writeClient.xPendingRange(
+				this.stream,
+				this.group,
+				"-",
+				"+",
+				1,
+			);
+		} catch (error) {
+			if (this.shutdown.signal.aborted) return;
+
+			const reason = commandFailure(error);
+			if (reason) {
+				this.fail(reason, error);
+				return;
+			}
+
+			this.probe.heartbeatFailed(error);
+		}
 	}
 
 	private async readLoop(): Promise<void> {
-		while (!this.stopped) {
+		while (!this.shutdown.signal.aborted) {
 			if (this.readClientAborted) {
 				try {
-					await this.replaceReadClient();
+					this.opening = this.replaceReadClient();
+					await this.opening;
 				} catch (error) {
-					if (this.stopsConsumer(error)) return;
+					if (this.shutdown.signal.aborted) return;
+
 					await this.stallConsumer(error);
 					continue;
+				} finally {
+					this.opening = undefined;
 				}
 			}
 
 			try {
 				await this.reclaimTurn();
 			} catch (error) {
-				if (this.stopsConsumer(error)) return;
+				if (this.shutdown.signal.aborted) return;
+
 				if (isReadDeadlineError(error)) {
 					await this.stallConsumer(error);
 					continue;
@@ -99,8 +183,10 @@ export class ConsumerLoop implements ConsumerHandle {
 			try {
 				await this.readTurn();
 				this.consecutiveReadFailures = 0;
+				this.refreshHealth();
 			} catch (error) {
-				if (this.stopsConsumer(error)) return;
+				if (this.shutdown.signal.aborted) return;
+
 				await this.stallConsumer(error);
 			}
 		}
@@ -132,7 +218,11 @@ export class ConsumerLoop implements ConsumerHandle {
 		} catch (error) {
 			// destroy() after the race settles: destroying first would reject the
 			// in-flight command with DisconnectsClientError and win the race with it.
-			if (isReadDeadlineError(error)) this.abortReadClient(client);
+			const reason = commandFailure(error);
+			if (reason) this.fail(reason, error);
+			else if (isClientClosedError(error) && !this.readClientAborted)
+				this.fail("exhausted", error);
+			else if (isReadDeadlineError(error)) this.abortReadClient(client);
 			throw error;
 		} finally {
 			clearTimeout(timer);
@@ -145,20 +235,31 @@ export class ConsumerLoop implements ConsumerHandle {
 	}
 
 	private async replaceReadClient(): Promise<void> {
+		this.shutdown.signal.throwIfAborted();
 		const client = createReadClient(this.options.redis);
 		// Assigned before the await so a concurrent stop can destroy a client that
 		// is still connecting.
 		this.readClient = client;
-		await this.withReadDeadline("connect", (fresh) => fresh.connect());
-
-		// A stop can race readiness, so isOpen confirms the replacement is usable.
-		// ReadDeadlineError, never ClientClosedError:
-		// the latter would route through stopsConsumer and stop a recoverable consumer.
-		if (!client.isOpen) {
-			this.abortReadClient(client);
-			throw new ReadDeadlineError("connect", this.options.readDeadline);
+		this.watchReader(client);
+		const timeout = new AbortController();
+		const deadline = new ReadDeadlineError(
+			"connect",
+			this.options.readDeadline,
+		);
+		const timer = setTimeout(
+			() => timeout.abort(deadline),
+			this.options.readDeadline,
+		);
+		const signal = AbortSignal.any([this.shutdown.signal, timeout.signal]);
+		try {
+			await whileOpening(client, signal, async () => {});
+			this.readClientAborted = false;
+		} catch (error) {
+			signal.throwIfAborted();
+			throw error;
+		} finally {
+			clearTimeout(timer);
 		}
-		this.readClientAborted = false;
 	}
 
 	private async readTurn(): Promise<void> {
@@ -187,6 +288,7 @@ export class ConsumerLoop implements ConsumerHandle {
 
 	private async stallConsumer(error: unknown): Promise<void> {
 		this.consecutiveReadFailures += 1;
+		this.lifetime.stall();
 
 		if (this.consecutiveReadFailures > 1) {
 			this.probe.consumerStalled({
@@ -197,20 +299,25 @@ export class ConsumerLoop implements ConsumerHandle {
 			});
 		}
 
-		await sleep(this.readBackoff(this.consecutiveReadFailures));
+		await sleep(this.readBackoff(this.consecutiveReadFailures), undefined, {
+			signal: this.shutdown.signal,
+		});
 	}
 
-	private stopsConsumer(error: unknown): boolean {
-		if (this.stopped) return true;
-		if (!isClientClosedError(error) && !isNoGroupError(error)) return false;
+	private fail(reason: ConsumerFailureReason, error: unknown): void {
+		if (this.shutdown.signal.aborted) return;
 
+		this.lifetime.fail(reason, error);
+		this.ended(error);
+	}
+
+	ended(error: unknown): void {
 		this.registry.stop(this);
 		this.probe.consumerStopped({
 			stream: this.stream,
 			group: this.group,
 			error,
 		});
-		return true;
 	}
 
 	private async reclaimTurn(): Promise<void> {
@@ -263,10 +370,33 @@ export class ConsumerLoop implements ConsumerHandle {
 		return this.throughput.perSecond();
 	}
 
-	stop(): void {
-		this.stopped = true;
-		this.throughput.stop();
-		if (this.readClient.isOpen) this.readClient.destroy();
+	async stop(): Promise<void> {
+		const intentional = this.lifetime.state.status !== "terminal";
+		this.lifetime.drain();
+		this.shutdown.abort(new BrokerClosedError());
+		const operations = [
+			Promise.resolve().then(() => this.readClient.destroy()),
+			Promise.resolve().then(() => this.throughput.stop()),
+			this.opening?.catch(() => {}),
+		];
+		if (intentional && this.broadcast) {
+			operations.push(Promise.resolve().then(() => this.releaseGroup()));
+		}
+
+		try {
+			const results = await Promise.allSettled(operations);
+			const failures = results.flatMap((result) =>
+				result.status === "rejected" ? [result.reason] : [],
+			);
+			if (failures.length > 0) {
+				throw new AggregateError(
+					failures,
+					"Redis subscription shutdown failed",
+				);
+			}
+		} finally {
+			this.lifetime.stop();
+		}
 	}
 
 	private readBackoff(consecutive: number): number {
@@ -294,6 +424,8 @@ export class ConsumerLoop implements ConsumerHandle {
 		body: Bytes,
 		deliveryCount: number,
 	): Promise<void> {
+		if (this.shutdown.signal.aborted) return;
+
 		const message = new RedisDeliveredMessage(
 			this.topic,
 			id,
@@ -302,7 +434,12 @@ export class ConsumerLoop implements ConsumerHandle {
 			() => this.scheduleAck(id),
 			this.broadcast ? this.options.instanceId : undefined,
 		);
-		await this.handler(message);
+		this.inFlight += 1;
+		try {
+			await this.handler(message);
+		} finally {
+			this.inFlight -= 1;
+		}
 	}
 
 	// Two foot-guns in this ack-coalescing pair: (1) the flush is a microtask, not a
@@ -311,6 +448,9 @@ export class ConsumerLoop implements ConsumerHandle {
 	// are parked. (2) flushAcks swaps in a fresh batch BEFORE awaiting, so acks landing
 	// mid-XACK coalesce into the next batch, not a list already in flight.
 	private scheduleAck(id: string): Promise<void> {
+		if (this.shutdown.signal.aborted)
+			return Promise.reject(new BrokerClosedError());
+
 		const batch = this.ackBatch;
 		if (batch.isEmpty()) {
 			queueMicrotask(() => this.flushAcks());
@@ -322,9 +462,12 @@ export class ConsumerLoop implements ConsumerHandle {
 		const batch = this.ackBatch;
 		this.ackBatch = new AckBatch();
 		try {
-			await this.writeClient().xAck(this.stream, this.group, batch.ids);
+			this.shutdown.signal.throwIfAborted();
+			await this.writeClient.xAck(this.stream, this.group, batch.ids);
 			batch.resolve();
 		} catch (error) {
+			const reason = commandFailure(error);
+			if (reason) this.fail(reason, error);
 			batch.reject(asBrokerError(error));
 		}
 	}

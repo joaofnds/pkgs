@@ -1,9 +1,11 @@
 import {
+	activateConsumer,
 	Broker,
 	Bytes,
+	ConsumerLifetime,
 	DeliveredMessage,
 	DeliveryMode,
-	RunningConsumer,
+	PreparedConsumer,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
@@ -43,21 +45,29 @@ export class MemoryBrokerNetwork {
 	connect(instance: string): Broker & { close(): Promise<void> } {
 		this.brokers += 1;
 		const owned: Consumer[] = [];
+		const lifetime = new ConsumerLifetime();
+		const prepare: Broker["prepare"] = async (sub, deliver) => {
+			const consumer = {
+				deliver,
+				instanceId:
+					sub.delivery === DeliveryMode.Broadcast ? instance : undefined,
+				busy: false,
+				stopped: false,
+				stopRequested: false,
+			};
+			owned.push(consumer);
+			return this.prepare(instance, sub, consumer);
+		};
 		return {
+			lifetime,
 			publish: async (topic, body) => this.publish(topic, body),
-			consume: async (sub, deliver) => {
-				const consumer = {
-					deliver,
-					instanceId:
-						sub.delivery === DeliveryMode.Broadcast ? instance : undefined,
-					busy: false,
-					stopped: false,
-					stopRequested: false,
-				};
-				owned.push(consumer);
-				return this.consume(instance, sub, consumer);
+			prepare,
+			consume: async (sub, deliver) =>
+				activateConsumer(await prepare(sub, deliver)),
+			close: async () => {
+				this.close(owned);
+				lifetime.stop();
 			},
-			close: async () => this.close(owned),
 		};
 	}
 
@@ -73,11 +83,11 @@ export class MemoryBrokerNetwork {
 		}
 	}
 
-	private consume(
+	private prepare(
 		instance: string,
 		sub: Subscription,
 		consumer: Consumer,
-	): RunningConsumer {
+	): PreparedConsumer {
 		const topicKey = sub.topic.key();
 		const groups = this.groups.get(topicKey) ?? new Map<string, Group>();
 		this.groups.set(topicKey, groups);
@@ -92,11 +102,17 @@ export class MemoryBrokerNetwork {
 			pending: history.map((entry) => ({ entry, count: 1 })),
 		};
 		groups.set(key, group);
-		group.consumers.push(consumer);
-		this.pump(group);
+		const lifetime = new ConsumerLifetime("starting");
 		return {
+			lifetime,
+			activate: async () => {
+				group.consumers.push(consumer);
+				lifetime.resume();
+				this.pump(group);
+			},
 			stop: async () => {
 				consumer.stopRequested = true;
+				lifetime.stop();
 				consumer.stopped = this.mutation !== "missing-stop";
 			},
 		};

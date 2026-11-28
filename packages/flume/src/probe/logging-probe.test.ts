@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode } from "../domain/delivery-mode";
-import { RetryPolicy } from "../domain/retry-policy";
-import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
-import { DeliveredMessage } from "../ports/consumer";
-import { RecordingHandler } from "../testing/recording-handler";
+import { DeliveryObservation, SubscriptionObservation } from "../ports/probe";
 import { LoggingProbe } from "./logging-probe";
 import { ProbeLogger } from "./probe-logger";
 
@@ -31,23 +28,15 @@ class RecordingLogger implements ProbeLogger {
 }
 
 const topic = new Topic("user.created");
-const sub = new Subscription({
-	topic,
+const sub: SubscriptionObservation = {
+	topic: topic.name,
 	name: "svc:send-email",
-	handler: new RecordingHandler(),
-	retry: new RetryPolicy({ maxAttempts: 3 }),
 	delivery: DeliveryMode.Competing,
-});
+	startFrom: "new",
+};
 
-function message(deliveryCount = 1): DeliveredMessage {
-	return {
-		topic,
-		id: "1718-0",
-		body: new Uint8Array(),
-		deliveryCount,
-		async ack() {},
-		async nack() {},
-	};
+function message(deliveryCount = 1): DeliveryObservation {
+	return { topic: topic.name, id: "1718-0", deliveryCount };
 }
 
 describe(LoggingProbe, () => {
@@ -139,18 +128,6 @@ describe(LoggingProbe, () => {
 				},
 			},
 		]);
-	});
-
-	it("stringifies a non-Error failure reason", () => {
-		probe.failed(sub, message(), "plain string reason");
-
-		expect(logger.lines[0].fields.error).toBe("plain string reason");
-	});
-
-	it("stringifies a non-Error ack failure reason", () => {
-		probe.ackFailed(sub, message(), "plain string reason");
-
-		expect(logger.lines[0].fields.error).toBe("plain string reason");
 	});
 
 	it("logs a dead-letter at error", () => {

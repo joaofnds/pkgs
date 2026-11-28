@@ -180,7 +180,10 @@ describe(LoggingBrokerProbe, () => {
 	});
 
 	it("stringifies a non-Error failure reason", () => {
-		probe.deliveryFailed("plain string reason");
+		probe.deliveryFailed({
+			name: "ThrownValue",
+			message: "plain string reason",
+		});
 
 		expect(logger.lines[0].fields.error).toBe("plain string reason");
 	});

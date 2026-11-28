@@ -2,7 +2,14 @@ import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
-import { Broker, DeliveredMessage, RunningConsumer } from "../ports/consumer";
+import {
+	activateConsumer,
+	Broker,
+	DeliveredMessage,
+	PreparedConsumer,
+	RunningConsumer,
+} from "../ports/consumer";
+import { ConsumerLifetime } from "../ports/consumer-lifetime";
 import { FakeDeliveredMessage } from "./fake-delivered-message";
 import { PublishedMessage } from "./published-message";
 
@@ -13,6 +20,7 @@ interface Registration {
 }
 
 export class FakeBroker implements Broker {
+	readonly lifetime = new ConsumerLifetime();
 	readonly published: PublishedMessage[] = [];
 	private readonly registrations = new Map<string, Registration>();
 	private ackError: unknown;
@@ -31,11 +39,27 @@ export class FakeBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
+		return activateConsumer(await this.prepare(sub, deliver));
+	}
+
+	async prepare(
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<PreparedConsumer> {
+		const lifetime = new ConsumerLifetime("starting");
 		const registration: Registration = { sub, deliver, stopped: false };
-		this.registrations.set(sub.key(), registration);
 		return {
+			lifetime,
+			activate: async () => {
+				if (lifetime.state.status !== "starting")
+					throw new Error("consumer cannot activate");
+
+				this.registrations.set(sub.key(), registration);
+				lifetime.resume();
+			},
 			stop: async () => {
 				registration.stopped = true;
+				lifetime.stop();
 			},
 		};
 	}

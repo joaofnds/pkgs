@@ -1,9 +1,11 @@
 import {
+	activateConsumer,
 	Broker,
 	Bytes,
+	ConsumerLifetime,
 	DeliveredMessage,
 	DeliveryMode,
-	RunningConsumer,
+	PreparedConsumer,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
@@ -32,9 +34,16 @@ export class LossyNetwork {
 	private seq = 0;
 
 	broker(instanceId: string): Broker {
+		const prepare = async (
+			sub: Subscription,
+			deliver: (msg: DeliveredMessage) => Promise<void>,
+		) => this.join(sub, instanceId, deliver);
 		return {
+			lifetime: new ConsumerLifetime(),
+			prepare,
 			publish: async (topic, body) => this.append(topic, body),
-			consume: async (sub, deliver) => this.join(sub, instanceId, deliver),
+			consume: async (sub, deliver) =>
+				activateConsumer(await prepare(sub, deliver)),
 		};
 	}
 
@@ -53,14 +62,20 @@ export class LossyNetwork {
 		sub: Subscription,
 		instanceId: string,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): RunningConsumer {
+	): PreparedConsumer {
 		const group = this.groupFor(sub, instanceId);
 		const registration: Registration = { deliver, stopped: false };
-		group.registrations.push(registration);
-		this.pump(group);
+		const lifetime = new ConsumerLifetime("starting");
 		return {
+			lifetime,
+			activate: async () => {
+				group.registrations.push(registration);
+				lifetime.resume();
+				this.pump(group);
+			},
 			stop: async () => {
 				registration.stopped = true;
+				lifetime.stop();
 			},
 		};
 	}

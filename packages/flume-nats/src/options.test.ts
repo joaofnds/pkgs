@@ -61,6 +61,14 @@ describe(resolveOptions, () => {
 		},
 	);
 
+	it("refuses an unbounded first dial even with a finite reconnect budget", () => {
+		expect(() =>
+			resolveOptions({
+				nats: { ...NATS, waitOnFirstConnect: true, maxReconnectAttempts: 1 },
+			}),
+		).toThrow(InvalidFlumeConfigurationError);
+	});
+
 	it("reconnects without limit by default", () => {
 		expect(resolveOptions({ nats: NATS }).nats.maxReconnectAttempts).toBe(-1);
 	});

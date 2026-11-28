@@ -1,28 +1,34 @@
 import {
+	activateConsumer,
 	Broker,
 	Bytes,
+	ConsumerBindingError,
+	ConsumerLifetime,
+	ConsumerObservation,
 	DeliveredMessage,
+	PreparedConsumer,
 	RunningConsumer,
 	Subscription,
 	Topic,
 	validateTopicFrame,
 } from "@joaofnds/flume";
 import {
-	DeliverPolicy,
 	JetStreamClient,
 	JetStreamManager,
 	jetstream,
 	jetstreamManager,
 } from "@nats-io/jetstream";
-import { NatsConnection } from "@nats-io/nats-core";
+import {
+	ConnectionError,
+	NatsConnection,
+	TimeoutError,
+} from "@nats-io/nats-core";
 import { connect, RequestError } from "@nats-io/transport-node";
 import { BrokerNotConnectedError } from "./broker-not-connected-error";
 import { BrokerProbe } from "./broker-probe";
 import { ConnectionLifecycle } from "./connection-lifecycle";
 import { consumeOptionsFor } from "./consume-options";
-import { ConsumerDrain } from "./consumer-drain";
-import { ConsumerHealth } from "./consumer-health";
-import { ConsumerRegistry } from "./consumer-registry";
+import { ConsumerEndedError } from "./consumer-ended-error";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import {
 	deliverPolicyFor,
@@ -30,13 +36,15 @@ import {
 	ensureStream,
 } from "./jetstream-topology";
 import { addressFor, consumerAddressFor, StreamAddress } from "./nats-address";
+import { NatsConsumer } from "./nats-consumer";
+import { natsFailureReason } from "./nats-failure-reason";
 import { NoopBrokerProbe } from "./noop-broker-probe";
 import {
 	NatsBrokerOptions,
 	ResolvedNatsOptions,
 	resolveOptions,
 } from "./options";
-import { StreamRecovery } from "./stream-recovery";
+import { PullReplyInbox } from "./pull-reply-inbox";
 
 interface Connection {
 	readonly nc: NatsConnection;
@@ -52,9 +60,14 @@ const REQUEST_TIMEOUT_MS = 5_000;
 export class NatsStreamsBroker implements Broker {
 	private connection?: Connection;
 	private readonly readyStreams = new Set<string>();
-	private readonly running = new ConsumerRegistry();
+	private readonly running = new Set<NatsConsumer>();
+	private readonly preparing = new Set<Promise<PreparedConsumer>>();
+	private owner = new ConsumerLifetime("starting");
+	private opening?: Promise<void>;
+	private closing?: Promise<void>;
+	private closed = false;
 	private readonly options: ResolvedNatsOptions;
-	private readonly probe: BrokerProbe;
+	private readonly probe: GuardedBrokerProbe;
 
 	constructor(
 		options: NatsBrokerOptions,
@@ -64,32 +77,105 @@ export class NatsStreamsBroker implements Broker {
 		this.probe = new GuardedBrokerProbe(probe);
 	}
 
-	async connect(): Promise<void> {
-		const nc = await connect(this.options.nats);
+	get lifetime(): ConsumerObservation {
+		return this.owner.observation;
+	}
 
+	connect(): Promise<void> {
+		if (this.closed) {
+			this.owner = new ConsumerLifetime("starting");
+			this.closed = false;
+			this.closing = undefined;
+		}
+		if (this.closing || this.owner.state.status === "terminal")
+			return Promise.reject(new BrokerNotConnectedError());
+
+		this.opening ??= this.open();
+		return this.opening;
+	}
+
+	private async open(): Promise<void> {
+		let nc: NatsConnection | undefined;
 		try {
+			nc = await connect(this.options.nats);
+			if (this.closing) throw new BrokerNotConnectedError();
+
 			const jsm = await jetstreamManager(nc, { timeout: REQUEST_TIMEOUT_MS });
+			if (this.closing) throw new BrokerNotConnectedError();
+
+			const lifecycle = new ConnectionLifecycle(this.probe);
 			this.connection = {
 				nc,
-				lifecycle: new ConnectionLifecycle(this.probe),
+				lifecycle,
 				js: jetstream(nc, { timeout: REQUEST_TIMEOUT_MS }),
 				jsm,
 			};
-		} catch (error) {
-			await nc.close();
-			throw error;
+			const owner = this.owner;
+			lifecycle.subscribe({
+				disconnected: () => owner.stall(),
+				reconnected: () => owner.resume(),
+			});
+			void lifecycle.watch(nc);
+			void nc.closed().then((cause) => this.connectionEnded(owner, cause));
+			owner.resume();
+			this.probe.connected();
+		} catch (cause) {
+			await nc?.close();
+			if (!this.closing) {
+				this.owner.fail(
+					natsFailureReason(cause, "failed"),
+					cause,
+					"connection",
+				);
+				this.opening = undefined;
+				this.closed = true;
+			}
+			throw cause;
 		}
-
-		this.probe.connected();
-		void this.connection.lifecycle.watch(nc);
 	}
 
-	async close(): Promise<void> {
-		this.running.stopAll();
-		if (this.connection) {
-			await this.connection.nc.close();
-			this.connection = undefined;
+	private connectionEnded(owner: ConsumerLifetime, cause: unknown): void {
+		if (owner !== this.owner || this.closing) return;
+
+		const error = cause ?? new ConsumerEndedError();
+		const exhausted =
+			cause === undefined ||
+			cause instanceof ConnectionError ||
+			cause instanceof TimeoutError;
+		const reason = natsFailureReason(error, exhausted ? "exhausted" : "failed");
+		NatsConsumer.connectionLost(this.running, owner, reason, error);
+	}
+
+	close(): Promise<void> {
+		if (this.closing) return this.closing;
+
+		this.closed = false;
+		this.owner.drain();
+		this.closing = this.shutdown();
+		return this.closing;
+	}
+
+	private async shutdown(): Promise<void> {
+		const connection = this.connection;
+		this.connection = undefined;
+		const stops = [...this.running].map(async (consumer) => consumer.stop());
+		try {
+			const results = await Promise.allSettled([
+				...stops,
+				connection?.nc.close(),
+				this.opening?.catch(() => {}),
+				Promise.allSettled(this.preparing),
+			]);
+			const errors = results.flatMap((r) =>
+				r.status === "rejected" ? [r.reason] : [],
+			);
+			if (errors.length)
+				throw new AggregateError(errors, "NATS broker shutdown failed");
+		} finally {
+			this.opening = undefined;
 			this.readyStreams.clear();
+			this.owner.stop();
+			this.closed = true;
 		}
 	}
 
@@ -114,57 +200,70 @@ export class NatsStreamsBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
+		return activateConsumer(await this.prepare(sub, deliver));
+	}
+
+	prepare(
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal?: AbortSignal,
+	): Promise<PreparedConsumer> {
+		const operation = this.bind(sub, deliver, signal).catch(
+			(cause: unknown) => {
+				const reason = natsFailureReason(cause, "failed");
+				if (reason === "failed") throw cause;
+
+				throw new ConsumerBindingError(reason, cause);
+			},
+		);
+		this.preparing.add(operation);
+		const remove = () => this.preparing.delete(operation);
+		void operation.then(remove, remove);
+		return operation;
+	}
+
+	private async bind(
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal?: AbortSignal,
+	): Promise<PreparedConsumer> {
+		signal?.throwIfAborted();
 		const address = consumerAddressFor(
 			sub,
 			this.options.generation,
 			this.options.instanceId,
 		);
-		const { stream, subject, durable } = address;
-		const { nc, lifecycle, js, jsm } = await this.ready(stream);
-		const startPolicy = deliverPolicyFor(sub);
-		const ensureDurable = (createPolicy: DeliverPolicy): Promise<void> =>
-			ensureConsumer(jsm, address, {
-				ackWaitMs: this.options.ackWait,
-				maxAttempts: sub.retry.maxAttempts,
-				startPolicy,
-				createPolicy,
-			});
-		// read before the durable is created, so a stream lost in between fails
-		// the durable's creation instead of being recorded as its stream
-		const streamCreated = await ensureStream(jsm, stream);
-		await ensureDurable(startPolicy);
-
-		const consumer = await js.consumers.get(stream.name, durable);
-		const messages = await consumer.consume(consumeOptionsFor(this.options));
-		// registered before any await: notify() only reaches listeners already
-		// registered, and the initial pull fires from the constructor
-		const status = messages.status();
-		const recoveryStatus = messages.status();
-		this.running.add(messages);
-		void new ConsumerHealth(this.probe, this.options.idleHeartbeat).watch(
-			status,
-			lifecycle,
-			subject,
-			durable,
-			() => this.running.stopRequested(messages) || nc.isClosed(),
+		const connection = await this.ready(address.stream);
+		await ensureConsumer(connection.jsm, address, {
+			ackWaitMs: this.options.ackWait,
+			maxAttempts: sub.retry.maxAttempts,
+			startPolicy: deliverPolicyFor(sub),
+		});
+		const inbox = new PullReplyInbox(connection.nc);
+		const pulls = jetstream(inbox.connection, { timeout: REQUEST_TIMEOUT_MS });
+		const durable = await pulls.consumers.get(
+			address.stream.name,
+			address.durable,
 		);
-		// everything in a recreated stream arrived after the loss, so the
-		// durable starts from its first message
-		void new StreamRecovery(
-			jsm,
-			stream,
-			() => ensureDurable(DeliverPolicy.All),
-			streamCreated,
-		).watch(recoveryStatus);
-		void new ConsumerDrain(this.probe, this.options.concurrency, nc, () =>
-			this.running.stopRequested(messages),
-		).drain(messages, address, deliver);
+		signal?.throwIfAborted();
+		if (this.connection !== connection || connection.nc.isClosed())
+			throw new BrokerNotConnectedError();
 
-		return {
-			stop: async () => {
-				this.running.stop(messages);
+		const handle = new NatsConsumer(
+			{
+				address,
+				open: () => durable.consume(consumeOptionsFor(this.options)),
+				deliver,
+				connection: connection.lifecycle,
+				revoked: inbox.revoked,
+				connectionClosed: () => connection.nc.isClosed(),
+				release: () => this.running.delete(handle),
 			},
-		};
+			this.probe,
+			this.options,
+		);
+		this.running.add(handle);
+		return handle;
 	}
 
 	private connected(): Connection {
@@ -177,6 +276,8 @@ export class NatsStreamsBroker implements Broker {
 		if (this.readyStreams.has(stream.name)) return connection;
 
 		await ensureStream(connection.jsm, stream);
+		if (this.connection !== connection) throw new BrokerNotConnectedError();
+
 		this.readyStreams.add(stream.name);
 
 		return connection;

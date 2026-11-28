@@ -198,6 +198,8 @@ describe(DeliveryLedger, () => {
 				publish: async () => {
 					throw failure;
 				},
+				lifetime: broker.lifetime,
+				prepare: broker.prepare.bind(broker),
 				consume: broker.consume.bind(broker),
 			});
 			app.subscribe(ORDERS, CHARGE);
@@ -219,6 +221,8 @@ describe(DeliveryLedger, () => {
 			publish: async () => {
 				await pending.promise;
 			},
+			lifetime: broker.lifetime,
+			prepare: broker.prepare.bind(broker),
 			consume: broker.consume.bind(broker),
 		});
 		app.subscribe(ORDERS, CHARGE);
@@ -245,6 +249,8 @@ describe(DeliveryLedger, () => {
 				await broker.publish(topic, body);
 				throw lostReply;
 			},
+			lifetime: broker.lifetime,
+			prepare: broker.prepare.bind(broker),
 			consume: broker.consume.bind(broker),
 		});
 		const charge = app.subscribe(ORDERS, CHARGE);
@@ -537,6 +543,8 @@ describe(DeliveryLedger, () => {
 				await held.promise;
 				await broker.publish(topic, body);
 			},
+			lifetime: broker.lifetime,
+			prepare: broker.prepare.bind(broker),
 			consume: broker.consume.bind(broker),
 		});
 		publisher.subscribe(ORDERS, CHARGE);

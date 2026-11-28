@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { ClientLifecycle, LifecycleEmitter } from "./client-lifecycle";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 
-type LifecycleEvent = "ready" | "reconnecting" | "error";
+type LifecycleEvent = "ready" | "reconnecting" | "error" | "terminated";
 type Listener = (error: unknown) => void;
 
 class FakeClient implements LifecycleEmitter {
-	isOpen = true;
+	destroy(): void {}
 	private readonly listeners = new Map<LifecycleEvent, Listener[]>();
 
 	on(event: LifecycleEvent, listener: Listener): this {
@@ -25,7 +25,7 @@ class FakeClient implements LifecycleEmitter {
 	}
 
 	giveUp(error: unknown): void {
-		this.isOpen = false;
+		this.fire("terminated", error);
 		this.fire("error", error);
 	}
 

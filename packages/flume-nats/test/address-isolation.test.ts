@@ -350,9 +350,9 @@ describe(NatsStreamsBroker, () => {
 		await waitFor(
 			() => harness.probe.deliveryFailures.length > 0 && received.length > 0,
 		);
-		expect(harness.probe.deliveryFailures[0]).toBeInstanceOf(
-			FrameTooLargeError,
-		);
+		expect(harness.probe.deliveryFailures[0]).toMatchObject({
+			name: FrameTooLargeError.name,
+		});
 		expect(received).toEqual([{ bytes: [1], instanceId: undefined }]);
 	});
 });

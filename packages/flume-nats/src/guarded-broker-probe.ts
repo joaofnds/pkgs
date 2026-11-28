@@ -1,46 +1,69 @@
+import { observeFailure, observeSafely } from "@joaofnds/flume";
 import {
 	BrokerProbe,
 	ConsumerDegradation,
 	ConsumerStall,
-	ConsumerStop,
 } from "./broker-probe";
 
 export class GuardedBrokerProbe implements BrokerProbe {
 	constructor(private readonly delegate: BrokerProbe) {}
 
 	connected(): void {
-		this.guard(() => this.delegate.connected());
+		observeSafely(() => this.delegate.connected());
 	}
 
 	disconnected(): void {
-		this.guard(() => this.delegate.disconnected());
+		observeSafely(() => this.delegate.disconnected());
 	}
 
 	reconnected(): void {
-		this.guard(() => this.delegate.reconnected());
+		observeSafely(() => this.delegate.reconnected());
 	}
 
 	deliveryFailed(error: unknown): void {
-		this.guard(() => this.delegate.deliveryFailed(error));
+		observeSafely(() => this.delegate.deliveryFailed(observeFailure(error)));
 	}
 
-	consumerStopped(stop: ConsumerStop): void {
-		this.guard(() => this.delegate.consumerStopped(stop));
+	consumerStopped(stop: {
+		readonly subject: string;
+		readonly durable: string;
+		readonly error: unknown;
+	}): void {
+		observeSafely(() =>
+			this.delegate.consumerStopped(
+				Object.freeze({
+					subject: stop.subject,
+					durable: stop.durable,
+					error: observeFailure(stop.error),
+				}),
+			),
+		);
 	}
 
 	consumerStalled(stall: ConsumerStall): void {
-		this.guard(() => this.delegate.consumerStalled(stall));
+		observeSafely(() =>
+			this.delegate.consumerStalled(
+				Object.freeze({
+					subject: stall.subject,
+					durable: stall.durable,
+					reason: stall.reason,
+					occurrences: stall.occurrences,
+					consecutive: stall.consecutive,
+				}),
+			),
+		);
 	}
 
 	consumerDegraded(degradation: ConsumerDegradation): void {
-		this.guard(() => this.delegate.consumerDegraded(degradation));
-	}
-
-	private guard(call: () => void): void {
-		try {
-			call();
-		} catch {
-			// swallow: a misbehaving broker probe must never break messaging
-		}
+		observeSafely(() =>
+			this.delegate.consumerDegraded(
+				Object.freeze({
+					subject: degradation.subject,
+					durable: degradation.durable,
+					reason: degradation.reason,
+					occurrences: degradation.occurrences,
+				}),
+			),
+		);
 	}
 }

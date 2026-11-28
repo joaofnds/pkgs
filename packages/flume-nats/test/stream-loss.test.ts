@@ -3,6 +3,7 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	RetryPolicy,
+	RunningConsumer,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
@@ -20,26 +21,18 @@ import {
 const RESUME_TIMEOUT_MS = 10_000;
 const OUTAGE_RESUME_TIMEOUT_MS = 15_000;
 
-const LOSS_REASONS = [
-	"consumer_deleted",
-	"consumer_not_found",
-	"stream_not_found",
-];
-
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 describe.concurrent(NatsStreamsBroker, () => {
-	async function streamExists(harness: NatsHarness): Promise<boolean> {
-		return harness.jsm.streams.info(LIVE_STREAM.name).then(
-			() => true,
-			() => false,
-		);
-	}
-
 	async function consuming(
 		broker: NatsStreamsBroker,
 		name: string,
-	): Promise<{ topic: Topic; durable: string; received: string[] }> {
+	): Promise<{
+		topic: Topic;
+		durable: string;
+		received: string[];
+		handle: RunningConsumer;
+	}> {
 		const topic = new Topic(uniqueTopic());
 		const sub = new Subscription({
 			topic,
@@ -49,68 +42,47 @@ describe.concurrent(NatsStreamsBroker, () => {
 			delivery: DeliveryMode.Competing,
 		});
 		const received: string[] = [];
-		await broker.consume(sub, async (msg: DeliveredMessage) => {
+		const handle = await broker.consume(sub, async (msg: DeliveredMessage) => {
 			received.push(new TextDecoder().decode(msg.body));
 			await msg.ack();
 		});
 		await broker.publish(topic, encode("before"));
 		await waitFor(() => received.includes("before"));
 		// a competing durable ignores the instance id
-		return { topic, durable: competingAddress(sub).durable, received };
+		return { topic, durable: competingAddress(sub).durable, received, handle };
 	}
 
 	describe("when the stream is deleted mid-session", () => {
 		it(
-			"recreates the stream from the consumers and resumes every one",
+			"ends each affected subscription and preserves evidence of the missing stream",
 			async () => {
 				await using harness = await NatsHarness.start("stream-loss-consumers", {
 					idleHeartbeat: RECOVERY_IDLE_HEARTBEAT_MS,
 				});
-				const { jsm, js, probe } = harness;
 				const broker = await harness.startBroker();
-				const consumers = [
-					await consuming(broker, "first"),
-					await consuming(broker, "second"),
-				];
+				const first = await consuming(broker, "first");
+				const second = await consuming(broker, "second");
 
-				await jsm.streams.delete(LIVE_STREAM.name);
+				await harness.jsm.streams.delete(LIVE_STREAM.name);
 
-				await waitFor(() => streamExists(harness), {
-					message: "the consumers should recreate the stream",
-				});
-				await Promise.all(
-					consumers.map(({ topic }) =>
-						js.publish(subjectFor(topic), encode("after")),
-					),
-				);
-				await waitFor(
-					() => consumers.every(({ received }) => received.includes("after")),
-					{
-						timeout: RESUME_TIMEOUT_MS,
-						message: "every consumer should resume on the recreated stream",
-					},
-				);
-				expect(
-					probe.consumerStalledCalls.filter(({ reason }) =>
-						LOSS_REASONS.includes(reason),
-					),
-				).toEqual(
-					expect.arrayContaining(
-						consumers.map(({ topic }) =>
-							expect.objectContaining({
-								subject: subjectFor(topic),
-							}),
-						),
-					),
-				);
-				expect(probe.consumerStoppedCalls).toEqual([]);
+				const outcomes = await Promise.all([
+					first.handle.lifetime.terminal,
+					second.handle.lifetime.terminal,
+				]);
+				expect(outcomes).toEqual([
+					expect.objectContaining({ reason: "missing-topology" }),
+					expect.objectContaining({ reason: "missing-topology" }),
+				]);
+				await expect(
+					harness.jsm.streams.info(LIVE_STREAM.name),
+				).rejects.toHaveProperty("code", JetStreamApiCodes.StreamNotFound);
 			},
 			RESUME_TIMEOUT_MS + 20_000,
 		);
 
 		describe("by another client that recreates it during an outage", () => {
 			it(
-				"delivers what the recreated stream received before the consumer came back",
+				"ends the old subscription after reconnect to a stream with no durable position",
 				async () => {
 					await using harness = await NatsHarness.start("stream-loss-outage", {
 						idleHeartbeat: RECOVERY_IDLE_HEARTBEAT_MS,
@@ -118,7 +90,10 @@ describe.concurrent(NatsStreamsBroker, () => {
 					const { jsm, js, probe } = harness;
 					const proxy = await harness.proxy();
 					const broker = await harness.startBroker({ servers: proxy.url });
-					const { topic, received } = await consuming(broker, "returning");
+					const { topic, received, handle } = await consuming(
+						broker,
+						"returning",
+					);
 					proxy.refuseNew();
 					proxy.sever();
 					await waitFor(() => probe.disconnectedCount > 0);
@@ -128,10 +103,11 @@ describe.concurrent(NatsStreamsBroker, () => {
 					await js.publish(subjectFor(topic), encode("during"));
 					proxy.acceptNew();
 
-					await waitFor(() => received.includes("during"), {
-						timeout: OUTAGE_RESUME_TIMEOUT_MS,
-						message: "the consumer should deliver from the recreated stream",
+					expect(await handle.lifetime.terminal).toMatchObject({
+						status: "terminal",
+						reason: "missing-topology",
 					});
+					expect(received).toEqual(["before"]);
 				},
 				OUTAGE_RESUME_TIMEOUT_MS + 20_000,
 			);
@@ -158,22 +134,21 @@ describe.concurrent(NatsStreamsBroker, () => {
 				await using harness = await NatsHarness.start("stream-loss-durable", {
 					idleHeartbeat: RECOVERY_IDLE_HEARTBEAT_MS,
 				});
-				const { jsm, probe } = harness;
+				const { jsm } = harness;
 				const broker = await harness.startBroker();
-				const { durable } = await consuming(broker, "orphaned");
+				const { durable, handle } = await consuming(broker, "orphaned");
+				const sibling = await consuming(broker, "survivor");
 
 				await jsm.consumers.delete(LIVE_STREAM.name, durable);
 
-				await waitFor(
-					() =>
-						probe.consumerStalledCalls.some(
-							(stall) => stall.reason === "consumer_not_found",
-						),
-					{
-						timeout: RESUME_TIMEOUT_MS,
-						message: "the consumer should look its durable up again",
-					},
-				);
+				expect(await handle.lifetime.terminal).toMatchObject({
+					status: "terminal",
+					scope: "subscription",
+					reason: "missing-topology",
+				});
+				await broker.publish(sibling.topic, encode("after"));
+				await waitFor(() => sibling.received.includes("after"));
+				expect(sibling.handle.lifetime.state.status).toBe("running");
 				await expect(
 					jsm.consumers.info(LIVE_STREAM.name, durable),
 				).rejects.toHaveProperty("code", JetStreamApiCodes.ConsumerNotFound);

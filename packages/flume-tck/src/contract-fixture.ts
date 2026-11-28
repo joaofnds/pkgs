@@ -1,10 +1,12 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+	activateConsumer,
 	Broker,
 	DeliveredMessage,
 	DeliveryMode,
 	Flume,
 	JsonCodec,
+	PreparedConsumer,
 	RetryPolicy,
 	RunningConsumer,
 	StartFrom,
@@ -52,12 +54,18 @@ export class ContractFixture<B extends Broker> {
 
 	flume(broker: B): Flume {
 		const generation = this.generation;
+		const prepare: Broker["prepare"] = (sub, deliver, signal) =>
+			this.prepare(broker, sub, deliver, generation, signal);
 		const flume = new Flume({
 			namespace: this.namespace,
 			broker: {
 				publish: (topic, body) => broker.publish(topic, body),
-				consume: (sub, deliver) =>
-					this.trackConsumer(broker, sub, deliver, generation),
+				get lifetime() {
+					return broker.lifetime;
+				},
+				prepare,
+				consume: async (sub, deliver) =>
+					activateConsumer(await prepare(sub, deliver)),
 			},
 			codec: new JsonCodec(),
 			clock: new SystemClock(),
@@ -83,25 +91,42 @@ export class ContractFixture<B extends Broker> {
 			startFrom: options.startFrom,
 		});
 
-		return this.trackConsumer(broker, subscription, deliver, this.generation);
+		const generation = this.generation;
+		const consumer = await broker.consume(subscription, deliver);
+		await this.track(consumer, generation);
+		return {
+			lifetime: consumer.lifetime,
+			stop: () => this.stopConsumer(consumer),
+		};
 	}
 
-	private async trackConsumer(
+	private async prepare(
 		broker: B,
 		subscription: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		generation: number,
-	): Promise<RunningConsumer> {
+		signal?: AbortSignal,
+	): Promise<PreparedConsumer> {
 		if (this.generation !== generation) throw new Error("fixture is closed");
 
-		const consumer = await broker.consume(subscription, deliver);
+		const consumer = await broker.prepare(subscription, deliver, signal);
+		await this.track(consumer, generation);
+		return {
+			lifetime: consumer.lifetime,
+			activate: () => consumer.activate(),
+			stop: () => this.stopConsumer(consumer),
+		};
+	}
+
+	private async track(
+		consumer: RunningConsumer,
+		generation: number,
+	): Promise<void> {
 		if (this.generation !== generation) {
 			await cleanup("late consumer stop", () => consumer.stop());
 			throw new Error("consumer completed after fixture closed");
 		}
 		this.consumers.set(consumer, undefined);
-
-		return { stop: () => this.stopConsumer(consumer) };
 	}
 
 	private stopConsumer(consumer: RunningConsumer): Promise<void> {

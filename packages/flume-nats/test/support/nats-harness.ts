@@ -29,6 +29,7 @@ export class NatsHarness implements AsyncDisposable {
 	private constructor(
 		private readonly connection: NatsConnection,
 		readonly jsm: JetStreamManager,
+		private readonly serverUrl: string,
 		private readonly nats: NodeConnectionOptions,
 		private readonly brokerOptions: Pick<
 			NatsBrokerOptions,
@@ -41,14 +42,16 @@ export class NatsHarness implements AsyncDisposable {
 	static async start(
 		account = "shared",
 		brokerOptions: Pick<NatsBrokerOptions, "generation" | "idleHeartbeat"> = {},
+		serverUrl = NATS_URL,
 	): Promise<NatsHarness> {
-		const nats = { servers: NATS_URL, user: account, pass: "test" };
+		const nats = { servers: serverUrl, user: account, pass: "test" };
 		const connection = await connect(nats);
 
 		try {
 			return new NatsHarness(
 				connection,
 				await jetstreamManager(connection),
+				serverUrl,
 				nats,
 				brokerOptions,
 			);
@@ -63,7 +66,7 @@ export class NatsHarness implements AsyncDisposable {
 		probe: BrokerProbe = this.probe,
 		options: Pick<
 			NatsBrokerOptions,
-			"ackWait" | "generation" | "instanceId"
+			"ackWait" | "generation" | "instanceId" | "concurrency"
 		> = {},
 	): Promise<NatsStreamsBroker> {
 		const broker = new NatsStreamsBroker(
@@ -82,7 +85,7 @@ export class NatsHarness implements AsyncDisposable {
 	}
 
 	async proxy(): Promise<FaultProxy> {
-		const proxy = await FaultProxy.start(NATS_URL);
+		const proxy = await FaultProxy.start(this.serverUrl);
 		this.proxies.push(proxy);
 		return proxy;
 	}

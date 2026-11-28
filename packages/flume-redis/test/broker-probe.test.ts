@@ -17,14 +17,12 @@ import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { BrokerClosedError } from "../src/broker-closed-error";
 import { ConsumerStall } from "../src/consumer-stall";
-import { isNoGroupError } from "../src/errors";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 
 const NOOP_HANDLER: EventHandler = { async handle() {} };
 const NAMESPACE = "svc";
-const STALL_WINDOW = 6000;
 
 function subscription(
 	topic: string,
@@ -65,6 +63,24 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 const gapBefore = (times: number[], nth: number): number =>
 	times[nth - 1] - times[nth - 2];
+
+async function interruptReads(
+	harness: BrokerHarness,
+	client: string,
+	count: number,
+): Promise<void> {
+	for (let turn = 0; turn < count; turn++) {
+		await waitFor(async () => {
+			const [id] = await harness.idsByLastCommand(client, "xreadgroup");
+			if (!id) return false;
+			return (
+				Number(
+					await harness.maint.sendCommand(["CLIENT", "UNBLOCK", id, "ERROR"]),
+				) === 1
+			);
+		});
+	}
+}
 
 describe("BrokerProbe wiring", () => {
 	let probe: RecordingBrokerProbe;
@@ -123,132 +139,90 @@ describe("BrokerProbe wiring", () => {
 		expect(probe.reclaimedCounts).toEqual([]);
 	});
 
-	it("reports a failing reclaim turn instead of dropping it into the read catch", async () => {
-		await using harness = await BrokerHarness.start();
-		await harness.maint.sendCommand([
+	it("isolates a consumer denied permission to reclaim pending deliveries", async () => {
+		await using admin = await BrokerHarness.start();
+		const user = uniqueTopic();
+		await admin.maint.sendCommand([
 			"ACL",
 			"SETUSER",
-			"claimless",
+			user,
 			"on",
 			">pw",
 			"~*",
 			"+@all",
 			"-xautoclaim",
 		]);
-		const claimless = await BrokerHarness.start(
-			{ redis: { url: "redis://claimless:pw@localhost:6381" } },
-			probe,
-		);
-
 		try {
-			const topic = uniqueTopic();
+			await using broker = await BrokerHarness.start(
+				{ redis: { url: REDIS_URL, username: user, password: "pw" } },
+				probe,
+			);
 			const deliveries = new Deliveries();
-			deliveries.mode = "nack";
-			await claimless.broker.consume(
-				subscription(topic, "h"),
+			const handle = await broker.broker.consume(
+				subscription(uniqueTopic(), "h"),
 				deliveries.deliver,
 			);
-
-			await claimless.broker.publish(new Topic(topic), encode("stuck"));
-			await waitFor(() => probe.reclaimFailures.length > 0, {
-				message: "a denied XAUTOCLAIM should surface as a reclaim failure",
+			expect(await handle.lifetime.terminal).toMatchObject({
+				status: "terminal",
+				reason: "refused",
+				scope: "subscription",
 			});
-
-			await claimless.broker.publish(new Topic(topic), encode("after"));
-			await waitFor(() => deliveries.messages.length === 2, {
-				message: "the loop should reach its fresh read after a failed claim",
-			});
-			expect(probe.consumerStoppedCalls).toEqual([]);
+			expect(probe.consumerStoppedCalls[0].error.message).toStartWith("NOPERM");
+			expect(deliveries.messages).toHaveLength(0);
 		} finally {
-			await claimless.stop();
-			await harness.maint.sendCommand(["ACL", "DELUSER", "claimless"]);
+			await admin.maint.sendCommand(["ACL", "DELUSER", user]);
 		}
 	});
 
 	it("paces a read that keeps failing and reports it as a consumer stall", async () => {
-		await using harness = await BrokerHarness.start();
-		await harness.maint.sendCommand([
-			"ACL",
-			"SETUSER",
-			"readless",
-			"on",
-			">pw",
-			"~*",
-			"+@all",
-			"-xreadgroup",
-		]);
 		const timeline = new StallTimeline();
-		const readless = await BrokerHarness.start(
-			{
-				redis: { url: "redis://readless:pw@localhost:6381" },
-				readTimeout: 2000,
-			},
+		const name = uniqueTopic();
+		await using harness = await BrokerHarness.start(
+			{ redis: { url: REDIS_URL, name }, readTimeout: 2000 },
 			timeline,
 		);
+		const handle = await harness.broker.consume(
+			subscription(uniqueTopic(), "h"),
+			new Deliveries().deliver,
+		);
 
-		try {
-			const startedAt = Date.now();
-			await readless.broker.consume(
-				subscription(uniqueTopic(), "h"),
-				new Deliveries().deliver,
-			);
-
-			await waitFor(() => timeline.stalledAt.length >= 4, {
-				message: "a denied XREADGROUP should surface as a consumer stall",
-			});
-			await sleep(STALL_WINDOW - (Date.now() - startedAt));
-
-			const first = timeline.consumerStalledCalls[0];
-			expect(first.consecutive).toBe(2);
-			expect(String(first.error)).toContain("NOPERM");
-			expect(timeline.consumerStalledCalls.length).toBeLessThanOrEqual(6);
-			expect(gapBefore(timeline.stalledAt, 4)).toBeGreaterThanOrEqual(
-				gapBefore(timeline.stalledAt, 2) + 300,
-			);
-		} finally {
-			await readless.stop();
-			await harness.maint.sendCommand(["ACL", "DELUSER", "readless"]);
-		}
+		await interruptReads(harness, name, 5);
+		await waitFor(() => timeline.stalledAt.length === 4);
+		expect(handle.lifetime.state.status).toBe("stalled");
+		expect(timeline.consumerStalledCalls[0].consecutive).toBe(2);
+		expect(timeline.consumerStalledCalls[0].error.message).toStartWith(
+			"UNBLOCKED",
+		);
+		expect(gapBefore(timeline.stalledAt, 4)).toBeGreaterThanOrEqual(
+			gapBefore(timeline.stalledAt, 2) + 300,
+		);
 	});
 
 	it("restarts the stall count once a read succeeds again", async () => {
-		await using harness = await BrokerHarness.start();
-		const deny = ["ACL", "SETUSER", "readless", "on", ">pw", "~*", "+@all"];
-		await harness.maint.sendCommand([...deny, "-xreadgroup"]);
 		const timeline = new StallTimeline();
-		const readless = await BrokerHarness.start(
-			{ redis: { url: "redis://readless:pw@localhost:6381" } },
+		const name = uniqueTopic();
+		await using harness = await BrokerHarness.start(
+			{ redis: { url: REDIS_URL, name }, readTimeout: 2000 },
 			timeline,
 		);
+		const topic = uniqueTopic();
+		const deliveries = new Deliveries();
+		const handle = await harness.broker.consume(
+			subscription(topic, "h"),
+			deliveries.deliver,
+		);
+		await interruptReads(harness, name, 2);
+		await waitFor(() => timeline.consumerStalledCalls.length === 1);
+		await harness.broker.publish(new Topic(topic), encode("restored"));
+		await waitFor(
+			() =>
+				deliveries.messages.length === 1 &&
+				handle.lifetime.state.status === "running",
+		);
 
-		try {
-			const topic = uniqueTopic();
-			const deliveries = new Deliveries();
-			await readless.broker.consume(
-				subscription(topic, "h"),
-				deliveries.deliver,
-			);
-			await waitFor(() => timeline.stalledAt.length >= 2, {
-				message: "a denied XREADGROUP should surface as a consumer stall",
-			});
-
-			await harness.maint.sendCommand(deny);
-			await readless.broker.publish(new Topic(topic), encode("restored"));
-			await waitFor(() => deliveries.messages.length === 1, {
-				message: "the loop should deliver again once the ACL is restored",
-			});
-			const beforeRelapse = timeline.consumerStalledCalls.length;
-			await harness.maint.sendCommand([...deny, "-xreadgroup"]);
-			await waitFor(
-				() => timeline.consumerStalledCalls.length > beforeRelapse,
-				{ message: "revoking XREADGROUP again should surface a fresh stall" },
-			);
-
-			expect(timeline.consumerStalledCalls[beforeRelapse].consecutive).toBe(2);
-		} finally {
-			await readless.stop();
-			await harness.maint.sendCommand(["ACL", "DELUSER", "readless"]);
-		}
+		await interruptReads(harness, name, 2);
+		await waitFor(() => timeline.consumerStalledCalls.length === 2);
+		expect(timeline.consumerStalledCalls[1].consecutive).toBe(2);
 	});
 
 	it("reports neither a reclaim failure nor a stop for a consumer that was stopped", async () => {
@@ -496,7 +470,7 @@ describe("BrokerProbe wiring", () => {
 		const surfaced = probe.consumerStoppedCalls[0];
 		expect(surfaced.stream).toBe(harness.stream(topic));
 		expect(surfaced.group).toBe(group);
-		expect(isNoGroupError(surfaced.error)).toBe(true);
+		expect(surfaced.error.message).toStartWith("NOGROUP");
 
 		const observed = probe.consumerStoppedCalls.length;
 		await new Promise((resolve) => setTimeout(resolve, 500));

@@ -1,4 +1,8 @@
-import { ConsoleProbeLogger, ProbeLogger } from "@joaofnds/flume";
+import {
+	ConsoleProbeLogger,
+	FailureObservation,
+	ProbeLogger,
+} from "@joaofnds/flume";
 import {
 	BrokerProbe,
 	ConsumerDegradation,
@@ -11,34 +15,34 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		private readonly logger: ProbeLogger = new ConsoleProbeLogger(),
 	) {}
 
-	connected(): void {
-		this.logger.info("flume.broker.connected", {});
+	connected() {
+		return this.logger.info("flume.broker.connected", {});
 	}
 
-	disconnected(): void {
-		this.logger.error("flume.broker.disconnected", {});
+	disconnected() {
+		return this.logger.error("flume.broker.disconnected", {});
 	}
 
-	reconnected(): void {
-		this.logger.info("flume.broker.reconnected", {});
+	reconnected() {
+		return this.logger.info("flume.broker.reconnected", {});
 	}
 
-	deliveryFailed(error: unknown): void {
-		this.logger.error("flume.broker.delivery_failed", {
-			error: this.reason(error),
+	deliveryFailed(error: FailureObservation) {
+		return this.logger.error("flume.broker.delivery_failed", {
+			error: error.message,
 		});
 	}
 
-	consumerStopped(stop: ConsumerStop): void {
-		this.logger.error("flume.broker.consumer_stopped", {
+	consumerStopped(stop: ConsumerStop) {
+		return this.logger.error("flume.broker.consumer_stopped", {
 			subject: stop.subject,
 			durable: stop.durable,
-			error: this.reason(stop.error),
+			error: stop.error.message,
 		});
 	}
 
-	consumerStalled(stall: ConsumerStall): void {
-		this.logger.error("flume.broker.consumer_stalled", {
+	consumerStalled(stall: ConsumerStall) {
+		return this.logger.error("flume.broker.consumer_stalled", {
 			subject: stall.subject,
 			durable: stall.durable,
 			reason: stall.reason,
@@ -47,19 +51,15 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		});
 	}
 
-	consumerDegraded(degradation: ConsumerDegradation): void {
+	consumerDegraded(degradation: ConsumerDegradation) {
 		const level =
 			degradation.reason === "status_watch_failed" ? "error" : "warn";
 
-		this.logger[level]("flume.broker.consumer_degraded", {
+		return this.logger[level]("flume.broker.consumer_degraded", {
 			subject: degradation.subject,
 			durable: degradation.durable,
 			reason: degradation.reason,
 			occurrences: degradation.occurrences,
 		});
-	}
-
-	private reason(error: unknown): string {
-		return error instanceof Error ? error.message : String(error);
 	}
 }

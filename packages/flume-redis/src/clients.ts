@@ -1,3 +1,4 @@
+import { ConsumerFailureReason } from "@joaofnds/flume";
 import {
 	createClient,
 	RESP_TYPES,
@@ -7,6 +8,7 @@ import {
 	RedisModules,
 	RedisScripts,
 } from "redis";
+import { connectionFailure } from "./errors";
 
 export type ReadClient = RedisClientType<
 	RedisModules,
@@ -42,4 +44,73 @@ export function createWriteClient(options: RedisClientOptions) {
 	ignoreSocketErrors(client);
 
 	return client;
+}
+
+interface ConnectingClient {
+	connect(): Promise<unknown>;
+	destroy(): void;
+	on(event: "connect", listener: () => void): unknown;
+	on(event: "error", listener: (cause: unknown) => void): unknown;
+	off(event: "connect", listener: () => void): unknown;
+	off(event: "error", listener: (cause: unknown) => void): unknown;
+}
+
+export async function whileOpening<T>(
+	client: ConnectingClient,
+	signal: AbortSignal,
+	prepare: () => Promise<T>,
+): Promise<T> {
+	const destroy = () => client.destroy();
+	const checkLateSocket = () => {
+		if (signal.aborted) destroy();
+	};
+	const refuse = (cause: unknown) => {
+		if (connectionFailure(cause) === "refused") destroy();
+	};
+	client.on("error", refuse);
+	client.on("connect", checkLateSocket);
+	signal.addEventListener("abort", destroy, { once: true });
+	try {
+		signal.throwIfAborted();
+		await client.connect();
+		signal.throwIfAborted();
+		const prepared = await prepare();
+		signal.throwIfAborted();
+		return prepared;
+	} catch (error) {
+		destroy();
+		throw error;
+	} finally {
+		client.off("connect", checkLateSocket);
+		client.off("error", refuse);
+		signal.removeEventListener("abort", destroy);
+	}
+}
+
+export interface TerminationEmitter {
+	on(
+		event: "error" | "terminated",
+		listener: (error: unknown) => void,
+	): unknown;
+	destroy(): void;
+}
+
+export function watchTermination(
+	client: TerminationEmitter,
+	ended: (reason: ConsumerFailureReason, cause: unknown) => void,
+): void {
+	let terminal = false;
+	const finish = (error: unknown) => {
+		if (terminal) return;
+
+		terminal = true;
+		ended(connectionFailure(error), error);
+	};
+	client.on("terminated", finish);
+	client.on("error", (error: unknown) => {
+		if (connectionFailure(error) !== "refused") return;
+
+		finish(error);
+		client.destroy();
+	});
 }

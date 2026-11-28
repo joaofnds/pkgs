@@ -81,22 +81,28 @@ at-least-once delivery allows, and skipping the confirmation saves a round trip 
 
 ## Connection loss
 
-The adapter reconnects without limit by default (`maxReconnectAttempts: -1`, overridable
-through your connection options), so consumers resume once the server is back, however
-long it was gone. While the connection is down, each consumer reports `consumerStalled`
-with reason `connection_lost` to the broker probe after two idle-heartbeat intervals,
-and again every interval until, after the reconnect, it asks the
-server for messages or reports a stall of its own, such as `consumer_not_found` for a durable
-deleted during the outage. If you set a finite `maxReconnectAttempts`, the client closes the
-connection once those attempts run out, and each consumer reports `consumerStopped` with the
-cause.
+Overlapping `connect()` calls share a single dial. Overlapping `close()` calls
+wait for the same shutdown, including a dial or binding that started earlier.
+The initial native dial must finish before its socket can be closed, so Flume
+requires the default `waitOnFirstConnect: false`. Native reconnect settings
+apply once a connection has been established.
+
+The adapter retries a transient disconnect without limit by default
+(`maxReconnectAttempts: -1`). A consumer can resume when the server returns
+with its stream and durable intact. During an outage the broker probe reports
+`consumerStalled` with reason `connection_lost` after two idle-heartbeat
+intervals and again each interval until the consumer sees server activity.
+A confirmed missing durable ends that subscription with `missing-topology`.
+If you set a finite `maxReconnectAttempts`, the client closes the
+connection once those attempts run out. The broker and its affected subscriptions
+resolve their terminal outcomes with the original close cause. Each subscription
+also reports `consumerStopped`. Broker probes receive frozen diagnostic records
+whose failure details contain only the name and message.
 
 `idleHeartbeat` sets that interval in milliseconds, defaulting to 15,000, so an outage
 is first reported after 30 seconds by default. It accepts whole milliseconds from 500
-through 30,000. Pull requests expire after twice the heartbeat interval; that expiry
-also sets the client's jittered retry delay for a missing durable. Smaller values
-shorten recovery waits and increase heartbeat, pull, and retry traffic. Keep the default
-unless you need a different recovery cadence.
+through 30,000. Pull requests expire after twice the heartbeat interval.
+Smaller intervals shorten detection time and increase heartbeat and pull traffic.
 
 An `emit` made while the connection is down never hangs. Each request it makes to the server
 waits at most 5 s, so while the client is reconnecting the emit rejects with the client's
@@ -107,22 +113,13 @@ buffered publish once it reconnects, so emitting it again can deliver the event 
 
 ## Stream loss
 
-If a generation's live or parking stream is deleted while the broker runs, the adapter recreates it with its
-default settings, so to recreate the stream with settings of your own, stop every broker
-first. A `publish()` that finds no stream recreates it and publishes once more. Each running
-consumer reports `consumerStalled` with a reason naming the missing durable or stream,
-recreates the stream if no other client has, recreates its durable, and, with the default
-heartbeat interval, resumes within about a
-minute. A consumer that was cut off when the stream went resumes within about a minute and a
-half of its reconnect. The messages the deleted stream held are gone. Every message in the
-recreated stream arrived after the loss, so a durable the consumer recreates starts from the
-stream's first message, even for a subscription that starts from new messages only. A durable
-that `consume()` creates on a broker started after the loss still starts at the subscription's
-own position, so it skips what the recreated stream already holds.
+When JetStream reports that an active subscription's durable or stream is missing,
+the handle's `lifetime.terminal` resolves with `reason: "missing-topology"` and
+`scope: "subscription"`. Its consumer ends even if a handler is still running.
+Other subscriptions whose durables survive can continue. A reconnect to an intact durable retains its position. Reconcile lost positions before restarting the worker. Binding a fresh worker can create the missing durable, and the default start policy skips messages already in the stream.
 
-If only a durable is deleted and its stream survives, the consumer keeps reporting the stall
-and nothing is recreated, because a new durable cannot take up the deleted one's position. It
-would either skip the stream's backlog or deliver all of it again.
+The publisher currently provisions a missing stream and retries once. A newly
+created stream has no record of the old stream's contents or consumer positions.
 
 ## Performance
 

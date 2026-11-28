@@ -49,6 +49,10 @@ export class FaultProxy implements Disposable {
 		return `${this.scheme}//127.0.0.1:${address.port}`;
 	}
 
+	get activeConnections(): number {
+		return this.pairs.size;
+	}
+
 	get isStalled(): boolean {
 		return this.stalled;
 	}

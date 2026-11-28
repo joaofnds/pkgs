@@ -7,13 +7,22 @@
  */
 export interface ProbeLogger {
 	/** Expected progress. No operator response. */
-	info(event: string, fields: Record<string, unknown>): void;
+	info(
+		event: string,
+		fields: Record<string, unknown>,
+	): void | PromiseLike<void>;
 	/**
 	 * A cause flume is working around on its own, whose impact reaches an
 	 * error-level symptom event on a path nameable in the source. Operator
 	 * looks when convenient.
 	 */
-	warn(event: string, fields: Record<string, unknown>): void;
+	warn(
+		event: string,
+		fields: Record<string, unknown>,
+	): void | PromiseLike<void>;
 	/** A symptom, or a cause with no error-level symptom path. Operator acts now. */
-	error(event: string, fields: Record<string, unknown>): void;
+	error(
+		event: string,
+		fields: Record<string, unknown>,
+	): void | PromiseLike<void>;
 }

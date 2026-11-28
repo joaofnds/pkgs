@@ -11,7 +11,17 @@ export * from "./application/truncated-envelope-error";
 export * from "./application/unsupported-envelope-version-error";
 export * from "./application/worker";
 export * from "./application/worker-already-started-error";
+export * from "./application/worker-ended-error";
+export type {
+	ConsumerEndPolicy,
+	WorkerFailure,
+	WorkerOutcome,
+} from "./application/worker-run";
 export * from "./application/worker-stop-failed-error";
+export type {
+	SubscriptionHealth,
+	SubscriptionIdentity,
+} from "./application/worker-subscription";
 export * from "./clock/system-clock";
 export * from "./codec/json-codec";
 export * from "./codec/json-decoding-error";
@@ -37,6 +47,10 @@ export * from "./domain/truncated-dead-letter-error";
 export * from "./ports/clock";
 export * from "./ports/codec";
 export * from "./ports/consumer";
+export * from "./ports/consumer-binding-error";
+export * from "./ports/consumer-lifetime";
+export * from "./ports/observe-failure";
+export * from "./ports/observe-safely";
 export * from "./ports/probe";
 export * from "./ports/processing-timing";
 export * from "./ports/publisher";

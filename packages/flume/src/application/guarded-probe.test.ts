@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import {
+	type ConsumerEndObservation,
 	DeliveryMode,
 	GuardedProbe,
 	RetryPolicy,
@@ -51,6 +52,32 @@ describe(GuardedProbe, () => {
 		expect(delegate.deadLetteredCalls).toHaveLength(1);
 	});
 
+	it("identifies which delivery mode ended for two registrations with the same name", () => {
+		const ended: ConsumerEndObservation[] = [];
+		const observer = new GuardedProbe(
+			Object.assign(delegate, {
+				consumerEnded: (event: ConsumerEndObservation) => ended.push(event),
+			}),
+		);
+		const broadcast = new Subscription({
+			...sub,
+			delivery: DeliveryMode.Broadcast,
+		});
+		const failure = {
+			status: "terminal",
+			scope: "subscription",
+			reason: "refused",
+		} as const;
+
+		observer.consumerEnded(failure, sub);
+		observer.consumerEnded(failure, broadcast);
+
+		expect(ended.map((event) => event.delivery)).toEqual([
+			DeliveryMode.Competing,
+			DeliveryMode.Broadcast,
+		]);
+	});
+
 	it("swallows errors thrown by the delegate", async () => {
 		const throwing = new GuardedProbe(new ThrowingProbe());
 		const msg = await message();
@@ -60,5 +87,91 @@ describe(GuardedProbe, () => {
 		expect(() => throwing.failed(sub, msg, new Error("boom"))).not.toThrow();
 		expect(() => throwing.ackFailed(sub, msg, new Error("boom"))).not.toThrow();
 		expect(() => throwing.deadLettered(sub, msg)).not.toThrow();
+	});
+
+	it("reports immutable metadata without handing the probe authority over delivery", async () => {
+		const delivery = await message();
+
+		probe.processed(sub, delivery, timing);
+
+		const observation = delegate.processedCalls[0];
+		expect(observation.msg).not.toHaveProperty("ack");
+		expect(observation.msg).not.toHaveProperty("nack");
+		expect(observation.msg).not.toHaveProperty("body");
+		expect(observation.sub).not.toHaveProperty("handler");
+		expect(Object.isFrozen(observation.msg)).toBe(true);
+		expect(Object.isFrozen(observation.sub)).toBe(true);
+		expect(Object.isFrozen(observation.timing)).toBe(true);
+	});
+
+	it("contains a rejected async callback after returning to the caller", async () => {
+		const rejecting = new GuardedProbe(
+			Object.assign(new FakeProbe(), {
+				dispatched: async () => {
+					throw new Error("telemetry unavailable");
+				},
+			}),
+		);
+
+		rejecting.dispatched(topic);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+	});
+
+	it("contains a thenable rejection returned by a JavaScript callback", async () => {
+		const observed = Promise.withResolvers<void>();
+		const probe = new GuardedProbe(
+			Object.assign(new FakeProbe(), {
+				dispatched: () => ({
+					// biome-ignore lint/suspicious/noThenProperty: this test exercises JavaScript thenable assimilation.
+					then(_resolve: unknown, reject: (cause: Error) => void) {
+						reject(new Error("telemetry unavailable"));
+						observed.resolve();
+					},
+				}),
+			}),
+		);
+
+		probe.dispatched(topic);
+		await observed.promise;
+		await new Promise<void>((resolve) => setImmediate(resolve));
+	});
+
+	it("keeps a handler's thrown object outside the failure observation", async () => {
+		const delivery = await message();
+		probe.failed(sub, delivery, delivery);
+
+		expect(delegate.failedCalls[0].error).toEqual({
+			name: "ThrownValue",
+			message: "Non-Error object thrown",
+		});
+		expect(Object.isFrozen(delegate.failedCalls[0].error)).toBe(true);
+	});
+
+	it("retains a thrown string as the failure message", async () => {
+		const delivery = await message();
+		probe.failed(sub, delivery, "storage unavailable");
+
+		expect(delegate.failedCalls[0].error.message).toBe("storage unavailable");
+	});
+	it("preserves failure metadata passed through a second observer", () => {
+		probe.dispatchFailed(topic, new TypeError("unavailable"));
+		probe.dispatchFailed(topic, delegate.dispatchFailedCalls[0].error);
+
+		expect(delegate.dispatchFailedCalls[1].error).toEqual({
+			name: "TypeError",
+			message: "unavailable",
+		});
+	});
+	it("gives publish observers detached topic metadata", () => {
+		probe.dispatched(topic);
+		probe.dispatchFailed(topic, new Error("offline"));
+		for (const value of [
+			delegate.dispatchedTopics[0],
+			delegate.dispatchFailedCalls[0].topic,
+		]) {
+			expect(value).toEqual({ name: topic.name });
+			expect(value).not.toBe(topic);
+			expect(Object.isFrozen(value)).toBe(true);
+		}
 	});
 });
