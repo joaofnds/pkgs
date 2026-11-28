@@ -10,7 +10,7 @@
     "directory": "packages/flume-bench"
   },
   "scripts": {
-    "test": "bun test benchmark/*.test.ts",
+    "test": "bun test benchmark/*.test.ts examples/*.test.ts",
     "typecheck": "bun check --no-script -p tsconfig.json",
     "qualify:delivery-churn": "bun build qualification/delivery-churn.ts --target=node --format=cjs --packages=external --outdir=dist --entry-naming=delivery-churn.cjs && bun benchmark/run-bench.ts node --expose-gc dist/delivery-churn.cjs",
     "qualify:redis-pressure-incident": "bun qualification/redis-pressure-incident.ts",
