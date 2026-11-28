@@ -20,7 +20,7 @@
     "prebuild": "rm -rf dist",
     "build": "bun --bun tsc --build",
     "pretest": "bun run typecheck",
-    "test": "bun ../../scripts/with-services.ts bun test --parallel=4",
+    "test": "bun ../../scripts/with-services.ts --isolated redis bun test --parallel=4",
     "typecheck": "bun check --no-script -p tsconfig.test.json"
   },
   "devDependencies": {

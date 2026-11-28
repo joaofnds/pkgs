@@ -30,7 +30,7 @@ export class FakeApp {
 
 		this.options = {
 			eventEmitter: this.eventEmitter,
-			redis: { name: this.name },
+			redis: { name: this.name, url: process.env.WORKSPACE_TEST_BROKER_URL },
 			stream: {
 				group: `fake-app-${this.name}`,
 				consumer: `fake-app-consumer-${this.name}`,
