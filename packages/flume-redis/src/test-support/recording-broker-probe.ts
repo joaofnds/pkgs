@@ -1,4 +1,4 @@
-import { BrokerProbe } from "../broker-probe";
+import { BrokerProbe, RedisDeliveryIssue } from "../broker-probe";
 import { ConsumerStall } from "../consumer-stall";
 import { ConsumerStop } from "../consumer-stop";
 import { RedriveResult } from "../redrive-result";
@@ -29,6 +29,11 @@ export class RecordingBrokerProbe implements BrokerProbe {
 
 	connectionAbandoned(error: unknown): void {
 		this.connectionAbandonedCalls.push(error);
+	}
+
+	readonly deliveryIssues: RedisDeliveryIssue[] = [];
+	deliveryIssue(issue: RedisDeliveryIssue): void {
+		this.deliveryIssues.push(issue);
 	}
 
 	reclaimed(count: number): void {

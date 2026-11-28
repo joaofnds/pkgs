@@ -151,6 +151,11 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 		await flume.start();
 
 		await flume.emit(topic, new JsonRecord([["n", 1]]));
+		await waitFor(() => handler.events.length === 1);
+		await harness.makePendingEligible(
+			topic,
+			harness.group(topic, "flaky", { namespace: NAMESPACE }),
+		);
 		await waitFor(async () => (await harness.streamLength(parking)) > 0);
 
 		handler.shouldFail = false;

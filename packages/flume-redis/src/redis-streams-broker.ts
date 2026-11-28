@@ -8,7 +8,9 @@ import {
 	ConsumerObservation,
 	DeadLetter,
 	DeliveredMessage,
+	DeliveryAdmission,
 	InvalidFlumeConfigurationError,
+	MAX_LIVE_FRAME_BYTES,
 	PreparedConsumer,
 	PublishOutcomeError,
 	PublishReservation,
@@ -16,6 +18,7 @@ import {
 	RunningConsumer,
 	Subscription,
 	Topic,
+	TopologyMismatchError,
 	validateTopicFrame,
 } from "@joaofnds/flume";
 import { Throughput } from "@joaofnds/throughput";
@@ -51,10 +54,12 @@ import { RedisRegistration, RedisTopologyClient } from "./redis-registration";
 import { RedisSocketRegistration } from "./redis-socket-registration";
 import { RedriveResult } from "./redrive-result";
 import { bodyOf, PAYLOAD_FIELD } from "./stream-message";
+import { UnsupportedRetryDelayError } from "./unsupported-retry-delay-error";
 
 export class RedisStreamsBroker implements Broker {
 	readonly publishWindow: PublishWindow;
 	private readonly options: ResolvedOptions;
+	private readonly admission: DeliveryAdmission;
 	private readonly readers: RedisReaderRecovery;
 	private readonly registration: RedisRegistration;
 	private readonly broadcast: RedisBroadcastAdmissions;
@@ -75,6 +80,13 @@ export class RedisStreamsBroker implements Broker {
 		throughput: () => Throughput = () => new Throughput(60, 1000),
 	) {
 		this.options = resolveOptions(options);
+		const { admission = DeliveryAdmission.shared } = options;
+		if (!(admission instanceof DeliveryAdmission))
+			throw new InvalidFlumeConfigurationError(
+				"redis.admission",
+				"a DeliveryAdmission replica owner",
+			);
+		this.admission = admission;
 		this.publishWindow = new PublishWindow(this.options.transport);
 		this.readers = new RedisReaderRecovery(
 			this.options.redis,
@@ -339,6 +351,15 @@ export class RedisStreamsBroker implements Broker {
 		body: Bytes,
 		staged?: PublishReservation,
 	): Promise<void> {
+		return this.publishFrame(topic, body, staged);
+	}
+
+	private async publishFrame(
+		topic: Topic,
+		body: Bytes,
+		staged?: PublishReservation,
+		settlement?: () => void,
+	): Promise<void> {
 		let connection: RedisConnection;
 		let stream: string;
 		try {
@@ -355,8 +376,22 @@ export class RedisStreamsBroker implements Broker {
 		const transport = this.publishWindow.transport(2 * wireBytes, staged);
 		try {
 			const id = await connection.publisher.execute(
-				transport.deadline,
+				settlement
+					? Math.min(
+							transport.deadline,
+							performance.now() + this.options.settlement.timeoutMs,
+						)
+					: transport.deadline,
 				(writer) => {
+					if (settlement) {
+						try {
+							settlement();
+						} catch (cause) {
+							throw new RedisCommandRefused("Expired Redis parking authority", {
+								cause,
+							});
+						}
+					}
 					const payload = Buffer.allocUnsafeSlow(body.byteLength);
 					payload.set(body);
 					return writer.xAddNoMkStream(stream, "*", {
@@ -411,14 +446,46 @@ export class RedisStreamsBroker implements Broker {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
+		if (sub.backoff || sub.hasRetryDelayOverride)
+			throw new UnsupportedRetryDelayError();
 		const member = this.registration.manifest.requireSubscription(
 			sub,
 			this.options.instanceId,
 		);
+		const leaseMs = this.options.reclaim.minIdleTime;
+		if (
+			sub.execution.source.leaseMs === "override" &&
+			sub.execution.leaseMs !== leaseMs
+		)
+			throw new TopologyMismatchError(
+				"redis.subscription.execution.leaseMs",
+				"the registered native reclaim.minIdleTime in milliseconds",
+			);
 		const stream = this.addresses.stream(sub.topic);
 		const group = this.registration.group(member);
 		const control = connection.control;
-		const handle = connection.handles.reserve();
+		const binding = this.admission.bind(member.parking.key(), {
+			slots: member.execution.slots,
+			handlerTimeoutMs: member.execution.handlerDeadlineMs,
+			settlementTimeoutMs: this.options.settlement.timeoutMs,
+			leaseMs,
+			frameBytes: MAX_LIVE_FRAME_BYTES,
+		});
+		const handle = (() => {
+			try {
+				// The SDK requires whole milliseconds. Even a fraction of setup time
+				// consumes one millisecond of the available blocking window.
+				if (binding.maxPullWaitMs < 2)
+					throw new InvalidFlumeConfigurationError(
+						"redis.subscription.execution.leaseMs",
+						"a lease leaving at least 2 ms of native pull time after reserving dispatch headroom",
+					);
+				return connection.handles.reserve();
+			} catch (error) {
+				binding.close();
+				throw error;
+			}
+		})();
 		const sockets = handle.sockets();
 		const cancelDial = () => sockets.current()?.socket.destroy(signal.reason);
 		signal.addEventListener("abort", cancelDial, { once: true });
@@ -478,6 +545,7 @@ export class RedisStreamsBroker implements Broker {
 				);
 			signal.throwIfAborted();
 			const loop = new ConsumerLoop({
+				binding,
 				topic: sub.topic,
 				stream,
 				group,
@@ -493,7 +561,7 @@ export class RedisStreamsBroker implements Broker {
 					} catch (cause) {
 						throw new PublishOutcomeError("refused", cause);
 					}
-					await this.publish(destination, frame);
+					await this.publishFrame(destination, frame, undefined, check);
 				},
 				readClient,
 				sockets,
@@ -515,6 +583,7 @@ export class RedisStreamsBroker implements Broker {
 				stop,
 			};
 		} catch (error) {
+			binding.close();
 			await Promise.all([sockets.close(), handle.stop()]);
 			if (error instanceof ConsumerBindingError) throw error;
 			const reason = commandFailure(error);
@@ -609,6 +678,7 @@ export class RedisStreamsBroker implements Broker {
 		}
 
 		return {
+			admission: this.admission.snapshot(),
 			throughputPerSecond: this.throughput.perSecond(),
 			consumers,
 			healthChecksSkipped: this.healthChecks.skipped,

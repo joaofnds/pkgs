@@ -180,8 +180,8 @@ describe("saturation gauges", () => {
 		await using harness = await BrokerHarness.start({
 			members: [{ name: "h", maxAttempts: 3 }],
 			reclaim: {
-				interval: 50,
-				minIdleTime: 100,
+				interval: 250,
+				minIdleTime: 30000,
 				throughputThreshold: 1_000_000,
 			},
 		});
@@ -191,6 +191,12 @@ describe("saturation gauges", () => {
 		await harness.broker.consume(subscription(topic, "h"), deliveries.deliver);
 
 		await harness.broker.publish(new Topic(topic), encode("stuck"));
+		for (let count = 1; count < 6; count++) {
+			await waitFor(() =>
+				deliveries.messages.some((m) => m.deliveryCount === count),
+			);
+			await harness.makePendingEligible(topic, harness.group(topic, "h"));
+		}
 		await waitFor(() => deliveries.messages.some((m) => m.deliveryCount >= 6), {
 			message: "one fresh read and five redeliveries should land",
 		});

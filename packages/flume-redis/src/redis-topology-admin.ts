@@ -31,6 +31,10 @@ export class RedisTopologyAdmin {
 		);
 	}
 
+	get contractRevision(): string {
+		return this.registration.revision;
+	}
+
 	async provisionRoutes(): Promise<RedisTopologyReceipt> {
 		const { manifest, addresses, revision } = this.registration;
 		const routes = manifest.topics.flatMap(({ topic, subscriptions }) => [

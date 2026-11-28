@@ -119,7 +119,7 @@ Published to GitHub Packages under the `@joaofnds` scope.
 bun add @joaofnds/flume @joaofnds/flume-redis redis@6.3.1
 ```
 
-The adapter uses the Redis 6.3.1 peer for native queue and socket retirement. The package brings in Flume core and the throughput gate.
+The adapter uses the Redis 6.3.1 peer for native queue and socket retirement. The package uses Flume core and measures fresh delivery throughput.
 
 ## Reader recovery
 
@@ -153,30 +153,34 @@ new RedisStreamsBroker({
   redis: { url: "redis://localhost:6379" },
   consumerName: "billing-worker-1", // identity within a competing group (defaults to a fresh UUID)
   instanceId: "billing-worker-1",   // optional when the subscription supplies its stable member ID
-  readTimeout: 5000,                // integer >= 1: the XREADGROUP BLOCK, in ms
-  readCount: 10,                    // 1–512: batch size, claim page size, in-flight concurrency
+  readTimeout: 5000,                // maximum blocking read in milliseconds
+  readCount: 10,                    // native page limit, 1 through 512
   transport: {
     publish: { maxCount: 64, maxBytes: 2 * 1024 * 1024, timeoutMs: 5000 },
     settlement: { maxCount: 16, timeoutMs: 5000 },
   },
   reclaim: {
-    interval: 5000,                 // integer >= 1: floor between one consumer's reclaim turns, in ms
-    minIdleTime: 30000,             // integer >= 0: how long a message sits unacked before a peer may claim it
-    throughputThreshold: 1000,      // finite >= 0: claim only while THIS consumer's throughput is below this, in msg/s
+    interval: 1000,                 // sweep interval, 250 through 5000 ms
+    minIdleTime: 30000,             // native lease, 15000 through 120000 ms
+    staggerMs: 250,                 // random extra delay, 0 through min(250, interval) ms
   },
   healthCheckInterval: 10000,       // interval in ms between held-group checks
 });
 ```
 
-`reclaim.throughputThreshold` is **per-consumer**: the gate compares it against the
-throughput of the consumer whose group is about to be claimed from, so one busy
-subscription can no longer hold another subscription's recovery shut. (It was broker-wide
-before; the name, the type and the default of 1000 are unchanged, and at any given value
-the gate is never less permissive than it was, and strictly more so for any consumer whose
-peers took traffic in the window.) Of the two slow-consumer mitigations,
-**`minIdleTime` above your max handler duration is the one of record** — set it
-deliberately. The throughput gate is a secondary proxy for a peer process sitting
-mid-handler, and no in-process number can observe that directly.
+Redis counts idle time from the last delivery or claim. A handler's processing time counts toward that interval. Each reader scans one pending page when its sweep is due and advances its cursor. With free slots, an eligible scan and a fresh read both get a turn within two read or claim attempts. Reading the entire pending list can take several sweeps. The deprecated `reclaim.throughputThreshold` is accepted for compatibility. Fresh traffic always leaves the next eligible scan a turn.
+
+To use a 42-second lease, pass `{ minIdleTime: 42000 }` as the fourth argument to `RedisTopologyOperator` and as the broker's `reclaim` option. The default interval and stagger still apply. An explicit subscription `execution.leaseMs` must match the registered idle time. Redis refuses handler retry delay fields and custom per-message backoff hooks with `UnsupportedRetryDelayError`.
+
+A replica reserves up to four execution slots per subscription by default. Configure `execution.slots` on the manifest member to choose 1 through 16. Each native read or claim is limited to the smaller of its page size and the free slots. Every requested slot reserves 64 KiB for a live frame. This byte bound depends on restricting Redis stream writes to bounded producers.
+
+Competing jobs default to a 10-second handler deadline and service events to 3 seconds. The native lease must cover the handler deadline, the configured settlement deadline, a five-second scheduling margin and time for the read to return. The adapter shortens a blocking read to leave that headroom and to give the next pending scan a turn. Returning or throwing from the handler releases its slot. A handler that ignores its abort signal keeps the slot charged across reader or worker replacement. Colocated independent replicas can each supply their own long-lived `DeliveryAdmission` through the broker's `admission` option. The default owner is shared by brokers using the same loaded Flume package.
+
+If every slot for a subscription is held by a handler that keeps running after cancellation, its health reports `stalled`. When one of those handlers returns, the subscription can accept work in that slot again. Other subscriptions retain their own slots.
+
+Counts 1 through 5 are eligible for handler invocation by default. Redis can count a claim before the application invokes a handler. Higher counts go to parking. An expired or replaced attempt cannot start settlement. A write already sent can still have an unknown outcome.
+
+In one run against a healthy local Redis 8.10.3 primary with default job and reclaim settings, confirmed parking took **153.956 seconds** from the first handler failure. The five failures occurred at 0, 30.593, 61.636, 92.264 and 123.003 seconds. Delivery 6 parked the record and left the original group with zero pending entries. Sweep timing and competing work affect elapsed time. Run `bun run nx qualify:delivery-budget @joaofnds/flume-redis` to measure it on your system.
 
 Invalid numeric options fail during construction. A positive `readTimeout` bounds
 `XREADGROUP BLOCK` and leaves 5000 ms within the JavaScript timer range for the
@@ -333,18 +337,11 @@ broker.transportSettings.publish.maxCount; // { value: 32, unit: "operations", s
 broker.transportSettings.settlement.timeoutMs; // { value: 5000, unit: "ms", source: "default" }
 ```
 
-Repeated `ack()` calls on the same delivery share one result. A consumer batches
-concurrent acknowledgements of distinct deliveries into one `XACK`. Every caller
-receives confirmation when Redis returns the full entry count. A zero or partial
-count identifies too few entries to attribute success to any individual caller.
-The entire batch receives `SettlementUnconfirmedError`. A missing reply also
-leaves settlement unconfirmed. A full count confirms the group entries in this
-generation. Same-generation reclaim can change which delivery attempt handles an entry.
+Repeated `ack()` calls on one delivery share a result. Immediately before a batched `XACK`, the reader rechecks each entry's lease and connections. Expired entries receive `SettlementUnconfirmedError` and healthy siblings proceed. A full Redis count confirms every submitted group entry. A zero or partial count, or a lost reply, leaves every submitted entry unconfirmed.
 
-Each delivery captures the reader, control and publishing connections that were
-registered when it arrived. Replacing any of them expires that delivery's
-permission to acknowledge or park. A new worker can reclaim the pending entry
-and process it under its own registration.
+An attempt pins its reader, publisher and control sockets. Replacement or lease expiry prevents a new acknowledgement or parking write from that attempt. Redis `XACK` names the stream, group and IDs. Attribution to the current attempt depends on the registered group lease and on every participant respecting it. An acknowledgement submitted before expiry can reach Redis after a peer reclaims the same entry and clear that peer's pending position. A full reply confirms group settlement, including in that race. A lost reply leaves the result unknown. Handlers should make observable effects idempotent under duplicate deliveries.
+
+On reclaim, an absent pending row, a different owner or an invalid delivery count suppresses that entry. The adapter reports its stream, group and ID through `BrokerProbe.deliveryIssue`. A late record reports `admission-refused` before dispatch. A rejecting delivery callback reports `dispatch-failed`. The same observation identifies pending entries removed by external trimming and oversized foreign entries retained in the stream. Bounded native records with one `payload` may carry ancillary fields. When the payload field is missing or duplicated, quarantine preserves the original binary field names, values, order and duplicates. Each field name and value starts with a four-byte unsigned big-endian byte length. Normal redrive skips quarantined records.
 
 ## Dead-letter redrive
 

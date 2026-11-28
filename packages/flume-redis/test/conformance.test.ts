@@ -1,4 +1,4 @@
-import { afterAll, expect } from "bun:test";
+import { afterAll, expect, setDefaultTimeout } from "bun:test";
 import { TopologyManifest } from "@joaofnds/flume";
 import { brokerContractTests } from "@joaofnds/flume-tck";
 import { createClient, RESP_TYPES } from "redis";
@@ -10,10 +10,13 @@ import {
 } from "../src/index";
 import { runtimeUser } from "./support/runtime-user";
 
-const REDIS_URL = "redis://localhost:6381";
+setDefaultTimeout(140_000);
+
+import { REDIS_URL } from "./support/endpoint";
+
 const TEST_RECLAIM = {
-	interval: 50,
-	minIdleTime: 750,
+	interval: 250,
+	minIdleTime: 16_000,
 	throughputThreshold: 1_000_000,
 };
 
@@ -104,6 +107,7 @@ brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
 			await restricted.close();
 		}
 		const broker = new RedisStreamsBroker({
+			transport: { settlement: { timeoutMs: 250 } },
 			broadcastGrants: grants,
 			registration,
 			redis: { url: REDIS_URL, username, password },
@@ -137,5 +141,6 @@ brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
 			return (entries ?? []).map((entry) => entry.message.payload);
 		}),
 	redrive: (broker, args) => broker.redriveDeadLetters(args),
+	deliveryTimeoutMs: 120000,
 	quietWindowMs: 1_000,
 });

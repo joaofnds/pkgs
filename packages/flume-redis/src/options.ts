@@ -1,5 +1,6 @@
 import {
 	BroadcastGrant,
+	DeliveryAdmission,
 	InvalidFlumeConfigurationError,
 	ManagedReplacementOptions,
 	TopologyManifest,
@@ -20,12 +21,15 @@ import { RedisTopologyReceipt } from "./redis-registration";
 export interface ReclaimOptions {
 	readonly interval: number;
 	readonly minIdleTime: number;
+	/** Deprecated. Pending scans always get a turn while there is free capacity. */
 	readonly throughputThreshold: number;
+	readonly staggerMs?: number;
 }
 
 export type RedisTransportOptions = TransportOptions;
 
 export interface RedisStreamsBrokerOptions {
+	readonly admission?: DeliveryAdmission;
 	readonly transport?: RedisTransportOptions;
 	readonly managedReplacement?: ManagedReplacementOptions;
 	readonly redis: RedisClientOptions;
@@ -58,7 +62,7 @@ const DEFAULT_READ_TIMEOUT = 5000;
 const DEFAULT_READ_COUNT = 10;
 const MAX_READ_COUNT = 512;
 const DEFAULT_RECLAIM: ReclaimOptions = {
-	interval: 5000,
+	interval: 1000,
 	minIdleTime: 30000,
 	throughputThreshold: 1000,
 };
@@ -150,12 +154,6 @@ function requireTimeout(option: string, value: number): void {
 	throw new InvalidTimeoutError(option, value, maximum);
 }
 
-function requireIdleTime(option: string, value: number): void {
-	if (Number.isSafeInteger(value) && value >= 0) return;
-
-	throw new InvalidIdleTimeError(option, value);
-}
-
 function requireRate(option: string, value: number): void {
 	if (Number.isFinite(value) && value >= 0) return;
 
@@ -173,8 +171,33 @@ export function resolveReclaim(
 	input?: Partial<ReclaimOptions>,
 ): ReclaimOptions {
 	const reclaim = { ...DEFAULT_RECLAIM, ...input };
-	requireInterval("reclaim.interval", reclaim.interval);
-	requireIdleTime("reclaim.minIdleTime", reclaim.minIdleTime);
+	if (
+		!Number.isSafeInteger(reclaim.interval) ||
+		reclaim.interval < 250 ||
+		reclaim.interval > 5000
+	)
+		throw new InvalidIntervalError(
+			"reclaim.interval",
+			reclaim.interval,
+			5000,
+			250,
+		);
+	const staggerMs = reclaim.staggerMs ?? Math.min(250, reclaim.interval);
+	if (
+		!Number.isSafeInteger(staggerMs) ||
+		staggerMs < 0 ||
+		staggerMs > Math.min(250, reclaim.interval)
+	)
+		throw new InvalidFlumeConfigurationError(
+			"reclaim.staggerMs",
+			"0 to min(250, interval) milliseconds",
+		);
+	if (
+		!Number.isSafeInteger(reclaim.minIdleTime) ||
+		reclaim.minIdleTime < 15000 ||
+		reclaim.minIdleTime > 120000
+	)
+		throw new InvalidIdleTimeError("reclaim.minIdleTime", reclaim.minIdleTime);
 	requireRate("reclaim.throughputThreshold", reclaim.throughputThreshold);
-	return reclaim;
+	return { ...reclaim, staggerMs };
 }

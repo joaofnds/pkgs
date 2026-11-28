@@ -21,7 +21,9 @@ import { isClientClosedError } from "../src/index";
 // installs. Green here says nothing about the rest of the range.
 
 const PROBED_VERSION = "6.3.1";
-const REDIS_URL = "redis://localhost:6381";
+
+import { REDIS_URL } from "./support/endpoint";
+
 const REFUSED_URL = "redis://localhost:6399";
 
 // A client with no 'error' listener rejects connect() outright and never

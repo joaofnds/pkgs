@@ -4,11 +4,13 @@ import {
 	ManifestSubscription,
 	Topic,
 	TopologyManifest,
+	TopologyMismatchError,
 	validateAddressPart,
 } from "@joaofnds/flume";
 import { ReclaimOptions } from "./options";
 import { RedisAddresses } from "./redis-addresses";
 import { compareStreamIds } from "./stream-id";
+import { UnsupportedRetryDelayError } from "./unsupported-retry-delay-error";
 
 export interface RedisTopologyClient {
 	sendCommand(args: string[]): Promise<unknown>;
@@ -73,6 +75,22 @@ export class RedisRegistration {
 		reclaim: ReclaimOptions,
 	) {
 		validateAddressPart(authority, "redis.registration.authority");
+		for (const { subscriptions } of manifest.topics)
+			for (const member of subscriptions) {
+				if (
+					member.hookRevision ||
+					Object.values(member.retryDelay.source).includes("override")
+				)
+					throw new UnsupportedRetryDelayError();
+				if (
+					member.execution.source.leaseMs === "override" &&
+					member.execution.leaseMs !== reclaim.minIdleTime
+				)
+					throw new TopologyMismatchError(
+						"redis.subscription.execution.leaseMs",
+						"the registered native reclaim.minIdleTime in milliseconds",
+					);
+			}
 		this.addresses = new RedisAddresses(manifest.generation);
 		this.revision = createHash("sha256")
 			.update(
@@ -81,7 +99,7 @@ export class RedisRegistration {
 					manifest.revision,
 					reclaim.interval,
 					reclaim.minIdleTime,
-					reclaim.throughputThreshold,
+					reclaim.staggerMs ?? Math.min(250, reclaim.interval),
 				]),
 			)
 			.digest("hex");

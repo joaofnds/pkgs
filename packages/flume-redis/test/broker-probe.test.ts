@@ -107,8 +107,8 @@ describe("BrokerProbe wiring", () => {
 	it("reports the number of messages reclaimed in a pass", async () => {
 		await using harness = await start({
 			reclaim: {
-				interval: 50,
-				minIdleTime: 50,
+				interval: 250,
+				minIdleTime: 30000,
 				throughputThreshold: 1_000_000,
 			},
 		});
@@ -122,6 +122,8 @@ describe("BrokerProbe wiring", () => {
 			await harness.broker.publish(new Topic(topic), encode(`m${i}`));
 		}
 
+		await waitFor(() => deliveries.messages.length === backlog);
+		await harness.makePendingEligible(topic, harness.group(topic, "h"));
 		await waitFor(
 			() => probe.reclaimedCounts.reduce((sum, n) => sum + n, 0) >= backlog,
 			{ message: "the probe should observe the reclaimed backlog" },
@@ -407,8 +409,8 @@ describe("BrokerProbe wiring", () => {
 			{
 				members: [{ name: "h", maxAttempts: 3 }],
 				reclaim: {
-					interval: 50,
-					minIdleTime: 50,
+					interval: 250,
+					minIdleTime: 30000,
 					throughputThreshold: 1_000_000,
 				},
 			},
@@ -476,6 +478,11 @@ describe("BrokerProbe wiring", () => {
 			delivery: DeliveryMode.Competing,
 		});
 		await flume.emit(topic, new JsonRecord([["n", 1]]));
+		await waitFor(() => handler.events.length === 1);
+		await harness.makePendingEligible(
+			topic,
+			harness.group(topic, "flaky", { namespace: NAMESPACE }),
+		);
 		await waitFor(async () => (await harness.streamLength(parking)) > 0);
 
 		handler.shouldFail = false;

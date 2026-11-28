@@ -10,6 +10,41 @@ import { RedisRetentionOperator } from "../src/redis-retention-operator";
 import { RedisTopologyOperator } from "../src/redis-topology-operator";
 import { fixtureManifest, REDIS_URL } from "./support/harness";
 
+it("reopens a registered deployment only when its effective native reclaim policy matches", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "flume-redis-policy-"));
+	const client = createClient({ url: REDIS_URL, RESP: 2 });
+	try {
+		await client.connect();
+		const path = join(directory, "journal");
+		const manifest = fixtureManifest();
+		const initial = new RedisTopologyOperator(
+			DeploymentJournal.create(path, "jobs"),
+			client,
+			manifest,
+		);
+		const expected = await initial.provisionRoutes();
+		const reopen = (settings: {
+			staggerMs?: number;
+			throughputThreshold?: number;
+		}) =>
+			new RedisTopologyOperator(
+				DeploymentJournal.open(path, "jobs"),
+				client,
+				manifest,
+				settings,
+			);
+		expect(
+			await reopen({ throughputThreshold: 500 }).provisionRoutes(),
+		).toEqual(expected);
+		await expect(reopen({ staggerMs: 0 }).provisionRoutes()).rejects.toThrow(
+			"registered topology contract differs",
+		);
+	} finally {
+		if (client.isOpen) await client.close();
+		await rm(directory, { recursive: true });
+	}
+});
+
 it("keeps the captured Redis trim pending while the evidence host is blocked, then rechecks before deleting", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "flume-redis-evidence-")),
 		path = join(dir, "journal");

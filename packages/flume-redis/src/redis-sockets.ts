@@ -11,6 +11,8 @@ const connections = channel("net.client.socket");
 export interface RedisSocket {
 	readonly socket: Socket;
 	readonly closed: Promise<void>;
+	readonly signal: AbortSignal;
+	revoke(): void;
 }
 
 // Each tracker belongs to one SDK client, including its native reconnects.
@@ -89,10 +91,18 @@ export class RedisSockets {
 		if (this.active.has(socket)) return;
 
 		const barrier = Promise.withResolvers<void>();
-		const physical = { socket, closed: barrier.promise };
+		const authority = new AbortController();
+		const physical = {
+			socket,
+			closed: barrier.promise,
+			signal: authority.signal,
+			revoke: () => authority.abort(this.revoked),
+		};
+		this.latest?.revoke();
 		this.latest = physical;
 		this.active.set(socket, physical);
 		socket.once("close", () => {
+			physical.revoke();
 			this.active.delete(socket);
 			if (this.latest === physical) this.latest = undefined;
 			barrier.resolve();
@@ -109,7 +119,10 @@ export class RedisSockets {
 	private async retire(): Promise<void> {
 		const dns = this.dns?.close();
 		const native = this.native?.stop();
-		for (const { socket } of this.active.values()) socket.destroy(this.revoked);
+		for (const physical of this.active.values()) {
+			physical.revoke();
+			physical.socket.destroy(this.revoked);
+		}
 		await Promise.all([dns, native]);
 		await Promise.all([...this.active.values()].map(({ closed }) => closed));
 		if (this.observing) {

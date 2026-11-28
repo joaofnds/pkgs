@@ -376,7 +376,7 @@ test("stable broadcast stop and a matching replica retain the original pending a
 					instanceId: "node",
 					startFrom: "beginning",
 					maxAttempts: 2,
-					hookRevision: "v1",
+					execution: { slots: 1 },
 				},
 			],
 		},
@@ -451,7 +451,7 @@ test("stable broadcast stop and a matching replica retain the original pending a
 			cleanup.defer(() => second.close());
 			await second.connect();
 			for (const wrong of [
-				new Subscription({ ...sub(member), hookRevision: "v2" }),
+				new Subscription({ ...sub(member), execution: { slots: 2 } }),
 				new Subscription({
 					...sub(member),
 					retry: new RetryPolicy({ maxAttempts: 3 }),

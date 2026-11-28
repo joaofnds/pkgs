@@ -81,7 +81,7 @@ async function restoreEndpoints() {
 	}
 }
 
-const reclaim = { interval: 50, minIdleTime: 50, throughputThreshold: 1e6 };
+const reclaim = { interval: 250, minIdleTime: 30000, throughputThreshold: 1e6 };
 
 async function holdDelivery(fixture: BrokerHarness) {
 	const member = fixture.manifest.topics[0].subscriptions[0];
@@ -132,10 +132,10 @@ it("keeps a held handler from settling a reused ID on a restored control socket 
 	const probe = new FakeProbe(),
 		app = application(fixture.broker, probe);
 	const release = Promise.withResolvers<void>(),
-		entered = Promise.withResolvers<void>();
+		entered = Promise.withResolvers<AbortSignal>();
 	app.on(member, {
-		async handle() {
-			entered.resolve();
+		async handle(_event, context) {
+			entered.resolve(context.signal);
 			await release.promise;
 		},
 	});
@@ -147,7 +147,7 @@ it("keeps a held handler from settling a reused ID on a restored control socket 
 	try {
 		await app.start();
 		await app.emit(member.topic.name, "original");
-		await entered.promise;
+		const host = await entered.promise;
 		id = (await fixture.entries(member.topic))[0].id;
 		await restore.xAdd(stream, id, { payload: "different effect" });
 		await restore.xReadGroup(group, "foreign", [{ key: stream, id: ">" }]);
@@ -155,6 +155,7 @@ it("keeps a held handler from settling a reused ID on a restored control socket 
 		const verifying = restoredProxy.dropRepliesAfter(fixture.addresses.seal);
 		await fixture.killClients(control);
 		await verifying;
+		expect(host.aborted).toBe(true);
 		release.resolve();
 		await waitFor(
 			() => probe.ackFailedCalls.length > 0 || probe.processedCalls.length > 0,
@@ -172,6 +173,7 @@ it("keeps a held handler from settling a reused ID on a restored control socket 
 		await app.stop();
 		await fixture.broker.close();
 	}
+	await fixture.makePendingEligible(member.topic.name, group);
 	const successor = new RedisStreamsBroker({
 		manifest,
 		registration,
@@ -223,6 +225,8 @@ it.each(["control", "publisher"])(
 		).rejects.toMatchObject({ outcome: "refused" });
 		const before = await fixture.clientIds(laneName);
 		await fixture.killClients(writers);
+		await waitFor(() => msg.execution?.signal.aborted === true);
+		expect(() => msg.execution?.assertCanInvoke()).toThrow();
 		await waitFor(
 			async () =>
 				(await fixture.clientIds(laneName)).some(

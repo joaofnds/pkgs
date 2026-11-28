@@ -74,7 +74,11 @@ test("only one authenticated process with a copied grant dials a reader; old and
 	const close = new AsyncDisposableStack();
 	close.defer(() => admin.close());
 	using proxy = await FaultProxy.start(REDIS_URL);
-	const reclaim = { minIdleTime: 10, interval: 10, throughputThreshold: 1000 };
+	const reclaim = {
+		minIdleTime: 30000,
+		interval: 250,
+		throughputThreshold: 1000,
+	};
 	const addresses = new RedisAddresses(manifest.generation),
 		stream = addresses.stream(member.topic),
 		group = addresses.group(member, "one");
@@ -181,6 +185,18 @@ test("only one authenticated process with a copied grant dials a reader; old and
 			initial.grants[0].issuanceId,
 		);
 		close.defer(next.close);
+		const [old] = await admin.xPendingRange(stream, group, id, id, 1);
+		await admin.sendCommand([
+			"XCLAIM",
+			stream,
+			group,
+			old.consumer,
+			"0",
+			id,
+			"IDLE",
+			"120000",
+			"JUSTID",
+		]);
 		const successor = new RedisStreamsBroker({
 			...options,
 			manifest,

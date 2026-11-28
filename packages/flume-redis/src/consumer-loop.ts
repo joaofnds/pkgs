@@ -4,13 +4,17 @@ import {
 	ConsumerFailureReason,
 	ConsumerLifetime,
 	DeliveredMessage,
+	DeliveryAdmissionError,
+	DeliveryBatch,
+	DeliveryBinding,
+	guardDeliveryExecution,
 	SettlementUnconfirmedError,
 	Topic,
 } from "@joaofnds/flume";
 import { Throughput } from "@joaofnds/throughput";
 import { AckBatch } from "./ack-batch";
 import { BrokerClosedError } from "./broker-closed-error";
-import { BrokerProbe } from "./broker-probe";
+import { BrokerProbe, RedisDeliveryIssue } from "./broker-probe";
 import { ReadClient, watchTermination } from "./clients";
 import { ConsumerHandle, ConsumerRegistry } from "./consumer-registry";
 import { RedisDeliveredMessage } from "./delivered-message";
@@ -24,12 +28,16 @@ import { ResolvedOptions } from "./options";
 import { ReadDeadlineError } from "./read-deadline-error";
 import { RedisCommandRefused } from "./redis-command-refused";
 import { RedisConnection } from "./redis-connection";
+import { redisDeliveryFields } from "./redis-delivery-fields";
 import { RedisHandle } from "./redis-handle";
 import { RedisReaderRecovery } from "./redis-reader-recovery";
+import { RedisReclaimSchedule } from "./redis-reclaim-schedule";
 import { RedisTopologyClient } from "./redis-registration";
 import { RedisSocketRegistration } from "./redis-socket-registration";
 import { RedisSockets } from "./redis-sockets";
-import { bodyOf, idOf } from "./stream-message";
+import { idOf } from "./stream-message";
+
+type StreamEntry = [Buffer, Buffer[]];
 
 const READ_BACKOFF_STEP = 50;
 const READ_BACKOFF_JITTER = 200;
@@ -59,7 +67,9 @@ export class ConsumerLoop implements ConsumerHandle {
 	private opening?: Promise<void>;
 	private consecutiveReadFailures = 0;
 	private reclaimCursor = "0";
-	private lastReclaimAt = 0;
+	private readonly schedule: RedisReclaimSchedule;
+	private readonly binding: DeliveryBinding;
+	private deliverySession?: AbortSignal;
 	private ackBatch = new AckBatch();
 
 	private readonly options: ResolvedOptions;
@@ -71,6 +81,7 @@ export class ConsumerLoop implements ConsumerHandle {
 	private registration: RedisSocketRegistration;
 
 	constructor(props: {
+		binding: DeliveryBinding;
 		topic: Topic;
 		stream: string;
 		group: string;
@@ -90,6 +101,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		verifyMember: (reader: RedisTopologyClient) => Promise<unknown>;
 		registration: RedisSocketRegistration;
 	}) {
+		this.binding = props.binding;
 		this.topic = props.topic;
 		this.stream = props.stream;
 		this.group = props.group;
@@ -103,11 +115,13 @@ export class ConsumerLoop implements ConsumerHandle {
 		this.throughput = props.throughput;
 		this.brokerThroughput = props.brokerThroughput;
 		this.options = props.options;
+		this.schedule = new RedisReclaimSchedule(props.options.reclaim);
 		this.connection = props.connection;
 		this.probe = props.probe;
 		this.registry = props.registry;
 		this.verifyMember = props.verifyMember;
 		this.registration = props.registration;
+		this.binding.observeStall(() => this.refreshHealth());
 		this.watchReader(this.readClient);
 	}
 
@@ -151,6 +165,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		if (!this.activated) return;
 
 		if (
+			this.binding.stalled ||
 			!this.registration.current() ||
 			!this.connection.control.registration.current() ||
 			!this.connection.publisher.registration.current() ||
@@ -203,38 +218,48 @@ export class ConsumerLoop implements ConsumerHandle {
 				}
 			}
 
+			const batch = await this.binding.reserve(this.options.readCount);
+			const reclaim = this.schedule.reclaimNext();
 			try {
-				await this.reclaimTurn();
+				await this.turn(batch, reclaim);
 			} catch (error) {
 				if (this.shutdown.signal.aborted) return;
-
-				if (isReadDeadlineError(error)) {
-					await this.stallConsumer(error);
-					continue;
-				}
-				this.probe.reclaimFailed(error);
-				if (this.readClientAborted) continue;
+				if (reclaim && !isReadDeadlineError(error))
+					this.probe.reclaimFailed(error);
+				else await this.stallConsumer(error);
 			}
+		}
+	}
 
-			try {
-				await this.readTurn();
+	private async turn(batch: DeliveryBatch, reclaim: boolean): Promise<void> {
+		const sockets = this.sockets;
+		try {
+			if (reclaim) {
+				await this.reclaimTurn(batch);
+			} else {
+				await this.readTurn(batch);
 				this.consecutiveReadFailures = 0;
 				this.refreshHealth();
-			} catch (error) {
-				if (this.shutdown.signal.aborted) return;
-
-				await this.stallConsumer(error);
 			}
+		} finally {
+			// A deadline can outlive its SDK request. Keep the unfilled reservation
+			// until the revoked reader can no longer deliver from any of its sockets.
+			if (this.readClientAborted || this.shutdown.signal.aborted) {
+				void sockets.close().then(
+					() => batch.release(),
+					(error) => this.fail("failed", error),
+				);
+			} else batch.release();
 		}
 	}
 
 	// The deadline is armed around an awaited read-client command and cleared when
 	// it settles, so it never spans handler dispatch: both turns await their command
-	// before Promise.all(deliver), and acks leave on the write client.
+	// before dispatch, and acks leave on the write client.
 	private async withReadDeadline<T>(
 		operation: string,
 		work: (client: ReadClient) => Promise<T>,
-	): Promise<{ reply: T; check: () => void }> {
+	): Promise<{ reply: T; check: () => void; session: AbortSignal }> {
 		const deadline = this.options.readDeadline;
 		const client = this.readClient;
 		let timer: NodeJS.Timeout | undefined;
@@ -258,9 +283,18 @@ export class ConsumerLoop implements ConsumerHandle {
 							);
 					};
 					check();
+					// The registration signals identify this reader and both writers.
+					// Deliveries on those same sockets share their cancellation boundary.
+					if (!this.deliverySession || this.deliverySession.aborted)
+						this.deliverySession = AbortSignal.any([
+							registration.signal,
+							this.connection.control.registration.signal,
+							this.connection.publisher.registration.signal,
+						]);
+					const session = this.deliverySession;
 					const reply = await work(client);
 					check();
-					return { reply, check };
+					return { reply, check, session };
 				})(),
 				new Promise<never>((_resolve, reject) => {
 					timer = setTimeout(
@@ -316,30 +350,43 @@ export class ConsumerLoop implements ConsumerHandle {
 		);
 	}
 
-	private async readTurn(): Promise<void> {
-		const { reply: response, check } = await this.withReadDeadline(
+	private async readTurn(batch: DeliveryBatch): Promise<void> {
+		const { reply, check, session } = await this.withReadDeadline(
 			"xReadGroup",
-			(client) =>
-				client.xReadGroup(
+			async (client) => {
+				const remaining = batch.remainingPullWaitMs();
+				if (remaining === 0) return this.missedPullWindow();
+				const block = this.schedule.blockMs(
+					Math.min(this.options.readTimeout, remaining),
+				);
+				return client.sendCommand<[Buffer, StreamEntry[]][] | null>([
+					"XREADGROUP",
+					"GROUP",
 					this.group,
 					this.options.consumerName,
-					[{ key: this.stream, id: ">" }],
-					{ BLOCK: this.options.readTimeout, COUNT: this.options.readCount },
-				),
+					"COUNT",
+					String(batch.count),
+					"BLOCK",
+					String(block),
+					"STREAMS",
+					this.stream,
+					">",
+				]);
+			},
 		);
-		if (!response) return;
+		for (const [, entries] of reply ?? [])
+			for (const entry of entries) {
+				this.brokerThroughput.hit();
+				this.throughput.hit();
+				this.dispatch(batch, entry, 1, check, session);
+			}
+	}
 
-		for (const stream of response) {
-			// Concurrent dispatch so the batch's acks coalesce into one multi-id XACK
-			// (scheduleAck); a sequential `await` per message un-coalesces them and regresses throughput.
-			await Promise.all(
-				stream.messages.map((raw) => {
-					this.brokerThroughput.hit();
-					this.throughput.hit();
-					return this.deliver(idOf(raw.id), bodyOf(raw.message), 1, check);
-				}),
-			);
-		}
+	private async missedPullWindow(): Promise<null> {
+		// Repeated scheduler delays can exhaust even a valid grant. Let timers,
+		// native I/O and shutdown run before this reader requests a new one.
+		await sleep(1, undefined, { signal: this.shutdown.signal });
+		return null;
 	}
 
 	private recordStall(error: unknown): void {
@@ -379,52 +426,48 @@ export class ConsumerLoop implements ConsumerHandle {
 		});
 	}
 
-	private async reclaimTurn(): Promise<void> {
-		const now = Date.now();
-		if (now - this.lastReclaimAt < this.options.reclaim.interval) return;
-		if (!this.shouldReclaim()) return;
-
-		this.lastReclaimAt = now;
-		const { reply: claim, check } = await this.withReadDeadline(
+	private async reclaimTurn(batch: DeliveryBatch): Promise<void> {
+		const { reply, check, session } = await this.withReadDeadline(
 			"xAutoClaim",
-			(client) =>
-				client.xAutoClaim(
+			async (client) => {
+				if (batch.remainingPullWaitMs() === 0) return this.missedPullWindow();
+				return client.sendCommand<[Buffer, StreamEntry[], Buffer[]]>([
+					"XAUTOCLAIM",
 					this.stream,
 					this.group,
 					this.options.consumerName,
-					this.options.reclaim.minIdleTime,
+					String(this.options.reclaim.minIdleTime),
 					this.reclaimCursor,
-					{ COUNT: this.options.readCount },
-				),
+					"COUNT",
+					String(batch.count),
+				]);
+			},
 		);
-		// idOf() normalizes the Buffer cursor so the "0-0" terminator compares (raw compare would loop forever).
-		const nextCursor = idOf(claim.nextId);
+		if (!reply) return;
+		const [next, pending, deleted] = reply;
+		const nextCursor = idOf(next);
 		this.reclaimCursor = nextCursor === "0-0" ? "0" : nextCursor;
+		for (const deletedId of deleted ?? [])
+			this.report(idOf(deletedId), "trimmed-pending");
+		if (!pending.length) return;
 
-		const pending = claim.messages.filter((raw) => raw !== null);
-		if (pending.length === 0) return;
-
-		const { reply: claimed } = await this.withReadDeadline(
+		const { reply: counts } = await this.withReadDeadline(
 			"xPendingRange",
 			(client) => {
 				check();
 				return Promise.all(
-					pending.map(async (raw) => {
-						const id = idOf(raw.id);
-						return {
-							id,
-							body: bodyOf(raw.message),
-							count: await this.deliveryCount(client, id),
-						};
-					}),
+					pending.map(([id]) => this.deliveryCount(client, idOf(id))),
 				);
 			},
 		);
-		await Promise.all(
-			claimed.map((msg) => this.deliver(msg.id, msg.body, msg.count, check)),
-		);
-
-		this.probe.reclaimed(claimed.length);
+		let delivered = 0;
+		for (const [index, entry] of pending.entries()) {
+			const count = counts[index];
+			if (count === undefined) continue;
+			this.dispatch(batch, entry, count, check, session);
+			delivered++;
+		}
+		if (delivered) this.probe.reclaimed(delivered);
 	}
 
 	throughputPerSecond(): number {
@@ -433,6 +476,7 @@ export class ConsumerLoop implements ConsumerHandle {
 
 	async stop(): Promise<void> {
 		this.lifetime.drain();
+		this.binding.close();
 		this.shutdown.abort(new BrokerClosedError());
 		const operations = [
 			this.handle.stop(),
@@ -465,7 +509,10 @@ export class ConsumerLoop implements ConsumerHandle {
 		return delay + Math.floor(Math.random() * READ_BACKOFF_JITTER);
 	}
 
-	private async deliveryCount(client: ReadClient, id: string): Promise<number> {
+	private async deliveryCount(
+		client: ReadClient,
+		id: string,
+	): Promise<number | undefined> {
 		const pending = await client.xPendingRange(
 			this.stream,
 			this.group,
@@ -473,40 +520,86 @@ export class ConsumerLoop implements ConsumerHandle {
 			id,
 			1,
 		);
-		return pending.length > 0 ? pending[0].deliveriesCounter : 1;
+		const entry = pending[0];
+		if (!entry || idOf(entry.id) !== id) this.report(id, "missing-pending");
+		else if (String(entry.consumer) !== this.options.consumerName)
+			this.report(id, "changed-owner");
+		else if (
+			Number.isSafeInteger(entry.deliveriesCounter) &&
+			entry.deliveriesCounter >= 2
+		)
+			return entry.deliveriesCounter;
+		else this.report(id, "invalid-count");
+		return undefined;
 	}
 
-	private async deliver(
+	private report(
 		id: string,
-		body: Bytes,
+		reason: RedisDeliveryIssue["reason"],
+		admission?: DeliveryAdmissionError["reason"],
+	): void {
+		this.probe.deliveryIssue?.({
+			stream: this.stream,
+			group: this.group,
+			id,
+			reason,
+			...(admission === undefined ? {} : { admission }),
+		});
+	}
+
+	private dispatch(
+		batch: DeliveryBatch,
+		[nativeId, fields]: StreamEntry,
 		deliveryCount: number,
 		check: () => void,
-	): Promise<void> {
-		if (this.shutdown.signal.aborted) return;
-
-		check();
-		const message = new RedisDeliveredMessage(
-			this.topic,
-			id,
-			body,
-			deliveryCount,
-			() => this.scheduleAck(id, check),
-			(topic, frame) => this.park(topic, frame, check),
-			this.instanceId,
-		);
-		this.inFlight += 1;
-		try {
-			await this.handler(message);
-		} finally {
-			this.inFlight -= 1;
+		session: AbortSignal,
+	): void {
+		const id = idOf(nativeId);
+		const raw = redisDeliveryFields(fields);
+		if (!raw) {
+			this.report(id, "oversized");
+			return;
 		}
+		let entered = false;
+		void batch
+			.run(async (admitted) => {
+				check();
+				const execution = guardDeliveryExecution(admitted, check);
+				execution.assertCanInvoke();
+				const settle = () => execution.assertCanSettle();
+				const message = new RedisDeliveredMessage({
+					topic: this.topic,
+					id,
+					body: raw.body,
+					deliveryCount,
+					ack: () => this.scheduleAck(id, settle),
+					park: (topic, frame) => this.park(topic, frame, settle),
+					instanceId: this.instanceId,
+					execution,
+					generation: this.options.generation,
+					invalidFrame: raw.invalidFrame,
+				});
+				this.inFlight++;
+				try {
+					entered = true;
+					await this.handler(message);
+				} finally {
+					this.inFlight--;
+				}
+			}, session)
+			.catch((cause) => {
+				if (entered) this.report(id, "dispatch-failed");
+				else
+					this.report(
+						id,
+						"admission-refused",
+						cause instanceof DeliveryAdmissionError ? cause.reason : undefined,
+					);
+			});
 	}
 
-	// Two foot-guns in this ack-coalescing pair: (1) the flush is a microtask, not a
-	// Promise.all-completion callback — handlers await their own ack inside the read
-	// loop's Promise.all, so flushing after it deadlocks; the microtask fires while they
-	// are parked. (2) flushAcks swaps in a fresh batch BEFORE awaiting, so acks landing
-	// mid-XACK coalesce into the next batch, not a list already in flight.
+	// Handlers can await their own acknowledgement. Flush in a microtask, then
+	// swap the batch before sending so another acknowledgement cannot join it.
 	private scheduleAck(id: string, check: () => void): Promise<void> {
 		try {
 			check();
@@ -514,47 +607,32 @@ export class ConsumerLoop implements ConsumerHandle {
 			return Promise.reject(new SettlementUnconfirmedError(cause));
 		}
 		const batch = this.ackBatch;
-		if (batch.ids.length >= this.options.readCount)
+		if (batch.size >= 16)
 			return Promise.reject(
 				new SettlementUnconfirmedError(
 					new Error("Redis acknowledgement batch is full"),
 				),
 			);
 
-		if (batch.isEmpty()) {
+		if (batch.size === 0) {
 			const deadline = performance.now() + this.options.settlement.timeoutMs;
-			queueMicrotask(() => this.flushAcks(deadline, check));
+			queueMicrotask(() => this.flushAcks(deadline));
 		}
-		return batch.add(id);
+		return batch.add(id, check);
 	}
 
-	private async flushAcks(deadline: number, check: () => void): Promise<void> {
+	private async flushAcks(deadline: number): Promise<void> {
 		const batch = this.ackBatch;
 		this.ackBatch = new AckBatch();
 		try {
-			check();
-			const count = await this.connection.control.execute(deadline, (writer) =>
-				writer.xAck(this.stream, this.group, batch.ids),
+			await batch.submit((ids) =>
+				this.connection.control.execute(deadline, (writer) =>
+					writer.xAck(this.stream, this.group, ids),
+				),
 			);
-			if (count === batch.ids.length) batch.resolve();
-			else
-				batch.reject(
-					new SettlementUnconfirmedError(
-						new Error(
-							`Redis acknowledged ${count} of ${batch.ids.length} entries`,
-						),
-					),
-				);
 		} catch (error) {
 			const reason = commandFailure(error);
 			if (reason) this.fail(reason, error);
-			batch.reject(new SettlementUnconfirmedError(error));
 		}
-	}
-
-	private shouldReclaim(): boolean {
-		return (
-			this.throughput.perSecond() < this.options.reclaim.throughputThreshold
-		);
 	}
 }

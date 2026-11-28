@@ -26,3 +26,4 @@ export * from "./redis-streams-broker";
 export * from "./redis-topology-admin";
 export * from "./redrive-result";
 export * from "./sweep-already-started-error";
+export * from "./unsupported-retry-delay-error";

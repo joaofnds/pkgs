@@ -1,5 +1,5 @@
 import { observeFailure, observeSafely } from "@joaofnds/flume";
-import { BrokerProbe } from "./broker-probe";
+import { BrokerProbe, RedisDeliveryIssue } from "./broker-probe";
 import { ConsumerStall } from "./consumer-stall";
 import { ConsumerStop } from "./consumer-stop";
 import { RedriveResult } from "./redrive-result";
@@ -22,6 +22,12 @@ export class GuardedBrokerProbe implements BrokerProbe<unknown> {
 	connectionAbandoned(error: unknown): void {
 		observeSafely(() =>
 			this.delegate.connectionAbandoned(observeFailure(error)),
+		);
+	}
+
+	deliveryIssue(issue: RedisDeliveryIssue): void {
+		observeSafely(() =>
+			this.delegate.deliveryIssue?.(Object.freeze({ ...issue })),
 		);
 	}
 

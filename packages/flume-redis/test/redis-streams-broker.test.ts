@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
 	DeliveredMessage,
+	DeliveryAdmission,
 	DeliveryMode,
 	EventHandler,
 	PublishOutcomeError,
@@ -18,7 +19,7 @@ import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe
 import { BrokerHarness, disconnectedOptions } from "./support/harness";
 
 // Adapter-specific behaviors that assert Redis Streams internals — the PEL, the
-// read loop's reclaim turn and its cursor, the throughput gate. The cross-adapter port contract
+// read loop's reclaim turn and its cursor, the arbitration between fresh and pending work. The cross-adapter port contract
 // (delivery, retry, dead-letter, competing, broadcast, startFrom) lives in
 // conformance.test.ts via @joaofnds/flume-tck and is not duplicated here.
 
@@ -51,6 +52,27 @@ class Deliveries {
 }
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+async function observeTurns(harness: BrokerHarness, stream: string) {
+	const monitor = harness.maint.duplicate();
+	await monitor.connect();
+	const turns: { command: string; at: number }[] = [];
+	try {
+		await monitor.monitor((reply) => {
+			const line = String(reply);
+			const turn = /^(\d+\.\d+) \[.*?\] "(XREADGROUP|XAUTOCLAIM)"/i.exec(line);
+			if (turn && line.includes(`"${stream}"`))
+				turns.push({
+					command: turn[2].toUpperCase(),
+					at: Number(turn[1]) * 1000,
+				});
+		});
+		return { turns, [Symbol.dispose]: () => monitor.destroy() };
+	} catch (error) {
+		monitor.destroy();
+		throw error;
+	}
+}
 
 class FakeTicker implements Ticker {
 	stopped = false;
@@ -189,6 +211,8 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 
 		await broker.publish(new Topic(topic), encode("stuck"));
 
+		await waitFor(() => deliveries.messages.length === 1);
+		await harness.makePendingEligible(topic, harness.group(topic, "h"));
 		await waitFor(() => deliveries.messages.some((m) => m.deliveryCount >= 2), {
 			message: "a nacked message should come back through the read loop",
 		});
@@ -210,6 +234,9 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 			await paged.broker.publish(new Topic(topic), encode(`m${i}`));
 		}
 
+		await waitFor(() => deliveries.messages.length === backlog);
+		await paged.makePendingEligible(topic, paged.group(topic, "h"));
+
 		const redeliveredIds = (): Set<string> =>
 			new Set(
 				deliveries.messages
@@ -221,114 +248,165 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 		});
 	});
 
-	it("takes at most one reclaim turn per reclaim.interval", async () => {
-		await using spaced = await BrokerHarness.start({
+	it("refuses a one-millisecond pull budget before starting the reader", async () => {
+		const admission = new DeliveryAdmission();
+		await using h = await BrokerHarness.start({
 			members: [{ name: "h", maxAttempts: 3 }],
-			reclaim: {
-				interval: 60_000,
-				minIdleTime: 50,
-				throughputThreshold: 1_000_000,
-			},
+			admission,
+			reclaim: { minIdleTime: 20002 },
+			transport: { settlement: { timeoutMs: 5000 } },
 		});
-
-		const topic = "orders";
-		const deliveries = new Deliveries();
-		deliveries.mode = "nack";
-		await spaced.broker.consume(subscription(topic, "h"), deliveries.deliver);
-
-		await spaced.broker.publish(new Topic(topic), encode("stuck"));
-		await waitFor(() => deliveries.messages.length === 1);
-
-		await sleep(300);
-		expect(deliveries.messages).toHaveLength(1);
+		await expect(
+			h.broker.prepare(subscription("orders", "h"), async () => {}),
+		).rejects.toMatchObject({
+			field: "redis.subscription.execution.leaseMs",
+		});
+		expect(admission.snapshot().bindings).toBe(0);
 	});
 
-	it("does not reclaim while local throughput is above the gate threshold", async () => {
-		await using gated = await BrokerHarness.start({
+	it("yields after an expired pull grant and delivers when the next grant has time", async () => {
+		let now = 0,
+			expiredChecks = 0,
+			recovered = false;
+		const admission = new DeliveryAdmission({
+			now: () => {
+				// The cap keeps a hot-loop regression observable without starving the test process.
+				if (!recovered && expiredChecks++ < 100) now += 30000;
+				return now;
+			},
+			random: Math.random,
+			after: (ms, fn) => {
+				const timer = setTimeout(fn, ms);
+				return () => clearTimeout(timer);
+			},
+		});
+		await using h = await BrokerHarness.start({
 			members: [{ name: "h", maxAttempts: 3 }],
-			reclaim: {
-				interval: 50,
-				minIdleTime: 50,
-				throughputThreshold: 0,
-			},
+			admission,
 		});
-
-		const topic = "orders";
-		const deliveries = new Deliveries();
-		deliveries.mode = "nack";
-		await gated.broker.consume(subscription(topic, "h"), deliveries.deliver);
-
-		await gated.broker.publish(new Topic(topic), encode("stuck"));
-		await waitFor(() => deliveries.messages.length === 1);
-
-		await sleep(300);
-		expect(deliveries.messages).toHaveLength(1);
+		await h.broker.publish(new Topic("orders"), encode("waiting"));
+		const done = Promise.withResolvers<void>();
+		const reader = await h.broker.prepare(
+			subscription("orders", "h"),
+			async (msg) => {
+				await msg.ack();
+				done.resolve();
+			},
+		);
+		const timer = setTimeout(() => {
+			recovered = true;
+		}, 0);
+		try {
+			await reader.activate();
+			await done.promise;
+			expect(expiredChecks).toBeGreaterThanOrEqual(2);
+			expect(expiredChecks).toBeLessThan(100);
+			expect(recovered).toBe(true);
+		} finally {
+			clearTimeout(timer);
+		}
 	});
 
-	it("resumes reclaiming once throughput falls back under the threshold", async () => {
-		await using gated = await BrokerHarness.start(
-			{
-				members: [{ name: "h", maxAttempts: 3 }],
-				reclaim: {
-					interval: 50,
-					minIdleTime: 50,
-					throughputThreshold: 1,
-				},
-			},
-			undefined,
-			() => new Throughput(2, 50),
-		);
-
-		const topic = "orders";
-		const deliveries = new Deliveries();
-		deliveries.mode = "nack";
-		await gated.broker.consume(subscription(topic, "h"), deliveries.deliver);
-
-		const burst = 5;
-		for (let i = 0; i < burst; i++) {
-			await gated.broker.publish(new Topic(topic), encode(`m${i}`));
-		}
-		await waitFor(() => deliveries.messages.length === burst);
-
-		await waitFor(() => deliveries.messages.some((m) => m.deliveryCount >= 2), {
-			message: "reclaim should resume once the throughput window rolls over",
+	it("spaces native reclaim scans while the next pending page is already eligible", async () => {
+		const interval = 1000;
+		await using h = await BrokerHarness.start({
+			members: [{ name: "h", maxAttempts: 3 }],
+			readCount: 1,
+			reclaim: { interval, staggerMs: 0 },
 		});
+		const topic = "orders",
+			stream = h.stream(topic),
+			group = h.group(topic, "h");
+		await h.maint.xAdd(stream, "*", { payload: "one" });
+		await h.maint.xAdd(stream, "*", { payload: "two" });
+		await h.maint.xReadGroup(group, "earlier", [{ key: stream, id: ">" }], {
+			COUNT: 2,
+		});
+		await h.makePendingEligible(topic, group);
+		using wire = await observeTurns(h, stream);
+		const deliveries = new Deliveries();
+		await h.broker.consume(subscription(topic, "h"), deliveries.deliver);
+		await waitFor(() => deliveries.messages.length >= 2);
+		const scans = wire.turns.filter((turn) => turn.command === "XAUTOCLAIM");
+		expect(deliveries.messages.map((msg) => msg.deliveryCount)).toEqual([2, 2]);
+		expect(scans.length).toBeGreaterThanOrEqual(2);
+		// Redis timestamps include local transport jitter between send and observation.
+		expect(scans[1].at - scans[0].at).toBeGreaterThanOrEqual(interval - 25);
 	});
 
-	it("reclaims for an idle consumer while a peer consumer is hot", async () => {
-		await using peers = await BrokerHarness.start({
-			topics: ["hot", "idle"].map((name) => ({
-				name,
-				subscriptions: [{ name, maxAttempts: 3 }],
-			})),
-			reclaim: { interval: 50, minIdleTime: 100, throughputThreshold: 1 },
+	it("gives both native paths a turn within two reservations with unread fresh work", async () => {
+		await using h = await BrokerHarness.start({
+			members: [{ name: "h", execution: { slots: 1 } }],
+			readCount: 1,
+			reclaim: { interval: 250, staggerMs: 0, throughputThreshold: 0 },
 		});
-
-		const hotTopic = "hot";
-		const idleTopic = "idle";
-		const hot = new Deliveries();
-		const idle = new Deliveries();
-		idle.mode = "nack";
-		await peers.broker.consume(subscription(hotTopic, "hot"), hot.deliver);
-		await peers.broker.consume(subscription(idleTopic, "idle"), idle.deliver);
-
-		const burst = 100;
-		for (let i = 0; i < burst; i++) {
-			await peers.broker.publish(new Topic(hotTopic), encode(`m${i}`));
-		}
-		await waitFor(() => hot.messages.length === burst);
-		await waitFor(
-			async () =>
-				(await peers.broker.sampleSaturation()).throughputPerSecond > 1,
-			{ message: "the hot consumer should push the gauge past the threshold" },
+		const member = h.manifest.topics[0].subscriptions[0];
+		const sub = new Subscription({
+			...member,
+			retry: new RetryPolicy({ maxAttempts: member.maxAttempts }),
+			handler: NOOP_HANDLER,
+		});
+		const stream = h.stream(member.topic),
+			group = h.group("orders", "h");
+		const pending = String(
+			await h.maint.xAdd(stream, "*", { payload: "pending" }),
 		);
-		await peers.broker.publish(new Topic(idleTopic), encode("stuck"));
-		await waitFor(() => idle.messages.length === 1);
-
-		await waitFor(() => idle.messages.some((m) => m.deliveryCount >= 2), {
-			timeout: 8000,
-			message: "an idle consumer should redeliver while a peer is hot",
-		});
+		await h.maint.xReadGroup(group, "earlier", [{ key: stream, id: ">" }]);
+		const fresh = await Promise.all(
+			Array.from({ length: 8 }, () =>
+				h.maint.xAdd(stream, "*", { payload: "fresh" }).then(String),
+			),
+		);
+		const first = Promise.withResolvers<void>(),
+			release = Promise.withResolvers<void>();
+		const third = Promise.withResolvers<void>(),
+			stop = Promise.withResolvers<void>();
+		const seen: string[] = [];
+		using wire = await observeTurns(h, stream);
+		try {
+			await h.broker.consume(sub, async (msg) => {
+				seen.push(msg.id);
+				if (seen.length === 1) {
+					first.resolve();
+					await release.promise;
+				}
+				if (seen.length === 3) {
+					third.resolve();
+					await stop.promise;
+				}
+				await msg.ack();
+			});
+			await first.promise;
+			expect(seen).toEqual([fresh[0]]);
+			await h.maint.sendCommand([
+				"XCLAIM",
+				stream,
+				group,
+				"earlier",
+				"0",
+				pending,
+				"IDLE",
+				"120000",
+				"JUSTID",
+			]);
+			await sleep(325);
+			const baseline = wire.turns.length;
+			release.resolve();
+			await third.promise;
+			await waitFor(() => wire.turns.length >= baseline + 2);
+			expect(
+				wire.turns
+					.slice(baseline)
+					.map((turn) => turn.command)
+					.sort(),
+			).toEqual(["XAUTOCLAIM", "XREADGROUP"]);
+			expect(seen.slice(1).sort()).toEqual([pending, fresh[1]].sort());
+			const [nativeGroup] = await h.maint.xInfoGroups(stream);
+			expect(nativeGroup.lag).toBe(6);
+		} finally {
+			release.resolve();
+			stop.resolve();
+		}
 	});
 
 	it("builds one throughput for the broker gauge and one for each consumer", async () => {

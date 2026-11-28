@@ -1,52 +1,48 @@
-import { beforeEach, describe, expect, it } from "bun:test";
+import { expect, it } from "bun:test";
+import { SettlementUnconfirmedError } from "@joaofnds/flume";
 import { AckBatch } from "./ack-batch";
 
-describe("AckBatch", () => {
-	let batch: AckBatch;
+it("submits healthy siblings after another entry loses settlement authority", async () => {
+	const batch = new AckBatch();
+	const expired = new Error("expired");
+	const denied = batch.add("1-0", () => {
+		throw expired;
+	});
+	const healthy = batch.add("2-0", () => {});
+	const sent: string[][] = [];
+	const results = Promise.allSettled([denied, healthy]);
 
-	beforeEach(() => {
-		batch = new AckBatch();
-	}, 30_000);
-
-	it("reports empty until an id is added", () => {
-		expect(batch.isEmpty()).toBe(true);
-
-		batch.add("1-0");
-
-		expect(batch.isEmpty()).toBe(false);
+	await batch.submit(async (ids) => {
+		sent.push(ids);
+		return ids.length;
 	});
 
-	it("accumulates added ids in order", () => {
-		batch.add("1-0");
-		batch.add("2-0");
+	expect(sent).toEqual([["2-0"]]);
+	expect(await results).toEqual([
+		{ status: "rejected", reason: expect.any(SettlementUnconfirmedError) },
+		{ status: "fulfilled", value: undefined },
+	]);
+});
 
-		expect(batch.ids).toEqual(["1-0", "2-0"]);
+it("rechecks siblings when an expiration listener revokes the binding during the flush", async () => {
+	const batch = new AckBatch();
+	const stop = new AbortController();
+	const earlier = batch.add("1-0", () => stop.signal.throwIfAborted());
+	const expired = batch.add("2-0", () => {
+		stop.abort();
+		throw new Error("expired");
+	});
+	const results = Promise.allSettled([earlier, expired]);
+	const calls: string[][] = [];
+
+	await batch.submit(async (ids) => {
+		calls.push(ids);
+		return ids.length;
 	});
 
-	it("hands every adder the same shared promise", () => {
-		const first = batch.add("1-0");
-		const second = batch.add("2-0");
-
-		expect(second).toBe(first);
-	});
-
-	it("resolves every adder's promise on resolve", async () => {
-		const settled = [batch.add("1-0"), batch.add("2-0")];
-
-		batch.resolve();
-
-		await expect(Promise.all(settled)).resolves.toEqual([undefined, undefined]);
-	});
-
-	it("rejects every adder's promise with the error on reject", async () => {
-		const error = new Error("xack failed");
-		const settled = Promise.allSettled([batch.add("1-0"), batch.add("2-0")]);
-
-		batch.reject(error);
-
-		expect(await settled).toEqual([
-			{ status: "rejected", reason: error },
-			{ status: "rejected", reason: error },
-		]);
-	});
+	expect(calls).toEqual([]);
+	expect((await results).map((item) => item.status)).toEqual([
+		"rejected",
+		"rejected",
+	]);
 });

@@ -155,8 +155,8 @@ describe("Redis address isolation", () => {
 
 	it("preserves transferred frame bytes and logical IDs in separate generations", async () => {
 		const topic = new Topic(`${uniqueTopic()}:orders`);
-		const currentGeneration = "current:*>";
-		const replacementGeneration = "replacement:*>";
+		const currentGeneration = `current:*>${uniqueTopic()}`;
+		const replacementGeneration = `replacement:*>${uniqueTopic()}`;
 		await using current = await BrokerHarness.start({
 			generation: currentGeneration,
 			topics: [{ name: topic.name, subscriptions: [] }],

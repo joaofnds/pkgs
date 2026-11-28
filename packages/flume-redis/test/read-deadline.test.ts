@@ -179,6 +179,10 @@ describe.concurrent("read deadline", () => {
 			});
 
 			proxy.stallOn("XPENDING");
+			await harness.makePendingEligible(
+				topic,
+				harness.group(topic, "deadline-pending"),
+			);
 			await probe.waitForStall("xPendingRange");
 
 			expect(probe.reclaimFailures).toEqual([]);

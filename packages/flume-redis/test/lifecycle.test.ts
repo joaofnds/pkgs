@@ -177,8 +177,9 @@ describe("Redis connection ownership", () => {
 		);
 		throughput = new Throughput(20, 25, ticker);
 		const sub = new Subscription({
-			...subscription(),
-			delivery: DeliveryMode.Broadcast,
+			...harness.manifest.topics[0].subscriptions[0],
+			retry: new RetryPolicy({ maxAttempts: 3 }),
+			handler: { async handle() {} },
 		});
 		const group = harness.group(sub.topic.name, sub.name, {
 			instanceId: identity,

@@ -1,12 +1,11 @@
 import { ManifestSubscription, TopologyManifest } from "@joaofnds/flume";
 import { DeploymentJournal } from "@joaofnds/flume/operator";
-import { ReclaimOptions, resolveReclaim } from "./options";
+import { ReclaimOptions } from "./options";
 import { RedisTopologyReceipt } from "./redis-registration";
 import { RedisAdminClient, RedisTopologyAdmin } from "./redis-topology-admin";
 
 export class RedisTopologyOperator {
 	private readonly admin: RedisTopologyAdmin;
-	private readonly contract: string;
 
 	constructor(
 		private readonly journal: DeploymentJournal,
@@ -15,15 +14,7 @@ export class RedisTopologyOperator {
 		reclaim?: Partial<ReclaimOptions>,
 	) {
 		const { authority } = journal.status();
-		const settings = resolveReclaim(reclaim);
-		this.admin = new RedisTopologyAdmin(client, manifest, authority, settings);
-		this.contract = JSON.stringify([
-			authority,
-			manifest.revision,
-			settings.interval,
-			settings.minIdleTime,
-			settings.throughputThreshold,
-		]);
+		this.admin = new RedisTopologyAdmin(client, manifest, authority, reclaim);
 	}
 
 	async provisionRoutes(): Promise<RedisTopologyReceipt> {
@@ -33,7 +24,7 @@ export class RedisTopologyOperator {
 			{
 				kind: "redis.routes",
 				target: this.manifest.generation,
-				contract: this.contract,
+				contract: this.admin.contractRevision,
 			},
 			{
 				capture: async () => this.manifest.generation,
@@ -55,7 +46,7 @@ export class RedisTopologyOperator {
 			return frontier;
 		};
 		return this.journal.register(
-			{ kind: "redis.enroll", target, contract: this.contract },
+			{ kind: "redis.enroll", target, contract: this.admin.contractRevision },
 			{
 				capture: () => this.admin.captureFrontier(member),
 				apply: submit,

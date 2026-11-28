@@ -11,8 +11,8 @@ import { BrokerHarness, REDIS_URL } from "./support/harness";
 it("reconciles committed effects and retained parking after restarting Redis consumers (seed 17)", async () => {
 	const topic = uniqueTopic();
 	const reclaim = {
-		interval: 50,
-		minIdleTime: 100,
+		interval: 250,
+		minIdleTime: 30000,
 		throughputThreshold: 1_000_000,
 	};
 	await using observer = await BrokerHarness.start({
@@ -31,7 +31,15 @@ it("reconciles committed effects and retained parking after restarting Redis con
 		seed: 17,
 		topic,
 		quietFor: 250,
+		observationTimeoutMs: 65000,
 		async open(phase) {
+			if (phase === "restart") {
+				// The scenario has closed the old broker and released its callback.
+				await observer.makePendingEligible(
+					topic,
+					observer.group(topic, "receipt", { namespace: "ledger" }),
+				);
+			}
 			const broker = new RedisStreamsBroker({
 				manifest: observer.manifest,
 				registration: observer.registration,
@@ -42,8 +50,8 @@ it("reconciles committed effects and retained parking after restarting Redis con
 				readCount: 1,
 				readTimeout: 100,
 				reclaim: {
-					interval: 50,
-					minIdleTime: 100,
+					interval: 250,
+					minIdleTime: 30000,
 					throughputThreshold: 1_000_000,
 				},
 			});
@@ -74,4 +82,4 @@ it("reconciles committed effects and retained parking after restarting Redis con
 			return entries.map(({ id, payload }) => ({ id, body: payload }));
 		},
 	});
-}, 12_000);
+}, 75000);

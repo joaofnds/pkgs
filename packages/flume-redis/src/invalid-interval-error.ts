@@ -1,11 +1,15 @@
-export class InvalidIntervalError extends Error {
+import { InvalidFlumeConfigurationError } from "@joaofnds/flume";
+
+export class InvalidIntervalError extends InvalidFlumeConfigurationError {
 	constructor(
 		readonly option: string,
 		readonly value: number,
 		readonly maximum = Number.MAX_SAFE_INTEGER,
+		readonly minimum = 1,
 	) {
 		super(
-			`${option} must be an integer between 1 and ${maximum} milliseconds, got ${value}`,
+			option,
+			`an integer from ${minimum} through ${maximum} milliseconds, got ${value}`,
 		);
 		this.name = "InvalidIntervalError";
 	}

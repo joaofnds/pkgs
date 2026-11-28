@@ -23,10 +23,16 @@ export class RedisSocketRegistration {
 		const physical = this.sockets.current();
 		return this.client.isReady &&
 			physical &&
+			!physical.signal.aborted &&
 			!physical.socket.destroyed &&
 			physical === this.approved
 			? physical
 			: undefined;
+	}
+	get signal(): AbortSignal {
+		const current = this.current();
+		if (!current) throw new RedisCommandRefused("Redis socket unverified");
+		return current.signal;
 	}
 	verify(signal?: AbortSignal): Promise<void> {
 		const socket = this.sockets.current();
@@ -35,6 +41,7 @@ export class RedisSocketRegistration {
 			signal?.throwIfAborted();
 			if (
 				!this.client.isReady ||
+				socket.signal.aborted ||
 				socket.socket.destroyed ||
 				socket !== this.sockets.current()
 			)

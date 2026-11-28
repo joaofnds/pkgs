@@ -3,7 +3,7 @@ import {
 	FailureObservation,
 	ProbeLogger,
 } from "@joaofnds/flume";
-import { BrokerProbe } from "./broker-probe";
+import { BrokerProbe, RedisDeliveryIssue } from "./broker-probe";
 import { ConsumerStall } from "./consumer-stall";
 import { ConsumerStop } from "./consumer-stop";
 import { RedriveResult } from "./redrive-result";
@@ -29,6 +29,10 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		return this.logger.error("flume.broker.connection_abandoned", {
 			error: error.message,
 		});
+	}
+
+	deliveryIssue(issue: RedisDeliveryIssue): void | PromiseLike<void> {
+		return this.logger.error("flume.broker.delivery_issue", { ...issue });
 	}
 
 	reclaimed(count: number): void | PromiseLike<void> {

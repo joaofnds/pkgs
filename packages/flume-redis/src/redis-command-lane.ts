@@ -19,6 +19,7 @@ const EMPTY_WRITE = Buffer.alloc(0);
 
 function refusedBeforeWrite(cause: unknown): boolean {
 	if (
+		cause instanceof RedisCommandRefused ||
 		cause instanceof ClientClosedError ||
 		cause instanceof ClientOfflineError ||
 		cause instanceof AbortError

@@ -18,14 +18,14 @@ import {
 import { resolveReclaim } from "../../src/options";
 import { RedisAddresses } from "../../src/redis-addresses";
 import { RedisRegistration } from "../../src/redis-registration";
-
+import { REDIS_URL } from "./endpoint";
 import { runtimeUser } from "./runtime-user";
 
-export const REDIS_URL = "redis://localhost:6381";
+export { REDIS_URL };
 
 const TEST_RECLAIM = {
-	interval: 50,
-	minIdleTime: 50,
+	interval: 250,
+	minIdleTime: 30000,
 	throughputThreshold: 1_000_000,
 };
 
@@ -171,6 +171,26 @@ export class BrokerHarness {
 
 	async [Symbol.asyncDispose](): Promise<void> {
 		await this.stop();
+	}
+
+	async makePendingEligible(stream: string, group: string): Promise<void> {
+		const key = this.stream(stream);
+		const pending = await this.maint.xPendingRange(key, group, "-", "+", 512);
+		await Promise.all(
+			pending.map((entry) =>
+				this.maint.sendCommand([
+					"XCLAIM",
+					key,
+					group,
+					entry.consumer,
+					"0",
+					entry.id,
+					"IDLE",
+					"120000",
+					"JUSTID",
+				]),
+			),
+		);
 	}
 
 	async pendingCount(

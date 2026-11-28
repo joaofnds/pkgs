@@ -22,6 +22,7 @@ interface EvidenceControls {
 	readonly seed: number;
 	readonly topic: string;
 	readonly quietFor: number;
+	readonly observationTimeoutMs?: number;
 	open(phase: "initial" | "restart"): Promise<EvidenceBroker>;
 	cut(): void;
 	settled(destination: LedgerDestination): Promise<boolean>;
@@ -107,7 +108,7 @@ export async function deliveryEvidenceScenario(
 		for (const key of keys) {
 			await app.emit(controls.topic, key, { allowRedelivery: key === poison });
 		}
-		await waitForEvidence(async () => {
+		await waitForEvidence(controls.observationTimeoutMs ?? 4000, async () => {
 			const contents = await readFile(journal, "utf8");
 			return (
 				contents.length > 0 &&
@@ -118,7 +119,10 @@ export async function deliveryEvidenceScenario(
 
 		if (beforeAck) {
 			await app.emit(controls.topic, interrupted, { allowRedelivery: true });
-			await waitForEvidence(async () => held);
+			await waitForEvidence(
+				controls.observationTimeoutMs ?? 4000,
+				async () => held,
+			);
 			assert.equal(await controls.settled(destination), false);
 		}
 		controls.cut();
@@ -127,7 +131,7 @@ export async function deliveryEvidenceScenario(
 		release.resolve();
 		await open("restart");
 		if (beforeAck) {
-			await waitForEvidence(async () => {
+			await waitForEvidence(controls.observationTimeoutMs ?? 4000, async () => {
 				const contents = await readFile(journal, "utf8");
 				return (
 					contents.includes(interrupted) &&
@@ -217,8 +221,11 @@ export async function deliveryEvidenceScenario(
 	}
 }
 
-async function waitForEvidence(check: () => Promise<boolean>): Promise<void> {
-	const deadline = performance.now() + 4000;
+async function waitForEvidence(
+	timeoutMs: number,
+	check: () => Promise<boolean>,
+): Promise<void> {
+	const deadline = performance.now() + timeoutMs;
 	await withinDeadline(
 		async (signal) => {
 			while (!signal.aborted) {
@@ -229,7 +236,7 @@ async function waitForEvidence(check: () => Promise<boolean>): Promise<void> {
 				await sleep(10, undefined, { signal });
 			}
 		},
-		4000,
+		timeoutMs,
 		"settlement evidence",
 	);
 }

@@ -4,11 +4,11 @@ import net from "node:net";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { resolveOptions } from "../../src/options";
 import { testCommandLane } from "./command-lane";
-import { disconnectedOptions } from "./harness";
+import { disconnectedOptions, REDIS_URL } from "./harness";
 
 async function main() {
 	const [policy, closeAt, host] = process.argv.slice(1);
-	const redis = new URL("redis://127.0.0.1:6381");
+	const redis = new URL(REDIS_URL);
 	let accepts = 0;
 	let resolutions = 0;
 	const peers = new Set<net.Socket>();

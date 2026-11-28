@@ -4,7 +4,6 @@ import {
 	TopologyManifest,
 } from "@joaofnds/flume";
 import {
-	InvalidIdleTimeError,
 	InvalidRateError,
 	InvalidSocketTimeoutError,
 	InvalidTimeoutError,
@@ -33,16 +32,6 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 
 const INTERVAL_OPTIONS = [
 	{
-		option: "reclaim.interval",
-		maximum: Number.MAX_SAFE_INTEGER,
-		withInterval: (interval: number): RedisStreamsBrokerOptions => ({
-			manifest,
-			registration,
-			redis,
-			reclaim: { interval },
-		}),
-	},
-	{
 		option: "healthCheckInterval",
 		maximum: MAX_TIMER_MS,
 		withInterval: (healthCheckInterval: number): RedisStreamsBrokerOptions => ({
@@ -56,7 +45,6 @@ const INTERVAL_OPTIONS = [
 
 const REJECTED_COUNTS = [0, -1, 1.5, 513];
 const REJECTED_TIMEOUTS = [0, -1, 1.5, MAX_TIMER_MS - 4999];
-const REJECTED_IDLE_TIMES = [-1, 1.5];
 const REJECTED_RATES = [-1, Number.NaN, Number.POSITIVE_INFINITY];
 const ACCEPTED_RATES = [0, 1.5];
 
@@ -79,6 +67,18 @@ describe("resolveOptions", () => {
 			resolveOptions({ manifest, registration, redis: {} }).consumerName,
 		);
 	});
+
+	it.each([null, {}])(
+		"rejects an invalid Redis admission owner during construction",
+		(admission) => {
+			const construct = () =>
+				Reflect.construct(RedisStreamsBroker, [
+					{ manifest, registration, redis, admission },
+				]);
+			expect(construct).toThrow(InvalidFlumeConfigurationError);
+			expect(thrownBy(construct)).toMatchObject({ field: "redis.admission" });
+		},
+	);
 
 	it("accepts the default intervals", () => {
 		expect(() =>
@@ -138,29 +138,30 @@ describe("resolveOptions", () => {
 		expect(resolved.readDeadline).toBe(MAX_TIMER_MS);
 	});
 
-	it.each(REJECTED_IDLE_TIMES)("rejects reclaim.minIdleTime of %s", (value) => {
-		const thrown = thrownBy(() =>
-			resolveOptions({
-				manifest,
-				registration,
-				redis,
-				reclaim: { minIdleTime: value },
-			}),
+	it.each([
+		{ minIdleTime: 14999 },
+		{ minIdleTime: 120001 },
+		{ interval: 249 },
+		{ interval: 5001 },
+		{ staggerMs: -1 },
+		{ staggerMs: 251 },
+	])("refuses an unqualified reclaim policy %j", (reclaim) => {
+		expect(() => resolveReclaim(reclaim)).toThrow(
+			InvalidFlumeConfigurationError,
 		);
-
-		expect(thrown).toBeInstanceOf(InvalidIdleTimeError);
-		expect(thrown).toMatchObject({ option: "reclaim.minIdleTime", value });
 	});
 
-	it("accepts a reclaim.minIdleTime of zero, which claims anything pending", () => {
-		expect(() =>
-			resolveOptions({
-				manifest,
-				registration,
-				redis,
-				reclaim: { minIdleTime: 0 },
-			}),
-		).not.toThrow();
+	it("inherits the native idle, sweep and stagger when omitted", () => {
+		expect(resolveReclaim()).toMatchObject({
+			minIdleTime: 30000,
+			interval: 1000,
+			staggerMs: 250,
+		});
+		expect(resolveReclaim({ minIdleTime: 42000 })).toMatchObject({
+			minIdleTime: 42000,
+			interval: 1000,
+			staggerMs: 250,
+		});
 	});
 
 	it.each(REJECTED_RATES)(
