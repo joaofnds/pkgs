@@ -33,7 +33,7 @@ process.once("SIGTERM", interrupt);
 
 export class LocalBrokerLab {
 	readonly project = `flume-lab-${randomUUID()}`;
-	readonly password = randomUUID();
+	readonly password = `lab-${randomUUID()}`;
 	private constructor(readonly endpoint: string) {}
 	static async local() {
 		return new LocalBrokerLab(await localEndpoint());
