@@ -1,0 +1,38 @@
+x-redis: &redis
+  image: redis:8.10.3-alpine3.23
+  environment:
+    REDISCLI_AUTH: ${FLUME_LAB_PASSWORD:?run through the qualification target}
+  volumes:
+    - /data
+
+x-nats: &nats
+  image: nats:2.15.3-alpine3.22
+  command: ["-c", "/etc/nats/qualification.conf"]
+  volumes:
+    - ./nats.conf:/etc/nats/qualification.conf:ro
+    - /data
+  ports:
+    - "127.0.0.1::4222"
+
+services:
+  primary:
+    <<: *redis
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction", "--requirepass", "${FLUME_LAB_PASSWORD}"]
+  replica:
+    <<: *redis
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction", "--replicaof", "primary", "6379", "--masterauth", "${FLUME_LAB_PASSWORD}", "--requirepass", "${FLUME_LAB_PASSWORD}"]
+  nats-a:
+    <<: *nats
+    environment:
+      NODE_NAME: nats-a
+      LAB_PASSWORD: ${FLUME_LAB_PASSWORD}
+  nats-b:
+    <<: *nats
+    environment:
+      NODE_NAME: nats-b
+      LAB_PASSWORD: ${FLUME_LAB_PASSWORD}
+  nats-c:
+    <<: *nats
+    environment:
+      NODE_NAME: nats-c
+      LAB_PASSWORD: ${FLUME_LAB_PASSWORD}

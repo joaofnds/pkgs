@@ -1,5 +1,5 @@
 {
-	"include": ["benchmark/**/*.ts"],
+	"include": ["benchmark/**/*.ts", "qualification/**/*.ts"],
 	"compilerOptions": {
 		"noEmit": true,
 		"lib": ["esnext"],

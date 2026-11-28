@@ -59,6 +59,26 @@ the supporting act. Numbers vary run-to-run on a shared laptop; the direction is
 New adapters (e.g. `@joaofnds/flume-nats`) join the comparison by adding a `BenchSystem`
 implementation in `benchmark/bench-systems.ts`.
 
+## Local replicated broker fixture
+
+Run the disposable fixture on a machine with Docker Compose and the workspace dependencies.
+
+```sh
+bun run nx qualify:brokers @joaofnds/flume-bench --skip-nx-cache --output-style=static
+```
+
+The command runs as the local operator. It starts authenticated Redis 8.10.3 primary and replica processes with separate AOF volumes and three JetStream 2.15.3 servers with independent file stores. Credentials are generated per run. Only the NATS client ports are published, on random loopback ports.
+
+The Redis exercise retains a pending entry, partitions the replica, records a primary-only write, kills the primary and promotes the replica. It checks the missing ID on the promoted primary and reads the same ID from the old primary after restart. The JetStream exercise checks a three-replica stream and durable consumer, kills the elected stream leader, and attempts a publish through a connected minority after a second server fails. After quorum returns, it reads the confirmed records, the durable acknowledgement position, and any stored copy of the unconfirmed publish.
+
+Each run prints its project name, operation IDs, outcomes and elapsed times, then removes its containers, network and volumes. If the runner itself is killed before cleanup, use its printed project name from the package directory.
+
+```sh
+FLUME_LAB_PASSWORD=unused docker compose -p <printed-project-name> -f qualification/compose.yaml down --volumes
+```
+
+This exercise measures broker process failures with retained storage on one Docker host. Physical power loss, independent disks and cross-site availability require their own evidence. End-to-end Flume recovery times include application detection, reconnect and confirmed settlement.
+
 ## Resilience qualification measurements
 
 Record the exact artifact hash, runtime, resolved client and broker versions, host
