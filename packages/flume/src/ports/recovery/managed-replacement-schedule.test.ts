@@ -3,9 +3,10 @@ import { FakeRecoveryTime } from "../../test-support/fake-recovery-time";
 import { ManagedReplacement } from "./managed-replacement";
 
 const requestedSeed = process.env.FLUME_RECOVERY_SEED;
+const lateRetirementSeed = 29991;
 const seeds =
 	requestedSeed === undefined
-		? Array.from({ length: 32 }, (_, i) => i + 1)
+		? [...Array.from({ length: 32 }, (_, i) => i + 1), lateRetirementSeed]
 		: [Number(requestedSeed)];
 
 describe("managed recovery schedule", () => {

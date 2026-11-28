@@ -156,7 +156,7 @@ the first confirmed write after leader loss.
 
 ### Replaying a recovery decision
 
-The Flume core suite also runs 32 deterministic schedules against the production replacement controller. It controls time, dial completion, cancellation and physical retirement. The test tracks occupied resources independently and prints the event history on failure. Replay an individual schedule from the repository root.
+The Flume core suite runs 32 deterministic schedules and a saved regression seed against the production replacement controller. It controls time, dial completion, cancellation and physical retirement. The test tracks occupied resources independently and prints the event history on failure. Replay an individual schedule from the repository root.
 
 ```sh
 FLUME_RECOVERY_SEED=29991 bun run nx test @joaofnds/flume --skip-nx-cache -- managed-replacement-schedule.test.ts
