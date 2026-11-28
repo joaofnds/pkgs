@@ -1,11 +1,11 @@
 # @joaofnds/flume-nats
 
 NATS [JetStream](https://docs.nats.io/nats-concepts/jetstream) broker adapter for
-[`@joaofnds/flume`](../flume) — durable, at-least-once event processing backed by a
-JetStream stream and per-handler durable consumers.
+[`@joaofnds/flume`](../flume) provides durable, at-least-once event processing
+through JetStream streams and per-handler durable consumers.
 
 ```ts
-import { Flume, JsonCodec, SystemClock, LoggingProbe } from "@joaofnds/flume";
+import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe } from "@joaofnds/flume";
 import { NatsStreamsBroker } from "@joaofnds/flume-nats";
 
 const broker = new NatsStreamsBroker({ nats: { servers: "nats://localhost:4222" } });
@@ -26,7 +26,7 @@ flume.on("order.placed", "charge-card", {
 });
 
 await flume.start();
-await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
+await flume.emit("order.placed", new JsonRecord([["orderId", "ord_123"], ["cents", 4200]]));
 
 try {
   await flume.stop();
@@ -41,19 +41,29 @@ try {
 bun add @joaofnds/flume @joaofnds/flume-nats @nats-io/transport-node @nats-io/jetstream
 ```
 
-`@nats-io/transport-node` and `@nats-io/jetstream` are peer dependencies — bring your
-own client version.
+`@nats-io/transport-node` and `@nats-io/jetstream` are peer dependencies. The
+adapter uses durable metadata, which requires NATS Server 2.10 or later.
 
 ## How it maps onto JetStream
 
-- **One stream** (`flume`) binds the `flume.>` wildcard. Each topic becomes
-  `flume.{topic}` without escaping, so topic names must form valid NATS publish
-  subjects. This also captures the `{topic}:dead:{name}` dead-letter subjects the core
-  Worker produces without per-topic setup.
-- **One durable consumer per (topic, subscription)**, keyed like Redis's per-stream
-  group. Competing consumers share a durable and JetStream load-balances across the
-  bound clients; **broadcast** appends the `instanceId` so every instance owns a durable
-  and sees every event.
+- **Live and parking have separate streams within each generation.** Set
+  `generation` on publishers and consumers to select their shared topology.
+  The default is `v2`. An operation opens its live or parking stream on first use.
+- **Subjects and durables encode each address component.** The direct broker
+  port can address `order.*` literally. The Flume facade rejects wildcard and
+  reserved syntax on publish. Competing consumers share a durable
+  for the same topic, namespace, and subscription. Broadcast consumers include
+  their `instanceId` in both the durable and parking addresses so each instance
+  has its own delivery and parking history. Set a stable `instanceId` to
+  resume a broadcast durable after restart. The default generates a fresh UUID
+  per broker.
+- **Replica settings agree before binding.** A conflicting durable filter,
+  acknowledgement policy, `ackWait`, `maxAttempts`, redelivery configuration,
+  or start policy rejects with `InvalidFlumeConfigurationError`.
+- **Address and frame limits apply before publishing.** Resolved JetStream
+  names and subjects may use up to 255 bytes. The adapter checks the frame
+  bytes on publish and delivery, with limits of 64 KiB live and 80 KiB parking.
+  The stream setup below uses the server's storage and capacity defaults.
 - **Delivery count** comes from JetStream's `deliveryCount` (1 on the first delivery,
   broker-tracked on redelivery); `nack()` maps to `nak()` and `ack()` to a fire-and-forget
   `msg.ack()`. `max_deliver` is unlimited, because the core `Worker` owns the dead-letter
@@ -61,8 +71,8 @@ own client version.
 
 ## What a resolved call means
 
-`publish()`, and so `emit`, resolves only after the server's PubAck, which says the stream
-has stored the message. How long it survives a server crash after that depends on the stream's
+`publish()`, and so `emit`, resolves only after the expected stream acknowledges
+that it has stored the message. How long it survives a server crash depends on the stream's
 storage and replication. `ack()` resolves once the client has queued the ack, without waiting
 for the server, so it resolves even while the connection is stalled, and the client does not
 reject it after the connection has closed either, so `ackFailed` does not fire on this
@@ -97,7 +107,7 @@ buffered publish once it reconnects, so emitting it again can deliver the event 
 
 ## Stream loss
 
-If the `flume` stream is deleted while the broker runs, the adapter recreates it with its
+If a generation's live or parking stream is deleted while the broker runs, the adapter recreates it with its
 default settings, so to recreate the stream with settings of your own, stop every broker
 first. A `publish()` that finds no stream recreates it and publishes once more. Each running
 consumer reports `consumerStalled` with a reason naming the missing durable or stream,

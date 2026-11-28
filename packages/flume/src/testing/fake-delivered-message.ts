@@ -12,6 +12,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		readonly id: string,
 		readonly body: Bytes,
 		readonly deliveryCount: number,
+		readonly instanceId?: string,
 	) {}
 
 	failAckWith(error: unknown): void {

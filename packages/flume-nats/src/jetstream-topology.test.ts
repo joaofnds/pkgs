@@ -20,7 +20,10 @@ import {
 	ensureStream,
 	JetStreamAdmin,
 } from "./jetstream-topology";
-import { STREAM, STREAM_SUBJECTS, subjectFor } from "./subject";
+import { consumerAddressFor, streamFor } from "./nats-address";
+
+const GENERATION = "topology";
+const STREAM = streamFor(GENERATION);
 
 function subscription(
 	topic: string,
@@ -47,6 +50,7 @@ class FakeJetStreamAdmin implements JetStreamAdmin {
 
 	private streamInfoError?: unknown;
 	private consumerInfoError?: unknown;
+	private consumerConfig?: Partial<ConsumerConfig>;
 
 	readonly streams = {
 		info: async (): Promise<{ created: string }> => {
@@ -60,15 +64,23 @@ class FakeJetStreamAdmin implements JetStreamAdmin {
 	};
 
 	readonly consumers = {
-		info: async (): Promise<unknown> => {
+		info: async (): Promise<{ config: Partial<ConsumerConfig> }> => {
 			if (this.consumerInfoError) throw this.consumerInfoError;
-			return {};
+			if (!this.consumerConfig) {
+				throw new JetStreamApiError({
+					code: 404,
+					description: "consumer not found",
+					err_code: JetStreamApiCodes.ConsumerNotFound,
+				});
+			}
+			return { config: this.consumerConfig };
 		},
 		add: async (
 			_stream: string,
 			cfg: Partial<ConsumerConfig>,
 		): Promise<unknown> => {
 			this.addedConsumers.push(cfg);
+			this.consumerConfig = cfg;
 			return {};
 		},
 	};
@@ -98,20 +110,20 @@ describe(ensureStream, () => {
 			}),
 		);
 
-		const created = await ensureStream(admin);
+		const created = await ensureStream(admin, STREAM);
 
 		expect(created).toBe(ADDED_CREATED);
 		expect(admin.addedStreams).toEqual([
 			{
-				name: STREAM,
-				subjects: STREAM_SUBJECTS,
+				name: STREAM.name,
+				subjects: [`${STREAM.subjectPrefix}.>`],
 				retention: RetentionPolicy.Limits,
 			},
 		]);
 	});
 
 	it("resolves with an existing stream's creation time and adds none", async () => {
-		const created = await ensureStream(admin);
+		const created = await ensureStream(admin, STREAM);
 
 		expect(created).toBe(EXISTING_CREATED);
 		expect(admin.addedStreams).toEqual([]);
@@ -122,7 +134,7 @@ describe(ensureStream, () => {
 			const failure = new Error("boom");
 			admin.failStreamInfo(failure);
 
-			await expect(ensureStream(admin)).rejects.toBe(failure);
+			await expect(ensureStream(admin, STREAM)).rejects.toBe(failure);
 
 			expect(admin.addedStreams).toEqual([]);
 		});
@@ -130,6 +142,16 @@ describe(ensureStream, () => {
 });
 
 describe(ensureConsumer, () => {
+	const address = consumerAddressFor(
+		subscription("orders"),
+		GENERATION,
+		"unused",
+	);
+	const options = {
+		ackWaitMs: 5000,
+		maxAttempts: 3,
+		startPolicy: DeliverPolicy.New,
+	};
 	let admin: FakeJetStreamAdmin;
 
 	beforeEach(() => {
@@ -137,44 +159,36 @@ describe(ensureConsumer, () => {
 	}, 30_000);
 
 	it("creates the consumer at the given deliver policy when the lookup reports it missing", async () => {
-		admin.failConsumerInfo(
-			new JetStreamApiError({
-				code: 404,
-				description: "consumer not found",
-				err_code: JetStreamApiCodes.ConsumerNotFound,
-			}),
-		);
-
-		await ensureConsumer(
-			admin,
-			"orders__workers",
-			subscription("orders"),
-			5000,
-			DeliverPolicy.All,
-		);
+		await ensureConsumer(admin, address, {
+			...options,
+			createPolicy: DeliverPolicy.All,
+		});
 
 		expect(admin.addedConsumers).toEqual([
 			{
-				durable_name: "orders__workers",
-				filter_subject: subjectFor("orders"),
+				durable_name: address.durable,
+				filter_subject: address.subject,
 				ack_policy: AckPolicy.Explicit,
 				deliver_policy: DeliverPolicy.All,
 				ack_wait: 5_000_000_000,
 				max_deliver: -1,
+				metadata: {
+					"flume.startPolicy": DeliverPolicy.New,
+					"flume.maxAttempts": "3",
+				},
 			},
 		]);
 	});
 
-	it("leaves an existing consumer alone", async () => {
-		await ensureConsumer(
-			admin,
-			"orders__workers",
-			subscription("orders"),
-			5000,
-			DeliverPolicy.New,
-		);
+	it("binds an existing recovered consumer that retains the requested start policy", async () => {
+		await ensureConsumer(admin, address, {
+			...options,
+			createPolicy: DeliverPolicy.All,
+		});
 
-		expect(admin.addedConsumers).toEqual([]);
+		await ensureConsumer(admin, address, options);
+
+		expect(admin.addedConsumers).toHaveLength(1);
 	});
 
 	describe("when the lookup fails for any other reason", () => {
@@ -182,15 +196,9 @@ describe(ensureConsumer, () => {
 			const failure = new Error("boom");
 			admin.failConsumerInfo(failure);
 
-			await expect(
-				ensureConsumer(
-					admin,
-					"orders__workers",
-					subscription("orders"),
-					5000,
-					DeliverPolicy.New,
-				),
-			).rejects.toBe(failure);
+			await expect(ensureConsumer(admin, address, options)).rejects.toBe(
+				failure,
+			);
 
 			expect(admin.addedConsumers).toEqual([]);
 		});

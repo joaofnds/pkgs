@@ -1,11 +1,16 @@
-import { hostname } from "node:os";
+import {
+	DEFAULT_TOPOLOGY_GENERATION,
+	InvalidFlumeConfigurationError,
+	validateAddressPart,
+} from "@joaofnds/flume";
 import { NodeConnectionOptions } from "@nats-io/transport-node";
 import { IDLE_HEARTBEAT_MS } from "./consume-options";
 import { InvalidConcurrencyError } from "./invalid-concurrency-error";
 
 export interface NatsBrokerOptions {
 	readonly nats: NodeConnectionOptions;
-	// identity of a broadcast group per instance (default {host}:{pid}).
+	readonly generation?: string;
+	// identity of a broadcast group per instance (defaults to a fresh UUID).
 	readonly instanceId?: string;
 	// max handler invocations in flight per consumer; 1 = serial.
 	readonly concurrency?: number;
@@ -19,6 +24,7 @@ export interface NatsBrokerOptions {
 
 export interface ResolvedNatsOptions {
 	readonly nats: NodeConnectionOptions;
+	readonly generation: string;
 	readonly instanceId: string;
 	readonly concurrency: number;
 	readonly ackWait: number;
@@ -27,10 +33,16 @@ export interface ResolvedNatsOptions {
 
 // nats-core reads -1 as no limit on reconnect attempts
 const UNLIMITED_RECONNECT_ATTEMPTS = -1;
+const MAX_ACK_WAIT_MS = Math.floor(Number.MAX_SAFE_INTEGER / 1_000_000);
 
 export function resolveOptions(
 	options: NatsBrokerOptions,
 ): ResolvedNatsOptions {
+	const generation = options.generation ?? DEFAULT_TOPOLOGY_GENERATION;
+	const instanceId = options.instanceId ?? crypto.randomUUID();
+	validateAddressPart(generation, "nats.generation");
+	validateAddressPart(instanceId, "nats.instanceId");
+
 	const concurrency = options.concurrency ?? 10;
 	if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
 		throw new InvalidConcurrencyError(concurrency);
@@ -42,8 +54,20 @@ export function resolveOptions(
 		idleHeartbeat < 500 ||
 		idleHeartbeat > 30_000
 	) {
-		throw new RangeError(
-			`idleHeartbeat must be an integer between 500 and 30000 ms, got ${idleHeartbeat}`,
+		throw new InvalidFlumeConfigurationError(
+			"nats.idleHeartbeat",
+			"an integer from 500 through 30000 ms",
+		);
+	}
+	const ackWait = options.ackWait ?? 5000;
+	if (
+		!Number.isSafeInteger(ackWait) ||
+		ackWait < 1 ||
+		ackWait > MAX_ACK_WAIT_MS
+	) {
+		throw new InvalidFlumeConfigurationError(
+			"nats.ackWait",
+			`an integer from 1 through ${MAX_ACK_WAIT_MS} ms`,
 		);
 	}
 
@@ -54,9 +78,10 @@ export function resolveOptions(
 			maxReconnectAttempts:
 				options.nats.maxReconnectAttempts ?? UNLIMITED_RECONNECT_ATTEMPTS,
 		},
-		instanceId: options.instanceId ?? `${hostname()}:${process.pid}`,
+		generation,
+		instanceId,
 		concurrency,
-		ackWait: options.ackWait ?? 5000,
+		ackWait,
 		idleHeartbeat,
 	};
 }

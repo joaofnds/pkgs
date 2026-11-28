@@ -9,8 +9,15 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { NatsStreamsBroker } from "@joaofnds/flume-nats";
-import { RedisStreamsBroker } from "@joaofnds/flume-redis";
+import {
+	NatsStreamsBroker,
+	streamFor as natsStream,
+	subjectFor,
+} from "@joaofnds/flume-nats";
+import {
+	RedisStreamsBroker,
+	streamFor as redisStream,
+} from "@joaofnds/flume-redis";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/nats-core";
 import { connect } from "@nats-io/transport-node";
@@ -130,7 +137,7 @@ export class FlumeSystem implements BenchSystem {
 		// Bench hygiene (one approx-trim per batch), not Flume's production behavior.
 		await this.trimmer.sendCommand([
 			"XTRIM",
-			this.topic.name,
+			redisStream(this.topic),
 			"MAXLEN",
 			"~",
 			"1000",
@@ -208,8 +215,6 @@ export class BullSystem implements BenchSystem {
 	}
 }
 
-const NATS_STREAM = "flume";
-
 export class NatsSystem implements BenchSystem {
 	readonly name = "nats";
 	private broker!: NatsStreamsBroker;
@@ -241,7 +246,7 @@ export class NatsSystem implements BenchSystem {
 		await this.broker.connect();
 		this.nc = await connect({ servers: this.servers });
 		this.topic = new Topic(`bench.nats.${topicSeq++}`);
-		this.subject = `flume.${this.topic.name}`;
+		this.subject = subjectFor(this.topic);
 		const sub = new Subscription({
 			topic: this.topic,
 			name: "b",
@@ -281,7 +286,7 @@ export class NatsSystem implements BenchSystem {
 		// across mitata iterations. Bench hygiene, not adapter behavior.
 		const jsm = await jetstreamManager(this.nc);
 		await jsm.streams
-			.purge(NATS_STREAM, { filter: this.subject, keep: 1000 })
+			.purge(natsStream().name, { filter: this.subject, keep: 1000 })
 			.catch(() => {});
 	}
 

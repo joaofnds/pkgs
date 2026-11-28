@@ -3,6 +3,8 @@ import {
 	Broker,
 	DeadLetter,
 	DeliveredMessage,
+	Envelope,
+	JsonRecord,
 	RetryPolicy,
 	Topic,
 } from "@joaofnds/flume";
@@ -115,16 +117,23 @@ export function registerDeadLetterTests<B extends Broker>(
 			await flume.start();
 			const dead = await fixture.watchDeadLetters(broker, topic, "flaky");
 
-			await flume.emit(topic, { n: maxAttempts });
+			await flume.emit(topic, new JsonRecord([["n", maxAttempts]]), {
+				id: "request:42",
+			});
 
 			await fixture.waitFor(
 				() => dead.messages.length >= 1,
 				"an exhausted handler should dead-letter",
 			);
 			expect(handler.events).toHaveLength(maxAttempts);
-			expect(DeadLetter.parse(dead.messages[0].body).originalId).toBe(
-				handler.events[0].id,
+			const parked = DeadLetter.parse(dead.messages[0].body);
+			const identity = Envelope.parse(parked.body).id;
+			expect(identity.producer).toBe(fixture.namespace);
+			expect(identity.value).toBe("request:42");
+			expect(handler.events.map((event) => event.id)).toEqual(
+				Array(maxAttempts).fill(identity.key()),
 			);
+			expect(parked.originalId).toBe(identity.key());
 		},
 	);
 
@@ -150,7 +159,7 @@ export function registerDeadLetterTests<B extends Broker>(
 			"healthy",
 		);
 
-		await flume.emit(topic, { shared: true });
+		await flume.emit(topic, new JsonRecord([["shared", true]]));
 		await fixture.waitFor(
 			() => healthy.events.length >= 1 && failingDead.messages.length >= 1,
 		);
@@ -169,12 +178,10 @@ export function registerRedriveTests<B extends Broker>(
 ): void {
 	it("reports zero on an empty or absent dead stream", async () => {
 		const broker = await fixture.broker();
-		const topic = new Topic(uniqueTopic());
-
-		const result = await redrive(broker, {
-			topic,
-			name: `${fixture.namespace}:flaky`,
-		});
+		const result = await redrive(
+			broker,
+			fixture.parkingTopic(uniqueTopic(), "flaky"),
+		);
 
 		expect(result).toEqual({ redriven: 0, skipped: 0 });
 	});
@@ -191,15 +198,15 @@ export function registerRedriveTests<B extends Broker>(
 			});
 			await flume.start();
 			const dead = await fixture.watchDeadLetters(broker, topic, "flaky");
-			await flume.emit(topic, { n: 1 });
+			await flume.emit(topic, new JsonRecord([["n", 1]]));
 			await fixture.waitFor(() => dead.messages.length >= 1);
 			expect(handler.events).toHaveLength(1);
 			handler.shouldFail = false;
 
-			const result = await redrive(broker, {
-				topic: new Topic(topic),
-				name: `${fixture.namespace}:flaky`,
-			});
+			const result = await redrive(
+				broker,
+				fixture.parkingTopic(topic, "flaky"),
+			);
 			await fixture.waitFor(
 				() => handler.events.length >= 2,
 				"the handler should reprocess the redriven message",
@@ -207,6 +214,7 @@ export function registerRedriveTests<B extends Broker>(
 
 			expect(result).toEqual({ redriven: 1, skipped: 0 });
 			expect(handler.payloads()).toEqual([{ n: 1 }, { n: 1 }]);
+			expect(handler.events[1].id).toBe(handler.events[0].id);
 		});
 	}
 }

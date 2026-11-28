@@ -1,5 +1,6 @@
 import { ConsumerNotification } from "@nats-io/jetstream";
 import { ensureStream, JetStreamAdmin } from "./jetstream-topology";
+import { StreamAddress } from "./nats-address";
 
 const DURABLE_LOST: Record<ConsumerNotification["type"], boolean> = {
 	consumer_deleted: true,
@@ -24,6 +25,7 @@ export class StreamRecovery {
 
 	constructor(
 		private readonly admin: JetStreamAdmin,
+		private readonly stream: StreamAddress,
 		private readonly recreateDurable: () => Promise<void>,
 		private streamCreated: string,
 	) {}
@@ -54,7 +56,7 @@ export class StreamRecovery {
 	}
 
 	private async restore(): Promise<void> {
-		const created = await ensureStream(this.admin);
+		const created = await ensureStream(this.admin, this.stream);
 		// the same stream means only the durable was deleted, and its stream
 		// still holds a backlog that no recreated position would keep
 		if (created === this.streamCreated) return;

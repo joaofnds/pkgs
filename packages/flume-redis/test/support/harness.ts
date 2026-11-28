@@ -1,3 +1,8 @@
+import {
+	DEFAULT_TOPOLOGY_GENERATION,
+	DeliveryMode,
+	Topic,
+} from "@joaofnds/flume";
 import { Throughput } from "@joaofnds/throughput";
 import { createClient, RESP_TYPES } from "redis";
 import { ignoreSocketErrors } from "../../src/clients";
@@ -7,6 +12,7 @@ import {
 	RedisStreamsBrokerOptions,
 	ResolvedOptions,
 } from "../../src/index";
+import { RedisAddresses } from "../../src/redis-addresses";
 
 export const REDIS_URL = "redis://localhost:6381";
 
@@ -29,6 +35,7 @@ export class BrokerHarness {
 	private constructor(
 		readonly broker: RedisStreamsBroker,
 		readonly maint: ReturnType<typeof maintClient>,
+		readonly addresses: RedisAddresses,
 	) {}
 
 	static async start(
@@ -50,7 +57,11 @@ export class BrokerHarness {
 			throughput,
 		);
 		await broker.connect();
-		return new BrokerHarness(broker, maint);
+		return new BrokerHarness(
+			broker,
+			maint,
+			new RedisAddresses(overrides.generation ?? DEFAULT_TOPOLOGY_GENERATION),
+		);
 	}
 
 	async stop(): Promise<void> {
@@ -67,7 +78,13 @@ export class BrokerHarness {
 		group: string,
 		id: string,
 	): Promise<number> {
-		const pending = await this.maint.xPendingRange(stream, group, id, id, 1);
+		const pending = await this.maint.xPendingRange(
+			this.stream(stream),
+			group,
+			id,
+			id,
+			1,
+		);
 		return pending.length > 0 ? pending[0].deliveriesCounter : 0;
 	}
 
@@ -98,16 +115,41 @@ export class BrokerHarness {
 		return ids.length;
 	}
 
-	async streamLength(stream: string): Promise<number> {
-		return this.maint.xLen(stream);
+	stream(topic: string | Topic): string {
+		return this.addresses.stream(
+			typeof topic === "string" ? new Topic(topic) : topic,
+		);
+	}
+
+	group(
+		topic: string,
+		name: string,
+		{ namespace, instanceId }: { namespace?: string; instanceId?: string } = {},
+	): string {
+		return this.addresses.group(
+			{
+				topic: new Topic(topic),
+				name,
+				namespace,
+				delivery:
+					instanceId === undefined
+						? DeliveryMode.Competing
+						: DeliveryMode.Broadcast,
+			},
+			instanceId ?? "",
+		);
+	}
+
+	async streamLength(stream: string | Topic): Promise<number> {
+		return this.maint.xLen(this.stream(stream));
 	}
 
 	async destroyConsumerGroup(stream: string, group: string): Promise<void> {
-		await this.maint.xGroupDestroy(stream, group);
+		await this.maint.xGroupDestroy(this.stream(stream), group);
 	}
 
 	async groupNames(stream: string): Promise<string[]> {
-		const groups = await this.maint.xInfoGroups(stream);
+		const groups = await this.maint.xInfoGroups(this.stream(stream));
 		return groups.map((group) => String(group.name));
 	}
 
@@ -121,30 +163,37 @@ export class BrokerHarness {
 		startId = "0",
 	): Promise<void> {
 		try {
-			await this.maint.xGroupCreate(stream, group, startId, { MKSTREAM: true });
+			await this.maint.xGroupCreate(this.stream(stream), group, startId, {
+				MKSTREAM: true,
+			});
 		} catch (error) {
 			if (!(error instanceof Error) || !error.message.includes("BUSYGROUP")) {
 				throw error;
 			}
 		}
-		await this.maint.sAdd(`flume:bcast:${stream}`, group);
+		await this.maint.sAdd(
+			this.addresses.registryKey(this.stream(stream)),
+			group,
+		);
 	}
 
 	async registryMembers(stream: string): Promise<string[]> {
-		const members = await this.maint.sMembers(`flume:bcast:${stream}`);
+		const members = await this.maint.sMembers(
+			this.addresses.registryKey(this.stream(stream)),
+		);
 		return members.map((member) => String(member));
 	}
 
 	async corruptBroadcastRegistry(stream: string): Promise<void> {
-		const key = `flume:bcast:${stream}`;
+		const key = this.addresses.registryKey(this.stream(stream));
 		await this.maint.del(key);
 		await this.maint.set(key, "not-a-set");
 	}
 
 	async entries(
-		stream: string,
+		stream: string | Topic,
 	): Promise<Array<{ id: string; payload: Buffer }>> {
-		const range = await this.maint.xRange(stream, "-", "+");
+		const range = await this.maint.xRange(this.stream(stream), "-", "+");
 		return (range ?? []).map((entry) => ({
 			id: entry.id.toString(),
 			payload: entry.message.payload,

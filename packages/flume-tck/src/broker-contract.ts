@@ -47,11 +47,8 @@ export interface BrokerContractOptions<B extends Broker> {
 	closeBroker(broker: B): Promise<void>;
 	readonly capabilities: BrokerCapabilities;
 	// required iff capabilities.redrive — the adapter's redriveDeadLetters method.
-	redrive?(
-		broker: B,
-		args: { topic: Topic; name: string },
-	): Promise<RedriveOutcome>;
-	// folded into every subscription name; defaults to "tck".
+	redrive?(broker: B, parking: Topic): Promise<RedriveOutcome>;
+	// Namespace for facade subscriptions. Defaults to "tck".
 	readonly namespace?: string;
 	// how long a test waits before concluding nothing further will arrive; defaults
 	// to 250. An adapter whose redelivery window is longer must raise it above that

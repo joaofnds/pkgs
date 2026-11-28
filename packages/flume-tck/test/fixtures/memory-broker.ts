@@ -20,6 +20,7 @@ interface Entry {
 
 interface Consumer {
 	readonly deliver: (message: DeliveredMessage) => Promise<void>;
+	readonly instanceId?: string;
 	busy: boolean;
 	stopped: boolean;
 	stopRequested: boolean;
@@ -47,6 +48,8 @@ export class MemoryBrokerNetwork {
 			consume: async (sub, deliver) => {
 				const consumer = {
 					deliver,
+					instanceId:
+						sub.delivery === DeliveryMode.Broadcast ? instance : undefined,
 					busy: false,
 					stopped: false,
 					stopRequested: false,
@@ -60,10 +63,11 @@ export class MemoryBrokerNetwork {
 
 	private publish(topic: Topic, body: Bytes): void {
 		const entry = { id: String(++this.sequence), topic, body: body.slice() };
-		const log = this.logs.get(topic.name) ?? [];
+		const topicKey = topic.key();
+		const log = this.logs.get(topicKey) ?? [];
 		log.push(entry);
-		this.logs.set(topic.name, log);
-		for (const group of this.groups.get(topic.name)?.values() ?? []) {
+		this.logs.set(topicKey, log);
+		for (const group of this.groups.get(topicKey)?.values() ?? []) {
 			group.pending.push({ entry, count: 1 });
 			this.pump(group);
 		}
@@ -74,16 +78,15 @@ export class MemoryBrokerNetwork {
 		sub: Subscription,
 		consumer: Consumer,
 	): RunningConsumer {
-		const groups = this.groups.get(sub.topic.name) ?? new Map<string, Group>();
-		this.groups.set(sub.topic.name, groups);
+		const topicKey = sub.topic.key();
+		const groups = this.groups.get(topicKey) ?? new Map<string, Group>();
+		this.groups.set(topicKey, groups);
 		const key = JSON.stringify([
-			sub.name,
+			sub.key(),
 			sub.delivery === DeliveryMode.Broadcast ? instance : null,
 		]);
 		const history =
-			sub.startFrom === "beginning"
-				? (this.logs.get(sub.topic.name) ?? [])
-				: [];
+			sub.startFrom === "beginning" ? (this.logs.get(topicKey) ?? []) : [];
 		const group = groups.get(key) ?? {
 			consumers: [],
 			pending: history.map((entry) => ({ entry, count: 1 })),
@@ -122,6 +125,7 @@ export class MemoryBrokerNetwork {
 			entry.id,
 			entry.body,
 			count,
+			consumer.instanceId,
 		);
 		// Rejection leaves the message unsettled without requesting a retry.
 		await Promise.resolve()

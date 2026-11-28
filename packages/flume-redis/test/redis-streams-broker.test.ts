@@ -93,7 +93,9 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 
 		const id = deliveries.messages[0].id;
 		await waitFor(
-			async () => (await harness.pendingCount(topic, "flume:h", id)) === 0,
+			async () =>
+				(await harness.pendingCount(topic, harness.group(topic, "h"), id)) ===
+				0,
 			{ message: "acked message should leave the PEL" },
 		);
 	});
@@ -268,7 +270,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 			new Deliveries().deliver,
 		);
 
-		await own.destroyConsumerGroup(topic, "flume:h");
+		await own.destroyConsumerGroup(topic, own.group(topic, "h"));
 		await waitFor(() => probe.consumerStoppedCalls.length >= 1, {
 			message: "destroying a live consumer's group should stop the consumer",
 		});
@@ -290,7 +292,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 			subscription(topic, "h"),
 			new Deliveries().deliver,
 		);
-		await own.destroyConsumerGroup(topic, "flume:h");
+		await own.destroyConsumerGroup(topic, own.group(topic, "h"));
 		await waitFor(() => probe.consumerStoppedCalls.length >= 1);
 
 		await running.stop();

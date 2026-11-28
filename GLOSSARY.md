@@ -37,15 +37,22 @@ choice.
   through `consumerStopped`.
 - **terminal state**: what the host can observe and act on when a consumer has ended
   without a stop request (PKGS-17, doc-43 W2).
-- **dead-letter (DLQ)** — parking an exhausted message on `{topic}:dead:{name}`
-  as a `DeadLetter` frame, then acking the original. Decision is the core
-  `Worker`'s; the adapter has no dead-letter code path.
-- **redrive** — operator-invoked re-publish of a dead-letter stream back onto its
-  live topic, idempotent on `originalId` (flume-redis).
+- **dead-letter (DLQ)** means storing an exhausted message in the subscription's
+  parking destination before settling the original. Broadcast parking is scoped
+  to the instance that exhausted its attempts.
+- **redrive** means republishing an event from parking. Redis currently copies
+  it to the original live topic. A stored receipt suppresses later replays for
+  the same logical ID. A failure before receipt storage can leave a duplicate.
 - **competing / broadcast** — `DeliveryMode`: one shared consumer group splitting
   work, versus a per-instance group so every instance sees every event.
-- **subscription name** — the durable identity `{namespace}:{name}`; it *is* the
-  consumer group. Renaming it orphans the old group's pending.
+- **subscription name** identifies the handler within its service namespace and
+  topic. The delivery mode and any broadcast instance identify the durable
+  broker position.
+- **logical event ID** is the producer namespace and the ID assigned to the
+  event. A new broker position can deliver the same logical event after retry or
+  replay.
+- **topology generation** is a named set of broker resources with independent
+  delivery positions.
 
 ## Observability
 

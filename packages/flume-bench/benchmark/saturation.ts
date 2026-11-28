@@ -23,7 +23,7 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { NatsStreamsBroker } from "@joaofnds/flume-nats";
+import { NatsStreamsBroker, streamFor } from "@joaofnds/flume-nats";
 import { jetstreamManager, RetentionPolicy } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 import { createClient } from "redis";
@@ -179,7 +179,7 @@ async function cleanupBackend(system: SystemKind, url: string): Promise<void> {
 	if (system === "nats") {
 		const nc = await connect({ servers: url });
 		const jsm = await jetstreamManager(nc);
-		await jsm.streams.delete("flume").catch(() => {});
+		await jsm.streams.delete(streamFor().name).catch(() => {});
 		await nc.close();
 		return;
 	}
@@ -192,12 +192,13 @@ async function cleanupBackend(system: SystemKind, url: string): Promise<void> {
 async function ensureNatsStream(url: string): Promise<void> {
 	const nc = await connect({ servers: url, noAsyncTraces: true });
 	const jsm = await jetstreamManager(nc);
+	const stream = streamFor();
 	try {
-		await jsm.streams.info("flume");
+		await jsm.streams.info(stream.name);
 	} catch {
 		await jsm.streams.add({
-			name: "flume",
-			subjects: ["flume.>"],
+			name: stream.name,
+			subjects: [`${stream.subjectPrefix}.>`],
 			retention: RetentionPolicy.Limits,
 		});
 	}

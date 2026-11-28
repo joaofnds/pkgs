@@ -8,10 +8,11 @@ import {
 	StreamConfig,
 } from "@nats-io/jetstream";
 import { JetStreamAdmin } from "./jetstream-topology";
+import { streamFor } from "./nats-address";
 import { StreamRecovery } from "./stream-recovery";
-import { STREAM } from "./subject";
 import { Feed } from "./test-support/feed";
 
+const STREAM = streamFor("recover", "parking");
 const ORIGINAL = "2026-11-14T03:00:00.000000000Z";
 const RECREATED = "2026-11-14T03:05:00.000000000Z";
 
@@ -34,7 +35,9 @@ class FakeStreamAdmin implements JetStreamAdmin {
 	private addGate?: Promise<void>;
 
 	readonly streams = {
-		info: async (): Promise<{ created: string }> => {
+		info: async (stream: string): Promise<{ created: string }> => {
+			if (stream !== STREAM.name)
+				throw new Error(`unexpected stream ${stream}`);
 			this.infoCalls += 1;
 			if (this.infoError) throw this.infoError;
 			if (this.created === undefined) throw STREAM_NOT_FOUND;
@@ -51,7 +54,7 @@ class FakeStreamAdmin implements JetStreamAdmin {
 	};
 
 	readonly consumers = {
-		info: async (): Promise<unknown> => ({}),
+		info: async () => ({ config: {} }),
 		add: async (
 			_stream: string,
 			_cfg: Partial<ConsumerConfig>,
@@ -94,7 +97,7 @@ describe(StreamRecovery, () => {
 	};
 	const streamNotFound: ConsumerNotification = {
 		type: "stream_not_found",
-		name: STREAM,
+		name: STREAM.name,
 	};
 
 	beforeEach(() => {
@@ -104,6 +107,7 @@ describe(StreamRecovery, () => {
 		recreateFailure = undefined;
 		void new StreamRecovery(
 			admin,
+			STREAM,
 			async () => {
 				if (recreateFailure) throw recreateFailure;
 				recreatedDurables += 1;
@@ -121,7 +125,7 @@ describe(StreamRecovery, () => {
 			notifications.push(consumerDeleted);
 
 			await waitFor(() => recreatedDurables === 1);
-			expect(admin.addedStreams).toEqual([STREAM]);
+			expect(admin.addedStreams).toEqual([STREAM.name]);
 		});
 
 		it("recreates them once for notifications that arrive during the recreate", async () => {
@@ -135,7 +139,7 @@ describe(StreamRecovery, () => {
 
 			await waitFor(() => recreatedDurables === 1);
 			await settle();
-			expect(admin.addedStreams).toEqual([STREAM]);
+			expect(admin.addedStreams).toEqual([STREAM.name]);
 		});
 
 		it("recreates nothing again for a later notification about the same loss", async () => {
@@ -147,7 +151,7 @@ describe(StreamRecovery, () => {
 			await settle();
 
 			expect(recreatedDurables).toBe(1);
-			expect(admin.addedStreams).toEqual([STREAM]);
+			expect(admin.addedStreams).toEqual([STREAM.name]);
 		});
 
 		it("retries on the next notification after a failed attempt", async () => {
@@ -181,7 +185,7 @@ describe(StreamRecovery, () => {
 		notifications.push({
 			type: "consumer_not_found",
 			name: "orders__workers",
-			stream: STREAM,
+			stream: STREAM.name,
 			count: 1,
 		});
 

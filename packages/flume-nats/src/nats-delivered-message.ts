@@ -1,20 +1,29 @@
-import { Bytes, DeliveredMessage, Topic } from "@joaofnds/flume";
+import {
+	Bytes,
+	DeliveredMessage,
+	InvalidDeliveryError,
+	Topic,
+	validateTopicFrame,
+} from "@joaofnds/flume";
 import { JsMsg } from "@nats-io/jetstream";
 
 export class NatsDeliveredMessage implements DeliveredMessage {
-	readonly topic: Topic;
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
 
 	constructor(
 		private readonly msg: JsMsg,
-		topic: Topic,
+		readonly topic: Topic,
+		readonly instanceId?: string,
 	) {
-		this.topic = topic;
-		// The stream sequence is stable across redeliveries, so it is the message's
-		// identity for the whole at-least-once lifecycle (dead-letter originalId).
-		this.id = String(msg.seq);
+		validateTopicFrame(topic, msg.data);
+		const sequence = msg.seq;
+		if (!Number.isSafeInteger(sequence) || sequence < 1) {
+			throw new InvalidDeliveryError("sequence", "a positive safe integer");
+		}
+		// The sequence identifies this record within its JetStream stream.
+		this.id = String(sequence);
 		this.body = msg.data;
 		// deliveryCount is 1 on the first delivery, broker-tracked on every redelivery.
 		this.deliveryCount = msg.info.deliveryCount;

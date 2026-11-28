@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	DeadLetter,
+	DeliveryMode,
 	Flume,
+	InvalidFlumeConfigurationError,
 	JsonCodec,
+	JsonRecord,
 	RetryPolicy,
+	Subscription,
 	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
@@ -32,20 +36,39 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 		await harness.stop();
 	}, 30_000);
 
-	const deadStream = (topic: string) => `${topic}:dead:${NAMESPACE}:flaky`;
+	const parkingTopic = (topic: string) =>
+		new Topic(topic, {
+			namespace: NAMESPACE,
+			subscription: "flaky",
+			delivery: DeliveryMode.Competing,
+		});
+
+	function parked(
+		parking: Topic,
+		eventId: string,
+		body: Uint8Array,
+	): Uint8Array {
+		return new DeadLetter({
+			body,
+			details: {
+				source: { cause: "attempts-exhausted", eventId },
+				destination: parking.key(),
+				deliveryCount: 2,
+				parkedAt: new Date(0),
+			},
+		}).toBytes();
+	}
 
 	it("round-trips a non-UTF-8 body back onto the live topic", async () => {
 		const topic = uniqueTopic();
+		const parking = parkingTopic(topic);
 		const body = Buffer.from([0xff, 0xfe, 0x00, 0x01, 0xfd, 0x80]);
-		const frame = new DeadLetter({ originalId: "1-0", body }).toBytes();
-		await harness.maint.xAdd(deadStream(topic), "*", {
+		const frame = parked(parking, "1-0", body);
+		await harness.maint.xAdd(harness.stream(parking), "*", {
 			payload: Buffer.from(frame),
 		});
 
-		const result = await broker.redriveDeadLetters({
-			topic: new Topic(topic),
-			name: `${NAMESPACE}:flaky`,
-		});
+		const result = await broker.redriveDeadLetters(parking);
 
 		expect(result).toEqual({ redriven: 1, skipped: 0 });
 		const entries = await harness.entries(topic);
@@ -53,19 +76,48 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 		expect(entries[0].payload).toEqual(body);
 	});
 
+	it("tracks redrive receipts separately for each broadcast parking address", async () => {
+		const topic = new Topic(uniqueTopic());
+		const subscription = new Subscription({
+			topic,
+			name: "jobs:*>",
+			namespace: NAMESPACE,
+			delivery: DeliveryMode.Broadcast,
+			retry: new RetryPolicy({ maxAttempts: 1 }),
+			handler: { async handle() {} },
+		});
+		const first = subscription.parkingTopic("replica:a");
+		const second = subscription.parkingTopic("replica:b");
+		const body = Uint8Array.of(0xff);
+		await broker.publish(first, parked(first, "same-event", body));
+		await broker.publish(second, parked(second, "same-event", body));
+
+		const firstResult = await broker.redriveDeadLetters(first);
+		const secondResult = await broker.redriveDeadLetters(second);
+
+		expect([firstResult, secondResult]).toEqual([
+			{ redriven: 1, skipped: 0 },
+			{ redriven: 1, skipped: 0 },
+		]);
+	});
+
 	it("refuses a redrive on a broker that was never connected", async () => {
 		const unconnected = new RedisStreamsBroker({ redis: { url: REDIS_URL } });
 
 		await expect(
-			unconnected.redriveDeadLetters({
-				topic: new Topic(uniqueTopic()),
-				name: `${NAMESPACE}:flaky`,
-			}),
+			unconnected.redriveDeadLetters(parkingTopic(uniqueTopic())),
 		).rejects.toBeInstanceOf(BrokerNotConnectedError);
 	});
 
-	it("is idempotent on originalId — a second redrive drives nothing", async () => {
+	it("rejects a live topic as a parking source", async () => {
+		await expect(
+			broker.redriveDeadLetters(new Topic(uniqueTopic())),
+		).rejects.toBeInstanceOf(InvalidFlumeConfigurationError);
+	});
+
+	it("skips the same original ID on a second redrive", async () => {
 		const topic = uniqueTopic();
+		const parking = parkingTopic(topic);
 		const handler = new RecordingHandler();
 		handler.shouldFail = true;
 		const flume = new Flume({
@@ -80,22 +132,14 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 		});
 		await flume.start();
 
-		await flume.emit(topic, { n: 1 });
-		await waitFor(
-			async () => (await harness.streamLength(deadStream(topic))) > 0,
-		);
+		await flume.emit(topic, new JsonRecord([["n", 1]]));
+		await waitFor(async () => (await harness.streamLength(parking)) > 0);
 
 		handler.shouldFail = false;
-		await broker.redriveDeadLetters({
-			topic: new Topic(topic),
-			name: `${NAMESPACE}:flaky`,
-		});
+		await broker.redriveDeadLetters(parking);
 		await waitFor(() => handler.events.length === 2);
 
-		const second = await broker.redriveDeadLetters({
-			topic: new Topic(topic),
-			name: `${NAMESPACE}:flaky`,
-		});
+		const second = await broker.redriveDeadLetters(parking);
 
 		expect(second).toEqual({ redriven: 0, skipped: 1 });
 		expect(handler.events).toHaveLength(2);

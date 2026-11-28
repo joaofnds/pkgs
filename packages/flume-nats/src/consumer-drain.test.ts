@@ -5,12 +5,16 @@ import { JsMsg } from "@nats-io/jetstream";
 import { ClosedConnectionError } from "@nats-io/nats-core";
 import { ConsumerDrain } from "./consumer-drain";
 import { ConsumerEndedError } from "./consumer-ended-error";
-import { subjectFor } from "./subject";
+import { subjectFor } from "./nats-address";
 import { FakeConnection } from "./test-support/fake-connection";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 
 const TOPIC = new Topic("orders");
-const DURABLE = "orders__workers";
+const ADDRESS = {
+	topic: TOPIC,
+	subject: subjectFor(TOPIC, "drain"),
+	durable: "orders__workers",
+};
 const CONCURRENCY = 10;
 const STOP_REQUESTED = () => true;
 const NO_STOP_REQUESTED = () => false;
@@ -54,7 +58,7 @@ describe(ConsumerDrain, () => {
 			CONCURRENCY,
 			connection,
 			STOP_REQUESTED,
-		).drain(sourceOf(message(1), message(2)), TOPIC, DURABLE, async (msg) => {
+		).drain(sourceOf(message(1), message(2)), ADDRESS, async (msg) => {
 			delivered.push(msg.id);
 		});
 
@@ -68,7 +72,7 @@ describe(ConsumerDrain, () => {
 			CONCURRENCY,
 			connection,
 			STOP_REQUESTED,
-		).drain(sourceOf(message(1), message(2)), TOPIC, DURABLE, async () => {
+		).drain(sourceOf(message(1), message(2)), ADDRESS, async () => {
 			throw new Error("deliver boom");
 		});
 
@@ -83,15 +87,10 @@ describe(ConsumerDrain, () => {
 			CONCURRENCY,
 			connection,
 			NO_STOP_REQUESTED,
-		).drain(
-			sourceFailingWith(failure, message(1)),
-			TOPIC,
-			DURABLE,
-			async () => {},
-		);
+		).drain(sourceFailingWith(failure, message(1)), ADDRESS, async () => {});
 
 		expect(probe.consumerStoppedCalls).toEqual([
-			{ subject: subjectFor(TOPIC.name), durable: DURABLE, error: failure },
+			{ subject: ADDRESS.subject, durable: ADDRESS.durable, error: failure },
 		]);
 	});
 
@@ -105,7 +104,7 @@ describe(ConsumerDrain, () => {
 			1,
 			connection,
 			STOP_REQUESTED,
-		).drain(sourceOf(message(1), message(2)), TOPIC, DURABLE, async () => {
+		).drain(sourceOf(message(1), message(2)), ADDRESS, async () => {
 			inFlight += 1;
 			maxInFlight = Math.max(maxInFlight, inFlight);
 			await new Promise<void>((resolve) => resolvers.push(resolve));
@@ -130,7 +129,7 @@ describe(ConsumerDrain, () => {
 				CONCURRENCY,
 				connection,
 				STOP_REQUESTED,
-			).drain(sourceOf(message(1)), TOPIC, DURABLE, async () => {});
+			).drain(sourceOf(message(1)), ADDRESS, async () => {});
 
 			expect(probe.consumerStoppedCalls).toEqual([]);
 		});
@@ -143,8 +142,7 @@ describe(ConsumerDrain, () => {
 				STOP_REQUESTED,
 			).drain(
 				sourceFailingWith(new ClosedConnectionError(), message(1)),
-				TOPIC,
-				DURABLE,
+				ADDRESS,
 				async () => {},
 			);
 
@@ -162,10 +160,10 @@ describe(ConsumerDrain, () => {
 				CONCURRENCY,
 				connection,
 				NO_STOP_REQUESTED,
-			).drain(sourceOf(message(1)), TOPIC, DURABLE, async () => {});
+			).drain(sourceOf(message(1)), ADDRESS, async () => {});
 
 			expect(probe.consumerStoppedCalls).toEqual([
-				{ subject: subjectFor(TOPIC.name), durable: DURABLE, error: cause },
+				{ subject: ADDRESS.subject, durable: ADDRESS.durable, error: cause },
 			]);
 		});
 
@@ -180,13 +178,12 @@ describe(ConsumerDrain, () => {
 				NO_STOP_REQUESTED,
 			).drain(
 				sourceFailingWith(new ClosedConnectionError(), message(1)),
-				TOPIC,
-				DURABLE,
+				ADDRESS,
 				async () => {},
 			);
 
 			expect(probe.consumerStoppedCalls).toEqual([
-				{ subject: subjectFor(TOPIC.name), durable: DURABLE, error: cause },
+				{ subject: ADDRESS.subject, durable: ADDRESS.durable, error: cause },
 			]);
 		});
 
@@ -196,12 +193,12 @@ describe(ConsumerDrain, () => {
 				CONCURRENCY,
 				connection,
 				NO_STOP_REQUESTED,
-			).drain(sourceOf(message(1)), TOPIC, DURABLE, async () => {});
+			).drain(sourceOf(message(1)), ADDRESS, async () => {});
 
 			expect(probe.consumerStoppedCalls).toEqual([
 				{
-					subject: subjectFor(TOPIC.name),
-					durable: DURABLE,
+					subject: ADDRESS.subject,
+					durable: ADDRESS.durable,
 					error: new ConsumerEndedError(),
 				},
 			]);
@@ -218,13 +215,13 @@ describe(ConsumerDrain, () => {
 				1,
 				connection,
 				NO_STOP_REQUESTED,
-			).drain(sourceOf(message(1), message(2)), TOPIC, DURABLE, () => held);
+			).drain(sourceOf(message(1), message(2)), ADDRESS, () => held);
 
 			connection.closeWith(cause);
 
 			await waitFor(() => probe.consumerStoppedCalls.length > 0);
 			expect(probe.consumerStoppedCalls).toEqual([
-				{ subject: subjectFor(TOPIC.name), durable: DURABLE, error: cause },
+				{ subject: ADDRESS.subject, durable: ADDRESS.durable, error: cause },
 			]);
 			release();
 			await drained;
@@ -239,12 +236,12 @@ describe(ConsumerDrain, () => {
 					CONCURRENCY,
 					connection,
 					NO_STOP_REQUESTED,
-				).drain(sourceOf(message(1)), TOPIC, DURABLE, async () => {});
+				).drain(sourceOf(message(1)), ADDRESS, async () => {});
 
 				expect(probe.consumerStoppedCalls).toEqual([
 					{
-						subject: subjectFor(TOPIC.name),
-						durable: DURABLE,
+						subject: ADDRESS.subject,
+						durable: ADDRESS.durable,
 						error: new ConsumerEndedError(),
 					},
 				]);
@@ -260,15 +257,14 @@ describe(ConsumerDrain, () => {
 					NO_STOP_REQUESTED,
 				).drain(
 					sourceFailingWith(new ClosedConnectionError(), message(1)),
-					TOPIC,
-					DURABLE,
+					ADDRESS,
 					async () => {},
 				);
 
 				expect(probe.consumerStoppedCalls).toEqual([
 					{
-						subject: subjectFor(TOPIC.name),
-						durable: DURABLE,
+						subject: ADDRESS.subject,
+						durable: ADDRESS.durable,
 						error: new ConsumerEndedError(),
 					},
 				]);

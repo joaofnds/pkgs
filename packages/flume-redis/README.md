@@ -5,7 +5,7 @@ at-least-once event processing backed by Redis Streams, using **only plain
 commands** (`XADD`, `XREADGROUP`, `XACK`, `XAUTOCLAIM`) and **never `EVAL`/Lua**.
 
 ```ts
-import { Flume, JsonCodec, SystemClock, LoggingProbe } from "@joaofnds/flume";
+import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe } from "@joaofnds/flume";
 import { RedisStreamsBroker } from "@joaofnds/flume-redis";
 
 const broker = new RedisStreamsBroker({ redis: { url: "redis://localhost:6379" } });
@@ -26,7 +26,7 @@ flume.on("order.placed", "charge-card", {
 });
 
 await flume.start();
-await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
+await flume.emit("order.placed", new JsonRecord([["orderId", "ord_123"], ["cents", 4200]]));
 
 // on shutdown
 try {
@@ -72,10 +72,11 @@ automatically.
 ```ts
 new RedisStreamsBroker({
   redis: { url: "redis://localhost:6379" },
-  consumerName: "billing-worker-1", // identity within a competing group (default {host}:{pid})
-  instanceId: "billing-worker-1",   // identity of a broadcast group     (default {host}:{pid})
+  generation: "v2",                // generation shared by producers and consumers (default v2)
+  consumerName: "billing-worker-1", // identity within a competing group (defaults to a fresh UUID)
+  instanceId: "billing-worker-1",   // identity of a broadcast group (defaults to the broker's fresh UUID)
   readTimeout: 5000,                // integer >= 1: the XREADGROUP BLOCK, in ms
-  readCount: 10,                    // integer >= 1: batch size, claim page size, in-flight concurrency
+  readCount: 10,                    // 1–512: batch size, claim page size, in-flight concurrency
   reclaim: {
     interval: 5000,                 // integer >= 1: floor between one consumer's reclaim turns, in ms
     minIdleTime: 30000,             // integer >= 0: how long a message sits unacked before a peer may claim it
@@ -102,6 +103,9 @@ option name and the value: `InvalidTimeoutError`, `InvalidCountError`,
 `InvalidIntervalError`, `InvalidIdleTimeError`, `InvalidRateError`, and
 `InvalidBroadcastOptionsError`. `readTimeout: 0` is the one worth calling out: `BLOCK 0`
 waits forever, and no client-side timeout in `@redis/client` 6.x will cut it short.
+The read timeout leaves 5000 ms of headroom within the runtime timer range for the
+read deadline. Reaper and heartbeat intervals also fit that timer range. The heartbeat
+TTL is a safe integer greater than the heartbeat interval.
 
 `redis.socket.socketTimeout` is optional. A connection that receives nothing for that
 long is closed, and `@redis/client`'s default reconnect strategy does not reconnect after
@@ -113,12 +117,26 @@ open. An idle read connection otherwise hears from the server only once per
 A `socketTimeout` of 0 arms no timeout in `@redis/client`, so the broker leaves it and your
 `pingInterval` as they are.
 
-In containerized fleets where pids collide (pid 1 per container) or hostnames are
-shared, **override both `consumerName` and `instanceId`** — otherwise broadcast
-degrades to competing and reclaim may steal a peer's in-flight work.
+Each broker gets a fresh UUID for its default consumer and instance identity.
+For a stable broadcast position, configure a unique `instanceId` for each
+intended member. Competing replicas must use distinct `consumerName` values
+when overriding the defaults.
 
 `reaper.trim` is opt-in and off by default: live streams are never length-trimmed, since
 that would drop entries a slow group still needs.
+
+## Redis addresses
+
+Use the same `generation` for producers, consumers, and redrive tools that share Redis
+state. Live streams, parking streams, consumer groups, heartbeat and registry keys,
+and redrive receipts each have their own generation-scoped addresses. Topic names,
+namespaces, subscription names, and broadcast instance IDs are encoded independently.
+Use `streamFor(topic, generation)` from this package to resolve a physical Redis stream
+for inspection. Pass a parking `Topic` to resolve its parking stream.
+
+The `v2` default starts a fresh set of Redis streams and groups. Keys from the previous
+address format stay in Redis at their original locations. Direct calls to `publish`
+accept frames up to 64 KiB for live topics and 80 KiB for parking topics.
 
 ## What a resolved call means
 
@@ -130,18 +148,25 @@ survives a Redis crash after the reply depends on the server's persistence setti
 
 ## Dead-letter redrive
 
-The adapter can replay a dead-letter stream back onto its live topic. It is idempotent on
-the original message id, so re-running after a crash re-drives rather than drops.
+The adapter republishes stored bytes from a parking stream to the shared live topic.
+It records the original ID in a set scoped to the parking stream after the republish.
+A retry skips recorded IDs. An interruption between the publish and the receipt can
+produce a duplicate.
 
 ```ts
-import { Topic } from "@joaofnds/flume";
+import { DeliveryMode, Topic } from "@joaofnds/flume";
 
-const result = await broker.redriveDeadLetters({
-  topic: new Topic("order.placed"),
-  name: "billing:charge-card", // full namespace-folded subscription name
+const parking = new Topic("order.placed", {
+  namespace: "billing",
+  subscription: "charge-card",
+  delivery: DeliveryMode.Competing,
 });
+const result = await broker.redriveDeadLetters(parking);
 // { redriven: 4, skipped: 1 }
 ```
+
+For broadcast parking, use `DeliveryMode.Broadcast` and the instance ID that owned the
+delivery.
 
 ## License
 

@@ -20,6 +20,7 @@ interface Registration {
 
 interface Group {
 	readonly topic: Topic;
+	readonly instanceId?: string;
 	readonly registrations: Registration[];
 	cursor: number;
 	turn: number;
@@ -44,7 +45,7 @@ export class LossyNetwork {
 			body: new Uint8Array(body),
 		});
 		for (const group of this.groups.values()) {
-			if (group.topic.name === topic.name) this.pump(group);
+			if (group.topic.equals(topic)) this.pump(group);
 		}
 	}
 
@@ -65,11 +66,9 @@ export class LossyNetwork {
 	}
 
 	private groupFor(sub: Subscription, instanceId: string): Group {
-		const name =
-			sub.delivery === DeliveryMode.Broadcast
-				? `${sub.name}:${instanceId}`
-				: sub.name;
-		const key = JSON.stringify([sub.topic.name, name]);
+		const targetInstance =
+			sub.delivery === DeliveryMode.Broadcast ? instanceId : undefined;
+		const key = JSON.stringify([sub.key(), targetInstance]);
 		const existing = this.groups.get(key);
 		if (existing) return existing;
 
@@ -77,6 +76,7 @@ export class LossyNetwork {
 			sub.startFrom === "beginning" ? 0 : this.logOf(sub.topic).length;
 		const created: Group = {
 			topic: sub.topic,
+			instanceId: targetInstance,
 			registrations: [],
 			cursor,
 			turn: 0,
@@ -109,6 +109,7 @@ export class LossyNetwork {
 			id: message.id,
 			body: message.body,
 			deliveryCount,
+			instanceId: group.instanceId,
 			ack: async () => {},
 			nack: async () => {
 				const [next] = group.registrations.filter((r) => !r.stopped);
@@ -121,11 +122,12 @@ export class LossyNetwork {
 	}
 
 	private logOf(topic: Topic): StoredMessage[] {
-		const existing = this.logs.get(topic.name);
+		const key = topic.key();
+		const existing = this.logs.get(key);
 		if (existing) return existing;
 
 		const created: StoredMessage[] = [];
-		this.logs.set(topic.name, created);
+		this.logs.set(key, created);
 		return created;
 	}
 }

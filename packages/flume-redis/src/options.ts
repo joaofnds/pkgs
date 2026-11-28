@@ -1,4 +1,7 @@
-import { hostname } from "node:os";
+import {
+	DEFAULT_TOPOLOGY_GENERATION,
+	validateAddressPart,
+} from "@joaofnds/flume";
 import { RedisClientOptions } from "redis";
 import { InvalidCountError } from "./invalid-count-error";
 import { InvalidIdleTimeError } from "./invalid-idle-time-error";
@@ -10,7 +13,7 @@ import { InvalidTimeoutError } from "./invalid-timeout-error";
 export class InvalidBroadcastOptionsError extends Error {
 	constructor(heartbeatInterval: number, heartbeatTtl: number) {
 		super(
-			`broadcast heartbeatTtl (${heartbeatTtl}ms) must be greater than heartbeatInterval (${heartbeatInterval}ms)`,
+			`broadcast heartbeatTtl (${heartbeatTtl}ms) must be a safe integer greater than heartbeatInterval (${heartbeatInterval}ms)`,
 		);
 		this.name = "InvalidBroadcastOptionsError";
 	}
@@ -34,6 +37,7 @@ export interface ReaperOptions {
 
 export interface RedisStreamsBrokerOptions {
 	readonly redis: RedisClientOptions;
+	readonly generation?: string;
 	readonly consumerName?: string;
 	readonly instanceId?: string;
 	readonly readTimeout?: number;
@@ -45,9 +49,11 @@ export interface RedisStreamsBrokerOptions {
 
 export interface ResolvedOptions {
 	readonly redis: RedisClientOptions;
+	readonly generation: string;
 	readonly consumerName: string;
 	readonly instanceId: string;
 	readonly readTimeout: number;
+	readonly readDeadline: number;
 	readonly readCount: number;
 	readonly reclaim: ReclaimOptions;
 	readonly broadcast: BroadcastOptions;
@@ -56,6 +62,7 @@ export interface ResolvedOptions {
 
 const DEFAULT_READ_TIMEOUT = 5000;
 const DEFAULT_READ_COUNT = 10;
+const MAX_READ_COUNT = 512;
 const DEFAULT_RECLAIM: ReclaimOptions = {
 	interval: 5000,
 	minIdleTime: 30000,
@@ -71,26 +78,42 @@ const DEFAULT_REAPER: ReaperOptions = {
 };
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
+const READ_DEADLINE_GRACE_MS = 5000;
 
 export function resolveOptions(
 	options: RedisStreamsBrokerOptions,
 ): ResolvedOptions {
-	const defaultId = `${hostname()}:${process.pid}`;
+	const defaultId = crypto.randomUUID();
+	const {
+		generation = DEFAULT_TOPOLOGY_GENERATION,
+		consumerName = defaultId,
+		instanceId = defaultId,
+	} = options;
 	const readTimeout = options.readTimeout ?? DEFAULT_READ_TIMEOUT;
 	const readCount = options.readCount ?? DEFAULT_READ_COUNT;
 	const reclaim = { ...DEFAULT_RECLAIM, ...options.reclaim };
 	const broadcast = { ...DEFAULT_BROADCAST, ...options.broadcast };
 	const reaper = { ...DEFAULT_REAPER, ...options.reaper };
 
+	validateAddressPart(generation, "generation");
+	validateAddressPart(consumerName, "consumerName");
+	validateAddressPart(instanceId, "instanceId");
 	requireTimeout("readTimeout", readTimeout);
 	requireCount("readCount", readCount);
 	requireInterval("reclaim.interval", reclaim.interval);
 	requireIdleTime("reclaim.minIdleTime", reclaim.minIdleTime);
 	requireRate("reclaim.throughputThreshold", reclaim.throughputThreshold);
-	requireInterval("reaper.interval", reaper.interval);
-	requireInterval("broadcast.heartbeatInterval", broadcast.heartbeatInterval);
+	requireInterval("reaper.interval", reaper.interval, MAX_TIMER_MS);
+	requireInterval(
+		"broadcast.heartbeatInterval",
+		broadcast.heartbeatInterval,
+		MAX_TIMER_MS,
+	);
 	requireSocketTimeout(options.redis.socket?.socketTimeout, readTimeout);
-	if (broadcast.heartbeatTtl <= broadcast.heartbeatInterval) {
+	if (
+		!Number.isSafeInteger(broadcast.heartbeatTtl) ||
+		broadcast.heartbeatTtl <= broadcast.heartbeatInterval
+	) {
 		throw new InvalidBroadcastOptionsError(
 			broadcast.heartbeatInterval,
 			broadcast.heartbeatTtl,
@@ -99,9 +122,11 @@ export function resolveOptions(
 
 	return {
 		redis: withKeepalive(options.redis),
-		consumerName: options.consumerName ?? defaultId,
-		instanceId: options.instanceId ?? defaultId,
+		generation,
+		consumerName,
+		instanceId,
 		readTimeout,
+		readDeadline: readTimeout + READ_DEADLINE_GRACE_MS,
 		readCount,
 		reclaim,
 		broadcast,
@@ -133,16 +158,21 @@ function requireSocketTimeout(
 	throw new InvalidSocketTimeoutError({ socketTimeout, readTimeout });
 }
 
-function requireInterval(option: string, value: number): void {
-	if (Number.isSafeInteger(value) && value >= 1) return;
+function requireInterval(
+	option: string,
+	value: number,
+	maximum = Number.MAX_SAFE_INTEGER,
+): void {
+	if (Number.isSafeInteger(value) && value >= 1 && value <= maximum) return;
 
-	throw new InvalidIntervalError(option, value);
+	throw new InvalidIntervalError(option, value, maximum);
 }
 
 function requireTimeout(option: string, value: number): void {
-	if (Number.isSafeInteger(value) && value >= 1) return;
+	const maximum = MAX_TIMER_MS - READ_DEADLINE_GRACE_MS;
+	if (Number.isSafeInteger(value) && value >= 1 && value <= maximum) return;
 
-	throw new InvalidTimeoutError(option, value);
+	throw new InvalidTimeoutError(option, value, maximum);
 }
 
 function requireIdleTime(option: string, value: number): void {
@@ -158,7 +188,8 @@ function requireRate(option: string, value: number): void {
 }
 
 function requireCount(option: string, value: number): void {
-	if (Number.isSafeInteger(value) && value >= 1) return;
+	if (Number.isSafeInteger(value) && value >= 1 && value <= MAX_READ_COUNT)
+		return;
 
-	throw new InvalidCountError(option, value);
+	throw new InvalidCountError(option, value, MAX_READ_COUNT);
 }

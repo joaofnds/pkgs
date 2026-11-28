@@ -8,6 +8,7 @@ export interface DeliveredMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
+	readonly instanceId?: string;
 	ack(): Promise<void>;
 	nack(): Promise<void>;
 }

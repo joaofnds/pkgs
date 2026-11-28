@@ -18,7 +18,6 @@ import { bodyOf, idOf } from "./stream-message";
 
 const READ_BACKOFF_STEP = 50;
 const READ_BACKOFF_JITTER = 200;
-const READ_DEADLINE_GRACE = 5000;
 
 export class ConsumerLoop implements ConsumerHandle {
 	private readonly topic: Topic;
@@ -114,7 +113,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		operation: string,
 		work: (client: ReadClient) => Promise<T>,
 	): Promise<T> {
-		const deadline = this.readDeadline();
+		const deadline = this.options.readDeadline;
 		const client = this.client();
 		let timer: NodeJS.Timeout | undefined;
 
@@ -140,10 +139,6 @@ export class ConsumerLoop implements ConsumerHandle {
 		}
 	}
 
-	private readDeadline(): number {
-		return this.options.readTimeout + READ_DEADLINE_GRACE;
-	}
-
 	private abortReadClient(client: ReadClient): void {
 		this.readClientAborted = true;
 		if (client.isOpen) client.destroy();
@@ -161,7 +156,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		// the latter would route through stopsConsumer and stop a recoverable consumer.
 		if (!client.isOpen) {
 			this.abortReadClient(client);
-			throw new ReadDeadlineError("connect", this.readDeadline());
+			throw new ReadDeadlineError("connect", this.options.readDeadline);
 		}
 		this.readClientAborted = false;
 	}
@@ -305,6 +300,7 @@ export class ConsumerLoop implements ConsumerHandle {
 			body,
 			deliveryCount,
 			() => this.scheduleAck(id),
+			this.broadcast ? this.options.instanceId : undefined,
 		);
 		await this.handler(message);
 	}

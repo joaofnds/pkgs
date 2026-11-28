@@ -12,7 +12,7 @@ import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/nats-core";
 import { connect } from "@nats-io/transport-node";
 import { NatsStreamsBroker } from "../src/index";
-import { durableFor, STREAM } from "../src/subject";
+import { competingAddress, LIVE_STREAM } from "../src/test-support/addresses";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 
 const NATS_URL = "nats://localhost:4223";
@@ -54,7 +54,7 @@ describe("NatsDeliveredMessage", () => {
 			await broker.close();
 		} finally {
 			try {
-				await jsm.consumers.delete(STREAM, durable()).catch(() => {});
+				await jsm.consumers.delete(LIVE_STREAM.name, durable()).catch(() => {});
 				await admin.close();
 			} finally {
 				proxy.close();
@@ -63,10 +63,10 @@ describe("NatsDeliveredMessage", () => {
 	}, 30_000);
 
 	// a competing durable ignores the instance id
-	const durable = (): string => durableFor(sub, "");
+	const durable = (): string => competingAddress(sub).durable;
 
 	async function ackPending(): Promise<number> {
-		const info = await jsm.consumers.info(STREAM, durable());
+		const info = await jsm.consumers.info(LIVE_STREAM.name, durable());
 		return info.num_ack_pending;
 	}
 

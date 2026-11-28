@@ -76,6 +76,11 @@ key for each operation. A successful publish is confirmed, and a failure is
 unknown unless the fixture supplies independent grounds to classify it as
 pre-send refused or broker rejected. `outcome(topic, key)` exposes the result.
 
+The default fixture emits a `JsonRecord` containing `ledgerTopic` and
+`ledgerKey`. For a custom codec, pass `{ payload }` as the third argument to
+`app.emit`. Decode that payload to an object with the same topic and key so the
+ledger can correlate it with observations.
+
 Competing members share their entitlement. Broadcast members each require an explicit
 fixture identity. To observe the same member across a restart, pass the same
 fixture `instanceId` and configure the corresponding identity on the broker.

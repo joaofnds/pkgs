@@ -1,4 +1,5 @@
 import { it } from "bun:test";
+import { DeliveryMode, Topic } from "@joaofnds/flume";
 import { uniqueTopic } from "@joaofnds/flume-tck";
 import {
 	deliveryEvidenceScenario,
@@ -36,16 +37,21 @@ it("reconciles committed effects and retained parking after restarting Redis con
 			proxy.refuseNew();
 			proxy.sever();
 		},
-		async settled({ topic, subscription }) {
-			const groups = await observer.maint.xInfoGroups(topic);
-			const group = groups.find(
-				({ name }) => String(name) === `flume:${subscription}`,
-			);
+		async settled({ topic, namespace, subscription }) {
+			const groups = await observer.maint.xInfoGroups(observer.stream(topic));
+			const expected = observer.group(topic, subscription, { namespace });
+			const group = groups.find(({ name }) => String(name) === expected);
 
 			return group?.pending === 0 && group.lag === 0;
 		},
-		async parking({ topic, subscription }) {
-			const entries = await observer.entries(`${topic}:dead:${subscription}`);
+		async parking({ topic, namespace, subscription }) {
+			const entries = await observer.entries(
+				new Topic(topic, {
+					namespace,
+					subscription,
+					delivery: DeliveryMode.Competing,
+				}),
+			);
 
 			return entries.map(({ id, payload }) => ({ id, body: payload }));
 		},

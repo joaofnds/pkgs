@@ -1,3 +1,4 @@
+import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
@@ -15,6 +16,8 @@ export class FakeBroker implements Broker {
 	readonly published: PublishedMessage[] = [];
 	private readonly registrations = new Map<string, Registration>();
 	private ackError: unknown;
+
+	constructor(private readonly instanceId = "fake-instance") {}
 
 	failAcksWith(error: unknown): void {
 		this.ackError = error;
@@ -37,8 +40,9 @@ export class FakeBroker implements Broker {
 		};
 	}
 
-	publishedTo(topicName: string): PublishedMessage[] {
-		return this.published.filter((m) => m.topic.name === topicName);
+	publishedTo(topic: Topic | string): PublishedMessage[] {
+		const destination = typeof topic === "string" ? new Topic(topic) : topic;
+		return this.published.filter((m) => m.topic.equals(destination));
 	}
 
 	async deliverFresh(
@@ -86,6 +90,7 @@ export class FakeBroker implements Broker {
 			message.id,
 			message.body,
 			message.deliveryCount,
+			sub.delivery === DeliveryMode.Broadcast ? this.instanceId : undefined,
 		);
 		if (this.ackError !== undefined) {
 			delivered.failAckWith(this.ackError);

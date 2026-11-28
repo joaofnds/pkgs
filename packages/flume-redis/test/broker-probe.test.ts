@@ -6,6 +6,7 @@ import {
 	EventHandler,
 	Flume,
 	JsonCodec,
+	JsonRecord,
 	RetryPolicy,
 	StartFrom,
 	Subscription,
@@ -293,8 +294,8 @@ describe("BrokerProbe wiring", () => {
 		await waitFor(() => probe.consumerStoppedCalls.length === 1, {
 			message: "a read client that closed itself should surface as a stop",
 		});
-		expect(probe.consumerStoppedCalls[0].stream).toBe(topic);
-		expect(probe.consumerStoppedCalls[0].group).toBe("flume:h");
+		expect(probe.consumerStoppedCalls[0].stream).toBe(harness.stream(topic));
+		expect(probe.consumerStoppedCalls[0].group).toBe(harness.group(topic, "h"));
 	});
 
 	it("reports no stop for a consumer the broker closed", async () => {
@@ -424,7 +425,10 @@ describe("BrokerProbe wiring", () => {
 			subscription(topic, "cache", { delivery: DeliveryMode.Broadcast }),
 			new Deliveries().deliver,
 		);
-		await harness.seedOrphanBroadcastGroup(topic, "flume:cache:dead-inst");
+		await harness.seedOrphanBroadcastGroup(
+			topic,
+			harness.group(topic, "cache", { instanceId: "dead-inst" }),
+		);
 
 		await waitFor(() => probe.reapedCalls.length > 0, {
 			message: "the probe should observe the reaper destroying the orphan",
@@ -476,7 +480,7 @@ describe("BrokerProbe wiring", () => {
 	it("stops a consumer's read loop without busy-spinning when its group is destroyed", async () => {
 		await using harness = await start();
 		const topic = uniqueTopic();
-		const group = "flume:h";
+		const group = harness.group(topic, "h");
 		await harness.broker.consume(
 			subscription(topic, "h"),
 			new Deliveries().deliver,
@@ -490,7 +494,7 @@ describe("BrokerProbe wiring", () => {
 		});
 
 		const surfaced = probe.consumerStoppedCalls[0];
-		expect(surfaced.stream).toBe(topic);
+		expect(surfaced.stream).toBe(harness.stream(topic));
 		expect(surfaced.group).toBe(group);
 		expect(isNoGroupError(surfaced.error)).toBe(true);
 
@@ -516,15 +520,16 @@ describe("BrokerProbe wiring", () => {
 		});
 		await flume.start();
 
-		await flume.emit(topic, { n: 1 });
-		const deadStream = `${topic}:dead:${NAMESPACE}:flaky`;
-		await waitFor(async () => (await harness.streamLength(deadStream)) > 0);
+		await flume.emit(topic, new JsonRecord([["n", 1]]));
+		const parking = new Topic(topic, {
+			namespace: NAMESPACE,
+			subscription: "flaky",
+			delivery: DeliveryMode.Competing,
+		});
+		await waitFor(async () => (await harness.streamLength(parking)) > 0);
 
 		handler.shouldFail = false;
-		await harness.broker.redriveDeadLetters({
-			topic: new Topic(topic),
-			name: `${NAMESPACE}:flaky`,
-		});
+		await harness.broker.redriveDeadLetters(parking);
 
 		expect(probe.redroveResults).toEqual([{ redriven: 1, skipped: 0 }]);
 	});

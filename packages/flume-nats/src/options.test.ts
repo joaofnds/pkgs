@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { InvalidFlumeConfigurationError } from "@joaofnds/flume";
 import { InvalidConcurrencyError } from "./invalid-concurrency-error";
 import { NatsStreamsBroker } from "./nats-streams-broker";
 import { NatsBrokerOptions, resolveOptions } from "./options";
@@ -23,9 +24,24 @@ describe(resolveOptions, () => {
 		expect(resolveOptions({ nats: NATS }).concurrency).toBe(10);
 	});
 
+	it("gives independent brokers distinct default instance IDs", () => {
+		expect(resolveOptions({ nats: NATS }).instanceId).not.toBe(
+			resolveOptions({ nats: NATS }).instanceId,
+		);
+	});
+
 	it("defaults the idle heartbeat to 15 seconds", () => {
 		expect(resolveOptions({ nats: NATS }).idleHeartbeat).toBe(15_000);
 	});
+
+	it.each([0, 10.25, Number.NaN, Number.POSITIVE_INFINITY, 9_007_199_255])(
+		"rejects acknowledgement wait %j before conversion to nanoseconds",
+		(ackWait) => {
+			expect(() => new NatsStreamsBroker({ nats: NATS, ackWait })).toThrow(
+				InvalidFlumeConfigurationError,
+			);
+		},
+	);
 
 	it.each([500, 501, 30_000])(
 		"accepts an idle heartbeat of %i ms",
@@ -41,7 +57,7 @@ describe(resolveOptions, () => {
 		(idleHeartbeat) => {
 			expect(
 				() => new NatsStreamsBroker({ nats: NATS, idleHeartbeat }),
-			).toThrow(RangeError);
+			).toThrow(InvalidFlumeConfigurationError);
 		},
 	);
 

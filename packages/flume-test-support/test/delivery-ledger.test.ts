@@ -52,7 +52,8 @@ function route(
 ): Subscription {
 	return new Subscription({
 		topic: new Topic(topic),
-		name: `ns:${name}`,
+		namespace: "ns",
+		name,
 		handler: { async handle() {} },
 		retry: new RetryPolicy({ maxAttempts: 1 }),
 		delivery,
@@ -79,7 +80,13 @@ function observeParkedWrite(
 	destination: LedgerDestination,
 ): void {
 	const [{ body }] = broker.publishedTo(
-		`${destination.topic}:dead:${destination.subscription}`,
+		route(
+			destination.topic,
+			destination.subscription,
+			destination.instanceId === undefined
+				? DeliveryMode.Competing
+				: DeliveryMode.Broadcast,
+		).parkingTopic(destination.instanceId),
 	);
 	const parked = DeadLetter.parse(body);
 	const payload = codec.decode(Envelope.parse(parked.body).payload);
@@ -125,6 +132,39 @@ describe(DeliveryLedger, () => {
 		await expect(rejected).rejects.toBeInstanceOf(ReusedKeyError);
 		await accepted;
 		expect(broker.publishedTo(ORDERS)).toHaveLength(1);
+	});
+
+	it("accepts the synthetic evidence fields in a caller codec's input representation", async () => {
+		const broker = new FakeBroker();
+		const ledger = new DeliveryLedger();
+		const records = new JsonCodec({ allowPlainObjects: true });
+		const app = ledger.instance({
+			namespace: "ns",
+			broker,
+			codec: {
+				decode: (bytes) => records.decode(bytes),
+				encodeInto(value, destination) {
+					if (
+						value === null ||
+						typeof value !== "object" ||
+						!("ledgerKey" in value)
+					) {
+						throw new TypeError("Expected a ledger record");
+					}
+					return records.encodeInto(value, destination);
+				},
+			},
+			clock: new SystemClock(),
+		});
+		const destination = app.subscribe(ORDERS, CHARGE);
+		await start(app);
+		await app.emit(ORDERS, ORDER, {
+			payload: { ledgerTopic: ORDERS, ledgerKey: ORDER },
+		});
+		await deliverOrder(broker);
+		ledger.observe(committed(destination));
+
+		await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
 	});
 
 	it("rejects a reused topic key after confirmation", async () => {
@@ -216,7 +256,7 @@ describe(DeliveryLedger, () => {
 		ledger.observe(committed(charge));
 
 		await expect(ledger.verify({ within: 0 })).rejects.toMatchObject(
-			new LostEventsError(new Map([['"ns:audit" on "orders"', [ORDER]]])),
+			new LostEventsError(new Map([['"audit" on "orders" in "ns"', [ORDER]]])),
 		);
 
 		await deliverOrder(broker, route(ORDERS, "audit"));
@@ -236,7 +276,7 @@ describe(DeliveryLedger, () => {
 		await deliverOrder(broker);
 
 		await expect(ledger.verify({ within: 0 })).rejects.toMatchObject(
-			new LostEventsError(new Map([['"ns:charge" on "orders"', [ORDER]]])),
+			new LostEventsError(new Map([['"charge" on "orders" in "ns"', [ORDER]]])),
 		);
 
 		ledger.observe(committed(charge));
@@ -344,7 +384,7 @@ describe(DeliveryLedger, () => {
 			effects: 0,
 			parking: 2,
 		});
-		expect(broker.publishedTo("orders:dead:ns:charge")).toHaveLength(2);
+		expect(broker.publishedTo(route().parkingTopic())).toHaveLength(2);
 	});
 
 	it("reports delivery to the wrong topic even when the key exists there", async () => {
@@ -368,8 +408,8 @@ describe(DeliveryLedger, () => {
 
 	it("keeps independent subscriptions and broadcast instances separately entitled", async () => {
 		const ledger = new DeliveryLedger();
-		const firstBroker = new FakeBroker();
-		const secondBroker = new FakeBroker();
+		const firstBroker = new FakeBroker("first");
+		const secondBroker = new FakeBroker("second");
 		const first = instance(ledger, firstBroker, "first");
 		const second = instance(ledger, secondBroker, "second");
 		const broadcast = { delivery: DeliveryMode.Broadcast };
@@ -389,7 +429,9 @@ describe(DeliveryLedger, () => {
 
 		await expect(ledger.verify({ within: 0 })).rejects.toMatchObject(
 			new LostEventsError(
-				new Map([['"ns:audit" on "orders" at instance "second"', [ORDER]]]),
+				new Map([
+					['"audit" on "orders" in "ns" at instance "second"', [ORDER]],
+				]),
 			),
 		);
 
@@ -422,8 +464,14 @@ describe(DeliveryLedger, () => {
 		await expect(ledger.verify({ within: 0 })).rejects.toMatchObject(
 			new LostEventsError(
 				new Map([
-					['"ns:audit" on "orders at instance second"', ["competing-lost"]],
-					['"ns:audit" on "orders" at instance "second"', ["broadcast-lost"]],
+					[
+						'"audit" on "orders at instance second" in "ns"',
+						["competing-lost"],
+					],
+					[
+						'"audit" on "orders" in "ns" at instance "second"',
+						["broadcast-lost"],
+					],
 				]),
 			),
 		);
@@ -446,8 +494,8 @@ describe(DeliveryLedger, () => {
 
 	it("counts only the broadcast destination whose broker retains the parked frame", async () => {
 		const ledger = new DeliveryLedger();
-		const good = new FakeBroker();
-		const failing = new FakeBroker();
+		const good = new FakeBroker("first");
+		const failing = new FakeBroker("second");
 		const first = instance(ledger, good, "first");
 		const second = instance(ledger, failing, "second");
 		const broadcast = {
@@ -576,7 +624,9 @@ describe(DeliveryLedger, () => {
 			await start(successor);
 
 			await expect(ledger.verify({ within: 30 })).rejects.toMatchObject(
-				new LostEventsError(new Map([['"ns:charge" on "orders"', [ORDER]]])),
+				new LostEventsError(
+					new Map([['"charge" on "orders" in "ns"', [ORDER]]]),
+				),
 			);
 			expect(ledger.counts(charge, ORDER)).toEqual({
 				deliveries: 1,

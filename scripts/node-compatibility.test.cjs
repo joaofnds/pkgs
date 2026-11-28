@@ -82,28 +82,73 @@ describe("flume consumer", () => {
 		const consumerRequire = createRequire(
 			join(packagesRoot, "flume/package.json"),
 		);
-		const { Flume, JsonCodec, Topic, Envelope } =
-			consumerRequire("@joaofnds/flume");
-		const { FakeBroker, FakeClock, FakeProbe, PublishedMessage } =
-			consumerRequire("@joaofnds/flume/testing");
+		const {
+			DeliveryMode,
+			Flume,
+			JsonCodec,
+			JsonRecord,
+			Subscription,
+			RetryPolicy,
+			Topic,
+			Envelope,
+		} = consumerRequire("@joaofnds/flume");
+		const {
+			FakeBroker,
+			FakeClock,
+			FakeProbe,
+			PublishedMessage,
+			RecordingHandler,
+		} = consumerRequire("@joaofnds/flume/testing");
 		const broker = new FakeBroker();
 		const codec = new JsonCodec();
 		const flume = new Flume({
-			namespace: "node-consumer",
+			namespace: "billing",
 			broker,
 			codec,
 			clock: new FakeClock(),
 			probe: new FakeProbe(),
 		});
 
-		await flume.emit("user.created", { id: "user-1" });
+		const chargeCard = new RecordingHandler();
+		const sendReceipt = new RecordingHandler();
+		flume.on("order.placed", "charge-card", chargeCard);
+		flume.on("order.placed", "send-receipt", sendReceipt);
+		await flume.start();
+		await flume.emit(
+			"order.placed",
+			new JsonRecord([
+				["orderId", "ord_123"],
+				["cents", 4200],
+			]),
+		);
 
 		assert.ok(broker.published[0] instanceof PublishedMessage);
 		assert.ok(broker.published[0].topic instanceof Topic);
 		assert.deepEqual(
 			codec.decode(Envelope.parse(broker.published[0].body).payload),
-			{ id: "user-1" },
+			{ orderId: "ord_123", cents: 4200 },
 		);
+		for (const [name, handler] of [
+			["charge-card", chargeCard],
+			["send-receipt", sendReceipt],
+		]) {
+			const subscription = new Subscription({
+				topic: new Topic("order.placed"),
+				namespace: "billing",
+				name,
+				handler,
+				retry: new RetryPolicy({ maxAttempts: 5 }),
+				delivery: DeliveryMode.Competing,
+			});
+			await broker.deliverFresh(subscription, {
+				id: "position",
+				body: broker.published[0].body,
+			});
+			assert.deepEqual(handler.payloads(), [
+				{ orderId: "ord_123", cents: 4200 },
+			]);
+		}
+		await flume.stop();
 	});
 
 	test("exposes the error class thrown by its public parser", () => {

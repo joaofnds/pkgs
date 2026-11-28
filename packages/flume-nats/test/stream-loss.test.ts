@@ -10,7 +10,8 @@ import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { NatsStreamsBroker } from "../src/index";
 import { ensureStream } from "../src/jetstream-topology";
-import { durableFor, STREAM, subjectFor } from "../src/subject";
+import { subjectFor } from "../src/nats-address";
+import { competingAddress, LIVE_STREAM } from "../src/test-support/addresses";
 import {
 	NatsHarness,
 	RECOVERY_IDLE_HEARTBEAT_MS,
@@ -29,7 +30,7 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 describe.concurrent(NatsStreamsBroker, () => {
 	async function streamExists(harness: NatsHarness): Promise<boolean> {
-		return harness.jsm.streams.info(STREAM).then(
+		return harness.jsm.streams.info(LIVE_STREAM.name).then(
 			() => true,
 			() => false,
 		);
@@ -55,7 +56,7 @@ describe.concurrent(NatsStreamsBroker, () => {
 		await broker.publish(topic, encode("before"));
 		await waitFor(() => received.includes("before"));
 		// a competing durable ignores the instance id
-		return { topic, durable: durableFor(sub, ""), received };
+		return { topic, durable: competingAddress(sub).durable, received };
 	}
 
 	describe("when the stream is deleted mid-session", () => {
@@ -72,14 +73,14 @@ describe.concurrent(NatsStreamsBroker, () => {
 					await consuming(broker, "second"),
 				];
 
-				await jsm.streams.delete(STREAM);
+				await jsm.streams.delete(LIVE_STREAM.name);
 
 				await waitFor(() => streamExists(harness), {
 					message: "the consumers should recreate the stream",
 				});
 				await Promise.all(
 					consumers.map(({ topic }) =>
-						js.publish(subjectFor(topic.name), encode("after")),
+						js.publish(subjectFor(topic), encode("after")),
 					),
 				);
 				await waitFor(
@@ -97,7 +98,7 @@ describe.concurrent(NatsStreamsBroker, () => {
 					expect.arrayContaining(
 						consumers.map(({ topic }) =>
 							expect.objectContaining({
-								subject: subjectFor(topic.name),
+								subject: subjectFor(topic),
 							}),
 						),
 					),
@@ -122,9 +123,9 @@ describe.concurrent(NatsStreamsBroker, () => {
 					proxy.sever();
 					await waitFor(() => probe.disconnectedCount > 0);
 
-					await jsm.streams.delete(STREAM);
-					await ensureStream(jsm);
-					await js.publish(subjectFor(topic.name), encode("during"));
+					await jsm.streams.delete(LIVE_STREAM.name);
+					await ensureStream(jsm, LIVE_STREAM);
+					await js.publish(subjectFor(topic), encode("during"));
 					proxy.acceptNew();
 
 					await waitFor(() => received.includes("during"), {
@@ -142,11 +143,11 @@ describe.concurrent(NatsStreamsBroker, () => {
 			const broker = await harness.startBroker();
 			const topic = new Topic(uniqueTopic());
 			await broker.publish(topic, encode("before"));
-			await jsm.streams.delete(STREAM);
+			await jsm.streams.delete(LIVE_STREAM.name);
 
 			await broker.publish(topic, encode("after"));
 
-			expect((await jsm.streams.info(STREAM)).state.messages).toBe(1);
+			expect((await jsm.streams.info(LIVE_STREAM.name)).state.messages).toBe(1);
 		});
 	});
 
@@ -161,7 +162,7 @@ describe.concurrent(NatsStreamsBroker, () => {
 				const broker = await harness.startBroker();
 				const { durable } = await consuming(broker, "orphaned");
 
-				await jsm.consumers.delete(STREAM, durable);
+				await jsm.consumers.delete(LIVE_STREAM.name, durable);
 
 				await waitFor(
 					() =>
@@ -174,7 +175,7 @@ describe.concurrent(NatsStreamsBroker, () => {
 					},
 				);
 				await expect(
-					jsm.consumers.info(STREAM, durable),
+					jsm.consumers.info(LIVE_STREAM.name, durable),
 				).rejects.toHaveProperty("code", JetStreamApiCodes.ConsumerNotFound);
 			},
 			RESUME_TIMEOUT_MS + 20_000,

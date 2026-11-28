@@ -14,7 +14,7 @@ flume.on("order.placed", "charge-card", chargeCard);
 flume.on("order.placed", "send-receipt", sendReceipt);
 
 await flume.start();
-await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
+await flume.emit("order.placed", new JsonRecord([["orderId", "ord_123"], ["cents", 4200]]));
 ```
 
 `charge-card` and `send-receipt` each get their own durable cursor. If `charge-card`
@@ -71,7 +71,7 @@ contract suite, and [`@joaofnds/flume-bench`](../flume-bench) compares them head
 ## Quick start
 
 ```ts
-import { Flume, JsonCodec, SystemClock, LoggingProbe } from "@joaofnds/flume";
+import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe } from "@joaofnds/flume";
 import { RedisStreamsBroker } from "@joaofnds/flume-redis";
 
 const broker = new RedisStreamsBroker({ redis: { url: "redis://localhost:6379" } });
@@ -92,7 +92,7 @@ flume.on("order.placed", "charge-card", {
 });
 
 await flume.start();
-await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
+await flume.emit("order.placed", new JsonRecord([["orderId", "ord_123"], ["cents", 4200]]));
 
 // on shutdown
 try {
@@ -110,16 +110,17 @@ consumer share construction code while connecting independently.
 fails or hangs does not keep the others running, although a stop that never settles keeps
 `flume.stop()` from settling too. If any fail, it rejects with a `WorkerStopFailedError`, an
 `AggregateError` whose `errors` hold one `ConsumerStopFailedError` per failure, in subscription
-order. Each names its `topic` and its `subscription`, the `{namespace}:{name}` the broker
-sees, and carries the broker's error as its
+order. Each names its `topic` and its local `subscription`, and carries the broker's error as its
 `cause`. Close the broker in a `finally`, as above, so a failed stop still closes the
 connection.
 
 ## Concepts
 
 **Event handler.** Anything with `handle(event): Promise<void>`. The handler is the
-durable unit. `event.payload` is your decoded value; `event.id`, `event.deliveryCount`,
-and `event.dispatchedAt` carry delivery metadata.
+durable unit. `event.payload` is your decoded value. `event.id` is an opaque key
+for the producer and its event ID. `event.deliveryCount` is the broker's attempt
+count. `event.dispatchedAt` is the producer's timestamp.
+Validate decoded payloads in the handler before using them as application data.
 
 ```ts
 import { Event, EventHandler } from "@joaofnds/flume";
@@ -136,10 +137,26 @@ with its own consumer group and cursor. A failing handler retries without blocki
 siblings on the same topic. Names are scoped by the `Flume` namespace, so the same
 handler name in two services never collides.
 
+**Publishing and retrying.** An ordinary `emit(topic, payload)` creates an event
+ID. If the producer may retry the same event after a failed publish response,
+store and reuse the ID under the same producer namespace.
+
+```ts
+await flume.emit("order.placed", new JsonRecord([["orderId", order.id]]), {
+  id: outboxEntry.id,
+});
+```
+
+Two producer namespaces may use the same ID independently. A producer is
+responsible for assigning distinct IDs to distinct events. A delivery or a
+replayed copy of the frame retains its logical ID. The broker may deliver it
+more than once.
+
 **Retry and dead-letter.** A `RetryPolicy` caps attempts (default 5). A handler that
 throws is nacked and redelivered; once `deliveryCount` exceeds `maxAttempts`, the
-message is written to a dead-letter stream (`{topic}:dead:{namespace}:{name}`) and
-acked. You get exactly `maxAttempts` handler invocations.
+message is written to the subscription's parking address and acked. Broadcast
+parking is scoped to the specific instance. The parked record contains the
+logical event ID and original live frame.
 
 ```ts
 import { RetryPolicy } from "@joaofnds/flume";
@@ -168,9 +185,23 @@ subscription is created; `"beginning"` replays the whole stream.
 
 Pluggable seams, all injected into `Flume`:
 
-- **`Codec`** — how payloads are serialized. `JsonCodec` ships in core. The wire format
-  is a binary envelope framing arbitrary bytes verbatim, so a msgpack/protobuf codec
-  round-trips non-UTF-8 payloads untouched.
+- **`Codec`** controls serialization. By default `JsonCodec` accepts JSON scalars,
+  arrays, and `JsonRecord` objects. It checks collection sizes before visiting
+  their entries, writes to a bounded byte sink, and rejects cycles, nesting
+  beyond 64 containers, and values that need user-defined serialization.
+  Handlers receive ordinary decoded JSON objects. Applications with independently
+  bounded plain objects can opt into `new JsonCodec({ allowPlainObjects: true })`.
+  In that mode the JavaScript engine can allocate memory to enumerate keys
+  before the byte bound takes effect. A trusted codec can implement
+  `encodeInto(value, destination)` for binary formats. `emitEncoded(topic, bytes)`
+  checks the size and copies bytes a caller already encoded. The receiving codec
+  must understand those bytes.
+- **`admission`** limits the core dispatcher's in-flight frame staging. Defaults
+  are 64 operations and 2 MiB. Each active dispatch reserves one slot and an
+  allowance for its payload capacity and frame overhead until publish settles.
+  At capacity, a publish rejects
+  with `PublishAdmissionError` before encoding. Encoded payloads are limited to
+  60 KiB, live frames to 64 KiB, and parking frames to 80 KiB.
 - **`Clock`** — `SystemClock` in production, `FakeClock` in tests. `dispatchedAt` is
   stamped from the clock, never global time.
 - **`Probe`** — observability hook called on dispatch / process / failure / ack
@@ -181,6 +212,9 @@ Pluggable seams, all injected into `Flume`:
 
 Broker-specific options (Redis connection, reclaim, broadcast, reaper, dead-letter
 redrive) are documented in [`@joaofnds/flume-redis`](../flume-redis).
+
+The v2 binary envelope and generation-scoped broker addresses are a clean
+cutover. Use a fresh generation for this wire format.
 
 ### Log levels
 

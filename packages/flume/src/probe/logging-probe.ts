@@ -58,6 +58,7 @@ export class LoggingProbe implements Probe {
 	): Record<string, unknown> {
 		return {
 			subscription: sub.name,
+			...(sub.namespace === undefined ? {} : { namespace: sub.namespace }),
 			topic: msg.topic.name,
 			id: msg.id,
 			deliveryCount: msg.deliveryCount,

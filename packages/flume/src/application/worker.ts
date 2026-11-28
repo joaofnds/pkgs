@@ -1,7 +1,10 @@
-import { DeadLetter } from "../domain/dead-letter";
+import { validateAddressPart } from "../domain/address-part";
+import { DeadLetter, ParkingSource } from "../domain/dead-letter";
+import { DeliveryMode } from "../domain/delivery-mode";
 import { Event } from "../domain/event";
+import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
+import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { Subscription } from "../domain/subscription";
-import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
 import { Codec } from "../ports/codec";
 import { Consumer, DeliveredMessage, RunningConsumer } from "../ports/consumer";
@@ -37,6 +40,12 @@ export class Worker {
 	register(sub: Subscription): void {
 		if (this.started) {
 			throw new WorkerAlreadyStartedError();
+		}
+		if (sub.topic.parking !== undefined) {
+			throw new InvalidFlumeConfigurationError(
+				"subscription.topic",
+				"a live topic",
+			);
 		}
 		if (this.subscriptions.has(sub.key())) {
 			throw new DuplicateSubscriptionError(sub.topic.name, sub.name);
@@ -82,12 +91,25 @@ export class Worker {
 		sub: Subscription,
 		msg: DeliveredMessage,
 	): Promise<void> {
+		try {
+			this.validateDelivery(sub, msg);
+		} catch (error) {
+			await this.fail(sub, msg, error);
+			return;
+		}
+
 		if (sub.retry.exhaustedBy(msg.deliveryCount)) {
-			const deadLetter = new DeadLetter({ originalId: msg.id, body: msg.body });
-			await this.publisher.publish(
-				this.deadLetterTopic(sub),
-				deadLetter.toBytes(),
-			);
+			const topic = sub.parkingTopic(msg.instanceId);
+			const deadLetter = new DeadLetter({
+				body: msg.body,
+				details: {
+					source: this.parkingSource(msg),
+					destination: topic.key(),
+					deliveryCount: msg.deliveryCount,
+					parkedAt: this.clock.now(),
+				},
+			});
+			await this.publisher.publish(topic, deadLetter.toBytes());
 			await this.ack(sub, msg);
 			this.probe.deadLettered(sub, msg);
 			return;
@@ -97,13 +119,52 @@ export class Worker {
 		try {
 			timing = await this.attempt(sub, msg);
 		} catch (error) {
-			await msg.nack();
-			this.probe.failed(sub, msg, error);
+			await this.fail(sub, msg, error);
 			return;
 		}
 
 		await this.ack(sub, msg);
 		this.probe.processed(sub, msg, timing);
+	}
+
+	private validateDelivery(sub: Subscription, msg: DeliveredMessage): void {
+		if (!sub.topic.equals(msg.topic)) {
+			throw new InvalidDeliveryError("topic", "the subscription topic");
+		}
+		if (!Number.isSafeInteger(msg.deliveryCount) || msg.deliveryCount < 1) {
+			throw new InvalidDeliveryError("count", "a positive safe integer");
+		}
+		if (
+			(sub.delivery === DeliveryMode.Broadcast) !==
+			(msg.instanceId !== undefined)
+		) {
+			throw new InvalidDeliveryError(
+				"instanceId",
+				"present exactly for broadcast deliveries",
+			);
+		}
+		if (msg.instanceId !== undefined)
+			validateAddressPart(msg.instanceId, "delivery.instanceId");
+	}
+
+	private parkingSource(msg: DeliveredMessage): ParkingSource {
+		try {
+			return {
+				cause: "attempts-exhausted",
+				eventId: Envelope.parse(msg.body).id.key(),
+			};
+		} catch {
+			return { cause: "invalid-envelope", brokerId: msg.id };
+		}
+	}
+
+	private async fail(
+		sub: Subscription,
+		msg: DeliveredMessage,
+		error: unknown,
+	): Promise<void> {
+		await msg.nack();
+		this.probe.failed(sub, msg, error);
 	}
 
 	private async attempt(
@@ -114,7 +175,7 @@ export class Worker {
 		const event = new Event({
 			topic: msg.topic,
 			payload: this.codec.decode(envelope.payload),
-			id: msg.id,
+			id: envelope.id.key(),
 			deliveryCount: msg.deliveryCount,
 			dispatchedAt: envelope.dispatchedAt,
 		});
@@ -136,9 +197,5 @@ export class Worker {
 			this.probe.ackFailed(sub, msg, error);
 			throw error;
 		}
-	}
-
-	private deadLetterTopic(sub: Subscription): Topic {
-		return new Topic(`${sub.topic.name}:dead:${sub.name}`);
 	}
 }

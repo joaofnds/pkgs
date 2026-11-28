@@ -50,10 +50,15 @@ class Deliveries {
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-const SPARSE_ORPHAN = "flume:cache:dead-inst";
-
-function registryGroups(prefix: string, count: number): string[] {
-	return Array.from({ length: count }, (_, i) => `flume:cache:${prefix}-${i}`);
+function registryGroups(
+	harness: BrokerHarness,
+	topic: string,
+	prefix: string,
+	count: number,
+): string[] {
+	return Array.from({ length: count }, (_, i) =>
+		harness.group(topic, "cache", { instanceId: `${prefix}-${i}` }),
+	);
 }
 
 describe("broadcast delivery + group reaper", () => {
@@ -88,10 +93,12 @@ describe("broadcast delivery + group reaper", () => {
 		});
 		expect(da.bodies()).toEqual(["invalidate"]);
 		expect(db.bodies()).toEqual(["invalidate"]);
-		expect((await a.groupNames(topic)).sort()).toEqual([
-			"flume:cache:inst-a",
-			"flume:cache:inst-b",
-		]);
+		expect((await a.groupNames(topic)).sort()).toEqual(
+			[
+				a.group(topic, "cache", { instanceId: "inst-a" }),
+				b.group(topic, "cache", { instanceId: "inst-b" }),
+			].sort(),
+		);
 	});
 
 	it("reaps a dead instance's orphaned broadcast group while keeping live ones", async () => {
@@ -105,7 +112,7 @@ describe("broadcast delivery + group reaper", () => {
 			new Deliveries().deliver,
 		);
 
-		const orphan = "flume:cache:dead-inst";
+		const orphan = live.group(topic, "cache", { instanceId: "dead-inst" });
 		await live.seedOrphanBroadcastGroup(topic, orphan);
 		expect(await live.groupNames(topic)).toContain(orphan);
 
@@ -115,7 +122,9 @@ describe("broadcast delivery + group reaper", () => {
 				message: "the orphan group with no heartbeat should be reaped",
 			},
 		);
-		expect(await live.groupNames(topic)).toContain("flume:cache:inst-a");
+		expect(await live.groupNames(topic)).toContain(
+			live.group(topic, "cache", { instanceId: "inst-a" }),
+		);
 		expect(await live.registryMembers(topic)).not.toContain(orphan);
 	});
 
@@ -131,8 +140,11 @@ describe("broadcast delivery + group reaper", () => {
 		);
 
 		await sleep(200);
-		expect(await live.groupNames(topic)).toContain("flume:cache:inst-a");
-		expect(await live.keyExists("flume:hb:flume:cache:inst-a")).toBe(true);
+		expect(await live.groupNames(topic)).toContain(
+			live.group(topic, "cache", { instanceId: "inst-a" }),
+		);
+		const group = live.group(topic, "cache", { instanceId: "inst-a" });
+		expect(await live.keyExists(live.addresses.heartbeatKey(group))).toBe(true);
 	});
 
 	it("destroys this instance's broadcast group on graceful stop", async () => {
@@ -145,32 +157,56 @@ describe("broadcast delivery + group reaper", () => {
 			broadcastSub(topic, "cache"),
 			new Deliveries().deliver,
 		);
-		expect(await harness.groupNames(topic)).toContain("flume:cache:inst-a");
+		const group = harness.group(topic, "cache", { instanceId: "inst-a" });
+		expect(await harness.groupNames(topic)).toContain(group);
 
 		await harness.broker.close();
 
-		expect(await harness.groupNames(topic)).not.toContain("flume:cache:inst-a");
-		expect(await harness.registryMembers(topic)).not.toContain(
-			"flume:cache:inst-a",
+		expect(await harness.groupNames(topic)).not.toContain(group);
+		expect(await harness.registryMembers(topic)).not.toContain(group);
+	});
+
+	it("keeps another topic's heartbeat when a matching broadcast name stops", async () => {
+		const first = uniqueTopic();
+		const sibling = uniqueTopic();
+		const instanceId = "same:instance";
+		await using harness = await BrokerHarness.start({ instanceId });
+		const running = await harness.broker.consume(
+			broadcastSub(first, "cache"),
+			new Deliveries().deliver,
 		);
+		await harness.broker.consume(
+			broadcastSub(sibling, "cache"),
+			new Deliveries().deliver,
+		);
+		const siblingGroup = harness.group(sibling, "cache", { instanceId });
+
+		await running.stop();
+
+		expect(
+			await harness.keyExists(harness.addresses.heartbeatKey(siblingGroup)),
+		).toBe(true);
 	});
 
 	it("reaps one registry page per stream per sweep", async () => {
 		const crowded = uniqueTopic();
 		const sparse = uniqueTopic();
-		const liveWall = registryGroups("live", 150);
-		const buried = registryGroups("buried", 300);
 		await using harness = await BrokerHarness.start({
 			reaper: { interval: 300, trim: false },
 		});
+		const liveWall = registryGroups(harness, crowded, "live", 150);
+		const buried = registryGroups(harness, crowded, "buried", 300);
+		const sparseOrphan = harness.group(sparse, "cache", {
+			instanceId: "dead-inst",
+		});
 		for (const group of liveWall) {
 			await harness.seedOrphanBroadcastGroup(crowded, group);
-			await harness.maint.set(`flume:hb:${group}`, "1");
+			await harness.maint.set(harness.addresses.heartbeatKey(group), "1");
 		}
 		for (const group of buried) {
 			await harness.seedOrphanBroadcastGroup(crowded, group);
 		}
-		await harness.seedOrphanBroadcastGroup(sparse, SPARSE_ORPHAN);
+		await harness.seedOrphanBroadcastGroup(sparse, sparseOrphan);
 
 		await harness.broker.consume(
 			broadcastSub(crowded, "cache"),
@@ -183,7 +219,7 @@ describe("broadcast delivery + group reaper", () => {
 
 		await waitFor(
 			async () =>
-				!(await harness.registryMembers(sparse)).includes(SPARSE_ORPHAN),
+				!(await harness.registryMembers(sparse)).includes(sparseOrphan),
 			{
 				message:
 					"the sparse stream's orphan should be reaped without waiting out the crowded registry",
@@ -220,11 +256,8 @@ describe("broadcast delivery + group reaper", () => {
 		});
 		const worker = new Deliveries();
 		await harness.broker.consume(sub(topic, "worker"), worker.deliver);
-		await harness.seedOrphanBroadcastGroup(
-			topic,
-			"flume:worker:dead-inst",
-			"0",
-		);
+		const orphan = harness.group(topic, "worker", { instanceId: "dead-inst" });
+		await harness.seedOrphanBroadcastGroup(topic, orphan);
 
 		const count = 5;
 		for (let i = 0; i < count; i++) {
@@ -238,8 +271,6 @@ describe("broadcast delivery + group reaper", () => {
 			message:
 				"stream should trim to the worker's low-water-mark once the orphan is reaped",
 		});
-		expect(await harness.groupNames(topic)).not.toContain(
-			"flume:worker:dead-inst",
-		);
+		expect(await harness.groupNames(topic)).not.toContain(orphan);
 	});
 });

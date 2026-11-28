@@ -14,7 +14,7 @@ import {
 	NatsBrokerOptions,
 	NatsStreamsBroker,
 } from "../../src/index";
-import { STREAM } from "../../src/subject";
+import { streamFor } from "../../src/nats-address";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 
 export const NATS_URL = "nats://localhost:4223";
@@ -30,14 +30,17 @@ export class NatsHarness implements AsyncDisposable {
 		private readonly connection: NatsConnection,
 		readonly jsm: JetStreamManager,
 		private readonly nats: NodeConnectionOptions,
-		private readonly brokerOptions: Pick<NatsBrokerOptions, "idleHeartbeat">,
+		private readonly brokerOptions: Pick<
+			NatsBrokerOptions,
+			"generation" | "idleHeartbeat"
+		>,
 	) {
 		this.js = jetstream(connection);
 	}
 
 	static async start(
 		account = "shared",
-		brokerOptions: Pick<NatsBrokerOptions, "idleHeartbeat"> = {},
+		brokerOptions: Pick<NatsBrokerOptions, "generation" | "idleHeartbeat"> = {},
 	): Promise<NatsHarness> {
 		const nats = { servers: NATS_URL, user: account, pass: "test" };
 		const connection = await connect(nats);
@@ -58,9 +61,18 @@ export class NatsHarness implements AsyncDisposable {
 	async startBroker(
 		nats: NodeConnectionOptions = {},
 		probe: BrokerProbe = this.probe,
+		options: Pick<
+			NatsBrokerOptions,
+			"ackWait" | "generation" | "instanceId"
+		> = {},
 	): Promise<NatsStreamsBroker> {
 		const broker = new NatsStreamsBroker(
-			{ ...this.brokerOptions, nats: { ...this.nats, ...nats }, ackWait: 2000 },
+			{
+				ackWait: 2000,
+				...this.brokerOptions,
+				...options,
+				nats: { ...this.nats, ...nats },
+			},
 			probe,
 		);
 		this.brokers.push(broker);
@@ -75,9 +87,13 @@ export class NatsHarness implements AsyncDisposable {
 		return proxy;
 	}
 
-	async observePull(durable: string): Promise<NatsSubscription> {
+	async observePull(
+		durable: string,
+		generation = this.brokerOptions.generation,
+	): Promise<NatsSubscription> {
+		const stream = streamFor(generation);
 		const requests = this.connection.subscribe(
-			`$JS.API.CONSUMER.MSG.NEXT.${STREAM}.${durable}`,
+			`$JS.API.CONSUMER.MSG.NEXT.${stream.name}.${durable}`,
 			{ max: 1 },
 		);
 		await this.connection.flush();

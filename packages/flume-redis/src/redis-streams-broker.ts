@@ -4,10 +4,12 @@ import {
 	DeadLetter,
 	DeliveredMessage,
 	DeliveryMode,
+	InvalidFlumeConfigurationError,
 	RunningConsumer,
 	StartFrom,
 	Subscription,
 	Topic,
+	validateTopicFrame,
 } from "@joaofnds/flume";
 import { Throughput } from "@joaofnds/throughput";
 import { BrokerAlreadyConnectedError } from "./broker-already-connected-error";
@@ -28,6 +30,7 @@ import {
 	ResolvedOptions,
 	resolveOptions,
 } from "./options";
+import { RedisAddresses } from "./redis-addresses";
 import { RedriveResult } from "./redrive-result";
 import { minStreamId } from "./stream-id";
 import { bodyOf, PAYLOAD_FIELD } from "./stream-message";
@@ -36,6 +39,9 @@ const REGISTRY_SCAN_COUNT = 100;
 
 export class RedisStreamsBroker implements Broker {
 	private readonly options: ResolvedOptions;
+	private readonly persistentBroadcastIdentity: boolean;
+	private readonly transientSpecs = new Map<string, string>();
+	private readonly addresses: RedisAddresses;
 	private readonly createThroughput: () => Throughput;
 	private readonly throughput: Throughput;
 	private readonly probe: BrokerProbe;
@@ -52,6 +58,8 @@ export class RedisStreamsBroker implements Broker {
 		throughput: () => Throughput = () => new Throughput(60, 1000),
 	) {
 		this.options = resolveOptions(options);
+		this.persistentBroadcastIdentity = options.instanceId !== undefined;
+		this.addresses = new RedisAddresses(this.options.generation);
 		this.createThroughput = throughput;
 		this.throughput = throughput();
 		this.probe = new GuardedBrokerProbe(probe);
@@ -102,9 +110,11 @@ export class RedisStreamsBroker implements Broker {
 	}
 
 	async publish(topic: Topic, body: Bytes): Promise<void> {
+		validateTopicFrame(topic, body);
+		const stream = this.addresses.stream(topic);
 		// No MAXLEN: trimming by count/age would drop entries a slow consumer hasn't read, breaking at-least-once.
 		try {
-			await this.requireWriteClient().xAdd(topic.name, "*", {
+			await this.requireWriteClient().xAdd(stream, "*", {
 				[PAYLOAD_FIELD]: Buffer.from(body),
 			});
 		} catch (error) {
@@ -116,9 +126,10 @@ export class RedisStreamsBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
-		const stream = sub.topic.name;
+		const stream = this.addresses.stream(sub.topic);
 		const broadcast = sub.delivery === DeliveryMode.Broadcast;
-		const group = this.groupFor(sub);
+		const group = this.addresses.group(sub, this.options.instanceId);
+		await this.claimSubscriptionSpec(group, sub);
 		await this.ensureGroup(stream, group, sub.startFrom);
 
 		if (broadcast) {
@@ -156,12 +167,53 @@ export class RedisStreamsBroker implements Broker {
 		};
 	}
 
-	async redriveDeadLetters(opts: {
-		topic: Topic;
-		name: string;
-	}): Promise<RedriveResult> {
-		const deadStream = `${opts.topic.name}:dead:${opts.name}`;
-		const redrivenKey = `flume:redriven:${deadStream}`;
+	private async claimSubscriptionSpec(
+		group: string,
+		sub: Subscription,
+	): Promise<void> {
+		const client = this.requireWriteClient();
+		const revision = JSON.stringify([
+			sub.startFrom,
+			sub.retry.maxAttempts,
+			this.options.reclaim.minIdleTime,
+		]);
+		const existing =
+			sub.delivery === DeliveryMode.Broadcast &&
+			!this.persistentBroadcastIdentity
+				? this.registerTransientSpec(group, revision)
+				: await this.registerDurableSpec(client, group, revision);
+		if (existing !== revision) {
+			throw new InvalidFlumeConfigurationError(
+				"redis.subscription",
+				"compatible with the registered start, retry, and reclaim settings",
+			);
+		}
+	}
+
+	private registerTransientSpec(group: string, revision: string): string {
+		const existing = this.transientSpecs.get(group);
+		if (existing !== undefined) return existing;
+		this.transientSpecs.set(group, revision);
+		return revision;
+	}
+
+	private async registerDurableSpec(
+		client: WriteClient,
+		group: string,
+		revision: string,
+	): Promise<string | null> {
+		const key = this.addresses.specificationKey(group);
+		const claimed = await client.set(key, revision, { condition: "NX" });
+		return claimed === null ? client.get(key) : revision;
+	}
+
+	async redriveDeadLetters(parking: Topic): Promise<RedriveResult> {
+		if (parking.parking === undefined) {
+			throw new InvalidFlumeConfigurationError("parking", "a parking topic");
+		}
+		const deadStream = this.addresses.stream(parking);
+		const redrivenKey = this.addresses.redriveKey(parking);
+		const live = new Topic(parking.name);
 		const writeClient = this.requireWriteClient();
 		const readClient = createReadClient(this.options.redis);
 		await readClient.connect();
@@ -172,16 +224,18 @@ export class RedisStreamsBroker implements Broker {
 			const entries = await readClient.xRange(deadStream, "-", "+");
 			for (const entry of entries ?? []) {
 				const deadLetter = DeadLetter.parse(bodyOf(entry.message));
-				const seen = await writeClient.sIsMember(
-					redrivenKey,
-					deadLetter.originalId,
-				);
+				const id = deadLetter.originalId;
+				if (id === undefined) {
+					skipped += 1;
+					continue;
+				}
+				const seen = await writeClient.sIsMember(redrivenKey, id);
 				if (seen) {
 					skipped += 1;
 					continue;
 				}
-				await this.publish(opts.topic, deadLetter.body);
-				await writeClient.sAdd(redrivenKey, deadLetter.originalId);
+				await this.publish(live, deadLetter.body);
+				await writeClient.sAdd(redrivenKey, id);
 				redriven += 1;
 			}
 		} catch (error) {
@@ -234,13 +288,6 @@ export class RedisStreamsBroker implements Broker {
 		};
 	}
 
-	private groupFor(sub: Subscription): string {
-		const base = `flume:${sub.name}`;
-		return sub.delivery === DeliveryMode.Broadcast
-			? `${base}:${this.options.instanceId}`
-			: base;
-	}
-
 	private async ensureGroup(
 		stream: string,
 		group: string,
@@ -266,7 +313,7 @@ export class RedisStreamsBroker implements Broker {
 		for (const consumer of this.consumers) {
 			if (!consumer.broadcast) continue;
 			refreshes.push(
-				writeClient.set(this.heartbeatKey(consumer.group), "1", {
+				writeClient.set(this.addresses.heartbeatKey(consumer.group), "1", {
 					expiration: {
 						type: "PX",
 						value: this.options.broadcast.heartbeatTtl,
@@ -284,10 +331,10 @@ export class RedisStreamsBroker implements Broker {
 		const writeClient = this.requireWriteClient();
 		// Heartbeat key written BEFORE registry SADD: a reaper racing between the two writes
 		// would destroy a brand-new group if the key were absent when it checks the registry.
-		await writeClient.set(this.heartbeatKey(group), "1", {
+		await writeClient.set(this.addresses.heartbeatKey(group), "1", {
 			expiration: { type: "PX", value: this.options.broadcast.heartbeatTtl },
 		});
-		await writeClient.sAdd(this.registryKey(stream), group);
+		await writeClient.sAdd(this.addresses.registryKey(stream), group);
 	}
 
 	private async reap(): Promise<void> {
@@ -322,9 +369,13 @@ export class RedisStreamsBroker implements Broker {
 		stream: string,
 	): Promise<string[]> {
 		const cursor = this.registryCursors.get(stream) ?? "0";
-		const page = await writeClient.sScan(this.registryKey(stream), cursor, {
-			COUNT: REGISTRY_SCAN_COUNT,
-		});
+		const page = await writeClient.sScan(
+			this.addresses.registryKey(stream),
+			cursor,
+			{
+				COUNT: REGISTRY_SCAN_COUNT,
+			},
+		);
 
 		if (page.cursor === "0") this.registryCursors.delete(stream);
 		else this.registryCursors.set(stream, page.cursor);
@@ -345,10 +396,12 @@ export class RedisStreamsBroker implements Broker {
 	): Promise<Set<string>> {
 		const dead = new Set<string>();
 		for (const group of members) {
-			const alive = await writeClient.exists(this.heartbeatKey(group));
+			const alive = await writeClient.exists(
+				this.addresses.heartbeatKey(group),
+			);
 			if (alive > 0) continue;
 			await writeClient.xGroupDestroy(stream, group);
-			await writeClient.sRem(this.registryKey(stream), group);
+			await writeClient.sRem(this.addresses.registryKey(stream), group);
 			dead.add(group);
 		}
 		return dead;
@@ -407,16 +460,8 @@ export class RedisStreamsBroker implements Broker {
 	): Promise<void> {
 		const writeClient = this.requireWriteClient();
 		await writeClient.xGroupDestroy(stream, group);
-		await writeClient.sRem(this.registryKey(stream), group);
-		await writeClient.del(this.heartbeatKey(group));
-	}
-
-	private registryKey(stream: string): string {
-		return `flume:bcast:${stream}`;
-	}
-
-	private heartbeatKey(group: string): string {
-		return `flume:hb:${group}`;
+		await writeClient.sRem(this.addresses.registryKey(stream), group);
+		await writeClient.del(this.addresses.heartbeatKey(group));
 	}
 
 	private requireWriteClient(): WriteClient {

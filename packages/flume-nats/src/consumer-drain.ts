@@ -1,9 +1,9 @@
-import { DeliveredMessage, Topic } from "@joaofnds/flume";
+import { DeliveredMessage } from "@joaofnds/flume";
 import { JsMsg } from "@nats-io/jetstream";
 import { BrokerProbe } from "./broker-probe";
 import { ConsumerEndedError } from "./consumer-ended-error";
+import { ConsumerAddress } from "./nats-address";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
-import { subjectFor } from "./subject";
 
 export interface ConnectionClosure {
 	isClosed(): boolean;
@@ -20,8 +20,7 @@ export class ConsumerDrain {
 
 	async drain(
 		source: AsyncIterable<JsMsg>,
-		topic: Topic,
-		durable: string,
+		address: Omit<ConsumerAddress, "stream">,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<void> {
 		let reported = false;
@@ -30,8 +29,8 @@ export class ConsumerDrain {
 
 			reported = true;
 			this.probe.consumerStopped({
-				subject: subjectFor(topic.name),
-				durable,
+				subject: address.subject,
+				durable: address.durable,
 				error,
 			});
 		};
@@ -45,7 +44,7 @@ export class ConsumerDrain {
 
 		try {
 			for await (const msg of source) {
-				const task = this.handle(msg, topic, deliver);
+				const task = this.handle(msg, address, deliver);
 				inFlight.add(task);
 				task.finally(() => inFlight.delete(task));
 				if (inFlight.size >= this.concurrency) {
@@ -66,11 +65,11 @@ export class ConsumerDrain {
 
 	private async handle(
 		msg: JsMsg,
-		topic: Topic,
+		{ topic, instanceId }: Omit<ConsumerAddress, "stream">,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<void> {
 		try {
-			await deliver(new NatsDeliveredMessage(msg, topic));
+			await deliver(new NatsDeliveredMessage(msg, topic, instanceId));
 		} catch (error) {
 			this.probe.deliveryFailed(error);
 		}

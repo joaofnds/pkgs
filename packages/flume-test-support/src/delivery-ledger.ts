@@ -8,6 +8,7 @@ import {
 	Envelope,
 	EventHandler,
 	Flume,
+	JsonRecord,
 	Probe,
 	SubscribeOptions,
 	Subscription,
@@ -34,6 +35,7 @@ export type LedgerPublishOutcome =
 
 export interface LedgerEmitOptions {
 	readonly allowRedelivery?: boolean;
+	readonly payload?: unknown;
 	readonly classifyFailure?: (
 		error: unknown,
 	) => "refused" | "rejected" | "unknown";
@@ -186,7 +188,8 @@ export class DeliveryLedger {
 		const { handler = NOOP_HANDLER, ...subscription } = options;
 		const destination = destinationFor({
 			topic,
-			subscription: `${flume.namespace}:${name}`,
+			namespace: flume.namespace,
+			subscription: name,
 			delivery: subscription.delivery,
 			instance,
 		});
@@ -245,7 +248,14 @@ export class DeliveryLedger {
 		this.emissions.set(id, emission);
 
 		try {
-			await flume.emit(topic, { ledgerTopic: topic, ledgerKey: key });
+			await flume.emit(
+				topic,
+				options.payload ??
+					new JsonRecord([
+						["ledgerTopic", topic],
+						["ledgerKey", key],
+					]),
+			);
 			emission.outcome = "confirmed";
 		} catch (error) {
 			emission.outcome = "unknown";
@@ -285,6 +295,7 @@ export class DeliveryLedger {
 	): void {
 		const destination = destinationFor({
 			topic: sub.topic.name,
+			namespace: sub.namespace,
 			subscription: sub.name,
 			delivery: sub.delivery,
 			instance,
@@ -294,12 +305,20 @@ export class DeliveryLedger {
 			const { ledgerKey, ledgerTopic } = readPayload(codec, message);
 			if (
 				ledgerTopic !== destination.topic ||
-				message.topic.name !== destination.topic
+				!message.topic.equals(sub.topic)
 			) {
 				this.fail(
 					destination,
 					ledgerKey,
 					`misrouted from ${ledgerTopic} via ${message.topic.name}`,
+				);
+				return;
+			}
+			if (message.instanceId !== destination.instanceId) {
+				this.fail(
+					destination,
+					ledgerKey,
+					"delivery instance does not match its destination",
 				);
 				return;
 			}
@@ -400,20 +419,23 @@ export class DeliveryLedger {
 
 function destinationFor({
 	topic,
+	namespace,
 	subscription,
 	delivery,
 	instance,
 }: {
 	readonly topic: string;
+	readonly namespace?: string;
 	readonly subscription: string;
 	readonly delivery: DeliveryMode | undefined;
 	readonly instance: string | undefined;
 }): LedgerDestination {
-	if (delivery !== DeliveryMode.Broadcast) return { topic, subscription };
+	if (delivery !== DeliveryMode.Broadcast)
+		return { topic, namespace, subscription };
 	if (!instance)
 		throw new Error("broadcast evidence requires an explicit instanceId");
 
-	return { topic, subscription, instanceId: instance };
+	return { topic, namespace, subscription, instanceId: instance };
 }
 
 function evidenceProblem(

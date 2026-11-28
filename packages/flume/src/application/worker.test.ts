@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { DeadLetter } from "../domain/dead-letter";
 import {
 	type Bytes,
-	type Codec,
 	type Consumer,
 	type DeliveredMessage,
 	DeliveryMode,
@@ -10,7 +9,11 @@ import {
 	DuplicateSubscriptionError,
 	Envelope,
 	type EventHandler,
+	EventId,
+	InvalidDeliveryError,
 	JsonCodec,
+	MAX_PARKING_FRAME_BYTES,
+	MAX_PAYLOAD_BYTES,
 	type Probe,
 	RetryPolicy,
 	type RunningConsumer,
@@ -25,10 +28,11 @@ import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { ThrowingProbe } from "../test-support/throwing-probe";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
+import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 import { FakeProbe } from "../testing/fake-probe";
 import { RecordingHandler } from "../testing/recording-handler";
 
-const DEAD_LETTER = "user.created:dead:send-email";
+const eventId = new EventId({ producer: "fixture", value: "event" });
 
 describe(Worker, () => {
 	const topic = new Topic("user.created");
@@ -40,7 +44,7 @@ describe(Worker, () => {
 
 	beforeEach(() => {
 		broker = new FakeBroker();
-		codec = new JsonCodec();
+		codec = new JsonCodec({ allowPlainObjects: true });
 		clock = new FakeClock();
 		probe = new FakeProbe();
 		handler = new RecordingHandler();
@@ -69,10 +73,11 @@ describe(Worker, () => {
 		});
 	}
 
-	function envelopeBytes(payload: unknown, withCodec: Codec = codec): Bytes {
+	function envelopeBytes(payload: unknown): Bytes {
 		return new Envelope({
+			id: eventId,
 			dispatchedAt: new Date(0),
-			payload: withCodec.encode(payload),
+			payload: codec.encode(payload),
 		}).toBytes();
 	}
 
@@ -99,7 +104,9 @@ describe(Worker, () => {
 		const w = worker();
 		w.register(sub);
 		await w.start();
-		const dispatcher = new Dispatcher(broker, codec, new FakeClock(), probe);
+		const dispatcher = new Dispatcher(broker, codec, new FakeClock(), probe, {
+			producer: "fixture",
+		});
 
 		await dispatcher.dispatch(topic, { foo: "bar" });
 		await dispatcher.dispatch(topic, { bar: "baz" });
@@ -108,9 +115,132 @@ describe(Worker, () => {
 		expect(broker.published).toHaveLength(2);
 
 		await broker.deliverFresh(sub, { id: "1", body: broker.published[0].body });
-		await broker.deliverFresh(sub, { id: "2", body: broker.published[1].body });
+		await broker.deliverFresh(sub, { id: "1", body: broker.published[1].body });
 
 		expect(handler.payloads()).toEqual([{ foo: "bar" }, { bar: "baz" }]);
+		expect(handler.events[0].id).not.toBe(handler.events[1].id);
+	});
+
+	it.each([
+		0,
+		Number.MAX_SAFE_INTEGER + 1,
+		Number.NaN,
+		Number.POSITIVE_INFINITY,
+		2.5,
+	])("rejects an invalid count of %s", async (count) => {
+		const sub = subscription();
+		let receive: (msg: DeliveredMessage) => Promise<void> = async () => {
+			throw new Error("delivery callback not registered");
+		};
+		const consumer: Consumer = {
+			async consume(_subscription, deliver) {
+				receive = deliver;
+				return { async stop() {} };
+			},
+		};
+		const w = worker(probe, consumer);
+		w.register(sub);
+		await w.start();
+
+		const delivery = new FakeDeliveredMessage(
+			topic,
+			"7",
+			envelopeBytes({}),
+			count,
+		);
+		await receive(delivery);
+
+		expect(delivery.nacked).toBe(true);
+		expect(delivery.acked).toBe(false);
+		expect(handler.events).toHaveLength(0);
+		expect(broker.published).toHaveLength(0);
+		expect(probe.failedCalls[0].error).toBeInstanceOf(InvalidDeliveryError);
+	});
+
+	it("fits the largest encoded payload and largest scoped identity in broadcast parking", async () => {
+		const sub = new Subscription({
+			topic,
+			name: "send-email",
+			handler,
+			retry: new RetryPolicy({ maxAttempts: 1 }),
+			delivery: DeliveryMode.Broadcast,
+		});
+		const w = worker();
+		w.register(sub);
+		await w.start();
+		const id = new EventId({
+			producer: "\u0000".repeat(256),
+			value: "\u0001".repeat(256),
+		});
+		const body = new Envelope({
+			id,
+			dispatchedAt: clock.now(),
+			payload: new Uint8Array(MAX_PAYLOAD_BYTES).fill(0xff),
+		}).toBytes();
+		const delivery = await broker.redeliver(sub, {
+			id: "position",
+			body,
+			count: 2,
+		});
+
+		const [parked] = broker.publishedTo(sub.parkingTopic("fake-instance"));
+		expect(parked.body.byteLength).toBeLessThanOrEqual(MAX_PARKING_FRAME_BYTES);
+		const original = DeadLetter.parse(parked.body);
+		expect(original.originalId).toBe(id.key());
+		expect(original.body).toEqual(body);
+		expect(original.details).toEqual({
+			source: { cause: "attempts-exhausted", eventId: id.key() },
+			destination: sub.parkingTopic("fake-instance").key(),
+			deliveryCount: 2,
+			parkedAt: clock.now(),
+		});
+		expect(delivery.acked).toBe(true);
+	});
+
+	it("parks an exhausted malformed frame with broker provenance and no logical ID", async () => {
+		const sub = subscription({ maxAttempts: 1 });
+		const w = worker();
+		w.register(sub);
+		await w.start();
+		const body = Uint8Array.of(2);
+
+		const first = await broker.deliverFresh(sub, { id: "7", body });
+		const exhausted = await broker.redeliver(sub, { id: "7", body, count: 2 });
+
+		expect(first.nacked).toBe(true);
+		expect(exhausted.acked).toBe(true);
+		expect(handler.events).toHaveLength(0);
+		const [record] = broker.publishedTo(sub.parkingTopic());
+		const parked = DeadLetter.parse(record.body);
+		expect(parked.originalId).toBeUndefined();
+		expect(parked.details.source).toEqual({
+			cause: "invalid-envelope",
+			brokerId: "7",
+		});
+		expect(parked.body).toEqual(body);
+	});
+
+	it("rejects a broadcast delivery with an empty instance identity", async () => {
+		const receiver = new FakeBroker("");
+		const sub = new Subscription({
+			topic,
+			name: "send-email",
+			handler,
+			retry: new RetryPolicy({ maxAttempts: 1 }),
+			delivery: DeliveryMode.Broadcast,
+		});
+		const w = worker(probe, receiver);
+		w.register(sub);
+		await w.start();
+
+		const msg = await receiver.deliverFresh(sub, {
+			id: "1",
+			body: envelopeBytes({}),
+		});
+
+		expect(msg.nacked).toBe(true);
+		expect(msg.acked).toBe(false);
+		expect(handler.events).toHaveLength(0);
 	});
 
 	it("acks and reports a processed message on a fresh delivery", async () => {
@@ -142,6 +272,7 @@ describe(Worker, () => {
 		w.register(sub);
 		await w.start();
 		const body = new Envelope({
+			id: eventId,
 			dispatchedAt: new Date(1000),
 			payload: codec.encode({ x: 1 }),
 		}).toBytes();
@@ -154,13 +285,14 @@ describe(Worker, () => {
 		});
 	});
 
-	it("builds the event from broker id/count and envelope dispatchedAt", async () => {
+	it("builds the event from the envelope and the broker delivery count", async () => {
 		const sub = subscription();
 		const w = worker();
 		w.register(sub);
 		await w.start();
 		const dispatchedAt = new Date("2026-06-18T00:00:00.000Z");
 		const body = new Envelope({
+			id: eventId,
 			dispatchedAt,
 			payload: codec.encode({ a: 1 }),
 		}).toBytes();
@@ -168,7 +300,7 @@ describe(Worker, () => {
 		await broker.deliverFresh(sub, { id: "42-0", body });
 
 		const event = handler.events[0];
-		expect(event.id).toBe("42-0");
+		expect(event.id).toBe(eventId.key());
 		expect(event.deliveryCount).toBe(1);
 		expect(event.dispatchedAt).toEqual(dispatchedAt);
 		expect(event.topic.name).toBe("user.created");
@@ -207,7 +339,7 @@ describe(Worker, () => {
 
 			expect(handler.events).toHaveLength(1);
 			expect(msg.acked).toBe(true);
-			expect(broker.publishedTo(DEAD_LETTER)).toHaveLength(0);
+			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(0);
 		});
 
 		it("dead-letters on the first redelivery when maxAttempts is 1", async () => {
@@ -224,10 +356,10 @@ describe(Worker, () => {
 			expect(handler.events).toHaveLength(1);
 			expect(dead.acked).toBe(true);
 			expect(dead.nacked).toBe(false);
-			const dlq = broker.publishedTo(DEAD_LETTER);
+			const dlq = broker.publishedTo(sub.parkingTopic());
 			expect(dlq).toHaveLength(1);
 			const parked = DeadLetter.parse(dlq[0].body);
-			expect(parked.originalId).toBe("1");
+			expect(parked.originalId).toBe(eventId.key());
 			expect(parked.body).toEqual(body);
 			expect(probe.deadLetteredCalls).toHaveLength(1);
 		});
@@ -246,7 +378,7 @@ describe(Worker, () => {
 
 			expect(handler.events).toHaveLength(2);
 			expect(dead.acked).toBe(true);
-			expect(broker.publishedTo(DEAD_LETTER)).toHaveLength(1);
+			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
 		});
 
 		it("re-attempts on redelivery and acks when the handler recovers", async () => {
@@ -265,7 +397,7 @@ describe(Worker, () => {
 
 			expect(second.acked).toBe(true);
 			expect(handler.events).toHaveLength(2);
-			expect(broker.publishedTo(DEAD_LETTER)).toHaveLength(0);
+			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(0);
 		});
 	});
 
@@ -326,7 +458,7 @@ describe(Worker, () => {
 				broker.redeliver(sub, { id: "1", body, count: 2 }),
 			).rejects.toThrow(ackError);
 
-			expect(broker.publishedTo(DEAD_LETTER)).toHaveLength(1);
+			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
 			expect(probe.ackFailedCalls).toHaveLength(1);
 			expect(probe.deadLetteredCalls).toHaveLength(0);
 		});
@@ -387,7 +519,7 @@ describe(Worker, () => {
 			const dead = await broker.redeliver(sub, { id: "1", body, count: 2 });
 
 			expect(dead.acked).toBe(true);
-			expect(broker.publishedTo(DEAD_LETTER)).toHaveLength(1);
+			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
 		});
 	});
 
@@ -491,6 +623,7 @@ describe(Worker, () => {
 		w.register(sub);
 		await w.start();
 		const body = new Envelope({
+			id: eventId,
 			dispatchedAt: new Date(0),
 			payload: rawCodec.encode(raw),
 		}).toBytes();

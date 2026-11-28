@@ -7,7 +7,7 @@ import {
 } from "@joaofnds/flume";
 import { uniqueTopic } from "@joaofnds/flume-tck";
 import { NatsStreamsBroker } from "../src/index";
-import { durableFor } from "../src/subject";
+import { competingAddress } from "../src/test-support/addresses";
 import { NatsHarness } from "./support/nats-harness";
 
 describe(NatsStreamsBroker, () => {
@@ -38,7 +38,7 @@ describe(NatsStreamsBroker, () => {
 				retry: new RetryPolicy({ maxAttempts: 3 }),
 				delivery: DeliveryMode.Competing,
 			});
-			const requests = await harness.observePull(durableFor(sub, ""));
+			const requests = await harness.observePull(competingAddress(sub).durable);
 
 			await broker.consume(sub, async (message) => message.ack());
 

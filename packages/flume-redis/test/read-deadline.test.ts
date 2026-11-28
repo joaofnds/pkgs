@@ -43,7 +43,9 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 describe.concurrent("read deadline", () => {
 	async function publish(harness: BrokerHarness, topic: string): Promise<void> {
-		await harness.maint.xAdd(topic, "*", { payload: Buffer.from(encode("m")) });
+		await harness.maint.xAdd(harness.stream(topic), "*", {
+			payload: Buffer.from(encode("m")),
+		});
 	}
 
 	it(

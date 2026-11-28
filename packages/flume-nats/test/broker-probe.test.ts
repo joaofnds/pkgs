@@ -12,7 +12,7 @@ import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/nats-core";
 import { connect } from "@nats-io/transport-node";
 import { BrokerProbe, NatsStreamsBroker } from "../src/index";
-import { durableFor, STREAM } from "../src/subject";
+import { competingAddress, LIVE_STREAM } from "../src/test-support/addresses";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 
@@ -83,14 +83,15 @@ describe("BrokerProbe wiring", () => {
 		const broker = await start();
 		const sub = subscription(uniqueTopic(), "h");
 		// the instanceId is unused for a competing subscription
-		const durable = durableFor(sub, "");
+		const durable = competingAddress(sub).durable;
 		await broker.consume(sub, async () => {});
 		// a delete that beats the first pull surfaces only as heartbeats_missed, about 30 s later
 		await waitFor(
-			async () => (await jsm.consumers.info(STREAM, durable)).num_waiting > 0,
+			async () =>
+				(await jsm.consumers.info(LIVE_STREAM.name, durable)).num_waiting > 0,
 		);
 
-		await jsm.consumers.delete(STREAM, durable);
+		await jsm.consumers.delete(LIVE_STREAM.name, durable);
 
 		await waitFor(() => probe.consumerStalledCalls.length > 0, {
 			message: "a durable deleted server-side should surface via the probe",

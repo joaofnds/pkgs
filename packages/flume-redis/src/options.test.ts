@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { InvalidFlumeConfigurationError } from "@joaofnds/flume";
 import {
 	InvalidIdleTimeError,
 	InvalidRateError,
@@ -19,6 +20,7 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 const INTERVAL_OPTIONS = [
 	{
 		option: "reclaim.interval",
+		maximum: Number.MAX_SAFE_INTEGER,
 		withInterval: (interval: number): RedisStreamsBrokerOptions => ({
 			redis,
 			reclaim: { interval },
@@ -26,6 +28,7 @@ const INTERVAL_OPTIONS = [
 	},
 	{
 		option: "reaper.interval",
+		maximum: MAX_TIMER_MS,
 		withInterval: (interval: number): RedisStreamsBrokerOptions => ({
 			redis,
 			reaper: { interval },
@@ -33,6 +36,7 @@ const INTERVAL_OPTIONS = [
 	},
 	{
 		option: "broadcast.heartbeatInterval",
+		maximum: MAX_TIMER_MS,
 		withInterval: (heartbeatInterval: number): RedisStreamsBrokerOptions => ({
 			redis,
 			broadcast: { heartbeatInterval },
@@ -40,27 +44,48 @@ const INTERVAL_OPTIONS = [
 	},
 ];
 
-const REJECTED_INTERVALS = [0, -1, 1.5];
-const REJECTED_COUNTS = [0, -1, 1.5];
-const REJECTED_TIMEOUTS = [0, -1, 1.5];
+const REJECTED_COUNTS = [0, -1, 1.5, 513];
+const REJECTED_TIMEOUTS = [0, -1, 1.5, MAX_TIMER_MS - 4999];
 const REJECTED_IDLE_TIMES = [-1, 1.5];
 const REJECTED_RATES = [-1, Number.NaN, Number.POSITIVE_INFINITY];
 const ACCEPTED_RATES = [0, 1.5];
 
-const intervalCases = INTERVAL_OPTIONS.flatMap(({ option, withInterval }) =>
-	REJECTED_INTERVALS.map((value) => ({ option, withInterval, value })),
+const intervalCases = INTERVAL_OPTIONS.flatMap(
+	({ option, maximum, withInterval }) =>
+		[0, -1, 1.5, maximum + 1].map((value) => ({
+			option,
+			maximum,
+			withInterval,
+			value,
+		})),
 );
 
 describe("resolveOptions", () => {
-	it("defaults consumerName and instanceId to the same host:pid identity", () => {
+	it.each(["", "\ud800", "é".repeat(65)])(
+		"rejects generation %j before connecting",
+		(generation) => {
+			const thrown = thrownBy(() => resolveOptions({ redis, generation }));
+
+			expect(thrown).toBeInstanceOf(InvalidFlumeConfigurationError);
+			expect(thrown).toMatchObject({ field: "generation" });
+		},
+	);
+
+	it("gives each broker a distinct default identity within one process", () => {
 		const resolved = resolveOptions({ redis });
 
 		expect(resolved.consumerName).toBe(resolved.instanceId);
-		expect(resolved.instanceId).toContain(String(process.pid));
+		expect(resolved.instanceId).not.toBe(
+			resolveOptions({ redis: {} }).instanceId,
+		);
 	});
 
 	it("accepts the default intervals", () => {
 		expect(() => resolveOptions({ redis })).not.toThrow();
+	});
+
+	it("accepts the largest read batch in the benchmark matrix", () => {
+		expect(resolveOptions({ redis, readCount: 500 }).readCount).toBe(500);
 	});
 
 	it("rejects a broadcast TTL that is not above the heartbeat interval", () => {
@@ -81,13 +106,25 @@ describe("resolveOptions", () => {
 		).not.toThrow();
 	});
 
+	it.each([1000.5, Number.NaN, Number.POSITIVE_INFINITY])(
+		"rejects a broadcast TTL that Redis cannot accept (%s)",
+		(heartbeatTtl) => {
+			expect(() =>
+				resolveOptions({
+					redis,
+					broadcast: { heartbeatInterval: 1000, heartbeatTtl },
+				}),
+			).toThrow(InvalidBroadcastOptionsError);
+		},
+	);
+
 	it.each(intervalCases)(
 		"rejects $option of $value",
-		({ option, withInterval, value }) => {
+		({ option, maximum, withInterval, value }) => {
 			const thrown = thrownBy(() => resolveOptions(withInterval(value)));
 
 			expect(thrown).toBeInstanceOf(InvalidIntervalError);
-			expect(thrown).toMatchObject({ option, value });
+			expect(thrown).toMatchObject({ option, value, maximum });
 		},
 	);
 
@@ -109,6 +146,15 @@ describe("resolveOptions", () => {
 
 	it("accepts the smallest readTimeout that still blocks", () => {
 		expect(() => resolveOptions({ redis, readTimeout: 1 })).not.toThrow();
+	});
+
+	it("accepts a read timeout whose deadline reaches the timer limit", () => {
+		const resolved = resolveOptions({
+			redis,
+			readTimeout: MAX_TIMER_MS - 5000,
+		});
+
+		expect(resolved.readDeadline).toBe(MAX_TIMER_MS);
 	});
 
 	it.each(REJECTED_IDLE_TIMES)("rejects reclaim.minIdleTime of %s", (value) => {

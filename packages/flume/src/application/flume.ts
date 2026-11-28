@@ -1,13 +1,14 @@
+import { validateAddressPart } from "../domain/address-part";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { EventHandler } from "../domain/event-handler";
 import { RetryPolicy } from "../domain/retry-policy";
 import { StartFrom, Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
-import { Codec } from "../ports/codec";
+import { Bytes, Codec } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { Probe } from "../ports/probe";
-import { Dispatcher } from "./dispatcher";
+import { Dispatcher, PublishAdmission, PublishOptions } from "./dispatcher";
 import { Worker } from "./worker";
 
 const DEFAULT_MAX_ATTEMPTS = 5;
@@ -29,13 +30,16 @@ export class Flume {
 		codec: Codec;
 		clock: Clock;
 		probe: Probe;
+		admission?: PublishAdmission;
 	}) {
+		validateAddressPart(props.namespace, "namespace");
 		this.namespace = props.namespace;
 		this.dispatcher = new Dispatcher(
 			props.broker,
 			props.codec,
 			props.clock,
 			props.probe,
+			{ producer: props.namespace, admission: props.admission },
 		);
 		this.worker = new Worker(
 			props.broker,
@@ -46,8 +50,20 @@ export class Flume {
 		);
 	}
 
-	emit(topic: string, payload: unknown): Promise<void> {
-		return this.dispatcher.dispatch(new Topic(topic), payload);
+	async emit(
+		topic: string,
+		payload: unknown,
+		options?: PublishOptions,
+	): Promise<void> {
+		return this.dispatcher.dispatch(new Topic(topic), payload, options);
+	}
+
+	async emitEncoded(
+		topic: string,
+		payload: Bytes,
+		options?: PublishOptions,
+	): Promise<void> {
+		return this.dispatcher.dispatchEncoded(new Topic(topic), payload, options);
 	}
 
 	on(
@@ -59,7 +75,8 @@ export class Flume {
 		this.worker.register(
 			new Subscription({
 				topic: new Topic(topic),
-				name: `${this.namespace}:${name}`,
+				namespace: this.namespace,
+				name,
 				handler,
 				retry:
 					options.retry ??

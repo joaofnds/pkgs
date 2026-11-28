@@ -9,9 +9,10 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
+import { FaultProxy } from "@joaofnds/flume-test-support";
 import { Throughput } from "@joaofnds/throughput";
 import { BrokerSaturation } from "../src/index";
-import { BrokerHarness } from "./support/harness";
+import { BrokerHarness, REDIS_URL } from "./support/harness";
 
 const NOOP_HANDLER: EventHandler = { async handle() {} };
 
@@ -70,12 +71,12 @@ describe("saturation gauges", () => {
 
 		const snapshot = snapshotFor(
 			await harness.broker.sampleSaturation(),
-			topic,
-			"flume:h",
+			harness.stream(topic),
+			harness.group(topic, "h"),
 		);
 		expect(snapshot).toEqual({
-			stream: topic,
-			group: "flume:h",
+			stream: harness.stream(topic),
+			group: harness.group(topic, "h"),
 			streamDepth: 4,
 			pendingCount: 0,
 			consumerLag: 0,
@@ -97,52 +98,54 @@ describe("saturation gauges", () => {
 
 		const snapshot = snapshotFor(
 			await harness.broker.sampleSaturation(),
-			topic,
-			"flume:h",
+			harness.stream(topic),
+			harness.group(topic, "h"),
 		);
 		expect(snapshot?.streamDepth).toBe(3);
 		expect(snapshot?.pendingCount).toBe(3);
 	});
 
-	it("counts a heartbeat sweep skipped when the interval is shorter than a round trip", async () => {
-		await using harness = await BrokerHarness.start({
-			broadcast: { heartbeatInterval: 1, heartbeatTtl: 30_000 },
-		});
-		const topic = uniqueTopic();
-		await harness.broker.consume(
-			subscription(topic, "cache", DeliveryMode.Broadcast),
-			new Deliveries().deliver,
-		);
+	it.each([
+		[
+			"heartbeat",
+			"SET",
+			"heartbeatSweepsSkipped",
+			{ broadcast: { heartbeatInterval: 10 } },
+		],
+		["reap", "SSCAN", "reapSweepsSkipped", { reaper: { interval: 10 } }],
+	] as const)(
+		"counts a skipped %s sweep while the previous sweep is still running",
+		async (sweep, command, gauge, options) => {
+			using proxy = await FaultProxy.start(REDIS_URL);
+			await using harness = await BrokerHarness.start({
+				redis: { url: proxy.url },
+				...options,
+			});
+			const consumer = await harness.broker.consume(
+				subscription(uniqueTopic(), "cache", DeliveryMode.Broadcast),
+				new Deliveries().deliver,
+			);
 
-		await waitFor(
-			async () =>
-				(await harness.broker.sampleSaturation()).heartbeatSweepsSkipped > 0,
-			{
-				message:
-					"a heartbeat sweep outrunning its interval should count a skipped tick",
-			},
-		);
-	});
+			proxy.stallOn(`\r\n${command}\r\n`);
+			let stopping: Promise<void> | undefined;
+			try {
+				await waitFor(() => proxy.isStalled, {
+					message: `${sweep} sweep never reached the proxy`,
+				});
+				// Unregister the consumer now so sampling issues no Redis commands during the stall.
+				stopping = consumer.stop();
+				const before = (await harness.broker.sampleSaturation())[gauge];
 
-	it("counts a reap sweep skipped when the interval is shorter than a sweep", async () => {
-		await using harness = await BrokerHarness.start({
-			reaper: { interval: 1, trim: false },
-		});
-		const topic = uniqueTopic();
-		await harness.broker.consume(
-			subscription(topic, "cache", DeliveryMode.Broadcast),
-			new Deliveries().deliver,
-		);
-
-		await waitFor(
-			async () =>
-				(await harness.broker.sampleSaturation()).reapSweepsSkipped > 0,
-			{
-				message:
-					"a reap sweep outrunning its interval should count a skipped tick",
-			},
-		);
-	});
+				await waitFor(
+					async () => (await harness.broker.sampleSaturation())[gauge] > before,
+					{ message: `${sweep} skip gauge did not increase during the stall` },
+				);
+			} finally {
+				proxy.resume();
+				await stopping;
+			}
+		},
+	);
 
 	it("reports local throughput per second after deliveries", async () => {
 		await using harness = await start(() => new Throughput(20, 25));
@@ -183,8 +186,8 @@ describe("saturation gauges", () => {
 			async () =>
 				(snapshotFor(
 					await harness.broker.sampleSaturation(),
-					hotTopic,
-					"flume:hot",
+					harness.stream(hotTopic),
+					harness.group(hotTopic, "hot"),
 				)?.throughputPerSecond ?? 0) > 0,
 			{ message: "the draining consumer's throughput should rise above zero" },
 		);
@@ -192,10 +195,18 @@ describe("saturation gauges", () => {
 		const saturation = await harness.broker.sampleSaturation();
 
 		expect(
-			snapshotFor(saturation, hotTopic, "flume:hot")?.throughputPerSecond,
+			snapshotFor(
+				saturation,
+				harness.stream(hotTopic),
+				harness.group(hotTopic, "hot"),
+			)?.throughputPerSecond,
 		).toBeGreaterThan(0);
 		expect(
-			snapshotFor(saturation, idleTopic, "flume:idle")?.throughputPerSecond,
+			snapshotFor(
+				saturation,
+				harness.stream(idleTopic),
+				harness.group(idleTopic, "idle"),
+			)?.throughputPerSecond,
 		).toBe(0);
 	});
 
@@ -218,16 +229,19 @@ describe("saturation gauges", () => {
 		});
 		await waitFor(
 			async () =>
-				(snapshotFor(await harness.broker.sampleSaturation(), topic, "flume:h")
-					?.throughputPerSecond ?? 0) > 0,
+				(snapshotFor(
+					await harness.broker.sampleSaturation(),
+					harness.stream(topic),
+					harness.group(topic, "h"),
+				)?.throughputPerSecond ?? 0) > 0,
 			{ message: "the fresh read should reach a probe slot" },
 		);
 		await sleep(1100);
 
 		const snapshot = snapshotFor(
 			await harness.broker.sampleSaturation(),
-			topic,
-			"flume:h",
+			harness.stream(topic),
+			harness.group(topic, "h"),
 		);
 
 		expect(snapshot?.throughputPerSecond).toBeLessThan(0.05);

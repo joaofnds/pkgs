@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { Broker, RetryPolicy, Topic } from "@joaofnds/flume";
+import { Broker, JsonRecord, RetryPolicy, Topic } from "@joaofnds/flume";
 import { RecordingHandler } from "@joaofnds/flume/testing";
 import { Collector } from "./collector";
 import { ContractFixture, encode } from "./contract-fixture";
@@ -103,7 +103,7 @@ export function registerFlumeDeliveryTests<B extends Broker>(
 		});
 		await flume.start();
 
-		await flume.emit(topic, { hello: "world" });
+		await flume.emit(topic, new JsonRecord([["hello", "world"]]));
 		await fixture.waitFor(() => handler.events.length >= 1);
 		await fixture.quiet();
 

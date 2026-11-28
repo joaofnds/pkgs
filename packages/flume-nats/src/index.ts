@@ -3,6 +3,7 @@ export * from "./broker-probe";
 export * from "./guarded-broker-probe";
 export * from "./invalid-concurrency-error";
 export * from "./logging-broker-probe";
+export { StreamAddress, streamFor, subjectFor } from "./nats-address";
 export * from "./nats-delivered-message";
 export * from "./nats-streams-broker";
 export * from "./noop-broker-probe";

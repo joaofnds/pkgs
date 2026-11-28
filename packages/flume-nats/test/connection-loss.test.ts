@@ -19,7 +19,8 @@ import {
 } from "@nats-io/nats-core";
 import { NodeConnectionOptions } from "@nats-io/transport-node";
 import { NatsStreamsBroker } from "../src/index";
-import { durableFor, subjectFor } from "../src/subject";
+import { subjectFor } from "../src/nats-address";
+import { competingAddress } from "../src/test-support/addresses";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import {
 	NATS_URL,
@@ -117,8 +118,8 @@ describe.concurrent("connection loss", () => {
 
 				expect(outageMs).toBeGreaterThanOrEqual(2 * RECOVERY_IDLE_HEARTBEAT_MS);
 				expect(probe.consumerStalledCalls[0]).toEqual({
-					subject: subjectFor(sub.topic.name),
-					durable: durableFor(sub, ""),
+					subject: subjectFor(sub.topic),
+					durable: competingAddress(sub).durable,
 					reason: "connection_lost",
 					occurrences: 1,
 					consecutive: undefined,
@@ -219,8 +220,8 @@ describe.concurrent("connection loss", () => {
 			});
 			expect(probe.consumerStoppedCalls).toEqual([
 				{
-					subject: subjectFor(sub.topic.name),
-					durable: durableFor(sub, ""),
+					subject: subjectFor(sub.topic),
+					durable: competingAddress(sub).durable,
 					error: expect.any(ConnectionError),
 				},
 			]);

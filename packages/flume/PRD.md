@@ -187,7 +187,7 @@ class Event<T = unknown> {
   constructor(readonly props: {
     readonly topic: Topic;
     readonly payload: T;
-    readonly id: string;          // broker-assigned message id
+    readonly id: string;          // producer-scoped logical event key
     readonly deliveryCount: number; // 1 on first delivery
     readonly dispatchedAt: Date;
   }) {}
@@ -216,6 +216,7 @@ enum DeliveryMode { Competing, Broadcast }
 class Subscription {
   constructor(readonly props: {
     readonly topic: Topic;
+    readonly namespace?: string;
     readonly name: string;
     readonly handler: EventHandler;
     readonly retry: RetryPolicy;
@@ -257,6 +258,7 @@ interface DeliveredMessage {
   // per-message `XPENDING` on the hot/fresh path; the count is authoritative only
   // on redelivery. Attempt-accounting rule: §7/§8.
   readonly deliveryCount: number;
+  readonly instanceId?: string; // present on broadcast deliveries
   ack(): Promise<void>;  // processed OK — remove from the pending set (XACK)
   nack(): Promise<void>; // leave pending → reclaim loop redelivers it later
 }
@@ -267,10 +269,8 @@ interface RunningConsumer { stop(): Promise<void>; }
 // only construct the Publisher half, the worker tier only the Consumer half.
 type Broker = Publisher & Consumer;
 
-// Bytes are Uint8Array (binary-clean, runtime-neutral). JsonCodec uses
-// TextEncoder/TextDecoder; binary codecs (msgpack, protobuf) drop in unchanged.
 interface Codec {
-  encode(value: unknown): Bytes;
+  encodeInto?(value: unknown, destination: Bytes): number;
   decode(body: Bytes): unknown;
 }
 
@@ -293,93 +293,20 @@ interface Probe {
 
 ### Core application services
 
-```ts
-// Producer side. Frames the versioned envelope (stamping dispatchedAt from the
-// injected Clock — no global time) and publishes its bytes.
-class Dispatcher {
-  constructor(
-    private readonly publisher: Publisher,
-    private readonly codec: Codec,
-    private readonly clock: Clock,
-    private readonly probe: Probe,
-  ) {}
+The dispatcher admits a publish before allocating or encoding its live frame.
+Its injected clock supplies the timestamp. The publisher receives the opaque
+bytes and the dispatcher reports the resulting outcome through a guarded probe.
 
-  async dispatch(topic: Topic, payload: unknown): Promise<void> {
-    const body = Envelope.frame({
-      dispatchedAt: this.clock.now(),
-      payload: this.codec.encode(payload),
-    });
-    await this.publisher.publish(topic, body); // durable side-effect first
-    this.probe.dispatched(topic);              // best-effort; guarded (§11)
-  }
-}
-
-// Consumer side. Owns the retry/dead-letter POLICY; calls broker primitives.
-class Worker {
-  constructor(
-    private readonly consumer: Consumer,
-    private readonly publisher: Publisher, // for dead-letter
-    private readonly codec: Codec,
-    private readonly clock: Clock,         // times the handler for `processed` (§11)
-    private readonly probe: Probe,
-  ) {}
-
-  // Rejects a duplicate {topic, name}: two subs sharing a name would share one
-  // consumer group and split work, silently destroying per-handler isolation.
-  register(sub: Subscription): void { /* throw on duplicate {topic, name} */ }
-  async start(): Promise<void> { /* consume() each registered subscription */ }
-  async stop(): Promise<void> { /* stop running consumers */ }
-
-  // The core processing rule (sketch). Broker side-effects happen first; probe
-  // calls are last and guarded (§11), so they can never prevent an ack/nack.
-  // The dead-letter branch only fires on a REDELIVERY (count > maxAttempts); a
-  // fresh delivery is always count 1, so it always attempts. Attempt-accounting
-  // and the slow-but-healthy hazard are pinned down in §8.
-  private async process(sub: Subscription, msg: DeliveredMessage) {
-    if (msg.deliveryCount > sub.props.retry.props.maxAttempts) {
-      await this.publisher.publish(this.deadLetterTopic(sub, msg.topic), msg.body);
-      await this.ack(sub, msg);          // shared helper — see below
-      this.probe.deadLettered(sub, msg); // guarded, only after the ack lands
-      return;
-    }
-    try {
-      const env = Envelope.parse(msg.body);
-      const event = new Event({
-        topic: msg.topic,
-        payload: this.codec.decode(env.payload),
-        id: msg.id,                       // broker-assigned
-        deliveryCount: msg.deliveryCount, // broker-tracked
-        dispatchedAt: env.dispatchedAt,   // from the envelope
-      });
-      await sub.props.handler.handle(event); // timed via the injected Clock (§11)
-    } catch (error) {
-      await msg.nack();                    // redelivered later; count increments
-      this.probe.failed(sub, msg, error);  // guarded, AFTER nack
-      return;
-    }
-    await this.ack(sub, msg);
-    this.probe.processed(sub, msg, timing); // guarded, only after the ack lands
-  }
-
-  // BOTH acks route here, OUTSIDE the handler try: a failing ack after a
-  // successful handler (or after the dead-letter publish) is an infrastructure
-  // fault, not a handler failure. It reports probe.ackFailed (guarded) — never
-  // failed, never a nack — and rethrows, so the rejection reaches the adapter's
-  // read loop, where its failure pacing/reporting sees it.
-  private async ack(sub: Subscription, msg: DeliveredMessage) {
-    try {
-      await msg.ack();
-    } catch (error) {
-      this.probe.ackFailed(sub, msg, error); // guarded
-      throw error;
-    }
-  }
-}
-```
+The worker validates the delivery and its frame. Within the retry budget it
+decodes the payload, calls the handler, and acknowledges success. On exhaustion
+it parks the raw frame with the subscription address, delivery count, parking
+timestamp, and cause before acknowledging the original. Exhausted malformed
+frames carry the broker position for investigation. Normal redrive skips them.
+Settlement errors reach the adapter and its probe after the attempted ack.
 
 Note the **retry policy lives in `Worker`** (the core), not the adapter. The
-adapter's contract is narrow: deliver fresh messages with `deliveryCount === 1`,
-redeliveries with the broker's count, and honor `ack`/`nack`. This is what makes
+adapter supplies count 1 for fresh messages, the broker's count on redelivery,
+and the instance ID for broadcast. It also owns `ack` and `nack`. This makes
 the whole retry/dead-letter behavior unit-testable against a `FakeBroker` — and
 the fake **must** let a test drive the two occasions distinctly (deliver fresh
 vs. redeliver with count N), because Redis cannot merge them (§7/§8). Building the
@@ -398,7 +325,7 @@ reads like an event emitter:
 const flume = new Flume({ namespace: "billing", broker, codec, clock, probe });
 
 // produce — async + durable (not EventEmitter's synchronous, in-process emit)
-await flume.emit("user.created", { userId: "123" });
+await flume.emit("user.created", new JsonRecord([["userId", "123"]]));
 
 // consume — a durable subscriber needs a STABLE name (→ consumer group)
 flume.on("user.created", "send-welcome-email", new SendWelcomeEmail(mailer), {
@@ -419,8 +346,9 @@ per subscriber** that survives restarts and is shared across instances — it *i
 the consumer group. **Canonical form: `on(topic, name, handler, opts)`** — the
 name is an explicit, stable string at the registration site (most emitter-like,
 and visible exactly where consumer groups are wired). The full durable group
-identity is `{namespace}:{name}`; `Worker.register` rejects duplicate
-`{topic, name}`. This is the deliberate departure from `EventEmitter` that makes
+identity includes the topic, namespace, name and delivery mode. Broadcast
+positions also include their instance identity. `Worker.register` rejects duplicate
+registrations. This is the deliberate departure from `EventEmitter` that makes
 "classic event-system guarantees" possible; renaming `namespace` or `name`
 orphans the old group's pending messages.
 
@@ -428,28 +356,27 @@ orphans the old group's pending messages.
 
 ## 6. Dispatch flow & wire format
 
-**Wire format — a versioned envelope.** Every message is framed as
-`{ v: 1, dispatchedAt, payload }`, where `payload` is the user `Codec`'s output
-and the rest is core-owned metadata. The version field keeps future additions
-(schema id, trace context) non-breaking. Envelope framing is a fixed core
-concern, distinct from the swappable payload `Codec`. On Redis these map to
-stream fields (`XADD topic * v 1 ts <dispatchedAt> payload <bytes>`); at the port
-level it is opaque `body: Bytes`.
+The v2 envelope holds a version byte, the dispatch timestamp, three field lengths,
+a CRC-32, the UTF-8 producer and event ID, and the encoded payload. The checksum
+covers all frame bytes outside its own field. Each identity part is limited to
+256 UTF-8 bytes. Payload bytes pass through the broker port verbatim.
+The payload, live frame and parking frame limits are 60, 64 and 80 KiB respectively.
 
 Dispatch:
 
-1. App calls `dispatcher.dispatch(topic, payload)`.
-2. `Codec.encode(payload)` → payload bytes.
-3. Frame the envelope, stamping `dispatchedAt` from the injected `Clock`.
+1. The caller publishes with an existing event ID or lets Flume generate one.
+2. The dispatcher reserves count and byte credits before allocating the frame.
+3. The codec writes within the bounded payload region. The dispatcher stamps the
+   envelope from the injected clock and retains credits through publish completion.
 4. `Publisher.publish(topic, body)` → broker stores the message (durable).
 5. `Probe.dispatched(topic)` — best-effort, guarded.
 
 On the consume side the `Worker` parses the envelope, decodes the payload, and
-builds the `Event` with `id` / `deliveryCount` from the broker and `dispatchedAt`
-from the envelope. The producer knows nothing about who subscribes — it only
-writes to a topic. (`dispatchedAt` is producer clock time: informational, subject
-to cross-machine clock skew, **not** an ordering key — the broker-assigned `id`
-is the ordering/idempotency reference.)
+builds the `Event` with a logical ID and timestamp from the envelope and
+`deliveryCount` from the broker. The adapter retains the broker position for
+settlement. A retried publish with the same producer and caller ID, or a replay
+of the original frame, keeps the same logical ID. The timestamp is informational
+and is subject to clock skew.
 
 ---
 
@@ -465,7 +392,7 @@ differently — through one `deliver` callback, keyed on `deliveryCount`:
 - **Redelivery** (reclaim via `XAUTOCLAIM`, `deliveryCount > 1`): the **only**
   occasion with an authoritative count, so the **only** place the dead-letter
   decision is made. `deliveryCount > maxAttempts` → publish to the handler's
-  dead-letter stream (`{topic}:dead:{name}`), `ack` the original, emit
+  parking address, `ack` the original, emit
   `deadLettered`. Otherwise run the handler again (ack/nack as above).
 
 So a failing message's retry latency is `~minIdleTime` per attempt (reclaim-
@@ -488,24 +415,23 @@ Maps Flume concepts onto Redis Streams, reusing the techniques proven in
 
 | Flume concept                  | Redis Streams |
 |--------------------------------|---------------|
-| Topic                          | stream key (`XADD topic * payload <bytes>`) |
-| Subscription (per handler)     | consumer group `flume:{sub.name}` on the topic stream |
+| Topic                          | generation-scoped live stream key |
+| Subscription (per handler)     | consumer group on the topic stream, keyed by namespace, name and delivery mode |
 | Competing consumers            | multiple consumers in the **same** group → load splits |
-| Broadcast                      | a **per-instance** group `flume:{sub.name}:{instanceId}` → every instance sees every message |
-| Delivery                       | `XREADGROUP GROUP flume:{sub.name} {consumer} … BLOCK … COUNT …` |
+| Broadcast                      | a per-instance group so every instance sees every message |
+| Delivery                       | `XREADGROUP GROUP {group} {consumer} … BLOCK … COUNT …` |
 | `deliveryCount`                | `1` on fresh `XREADGROUP >` (no count returned → attempt 1, no extra call); on reclaim, the count from `XAUTOCLAIM`/`XPENDING` |
 | Redelivery / reclaim           | one `XAUTOCLAIM` page of messages idle past `minIdleTime`, taken by the consumer's own read loop ahead of its `XREADGROUP`, never by a periodic sweep; **it increments the delivery count as it claims** (non-`JUSTID`) — see *Attempt accounting* |
 | ack                            | `XACK` |
 | nack                           | no-op (leave in PEL) → reclaimed after idle |
-| dead-letter                    | per-handler stream `{topic}:dead:{name}`: the **core frames a `DeadLetter` body** `{originalId, body}` (the id only exists at consume time) and `publish`es it through the generic Publisher; the adapter `XADD`s that body then `XACK`s the original, and MAY also surface `originalId` as a stream field for dedup/redrive — no core change needed |
+| dead-letter                    | the core publishes the logical ID and original live frame to the subscription's parking stream, then settles the original |
 | group creation                 | idempotent `XGROUP CREATE … <start> MKSTREAM`, catch `BUSYGROUP` |
 | group start position            | `$` (default — only events after the group is created; a newly-added handler does **not** see in-flight/historical events) or `0` (replay history), from `subscription.startFrom` |
 
-**Namespace lives in `sub.name`, not the adapter.** The `Flume` facade folds its
-`namespace` into every registered subscription name, so `sub.name` is already
-`{namespace}:{registeredName}` (e.g. `billing:send-welcome`). The adapter therefore
-only prefixes `flume:` and never needs to know the namespace — `namespace` has a
-single home (the facade), and the broker port stays fully transport-generic.
+The facade sets the namespace on each subscription. The Redis adapter encodes
+topic, namespace, local subscription name, delivery role and any broadcast
+instance in the relevant physical addresses. Live and parking streams use
+separate address spaces within a generation.
 
 **Clients.** A blocking read client per subscription plus one shared write
 client (a blocking `XREADGROUP` holds its connection for up to the read timeout;
@@ -590,7 +516,7 @@ broker adapter, but the contract the core guarantees:
 - **Competing consumers (default).** Instances of the same handler share one
   consumer group → each event is processed once across the fleet. Add machines →
   throughput scales. Each process must use a **unique consumer name** (default:
-  `{host}:{pid}`, overridable) so reclaim can steal from crashed instances.
+  a fresh UUID, overridable) so reclaim can steal from crashed instances.
 - **Broadcast (opt-in).** Each instance gets its own group → every instance
   processes every event. For cache invalidation / fanout. Per-instance groups
   **must be reaped** (§8 *Broadcast group lifecycle*) — orphaned groups otherwise
@@ -603,9 +529,9 @@ broker adapter, but the contract the core guarantees:
   booleans with explicit object composition.
 - **No global ordering** across instances; **at-least-once**, so **handlers must
   be idempotent**. Stated loudly because it's the #1 correctness footgun.
-- **Idempotency key.** `Event.id` is the broker-assigned message id, stable across
-  redeliveries — handlers dedup on it. (At-least-once guarantees a handler can see
-  the same id more than once.)
+- **Effect identity.** `Event.id` remains stable across redelivery and replay of
+  the original frame. A host can combine it with the intended effect's identity
+  in its atomic receipt or use an idempotent downstream operation.
 - **Connection cost of per-handler groups (a hard limit, not a TODO).** Each
   subscription runs its own blocking `XREADGROUP` (which monopolizes a
   connection), plus the shared write client — so a worker holds
@@ -619,10 +545,8 @@ broker adapter, but the contract the core guarantees:
 
 ## 10. Configuration (indicative)
 
-- **Flume (app-level):** `namespace` — your service identity; the facade folds it
-  into every subscription's name (`{namespace}:{name}`) so services don't
-  accidentally share a group. The broker never sees `namespace` separately. Must
-  be stable per service.
+- **Flume (app-level):** `namespace` is the stable service identity for both
+  publish IDs and subscription addresses.
 - **Broker (Redis):** connection options, `instanceId` / consumer name,
   `readTimeout`, `readCount`, reclaim `interval` / `minIdleTime`. Retry *cadence*
   lives here (reclaim timing), not on `RetryPolicy`. **No `MAXLEN` on live
@@ -835,9 +759,8 @@ genuinely transport-agnostic, not Redis-shaped.
    hypothesis with numbers, not assertions.
 3. **M3 — Scaling, ops & ergonomics.** Broadcast mode **+ its group reaper** (§8),
    unique consumer-name defaults, producer/consumer-split wiring docs, `Probe`
-   production impl, and a **DLQ redrive** utility (read `{topic}:dead:{name}` →
-   re-publish to `{topic}`, idempotent on the original id). v1 at minimum documents
-   the manual redrive procedure so it isn't discovered mid-incident.
+   production impl, and a DLQ redrive utility that copies stored frames to
+   the original live topic.
 4. **M4 (later) — NestJS adapter.** Driving adapter: a module that wires
    `Dispatcher`/`Worker` into DI and (optionally) restores decorator ergonomics
    on top of the OOP core.
@@ -848,20 +771,17 @@ genuinely transport-agnostic, not Redis-shaped.
 
 ## 15. Open questions
 
-1. **Dead-letter topology — RESOLVED.** Per-handler streams `{topic}:dead:{name}`.
-   Mirrors the per-handler group model, keeps failures isolated, and makes
-   re-drive per handler unambiguous — the standard DLQ-per-consumer pattern.
+1. **Dead-letter topology.** A subscription has a parking address derived from
+   its typed identity, including its instance for broadcast.
 2. **Retry backoff — RESOLVED.** `RetryPolicy` is `maxAttempts`-only in v1; retry
    *cadence* is broker reclaim config (§8). Precise per-message backoff needs a
    scheduler and is deferred — the port has no delay primitive.
 3. **Facade subscribe signature — RESOLVED.** Canonical `on(topic, name, handler,
-   opts)` (explicit stable name). Full group identity `{namespace}:{name}`;
-   `Worker.register` rejects intra-process duplicates (§5). `Dispatcher`/`Worker`
+   opts)` (explicit stable name). The group identity uses all subscription
+   address parts. `Worker.register` rejects intra-process duplicates (§5). `Dispatcher`/`Worker`
    stay public under the facade.
-4. **Wire envelope — RESOLVED.** Versioned envelope `{ v, dispatchedAt, payload }`
-   from v1 (§6): `dispatchedAt` is stamped by the `Dispatcher`'s `Clock`; the
-   version field keeps future additions non-breaking. Payload bytes come from the
-   swappable `Codec`; framing is core-owned.
+4. **Wire envelope.** The v2 frame includes the producer scope, logical event ID,
+   dispatch timestamp and encoded payload (§6). The core owns framing.
 5. **`Bytes` type — RESOLVED.** `Uint8Array` at the codec/port boundary — runtime-
    neutral (Node + edge), binary-clean for msgpack/protobuf. Adapters convert at
    the edge (Redis ↔ Buffer/string); `JsonCodec` uses `TextEncoder`/`TextDecoder`.

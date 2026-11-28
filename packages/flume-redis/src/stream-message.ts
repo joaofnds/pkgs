@@ -4,7 +4,11 @@ import { BrokerError } from "./broker-error";
 export const PAYLOAD_FIELD = "payload";
 
 export function idOf(id: Buffer | string): string {
-	return id.toString();
+	const value = id.toString();
+	if (!/^(0|[1-9]\d{0,19})-(0|[1-9]\d{0,19})$/.test(value)) {
+		throw new BrokerError("invalid Redis stream position");
+	}
+	return value;
 }
 
 export function bodyOf(message: Record<string, Buffer>): Bytes {

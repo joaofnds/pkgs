@@ -4,7 +4,9 @@ import {
 	DuplicateSubscriptionError,
 	Envelope,
 	Flume,
+	InvalidFlumeConfigurationError,
 	JsonCodec,
+	JsonRecord,
 	RetryPolicy,
 	Subscription,
 	Topic,
@@ -34,7 +36,7 @@ describe(Flume, () => {
 	});
 
 	it("emits a durable framed event", async () => {
-		await flume.emit("user.created", { userId: "1" });
+		await flume.emit("user.created", new JsonRecord([["userId", "1"]]));
 
 		expect(broker.published).toHaveLength(1);
 		const envelope = Envelope.parse(broker.published[0].body);
@@ -49,6 +51,28 @@ describe(Flume, () => {
 		).toThrow(DuplicateSubscriptionError);
 	});
 
+	it.each([
+		"*",
+		">",
+		"orders:dead:billing",
+		"flume:redriven:orders",
+		"orders.redrive.request",
+	])("refuses reserved or wildcard publish destinations", async (topic) => {
+		await expect(flume.emit(topic, "payload")).rejects.toThrow(
+			InvalidFlumeConfigurationError,
+		);
+		expect(broker.published).toHaveLength(0);
+	});
+
+	it("refuses a function where a handler object is required", () => {
+		const handle = async () => {};
+		const callable = Object.assign(handle, { handle });
+
+		expect(() => flume.on("user.created", "send-welcome", callable)).toThrow(
+			InvalidFlumeConfigurationError,
+		);
+	});
+
 	it("allows the same name on different topics", () => {
 		flume.on("user.created", "send-welcome", new RecordingHandler());
 
@@ -57,19 +81,20 @@ describe(Flume, () => {
 		).not.toThrow();
 	});
 
-	it("folds the namespace into the durable subscription name", async () => {
+	it("keeps the namespace separate from the subscription name", async () => {
 		const handler = new RecordingHandler();
 		flume.on("user.created", "send-welcome", handler);
 		await flume.start();
 		const namespaced = new Subscription({
 			topic: new Topic("user.created"),
-			name: "billing:send-welcome",
+			namespace: "billing",
+			name: "send-welcome",
 			handler,
 			retry: new RetryPolicy({ maxAttempts: 1 }),
 			delivery: DeliveryMode.Competing,
 		});
 
-		await flume.emit("user.created", { id: 1 });
+		await flume.emit("user.created", new JsonRecord([["id", 1]]));
 		await broker.deliverFresh(namespaced, {
 			id: "1",
 			body: broker.published[0].body,

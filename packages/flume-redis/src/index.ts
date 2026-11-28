@@ -21,6 +21,7 @@ export * from "./noop-broker-probe";
 export * from "./options";
 export * from "./read-deadline-error";
 export * from "./reap-result";
+export { streamFor } from "./redis-addresses";
 export * from "./redis-streams-broker";
 export * from "./redrive-result";
 export * from "./sweep-already-started-error";

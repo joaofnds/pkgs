@@ -49,6 +49,10 @@ export class FaultProxy implements Disposable {
 		return `${this.scheme}//127.0.0.1:${address.port}`;
 	}
 
+	get isStalled(): boolean {
+		return this.stalled;
+	}
+
 	// Arms the stall: the first client→server chunk carrying `pattern` stops
 	// forwarding on every connection, including ones dialled after the stall.
 	stallOn(pattern: string): void {

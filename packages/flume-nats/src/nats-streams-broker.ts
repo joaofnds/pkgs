@@ -5,6 +5,7 @@ import {
 	RunningConsumer,
 	Subscription,
 	Topic,
+	validateTopicFrame,
 } from "@joaofnds/flume";
 import {
 	DeliverPolicy,
@@ -28,6 +29,7 @@ import {
 	ensureConsumer,
 	ensureStream,
 } from "./jetstream-topology";
+import { addressFor, consumerAddressFor, StreamAddress } from "./nats-address";
 import { NoopBrokerProbe } from "./noop-broker-probe";
 import {
 	NatsBrokerOptions,
@@ -35,7 +37,6 @@ import {
 	resolveOptions,
 } from "./options";
 import { StreamRecovery } from "./stream-recovery";
-import { durableFor, STREAM, subjectFor } from "./subject";
 
 interface Connection {
 	readonly nc: NatsConnection;
@@ -50,7 +51,7 @@ const REQUEST_TIMEOUT_MS = 5_000;
 
 export class NatsStreamsBroker implements Broker {
 	private connection?: Connection;
-	private streamReady = false;
+	private readonly readyStreams = new Set<string>();
 	private readonly running = new ConsumerRegistry();
 	private readonly options: ResolvedNatsOptions;
 	private readonly probe: BrokerProbe;
@@ -88,21 +89,24 @@ export class NatsStreamsBroker implements Broker {
 		if (this.connection) {
 			await this.connection.nc.close();
 			this.connection = undefined;
-			this.streamReady = false;
+			this.readyStreams.clear();
 		}
 	}
 
 	async publish(topic: Topic, body: Bytes): Promise<void> {
-		const { js, jsm } = await this.ready();
-		const subject = subjectFor(topic.name);
+		const { stream, subject } = addressFor(topic, this.options.generation);
+		validateTopicFrame(topic, body);
+		const bytes = Uint8Array.from(body);
+		const { js, jsm } = await this.ready(stream);
+		const options = { expect: { streamName: stream.name } };
 
 		try {
-			await js.publish(subject, body);
+			await js.publish(subject, bytes, options);
 		} catch (error) {
 			if (!isStreamMissing(error)) throw error;
 
-			await ensureStream(jsm);
-			await js.publish(subject, body);
+			await ensureStream(jsm, stream);
+			await js.publish(subject, bytes, options);
 		}
 	}
 
@@ -110,16 +114,27 @@ export class NatsStreamsBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
-		const { nc, lifecycle, js, jsm } = await this.ready();
-		const durable = durableFor(sub, this.options.instanceId);
-		const ensureDurable = (policy: DeliverPolicy): Promise<void> =>
-			ensureConsumer(jsm, durable, sub, this.options.ackWait, policy);
+		const address = consumerAddressFor(
+			sub,
+			this.options.generation,
+			this.options.instanceId,
+		);
+		const { stream, subject, durable } = address;
+		const { nc, lifecycle, js, jsm } = await this.ready(stream);
+		const startPolicy = deliverPolicyFor(sub);
+		const ensureDurable = (createPolicy: DeliverPolicy): Promise<void> =>
+			ensureConsumer(jsm, address, {
+				ackWaitMs: this.options.ackWait,
+				maxAttempts: sub.retry.maxAttempts,
+				startPolicy,
+				createPolicy,
+			});
 		// read before the durable is created, so a stream lost in between fails
 		// the durable's creation instead of being recorded as its stream
-		const streamCreated = await ensureStream(jsm);
-		await ensureDurable(deliverPolicyFor(sub));
+		const streamCreated = await ensureStream(jsm, stream);
+		await ensureDurable(startPolicy);
 
-		const consumer = await js.consumers.get(STREAM, durable);
+		const consumer = await js.consumers.get(stream.name, durable);
 		const messages = await consumer.consume(consumeOptionsFor(this.options));
 		// registered before any await: notify() only reaches listeners already
 		// registered, and the initial pull fires from the constructor
@@ -129,7 +144,7 @@ export class NatsStreamsBroker implements Broker {
 		void new ConsumerHealth(this.probe, this.options.idleHeartbeat).watch(
 			status,
 			lifecycle,
-			subjectFor(sub.topic.name),
+			subject,
 			durable,
 			() => this.running.stopRequested(messages) || nc.isClosed(),
 		);
@@ -137,12 +152,13 @@ export class NatsStreamsBroker implements Broker {
 		// durable starts from its first message
 		void new StreamRecovery(
 			jsm,
+			stream,
 			() => ensureDurable(DeliverPolicy.All),
 			streamCreated,
 		).watch(recoveryStatus);
 		void new ConsumerDrain(this.probe, this.options.concurrency, nc, () =>
 			this.running.stopRequested(messages),
-		).drain(messages, sub.topic, durable, deliver);
+		).drain(messages, address, deliver);
 
 		return {
 			stop: async () => {
@@ -156,12 +172,12 @@ export class NatsStreamsBroker implements Broker {
 		return this.connection;
 	}
 
-	private async ready(): Promise<Connection> {
+	private async ready(stream: StreamAddress): Promise<Connection> {
 		const connection = this.connected();
-		if (this.streamReady) return connection;
+		if (this.readyStreams.has(stream.name)) return connection;
 
-		await ensureStream(connection.jsm);
-		this.streamReady = true;
+		await ensureStream(connection.jsm, stream);
+		this.readyStreams.add(stream.name);
 
 		return connection;
 	}

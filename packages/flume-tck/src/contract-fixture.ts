@@ -121,9 +121,21 @@ export class ContractFixture<B extends Broker> {
 		name: string,
 	): Promise<Collector> {
 		const collector = new Collector();
-		const deadTopic = new Topic(`${topic}:dead:${this.namespace}:${name}`);
-		await this.consume(broker, deadTopic, "tck-dead-watch", collector.deliver);
+		await this.consume(
+			broker,
+			this.parkingTopic(topic, name),
+			"tck-dead-watch",
+			collector.deliver,
+		);
 		return collector;
+	}
+
+	parkingTopic(topic: string, subscription: string): Topic {
+		return new Topic(topic, {
+			namespace: this.namespace,
+			subscription,
+			delivery: DeliveryMode.Competing,
+		});
 	}
 
 	waitFor(predicate: () => boolean, message?: string): Promise<void> {
