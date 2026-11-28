@@ -28,3 +28,21 @@ export {
 	type SettlementEvidenceRead,
 	SettlementEvidenceReads,
 } from "./operator/settlement-evidence-reads";
+export {
+	type ReplayAttempt,
+	type ReplayIntent,
+	type ReplayNativeSend,
+	type ReplayOutcome,
+	type ReplayRequest,
+	replayBodyHash,
+	replayIntentId,
+} from "./operator/replay-intent";
+export {
+	ReplayIntentStore,
+	type ReplayClock,
+} from "./operator/replay-intent-store";
+export {
+	type ReplayOptions,
+	type ReplayPolicy,
+	resolveReplayPolicy,
+} from "./operator/replay-policy";
