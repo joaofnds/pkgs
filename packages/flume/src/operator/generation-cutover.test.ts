@@ -9,6 +9,78 @@ import {
 	GenerationDomain,
 } from "./generation-cutover";
 
+it.each(["before recovery", "after reservation"] as const)(
+	"recovers a lost commit reply when the old request arrives %s",
+	async (timing) => {
+		const scratch = mkdtempSync(join(tmpdir(), "flume-delayed-commit-"));
+		try {
+			const path = join(scratch, "deployment");
+			const journal = DeploymentJournal.create(path, "jobs");
+			const endpoints = ["primary", "replica"];
+			let active = false;
+			let reservation = "";
+			let earlier: string | undefined;
+			let lateAccepted: boolean | undefined;
+			let admissions = 0;
+			const publish = (token: string) => {
+				if (token !== reservation) return false;
+				active = true;
+				return true;
+			};
+			const domain: GenerationDomain = {
+				endpoints,
+				verifyAuthority: async () => {},
+				inventory: async () => "store",
+				reserve: async (_intent, token) => {
+					if (active) return "active";
+					reservation = token;
+					if (earlier) lateAccepted = publish(earlier);
+					return "reserved";
+				},
+				commit: async (_intent, token) => {
+					if (!earlier) {
+						earlier = token;
+						if (timing === "before recovery") lateAccepted = publish(token);
+						throw new Error("lost acknowledgement");
+					}
+					expect(publish(token)).toBe(true);
+				},
+				verifyActive: async () => {
+					expect(active).toBe(true);
+				},
+				withdraw: async () => ({ endpoints, receipt: "retired" }),
+				verifyFence: async () => {},
+				contain: async () => {
+					expect(active).toBe(false);
+				},
+				reconcile: async () => ({ status: "complete", report: "covered" }),
+				verifyCoverage: async () => {},
+				admit: async () => {
+					admissions++;
+				},
+				verifyAdmission: async () => {},
+			};
+			const change = { from: null, to: "blue", expectedRevision: 0 };
+			await expect(
+				new GenerationCutover(journal, domain).activate(change),
+			).rejects.toThrow("lost acknowledgement");
+
+			const restarted = new GenerationCutover(
+				DeploymentJournal.open(path, "jobs"),
+				domain,
+			);
+			expect(await restarted.activate(change)).toEqual({
+				generation: "blue",
+				report: "covered",
+			});
+			expect(lateAccepted).toBe(timing === "before recovery");
+			expect(admissions).toBe(timing === "before recovery" ? 1 : 2);
+		} finally {
+			rmSync(scratch, { recursive: true, force: true });
+		}
+	},
+);
+
 it("restarts after each partial admission without reopening the predecessor or forgetting unproven work", async () => {
 	const scratch = mkdtempSync(join(tmpdir(), "flume-generation-"));
 	try {
