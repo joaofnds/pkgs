@@ -2,6 +2,8 @@ import { validateAddressPart } from "./address-part";
 import { DeliveryMode, validateDeliveryMode } from "./delivery-mode";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
 
+const RESERVED_TOPIC_SYNTAX = /[*>]|:dead:|(?:^|[.:])redriv(?:e|en)(?:[.:]|$)/;
+
 export interface ParkingAddress {
 	readonly namespace?: string;
 	readonly subscription: string;
@@ -61,6 +63,19 @@ export class Topic {
 						address.instanceId,
 					]);
 		Object.freeze(this);
+	}
+
+	requirePublishable(field = "topic"): void {
+		if (this.parking !== undefined)
+			throw new InvalidFlumeConfigurationError(
+				field,
+				"a live publish destination",
+			);
+		if (RESERVED_TOPIC_SYNTAX.test(this.name))
+			throw new InvalidFlumeConfigurationError(
+				field,
+				"free of wildcard and reserved routing syntax",
+			);
 	}
 
 	key(): string {

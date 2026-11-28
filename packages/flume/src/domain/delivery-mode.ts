@@ -5,11 +5,11 @@ export enum DeliveryMode {
 	Broadcast = "broadcast",
 }
 
-export function validateDeliveryMode(mode: DeliveryMode): void {
+export function validateDeliveryMode(
+	mode: unknown,
+	field = "delivery",
+): asserts mode is DeliveryMode {
 	if (mode !== DeliveryMode.Competing && mode !== DeliveryMode.Broadcast) {
-		throw new InvalidFlumeConfigurationError(
-			"delivery",
-			"competing or broadcast",
-		);
+		throw new InvalidFlumeConfigurationError(field, "competing or broadcast");
 	}
 }

@@ -225,6 +225,47 @@ describe(Worker, () => {
 		expect(parked.body).toEqual(body);
 	});
 
+	it("refuses an exhausted west delivery offered to the east member", async () => {
+		const sub = new Subscription({
+			topic,
+			name: "work",
+			handler,
+			retry: new RetryPolicy({ maxAttempts: 1 }),
+			delivery: DeliveryMode.Broadcast,
+			instanceId: "east",
+		});
+		let receive!: (message: DeliveredMessage) => Promise<void>;
+		const w = worker(probe, {
+			async prepare(_sub, deliver) {
+				receive = deliver;
+				return {
+					lifetime: new ConsumerLifetime(),
+					async activate() {},
+					async stop() {},
+				};
+			},
+		});
+		w.register(sub);
+		await w.start();
+		try {
+			const crossed = new FakeDeliveredMessage(
+				topic,
+				"crossed",
+				envelopeBytes({}),
+				2,
+				"west",
+			);
+			await receive(crossed);
+			expect(crossed.nacked).toBe(true);
+			expect(crossed.acked).toBe(false);
+			expect(handler.events).toHaveLength(0);
+			expect(broker.published).toHaveLength(0);
+			expect(probe.failedCalls[0].error.name).toBe(InvalidDeliveryError.name);
+		} finally {
+			await w.stop();
+		}
+	});
+
 	it("rejects a broadcast delivery with an empty instance identity", async () => {
 		const receiver = new FakeBroker("");
 		const sub = new Subscription({

@@ -16,8 +16,6 @@ import { Envelope } from "./envelope";
 import { MAX_ENCODING_OVERHEAD } from "./envelope-format";
 import { GuardedProbe } from "./guarded-probe";
 
-const RESERVED_TOPIC_SYNTAX = /[*>]|:dead:|(?:^|[.:])redriv(?:e|en)(?:[.:]|$)/;
-
 export interface PublishOptions {
 	readonly id?: string;
 }
@@ -95,18 +93,7 @@ export class Dispatcher {
 		capacity: number,
 		writePayload: (destination: Bytes) => number,
 	): Promise<void> {
-		if (topic.parking !== undefined) {
-			throw new InvalidFlumeConfigurationError(
-				"topic",
-				"a live publish destination",
-			);
-		}
-		if (RESERVED_TOPIC_SYNTAX.test(topic.name)) {
-			throw new InvalidFlumeConfigurationError(
-				"topic",
-				"free of wildcard and reserved routing syntax",
-			);
-		}
+		topic.requirePublishable();
 		const reserved = capacity + MAX_ENCODING_OVERHEAD;
 		const local = this.localLimit?.stage(reserved);
 		let staged: PublishReservation | undefined;

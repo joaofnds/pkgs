@@ -1,4 +1,4 @@
-import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
 
 /** Snapshot recognized fields once, so validation and use see the same values. */
 export function optionBag(
@@ -13,18 +13,27 @@ export function optionBag(
 		throw new InvalidFlumeConfigurationError(path, "a plain options object");
 
 	let prototype: unknown;
-	let keys: (string | symbol)[];
 	try {
 		prototype = Object.getPrototypeOf(input);
-		keys = Reflect.ownKeys(input);
 	} catch {
 		throw new InvalidFlumeConfigurationError(path, "a readable options object");
 	}
 	if (prototype !== null && prototype !== Object.prototype)
 		throw new InvalidFlumeConfigurationError(path, "a plain options object");
 
+	let keys: (string | symbol)[];
+	try {
+		keys = Reflect.ownKeys(input);
+	} catch {
+		throw new InvalidFlumeConfigurationError(path, "readable option keys");
+	}
+	// JavaScript enumerates own keys in one operation. Bound subsequent validation
+	// and value reads to the fixed schema, even for an oversized input.
+	if (keys.length > fields.length + 1)
+		throw new InvalidFlumeConfigurationError(path, "only supported options");
 	for (const key of keys) {
-		const field = typeof key === "string" ? `${path}.${key}` : path;
+		const field =
+			typeof key === "string" && key.length <= 128 ? `${path}.${key}` : path;
 		if (typeof key !== "string" || !fields.includes(key))
 			throw new InvalidFlumeConfigurationError(field, "a supported option");
 

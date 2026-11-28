@@ -1,7 +1,7 @@
 import { InvalidFlumeConfigurationError } from "../../domain/invalid-flume-configuration-error";
+import { optionBag } from "../../domain/option-bag";
 import { observeFailure } from "../observe-failure";
 import { observeSafely } from "../observe-safely";
-import { optionBag } from "../option-bag";
 import { FailureObservation } from "../probe";
 import { RecoveryTime } from "./recovery-time";
 

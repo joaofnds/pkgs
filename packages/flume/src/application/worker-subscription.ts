@@ -18,6 +18,7 @@ export interface SubscriptionIdentity {
 	readonly topic: Topic;
 	readonly namespace?: string;
 	readonly name: string;
+	readonly instanceId?: string;
 	readonly delivery: Subscription["delivery"];
 }
 
@@ -51,6 +52,7 @@ export class WorkerSubscription {
 			topic: sub.topic,
 			namespace: sub.namespace,
 			name: sub.name,
+			...(sub.instanceId !== undefined ? { instanceId: sub.instanceId } : {}),
 			delivery: sub.delivery,
 		});
 		const identify = (outcome: ConsumerOutcome): SubscriptionOutcome =>

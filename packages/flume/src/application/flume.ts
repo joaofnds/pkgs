@@ -1,9 +1,12 @@
 import { validateAddressPart } from "../domain/address-part";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { EventHandler } from "../domain/event-handler";
-import { RetryPolicy } from "../domain/retry-policy";
+import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { StartFrom, Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { ManifestSubscription } from "../domain/topology-manifest";
+import { TopologyMismatchError } from "../domain/topology-mismatch-error";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
 import { Broker } from "../ports/consumer";
@@ -13,12 +16,11 @@ import { Worker } from "./worker";
 import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
-const DEFAULT_MAX_ATTEMPTS = 5;
-
 export interface SubscribeOptions {
 	retry?: RetryPolicy;
 	delivery?: DeliveryMode;
 	startFrom?: StartFrom;
+	hookRevision?: string;
 }
 
 export class Flume {
@@ -70,23 +72,65 @@ export class Flume {
 		return this.dispatcher.dispatchEncoded(new Topic(topic), payload, options);
 	}
 
+	on(member: ManifestSubscription, handler: EventHandler): SubscriptionHealth;
 	on(
 		topic: string,
 		name: string,
 		handler: EventHandler,
+		options?: SubscribeOptions,
+	): SubscriptionHealth;
+	on(
+		topic: string | ManifestSubscription,
+		nameOrHandler: string | EventHandler,
+		handler?: EventHandler,
 		options: SubscribeOptions = {},
 	): SubscriptionHealth {
+		if (typeof topic !== "string") {
+			if (
+				!topic ||
+				!(topic.topic instanceof Topic) ||
+				!(topic.parking instanceof Topic) ||
+				typeof topic.manifestRevision !== "string"
+			)
+				throw new InvalidFlumeConfigurationError(
+					"subscription",
+					"a resolved manifest member",
+				);
+			if (topic.namespace !== undefined && topic.namespace !== this.namespace)
+				throw new TopologyMismatchError(
+					"subscription.namespace",
+					"the application namespace",
+				);
+			if (typeof nameOrHandler === "string")
+				throw new InvalidFlumeConfigurationError(
+					"subscription.handler",
+					"an event handler",
+				);
+			return this.worker.register(
+				new Subscription({
+					...topic,
+					handler: nameOrHandler,
+					retry: new RetryPolicy({ maxAttempts: topic.maxAttempts }),
+				}),
+			);
+		}
+		if (typeof nameOrHandler !== "string" || !handler)
+			throw new InvalidFlumeConfigurationError(
+				"subscription",
+				"a name and event handler",
+			);
 		return this.worker.register(
 			new Subscription({
 				topic: new Topic(topic),
 				namespace: this.namespace,
-				name,
+				name: nameOrHandler,
 				handler,
 				retry:
 					options.retry ??
 					new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
 				delivery: options.delivery ?? DeliveryMode.Competing,
 				startFrom: options.startFrom,
+				hookRevision: options.hookRevision,
 			}),
 		);
 	}

@@ -1,6 +1,6 @@
 import { MAX_LIVE_FRAME_BYTES } from "../domain/frame-limits";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
-import { optionBag } from "./option-bag";
+import { optionBag } from "../domain/option-bag";
 
 export interface PublishWindowOptions {
 	readonly maxCount?: number;

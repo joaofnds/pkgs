@@ -114,7 +114,9 @@ export class FakeBroker implements Broker {
 			message.id,
 			message.body,
 			message.deliveryCount,
-			sub.delivery === DeliveryMode.Broadcast ? this.instanceId : undefined,
+			sub.delivery === DeliveryMode.Broadcast
+				? (registration.sub.instanceId ?? this.instanceId)
+				: undefined,
 		);
 		if (this.ackError !== undefined) {
 			delivered.failAckWith(this.ackError);

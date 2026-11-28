@@ -60,15 +60,17 @@ export class Worker {
 		sub: Subscription,
 		msg: DeliveredMessage,
 	): Promise<void> {
+		let instanceId: string | undefined;
 		try {
-			this.validateDelivery(sub, msg);
+			instanceId = msg.instanceId;
+			this.validateDelivery(sub, msg, instanceId);
 		} catch (error) {
 			await this.fail(sub, msg, error);
 			return;
 		}
 
 		if (sub.retry.exhaustedBy(msg.deliveryCount)) {
-			const topic = sub.parkingTopic(msg.instanceId);
+			const topic = sub.parkingTopic(instanceId);
 			const deadLetter = new DeadLetter({
 				body: msg.body,
 				details: {
@@ -96,7 +98,11 @@ export class Worker {
 		this.probe.processed(sub, msg, timing);
 	}
 
-	private validateDelivery(sub: Subscription, msg: DeliveredMessage): void {
+	private validateDelivery(
+		sub: Subscription,
+		msg: DeliveredMessage,
+		instanceId: string | undefined,
+	): void {
 		if (!sub.topic.equals(msg.topic)) {
 			throw new InvalidDeliveryError("topic", "the subscription topic");
 		}
@@ -105,15 +111,20 @@ export class Worker {
 		}
 		if (
 			(sub.delivery === DeliveryMode.Broadcast) !==
-			(msg.instanceId !== undefined)
+			(instanceId !== undefined)
 		) {
 			throw new InvalidDeliveryError(
 				"instanceId",
 				"present exactly for broadcast deliveries",
 			);
 		}
-		if (msg.instanceId !== undefined)
-			validateAddressPart(msg.instanceId, "delivery.instanceId");
+		if (sub.instanceId !== undefined && sub.instanceId !== instanceId)
+			throw new InvalidDeliveryError(
+				"instanceId",
+				"the registered broadcast member",
+			);
+		if (instanceId !== undefined)
+			validateAddressPart(instanceId, "delivery.instanceId");
 	}
 
 	private parkingSource(msg: DeliveredMessage): ParkingSource {

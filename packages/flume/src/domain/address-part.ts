@@ -4,7 +4,10 @@ export const DEFAULT_TOPOLOGY_GENERATION = "v2";
 const MAX_ADDRESS_PART_BYTES = 128;
 const encoder = new TextEncoder();
 
-export function validateAddressPart(value: string, field: string): void {
+export function validateAddressPart(
+	value: unknown,
+	field: string,
+): asserts value is string {
 	if (
 		typeof value !== "string" ||
 		value.length === 0 ||
