@@ -104,6 +104,7 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 		} finally {
 			await isolated.close();
 		}
+		const restoreTrigger = performance.now();
 		await lab.compose("start", leader, survivor);
 		await eventually(async () => {
 			for (const [seq, value] of [
@@ -118,7 +119,18 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 			const { cluster } = await admin.streams.info(name);
 			assert.equal(cluster?.replicas?.filter((node) => node.current).length, 2);
 		});
-		const position = await admin.consumers.info(name, durable);
+		const position = await eventually(async () => {
+			const consumer = await admin.consumers.info(name, durable);
+			assert.ok(
+				consumer.cluster?.leader && natsNodes.includes(consumer.cluster.leader),
+			);
+			assert.equal(
+				consumer.cluster.replicas?.filter((node) => node.current).length,
+				2,
+			);
+			return consumer;
+		});
+		const restoredConsumerMs = Math.ceil(performance.now() - restoreTrigger);
 		assert.equal(position.ack_floor.stream_seq, first.seq);
 		const { state, config } = await admin.streams.info(name);
 		const recoveredUnknown: number[] = [];
@@ -154,6 +166,7 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 			restoredAckFloor: settled.ack_floor.stream_seq,
 			recoveredUnknown,
 			durableAckFloor: position.ack_floor.stream_seq,
+			restoredConsumerMs,
 			confirmed: [first.seq, second.seq],
 			missingAfterRestart: 0,
 			quorumLossOutcome: "unconfirmed",
