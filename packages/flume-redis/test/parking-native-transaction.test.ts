@@ -1,5 +1,10 @@
 import { expect, it } from "bun:test";
-import { Flume, JsonCodec, SystemClock } from "@joaofnds/flume";
+import {
+	Flume,
+	JsonCodec,
+	PermanentFailure,
+	SystemClock,
+} from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { waitFor, waitForResult } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
@@ -275,7 +280,9 @@ it("retains both native charges when the settled source's row points at its peer
 		"v:live:2-0": "before-handler",
 	};
 	await h.maint.hSet(key, charges);
-	await expect(op.forgetSettled(member, "live", "1-0")).rejects.toThrow();
+	await expect(op.forgetSettled(member, "live", "1-0")).rejects.toMatchObject({
+		reason: "refused",
+	});
 	expect((await h.maint.hmGet(key, Object.keys(charges))).map(String)).toEqual(
 		Object.values(charges),
 	);
@@ -286,6 +293,81 @@ it("retains both native charges when the settled source's row points at its peer
 			(v) => (v === null ? null : String(v)),
 		),
 	).toEqual([null, "live:2-0", null, JSON.stringify(row)]);
+});
+
+it("continues consuming when a confirmed source is retired during the sweeper's ownership check", async () => {
+	const reclaim = { interval: 250, staggerMs: 0 };
+	using proxy = await FaultProxy.start(REDIS_URL);
+	await using h = await BrokerHarness.start({
+		reclaim,
+		redis: { url: proxy.url },
+		members: [{ name: "ship" }],
+	});
+	const member = h.manifest.topics[0].subscriptions[0],
+		key = h.addresses.parkingState(member.parking),
+		op = new RedisParkingOperator(h.maint, h.manifest, h.registration, reclaim),
+		probe = new FakeProbe();
+	const app = new Flume({
+		broker: h.broker,
+		namespace: "worker",
+		clock: new SystemClock(),
+		codec: new JsonCodec(),
+		probe,
+	});
+	const entered = Promise.withResolvers<void>(),
+		release = Promise.withResolvers<void>();
+	const subscription = app.on(member, {
+		async handle(event) {
+			if (event.payload === "invalid")
+				throw new PermanentFailure("closed order");
+			entered.resolve();
+			await release.promise;
+		},
+	});
+	await app.start();
+	try {
+		await app.emit(member.topic.name, "accepted");
+		await waitForResult(entered.promise, "ordinary handler holding slot zero");
+		const readingSlot = proxy.stallOn(
+			`$4\r\nHGET\r\n$${Buffer.byteLength(key)}\r\n${key}\r\n$3\r\ns:1\r\n`,
+		);
+		// This charge survives a confirmed original XACK until either cleaner wins.
+		await h.maint.hSet(key, {
+			"s:1": "live:1-0",
+			"m:live:1-0": JSON.stringify({
+				slot: 1,
+				originalCount: 1,
+				attempts: 0,
+				totalAttempts: 0,
+				episode: 1,
+				limit: 1,
+				last: 1,
+				next: 1,
+			}),
+			"v:live:1-0": "before-handler",
+		});
+		await waitForResult(
+			readingSlot,
+			"sweeper reading an already settled source",
+		);
+		expect(await op.forgetSettled(member, "live", "1-0")).toBe(true);
+		proxy.resume();
+		release.resolve();
+		await app.emit(member.topic.name, "invalid");
+		await waitFor(
+			() =>
+				probe.processedCalls.length === 1 &&
+				probe.deadLetteredCalls.length === 1,
+		);
+		expect(subscription.state.status).toBe("running");
+		expect(probe.handlerInvocations).toHaveLength(2);
+		expect(probe.ackFailedCalls).toHaveLength(0);
+		expect(await h.maint.xLen(h.stream(member.parking))).toBe(1);
+	} finally {
+		release.resolve();
+		proxy.resume();
+		await app.stop();
+	}
 });
 
 it("rechecks physical slot ownership when the hash changes during confirmed XACK cleanup", async () => {

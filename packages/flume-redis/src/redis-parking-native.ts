@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { RESP_TYPES, WatchError } from "redis";
 import type { RedisParkingIncident } from "./broker-probe";
 import type { ReadClient, WriteClient } from "./clients";
+import type { RedisAdminClient } from "./redis-admin-session";
 import { RedisCommandLane } from "./redis-command-lane";
 import { RedisCommandRefused } from "./redis-command-refused";
 import {
@@ -192,8 +193,17 @@ export async function getBinary(
 		.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer })
 		.sendCommand<Buffer | null>(["HGET", key, field]);
 }
+export async function refuseParkingSlot(
+	client: Pick<RedisAdminClient, "multi">,
+): Promise<never> {
+	// Separate reads can straddle a legitimate slot retirement. Redis aborts
+	// this empty EXEC if the watched evidence changed. Only a stable mismatch
+	// establishes that the durable ownership records disagree.
+	await client.multi().exec();
+	throw drift("parking slot ownership");
+}
 export async function retirementFields(
-	client: RedisTopologyClient,
+	client: Pick<RedisAdminClient, "sendCommand" | "multi">,
 	key: string,
 	revision: string,
 	limit: number,
@@ -202,12 +212,12 @@ export async function retirementFields(
 	observed?: { slot: number | undefined; occupant: string | null },
 ): Promise<string[]> {
 	if (row.slot >= limit || (observed && observed.slot !== row.slot))
-		throw drift("parking slot ownership");
+		return refuseParkingSlot(client);
 	const occupant = observed
 		? observed.occupant
 		: await client.sendCommand(["HGET", key, `s:${row.slot}`]);
 	if (occupant === null || String(occupant) !== op)
-		throw drift("parking slot ownership");
+		return refuseParkingSlot(client);
 	const fields = [
 		"HDEL",
 		key,

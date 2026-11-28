@@ -28,11 +28,12 @@ import {
 	ParkingSource,
 	parkingSlots,
 	redisNow,
+	refuseParkingSlot,
 	retirementFields,
 	transaction,
 	watchedTransaction,
 } from "./redis-parking-native";
-import { drift, RedisRegistration } from "./redis-registration";
+import { RedisRegistration } from "./redis-registration";
 import { compareStreamIds } from "./stream-id";
 
 export class RedisParkingDisposition implements DeliveryDisposition {
@@ -143,7 +144,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 						free = slots.indexOf(null);
 					this.observeCapacity(free < 0);
 					if (slots.indexOf(this.op) !== (record?.row.slot ?? -1))
-						throw drift("parking slot ownership");
+						return refuseParkingSlot(c);
 					const slot = record?.row.slot ?? free;
 					if (slot < 0) return "held";
 					const fence = `${this.key}:slot:${slot}`;
@@ -562,7 +563,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 					if (!record || (!record.invokable && (!ack || !record.row.position)))
 						throw new RedisCommandRefused("Unsettled parking decision");
 					if (record.row.slot !== this.sourceSlot || occupant !== this.op)
-						throw drift("parking slot ownership");
+						return refuseParkingSlot(c);
 					this.execution.assertCanSettle();
 					if (ack) {
 						const [result] = await execNative(c, [
