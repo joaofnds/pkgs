@@ -55,7 +55,7 @@ interface LocalGrant {
 	allocatedAt: number;
 	token: string;
 	active: number;
-	free: number;
+	readonly freeSince: number[];
 	returned: number;
 	confirmed: number;
 	expires: number;
@@ -75,23 +75,41 @@ export class ParkingSeats {
 		private readonly giveBack: ReleaseGrants,
 	) {}
 	private forgetUnused(grant: LocalGrant) {
-		if (!grant.active && !grant.free && grant.confirmed === grant.returned)
+		if (
+			!grant.active &&
+			!grant.freeSince.length &&
+			grant.confirmed === grant.returned
+		)
 			this.grants.delete(grant.token);
 	}
 	private scheduleIdle(grant: LocalGrant) {
-		if (!grant.free || !grant.pooled) {
+		const oldest = grant.freeSince[0];
+		if (oldest === undefined || !grant.pooled) {
 			clearTimeout(grant.idle);
 			grant.idle = undefined;
 			this.forgetUnused(grant);
 			return;
 		}
 		if (grant.idle) return;
-		grant.idle = setTimeout(() => {
-			grant.idle = undefined;
-			grant.returned += grant.free;
-			grant.free = 0;
-			this.drain();
-		}, idleParkingGrantMs);
+		grant.idle = setTimeout(
+			() => {
+				grant.idle = undefined;
+				const cutoff = performance.now() - idleParkingGrantMs;
+				let count = 0;
+				while (
+					count < grant.freeSince.length &&
+					grant.freeSince[count] <= cutoff
+				)
+					count++;
+				if (count) {
+					grant.freeSince.splice(0, count);
+					grant.returned += count;
+					this.drain();
+				}
+				this.scheduleIdle(grant);
+			},
+			Math.max(1, Math.ceil(oldest + idleParkingGrantMs - performance.now())),
+		);
 		grant.idle.unref();
 	}
 	private drain() {
@@ -157,15 +175,17 @@ export class ParkingSeats {
 				}
 				if (grant.socket !== socket) continue;
 				active += grant.active;
-				if (!grant.free) continue;
+				if (!grant.freeSince.length) continue;
 				if (grant.expires - performance.now() <= minimumMs) {
 					clearTimeout(grant.idle);
-					grant.returned += grant.free;
-					grant.free = 0;
+					grant.idle = undefined;
+					grant.returned += grant.freeSince.length;
+					grant.freeSince.length = 0;
 					this.drain();
 					continue;
 				}
-				grant.free--;
+				// Reuse the most recently released unit so idle surplus can age out.
+				grant.freeSince.pop();
 				grant.active++;
 				this.scheduleIdle(grant);
 				return {
@@ -195,7 +215,9 @@ export class ParkingSeats {
 						socket,
 						token,
 						active: 0,
-						free: admitted ? row.units : 0,
+						freeSince: Array<number>(admitted ? row.units : 0).fill(
+							performance.now(),
+						),
 						returned: admitted ? 0 : row.units,
 						confirmed: 0,
 						allocatedAt: row.allocatedAt,
@@ -233,7 +255,7 @@ export class ParkingSeats {
 		if (!grant) return;
 		grant.active--;
 		if (!burn) {
-			if (grant.pooled) grant.free++;
+			if (grant.pooled) grant.freeSince.push(performance.now());
 			else {
 				grant.returned++;
 				this.drain();
