@@ -25,7 +25,11 @@ export interface RedisRetirementConnections {
 
 export type RedisConsumerRetirement =
 	| { readonly state: "absent" }
-	| { readonly state: "retained"; readonly pending: string };
+	| {
+			readonly state: "retained";
+			readonly route: "live" | "replay";
+			readonly pending: string;
+	  };
 
 interface ConsumerTarget {
 	authority: string;
@@ -77,7 +81,8 @@ export class RedisRetirementOperator {
 		validateAddressPart(successor, "redis.retirement.successor");
 		const { receipt, manifest, addresses } = this.registration;
 		const group = this.registration.group(member),
-			stream = addresses.stream(member.topic);
+			stream = addresses.stream(member.topic),
+			replay = addresses.replay(member.parking);
 		const target = JSON.stringify([
 			manifest.generation,
 			member.parking.key(),
@@ -135,6 +140,7 @@ export class RedisRetirementOperator {
 					) !== JSON.stringify(declared)
 				)
 					throw drift("retirement membership differs");
+				await this.requireReadFence(client, replay, group, consumer);
 				const observed = await this.requireReadFence(
 					client,
 					stream,
@@ -164,36 +170,51 @@ export class RedisRetirementOperator {
 					addresses.seal,
 					addresses.membershipRevision,
 					addresses.routeKey(stream),
+					replay,
+					addresses.routeKey(replay),
 					addresses.specificationKey(group),
 				],
 				async () => {
 					const current = await inspect();
 					if (JSON.stringify(current) !== JSON.stringify(intent))
 						throw drift("retirement target changed");
-					const pending = await this.writer.sendCommand([
-						"XPENDING",
-						stream,
-						group,
-						"-",
-						"+",
-						"1",
-						consumer,
-					]);
-					if (!Array.isArray(pending) || pending.length > 1)
-						throw drift("retirement pending observation");
-					if (pending.length) {
-						const row = pending[0];
-						if (!Array.isArray(row) || row.length !== 4 || row[1] !== consumer)
-							throw drift("retirement pending owner");
-						return JSON.stringify({
-							state: "retained",
-							pending: streamId(row[0]),
-						});
+					for (const key of [stream, replay]) {
+						const pending = await this.writer.sendCommand([
+							"XPENDING",
+							key,
+							group,
+							"-",
+							"+",
+							"1",
+							consumer,
+						]);
+						if (!Array.isArray(pending) || pending.length > 1)
+							throw drift("retirement pending observation");
+						if (pending.length) {
+							const row = pending[0];
+							if (
+								!Array.isArray(row) ||
+								row.length !== 4 ||
+								row[1] !== consumer
+							)
+								throw drift("retirement pending owner");
+							return JSON.stringify({
+								state: "retained",
+								route: key === stream ? "live" : "replay",
+								pending: streamId(row[0]),
+							});
+						}
 					}
-					const [removedPending] = await this.session.execute([
-						["XGROUP", "DELCONSUMER", stream, group, consumer],
-					]);
-					if (removedPending !== 0)
+					const removed = await this.session.execute(
+						[stream, replay].map((key) => [
+							"XGROUP",
+							"DELCONSUMER",
+							key,
+							group,
+							consumer,
+						]),
+					);
+					if (removed.some((count) => count !== 0))
 						throw drift("retirement lost its reader fence");
 					return JSON.stringify({ state: "absent" });
 				},
@@ -212,7 +233,11 @@ export class RedisRetirementOperator {
 				reconcile: submit,
 			},
 		);
-		return JSON.parse(result);
+		const receiptResult = JSON.parse(result);
+		if (receiptResult.state === "retained" && receiptResult.route === undefined)
+			return { ...receiptResult, route: "live" };
+
+		return receiptResult;
 	}
 
 	private async requireReadFence(

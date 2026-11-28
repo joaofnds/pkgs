@@ -15,6 +15,7 @@ import {
 	JetStreamError,
 	JsMsg,
 } from "@nats-io/jetstream";
+import { JetStreamStatusError } from "@nats-io/jetstream/internal";
 import { QueuedIteratorImpl } from "@nats-io/nats-core/internal";
 import { BrokerNotConnectedError } from "./broker-not-connected-error";
 import { DeliveryFailurePoint } from "./broker-probe";
@@ -25,12 +26,14 @@ import {
 	pullHeartbeatMs,
 } from "./consume-options";
 import { natsConnectionFailure } from "./nats-failure-reason";
+import { PullRoute } from "./nats-pull-routes";
 import { PullReplyInbox } from "./pull-reply-inbox";
 
 export type Dispatch = (
 	msg: JsMsg,
 	execution: DeliveryExecution,
 	onDispatch: () => void,
+	replay?: "replay",
 ) => Promise<void>;
 
 export interface NatsMessageSource {
@@ -46,10 +49,18 @@ interface ConsumerDrainOptions {
 	readonly idleHeartbeat: number;
 	readonly inbox: PullReplyInbox;
 	readonly durable: Consumer;
+	readonly select?: (count: number, epoch: AbortSignal) => Promise<PullRoute>;
 	readonly connection: ConnectionEvents;
 	readonly verifiedSocket: (force?: boolean) => Promise<Socket>;
-	readonly report: (error: unknown, point: DeliveryFailurePoint) => void;
-	readonly atPendingLimit: (epoch: AbortSignal) => Promise<boolean>;
+	readonly report: (
+		error: unknown,
+		point: DeliveryFailurePoint,
+		replay?: "replay",
+	) => void;
+	readonly atPendingLimit: (
+		epoch: AbortSignal,
+		replay?: "replay",
+	) => Promise<boolean>;
 	readonly reportStall: (reason: "execution_slots" | "max_ack_pending") => void;
 }
 
@@ -129,6 +140,17 @@ export class ConsumerDrain implements NatsMessageSource {
 					await this.pull(batch, deliver);
 				} catch (error) {
 					if (this.stopped.signal.aborted || this.disconnected) continue;
+					if (error instanceof JetStreamStatusError && error.code === 503) {
+						// A deleted route can lose its NEXT responder before the SDK observes
+						// consumer_deleted. Authenticate the route before classifying the end.
+						recheck = true;
+						await delay(this.options.idle_heartbeat, undefined, {
+							signal: this.stopped.signal,
+						}).catch((cause) => {
+							if (!this.stopped.signal.aborted) throw cause;
+						});
+						continue;
+					}
 					// Pinned jetstream 3.4 terminates each non-ordered finite fetch
 					// with this error after emitting its missed-heartbeat notification.
 					if (
@@ -143,7 +165,7 @@ export class ConsumerDrain implements NatsMessageSource {
 						error.reason === "lease"
 					)
 						this.config.report(error, pullFailure);
-					else if (!(error instanceof BrokerNotConnectedError)) throw error;
+					else if (!retryableInspection(error)) throw error;
 					// Let the event loop advance after a missed pull window or a socket
 					// that has disappeared ahead of its asynchronous disconnect event.
 					await new Promise<void>((wake) => setTimeout(wake, 50));
@@ -203,20 +225,33 @@ export class ConsumerDrain implements NatsMessageSource {
 			const closed = () =>
 				this.stopped.signal.aborted || epoch.aborted || !current();
 			if (closed()) return;
+			const route: PullRoute = this.config.select
+				? await this.config.select(batch.count, epoch)
+				: { durable: this.config.durable, count: batch.count };
+			if (closed()) return;
 			const expires = Math.min(
 				this.options.expires,
+				route.maxExpires ?? Infinity,
 				batch.remainingPullWaitMs(),
 			);
 			if (expires < minimumFetchExpiresMs)
 				throw new DeliveryAdmissionError("lease");
 			let expired = false;
-			retire = this.config.inbox.begin(socket, batch, expires, epoch, () => {
-				expired = true;
-				this.current?.stop();
-			});
-			const source = await this.config.durable.fetch({
+			retire = this.config.inbox.begin(
+				socket,
+				batch,
+				expires,
+				epoch,
+				() => {
+					expired = true;
+					this.current?.stop();
+				},
+				route.count,
+				route.noWait ? () => this.current?.stop() : undefined,
+			);
+			const source = await route.durable.fetch({
 				...this.options,
-				max_messages: batch.count,
+				max_messages: route.count,
 				expires,
 				idle_heartbeat: pullHeartbeatMs(expires),
 			});
@@ -239,6 +274,7 @@ export class ConsumerDrain implements NatsMessageSource {
 									() => {
 										dispatchEntered = true;
 									},
+									route.replay,
 								),
 							epoch,
 						)
@@ -246,6 +282,7 @@ export class ConsumerDrain implements NatsMessageSource {
 							this.config.report(
 								error,
 								deliveryFailurePoint(msg, dispatchEntered),
+								route.replay,
 							),
 						);
 				}
@@ -256,17 +293,21 @@ export class ConsumerDrain implements NatsMessageSource {
 			}
 			if (expired) throw new DeliveryAdmissionError("lease");
 			if (before === this.deliverySequence && !closed())
-				this.inspectPending(epoch, before);
+				this.inspectPending(epoch, before, route.replay);
 		} finally {
 			retire();
 		}
 	}
 
-	private inspectPending(epoch: AbortSignal, sequence: number) {
+	private inspectPending(
+		epoch: AbortSignal,
+		sequence: number,
+		replay?: "replay",
+	) {
 		if (this.inspectingPending) return;
 		this.inspectingPending = true;
 		void this.config
-			.atPendingLimit(epoch)
+			.atPendingLimit(epoch, replay)
 			.then((stalled) => {
 				if (
 					epoch.aborted ||

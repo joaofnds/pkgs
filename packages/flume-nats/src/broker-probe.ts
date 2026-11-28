@@ -44,6 +44,7 @@ export type DeliveryFailurePoint =
 
 export type DeliveryFailure = DeliveryFailurePoint &
 	FailureObservation & {
+		readonly parkingRetained?: true;
 		readonly subject: string;
 		readonly durable: string;
 	};
@@ -53,7 +54,17 @@ export interface RetryFallback {
 	readonly reason: BackoffFallback;
 }
 
+export interface ParkingIncident {
+	readonly id: string;
+	readonly subject: string;
+	readonly route: "live" | "replay";
+	readonly position: string;
+	readonly attempts: number;
+	readonly elapsedMs: number;
+}
+
 export interface BrokerProbe {
+	parkingStalled?(incident: ParkingIncident): void;
 	policyFailed?(cause: FailureObservation): void;
 	connected(): void;
 	disconnected(): void;

@@ -6,6 +6,7 @@ export * from "./logging-broker-probe";
 export {
 	addressFor,
 	consumerAddressFor,
+	natsReplayAddress,
 	type StreamAddress,
 	subjectFor,
 } from "./nats-address";

@@ -330,17 +330,29 @@ describe(NatsStreamsBroker, () => {
 
 			expect(record?.data.byteLength).toBe(maximum);
 			const subject = subjectFor(topic, generation);
+			const parkingHeaders =
+				role === "parking"
+					? Buffer.byteLength(
+							`Flume-Park-Id: ${"f".repeat(64)}\r\nNats-Expected-Last-Sequence: ${Number.MAX_SAFE_INTEGER}\r\n`,
+						)
+					: 0;
 			await expect(
-				harness.js.publish(subject, new Uint8Array(maximum + 1), {
-					expect: { streamName: stream.name },
-				}),
+				harness.js.publish(
+					subject,
+					new Uint8Array(maximum + parkingHeaders + 1),
+					{
+						expect: { streamName: stream.name },
+					},
+				),
 			).rejects.toBeInstanceOf(JetStreamApiError);
 			const stored = await harness.jsm.streams.info(stream.name);
 			expect(stored.state.messages).toBe(1);
 			const headerBytes = Buffer.byteLength(
 				`NATS/1.0\r\nNats-Expected-Stream: ${stream.name}\r\n\r\n`,
 			);
-			expect(stored.config.max_msg_size).toBe(maximum + headerBytes);
+			expect(stored.config.max_msg_size).toBe(
+				maximum + headerBytes + parkingHeaders,
+			);
 			expect(
 				await harness.js.publish(
 					subject,

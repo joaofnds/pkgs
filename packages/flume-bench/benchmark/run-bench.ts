@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createClient } from "redis";
-import { LocalBrokerLab } from "../qualification/local-broker-lab";
+import { eventually, LocalBrokerLab } from "../qualification/local-broker-lab";
 
 async function run(command: string[]) {
 	assert.ok(command.length, "A benchmark command is required");
@@ -11,8 +11,12 @@ async function run(command: string[]) {
 	const runtimePassword = `bench-${randomUUID()}`;
 	const bullPassword = randomUUID();
 	process.env.FLUME_BENCH_RUNTIME_PASSWORD = runtimePassword;
+	const replicated = process.env.FLUME_WORKLOAD_PROFILE === "replicated";
+	const file = replicated
+		? "qualification/workload-compose.yaml"
+		: "compose.yaml";
 	const compose = (...args: string[]) =>
-		lab.docker("compose", "-p", lab.project, "-f", "compose.yaml", ...args);
+		lab.docker("compose", "-p", lab.project, "-f", file, ...args);
 	console.log("Disposable benchmark project", lab.project);
 	let interrupted: NodeJS.Signals | undefined;
 	let child: ReturnType<typeof spawn> | undefined;
@@ -25,10 +29,18 @@ async function run(command: string[]) {
 	try {
 		await compose("up", "-d", "--wait", "--wait-timeout", "40");
 		const [redis, nats] = await Promise.all([
-			compose("port", "redis", "6379"),
-			compose("port", "nats", "4222"),
+			compose("port", replicated ? "primary" : "redis", "6379"),
+			compose("port", replicated ? "nats-a" : "nats", "4222"),
 		]);
-		for (const address of [redis, nats])
+		const replica = replicated
+			? await compose("port", "replica", "6379")
+			: undefined;
+		const peers = replicated
+			? await Promise.all(
+					["nats-a", "nats-b", "nats-c"].map((n) => compose("port", n, "4222")),
+				)
+			: [nats];
+		for (const address of [redis, ...(replica ? [replica] : []), ...peers])
 			assert.match(address, /^127\.0\.0\.1:\d+$/);
 		const admin = createClient({
 			url: `redis://${redis}`,
@@ -41,30 +53,36 @@ async function run(command: string[]) {
 		});
 		try {
 			await admin.connect();
-			await admin.sendCommand([
-				"ACL",
-				"SETUSER",
-				"bull",
-				"reset",
-				"on",
-				`>${bullPassword}`,
-				"~bull:bench.bullmq:*",
-				"&bull:bench.bullmq:*",
-				"+@read",
-				"+@write",
-				"+@connection",
-				"+@scripting",
-				"+@transaction",
-				"+@pubsub",
-				"-@admin",
-				"-@dangerous",
-				"+info",
-				"+client|setname",
-				"+client|setinfo",
-				"+eval",
-				"+evalsha",
-				"+script|load",
-			]);
+			if (replicated) {
+				await eventually(async () => {
+					const info = await admin.info("replication");
+					assert.match(info, /^slave0:.*state=online(?:,|$)/m);
+				});
+			} else
+				await admin.sendCommand([
+					"ACL",
+					"SETUSER",
+					"bull",
+					"reset",
+					"on",
+					`>${bullPassword}`,
+					"~bull:bench.bullmq:*",
+					"&bull:bench.bullmq:*",
+					"+@read",
+					"+@write",
+					"+@connection",
+					"+@scripting",
+					"+@transaction",
+					"+@pubsub",
+					"-@admin",
+					"-@dangerous",
+					"+info",
+					"+client|setname",
+					"+client|setinfo",
+					"+eval",
+					"+evalsha",
+					"+script|load",
+				]);
 		} finally {
 			if (admin.isOpen) await admin.close();
 		}
@@ -76,7 +94,9 @@ async function run(command: string[]) {
 				DOCKER_CONTEXT: "",
 				DOCKER_HOST: lab.endpoint,
 				COMPOSE_PROJECT_NAME: lab.project,
-				COMPOSE_FILE: "compose.yaml",
+				COMPOSE_FILE: file,
+				...(replica && { FLUME_BENCH_REPLICA: replica }),
+				FLUME_BENCH_NATS_PEERS: peers.join(","),
 				FLUME_LAB_PASSWORD: lab.password,
 				FLUME_BENCH_BULL_PASSWORD: bullPassword,
 				FLUME_BENCH_REDIS: redis,

@@ -17,7 +17,7 @@ import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { DiscardPolicy, jetstreamManager } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 import { NatsTopology, NatsTopologyAdmin } from "../src";
-import { addressFor } from "../src/nats-address";
+import { addressFor, natsReplayAddress } from "../src/nats-address";
 import { NATS_URL, NatsHarness } from "./support/nats-harness";
 
 it("maps each entitlement to a distinct exact-subject stream", () => {
@@ -45,6 +45,11 @@ it("retries enrollment at its captured tail and reattaches without resetting the
 	const admin = new NatsTopologyAdmin(harness.jsm, manifest, options);
 	const stream = await admin.createStream(partition.topic, "stream-operation");
 	const parking = await admin.createStream(member.parking, "parking-operation");
+	const control = await admin.createStream(
+		member.parking,
+		"control-operation",
+		"control",
+	);
 	const { subject } = addressFor(partition.topic, generation);
 	await harness.js.publish(subject, "old");
 	const intent = await admin.enrollmentIntent(
@@ -83,9 +88,23 @@ it("retries enrollment at its captured tail and reattaches without resetting the
 	proxy.resume();
 	const receipt = await admin.createConsumer(member, intent);
 	expect(receipt.created).toBe(committed.created);
+	const replay = await admin.createStream(
+		member.parking,
+		"replay-operation",
+		"replay",
+	);
+	const replayIntent = await admin.enrollmentIntent(
+		member,
+		replay,
+		"replay-enrollment",
+	);
+	const replayConsumer = await admin.createConsumer(member, replayIntent);
 	const topology = new NatsTopology(
 		manifest,
-		{ streams: [stream, parking], consumers: [receipt] },
+		{
+			streams: [stream, parking, replay, control],
+			consumers: [receipt, replayConsumer],
+		},
 		options,
 	);
 	const sub = new Subscription({
@@ -151,6 +170,18 @@ it("keeps a live writer on the registered stream while its credential rejects ad
 	expect(await received.promise).toBe("1");
 	await using raw = await connect(nats);
 	const limited = await jetstreamManager(raw, { timeout: 300 });
+	const replay = natsReplayAddress(
+		topology.manifest.requireSubscription(sub),
+		topology.manifest.generation,
+	);
+	await expect(
+		raw.request(replay.subject, Uint8Array.of(42), { timeout: 300 }),
+	).rejects.toMatchObject({
+		cause: { name: "PermissionViolationError", subject: replay.subject },
+	});
+	expect(
+		(await harness.jsm.streams.info(replay.stream.name)).state.messages,
+	).toBe(0);
 	const physical = addressFor(topic, "authority").stream.name;
 	const original = await topology.inspectStream(harness.jsm, topic);
 	await expect(

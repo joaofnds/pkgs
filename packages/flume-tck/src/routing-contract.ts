@@ -67,19 +67,19 @@ export function registerCompetingTests<B extends Broker>(
 			await message.ack();
 		});
 
-		// Publish beyond the held consumer's test prefetch so the peer has fresh work.
-		const remaining = ["buffer-1", "buffer-2", "peer"];
+		const slots = fixture.member(topic.name, "shared").execution.slots;
+		const remaining = Array.from({ length: slots }, (_, i) => `event-${i + 1}`);
 		try {
 			await first.publish(topic, encode("held"));
 			await fixture.waitFor(
 				() => a.length >= 1,
 				"consumer A did not start its held event",
 			);
+			for (const body of remaining) await first.publish(topic, encode(body));
 			await fixture.consume(second, topic, "shared", async (message) => {
 				await recordB(message);
 				peerSettled = true;
 			});
-			for (const body of remaining) await first.publish(topic, encode(body));
 			await fixture.waitFor(
 				() => peerSettled,
 				"consumer B did not receive an event while A was held",

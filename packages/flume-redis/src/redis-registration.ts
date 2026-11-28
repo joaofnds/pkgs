@@ -9,6 +9,7 @@ import {
 } from "@joaofnds/flume";
 import { ReclaimOptions } from "./options";
 import { RedisAddresses } from "./redis-addresses";
+
 import { compareStreamIds } from "./stream-id";
 import { UnsupportedRetryDelayError } from "./unsupported-retry-delay-error";
 
@@ -96,6 +97,7 @@ export class RedisRegistration {
 			.update(
 				JSON.stringify([
 					authority,
+					"native-parking-1",
 					manifest.revision,
 					reclaim.interval,
 					reclaim.minIdleTime,
@@ -141,7 +143,12 @@ export class RedisRegistration {
 			throw drift("generation declaration or reclaim policy");
 	}
 	async verifyRoute(client: RedisTopologyClient, topic: Topic): Promise<void> {
-		const stream = this.addresses.stream(topic);
+		return this.verifyStream(client, this.addresses.stream(topic));
+	}
+	async verifyStream(
+		client: RedisTopologyClient,
+		stream: string,
+	): Promise<void> {
 		const [marker, type] = await Promise.all([
 			client.sendCommand(["GET", this.addresses.routeKey(stream)]),
 			client.sendCommand(["TYPE", stream]),
@@ -172,8 +179,10 @@ export class RedisRegistration {
 		await this.membershipRevision(client);
 		for (const partition of this.manifest.topics) {
 			await this.verifyRoute(client, partition.topic);
-			for (const member of partition.subscriptions)
+			for (const member of partition.subscriptions) {
 				await this.verifyRoute(client, member.parking);
+				await this.verifyStream(client, this.addresses.replay(member.parking));
+			}
 		}
 	}
 	async verifyMember(
@@ -184,13 +193,25 @@ export class RedisRegistration {
 		await Promise.all([
 			this.verifyRoute(client, member.topic),
 			this.verifyRoute(client, member.parking),
+			this.verifyStream(client, this.addresses.replay(member.parking)),
 		]);
 		const group = this.group(member);
 		const stream = this.addresses.stream(member.topic);
-		const [receipt, groups] = await Promise.all([
+		const [receipt, groups, replayGroups] = await Promise.all([
 			client.sendCommand(["GET", this.addresses.specificationKey(group)]),
 			client.sendCommand(["XINFO", "GROUPS", stream]),
+			client.sendCommand([
+				"XINFO",
+				"GROUPS",
+				this.addresses.replay(member.parking),
+			]),
 		]);
+		if (
+			!Array.isArray(replayGroups) ||
+			replayGroups.length !== 1 ||
+			String(fields(replayGroups[0]).get("name")) !== group
+		)
+			throw missing("exclusive member replay group");
 		if (!Array.isArray(groups)) throw drift("group metadata");
 		const observed = groups
 			.map(fields)

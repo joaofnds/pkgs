@@ -7,13 +7,17 @@ interface Admin {
 	sendCommand(command: string[]): Promise<unknown>;
 }
 
-export async function singleBenchmarkPrimary(client: Admin): Promise<string> {
+export async function singleBenchmarkPrimary(
+	client: Admin,
+	replicas: 0 | 1 = 0,
+): Promise<string> {
 	const info = String(
 		await client.sendCommand(["INFO", "server", "replication", "cluster"]),
 	);
 	assert.match(info, /^redis_mode:standalone\r?$/m);
 	assert.match(info, /^role:master\r?$/m);
-	assert.match(info, /^connected_slaves:0\r?$/m);
+	assert.ok(info.split(/\r?\n/).includes(`connected_slaves:${replicas}`));
+	if (replicas) assert.match(info, /^slave0:.*state=online(?:,|$)/m);
 	assert.match(info, /^cluster_enabled:0\r?$/m);
 	const id = /^run_id:([a-f0-9]{40})\r?$/m.exec(info)?.[1];
 	assert.ok(id, "missing benchmark Redis process identity");

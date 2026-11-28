@@ -1,27 +1,34 @@
 import { createHash } from "node:crypto";
 import {
 	ConsumerBindingError,
+	DeliveryMode,
 	deliveryPolicyRevision,
+	MAX_LIVE_FRAME_BYTES,
 	MAX_PARKING_FRAME_BYTES,
 	ManifestSubscription,
 	Topic,
 	TopologyManifest,
 	validateAddressPart,
 } from "@joaofnds/flume";
-import { JetStreamManager } from "@nats-io/jetstream";
+import { DiscardPolicy, JetStreamManager } from "@nats-io/jetstream";
 import {
 	addressFor,
 	durableAddressFor,
+	natsReplayAddress,
+	replayFrameBytes,
 	streamFrameBytes,
 } from "./nats-address";
 import { NatsEnrollmentIntent, NatsStreamReceipt } from "./nats-topology";
 import {
+	claimBytes,
 	durableConfig,
+	maxMemberIssuances,
 	NatsTopologyOptions,
 	NatsTopologyProfile,
 	requireMatch,
 	streamConfig,
 	validateStream,
+	witnessBytes,
 } from "./nats-topology-profile";
 export type Inspector = {
 	readonly streams: Pick<JetStreamManager["streams"], "info">;
@@ -31,6 +38,10 @@ export type Inspector = {
 export class NatsDeclaration {
 	readonly profile: NatsTopologyProfile;
 	private readonly revision: string;
+	private readonly capacity = new Map<
+		string,
+		{ live: number; replay: number; parking: number; control: number }
+	>();
 	constructor(
 		readonly manifest: TopologyManifest,
 		options: NatsTopologyOptions,
@@ -43,12 +54,44 @@ export class NatsDeclaration {
 		for (const partition of manifest.topics) {
 			addressFor(partition.topic, manifest.generation);
 			const members = partition.subscriptions.length;
-			if (members)
+			const broadcasts = partition.subscriptions.filter(
+				(m) => m.delivery === DeliveryMode.Broadcast,
+			).length;
+			const available =
+				this.profile.liveBytes -
+				broadcasts * (witnessBytes + maxMemberIssuances * claimBytes);
+			const replay = members ? Math.floor(available / (2 * members)) : 0;
+			const parkingBudget = members
+				? Math.floor(this.profile.parkingBytes / members)
+				: 0;
+			// Each sink retains one bounded CAS snapshot. Redelivery supplies the original body.
+			const pending = Math.max(
+				0,
+				...partition.subscriptions.map((m) => m.parkingRetry.maxPending),
+			);
+			const control = Math.min(
+				8192 * pending + 2048,
+				Math.floor(parkingBudget / 4),
+			);
+			const parking = parkingBudget - control;
+			if (members) {
 				requireMatch(
-					Math.floor(this.profile.parkingBytes / members) >=
+					parking >=
 						(this.profile.replicas === 3 ? MAX_PARKING_FRAME_BYTES + 1024 : 1),
 					"parking.capacity",
 				);
+				requireMatch(
+					replay >=
+						(this.profile.replicas === 3 ? MAX_LIVE_FRAME_BYTES + 1024 : 1),
+					"replay.capacity",
+				);
+			}
+			this.capacity.set(partition.topic.key(), {
+				live: available - replay * members,
+				replay,
+				parking,
+				control,
+			});
 			for (const member of partition.subscriptions) {
 				requireMatch(
 					member.execution.source.leaseMs !== "override" ||
@@ -56,32 +99,54 @@ export class NatsDeclaration {
 					"subscription.execution.leaseMs",
 				);
 				addressFor(member.parking, manifest.generation);
+				addressFor(member.parking, manifest.generation, "control");
+				natsReplayAddress(member, manifest.generation);
 				durableAddressFor(member, manifest.generation, member.instanceId);
 			}
 		}
 	}
 
-	streamDefinition(topic: Topic, operationId: string) {
+	streamDefinition(
+		topic: Topic,
+		operationId: string,
+		replay?: "replay" | "control",
+	) {
 		validateAddressPart(operationId, "nats.topology.operationId");
 		const partition = this.manifest.partition(topic);
-		const capacity =
-			topic.parking === undefined
-				? this.profile.liveBytes
-				: Math.floor(
-						this.profile.parkingBytes / partition.subscriptions.length,
-					);
-		requireMatch(
-			Number.isSafeInteger(capacity) && capacity > 0,
-			"parking.capacity",
-		);
-		const address = addressFor(topic, this.manifest.generation);
-		return streamConfig(
+		const budget = this.capacity.get(partition.topic.key());
+		requireMatch(budget !== undefined, "stream.capacity");
+		const address = addressFor(topic, this.manifest.generation, replay);
+		if (replay === "control") {
+			const capacity = budget.control;
+			requireMatch(capacity > 0, "parking.control.capacity");
+			return {
+				...streamConfig(
+					address,
+					capacity,
+					Math.max(1, capacity - 512),
+					this.profile.replicas,
+					this.metadata(operationId),
+				),
+				max_msgs: 1,
+				discard: DiscardPolicy.Old,
+				deny_purge: true,
+			};
+		}
+		const capacity = replay
+			? budget.replay
+			: topic.parking
+				? budget.parking
+				: budget.live;
+		const config = streamConfig(
 			address,
 			capacity,
-			streamFrameBytes(topic, address.stream),
+			replay
+				? replayFrameBytes(address.stream)
+				: streamFrameBytes(topic, address.stream),
 			this.profile.replicas,
 			this.metadata(operationId),
 		);
+		return replay ? { ...config, max_consumers: 1 } : config;
 	}
 
 	requireMember(member: ManifestSubscription): void {
@@ -113,11 +178,7 @@ export class NatsDeclaration {
 		intent: NatsEnrollmentIntent,
 	) {
 		this.requireMember(member);
-		const address = durableAddressFor(
-			member,
-			this.manifest.generation,
-			member.instanceId,
-		);
+		const address = this.memberRoute(member, intent.stream.stream).address;
 		requireMatch(
 			intent.durable === address.durable &&
 				intent.stream.stream === address.stream.name,
@@ -133,12 +194,29 @@ export class NatsDeclaration {
 			"flume.streamCreated": intent.stream.created,
 		});
 	}
+	memberRoute(member: ManifestSubscription, stream: string) {
+		const live = durableAddressFor(
+			member,
+			this.manifest.generation,
+			member.instanceId,
+		);
+		if (stream === live.stream.name)
+			return { address: live, topic: member.topic, replay: undefined };
+		const address = natsReplayAddress(member, this.manifest.generation);
+		requireMatch(stream === address.stream.name, "enrollment.address");
+		return { address, topic: member.parking, replay: "replay" as const };
+	}
 	private metadata(operationId: string) {
 		return { "flume.manifest": this.revision, "flume.operation": operationId };
 	}
 
-	async verifyStream(jsm: Inspector, topic: Topic, receipt: NatsStreamReceipt) {
-		const expected = this.streamDefinition(topic, receipt.operationId);
+	async verifyStream(
+		jsm: Inspector,
+		topic: Topic,
+		receipt: NatsStreamReceipt,
+		replay?: "replay" | "control",
+	) {
+		const expected = this.streamDefinition(topic, receipt.operationId, replay);
 		requireMatch(receipt.stream === expected.name, "stream.name");
 		const info = await jsm.streams.info(expected.name);
 		if (info.created !== receipt.created)

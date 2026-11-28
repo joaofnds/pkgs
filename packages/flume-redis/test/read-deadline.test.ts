@@ -178,7 +178,7 @@ describe.concurrent("read deadline", () => {
 				message: "the first delivery should land before the stall is armed",
 			});
 
-			proxy.stallOn("XPENDING");
+			proxy.stallOn("$8\r\nXPENDING\r\n");
 			await harness.makePendingEligible(
 				topic,
 				harness.group(topic, "deadline-pending"),

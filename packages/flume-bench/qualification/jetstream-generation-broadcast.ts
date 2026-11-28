@@ -13,6 +13,7 @@ import {
 	NatsTopology,
 	natsClaimAddress,
 	natsMemberWitnessAddress,
+	natsReplayAddress,
 } from "@joaofnds/flume-nats";
 import {
 	NatsTopologyOperator,
@@ -64,6 +65,8 @@ export async function broadcastSuccession(
 	const durable = topology.consumerReceipt(member);
 	const live = addressFor(member.topic, manifest.generation);
 	const parking = addressFor(member.parking, manifest.generation);
+	const control = addressFor(member.parking, manifest.generation, "control");
+	const replay = natsReplayAddress(member, manifest.generation);
 	const witness = natsMemberWitnessAddress(manifest.generation, member);
 	let retireEnabled = true;
 	const credentials: BroadcastCredentialFence<NatsBroadcastGrant> = {
@@ -125,11 +128,19 @@ export async function broadcastSuccession(
 			"$JS.API.INFO",
 			"$SYS.REQ.USER.INFO",
 			parking.subject,
+			control.subject,
+			`$JS.API.STREAM.INFO.${control.stream.name}`,
+			`$JS.API.STREAM.MSG.GET.${control.stream.name}`,
+			`$JS.API.STREAM.MSG.GET.${parking.stream.name}`,
 			`$JS.API.STREAM.INFO.${live.stream.name}`,
 			`$JS.API.STREAM.INFO.${parking.stream.name}`,
 			`$JS.API.CONSUMER.INFO.${live.stream.name}.${durable.durable}`,
 			`$JS.API.CONSUMER.MSG.NEXT.${live.stream.name}.${durable.durable}`,
 			`$JS.ACK.${live.stream.name}.${durable.durable}.>`,
+			`$JS.API.STREAM.INFO.${replay.stream.name}`,
+			`$JS.API.CONSUMER.INFO.${replay.stream.name}.${replay.durable}`,
+			`$JS.API.CONSUMER.MSG.NEXT.${replay.stream.name}.${replay.durable}`,
+			`$JS.ACK.${replay.stream.name}.${replay.durable}.>`,
 			claim.subject,
 			`$JS.API.STREAM.INFO.${claim.stream.name}`,
 			`$JS.API.STREAM.INFO.${witness.stream.name}`,
@@ -143,6 +154,8 @@ export async function broadcastSuccession(
 				const streams = [
 					live.stream.name,
 					parking.stream.name,
+					control.stream.name,
+					replay.stream.name,
 					claim.stream.name,
 					witness.stream.name,
 				];

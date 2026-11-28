@@ -11,12 +11,15 @@ export interface RedisAdminClient extends RedisTopologyClient {
 const activeTransactions = new WeakSet<RedisAdminClient>();
 
 export class RedisAdminSession {
-	constructor(readonly client: RedisAdminClient) {}
+	constructor(
+		readonly client: RedisAdminClient,
+		private readonly physical = client,
+	) {}
 
 	async watched<T>(keys: string[], work: () => Promise<T>): Promise<T> {
-		if (activeTransactions.has(this.client))
+		if (activeTransactions.has(this.physical))
 			throw drift("busy admin connection");
-		activeTransactions.add(this.client);
+		activeTransactions.add(this.physical);
 		try {
 			await this.client.watch(keys);
 			try {
@@ -25,7 +28,7 @@ export class RedisAdminSession {
 				await this.client.unwatch();
 			}
 		} finally {
-			activeTransactions.delete(this.client);
+			activeTransactions.delete(this.physical);
 		}
 	}
 

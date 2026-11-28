@@ -1,11 +1,20 @@
 import { observeFailure, observeSafely } from "@joaofnds/flume";
-import { BrokerProbe, RedisDeliveryIssue } from "./broker-probe";
+import {
+	BrokerProbe,
+	RedisDeliveryIssue,
+	RedisParkingIncident,
+} from "./broker-probe";
 import { ConsumerStall } from "./consumer-stall";
 import { ConsumerStop } from "./consumer-stop";
-import { RedriveResult } from "./redrive-result";
 
 export class GuardedBrokerProbe implements BrokerProbe<unknown> {
 	constructor(private readonly delegate: BrokerProbe) {}
+
+	parkingIncident(incident: RedisParkingIncident) {
+		observeSafely(() =>
+			this.delegate.parkingIncident?.(Object.freeze({ ...incident })),
+		);
+	}
 
 	policyFailed(cause: unknown): void {
 		observeSafely(() => this.delegate.policyFailed?.(observeFailure(cause)));
@@ -45,14 +54,6 @@ export class GuardedBrokerProbe implements BrokerProbe<unknown> {
 
 	healthCheckFailed(error: unknown): void {
 		observeSafely(() => this.delegate.healthCheckFailed(observeFailure(error)));
-	}
-
-	redrove(result: RedriveResult): void {
-		observeSafely(() =>
-			this.delegate.redrove(
-				Object.freeze({ redriven: result.redriven, skipped: result.skipped }),
-			),
-		);
 	}
 
 	consumerStalled(stall: ConsumerStall<unknown>): void {

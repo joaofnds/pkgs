@@ -39,9 +39,9 @@ choice.
 - **dead-letter (DLQ)** means storing an exhausted message in the subscription's
   parking destination before settling the original. Broadcast parking is scoped
   to the instance that exhausted its attempts.
-- **redrive** means republishing an event from parking. Redis currently copies
-  it to the original live topic. A stored receipt suppresses later replays for
-  the same logical ID. A failure before receipt storage can leave a duplicate.
+- **redrive** means asking the subscriber that parked an event to process it
+  again under its original event identity. One replay request can yield more
+  than one physical delivery if publication is uncertain.
 - **competing / broadcast** — `DeliveryMode`: one shared consumer group splitting
   work, versus a per-instance group so every instance sees every event.
 - **subscription name** identifies the handler within its service namespace and

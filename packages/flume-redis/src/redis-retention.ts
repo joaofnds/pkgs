@@ -16,6 +16,7 @@ const MAX_ID_PART = 18446744073709551615n;
 
 export interface RedisTrimIntent extends RedisTopologyReceipt {
 	readonly topic: string;
+	readonly replayMember?: string;
 	readonly membershipRevision: number;
 	readonly memberships: readonly string[];
 	readonly maxEntries: number;
@@ -101,13 +102,18 @@ export class RedisRetention {
 			throw drift(`trim selection must contain 1 through ${MAX_SPAN} entries`);
 		const { addresses, manifest } = this.registration;
 		const partition = manifest.partition(topic);
-		if (topic.parking || !partition.subscriptions.length)
+		const members = topic.parking
+			? partition.subscriptions.filter((member) => member.parking.equals(topic))
+			: partition.subscriptions;
+		if (!members.length)
 			throw drift("live retention requires at least one declared entitlement");
 		await this.qualify();
 		if ((await this.membershipRevision()) !== expectedMembershipRevision)
 			throw drift("stale membership revision");
-		await this.registration.verifyRoute(this.client, topic);
-		const stream = addresses.stream(topic);
+		const stream = topic.parking
+			? addresses.replay(topic)
+			: addresses.stream(topic);
+		await this.registration.verifyStream(this.client, stream);
 		const rows = await this.client.sendCommand(["XINFO", "GROUPS", stream]);
 		if (!Array.isArray(rows)) throw drift("group set");
 		const groups = new Map(
@@ -117,7 +123,7 @@ export class RedisRetention {
 		let lag: number | null = 0;
 		let pending = 0;
 		const memberships: string[] = [];
-		for (const member of partition.subscriptions) {
+		for (const member of members) {
 			const group = this.registration.group(member);
 			const info = groups.get(group);
 			if (!info) throw missing("manifest-entitled group");
@@ -126,7 +132,11 @@ export class RedisRetention {
 				"GET",
 				addresses.specificationKey(group),
 			]);
-			const origin = this.registration.verifyGroupPosition(receipt, info);
+			const origin = topic.parking
+				? "0-0"
+				: this.registration.verifyGroupPosition(receipt, info);
+			if (topic.parking)
+				await this.registration.verifyMember(this.client, member);
 			memberships.push(origin);
 			const groupLag = info.get("lag");
 			lag = groupLag == null || lag === null ? null : lag + Number(groupLag);
@@ -177,6 +187,7 @@ export class RedisRetention {
 		return Object.freeze({
 			...this.registration.receipt,
 			topic: topic.name,
+			...(topic.parking && { replayMember: topic.key() }),
 			membershipRevision: expectedMembershipRevision,
 			evidenceCutoff: upperCutoff,
 			memberships: Object.freeze(memberships),
@@ -198,8 +209,19 @@ export class RedisRetention {
 			intent.revision !== receipt.revision
 		)
 			throw drift("stale trim authority or generation");
-		const topic = new Topic(intent.topic);
-		const stream = addresses.stream(topic);
+		const live = new Topic(intent.topic);
+		const topic =
+			intent.replayMember === undefined
+				? live
+				: this.registration.manifest
+						.partition(live)
+						.subscriptions.find(
+							(member) => member.parking.key() === intent.replayMember,
+						)?.parking;
+		if (!topic) throw drift("unknown replay member trim intent");
+		const stream = topic.parking
+			? addresses.replay(topic)
+			: addresses.stream(topic);
 		if (
 			!Number.isSafeInteger(intent.selected) ||
 			intent.selected < 0 ||

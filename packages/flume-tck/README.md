@@ -50,7 +50,7 @@ Capability-gated behaviors (a broker declares what it supports; the rest are ski
 | `redelivery` | Stable IDs and incremented counts after nack, callback rejection, or stop with unsettled work. Dead-letter boundaries at one and two attempts. Sibling-handler isolation. |
 | `startFromBeginning` | replays events published before the subscription |
 | `broadcast` | Each instance receives exactly one copy of every event. |
-| `redrive` | Requires a `redrive()` hook. The hook reports zero on an empty stream. When redelivery is also enabled, the handler reprocesses the replayed dead letter. |
+| `redrive` | Implement `redrive(manifest, parking)` with a restricted operator transport. The helper `redriveParkingPage(transport, parking)` scans one bounded page and waits for durable replay confirmation. The suite checks empty parking and verifies that only the intended subscriber reprocesses a replay. |
 
 ## Testing the kit
 

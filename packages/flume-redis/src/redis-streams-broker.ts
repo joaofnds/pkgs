@@ -6,11 +6,12 @@ import {
 	ConsumerFailureReason,
 	ConsumerLifetime,
 	ConsumerObservation,
-	DeadLetter,
 	DeliveredMessage,
 	DeliveryAdmission,
 	InvalidFlumeConfigurationError,
 	MAX_LIVE_FRAME_BYTES,
+	MAX_PARKING_FRAME_BYTES,
+	type ManifestSubscription,
 	PreparedConsumer,
 	PublishOutcomeError,
 	PublishReservation,
@@ -22,7 +23,8 @@ import {
 	validateTopicFrame,
 } from "@joaofnds/flume";
 import { Throughput } from "@joaofnds/throughput";
-import { ErrorReply, RESP_TYPES } from "redis";
+import { ErrorReply } from "redis";
+
 import { BrokerAlreadyConnectedError } from "./broker-already-connected-error";
 import { BrokerClosedError } from "./broker-closed-error";
 import { BrokerNotConnectedError } from "./broker-not-connected-error";
@@ -49,11 +51,25 @@ import { RedisCommandRefused } from "./redis-command-refused";
 import { RedisConnection } from "./redis-connection";
 import { withRedisDeadline } from "./redis-deadline";
 import { RedisHandles } from "./redis-handles";
+import { RedisParkingDisposition } from "./redis-parking-disposition";
+import {
+	execNative,
+	getBinary,
+	getParkingRow,
+	parkingSlots,
+	redisNow,
+	transaction,
+} from "./redis-parking-native";
+import { RedisParkingTransport } from "./redis-parking-transport";
+import { publishRedisFrame } from "./redis-publish";
 import { RedisReaderRecovery } from "./redis-reader-recovery";
-import { RedisRegistration, RedisTopologyClient } from "./redis-registration";
+import {
+	RedisRegistration,
+	RedisTopologyClient,
+	streamId,
+} from "./redis-registration";
 import { RedisSocketRegistration } from "./redis-socket-registration";
-import { RedriveResult } from "./redrive-result";
-import { bodyOf, PAYLOAD_FIELD } from "./stream-message";
+
 import { UnsupportedRetryDelayError } from "./unsupported-retry-delay-error";
 
 export class RedisStreamsBroker implements Broker {
@@ -351,15 +367,6 @@ export class RedisStreamsBroker implements Broker {
 		body: Bytes,
 		staged?: PublishReservation,
 	): Promise<void> {
-		return this.publishFrame(topic, body, staged);
-	}
-
-	private async publishFrame(
-		topic: Topic,
-		body: Bytes,
-		staged?: PublishReservation,
-		settlement?: () => void,
-	): Promise<void> {
 		let connection: RedisConnection;
 		let stream: string;
 		try {
@@ -370,52 +377,13 @@ export class RedisStreamsBroker implements Broker {
 		} catch (cause) {
 			throw new PublishOutcomeError("refused", cause);
 		}
-		// The SDK writes the payload Buffer and RESP framing, and the native
-		// stream can retain a second wire copy while the write drains.
-		const wireBytes = body.byteLength + Buffer.byteLength(stream) + 128;
-		const transport = this.publishWindow.transport(2 * wireBytes, staged);
-		try {
-			const id = await connection.publisher.execute(
-				settlement
-					? Math.min(
-							transport.deadline,
-							performance.now() + this.options.settlement.timeoutMs,
-						)
-					: transport.deadline,
-				(writer) => {
-					if (settlement) {
-						try {
-							settlement();
-						} catch (cause) {
-							throw new RedisCommandRefused("Expired Redis parking authority", {
-								cause,
-							});
-						}
-					}
-					const payload = Buffer.allocUnsafeSlow(body.byteLength);
-					payload.set(body);
-					return writer.xAddNoMkStream(stream, "*", {
-						[PAYLOAD_FIELD]: payload,
-					});
-				},
-				transport.release,
-			);
-			if (id === null)
-				throw new PublishOutcomeError(
-					"rejected",
-					new Error("Redis destination stream is missing"),
-				);
-		} catch (cause) {
-			if (cause instanceof PublishOutcomeError) throw cause;
-
-			if (cause instanceof RedisCommandRefused)
-				throw new PublishOutcomeError("refused", cause);
-
-			throw new PublishOutcomeError(
-				cause instanceof ErrorReply ? "rejected" : "unknown",
-				cause,
-			);
-		}
+		await publishRedisFrame(
+			connection.publisher,
+			this.publishWindow,
+			stream,
+			body,
+			{ staged },
+		);
 	}
 
 	async consume(
@@ -552,22 +520,41 @@ export class RedisStreamsBroker implements Broker {
 				allowReaderReplacement,
 				binding,
 				topic: sub.topic,
+				replayStream: this.addresses.replay(member.parking),
 				stream,
 				group,
 				instanceId: member.instanceId,
 				handler: deliver,
-				park: async (destination, frame, check) => {
-					try {
-						check();
-						if (!destination.equals(member.parking))
-							throw new RedisCommandRefused(
-								"Redis parking destination differs from the registered subscription",
-							);
-					} catch (cause) {
-						throw new PublishOutcomeError("refused", cause);
-					}
-					await this.publishFrame(destination, frame, undefined, check);
+				authority: {
+					sink: this.addresses.stream(member.parking),
+					key: this.addresses.parkingState(member.parking),
+					revision: this.registration.revision,
+					limit: member.parkingRetry.maxPending,
 				},
+				inspectParkingCapacity: () =>
+					connection.control.run(async (c) =>
+						(
+							await parkingSlots(
+								c,
+								this.addresses.parkingState(member.parking),
+								this.registration.revision,
+								member.parkingRetry.maxPending,
+							)
+						).every((x) => x !== null),
+					),
+				disposition: (source, execution, observeCapacity) =>
+					new RedisParkingDisposition(
+						connection,
+						this.publishWindow,
+						this.registration,
+						member,
+						execution,
+						source,
+						this.options.settlement.timeoutMs,
+						observeCapacity,
+						leaseMs,
+						(cause) => this.probe.healthCheckFailed(cause),
+					),
 				readClient,
 				sockets,
 				handle,
@@ -600,53 +587,131 @@ export class RedisStreamsBroker implements Broker {
 		}
 	}
 
-	async redriveDeadLetters(parking: Topic): Promise<RedriveResult> {
-		if (parking.parking === undefined) {
-			throw new InvalidFlumeConfigurationError("parking", "a parking topic");
-		}
+	async proveParkingRecovery(
+		member: ManifestSubscription,
+		route: "live" | "replay",
+		position: string,
+		nonce: string,
+	): Promise<void> {
+		if (
+			!/^[a-f0-9-]{36}$/.test(nonce) ||
+			(route !== "live" && route !== "replay")
+		)
+			throw new RedisCommandRefused("Invalid parking challenge");
 		const connection = this.requireConnection(),
-			control = connection.control;
-		const checkWriters = connection.pinWriters();
-		this.registration.manifest.partition(parking);
-		const deadStream = this.addresses.stream(parking);
-		const redrivenKey = this.addresses.redriveKey(parking);
-		const live = new Topic(parking.name);
-
-		let redriven = 0;
-		let skipped = 0;
-		try {
-			const entries = await control.run((writer) =>
-				writer
-					.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer })
-					.xRange(deadStream, "-", "+"),
+			check = connection.pinWriters(),
+			lane = connection.publisher;
+		const group = this.registration.group(member),
+			id = streamId(position),
+			sink = this.addresses.stream(member.parking);
+		const deadline =
+			performance.now() + Math.min(5000, this.options.settlement.timeoutMs);
+		const principal = await lane.execute(deadline, (writer) => {
+			check();
+			return writer.sendCommand<string>(["ACL", "WHOAMI"]);
+		});
+		const state = this.addresses.parkingState(member.parking),
+			op = `${route}:${id}`,
+			source =
+				route === "live"
+					? this.addresses.stream(member.topic)
+					: this.addresses.replay(member.parking);
+		const exchange = (answer?: string) =>
+			transaction(
+				lane,
+				deadline,
+				[state, source, this.addresses.routeKey(sink)],
+				async (writer) => {
+					check();
+					const [record, raw, clock, pending] = await Promise.all([
+						getParkingRow(writer, state, op),
+						writer.hGet(state, `c:${op}`),
+						writer.sendCommand(["TIME"]),
+						writer.xPendingRange(source, group, id, id, 1),
+					]);
+					const proof = raw && JSON.parse(raw),
+						t = redisNow(clock);
+					if (
+						!record ||
+						!proof ||
+						proof.token !== record.row.token ||
+						record.row.principal !== principal ||
+						proof.nonce !== nonce ||
+						t < proof.issued ||
+						t >= proof.untilMs ||
+						!pending.length ||
+						(await writer.get(this.addresses.routeKey(sink))) !==
+							this.registration.revision
+					)
+						throw new RedisCommandRefused("Invalid parking challenge");
+					if (answer === undefined) {
+						return proof.ticket as string;
+					}
+					if (answer !== proof.ticket)
+						throw new RedisCommandRefused("Invalid parking response");
+					check();
+					await execNative(writer, [
+						[
+							"HSET",
+							state,
+							`c:${op}`,
+							JSON.stringify({ ...proof, proved: true }),
+						],
+					]);
+					return "proved";
+				},
 			);
-			for (const entry of entries ?? []) {
-				const deadLetter = DeadLetter.parse(bodyOf(entry.message));
-				const id = deadLetter.originalId;
-				if (id === undefined) {
-					skipped += 1;
-					continue;
+		const answer = await exchange();
+		// Redis reserves 0-0 and never appends it. Its specific rejection on
+		// this authenticated path proves receipt of an actual full-sized XADD
+		// while a missing route, denied ACL, OOM or lost reply stays unproved.
+		const credit = this.publishWindow.transport(
+			2 *
+				(MAX_PARKING_FRAME_BYTES +
+					Buffer.byteLength(sink) +
+					Buffer.byteLength(op) +
+					256),
+		);
+		await lane.execute(
+			Math.min(deadline, credit.deadline),
+			async (writer) => {
+				check();
+				const frame = await getBinary(writer, state, `b:${op}`);
+				if (!frame) throw new RedisCommandRefused("Missing challenge frame");
+				check();
+				try {
+					await writer.sendCommand([
+						"XADD",
+						sink,
+						"NOMKSTREAM",
+						"0-0",
+						"payload",
+						frame,
+						"flume-park-source",
+						op,
+					]);
+				} catch (cause) {
+					if (
+						cause instanceof ErrorReply &&
+						/ID specified in XADD must be greater than 0-0/i.test(cause.message)
+					)
+						return;
+					throw cause;
 				}
-				const seen = await control.run((writer) =>
-					writer.sIsMember(redrivenKey, id),
-				);
-				if (seen) {
-					skipped += 1;
-					continue;
-				}
-				checkWriters();
-				await this.publish(live, deadLetter.body);
-				checkWriters();
-				await control.run((writer) => writer.sAdd(redrivenKey, id));
-				redriven += 1;
-			}
-		} catch (error) {
-			throw asBrokerError(error);
-		}
+				throw new RedisCommandRefused("Unconfirmed parking command path");
+			},
+			() => credit.release(),
+		);
+		if ((await exchange(answer)) !== "proved")
+			throw new RedisCommandRefused("Unconfirmed worker parking path");
+	}
 
-		const result: RedriveResult = { redriven, skipped };
-		this.probe.redrove(result);
-		return result;
+	parkingTransport(): RedisParkingTransport {
+		return new RedisParkingTransport(
+			this.registration,
+			() => this.requireConnection(),
+			this.publishWindow,
+		);
 	}
 
 	async sampleSaturation(): Promise<BrokerSaturation> {

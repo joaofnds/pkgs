@@ -35,9 +35,6 @@ export async function runtimeUser(
 		addresses.stream(topic),
 		...subscriptions.map((member) => addresses.stream(member.parking)),
 	]);
-	const redrive = manifest.topics.flatMap(({ subscriptions }) =>
-		subscriptions.map((member) => addresses.redriveKey(member.parking)),
-	);
 
 	await client.sendCommand([
 		"ACL",
@@ -48,10 +45,19 @@ export async function runtimeUser(
 		`>${password}`,
 		addresses.aclPattern,
 		"+get",
+		"+time",
+		"+watch",
+		"+unwatch",
+		"+multi",
+		"+exec",
+
+		...parkingAuthoritySelectors(manifest, addresses, member),
 		"+type",
 		"+xinfo|groups",
+		"+xinfo|stream",
 		"+xreadgroup",
 		"+xautoclaim",
+		"+xclaim",
 		"+xpending",
 		"+xack",
 		"+xrange",
@@ -61,9 +67,6 @@ export async function runtimeUser(
 		"+client|setinfo",
 		"+acl|whoami",
 		`(+xadd ${streams.map((key) => `~${key}`).join(" ")})`,
-		...(redrive.length
-			? [`(+sismember +sadd ${redrive.map((key) => `~${key}`).join(" ")})`]
-			: []),
 		...grants.map(
 			(grant) => `(+setnx ~${addresses.claimKey(grant.issuanceId)})`,
 		),
@@ -84,4 +87,22 @@ export async function runtimeUser(
 		await close();
 		throw error;
 	}
+}
+
+function parkingAuthoritySelectors(
+	manifest: TopologyManifest,
+	addresses: RedisAddresses,
+	owner?: ManifestSubscription,
+) {
+	const keys = manifest.topics.flatMap((part) =>
+		part.subscriptions
+			.filter((member) => !owner || member.parking.equals(owner.parking))
+			.map((member) => `~${addresses.parkingState(member.parking)}`),
+	);
+	return keys.length
+		? [
+				`(+hget +hmget +hset +hdel +hsetnx ${keys.join(" ")})`,
+				`(+get +set +del ${keys.map((k) => `${k}:attempt ${k}:slot:*`).join(" ")})`,
+			]
+		: [];
 }

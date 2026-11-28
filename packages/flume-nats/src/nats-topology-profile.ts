@@ -17,6 +17,10 @@ import {
 } from "@nats-io/jetstream";
 import { ConsumerAddress, TopicAddress } from "./nats-address";
 
+export const maxMemberIssuances = 128;
+export const witnessBytes = 128 * 1024;
+export const claimBytes = 1024;
+
 export interface NatsTopologyOptions {
 	readonly profile?: "replicated" | "single-node-test";
 	readonly liveBytes?: number;

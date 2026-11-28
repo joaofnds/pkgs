@@ -46,7 +46,7 @@ it("releases only the captured prefix across two durables, preserving a held del
 	});
 	const topology = await harness.provision({
 		subscriptions: [obligation(topic, "account"), obligation(topic, "audit")],
-		liveBytes: 1950,
+		liveBytes: 3900,
 		ackWaitMs: 30_000,
 	});
 	const original = topology.streamReceipt(topic);
@@ -334,13 +334,25 @@ it.each([true, false])(
 		const sub = obligation(topic, "worker", { initialMs: 10, maximumMs: 20 });
 		const topology = await harness.provision({
 			subscriptions: [sub],
-			parkingBytes: space ? 4096 : 80,
+			parkingBytes: 32 * 1024,
 			ackWaitMs: 30000,
 		});
 		const member = topology.manifest.requireSubscription(sub),
 			stream = topology.streamReceipt(topic),
 			parked = topology.streamReceipt(member.parking);
 		const broker = await harness.startBroker();
+		let filler = 0;
+		if (!space) {
+			const info = await topology.inspectStream(harness.jsm, member.parking);
+			const subject = info.config.subjects[0];
+			await harness.js.publish(subject, Uint8Array.of(0));
+			const used = (await harness.jsm.streams.info(parked.stream)).state.bytes;
+			await harness.js.publish(
+				subject,
+				new Uint8Array(info.config.max_bytes - 2 * used),
+			);
+			filler = 2;
+		}
 		const ledger = new DeliveryLedger();
 		const app = ledger.instance({
 			broker,
@@ -407,7 +419,7 @@ it.each([true, false])(
 					name: "PublishOutcomeError",
 					message: "publish outcome: rejected",
 				});
-				expect((await storage()).state.messages).toBe(0);
+				expect((await storage()).state.messages).toBe(filler);
 				expect(
 					(await topology.inspectConsumer(harness.jsm, member)).num_ack_pending,
 				).toBe(1);

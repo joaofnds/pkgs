@@ -60,13 +60,19 @@ with one exact subject. Each subscription and broadcast instance has its own
 parking stream. The replicated profile uses three replicas, Limits retention,
 DiscardNew, a 30 s acknowledgement lease, and byte limits of 768 MiB live and
 256 MiB parking per declared live topic. The owner divides the parking quota
-equally across the topic's declared members. A full partition refuses writes
+equally across the topic's declared members. Each member pays for its parking
+stream and a separate file-backed stream containing its latest parking decisions.
+The control stream retains one compare-and-set snapshot. Its capacity is the
+smaller of one quarter of the member's parking budget and 8 KiB per allowed
+pending decision plus 2 KiB. A full partition refuses writes
 until the owner verifies and removes a settled prefix.
 
 Flume accepts live frames up to 64 KiB and parking frames up to 80 KiB.
 JetStream counts both headers and body toward the stream's `max_msg_size`.
 The operator adds exactly 36 bytes plus the physical stream name's byte length
-for the pinned client's `Nats-Expected-Stream` header block. A raw native
+for the pinned client's `Nats-Expected-Stream` header block. The parking stream
+also reserves the largest `Flume-Park-Id` and `Nats-Expected-Last-Sequence`
+headers. A raw native
 publisher that omits that header can send a larger body up to the same combined
 ceiling. Managed consumers still enforce the Flume frame limit on delivery.
 
@@ -104,15 +110,20 @@ in a new directory on durable local storage. Every administrative process for
 this deployment must use the same directory. Pass the serialized registration,
 manifest and profile settings to the runtime. The owner records a separate
 operation ID and receipt for each stream and durable. For staged enrollment,
-call `registerStream(topic)` for the live and parking addresses first, then
-`enroll(member)` at the intended start. A new member starts at the captured tail
+register the live and parking streams with `registerStream(topic)` and
+`registerStream(member.parking)`. Register the parking decision stream with
+`registerStream(member.parking, "control")`. Register the member's replay stream with
+`registerStream(member.parking, "replay")`. Call `enroll(member)` at the
+intended live start and `enroll(member, "replay")` for its replay durable. A new member starts at the captured tail
 plus one. A beginning member starts at the first retained record. Retrying
 enrollment through the journal preserves that frontier across intervening writes.
 
 Before use, the runtime compares the stream and durable creation timestamps,
 exact subject, storage, retention, durable policy and manifest revision. A
 replacement socket must pass the same checks. Missing or incompatible resources
-prevent delivery.
+prevent delivery. The same checks bind the replay stream and durable to the
+registered member. Include both pairs of receipts when moving an installation
+to this profile.
 
 The `single-node-test` profile provisions one replica for disposable tests.
 Both profiles store one copy of a record per successful publish per replica.
@@ -123,6 +134,10 @@ Broadcast enrollment requires a declared, stable instance identity. Calling
 `flume.on(member, handler)` uses the identity on that member. An explicit
 `NatsStreamsBroker` instance ID must agree with the declaration.
 
+Authorize the runtime to write its exact parking control subject and request
+`$JS.API.STREAM.INFO.<control-stream>`, `$JS.API.STREAM.MSG.GET.<control-stream>`
+and `$JS.API.STREAM.MSG.GET.<parking-stream>`. These requests read the registered
+decision snapshot and reconcile the result of an ambiguous parking write.
 Authorize the runtime to publish to its exact entitled live and parking subjects,
 `$JS.API.INFO`, the relevant `$JS.API.STREAM.INFO.<stream>` subjects,
 `$JS.API.CONSUMER.INFO.<stream>.<durable>`,
@@ -134,6 +149,74 @@ writers or consumers can use a validated resource. An administrative bypass
 requires stopping ingress and reconciling the manifest against retained data.
 ACK and TERM share a native reply subject. Give settlement credentials only to
 the managed worker whose handling and parking outcomes the operator trusts.
+
+Grant the worker INFO, NEXT and ACK permissions on both its live and replay
+stream/durable pairs. `natsReplayAddress(member, generation)` returns the exact
+replay subject and stream name for the selected member, including its broadcast
+instance. Give publish permission on that subject to the replay operator.
+A replay operator reads the registered parking stream via
+`$JS.API.STREAM.MSG.GET.<parking-stream>` and checks parking and replay
+stream INFO plus replay consumer INFO before publishing. Each replay stream allows exactly one durable. Send and bind verify its registered identity and the native consumer count.
+
+Open `NatsParkingTransport.connect(topology, connectionOptions)` from
+`@joaofnds/flume-nats/operator` with an operator credential. Its
+`page(parking, after?, limit?)` scans up to 32 native positions by default,
+with a maximum of 64. `read(parking, position)` reads one record.
+The durable relay supplies each attempt to `send(parking, attempt)`.
+The selected member receives the original bytes and the validated replay ID.
+A separately credentialed host outbox uses `sendLive(topic, attempt)` for
+initial publication. Closing the transport retires its dedicated socket.
+
+After `ParkingOperator.accept` confirms, the intent store owns a copy of the
+original envelope. Retrying the accepted request can resume it after its parking
+position expires. A new request still needs a readable original. Each physical
+retry carries the same `Flume-Replay-Id`. JetStream can retain multiple native
+positions for it, both within and beyond the stream's duplicate window, because
+the relay uses no `Nats-Msg-Id`. The receipt confirms publication. The selected
+member acknowledges each native position and can use the replay ID to identify
+a repeated effect.
+
+An unresolved permanent failure keeps its original on the live or replay durable.
+The adapter first records the parking decision, original position and retry budget
+under the member's control stream. Delivery after a process restart resumes that
+decision. One active parking write per member carries the expected previous
+parking sequence, so a delayed request loses authority once a later write wins.
+A confirmed park followed by a lost original acknowledgement only needs another
+acknowledgement. A handler outcome lost before the decision reaches JetStream
+retains ordinary at-least-once execution semantics.
+
+The member's `parkingRetry` controls the stored attempt count, server-clock
+deadline, retry spacing, command timeout and unresolved decision limit. The
+worker reserves capacity for a new parking decision before invoking its handler.
+Replicas retry competing grant writes within the handler and settlement budgets.
+An active replica can reuse its capacity between deliveries. It returns slots
+left idle for 100 ms, while abandoned reservations expire on the broker clock.
+The defaults allow eight attempts within four minutes, with a five-second first
+interval, a 30-second cap and equal jitter. After the bound, the original stays
+pending. The broker records a stable sink incident under the control-stream CAS.
+`transport.parkingIncident(member.parking)` reads its ID and recovery time even
+after a process crash. The live observer logs `flume.broker.parking_stalled`
+on a best-effort basis after the incident is saved. Inspect the retained decision's attempts, deadline and active send
+with `transport.parkingDecision(member.parking, { route, position })`. After repairing the sink, use
+`transport.authorizeParkingTrial(member.parking, { route: "live", position })`.
+Use `route: "replay"` for a replay source. The operator needs exact control-stream
+write and read privileges and parking stream INFO. It verifies space before
+issuing a challenge valid for one configured episode interval. On redelivery the
+worker requests `$SYS.REQ.USER.INFO` on its own connection, verifies its current
+permission to publish to the exact parking subject and rechecks capacity. Grant
+the worker this self-inspection request for recovery. A successful observation
+authorizes one trial on that connection before the challenge expires. It writes a zero-body fence to the registered parking subject, then sends
+the frame with the fence's expected sequence. Operator pages skip these markers.
+Failed trials retain the original and require fresh recovery authorization.
+
+Live and replay share the partition's live-storage allowance. Each broadcast
+member reserves 128 KiB for its witness and 1 KiB for each of its 128 possible
+claims. Half the remaining space funds replay streams, divided equally among
+members. The live stream receives the remainder. Parking keeps its separate
+budget. `NatsRetentionOperator.purgeReplay(parking, revision)` reclaims the
+confirmed replay prefix using its own registered stream and durable receipts.
+Record the native route alongside the stream sequence in settlement evidence,
+because the same sequence number can occur on both streams.
 
 ## Attach a broadcast member
 
@@ -388,10 +471,9 @@ confirmation is generated by the in-memory source. The gate needs no server.
 
 ## Capabilities
 
-It passes the `@joaofnds/flume-tck` broker contract for `redelivery`,
-`startFromBeginning`, and `broadcast`. Dead-letter **redrive** is not yet implemented
-(`redrive: false`); dead-lettering itself works (the Worker publishes to a dead subject
-and acks), only the replay utility is pending.
+The `@joaofnds/flume-tck` broker contract exercises `redelivery`,
+`startFromBeginning`, `broadcast`, and `redrive`. Redrive uses the operator
+credential to publish a retained envelope to the selected member's replay stream.
 
 ## License
 

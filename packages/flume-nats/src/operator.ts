@@ -1,4 +1,5 @@
 export { natsBroadcastGrantOperator } from "./nats-broadcast-operator";
+export { NatsParkingTransport } from "./nats-parking-transport";
 export type {
 	NatsEvidenceRange,
 	NatsSettlementEvidence,

@@ -71,14 +71,16 @@ export class JetStreamGenerationWitness {
 		if (result.changes === 0) this.verifyActive(intent);
 	}
 
-	verifyActive(intent: GenerationIntent) {
+	isActive(intent: GenerationIntent) {
 		const row = this.read();
-		assert.ok(
+		return (
 			row.authority === intent.authority &&
-				row.active === intent.to &&
-				row.committed === intent.operationId &&
-				row.pending === null,
-			"stale deployment witness",
+			row.active === intent.to &&
+			row.committed === intent.operationId &&
+			row.pending === null
 		);
+	}
+	verifyActive(intent: GenerationIntent) {
+		assert.ok(this.isActive(intent), "stale deployment witness");
 	}
 }

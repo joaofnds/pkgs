@@ -6,7 +6,11 @@ import {
 	validateAddressPart,
 } from "@joaofnds/flume";
 import { ConsumerInfo, JetStreamManager } from "@nats-io/jetstream";
-import { addressFor, durableAddressFor } from "./nats-address";
+import {
+	addressFor,
+	durableAddressFor,
+	natsReplayAddress,
+} from "./nats-address";
 import { Inspector, NatsDeclaration } from "./nats-declaration";
 import { natsMemberWitnessAddress } from "./nats-member-witness";
 import {
@@ -92,36 +96,57 @@ export class NatsTopology {
 		return receipt;
 	}
 
-	streamReceipt(topic: Topic): NatsStreamReceipt {
-		const name = addressFor(topic, this.manifest.generation).stream.name;
+	streamReceipt(
+		topic: Topic,
+		replay?: "replay" | "control",
+	): NatsStreamReceipt {
+		const name = addressFor(topic, this.manifest.generation, replay).stream
+			.name;
 		const receipt = this.#streams.get(name);
 		requireMatch(receipt !== undefined, "stream.registration");
 		return receipt;
 	}
 
-	async inspectStream(jsm: Inspector, topic: Topic) {
+	async inspectStream(
+		jsm: Inspector,
+		topic: Topic,
+		replay?: "replay" | "control",
+	) {
 		return this.#declaration.verifyStream(
 			jsm,
 			topic,
-			this.streamReceipt(topic),
+			this.streamReceipt(topic, replay),
+			replay,
 		);
 	}
 
-	consumerReceipt(member: ManifestSubscription): NatsConsumerReceipt {
-		const address = durableAddressFor(
-			member,
-			this.manifest.generation,
-			member.instanceId,
-		);
+	consumerReceipt(
+		member: ManifestSubscription,
+		replay?: "replay",
+	): NatsConsumerReceipt {
+		const address = replay
+			? natsReplayAddress(member, this.manifest.generation)
+			: durableAddressFor(member, this.manifest.generation, member.instanceId);
 		const receipt = this.#consumers.get(
 			JSON.stringify([address.stream.name, address.durable]),
 		);
 		requireMatch(receipt !== undefined, "consumer.registration");
 		return receipt;
 	}
-	async inspectConsumer(jsm: Inspector, member: ManifestSubscription) {
-		const receipt = this.consumerReceipt(member);
-		await this.#declaration.verifyStream(jsm, member.topic, receipt.stream);
+	async inspectConsumer(
+		jsm: Inspector,
+		member: ManifestSubscription,
+		replay?: "replay",
+	) {
+		const receipt = this.consumerReceipt(member, replay);
+		const stream = await this.#declaration.verifyStream(
+			jsm,
+			replay ? member.parking : member.topic,
+			receipt.stream,
+			replay,
+		);
+		if (replay)
+			requireMatch(stream.state.consumer_count === 1, "replay.membership");
 		const info = await jsm.consumers.info(
 			receipt.stream.stream,
 			receipt.durable,
@@ -131,14 +156,24 @@ export class NatsTopology {
 	}
 
 	/** Administrative list and validation of every durable on this one live stream. */
-	async inspectPartition(jsm: JetStreamManager, topic: Topic) {
+	async inspectPartition(
+		jsm: JetStreamManager,
+		topic: Topic,
+		replay?: "replay",
+	) {
 		const partition = this.manifest.partition(topic);
-		requireMatch(partition.topic.equals(topic), "partition.live");
-		const { state } = await this.inspectStream(jsm, topic);
-		const stream = this.streamReceipt(topic);
-		const members = partition.subscriptions.map((member) => ({
+		const selected = replay
+			? partition.subscriptions.filter((member) => member.parking.equals(topic))
+			: partition.subscriptions;
+		requireMatch(
+			replay ? selected.length === 1 : partition.topic.equals(topic),
+			"partition.membership",
+		);
+		const { state } = await this.inspectStream(jsm, topic, replay);
+		const stream = this.streamReceipt(topic, replay);
+		const members = selected.map((member) => ({
 			member,
-			consumer: this.consumerReceipt(member),
+			consumer: this.consumerReceipt(member, replay),
 		}));
 		requireMatch(
 			state.consumer_count === members.length,

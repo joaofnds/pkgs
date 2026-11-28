@@ -89,7 +89,7 @@ export class ContractFixture<B extends Broker> {
 		await this.enroll();
 	}
 
-	private requireManifest(): TopologyManifest {
+	requireManifest(): TopologyManifest {
 		if (!this.manifest)
 			throw new Error("provision the fixture before starting a broker");
 		return this.manifest;

@@ -15,6 +15,8 @@ import {
 import { RedisRetentionOperator } from "../src/redis-retention-operator";
 import { RedisTopologyOperator } from "../src/redis-topology-operator";
 
+import { parkingIncidentAfterPromotion } from "./parking-pressure";
+
 async function until(check: () => Promise<boolean>) {
 	const deadline = performance.now() + 12000;
 	while (!(await check())) {
@@ -178,6 +180,55 @@ export async function fleetPressure(
 				endpoints[0],
 				{ ...endpoints[1], client: session(endpoints[1].runId, primaryUrl) },
 			]).inspect(),
+		);
+		// An enrolled writer may manage only its own decision hash. Inspection must
+		// reject this selector before pressure can alter any principal's grants.
+		const decisionKey = addresses.parkingState(audit.subscriptions[0].parking);
+		await primary.sendCommand([
+			"ACL",
+			"SETUSER",
+			users[0],
+			`(+hget +hmget +hset +hdel +hsetnx ~${decisionKey})`,
+		]);
+		assert.equal(
+			await primary.sendCommand([
+				"ACL",
+				"DRYRUN",
+				users[0],
+				"HSET",
+				decisionKey,
+				"probe",
+				"probe",
+			]),
+			"OK",
+		);
+		await assert.rejects(governor.inspect());
+		await assert.rejects(governor.sample(journal.status().revision));
+		assert.equal(
+			await primary.sendCommand([
+				"ACL",
+				"DRYRUN",
+				users[1],
+				"XADD",
+				addresses.stream(audit.topic),
+				"*",
+				"payload",
+				"probe",
+			]),
+			"OK",
+		);
+		await installWriters(primary);
+		assert.notEqual(
+			await primary.sendCommand([
+				"ACL",
+				"DRYRUN",
+				users[0],
+				"HSET",
+				decisionKey,
+				"probe",
+				"probe",
+			]),
+			"OK",
 		);
 		const writer = await connect(primaryUrl, users[0]);
 		const append = () =>
@@ -460,8 +511,13 @@ export async function fleetPressure(
 				);
 			assert.equal(journal.status().revision, revision);
 		}
+		const promotedIncident =
+			small === "primary"
+				? await parkingIncidentAfterPromotion(primaryUrl, replicaUrl, password)
+				: undefined;
 		const status = journal.status();
 		return {
+			promotedIncident,
 			trigger: small,
 			workersAtPause: 0,
 			oldTrimRefused: true,

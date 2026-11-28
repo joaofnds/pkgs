@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { Topic, type TopologyManifest } from "@joaofnds/flume";
 import { DeploymentJournal, GenerationCutover } from "@joaofnds/flume/operator";
-import { RedisAddresses, type RedisAdminClient } from "@joaofnds/flume-redis";
+import { type RedisAdminClient } from "@joaofnds/flume-redis";
 import { RedisRetirementOperator } from "@joaofnds/flume-redis/operator";
 import {
 	type Endpoints,
 	generationReclaim,
 	type Position,
 } from "./redis-generation-domain";
+import { jobFrame } from "./redis-job-frame";
 
 type Native = Awaited<ReturnType<Endpoints["open"]>>;
 export async function exerciseRetirement(
@@ -16,6 +17,7 @@ export async function exerciseRetirement(
 	cutover: GenerationCutover,
 	manifest: TopologyManifest,
 	old: Position,
+	successor: Position,
 	late?: Native,
 ) {
 	return servers.run("primary", (primary) =>
@@ -82,9 +84,32 @@ export async function exerciseRetirement(
 			}
 			assert.deepEqual(await retire("old-reader"), {
 				state: "retained",
+				route: "live",
 				pending: "2-0",
 			});
 			assert.ok((await names()).includes("old-reader"));
+			await primary.xAdd(old.replay, "2-0", {
+				payload: jobFrame("pending"),
+				replayId: "a".repeat(64),
+			});
+			await primary.xReadGroup(
+				old.group,
+				"replay-reader",
+				{ key: old.replay, id: ">" },
+				{ COUNT: 1 },
+			);
+			await servers.replication();
+			assert.deepEqual(await retire("replay-reader"), {
+				state: "retained",
+				route: "replay",
+				pending: "2-0",
+			});
+			assert.deepEqual(
+				(await primary.xPendingRange(old.replay, old.group, "-", "+", 1)).map(
+					(row) => [row.id, row.consumer],
+				),
+				[["2-0", "replay-reader"]],
+			);
 			const groupBefore = await primary.xInfoGroups(old.stream);
 			assert.equal(groupBefore.length, 1);
 			assert.equal(groupBefore[0].lag, 1);
@@ -107,10 +132,7 @@ export async function exerciseRetirement(
 				`(+xreadgroup ~${old.stream})`,
 			]);
 			await assert.rejects(retire("empty-consumer"), { reason: "refused" });
-			await servers.enable("replica", "green", "runtime", {
-				...old,
-				stream: new RedisAddresses("green").stream(member.topic),
-			});
+			await servers.enable("replica", "green", "runtime", successor);
 			assert.ok((await names()).includes("empty-consumer"));
 			const rev = journal.status().revision;
 			unknown = true;
@@ -137,6 +159,10 @@ export async function exerciseRetirement(
 			assert.equal(group.lag, 1);
 			return {
 				oldPending: group.pending,
+				retainedPositions: [
+					{ route: "live", id: "2-0" },
+					{ route: "replay", id: "2-0" },
+				],
 				unread: group.lag,
 				lateReadsRefused: lateReadAttempts,
 				removedConsumer: "empty-consumer",

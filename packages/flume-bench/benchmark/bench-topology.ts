@@ -20,6 +20,7 @@ import {
 	type NatsTopologyOptions,
 } from "@joaofnds/flume-nats";
 import {
+	type ReclaimOptions,
 	RedisAddresses,
 	RedisStreamsBroker,
 	type RedisTopologyReceipt,
@@ -31,6 +32,7 @@ import {
 import { jetstreamManager } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 import { createClient } from "redis";
+import { eventually } from "../qualification/local-broker-lab";
 import {
 	initialBenchmarkGrant,
 	singleBenchmarkPrimary,
@@ -52,6 +54,7 @@ export type Deployment =
 			system: "redis";
 			declaration: Declaration;
 			registration: RedisTopologyReceipt;
+			reclaim?: Partial<ReclaimOptions>;
 			broadcastGrants?: readonly BroadcastGrant[];
 			runtimeUrl: string;
 	  }
@@ -97,6 +100,7 @@ export function openBroker(
 		manifest,
 		registration: deployment.registration,
 		broadcastGrants: deployment.broadcastGrants,
+		reclaim: deployment.reclaim,
 		redis: { url: deployment.runtimeUrl },
 		readTimeout: 50,
 		readCount,
@@ -110,6 +114,7 @@ export async function provisionRedis(
 	declaration: Declaration,
 	runtimeUrl: string,
 	adminUrl: string,
+	reclaim?: Partial<ReclaimOptions>,
 ): Promise<ProvisionedFixture> {
 	const manifest = new TopologyManifest(declaration);
 	const addresses = new RedisAddresses(manifest.generation);
@@ -126,6 +131,7 @@ export async function provisionRedis(
 	assert.equal(address.protocol, "redis:");
 	assert.equal(adminAddress.protocol, "redis:");
 
+	const replicated = process.env.FLUME_WORKLOAD_PROFILE === "replicated";
 	const subscriptions = manifest.topics.flatMap((part) => part.subscriptions);
 	const broadcast = subscriptions.filter(
 		(member) => member.delivery === DeliveryMode.Broadcast,
@@ -138,7 +144,17 @@ export async function provisionRedis(
 		addresses.stream(part.topic),
 		...part.subscriptions.map((member) => addresses.stream(member.parking)),
 	]);
+	const replays = subscriptions.map((member) =>
+		addresses.replay(member.parking),
+	);
+	const parkingState = subscriptions.map((member) =>
+		addresses.parkingState(member.parking),
+	);
 	const keys = [
+		...parkingState,
+		...parkingState.map((key) => `${key}:attempt`),
+		...replays,
+		...replays.map((stream) => addresses.routeKey(stream)),
 		addresses.seal,
 		addresses.membershipRevision,
 		...streams,
@@ -173,7 +189,7 @@ export async function provisionRedis(
 			if (client.isOpen) await client.close();
 		});
 		await client.connect();
-		const runId = await singleBenchmarkPrimary(client);
+		const runId = await singleBenchmarkPrimary(client, replicated ? 1 : 0);
 		const marker = `bench:flume-fixture:${manifest.generation}`;
 		let ownsData = false,
 			ownsUser = false;
@@ -181,7 +197,10 @@ export async function provisionRedis(
 			const maint = client.isReady ? client : admin();
 			try {
 				if (!maint.isReady) await maint.connect();
-				assert.equal(await singleBenchmarkPrimary(maint), runId);
+				assert.equal(
+					await singleBenchmarkPrimary(maint, replicated ? 1 : 0),
+					runId,
+				);
 				if ((await maint.get(marker)) !== authority) return;
 				if (ownsUser) await maint.sendCommand(["ACL", "DELUSER", principal]);
 				await maint.unlink(ownsData ? [...keys, marker] : [marker]);
@@ -204,6 +223,7 @@ export async function provisionRedis(
 			journal,
 			client,
 			manifest,
+			reclaim,
 		).provision();
 		const grantUser = async (grant?: BroadcastGrant) => {
 			assert.equal(
@@ -220,6 +240,16 @@ export async function provisionRedis(
 				`>${address.password}`,
 				addresses.aclPattern,
 				...redisDataCommands,
+				...(parkingState.length
+					? [
+							`(+hget +hmget +hset +hdel +hsetnx ${parkingState.map((key) => `~${key}`).join(" ")})`,
+						]
+					: []),
+				...(parkingState.length
+					? [
+							`(+get +set +del ${parkingState.flatMap((key) => [`~${key}:attempt`, `~${key}:slot:*`]).join(" ")})`,
+						]
+					: []),
 				`(+xadd ${streams.map((stream) => `~${stream}`).join(" ")})`,
 				...(grant
 					? ["+acl|whoami", `(+setnx ~${addresses.claimKey(grant.issuanceId)})`]
@@ -252,6 +282,7 @@ export async function provisionRedis(
 					manifest,
 					registration,
 					fence,
+					reclaim,
 				).issue(member, principal, journal.status().revision),
 			);
 		} else await grantUser();
@@ -261,6 +292,7 @@ export async function provisionRedis(
 				declaration,
 				registration,
 				runtimeUrl: address.href,
+				...(reclaim && { reclaim }),
 				broadcastGrants: grants,
 			},
 			async prune(topic) {
@@ -293,27 +325,51 @@ export async function provisionNats(
 	runtime: BenchNatsConnection,
 	adminOptions: BenchNatsConnection,
 	liveBytes: number,
+	parkingBytes = MIB,
 ): Promise<ProvisionedFixture> {
 	const manifest = new TopologyManifest(declaration);
 	const profile: NatsTopologyOptions = {
-		profile: "single-node-test",
+		profile:
+			process.env.FLUME_WORKLOAD_PROFILE === "replicated"
+				? "replicated"
+				: "single-node-test",
 		liveBytes,
-		parkingBytes: MIB,
+		parkingBytes,
 		ackWaitMs: 30_000,
 	};
 	const nc = await connect(adminOptions);
+	const cleanup = new AsyncDisposableStack();
+	cleanup.defer(() => nc.close());
 	try {
-		const manager = await jetstreamManager(nc);
+		const manager = await eventually(() => jetstreamManager(nc));
 		const admin = new NatsTopologyAdmin(manager, manifest, profile);
 		const streams: NatsRegistration["streams"][number][] = [];
 		const consumers: NatsRegistration["consumers"][number][] = [];
+		const register = async (
+			topic: Parameters<typeof admin.createStream>[0],
+			role?: "replay" | "control",
+		) => {
+			const receipt = await admin.createStream(topic, randomUUID(), role);
+			streams.push(receipt);
+			cleanup.defer(async () => {
+				await manager.streams.delete(receipt.stream);
+			});
+			return receipt;
+		};
 		for (const partition of manifest.topics) {
-			const live = await admin.createStream(partition.topic, randomUUID());
-			streams.push(live);
+			const live = await register(partition.topic);
 			for (const member of partition.subscriptions) {
-				streams.push(await admin.createStream(member.parking, randomUUID()));
-				const intent = await admin.enrollmentIntent(member, live, randomUUID());
-				consumers.push(await admin.createConsumer(member, intent));
+				await register(member.parking);
+				const replay = await register(member.parking, "replay");
+				await register(member.parking, "control");
+				for (const route of [live, replay]) {
+					const intent = await admin.enrollmentIntent(
+						member,
+						route,
+						randomUUID(),
+					);
+					consumers.push(await admin.createConsumer(member, intent));
+				}
 			}
 		}
 		let highestObserved = 0;
@@ -348,17 +404,15 @@ export async function provisionNats(
 				try {
 					await observeLiveStorage();
 					process.stderr.write(
-						`JetStream fixture live bytes observed ${highestObserved}, reserved ${liveBytes * manifest.topics.length}; parking reserved ${MIB * manifest.topics.length}\n`,
+						`JetStream fixture live bytes observed ${highestObserved}, live and replay reserved ${liveBytes * manifest.topics.length}, parking budget ${parkingBytes * manifest.topics.length}\n`,
 					);
-					for (const stream of streams)
-						await manager.streams.delete(stream.stream);
 				} finally {
-					await nc.close();
+					await cleanup.disposeAsync();
 				}
 			},
 		};
 	} catch (error) {
-		await nc.close();
+		await cleanup.disposeAsync();
 		throw error;
 	}
 }

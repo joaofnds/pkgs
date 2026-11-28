@@ -11,6 +11,7 @@ import {
 } from "@joaofnds/flume/operator";
 import { RedisAddresses } from "@joaofnds/flume-redis";
 import { RedisTopologyOperator } from "@joaofnds/flume-redis/operator";
+import { replayRecord } from "./generation-replay-coverage";
 import { eventually, LocalBrokerLab } from "./local-broker-lab";
 import {
 	compose,
@@ -304,6 +305,7 @@ async function run() {
 			new GenerationCutover(journal, domain),
 			manifests.blue,
 			old,
+			next,
 		);
 		for (const client of [oldRuntime, oldAdmin, lateReader])
 			cleanup.defer(() => {
@@ -349,6 +351,35 @@ async function run() {
 		);
 		cleanup.defer(() => predecessor.close());
 		await predecessor.start();
+		const replayBody = jobFrame("completed");
+		const replays = ["1-0", "1-1"].map((id, i) =>
+			replayRecord(
+				old.replay,
+				old.group,
+				id,
+				String(i + 1).repeat(64),
+				replayBody,
+			),
+		);
+		await servers.run("primary", async (c) => {
+			for (const replay of replays)
+				assert.equal(
+					await c.xAdd(old.replay, replay.position, {
+						payload: replayBody,
+						replayId: replay.replayId,
+					}),
+					replay.position,
+				);
+			for (const row of replays) effects.replayReceipts.accepted(row);
+			const pending = await c.xReadGroup(
+				old.group,
+				"cutover-replay-reader",
+				{ key: old.replay, id: ">" },
+				{ COUNT: 1 },
+			);
+			assert.equal(pending?.[0].messages[0].id, replays[0].position);
+		});
+
 		await eventually(async () =>
 			assert.equal(await servers.run("replica", (c) => c.xLen(old.stream)), 3),
 		);
@@ -460,6 +491,42 @@ async function run() {
 		);
 		for (const [pos, row] of retained.slice(1))
 			effects.commit(old.scope, pos, row.job, row.body);
+		for (const [offset, replay] of replays.entries()) {
+			await assert.rejects(activate(change), /generation coverage gap/);
+			await successorClosed();
+			assert.deepEqual(domain.observation?.replay.predecessor, {
+				records: replays,
+				pending: 1,
+				unread: 1,
+			});
+			assert.deepEqual(
+				domain.observation?.replay.uncovered,
+				replays.slice(offset),
+			);
+			assert.ok(
+				effects.hasReplayEffect(old.scope, replay),
+				"original effect must already be committed",
+			);
+			effects.replayReceipts.account(replay);
+		}
+		await servers.run("primary", async (c) => {
+			const rest = await c.xReadGroup(
+				old.group,
+				"cutover-replay-reader",
+				{ key: old.replay, id: ">" },
+				{ COUNT: 1 },
+			);
+			assert.equal(rest?.[0].messages[0].id, replays[1].position);
+			assert.equal(
+				await c.xAck(
+					old.replay,
+					old.group,
+					replays.map((row) => row.position),
+				),
+				2,
+			);
+		});
+		await servers.replication();
 		await interrupt(root, "admission");
 		const partial = await servers.open(
 			"primary",
@@ -525,6 +592,11 @@ async function run() {
 		const unknown =
 			domain.observation?.predecessor ?? assert.fail("coverage missing");
 		assert.deepEqual(unknown.unknown, ["1-0"]);
+		assert.deepEqual(
+			domain.observation?.replay.uncovered,
+			replays,
+			"expired host receipt cannot cover either replay",
+		);
 		for (const node of endpoints)
 			for (const id of [
 				...Object.values(servers.identities.blue),
@@ -571,6 +643,45 @@ async function run() {
 		cleanup.defer(() => missingEffect.close());
 		missingEffect.loseEffect(next.scope, "successor");
 		await compareHost(missingEffect);
+		const successorReplay = replayRecord(
+			next.replay,
+			next.group,
+			"2-0",
+			replays[0].replayId,
+			intended,
+		);
+		await servers.run("primary", (c) =>
+			c.xAdd(next.replay, successorReplay.position, {
+				payload: intended,
+				replayId: successorReplay.replayId,
+			}),
+		);
+		effects.replayReceipts.accepted(successorReplay);
+		await servers.replication();
+		await assert.rejects(activate(change), /generation coverage gap/);
+		await successorClosed();
+		assert.deepEqual(domain.observation?.replay.successor, {
+			records: [successorReplay],
+			pending: 0,
+			unread: 1,
+		});
+		assert.deepEqual(domain.observation?.replay.uncovered, [successorReplay]);
+		assert.ok(effects.hasReplayEffect(next.scope, successorReplay));
+		effects.replayReceipts.account(successorReplay);
+		await servers.run("primary", async (c) => {
+			const raw = await c.xReadGroup(
+				next.group,
+				"successor-replay-proof",
+				{ key: next.replay, id: ">" },
+				{ COUNT: 1 },
+			);
+			assert.equal(raw?.[0].messages[0].id, successorReplay.position);
+			assert.equal(
+				await c.xAck(next.replay, next.group, successorReplay.position),
+				1,
+			);
+		});
+		await servers.replication();
 		const admitted = await activate(change);
 		assert.equal(admitted.generation, "green");
 		const complete = effects.read(admitted.report);
@@ -656,6 +767,7 @@ async function run() {
 			new GenerationCutover(journal, domain),
 			manifests.blue,
 			old,
+			next,
 			lateReader,
 		);
 		for (const node of endpoints) {
@@ -675,6 +787,12 @@ async function run() {
 				project: lab.project,
 				endpoints,
 				operatorExits: 2,
+				replayAtCut: {
+					predecessor: replays.map((r) => [r.stream, r.consumer, r.position]),
+					successor: successorReplay,
+					pending: 1,
+					unread: 1,
+				},
 				pagedPending,
 				reopenedOldCredentialRefused: true,
 				persistedOnlyOldCredentialRefused: true,

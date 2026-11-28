@@ -46,6 +46,26 @@ describe.concurrent(NatsStreamsBroker, () => {
 	}
 
 	describe("when the stream is deleted mid-session", () => {
+		it("reinspects a registered stream when its first finite NEXT has no responder", async () => {
+			await using harness = await NatsHarness.start("stream-loss-consumers", {
+				idleHeartbeat: 500,
+			});
+			const sub = subscription("before-next");
+			await harness.provision({ subscriptions: [sub] });
+			const broker = await harness.startBroker();
+			let invoked = 0;
+			const prepared = await broker.prepare(sub, async () => {
+				invoked++;
+			});
+			await harness.jsm.streams.delete(competingAddress(sub).stream.name);
+			await prepared.activate();
+			expect(await prepared.lifetime.terminal).toMatchObject({
+				scope: "subscription",
+				reason: "missing-topology",
+			});
+			expect(invoked).toBe(0);
+		});
+
 		it(
 			"ends each affected subscription and preserves evidence of the missing stream",
 			async () => {

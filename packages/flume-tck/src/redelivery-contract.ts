@@ -187,13 +187,15 @@ export function registerRedriveTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 	redrive: NonNullable<BrokerContractOptions<B>["redrive"]>,
 ): void {
-	it("reports zero on an empty or absent dead stream", async () => {
+	it("reports zero on an empty registered parking stream", async () => {
 		const topic = uniqueTopic();
 		await fixture.deploy(topic, [
 			{ name: "flaky", namespace: fixture.namespace },
 		]);
-		const broker = await fixture.broker();
-		const result = await redrive(broker, fixture.parkingTopic(topic, "flaky"));
+		const result = await redrive(
+			fixture.requireManifest(),
+			fixture.parkingTopic(topic, "flaky"),
+		);
 
 		expect(result).toEqual({ redriven: 0, skipped: 0 });
 	});
@@ -203,12 +205,15 @@ export function registerRedriveTests<B extends Broker>(
 			const topic = uniqueTopic();
 			await fixture.deploy(topic, [
 				{ name: "flaky", namespace: fixture.namespace, maxAttempts: 1 },
+				{ name: "audit", namespace: fixture.namespace },
 			]);
 			const broker = await fixture.broker();
 			const handler = new RecordingHandler();
 			handler.shouldFail = true;
 			const flume = fixture.flume(broker);
 			flume.on(fixture.member(topic, "flaky"), handler);
+			const audit = new RecordingHandler();
+			flume.on(fixture.member(topic, "audit"), audit);
 			await flume.start();
 			const dead = await fixture.watchDeadLetters(broker, topic, "flaky");
 			await flume.emit(topic, new JsonRecord([["n", 1]]));
@@ -217,7 +222,7 @@ export function registerRedriveTests<B extends Broker>(
 			handler.shouldFail = false;
 
 			const result = await redrive(
-				broker,
+				fixture.requireManifest(),
 				fixture.parkingTopic(topic, "flaky"),
 			);
 			await fixture.waitFor(
@@ -228,6 +233,10 @@ export function registerRedriveTests<B extends Broker>(
 			expect(result).toEqual({ redriven: 1, skipped: 0 });
 			expect(handler.payloads()).toEqual([{ n: 1 }, { n: 1 }]);
 			expect(handler.events[1].id).toBe(handler.events[0].id);
+			await fixture.quiet();
+			expect(audit.events.map((event) => event.id)).toEqual([
+				handler.events[0].id,
+			]);
 		});
 	}
 }

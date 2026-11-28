@@ -38,7 +38,7 @@ it.each(["settled", "transferred"] as const)(
 			seen.push(msg.id);
 			await msg.ack();
 		});
-		const xp = proxy.stallOn("XPENDING");
+		const xp = proxy.stallOn("$8\r\nXPENDING\r\n");
 		await ready.activate();
 		await xp;
 		if (disposition === "settled") await fixture.maint.xAck(stream, group, id);

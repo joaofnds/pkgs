@@ -14,6 +14,7 @@ services:
     command: ["-c", "/etc/nats/bench.conf"]
     volumes:
       - ./benchmark/nats-bench.conf:/etc/nats/bench.conf:ro
+      - ./benchmark/nats-bench-users.conf:/etc/nats/nats-bench-users.conf:ro
     environment:
       FLUME_LAB_PASSWORD: ${FLUME_LAB_PASSWORD:?use the benchmark target}
       FLUME_BENCH_RUNTIME_PASSWORD: ${FLUME_BENCH_RUNTIME_PASSWORD:?use the benchmark target}

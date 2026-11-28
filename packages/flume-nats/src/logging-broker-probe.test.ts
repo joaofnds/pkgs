@@ -33,6 +33,31 @@ describe(LoggingBrokerProbe, () => {
 		probe = new LoggingBrokerProbe(logger);
 	}, 30_000);
 
+	it("warns while parking protects the original and reports the exhausted sink incident as an error", () => {
+		probe.deliveryFailed({
+			stage: "delivery",
+			dispatchEntered: true,
+			position: "1",
+			subject: "live",
+			durable: "worker",
+			name: "PublishOutcomeError",
+			message: "publish outcome: refused",
+			parkingRetained: true,
+		});
+		probe.parkingStalled({
+			id: "incident",
+			subject: "parking",
+			route: "live",
+			position: "1",
+			attempts: 8,
+			elapsedMs: 242000,
+		});
+		expect(logger.lines.map(({ level, event }) => [level, event])).toEqual([
+			["warn", "flume.broker.delivery_failed"],
+			["error", "flume.broker.parking_stalled"],
+		]);
+	});
+
 	it("logs a connection at info", () => {
 		probe.connected();
 

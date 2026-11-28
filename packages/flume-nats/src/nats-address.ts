@@ -5,6 +5,7 @@ import {
 	InvalidFlumeConfigurationError,
 	MAX_LIVE_FRAME_BYTES,
 	MAX_PARKING_FRAME_BYTES,
+	ManifestSubscription,
 	Subscription,
 	Topic,
 	validateDeliveryMode,
@@ -27,7 +28,17 @@ export function streamFrameBytes(topic: Topic, stream: StreamAddress): number {
 		topic.parking === undefined
 			? MAX_LIVE_FRAME_BYTES
 			: MAX_PARKING_FRAME_BYTES;
-	return bodyBytes + expectedStreamHeaderBytes(stream);
+	// Parking writes fence the exact previous sequence and carry the durable decision ID.
+	const parkingHeaders = topic.parking
+		? Buffer.byteLength(
+				"Flume-Park-Id: " +
+					"a".repeat(64) +
+					"\r\nNats-Expected-Last-Sequence: " +
+					Number.MAX_SAFE_INTEGER +
+					"\r\n",
+			)
+		: 0;
+	return bodyBytes + expectedStreamHeaderBytes(stream) + parkingHeaders;
 }
 
 export interface TopicAddress {
@@ -75,11 +86,28 @@ function topicParts(topic: Topic): string[] {
 	];
 }
 
+export const replayHeader = "Flume-Replay-Id";
+export function replayFrameBytes(stream: StreamAddress): number {
+	return (
+		MAX_LIVE_FRAME_BYTES +
+		expectedStreamHeaderBytes(stream) +
+		Buffer.byteLength(`${replayHeader}: `) +
+		64 +
+		2
+	);
+}
+
 export function addressFor(
 	topic: Topic,
 	generation = DEFAULT_TOPOLOGY_GENERATION,
+	replay?: "replay" | "control",
 ): TopicAddress {
-	const role = topic.parking === undefined ? "live" : "parking";
+	if (replay && topic.parking === undefined)
+		throw new InvalidFlumeConfigurationError(
+			"nats.replay",
+			"a registered parking member",
+		);
+	const role = replay ?? (topic.parking === undefined ? "live" : "parking");
 	const subject = bounded(
 		[
 			"flume_v3",
@@ -93,6 +121,19 @@ export function addressFor(
 	// "~" occurs in no base64url token. Replacing the delimiters is injective
 	// and preserves the exact subject's byte bound in the stream name.
 	return { stream: { name: subject.replaceAll(".", "~") }, subject };
+}
+
+export function natsReplayAddress(
+	member: ManifestSubscription,
+	generation: string,
+): ConsumerAddress {
+	const { durable } = durableAddressFor(member, generation, member.instanceId);
+	return {
+		...addressFor(member.parking, generation, "replay"),
+		topic: member.topic,
+		durable,
+		instanceId: member.instanceId,
+	};
 }
 
 export function subjectFor(

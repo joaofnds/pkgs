@@ -212,3 +212,92 @@ it("pins generation A when only generation B has effect evidence, even if a call
 		await rm(directory, { recursive: true });
 	}
 });
+
+it("requires independent replay evidence and keeps a replay PEL hole at an already settled live position", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "flume-redis-route-evidence-"));
+	const client = createClient({ url: REDIS_URL, RESP: 2 });
+	await client.connect();
+	try {
+		const journal = DeploymentJournal.create(join(dir, "journal"), "ledger");
+		const manifest = fixtureManifest([
+			{
+				name: "orders",
+				subscriptions: [{ name: "ship", startFrom: "beginning" }],
+			},
+		]);
+		const receipt = await new RedisTopologyOperator(
+			journal,
+			client,
+			manifest,
+		).provision();
+		const member = manifest.topics[0].subscriptions[0];
+		const addresses = new RedisAddresses(manifest.generation);
+		const live = addresses.stream(member.topic),
+			replay = addresses.replay(member.parking),
+			group = addresses.group(member, "");
+		for (const key of [live, replay]) {
+			for (const id of ["1-0", "2-0", "3-0"])
+				await client.xAdd(key, id, { payload: "bytes" });
+			await client.xReadGroup(group, "worker", [{ key, id: ">" }], {
+				COUNT: 3,
+			});
+			await client.xAck(
+				key,
+				group,
+				key === replay ? ["1-0", "3-0"] : ["1-0", "2-0", "3-0"],
+			);
+		}
+		const before = async () => "4-0";
+		const liveOnly = new RedisRetentionOperator(
+			journal,
+			client,
+			manifest,
+			receipt,
+			{ before },
+		);
+		expect(
+			await liveOnly.trimReplay(member.parking, journal.status().revision),
+		).toMatchObject({ removed: 0, state: "pinned" });
+		expect(
+			await liveOnly.trim(member.topic, journal.status().revision),
+		).toMatchObject({ removed: 3 });
+		expect(await client.xLen(replay)).toBe(3);
+		const both = new RedisRetentionOperator(
+			journal,
+			client,
+			manifest,
+			receipt,
+			{
+				before,
+				beforeReplay: async (input) => {
+					expect([
+						input.stream,
+						input.route,
+						input.member.parking.key(),
+						input.enrolledAt,
+					]).toEqual([replay, "replay", member.parking.key(), "0-0"]);
+					return "4-0";
+				},
+			},
+		);
+		expect(
+			await both.trimReplay(member.parking, journal.status().revision),
+		).toMatchObject({ removed: 1, cutoff: "2-0" });
+		expect((await client.xPendingRange(replay, group, "-", "+", 1))[0].id).toBe(
+			"2-0",
+		);
+		await client.xAck(replay, group, "2-0");
+		expect(
+			await both.trimReplay(member.parking, journal.status().revision),
+		).toMatchObject({ removed: 2 });
+		await client.xAdd(replay, "4-0", { payload: "new" });
+		expect(
+			(
+				await client.xReadGroup(group, "worker", [{ key: replay, id: ">" }])
+			)?.[0].messages[0].id,
+		).toBe("4-0");
+	} finally {
+		await client.close();
+		await rm(dir, { recursive: true });
+	}
+});

@@ -84,8 +84,7 @@ describe("@redis/client", () => {
 		expect(client.isOpen).toBe(false);
 	});
 
-	// Guards the four connect() sites — RedisStreamsBroker.connect, .consume and
-	// .redriveDeadLetters, and ConsumerLoop.replaceReadClient — all of which
+	// Broker startup, subscription preparation and reader replacement all
 	// await connect() and take its settlement as their signal. Against an
 	// unreachable server there is no settlement to take, so a caller who needs a
 	// bound owns it.

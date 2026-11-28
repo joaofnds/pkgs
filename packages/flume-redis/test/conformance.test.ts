@@ -1,8 +1,9 @@
 import { afterAll, expect, it, setDefaultTimeout } from "bun:test";
-import { Topic, TopologyManifest } from "@joaofnds/flume";
+import { DeliveryAdmission, Topic, TopologyManifest } from "@joaofnds/flume";
 import {
 	brokerContractTests,
 	expectTerminalProducer,
+	redriveParkingPage,
 	uniqueTopic,
 } from "@joaofnds/flume-tck";
 import { createClient, RESP_TYPES } from "redis";
@@ -111,6 +112,7 @@ brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
 			await restricted.close();
 		}
 		const broker = new RedisStreamsBroker({
+			admission: new DeliveryAdmission(),
 			transport: { settlement: { timeoutMs: 250 } },
 			broadcastGrants: grants,
 			registration,
@@ -144,7 +146,46 @@ brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
 			);
 			return (entries ?? []).map((entry) => entry.message.payload);
 		}),
-	redrive: (broker, args) => broker.redriveDeadLetters(args),
+	async redrive(manifest, parking) {
+		const registration = receipts.get(manifest);
+		if (!registration) throw new Error("missing topology receipt");
+		return withAdmin(manifest, async (_admin, client) => {
+			const user = await runtimeUser(
+				client,
+				manifest,
+				registration,
+				TEST_RECLAIM,
+			);
+			try {
+				const replay = new RedisAddresses(manifest.generation).replay(parking);
+				await client.sendCommand([
+					"ACL",
+					"SETUSER",
+					user.username,
+					"clearselectors",
+					`(+xadd ~${replay})`,
+				]);
+				const writer = new RedisStreamsBroker({
+					manifest,
+					registration,
+					redis: {
+						url: REDIS_URL,
+						username: user.username,
+						password: user.password,
+					},
+					reclaim: TEST_RECLAIM,
+				});
+				try {
+					await writer.connect();
+					return await redriveParkingPage(writer.parkingTransport(), parking);
+				} finally {
+					await writer.close();
+				}
+			} finally {
+				await user.close();
+			}
+		});
+	},
 	deliveryTimeoutMs: 120000,
 	quietWindowMs: TEST_RECLAIM.minIdleTime + 4 * TEST_RECLAIM.interval + 1000,
 });

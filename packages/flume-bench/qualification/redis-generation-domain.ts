@@ -14,6 +14,11 @@ import {
 	type RedisTopologyReceipt,
 } from "@joaofnds/flume-redis";
 import { createClient, RESP_TYPES } from "redis";
+import {
+	type ReplayRecord,
+	type ReplaySnapshot,
+	replayRecord,
+} from "./generation-replay-coverage";
 import { eventually, type LocalBrokerLab } from "./local-broker-lab";
 import { type CoverageReport, HostEffects } from "./redis-generation-effects";
 import { RedisGenerationWitness } from "./redis-generation-witness";
@@ -53,6 +58,9 @@ export function physical(
 	return {
 		receipt,
 		frontier,
+		parking: addresses.stream(member.parking),
+		replay: addresses.replay(member.parking),
+		parkingState: addresses.parkingState(member.parking),
 		stream,
 		group,
 		scope: JSON.stringify([receipt.authority, receipt.revision, stream, group]),
@@ -220,6 +228,7 @@ export class Endpoints {
 							"+ping",
 							"+xadd",
 							"+xinfo|groups",
+							"+xinfo|stream",
 							"+xgroup",
 							"+multi",
 							"+exec",
@@ -233,9 +242,18 @@ export class Endpoints {
 							"+get",
 							"+type",
 							"+xinfo|groups",
+							"+xinfo|stream",
 							"+multi",
 							"+exec",
-							`(+xadd +xreadgroup +xack +xpending +xautoclaim ~${target.stream})`,
+							"+time",
+							"+xrange",
+							"+watch",
+							"+unwatch",
+							"+acl|whoami",
+							`(+hget +hmget +hset +hdel +hsetnx ~${target.parkingState})`,
+							`(+get +set +del ~${target.parkingState}:attempt ~${target.parkingState}:slot:*)`,
+							`(+xadd ~${target.stream} ~${target.parking})`,
+							`(+xreadgroup +xack +xpending +xclaim +xautoclaim ~${target.stream} ~${target.replay})`,
 						];
 			await c.sendCommand([
 				"ACL",
@@ -528,8 +546,108 @@ export class RedisGenerationDomain implements GenerationDomain {
 			primary.unread,
 		);
 	}
+	private async replaySnapshot(
+		generation: string,
+		saved?: ReplayRecord[],
+	): Promise<ReplaySnapshot> {
+		const { replay, group } = this.position(generation);
+		const view = (node: Endpoint) =>
+			this.servers.run(node, async (c) => {
+				const binary = c.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer });
+				const range = (start: string, end: string) =>
+					binary.sendCommand<[Buffer, Buffer[]][]>([
+						"XRANGE",
+						replay,
+						start,
+						end,
+						"COUNT",
+						String(inventoryLimit + 1),
+					]);
+				const rows = saved
+					? (
+							await Promise.all(
+								saved.map((row) => range(row.position, row.position)),
+							)
+						).flat()
+					: await range("-", "+");
+				assert.ok(
+					rows.length <= inventoryLimit,
+					"generation coverage unknown: replay inventory exceeds local limit",
+				);
+				const records = rows.map(([id, fields]) => {
+					assert.equal(
+						fields.length,
+						4,
+						"generation coverage unknown: unexpected Redis replay fields",
+					);
+					const payload = fields[0].equals(Buffer.from("payload")) ? 0 : 2;
+					assert.deepEqual(
+						[String(fields[payload]), String(fields[2 - payload])],
+						["payload", "replayId"],
+					);
+					return replayRecord(
+						replay,
+						group,
+						String(id),
+						String(fields[3 - payload]),
+						fields[payload + 1],
+					);
+				});
+
+				if (saved) {
+					assert.deepEqual(
+						records,
+						saved,
+						"saved Redis replay evidence differs",
+					);
+					return { records, pending: 0, unread: 0 };
+				}
+				this.effects.replayReceipts.requireRetained(replay, group, records);
+				const groups = await c.xInfoGroups(replay);
+				const member = groups.find((row) => row.name === group);
+				assert.ok(member, "replay entitlement disappeared");
+				const pending = await pendingIds(c, replay, group, member.pending);
+				const positions = new Set(records.map((row) => row.position));
+				assert.ok(
+					pending.every((p) => positions.has(p)),
+					"generation coverage unknown: pending replay bytes missing",
+				);
+				assert.ok(
+					typeof member.lag === "number" &&
+						member.lag >= 0 &&
+						member.lag + pending.length <= records.length,
+					"generation coverage unknown: replay cursor",
+				);
+				return { records, pending: pending.length, unread: member.lag };
+			});
+		const primary = await view("primary");
+		assert.deepEqual(await view("replica"), primary);
+		return primary;
+	}
+	private uncoveredReplays(generation: string, snapshot: ReplaySnapshot) {
+		const { scope } = this.position(generation);
+		return snapshot.records.filter(
+			(row) =>
+				!this.effects.replayReceipts.has(row) ||
+				!this.effects.hasReplayEffect(scope, row),
+		);
+	}
 	private async measure(intent: GenerationIntent): Promise<CoverageReport> {
+		const predecessor =
+			intent.from === null ? null : await this.replaySnapshot(intent.from);
+		const successor = await this.replaySnapshot(intent.to);
 		const report = {
+			replay: {
+				predecessor,
+				successor,
+				uncovered: [
+					...(intent.from && predecessor
+						? this.uncoveredReplays(intent.from, predecessor)
+						: []),
+					...this.uncoveredReplays(intent.to, successor),
+				],
+			},
+
 			predecessor:
 				intent.from === null ? null : await this.snapshot(intent.from),
 			successor: await this.snapshot(intent.to),
@@ -565,6 +683,19 @@ export class RedisGenerationDomain implements GenerationDomain {
 				);
 				assert.deepEqual(predecessor.covered, saved.predecessor?.covered);
 			}
+			for (const [generation, cut] of [
+				[intent.from, saved.replay.predecessor],
+				[intent.to, saved.replay.successor],
+			] as const) {
+				if (generation && cut) {
+					const retained = await this.replaySnapshot(generation, cut.records);
+					assert.deepEqual(
+						this.uncoveredReplays(generation, retained),
+						[],
+						"saved Redis replay effect proof expired",
+					);
+				}
+			}
 			this.effects.verifyCovered(
 				this.position(intent.to).scope,
 				saved.successor.covered,
@@ -572,6 +703,11 @@ export class RedisGenerationDomain implements GenerationDomain {
 			return;
 		}
 		const current = await this.measure(intent);
+		assert.equal(
+			current.replay.uncovered.length,
+			0,
+			"generation coverage gap: unaccounted replay",
+		);
 		for (const side of [current.predecessor, current.successor]) {
 			if (side && side.status !== "complete")
 				throw new Error(`generation coverage ${side.status}: ${report}`);

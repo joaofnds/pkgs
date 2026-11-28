@@ -12,6 +12,7 @@ export interface RedisPressureWriter {
 	readonly principal: string;
 	readonly live: readonly Topic[];
 	readonly parking: readonly Topic[];
+	readonly replay?: readonly Topic[];
 }
 
 export interface RedisPressureProfile {
@@ -30,8 +31,7 @@ export interface RedisPressureObservation {
 	readonly state: "open" | "paused" | "mixed";
 }
 
-// Pressure changes live XADD selectors and preserves each registered parking,
-// redrive and broadcast-claim permission on the same capacity domain.
+// Pressure pauses both live and replay XADD while preserving parking and broadcast claims.
 
 function bytes(field: string, value: unknown): number {
 	const n = Number(value);
@@ -105,7 +105,11 @@ export class RedisPressure {
 		for (const user of profile.runtimeUsers) {
 			const policy =
 				typeof user === "string" ? { principal: user, live, parking } : user;
-			const keys = (list: readonly Topic[], allowed: readonly Topic[]) => {
+			const keys = (
+				list: readonly Topic[],
+				allowed: readonly Topic[],
+				replay = false,
+			) => {
 				if (
 					!Array.isArray(list) ||
 					list.length > allowed.length ||
@@ -117,14 +121,25 @@ export class RedisPressure {
 				)
 					throw drift("declared pressure writer routes");
 				const streams = list
-					.map((item) => this.registration.addresses.stream(item))
+					.map((item) =>
+						replay
+							? this.registration.addresses.replay(item)
+							: this.registration.addresses.stream(item),
+					)
 					.sort();
 				if (new Set(streams).size !== streams.length)
 					throw drift("duplicate pressure writer route");
 				return streams;
 			};
 			this.routes.set(policy.principal, {
-				live: keys(policy.live, live),
+				live: [
+					...keys(policy.live, live),
+					...keys(
+						typeof user === "string" ? [] : (user.replay ?? []),
+						parking,
+						true,
+					),
+				],
 				parking: keys(policy.parking, parking),
 			});
 		}
@@ -189,14 +204,15 @@ export class RedisPressure {
 			"GET",
 			addresses.principalKey(user),
 		]);
+		const routes = this.routes.get(user);
+		if (!routes) throw drift("registered pressure writer");
 		const { writes, preserved } = await runtimeAccess(
 			this.client,
 			user,
 			this.registration,
 			issuance === null ? null : addresses.claimKey(String(issuance)),
+			routes.parking,
 		);
-		const routes = this.routes.get(user);
-		if (!routes) throw drift("registered pressure writer");
 		if (
 			routes.parking.some((key) => !writes.has(key)) ||
 			[...writes].some(

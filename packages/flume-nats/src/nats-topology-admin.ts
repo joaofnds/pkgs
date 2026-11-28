@@ -6,7 +6,6 @@ import {
 	JetStreamManager,
 	StreamInfo,
 } from "@nats-io/jetstream";
-import { durableAddressFor } from "./nats-address";
 import { NatsDeclaration } from "./nats-declaration";
 import {
 	NatsConsumerReceipt,
@@ -32,8 +31,13 @@ export class NatsTopologyAdmin {
 	async createStream(
 		topic: Topic,
 		operationId: string,
+		replay?: "replay" | "control",
 	): Promise<NatsStreamReceipt> {
-		const expected = this.declaration.streamDefinition(topic, operationId);
+		const expected = this.declaration.streamDefinition(
+			topic,
+			operationId,
+			replay,
+		);
 		let info: StreamInfo;
 		try {
 			info = await this.jsm.streams.info(expected.name);
@@ -59,18 +63,19 @@ export class NatsTopologyAdmin {
 		operationId: string,
 	): Promise<NatsEnrollmentIntent> {
 		this.requireMember(member);
+		const { address, topic, replay } = this.declaration.memberRoute(
+			member,
+			stream.stream,
+		);
 		const info = await this.declaration.verifyStream(
 			this.jsm,
-			member.topic,
+			topic,
 			stream,
+			replay,
 		);
-		const { durable } = durableAddressFor(
-			member,
-			this.declaration.manifest.generation,
-			member.instanceId,
-		);
+		const { durable } = address;
 		const startSequence =
-			member.startFrom === "new" || info.state.messages === 0
+			(!replay && member.startFrom === "new") || info.state.messages === 0
 				? info.state.last_seq + 1
 				: info.state.first_seq;
 		const intent = { stream, durable, operationId, startSequence };
@@ -83,7 +88,11 @@ export class NatsTopologyAdmin {
 		intent: NatsEnrollmentIntent,
 	): Promise<NatsConsumerReceipt> {
 		const expected = this.declaration.consumerDefinition(member, intent);
-		await this.declaration.verifyStream(this.jsm, member.topic, intent.stream);
+		const { topic, replay } = this.declaration.memberRoute(
+			member,
+			intent.stream.stream,
+		);
+		await this.declaration.verifyStream(this.jsm, topic, intent.stream, replay);
 		let info: ConsumerInfo;
 		try {
 			info = await this.jsm.consumers.info(

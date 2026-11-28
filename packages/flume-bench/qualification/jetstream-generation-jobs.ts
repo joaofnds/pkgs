@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { Envelope, EventId, JsonCodec } from "@joaofnds/flume";
 import {
@@ -11,6 +12,12 @@ import {
 	jetstream,
 	jetstreamManager,
 } from "@nats-io/jetstream";
+import {
+	GenerationReplayReceipts,
+	type ReplayRecord,
+	type ReplaySnapshot,
+	replayRecord,
+} from "./generation-replay-coverage";
 import { LocalJetStreamGeneration } from "./jetstream-generation-domain";
 import { eventually } from "./local-broker-lab";
 
@@ -31,6 +38,7 @@ interface Position {
 	body: string;
 }
 interface Report {
+	replay: { source: ReplaySnapshot | null; successor: ReplaySnapshot };
 	op: string;
 	source: Position[];
 	settled: string[];
@@ -42,7 +50,9 @@ interface Report {
 }
 
 export class JetStreamGenerationJobs {
+	readonly replayReceipts: GenerationReplayReceipts;
 	constructor(private readonly db: DatabaseSync) {
+		this.replayReceipts = new GenerationReplayReceipts(db);
 		db.exec(`PRAGMA synchronous=FULL;
 		CREATE TABLE IF NOT EXISTS outbox (generation TEXT,seq INTEGER,job TEXT,body TEXT,confirmed INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(generation,seq), UNIQUE(generation,job)) STRICT;
 		CREATE TABLE IF NOT EXISTS effects (id TEXT PRIMARY KEY,job TEXT NOT NULL, generation TEXT NOT NULL) STRICT;
@@ -111,6 +121,97 @@ export class JetStreamGenerationJobs {
 			? ("complete" as const)
 			: ("unknown" as const);
 	}
+	hasReplayEffect(row: ReplayRecord) {
+		const intents = this.db
+			.prepare(
+				"SELECT o.body FROM effects e JOIN receipts r ON r.job=e.job JOIN outbox o ON o.generation=r.generation AND o.job=r.job WHERE e.id=?",
+			)
+			.all(row.eventId);
+		return intents.some(
+			(intent) =>
+				createHash("sha256")
+					.update(Buffer.from(String(intent.body), "base64"))
+					.digest("hex") === row.digest,
+		);
+	}
+	private async replaySnapshot(
+		manager: JetStreamManager,
+		route: ReturnType<LocalJetStreamGeneration["route"]>,
+		saved?: ReplayRecord[],
+	): Promise<ReplaySnapshot> {
+		const { stream, durable, subject } = route.replay;
+		const [info, cursor] = await eventually(async () => {
+			const inspected = await Promise.all([
+				route.topology.inspectStream(manager, route.member.parking, "replay"),
+				route.topology.inspectConsumer(manager, route.member, "replay"),
+			]);
+			for (const { cluster } of inspected)
+				assert.equal(
+					cluster?.replicas?.filter((r) => r.current && !r.offline).length,
+					2,
+				);
+
+			return inspected;
+		});
+		const state = info.state;
+		const length =
+			state.messages === 0 ? 0 : state.last_seq - state.first_seq + 1;
+		assert.ok(
+			saved || length <= 256,
+			"generation coverage unknown: replay inventory exceeds local limit",
+		);
+		const positions = saved
+			? saved.map((row) => Number(row.position))
+			: Array.from({ length }, (_, i) => state.first_seq + i);
+		const records: ReplayRecord[] = [];
+		for (const position of positions) {
+			const msg = await manager.streams.getMessage(stream.name, {
+				seq: position,
+			});
+			if (!msg && !saved) continue;
+			assert.ok(
+				msg && msg.seq === position && msg.subject === subject,
+				"generation coverage gap: replay position missing",
+			);
+			const ids = msg.header.values("Flume-Replay-Id");
+			assert.equal(
+				ids.length,
+				1,
+				"generation coverage unknown: invalid replay headers",
+			);
+			records.push(
+				replayRecord(stream.name, durable, String(position), ids[0], msg.data),
+			);
+		}
+		if (saved)
+			assert.deepEqual(
+				records,
+				saved,
+				"saved JetStream replay evidence differs",
+			);
+		else {
+			this.replayReceipts.requireRetained(stream.name, durable, records);
+			assert.equal(
+				records.length,
+				state.messages,
+				"generation coverage unknown: replay history changed",
+			);
+			assert.ok(
+				cursor.num_pending + cursor.num_ack_pending <= records.length,
+				"generation coverage unknown: replay cursor",
+			);
+		}
+		return {
+			records,
+			pending: cursor.num_ack_pending,
+			unread: cursor.num_pending,
+		};
+	}
+	private uncoveredReplays(snapshot: ReplaySnapshot) {
+		return snapshot.records.filter(
+			(row) => !this.replayReceipts.has(row) || !this.hasReplayEffect(row),
+		);
+	}
 	private save(report: Report): GenerationCoverage {
 		const row = this.db
 			.prepare("INSERT INTO reports(body) VALUES(?)")
@@ -152,7 +253,18 @@ export class JetStreamGenerationJobs {
 					return { stream, consumer };
 				});
 			const { stream: info } = await read(() => ready(target));
+			const replayView = (generation: string) =>
+				read(() => this.replaySnapshot(manager, domain.route(generation)));
+			const replay = {
+				source: intent.from ? await replayView(intent.from) : null,
+				successor: await replayView(intent.to),
+			};
+			const uncovered = [
+				...this.uncoveredReplays(replay.successor),
+				...(replay.source ? this.uncoveredReplays(replay.source) : []),
+			];
 			const report: Report = {
+				replay,
 				op: intent.operationId,
 				source: [],
 				settled: [],
@@ -165,6 +277,7 @@ export class JetStreamGenerationJobs {
 			const fail = (status: "unknown" | "gap", detail: string) =>
 				this.save({ ...report, status, detail });
 			if (!intent.from) {
+				if (uncovered.length) return fail("gap", "unaccounted initial replay");
 				if (info.state.messages)
 					return fail("unknown", "unexpected initial successor entries");
 				return this.save(report);
@@ -197,6 +310,8 @@ export class JetStreamGenerationJobs {
 			}
 			if (history.state.messages !== report.source.length)
 				return fail("unknown", "unaccounted source entry");
+			if (uncovered.length)
+				return fail("gap", `unaccounted replay ${JSON.stringify(uncovered)}`);
 			report.pending = cursor.num_ack_pending;
 			report.unread = cursor.num_pending;
 			for (const row of outstanding) {
@@ -251,6 +366,29 @@ export class JetStreamGenerationJobs {
 		const nc = await domain.connection("nats-b", `admin-${intent.to}`);
 		try {
 			const manager = await jetstreamManager(nc);
+			const active = domain.isActive(intent);
+			for (const [generation, cut] of [
+				[intent.from, report.replay.source],
+				[intent.to, report.replay.successor],
+			] as const) {
+				if (!generation || !cut) continue;
+				const current = await this.replaySnapshot(
+					manager,
+					domain.route(generation),
+					active ? cut.records : undefined,
+				);
+				if (!active)
+					assert.deepEqual(
+						current,
+						cut,
+						"JetStream replay changed before activation",
+					);
+				assert.deepEqual(
+					this.uncoveredReplays(current),
+					[],
+					"generation coverage gap: replay effect missing",
+				);
+			}
 			const verify = async (generation: string, rows: Position[]) => {
 				const route = domain.route(generation);
 				await route.topology.inspectStream(manager, route.member.topic);

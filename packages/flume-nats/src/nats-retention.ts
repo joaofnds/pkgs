@@ -7,6 +7,7 @@ import {
 } from "./nats-topology";
 
 export interface NatsEvidenceRange {
+	readonly route?: "replay";
 	readonly generation: string;
 	readonly manifestRevision: string;
 	readonly membershipRevision: number;
@@ -33,6 +34,7 @@ export interface NatsPurgeMember {
 }
 
 export interface NatsPurgeIntent {
+	readonly replayMember?: string;
 	readonly topic: string;
 	readonly generation: string;
 	readonly manifestRevision: string;
@@ -96,14 +98,29 @@ export class NatsRetention {
 		return this.inspect(topic, membershipRevision, Number.MAX_SAFE_INTEGER);
 	}
 
+	async inspectReplayPurge(parking: Topic, membershipRevision: number) {
+		return this.inspect(
+			parking,
+			membershipRevision,
+			Number.MAX_SAFE_INTEGER,
+			"replay",
+		);
+	}
+
 	private async inspect(
 		topic: Topic,
 		membershipRevision: number,
 		maximumBefore: number,
+		replay?: "replay",
 	): Promise<NatsPurgeIntent> {
 		const { manifest } = this.topology;
 		const partition = manifest.partition(topic);
-		requireProof(topic.equals(partition.topic), "a live entitlement partition");
+		requireProof(
+			replay
+				? partition.subscriptions.some((m) => m.parking.equals(topic))
+				: topic.equals(partition.topic),
+			"a registered entitlement partition",
+		);
 		requireProof(
 			position(membershipRevision),
 			"a recorded membership revision",
@@ -116,7 +133,7 @@ export class NatsRetention {
 			stream,
 			state,
 			members: registered,
-		} = await this.topology.inspectPartition(this.jsm, topic);
+		} = await this.topology.inspectPartition(this.jsm, topic, replay);
 		const firstSequence = retainedStart(state);
 		let beforeSequence = Math.min(
 			maximumBefore,
@@ -144,6 +161,7 @@ export class NatsRetention {
 			if (firstEntitled <= lastSequence) {
 				const confirmed = await this.evidence.confirmedThrough({
 					...identity,
+					...(replay && { route: replay }),
 					consumer,
 					firstSequence: firstEntitled,
 					lastSequence,
@@ -168,6 +186,7 @@ export class NatsRetention {
 		return {
 			...identity,
 			topic: topic.name,
+			...(replay && { replayMember: topic.key() }),
 			firstSequence,
 			beforeSequence,
 			members,
@@ -187,11 +206,20 @@ export class NatsRetention {
 				intent.beforeSequence - intent.firstSequence <= MAX_PURGE_SPAN,
 			"a bounded exclusive cutoff",
 		);
-		const topic = new Topic(intent.topic);
+		const live = new Topic(intent.topic);
+		const replay = intent.replayMember === undefined ? undefined : "replay";
+		const topic = !replay
+			? live
+			: manifest
+					.partition(live)
+					.subscriptions.find((m) => m.parking.key() === intent.replayMember)
+					?.parking;
+		requireProof(topic !== undefined, "the recorded replay member");
 		const verified = await this.inspect(
 			topic,
 			intent.membershipRevision,
 			intent.beforeSequence,
+			replay,
 		);
 		requireProof(
 			sameStream(intent.stream, verified.stream),
@@ -229,7 +257,7 @@ export class NatsRetention {
 				seq: intent.beforeSequence,
 			});
 			requireProof(result.success, "a broker-confirmed prefix purge");
-			const after = await this.topology.inspectStream(this.jsm, topic);
+			const after = await this.topology.inspectStream(this.jsm, topic, replay);
 			requireProof(
 				retainedStart(after.state) >= intent.beforeSequence,
 				"authoritative removal of the recorded prefix",

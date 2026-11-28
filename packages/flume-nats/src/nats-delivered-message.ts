@@ -1,15 +1,19 @@
 import {
 	Bytes,
 	DeliveredMessage,
+	DeliveryDisposition,
 	DeliveryExecution,
 	InvalidDeliveryError,
+	isReplayId,
 	SettlementUnconfirmedError,
 	Topic,
 	validateTopicFrame,
 } from "@joaofnds/flume";
 import { JsMsg } from "@nats-io/jetstream";
+import { replayHeader } from "./nats-address";
 
 export interface Settlement {
+	readonly disposition?: DeliveryDisposition;
 	park(destination: Topic, frame: Bytes): Promise<void>;
 	ack(): Promise<boolean>;
 	nack(delayMs?: number): Promise<void>;
@@ -18,11 +22,16 @@ export type SettlementFor = (
 	msg: JsMsg,
 	revoked: AbortSignal,
 	execution: DeliveryExecution,
+	replay?: "replay",
 ) => Settlement;
 
 /** A JetStream delivery with the verified generation and execution of its receiving binding. */
 export class NatsDeliveredMessage implements DeliveredMessage {
+	get disposition() {
+		return this.settlement.disposition;
+	}
 	readonly provenance;
+	readonly replayId?: string;
 	readonly invalidFrame?: {
 		readonly format: "native-body";
 		readonly cause: Error;
@@ -40,6 +49,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		private readonly settlement: Settlement,
 		readonly execution: DeliveryExecution,
 		generation: string,
+		replay?: "replay",
 	) {
 		const sequence = msg.seq;
 		if (!Number.isSafeInteger(sequence) || sequence < 1) {
@@ -47,8 +57,21 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		}
 		// The sequence identifies this record within its JetStream stream.
 		this.id = String(sequence);
-		this.provenance = { generation, position: this.id };
+		this.provenance = {
+			generation,
+			position: this.id,
+			...(replay ? { route: replay } : {}),
+		};
 		try {
+			if (replay) {
+				const ids = msg.headers?.values(replayHeader);
+				if (ids?.length !== 1 || !isReplayId(ids[0]))
+					throw new InvalidDeliveryError(
+						"replayId",
+						"one 64-digit lowercase hex replay ID",
+					);
+				this.replayId = ids[0];
+			}
 			validateTopicFrame(topic, msg.data);
 		} catch (cause) {
 			if (!(cause instanceof Error)) throw cause;

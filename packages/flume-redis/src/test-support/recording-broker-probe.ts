@@ -1,7 +1,6 @@
 import { BrokerProbe, RedisDeliveryIssue } from "../broker-probe";
 import { ConsumerStall } from "../consumer-stall";
 import { ConsumerStop } from "../consumer-stop";
-import { RedriveResult } from "../redrive-result";
 
 export class RecordingBrokerProbe implements BrokerProbe {
 	connectedCount = 0;
@@ -11,7 +10,6 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	readonly reclaimedCounts: number[] = [];
 	readonly reclaimFailures: unknown[] = [];
 	readonly healthCheckFailures: unknown[] = [];
-	readonly redroveResults: RedriveResult[] = [];
 	readonly consumerStalledCalls: ConsumerStall[] = [];
 	readonly consumerStoppedCalls: ConsumerStop[] = [];
 
@@ -46,10 +44,6 @@ export class RecordingBrokerProbe implements BrokerProbe {
 
 	healthCheckFailed(error: unknown): void {
 		this.healthCheckFailures.push(error);
-	}
-
-	redrove(result: RedriveResult): void {
-		this.redroveResults.push(result);
 	}
 
 	consumerStalled(stall: ConsumerStall): void {

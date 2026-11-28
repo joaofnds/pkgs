@@ -1,0 +1,79 @@
+import { ErrorReply, MultiErrorReply, WatchError } from "redis";
+import { type RedisAdminClient } from "./redis-admin-session";
+import { RedisCommandRefused } from "./redis-command-refused";
+
+type DedicatedClient = RedisAdminClient & { destroy(): void };
+
+const connections = new WeakMap<DedicatedClient, RedisParkingAdminConnection>();
+
+export class RedisParkingAdminConnection implements RedisAdminClient {
+	private retired = false;
+
+	static bind(client: DedicatedClient) {
+		if (typeof client.destroy !== "function")
+			throw new RedisCommandRefused(
+				"Parking administration requires a dedicated, destroyable Redis client",
+			);
+		let connection = connections.get(client);
+		if (!connection) {
+			connection = new RedisParkingAdminConnection(client);
+			connections.set(client, connection);
+		}
+		return connection;
+	}
+
+	private constructor(private readonly native: DedicatedClient) {}
+
+	private async command<T>(work: () => Promise<T>): Promise<T> {
+		if (this.retired)
+			throw new RedisCommandRefused(
+				"Parking administration connection retired",
+			);
+		const expired = Promise.withResolvers<never>();
+		const timer = setTimeout(
+			() =>
+				expired.reject(
+					new RedisCommandRefused(
+						"Parking administration command deadline elapsed",
+					),
+				),
+			10000,
+		);
+		try {
+			return await Promise.race([work(), expired.promise]);
+		} catch (cause) {
+			if (!(
+				cause instanceof ErrorReply ||
+				cause instanceof WatchError ||
+				cause instanceof MultiErrorReply
+			)) {
+				this.retired = true;
+				try {
+					this.native.destroy();
+				} catch {
+					/* A closed socket is already retired. */
+				}
+			}
+			throw cause;
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+	sendCommand(args: string[]) {
+		return this.command(() => this.native.sendCommand(args));
+	}
+	watch(keys: string[]) {
+		return this.command(() => this.native.watch(keys));
+	}
+	unwatch() {
+		if (this.retired) return Promise.resolve(undefined);
+		return this.command(() => this.native.unwatch());
+	}
+	multi() {
+		const multi = this.native.multi();
+		return {
+			addCommand: (args: string[]) => multi.addCommand(args),
+			exec: () => this.command(() => multi.exec()),
+		};
+	}
+}

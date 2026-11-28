@@ -19,6 +19,7 @@ import { natsFailureReason } from "./nats-failure-reason";
 
 interface Binding {
 	readonly address: ConsumerAddress;
+	readonly replayAddress?: ConsumerAddress;
 	readonly recheck: (lifetime: AbortSignal) => void | Promise<void>;
 	readonly verified: () => boolean;
 	readonly open: (lifetime: AbortSignal) => Promise<NatsMessageSource>;
@@ -147,19 +148,22 @@ export class NatsConsumer implements PreparedConsumer {
 				() => this.ending.signal.aborted || this.binding.connectionClosed(),
 				(notification) => this.notified(notification),
 			);
-			const drained = messages.dispatch(async (msg, execution, onDispatch) => {
-				if (admission.aborted) return;
-				const { topic, instanceId } = this.binding.address;
-				const delivery = new NatsDeliveredMessage(
-					msg,
-					topic,
-					instanceId,
-					this.binding.settlementFor(msg, admission, execution),
-					execution,
-					this.binding.generation,
-				);
-				await this.deliver(delivery, admission, onDispatch);
-			});
+			const drained = messages.dispatch(
+				async (msg, execution, onDispatch, replay) => {
+					if (admission.aborted) return;
+					const { topic, instanceId } = this.binding.address;
+					const delivery = new NatsDeliveredMessage(
+						msg,
+						topic,
+						instanceId,
+						this.binding.settlementFor(msg, admission, execution, replay),
+						execution,
+						this.binding.generation,
+						replay,
+					);
+					await this.deliver(delivery, admission, onDispatch);
+				},
+			);
 			this.closed = Promise.all([
 				health,
 				drained.then(
@@ -221,14 +225,18 @@ export class NatsConsumer implements PreparedConsumer {
 	}
 
 	private refused(error: PermissionViolationError): void {
-		const { stream, durable } = this.binding.address;
-		const identity = `${stream.name}.${durable}`;
-		if (
-			error.operation === "publish" &&
-			(error.subject === `$JS.API.CONSUMER.MSG.NEXT.${identity}` ||
-				error.subject === `$JS.API.CONSUMER.INFO.${identity}`)
-		)
-			this.fail("refused", error);
+		if (error.operation !== "publish") return;
+		for (const address of [this.binding.address, this.binding.replayAddress]) {
+			if (!address) continue;
+			const identity = `${address.stream.name}.${address.durable}`;
+			if (
+				error.subject === `$JS.API.CONSUMER.MSG.NEXT.${identity}` ||
+				error.subject === `$JS.API.CONSUMER.INFO.${identity}`
+			) {
+				this.fail("refused", error);
+				return;
+			}
+		}
 	}
 
 	private close(): Promise<void> {

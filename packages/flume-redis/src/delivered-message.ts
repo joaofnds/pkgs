@@ -16,9 +16,12 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 	readonly deliveryCount: number;
 	readonly instanceId?: string;
 	readonly provenance: NonNullable<DeliveredMessage["provenance"]>;
+	readonly disposition: NonNullable<DeliveredMessage["disposition"]>;
+	readonly replayId?: string;
 	readonly invalidFrame?: DeliveredMessage["invalidFrame"];
 	readonly execution: DeliveryExecution;
 	readonly park: DeliveredMessage["park"];
+	private readonly retry: () => Promise<void>;
 	private readonly acker: () => Promise<void>;
 
 	constructor(
@@ -30,11 +33,15 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 			| "deliveryCount"
 			| "instanceId"
 			| "invalidFrame"
+			| "replayId"
 			| "park"
 			| "ack"
 		> & {
 			execution: DeliveryExecution;
+			disposition: NonNullable<DeliveredMessage["disposition"]>;
+			releaseRetry: () => Promise<void>;
 			generation: string;
+			route: "live" | "replay";
 		},
 	) {
 		this.topic = message.topic;
@@ -43,10 +50,17 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		this.deliveryCount = message.deliveryCount;
 		this.instanceId = message.instanceId;
 		this.execution = message.execution;
-		this.provenance = { generation: message.generation, position: message.id };
+		this.disposition = message.disposition;
+		this.provenance = {
+			generation: message.generation,
+			position: message.id,
+			route: message.route,
+		};
+		this.replayId = message.replayId;
 		this.invalidFrame = message.invalidFrame;
 		this.park = message.park;
 		this.acker = message.ack;
+		this.retry = message.releaseRetry;
 	}
 
 	ack(): Promise<void> {
@@ -57,6 +71,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 	async nack(delayMs?: number): Promise<void> {
 		if (delayMs !== undefined) throw new UnsupportedRetryDelayError();
 		this.execution.assertCanSettle();
-		// No-op: entry stays in the PEL; the reclaim loop redelivers it after minIdleTime.
+		// Release the credit while Redis retains the original in the PEL for native retry.
+		await this.retry();
 	}
 }

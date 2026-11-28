@@ -49,6 +49,7 @@ export function fixtureManifest(spec: FixtureRegistration) {
 			hookRevision: sub.hookRevision,
 			execution: sub.execution,
 			retryDelay: sub.retryDelay,
+			parkingRetry: sub.parkingRetry,
 			instanceId:
 				sub.delivery === DeliveryMode.Broadcast ? instanceId : undefined,
 		});
@@ -105,6 +106,25 @@ export class RegisteredFixture {
 			crypto.randomUUID(),
 		);
 		this.consumers.push(await this.admin.createConsumer(member, intent));
+		this.streams.push(
+			await this.admin.createStream(
+				member.parking,
+				crypto.randomUUID(),
+				"control",
+			),
+		);
+		const replay = await this.admin.createStream(
+			member.parking,
+			crypto.randomUUID(),
+			"replay",
+		);
+		this.streams.push(replay);
+		const replayIntent = await this.admin.enrollmentIntent(
+			member,
+			replay,
+			crypto.randomUUID(),
+		);
+		this.consumers.push(await this.admin.createConsumer(member, replayIntent));
 		if (member.delivery === DeliveryMode.Broadcast)
 			this.streams.push(
 				await createMemberWitness(

@@ -4,6 +4,7 @@ import {
 	ConsumerStall,
 	ConsumerStop,
 	DeliveryFailure,
+	ParkingIncident,
 	RetryFallback,
 } from "../broker-probe";
 
@@ -16,6 +17,11 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	readonly consumerStoppedCalls: ConsumerStop[] = [];
 	readonly consumerStalledCalls: ConsumerStall[] = [];
 	readonly consumerDegradedCalls: ConsumerDegradation[] = [];
+
+	readonly parkingIncidents: ParkingIncident[] = [];
+	parkingStalled(incident: ParkingIncident) {
+		this.parkingIncidents.push(incident);
+	}
 
 	connected(): void {
 		this.connectedCount += 1;

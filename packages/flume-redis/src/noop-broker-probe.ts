@@ -8,7 +8,6 @@ export class NoopBrokerProbe implements BrokerProbe {
 	reclaimed(): void {}
 	reclaimFailed(): void {}
 	healthCheckFailed(): void {}
-	redrove(): void {}
 	consumerStalled(): void {}
 	consumerStopped(): void {}
 }

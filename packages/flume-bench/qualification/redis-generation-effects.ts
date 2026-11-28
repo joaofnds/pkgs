@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { Envelope } from "@joaofnds/flume";
 import type { GenerationCoverage } from "@joaofnds/flume/operator";
+import {
+	GenerationReplayReceipts,
+	type ReplayRecord,
+	type ReplaySnapshot,
+} from "./generation-replay-coverage";
 
 export interface StoredJob {
 	readonly job: string;
@@ -17,13 +23,20 @@ function identity(body: Buffer) {
 type Snapshot = ReturnType<HostEffects["classify"]>;
 export interface CoverageReport {
 	readonly predecessor: Snapshot | null;
+	readonly replay: {
+		predecessor: ReplaySnapshot | null;
+		successor: ReplaySnapshot;
+		uncovered: ReplayRecord[];
+	};
 	readonly successor: Snapshot;
 }
 
 export class HostEffects {
 	private readonly db: DatabaseSync;
+	readonly replayReceipts: GenerationReplayReceipts;
 	constructor(path: string) {
 		this.db = new DatabaseSync(path);
+		this.replayReceipts = new GenerationReplayReceipts(this.db);
 		this.db.exec(`PRAGMA synchronous=FULL;
 			CREATE TABLE IF NOT EXISTS outbox(scope TEXT, pos TEXT, job TEXT, eventId TEXT NOT NULL, body BLOB, PRIMARY KEY(scope,pos)) STRICT;
 			CREATE TABLE IF NOT EXISTS effects(scope TEXT, eventId TEXT, job TEXT, body BLOB, PRIMARY KEY(scope,eventId)) STRICT;
@@ -40,6 +53,18 @@ export class HostEffects {
 		this.db
 			.prepare("INSERT INTO outbox VALUES (?,?,?,?,?)")
 			.run(scope, pos, job, eventId ?? job, body ?? null);
+	}
+
+	hasReplayEffect(scope: string, row: ReplayRecord) {
+		const stored = this.db
+			.prepare(
+				"SELECT e.body FROM effects e JOIN receipts r ON r.scope=e.scope AND r.eventId=e.eventId AND r.job=e.job JOIN outbox o ON o.scope=r.scope AND o.pos=r.pos AND o.eventId=e.eventId AND o.body IS e.body WHERE e.scope=? AND e.eventId=? AND r.validUntil>? LIMIT 1",
+			)
+			.get(scope, row.eventId, Date.now());
+		return (
+			stored?.body instanceof Uint8Array &&
+			createHash("sha256").update(stored.body).digest("hex") === row.digest
+		);
 	}
 
 	copyTo(path: string) {
@@ -168,7 +193,7 @@ export class HostEffects {
 		const states = [result.predecessor?.status, result.successor.status];
 		const status = states.includes("unknown")
 			? "unknown"
-			: states.includes("gap")
+			: states.includes("gap") || result.replay.uncovered.length
 				? "gap"
 				: "complete";
 		const row = this.db

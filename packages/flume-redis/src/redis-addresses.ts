@@ -32,6 +32,18 @@ export class RedisAddresses {
 		return `${this.prefix}:${this.streamAddress(topic)}`;
 	}
 
+	parkingState(parking: Topic): string {
+		if (!parking.parking)
+			throw new TypeError("Parking authority requires a registered member");
+		return `${this.prefix}:park-state:${this.streamAddress(parking)}`;
+	}
+
+	replay(parking: Topic): string {
+		if (!parking.parking)
+			throw new TypeError("Replay requires a member parking address");
+		return `${this.prefix}:replay:${encodeAddressPart(parking.name)}:${this.subscriptionAddress(parking.parking)}`;
+	}
+
 	group(
 		sub: Pick<Subscription, "topic" | "namespace" | "name" | "delivery">,
 		instanceId: string,
@@ -57,10 +69,6 @@ export class RedisAddresses {
 	}
 	principalKey(principal: string): string {
 		return `${this.prefix}:principal:${encodeAddressPart(principal)}`;
-	}
-
-	redriveKey(parking: Topic): string {
-		return `${this.prefix}:redrive:${this.streamAddress(parking)}`;
 	}
 
 	routeKey(stream: string): string {

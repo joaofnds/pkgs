@@ -10,6 +10,7 @@ import {
 	SettlementEvidenceReads,
 } from "@joaofnds/flume/operator";
 import { ReclaimOptions, resolveReclaim } from "./options";
+import { RedisAddresses } from "./redis-addresses";
 import { RedisAdminClient } from "./redis-admin-session";
 import {
 	RedisTopologyReceipt,
@@ -30,9 +31,12 @@ export interface RedisSettlementEvidence {
 			readonly member: ManifestSubscription;
 			readonly enrolledAt: string;
 			readonly membershipRevision: number;
+			readonly stream: string;
+			readonly route: "live" | "replay";
 		},
 		signal: AbortSignal,
 	): Promise<string | undefined>;
+	beforeReplay?: RedisSettlementEvidence["before"];
 }
 
 export interface RedisTrimResult {
@@ -44,6 +48,7 @@ export interface RedisTrimResult {
 
 export class RedisRetentionOperator {
 	private readonly retention: RedisRetention;
+	private readonly addresses: RedisAddresses;
 	private readonly admin: RedisTopologyAdmin;
 	private readonly reads: SettlementEvidenceReads;
 
@@ -55,6 +60,7 @@ export class RedisRetentionOperator {
 		private readonly evidence: RedisSettlementEvidence,
 		reclaim?: Partial<ReclaimOptions>,
 	) {
+		this.addresses = new RedisAddresses(manifest.generation);
 		const settings = resolveReclaim(reclaim);
 		this.reads = journal.settlementEvidenceReads(evidence);
 		this.retention = new RedisRetention(
@@ -90,7 +96,14 @@ export class RedisRetentionOperator {
 				"routes registered by this deployment operator",
 			);
 		let cutoff: string | null = null;
-		for (const member of this.manifest.partition(topic).subscriptions) {
+		const members = this.manifest.partition(topic).subscriptions;
+		const obtain = topic.parking
+			? this.evidence.beforeReplay
+			: this.evidence.before;
+		if (!obtain) return null;
+		for (const member of topic.parking
+			? members.filter((m) => m.parking.equals(topic))
+			: members) {
 			const key = JSON.stringify([
 				this.manifest.generation,
 				member.parking.key(),
@@ -103,11 +116,16 @@ export class RedisRetentionOperator {
 				);
 			await this.admin.verifyEnrollment(member, enrolledAt);
 			const proved = await read((signal) =>
-				this.evidence.before(
+				obtain.call(
+					this.evidence,
 					{
 						registration: this.retention.receipt,
 						member,
-						enrolledAt,
+						enrolledAt: topic.parking ? "0-0" : enrolledAt,
+						route: topic.parking ? "replay" : "live",
+						stream: topic.parking
+							? this.addresses.replay(topic)
+							: this.addresses.stream(topic),
 						membershipRevision,
 					},
 					signal,
@@ -125,6 +143,32 @@ export class RedisRetentionOperator {
 		topic: Topic,
 		expectedRevision: number,
 		maxEntries = 16,
+	): Promise<RedisTrimResult> {
+		if (topic.parking)
+			throw new TopologyMismatchError(
+				"redis.trim.topic",
+				"a declared live route",
+			);
+		return this.trimRoute(topic, expectedRevision, maxEntries);
+	}
+
+	async trimReplay(
+		parking: Topic,
+		expectedRevision: number,
+		maxEntries = 16,
+	): Promise<RedisTrimResult> {
+		if (!parking.parking)
+			throw new TopologyMismatchError(
+				"redis.trimReplay.parking",
+				"a declared member parking address",
+			);
+		return this.trimRoute(parking, expectedRevision, maxEntries);
+	}
+
+	private async trimRoute(
+		topic: Topic,
+		expectedRevision: number,
+		maxEntries: number,
 	): Promise<RedisTrimResult> {
 		const read = this.reads.budget();
 		const target = JSON.stringify([this.manifest.generation, topic.key()]);

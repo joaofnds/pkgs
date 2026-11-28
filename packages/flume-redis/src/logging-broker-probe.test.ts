@@ -141,18 +141,6 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
-	it("logs a redrive at info with the result", () => {
-		probe.redrove({ redriven: 4, skipped: 1 });
-
-		expect(logger.lines).toEqual([
-			{
-				level: "info",
-				event: "flume.broker.redrove",
-				fields: { redriven: 4, skipped: 1 },
-			},
-		]);
-	});
-
 	it("stringifies a non-Error failure reason", () => {
 		probe.reclaimFailed({
 			name: "ThrownValue",

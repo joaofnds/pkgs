@@ -4,6 +4,7 @@ import {
 	ConsumerDegradation,
 	ConsumerStall,
 	DeliveryFailure,
+	ParkingIncident,
 	RetryFallback,
 } from "./broker-probe";
 
@@ -12,6 +13,12 @@ export class GuardedBrokerProbe implements BrokerProbe {
 
 	policyFailed(cause: unknown): void {
 		observeSafely(() => this.delegate.policyFailed?.(observeFailure(cause)));
+	}
+
+	parkingStalled(incident: ParkingIncident) {
+		observeSafely(() =>
+			this.delegate.parkingStalled?.(Object.freeze({ ...incident })),
+		);
 	}
 
 	connected(): void {
@@ -37,7 +44,13 @@ export class GuardedBrokerProbe implements BrokerProbe {
 	deliveryFailed(failure: DeliveryFailure): void {
 		observeSafely(() => {
 			const { subject, durable, name, message } = failure;
-			const identity = { subject, durable, name, message };
+			const identity = {
+				subject,
+				durable,
+				name,
+				message,
+				...(failure.parkingRetained && { parkingRetained: true as const }),
+			};
 			const observation: DeliveryFailure =
 				failure.stage === "pull"
 					? {

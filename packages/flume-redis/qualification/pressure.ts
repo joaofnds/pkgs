@@ -14,6 +14,7 @@ import { RedisBroadcastAuthority } from "../src/redis-broadcast-authority";
 import { RedisPressure } from "../src/redis-pressure";
 import { RedisPressureConnection } from "../src/redis-pressure-connection";
 import { RedisRetention } from "../src/redis-retention";
+import { parkingPressure } from "./parking-pressure";
 import { fleetPressure } from "./pressure-fleet";
 
 const exec = promisify(execFile);
@@ -187,8 +188,12 @@ async function exercise(url: string) {
 				socket: { reconnectStrategy: false },
 			});
 		}
-		const keys = [`~${stream}`, ...parking.map((key) => `~${key}`)];
-		const redriveKey = addresses.redriveKey(partition.subscriptions[0].parking);
+		const replay = addresses.replay(partition.subscriptions[0].parking);
+		const keys = [
+			`~${stream}`,
+			`~${replay}`,
+			...parking.map((key) => `~${key}`),
+		];
 
 		for (const user of runtimeUsers) {
 			await admin.sendCommand([
@@ -200,20 +205,53 @@ async function exercise(url: string) {
 				`>${creds}`,
 				addresses.aclPattern,
 				"+get",
+				"+time",
+				"+watch",
+				"+unwatch",
+				"+multi",
+				"+exec",
+
+				`(+hget +hmget +hset +hdel +hsetnx ${(user === grant.principal ? [archiver] : partition.subscriptions).map((m) => `~${addresses.parkingState(m.parking)}`).join(" ")})`,
+				`(+get +set +del ${(user === grant.principal ? [archiver] : partition.subscriptions).map((m) => `~${addresses.parkingState(m.parking)}:attempt ~${addresses.parkingState(m.parking)}:slot:*`).join(" ")})`,
 				"+acl|whoami",
 				"+type",
 				"+xinfo|groups",
+				"+xinfo|stream",
 				"+xpending",
 				"+xreadgroup",
 				"+xautoclaim",
+				"+xclaim",
 				"+xack",
 				"+ping",
 				"+client|setinfo",
 				`(+xadd ${keys.join(" ")})`,
-				`(+sadd +sismember ~${redriveKey})`,
 				...(user === grant.principal ? [`(+setnx ~${claim})`] : []),
 			]);
-			if (user === grant.principal) await issuance.install(grant, null);
+			if (user === grant.principal) {
+				const sibling = partition.subscriptions.find(
+					(m) => m.instanceId === undefined,
+				);
+				assert.ok(sibling);
+				const other = addresses.parkingState(sibling.parking);
+				await admin.sendCommand([
+					"ACL",
+					"SETUSER",
+					user,
+					`(+hget +hmget +hset +hdel +hsetnx ~${other})`,
+				]);
+				await assert.rejects(issuance.install(grant, null));
+				await admin.sendCommand([
+					"ACL",
+					"SETUSER",
+					user,
+					"clearselectors",
+					`(+hget +hmget +hset +hdel +hsetnx ~${addresses.parkingState(archiver.parking)})`,
+					`(+get +set +del ~${addresses.parkingState(archiver.parking)}:attempt ~${addresses.parkingState(archiver.parking)}:slot:*)`,
+					`(+xadd ${keys.join(" ")})`,
+					`(+setnx ~${claim})`,
+				]);
+				await issuance.install(grant, null);
+			}
 			const client = redisData(user);
 			client.on("error", () => {});
 			await client.connect();
@@ -239,7 +277,12 @@ async function exercise(url: string) {
 		);
 		const pressure = new RedisPressure(session, manifest, receipt, {
 			maxMemoryBytes: 8 * 1024 * 1024,
-			runtimeUsers,
+			runtimeUsers: runtimeUsers.map((principal) => ({
+				principal,
+				live: [topic],
+				parking: partition.subscriptions.map((member) => member.parking),
+				replay: [partition.subscriptions[0].parking],
+			})),
 			adminUsers: ["default"],
 		});
 		await admin.sendCommand([
@@ -299,7 +342,10 @@ async function exercise(url: string) {
 				index === 0 ? 1 : 0,
 			);
 			const reactionMs = performance.now() - triggered;
-			assert.equal(await native[0].sAdd(redriveKey, `cycle-${index}`), 1);
+			await assert.rejects(
+				native[0].xAdd(replay, "*", { payload: "pressure" }),
+				/NOPERM/,
+			);
 			const depth = await admin.xLen(stream);
 			await Promise.all(
 				runtime.map((broker) => denied(broker.publish(topic, frame), "NOPERM")),
@@ -472,6 +518,9 @@ async function main() {
 		await compose("up", "-d", "--wait", "--wait-timeout", "30");
 		const address = await compose("port", "pressure", "6379");
 		assert.match(address, /^127\.0\.0\.1:\d+$/);
+		console.log(
+			JSON.stringify(await parkingPressure(`redis://${address}`, password)),
+		);
 		console.log(JSON.stringify(await exercise(`redis://${address}`)));
 		for (const small of ["primary", "replica"] as const) {
 			await compose("--profile", "fleet", "down", "-v", "--remove-orphans");

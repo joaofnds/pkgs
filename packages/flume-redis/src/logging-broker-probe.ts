@@ -3,15 +3,22 @@ import {
 	FailureObservation,
 	ProbeLogger,
 } from "@joaofnds/flume";
-import { BrokerProbe, RedisDeliveryIssue } from "./broker-probe";
+import {
+	BrokerProbe,
+	RedisDeliveryIssue,
+	RedisParkingIncident,
+} from "./broker-probe";
 import { ConsumerStall } from "./consumer-stall";
 import { ConsumerStop } from "./consumer-stop";
-import { RedriveResult } from "./redrive-result";
 
 export class LoggingBrokerProbe implements BrokerProbe {
 	constructor(
 		private readonly logger: ProbeLogger = new ConsoleProbeLogger(),
 	) {}
+
+	parkingIncident(incident: RedisParkingIncident) {
+		return this.logger.error("flume.broker.parking_exhausted", { ...incident });
+	}
 
 	policyFailed(failure: FailureObservation) {
 		return this.logger.warn("flume.broker.policy_failed", { failure });
@@ -52,13 +59,6 @@ export class LoggingBrokerProbe implements BrokerProbe {
 	healthCheckFailed(error: FailureObservation): void | PromiseLike<void> {
 		return this.logger.warn("flume.broker.health_check_failed", {
 			error: error.message,
-		});
-	}
-
-	redrove(result: RedriveResult): void | PromiseLike<void> {
-		return this.logger.info("flume.broker.redrove", {
-			redriven: result.redriven,
-			skipped: result.skipped,
 		});
 	}
 

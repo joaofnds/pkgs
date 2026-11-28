@@ -1,0 +1,71 @@
+x-redis: &redis
+  image: redis:8.10.3-alpine3.23
+  volumes: ["/data"]
+  ports: ["127.0.0.1::6379"]
+
+x-nats: &nats
+  image: nats:2.15.3-alpine3.22
+  command: ["-c", "/etc/nats/workload.conf"]
+  volumes:
+    - ./nats-workload.conf:/etc/nats/workload.conf:ro
+    - ../benchmark/nats-bench-users.conf:/etc/nats/nats-bench-users.conf:ro
+    - /data
+  ports: ["127.0.0.1::4222"]
+
+x-nats-env: &nats-env
+  FLUME_LAB_PASSWORD: ${FLUME_LAB_PASSWORD:?use the workload qualification target}
+  FLUME_BENCH_RUNTIME_PASSWORD: ${FLUME_BENCH_RUNTIME_PASSWORD:?use the workload qualification target}
+
+services:
+  primary:
+    <<: *redis
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--appendfsync",
+        "always",
+        "--maxmemory",
+        "1gb",
+        "--maxmemory-policy",
+        "noeviction",
+        "--requirepass",
+        "${FLUME_LAB_PASSWORD:?}",
+      ]
+  replica:
+    <<: *redis
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--appendfsync",
+        "always",
+        "--maxmemory",
+        "1gb",
+        "--maxmemory-policy",
+        "noeviction",
+        "--requirepass",
+        "${FLUME_LAB_PASSWORD:?}",
+        "--replicaof",
+        "primary",
+        "6379",
+        "--masterauth",
+        "${FLUME_LAB_PASSWORD:?}",
+      ]
+  nats-a:
+    <<: *nats
+    environment:
+      <<: *nats-env
+      NODE_NAME: nats-a
+  nats-b:
+    <<: *nats
+    environment:
+      <<: *nats-env
+      NODE_NAME: nats-b
+  nats-c:
+    <<: *nats
+    environment:
+      <<: *nats-env
+      NODE_NAME: nats-c

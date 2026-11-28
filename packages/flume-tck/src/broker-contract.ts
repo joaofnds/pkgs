@@ -32,7 +32,7 @@ export interface BrokerCapabilities {
 	readonly startFromBeginning: boolean;
 	// DeliveryMode.Broadcast gives every instance its own copy of every event.
 	readonly broadcast: boolean;
-	// supports re-publishing a dead-letter stream back onto its live topic.
+	// Replays a parked event to its intended member.
 	readonly redrive: boolean;
 }
 
@@ -64,8 +64,7 @@ export interface BrokerContractOptions<B extends Broker> {
 		topic: Topic,
 	): Promise<readonly Uint8Array[]>;
 	readonly capabilities: BrokerCapabilities;
-	// required iff capabilities.redrive — the adapter's redriveDeadLetters method.
-	redrive?(broker: B, parking: Topic): Promise<RedriveOutcome>;
+	redrive?(manifest: TopologyManifest, parking: Topic): Promise<RedriveOutcome>;
 	// Namespace for facade subscriptions. Defaults to "tck".
 	readonly namespace?: string;
 	// how long a test waits before concluding nothing further will arrive; defaults

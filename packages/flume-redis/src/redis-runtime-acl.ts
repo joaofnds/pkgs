@@ -8,16 +8,23 @@ import {
 const runtimeCommands = new Set([
 	"-@all",
 	"+get",
+	"+time",
+	"+watch",
+	"+unwatch",
+	"+multi",
+	"+exec",
+
 	"+acl|whoami",
 	"+type",
 	"+xinfo|groups",
+	"+xinfo|stream",
 	"+xreadgroup",
 	"+xautoclaim",
+	"+xclaim",
 	"+xpending",
 	"+xack",
 	"+xlen",
 	"+xrange",
-	"+sismember",
 	"+ping",
 	"+client|setname",
 	"+client|setinfo",
@@ -31,6 +38,7 @@ export async function runtimeAccess(
 	user: string,
 	registration: RedisRegistration,
 	expectedClaim: string | null,
+	parkingSinks?: readonly string[],
 ) {
 	const row = fields(await client.sendCommand(["ACL", "GETUSER", user]));
 	const flags = row.get("flags"),
@@ -65,16 +73,26 @@ export async function runtimeAccess(
 	const streams = new Set(
 		manifest.topics.flatMap((part) => [
 			addresses.stream(part.topic),
-			...part.subscriptions.map((member) => addresses.stream(member.parking)),
+			...part.subscriptions.flatMap((member) => [
+				addresses.stream(member.parking),
+				addresses.replay(member.parking),
+			]),
 		]),
 	);
-	const receipts = new Set(
+	const states = new Map(
 		manifest.topics.flatMap((part) =>
-			part.subscriptions.map((member) => addresses.redriveKey(member.parking)),
+			part.subscriptions.map(
+				(member) =>
+					[
+						addresses.parkingState(member.parking),
+						addresses.stream(member.parking),
+					] as const,
+			),
 		),
 	);
 	const writes = new Set<string>();
 	const preserved: string[] = [];
+	const decisionSinks = new Set<string>();
 	let registeredClaim = false;
 	for (const raw of selectors) {
 		const selector = fields(raw);
@@ -83,6 +101,31 @@ export async function runtimeAccess(
 			.sort()
 			.join(" ");
 		const keys = String(selector.get("keys")).split(" ");
+		if (commands === "+hdel +hget +hmget +hset +hsetnx -@all" && keys.length) {
+			for (const key of keys) {
+				const sink = states.get(key.slice(1));
+				if (!key.startsWith("~") || !sink)
+					throw drift("unscoped parking decision selector");
+				decisionSinks.add(sink);
+			}
+			preserved.push(`(+hdel +hget +hmget +hset +hsetnx ${keys.join(" ")})`);
+			continue;
+		}
+		if (commands === "+del +get +set -@all") {
+			for (const key of keys) {
+				const sink =
+					key.startsWith("~") &&
+					(key.endsWith(":attempt")
+						? states.get(key.slice(1, -8))
+						: key.endsWith(":slot:*")
+							? states.get(key.slice(1, -7))
+							: undefined);
+				if (!sink) throw drift("unscoped parking attempt fence");
+				decisionSinks.add(sink);
+			}
+			preserved.push(`(+get +set +del ${keys.join(" ")})`);
+			continue;
+		}
 		if (commands === "+setnx -@all") {
 			if (
 				!expectedClaim ||
@@ -95,21 +138,21 @@ export async function runtimeAccess(
 			preserved.push(`(+setnx ${keys[0]})`);
 			continue;
 		}
-		const allowed =
-			commands === "+xadd -@all"
-				? streams
-				: commands === "+sadd +sismember -@all"
-					? receipts
-					: undefined;
 		if (
-			!allowed ||
-			!keys.every((key) => key.startsWith("~") && allowed.has(key.slice(1)))
+			commands !== "+xadd -@all" ||
+			!keys.every((key) => key.startsWith("~") && streams.has(key.slice(1)))
 		)
 			throw drift("unscoped runtime selector");
-		if (allowed === streams) for (const key of keys) writes.add(key.slice(1));
-		else preserved.push(`(+sadd +sismember ${keys.join(" ")})`);
+		for (const key of keys) writes.add(key.slice(1));
 	}
 	if (expectedClaim !== null && !registeredClaim)
 		throw drift("missing broadcast claim selector");
+	if (
+		[...decisionSinks].some(
+			(key) =>
+				!writes.has(key) || (parkingSinks && !parkingSinks.includes(key)),
+		)
+	)
+		throw drift("parking decision selector outside enrolled writer routes");
 	return { writes, preserved };
 }

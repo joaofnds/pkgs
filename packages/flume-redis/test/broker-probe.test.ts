@@ -4,16 +4,11 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	EventHandler,
-	Flume,
-	JsonCodec,
-	JsonRecord,
 	RetryPolicy,
 	StartFrom,
 	Subscription,
-	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { BrokerClosedError } from "../src/broker-closed-error";
 import { ConsumerStall } from "../src/consumer-stall";
@@ -22,7 +17,6 @@ import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 
 const NOOP_HANDLER: EventHandler = { async handle() {} };
-const NAMESPACE = "svc";
 
 function subscription(
 	topic: string,
@@ -64,22 +58,21 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 const gapBefore = (times: number[], nth: number): number =>
 	times[nth - 1] - times[nth - 2];
 
-async function interruptReads(
+async function interruptReadsUntil(
 	harness: BrokerHarness,
 	client: string,
-	count: number,
+	observed: () => boolean,
 ): Promise<void> {
-	for (let turn = 0; turn < count; turn++) {
-		await waitFor(async () => {
+	await waitFor(
+		async () => {
+			if (observed()) return true;
 			const [id] = await harness.idsByLastCommand(client, "xreadgroup");
-			if (!id) return false;
-			return (
-				Number(
-					await harness.maint.sendCommand(["CLIENT", "UNBLOCK", id, "ERROR"]),
-				) === 1
-			);
-		});
-	}
+			if (id)
+				await harness.maint.sendCommand(["CLIENT", "UNBLOCK", id, "ERROR"]);
+			return observed();
+		},
+		{ timeout: 12000 },
+	);
 }
 
 describe("BrokerProbe wiring", () => {
@@ -198,15 +191,22 @@ describe("BrokerProbe wiring", () => {
 			new Deliveries().deliver,
 		);
 
-		await interruptReads(harness, name, 5);
-		await waitFor(() => timeline.stalledAt.length === 4);
+		await interruptReadsUntil(
+			harness,
+			name,
+			() => timeline.consumerStalledCalls.at(-1)?.consecutive === 5,
+		);
+		const streak = timeline.stalledAt.slice(-4);
+		expect(
+			timeline.consumerStalledCalls.slice(-4).map((row) => row.consecutive),
+		).toEqual([2, 3, 4, 5]);
 		expect(handle.lifetime.state.status).toBe("stalled");
 		expect(timeline.consumerStalledCalls[0].consecutive).toBe(2);
 		expect(timeline.consumerStalledCalls[0].error.message).toStartWith(
 			"UNBLOCKED",
 		);
-		expect(gapBefore(timeline.stalledAt, 4)).toBeGreaterThanOrEqual(
-			gapBefore(timeline.stalledAt, 2) + 300,
+		expect(gapBefore(streak, 4)).toBeGreaterThanOrEqual(
+			gapBefore(streak, 2) + 300,
 		);
 	});
 
@@ -227,8 +227,11 @@ describe("BrokerProbe wiring", () => {
 			subscription(topic, "h"),
 			deliveries.deliver,
 		);
-		await interruptReads(harness, name, 2);
-		await waitFor(() => timeline.consumerStalledCalls.length === 1);
+		await interruptReadsUntil(
+			harness,
+			name,
+			() => timeline.consumerStalledCalls.length >= 1,
+		);
 		await harness.broker.publish(new Topic(topic), encode("restored"));
 		await waitFor(
 			() =>
@@ -236,8 +239,11 @@ describe("BrokerProbe wiring", () => {
 				handle.lifetime.state.status === "running",
 		);
 
-		await interruptReads(harness, name, 2);
-		await waitFor(() => timeline.consumerStalledCalls.length === 2);
+		await interruptReadsUntil(
+			harness,
+			name,
+			() => timeline.consumerStalledCalls.length >= 2,
+		);
 		expect(timeline.consumerStalledCalls[1].consecutive).toBe(2);
 	});
 
@@ -393,9 +399,12 @@ describe("BrokerProbe wiring", () => {
 		expect(await harness.killNamedClients("flume-victim")).toBeGreaterThan(0);
 
 		await waitFor(
-			() => probe.disconnectedCount >= 1 && probe.reconnectedCount >= 1,
+			() =>
+				probe.disconnectedCount >= 1 &&
+				probe.reconnectedCount >= 1 &&
+				harness.broker.lifetime.state.status === "running",
 			{
-				message: "a killed write client should reconnect through the lifecycle",
+				message: "the reconnected broker should finish route verification",
 			},
 		);
 		await harness.broker.publish(new Topic(topic), encode("after"));
@@ -451,43 +460,5 @@ describe("BrokerProbe wiring", () => {
 		const observed = probe.consumerStoppedCalls.length;
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		expect(probe.consumerStoppedCalls.length).toBe(observed);
-	});
-
-	it("reports the result of a dead-letter redrive", async () => {
-		await using harness = await start({
-			members: [{ name: "flaky", namespace: NAMESPACE, maxAttempts: 1 }],
-		});
-		const topic = "orders";
-		const handler = new RecordingHandler();
-		handler.shouldFail = true;
-		const flume = new Flume({
-			namespace: NAMESPACE,
-			broker: harness.broker,
-			codec: new JsonCodec(),
-			clock: new SystemClock(),
-			probe: new FakeProbe(),
-		});
-		flume.on(topic, "flaky", handler, {
-			retry: new RetryPolicy({ maxAttempts: 1 }),
-		});
-		await flume.start();
-
-		const parking = new Topic(topic, {
-			namespace: NAMESPACE,
-			subscription: "flaky",
-			delivery: DeliveryMode.Competing,
-		});
-		await flume.emit(topic, new JsonRecord([["n", 1]]));
-		await waitFor(() => handler.events.length === 1);
-		await harness.makePendingEligible(
-			topic,
-			harness.group(topic, "flaky", { namespace: NAMESPACE }),
-		);
-		await waitFor(async () => (await harness.streamLength(parking)) > 0);
-
-		handler.shouldFail = false;
-		await harness.broker.redriveDeadLetters(parking);
-
-		expect(probe.redroveResults).toEqual([{ redriven: 1, skipped: 0 }]);
 	});
 });

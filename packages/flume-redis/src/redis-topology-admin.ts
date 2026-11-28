@@ -1,4 +1,4 @@
-import { ManifestSubscription, Topic, TopologyManifest } from "@joaofnds/flume";
+import { ManifestSubscription, TopologyManifest } from "@joaofnds/flume";
 import { ReclaimOptions, resolveReclaim } from "./options";
 import { RedisAdminClient, RedisAdminSession } from "./redis-admin-session";
 import {
@@ -37,9 +37,13 @@ export class RedisTopologyAdmin {
 
 	async provisionRoutes(): Promise<RedisTopologyReceipt> {
 		const { manifest, addresses, revision } = this.registration;
+		const members = manifest.topics.flatMap((p) => p.subscriptions);
 		const routes = manifest.topics.flatMap(({ topic, subscriptions }) => [
-			topic,
-			...subscriptions.map((member) => member.parking),
+			addresses.stream(topic),
+			...subscriptions.flatMap((member) => [
+				addresses.stream(member.parking),
+				addresses.replay(member.parking),
+			]),
 		]);
 		await this.session.watched(
 			[addresses.seal, addresses.membershipRevision],
@@ -52,10 +56,8 @@ export class RedisTopologyAdmin {
 				}
 				const keys = [
 					addresses.membershipRevision,
-					...routes.flatMap((topic) => {
-						const stream = addresses.stream(topic);
-						return [stream, addresses.routeKey(stream)];
-					}),
+					...members.map((m) => addresses.parkingState(m.parking)),
+					...routes.flatMap((stream) => [stream, addresses.routeKey(stream)]),
 					...manifest.topics.flatMap((part) =>
 						part.subscriptions.map((member) =>
 							addresses.specificationKey(this.registration.group(member)),
@@ -64,8 +66,32 @@ export class RedisTopologyAdmin {
 				];
 				if (Number(await this.client.sendCommand(["EXISTS", ...keys])) !== 0)
 					throw drift("unsealed generation with surviving resources");
+				const initial = members.map((member) => {
+					const p = member.parkingRetry;
+					return [
+						"HSET",
+						addresses.parkingState(member.parking),
+						"revision",
+						revision,
+						"sink",
+						addresses.stream(member.parking),
+						"maxPending",
+						String(p.maxPending),
+						"initial",
+						String(p.initialMs),
+						"maximum",
+						String(p.maximumMs),
+						"attempts",
+						String(p.maxAttempts),
+						"timeout",
+						String(p.attemptTimeoutMs),
+						"episode",
+						String(p.episodeTimeoutMs),
+					];
+				});
 				await this.transaction(
 					[
+						...initial,
 						[
 							"MSET",
 							addresses.seal,
@@ -74,11 +100,11 @@ export class RedisTopologyAdmin {
 							"0",
 						],
 					],
-					["OK"],
+					[...initial.map(() => 8), "OK"],
 				);
 			},
 		);
-		for (const topic of routes) await this.provisionRoute(topic);
+		for (const stream of routes) await this.provisionRoute(stream);
 		return this.registration.receipt;
 	}
 
@@ -98,9 +124,8 @@ export class RedisTopologyAdmin {
 			throw drift("recorded enrollment frontier");
 	}
 
-	private async provisionRoute(topic: Topic): Promise<void> {
+	private async provisionRoute(stream: string): Promise<void> {
 		const { addresses, revision } = this.registration;
-		const stream = addresses.stream(topic);
 		const marker = addresses.routeKey(stream);
 		const temporary = `flume-provision:${revision}`;
 		const keys = [addresses.seal, addresses.membershipRevision, marker];
@@ -119,7 +144,7 @@ export class RedisTopologyAdmin {
 		await this.session.watched(keys, async () => {
 			const receipt = await this.get(marker);
 			if (receipt === revision)
-				return this.registration.verifyRoute(this.client, topic);
+				return this.registration.verifyStream(this.client, stream);
 			if (receipt !== `pending/${revision}`) throw drift("route intent");
 			const epoch = await this.registration.membershipRevision(this.client);
 			const type = String(await this.client.sendCommand(["TYPE", stream]));
@@ -148,7 +173,7 @@ export class RedisTopologyAdmin {
 		});
 		await this.session.watched(keys, async () => {
 			if ((await this.get(marker)) === revision)
-				return this.registration.verifyRoute(this.client, topic);
+				return this.registration.verifyStream(this.client, stream);
 			if (
 				(await this.get(marker)) !== `pending/${revision}` ||
 				(await this.groups(stream)).size !== 0 ||
@@ -165,6 +190,10 @@ export class RedisTopologyAdmin {
 		await this.registration.verifySeal(this.client);
 		await this.registration.verifyRoute(this.client, member.topic);
 		await this.registration.verifyRoute(this.client, member.parking);
+		await this.registration.verifyStream(
+			this.client,
+			addresses.replay(member.parking),
+		);
 		const receipt = await this.get(addresses.specificationKey(group));
 		if (receipt !== null) {
 			if (receipt.startsWith(`pending/${revision}/`))
@@ -172,7 +201,10 @@ export class RedisTopologyAdmin {
 			return this.registration.verifyMember(this.client, member);
 		}
 		const stream = addresses.stream(member.topic);
-		if ((await this.groups(stream)).has(group))
+		if (
+			(await this.groups(stream)).has(group) ||
+			(await this.groups(addresses.replay(member.parking))).size
+		)
 			throw drift("group without enrollment intent");
 		const info = fields(
 			await this.client.sendCommand(["XINFO", "STREAM", stream]),
@@ -197,9 +229,17 @@ export class RedisTopologyAdmin {
 			await this.registration.verifySeal(this.client);
 			await this.registration.verifyRoute(this.client, member.topic);
 			await this.registration.verifyRoute(this.client, member.parking);
+			await this.registration.verifyStream(
+				this.client,
+				addresses.replay(member.parking),
+			);
 			const receipt = await this.get(key);
 			if (receipt === ready || receipt === pending) return;
-			if (receipt !== null || (await this.groups(stream)).has(group))
+			if (
+				receipt !== null ||
+				(await this.groups(stream)).has(group) ||
+				(await this.groups(addresses.replay(member.parking))).size
+			)
 				throw drift("group enrollment intent");
 			await this.transaction([["SET", key, pending]], ["OK"]);
 		});
@@ -207,19 +247,26 @@ export class RedisTopologyAdmin {
 			const receipt = await this.get(key);
 			if (receipt === ready) return;
 			if (receipt !== pending) throw drift("group enrollment intent");
-			const observed = (await this.groups(stream)).get(group);
-			if (observed !== undefined) {
-				if (observed !== frontier)
+			const replay = addresses.replay(member.parking);
+			const replayGroups = await this.groups(replay);
+			if ([...replayGroups.keys()].some((name) => name !== group))
+				throw drift("foreign replay group");
+			const commands: string[][] = [];
+			for (const [key, origin, observed] of [
+				[stream, frontier, (await this.groups(stream)).get(group)],
+				[replay, "0-0", replayGroups.get(group)],
+			] as const) {
+				if (observed === undefined)
+					commands.push(["XGROUP", "CREATE", key, group, origin]);
+				else if (observed !== origin)
 					throw drift("unconfirmed native group frontier");
-				return;
 			}
+			if (!commands.length) return;
 			const epoch = await this.registration.membershipRevision(this.client);
+			commands.push(["SET", addresses.membershipRevision, String(epoch + 1)]);
 			await this.transaction(
-				[
-					["XGROUP", "CREATE", stream, group, frontier],
-					["SET", addresses.membershipRevision, String(epoch + 1)],
-				],
-				["OK", "OK"],
+				commands,
+				commands.map(() => "OK"),
 			);
 		});
 		await this.session.watched(keys, async () => {
@@ -227,7 +274,9 @@ export class RedisTopologyAdmin {
 			if (receipt === ready) return;
 			if (
 				receipt !== pending ||
-				(await this.groups(stream)).get(group) !== frontier
+				(await this.groups(stream)).get(group) !== frontier ||
+				(await this.groups(addresses.replay(member.parking))).get(group) !==
+					"0-0"
 			)
 				throw drift("unconfirmed native group frontier");
 			await this.confirm(key, ready);

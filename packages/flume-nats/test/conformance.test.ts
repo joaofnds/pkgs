@@ -3,11 +3,13 @@ import { DeliveryAdmission, Topic, TopologyManifest } from "@joaofnds/flume";
 import {
 	brokerContractTests,
 	expectTerminalProducer,
+	redriveParkingPage,
 	uniqueTopic,
 } from "@joaofnds/flume-tck";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 import { addressFor, NatsStreamsBroker } from "../src";
+import { NatsParkingTransport } from "../src/operator";
 import { NATS_URL, NatsHarness } from "./support/nats-harness";
 import { RegisteredFixture } from "./support/registered-topology";
 
@@ -36,7 +38,7 @@ brokerContractTests<NatsStreamsBroker>("NatsStreamsBroker", {
 		redelivery: true,
 		startFromBeginning: true,
 		broadcast: true,
-		redrive: false,
+		redrive: true,
 	},
 	async provisionTopology(manifest) {
 		const admin = await NatsHarness.start("tck-admin");
@@ -88,6 +90,18 @@ brokerContractTests<NatsStreamsBroker>("NatsStreamsBroker", {
 		return broker;
 	},
 	closeBroker: (broker) => broker.close(),
+	async redrive(manifest, parking) {
+		await using transport = await NatsParkingTransport.connect(
+			registered(manifest).topology(),
+			{
+				servers: NATS_URL,
+				user: "tck-replay",
+				pass: "test",
+				inboxPrefix: "_INBOX.replay",
+			},
+		);
+		return await redriveParkingPage(transport, parking);
+	},
 	deliveryTimeoutMs: leaseMs + 3000,
 	quietWindowMs: leaseMs + 500,
 });

@@ -102,6 +102,7 @@ export class RedisBroadcastAuthority {
 					grant.principal,
 					this.registration,
 					claim,
+					[addresses.stream(member.parking)],
 				);
 				const who = await this.client.sendCommand([
 					"ACL",

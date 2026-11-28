@@ -22,9 +22,6 @@ export class ThrowingBrokerProbe implements BrokerProbe {
 	healthCheckFailed(): void {
 		throw new Error("broker probe boom");
 	}
-	redrove(): void {
-		throw new Error("broker probe boom");
-	}
 	consumerStalled(): void {
 		throw new Error("broker probe boom");
 	}

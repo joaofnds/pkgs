@@ -53,11 +53,15 @@ export class NatsTopologyOperator {
 		]);
 	}
 
-	async registerStream(topic: Topic): Promise<NatsStreamReceipt> {
+	async registerStream(
+		topic: Topic,
+		replay?: "replay" | "control",
+	): Promise<NatsStreamReceipt> {
 		this.manifest.partition(topic);
-		const target = addressFor(topic, this.manifest.generation).stream.name;
+		const target = addressFor(topic, this.manifest.generation, replay).stream
+			.name;
 		const submit = async (_intent: string, id: string) =>
-			JSON.stringify(await this.admin.createStream(topic, id));
+			JSON.stringify(await this.admin.createStream(topic, id, replay));
 		const receipt = await this.journal.register(
 			{ kind: "nats.stream", target, contract: this.contract },
 			{
@@ -70,16 +74,22 @@ export class NatsTopologyOperator {
 						{ streams: [JSON.parse(saved)], consumers: [] },
 						this.options,
 					);
-					await registered.inspectStream(this.jsm, topic);
+					await registered.inspectStream(this.jsm, topic, replay);
 				},
 			},
 		);
 		return JSON.parse(receipt);
 	}
 
-	async enroll(member: ManifestSubscription): Promise<NatsConsumerReceipt> {
+	async enroll(
+		member: ManifestSubscription,
+		replay?: "replay",
+	): Promise<NatsConsumerReceipt> {
 		this.admin.requireMember(member);
-		const stream = await this.registerStream(member.topic);
+		const stream = await this.registerStream(
+			replay ? member.parking : member.topic,
+			replay,
+		);
 		const { durable } = durableAddressFor(
 			member,
 			this.manifest.generation,
@@ -109,7 +119,7 @@ export class NatsTopologyOperator {
 						{ streams: [stream], consumers: [JSON.parse(saved)] },
 						this.options,
 					);
-					await registered.inspectConsumer(this.jsm, member);
+					await registered.inspectConsumer(this.jsm, member, replay);
 				},
 			},
 		);
@@ -163,8 +173,13 @@ export class NatsTopologyOperator {
 		for (const { topic, subscriptions } of this.manifest.topics) {
 			streams.push(await this.registerStream(topic));
 			for (const member of subscriptions) {
-				streams.push(await this.registerStream(member.parking));
+				streams.push(
+					await this.registerStream(member.parking),
+					await this.registerStream(member.parking, "control"),
+				);
 				consumers.push(await this.enroll(member));
+				streams.push(await this.registerStream(member.parking, "replay"));
+				consumers.push(await this.enroll(member, "replay"));
 				if (member.delivery === DeliveryMode.Broadcast)
 					streams.push(await this.registerWitness(member, streams, consumers));
 			}

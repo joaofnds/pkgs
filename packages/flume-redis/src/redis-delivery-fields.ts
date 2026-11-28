@@ -1,10 +1,30 @@
-import { MAX_LIVE_FRAME_BYTES } from "@joaofnds/flume";
+import { isReplayId, MAX_LIVE_FRAME_BYTES } from "@joaofnds/flume";
 import { PAYLOAD_FIELD } from "./stream-message";
 
 const payloadKey = Buffer.from(PAYLOAD_FIELD);
 
-export function redisDeliveryFields(fields: readonly Buffer[]) {
-	if (fields.length === 2 && fields[0].equals(payloadKey)) {
+const replayKey = Buffer.from("replayId");
+export function redisDeliveryFields(
+	fields: readonly Buffer[],
+	route: "live" | "replay" = "live",
+) {
+	if (route === "replay" && fields.length === 4) {
+		const payloadAt = fields[0].equals(payloadKey) ? 0 : 2;
+		const idAt = 2 - payloadAt;
+		const rawId = fields[idAt + 1];
+		const replayId = rawId.length === 64 ? rawId.toString("latin1") : undefined;
+		if (
+			fields[payloadAt].equals(payloadKey) &&
+			fields[idAt].equals(replayKey) &&
+			isReplayId(replayId)
+		) {
+			const body = fields[payloadAt + 1];
+			return body.length <= MAX_LIVE_FRAME_BYTES
+				? { body, replayId }
+				: undefined;
+		}
+	}
+	if (route === "live" && fields.length === 2 && fields[0].equals(payloadKey)) {
 		const body = fields[1];
 		return body.length <= MAX_LIVE_FRAME_BYTES ? { body } : undefined;
 	}
@@ -24,7 +44,8 @@ export function redisDeliveryFields(fields: readonly Buffer[]) {
 		}
 	}
 	// Earlier producers could include ancillary fields with one unambiguous payload.
-	if (payloadFields === 1 && payload) return { body: payload };
+	if (route === "live" && payloadFields === 1 && payload)
+		return { body: payload };
 	const body = Buffer.allocUnsafe(size);
 	let offset = 0;
 	for (const field of fields) {

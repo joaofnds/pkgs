@@ -23,16 +23,25 @@ export class NatsRetentionOperator {
 		this.reads = journal.settlementEvidenceReads(evidence);
 	}
 
-	async purge(
+	purgeReplay(parking: Topic, expectedRevision: number) {
+		return this.purgeRoute(parking, expectedRevision, "replay");
+	}
+
+	purge(topic: Topic, expectedRevision: number) {
+		return this.purgeRoute(topic, expectedRevision);
+	}
+
+	private async purgeRoute(
 		topic: Topic,
 		expectedRevision: number,
+		replay?: "replay",
 	): Promise<{ through: number }> {
 		const read = this.reads.budget();
 		const retention = new NatsRetention(this.jsm, this.topology, {
 			confirmedThrough: (range) =>
 				read((signal) => this.evidence.confirmedThrough(range, signal)),
 		});
-		const stream = this.topology.streamReceipt(topic);
+		const stream = this.topology.streamReceipt(topic, replay);
 		const target = stream.stream;
 		const manifest = this.topology.manifest;
 		const verifyAuthority = () => {
@@ -47,7 +56,8 @@ export class NatsRetentionOperator {
 					"a stream registered by this deployment operator",
 				);
 			for (const member of manifest.partition(topic).subscriptions) {
-				const receipt = this.topology.consumerReceipt(member);
+				if (replay && !member.parking.equals(topic)) continue;
+				const receipt = this.topology.consumerReceipt(member, replay);
 				const key = JSON.stringify([target, receipt.durable]);
 				const durable = this.journal.receipt("nats.consumer", key);
 				if (
@@ -77,7 +87,9 @@ export class NatsRetentionOperator {
 				capture: async () => {
 					verifyAuthority();
 					return JSON.stringify(
-						await retention.inspectPurge(topic, expectedRevision),
+						replay
+							? await retention.inspectReplayPurge(topic, expectedRevision)
+							: await retention.inspectPurge(topic, expectedRevision),
 					);
 				},
 				apply: submit,

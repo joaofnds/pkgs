@@ -24,6 +24,7 @@ import {
 import { NatsSession } from "./nats-session";
 import { NatsStreamReceipt, NatsTopology } from "./nats-topology";
 import {
+	claimBytes,
 	requireMatch,
 	streamConfig,
 	validateStream,
@@ -80,14 +81,17 @@ function claimConfig(
 ) {
 	const address = natsClaimAddress(grant);
 	const consumer = topology.consumerReceipt(member);
+	const replay = topology.consumerReceipt(member, "replay");
 	return {
-		...streamConfig(address, 1024, 768, topology.profile.replicas, {
+		...streamConfig(address, claimBytes, 768, topology.profile.replicas, {
 			"flume.operation": grant.issuanceId,
 			"flume.witnessCreated": witness.created,
 			"flume.witnessOperation": witness.operationId,
 			"flume.witnessSequence": String(witness.sequence),
 			"flume.consumerCreated": consumer.created,
 			"flume.streamCreated": consumer.stream.created,
+			"flume.replayCreated": replay.created,
+			"flume.replayStreamCreated": replay.stream.created,
 		}),
 		max_msgs: 1,
 		deny_purge: true,
@@ -124,6 +128,7 @@ export async function verifyNatsClaim(
 	requireMatch(info.created === saved.claim.created, "claim.incarnation");
 	validateStream(info.config, expected);
 	await topology.inspectConsumer(jsm, member);
+	await topology.inspectConsumer(jsm, member, "replay");
 	return saved;
 }
 
@@ -142,6 +147,7 @@ export async function provisionNatsClaim(
 	requireGrant(topology, member, saved);
 	const predecessor = previous === null ? null : snapshotGrant(previous);
 	await topology.inspectConsumer(jsm, member);
+	await topology.inspectConsumer(jsm, member, "replay");
 	const registered = await installIssuance(
 		jsm,
 		topology,

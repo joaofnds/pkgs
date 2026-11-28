@@ -13,9 +13,11 @@ import {
 import { readWitnessRecord } from "./nats-grant-evidence";
 import type { NatsStreamReceipt, NatsTopology } from "./nats-topology";
 import {
+	maxMemberIssuances,
 	requireMatch,
 	streamConfig,
 	validateStream,
+	witnessBytes,
 } from "./nats-topology-profile";
 
 export interface NatsIssuanceWitness extends NatsStreamReceipt {
@@ -26,7 +28,7 @@ function digest(value: string) {
 	return createHash("sha256").update(value).digest("base64url");
 }
 
-export const MAX_MEMBER_ISSUANCES = 128;
+export const MAX_MEMBER_ISSUANCES = maxMemberIssuances;
 
 export function natsMemberWitnessAddress(
 	generation: string,
@@ -52,10 +54,11 @@ function expected(
 	const owner = topology.authority;
 	requireMatch(owner !== undefined, "witness.authority");
 	const receipt = topology.consumerReceipt(member);
+	const replay = topology.consumerReceipt(member, "replay");
 	return {
 		...streamConfig(
 			natsMemberWitnessAddress(topology.manifest.generation, member),
-			128 * 1024,
+			witnessBytes,
 			512,
 			topology.profile.replicas,
 			{
@@ -63,6 +66,8 @@ function expected(
 				"flume.operation": id,
 				"flume.consumerCreated": receipt.created,
 				"flume.streamCreated": receipt.stream.created,
+				"flume.replayCreated": replay.created,
+				"flume.replayStreamCreated": replay.stream.created,
 			},
 		),
 		max_msgs: 2 * MAX_MEMBER_ISSUANCES,
@@ -78,6 +83,7 @@ export async function createMemberWitness(
 ): Promise<NatsStreamReceipt> {
 	const config = expected(topology, member, id);
 	await topology.inspectConsumer(jsm, member);
+	await topology.inspectConsumer(jsm, member, "replay");
 	let info: StreamInfo;
 	try {
 		info = await jsm.streams.info(config.name);

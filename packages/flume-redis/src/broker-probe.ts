@@ -1,7 +1,17 @@
 import { DeliveryAdmissionError, FailureObservation } from "@joaofnds/flume";
 import { ConsumerStall } from "./consumer-stall";
 import { ConsumerStop } from "./consumer-stop";
-import { RedriveResult } from "./redrive-result";
+
+export interface RedisParkingIncident {
+	readonly id: string;
+	readonly level: "error";
+	readonly sink: string;
+	readonly status: "open" | "resolved";
+	readonly openedAt: number;
+	readonly resolvedAt?: number;
+	readonly operation: string;
+	readonly issue: string;
+}
 
 export interface RedisDeliveryIssue {
 	readonly stream: string;
@@ -19,6 +29,7 @@ export interface RedisDeliveryIssue {
 }
 
 export interface BrokerProbe<Failure = FailureObservation> {
+	parkingIncident?(incident: RedisParkingIncident): void;
 	policyFailed?(cause: Failure): void;
 	connected(): void;
 	disconnected(): void;
@@ -28,7 +39,6 @@ export interface BrokerProbe<Failure = FailureObservation> {
 	reclaimed(count: number): void;
 	reclaimFailed(error: Failure): void;
 	healthCheckFailed(error: Failure): void;
-	redrove(result: RedriveResult): void;
 	consumerStalled(stall: ConsumerStall<Failure>): void;
 	consumerStopped(stop: ConsumerStop<Failure>): void;
 }

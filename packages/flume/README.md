@@ -289,6 +289,59 @@ confirms parking before acknowledging the original. Throw `PermanentFailure`
 inside the handler to request parking on the current delivery. Broadcast
 parking belongs to the enrolled instance.
 
+Redis and JetStream record the parking decision before sending the parking write.
+Once recorded, a subsequent delivery consults that decision and can finish parking
+or acknowledge an already confirmed record. A crash before the decision is recorded
+retains ordinary at-least-once handler semantics. Commit your business effect and
+its receipt together, keyed by event ID and effect scope.
+
+Each member inherits eight parking attempts over four minutes, one active attempt
+per sink, and a five-second attempt deadline. Nominal spacing doubles from five
+seconds to thirty, with equal jitter at each step. Tune individual fields through
+the manifest member's `parkingRetry`. A full authority keeps the original pending.
+After exhaustion the operator verifies recovery and permits one trial. The adapter
+guides describe the evidence required to do so.
+
+**Operator replay.** Use a dedicated operator credential, the adapter's parking
+transport, and a local `ReplayIntentStore` from `@joaofnds/flume/operator`.
+Keep its directory on persistent local storage, with access restricted to the operator.
+The following example assumes `parking` is the registered member's parking address
+and `transport` is the adapter's scoped operator transport. In this example, the host's
+`requests` table has one unique row per operator action. Its `insertIfAbsent`
+returns the saved row, including when a caller retries after losing the reply.
+
+```ts
+const store = ReplayIntentStore.open(directory)
+const operator = new ParkingOperator(transport, store)
+let request = await requests.find(actionId)
+if (!request) {
+  const { entries } = await operator.list(parking)
+  const selected = entries.find(row => row.status === "ready" && row.event.position === selectedPosition)
+  if (!selected || selected.status !== "ready") throw new Error("Selected parking record is unavailable")
+  request = await requests.insertIfAbsent(actionId, {
+    requestId: operator.newRequestId(),
+    event: selected.event,
+  })
+}
+const intent = await operator.accept(parking, request.event, request.requestId)
+await operator.relay(parking, intent.id)
+console.log(store.get(intent.id)?.state)
+await store.waitForRetirement()
+```
+
+On lost acceptance, resume with the
+same request and immutable event evidence. Acceptance saves the envelope before
+returning, so expiry of the source no longer prevents that request from resuming.
+A relay call spends one eligible reservation per selected intent. Schedule the
+next call using its persisted `nextEligibleAt`. The default cap is five reservations
+in five minutes with two concurrent sends. Inspect an exhausted intent's last
+outcome and `possiblePublication` before intervening. A terminal receipt releases
+the payload and counts its retained metadata against the byte limit until pruning.
+After the receipt horizon
+expires, resuming an old receipt cannot initiate a new publication. During shutdown,
+`waitForRetirement()` waits for outstanding physical sends and sender callbacks.
+
+
 JetStream retries transient handler failures using a broker-held delayed
 negative acknowledgement. The default nominal interval doubles from one
 second to a 100-second cap. Each actual delay is sampled between half the

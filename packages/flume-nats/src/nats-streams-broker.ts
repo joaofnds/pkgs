@@ -23,13 +23,8 @@ import {
 	TopologyMismatchError,
 	validateTopicFrame,
 } from "@joaofnds/flume";
-import {
-	JetStreamApiError,
-	jetstream,
-	jetstreamManager,
-} from "@nats-io/jetstream";
+import { jetstream, jetstreamManager } from "@nats-io/jetstream";
 import { TimeoutError } from "@nats-io/nats-core";
-import { RequestError } from "@nats-io/transport-node";
 import { BrokerNotConnectedError } from "./broker-not-connected-error";
 import { BrokerProbe } from "./broker-probe";
 import { ConsumerDrain } from "./consumer-drain";
@@ -40,6 +35,8 @@ import {
 	ConsumerAddress,
 	durableAddressFor,
 	expectedStreamHeaderBytes,
+	natsReplayAddress,
+	replayFrameBytes,
 	streamFrameBytes,
 } from "./nats-address";
 import {
@@ -53,6 +50,12 @@ import {
 	natsConnectionFailure,
 	natsFailureReason,
 } from "./nats-failure-reason";
+import {
+	NatsParkingDecisions,
+	RetainedParkingError,
+} from "./nats-parking-decisions";
+import { isRejected } from "./nats-publish-rejection";
+import { NatsPullRoutes } from "./nats-pull-routes";
 import { NatsRecoveryPolicies } from "./nats-recovery-policies";
 import { NatsReplacement } from "./nats-replacement";
 import { NatsSession } from "./nats-session";
@@ -63,6 +66,7 @@ import {
 	ResolvedNatsOptions,
 	resolveOptions,
 } from "./options";
+import { ParkingSeats } from "./parking-seats";
 import { PullReplyInbox } from "./pull-reply-inbox";
 
 export class NatsStreamsBroker implements Broker {
@@ -543,12 +547,16 @@ export class NatsStreamsBroker implements Broker {
 		replacement: boolean,
 	): Promise<NatsConsumer> {
 		const slots = this.options.concurrency ?? member.execution.slots;
+		const replayAddress = natsReplayAddress(member, this.options.generation);
 		const binding = this.options.admission.bind(member.parking.key(), {
 			slots,
 			handlerTimeoutMs: member.execution.handlerDeadlineMs,
 			leaseMs: this.options.ackWait,
 			settlementTimeoutMs: this.options.settlement.timeoutMs,
-			frameBytes: streamFrameBytes(address.topic, address.stream),
+			frameBytes: Math.max(
+				streamFrameBytes(address.topic, address.stream),
+				replayFrameBytes(replayAddress.stream),
+			),
 		});
 		if (binding.maxPullWaitMs <= 1000) {
 			binding.close();
@@ -567,9 +575,15 @@ export class NatsStreamsBroker implements Broker {
 				};
 				const inspector = connection.inspector(assertCurrent);
 				await this.topology.inspectStream(inspector, member.parking);
+				await this.topology.inspectStream(inspector, member.parking, "control");
 				const descriptor = await this.topology.inspectConsumer(
 					inspector,
 					member,
+				);
+				const replay = await this.topology.inspectConsumer(
+					inspector,
+					member,
+					"replay",
 				);
 				assertCurrent();
 				if (claim)
@@ -580,7 +594,7 @@ export class NatsStreamsBroker implements Broker {
 					);
 				assertCurrent();
 				this.readyStreams.set(address.stream.name, socket);
-				return descriptor;
+				return { live: descriptor, replay };
 			};
 			const descriptor = await inspect(checked, signal);
 			let verification:
@@ -619,7 +633,15 @@ export class NatsStreamsBroker implements Broker {
 			const pulls = jetstream(inbox.connection, {
 				timeout: this.options.settlement.timeoutMs,
 			});
-			const durable = pulls.consumers.getConsumerFromInfo(descriptor);
+			const durable = pulls.consumers.getConsumerFromInfo(descriptor.live);
+			const replay = pulls.consumers.getConsumerFromInfo(descriptor.replay);
+			const routes = new NatsPullRoutes(durable, replay, descriptor, (epoch) =>
+				connection.reinspect(epoch, async () => {
+					const live = await durable.info();
+					epoch.throwIfAborted();
+					return { live, replay: await replay.info() };
+				}),
+			);
 			signal?.throwIfAborted();
 			if (
 				(!replacement && this.connection !== connection) ||
@@ -627,9 +649,30 @@ export class NatsStreamsBroker implements Broker {
 			)
 				throw new BrokerNotConnectedError();
 
+			const seats = new ParkingSeats(
+				slots,
+				member.parkingRetry.maxPending,
+				(socket, returns, deadline) => {
+					const pinned = () => {
+						if (
+							this.connection !== connection ||
+							connection.requests.connectedSocket() !== socket
+						)
+							throw new BrokerNotConnectedError();
+						return connection;
+					};
+					return new NatsParkingDecisions(
+						this.topology,
+						member,
+						pinned,
+						this.options.settlement.timeoutMs,
+					).returnGrants(returns, deadline);
+				},
+			);
 			const handle = new NatsConsumer(
 				{
 					address,
+					replayAddress,
 					open: async (owner) => {
 						await recheck(owner);
 						return new ConsumerDrain({
@@ -638,22 +681,26 @@ export class NatsStreamsBroker implements Broker {
 							idleHeartbeat: this.options.idleHeartbeat,
 							inbox,
 							durable,
+							select: (count, epoch) => routes.next(count, epoch),
 							connection: connection.lifecycle,
 							verifiedSocket: async (force) => {
 								await recheck(owner, force);
 								return connection.requests.connectedSocket();
 							},
-							report: (error, point) =>
+							report: (error, point, replay) =>
 								this.probe.deliveryFailed({
 									...observeFailure(error),
-									subject: address.subject,
+									...(error instanceof RetainedParkingError && {
+										parkingRetained: true as const,
+									}),
+									subject: replay ? replayAddress.subject : address.subject,
 									durable: address.durable,
 									...point,
 								}),
-							atPendingLimit: (epoch) =>
+							atPendingLimit: (epoch, route) =>
 								connection.reinspect(epoch, async () => {
 									epoch.throwIfAborted();
-									const info = await durable.info();
+									const info = await (route ? replay : durable).info();
 									return (
 										info.num_pending > 0 &&
 										info.config.max_ack_pending !== undefined &&
@@ -676,7 +723,7 @@ export class NatsStreamsBroker implements Broker {
 					deliver,
 					connection: connection.lifecycle,
 					generation: this.options.generation,
-					settlementFor: (msg, revoked, execution) => {
+					settlementFor: (msg, revoked, execution, replay) => {
 						const origin = inbox.originFor(msg);
 						const socket = origin?.socket;
 						const guarded = () => {
@@ -691,32 +738,49 @@ export class NatsStreamsBroker implements Broker {
 								throw new BrokerNotConnectedError();
 							return connection;
 						};
+						const disposition = new NatsParkingDecisions(
+							this.topology,
+							member,
+							guarded,
+							this.options.settlement.timeoutMs,
+							(incident) => this.probe.parkingStalled(incident),
+							seats,
+						).delivery(
+							{ route: replay ?? "live", position: String(msg.seq) },
+							msg.data,
+							msg.info.deliveryCount,
+							origin?.reply,
+						);
 						return {
+							disposition,
 							park: async (destination, frame) => {
-								if (!member.parking.equals(destination))
-									throw new PublishOutcomeError(
-										"refused",
-										new Error(
-											"parking destination differs from the enrolled member",
-										),
-									);
-								await this.publishConfirmed(
-									member.parking,
-									frame,
-									undefined,
-									guarded,
-								);
+								try {
+									guarded();
+								} catch (cause) {
+									throw new PublishOutcomeError("refused", cause);
+								}
+								try {
+									await disposition.park(destination, frame);
+								} catch (cause) {
+									if (cause instanceof PublishOutcomeError) throw cause;
+									throw new PublishOutcomeError("refused", cause);
+								}
 							},
 							ack: () => {
 								guarded();
-								return connection.requests.control(async () => {
-									const ms = this.options.settlement.timeoutMs;
-									const deadline = performance.now() + ms;
-									const confirmed = await msg.ackAck({ timeout: ms });
-									if (performance.now() >= deadline) throw new TimeoutError();
+								return connection.requests
+									.control(async () => {
+										const ms = this.options.settlement.timeoutMs;
+										const deadline = performance.now() + ms;
+										const confirmed = await msg.ackAck({ timeout: ms });
+										if (performance.now() >= deadline) throw new TimeoutError();
 
-									return confirmed;
-								});
+										return confirmed;
+									})
+									.then(async (confirmed) => {
+										if (confirmed) await disposition.forget().catch(() => {});
+										return confirmed;
+									});
 							},
 							nack: async (delayMs) => {
 								guarded();
@@ -748,6 +812,7 @@ export class NatsStreamsBroker implements Broker {
 											"unexpected negative acknowledgement reply",
 										);
 								});
+								await disposition.release().catch(() => {});
 							},
 						};
 					},
@@ -785,25 +850,4 @@ export class NatsStreamsBroker implements Broker {
 		if (!this.connection) throw new BrokerNotConnectedError();
 		return this.connection;
 	}
-}
-
-// the client reports a subject no stream binds as JetStream being off, with
-// the server's no-responders reply as the cause
-function isRejected(error: unknown): boolean {
-	if (error instanceof JetStreamApiError) {
-		// 10077 is a general storage error. Only capacity refusals establish
-		// that the record did not enter the stream.
-		return (
-			error.code === 10060 ||
-			(error.code === 10077 &&
-				(error.message === "maximum messages exceeded" ||
-					error.message === "maximum bytes exceeded"))
-		);
-	}
-
-	return (
-		error instanceof Error &&
-		error.cause instanceof RequestError &&
-		error.cause.isNoResponders()
-	);
 }

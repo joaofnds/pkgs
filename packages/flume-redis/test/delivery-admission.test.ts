@@ -191,7 +191,13 @@ it("parks an exhausted native count without a handler call, retaining the origin
 	using proxy = await FaultProxy.start(REDIS_URL);
 	await using h = await BrokerHarness.start({
 		redis: { url: proxy.url },
-		members: [{ name: "h", namespace: "orders" }],
+		members: [
+			{
+				name: "h",
+				namespace: "orders",
+				parkingRetry: { initialMs: 2, maximumMs: 2 },
+			},
+		],
 	});
 	const member = h.manifest.topics[0].subscriptions[0],
 		probe = new FakeProbe();
@@ -234,7 +240,7 @@ it("parks an exhausted native count without a handler call, retaining the origin
 		const dead = DeadLetter.parse(parked.payload);
 		expect(dead.details).toMatchObject({
 			source: { cause: "attempts-exhausted" },
-			deliveryCount: 7,
+			deliveryCount: 6,
 			handlerInvoked: false,
 		});
 		expect(calls).toBe(0);
@@ -308,16 +314,18 @@ it("quarantines the original binary fields and keeps a healthy neighbor moving",
 			provenance: {
 				generation: h.manifest.generation,
 				position: id,
+				route: "live",
 				format: "redis-fields",
 			},
 		});
 		expect([...dead.body]).toEqual([
 			0, 0, 0, 1, 255, 0, 0, 0, 2, 0, 1, 0, 0, 0, 1, 255, 0, 0, 0, 1, 2,
 		]);
-		expect(await h.broker.redriveDeadLetters(member.parking)).toEqual({
-			redriven: 0,
-			skipped: 1,
-		});
+		expect(
+			(await h.broker.parkingTransport().page(member.parking)).entries.map(
+				(row) => row.position,
+			),
+		).toEqual([entry.id]);
 	} finally {
 		await app.stop();
 	}

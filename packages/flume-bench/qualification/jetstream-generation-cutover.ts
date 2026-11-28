@@ -11,6 +11,8 @@ import {
 } from "@joaofnds/flume/operator";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { jetstream, jetstreamManager } from "@nats-io/jetstream";
+import { headers } from "@nats-io/transport-node";
+import { replayRecord } from "./generation-replay-coverage";
 import { broadcastSuccession } from "./jetstream-generation-broadcast";
 import { killPartiallyAdmittedController } from "./jetstream-generation-controller";
 import { LocalJetStreamGeneration } from "./jetstream-generation-domain";
@@ -173,6 +175,39 @@ async function run() {
 		backup
 			.prepare("INSERT INTO receipts VALUES(?,?)")
 			.run(row.generation, row.job);
+	const replayBytes = frame("done");
+	const replays = [1, 2].map((seq) =>
+		replayRecord(
+			blue.replay.stream.name,
+			blue.replay.durable,
+			String(seq),
+			String(seq).repeat(64),
+			replayBytes,
+		),
+	);
+	const nativeReplay = jetstream(oldAdmin);
+	const replayReader = await nativeReplay.consumers.get(
+		blue.replay.stream.name,
+		blue.replay.durable,
+	);
+	for (const [index, row] of replays.entries()) {
+		const metadata = headers();
+		metadata.set("Flume-Replay-Id", row.replayId);
+		const receipt = await nativeReplay.publish(
+			blue.replay.subject,
+			replayBytes,
+			{
+				headers: metadata,
+				expect: { streamName: blue.replay.stream.name, lastSequence: index },
+			},
+		);
+		assert.equal(receipt.seq, index + 1);
+		jobs.replayReceipts.accepted(row);
+		if (index === 0) {
+			const delivered = await replayReader.next({ expires: 2000 });
+			assert.equal(delivered?.seq, receipt.seq);
+		}
+	}
 	const caught = Promise.all([
 		ackProxy.stallOn(`$JS.ACK.${blue.name}.${blue.durable}`),
 		writeProxy.stallOn("buffered-unknown"),
@@ -236,6 +271,28 @@ async function run() {
 			row.generation,
 			row.job,
 		);
+	for (const [index, replay] of replays.entries()) {
+		await assert.rejects(owner.activate(change), /coverage gap/);
+		const reference = db
+			.prepare("SELECT id FROM reports ORDER BY id DESC LIMIT 1")
+			.get();
+		assert.ok(reference);
+		const gap = jobs.read(String(reference.id));
+		assert.deepEqual(gap.replay.source, {
+			records: replays,
+			pending: 1,
+			unread: 1,
+		});
+		assert.equal(
+			gap.detail,
+			`unaccounted replay ${JSON.stringify(replays.slice(index))}`,
+		);
+		assert.ok(
+			jobs.hasReplayEffect(replay),
+			"original effect must already be committed",
+		);
+		jobs.replayReceipts.account(replay);
+	}
 	await killPartiallyAdmittedController({
 		root,
 		project: lab.project,
@@ -324,6 +381,61 @@ async function run() {
 	});
 	await assert.rejects(reopened.activate(change), /old principal accepted/);
 	await domain.reload("nats-b", "GREEN", []);
+	const successorReplay = replayRecord(
+		green.replay.stream.name,
+		green.replay.durable,
+		"1",
+		replays[0].replayId,
+		replayBytes,
+	);
+	const publishReplay = await domain.connection("nats-c", "admin-GREEN");
+	try {
+		const metadata = headers();
+		metadata.set("Flume-Replay-Id", successorReplay.replayId);
+		const ack = await jetstream(publishReplay).publish(
+			green.replay.subject,
+			replayBytes,
+			{
+				headers: metadata,
+				expect: { streamName: green.replay.stream.name, lastSequence: 0 },
+			},
+		);
+		assert.equal(ack.seq, 1);
+		jobs.replayReceipts.accepted(successorReplay);
+	} finally {
+		await publishReplay.close();
+	}
+	await assert.rejects(reopened.activate(change), /coverage gap/);
+	const latest = db
+		.prepare("SELECT id FROM reports ORDER BY id DESC LIMIT 1")
+		.get();
+	assert.ok(latest);
+	const replayGap = jobs.read(String(latest.id));
+	assert.deepEqual(replayGap.replay.successor, {
+		records: [successorReplay],
+		pending: 0,
+		unread: 1,
+	});
+	assert.equal(
+		replayGap.detail,
+		`unaccounted replay ${JSON.stringify([successorReplay])}`,
+	);
+	assert.ok(jobs.hasReplayEffect(successorReplay));
+	jobs.replayReceipts.account(successorReplay);
+	const settleReplay = await domain.connection("nats-c", "admin-GREEN");
+	try {
+		const consumer = await jetstream(settleReplay).consumers.get(
+			green.replay.stream.name,
+			green.replay.durable,
+		);
+		const entry = await consumer.next({ expires: 3000 });
+		assert.ok(
+			entry && entry.seq === 1 && Buffer.from(entry.data).equals(replayBytes),
+		);
+		assert.ok(await entry.ackAck());
+	} finally {
+		await settleReplay.close();
+	}
 	const accepted = await reopened.activate(change);
 	const coverage = jobs.read(accepted.report);
 	assert.deepEqual(
@@ -504,6 +616,7 @@ async function run() {
 		"JetStream cutover",
 		JSON.stringify({
 			oldConfirmed: coverage.source.length,
+			cutoverReplay: coverage.replay,
 			oldRequestsHeld: previous.length,
 			unknownRecoveredFromOutbox: 1,
 			readyEndpoints: domain.endpoints.length,

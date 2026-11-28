@@ -21,7 +21,6 @@ describe(GuardedBrokerProbe, () => {
 		probe.reclaimed(3);
 		probe.reclaimFailed(new Error("reclaim boom"));
 		probe.healthCheckFailed(new Error("hb boom"));
-		probe.redrove({ redriven: 4, skipped: 1 });
 		probe.consumerStalled({
 			stream: "stream",
 			group: "group",
@@ -41,7 +40,6 @@ describe(GuardedBrokerProbe, () => {
 		expect(delegate.reclaimedCounts).toEqual([3]);
 		expect(delegate.reclaimFailures).toHaveLength(1);
 		expect(delegate.healthCheckFailures).toHaveLength(1);
-		expect(delegate.redroveResults).toEqual([{ redriven: 4, skipped: 1 }]);
 		expect(delegate.consumerStalledCalls).toEqual([
 			{
 				stream: "stream",
@@ -59,18 +57,12 @@ describe(GuardedBrokerProbe, () => {
 		]);
 	});
 
-	it("detaches redrive results and strips capabilities from observed failures", () => {
-		const result = { redriven: 2, skipped: 1 };
+	it("strips capabilities from observed failures", () => {
 		const fault = Object.assign(new Error("lost"), {
 			body: Uint8Array.of(1),
 			ack() {},
 		});
-		probe.redrove(result);
 		probe.consumerStopped({ stream: "orders", group: "billing", error: fault });
-		const observed = delegate.redroveResults[0];
-		expect(observed).not.toBe(result);
-		expect(Reflect.set(observed, "redriven", 0)).toBe(false);
-		expect(result.redriven).toBe(2);
 		expect(delegate.consumerStoppedCalls[0].error).toEqual({
 			name: "Error",
 			message: "lost",
@@ -103,7 +95,6 @@ describe(GuardedBrokerProbe, () => {
 		expect(() => throwing.reclaimed(1)).not.toThrow();
 		expect(() => throwing.reclaimFailed(new Error("x"))).not.toThrow();
 		expect(() => throwing.healthCheckFailed(new Error("x"))).not.toThrow();
-		expect(() => throwing.redrove({ redriven: 0, skipped: 0 })).not.toThrow();
 		expect(() =>
 			throwing.consumerStalled({
 				stream: "stream",

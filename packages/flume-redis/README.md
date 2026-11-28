@@ -229,11 +229,13 @@ The operator gives each incarnation `ACL WHOAMI` and a dedicated ACL selector gr
 
 ## Redis addresses and permissions
 
-The manifest generation scopes streams, groups, enrollment records, parking and redrive receipts. Topic, namespace, subscription and broadcast member names are independently encoded. Use `streamFor(topic, manifest.generation)` to inspect a live or parking address. The live frame limit is 64 KiB and the parking limit is 80 KiB.
+The manifest generation scopes live streams, parking streams, member replay streams, consumer groups and parking decisions. Topic, namespace, subscription and broadcast member names are independently encoded. Use `streamFor(topic, manifest.generation)` to inspect a live or parking address. The live frame limit is 64 KiB and the parking limit is 80 KiB.
 
-Provision the runtime role with generation-scoped read access to the registration keys (`GET`), route type (`TYPE`), and groups (`XINFO GROUPS`). Delivery uses `XREADGROUP`, `XAUTOCLAIM`, `XPENDING` and `XACK`. Grant `XADD` only for declared live and parking streams. Saturation sampling adds `XLEN`. Redrive also needs `XRANGE` and receipt-scoped `SISMEMBER`/`SADD`. Keep `XGROUP`, `XTRIM`, key deletion, policy changes and ACL administration on the operator connection. Administrative updates use `WATCH`, `MULTI` and `EXEC`. Redis authorizes stream keys across groups, so workers sharing a key must belong to one trust domain.
+Provision the worker with generation-scoped access to registration keys (`GET`), route type (`TYPE`) and stream metadata (`XINFO GROUPS`, `XINFO STREAM`). Delivery uses `XREADGROUP`, `XAUTOCLAIM`, `XCLAIM`, `XPENDING` and `XACK`. Parking requires both `XADD` and `XRANGE` on the member's parking stream. The worker uses `XRANGE` to check its reserved stream ID against the exact parked bytes, including after a lost write reply. Grant publishers `XADD` on their declared destinations. Saturation sampling uses `XLEN`. A replay operator reads the parking stream with `XRANGE` and appends to the target member's registered replay stream.
 
-Only the operator trims live history. On Redis 8.2 or later it checks every declared group's original enrollment, last-delivered ID and oldest pending entry, then intersects the settled prefix with independent handling or parking evidence. An absent group, uncertain evidence or a pending gap pins the affected range. Each call selects up to 64 entries and observes at most 65 live frames. A changed membership revision invalidates the native transaction. The final command uses an explicit exclusive ID and Redis's `ACKED` guard. A retry keeps that same cutoff. Parking records stay available for redrive.
+The worker uses `WATCH`, `UNWATCH`, `MULTI`, `EXEC`, `TIME` and `ACL WHOAMI`. For every member it serves, grant `HGET HMGET HSET HDEL HSETNX` on the exact `RedisAddresses.parkingState(member.parking)` hash. Grant `GET SET DEL` on its `:attempt` key and `:slot:*` keys. These keys hold expiring attempt and delivery tokens. Code holding that credential directly can issue the underlying commands. Keep it within the worker's trust boundary and use separate publishing and replay credentials. Reserve `XGROUP`, `XTRIM`, topology key deletion, policy changes and ACL administration for the operator. Redis authorizes stream keys across groups, so workers sharing a key must belong to one trust domain.
+
+The operator trims a live stream with `trim(topic, revision)` and a member replay stream with `trimReplay(member.parking, revision)`. Replay requires a `beforeReplay` evidence callback that covers the physical replay stream. Without it the replay frontier stays pinned. On Redis 8.2 or later it checks every declared group's original enrollment, last-delivered ID and oldest pending entry, then intersects the settled prefix with independent handling or parking evidence. An absent group, uncertain evidence or a pending gap pins the affected range. Each call selects up to 64 entries and observes at most 65 live frames. A changed membership revision invalidates the native transaction. The final command uses an explicit exclusive ID and Redis's `ACKED` guard. A retry keeps that same cutoff. Parking records stay available for redrive.
 
 ### Retire an idle consumer
 
@@ -260,11 +262,11 @@ Use an asynchronous evidence provider that leaves the event loop responsive. It 
 
 ## Control storage pressure
 
-Use a dedicated capacity domain with finite `maxmemory`, `noeviction`, a persistent ACL file, and an inventory of every administrator and runtime principal. The operator samples `INFO memory` and pauses live `XADD` at 75% of configured memory by updating and saving the declared role selectors. Existing writers see the same server-side refusal as newly connected writers. Settlement, reclaim, parking, grant claims and redrive receipts retain their permissions. Resume after authorized trimming has restored headroom and the operator has verified the roles.
+Use a dedicated capacity domain with finite `maxmemory`, `noeviction`, a persistent ACL file, and an inventory of every administrator and runtime principal. The operator samples `INFO memory` and pauses live and replay `XADD` at 75% of configured memory by updating and saving the declared role selectors. Existing writers see the same server-side refusal as newly connected writers. Settlement, reclaim, parking, parking decisions and grant claims retain their permissions. Resume after authorized trimming has restored headroom and the operator has verified the roles.
 
 Sampling leaves an interval in which additional pushes can reach the hard Redis limit. At that limit a parking write can also receive `OOM`. A failed parking attempt leaves the original pending for retry. Redis memory used for eviction accounting, RSS, persistence files and replication buffers are separate capacity measurements. A replica can continue applying the primary’s replication stream while its local live-write permissions are closed.
 
-Run `RedisPressureOperator` from an administrative process independent of the workers. Give it the registered journal and receipt and the full inventory of the primary and its promotable replicas. Each inventory entry pins the expected Redis run ID, role, memory ceiling, administrators, and each runtime principal's allowed live and parking topics. Pass a string in `runtimeUsers` only when the principal owns all declared streams. A scoped writer uses `{ principal, live, parking }`, including `live: []` for a parking-only principal.
+Run `RedisPressureOperator` from an administrative process independent of the workers. Give it the registered journal and receipt and the full inventory of the primary and its promotable replicas. Each inventory entry pins the expected Redis run ID, role, memory ceiling, administrators, and each runtime principal's allowed live and parking topics. A string in `runtimeUsers` grants all declared live and parking streams. Declare each replay entitlement explicitly in `{ principal, live, parking, replay }`. Each item in `replay` is the target member’s parking address. An empty `live` list supports a parking-only or replay-only principal.
 
 Call `sample(journal.status().revision)` on the deployment's polling interval. It verifies peer addresses, replication lineage and native roles. A crossing on any node pauses live writes across the inventory and persists the ACL file on each node. After an operator process restart, reopen the journal with the same verified inventory. `resume(journal.status().revision)` checks every node's headroom and requires a positive trim receipt for this generation newer than the pause. If a resume fails to persist the ACL on any node, the operator restores the fleet pause and reports the error. A rollback that still needs work remains pending in the journal.
 
@@ -339,33 +341,54 @@ broker.transportSettings.publish.maxCount; // { value: 32, unit: "operations", s
 broker.transportSettings.settlement.timeoutMs; // { value: 5000, unit: "ms", source: "default" }
 ```
 
-Repeated `ack()` calls on one delivery share a result. Immediately before a batched `XACK`, the reader rechecks each entry's lease and connections. Expired entries receive `SettlementUnconfirmedError` and healthy siblings proceed. A full Redis count confirms every submitted group entry. A zero or partial count, or a lost reply, leaves every submitted entry unconfirmed.
+Repeated `ack()` calls on one delivery share a result. For deliveries passed directly to the raw adapter callback, acknowledgements may be batched. The reader rechecks each entry's lease and connections before submission. Expired entries receive `SettlementUnconfirmedError` and healthy siblings proceed. A full Redis count confirms every submitted group entry. A zero or partial count, or a lost reply, leaves every submitted entry unconfirmed.
 
-An attempt pins its reader, publisher and control sockets. Replacement or lease expiry prevents a new acknowledgement or parking write from that attempt. Redis `XACK` names the stream, group and IDs. Attribution to the current attempt depends on the registered group lease and on every participant respecting it. An acknowledgement submitted before expiry can reach Redis after a peer reclaims the same entry and clear that peer's pending position. A full reply confirms group settlement, including in that race. A lost reply leaves the result unknown. Handlers should make observable effects idempotent under duplicate deliveries.
+An attempt pins its reader, publisher and control sockets. Flume-managed handler settlement also checks the pending owner and delivery count, then watches an expiring Redis delivery token when submitting the original's individual `XACK`. Lease expiry aborts the watched transaction. All participants must respect the registered lease. Raw `XACK` addresses only stream, group and ID, and Redis permits an external consumer to force an early `XCLAIM`. A raw acknowledgement received after such a transfer can remove the new owner's pending entry. Handlers should make observable effects idempotent under duplicate deliveries.
 
 On reclaim, an absent pending row, a different owner or an invalid delivery count suppresses that entry. The adapter reports its stream, group and ID through `BrokerProbe.deliveryIssue`. A late record reports `admission-refused` before dispatch. A rejecting delivery callback reports `dispatch-failed`. The same observation identifies pending entries removed by external trimming and oversized foreign entries retained in the stream. Bounded native records with one `payload` may carry ancillary fields. When the payload field is missing or duplicated, quarantine preserves the original binary field names, values, order and duplicates. Each field name and value starts with a four-byte unsigned big-endian byte length. Normal redrive skips quarantined records.
 
-## Dead-letter redrive
+## Member-targeted replay
 
-The adapter republishes stored bytes from a parking stream to the shared live topic.
-It records the original ID in a set scoped to the parking stream after the republish.
-A retry skips recorded IDs. An interruption between the publish and the receipt can
-produce a duplicate.
+Open the relay journal on storage owned by the operator. Give its Redis connection permission to read the member's parking stream and append to its replay stream. Persist the selected event and the request ID issued by `newRequestId()` in the caller's authorization record before calling `accept`. Reopening that same record lets a caller retry a lost acceptance reply even after the parking source expires.
 
 ```ts
-import { DeliveryMode, Topic } from "@joaofnds/flume";
+import { ParkingOperator, ReplayIntentStore } from "@joaofnds/flume/operator";
 
-const parking = new Topic("order.placed", {
-  namespace: "billing",
-  subscription: "charge-card",
-  delivery: DeliveryMode.Competing,
-});
-const result = await broker.redriveDeadLetters(parking);
-// { redriven: 4, skipped: 1 }
+const relay = new ParkingOperator(
+  operatorBroker.parkingTransport(),
+  ReplayIntentStore.open("/var/lib/orders/parking-relay"),
+);
+// approvals is the caller's durable store, keyed by its unique approval ID.
+async function authorizeReplay(approvalId: string) {
+  const page = await relay.list(member.parking, undefined, 32);
+  const row = page.entries.find((entry) => entry.status === "ready");
+  if (row?.status !== "ready") return;
+  await approvals.insertIfAbsent(approvalId, {
+    event: row.event,
+    requestId: relay.newRequestId(),
+  });
+  return sendSavedApproval(approvalId);
+}
+
+async function sendSavedApproval(approvalId: string) {
+  // Also use this entry point after a restart or a lost reply.
+  const approval = await approvals.load(approvalId);
+  const intent = await relay.accept(member.parking, approval.event, approval.requestId);
+  return relay.relay(member.parking, intent.id);
+}
 ```
 
-For broadcast parking, use `DeliveryMode.Broadcast` and the instance ID that owned the
-delivery.
+Each member has an exclusive physical replay stream and group, including each registered broadcast instance. The member's single reader shares its existing execution slots across live and replay. While both have backlog it alternates fresh reads. It samples replay backlog and pending work at most once every 250 ms and caps an idle live read at the next inspection. Each route keeps its own reclaim cursor, acknowledgement batch and retention frontier. `broker.parkingTransport().sendLive(topic, attempt)` publishes a host outbox reservation through the ordinary live route.
+
+## Parking decisions and recovery
+
+Before invoking the handler, the worker reserves one durable member slot and saves the original bytes and delivery evidence. If Redis refuses that reservation, the handler stays idle. A permanent decision takes effect when the worker deletes the reservation's permission to invoke. A process crash before that point permits ordinary at-least-once delivery within the handler budget. After that point, another worker can finish parking with the original count, cause and bytes. The default allows eight parking attempts over four minutes from the first reservation, one active append per sink, and 64 occupied slots per member. At 80 KiB per parking frame the slots can hold up to 5 MiB of frame bodies plus Redis metadata.
+
+Each attempt charges the original's budget and reserves a candidate stream ID and expiring token using Redis server time before inspecting the sink. A missing or mistyped stream or a lost inspection permission can therefore exhaust the registered budget and open a repairable incident. Before `XADD NOMKSTREAM` the worker checks source ownership, the registered sink and both delivery and attempt tokens. Redis aborts the watched append if a token expires or changes. If a write reply is lost, the worker reads that exact stream ID and verifies the original route, source position and full bytes before recording confirmation. If the position belongs to another original, or is absent behind the stream's last generated ID, the worker watches the stream while recording a new target. A full member holds fresh reads while giving eligible recorded originals turns. Other members can continue.
+
+Use `RedisParkingOperator` from `@joaofnds/flume-redis/operator` on a dedicated administrative RESP2 connection. Each native command has a ten-second deadline. A command timeout or lost connection retires that client. Open a new connection and inspect the recorded result before retrying a mutation. Read `incident(member)` for the sink's durable error-level incident and `inspect(member, route, nativePosition)` for the original's issue, attempt count and token. After repairing a denied permission, missing sink or memory shortage, pass that token to `retryAfterRecovery(member, route, nativePosition, token)`. The operator verifies the registered sink, the recorded principal's permissions for `XRANGE`, `XINFO STREAM` and `XADD` and memory headroom, then conditionally permits one trial.
+
+For an exhausted unknown outcome without a matching sink receipt, call `issueChallenge(member, route, nativePosition, token)`. Have the affected worker call `workerBroker.proveParkingRecovery(member, route, nativePosition, nonce)` through its actual publisher within five seconds. It sends the held frame using the impossible stream ID `0-0` and checks the specific Redis rejection. A lost reply, expired nonce, denied append or missing sink leaves the original held. A successful challenge lets the operator authorize one trial. Only administrators require `GET SET DEL WATCH` for the expiring proof string `<parkingState>:proof:<slot>`. Redis watches this string through trial authorization, so a slow management command cannot extend the five-second proof. After Redis confirms the original's `XACK`, the worker releases the saved frame and slot. A replacement also reconciles these automatically by checking the physical source's pending list. Losing the `XACK` reply leaves that acknowledgement unconfirmed to the caller.
 
 ## License
 

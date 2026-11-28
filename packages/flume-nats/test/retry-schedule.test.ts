@@ -403,14 +403,19 @@ it("retains the sixth unhandled delivery on parking failure and confirms the sev
 		await waitFor(() => probe.deadLetteredCalls.length === 1, {
 			timeout: 20000,
 		});
-		const stored = await harness.jsm.streams.getMessage(parking.stream.name, {
+		const fence = await harness.jsm.streams.getMessage(parking.stream.name, {
 			seq: 1,
+		});
+		expect(fence?.header.has("Flume-Park-Fence")).toBe(true);
+		const stored = await harness.jsm.streams.getMessage(parking.stream.name, {
+			seq: 2,
 		});
 		if (!stored) throw new Error("missing confirmed parking record");
 		const parked = DeadLetter.parse(stored.data);
+		expect((await durable.info()).delivered.consumer_seq).toBe(7);
 		expect(parked.body).toEqual(original.data);
 		expect(parked.details).toMatchObject({
-			deliveryCount: 7,
+			deliveryCount: 6,
 			handlerInvoked: false,
 			source: { cause: "attempts-exhausted" },
 		});

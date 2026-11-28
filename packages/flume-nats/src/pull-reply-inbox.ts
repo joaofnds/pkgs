@@ -8,9 +8,11 @@ interface Pull {
 	socket: Socket;
 	batch: DeliveryBatch;
 	count: number;
+	requested: number;
 	expires: number;
 	cancel: () => void;
 	epoch: AbortSignal;
+	empty?: () => void;
 	submitted: boolean;
 	completed: boolean;
 	inbox?: string;
@@ -50,7 +52,17 @@ export class PullReplyInbox {
 				pull.cancel();
 				return;
 			}
-			if (remaining < pull.expires) {
+			if (pull.empty) {
+				// The native response distinguishes eligible redelivery from another holder's lease.
+				// At MaxAckPending JetStream can hold a no-wait request while no
+				// credit is available. Bound that physical request independently.
+				pull.expires = Math.min(remaining, 50);
+				data = JSON.stringify({
+					batch: 1,
+					no_wait: true,
+					expires: pull.expires * 1_000_000,
+				});
+			} else if (remaining < pull.expires) {
 				// The SDK queued this function in its message iterator. Bound the native
 				// wire expiry again after any event-loop pause since fetch creation.
 				const command = JSON.parse(
@@ -83,11 +95,15 @@ export class PullReplyInbox {
 		expires: number,
 		epoch: AbortSignal,
 		cancel: () => void,
+		requested = batch.count,
+		empty?: () => void,
 	) {
 		const pull: Pull = {
 			socket,
 			batch,
 			count: 0,
+			requested,
+			empty,
 			expires,
 			cancel,
 			epoch,
@@ -130,6 +146,16 @@ export class PullReplyInbox {
 		return {
 			...options,
 			callback: (error, msg) => {
+				if (
+					!error &&
+					msg.subject === subject &&
+					(msg.headers?.code === 404 || msg.headers?.code === 408) &&
+					pull.empty
+				) {
+					pull.completed = true;
+					if (this.active === pull) pull.empty();
+					return;
+				}
 				if (!error && msg.subject !== subject && msg.reply) {
 					if (
 						this.active !== pull ||
@@ -138,7 +164,7 @@ export class PullReplyInbox {
 					)
 						return;
 					this.received.set(msg, { socket: pull.socket, reply: msg.reply });
-					if (++pull.count === pull.batch.count) pull.completed = true;
+					if (++pull.count === pull.requested) pull.completed = true;
 				} else if (
 					!error &&
 					msg.subject === subject &&

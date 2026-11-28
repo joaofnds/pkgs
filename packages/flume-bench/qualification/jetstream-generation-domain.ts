@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DeliveryAdmission, TopologyManifest } from "@joaofnds/flume";
 import type {
@@ -15,6 +15,7 @@ import {
 	NatsRegistration,
 	NatsStreamsBroker,
 	NatsTopology,
+	natsReplayAddress,
 } from "@joaofnds/flume-nats";
 import { NatsTopologyOperator } from "@joaofnds/flume-nats/operator";
 import { JetStreamManager } from "@nats-io/jetstream";
@@ -26,6 +27,7 @@ export const nodes = ["nats-a", "nats-b", "nats-c"] as const;
 type NodeName = (typeof nodes)[number];
 
 const profile = { liveBytes: 1024 ** 2, parkingBytes: 1024 ** 2 };
+const serverConfig = "/etc/nats/generation.conf";
 function jobsManifest(generation: string) {
 	return new TopologyManifest({
 		generation,
@@ -86,8 +88,13 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 			streams: [
 				topology.streamReceipt(member.topic),
 				topology.streamReceipt(member.parking),
+				topology.streamReceipt(member.parking, "replay"),
+				topology.streamReceipt(member.parking, "control"),
 			],
-			consumers: [topology.consumerReceipt(member)],
+			consumers: [
+				topology.consumerReceipt(member),
+				topology.consumerReceipt(member, "replay"),
+			],
 		};
 	}
 
@@ -105,7 +112,17 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 		const { stream, durable } = topology.consumerReceipt(member);
 		const { subject } = addressFor(member.topic, generation);
 		const parking = addressFor(member.parking, generation);
-		return { topology, member, name: stream.stream, subject, durable, parking };
+		const replay = natsReplayAddress(member, generation);
+		return {
+			topology,
+			member,
+			name: stream.stream,
+			subject,
+			durable,
+			parking,
+			control: addressFor(member.parking, generation, "control"),
+			replay,
+		};
 	}
 
 	broker(node: NodeName, generation: string) {
@@ -126,6 +143,9 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 	}
 	async commit(intent: GenerationIntent, attempt: string) {
 		this.witness.commit(intent, attempt);
+	}
+	isActive(intent: GenerationIntent) {
+		return this.witness.isActive(intent);
 	}
 	async verifyActive(intent: GenerationIntent) {
 		this.witness.verifyActive(intent);
@@ -158,12 +178,20 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 					publish: [
 						route.subject,
 						route.parking.subject,
+						route.control.subject,
+						`$JS.API.STREAM.INFO.${route.control.stream.name}`,
+						`$JS.API.STREAM.MSG.GET.${route.control.stream.name}`,
+						`$JS.API.STREAM.MSG.GET.${route.parking.stream.name}`,
 						`$JS.API.STREAM.INFO.${route.name}`,
 						`$JS.API.STREAM.INFO.${route.parking.stream.name}`,
 						"$JS.API.INFO",
 						`$JS.API.CONSUMER.INFO.${route.name}.${route.durable}`,
 						`$JS.API.CONSUMER.MSG.NEXT.${route.name}.${route.durable}`,
 						`$JS.ACK.${route.name}.${route.durable}.>`,
+						`$JS.API.STREAM.INFO.${route.replay.stream.name}`,
+						`$JS.API.CONSUMER.INFO.${route.replay.stream.name}.${route.replay.durable}`,
+						`$JS.API.CONSUMER.MSG.NEXT.${route.replay.stream.name}.${route.replay.durable}`,
+						`$JS.ACK.${route.replay.stream.name}.${route.replay.durable}.>`,
 					],
 					subscribe: [`_INBOX.worker-${gen}.>`],
 				},
@@ -199,44 +227,61 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 	async persist(node: NodeName, generation: string, allow: readonly string[]) {
 		const file = join(this.config, `${node}.conf`);
 		await writeFile(
-			`${file}.new`,
+			file,
 			JSON.stringify(this.settings(node, generation, allow)),
 			{ mode: 0o600, flush: true },
 		);
-		await rename(`${file}.new`, file);
+		await this.compose("cp", file, `${node}:${serverConfig}`);
 	}
 
 	async start() {
 		await mkdir(this.config, { mode: 0o700 });
-		for (const node of nodes) await this.persist(node, "setup", []);
 		await writeFile(
 			this.overlay,
 			JSON.stringify({
 				services: Object.fromEntries(
-					nodes.map((node) => [
-						node,
-						{
-							command: ["-c", `/qualification/${node}.conf`],
-							volumes: [
-								{
-									type: "bind",
-									source: this.config,
-									target: "/qualification",
-									read_only: true,
-								},
-							],
-						},
-					]),
+					nodes.map((node) => [node, { command: ["-c", serverConfig] }]),
 				),
 			}),
 		);
-		await this.compose("up", "-d", "--wait", "--wait-timeout", "45", ...nodes);
+		await this.compose("create", ...nodes);
+		for (const node of nodes) await this.persist(node, "setup", []);
+		await this.restart();
 		await this.locate();
 	}
 
 	private compose(...args: string[]) {
 		return this.lab.compose("-f", this.overlay, ...args);
 	}
+	private async restart() {
+		const since = new Date().toISOString();
+		try {
+			await this.compose("start", "--wait", "--wait-timeout", "45", ...nodes);
+		} catch (cause) {
+			const [status, log] = await Promise.all([
+				this.compose(
+					"ps",
+					"--all",
+					"--format",
+					"{{.Name}} {{.Status}}",
+					...nodes,
+				),
+				this.compose("logs", "--no-color", "--since", since, ...nodes),
+			]);
+			const lines = log.split("\n");
+			const diagnostics = lines.filter((line) => !line.includes("[INF]"));
+			throw new Error(
+				[
+					"JetStream restart failed",
+					String(cause),
+					status,
+					...diagnostics.slice(-30),
+				].join("\n"),
+				{ cause },
+			);
+		}
+	}
+
 	async close() {
 		await this.lab.compose("down", "--volumes", "--timeout", "2");
 	}
@@ -300,7 +345,7 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 			assert.match((await this.process(node)).info, /^false /);
 			await this.persist(node, intent.to, []);
 		}
-		await this.compose("start", ...nodes);
+		await this.restart();
 		await this.locate();
 		return { receipt: intent.inventory, endpoints: nodes };
 	}
@@ -340,9 +385,12 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 			await this.assertDenied(snapshot.node, `admin-${intent.from ?? "setup"}`);
 			if (intent.from)
 				await this.assertDenied(snapshot.node, `worker-${intent.from}`);
-			const persisted = await readFile(
-				join(this.config, `${snapshot.node}.conf`),
-				"utf8",
+			const persisted = await this.compose(
+				"exec",
+				"-T",
+				snapshot.node,
+				"cat",
+				serverConfig,
 			);
 			assert.ok(
 				[[], [intent.to]].some(
@@ -387,7 +435,7 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 			assert.match((await this.process(node)).info, /^false /);
 		this.memberUser = undefined;
 		for (const node of nodes) await this.persist(node, "GREEN", ["GREEN"]);
-		await this.compose("start", ...nodes);
+		await this.restart();
 		await this.locate();
 	}
 
@@ -407,9 +455,12 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 				prior.info,
 				"prior ingress process still running",
 			);
-			const persisted = await readFile(
-				join(this.config, `${prior.node}.conf`),
-				"utf8",
+			const persisted = await this.compose(
+				"exec",
+				"-T",
+				prior.node,
+				"cat",
+				serverConfig,
 			);
 			const users: { user: string }[] =
 				JSON.parse(persisted).authorization.users;

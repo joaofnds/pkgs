@@ -6,6 +6,7 @@ import {
 	ConsumerStall,
 	ConsumerStop,
 	DeliveryFailure,
+	ParkingIncident,
 	RetryFallback,
 } from "./broker-probe";
 
@@ -16,6 +17,10 @@ export class LoggingBrokerProbe implements BrokerProbe {
 
 	policyFailed(failure: FailureObservation) {
 		return this.logger.warn("flume.broker.policy_failed", { failure });
+	}
+
+	parkingStalled(incident: ParkingIncident) {
+		return this.logger.error("flume.broker.parking_stalled", { ...incident });
 	}
 
 	connected() {
@@ -35,14 +40,19 @@ export class LoggingBrokerProbe implements BrokerProbe {
 	}
 
 	deliveryFailed(failure: DeliveryFailure) {
-		return this.logger.error("flume.broker.delivery_failed", {
-			error: failure.message,
-			subject: failure.subject,
-			durable: failure.durable,
-			stage: failure.stage,
-			dispatchEntered: failure.dispatchEntered,
-			...(failure.position === undefined ? {} : { position: failure.position }),
-		});
+		return this.logger[failure.parkingRetained ? "warn" : "error"](
+			"flume.broker.delivery_failed",
+			{
+				error: failure.message,
+				subject: failure.subject,
+				durable: failure.durable,
+				stage: failure.stage,
+				dispatchEntered: failure.dispatchEntered,
+				...(failure.position === undefined
+					? {}
+					: { position: failure.position }),
+			},
+		);
 	}
 
 	consumerStopped(stop: ConsumerStop) {
