@@ -52,6 +52,7 @@ export class WorkerRun {
 		private readonly process: (
 			sub: Subscription,
 			msg: DeliveredMessage,
+			signal: AbortSignal,
 		) => Promise<void>,
 		private readonly probe: GuardedProbe,
 		private readonly policy?: ConsumerEndPolicy,
@@ -142,7 +143,7 @@ export class WorkerRun {
 				async (msg) => {
 					if (!this.open) await this.activation.promise;
 					if (this.open && binding.acceptsDelivery)
-						await this.process(binding.sub, msg);
+						await this.process(binding.sub, msg, binding.signal);
 				},
 				signal,
 			);

@@ -23,10 +23,10 @@ choice.
 - **redelivery / reclaim** — the adapter re-delivering a pending message
   (Redis: `XAUTOCLAIM` after `minIdleTime`); the broker supplies the authoritative
   `deliveryCount`. Retry *policy* is the core's; retry *mechanics* are the adapter's.
-- **retry budget / exhaustion** — `RetryPolicy.maxAttempts` handler invocations;
-  a redelivery whose count exceeds it (`sub.retry.exhaustedBy`) is dead-lettered
-  without running the handler. `deliveryCount` is broker-owned, so infrastructure
-  faults (ack failures) also consume the budget — accepted on PKGS-27.
+- **retry budget / exhaustion** counts broker deliveries eligible for a handler
+  attempt. A broker can increment the count before a handler starts. When the
+  delivery count exceeds `maxAttempts`, the worker parks the original without
+  invoking the handler on that delivery.
 - **reconnect budget** limits attempts by the broker client to restore an
   existing connection. When it is exhausted, an enabled managed replacement
   policy can start a new client for the same topology, subject to its own

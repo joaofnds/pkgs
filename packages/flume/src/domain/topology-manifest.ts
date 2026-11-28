@@ -1,8 +1,17 @@
 import { validateAddressPart } from "./address-part";
 import { DeliveryMode, validateDeliveryMode } from "./delivery-mode";
+import {
+	DeliveryExecutionOptions,
+	DeliveryExecutionSettings,
+	deliveryPolicyRevision,
+	RetryDelayOptions,
+	RetryDelaySettings,
+	resolveExecution,
+	resolveRetryDelay,
+} from "./delivery-settings";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
 import { optionBag } from "./option-bag";
-import { DEFAULT_MAX_ATTEMPTS } from "./retry-policy";
+import { checkedAttempts, DEFAULT_MAX_ATTEMPTS } from "./retry-policy";
 import { StartFrom, Subscription, validateStartFrom } from "./subscription";
 import { Topic } from "./topic";
 import { TopologyMismatchError } from "./topology-mismatch-error";
@@ -14,6 +23,8 @@ export interface ManifestSubscriptionInput {
 	readonly instanceId?: string;
 	readonly startFrom?: StartFrom;
 	readonly maxAttempts?: number;
+	readonly execution?: DeliveryExecutionOptions;
+	readonly retryDelay?: RetryDelayOptions;
 	readonly hookRevision?: string;
 }
 
@@ -23,6 +34,8 @@ export interface ManifestTopicInput {
 }
 
 export interface ManifestSubscription extends ManifestSubscriptionInput {
+	readonly execution: DeliveryExecutionSettings;
+	readonly retryDelay: RetryDelaySettings;
 	readonly manifestRevision: string;
 	readonly topic: Topic;
 	readonly parking: Topic;
@@ -93,12 +106,14 @@ function memberFor(
 		"startFrom",
 		"maxAttempts",
 		"hookRevision",
+		"execution",
+		"retryDelay",
 	]);
 	const {
 		name,
 		delivery = DeliveryMode.Competing,
 		startFrom = "new",
-		maxAttempts = DEFAULT_MAX_ATTEMPTS,
+		maxAttempts: attempts = DEFAULT_MAX_ATTEMPTS,
 	} = options;
 	validateAddressPart(name, `${path}.name`);
 	validateDeliveryMode(delivery, `${path}.delivery`);
@@ -114,16 +129,7 @@ function memberFor(
 			`${path}.instanceId`,
 			"a stable identifier supplied exactly for broadcast membership",
 		);
-	if (
-		typeof maxAttempts !== "number" ||
-		!Number.isSafeInteger(maxAttempts) ||
-		maxAttempts < 1 ||
-		maxAttempts > 20
-	)
-		throw new InvalidFlumeConfigurationError(
-			`${path}.maxAttempts`,
-			"an integer from 1 through 20 attempts",
-		);
+	const maxAttempts = checkedAttempts(attempts, `${path}.maxAttempts`);
 	const parking = new Topic(topic.name, {
 		namespace,
 		subscription: name,
@@ -141,6 +147,12 @@ function memberFor(
 		delivery,
 		instanceId,
 		startFrom,
+		execution: resolveExecution(
+			options.execution,
+			delivery,
+			`${path}.execution`,
+		),
+		retryDelay: resolveRetryDelay(options.retryDelay, `${path}.retryDelay`),
 		maxAttempts,
 		hookRevision,
 	});
@@ -231,6 +243,7 @@ export class TopologyManifest {
 					member.startFrom,
 					member.maxAttempts,
 					member.hookRevision,
+					deliveryPolicyRevision(member.execution, member.retryDelay),
 				]),
 			]),
 		]);
@@ -328,6 +341,34 @@ export class TopologyManifest {
 				"subscription.hookRevision",
 				"the revision declared for this member",
 			);
+		for (const field of [
+			"workload",
+			"slots",
+			"handlerDeadlineMs",
+			"leaseMs",
+		] as const)
+			if (
+				declared.execution[field] !== sub.execution[field] ||
+				declared.execution.source[field] !== sub.execution.source[field]
+			)
+				throw new TopologyMismatchError(
+					`subscription.execution.${field}`,
+					`the declared ${declared.execution.source[field]} value ${declared.execution[field]}`,
+				);
+		for (const field of [
+			"initialMs",
+			"maximumMs",
+			"multiplier",
+			"jitterLowerFraction",
+		] as const)
+			if (
+				declared.retryDelay[field] !== sub.retryDelay[field] ||
+				declared.retryDelay.source[field] !== sub.retryDelay.source[field]
+			)
+				throw new TopologyMismatchError(
+					`subscription.retryDelay.${field}`,
+					`the declared ${declared.retryDelay.source[field]} value ${declared.retryDelay[field]}`,
+				);
 		return declared;
 	}
 }

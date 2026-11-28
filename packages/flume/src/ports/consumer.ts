@@ -2,9 +2,21 @@ import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Bytes } from "./codec";
 import { ConsumerObservation } from "./consumer-lifetime";
+import { DeliveryExecution } from "./delivery-execution";
 import { Publisher } from "./publisher";
 
 export interface DeliveredMessage {
+	/** Native idle-based brokers retain the delivery when it is negatively acknowledged. */
+	readonly retrySchedule?: "native-idle" | "delayed-nack";
+	readonly execution?: DeliveryExecution;
+	readonly provenance?: {
+		readonly generation: string;
+		readonly position: string;
+	};
+	readonly invalidFrame?: {
+		readonly format: "redis-fields" | "native-body";
+		readonly cause: Error;
+	};
 	readonly topic: Topic;
 	readonly id: string;
 	readonly body: Bytes;
@@ -13,7 +25,7 @@ export interface DeliveredMessage {
 	/** Confirm parking through the original delivery session before settling it. */
 	park(destination: Topic, frame: Bytes): Promise<void>;
 	ack(): Promise<void>;
-	nack(): Promise<void>;
+	nack(delayMs?: number): Promise<void>;
 }
 
 export interface RunningConsumer {

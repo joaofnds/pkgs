@@ -28,6 +28,153 @@ describe("TopologyManifest", () => {
 		expect(manifest.partition(member.parking)).toBe(partition);
 	});
 
+	it("reports defaults and one-field overrides per workload through resolved manifest and runtime subscription", () => {
+		const manifest = new TopologyManifest({
+			generation: "green",
+			topics: [
+				{
+					name: "jobs",
+					subscriptions: [
+						{ name: "work" },
+						{
+							name: "notify",
+							execution: { workload: "service-event", slots: 2 },
+							retryDelay: { initialMs: 2000 },
+						},
+						{ name: "cache", delivery: "broadcast", instanceId: "west" },
+					],
+				},
+			],
+		});
+		const topic = new Topic("jobs");
+		const member = (name: string) => manifest.member(topic, { name });
+		expect(member("work").execution).toMatchObject({
+			workload: "job",
+			slots: 4,
+			handlerDeadlineMs: 10000,
+			leaseMs: 30000,
+			source: { leaseMs: "default", slots: "default" },
+		});
+		expect(
+			manifest.member(topic, {
+				name: "cache",
+				delivery: "broadcast",
+				instanceId: "west",
+			}).execution,
+		).toMatchObject({
+			workload: "service-event",
+			handlerDeadlineMs: 3000,
+			slots: 4,
+		});
+		const service = member("notify");
+		const sub = new Subscription({
+			...service,
+			retry: new RetryPolicy({ maxAttempts: service.maxAttempts }),
+			handler: { async handle() {} },
+		});
+		expect(sub.execution).toMatchObject({
+			workload: "service-event",
+			handlerDeadlineMs: 3000,
+			slots: 2,
+			source: { slots: "override", handlerDeadlineMs: "default" },
+		});
+		expect(sub.retryDelay).toMatchObject({
+			initialMs: 2000,
+			maximumMs: 100000,
+			source: { initialMs: "override", maximumMs: "default" },
+		});
+		expect(sub.hasRetryDelayOverride).toBe(true);
+	});
+	it("recomputes inherited workload defaults when a resolved configuration is reused for broadcast", () => {
+		const m = new TopologyManifest({
+			generation: "blue",
+			topics: [
+				{
+					name: "jobs",
+					subscriptions: [{ name: "work", execution: { slots: 2 } }],
+				},
+			],
+		});
+		const member = m.topics[0].subscriptions[0];
+		const sub = new Subscription({
+			...member,
+			delivery: DeliveryMode.Broadcast,
+			instanceId: "east",
+			handler: { async handle() {} },
+			retry: new RetryPolicy({ maxAttempts: 5 }),
+		});
+		expect(sub.execution).toMatchObject({
+			workload: "service-event",
+			handlerDeadlineMs: 3000,
+			slots: 2,
+			source: { workload: "default", slots: "override" },
+		});
+	});
+
+	it("enrolls a subscription at the twenty-delivery budget ceiling", () => {
+		const m = new TopologyManifest({
+			generation: "blue",
+			topics: [
+				{ name: "jobs", subscriptions: [{ name: "work", maxAttempts: 20 }] },
+			],
+		});
+		const member = m.topics[0].subscriptions[0];
+		const sub = new Subscription({
+			...member,
+			handler: { async handle() {} },
+			retry: new RetryPolicy({ maxAttempts: 20 }),
+		});
+		expect(m.requireSubscription(sub).maxAttempts).toBe(20);
+	});
+
+	it("rejects a declaration whose handler cannot finish inside any permitted settlement window", () => {
+		expect(
+			() =>
+				new TopologyManifest({
+					generation: "blue",
+					topics: [
+						{
+							name: "jobs",
+							subscriptions: [
+								{
+									name: "work",
+									execution: { handlerDeadlineMs: 120000, leaseMs: 15000 },
+								},
+							],
+						},
+					],
+				}),
+		).toThrow(InvalidFlumeConfigurationError);
+	});
+
+	it("binds explicit transport overrides even when they equal the current defaults", () => {
+		const build = (options: ManifestSubscriptionInput) =>
+			new TopologyManifest({
+				generation: "blue",
+				topics: [{ name: "jobs", subscriptions: [options] }],
+			});
+		const inherited = build({ name: "work" });
+		for (const override of [
+			{ execution: { leaseMs: 30000 } },
+			{ execution: { slots: 4 } },
+			{ retryDelay: { initialMs: 1000 } },
+		]) {
+			const member = build({ name: "work", ...override });
+			expect(member.revision).not.toBe(inherited.revision);
+			const sub = new Subscription({
+				topic: new Topic("jobs"),
+				name: "work",
+				delivery: DeliveryMode.Competing,
+				retry: new RetryPolicy({ maxAttempts: 5 }),
+				handler: { async handle() {} },
+				...override,
+			});
+			expect(() => inherited.requireSubscription(sub)).toThrow(
+				TopologyMismatchError,
+			);
+		}
+	});
+
 	it("does not let another partition or another broadcast member route to this parking destination", () => {
 		const manifest = new TopologyManifest({
 			generation: "g",
@@ -295,6 +442,7 @@ describe("TopologyManifest", () => {
 				namespace: "billing",
 				delivery: DeliveryMode.Broadcast,
 				hookRevision: "v3",
+				backoff: () => undefined,
 				retry: new RetryPolicy({ maxAttempts: 5 }),
 				handler: { async handle() {} },
 				...overrides,
@@ -313,6 +461,16 @@ describe("TopologyManifest", () => {
 				"east",
 			],
 			["subscription.hookRevision", build({ hookRevision: "other" }), "east"],
+			[
+				"subscription.execution.slots",
+				build({ execution: { slots: 2 } }),
+				"east",
+			],
+			[
+				"subscription.retryDelay.multiplier",
+				build({ retryDelay: { multiplier: 3 } }),
+				"east",
+			],
 		] as const) {
 			let thrown: unknown;
 			try {

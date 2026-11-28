@@ -6,13 +6,25 @@ export class RetryPolicy {
 	readonly maxAttempts: number;
 
 	constructor({ maxAttempts }: { maxAttempts: number }) {
-		if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) {
-			throw new InvalidRetryPolicyError(maxAttempts);
-		}
-		this.maxAttempts = maxAttempts;
+		this.maxAttempts = checkedAttempts(maxAttempts);
 	}
 
 	exhaustedBy(deliveryCount: number): boolean {
 		return deliveryCount > this.maxAttempts;
 	}
+}
+
+export function checkedAttempts(
+	maxAttempts: unknown,
+	field = "subscription.maxAttempts",
+): number {
+	if (
+		typeof maxAttempts !== "number" ||
+		!Number.isSafeInteger(maxAttempts) ||
+		maxAttempts < 1 ||
+		maxAttempts > 20
+	) {
+		throw new InvalidRetryPolicyError(field);
+	}
+	return maxAttempts;
 }

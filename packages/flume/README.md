@@ -259,19 +259,41 @@ responsible for assigning distinct IDs to distinct events. A delivery or a
 replayed copy of the frame retains its logical ID. The broker may deliver it
 more than once.
 
-**Retry and dead-letter.** A `RetryPolicy` caps attempts (default 5). A handler that
-throws is nacked and redelivered; once `deliveryCount` exceeds `maxAttempts`, the
-message is written to the subscription's parking address and acked. Broadcast
-parking is scoped to the specific instance. The parked record contains the
-logical event ID and original live frame.
+**Delivery limits.** Each subscription defaults to four execution slots per application
+replica. A competing job has a 10-second handler deadline. A broadcast service
+event has a 3-second deadline. Both profiles use a 30-second delivery lease by
+default. Declare overrides in the shared manifest so workers agree when they
+attach. The resolved member exposes each field's value and its source.
 
 ```ts
-import { RetryPolicy } from "@joaofnds/flume";
-
-flume.on("order.placed", "charge-card", handler, {
-  retry: new RetryPolicy({ maxAttempts: 3 }),
-});
+subscriptions: [{
+  namespace: "billing",
+  name: "charge-card",
+  maxAttempts: 3,
+  execution: { slots: 2, handlerDeadlineMs: 8000 },
+}]
 ```
+
+Pass the handler's second argument, `{ signal }`, to work that supports
+cancellation. Stopping the worker or reaching its deadline aborts the signal.
+A handler that ignores cancellation keeps its local slot until its promise
+settles. Another replica can receive the same event after the lease expires.
+Use the logical event ID when recording a side effect that must happen once.
+
+**Retry and parking.** The default budget covers five broker deliveries.
+A failed acknowledgement can spend a delivery even when no handler ran. When
+the broker count exceeds the budget, Flume parks the original frame and
+confirms parking before acknowledging the original. Throw `PermanentFailure`
+inside the handler to request parking on the current delivery. Broadcast
+parking belongs to the enrolled instance.
+
+JetStream retries transient handler failures using a broker-held delayed
+negative acknowledgement. The default nominal interval doubles from one
+second to a 100-second cap. Each actual delay is sampled between half the
+nominal interval and the full interval. Redis reclaims pending entries using
+its idle threshold and sweep interval. Adapter-specific settings and examples
+are in the [JetStream guide](../flume-nats/README.md) and the
+[Redis Streams guide](../flume-redis/README.md).
 
 **Delivery mode.** `Competing` shares one subscription across workers.
 `Broadcast` gives each enrolled instance its own position. Use the stable

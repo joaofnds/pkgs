@@ -31,6 +31,8 @@ export interface SubscriptionHealth extends ConsumerObservation {
 }
 
 export class WorkerSubscription {
+	private readonly shutdown = new AbortController();
+	readonly signal: AbortSignal = this.shutdown.signal;
 	private readonly lifetime = new ConsumerLifetime("registered");
 	private preparing?: Promise<PreparedConsumer>;
 	private handle?: PreparedConsumer;
@@ -115,6 +117,7 @@ export class WorkerSubscription {
 		});
 		this.handle = await this.preparing;
 		this.detach = this.handle.lifetime.observeTerminal((outcome) => {
+			this.shutdown.abort();
 			if (outcome.status === "terminal") {
 				this.reportFailure(outcome);
 			} else if (!this.active && !signal.aborted) {
@@ -165,6 +168,7 @@ export class WorkerSubscription {
 
 		const barrier = Promise.withResolvers<void>();
 		this.closing = barrier.promise;
+		this.shutdown.abort();
 		this.lifetime.drain();
 		void this.dispose().then(barrier.resolve, barrier.reject);
 		return this.closing;

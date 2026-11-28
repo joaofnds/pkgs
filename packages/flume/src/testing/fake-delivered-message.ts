@@ -13,6 +13,7 @@ interface DeliveryBinding {
 export class FakeDeliveredMessage implements DeliveredMessage {
 	acked = false;
 	nacked = false;
+	retryDelayMs?: number;
 	parked?: PublishedMessage;
 	private ackError: unknown;
 
@@ -48,9 +49,10 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.acked = true;
 	}
 
-	async nack(): Promise<void> {
+	async nack(delayMs?: number): Promise<void> {
 		this.requireCurrent();
 		this.nacked = true;
+		this.retryDelayMs = delayMs;
 	}
 
 	private requireCurrent(): void {

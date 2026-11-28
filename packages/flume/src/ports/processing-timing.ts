@@ -1,4 +1,5 @@
 export interface ProcessingTiming {
-	readonly handlerDurationMs: number;
-	readonly endToEndLatencyMs: number;
+	/** Omitted when the measurement clock could not supply a reading. */
+	readonly handlerDurationMs?: number;
+	readonly endToEndLatencyMs?: number;
 }

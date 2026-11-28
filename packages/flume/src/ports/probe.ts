@@ -13,12 +13,28 @@ export interface SubscriptionObservation {
 	readonly name: string;
 	readonly delivery: DeliveryMode;
 	readonly startFrom: StartFrom;
+	readonly instanceId?: string;
 }
 
+export type DeliveryStage =
+	| "delivery"
+	| "envelope"
+	| "decode"
+	| "handler"
+	| "admission"
+	| "park"
+	| "nack"
+	| "ack";
 export interface DeliveryObservation {
 	readonly topic: string;
 	readonly id: string;
 	readonly deliveryCount: number;
+	readonly stage?: DeliveryStage;
+	readonly provenance?: {
+		readonly generation: string;
+		readonly position: string;
+	};
+	readonly handlerInvoked?: boolean;
 	readonly instanceId?: string;
 }
 
@@ -38,6 +54,16 @@ export interface ConsumerEndObservation {
 }
 
 export interface Probe {
+	handlerInvoked?(sub: SubscriptionObservation, msg: DeliveryObservation): void;
+	retryFallback?(
+		sub: SubscriptionObservation,
+		reason: "invalid-delay" | "async-result" | "hook-threw",
+	): void;
+	settlementFailed?(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void;
 	consumerEnded?(event: ConsumerEndObservation): void;
 	policyFailed?(cause: FailureObservation): void;
 	dispatched(topic: TopicObservation): void;

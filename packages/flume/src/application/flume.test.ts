@@ -30,6 +30,7 @@ describe(Flume, () => {
 			codec: new JsonCodec(),
 			clock: new FakeClock(),
 			probe: new FakeProbe(),
+			retryTime: { now: () => 0, random: () => 0.5 },
 		});
 	});
 
@@ -75,6 +76,26 @@ describe(Flume, () => {
 		);
 	});
 
+	it.each(["retry", "delivery"])("rejects explicit null for %s", (key) => {
+		expect(() =>
+			flume.on("jobs", "work", new RecordingHandler(), { [key]: null }),
+		).toThrow(InvalidFlumeConfigurationError);
+	});
+
+	it("rejects unsupported registration options through both public overloads", () => {
+		const member = new TopologyManifest({
+			generation: "blue",
+			topics: [{ name: "jobs", subscriptions: [{ name: "work" }] }],
+		}).topics[0].subscriptions[0];
+		const handler = new RecordingHandler();
+		expect(() =>
+			flume.on(member, handler, { execution: { slots: 1 } } as never),
+		).toThrow(InvalidFlumeConfigurationError);
+		expect(() =>
+			flume.on("jobs", "work", handler, { execuiton: { slots: 1 } } as never),
+		).toThrow(InvalidFlumeConfigurationError);
+	});
+
 	it("allows the same name on different topics", () => {
 		flume.on("user.created", "send-welcome", new RecordingHandler());
 
@@ -83,6 +104,54 @@ describe(Flume, () => {
 		).not.toThrow();
 	});
 
+	it("uses the declared retry hook on a failing delivery and rejects a different hook revision", async () => {
+		const manifest = new TopologyManifest({
+			generation: "g",
+			topics: [
+				{
+					name: "orders",
+					subscriptions: [
+						{
+							name: "ledger",
+							namespace: "billing",
+							retryDelay: { initialMs: 100, maximumMs: 300 },
+							hookRevision: "v2",
+							execution: { workload: "service-event" },
+						},
+					],
+				},
+			],
+		});
+		const member = manifest.topics[0].subscriptions[0];
+		const handler = {
+			async handle() {
+				throw new Error("transient");
+			},
+		};
+		const hook = { hookRevision: "v2", backoff: () => 20 };
+		expect(() =>
+			flume.on(member, handler, { ...hook, hookRevision: "v1" }),
+		).toThrow(TopologyMismatchError);
+		expect(() => flume.on(member, handler)).toThrow(
+			InvalidFlumeConfigurationError,
+		);
+		flume.on(member, handler, hook);
+		await flume.start();
+		await flume.emit("orders", "payload");
+		const sub = new Subscription({
+			...member,
+			...hook,
+			handler,
+			retry: new RetryPolicy({ maxAttempts: member.maxAttempts }),
+		});
+		const delivery = await broker.redeliver(sub, {
+			id: "entry",
+			body: broker.published[0].body,
+			count: 2,
+		});
+		expect(delivery.retryDelayMs).toBe(15);
+		await flume.stop();
+	});
 	it("keeps the namespace separate from the subscription name", async () => {
 		const handler = new RecordingHandler();
 		flume.on("user.created", "send-welcome", handler);
@@ -119,7 +188,6 @@ describe(Flume, () => {
 							instanceId: "east",
 							startFrom: "beginning",
 							maxAttempts: 3,
-							hookRevision: "v2",
 						},
 					],
 				},

@@ -15,6 +15,28 @@ export class LoggingProbe implements Probe {
 		private readonly logger: ProbeLogger = new ConsoleProbeLogger(),
 	) {}
 
+	settlementFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void | PromiseLike<void> {
+		return this.logger.warn("flume.settlement_failed", {
+			...this.context(sub, msg),
+			error: error.message,
+		});
+	}
+	retryFallback(
+		sub: SubscriptionObservation,
+		reason: string,
+	): void | PromiseLike<void> {
+		return this.logger.warn("flume.retry_fallback", {
+			topic: sub.topic,
+			subscription: sub.name,
+			...(sub.namespace === undefined ? {} : { namespace: sub.namespace }),
+			...(sub.instanceId !== undefined && { instanceId: sub.instanceId }),
+			reason,
+		});
+	}
 	consumerEnded(event: ConsumerEndObservation): void | PromiseLike<void> {
 		return this.logger.error("flume.consumer_ended", {
 			...event,
@@ -92,7 +114,16 @@ export class LoggingProbe implements Probe {
 			...(sub.namespace === undefined ? {} : { namespace: sub.namespace }),
 			topic: msg.topic,
 			id: msg.id,
+			...(msg.provenance && {
+				generation: msg.provenance.generation,
+				position: msg.provenance.position,
+			}),
+			...(msg.instanceId === undefined ? {} : { instanceId: msg.instanceId }),
 			deliveryCount: msg.deliveryCount,
+			...(msg.stage && { stage: msg.stage }),
+			...(msg.handlerInvoked === undefined
+				? {}
+				: { handlerInvoked: msg.handlerInvoked }),
 		};
 	}
 }

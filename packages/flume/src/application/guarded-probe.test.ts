@@ -36,6 +36,20 @@ describe(GuardedProbe, () => {
 		return broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
 	}
 
+	it("distinguishes native settlement failures at the same position across two generations", async () => {
+		for (const generation of ["blue", "green"]) {
+			const msg = Object.assign(await message(), {
+				provenance: { generation, position: "1" },
+			});
+			probe.ackFailed(sub, msg, new Error("reply lost"), true);
+			msg.provenance.generation = "changed";
+		}
+		expect(delegate.ackFailedCalls.map(({ msg }) => msg.provenance)).toEqual([
+			{ generation: "blue", position: "1" },
+			{ generation: "green", position: "1" },
+		]);
+	});
+
 	it("forwards every call to the delegate", async () => {
 		const msg = await message();
 

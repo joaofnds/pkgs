@@ -6,6 +6,7 @@ import { observeFailure } from "../ports/observe-failure";
 import { observeSafely } from "../ports/observe-safely";
 import {
 	DeliveryObservation,
+	DeliveryStage,
 	Probe,
 	SubscriptionObservation,
 } from "../ports/probe";
@@ -49,6 +50,41 @@ export class GuardedProbe {
 		observeSafely(() => this.delegate.policyFailed?.(observeFailure(cause)));
 	}
 
+	handlerInvoked(sub: Subscription, msg: DeliveredMessage): void {
+		observeSafely(() =>
+			this.delegate.handlerInvoked?.(
+				observeSubscription(sub),
+				observeDelivery(msg, "handler", true),
+			),
+		);
+	}
+	settlementFailed(
+		sub: Subscription,
+		msg: DeliveredMessage,
+		error: unknown,
+		stage: "park" | "nack",
+		handlerInvoked: boolean,
+	): void {
+		observeSafely(() =>
+			this.delegate.settlementFailed?.(
+				observeSubscription(sub),
+				observeDelivery(msg, stage, handlerInvoked),
+				observeFailure(error),
+			),
+		);
+	}
+	retryFallback(
+		sub: Subscription,
+		reason: "invalid-delay" | "async-result" | "hook-threw",
+		instanceId?: string,
+	): void {
+		observeSafely(() =>
+			this.delegate.retryFallback?.(
+				observeSubscription(sub, instanceId),
+				reason,
+			),
+		);
+	}
 	processed(
 		sub: Subscription,
 		msg: DeliveredMessage,
@@ -57,7 +93,7 @@ export class GuardedProbe {
 		observeSafely(() =>
 			this.delegate.processed(
 				observeSubscription(sub),
-				observeDelivery(msg),
+				observeDelivery(msg, "ack", true),
 				Object.freeze({
 					handlerDurationMs: timing.handlerDurationMs,
 					endToEndLatencyMs: timing.endToEndLatencyMs,
@@ -66,51 +102,82 @@ export class GuardedProbe {
 		);
 	}
 
-	failed(sub: Subscription, msg: DeliveredMessage, error: unknown): void {
+	failed(
+		sub: Subscription,
+		msg: DeliveredMessage,
+		error: unknown,
+		stage?: DeliveryStage,
+		handlerInvoked?: boolean,
+	): void {
 		observeSafely(() =>
 			this.delegate.failed(
 				observeSubscription(sub),
-				observeDelivery(msg),
+				observeDelivery(msg, stage, handlerInvoked),
 				observeFailure(error),
 			),
 		);
 	}
 
-	ackFailed(sub: Subscription, msg: DeliveredMessage, error: unknown): void {
+	ackFailed(
+		sub: Subscription,
+		msg: DeliveredMessage,
+		error: unknown,
+		handlerInvoked?: boolean,
+	): void {
 		observeSafely(() =>
 			this.delegate.ackFailed(
 				observeSubscription(sub),
-				observeDelivery(msg),
+				observeDelivery(msg, "ack", handlerInvoked),
 				observeFailure(error),
 			),
 		);
 	}
 
-	deadLettered(sub: Subscription, msg: DeliveredMessage): void {
+	deadLettered(
+		sub: Subscription,
+		msg: DeliveredMessage,
+		handlerInvoked?: boolean,
+	): void {
 		observeSafely(() =>
 			this.delegate.deadLettered(
 				observeSubscription(sub),
-				observeDelivery(msg),
+				observeDelivery(msg, "park", handlerInvoked),
 			),
 		);
 	}
 }
 
-function observeSubscription(sub: Subscription): SubscriptionObservation {
+function observeSubscription(
+	sub: Subscription,
+	instanceId = sub.instanceId,
+): SubscriptionObservation {
 	return Object.freeze({
 		topic: sub.topic.name,
 		namespace: sub.namespace,
 		name: sub.name,
 		delivery: sub.delivery,
 		startFrom: sub.startFrom,
+		...(instanceId !== undefined && { instanceId }),
 	});
 }
 
-function observeDelivery(msg: DeliveredMessage): DeliveryObservation {
+function observeDelivery(
+	msg: DeliveredMessage,
+	stage?: DeliveryStage,
+	handlerInvoked?: boolean,
+): DeliveryObservation {
 	return Object.freeze({
 		topic: msg.topic.name,
 		id: msg.id,
+		...(msg.provenance && {
+			provenance: Object.freeze({
+				generation: msg.provenance.generation,
+				position: msg.provenance.position,
+			}),
+		}),
 		deliveryCount: msg.deliveryCount,
+		...(stage && { stage }),
+		...(handlerInvoked === undefined ? {} : { handlerInvoked }),
 		instanceId: msg.instanceId,
 	});
 }

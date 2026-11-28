@@ -1,5 +1,14 @@
 import { validateAddressPart } from "./address-part";
 import { DeliveryMode, validateDeliveryMode } from "./delivery-mode";
+import {
+	DeliveryBackoff,
+	DeliveryExecutionOptions,
+	DeliveryExecutionSettings,
+	RetryDelayOptions,
+	RetryDelaySettings,
+	resolveExecution,
+	resolveRetryDelay,
+} from "./delivery-settings";
 import { EventHandler } from "./event-handler";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
 import { RetryPolicy } from "./retry-policy";
@@ -21,6 +30,10 @@ export class Subscription {
 	readonly namespace?: string;
 	readonly name: string;
 	readonly handler: EventHandler;
+	readonly execution: DeliveryExecutionSettings;
+	readonly retryDelay: RetryDelaySettings;
+	readonly hasRetryDelayOverride: boolean;
+	readonly backoff?: DeliveryBackoff;
 	readonly hookRevision?: string;
 	readonly instanceId?: string;
 	readonly retry: RetryPolicy;
@@ -33,6 +46,9 @@ export class Subscription {
 		namespace?: string;
 		name: string;
 		handler: EventHandler;
+		execution?: DeliveryExecutionOptions;
+		retryDelay?: RetryDelayOptions;
+		backoff?: DeliveryBackoff;
 		hookRevision?: string;
 		instanceId?: string;
 		retry: RetryPolicy;
@@ -56,11 +72,11 @@ export class Subscription {
 			validateAddressPart(namespace, "subscription.namespace");
 		}
 		validateDeliveryMode(delivery);
-		if (
-			typeof handler !== "object" ||
-			handler === null ||
-			typeof handler.handle !== "function"
-		) {
+		const handle =
+			typeof handler === "object" && handler !== null
+				? handler.handle
+				: undefined;
+		if (typeof handle !== "function") {
 			throw new InvalidFlumeConfigurationError(
 				"subscription.handler",
 				"an object with a handle method",
@@ -77,15 +93,38 @@ export class Subscription {
 					"supplied only for broadcast membership",
 				);
 		}
+		this.execution = resolveExecution(props.execution, delivery);
+		this.retryDelay = resolveRetryDelay(props.retryDelay);
+		this.hasRetryDelayOverride = Object.values(this.retryDelay.source).includes(
+			"override",
+		);
+		const backoff = props.backoff;
+		if (hookRevision !== undefined && backoff === undefined)
+			throw new InvalidFlumeConfigurationError(
+				"subscription.backoff",
+				"the synchronous hook identified by hookRevision",
+			);
+		if (
+			backoff !== undefined &&
+			(typeof backoff !== "function" || !hookRevision)
+		)
+			throw new InvalidFlumeConfigurationError(
+				"subscription.backoff",
+				"a synchronous function with an explicit hookRevision",
+			);
+		this.backoff = backoff;
 		this.hookRevision = hookRevision;
 		this.instanceId = instanceId;
 		this.topic = topic;
 		this.manifestRevision = manifestRevision;
 		this.namespace = namespace;
 		this.name = name;
-		this.handler = handler;
+		this.handler = Object.freeze({
+			handle: (event, context) =>
+				Reflect.apply(handle, handler, [event, context]),
+		} satisfies EventHandler);
 		this.retry = Object.freeze(
-			new RetryPolicy({ maxAttempts: retry.maxAttempts }),
+			new RetryPolicy({ maxAttempts: retry?.maxAttempts }),
 		);
 		this.delivery = delivery;
 		this.startFrom = startFrom;

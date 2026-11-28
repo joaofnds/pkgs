@@ -36,6 +36,9 @@ export interface DeadLetteredCall {
 }
 
 export class FakeProbe implements Probe {
+	readonly handlerInvocations: DeliveryObservation[] = [];
+	readonly settlementFailedCalls: FailedCall[] = [];
+	readonly retryFallbacks: string[] = [];
 	readonly dispatchedTopics: TopicObservation[] = [];
 	readonly dispatchFailedCalls: DispatchFailedCall[] = [];
 	readonly processedCalls: ProcessedCall[] = [];
@@ -43,6 +46,22 @@ export class FakeProbe implements Probe {
 	readonly ackFailedCalls: AckFailedCall[] = [];
 	readonly deadLetteredCalls: DeadLetteredCall[] = [];
 
+	handlerInvoked(
+		_sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+	): void {
+		this.handlerInvocations.push(msg);
+	}
+	settlementFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void {
+		this.settlementFailedCalls.push({ sub, msg, error });
+	}
+	retryFallback(_sub: SubscriptionObservation, reason: string): void {
+		this.retryFallbacks.push(reason);
+	}
 	dispatched(topic: TopicObservation): void {
 		this.dispatchedTopics.push(topic);
 	}

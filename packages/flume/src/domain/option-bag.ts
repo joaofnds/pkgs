@@ -45,3 +45,27 @@ export function optionBag(
 	}
 	return values;
 }
+
+export function boundedSetting(
+	value: unknown,
+	path: string,
+	fallback: number,
+	min: number,
+	max: number,
+	unit: string,
+	integer = true,
+): number {
+	const result = value === undefined ? fallback : value;
+	if (
+		typeof result !== "number" ||
+		!Number.isFinite(result) ||
+		(integer && !Number.isSafeInteger(result)) ||
+		result < min ||
+		result > max
+	)
+		throw new InvalidFlumeConfigurationError(
+			path,
+			`${integer ? "an integer" : "a number"} between ${min} and ${max} ${unit}`,
+		);
+	return result;
+}

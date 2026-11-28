@@ -48,6 +48,19 @@ describe(LoggingProbe, () => {
 		probe = new LoggingProbe(logger);
 	});
 
+	it("attributes unconfirmed broadcast settlement to the affected member", () => {
+		for (const instanceId of ["east", "west"])
+			probe.settlementFailed(
+				{ ...sub, delivery: DeliveryMode.Broadcast },
+				{ ...message(), instanceId, stage: "nack" },
+				{ name: "TimeoutError", message: "reply lost" },
+			);
+		expect(logger.lines.map((line) => line.fields.instanceId)).toEqual([
+			"east",
+			"west",
+		]);
+	});
+
 	it("logs a dispatch at info with the topic", () => {
 		probe.dispatched(topic);
 

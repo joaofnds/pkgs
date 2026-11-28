@@ -31,6 +31,15 @@ export * from "./domain/address-part";
 export type { BroadcastGrant } from "./domain/broadcast-grant";
 export * from "./domain/dead-letter";
 export * from "./domain/delivery-mode";
+export {
+	type DeliveryBackoff,
+	type DeliveryBackoffContext,
+	type DeliveryExecutionOptions,
+	type DeliveryExecutionSettings,
+	deliveryPolicyRevision,
+	type RetryDelayOptions,
+	type RetryDelaySettings,
+} from "./domain/delivery-settings";
 export * from "./domain/event";
 export * from "./domain/event-handler";
 export * from "./domain/event-id";
@@ -40,7 +49,8 @@ export * from "./domain/invalid-dead-letter-error";
 export * from "./domain/invalid-delivery-error";
 export * from "./domain/invalid-flume-configuration-error";
 export * from "./domain/invalid-retry-policy-error";
-export * from "./domain/retry-policy";
+export * from "./domain/permanent-failure";
+export { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "./domain/retry-policy";
 export * from "./domain/subscription";
 export * from "./domain/topic";
 export * from "./domain/topology-manifest";
@@ -51,6 +61,12 @@ export * from "./ports/codec";
 export * from "./ports/consumer";
 export * from "./ports/consumer-binding-error";
 export * from "./ports/consumer-lifetime";
+export * from "./ports/delivery-admission";
+export * from "./ports/delivery-admission-error";
+export {
+	type DeliveryExecution,
+	guardDeliveryExecution,
+} from "./ports/delivery-execution";
 export * from "./ports/observe-failure";
 export * from "./ports/observe-safely";
 export * from "./ports/probe";
@@ -73,6 +89,10 @@ export type {
 	ReplacementBackoffContext,
 	ReplacementLimits,
 } from "./ports/recovery/replacement-policy";
+export {
+	RetryDelayPolicy,
+	type RetryDelayTime,
+} from "./ports/recovery/retry-delay-policy";
 export * from "./ports/settlement-unconfirmed-error";
 export {
 	type EffectiveTransportSettings,

@@ -25,6 +25,17 @@ describe(RetryPolicy, () => {
 		);
 	});
 
+	it("reports the setting path for a nonnumeric JavaScript option", () => {
+		expect(
+			() => new RetryPolicy({ maxAttempts: Symbol("invalid") as never }),
+		).toThrow(InvalidRetryPolicyError);
+	});
+	it("rejects more than twenty delivery attempts", () => {
+		expect(() => new RetryPolicy({ maxAttempts: 21 })).toThrow(
+			InvalidRetryPolicyError,
+		);
+	});
+
 	it("rejects a non-finite maxAttempts", () => {
 		expect(() => new RetryPolicy({ maxAttempts: Infinity })).toThrow(
 			InvalidRetryPolicyError,

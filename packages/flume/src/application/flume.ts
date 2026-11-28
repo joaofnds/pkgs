@@ -1,7 +1,13 @@
 import { validateAddressPart } from "../domain/address-part";
 import { DeliveryMode } from "../domain/delivery-mode";
+import {
+	DeliveryBackoff,
+	DeliveryExecutionOptions,
+	RetryDelayOptions,
+} from "../domain/delivery-settings";
 import { EventHandler } from "../domain/event-handler";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { optionBag } from "../domain/option-bag";
 import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { StartFrom, Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
@@ -11,6 +17,7 @@ import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { Probe } from "../ports/probe";
+import { RetryDelayTime } from "../ports/recovery/retry-delay-policy";
 import { Dispatcher, PublishAdmission, PublishOptions } from "./dispatcher";
 import { Worker } from "./worker";
 import { ConsumerEndPolicy } from "./worker-run";
@@ -20,6 +27,9 @@ export interface SubscribeOptions {
 	retry?: RetryPolicy;
 	delivery?: DeliveryMode;
 	startFrom?: StartFrom;
+	execution?: DeliveryExecutionOptions;
+	retryDelay?: RetryDelayOptions;
+	backoff?: DeliveryBackoff;
 	hookRevision?: string;
 }
 
@@ -36,6 +46,7 @@ export class Flume {
 		probe: Probe;
 		admission?: PublishAdmission;
 		onConsumerEnded?: ConsumerEndPolicy;
+		retryTime?: RetryDelayTime;
 	}) {
 		validateAddressPart(props.namespace, "namespace");
 		this.namespace = props.namespace;
@@ -52,6 +63,7 @@ export class Flume {
 			props.clock,
 			props.probe,
 			props.onConsumerEnded,
+			props.retryTime,
 		);
 	}
 
@@ -71,7 +83,11 @@ export class Flume {
 		return this.dispatcher.dispatchEncoded(new Topic(topic), payload, options);
 	}
 
-	on(member: ManifestSubscription, handler: EventHandler): SubscriptionHealth;
+	on(
+		member: ManifestSubscription,
+		handler: EventHandler,
+		options?: Pick<SubscribeOptions, "backoff" | "hookRevision">,
+	): SubscriptionHealth;
 	on(
 		topic: string,
 		name: string,
@@ -81,7 +97,7 @@ export class Flume {
 	on(
 		topic: string | ManifestSubscription,
 		nameOrHandler: string | EventHandler,
-		handler?: EventHandler,
+		handler?: EventHandler | Pick<SubscribeOptions, "backoff" | "hookRevision">,
 		options: SubscribeOptions = {},
 	): SubscriptionHealth {
 		if (typeof topic !== "string") {
@@ -105,19 +121,43 @@ export class Flume {
 					"subscription.handler",
 					"an event handler",
 				);
+			const hooks = optionBag(handler, "subscription", [
+				"backoff",
+				"hookRevision",
+			]) as Pick<SubscribeOptions, "backoff" | "hookRevision">;
+			if (handler !== undefined && hooks.hookRevision !== topic.hookRevision)
+				throw new TopologyMismatchError(
+					"subscription.hookRevision",
+					"the declared hook revision",
+				);
 			return this.worker.register(
 				new Subscription({
 					...topic,
 					handler: nameOrHandler,
+					backoff: hooks.backoff,
 					retry: new RetryPolicy({ maxAttempts: topic.maxAttempts }),
 				}),
 			);
 		}
-		if (typeof nameOrHandler !== "string" || !handler)
+		if (
+			typeof nameOrHandler !== "string" ||
+			typeof handler !== "object" ||
+			handler === null ||
+			!("handle" in handler)
+		)
 			throw new InvalidFlumeConfigurationError(
 				"subscription",
 				"a name and event handler",
 			);
+		const settings = optionBag(options, "subscription", [
+			"retry",
+			"delivery",
+			"startFrom",
+			"execution",
+			"retryDelay",
+			"backoff",
+			"hookRevision",
+		] satisfies (keyof SubscribeOptions)[]) as SubscribeOptions;
 		return this.worker.register(
 			new Subscription({
 				topic: new Topic(topic),
@@ -125,11 +165,18 @@ export class Flume {
 				name: nameOrHandler,
 				handler,
 				retry:
-					options.retry ??
-					new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
-				delivery: options.delivery ?? DeliveryMode.Competing,
-				startFrom: options.startFrom,
-				hookRevision: options.hookRevision,
+					settings.retry === undefined
+						? new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS })
+						: settings.retry,
+				delivery:
+					settings.delivery === undefined
+						? DeliveryMode.Competing
+						: settings.delivery,
+				startFrom: settings.startFrom,
+				hookRevision: settings.hookRevision,
+				execution: settings.execution,
+				retryDelay: settings.retryDelay,
+				backoff: settings.backoff,
 			}),
 		);
 	}
