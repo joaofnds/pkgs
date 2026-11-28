@@ -50,6 +50,15 @@ export class GuardedProbe {
 		observeSafely(() => this.delegate.policyFailed?.(observeFailure(cause)));
 	}
 
+	parkingHeld(sub: Subscription, msg: DeliveredMessage): void {
+		observeSafely(() =>
+			this.delegate.parkingHeld?.(
+				observeSubscription(sub),
+				observeDelivery(msg, "park", false),
+			),
+		);
+	}
+
 	handlerInvoked(sub: Subscription, msg: DeliveredMessage): void {
 		observeSafely(() =>
 			this.delegate.handlerInvoked?.(
@@ -173,6 +182,7 @@ function observeDelivery(
 			provenance: Object.freeze({
 				generation: msg.provenance.generation,
 				position: msg.provenance.position,
+				...(msg.provenance.route && { route: msg.provenance.route }),
 			}),
 		}),
 		deliveryCount: msg.deliveryCount,

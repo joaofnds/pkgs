@@ -301,6 +301,94 @@ describe(Worker, () => {
 		});
 		expect(probe.processedCalls).toHaveLength(0);
 	});
+	it.each(["held", "resume-parking", "settle"] as const)(
+		"honors a recorded %s decision before the handler or its attempt budget",
+		async (decision) => {
+			let receive!: (msg: DeliveredMessage) => Promise<void>;
+			const w = worker(probe, {
+				async prepare(_sub, deliver) {
+					receive = deliver;
+					return {
+						lifetime: new ConsumerLifetime(),
+						async activate() {},
+						async stop() {},
+					};
+				},
+			});
+			w.register(subscription({ maxAttempts: 1 }));
+			await w.start();
+			try {
+				const msg = new FakeDeliveredMessage(topic, "9", envelopeBytes({}), 3);
+				let resumed = 0;
+				await receive(
+					Object.assign(msg, {
+						disposition: {
+							async begin() {
+								return decision;
+							},
+							async resumeParking() {
+								resumed++;
+							},
+						},
+					}),
+				);
+				expect(resumed).toBe(decision === "resume-parking" ? 1 : 0);
+				expect(msg.acked).toBe(decision !== "held");
+				expect(msg.parked).toBeUndefined();
+				expect(handler.events).toHaveLength(0);
+				expect(probe.processedCalls).toHaveLength(0);
+				expect(probe.deadLetteredCalls).toHaveLength(
+					decision === "held" ? 0 : 1,
+				);
+			} finally {
+				await w.stop();
+			}
+		},
+	);
+	it("preserves the original while resumed parking is pending and after its refusal", async () => {
+		let receive!: (msg: DeliveredMessage) => Promise<void>;
+		const w = worker(probe, {
+			async prepare(_sub, deliver) {
+				receive = deliver;
+				return {
+					lifetime: new ConsumerLifetime(),
+					async activate() {},
+					async stop() {},
+				};
+			},
+		});
+		w.register(subscription({ maxAttempts: 1 }));
+		await w.start();
+		try {
+			const msg = new FakeDeliveredMessage(topic, "9", envelopeBytes({}), 3);
+			const inFlight = Promise.withResolvers<void>();
+			const parking = Promise.withResolvers<void>();
+			const outcome = receive(
+				Object.assign(msg, {
+					disposition: {
+						async begin() {
+							return "resume-parking" as const;
+						},
+						resumeParking() {
+							inFlight.resolve();
+							return parking.promise;
+						},
+					},
+				}),
+			);
+			await inFlight.promise;
+
+			expect(msg.acked).toBe(false);
+			expect(probe.deadLetteredCalls).toHaveLength(0);
+			parking.reject(new Error("parking refused"));
+			await expect(outcome).rejects.toThrow("parking refused");
+			expect(msg.acked).toBe(false);
+			expect(probe.deadLetteredCalls).toHaveLength(0);
+			expect(probe.settlementFailedCalls).toHaveLength(1);
+		} finally {
+			await w.stop();
+		}
+	});
 	it("refuses an exhausted west delivery offered to the east member", async () => {
 		const sub = new Subscription({
 			topic,

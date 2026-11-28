@@ -11,6 +11,11 @@ import {
 } from "./delivery-settings";
 import { EventHandler } from "./event-handler";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
+import {
+	ParkingRetryOptions,
+	ParkingRetrySettings,
+	resolveParkingRetry,
+} from "./parking-retry";
 import { RetryPolicy } from "./retry-policy";
 import { Topic } from "./topic";
 
@@ -32,6 +37,7 @@ export class Subscription {
 	readonly handler: EventHandler;
 	readonly execution: DeliveryExecutionSettings;
 	readonly retryDelay: RetryDelaySettings;
+	readonly parkingRetry: ParkingRetrySettings;
 	readonly hasRetryDelayOverride: boolean;
 	readonly backoff?: DeliveryBackoff;
 	readonly hookRevision?: string;
@@ -48,6 +54,7 @@ export class Subscription {
 		handler: EventHandler;
 		execution?: DeliveryExecutionOptions;
 		retryDelay?: RetryDelayOptions;
+		parkingRetry?: ParkingRetryOptions;
 		backoff?: DeliveryBackoff;
 		hookRevision?: string;
 		instanceId?: string;
@@ -95,6 +102,10 @@ export class Subscription {
 		}
 		this.execution = resolveExecution(props.execution, delivery);
 		this.retryDelay = resolveRetryDelay(props.retryDelay);
+		this.parkingRetry = resolveParkingRetry(
+			props.parkingRetry,
+			"subscription.parkingRetry",
+		);
 		this.hasRetryDelayOverride = Object.values(this.retryDelay.source).includes(
 			"override",
 		);

@@ -33,6 +33,7 @@ export interface DeliveryObservation {
 	readonly provenance?: {
 		readonly generation: string;
 		readonly position: string;
+		readonly route?: "live" | "replay";
 	};
 	readonly handlerInvoked?: boolean;
 	readonly instanceId?: string;
@@ -54,6 +55,7 @@ export interface ConsumerEndObservation {
 }
 
 export interface Probe {
+	parkingHeld?(sub: SubscriptionObservation, msg: DeliveryObservation): void;
 	handlerInvoked?(sub: SubscriptionObservation, msg: DeliveryObservation): void;
 	retryFallback?(
 		sub: SubscriptionObservation,

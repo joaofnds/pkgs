@@ -5,13 +5,23 @@ import { ConsumerObservation } from "./consumer-lifetime";
 import { DeliveryExecution } from "./delivery-execution";
 import { Publisher } from "./publisher";
 
+/** The recorded parking decision for one native position and subscription. */
+export interface DeliveryDisposition {
+	begin(): Promise<"invoke" | "resume-parking" | "settle" | "held">;
+	/** Confirm the original recorded parking decision without invoking the handler. */
+	resumeParking(): Promise<void>;
+}
+
 export interface DeliveredMessage {
+	readonly disposition?: DeliveryDisposition;
+	readonly replayId?: string;
 	/** Native idle-based brokers retain the delivery when it is negatively acknowledged. */
 	readonly retrySchedule?: "native-idle" | "delayed-nack";
 	readonly execution?: DeliveryExecution;
 	readonly provenance?: {
 		readonly generation: string;
 		readonly position: string;
+		readonly route?: "live" | "replay";
 	};
 	readonly invalidFrame?: {
 		readonly format: "redis-fields" | "native-body";

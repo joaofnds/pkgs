@@ -11,6 +11,12 @@ import {
 } from "./delivery-settings";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
 import { optionBag } from "./option-bag";
+import {
+	ParkingRetryOptions,
+	ParkingRetrySettings,
+	parkingRetryFields,
+	resolveParkingRetry,
+} from "./parking-retry";
 import { checkedAttempts, DEFAULT_MAX_ATTEMPTS } from "./retry-policy";
 import { StartFrom, Subscription, validateStartFrom } from "./subscription";
 import { Topic } from "./topic";
@@ -25,6 +31,7 @@ export interface ManifestSubscriptionInput {
 	readonly maxAttempts?: number;
 	readonly execution?: DeliveryExecutionOptions;
 	readonly retryDelay?: RetryDelayOptions;
+	readonly parkingRetry?: ParkingRetryOptions;
 	readonly hookRevision?: string;
 }
 
@@ -36,6 +43,7 @@ export interface ManifestTopicInput {
 export interface ManifestSubscription extends ManifestSubscriptionInput {
 	readonly execution: DeliveryExecutionSettings;
 	readonly retryDelay: RetryDelaySettings;
+	readonly parkingRetry: ParkingRetrySettings;
 	readonly manifestRevision: string;
 	readonly topic: Topic;
 	readonly parking: Topic;
@@ -108,6 +116,7 @@ function memberFor(
 		"hookRevision",
 		"execution",
 		"retryDelay",
+		"parkingRetry",
 	]);
 	const {
 		name,
@@ -153,6 +162,10 @@ function memberFor(
 			`${path}.execution`,
 		),
 		retryDelay: resolveRetryDelay(options.retryDelay, `${path}.retryDelay`),
+		parkingRetry: resolveParkingRetry(
+			options.parkingRetry,
+			`${path}.parkingRetry`,
+		),
 		maxAttempts,
 		hookRevision,
 	});
@@ -244,6 +257,7 @@ export class TopologyManifest {
 					member.maxAttempts,
 					member.hookRevision,
 					deliveryPolicyRevision(member.execution, member.retryDelay),
+					member.parkingRetry,
 				]),
 			]),
 		]);
@@ -368,6 +382,15 @@ export class TopologyManifest {
 				throw new TopologyMismatchError(
 					`subscription.retryDelay.${field}`,
 					`the declared ${declared.retryDelay.source[field]} value ${declared.retryDelay[field]}`,
+				);
+		for (const field of parkingRetryFields)
+			if (
+				declared.parkingRetry[field] !== sub.parkingRetry[field] ||
+				declared.parkingRetry.source[field] !== sub.parkingRetry.source[field]
+			)
+				throw new TopologyMismatchError(
+					`subscription.parkingRetry.${field}`,
+					`the declared value ${declared.parkingRetry[field]}`,
 				);
 		return declared;
 	}

@@ -49,7 +49,12 @@ export * from "./domain/invalid-dead-letter-error";
 export * from "./domain/invalid-delivery-error";
 export * from "./domain/invalid-flume-configuration-error";
 export * from "./domain/invalid-retry-policy-error";
+export type {
+	ParkingRetryOptions,
+	ParkingRetrySettings,
+} from "./domain/parking-retry";
 export * from "./domain/permanent-failure";
+export { isReplayId } from "./domain/replay-id";
 export { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "./domain/retry-policy";
 export * from "./domain/subscription";
 export * from "./domain/topic";

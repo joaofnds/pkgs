@@ -27,6 +27,19 @@ describe(RetryDelayPolicy, () => {
 			1000, 2000, 100000,
 		]);
 	});
+	it("samples both integer delays for the minimum capped parking interval", () => {
+		const time = new FakeRecoveryTime();
+		const policy = new RetryDelayPolicy(
+			{ initialMs: 2, maximumMs: 2 },
+			{},
+			time,
+		);
+		const delays = [0.01, 0.25, 0.5, 0.75, 0.99].map((sample) => {
+			time.sample = sample;
+			return policy.delay("parking", 8);
+		});
+		expect(delays).toEqual([1, 1, 2, 2, 2]);
+	});
 	it.each([
 		["invalid-delay", (): number => -1],
 		[

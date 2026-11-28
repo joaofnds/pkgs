@@ -28,6 +28,44 @@ describe("TopologyManifest", () => {
 		expect(manifest.partition(member.parking)).toBe(partition);
 	});
 
+	it("binds the parking budget to its member and rejects incompatible replicas", () => {
+		const resolve = (parkingRetry: ManifestSubscriptionInput["parkingRetry"]) =>
+			new TopologyManifest({
+				generation: "blue",
+				topics: [
+					{ name: "orders", subscriptions: [{ name: "jobs", parkingRetry }] },
+				],
+			});
+		const baseline = resolve(undefined);
+		const tuned = resolve({ maxAttempts: 3 });
+		const member = tuned.topics[0].subscriptions[0];
+		expect(member.parkingRetry).toMatchObject({
+			source: { maxAttempts: "override", initialMs: "default" },
+			initialMs: 5000,
+			maximumMs: 30000,
+			maxAttempts: 3,
+			episodeTimeoutMs: 240000,
+			attemptTimeoutMs: 5000,
+			maxPending: 64,
+		});
+		expect(tuned.revision).not.toBe(baseline.revision);
+		const sub = new Subscription({
+			...member,
+			manifestRevision: undefined,
+			parkingRetry: {},
+			handler: { async handle() {} },
+			retry: new RetryPolicy({ maxAttempts: member.maxAttempts }),
+		});
+		expect(() => tuned.requireSubscription(sub)).toThrow(
+			"subscription.parkingRetry.maxAttempts",
+		);
+		expect(() => resolve({ maxAttempts: 9 })).toThrow(
+			"parkingRetry.maxAttempts",
+		);
+		expect(() => resolve({ attemptTimeoutMs: 99 })).toThrow(
+			"parkingRetry.attemptTimeoutMs",
+		);
+	});
 	it("reports defaults and one-field overrides per workload through resolved manifest and runtime subscription", () => {
 		const manifest = new TopologyManifest({
 			generation: "green",

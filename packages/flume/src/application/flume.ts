@@ -8,6 +8,7 @@ import {
 import { EventHandler } from "../domain/event-handler";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { optionBag } from "../domain/option-bag";
+import { ParkingRetryOptions } from "../domain/parking-retry";
 import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { StartFrom, Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
@@ -24,6 +25,7 @@ import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
 export interface SubscribeOptions {
+	readonly parkingRetry?: ParkingRetryOptions;
 	retry?: RetryPolicy;
 	delivery?: DeliveryMode;
 	startFrom?: StartFrom;
@@ -155,6 +157,7 @@ export class Flume {
 			"startFrom",
 			"execution",
 			"retryDelay",
+			"parkingRetry",
 			"backoff",
 			"hookRevision",
 		] satisfies (keyof SubscribeOptions)[]) as SubscribeOptions;
@@ -176,6 +179,7 @@ export class Flume {
 				hookRevision: settings.hookRevision,
 				execution: settings.execution,
 				retryDelay: settings.retryDelay,
+				parkingRetry: settings.parkingRetry,
 				backoff: settings.backoff,
 			}),
 		);

@@ -50,6 +50,38 @@ export class WorkerAttempt {
 				new InvalidDeliveryError("count", "a positive safe integer"),
 			);
 
+		if (msg.disposition) {
+			this.assertCanInvoke();
+			const next = await msg.disposition.begin();
+			switch (next) {
+				case "held":
+					this.probe.parkingHeld(sub, msg);
+					return;
+				case "resume-parking":
+					this.assertCanSettle();
+					try {
+						await msg.disposition.resumeParking();
+					} catch (error) {
+						this.probe.settlementFailed(sub, msg, error, "park", false);
+						throw error;
+					}
+					await this.ack();
+					this.probe.deadLettered(sub, msg, false);
+					return;
+				case "settle":
+					await this.ack();
+					this.probe.deadLettered(sub, msg, false);
+					return;
+				case "invoke":
+					break;
+				default:
+					throw new InvalidDeliveryError(
+						"disposition",
+						"a recognized parking decision",
+					);
+			}
+		}
+
 		let envelope: Envelope;
 		this.stage = "envelope";
 		try {
@@ -176,6 +208,8 @@ export class WorkerAttempt {
 					deliveryCount: msg.deliveryCount,
 					parkedAt: this.clock.now(),
 					handlerInvoked: this.invoked,
+					...(source.cause !== "invalid-envelope" &&
+						msg.replayId !== undefined && { replayId: msg.replayId }),
 				},
 			}).toBytes();
 			this.assertCanSettle();
