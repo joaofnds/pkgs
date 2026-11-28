@@ -64,6 +64,11 @@ function fixture(options?: ReplayOptions) {
 		},
 	};
 }
+function retainedIntent(store: ReplayIntentStore, id: string) {
+	const row = store.get(id);
+	if (!row) throw new Error(`expected retained replay intent ${id}`);
+	return row;
+}
 function completes(outcome: ReplayOutcome) {
 	return (attempt: ReplayAttempt) =>
 		attempt.submit(() => ({
@@ -76,7 +81,7 @@ it("reopens the same deadline and eligibility, retaining possible publication th
 	const { store, clock } = run;
 	const { id, deadline } = store.accept(request("persist"), body);
 	await store.relay(completes("unknown"));
-	const first = store.get(id)!;
+	const first = retainedIntent(store, id);
 	expect(first.nextEligibleAt - clock.time).toBe(500);
 	expect(first.possiblePublication).toBe(true);
 	const reopened = ReplayIntentStore.open(run.directory, undefined, clock);
@@ -323,7 +328,7 @@ it("refuses native submissions after a suspended handoff crosses its deadline or
 		lastOutcome: "refused",
 		possiblePublication: false,
 	});
-	clock.time = store.get(a.id)!.nextEligibleAt;
+	clock.time = retainedIntent(store, a.id).nextEligibleAt;
 	await store.relay(step(1000));
 	expect(physical).toBe(0);
 	expect(store.get(a.id)).toMatchObject({
@@ -348,7 +353,7 @@ it("samples the configured capped curve on each durable reservation and charges 
 	for (const sample of [0, 0.999999, 0, 0.999999, 0]) {
 		clock.sample = sample;
 		expect(await store.relay(completes("rejected"))).toBe(1);
-		const next = store.get(intent.id)!.nextEligibleAt;
+		const next = retainedIntent(store, intent.id).nextEligibleAt;
 		waits.push(next - clock.time);
 		clock.time = next;
 	}
@@ -439,7 +444,7 @@ it("recovers consumed reservations across repeated real process loss before subm
 		} finally {
 			await killAtCheckpoint(child);
 		}
-		const durable = store.get(accepted.id)!;
+		const durable = retainedIntent(store, accepted.id);
 		expect(durable.attempts).toBe(index + 1);
 		expect(durable.deadline).toBe(accepted.deadline);
 		expect(durable.possiblePublication).toBe(index > 0);

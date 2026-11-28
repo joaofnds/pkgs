@@ -9,13 +9,17 @@ import { type ReplayOutcome, replayBodyHash } from "./replay-intent";
 import { ReplayIntentStore } from "./replay-intent-store";
 
 const selected = process.env.FLUME_RELAY_SEED;
-const seeds =
-	selected === undefined ? [1, 7, 31, 39, 113, 809, 29991] : [Number(selected)];
-test.each(seeds)(
+function replaySeeds(input: string | undefined): number[] {
+	if (input === undefined) return [1, 7, 31, 39, 113, 809, 29991];
+	if (input === "sweep") return Array.from({ length: 256 }, (_, seed) => seed);
+	const seed = Number(input);
+	if (!/^\d+$/.test(input) || !Number.isSafeInteger(seed) || seed > 0xffffffff)
+		throw new RangeError("FLUME_RELAY_SEED must be a uint32 or sweep");
+	return [seed];
+}
+test.each(replaySeeds(selected))(
 	"preserves per-intent reservations and native concurrency through seeded result races %i",
 	async (seed) => {
-		if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff)
-			throw new RangeError("FLUME_RELAY_SEED must be a uint32");
 		let state = seed;
 		function choose(count: number) {
 			state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -80,7 +84,12 @@ test.each(seeds)(
 						caller.relay((attempt) =>
 							attempt.submit(() => {
 								const id = attempt.id;
-								const count = attempts.get(id)! + 1;
+								const previous = attempts.get(id);
+								if (previous === undefined)
+									throw new Error(
+										`unexpected replay intent: ${id}, seed ${seed}`,
+									);
+								const count = previous + 1;
 								const nextEligible = eligible.get(id) ?? Infinity;
 								const started = clock.now();
 								const result: ReplayOutcome =
@@ -100,7 +109,10 @@ test.each(seeds)(
 									violations.push("unauthorized native submission");
 								const nominal = count === 1 ? 150 : 240;
 								const half = nominal / 2;
-									eligible.set(id, started + half + Math.floor(clock.sample * (half + 1)));
+								eligible.set(
+									id,
+									started + half + Math.floor(clock.sample * (half + 1)),
+								);
 								attempts.set(id, count);
 								occupied.add(id);
 								const outcome = new Promise<ReplayOutcome>((resolve) =>
@@ -112,7 +124,10 @@ test.each(seeds)(
 										resolve();
 									}),
 								);
-								const observed = responseMs >= Math.min(100, 1000 - started) ? "unknown" : result;
+								const observed =
+									responseMs >= Math.min(100, 1000 - started)
+										? "unknown"
+										: result;
 								if (observed === "unknown") possible.add(id);
 								last.set(id, observed);
 								return { outcome, retired };
