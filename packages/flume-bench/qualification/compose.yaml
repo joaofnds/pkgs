@@ -17,10 +17,37 @@ x-nats: &nats
 services:
   primary:
     <<: *redis
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction", "--requirepass", "${FLUME_LAB_PASSWORD}"]
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--appendfsync",
+        "always",
+        "--maxmemory-policy",
+        "noeviction",
+        "--requirepass",
+        "${FLUME_LAB_PASSWORD}",
+      ]
   replica:
     <<: *redis
-    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction", "--replicaof", "primary", "6379", "--masterauth", "${FLUME_LAB_PASSWORD}", "--requirepass", "${FLUME_LAB_PASSWORD}"]
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--appendfsync",
+        "always",
+        "--maxmemory-policy",
+        "noeviction",
+        "--replicaof",
+        "primary",
+        "6379",
+        "--masterauth",
+        "${FLUME_LAB_PASSWORD}",
+        "--requirepass",
+        "${FLUME_LAB_PASSWORD}",
+      ]
   nats-a:
     <<: *nats
     environment:
