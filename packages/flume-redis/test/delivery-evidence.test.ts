@@ -11,9 +11,17 @@ import { BrokerHarness, REDIS_URL } from "./support/harness";
 it("reconciles committed effects and retained parking after restarting Redis consumers (seed 17)", async () => {
 	await using observer = await BrokerHarness.start();
 	using proxy = await FaultProxy.start(REDIS_URL);
+	const topic = uniqueTopic();
+	await observer.provision(
+		new Topic(topic, {
+			namespace: "ledger",
+			subscription: "receipt",
+			delivery: DeliveryMode.Competing,
+		}),
+	);
 	await deliveryEvidenceScenario({
 		seed: 17,
-		topic: uniqueTopic(),
+		topic,
 		quietFor: 250,
 		async open(phase) {
 			const broker = new RedisStreamsBroker({

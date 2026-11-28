@@ -5,6 +5,7 @@ import {
 	InvalidRateError,
 	InvalidSocketTimeoutError,
 	InvalidTimeoutError,
+	RedisStreamsBroker,
 } from "./index";
 import { InvalidCountError } from "./invalid-count-error";
 import { InvalidIntervalError } from "./invalid-interval-error";
@@ -267,3 +268,43 @@ function thrownBy(resolve: () => unknown): unknown {
 	}
 	return undefined;
 }
+
+describe("RedisStreamsBroker transport settings", () => {
+	const connection = { redis: { url: "redis://:hidden@localhost:6381" } };
+
+	it("inherits untouched limits and exposes only immutable admission settings", () => {
+		const broker = new RedisStreamsBroker({
+			...connection,
+			transport: { publish: { maxCount: 7 } },
+		});
+		const defaults = new RedisStreamsBroker(connection).transportSettings;
+		expect(broker.transportSettings).toEqual({
+			...defaults,
+			publish: {
+				...defaults.publish,
+				maxCount: { value: 7, unit: "operations", source: "override" },
+			},
+		});
+		expect(broker.publishWindow.limits.maxCount).toBe(7);
+		expect(Object.isFrozen(broker.transportSettings.publish.maxCount)).toBe(
+			true,
+		);
+		expect(JSON.stringify(broker.transportSettings)).not.toContain("hidden");
+	});
+
+	it("rejects malformed transport overrides during construction with the adapter field path", () => {
+		let failure: unknown;
+		try {
+			new RedisStreamsBroker({
+				...connection,
+				transport: { settlement: { timeoutMs: null as unknown as number } },
+			});
+		} catch (error) {
+			failure = error;
+		}
+		expect(failure).toBeInstanceOf(InvalidFlumeConfigurationError);
+		expect(failure).toMatchObject({
+			field: "redis.transport.settlement.timeoutMs",
+		});
+	});
+});

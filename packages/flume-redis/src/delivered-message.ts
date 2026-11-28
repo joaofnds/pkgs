@@ -1,6 +1,8 @@
 import { Bytes, DeliveredMessage, Topic } from "@joaofnds/flume";
 
 export class RedisDeliveredMessage implements DeliveredMessage {
+	private settlement?: Promise<void>;
+
 	constructor(
 		readonly topic: Topic,
 		readonly id: string,
@@ -10,8 +12,9 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		readonly instanceId?: string,
 	) {}
 
-	async ack(): Promise<void> {
-		await this.acker();
+	ack(): Promise<void> {
+		this.settlement ??= this.acker();
+		return this.settlement;
 	}
 
 	async nack(): Promise<void> {

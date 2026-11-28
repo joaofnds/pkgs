@@ -30,7 +30,11 @@ export function ignoreSocketErrors(client: ErrorEmitter): void {
 
 // Pins RESP 2 and maps blob→Buffer for binary-clean reads; node-redis's XINFO GROUPS has no RESP3 transform.
 export function createReadClient(options: RedisClientOptions): ReadClient {
-	const client = createClient({ ...options, RESP: 2 }).withTypeMapping({
+	const client = createClient({
+		...options,
+		RESP: 2,
+		disableOfflineQueue: true,
+	}).withTypeMapping({
 		[RESP_TYPES.BLOB_STRING]: Buffer,
 	});
 	ignoreSocketErrors(client);
@@ -40,7 +44,11 @@ export function createReadClient(options: RedisClientOptions): ReadClient {
 
 // RESP 2: XINFO GROUPS has no RESP3 transform in node-redis v6.
 export function createWriteClient(options: RedisClientOptions) {
-	const client = createClient({ ...options, RESP: 2 });
+	const client = createClient({
+		...options,
+		RESP: 2,
+		disableOfflineQueue: true,
+	});
 	ignoreSocketErrors(client);
 
 	return client;
@@ -59,8 +67,8 @@ export async function whileOpening<T>(
 	client: ConnectingClient,
 	signal: AbortSignal,
 	prepare: () => Promise<T>,
+	destroy = () => client.destroy(),
 ): Promise<T> {
-	const destroy = () => client.destroy();
 	const checkLateSocket = () => {
 		if (signal.aborted) destroy();
 	};
@@ -98,6 +106,7 @@ export interface TerminationEmitter {
 export function watchTermination(
 	client: TerminationEmitter,
 	ended: (reason: ConsumerFailureReason, cause: unknown) => void,
+	revoke = () => client.destroy(),
 ): void {
 	let terminal = false;
 	const finish = (error: unknown) => {
@@ -111,6 +120,6 @@ export function watchTermination(
 		if (connectionFailure(error) !== "refused") return;
 
 		finish(error);
-		client.destroy();
+		revoke();
 	});
 }

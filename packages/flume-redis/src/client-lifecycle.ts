@@ -24,7 +24,11 @@ export class ClientLifecycle {
 
 	constructor(private readonly probe: BrokerProbe<unknown>) {}
 
-	watch(client: LifecycleEmitter, observer?: ConnectionObserver): void {
+	watch(
+		client: LifecycleEmitter,
+		observer?: ConnectionObserver,
+		revoke?: () => void,
+	): void {
 		client.on("ready", () => {
 			if (this.stopped) return;
 			const first = this.state === "idle";
@@ -40,12 +44,16 @@ export class ClientLifecycle {
 			observer?.reconnecting();
 			this.probe.disconnected();
 		});
-		watchTermination(client, (reason, error) => {
-			if (this.stopped) return;
-			this.stopped = true;
-			observer?.ended(reason, error);
-			if (this.state !== "idle") this.probe.connectionAbandoned(error);
-		});
+		watchTermination(
+			client,
+			(reason, error) => {
+				if (this.stopped) return;
+				this.stopped = true;
+				observer?.ended(reason, error);
+				if (this.state !== "idle") this.probe.connectionAbandoned(error);
+			},
+			revoke,
+		);
 	}
 
 	stop(): void {

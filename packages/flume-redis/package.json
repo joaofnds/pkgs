@@ -28,13 +28,13 @@
     "@joaofnds/throughput": "workspace:^"
   },
   "peerDependencies": {
-    "redis": "^6.3.1"
+    "redis": "6.3.1"
   },
   "devDependencies": {
     "@joaofnds/flume-tck": "workspace:^",
     "@joaofnds/flume-test-support": "workspace:^",
     "@types/node": "^26.6.6",
-    "redis": "^6.3.1",
+    "redis": "6.3.1",
     "typescript": "^7.0.2"
   }
 }

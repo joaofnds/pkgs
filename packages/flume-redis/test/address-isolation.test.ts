@@ -117,6 +117,7 @@ describe("Redis address isolation", () => {
 		}).toBytes();
 		await using harness = await BrokerHarness.start();
 
+		await Promise.all([harness.provision(live), harness.provision(parking)]);
 		await harness.broker.publish(live, liveBytes);
 		await harness.broker.publish(parking, parkedBytes);
 
@@ -145,6 +146,7 @@ describe("Redis address isolation", () => {
 			payload: Uint8Array.of(0xff, 0xfe),
 		}).toBytes();
 
+		await Promise.all([current.provision(topic), replacement.provision(topic)]);
 		await current.broker.publish(topic, bytes);
 		const [copy] = await current.entries(topic);
 		await replacement.broker.publish(topic, copy.payload);
@@ -203,6 +205,7 @@ describe("Redis publish frame limits", () => {
 		async ({ maximum, parking }) => {
 			const topic = new Topic(uniqueTopic(), parking);
 			await using harness = await BrokerHarness.start();
+			await harness.provision(topic);
 			await harness.broker.publish(topic, new Uint8Array(maximum));
 
 			const oversized = harness.broker.publish(
@@ -210,7 +213,10 @@ describe("Redis publish frame limits", () => {
 				new Uint8Array(maximum + 1),
 			);
 
-			await expect(oversized).rejects.toBeInstanceOf(FrameTooLargeError);
+			await expect(oversized).rejects.toMatchObject({
+				outcome: "refused",
+				cause: expect.any(FrameTooLargeError),
+			});
 			const entries = await harness.entries(topic);
 			expect(entries.map(({ payload }) => payload.length)).toEqual([maximum]);
 		},

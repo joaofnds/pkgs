@@ -1,5 +1,8 @@
 import {
 	DEFAULT_TOPOLOGY_GENERATION,
+	ManagedReplacementOptions,
+	TransportOptions,
+	TransportSettings,
 	validateAddressPart,
 } from "@joaofnds/flume";
 import { RedisClientOptions } from "redis";
@@ -9,6 +12,7 @@ import { InvalidIntervalError } from "./invalid-interval-error";
 import { InvalidRateError } from "./invalid-rate-error";
 import { InvalidSocketTimeoutError } from "./invalid-socket-timeout-error";
 import { InvalidTimeoutError } from "./invalid-timeout-error";
+import { redisReconnectOptions } from "./redis-reconnect-options";
 
 export class InvalidBroadcastOptionsError extends Error {
 	constructor(heartbeatInterval: number, heartbeatTtl: number) {
@@ -35,7 +39,11 @@ export interface ReaperOptions {
 	readonly trim: boolean;
 }
 
+export type RedisTransportOptions = TransportOptions;
+
 export interface RedisStreamsBrokerOptions {
+	readonly transport?: RedisTransportOptions;
+	readonly managedReplacement?: ManagedReplacementOptions;
 	readonly redis: RedisClientOptions;
 	readonly generation?: string;
 	readonly consumerName?: string;
@@ -48,6 +56,8 @@ export interface RedisStreamsBrokerOptions {
 }
 
 export interface ResolvedOptions {
+	readonly transport: TransportSettings;
+	readonly settlement: TransportSettings["settlement"];
 	readonly redis: RedisClientOptions;
 	readonly generation: string;
 	readonly consumerName: string;
@@ -120,8 +130,11 @@ export function resolveOptions(
 		);
 	}
 
+	const transport = new TransportSettings(options.transport, "redis.transport");
 	return {
-		redis: withKeepalive(options.redis),
+		redis: withKeepalive(redisReconnectOptions(options.redis)),
+		transport,
+		settlement: transport.settlement,
 		generation,
 		consumerName,
 		instanceId,

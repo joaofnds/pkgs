@@ -14,7 +14,7 @@ import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { Throughput, Ticker } from "@joaofnds/throughput";
-import { RedisStreamsBroker } from "../src";
+import { BrokerAlreadyConnectedError, RedisStreamsBroker } from "../src";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 
@@ -110,6 +110,7 @@ describe("Redis connection ownership", () => {
 			await waitFor(async () => (await harness.clientIds(name)).length === 1);
 			proxy.resume();
 			const live = subscription();
+			await harness.provision(live.topic);
 			await harness.broker.publish(live.topic, Uint8Array.of(1));
 			expect(await harness.streamLength(live.topic)).toBe(1);
 		} finally {
@@ -566,4 +567,93 @@ describe("Redis connection ownership", () => {
 			release.resolve();
 		}
 	});
+});
+
+it("returns the connection deadline while a revoked DNS operation still prevents reopening", async () => {
+	const pending: Array<() => void> = [];
+	const broker = new RedisStreamsBroker({
+		redis: {
+			socket: {
+				host: "blocked.invalid",
+				port: 1,
+				lookup(_host, _options, done) {
+					pending.push(() => done(new Error("finished"), "", 4));
+				},
+			},
+		},
+		transport: { publish: { timeoutMs: 100 }, settlement: { timeoutMs: 2000 } },
+	});
+	try {
+		const began = performance.now();
+		const connected = broker.connect();
+		await expect(connected).rejects.toThrow();
+		expect(performance.now() - began).toBeLessThan(1000);
+		expect(pending.length).toBe(2);
+		await expect(broker.connect()).rejects.toBeInstanceOf(
+			BrokerAlreadyConnectedError,
+		);
+	} finally {
+		for (const finish of pending) finish();
+		await broker.close().catch(() => {});
+	}
+});
+
+it("refuses a managed reader whose native strategy is invalid on its first DNS failure", async () => {
+	const name = uniqueTopic();
+	let refusing = false;
+	let starts = 0;
+	await using fixture = await BrokerHarness.start({
+		redis: {
+			name,
+			socket: {
+				host: "reader.local",
+				port: Number(new URL(REDIS_URL).port),
+				lookup(_host, options, done) {
+					if (refusing) {
+						starts++;
+						queueMicrotask(() =>
+							done(
+								Object.assign(new Error("temporary lookup failure"), {
+									code: "EAI_AGAIN",
+								}),
+								"",
+								4,
+							),
+						);
+						return;
+					}
+					if (options.all) done(null, [{ address: "127.0.0.1", family: 4 }]);
+					else done(null, "127.0.0.1", 4);
+				},
+				reconnectStrategy(_attempt, cause) {
+					return "code" in cause && cause.code === "EAI_AGAIN" ? NaN : false;
+				},
+			},
+		},
+		managedReplacement: { initialMs: 4, maximumMs: 4 },
+	});
+	const sub = subscription();
+	const reader = await fixture.broker.consume(sub, async () => {});
+	await waitFor(
+		async () =>
+			(await fixture.idsByLastCommand(name, "xreadgroup")).length === 1,
+	);
+	refusing = true;
+	await fixture.killClients(await fixture.idsByLastCommand(name, "xreadgroup"));
+	expect(await reader.lifetime.terminal).toMatchObject({
+		status: "terminal",
+		reason: "refused",
+		scope: "subscription",
+		cause: { originalError: { name: "InvalidFlumeConfigurationError" } },
+	});
+	expect(starts).toBe(1);
+	refusing = false;
+	const received = Promise.withResolvers<void>();
+	const next = await fixture.broker.consume(sub, async (msg) => {
+		await msg.ack();
+		received.resolve();
+	});
+	await fixture.broker.publish(sub.topic, Uint8Array.of(1));
+	await received.promise;
+	await next.stop();
 });

@@ -140,6 +140,15 @@ export class BrokerHarness {
 		);
 	}
 
+	async provision(topic: Topic | string): Promise<void> {
+		await this.maint.xGroupCreate(
+			this.stream(topic),
+			"fixture-inspector",
+			"0",
+			{ MKSTREAM: true },
+		);
+	}
+
 	async streamLength(stream: string | Topic): Promise<number> {
 		return this.maint.xLen(this.stream(stream));
 	}

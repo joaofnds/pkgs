@@ -63,6 +63,7 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 		const topic = uniqueTopic();
 		const parking = parkingTopic(topic);
 		const body = Buffer.from([0xff, 0xfe, 0x00, 0x01, 0xfd, 0x80]);
+		await harness.provision(topic);
 		const frame = parked(parking, "1-0", body);
 		await harness.maint.xAdd(harness.stream(parking), "*", {
 			payload: Buffer.from(frame),
@@ -88,6 +89,11 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 		});
 		const first = subscription.parkingTopic("replica:a");
 		const second = subscription.parkingTopic("replica:b");
+		await Promise.all(
+			[topic, first, second].map((destination) =>
+				harness.provision(destination),
+			),
+		);
 		const body = Uint8Array.of(0xff);
 		await broker.publish(first, parked(first, "same-event", body));
 		await broker.publish(second, parked(second, "same-event", body));
@@ -118,6 +124,7 @@ describe("dead-letter redrive (Redis-specific idempotency)", () => {
 	it("skips the same original ID on a second redrive", async () => {
 		const topic = uniqueTopic();
 		const parking = parkingTopic(topic);
+		await harness.provision(parking);
 		const handler = new RecordingHandler();
 		handler.shouldFail = true;
 		const flume = new Flume({

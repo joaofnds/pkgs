@@ -4,6 +4,8 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	EventHandler,
+	FailureObservation,
+	ManagedReplacementOptions,
 	RetryPolicy,
 	Subscription,
 	Topic,
@@ -38,6 +40,36 @@ class Deliveries {
 	};
 }
 
+class ReadDeadlineProbe extends RecordingBrokerProbe {
+	private original?: FailureObservation;
+
+	readonly recovery: ManagedReplacementOptions = {
+		attemptTimeoutMs: 250,
+		backoff: ({ attempt, failure }) => {
+			if (attempt === 1) this.original = failure;
+			return undefined;
+		},
+	};
+
+	async waitForStall(operation: string): Promise<void> {
+		await waitFor(() => this.consumerStalledCalls.length > 0, {
+			timeout: STALL_TIMEOUT,
+			message: `Expected a stalled reader on ${operation}`,
+		});
+		expect(this.original).toMatchObject({
+			name: "ReadDeadlineError",
+			message: expect.stringContaining(operation),
+		});
+		expect(this.consumerStalledCalls[0]).toMatchObject({
+			consecutive: 2,
+			error: {
+				name: "ReplacementError",
+				message: expect.stringContaining("attempt-timeout"),
+			},
+		});
+	}
+}
+
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 describe.concurrent("read deadline", () => {
@@ -51,9 +83,9 @@ describe.concurrent("read deadline", () => {
 		"replaces the read client and keeps delivering when a read never answers",
 		async () => {
 			using proxy = await FaultProxy.start(REDIS_URL);
-			const probe = new RecordingBrokerProbe();
+			const probe = new ReadDeadlineProbe();
 			await using harness = await BrokerHarness.start(
-				{ redis: { url: proxy.url } },
+				{ redis: { url: proxy.url }, managedReplacement: probe.recovery },
 				probe,
 			);
 			const topic = uniqueTopic();
@@ -64,21 +96,8 @@ describe.concurrent("read deadline", () => {
 			);
 
 			proxy.stallOn("XREADGROUP");
-			await waitFor(
-				() =>
-					probe.consumerStalledCalls.some(
-						(s) => s.error.name === "ReadDeadlineError",
-					),
-				{
-					timeout: STALL_TIMEOUT,
-					message: "a read whose reply never comes should stall the consumer",
-				},
-			);
+			await probe.waitForStall("xReadGroup");
 
-			const stall = probe.consumerStalledCalls.find(
-				(s) => s.error.name === "ReadDeadlineError",
-			);
-			expect(stall?.consecutive).toBe(2);
 			expect(probe.consumerStoppedCalls).toEqual([]);
 
 			proxy.resume();
@@ -95,9 +114,9 @@ describe.concurrent("read deadline", () => {
 		"reports a stalled reclaim turn, never a reclaim failure",
 		async () => {
 			using proxy = await FaultProxy.start(REDIS_URL);
-			const probe = new RecordingBrokerProbe();
+			const probe = new ReadDeadlineProbe();
 			await using harness = await BrokerHarness.start(
-				{ redis: { url: proxy.url } },
+				{ redis: { url: proxy.url }, managedReplacement: probe.recovery },
 				probe,
 			);
 			const topic = uniqueTopic();
@@ -108,16 +127,7 @@ describe.concurrent("read deadline", () => {
 				deliveries.deliver,
 			);
 
-			await waitFor(
-				() =>
-					probe.consumerStalledCalls.some(
-						(s) => s.error.name === "ReadDeadlineError",
-					),
-				{
-					timeout: STALL_TIMEOUT,
-					message: "a claim whose reply never comes should stall the consumer",
-				},
-			);
+			await probe.waitForStall("xAutoClaim");
 
 			expect(probe.reclaimFailures).toEqual([]);
 			expect(probe.consumerStoppedCalls).toEqual([]);
@@ -136,9 +146,9 @@ describe.concurrent("read deadline", () => {
 		"reports a stalled delivery-count batch, never a reclaim failure",
 		async () => {
 			using proxy = await FaultProxy.start(REDIS_URL);
-			const probe = new RecordingBrokerProbe();
+			const probe = new ReadDeadlineProbe();
 			await using harness = await BrokerHarness.start(
-				{ redis: { url: proxy.url } },
+				{ redis: { url: proxy.url }, managedReplacement: probe.recovery },
 				probe,
 			);
 			const topic = uniqueTopic();
@@ -157,16 +167,7 @@ describe.concurrent("read deadline", () => {
 			});
 
 			proxy.stallOn("XPENDING");
-			await waitFor(
-				() =>
-					probe.consumerStalledCalls.some(
-						(s) => s.error.name === "ReadDeadlineError",
-					),
-				{
-					timeout: STALL_TIMEOUT,
-					message: "a pending batch whose reply never comes should stall",
-				},
-			);
+			await probe.waitForStall("xPendingRange");
 
 			expect(probe.reclaimFailures).toEqual([]);
 			expect(probe.consumerStoppedCalls).toEqual([]);

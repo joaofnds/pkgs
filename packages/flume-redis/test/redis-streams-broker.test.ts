@@ -4,7 +4,9 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	EventHandler,
+	PublishOutcomeError,
 	RetryPolicy,
+	SettlementUnconfirmedError,
 	StartFrom,
 	Subscription,
 	Topic,
@@ -99,6 +101,83 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 			{ message: "acked message should leave the PEL" },
 		);
 	});
+
+	it("confirms concurrent acknowledgements of a single delivered entry", async () => {
+		const topic = uniqueTopic();
+		const delivery = Promise.withResolvers<DeliveredMessage>();
+		const release = Promise.withResolvers<void>();
+		await broker.consume(subscription(topic, "h"), async (msg) => {
+			delivery.resolve(msg);
+			await release.promise;
+		});
+		try {
+			await broker.publish(new Topic(topic), encode("once"));
+			const msg = await delivery.promise;
+			await expect(Promise.all([msg.ack(), msg.ack()])).resolves.toEqual([
+				undefined,
+				undefined,
+			]);
+			expect(
+				await harness.pendingCount(topic, harness.group(topic, "h"), msg.id),
+			).toBe(0);
+		} finally {
+			release.resolve();
+		}
+	});
+
+	it("reports server rejection when the destination stream is absent", async () => {
+		const topic = new Topic(uniqueTopic());
+
+		const sent = broker.publish(topic, encode("absent"));
+
+		await expect(sent).rejects.toMatchObject({ outcome: "rejected" });
+		await expect(sent).rejects.toBeInstanceOf(PublishOutcomeError);
+		expect(await harness.keyExists(harness.stream(topic))).toBe(false);
+	});
+
+	it.each([1, 2])(
+		"leaves every acknowledgement unconfirmed when %i of two entries already left the pending set",
+		async (alreadySettled) => {
+			const topic = uniqueTopic();
+			const stream = harness.stream(topic);
+			const group = harness.group(topic, "h");
+			await harness.maint.xGroupCreate(stream, group, "0", { MKSTREAM: true });
+			const pending = await Promise.all([
+				harness.maint.xAdd(stream, "*", { payload: "one" }),
+				harness.maint.xAdd(stream, "*", { payload: "two" }),
+			]);
+			const release = Promise.withResolvers<void>();
+			const deliveries: DeliveredMessage[] = [];
+			await broker.consume(subscription(topic, "h"), async (msg) => {
+				deliveries.push(msg);
+				await release.promise;
+			});
+			try {
+				await waitFor(() => deliveries.length === 2);
+				expect(
+					await harness.maint.xAck(
+						stream,
+						group,
+						pending.slice(0, alreadySettled),
+					),
+				).toBe(alreadySettled);
+
+				const outcomes = await Promise.allSettled(
+					deliveries.map((msg) => msg.ack()),
+				);
+
+				expect(outcomes).toEqual(
+					Array(2).fill({
+						status: "rejected",
+						reason: expect.any(SettlementUnconfirmedError),
+					}),
+				);
+				expect((await harness.maint.xPending(stream, group)).pending).toBe(0);
+			} finally {
+				release.resolve();
+			}
+		},
+	);
 
 	it("redelivers a nacked message from the consumer's read loop", async () => {
 		const topic = uniqueTopic();

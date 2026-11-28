@@ -1,14 +1,19 @@
 import { ConsumerLifetime } from "@joaofnds/flume";
 import { BrokerClosedError } from "./broker-closed-error";
-import { WriteClient } from "./clients";
+import { RedisCommandLane } from "./redis-command-lane";
+import { RedisCommandRefused } from "./redis-command-refused";
+import { RedisHandles } from "./redis-handles";
 
 export class RedisConnection {
 	private readonly controller = new AbortController();
 	private readonly pending = new Set<Promise<unknown>>();
 
 	constructor(
-		readonly writer: WriteClient,
+		readonly control: RedisCommandLane,
+		readonly publisher: RedisCommandLane,
 		readonly lifetime: ConsumerLifetime,
+		private readonly maxOpening: number,
+		readonly handles: RedisHandles,
 	) {}
 
 	get signal(): AbortSignal {
@@ -17,6 +22,9 @@ export class RedisConnection {
 
 	track<T>(open: (signal: AbortSignal) => Promise<T>): Promise<T> {
 		this.signal.throwIfAborted();
+		if (this.pending.size >= this.maxOpening)
+			throw new RedisCommandRefused("Redis connection setup limit reached");
+
 		const operation = open(this.signal);
 		this.pending.add(operation);
 		return operation.finally(() => this.pending.delete(operation));

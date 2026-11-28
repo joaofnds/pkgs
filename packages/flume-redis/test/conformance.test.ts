@@ -1,5 +1,6 @@
 import { brokerContractTests } from "@joaofnds/flume-tck";
 import { RedisStreamsBroker } from "../src/index";
+import { BrokerHarness } from "./support/harness";
 
 const REDIS_URL = "redis://localhost:6381";
 const TEST_RECLAIM = {
@@ -31,6 +32,10 @@ brokerContractTests<RedisStreamsBroker>("RedisStreamsBroker", {
 		return broker;
 	},
 	closeBroker: (broker) => broker.close(),
+	async provision(topic) {
+		await using admin = await BrokerHarness.start();
+		await admin.provision(topic);
+	},
 	redrive: (broker, args) => broker.redriveDeadLetters(args),
 	quietWindowMs: 1_000,
 });

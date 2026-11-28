@@ -1,4 +1,7 @@
-import { ConsumerFailureReason } from "@joaofnds/flume";
+import {
+	ConsumerFailureReason,
+	InvalidFlumeConfigurationError,
+} from "@joaofnds/flume";
 import { ClientClosedError, ErrorReply, ReconnectStrategyError } from "redis";
 import { BrokerClosedError } from "./broker-closed-error";
 import { BrokerError } from "./broker-error";
@@ -36,6 +39,12 @@ export function commandFailure(
 }
 
 export function connectionFailure(error: unknown): ConsumerFailureReason {
+	if (
+		error instanceof ReconnectStrategyError &&
+		error.originalError instanceof InvalidFlumeConfigurationError
+	)
+		return "refused";
+
 	const cause =
 		error instanceof ReconnectStrategyError ? error.socketError : error;
 	return commandFailure(cause) ?? "exhausted";

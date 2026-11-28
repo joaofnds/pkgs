@@ -240,7 +240,7 @@ describe("BrokerProbe wiring", () => {
 		expect(probe.consumerStoppedCalls).toEqual([]);
 	});
 
-	it("reports a stop when a consumer's read client closes itself", async () => {
+	it("recovers an exhausted idle reader on the same group", async () => {
 		await using harness = await start({
 			redis: {
 				url: REDIS_URL,
@@ -249,10 +249,8 @@ describe("BrokerProbe wiring", () => {
 			},
 		});
 		const topic = uniqueTopic();
-		await harness.broker.consume(
-			subscription(topic, "h"),
-			new Deliveries().deliver,
-		);
+		const deliveries = new Deliveries();
+		await harness.broker.consume(subscription(topic, "h"), deliveries.deliver);
 
 		let readers: string[] = [];
 		await waitFor(
@@ -265,11 +263,9 @@ describe("BrokerProbe wiring", () => {
 
 		await harness.killClients(readers);
 
-		await waitFor(() => probe.consumerStoppedCalls.length === 1, {
-			message: "a read client that closed itself should surface as a stop",
-		});
-		expect(probe.consumerStoppedCalls[0].stream).toBe(harness.stream(topic));
-		expect(probe.consumerStoppedCalls[0].group).toBe(harness.group(topic, "h"));
+		await harness.broker.publish(new Topic(topic), encode("recovered"));
+		await waitFor(() => deliveries.messages.length === 1);
+		expect(probe.consumerStoppedCalls).toEqual([]);
 	});
 
 	it("reports no stop for a consumer the broker closed", async () => {
@@ -312,7 +308,10 @@ describe("BrokerProbe wiring", () => {
 		expect(probe.disconnectedCount).toBe(0);
 		await expect(
 			harness.broker.publish(new Topic(uniqueTopic()), encode("after")),
-		).rejects.toBeInstanceOf(BrokerClosedError);
+		).rejects.toMatchObject({
+			outcome: "refused",
+			cause: expect.any(BrokerClosedError),
+		});
 	});
 
 	it("keeps both clients open on an idle server under a socket timeout", async () => {
@@ -494,12 +493,13 @@ describe("BrokerProbe wiring", () => {
 		});
 		await flume.start();
 
-		await flume.emit(topic, new JsonRecord([["n", 1]]));
 		const parking = new Topic(topic, {
 			namespace: NAMESPACE,
 			subscription: "flaky",
 			delivery: DeliveryMode.Competing,
 		});
+		await harness.provision(parking);
+		await flume.emit(topic, new JsonRecord([["n", 1]]));
 		await waitFor(async () => (await harness.streamLength(parking)) > 0);
 
 		handler.shouldFail = false;
