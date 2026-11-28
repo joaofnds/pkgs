@@ -71,6 +71,7 @@ host, from `packages/flume-bench`. Select the Compose file for that project.
 | Printed project | Compose file for cleanup |
 | --- | --- |
 | Disposable Compose project, topology qualification, or JetStream generation qualification | `qualification/compose.yaml` |
+| Disposable benchmark project for delivery churn | `compose.yaml` |
 | Disposable Redis generation project or Redis retention project | `qualification/redis-generation-compose.yaml` |
 
 ```sh
@@ -93,6 +94,21 @@ failover request to confirmed settlement. The catch-up workloads retain
 redrive have a candidate 24-hour window. These are targets for the workload
 runs. A short generation cutover exercises only the events it actually drove.
 
+### Held handler across worker replacement
+
+```sh
+bun run nx qualify:delivery-churn @joaofnds/flume-bench --skip-nx-cache --output-style=static
+```
+
+This local Node exercise gives two subscriptions one slot each. It suspends a
+handler, replaces its broker and application six times, and publishes to both
+subscriptions on every cycle. A second handler entry before release fails the
+run. Each sibling sentinel must finish processing and confirm settlement. The
+runner also checks that worker-owned lifetime subscriptions detach and that
+admission counts return to baseline. Its post-GC heap samples describe the
+observed process. Each backend runs as a single broker for this application
+lifecycle test. The replicated broker targets below exercise failover.
+
 ### Redis generation cutover
 
 ```sh
@@ -101,8 +117,9 @@ bun run nx qualify:redis-generation @joaofnds/flume-bench --skip-nx-cache --outp
 
 This fixture runs Redis 8.10.3 on a local primary and replica. Each process
 retains its append-only files and its own ACL file across restarts. The operator
-registers two physical Flume generations. A separate SQLite database records the
-host workload and its committed effects.
+registers two physical Flume generations. Each simulated application replica owns
+one execution slot. Holding its handler leaves the next stream entry unread.
+A separate SQLite database records the host workload and its committed effects.
 
 Redis stores the deployment authority, pending operation and active generation
 under a key controlled by the infrastructure principal. Updating it requires a
@@ -162,7 +179,16 @@ The Flume core suite runs 32 deterministic schedules and a saved regression seed
 FLUME_RECOVERY_SEED=29991 bun run nx test @joaofnds/flume --skip-nx-cache -- managed-replacement-schedule.test.ts
 ```
 
-The seed reproduces the controller's decisions within the simulated clock. The Docker fixture exercises actual persistence and elections, whose elapsed times vary across runs.
+For delivery admission, separate seeded schedules vary attach, cancellation and
+actual host completion across four workers using one slot. The oracle records
+live handler calls and checks settlement authority against the independently
+scheduled stop and deadline. Replay one case with:
+
+```sh
+FLUME_DELIVERY_SEED=1 bun run nx test @joaofnds/flume --skip-nx-cache -- delivery-schedule.test.ts
+```
+
+The recovery seed reproduces the controller's decisions within the simulated clock. The Docker fixture exercises actual persistence and elections, whose elapsed times vary across runs.
 
 Two fixed-order tests also deliver an old generation commit immediately before
 or after the recovering controller claims authority. A separate Redis pressure

@@ -39,7 +39,6 @@ import { redisDataCommands } from "./bench-redis-user";
 
 const HOUR = 3_600_000;
 const MIB = 1024 ** 2;
-const RECLAIM = { interval: HOUR, minIdleTime: HOUR, throughputThreshold: 1e9 };
 
 export type Declaration = ConstructorParameters<typeof TopologyManifest>[0];
 export type BenchNatsConnection = {
@@ -103,7 +102,6 @@ export function openBroker(
 		readCount,
 		consumerName,
 		instanceId,
-		reclaim: RECLAIM,
 		healthCheckInterval: HOUR,
 	});
 }
@@ -206,7 +204,6 @@ export async function provisionRedis(
 			journal,
 			client,
 			manifest,
-			RECLAIM,
 		).provision();
 		const grantUser = async (grant?: BroadcastGrant) => {
 			assert.equal(
@@ -255,7 +252,6 @@ export async function provisionRedis(
 					manifest,
 					registration,
 					fence,
-					RECLAIM,
 				).issue(member, principal, journal.status().revision),
 			);
 		} else await grantUser();

@@ -17,10 +17,11 @@ import { createClient, RESP_TYPES } from "redis";
 import { eventually, type LocalBrokerLab } from "./local-broker-lab";
 import { type CoverageReport, HostEffects } from "./redis-generation-effects";
 import { RedisGenerationWitness } from "./redis-generation-witness";
+import { readJobFrame } from "./redis-job-frame";
 
 export const generationReclaim = {
-	interval: 40,
-	minIdleTime: 50,
+	interval: 1000,
+	minIdleTime: 30000,
 	throughputThreshold: 1000,
 };
 export const endpoints = ["primary", "replica"] as const;
@@ -33,7 +34,9 @@ export const manifestFor = (generation: Generation) =>
 		topics: [
 			{
 				name: "orders",
-				subscriptions: [{ name: "billing", startFrom: "beginning" }],
+				subscriptions: [
+					{ name: "billing", startFrom: "beginning", execution: { slots: 1 } },
+				],
 			},
 		],
 	});
@@ -318,13 +321,7 @@ export async function storedJobs(
 	);
 	return rows.map(
 		(row) =>
-			[
-				String(row.id),
-				{
-					job: String(row.message.job),
-					body: Buffer.from(row.message.payload ?? []),
-				},
-			] as const,
+			[String(row.id), readJobFrame(Buffer.from(row.message.payload))] as const,
 	);
 }
 

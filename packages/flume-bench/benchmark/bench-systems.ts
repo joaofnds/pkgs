@@ -108,6 +108,7 @@ abstract class FlumeBenchmark implements BenchSystem {
 		const sub = new Subscription({
 			topic: this.topic,
 			name: "b",
+			execution: { slots: variant.concurrency },
 			handler: { async handle() {} },
 			retry: new RetryPolicy({ maxAttempts: 1 }),
 			delivery:
@@ -156,6 +157,7 @@ function batchDeclaration(topic: string, variant: Variant) {
 			subscriptions: [
 				{
 					name: "b",
+					execution: { slots: variant.concurrency },
 					delivery: variant.mode,
 					instanceId: variant.mode === "broadcast" ? "member" : undefined,
 					maxAttempts: 1,

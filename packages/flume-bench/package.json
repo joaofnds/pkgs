@@ -12,6 +12,7 @@
   "scripts": {
     "test": "bun test benchmark/*.test.ts",
     "typecheck": "bun check --no-script -p tsconfig.json",
+    "qualify:delivery-churn": "bun build qualification/delivery-churn.ts --target=node --format=cjs --packages=external --outdir=dist --entry-naming=delivery-churn.cjs && bun benchmark/run-bench.ts node --expose-gc dist/delivery-churn.cjs",
     "qualify:redis-pressure-incident": "bun qualification/redis-pressure-incident.ts",
     "qualify:redis-generation": "bun qualification/redis-generation-cutover.ts",
     "qualify:nats-generation": "bun qualification/jetstream-generation-cutover.ts",

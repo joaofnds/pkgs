@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import {
+	DeliveryAdmission,
 	Envelope,
 	type EventHandler,
-	EventId,
 	Flume,
 	JsonCodec,
 	SystemClock,
@@ -19,16 +19,7 @@ import {
 	type Position,
 } from "./redis-generation-domain";
 import type { HostEffects } from "./redis-generation-effects";
-
-export function jobFrame(job: string, value = job) {
-	return Buffer.from(
-		new Envelope({
-			id: new EventId({ producer: "orders", value }),
-			dispatchedAt: new Date(123456789),
-			payload: new JsonCodec().encode(job),
-		}).toBytes(),
-	);
-}
+import { jobFrame } from "./redis-job-frame";
 
 function worker(
 	servers: Endpoints,
@@ -41,6 +32,8 @@ function worker(
 	const broker = new RedisStreamsBroker({
 		manifest,
 		registration: position.receipt,
+		// Each fixture worker represents an independent application replica.
+		admission: new DeliveryAdmission(),
 		redis: servers.redis("primary", servers.identities[generation].runtime),
 		reclaim: generationReclaim,
 		readCount: 1,

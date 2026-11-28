@@ -34,7 +34,7 @@ import {
 } from "./redis-generation-domain";
 import { HostEffects, type StoredJob } from "./redis-generation-effects";
 import { activationKey } from "./redis-generation-witness";
-import { jobFrame } from "./redis-generation-worker";
+import { jobFrame, readJobFrame } from "./redis-job-frame";
 
 const ceiling = 64 * 1024 * 1024,
 	deployment = "pressure-incident";
@@ -343,7 +343,7 @@ async function run() {
 	const body = jobFrame("paid");
 	effects.issue(blue.scope, "1-0", "paid", body);
 	await servers.run("primary", async (c) => {
-		await c.xAdd(blue.stream, "1-0", { job: "paid", payload: body });
+		await c.xAdd(blue.stream, "1-0", { payload: body });
 		await c.xReadGroup(blue.group, "worker", [{ key: blue.stream, id: ">" }]);
 		effects.commit(blue.scope, "1-0", "paid", body);
 		assert.equal(await c.xAck(blue.stream, blue.group, "1-0"), 1);
@@ -664,7 +664,7 @@ async function run() {
 			"primary",
 			async (client) => {
 				assert.equal(
-					await client.xAdd(blue.stream, pos, { job, payload: frame }),
+					await client.xAdd(blue.stream, pos, { payload: frame }),
 					pos,
 				);
 				await client.xReadGroup(blue.group, "worker", [
@@ -843,7 +843,7 @@ async function run() {
 		"primary",
 		async (c) => {
 			assert.equal(
-				await c.xAdd(green.stream, pos, { job, payload: greenFrame }),
+				await c.xAdd(green.stream, pos, { payload: greenFrame }),
 				pos,
 			);
 			const read = await c
@@ -866,7 +866,7 @@ async function run() {
 				effects.commit(
 					green.scope,
 					String(delivery.id),
-					String(delivery.message.job),
+					readJobFrame(delivery.message.payload).job,
 					Buffer.from(delivery.message.payload),
 				),
 				1,

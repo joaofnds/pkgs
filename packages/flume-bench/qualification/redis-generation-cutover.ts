@@ -30,10 +30,10 @@ import { exerciseRetirement } from "./redis-generation-retirement";
 import { activationKey } from "./redis-generation-witness";
 import {
 	heldWorker,
-	jobFrame,
 	recoverSuccessor,
 	returningWorkerRefused,
 } from "./redis-generation-worker";
+import { jobFrame } from "./redis-job-frame";
 
 const deployment = "redis-generation";
 const cutoverPath = (root: string) => join(root, "operator");
@@ -316,10 +316,7 @@ async function run() {
 		] as const) {
 			const payload = jobFrame(job);
 			effects.issue(old.scope, pos, job, payload);
-			assert.equal(
-				await oldRuntime.xAdd(old.stream, pos, { job, payload }),
-				pos,
-			);
+			assert.equal(await oldRuntime.xAdd(old.stream, pos, { payload }), pos);
 		}
 		const first = await oldRuntime.xReadGroup(
 			old.group,
@@ -338,7 +335,7 @@ async function run() {
 		effects.commit(
 			old.scope,
 			"1-0",
-			first[0].messages[0].message.job,
+			firstNative[0][1].job,
 			firstNative[0][1].body,
 		);
 		assert.equal(await oldRuntime.xAck(old.stream, old.group, "1-0"), 1);
@@ -494,7 +491,6 @@ async function run() {
 		effects.issue(next.scope, "2-0", "successor", intended);
 		assert.equal(
 			await partial.xAdd(next.stream, "2-0", {
-				job: "successor",
 				payload: intended,
 			}),
 			"2-0",
