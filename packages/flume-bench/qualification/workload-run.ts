@@ -1,0 +1,493 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm, statfs } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import {
+	Flume,
+	JsonCodec,
+	LoggingProbe,
+	PublishOutcomeError,
+	SystemClock,
+} from "@joaofnds/flume";
+import {
+	natsAdmin,
+	natsRuntime,
+	redisAdminUrl,
+	redisUrl,
+} from "../benchmark/bench-endpoints";
+import {
+	declarationFor,
+	openBroker,
+	provisionNats,
+	provisionRedis,
+} from "../benchmark/bench-topology";
+import { environment, resources } from "./workload-environment";
+import { bounded, WorkloadFleet } from "./workload-fleet";
+import { Inputs, type Kind, payload, workloads } from "./workload-inputs";
+import { offerPacing, WorkloadLedger } from "./workload-ledger";
+import { openOracle } from "./workload-oracle";
+
+type Case = "steady" | "burst" | "backlog" | "smoke";
+const seed = Number(process.env.FLUME_WORKLOAD_SEED ?? 370067);
+assert.ok(Number.isSafeInteger(seed) && seed >= 0 && seed <= 0xffffffff);
+const profile = process.env.FLUME_WORKLOAD_PROFILE ?? "single-node-test";
+assert.ok(profile === "single-node-test" || profile === "replicated");
+const replicated = profile === "replicated";
+const interrupted = new AbortController();
+process.once("SIGTERM", () =>
+	interrupted.abort(new Error("qualification interrupted")),
+);
+process.once("SIGINT", () =>
+	interrupted.abort(new Error("qualification interrupted")),
+);
+async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
+	assert.ok(
+		scenario === "smoke" || replicated,
+		"reference measurements require replicated fixture",
+	);
+	const config = workloads[kind];
+	const maxDrainMs = scenario === "backlog" ? config.backlogMs * 2 : 300000;
+	const inputs = new Inputs(kind, seed);
+	await using cleanup = new AsyncDisposableStack();
+	const dir = await mkdtemp(join(tmpdir(), "flume-workload-"));
+	cleanup.defer(() => rm(dir, { recursive: true, force: true }));
+	const fs = await statfs(dir);
+	assert.ok(
+		fs.bavail * fs.bsize > 4 * 1024 ** 3,
+		"need 4GiB free for capped workload",
+	);
+	const declaration = declarationFor([
+		{
+			name: kind,
+			subscriptions: config.effects.map((name) => ({
+				name,
+				startFrom: "beginning",
+				...(kind === "events" && {
+					execution: { workload: "service-event" as const },
+				}),
+			})),
+		},
+	]);
+	const fixture =
+		backend === "redis"
+			? await provisionRedis(declaration, redisUrl, redisAdminUrl)
+			: await provisionNats(
+					declaration,
+					natsRuntime,
+					natsAdmin,
+					768 * 1024 ** 2,
+					256 * 1024 ** 2,
+				);
+	cleanup.defer(() => fixture.close());
+	const oracle = await openOracle(fixture.deployment, replicated);
+	cleanup.defer(() => oracle.close());
+	const producer = openBroker(fixture.deployment, 4);
+	cleanup.defer(() => producer.close());
+	await producer.connect();
+	const app = new Flume({
+		namespace: "ingress",
+		broker: producer,
+		clock: new SystemClock(),
+		codec: new JsonCodec(),
+		probe: new LoggingProbe({ info() {}, warn() {}, error() {} }),
+	});
+	const ledger = new WorkloadLedger(config.effects),
+		fleet = new WorkloadFleet(ledger, dir, kind);
+	cleanup.defer(() => fleet.close());
+	if (scenario !== "backlog") await fleet.start(fixture.deployment, seed);
+	const phases =
+		scenario === "steady"
+			? ([
+					["warmup", 15000, config.rate],
+					...Array.from(
+						{ length: 3 },
+						(_, i) => [`steady-${i + 1}`, 60000, config.rate] as const,
+					),
+				] as const)
+			: scenario === "backlog"
+				? ([["workers-unavailable", config.backlogMs, config.rate]] as const)
+				: scenario === "burst"
+					? ([["burst", config.burstMs, config.burstRate]] as const)
+					: ([["smoke", 2000, config.rate]] as const);
+	const reference = environment();
+	const initial = await oracle.sample();
+	assert.ok(
+		initial.records === 0 && initial.parked === 0 && initial.replay === 0,
+	);
+	console.log(
+		JSON.stringify({
+			type: "start",
+			backend,
+			kind,
+			scenario,
+			profile,
+			seed,
+			declaration: fixture.deployment.declaration,
+			artifact: reference,
+			broker: oracle.profile,
+			workload: config,
+			initialNative: {
+				records: initial.records,
+				parked: initial.parked,
+				replay: initial.replay,
+				resources: initial.resources,
+			},
+			initialResources: await resources(fleet.pids, backend, replicated),
+			limits: producer.publishWindow.limits,
+			workerLimits: {
+				replicas: 4,
+				slotsPerReplica: 4,
+				waitersPerReplica: 1,
+				maxBytesPerSlot: backend === "redis" ? 65536 : 65536 + 512,
+			},
+			pacingPolicy: { producerWindowFraction: 1 / 8, maxEarlyIntervals: 1 },
+			phases,
+			cap: {
+				maxOffers: 90000,
+				observationPage: 128,
+				nativeReadConcurrency: 8,
+				processes: 5,
+				maxDrainMs,
+			},
+		}),
+	);
+	let phaseError: unknown,
+		polling: Promise<void> | undefined,
+		nextPoll = 0;
+	let pressureDisabled = false;
+	const observe = (s: Awaited<ReturnType<typeof oracle.sample>>) => {
+		ledger.observe(s, performance.now());
+		if (!pressureDisabled && s.resources.maxObservedMemoryRatio >= 0.75) {
+			pressureDisabled = true;
+			console.log(
+				JSON.stringify({
+					type: "pressure",
+					backend,
+					kind,
+					scenario,
+					disabledIngress: true,
+					threshold: 0.75,
+					resources: s.resources,
+				}),
+			);
+		}
+	};
+	observe(initial);
+	const sample = () =>
+		bounded(oracle.sample(), 10000, "native oracle deadline").then(observe);
+	let resourcePoll: Promise<void> | undefined,
+		nextResource = 0;
+	const measureResources = async () => {
+		const result = await resources(fleet.pids, backend, replicated);
+		ledger.peak("sampledTcpConnections", result.harnessAndWorkerTcp);
+		for (const [node, usage] of Object.entries(result.nodes)) {
+			ledger.peak(`${node}DiskBytes`, usage.diskBytes);
+			ledger.peak(`${node}RssBytes`, usage.rssBytes);
+		}
+		return result;
+	};
+	const pollResources = () => {
+		if (!resourcePoll && performance.now() >= nextResource) {
+			nextResource = performance.now() + 15000;
+			resourcePoll = measureResources()
+				.then(
+					() => {},
+					(cause) => {
+						phaseError = cause;
+					},
+				)
+				.finally(() => {
+					resourcePoll = undefined;
+				});
+		}
+	};
+	const poll = () => {
+		pollResources();
+		if (!polling && performance.now() >= nextPoll) {
+			nextPoll = performance.now() + 100;
+			polling = sample()
+				.catch((cause) => {
+					phaseError = cause;
+				})
+				.finally(() => {
+					polling = undefined;
+				});
+		}
+	};
+	const healthy = () => {
+		interrupted.signal.throwIfAborted();
+		if (phaseError) throw phaseError;
+		if (fleet.error) throw fleet.error;
+	};
+	const pending = new Set<Promise<void>>();
+	const windows = [];
+	try {
+		for (const [phase, duration, rate] of phases) {
+			await sample();
+			assert.ok(
+				ledger.drained() && ledger.parked === 0 && ledger.replayed === 0,
+			);
+			const start = performance.now(),
+				end = start + duration;
+			const count = (rate * duration) / 1000;
+			const firstOffer = ledger.offers.length;
+			assert.ok(ledger.offers.length + count <= 90000);
+			for (let i = 0; i < count; i++) {
+				const due = start + (i * 1000) / rate;
+				const wait = due - performance.now();
+				if (wait > 0) await delay(wait);
+				healthy();
+				if (pressureDisabled) break;
+				poll();
+				const issued = performance.now(),
+					id = ledger.offer(issued),
+					{ bytes } = inputs.at(id);
+				ledger.peak("offerLagMs", Math.max(0, issued - due));
+				const call = app
+					.emitEncoded(kind, payload(id, bytes), { id: String(id) })
+					.then(
+						() => ledger.outcome(id, performance.now(), "confirmed"),
+						(cause) => {
+							if (!(cause instanceof PublishOutcomeError)) throw cause;
+							ledger.outcome(id, performance.now(), cause.outcome);
+						},
+					)
+					.catch((cause) => {
+						phaseError = cause;
+					});
+				pending.add(call);
+				void call.finally(() => pending.delete(call));
+				const credit = producer.publishWindow.snapshot();
+				ledger.peak("producerCredits", credit.count);
+				ledger.peak("producerCreditBytes", credit.bytes);
+				ledger.peak("producerOutstanding", pending.size);
+				if (i % 50 === 0)
+					ledger.peak("parentHeapBytes", process.memoryUsage().heapUsed);
+			}
+			await delay(Math.max(0, end - performance.now()));
+			await bounded(Promise.all(pending), 12000, "publish cohort timeout");
+			await polling;
+			healthy();
+			const pacing = offerPacing(
+				ledger.offers.slice(firstOffer).map((o) => o.start),
+				start,
+				rate,
+				count,
+				producer.publishWindow.limits.maxCount,
+			);
+			if (pressureDisabled && pacing.omitted) {
+				console.log(
+					JSON.stringify({
+						type: "ingress-capacity",
+						backend,
+						kind,
+						scenario,
+						phase,
+						pacing,
+						threshold: 0.75,
+					}),
+				);
+				throw new Error(
+					"broker memory pressure stopped the reference offer cohort",
+				);
+			}
+			if (!pacing.valid) {
+				console.log(
+					JSON.stringify({
+						type: "invalid-load-injection",
+						backend,
+						kind,
+						scenario,
+						phase,
+						pacing,
+					}),
+				);
+				throw new Error(
+					"invalid offered workload: ingress pacing exceeded the prospective tolerance",
+				);
+			}
+			const atCut = await oracle.sample();
+			observe(atCut);
+			let availability: number | undefined;
+			if (scenario === "backlog") {
+				assert.equal(
+					[...ledger.effects.values()].reduce((n, e) => n + e.commits.size, 0),
+					0,
+				);
+				const historyDeadline = performance.now() + 30000;
+				while (ledger.native.length < atCut.records) {
+					assert.ok(
+						performance.now() < historyDeadline,
+						"unread ingress-cut history",
+					);
+					healthy();
+					await sample();
+				}
+				availability = performance.now();
+				console.log(
+					JSON.stringify({
+						type: "workers-unavailable",
+						backend,
+						kind,
+						workersUnavailableMs: availability - start,
+						atIngressCut: atCut.records,
+						retainedLiveFrameBytes: ledger.native.reduce(
+							(n, r) => n + r.frameBytes,
+							0,
+						),
+						confirmed: ledger.offers.filter(
+							(offer) => offer.outcome === "confirmed",
+						).length,
+						nativeStorageAtCut: atCut.resources,
+						offers: ledger.offers.length,
+					}),
+				);
+				await fleet.start(fixture.deployment, seed);
+			}
+			const deadline = performance.now() + maxDrainMs;
+			for (;;) {
+				healthy();
+				pollResources();
+				await sample();
+				if (ledger.drained()) break;
+				if (performance.now() >= deadline) {
+					console.log(
+						JSON.stringify({
+							type: "unresolved",
+							backend,
+							kind,
+							phase,
+							records: ledger.records,
+							observed: ledger.native.length,
+							durableReceiptCounts: fleet.durableReceiptCounts(),
+							cumulativeClientSettlements: ledger.clientEvidence(),
+						}),
+					);
+					throw new Error("unreconciled workload at drain deadline");
+				}
+				await delay(50);
+			}
+			const drained = performance.now();
+			assert.equal(ledger.parked, 0);
+			assert.equal(ledger.replayed, 0);
+			for (const scope of config.effects)
+				ledger.reconcile(scope, fleet.dbPath(scope));
+			const sampleResult = ledger.window(start, end, firstOffer);
+			const firstConfirmedByScopeMs =
+				availability === undefined ? {} : ledger.firstRecoveryMs(availability);
+			await resourcePoll;
+			healthy();
+			const resourceObservation = await measureResources();
+			console.log(
+				JSON.stringify({
+					type: "sample",
+					backend,
+					kind,
+					scenario,
+					phase,
+					...sampleResult,
+					pacing,
+					plannedOffers: count,
+					afterIngressDrainMs: Math.max(0, drained - end),
+					pressureDisabled,
+					actualOfferedInWindow: sampleResult.counts.offered,
+					physicalRecordsAtCut: atCut.records,
+					cumulativeNative: ledger.records,
+					distinctEffects: [...ledger.effects].map(([scope, e]) => [
+						scope,
+						e.commits.size,
+					]),
+					cumulativeRedeliveries: ledger.redelivered,
+					cumulativeClientSettlements: ledger.clientEvidence(),
+					parking: ledger.parked,
+					replay: ledger.replayed,
+					cumulativePeaks: ledger.peaks,
+					resourcesAfterDrain: resourceObservation,
+					clockCalibrationErrorMs: fleet.clockErrorMs,
+					...(availability !== undefined && {
+						recovery: {
+							ingressDuringDrain: 0,
+							workersUnavailableMs: availability - start,
+							nativeRecordsAtCut: atCut.records,
+							retainedFrameBytes: ledger.native.reduce(
+								(n, r) => n + r.frameBytes,
+								0,
+							),
+							firstConfirmedByScopeMs,
+							fullyDrainedMs: drained - availability,
+						},
+					}),
+				}),
+			);
+			if (scenario !== "smoke") {
+				assert.equal(
+					sampleResult.counts.offered,
+					count,
+					"offered cohort missed its reference window",
+				);
+				assert.ok(
+					sampleResult.counts.confirmed > 0,
+					"reference workload made no confirmed progress",
+				);
+				assert.equal(sampleResult.counts.unfinishedPublish, 0);
+				assert.equal(sampleResult.unfinishedEffect, 0);
+				assert.equal(sampleResult.unfinishedSettlement, 0);
+			}
+			if (availability !== undefined) {
+				assert.equal(
+					atCut.records,
+					count,
+					"broker did not retain the full reference backlog",
+				);
+				assert.equal(
+					sampleResult.counts.confirmed,
+					count,
+					"producer did not confirm the full reference backlog",
+				);
+				for (const scope of config.effects) {
+					const ms = firstConfirmedByScopeMs[scope];
+					assert.ok(
+						typeof ms === "number" && ms <= 60000,
+						`first confirmed settlement for ${scope} exceeded 60 seconds`,
+					);
+				}
+			}
+			if (phase !== "warmup") windows.push(sampleResult);
+		}
+		console.log(
+			JSON.stringify({
+				type: "spread",
+				backend,
+				kind,
+				scenario,
+				settledPerSecond: {
+					min: Math.min(...windows.map((w) => w.settledPerSecond)),
+					max: Math.max(...windows.map((w) => w.settledPerSecond)),
+				},
+			}),
+		);
+	} finally {
+		await polling;
+		await resourcePoll;
+		await Promise.allSettled(pending);
+	}
+}
+async function main() {
+	const scenario = process.env.FLUME_WORKLOAD_CASE,
+		backend = process.env.FLUME_WORKLOAD_BACKEND,
+		kind = process.env.FLUME_WORKLOAD_KIND;
+	assert.ok(
+		scenario === "smoke" ||
+			scenario === "steady" ||
+			scenario === "burst" ||
+			scenario === "backlog",
+	);
+	assert.ok(backend === "redis" || backend === "nats");
+	assert.ok(kind === "jobs" || kind === "events");
+	await run(backend, kind, scenario);
+}
+void main().catch((cause) => {
+	console.error(cause);
+	process.exitCode = 1;
+});

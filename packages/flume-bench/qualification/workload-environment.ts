@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { arch, cpus, hostname, platform, release } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
+import { promisify } from "node:util";
+
+const exec = promisify(execFile);
+export function rootOf(name: string, from?: string) {
+	let current = dirname(
+		require.resolve(name, from ? { paths: [from] } : undefined),
+	);
+	while (
+		!existsSync(join(current, "package.json")) ||
+		JSON.parse(readFileSync(join(current, "package.json"), "utf8")).name !==
+			name
+	) {
+		const parent = dirname(current);
+		assert.notEqual(current, parent, "package metadata missing");
+		current = parent;
+	}
+	return current;
+}
+function hashFiles(base: string, files: string[]) {
+	const hash = createHash("sha256");
+	for (const file of files.sort()) {
+		const bytes = readFileSync(file);
+		hash
+			.update(JSON.stringify([relative(base, file), bytes.length]))
+			.update(bytes);
+	}
+	return hash.digest("hex");
+}
+export const libraries = [
+	"@joaofnds/flume",
+	"@joaofnds/flume-redis",
+	"@joaofnds/flume-nats",
+	"@joaofnds/throughput",
+];
+export const peers = [
+	"redis",
+	"@nats-io/nats-core",
+	"@nats-io/jetstream",
+	"@nats-io/transport-node",
+];
+export function artifactHash(root: string) {
+	const files = readdirSync(join(root, "dist"), {
+		recursive: true,
+		withFileTypes: true,
+	}).filter((entry) => entry.isFile());
+	assert.ok(files.length);
+	return hashFiles(root, [
+		join(root, "package.json"),
+		...files.map((e) => join(e.parentPath, e.name)),
+	]);
+}
+function harnessHash() {
+	const entry = process.argv[1];
+	const dir = dirname(entry);
+	if (basename(dir) === "qualification") {
+		const root = dirname(dir);
+		const files = ["qualification", "benchmark", "examples"].flatMap(
+			(folder) => {
+				const path = join(root, folder);
+				return readdirSync(path)
+					.filter((name) => /\.(js|ts|conf|yaml)$/.test(name))
+					.map((name) => join(path, name));
+			},
+		);
+		return hashFiles(root, [
+			...files,
+			join(root, "compose.yaml"),
+			join(root, "node_modules/@joaofnds/flume-test-support/index.js"),
+		]);
+	}
+	// The standalone workload driver and worker bundle their local imports.
+	const source = process.cwd();
+	const fixture = process.env.COMPOSE_FILE;
+	assert.ok(fixture, "local Compose profile missing");
+	return createHash("sha256")
+		.update(hashFiles(dir, [entry, join(dir, "workload-replica.js")]))
+		.update(
+			hashFiles(source, [
+				join(source, fixture),
+				join(source, "benchmark/run-bench.ts"),
+			]),
+		)
+		.digest("hex");
+}
+export function environment() {
+	const names = [...libraries, ...peers, "@redis/client"];
+	return {
+		host: hostname(),
+		platform: platform(),
+		osRelease: release(),
+		arch: arch(),
+		cpu: cpus()[0]?.model,
+		runtime: process.versions,
+		packages: Object.fromEntries(
+			names.map((name) => {
+				const root = rootOf(
+						name,
+						name === "@redis/client" ? rootOf("redis") : undefined,
+					),
+					manifest = join(root, "package.json");
+				const version = JSON.parse(readFileSync(manifest, "utf8")).version;
+				if (!name.startsWith("@joaofnds/")) return [name, { version }];
+				return [name, { version, builtTreeSha256: artifactHash(root) }];
+			}),
+		),
+		harnessSha256: harnessHash(),
+	};
+}
+export async function resources(
+	pids: number[],
+	backend: "redis" | "nats",
+	replicated: boolean,
+) {
+	const services =
+		backend === "redis"
+			? replicated
+				? ["primary", "replica"]
+				: ["redis"]
+			: replicated
+				? ["nats-a", "nats-b", "nats-c"]
+				: ["nats"];
+	const { stdout: sockets } = await exec(
+		"lsof",
+		[
+			"-nP",
+			"-a",
+			"-p",
+			[process.pid, ...pids].join(","),
+			"-iTCP",
+			"-sTCP:ESTABLISHED",
+			"-Ff",
+		],
+		{ timeout: 5000 },
+	);
+	const nodes = await Promise.all(
+		services.map(async (service) => {
+			const { stdout } = await exec(
+				"docker",
+				[
+					"compose",
+					"exec",
+					"-T",
+					service,
+					"sh",
+					"-c",
+					"du -sk /data && cat /proc/1/status",
+				],
+				{ timeout: 5000 },
+			);
+			const disk = Number(stdout.match(/^(\d+)\s+\/data/m)?.[1]),
+				rss = Number(stdout.match(/^VmRSS:\s+(\d+) kB/m)?.[1]);
+			assert.ok(Number.isFinite(disk) && Number.isFinite(rss));
+			return [
+				service,
+				{ diskBytes: disk * 1024, rssBytes: rss * 1024 },
+			] as const;
+		}),
+	);
+	return {
+		harnessAndWorkerTcp: sockets.split("\n").filter((l) => l.startsWith("f"))
+			.length,
+		nodes: Object.fromEntries(nodes),
+	};
+}
