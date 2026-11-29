@@ -10,9 +10,12 @@ import { RedisStreamsBroker } from "../src/index";
 import { parkingFenceKey } from "../src/redis-parking-keys";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 
-it.each([2, 3])(
-	"recovers a recent own delivery and preserves a peer's grant with %i parking slots",
-	async (maxPending) => {
+it.each([
+	{ maxPending: 2, lostReply: "TIME" },
+	{ maxPending: 3, lostReply: "XREADGROUP" },
+])(
+	"recovers a recent own delivery and preserves a peer's grant with $maxPending parking slots after a lost $lostReply reply",
+	async ({ maxPending, lostReply }) => {
 		using proxy = await FaultProxy.start(REDIS_URL);
 		const reclaim = { interval: 250, minIdleTime: 30000, staggerMs: 0 };
 		await using h = await BrokerHarness.start({
@@ -66,7 +69,7 @@ it.each([2, 3])(
 			async (message) => {
 				if (message.deliveryCount === 1) {
 					if ((await message.disposition?.begin()) !== "invoke") return;
-					void proxy.dropRepliesAfter(maxPending === 2 ? "TIME" : "XREADGROUP");
+					void proxy.dropRepliesAfter(lostReply);
 					first.resolve(message);
 					return;
 				}

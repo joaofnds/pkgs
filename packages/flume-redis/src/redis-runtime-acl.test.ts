@@ -33,7 +33,10 @@ const state = addresses.parkingState(billing.parking);
 const sink = addresses.stream(billing.parking);
 const selectors = addresses.parkingSelectors([billing]);
 
-function inspect(parkingSelectors: string[], writable: string[]) {
+function inspect(
+	parkingSelectors: readonly string[],
+	writable: readonly string[],
+) {
 	const selectors = [
 		...parkingSelectors,
 		`(+xadd ${writable.map((k) => `~${k}`).join(" ")})`,
@@ -78,31 +81,58 @@ test("generates parking selectors for exactly the registered member and its fini
 	]);
 });
 
-test("pressure preserves the worker's exact selectors with live admission open or paused", async () => {
-	for (const writable of [[addresses.stream(topic), sink], [sink]]) {
+test.each([
+	{ admission: "open", writable: [addresses.stream(topic), sink] },
+	{ admission: "paused", writable: [sink] },
+])(
+	"pressure preserves the worker's exact selectors with live admission $admission",
+	async ({ writable }) => {
 		const result = await inspect(selectors, writable);
+
 		expect(result.preserved).toEqual(selectors);
 		expect(result.writes).toEqual(new Set(writable));
-	}
+	},
+);
+
+test.each([
+	{
+		grant: "an unregistered record slot",
+		selector: selectors[0].replace(":record:1", ":record:2"),
+	},
+	{
+		grant: "a wildcard stripe",
+		selector: selectors[1].replace(":stripe:1", ":stripe:*"),
+	},
+	{
+		grant: "an unregistered fence slot",
+		selector: selectors[1].replace(":slot:1", ":slot:2"),
+	},
+	{
+		grant: "a fence key in the hash family",
+		selector: selectors[0].replace(":record:1", ":slot:1"),
+	},
+	{
+		grant: "a record key in the string family",
+		selector: selectors[1].replace(":stripe:1", ":record:1"),
+	},
+	{
+		grant: "an operator proof key",
+		selector: selectors[1].replace(":slot:recovery", ":proof:0"),
+	},
+	{
+		grant: "a string command in the hash family",
+		selector: selectors[0].replace("+hget", "+del"),
+	},
+])("refuses a parking selector granting $grant", async ({ selector }) => {
+	await expect(inspect([selector], [sink])).rejects.toMatchObject({
+		reason: "refused",
+	});
 });
 
-test("refuses parking selectors outside the registered key and command family", async () => {
-	for (const selector of [
-		selectors[0].replace(":record:1", ":record:2"),
-		selectors[1].replace(":stripe:1", ":stripe:*"),
-		selectors[1].replace(":slot:1", ":slot:2"),
-		selectors[0].replace(":record:1", ":slot:1"),
-		selectors[1].replace(":stripe:1", ":record:1"),
-		selectors[1].replace(":slot:recovery", ":proof:0"),
-		selectors[0].replace("+hget", "+del"),
-	])
-		await expect(inspect([selector], [sink])).rejects.toMatchObject({
-			reason: "refused",
-		});
+test("refuses parking selectors for a member the worker does not serve", async () => {
+	const foreign = addresses.parkingSelectors([audit]);
+
 	await expect(
-		inspect(addresses.parkingSelectors([audit]), [
-			sink,
-			addresses.stream(audit.parking),
-		]),
+		inspect(foreign, [sink, addresses.stream(audit.parking)]),
 	).rejects.toMatchObject({ reason: "refused" });
 });

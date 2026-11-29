@@ -397,7 +397,10 @@ it("continues consuming when a confirmed source is retired during the sweeper's 
 	await app.start();
 	try {
 		await app.emit(member.topic.name, "accepted");
-		await waitForResult(entered.promise, "ordinary handler holding slot zero");
+		await waitForResult(
+			entered.promise,
+			"ordinary handler holding its parking slot",
+		);
 		const slot = Number((await h.maint.hGet(key, "s:1")) === null ? 1 : 2);
 		const fullOp = `live:${id}`,
 			field = `s:${slot}`;

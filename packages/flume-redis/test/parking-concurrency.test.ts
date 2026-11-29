@@ -10,6 +10,7 @@ import { FakeProbe } from "@joaofnds/flume/testing";
 import { waitFor, waitForResult } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { RedisStreamsBroker } from "../src";
+import { parkingFenceKey } from "../src/redis-parking-keys";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 import {
@@ -179,7 +180,7 @@ it("keeps a transferred source pending when its fence expires in flight and sett
 	const held = f.proxy.stallOn("$4\r\nXACK\r\n");
 	f.release.resolve();
 	await waitForResult(held, "native XACK");
-	const fence = `${f.state}:slot:${f.slot}`;
+	const fence = parkingFenceKey(f.state, f.slot);
 	await f.h.maint.pExpire(fence, 20);
 	await waitFor(async () => (await f.h.maint.exists(fence)) === 0);
 	await f.h.maint.xClaim(f.stream, f.group, "successor", 0, f.first);
@@ -224,7 +225,7 @@ it("refuses the acknowledgement and preserves its slot when the slot is reassign
 		.multi()
 		.hSet(f.firstKey, "op", successor)
 		.hSet(f.state, field, successor)
-		.set(`${f.state}:slot:${f.slot}`, "successor-token")
+		.set(parkingFenceKey(f.state, f.slot), "successor-token")
 		.exec();
 	f.proxy.resume();
 	await waitFor(
