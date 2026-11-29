@@ -284,18 +284,18 @@ export async function retirementCommands(
 	directory: ParkingDirectory,
 	op: string,
 	row: ParkingRow,
-	observed?: { slot: number | undefined; occupant: string | null },
+	observed?: {
+		slot: number | undefined;
+		occupant: string | null;
+		record: ParkingRecord;
+	},
 ): Promise<string[][]> {
 	const { state: key, limit } = directory;
 	if (row.slot >= limit || (observed && observed.slot !== row.slot))
 		return refuseParkingSlot(client);
-	const [occupant, record] = await Promise.all([
-		observed
-			? observed.occupant
-			: client.sendCommand(["HGET", key, `s:${row.slot}`]),
-		getParkingRow(client, directory, op, row.slot),
-	]);
-	if (!record || occupant === null || String(occupant) !== op)
+	const { occupant, record } =
+		observed ?? (await observeParkingSlot(client, directory, op, row.slot));
+	if (!record || occupant === null || occupant !== op)
 		return refuseParkingSlot(client);
 	const clear = ["HDEL", key, `s:${row.slot}`];
 	if (row.position) {
@@ -307,6 +307,18 @@ export async function retirementCommands(
 		["HDEL", parkingRecordKey(key, row.slot), "op", "m", "v", "b", "c", "o"],
 		["SET", parkingStripeKey(directory, op), randomUUID()],
 	];
+}
+async function observeParkingSlot(
+	client: RedisTopologyClient,
+	directory: ParkingDirectory,
+	op: string,
+	slot: number,
+) {
+	const [occupant, record] = await Promise.all([
+		client.sendCommand(["HGET", directory.state, `s:${slot}`]),
+		getParkingRow(client, directory, op, slot),
+	]);
+	return { occupant: occupant === null ? null : String(occupant), record };
 }
 export async function execNative(
 	client: WriteClient,

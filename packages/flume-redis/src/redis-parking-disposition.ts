@@ -542,7 +542,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 									this.directory,
 									this.op,
 									record.row,
-									{ slot: this.sourceSlot, occupant },
+									{ slot: this.sourceSlot, occupant, record },
 								)
 							: [];
 					this.execution.assertCanSettle();
@@ -589,6 +589,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 							await retirementCommands(c, this.directory, this.op, record.row, {
 								slot: this.sourceSlot,
 								occupant,
+								record,
 							}),
 						);
 					},
