@@ -94,12 +94,17 @@ export function natsConnectionFailure(cause: unknown): ConsumerFailureReason {
 	return classify(error, transient ? "exhausted" : "failed");
 }
 
+export function capacityRefusal(cause: unknown): boolean {
+	const error = underlyingCause(cause);
+	return error instanceof PublishAdmissionError && error.reason === "capacity";
+}
+
 export function retryableInspection(cause: unknown): boolean {
 	const error = underlyingCause(cause);
 	return (
 		isJetStreamTemporarilyUnavailable(error) ||
 		error instanceof BrokerNotConnectedError ||
-		(error instanceof PublishAdmissionError && error.reason === "capacity") ||
+		capacityRefusal(error) ||
 		natsConnectionFailure(error) === "exhausted"
 	);
 }
