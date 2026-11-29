@@ -19,7 +19,11 @@ import {
 	NatsTopologyOperator,
 	natsBroadcastGrantOperator,
 } from "@joaofnds/flume-nats/operator";
-import { jetstream, jetstreamManager } from "@nats-io/jetstream";
+import {
+	type JetStreamManager,
+	jetstream,
+	jetstreamManager,
+} from "@nats-io/jetstream";
 import { LocalJetStreamGeneration } from "./jetstream-generation-domain";
 import { eventually } from "./local-broker-lab";
 
@@ -68,6 +72,20 @@ export async function broadcastSuccession(
 	const control = addressFor(member.parking, manifest.generation, "control");
 	const replay = natsReplayAddress(member, manifest.generation);
 	const witness = natsMemberWitnessAddress(manifest.generation, member);
+	async function inspectDurables(manager: JetStreamManager) {
+		// Live and replay elect their leaders independently after a credential fence restarts the servers.
+		const consumers = await Promise.all([
+			topology.inspectConsumer(manager, member),
+			topology.inspectConsumer(manager, member, "replay"),
+		]);
+		for (const { cluster } of consumers) {
+			assert.ok(cluster?.leader);
+			assert.equal(
+				cluster.replicas?.filter((r) => r.current && !r.offline).length,
+				2,
+			);
+		}
+	}
 	let retireEnabled = true;
 	const credentials: BroadcastCredentialFence<NatsBroadcastGrant> = {
 		inventory: () => domain.memberInventory(),
@@ -98,7 +116,7 @@ export async function broadcastSuccession(
 		try {
 			const manager = await eventually(async () => {
 				const jsm = await jetstreamManager(admin);
-				await topology.inspectConsumer(jsm, member);
+				await inspectDurables(jsm);
 				await jsm.streams.info(witness.stream.name);
 				return jsm;
 			});
@@ -166,12 +184,7 @@ export async function broadcastSuccession(
 						2,
 					);
 				}
-				const descriptor = await topology.inspectConsumer(manager, member);
-				assert.equal(
-					descriptor.cluster?.replicas?.filter((replica) => replica.current)
-						.length,
-					2,
-				);
+				await inspectDurables(manager);
 			});
 			await assert.rejects(
 				jetstream(raw).publish(witness.subject, "denied"),
