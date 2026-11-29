@@ -530,7 +530,7 @@ export class NatsParkingDecisions {
 		for (const route of ["live", "replay"] as const) {
 			if (
 				!snap.row.entries.some(
-					(e) => e.confirmed && e.key.startsWith(route + "/"),
+					(e) => e.confirmed && e.key.startsWith(`${route}/`),
 				)
 			)
 				continue;
@@ -542,7 +542,7 @@ export class NatsParkingDecisions {
 			snap.row.entries = snap.row.entries.filter(
 				(e) =>
 					!e.confirmed ||
-					!e.key.startsWith(route + "/") ||
+					!e.key.startsWith(`${route}/`) ||
 					Number(e.key.split("/")[1]) > native.ack_floor.stream_seq,
 			);
 		}
