@@ -6,7 +6,11 @@ import type { ReadClient, WriteClient } from "./clients";
 import type { RedisAdminClient } from "./redis-admin-session";
 import { RedisCommandLane } from "./redis-command-lane";
 import { RedisCommandRefused } from "./redis-command-refused";
-import { parkingRecordKey, parkingStripeKey } from "./redis-parking-keys";
+import {
+	type ParkingDirectory,
+	parkingRecordKey,
+	parkingStripeKey,
+} from "./redis-parking-keys";
 import { RedisParkingRowError } from "./redis-parking-row-error";
 import {
 	drift,
@@ -61,20 +65,18 @@ export interface ParkingRecord {
 }
 export async function getParkingRow(
 	client: RedisTopologyClient,
-	key: string,
+	records: Pick<ParkingDirectory, "state" | "revision">,
 	op: string,
 	slot: number,
-	revision: string,
 ): Promise<ParkingRecord | undefined> {
-	const saved = await readParkingSlot(client, key, slot, revision);
+	const saved = await readParkingSlot(client, records, slot);
 	return saved?.op === op ? saved.record : undefined;
 }
 
 export async function readParkingSlot(
 	client: RedisTopologyClient,
-	state: string,
+	{ state, revision }: Pick<ParkingDirectory, "state" | "revision">,
 	slot: number,
-	revision: string,
 ) {
 	let raw: unknown;
 	try {
@@ -183,9 +185,7 @@ function parseParkingRow(raw: unknown): ParkingRecord | undefined {
 }
 export async function parkingSlots(
 	client: RedisTopologyClient,
-	key: string,
-	revision: string,
-	limit: number,
+	{ state: key, revision, limit }: ParkingDirectory,
 ) {
 	const raw = await client.sendCommand([
 		"HMGET",
@@ -245,16 +245,16 @@ export async function getBinary(
 }
 export async function parkingRecordMissing(
 	client: ReadClient,
-	key: string,
+	records: Pick<ParkingDirectory, "state" | "revision">,
 	op: string,
 	slot: number,
-	revision: string,
 ): Promise<boolean> {
+	const key = records.state;
 	await client.watch([key, parkingRecordKey(key, slot)]);
 	try {
 		const [occupant, record] = await Promise.all([
 			client.hGet(key, `s:${slot}`),
-			getParkingRow(client, key, op, slot, revision),
+			getParkingRow(client, records, op, slot),
 		]);
 		if (record || occupant === null || String(occupant) !== op) return false;
 
@@ -281,32 +281,31 @@ export async function refuseParkingSlot(
 }
 export async function retirementCommands(
 	client: Pick<RedisAdminClient, "sendCommand" | "multi">,
-	key: string,
-	revision: string,
-	limit: number,
+	directory: ParkingDirectory,
 	op: string,
 	row: ParkingRow,
 	observed?: { slot: number | undefined; occupant: string | null },
 ): Promise<string[][]> {
+	const { state: key, limit } = directory;
 	if (row.slot >= limit || (observed && observed.slot !== row.slot))
 		return refuseParkingSlot(client);
 	const [occupant, record] = await Promise.all([
 		observed
 			? observed.occupant
 			: client.sendCommand(["HGET", key, `s:${row.slot}`]),
-		getParkingRow(client, key, op, row.slot, revision),
+		getParkingRow(client, directory, op, row.slot),
 	]);
 	if (!record || occupant === null || String(occupant) !== op)
 		return refuseParkingSlot(client);
 	const clear = ["HDEL", key, `s:${row.slot}`];
 	if (row.position) {
-		const incident = await getIncident(client, key, revision, limit, op);
+		const incident = await getIncident(client, directory, op);
 		if (incident?.status === "resolved") clear.push("incident-open");
 	}
 	return [
 		clear,
 		["HDEL", parkingRecordKey(key, row.slot), "op", "m", "v", "b", "c", "o"],
-		["SET", parkingStripeKey(key, op, limit), randomUUID()],
+		["SET", parkingStripeKey(directory, op), randomUUID()],
 	];
 }
 export async function execNative(
@@ -403,12 +402,11 @@ export async function watchedTransaction<Read, T>(
 
 export async function getIncident(
 	client: RedisTopologyClient,
-	key: string,
-	revision: string,
-	limit: number,
+	directory: ParkingDirectory,
 	retiring?: string,
 ): Promise<RedisParkingIncident | undefined> {
-	const slots = await parkingSlots(client, key, revision, limit);
+	const key = directory.state;
+	const slots = await parkingSlots(client, directory);
 	const reply = await client.sendCommand([
 		"HMGET",
 		key,
@@ -429,7 +427,7 @@ export async function getIncident(
 		if (!op || op === retiring) continue;
 		let record: ParkingRecord | undefined;
 		try {
-			record = await getParkingRow(client, key, op, slot, revision);
+			record = await getParkingRow(client, directory, op, slot);
 		} catch (e) {
 			if (!(e instanceof RedisParkingRowError)) throw e;
 		}
@@ -512,7 +510,12 @@ export async function reconcileParkingReceipt(
 	const slotKey = parkingRecordKey(key, row.slot);
 	await client.watch([key, slotKey, sink]);
 	try {
-		const current = await getParkingRow(client, key, op, row.slot, revision);
+		const current = await getParkingRow(
+			client,
+			{ state: key, revision },
+			op,
+			row.slot,
+		);
 		if (
 			!current ||
 			current.row.token !== row.token ||

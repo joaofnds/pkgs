@@ -40,14 +40,15 @@ export async function claimParkingSource(
 		operation,
 	} = source;
 	const readPending = () => reader.xPendingRange(stream, group, id, id, 1);
-	const stripe = parkingStripeKey(key, operation, limit);
+	const directory = { state: key, revision, limit };
+	const stripe = parkingStripeKey(directory, operation);
 	try {
 		const [, start, pending, end, slots, stripeValue] = await Promise.all([
 			reader.watch([key, stripe]),
 			reader.sendCommand(["TIME"]),
 			readPending(),
 			reader.sendCommand(["TIME"]),
-			parkingSlots(reader, key, revision, limit),
+			parkingSlots(reader, directory),
 			reader.get(stripe),
 		]);
 		if (!stripeValue) throw drift("registered parking stripe");

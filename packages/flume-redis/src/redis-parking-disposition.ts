@@ -21,6 +21,7 @@ import { RedisCommandRefused } from "./redis-command-refused";
 import { RedisConnection } from "./redis-connection";
 import { admitParkingSource } from "./redis-parking-admission";
 import {
+	type ParkingDirectory,
 	parkingAttemptKey,
 	parkingFenceKey,
 	parkingRecordKey,
@@ -67,21 +68,18 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 	private get recordKey() {
 		return parkingRecordKey(this.key, this.slot);
 	}
+	private get directory(): ParkingDirectory {
+		return {
+			state: this.key,
+			revision: this.registration.revision,
+			limit: this.member.parkingRetry.maxPending,
+		};
+	}
 	private get stripe() {
-		return parkingStripeKey(
-			this.key,
-			this.op,
-			this.member.parkingRetry.maxPending,
-		);
+		return parkingStripeKey(this.directory, this.op);
 	}
 	private record(c: WriteClient) {
-		return getParkingRow(
-			c,
-			this.key,
-			this.op,
-			this.slot,
-			this.registration.revision,
-		);
+		return getParkingRow(c, this.directory, this.op, this.slot);
 	}
 	private async verifyFence(client: WriteClient) {
 		if ((await client.get(this.fence)) !== this.deliveryToken)
@@ -541,9 +539,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 						!ack || record.invokable
 							? await retirementCommands(
 									c,
-									this.key,
-									this.registration.revision,
-									this.member.parkingRetry.maxPending,
+									this.directory,
 									this.op,
 									record.row,
 									{ slot: this.sourceSlot, occupant },
@@ -590,15 +586,10 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 							throw new RedisCommandRefused("Original remains pending");
 						await execNative(
 							c,
-							await retirementCommands(
-								c,
-								this.key,
-								this.registration.revision,
-								this.member.parkingRetry.maxPending,
-								this.op,
-								record.row,
-								{ slot: this.sourceSlot, occupant },
-							),
+							await retirementCommands(c, this.directory, this.op, record.row, {
+								slot: this.sourceSlot,
+								occupant,
+							}),
 						);
 					},
 				);

@@ -192,9 +192,7 @@ it("inspects 64 occupied parking slots with one physical command in flight", asy
 				}
 			},
 		},
-		state,
-		h.registration.revision,
-		64,
+		{ state, revision: h.registration.revision, limit: 64 },
 	);
 	expect(observation?.operation).toBe("live:1-0");
 	expect(maximum).toBe(1);

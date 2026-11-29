@@ -490,11 +490,11 @@ it("keeps one parking slot for a source two consumers reserve from different sta
 		manifest: h.manifest,
 		registration: h.registration,
 		redis: { url: REDIS_URL },
-		consumerName: consumerStartingElsewhere(
-			"first",
+		consumerName: consumerStartingElsewhere({
+			consumer: "first",
 			operation,
-			member.parkingRetry.maxPending,
-		),
+			limit: member.parkingRetry.maxPending,
+		}),
 		admission: new DeliveryAdmission(),
 		reclaim,
 	});

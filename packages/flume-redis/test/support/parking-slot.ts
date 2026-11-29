@@ -7,7 +7,11 @@ import type { BrokerHarness } from "./harness";
 
 export async function parkingOccupants(h: BrokerHarness, state: string) {
 	const count = Number(await h.maint.hGet(state, "maxPending"));
-	return parkingSlots(h.maint, state, h.registration.revision, count);
+	return parkingSlots(h.maint, {
+		state,
+		revision: h.registration.revision,
+		limit: count,
+	});
 }
 
 export async function observedSlot(
@@ -31,14 +35,14 @@ export async function slotsHolding(
 	);
 }
 
-export function consumerStartingElsewhere(
-	consumer: string,
-	operation: string,
-	limit: number,
-) {
-	const taken = parkingStartSlot(consumer, operation, limit);
+export function consumerStartingElsewhere(start: {
+	consumer: string;
+	operation: string;
+	limit: number;
+}) {
+	const taken = parkingStartSlot(start);
 	for (let n = 0; ; n++) {
 		const peer = `peer-${n}`;
-		if (parkingStartSlot(peer, operation, limit) !== taken) return peer;
+		if (parkingStartSlot({ ...start, consumer: peer }) !== taken) return peer;
 	}
 }

@@ -326,6 +326,7 @@ export class ConsumerLoop implements ConsumerHandle {
 	private readonly damagedSlots = new Map<number, string>();
 	private async holdIntake(batch: DeliveryBatch): Promise<boolean> {
 		const { key, revision, limit } = this.authority;
+		const directory = { state: key, revision, limit };
 		try {
 			const { reply, check, session } = await this.withReadDeadline(
 				"parkingIntake",
@@ -342,7 +343,7 @@ export class ConsumerLoop implements ConsumerHandle {
 					try {
 						[, slots] = await Promise.all([
 							c.watch(key),
-							parkingSlots(c, key, revision, limit),
+							parkingSlots(c, directory),
 						]);
 						check();
 						const [probe] = await c
@@ -366,7 +367,7 @@ export class ConsumerLoop implements ConsumerHandle {
 						return { full };
 					this.parkingAuditAt = performance.now() + 250;
 					const t = redisNow(await c.sendCommand(["TIME"]));
-					const incident = await getIncident(c, key, revision, limit);
+					const incident = await getIncident(c, directory);
 					if (incident) {
 						const [previous, reported] = await c.hmGet(key, [
 							"incident",
@@ -379,7 +380,7 @@ export class ConsumerLoop implements ConsumerHandle {
 						) {
 							await c.watch(key);
 							try {
-								const current = await getIncident(c, key, revision, limit);
+								const current = await getIncident(c, directory);
 								if (current) {
 									const notify =
 										current.status === "open" &&
@@ -414,9 +415,9 @@ export class ConsumerLoop implements ConsumerHandle {
 									: this.routes.replay,
 							id = op.slice(split + 1);
 						try {
-							const saved = await getParkingRow(c, key, op, slot, revision);
+							const saved = await getParkingRow(c, directory, op, slot);
 							if (!saved) {
-								if (await parkingRecordMissing(c, key, op, slot, revision))
+								if (await parkingRecordMissing(c, directory, op, slot))
 									throw new RedisParkingRowError(slot);
 								continue;
 							}
@@ -444,17 +445,11 @@ export class ConsumerLoop implements ConsumerHandle {
 									key,
 									parkingRecordKey(key, slot),
 									parkingFenceKey(key, slot),
-									parkingStripeKey(key, op, limit),
+									parkingStripeKey(directory, op),
 									route.stream,
 								]);
 								try {
-									const checked = await getParkingRow(
-										c,
-										key,
-										op,
-										slot,
-										revision,
-									);
+									const checked = await getParkingRow(c, directory, op, slot);
 									if (
 										checked &&
 										(checked.invokable || checked.row.position) &&
@@ -474,9 +469,7 @@ export class ConsumerLoop implements ConsumerHandle {
 											throw new RedisParkingRowError(slot);
 										const commands = await retirementCommands(
 											c,
-											key,
-											revision,
-											limit,
+											directory,
 											op,
 											checked.row,
 										);

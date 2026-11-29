@@ -11,6 +11,7 @@ import {
 } from "./redis-admin-session";
 import { RedisParkingAdminConnection } from "./redis-parking-admin-connection";
 import {
+	type ParkingDirectory,
 	parkingProofKey,
 	parkingRecordKey,
 	parkingRecordKeys,
@@ -74,8 +75,14 @@ export class RedisParkingOperator {
 		const group = this.registration.group(member),
 			{ addresses } = this.registration;
 		const id = streamId(position);
+		const state = addresses.parkingState(member.parking);
 		return {
-			state: addresses.parkingState(member.parking),
+			state,
+			directory: {
+				state,
+				revision: this.registration.revision,
+				limit: member.parkingRetry.maxPending,
+			},
 			operation: `${route}:${id}`,
 			id,
 			group,
@@ -93,51 +100,39 @@ export class RedisParkingOperator {
 		position: string,
 	): Promise<RedisParkingDecision | undefined> {
 		member = this.registered(member);
-		const { state, operation } = this.target(member, route, position);
+		const { state, directory, operation } = this.target(
+			member,
+			route,
+			position,
+		);
 		if (
 			String(await this.client.sendCommand(["HGET", state, "revision"])) !==
 			this.registration.revision
 		)
 			throw drift("parking authority");
-		const record = await this.record(
-			state,
-			operation,
-			member.parkingRetry.maxPending,
-		);
+		const record = await this.record(directory, operation);
 		return record && !record.invokable ? record.row : undefined;
 	}
 
-	private async record(state: string, operation: string, limit: number) {
-		const slot = await this.slotOf(state, operation, limit);
+	private async record(directory: ParkingDirectory, operation: string) {
+		const slot = await this.slotOf(directory, operation);
 		if (slot < 0) return;
-		return this.row(state, operation, slot);
+		return this.row(directory, operation, slot);
 	}
 
-	private async watchedRecord(state: string, operation: string, limit: number) {
-		const slot = await this.slotOf(state, operation, limit);
+	private async watchedRecord(directory: ParkingDirectory, operation: string) {
+		const slot = await this.slotOf(directory, operation);
 		if (slot < 0) return;
-		await this.client.watch([parkingRecordKey(state, slot)]);
-		return this.row(state, operation, slot);
+		await this.client.watch([parkingRecordKey(directory.state, slot)]);
+		return this.row(directory, operation, slot);
 	}
 
-	private async slotOf(state: string, operation: string, limit: number) {
-		const directory = await parkingSlots(
-			this.client,
-			state,
-			this.registration.revision,
-			limit,
-		);
-		return directory.indexOf(operation);
+	private async slotOf(directory: ParkingDirectory, operation: string) {
+		return (await parkingSlots(this.client, directory)).indexOf(operation);
 	}
 
-	private row(state: string, operation: string, slot: number) {
-		return getParkingRow(
-			this.client,
-			state,
-			operation,
-			slot,
-			this.registration.revision,
-		);
+	private row(directory: ParkingDirectory, operation: string, slot: number) {
+		return getParkingRow(this.client, directory, operation, slot);
 	}
 
 	async incident(
@@ -149,12 +144,11 @@ export class RedisParkingOperator {
 		return this.session.watched(
 			[key, ...parkingRecordKeys(key, member.parkingRetry.maxPending)],
 			async () => {
-				const row = await getIncident(
-					this.client,
-					key,
-					this.registration.revision,
-					member.parkingRetry.maxPending,
-				);
+				const row = await getIncident(this.client, {
+					state: key,
+					revision: this.registration.revision,
+					limit: member.parkingRetry.maxPending,
+				});
 				if (!row) return;
 				const old = await this.client.sendCommand(["HGET", key, "incident"]);
 				if (String(old) !== JSON.stringify(row)) {
@@ -195,12 +189,15 @@ export class RedisParkingOperator {
 		previousToken: string,
 	): Promise<string> {
 		member = this.registered(member);
-		const { state, operation } = this.target(member, route, position);
-		const limit = member.parkingRetry.maxPending;
+		const { state, directory, operation } = this.target(
+			member,
+			route,
+			position,
+		);
 		return this.session.watched(
-			[state, parkingStripeKey(state, operation, limit)],
+			[state, parkingStripeKey(directory, operation)],
 			async () => {
-				const record = await this.watchedRecord(state, operation, limit);
+				const record = await this.watchedRecord(directory, operation);
 				const row = record && !record.invokable ? record.row : undefined;
 				const now = await this.now();
 				if (
@@ -253,19 +250,19 @@ export class RedisParkingOperator {
 		previousToken: string,
 	): Promise<void> {
 		member = this.registered(member);
-		const { state, operation, sink } = this.target(member, route, position);
+		const { state, directory, operation, sink } = this.target(
+			member,
+			route,
+			position,
+		);
 		await this.session.watched(
 			[
 				state,
-				parkingStripeKey(state, operation, member.parkingRetry.maxPending),
+				parkingStripeKey(directory, operation),
 				this.registration.addresses.routeKey(sink),
 			],
 			async () => {
-				const record = await this.watchedRecord(
-					state,
-					operation,
-					member.parkingRetry.maxPending,
-				);
+				const record = await this.watchedRecord(directory, operation);
 				const row = record && !record.invokable ? record.row : undefined;
 				if (
 					!row ||
@@ -363,7 +360,7 @@ export class RedisParkingOperator {
 		position: string,
 	) {
 		member = this.registered(member);
-		const { state, source, id, group, operation } = this.target(
+		const { state, directory, source, id, group, operation } = this.target(
 			member,
 			route,
 			position,
@@ -374,11 +371,11 @@ export class RedisParkingOperator {
 			[
 				state,
 				source,
-				parkingStripeKey(state, operation, limit),
+				parkingStripeKey(directory, operation),
 				...parkingRecordKeys(state, limit),
 			],
 			async () => {
-				const record = await this.record(state, operation, limit);
+				const record = await this.record(directory, operation);
 				if (!record || (!record.row.position && !record.invokable))
 					return false;
 				const pending = await this.client.sendCommand([
@@ -393,9 +390,7 @@ export class RedisParkingOperator {
 				await this.session.execute(
 					await retirementCommands(
 						this.client,
-						state,
-						this.registration.revision,
-						member.parkingRetry.maxPending,
+						directory,
 						operation,
 						record.row,
 					),

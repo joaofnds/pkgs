@@ -62,9 +62,14 @@ export async function admitParkingSource(options: {
 		observeCapacity,
 	} = options;
 	const op = `${source.route}:${source.id}`,
-		limit = policy.maxPending;
-	const stripe = parkingStripeKey(state, op, limit);
-	let slot = parkingStartSlot(source.consumer, op, limit);
+		limit = policy.maxPending,
+		directory = { state, revision, limit };
+	const stripe = parkingStripeKey(directory, op);
+	let slot = parkingStartSlot({
+		consumer: source.consumer,
+		operation: op,
+		limit,
+	});
 	const skipped = new Set<number>();
 	for (let searched = 0; searched <= limit; searched++) {
 		const recordKey = parkingRecordKey(state, slot),
@@ -76,8 +81,8 @@ export async function admitParkingSource(options: {
 			(c) => {
 				const start = execution.now();
 				return Promise.all([
-					parkingSlots(c, state, revision, limit),
-					readParkingSlot(c, state, slot, revision).catch((e) => {
+					parkingSlots(c, directory),
+					readParkingSlot(c, directory, slot).catch((e) => {
 						if (e instanceof RedisParkingRowError) return e;
 						throw e;
 					}),

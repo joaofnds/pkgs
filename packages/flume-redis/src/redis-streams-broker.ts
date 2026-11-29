@@ -535,12 +535,11 @@ export class RedisStreamsBroker implements Broker {
 				inspectParkingCapacity: () =>
 					connection.control.run(async (c) =>
 						(
-							await parkingSlots(
-								c,
-								this.addresses.parkingState(member.parking),
-								this.registration.revision,
-								member.parkingRetry.maxPending,
-							)
+							await parkingSlots(c, {
+								state: this.addresses.parkingState(member.parking),
+								revision: this.registration.revision,
+								limit: member.parkingRetry.maxPending,
+							})
 						).every((x) => x !== null),
 					),
 				disposition: (source, execution, observeCapacity) =>
@@ -612,19 +611,17 @@ export class RedisStreamsBroker implements Broker {
 			return writer.sendCommand<string>(["ACL", "WHOAMI"]);
 		});
 		const state = this.addresses.parkingState(member.parking),
+			directory = {
+				state,
+				revision: this.registration.revision,
+				limit: member.parkingRetry.maxPending,
+			},
 			op = `${route}:${id}`,
 			source =
 				route === "live"
 					? this.addresses.stream(member.topic)
 					: this.addresses.replay(member.parking);
-		const slots = await lane.run((writer) =>
-			parkingSlots(
-				writer,
-				state,
-				this.registration.revision,
-				member.parkingRetry.maxPending,
-			),
-		);
+		const slots = await lane.run((writer) => parkingSlots(writer, directory));
 		const slot = slots.indexOf(op);
 		if (slot < 0)
 			throw new RedisCommandRefused("Missing parking challenge source");
@@ -636,14 +633,14 @@ export class RedisStreamsBroker implements Broker {
 				[
 					state,
 					slotKey,
-					parkingStripeKey(state, op, member.parkingRetry.maxPending),
+					parkingStripeKey(directory, op),
 					source,
 					this.addresses.routeKey(sink),
 				],
 				async (writer) => {
 					check();
 					const [record, raw, clock, pending] = await Promise.all([
-						getParkingRow(writer, state, op, slot, this.registration.revision),
+						getParkingRow(writer, directory, op, slot),
 						writer.hGet(slotKey, "c"),
 						writer.sendCommand(["TIME"]),
 						writer.xPendingRange(source, group, id, id, 1),
