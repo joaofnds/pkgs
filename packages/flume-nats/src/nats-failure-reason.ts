@@ -1,4 +1,8 @@
-import { ConsumerBindingError, ConsumerFailureReason } from "@joaofnds/flume";
+import {
+	ConsumerBindingError,
+	ConsumerFailureReason,
+	PublishAdmissionError,
+} from "@joaofnds/flume";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import { JetStreamStatusError } from "@nats-io/jetstream/internal";
 import {
@@ -10,6 +14,18 @@ import {
 	TimeoutError,
 	UserAuthenticationExpiredError,
 } from "@nats-io/nats-core";
+
+import { BrokerNotConnectedError } from "./broker-not-connected-error";
+
+/** An authenticated management read can report temporary cluster unavailability during election. */
+export function isJetStreamTemporarilyUnavailable(cause: unknown): boolean {
+	const error = underlyingCause(cause);
+	return (
+		error instanceof JetStreamApiError &&
+		error.status === 503 &&
+		error.code === 10008
+	);
+}
 
 function underlyingCause(cause: unknown): unknown {
 	const wrappers = new Set<Error>();
@@ -76,4 +92,14 @@ export function natsConnectionFailure(cause: unknown): ConsumerFailureReason {
 			"code" in error &&
 			transientSocketCodes.has(String(error.code)));
 	return classify(error, transient ? "exhausted" : "failed");
+}
+
+export function retryableInspection(cause: unknown): boolean {
+	const error = underlyingCause(cause);
+	return (
+		isJetStreamTemporarilyUnavailable(error) ||
+		error instanceof BrokerNotConnectedError ||
+		(error instanceof PublishAdmissionError && error.reason === "capacity") ||
+		natsConnectionFailure(error) === "exhausted"
+	);
 }

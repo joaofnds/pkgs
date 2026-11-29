@@ -7,7 +7,6 @@ import {
 } from "@joaofnds/flume";
 import { ConsumerNotification } from "@nats-io/jetstream";
 import { PermissionViolationError } from "@nats-io/nats-core";
-import { BrokerNotConnectedError } from "./broker-not-connected-error";
 import { ConnectionEvents } from "./connection-lifecycle";
 import { NatsMessageSource } from "./consumer-drain";
 import { ConsumerEndedError } from "./consumer-ended-error";
@@ -15,7 +14,7 @@ import { ConsumerHealth } from "./consumer-health";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { ConsumerAddress } from "./nats-address";
 import { NatsDeliveredMessage, SettlementFor } from "./nats-delivered-message";
-import { natsFailureReason } from "./nats-failure-reason";
+import { natsFailureReason, retryableInspection } from "./nats-failure-reason";
 
 interface Binding {
 	readonly address: ConsumerAddress;
@@ -73,11 +72,11 @@ export class NatsConsumer implements PreparedConsumer {
 			await this.binding.recheck(this.ending.signal);
 			return !this.ending.signal.aborted && this.binding.connection.connected;
 		} catch (cause) {
-			if (
-				!(cause instanceof BrokerNotConnectedError) &&
-				this.binding.connection.connected &&
-				!this.binding.connectionClosed()
-			)
+			if (retryableInspection(cause)) {
+				this.owner.stall();
+				return false;
+			}
+			if (this.binding.connection.connected && !this.binding.connectionClosed())
 				this.fail(natsFailureReason(cause, "refused"), cause);
 			return false;
 		}

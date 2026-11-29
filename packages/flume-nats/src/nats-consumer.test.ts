@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { ConsumerLifetime, DeliveredMessage, Topic } from "@joaofnds/flume";
+import {
+	ConsumerLifetime,
+	DeliveredMessage,
+	PublishAdmissionError,
+	Topic,
+} from "@joaofnds/flume";
 import { JetStreamApiError, JsMsg } from "@nats-io/jetstream";
 import { JetStreamStatusError } from "@nats-io/jetstream/internal";
-import { PermissionViolationError } from "@nats-io/nats-core";
+import { PermissionViolationError, TimeoutError } from "@nats-io/nats-core";
 import { NatsMessageSource } from "./consumer-drain";
 import { ConsumerEndedError } from "./consumer-ended-error";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
@@ -256,6 +261,52 @@ describe(NatsConsumer, () => {
 		expect(handle.lifetime.state.status).toBe("stalled");
 		await handle.stop();
 	});
+
+	it.each([
+		new JetStreamApiError({
+			code: 503,
+			err_code: 10008,
+			description: "JetStream system temporarily unavailable",
+		}),
+		new TimeoutError(),
+		new PublishAdmissionError("capacity"),
+	])(
+		"keeps a reconnected reader stalled after retryable %s until authenticated inspection succeeds",
+		async (failure) => {
+			const received = Promise.withResolvers<void>();
+			let available = false,
+				verified = false;
+			const handle = bind(
+				async () => source,
+				async () => received.resolve(),
+				{
+					verified: () => verified,
+					async recheck() {
+						if (!available) throw failure;
+						verified = true;
+					},
+				},
+			);
+			try {
+				await handle.activate();
+				connection.disconnect();
+				connection.reconnect();
+				await new Promise<void>((resolve) => setImmediate(resolve));
+				expect(handle.lifetime.state.status).toBe("stalled");
+
+				available = true;
+				source.push({
+					seq: 1,
+					data: Uint8Array.of(1),
+					info: { deliveryCount: 1 },
+				} as JsMsg);
+				await received.promise;
+				expect(handle.lifetime.state.status).toBe("running");
+			} finally {
+				await handle.stop();
+			}
+		},
+	);
 
 	it("receives the SDK's bad request error while the only delivery slot is held", async () => {
 		const cause = new JetStreamStatusError("bad request", 400);

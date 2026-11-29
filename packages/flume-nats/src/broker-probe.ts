@@ -3,6 +3,7 @@ import { BackoffFallback, FailureObservation } from "@joaofnds/flume";
 export type StallReason =
 	| "heartbeats_missed"
 	| "connection_lost"
+	| "topology_unavailable"
 	| "execution_slots"
 	| "max_ack_pending";
 

@@ -12,10 +12,7 @@ import { BrokerProbe } from "./broker-probe";
 import { joinCleanup } from "./join-cleanup";
 import { NatsConsumer } from "./nats-consumer";
 import { closeConnection, startDial } from "./nats-dial";
-import {
-	natsConnectionFailure,
-	natsFailureReason,
-} from "./nats-failure-reason";
+import { natsFailureReason, retryableInspection } from "./nats-failure-reason";
 import { NatsSession } from "./nats-session";
 import { ResolvedNatsOptions } from "./options";
 import { RebindingConsumer } from "./rebinding-consumer";
@@ -130,7 +127,7 @@ export class NatsReplacement {
 					retryable: (error) =>
 						error instanceof ReplacementError
 							? error.reason === "attempt-timeout"
-							: natsConnectionFailure(error) === "exhausted",
+							: retryableInspection(error),
 				},
 				cause,
 			);

@@ -9,18 +9,22 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
-import { jetstream } from "@nats-io/jetstream";
+import { JetStreamApiError, jetstream } from "@nats-io/jetstream";
+import { headers } from "@nats-io/nats-core";
 import { connect } from "@nats-io/transport-node";
 import { ConsumerDrain } from "../src/consumer-drain";
-import { addressFor } from "../src/nats-address";
+import { addressFor, natsReplayAddress } from "../src/nats-address";
 import { startDial } from "../src/nats-dial";
 import { NatsSession } from "../src/nats-session";
+import { NatsTopology } from "../src/nats-topology";
 import { NoopBrokerProbe } from "../src/noop-broker-probe";
 import { resolveOptions } from "../src/options";
 import { PullReplyInbox } from "../src/pull-reply-inbox";
 import { competingAddress } from "../src/test-support/addresses";
 import { FakeConnectionEvents } from "../src/test-support/fake-connection-events";
 import { NATS_URL, NatsHarness } from "./support/nats-harness";
+import { RegisteredFixture } from "./support/registered-topology";
+import { ReloadableNats } from "./support/reloadable-nats";
 
 function subscription(slots = 1) {
 	return new Subscription({
@@ -32,6 +36,180 @@ function subscription(slots = 1) {
 		execution: { slots },
 	});
 }
+
+it.each(["restored", "missing-topology", "refused"] as const)(
+	"reports a connected reader stalled through election reinspection until its route is %s",
+	async (outcome) => {
+		await using server =
+			outcome === "refused" ? await ReloadableNats.start() : undefined;
+		await using harness = await NatsHarness.start(
+			"shared",
+			{ idleHeartbeat: 500 },
+			server?.url,
+		);
+		const sub = subscription();
+		const fixture = await RegisteredFixture.setup(harness.jsm, {
+			subscriptions: [sub],
+		});
+		const waiting = Promise.withResolvers<void>(),
+			resume = Promise.withResolvers<void>();
+		let interrupted = false,
+			attempts = 0;
+		class InterruptedTopology extends NatsTopology {
+			override async inspectStream(
+				...args: Parameters<NatsTopology["inspectStream"]>
+			) {
+				if (interrupted) {
+					++attempts;
+					if (attempts <= 2)
+						throw new JetStreamApiError({
+							code: 503,
+							err_code: 10008,
+							description: "JetStream system temporarily unavailable",
+						});
+					waiting.resolve();
+					await resume.promise;
+				}
+				return super.inspectStream(...args);
+			}
+		}
+		const topology = new InterruptedTopology(
+			fixture.manifest,
+			fixture,
+			fixture.options,
+		);
+		const broker = await harness.startBroker(
+			server ? { user: "runtime", pass: "test" } : {},
+			harness.probe,
+			{ topology },
+		);
+		const address = competingAddress(sub);
+		const pulls = await harness.observeInbox(
+			`$JS.API.CONSUMER.MSG.NEXT.${address.stream.name}.${address.durable}`,
+		);
+		const replay = natsReplayAddress(
+			fixture.manifest.topics[0].subscriptions[0],
+			fixture.manifest.generation,
+		);
+		const replayPulls = await harness.observeInbox(
+			`$JS.API.CONSUMER.MSG.NEXT.${replay.stream.name}.${replay.durable}`,
+		);
+		const acknowledged = Promise.withResolvers<void>();
+		const handle = await broker.consume(sub, async (msg) => {
+			await msg.ack();
+			acknowledged.resolve();
+		});
+		try {
+			const iterator = pulls[Symbol.asyncIterator]();
+			const first = (await iterator.next()).value;
+			interrupted = true;
+			expect(
+				first?.respond(undefined, {
+					headers: headers(409, "Leadership Change"),
+				}),
+			).toBe(true);
+			await waiting.promise;
+
+			expect(handle.lifetime.state.status).toBe("stalled");
+			expect(pulls.getReceived()).toBe(1);
+			expect(replayPulls.getReceived()).toBe(0);
+			expect(harness.probe.disconnectedCount).toBe(0);
+			expect(
+				harness.probe.consumerStalledCalls.filter(
+					(event) => event.reason === "topology_unavailable",
+				),
+			).toHaveLength(1);
+			if (outcome === "missing-topology")
+				await harness.jsm.consumers.delete(
+					address.stream.name,
+					address.durable,
+				);
+			if (server)
+				await server.deny(
+					`$JS.API.CONSUMER.INFO.${address.stream.name}.${address.durable}`,
+					"publish",
+				);
+			resume.resolve();
+			if (outcome === "restored") {
+				await iterator.next();
+				await broker.publish(sub.topic, Uint8Array.of(1));
+				await acknowledged.promise;
+				expect(handle.lifetime.state.status).toBe("running");
+			} else {
+				expect(await handle.lifetime.terminal).toMatchObject({
+					status: "terminal",
+					scope: "subscription",
+					reason: outcome,
+				});
+				expect(pulls.getReceived()).toBe(1);
+				expect(replayPulls.getReceived()).toBe(0);
+			}
+		} finally {
+			resume.resolve();
+			pulls.unsubscribe();
+			replayPulls.unsubscribe();
+		}
+	},
+	10000,
+);
+
+it.each([
+	{ description: "Leadership Change", resumes: true },
+	{ description: "Consumer Is Push Based", resumes: false },
+])(
+	"handles native pull conflict '$description' on a connected socket",
+	async ({ description, resumes }) => {
+		await using harness = await NatsHarness.start("shared", {
+			idleHeartbeat: 500,
+		});
+		const sub = subscription();
+		await harness.provision({ subscriptions: [sub] });
+		const broker = await harness.startBroker();
+		const address = competingAddress(sub);
+		const pulls = await harness.observeInbox(
+			`$JS.API.CONSUMER.MSG.NEXT.${address.stream.name}.${address.durable}`,
+		);
+		const acknowledged = Promise.withResolvers<void>();
+		const handle = await broker.prepare(sub, async (msg) => {
+			await msg.ack();
+			acknowledged.resolve();
+		});
+		const inspections = await harness.observeInbox(
+			`$JS.API.STREAM.INFO.${addressFor(sub.parkingTopic()).stream.name}`,
+		);
+		try {
+			await handle.activate();
+			const iterator = pulls[Symbol.asyncIterator]();
+			const request = (await iterator.next()).value;
+			expect(
+				request?.respond(undefined, { headers: headers(409, description) }),
+			).toBe(true);
+			if (!resumes) {
+				expect(await handle.lifetime.terminal).toMatchObject({
+					status: "terminal",
+					scope: "subscription",
+					reason: "failed",
+				});
+				expect(inspections.getReceived()).toBe(0);
+				return;
+			}
+
+			const next = await Promise.race([
+				iterator.next(),
+				handle.lifetime.terminal,
+			]);
+			expect(next).toHaveProperty("done", false);
+			expect(inspections.getReceived()).toBeGreaterThan(0);
+			await broker.publish(sub.topic, Uint8Array.of(1));
+			await acknowledged.promise;
+			expect(handle.lifetime.state.status).toBe("running");
+			expect(harness.probe.disconnectedCount).toBe(0);
+		} finally {
+			pulls.unsubscribe();
+			inspections.unsubscribe();
+		}
+	},
+);
 
 it.each([false, true])(
 	"reinspects the authenticated durable after missed heartbeats on a live socket (deleted: %s)",

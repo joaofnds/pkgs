@@ -6,7 +6,6 @@ import {
 	DeliveryBinding,
 	DeliveryExecution,
 	guardDeliveryExecution,
-	PublishAdmissionError,
 } from "@joaofnds/flume";
 import {
 	Consumer,
@@ -25,7 +24,10 @@ import {
 	minimumFetchExpiresMs,
 	pullHeartbeatMs,
 } from "./consume-options";
-import { natsConnectionFailure } from "./nats-failure-reason";
+import {
+	isJetStreamTemporarilyUnavailable,
+	retryableInspection,
+} from "./nats-failure-reason";
 import { PullRoute } from "./nats-pull-routes";
 import { PullReplyInbox } from "./pull-reply-inbox";
 
@@ -61,7 +63,9 @@ interface ConsumerDrainOptions {
 		epoch: AbortSignal,
 		replay?: "replay",
 	) => Promise<boolean>;
-	readonly reportStall: (reason: "execution_slots" | "max_ack_pending") => void;
+	readonly reportStall: (
+		reason: "execution_slots" | "max_ack_pending" | "topology_unavailable",
+	) => void;
 }
 
 const pullFailure = { stage: "pull", dispatchEntered: false } as const;
@@ -71,9 +75,10 @@ export class ConsumerDrain implements NatsMessageSource {
 	private readonly options: ReturnType<typeof fetchOptionsFor>;
 	private readonly unsubscribe: () => void;
 	private failure?: unknown;
-	private checking = false;
+	private inspection?: Promise<void>;
 	private inspectingPending = false;
 	private pendingLimit = false;
+	private needsInspection = false;
 	private deliverySequence = 0;
 	private readonly stopWatchingStalls: () => void;
 	private readonly stopped = new AbortController();
@@ -104,7 +109,9 @@ export class ConsumerDrain implements NatsMessageSource {
 	}
 
 	get stalled(): boolean {
-		return this.config.binding.stalled || this.pendingLimit;
+		return (
+			this.needsInspection || this.config.binding.stalled || this.pendingLimit
+		);
 	}
 
 	status() {
@@ -112,15 +119,14 @@ export class ConsumerDrain implements NatsMessageSource {
 	}
 
 	async dispatch(deliver: Dispatch): Promise<void> {
-		let recheck = false;
 		try {
 			while (!this.stopped.signal.aborted) {
 				if (this.disconnected) await this.ready.promise;
 				if (this.stopped.signal.aborted) break;
-				if (recheck) {
+				if (this.needsInspection) {
 					try {
 						await this.config.verifiedSocket(true);
-						recheck = false;
+						this.needsInspection = false;
 					} catch (error) {
 						if (this.stopped.signal.aborted || this.disconnected) continue;
 						if (!retryableInspection(error)) throw error;
@@ -136,14 +142,25 @@ export class ConsumerDrain implements NatsMessageSource {
 				}
 				if (this.stopped.signal.aborted) break;
 				const batch = await this.reserve();
+				if (this.inspection) await this.inspection;
+				if (this.failure || this.needsInspection) {
+					batch.release();
+					if (this.failure) throw this.failure;
+					continue;
+				}
 				try {
 					await this.pull(batch, deliver);
 				} catch (error) {
 					if (this.stopped.signal.aborted || this.disconnected) continue;
-					if (error instanceof JetStreamStatusError && error.code === 503) {
-						// A deleted route can lose its NEXT responder before the SDK observes
-						// consumer_deleted. Authenticate the route before classifying the end.
-						recheck = true;
+					if (
+						isJetStreamTemporarilyUnavailable(error) ||
+						(error instanceof JetStreamStatusError &&
+							(error.code === 503 ||
+								(error.code === 409 && error.message === "leadership change")))
+					) {
+						// The durable can survive an interrupted NEXT. Verify its full
+						// registration before routing another pull after an election.
+						this.requireInspection();
 						await delay(this.options.idle_heartbeat, undefined, {
 							signal: this.stopped.signal,
 						}).catch((cause) => {
@@ -157,7 +174,7 @@ export class ConsumerDrain implements NatsMessageSource {
 						error instanceof JetStreamError &&
 						error.message === "heartbeats missed"
 					) {
-						recheck = true;
+						this.needsInspection = true;
 						continue;
 					}
 					if (
@@ -189,26 +206,31 @@ export class ConsumerDrain implements NatsMessageSource {
 		}
 	}
 
+	private requireInspection(): void {
+		if (this.needsInspection) return;
+		this.needsInspection = true;
+		this.config.reportStall("topology_unavailable");
+	}
+
 	private inspect(): void {
-		if (this.disconnected || this.checking) return;
-		this.checking = true;
-		void this.config
+		if (this.disconnected || this.inspection) return;
+		const epoch = this.receiving.signal;
+		this.inspection = this.config
 			.verifiedSocket(true)
+			.then(() => {
+				if (!epoch.aborted) this.needsInspection = false;
+			})
 			.catch((cause) => {
-				// A healthy handler can hold the last control credit while waiting
-				// for its native ACK reply. Retry read-only inspection on the next tick.
-				if (retryableInspection(cause)) return;
-				if (
-					!this.stopped.signal.aborted &&
-					!this.disconnected &&
-					!(cause instanceof BrokerNotConnectedError)
-				) {
-					this.failure = cause;
-					this.stop();
+				if (epoch.aborted || this.stopped.signal.aborted) return;
+				if (retryableInspection(cause)) {
+					this.requireInspection();
+					return;
 				}
+				this.failure = cause;
+				this.stop();
 			})
 			.finally(() => {
-				this.checking = false;
+				this.inspection = undefined;
 			});
 	}
 
@@ -358,12 +380,4 @@ export function deliveryFailurePoint(
 		// An unreadable native position must still produce a scoped failure.
 	}
 	return point;
-}
-
-function retryableInspection(error: unknown) {
-	return (
-		error instanceof BrokerNotConnectedError ||
-		(error instanceof PublishAdmissionError && error.reason === "capacity") ||
-		natsConnectionFailure(error) === "exhausted"
-	);
 }

@@ -172,7 +172,7 @@ describe("JetStream lifecycle ownership", () => {
 			proxy.refuseNew();
 			proxy.sever();
 			await waitFor(() => harness.probe.disconnectedCount > 0);
-			await server.denySubscription(reply);
+			await server.deny(reply, "subscribe");
 			proxy.acceptNew();
 
 			await waitFor(() => harness.probe.reconnectedCount > 0);

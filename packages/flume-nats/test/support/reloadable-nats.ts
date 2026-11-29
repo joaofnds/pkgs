@@ -105,8 +105,16 @@ export class ReloadableNats implements AsyncDisposable {
 		}
 	}
 
-	async denySubscription(subject: string): Promise<void> {
-		await ReloadableNats.configure(this.directory, [subject], this.options);
+	async deny(
+		subject: string,
+		operation: "subscribe" | "publish",
+	): Promise<void> {
+		await ReloadableNats.configure(
+			this.directory,
+			[subject],
+			this.options,
+			operation,
+		);
 		await run("docker", ["kill", "--signal=HUP", this.id]);
 		await waitFor(async () => {
 			const logs = await run("docker", ["logs", this.id]);
@@ -126,6 +134,7 @@ export class ReloadableNats implements AsyncDisposable {
 		directory: string,
 		deny: string[],
 		{ tls, websocket, maxPayload }: ServerOptions,
+		operation: "subscribe" | "publish" = "subscribe",
 	): Promise<void> {
 		const config = {
 			port: 4222,
@@ -144,7 +153,7 @@ export class ReloadableNats implements AsyncDisposable {
 					{
 						user: "runtime",
 						password: "test",
-						permissions: { subscribe: { deny } },
+						permissions: { [operation]: { deny } },
 					},
 				],
 			},
