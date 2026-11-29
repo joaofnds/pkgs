@@ -223,8 +223,9 @@ export class ConsumerDrain implements NatsMessageSource {
 			})
 			.catch((cause) => {
 				if (epoch.aborted || this.stopped.signal.aborted) return;
-				// A healthy handler can hold the last control credit while its native
-				// ACK awaits a reply. Stalling on that refusal reports a live binding.
+				// The connection refuses for capacity before asking the server, when any
+				// binding's pending ACK holds its control credit or its inspection queue
+				// is full. Stalling on that refusal reports a live binding.
 				if (capacityRefusal(cause)) return;
 				if (retryableInspection(cause)) {
 					this.requireInspection();

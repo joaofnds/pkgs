@@ -149,6 +149,44 @@ it("keeps a full binding alive while a pending ACK owns the sole control credit"
 	).toBe(0);
 });
 
+it("ends a full binding whose durable is deleted after its pending ACK frees the sole control credit", async () => {
+	await using harness = await NatsHarness.start("shared", {
+		idleHeartbeat: 500,
+	});
+	const sub = new Subscription({ ...subscription(), execution: { slots: 1 } });
+	await harness.provision({ subscriptions: [sub] });
+	const proxy = await harness.proxy();
+	const broker = await harness.startBroker({ servers: proxy.url }, undefined, {
+		transport: { settlement: { timeoutMs: 3000, maxCount: 1 } },
+	});
+	const acked = Promise.withResolvers<void>(),
+		release = Promise.withResolvers<void>();
+	const handle = await broker.consume(sub, async (msg) => {
+		await msg.ack();
+		acked.resolve();
+		await release.promise;
+	});
+	const held = proxy.stallOn("+ACK");
+	await broker.publish(sub.topic, Uint8Array.of(1));
+	await held;
+	try {
+		// Keep the ACK outstanding beyond the 1 s finite-pull inspection tick.
+		await new Promise<void>((done) => setTimeout(done, 1250));
+		proxy.resume();
+		await acked.promise;
+		const address = competingAddress(sub);
+		await harness.jsm.consumers.delete(address.stream.name, address.durable);
+
+		expect(await handle.lifetime.terminal).toMatchObject({
+			status: "terminal",
+			reason: "missing-topology",
+		});
+	} finally {
+		proxy.resume();
+		release.resolve();
+	}
+});
+
 it("delivers fresh work below MaxAckPending and reports a backlog held at the registered threshold", async () => {
 	await using harness = await NatsHarness.start("shared", {
 		idleHeartbeat: 500,
