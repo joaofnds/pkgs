@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import {
 	DeadLetter,
+	DeliveryAdmission,
 	Flume,
 	JsonCodec,
 	PermanentFailure,
@@ -14,6 +15,7 @@ import { FaultProxy } from "@joaofnds/flume-test-support";
 import { createClient, RESP_TYPES } from "redis";
 import { RedisAddresses, RedisStreamsBroker, RedisTopologyAdmin } from "../src";
 import { RedisParkingOperator } from "../src/operator";
+import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 
 import { runtimeUser } from "../test/support/runtime-user";
 
@@ -55,15 +57,25 @@ export async function parkingPressure(url: string, password: string) {
 	const user = await runtimeUser(admin, manifest, receipt, reclaim);
 	cleanup.defer(user.close);
 	using proxy = await FaultProxy.start(url);
-	const broker = new RedisStreamsBroker({
-		manifest,
-		registration: receipt,
-		redis: { url: proxy.url, username: user.username, password: user.password },
-		consumerName: "memory-qualification",
-		reclaim,
-		readCount: 1,
-		readTimeout: 50,
-	});
+	const admission = new DeliveryAdmission(),
+		brokerProbe = new RecordingBrokerProbe();
+	const broker = new RedisStreamsBroker(
+		{
+			manifest,
+			registration: receipt,
+			redis: {
+				url: proxy.url,
+				username: user.username,
+				password: user.password,
+			},
+			consumerName: "memory-qualification",
+			reclaim,
+			readCount: 1,
+			readTimeout: 50,
+			admission,
+		},
+		brokerProbe,
+	);
 	await broker.connect();
 	cleanup.defer(() => broker.close());
 	const probe = new FakeProbe(),
@@ -257,6 +269,41 @@ export async function parkingPressure(url: string, password: string) {
 		assert.equal(invocations, 3);
 		assert.equal((await admin.xPending(stream, group)).pending, 0);
 		assert.equal(await admin.xLen(addresses.stream(member.parking)), 3);
+		// Holding every slot parks the read loop ahead of its next intake, so no
+		// XREADGROUP issued before the ceiling can take the entry.
+		const blockers = Array.from({ length: member.execution.slots }, () =>
+			admission.bind(member.parking.key(), {
+				slots: member.execution.slots,
+				handlerTimeoutMs: 1000,
+				settlementTimeoutMs: 1000,
+				leaseMs: 30_000,
+				frameBytes: 1,
+			}),
+		);
+		for (const blocker of blockers) cleanup.defer(() => blocker.close());
+		assert.equal(admission.snapshot().members, 1);
+		const occupied = await Promise.all(
+			blockers.map((blocker) => blocker.reserve(1)),
+		);
+		await waitFor(() => admission.snapshot().waiters === 1);
+		await app.emit(member.topic.name, "unread-at-ceiling");
+		const refusedTurns = () =>
+			brokerProbe.reclaimFailures.length +
+			brokerProbe.consumerStalledCalls.length;
+		const refusedBefore = refusedTurns();
+		await admin.configSet("maxmemory", "1048576");
+		try {
+			for (const batch of occupied) batch.release();
+			await waitFor(async () => {
+				assert.equal((await admin.xPending(stream, group)).pending, 0);
+				return refusedTurns() >= refusedBefore + 2;
+			});
+			assert.equal(invocations, 3);
+		} finally {
+			await admin.configSet("maxmemory", originalLimit);
+		}
+		await waitFor(() => probe.deadLetteredCalls.length === 4);
+		assert.equal(invocations, 4);
 		return {
 			preAdmissionInvocationsAtCeiling: 0,
 			permanentInvocationsAcrossDecisionOom: 1,
@@ -264,6 +311,7 @@ export async function parkingPressure(url: string, password: string) {
 			attemptsAtCeiling: refused.attempts,
 			sourcePendingAtCeiling: 1,
 			parkedAfterVerifiedRelief: 1,
+			freshReadsAtCeiling: 0,
 			handlerInvocations: invocations,
 		};
 	} finally {
