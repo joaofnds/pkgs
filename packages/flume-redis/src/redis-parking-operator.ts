@@ -11,9 +11,16 @@ import {
 } from "./redis-admin-session";
 import { RedisParkingAdminConnection } from "./redis-parking-admin-connection";
 import {
+	parkingProofKey,
+	parkingRecordKey,
+	parkingRecordKeys,
+	parkingStripeKey,
+} from "./redis-parking-keys";
+import {
 	getIncident,
 	getParkingRow,
-	retirementFields,
+	parkingSlots,
+	retirementCommands,
 } from "./redis-parking-native";
 import {
 	drift,
@@ -92,8 +99,45 @@ export class RedisParkingOperator {
 			this.registration.revision
 		)
 			throw drift("parking authority");
-		const record = await getParkingRow(this.client, state, operation);
+		const record = await this.record(
+			state,
+			operation,
+			member.parkingRetry.maxPending,
+		);
 		return record && !record.invokable ? record.row : undefined;
+	}
+
+	private async record(state: string, operation: string, limit: number) {
+		const slot = await this.slotOf(state, operation, limit);
+		if (slot < 0) return;
+		return this.row(state, operation, slot);
+	}
+
+	private async watchedRecord(state: string, operation: string, limit: number) {
+		const slot = await this.slotOf(state, operation, limit);
+		if (slot < 0) return;
+		await this.client.watch([parkingRecordKey(state, slot)]);
+		return this.row(state, operation, slot);
+	}
+
+	private async slotOf(state: string, operation: string, limit: number) {
+		const directory = await parkingSlots(
+			this.client,
+			state,
+			this.registration.revision,
+			limit,
+		);
+		return directory.indexOf(operation);
+	}
+
+	private row(state: string, operation: string, slot: number) {
+		return getParkingRow(
+			this.client,
+			state,
+			operation,
+			slot,
+			this.registration.revision,
+		);
 	}
 
 	async incident(
@@ -102,32 +146,35 @@ export class RedisParkingOperator {
 		member = this.registered(member);
 		await this.registration.verifySeal(this.client);
 		const key = this.registration.addresses.parkingState(member.parking);
-		return this.session.watched([key], async () => {
-			const row = await getIncident(
-				this.client,
-				key,
-				this.registration.revision,
-				member.parkingRetry.maxPending,
-			);
-			if (!row) return;
-			const old = await this.client.sendCommand(["HGET", key, "incident"]);
-			if (String(old) !== JSON.stringify(row)) {
-				try {
-					await this.session.execute([
-						[
-							"HSET",
-							key,
-							"incident",
-							JSON.stringify(row),
-							...(row.status === "open" ? ["incident-open", row.id] : []),
-						],
-					]);
-				} catch (e) {
-					if (!String(e).includes("OOM")) throw e;
+		return this.session.watched(
+			[key, ...parkingRecordKeys(key, member.parkingRetry.maxPending)],
+			async () => {
+				const row = await getIncident(
+					this.client,
+					key,
+					this.registration.revision,
+					member.parkingRetry.maxPending,
+				);
+				if (!row) return;
+				const old = await this.client.sendCommand(["HGET", key, "incident"]);
+				if (String(old) !== JSON.stringify(row)) {
+					try {
+						await this.session.execute([
+							[
+								"HSET",
+								key,
+								"incident",
+								JSON.stringify(row),
+								...(row.status === "open" ? ["incident-open", row.id] : []),
+							],
+						]);
+					} catch (e) {
+						if (!String(e).includes("OOM")) throw e;
+					}
 				}
-			}
-			return row;
-		});
+				return row;
+			},
+		);
 	}
 
 	private registered(member: ManifestSubscription) {
@@ -149,44 +196,54 @@ export class RedisParkingOperator {
 	): Promise<string> {
 		member = this.registered(member);
 		const { state, operation } = this.target(member, route, position);
-		return this.session.watched([state], async () => {
-			const row = await this.inspect(member, route, position);
-			const now = await this.now();
-			if (
-				!row ||
-				!previousToken ||
-				row.token !== previousToken ||
-				row.issue !== "unknown" ||
-				row.position ||
-				row.untilMs === undefined ||
-				now < row.untilMs ||
-				((row.ends === undefined || now < row.ends) &&
-					row.attempts < member.parkingRetry.maxAttempts &&
-					!("trial" in row))
-			)
-				throw drift("a retired exhausted unknown parking reservation");
-			await this.registration.verifyMember(this.client, member);
-			const nonce = crypto.randomUUID();
-			const proof = {
-				token: previousToken,
-				nonce,
-				ticket: crypto.randomUUID(),
-				issued: now,
-				untilMs: now + 5000,
-				proved: false,
-			};
-			await this.session.execute([
-				["HSET", state, `c:${operation}`, JSON.stringify(proof)],
-				[
-					"SET",
-					`${state}:proof:${row.slot}`,
+		const limit = member.parkingRetry.maxPending;
+		return this.session.watched(
+			[state, parkingStripeKey(state, operation, limit)],
+			async () => {
+				const record = await this.watchedRecord(state, operation, limit);
+				const row = record && !record.invokable ? record.row : undefined;
+				const now = await this.now();
+				if (
+					!row ||
+					!previousToken ||
+					row.token !== previousToken ||
+					row.issue !== "unknown" ||
+					row.position ||
+					row.untilMs === undefined ||
+					now < row.untilMs ||
+					((row.ends === undefined || now < row.ends) &&
+						row.attempts < member.parkingRetry.maxAttempts &&
+						!("trial" in row))
+				)
+					throw drift("a retired exhausted unknown parking reservation");
+				await this.registration.verifyMember(this.client, member);
+				const nonce = crypto.randomUUID();
+				const proof = {
+					token: previousToken,
 					nonce,
-					"PXAT",
-					String(proof.untilMs),
-				],
-			]);
-			return nonce;
-		});
+					ticket: crypto.randomUUID(),
+					issued: now,
+					untilMs: now + 5000,
+					proved: false,
+				};
+				await this.session.execute([
+					[
+						"HSET",
+						parkingRecordKey(state, row.slot),
+						"c",
+						JSON.stringify(proof),
+					],
+					[
+						"SET",
+						parkingProofKey(state, row.slot),
+						nonce,
+						"PXAT",
+						String(proof.untilMs),
+					],
+				]);
+				return nonce;
+			},
+		);
 	}
 
 	async retryAfterRecovery(
@@ -198,9 +255,18 @@ export class RedisParkingOperator {
 		member = this.registered(member);
 		const { state, operation, sink } = this.target(member, route, position);
 		await this.session.watched(
-			[state, this.registration.addresses.routeKey(sink)],
+			[
+				state,
+				parkingStripeKey(state, operation, member.parkingRetry.maxPending),
+				this.registration.addresses.routeKey(sink),
+			],
 			async () => {
-				const row = await this.inspect(member, route, position);
+				const record = await this.watchedRecord(
+					state,
+					operation,
+					member.parkingRetry.maxPending,
+				);
+				const row = record && !record.invokable ? record.row : undefined;
 				if (
 					!row ||
 					typeof previousToken !== "string" ||
@@ -217,15 +283,12 @@ export class RedisParkingOperator {
 					);
 				await this.registration.verifyMember(this.client, member);
 				const now = await this.now();
-				const expiryKey = `${state}:proof:${row.slot}`;
+				const expiryKey = parkingProofKey(state, row.slot);
+				const slotKey = parkingRecordKey(state, row.slot);
 				if (row.issue === "unknown") {
 					await this.client.watch([expiryKey]);
 					const nonce = await this.client.sendCommand(["GET", expiryKey]);
-					const raw = await this.client.sendCommand([
-						"HGET",
-						state,
-						`c:${operation}`,
-					]);
+					const raw = await this.client.sendCommand(["HGET", slotKey, "c"]);
 					const proof = raw && JSON.parse(String(raw));
 					if (
 						!proof ||
@@ -285,8 +348,8 @@ export class RedisParkingOperator {
 					issue: "unknown",
 				};
 				const [updated] = await this.session.execute([
-					["HSET", state, `m:${operation}`, JSON.stringify(next)],
-					["HDEL", state, `c:${operation}`],
+					["HSET", slotKey, "m", JSON.stringify(next)],
+					["HDEL", slotKey, "c"],
 					["DEL", expiryKey],
 				]);
 				if (updated !== 0) throw drift("existing parking decision changed");
@@ -306,29 +369,39 @@ export class RedisParkingOperator {
 			position,
 		);
 		await this.registration.verifyMember(this.client, member);
-		return this.session.watched([state, source], async () => {
-			const record = await getParkingRow(this.client, state, operation);
-			if (!record || (!record.row.position && !record.invokable)) return false;
-			const pending = await this.client.sendCommand([
-				"XPENDING",
+		const limit = member.parkingRetry.maxPending;
+		return this.session.watched(
+			[
+				state,
 				source,
-				group,
-				id,
-				id,
-				"1",
-			]);
-			if (!Array.isArray(pending) || pending.length) return false;
-			await this.session.execute([
-				await retirementFields(
-					this.client,
-					state,
-					this.registration.revision,
-					member.parkingRetry.maxPending,
-					operation,
-					record.row,
-				),
-			]);
-			return true;
-		});
+				parkingStripeKey(state, operation, limit),
+				...parkingRecordKeys(state, limit),
+			],
+			async () => {
+				const record = await this.record(state, operation, limit);
+				if (!record || (!record.row.position && !record.invokable))
+					return false;
+				const pending = await this.client.sendCommand([
+					"XPENDING",
+					source,
+					group,
+					id,
+					id,
+					"1",
+				]);
+				if (!Array.isArray(pending) || pending.length) return false;
+				await this.session.execute(
+					await retirementCommands(
+						this.client,
+						state,
+						this.registration.revision,
+						member.parkingRetry.maxPending,
+						operation,
+						record.row,
+					),
+				);
+				return true;
+			},
+		);
 	}
 }

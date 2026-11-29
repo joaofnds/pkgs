@@ -1,3 +1,4 @@
+import { parkingHashCommands, parkingStringCommands } from "./redis-addresses";
 import {
 	drift,
 	fields,
@@ -79,17 +80,16 @@ export async function runtimeAccess(
 			]),
 		]),
 	);
-	const states = new Map(
-		manifest.topics.flatMap((part) =>
-			part.subscriptions.map(
-				(member) =>
-					[
-						addresses.parkingState(member.parking),
-						addresses.stream(member.parking),
-					] as const,
-			),
-		),
-	);
+	const hashSinks = new Map<string, string>();
+	const stringSinks = new Map<string, string>();
+	for (const part of manifest.topics) {
+		for (const member of part.subscriptions) {
+			const sink = addresses.stream(member.parking);
+			const keys = addresses.parkingKeys(member);
+			for (const key of keys.hashes) hashSinks.set(`~${key}`, sink);
+			for (const key of keys.strings) stringSinks.set(`~${key}`, sink);
+		}
+	}
 	const writes = new Set<string>();
 	const preserved: string[] = [];
 	const decisionSinks = new Set<string>();
@@ -101,29 +101,20 @@ export async function runtimeAccess(
 			.sort()
 			.join(" ");
 		const keys = String(selector.get("keys")).split(" ");
-		if (commands === "+hdel +hget +hmget +hset +hsetnx -@all" && keys.length) {
+		if (
+			commands === `${parkingHashCommands} -@all` ||
+			commands === `${parkingStringCommands} -@all`
+		) {
+			const hashes = commands === `${parkingHashCommands} -@all`;
+			const allowed = hashes ? hashSinks : stringSinks;
 			for (const key of keys) {
-				const sink = states.get(key.slice(1));
-				if (!key.startsWith("~") || !sink)
-					throw drift("unscoped parking decision selector");
+				const sink = allowed.get(key);
+				if (!sink) throw drift("unscoped parking decision selector");
 				decisionSinks.add(sink);
 			}
-			preserved.push(`(+hdel +hget +hmget +hset +hsetnx ${keys.join(" ")})`);
-			continue;
-		}
-		if (commands === "+del +get +set -@all") {
-			for (const key of keys) {
-				const sink =
-					key.startsWith("~") &&
-					(key.endsWith(":attempt")
-						? states.get(key.slice(1, -8))
-						: key.endsWith(":slot:*")
-							? states.get(key.slice(1, -7))
-							: undefined);
-				if (!sink) throw drift("unscoped parking attempt fence");
-				decisionSinks.add(sink);
-			}
-			preserved.push(`(+get +set +del ${keys.join(" ")})`);
+			preserved.push(
+				`(${hashes ? parkingHashCommands : parkingStringCommands} ${keys.join(" ")})`,
+			);
 			continue;
 		}
 		if (commands === "+setnx -@all") {

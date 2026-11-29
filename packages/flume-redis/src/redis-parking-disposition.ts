@@ -1,9 +1,11 @@
 import {
 	Bytes,
 	DeadLetter,
+	DeliveryAdmissionError,
 	DeliveryDisposition,
 	DeliveryExecution,
 	Envelope,
+	guardDeliveryExecution,
 	MAX_PARKING_FRAME_BYTES,
 	ManifestSubscription,
 	PublishOutcomeError,
@@ -17,6 +19,13 @@ import { ErrorReply, RESP_TYPES } from "redis";
 import type { WriteClient } from "./clients";
 import { RedisCommandRefused } from "./redis-command-refused";
 import { RedisConnection } from "./redis-connection";
+import { admitParkingSource } from "./redis-parking-admission";
+import {
+	parkingAttemptKey,
+	parkingFenceKey,
+	parkingRecordKey,
+	parkingStripeKey,
+} from "./redis-parking-keys";
 import {
 	execNative,
 	expired,
@@ -26,13 +35,13 @@ import {
 	owned,
 	ParkingRow,
 	ParkingSource,
-	parkingSlots,
 	redisNow,
 	refuseParkingSlot,
-	retirementFields,
+	retirementCommands,
 	transaction,
 	watchedTransaction,
 } from "./redis-parking-native";
+import { retainedParkingSource } from "./redis-parking-original";
 import { RedisRegistration } from "./redis-registration";
 import { compareStreamIds } from "./stream-id";
 
@@ -42,13 +51,37 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 	private readonly sink: string;
 	private readonly op: string;
 	private readonly retryDelay: RetryDelayPolicy;
+	readonly execution: DeliveryExecution;
+	private nativeDeadline = Infinity;
 	private charged = false;
 	private readonly deliveryToken = crypto.randomUUID();
 	private sourceSlot?: number;
-	private get fence() {
+	private get slot() {
 		if (this.sourceSlot === undefined)
-			throw new RedisCommandRefused("Missing native delivery fence");
-		return `${this.key}:slot:${this.sourceSlot}`;
+			throw new RedisCommandRefused("Missing native delivery slot");
+		return this.sourceSlot;
+	}
+	private get fence() {
+		return parkingFenceKey(this.key, this.slot);
+	}
+	private get recordKey() {
+		return parkingRecordKey(this.key, this.slot);
+	}
+	private get stripe() {
+		return parkingStripeKey(
+			this.key,
+			this.op,
+			this.member.parkingRetry.maxPending,
+		);
+	}
+	private record(c: WriteClient) {
+		return getParkingRow(
+			c,
+			this.key,
+			this.op,
+			this.slot,
+			this.registration.revision,
+		);
 	}
 	private async verifyFence(client: WriteClient) {
 		if ((await client.get(this.fence)) !== this.deliveryToken)
@@ -61,22 +94,25 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 		private readonly window: PublishWindow,
 		private readonly registration: RedisRegistration,
 		private readonly member: ManifestSubscription,
-		private readonly execution: DeliveryExecution,
+		execution: DeliveryExecution,
 		private readonly source: ParkingSource,
 		private readonly settlementTimeoutMs: number,
 		private readonly observeCapacity: (full: boolean) => void,
 		private readonly leaseMs: number,
 		private readonly maintenanceFailed: (cause: unknown) => void,
 	) {
+		this.execution = guardDeliveryExecution(execution, () => {
+			if (execution.now() >= this.nativeDeadline)
+				throw new DeliveryAdmissionError("lease");
+		});
 		const { initialMs, maximumMs } = member.parkingRetry;
 		this.retryDelay = new RetryDelayPolicy({ initialMs, maximumMs });
 		this.key = registration.addresses.parkingState(member.parking);
-		this.guard = `${this.key}:attempt`;
+		this.guard = parkingAttemptKey(this.key);
 		this.sink = registration.addresses.stream(member.parking);
 		this.op = `${source.route}:${source.id}`;
 	}
-	private candidate(at: number) {
-		const s = this.source;
+	private candidate(at: number, s: ParkingSource) {
 		const details = {
 			destination: this.member.parking.key(),
 			deliveryCount: s.count,
@@ -122,111 +158,33 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 		return this.admit();
 	}
 	private async admit(
-		raw?: Bytes,
+		frame?: Bytes,
 	): Promise<"invoke" | "settle" | "held" | "resume-parking"> {
 		this.execution.assertCanInvoke();
-		const p = this.member.parkingRetry,
-			deadline = performance.now() + this.settlementTimeoutMs;
 		try {
-			return await watchedTransaction(
-				this.connection.control,
-				deadline,
-				[this.key, this.source.stream],
-				(c) =>
-					Promise.all([
-						parkingSlots(c, this.key, this.registration.revision, p.maxPending),
-						getParkingRow(c, this.key, this.op),
-						c.sendCommand(["TIME"]),
-						owned(c, this.source, this.leaseMs),
-					]),
-				async (c, [slots, record, clock, remainingLease]) => {
-					const t = redisNow(clock),
-						free = slots.indexOf(null);
-					this.observeCapacity(free < 0);
-					if (slots.indexOf(this.op) !== (record?.row.slot ?? -1))
-						return refuseParkingSlot(c);
-					const slot = record?.row.slot ?? free;
-					if (slot < 0) return "held";
-					const fence = `${this.key}:slot:${slot}`;
-					const grant = [
-						"SET",
-						fence,
-						this.deliveryToken,
-						"PXAT",
-						String(t + remainingLease),
-					];
-					this.sourceSlot = slot;
-					if (record) {
-						if (
-							!record.invokable &&
-							!record.row.position &&
-							(expired(record.row, t) || record.row.next > t)
-						)
-							return "held";
-						const commands: (string | Buffer)[][] = [grant];
-						if (
-							record.invokable &&
-							record.row.originalCount !== this.source.count
-						) {
-							const refreshed = {
-								...record.row,
-								originalCount: this.source.count,
-								template: raw === undefined,
-							};
-							commands.push([
-								"HSET",
-								this.key,
-								`m:${this.op}`,
-								JSON.stringify(refreshed),
-								`b:${this.op}`,
-								Buffer.from(raw ?? this.candidate(t)),
-							]);
-						}
-						this.execution.assertCanInvoke();
-						await execNative(c, commands);
-						this.charged = true;
-						return record.invokable
-							? "invoke"
-							: record.row.position
-								? "settle"
-								: "resume-parking";
-					}
-					if (free < 0) return "held";
-					const row: ParkingRow = {
-						slot: free,
-						originalCount: this.source.count,
-						attempts: 0,
-						totalAttempts: 0,
-						episode: 1,
-						limit: p.maxAttempts,
-						last: t,
-						next: t,
-						template: raw === undefined,
-					};
-					this.execution.assertCanInvoke();
-					await execNative(c, [
-						[
-							"HSET",
-							this.key,
-							`s:${free}`,
-							this.op,
-							`m:${this.op}`,
-							JSON.stringify(row),
-							`v:${this.op}`,
-							"before-handler",
-							`b:${this.op}`,
-							Buffer.from(raw ?? this.candidate(t)),
-						],
-						grant,
-					]);
-					this.charged = true;
-					this.observeCapacity(slots.filter((x) => x === null).length === 1);
-					return "invoke";
-				},
-			);
-		} catch (e) {
+			const result = await admitParkingSource({
+				lane: this.connection.control,
+				state: this.key,
+				revision: this.registration.revision,
+				source: this.source,
+				token: this.deliveryToken,
+				execution: this.execution,
+				policy: this.member.parkingRetry,
+				leaseMs: this.leaseMs,
+				deadline: performance.now() + this.settlementTimeoutMs,
+				frame,
+				observeCapacity: this.observeCapacity,
+			});
+			if (result.outcome !== "held") {
+				this.sourceSlot = result.slot;
+				this.nativeDeadline = Math.min(this.nativeDeadline, result.expires);
+				this.execution.assertCanInvoke();
+				this.charged = true;
+			}
+			return result.outcome;
+		} catch (cause) {
 			this.observeCapacity(true);
-			throw e;
+			throw cause;
 		}
 	}
 	park(destination: Topic, frame: Bytes) {
@@ -260,7 +218,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 				await transaction(
 					this.connection.control,
 					performance.now() + this.settlementTimeoutMs,
-					[this.key, this.source.stream, this.fence],
+					[this.recordKey, this.source.stream, this.fence],
 					(c) => this.selectPermanent(c),
 				);
 		} catch (cause) {
@@ -296,7 +254,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 		try {
 			const token = crypto.randomUUID();
 			const reservation = await tx(
-				[this.key, this.guard, this.source.stream, this.fence],
+				[this.recordKey, this.guard, this.source.stream, this.fence],
 				(client) => this.reserveAttempt(client, token, end, frame),
 			);
 			if (!reservation) return;
@@ -307,7 +265,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 					const target = row.target;
 					const next = await tx(
 						[
-							this.key,
+							this.recordKey,
 							this.guard,
 							this.source.stream,
 							this.sink,
@@ -336,14 +294,14 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 					).catch(() => {});
 				throw e;
 			}
-			await tx([this.key, this.guard], async (c) => {
-				const current = await getParkingRow(c, this.key, this.op);
+			await tx([this.recordKey, this.guard], async (c) => {
+				const current = await this.record(c);
 				if (current?.row.token !== token)
 					throw new RedisCommandRefused("Unconfirmed parking receipt");
 				const confirmed = { ...row, position: row.target, issue: "confirmed" };
 				this.execution.assertCanSettle();
 				await execNative(c, [
-					["HSET", this.key, `m:${this.op}`, JSON.stringify(confirmed)],
+					["HSET", this.recordKey, "m", JSON.stringify(confirmed)],
 					...((await c.get(this.guard)) === token ? [["DEL", this.guard]] : []),
 				]);
 			});
@@ -364,18 +322,16 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 	}
 
 	// HDEL can commit the permanent choice even at noeviction OOM. The
-	// prewritten original and cause/count survive a crash before the full
-	// application frame is saved. The fallback is stamped at native parking.
+	// source fingerprint and count survive a crash before the full
+	// application frame is saved. The fallback is rebuilt from the stream.
 	private async selectPermanent(c: WriteClient) {
-		const record = await getParkingRow(c, this.key, this.op);
+		const record = await this.record(c);
 		if (!record) throw new RedisCommandRefused("Missing parking credit");
 		if (!record.invokable) return;
 		await owned(c, this.source, this.leaseMs);
 		await this.verifyFence(c);
 		this.execution.assertCanSettle();
-		const [selected] = await execNative(c, [
-			["HDEL", this.key, `v:${this.op}`],
-		]);
+		const [selected] = await execNative(c, [["HDEL", this.recordKey, "v"]]);
 		if (selected !== 1)
 			throw new RedisCommandRefused("Unconfirmed permanent disposition");
 	}
@@ -388,7 +344,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 	) {
 		await this.verifyFence(c);
 		const [record, active, clock, principal, lease] = await Promise.all([
-			getParkingRow(c, this.key, this.op),
+			this.record(c),
 			c.get(this.guard),
 			c.sendCommand(["TIME"]),
 			c.sendCommand<string>(["ACL", "WHOAMI"]),
@@ -401,20 +357,36 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 		if (row.position) return undefined;
 		if (active !== null || expired(row, t) || row.next > t)
 			throw new RedisCommandRefused("Parking attempt held");
-		const stored =
-			frame && row.template
-				? Buffer.from(frame)
-				: await getBinary(c, this.key, `b:${this.op}`);
-		if (!stored) throw new RedisCommandRefused("Missing retained parking body");
-		let body = stored;
-		if (row.template && !frame) {
-			const held = DeadLetter.parse(stored);
-			body = Buffer.from(
-				new DeadLetter({
-					body: held.body,
-					details: { ...held.details, parkedAt: new Date(t) },
-				}).toBytes(),
+		let body: Buffer;
+		if (row.template && frame) body = Buffer.from(frame);
+		else if (row.template) {
+			const raw = await retainedParkingSource(
+				c.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer }),
+				{
+					stream: this.source.stream,
+					route: this.source.route,
+					id: this.source.id,
+					sourceHash: row.sourceHash,
+				},
 			);
+			if (!raw)
+				throw new RedisCommandRefused(
+					"Original parking source is missing or changed",
+				);
+			body = Buffer.from(
+				this.candidate(t, {
+					...this.source,
+					body: raw.body,
+					format: raw.invalidFrame?.format,
+					replayId: raw.replayId,
+					count: row.originalCount,
+				}),
+			);
+		} else {
+			const stored = await getBinary(c, this.recordKey, "b");
+			if (!stored)
+				throw new RedisCommandRefused("Missing retained parking body");
+			body = stored;
 		}
 		const ends = row.ends ?? t + this.member.parkingRetry.episodeTimeoutMs;
 		const untilMs = Math.min(
@@ -444,12 +416,12 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 		const result = await execNative(c, [
 			[
 				"HSET",
-				this.key,
-				`m:${this.op}`,
+				this.recordKey,
+				"m",
 				JSON.stringify(reserved),
-				`b:${this.op}`,
+				"b",
 				body,
-				`o:${this.op}`,
+				"o",
 				token,
 			],
 			["SET", this.guard, token, "PXAT", String(untilMs)],
@@ -494,7 +466,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 			const next = { ...row, target: `${ms}-${sequence + 1n}` };
 			this.execution.assertCanSettle();
 			await execNative(c, [
-				["HSET", this.key, `m:${this.op}`, JSON.stringify(next)],
+				["HSET", this.recordKey, "m", JSON.stringify(next)],
 			]);
 			return next;
 		}
@@ -519,19 +491,19 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 		return transaction(
 			this.connection.control,
 			performance.now() + this.settlementTimeoutMs,
-			[this.key, this.guard],
+			[this.recordKey, this.guard],
 			async (c) => {
-				const record = await getParkingRow(c, this.key, this.op);
+				const record = await this.record(c);
 				if (record?.row.token !== token) return;
 				const clear =
 					(await c.get(this.guard)) === token ? [["DEL", this.guard]] : [];
 				if (issue === "capacity") {
-					await execNative(c, [["HDEL", this.key, `o:${this.op}`], ...clear]);
+					await execNative(c, [["HDEL", this.recordKey, "o"], ...clear]);
 					return;
 				}
 				const refused = { ...record.row, issue };
 				await execNative(c, [
-					["HSET", this.key, `m:${this.op}`, JSON.stringify(refused)],
+					["HSET", this.recordKey, "m", JSON.stringify(refused)],
 					...clear,
 				]);
 			},
@@ -545,16 +517,17 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 		if (this.charged) await this.retire(false);
 	}
 	private async retire(ack: boolean) {
-		let ackConfirmed = false;
+		let ackConfirmed = false,
+			retired = false;
 		const end = performance.now() + this.settlementTimeoutMs;
 		try {
 			await watchedTransaction(
 				this.connection.control,
 				end,
-				[this.key, this.fence],
+				[this.recordKey, this.fence, this.stripe],
 				(c) =>
 					Promise.all([
-						getParkingRow(c, this.key, this.op),
+						this.record(c),
 						owned(c, this.source, this.leaseMs),
 						this.verifyFence(c),
 						c.hGet(this.key, `s:${this.sourceSlot}`),
@@ -564,36 +537,42 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 						throw new RedisCommandRefused("Unsettled parking decision");
 					if (record.row.slot !== this.sourceSlot || occupant !== this.op)
 						return refuseParkingSlot(c);
+					const retirement =
+						!ack || record.invokable
+							? await retirementCommands(
+									c,
+									this.key,
+									this.registration.revision,
+									this.member.parkingRetry.maxPending,
+									this.op,
+									record.row,
+									{ slot: this.sourceSlot, occupant },
+								)
+							: [];
 					this.execution.assertCanSettle();
-					if (ack) {
-						const [result] = await execNative(c, [
-							["XACK", this.source.stream, this.source.group, this.source.id],
-						]);
-						if (result !== 1)
-							throw new RedisCommandRefused("Original XACK was not confirmed");
-						ackConfirmed = true;
-					} else
-						await execNative(c, [
-							await retirementFields(
-								c,
-								this.key,
-								this.registration.revision,
-								this.member.parkingRetry.maxPending,
-								this.op,
-								record.row,
-								{ slot: this.sourceSlot, occupant },
-							),
-						]);
+					if (!ack) {
+						await execNative(c, retirement);
+						return;
+					}
+
+					const [result] = await execNative(c, [
+						["XACK", this.source.stream, this.source.group, this.source.id],
+						...retirement,
+					]);
+					if (result !== 1)
+						throw new RedisCommandRefused("Original XACK was not confirmed");
+					ackConfirmed = true;
+					retired = retirement.length > 0;
 				},
 			);
-			if (ack)
+			if (ack && !retired)
 				await watchedTransaction(
 					this.connection.control,
 					end,
-					[this.key, this.fence],
+					[this.recordKey, this.fence, this.stripe],
 					(c) =>
 						Promise.all([
-							getParkingRow(c, this.key, this.op),
+							this.record(c),
 							c.xPendingRange(
 								this.source.stream,
 								this.source.group,
@@ -609,8 +588,9 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 						if (!record) return;
 						if (pending.length)
 							throw new RedisCommandRefused("Original remains pending");
-						await execNative(c, [
-							await retirementFields(
+						await execNative(
+							c,
+							await retirementCommands(
 								c,
 								this.key,
 								this.registration.revision,
@@ -619,7 +599,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 								record.row,
 								{ slot: this.sourceSlot, occupant },
 							),
-						]);
+						);
 					},
 				);
 		} catch (e) {

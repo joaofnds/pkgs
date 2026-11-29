@@ -220,6 +220,7 @@ export class Endpoints {
 		target: Position,
 	) {
 		const cred = this.identities[generation][role];
+		const addresses = new RedisAddresses(generation);
 		await this.run(node, async (c) => {
 			const permissions =
 				role === "admin"
@@ -234,7 +235,7 @@ export class Endpoints {
 							"+exec",
 						]
 					: [
-							new RedisAddresses(generation).aclPattern,
+							addresses.aclPattern,
 							"+ping",
 							"+hello",
 							"+client|setname",
@@ -250,8 +251,9 @@ export class Endpoints {
 							"+watch",
 							"+unwatch",
 							"+acl|whoami",
-							`(+hget +hmget +hset +hdel +hsetnx ~${target.parkingState})`,
-							`(+get +set +del ~${target.parkingState}:attempt ~${target.parkingState}:slot:*)`,
+							...addresses.parkingSelectors(
+								manifestFor(generation).topics[0].subscriptions,
+							),
 							`(+xadd ~${target.stream} ~${target.parking})`,
 							`(+xreadgroup +xack +xpending +xclaim +xautoclaim ~${target.stream} ~${target.replay})`,
 						];

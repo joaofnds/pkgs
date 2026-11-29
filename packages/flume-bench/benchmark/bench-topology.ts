@@ -152,12 +152,12 @@ export async function provisionRedis(
 	const replays = subscriptions.map((member) =>
 		addresses.replay(member.parking),
 	);
-	const parkingState = subscriptions.map((member) =>
-		addresses.parkingState(member.parking),
-	);
+	const parkingKeys = subscriptions.flatMap((member) => {
+		const { hashes, strings } = addresses.parkingKeys(member);
+		return [...hashes, ...strings];
+	});
 	const keys = [
-		...parkingState,
-		...parkingState.map((key) => `${key}:attempt`),
+		...parkingKeys,
 		...replays,
 		...replays.map((stream) => addresses.routeKey(stream)),
 		addresses.seal,
@@ -245,16 +245,7 @@ export async function provisionRedis(
 				`>${address.password}`,
 				addresses.aclPattern,
 				...redisDataCommands,
-				...(parkingState.length
-					? [
-							`(+hget +hmget +hset +hdel +hsetnx ${parkingState.map((key) => `~${key}`).join(" ")})`,
-						]
-					: []),
-				...(parkingState.length
-					? [
-							`(+get +set +del ${parkingState.flatMap((key) => [`~${key}:attempt`, `~${key}:slot:*`]).join(" ")})`,
-						]
-					: []),
+				...addresses.parkingSelectors(grant ? broadcast : subscriptions),
 				`(+xadd ${streams.map((stream) => `~${stream}`).join(" ")})`,
 				...(grant
 					? ["+acl|whoami", `(+setnx ~${addresses.claimKey(grant.issuanceId)})`]

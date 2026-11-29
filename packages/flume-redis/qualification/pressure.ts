@@ -211,8 +211,9 @@ async function exercise(url: string) {
 				"+multi",
 				"+exec",
 
-				`(+hget +hmget +hset +hdel +hsetnx ${(user === grant.principal ? [archiver] : partition.subscriptions).map((m) => `~${addresses.parkingState(m.parking)}`).join(" ")})`,
-				`(+get +set +del ${(user === grant.principal ? [archiver] : partition.subscriptions).map((m) => `~${addresses.parkingState(m.parking)}:attempt ~${addresses.parkingState(m.parking)}:slot:*`).join(" ")})`,
+				...addresses.parkingSelectors(
+					user === grant.principal ? [archiver] : partition.subscriptions,
+				),
 				"+acl|whoami",
 				"+type",
 				"+xinfo|groups",
@@ -245,8 +246,7 @@ async function exercise(url: string) {
 					"SETUSER",
 					user,
 					"clearselectors",
-					`(+hget +hmget +hset +hdel +hsetnx ~${addresses.parkingState(archiver.parking)})`,
-					`(+get +set +del ~${addresses.parkingState(archiver.parking)}:attempt ~${addresses.parkingState(archiver.parking)}:slot:*)`,
+					...addresses.parkingSelectors([archiver]),
 					`(+xadd ${keys.join(" ")})`,
 					`(+setnx ~${claim})`,
 				]);

@@ -1,10 +1,13 @@
-import { createHash } from "node:crypto";
-import { RESP_TYPES, WatchError } from "redis";
+import { createHash, randomUUID } from "node:crypto";
+import { ConsumerBindingError } from "@joaofnds/flume";
+import { ErrorReply, RESP_TYPES, WatchError } from "redis";
 import type { RedisParkingIncident } from "./broker-probe";
 import type { ReadClient, WriteClient } from "./clients";
 import type { RedisAdminClient } from "./redis-admin-session";
 import { RedisCommandLane } from "./redis-command-lane";
 import { RedisCommandRefused } from "./redis-command-refused";
+import { parkingRecordKey, parkingStripeKey } from "./redis-parking-keys";
+import { RedisParkingRowError } from "./redis-parking-row-error";
 import {
 	drift,
 	type RedisTopologyClient,
@@ -13,6 +16,7 @@ import {
 
 export interface ParkingRow {
 	slot: number;
+	sourceHash: string;
 	originalCount: number;
 	attempts: number;
 	totalAttempts: number;
@@ -59,16 +63,57 @@ export async function getParkingRow(
 	client: RedisTopologyClient,
 	key: string,
 	op: string,
+	slot: number,
+	revision: string,
 ): Promise<ParkingRecord | undefined> {
-	const raw = await client.sendCommand([
-		"HMGET",
-		key,
-		`m:${op}`,
-		`v:${op}`,
-		`o:${op}`,
-	]);
-	return parseParkingRow(raw);
+	const saved = await readParkingSlot(client, key, slot, revision);
+	return saved?.op === op ? saved.record : undefined;
 }
+
+export async function readParkingSlot(
+	client: RedisTopologyClient,
+	state: string,
+	slot: number,
+	revision: string,
+) {
+	let raw: unknown;
+	try {
+		raw = await client.sendCommand([
+			"HMGET",
+			parkingRecordKey(state, slot),
+			"revision",
+			"op",
+			"m",
+			"v",
+			"o",
+		]);
+	} catch (cause) {
+		if (cause instanceof ErrorReply && cause.message.startsWith("WRONGTYPE"))
+			throw new RedisParkingRowError(slot);
+		throw cause;
+	}
+	if (!Array.isArray(raw) || raw.length !== 5 || String(raw[0]) !== revision)
+		throw new RedisParkingRowError(slot);
+	if (raw[1] === null) {
+		if (raw.slice(2).some((v) => v !== null))
+			throw new RedisParkingRowError(slot);
+		return;
+	}
+	const op = String(raw[1]);
+	if (!/^(?:live|replay):[0-9]+-[0-9]+$/.test(op))
+		throw new RedisParkingRowError(slot);
+	try {
+		const record = parseParkingRow(raw.slice(2));
+		if (!record || record.row.slot !== slot)
+			throw new RedisParkingRowError(slot);
+		return { op, record };
+	} catch (cause) {
+		if (cause instanceof ConsumerBindingError)
+			throw new RedisParkingRowError(slot);
+		throw cause;
+	}
+}
+
 function whole(
 	value: unknown,
 	min: number,
@@ -100,6 +145,8 @@ function decodeParkingRow(raw: unknown): ParkingRow {
 		!row ||
 		typeof row !== "object" ||
 		!whole(row.slot, 0, 63) ||
+		typeof row.sourceHash !== "string" ||
+		!/^[a-f0-9]{64}$/.test(row.sourceHash) ||
 		!whole(row.originalCount, 1) ||
 		!whole(row.limit, 1, 8) ||
 		!whole(row.attempts, 0, row.limit) ||
@@ -166,14 +213,17 @@ export async function owned(
 	source: ParkingSource,
 	leaseMs: number,
 ) {
-	const rows = await client.sendCommand([
-		"XPENDING",
-		source.stream,
-		source.group,
-		source.id,
-		source.id,
-		"1",
-	]);
+	const rows = await client.sendCommand(pendingOwnerCommand(source));
+	return remainingSourceLease(rows, source, leaseMs);
+}
+export function pendingOwnerCommand(source: ParkingSource) {
+	return ["XPENDING", source.stream, source.group, source.id, source.id, "1"];
+}
+export function remainingSourceLease(
+	rows: unknown,
+	source: ParkingSource,
+	leaseMs: number,
+) {
 	if (
 		!Array.isArray(rows) ||
 		!Array.isArray(rows[0]) ||
@@ -193,6 +243,33 @@ export async function getBinary(
 		.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer })
 		.sendCommand<Buffer | null>(["HGET", key, field]);
 }
+export async function parkingRecordMissing(
+	client: ReadClient,
+	key: string,
+	op: string,
+	slot: number,
+	revision: string,
+): Promise<boolean> {
+	await client.watch([key, parkingRecordKey(key, slot)]);
+	try {
+		const [occupant, record] = await Promise.all([
+			client.hGet(key, `s:${slot}`),
+			getParkingRow(client, key, op, slot, revision),
+		]);
+		if (record || occupant === null || String(occupant) !== op) return false;
+
+		// The two reads can straddle an acknowledgement's slot retirement.
+		// Without this watched EXEC, that retirement reports a healthy slot as
+		// damaged.
+		await client.multi().exec();
+		return true;
+	} catch (e) {
+		if (e instanceof WatchError) return false;
+		throw e;
+	} finally {
+		await client.unwatch();
+	}
+}
 export async function refuseParkingSlot(
 	client: Pick<RedisAdminClient, "multi">,
 ): Promise<never> {
@@ -202,7 +279,7 @@ export async function refuseParkingSlot(
 	await client.multi().exec();
 	throw drift("parking slot ownership");
 }
-export async function retirementFields(
+export async function retirementCommands(
 	client: Pick<RedisAdminClient, "sendCommand" | "multi">,
 	key: string,
 	revision: string,
@@ -210,29 +287,27 @@ export async function retirementFields(
 	op: string,
 	row: ParkingRow,
 	observed?: { slot: number | undefined; occupant: string | null },
-): Promise<string[]> {
+): Promise<string[][]> {
 	if (row.slot >= limit || (observed && observed.slot !== row.slot))
 		return refuseParkingSlot(client);
-	const occupant = observed
-		? observed.occupant
-		: await client.sendCommand(["HGET", key, `s:${row.slot}`]);
-	if (occupant === null || String(occupant) !== op)
+	const [occupant, record] = await Promise.all([
+		observed
+			? observed.occupant
+			: client.sendCommand(["HGET", key, `s:${row.slot}`]),
+		getParkingRow(client, key, op, row.slot, revision),
+	]);
+	if (!record || occupant === null || String(occupant) !== op)
 		return refuseParkingSlot(client);
-	const fields = [
-		"HDEL",
-		key,
-		`s:${row.slot}`,
-		`m:${op}`,
-		`v:${op}`,
-		`b:${op}`,
-		`c:${op}`,
-		`o:${op}`,
-	];
+	const clear = ["HDEL", key, `s:${row.slot}`];
 	if (row.position) {
 		const incident = await getIncident(client, key, revision, limit, op);
-		if (incident?.status === "resolved") fields.push("incident-open");
+		if (incident?.status === "resolved") clear.push("incident-open");
 	}
-	return fields;
+	return [
+		clear,
+		["HDEL", parkingRecordKey(key, row.slot), "op", "m", "v", "b", "c", "o"],
+		["SET", parkingStripeKey(key, op, limit), randomUUID()],
+	];
 }
 export async function execNative(
 	client: WriteClient,
@@ -263,7 +338,7 @@ export function transaction<T>(
 		release,
 	);
 }
-export function watchedTransaction<Read, T>(
+export async function watchedTransaction<Read, T>(
 	lane: RedisCommandLane,
 	deadline: number,
 	watch: string[],
@@ -271,7 +346,9 @@ export function watchedTransaction<Read, T>(
 	work: (client: WriteClient, state: Read) => Promise<T>,
 	release?: () => void,
 ): Promise<T> {
-	return lane.execute(
+	const outcome = await lane.execute<
+		{ value: T } | { evidence: ConsumerBindingError }
+	>(
 		deadline,
 		async (c) => {
 			const before = queues.get(lane) ?? Promise.resolve(),
@@ -298,8 +375,12 @@ export function watchedTransaction<Read, T>(
 						check();
 						const result = await work(c, state);
 						completed = true;
-						return result;
+						return { value: result };
 					} catch (e) {
+						// A checked native reply can establish corrupt per-source evidence.
+						// Propagate it after UNWATCH without retiring the verified socket used by
+						// independent deliveries. Transport and cleanup errors still retire it.
+						if (e instanceof ConsumerBindingError) return { evidence: e };
 						if (!(e instanceof WatchError)) throw e;
 					} finally {
 						if (
@@ -316,6 +397,8 @@ export function watchedTransaction<Read, T>(
 		},
 		release,
 	);
+	if ("evidence" in outcome) throw outcome.evidence;
+	return outcome.value;
 }
 
 export async function getIncident(
@@ -326,28 +409,32 @@ export async function getIncident(
 	retiring?: string,
 ): Promise<RedisParkingIncident | undefined> {
 	const slots = await parkingSlots(client, key, revision, limit);
-	const active = slots.filter((s): s is string => s !== null && s !== retiring);
-	const fields = active.flatMap((op) => [`m:${op}`, `v:${op}`, `o:${op}`]);
 	const reply = await client.sendCommand([
 		"HMGET",
 		key,
 		"incident",
 		"sink",
 		"incident-open",
-		...fields,
 	]);
-	if (!Array.isArray(reply) || reply.length !== 3 + fields.length)
-		throw drift("parking incident rows");
+	if (!Array.isArray(reply) || reply.length !== 3)
+		throw drift("parking incident authority");
 	const [raw, sink, open] = reply;
 	const existing =
 		raw === null
 			? undefined
 			: (JSON.parse(String(raw)) as RedisParkingIncident);
 	const t = redisNow(await client.sendCommand(["TIME"]));
-	const rows = active.map((op, index) => ({
-		op,
-		record: parseParkingRow(reply.slice(3 + 3 * index, 6 + 3 * index)),
-	}));
+	const rows: { op: string; record: ParkingRecord | undefined }[] = [];
+	for (const [slot, op] of slots.entries()) {
+		if (!op || op === retiring) continue;
+		let record: ParkingRecord | undefined;
+		try {
+			record = await getParkingRow(client, key, op, slot, revision);
+		} catch (e) {
+			if (!(e instanceof RedisParkingRowError)) throw e;
+		}
+		rows.push({ op, record });
+	}
 	const terminal = rows.find(
 		({ record }) =>
 			record &&
@@ -403,9 +490,12 @@ export function matchesParkingFrame(
 // the authority hash. The explicit ID, source and full bytes prove that result.
 export async function reconcileParkingReceipt(
 	client: ReadClient,
-	key: string,
-	sink: string,
-	op: string,
+	{
+		key,
+		sink,
+		op,
+		revision,
+	}: { key: string; sink: string; op: string; revision: string },
 	record: ParkingRecord,
 	t: number,
 	check: () => void,
@@ -419,9 +509,10 @@ export async function reconcileParkingReceipt(
 		t < (row.untilMs ?? 0)
 	)
 		return record;
-	await client.watch([key, sink]);
+	const slotKey = parkingRecordKey(key, row.slot);
+	await client.watch([key, slotKey, sink]);
 	try {
-		const current = await getParkingRow(client, key, op);
+		const current = await getParkingRow(client, key, op, row.slot, revision);
 		if (
 			!current ||
 			current.row.token !== row.token ||
@@ -437,8 +528,8 @@ export async function reconcileParkingReceipt(
 		if (!matches.length) return current;
 		const body = await client.sendCommand<Buffer | null>([
 			"HGET",
-			key,
-			`b:${op}`,
+			slotKey,
+			"b",
 		]);
 		if (!body || !matchesParkingFrame(matches[0][1], body, op)) return current;
 		const confirmed = {
@@ -447,7 +538,7 @@ export async function reconcileParkingReceipt(
 			issue: "confirmed" as const,
 		};
 		check();
-		await client.multi().hSet(key, `m:${op}`, JSON.stringify(confirmed)).exec();
+		await client.multi().hSet(slotKey, "m", JSON.stringify(confirmed)).exec();
 		return { row: confirmed, invokable: false };
 	} finally {
 		await client.unwatch();

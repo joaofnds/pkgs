@@ -2,8 +2,17 @@ import { ManifestSubscription, TopologyManifest } from "@joaofnds/flume";
 import { ReclaimOptions, resolveReclaim } from "./options";
 import { RedisAdminClient, RedisAdminSession } from "./redis-admin-session";
 import {
+	parkingAttemptKey,
+	parkingFenceKey,
+	parkingProofKey,
+	parkingRecordKeys,
+	parkingRecoveryKey,
+	parkingStripeAt,
+} from "./redis-parking-keys";
+import {
 	drift,
 	fields,
+	missing,
 	RedisRegistration,
 	RedisTopologyReceipt,
 	sameReceipt,
@@ -38,6 +47,16 @@ export class RedisTopologyAdmin {
 	async provisionRoutes(): Promise<RedisTopologyReceipt> {
 		const { manifest, addresses, revision } = this.registration;
 		const members = manifest.topics.flatMap((p) => p.subscriptions);
+		const parking = members.map((member) => {
+			const state = addresses.parkingState(member.parking);
+			const slots = parkingRecordKeys(state, member.parkingRetry.maxPending);
+			return {
+				member,
+				state,
+				slots,
+				stripes: slots.map((_, index) => parkingStripeAt(state, index)),
+			};
+		});
 		const routes = manifest.topics.flatMap(({ topic, subscriptions }) => [
 			addresses.stream(topic),
 			...subscriptions.flatMap((member) => [
@@ -56,7 +75,17 @@ export class RedisTopologyAdmin {
 				}
 				const keys = [
 					addresses.membershipRevision,
-					...members.map((m) => addresses.parkingState(m.parking)),
+					...parking.flatMap(({ state, slots, stripes }) => [
+						state,
+						...slots,
+						...stripes,
+						parkingAttemptKey(state),
+						parkingRecoveryKey(state),
+						...slots.flatMap((_, index) => [
+							parkingFenceKey(state, index),
+							parkingProofKey(state, index),
+						]),
+					]),
 					...routes.flatMap((stream) => [stream, addresses.routeKey(stream)]),
 					...manifest.topics.flatMap((part) =>
 						part.subscriptions.map((member) =>
@@ -64,13 +93,14 @@ export class RedisTopologyAdmin {
 						),
 					),
 				];
+				await this.client.watch(keys);
 				if (Number(await this.client.sendCommand(["EXISTS", ...keys])) !== 0)
 					throw drift("unsealed generation with surviving resources");
-				const initial = members.map((member) => {
+				const initial = parking.map(({ member, state }) => {
 					const p = member.parkingRetry;
 					return [
 						"HSET",
-						addresses.parkingState(member.parking),
+						state,
 						"revision",
 						revision,
 						"sink",
@@ -89,21 +119,27 @@ export class RedisTopologyAdmin {
 						String(p.episodeTimeoutMs),
 					];
 				});
+				const slots = parking.flatMap(({ slots }) => slots);
 				await this.transaction(
 					[
 						...initial,
+						...slots.map((slot) => ["HSET", slot, "revision", revision]),
 						[
 							"MSET",
 							addresses.seal,
 							revision,
 							addresses.membershipRevision,
 							"0",
+							...parking.flatMap(({ stripes }) =>
+								stripes.flatMap((key) => [key, revision]),
+							),
 						],
 					],
-					[...initial.map(() => 8), "OK"],
+					[...initial.map(() => 8), ...slots.map(() => 1), "OK"],
 				);
 			},
 		);
+		for (const member of members) await this.verifyParking(member);
 		for (const stream of routes) await this.provisionRoute(stream);
 		return this.registration.receipt;
 	}
@@ -112,6 +148,55 @@ export class RedisTopologyAdmin {
 		if (!sameReceipt(this.registration.receipt, receipt))
 			throw drift("trusted route receipt");
 		await this.registration.verifyRoutes(this.client);
+		for (const partition of this.registration.manifest.topics)
+			for (const member of partition.subscriptions)
+				await this.verifyParking(member);
+	}
+	private async verifyParking(member: ManifestSubscription) {
+		const { addresses, revision } = this.registration;
+		const state = addresses.parkingState(member.parking);
+		const slots = parkingRecordKeys(state, member.parkingRetry.maxPending);
+		const [header, owners, stripes] = await Promise.all([
+			this.client.sendCommand([
+				"HMGET",
+				state,
+				"revision",
+				"maxPending",
+				"sink",
+			]),
+			Promise.all(
+				slots.map((key) => this.client.sendCommand(["HGET", key, "revision"])),
+			),
+			this.client.sendCommand([
+				"MGET",
+				...slots.map((_, i) => parkingStripeAt(state, i)),
+			]),
+		]);
+		if (
+			!Array.isArray(header) ||
+			header.length !== 3 ||
+			!Array.isArray(stripes) ||
+			stripes.length !== slots.length
+		)
+			throw drift("parking reservation state");
+		if (
+			header.includes(null) ||
+			owners.includes(null) ||
+			stripes.includes(null)
+		)
+			throw missing("parking reservation state");
+		if (
+			String(header[0]) !== revision ||
+			String(header[1]) !== String(slots.length) ||
+			String(header[2]) !== addresses.stream(member.parking) ||
+			owners.some((value) => String(value) !== revision) ||
+			stripes.some(
+				(value) =>
+					String(value) !== revision &&
+					!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(String(value)),
+			)
+		)
+			throw drift("parking reservation state");
 	}
 	async verifyEnrollment(
 		member: ManifestSubscription,

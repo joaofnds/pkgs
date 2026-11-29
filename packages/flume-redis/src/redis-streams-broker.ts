@@ -52,6 +52,7 @@ import { RedisConnection } from "./redis-connection";
 import { withRedisDeadline } from "./redis-deadline";
 import { RedisHandles } from "./redis-handles";
 import { RedisParkingDisposition } from "./redis-parking-disposition";
+import { parkingRecordKey, parkingStripeKey } from "./redis-parking-keys";
 import {
 	execNative,
 	getBinary,
@@ -616,16 +617,34 @@ export class RedisStreamsBroker implements Broker {
 				route === "live"
 					? this.addresses.stream(member.topic)
 					: this.addresses.replay(member.parking);
+		const slots = await lane.run((writer) =>
+			parkingSlots(
+				writer,
+				state,
+				this.registration.revision,
+				member.parkingRetry.maxPending,
+			),
+		);
+		const slot = slots.indexOf(op);
+		if (slot < 0)
+			throw new RedisCommandRefused("Missing parking challenge source");
+		const slotKey = parkingRecordKey(state, slot);
 		const exchange = (answer?: string) =>
 			transaction(
 				lane,
 				deadline,
-				[state, source, this.addresses.routeKey(sink)],
+				[
+					state,
+					slotKey,
+					parkingStripeKey(state, op, member.parkingRetry.maxPending),
+					source,
+					this.addresses.routeKey(sink),
+				],
 				async (writer) => {
 					check();
 					const [record, raw, clock, pending] = await Promise.all([
-						getParkingRow(writer, state, op),
-						writer.hGet(state, `c:${op}`),
+						getParkingRow(writer, state, op, slot, this.registration.revision),
+						writer.hGet(slotKey, "c"),
 						writer.sendCommand(["TIME"]),
 						writer.xPendingRange(source, group, id, id, 1),
 					]);
@@ -651,12 +670,7 @@ export class RedisStreamsBroker implements Broker {
 						throw new RedisCommandRefused("Invalid parking response");
 					check();
 					await execNative(writer, [
-						[
-							"HSET",
-							state,
-							`c:${op}`,
-							JSON.stringify({ ...proof, proved: true }),
-						],
+						["HSET", slotKey, "c", JSON.stringify({ ...proof, proved: true })],
 					]);
 					return "proved";
 				},
@@ -676,7 +690,7 @@ export class RedisStreamsBroker implements Broker {
 			Math.min(deadline, credit.deadline),
 			async (writer) => {
 				check();
-				const frame = await getBinary(writer, state, `b:${op}`);
+				const frame = await getBinary(writer, slotKey, "b");
 				if (!frame) throw new RedisCommandRefused("Missing challenge frame");
 				check();
 				try {

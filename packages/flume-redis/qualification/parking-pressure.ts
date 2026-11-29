@@ -314,8 +314,7 @@ export async function parkingIncidentAfterPromotion(
 		"SETUSER",
 		u.username,
 		"clearselectors",
-		`(+hget +hmget +hset +hdel +hsetnx ~${state})`,
-		`(+get +set +del ~${state}:attempt ~${state}:slot:*)`,
+		...addresses.parkingSelectors([member]),
 		`(+xadd ~${source})`,
 	]);
 	const broker = new RedisStreamsBroker({

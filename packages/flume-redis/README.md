@@ -251,7 +251,31 @@ The manifest generation scopes live streams, parking streams, member replay stre
 
 Provision the worker with generation-scoped access to registration keys (`GET`), route type (`TYPE`) and stream metadata (`XINFO GROUPS`, `XINFO STREAM`). Delivery uses `XREADGROUP`, `XAUTOCLAIM`, `XCLAIM`, `XPENDING` and `XACK`. Parking requires both `XADD` and `XRANGE` on the member's parking stream. The worker uses `XRANGE` to check its reserved stream ID against the exact parked bytes, including after a lost write reply. Grant publishers `XADD` on their declared destinations. Saturation sampling uses `XLEN`. A replay operator reads the parking stream with `XRANGE` and appends to the target member's registered replay stream.
 
-The worker uses `WATCH`, `UNWATCH`, `MULTI`, `EXEC`, `TIME` and `ACL WHOAMI`. For every member it serves, grant `HGET HMGET HSET HDEL HSETNX` on the exact `RedisAddresses.parkingState(member.parking)` hash. Grant `GET SET DEL` on its `:attempt` key and `:slot:*` keys. These keys hold expiring attempt and delivery tokens. Code holding that credential directly can issue the underlying commands. Keep it within the worker's trust boundary and use separate publishing and replay credentials. Reserve `XGROUP`, `XTRIM`, topology key deletion, policy changes and ACL administration for the operator. Redis authorizes stream keys across groups, so workers sharing a key must belong to one trust domain.
+The worker uses `WATCH`, `UNWATCH`, `MULTI`, `EXEC`, `TIME` and `ACL WHOAMI`. When provisioning its Redis user, include the parking selectors for the members it serves. For a broadcast grant, pass the single registered member named by the grant.
+
+```ts
+import { Topic } from "@joaofnds/flume";
+import { RedisAddresses } from "@joaofnds/flume-redis";
+
+const addresses = new RedisAddresses(manifest.generation);
+const member = manifest.member(new Topic("orders"), { name: "billing" });
+const parkingSelectors = addresses.parkingSelectors([member]);
+const publishingSelectors = [
+	`(+xadd ~${addresses.stream(new Topic("shipments"))})`,
+];
+await admin.sendCommand([
+	"ACL",
+	"SETUSER",
+	workerUsername,
+	"clearselectors",
+	...parkingSelectors,
+	...publishingSelectors,
+]);
+```
+
+Each selector is one argument to `ACL SETUSER`. `clearselectors` removes every selector the user held, so pass the user's other selectors, such as its publishing grants, in the same command. The hash selector grants `HGET HMGET HSET HDEL HSETNX` on the member's root state and its `:record:<slot>` hashes. The string selector grants `GET SET DEL` on the `:attempt`, `:slot:recovery`, `:slot:<slot>` and `:stripe:<index>` keys. Slots and stripe indices range from zero through `member.parkingRetry.maxPending - 1`. The worker also needs `XRANGE` on the registered live and member replay streams to recover the original frame.
+
+Code holding that credential directly can issue the underlying commands. Keep it within the worker's trust boundary and use separate publishing and replay credentials. Reserve `XGROUP`, `XTRIM`, topology key deletion, policy changes and ACL administration for the operator. Redis authorizes stream keys across groups, so workers sharing a key must belong to one trust domain.
 
 The operator trims a live stream with `trim(topic, revision)` and a member replay stream with `trimReplay(member.parking, revision)`. Replay requires a `beforeReplay` evidence callback that covers the physical replay stream. Without it the replay frontier stays pinned. On Redis 8.2 or later it checks every declared group's original enrollment, last-delivered ID and oldest pending entry, then intersects the settled prefix with independent handling or parking evidence. An absent group, uncertain evidence or a pending gap pins the affected range. Each call selects up to 64 entries and observes at most 65 live frames. A changed membership revision invalidates the native transaction. The final command uses an explicit exclusive ID and Redis's `ACKED` guard. A retry keeps that same cutoff. Parking records stay available for redrive.
 
@@ -400,7 +424,7 @@ Each member has an exclusive physical replay stream and group, including each re
 
 ## Parking decisions and recovery
 
-Before invoking the handler, the worker reserves one durable member slot and saves the original bytes and delivery evidence. If Redis refuses that reservation, the handler stays idle. A permanent decision takes effect when the worker deletes the reservation's permission to invoke. A process crash before that point permits ordinary at-least-once delivery within the handler budget. After that point, another worker can finish parking with the original count, cause and bytes. The default allows eight parking attempts over four minutes from the first reservation, one active append per sink, and 64 occupied slots per member. At 80 KiB per parking frame the slots can hold up to 5 MiB of frame bodies plus Redis metadata.
+Before invoking the handler, the worker reserves one durable member slot and records the original's delivery count and a fingerprint of its bytes. The bytes stay in the pending stream entry. If Redis refuses that reservation, the handler stays idle. A permanent decision takes effect when the worker deletes the reservation's permission to invoke. A process crash before that point permits ordinary at-least-once delivery within the handler budget. After that point, another worker can finish parking with the original count and bytes. It reads the bytes back from the stream entry and checks them against the fingerprint. The parking frame is saved in the slot when the first parking attempt is reserved. The default allows eight parking attempts over four minutes from the first reservation, one active append per sink, and 64 occupied slots per member. At 80 KiB per parking frame the slots can hold up to 5 MiB of frame bodies plus Redis metadata.
 
 Each attempt charges the original's budget and reserves a candidate stream ID and expiring token using Redis server time before inspecting the sink. A missing or mistyped stream or a lost inspection permission can therefore exhaust the registered budget and open a repairable incident. Before `XADD NOMKSTREAM` the worker checks source ownership, the registered sink and both delivery and attempt tokens. Redis aborts the watched append if a token expires or changes. If a write reply is lost, the worker reads that exact stream ID and verifies the original route, source position and full bytes before recording confirmation. If the position belongs to another original, or is absent behind the stream's last generated ID, the worker watches the stream while recording a new target. A full member holds fresh reads while giving eligible recorded originals turns. Other members can continue.
 

@@ -20,8 +20,8 @@ import { FaultProxy } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { RedisStreamsBroker } from "../src";
 import { RedisParkingOperator } from "../src/operator";
-
 import { BrokerHarness, REDIS_URL } from "./support/harness";
+import { observedSlot, parkingOccupants } from "./support/parking-slot";
 import { runtimeUser } from "./support/runtime-user";
 
 const reclaim = { interval: 250, staggerMs: 0 };
@@ -128,8 +128,7 @@ it("retains two refused parking decisions across actual worker death and thirty 
 			"SETUSER",
 			user.username,
 			"clearselectors",
-			`(+hget +hmget +hset +hdel +hsetnx ~${state})`,
-			`(+get +set +del ~${state}:attempt ~${state}:slot:*)`,
+			...h.addresses.parkingSelectors([member]),
 			`(+xadd ~${stream}${sinkAllowed ? ` ~${sink}` : ""})`,
 		]);
 	const publish = (p: string) => append(h, stream, p);
@@ -312,10 +311,45 @@ it("automatically reaps the maximum-size confirmed frame and quota after the ack
 			async () => (await op.inspect(member, "live", native)) === undefined,
 		);
 		const state = h.addresses.parkingState(member.parking);
-		expect(await h.maint.hGet(state, "s:0")).toBeNull();
-		expect(await h.maint.hExists(state, `b:live:${native}`)).toBe(0);
+		expect(await parkingOccupants(h, state)).not.toContain(`live:${native}`);
 	} finally {
 		proxy.resume();
+		await app.stop();
+	}
+});
+
+it("frees each acknowledged delivery's parking slot within its acknowledgement", async () => {
+	const [subscription] = topics[0].subscriptions;
+	await using h = await BrokerHarness.start({
+		topics: [
+			{
+				...topics[0],
+				subscriptions: [{ ...subscription, execution: { slots: 1 } }],
+			},
+		],
+		reclaim,
+	});
+	const member = h.manifest.topics[0].subscriptions[0],
+		state = h.addresses.parkingState(member.parking),
+		probe = new FakeProbe();
+	const app = new Flume({
+		broker: h.broker,
+		namespace: "orders",
+		codec: new JsonCodec(),
+		clock: new SystemClock(),
+		probe,
+	});
+	app.on(member, { async handle() {} });
+	await app.start();
+	try {
+		await app.emit(member.topic.name, "first");
+		await app.emit(member.topic.name, "second");
+		await app.emit(member.topic.name, "third");
+
+		await waitFor(() => probe.processedCalls.length === 3);
+
+		expect(await parkingOccupants(h, state)).toEqual([null, null]);
+	} finally {
 		await app.stop();
 	}
 });
@@ -440,7 +474,10 @@ it.each(["overtaken", "occupied"])(
 			await waitFor(() => worker.lifetime.state.status === "running");
 			const sink = h.stream(member.parking);
 			const key = h.addresses.parkingState(member.parking);
-			const saved = await h.maint.hGet(key, `m:live:${entry.id}`);
+			const saved = await h.maint.hGet(
+				(await observedSlot(h, key, `live:${entry.id}`)).key,
+				"m",
+			);
 			if (!saved) throw new Error("missing unresolved parking target");
 			const target = JSON.parse(String(saved)).target;
 			if (position === "occupied")
@@ -647,7 +684,6 @@ it("leaves a burst unread across replica restart at one durable slot and dispatc
 	const m = h.manifest.topics[0].subscriptions[0],
 		stream = h.stream(m.topic),
 		sink = h.stream(m.parking),
-		state = h.addresses.parkingState(m.parking),
 		group = h.addresses.group(m, "");
 	const op = new RedisParkingOperator(
 		h.maint,
@@ -662,8 +698,7 @@ it("leaves a burst unread across replica restart at one durable slot and dispatc
 			"SETUSER",
 			u.username,
 			"clearselectors",
-			`(+hget +hmget +hset +hdel +hsetnx ~${state})`,
-			`(+get +set +del ~${state}:attempt ~${state}:slot:*)`,
+			...h.addresses.parkingSelectors([m]),
 			`(+xadd ~${stream})`,
 		]);
 		await using worker = await startWorker(h, u.username, u.password, one);
@@ -868,8 +903,7 @@ it("operator recovery reads the registered parking budget when a caller supplies
 	await using h = await BrokerHarness.start({ topics: two, reclaim });
 	const member = h.manifest.topics[0].subscriptions[0],
 		stream = h.stream(member.topic),
-		sink = h.stream(member.parking),
-		state = h.addresses.parkingState(member.parking);
+		sink = h.stream(member.parking);
 	const op = new RedisParkingOperator(
 		h.maint,
 		h.manifest,
@@ -883,8 +917,7 @@ it("operator recovery reads the registered parking budget when a caller supplies
 			"SETUSER",
 			u.username,
 			"clearselectors",
-			`(+hget +hmget +hset +hdel +hsetnx ~${state})`,
-			`(+get +set +del ~${state}:attempt ~${state}:slot:*)`,
+			...h.addresses.parkingSelectors([member]),
 			`(+xadd ~${stream})`,
 		]);
 		await using worker = await startWorker(h, u.username, u.password, two);
@@ -1017,6 +1050,45 @@ it("keeps the selected permanent source when the local publish window refuses th
 		expect((await h.maint.xPending(stream, group)).pending).toBe(0);
 	} finally {
 		occupied.release();
+		await app.stop();
+	}
+});
+
+it("parks a permanent failure from its handler's frame after an external trim removes the source entry", async () => {
+	await using h = await BrokerHarness.start({ topics, reclaim });
+	const m = h.manifest.topics[0].subscriptions[0],
+		stream = h.stream(m.topic),
+		group = h.addresses.group(m, ""),
+		probe = new FakeProbe();
+	const app = new Flume({
+		broker: h.broker,
+		namespace: "orders",
+		clock: new SystemClock(),
+		codec: new JsonCodec(),
+		probe,
+	});
+	app.on(m, {
+		async handle() {
+			await h.maint.sendCommand(["XTRIM", stream, "MAXLEN", "0"]);
+			throw new PermanentFailure("declined");
+		},
+	});
+	await app.start();
+	try {
+		await append(h, stream, "trimmed");
+
+		await waitFor(
+			() =>
+				probe.deadLetteredCalls.length + probe.settlementFailedCalls.length > 0,
+		);
+
+		expect(probe.settlementFailedCalls).toEqual([]);
+		const [entry] = await h.entries(m.parking);
+		expect(DeadLetter.parse(entry.payload).details.source).toMatchObject({
+			cause: "permanent-failure",
+		});
+		expect((await h.maint.xPending(stream, group)).pending).toBe(0);
+	} finally {
 		await app.stop();
 	}
 });

@@ -51,7 +51,9 @@ export async function runtimeUser(
 		"+multi",
 		"+exec",
 
-		...parkingAuthoritySelectors(manifest, addresses, member),
+		...addresses.parkingSelectors(
+			member ? [member] : manifest.topics.flatMap((part) => part.subscriptions),
+		),
 		"+type",
 		"+xinfo|groups",
 		"+xinfo|stream",
@@ -87,22 +89,4 @@ export async function runtimeUser(
 		await close();
 		throw error;
 	}
-}
-
-function parkingAuthoritySelectors(
-	manifest: TopologyManifest,
-	addresses: RedisAddresses,
-	owner?: ManifestSubscription,
-) {
-	const keys = manifest.topics.flatMap((part) =>
-		part.subscriptions
-			.filter((member) => !owner || member.parking.equals(owner.parking))
-			.map((member) => `~${addresses.parkingState(member.parking)}`),
-	);
-	return keys.length
-		? [
-				`(+hget +hmget +hset +hdel +hsetnx ${keys.join(" ")})`,
-				`(+get +set +del ${keys.map((k) => `${k}:attempt ${k}:slot:*`).join(" ")})`,
-			]
-		: [];
 }

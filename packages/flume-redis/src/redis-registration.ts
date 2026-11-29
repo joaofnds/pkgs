@@ -97,7 +97,7 @@ export class RedisRegistration {
 			.update(
 				JSON.stringify([
 					authority,
-					"native-parking-1",
+					"native-parking-2",
 					manifest.revision,
 					reclaim.interval,
 					reclaim.minIdleTime,

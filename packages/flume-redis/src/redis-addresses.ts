@@ -2,11 +2,23 @@ import {
 	DEFAULT_TOPOLOGY_GENERATION,
 	DeliveryMode,
 	encodeAddressPart,
+	ManifestSubscription,
 	ParkingAddress,
 	Subscription,
 	Topic,
 	validateParkingRole,
 } from "@joaofnds/flume";
+
+import {
+	parkingAttemptKey,
+	parkingFenceKey,
+	parkingRecordKeys,
+	parkingRecoveryKey,
+	parkingStripeAt,
+} from "./redis-parking-keys";
+
+export const parkingHashCommands = "+hdel +hget +hmget +hset +hsetnx";
+export const parkingStringCommands = "+del +get +set";
 
 export function streamFor(
 	topic: Topic,
@@ -36,6 +48,35 @@ export class RedisAddresses {
 		if (!parking.parking)
 			throw new TypeError("Parking authority requires a registered member");
 		return `${this.prefix}:park-state:${this.streamAddress(parking)}`;
+	}
+
+	parkingKeys(member: ManifestSubscription) {
+		const state = this.parkingState(member.parking);
+		const records = parkingRecordKeys(state, member.parkingRetry.maxPending);
+		return {
+			hashes: [state, ...records],
+			strings: [
+				parkingAttemptKey(state),
+				parkingRecoveryKey(state),
+				...records.map((_, i) => parkingFenceKey(state, i)),
+				...records.map((_, i) => parkingStripeAt(state, i)),
+			],
+		};
+	}
+
+	parkingSelectors(members: readonly ManifestSubscription[]): string[] {
+		if (!members.length) return [];
+		const keys = members.map((member) => this.parkingKeys(member));
+		return [
+			`(${parkingHashCommands} ${keys
+				.flatMap((k) => k.hashes)
+				.map((k) => `~${k}`)
+				.join(" ")})`,
+			`(${parkingStringCommands} ${keys
+				.flatMap((k) => k.strings)
+				.map((k) => `~${k}`)
+				.join(" ")})`,
+		];
 	}
 
 	replay(parking: Topic): string {

@@ -86,6 +86,28 @@ test("a runtime cannot create missing Redis topology", async () => {
 	});
 });
 
+test("provisioning binds parking slots to the generation and refuses to recreate a lost reservation stripe", async () => {
+	const manifest = manifestFor();
+	const member = manifest.topics[0].subscriptions[0];
+	await withAdmin(manifest, async (admin, client, addresses) => {
+		const state = addresses.parkingState(member.parking);
+		const slot = member.parkingRetry.maxPending - 1;
+		const receipt = await admin.provisionRoutes();
+		expect(await client.hGet(`${state}:record:${slot}`, "revision")).toBe(
+			receipt.revision,
+		);
+		expect(await client.get(`${state}:stripe:${slot}`)).toBe(receipt.revision);
+		await client.del(`${state}:stripe:${slot}`);
+		await expect(admin.verifyRoutes(receipt)).rejects.toMatchObject({
+			reason: "missing-topology",
+		});
+		await expect(admin.provisionRoutes()).rejects.toMatchObject({
+			reason: "missing-topology",
+		});
+		expect(await client.exists(`${state}:stripe:${slot}`)).toBe(0);
+	});
+});
+
 test("captures the native start once and preserves both pending and unread on enrollment replay", async () => {
 	const manifest = manifestFor();
 	const member = manifest.topics[0].subscriptions[0];
@@ -211,7 +233,7 @@ test("a restricted Redis runtime publishes, reads and settles while its entitlem
 			"+xreadgroup",
 			"+xautoclaim",
 			"+xclaim",
-			`(+hmget +hsetnx ~${addresses.parkingState(member.parking)})`,
+			...addresses.parkingSelectors([member]),
 			"+watch",
 			"+unwatch",
 			"+multi",

@@ -295,8 +295,7 @@ async function run() {
 	) => {
 		const identity = servers.identities[generation],
 			keys = new RedisAddresses(generation);
-		const destination =
-			manifestFor(generation).topics[0].subscriptions[0].parking;
+		const member = manifestFor(generation).topics[0].subscriptions[0];
 		for (const node of endpoints)
 			await servers.run(node, async (c) => {
 				await c.sendCommand([
@@ -341,9 +340,8 @@ async function run() {
 					"+multi",
 					"+exec",
 					"+acl|whoami",
-					`(+hget +hmget +hset +hdel +hsetnx ~${position.parkingState})`,
-					`(+get +set +del ~${position.parkingState}:attempt ~${position.parkingState}:slot:*)`,
-					`(+xadd ~${position.stream} ~${keys.stream(destination)})`,
+					...keys.parkingSelectors([member]),
+					`(+xadd ~${position.stream} ~${keys.stream(member.parking)})`,
 				]);
 				await c.sendCommand(["ACL", "SAVE"]);
 			});

@@ -140,8 +140,7 @@ export async function runtime(
 	manifest: TopologyManifest,
 ) {
 	const addr = new RedisAddresses(manifest.generation);
-	const partition = manifest.topics[0],
-		parking = partition.subscriptions.map((m) => addr.parkingState(m.parking));
+	const partition = manifest.topics[0];
 	const streams = [
 		addr.stream(partition.topic),
 		...partition.subscriptions.map((m) => addr.stream(m.parking)),
@@ -162,8 +161,7 @@ export async function runtime(
 		`>${url.password}`,
 		addr.aclPattern,
 		...redisDataCommands,
-		`(+hget +hmget +hset +hdel +hsetnx ${parking.map((k) => `~${k}`).join(" ")})`,
-		`(+get +set +del ${parking.flatMap((k) => [`~${k}:attempt`, `~${k}:slot:*`]).join(" ")})`,
+		...addr.parkingSelectors(partition.subscriptions),
 		`(+xadd ${streams.map((k) => `~${k}`).join(" ")})`,
 	]);
 	return url;
