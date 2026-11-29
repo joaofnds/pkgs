@@ -1,11 +1,14 @@
 # @joaofnds/flume
 
-Durable, at-least-once event dispatch and processing over a pluggable broker.
+Flume publishes events to Redis Streams or NATS JetStream and gives each registered
+subscription its own durable delivery position. Workers resume retained work after
+a restart. A handler can receive the same event more than once, including when its
+business effect commits and the acknowledgement reply is lost.
 
-The surface is an event emitter — `emit(topic, payload)` / `on(topic, name, handler)` —
-but everything behind it is real infrastructure: events are persisted, delivered
-at-least-once, retried per-handler, dead-lettered when retries run out, and survive
-process restarts and multiple machines.
+A confirmed publish has the durability of the configured broker. With asynchronous
+Redis replication, a promoted replica can be missing a write the primary confirmed.
+Applications that must recover that write retain a durable publish intent and
+deduplicate effects by event ID. [Transactional application example](../flume-bench/examples/order-service.ts)
 
 ```ts
 const flume = new Flume({ namespace: "billing", broker, codec, clock, probe });
@@ -132,6 +135,7 @@ const broker = new RedisStreamsBroker({
 });
 await broker.connect();
 
+const shutdown = new Promise<void>((resolve) => process.once("SIGTERM", () => resolve()));
 const flume = new Flume({
   namespace: "billing",
   broker,
@@ -142,20 +146,22 @@ const flume = new Flume({
 
 flume.on(charge, {
   async handle(event) {
-    await chargeCard(event.payload);
+    await chargeCardOnce(event.id, event.payload);
   },
 });
 
 await flume.start();
 await flume.emit("order.placed", new JsonRecord([["orderId", "ord_123"], ["cents", 4200]]));
 
-// on shutdown
+await shutdown;
 try {
   await flume.stop();
 } finally {
   await broker.close();
 }
 ```
+
+`chargeCardOnce` is the application handler. Use the stable event ID as the idempotency key at the payment provider. For effects in a local database, commit the effect and its receipt in one transaction. [Runnable transactional example](../flume-bench/examples/order-service.ts)
 
 Connect the broker before starting a worker. The host owns the connection and can keep publishing after stopping its worker.
 

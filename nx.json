@@ -28,6 +28,7 @@
 			"dependsOn": ["^build"]
 		},
 		"qualify:delivery-budget": { "dependsOn": ["build"] },
+		"qualify:packed-quickstart": { "dependsOn": ["^build"] },
 		"qualify:host-outbox": { "dependsOn": ["^build"] },
 		"qualify:delivery-churn": { "dependsOn": ["^build"] },
 		"qualify:redis-pressure-incident": { "dependsOn": ["^build"] },

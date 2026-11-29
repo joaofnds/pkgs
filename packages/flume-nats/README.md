@@ -4,14 +4,38 @@ NATS [JetStream](https://docs.nats.io/nats-concepts/jetstream) broker adapter fo
 [`@joaofnds/flume`](../flume) provides durable, at-least-once event processing
 through JetStream streams and per-handler durable consumers.
 
-```ts
-import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe } from "@joaofnds/flume";
-import { NatsStreamsBroker } from "@joaofnds/flume-nats";
+## Run the local quickstart
 
-// The deployment owner supplies its committed NatsTopology and runtime credentials.
+From a clean checkout on a machine with the repository's Bun version, Node and a local Docker daemon with Compose, run:
+
+```sh
+bun install --frozen-lockfile
+FLUME_WORKLOAD_PROFILE=replicated bun run nx run @joaofnds/flume-bench:qualify:packed-quickstart --skip-nx-cache
+```
+
+The fixture starts three authenticated JetStream servers with separate stores, supplies the credentials and installs the packed libraries into an empty consumer project. The NATS job example reports one effect and one parked delivery. The service-event example reports two of each. The fixture removes its resources on exit. [Runnable worker](../flume-bench/examples/packed-quickstart.cjs) · [Custom backoff](../flume-bench/examples/packed-tuning.cjs)
+
+## Run a worker
+
+Provision the generation as described below. Mount its `billing-registration.json` read-only and give the worker its restricted NATS username, password and private inbox prefix.
+
+```ts
+import { readFile } from "node:fs/promises";
+import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe, TopologyManifest } from "@joaofnds/flume";
+import { NatsStreamsBroker, NatsTopology } from "@joaofnds/flume-nats";
+
+const { declaration, registration } = JSON.parse(await readFile("billing-registration.json", "utf8"));
+const topology = new NatsTopology(new TopologyManifest(declaration), registration);
+const runtimeConnection = {
+  servers: process.env.NATS_SERVERS,
+  user: process.env.NATS_RUNTIME_USER,
+  pass: process.env.NATS_RUNTIME_PASSWORD,
+  inboxPrefix: process.env.NATS_INBOX_PREFIX,
+};
 const broker = new NatsStreamsBroker({ topology, nats: runtimeConnection });
 await broker.connect();
 
+const shutdown = new Promise<void>((resolve) => process.once("SIGTERM", () => resolve()));
 const flume = new Flume({
   namespace: "billing",
   broker,
@@ -22,19 +46,22 @@ const flume = new Flume({
 
 flume.on("order.placed", "charge-card", {
   async handle(event) {
-    await chargeCard(event.payload);
+    await chargeCardOnce(event.id, event.payload);
   },
 });
 
 await flume.start();
 await flume.emit("order.placed", new JsonRecord([["orderId", "ord_123"], ["cents", 4200]]));
 
+await shutdown;
 try {
   await flume.stop();
 } finally {
   await broker.close();
 }
 ```
+
+`chargeCardOnce` is the application handler. Use the stable event ID as the idempotency key at the payment provider. For effects in a local database, commit the effect and its receipt in one transaction. [Runnable transactional example](../flume-bench/examples/order-service.ts)
 
 ## Install
 
@@ -81,13 +108,14 @@ The following declaration matches the billing worker above.
 ```ts
 import { TopologyManifest } from "@joaofnds/flume";
 
-const manifest = new TopologyManifest({
+const declaration = {
   generation: "billing-2026",
   topics: [{
     name: "order.placed",
     subscriptions: [{ namespace: "billing", name: "charge-card", startFrom: "new" }],
   }],
-});
+} as const;
+const manifest = new TopologyManifest(declaration);
 ```
 
 On the administrative host, open the deployment's journal and provision the
@@ -97,16 +125,27 @@ local SQLite journal. Application workers only need the runtime package.
 ```ts
 import { DeploymentJournal } from "@joaofnds/flume/operator";
 import { NatsTopologyOperator } from "@joaofnds/flume-nats/operator";
-import { NatsTopology } from "@joaofnds/flume-nats";
+import { writeFile } from "node:fs/promises";
+import { jetstreamManager } from "@nats-io/jetstream";
+import { connect } from "@nats-io/transport-node";
 
-const journal = DeploymentJournal.open(deploymentDirectory, "billing");
-const operator = new NatsTopologyOperator(journal, adminManager, manifest);
-const registration = await operator.provision();
-const topology = new NatsTopology(manifest, registration);
+const journal = DeploymentJournal.create("./billing-journal", "billing");
+const admin = await connect({
+  servers: process.env.NATS_SERVERS,
+  user: process.env.NATS_ADMIN_USER,
+  pass: process.env.NATS_ADMIN_PASSWORD,
+});
+try {
+  const manager = await jetstreamManager(admin);
+  const registration = await new NatsTopologyOperator(journal, manager, manifest).provision();
+  await writeFile("billing-registration.json", JSON.stringify({ declaration, registration }), { mode: 0o600 });
+} finally {
+  await admin.close();
+}
 ```
 
 Create the journal once with `DeploymentJournal.create(directory, deployment)`
-in a new directory on durable local storage. Every administrative process for
+in a new directory on durable local storage. On later starts, reopen that directory with `DeploymentJournal.open("./billing-journal", "billing")`. Every administrative process for
 this deployment must use the same directory. Pass the serialized registration,
 manifest and profile settings to the runtime. The owner records a separate
 operation ID and receipt for each stream and durable. For staged enrollment,

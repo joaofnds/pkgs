@@ -2,6 +2,17 @@
 
 Redis Streams broker adapter for [Flume](../flume). Producers append to provisioned streams and workers consume through durable Redis groups. Provisioning, publication, settlement and maintenance use native Redis commands.
 
+## Run the local quickstart
+
+From a clean checkout on a machine with the repository's Bun version, Node and a local Docker daemon with Compose, run:
+
+```sh
+bun install --frozen-lockfile
+FLUME_WORKLOAD_PROFILE=replicated bun run nx run @joaofnds/flume-bench:qualify:packed-quickstart --skip-nx-cache
+```
+
+The fixture creates a Redis primary and replica, generates operator and restricted application credentials, and installs the packed libraries into an empty consumer project. Watch the JSON rows for `adapter: "redis"`. The job example reports one effect and one parked delivery. The event example reports two of each, one per subscription. The fixture cleans up its brokers, credentials and data when it exits. [Runnable worker](../flume-bench/examples/packed-quickstart.cjs) · [One-field tuning](../flume-bench/examples/packed-tuning.cjs)
+
 ## Provision a generation
 
 The operator and application share a declarative manifest. A competing member has one group shared by all replicas. Give each broadcast member its own stable `instanceId`.
@@ -9,29 +20,31 @@ The operator and application share a declarative manifest. A competing member ha
 ```ts
 import { TopologyManifest } from "@joaofnds/flume";
 
-const manifest = new TopologyManifest({
+const declaration = {
   generation: "billing-v1",
   topics: [{
     name: "order.placed",
     subscriptions: [{ namespace: "billing", name: "charge-card", startFrom: "new" }],
   }],
-});
+} as const;
+const manifest = new TopologyManifest(declaration);
 ```
 
 In the administrative process, create a private journal directory once. Subsequent invocations reopen that directory with `DeploymentJournal.open`. Its authority identifies this deployment, including across process restarts. Supply a dedicated RESP2 admin connection and transfer the confirmed registration to application processes through trusted deployment configuration.
 
 ```ts
+import { writeFile } from "node:fs/promises";
 import { DeploymentJournal } from "@joaofnds/flume/operator";
 import { RedisTopologyOperator } from "@joaofnds/flume-redis/operator";
 import { createClient } from "redis";
 
-const journal = DeploymentJournal.create("/var/lib/flume/billing", "billing");
+const journal = DeploymentJournal.create("./billing-journal", "billing");
 const admin = createClient({ url: process.env.REDIS_ADMIN_URL, RESP: 2 });
 await admin.connect();
 try {
   const operator = new RedisTopologyOperator(journal, admin, manifest);
   const registration = await operator.provision();
-  await saveDeploymentConfiguration({ registration });
+  await writeFile("billing-registration.json", JSON.stringify({ declaration, registration }), { mode: 0o600 });
 } finally {
   await admin.close();
 }
@@ -41,13 +54,15 @@ try {
 
 ## Run a worker
 
-Use the deployment's manifest and registration with the worker's restricted Redis credentials. Each writer connection checks the native generation seal and declared routes before accepting work. A reader verifies its registration, start policy and native group before pulling.
+Copy the operator-written `billing-registration.json` to the worker as read-only configuration. Set `REDIS_ADMIN_URL` only in the operator process and `REDIS_RUNTIME_URL` to the restricted application principal in the worker. Use the deployment's manifest and registration with the worker's restricted Redis credentials. Each writer connection checks the native generation seal and declared routes before accepting work. A reader verifies its registration, start policy and native group before pulling.
 
 ```ts
-import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe } from "@joaofnds/flume";
+import { readFile } from "node:fs/promises";
+import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe, TopologyManifest } from "@joaofnds/flume";
 import { RedisStreamsBroker } from "@joaofnds/flume-redis";
 
-const { registration } = await loadDeploymentConfiguration();
+const { declaration, registration } = JSON.parse(await readFile("billing-registration.json", "utf8"));
+const manifest = new TopologyManifest(declaration);
 const broker = new RedisStreamsBroker({
   manifest,
   registration,
@@ -55,6 +70,7 @@ const broker = new RedisStreamsBroker({
 });
 await broker.connect();
 
+const shutdown = new Promise<void>((resolve) => process.once("SIGTERM", () => resolve()));
 const flume = new Flume({
   namespace: "billing",
   broker,
@@ -65,20 +81,22 @@ const flume = new Flume({
 
 flume.on("order.placed", "charge-card", {
   async handle(event) {
-    await chargeCard(event.payload);
+    await chargeCardOnce(event.id, event.payload);
   },
 });
 
 await flume.start();
 await flume.emit("order.placed", new JsonRecord([["orderId", "ord_123"], ["cents", 4200]]));
 
-// on shutdown
+await shutdown;
 try {
   await flume.stop();
 } finally {
   await broker.close();
 }
 ```
+
+`chargeCardOnce` is the application handler. Use the stable event ID as the idempotency key at the payment provider. For effects in a local database, commit the effect and its receipt in one transaction. [Runnable transactional example](../flume-bench/examples/order-service.ts)
 
 The host owns the Redis connection. Call `flume.stop()` to stop that worker and
 `broker.close()` when every caller has finished using the shared broker.
@@ -272,7 +290,7 @@ Call `sample(journal.status().revision)` on the deployment's polling interval. I
 
 For each inventory entry, use a dedicated `new RedisPressureConnection(runId, { url, username, password })` from `@joaofnds/flume-redis/operator`. Supply one direct endpoint per Redis process. A gateway that can change backends on the same open socket cannot satisfy the identity check. First use checks the native run ID on the command socket. The connection admits 16 requests and bounds each call, including the first handshake, by `timeoutMs` (5000 ms by default, configurable from 100 to 10000 ms). Dispose of a failed connection. A new connection to the enrolled run ID can reconcile a pending action. A replacement process needs a new generation.
 
-The first pressure action binds the generation to its run IDs and roles. The qualified fleet comprises one primary and up to 63 promotable replicas. Following a restart or role change, keep application ingress under the deployment fence. Provision and enroll a fresh generation with its actual inventory and run its first pressure sample under that fence.
+The first pressure action binds the generation to its run IDs and roles. The inventory accepts one primary and up to 63 promotable replicas. The local failover qualification uses one primary and one replica with separate AOF volumes on the same host. Following a restart or role change, keep application ingress under the deployment fence. Provision and enroll a fresh generation with its actual inventory and run its first pressure sample under that fence.
 
 ### Retire an interrupted pressure action
 
