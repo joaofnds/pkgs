@@ -231,6 +231,15 @@ parking state. For prefilled fault cases, record the initial occupancy and
 pending sets. Report each sample's counts and p50, p95 and p99. Report the min
 and max across samples as the observed spread.
 
+Validate the load generator separately for each phase. At most eight offers may fall within
+any rolling interval of one scheduled offer (10 ms at 100/s). Maximum lateness is eight
+such intervals and maximum earliness is one. Eight represents one eighth of the reference
+producer's 64-call window. Report the planned and actual counts, omitted and out-of-window
+offers, the number at least one interval late, peak lag and the largest rolling count. A
+timing violation invalidates the offered workload for that phase. A broker memory pressure
+cutoff is reported separately. The process TCP count includes the producer, the independent
+broker oracle and the four workers.
+
 - Count offered sends, confirmed admissions, pre-send refusals, broker rejections,
   and unknown outcomes separately. Reconcile broker records and distinct
   `(event, effect scope)` pairs against independent ledgers, including parking and
@@ -238,7 +247,7 @@ and max across samples as the observed spread.
 - Report confirmed settlement throughput as distinct entitled effects with both a
   committed effect and confirmed settlement per measured second. Report durable
   parking, redelivery and unresolved settlement separately. Assign each pair to
-  the window of its first confirmed settlement observed by the oracle. For the
+  the window containing the later of the host commit and native settlement proof. For the
   JetStream ack comparison, use the same external settlement oracle on both sides
   and record client-facing acknowledgement latency independently.
 - Measure queue-entry to publish outcome, confirmed admission to effect commit,
@@ -257,6 +266,42 @@ and max across samples as the observed spread.
 
 The reference workloads and fault thresholds are qualification inputs. The matrix
 and saturation commands above measure their own workloads and hardware.
+
+## Local release qualification
+
+From the repository root, install the workspace with `bun install --frozen-lockfile`. The targets below provision disposable, authenticated brokers through a local Docker daemon with Compose. Redis uses a primary and an asynchronous replica with AOF on both. JetStream uses three server processes with separate volumes. They share a host, its storage hardware and its power supply. A successful run describes process, network and volume failures under those conditions.
+
+```sh
+export FLUME_WORKLOAD_PROFILE=replicated
+bun run nx run @joaofnds/flume-bench:qualify:packed-quickstart --skip-nx-cache
+FLUME_WORKLOAD_CASE=full bun run nx run @joaofnds/flume-bench:qualify:workloads --skip-nx-cache
+bun run nx run @joaofnds/flume-bench:qualify:packed-faults --skip-nx-cache
+```
+
+The quickstart installs packed libraries in a fresh consumer directory. It runs a competing job and two independent event subscribers, checks permanent failure parking and uses a separate broker client to verify an accepted write after its reply is lost. Both tuning examples override one admission setting and check the inherited timeout. The Redis example registers a 42-second reclaim threshold with the operator and worker. The JetStream example supplies a custom retry delay. Each recovers a transient handler failure on its second delivery. For a local quickstart on both supported Node executables, set `FLUME_QUALIFICATION_NODES` to their absolute paths separated by the platform path delimiter. The workload uses the Node executable on `PATH`. Its JSON output records the runtime, peers, archive hashes, broker settings and worker count.
+
+The local qualification gate requires every reference offer to be confirmed and reconciled with every entitled effect. Burst samples report how much work crossed the settlement observation boundary before ingress stopped. For each 60-second steady window the runner compares observed settlement with the offered rate. The gate allows a boundary allowance of one 64-message producer window per subscription plus the fleet's 16 active handler slots. This local acceptance rule allows in-flight work and observation delay while rejecting a worker that falls progressively behind. The allowance is 80 effects out of 6,000 for jobs and 144 out of 24,000 for events. Each backlog exercise must retain the full cohort and resume confirmed settlement within 60 seconds for every subscription.
+
+Each sample reports client acknowledgement attempts by subscription and native position. If a reply is lost, the client records an unconfirmed attempt. The runner continues until the independent broker observation covers that position and the service database contains the effect receipt. An eventual positive reply is counted separately and is the only source of a client acknowledgement latency. A drain timeout reports outstanding positions and observed receipts.
+
+For the complete local verdict, set `FLUME_QUALIFICATION_NODES` to the two installed Node executables in the order listed in [the release matrix](../../scripts/flume-release-evidence.ts). On a quiet machine with a local Docker daemon, run the following from the repository root. The runner builds and packs once, validates the same archives across both Node runtimes, prints each measurement and exits unsuccessfully if a gate fails. It removes the private install cache and generated archives on exit. This path uses workspace versions and needs no release credentials.
+
+With those Node versions installed via mise on macOS or Linux:
+
+```sh
+export FLUME_QUALIFICATION_NODES="$(mise where node@24.22.3)/bin/node:$(mise where node@26.13.1)/bin/node"
+bun scripts/flume-release.ts local
+```
+
+For faster feedback, select `FLUME_WORKLOAD_CASE=smoke`, `steady`, `burst` or `backlog`, with `FLUME_WORKLOAD_BACKEND=redis` or `nats` and `FLUME_WORKLOAD_KIND=jobs` or `events`. Full qualification includes a 15-minute worker outage for jobs and a five-minute outage for events on each backend. Each cell uses fresh broker data. Inspect the per-window counts, rejected or unknown offers, time to first settlement and time to drain alongside the effect ledger. Each external observer certifies a contiguous prefix. Redis uses the group delivery position and earliest pending entry. JetStream uses the durable’s acknowledgement floor. One early unsettled position can delay evidence for later work on either broker. The independently timed host receipts and positive acknowledgement replies help distinguish that delay from slow processing.
+
+Replay a relay interleaving by its seed. The test runs the production state machine against a virtual clock, seeded randomness and scheduled transport results. [Deterministic Simulation Testing](https://martinfowler.com/articles/deterministic-simulation-testing.html)
+
+```sh
+FLUME_RELAY_SEED=1 bun run nx test @joaofnds/flume --skip-nx-cache -- src/operator/replay-schedule.test.ts
+```
+
+Set `FLUME_RELAY_SEED=sweep` to explore seeds 0 through 255 in one extended run. A failing run prints the seed and the sequence of submissions, replies and physical retirements. The test checks those against an independent record of allowed reservation times, unresolved sends and observed outcomes. The local broker qualification separately exercises real persistence, native acknowledgements, process loss and loss of quorum.
 
 ## License
 

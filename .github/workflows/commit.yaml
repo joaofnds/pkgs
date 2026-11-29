@@ -44,14 +44,28 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.3
+      - run: echo "FLUME_NODE_24=$(node -p process.execPath)" >> "$GITHUB_ENV"
       - run: bun run check:node
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 26.13.1
       - run: bun run version
         if: github.event_name == 'push'
+      - name: qualify Flume release archives
+        id: flume
+        if: github.event_name == 'push'
+        run: |
+          export FLUME_RELEASE_DIRECTORY="$(mktemp -d "$RUNNER_TEMP/flume-release.XXXXXXXX")"
+          echo "FLUME_RELEASE_DIRECTORY=$FLUME_RELEASE_DIRECTORY" >> "$GITHUB_ENV"
+          export FLUME_QUALIFICATION_NODES="$FLUME_NODE_24:$(node -p process.execPath)"
+          bun scripts/flume-release.ts qualify
       - run: bun run publish
         if: github.event_name == 'push'
+        env:
+          FLUME_QUALIFICATION_SHA256: ${{ steps.flume.outputs.digest }}
+      - name: remove Flume release archives
+        if: always() && env.FLUME_RELEASE_DIRECTORY != ''
+        run: rm -rf -- "$FLUME_RELEASE_DIRECTORY"
       - name: push the release commit and tags
         if: github.event_name == 'push'
         run: git push --follow-tags
