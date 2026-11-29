@@ -40,9 +40,28 @@ export class WorkloadFleet {
 	readonly pids: number[] = [];
 	readonly clockErrorMs: number[] = [];
 	private failure?: Error;
+	private natsCut?: { since: number; observedMs: number | null };
+	observeNatsCut(since: number) {
+		const cut: { since: number; observedMs: number | null } = {
+			since,
+			observedMs: null,
+		};
+		this.natsCut = cut;
+		return () => ({
+			status:
+				cut.observedMs === null
+					? "no-topology-interruption-observed"
+					: "topology-unavailable",
+			observedMs: cut.observedMs,
+		});
+	}
 	private primaryLoss?: {
 		since: number;
-		disconnects: { replica: string; cause: RedisDisconnect }[];
+		disconnects: {
+			replica: string;
+			cause: RedisDisconnect;
+			observedMs: number;
+		}[];
 	};
 	get error() {
 		return this.failure;
@@ -115,6 +134,8 @@ export class WorkloadFleet {
 			};
 			const entry = join(dirname(process.argv[1]), "workload-replica.js");
 			const child = spawn(process.execPath, [entry], {
+				// The parent owns broker administration. A worker receives only its runtime deployment over IPC.
+				env: { PATH: process.env.PATH },
 				stdio: ["ignore", "ignore", "inherit", "ipc"],
 			});
 			assert.ok(child.pid);
@@ -180,6 +201,16 @@ export class WorkloadFleet {
 			let pong = Promise.withResolvers<number>();
 			child.on("message", (m: WorkerReport) => {
 				switch (m.type) {
+					case "topology-unavailable": {
+						const cut = this.natsCut;
+						const at = m.at + offset;
+						if (cut && at >= cut.since)
+							cut.observedMs = Math.min(
+								cut.observedMs ?? Infinity,
+								at - cut.since,
+							);
+						break;
+					}
 					case "stopped":
 						if (!stopping)
 							fail(
@@ -211,6 +242,7 @@ export class WorkloadFleet {
 							this.primaryLoss.disconnects.push({
 								replica: cfg.replica,
 								cause: m.redisDisconnect,
+								observedMs: performance.now() - this.primaryLoss.since,
 							});
 							break;
 						}

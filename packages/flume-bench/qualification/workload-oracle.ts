@@ -11,6 +11,7 @@ import type { Deployment } from "../benchmark/bench-topology";
 export interface NativeRecord {
 	readonly position: string;
 	readonly frameBytes: number;
+	readonly frameSha256?: string;
 	readonly id: number;
 }
 export interface OracleSample {
@@ -35,6 +36,9 @@ function ordinal(data: Uint8Array) {
 	);
 	return n;
 }
+function decoded(value: number | { id: number; frameSha256: string }) {
+	return typeof value === "number" ? { id: value } : value;
+}
 function compareId(a: string, b: string) {
 	const [msA, seqA] = a.split("-").map(Number),
 		[msB, seqB] = b.split("-").map(Number);
@@ -53,7 +57,9 @@ const page = 128;
 export async function openOracle(
 	deployment: Deployment,
 	replicated: boolean,
-	decodeId: (data: Uint8Array) => number = ordinal,
+	decodeId: (
+		data: Uint8Array,
+	) => number | { id: number; frameSha256: string } = ordinal,
 	natsObserver: Parameters<typeof connect>[0] = natsAdmin,
 ): Promise<Oracle> {
 	const manifest = new TopologyManifest(deployment.declaration);
@@ -157,7 +163,7 @@ export async function openOracle(
 					]);
 					const added = rows.map(([pos, fields]) => ({
 						position: String(pos),
-						id: decodeId(fields[1]),
+						...decoded(decodeId(fields[1])),
 						frameBytes: fields[1].byteLength,
 					}));
 					const fields = infoFields(info);
@@ -313,7 +319,7 @@ export async function openOracle(
 						added.push({
 							position: String(msg.seq),
 							frameBytes: msg.data.byteLength,
-							id: decodeId(msg.data),
+							...decoded(decodeId(msg.data)),
 						});
 					}
 				}

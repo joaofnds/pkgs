@@ -13,6 +13,7 @@ import {
 import { DeploymentJournal } from "@joaofnds/flume/operator";
 import {
 	addressFor,
+	type BrokerProbe as NatsBrokerProbe,
 	type NatsRegistration,
 	NatsStreamsBroker,
 	NatsTopology,
@@ -83,19 +84,23 @@ export function openBroker(
 	readCount: number,
 	consumerName?: string,
 	instanceId?: string,
+	natsProbe?: NatsBrokerProbe,
 ) {
 	const manifest = new TopologyManifest(deployment.declaration);
 	if (deployment.system === "nats")
-		return new NatsStreamsBroker({
-			topology: new NatsTopology(
-				manifest,
-				deployment.registration,
-				deployment.profile,
-			),
-			nats: deployment.runtime,
-			concurrency: readCount,
-			instanceId,
-		});
+		return new NatsStreamsBroker(
+			{
+				topology: new NatsTopology(
+					manifest,
+					deployment.registration,
+					deployment.profile,
+				),
+				nats: deployment.runtime,
+				concurrency: readCount,
+				instanceId,
+			},
+			natsProbe,
+		);
 	return new RedisStreamsBroker({
 		manifest,
 		registration: deployment.registration,

@@ -77,13 +77,25 @@ function harnessHash() {
 	// The standalone workload driver and worker bundle their local imports.
 	const source = process.cwd();
 	const fixture = process.env.COMPOSE_FILE;
-	assert.ok(fixture, "local Compose profile missing");
+	const replicated = fixture === "qualification/workload-compose.yaml";
+	assert.ok(
+		replicated || fixture === "compose.yaml",
+		"unknown local Compose profile",
+	);
 	return createHash("sha256")
 		.update(hashFiles(dir, [entry, join(dir, "workload-replica.js")]))
 		.update(
 			hashFiles(source, [
 				join(source, fixture),
 				join(source, "benchmark/run-bench.ts"),
+				join(source, "qualification/local-broker-lab.ts"),
+				join(source, "benchmark/nats-bench-users.conf"),
+				join(
+					source,
+					replicated
+						? "qualification/nats-workload.conf"
+						: "benchmark/nats-bench.conf",
+				),
 			]),
 		)
 		.digest("hex");

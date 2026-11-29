@@ -35,6 +35,7 @@ export interface ReplicaConfig {
 export type RedisDisconnect =
 	"socket-closed" | "connection-reset" | "connection-refused" | "broken-pipe";
 export type WorkerReport =
+	| { type: "topology-unavailable"; at: number }
 	| { type: "ready" | "started" | "stopped" }
 	| { type: "pong"; at: number }
 	| { type: "commit"; id: number; at: number }

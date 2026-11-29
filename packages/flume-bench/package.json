@@ -14,6 +14,7 @@
     "typecheck": "bun check --no-script -p tsconfig.json",
     "qualify:packed-quickstart": "bun benchmark/run-bench.ts bun qualification/packed-quickstart.ts",
     "qualify:workloads": "bun qualification/workload.ts",
+    "qualify:packed-faults": "bun qualification/packed-faults.ts",
     "qualify:host-outbox": "bun benchmark/run-bench.ts bun qualification/host-outbox.ts",
     "qualify:delivery-churn": "bun build qualification/delivery-churn.ts --target=node --format=cjs --packages=external --outdir=dist --entry-naming=delivery-churn.cjs && bun benchmark/run-bench.ts node --expose-gc dist/delivery-churn.cjs",
     "qualify:redis-pressure-incident": "bun qualification/redis-pressure-incident.ts",

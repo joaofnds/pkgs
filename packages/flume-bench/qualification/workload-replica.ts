@@ -11,6 +11,7 @@ import {
 	Topic,
 	TopologyManifest,
 } from "@joaofnds/flume";
+import { type ConsumerStall, NoopBrokerProbe } from "@joaofnds/flume-nats";
 import { ReconnectStrategyError, SocketClosedUnexpectedlyError } from "redis";
 import { openBroker } from "../benchmark/bench-topology";
 import {
@@ -72,7 +73,18 @@ async function main() {
 	if (!cfg) return;
 	const manifest = new TopologyManifest(cfg.deployment.declaration);
 	const topic = new Topic(cfg.kind);
-	const broker = openBroker(cfg.deployment, 4, cfg.replica);
+	const broker = openBroker(
+		cfg.deployment,
+		4,
+		cfg.replica,
+		undefined,
+		Object.assign(new NoopBrokerProbe(), {
+			consumerStalled(event: ConsumerStall) {
+				if (event.reason === "topology_unavailable")
+					report({ type: "topology-unavailable", at: performance.now() });
+			},
+		}),
+	);
 	const inputs = new Inputs(cfg.kind, cfg.seed);
 	using db = new DatabaseSync(cfg.path, { timeout: 2000 });
 	db.exec("PRAGMA synchronous=FULL");

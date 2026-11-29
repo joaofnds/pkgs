@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { failureType, Inputs, sendWorkerReport } from "./workload-inputs";
+import { setTimeout as delay } from "node:timers/promises";
+import { Envelope, EventId } from "@joaofnds/flume";
+import { CutIngress } from "./workload-cut-ingress";
+import { workloadFrame } from "./workload-frame";
+import {
+	failureType,
+	Inputs,
+	payload,
+	sendWorkerReport,
+} from "./workload-inputs";
 import { offerPacing, WorkloadLedger } from "./workload-ledger";
+import { measuredCutPacing } from "./workload-pacing";
 
 test("attributes duplicate positions to the first confirmed effect and first client acknowledgement", () => {
 	const ledger = new WorkloadLedger(["ship"]),
@@ -387,3 +397,95 @@ for (const [kind, small, sizeCounts, durations] of [
 		}
 	});
 }
+
+test("rejects validly reencoded same-length workload payloads and distinguishes full native frames", () => {
+	const inputs = new Inputs("jobs", 370067);
+	const id = new EventId({ producer: "ingress", value: "1" });
+	const body = payload(1, inputs.at(1).bytes);
+	const frame = (payload: Uint8Array, timestamp: number) =>
+		new Envelope({ id, dispatchedAt: new Date(timestamp), payload }).toBytes();
+	const good = frame(body, 1);
+	const tampered = Buffer.from(body);
+	tampered[16] ^= 1;
+	const wrong = frame(tampered, 1);
+	assert.equal(good.length, wrong.length);
+	assert.equal(Envelope.parse(wrong).id.value, "1");
+	assert.throws(
+		() => workloadFrame(wrong, inputs),
+		/noncanonical workload payload/,
+	);
+	const first = workloadFrame(good, inputs);
+	assert.deepEqual(workloadFrame(frame(body, 1), inputs), first);
+	assert.notEqual(
+		workloadFrame(frame(body, 2), inputs).frameSha256,
+		first.frameSha256,
+	);
+});
+
+test("counts elapsed cut-phase slots independently of offered ordinals and excludes subsequent sentinel", () => {
+	const offsets = [0.1, 10, 20, 30];
+	const valid = measuredCutPacing(offsets, 37, 100, 64);
+	assert.equal(valid.valid, true);
+	assert.equal(valid.catchUpLimit, 8);
+	assert.equal(valid.issued, 4);
+	assert.equal(measuredCutPacing(offsets, 47, 100, 64).omitted, 1);
+	assert.equal(measuredCutPacing([...offsets, 9132], 37, 100, 64).valid, false);
+	assert.equal(measuredCutPacing(Array(9).fill(1), 88, 100, 64).valid, false);
+});
+
+test("overdue cut ingress services timers and limits catch-up without erasing elapsed slots", async () => {
+	const phase = new CutIngress(50);
+	await delay(220);
+	let timerServiced = false;
+	const timer = delay(0).then(() => {
+		timerServiced = true;
+	});
+	const starts: number[] = [];
+	for (let n = 0; n < 9; n++) {
+		assert.equal(await phase.next(), true);
+		starts.push(phase.record());
+	}
+	assert.equal(timerServiced, true, "overdue offers starved the ready timer");
+	assert.ok(
+		starts[8] - starts[0] >= 20,
+		"more than eight calls in one reference slot",
+	);
+	phase.stop();
+	while (await phase.next()) phase.record();
+	await timer;
+	assert.throws(() => phase.report(64), /invalid cut ingress/);
+});
+
+test("delivers an inventory failure to the operator and disposes its host directory", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "flume-cut-cleanup-control-"));
+	const inventoryFailure = new Error(
+		"failover ingress exceeded bounded inventory",
+	);
+	try {
+		await assert.rejects(
+			async () => {
+				await using cleanup = new AsyncDisposableStack();
+				cleanup.defer(() =>
+					rmSync(directory, { recursive: true, force: true }),
+				);
+				const timed = new CutIngress(100);
+				const failure = new AbortController();
+				const pumping = timed.pump(() => {
+					throw inventoryFailure;
+				}, failure);
+				try {
+					// The operator is still waiting on readiness when the pump runs out.
+					await delay(10);
+					failure.signal.throwIfAborted();
+				} finally {
+					timed.stop();
+					await pumping;
+				}
+			},
+			(error) => error === inventoryFailure,
+		);
+		assert.equal(existsSync(directory), false);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
