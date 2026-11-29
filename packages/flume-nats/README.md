@@ -460,11 +460,15 @@ heartbeat is half the resolved expiry. The lease must leave over one second for
 the capped pull so the SDK can submit its minimum one-second request.
 Smaller intervals shorten detection time and increase heartbeat and pull traffic.
 Two missed native heartbeats end the finite pull and mark the subscription
-stalled. Before requesting another batch, the adapter rechecks the registered
-stream and durable on the authenticated socket. A timed-out inspection retries
-at the resolved heartbeat interval. A confirmed missing or incompatible
-registration ends the subscription. The old pull keeps its unfilled positions
-until its native expiry or confirmed retirement.
+stalled. A leader election can also interrupt a pull while the socket stays
+connected. The broker probe reports `topology_unavailable` when the reader has
+to wait for JetStream to verify its registered topology. Before issuing a new
+live or replay pull, the reader verifies the stream and durable on the
+authenticated socket. It retries temporary cluster unavailability, inspection
+timeouts and exhausted control capacity, including on an idle subscription.
+Confirmed deletion, incompatible registration or denied permission ends the
+affected subscription. The old pull keeps its unfilled positions until its
+native expiry or confirmed retirement.
 
 A publish during a known disconnect is refused before entering the native
 client queue. A publish already in flight can reach the stream before or after
