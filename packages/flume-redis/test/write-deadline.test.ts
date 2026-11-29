@@ -1,6 +1,7 @@
 import { expect, it } from "bun:test";
 import {
 	DeliveredMessage,
+	DeliveryAdmissionError,
 	DeliveryMode,
 	Envelope,
 	EventId,
@@ -18,6 +19,7 @@ import { FakeProbe } from "@joaofnds/flume/testing";
 import { waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { RedisCommandRefused } from "../src/redis-command-refused";
+import { watchedTransaction } from "../src/redis-parking-native";
 import { testCommandLane } from "./support/command-lane";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 
@@ -281,6 +283,31 @@ it("retires SDK commands, socket bytes and their credits before close completes"
 		expect(lane.client._getQueue().pendingCount).toBe(0);
 		expect(window.snapshot()).toEqual({ count: 0, bytes: 0 });
 		expect(await fixture.streamLength(topic)).toBe(0);
+	} finally {
+		await lane.close();
+	}
+});
+
+it("keeps its socket when a delivery's own admission check refuses a watched transaction", async () => {
+	const lane = testCommandLane({ url: REDIS_URL }, 2, 3000);
+	await lane.open(new AbortController().signal);
+	try {
+		const connection = () =>
+			lane.run((writer) => writer.sendCommand(["CLIENT", "ID"]));
+		const before = await connection();
+
+		const refused = await watchedTransaction(
+			lane,
+			performance.now() + 3000,
+			["flume:lane:admission"],
+			() => Promise.resolve(),
+			async () => {
+				throw new DeliveryAdmissionError("lease");
+			},
+		).catch((error: unknown) => error);
+
+		expect(refused).toEqual(new DeliveryAdmissionError("lease"));
+		expect(await connection()).toBe(before);
 	} finally {
 		await lane.close();
 	}

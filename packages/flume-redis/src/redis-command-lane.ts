@@ -1,3 +1,4 @@
+import { DeliveryAdmissionError } from "@joaofnds/flume";
 import {
 	AbortError,
 	ClientClosedError,
@@ -150,7 +151,10 @@ export class RedisCommandLane {
 						cause,
 					}),
 				);
-			} else if (cause instanceof ErrorReply) {
+			} else if (
+				cause instanceof ErrorReply ||
+				cause instanceof DeliveryAdmissionError
+			) {
 				releaseReply();
 				result.reject(cause);
 			} else {
