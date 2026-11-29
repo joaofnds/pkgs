@@ -33,6 +33,7 @@ import { redisDeliveryFields } from "./redis-delivery-fields";
 import { RedisHandle } from "./redis-handle";
 import type { RedisParkingDisposition } from "./redis-parking-disposition";
 import {
+	type ParkingDirectory,
 	parkingAttemptKey,
 	parkingFenceKey,
 	parkingRecordKey,
@@ -356,8 +357,11 @@ export class ConsumerLoop implements ConsumerHandle {
 					)
 						return { full };
 					this.parkingAuditAt = performance.now() + 250;
-					const t = redisNow(await c.sendCommand(["TIME"]));
-					const incident = await getIncident(c, directory);
+					const [clock, incident] = await Promise.all([
+						c.sendCommand(["TIME"]),
+						getIncident(c, directory),
+					]);
+					const t = redisNow(clock);
 					if (incident) {
 						const [previous, reported] = await c.hmGet(key, [
 							"incident",
@@ -393,19 +397,20 @@ export class ConsumerLoop implements ConsumerHandle {
 							}
 						}
 					}
-					const active = full && (await c.get(parkingAttemptKey(key)));
+					const [active, reads] = await Promise.all([
+						full && c.get(parkingAttemptKey(key)),
+						this.readParkedSlots(c, directory, slots),
+					]);
 					for (let offset = 0; offset < limit; offset++) {
 						const slot = (this.parkingCursor + offset) % limit,
-							op = slots[slot];
-						if (!op) continue;
-						const split = op.indexOf(":"),
-							route =
-								op.slice(0, split) === "live"
-									? this.routes.live
-									: this.routes.replay,
-							id = op.slice(split + 1);
+							op = slots[slot],
+							read = reads[slot];
+						if (!op || !read) continue;
+						const { route, id } = this.parkedSource(op);
 						try {
-							const saved = await getParkingRow(c, directory, op, slot);
+							const [row, pendingRead] = read;
+							if (row.status === "rejected") throw row.reason;
+							const saved = row.value;
 							if (!saved) {
 								if (await parkingRecordMissing(c, directory, op, slot))
 									throw new RedisParkingRowError(slot);
@@ -420,13 +425,8 @@ export class ConsumerLoop implements ConsumerHandle {
 							);
 							if (!record) continue;
 							this.damagedSlots.delete(slot);
-							const pending = await c.xPendingRange(
-								route.stream,
-								this.group,
-								id,
-								id,
-								1,
-							);
+							if (pendingRead.status === "rejected") throw pendingRead.reason;
+							const pending = pendingRead.value;
 							if (
 								!pending.length &&
 								(record.invokable || record.row.position)
@@ -545,6 +545,32 @@ export class ConsumerLoop implements ConsumerHandle {
 				performance.now() + Math.min(250, this.options.reclaim.interval);
 			throw e;
 		}
+	}
+
+	private readParkedSlots(
+		c: ReadClient,
+		directory: ParkingDirectory,
+		slots: (string | null)[],
+	) {
+		return Promise.all(
+			slots.map((op, slot) => {
+				if (!op) return undefined;
+				const { route, id } = this.parkedSource(op);
+				return Promise.allSettled([
+					getParkingRow(c, directory, op, slot),
+					c.xPendingRange(route.stream, this.group, id, id, 1),
+				]);
+			}),
+		);
+	}
+
+	private parkedSource(op: string) {
+		const split = op.indexOf(":");
+		return {
+			route:
+				op.slice(0, split) === "live" ? this.routes.live : this.routes.replay,
+			id: op.slice(split + 1),
+		};
 	}
 
 	// The deadline is armed around an awaited read-client command and cleared when
