@@ -10,6 +10,7 @@ import {
 	RedisStreamsBroker,
 	RedisTopologyAdmin,
 } from "../src/index";
+import { parkingHashCommands } from "../src/redis-addresses";
 import { RedisBroadcastAuthority } from "../src/redis-broadcast-authority";
 import { RedisPressure } from "../src/redis-pressure";
 import { RedisPressureConnection } from "../src/redis-pressure-connection";
@@ -238,7 +239,7 @@ async function exercise(url: string) {
 					"ACL",
 					"SETUSER",
 					user,
-					`(+hget +hmget +hset +hdel +hsetnx ~${other})`,
+					`(${parkingHashCommands} ~${other})`,
 				]);
 				await assert.rejects(issuance.install(grant, null));
 				await admin.sendCommand([

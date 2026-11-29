@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Topic, TopologyManifest } from "@joaofnds/flume";
 import { DeploymentJournal } from "@joaofnds/flume/operator";
 import { createClient } from "redis";
-import { RedisAddresses } from "../src/redis-addresses";
+import { parkingHashCommands, RedisAddresses } from "../src/redis-addresses";
 import { RedisPressureConnection } from "../src/redis-pressure-connection";
 import {
 	RedisPressureEndpoint,
@@ -188,7 +188,7 @@ export async function fleetPressure(
 			"ACL",
 			"SETUSER",
 			users[0],
-			`(+hget +hmget +hset +hdel +hsetnx ~${decisionKey})`,
+			`(${parkingHashCommands} ~${decisionKey})`,
 		]);
 		assert.equal(
 			await primary.sendCommand([

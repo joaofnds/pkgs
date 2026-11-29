@@ -339,24 +339,14 @@ export class ConsumerLoop implements ConsumerHandle {
 						check();
 						this.recoverThrough = redisNow(clock);
 					}
-					let slots: (string | null)[];
-					try {
-						[, slots] = await Promise.all([
-							c.watch(key),
-							parkingSlots(c, directory),
-						]);
-						check();
-						const [probe] = await c
-							.multi()
-							.addCommand(["HSETNX", key, "revision", "unverified"])
-							.exec();
-						if (Number(probe) !== 0)
-							throw new RedisCommandRefused("Parking receipt changed");
-					} finally {
-						await c.unwatch();
-					}
-					// HSETNX on an existing registered field is a physical noeviction
-					// admission check; it never replaces the receipt or changes its value.
+					// XREADGROUP is served at the noeviction ceiling, so without this empty
+					// SETRANGE a fresh entry enters the PEL there. Redis refuses it with OOM
+					// and it never creates or changes the key.
+					const [slots] = await Promise.all([
+						parkingSlots(c, directory),
+						c.sendCommand(["SETRANGE", parkingAttemptKey(key), "0", ""]),
+					]);
+					check();
 
 					const full = slots.every((x) => x !== null);
 					if (

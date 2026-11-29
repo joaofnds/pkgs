@@ -17,8 +17,8 @@ import {
 	parkingStripeAt,
 } from "./redis-parking-keys";
 
-export const parkingHashCommands = "+hdel +hget +hmget +hset +hsetnx";
-export const parkingStringCommands = "+del +get +set";
+export const parkingHashCommands = "+hdel +hget +hmget +hset";
+export const parkingStringCommands = "+del +get +set +setrange";
 
 export function streamFor(
 	topic: Topic,

@@ -76,8 +76,8 @@ function inspect(
 test("generates parking selectors for exactly the registered member and its finite capacity", () => {
 	expect(addresses.parkingSelectors([])).toEqual([]);
 	expect(selectors).toEqual([
-		`(+hdel +hget +hmget +hset +hsetnx ~${state} ~${state}:record:0 ~${state}:record:1)`,
-		`(+del +get +set ~${state}:attempt ~${state}:slot:recovery ~${state}:slot:0 ~${state}:slot:1 ~${state}:stripe:0 ~${state}:stripe:1)`,
+		`(+hdel +hget +hmget +hset ~${state} ~${state}:record:0 ~${state}:record:1)`,
+		`(+del +get +set +setrange ~${state}:attempt ~${state}:slot:recovery ~${state}:slot:0 ~${state}:slot:1 ~${state}:stripe:0 ~${state}:stripe:1)`,
 	]);
 });
 
