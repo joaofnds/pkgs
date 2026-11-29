@@ -320,7 +320,7 @@ async function observeParkingSlot(
 	]);
 	return { occupant: occupant === null ? null : String(occupant), record };
 }
-export async function execNative(
+async function execNative(
 	client: WriteClient,
 	commands: NativeCommand[],
 ): Promise<unknown[]> {
@@ -329,15 +329,18 @@ export async function execNative(
 	return multi.exec();
 }
 
-// Only one WATCH sequence owns a physical writer at a time. Other commands do
-// not consume its WATCH. The lane's existing count/byte/deadline bounds remain
-// in force while a sequence waits; its abort signal fences every subsequent SDK call.
+export type NativeCommit = (commands: NativeCommand[]) => Promise<unknown[]>;
+
+// Only one WATCH sequence owns a physical writer between its WATCH and its
+// EXEC. Other commands do not consume its WATCH. The lane's existing
+// count/byte/deadline bounds remain in force while a sequence waits; its abort
+// signal fences every subsequent SDK call.
 const queues = new WeakMap<RedisCommandLane, Promise<void>>();
 export function transaction<T>(
 	lane: RedisCommandLane,
 	deadline: number,
 	watch: string[],
-	work: (c: WriteClient) => Promise<T>,
+	work: (c: WriteClient, commit: NativeCommit) => Promise<T>,
 	release?: () => void,
 ): Promise<T> {
 	return watchedTransaction(
@@ -345,7 +348,7 @@ export function transaction<T>(
 		deadline,
 		watch,
 		() => Promise.resolve(),
-		work,
+		(c, _state, commit) => work(c, commit),
 		release,
 	);
 }
@@ -354,7 +357,7 @@ export async function watchedTransaction<Read, T>(
 	deadline: number,
 	watch: string[],
 	read: (client: WriteClient) => Promise<Read>,
-	work: (client: WriteClient, state: Read) => Promise<T>,
+	work: (client: WriteClient, state: Read, commit: NativeCommit) => Promise<T>,
 	release?: () => void,
 ): Promise<T> {
 	const outcome = await lane.execute<
@@ -362,9 +365,6 @@ export async function watchedTransaction<Read, T>(
 	>(
 		deadline,
 		async (c) => {
-			const before = queues.get(lane) ?? Promise.resolve(),
-				turn = Promise.withResolvers<void>();
-			queues.set(lane, turn.promise);
 			const physical = lane.registration.current();
 			function check() {
 				if (
@@ -374,19 +374,34 @@ export async function watchedTransaction<Read, T>(
 				)
 					throw new RedisCommandRefused("Parking transaction expired");
 			}
-			try {
-				await before;
-				for (;;) {
-					check();
+			for (;;) {
+				const turn = enterQueue(lane);
+				let sent = false;
+				// node-redis queues MULTI, the commands and EXEC synchronously inside
+				// exec() and clears its WATCH bookkeeping there, so the next
+				// sequence's WATCH reaches Redis after this EXEC.
+				const commit: NativeCommit = (commands) => {
+					if (sent)
+						return Promise.reject(
+							new RedisCommandRefused("Parking transaction already sent"),
+						);
+					const reply = execNative(c, commands);
+					sent = true;
+					turn.handoff();
+					return reply;
+				};
+				try {
+					await turn.before;
 					let completed = false;
 					try {
+						check();
 						// The socket receives WATCH before the read pipeline. No mutation is
 						// submitted until both the watch and its preconditions have replied.
 						const [, state] = await Promise.all([c.watch(watch), read(c)]);
 						check();
-						const result = await work(c, state);
+						const value = await work(c, state, commit);
 						completed = true;
-						return { value: result };
+						return { value };
 					} catch (e) {
 						// A checked native reply can establish corrupt per-source evidence.
 						// Propagate it after UNWATCH without retiring the verified socket used by
@@ -394,22 +409,36 @@ export async function watchedTransaction<Read, T>(
 						if (e instanceof ConsumerBindingError) return { evidence: e };
 						if (!(e instanceof WatchError)) throw e;
 					} finally {
+						// Once EXEC is sent the writer may already carry the next
+						// sequence's WATCH, which an UNWATCH here would discard.
 						if (
+							!sent &&
 							(!completed || c.isWatching) &&
 							physical === lane.registration.current()
 						)
 							await c.unwatch();
 					}
+				} finally {
+					turn.handoff();
 				}
-			} finally {
-				turn.resolve();
-				if (queues.get(lane) === turn.promise) queues.delete(lane);
 			}
 		},
 		release,
 	);
 	if ("evidence" in outcome) throw outcome.evidence;
 	return outcome.value;
+}
+function enterQueue(lane: RedisCommandLane) {
+	const before = queues.get(lane) ?? Promise.resolve(),
+		turn = Promise.withResolvers<void>();
+	queues.set(lane, turn.promise);
+	return {
+		before,
+		handoff() {
+			turn.resolve();
+			if (queues.get(lane) === turn.promise) queues.delete(lane);
+		},
+	};
 }
 
 export async function getIncident(

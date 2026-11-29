@@ -54,7 +54,6 @@ import { RedisHandles } from "./redis-handles";
 import { RedisParkingDisposition } from "./redis-parking-disposition";
 import { parkingRecordKey, parkingStripeKey } from "./redis-parking-keys";
 import {
-	execNative,
 	getBinary,
 	getParkingRow,
 	parkingSlots,
@@ -637,7 +636,7 @@ export class RedisStreamsBroker implements Broker {
 					source,
 					this.addresses.routeKey(sink),
 				],
-				async (writer) => {
+				async (writer, commit) => {
 					check();
 					const [record, raw, clock, pending] = await Promise.all([
 						getParkingRow(writer, directory, op, slot),
@@ -666,7 +665,7 @@ export class RedisStreamsBroker implements Broker {
 					if (answer !== proof.ticket)
 						throw new RedisCommandRefused("Invalid parking response");
 					check();
-					await execNative(writer, [
+					await commit([
 						["HSET", slotKey, "c", JSON.stringify({ ...proof, proved: true })],
 					]);
 					return "proved";

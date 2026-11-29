@@ -28,11 +28,11 @@ import {
 	parkingStripeKey,
 } from "./redis-parking-keys";
 import {
-	execNative,
 	expired,
 	getBinary,
 	getParkingRow,
 	matchesParkingFrame,
+	NativeCommit,
 	owned,
 	ParkingRow,
 	ParkingSource,
@@ -217,7 +217,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 					this.connection.control,
 					performance.now() + this.settlementTimeoutMs,
 					[this.recordKey, this.source.stream, this.fence],
-					(c) => this.selectPermanent(c),
+					(c, commit) => this.selectPermanent(c, commit),
 				);
 		} catch (cause) {
 			throw new PublishOutcomeError("refused", cause);
@@ -242,7 +242,10 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 		const release = () => {
 			if (done && !pending) window.release();
 		};
-		const tx = <T>(keys: string[], work: (c: WriteClient) => Promise<T>) => {
+		const tx = <T>(
+			keys: string[],
+			work: (c: WriteClient, commit: NativeCommit) => Promise<T>,
+		) => {
 			pending++;
 			return transaction(lane, end, keys, work, () => {
 				pending--;
@@ -253,7 +256,8 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 			const token = crypto.randomUUID();
 			const reservation = await tx(
 				[this.recordKey, this.guard, this.source.stream, this.fence],
-				(client) => this.reserveAttempt(client, token, end, frame),
+				(client, commit) =>
+					this.reserveAttempt(client, commit, token, end, frame),
 			);
 			if (!reservation) return;
 			const { body } = reservation;
@@ -270,7 +274,8 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 							this.registration.addresses.routeKey(this.sink),
 							this.fence,
 						],
-						(client) => this.appendReserved(client, token, row, target, body),
+						(client, commit) =>
+							this.appendReserved(client, commit, token, row, target, body),
 					);
 					if (next === undefined) break;
 					row = next;
@@ -292,13 +297,13 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 					).catch(() => {});
 				throw e;
 			}
-			await tx([this.recordKey, this.guard], async (c) => {
+			await tx([this.recordKey, this.guard], async (c, commit) => {
 				const current = await this.record(c);
 				if (current?.row.token !== token)
 					throw new RedisCommandRefused("Unconfirmed parking receipt");
 				const confirmed = { ...row, position: row.target, issue: "confirmed" };
 				this.execution.assertCanSettle();
-				await execNative(c, [
+				await commit([
 					["HSET", this.recordKey, "m", JSON.stringify(confirmed)],
 					...((await c.get(this.guard)) === token ? [["DEL", this.guard]] : []),
 				]);
@@ -322,20 +327,21 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 	// HDEL can commit the permanent choice even at noeviction OOM. The
 	// source fingerprint and count survive a crash before the full
 	// application frame is saved. The fallback is rebuilt from the stream.
-	private async selectPermanent(c: WriteClient) {
+	private async selectPermanent(c: WriteClient, commit: NativeCommit) {
 		const record = await this.record(c);
 		if (!record) throw new RedisCommandRefused("Missing parking credit");
 		if (!record.invokable) return;
 		await owned(c, this.source, this.leaseMs);
 		await this.verifyFence(c);
 		this.execution.assertCanSettle();
-		const [selected] = await execNative(c, [["HDEL", this.recordKey, "v"]]);
+		const [selected] = await commit([["HDEL", this.recordKey, "v"]]);
 		if (selected !== 1)
 			throw new RedisCommandRefused("Unconfirmed permanent disposition");
 	}
 
 	private async reserveAttempt(
 		c: WriteClient,
+		commit: NativeCommit,
 		token: string,
 		end: number,
 		frame?: Bytes,
@@ -411,7 +417,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 		};
 
 		this.execution.assertCanSettle();
-		const result = await execNative(c, [
+		const result = await commit([
 			[
 				"HSET",
 				this.recordKey,
@@ -431,6 +437,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 
 	private async appendReserved(
 		c: WriteClient,
+		commit: NativeCommit,
 		token: string,
 		row: ParkingRow & { target: string },
 		target: string,
@@ -463,13 +470,11 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 			const [ms, sequence] = frontier.split("-").map(BigInt);
 			const next = { ...row, target: `${ms}-${sequence + 1n}` };
 			this.execution.assertCanSettle();
-			await execNative(c, [
-				["HSET", this.recordKey, "m", JSON.stringify(next)],
-			]);
+			await commit([["HSET", this.recordKey, "m", JSON.stringify(next)]]);
 			return next;
 		}
 		this.execution.assertCanSettle();
-		const [published] = await execNative(c, [
+		const [published] = await commit([
 			[
 				"XADD",
 				this.sink,
@@ -490,17 +495,17 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 			this.connection.control,
 			performance.now() + this.settlementTimeoutMs,
 			[this.recordKey, this.guard],
-			async (c) => {
+			async (c, commit) => {
 				const record = await this.record(c);
 				if (record?.row.token !== token) return;
 				const clear =
 					(await c.get(this.guard)) === token ? [["DEL", this.guard]] : [];
 				if (issue === "capacity") {
-					await execNative(c, [["HDEL", this.recordKey, "o"], ...clear]);
+					await commit([["HDEL", this.recordKey, "o"], ...clear]);
 					return;
 				}
 				const refused = { ...record.row, issue };
-				await execNative(c, [
+				await commit([
 					["HSET", this.recordKey, "m", JSON.stringify(refused)],
 					...clear,
 				]);
@@ -530,7 +535,7 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 						this.verifyFence(c),
 						c.hGet(this.key, `s:${this.sourceSlot}`),
 					]),
-				async (c, [record, , , occupant]) => {
+				async (c, [record, , , occupant], commit) => {
 					if (!record || (!record.invokable && (!ack || !record.row.position)))
 						throw new RedisCommandRefused("Unsettled parking decision");
 					if (record.row.slot !== this.sourceSlot || occupant !== this.op)
@@ -547,11 +552,11 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 							: [];
 					this.execution.assertCanSettle();
 					if (!ack) {
-						await execNative(c, retirement);
+						await commit(retirement);
 						return;
 					}
 
-					const [result] = await execNative(c, [
+					const [result] = await commit([
 						["XACK", this.source.stream, this.source.group, this.source.id],
 						...retirement,
 					]);
@@ -578,14 +583,13 @@ export class RedisParkingDisposition implements DeliveryDisposition {
 							),
 							c.hGet(this.key, `s:${this.sourceSlot}`),
 						]),
-					async (c, [record, pending, occupant]) => {
+					async (c, [record, pending, occupant], commit) => {
 						// Reusing a physical slot always replaces its grant. A sweeper
 						// may already have reclaimed and reassigned a confirmed source.
 						if (!record) return;
 						if (pending.length)
 							throw new RedisCommandRefused("Original remains pending");
-						await execNative(
-							c,
+						await commit(
 							await retirementCommands(c, this.directory, this.op, record.row, {
 								slot: this.sourceSlot,
 								occupant,

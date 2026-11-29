@@ -12,7 +12,6 @@ import {
 	parkingStripeKey,
 } from "./redis-parking-keys";
 import {
-	execNative,
 	expired,
 	type NativeCommand,
 	owned,
@@ -93,8 +92,9 @@ export async function admitParkingSource(options: {
 				]);
 			},
 			async (
-				c,
+				_client,
 				[slots, saved, time, remaining, stripeValue, start],
+				commit,
 			): Promise<Admission | { next: number }> => {
 				execution.assertCanInvoke();
 				if (!stripeValue)
@@ -174,7 +174,7 @@ export async function admitParkingSource(options: {
 					);
 					execution.assertCanInvoke();
 					const beforeExec = execution.now();
-					const replies = await execNative(c, commands);
+					const replies = await commit(commands);
 					const finalRemaining = remainingSourceLease(
 						replies.at(-1),
 						source,
