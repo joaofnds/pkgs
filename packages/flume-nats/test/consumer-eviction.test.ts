@@ -13,7 +13,7 @@ import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { deadline, usernamePasswordAuthenticator } from "@nats-io/nats-core";
 import { NatsStreamsBroker } from "../src/index";
-import { subjectFor } from "../src/nats-address";
+import { addressFor, subjectFor } from "../src/nats-address";
 import { competingAddress } from "../src/test-support/addresses";
 import {
 	NatsHarness,
@@ -58,6 +58,47 @@ describe("JetStream lifecycle ownership", () => {
 		}
 	});
 
+	it.each([
+		[
+			"in sequence",
+			async (broker: NatsStreamsBroker) => {
+				await broker.connect();
+				await broker.connect();
+			},
+		],
+		[
+			"at once",
+			(broker: NatsStreamsBroker) =>
+				Promise.all([broker.connect(), broker.connect()]),
+		],
+	] as const)(
+		"keeps one usable connection when connect is called twice %s",
+		async (_order, connectTwice) => {
+			await using harness = await NatsHarness.start();
+			const topic = new Topic(uniqueTopic());
+			const topology = await harness.provision({ topics: [topic] });
+			let dials = 0;
+			const proxy = await harness.proxy(() => dials++);
+			const broker = new NatsStreamsBroker({
+				topology,
+				ackWait: topology.profile.ackWaitMs,
+				nats: { servers: proxy.url, user: "shared", pass: "test" },
+			});
+			try {
+				await connectTwice(broker);
+				await broker.publish(topic, Uint8Array.of(1));
+
+				expect([dials, proxy.activeConnections]).toEqual([1, 1]);
+				expect(
+					(await harness.jsm.streams.info(addressFor(topic).stream.name)).state
+						.messages,
+				).toBe(1);
+			} finally {
+				await broker.close();
+			}
+		},
+	);
+
 	it("holds a prepared durable at its position until activation", async () => {
 		await using harness = await NatsHarness.start();
 		const sub = subscription();
@@ -82,6 +123,38 @@ describe("JetStream lifecycle ownership", () => {
 		await received.promise;
 		await prepared.stop();
 		expect(await prepared.lifetime.terminal).toEqual({ status: "stopped" });
+	});
+
+	it("leaves no acknowledgement pending for processed deliveries after the worker stops and the broker closes", async () => {
+		await using harness = await NatsHarness.start();
+		const sub = subscription();
+		const topology = await harness.provision({ subscriptions: [sub] });
+		const broker = await harness.startBroker();
+		const probe = new FakeProbe();
+		const flume = new Flume({
+			namespace: "held",
+			broker,
+			codec: new JsonCodec(),
+			clock: new SystemClock(),
+			probe,
+		});
+		flume.on(topology.manifest.requireSubscription(sub), {
+			async handle() {},
+		});
+		await flume.start();
+		try {
+			for (let i = 0; i < 3; i++) await flume.emit(sub.topic.name, "a");
+			await waitFor(() => probe.processedCalls.length === 3);
+		} finally {
+			await flume.stop();
+		}
+		await broker.close();
+
+		const address = competingAddress(sub);
+		expect(
+			(await harness.jsm.consumers.info(address.stream.name, address.durable))
+				.num_ack_pending,
+		).toBe(0);
 	});
 
 	it("isolates a refused pull from a sibling on the same connection", async () => {
