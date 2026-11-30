@@ -216,31 +216,58 @@ deployment journal. The Redis workload failover suite runs them as a script
 under load after killing the primary, and its five-minute recovery bound
 assumes they are scripted.
 
-1. Stop every worker and producer that used the failed primary. Keep them
+The qualified profile has no configuration file and no `aclfile`, so
+`REPLICAOF`, `CONFIG SET` and `ACL SETUSER` change only the running server. A
+node that restarts takes the role its startup settings give it and keeps only
+the `default` user. Run each command below as `default` with the
+`requirepass` secret, as the suite does.
+
+1. Stop every worker and producer that used the failed primary, and check that
+   `CLIENT LIST` on the replica shows none of their connections. Keep them
    stopped until the last step.
 2. Promote the replica with `REPLICAOF NO ONE`.
 3. Reopen the journal and call `provision()` against the promoted node, as in
    the example below. Every receipt is already recorded, so the call writes
    nothing. It verifies the registered routes, parking state and enrollments,
-   and throws if any of them is missing.
-4. Start the old primary from its retained volume while no worker or producer
-   can reach it, and verify it the same way.
-5. Delete the workers' Redis user on both nodes with `ACL DELUSER`, and check
-   that the old credential is refused. Redis does not replicate ACL changes,
-   so each node keeps its own users.
-6. Read each live stream on both nodes with `XRANGE`. The promoted stream must
-   be an exact prefix of the old primary's stream. If it is not, stop, because
-   this procedure does not cover a promoted replica that holds entries the old
+   and throws if any of them is missing. If it throws, stop, because this
+   procedure does not cover a node that lacks registered state.
+4. Copy the old primary's retained volume, then start the old primary from
+   it. Its startup settings make it a primary that accepts writes, so keep
+   every worker and producer stopped. Call `provision()` against it the same
+   way, and stop if it throws.
+5. Delete the Redis users of the workers and producers on both nodes with
+   `ACL DELUSER`, and check that each old credential is refused on both
+   nodes. The restarted old primary has already lost those users, so there
+   `ACL DELUSER` replies 0.
+6. Read the live stream of each declared topic on both nodes with
+   `XRANGE <stream> - +`, where `<stream>` is
+   `streamFor(topic, manifest.generation)` from `@joaofnds/flume-redis`. Read
+   the replies as bytes, because a frame is binary and a client that decodes
+   it as text changes it. With `redis`, send the commands through
+   `client.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer })`. The promoted
+   stream must be an exact prefix of the old primary's stream, with the same
+   IDs and the same bytes in every field. If it is not, stop, because this
+   procedure does not cover a promoted replica that holds entries the old
    primary lacks.
 7. Append each entry past that prefix to the promoted stream with
-   `XADD <stream> <id> payload <frame>`, using the old primary's entry ID and
-   frame bytes. Then read both streams again and check that they match.
-8. Set `masterauth` on the old primary and make it a replica of the promoted
-   node with `REPLICAOF <host> <port>`. Wait until its link is up.
-9. Create a new worker user on the promoted node with the grants under
+   `XADD <stream> <id> <field> <value> ...`, passing the old primary's entry
+   ID and each of its fields and values as bytes, in order. Then read both
+   streams again and check that they match.
+8. Set `masterauth` on the old primary to the promoted node's `requirepass`
+   secret, and make it a replica with `REPLICAOF <host> <port>`, using the
+   address at which the old primary reaches the promoted node. Wait until
+   `INFO replication` on the old primary shows `master_link_status:up`. The
+   resynchronization replaces the old primary's data with the promoted
+   node's, so from then on the copy from step 4 is the only record of
+   anything step 7 did not append. Change each node's startup settings to its
+   new role, with `masterauth` on the new replica, so that a restart keeps the
+   promoted node as the primary.
+9. Create new users for the workers and producers on the promoted node with
+   the grants under
    [Redis addresses and permissions](#redis-addresses-and-permissions), and
-   create the same user on the new replica so a later promotion finds it.
-   Start the workers and producers against the promoted node with that user.
+   create the same users on the new replica so a later promotion finds them.
+   Create them again on a node after it restarts. Start the workers and
+   producers against the promoted node with those users.
 
 <!-- snippet
 import { TopologyManifest } from "@joaofnds/flume";
@@ -265,12 +292,12 @@ try {
 Consumer groups keep the replica's positions, so entries that the old primary
 delivered and settled after replication stopped are delivered again. Handlers
 absorb that by committing each effect under its event ID, as the reference
-workloads do. The suite repairs the live stream only and its workload parks
-nothing, so recovering parking streams, parking state and member replay
-streams after a primary loss is not qualified. If the old primary's
-append-only file is lost, Redis no longer holds the confirmed publishes that
-only that file contained. Republishing them from a host outbox under their
-event IDs is not qualified.
+workloads do. The suite repairs the live stream only, whose entries each
+carry one `payload` field, and its workload parks nothing, so recovering
+parking streams, parking state and member replay streams after a primary loss
+is not qualified. If the old primary's append-only file is lost, Redis no
+longer holds the confirmed publishes that only that file contained.
+Republishing them from a host outbox under their event IDs is not qualified.
 
 ## Options
 
@@ -429,7 +456,7 @@ await admin.sendCommand([
 
 Each selector is one argument to `ACL SETUSER`. To change a user's selectors later, pass `clearselectors` followed by every selector the user keeps, such as its publishing grants, in one command, because `clearselectors` removes them all. The hash selector grants `HGET HMGET HSET HDEL` on the member's root state and its `:record:<slot>` hashes. The string selector grants `GET SET SETRANGE DEL` on the `:attempt`, `:slot:recovery`, `:slot:<slot>` and `:stripe:<index>` keys. Slots and stripe indices range from zero through `member.parkingRetry.maxPending - 1`. The worker also needs `XRANGE` on the registered live and member replay streams to recover the original frame.
 
-Code holding that credential directly can issue the underlying commands. Keep it within the worker's trust boundary and use separate publishing and replay credentials. Reserve `XGROUP`, `XTRIM`, topology key deletion, policy changes and ACL administration for the operator. Reserving `XTRIM` does not reserve trimming, because Redis applies the `MAXLEN` and `MINID` options of `XADD` under the `XADD` grant. A principal allowed to append can therefore delete entries no group has read and the bytes of entries still pending, whose pending references remain. Grant `XADD` on a live or parking stream only to principals inside that stream's trust boundary. Redis authorizes stream keys across groups, so workers sharing a key must belong to one trust domain.
+Code holding that credential directly can issue the underlying commands. Keep it within the worker's trust boundary, and give publishers and replay operators outside that boundary credentials of their own. Reserve `XGROUP`, `XTRIM`, topology key deletion, policy changes and ACL administration for the operator. Reserving `XTRIM` does not reserve trimming, because Redis applies the `MAXLEN` and `MINID` options of `XADD` under the `XADD` grant. A principal allowed to append can therefore delete entries no group has read and the bytes of entries still pending, whose pending references remain. Grant `XADD` on a live or parking stream only to principals inside that stream's trust boundary. Redis authorizes stream keys across groups, so workers sharing a key must belong to one trust domain.
 
 The operator trims a live stream with `trim(topic, revision)` and a member replay stream with `trimReplay(member.parking, revision)`. Replay requires a `beforeReplay` evidence callback that covers the physical replay stream. Without it the replay frontier stays pinned. On Redis 8.2 or later it checks every declared group's original enrollment, last-delivered ID and oldest pending entry, then intersects the settled prefix with independent handling or parking evidence. An absent group, uncertain evidence or a pending gap pins the affected range. Each call selects up to 64 entries and observes at most 65 live frames. A changed membership revision invalidates the native transaction. The final command uses an explicit exclusive ID and Redis's `ACKED` guard. A retry keeps that same cutoff. Parking records stay available for redrive.
 
