@@ -162,3 +162,64 @@ it("recovers a one-second transient handler failure on the first default Redis r
 		await h.maint.del(resource);
 	}
 }, 36000);
+
+it("runs and processes each of three near-deadline messages once with one slot and a peer consumer", async () => {
+	await using h = await BrokerHarness.start({
+		members: [
+			{
+				name: "near",
+				namespace: "lease",
+				execution: { slots: 1, handlerDeadlineMs: 2000 },
+			},
+		],
+		admission: new DeliveryAdmission(),
+		reclaim: {},
+	});
+	const member = h.manifest.topics[0].subscriptions[0],
+		probe = new FakeProbe();
+	const cleanup = new AsyncDisposableStack();
+	try {
+		const peer = new RedisStreamsBroker({
+			manifest: h.manifest,
+			registration: h.registration,
+			redis: { url: REDIS_URL },
+			consumerName: "peer",
+			admission: new DeliveryAdmission(),
+		});
+		cleanup.defer(() => peer.close());
+		await peer.connect();
+		const apps = [h.broker, peer].map((broker) => {
+			const app = new Flume({
+				namespace: "lease",
+				broker,
+				probe,
+				clock: new SystemClock(),
+				codec: new JsonCodec(),
+			});
+			app.on(member, {
+				async handle() {
+					await sleep(1600);
+				},
+			});
+			return app;
+		});
+		for (const app of apps) {
+			await app.start();
+			cleanup.defer(() => app.stop());
+		}
+		for (const n of [1, 2, 3])
+			await apps[0].emit("orders", new JsonRecord([["n", n]]));
+		const ids = (await h.entries("orders")).map((entry) => entry.id);
+
+		await waitFor(() => probe.processedCalls.length === 3, {
+			timeout: 15_000,
+		});
+
+		expect(probe.handlerInvocations.map((msg) => msg.id).sort()).toEqual(ids);
+		expect(probe.processedCalls.map(({ msg }) => msg.id).sort()).toEqual(ids);
+		expect(probe.deadLetteredCalls).toEqual([]);
+		expect(await h.entries(member.parking)).toEqual([]);
+	} finally {
+		await cleanup.disposeAsync();
+	}
+}, 30_000);
