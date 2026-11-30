@@ -30,8 +30,13 @@ export async function prepareFaults(consumer: string) {
 	for (const folder of ["qualification", "benchmark", "examples"]) {
 		const destination = join(consumer, folder);
 		await mkdir(destination);
-		for (const name of await readdir(folder)) {
+		for (const entry of await readdir(folder, { withFileTypes: true })) {
+			const { name } = entry;
 			const source = join(folder, name);
+			if (entry.isDirectory()) {
+				await cp(source, join(destination, name), { recursive: true });
+				continue;
+			}
 			if (/\.(yaml|conf)$/.test(name))
 				await copyFile(source, join(destination, name));
 			if (!name.endsWith(".ts") || name.endsWith(".test.ts")) continue;
@@ -56,11 +61,6 @@ export async function prepareFaults(consumer: string) {
 			}
 		}
 	}
-	await cp(
-		"qualification/fsync-delay",
-		join(consumer, "qualification", "fsync-delay"),
-		{ recursive: true },
-	);
 	const support = join(consumer, "node_modules/@joaofnds/flume-test-support");
 	await mkdir(support);
 	await exec("bun", [
