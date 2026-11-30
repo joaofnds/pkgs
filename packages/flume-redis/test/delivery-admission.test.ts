@@ -331,6 +331,117 @@ it("quarantines the original binary fields and keeps a healthy neighbor moving",
 	}
 });
 
+it("parks a reclaimed malformed entry and handles each reclaimed neighbor once", async () => {
+	await using h = await BrokerHarness.start({
+		members: [{ name: "h", namespace: "jobs" }],
+	});
+	const member = h.manifest.topics[0].subscriptions[0],
+		probe = new FakeProbe();
+	const app = new Flume({
+		namespace: "jobs",
+		broker: h.broker,
+		probe,
+		clock: new SystemClock(),
+		codec: new JsonCodec(),
+	});
+	app.on(member, { async handle() {} });
+	const stream = h.stream(member.topic),
+		group = h.group("orders", "h", { namespace: "jobs" });
+	await app.emit("orders", new JsonRecord([["n", 1]]));
+	const malformed = String(
+		await h.maint.xAdd(stream, "*", { job: "no payload" }),
+	);
+	await app.emit("orders", new JsonRecord([["n", 2]]));
+	const good = (await h.entries("orders"))
+		.map((entry) => entry.id)
+		.filter((id) => id !== malformed);
+	await h.maint.xReadGroup(group, "crashed", [{ key: stream, id: ">" }]);
+	await h.makePendingEligible("orders", group);
+	try {
+		await app.start();
+
+		await waitFor(
+			() =>
+				probe.processedCalls.length === 2 &&
+				probe.deadLetteredCalls.length === 1,
+		);
+
+		expect(probe.handlerInvocations.map((msg) => msg.id)).toEqual(good);
+		expect(probe.processedCalls.map(({ msg }) => msg.id)).toEqual(good);
+		const parked = await h.entries(member.parking);
+		expect(parked).toHaveLength(1);
+		expect(DeadLetter.parse(parked[0].payload).details).toMatchObject({
+			source: { cause: "invalid-envelope", brokerId: malformed },
+			deliveryCount: 2,
+		});
+		for (const id of [...good, malformed])
+			expect(await h.pendingCount("orders", group, id)).toBe(0);
+	} finally {
+		await app.stop();
+	}
+});
+
+it("bounds in-flight deliveries by the member slots around a rejected malformed entry mid-batch", async () => {
+	const admission = new DeliveryAdmission();
+	const probe = new RecordingBrokerProbe();
+	await using h = await BrokerHarness.start(
+		{ admission, members: [{ name: "h", execution: { slots: 3 } }] },
+		probe,
+	);
+	const sub = subscription(h),
+		stream = h.stream(sub.topic),
+		group = h.group("orders", "h");
+	const ids: string[] = [];
+	const entries: Record<string, string>[] = [
+		{ payload: "first" },
+		{ job: "malformed" },
+		{ payload: "second" },
+		{ payload: "last" },
+	];
+	for (const fields of entries)
+		ids.push(String(await h.maint.xAdd(stream, "*", fields)));
+	const [first, malformed, second, last] = ids;
+	const unhandled: unknown[] = [];
+	const recordUnhandled = (reason: unknown) => unhandled.push(reason);
+	process.on("unhandledRejection", recordUnhandled);
+	const release = Promise.withResolvers<void>();
+	const seen: string[] = [];
+	let live = 0,
+		peak = 0;
+	try {
+		await h.broker.consume(sub, async (message) => {
+			seen.push(message.id);
+			peak = Math.max(peak, ++live);
+			try {
+				await release.promise;
+				if (message.invalidFrame) throw message.invalidFrame.cause;
+				await message.ack();
+			} finally {
+				live--;
+			}
+		});
+		await waitFor(
+			() => seen.length === 3 && admission.snapshot().waiters === 1,
+		);
+		expect(seen).toEqual([first, malformed, second]);
+		expect(admission.snapshot().slots).toBe(3);
+
+		release.resolve();
+		await waitFor(() => seen.includes(last) && live === 0);
+
+		expect(peak).toBe(3);
+		for (const id of [first, second, last])
+			expect(await h.pendingCount("orders", group, id)).toBe(0);
+		expect(probe.deliveryIssues).toEqual([
+			{ stream, group, id: malformed, reason: "dispatch-failed" },
+		]);
+		expect(unhandled).toEqual([]);
+	} finally {
+		release.resolve();
+		process.off("unhandledRejection", recordUnhandled);
+	}
+});
+
 it("reports the IDs Redis drops during a reclaim scan after an external trim", async () => {
 	const probe = new RecordingBrokerProbe();
 	await using h = await BrokerHarness.start(
