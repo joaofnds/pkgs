@@ -68,15 +68,15 @@ describe("broadcast liveness", () => {
 				await message.ack();
 			});
 			const held = proxy.stallOn("+ACK");
+			const lastDeliverySentAt = Date.now();
 			await publisher.publish(sub.topic, encoder.encode("before"));
 			await held;
-			const heldAt = Date.now();
 			for (const body of HELD)
 				await publisher.publish(sub.topic, encoder.encode(body));
 			await waitFor(() => harness.probe.consumerStalledCalls.length > 0, {
 				timeout: 5_000,
 			});
-			const stalledAfterMs = Date.now() - heldAt;
+			const stalledAfterMs = Date.now() - lastDeliverySentAt;
 			proxy.resume();
 
 			await publisher.publish(sub.topic, encoder.encode("after"));
