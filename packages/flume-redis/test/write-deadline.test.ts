@@ -380,6 +380,64 @@ it("charges staging and wire copies to one byte ceiling before Redis receives th
 	);
 });
 
+it("reports each of two held deliveries as unconfirmed by the settlement deadline while the shared settlement socket stops replying", async () => {
+	const settlementDeadlineMs = 300;
+	using proxy = await FaultProxy.start(REDIS_URL);
+	await using fixture = await BrokerHarness.start({
+		members: ["audit", "ledger"].map((name) => ({ name, maxAttempts: 1 })),
+		redis: { url: proxy.url },
+		transport: { settlement: { timeoutMs: settlementDeadlineMs } },
+	});
+	const topic = new Topic("orders");
+	const release = Promise.withResolvers<void>();
+	async function holdNext(name: string) {
+		const held = Promise.withResolvers<DeliveredMessage>();
+		await fixture.broker.consume(
+			new Subscription({
+				topic,
+				name,
+				delivery: DeliveryMode.Competing,
+				retry: new RetryPolicy({ maxAttempts: 1 }),
+				handler: { async handle() {} },
+			}),
+			async (message) => {
+				held.resolve(message);
+				await release.promise;
+			},
+		);
+		return { delivery: held.promise };
+	}
+	try {
+		const audit = await holdNext("audit");
+		const ledger = await holdNext("ledger");
+		await fixture.broker.publish(topic, Uint8Array.of(1));
+		const deliveries = await Promise.all([audit.delivery, ledger.delivery]);
+		const dropped = proxy.dropRepliesAfter("XACK");
+		const began = performance.now();
+
+		const outcomes = await Promise.allSettled(
+			deliveries.map((delivery) => delivery.ack()),
+		);
+
+		const elapsed = performance.now() - began;
+		await dropped;
+		expect(outcomes).toEqual([
+			{
+				status: "rejected",
+				reason: expect.any(SettlementUnconfirmedError),
+			},
+			{
+				status: "rejected",
+				reason: expect.any(SettlementUnconfirmedError),
+			},
+		]);
+		expect(elapsed).toBeLessThan(settlementDeadlineMs + 500);
+	} finally {
+		proxy.resume();
+		release.resolve();
+	}
+});
+
 it("returns unconfirmed settlement after Redis removes the entry and its XACK reply is lost", async () => {
 	using proxy = await FaultProxy.start(REDIS_URL);
 	await using fixture = await BrokerHarness.start({
