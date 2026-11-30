@@ -234,13 +234,13 @@ the `default` user. Run each command below as `default` with the
    `CLIENT LIST` on the replica shows none of their connections. Keep them
    stopped until the last step.
 2. Promote the replica with `REPLICAOF NO ONE`.
-3. Reopen the journal and call `provision()` against the promoted node, as in
-   the example below. Every receipt is already recorded, so the call writes
+3. Reopen the journal and call `provision()` against the promoted node,
+   connected as `default`, as in the example below. Every receipt is already recorded, so the call writes
    nothing. It verifies the registered routes, parking state and enrollments,
    and throws if any of them is missing. If it throws, stop, because this
    procedure does not cover a node that lacks registered state.
-4. Copy the old primary's retained volume, then start the old primary from
-   it. Its startup settings make it a primary that accepts writes, so keep
+4. Copy the old primary's retained volume and keep the copy aside. Then
+   start the old primary on its retained volume. Its startup settings make it a primary that accepts writes, so keep
    every worker and producer stopped. Call `provision()` against it the same
    way, and stop if it throws.
 5. Delete the Redis users of the workers and producers on both nodes with
@@ -249,7 +249,8 @@ the `default` user. Run each command below as `default` with the
    `ACL DELUSER` replies 0.
 6. Read the live stream of each declared topic on both nodes with
    `XRANGE <stream> - +`, where `<stream>` is
-   `streamFor(topic, manifest.generation)` from `@joaofnds/flume-redis`. Read
+   `streamFor(new Topic(name), manifest.generation)`, with `streamFor` from
+   `@joaofnds/flume-redis` and `Topic` from `@joaofnds/flume`. Read
    the replies as bytes, because a frame is binary and a client that decodes
    it as text changes it. With `redis`, send the commands through
    `client.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer })`. The promoted
@@ -260,7 +261,7 @@ the `default` user. Run each command below as `default` with the
 7. Append each entry past that prefix to the promoted stream with
    `XADD <stream> <id> <field> <value> ...`, passing the old primary's entry
    ID and each of its fields and values as bytes, in order. Then read both
-   streams again and check that they match.
+   streams again and check that they are identical.
 8. Set `masterauth` on the old primary to the promoted node's `requirepass`
    secret, and make it a replica with `REPLICAOF <host> <port>`, using the
    address at which the old primary reaches the promoted node. Wait until
