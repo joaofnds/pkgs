@@ -228,10 +228,14 @@ enrollment through the journal preserves that frontier across intervening writes
 
 A provision that fails part way, for example when JetStream refuses a stream for
 lack of storage, keeps the streams it created and leaves the failed operation
-pending in the journal. Fix the cause, then run the same `provision()` with the
-same manifest and settings through the same journal. It resumes from the pending
-operation and completes. The journal refuses a provision with other settings
-with `registered topology contract differs`.
+pending in the journal. Fix the cause in the servers or their stores, then run
+the same `provision()` with the same manifest and settings through the same
+journal. It resumes from the pending operation and completes. While the
+operation is pending, a provision with other settings fails with
+`registered topology contract differs` at a resource the journal already
+recorded, or with `another topology operation is pending`. The journal has no
+way to abandon a pending provision, so settings the store cannot hold need a
+new generation provisioned through a new journal.
 
 Before use, the runtime compares the stream and durable creation timestamps,
 exact subject, storage, retention, durable policy and manifest revision. A
@@ -394,25 +398,34 @@ both while they coexist. Neither a larger store nor smaller budgets has run
 under the reference load.
 
 Size `max_file_store` for every topic of every generation that exists at once,
-because JetStream does not enforce the sum. Its placement refuses one stream
-larger than the remaining store, but it admits several smaller streams that
-together exceed the store when they are created in quick succession, as the
-operator creates them. When such a store fills before its streams reach their
-own limits, publishes fail with JetStream error 10023, `insufficient resources`,
-and the streams on that store stop serving reads and writes. On NATS 2.15.3,
-deleting one of them restored the others with every acknowledged record intact.
+because JetStream does not enforce the sum. In one manual rehearsal outside
+the qualification suites, on a three-server NATS 2.15.3 cluster with an 8 MB
+store, placement refused one stream larger than the remaining store but
+admitted several smaller streams that together exceeded the store when they
+were created in quick succession, as the operator creates them. When that store
+filled before its streams reached their own limits, publishes failed with
+JetStream error 10023, `insufficient resources`, and every stream on that store
+stopped serving reads and writes until one stream was deleted. Deleting a
+stream destroys its records and its registered identity, so it is not a
+recovery step for a deployment.
 
 An account file limit makes JetStream refuse the excess stream at provisioning,
 which leaves the provision pending as described above. The limit counts every
 replica, so in a three-server cluster where every stream has three replicas, set
-the account's `max_file` to three times `max_file_store`. The qualified profile
-sets no account limit, so this guard has not run under the reference load.
+the account's `max_file` to three times `max_file_store`. The same manual
+rehearsal showed that refusal. The qualified profile sets no account limit, so
+this guard has not run under the reference load. Every Flume user, the
+administrator, workers, publishers and replay operators, must be in the same
+account as the streams, because an account sees only its own streams.
 
 ```
 accounts {
   FLUME: {
     jetstream: { max_file: 3GB }
-    users: [ { user: flume-admin, password: $FLUME_ADMIN_PASSWORD } ]
+    users: [
+      { user: flume-admin, password: $FLUME_ADMIN_PASSWORD }
+      # every worker, publisher and replay operator user goes here as well
+    ]
   }
 }
 ```
@@ -693,13 +706,16 @@ kills the stream leader under load with every client connected to another
 server, so a client that loses its own server under load is outside it.
 
 To restore the cluster, open a JetStream manager on the administrator
-connection from the provisioning example and follow these steps:
+connection from the provisioning example and follow these steps. They cover a
+server that returns with its retained store. A server whose store or host is
+lost, and its replacement by a new peer, are not covered.
 
 1. Before you start the lost server, record `state.last_seq` from
-   `streams.info(stream)` for every stream in the deployment's registration
-   (`registration.streams`), and `delivered.stream_seq` and
-   `ack_floor.stream_seq` from `consumers.info(stream, durable)` for every
-   durable in `registration.consumers`. Each call answers with the current
+   `streams.info(entry.stream)` for every entry in the deployment's
+   registration (`registration.streams`), and `delivered.stream_seq` and
+   `ack_floor.stream_seq` from
+   `consumers.info(entry.stream.stream, entry.durable)` for every entry in
+   `registration.consumers`. Each call answers with the current
    leader's view, which the survivors hold.
 2. Start the lost server with its retained store.
 3. Repeat the calls until every stream and durable has `cluster.leader` set
