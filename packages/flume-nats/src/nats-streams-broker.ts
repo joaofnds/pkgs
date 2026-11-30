@@ -35,6 +35,7 @@ import {
 	DeliveryGapWatcher,
 } from "./delivery-gap-watcher";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
+import { jittered } from "./jitter";
 import {
 	addressFor,
 	ConsumerAddress,
@@ -526,7 +527,13 @@ export class NatsStreamsBroker implements Broker {
 							attempts: DELIVERY_GAP_READ_ATTEMPTS,
 							floor: (signal) => this.streamFloor(member, signal),
 							pause: (signal) =>
-								delay(this.options.idleHeartbeat, undefined, { signal }),
+								delay(
+									jittered(this.options.idleHeartbeat, Math.random()),
+									undefined,
+									{
+										signal,
+									},
+								),
 							report: (gap) => this.probe.deliveryGap(gap),
 						}))
 				: undefined;

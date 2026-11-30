@@ -24,6 +24,7 @@ import {
 	minimumFetchExpiresMs,
 	pullHeartbeatMs,
 } from "./consume-options";
+import { jittered } from "./jitter";
 import {
 	capacityRefusal,
 	isJetStreamTemporarilyUnavailable,
@@ -134,9 +135,13 @@ export class ConsumerDrain implements NatsMessageSource {
 						if (!retryableInspection(error)) throw error;
 						// Only one authenticated inspection per binding can run at a
 						// time. A healthy reply is required before another native pull.
-						await delay(this.options.idle_heartbeat, undefined, {
-							signal: this.stopped.signal,
-						}).catch((error) => {
+						await delay(
+							jittered(this.options.idle_heartbeat, Math.random()),
+							undefined,
+							{
+								signal: this.stopped.signal,
+							},
+						).catch((error) => {
 							if (!this.stopped.signal.aborted) throw error;
 						});
 						continue;
@@ -163,9 +168,13 @@ export class ConsumerDrain implements NatsMessageSource {
 						// The durable can survive an interrupted NEXT. Verify its full
 						// registration before routing another pull after an election.
 						this.requireInspection();
-						await delay(this.options.idle_heartbeat, undefined, {
-							signal: this.stopped.signal,
-						}).catch((cause) => {
+						await delay(
+							jittered(this.options.idle_heartbeat, Math.random()),
+							undefined,
+							{
+								signal: this.stopped.signal,
+							},
+						).catch((cause) => {
 							if (!this.stopped.signal.aborted) throw cause;
 						});
 						continue;
