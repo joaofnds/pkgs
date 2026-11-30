@@ -20,9 +20,9 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.8",
-		"@nx/js": "24.0.6",
-		"nx": "24.0.6",
+		"@nx/js": "24.1.0",
 		"@types/bun": "^1.4.4",
+		"nx": "24.1.0",
 		"typescript": "6.0.3"
 	},
 	"workspaces": [
@@ -36,6 +36,6 @@
 		"minimatch": "11.0.8"
 	},
 	"patchedDependencies": {
-		"nx@24.0.6": "patches/nx@24.0.6.patch"
+		"nx@24.1.0": "patches/nx@24.1.0.patch"
 	}
 }
