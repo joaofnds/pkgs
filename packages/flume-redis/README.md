@@ -442,6 +442,45 @@ await flume.start();
 
 The operator gives each incarnation `ACL WHOAMI` and a dedicated ACL selector granting `SETNX` on its one claim key. The broker spends that claim before opening a reader and verifies the saved nonce on reconnect. A lost claim reply or a restarted process needs a new issuance. Graceful shutdown retains the original claim, pending entries and unread position. Before issuing the successor, revoke the previous principal and retire its connections and outstanding administration on every endpoint eligible to serve the generation. An asynchronous replica must remain isolated until its grant history and fences have been checked. Each claim governs attachment by the managed adapter. Processes with raw stream permissions share the trust boundary of the underlying stream.
 
+## Delivery gaps
+
+A broadcast member reports `BrokerProbe.deliveryGap` when entries left its live
+stream before it read them, for example through a publisher's `XADD` with
+`MAXLEN` or `MINID` (see [Redis addresses and permissions](#redis-addresses-and-permissions)).
+The member audits its group's read counter with `XINFO GROUPS` at each
+`healthCheckInterval` and once more when it stops gracefully, counting from the
+group's position when `consume()` attached it. When the counter advanced past
+entries the member did not receive, it lists the group's pending entries with
+`XPENDING`, because a lost read reply leaves entries pending rather than
+missing. The worker ACL already grants both commands. Enrollment seeds each live
+group's read counter where the stream's history proves it, so a member enrolled
+on a trimmed stream counts from its first read.
+
+The report names the `stream` and `group` and the window `(after, through]`
+between the last-delivered IDs of two audits. `missed` is the number of entries
+in that window the group read past that the member neither received nor holds
+pending. It is `"unknown"` when Redis has no read counter for the group, for
+example after `XGROUP SETID` without `ENTRIESREAD`. `LoggingBrokerProbe` logs
+the report as `flume.broker.delivery_gap` at `error`.
+
+The audit has these limits:
+
+- A process that crashes reports nothing for the window since its last audit,
+  at most one `healthCheckInterval`. A failed stop audit reports
+  `healthCheckFailed` at `warn`.
+- Once the count is unknown, each audit in which the group's last-delivered ID
+  advanced reports `"unknown"` again, until the member reads the stream's newest
+  entry.
+- An `XDEL` of an unread entry makes the count unknown or leaves it exact,
+  depending on timing, and either report is true. No Flume principal holds
+  `XDEL`.
+- `XCLAIM` with `LASTID`, which the worker ACL grants, can move the group past
+  unread entries without a report.
+- The count assumes the member is its group's only reader. A second reader's
+  deliveries are reported as missed or hide a gap, which is one reason a new
+  incarnation fences the previous principal before it attaches.
+- Competing groups and replay routes are not audited.
+
 ## Redis addresses and permissions
 
 The manifest generation scopes live streams, parking streams, member replay streams, consumer groups and parking decisions. Topic, namespace, subscription and broadcast member names are independently encoded. Use `streamFor(topic, manifest.generation)` to inspect a live or parking address. The live frame limit is 64 KiB and the parking limit is 80 KiB.
