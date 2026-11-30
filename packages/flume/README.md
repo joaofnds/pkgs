@@ -231,7 +231,10 @@ A recoverable native end reaches the same policy with `status: "stalled"` before
 durable unit. `event.payload` is your decoded value. `event.id` is an opaque key
 for the producer and its event ID. `event.deliveryCount` is the broker's attempt
 count. `event.dispatchedAt` is the producer's timestamp.
-Validate decoded payloads in the handler before using them as application data.
+Flume never checks a payload against the type argument of `Event<T>` or
+`EventHandler<T>`. The codec decodes the bytes and the handler receives the result
+as it is, so validate the payload in the handler before using it as application
+data, and throw `PermanentFailure` to park one that can never be valid.
 
 <!-- snippet
 interface Payments {
@@ -239,12 +242,21 @@ interface Payments {
 }
 -->
 ```ts
-import { Event, EventHandler } from "@joaofnds/flume";
+import { Event, EventHandler, PermanentFailure } from "@joaofnds/flume";
 
-class ChargeCard implements EventHandler<{ orderId: string; cents: number }> {
+type Charge = { orderId: string; cents: number };
+
+function isCharge(value: unknown): value is Charge {
+  if (typeof value !== "object" || value === null) return false;
+  const { orderId, cents } = value as Record<string, unknown>;
+  return typeof orderId === "string" && Number.isSafeInteger(cents);
+}
+
+class ChargeCard implements EventHandler {
   constructor(private readonly payments: Payments) {}
 
-  async handle(event: Event<{ orderId: string; cents: number }>) {
+  async handle(event: Event) {
+    if (!isCharge(event.payload)) throw new PermanentFailure("not a charge");
     await this.payments.charge(event.payload.orderId, event.payload.cents);
   }
 }
