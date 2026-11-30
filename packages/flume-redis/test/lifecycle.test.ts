@@ -144,6 +144,7 @@ describe("Redis connection ownership", () => {
 			transport: { settlement: { timeoutMs: bindDeadlineMs } },
 		});
 		const established = proxy.activeConnections;
+		const dialsBefore = dials;
 		proxy.refuseNew();
 		const began = performance.now();
 
@@ -156,7 +157,9 @@ describe("Redis connection ownership", () => {
 		await sleep(inheritedRetryCeilingMs + 300);
 
 		expect(binding.status).toBe("rejected");
-		expect(elapsed).toBeLessThan(bindDeadlineMs + 500);
+		expect(attempted).toBeGreaterThan(dialsBefore);
+		expect(elapsed).toBeGreaterThanOrEqual(bindDeadlineMs);
+		expect(elapsed).toBeLessThan(bindDeadlineMs + 200);
 		expect(dials).toBe(attempted);
 		expect(proxy.activeConnections).toBe(established);
 	});
@@ -381,10 +384,13 @@ describe("Redis connection ownership", () => {
 			await app.start();
 
 			await harness.destroyConsumerGroup("orders", group);
-			await lostHealth.terminal;
+			const loss = await lostHealth.terminal;
 			await app.emit("orders", "after the loss");
 			await received.promise;
 
+			expect(loss).toMatchObject({
+				cause: { message: expect.stringMatching(/^NOGROUP /) },
+			});
 			expect(app.status().subscriptions).toMatchObject([
 				{
 					name: lost.name,
@@ -660,17 +666,21 @@ describe("Redis connection ownership", () => {
 		const replacementDelayMs = 4;
 		let dials = 0;
 		using proxy = await FaultProxy.start(REDIS_URL, () => dials++);
-		await using harness = await BrokerHarness.start({
-			members: ["audit", "ledger"].map((name) => ({
-				name,
-				namespace: "billing",
-			})),
-			redis: { url: proxy.url, socket: { reconnectStrategy: false } },
-			managedReplacement: {
-				initialMs: replacementDelayMs,
-				maximumMs: replacementDelayMs,
+		const probe = new RecordingBrokerProbe();
+		await using harness = await BrokerHarness.start(
+			{
+				members: ["audit", "ledger"].map((name) => ({
+					name,
+					namespace: "billing",
+				})),
+				redis: { url: proxy.url, socket: { reconnectStrategy: false } },
+				managedReplacement: {
+					initialMs: replacementDelayMs,
+					maximumMs: replacementDelayMs,
+				},
 			},
-		});
+			probe,
+		);
 		const app = new Flume({
 			broker: harness.broker,
 			namespace: "billing",
@@ -682,9 +692,11 @@ describe("Redis connection ownership", () => {
 			app.on(member, { async handle() {} });
 		try {
 			await app.start();
+			const established = dials;
 
 			proxy.sever();
 			const outcome = await app.ended;
+			await sleep(500);
 
 			expect(outcome).toMatchObject({
 				status: "terminal",
@@ -692,9 +704,8 @@ describe("Redis connection ownership", () => {
 				scope: "connection",
 				subscription: undefined,
 			});
-			const settled = dials;
-			await sleep(500);
-			expect(dials).toBe(settled);
+			expect(probe.consumerStoppedCalls).toHaveLength(2);
+			expect(dials).toBe(established);
 			expect(proxy.activeConnections).toBe(0);
 		} finally {
 			await app.stop();
