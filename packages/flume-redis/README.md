@@ -171,7 +171,15 @@ requirepass <secret>
 
 With `appendfsync always`, Redis fsyncs the append-only file before it replies to a command that changed data, so the storage's fsync cost is added to every publish, delivery, settlement and parking round trip. The workload cells keep each node's append-only file in memory and add a fixed 1 ms to every fsync, so they measure Redis at that cost whatever the host's disk. The failover cells keep the file on Docker volumes on the host's disk instead. Storage whose fsync usually takes longer than 1 ms is unsupported. The effect of occasional slower fsyncs, and the spare capacity above the reference rates at 1 ms, were not measured.
 
-Before you deploy, measure the volume that will hold the append-only file with a storage benchmark that times individual fsync calls. Redis's latency monitor cannot show whether storage meets the bound. With `latency-monitor-threshold 1`, `LATENCY HISTORY aof-fsync-always` records only the slowest fsync of each second in whole milliseconds, and on the qualification harness it read 2 to 4 ms.
+Before you deploy, measure the volume that will hold the append-only file. On Linux, Redis makes that fsync with `fdatasync`, and `fio` times each call. Make an empty directory on the volume, run this command with `DIR` set to it, and remove the directory afterwards, because fio leaves a 16 MiB file in it.
+
+```sh
+fio --name=aof --directory="$DIR" --rw=write --bs=4k --size=16m --fdatasync=1 --ioengine=sync
+```
+
+The `50.00th` entry under `sync percentiles (usec)` is the median fsync time in microseconds. Run the command at least three times at different moments, because one volume gave medians of 1336 and 498 in two consecutive runs. The storage is unsupported if any run's median is above 1000. The higher percentiles show the occasional slower fsyncs, whose effect was not measured.
+
+Redis's latency monitor cannot show whether storage meets the bound. With `latency-monitor-threshold 1`, `LATENCY HISTORY aof-fsync-always` records only the slowest fsync of each second in whole milliseconds, and on the qualification harness it read 2 to 4 ms.
 
 ## Reader recovery
 
