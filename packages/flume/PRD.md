@@ -105,9 +105,12 @@ pipeline.
 - **One write across the database and the broker.** Committing an application
   transaction and publishing its event are two writes to two systems, and Flume
   cannot join them. A host that must not lose the event records a durable publish
-  intent in its own transaction and relays it later under a stable event ID.
-  `packages/flume-bench/examples/order-service.ts` does this with
-  `ReplayIntentStore` from `@joaofnds/flume/operator`.
+  intent in the same transaction as its business write and relays it later under
+  a stable event ID. `packages/flume-bench/examples/order-service.ts` does this
+  with `ReplayIntentStore` from `@joaofnds/flume/operator`, whose `accept()`
+  commits business writes only inside the store's own SQLite database. A host
+  whose business data lives in another database records the intent in that
+  database's transaction instead.
 - **Precise scheduled / delayed delivery** — Redis Streams has no native delay;
   retry timing in v1 is reclaim-driven (coarse), not arbitrary backoff curves.
 - **Strict cross-message ordering** — competing consumers process concurrently;
@@ -440,7 +443,7 @@ Maps Flume concepts onto Redis Streams, reusing the techniques proven in
 | nack                           | no-op (leave in PEL) → reclaimed after idle |
 | dead-letter                    | the core publishes the logical ID and original live frame to the subscription's parking stream, then settles the original |
 | group creation                 | the operator records the requested frontier, creates the group, and verifies its enrollment receipt before runtime attachment |
-| group start position            | a concrete ID the operator records before group creation, from `subscription.startFrom`: the observed stream tail for `new` (the default, so a newly-added handler does **not** see earlier events), or the ID just before the oldest retained entry for `beginning`, so its first read is that entry |
+| group start position            | a concrete ID the operator records before group creation, from `subscription.startFrom`: the observed stream tail for `new` (the default, so a newly-added handler does **not** see earlier events), or, for `beginning`, the ID just before the oldest entry retained at enrollment, so its first read is that entry, or the stream tail when nothing is retained |
 
 The facade sets the namespace on each subscription. The Redis adapter encodes
 topic, namespace, local subscription name, delivery role and any broadcast
