@@ -233,7 +233,7 @@ test("each Node quickstart has both real adapters, each use case, ambiguity and 
 	);
 });
 
-test("a completed workload must report its exact runtime, replicated broker and resolved peers", () => {
+test("a completed workload must report its exact runtime, replicated broker, Redis storage and resolved peers", () => {
 	const { validateObservations } = require("./flume-release-evidence.ts");
 	const gate = "26.13.1 backlog redis events";
 	const archives = [
@@ -443,6 +443,7 @@ test("a completed workload must report its exact runtime, replicated broker and 
 	}));
 	const natsStart = {
 		...start,
+		storage: undefined,
 		workerLimits: { ...start.workerLimits, maxBytesPerSlot: 66048 },
 		backend: "nats",
 		broker: { broker: "2.15.3", streams, reserved: 1024 ** 3 },
@@ -680,17 +681,21 @@ test("a completed workload must report its exact runtime, replicated broker and 
 		},
 		{ storage: undefined },
 		{ storage: { primary: qualifiedFsyncNode } },
-		...[
-			{ fsyncDelayUs: 0 },
-			{ fsyncDelayUs: 500 },
-			{ shimLoaded: false },
-			{ dataFilesystem: "ext4" },
-		].map((change) => ({
-			storage: {
-				...qualifiedStorage,
-				replica: { ...qualifiedFsyncNode, ...change },
-			},
-		})),
+		...["primary", "replica"].flatMap((node) =>
+			[
+				{ fsyncDelayUs: 0 },
+				{ fsyncDelayUs: 500 },
+				{ fsyncDelayUs: 2000 },
+				{ fsyncDelayUs: null },
+				{ shimLoaded: false },
+				{ dataFilesystem: "ext4" },
+			].map((change) => ({
+				storage: {
+					...qualifiedStorage,
+					[node]: { ...qualifiedFsyncNode, ...change },
+				},
+			})),
+		),
 	])
 		assert.throws(() => verify({ ...start, ...invalid }));
 	assert.throws(() => verify(start, done, []));
