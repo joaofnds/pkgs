@@ -930,3 +930,65 @@ describe("Redis operations without a connection", () => {
 		);
 	});
 });
+
+describe("Redis operations after a connected broker loses its connection", () => {
+	const subscriptionOf = (h: BrokerHarness) => {
+		const member = h.manifest.topics[0].subscriptions[0];
+		return new Subscription({
+			...member,
+			handler: { async handle() {} },
+			retry: new RetryPolicy({ maxAttempts: member.maxAttempts }),
+		});
+	};
+
+	const loseConnection = async (proxy: FaultProxy, h: BrokerHarness) => {
+		proxy.refuseNew();
+		proxy.sever();
+		await waitFor(() => h.broker.lifetime.state.status === "stalled");
+	};
+
+	it("rejects a consume as not connected", async () => {
+		using proxy = await FaultProxy.start(REDIS_URL);
+		await using h = await BrokerHarness.start({
+			members: [{ name: "h" }],
+			redis: { url: proxy.url },
+		});
+		await loseConnection(proxy, h);
+
+		await expect(
+			h.broker.consume(subscriptionOf(h), async () => {}),
+		).rejects.toBeInstanceOf(BrokerNotConnectedError);
+	});
+
+	it("rejects a held delivery's ack as unconfirmed and leaves the entry pending after the connection returns", async () => {
+		using proxy = await FaultProxy.start(REDIS_URL);
+		await using h = await BrokerHarness.start({
+			members: [{ name: "h" }],
+			redis: { url: proxy.url },
+		});
+		const received = Promise.withResolvers<DeliveredMessage>();
+		const release = Promise.withResolvers<void>();
+		await h.broker.consume(subscriptionOf(h), async (msg) => {
+			received.resolve(msg);
+			await release.promise;
+		});
+		await h.broker.publish(new Topic("orders"), Buffer.from("event"));
+		const msg = await received.promise;
+		await loseConnection(proxy, h);
+
+		try {
+			const failure = await msg.ack().catch((error: unknown) => error);
+			proxy.acceptNew();
+			await waitFor(() => h.broker.lifetime.state.status === "running", {
+				timeout: 15000,
+			});
+
+			expect(failure).toBeInstanceOf(SettlementUnconfirmedError);
+			expect(
+				await h.pendingCount("orders", h.group("orders", "h"), msg.id),
+			).toBe(1);
+		} finally {
+			release.resolve();
+		}
+	});
+});
