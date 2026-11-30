@@ -82,9 +82,10 @@ is refused. Supply a broker probe for connection and delivery diagnostics. Bundl
 
 ## Qualified deployment profile
 
-Release qualification runs three NATS Server 2.15.3 servers in one cluster.
-Each server has its own file store and this JetStream configuration. Other
-server versions and other JetStream storage settings are not qualified.
+The workload and failover cells run three NATS Server 2.15.3 servers in one
+cluster. Each server has its own file store and this JetStream configuration.
+Other server versions and other JetStream storage settings are not qualified.
+Several other fault suites use a single server or a smaller store.
 
 ```
 jetstream {
@@ -96,14 +97,24 @@ jetstream {
 
 Every stream uses the replicated profile described under
 [Register a generation](#register-a-generation), and every client
-authenticates. Workers connect as a runtime user holding the worker grants
-described there, and a separate admin user provisions the topology.
-Qualification runs the [reference workloads](../flume/README.md#release-qualification) on this profile and does not
-measure a NATS capacity limit.
+authenticates. Each store sits on a Docker volume on the host's disk with no
+controlled fsync cost, so no storage speed is qualified for JetStream, and
+qualification runs the
+[reference workloads](../flume/README.md#release-qualification) without
+measuring a NATS capacity limit.
+
+In the workload and failover cells, workers connect as a runtime user whose
+grants use wildcards over Flume's live, parking and control subjects and the
+JetStream requests a worker makes. The exact per-stream worker grants described
+under Register a generation run only in the generation cutover suite, and the
+parking replay suite gives exact grants to its replay operator alone. Neither
+runs under the reference load.
 
 To see whether a subscription keeps up, call
-`topology.inspectConsumer(manager, member)` with a JetStream manager. It checks
-the registered stream and durable, then returns JetStream's consumer info.
+`topology.inspectConsumer(manager, member)` with a JetStream manager on a
+connection whose credential can read stream and consumer info. Pass `"replay"`
+as a third argument for the member's replay durable. The call checks the
+registered stream and durable, then returns JetStream's consumer info.
 `num_pending` counts records not yet delivered to the durable and
 `num_ack_pending` counts delivered records awaiting settlement. A `num_pending`
 that keeps growing means the subscription is falling behind its publishers.
@@ -191,12 +202,13 @@ enrollment through the journal preserves that frontier across intervening writes
 Before use, the runtime compares the stream and durable creation timestamps,
 exact subject, storage, retention, durable policy and manifest revision. A
 replacement socket must pass the same checks. Missing or incompatible resources
-prevent delivery. A stream edited after registration, for example to add a
-maximum age or to discard old records when full, fails that comparison. A
-broker started against it refuses to consume and refuses publishes, so
-expiring live records by age and discarding old records are not supported.
-The same checks bind the replay stream and durable to the registered member. Include both pairs of receipts when moving an installation
-to this profile.
+prevent delivery. The stream comparison also covers its limits, maximum age
+and discard policy. A broker started against a live stream edited to add a
+maximum age refuses to consume and refuses publishes. Expiring live records by
+age and discarding old records when a stream is full are therefore not
+supported. The same checks bind the replay stream and durable to the registered
+member. Include both pairs of receipts when moving an installation to this
+profile.
 
 The `single-node-test` profile provisions one replica for disposable tests.
 Both profiles store one copy of a record per successful publish per replica.

@@ -120,7 +120,8 @@ running consumer it returns the stream's length as `streamDepth`, the group's
 delivered but unsettled entries as `pendingCount`, the entries not yet
 delivered to the group as `consumerLag`, and the consumer's fresh deliveries
 per second as `throughputPerSecond`. `consumerLag` is `null` when Redis cannot
-compute it. A lag that keeps growing means the subscription is falling behind
+compute it. A group that no longer exists reports a `pendingCount` of 0 and a
+`null` lag. A lag that keeps growing means the subscription is falling behind
 its publishers. Each call reads Redis, so sample it on your metrics interval.
 
 ## Why a plain-command adapter
@@ -149,7 +150,7 @@ The adapter uses the Redis 6.3.1 peer for native queue and socket retirement. Th
 
 ## Qualified deployment profile
 
-Release qualification runs Redis 8.10.3 as a primary and one asynchronous replica, each on its own data volume and started with these settings. Other Redis versions and other persistence or memory settings are not qualified.
+The workload and failover cells run Redis 8.10.3 as a primary and one asynchronous replica, started with these settings. The replica adds `replicaof` and `masterauth`, and workers connect as an ACL user restricted to the generation's keys. Other Redis versions and other persistence or memory settings are not qualified. The memory-pressure suites use smaller memory limits so that they reach the thresholds quickly.
 
 ```
 appendonly yes
@@ -159,9 +160,9 @@ maxmemory-policy noeviction
 requirepass <secret>
 ```
 
-With `appendfsync always`, Redis fsyncs the append-only file before it replies to a write, so the storage's fsync cost is added to every publish, settlement and parking round trip. The workload qualification fixes that cost at 1 ms per fsync on both nodes, and storage whose fsync takes longer is unsupported. At 1 ms, on a quiet 18-core Apple M5 Pro, the service-event steady workload settled at least 23950 of the 24000 effects offered in each minute, against a required 23856. That leaves almost no spare capacity at the reference rates.
+With `appendfsync always`, Redis fsyncs the append-only file before it replies to a command that changed data, so the storage's fsync cost is added to every publish, delivery, settlement and parking round trip. The workload cells keep each node's append-only file in memory and add a fixed 1 ms to every fsync, so they measure Redis at that cost whatever the host's disk. The failover cells keep the file on Docker volumes on the host's disk instead. Storage whose fsync usually takes longer than 1 ms is unsupported. The effect of occasional slower fsyncs, and the spare capacity above the reference rates at 1 ms, were not measured.
 
-Measure the fsync cost of the volume that will hold the append-only file before you deploy, with a storage benchmark that times individual fsync calls. Redis's latency monitor gives only an upper bound. With `latency-monitor-threshold 1`, `LATENCY HISTORY aof-fsync-always` lists the slowest fsync of each second in whole milliseconds, and on the qualified storage, where every fsync took 1 ms, it read 2 to 4 ms.
+Before you deploy, measure the volume that will hold the append-only file with a storage benchmark that times individual fsync calls. Redis's latency monitor cannot show whether storage meets the bound. With `latency-monitor-threshold 1`, `LATENCY HISTORY aof-fsync-always` records only the slowest fsync of each second in whole milliseconds, and on the qualification harness it read 2 to 4 ms.
 
 ## Reader recovery
 
