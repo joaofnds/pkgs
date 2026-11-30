@@ -33,6 +33,7 @@ const lateFinishes = [
 async function lateWorker(
 	harness: NatsHarness,
 	handle: (event: Event) => Promise<void>,
+	deadlineMs = handlerDeadlineMs,
 ) {
 	const sub = new Subscription({
 		topic: new Topic(uniqueTopic()),
@@ -42,37 +43,53 @@ async function lateWorker(
 		retry: new RetryPolicy({ maxAttempts: 5 }),
 		retryDelay: { initialMs: retryDelayMs / 2, maximumMs: retryDelayMs },
 		handler: { async handle() {} },
-		execution: { slots: 2, handlerDeadlineMs, leaseMs },
+		execution: { slots: 2, handlerDeadlineMs: deadlineMs, leaseMs },
 	});
 	const topology = await harness.provision({
 		subscriptions: [sub],
 		ackWaitMs: leaseMs,
 	});
+	const member = topology.manifest.requireSubscription(sub);
 	const replies = await harness.observeAcks(competingAddress(sub));
 	const written: string[] = [];
 	void (async () => {
 		for await (const reply of replies) written.push(reply.string());
 	})();
+	const host = async (
+		probe: FakeProbe,
+		run: (event: Event) => Promise<void>,
+	) => {
+		const app = new Flume({
+			namespace: "service",
+			broker: await harness.startBroker(),
+			codec: new JsonCodec(),
+			clock: new SystemClock(),
+			probe,
+		});
+		app.on(member, {
+			handle: (event) =>
+				event.payload === "control" ? Promise.resolve() : run(event),
+		});
+		await app.start();
+		return app;
+	};
 	const probe = new FakeProbe();
-	const app = new Flume({
-		namespace: "service",
-		broker: await harness.startBroker(),
-		codec: new JsonCodec(),
-		clock: new SystemClock(),
-		probe,
-	});
-	app.on(topology.manifest.requireSubscription(sub), {
-		handle: (event) =>
-			event.payload === "control" ? Promise.resolve() : handle(event),
-	});
-	await app.start();
+	const app = await host(probe, handle);
+	const successors: Flume[] = [];
 	return {
 		probe,
 		written,
 		emit: (payload: string) => app.emit(sub.topic.name, payload),
+		halt: () => app.stop(),
+		async successor(run: (event: Event) => Promise<void>) {
+			const next = new FakeProbe();
+			successors.push(await host(next, run));
+			return next;
+		},
 		async stop() {
 			replies.unsubscribe();
 			await app.stop();
+			for (const next of successors) await next.stop();
 		},
 	};
 }
@@ -145,5 +162,46 @@ describe("a handler that finishes after its deadline", () => {
 			}
 		},
 		leaseMs + 10000,
+	);
+});
+
+describe("a handler that finishes after stop()", () => {
+	it.each(lateFinishes)(
+		"writes no settlement, reports nothing processed and runs again on a successor when it %s",
+		async (_finish, finish, reported) => {
+			await using harness = await NatsHarness.start();
+			const held = Promise.withResolvers<void>();
+			const worker = await lateWorker(
+				harness,
+				async () => {
+					await held.promise;
+					finish();
+				},
+				2000,
+			);
+			try {
+				await worker.emit("held");
+				await waitFor(() => worker.probe.handlerInvocations.length === 1);
+				await worker.halt();
+				held.resolve();
+				await waitFor(() => reported(worker.probe) === 1);
+
+				expect(worker.probe.processedCalls).toEqual([]);
+				expect(worker.written).toEqual([]);
+
+				const successor = await worker.successor(async () => {});
+				await waitFor(() => successor.processedCalls.length === 1, {
+					timeout: leaseMs + 5000,
+				});
+				expect(
+					successor.handlerInvocations.map((msg) => msg.deliveryCount),
+				).toEqual([2]);
+				expect(worker.written).toEqual(["+ACK"]);
+			} finally {
+				held.resolve();
+				await worker.stop();
+			}
+		},
+		leaseMs + 15000,
 	);
 });
