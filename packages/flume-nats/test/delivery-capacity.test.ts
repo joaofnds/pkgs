@@ -13,6 +13,7 @@ import {
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
+import { Consumer } from "@nats-io/jetstream";
 import { competingAddress } from "../src/test-support/addresses";
 import { NatsHarness } from "./support/nats-harness";
 
@@ -25,6 +26,28 @@ function subscription() {
 		retry: new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
 		delivery: DeliveryMode.Competing,
 	});
+}
+
+async function deferPending(
+	harness: NatsHarness,
+	durable: Consumer,
+	subject: string,
+	count: number,
+): Promise<number> {
+	for (let i = 0; i < count; i += 16) {
+		await Promise.all(
+			Array.from({ length: Math.min(16, count - i) }, () =>
+				harness.js.publish(subject, Uint8Array.of(0)),
+			),
+		);
+	}
+	const seeded = await durable.fetch({ max_messages: count, expires: 5000 });
+	let deferred = 0;
+	for await (const msg of seeded) {
+		msg.nak(60000);
+		deferred++;
+	}
+	return deferred;
 }
 
 it("rejects a registered lease that contradicts the native fixed AckWait before provisioning", async () => {
@@ -116,6 +139,49 @@ it("reports the held execution slot until the original host returns across repla
 	}
 });
 
+it("runs and processes each of three deliveries once at one slot when every handler nearly reaches its deadline", async () => {
+	const deadlineMs = 1000;
+	await using harness = await NatsHarness.start();
+	const sub = new Subscription({
+		...subscription(),
+		execution: { slots: 1, handlerDeadlineMs: deadlineMs },
+	});
+	const topology = await harness.provision({ subscriptions: [sub] });
+	const probe = new FakeProbe();
+	const app = new Flume({
+		namespace: "service",
+		broker: await harness.startBroker(),
+		codec: new JsonCodec(),
+		clock: new SystemClock(),
+		probe,
+	});
+	app.on(topology.manifest.requireSubscription(sub), {
+		handle: () =>
+			new Promise<void>((done) => setTimeout(done, deadlineMs - 150)),
+	});
+	await app.start();
+	try {
+		for (let i = 0; i < 3; i++)
+			await app.emit(sub.topic.name, new JsonRecord([["test", "default"]]));
+		await waitFor(() => probe.processedCalls.length === 3, { timeout: 8000 });
+		expect(
+			probe.handlerInvocations.map((msg) => [msg.id, msg.deliveryCount]),
+		).toEqual([
+			["1", 1],
+			["2", 1],
+			["3", 1],
+		]);
+		expect(probe.processedCalls.map((call) => call.msg.id)).toEqual([
+			"1",
+			"2",
+			"3",
+		]);
+		expect(probe.deadLetteredCalls).toEqual([]);
+	} finally {
+		await app.stop();
+	}
+});
+
 it("keeps a full binding alive while a pending ACK owns the sole control credit", async () => {
 	await using harness = await NatsHarness.start("shared", {
 		idleHeartbeat: 500,
@@ -202,20 +268,9 @@ it("delivers fresh work below MaxAckPending and reports a backlog held at the re
 	if (limit !== 1000)
 		throw new Error("expected the qualified MaxAckPending of 1000");
 	const below = limit - 1;
-	for (let i = 0; i < below; i += 16) {
-		await Promise.all(
-			Array.from({ length: Math.min(16, below - i) }, () =>
-				harness.js.publish(address.subject, Uint8Array.of(0)),
-			),
-		);
-	}
-	const seeded = await durable.fetch({ max_messages: below, expires: 5000 });
-	let deferred = 0;
-	for await (const msg of seeded) {
-		msg.nak(60000);
-		deferred++;
-	}
-	expect(deferred).toBe(below);
+	expect(await deferPending(harness, durable, address.subject, below)).toBe(
+		below,
+	);
 	expect((await durable.info()).num_ack_pending).toBe(below);
 	const broker = await harness.startBroker();
 	const first = Promise.withResolvers<void>();
@@ -251,6 +306,56 @@ it("delivers fresh work below MaxAckPending and reports a backlog held at the re
 	).toHaveLength(1);
 	await resumed.promise;
 	expect(handle.lifetime.state.status).toBe("running");
+}, 15000);
+
+it("keeps delivering another topic while a subscription is held at MaxAckPending", async () => {
+	await using harness = await NatsHarness.start("shared", {
+		idleHeartbeat: 500,
+	});
+	const held = subscription(),
+		healthy = subscription();
+	await harness.provision({ subscriptions: [held, healthy] });
+	const address = competingAddress(held);
+	const durable = await harness.js.consumers.get(
+		address.stream.name,
+		address.durable,
+	);
+	const limit = (await durable.info()).config.max_ack_pending;
+	if (limit !== 1000)
+		throw new Error("expected the qualified MaxAckPending of 1000");
+	expect(await deferPending(harness, durable, address.subject, limit)).toBe(
+		limit,
+	);
+	const broker = await harness.startBroker();
+	const stalled = await broker.consume(held, (msg) => msg.ack());
+	const received: number[] = [];
+	await broker.consume(healthy, async (msg) => {
+		await msg.ack();
+		received.push(msg.body[0]);
+	});
+	await broker.publish(held.topic, Uint8Array.of(0));
+	await waitFor(() => stalled.lifetime.state.status === "stalled", {
+		timeout: 3000,
+	});
+
+	for (const body of [1, 2, 3])
+		await broker.publish(healthy.topic, Uint8Array.of(body));
+
+	await waitFor(() => received.length === 3);
+	expect(received).toEqual([1, 2, 3]);
+	expect(stalled.lifetime.state.status).toBe("stalled");
+	expect(
+		harness.probe.consumerStalledCalls.filter(
+			(s) => s.reason === "max_ack_pending",
+		),
+	).toEqual([
+		{
+			subject: address.subject,
+			durable: address.durable,
+			reason: "max_ack_pending",
+			occurrences: 1,
+		},
+	]);
 }, 15000);
 
 it("measures first failure to confirmed parking under the default five-attempt curve", async () => {
