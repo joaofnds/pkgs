@@ -136,6 +136,15 @@ export function environment() {
 	};
 }
 const storageScript = String.raw`printf 'delay=%s\nshim=%s\nfs=%s\n' "$FSYNC_DELAY_US" "$(grep -c fsync-delay.so /proc/1/maps)" "$(awk '$2 == "/data" { print $3 }' /proc/mounts)"`;
+export function storageRecord(stdout: string) {
+	const field = (name: string) =>
+		stdout.match(new RegExp(`^${name}=(.*)$`, "m"))?.[1] ?? "";
+	return {
+		fsyncDelayUs: Number(field("delay")),
+		shimLoaded: Number(field("shim")) > 0,
+		dataFilesystem: field("fs"),
+	};
+}
 export async function redisStorage() {
 	const nodes = await Promise.all(
 		["primary", "replica"].map(async (service) => {
@@ -153,16 +162,7 @@ export async function redisStorage() {
 				],
 				{ timeout: 5000 },
 			);
-			const field = (name: string) =>
-				stdout.match(new RegExp(`^${name}=(.*)$`, "m"))?.[1] ?? "";
-			return [
-				service,
-				{
-					fsyncDelayUs: Number(field("delay")),
-					shimLoaded: Number(field("shim")) > 0,
-					dataFilesystem: field("fs"),
-				},
-			] as const;
+			return [service, storageRecord(stdout)] as const;
 		}),
 	);
 	return Object.fromEntries(nodes);

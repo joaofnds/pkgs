@@ -257,11 +257,10 @@ test("a completed workload must report its exact runtime, replicated broker, Red
 		appendonly: "yes",
 		appendfsync: "always",
 	};
-	const qualifiedFsyncNode = {
-		fsyncDelayUs: 1000,
-		shimLoaded: true,
-		dataFilesystem: "tmpfs",
-	};
+	const {
+		storageRecord,
+	} = require("../packages/flume-bench/qualification/workload-environment.ts");
+	const qualifiedFsyncNode = storageRecord("delay=1000\nshim=1\nfs=tmpfs\n");
 	const qualifiedStorage = {
 		primary: qualifiedFsyncNode,
 		replica: qualifiedFsyncNode,
@@ -683,17 +682,18 @@ test("a completed workload must report its exact runtime, replicated broker, Red
 		{ storage: { primary: qualifiedFsyncNode } },
 		...["primary", "replica"].flatMap((node) =>
 			[
-				{ fsyncDelayUs: 0 },
-				{ fsyncDelayUs: 500 },
-				{ fsyncDelayUs: 2000 },
-				{ fsyncDelayUs: null },
-				{ shimLoaded: false },
-				{ dataFilesystem: "ext4" },
-			].map((change) => ({
-				storage: {
-					...qualifiedStorage,
-					[node]: { ...qualifiedFsyncNode, ...change },
-				},
+				...[
+					"delay=0\nshim=1\nfs=tmpfs\n",
+					"delay=500\nshim=1\nfs=tmpfs\n",
+					"delay=2000\nshim=1\nfs=tmpfs\n",
+					"delay=1000\nshim=0\nfs=tmpfs\n",
+					"delay=1000\nshim=1\nfs=ext4\n",
+					"shim=1\nfs=tmpfs\n",
+					"delay=1000\nfs=tmpfs\n",
+				].map((output) => storageRecord(output)),
+				{ ...qualifiedFsyncNode, fsyncDelayUs: null },
+			].map((observed) => ({
+				storage: { ...qualifiedStorage, [node]: observed },
 			})),
 		),
 	])
