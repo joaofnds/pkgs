@@ -200,6 +200,8 @@ Validate decoded payloads in the handler before using them as application data.
 import { Event, EventHandler } from "@joaofnds/flume";
 
 class ChargeCard implements EventHandler<{ orderId: string; cents: number }> {
+  constructor(private readonly payments: Payments) {}
+
   async handle(event: Event<{ orderId: string; cents: number }>) {
     await this.payments.charge(event.payload.orderId, event.payload.cents);
   }
@@ -555,6 +557,7 @@ a backup is not qualified.
 Use `@joaofnds/flume/testing` to drive handlers with no Redis:
 
 ```ts
+import { Flume, JsonCodec } from "@joaofnds/flume";
 import { FakeBroker, FakeClock, FakeProbe } from "@joaofnds/flume/testing";
 
 const broker = new FakeBroker();
