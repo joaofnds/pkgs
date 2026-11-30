@@ -13,17 +13,21 @@ interface Directive {
 }
 
 interface Snippet {
+	readonly module: string;
 	readonly fileName: string;
 	readonly lines: readonly SourceLine[];
 }
 
-const fenceOpen = /^```(ts|typescript|js|javascript)\s*$/;
+const fenceOpen = /^```(.*)$/;
 const fenceClose = /^```\s*$/;
+const indentedFence = /^\s+```/;
+const compiledLanguage = /^(ts|typescript|js|javascript)$/;
+const uncompiledLanguage = /^(sh)?$/;
 const directiveOpen = /^<!-- snippet(?: module ([\w-]+))?\s*(-->)?$/;
 const directiveClose = /^-->$/;
 const slot = "{{snippet}}";
 
-const typescript: ts.CompilerOptions = {
+const typescriptOptions: ts.CompilerOptions = {
 	strict: true,
 	noEmit: true,
 	allowJs: true,
@@ -37,7 +41,10 @@ const typescript: ts.CompilerOptions = {
 	types: ["node"],
 };
 
-const javascript: ts.CompilerOptions = { ...typescript, noImplicitAny: false };
+const javascriptOptions: ts.CompilerOptions = {
+	...typescriptOptions,
+	noImplicitAny: false,
+};
 
 export function compileReadmeSnippets(
 	readmePath: string,
@@ -55,12 +62,12 @@ export function compileReadmeSnippets(
 	const diagnostics = [
 		...diagnose(
 			files.filter((file) => file.endsWith(".ts")),
-			typescript,
+			typescriptOptions,
 			host,
 		),
 		...diagnose(
 			files.filter((file) => file.endsWith(".js")),
-			javascript,
+			javascriptOptions,
 			host,
 		),
 	];
@@ -91,28 +98,47 @@ function extractSnippets(readmePath: string, markdown: string): Snippet[] {
 			const inline = header[2] !== undefined;
 			const context = inline
 				? []
-				: linesUntil(lines, index + 1, directiveClose);
+				: linesUntil(
+						lines,
+						index + 1,
+						directiveClose,
+						`${readmePath}:${index + 1}: unclosed snippet directive`,
+					);
 			directive = { line: index + 1, module: header[1], context };
 			index += inline ? 1 : context.length + 2;
-			if (index > lines.length)
-				throw new Error(
-					`${readmePath}:${directive.line}: unclosed snippet directive`,
-				);
-			if (!fenceOpen.test(lines[index] ?? ""))
+			if (!compiledLanguage.test(fenceOpen.exec(lines[index] ?? "")?.[1] ?? ""))
 				throw new Error(
 					`${readmePath}:${directive.line}: a snippet directive must sit directly above a code fence`,
 				);
 		} else if (fence) {
-			const body = linesUntil(lines, index + 1, fenceClose);
-			const name = directive?.module;
-			if (name !== undefined && modules.has(name))
+			const language = fence[1].trim();
+			const body = linesUntil(
+				lines,
+				index + 1,
+				fenceClose,
+				`${readmePath}:${index + 1}: unclosed code fence`,
+			);
+			if (compiledLanguage.test(language)) {
+				const compiled = snippet(language, index, body, directive);
+				if (modules.has(compiled.module))
+					throw new Error(
+						`${readmePath}:${index + 1}: snippet module ${compiled.module} is already defined`,
+					);
+
+				modules.add(compiled.module);
+				snippets.push(compiled);
+			} else if (!uncompiledLanguage.test(language)) {
 				throw new Error(
-					`${readmePath}:${index + 1}: snippet module ${name} is already defined`,
+					`${readmePath}:${index + 1}: tag a code fence ts, typescript, js or javascript, or sh or nothing for one that is not compiled`,
 				);
-			if (name !== undefined) modules.add(name);
-			snippets.push(snippet(fence[1], index, body, directive));
+			}
+
 			directive = undefined;
 			index += body.length + 2;
+		} else if (indentedFence.test(lines[index])) {
+			throw new Error(
+				`${readmePath}:${index + 1}: an indented code fence is not compiled`,
+			);
 		} else {
 			index++;
 		}
@@ -125,13 +151,15 @@ function linesUntil(
 	lines: readonly string[],
 	start: number,
 	close: RegExp,
+	unclosed: string,
 ): SourceLine[] {
 	const end = lines.findIndex(
 		(text, index) => index >= start && close.test(text),
 	);
+	if (end === -1) throw new Error(unclosed);
 
 	return lines
-		.slice(start, end === -1 ? lines.length : end)
+		.slice(start, end)
 		.map((text, offset) => ({ text, readmeLine: start + offset + 1 }));
 }
 
@@ -145,6 +173,7 @@ function snippet(
 	const name = directive?.module ?? `snippet-${fenceIndex + 1}`;
 
 	return {
+		module: name,
 		fileName: `${name}.${extension}`,
 		lines: place(body, directive?.context ?? []),
 	};
@@ -164,7 +193,7 @@ function virtualHost(
 	root: string,
 	snippets: ReadonlyMap<string, Snippet>,
 ): ts.CompilerHost {
-	const host = ts.createCompilerHost(typescript, true);
+	const host = ts.createCompilerHost(typescriptOptions, true);
 	const text = (fileName: string) =>
 		snippets
 			.get(fileName)

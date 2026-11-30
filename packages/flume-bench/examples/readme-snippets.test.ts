@@ -136,6 +136,55 @@ describe("compileReadmeSnippets", () => {
 				message: "README.md:6: snippet module billing is already defined",
 			});
 		});
+
+		it("rejects a module name that an unnamed block already took", () => {
+			const markdown = readme(
+				"```ts",
+				'export const topic = "billing";',
+				"```",
+				"<!-- snippet module snippet-1 -->",
+				"```ts",
+				'export const topic = "shipping";',
+				"```",
+			);
+
+			assert.throws(() => compileReadmeSnippets("README.md", markdown), {
+				message: "README.md:5: snippet module snippet-1 is already defined",
+			});
+		});
+	});
+
+	describe("when a code fence cannot be compiled", () => {
+		it("rejects a fence that never closes", () => {
+			const markdown = readme("```ts", 'const topic = "billing";');
+
+			assert.throws(() => compileReadmeSnippets("README.md", markdown), {
+				message: "README.md:1: unclosed code fence",
+			});
+		});
+
+		it("rejects a fence tagged with a language it does not compile", () => {
+			const markdown = readme("```tsx", "const view = <p />;", "```");
+
+			assert.throws(() => compileReadmeSnippets("README.md", markdown), {
+				message:
+					"README.md:1: tag a code fence ts, typescript, js or javascript, or sh or nothing for one that is not compiled",
+			});
+		});
+
+		it("rejects an indented fence", () => {
+			const markdown = readme("1. Run it:", "   ```ts", "   run();", "   ```");
+
+			assert.throws(() => compileReadmeSnippets("README.md", markdown), {
+				message: "README.md:2: an indented code fence is not compiled",
+			});
+		});
+	});
+
+	it("skips the body of a fence that is not compiled", () => {
+		const markdown = readme("```", "<!-- snippet", "```ts", "```");
+
+		assert.deepEqual(compileReadmeSnippets("README.md", markdown), []);
 	});
 });
 
