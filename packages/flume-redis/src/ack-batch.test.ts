@@ -2,6 +2,17 @@ import { expect, it } from "bun:test";
 import { SettlementUnconfirmedError } from "@joaofnds/flume";
 import { AckBatch } from "./ack-batch";
 
+it("issues no command for an empty batch", async () => {
+	const sent: string[][] = [];
+
+	await new AckBatch().submit(async (ids) => {
+		sent.push(ids);
+		return ids.length;
+	});
+
+	expect(sent).toEqual([]);
+});
+
 it("submits healthy siblings after another entry loses settlement authority", async () => {
 	const batch = new AckBatch();
 	const expired = new Error("expired");
