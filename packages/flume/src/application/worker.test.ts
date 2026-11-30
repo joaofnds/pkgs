@@ -783,8 +783,9 @@ describe(Worker, () => {
 		const w = worker();
 		w.register(sub);
 		await w.start();
+		const truncatedFrame = Uint8Array.of(2);
 
-		await broker.deliverFresh(sub, { id: "1", body: Uint8Array.of(2) });
+		await broker.deliverFresh(sub, { id: "1", body: truncatedFrame });
 
 		expect(probe.failedCalls).toMatchObject([
 			{ msg: { stage: "envelope", handlerInvoked: false } },
