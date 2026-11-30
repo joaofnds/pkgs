@@ -27,8 +27,8 @@ import { readFile } from "node:fs/promises";
 import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe, TopologyManifest } from "@joaofnds/flume";
 import { NatsStreamsBroker, NatsTopology } from "@joaofnds/flume-nats";
 
-const { declaration, registration } = JSON.parse(await readFile("billing-registration.json", "utf8"));
-const topology = new NatsTopology(new TopologyManifest(declaration), registration);
+const { declaration, registration, profile } = JSON.parse(await readFile("billing-registration.json", "utf8"));
+const topology = new NatsTopology(new TopologyManifest(declaration), registration, profile);
 const runtimeConnection = {
   servers: process.env.NATS_SERVERS,
   user: process.env.NATS_RUNTIME_USER,
@@ -106,6 +106,11 @@ qualification runs the
 [reference workloads](../flume/README.md#release-qualification) without
 measuring a NATS capacity limit.
 
+At the default budgets each live topic reserves 1 GiB on every server, so this
+store holds one topic of one generation, which is the shape the workload cells
+run. Read [Size the store](#size-the-store) before adding a topic or running a
+generation cutover.
+
 In the workload and failover cells, workers connect as a runtime user whose
 grants use wildcards over Flume's live, parking and control subjects and the
 JetStream requests a worker makes. The exact per-stream worker grants described
@@ -138,6 +143,18 @@ The control stream retains one compare-and-set snapshot. Its capacity is the
 smaller of one quarter of the member's parking budget and 8 KiB per allowed
 pending decision plus 2 KiB. A full partition refuses writes
 until the owner verifies and removes a settled prefix.
+
+Pass `NatsTopologyOptions` as the operator's fourth argument to change these
+settings. `liveBytes` and `parkingBytes` are the per-topic budgets in bytes.
+Each is a safe integer no larger than its default. The replicated profile also
+needs room for one frame plus 1 KiB, so `liveBytes` is at least
+`MAX_LIVE_FRAME_BYTES + 1024` and `parkingBytes` at least
+`MAX_PARKING_FRAME_BYTES + 1024`. `ackWaitMs` sets the acknowledgement lease
+from 15000 to 120000 ms. `profile` selects `"replicated"` or
+`"single-node-test"`. The journal records these settings in the generation's
+contract. Give the runtime's `NatsTopology` the same settings as its third
+argument, because a runtime with other settings fails its stream checks with
+`TopologyMismatchError`.
 
 Flume accepts live frames up to 64 KiB and parking frames up to 80 KiB.
 JetStream counts both headers and body toward the stream's `max_msg_size`.
@@ -181,6 +198,7 @@ import { jetstreamManager } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 
 const journal = DeploymentJournal.create("./billing-journal", "billing");
+const profile = { liveBytes: 768 * 1024 ** 2, parkingBytes: 256 * 1024 ** 2 };
 const admin = await connect({
   servers: process.env.NATS_SERVERS,
   user: process.env.NATS_ADMIN_USER,
@@ -188,8 +206,8 @@ const admin = await connect({
 });
 try {
   const manager = await jetstreamManager(admin);
-  const registration = await new NatsTopologyOperator(journal, manager, manifest).provision();
-  await writeFile("billing-registration.json", JSON.stringify({ declaration, registration }), { mode: 0o600 });
+  const registration = await new NatsTopologyOperator(journal, manager, manifest, profile).provision();
+  await writeFile("billing-registration.json", JSON.stringify({ declaration, registration, profile }), { mode: 0o600 });
 } finally {
   await admin.close();
 }
@@ -207,6 +225,13 @@ register the live and parking streams with `registerStream(topic)` and
 intended live start and `enroll(member, "replay")` for its replay durable. A new member starts at the captured tail
 plus one. A beginning member starts at the first retained record. Retrying
 enrollment through the journal preserves that frontier across intervening writes.
+
+A provision that fails part way, for example when JetStream refuses a stream for
+lack of storage, keeps the streams it created and leaves the failed operation
+pending in the journal. Fix the cause, then run the same `provision()` with the
+same manifest and settings through the same journal. It resumes from the pending
+operation and completes. The journal refuses a provision with other settings
+with `registered topology contract differs`.
 
 Before use, the runtime compares the stream and durable creation timestamps,
 exact subject, storage, retention, durable policy and manifest revision. A
@@ -233,8 +258,8 @@ Authorize the runtime to write its exact parking control subject and request
 and `$JS.API.STREAM.MSG.GET.<parking-stream>`. These requests read the registered
 decision snapshot and reconcile the result of an ambiguous parking write.
 Authorize the runtime to publish to its exact entitled live and parking subjects,
-`$JS.API.INFO`, the relevant `$JS.API.STREAM.INFO.<stream>` subjects,
-`$JS.API.CONSUMER.INFO.<stream>.<durable>`,
+`$JS.API.INFO`, `$JS.API.STREAM.INFO.<stream>` for its live, parking, control
+and replay streams, `$JS.API.CONSUMER.INFO.<stream>.<durable>`,
 `$JS.API.CONSUMER.MSG.NEXT.<stream>.<durable>`, and
 `$JS.ACK.<stream>.<durable>.>`. Assign a private `inboxPrefix` and allow
 subscriptions only beneath that prefix. The owner holds the credentials for
@@ -252,6 +277,49 @@ A replay operator reads the registered parking stream via
 `$JS.API.STREAM.MSG.GET.<parking-stream>` and checks parking and replay
 stream INFO plus replay consumer INFO before publishing. Each replay stream allows exactly one durable. Send and bind verify its registered identity and the native consumer count.
 
+`addressFor(topic, generation)` returns a live stream name and subject, and
+`subjectFor(topic, generation)` the subject alone. `addressFor(member.parking,
+generation)` returns the parking pair, and `"control"` as a third argument
+returns the control pair. `topology.consumerReceipt(member)` and
+`topology.consumerReceipt(member, "replay")` return each durable with its
+stream. This function builds a competing member's worker grants from them.
+A broadcast member's credentials come from the grant issuance under
+[Attach a broadcast member](#attach-a-broadcast-member).
+
+<!-- snippet
+import { ManifestSubscription } from "@joaofnds/flume";
+-->
+```ts
+import { addressFor, NatsTopology } from "@joaofnds/flume-nats";
+
+function workerGrants(topology: NatsTopology, member: ManifestSubscription, inboxPrefix: string) {
+  const generation = topology.manifest.generation;
+  const live = addressFor(member.topic, generation);
+  const parking = addressFor(member.parking, generation);
+  const control = addressFor(member.parking, generation, "control");
+  const durables = [topology.consumerReceipt(member), topology.consumerReceipt(member, "replay")];
+  return {
+    publish: [
+      live.subject, parking.subject, control.subject, "$JS.API.INFO", "$SYS.REQ.USER.INFO",
+      ...[live, parking, control].map(({ stream }) => `$JS.API.STREAM.INFO.${stream.name}`),
+      ...[control, parking].map(({ stream }) => `$JS.API.STREAM.MSG.GET.${stream.name}`),
+      ...durables.flatMap(({ stream: { stream }, durable }) => [
+        ...(stream === live.stream.name ? [] : [`$JS.API.STREAM.INFO.${stream}`]),
+        `$JS.API.CONSUMER.INFO.${stream}.${durable}`,
+        `$JS.API.CONSUMER.MSG.NEXT.${stream}.${durable}`,
+        `$JS.ACK.${stream}.${durable}.>`,
+      ]),
+    ],
+    subscribe: [`${inboxPrefix}.>`],
+  };
+}
+```
+
+A process that only publishes needs publish permission on each live subject it
+emits to, `$JS.API.INFO` and `$JS.API.STREAM.INFO.<live-stream>`, and
+subscriptions beneath its private inbox prefix. Missing either INFO grant
+refuses publication with a permissions violation.
+
 Open `NatsParkingTransport.connect(topology, connectionOptions)` from
 `@joaofnds/flume-nats/operator` with an operator credential. Its
 `page(parking, after?, limit?)` scans up to 32 native positions by default,
@@ -260,6 +328,10 @@ The durable relay supplies each attempt to `send(parking, attempt)`.
 The selected member receives the original bytes and the validated replay ID.
 A separately credentialed host outbox uses `sendLive(topic, attempt)` for
 initial publication. Closing the transport retires its dedicated socket.
+Listing parked records with `ParkingOperator.list` needs only publish
+permission on `$JS.API.INFO`, `$JS.API.STREAM.INFO.<parking-stream>` and
+`$JS.API.STREAM.MSG.GET.<parking-stream>`, and subscriptions beneath the
+credential's inbox prefix.
 
 After `ParkingOperator.accept` confirms, the intent store owns a copy of the
 original envelope. Retrying the accepted request can resume it after its parking
@@ -311,6 +383,39 @@ budget. `NatsRetentionOperator.purgeReplay(parking, revision)` reclaims the
 confirmed replay prefix using its own registered stream and durable receipts.
 Record the native route alongside the stream sequence in settlement evidence,
 because the same sequence number can occur on both streams.
+
+### Size the store
+
+Each declared live topic reserves at most `liveBytes + parkingBytes` on every
+server, however many members it declares. That is 1 GiB at the defaults, so the
+qualified 1 GB store holds one topic of one generation. A generation cutover
+provisions the replacement beside the old generation, so the store must hold
+both while they coexist. Neither a larger store nor smaller budgets has run
+under the reference load.
+
+Size `max_file_store` for every topic of every generation that exists at once,
+because JetStream does not enforce the sum. Its placement refuses one stream
+larger than the remaining store, but it admits several smaller streams that
+together exceed the store when they are created in quick succession, as the
+operator creates them. When such a store fills before its streams reach their
+own limits, publishes fail with JetStream error 10023, `insufficient resources`,
+and the streams on that store stop serving reads and writes. On NATS 2.15.3,
+deleting one of them restored the others with every acknowledged record intact.
+
+An account file limit makes JetStream refuse the excess stream at provisioning,
+which leaves the provision pending as described above. The limit counts every
+replica, so in a three-server cluster where every stream has three replicas, set
+the account's `max_file` to three times `max_file_store`. The qualified profile
+sets no account limit, so this guard has not run under the reference load.
+
+```
+accounts {
+  FLUME: {
+    jetstream: { max_file: 3GB }
+    users: [ { user: flume-admin, password: $FLUME_ADMIN_PASSWORD } ]
+  }
+}
+```
 
 ## Attach a broadcast member
 
