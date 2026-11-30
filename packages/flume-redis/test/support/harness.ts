@@ -1,5 +1,6 @@
 import {
 	DeliveryMode,
+	ManifestSubscription,
 	ManifestSubscriptionInput,
 	ManifestTopicInput,
 	Topic,
@@ -61,6 +62,7 @@ export type FixtureOptions = Partial<RedisStreamsBrokerOptions> & {
 	readonly topics?: readonly ManifestTopicInput[];
 	readonly generation?: string;
 	readonly members?: readonly ManifestSubscriptionInput[];
+	readonly broadcastMember?: ManifestSubscription;
 };
 export class BrokerHarness {
 	private constructor(
@@ -106,11 +108,12 @@ export class BrokerHarness {
 				.flatMap((part) => part.subscriptions)
 				.filter((member) => member.instanceId !== undefined);
 			const member =
-				overrides.instanceId === undefined
+				overrides.broadcastMember ??
+				(overrides.instanceId === undefined
 					? broadcast.length === 1
 						? broadcast[0]
 						: undefined
-					: broadcast.find((m) => m.instanceId === overrides.instanceId);
+					: broadcast.find((m) => m.instanceId === overrides.instanceId));
 			const user = member
 				? await runtimeUser(maint, manifest, registration, reclaim, member)
 				: undefined;

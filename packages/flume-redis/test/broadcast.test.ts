@@ -3,13 +3,18 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	EventHandler,
+	Flume,
+	JsonCodec,
+	Probe,
 	RetryPolicy,
 	StartFrom,
 	Subscription,
+	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
-import { BrokerHarness } from "./support/harness";
+import { BrokerHarness, fixtureManifest } from "./support/harness";
 
 const NOOP: EventHandler = { async handle() {} };
 
@@ -87,5 +92,67 @@ describe("stable broadcast delivery", () => {
 				b.group(topic, "cache", { instanceId: "inst-b" }),
 			].sort(),
 		);
+	});
+});
+
+describe("broadcast liveness", () => {
+	function host(harness: BrokerHarness, probe: Probe = new FakeProbe()) {
+		return new Flume({
+			broker: harness.broker,
+			namespace: "cache-service",
+			codec: new JsonCodec(),
+			clock: new SystemClock(),
+			probe,
+		});
+	}
+
+	it("keeps a same-named broadcast subscription on another topic delivering after its namesake's host stops", async () => {
+		const instanceId = uniqueTopic();
+		const manifest = fixtureManifest(
+			["orders", "receipts"].map((name) => ({
+				name,
+				subscriptions: [
+					{ name: "cache", delivery: "broadcast", instanceId, maxAttempts: 3 },
+				],
+			})),
+		);
+		const [orders, receipts] = manifest.topics.map(
+			(part) => part.subscriptions[0],
+		);
+		await using leaving = await BrokerHarness.start({
+			manifest,
+			broadcastMember: orders,
+		});
+		await using staying = await BrokerHarness.start({
+			manifest,
+			registration: leaving.registration,
+			broadcastMember: receipts,
+		});
+		const stopped = host(leaving);
+		const running = host(staying);
+		stopped.on(orders, NOOP);
+		const received = Promise.withResolvers<void>();
+		running.on(receipts, {
+			async handle() {
+				received.resolve();
+			},
+		});
+		try {
+			await Promise.all([stopped.start(), running.start()]);
+
+			await stopped.stop();
+			await leaving.broker.close();
+			await running.emit("receipts", "invalidate");
+			await received.promise;
+
+			expect(running.status().subscriptions).toMatchObject([
+				{ topic: receipts.topic, state: { status: "running" } },
+			]);
+			expect(await staying.groupNames("receipts")).toEqual([
+				staying.group("receipts", "cache", { instanceId }),
+			]);
+		} finally {
+			await running.stop();
+		}
 	});
 });
