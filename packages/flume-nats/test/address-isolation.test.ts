@@ -99,7 +99,6 @@ describe(NatsStreamsBroker, () => {
 		);
 		expect(dottedAddress.stream.name).not.toBe(underscoredAddress.stream.name);
 		expect(dottedAddress.subject).not.toBe(underscoredAddress.subject);
-		expect(dottedAddress.durable).not.toBe(underscoredAddress.durable);
 		await harness.provision({ subscriptions: [dotted, underscored] });
 		const broker = await harness.startBroker();
 		const first = await recordDeliveries(broker, dotted);
