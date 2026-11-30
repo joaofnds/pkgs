@@ -1,35 +1,13 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { ProbeLogger } from "@joaofnds/flume";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
-
-interface Line {
-	level: "info" | "warn" | "error";
-	event: string;
-	fields: Record<string, unknown>;
-}
-
-class RecordingLogger implements ProbeLogger {
-	readonly lines: Line[] = [];
-
-	info(event: string, fields: Record<string, unknown>): void {
-		this.lines.push({ level: "info", event, fields });
-	}
-
-	warn(event: string, fields: Record<string, unknown>): void {
-		this.lines.push({ level: "warn", event, fields });
-	}
-
-	error(event: string, fields: Record<string, unknown>): void {
-		this.lines.push({ level: "error", event, fields });
-	}
-}
+import { RecordingProbeLogger } from "./test-support/recording-probe-logger";
 
 describe(LoggingBrokerProbe, () => {
-	let logger: RecordingLogger;
+	let logger: RecordingProbeLogger;
 	let probe: LoggingBrokerProbe;
 
 	beforeEach(() => {
-		logger = new RecordingLogger();
+		logger = new RecordingProbeLogger();
 		probe = new LoggingBrokerProbe(logger);
 	}, 30_000);
 

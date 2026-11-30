@@ -16,8 +16,8 @@ import {
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { LoggingBrokerProbe } from "../src";
+import { RecordingProbeLogger } from "../src/test-support/recording-probe-logger";
 import { BrokerHarness, fixtureManifest } from "./support/harness";
-import { RecordingProbeLogger } from "./support/recording-probe-logger";
 
 const NOOP: EventHandler = { async handle() {} };
 
