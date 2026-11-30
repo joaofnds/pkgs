@@ -6,8 +6,12 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
-export const runtimePackages = ["flume", "flume-redis", "flume-nats"] as const;
-export const libraryPackages = [...runtimePackages, "throughput"] as const;
+export const libraryPackages = [
+	"flume",
+	"flume-redis",
+	"flume-nats",
+	"throughput",
+] as const;
 export const sha256 = (data: Buffer) =>
 	createHash("sha256").update(data).digest("hex");
 const packageRoot = (name: string) => resolve(__dirname, "../..", name);

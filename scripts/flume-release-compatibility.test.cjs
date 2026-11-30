@@ -135,7 +135,7 @@ test("Flume publication accepts only the CI-qualified version, revision, matrix 
 	}
 });
 
-test("qualifying an unrelated release skips brokers and an unpublished Flume version requires both Node tuples", () => {
+test("qualifying an unrelated release skips brokers and an unpublished Flume or throughput version requires both Node tuples", () => {
 	const directory = mkdtempSync(join(tmpdir(), "flume-registry-control-"));
 	const root = join(__dirname, "..");
 	try {
@@ -144,12 +144,12 @@ test("qualifying an unrelated release skips brokers and an unpublished Flume ver
 			preload,
 			`globalThis.fetch = async function(url) {
 			const name = decodeURIComponent(new URL(url).pathname.slice(1));
-			if (process.env.TEST_FLUME_MISSING && name === "@joaofnds/flume") return new Response(null,{status:404});
+			if (name === "@joaofnds/" + process.env.TEST_UNPUBLISHED) return new Response(null,{status:404});
 			const pkg = require(process.cwd()+"/packages/"+name.split("/")[1]+"/package.json");
 			return Response.json({name,versions:{[pkg.version]:{dist:{integrity:"unused",tarball:"unused"}}}});
 		};`,
 		);
-		const check = (missing) =>
+		const check = (unpublished) =>
 			spawnSync(
 				"bun",
 				["--preload", preload, "scripts/flume-release.ts", "qualify"],
@@ -158,7 +158,7 @@ test("qualifying an unrelated release skips brokers and an unpublished Flume ver
 					encoding: "utf8",
 					env: {
 						...process.env,
-						TEST_FLUME_MISSING: missing,
+						TEST_UNPUBLISHED: unpublished,
 						FLUME_QUALIFICATION_NODES: "",
 						FLUME_RELEASE_DIRECTORY: directory,
 						GITHUB_RUN_ID: "qualification-test",
@@ -176,12 +176,91 @@ test("qualifying an unrelated release skips brokers and an unpublished Flume ver
 			readFileSync(join(directory, "output"), "utf8"),
 			`digest=${createHash("sha256").update(receipt).digest("hex")}\n`,
 		);
-		const unpublished = check("1");
-		assert.equal(unpublished.status, 1);
-		assert.match(unpublished.stderr, /missing FLUME_QUALIFICATION_NODES/);
+		for (const name of ["flume", "throughput"]) {
+			const unpublished = check(name);
+			assert.equal(unpublished.status, 1, name);
+			assert.match(unpublished.stderr, /missing FLUME_QUALIFICATION_NODES/);
+		}
 	} finally {
 		rmSync(directory, { recursive: true, force: true });
 	}
+});
+
+test("an unpublished throughput version is not published without the full matrix", () => {
+	const root = join(__dirname, "..");
+	const directory = mkdtempSync(join(tmpdir(), "flume-throughput-gate-"));
+	try {
+		const versions = Object.fromEntries(
+			["flume", "flume-redis", "flume-nats", "throughput"].map((name) => {
+				const pkg = require(join(root, "packages", name, "package.json"));
+				return [pkg.name, pkg.version];
+			}),
+		);
+		const receipt = JSON.stringify({
+			revision: execFileSync("git", ["rev-parse", "HEAD"], {
+				cwd: root,
+				encoding: "utf8",
+			}).trim(),
+			run: "throughput-gate-test",
+			attempt: "1",
+			versions,
+			candidates: ["throughput"],
+			archives: [],
+			passed: [],
+		});
+		writeFileSync(join(directory, "qualification.json"), receipt);
+
+		const result = spawnSync(
+			"bun",
+			[join(__dirname, "flume-release.ts"), "publish", "--dryRun"],
+			{
+				cwd: root,
+				encoding: "utf8",
+				env: {
+					...process.env,
+					GITHUB_RUN_ID: "throughput-gate-test",
+					GITHUB_RUN_ATTEMPT: "1",
+					NX_TASK_TARGET_PROJECT: "@joaofnds/throughput",
+					FLUME_RELEASE_DIRECTORY: directory,
+					FLUME_QUALIFICATION_SHA256: createHash("sha256")
+						.update(receipt)
+						.digest("hex"),
+				},
+			},
+		);
+
+		assert.equal(result.status, 1, result.stdout);
+		assert.match(result.stderr, /incomplete qualification matrix/);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
+test("every qualified library publishes through the qualification gate", () => {
+	const root = join(__dirname, "..");
+	const commands = Object.fromEntries(
+		["flume", "flume-redis", "flume-nats", "throughput"].map((name) => {
+			const project = JSON.parse(
+				execFileSync(
+					"bun",
+					["run", "nx", "show", "project", `@joaofnds/${name}`, "--json"],
+					{
+						cwd: root,
+						encoding: "utf8",
+						env: { ...process.env, NX_DAEMON: "false" },
+					},
+				),
+			);
+			return [name, project.targets["nx-release-publish"].options.command];
+		}),
+	);
+
+	assert.deepEqual(commands, {
+		flume: "bun scripts/flume-release.ts publish",
+		"flume-redis": "bun scripts/flume-release.ts publish",
+		"flume-nats": "bun scripts/flume-release.ts publish",
+		throughput: "bun scripts/flume-release.ts publish",
+	});
 });
 
 test("each Node quickstart has both real adapters, each use case, ambiguity and tuning", () => {

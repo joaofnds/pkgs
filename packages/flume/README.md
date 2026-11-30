@@ -602,10 +602,11 @@ is connected and never needs `start()`.
 
 ## Release qualification
 
-A release of the Flume packages is published only from a CI run in which every
-qualification cell passed against the exact archives being published. The
-release script refuses to publish when an archive's bytes or version, or the
-checked-out revision, differ from what was qualified. Each cell installs the
+A release of the Flume packages or of `@joaofnds/throughput` is published only
+from a CI run in which every qualification cell passed against the exact
+archives being published. The release script refuses to publish when an
+archive's bytes or version, or the checked-out revision, differ from what was
+qualified. Each cell installs the
 packed `@joaofnds/flume`, `@joaofnds/flume-redis`, `@joaofnds/flume-nats` and
 `@joaofnds/throughput` archives into an empty project and drives them against
 real brokers in Docker. The matrix runs once on Node 24.22.3 and once on

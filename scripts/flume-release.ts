@@ -10,7 +10,6 @@ import { promisify, stripVTControlCharacters } from "node:util";
 import {
 	libraryPackages,
 	packLibraries,
-	runtimePackages,
 	sha256,
 	workspacePackage,
 } from "../packages/flume-bench/qualification/packed-install";
@@ -27,7 +26,7 @@ const registry = "https://npm.pkg.github.com";
 const sandbox = "http://127.0.0.1:1";
 
 const root = resolve(__dirname, "..");
-type Name = (typeof runtimePackages)[number];
+type Name = (typeof libraryPackages)[number];
 
 interface Qualification {
 	revision: string;
@@ -273,7 +272,7 @@ async function qualify(directory: string) {
 		passed: [],
 	};
 	const releases = new Map<string, Distribution>();
-	for (const name of runtimePackages) {
+	for (const name of libraryPackages) {
 		const dist = await distribution(
 			name,
 			manifest.versions[`@joaofnds/${name}`],
@@ -283,11 +282,6 @@ async function qualify(directory: string) {
 	}
 	if (manifest.candidates.length) {
 		const nodes = await qualificationNodes();
-		const throughput = await distribution(
-			"throughput",
-			manifest.versions["@joaofnds/throughput"],
-		);
-		if (throughput) releases.set("throughput", throughput);
 		const published = new Map<string, Buffer>();
 		for (const [name, dist] of releases)
 			published.set(name, await fetchArchive(dist));
@@ -424,7 +418,7 @@ async function main() {
 		/^@joaofnds\//,
 		"",
 	) as Name;
-	assert.ok(runtimePackages.includes(name), "unknown Flume release project");
+	assert.ok(libraryPackages.includes(name), "unknown Flume release project");
 	const permitted = new Set([
 		`--registry=${registry}`,
 		"--tag=latest",
