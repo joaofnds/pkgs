@@ -517,3 +517,25 @@ test("stable broadcast stop and a matching replica retain the original pending a
 		}
 	});
 });
+
+test("starts a beginning member enrolled after a trim at the oldest retained entry", async () => {
+	const manifest = manifestFor("beginning");
+	const member = manifest.topics[0].subscriptions[0];
+	await withAdmin(manifest, async (admin, client, addresses) => {
+		await admin.provisionRoutes();
+		const stream = addresses.stream(member.topic);
+		for (const id of ["100-1", "100-2", "100-3"])
+			await client.xAdd(stream, id, { payload: id });
+		await client.xTrim(stream, "MINID", "100-2");
+		await admin.enroll(member, await admin.captureFrontier(member));
+
+		const delivered = await client.xReadGroup(
+			addresses.group(member, ""),
+			"observer",
+			[{ key: stream, id: ">" }],
+			{ COUNT: 1 },
+		);
+
+		expect(delivered?.[0].messages[0].id).toBe("100-2");
+	});
+});
