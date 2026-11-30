@@ -496,6 +496,51 @@ describe("broadcast liveness", () => {
 		]);
 	});
 
+	it("reports a stop and no delivery gap when a broadcast member's group is destroyed under it", async () => {
+		const probe = new RecordingBrokerProbe();
+		await using harness = await BrokerHarness.start(
+			{
+				healthCheckInterval: 25,
+				members: [
+					{
+						name: "cache",
+						delivery: "broadcast",
+						instanceId: uniqueTopic(),
+						maxAttempts: 3,
+					},
+				],
+			},
+			probe,
+		);
+		const stream = harness.stream("orders");
+		const [group] = await harness.groupNames("orders");
+		const app = host(harness);
+		const delivered = Promise.withResolvers<void>();
+		const health = app.on(harness.manifest.topics[0].subscriptions[0], {
+			async handle() {
+				delivered.resolve();
+			},
+		});
+
+		try {
+			await app.start();
+			await app.emit("orders", "seen");
+			await delivered.promise;
+			await waitFor(
+				async () => (await harness.maint.xPending(stream, group)).pending === 0,
+			);
+			await harness.destroyConsumerGroup("orders", group);
+			await health.terminal;
+		} finally {
+			await app.stop();
+		}
+		await harness.broker.close();
+
+		expect(probe.consumerStoppedCalls).toMatchObject([{ stream, group }]);
+		expect(probe.deliveryGaps).toEqual([]);
+		expect(probe.healthCheckFailures).toEqual([]);
+	});
+
 	it("logs nothing at error level when its broker closes under a running broadcast host", async () => {
 		const instanceId = uniqueTopic();
 		const brokerLog = new RecordingProbeLogger();
