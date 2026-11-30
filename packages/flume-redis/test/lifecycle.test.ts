@@ -349,6 +349,62 @@ describe("Redis connection ownership", () => {
 		}
 	});
 
+	it("keeps a subscription whose competing group was destroyed ended while its sibling delivers and the host keeps running", async () => {
+		await using harness = await BrokerHarness.start({
+			members: ["audit", "ledger"].map((name) => ({
+				name,
+				namespace: "billing",
+			})),
+			healthCheckInterval: 25,
+		});
+		const app = new Flume({
+			broker: harness.broker,
+			namespace: "billing",
+			codec: new JsonCodec(),
+			clock: new SystemClock(),
+			probe: new FakeProbe(),
+		});
+		const [lost, sibling] = harness.manifest.topics[0].subscriptions;
+		const group = harness.group("orders", lost.name, { namespace: "billing" });
+		const received = Promise.withResolvers<void>();
+		const lostHealth = app.on(lost, { async handle() {} });
+		app.on(sibling, {
+			async handle() {
+				received.resolve();
+			},
+		});
+		let hostEnded = false;
+		void app.ended.then(() => {
+			hostEnded = true;
+		});
+		try {
+			await app.start();
+
+			await harness.destroyConsumerGroup("orders", group);
+			await lostHealth.terminal;
+			await app.emit("orders", "after the loss");
+			await received.promise;
+
+			expect(app.status().subscriptions).toMatchObject([
+				{
+					name: lost.name,
+					state: {
+						status: "terminal",
+						reason: "missing-topology",
+						scope: "subscription",
+					},
+				},
+				{ name: sibling.name, state: { status: "running" } },
+			]);
+			expect(await harness.groupNames("orders")).toEqual([
+				harness.group("orders", sibling.name, { namespace: "billing" }),
+			]);
+			expect(hostEnded).toBe(false);
+		} finally {
+			await app.stop();
+		}
+	});
+
 	it.each(["subscription", "connection"] as const)(
 		"reports authentication refusal when the %s reconnects",
 		async (scope) => {
