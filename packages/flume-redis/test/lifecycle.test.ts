@@ -656,6 +656,51 @@ describe("Redis connection ownership", () => {
 		}
 	});
 
+	it("ends the host once with a whole-connection loss and revives no reader afterwards", async () => {
+		const replacementDelayMs = 4;
+		let dials = 0;
+		using proxy = await FaultProxy.start(REDIS_URL, () => dials++);
+		await using harness = await BrokerHarness.start({
+			members: ["audit", "ledger"].map((name) => ({
+				name,
+				namespace: "billing",
+			})),
+			redis: { url: proxy.url, socket: { reconnectStrategy: false } },
+			managedReplacement: {
+				initialMs: replacementDelayMs,
+				maximumMs: replacementDelayMs,
+			},
+		});
+		const app = new Flume({
+			broker: harness.broker,
+			namespace: "billing",
+			codec: new JsonCodec(),
+			clock: new SystemClock(),
+			probe: new FakeProbe(),
+		});
+		for (const member of harness.manifest.topics[0].subscriptions)
+			app.on(member, { async handle() {} });
+		try {
+			await app.start();
+
+			proxy.sever();
+			const outcome = await app.ended;
+
+			expect(outcome).toMatchObject({
+				status: "terminal",
+				reason: "exhausted",
+				scope: "connection",
+				subscription: undefined,
+			});
+			const settled = dials;
+			await sleep(500);
+			expect(dials).toBe(settled);
+			expect(proxy.activeConnections).toBe(0);
+		} finally {
+			await app.stop();
+		}
+	});
+
 	it("reports one shared writer loss to each held subscription", async () => {
 		const name = uniqueTopic();
 		const probe = new RecordingBrokerProbe();
