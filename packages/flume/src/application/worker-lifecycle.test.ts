@@ -253,19 +253,16 @@ describe("worker lifetime", () => {
 		await run.stop();
 	});
 
-	it("reports each subscription's state with its cause and the broker's end in its status", async () => {
-		const broker = new ConsumerLifetime();
+	it("lists each subscription's state with its cause in its status", async () => {
 		const stalledReader = handle();
 		const refusedReader = handle();
 		const readers = new Map([
-			["running", handle()],
 			["stalled", stalledReader],
 			["refused", refusedReader],
 		]);
 		const refusal = new Error("group deleted");
-		const lost = new Error("no sockets");
 		const run = worker({
-			lifetime: broker,
+			lifetime: new ConsumerLifetime(),
 			async prepare(sub) {
 				return readers.get(sub.name) ?? handle();
 			},
@@ -274,6 +271,7 @@ describe("worker lifetime", () => {
 		run.register(subscription("stalled"));
 		const refused = run.register(subscription("refused"));
 		await run.start();
+
 		stalledReader.lifetime.stall();
 		refusedReader.lifetime.fail("refused", refusal);
 		await refused.terminal;
@@ -285,10 +283,28 @@ describe("worker lifetime", () => {
 				{ name: "stalled", state: { status: "stalled" } },
 				{
 					name: "refused",
-					state: { status: "terminal", reason: "refused", cause: refusal },
+					state: {
+						status: "terminal",
+						scope: "subscription",
+						reason: "refused",
+						cause: refusal,
+					},
 				},
 			],
 		});
+	});
+
+	it("reports the broker's end in its status", async () => {
+		const broker = new ConsumerLifetime();
+		const lost = new Error("no sockets");
+		const run = worker({
+			lifetime: broker,
+			async prepare() {
+				return handle();
+			},
+		});
+		run.register(subscription("running"));
+		await run.start();
 
 		broker.fail("exhausted", lost, "connection");
 		await run.ended;
