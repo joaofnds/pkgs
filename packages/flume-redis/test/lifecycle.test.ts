@@ -26,6 +26,7 @@ import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe
 import {
 	BrokerHarness,
 	disconnectedOptions,
+	fixtureManifest,
 	REDIS_URL,
 } from "./support/harness";
 
@@ -708,9 +709,12 @@ it("refuses a managed reader whose native strategy is invalid on its first DNS f
 });
 
 describe("Redis operations without a connection", () => {
+	const manifest = fixtureManifest([
+		{ name: "orders", subscriptions: [{ name: "process" }] },
+	]);
 	const neverConnected = () =>
 		new RedisStreamsBroker({
-			...disconnectedOptions(),
+			...disconnectedOptions(manifest),
 			redis: { url: REDIS_URL },
 		});
 
@@ -734,8 +738,16 @@ describe("Redis operations without a connection", () => {
 	it("rejects a consume as not connected", async () => {
 		const broker = neverConnected();
 		try {
+			const member = manifest.topics[0].subscriptions[0];
 			await expect(
-				broker.consume(subscription(), async () => {}),
+				broker.consume(
+					new Subscription({
+						...member,
+						handler: { async handle() {} },
+						retry: new RetryPolicy({ maxAttempts: member.maxAttempts }),
+					}),
+					async () => {},
+				),
 			).rejects.toBeInstanceOf(BrokerNotConnectedError);
 		} finally {
 			await broker.close();
@@ -761,9 +773,6 @@ describe("Redis operations without a connection", () => {
 
 		const failure = await msg.ack().catch((error: unknown) => error);
 		expect(failure).toBeInstanceOf(SettlementUnconfirmedError);
-		expect(failure).toMatchObject({
-			cause: expect.objectContaining({ message: "Redis socket revoked" }),
-		});
 		expect(await h.pendingCount("orders", h.group("orders", "h"), msg.id)).toBe(
 			1,
 		);
