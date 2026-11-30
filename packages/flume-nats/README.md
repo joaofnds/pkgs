@@ -531,6 +531,40 @@ Keep the stream's physical name bound to its original incarnation. Recreate
 lost topology under a fresh generation. Administrative changes outside this
 authority invalidate retention's concurrency guarantees.
 
+## Delivery gaps
+
+A broadcast member reports `BrokerProbe.deliveryGap` when its live stream lost
+events the member never received. Retention's purge stops at every declared
+member's acknowledgement floor and live streams deny deletion, so a gap means an
+administrative purge outside that guard. The report names the `stream` and
+`durable` and a window `(after, through]` of stream sequences. `after` is the
+last sequence the member received. `through` is the next sequence it received,
+or the stream's first retained sequence when the member stops. `missed` counts
+the sequences in the window that the stream no longer holds.
+`LoggingBrokerProbe` logs the report as `flume.broker.delivery_gap` at `error`.
+
+The member reads the stream's first sequence through
+`$JS.API.STREAM.INFO.<live-stream>`, which the runtime permissions above
+already include. A read for a window between two deliveries that fails because
+the connection is down or JetStream is unavailable or out of capacity is
+retried up to five times, one idle-heartbeat interval apart. After that, or
+after any other failure, `missed` is `"unknown"`. Windows that open while a read
+is pending share the next read. The read at stop runs once and reports nothing
+when it fails.
+
+These losses are not reported:
+
+- events purged while the member's process is down, because the purge moves the
+  durable's delivered position past them;
+- an event delivered to the member and purged before its settlement;
+- events purged after the member's last delivery when the process crashes or
+  the stream read at stop fails. `broker.close()` clears its connection before
+  it stops its consumers, so stop the Flume host before closing the broker, as
+  [Run a worker](#run-a-worker) does.
+
+A count read after a retry can include an event that was redelivered and
+acknowledged during the wait and then purged.
+
 ## What a resolved call means
 
 `publish()`, and so `emit`, resolves only after the expected stream acknowledges
