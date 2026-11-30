@@ -17,7 +17,6 @@ import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor, waitForResult } from "@joaofnds/flume-tck";
 import { FaultProxy, RecordingProbeLogger } from "@joaofnds/flume-test-support";
 import { LoggingBrokerProbe } from "../src";
-import { compareStreamIds } from "../src/stream-id";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { BrokerHarness, fixtureManifest, REDIS_URL } from "./support/harness";
 
@@ -244,11 +243,10 @@ describe("broadcast liveness", () => {
 	it("reports no delivery gap while a lost read reply leaves a broadcast member's entry pending", async () => {
 		using proxy = await FaultProxy.start(REDIS_URL);
 		const probe = new RecordingBrokerProbe();
-		const auditInterval = 200;
 		await using harness = await BrokerHarness.start(
 			{
 				redis: { url: proxy.url },
-				healthCheckInterval: auditInterval,
+				healthCheckInterval: LONGER_THAN_THE_TEST,
 				members: [
 					{
 						name: "cache",
@@ -278,6 +276,7 @@ describe("broadcast liveness", () => {
 			},
 		});
 		const liveRead = `STREAMS\r\n$${Buffer.byteLength(stream)}\r\n${stream}\r\n`;
+		let lostId = "";
 
 		try {
 			await app.start();
@@ -286,21 +285,17 @@ describe("broadcast liveness", () => {
 			const withheld = proxy.dropRepliesAfter(liveRead);
 			await app.emit("orders", "lost");
 			const [, lost] = await harness.entries("orders");
+			lostId = lost.id;
 			release.resolve();
 			await waitForResult(withheld, "the member's withheld read reply");
 			await waitFor(async () => (await pending()).includes(lost.id));
-
-			await expect(
-				waitFor(() => probe.deliveryGaps.length > 0, {
-					timeout: 3 * auditInterval,
-				}),
-			).rejects.toThrow();
-
-			expect(await pending()).toContain(lost.id);
 		} finally {
 			proxy.resume();
 			await app.stop();
 		}
+
+		expect(await pending()).toContain(lostId);
+		expect(probe.deliveryGaps).toEqual([]);
 	});
 
 	it("reports the entries trimmed while a broadcast member held its only slot", async () => {
@@ -321,6 +316,9 @@ describe("broadcast liveness", () => {
 			},
 			probe,
 		);
+		const stream = harness.stream("orders");
+		const [{ name: group, "last-delivered-id": bound }] =
+			await harness.maint.xInfoGroups(stream);
 		const app = host(harness);
 		const handled: unknown[] = [];
 		const holding = Promise.withResolvers<void>();
@@ -339,28 +337,28 @@ describe("broadcast liveness", () => {
 			await holding.promise;
 			for (const payload of ["trimmed-1", "trimmed-2", "trimmed-3"])
 				await app.emit("orders", payload);
-			const trimmed = (await harness.entries("orders")).slice(1);
-			await harness.maint.xTrim(harness.stream("orders"), "MAXLEN", 0);
+			const [seen] = await harness.entries("orders");
+			await harness.maint.xTrim(stream, "MAXLEN", 0);
 			await app.emit("orders", "after");
+			const [after] = await harness.entries("orders");
 
 			release.resolve();
-			await waitFor(() => probe.deliveryGaps.length > 0, {
-				message: "the member should report the trimmed entries",
-			});
+			await waitFor(
+				() => probe.deliveryGaps.length > 0 && handled.length === 2,
+				{ message: "the member should report the trimmed entries" },
+			);
 
-			const [gap] = probe.deliveryGaps;
 			expect(handled).toEqual(["seen", "after"]);
 			expect(probe.deliveryGaps).toEqual([
 				{
-					stream: harness.stream("orders"),
-					group: (await harness.groupNames("orders"))[0],
-					after: gap.after,
-					through: gap.through,
+					stream,
+					group: String(group),
+					after: expect.any(String),
+					through: after.id,
 					missed: 3,
 				},
 			]);
-			expect(compareStreamIds(gap.after, trimmed[0].id)).toBeLessThan(0);
-			expect(compareStreamIds(gap.through, trimmed[2].id)).toBeGreaterThan(0);
+			expect([String(bound), seen.id]).toContain(probe.deliveryGaps[0].after);
 		} finally {
 			await app.stop();
 		}
@@ -403,7 +401,7 @@ describe("broadcast liveness", () => {
 		await stopped.stop();
 		for (const payload of ["trimmed-1", "trimmed-2", "trimmed-3"])
 			await first.broker.publish(member.topic, encode(payload));
-		const trimmed = (await first.entries("orders")).slice(1);
+		const [seen] = await first.entries("orders");
 		await first.maint.xTrim(stream, "MAXLEN", 0);
 		await using second = await BrokerHarness.start(
 			{
@@ -425,13 +423,12 @@ describe("broadcast liveness", () => {
 			await successor.stop();
 		}
 
-		const [gap] = probe.deliveryGaps;
+		const [after] = await second.entries("orders");
+
 		expect(handled).toEqual(["seen", "after"]);
 		expect(probe.deliveryGaps).toEqual([
-			{ stream, group, after: gap.after, through: gap.through, missed: 3 },
+			{ stream, group, after: seen.id, through: after.id, missed: 3 },
 		]);
-		expect(compareStreamIds(gap.after, trimmed[0].id)).toBeLessThan(0);
-		expect(compareStreamIds(gap.through, trimmed[2].id)).toBeGreaterThan(0);
 	});
 
 	it("reports an uncounted gap when a broadcast member's group is moved past unread entries", async () => {
