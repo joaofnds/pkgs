@@ -249,7 +249,12 @@ type Charge = { orderId: string; cents: number };
 function isCharge(value: unknown): value is Charge {
   if (typeof value !== "object" || value === null) return false;
   const { orderId, cents } = value as Record<string, unknown>;
-  return typeof orderId === "string" && Number.isSafeInteger(cents);
+  return (
+    typeof orderId === "string" &&
+    typeof cents === "number" &&
+    Number.isSafeInteger(cents) &&
+    cents > 0
+  );
 }
 
 class ChargeCard implements EventHandler {
