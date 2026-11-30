@@ -4,6 +4,7 @@ import {
 	ConsumerStall,
 	ConsumerStop,
 	DeliveryFailure,
+	NatsDeliveryGap,
 	ParkingIncident,
 	RetryFallback,
 } from "../broker-probe";
@@ -18,9 +19,14 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	readonly consumerStalledCalls: ConsumerStall[] = [];
 	readonly consumerDegradedCalls: ConsumerDegradation[] = [];
 
+	readonly deliveryGaps: NatsDeliveryGap[] = [];
 	readonly parkingIncidents: ParkingIncident[] = [];
 	parkingStalled(incident: ParkingIncident) {
 		this.parkingIncidents.push(incident);
+	}
+
+	deliveryGap(gap: NatsDeliveryGap): void {
+		this.deliveryGaps.push(gap);
 	}
 
 	connected(): void {

@@ -125,6 +125,30 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
+	it("logs a delivery gap at error with the stream, durable, window and count", () => {
+		probe.deliveryGap({
+			stream: "flume-orders",
+			durable: "orders__audit__host-a",
+			after: 4,
+			through: 8,
+			missed: 3,
+		});
+
+		expect(logger.lines).toEqual([
+			{
+				level: "error",
+				event: "flume.broker.delivery_gap",
+				fields: {
+					stream: "flume-orders",
+					durable: "orders__audit__host-a",
+					after: 4,
+					through: 8,
+					missed: 3,
+				},
+			},
+		]);
+	});
+
 	it("logs a consumer stall at error with the reason and both counts", () => {
 		probe.consumerStalled({
 			subject: "flume.orders",

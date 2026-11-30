@@ -107,6 +107,22 @@ describe(GuardedBrokerProbe, () => {
 		]);
 	});
 
+	it("forwards a frozen copy of a delivery gap", () => {
+		const gap = {
+			stream: "flume-orders",
+			durable: "orders__audit__host-a",
+			after: 4,
+			through: 8,
+			missed: "unknown" as const,
+		};
+
+		probe.deliveryGap(gap);
+
+		expect(delegate.deliveryGaps).toEqual([gap]);
+		expect(delegate.deliveryGaps[0]).not.toBe(gap);
+		expect(Object.isFrozen(delegate.deliveryGaps[0])).toBe(true);
+	});
+
 	it("swallows errors thrown by the delegate", () => {
 		const throwing = new GuardedBrokerProbe(new ThrowingBrokerProbe());
 

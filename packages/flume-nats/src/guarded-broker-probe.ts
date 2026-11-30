@@ -4,6 +4,7 @@ import {
 	ConsumerDegradation,
 	ConsumerStall,
 	DeliveryFailure,
+	NatsDeliveryGap,
 	ParkingIncident,
 	RetryFallback,
 } from "./broker-probe";
@@ -19,6 +20,10 @@ export class GuardedBrokerProbe implements BrokerProbe {
 		observeSafely(() =>
 			this.delegate.parkingStalled?.(Object.freeze({ ...incident })),
 		);
+	}
+
+	deliveryGap(gap: NatsDeliveryGap): void {
+		observeSafely(() => this.delegate.deliveryGap?.(Object.freeze({ ...gap })));
 	}
 
 	connected(): void {

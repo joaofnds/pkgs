@@ -6,6 +6,7 @@ import {
 	ConsumerStall,
 	ConsumerStop,
 	DeliveryFailure,
+	NatsDeliveryGap,
 	ParkingIncident,
 	RetryFallback,
 } from "./broker-probe";
@@ -21,6 +22,10 @@ export class LoggingBrokerProbe implements BrokerProbe {
 
 	parkingStalled(incident: ParkingIncident) {
 		return this.logger.error("flume.broker.parking_stalled", { ...incident });
+	}
+
+	deliveryGap(gap: NatsDeliveryGap) {
+		return this.logger.error("flume.broker.delivery_gap", { ...gap });
 	}
 
 	connected() {

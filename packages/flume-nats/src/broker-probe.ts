@@ -64,8 +64,17 @@ export interface ParkingIncident {
 	readonly elapsedMs: number;
 }
 
+export interface NatsDeliveryGap {
+	readonly stream: string;
+	readonly durable: string;
+	readonly after: number;
+	readonly through: number;
+	readonly missed: number | "unknown";
+}
+
 export interface BrokerProbe {
 	parkingStalled?(incident: ParkingIncident): void;
+	deliveryGap?(gap: NatsDeliveryGap): void;
 	policyFailed?(cause: FailureObservation): void;
 	connected(): void;
 	disconnected(): void;
