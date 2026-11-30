@@ -2,10 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { createServer } from "node:net";
 import {
 	ConsumerBindingError,
+	DeliveredMessage,
 	DeliveryMode,
 	Flume,
 	JsonCodec,
+	PublishOutcomeError,
 	RetryPolicy,
+	SettlementUnconfirmedError,
 	Subscription,
 	SystemClock,
 	Topic,
@@ -14,7 +17,11 @@ import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { Throughput, Ticker } from "@joaofnds/throughput";
-import { BrokerAlreadyConnectedError, RedisStreamsBroker } from "../src";
+import {
+	BrokerAlreadyConnectedError,
+	BrokerNotConnectedError,
+	RedisStreamsBroker,
+} from "../src";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import {
 	BrokerHarness,
@@ -698,4 +705,67 @@ it("refuses a managed reader whose native strategy is invalid on its first DNS f
 	await fixture.broker.publish(sub.topic, Uint8Array.of(1));
 	await received.promise;
 	await next.stop();
+});
+
+describe("Redis operations without a connection", () => {
+	const neverConnected = () =>
+		new RedisStreamsBroker({
+			...disconnectedOptions(),
+			redis: { url: REDIS_URL },
+		});
+
+	it("refuses a publish with a not-connected cause", async () => {
+		const broker = neverConnected();
+		try {
+			const failure = await broker
+				.publish(new Topic("orders"), Buffer.from("event"))
+				.catch((error: unknown) => error);
+
+			expect(failure).toBeInstanceOf(PublishOutcomeError);
+			expect(failure).toMatchObject({
+				outcome: "refused",
+				cause: expect.any(BrokerNotConnectedError),
+			});
+		} finally {
+			await broker.close();
+		}
+	});
+
+	it("rejects a consume as not connected", async () => {
+		const broker = neverConnected();
+		try {
+			await expect(
+				broker.consume(subscription(), async () => {}),
+			).rejects.toBeInstanceOf(BrokerNotConnectedError);
+		} finally {
+			await broker.close();
+		}
+	});
+
+	it("rejects an ack after the broker closes as unconfirmed and leaves the entry pending", async () => {
+		await using h = await BrokerHarness.start({ members: [{ name: "h" }] });
+		const member = h.manifest.topics[0].subscriptions[0];
+		const received = Promise.withResolvers<DeliveredMessage>();
+		await h.broker.consume(
+			new Subscription({
+				...member,
+				handler: { async handle() {} },
+				retry: new RetryPolicy({ maxAttempts: member.maxAttempts }),
+			}),
+			async (msg) => received.resolve(msg),
+		);
+		await h.broker.publish(member.topic, Buffer.from("event"));
+		const msg = await received.promise;
+
+		await h.broker.close();
+
+		const failure = await msg.ack().catch((error: unknown) => error);
+		expect(failure).toBeInstanceOf(SettlementUnconfirmedError);
+		expect(failure).toMatchObject({
+			cause: expect.objectContaining({ message: "Redis socket revoked" }),
+		});
+		expect(await h.pendingCount("orders", h.group("orders", "h"), msg.id)).toBe(
+			1,
+		);
+	});
 });
