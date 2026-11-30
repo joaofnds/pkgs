@@ -84,10 +84,10 @@ describe("@redis/client", () => {
 		expect(client.isOpen).toBe(false);
 	});
 
-	// Broker startup, subscription preparation and reader replacement all
-	// await connect() and take its settlement as their signal. Against an
-	// unreachable server there is no settlement to take, so a caller who needs a
-	// bound owns it.
+	// Against an unreachable server connect() never settles, so every flume step
+	// that awaits it races its own deadline: RedisStreamsBroker.connect the
+	// connect deadline, RedisStreamsBroker.prepare the bind deadline, and reader
+	// replacement ManagedReplacement's attempt and episode timeouts.
 	//
 	// The never-settling property belongs to the 'error' listener, not to the
 	// library: the same address under a listener-less client rejects. That half
