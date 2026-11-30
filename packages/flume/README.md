@@ -114,8 +114,11 @@ Run provisioning in a separate operator process. Create the deployment journal
 once with `DeploymentJournal.create(directory, "billing")`. The second argument
 names the deployment, and `DeploymentJournal.open` refuses the directory under
 any other name. `create` makes the directory with access for its owner only and
-refuses one that already exists. Keep it on persistent storage and reopen it on
-subsequent runs. The example
+refuses one that already exists. `open` also refuses a copy of the directory,
+because the lock file records the directory and its own inode, and a journal
+restored file by file from a backup is such a copy even at its original path.
+So keep it on persistent storage and reopen it on subsequent runs, because a
+journal whose volume is lost cannot be reopened from a file backup. The example
 uses an application-owned configuration store to transfer the confirmed receipt
 to the worker.
 
