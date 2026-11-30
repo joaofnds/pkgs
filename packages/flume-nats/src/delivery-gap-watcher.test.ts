@@ -41,6 +41,31 @@ function held() {
 	return { entered: entered.promise, wait };
 }
 
+function gated() {
+	const entered = Promise.withResolvers<void>();
+	const opened = Promise.withResolvers<void>();
+	const wait = async (): Promise<void> => {
+		entered.resolve();
+		await opened.promise;
+	};
+	return { entered: entered.promise, wait, release: () => opened.resolve() };
+}
+
+function refusedThenHeld(floor: number) {
+	const retried = Promise.withResolvers<void>();
+	const released = Promise.withResolvers<void>();
+	let reads = 0;
+	const read = async (): Promise<number> => {
+		reads++;
+		if (reads === 1) throw new BrokerNotConnectedError();
+
+		retried.resolve();
+		await released.promise;
+		return floor;
+	};
+	return { read, retried: retried.promise, release: () => released.resolve() };
+}
+
 function watch(options: {
 	delivered?: number;
 	attempts?: number;
@@ -118,15 +143,86 @@ describe(DeliveryGapWatcher, () => {
 			floor: new ScriptedStreamFloor(
 				new BrokerNotConnectedError(),
 				new BrokerNotConnectedError(),
-				8,
+				1,
 			).read,
 		});
 
 		await watcher.observe(8);
 
-		expect(gaps).toEqual([
-			{ stream: STREAM, durable: DURABLE, after: 4, through: 8, missed: 3 },
-		]);
+		expect(gaps).toEqual([]);
+	});
+
+	describe("when a read waits out a retry", () => {
+		it("reports an unknown count for skipped sequences the stream no longer holds", async () => {
+			const { watcher, gaps } = watch({
+				floor: new ScriptedStreamFloor(new BrokerNotConnectedError(), 8).read,
+			});
+
+			await watcher.observe(8);
+
+			expect(gaps).toEqual([
+				{
+					stream: STREAM,
+					durable: DURABLE,
+					after: 4,
+					through: 8,
+					missed: "unknown",
+				},
+			]);
+		});
+
+		it("reports an unknown count for a window that opened during the wait", async () => {
+			const pause = gated();
+			const { watcher, gaps } = watch({
+				floor: new ScriptedStreamFloor(new BrokerNotConnectedError(), 12).read,
+				pause: pause.wait,
+			});
+			void watcher.observe(8);
+			await pause.entered;
+			const checked = watcher.observe(12);
+
+			pause.release();
+
+			await checked;
+			expect(gaps).toEqual([
+				{
+					stream: STREAM,
+					durable: DURABLE,
+					after: 4,
+					through: 8,
+					missed: "unknown",
+				},
+				{
+					stream: STREAM,
+					durable: DURABLE,
+					after: 8,
+					through: 12,
+					missed: "unknown",
+				},
+			]);
+		});
+
+		it("counts a window that opened after the wait", async () => {
+			const read = refusedThenHeld(12);
+			const { watcher, gaps } = watch({ floor: read.read });
+			void watcher.observe(8);
+			await read.retried;
+			const checked = watcher.observe(12);
+
+			read.release();
+
+			await checked;
+			expect(gaps).toEqual([
+				{
+					stream: STREAM,
+					durable: DURABLE,
+					after: 4,
+					through: 8,
+					missed: "unknown",
+				},
+				{ stream: STREAM, durable: DURABLE, after: 8, through: 12, missed: 3 },
+			]);
+		});
 	});
 
 	describe("when the stream cannot be read", () => {

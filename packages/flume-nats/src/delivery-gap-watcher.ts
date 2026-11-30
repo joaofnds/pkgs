@@ -16,10 +16,12 @@ export interface DeliveryGapWatcherOptions {
 interface Window {
 	readonly after: number;
 	readonly through: number;
+	readonly waits: number;
 }
 
 export class DeliveryGapWatcher {
 	private last: number;
+	private waits = 0;
 	private ended = false;
 	private readonly windows: Window[] = [];
 	private checking: Promise<void> = Promise.resolve();
@@ -38,7 +40,7 @@ export class DeliveryGapWatcher {
 		this.last = sequence;
 		if (sequence === after + 1) return this.checking;
 
-		this.windows.push({ after, through: sequence });
+		this.windows.push({ after, through: sequence, waits: this.waits });
 		this.checking = this.checking.then(() => this.check());
 		return this.checking;
 	}
@@ -77,7 +79,10 @@ export class DeliveryGapWatcher {
 				continue;
 			}
 			const missed = Math.min(window.through, floor) - window.after - 1;
-			if (missed > 0) this.report(window, missed);
+			if (missed <= 0) continue;
+
+			// After a wait the count can include an event lost in transit, then redelivered, acknowledged and purged.
+			this.report(window, window.waits === this.waits ? missed : "unknown");
 		}
 	}
 
@@ -94,10 +99,14 @@ export class DeliveryGapWatcher {
 			} catch {
 				return "unknown";
 			}
+			this.waits++;
 		}
 	}
 
-	private report(window: Window, missed: number | "unknown"): void {
+	private report(
+		window: Pick<Window, "after" | "through">,
+		missed: number | "unknown",
+	): void {
 		this.options.report({
 			stream: this.options.stream,
 			durable: this.options.durable,
