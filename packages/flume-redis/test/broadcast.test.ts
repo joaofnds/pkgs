@@ -5,6 +5,7 @@ import {
 	EventHandler,
 	Flume,
 	JsonCodec,
+	LoggingProbe,
 	Probe,
 	RetryPolicy,
 	StartFrom,
@@ -14,7 +15,9 @@ import {
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
+import { LoggingBrokerProbe } from "../src";
 import { BrokerHarness, fixtureManifest } from "./support/harness";
+import { RecordingProbeLogger } from "./support/recording-probe-logger";
 
 const NOOP: EventHandler = { async handle() {} };
 
@@ -154,5 +157,35 @@ describe("broadcast liveness", () => {
 		} finally {
 			await running.stop();
 		}
+	});
+
+	it("logs nothing at error level when a broadcast host stops as its handler returns and its broker closes", async () => {
+		const instanceId = uniqueTopic();
+		const brokerLog = new RecordingProbeLogger();
+		const hostLog = new RecordingProbeLogger();
+		await using harness = await BrokerHarness.start(
+			{
+				members: [
+					{ name: "cache", delivery: "broadcast", instanceId, maxAttempts: 3 },
+				],
+			},
+			new LoggingBrokerProbe(brokerLog),
+		);
+		const app = host(harness, new LoggingProbe(hostLog));
+		const received = Promise.withResolvers<void>();
+		app.on(harness.manifest.topics[0].subscriptions[0], {
+			async handle() {
+				received.resolve();
+			},
+		});
+		await app.start();
+		await app.emit("orders", "invalidate");
+		await received.promise;
+
+		await app.stop();
+		await harness.broker.close();
+
+		expect(brokerLog.linesAt("error")).toEqual([]);
+		expect(hostLog.linesAt("error")).toEqual([]);
 	});
 });

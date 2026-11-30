@@ -1047,6 +1047,7 @@ export class ConsumerLoop implements ConsumerHandle {
 				}
 			}, session)
 			.catch((cause) => {
+				if (this.shutdown.signal.aborted) return;
 				if (entered) this.report(route, id, "dispatch-failed");
 				else
 					this.report(
