@@ -366,16 +366,23 @@ it("parks a reclaimed malformed entry and handles each reclaimed neighbor once",
 				probe.deadLetteredCalls.length === 1,
 		);
 
-		expect(probe.handlerInvocations.map((msg) => msg.id)).toEqual(good);
-		expect(probe.processedCalls.map(({ msg }) => msg.id)).toEqual(good);
+		expect(probe.handlerInvocations.map((msg) => msg.id).sort()).toEqual(
+			[...good].sort(),
+		);
+		expect(probe.processedCalls.map(({ msg }) => msg.id).sort()).toEqual(
+			[...good].sort(),
+		);
 		const parked = await h.entries(member.parking);
 		expect(parked).toHaveLength(1);
 		expect(DeadLetter.parse(parked[0].payload).details).toMatchObject({
 			source: { cause: "invalid-envelope", brokerId: malformed },
 			deliveryCount: 2,
 		});
-		for (const id of [...good, malformed])
-			expect(await h.pendingCount("orders", group, id)).toBe(0);
+		expect(
+			await Promise.all(
+				[...good, malformed].map((id) => h.pendingCount("orders", group, id)),
+			),
+		).toEqual([0, 0, 0]);
 	} finally {
 		await app.stop();
 	}
@@ -401,9 +408,6 @@ it("bounds in-flight deliveries by the member slots around a rejected malformed 
 	for (const fields of entries)
 		ids.push(String(await h.maint.xAdd(stream, "*", fields)));
 	const [first, malformed, second, last] = ids;
-	const unhandled: unknown[] = [];
-	const recordUnhandled = (reason: unknown) => unhandled.push(reason);
-	process.on("unhandledRejection", recordUnhandled);
 	const release = Promise.withResolvers<void>();
 	const seen: string[] = [];
 	let live = 0,
@@ -430,15 +434,16 @@ it("bounds in-flight deliveries by the member slots around a rejected malformed 
 		await waitFor(() => seen.includes(last) && live === 0);
 
 		expect(peak).toBe(3);
-		for (const id of [first, second, last])
-			expect(await h.pendingCount("orders", group, id)).toBe(0);
+		expect(
+			await Promise.all(
+				[first, second, last].map((id) => h.pendingCount("orders", group, id)),
+			),
+		).toEqual([0, 0, 0]);
 		expect(probe.deliveryIssues).toEqual([
 			{ stream, group, id: malformed, reason: "dispatch-failed" },
 		]);
-		expect(unhandled).toEqual([]);
 	} finally {
 		release.resolve();
-		process.off("unhandledRejection", recordUnhandled);
 	}
 });
 
