@@ -721,9 +721,12 @@ lost, and its replacement by a new peer, are not covered.
 3. Repeat the calls until every stream and durable has `cluster.leader` set
    and every entry in `cluster.replicas` reports `current`. The entries are
    the followers only, so with three replicas there are two, and one of them
-   is the returned server. In a rehearsal on three local containers, the
-   returned server logged its catch-up complete about a second after it
-   started. A replica that stays behind has not been rehearsed.
+   is the returned server. The JetStream workload failover suite runs steps 2
+   to 4 after its workload settles. It starts the killed server, waits until
+   the stream and every durable have a leader and two current followers, and
+   checks that the stream's last sequence and each live durable's acknowledged
+   floor equal the values from before the restart. It runs no producers
+   during the restart, and a replica that stays behind has not been rehearsed.
 4. Check that each sequence is the value you recorded, or higher where
    producers and workers ran during the restart.
 
