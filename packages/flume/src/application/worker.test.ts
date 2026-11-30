@@ -1196,34 +1196,37 @@ describe(Worker, () => {
 			await w.start();
 			await w.stop();
 
-			await expect(w.start()).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
+			await expect(w.start()).rejects.toThrow(WorkerAlreadyStartedError);
 
 			await expect(
 				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
-			).rejects.toThrow();
+			).rejects.toThrow("is stopped");
 		});
 
 		it("rejects a retry after a refused start and leaves no consumer reading", async () => {
-			const sub = subscription();
 			const refusal = new ConsumerBindingError("refused", new Error("denied"));
-			let refuse = true;
+			const prepared: PreparedConsumer[] = [];
 			const w = worker(probe, {
 				async prepare(binding, deliver) {
-					if (refuse) {
-						refuse = false;
-						throw refusal;
-					}
-					return broker.prepare(binding, deliver);
+					if (binding.name === "refused") throw refusal;
+					const consumer = await broker.prepare(binding, deliver);
+					prepared.push(consumer);
+					return consumer;
 				},
 			});
-			w.register(sub);
+			w.register(subscription({ name: "sibling" }));
+			w.register(subscription({ name: "refused" }));
 			await expect(w.start()).rejects.toBe(refusal);
 
-			await expect(w.start()).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
+			await expect(w.start()).rejects.toThrow(WorkerAlreadyStartedError);
 
-			await expect(
-				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
-			).rejects.toThrow();
+			expect(
+				prepared.map((consumer) => consumer.lifetime.state.status),
+			).toEqual(["stopped"]);
+			expect(await w.ended).toMatchObject({
+				status: "terminal",
+				reason: "refused",
+			});
 		});
 
 		it("rejects registration after start", async () => {
