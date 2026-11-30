@@ -307,13 +307,14 @@ export class ConsumerDrain implements NatsMessageSource {
 								),
 							epoch,
 						)
-						.catch((error) =>
+						.catch((error) => {
+							if (this.stopped.signal.aborted) return;
 							this.config.report(
 								error,
 								deliveryFailurePoint(msg, dispatchEntered),
 								route.replay,
-							),
-						);
+							);
+						});
 				}
 			} finally {
 				source.stop();

@@ -555,6 +555,11 @@ Losing the reply to an accepted NAK raises `SettlementUnconfirmedError` while
 the durable keeps its accepted schedule. Repeated calls share their first result.
 The first choice of ACK or NAK prevents a conflicting settlement on that delivery.
 A closed binding, replaced socket or expired lease rejects a new settlement.
+A delivery that fails while its consumer stops is not reported through
+`deliveryFailed`, whether `stop()` on the consumer's handle or
+`broker.close()` started the stop. Its record stays pending and returns after
+`ackWait`. A Flume host still logs the refused acknowledgement as
+`flume.ack_failed` at `warn`.
 
 By default the first retry delay ranges from 500 to 1,000 ms. The nominal
 interval doubles up to 100 seconds, with jitter sampled after capping it.
