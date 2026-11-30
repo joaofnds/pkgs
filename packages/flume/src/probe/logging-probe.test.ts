@@ -125,6 +125,30 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
+	it("logs the stage of a failure the handler never reached", () => {
+		probe.failed(
+			sub,
+			{ ...message(), stage: "envelope", handlerInvoked: false },
+			new Error("malformed frame"),
+		);
+
+		expect(logger.lines).toEqual([
+			{
+				level: "warn",
+				event: "flume.failed",
+				fields: {
+					subscription: "svc:send-email",
+					topic: "user.created",
+					id: "1718-0",
+					deliveryCount: 1,
+					stage: "envelope",
+					handlerInvoked: false,
+					error: "malformed frame",
+				},
+			},
+		]);
+	});
+
 	it("logs an ack failure at warn with the error message", () => {
 		probe.ackFailed(sub, message(2), new Error("write client is closed"));
 
