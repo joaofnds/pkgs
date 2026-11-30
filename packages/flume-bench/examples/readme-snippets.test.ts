@@ -96,6 +96,24 @@ describe("compileReadmeSnippets", () => {
 		assert.deepEqual(compileReadmeSnippets("README.md", markdown), []);
 	});
 
+	it("checks a javascript module a typescript block imports as javascript", () => {
+		const markdown = readme(
+			"<!-- snippet module greet -->",
+			"```js",
+			"export function greet(name) {",
+			"  return name.toUpperCase();",
+			"}",
+			"```",
+			"",
+			"```ts",
+			'import { greet } from "./greet";',
+			'const greeting: string = greet("ada");',
+			"```",
+		);
+
+		assert.deepEqual(compileReadmeSnippets("README.md", markdown), []);
+	});
+
 	describe("when a directive is malformed", () => {
 		it("rejects a directive that never closes", () => {
 			const markdown = readme("<!-- snippet", "declare const order: string;");

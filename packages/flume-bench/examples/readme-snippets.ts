@@ -82,7 +82,13 @@ function diagnose(
 	options: ts.CompilerOptions,
 	host: ts.CompilerHost,
 ): readonly ts.Diagnostic[] {
-	return ts.getPreEmitDiagnostics(ts.createProgram(files, options, host));
+	const roots = new Set(files);
+
+	return ts
+		.getPreEmitDiagnostics(ts.createProgram(files, options, host))
+		.filter(
+			(diagnostic) => !diagnostic.file || roots.has(diagnostic.file.fileName),
+		);
 }
 
 function extractSnippets(readmePath: string, markdown: string): Snippet[] {
@@ -231,7 +237,8 @@ function locate(
 		diagnostic.start,
 	);
 	const block = snippets.get(diagnostic.file.fileName);
-	if (!block) return `${diagnostic.file.fileName}:${line + 1}: ${message}`;
+	if (!block)
+		throw new Error(`${diagnostic.file.fileName} is not a README snippet`);
 
 	return `${readmePath}:${block.lines[line].readmeLine}: ${message}`;
 }
