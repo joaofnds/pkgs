@@ -626,6 +626,19 @@ describe("when enrollment cannot count the entries at its frontier", () => {
 		expect(counter).toBeNull();
 	});
 
+	test("leaves the read counter unknown after the entries just above the frontier were trimmed", async () => {
+		const counter = await enrolledReadCounter(
+			"new",
+			(client, stream) => append(client, stream, ["100-1", "100-2"]),
+			async (client, stream) => {
+				await append(client, stream, ["100-3", "100-4"]);
+				await client.xTrim(stream, "MAXLEN", 1);
+			},
+		);
+
+		expect(counter).toBeNull();
+	});
+
 	test("leaves the read counter unknown after an entry above the frontier was deleted", async () => {
 		const counter = await enrolledReadCounter(
 			"new",
