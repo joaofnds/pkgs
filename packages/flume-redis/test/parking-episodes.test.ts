@@ -11,6 +11,7 @@ import {
 	JsonCodec,
 	MAX_PARKING_FRAME_BYTES,
 	MAX_PAYLOAD_BYTES,
+	ManifestTopicInput,
 	PermanentFailure,
 	SystemClock,
 } from "@joaofnds/flume";
@@ -50,7 +51,7 @@ async function startWorker(
 	h: BrokerHarness,
 	username: string,
 	password: string,
-	workerTopics = topics,
+	workerTopics: readonly ManifestTopicInput[] = topics,
 	url = REDIS_URL,
 ) {
 	const child = spawn(process.execPath, [childScript], {
@@ -246,6 +247,76 @@ it("retains two refused parking decisions across actual worker death and thirty 
 		await user.close();
 	}
 }, 45000);
+
+it("parks on the same worker once a sink refused for thirty seconds returns inside its default episode", async () => {
+	const defaultRetryTopics = [
+		{ name: "orders", subscriptions: [{ name: "ship", namespace: "orders" }] },
+	];
+	await using h = await BrokerHarness.start({
+		topics: defaultRetryTopics,
+		reclaim,
+	});
+	const member = h.manifest.topics[0].subscriptions[0];
+	const stream = h.stream(member.topic),
+		sink = h.stream(member.parking),
+		group = h.addresses.group(member, "");
+	const op = new RedisParkingOperator(
+		h.maint,
+		h.manifest,
+		h.registration,
+		reclaim,
+	);
+	const user = await runtimeUser(h.maint, h.manifest, h.registration);
+	const updateRights = (sinkAllowed: boolean) =>
+		h.maint.sendCommand([
+			"ACL",
+			"SETUSER",
+			user.username,
+			"clearselectors",
+			...h.addresses.parkingSelectors([member]),
+			`(+xadd ~${stream}${sinkAllowed ? ` ~${sink}` : ""})`,
+		]);
+	const pending = async (id: string) =>
+		(await h.maint.xPendingRange(stream, group, id, id, 1)).length;
+	try {
+		await updateRights(false);
+		await using worker = await startWorker(
+			h,
+			user.username,
+			user.password,
+			defaultRetryTopics,
+		);
+		const a = await append(h, stream, "a");
+		await waitFor(
+			async () => (await op.inspect(member, "live", a))?.issue === "permission",
+		);
+		const refusedSince = performance.now();
+		const healthy = await append(h, stream, "healthy");
+		await waitFor(async () => (await pending(healthy)) === 0);
+		await waitFor(() => performance.now() - refusedSince >= 30000, {
+			timeout: 34000,
+		});
+
+		expect(await h.maint.xLen(sink)).toBe(0);
+		expect(await pending(a)).toBe(1);
+
+		await updateRights(true);
+		await waitFor(async () => (await pending(a)) === 0, { timeout: 30000 });
+
+		const parked = (await h.entries(member.parking)).map((row) =>
+			DeadLetter.parse(row.payload),
+		);
+		expect(parked.map((row) => row.originalId)).toEqual([
+			new EventId({ producer: "orders", value: "a" }).key(),
+		]);
+		expect(worker.lines.filter((row) => row[1] === "a")).toEqual([
+			["invoke", "a"],
+		]);
+		expect(worker.lines.filter((row) => row[0] === "incident")).toEqual([]);
+	} finally {
+		await user.close();
+	}
+}, 80000);
 
 it("automatically reaps the maximum-size confirmed frame and quota after the acknowledgement reply is lost", async () => {
 	using proxy = await FaultProxy.start(REDIS_URL);
