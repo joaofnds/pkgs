@@ -1,0 +1,12 @@
+x-controlled-fsync: &controlled-fsync
+  image: !reset null
+  build: ./fsync-delay
+  volumes: !reset []
+  tmpfs: ["/data"]
+  environment:
+    LD_PRELOAD: /usr/local/lib/fsync-delay.so
+    FSYNC_DELAY_US: ${FLUME_FSYNC_DELAY_US:?use the workload qualification target}
+
+services:
+  primary: *controlled-fsync
+  replica: *controlled-fsync

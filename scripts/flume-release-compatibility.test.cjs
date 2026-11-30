@@ -257,6 +257,15 @@ test("a completed workload must report its exact runtime, replicated broker and 
 		appendonly: "yes",
 		appendfsync: "always",
 	};
+	const qualifiedFsyncNode = {
+		fsyncDelayUs: 1000,
+		shimLoaded: true,
+		dataFilesystem: "tmpfs",
+	};
+	const qualifiedStorage = {
+		primary: qualifiedFsyncNode,
+		replica: qualifiedFsyncNode,
+	};
 	const empty = { n: 0, p50: null, p95: null, p99: null };
 	const distribution = (n) =>
 		n ? { n, p50: 2, p95: 3, p99: 9 } : { ...empty };
@@ -326,6 +335,7 @@ test("a completed workload must report its exact runtime, replicated broker and 
 			...durableRedis,
 			replicaConfiguration: durableRedis,
 		},
+		storage: qualifiedStorage,
 		artifact: {
 			host: "test-host",
 			platform: "linux",
@@ -668,6 +678,19 @@ test("a completed workload must report its exact runtime, replicated broker and 
 				packages: { ...packages, "@joaofnds/flume": { version: "0.1.0" } },
 			},
 		},
+		{ storage: undefined },
+		{ storage: { primary: qualifiedFsyncNode } },
+		...[
+			{ fsyncDelayUs: 0 },
+			{ fsyncDelayUs: 500 },
+			{ shimLoaded: false },
+			{ dataFilesystem: "ext4" },
+		].map((change) => ({
+			storage: {
+				...qualifiedStorage,
+				replica: { ...qualifiedFsyncNode, ...change },
+			},
+		})),
 	])
 		assert.throws(() => verify({ ...start, ...invalid }));
 	assert.throws(() => verify(start, done, []));

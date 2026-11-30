@@ -22,7 +22,7 @@ import {
 	provisionNats,
 	provisionRedis,
 } from "../benchmark/bench-topology";
-import { environment, resources } from "./workload-environment";
+import { environment, redisStorage, resources } from "./workload-environment";
 import { bounded, WorkloadFleet } from "./workload-fleet";
 import { Inputs, type Kind, payload, workloads } from "./workload-inputs";
 import { offerPacing, WorkloadLedger } from "./workload-ledger";
@@ -126,6 +126,8 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 			declaration: fixture.deployment.declaration,
 			artifact: reference,
 			broker: oracle.profile,
+			storage:
+				backend === "redis" && replicated ? await redisStorage() : undefined,
 			workload: config,
 			initialNative: {
 				records: initial.records,

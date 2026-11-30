@@ -137,6 +137,10 @@ export interface WorkloadSample {
 		}[];
 		reserved?: number;
 	};
+	storage?: Record<
+		string,
+		{ fsyncDelayUs: number; shimLoaded: boolean; dataFilesystem: string }
+	>;
 	seed?: number;
 	publishMs?: Record<string, Quantiles>;
 	admittedToCommitMs?: Quantiles;
@@ -506,6 +510,16 @@ export function verifyWorkloadStart(
 		assert.deepEqual(profile.replicaConfiguration, expected);
 		for (const key of Object.keys(expected) as (keyof typeof expected)[])
 			assert.equal(profile[key], expected[key]);
+		const qualifiedFsync = {
+			fsyncDelayUs: 1000,
+			shimLoaded: true,
+			dataFilesystem: "tmpfs",
+		};
+		assert.deepEqual(
+			start.storage,
+			{ primary: qualifiedFsync, replica: qualifiedFsync },
+			"Redis capacity runs on the qualified 1 ms fsync storage",
+		);
 		return;
 	}
 	assert.equal(profile.broker, "2.15.3");

@@ -76,17 +76,25 @@ function harnessHash() {
 	}
 	// The standalone workload driver and worker bundle their local imports.
 	const source = process.cwd();
-	const fixture = process.env.COMPOSE_FILE;
-	const replicated = fixture === "qualification/workload-compose.yaml";
+	const fixtures = process.env.COMPOSE_FILE?.split(":") ?? [];
+	const replicated = fixtures[0] === "qualification/workload-compose.yaml";
+	const controlledFsync =
+		fixtures[1] === "qualification/workload-fsync-compose.yaml";
 	assert.ok(
-		replicated || fixture === "compose.yaml",
+		(fixtures.length === 1 && (replicated || fixtures[0] === "compose.yaml")) ||
+			(fixtures.length === 2 && replicated && controlledFsync),
 		"unknown local Compose profile",
 	);
 	return createHash("sha256")
 		.update(hashFiles(dir, [entry, join(dir, "workload-replica.js")]))
 		.update(
 			hashFiles(source, [
-				join(source, fixture),
+				...fixtures.map((fixture) => join(source, fixture)),
+				...(controlledFsync
+					? ["Dockerfile", "fsync-delay.c"].map((name) =>
+							join(source, "qualification/fsync-delay", name),
+						)
+					: []),
 				join(source, "benchmark/run-bench.ts"),
 				join(source, "qualification/local-broker-lab.ts"),
 				join(source, "benchmark/nats-bench-users.conf"),
@@ -123,6 +131,38 @@ export function environment() {
 		),
 		harnessSha256: harnessHash(),
 	};
+}
+const storageScript = String.raw`printf 'delay=%s\nshim=%s\nfs=%s\n' "$(tr '\0' '\n' < /proc/1/environ | sed -n 's/^FSYNC_DELAY_US=//p')" "$(grep -c fsync-delay.so /proc/1/maps)" "$(awk '$2 == "/data" { print $3 }' /proc/mounts)"`;
+export async function redisStorage() {
+	const nodes = await Promise.all(
+		["primary", "replica"].map(async (service) => {
+			const { stdout } = await exec(
+				"docker",
+				[
+					"compose",
+					"exec",
+					"-T",
+					"--privileged",
+					service,
+					"sh",
+					"-c",
+					storageScript,
+				],
+				{ timeout: 5000 },
+			);
+			const field = (name: string) =>
+				stdout.match(new RegExp(`^${name}=(.*)$`, "m"))?.[1] ?? "";
+			return [
+				service,
+				{
+					fsyncDelayUs: Number(field("delay")),
+					shimLoaded: Number(field("shim")) > 0,
+					dataFilesystem: field("fs"),
+				},
+			] as const;
+		}),
+	);
+	return Object.fromEntries(nodes);
 }
 export async function resources(
 	pids: number[],

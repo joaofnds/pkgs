@@ -12,11 +12,23 @@ async function run(command: string[]) {
 	const bullPassword = randomUUID();
 	process.env.FLUME_BENCH_RUNTIME_PASSWORD = runtimePassword;
 	const replicated = process.env.FLUME_WORKLOAD_PROFILE === "replicated";
-	const file = replicated
-		? "qualification/workload-compose.yaml"
-		: "compose.yaml";
+	const controlledFsync = process.env.FLUME_FSYNC_DELAY_US !== undefined;
+	assert.ok(
+		!controlledFsync || replicated,
+		"a controlled fsync cost needs the replicated profile",
+	);
+	const files = replicated
+		? ["qualification/workload-compose.yaml"]
+		: ["compose.yaml"];
+	if (controlledFsync) files.push("qualification/workload-fsync-compose.yaml");
 	const compose = (...args: string[]) =>
-		lab.docker("compose", "-p", lab.project, "-f", file, ...args);
+		lab.docker(
+			"compose",
+			"-p",
+			lab.project,
+			...files.flatMap((file) => ["-f", file]),
+			...args,
+		);
 	console.log("Disposable benchmark project", lab.project);
 	let interrupted: NodeJS.Signals | undefined;
 	let child: ReturnType<typeof spawn> | undefined;
@@ -94,7 +106,7 @@ async function run(command: string[]) {
 				DOCKER_CONTEXT: "",
 				DOCKER_HOST: lab.endpoint,
 				COMPOSE_PROJECT_NAME: lab.project,
-				COMPOSE_FILE: file,
+				COMPOSE_FILE: files.join(":"),
 				...(replica && { FLUME_BENCH_REPLICA: replica }),
 				FLUME_BENCH_NATS_PEERS: peers.join(","),
 				FLUME_LAB_PASSWORD: lab.password,
@@ -108,7 +120,7 @@ async function run(command: string[]) {
 	} finally {
 		process.off("SIGINT", stop);
 		process.off("SIGTERM", stop);
-		await compose("down", "--volumes", "--timeout", "2");
+		await compose("down", "--volumes", "--rmi", "local", "--timeout", "2");
 	}
 }
 void run(process.argv.slice(2)).catch((error) => {
