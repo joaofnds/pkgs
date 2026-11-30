@@ -172,6 +172,30 @@ describe("Redis address isolation", () => {
 		}
 	});
 
+	it("publishes beside an application stream named like the topic and leaves it unchanged", async () => {
+		const topic = uniqueTopic();
+		await using harness = await BrokerHarness.start({
+			topics: [{ name: topic, subscriptions: [] }],
+		});
+		const own = String(
+			await harness.maint.xAdd(topic, "*", { job: "application" }),
+		);
+		try {
+			await harness.broker.publish(new Topic(topic), Buffer.from("event"));
+
+			expect(
+				(await harness.maint.xRange(topic, "-", "+"))?.map(
+					({ id, message }) => [String(id), String(message.job)],
+				),
+			).toEqual([[own, "application"]]);
+			expect(
+				(await harness.entries(topic)).map(({ payload }) => String(payload)),
+			).toEqual(["event"]);
+		} finally {
+			await harness.maint.del(topic);
+		}
+	});
+
 	it("preserves transferred frame bytes and logical IDs in separate generations", async () => {
 		const topic = new Topic(`${uniqueTopic()}:orders`);
 		const currentGeneration = `current:*>${uniqueTopic()}`;
