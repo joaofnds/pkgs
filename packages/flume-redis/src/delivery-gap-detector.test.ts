@@ -216,6 +216,56 @@ describe(DeliveryGapDetector, () => {
 			expect(audit).toEqual({ kind: "settled", gaps: [] });
 		});
 
+		it("drops the entries a settled window counted", () => {
+			const detector = detectorAt("0-0", 0);
+			observeAll(
+				detector,
+				Array.from({ length: OBSERVED_LIMIT }, (_, index) => `0-${index + 1}`),
+			);
+			detector.audit({
+				lastDeliveredId: `0-${OBSERVED_LIMIT}`,
+				entriesRead: OBSERVED_LIMIT,
+			});
+			detector.observe(`0-${OBSERVED_LIMIT + 1}`);
+
+			const audit = detector.audit({
+				lastDeliveredId: `0-${OBSERVED_LIMIT + 1}`,
+				entriesRead: OBSERVED_LIMIT + 1,
+			});
+
+			expect(audit).toEqual({ kind: "settled", gaps: [] });
+		});
+
+		it("reports a window unknown when it overflows during the pending check, and the window after it", () => {
+			const detector = detectorAt("0-1", 1);
+			detector.observe("0-2");
+			detector.audit({ lastDeliveredId: "0-3", entriesRead: 3 });
+			observeAll(
+				detector,
+				Array.from({ length: OBSERVED_LIMIT }, (_, index) => `0-${index + 4}`),
+			);
+
+			const gaps = detector.settle(["0-3"]);
+			const next = detector.audit({
+				lastDeliveredId: `0-${OBSERVED_LIMIT + 3}`,
+				entriesRead: OBSERVED_LIMIT + 3,
+			});
+
+			expect(gaps).toEqual([
+				{ after: "0-1", through: "0-3", missed: "unknown" },
+			]);
+			expect(next).toEqual({
+				kind: "settled",
+				gaps: [
+					{
+						after: "0-3",
+						through: `0-${OBSERVED_LIMIT + 3}`,
+						missed: "unknown",
+					},
+				],
+			});
+		});
+
 		it("reports the window unknown", () => {
 			const detector = detectorAt("0-1", 0);
 			observeAll(

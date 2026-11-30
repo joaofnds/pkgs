@@ -81,6 +81,11 @@ export class DeliveryGapDetector {
 		if (checking === undefined) return [];
 
 		const through = checking.through.lastDeliveredId;
+		if (start.entriesRead === "unknown") {
+			this.restartAt({ lastDeliveredId: through, entriesRead: "unknown" });
+			return [this.unknown(start, checking.through)];
+		}
+
 		const unobserved = new Set(
 			pending.filter(
 				(id) =>
