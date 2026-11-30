@@ -253,6 +253,54 @@ describe("worker lifetime", () => {
 		await run.stop();
 	});
 
+	it("reports each subscription's state with its cause and the broker's end in its status", async () => {
+		const broker = new ConsumerLifetime();
+		const stalledReader = handle();
+		const refusedReader = handle();
+		const readers = new Map([
+			["running", handle()],
+			["stalled", stalledReader],
+			["refused", refusedReader],
+		]);
+		const refusal = new Error("group deleted");
+		const lost = new Error("no sockets");
+		const run = worker({
+			lifetime: broker,
+			async prepare(sub) {
+				return readers.get(sub.name) ?? handle();
+			},
+		});
+		run.register(subscription("running"));
+		run.register(subscription("stalled"));
+		const refused = run.register(subscription("refused"));
+		await run.start();
+		stalledReader.lifetime.stall();
+		refusedReader.lifetime.fail("refused", refusal);
+		await refused.terminal;
+
+		expect(run.status()).toMatchObject({
+			broker: { status: "running" },
+			subscriptions: [
+				{ name: "running", state: { status: "running" } },
+				{ name: "stalled", state: { status: "stalled" } },
+				{
+					name: "refused",
+					state: { status: "terminal", reason: "refused", cause: refusal },
+				},
+			],
+		});
+
+		broker.fail("exhausted", lost, "connection");
+		await run.ended;
+
+		expect(run.status().broker).toEqual({
+			status: "terminal",
+			scope: "connection",
+			reason: "exhausted",
+			cause: lost,
+		});
+	});
+
 	it("applies a host stop decision to a local end", async () => {
 		const local = handle();
 		const run = worker(
