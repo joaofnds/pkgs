@@ -1230,6 +1230,23 @@ describe(Worker, () => {
 			});
 		});
 
+		it("rejects a start after a stop that came before any start", async () => {
+			const w = worker();
+			w.register(subscription());
+			await w.stop();
+
+			await expect(w.start()).rejects.toThrow(WorkerAlreadyStartedError);
+		});
+
+		it("rejects registration after stop", async () => {
+			const w = worker();
+			await w.stop();
+
+			expect(() => w.register(subscription())).toThrow(
+				WorkerAlreadyStartedError,
+			);
+		});
+
 		it("rejects registration after start", async () => {
 			const w = worker();
 			w.register(subscription({ name: "one" }));
