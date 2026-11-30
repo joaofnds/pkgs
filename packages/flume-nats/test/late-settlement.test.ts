@@ -207,7 +207,9 @@ describe("a handler that finishes after stop()", () => {
 				expect(
 					successor.handlerInvocations.map((msg) => msg.deliveryCount),
 				).toEqual([2]);
+				await waitFor(() => worker.written.length > 0);
 				expect(worker.written).toEqual(["+ACK"]);
+				expect(reported(worker.probe)).toBe(1);
 			} finally {
 				held.resolve();
 				await worker.stop();
