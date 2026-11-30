@@ -259,9 +259,13 @@ the `default` user. Run each command below as `default` with the
    `INFO replication` on the old primary shows `master_link_status:up`. The
    resynchronization replaces the old primary's data with the promoted
    node's, so from then on the copy from step 4 is the only record of
-   anything step 7 did not append. Change each node's startup settings to its
-   new role, with `masterauth` on the new replica, so that a restart keeps the
-   promoted node as the primary.
+   anything step 7 did not append, including the old primary's parking
+   streams and parking state. Change each node's startup settings to its new
+   role, with `masterauth` on the new replica, so that a restart keeps the
+   promoted node as the primary. A node reads those settings only when it
+   starts, so restart each one, while every worker and producer is still
+   stopped. Each node reloads its append-only file and keeps its data, and
+   comes back with only the `default` user.
 9. Create new users for the workers and producers on the promoted node with
    the grants under
    [Redis addresses and permissions](#redis-addresses-and-permissions), and
@@ -403,7 +407,7 @@ The manifest generation scopes live streams, parking streams, member replay stre
 
 Provision the worker with generation-scoped access to registration keys (`GET`), route type (`TYPE`) and stream metadata (`XINFO GROUPS`, `XINFO STREAM`). Delivery uses `XREADGROUP`, `XAUTOCLAIM`, `XCLAIM`, `XPENDING` and `XACK`. Parking requires both `XADD` and `XRANGE` on the member's parking stream. The worker uses `XRANGE` to check its reserved stream ID against the exact parked bytes, including after a lost write reply. Grant publishers `XADD` on their declared destinations, plus the connection grants under [A publish-only credential](#a-publish-only-credential). Saturation sampling uses `XLEN`. A replay operator reads the parking stream with `XRANGE` and appends to the target member's registered replay stream.
 
-The worker uses `WATCH`, `UNWATCH`, `MULTI`, `EXEC`, `TIME` and `ACL WHOAMI`, and its client connects with `HELLO`, `CLIENT SETNAME`, `CLIENT SETINFO` and `PING`. Create its user with these commands, the generation's key pattern, the parking selectors for the members it serves and its `XADD` destinations, as below, and add `+xlen` for a process that samples saturation. The Redis qualification suites create their worker this way. For a broadcast grant, pass the single registered member named by the grant. Create each user on the primary and on every replica, because Redis does not replicate ACL users.
+The worker uses `WATCH`, `UNWATCH`, `MULTI`, `EXEC`, `TIME` and `ACL WHOAMI`, and its client connects with `HELLO`, `CLIENT SETNAME`, `CLIENT SETINFO` and `PING`. Create its user with these commands, the generation's key pattern, the parking selectors for the members it serves and its `XADD` destinations, as below, and add `+xlen` for a process that samples saturation. The Redis qualification suites create their worker this way. For a broadcast grant, pass the single registered member named by the grant. Create each user on the primary and on every replica, because Redis does not replicate ACL users. Create them again on any node that restarts, because the qualified profile has no `aclfile` and a restarted node keeps only the `default` user.
 
 <!-- snippet
 import { TopologyManifest } from "@joaofnds/flume";
