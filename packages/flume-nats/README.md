@@ -538,32 +538,42 @@ events the member never received. Retention's purge stops at every declared
 member's acknowledgement floor and live streams deny deletion, so a gap means an
 administrative purge outside that guard. The report names the `stream` and
 `durable` and a window `(after, through]` of stream sequences. `after` is the
-last sequence the member received. `through` is the next sequence it received,
+last sequence the member received. In the first window after the consumer
+binds, it is the durable's delivered position, which can include sequences
+sent to an earlier process. `through` is the next sequence the member received,
 or the stream's first retained sequence when the member stops. `missed` counts
-the sequences in the window that the stream no longer holds.
+the sequences in the window that the stream no longer holds. Only a broadcast
+member's live deliveries are watched, so replay deliveries and competing
+members report no gaps.
 `LoggingBrokerProbe` logs the report as `flume.broker.delivery_gap` at `error`.
 
 The member reads the stream's first sequence through
 `$JS.API.STREAM.INFO.<live-stream>`, which the runtime permissions above
-already include. A read for a window between two deliveries that fails because
-the connection is down or JetStream is unavailable or out of capacity is
-retried up to five times, one idle-heartbeat interval apart. After that, or
-after any other failure, `missed` is `"unknown"`. Windows that open while a read
-is pending share the next read. The read at stop runs once and reports nothing
-when it fails.
+already include. Windows are checked one at a time, and windows that open while
+a check is pending share the next read. A read that fails because the
+connection is down or JetStream is unavailable or out of capacity is tried up
+to five times, with a wait of 80 to 100% of the idle-heartbeat interval before
+each retry. After the fifth failure, or after any other failure, `missed` is
+`"unknown"`. A window also reports `"unknown"` when a wait ended between its
+opening and its read, because an event lost in transit can be redelivered,
+acknowledged and purged during the wait, and a count would include it. A stop
+or a terminal end that interrupts a pending read reports that window as
+`"unknown"`. The read at stop runs once and reports nothing when it fails.
 
 These losses are not reported:
 
 - events purged while the member's process is down, because the purge moves the
   durable's delivered position past them;
 - an event delivered to the member and purged before its settlement;
-- events purged after the member's last delivery when the process crashes or
-  the stream read at stop fails. `broker.close()` clears its connection before
-  it stops its consumers, so stop the Flume host before closing the broker, as
+- an event the server sent that the member never processed, because it was lost
+  in transit or arrived while the consumer stopped, when it is purged after the
+  read for its window and before its redelivery;
+- events purged after the member's last delivery when the process crashes, when
+  the consumer ends without a stop because its reconnect budget ran out or it
+  failed terminally, or when the stream read at stop fails. `broker.close()`
+  closes its connection while its consumers stop, so their stream reads at stop
+  fail. Stop the Flume host before closing the broker, as
   [Run a worker](#run-a-worker) does.
-
-A count read after a retry can include an event that was redelivered and
-acknowledged during the wait and then purged.
 
 ## What a resolved call means
 
@@ -589,9 +599,10 @@ Losing the reply to an accepted NAK raises `SettlementUnconfirmedError` while
 the durable keeps its accepted schedule. Repeated calls share their first result.
 The first choice of ACK or NAK prevents a conflicting settlement on that delivery.
 A closed binding, replaced socket or expired lease rejects a new settlement.
-A delivery that fails while its consumer stops is not reported through
-`deliveryFailed`, whether `stop()` on the consumer's handle or
-`broker.close()` started the stop. Its record stays pending and returns after
+A delivery that fails while its binding stops is not reported through
+`deliveryFailed`, whether `stop()` on the consumer's handle, `broker.close()`,
+a managed replacement or a terminal end of the consumer started the stop. Its
+record stays pending and returns after
 `ackWait`. A Flume host still logs the refused acknowledgement as
 `flume.ack_failed` at `warn`.
 
@@ -707,8 +718,10 @@ heartbeat is half the resolved expiry. The lease must leave over one second for
 the capped pull so the SDK can submit its minimum one-second request.
 Smaller intervals shorten detection time and increase heartbeat and pull traffic.
 Two missed native heartbeats end the finite pull and mark the subscription
-stalled. A leader election can also interrupt a pull while the socket stays
-connected. The broker probe reports `topology_unavailable` when the reader has
+stalled. Events the server sent to that pull during the stall stay pending and
+return after `ackWait` (30 seconds by default), while events published after
+the next pull opens arrive at once. A leader election can also interrupt a pull
+while the socket stays connected. The broker probe reports `topology_unavailable` when the reader has
 to wait for JetStream to verify its registered topology. Before issuing a new
 live or replay pull, the reader verifies the stream and durable on the
 authenticated socket. It retries temporary cluster unavailability, inspection
