@@ -70,7 +70,7 @@ export async function openOracle(
 				url,
 				RESP: 2,
 				socket: { connectTimeout: 2000, reconnectStrategy: false },
-			});
+			}).on("error", () => {});
 		const admin = client(redisAdminUrl);
 		let replica: ReturnType<typeof client> | undefined;
 		await admin.connect();

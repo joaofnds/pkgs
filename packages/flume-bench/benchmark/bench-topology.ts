@@ -179,7 +179,7 @@ export async function provisionRedis(
 			RESP: 2,
 			disableOfflineQueue: true,
 			socket: { reconnectStrategy: false, connectTimeout: 2000 },
-		});
+		}).on("error", () => {});
 	const client = admin();
 	const cleanup = new AsyncDisposableStack();
 	const dir = await mkdtemp(join(tmpdir(), "flume-redis-bench-"));
