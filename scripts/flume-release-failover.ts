@@ -385,12 +385,18 @@ function verifyScopeEvidence(
 		assert.ok(evidence);
 		assert.deepEqual(Object.keys(evidence).sort(), scopes);
 	}
+	const availableMs = row.recoveryClock?.dependencyAvailableMs;
+	assert.ok(typeof availableMs === "number");
 	for (const scope of scopes) {
 		assert.equal(row.effectsByScope?.[scope], confirmed);
 		assert.equal(row.nativeSettledByScope?.[scope], confirmed);
 		const ms = row.firstConfirmedByScopeMs?.[scope];
 		assert.ok(
 			typeof ms === "number" && Number.isFinite(ms) && ms >= 0 && ms <= 300000,
+		);
+		assert.ok(
+			ms - availableMs <= 60000,
+			`${scope} settled its first effect more than 60 s after the broker was available`,
 		);
 		const sentinel = row.sentinelsByScope?.[scope];
 		assert.equal(row.durableReceiptDigests?.[scope], receiptDigest);

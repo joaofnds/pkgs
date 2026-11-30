@@ -533,8 +533,8 @@ restarts the workers. Redis replicates asynchronously, so a promoted replica
 can lack confirmed publishes, and recovering them needs the old primary's
 append-only file. The JetStream suite kills the stream leader under load and
 the remaining servers elect a new one. In both, each subscription must settle
-its first effect after the failure within five minutes of the kill. Other
-suites hold a handler across six worker replacements, cut a generation over on
+its first effect after the failure within five minutes of the kill, and within
+60 seconds of the recovered broker becoming available. Other suites hold a handler across six worker replacements, cut a generation over on
 each broker, refuse a missing registered topology, replay parked records, and
 kill a controller during Redis memory-pressure recovery. The quickstart also
 checks, through a separate client, that a publish whose reply was lost was

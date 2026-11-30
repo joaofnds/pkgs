@@ -1269,6 +1269,52 @@ test("packed faults require native replay custody, delivery control receipts, sh
 		assert.throws(() =>
 			failoverGate([{ ...recoveries[0], ...invalid }, ...recoveries.slice(1)]),
 		);
+	const progressAfterAvailability = (index, ms) => {
+		const row = recoveries[index];
+		const shift =
+			ms -
+			(row.firstConfirmedByScopeMs.complete -
+				row.recoveryClock.dependencyAvailableMs);
+		const later = (byScope, move) =>
+			Object.fromEntries(
+				Object.entries(byScope).map(([scope, value]) => [scope, move(value)]),
+			);
+		return recoveries.map((each, i) =>
+			i !== index
+				? each
+				: {
+						...each,
+						durationMs: each.durationMs + shift,
+						recoveryClock: {
+							...each.recoveryClock,
+							fullyDrainedMs: each.recoveryClock.fullyDrainedMs + shift,
+						},
+						firstConfirmedByScopeMs: later(
+							each.firstConfirmedByScopeMs,
+							(value) => value + shift,
+						),
+						sentinelsByScope: later(each.sentinelsByScope, (sentinel) => ({
+							...sentinel,
+							hostCommittedMs: sentinel.hostCommittedMs + shift,
+							nativeObservedMs: sentinel.nativeObservedMs + shift,
+							elapsedMs: sentinel.elapsedMs + shift,
+						})),
+						cut: {
+							...each.cut,
+							...(each.cut.settledCohortMs !== undefined && {
+								settledCohortMs: each.cut.settledCohortMs + shift,
+							}),
+						},
+					},
+		);
+	};
+	for (const index of [0, 4]) {
+		failoverGate(progressAfterAvailability(index, 60000));
+		assert.throws(
+			() => failoverGate(progressAfterAvailability(index, 60001)),
+			/60 s after the broker was available/,
+		);
+	}
 	assert.throws(() => gate(...recoveries, redisControl, redis, nats));
 	for (const mutate of [
 		(row) => {
