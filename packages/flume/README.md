@@ -538,7 +538,12 @@ Pluggable seams, all injected into `Flume`:
   failure and parking. Optional `consumerEnded` reports the affected subscription and its reason. Optional `policyFailed` reports a problem applying the host policy. Delivery callbacks receive frozen subscription and message
   metadata, including the broker ID and delivery count. Failure callbacks receive
   the error name and message. Flume calls the probe after the broker operation
-  and contains both thrown errors and rejected callbacks. `LoggingProbe` writes a
+  and contains both thrown errors and rejected callbacks. `processed` and
+  `deadLettered` fire only after the broker confirms the acknowledgement. On
+  Redis, `XACK` has removed the entry from the group's pending list. On
+  JetStream, the server has replied to the acknowledgement. An acknowledgement
+  the broker does not confirm reports `ackFailed`, and the broker may deliver
+  the event again. `LoggingProbe` writes a
   structured JSON line per event. Supply a `ProbeLogger` to send those records
   to your logging system. Its `info`, `warn` and `error` methods each receive
   the event name, such as `flume.processed`, and a record of fields. `FakeProbe` records callbacks in tests.
