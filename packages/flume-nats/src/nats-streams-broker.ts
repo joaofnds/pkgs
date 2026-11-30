@@ -1,4 +1,5 @@
 import { Socket } from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
 import {
 	activateConsumer,
 	Broker,
@@ -29,6 +30,10 @@ import { BrokerNotConnectedError } from "./broker-not-connected-error";
 import { BrokerProbe } from "./broker-probe";
 import { ConsumerDrain } from "./consumer-drain";
 import { ConsumerEndedError } from "./consumer-ended-error";
+import {
+	DELIVERY_GAP_READ_ATTEMPTS,
+	DeliveryGapWatcher,
+} from "./delivery-gap-watcher";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import {
 	addressFor,
@@ -510,30 +515,68 @@ export class NatsStreamsBroker implements Broker {
 			this.options.generation,
 			member.instanceId,
 		);
+		let gaps: DeliveryGapWatcher | undefined;
+		const watch =
+			member.delivery === DeliveryMode.Broadcast
+				? (delivered: number) =>
+						(gaps ??= new DeliveryGapWatcher({
+							stream: address.stream.name,
+							durable: address.durable,
+							delivered,
+							attempts: DELIVERY_GAP_READ_ATTEMPTS,
+							floor: (signal) => this.streamFloor(member, signal),
+							pause: (signal) =>
+								delay(this.options.idleHeartbeat, undefined, { signal }),
+							report: (gap) => this.probe.deliveryGap(gap),
+						}))
+				: undefined;
 		const connection = this.connected();
 		const handle = await this.bindExisting(
 			connection,
 			address,
 			member,
 			claim,
+			watch,
 			retryDelay,
 			deliver,
 			signal,
 			false,
 		);
 
-		return this.replacement.register(handle, (candidate, attempt) =>
-			this.bindExisting(
-				candidate,
-				address,
-				member,
-				claim,
-				retryDelay,
-				deliver,
-				attempt,
-				true,
-			),
+		return this.replacement.register(
+			handle,
+			(candidate, attempt) =>
+				this.bindExisting(
+					candidate,
+					address,
+					member,
+					claim,
+					watch,
+					retryDelay,
+					deliver,
+					attempt,
+					true,
+				),
+			gaps,
 		);
+	}
+
+	private async streamFloor(
+		member: ManifestSubscription,
+		signal: AbortSignal,
+	): Promise<number> {
+		const connection = this.connected();
+		return connection.reinspect(signal, async () => {
+			const inspector = connection.inspector(() => {
+				signal.throwIfAborted();
+				connection.requests.connectedSocket();
+			});
+			const { state } = await this.topology.inspectStream(
+				inspector,
+				member.topic,
+			);
+			return state.first_seq;
+		});
 	}
 
 	private async bindExisting(
@@ -541,6 +584,7 @@ export class NatsStreamsBroker implements Broker {
 		address: ConsumerAddress,
 		member: ManifestSubscription,
 		claim: NatsBroadcastClaim | undefined,
+		watch: ((delivered: number) => DeliveryGapWatcher) | undefined,
 		retryDelay: (attempt: number) => number,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal | undefined,
@@ -597,6 +641,7 @@ export class NatsStreamsBroker implements Broker {
 				return { live: descriptor, replay };
 			};
 			const descriptor = await inspect(checked, signal);
+			const gaps = watch?.(descriptor.live.delivered.stream_seq);
 			let verification:
 				| { socket: Socket; cancel: AbortController; result: Promise<void> }
 				| undefined;
@@ -715,6 +760,7 @@ export class NatsStreamsBroker implements Broker {
 									reason,
 									occurrences: 1,
 								}),
+							observe: gaps && ((sequence) => void gaps.observe(sequence)),
 						});
 					},
 					recheck,

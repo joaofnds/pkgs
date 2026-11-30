@@ -67,6 +67,7 @@ interface ConsumerDrainOptions {
 	readonly reportStall: (
 		reason: "execution_slots" | "max_ack_pending" | "topology_unavailable",
 	) => void;
+	readonly observe?: (sequence: number) => void;
 }
 
 const pullFailure = { stage: "pull", dispatchEntered: false } as const;
@@ -289,6 +290,7 @@ export class ConsumerDrain implements NatsMessageSource {
 			try {
 				for await (const msg of source) {
 					if (closed()) continue;
+					if (!route.replay) this.observeDelivery(msg);
 					this.deliverySequence++;
 					this.pendingLimit = false;
 					let dispatchEntered = false;
@@ -323,6 +325,15 @@ export class ConsumerDrain implements NatsMessageSource {
 				this.inspectPending(epoch, before, route.replay);
 		} finally {
 			retire();
+		}
+	}
+
+	private observeDelivery(msg: JsMsg): void {
+		if (!this.config.observe) return;
+		try {
+			this.config.observe(msg.seq);
+		} catch {
+			// An unreadable native delivery record must not end the pull loop.
 		}
 	}
 

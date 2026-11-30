@@ -9,6 +9,7 @@ import {
 } from "@joaofnds/flume";
 import { ConnectionError } from "@nats-io/nats-core";
 import { BrokerProbe } from "./broker-probe";
+import { DeliveryGapWatcher } from "./delivery-gap-watcher";
 import { joinCleanup } from "./join-cleanup";
 import { NatsConsumer } from "./nats-consumer";
 import { closeConnection, startDial } from "./nats-dial";
@@ -52,8 +53,12 @@ export class NatsReplacement {
 		);
 	}
 
-	register(initial: NatsConsumer, bind: Rebind): RebindingConsumer {
-		const handle = new RebindingConsumer(initial);
+	register(
+		initial: NatsConsumer,
+		bind: Rebind,
+		gaps?: DeliveryGapWatcher,
+	): RebindingConsumer {
+		const handle = new RebindingConsumer(initial, gaps);
 		this.subscribers.set(handle, bind);
 		handle.lifetime.observeTerminal(() => this.subscribers.delete(handle));
 		return handle;

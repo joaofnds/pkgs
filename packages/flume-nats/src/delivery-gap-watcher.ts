@@ -1,6 +1,8 @@
 import { NatsDeliveryGap } from "./broker-probe";
 import { retryableInspection } from "./nats-failure-reason";
 
+export const DELIVERY_GAP_READ_ATTEMPTS = 5;
+
 export interface DeliveryGapWatcherOptions {
 	readonly stream: string;
 	readonly durable: string;

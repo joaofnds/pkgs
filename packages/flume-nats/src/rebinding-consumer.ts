@@ -6,6 +6,7 @@ import {
 	PreparedConsumer,
 } from "@joaofnds/flume";
 import { ConsumerEndedError } from "./consumer-ended-error";
+import { DeliveryGapWatcher } from "./delivery-gap-watcher";
 import { joinCleanup } from "./join-cleanup";
 import { NatsConsumer } from "./nats-consumer";
 
@@ -22,7 +23,10 @@ export class RebindingConsumer implements PreparedConsumer {
 	private readonly revocation = new AbortController();
 	readonly revoked: AbortSignal = this.revocation.signal;
 
-	constructor(initial: NatsConsumer) {
+	constructor(
+		initial: NatsConsumer,
+		private readonly gaps?: DeliveryGapWatcher,
+	) {
 		const handle = this;
 		this.lifetime = Object.freeze({
 			get state() {
@@ -47,6 +51,7 @@ export class RebindingConsumer implements PreparedConsumer {
 	): void {
 		const live = [...handles].filter((handle) => handle.live);
 		for (const handle of live) {
+			handle.gaps?.end();
 			handle.stopped = true;
 			handle.available.resolve();
 			handle.revocation.abort();
@@ -97,17 +102,18 @@ export class RebindingConsumer implements PreparedConsumer {
 		this.revocation.abort();
 		this.owner.drain();
 		const current = this.detach();
-		this.closing = joinCleanup([this.suspended, current?.stop()]).finally(
-			() => {
+		this.closing = joinCleanup([this.suspended, current?.stop()])
+			.finally(() => this.gaps?.stop())
+			.finally(() => {
 				this.owner.stop();
-			},
-		);
+			});
 		return this.closing;
 	}
 
 	finish(outcome: ConsumerOutcome): void {
 		if (this.stopped) return;
 
+		this.gaps?.end();
 		this.stopped = true;
 		this.available.resolve();
 		this.revocation.abort();
