@@ -36,13 +36,14 @@
     "test": "bun ../../scripts/with-services.ts --isolated redis bun test --parallel=4 --timeout=20000"
   },
   "dependencies": {
-    "@joaofnds/flume": "workspace:^",
-    "@joaofnds/throughput": "workspace:^"
+    "@joaofnds/throughput": "workspace:*"
   },
   "peerDependencies": {
+    "@joaofnds/flume": "workspace:*",
     "redis": "6.3.1"
   },
   "devDependencies": {
+    "@joaofnds/flume": "workspace:*",
     "@joaofnds/flume-tck": "workspace:^",
     "@joaofnds/flume-test-support": "workspace:^",
     "@types/node": "^26.6.6",

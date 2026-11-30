@@ -615,10 +615,16 @@ suites, and steady, burst and backlog workloads for jobs and service events on
 both adapters. Other Node versions satisfy the packages' `engines` range but
 are not qualified, and neither is running the packages under Bun.
 
-The adapters depend on `@joaofnds/flume` and `@joaofnds/throughput` through
-caret ranges, so an install can resolve a later core or throughput release
-than the one qualified with the adapter. The release does not publish which
-combination of versions was qualified together.
+Each adapter names the exact `@joaofnds/flume` version it was qualified with as
+a peer dependency, and `@joaofnds/flume-redis` names the exact
+`@joaofnds/throughput` version as a dependency. A core release also releases
+both adapters, and a throughput release also releases `@joaofnds/flume-redis`,
+so the latest versions install together as one qualified set. The core is a
+peer so that your application and the adapter share one copy of it, since with
+two copies the core does not recognize the errors the adapter throws. Upgrade
+the core and the adapters together. Bun 1.4.5 installs a core version other
+than the adapter's peer version without a warning, and the adapter then runs
+against a core it was not qualified with.
 
 The qualified brokers are Redis 8.10.3 through `redis@6.3.1` and NATS Server
 2.15.3 through the 3.4.0 `@nats-io` clients. The adapters declare these exact

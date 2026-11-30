@@ -61,10 +61,10 @@
       "name": "@joaofnds/flume-nats",
       "version": "0.3.0",
       "dependencies": {
-        "@joaofnds/flume": "workspace:^",
         "@nats-io/nats-core": "3.4.0",
       },
       "devDependencies": {
+        "@joaofnds/flume": "workspace:*",
         "@joaofnds/flume-tck": "workspace:^",
         "@joaofnds/flume-test-support": "workspace:^",
         "@nats-io/jetstream": "3.4.0",
@@ -73,6 +73,7 @@
         "typescript": "^7.0.2",
       },
       "peerDependencies": {
+        "@joaofnds/flume": "workspace:*",
         "@nats-io/jetstream": "3.4.0",
         "@nats-io/transport-node": "3.4.0",
       },
@@ -81,10 +82,10 @@
       "name": "@joaofnds/flume-redis",
       "version": "0.2.0",
       "dependencies": {
-        "@joaofnds/flume": "workspace:^",
-        "@joaofnds/throughput": "workspace:^",
+        "@joaofnds/throughput": "workspace:*",
       },
       "devDependencies": {
+        "@joaofnds/flume": "workspace:*",
         "@joaofnds/flume-tck": "workspace:^",
         "@joaofnds/flume-test-support": "workspace:^",
         "@types/node": "^26.6.6",
@@ -92,6 +93,7 @@
         "typescript": "^7.0.2",
       },
       "peerDependencies": {
+        "@joaofnds/flume": "workspace:*",
         "redis": "6.3.1",
       },
     },

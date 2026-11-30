@@ -186,6 +186,54 @@ test("qualifying an unrelated release skips brokers and an unpublished Flume or 
 	}
 });
 
+test("packed adapters pin the core and throughput versions packed with them, sharing the host's core", () => {
+	const root = join(__dirname, "..");
+	const directory = mkdtempSync(join(tmpdir(), "flume-pins-"));
+	const version = (name) =>
+		require(join(root, "packages", name, "package.json")).version;
+	const internal = (dependencies = {}) =>
+		Object.fromEntries(
+			Object.entries(dependencies).filter(([name]) =>
+				name.startsWith("@joaofnds/"),
+			),
+		);
+	try {
+		const pins = Object.fromEntries(
+			["flume-redis", "flume-nats"].map((name) => {
+				const file = join(directory, `${name}.tgz`);
+				execFileSync(
+					"bun",
+					["pm", "pack", "--ignore-scripts", "--filename", file],
+					{ cwd: join(root, "packages", name), stdio: "pipe" },
+				);
+				const manifest = JSON.parse(
+					execFileSync("tar", ["-xOzf", file, "package/package.json"], {
+						encoding: "utf8",
+					}),
+				);
+				return [
+					name,
+					{
+						dependencies: internal(manifest.dependencies),
+						peerDependencies: internal(manifest.peerDependencies),
+					},
+				];
+			}),
+		);
+
+		const core = { "@joaofnds/flume": version("flume") };
+		assert.deepEqual(pins, {
+			"flume-redis": {
+				dependencies: { "@joaofnds/throughput": version("throughput") },
+				peerDependencies: core,
+			},
+			"flume-nats": { dependencies: {}, peerDependencies: core },
+		});
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
 test("an unpublished throughput version is not published without the full matrix", () => {
 	const root = join(__dirname, "..");
 	const directory = mkdtempSync(join(tmpdir(), "flume-throughput-gate-"));

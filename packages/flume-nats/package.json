@@ -56,14 +56,15 @@
     }
   },
   "dependencies": {
-    "@joaofnds/flume": "workspace:^",
     "@nats-io/nats-core": "3.4.0"
   },
   "peerDependencies": {
+    "@joaofnds/flume": "workspace:*",
     "@nats-io/jetstream": "3.4.0",
     "@nats-io/transport-node": "3.4.0"
   },
   "devDependencies": {
+    "@joaofnds/flume": "workspace:*",
     "@joaofnds/flume-tck": "workspace:^",
     "@joaofnds/flume-test-support": "workspace:^",
     "@nats-io/jetstream": "3.4.0",
