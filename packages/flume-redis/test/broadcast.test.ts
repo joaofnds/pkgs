@@ -16,6 +16,8 @@ import {
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { LoggingBrokerProbe } from "../src";
+import { compareStreamIds } from "../src/stream-id";
+import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { RecordingProbeLogger } from "../src/test-support/recording-probe-logger";
 import { BrokerHarness, fixtureManifest } from "./support/harness";
 
@@ -188,6 +190,69 @@ describe("broadcast liveness", () => {
 		);
 		expect(brokerLog.linesAt("error")).toEqual([]);
 		expect(hostLog.linesAt("error")).toEqual([]);
+	});
+
+	it("reports the entries trimmed while a broadcast member held its only slot", async () => {
+		const instanceId = uniqueTopic();
+		const probe = new RecordingBrokerProbe();
+		await using harness = await BrokerHarness.start(
+			{
+				healthCheckInterval: 25,
+				members: [
+					{
+						name: "cache",
+						delivery: "broadcast",
+						instanceId,
+						maxAttempts: 3,
+						execution: { slots: 1 },
+					},
+				],
+			},
+			probe,
+		);
+		const app = host(harness);
+		const handled: unknown[] = [];
+		const holding = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		app.on(harness.manifest.topics[0].subscriptions[0], {
+			async handle(event) {
+				handled.push(event.payload);
+				if (event.payload !== "seen") return;
+				holding.resolve();
+				await release.promise;
+			},
+		});
+		try {
+			await app.start();
+			await app.emit("orders", "seen");
+			await holding.promise;
+			for (const payload of ["trimmed-1", "trimmed-2", "trimmed-3"])
+				await app.emit("orders", payload);
+			const trimmed = (await harness.entries("orders")).slice(1);
+			await harness.maint.xTrim(harness.stream("orders"), "MAXLEN", 0);
+			await app.emit("orders", "after");
+
+			release.resolve();
+			await waitFor(() => probe.deliveryGaps.length > 0, {
+				message: "the member should report the trimmed entries",
+			});
+
+			const [gap] = probe.deliveryGaps;
+			expect(handled).toEqual(["seen", "after"]);
+			expect(probe.deliveryGaps).toEqual([
+				{
+					stream: harness.stream("orders"),
+					group: (await harness.groupNames("orders"))[0],
+					after: gap.after,
+					through: gap.through,
+					missed: 3,
+				},
+			]);
+			expect(compareStreamIds(gap.after, trimmed[0].id)).toBeLessThan(0);
+			expect(compareStreamIds(gap.through, trimmed[2].id)).toBeGreaterThan(0);
+		} finally {
+			await app.stop();
+		}
 	});
 
 	it("logs nothing at error level when its broker closes under a running broadcast host", async () => {

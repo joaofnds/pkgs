@@ -35,6 +35,7 @@ import { createReadClient, watchTermination, whileOpening } from "./clients";
 import { ConsumerLoop } from "./consumer-loop";
 import { ConsumerHandle, ConsumerRegistry } from "./consumer-registry";
 import { ConsumerSaturation } from "./consumer-saturation";
+import { DeliveryGapDetector } from "./delivery-gap-detector";
 import { asBrokerError, commandFailure } from "./errors";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { MaintenanceSweep } from "./maintenance-sweep";
@@ -50,6 +51,7 @@ import { RedisCommandLane } from "./redis-command-lane";
 import { RedisCommandRefused } from "./redis-command-refused";
 import { RedisConnection } from "./redis-connection";
 import { withRedisDeadline } from "./redis-deadline";
+import { readGroupPosition } from "./redis-group-position";
 import { RedisHandles } from "./redis-handles";
 import { RedisParkingDisposition } from "./redis-parking-disposition";
 import { parkingRecordKey, parkingStripeKey } from "./redis-parking-keys";
@@ -64,6 +66,7 @@ import { RedisParkingTransport } from "./redis-parking-transport";
 import { publishRedisFrame } from "./redis-publish";
 import { RedisReaderRecovery } from "./redis-reader-recovery";
 import {
+	missing,
 	RedisRegistration,
 	RedisTopologyClient,
 	streamId,
@@ -481,6 +484,11 @@ export class RedisStreamsBroker implements Broker {
 					? undefined
 					: await this.broadcast.claim(claimant, member);
 			signal.throwIfAborted();
+			const gaps =
+				member.instanceId === undefined
+					? undefined
+					: await this.deliveryGaps(claimant, stream, group);
+			signal.throwIfAborted();
 			const verify = async (reader: RedisTopologyClient) => {
 				await this.registration.verifyMember(reader, member);
 				await claimed?.(reader);
@@ -524,6 +532,7 @@ export class RedisStreamsBroker implements Broker {
 				stream,
 				group,
 				instanceId: member.instanceId,
+				gaps,
 				handler: deliver,
 				authority: {
 					sink: this.addresses.stream(member.parking),
@@ -765,6 +774,16 @@ export class RedisStreamsBroker implements Broker {
 		};
 	}
 
+	private async deliveryGaps(
+		client: RedisTopologyClient,
+		stream: string,
+		group: string,
+	): Promise<DeliveryGapDetector> {
+		const start = await readGroupPosition(client, stream, group);
+		if (start === undefined) throw missing("broadcast group");
+		return new DeliveryGapDetector(start);
+	}
+
 	private async checkHeldGroups(): Promise<void> {
 		const control = this.connection?.control;
 		if (control === undefined) return;
@@ -774,6 +793,7 @@ export class RedisStreamsBroker implements Broker {
 		for (const consumer of consumers) {
 			try {
 				await consumer.checkHeldGroup();
+				await consumer.auditDelivery();
 			} catch (error) {
 				failures.push(error);
 			}

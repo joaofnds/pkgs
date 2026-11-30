@@ -19,6 +19,7 @@ import { claimParkingSource } from "./claim-parking-source";
 import { ReadClient, watchTermination } from "./clients";
 import { ConsumerHandle, ConsumerRegistry } from "./consumer-registry";
 import { RedisDeliveredMessage } from "./delivered-message";
+import { DeliveryGapDetector } from "./delivery-gap-detector";
 import {
 	commandFailure,
 	connectionFailure,
@@ -30,6 +31,7 @@ import { ReadDeadlineError } from "./read-deadline-error";
 import { RedisCommandRefused } from "./redis-command-refused";
 import { RedisConnection } from "./redis-connection";
 import { redisDeliveryFields } from "./redis-delivery-fields";
+import { readGroupPosition } from "./redis-group-position";
 import { RedisHandle } from "./redis-handle";
 import type { RedisParkingDisposition } from "./redis-parking-disposition";
 import {
@@ -64,12 +66,15 @@ type StreamEntry = [Buffer, Buffer[]];
 
 const READ_BACKOFF_STEP = 50;
 const READ_BACKOFF_JITTER = 200;
+const PENDING_AUDIT_PAGE = 100;
 
 export class ConsumerLoop implements ConsumerHandle {
 	private readonly topic: Topic;
 	readonly stream: string;
 	readonly group: string;
 	private readonly instanceId?: string;
+	private readonly gaps?: DeliveryGapDetector;
+	private audits: Promise<void> = Promise.resolve();
 	private readonly disposition: (
 		source: ParkingSource,
 		execution: NonNullable<DeliveredMessage["execution"]>,
@@ -121,6 +126,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		replayStream: string;
 		group: string;
 		instanceId?: string;
+		gaps?: DeliveryGapDetector;
 		disposition: ConsumerLoop["disposition"];
 		authority: ConsumerLoop["authority"];
 		inspectParkingCapacity: () => Promise<boolean>;
@@ -145,6 +151,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		this.routes = new RedisReadRoutes(props.stream, props.replayStream);
 		this.group = props.group;
 		this.instanceId = props.instanceId;
+		this.gaps = props.gaps;
 		this.disposition = props.disposition;
 		this.authority = props.authority;
 		this.inspectParkingCapacity = props.inspectParkingCapacity;
@@ -241,15 +248,74 @@ export class ConsumerLoop implements ConsumerHandle {
 				),
 			);
 		} catch (error) {
-			if (this.shutdown.signal.aborted) return;
+			this.checkFailed(error);
+		}
+	}
 
-			const reason = commandFailure(error);
-			if (reason) {
-				this.fail(reason, error);
-				return;
-			}
+	async auditDelivery(): Promise<void> {
+		if (
+			this.shutdown.signal.aborted ||
+			!this.connection.control.registration.current()
+		)
+			return;
 
-			this.probe.healthCheckFailed(error);
+		try {
+			await this.auditGaps();
+		} catch (error) {
+			this.checkFailed(error);
+		}
+	}
+
+	private checkFailed(error: unknown): void {
+		if (this.shutdown.signal.aborted) return;
+
+		const reason = commandFailure(error);
+		if (reason) this.fail(reason, error);
+		else this.probe.healthCheckFailed(error);
+	}
+
+	private auditGaps(): Promise<void> {
+		const audit = this.audits.then(() => this.audit());
+		this.audits = audit.catch(() => {});
+		return audit;
+	}
+
+	private async audit(): Promise<void> {
+		const gaps = this.gaps;
+		if (gaps === undefined) return;
+
+		const position = await this.connection.control.run((writer) =>
+			readGroupPosition(writer, this.stream, this.group),
+		);
+		if (position === undefined) return;
+
+		const audit = gaps.audit(position);
+		const found =
+			audit.kind === "settled"
+				? audit.gaps
+				: gaps.settle(await this.pendingIds(audit.after, audit.through));
+		for (const gap of found)
+			this.probe.deliveryGap?.({
+				stream: this.stream,
+				group: this.group,
+				...gap,
+			});
+	}
+
+	private async pendingIds(after: string, through: string): Promise<string[]> {
+		const ids: string[] = [];
+		for (;;) {
+			const rows = await this.connection.control.run((writer) =>
+				writer.xPendingRange(
+					this.stream,
+					this.group,
+					`(${ids.at(-1) ?? after}`,
+					through,
+					PENDING_AUDIT_PAGE,
+				),
+			);
+			ids.push(...rows.map((row) => String(row.id)));
+			if (rows.length < PENDING_AUDIT_PAGE) return ids;
 		}
 	}
 
@@ -733,10 +799,15 @@ export class ConsumerLoop implements ConsumerHandle {
 		this.routes.read(route, reply?.[0]?.[1]?.length ?? 0);
 		for (const [, entries] of reply ?? [])
 			for (const entry of entries) {
+				this.observe(route, entry[0]);
 				this.brokerThroughput.hit();
 				this.throughput.hit();
 				this.dispatch(route, batch, entry, 1, check, session);
 			}
+	}
+
+	private observe(route: RedisReadRoute, id: Buffer | string): void {
+		if (route.kind === "live") this.gaps?.observe(idOf(id));
 	}
 
 	private async readOwnPending(
@@ -777,6 +848,7 @@ export class ConsumerLoop implements ConsumerHandle {
 					);
 					if (claimed === undefined) return { entries, last };
 					last = id;
+					this.observe(route, id);
 					if (claimed[0]) entries.push(claimed[0]);
 					else if (!(await client.xRange(route.stream, id, id))?.length)
 						this.report(route, id, "trimmed-pending");
@@ -860,8 +932,11 @@ export class ConsumerLoop implements ConsumerHandle {
 		const [next, pending, deleted] = reply;
 		const nextCursor = idOf(next);
 		route.reclaimCursor = nextCursor === "0-0" ? "0" : nextCursor;
-		for (const deletedId of deleted ?? [])
+		for (const [id] of pending) this.observe(route, id);
+		for (const deletedId of deleted ?? []) {
+			this.observe(route, deletedId);
 			this.report(route, idOf(deletedId), "trimmed-pending");
+		}
 		const delivered = await this.dispatchPending(
 			route,
 			batch,
@@ -909,7 +984,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		this.shutdown.abort(new BrokerClosedError());
 		const operations = [
 			this.handle.stop(),
-			this.sockets.close(),
+			this.sockets.close().then(() => this.finalAudit()),
 			Promise.resolve().then(() => this.throughput.stop()),
 			this.opening?.catch(() => {}),
 		];
@@ -926,6 +1001,14 @@ export class ConsumerLoop implements ConsumerHandle {
 			}
 		} finally {
 			this.lifetime.stop();
+		}
+	}
+
+	private async finalAudit(): Promise<void> {
+		try {
+			await this.auditGaps();
+		} catch (error) {
+			this.probe.healthCheckFailed(error);
 		}
 	}
 

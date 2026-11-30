@@ -16,6 +16,7 @@ import {
 	RedisRegistration,
 	RedisTopologyReceipt,
 	sameReceipt,
+	streamCounter,
 	streamId,
 } from "./redis-registration";
 import { compareStreamIds } from "./stream-id";
@@ -23,12 +24,6 @@ import { compareStreamIds } from "./stream-id";
 export type { RedisAdminClient } from "./redis-admin-session";
 
 const SEED_SCAN_LIMIT = 256;
-
-function count(value: unknown): number {
-	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
-		throw drift("stream counter");
-	return value;
-}
 
 function predecessor(id: string): string {
 	const [ms, seq] = id.split("-").map(BigInt);
@@ -406,7 +401,7 @@ export class RedisTopologyAdmin {
 			],
 		]);
 		const info = fields(reply);
-		const added = count(info.get("entries-added"));
+		const added = streamCounter(info.get("entries-added"));
 		if (
 			compareStreamIds(
 				streamId(String(info.get("last-generated-id"))),
@@ -429,7 +424,7 @@ export class RedisTopologyAdmin {
 
 		const firstId = streamId(String(first[0]));
 		if (predecessor(firstId) === frontier)
-			return added - count(info.get("length"));
+			return added - streamCounter(info.get("length"));
 		if (
 			compareStreamIds(firstId, frontier) <= 0 &&
 			above.length <= SEED_SCAN_LIMIT

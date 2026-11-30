@@ -49,6 +49,12 @@ export function streamId(id: unknown): string {
 	return id;
 }
 
+export function streamCounter(value: unknown): number {
+	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+		throw drift("stream counter");
+	return value;
+}
+
 export interface RedisTopologyReceipt {
 	readonly authority: string;
 	readonly generation: string;
