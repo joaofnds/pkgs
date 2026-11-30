@@ -22,6 +22,7 @@ import {
 } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 import { createClient } from "redis";
+import { qualifyJetStreamPressure } from "./jetstream-pressure";
 import { eventually, LocalBrokerLab } from "./local-broker-lab";
 import { qualifyRedisRetentionIncidents } from "./redis-retention-incident";
 
@@ -369,6 +370,10 @@ async function run() {
 	);
 	console.log("Redis enrollment", JSON.stringify(await redis(lab, root)));
 	console.log("JetStream enrollment", JSON.stringify(await nats(lab, root)));
+	console.log(
+		"JetStream pressure",
+		JSON.stringify(await qualifyJetStreamPressure(lab, root)),
+	);
 }
 void run().catch((error) => {
 	console.error(error);
