@@ -366,7 +366,7 @@ new RedisStreamsBroker({
     minIdleTime: 30000,             // native lease, 15000 through 120000 ms
     staggerMs: 250,                 // random extra delay, 0 through min(250, interval) ms
   },
-  healthCheckInterval: 10000,       // interval in ms between held-group checks
+  healthCheckInterval: 10000,       // interval in ms between held-group checks and delivery-gap audits
 });
 ```
 
@@ -452,28 +452,40 @@ The member audits its group's read counter with `XINFO GROUPS` at each
 group's position when `consume()` attached it. When the counter advanced past
 entries the member did not receive, it lists the group's pending entries with
 `XPENDING`, because a lost read reply leaves entries pending rather than
-missing. The worker ACL already grants both commands. Enrollment seeds each live
-group's read counter where the stream's history proves it, so a member enrolled
-on a trimmed stream counts from its first read.
+missing. The worker ACL already grants both commands. Each audit reads one
+`XINFO GROUPS` reply, which lists every group on the stream, and pages through
+`XPENDING` only when the counter ran ahead of what the member received.
 
 The report names the `stream` and `group` and the window `(after, through]`
 between the last-delivered IDs of two audits. `missed` is the number of entries
 in that window the group read past that the member neither received nor holds
-pending. It is `"unknown"` when Redis has no read counter for the group, for
-example after `XGROUP SETID` without `ENTRIESREAD`. `LoggingBrokerProbe` logs
-the report as `flume.broker.delivery_gap` at `error`.
+pending. It is `"unknown"` in these cases:
+
+- Redis has no read counter for the group. `XGROUP SETID` without `ENTRIESREAD`
+  clears it. Enrollment seeds it only where the stream's history proves the
+  count, so a group enrolled with more than 256 entries above its start
+  position, or with entries deleted above it, has none. Neither does a group
+  an earlier version of this package created.
+- The member received more than 100,000 entries between two audits, because it
+  stops tracking them past that limit. At the default 10-second interval that
+  is about 10,000 entries per second, so lower `healthCheckInterval` for a
+  faster broadcast member.
+- The counts disagree, because the member received or holds pending more
+  entries than the counter read.
+
+`LoggingBrokerProbe` logs the report as `flume.broker.delivery_gap` at `error`.
 
 The audit has these limits:
 
-- A process that crashes reports nothing for the window since its last audit,
-  at most one `healthCheckInterval`. A failed stop audit reports
-  `healthCheckFailed` at `warn`.
-- Once the count is unknown, each audit in which the group's last-delivered ID
-  advanced reports `"unknown"` again, until the member reads the stream's newest
-  entry.
+- A process that crashes reports nothing for the window since its last
+  completed audit. That window is one `healthCheckInterval` while audits
+  succeed and grows with each failed or skipped one. A failed stop audit
+  reports `healthCheckFailed` at `warn`.
+- While Redis has no read counter for the group, each audit in which the
+  group's last-delivered ID advanced reports `"unknown"` again, until the member
+  reads the stream's newest entry.
 - An `XDEL` of an unread entry makes the count unknown or leaves it exact,
-  depending on timing, and either report is true. No Flume principal holds
-  `XDEL`.
+  depending on timing, and either report is true. Flume sends no `XDEL`.
 - `XCLAIM` with `LASTID`, which the worker ACL grants, can move the group past
   unread entries without a report.
 - The count assumes the member is its group's only reader. A second reader's
