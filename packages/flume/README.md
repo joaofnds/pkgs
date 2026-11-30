@@ -534,8 +534,10 @@ Pluggable seams, all injected into `Flume`:
   60 KiB, live frames to 64 KiB, and parking frames to 80 KiB.
 - **`Clock`** — `SystemClock` in production, `FakeClock` in tests. `dispatchedAt` is
   stamped from the clock, never global time.
-- **`Probe`** reports dispatch, processing, handler failure, acknowledgement
-  failure and parking. Optional `consumerEnded` reports the affected subscription and its reason. Optional `policyFailed` reports a problem applying the host policy. Delivery callbacks receive frozen subscription and message
+- **`Probe`** reports dispatch through `dispatched` and `dispatchFailed`,
+  processing through `processed`, handler failure through `failed`,
+  acknowledgement failure through `ackFailed` and parking through
+  `deadLettered`. Optional `consumerEnded` reports the affected subscription and its reason. Optional `policyFailed` reports a problem applying the host policy. Delivery callbacks receive frozen subscription and message
   metadata, including the broker ID and delivery count. Failure callbacks receive
   the error name and message. Flume calls the probe after the broker operation
   and contains both thrown errors and rejected callbacks. `processed` and
