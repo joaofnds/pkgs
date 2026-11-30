@@ -14,11 +14,13 @@ here** — re-running should not be necessary to recover any number below.
 measurement time; `PKGS-12` renamed it to `concurrency`. The figures are unchanged.
 
 Every NATS figure here predates the current adapter. It was measured with the
-`nats@2.29.3` v2 client against `nats:2.10`, with acknowledgements the client queued
-without waiting for the server. The adapter now uses the `@nats-io` 3.4.0 clients,
-waits for the server to confirm each acknowledgement, and is qualified against
-`nats:2.15.3`. None of these figures has been re-measured on that combination, so use
-the current matrix in the [README](./README.md) for comparisons.
+`nats@2.29.3` v2 client against `nats:2.10`. Part A's baseline row waited for the
+server to confirm each acknowledgement through a sequential drain, and every later
+consumer figure used acknowledgements the client queued without waiting for the
+server. The adapter now uses the `@nats-io` 3.4.0 clients, waits for the server to
+confirm each acknowledgement through a concurrent drain, and is qualified against
+`nats:2.15.3`. None of these figures has been re-measured on that combination, so run
+the current matrix the [README](./README.md) describes for comparisons.
 
 ---
 
@@ -206,9 +208,9 @@ flume **218.95 ms/iter** vs bullmq **445.37 ms/iter** → flume **2.03× faster 
 
 ### Residual gap
 
-NATS remains ~1.0–1.6× behind Redis because the **v2 JetStream client's per-message CPU**
-(PUB/PubAck/JsMsg machinery) is heavier than Redis's leaner RESP + stream ops, on a single
-event loop. It is not fsync, not connection multiplexing. The adapter has since moved to
+On that sweep NATS ran ~1.0–1.6× behind Redis because the **v2 JetStream client's
+per-message CPU** (PUB/PubAck/JsMsg machinery) was heavier than Redis's leaner RESP +
+stream ops, on a single event loop. It was not fsync, not connection multiplexing. The adapter has since moved to
 the v3 `@nats-io/*` clients, and this gap has not been re-measured on them.
 
 ---
@@ -357,9 +359,11 @@ into multiple streams is the lever** to raise the NATS ceiling — not more core
 
 ## Conclusions
 
-1. **The NATS adapter is now production-competitive** — ~1.0–1.6× of Redis (occasionally
-   faster), down from 21.7×, with no loss of at-least-once guarantees. Three changes:
-   fire-and-forget acks, a concurrent drain, and `noAsyncTraces`.
+1. **On this sweep the NATS adapter ran within ~1.0–1.6× of Redis** (occasionally
+   faster), down from 21.7×. Three changes got it there: fire-and-forget acks, a
+   concurrent drain, and `noAsyncTraces`. The adapter has since replaced fire-and-forget
+   acks with server-confirmed ones and moved to the v3 clients, so this ratio does not
+   describe it.
 2. **Redis is single-thread-bound** at ~600–690k msg/s for this workload; no client
    parallelism raises it (and Dragonfly only helps with many independent streams).
 3. **Dragonfly is not worth maintaining** as a second Redis-compatible backend: it ties
@@ -374,7 +378,8 @@ into multiple streams is the lever** to raise the NATS ceiling — not more core
 - **NATS concurrent-create race**: many workers calling `ensureStream`/`ensureConsumer` at
   once race (concurrent `streams.add`/`consumers.add` throw). The saturation harness works
   around it by pre-creating infra; the adapter itself should make creation idempotent.
-- **v3 NATS client** (`@nats-io/*`) migration may narrow the residual per-message CPU gap.
+- **v3 NATS client** (`@nats-io/*`): the adapter has migrated, and the residual
+  per-message CPU gap has not been re-measured on it.
 - **Saturation harness is 64 B only**; a payload knob would show where large payloads move
   the knee.
 - **Dragonfly/shared W=18 collapse** (254k) deserves a closer look (hysteresis thrash vs
@@ -382,12 +387,15 @@ into multiple streams is the lever** to raise the NATS ceiling — not more core
 
 ## Reproduction
 
+The harness has changed since these figures were taken, so its current commands run
+the current workload and do not reproduce them:
+
 ```
 # comparative matrix (Redis vs NATS vs BullMQ)
-pnpm --filter @joaofnds/flume-bench bench          # full; BENCH_FAST=1 for one variant
+bun run nx bench @joaofnds/flume-bench          # full; BENCH_FAST=1 for one variant
 
 # saturation sweep (Redis, NATS)
-pnpm --filter @joaofnds/flume-bench bench:sat       # full; SAT_FAST=1 for a 2-step ramp
+bun run nx bench:sat @joaofnds/flume-bench      # full; SAT_FAST=1 for a 2-step ramp
 ```
 
 Knobs live at the top of `benchmark/saturation.ts` (`RAMP`, `PAYLOAD`, `READ_COUNT`,
