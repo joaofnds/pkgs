@@ -575,6 +575,33 @@ lost resources through the deployment owner before admitting work again.
 A fresh worker has read-only access to the registered topology. Publishing to
 an undeclared or missing partition cannot provision it.
 
+## Recover from a server loss
+
+With three servers and three-replica streams, losing one server needs no
+operator action to keep delivering. The remaining two servers elect a new
+stream leader, and clients connected to them keep publishing and settling.
+The JetStream workload failover suite kills the stream leader under load with
+every client connected to another server, so a client that loses its own
+server under load is outside that suite.
+
+To restore the cluster, start the lost server with its retained store. Then
+call `streams.info(stream)` on a JetStream manager and check that
+`cluster.leader` is set, that every entry in `cluster.replicas` reports
+`current`, and that `state.last_seq` matches what the survivors reported.
+`consumers.info(stream, durable)` gives the same `cluster` view for each live
+and replay durable.
+
+Losing two of the three servers stops confirmation, so publishes fail with
+`PublishOutcomeError`. A publish that was submitted and timed out has outcome
+`unknown`, and it can still enter the stream once a majority returns. The
+native broker control kills two servers, sees the remaining server leave a
+publish unconfirmed, restarts both with their stores, and then finds that
+publish in the stream and delivered to the durable. Restart the lost servers
+with their retained stores, check the cluster as above, and retry each
+`unknown` publish from the host outbox under its event ID, which can deliver
+that event twice. Quorum loss is exercised only with the native client, so
+recovering Flume's workloads from it is not qualified.
+
 ## Performance
 
 Each logical subscription shares four execution slots per replica by default.
