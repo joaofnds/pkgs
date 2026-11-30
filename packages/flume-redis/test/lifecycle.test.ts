@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createServer } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
 	ConsumerBindingError,
 	DeliveredMessage,
@@ -130,6 +131,34 @@ describe("Redis connection ownership", () => {
 		} finally {
 			proxy.resume();
 		}
+	});
+
+	it("rejects a subscription whose reader cannot reach Redis by the bind deadline and leaves no reader behind", async () => {
+		const bindDeadlineMs = 300;
+		const inheritedRetryCeilingMs = 2199;
+		let dials = 0;
+		using proxy = await FaultProxy.start(REDIS_URL, () => dials++);
+		await using harness = await BrokerHarness.start({
+			members: [{ name: "process", maxAttempts: 3 }],
+			redis: { url: proxy.url },
+			transport: { settlement: { timeoutMs: bindDeadlineMs } },
+		});
+		const established = proxy.activeConnections;
+		proxy.refuseNew();
+		const began = performance.now();
+
+		const [binding] = await Promise.allSettled([
+			harness.broker.consume(subscription(), async () => {}),
+		]);
+		const elapsed = performance.now() - began;
+		proxy.acceptNew();
+		const attempted = dials;
+		await sleep(inheritedRetryCeilingMs + 300);
+
+		expect(binding.status).toBe("rejected");
+		expect(elapsed).toBeLessThan(bindDeadlineMs + 500);
+		expect(dials).toBe(attempted);
+		expect(proxy.activeConnections).toBe(established);
 	});
 
 	it("prepares the group without pulling before activation", async () => {
