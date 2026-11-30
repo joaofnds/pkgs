@@ -21,8 +21,6 @@ import { RecordingProbeLogger } from "./support/recording-probe-logger";
 
 const NOOP: EventHandler = { async handle() {} };
 
-const _FAST_BROADCAST = { heartbeatInterval: 25, heartbeatTtl: 100 };
-
 function sub(
 	topic: string,
 	name: string,
