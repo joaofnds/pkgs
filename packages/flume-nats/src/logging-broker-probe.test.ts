@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { RecordingProbeLogger } from "@joaofnds/flume-test-support";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
-import { RecordingProbeLogger } from "./test-support/recording-probe-logger";
 
 describe(LoggingBrokerProbe, () => {
 	let logger: RecordingProbeLogger;

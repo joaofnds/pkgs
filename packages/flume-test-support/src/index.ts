@@ -12,5 +12,6 @@ export type { LedgerDestination } from "./ledger-destination";
 export { LedgerEvidenceError } from "./ledger-evidence-error";
 export { LossyNetwork } from "./lossy-network";
 export { LostEventsError } from "./lost-events-error";
+export { RecordingProbeLogger } from "./recording-probe-logger";
 export { ReusedKeyError } from "./reused-key-error";
 export { UnwatchedTopicError } from "./unwatched-topic-error";

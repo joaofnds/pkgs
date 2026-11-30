@@ -15,11 +15,10 @@ import {
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { uniqueTopic, waitFor, waitForResult } from "@joaofnds/flume-tck";
-import { FaultProxy } from "@joaofnds/flume-test-support";
+import { FaultProxy, RecordingProbeLogger } from "@joaofnds/flume-test-support";
 import { LoggingBrokerProbe } from "../src";
 import { compareStreamIds } from "../src/stream-id";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
-import { RecordingProbeLogger } from "../src/test-support/recording-probe-logger";
 import { BrokerHarness, fixtureManifest, REDIS_URL } from "./support/harness";
 
 const NOOP: EventHandler = { async handle() {} };

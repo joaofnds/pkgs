@@ -10,10 +10,10 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
+import { RecordingProbeLogger } from "@joaofnds/flume-test-support";
 import { LoggingBrokerProbe } from "../src/index";
 import { durableAddressFor } from "../src/nats-address";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
-import { RecordingProbeLogger } from "../src/test-support/recording-probe-logger";
 import {
 	NatsHarness,
 	RECOVERY_IDLE_HEARTBEAT_MS,
