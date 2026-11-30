@@ -163,63 +163,83 @@ it("recovers a one-second transient handler failure on the first default Redis r
 	}
 }, 36000);
 
-it("runs and processes each of three near-deadline messages once with one slot and a peer consumer", async () => {
+it("leaves a third entry unread while one slot on each consumer is held, then runs each near-deadline entry once", async () => {
+	const execution = { slots: 1, handlerDeadlineMs: 4000 };
 	await using h = await BrokerHarness.start({
-		members: [
-			{
-				name: "near",
-				namespace: "lease",
-				execution: { slots: 1, handlerDeadlineMs: 2000 },
-			},
-		],
+		members: [{ name: "held", namespace: "lease", execution }],
 		admission: new DeliveryAdmission(),
 		reclaim: {},
 	});
-	const member = h.manifest.topics[0].subscriptions[0],
-		probe = new FakeProbe();
+	await using peer = await BrokerHarness.start({
+		manifest: h.manifest,
+		registration: h.registration,
+		consumerName: "peer",
+		admission: new DeliveryAdmission(),
+		reclaim: {},
+	});
+	const member = h.manifest.topics[0].subscriptions[0];
+	const release = Promise.withResolvers<void>();
+	const consumers = [h, peer].map(({ broker }) => {
+		const probe = new FakeProbe();
+		const app = new Flume({
+			namespace: "lease",
+			broker,
+			probe,
+			clock: new SystemClock(),
+			codec: new JsonCodec(),
+		});
+		app.on(member, {
+			async handle() {
+				const started = performance.now();
+				await release.promise;
+				await sleep(3000 - (performance.now() - started));
+			},
+		});
+		return { app, probe };
+	});
+	const [own, other] = consumers;
 	const cleanup = new AsyncDisposableStack();
 	try {
-		const peer = new RedisStreamsBroker({
-			manifest: h.manifest,
-			registration: h.registration,
-			redis: { url: REDIS_URL },
-			consumerName: "peer",
-			admission: new DeliveryAdmission(),
-		});
-		cleanup.defer(() => peer.close());
-		await peer.connect();
-		const apps = [h.broker, peer].map((broker) => {
-			const app = new Flume({
-				namespace: "lease",
-				broker,
-				probe,
-				clock: new SystemClock(),
-				codec: new JsonCodec(),
-			});
-			app.on(member, {
-				async handle() {
-					await sleep(1600);
-				},
-			});
-			return app;
-		});
-		for (const app of apps) {
+		for (const n of [1, 2, 3])
+			await own.app.emit("orders", new JsonRecord([["n", n]]));
+		const ids = (await h.entries("orders")).map((entry) => entry.id);
+		for (const { app, probe } of consumers) {
 			await app.start();
 			cleanup.defer(() => app.stop());
+			await waitFor(() => probe.handlerInvocations.length === 1);
 		}
-		for (const n of [1, 2, 3])
-			await apps[0].emit("orders", new JsonRecord([["n", n]]));
-		const ids = (await h.entries("orders")).map((entry) => entry.id);
 
-		await waitFor(() => probe.processedCalls.length === 3, {
-			timeout: 15_000,
-		});
+		expect(own.probe.handlerInvocations.map((msg) => msg.id)).toEqual([ids[0]]);
+		expect(other.probe.handlerInvocations.map((msg) => msg.id)).toEqual([
+			ids[1],
+		]);
+		const group = h.group("orders", "held", { namespace: "lease" });
+		expect(
+			(await h.maint.xPending(h.stream(member.topic), group)).pending,
+		).toBe(2);
 
-		expect(probe.handlerInvocations.map((msg) => msg.id).sort()).toEqual(ids);
-		expect(probe.processedCalls.map(({ msg }) => msg.id).sort()).toEqual(ids);
-		expect(probe.deadLetteredCalls).toEqual([]);
+		release.resolve();
+		const processed = () =>
+			consumers.flatMap(({ probe }) =>
+				probe.processedCalls.map(({ msg }) => msg.id),
+			);
+		await waitFor(() => processed().length === 3, { timeout: 15_000 });
+
+		expect(
+			consumers
+				.flatMap(({ probe }) => probe.handlerInvocations.map((msg) => msg.id))
+				.sort(),
+		).toEqual([...ids].sort());
+		expect(processed().sort()).toEqual([...ids].sort());
+		for (const { probe } of consumers)
+			for (const { timing } of probe.processedCalls)
+				expect(timing.handlerDurationMs).toBeGreaterThanOrEqual(2900);
+		expect(consumers.flatMap(({ probe }) => probe.deadLetteredCalls)).toEqual(
+			[],
+		);
 		expect(await h.entries(member.parking)).toEqual([]);
 	} finally {
+		release.resolve();
 		await cleanup.disposeAsync();
 	}
 }, 30_000);
