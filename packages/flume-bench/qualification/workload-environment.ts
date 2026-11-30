@@ -132,7 +132,7 @@ export function environment() {
 		harnessSha256: harnessHash(),
 	};
 }
-const storageScript = String.raw`printf 'delay=%s\nshim=%s\nfs=%s\n' "$(tr '\0' '\n' < /proc/1/environ | sed -n 's/^FSYNC_DELAY_US=//p')" "$(grep -c fsync-delay.so /proc/1/maps)" "$(awk '$2 == "/data" { print $3 }' /proc/mounts)"`;
+const storageScript = String.raw`printf 'delay=%s\nshim=%s\nfs=%s\n' "$FSYNC_DELAY_US" "$(grep -c fsync-delay.so /proc/1/maps)" "$(awk '$2 == "/data" { print $3 }' /proc/mounts)"`;
 export async function redisStorage() {
 	const nodes = await Promise.all(
 		["primary", "replica"].map(async (service) => {
