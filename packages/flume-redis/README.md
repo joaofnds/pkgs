@@ -30,7 +30,7 @@ const declaration = {
 const manifest = new TopologyManifest(declaration);
 ```
 
-In the administrative process, create a private journal directory once. Subsequent invocations reopen that directory with `DeploymentJournal.open`. Its authority identifies this deployment, including across process restarts. Supply a dedicated RESP2 admin connection and transfer the confirmed registration to application processes through trusted deployment configuration.
+In the administrative process, create a private journal directory once. Subsequent invocations reopen that directory with `DeploymentJournal.open`. Its authority identifies this deployment, including across process restarts. Supply a dedicated RESP2 admin connection to the primary, from which replication carries the generation's keys to each replica, and transfer the confirmed registration to application processes through trusted deployment configuration.
 
 <!-- snippet
 import { TopologyManifest } from "@joaofnds/flume";
@@ -401,9 +401,9 @@ The operator gives each incarnation `ACL WHOAMI` and a dedicated ACL selector gr
 
 The manifest generation scopes live streams, parking streams, member replay streams, consumer groups and parking decisions. Topic, namespace, subscription and broadcast member names are independently encoded. Use `streamFor(topic, manifest.generation)` to inspect a live or parking address. The live frame limit is 64 KiB and the parking limit is 80 KiB.
 
-Provision the worker with generation-scoped access to registration keys (`GET`), route type (`TYPE`) and stream metadata (`XINFO GROUPS`, `XINFO STREAM`). Delivery uses `XREADGROUP`, `XAUTOCLAIM`, `XCLAIM`, `XPENDING` and `XACK`. Parking requires both `XADD` and `XRANGE` on the member's parking stream. The worker uses `XRANGE` to check its reserved stream ID against the exact parked bytes, including after a lost write reply. Grant publishers `XADD` on their declared destinations. Saturation sampling uses `XLEN`. A replay operator reads the parking stream with `XRANGE` and appends to the target member's registered replay stream.
+Provision the worker with generation-scoped access to registration keys (`GET`), route type (`TYPE`) and stream metadata (`XINFO GROUPS`, `XINFO STREAM`). Delivery uses `XREADGROUP`, `XAUTOCLAIM`, `XCLAIM`, `XPENDING` and `XACK`. Parking requires both `XADD` and `XRANGE` on the member's parking stream. The worker uses `XRANGE` to check its reserved stream ID against the exact parked bytes, including after a lost write reply. Grant publishers `XADD` on their declared destinations, plus the connection grants under [A publish-only credential](#a-publish-only-credential). Saturation sampling uses `XLEN`. A replay operator reads the parking stream with `XRANGE` and appends to the target member's registered replay stream.
 
-The worker uses `WATCH`, `UNWATCH`, `MULTI`, `EXEC`, `TIME` and `ACL WHOAMI`, and its client connects with `HELLO`, `CLIENT SETNAME`, `CLIENT SETINFO` and `PING`. Create its user with these commands, the generation's key pattern, the parking selectors for the members it serves and its `XADD` destinations, as below, and add `+xlen` for a process that samples saturation. The Redis qualification suites create their worker this way. For a broadcast grant, pass the single registered member named by the grant.
+The worker uses `WATCH`, `UNWATCH`, `MULTI`, `EXEC`, `TIME` and `ACL WHOAMI`, and its client connects with `HELLO`, `CLIENT SETNAME`, `CLIENT SETINFO` and `PING`. Create its user with these commands, the generation's key pattern, the parking selectors for the members it serves and its `XADD` destinations, as below, and add `+xlen` for a process that samples saturation. The Redis qualification suites create their worker this way. For a broadcast grant, pass the single registered member named by the grant. Create each user on the primary and on every replica, because Redis does not replicate ACL users.
 
 <!-- snippet
 import { TopologyManifest } from "@joaofnds/flume";
@@ -459,6 +459,48 @@ Each selector is one argument to `ACL SETUSER`. To change a user's selectors lat
 Code holding that credential directly can issue the underlying commands. Keep it within the worker's trust boundary, and give publishers and replay operators outside that boundary credentials of their own. Reserve `XGROUP`, `XTRIM`, topology key deletion, policy changes and ACL administration for the operator. Reserving `XTRIM` does not reserve trimming, because Redis applies the `MAXLEN` and `MINID` options of `XADD` under the `XADD` grant. A principal allowed to append can therefore delete entries no group has read and the bytes of entries still pending, whose pending references remain. Grant `XADD` on a live or parking stream only to principals inside that stream's trust boundary. Redis authorizes stream keys across groups, so workers sharing a key must belong to one trust domain.
 
 The operator trims a live stream with `trim(topic, revision)` and a member replay stream with `trimReplay(member.parking, revision)`. Replay requires a `beforeReplay` evidence callback that covers the physical replay stream. Without it the replay frontier stays pinned. On Redis 8.2 or later it checks every declared group's original enrollment, last-delivered ID and oldest pending entry, then intersects the settled prefix with independent handling or parking evidence. An absent group, uncertain evidence or a pending gap pins the affected range. Each call selects up to 64 entries and observes at most 65 live frames. A changed membership revision invalidates the native transaction. The final command uses an explicit exclusive ID and Redis's `ACKED` guard. A retry keeps that same cutoff. Parking records stay available for redrive.
+
+### A publish-only credential
+
+A process that only publishes connects with `HELLO`, `CLIENT SETNAME` and
+`PING`. Its `broker.connect()` reads the registration and route types with `GET`
+and `TYPE` under the generation's key pattern and fails with `NOPERM` without
+either. Grant it those and an `XADD` selector on the live streams it emits to.
+`GET` under that pattern also lets the publisher read each member's parking
+state strings.
+
+<!-- snippet
+import { RedisAddresses } from "@joaofnds/flume-redis";
+import { createClient } from "redis";
+
+declare const addresses: RedisAddresses;
+declare const admin: ReturnType<typeof createClient>;
+declare const publisherUsername: string;
+declare const publisherPassword: string;
+-->
+```ts
+import { Topic } from "@joaofnds/flume";
+
+await admin.sendCommand([
+	"ACL",
+	"SETUSER",
+	publisherUsername,
+	"reset",
+	"on",
+	`>${publisherPassword}`,
+	addresses.aclPattern,
+	"+ping",
+	"+hello",
+	"+client|setname",
+	"+get",
+	"+type",
+	`(+xadd ~${addresses.stream(new Topic("orders"))})`,
+]);
+```
+
+Listing parked records with `ParkingOperator.list` over
+`broker.parkingTransport()` needs the same connection and key-pattern grants
+and an `XRANGE` selector on the members' parking streams.
 
 ### Retire an idle consumer
 
