@@ -1269,15 +1269,18 @@ test("packed faults require native replay custody, delivery control receipts, sh
 		assert.throws(() =>
 			failoverGate([{ ...recoveries[0], ...invalid }, ...recoveries.slice(1)]),
 		);
-	const progressAfterAvailability = (index, ms) => {
+	const progressAfterAvailability = (index, moved, ms) => {
 		const row = recoveries[index];
 		const shift =
 			ms -
-			(row.firstConfirmedByScopeMs.complete -
+			(row.firstConfirmedByScopeMs[moved] -
 				row.recoveryClock.dependencyAvailableMs);
 		const later = (byScope, move) =>
 			Object.fromEntries(
-				Object.entries(byScope).map(([scope, value]) => [scope, move(value)]),
+				Object.entries(byScope).map(([scope, value]) => [
+					scope,
+					scope === moved ? move(value) : value,
+				]),
 			);
 		return recoveries.map((each, i) =>
 			i !== index
@@ -1308,11 +1311,18 @@ test("packed faults require native replay custody, delivery control receipts, sh
 					},
 		);
 	};
-	for (const index of [0, 4]) {
-		failoverGate(progressAfterAvailability(index, 60000));
+	for (const [index, scope] of [
+		[0, "complete"],
+		[2, "ship"],
+		[2, "audit"],
+		[4, "complete"],
+		[6, "ship"],
+		[6, "audit"],
+	]) {
+		failoverGate(progressAfterAvailability(index, scope, 60000));
 		assert.throws(
-			() => failoverGate(progressAfterAvailability(index, 60001)),
-			/60 s after the broker was available/,
+			() => failoverGate(progressAfterAvailability(index, scope, 60001)),
+			new RegExp(`${scope} settled its first effect more than 60 s after`),
 		);
 	}
 	assert.throws(() => gate(...recoveries, redisControl, redis, nats));
