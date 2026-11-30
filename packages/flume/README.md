@@ -10,6 +10,16 @@ Redis replication, a promoted replica can be missing a write the primary confirm
 Applications that must recover that write retain a durable publish intent and
 deduplicate effects by event ID. [Transactional application example](../flume-bench/examples/order-service.ts)
 
+<!-- snippet
+import { Broker, Clock, Codec, EventHandler, Flume, JsonRecord, Probe } from "@joaofnds/flume";
+
+declare const broker: Broker;
+declare const codec: Codec;
+declare const clock: Clock;
+declare const probe: Probe;
+declare const chargeCard: EventHandler;
+declare const sendReceipt: EventHandler;
+-->
 ```ts
 const flume = new Flume({ namespace: "billing", broker, codec, clock, probe });
 
@@ -83,6 +93,7 @@ contract suite, and [`@joaofnds/flume-bench`](../flume-bench) compares them head
 
 Declare the workload once in a module shared by the operator and the application.
 
+<!-- snippet module billing-topology -->
 ```ts
 import { Topic, TopologyManifest } from "@joaofnds/flume";
 
@@ -105,6 +116,12 @@ directory on persistent storage and reopen it on subsequent runs. The example
 uses an application-owned configuration store to transfer the confirmed receipt
 to the worker.
 
+<!-- snippet
+import { RedisTopologyReceipt } from "@joaofnds/flume-redis";
+
+declare const directory: string;
+declare function saveDeploymentConfiguration(configuration: { registration: RedisTopologyReceipt }): Promise<void>;
+-->
 ```ts
 import { DeploymentJournal } from "@joaofnds/flume/operator";
 import { RedisTopologyOperator } from "@joaofnds/flume-redis/operator";
@@ -125,6 +142,12 @@ try {
 Give each application process the saved receipt and restricted runtime
 credentials for its declared routes.
 
+<!-- snippet
+import { RedisTopologyReceipt } from "@joaofnds/flume-redis";
+
+declare function loadDeploymentConfiguration(): Promise<{ registration: RedisTopologyReceipt }>;
+declare function chargeCardOnce(eventId: string, payload: unknown): Promise<void>;
+-->
 ```ts
 import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe } from "@joaofnds/flume";
 import { RedisStreamsBroker } from "@joaofnds/flume-redis";
@@ -174,6 +197,13 @@ Each worker can start once. A successful start commits all subscription bindings
 
 `flume.on()` and `worker.register()` return a subscription observation. Read `state.status` for its current condition or await `terminal` for its final outcome. A subscription can be registered, starting, running, stalled, draining, stopped, or terminal. Call `flume.status()` or `worker.status()` for a snapshot of the broker and every registered subscription. A stall can recover on the existing connection. An isolated terminal subscription leaves healthy siblings running.
 
+<!-- snippet
+import { EventHandler, Flume } from "@joaofnds/flume";
+import { charge } from "./billing-topology";
+
+declare const flume: Flume;
+declare const chargeHandler: EventHandler;
+-->
 ```ts
 const chargeHealth = flume.on(charge, chargeHandler);
 await flume.start();
@@ -196,6 +226,11 @@ for the producer and its event ID. `event.deliveryCount` is the broker's attempt
 count. `event.dispatchedAt` is the producer's timestamp.
 Validate decoded payloads in the handler before using them as application data.
 
+<!-- snippet
+interface Payments {
+  charge(orderId: string, cents: number): Promise<void>;
+}
+-->
 ```ts
 import { Event, EventHandler } from "@joaofnds/flume";
 
@@ -226,6 +261,12 @@ application. Each live topic and its members’ parking destinations belong to
 one partition. A storage limit for parking applies across that partition,
 including all broadcast instances.
 
+<!-- snippet
+import { EventHandler, Flume } from "@joaofnds/flume";
+
+declare const app: Flume;
+declare const chargeHandler: EventHandler;
+-->
 ```ts
 import { Topic, TopologyManifest } from "@joaofnds/flume";
 
@@ -267,6 +308,13 @@ A `refused` send stopped before submission. A `rejected` send received a
 definitive broker rejection. An `unknown` send may already be stored. The
 error carries the logical event ID once assigned, including generated IDs.
 
+<!-- snippet
+import { Flume, JsonRecord } from "@joaofnds/flume";
+
+declare const flume: Flume;
+declare const order: { readonly id: string };
+declare const outboxEntry: { readonly id: string };
+-->
 ```ts
 await flume.emit("order.placed", new JsonRecord([["orderId", order.id]]), {
   id: outboxEntry.id,
@@ -284,6 +332,17 @@ event has a 3-second deadline. Both profiles use a 30-second delivery lease by
 default. Declare overrides in the shared manifest so workers agree when they
 attach. The resolved member exposes each field's value and its source.
 
+<!-- snippet
+import { TopologyManifest } from "@joaofnds/flume";
+
+new TopologyManifest({
+  generation: "blue",
+  topics: [{
+    name: "order.placed",
+{{snippet}}
+  }],
+});
+-->
 ```ts
 subscriptions: [{
   namespace: "billing",
@@ -327,6 +386,25 @@ and `transport` is the adapter's scoped operator transport. In this example, the
 `requests` table has one unique row per operator action. Its `insertIfAbsent`
 returns the saved row, including when a caller retries after losing the reply.
 
+<!-- snippet
+import { Topic } from "@joaofnds/flume";
+import { ParkedEvent, ParkingOperator, ParkingTransport, ReplayIntentStore } from "@joaofnds/flume/operator";
+
+interface ReplayRequestRow {
+  readonly requestId: string;
+  readonly event: ParkedEvent;
+}
+
+declare const directory: string;
+declare const transport: ParkingTransport;
+declare const parking: Topic;
+declare const actionId: string;
+declare const selectedPosition: string;
+declare const requests: {
+  find(actionId: string): Promise<ReplayRequestRow | undefined>;
+  insertIfAbsent(actionId: string, row: ReplayRequestRow): Promise<ReplayRequestRow>;
+};
+-->
 ```ts
 const store = ReplayIntentStore.open(directory)
 const operator = new ParkingOperator(transport, store)
@@ -380,6 +458,13 @@ instance name from the manifest when binding the handler. The deployment
 operator supplies the adapter with the grant and runtime credentials for
 that incarnation.
 
+<!-- snippet
+import { EventHandler, Flume, Topic, TopologyManifest } from "@joaofnds/flume";
+
+declare const manifest: TopologyManifest;
+declare const flume: Flume;
+declare const handler: EventHandler;
+-->
 ```ts
 const cache = manifest.member(new Topic("config.changed"), {
   namespace: "billing", name: "reload-cache", delivery: "broadcast", instanceId: "east",

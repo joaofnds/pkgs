@@ -19,6 +19,9 @@ The fixture starts three authenticated JetStream servers with separate stores, s
 
 Provision the generation as described below. Mount its `billing-registration.json` read-only and give the worker its restricted NATS username, password and private inbox prefix.
 
+<!-- snippet
+declare function chargeCardOnce(eventId: string, payload: unknown): Promise<void>;
+-->
 ```ts
 import { readFile } from "node:fs/promises";
 import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe, TopologyManifest } from "@joaofnds/flume";
@@ -164,6 +167,12 @@ On the administrative host, open the deployment's journal and provision the
 manifest with an admin JetStream manager. The operator subpaths load the
 local SQLite journal. Application workers only need the runtime package.
 
+<!-- snippet
+import { TopologyManifest } from "@joaofnds/flume";
+
+declare const declaration: unknown;
+declare const manifest: TopologyManifest;
+-->
 ```ts
 import { DeploymentJournal } from "@joaofnds/flume/operator";
 import { NatsTopologyOperator } from "@joaofnds/flume-nats/operator";
@@ -311,6 +320,19 @@ endpoint. It inventories prior access, retires old connections and outstanding
 requests, and verifies the fence before the store changes the stable member's
 current issuance. Use a distinct NATS principal for each incarnation.
 
+<!-- snippet
+import { BroadcastCredentialFence, DeploymentJournal } from "@joaofnds/flume/operator";
+import { ManifestSubscription } from "@joaofnds/flume";
+import { NatsBroadcastGrant, NatsTopology } from "@joaofnds/flume-nats";
+import { JetStreamManager } from "@nats-io/jetstream";
+
+declare const journal: DeploymentJournal;
+declare const adminManager: JetStreamManager;
+declare const topology: NatsTopology;
+declare const credentialFence: BroadcastCredentialFence<NatsBroadcastGrant>;
+declare const member: ManifestSubscription;
+declare const nextPrincipal: string;
+-->
 ```ts
 import { natsBroadcastGrantOperator } from "@joaofnds/flume-nats/operator";
 
@@ -330,6 +352,14 @@ and their JetStream metadata in the account's replicated storage budget.
 
 Pass that grant to the runtime alongside its own credential.
 
+<!-- snippet
+import { NodeConnectionOptions } from "@nats-io/transport-node";
+import { NatsBroadcastGrant, NatsStreamsBroker, NatsTopology } from "@joaofnds/flume-nats";
+
+declare const topology: NatsTopology;
+declare const runtimeConnection: NodeConnectionOptions;
+declare const grant: NatsBroadcastGrant;
+-->
 ```ts
 const broker = new NatsStreamsBroker({
   topology, nats: runtimeConnection, broadcastGrants: [grant],
@@ -444,6 +474,13 @@ Flume also waits for a subsequent same-connection PONG or physical discard.
 A one-field override inherits the other admission limits. Inspect the immutable
 `broker.transportSettings` before connecting to see each value, unit and source.
 
+<!-- snippet
+import { NodeConnectionOptions } from "@nats-io/transport-node";
+import { NatsStreamsBroker, NatsTopology } from "@joaofnds/flume-nats";
+
+declare const topology: NatsTopology;
+declare const runtimeConnection: NodeConnectionOptions;
+-->
 ```ts
 const broker = new NatsStreamsBroker({
   topology, nats: runtimeConnection,
@@ -484,6 +521,13 @@ within 20% of that delay, clamped to 250–35,000 ms. Invalid callback results
 end the native episode.
 With a finite native reconnect budget, the client closes once that budget runs out. By default the broker and its affected subscriptions then report a terminal outcome. Set `managedReplacement: {}` to enable bounded replacement after transient exhaustion. A host can also return `"reconnect"` from its synchronous `onConsumerEnded` callback when the observation has `recovery: "replace-connection"`. Check the reported reason and cause before returning a decision. Credential rejection or expiry requires an explicit reconnect decision, for example after refreshing credentials. An attached host returning `"stop"` ends the connection for every subscriber. When hosts alone authorize replacement, stopping the last consenting host cancels the pending redial.
 
+<!-- snippet
+import { NodeConnectionOptions } from "@nats-io/transport-node";
+import { NatsStreamsBroker, NatsTopology } from "@joaofnds/flume-nats";
+
+declare const topology: NatsTopology;
+declare const runtimeConnection: NodeConnectionOptions;
+-->
 ```ts
 new NatsStreamsBroker({
   topology, nats: { ...runtimeConnection, maxReconnectAttempts: 3 },

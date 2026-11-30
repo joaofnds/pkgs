@@ -303,6 +303,10 @@ FLUME_RELAY_SEED=1 bun run nx test @joaofnds/flume --skip-nx-cache -- src/operat
 
 Set `FLUME_RELAY_SEED=sweep` to explore seeds 0 through 255 in one extended run. A failing run prints the seed and the sequence of submissions, replies and physical retirements. The test checks those against an independent record of allowed reservation times, unresolved sends and observed outcomes. The local broker qualification separately exercises real persistence, native acknowledgements, process loss and loss of quorum.
 
+## README examples
+
+`bun run nx test @joaofnds/flume-bench` compiles every `ts` and `js` code block in the flume, flume-redis, flume-nats and throughput READMEs against the built packages and reports each error at its README line. A block that uses names its surrounding prose supplies takes an HTML comment directly above its fence, which the rendered README hides. `<!-- snippet module NAME -->` lets later blocks import the block as `./NAME`. A comment that opens with `<!-- snippet` and closes on its own `-->` line holds TypeScript that the check places before the block. A `{{snippet}}` line inside it marks where the block goes instead, for a fragment such as one topic's `subscriptions` field. JavaScript blocks compile without the implicit `any` check, since plain JavaScript parameters carry no annotations.
+
 ## License
 
 Apache-2.0. See [LICENSE](../../LICENSE).

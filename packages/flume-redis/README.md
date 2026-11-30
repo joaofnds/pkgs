@@ -32,6 +32,12 @@ const manifest = new TopologyManifest(declaration);
 
 In the administrative process, create a private journal directory once. Subsequent invocations reopen that directory with `DeploymentJournal.open`. Its authority identifies this deployment, including across process restarts. Supply a dedicated RESP2 admin connection and transfer the confirmed registration to application processes through trusted deployment configuration.
 
+<!-- snippet
+import { TopologyManifest } from "@joaofnds/flume";
+
+declare const declaration: unknown;
+declare const manifest: TopologyManifest;
+-->
 ```ts
 import { writeFile } from "node:fs/promises";
 import { DeploymentJournal } from "@joaofnds/flume/operator";
@@ -56,6 +62,9 @@ try {
 
 Copy the operator-written `billing-registration.json` to the worker as read-only configuration. Set `REDIS_ADMIN_URL` only in the operator process and `REDIS_RUNTIME_URL` to the restricted application principal in the worker. Use the deployment's manifest and registration with the worker's restricted Redis credentials. Each writer connection checks the native generation seal and declared routes before accepting work. A reader verifies its registration, start policy and native group before pulling.
 
+<!-- snippet
+declare function chargeCardOnce(eventId: string, payload: unknown): Promise<void>;
+-->
 ```ts
 import { readFile } from "node:fs/promises";
 import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe, TopologyManifest } from "@joaofnds/flume";
@@ -180,6 +189,14 @@ first reconnect immediately after losing a ready socket.
 
 The default nominal delays start at one second, double after each failed start, and cap at 100 seconds. Flume samples between half the nominal delay and its full value before each attempt. Each attempt gets up to five seconds within a 60-second episode. The episode includes time spent retiring the previous reader. A subscription can reach its terminal state while a socket or resolver still holds its place. Override individual fields on `managedReplacement`.
 
+<!-- snippet
+import { TopologyManifest } from "@joaofnds/flume";
+import { RedisStreamsBroker, RedisTopologyReceipt } from "@joaofnds/flume-redis";
+
+declare const manifest: TopologyManifest;
+declare const registration: RedisTopologyReceipt;
+declare const url: string;
+-->
 ```ts
 new RedisStreamsBroker({
   manifest, registration,
@@ -192,6 +209,13 @@ A synchronous `backoff({ attempt, owner, failure })` callback can return a nomin
 
 ## Options
 
+<!-- snippet
+import { TopologyManifest } from "@joaofnds/flume";
+import { RedisStreamsBroker, RedisTopologyReceipt } from "@joaofnds/flume-redis";
+
+declare const manifest: TopologyManifest;
+declare const registration: RedisTopologyReceipt;
+-->
 ```ts
 new RedisStreamsBroker({
   manifest, registration,
@@ -257,6 +281,17 @@ connections. On first issuance it verifies exclusive control of the member.
 After an interruption, reopen the journal and repeat the request with its
 original revision. The operator uses the saved issuance ID.
 
+<!-- snippet
+import { BroadcastGrant, EventHandler, Flume, ManifestSubscription, TopologyManifest } from "@joaofnds/flume";
+import { RedisStreamsBroker, RedisTopologyReceipt } from "@joaofnds/flume-redis";
+
+declare const manifest: TopologyManifest;
+declare const registration: RedisTopologyReceipt;
+declare const grant: BroadcastGrant;
+declare const flume: Flume;
+declare const member: ManifestSubscription;
+declare const handler: EventHandler;
+-->
 ```ts
 const broker = new RedisStreamsBroker({
   manifest, registration, broadcastGrants: [grant],
@@ -278,6 +313,14 @@ Provision the worker with generation-scoped access to registration keys (`GET`),
 
 The worker uses `WATCH`, `UNWATCH`, `MULTI`, `EXEC`, `TIME` and `ACL WHOAMI`. When provisioning its Redis user, include the parking selectors for the members it serves. For a broadcast grant, pass the single registered member named by the grant.
 
+<!-- snippet
+import { TopologyManifest } from "@joaofnds/flume";
+import { createClient } from "redis";
+
+declare const manifest: TopologyManifest;
+declare const admin: ReturnType<typeof createClient>;
+declare const workerUsername: string;
+-->
 ```ts
 import { Topic } from "@joaofnds/flume";
 import { RedisAddresses } from "@joaofnds/flume-redis";
@@ -345,6 +388,19 @@ The first pressure action binds the generation to its run IDs and roles. The inv
 
 A journal with a pending pressure action blocks generation cutover. If its original process has disappeared, reopen the original journal and read `journal.status().pending`. Pass that operation’s exact ID, manifest, registered receipt and original reclaim settings to the recovery function.
 
+<!-- snippet
+import { TopologyManifest } from "@joaofnds/flume";
+import { DeploymentJournal } from "@joaofnds/flume/operator";
+import { ReclaimOptions, RedisTopologyReceipt } from "@joaofnds/flume-redis";
+import { PendingRedisPressure, RedisPressureRetirementFence } from "@joaofnds/flume-redis/operator";
+
+declare const journal: DeploymentJournal;
+declare const manifest: TopologyManifest;
+declare const registration: RedisTopologyReceipt;
+declare const pending: PendingRedisPressure;
+declare const retirementFence: RedisPressureRetirementFence;
+declare const reclaim: ReclaimOptions;
+-->
 ```ts
 import { retirePendingRedisPressure } from "@joaofnds/flume-redis/operator";
 
@@ -398,6 +454,13 @@ submitted commands on that socket uncertain.
 A one-field override inherits the other admission limits. Inspect the immutable
 `broker.transportSettings` before connecting to see each value, unit and source.
 
+<!-- snippet
+import { TopologyManifest } from "@joaofnds/flume";
+import { RedisStreamsBroker, RedisTopologyReceipt } from "@joaofnds/flume-redis";
+
+declare const manifest: TopologyManifest;
+declare const registration: RedisTopologyReceipt;
+-->
 ```ts
 const broker = new RedisStreamsBroker({
   manifest, registration,
@@ -418,6 +481,23 @@ On reclaim, an absent pending row, a different owner or an invalid delivery coun
 
 Open the relay journal on storage owned by the operator. Give its Redis connection permission to read the member's parking stream and append to its replay stream. Persist the selected event and the request ID issued by `newRequestId()` in the caller's authorization record before calling `accept`. Reopening that same record lets a caller retry a lost acceptance reply even after the parking source expires.
 
+<!-- snippet
+import { ManifestSubscription } from "@joaofnds/flume";
+import { ParkedEvent } from "@joaofnds/flume/operator";
+import { RedisStreamsBroker } from "@joaofnds/flume-redis";
+
+interface Approval {
+  readonly event: ParkedEvent;
+  readonly requestId: string;
+}
+
+declare const operatorBroker: RedisStreamsBroker;
+declare const member: ManifestSubscription;
+declare const approvals: {
+  insertIfAbsent(approvalId: string, approval: Approval): Promise<Approval>;
+  load(approvalId: string): Promise<Approval>;
+};
+-->
 ```ts
 import { ParkingOperator, ReplayIntentStore } from "@joaofnds/flume/operator";
 
