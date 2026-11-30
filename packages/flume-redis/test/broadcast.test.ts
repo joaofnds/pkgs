@@ -298,6 +298,68 @@ describe("broadcast liveness", () => {
 		expect(probe.deliveryGaps).toEqual([]);
 	});
 
+	it("reports no delivery gap once a broadcast member recovers the entry whose read reply was lost", async () => {
+		using proxy = await FaultProxy.start(REDIS_URL);
+		const probe = new RecordingBrokerProbe();
+		await using harness = await BrokerHarness.start(
+			{
+				redis: { url: proxy.url },
+				healthCheckInterval: LONGER_THAN_THE_TEST,
+				members: [
+					{
+						name: "cache",
+						delivery: "broadcast",
+						instanceId: uniqueTopic(),
+						maxAttempts: 3,
+						execution: { slots: 1 },
+					},
+				],
+			},
+			probe,
+		);
+		const stream = harness.stream("orders");
+		const [group] = await harness.groupNames("orders");
+		const app = host(harness);
+		const handled: unknown[] = [];
+		const holding = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		app.on(harness.manifest.topics[0].subscriptions[0], {
+			async handle(event) {
+				handled.push(event.payload);
+				if (event.payload !== "seen") return;
+				holding.resolve();
+				await release.promise;
+			},
+		});
+		const liveRead = `STREAMS\r\n$${Buffer.byteLength(stream)}\r\n${stream}\r\n`;
+
+		try {
+			await app.start();
+			await app.emit("orders", "seen");
+			await holding.promise;
+			const withheld = proxy.dropRepliesAfter(liveRead);
+			await app.emit("orders", "lost");
+			release.resolve();
+			await waitForResult(withheld, "the member's withheld read reply");
+			proxy.resume();
+			await waitFor(
+				async () =>
+					handled.length === 2 &&
+					(await harness.maint.xPending(stream, group)).pending === 0,
+				{
+					timeout: 15_000,
+					message: "the member should recover and acknowledge the entry",
+				},
+			);
+		} finally {
+			proxy.resume();
+			await app.stop();
+		}
+
+		expect(handled).toEqual(["seen", "lost"]);
+		expect(probe.deliveryGaps).toEqual([]);
+	});
+
 	it("reports the entries trimmed while a broadcast member held its only slot", async () => {
 		const instanceId = uniqueTopic();
 		const probe = new RecordingBrokerProbe();
@@ -488,6 +550,62 @@ describe("broadcast liveness", () => {
 				group: String(group),
 				after: String(bound),
 				through: skipped.id,
+				missed: "unknown",
+			},
+		]);
+	});
+
+	it("reports an uncounted gap when a broadcast member binds on a group with no read counter", async () => {
+		const probe = new RecordingBrokerProbe();
+		await using harness = await BrokerHarness.start(
+			{
+				healthCheckInterval: LONGER_THAN_THE_TEST,
+				members: [
+					{
+						name: "cache",
+						delivery: "broadcast",
+						instanceId: uniqueTopic(),
+						maxAttempts: 3,
+						execution: { slots: 1 },
+					},
+				],
+			},
+			probe,
+		);
+		const stream = harness.stream("orders");
+		const [group] = await harness.groupNames("orders");
+		const app = host(harness);
+		const handled: unknown[] = [];
+		app.on(harness.manifest.topics[0].subscriptions[0], {
+			async handle(event) {
+				handled.push(event.payload);
+			},
+		});
+		await app.emit("orders", "skipped");
+		await app.emit("orders", "unread");
+		const [skipped, unread] = await harness.entries("orders");
+		await harness.maint.sendCommand([
+			"XGROUP",
+			"SETID",
+			stream,
+			group,
+			skipped.id,
+		]);
+
+		try {
+			await app.start();
+			await waitFor(() => handled.length === 1);
+		} finally {
+			await app.stop();
+		}
+
+		expect(handled).toEqual(["unread"]);
+		expect(probe.deliveryGaps).toEqual([
+			{
+				stream,
+				group,
+				after: skipped.id,
+				through: unread.id,
 				missed: "unknown",
 			},
 		]);
