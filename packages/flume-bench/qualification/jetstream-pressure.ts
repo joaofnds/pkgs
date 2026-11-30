@@ -22,9 +22,13 @@ import {
 	NatsRetentionOperator,
 	NatsTopologyOperator,
 } from "@joaofnds/flume-nats/operator";
-import { JetStreamApiError, jetstreamManager } from "@nats-io/jetstream";
-import { connect } from "@nats-io/transport-node";
-import { eventually, type LocalBrokerLab } from "./local-broker-lab";
+import { JetStreamApiError } from "@nats-io/jetstream";
+import { eventually } from "./local-broker-lab";
+import {
+	effectEvidence,
+	membershipOf,
+	type NatsOperator,
+} from "./nats-operator";
 
 const topic = new Topic("intake");
 const manifest = new TopologyManifest({
@@ -56,27 +60,57 @@ function capacityRefusal(error: unknown) {
 	assert.ok(error.cause instanceof JetStreamApiError, String(error.cause));
 	assert.equal(error.cause.code, 10077);
 	assert.equal(error.cause.message, "maximum bytes exceeded");
+
 	return `${error.cause.code} ${error.cause.message}`;
 }
 
+async function fillUntilRefused(broker: NatsStreamsBroker) {
+	const confirmed: number[] = [];
+	for (let n = 1; n <= 64; n++) {
+		try {
+			await broker.publish(topic, frame(n));
+		} catch (error) {
+			return { confirmed, refusal: capacityRefusal(error) };
+		}
+		confirmed.push(n);
+	}
+
+	assert.fail("the live stream never refused a publish");
+}
+
+function effectStore(path: string) {
+	const db = new DatabaseSync(path);
+	db.exec(
+		"CREATE TABLE effects (membership TEXT, position INTEGER, event TEXT NOT NULL, PRIMARY KEY(membership,position)) STRICT",
+	);
+	const insert = db.prepare(
+		"INSERT INTO effects VALUES (?,?,?) ON CONFLICT DO NOTHING",
+	);
+	const effect = db.prepare(
+		"SELECT 1 FROM effects WHERE membership=? AND position=?",
+	);
+	const recorded = db.prepare(
+		"SELECT position, event FROM effects ORDER BY position",
+	);
+
+	return {
+		record: (membership: string, position: number, event: string) =>
+			insert.run(membership, position, event),
+		settled: (membership: string, position: number) =>
+			Boolean(effect.get(membership, position)),
+		events: () => recorded.all().map((row) => [row.position, row.event]),
+		[Symbol.dispose]: () => db.close(),
+	};
+}
+
+function eventsAt(published: readonly number[]) {
+	return published.map((n, index) => [index + 1, eventId(n).key()]);
+}
+
 export async function qualifyJetStreamPressure(
-	lab: LocalBrokerLab,
+	{ credentials, jsm }: NatsOperator,
 	root: string,
 ) {
-	const servers = await Promise.all(
-		["nats-a", "nats-b", "nats-c"].map((node) =>
-			lab.compose("port", node, "4222"),
-		),
-	);
-	const credentials = { servers, user: "operator", pass: lab.password };
-	await using cleanup = new AsyncDisposableStack();
-	const nc = await connect({
-		...credentials,
-		ignoreClusterUpdates: true,
-		timeout: 2000,
-	});
-	cleanup.defer(() => nc.close());
-	const jsm = await eventually(() => jetstreamManager(nc, { timeout: 2000 }));
 	const journal = DeploymentJournal.create(
 		join(root, "jetstream-pressure"),
 		"jetstream-pressure",
@@ -87,6 +121,7 @@ export async function qualifyJetStreamPressure(
 	const topology = new NatsTopology(manifest, registration, options);
 	const stream = addressFor(topic, manifest.generation).stream.name;
 	const state = async () => (await jsm.streams.info(stream)).state;
+
 	const configured = await jsm.streams.info(stream);
 	assert.equal(configured.config.discard, "new");
 	const limit = configured.config.max_bytes;
@@ -97,28 +132,11 @@ export async function qualifyJetStreamPressure(
 		assert.equal(cluster?.replicas?.filter((r) => r.current).length, 2);
 	});
 
-	const db = new DatabaseSync(join(root, "jetstream-pressure.sqlite"));
-	cleanup.defer(() => db.close());
-	db.exec(
-		"CREATE TABLE effects (membership TEXT, position INTEGER, event TEXT NOT NULL, PRIMARY KEY(membership,position)) STRICT",
+	await using cleanup = new AsyncDisposableStack();
+	const effects = cleanup.use(
+		effectStore(join(root, "jetstream-pressure.sqlite")),
 	);
-	const receipt = topology.consumerReceipt(member);
-	const membershipOf = (consumer: typeof receipt) =>
-		JSON.stringify([consumer.created, consumer.operationId]);
-	const insert = db.prepare(
-		"INSERT INTO effects VALUES (?,?,?) ON CONFLICT DO NOTHING",
-	);
-	const effect = db.prepare(
-		"SELECT 1 FROM effects WHERE membership=? AND position=?",
-	);
-	const recorded = db.prepare(
-		"SELECT position, event FROM effects ORDER BY position",
-	);
-	const recordedEvents = () =>
-		recorded.all().map((row) => [row.position, row.event]);
-	const eventsAt = (published: readonly number[]) =>
-		published.map((n, index) => [index + 1, eventId(n).key()]);
-
+	const membership = membershipOf(topology.consumerReceipt(member));
 	const broker = new NatsStreamsBroker({ topology, nats: credentials });
 	cleanup.defer(() => broker.close());
 	await broker.connect();
@@ -131,8 +149,8 @@ export async function qualifyJetStreamPressure(
 		}),
 		async (msg) => {
 			await gate.promise;
-			insert.run(
-				membershipOf(receipt),
+			effects.record(
+				membership,
 				Number(msg.id),
 				Envelope.parse(msg.body).id.key(),
 			);
@@ -142,17 +160,7 @@ export async function qualifyJetStreamPressure(
 	cleanup.defer(() => running.stop());
 	cleanup.defer(() => gate.resolve());
 
-	const confirmed: number[] = [];
-	let refusal = "";
-	for (let n = 1; !refusal; n++) {
-		assert.ok(n <= 64, "the live stream never refused a publish");
-		await broker.publish(topic, frame(n)).then(
-			() => confirmed.push(n),
-			(error: unknown) => {
-				refusal = capacityRefusal(error);
-			},
-		);
-	}
+	const { confirmed, refusal } = await fillUntilRefused(broker);
 	const full = await state();
 	assert.equal(full.messages, confirmed.length);
 	assert.equal(full.last_seq, confirmed.length);
@@ -172,7 +180,8 @@ export async function qualifyJetStreamPressure(
 		assert.equal(info.ack_floor.stream_seq, full.last_seq);
 		assert.equal(info.num_ack_pending, 0);
 	});
-	assert.deepEqual(recordedEvents(), eventsAt(confirmed));
+	assert.deepEqual(effects.events(), eventsAt(confirmed));
+
 	const rejected = confirmed.length + 1;
 	await assert.rejects(broker.publish(topic, frame(rejected)), (error) => {
 		capacityRefusal(error);
@@ -182,14 +191,12 @@ export async function qualifyJetStreamPressure(
 	assert.equal(settled.messages, full.messages);
 	assert.equal(settled.last_seq, full.last_seq);
 
-	const retention = new NatsRetentionOperator(journal, jsm, topology, {
-		async confirmedThrough({ consumer, firstSequence, lastSequence }) {
-			const membership = membershipOf(consumer);
-			for (let seq = firstSequence; seq <= lastSequence; seq++)
-				if (!effect.get(membership, seq)) return seq - 1;
-			return lastSequence;
-		},
-	});
+	const retention = new NatsRetentionOperator(
+		journal,
+		jsm,
+		topology,
+		effectEvidence(effects.settled),
+	);
 	const purgeStartedAt = performance.now();
 	const purged = await retention.purge(topic, journal.status().revision);
 	assert.equal(purged.through, full.last_seq);
@@ -203,9 +210,10 @@ export async function qualifyJetStreamPressure(
 	assert.equal(resumed.messages, 1);
 	assert.equal(resumed.last_seq, full.last_seq + 1);
 	await eventually(async () => {
-		assert.ok(effect.get(membershipOf(receipt), resumed.last_seq));
+		assert.ok(effects.settled(membership, resumed.last_seq));
 	});
-	assert.deepEqual(recordedEvents(), eventsAt([...confirmed, rejected]));
+	assert.deepEqual(effects.events(), eventsAt([...confirmed, rejected]));
+
 	return {
 		liveBytes: options.liveBytes,
 		limit,

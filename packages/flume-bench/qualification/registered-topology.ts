@@ -15,15 +15,16 @@ import {
 	RedisRetentionOperator,
 	RedisTopologyOperator,
 } from "@joaofnds/flume-redis/operator";
-import {
-	JetStreamApiCodes,
-	jetstream,
-	jetstreamManager,
-} from "@nats-io/jetstream";
-import { connect } from "@nats-io/transport-node";
+import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { createClient } from "redis";
 import { qualifyJetStreamPressure } from "./jetstream-pressure";
 import { eventually, LocalBrokerLab } from "./local-broker-lab";
+import {
+	effectEvidence,
+	membershipOf,
+	type NatsOperator,
+	natsOperator,
+} from "./nats-operator";
 import { qualifyRedisRetentionIncidents } from "./redis-retention-incident";
 
 const manifest = new TopologyManifest({
@@ -207,134 +208,97 @@ async function redis(lab: LocalBrokerLab, root: string) {
 	}
 }
 
-async function nats(lab: LocalBrokerLab, root: string) {
-	const servers = await Promise.all(
-		["nats-a", "nats-b", "nats-c"].map((node) =>
-			lab.compose("port", node, "4222"),
+async function nats({ js, jsm }: NatsOperator, root: string) {
+	const path = join(root, "jetstream");
+	const options = { liveBytes: 1024 ** 2, parkingBytes: 1024 ** 2 };
+	const owner = new NatsTopologyOperator(
+		DeploymentJournal.create(path, "jetstream"),
+		jsm,
+		manifest,
+		options,
+	);
+	const receipt = await eventually(() => owner.registerStream(partition.topic));
+	const { subject } = addressFor(partition.topic, manifest.generation);
+	const old = await js.publish(subject, "historical");
+	const enrolled = await owner.enroll(member);
+	assert.equal(enrolled.startSequence, old.seq + 1);
+	const offline = await js.publish(subject, "while-offline");
+	const reopened = new NatsTopologyOperator(
+		DeploymentJournal.open(path, "jetstream"),
+		jsm,
+		manifest,
+		options,
+	);
+	const registered = await reopened.provision();
+	const durable = await js.consumers.get(receipt.stream, enrolled.durable);
+	const delivery = await durable.next({ expires: 3000 });
+	assert.ok(delivery);
+	assert.equal(delivery.seq, offline.seq);
+	assert.equal(delivery.string(), "while-offline");
+	using effects = jobEffects(root, "jetstream");
+	effects
+		.prepare("INSERT INTO jobs VALUES (?,?,?)")
+		.run(membershipOf(enrolled), String(delivery.seq), delivery.string());
+	assert.ok(await delivery.ackAck({ timeout: 2000 }));
+	const sentinel = await js.publish(subject, "unread");
+	const journal = DeploymentJournal.open(path, "jetstream");
+	const topology = new NatsTopology(manifest, registered, options);
+	const blocked = new NatsRetentionOperator(journal, jsm, topology, {
+		confirmedThrough: async () => undefined,
+	});
+	assert.equal(
+		(await blocked.purge(partition.topic, journal.status().revision)).through,
+		old.seq,
+	);
+	assert.equal(
+		(await jsm.streams.info(receipt.stream)).state.first_seq,
+		offline.seq,
+	);
+	const effect = effects.prepare(
+		"SELECT 1 FROM jobs WHERE membership=? AND position=?",
+	);
+	const retention = new NatsRetentionOperator(
+		journal,
+		jsm,
+		topology,
+		effectEvidence((membership, sequence) =>
+			Boolean(effect.get(membership, String(sequence))),
 		),
 	);
-	const nc = await connect({
-		servers,
-		user: "operator",
-		pass: lab.password,
-		ignoreClusterUpdates: true,
-		timeout: 2000,
+	const purged = await retention.purge(
+		partition.topic,
+		journal.status().revision,
+	);
+	assert.equal(purged.through, offline.seq);
+	assert.equal(
+		(await jsm.streams.info(receipt.stream)).state.first_seq,
+		sentinel.seq,
+	);
+	await reopened.provision();
+	const info = await jsm.consumers.info(receipt.stream, enrolled.durable);
+	assert.equal(info.created, enrolled.created);
+	assert.equal(info.ack_floor.stream_seq, offline.seq);
+	const other = new NatsTopologyOperator(
+		DeploymentJournal.create(join(root, "other-nats"), "jetstream"),
+		jsm,
+		manifest,
+		options,
+	);
+	await assert.rejects(other.provision(), { reason: "manifest-mismatch" });
+	assert.ok(await jsm.consumers.delete(receipt.stream, enrolled.durable));
+	await assert.rejects(reopened.provision(), {
+		code: JetStreamApiCodes.ConsumerNotFound,
 	});
-	try {
-		const js = jetstream(nc);
-		const jsm = await eventually(() => jetstreamManager(nc, { timeout: 2000 }));
-		const path = join(root, "jetstream");
-		const options = { liveBytes: 1024 ** 2, parkingBytes: 1024 ** 2 };
-		const owner = new NatsTopologyOperator(
-			DeploymentJournal.create(path, "jetstream"),
-			jsm,
-			manifest,
-			options,
-		);
-		const receipt = await eventually(() =>
-			owner.registerStream(partition.topic),
-		);
-		const { subject } = addressFor(partition.topic, manifest.generation);
-		const old = await js.publish(subject, "historical");
-		const enrolled = await owner.enroll(member);
-		assert.equal(enrolled.startSequence, old.seq + 1);
-		const offline = await js.publish(subject, "while-offline");
-		const reopened = new NatsTopologyOperator(
-			DeploymentJournal.open(path, "jetstream"),
-			jsm,
-			manifest,
-			options,
-		);
-		const registered = await reopened.provision();
-		const durable = await js.consumers.get(receipt.stream, enrolled.durable);
-		const delivery = await durable.next({ expires: 3000 });
-		assert.ok(delivery);
-		assert.equal(delivery.seq, offline.seq);
-		assert.equal(delivery.string(), "while-offline");
-		using effects = jobEffects(root, "jetstream");
-		const membership = JSON.stringify([
-			enrolled.stream.created,
-			enrolled.created,
-			enrolled.operationId,
-		]);
-		effects
-			.prepare("INSERT INTO jobs VALUES (?,?,?)")
-			.run(membership, String(delivery.seq), delivery.string());
-		assert.ok(await delivery.ackAck({ timeout: 2000 }));
-		const sentinel = await js.publish(subject, "unread");
-		const journal = DeploymentJournal.open(path, "jetstream");
-		const topology = new NatsTopology(manifest, registered, options);
-		const blocked = new NatsRetentionOperator(journal, jsm, topology, {
-			confirmedThrough: async () => undefined,
-		});
-		assert.equal(
-			(await blocked.purge(partition.topic, journal.status().revision)).through,
-			old.seq,
-		);
-		assert.equal(
-			(await jsm.streams.info(receipt.stream)).state.first_seq,
-			offline.seq,
-		);
-		const retention = new NatsRetentionOperator(journal, jsm, topology, {
-			confirmedThrough: async ({
-				stream,
-				consumer,
-				firstSequence,
-				lastSequence,
-			}) => {
-				const key = JSON.stringify([
-					stream.created,
-					consumer.created,
-					consumer.operationId,
-				]);
-				for (let seq = firstSequence; seq <= lastSequence; seq++) {
-					if (
-						!effects
-							.prepare("SELECT 1 FROM jobs WHERE membership=? AND position=?")
-							.get(key, String(seq))
-					)
-						return seq - 1;
-				}
-				return lastSequence;
-			},
-		});
-		const purged = await retention.purge(
-			partition.topic,
-			journal.status().revision,
-		);
-		assert.equal(purged.through, offline.seq);
-		assert.equal(
-			(await jsm.streams.info(receipt.stream)).state.first_seq,
-			sentinel.seq,
-		);
-		await reopened.provision();
-		const info = await jsm.consumers.info(receipt.stream, enrolled.durable);
-		assert.equal(info.created, enrolled.created);
-		assert.equal(info.ack_floor.stream_seq, offline.seq);
-		const other = new NatsTopologyOperator(
-			DeploymentJournal.create(join(root, "other-nats"), "jetstream"),
-			jsm,
-			manifest,
-			options,
-		);
-		await assert.rejects(other.provision(), { reason: "manifest-mismatch" });
-		assert.ok(await jsm.consumers.delete(receipt.stream, enrolled.durable));
-		await assert.rejects(reopened.provision(), {
-			code: JetStreamApiCodes.ConsumerNotFound,
-		});
-		assert.equal((await jsm.consumers.list(receipt.stream).next()).length, 0);
-		return {
-			capturedStart: enrolled.startSequence,
-			offline: offline.seq,
-			ackFloor: info.ack_floor.stream_seq,
-			purgedThrough: purged.through,
-			unread: sentinel.seq,
-			journalRevision: DeploymentJournal.open(path, "jetstream").status()
-				.revision,
-		};
-	} finally {
-		await nc.close();
-	}
+	assert.equal((await jsm.consumers.list(receipt.stream).next()).length, 0);
+	return {
+		capturedStart: enrolled.startSequence,
+		offline: offline.seq,
+		ackFloor: info.ack_floor.stream_seq,
+		purgedThrough: purged.through,
+		unread: sentinel.seq,
+		journalRevision: DeploymentJournal.open(path, "jetstream").status()
+			.revision,
+	};
 }
 
 async function run() {
@@ -369,10 +333,14 @@ async function run() {
 		"45",
 	);
 	console.log("Redis enrollment", JSON.stringify(await redis(lab, root)));
-	console.log("JetStream enrollment", JSON.stringify(await nats(lab, root)));
+	const operator = await natsOperator(lab, cleanup);
+	console.log(
+		"JetStream enrollment",
+		JSON.stringify(await nats(operator, root)),
+	);
 	console.log(
 		"JetStream pressure",
-		JSON.stringify(await qualifyJetStreamPressure(lab, root)),
+		JSON.stringify(await qualifyJetStreamPressure(operator, root)),
 	);
 }
 void run().catch((error) => {
