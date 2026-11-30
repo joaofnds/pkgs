@@ -63,6 +63,7 @@ export type FixtureOptions = Partial<RedisStreamsBrokerOptions> & {
 	readonly generation?: string;
 	readonly members?: readonly ManifestSubscriptionInput[];
 	readonly broadcastMember?: ManifestSubscription;
+	readonly predecessor?: BrokerHarness;
 };
 export class BrokerHarness {
 	private constructor(
@@ -74,6 +75,7 @@ export class BrokerHarness {
 			ReturnType<RedisTopologyAdmin["provisionRoutes"]>
 		>,
 		private readonly revoke?: () => Promise<void>,
+		private readonly issuance?: string,
 	) {}
 
 	static async start(
@@ -114,8 +116,16 @@ export class BrokerHarness {
 						? broadcast[0]
 						: undefined
 					: broadcast.find((m) => m.instanceId === overrides.instanceId));
+			const predecessor = (await overrides.predecessor?.retire()) ?? null;
 			const user = member
-				? await runtimeUser(maint, manifest, registration, reclaim, member)
+				? await runtimeUser(
+						maint,
+						manifest,
+						registration,
+						reclaim,
+						member,
+						predecessor,
+					)
 				: undefined;
 			revoke = user?.close;
 			const broker = new RedisStreamsBroker(
@@ -149,6 +159,7 @@ export class BrokerHarness {
 				manifest,
 				registration,
 				revoke,
+				user?.grants[0]?.issuanceId,
 			);
 		} catch (error) {
 			try {
@@ -174,6 +185,15 @@ export class BrokerHarness {
 
 	async [Symbol.asyncDispose](): Promise<void> {
 		await this.stop();
+	}
+
+	private async retire(): Promise<string> {
+		await this.broker.close();
+		await this.revoke?.();
+		if (this.issuance === undefined)
+			throw new Error("the predecessor harness runs no broadcast member");
+
+		return this.issuance;
 	}
 
 	async makePendingEligible(stream: string, group: string): Promise<void> {

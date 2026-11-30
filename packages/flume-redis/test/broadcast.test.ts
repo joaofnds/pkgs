@@ -14,12 +14,13 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
-import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
+import { uniqueTopic, waitFor, waitForResult } from "@joaofnds/flume-tck";
+import { FaultProxy } from "@joaofnds/flume-test-support";
 import { LoggingBrokerProbe } from "../src";
 import { compareStreamIds } from "../src/stream-id";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { RecordingProbeLogger } from "../src/test-support/recording-probe-logger";
-import { BrokerHarness, fixtureManifest } from "./support/harness";
+import { BrokerHarness, fixtureManifest, REDIS_URL } from "./support/harness";
 
 const NOOP: EventHandler = { async handle() {} };
 
@@ -99,6 +100,8 @@ describe("stable broadcast delivery", () => {
 });
 
 describe("broadcast liveness", () => {
+	const LONGER_THAN_THE_TEST = 60_000;
+
 	function host(harness: BrokerHarness, probe: Probe = new FakeProbe()) {
 		return new Flume({
 			broker: harness.broker,
@@ -192,6 +195,115 @@ describe("broadcast liveness", () => {
 		expect(hostLog.linesAt("error")).toEqual([]);
 	});
 
+	it("reports no delivery gap once a broadcast member that held its only slot reads every entry", async () => {
+		const probe = new RecordingBrokerProbe();
+		await using harness = await BrokerHarness.start(
+			{
+				healthCheckInterval: 25,
+				members: [
+					{
+						name: "cache",
+						delivery: "broadcast",
+						instanceId: uniqueTopic(),
+						maxAttempts: 3,
+						execution: { slots: 1 },
+					},
+				],
+			},
+			probe,
+		);
+		const app = host(harness);
+		const handled: unknown[] = [];
+		const holding = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		app.on(harness.manifest.topics[0].subscriptions[0], {
+			async handle(event) {
+				handled.push(event.payload);
+				if (event.payload !== "seen") return;
+				holding.resolve();
+				await release.promise;
+			},
+		});
+		const payloads = ["seen", "kept-1", "kept-2", "kept-3", "after"];
+
+		try {
+			await app.start();
+			await app.emit("orders", "seen");
+			await holding.promise;
+			for (const payload of payloads.slice(1))
+				await app.emit("orders", payload);
+			release.resolve();
+			await waitFor(() => handled.length === payloads.length);
+		} finally {
+			await app.stop();
+		}
+
+		expect(handled).toEqual(payloads);
+		expect(probe.deliveryGaps).toEqual([]);
+	});
+
+	it("reports no delivery gap while a lost read reply leaves a broadcast member's entry pending", async () => {
+		using proxy = await FaultProxy.start(REDIS_URL);
+		const probe = new RecordingBrokerProbe();
+		const auditInterval = 200;
+		await using harness = await BrokerHarness.start(
+			{
+				redis: { url: proxy.url },
+				healthCheckInterval: auditInterval,
+				members: [
+					{
+						name: "cache",
+						delivery: "broadcast",
+						instanceId: uniqueTopic(),
+						maxAttempts: 3,
+						execution: { slots: 1 },
+					},
+				],
+			},
+			probe,
+		);
+		const stream = harness.stream("orders");
+		const [group] = await harness.groupNames("orders");
+		const pending = async () =>
+			(await harness.maint.xPendingRange(stream, group, "-", "+", 10)).map(
+				(row) => String(row.id),
+			);
+		const app = host(harness);
+		const holding = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		app.on(harness.manifest.topics[0].subscriptions[0], {
+			async handle(event) {
+				if (event.payload !== "seen") return;
+				holding.resolve();
+				await release.promise;
+			},
+		});
+		const liveRead = `STREAMS\r\n$${Buffer.byteLength(stream)}\r\n${stream}\r\n`;
+
+		try {
+			await app.start();
+			await app.emit("orders", "seen");
+			await holding.promise;
+			const withheld = proxy.dropRepliesAfter(liveRead);
+			await app.emit("orders", "lost");
+			const [, lost] = await harness.entries("orders");
+			release.resolve();
+			await waitForResult(withheld, "the member's withheld read reply");
+			await waitFor(async () => (await pending()).includes(lost.id));
+
+			await expect(
+				waitFor(() => probe.deliveryGaps.length > 0, {
+					timeout: 3 * auditInterval,
+				}),
+			).rejects.toThrow();
+
+			expect(await pending()).toContain(lost.id);
+		} finally {
+			proxy.resume();
+			await app.stop();
+		}
+	});
+
 	it("reports the entries trimmed while a broadcast member held its only slot", async () => {
 		const instanceId = uniqueTopic();
 		const probe = new RecordingBrokerProbe();
@@ -253,6 +365,74 @@ describe("broadcast liveness", () => {
 		} finally {
 			await app.stop();
 		}
+	});
+
+	it("reports the entries trimmed while a broadcast member was stopped once its successor reads past them", async () => {
+		const probe = new RecordingBrokerProbe();
+		await using first = await BrokerHarness.start(
+			{
+				healthCheckInterval: LONGER_THAN_THE_TEST,
+				members: [
+					{
+						name: "cache",
+						delivery: "broadcast",
+						instanceId: uniqueTopic(),
+						maxAttempts: 3,
+					},
+				],
+			},
+			probe,
+		);
+		const member = first.manifest.topics[0].subscriptions[0];
+		const stream = first.stream("orders");
+		const [group] = await first.groupNames("orders");
+		const handled: unknown[] = [];
+		const record: EventHandler = {
+			async handle(event) {
+				handled.push(event.payload);
+			},
+		};
+		const stopped = host(first);
+		stopped.on(member, record);
+		await stopped.start();
+		await stopped.emit("orders", "seen");
+		await waitFor(
+			async () =>
+				handled.length === 1 &&
+				(await first.maint.xPending(stream, group)).pending === 0,
+		);
+		await stopped.stop();
+		for (const payload of ["trimmed-1", "trimmed-2", "trimmed-3"])
+			await first.broker.publish(member.topic, encode(payload));
+		const trimmed = (await first.entries("orders")).slice(1);
+		await first.maint.xTrim(stream, "MAXLEN", 0);
+		await using second = await BrokerHarness.start(
+			{
+				healthCheckInterval: LONGER_THAN_THE_TEST,
+				manifest: first.manifest,
+				registration: first.registration,
+				predecessor: first,
+			},
+			probe,
+		);
+		const successor = host(second);
+		successor.on(member, record);
+
+		try {
+			await successor.start();
+			await successor.emit("orders", "after");
+			await waitFor(() => handled.length === 2);
+		} finally {
+			await successor.stop();
+		}
+
+		const [gap] = probe.deliveryGaps;
+		expect(handled).toEqual(["seen", "after"]);
+		expect(probe.deliveryGaps).toEqual([
+			{ stream, group, after: gap.after, through: gap.through, missed: 3 },
+		]);
+		expect(compareStreamIds(gap.after, trimmed[0].id)).toBeLessThan(0);
+		expect(compareStreamIds(gap.through, trimmed[2].id)).toBeGreaterThan(0);
 	});
 
 	it("logs nothing at error level when its broker closes under a running broadcast host", async () => {
