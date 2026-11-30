@@ -402,7 +402,7 @@ open. An idle read connection otherwise hears from the server only once per
 A `socketTimeout` of 0 arms no timeout in `@redis/client`, so the broker leaves it and your
 `pingInterval` as they are.
 
-Each broker gets a fresh UUID for its default Redis consumer name. Overridden competing consumer names must be distinct. On graceful stop, the broker closes the reader and retains the durable group, pending entries and unread position. A returning broadcast member must bind the same declared instance. A new incarnation must fence the old principal before taking over that member.
+Each broker gets a fresh UUID for its default Redis consumer name. Redis keeps a consumer in its group after its broker closes, so each start under the default name adds one idle consumer to every group the broker reads. Those consumers stay until their generation is retired, because [Retire an idle consumer](#retire-an-idle-consumer) removes consumers only from a retired generation. Overridden competing consumer names must be distinct. On graceful stop, the broker closes the reader and retains the durable group, pending entries and unread position. A returning broadcast member must bind the same declared instance. A new incarnation must fence the old principal before taking over that member.
 
 ## Attach a broadcast worker
 
