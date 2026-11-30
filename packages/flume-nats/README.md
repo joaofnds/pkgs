@@ -692,12 +692,29 @@ kill, and every subscription settled again within 37 seconds. That suite
 kills the stream leader under load with every client connected to another
 server, so a client that loses its own server under load is outside it.
 
-To restore the cluster, start the lost server with its retained store. Then
-call `streams.info(stream)` on a JetStream manager and check that
-`cluster.leader` is set, that every entry in `cluster.replicas` reports
-`current`, and that `state.last_seq` matches what the survivors reported.
-`consumers.info(stream, durable)` gives the same `cluster` view for each live
-and replay durable.
+To restore the cluster, open a JetStream manager on the administrator
+connection from the provisioning example and follow these steps:
+
+1. Before you start the lost server, record `state.last_seq` from
+   `streams.info(stream)` for every stream in the deployment's registration
+   (`registration.streams`), and `delivered.stream_seq` and
+   `ack_floor.stream_seq` from `consumers.info(stream, durable)` for every
+   durable in `registration.consumers`. Each call answers with the current
+   leader's view, which the survivors hold.
+2. Start the lost server with its retained store.
+3. Repeat the calls until every stream and durable has `cluster.leader` set
+   and every entry in `cluster.replicas` reports `current`. The entries are
+   the followers only, so with three replicas there are two, and one of them
+   is the returned server. In a rehearsal on three local containers, the
+   returned server logged its catch-up complete about a second after it
+   started. A replica that stays behind has not been rehearsed.
+4. Check that each sequence is the value you recorded, or higher where
+   producers and workers ran during the restart.
+
+Workers connected to the survivors keep running throughout, and stopped
+workers can start once each stream has a new leader. Retry each publish that
+failed with outcome `unknown` during the election from the host outbox, as
+for the loss of two servers below.
 
 Losing two of the three servers stops confirmation, so publishes fail with
 `PublishOutcomeError`. A publish that was submitted and timed out has outcome
