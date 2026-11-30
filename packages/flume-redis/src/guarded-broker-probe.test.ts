@@ -70,6 +70,22 @@ describe(GuardedBrokerProbe, () => {
 		expect(Object.isFrozen(delegate.consumerStoppedCalls[0].error)).toBe(true);
 	});
 
+	it("forwards a frozen copy of a delivery gap", () => {
+		const gap = {
+			stream: "orders",
+			group: "flume:audit:host-a",
+			after: "4-0",
+			through: "6-0",
+			missed: "unknown" as const,
+		};
+
+		probe.deliveryGap(gap);
+
+		expect(delegate.deliveryGaps).toEqual([gap]);
+		expect(delegate.deliveryGaps[0]).not.toBe(gap);
+		expect(Object.isFrozen(delegate.deliveryGaps[0])).toBe(true);
+	});
+
 	it("contains a rejection from the logger after returning to the broker", async () => {
 		const called = Promise.withResolvers<void>();
 		const logger = new LoggingBrokerProbe({

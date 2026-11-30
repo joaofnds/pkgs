@@ -119,6 +119,30 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
+	it("logs a delivery gap at error with the stream, group, window and count", () => {
+		probe.deliveryGap({
+			stream: "orders",
+			group: "flume:audit:host-a",
+			after: "4-0",
+			through: "6-0",
+			missed: 1,
+		});
+
+		expect(logger.lines).toEqual([
+			{
+				level: "error",
+				event: "flume.broker.delivery_gap",
+				fields: {
+					stream: "orders",
+					group: "flume:audit:host-a",
+					after: "4-0",
+					through: "6-0",
+					missed: 1,
+				},
+			},
+		]);
+	});
+
 	it("stringifies a non-Error failure reason", () => {
 		probe.reclaimFailed({
 			name: "ThrownValue",

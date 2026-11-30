@@ -1,6 +1,7 @@
 import { observeFailure, observeSafely } from "@joaofnds/flume";
 import {
 	BrokerProbe,
+	RedisDeliveryGap,
 	RedisDeliveryIssue,
 	RedisParkingIncident,
 } from "./broker-probe";
@@ -42,6 +43,10 @@ export class GuardedBrokerProbe implements BrokerProbe<unknown> {
 		observeSafely(() =>
 			this.delegate.deliveryIssue?.(Object.freeze({ ...issue })),
 		);
+	}
+
+	deliveryGap(gap: RedisDeliveryGap): void {
+		observeSafely(() => this.delegate.deliveryGap?.(Object.freeze({ ...gap })));
 	}
 
 	reclaimed(count: number): void {

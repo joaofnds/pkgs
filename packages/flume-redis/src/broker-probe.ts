@@ -28,6 +28,14 @@ export interface RedisDeliveryIssue {
 		| "dispatch-failed";
 }
 
+export interface RedisDeliveryGap {
+	readonly stream: string;
+	readonly group: string;
+	readonly after: string;
+	readonly through: string;
+	readonly missed: number | "unknown";
+}
+
 export interface BrokerProbe<Failure = FailureObservation> {
 	parkingIncident?(incident: RedisParkingIncident): void;
 	policyFailed?(cause: Failure): void;
@@ -36,6 +44,7 @@ export interface BrokerProbe<Failure = FailureObservation> {
 	reconnected(): void;
 	connectionAbandoned(error: Failure): void;
 	deliveryIssue?(issue: RedisDeliveryIssue): void;
+	deliveryGap?(gap: RedisDeliveryGap): void;
 	reclaimed(count: number): void;
 	reclaimFailed(error: Failure): void;
 	healthCheckFailed(error: Failure): void;

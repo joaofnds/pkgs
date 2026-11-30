@@ -1,4 +1,8 @@
-import { BrokerProbe, RedisDeliveryIssue } from "../broker-probe";
+import {
+	BrokerProbe,
+	RedisDeliveryGap,
+	RedisDeliveryIssue,
+} from "../broker-probe";
 import { ConsumerStall } from "../consumer-stall";
 import { ConsumerStop } from "../consumer-stop";
 
@@ -32,6 +36,11 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	readonly deliveryIssues: RedisDeliveryIssue[] = [];
 	deliveryIssue(issue: RedisDeliveryIssue): void {
 		this.deliveryIssues.push(issue);
+	}
+
+	readonly deliveryGaps: RedisDeliveryGap[] = [];
+	deliveryGap(gap: RedisDeliveryGap): void {
+		this.deliveryGaps.push(gap);
 	}
 
 	reclaimed(count: number): void {

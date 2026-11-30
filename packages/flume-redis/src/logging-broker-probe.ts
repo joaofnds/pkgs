@@ -5,6 +5,7 @@ import {
 } from "@joaofnds/flume";
 import {
 	BrokerProbe,
+	RedisDeliveryGap,
 	RedisDeliveryIssue,
 	RedisParkingIncident,
 } from "./broker-probe";
@@ -44,6 +45,10 @@ export class LoggingBrokerProbe implements BrokerProbe {
 
 	deliveryIssue(issue: RedisDeliveryIssue): void | PromiseLike<void> {
 		return this.logger.error("flume.broker.delivery_issue", { ...issue });
+	}
+
+	deliveryGap(gap: RedisDeliveryGap): void | PromiseLike<void> {
+		return this.logger.error("flume.broker.delivery_gap", { ...gap });
 	}
 
 	reclaimed(count: number): void | PromiseLike<void> {
