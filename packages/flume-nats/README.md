@@ -69,8 +69,9 @@ try {
 bun add @joaofnds/flume @joaofnds/flume-nats @nats-io/transport-node@3.4.0 @nats-io/jetstream@3.4.0
 ```
 
-`@nats-io/transport-node` and `@nats-io/jetstream` are peer dependencies. The
-replicated profile is exercised on NATS Server 2.15.3.
+`@nats-io/transport-node` and `@nats-io/jetstream` are peer dependencies.
+[Qualified deployment profile](#qualified-deployment-profile) names the one
+NATS Server release that is qualified.
 The package bundles a private copy of the 3.4.0 TCP protocol and driver. This
 release of the SDK selects transport through a module-wide factory. The private
 copy makes an interrupted CONNECT handshake finish on socket closure. It
@@ -78,6 +79,36 @@ lets a Flume connection own its sockets and DNS requests while applications
 continue using their own TCP and WebSocket clients. SDK errors keep their
 public constructors. Native wire debugging exposes authenticated protocol frames and
 is refused. Supply a broker probe for connection and delivery diagnostics. Bundled license texts ship under `dist/licenses`.
+
+## Qualified deployment profile
+
+Release qualification runs three NATS Server 2.15.3 servers in one cluster.
+Each server has its own file store and this JetStream configuration. Other
+server versions and other JetStream storage settings are not qualified.
+
+```
+jetstream {
+  store_dir: "/data/jetstream"
+  max_file_store: 1GB
+  sync_interval: always
+}
+```
+
+Every stream uses the replicated profile described under
+[Register a generation](#register-a-generation), and every client
+authenticates. Workers connect as a runtime user holding the worker grants
+described there, and a separate admin user provisions the topology.
+Qualification runs the [reference workloads](../flume/README.md#release-qualification) on this profile and does not
+measure a NATS capacity limit.
+
+To see whether a subscription keeps up, call
+`topology.inspectConsumer(manager, member)` with a JetStream manager. It checks
+the registered stream and durable, then returns JetStream's consumer info.
+`num_pending` counts records not yet delivered to the durable and
+`num_ack_pending` counts delivered records awaiting settlement. A `num_pending`
+that keeps growing means the subscription is falling behind its publishers.
+Each call makes two JetStream API requests, so sample it on your metrics
+interval.
 
 ## Register a generation
 
@@ -160,8 +191,11 @@ enrollment through the journal preserves that frontier across intervening writes
 Before use, the runtime compares the stream and durable creation timestamps,
 exact subject, storage, retention, durable policy and manifest revision. A
 replacement socket must pass the same checks. Missing or incompatible resources
-prevent delivery. The same checks bind the replay stream and durable to the
-registered member. Include both pairs of receipts when moving an installation
+prevent delivery. A stream edited after registration, for example to add a
+maximum age or to discard old records when full, fails that comparison. A
+broker started against it refuses to consume and refuses publishes, so
+expiring live records by age and discarding old records are not supported.
+The same checks bind the replay stream and durable to the registered member. Include both pairs of receipts when moving an installation
 to this profile.
 
 The `single-node-test` profile provisions one replica for disposable tests.

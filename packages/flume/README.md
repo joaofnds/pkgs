@@ -340,7 +340,12 @@ same request and immutable event evidence. Acceptance saves the envelope before
 returning, so expiry of the source no longer prevents that request from resuming.
 A relay call spends one eligible reservation per selected intent. Schedule the
 next call using its persisted `nextEligibleAt`. The default cap is five reservations
-in five minutes with two concurrent sends. Inspect an exhausted intent's last
+in five minutes with two concurrent sends. To change the policy, pass it as the
+second argument, as in `ReplayIntentStore.open(directory, { maxAttempts: 3 })`.
+Omitted fields keep their defaults, each field accepts a bounded range such as
+1 to 10 reservations or 1 to 4 concurrent sends, and `store.policy` shows the
+resolved values. The first open saves the policy in the directory. A later open
+without a policy reuses it, and one with a different policy throws. Inspect an exhausted intent's last
 outcome and `possiblePublication` before intervening. A terminal receipt releases
 the payload and counts its retained metadata against the byte limit until pruning.
 After the receipt horizon
@@ -456,6 +461,70 @@ as a page.
 tiers — an API that only emits, a worker pool that only processes — use `Dispatcher`
 (publish only) and `Worker` (consume + publish for dead-letter) directly. Both take
 plain dependencies, so there is no DI framework in the way.
+
+## Release qualification
+
+A release is published only from a CI run in which every qualification cell
+passed against the exact archives being published. The release script refuses
+an archive whose bytes, version or revision differ from the qualified one. Each
+cell installs the packed `@joaofnds/flume`, `@joaofnds/flume-redis`,
+`@joaofnds/flume-nats` and `@joaofnds/throughput` archives into an empty
+project and drives them against real brokers in Docker. The matrix runs once on
+Node 24.22.3 and once on Node 26.13.1. It covers the quickstart and tuning
+examples, the broker fault suites, and steady, burst and backlog workloads for
+jobs and service events on both adapters. Other Node versions satisfy the
+packages' `engines` range but are not qualified.
+
+The qualified brokers are Redis 8.10.3 through `redis@6.3.1` and NATS Server
+2.15.3 through the 3.4.0 `@nats-io` clients. The adapters declare these exact
+peer versions. Redis runs as a primary and one asynchronous replica, and NATS
+runs three servers with separate file stores and three-replica streams. Every
+client authenticates. The
+[Redis](../flume-redis/README.md#qualified-deployment-profile) and
+[JetStream](../flume-nats/README.md#qualified-deployment-profile) guides give
+each broker's settings and limits.
+
+The workloads follow two reference shapes. A job queue has one competing
+subscription served by four replicas with four slots each. It receives 100
+jobs per second, with a burst of 250 per second for 10 seconds. Payloads are
+85% 1 KiB, 14% 4 KiB and 1% 60 KiB, and handlers take 20 ms for 90% of jobs,
+50 ms for 9% and 200 ms for 1%. A service event feeds two subscriptions, each
+served by two replicas with four slots. It receives 200 events per second, with
+a burst of 400 per second for 5 seconds, and every event produces one effect
+per subscription. Payloads are 90% 512 B, 9% 4 KiB and 1% 60 KiB, and handlers
+take 5 ms, 20 ms and 100 ms in the same proportions. Each handler commits its
+effect and receipt under the event ID. An independent ledger then requires
+every confirmed publish to have exactly one committed effect per subscription.
+[Measurement rules](../flume-bench/README.md#resilience-qualification-measurements)
+
+Each 60-second steady window must settle at least 5920 of its 6000 job effects,
+or 23856 of its 24000 service-event effects. Every burst publish must be
+confirmed and every effect must reconcile after ingress stops. The backlog case
+publishes 15 minutes of jobs, or five minutes of events, while every worker is
+stopped. The broker must retain all of it, each subscription must settle its
+first effect within 60 seconds of the workers' return, and every effect must
+then reconcile. The fault suites
+kill the Redis primary or the JetStream stream leader under load, and each
+subscription must settle its first effect after the failure within five
+minutes of the kill. Other suites hold a handler across six worker
+replacements, cut a generation over on each broker, refuse a missing registered
+topology, replay parked records, and kill a controller during Redis
+memory-pressure recovery. The quickstart also confirms a publish whose reply
+was lost.
+
+Qualification shows that a release keeps up with the reference rates. It does
+not find the rate at which a release falls behind, so higher rates are not
+qualified. Every broker in the qualification shares one Docker host, so the
+suites cover process, network and retained-volume faults on that host. A
+failure of the physical host, its power or its storage controller takes every
+replica down together and lies outside what qualification shows. Broker backup
+and restore have not been rehearsed, so restoring Redis or JetStream data from
+a backup is not qualified.
+
+Flume does not preserve publish order, within a subscription or across
+subscriptions. Each replica runs up to its slot count of handlers at once, a
+retried delivery returns after later events, and each subscription advances on
+its own. Handlers must produce the right result for any order of delivery.
 
 ## Testing
 

@@ -115,6 +115,14 @@ a handler is busy, a read-only health check inspects that group with a one-entry
 `XPENDING` query. A handler can still be executing after a terminal outcome.
 Its attempt to acknowledge through that closed consumer will reject.
 
+Call `broker.sampleSaturation()` to see whether consumers keep up. For each
+running consumer it returns the stream's length as `streamDepth`, the group's
+delivered but unsettled entries as `pendingCount`, the entries not yet
+delivered to the group as `consumerLag`, and the consumer's fresh deliveries
+per second as `throughputPerSecond`. `consumerLag` is `null` when Redis cannot
+compute it. A lag that keeps growing means the subscription is falling behind
+its publishers. Each call reads Redis, so sample it on your metrics interval.
+
 ## Why a plain-command adapter
 
 BullMQ moves jobs between states with **server-side Lua scripts**, and Redis runs Lua on
@@ -138,6 +146,22 @@ bun add @joaofnds/flume @joaofnds/flume-redis redis@6.3.1
 ```
 
 The adapter uses the Redis 6.3.1 peer for native queue and socket retirement. The package uses Flume core and measures fresh delivery throughput.
+
+## Qualified deployment profile
+
+Release qualification runs Redis 8.10.3 as a primary and one asynchronous replica, each on its own data volume and started with these settings. Other Redis versions and other persistence or memory settings are not qualified.
+
+```
+appendonly yes
+appendfsync always
+maxmemory 1gb
+maxmemory-policy noeviction
+requirepass <secret>
+```
+
+With `appendfsync always`, Redis fsyncs the append-only file before it replies to a write, so the storage's fsync cost is added to every publish, settlement and parking round trip. The workload qualification fixes that cost at 1 ms per fsync on both nodes, and storage whose fsync takes longer is unsupported. At 1 ms, on a quiet 18-core Apple M5 Pro, the service-event steady workload settled at least 23950 of the 24000 effects offered in each minute, against a required 23856. That leaves almost no spare capacity at the reference rates.
+
+Measure the fsync cost of the volume that will hold the append-only file before you deploy, with a storage benchmark that times individual fsync calls. Redis's latency monitor gives only an upper bound. With `latency-monitor-threshold 1`, `LATENCY HISTORY aof-fsync-always` lists the slowest fsync of each second in whole milliseconds, and on the qualified storage, where every fsync took 1 ms, it read 2 to 4 ms.
 
 ## Reader recovery
 
