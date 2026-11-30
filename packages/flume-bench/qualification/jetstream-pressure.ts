@@ -38,9 +38,13 @@ const options = {
 };
 const payloadBytes = 4096;
 
+function eventId(n: number) {
+	return new EventId({ producer: "intake", value: String(n) });
+}
+
 function frame(n: number) {
 	return new Envelope({
-		id: new EventId({ producer: "intake", value: String(n) }),
+		id: eventId(n),
 		payload: Buffer.alloc(payloadBytes, n % 256),
 		dispatchedAt: new Date(),
 	}).toBytes();
@@ -101,17 +105,24 @@ export async function qualifyJetStreamPressure(
 	const receipt = topology.consumerReceipt(member);
 	const membershipOf = (consumer: typeof receipt) =>
 		JSON.stringify([consumer.created, consumer.operationId]);
-	const insert = db.prepare("INSERT INTO effects VALUES (?,?,?)");
+	const insert = db.prepare(
+		"INSERT INTO effects VALUES (?,?,?) ON CONFLICT DO NOTHING",
+	);
 	const effect = db.prepare(
 		"SELECT 1 FROM effects WHERE membership=? AND position=?",
 	);
-	const effects = db.prepare("SELECT count(*) AS n FROM effects");
+	const recorded = db.prepare(
+		"SELECT position, event FROM effects ORDER BY position",
+	);
+	const recordedEvents = () =>
+		recorded.all().map((row) => [row.position, row.event]);
+	const eventsAt = (published: readonly number[]) =>
+		published.map((n, index) => [index + 1, eventId(n).key()]);
 
 	const broker = new NatsStreamsBroker({ topology, nats: credentials });
 	cleanup.defer(() => broker.close());
 	await broker.connect();
 	const gate = Promise.withResolvers<void>();
-	cleanup.defer(() => gate.resolve());
 	const running = await broker.consume(
 		new Subscription({
 			...member,
@@ -129,6 +140,7 @@ export async function qualifyJetStreamPressure(
 		},
 	);
 	cleanup.defer(() => running.stop());
+	cleanup.defer(() => gate.resolve());
 
 	const confirmed: number[] = [];
 	let refusal = "";
@@ -160,7 +172,7 @@ export async function qualifyJetStreamPressure(
 		assert.equal(info.ack_floor.stream_seq, full.last_seq);
 		assert.equal(info.num_ack_pending, 0);
 	});
-	assert.equal(effects.get()?.n, confirmed.length);
+	assert.deepEqual(recordedEvents(), eventsAt(confirmed));
 	const rejected = confirmed.length + 1;
 	await assert.rejects(broker.publish(topic, frame(rejected)), (error) => {
 		capacityRefusal(error);
@@ -178,7 +190,7 @@ export async function qualifyJetStreamPressure(
 			return lastSequence;
 		},
 	});
-	const removedAt = performance.now();
+	const purgeStartedAt = performance.now();
 	const purged = await retention.purge(topic, journal.status().revision);
 	assert.equal(purged.through, full.last_seq);
 	const drained = await state();
@@ -186,14 +198,14 @@ export async function qualifyJetStreamPressure(
 	assert.equal(drained.first_seq, full.last_seq + 1);
 
 	await broker.publish(topic, frame(rejected));
-	const recoveryMs = Math.round(performance.now() - removedAt);
+	const recoveryMs = Math.round(performance.now() - purgeStartedAt);
 	const resumed = await state();
 	assert.equal(resumed.messages, 1);
 	assert.equal(resumed.last_seq, full.last_seq + 1);
 	await eventually(async () => {
 		assert.ok(effect.get(membershipOf(receipt), resumed.last_seq));
 	});
-	assert.equal(effects.get()?.n, confirmed.length + 1);
+	assert.deepEqual(recordedEvents(), eventsAt([...confirmed, rejected]));
 	return {
 		liveBytes: options.liveBytes,
 		limit,
