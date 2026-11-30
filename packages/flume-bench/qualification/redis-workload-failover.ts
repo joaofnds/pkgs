@@ -14,7 +14,7 @@ import {
 	TopologyManifest,
 } from "@joaofnds/flume";
 import { DeploymentJournal } from "@joaofnds/flume/operator";
-import { RedisAddresses, RedisTopologyAdmin } from "@joaofnds/flume-redis";
+import { RedisAddresses } from "@joaofnds/flume-redis";
 import { RedisTopologyOperator } from "@joaofnds/flume-redis/operator";
 import { declarationFor, openBroker } from "../benchmark/bench-topology";
 import { eventually } from "./local-broker-lab";
@@ -84,12 +84,11 @@ async function run() {
 		manifest,
 	).provision();
 	await barrier(original, promoted);
-	const verify = async (c: Client) => {
-		const admin = new RedisTopologyAdmin(c, manifest, registration.authority);
-		await admin.verifyRoutes(registration);
-		for (const member of subscriptions)
-			await admin.verifyEnrollment(member, "0-0");
-	};
+	const verify = async (c: Client) =>
+		assert.deepEqual(
+			await new RedisTopologyOperator(journal, c, manifest).provision(),
+			registration,
+		);
 	await verify(promoted);
 	const oldProfile = await profile(original),
 		replicaProfile = await profile(promoted);
