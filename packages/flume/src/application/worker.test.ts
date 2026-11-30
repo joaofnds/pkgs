@@ -4,6 +4,7 @@ import { PermanentFailure } from "../domain/permanent-failure";
 import {
 	type Bytes,
 	type Consumer,
+	ConsumerBindingError,
 	ConsumerLifetime,
 	type DeliveredMessage,
 	DeliveryMode,
@@ -1186,6 +1187,43 @@ describe(Worker, () => {
 			await w.start();
 
 			await expect(w.start()).rejects.toThrow(WorkerAlreadyStartedError);
+		});
+
+		it("rejects a restart after a resolved stop and leaves no consumer reading", async () => {
+			const sub = subscription();
+			const w = worker();
+			w.register(sub);
+			await w.start();
+			await w.stop();
+
+			await expect(w.start()).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
+
+			await expect(
+				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
+			).rejects.toThrow();
+		});
+
+		it("rejects a retry after a refused start and leaves no consumer reading", async () => {
+			const sub = subscription();
+			const refusal = new ConsumerBindingError("refused", new Error("denied"));
+			let refuse = true;
+			const w = worker(probe, {
+				async prepare(binding, deliver) {
+					if (refuse) {
+						refuse = false;
+						throw refusal;
+					}
+					return broker.prepare(binding, deliver);
+				},
+			});
+			w.register(sub);
+			await expect(w.start()).rejects.toBe(refusal);
+
+			await expect(w.start()).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
+
+			await expect(
+				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
+			).rejects.toThrow();
 		});
 
 		it("rejects registration after start", async () => {
