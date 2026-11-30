@@ -524,8 +524,7 @@ test("starts a beginning member enrolled after a trim at the oldest retained ent
 	await withAdmin(manifest, async (admin, client, addresses) => {
 		await admin.provisionRoutes();
 		const stream = addresses.stream(member.topic);
-		for (const id of ["100-1", "100-2", "100-3"])
-			await client.xAdd(stream, id, { payload: id });
+		await append(client, stream, ["100-1", "100-2", "100-3"]);
 		await client.xTrim(stream, "MINID", "100-2");
 		await admin.enroll(member, await admin.captureFrontier(member));
 
