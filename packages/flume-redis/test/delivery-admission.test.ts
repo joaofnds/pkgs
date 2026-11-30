@@ -636,6 +636,32 @@ it("spends a broker delivery without starting a callback after a paused read los
 	});
 });
 
+it("reports nothing for a batch sibling refused because the first handler stopped its consumer, leaving the sibling pending", async () => {
+	const probe = new RecordingBrokerProbe();
+	await using h = await BrokerHarness.start(
+		{ readCount: 2, members: [{ name: "h", execution: { slots: 2 } }] },
+		probe,
+	);
+	const sub = subscription(h),
+		stream = h.stream(sub.topic),
+		group = h.group("orders", "h");
+	const first = await h.maint.xAdd(stream, "*", { payload: "first" });
+	const sibling = await h.maint.xAdd(stream, "*", { payload: "sibling" });
+	const seen: string[] = [];
+	const stopped = Promise.withResolvers<void>();
+	const prepared = await h.broker.prepare(sub, async (msg) => {
+		seen.push(msg.id);
+		stopped.resolve(prepared.stop());
+	});
+
+	await prepared.activate();
+	await stopped.promise;
+
+	expect(seen).toEqual([String(first)]);
+	expect(await h.pendingCount("orders", group, String(sibling))).toBe(1);
+	expect(probe.deliveryIssues).toEqual([]);
+});
+
 it("parks an identified permanent failure on its first native delivery", async () => {
 	await using h = await BrokerHarness.start({
 		members: [{ name: "permanent", namespace: "p6" }],
