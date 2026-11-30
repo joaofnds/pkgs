@@ -685,9 +685,12 @@ an undeclared or missing partition cannot provision it.
 With three servers and three-replica streams, losing one server needs no
 operator action to keep delivering. The remaining two servers elect a new
 stream leader, and clients connected to them keep publishing and settling.
-The JetStream workload failover suite kills the stream leader under load with
-every client connected to another server, so a client that loses its own
-server under load is outside that suite.
+Until the new leader is elected, publishes to a stream the lost server led
+can time out, and its subscriptions stop settling. In the JetStream workload
+failover suite the live stream had a new leader 5 to 9 seconds after the
+kill, and every subscription settled again within 37 seconds. That suite
+kills the stream leader under load with every client connected to another
+server, so a client that loses its own server under load is outside it.
 
 To restore the cluster, start the lost server with its retained store. Then
 call `streams.info(stream)` on a JetStream manager and check that
