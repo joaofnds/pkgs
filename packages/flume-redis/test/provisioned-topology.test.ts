@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
 	ManifestSubscription,
 	RetryPolicy,
@@ -537,5 +537,120 @@ test("starts a beginning member enrolled after a trim at the oldest retained ent
 		);
 
 		expect(delivered?.[0].messages[0].id).toBe("100-2");
+	});
+});
+
+type AdminClient = ReturnType<typeof clientFor>;
+
+async function append(client: AdminClient, stream: string, ids: string[]) {
+	for (const id of ids) await client.xAdd(stream, id, { payload: id });
+}
+
+async function enrolledReadCounter(
+	startFrom: "beginning" | "new",
+	beforeCapture: (client: AdminClient, stream: string) => Promise<unknown>,
+	beforeEnroll: (client: AdminClient, stream: string) => Promise<unknown>,
+): Promise<number | null> {
+	const manifest = manifestFor(startFrom);
+	const member = manifest.topics[0].subscriptions[0];
+	return withAdmin(manifest, async (admin, client, addresses) => {
+		await admin.provisionRoutes();
+		const stream = addresses.stream(member.topic);
+		await beforeCapture(client, stream);
+		const frontier = await admin.captureFrontier(member);
+		await beforeEnroll(client, stream);
+		await admin.enroll(member, frontier);
+		const group = addresses.group(member, "");
+		const groups = await client.xInfoGroups(stream);
+		return groups.find((g) => g.name === group)?.["entries-read"] ?? null;
+	});
+}
+
+test("enrollment seeds a new member's read counter with every entry a quiet stream added", async () => {
+	const counter = await enrolledReadCounter(
+		"new",
+		(client, stream) => append(client, stream, ["100-1", "100-2", "100-3"]),
+		async () => {},
+	);
+
+	expect(counter).toBe(3);
+});
+
+test("enrollment seeds a beginning member's read counter with the entries trimmed before its frontier", async () => {
+	const counter = await enrolledReadCounter(
+		"beginning",
+		async (client, stream) => {
+			await append(client, stream, ["100-1", "100-2", "100-3", "100-4"]);
+			await client.xTrim(stream, "MAXLEN", 2);
+		},
+		async () => {},
+	);
+
+	expect(counter).toBe(2);
+});
+
+test("enrollment seeds a member's read counter with every entry a stream trimmed empty had added", async () => {
+	const counter = await enrolledReadCounter(
+		"beginning",
+		async (client, stream) => {
+			await append(client, stream, ["100-1", "100-2"]);
+			await client.xTrim(stream, "MAXLEN", 0);
+		},
+		async () => {},
+	);
+
+	expect(counter).toBe(2);
+});
+
+test("enrollment seeds a member's read counter below the entries appended after its frontier was captured", async () => {
+	const counter = await enrolledReadCounter(
+		"new",
+		(client, stream) => append(client, stream, ["100-1", "100-2"]),
+		(client, stream) => append(client, stream, ["100-3", "100-4", "100-5"]),
+	);
+
+	expect(counter).toBe(2);
+});
+
+describe("when enrollment cannot count the entries at its frontier", () => {
+	test("leaves the read counter unknown after the entries above the frontier were trimmed", async () => {
+		const counter = await enrolledReadCounter(
+			"new",
+			(client, stream) => append(client, stream, ["100-1", "100-2"]),
+			async (client, stream) => {
+				await append(client, stream, ["100-3", "100-4"]);
+				await client.xTrim(stream, "MAXLEN", 0);
+			},
+		);
+
+		expect(counter).toBeNull();
+	});
+
+	test("leaves the read counter unknown after an entry above the frontier was deleted", async () => {
+		const counter = await enrolledReadCounter(
+			"new",
+			(client, stream) => append(client, stream, ["100-1", "100-2"]),
+			async (client, stream) => {
+				await append(client, stream, ["100-3", "100-4"]);
+				await client.xDel(stream, "100-4");
+			},
+		);
+
+		expect(counter).toBeNull();
+	});
+
+	test("leaves the read counter unknown when more entries follow the frontier than it scans", async () => {
+		const counter = await enrolledReadCounter(
+			"new",
+			(client, stream) => append(client, stream, ["100-1"]),
+			(client, stream) =>
+				append(
+					client,
+					stream,
+					Array.from({ length: 257 }, (_, index) => `101-${index + 1}`),
+				),
+		);
+
+		expect(counter).toBeNull();
 	});
 });

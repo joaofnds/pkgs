@@ -18,8 +18,22 @@ import {
 	sameReceipt,
 	streamId,
 } from "./redis-registration";
+import { compareStreamIds } from "./stream-id";
 
 export type { RedisAdminClient } from "./redis-admin-session";
+
+const SEED_SCAN_LIMIT = 256;
+
+function count(value: unknown): number {
+	if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+		throw drift("stream counter");
+	return value;
+}
+
+function predecessor(id: string): string {
+	const [ms, seq] = id.split("-").map(BigInt);
+	return seq > 0n ? `${ms}-${seq - 1n}` : `${ms - 1n}-18446744073709551615`;
+}
 
 // WATCH belongs to a connection. The caller dedicates this RESP2 admin connection to
 // the operator. node-redis checks its physical socket epoch again when executing MULTI.
@@ -298,8 +312,7 @@ export class RedisTopologyAdmin {
 		if (member.startFrom === "new" || first === null)
 			return streamId(String(info.get("last-generated-id")));
 		if (!Array.isArray(first)) throw drift("first retained entry");
-		const [ms, seq] = streamId(String(first[0])).split("-").map(BigInt);
-		return seq > 0n ? `${ms}-${seq - 1n}` : `${ms - 1n}-18446744073709551615`;
+		return predecessor(streamId(String(first[0])));
 	}
 
 	async enroll(member: ManifestSubscription, frontier: string): Promise<void> {
@@ -328,6 +341,7 @@ export class RedisTopologyAdmin {
 				throw drift("group enrollment intent");
 			await this.transaction([["SET", key, pending]], ["OK"]);
 		});
+		const entriesRead = await this.entriesReadAt(stream, frontier);
 		await this.session.watched(keys, async () => {
 			const receipt = await this.get(key);
 			if (receipt === ready) return;
@@ -337,12 +351,19 @@ export class RedisTopologyAdmin {
 			if ([...replayGroups.keys()].some((name) => name !== group))
 				throw drift("foreign replay group");
 			const commands: string[][] = [];
-			for (const [key, origin, observed] of [
-				[stream, frontier, (await this.groups(stream)).get(group)],
-				[replay, "0-0", replayGroups.get(group)],
+			for (const [key, origin, observed, seed] of [
+				[stream, frontier, (await this.groups(stream)).get(group), entriesRead],
+				[replay, "0-0", replayGroups.get(group), undefined],
 			] as const) {
 				if (observed === undefined)
-					commands.push(["XGROUP", "CREATE", key, group, origin]);
+					commands.push([
+						"XGROUP",
+						"CREATE",
+						key,
+						group,
+						origin,
+						...(seed === undefined ? [] : ["ENTRIESREAD", String(seed)]),
+					]);
 				else if (observed !== origin)
 					throw drift("unconfirmed native group frontier");
 			}
@@ -367,6 +388,54 @@ export class RedisTopologyAdmin {
 			await this.confirm(key, ready);
 		});
 		await this.registration.verifyMember(this.client, member);
+	}
+
+	private async entriesReadAt(
+		stream: string,
+		frontier: string,
+	): Promise<number | undefined> {
+		const [reply, above] = await this.session.snapshot([
+			["XINFO", "STREAM", stream],
+			[
+				"XRANGE",
+				stream,
+				`(${frontier}`,
+				"+",
+				"COUNT",
+				String(SEED_SCAN_LIMIT + 1),
+			],
+		]);
+		const info = fields(reply);
+		const added = count(info.get("entries-added"));
+		if (
+			compareStreamIds(
+				streamId(String(info.get("last-generated-id"))),
+				frontier,
+			) <= 0
+		)
+			return added;
+
+		const first = info.get("first-entry");
+		if (!Array.isArray(above) || (first !== null && !Array.isArray(first)))
+			throw drift("stream snapshot");
+		if (
+			first === null ||
+			compareStreamIds(
+				streamId(String(info.get("max-deleted-entry-id"))),
+				frontier,
+			) > 0
+		)
+			return undefined;
+
+		const firstId = streamId(String(first[0]));
+		if (predecessor(firstId) === frontier)
+			return added - count(info.get("length"));
+		if (
+			compareStreamIds(firstId, frontier) <= 0 &&
+			above.length <= SEED_SCAN_LIMIT
+		)
+			return added - above.length;
+		return undefined;
 	}
 
 	// Confirmation invalidates earlier trim observations even if a preceding EXEC

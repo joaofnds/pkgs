@@ -16,17 +16,27 @@ export class RedisAdminSession {
 		private readonly physical = client,
 	) {}
 
-	async watched<T>(keys: string[], work: () => Promise<T>): Promise<T> {
-		if (activeTransactions.has(this.physical))
-			throw drift("busy admin connection");
-		activeTransactions.add(this.physical);
-		try {
+	watched<T>(keys: string[], work: () => Promise<T>): Promise<T> {
+		return this.exclusive(async () => {
 			await this.client.watch(keys);
 			try {
 				return await work();
 			} finally {
 				await this.client.unwatch();
 			}
+		});
+	}
+
+	snapshot(commands: string[][]): Promise<unknown[]> {
+		return this.exclusive(() => this.execute(commands));
+	}
+
+	private async exclusive<T>(work: () => Promise<T>): Promise<T> {
+		if (activeTransactions.has(this.physical))
+			throw drift("busy admin connection");
+		activeTransactions.add(this.physical);
+		try {
+			return await work();
 		} finally {
 			activeTransactions.delete(this.physical);
 		}
