@@ -3,6 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
 	copyFile,
+	cp,
 	mkdir,
 	mkdtemp,
 	readdir,
@@ -55,6 +56,11 @@ export async function prepareFaults(consumer: string) {
 			}
 		}
 	}
+	await cp(
+		"qualification/fsync-delay",
+		join(consumer, "qualification", "fsync-delay"),
+		{ recursive: true },
+	);
 	const support = join(consumer, "node_modules/@joaofnds/flume-test-support");
 	await mkdir(support);
 	await exec("bun", [
