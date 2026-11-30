@@ -984,7 +984,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		this.shutdown.abort(new BrokerClosedError());
 		const operations = [
 			this.handle.stop(),
-			this.sockets.close().then(() => this.finalAudit()),
+			this.sockets.close().finally(() => this.finalAudit()),
 			Promise.resolve().then(() => this.throughput.stop()),
 			this.opening?.catch(() => {}),
 		];
