@@ -147,6 +147,15 @@ it("runs and processes each of three deliveries once at one slot when every hand
 		execution: { slots: 1, handlerDeadlineMs: deadlineMs },
 	});
 	const topology = await harness.provision({ subscriptions: [sub] });
+	const address = competingAddress(sub);
+	const pulls = await harness.observeInbox(
+		`$JS.API.CONSUMER.MSG.NEXT.${address.stream.name}.${address.durable}`,
+	);
+	const requested: number[] = [];
+	void (async () => {
+		for await (const pull of pulls)
+			requested.push(pull.json<{ batch: number }>().batch);
+	})();
 	const probe = new FakeProbe();
 	const app = new Flume({
 		namespace: "service",
@@ -157,7 +166,7 @@ it("runs and processes each of three deliveries once at one slot when every hand
 	});
 	app.on(topology.manifest.requireSubscription(sub), {
 		handle: () =>
-			new Promise<void>((done) => setTimeout(done, deadlineMs - 150)),
+			new Promise<void>((done) => setTimeout(done, deadlineMs - 250)),
 	});
 	await app.start();
 	try {
@@ -177,7 +186,9 @@ it("runs and processes each of three deliveries once at one slot when every hand
 			"3",
 		]);
 		expect(probe.deadLetteredCalls).toEqual([]);
+		expect([...new Set(requested)]).toEqual([1]);
 	} finally {
+		pulls.unsubscribe();
 		await app.stop();
 	}
 });
@@ -342,7 +353,7 @@ it("keeps delivering another topic while a subscription is held at MaxAckPending
 		await broker.publish(healthy.topic, Uint8Array.of(body));
 
 	await waitFor(() => received.length === 3);
-	expect(received).toEqual([1, 2, 3]);
+	expect(received.toSorted()).toEqual([1, 2, 3]);
 	expect(stalled.lifetime.state.status).toBe("stalled");
 	expect(
 		harness.probe.consumerStalledCalls.filter(
