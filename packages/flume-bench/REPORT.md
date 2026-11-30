@@ -13,6 +13,13 @@ here** — re-running should not be necessary to recover any number below.
 `readCount` below is the name the NATS adapter's concurrency option carried at
 measurement time; `PKGS-12` renamed it to `concurrency`. The figures are unchanged.
 
+Every NATS figure here predates the current adapter. It was measured with the
+`nats@2.29.3` v2 client against `nats:2.10`, with acknowledgements the client queued
+without waiting for the server. The adapter now uses the `@nats-io` 3.4.0 clients,
+waits for the server to confirm each acknowledgement, and is qualified against
+`nats:2.15.3`. None of these figures has been re-measured on that combination, so use
+the current matrix in the [README](./README.md) for comparisons.
+
 ---
 
 ## Environment
@@ -201,8 +208,8 @@ flume **218.95 ms/iter** vs bullmq **445.37 ms/iter** → flume **2.03× faster 
 
 NATS remains ~1.0–1.6× behind Redis because the **v2 JetStream client's per-message CPU**
 (PUB/PubAck/JsMsg machinery) is heavier than Redis's leaner RESP + stream ops, on a single
-event loop. It is not fsync, not connection multiplexing. The v3 `@nats-io/*` client is a
-tracked migration that may narrow this further.
+event loop. It is not fsync, not connection multiplexing. The adapter has since moved to
+the v3 `@nats-io/*` clients, and this gap has not been re-measured on them.
 
 ---
 
