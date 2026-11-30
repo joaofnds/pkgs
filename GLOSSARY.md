@@ -70,10 +70,10 @@ choice.
   runs but messages aren't arriving and retries aren't clearing it; the loop runs
   and messages arrive at a cost. flume-redis emits stopped and stalled only.
 - **delivery gap** means events that left a broadcast member's stream before the
-  member received them, through a trim on Redis or an administrative purge on
-  NATS. The member reports the window between two positions it saw and how many
-  events in it were lost, or `unknown` when the broker cannot count them
-  (`BrokerProbe.deliveryGap`, each adapter's README under Delivery gaps).
+  member received them, while it held none of them pending. A report gives a
+  window of stream positions and how many events in it were lost, or `unknown`
+  when the count cannot be trusted. Each adapter's README, under Delivery gaps,
+  says how it bounds the window and which losses it cannot see.
 
 ## Testing
 
