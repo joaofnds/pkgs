@@ -5,7 +5,7 @@ x-controlled-fsync: &controlled-fsync
   tmpfs: ["/data"]
   environment:
     LD_PRELOAD: /usr/local/lib/fsync-delay.so
-    FSYNC_DELAY_US: ${FLUME_FSYNC_DELAY_US:?use the workload qualification target}
+    FSYNC_DELAY_US: "1000"
 
 services:
   primary: *controlled-fsync

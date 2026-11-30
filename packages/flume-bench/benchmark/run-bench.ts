@@ -5,14 +5,15 @@ import { once } from "node:events";
 import { createClient } from "redis";
 import { eventually, LocalBrokerLab } from "../qualification/local-broker-lab";
 
-async function run(command: string[]) {
+async function run(args: string[]) {
+	const controlledFsync = args[0] === "--controlled-fsync";
+	const command = controlledFsync ? args.slice(1) : args;
 	assert.ok(command.length, "A benchmark command is required");
 	const lab = await LocalBrokerLab.local();
 	const runtimePassword = `bench-${randomUUID()}`;
 	const bullPassword = randomUUID();
 	process.env.FLUME_BENCH_RUNTIME_PASSWORD = runtimePassword;
 	const replicated = process.env.FLUME_WORKLOAD_PROFILE === "replicated";
-	const controlledFsync = process.env.FLUME_FSYNC_DELAY_US !== undefined;
 	assert.ok(
 		!controlledFsync || replicated,
 		"a controlled fsync cost needs the replicated profile",
@@ -63,6 +64,7 @@ async function run(command: string[]) {
 				reconnectStrategy: (attempt) => (attempt < 10 ? 100 : false),
 			},
 		});
+		admin.on("error", () => {});
 		try {
 			await admin.connect();
 			if (replicated) {

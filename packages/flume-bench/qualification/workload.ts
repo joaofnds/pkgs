@@ -92,6 +92,10 @@ async function main() {
 							process.execPath,
 							[
 								join(pkg, "benchmark", "run-bench.ts"),
+								...(backend === "redis" &&
+								process.env.FLUME_WORKLOAD_PROFILE === "replicated"
+									? ["--controlled-fsync"]
+									: []),
 								runtime,
 								join(consumer, "workload-run.js"),
 							],
@@ -99,9 +103,6 @@ async function main() {
 								cwd: pkg,
 								stdio: "inherit",
 								env: {
-									...(process.env.FLUME_WORKLOAD_PROFILE === "replicated" && {
-										FLUME_FSYNC_DELAY_US: "1000",
-									}),
 									...process.env,
 									FLUME_WORKLOAD_CASE: scenario,
 									FLUME_WORKLOAD_BACKEND: backend,

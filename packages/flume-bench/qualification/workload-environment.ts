@@ -70,6 +70,9 @@ function harnessHash() {
 		);
 		return hashFiles(root, [
 			...files,
+			...["Dockerfile", "fsync-delay.c"].map((name) =>
+				join(dir, "fsync-delay", name),
+			),
 			join(root, "compose.yaml"),
 			join(root, "node_modules/@joaofnds/flume-test-support/index.js"),
 		]);
