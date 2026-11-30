@@ -286,22 +286,29 @@ it("parks on the same worker once a sink refused for thirty seconds returns insi
 			user.password,
 			defaultRetryTopics,
 		);
+		const settles = async (payload: string) => {
+			const id = await append(h, stream, payload);
+			await waitFor(() =>
+				worker.lines.some((row) => row[0] === "invoke" && row[1] === payload),
+			);
+			await waitFor(async () => (await pending(id)) === 0);
+		};
 		const a = await append(h, stream, "a");
 		await waitFor(
 			async () => (await op.inspect(member, "live", a))?.issue === "permission",
 		);
 		const refusedSince = performance.now();
-		const healthy = await append(h, stream, "healthy");
-		await waitFor(async () => (await pending(healthy)) === 0);
+		await settles("healthy");
 		await waitFor(() => performance.now() - refusedSince >= 30000, {
 			timeout: 34000,
 		});
+		await settles("healthy-late");
 
 		expect(await h.maint.xLen(sink)).toBe(0);
 		expect(await pending(a)).toBe(1);
 
 		await updateRights(true);
-		await waitFor(async () => (await pending(a)) === 0, { timeout: 30000 });
+		await waitFor(async () => (await pending(a)) === 0, { timeout: 45000 });
 
 		const parked = (await h.entries(member.parking)).map((row) =>
 			DeadLetter.parse(row.payload),
@@ -313,10 +320,11 @@ it("parks on the same worker once a sink refused for thirty seconds returns insi
 			["invoke", "a"],
 		]);
 		expect(worker.lines.filter((row) => row[0] === "incident")).toEqual([]);
+		expect(worker.lines).not.toContainEqual(["health", "stalled"]);
 	} finally {
 		await user.close();
 	}
-}, 80000);
+}, 100000);
 
 it("automatically reaps the maximum-size confirmed frame and quota after the acknowledgement reply is lost", async () => {
 	using proxy = await FaultProxy.start(REDIS_URL);

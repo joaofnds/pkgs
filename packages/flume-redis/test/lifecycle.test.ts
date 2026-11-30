@@ -966,13 +966,14 @@ describe("Redis operations after a connected broker loses its connection", () =>
 			members: [{ name: "h" }],
 			redis: { url: proxy.url },
 		});
+		const sub = subscriptionOf(h);
 		const received = Promise.withResolvers<DeliveredMessage>();
 		const release = Promise.withResolvers<void>();
-		await h.broker.consume(subscriptionOf(h), async (msg) => {
+		await h.broker.consume(sub, async (msg) => {
 			received.resolve(msg);
 			await release.promise;
 		});
-		await h.broker.publish(new Topic("orders"), Buffer.from("event"));
+		await h.broker.publish(sub.topic, Buffer.from("event"));
 		const msg = await received.promise;
 		await loseConnection(proxy, h);
 
@@ -985,7 +986,11 @@ describe("Redis operations after a connected broker loses its connection", () =>
 
 			expect(failure).toBeInstanceOf(SettlementUnconfirmedError);
 			expect(
-				await h.pendingCount("orders", h.group("orders", "h"), msg.id),
+				await h.pendingCount(
+					sub.topic.name,
+					h.group(sub.topic.name, sub.name),
+					msg.id,
+				),
 			).toBe(1);
 		} finally {
 			release.resolve();
