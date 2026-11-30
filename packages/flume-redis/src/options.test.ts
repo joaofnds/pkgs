@@ -68,6 +68,18 @@ describe("resolveOptions", () => {
 		);
 	});
 
+	it.each([
+		{ field: "consumerName", identity: { consumerName: "" } },
+		{ field: "instanceId", identity: { instanceId: "" } },
+	])("rejects an empty $field", ({ field, identity }) => {
+		const thrown = thrownBy(() =>
+			resolveOptions({ manifest, registration, redis, ...identity }),
+		);
+
+		expect(thrown).toBeInstanceOf(InvalidFlumeConfigurationError);
+		expect(thrown).toMatchObject({ field });
+	});
+
 	it.each([null, {}])(
 		"rejects an invalid Redis admission owner during construction",
 		(admission) => {
