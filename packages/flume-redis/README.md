@@ -368,7 +368,7 @@ new RedisStreamsBroker({
 });
 ```
 
-`broker.connect()` must open its writer connections and finish their registration checks within `transport.publish.timeoutMs`. Against an unreachable server it rejects at that deadline and closes what it opened.
+`broker.connect()` must open its publish and settlement sockets and finish their registration checks within `transport.publish.timeoutMs`. Against an unreachable server it rejects by that deadline, and the sockets it opened keep closing after the rejection. Await `broker.close()` before connecting again, because another `connect()` rejects with `BrokerAlreadyConnectedError` until they retire.
 
 Redis counts idle time from the last delivery or claim. A handler's processing time counts toward that interval. Each reader scans one pending page when its sweep is due and advances its cursor. With free slots, an eligible scan and a fresh read both get a turn within two read or claim attempts. Reading the entire pending list can take several sweeps. The deprecated `reclaim.throughputThreshold` is accepted for compatibility. Fresh traffic always leaves the next eligible scan a turn.
 
