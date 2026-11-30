@@ -125,37 +125,73 @@ describe("JetStream lifecycle ownership", () => {
 		expect(await prepared.lifetime.terminal).toEqual({ status: "stopped" });
 	});
 
-	it("leaves no acknowledgement pending for processed deliveries after the worker stops and the broker closes", async () => {
-		await using harness = await NatsHarness.start();
-		const sub = subscription();
-		const topology = await harness.provision({ subscriptions: [sub] });
-		const broker = await harness.startBroker();
-		const probe = new FakeProbe();
-		const flume = new Flume({
-			namespace: "held",
-			broker,
-			codec: new JsonCodec(),
-			clock: new SystemClock(),
-			probe,
-		});
-		flume.on(topology.manifest.requireSubscription(sub), {
-			async handle() {},
-		});
-		await flume.start();
-		try {
+	it.each([
+		[
+			"before the broker closes",
+			async (
+				release: () => void,
+				settled: () => Promise<void>,
+				close: () => Promise<void>,
+			) => {
+				release();
+				await settled();
+				await close();
+			},
+		],
+		[
+			"after the broker closes",
+			async (
+				release: () => void,
+				settled: () => Promise<void>,
+				close: () => Promise<void>,
+			) => {
+				await close();
+				release();
+				await settled();
+			},
+		],
+	] as const)(
+		"leaves no acknowledgement pending for a delivery reported processed when held handlers return %s",
+		async (_order, finish) => {
+			await using harness = await NatsHarness.start();
+			const sub = subscription();
+			const topology = await harness.provision({ subscriptions: [sub] });
+			const broker = await harness.startBroker();
+			const probe = new FakeProbe();
+			const flume = new Flume({
+				namespace: "held",
+				broker,
+				codec: new JsonCodec(),
+				clock: new SystemClock(),
+				probe,
+			});
+			const held = Promise.withResolvers<void>();
+			flume.on(topology.manifest.requireSubscription(sub), {
+				handle: () => held.promise,
+			});
+			await flume.start();
 			for (let i = 0; i < 3; i++) await flume.emit(sub.topic.name, "a");
-			await waitFor(() => probe.processedCalls.length === 3);
-		} finally {
-			await flume.stop();
-		}
-		await broker.close();
+			await waitFor(() => probe.handlerInvocations.length === 3);
 
-		const address = competingAddress(sub);
-		expect(
-			(await harness.jsm.consumers.info(address.stream.name, address.durable))
-				.num_ack_pending,
-		).toBe(0);
-	});
+			await flume.stop();
+			await finish(
+				held.resolve,
+				() =>
+					waitFor(
+						() =>
+							probe.processedCalls.length + probe.ackFailedCalls.length === 3,
+					),
+				() => broker.close(),
+			);
+
+			const address = competingAddress(sub);
+			const { num_ack_pending } = await harness.jsm.consumers.info(
+				address.stream.name,
+				address.durable,
+			);
+			expect(num_ack_pending).toBe(3 - probe.processedCalls.length);
+		},
+	);
 
 	it("isolates a refused pull from a sibling on the same connection", async () => {
 		await using harness = await NatsHarness.start();
