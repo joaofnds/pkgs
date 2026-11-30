@@ -14,6 +14,7 @@ import {
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import { JetStreamApiError } from "@nats-io/jetstream";
 import { addressFor, NatsStreamsBroker, subjectFor } from "../src/index";
+import { durableAddressFor } from "../src/nats-address";
 import { NatsHarness } from "./support/nats-harness";
 
 function subscription(
@@ -86,6 +87,33 @@ describe(NatsStreamsBroker, () => {
 			]);
 		},
 	);
+
+	it("routes topics that differ only by a dot and an underscore to separate subscriptions", async () => {
+		await using harness = await NatsHarness.start("shared", {
+			generation: uniqueTopic(),
+		});
+		const dotted = subscription(new Topic("user.created"), "worker"),
+			underscored = subscription(new Topic("user_created"), "worker");
+		const [dottedAddress, underscoredAddress] = [dotted, underscored].map(
+			(sub) => durableAddressFor(sub, harness.generation, undefined),
+		);
+		expect(dottedAddress.stream.name).not.toBe(underscoredAddress.stream.name);
+		expect(dottedAddress.subject).not.toBe(underscoredAddress.subject);
+		expect(dottedAddress.durable).not.toBe(underscoredAddress.durable);
+		await harness.provision({ subscriptions: [dotted, underscored] });
+		const broker = await harness.startBroker();
+		const first = await recordDeliveries(broker, dotted);
+		const second = await recordDeliveries(broker, underscored);
+
+		await broker.publish(dotted.topic, new Uint8Array([1]));
+		await broker.publish(underscored.topic, new Uint8Array([2]));
+
+		await waitFor(() => first.length + second.length >= 2);
+		expect([first, second]).toEqual([
+			[{ bytes: [1], instanceId: undefined }],
+			[{ bytes: [2], instanceId: undefined }],
+		]);
+	});
 
 	it("owns independent durables when a competing name matches a broadcast name plus instance", async () => {
 		await using harness = await NatsHarness.start();
