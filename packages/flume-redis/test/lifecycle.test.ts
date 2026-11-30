@@ -156,7 +156,10 @@ describe("Redis connection ownership", () => {
 		const attempted = dials;
 		await sleep(inheritedRetryCeilingMs + 300);
 
-		expect(binding.status).toBe("rejected");
+		expect(binding).toMatchObject({
+			status: "rejected",
+			reason: { message: "Redis bind deadline elapsed" },
+		});
 		expect(attempted).toBeGreaterThan(dialsBefore);
 		expect(elapsed).toBeGreaterThanOrEqual(bindDeadlineMs);
 		expect(elapsed).toBeLessThan(bindDeadlineMs + 200);
@@ -704,7 +707,15 @@ describe("Redis connection ownership", () => {
 				scope: "connection",
 				subscription: undefined,
 			});
-			expect(probe.consumerStoppedCalls).toHaveLength(2);
+			expect(
+				probe.consumerStoppedCalls.map((stop) => stop.group).sort(),
+			).toEqual(
+				["audit", "ledger"]
+					.map((name) =>
+						harness.group("orders", name, { namespace: "billing" }),
+					)
+					.sort(),
+			);
 			expect(dials).toBe(established);
 			expect(proxy.activeConnections).toBe(0);
 		} finally {
