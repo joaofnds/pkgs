@@ -776,6 +776,21 @@ describe(Worker, () => {
 		expect(probe.handlerInvocations).toHaveLength(0);
 		expect(handler.events).toHaveLength(0);
 	});
+
+	it("attributes a malformed frame to the envelope stage rather than the handler", async () => {
+		const sub = subscription();
+		const w = worker();
+		w.register(sub);
+		await w.start();
+
+		await broker.deliverFresh(sub, { id: "1", body: Uint8Array.of(2) });
+
+		expect(probe.failedCalls).toMatchObject([
+			{ msg: { stage: "envelope", handlerInvoked: false } },
+		]);
+		expect(probe.handlerInvocations).toHaveLength(0);
+	});
+
 	it("parks a sixth delivery with its broker count after zero handler invocations", async () => {
 		const sub = subscription();
 		const w = worker();
