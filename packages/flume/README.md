@@ -111,8 +111,11 @@ export const charge = manifest.member(new Topic("order.placed"), {
 ```
 
 Run provisioning in a separate operator process. Create the deployment journal
-once with `DeploymentJournal.create(directory, "billing")`. Keep its private
-directory on persistent storage and reopen it on subsequent runs. The example
+once with `DeploymentJournal.create(directory, "billing")`. The second argument
+names the deployment, and `DeploymentJournal.open` refuses the directory under
+any other name. `create` makes the directory with access for its owner only and
+refuses one that already exists. Keep it on persistent storage and reopen it on
+subsequent runs. The example
 uses an application-owned configuration store to transfer the confirmed receipt
 to the worker.
 
@@ -301,7 +304,8 @@ performs no I/O. Backend-specific provisioning, permissions and activation
 belong to the deployment owner.
 
 **Publishing and retrying.** An ordinary `emit(topic, payload)` creates an event
-ID. If the producer may retry the same event after a failed publish response,
+ID and resolves with no value, so a producer that needs the ID after a
+successful publish supplies its own with `{ id }`. If the producer may retry the same event after a failed publish response,
 store and reuse the ID under the same producer namespace. A transport failure
 reports a `PublishOutcomeError` with an `outcome` and the original `cause`.
 A `refused` send stopped before submission. A `rejected` send received a
@@ -327,9 +331,12 @@ replayed copy of the frame retains its logical ID. The broker may deliver it
 more than once.
 
 **Delivery limits.** Each subscription defaults to four execution slots per application
-replica. A competing job has a 10-second handler deadline. A broadcast service
-event has a 3-second deadline. Both profiles use a 30-second delivery lease by
-default. Declare overrides in the shared manifest so workers agree when they
+replica. The member's `execution.workload` selects its profile. A `"job"` has a
+10-second handler deadline and a `"service-event"` has a 3-second deadline. A
+broadcast member defaults to `"service-event"` and every other member to
+`"job"`, so a competing member that handles service events declares
+`workload: "service-event"`, as the service-event qualification workloads do.
+Both profiles use a 30-second delivery lease by default. Declare overrides in the shared manifest so workers agree when they
 attach. The resolved member exposes each field's value and its source.
 
 <!-- snippet
@@ -362,7 +369,7 @@ Use the logical event ID when recording a side effect that must happen once.
 A failed acknowledgement can spend a delivery even when no handler ran. When
 the broker count exceeds the budget, Flume parks the original frame and
 confirms parking before acknowledging the original. Throw `PermanentFailure`
-inside the handler to request parking on the current delivery. Broadcast
+from `@joaofnds/flume` inside the handler to request parking on the current delivery. Broadcast
 parking belongs to the enrolled instance.
 
 Redis and JetStream record the parking decision before sending the parking write.
@@ -380,7 +387,8 @@ guides describe the evidence required to do so.
 
 **Operator replay.** Use a dedicated operator credential, the adapter's parking
 transport, and a local `ReplayIntentStore` from `@joaofnds/flume/operator`.
-Keep its directory on persistent local storage, with access restricted to the operator.
+`ReplayIntentStore.open` needs an existing directory. Keep it on persistent
+local storage, with access restricted to the operator.
 The following example assumes `parking` is the registered member's parking address
 and `transport` is the adapter's scoped operator transport. In this example, the host's
 `requests` table has one unique row per operator action. Its `insertIfAbsent`
@@ -532,7 +540,8 @@ Pluggable seams, all injected into `Flume`:
   the error name and message. Flume calls the probe after the broker operation
   and contains both thrown errors and rejected callbacks. `LoggingProbe` writes a
   structured JSON line per event. Supply a `ProbeLogger` to send those records
-  to your logging system. `FakeProbe` records callbacks in tests.
+  to your logging system. Its `info`, `warn` and `error` methods each receive
+  the event name, such as `flume.processed`, and a record of fields. `FakeProbe` records callbacks in tests.
 
 The Redis adapter documents connection settings, reclaim, broadcast membership,
 operator-controlled retention and dead-letter redrive. [Redis adapter guide](../flume-redis)
@@ -558,7 +567,9 @@ as a page.
 `Flume` bundles a producer and a consumer for convenience. To run them as separate
 tiers — an API that only emits, a worker pool that only processes — use `Dispatcher`
 (publish only) and `Worker` (consume + publish for dead-letter) directly. Both take
-plain dependencies, so there is no DI framework in the way.
+plain dependencies, so there is no DI framework in the way. A `Flume` with no
+registered handler is also a publish-only process. It publishes once its broker
+is connected and never needs `start()`.
 
 ## Release qualification
 
