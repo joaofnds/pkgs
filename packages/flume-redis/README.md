@@ -207,6 +207,71 @@ new RedisStreamsBroker({
 
 A synchronous `backoff({ attempt, owner, failure })` callback can return a nominal delay in milliseconds. Returning `undefined` selects the default curve. The same jitter, time, rate and concurrency limits apply. A thrown error, a promise or an invalid delay selects the default curve and can be observed via `onBackoffFallback`.
 
+## Recover from a primary loss
+
+Redis replicates asynchronously, so a promoted replica can lack publishes the
+primary confirmed. Recovering them needs the old primary's append-only file.
+Run these steps in order, from the administrative process that holds the
+deployment journal. The Redis workload failover suite runs them as a script
+under load after killing the primary, and its five-minute recovery bound
+assumes they are scripted.
+
+1. Stop every worker and producer that used the failed primary. Keep them
+   stopped until the last step.
+2. Promote the replica with `REPLICAOF NO ONE`.
+3. Reopen the journal and call `provision()` against the promoted node, as in
+   the example below. Every receipt is already recorded, so the call writes
+   nothing. It verifies the registered routes, parking state and enrollments,
+   and throws if any of them is missing.
+4. Start the old primary from its retained volume while no worker or producer
+   can reach it, and verify it the same way.
+5. Delete the workers' Redis user on both nodes with `ACL DELUSER`, and check
+   that the old credential is refused. Redis does not replicate ACL changes,
+   so each node keeps its own users.
+6. Read each live stream on both nodes with `XRANGE`. The promoted stream must
+   be an exact prefix of the old primary's stream. If it is not, stop, because
+   this procedure does not cover a promoted replica that holds entries the old
+   primary lacks.
+7. Append each entry past that prefix to the promoted stream with
+   `XADD <stream> <id> payload <frame>`, using the old primary's entry ID and
+   frame bytes. Then read both streams again and check that they match.
+8. Set `masterauth` on the old primary and make it a replica of the promoted
+   node with `REPLICAOF <host> <port>`. Wait until its link is up.
+9. Create a new worker user on the promoted node with the grants under
+   [Redis addresses and permissions](#redis-addresses-and-permissions), and
+   create the same user on the new replica so a later promotion finds it.
+   Start the workers and producers against the promoted node with that user.
+
+<!-- snippet
+import { TopologyManifest } from "@joaofnds/flume";
+
+declare const manifest: TopologyManifest;
+-->
+```ts
+import { DeploymentJournal } from "@joaofnds/flume/operator";
+import { RedisTopologyOperator } from "@joaofnds/flume-redis/operator";
+import { createClient } from "redis";
+
+const journal = DeploymentJournal.open("./billing-journal", "billing");
+const promoted = createClient({ url: process.env.PROMOTED_ADMIN_URL, RESP: 2 });
+await promoted.connect();
+try {
+  await new RedisTopologyOperator(journal, promoted, manifest).provision();
+} finally {
+  await promoted.close();
+}
+```
+
+Consumer groups keep the replica's positions, so entries that the old primary
+delivered and settled after replication stopped are delivered again. Handlers
+absorb that by committing each effect under its event ID, as the reference
+workloads do. The suite repairs the live stream only and its workload parks
+nothing, so recovering parking streams, parking state and member replay
+streams after a primary loss is not qualified. If the old primary's
+append-only file is lost, Redis no longer holds the confirmed publishes that
+only that file contained. Republishing them from a host outbox under their
+event IDs is not qualified.
+
 ## Options
 
 <!-- snippet
