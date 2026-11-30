@@ -118,7 +118,8 @@ refuses one that already exists. `open` also refuses a copy of the directory,
 because the lock file records the directory and its own inode, and a journal
 restored file by file from a backup is such a copy even at its original path.
 So keep it on persistent storage and reopen it on subsequent runs, because a
-journal whose volume is lost cannot be reopened from a file backup. The example
+journal whose volume is lost cannot be reopened from a file backup. Recovering
+a deployment whose journal is lost is not qualified. The example
 uses an application-owned configuration store to transfer the confirmed receipt
 to the worker.
 
@@ -495,7 +496,8 @@ record of the active generation. Each recovery attempt atomically replaces
 the previous reservation token before it can change ingress. A late commit
 with a superseded token must fail. Opening a replacement generation requires
 evidence covering pending, unread and uncertain work. The operator closes
-ingress again before checking coverage, including after a journal restore.
+ingress again before checking coverage, including when a recovery attempt
+resumes from the checkpoint the journal saved for an earlier attempt.
 
 Read-only coverage checks share a 30-second budget per cutover attempt.
 Override it with `{ evidenceTimeoutMs }` in the third constructor argument.
@@ -540,7 +542,7 @@ Pluggable seams, all injected into `Flume`:
 - **`Probe`** reports dispatch through `dispatched` and `dispatchFailed`,
   processing through `processed`, handler failure through `failed`,
   acknowledgement failure through `ackFailed` and parking through
-  `deadLettered`. Optional `consumerEnded` reports the affected subscription and its reason. Optional `policyFailed` reports a problem applying the host policy. Delivery callbacks receive frozen subscription and message
+  `deadLettered`. Optional `consumerEnded` reports the affected subscription and its reason. Optional `policyFailed` reports a problem applying the host policy. Optional `settlementFailed` reports a failed nack or parking write, `parkingHeld` a delivery that its recorded parking decision holds without invoking the handler, `handlerInvoked` each handler call, and `retryFallback` a retry delay hook that returned an invalid value or a promise, or threw, so the default delay applied. Delivery callbacks receive frozen subscription and message
   metadata, including the broker ID and delivery count. Failure callbacks receive
   the error name and message. Flume calls the probe after the broker operation
   and contains both thrown errors and rejected callbacks. `processed` and
