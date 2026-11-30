@@ -175,6 +175,50 @@ describe(NatsStreamsBroker, () => {
 		]);
 	});
 
+	it("keeps a same-named broadcast subscription on another topic delivering after its namesake's host stops", async () => {
+		await using harness = await NatsHarness.start();
+		const orders = subscription(
+			new Topic(uniqueTopic()),
+			"cache",
+			undefined,
+			DeliveryMode.Broadcast,
+		);
+		const receipts = subscription(
+			new Topic(uniqueTopic()),
+			"cache",
+			undefined,
+			DeliveryMode.Broadcast,
+		);
+		await harness.provision({
+			subscriptions: [
+				{ sub: orders, instanceId: "node" },
+				{ sub: receipts, instanceId: "node" },
+			],
+		});
+		const ordersHost = await harness.startBroker({}, harness.probe, {
+			instanceId: "node",
+		});
+		const receiptsHost = await harness.startBroker({}, harness.probe, {
+			instanceId: "node",
+		});
+		await recordDeliveries(ordersHost, orders);
+		const delivered = await recordDeliveries(receiptsHost, receipts);
+
+		await ordersHost.close();
+		await receiptsHost.publish(receipts.topic, new Uint8Array([1]));
+
+		await waitFor(() => delivered.length === 1);
+		expect(delivered).toEqual([{ bytes: [1], instanceId: "node" }]);
+		const { stream, durable } = durableAddressFor(
+			orders,
+			harness.generation,
+			"node",
+		);
+		expect((await harness.jsm.consumers.info(stream.name, durable)).name).toBe(
+			durable,
+		);
+	});
+
 	it("routes a live topic and broadcast parking for two instances independently", async () => {
 		await using harness = await NatsHarness.start();
 
