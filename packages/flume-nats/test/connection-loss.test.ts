@@ -255,8 +255,14 @@ describe.concurrent("connection loss", () => {
 
 					expect(harness.probe.consumerStoppedCalls).toEqual([]);
 					expect(handle.lifetime.state.status).toBe("running");
+					const subject = subjectFor(sub.topic);
+					const { state } = await harness.jsm.streams.info(
+						addressFor(sub.topic, harness.generation).stream.name,
+						{ subjects_filter: subject },
+					);
+					expect(state.subjects?.[subject]).toBe(3);
 				},
-				LONG_OUTAGE_MS + 2 * OUTAGE_RESUME_TIMEOUT_MS,
+				LONG_OUTAGE_MS + 2 * OUTAGE_RESUME_TIMEOUT_MS + 10_000,
 			);
 		});
 	});

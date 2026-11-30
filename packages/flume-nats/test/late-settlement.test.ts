@@ -18,15 +18,22 @@ const leaseMs = 15000;
 const handlerDeadlineMs = 200;
 const retryDelayMs = 40;
 const redeliveryWindowMs = 1000;
+const heldDeadlineMs = 2000;
 
 const lateFinishes = [
-	["returns", () => {}, (probe: FakeProbe) => probe.ackFailedCalls.length],
+	[
+		"returns",
+		() => {},
+		(probe: FakeProbe) => probe.ackFailedCalls.length,
+		(probe: FakeProbe) => probe.failedCalls.length,
+	],
 	[
 		"throws",
 		() => {
 			throw new Error("late failure");
 		},
 		(probe: FakeProbe) => probe.failedCalls.length,
+		(probe: FakeProbe) => probe.ackFailedCalls.length,
 	],
 ] as const;
 
@@ -168,24 +175,28 @@ describe("a handler that finishes after its deadline", () => {
 describe("a handler that finishes after stop()", () => {
 	it.each(lateFinishes)(
 		"writes no settlement, reports nothing processed and runs again on a successor when it %s",
-		async (_finish, finish, reported) => {
+		async (_finish, finish, reported, unreported) => {
 			await using harness = await NatsHarness.start();
 			const held = Promise.withResolvers<void>();
+			let startedAt = 0;
 			const worker = await lateWorker(
 				harness,
 				async () => {
+					startedAt = performance.now();
 					await held.promise;
 					finish();
 				},
-				2000,
+				heldDeadlineMs,
 			);
 			try {
 				await worker.emit("held");
 				await waitFor(() => worker.probe.handlerInvocations.length === 1);
 				await worker.halt();
+				expect(performance.now() - startedAt).toBeLessThan(heldDeadlineMs);
 				held.resolve();
 				await waitFor(() => reported(worker.probe) === 1);
 
+				expect(unreported(worker.probe)).toBe(0);
 				expect(worker.probe.processedCalls).toEqual([]);
 				expect(worker.written).toEqual([]);
 
@@ -202,6 +213,6 @@ describe("a handler that finishes after stop()", () => {
 				await worker.stop();
 			}
 		},
-		leaseMs + 15000,
+		leaseMs + 25000,
 	);
 });

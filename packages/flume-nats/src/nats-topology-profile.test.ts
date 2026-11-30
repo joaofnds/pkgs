@@ -7,13 +7,15 @@ import {
 	Topic,
 	TopologyMismatchError,
 } from "@joaofnds/flume";
-import { ConsumerConfig } from "@nats-io/jetstream";
-import { durableAddressFor } from "./nats-address";
+import { ConsumerConfig, StreamConfig } from "@nats-io/jetstream";
+import { addressFor, durableAddressFor } from "./nats-address";
 import {
 	durableConfig,
 	NatsTopologyOptions,
 	NatsTopologyProfile,
+	streamConfig,
 	validateDurable,
+	validateStream,
 } from "./nats-topology-profile";
 
 const MiB = 1024 ** 2;
@@ -111,6 +113,11 @@ describe(NatsTopologyProfile, () => {
 			"nats.topology.options",
 			"a plain object with supported profile settings",
 		],
+		[
+			{ replicas: 1 },
+			"nats.topology.options",
+			"a plain object with supported profile settings",
+		],
 	])("rejects %j as %s", (options, field, requirement) => {
 		expect(
 			() => new NatsTopologyProfile(options as NatsTopologyOptions),
@@ -136,12 +143,45 @@ describe(validateDurable, () => {
 		expect(expected).not.toHaveProperty("inactive_threshold");
 	});
 
+	it("keeps the ack-pending limit fixed on the single-node test profile", () => {
+		const profile = new NatsTopologyProfile({ profile: "single-node-test" });
+
+		expect(durableConfig(address, 1, profile, {})).toMatchObject({
+			max_ack_pending: 1000,
+			num_replicas: 1,
+		});
+	});
+
 	it("refuses a durable the server would remove after inactivity", () => {
 		const actual = { ...expected, inactive_threshold: 60e9 } as ConsumerConfig;
 
 		expect(() => validateDurable(actual, expected)).toThrow(
 			new TopologyMismatchError(
 				"nats.topology.consumer.inactive_threshold",
+				"compatible with the registered topology",
+			),
+		);
+	});
+});
+
+describe(validateStream, () => {
+	const expected = streamConfig(
+		addressFor(new Topic("orders"), "g1"),
+		768 * MiB,
+		1024,
+		3,
+		{},
+	);
+
+	it("refuses a stream whose consumer limits would remove inactive durables", () => {
+		const actual = {
+			...expected,
+			consumer_limits: { inactive_threshold: 60e9 },
+		} as StreamConfig;
+
+		expect(() => validateStream(actual, expected)).toThrow(
+			new TopologyMismatchError(
+				"nats.topology.stream.consumer_limits",
 				"compatible with the registered topology",
 			),
 		);
