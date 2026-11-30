@@ -185,6 +185,36 @@ describe("broadcast liveness", () => {
 		await app.stop();
 		await harness.broker.close();
 
+		expect(hostLog.linesAt("warn")).toContainEqual(
+			expect.objectContaining({ event: "flume.ack_failed" }),
+		);
+		expect(brokerLog.linesAt("error")).toEqual([]);
+		expect(hostLog.linesAt("error")).toEqual([]);
+	});
+
+	it("logs nothing at error level when its broker closes under a running broadcast host", async () => {
+		const instanceId = uniqueTopic();
+		const brokerLog = new RecordingProbeLogger();
+		const hostLog = new RecordingProbeLogger();
+		await using harness = await BrokerHarness.start(
+			{
+				members: [
+					{ name: "cache", delivery: "broadcast", instanceId, maxAttempts: 3 },
+				],
+			},
+			new LoggingBrokerProbe(brokerLog),
+		);
+		const app = host(harness, new LoggingProbe(hostLog));
+		app.on(harness.manifest.topics[0].subscriptions[0], NOOP);
+		await app.start();
+		await app.emit("orders", "invalidate");
+		await waitFor(() =>
+			hostLog.lines.some((line) => line.event === "flume.processed"),
+		);
+
+		await harness.broker.close();
+		await app.stop();
+
 		expect(brokerLog.linesAt("error")).toEqual([]);
 		expect(hostLog.linesAt("error")).toEqual([]);
 	});
