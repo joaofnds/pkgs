@@ -376,7 +376,7 @@ The manifest generation scopes live streams, parking streams, member replay stre
 
 Provision the worker with generation-scoped access to registration keys (`GET`), route type (`TYPE`) and stream metadata (`XINFO GROUPS`, `XINFO STREAM`). Delivery uses `XREADGROUP`, `XAUTOCLAIM`, `XCLAIM`, `XPENDING` and `XACK`. Parking requires both `XADD` and `XRANGE` on the member's parking stream. The worker uses `XRANGE` to check its reserved stream ID against the exact parked bytes, including after a lost write reply. Grant publishers `XADD` on their declared destinations. Saturation sampling uses `XLEN`. A replay operator reads the parking stream with `XRANGE` and appends to the target member's registered replay stream.
 
-The worker uses `WATCH`, `UNWATCH`, `MULTI`, `EXEC`, `TIME` and `ACL WHOAMI`. When provisioning its Redis user, include the parking selectors for the members it serves. For a broadcast grant, pass the single registered member named by the grant.
+The worker uses `WATCH`, `UNWATCH`, `MULTI`, `EXEC`, `TIME` and `ACL WHOAMI`, and its client connects with `HELLO`, `CLIENT SETNAME`, `CLIENT SETINFO` and `PING`. Create its user with these commands, the generation's key pattern, the parking selectors for the members it serves and its `XADD` destinations, as below, and add `+xlen` for a process that samples saturation. The Redis qualification suites create their worker this way. For a broadcast grant, pass the single registered member named by the grant.
 
 <!-- snippet
 import { TopologyManifest } from "@joaofnds/flume";
@@ -385,6 +385,7 @@ import { createClient } from "redis";
 declare const manifest: TopologyManifest;
 declare const admin: ReturnType<typeof createClient>;
 declare const workerUsername: string;
+declare const workerPassword: string;
 -->
 ```ts
 import { Topic } from "@joaofnds/flume";
@@ -392,21 +393,41 @@ import { RedisAddresses } from "@joaofnds/flume-redis";
 
 const addresses = new RedisAddresses(manifest.generation);
 const member = manifest.member(new Topic("orders"), { name: "billing" });
-const parkingSelectors = addresses.parkingSelectors([member]);
-const publishingSelectors = [
-	`(+xadd ~${addresses.stream(new Topic("shipments"))})`,
-];
+const destinations = [member.parking, new Topic("shipments")];
 await admin.sendCommand([
 	"ACL",
 	"SETUSER",
 	workerUsername,
-	"clearselectors",
-	...parkingSelectors,
-	...publishingSelectors,
+	"reset",
+	"on",
+	`>${workerPassword}`,
+	addresses.aclPattern,
+	"+ping",
+	"+hello",
+	"+client|setname",
+	"+client|setinfo",
+	"+acl|whoami",
+	"+time",
+	"+get",
+	"+type",
+	"+xinfo|groups",
+	"+xinfo|stream",
+	"+xreadgroup",
+	"+xclaim",
+	"+xautoclaim",
+	"+xpending",
+	"+xack",
+	"+xrange",
+	"+watch",
+	"+unwatch",
+	"+multi",
+	"+exec",
+	...addresses.parkingSelectors([member]),
+	`(+xadd ${destinations.map((topic) => `~${addresses.stream(topic)}`).join(" ")})`,
 ]);
 ```
 
-Each selector is one argument to `ACL SETUSER`. `clearselectors` removes every selector the user held, so pass the user's other selectors, such as its publishing grants, in the same command. The hash selector grants `HGET HMGET HSET HDEL` on the member's root state and its `:record:<slot>` hashes. The string selector grants `GET SET SETRANGE DEL` on the `:attempt`, `:slot:recovery`, `:slot:<slot>` and `:stripe:<index>` keys. Slots and stripe indices range from zero through `member.parkingRetry.maxPending - 1`. The worker also needs `XRANGE` on the registered live and member replay streams to recover the original frame.
+Each selector is one argument to `ACL SETUSER`. To change a user's selectors later, pass `clearselectors` followed by every selector the user keeps, such as its publishing grants, in one command, because `clearselectors` removes them all. The hash selector grants `HGET HMGET HSET HDEL` on the member's root state and its `:record:<slot>` hashes. The string selector grants `GET SET SETRANGE DEL` on the `:attempt`, `:slot:recovery`, `:slot:<slot>` and `:stripe:<index>` keys. Slots and stripe indices range from zero through `member.parkingRetry.maxPending - 1`. The worker also needs `XRANGE` on the registered live and member replay streams to recover the original frame.
 
 Code holding that credential directly can issue the underlying commands. Keep it within the worker's trust boundary and use separate publishing and replay credentials. Reserve `XGROUP`, `XTRIM`, topology key deletion, policy changes and ACL administration for the operator. Reserving `XTRIM` does not reserve trimming, because Redis applies the `MAXLEN` and `MINID` options of `XADD` under the `XADD` grant. A principal allowed to append can therefore delete entries no group has read and the bytes of entries still pending, whose pending references remain. Grant `XADD` on a live or parking stream only to principals inside that stream's trust boundary. Redis authorizes stream keys across groups, so workers sharing a key must belong to one trust domain.
 
