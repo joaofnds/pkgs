@@ -32,6 +32,7 @@ const RECONNECT_BUDGET: NodeConnectionOptions = {
 };
 const OUTAGE_STALL_TIMEOUT_MS = 5_000;
 const OUTAGE_RESUME_TIMEOUT_MS = 10_000;
+const LONG_OUTAGE_MS = 30_000;
 const TIMER_SLACK_MS = 1_000;
 
 function subscription(topic: string, name: string): Subscription {
@@ -228,6 +229,35 @@ describe.concurrent("connection loss", () => {
 				);
 				expect(state.subjects?.[subject]).toBe(1);
 			});
+
+			it(
+				"resumes the consumer and a later emit after a thirty second outage",
+				async () => {
+					await using harness = await NatsHarness.start();
+					const proxy = await harness.proxy();
+					const sub = subscription(uniqueTopic(), "long-outage");
+					await harness.provision({ subscriptions: [sub] });
+					const broker = await harness.startBroker({ servers: proxy.url });
+					const flume = flumeOn(broker, new FakeProbe());
+					const { deliveries, handle } = await consuming(broker, sub);
+					const cutAt = await cut(proxy, harness.probe);
+
+					await Bun.sleep(LONG_OUTAGE_MS - (Date.now() - cutAt));
+					proxy.acceptNew();
+					await waitFor(() => harness.probe.reconnectedCount > 0, {
+						timeout: OUTAGE_RESUME_TIMEOUT_MS,
+					});
+					await flume.emit(sub.topic.name, "emitted");
+					await broker.publish(sub.topic, encode("after"));
+					await waitFor(() => deliveries.received("after"), {
+						timeout: OUTAGE_RESUME_TIMEOUT_MS,
+					});
+
+					expect(harness.probe.consumerStoppedCalls).toEqual([]);
+					expect(handle.lifetime.state.status).toBe("running");
+				},
+				LONG_OUTAGE_MS + 2 * OUTAGE_RESUME_TIMEOUT_MS,
+			);
 		});
 	});
 
