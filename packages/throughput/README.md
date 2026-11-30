@@ -4,7 +4,7 @@ measure the throughput of anything
 
 ```javascript
 import { createServer } from "http";
-import { Throughput } from "throughput";
+import { Throughput } from "@joaofnds/throughput";
 
 const throughput = new Throughput(60, 1000);
 
