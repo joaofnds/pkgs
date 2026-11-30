@@ -220,22 +220,35 @@ A synchronous `backoff({ attempt, owner, failure })` callback can return a nomin
 Redis replicates asynchronously, so a promoted replica can lack publishes the
 primary confirmed. Recovering them needs the old primary's append-only file.
 Run these steps in order, from the administrative process that holds the
-deployment journal. The Redis workload failover suite runs them as a script
-under load after killing the primary, and its five-minute recovery bound
-assumes they are scripted.
+deployment journal. The Redis workload failover suite runs steps 2 to 7 as a
+script under load after killing the primary, then the `REPLICAOF` part of
+step 8 and the promoted node's users from step 9. It leaves out the
+`CLIENT LIST` check of step 1, the volume copy of step 4, the startup settings
+change and restarts of step 8, and the new replica's users from step 9, so its
+five-minute recovery bound does not include them.
 
 The qualified profile has no configuration file and no `aclfile`, so
 `REPLICAOF`, `CONFIG SET` and `ACL SETUSER` change only the running server. A
 node that restarts takes the role its startup settings give it and keeps only
 the `default` user. Run each command below as `default` with the
-`requirepass` secret, as the suite does.
+`requirepass` secret, as the suite does. These steps cover that profile only.
+A deployment with an `aclfile` keeps its users across a restart, and one
+controlled by `RedisPressureOperator` needs a fresh generation after a role
+change, as [Control storage pressure](#control-storage-pressure) says.
 
 1. Stop every worker and producer that used the failed primary, and check that
    `CLIENT LIST` on the replica shows none of their connections. Keep them
    stopped until the last step.
-2. Promote the replica with `REPLICAOF NO ONE`.
+2. Promote the replica with `REPLICAOF NO ONE`. Until step 8 changes its
+   startup settings, a restart makes the promoted node a replica of the old
+   primary again, and once the old primary runs it replaces the promoted
+   node's data. If the promoted node restarts before step 8, stop, because
+   this procedure does not cover that case.
 3. Reopen the journal and call `provision()` against the promoted node,
-   connected as `default`, as in the example below. Every receipt is already recorded, so the call writes
+   connected as `default`, with the manifest and reclaim settings the
+   deployment was provisioned with, as in the example below. A different
+   reclaim setting changes the registered contract and makes the call throw.
+   Every receipt is already recorded, so the call writes
    nothing. It verifies the registered routes, parking state and enrollments,
    and throws if any of them is missing. If it throws, stop, because this
    procedure does not cover a node that lacks registered state.
@@ -247,8 +260,10 @@ the `default` user. Run each command below as `default` with the
    `ACL DELUSER`, and check that each old credential is refused on both
    nodes. The restarted old primary has already lost those users, so there
    `ACL DELUSER` replies 0.
-6. Read the live stream of each declared topic on both nodes with
-   `XRANGE <stream> - +`, where `<stream>` is
+6. Read the live stream of each declared topic on both nodes in pages, with
+   `XRANGE <stream> - + COUNT 1000` and then
+   `XRANGE <stream> (<last ID> + COUNT 1000` from the last ID of each page,
+   until a page returns fewer than 1000 entries, where `<stream>` is
    `streamFor(new Topic(name), manifest.generation)`, with `streamFor` from
    `@joaofnds/flume-redis` and `Topic` from `@joaofnds/flume`. Read
    the replies as bytes, because a frame is binary and a client that decodes
@@ -284,8 +299,10 @@ the `default` user. Run each command below as `default` with the
 
 <!-- snippet
 import { TopologyManifest } from "@joaofnds/flume";
+import { ReclaimOptions } from "@joaofnds/flume-redis";
 
 declare const manifest: TopologyManifest;
+declare const reclaim: Partial<ReclaimOptions>;
 -->
 ```ts
 import { DeploymentJournal } from "@joaofnds/flume/operator";
@@ -296,7 +313,7 @@ const journal = DeploymentJournal.open("./billing-journal", "billing");
 const promoted = createClient({ url: process.env.PROMOTED_ADMIN_URL, RESP: 2 });
 await promoted.connect();
 try {
-  await new RedisTopologyOperator(journal, promoted, manifest).provision();
+  await new RedisTopologyOperator(journal, promoted, manifest, reclaim).provision();
 } finally {
   await promoted.close();
 }
@@ -311,6 +328,15 @@ parking streams, parking state and member replay streams after a primary loss
 is not qualified. If the old primary's append-only file is lost, Redis no
 longer holds the confirmed publishes that only that file contained.
 Republishing them from a host outbox under their event IDs is not qualified.
+
+A publish that returned outcome `unknown` before the promotion can be among
+the entries step 7 appended, or absent from both nodes. Retry it from the host
+outbox under its event ID after step 9. Redis can then hold both attempts, and
+handlers absorb the second under its event ID. The suite records these
+outcomes and does not retry them. Its workload has no broadcast members, so
+attaching broadcast members after a primary loss is not qualified. Each one
+needs a freshly issued grant for its new principal, as under
+[Attach a broadcast worker](#attach-a-broadcast-worker).
 
 ## Options
 
@@ -416,7 +442,7 @@ The manifest generation scopes live streams, parking streams, member replay stre
 
 Provision the worker with generation-scoped access to registration keys (`GET`), route type (`TYPE`) and stream metadata (`XINFO GROUPS`, `XINFO STREAM`). Delivery uses `XREADGROUP`, `XAUTOCLAIM`, `XCLAIM`, `XPENDING` and `XACK`. Parking requires both `XADD` and `XRANGE` on the member's parking stream. The worker uses `XRANGE` to check its reserved stream ID against the exact parked bytes, including after a lost write reply. Grant publishers `XADD` on their declared destinations, plus the connection grants under [A publish-only credential](#a-publish-only-credential). Saturation sampling uses `XLEN`. A replay operator reads the parking stream with `XRANGE` and appends to the target member's registered replay stream.
 
-The worker uses `WATCH`, `UNWATCH`, `MULTI`, `EXEC`, `TIME` and `ACL WHOAMI`, and its client connects with `HELLO`, `CLIENT SETNAME`, `CLIENT SETINFO` and `PING`. Create its user with these commands, the generation's key pattern, the parking selectors for the members it serves and its `XADD` destinations, as below, and add `+xlen` for a process that samples saturation. The Redis qualification suites create their worker this way. For a broadcast grant, pass the single registered member named by the grant. Create each user on the primary and on every replica, because Redis does not replicate ACL users. Create them again on any node that restarts, because the qualified profile has no `aclfile` and a restarted node keeps only the `default` user.
+The worker uses `WATCH`, `UNWATCH`, `MULTI`, `EXEC`, `TIME` and `ACL WHOAMI`. Its grant also allows the connection commands a `redis` client can send: `CLIENT SETINFO` on every connection, whose refusal the client ignores, and `HELLO`, `CLIENT SETNAME` and `PING` when its options select RESP 3, a client name or a ping interval. Create its user with these commands, the generation's key pattern, the parking selectors for the members it serves and its `XADD` destinations, as below, and add `+xlen` for a process that samples saturation. The Redis qualification suites create their worker this way. For a broadcast grant, pass the single registered member named by the grant. Create each user on the primary and on every replica, because Redis does not replicate ACL users. Create them again on any node that restarts, because the qualified profile has no `aclfile` and a restarted node keeps only the `default` user.
 
 <!-- snippet
 import { TopologyManifest } from "@joaofnds/flume";
@@ -469,14 +495,14 @@ await admin.sendCommand([
 
 Each selector is one argument to `ACL SETUSER`. To change a user's selectors later, pass `clearselectors` followed by every selector the user keeps, such as its publishing grants, in one command, because `clearselectors` removes them all. The hash selector grants `HGET HMGET HSET HDEL` on the member's root state and its `:record:<slot>` hashes. The string selector grants `GET SET SETRANGE DEL` on the `:attempt`, `:slot:recovery`, `:slot:<slot>` and `:stripe:<index>` keys. Slots and stripe indices range from zero through `member.parkingRetry.maxPending - 1`. The worker also needs `XRANGE` on the registered live and member replay streams to recover the original frame.
 
-Code holding that credential directly can issue the underlying commands. Keep it within the worker's trust boundary, and give publishers and replay operators outside that boundary credentials of their own. Reserve `XGROUP`, `XTRIM`, topology key deletion, policy changes and ACL administration for the operator. Reserving `XTRIM` does not reserve trimming, because Redis applies the `MAXLEN` and `MINID` options of `XADD` under the `XADD` grant. A principal allowed to append can therefore delete entries no group has read and the bytes of entries still pending, whose pending references remain. Grant `XADD` on a live or parking stream only to principals inside that stream's trust boundary. Redis authorizes stream keys across groups, so workers sharing a key must belong to one trust domain.
+Code holding that credential directly can issue the underlying commands. Keep it within the worker's trust boundary, and give publishers and replay operators outside that boundary credentials of their own. Reserve `XGROUP`, `XTRIM`, topology key deletion, policy changes and ACL administration for the operator. Reserving `XTRIM` does not reserve trimming, because Redis applies the `MAXLEN` and `MINID` options of `XADD` under the `XADD` grant. A principal allowed to append can therefore delete entries no group has read and the bytes of entries still pending, whose pending references remain. Grant `XADD` on a live or parking stream only to principals inside that stream's trust boundary. Redis authorizes stream keys across groups, so workers sharing a key must belong to one trust domain. The worker grant's commands apply to every key under the generation's key pattern, so any worker credential of a generation can read, claim and acknowledge every member's entries and read every member's parking state strings. Treat each generation as one trust domain, and give workloads that must be isolated from each other separate generations or Redis instances.
 
 The operator trims a live stream with `trim(topic, revision)` and a member replay stream with `trimReplay(member.parking, revision)`. Replay requires a `beforeReplay` evidence callback that covers the physical replay stream. Without it the replay frontier stays pinned. On Redis 8.2 or later it checks every declared group's original enrollment, last-delivered ID and oldest pending entry, then intersects the settled prefix with independent handling or parking evidence. An absent group, uncertain evidence or a pending gap pins the affected range. Each call selects up to 64 entries and observes at most 65 live frames. A changed membership revision invalidates the native transaction. The final command uses an explicit exclusive ID and Redis's `ACKED` guard. A retry keeps that same cutoff. Parking records stay available for redrive.
 
 ### A publish-only credential
 
-A process that only publishes connects with `HELLO`, `CLIENT SETNAME` and
-`PING`. Its `broker.connect()` reads the registration and route types with `GET`
+Grant a process that only publishes `HELLO`, `CLIENT SETNAME` and `PING` for
+the client options named above. Its `broker.connect()` reads the registration and route types with `GET`
 and `TYPE` under the generation's key pattern and fails with `NOPERM` without
 either. Grant it those and an `XADD` selector on the live streams it emits to.
 `GET` under that pattern also lets the publisher read each member's parking
