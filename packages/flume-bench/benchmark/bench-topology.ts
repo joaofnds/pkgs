@@ -24,6 +24,7 @@ import {
 	type ReclaimOptions,
 	RedisAddresses,
 	RedisStreamsBroker,
+	type RedisStreamsBrokerOptions,
 	type RedisTopologyReceipt,
 } from "@joaofnds/flume-redis";
 import {
@@ -101,8 +102,19 @@ export function openBroker(
 			},
 			natsProbe,
 		);
-	return new RedisStreamsBroker({
-		manifest,
+	return new RedisStreamsBroker(
+		redisBrokerOptions(deployment, readCount, consumerName, instanceId),
+	);
+}
+
+export function redisBrokerOptions(
+	deployment: Extract<Deployment, { system: "redis" }>,
+	readCount: number,
+	consumerName?: string,
+	instanceId?: string,
+): RedisStreamsBrokerOptions {
+	return {
+		manifest: new TopologyManifest(deployment.declaration),
 		registration: deployment.registration,
 		broadcastGrants: deployment.broadcastGrants,
 		reclaim: deployment.reclaim,
@@ -112,7 +124,7 @@ export function openBroker(
 		consumerName,
 		instanceId,
 		healthCheckInterval: HOUR,
-	});
+	};
 }
 
 export async function provisionRedis(

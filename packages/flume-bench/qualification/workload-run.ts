@@ -10,6 +10,7 @@ import {
 	PublishOutcomeError,
 	SystemClock,
 } from "@joaofnds/flume";
+import { resolveOptions } from "@joaofnds/flume-redis";
 import {
 	natsAdmin,
 	natsRuntime,
@@ -21,14 +22,23 @@ import {
 	openBroker,
 	provisionNats,
 	provisionRedis,
+	redisBrokerOptions,
 } from "../benchmark/bench-topology";
+import { holdInDeadConsumer } from "./redis-dead-consumer";
 import { environment, redisStorage, resources } from "./workload-environment";
 import { bounded, WorkloadFleet } from "./workload-fleet";
 import { Inputs, type Kind, payload, workloads } from "./workload-inputs";
 import { offerPacing, WorkloadLedger } from "./workload-ledger";
 import { openOracle } from "./workload-oracle";
 
-type Case = "steady" | "burst" | "backlog" | "smoke";
+type Case = "steady" | "burst" | "backlog" | "reclaim" | "smoke";
+const deadConsumerOfferMs = 6000;
+type PendingSet = Awaited<ReturnType<typeof holdInDeadConsumer>> & {
+	worker: Pick<
+		ReturnType<typeof resolveOptions>,
+		"readCount" | "readTimeout" | "reclaim"
+	>;
+};
 const seed = Number(process.env.FLUME_WORKLOAD_SEED ?? 370067);
 assert.ok(Number.isSafeInteger(seed) && seed >= 0 && seed <= 0xffffffff);
 const profile = process.env.FLUME_WORKLOAD_PROFILE ?? "single-node-test";
@@ -47,6 +57,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 		"reference measurements require replicated fixture",
 	);
 	const config = workloads[kind];
+	const workersUnavailable = scenario === "backlog" || scenario === "reclaim";
 	const maxDrainMs = scenario === "backlog" ? config.backlogMs * 2 : 300000;
 	const inputs = new Inputs(kind, seed);
 	await using cleanup = new AsyncDisposableStack();
@@ -95,7 +106,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 	const ledger = new WorkloadLedger(config.effects),
 		fleet = new WorkloadFleet(ledger, dir, kind);
 	cleanup.defer(() => fleet.close());
-	if (scenario !== "backlog") await fleet.start(fixture.deployment, seed);
+	if (!workersUnavailable) await fleet.start(fixture.deployment, seed);
 	const phases =
 		scenario === "steady"
 			? ([
@@ -107,9 +118,11 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 				] as const)
 			: scenario === "backlog"
 				? ([["workers-unavailable", config.backlogMs, config.rate]] as const)
-				: scenario === "burst"
-					? ([["burst", config.burstMs, config.burstRate]] as const)
-					: ([["smoke", 2000, config.rate]] as const);
+				: scenario === "reclaim"
+					? ([["dead-consumer", deadConsumerOfferMs, config.rate]] as const)
+					: scenario === "burst"
+						? ([["burst", config.burstMs, config.burstRate]] as const)
+						: ([["smoke", 2000, config.rate]] as const);
 	const reference = environment();
 	const initial = await oracle.sample();
 	assert.ok(
@@ -312,7 +325,8 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 			const atCut = await oracle.sample();
 			observe(atCut);
 			let availability: number | undefined;
-			if (scenario === "backlog") {
+			let pendingSet: PendingSet | undefined;
+			if (workersUnavailable) {
 				assert.equal(
 					[...ledger.effects.values()].reduce((n, e) => n + e.commits.size, 0),
 					0,
@@ -325,6 +339,24 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 					);
 					healthy();
 					await sample();
+				}
+				if (scenario === "reclaim") {
+					assert.ok(fixture.deployment.system === "redis");
+					const worker = resolveOptions(
+						redisBrokerOptions(fixture.deployment, 4),
+					);
+					pendingSet = {
+						worker: {
+							readCount: worker.readCount,
+							readTimeout: worker.readTimeout,
+							reclaim: worker.reclaim,
+						},
+						...(await holdInDeadConsumer(
+							fixture.deployment,
+							atCut.records,
+							worker.reclaim.minIdleTime,
+						)),
+					};
 				}
 				availability = performance.now();
 				console.log(
@@ -343,6 +375,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 						).length,
 						nativeStorageAtCut: atCut.resources,
 						offers: ledger.offers.length,
+						...(pendingSet && { pendingSet }),
 					}),
 				);
 				await fleet.start(fixture.deployment, seed);
@@ -418,6 +451,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 							),
 							firstConfirmedByScopeMs,
 							fullyDrainedMs: drained - availability,
+							...(pendingSet && { pendingSet }),
 						},
 					}),
 				}),
@@ -454,6 +488,12 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 						`first confirmed settlement for ${scope} exceeded 60 seconds`,
 					);
 				}
+				if (pendingSet)
+					assert.equal(
+						ledger.redelivered,
+						count * config.effects.length,
+						"pending set settled outside reclaim",
+					);
 			}
 			if (phase !== "warmup") windows.push(sampleResult);
 		}
@@ -483,9 +523,14 @@ async function main() {
 		scenario === "smoke" ||
 			scenario === "steady" ||
 			scenario === "burst" ||
-			scenario === "backlog",
+			scenario === "backlog" ||
+			scenario === "reclaim",
 	);
 	assert.ok(backend === "redis" || backend === "nats");
+	assert.ok(
+		scenario !== "reclaim" || backend === "redis",
+		"the reclaim case holds a Redis pending set",
+	);
 	assert.ok(kind === "jobs" || kind === "events");
 	await run(backend, kind, scenario);
 }

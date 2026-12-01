@@ -61,7 +61,7 @@ async function main() {
 				? ["burst", "steady", "backlog"]
 				: selected(
 						process.env.FLUME_WORKLOAD_CASE,
-						["smoke", "steady", "burst", "backlog"],
+						["smoke", "steady", "burst", "backlog", "reclaim"],
 						["smoke"],
 					);
 		const backends = selected(
