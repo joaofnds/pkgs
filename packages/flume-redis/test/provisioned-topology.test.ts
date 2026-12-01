@@ -230,6 +230,7 @@ test("a restricted Redis runtime publishes, reads and settles while its entitlem
 			"+get",
 			"+type",
 			"+xinfo|groups",
+			"+xinfo|stream",
 			"+xreadgroup",
 			"+xautoclaim",
 			"+xclaim",

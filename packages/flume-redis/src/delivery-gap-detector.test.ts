@@ -59,6 +59,32 @@ describe(DeliveryGapDetector, () => {
 		expect(audit).toEqual({ kind: "settled", gaps: [] });
 	});
 
+	describe("when it starts past the group's position", () => {
+		it("reports nothing while the group has not read past its start", () => {
+			const detector = detectorAt("100-3", 3);
+
+			const audit = detector.audit({
+				lastDeliveredId: "100-1",
+				entriesRead: 1,
+			});
+
+			expect(audit).toEqual({ kind: "settled", gaps: [] });
+		});
+
+		it("counts from its start once the group reads past it", () => {
+			const detector = detectorAt("100-3", 3);
+			detector.audit({ lastDeliveredId: "100-1", entriesRead: 1 });
+			detector.observe("100-4");
+
+			const audit = detector.audit({
+				lastDeliveredId: "100-4",
+				entriesRead: 4,
+			});
+
+			expect(audit).toEqual({ kind: "settled", gaps: [] });
+		});
+	});
+
 	describe("when a read's reply was lost", () => {
 		it("reports nothing while the unobserved entries are pending", () => {
 			const detector = detectorAt("1-0", 1);

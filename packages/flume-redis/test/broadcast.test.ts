@@ -426,7 +426,7 @@ describe("broadcast liveness", () => {
 		}
 	});
 
-	it("reports the entries trimmed while a broadcast member was stopped once its successor reads past them", async () => {
+	it("reports the entries trimmed while a broadcast member was stopped once, when its successor starts", async () => {
 		const probe = new RecordingBrokerProbe();
 		await using first = await BrokerHarness.start(
 			{
@@ -463,7 +463,7 @@ describe("broadcast liveness", () => {
 		await stopped.stop();
 		for (const payload of ["trimmed-1", "trimmed-2", "trimmed-3"])
 			await first.broker.publish(member.topic, encode(payload));
-		const [seen] = await first.entries("orders");
+		const [seen, , , lastTrimmed] = await first.entries("orders");
 		await first.maint.xTrim(stream, "MAXLEN", 0);
 		await using second = await BrokerHarness.start(
 			{
@@ -485,11 +485,9 @@ describe("broadcast liveness", () => {
 			await successor.stop();
 		}
 
-		const [after] = await second.entries("orders");
-
 		expect(handled).toEqual(["seen", "after"]);
 		expect(probe.deliveryGaps).toEqual([
-			{ stream, group, after: seen.id, through: after.id, missed: 3 },
+			{ stream, group, after: seen.id, through: lastTrimmed.id, missed: 3 },
 		]);
 	});
 

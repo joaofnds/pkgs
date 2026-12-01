@@ -11,6 +11,11 @@ export function compareStreamIds(a: string, b: string): number {
 	return 0;
 }
 
+export function predecessor(id: string): string {
+	const [ms, seq] = parts(id);
+	return seq > 0n ? `${ms}-${seq - 1n}` : `${ms - 1n}-18446744073709551615`;
+}
+
 export function minStreamId(ids: readonly string[]): string {
 	return ids.reduce((min, id) => (compareStreamIds(id, min) < 0 ? id : min));
 }

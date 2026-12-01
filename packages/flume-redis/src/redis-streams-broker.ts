@@ -32,6 +32,7 @@ import { BrokerProbe } from "./broker-probe";
 import { BrokerSaturation } from "./broker-saturation";
 import { ClientLifecycle } from "./client-lifecycle";
 import { createReadClient, watchTermination, whileOpening } from "./clients";
+import { reportUnreadRemoved, StartCheckClient } from "./consume-start-check";
 import { ConsumerLoop } from "./consumer-loop";
 import { ConsumerHandle, ConsumerRegistry } from "./consumer-registry";
 import { ConsumerSaturation } from "./consumer-saturation";
@@ -51,7 +52,6 @@ import { RedisCommandLane } from "./redis-command-lane";
 import { RedisCommandRefused } from "./redis-command-refused";
 import { RedisConnection } from "./redis-connection";
 import { withRedisDeadline } from "./redis-deadline";
-import { readGroupPosition } from "./redis-group-position";
 import { RedisHandles } from "./redis-handles";
 import { RedisParkingDisposition } from "./redis-parking-disposition";
 import { parkingRecordKey, parkingStripeKey } from "./redis-parking-keys";
@@ -66,7 +66,6 @@ import { RedisParkingTransport } from "./redis-parking-transport";
 import { publishRedisFrame } from "./redis-publish";
 import { RedisReaderRecovery } from "./redis-reader-recovery";
 import {
-	missing,
 	RedisRegistration,
 	RedisTopologyClient,
 	streamId,
@@ -484,11 +483,6 @@ export class RedisStreamsBroker implements Broker {
 					? undefined
 					: await this.broadcast.claim(claimant, member);
 			signal.throwIfAborted();
-			const gaps =
-				member.instanceId === undefined
-					? undefined
-					: await this.deliveryGaps(claimant, stream, group);
-			signal.throwIfAborted();
 			const verify = async (reader: RedisTopologyClient) => {
 				await this.registration.verifyMember(reader, member);
 				await claimed?.(reader);
@@ -518,6 +512,24 @@ export class RedisStreamsBroker implements Broker {
 					),
 				),
 			);
+			// The control lane carries parking WATCH sequences, and this EXEC would
+			// discard one. Nothing else uses the reader before its loop starts.
+			const checked: StartCheckClient = {
+				sendCommand: (args) => readClient.sendCommand(args),
+				snapshot: (commands) => {
+					const transaction = readClient.multi();
+					for (const command of commands) transaction.addCommand(command);
+					return transaction.exec();
+				},
+			};
+			const start = await reportUnreadRemoved(checked, this.probe, {
+				stream,
+				group,
+			});
+			const gaps =
+				member.instanceId === undefined
+					? undefined
+					: new DeliveryGapDetector(start);
 			checkWriters();
 			if (!registration.current())
 				throw new RedisCommandRefused(
@@ -772,16 +784,6 @@ export class RedisStreamsBroker implements Broker {
 			consumers,
 			healthChecksSkipped: this.healthChecks.skipped,
 		};
-	}
-
-	private async deliveryGaps(
-		client: RedisTopologyClient,
-		stream: string,
-		group: string,
-	): Promise<DeliveryGapDetector> {
-		const start = await readGroupPosition(client, stream, group);
-		if (start === undefined) throw missing("broadcast group");
-		return new DeliveryGapDetector(start);
 	}
 
 	private async checkHeldGroups(): Promise<void> {

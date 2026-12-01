@@ -48,6 +48,9 @@ export class DeliveryGapDetector {
 	audit(position: GroupPosition): GapAudit {
 		this.checking = undefined;
 		const { start } = this;
+		if (compareStreamIds(position.lastDeliveredId, start.lastDeliveredId) < 0)
+			return { kind: "settled", gaps: [] };
+
 		if (start.entriesRead === "unknown" || position.entriesRead === "unknown") {
 			const advanced =
 				compareStreamIds(position.lastDeliveredId, start.lastDeliveredId) > 0;

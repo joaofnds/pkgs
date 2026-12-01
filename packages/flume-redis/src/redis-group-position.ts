@@ -12,7 +12,16 @@ export async function readGroupPosition(
 	stream: string,
 	group: string,
 ): Promise<GroupPosition | undefined> {
-	const reply = await client.sendCommand(["XINFO", "GROUPS", stream]);
+	return groupPosition(
+		await client.sendCommand(["XINFO", "GROUPS", stream]),
+		group,
+	);
+}
+
+export function groupPosition(
+	reply: unknown,
+	group: string,
+): GroupPosition | undefined {
 	if (!Array.isArray(reply)) throw drift("group list");
 	const row = reply
 		.map(fields)

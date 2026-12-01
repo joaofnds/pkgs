@@ -19,16 +19,11 @@ import {
 	streamCounter,
 	streamId,
 } from "./redis-registration";
-import { compareStreamIds } from "./stream-id";
+import { compareStreamIds, predecessor } from "./stream-id";
 
 export type { RedisAdminClient } from "./redis-admin-session";
 
 const SEED_SCAN_LIMIT = 256;
-
-function predecessor(id: string): string {
-	const [ms, seq] = id.split("-").map(BigInt);
-	return seq > 0n ? `${ms}-${seq - 1n}` : `${ms - 1n}-18446744073709551615`;
-}
 
 // WATCH belongs to a connection. The caller dedicates this RESP2 admin connection to
 // the operator. node-redis checks its physical socket epoch again when executing MULTI.
