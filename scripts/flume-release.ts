@@ -130,7 +130,8 @@ async function runTarget(
 			"run",
 			`@joaofnds/flume-bench:qualify:${target}`,
 			"--skip-nx-cache",
-			"--output-style=stream",
+			// Nx's stream style ends a line at every pipe chunk and cuts long evidence rows.
+			"--output-style=static",
 		],
 		{
 			cwd: root,
