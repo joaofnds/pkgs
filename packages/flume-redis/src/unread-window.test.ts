@@ -185,6 +185,28 @@ describe(scannedWindow, () => {
 		});
 	});
 
+	it("resumes after the last deleted entry, counting unread entries that survived below it", () => {
+		const middleDeleted = stream({
+			length: 4,
+			entriesAdded: 5,
+			firstEntryId: "100-1",
+			lastGeneratedId: "100-5",
+			maxDeletedEntryId: "100-3",
+		});
+
+		expect(
+			scannedWindow(middleDeleted, group("100-1", 1), [
+				"100-2",
+				"100-4",
+				"100-5",
+			]),
+		).toEqual({
+			kind: "removed",
+			gap: { after: "100-1", through: "100-3", missed: 1 },
+			resume: group("100-3", 3),
+		});
+	});
+
 	it("reports an uncounted window when the group has no read counter", () => {
 		expect(
 			scannedWindow(unreadDeleted, group("100-1", "unknown"), [
