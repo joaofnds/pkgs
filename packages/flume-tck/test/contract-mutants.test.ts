@@ -95,7 +95,7 @@ describe(brokerContractTests, () => {
 	it("accepts the healthy in-process broker", async () => {
 		const result = await runContract("healthy");
 
-		expect(result.output).toMatch(/\b[1-9]\d* pass\b/);
+		expect(result.output, "contract cases registered").toMatch(/\b20 pass\b/);
 		expect(result.status).toBe(0);
 	});
 
