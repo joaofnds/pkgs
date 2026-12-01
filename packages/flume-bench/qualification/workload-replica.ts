@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import {
 	DeliveryAdmission,
+	type Event,
 	Flume,
 	JsonCodec,
 	LoggingProbe,
@@ -124,17 +125,26 @@ async function main() {
 		clock: new SystemClock(),
 		probe: new Probe(stub),
 	});
+	async function record(event: Event, signal: AbortSignal) {
+		assert.ok(typeof event.payload === "string");
+		const id = Number(event.payload.slice(0, event.payload.indexOf("|")));
+		assert.equal(event.id, JSON.stringify(["ingress", String(id)]));
+		const input = inputs.at(id);
+		assert.equal(Buffer.byteLength(event.payload) + 2, input.bytes);
+		await delay(input.ms);
+		// This row is the durable business result and idempotency receipt, scoped to the service database.
+		if (await receipts.commit(id, signal))
+			report({ type: "commit", id, at: performance.now() });
+	}
+	const running = new Set<Promise<void>>();
 	const subscription = worker.on(manifest.member(topic, { name: cfg.effect }), {
-		async handle(event, { signal }) {
-			assert.ok(typeof event.payload === "string");
-			const id = Number(event.payload.slice(0, event.payload.indexOf("|")));
-			assert.equal(event.id, JSON.stringify(["ingress", String(id)]));
-			const input = inputs.at(id);
-			assert.equal(Buffer.byteLength(event.payload) + 2, input.bytes);
-			await delay(input.ms);
-			// This row is the durable business result and idempotency receipt, scoped to the service database.
-			if (await receipts.commit(id, signal))
-				report({ type: "commit", id, at: performance.now() });
+		handle(event, { signal }) {
+			const recorded = record(event, signal);
+			running.add(recorded);
+			const forget = () => running.delete(recorded);
+			recorded.then(forget, forget);
+
+			return recorded;
 		},
 	});
 	const activate = Promise.withResolvers<void>();
@@ -205,6 +215,7 @@ async function main() {
 		try {
 			await worker.stop();
 		} finally {
+			await Promise.allSettled(running);
 			await broker.close();
 		}
 	}
