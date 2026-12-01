@@ -76,13 +76,13 @@ describe("EffectReceipts", () => {
 		});
 	});
 
-	describe("when the delivery was aborted", () => {
+	describe("when the deadline has passed", () => {
 		test("commits while no other worker holds the write lock", async (t) => {
 			using receipts = new EffectReceipts(serviceDatabase(t));
-			const delivery = new AbortController();
-			delivery.abort(new Error("worker stopped"));
+			const deadline = new AbortController();
+			deadline.abort(new Error("handler deadline"));
 
-			const committed = await receipts.commit(1, delivery.signal);
+			const committed = await receipts.commit(1, deadline.signal);
 
 			assert.equal(committed, true);
 		});
@@ -100,17 +100,17 @@ describe("EffectReceipts", () => {
 			assert.equal(committed, true);
 		});
 
-		test("rejects with the delivery's abort reason while the lock outlasts it", async (t) => {
+		test("rejects with the deadline's reason while the lock outlasts it", async (t) => {
 			const path = serviceDatabase(t);
 			using receipts = new EffectReceipts(path);
 			using _other = lockedBy(path);
-			const delivery = new AbortController();
-			const deadline = new Error("handler deadline");
-			setImmediate(() => delivery.abort(deadline));
+			const deadline = new AbortController();
+			const expired = new Error("handler deadline");
+			setImmediate(() => deadline.abort(expired));
 
-			const commit = receipts.commit(1, delivery.signal);
+			const commit = receipts.commit(1, deadline.signal);
 
-			await assert.rejects(commit, (error) => error === deadline);
+			await assert.rejects(commit, (error) => error === expired);
 		});
 	});
 

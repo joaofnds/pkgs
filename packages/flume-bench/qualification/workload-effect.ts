@@ -24,7 +24,7 @@ export class EffectReceipts {
 		this.db.exec("PRAGMA busy_timeout=0");
 	}
 
-	async commit(id: number, signal: AbortSignal): Promise<boolean> {
+	async commit(id: number, deadline: AbortSignal): Promise<boolean> {
 		for (;;) {
 			try {
 				return this.insert.run(id).changes > 0;
@@ -32,7 +32,7 @@ export class EffectReceipts {
 				if (!busy(error)) throw error;
 			}
 
-			signal.throwIfAborted();
+			deadline.throwIfAborted();
 			await delay(1);
 		}
 	}
