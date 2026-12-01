@@ -4,11 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	Flume,
-	InvalidFlumeConfigurationError,
 	JsonCodec,
 	PermanentFailure,
 	SystemClock,
-	TopologyMismatchError,
 } from "@joaofnds/flume";
 import { DeploymentJournal } from "@joaofnds/flume/operator";
 import { FakeProbe } from "@joaofnds/flume/testing";
@@ -282,12 +280,11 @@ describe("RedisRetentionOperator", () => {
 					expectedRevision: redis.revision(),
 				});
 
-				await expect(expiry).rejects.toThrow(
-					new InvalidFlumeConfigurationError(
-						"redis.expireParked.retentionMs",
-						`an integer above ${FLOOR_MS} ms, the parking episode plus the lease, and at most ${YEAR_MS} ms`,
-					),
-				);
+				await expect(expiry).rejects.toMatchObject({
+					name: "InvalidFlumeConfigurationError",
+					field: "redis.expireParked.retentionMs",
+					requirement: `an integer above ${FLOOR_MS} ms, the parking episode plus the lease, and at most ${YEAR_MS} ms`,
+				});
 			});
 
 			it.each([FLOOR_MS + 1, YEAR_MS])("accepts %p", async (retentionMs) => {
@@ -354,12 +351,11 @@ describe("RedisRetentionOperator", () => {
 					expectedRevision: redis.revision(),
 				});
 
-				await expect(expiry).rejects.toThrow(
-					new TopologyMismatchError(
-						"redis.expireParked.parking",
-						"a declared member parking address",
-					),
-				);
+				await expect(expiry).rejects.toMatchObject({
+					name: "TopologyMismatchError",
+					field: "redis.expireParked.parking",
+					requirement: "a declared member parking address",
+				});
 			});
 		});
 	});

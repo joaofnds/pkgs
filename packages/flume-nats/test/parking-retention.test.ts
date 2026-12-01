@@ -3,11 +3,9 @@ import {
 	DeadLetter,
 	DeliveredMessage,
 	DeliveryMode,
-	InvalidFlumeConfigurationError,
 	RetryPolicy,
 	Subscription,
 	Topic,
-	TopologyMismatchError,
 } from "@joaofnds/flume";
 import { uniqueTopic, waitFor, waitForResult } from "@joaofnds/flume-tck";
 import { NatsTopology } from "../src";
@@ -138,12 +136,11 @@ describe("NatsTopology", () => {
 
 				const inspection = runtime.inspectStream(harness.jsm, member.parking);
 
-				await expect(inspection).rejects.toThrow(
-					new TopologyMismatchError(
-						"nats.topology.stream.max_age",
-						"compatible with the registered topology",
-					),
-				);
+				await expect(inspection).rejects.toMatchObject({
+					name: "TopologyMismatchError",
+					field: "nats.topology.stream.max_age",
+					requirement: "compatible with the registered topology",
+				});
 			});
 		});
 
@@ -163,10 +160,11 @@ describe("NatsTopology", () => {
 						);
 
 					expect(construct).toThrow(
-						new InvalidFlumeConfigurationError(
-							"nats.topology.parkingRetentionMs",
-							`above ${LEASE_MS + EPISODE_MS} ms, the parking episode plus the lease`,
-						),
+						expect.objectContaining({
+							name: "InvalidFlumeConfigurationError",
+							field: "nats.topology.parkingRetentionMs",
+							requirement: `above ${LEASE_MS + EPISODE_MS} ms, the parking episode plus the lease`,
+						}),
 					);
 				},
 			);
