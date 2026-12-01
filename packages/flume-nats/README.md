@@ -851,10 +851,16 @@ lost, and its replacement by a new peer, are not covered.
 4. Check that each sequence is the value you recorded, or higher where
    producers and workers ran during the restart.
 
-Workers connected to the survivors keep running throughout, and stopped
-workers can start once each stream has a new leader. Retry each publish that
-failed with outcome `unknown` during the election from the host outbox, as
-for the loss of two servers below.
+Workers connected to the survivors keep running throughout. A stopped worker
+can start once the survivors have elected a JetStream metadata leader and a
+leader for each of the worker's durables. Until then `broker.connect()`
+rejects with a timeout when the lost server led the metadata group, and
+`flume.start()` rejects with a timeout or JetStream's "temporarily
+unavailable" error (code 10008) while one of its durables has no leader.
+Neither call retries, so create a new broker and worker and try again. In two
+kills on a local three-server cluster, a new worker started 5 and 10 seconds
+after the kill. Retry each publish that failed with outcome `unknown` during the
+election from the host outbox, as for the loss of two servers below.
 
 Losing two of the three servers stops confirmation, so publishes fail with
 `PublishOutcomeError`. A publish that was submitted and timed out has outcome
