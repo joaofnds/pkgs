@@ -55,7 +55,7 @@ export function artifactHash(root: string) {
 		...files.map((e) => join(e.parentPath, e.name)),
 	]);
 }
-function harnessHash() {
+function harnessHash(companions: string[]) {
 	const entry = process.argv[1];
 	const dir = dirname(entry);
 	if (basename(dir) === "qualification") {
@@ -89,7 +89,9 @@ function harnessHash() {
 		"unknown local Compose profile",
 	);
 	return createHash("sha256")
-		.update(hashFiles(dir, [entry, join(dir, "workload-replica.js")]))
+		.update(
+			hashFiles(dir, [entry, ...companions.map((name) => join(dir, name))]),
+		)
 		.update(
 			hashFiles(source, [
 				...fixtures.map((fixture) => join(source, fixture)),
@@ -111,7 +113,7 @@ function harnessHash() {
 		)
 		.digest("hex");
 }
-export function environment() {
+export function environment(companions = ["workload-replica.js"]) {
 	const names = [...libraries, ...peers, "@redis/client"];
 	return {
 		host: hostname(),
@@ -132,7 +134,7 @@ export function environment() {
 				return [name, { version, builtTreeSha256: artifactHash(root) }];
 			}),
 		),
-		harnessSha256: harnessHash(),
+		harnessSha256: harnessHash(companions),
 	};
 }
 const storageScript = String.raw`printf 'delay=%s\nshim=%s\nfs=%s\n' "$FSYNC_DELAY_US" "$(grep -c fsync-delay.so /proc/1/maps)" "$(awk '$2 == "/data" { print $3 }' /proc/mounts)"`;
