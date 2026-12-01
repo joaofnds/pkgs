@@ -360,7 +360,7 @@ test("each Node quickstart has both real adapters, each use case, ambiguity and 
 	);
 });
 
-test("a completed workload must report its exact runtime, replicated broker, broker storage and resolved peers", () => {
+test("a completed workload reports its exact runtime, replicated broker, broker storage and resolved peers", () => {
 	const { validateObservations } = require("./flume-release-evidence.ts");
 	const gate = "26.13.1 backlog redis events";
 	const archives = [
@@ -622,10 +622,17 @@ test("a completed workload must report its exact runtime, replicated broker, bro
 	for (const storage of [
 		undefined,
 		{ "nats-a": memoryStore, "nats-b": memoryStore },
-		...nodeNames.map((node) => ({
-			...natsStart.storage,
-			[node]: storageRecord("delay=\nshim=0\nfs=ext4\n"),
-		})),
+		...nodeNames.flatMap((node) =>
+			[
+				"delay=\nshim=0\nfs=ext4\n",
+				"delay=1000\nshim=0\nfs=tmpfs\n",
+				"delay=\nshim=1\nfs=tmpfs\n",
+				"delay=1000\nshim=1\nfs=tmpfs\n",
+			].map((output) => ({
+				...natsStart.storage,
+				[node]: storageRecord(output),
+			})),
+		),
 	])
 		assert.throws(() => natsGate({ ...natsStart, storage }));
 
