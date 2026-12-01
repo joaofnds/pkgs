@@ -93,21 +93,23 @@ async function run() {
 	await using cleanup = new AsyncDisposableStack();
 	const directory = await mkdtemp(join(tmpdir(), "flume-jetstream-cut-"));
 	cleanup.defer(() => rm(directory, { recursive: true, force: true }));
+	// The killed node restarts on a new host port, so an admin connection pinned to it never returns.
+	const admin = {
+		...natsAdmin,
+		servers: peers,
+		ignoreClusterUpdates: true,
+		reconnectTimeWait: 100,
+	};
 	const fixture = await provisionNats(
 		declaration,
 		natsRuntime,
-		natsAdmin,
+		admin,
 		768 * 1024 ** 2,
 		256 * 1024 ** 2,
 	);
 	cleanup.defer(() => fixture.close());
 	assert.equal(fixture.deployment.system, "nats");
-	const connection = await connect({
-		...natsAdmin,
-		servers: peers,
-		ignoreClusterUpdates: true,
-		reconnectTimeWait: 100,
-	});
+	const connection = await connect(admin);
 	cleanup.defer(() => connection.close());
 	const manager = await jetstreamManager(connection, { timeout: 1500 });
 	const health = async (unavailable?: string) => {

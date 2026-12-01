@@ -32,7 +32,7 @@ import {
 	redisBroadcastGrantOperator,
 } from "@joaofnds/flume-redis/operator";
 import { jetstreamManager } from "@nats-io/jetstream";
-import { connect } from "@nats-io/transport-node";
+import { connect, NodeConnectionOptions } from "@nats-io/transport-node";
 import { createClient } from "redis";
 import { eventually } from "../qualification/local-broker-lab";
 import {
@@ -330,7 +330,7 @@ export async function provisionRedis(
 export async function provisionNats(
 	declaration: Declaration,
 	runtime: BenchNatsConnection,
-	adminOptions: BenchNatsConnection,
+	adminOptions: NodeConnectionOptions,
 	liveBytes: number,
 	parkingBytes = MIB,
 ): Promise<ProvisionedFixture> {
