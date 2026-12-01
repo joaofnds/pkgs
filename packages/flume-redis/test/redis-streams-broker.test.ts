@@ -61,8 +61,7 @@ async function observeTurns(harness: BrokerHarness, stream: string) {
 		await monitor.monitor((reply) => {
 			const line = String(reply);
 			const turn = /^(\d+\.\d+) \[.*?\] "(XREADGROUP|XAUTOCLAIM)"/i.exec(line);
-			const loopTurn = turn && !line.includes('"JUSTID"');
-			if (loopTurn && line.includes(`"${stream}"`))
+			if (turn && line.includes(`"${stream}"`))
 				turns.push({
 					command: turn[2].toUpperCase(),
 					at: Number(turn[1]) * 1000,
@@ -324,15 +323,16 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 			COUNT: 2,
 		});
 		await h.makePendingEligible(topic, group);
-		using wire = await observeTurns(h, stream);
 		const deliveries = new Deliveries();
 		await h.broker.consume(subscription(topic, "h"), deliveries.deliver);
-		await waitFor(() => deliveries.messages.length >= 2);
-		const scans = wire.turns.filter((turn) => turn.command === "XAUTOCLAIM");
+		using wire = await observeTurns(h, stream);
+		const scans = () =>
+			wire.turns.filter((turn) => turn.command === "XAUTOCLAIM");
+		await waitFor(() => deliveries.messages.length >= 2 && scans().length >= 2);
+		const [first, second] = scans();
 		expect(deliveries.messages.map((msg) => msg.deliveryCount)).toEqual([2, 2]);
-		expect(scans.length).toBeGreaterThanOrEqual(2);
 		// Redis timestamps include local transport jitter between send and observation.
-		expect(scans[1].at - scans[0].at).toBeGreaterThanOrEqual(interval - 25);
+		expect(second.at - first.at).toBeGreaterThanOrEqual(interval - 25);
 	});
 
 	it("gives both native paths a turn within two reservations with unread fresh work", async () => {
@@ -363,7 +363,6 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 		const third = Promise.withResolvers<void>(),
 			stop = Promise.withResolvers<void>();
 		const seen: string[] = [];
-		using wire = await observeTurns(h, stream);
 		try {
 			await h.broker.consume(sub, async (msg) => {
 				seen.push(msg.id);
@@ -377,6 +376,7 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 				}
 				await msg.ack();
 			});
+			using wire = await observeTurns(h, stream);
 			await first.promise;
 			expect(seen).toEqual([fresh[0]]);
 			await h.maint.sendCommand([
