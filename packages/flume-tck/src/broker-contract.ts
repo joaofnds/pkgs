@@ -18,6 +18,7 @@ import {
 	registerWorkerLifecycleTests,
 } from "./lifecycle-contract";
 import {
+	registerDeadLetterIsolationTests,
 	registerDeadLetterTests,
 	registerRedeliveryTests,
 	registerRedriveTests,
@@ -25,6 +26,7 @@ import {
 import {
 	registerBroadcastTests,
 	registerCompetingTests,
+	registerFacadeBroadcastTests,
 	registerSubscriptionTests,
 } from "./routing-contract";
 
@@ -104,10 +106,14 @@ export function brokerContractTests<B extends Broker>(
 		registerCompetingTests(fixture);
 		registerSubscriptionTests(fixture);
 		if (capabilities.startFromBeginning) registerStartFromTests(fixture);
-		if (capabilities.broadcast) registerBroadcastTests(fixture);
+		if (capabilities.broadcast) {
+			registerFacadeBroadcastTests(fixture);
+			registerBroadcastTests(fixture);
+		}
 		if (capabilities.redelivery) {
 			registerRedeliveryTests(fixture);
 			registerDeadLetterTests(fixture);
+			registerDeadLetterIsolationTests(fixture);
 		}
 		if (capabilities.redrive && redrive) registerRedriveTests(fixture, redrive);
 	});

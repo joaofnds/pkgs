@@ -126,7 +126,7 @@ export function registerSubscriptionTests<B extends Broker>(
 	});
 }
 
-export function registerBroadcastTests<B extends Broker>(
+export function registerFacadeBroadcastTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
 	if (fixture.options.provisionSubscription) {
@@ -166,6 +166,11 @@ export function registerBroadcastTests<B extends Broker>(
 			expect(west.payloads()).toEqual([{ key: "item" }]);
 		});
 	}
+}
+
+export function registerBroadcastTests<B extends Broker>(
+	fixture: ContractFixture<B>,
+): void {
 	it("delivers every event to each instance's own broadcast group", async () => {
 		const topic = new Topic(uniqueTopic());
 		await fixture.deploy(topic.name, [

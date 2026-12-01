@@ -138,7 +138,11 @@ export function registerDeadLetterTests<B extends Broker>(
 			expect(parked.originalId).toBe(identity.key());
 		},
 	);
+}
 
+export function registerDeadLetterIsolationTests<B extends Broker>(
+	fixture: ContractFixture<B>,
+): void {
 	it("dead-letters a failing handler without affecting an independent handler on the same topic", async () => {
 		const topic = uniqueTopic();
 		await fixture.deploy(
