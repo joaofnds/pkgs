@@ -14,6 +14,7 @@ import {
 	ManifestTopicInput,
 	PermanentFailure,
 	SystemClock,
+	Topic,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { waitFor, waitForResult } from "@joaofnds/flume-tck";
@@ -21,6 +22,7 @@ import { FaultProxy } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { RedisStreamsBroker } from "../src";
 import { RedisParkingOperator } from "../src/operator";
+import { redisNow } from "../src/redis-parking-native";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 import { observedSlot, parkingOccupants } from "./support/parking-slot";
 import { runtimeUser } from "./support/runtime-user";
@@ -99,6 +101,29 @@ async function append(h: BrokerHarness, stream: string, payload: string) {
 	}).toBytes();
 	return String(
 		await h.maint.xAdd(stream, "*", { payload: Buffer.from(original) }),
+	);
+}
+
+async function landRetainedFrame(
+	h: BrokerHarness,
+	parking: Topic,
+	operation: string,
+) {
+	const { key } = await observedSlot(
+		h,
+		h.addresses.parkingState(parking),
+		operation,
+	);
+	const [saved, body] = await Promise.all([
+		h.maint.hGet(key, "m"),
+		h.maint.hGet(key, "b"),
+	]);
+	if (!saved || !body) throw new Error("missing retained parking frame");
+	return String(
+		await h.maint.xAdd(h.stream(parking), JSON.parse(String(saved)).target, {
+			payload: body,
+			"flume-park-source": operation,
+		}),
 	);
 }
 
@@ -745,6 +770,53 @@ it.each(["xinfo-denied", "missing", "wrong-type"])(
 		}
 	},
 );
+
+it("confirms a refused episode's record already at its parking ID instead of starting a repair trial", async () => {
+	await using h = await BrokerHarness.start({ topics, reclaim });
+	const member = h.manifest.topics[0].subscriptions[0];
+	const stream = h.stream(member.topic),
+		sink = h.stream(member.parking),
+		group = h.addresses.group(member, "");
+	const admin = createClient({ url: REDIS_URL, RESP: 2 });
+	await admin.connect();
+	const op = new RedisParkingOperator(
+		admin,
+		h.manifest,
+		h.registration,
+		reclaim,
+	);
+	const u = await runtimeUser(h.maint, h.manifest, h.registration);
+	try {
+		await using worker = await startWorker(h, u.username, u.password);
+		await h.maint.rename(sink, `${sink}:saved`);
+		const id = await append(h, stream, "first");
+		await waitFor(
+			async () => (await op.inspect(member, "live", id))?.issue === "missing",
+		);
+		await waitFor(() => worker.lines.some((line) => line[0] === "incident"));
+		const refused = await op.inspect(member, "live", id);
+		await waitFor(
+			async () =>
+				redisNow(await h.maint.sendCommand(["TIME"])) >=
+				Number(refused?.untilMs),
+		);
+		await h.maint.rename(`${sink}:saved`, sink);
+		const landed = await landRetainedFrame(h, member.parking, `live:${id}`);
+
+		await op.retryAfterRecovery(member, "live", id, String(refused?.token));
+		await h.makePendingEligible("orders", group);
+		await waitFor(
+			async () => (await h.maint.xPending(stream, group)).pending === 0,
+		);
+
+		expect((await h.entries(member.parking)).map((e) => e.id)).toEqual([
+			landed,
+		]);
+	} finally {
+		await admin.close();
+		await u.close();
+	}
+});
 
 it("leaves a burst unread across replica restart at one durable slot and dispatches it in order after confirmed repair", async () => {
 	const memberInput = topics[0].subscriptions[0];

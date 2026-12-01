@@ -5,11 +5,11 @@ import {
 } from "@joaofnds/flume";
 import type { RedisParkingIncident } from "./broker-probe";
 import { type ReclaimOptions, resolveReclaim } from "./options";
+import { RedisAdminSession } from "./redis-admin-session";
 import {
-	type RedisAdminClient,
-	RedisAdminSession,
-} from "./redis-admin-session";
-import { RedisParkingAdminConnection } from "./redis-parking-admin-connection";
+	type DedicatedClient,
+	RedisParkingAdminConnection,
+} from "./redis-parking-admin-connection";
 import {
 	type ParkingDirectory,
 	parkingProofKey,
@@ -20,6 +20,7 @@ import {
 import {
 	getIncident,
 	getParkingRow,
+	matchesParkingFrame,
 	parkingSlots,
 	retirementCommands,
 } from "./redis-parking-native";
@@ -51,7 +52,7 @@ export class RedisParkingOperator {
 	private readonly session: RedisAdminSession;
 	private readonly client: RedisParkingAdminConnection;
 	constructor(
-		client: RedisAdminClient & { destroy(): void },
+		client: DedicatedClient,
 		manifest: TopologyManifest,
 		receipt: RedisTopologyReceipt,
 		reclaim?: Partial<ReclaimOptions>,
@@ -332,18 +333,22 @@ export class RedisParkingOperator {
 					(row.issue === "capacity" && capacity === 0)
 				)
 					throw drift("insufficient verified parking headroom");
-				const next = {
-					...row,
-					attempts: 0,
-					episode: row.episode + 1,
-					limit: 1,
-					trial: true,
-					token: null,
-					last: now,
-					next: now,
-					ends: undefined,
-					issue: "unknown",
-				};
+				const landed = await this.landed(sink, slotKey, row.target, operation);
+				const next = landed
+					? { ...row, position: row.target, issue: "confirmed" }
+					: {
+							...row,
+							attempts: 0,
+							episode: row.episode + 1,
+							limit: 1,
+							trial: true,
+							token: null,
+							last: now,
+							next: now,
+							ends: undefined,
+							target: undefined,
+							issue: "unknown",
+						};
 				const [updated] = await this.session.execute([
 					["HSET", slotKey, "m", JSON.stringify(next)],
 					["HDEL", slotKey, "c"],
@@ -351,6 +356,26 @@ export class RedisParkingOperator {
 				]);
 				if (updated !== 0) throw drift("existing parking decision changed");
 			},
+		);
+	}
+
+	private async landed(
+		sink: string,
+		slotKey: string,
+		target: string | undefined,
+		operation: string,
+	) {
+		if (target === undefined) return false;
+
+		const [entries, body] = await Promise.all([
+			this.client.sendBinary(["XRANGE", sink, target, target]),
+			this.client.sendBinary(["HGET", slotKey, "b"]),
+		]);
+		if (!Array.isArray(entries)) throw drift("parking target entry");
+		return (
+			entries.length === 1 &&
+			Buffer.isBuffer(body) &&
+			matchesParkingFrame(entries[0][1], body, operation)
 		);
 	}
 

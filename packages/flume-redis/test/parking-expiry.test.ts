@@ -3,12 +3,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	Flume,
 	InvalidFlumeConfigurationError,
+	JsonCodec,
+	PermanentFailure,
+	SystemClock,
 	TopologyMismatchError,
 } from "@joaofnds/flume";
 import { DeploymentJournal } from "@joaofnds/flume/operator";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { waitFor } from "@joaofnds/flume-tck";
 import { createClient, ErrorReply } from "redis";
+import { RedisStreamsBroker } from "../src";
+import { RedisParkingOperator } from "../src/operator";
 import { RedisAddresses } from "../src/redis-addresses";
 import { redisNow } from "../src/redis-parking-native";
 import { RedisRetentionOperator } from "../src/redis-retention-operator";
@@ -17,6 +24,7 @@ import { fixtureManifest, REDIS_URL } from "./support/harness";
 
 const EPISODE_MS = 1000;
 const LEASE_MS = 15000;
+const HANDLER_DEADLINE_MS = 1000;
 const FLOOR_MS = EPISODE_MS + LEASE_MS;
 const RETENTION_MS = FLOOR_MS + 1;
 const YEAR_MS = 365 * 86_400_000;
@@ -28,13 +36,17 @@ async function provisioned() {
 	const client = createClient({ url: REDIS_URL, RESP: 2 });
 	await client.connect();
 	const denied: { username: string; client: typeof client }[] = [];
-	const reclaim = { minIdleTime: LEASE_MS };
+	const reclaim = { minIdleTime: LEASE_MS, interval: 250, staggerMs: 0 };
 	const journal = DeploymentJournal.create(join(directory, "journal"), "redis");
 	const manifest = fixtureManifest([
 		{
 			name: "jobs",
 			subscriptions: [
-				{ name: "worker", parkingRetry: { episodeTimeoutMs: EPISODE_MS } },
+				{
+					name: "worker",
+					execution: { handlerDeadlineMs: HANDLER_DEADLINE_MS },
+					parkingRetry: { episodeTimeoutMs: EPISODE_MS },
+				},
 			],
 		},
 	]);
@@ -45,8 +57,10 @@ async function provisioned() {
 		reclaim,
 	).provision();
 	const { topic, subscriptions } = manifest.topics[0];
-	const parking = subscriptions[0].parking;
+	const member = subscriptions[0];
+	const parking = member.parking;
 	const addresses = new RedisAddresses(manifest.generation);
+	const source = addresses.stream(topic);
 	const sink = addresses.stream(parking);
 	const operatorOver = (operatorClient: typeof client) =>
 		new RedisRetentionOperator(
@@ -60,8 +74,69 @@ async function provisioned() {
 
 	return {
 		live: topic,
+		member,
 		parking,
 		operator: () => operatorOver(client),
+		parkingOperator: () =>
+			new RedisParkingOperator(client, manifest, registration, reclaim),
+		worker: async () => {
+			const broker = new RedisStreamsBroker({
+				manifest,
+				registration,
+				reclaim,
+				redis: { url: REDIS_URL },
+				readTimeout: 25,
+			});
+			const app = new Flume({
+				broker,
+				namespace: topic.name,
+				clock: new SystemClock(),
+				codec: new JsonCodec(),
+				probe: new FakeProbe(),
+			});
+			app.on(member, {
+				async handle() {
+					throw new PermanentFailure("unfulfillable");
+				},
+			});
+			await broker.connect();
+			await app.start();
+			return {
+				fail: async () => {
+					await app.emit(topic.name, "unfulfillable");
+					const [newest] =
+						(await client.xRevRange(source, "+", "-", { COUNT: 1 })) ?? [];
+					return newest.id;
+				},
+				async [Symbol.asyncDispose]() {
+					await app.stop();
+					await broker.close();
+				},
+			};
+		},
+		hideSink: () => client.rename(sink, `${sink}:hidden`),
+		restoreSink: () => client.rename(`${sink}:hidden`, sink),
+		redeliver: async () => {
+			const group = addresses.group(member, "");
+			for (const entry of await client.xPendingRange(
+				source,
+				group,
+				"-",
+				"+",
+				16,
+			))
+				await client.sendCommand([
+					"XCLAIM",
+					source,
+					group,
+					entry.consumer,
+					"0",
+					entry.id,
+					"IDLE",
+					String(2 * LEASE_MS),
+					"JUSTID",
+				]);
+		},
 		operatorDenied: async (command: string) => {
 			const username = crypto.randomUUID();
 			const password = crypto.randomUUID();
@@ -225,6 +300,49 @@ describe("RedisRetentionOperator", () => {
 
 				expect(result).toEqual({ cutoff: null, removed: 0 });
 			});
+		});
+
+		describe("when a recovery trial parks a record after the sink was refused for longer than the retention", () => {
+			it("keeps the record", async () => {
+				await using redis = await provisioned();
+				await using worker = await redis.worker();
+				await redis.hideSink();
+				const position = await worker.fail();
+				await waitFor(
+					async () =>
+						(
+							await redis
+								.parkingOperator()
+								.inspect(redis.member, "live", position)
+						)?.issue === "missing",
+				);
+				const refusal = await redis
+					.parkingOperator()
+					.inspect(redis.member, "live", position);
+				const refusedAt = await redis.redisTime();
+				await waitFor(
+					async () => (await redis.redisTime()) > refusedAt + RETENTION_MS,
+					{ timeout: RETENTION_MS + MARGIN_MS },
+				);
+				await redis.restoreSink();
+				await redis
+					.parkingOperator()
+					.retryAfterRecovery(
+						redis.member,
+						"live",
+						position,
+						String(refusal?.token),
+					);
+				await redis.redeliver();
+				await waitFor(async () => (await redis.parkedIds())?.length === 1);
+
+				await redis.operator().expireParked(redis.parking, {
+					retentionMs: RETENTION_MS,
+					expectedRevision: redis.revision(),
+				});
+
+				expect(await redis.parkedIds()).toHaveLength(1);
+			}, 30_000);
 		});
 
 		describe("when the topic is a live route", () => {

@@ -1,8 +1,22 @@
-import { ErrorReply, MultiErrorReply, WatchError } from "redis";
+import {
+	ErrorReply,
+	MultiErrorReply,
+	RESP_TYPES,
+	TypeMapping,
+	WatchError,
+} from "redis";
 import { type RedisAdminClient } from "./redis-admin-session";
 import { RedisCommandRefused } from "./redis-command-refused";
 
-type DedicatedClient = RedisAdminClient & { destroy(): void };
+export type DedicatedClient = RedisAdminClient & {
+	destroy(): void;
+	sendCommand(
+		args: string[],
+		options?: { typeMapping?: TypeMapping },
+	): Promise<unknown>;
+};
+
+const BINARY = { typeMapping: { [RESP_TYPES.BLOB_STRING]: Buffer } };
 
 const connections = new WeakMap<DedicatedClient, RedisParkingAdminConnection>();
 
@@ -61,6 +75,9 @@ export class RedisParkingAdminConnection implements RedisAdminClient {
 	}
 	sendCommand(args: string[]) {
 		return this.command(() => this.native.sendCommand(args));
+	}
+	sendBinary(args: string[]) {
+		return this.command(() => this.native.sendCommand(args, BINARY));
 	}
 	watch(keys: string[]) {
 		return this.command(() => this.native.watch(keys));
