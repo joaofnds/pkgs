@@ -13,7 +13,8 @@ export type NatsPurgeLimit =
 			readonly subscription: string;
 			readonly durable: string;
 	  }
-	| { readonly kind: "span" };
+	| { readonly kind: "span" }
+	| { readonly kind: "unsubscribed" };
 
 export interface NatsMemberBacklog {
 	readonly subscription: string;
@@ -38,7 +39,12 @@ type Named = (durable: string) => {
 };
 
 function purgeLimit(limit: NatsRetentionLimit, name: Named): NatsPurgeLimit {
-	if (limit.kind === "none" || limit.kind === "span") return limit;
+	if (
+		limit.kind === "none" ||
+		limit.kind === "span" ||
+		limit.kind === "unsubscribed"
+	)
+		return limit;
 	return { kind: limit.kind, ...name(limit.durable) };
 }
 

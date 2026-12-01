@@ -556,8 +556,9 @@ remove. It removes nothing. The result carries:
 - `limit`, what stops that purge short of the last message: `none` when it
   would remove every message, `member` with the subscription whose
   acknowledgement floor holds the stream, `evidence` with the subscription
-  whose settlements the host has not confirmed, or `span` when only the
-  1,024-sequence bound of one call stops it;
+  whose settlements the host has not confirmed, `span` when only the
+  1,024-sequence bound of one call stops it, or `unsubscribed` when the topic
+  has no members, which `purge` refuses;
 - `members`, each subscription's unsettled count, the messages after its
   acknowledgement floor.
 
@@ -573,8 +574,10 @@ workloads, a message took 2,295 stored bytes for jobs and 1,685 for events, so
 such a stream goes from 0.75 to full in about 7.3 minutes of jobs at 100
 messages per second and 5.0 minutes of events at 200 per second. A one-minute
 poll leaves about four minutes to act. Purge when the limit is `none` or
-`span`, restore the named member's worker when it is `member`, and check the
-host's evidence for that member when it is `evidence`.
+`span`, restore the named member's worker when it is `member`, check the
+host's evidence for that member when it is `evidence`, and register a member
+for the topic when it is `unsubscribed`, since `purge` refuses a topic without
+one.
 
 ## Delivery gaps
 

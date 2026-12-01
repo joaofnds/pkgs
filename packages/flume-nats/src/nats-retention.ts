@@ -49,6 +49,7 @@ export interface NatsPurgeIntent {
 export type NatsRetentionLimit =
 	| { readonly kind: "none" }
 	| { readonly kind: "span" }
+	| { readonly kind: "unsubscribed" }
 	| { readonly kind: "member" | "evidence"; readonly durable: string };
 
 export interface NatsRetentionObservation {
@@ -133,6 +134,10 @@ export class NatsRetention {
 		maximumBefore: number,
 		replay?: "replay",
 	): Promise<NatsPurgeIntent> {
+		requireProof(
+			this.topology.manifest.partition(topic).subscriptions.length > 0,
+			"at least one registered member",
+		);
 		const observed = await this.observe(
 			topic,
 			membershipRevision,
@@ -160,10 +165,6 @@ export class NatsRetention {
 			position(membershipRevision),
 			"a recorded membership revision",
 		);
-		requireProof(
-			partition.subscriptions.length > 0,
-			"at least one registered member",
-		);
 		const {
 			stream,
 			state,
@@ -177,6 +178,10 @@ export class NatsRetention {
 			firstSequence + MAX_PURGE_SPAN,
 		);
 		let limit: NatsRetentionLimit = { kind: "span" };
+		if (registered.length === 0) {
+			beforeSequence = firstSequence;
+			limit = { kind: "unsubscribed" };
+		}
 		const members: NatsPurgeMember[] = [];
 		const identity = {
 			generation: manifest.generation,

@@ -315,6 +315,25 @@ describe("NatsRetentionOperator", () => {
 			});
 		});
 
+		describe("when the topic has no members", () => {
+			it("reports nothing purgeable", async () => {
+				await using harness = await NatsHarness.start();
+				await using fixture = await PressureFixture.start(harness, {
+					subscriptions: [],
+				});
+				await fixture.fillTo(0.75);
+
+				const pressure = await fixture.operator().pressure(fixture.topic);
+
+				expect(pressure).toMatchObject({
+					high: true,
+					purgeable: 0,
+					limit: { kind: "unsubscribed" },
+					members: [],
+				});
+			});
+		});
+
 		describe("when the threshold is not a fraction between 0 and 1", () => {
 			it.each([0, 1, Number.NaN])("refuses %p", async (threshold) => {
 				await using harness = await NatsHarness.start();
