@@ -188,6 +188,22 @@ describe("NatsRetentionOperator", () => {
 			});
 		});
 
+		it("leaves the purgeable prefix in the stream", async () => {
+			await using harness = await NatsHarness.start();
+			await using fixture = await PressureFixture.start(harness);
+			await fixture.fillTo(0.75);
+			await fixture.settle("account");
+			await fixture.settle("audit");
+			const { first_seq, messages } = (await fixture.info()).state;
+
+			await fixture.operator().pressure(fixture.topic);
+
+			expect((await fixture.info()).state).toMatchObject({
+				first_seq,
+				messages,
+			});
+		});
+
 		describe("when the stream is below the threshold", () => {
 			it("reports it not high and logs nothing", async () => {
 				await using harness = await NatsHarness.start();
