@@ -24,18 +24,19 @@ declare function chargeCardOnce(eventId: string, payload: unknown): Promise<void
 -->
 ```ts
 import { readFile } from "node:fs/promises";
-import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe, TopologyManifest } from "@joaofnds/flume";
-import { NatsStreamsBroker, NatsTopology } from "@joaofnds/flume-nats";
+import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe, Topic, TopologyManifest } from "@joaofnds/flume";
+import { LoggingBrokerProbe, NatsStreamsBroker, NatsTopology } from "@joaofnds/flume-nats";
 
 const { declaration, registration, profile } = JSON.parse(await readFile("billing-registration.json", "utf8"));
-const topology = new NatsTopology(new TopologyManifest(declaration), registration, profile);
+const manifest = new TopologyManifest(declaration);
+const topology = new NatsTopology(manifest, registration, profile);
 const runtimeConnection = {
-  servers: process.env.NATS_SERVERS,
+  servers: process.env.NATS_SERVERS?.split(","),
   user: process.env.NATS_RUNTIME_USER,
   pass: process.env.NATS_RUNTIME_PASSWORD,
   inboxPrefix: process.env.NATS_INBOX_PREFIX,
 };
-const broker = new NatsStreamsBroker({ topology, nats: runtimeConnection });
+const broker = new NatsStreamsBroker({ topology, nats: runtimeConnection }, new LoggingBrokerProbe());
 await broker.connect();
 
 const shutdown = new Promise<void>((resolve) => process.once("SIGTERM", () => resolve()));
@@ -47,7 +48,8 @@ const flume = new Flume({
   probe: new LoggingProbe(),
 });
 
-flume.on("order.placed", "charge-card", {
+const charge = manifest.member(new Topic("order.placed"), { namespace: "billing", name: "charge-card" });
+flume.on(charge, {
   async handle(event) {
     await chargeCardOnce(event.id, event.payload);
   },
@@ -63,6 +65,8 @@ try {
   await broker.close();
 }
 ```
+
+`NATS_SERVERS` lists the servers separated by commas, such as `nats-a:4222,nats-b:4222,nats-c:4222`. The client takes several servers only as an array and refuses a comma-separated string as an invalid address. Register each handler on its declared member from `manifest.member`. The form `flume.on(topic, name, handler)` registers the member with default settings, so `flume.start()` rejects it with `TopologyMismatchError` when the declaration overrides them, as a service-event member does. `LoggingBrokerProbe` logs the adapter's connection and delivery diagnostics.
 
 `chargeCardOnce` is the application handler. Use the stable event ID as the idempotency key at the payment provider. For effects in a local database, commit the effect and its receipt in one transaction. [Runnable transactional example](../flume-bench/examples/order-service.ts)
 
@@ -223,7 +227,7 @@ import { connect } from "@nats-io/transport-node";
 const journal = DeploymentJournal.create("./billing-journal", "billing");
 const profile = { liveBytes: 768 * 1024 ** 2, parkingBytes: 256 * 1024 ** 2 };
 const admin = await connect({
-  servers: process.env.NATS_SERVERS,
+  servers: process.env.NATS_SERVERS?.split(","),
   user: process.env.NATS_ADMIN_USER,
   pass: process.env.NATS_ADMIN_PASSWORD,
 });
@@ -859,8 +863,11 @@ rejects with a timeout when the lost server led the metadata group, and
 unavailable" error (code 10008) while one of its durables has no leader.
 Neither call retries, so create a new broker and worker and try again. In two
 kills on a local three-server cluster, a new worker started 5 and 10 seconds
-after the kill. Retry each publish that failed with outcome `unknown` during the
-election from the host outbox, as for the loss of two servers below.
+after the kill. To check for a metadata leader before you start workers, open
+a JetStream manager with `jetstreamManager(admin)`, which rejects with a
+timeout while the cluster has none. The producing application retries each
+publish that failed with outcome `unknown` during the election from its host
+outbox, as for the loss of two servers below.
 
 Losing two of the three servers stops confirmation, so publishes fail with
 `PublishOutcomeError`. A publish that was submitted and timed out has outcome
