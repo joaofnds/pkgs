@@ -70,48 +70,48 @@ export async function startLab(
 	process.env.COMPOSE_PROJECT_NAME = lab.project;
 	const users = join(directory, "users.conf"),
 		overlay = join(directory, "compose.json");
-	const authorization = {
-		users: [
-			{ user: "admin", password: lab.password },
-			{
-				user: "consumer",
-				password: runtime,
-				permissions: {
-					publish: [
-						"flume_v3.*.live.>",
-						"flume_v3.*.parking.>",
-						"flume_v3.*.control.>",
-						"$JS.API.INFO",
-						"$JS.API.STREAM.INFO.*",
-						"$JS.API.STREAM.MSG.GET.*",
-						"$JS.API.CONSUMER.INFO.*.*",
-						"$JS.API.CONSUMER.MSG.NEXT.*.*",
-						"$JS.ACK.>",
-					],
-					subscribe: ["_INBOX.CONSUMER.>"],
-				},
+	const principals = [
+		{ user: "admin", password: lab.password },
+		{
+			user: "consumer",
+			password: runtime,
+			permissions: {
+				publish: [
+					"flume_v3.*.live.>",
+					"flume_v3.*.parking.>",
+					"flume_v3.*.control.>",
+					"$JS.API.INFO",
+					"$JS.API.STREAM.INFO.*",
+					"$JS.API.STREAM.MSG.GET.*",
+					"$JS.API.CONSUMER.INFO.*.*",
+					"$JS.API.CONSUMER.MSG.NEXT.*.*",
+					"$JS.ACK.>",
+				],
+				subscribe: ["_INBOX.CONSUMER.>"],
 			},
-			{
-				user: "ship-relay",
-				password: relay,
-				permissions: {
-					publish: [
-						"$JS.API.INFO",
-						`$JS.API.STREAM.INFO.${source.stream.name}`,
-						`$JS.API.STREAM.MSG.GET.${source.stream.name}`,
-						`$JS.API.STREAM.INFO.${natsTarget.stream.name}`,
-						"$JS.API.CONSUMER.INFO." +
-							natsTarget.stream.name +
-							"." +
-							natsTarget.durable,
-						natsTarget.subject,
-					],
-					subscribe: ["_INBOX.RELAY.>"],
-				},
+		},
+		{
+			user: "ship-relay",
+			password: relay,
+			permissions: {
+				publish: [
+					"$JS.API.INFO",
+					`$JS.API.STREAM.INFO.${source.stream.name}`,
+					`$JS.API.STREAM.MSG.GET.${source.stream.name}`,
+					`$JS.API.STREAM.INFO.${natsTarget.stream.name}`,
+					"$JS.API.CONSUMER.INFO." +
+						natsTarget.stream.name +
+						"." +
+						natsTarget.durable,
+					natsTarget.subject,
+				],
+				subscribe: ["_INBOX.RELAY.>"],
 			},
-		],
-	};
-	await writeFile(users, JSON.stringify({ authorization }), { mode: 0o600 });
+		},
+	];
+	await writeFile(users, `users: ${JSON.stringify(principals)}`, {
+		mode: 0o600,
+	});
 	await writeFile(
 		overlay,
 		JSON.stringify({
