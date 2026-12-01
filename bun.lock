@@ -106,6 +106,7 @@
       "devDependencies": {
         "@joaofnds/flume-test-support": "workspace:^",
         "@types/node": "^26.6.6",
+        "typescript": "6.0.3",
       },
     },
     "packages/flume-test-support": {
