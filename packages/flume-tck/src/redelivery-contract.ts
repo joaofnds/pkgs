@@ -55,18 +55,17 @@ export function registerRedeliveryTests<B extends Broker>(
 		await fixture.deploy(topic.name, [{ name: "shared" }]);
 		const first = await fixture.broker({ consumerName: "tck-abandon-a" });
 		const second = await fixture.broker({ consumerName: "tck-abandon-b" });
-		const seen: DeliveredMessage[] = [];
+		const abandoned = new Collector();
+		abandoned.mode = "abandon";
 		const running = await fixture.consume(
 			first,
 			topic,
 			"shared",
-			async (message) => {
-				seen.push(message);
-			},
+			abandoned.deliver,
 		);
 		await first.publish(topic, encode("abandon"));
 		await fixture.waitFor(
-			() => seen.length >= 1,
+			() => abandoned.messages.length >= 1,
 			"initial consumer did not receive the event",
 		);
 
@@ -78,7 +77,7 @@ export function registerRedeliveryTests<B extends Broker>(
 			() => survivor.messages.length >= 1,
 			"surviving consumer did not receive the unsettled message",
 		);
-		expectRetry(seen[0], survivor.messages[0], "abandon");
+		expectRetry(abandoned.messages[0], survivor.messages[0], "abandon");
 	});
 
 	it("redelivers after a delivery callback rejects", async () => {
