@@ -24,6 +24,14 @@ const HOST_CONFIRMS_NOTHING: NatsSettlementEvidence = {
 	},
 };
 
+const EVIDENCE_FAILURE = new Error("evidence store unavailable");
+
+const HOST_EVIDENCE_FAILS: NatsSettlementEvidence = {
+	async confirmedThrough() {
+		throw EVIDENCE_FAILURE;
+	},
+};
+
 interface PressureSetup {
 	readonly evidence?: NatsSettlementEvidence;
 	readonly liveBytes?: number;
@@ -312,6 +320,41 @@ describe("NatsRetentionOperator", () => {
 					purgeable: MAX_PURGE_SPAN,
 					limit: { kind: "member", subscription: "account" },
 				});
+			});
+		});
+
+		describe("when the host's evidence read fails", () => {
+			it("logs the high stream and rejects with that failure", async () => {
+				await using harness = await NatsHarness.start();
+				await using fixture = await PressureFixture.start(harness, {
+					evidence: HOST_EVIDENCE_FAILS,
+				});
+				await fixture.fillTo(0.75);
+				await fixture.settle("account");
+
+				const pressure = fixture.operator().pressure(fixture.topic);
+
+				await expect(pressure).rejects.toBe(EVIDENCE_FAILURE);
+				expect(fixture.logger.linesAt("error")).toMatchObject([
+					{
+						event: "flume.retention.stream_pressure",
+						fields: { high: true, error: EVIDENCE_FAILURE.message },
+					},
+				]);
+			});
+
+			it("logs nothing below the threshold", async () => {
+				await using harness = await NatsHarness.start();
+				await using fixture = await PressureFixture.start(harness, {
+					evidence: HOST_EVIDENCE_FAILS,
+				});
+				await fixture.fillTo(0.5);
+				await fixture.settle("account");
+
+				const pressure = fixture.operator().pressure(fixture.topic);
+
+				await expect(pressure).rejects.toBe(EVIDENCE_FAILURE);
+				expect(fixture.logger.lines).toEqual([]);
 			});
 		});
 

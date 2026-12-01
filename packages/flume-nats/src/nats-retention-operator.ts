@@ -15,7 +15,11 @@ import {
 	NatsRetention,
 	NatsSettlementEvidence,
 } from "./nats-retention";
-import { NatsStreamPressure, streamPressure } from "./nats-stream-pressure";
+import {
+	NatsStreamPressure,
+	streamLevel,
+	streamPressure,
+} from "./nats-stream-pressure";
 import { NatsTopology } from "./nats-topology";
 
 export interface NatsRetentionOperatorOptions {
@@ -50,10 +54,12 @@ export class NatsRetentionOperator {
 	 * applying it, and logs one error line when the stream is at or above the
 	 * threshold. */
 	async pressure(topic: Topic): Promise<NatsStreamPressure> {
-		const observation = await this.retention().inspectPressure(
-			topic,
-			this.journal.status().revision,
-		);
+		const observation = await this.retention()
+			.inspectPressure(topic, this.journal.status().revision)
+			.catch(async (error: unknown) => {
+				await this.reportUnobserved(topic, error);
+				throw error;
+			});
 		const subscriptions = new Map(
 			this.topology.manifest
 				.partition(topic)
@@ -73,6 +79,26 @@ export class NatsRetentionOperator {
 				threshold: this.threshold,
 			});
 		return pressure;
+	}
+
+	private async reportUnobserved(topic: Topic, error: unknown) {
+		const info = await this.topology
+			.inspectStream(this.jsm, topic)
+			.catch(() => undefined);
+		if (!info) return;
+
+		const level = streamLevel({
+			stream: info.config.name,
+			state: info.state,
+			maxBytes: info.config.max_bytes,
+			threshold: this.threshold,
+		});
+		if (level.high)
+			await this.logger.error("flume.retention.stream_pressure", {
+				...level,
+				threshold: this.threshold,
+				error: error instanceof Error ? error.message : String(error),
+			});
 	}
 
 	purgeReplay(parking: Topic, expectedRevision: number) {

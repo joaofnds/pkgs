@@ -566,7 +566,10 @@ When `high` is true, the call also logs one `flume.retention.stream_pressure`
 line at error level through the `logger` option of the operator's fifth
 argument, `ConsoleProbeLogger` by default. Set `pressureThreshold` in the same
 options to a fraction above 0 and below 1 to report at another level than the
-default 0.75.
+default 0.75. When the host's evidence read fails, including a `timeout` or
+`busy` refusal, the call rejects with that failure. It first logs the same line
+from the stream alone when the stream is high, with the failure's message as
+`error` and without `purgeable`, `limit` and `members`.
 
 Call `pressure` at least once a minute for each live topic. A live stream holds
 about half of `liveBytes`, 384 MiB at the defaults. Under the reference

@@ -1,4 +1,5 @@
 import { TopologyMismatchError } from "@joaofnds/flume";
+import { StreamState } from "@nats-io/jetstream";
 import {
 	NatsRetentionLimit,
 	NatsRetentionObservation,
@@ -48,6 +49,22 @@ function purgeLimit(limit: NatsRetentionLimit, name: Named): NatsPurgeLimit {
 	return { kind: limit.kind, ...name(limit.durable) };
 }
 
+export function streamLevel(params: {
+	readonly stream: string;
+	readonly state: StreamState;
+	readonly maxBytes: number;
+	readonly threshold: number;
+}) {
+	const level = params.state.bytes / params.maxBytes;
+	return {
+		stream: params.stream,
+		bytes: params.state.bytes,
+		maxBytes: params.maxBytes,
+		level,
+		high: level >= params.threshold,
+	};
+}
+
 export function streamPressure(params: {
 	readonly observation: NatsRetentionObservation;
 	readonly subscriptions: ReadonlyMap<string, string>;
@@ -63,14 +80,14 @@ export function streamPressure(params: {
 			);
 		return { subscription, durable };
 	};
-	const level = state.bytes / maxBytes;
 
 	return {
-		stream: intent.stream.stream,
-		bytes: state.bytes,
-		maxBytes,
-		level,
-		high: level >= params.threshold,
+		...streamLevel({
+			stream: intent.stream.stream,
+			state,
+			maxBytes,
+			threshold: params.threshold,
+		}),
 		purgeable: intent.beforeSequence - intent.firstSequence,
 		limit: purgeLimit(limit, name),
 		members: intent.members.map((member) => ({
