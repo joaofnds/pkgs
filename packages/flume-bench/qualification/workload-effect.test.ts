@@ -25,6 +25,13 @@ function lockedBy(path: string) {
 	return writer;
 }
 
+function refuseWrites(path: string, message: string) {
+	using db = new DatabaseSync(path);
+	db.exec(
+		`CREATE TRIGGER refuse BEFORE INSERT ON completed BEGIN SELECT RAISE(ABORT, '${message}'); END`,
+	);
+}
+
 describe("EffectReceipts", () => {
 	test("commits a new receipt", async (t) => {
 		using receipts = new EffectReceipts(serviceDatabase(t));
@@ -75,6 +82,18 @@ describe("EffectReceipts", () => {
 			const commit = receipts.commit(1, delivery.signal);
 
 			await assert.rejects(commit, (error) => error === deadline);
+		});
+	});
+
+	describe("when the write fails for another reason", () => {
+		test("rejects with the database's error", async (t) => {
+			const path = serviceDatabase(t);
+			refuseWrites(path, "refused");
+			using receipts = new EffectReceipts(path);
+
+			const commit = receipts.commit(1, new AbortController().signal);
+
+			await assert.rejects(commit, { message: "refused" });
 		});
 	});
 });
