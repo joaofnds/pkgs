@@ -87,12 +87,11 @@ export function openBroker(
 	instanceId?: string,
 	natsProbe?: NatsBrokerProbe,
 ) {
-	const manifest = new TopologyManifest(deployment.declaration);
 	if (deployment.system === "nats")
 		return new NatsStreamsBroker(
 			{
 				topology: new NatsTopology(
-					manifest,
+					new TopologyManifest(deployment.declaration),
 					deployment.registration,
 					deployment.profile,
 				),

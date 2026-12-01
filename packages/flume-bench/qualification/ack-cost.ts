@@ -12,7 +12,7 @@ import {
 } from "@nats-io/jetstream";
 import { connect, type NatsConnection } from "@nats-io/transport-node";
 import { natsAdmin } from "../benchmark/bench-endpoints";
-import { percentile } from "../benchmark/bench-report";
+import { latencySummary } from "../benchmark/bench-report";
 import { eventually } from "./local-broker-lab";
 import { environment } from "./workload-environment";
 import { Inputs, type Kind, payload, workloads } from "./workload-inputs";
@@ -78,15 +78,6 @@ function ordinal(data: Uint8Array) {
 	return Number(head.slice(1, head.indexOf("|")));
 }
 
-function summary(values: number[]) {
-	return {
-		count: values.length,
-		p50: percentile(values, 0.5),
-		p95: percentile(values, 0.95),
-		p99: percentile(values, 0.99),
-	};
-}
-
 async function settle(message: JsMsg, mode: Mode) {
 	const start = performance.now();
 	if (mode === "ack") message.ack();
@@ -131,6 +122,7 @@ async function serve(
 
 	while (!ledger.settledAll(schedule.total)) {
 		if (failure) throw failure;
+
 		if (free === 0) {
 			await new Promise<void>((resolve) => {
 				freed = resolve;
@@ -189,6 +181,7 @@ async function offer(
 
 	for (let id = 1; id <= schedule.total; id++) {
 		if (failure) throw failure;
+
 		const due = start + ((id - 1) * 1000) / schedule.rate;
 		const wait = due - performance.now();
 		if (wait > 0) await delay(wait);
@@ -317,11 +310,12 @@ async function provision(manager: JetStreamManager, kind: Kind) {
 function report(
 	schedule: Schedule,
 	subscriptions: number,
-	publishedAt: Float64Array,
-	confirmedAt: Float64Array,
+	offered: Awaited<ReturnType<typeof offer>>,
 	settled: Settlement[],
 	marks: Awaited<ReturnType<typeof floors>>[],
 ) {
+	const { publishedAt, confirmedAt } = offered;
+
 	return windows.map((mode, k) => {
 		const inWindow = settled.filter(
 			(settlement) =>
@@ -342,9 +336,13 @@ function report(
 			leaderChanges: marks[k + 1].leaders.filter(
 				(leader, i) => leader !== marks[k].leaders[i],
 			).length,
-			publishMs: summary(offers.map((id) => confirmedAt[id] - publishedAt[id])),
-			ackMicros: summary(first.map((s) => s.ackMicros)),
-			endToEndMs: summary(first.map((s) => s.settledAt - publishedAt[s.id])),
+			publishMs: latencySummary(
+				offers.map((id) => confirmedAt[id] - publishedAt[id]),
+			),
+			ackMicros: latencySummary(first.map((s) => s.ackMicros)),
+			endToEndMs: latencySummary(
+				first.map((s) => s.settledAt - publishedAt[s.id]),
+			),
 		};
 	});
 }
@@ -392,8 +390,7 @@ async function measure(kind: Kind) {
 			windows: report(
 				schedule,
 				fleet.subscriptions,
-				offered.publishedAt,
-				offered.confirmedAt,
+				offered,
 				ledgers.flatMap((ledger) => ledger.settlements),
 				marks,
 			),

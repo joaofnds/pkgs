@@ -10,6 +10,15 @@ export function percentile(values: number[], q: number): number {
 	return sorted[lo] + (sorted[hi] - sorted[lo]) * (rank - lo);
 }
 
+export function latencySummary(values: number[]) {
+	return {
+		count: values.length,
+		p50: percentile(values, 0.5),
+		p95: percentile(values, 0.95),
+		p99: percentile(values, 0.99),
+	};
+}
+
 export interface CommandStats {
 	readonly total: number;
 	readonly lua: number;

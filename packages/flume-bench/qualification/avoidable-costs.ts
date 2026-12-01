@@ -6,6 +6,7 @@ import {
 	Flume,
 	JsonCodec,
 	LoggingProbe,
+	MAX_PAYLOAD_BYTES,
 	RetryPolicy,
 	Subscription,
 	SystemClock,
@@ -22,27 +23,21 @@ import {
 import { connect } from "@nats-io/transport-node";
 import { createClient } from "redis";
 import { natsAdmin, redisAdminUrl } from "../benchmark/bench-endpoints";
-import { percentile } from "../benchmark/bench-report";
+import { latencySummary } from "../benchmark/bench-report";
 import { eventually } from "./local-broker-lab";
 import { environment, redisStorage } from "./workload-environment";
 
 const sizes = [1024, 4096, 61440];
-const maxPayload = 61440;
 const silent = { info() {}, warn() {}, error() {} };
 let sink = 0;
 
-function summary(values: number[]) {
-	return {
-		count: values.length,
-		p50: percentile(values, 0.5),
-		p95: percentile(values, 0.95),
-		p99: percentile(values, 0.99),
+function spread(samples: ReturnType<typeof latencySummary>[]) {
+	const range = (quantile: "p50" | "p95" | "p99") => {
+		const values = samples.map((sample) => sample[quantile]);
+		return { min: Math.min(...values), max: Math.max(...values) };
 	};
-}
 
-function spread(samples: ReturnType<typeof summary>[]) {
-	const p50s = samples.map((sample) => sample.p50);
-	return { samples, p50Min: Math.min(...p50s), p50Max: Math.max(...p50s) };
+	return { samples, p50: range("p50"), p95: range("p95"), p99: range("p99") };
 }
 
 async function awaitedMicros(
@@ -59,7 +54,7 @@ async function awaitedMicros(
 			await operation();
 			durations.push((performance.now() - start) * 1000);
 		}
-		samples.push(summary(durations));
+		samples.push(latencySummary(durations));
 	}
 	return spread(samples);
 }
@@ -75,7 +70,7 @@ function batchedNanos(operation: () => number) {
 			for (let i = 0; i < batch; i++) sink ^= operation();
 			durations.push(((performance.now() - start) * 1e6) / batch);
 		}
-		samples.push(summary(durations));
+		samples.push(latencySummary(durations));
 	}
 	return spread(samples);
 }
@@ -98,7 +93,7 @@ function copyCosts() {
 						payload.set(body);
 						return payload[size - 1];
 					}),
-					emitFrameAtMaxPayload: batchedNanos(() => frame(maxPayload)),
+					emitFrameAtMaxPayload: batchedNanos(() => frame(MAX_PAYLOAD_BYTES)),
 					emitFrameAtPayload: batchedNanos(() => frame(size)),
 				},
 			];
@@ -118,6 +113,7 @@ async function corePath(size: number) {
 	const handler = { async handle() {} };
 	flume.on("costs", "worker", handler);
 	await flume.start();
+
 	const subscription = new Subscription({
 		topic: new Topic("costs"),
 		namespace: "costs",
@@ -128,6 +124,7 @@ async function corePath(size: number) {
 	});
 	const payload = "x".repeat(size - 2);
 	let id = 0;
+
 	try {
 		return await awaitedMicros(2000, 5000, async () => {
 			await flume.emit("costs", payload);
@@ -143,15 +140,21 @@ async function corePath(size: number) {
 }
 
 function redisClient() {
-	return createClient({ url: redisAdminUrl, RESP: 2 }).on("error", () => {});
+	return createClient({
+		url: redisAdminUrl,
+		RESP: 2,
+		socket: { connectTimeout: 2000, reconnectStrategy: false },
+	}).on("error", () => {});
 }
 
 async function redisCosts() {
 	const client = redisClient();
 	await client.connect();
+
 	try {
 		const info = await client.info("server");
 		const xadd: Record<number, ReturnType<typeof spread>> = {};
+
 		for (const size of sizes) {
 			const body = Buffer.alloc(size, 120);
 			xadd[size] = await awaitedMicros(200, 1000, async () => {
@@ -159,6 +162,7 @@ async function redisCosts() {
 			});
 			await client.del("costs:rtt");
 		}
+
 		return {
 			version: info.match(/redis_version:(\S+)/)?.[1],
 			xadd,
@@ -172,12 +176,15 @@ async function redisCosts() {
 async function pendingPage(client: ReturnType<typeof redisClient>) {
 	const stream = "costs:pending";
 	await client.xGroupCreate(stream, "g", "0", { MKSTREAM: true });
+
 	const ids: string[] = [];
 	for (let i = 0; i < 4; i++)
 		ids.push(await client.xAdd(stream, "*", { payload: "x" }));
 	await client.xReadGroup("g", "dead", { key: stream, id: ">" }, { COUNT: 4 });
+
 	const pending = await client.xPendingRange(stream, "g", "-", "+", 5);
 	assert.equal(pending.length, 4, "a page of four pending entries");
+
 	return {
 		pendingPageById: await awaitedMicros(500, 2000, () =>
 			Promise.all(
@@ -192,11 +199,13 @@ async function pendingPage(client: ReturnType<typeof redisClient>) {
 
 async function natsCosts() {
 	const nc = await connect({ ...natsAdmin, timeout: 2000 });
+
 	try {
 		const manager = await eventually(() =>
 			jetstreamManager(nc, { timeout: 2000 }),
 		);
 		const js = jetstream(nc);
+
 		for (const [name, subject] of [
 			["COSTS", "costs.rtt"],
 			["COSTS_PULL", "costs.pull"],
@@ -209,6 +218,7 @@ async function natsCosts() {
 					storage: StorageType.File,
 				}),
 			);
+
 		const publish: Record<number, ReturnType<typeof spread>> = {};
 		for (const size of sizes) {
 			const body = Buffer.alloc(size, 120);
@@ -217,6 +227,7 @@ async function natsCosts() {
 			);
 			await manager.streams.purge("COSTS");
 		}
+
 		return {
 			version: nc.info?.version,
 			publish,
@@ -233,6 +244,7 @@ async function fetchOne(
 ) {
 	const body = Buffer.alloc(1024, 120);
 	for (let i = 0; i < 3500; i++) await js.publish("costs.pull", body);
+
 	await eventually(() =>
 		manager.consumers.add("COSTS_PULL", {
 			durable_name: "puller",
@@ -241,13 +253,16 @@ async function fetchOne(
 		}),
 	);
 	const consumer = await js.consumers.get("COSTS_PULL", "puller");
+
 	return awaitedMicros(500, 1000, async () => {
 		const messages = await consumer.fetch({ max_messages: 1, expires: 2000 });
+
 		let received = 0;
 		for await (const message of messages) {
 			message.ack();
 			received++;
 		}
+
 		assert.equal(received, 1, "a waiting message per pull");
 	});
 }
@@ -264,6 +279,7 @@ async function main() {
 	const redis = await redisCosts();
 	const nats = await natsCosts();
 	assert.ok(Number.isInteger(sink));
+
 	console.log(
 		JSON.stringify({
 			type: "avoidable-costs",
