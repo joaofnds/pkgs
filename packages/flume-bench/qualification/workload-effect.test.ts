@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -146,6 +147,31 @@ describe("EffectReceipts", () => {
 			const commit = receipts.commit(1, deadline.signal);
 
 			await assert.rejects(commit, (error) => error === expired);
+		});
+	});
+
+	describe("when the committing process is killed", () => {
+		test("keeps the receipt it committed", async (t) => {
+			const path = serviceDatabase(t);
+			const killed = spawnSync(
+				process.execPath,
+				[
+					"-e",
+					`const { EffectReceipts } = require(process.argv[1]);
+					new EffectReceipts(process.argv[2])
+						.commit(1, new AbortController().signal)
+						.then(() => process.kill(process.pid, "SIGKILL"));`,
+					require.resolve("./workload-effect"),
+					path,
+				],
+				{ timeout: 5000 },
+			);
+			assert.equal(killed.signal, "SIGKILL");
+			using receipts = new EffectReceipts(path);
+
+			const committed = await receipts.commit(1, new AbortController().signal);
+
+			assert.equal(committed, false);
 		});
 	});
 

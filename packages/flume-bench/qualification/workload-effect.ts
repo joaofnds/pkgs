@@ -7,7 +7,7 @@ const openingBusyTimeoutMs = 5000;
 export function createServiceDatabase(path: string) {
 	using db = new DatabaseSync(path);
 	db.exec(
-		"PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE completed(id INTEGER PRIMARY KEY) STRICT",
+		"PRAGMA journal_mode=WAL; CREATE TABLE completed(id INTEGER PRIMARY KEY) STRICT",
 	);
 }
 
@@ -17,7 +17,7 @@ export class EffectReceipts {
 
 	constructor(path: string) {
 		this.db = new DatabaseSync(path, { timeout: openingBusyTimeoutMs });
-		this.db.exec("PRAGMA synchronous=FULL");
+		this.db.exec("PRAGMA synchronous=OFF");
 		this.insert = this.db.prepare(
 			"INSERT INTO completed(id) VALUES (?) ON CONFLICT(id) DO NOTHING",
 		);
