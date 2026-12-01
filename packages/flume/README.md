@@ -382,6 +382,8 @@ subscriptions: [{
 
 Pass the handler's second argument, `{ signal }`, to work that supports
 cancellation. Stopping the worker or reaching its deadline aborts the signal.
+The Redis and NATS adapters also abort it when the connection the delivery
+arrived on is lost, so an aborted signal does not mean the deadline passed.
 A handler that ignores cancellation keeps its local slot until its promise
 settles. Another replica can receive the same event after the lease expires.
 Use the logical event ID when recording a side effect that must happen once.
