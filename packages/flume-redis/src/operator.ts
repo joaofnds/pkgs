@@ -25,6 +25,8 @@ export type {
 } from "./redis-pressure-retirement";
 export { retirePendingRedisPressure } from "./redis-pressure-retirement";
 export {
+	type RedisExpiryRequest,
+	type RedisExpiryResult,
 	RedisRetentionOperator,
 	type RedisSettlementEvidence,
 	type RedisTrimResult,

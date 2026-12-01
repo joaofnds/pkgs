@@ -1,18 +1,25 @@
-import { Topic, TopologyManifest } from "@joaofnds/flume";
+import {
+	InvalidFlumeConfigurationError,
+	Topic,
+	TopologyManifest,
+} from "@joaofnds/flume";
 import { ReclaimOptions, resolveReclaim } from "./options";
 import { RedisAdminClient, RedisAdminSession } from "./redis-admin-session";
+import { redisNow } from "./redis-parking-native";
 import {
 	drift,
 	fields,
 	missing,
 	RedisRegistration,
 	RedisTopologyReceipt,
+	streamCounter,
 	streamId,
 } from "./redis-registration";
 import { compareStreamIds } from "./stream-id";
 
 const MAX_SPAN = 64;
 const MAX_ID_PART = 18446744073709551615n;
+const MAX_PARKING_RETENTION_MS = 365 * 86_400_000;
 
 export interface RedisTrimIntent extends RedisTopologyReceipt {
 	readonly topic: string;
@@ -29,6 +36,12 @@ export interface RedisTrimIntent extends RedisTopologyReceipt {
 	readonly lag: number | null;
 }
 
+export interface RedisExpiryIntent extends RedisTopologyReceipt {
+	readonly retentionMs: number;
+	readonly maxEntries: number;
+	readonly cutoff: string | null;
+}
+
 function nextId(id: string): string {
 	const [ms, seq] = streamId(id).split("-").map(BigInt);
 	if (seq < MAX_ID_PART) return `${ms}-${seq + 1n}`;
@@ -39,18 +52,17 @@ function nextId(id: string): string {
 export class RedisRetention {
 	private readonly registration: RedisRegistration;
 	private readonly session: RedisAdminSession;
+	private readonly lease: number;
 	constructor(
 		private readonly client: RedisAdminClient,
 		manifest: TopologyManifest,
 		receipt: RedisTopologyReceipt,
 		reclaim?: Partial<ReclaimOptions>,
 	) {
-		this.registration = RedisRegistration.bind(
-			manifest,
-			receipt,
-			resolveReclaim(reclaim),
-		);
+		const settings = resolveReclaim(reclaim);
+		this.registration = RedisRegistration.bind(manifest, receipt, settings);
 		this.session = new RedisAdminSession(client);
+		this.lease = settings.minIdleTime;
 	}
 	get receipt(): RedisTopologyReceipt {
 		return this.registration.receipt;
@@ -94,12 +106,7 @@ export class RedisRetention {
 		maxEntries: number,
 		upperCutoff: string | null,
 	): Promise<RedisTrimIntent> {
-		if (
-			!Number.isSafeInteger(maxEntries) ||
-			maxEntries < 1 ||
-			maxEntries > MAX_SPAN
-		)
-			throw drift(`trim selection must contain 1 through ${MAX_SPAN} entries`);
+		requireSpan(maxEntries);
 		const { addresses, manifest } = this.registration;
 		const partition = manifest.partition(topic);
 		const members = topic.parking
@@ -283,4 +290,95 @@ export class RedisRetention {
 			},
 		);
 	}
+
+	async inspectExpiry(
+		parking: Topic,
+		retentionMs: number,
+		maxEntries: number,
+	): Promise<RedisExpiryIntent> {
+		const { addresses, manifest, receipt } = this.registration;
+		const members = manifest
+			.partition(parking)
+			.subscriptions.filter((member) => member.parking.equals(parking));
+		if (!members.length)
+			throw drift("parking expiry requires a declared member parking address");
+
+		const floor =
+			Math.max(...members.map((m) => m.parkingRetry.episodeTimeoutMs)) +
+			this.lease;
+		if (
+			!Number.isSafeInteger(retentionMs) ||
+			retentionMs <= floor ||
+			retentionMs > MAX_PARKING_RETENTION_MS
+		)
+			throw new InvalidFlumeConfigurationError(
+				"redis.expireParked.retentionMs",
+				`an integer above ${floor} ms, the parking episode plus the lease, and at most ${MAX_PARKING_RETENTION_MS} ms`,
+			);
+		requireSpan(maxEntries);
+
+		const sink = addresses.stream(parking);
+		await this.registration.verifySeal(this.client);
+		await this.registration.verifyStream(this.client, sink);
+
+		const older = `${redisNow(await this.client.sendCommand(["TIME"])) - retentionMs}-0`;
+		const selected = await this.client.sendCommand([
+			"XRANGE",
+			sink,
+			"-",
+			`(${older}`,
+			"COUNT",
+			String(maxEntries + 1),
+		]);
+		if (!Array.isArray(selected) || selected.length > maxEntries + 1)
+			throw drift("selection span");
+
+		const omitted = selected[maxEntries];
+		return Object.freeze({
+			...receipt,
+			retentionMs,
+			maxEntries,
+			cutoff:
+				selected.length === 0
+					? null
+					: omitted
+						? streamId(String(omitted[0]))
+						: older,
+		});
+	}
+
+	async expire(parking: Topic, intent: RedisExpiryIntent): Promise<number> {
+		const { addresses, receipt } = this.registration;
+		if (
+			intent.authority !== receipt.authority ||
+			intent.generation !== receipt.generation ||
+			intent.revision !== receipt.revision
+		)
+			throw drift("stale expiry authority or generation");
+		if (intent.cutoff === null) return 0;
+
+		const cutoff = streamId(intent.cutoff);
+		const sink = addresses.stream(parking);
+		return this.session.watched(
+			[addresses.seal, addresses.routeKey(sink)],
+			async () => {
+				await this.registration.verifySeal(this.client);
+				await this.registration.verifyStream(this.client, sink);
+
+				const [count] = await this.session.execute([
+					["XTRIM", sink, "MINID", "=", cutoff],
+				]);
+				return streamCounter(count);
+			},
+		);
+	}
+}
+
+function requireSpan(maxEntries: number) {
+	if (
+		!Number.isSafeInteger(maxEntries) ||
+		maxEntries < 1 ||
+		maxEntries > MAX_SPAN
+	)
+		throw drift(`trim selection must contain 1 through ${MAX_SPAN} entries`);
 }

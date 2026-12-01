@@ -17,7 +17,11 @@ import {
 	sameReceipt,
 	streamId,
 } from "./redis-registration";
-import { RedisRetention, RedisTrimIntent } from "./redis-retention";
+import {
+	RedisExpiryIntent,
+	RedisRetention,
+	RedisTrimIntent,
+} from "./redis-retention";
 import { RedisTopologyAdmin } from "./redis-topology-admin";
 import { compareStreamIds } from "./stream-id";
 
@@ -42,6 +46,18 @@ export interface RedisSettlementEvidence {
 export interface RedisTrimResult {
 	readonly cutoff: string | null;
 	readonly state: RedisTrimIntent["state"];
+	/** The count in this confirmed native reply. A previous attempt may have removed more. */
+	readonly removed: number;
+}
+
+export interface RedisExpiryRequest {
+	readonly retentionMs: number;
+	readonly expectedRevision: number;
+	readonly maxEntries?: number;
+}
+
+export interface RedisExpiryResult {
+	readonly cutoff: string | null;
 	/** The count in this confirmed native reply. A previous attempt may have removed more. */
 	readonly removed: number;
 }
@@ -77,11 +93,7 @@ export class RedisRetentionOperator {
 		);
 	}
 
-	private async evidenceCutoff(
-		topic: Topic,
-		membershipRevision: number,
-		read: SettlementEvidenceRead,
-	): Promise<string | null> {
+	private requireRoutes() {
 		const routes = this.journal.receipt(
 			"redis.routes",
 			this.manifest.generation,
@@ -95,6 +107,14 @@ export class RedisRetentionOperator {
 				"redis.retention.authority",
 				"routes registered by this deployment operator",
 			);
+	}
+
+	private async evidenceCutoff(
+		topic: Topic,
+		membershipRevision: number,
+		read: SettlementEvidenceRead,
+	): Promise<string | null> {
+		this.requireRoutes();
 		let cutoff: string | null = null;
 		const members = this.manifest.partition(topic).subscriptions;
 		const obtain = topic.parking
@@ -163,6 +183,52 @@ export class RedisRetentionOperator {
 				"a declared member parking address",
 			);
 		return this.trimRoute(parking, expectedRevision, maxEntries);
+	}
+
+	async expireParked(
+		parking: Topic,
+		{ retentionMs, expectedRevision, maxEntries = 16 }: RedisExpiryRequest,
+	): Promise<RedisExpiryResult> {
+		if (!parking.parking)
+			throw new TopologyMismatchError(
+				"redis.expireParked.parking",
+				"a declared member parking address",
+			);
+
+		const expire = async (saved: string) => {
+			this.requireRoutes();
+			const intent: RedisExpiryIntent = JSON.parse(saved);
+			const removed = await this.retention.expire(parking, intent);
+			return JSON.stringify({ cutoff: intent.cutoff, removed });
+		};
+		const result = await this.journal.execute(
+			{
+				kind: "redis.expire",
+				target: JSON.stringify([this.manifest.generation, parking.key()]),
+				contract: JSON.stringify([
+					this.retention.receipt.revision,
+					retentionMs,
+					maxEntries,
+				]),
+				expectedRevision,
+			},
+			{
+				capture: async () => {
+					this.requireRoutes();
+					return JSON.stringify(
+						await this.retention.inspectExpiry(
+							parking,
+							retentionMs,
+							maxEntries,
+						),
+					);
+				},
+				apply: expire,
+				reconcile: expire,
+			},
+		);
+		const { cutoff, removed }: RedisExpiryResult = JSON.parse(result);
+		return { cutoff, removed };
 	}
 
 	private async trimRoute(
