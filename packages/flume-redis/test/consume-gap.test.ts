@@ -5,6 +5,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume";
 import { uniqueTopic } from "@joaofnds/flume-tck";
+import { CLAIM_PAGE, CLAIM_PAGES } from "../src/consume-start-check";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 
@@ -287,6 +288,33 @@ describe("consume", () => {
 
 			expect(probe.deliveryIssues.map((issue) => issue.id)).toEqual(
 				ids.slice(0, 150),
+			);
+		});
+
+		it("stops reporting after its last claim page", async () => {
+			const probe = new RecordingBrokerProbe();
+			await using fixture = await BrokerHarness.start(
+				{ members: [{ name: "h" }] },
+				probe,
+			);
+			const { sub, stream, group } = competingMember(fixture);
+			const reported = CLAIM_PAGE * CLAIM_PAGES;
+			const ids = Array.from(
+				{ length: reported + CLAIM_PAGE + 1 },
+				(_, i) => `100-${i + 1}`,
+			);
+			await Promise.all(
+				ids.map((id) => fixture.maint.xAdd(stream, id, { payload: id })),
+			);
+			await fixture.maint.xReadGroup(group, "earlier", [
+				{ key: stream, id: ">" },
+			]);
+			await fixture.maint.xTrim(stream, "MINID", ids[ids.length - 1]);
+
+			await fixture.broker.consume(sub, async (msg) => msg.ack());
+
+			expect(probe.deliveryIssues.map((issue) => issue.id)).toEqual(
+				ids.slice(0, reported),
 			);
 		});
 

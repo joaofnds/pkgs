@@ -48,8 +48,8 @@ export async function reportUnreadRemoved(
 	return window.resume;
 }
 
-const CLAIM_PAGE = 100;
-const CLAIM_PAGES = 10;
+export const CLAIM_PAGE = 100;
+export const CLAIM_PAGES = 10;
 const UNREACHABLE_IDLE_MS = "9223372036854775807";
 
 export async function reportPendingRemoved(
