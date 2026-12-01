@@ -26,7 +26,10 @@ export interface NatsTopologyOptions {
 	readonly liveBytes?: number;
 	readonly parkingBytes?: number;
 	readonly ackWaitMs?: number;
+	readonly parkingRetentionMs?: number;
 }
+
+const MAX_PARKING_RETENTION_MS = 365 * 86_400_000;
 
 function quantity(field: string, value: number, min: number, max: number) {
 	if (!Number.isSafeInteger(value) || value < min || value > max)
@@ -42,6 +45,7 @@ export class NatsTopologyProfile {
 	readonly liveBytes: number;
 	readonly parkingBytes: number;
 	readonly ackWaitMs: number;
+	readonly parkingRetentionMs?: number;
 
 	constructor(options: NatsTopologyOptions = {}) {
 		if (
@@ -51,9 +55,13 @@ export class NatsTopologyProfile {
 				Object.getPrototypeOf(options) !== Object.prototype) ||
 			Reflect.ownKeys(options).some(
 				(key) =>
-					!["profile", "liveBytes", "parkingBytes", "ackWaitMs"].includes(
-						String(key),
-					),
+					![
+						"profile",
+						"liveBytes",
+						"parkingBytes",
+						"ackWaitMs",
+						"parkingRetentionMs",
+					].includes(String(key)),
 			)
 		)
 			throw new InvalidFlumeConfigurationError(
@@ -65,6 +73,7 @@ export class NatsTopologyProfile {
 			liveBytes = 768 * 1024 ** 2,
 			parkingBytes = 256 * 1024 ** 2,
 			ackWaitMs = 30000,
+			parkingRetentionMs,
 		} = options;
 		if (kind !== "replicated" && kind !== "single-node-test")
 			throw new InvalidFlumeConfigurationError(
@@ -90,6 +99,13 @@ export class NatsTopologyProfile {
 			15000,
 			120000,
 		);
+		if (parkingRetentionMs !== undefined)
+			this.parkingRetentionMs = quantity(
+				"nats.topology.parkingRetentionMs",
+				parkingRetentionMs,
+				1,
+				MAX_PARKING_RETENTION_MS,
+			);
 		Object.freeze(this);
 	}
 }

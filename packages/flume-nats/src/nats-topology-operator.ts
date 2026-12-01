@@ -42,6 +42,7 @@ export class NatsTopologyOperator {
 			liveBytes: profile.liveBytes,
 			parkingBytes: profile.parkingBytes,
 			ackWaitMs: profile.ackWaitMs,
+			parkingRetentionMs: profile.parkingRetentionMs,
 		});
 		this.admin = new NatsTopologyAdmin(jsm, manifest, this.options);
 		this.contract = JSON.stringify([
@@ -50,6 +51,9 @@ export class NatsTopologyOperator {
 			profile.liveBytes,
 			profile.parkingBytes,
 			profile.ackWaitMs,
+			...(profile.parkingRetentionMs === undefined
+				? []
+				: [profile.parkingRetentionMs]),
 		]);
 	}
 

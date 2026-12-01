@@ -26,6 +26,7 @@ export interface FixtureRegistration {
 	readonly ackWaitMs?: number;
 	readonly liveBytes?: number;
 	readonly parkingBytes?: number;
+	readonly parkingRetentionMs?: number;
 	readonly topics?: readonly Topic[];
 	readonly subscriptions?: readonly (
 		Subscription | { sub: Subscription; instanceId: string }
@@ -161,6 +162,7 @@ export class RegisteredFixture {
 			ackWaitMs: spec.ackWaitMs ?? 30000,
 			liveBytes: spec.liveBytes ?? 1024 ** 2,
 			parkingBytes: spec.parkingBytes ?? 1024 ** 2,
+			parkingRetentionMs: spec.parkingRetentionMs,
 		});
 		await fixture.routes();
 		for (const row of fixture.manifest.topics)

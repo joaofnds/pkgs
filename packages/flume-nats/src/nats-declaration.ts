@@ -3,6 +3,7 @@ import {
 	ConsumerBindingError,
 	DeliveryMode,
 	deliveryPolicyRevision,
+	InvalidFlumeConfigurationError,
 	MAX_LIVE_FRAME_BYTES,
 	MAX_PARKING_FRAME_BYTES,
 	ManifestSubscription,
@@ -98,6 +99,7 @@ export class NatsDeclaration {
 						member.execution.leaseMs === this.profile.ackWaitMs,
 					"subscription.execution.leaseMs",
 				);
+				this.requireRetentionAbove(member);
 				addressFor(member.parking, manifest.generation);
 				addressFor(member.parking, manifest.generation, "control");
 				natsReplayAddress(member, manifest.generation);
@@ -146,7 +148,21 @@ export class NatsDeclaration {
 			this.profile.replicas,
 			this.metadata(operationId),
 		);
-		return replay ? { ...config, max_consumers: 1 } : config;
+		if (replay) return { ...config, max_consumers: 1 };
+		const retention = this.profile.parkingRetentionMs;
+		if (topic.parking && retention !== undefined)
+			return { ...config, max_age: retention * 1_000_000 };
+		return config;
+	}
+
+	private requireRetentionAbove(member: ManifestSubscription) {
+		const retention = this.profile.parkingRetentionMs;
+		const floor = member.parkingRetry.episodeTimeoutMs + this.profile.ackWaitMs;
+		if (retention !== undefined && retention <= floor)
+			throw new InvalidFlumeConfigurationError(
+				"nats.topology.parkingRetentionMs",
+				`above ${floor} ms, the parking episode plus the lease`,
+			);
 	}
 
 	requireMember(member: ManifestSubscription): void {

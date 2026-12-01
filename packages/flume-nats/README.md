@@ -156,6 +156,18 @@ contract. Give the runtime's `NatsTopology` the same settings as its third
 argument, because a runtime with other settings fails its stream checks with
 `TopologyMismatchError`.
 
+`parkingRetentionMs` sets how long a parked record stays in its member's parking
+stream. JetStream removes each record that long after its append, because the
+setting becomes the parking stream's `max_age`. Live, replay and control streams
+keep no age. Unset, the default, keeps parked records until the owner removes
+them. The value is at most 365 days and must exceed every member's
+`parkingRetry.episodeTimeoutMs` plus `ackWaitMs`, so no record expires while the
+parking episode that wrote it or its original's lease is still running. A
+removed record can no longer be accepted for redrive. A record accepted before
+its removal stays in the `ReplayIntentStore` until a terminal relay receipt
+releases its payload, and the relayed copy stays in the member's replay stream
+until `purgeReplay` removes it.
+
 Flume accepts live frames up to 64 KiB and parking frames up to 80 KiB.
 JetStream counts both headers and body toward the stream's `max_msg_size`.
 The operator adds exactly 36 bytes plus the physical stream name's byte length

@@ -19,6 +19,7 @@ import {
 } from "./nats-topology-profile";
 
 const MiB = 1024 ** 2;
+const DAY_MS = 86_400_000;
 
 describe(NatsTopologyProfile, () => {
 	it("defaults to three replicas, the largest budgets and a thirty second ack wait", () => {
@@ -43,6 +44,8 @@ describe(NatsTopologyProfile, () => {
 		{ parkingBytes: 256 * MiB },
 		{ ackWaitMs: 15000 },
 		{ ackWaitMs: 120000 },
+		{ parkingRetentionMs: 1 },
+		{ parkingRetentionMs: 365 * DAY_MS },
 	] satisfies NatsTopologyOptions[])("accepts the bound %j", (options) => {
 		expect(new NatsTopologyProfile(options)).toMatchObject(options);
 	});
@@ -102,6 +105,21 @@ describe(NatsTopologyProfile, () => {
 			{ ackWaitMs: 30000.5 },
 			"nats.topology.ackWaitMs",
 			"an integer from 15000 to 120000",
+		],
+		[
+			{ parkingRetentionMs: 0 },
+			"nats.topology.parkingRetentionMs",
+			`an integer from 1 to ${365 * DAY_MS}`,
+		],
+		[
+			{ parkingRetentionMs: 365 * DAY_MS + 1 },
+			"nats.topology.parkingRetentionMs",
+			`an integer from 1 to ${365 * DAY_MS}`,
+		],
+		[
+			{ parkingRetentionMs: 60000.5 },
+			"nats.topology.parkingRetentionMs",
+			`an integer from 1 to ${365 * DAY_MS}`,
 		],
 		[
 			{ streamName: "orders" },
