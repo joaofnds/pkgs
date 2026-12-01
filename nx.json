@@ -34,6 +34,7 @@
 		"qualify:host-outbox": { "dependsOn": ["^build"] },
 		"qualify:delivery-churn": { "dependsOn": ["^build"] },
 		"qualify:costs": { "dependsOn": ["^build"] },
+		"qualify:ack-cost": { "dependsOn": ["^build"] },
 		"qualify:redis-pressure-incident": { "dependsOn": ["^build"] },
 		"qualify:redis-generation": {
 			"dependsOn": ["^build"]

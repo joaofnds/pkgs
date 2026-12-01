@@ -278,6 +278,19 @@ for the payload. Each takes three samples after a warm-up. The samples count
 operations rather than run for 60 seconds, since they time single operations
 rather than a workload.
 
+`FLUME_WORKLOAD_KIND=jobs bun run nx run @joaofnds/flume-bench:qualify:ack-cost --skip-nx-cache`
+(or `events`) compares a fire-and-forget JetStream ack with one the server
+confirms, at a reference workload's rate, fleet, payloads and handler times on
+the three-server JetStream profile. It drives the JetStream client directly
+rather than the adapter, so only the ack differs between windows. After a
+15-second warm-up, six 60-second windows alternate the two acks in the order
+fire-and-forget, confirmed, confirmed, fire-and-forget, fire-and-forget,
+confirmed, so a drift in the host's disk does not favor one kind. Each window
+reports the effects the consumers' ack floors advanced per second, the time
+each ack took, publish and offer-to-settlement latency, redelivered settlements
+and consumer leader changes. The run ends once every offer has settled on
+every subscription.
+
 ## Local release qualification
 
 From the repository root, install the workspace with `bun install --frozen-lockfile`. The targets below provision disposable, authenticated brokers through a local Docker daemon with Compose. Redis uses a primary and an asynchronous replica with AOF on both and `appendfsync always`. In the Redis workload cells each node keeps its AOF in memory, and a preloaded library adds a fixed 1 ms to every fsync. The capacity gate therefore measures Redis at a fixed 1 ms fsync cost, independent of the host's disk. Storage whose fsync takes longer than 1 ms is outside the qualified profile. Each cell's start record reports the delay, the loaded library and the data filesystem for both nodes, and the release validator refuses a cell without that profile. The fault suites keep the AOF on Docker volumes. JetStream uses three server processes with separate volumes. They share a host, its storage hardware and its power supply. A successful run describes process, network and volume failures under those conditions.
