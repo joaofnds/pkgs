@@ -24,23 +24,41 @@ function lockedBy(path: string) {
 	return writer;
 }
 
-async function heldOnAnotherThread(
+async function onAnotherThread(
 	t: TestContext,
 	path: string,
+	lock: string,
 	holdMs: number,
 ) {
 	const holder = new Worker(
 		`const { DatabaseSync } = require("node:sqlite");
 		const { parentPort, workerData } = require("node:worker_threads");
 		const db = new DatabaseSync(workerData.path);
-		db.exec("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE");
+		db.exec(workerData.lock);
 		parentPort.postMessage("held");
 		setTimeout(() => db.close(), workerData.holdMs);`,
-		{ eval: true, workerData: { path, holdMs } },
+		{ eval: true, workerData: { path, lock, holdMs } },
 	);
 	t.after(() => holder.terminate());
 
 	await once(holder, "message");
+}
+
+function heldOnAnotherThread(t: TestContext, path: string, holdMs: number) {
+	return onAnotherThread(
+		t,
+		path,
+		"PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE",
+		holdMs,
+	);
+}
+
+function writeLockedOnAnotherThread(
+	t: TestContext,
+	path: string,
+	holdMs: number,
+) {
+	return onAnotherThread(t, path, "BEGIN IMMEDIATE", holdMs);
 }
 
 function refuseWrites(path: string, message: string) {
@@ -72,7 +90,10 @@ describe("EffectReceipts", () => {
 
 			using receipts = new EffectReceipts(path);
 
-			assert.equal(await receipts.commit(1, new AbortController().signal), true);
+			assert.equal(
+				await receipts.commit(1, new AbortController().signal),
+				true,
+			);
 		});
 	});
 
@@ -98,6 +119,20 @@ describe("EffectReceipts", () => {
 			const committed = await receipts.commit(1, new AbortController().signal);
 
 			assert.equal(committed, true);
+		});
+
+		test("keeps the event loop running while it waits", async (t) => {
+			const path = serviceDatabase(t);
+			using receipts = new EffectReceipts(path);
+			await writeLockedOnAnotherThread(t, path, 50);
+			let turned = false;
+			setImmediate(() => {
+				turned = true;
+			});
+
+			await receipts.commit(1, new AbortController().signal);
+
+			assert.equal(turned, true);
 		});
 
 		test("rejects with the deadline's reason while the lock outlasts it", async (t) => {

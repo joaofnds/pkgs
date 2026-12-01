@@ -21,6 +21,7 @@ export class EffectReceipts {
 		this.insert = this.db.prepare(
 			"INSERT INTO completed(id) VALUES (?) ON CONFLICT(id) DO NOTHING",
 		);
+
 		this.db.exec("PRAGMA busy_timeout=0");
 	}
 

@@ -140,6 +140,8 @@ async function main() {
 	const member = manifest.member(topic, { name: cfg.effect });
 	const subscription = worker.on(member, {
 		handle(event) {
+			// The handler's signal also aborts on worker stop and on connection loss,
+			// so passing it here would fail a receipt write that is only briefly busy.
 			const recorded = record(
 				event,
 				AbortSignal.timeout(member.execution.handlerDeadlineMs),
