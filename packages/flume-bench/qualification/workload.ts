@@ -64,10 +64,13 @@ async function main() {
 						["smoke", "steady", "burst", "backlog", "reclaim"],
 						["smoke"],
 					);
+		const backendChoices = cases.includes("reclaim")
+			? ["redis"]
+			: ["redis", "nats"];
 		const backends = selected(
 			process.env.FLUME_WORKLOAD_BACKEND,
-			["redis", "nats"],
-			["redis", "nats"],
+			backendChoices,
+			backendChoices,
 		);
 		const kinds = selected(
 			process.env.FLUME_WORKLOAD_KIND,

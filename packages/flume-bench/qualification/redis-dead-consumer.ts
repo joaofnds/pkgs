@@ -17,27 +17,24 @@ export async function holdInDeadConsumer(
 	const { topic, subscriptions } = manifest.topics[0];
 	const addresses = new RedisAddresses(manifest.generation);
 	const stream = addresses.stream(topic);
+
 	const admin = createClient({
 		url: redisAdminUrl,
 		RESP: 2,
 		socket: { connectTimeout: 2000, reconnectStrategy: false },
 	}).on("error", () => {});
 	await admin.connect();
+
 	try {
 		const groups = subscriptions.map((member) => addresses.group(member, ""));
 		for (const group of groups) {
-			const reply = await admin.sendCommand<[string, [string, string[]][]][]>([
-				"XREADGROUP",
-				"GROUP",
+			const reply = await admin.xReadGroup(
 				group,
 				consumer,
-				"COUNT",
-				String(records),
-				"STREAMS",
-				stream,
-				">",
-			]);
-			assert.equal(reply?.[0]?.[1].length, records, "dead consumer read");
+				{ key: stream, id: ">" },
+				{ COUNT: records },
+			);
+			assert.equal(reply?.[0]?.messages.length, records, "dead consumer read");
 		}
 		const heldAt = performance.now();
 
@@ -45,26 +42,23 @@ export async function holdInDeadConsumer(
 
 		const pending = await Promise.all(
 			groups.map(async (group) => {
-				const eligible = await admin.sendCommand<
-					[string, string, number, number][]
-				>([
-					"XPENDING",
+				const eligible = await admin.xPendingRange(
 					stream,
 					group,
-					"IDLE",
-					String(minIdleTime),
 					"-",
 					"+",
-					String(records + 1),
-				]);
+					records + 1,
+					{ IDLE: minIdleTime },
+				);
 				assert.equal(eligible.length, records, "pending set past minIdleTime");
-				assert.ok(eligible.every(([, owner]) => owner === consumer));
+				assert.ok(eligible.every((entry) => entry.consumer === consumer));
+
 				return {
 					group,
 					consumer,
 					entries: eligible.length,
-					first: eligible[0][0],
-					last: eligible[eligible.length - 1][0],
+					first: eligible[0].id,
+					last: eligible[eligible.length - 1].id,
 				};
 			}),
 		);

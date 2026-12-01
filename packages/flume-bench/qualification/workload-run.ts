@@ -10,7 +10,7 @@ import {
 	PublishOutcomeError,
 	SystemClock,
 } from "@joaofnds/flume";
-import { resolveOptions } from "@joaofnds/flume-redis";
+import { type ResolvedOptions, resolveOptions } from "@joaofnds/flume-redis";
 import {
 	natsAdmin,
 	natsRuntime,
@@ -39,10 +39,7 @@ import { openOracle } from "./workload-oracle";
 type Case = "steady" | "burst" | "backlog" | "reclaim" | "smoke";
 const deadConsumerOfferMs = 6000;
 type PendingSet = Awaited<ReturnType<typeof holdInDeadConsumer>> & {
-	worker: Pick<
-		ReturnType<typeof resolveOptions>,
-		"readCount" | "readTimeout" | "reclaim"
-	>;
+	worker: Pick<ResolvedOptions, "readCount" | "readTimeout" | "reclaim">;
 };
 const seed = Number(process.env.FLUME_WORKLOAD_SEED ?? 370067);
 assert.ok(Number.isSafeInteger(seed) && seed >= 0 && seed <= 0xffffffff);
@@ -357,10 +354,14 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 							readTimeout: worker.readTimeout,
 							reclaim: worker.reclaim,
 						},
-						...(await holdInDeadConsumer(
-							fixture.deployment,
-							atCut.records,
-							worker.reclaim.minIdleTime,
+						...(await bounded(
+							holdInDeadConsumer(
+								fixture.deployment,
+								atCut.records,
+								worker.reclaim.minIdleTime,
+							),
+							worker.reclaim.minIdleTime + 10_000,
+							"dead consumer setup deadline",
 						)),
 					};
 				}
@@ -498,7 +499,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 					assert.equal(
 						ledger.redelivered,
 						count * config.effects.length,
-						"pending set settled outside reclaim",
+						"each pending entry settles once through reclaim",
 					);
 			}
 			if (phase !== "warmup") windows.push(sampleResult);
