@@ -27,6 +27,14 @@ function parkingFrame(message: DeliveredMessage, destination: Topic) {
 export function registerDeliveryTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
+	registerFreshDeliveryTests(fixture);
+	registerParkingTests(fixture);
+	registerDeliveryBoundaryTests(fixture);
+}
+
+function registerFreshDeliveryTests<B extends Broker>(
+	fixture: ContractFixture<B>,
+): void {
 	it("delivers a freshly published message with deliveryCount 1", async () => {
 		const topic = new Topic(uniqueTopic());
 		await fixture.deploy(topic.name, [{ name: "h" }]);
@@ -110,7 +118,7 @@ async function heldDelivery<B extends Broker>(
 	return held;
 }
 
-export function registerParkingTests<B extends Broker>(
+function registerParkingTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
 	it("parks only through the current delivery and its enrolled destination", async () => {
@@ -174,7 +182,7 @@ export function registerParkingTests<B extends Broker>(
 	});
 }
 
-export function registerDeliveryBoundaryTests<B extends Broker>(
+function registerDeliveryBoundaryTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
 	it("delivers nothing more once the running consumer is stopped", async () => {

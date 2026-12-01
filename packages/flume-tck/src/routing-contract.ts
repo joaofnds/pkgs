@@ -126,7 +126,14 @@ export function registerSubscriptionTests<B extends Broker>(
 	});
 }
 
-export function registerFacadeBroadcastTests<B extends Broker>(
+export function registerBroadcastTests<B extends Broker>(
+	fixture: ContractFixture<B>,
+): void {
+	registerFacadeBroadcastTests(fixture);
+	registerPortBroadcastTests(fixture);
+}
+
+function registerFacadeBroadcastTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
 	if (fixture.options.provisionSubscription) {
@@ -168,7 +175,7 @@ export function registerFacadeBroadcastTests<B extends Broker>(
 	}
 }
 
-export function registerBroadcastTests<B extends Broker>(
+function registerPortBroadcastTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
 	it("delivers every event to each instance's own broadcast group", async () => {

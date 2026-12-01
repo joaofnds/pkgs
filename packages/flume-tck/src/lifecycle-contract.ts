@@ -13,7 +13,14 @@ import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { ContractFixture } from "./contract-fixture";
 import { uniqueTopic, waitForResult } from "./wait";
 
-export function registerWorkerLifecycleTests<B extends Broker>(
+export function registerLifecycleTests<B extends Broker>(
+	fixture: ContractFixture<B>,
+): void {
+	registerWorkerLifecycleTests(fixture);
+	registerConsumerLifecycleTests(fixture);
+}
+
+function registerWorkerLifecycleTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
 	it("settles successive deliveries across worker lifetimes on one broker", async () => {
@@ -73,7 +80,7 @@ export function registerWorkerLifecycleTests<B extends Broker>(
 	});
 }
 
-export function registerConsumerLifecycleTests<B extends Broker>(
+function registerConsumerLifecycleTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
 	it("notifies only attached observers when a native consumer stops", async () => {

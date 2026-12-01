@@ -104,6 +104,13 @@ export function registerRedeliveryTests<B extends Broker>(
 export function registerDeadLetterTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
+	registerDeadLetterAttemptTests(fixture);
+	registerDeadLetterIsolationTests(fixture);
+}
+
+function registerDeadLetterAttemptTests<B extends Broker>(
+	fixture: ContractFixture<B>,
+): void {
 	it.each([1, 2])(
 		"dead-letters after exactly %i failing handler attempts",
 		async (maxAttempts) => {
@@ -140,7 +147,7 @@ export function registerDeadLetterTests<B extends Broker>(
 	);
 }
 
-export function registerDeadLetterIsolationTests<B extends Broker>(
+function registerDeadLetterIsolationTests<B extends Broker>(
 	fixture: ContractFixture<B>,
 ): void {
 	it("dead-letters a failing handler without affecting an independent handler on the same topic", async () => {

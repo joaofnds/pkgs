@@ -7,18 +7,12 @@ import {
 } from "@joaofnds/flume";
 import { ContractFixture } from "./contract-fixture";
 import {
-	registerDeliveryBoundaryTests,
 	registerDeliveryTests,
 	registerFlumeDeliveryTests,
-	registerParkingTests,
 	registerStartFromTests,
 } from "./delivery-contract";
+import { registerLifecycleTests } from "./lifecycle-contract";
 import {
-	registerConsumerLifecycleTests,
-	registerWorkerLifecycleTests,
-} from "./lifecycle-contract";
-import {
-	registerDeadLetterIsolationTests,
 	registerDeadLetterTests,
 	registerRedeliveryTests,
 	registerRedriveTests,
@@ -26,7 +20,6 @@ import {
 import {
 	registerBroadcastTests,
 	registerCompetingTests,
-	registerFacadeBroadcastTests,
 	registerSubscriptionTests,
 } from "./routing-contract";
 
@@ -98,22 +91,15 @@ export function brokerContractTests<B extends Broker>(
 		afterEach(() => fixture.close(), 30_000);
 
 		registerDeliveryTests(fixture);
-		registerParkingTests(fixture);
-		registerDeliveryBoundaryTests(fixture);
 		registerFlumeDeliveryTests(fixture);
-		registerWorkerLifecycleTests(fixture);
-		registerConsumerLifecycleTests(fixture);
+		registerLifecycleTests(fixture);
 		registerCompetingTests(fixture);
 		registerSubscriptionTests(fixture);
 		if (capabilities.startFromBeginning) registerStartFromTests(fixture);
-		if (capabilities.broadcast) {
-			registerFacadeBroadcastTests(fixture);
-			registerBroadcastTests(fixture);
-		}
+		if (capabilities.broadcast) registerBroadcastTests(fixture);
 		if (capabilities.redelivery) {
 			registerRedeliveryTests(fixture);
 			registerDeadLetterTests(fixture);
-			registerDeadLetterIsolationTests(fixture);
 		}
 		if (capabilities.redrive && redrive) registerRedriveTests(fixture, redrive);
 	});
