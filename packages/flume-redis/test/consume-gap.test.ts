@@ -21,6 +21,28 @@ function competingMember(fixture: BrokerHarness) {
 	};
 }
 
+function replayRoute(fixture: BrokerHarness) {
+	const sub = subscription(fixture);
+	const member = fixture.manifest.topics[0].subscriptions[0];
+	return {
+		sub,
+		stream: fixture.addresses.replay(member.parking),
+		group: fixture.group("orders", "h"),
+	};
+}
+
+async function appendRedriven(
+	fixture: BrokerHarness,
+	stream: string,
+	ids: readonly string[],
+) {
+	for (const id of ids)
+		await fixture.maint.xAdd(stream, id, {
+			payload: id,
+			replayId: "a".repeat(64),
+		});
+}
+
 async function appendAndSettle(
 	fixture: BrokerHarness,
 	{ stream, group }: { stream: string; group: string },
@@ -180,6 +202,44 @@ describe("consume", () => {
 				"100-3",
 			]);
 			await fixture.maint.xTrim(stream, "MINID", "100-4");
+
+			await fixture.broker.consume(sub, async (msg) => msg.ack());
+
+			expect(probe.deliveryGaps).toEqual([]);
+		});
+	});
+
+	describe("on the member's replay stream", () => {
+		it("reports the unread entries a trim removed before it resolves", async () => {
+			const probe = new RecordingBrokerProbe();
+			await using fixture = await BrokerHarness.start(
+				{ members: [{ name: "h" }] },
+				probe,
+			);
+			const { sub, stream, group } = replayRoute(fixture);
+			await appendRedriven(fixture, stream, [
+				"100-1",
+				"100-2",
+				"100-3",
+				"100-4",
+			]);
+			await fixture.maint.xTrim(stream, "MINID", "100-3");
+
+			await fixture.broker.consume(sub, async (msg) => msg.ack());
+
+			expect(probe.deliveryGaps).toEqual([
+				{ stream, group, after: "0-0", through: "100-2", missed: "unknown" },
+			]);
+		});
+
+		it("reports nothing for unread redriven entries while the group's read count is unknown", async () => {
+			const probe = new RecordingBrokerProbe();
+			await using fixture = await BrokerHarness.start(
+				{ members: [{ name: "h" }] },
+				probe,
+			);
+			const { sub, stream } = replayRoute(fixture);
+			await appendRedriven(fixture, stream, ["100-1", "100-2", "100-3"]);
 
 			await fixture.broker.consume(sub, async (msg) => msg.ack());
 

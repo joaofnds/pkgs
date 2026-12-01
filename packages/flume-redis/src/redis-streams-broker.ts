@@ -526,6 +526,10 @@ export class RedisStreamsBroker implements Broker {
 				stream,
 				group,
 			});
+			await reportUnreadRemoved(checked, this.probe, {
+				stream: this.addresses.replay(member.parking),
+				group,
+			});
 			const gaps =
 				member.instanceId === undefined
 					? undefined
