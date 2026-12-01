@@ -687,6 +687,8 @@ it.each(["xinfo-denied", "missing", "wrong-type"])(
 			await waitFor(
 				async () => (await op.inspect(member, "live", id))?.issue === issue,
 			);
+			// The worker's report writes the state the operator calls below WATCH.
+			await waitFor(() => worker.lines.some((line) => line[0] === "incident"));
 			const row = await op.inspect(member, "live", id);
 			if (!row?.token) throw new Error("missing durable attempt token");
 			expect(row).toMatchObject({
