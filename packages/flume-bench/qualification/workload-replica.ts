@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import {
 	DeliveryAdmission,
@@ -14,6 +13,7 @@ import {
 import { type ConsumerStall, NoopBrokerProbe } from "@joaofnds/flume-nats";
 import { ReconnectStrategyError, SocketClosedUnexpectedlyError } from "redis";
 import { openBroker } from "../benchmark/bench-topology";
+import { EffectReceipts } from "./workload-effect";
 import {
 	failureType,
 	Inputs,
@@ -86,11 +86,7 @@ async function main() {
 		}),
 	);
 	const inputs = new Inputs(cfg.kind, cfg.seed);
-	using db = new DatabaseSync(cfg.path, { timeout: 2000 });
-	db.exec("PRAGMA synchronous=FULL");
-	const effect = db.prepare(
-		"INSERT INTO completed(id) VALUES (?) ON CONFLICT(id) DO NOTHING",
-	);
+	using receipts = new EffectReceipts(cfg.path);
 	const stub = { error() {}, warn() {}, info() {}, debug() {} };
 	class Probe extends LoggingProbe {
 		override processed(...args: Parameters<LoggingProbe["processed"]>) {
@@ -129,7 +125,7 @@ async function main() {
 		probe: new Probe(stub),
 	});
 	const subscription = worker.on(manifest.member(topic, { name: cfg.effect }), {
-		async handle(event) {
+		async handle(event, { signal }) {
 			assert.ok(typeof event.payload === "string");
 			const id = Number(event.payload.slice(0, event.payload.indexOf("|")));
 			assert.equal(event.id, JSON.stringify(["ingress", String(id)]));
@@ -137,7 +133,7 @@ async function main() {
 			assert.equal(Buffer.byteLength(event.payload) + 2, input.bytes);
 			await delay(input.ms);
 			// This row is the durable business result and idempotency receipt, scoped to the service database.
-			if (effect.run(id).changes)
+			if (await receipts.commit(id, signal))
 				report({ type: "commit", id, at: performance.now() });
 		},
 	});
