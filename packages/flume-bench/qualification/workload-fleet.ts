@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Deployment } from "../benchmark/bench-topology";
+import { createServiceDatabase } from "./workload-effect";
 import {
 	type Kind,
 	type RedisDisconnect,
@@ -86,12 +87,8 @@ export class WorkloadFleet {
 		private readonly root: string,
 		private readonly kind: Kind,
 	) {
-		for (const effect of workloads[kind].effects) {
-			using db = new DatabaseSync(this.dbPath(effect));
-			db.exec(
-				"PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE completed(id INTEGER PRIMARY KEY) STRICT",
-			);
-		}
+		for (const effect of workloads[kind].effects)
+			createServiceDatabase(this.dbPath(effect));
 	}
 	dbPath(effect: string) {
 		return join(this.root, `${effect}.sqlite`);

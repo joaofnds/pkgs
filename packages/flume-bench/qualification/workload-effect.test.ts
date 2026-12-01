@@ -4,16 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, type TestContext, test } from "node:test";
-import { EffectReceipts } from "./workload-effect";
+import { createServiceDatabase, EffectReceipts } from "./workload-effect";
 
 function serviceDatabase(t: TestContext) {
 	const directory = mkdtempSync(join(tmpdir(), "workload-effect-"));
 	t.after(() => rmSync(directory, { recursive: true, force: true }));
 	const path = join(directory, "ship.sqlite");
-	using db = new DatabaseSync(path);
-	db.exec(
-		"PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE completed(id INTEGER PRIMARY KEY) STRICT",
-	);
+	createServiceDatabase(path);
 
 	return path;
 }

@@ -3,6 +3,13 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const SQLITE_BUSY = 5;
 
+export function createServiceDatabase(path: string) {
+	using db = new DatabaseSync(path);
+	db.exec(
+		"PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE completed(id INTEGER PRIMARY KEY) STRICT",
+	);
+}
+
 export class EffectReceipts {
 	private readonly db: DatabaseSync;
 	private readonly insert: StatementSync;
