@@ -26,7 +26,20 @@ export interface StartCheckRoute {
 	readonly group: string;
 }
 
-export async function reportUnreadRemoved(
+export async function checkConsumeStart(
+	client: StartCheckClient,
+	probe: BrokerProbe<unknown>,
+	consumer: string,
+	{ live, replay }: { live: StartCheckRoute; replay: StartCheckRoute },
+): Promise<GroupPosition> {
+	const start = await reportUnreadRemoved(client, probe, live);
+	await reportUnreadRemoved(client, probe, replay);
+	for (const route of [live, replay])
+		await reportPendingRemoved(client, probe, consumer, route);
+	return start;
+}
+
+async function reportUnreadRemoved(
 	client: StartCheckClient,
 	probe: BrokerProbe<unknown>,
 	{ stream, group }: StartCheckRoute,
@@ -52,7 +65,7 @@ export const CLAIM_PAGE = 100;
 export const CLAIM_PAGES = 10;
 const UNREACHABLE_IDLE_MS = "9223372036854775807";
 
-export async function reportPendingRemoved(
+async function reportPendingRemoved(
 	client: RedisTopologyClient,
 	probe: BrokerProbe<unknown>,
 	consumer: string,

@@ -32,11 +32,7 @@ import { BrokerProbe } from "./broker-probe";
 import { BrokerSaturation } from "./broker-saturation";
 import { ClientLifecycle } from "./client-lifecycle";
 import { createReadClient, watchTermination, whileOpening } from "./clients";
-import {
-	reportPendingRemoved,
-	reportUnreadRemoved,
-	StartCheckClient,
-} from "./consume-start-check";
+import { checkConsumeStart, StartCheckClient } from "./consume-start-check";
 import { ConsumerLoop } from "./consumer-loop";
 import { ConsumerHandle, ConsumerRegistry } from "./consumer-registry";
 import { ConsumerSaturation } from "./consumer-saturation";
@@ -526,17 +522,16 @@ export class RedisStreamsBroker implements Broker {
 					return transaction.exec();
 				},
 			};
-			const live = { stream, group };
-			const replay = { stream: this.addresses.replay(member.parking), group };
-			const start = await reportUnreadRemoved(checked, this.probe, live);
-			await reportUnreadRemoved(checked, this.probe, replay);
-			for (const route of [live, replay])
-				await reportPendingRemoved(
-					checked,
-					this.probe,
-					this.options.consumerName,
-					route,
-				);
+			const replayStream = this.addresses.replay(member.parking);
+			const start = await checkConsumeStart(
+				checked,
+				this.probe,
+				this.options.consumerName,
+				{
+					live: { stream, group },
+					replay: { stream: replayStream, group },
+				},
+			);
 			const gaps =
 				member.instanceId === undefined
 					? undefined
@@ -551,7 +546,7 @@ export class RedisStreamsBroker implements Broker {
 				allowReaderReplacement,
 				binding,
 				topic: sub.topic,
-				replayStream: this.addresses.replay(member.parking),
+				replayStream,
 				stream,
 				group,
 				instanceId: member.instanceId,
