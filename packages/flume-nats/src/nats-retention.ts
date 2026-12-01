@@ -46,8 +46,14 @@ export interface NatsPurgeIntent {
 	readonly members: readonly NatsPurgeMember[];
 }
 
+export type NatsRetentionLimit =
+	| { readonly kind: "none" }
+	| { readonly kind: "span" }
+	| { readonly kind: "member" | "evidence"; readonly durable: string };
+
 export interface NatsRetentionObservation {
 	readonly intent: NatsPurgeIntent;
+	readonly limit: NatsRetentionLimit;
 	readonly state: StreamState;
 	readonly maxBytes: number;
 }
@@ -76,6 +82,10 @@ function retainedStart(state: StreamState) {
 		"a contiguous retained range",
 	);
 	return first;
+}
+
+export function settledFloor({ consumer, nativeFloor }: NatsPurgeMember) {
+	return Math.max(consumer.startSequence - 1, nativeFloor);
 }
 
 function sameStream(left: NatsStreamReceipt, right: NatsStreamReceipt) {
@@ -166,6 +176,7 @@ export class NatsRetention {
 			state.last_seq + 1,
 			firstSequence + MAX_PURGE_SPAN,
 		);
+		let limit: NatsRetentionLimit = { kind: "span" };
 		const members: NatsPurgeMember[] = [];
 		const identity = {
 			generation: manifest.generation,
@@ -200,15 +211,24 @@ export class NatsRetention {
 					evidenceFloor = confirmed;
 				}
 			}
-			beforeSequence = Math.min(
-				beforeSequence,
-				Math.max(consumer.startSequence - 1, nativeFloor) + 1,
-				evidenceFloor + 1,
-			);
-			members.push({ consumer, nativeFloor, evidenceFloor });
+			const member = { consumer, nativeFloor, evidenceFloor };
+			members.push(member);
+
+			const settledBefore = settledFloor(member) + 1;
+			if (evidenceFloor < lastSequence) {
+				beforeSequence = evidenceFloor + 1;
+				limit = { kind: "evidence", durable: consumer.durable };
+			} else if (
+				settledBefore < beforeSequence ||
+				(settledBefore === beforeSequence && limit.kind !== "member")
+			) {
+				beforeSequence = settledBefore;
+				limit = { kind: "member", durable: consumer.durable };
+			}
 		}
 		// Old or unknown evidence can pin the first retained record.
 		beforeSequence = Math.max(firstSequence, beforeSequence);
+		if (beforeSequence > state.last_seq) limit = { kind: "none" };
 		const intent = {
 			...identity,
 			topic: topic.name,
@@ -217,7 +237,7 @@ export class NatsRetention {
 			beforeSequence,
 			members,
 		};
-		return { intent, state, maxBytes };
+		return { intent, limit, state, maxBytes };
 	}
 
 	async purge(intent: NatsPurgeIntent): Promise<{ through: number }> {
@@ -274,8 +294,7 @@ export class NatsRetention {
 					position(saved.evidenceFloor) &&
 					saved.evidenceFloor >= intent.beforeSequence - 1 &&
 					(intent.beforeSequence === intent.firstSequence ||
-						Math.max(saved.consumer.startSequence - 1, saved.nativeFloor) >=
-							intent.beforeSequence - 1),
+						settledFloor(saved) >= intent.beforeSequence - 1),
 				"unchanged registered consumers and monotonic acknowledgement floors",
 			);
 		}
