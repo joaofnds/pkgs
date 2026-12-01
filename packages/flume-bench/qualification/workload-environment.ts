@@ -81,13 +81,11 @@ function harnessHash(companions: string[]) {
 	const source = process.cwd();
 	const fixtures = process.env.COMPOSE_FILE?.split(":") ?? [];
 	const replicated = fixtures[0] === "qualification/workload-compose.yaml";
-	const controlledFsync =
-		fixtures[1] === "qualification/workload-fsync-compose.yaml";
-	const natsTmpfs =
-		fixtures[1] === "qualification/workload-nats-tmpfs-compose.yaml";
+	const qualifiedStorage =
+		fixtures[1] === "qualification/workload-storage-compose.yaml";
 	assert.ok(
 		(fixtures.length === 1 && (replicated || fixtures[0] === "compose.yaml")) ||
-			(fixtures.length === 2 && replicated && (controlledFsync || natsTmpfs)),
+			(fixtures.length === 2 && replicated && qualifiedStorage),
 		"unknown local Compose profile",
 	);
 	return createHash("sha256")
@@ -97,7 +95,7 @@ function harnessHash(companions: string[]) {
 		.update(
 			hashFiles(source, [
 				...fixtures.map((fixture) => join(source, fixture)),
-				...(controlledFsync
+				...(qualifiedStorage
 					? ["Dockerfile", "fsync-delay.c"].map((name) =>
 							join(source, "qualification/fsync-delay", name),
 						)

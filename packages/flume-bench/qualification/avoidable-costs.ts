@@ -25,7 +25,7 @@ import { createClient } from "redis";
 import { natsAdmin, redisAdminUrl } from "../benchmark/bench-endpoints";
 import { latencySummary } from "../benchmark/bench-report";
 import { eventually } from "./local-broker-lab";
-import { environment, redisStorage } from "./workload-environment";
+import { environment, natsStorage, redisStorage } from "./workload-environment";
 
 const sizes = [1024, 4096, 61440];
 const silent = { info() {}, warn() {}, error() {} };
@@ -273,6 +273,10 @@ async function main() {
 		"replicated",
 		"costs are judged against the qualified profile",
 	);
+	const storage = { ...(await redisStorage()), ...(await natsStorage()) };
+	for (const store of Object.values(storage))
+		assert.equal(store.dataFilesystem, "tmpfs", "every broker store on tmpfs");
+
 	const copies = copyCosts();
 	const core: Record<number, ReturnType<typeof spread>> = {};
 	for (const size of sizes) core[size] = await corePath(size);
@@ -287,7 +291,7 @@ async function main() {
 			identity: {
 				...environment([]),
 				profile: "replicated",
-				storage: await redisStorage(),
+				storage,
 			},
 			cpu: copies,
 			timed: { core, redis, nats },

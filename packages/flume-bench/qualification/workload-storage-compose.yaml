@@ -7,6 +7,14 @@ x-controlled-fsync: &controlled-fsync
     LD_PRELOAD: /usr/local/lib/fsync-delay.so
     FSYNC_DELAY_US: "1000"
 
+x-memory-store: &memory-store
+  volumes:
+    - type: tmpfs
+      target: /data
+
 services:
   primary: *controlled-fsync
   replica: *controlled-fsync
+  nats-a: *memory-store
+  nats-b: *memory-store
+  nats-c: *memory-store

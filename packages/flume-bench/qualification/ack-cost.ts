@@ -14,7 +14,7 @@ import { connect, type NatsConnection } from "@nats-io/transport-node";
 import { natsAdmin } from "../benchmark/bench-endpoints";
 import { latencySummary } from "../benchmark/bench-report";
 import { eventually } from "./local-broker-lab";
-import { environment } from "./workload-environment";
+import { environment, natsStorage } from "./workload-environment";
 import { Inputs, type Kind, payload, workloads } from "./workload-inputs";
 
 type Mode = "ack" | "ackAck";
@@ -410,12 +410,19 @@ async function main() {
 
 	const kind = process.env.FLUME_WORKLOAD_KIND;
 	assert.ok(kind === "jobs" || kind === "events", "FLUME_WORKLOAD_KIND");
+	const storage = await natsStorage();
+	for (const store of Object.values(storage))
+		assert.equal(
+			store.dataFilesystem,
+			"tmpfs",
+			"every JetStream store on tmpfs",
+		);
 
 	const result = await measure(kind);
 	console.log(
 		JSON.stringify({
 			type: "ack-cost",
-			identity: { ...environment([]), profile: "replicated" },
+			identity: { ...environment([]), profile: "replicated", storage },
 			kind,
 			seed,
 			fleet: { ...fleets[kind], slots },

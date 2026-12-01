@@ -96,11 +96,7 @@ async function main() {
 							[
 								join(pkg, "benchmark", "run-bench.ts"),
 								...(process.env.FLUME_WORKLOAD_PROFILE === "replicated"
-									? [
-											backend === "redis"
-												? "--controlled-fsync"
-												: "--nats-tmpfs",
-										]
+									? ["--qualified-storage"]
 									: []),
 								runtime,
 								join(consumer, "workload-run.js"),

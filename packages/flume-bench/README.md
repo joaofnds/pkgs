@@ -269,27 +269,28 @@ and saturation commands above measure their own workloads and hardware.
 
 `bun run nx run @joaofnds/flume-bench:qualify:costs --skip-nx-cache` weighs the
 per-message costs the library could avoid against the broker round trips they
-accompany, on the replicated profile with its controlled fsync. It prints the
-awaited Redis `XADD` and JetStream publish at 1, 4 and 60 KiB, a JetStream pull of
-one waiting message, one reclaim page's four `XPENDING` lookups beside a single
-range query, the core's emit and fresh delivery through `FakeBroker`, the Redis
-publish copy, and the emit frame sized for the largest payload beside one sized
-for the payload. Each takes three samples after a warm-up. The samples count
-operations rather than run for 60 seconds, since they time single operations
-rather than a workload.
+accompany, on the storage of the workload cells: Redis at a fixed 1 ms fsync and
+each JetStream store on tmpfs. It records each node's storage and stops unless
+every store is on tmpfs. It prints the awaited Redis `XADD` and JetStream
+publish at 1, 4 and 60 KiB, a JetStream pull of one waiting message, one reclaim
+page's four `XPENDING` lookups beside a single range query, the core's emit and
+fresh delivery through `FakeBroker`, the Redis publish copy, and the emit frame
+sized for the largest payload beside one sized for the payload. Each takes three
+samples after a warm-up. The samples count operations rather than run for 60
+seconds, since they time single operations rather than a workload.
 
 `FLUME_WORKLOAD_KIND=jobs bun run nx run @joaofnds/flume-bench:qualify:ack-cost --skip-nx-cache`
 (or `events`) compares a fire-and-forget JetStream ack with one the server
 confirms, at a reference workload's rate, fleet, payloads and handler times on
-the three-server JetStream profile. It drives the JetStream client directly
-rather than the adapter, so only the ack differs between windows. After a
-15-second warm-up, six 60-second windows alternate the two acks in the order
-fire-and-forget, confirmed, confirmed, fire-and-forget, fire-and-forget,
-confirmed, so a drift in the host's disk does not favor one kind. Each window
-reports the effects the consumers' ack floors advanced per second, the time
-each ack took, publish and offer-to-settlement latency, redelivered settlements
-and consumer leader changes. The run ends once every offer has settled on
-every subscription.
+the three-server JetStream profile with each store on tmpfs, as in the workload
+cells. It drives the JetStream client directly rather than the adapter, so only
+the ack differs between windows. After a 15-second warm-up, six 60-second
+windows alternate the two acks in the order fire-and-forget, confirmed,
+confirmed, fire-and-forget, fire-and-forget, confirmed, so a drift in the host
+does not favor one kind. Each window reports the effects the consumers' ack
+floors advanced per second, the time each ack took, publish and
+offer-to-settlement latency, redelivered settlements and consumer leader
+changes. The run ends once every offer has settled on every subscription.
 
 ## Local release qualification
 
