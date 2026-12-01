@@ -25,7 +25,13 @@ import { createClient } from "redis";
 import { natsAdmin, redisAdminUrl } from "../benchmark/bench-endpoints";
 import { latencySummary } from "../benchmark/bench-report";
 import { eventually } from "./local-broker-lab";
-import { environment, natsStorage, redisStorage } from "./workload-environment";
+import {
+	environment,
+	natsStorage,
+	qualifiedNatsStore,
+	qualifiedRedisStore,
+	redisStorage,
+} from "./workload-environment";
 
 const sizes = [1024, 4096, 61440];
 const silent = { info() {}, warn() {}, error() {} };
@@ -273,9 +279,17 @@ async function main() {
 		"replicated",
 		"costs are judged against the qualified profile",
 	);
-	const storage = { ...(await redisStorage()), ...(await natsStorage()) };
-	for (const store of Object.values(storage))
-		assert.equal(store.dataFilesystem, "tmpfs", "every broker store on tmpfs");
+	const redisStores = await redisStorage();
+	const natsStores = await natsStorage();
+	for (const store of Object.values(redisStores))
+		assert.deepEqual(store, qualifiedRedisStore, "Redis at a fixed 1 ms fsync");
+	for (const store of Object.values(natsStores))
+		assert.deepEqual(
+			store,
+			qualifiedNatsStore,
+			"each JetStream store on tmpfs",
+		);
+	const storage = { ...redisStores, ...natsStores };
 
 	const copies = copyCosts();
 	const core: Record<number, ReturnType<typeof spread>> = {};

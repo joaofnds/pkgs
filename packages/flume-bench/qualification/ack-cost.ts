@@ -14,7 +14,11 @@ import { connect, type NatsConnection } from "@nats-io/transport-node";
 import { natsAdmin } from "../benchmark/bench-endpoints";
 import { latencySummary } from "../benchmark/bench-report";
 import { eventually } from "./local-broker-lab";
-import { environment, natsStorage } from "./workload-environment";
+import {
+	environment,
+	natsStorage,
+	qualifiedNatsStore,
+} from "./workload-environment";
 import { Inputs, type Kind, payload, workloads } from "./workload-inputs";
 
 type Mode = "ack" | "ackAck";
@@ -415,10 +419,10 @@ async function main() {
 	assert.ok(kind === "jobs" || kind === "events", "FLUME_WORKLOAD_KIND");
 	const storage = await natsStorage();
 	for (const store of Object.values(storage))
-		assert.equal(
-			store.dataFilesystem,
-			"tmpfs",
-			"every JetStream store on tmpfs",
+		assert.deepEqual(
+			store,
+			qualifiedNatsStore,
+			"each JetStream store on tmpfs",
 		);
 
 	const result = await measure(kind);

@@ -147,6 +147,16 @@ export function storageRecord(stdout: string) {
 		dataFilesystem: field("fs"),
 	};
 }
+export const qualifiedRedisStore = {
+	fsyncDelayUs: 1000,
+	shimLoaded: true,
+	dataFilesystem: "tmpfs",
+};
+export const qualifiedNatsStore = {
+	fsyncDelayUs: 0,
+	shimLoaded: false,
+	dataFilesystem: "tmpfs",
+};
 export function redisStorage() {
 	return storageOf(["primary", "replica"]);
 }

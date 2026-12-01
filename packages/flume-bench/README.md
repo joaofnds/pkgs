@@ -271,7 +271,7 @@ and saturation commands above measure their own workloads and hardware.
 per-message costs the library could avoid against the broker round trips they
 accompany, on the storage of the workload cells: Redis at a fixed 1 ms fsync and
 each JetStream store on tmpfs. It records each node's storage and stops unless
-every store is on tmpfs. It prints the awaited Redis `XADD` and JetStream
+every store has that profile. It prints the awaited Redis `XADD` and JetStream
 publish at 1, 4 and 60 KiB, a JetStream pull of one waiting message, one reclaim
 page's four `XPENDING` lookups beside a single range query, the core's emit and
 fresh delivery through `FakeBroker`, the Redis publish copy, and the emit frame
