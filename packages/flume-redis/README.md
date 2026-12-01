@@ -30,7 +30,7 @@ const declaration = {
 const manifest = new TopologyManifest(declaration);
 ```
 
-In the administrative process, create a private journal directory once. Subsequent invocations reopen that directory with `DeploymentJournal.open`. Its authority identifies this deployment, including across process restarts. Supply a dedicated RESP2 admin connection to the primary, from which replication carries the generation's keys to each replica, and transfer the confirmed registration to application processes through trusted deployment configuration.
+In the administrative process, create a private journal directory once. Subsequent invocations reopen that directory with `DeploymentJournal.open`. Its authority identifies this deployment, including across process restarts. Supply a dedicated RESP2 admin connection to the primary as `default` with the `requirepass` secret, from which replication carries the generation's keys to each replica, and transfer the confirmed registration to application processes through trusted deployment configuration.
 
 <!-- snippet
 import { TopologyManifest } from "@joaofnds/flume";
@@ -56,19 +56,19 @@ try {
 }
 ```
 
-`provisionRoutes()` establishes empty live and parking streams. `enroll(member)` records a concrete Redis ID before group creation. For `new`, this is the observed stream tail. For `beginning`, the first read includes the earliest entry retained at enrollment. An interrupted enrollment resumes at the saved ID. A previously confirmed but missing group requires operator intervention. Confirmed groups retain their pending entries and unread position on repeat startup.
+`provision()` runs `provisionRoutes()` and then `enroll(member)` for each declared member, so the operator calls only `provision()`. `RedisTopologyOperator` takes reclaim settings as an optional fourth argument. Keep any you pass with the provisioning script, because every later `provision()` call, recovery's included, must pass the same ones. `provisionRoutes()` establishes empty live and parking streams. `enroll(member)` records a concrete Redis ID before group creation. For `new`, this is the observed stream tail. For `beginning`, the first read includes the earliest entry retained at enrollment. An interrupted enrollment resumes at the saved ID. A previously confirmed but missing group requires operator intervention. Confirmed groups retain their pending entries and unread position on repeat startup.
 
 ## Run a worker
 
-Copy the operator-written `billing-registration.json` to the worker as read-only configuration. Set `REDIS_ADMIN_URL` only in the operator process and `REDIS_RUNTIME_URL` to the restricted application principal in the worker. Use the deployment's manifest and registration with the worker's restricted Redis credentials. Each writer connection checks the native generation seal and declared routes before accepting work. A reader verifies its registration, start policy and native group before pulling.
+Copy the operator-written `billing-registration.json` to the worker as read-only configuration. Set `REDIS_ADMIN_URL` only in the operator process and `REDIS_RUNTIME_URL` in the worker to the primary with the worker's restricted user, such as `redis://billing-worker:<password>@primary:6379`. Use the deployment's manifest and registration with the worker's restricted Redis credentials. Each writer connection checks the native generation seal and declared routes before accepting work. A reader verifies its registration, start policy and native group before pulling.
 
 <!-- snippet
 declare function chargeCardOnce(eventId: string, payload: unknown): Promise<void>;
 -->
 ```ts
 import { readFile } from "node:fs/promises";
-import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe, TopologyManifest } from "@joaofnds/flume";
-import { RedisStreamsBroker } from "@joaofnds/flume-redis";
+import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe, Topic, TopologyManifest } from "@joaofnds/flume";
+import { LoggingBrokerProbe, RedisStreamsBroker } from "@joaofnds/flume-redis";
 
 const { declaration, registration } = JSON.parse(await readFile("billing-registration.json", "utf8"));
 const manifest = new TopologyManifest(declaration);
@@ -76,7 +76,7 @@ const broker = new RedisStreamsBroker({
   manifest,
   registration,
   redis: { url: process.env.REDIS_RUNTIME_URL },
-});
+}, new LoggingBrokerProbe());
 await broker.connect();
 
 const shutdown = new Promise<void>((resolve) => process.once("SIGTERM", () => resolve()));
@@ -88,7 +88,8 @@ const flume = new Flume({
   probe: new LoggingProbe(),
 });
 
-flume.on("order.placed", "charge-card", {
+const charge = manifest.member(new Topic("order.placed"), { namespace: "billing", name: "charge-card" });
+flume.on(charge, {
   async handle(event) {
     await chargeCardOnce(event.id, event.payload);
   },
@@ -104,6 +105,8 @@ try {
   await broker.close();
 }
 ```
+
+Register each handler on its declared member from `manifest.member`. The form `flume.on(topic, name, handler)` registers the member with default settings, so `flume.start()` rejects it with `TopologyMismatchError` when the declaration overrides them, as a service-event member does. `LoggingBrokerProbe` logs the adapter's connection and delivery diagnostics.
 
 `chargeCardOnce` is the application handler. Use the stable event ID as the idempotency key at the payment provider. For effects in a local database, commit the effect and its receipt in one transaction. [Runnable transactional example](../flume-bench/examples/order-service.ts)
 
@@ -280,8 +283,9 @@ change, as [Control storage pressure](#control-storage-pressure) says.
    ID and each of its fields and values as bytes, in order. Then read both
    streams again and check that they are identical.
 8. Set `masterauth` on the old primary to the promoted node's `requirepass`
-   secret, and make it a replica with `REPLICAOF <host> <port>`, using the
-   address at which the old primary reaches the promoted node. Wait until
+   secret with `CONFIG SET masterauth`, and make it a replica with
+   `REPLICAOF <host> <port>`, using the address at which the old primary
+   reaches the promoted node. Wait until
    `INFO replication` on the old primary shows `master_link_status:up`. The
    resynchronization replaces the old primary's data with the promoted
    node's, so from then on the copy from step 4 is the only record of
@@ -292,8 +296,8 @@ change, as [Control storage pressure](#control-storage-pressure) says.
    starts, so restart each one, while every worker and producer is still
    stopped. Each node reloads its append-only file and keeps its data, and
    comes back with only the `default` user.
-9. Create new users for the workers and producers on the promoted node with
-   the grants under
+9. Create new users for the workers, producers and replay operators on the
+   promoted node with the grants under
    [Redis addresses and permissions](#redis-addresses-and-permissions), and
    create the same users on the new replica so a later promotion finds them.
    Create them again on a node after it restarts. Start the workers and
@@ -530,7 +534,7 @@ The checks have these limits:
 
 ## Redis addresses and permissions
 
-The manifest generation scopes live streams, parking streams, member replay streams, consumer groups and parking decisions. Topic, namespace, subscription and broadcast member names are independently encoded. Use `streamFor(topic, manifest.generation)` to inspect a live or parking address. The live frame limit is 64 KiB and the parking limit is 80 KiB.
+The manifest generation scopes live streams, parking streams, member replay streams, consumer groups and parking decisions. Topic, namespace, subscription and broadcast member names are independently encoded. Use `streamFor(topic, manifest.generation)` to inspect a live or parking address. To check a member's settlement as an administrator, read `XINFO GROUPS` on `addresses.stream(member.topic)` and find the row named `addresses.group(member, instanceId)`, where `addresses` is `new RedisAddresses(manifest.generation)` and `instanceId` is a broadcast member's instance, which a competing member ignores. Its `pending` counts the entries delivered and not yet acknowledged, and its `lag`, when Redis reports one, counts the entries not yet delivered. The live frame limit is 64 KiB and the parking limit is 80 KiB.
 
 Provision the worker with generation-scoped access to registration keys (`GET`), route type (`TYPE`) and stream metadata (`XINFO GROUPS`, `XINFO STREAM`). Delivery uses `XREADGROUP`, `XAUTOCLAIM`, `XCLAIM`, `XPENDING` and `XACK`. Parking requires both `XADD` and `XRANGE` on the member's parking stream. The worker uses `XRANGE` to check its reserved stream ID against the exact parked bytes, including after a lost write reply. Grant publishers `XADD` on their declared destinations, plus the connection grants under [A publish-only credential](#a-publish-only-credential). Saturation sampling uses `XLEN`. A replay operator reads the parking stream with `XRANGE` and appends to the target member's registered replay stream.
 
