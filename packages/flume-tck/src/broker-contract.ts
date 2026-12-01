@@ -13,7 +13,10 @@ import {
 	registerParkingTests,
 	registerStartFromTests,
 } from "./delivery-contract";
-import { registerLifecycleTests } from "./lifecycle-contract";
+import {
+	registerConsumerLifecycleTests,
+	registerWorkerLifecycleTests,
+} from "./lifecycle-contract";
 import {
 	registerDeadLetterTests,
 	registerRedeliveryTests,
@@ -96,7 +99,8 @@ export function brokerContractTests<B extends Broker>(
 		registerParkingTests(fixture);
 		registerDeliveryBoundaryTests(fixture);
 		registerFlumeDeliveryTests(fixture);
-		registerLifecycleTests(fixture);
+		registerWorkerLifecycleTests(fixture);
+		registerConsumerLifecycleTests(fixture);
 		registerCompetingTests(fixture);
 		registerSubscriptionTests(fixture);
 		if (capabilities.startFromBeginning) registerStartFromTests(fixture);
