@@ -42,6 +42,9 @@ choice.
 - **redrive** means asking the subscriber that parked an event to process it
   again under its original event identity. One replay request can yield more
   than one physical delivery if publication is uncertain.
+- **parking retention** is how long a parked event stays available for redrive.
+  Unset, it stays until the owner removes it. An owner-set retention removes it
+  after that age, and a removed event can no longer be redriven.
 - **competing / broadcast** — `DeliveryMode`: one shared consumer group splitting
   work, versus a per-instance group so every instance sees every event.
 - **subscription name** identifies the handler within its service namespace and
