@@ -523,6 +523,16 @@ export function verifyWorkloadStart(
 		return;
 	}
 	assert.equal(profile.broker, "2.15.3");
+	const memoryStore = {
+		fsyncDelayUs: 0,
+		shimLoaded: false,
+		dataFilesystem: "tmpfs",
+	};
+	assert.deepEqual(
+		start.storage,
+		{ "nats-a": memoryStore, "nats-b": memoryStore, "nats-c": memoryStore },
+		"JetStream capacity runs with every server's store on tmpfs",
+	);
 	const streams = profile.streams;
 	assert.ok(streams);
 	const members = kind === "jobs" ? 1 : 2;

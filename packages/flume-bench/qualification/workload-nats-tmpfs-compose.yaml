@@ -1,0 +1,9 @@
+x-memory-store: &memory-store
+  volumes:
+    - type: tmpfs
+      target: /data
+
+services:
+  nats-a: *memory-store
+  nats-b: *memory-store
+  nats-c: *memory-store

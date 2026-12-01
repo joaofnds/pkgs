@@ -360,7 +360,7 @@ test("each Node quickstart has both real adapters, each use case, ambiguity and 
 	);
 });
 
-test("a completed workload must report its exact runtime, replicated broker, Redis storage and resolved peers", () => {
+test("a completed workload must report its exact runtime, replicated broker, broker storage and resolved peers", () => {
 	const { validateObservations } = require("./flume-release-evidence.ts");
 	const gate = "26.13.1 backlog redis events";
 	const archives = [
@@ -567,14 +567,15 @@ test("a completed workload must report its exact runtime, replicated broker, Red
 		storage: "file",
 		maxBytes: mb * 1024 ** 2,
 	}));
+	const nodeNames = ["nats-a", "nats-b", "nats-c"];
+	const memoryStore = storageRecord("delay=\nshim=0\nfs=tmpfs\n");
 	const natsStart = {
 		...start,
-		storage: undefined,
+		storage: Object.fromEntries(nodeNames.map((n) => [n, memoryStore])),
 		workerLimits: { ...start.workerLimits, maxBytesPerSlot: 66048 },
 		backend: "nats",
 		broker: { broker: "2.15.3", streams, reserved: 1024 ** 3 },
 	};
-	const nodeNames = ["nats-a", "nats-b", "nats-c"];
 	const natsSample = {
 		...sample,
 		backend: "nats",
@@ -618,6 +619,15 @@ test("a completed workload must report its exact runtime, replicated broker, Red
 				},
 			}),
 		);
+	for (const storage of [
+		undefined,
+		{ "nats-a": memoryStore, "nats-b": memoryStore },
+		...nodeNames.map((node) => ({
+			...natsStart.storage,
+			[node]: storageRecord("delay=\nshim=0\nfs=ext4\n"),
+		})),
+	])
+		assert.throws(() => natsGate({ ...natsStart, storage }));
 
 	assert.throws(() =>
 		verify(start, { ...done, settledPerSecond: { min: 1, max: 1 } }),

@@ -92,9 +92,12 @@ async function main() {
 							process.execPath,
 							[
 								join(pkg, "benchmark", "run-bench.ts"),
-								...(backend === "redis" &&
-								process.env.FLUME_WORKLOAD_PROFILE === "replicated"
-									? ["--controlled-fsync"]
+								...(process.env.FLUME_WORKLOAD_PROFILE === "replicated"
+									? [
+											backend === "redis"
+												? "--controlled-fsync"
+												: "--nats-tmpfs",
+										]
 									: []),
 								runtime,
 								join(consumer, "workload-run.js"),

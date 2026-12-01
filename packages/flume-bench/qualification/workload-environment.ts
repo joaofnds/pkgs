@@ -83,9 +83,11 @@ function harnessHash(companions: string[]) {
 	const replicated = fixtures[0] === "qualification/workload-compose.yaml";
 	const controlledFsync =
 		fixtures[1] === "qualification/workload-fsync-compose.yaml";
+	const natsTmpfs =
+		fixtures[1] === "qualification/workload-nats-tmpfs-compose.yaml";
 	assert.ok(
 		(fixtures.length === 1 && (replicated || fixtures[0] === "compose.yaml")) ||
-			(fixtures.length === 2 && replicated && controlledFsync),
+			(fixtures.length === 2 && replicated && (controlledFsync || natsTmpfs)),
 		"unknown local Compose profile",
 	);
 	return createHash("sha256")
@@ -147,9 +149,15 @@ export function storageRecord(stdout: string) {
 		dataFilesystem: field("fs"),
 	};
 }
-export async function redisStorage() {
+export function redisStorage() {
+	return storageOf(["primary", "replica"]);
+}
+export function natsStorage() {
+	return storageOf(["nats-a", "nats-b", "nats-c"]);
+}
+async function storageOf(services: string[]) {
 	const nodes = await Promise.all(
-		["primary", "replica"].map(async (service) => {
+		services.map(async (service) => {
 			const { stdout } = await exec(
 				"docker",
 				[

@@ -5,9 +5,14 @@ import { once } from "node:events";
 import { createClient } from "redis";
 import { eventually, LocalBrokerLab } from "../qualification/local-broker-lab";
 
+const storageOverlays = new Map([
+	["--controlled-fsync", "qualification/workload-fsync-compose.yaml"],
+	["--nats-tmpfs", "qualification/workload-nats-tmpfs-compose.yaml"],
+]);
+
 async function run(args: string[]) {
-	const controlledFsync = args[0] === "--controlled-fsync";
-	const command = controlledFsync ? args.slice(1) : args;
+	const overlay = storageOverlays.get(args[0]);
+	const command = overlay ? args.slice(1) : args;
 	assert.ok(command.length, "A benchmark command is required");
 	const lab = await LocalBrokerLab.local();
 	const runtimePassword = `bench-${randomUUID()}`;
@@ -15,13 +20,13 @@ async function run(args: string[]) {
 	process.env.FLUME_BENCH_RUNTIME_PASSWORD = runtimePassword;
 	const replicated = process.env.FLUME_WORKLOAD_PROFILE === "replicated";
 	assert.ok(
-		!controlledFsync || replicated,
-		"a controlled fsync cost needs the replicated profile",
+		!overlay || replicated,
+		"a storage overlay needs the replicated profile",
 	);
 	const files = replicated
 		? ["qualification/workload-compose.yaml"]
 		: ["compose.yaml"];
-	if (controlledFsync) files.push("qualification/workload-fsync-compose.yaml");
+	if (overlay) files.push(overlay);
 	const compose = (...args: string[]) =>
 		lab.docker(
 			"compose",
