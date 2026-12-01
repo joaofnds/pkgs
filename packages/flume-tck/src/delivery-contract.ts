@@ -41,6 +41,75 @@ export function registerDeliveryTests<B extends Broker>(
 		expect(collector.bodies()).toEqual(["hello"]);
 	});
 
+	it("round-trips a non-UTF-8 payload without corruption", async () => {
+		const topic = new Topic(uniqueTopic());
+		await fixture.deploy(topic.name, [{ name: "h" }]);
+		const broker = await fixture.broker();
+		const payload = new Uint8Array([0xff, 0xfe, 0x00, 0x01, 0xfd, 0x80]);
+		const collector = new Collector();
+		await fixture.consume(broker, topic, "h", collector.deliver);
+
+		await broker.publish(topic, payload);
+
+		await fixture.waitFor(() => collector.messages.length >= 1);
+		expect(collector.messages[0].body).toEqual(payload);
+	});
+}
+
+async function abandonedDelivery<B extends Broker>(
+	fixture: ContractFixture<B>,
+	broker: B,
+	topic: Topic,
+	name: string,
+): Promise<DeliveredMessage> {
+	const abandoned = new Collector();
+	abandoned.mode = "abandon";
+	const running = await fixture.consume(
+		broker,
+		topic,
+		name,
+		abandoned.deliver,
+		{ namespace: fixture.namespace },
+	);
+
+	await broker.publish(topic, encode("old"));
+	await fixture.waitFor(() => abandoned.messages.length >= 1);
+	await running.stop();
+	return abandoned.messages[0];
+}
+
+async function heldDelivery<B extends Broker>(
+	fixture: ContractFixture<B>,
+	broker: B,
+	topic: Topic,
+	name: string,
+	release: Promise<void>,
+): Promise<DeliveredMessage> {
+	let held: DeliveredMessage | undefined;
+	await fixture.consume(
+		broker,
+		topic,
+		name,
+		async (msg) => {
+			if (new TextDecoder().decode(msg.body) !== "current") {
+				await msg.ack();
+				return;
+			}
+			held = msg;
+			await release;
+		},
+		{ namespace: fixture.namespace },
+	);
+
+	await broker.publish(topic, encode("current"));
+	await fixture.waitFor(() => held !== undefined);
+	if (!held) throw new Error("replacement delivery missing");
+	return held;
+}
+
+export function registerParkingTests<B extends Broker>(
+	fixture: ContractFixture<B>,
+): void {
 	it("parks only through the current delivery and its enrolled destination", async () => {
 		const topic = new Topic(uniqueTopic());
 		const namespace = fixture.namespace;
@@ -61,41 +130,16 @@ export function registerDeliveryTests<B extends Broker>(
 			topic.name,
 			"sibling",
 		);
-		let old: DeliveredMessage | undefined;
-		const first = await fixture.consume(
-			broker,
-			topic,
-			"source",
-			async (msg) => {
-				old = msg;
-			},
-			{ namespace },
-		);
-		await broker.publish(topic, encode("old"));
-		await fixture.waitFor(() => old !== undefined);
-		await first.stop();
-		if (!old) throw new Error("original delivery missing");
-		const stale = old;
+		const stale = await abandonedDelivery(fixture, broker, topic, "source");
 		const barrier = Promise.withResolvers<void>();
-		let current: DeliveredMessage | undefined;
 		try {
-			await fixture.consume(
+			const current = await heldDelivery(
+				fixture,
 				broker,
 				topic,
 				"source",
-				async (msg) => {
-					if (new TextDecoder().decode(msg.body) !== "current") {
-						await msg.ack();
-						return;
-					}
-					current = msg;
-					await barrier.promise;
-				},
-				{ namespace },
+				barrier.promise,
 			);
-			await broker.publish(topic, encode("current"));
-			await fixture.waitFor(() => current !== undefined);
-			if (!current) throw new Error("replacement delivery missing");
 			await expect(
 				stale.park(source, parkingFrame(stale, source)),
 			).rejects.toMatchObject({
@@ -125,20 +169,11 @@ export function registerDeliveryTests<B extends Broker>(
 			barrier.resolve();
 		}
 	});
-	it("round-trips a non-UTF-8 payload without corruption", async () => {
-		const topic = new Topic(uniqueTopic());
-		await fixture.deploy(topic.name, [{ name: "h" }]);
-		const broker = await fixture.broker();
-		const payload = new Uint8Array([0xff, 0xfe, 0x00, 0x01, 0xfd, 0x80]);
-		const collector = new Collector();
-		await fixture.consume(broker, topic, "h", collector.deliver);
+}
 
-		await broker.publish(topic, payload);
-
-		await fixture.waitFor(() => collector.messages.length >= 1);
-		expect(collector.messages[0].body).toEqual(payload);
-	});
-
+export function registerDeliveryBoundaryTests<B extends Broker>(
+	fixture: ContractFixture<B>,
+): void {
 	it("delivers nothing more once the running consumer is stopped", async () => {
 		const topic = new Topic(uniqueTopic());
 		await fixture.deploy(topic.name, [{ name: "h" }]);
@@ -183,6 +218,7 @@ export function registerDeliveryTests<B extends Broker>(
 			"historical record during the quiet window",
 		).toEqual(["new"]);
 	});
+
 	if (fixture.options.provisionSubscription) {
 		it("retains events published after enrollment while a new subscriber is offline", async () => {
 			const topic = new Topic(uniqueTopic());

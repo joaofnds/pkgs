@@ -7,8 +7,10 @@ import {
 } from "@joaofnds/flume";
 import { ContractFixture } from "./contract-fixture";
 import {
+	registerDeliveryBoundaryTests,
 	registerDeliveryTests,
 	registerFlumeDeliveryTests,
+	registerParkingTests,
 	registerStartFromTests,
 } from "./delivery-contract";
 import { registerLifecycleTests } from "./lifecycle-contract";
@@ -91,6 +93,8 @@ export function brokerContractTests<B extends Broker>(
 		afterEach(() => fixture.close(), 30_000);
 
 		registerDeliveryTests(fixture);
+		registerParkingTests(fixture);
+		registerDeliveryBoundaryTests(fixture);
 		registerFlumeDeliveryTests(fixture);
 		registerLifecycleTests(fixture);
 		registerCompetingTests(fixture);
