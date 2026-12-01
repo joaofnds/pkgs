@@ -27,6 +27,7 @@ const HOST_CONFIRMS_NOTHING: NatsSettlementEvidence = {
 interface PressureSetup {
 	readonly evidence?: NatsSettlementEvidence;
 	readonly liveBytes?: number;
+	readonly subscriptions?: readonly string[];
 }
 
 class PressureFixture {
@@ -47,10 +48,9 @@ class PressureFixture {
 			topics: [
 				{
 					name: "jobs",
-					subscriptions: [
-						{ name: "account", startFrom: "beginning" },
-						{ name: "audit", startFrom: "beginning" },
-					],
+					subscriptions: (setup.subscriptions ?? ["account", "audit"]).map(
+						(name) => ({ name, startFrom: "beginning" as const }),
+					),
 				},
 			],
 		});
@@ -87,6 +87,10 @@ class PressureFixture {
 
 	get topic() {
 		return this.topology.manifest.topics[0].topic;
+	}
+
+	get revision() {
+		return this.journal.status().revision;
 	}
 
 	private get stream() {
@@ -144,6 +148,26 @@ class PressureFixture {
 }
 
 describe("NatsRetentionOperator", () => {
+	describe("purge", () => {
+		describe("when the topic has no members", () => {
+			it("refuses it", async () => {
+				await using harness = await NatsHarness.start();
+				await using fixture = await PressureFixture.start(harness, {
+					subscriptions: [],
+				});
+				await fixture.publish();
+
+				const purge = fixture.operator().purge(fixture.topic, fixture.revision);
+
+				await expect(purge).rejects.toMatchObject({
+					name: "TopologyMismatchError",
+					field: "nats.retention",
+					requirement: "at least one registered member",
+				});
+			});
+		});
+	});
+
 	describe("pressure", () => {
 		it("names the member whose unsettled messages hold a stream past the threshold", async () => {
 			await using harness = await NatsHarness.start();
