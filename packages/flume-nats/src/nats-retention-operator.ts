@@ -1,4 +1,10 @@
-import { Topic, TopologyMismatchError } from "@joaofnds/flume";
+import {
+	ConsoleProbeLogger,
+	InvalidFlumeConfigurationError,
+	ProbeLogger,
+	Topic,
+	TopologyMismatchError,
+} from "@joaofnds/flume";
 import {
 	DeploymentJournal,
 	SettlementEvidenceReads,
@@ -9,18 +15,64 @@ import {
 	NatsRetention,
 	NatsSettlementEvidence,
 } from "./nats-retention";
+import { NatsStreamPressure, streamPressure } from "./nats-stream-pressure";
 import { NatsTopology } from "./nats-topology";
+
+export interface NatsRetentionOperatorOptions {
+	readonly logger?: ProbeLogger;
+	/** The fraction of the live stream's max_bytes at which `pressure` reports. */
+	readonly pressureThreshold?: number;
+}
 
 export class NatsRetentionOperator {
 	private readonly reads: SettlementEvidenceReads;
+	private readonly logger: ProbeLogger;
+	private readonly threshold: number;
 
 	constructor(
 		private readonly journal: DeploymentJournal,
 		private readonly jsm: JetStreamManager,
 		private readonly topology: NatsTopology,
 		private readonly evidence: NatsSettlementEvidence,
+		options: NatsRetentionOperatorOptions = {},
 	) {
 		this.reads = journal.settlementEvidenceReads(evidence);
+		this.logger = options.logger ?? new ConsoleProbeLogger();
+		this.threshold = options.pressureThreshold ?? 0.75;
+		if (!(this.threshold > 0 && this.threshold < 1))
+			throw new InvalidFlumeConfigurationError(
+				"pressureThreshold",
+				"a fraction above 0 and below 1",
+			);
+	}
+
+	/** Reads the live stream and the purge a call made now would apply, without
+	 * applying it, and logs one error line when the stream is at or above the
+	 * threshold. */
+	async pressure(topic: Topic): Promise<NatsStreamPressure> {
+		const observation = await this.retention().inspectPressure(
+			topic,
+			this.journal.status().revision,
+		);
+		const subscriptions = new Map(
+			this.topology.manifest
+				.partition(topic)
+				.subscriptions.map((member) => [
+					this.topology.consumerReceipt(member).durable,
+					member.name,
+				]),
+		);
+		const pressure = streamPressure({
+			observation,
+			subscriptions,
+			threshold: this.threshold,
+		});
+		if (pressure.high)
+			await this.logger.error("flume.retention.stream_pressure", {
+				...pressure,
+				threshold: this.threshold,
+			});
+		return pressure;
 	}
 
 	purgeReplay(parking: Topic, expectedRevision: number) {
@@ -36,11 +88,7 @@ export class NatsRetentionOperator {
 		expectedRevision: number,
 		replay?: "replay",
 	): Promise<{ through: number }> {
-		const read = this.reads.budget();
-		const retention = new NatsRetention(this.jsm, this.topology, {
-			confirmedThrough: (range) =>
-				read((signal) => this.evidence.confirmedThrough(range, signal)),
-		});
+		const retention = this.retention();
 		const stream = this.topology.streamReceipt(topic, replay);
 		const target = stream.stream;
 		const manifest = this.topology.manifest;
@@ -97,5 +145,13 @@ export class NatsRetentionOperator {
 			},
 		);
 		return JSON.parse(result);
+	}
+
+	private retention() {
+		const read = this.reads.budget();
+		return new NatsRetention(this.jsm, this.topology, {
+			confirmedThrough: (range) =>
+				read((signal) => this.evidence.confirmedThrough(range, signal)),
+		});
 	}
 }

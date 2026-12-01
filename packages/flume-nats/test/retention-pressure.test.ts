@@ -1,0 +1,272 @@
+import { describe, expect, it } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	InvalidFlumeConfigurationError,
+	TopologyManifest,
+} from "@joaofnds/flume";
+import { DeploymentJournal } from "@joaofnds/flume/operator";
+import { RecordingProbeLogger } from "@joaofnds/flume-test-support";
+import { addressFor } from "../src/nats-address";
+import { MAX_PURGE_SPAN, NatsSettlementEvidence } from "../src/nats-retention";
+import { NatsRetentionOperator } from "../src/nats-retention-operator";
+import { NatsTopology } from "../src/nats-topology";
+import { NatsTopologyOperator } from "../src/nats-topology-operator";
+import { NatsHarness } from "./support/nats-harness";
+
+const HOST_CONFIRMS_THE_NATIVE_FLOOR: NatsSettlementEvidence = {
+	async confirmedThrough(range) {
+		return range.lastSequence;
+	},
+};
+
+const HOST_CONFIRMS_NOTHING: NatsSettlementEvidence = {
+	async confirmedThrough() {
+		return undefined;
+	},
+};
+
+interface PressureSetup {
+	readonly evidence?: NatsSettlementEvidence;
+	readonly liveBytes?: number;
+}
+
+class PressureFixture {
+	private constructor(
+		readonly harness: NatsHarness,
+		readonly topology: NatsTopology,
+		readonly logger: RecordingProbeLogger,
+		private readonly journal: DeploymentJournal,
+		private readonly evidence: NatsSettlementEvidence,
+		private readonly dir: string,
+	) {}
+
+	static async start(harness: NatsHarness, setup: PressureSetup = {}) {
+		const dir = await mkdtemp(join(tmpdir(), "flume-nats-pressure-"));
+		const journal = DeploymentJournal.create(join(dir, "journal"), "nats");
+		const manifest = new TopologyManifest({
+			generation: crypto.randomUUID(),
+			topics: [
+				{
+					name: "jobs",
+					subscriptions: [
+						{ name: "account", startFrom: "beginning" },
+						{ name: "audit", startFrom: "beginning" },
+					],
+				},
+			],
+		});
+		const options = {
+			profile: "single-node-test" as const,
+			liveBytes: setup.liveBytes ?? 8192,
+			parkingBytes: 1024 * 1024,
+		};
+		const registration = await new NatsTopologyOperator(
+			journal,
+			harness.jsm,
+			manifest,
+			options,
+		).provision();
+		return new PressureFixture(
+			harness,
+			new NatsTopology(manifest, registration, options),
+			new RecordingProbeLogger(),
+			journal,
+			setup.evidence ?? HOST_CONFIRMS_THE_NATIVE_FLOOR,
+			dir,
+		);
+	}
+
+	operator(pressureThreshold?: number) {
+		return new NatsRetentionOperator(
+			this.journal,
+			this.harness.jsm,
+			this.topology,
+			this.evidence,
+			{ logger: this.logger, pressureThreshold },
+		);
+	}
+
+	get topic() {
+		return this.topology.manifest.topics[0].topic;
+	}
+
+	private get stream() {
+		return this.topology.streamReceipt(this.topic).stream;
+	}
+
+	async publish() {
+		const { subject } = addressFor(
+			this.topic,
+			this.topology.manifest.generation,
+		);
+		return this.harness.js.publish(subject, "x".repeat(64));
+	}
+
+	async info() {
+		return this.harness.jsm.streams.info(this.stream);
+	}
+
+	async fillTo(fraction: number) {
+		for (;;) {
+			const { config, state } = await this.harness.jsm.streams.info(
+				this.stream,
+			);
+			if (state.bytes >= config.max_bytes * fraction) return;
+			await this.publish();
+		}
+	}
+
+	async publishMany(count: number) {
+		for (let sent = 0; sent < count; sent++) await this.publish();
+	}
+
+	async settle(name: string) {
+		const member = this.topology.manifest
+			.partition(this.topic)
+			.subscriptions.find((m) => m.name === name);
+		if (!member) throw new Error(`no member ${name}`);
+		const { durable } = this.topology.consumerReceipt(member);
+		const consumer = await this.harness.js.consumers.get(this.stream, durable);
+		for (;;) {
+			const { num_pending } = await consumer.info();
+			if (num_pending === 0) return;
+			const batch = await consumer.fetch({
+				max_messages: Math.min(num_pending, 500),
+				expires: 5000,
+			});
+			for await (const msg of batch) await msg.ackAck();
+		}
+	}
+
+	async [Symbol.asyncDispose]() {
+		await rm(this.dir, { recursive: true });
+	}
+}
+
+describe("NatsRetentionOperator", () => {
+	describe("pressure", () => {
+		it("names the member whose unsettled messages hold a stream past the threshold", async () => {
+			await using harness = await NatsHarness.start();
+			await using fixture = await PressureFixture.start(harness);
+			await fixture.fillTo(0.75);
+			await fixture.settle("account");
+			const { messages } = (await fixture.info()).state;
+
+			const pressure = await fixture.operator().pressure(fixture.topic);
+
+			expect(pressure).toMatchObject({
+				high: true,
+				purgeable: 0,
+				limit: { kind: "member", subscription: "audit" },
+				members: [
+					{ subscription: "account", unsettled: 0 },
+					{ subscription: "audit", unsettled: messages },
+				],
+			});
+			expect(fixture.logger.linesAt("error")).toMatchObject([
+				{
+					event: "flume.retention.stream_pressure",
+					fields: { limit: { kind: "member", subscription: "audit" } },
+				},
+			]);
+			expect(await fixture.publish()).toMatchObject({ duplicate: false });
+		});
+
+		it("reports the settled prefix as purgeable when every member has caught up", async () => {
+			await using harness = await NatsHarness.start();
+			await using fixture = await PressureFixture.start(harness);
+			await fixture.fillTo(0.75);
+			await fixture.settle("account");
+			await fixture.settle("audit");
+			const { messages } = (await fixture.info()).state;
+
+			const pressure = await fixture.operator().pressure(fixture.topic);
+
+			expect(pressure).toMatchObject({
+				high: true,
+				purgeable: messages,
+				limit: { kind: "none" },
+			});
+		});
+
+		describe("when the stream is below the threshold", () => {
+			it("reports it not high and logs nothing", async () => {
+				await using harness = await NatsHarness.start();
+				await using fixture = await PressureFixture.start(harness);
+				await fixture.fillTo(0.5);
+
+				const pressure = await fixture.operator().pressure(fixture.topic);
+
+				expect(pressure.high).toBe(false);
+				expect(fixture.logger.lines).toEqual([]);
+			});
+		});
+
+		describe("when a threshold is stated", () => {
+			it("reports a stream at exactly that level as high", async () => {
+				await using harness = await NatsHarness.start();
+				await using fixture = await PressureFixture.start(harness);
+				await fixture.fillTo(0.5);
+				const { state, config } = await fixture.info();
+				const threshold = state.bytes / config.max_bytes;
+
+				const pressure = await fixture
+					.operator(threshold)
+					.pressure(fixture.topic);
+
+				expect(pressure).toMatchObject({ level: threshold, high: true });
+			});
+		});
+
+		describe("when the host has not confirmed a caught-up member's settlements", () => {
+			it("names that member's evidence as the limit", async () => {
+				await using harness = await NatsHarness.start();
+				await using fixture = await PressureFixture.start(harness, {
+					evidence: HOST_CONFIRMS_NOTHING,
+				});
+				await fixture.fillTo(0.75);
+				await fixture.settle("account");
+				await fixture.settle("audit");
+
+				const pressure = await fixture.operator().pressure(fixture.topic);
+
+				expect(pressure).toMatchObject({
+					purgeable: 0,
+					limit: { kind: "evidence", subscription: "account" },
+				});
+			});
+		});
+
+		describe("when the settled prefix is longer than one purge call removes", () => {
+			it("names the per-call span as the limit", async () => {
+				await using harness = await NatsHarness.start();
+				await using fixture = await PressureFixture.start(harness, {
+					liveBytes: 1024 * 1024,
+				});
+				await fixture.publishMany(MAX_PURGE_SPAN + 1);
+				await fixture.settle("account");
+				await fixture.settle("audit");
+
+				const pressure = await fixture.operator().pressure(fixture.topic);
+
+				expect(pressure).toMatchObject({
+					purgeable: MAX_PURGE_SPAN,
+					limit: { kind: "span" },
+				});
+			});
+		});
+
+		describe("when the threshold is not a fraction between 0 and 1", () => {
+			it.each([0, 1, Number.NaN])("refuses %p", async (threshold) => {
+				await using harness = await NatsHarness.start();
+				await using fixture = await PressureFixture.start(harness);
+
+				expect(() => fixture.operator(threshold)).toThrow(
+					InvalidFlumeConfigurationError,
+				);
+			});
+		});
+	});
+});

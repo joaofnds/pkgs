@@ -531,6 +531,39 @@ Keep the stream's physical name bound to its original incarnation. Recreate
 lost topology under a fresh generation. Administrative changes outside this
 authority invalidate retention's concurrency guarantees.
 
+### Watch a live stream's pressure
+
+A live stream keeps every record until a purge removes it, and a full stream
+refuses publishes with JetStream error 10077. Call `pressure(liveTopic)` on the
+same operator to read how full the stream is and what a purge made now would
+remove. It removes nothing. The result carries:
+
+- `level`, the stream's stored bytes over its `max_bytes`, and `high`, which is
+  true at or above the threshold;
+- `purgeable`, the number of messages a `purge` call would remove now;
+- `limit`, what stops that purge short of the last message: `none` when it
+  would remove every message, `member` with the subscription whose
+  acknowledgement floor holds the stream, `evidence` with the subscription
+  whose settlements the host has not confirmed, or `span` when only the
+  1,024-sequence bound of one call stops it;
+- `members`, each subscription's unsettled count, the messages after its
+  acknowledgement floor.
+
+When `high` is true, the call also logs one `flume.retention.stream_pressure`
+line at error level through the `logger` option of the operator's fifth
+argument, `ConsoleProbeLogger` by default. Set `pressureThreshold` in the same
+options to a fraction above 0 and below 1 to report at another level than the
+default 0.75.
+
+Call `pressure` at least once a minute for each live topic. A live stream holds
+about half of `liveBytes`, 384 MiB at the defaults. Under the reference
+workloads, a message took 2,295 stored bytes for jobs and 1,685 for events, so
+such a stream goes from 0.75 to full in about 7.3 minutes of jobs at 100
+messages per second and 5.0 minutes of events at 200 per second. A one-minute
+poll leaves about four minutes to act. Purge when the limit is `none` or
+`span`, restore the named member's worker when it is `member`, and check the
+host's evidence for that member when it is `evidence`.
+
 ## Delivery gaps
 
 A broadcast member reports `BrokerProbe.deliveryGap` when its live stream lost

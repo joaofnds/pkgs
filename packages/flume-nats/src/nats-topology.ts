@@ -169,7 +169,7 @@ export class NatsTopology {
 			replay ? selected.length === 1 : partition.topic.equals(topic),
 			"partition.membership",
 		);
-		const { state } = await this.inspectStream(jsm, topic, replay);
+		const { state, config } = await this.inspectStream(jsm, topic, replay);
 		const stream = this.streamReceipt(topic, replay);
 		const members = selected.map((member) => ({
 			member,
@@ -193,6 +193,7 @@ export class NatsTopology {
 		return {
 			stream,
 			state,
+			maxBytes: config.max_bytes,
 			members: members.map(({ consumer }) => {
 				const descriptor = descriptors.get(consumer.durable);
 				requireMatch(descriptor !== undefined, "partition.membership");

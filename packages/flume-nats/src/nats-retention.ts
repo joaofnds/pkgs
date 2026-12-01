@@ -46,7 +46,13 @@ export interface NatsPurgeIntent {
 	readonly members: readonly NatsPurgeMember[];
 }
 
-const MAX_PURGE_SPAN = 1024;
+export interface NatsRetentionObservation {
+	readonly intent: NatsPurgeIntent;
+	readonly state: StreamState;
+	readonly maxBytes: number;
+}
+
+export const MAX_PURGE_SPAN = 1024;
 function requireProof(
 	condition: boolean,
 	requirement: string,
@@ -107,12 +113,31 @@ export class NatsRetention {
 		);
 	}
 
+	async inspectPressure(topic: Topic, membershipRevision: number) {
+		return this.observe(topic, membershipRevision, Number.MAX_SAFE_INTEGER);
+	}
+
 	private async inspect(
 		topic: Topic,
 		membershipRevision: number,
 		maximumBefore: number,
 		replay?: "replay",
 	): Promise<NatsPurgeIntent> {
+		const observed = await this.observe(
+			topic,
+			membershipRevision,
+			maximumBefore,
+			replay,
+		);
+		return observed.intent;
+	}
+
+	private async observe(
+		topic: Topic,
+		membershipRevision: number,
+		maximumBefore: number,
+		replay?: "replay",
+	): Promise<NatsRetentionObservation> {
 		const { manifest } = this.topology;
 		const partition = manifest.partition(topic);
 		requireProof(
@@ -132,6 +157,7 @@ export class NatsRetention {
 		const {
 			stream,
 			state,
+			maxBytes,
 			members: registered,
 		} = await this.topology.inspectPartition(this.jsm, topic, replay);
 		const firstSequence = retainedStart(state);
@@ -183,7 +209,7 @@ export class NatsRetention {
 		}
 		// Old or unknown evidence can pin the first retained record.
 		beforeSequence = Math.max(firstSequence, beforeSequence);
-		return {
+		const intent = {
 			...identity,
 			topic: topic.name,
 			...(replay && { replayMember: topic.key() }),
@@ -191,6 +217,7 @@ export class NatsRetention {
 			beforeSequence,
 			members,
 		};
+		return { intent, state, maxBytes };
 	}
 
 	async purge(intent: NatsPurgeIntent): Promise<{ through: number }> {
