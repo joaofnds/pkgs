@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, type TestContext, test } from "node:test";
+import { Worker } from "node:worker_threads";
 import { createServiceDatabase, EffectReceipts } from "./workload-effect";
 
 function serviceDatabase(t: TestContext) {
@@ -20,6 +22,25 @@ function lockedBy(path: string) {
 	writer.exec("BEGIN IMMEDIATE");
 
 	return writer;
+}
+
+async function heldOnAnotherThread(
+	t: TestContext,
+	path: string,
+	holdMs: number,
+) {
+	const holder = new Worker(
+		`const { DatabaseSync } = require("node:sqlite");
+		const { parentPort, workerData } = require("node:worker_threads");
+		const db = new DatabaseSync(workerData.path);
+		db.exec("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE");
+		parentPort.postMessage("held");
+		setTimeout(() => db.close(), workerData.holdMs);`,
+		{ eval: true, workerData: { path, holdMs } },
+	);
+	t.after(() => holder.terminate());
+
+	await once(holder, "message");
 }
 
 function refuseWrites(path: string, message: string) {
@@ -42,6 +63,17 @@ describe("EffectReceipts", () => {
 		await receipts.commit(1, signal);
 
 		assert.equal(await receipts.commit(1, signal), false);
+	});
+
+	describe("when another worker holds the database while it opens", () => {
+		test("opens once the other worker lets go", async (t) => {
+			const path = serviceDatabase(t);
+			await heldOnAnotherThread(t, path, 50);
+
+			using receipts = new EffectReceipts(path);
+
+			assert.equal(await receipts.commit(1, new AbortController().signal), true);
+		});
 	});
 
 	describe("when the delivery was aborted", () => {

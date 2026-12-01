@@ -2,6 +2,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 
 const SQLITE_BUSY = 5;
+const openingBusyTimeoutMs = 5000;
 
 export function createServiceDatabase(path: string) {
 	using db = new DatabaseSync(path);
@@ -15,11 +16,12 @@ export class EffectReceipts {
 	private readonly insert: StatementSync;
 
 	constructor(path: string) {
-		this.db = new DatabaseSync(path, { timeout: 0 });
+		this.db = new DatabaseSync(path, { timeout: openingBusyTimeoutMs });
 		this.db.exec("PRAGMA synchronous=FULL");
 		this.insert = this.db.prepare(
 			"INSERT INTO completed(id) VALUES (?) ON CONFLICT(id) DO NOTHING",
 		);
+		this.db.exec("PRAGMA busy_timeout=0");
 	}
 
 	async commit(id: number, signal: AbortSignal): Promise<boolean> {
