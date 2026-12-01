@@ -215,6 +215,7 @@ describe("RedisRetentionOperator", () => {
 		describe("when an attempt fails after recording its cutoff", () => {
 			it("removes below the recorded cutoff on retry", async () => {
 				await using redis = await provisioned();
+				const denied = await redis.operatorDenied("xtrim");
 				const now = await redis.redisTime();
 				await redis.park(now - RETENTION_MS - MARGIN_MS);
 				const younger = await redis.park(
@@ -224,7 +225,6 @@ describe("RedisRetentionOperator", () => {
 					retentionMs: RETENTION_MS,
 					expectedRevision: redis.revision(),
 				};
-				const denied = await redis.operatorDenied("xtrim");
 				await expect(
 					denied.expireParked(redis.parking, request),
 				).rejects.toBeInstanceOf(ErrorReply);
