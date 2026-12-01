@@ -100,7 +100,9 @@ jetstream {
 
 Every stream uses the replicated profile described under
 [Register a generation](#register-a-generation), and every client
-authenticates. In the
+authenticates as a user of one account whose JetStream `max_file` is `3GB`,
+three times `max_file_store`, as shown under [Size the store](#size-the-store).
+In the
 [reference workloads](../flume/README.md#release-qualification) each server
 keeps its file store on tmpfs, so every sync returns without reaching a disk
 and no storage speed is qualified for JetStream. The failover cells keep each
@@ -419,7 +421,7 @@ both while they coexist. Neither a larger store nor smaller budgets has run
 under the reference load.
 
 Size `max_file_store` for every topic of every generation that exists at once,
-because JetStream does not enforce the sum. In one manual rehearsal outside
+because placement does not enforce the sum. In one manual rehearsal outside
 the qualification suites, on a three-server NATS 2.15.3 cluster with an 8 MB
 store, placement refused one stream larger than the remaining store but
 admitted several smaller streams that together exceeded the store when they
@@ -430,12 +432,19 @@ stopped serving reads and writes until one stream was deleted. Deleting a
 stream destroys its records and its registered identity, so it is not a
 recovery step for a deployment.
 
-An account file limit makes JetStream refuse the excess stream at provisioning,
-which leaves the provision pending as described above. The limit counts every
-replica, so in a three-server cluster where every stream has three replicas, set
-the account's `max_file` to three times `max_file_store`. The same manual
-rehearsal showed that refusal. The qualified profile sets no account limit, so
-this guard has not run under the reference load. Every Flume user, the
+An account file limit makes JetStream refuse the excess stream at provisioning
+with error 10047, `insufficient storage resources available`, which leaves the
+provision pending as described above. The limit counts every replica, so in a
+three-server cluster where every stream has three replicas, set the account's
+`max_file` to three times `max_file_store`. The qualified profile carries that
+limit, and the reference workloads run under it. The topology qualification
+drives the limit on three 64 MB stores. The provision that crosses it is
+refused and stays pending, the streams it already created keep their leader and
+replicas, and once another stream in the account is removed to make room, the
+same provision resumes and completes. For about 3 seconds after the space was
+freed, placement still refused the stream with error 10005, `no suitable peers
+for placement, insufficient storage`, so retry the provision until it
+completes. Every Flume user, the
 administrator, workers, publishers and replay operators, must be in the same
 account as the streams, because an account sees only its own streams.
 
