@@ -107,6 +107,35 @@ describe("consume", () => {
 				{ stream, group, after: "100-1", through: "100-3", missed: 1 },
 			]);
 		});
+
+		it("reports an unknown count when the group's read count is unknown", async () => {
+			const probe = new RecordingBrokerProbe();
+			await using fixture = await BrokerHarness.start(
+				{ members: [{ name: "h" }] },
+				probe,
+			);
+			const { sub, stream, group } = competingMember(fixture);
+			await appendAndSettle(
+				fixture,
+				{ stream, group },
+				["100-1", "100-2", "100-3", "100-4", "100-5"],
+				1,
+			);
+			await fixture.maint.sendCommand([
+				"XGROUP",
+				"SETID",
+				stream,
+				group,
+				"100-1",
+			]);
+			await fixture.maint.xTrim(stream, "MINID", "100-4");
+
+			await fixture.broker.consume(sub, async (msg) => msg.ack());
+
+			expect(probe.deliveryGaps).toEqual([
+				{ stream, group, after: "100-1", through: "100-3", missed: "unknown" },
+			]);
+		});
 	});
 
 	describe("when only settled entries were removed before the subscription starts", () => {
