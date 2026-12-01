@@ -40,6 +40,18 @@ describe("EffectReceipts", () => {
 		assert.equal(await receipts.commit(1, signal), false);
 	});
 
+	describe("when the delivery was aborted", () => {
+		test("commits while no other worker holds the write lock", async (t) => {
+			using receipts = new EffectReceipts(serviceDatabase(t));
+			const delivery = new AbortController();
+			delivery.abort(new Error("worker stopped"));
+
+			const committed = await receipts.commit(1, delivery.signal);
+
+			assert.equal(committed, true);
+		});
+	});
+
 	describe("when another worker holds the write lock", () => {
 		test("commits once the other worker's transaction ends", async (t) => {
 			const path = serviceDatabase(t);

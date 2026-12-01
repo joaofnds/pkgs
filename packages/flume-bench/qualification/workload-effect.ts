@@ -17,12 +17,13 @@ export class EffectReceipts {
 
 	async commit(id: number, signal: AbortSignal): Promise<boolean> {
 		for (;;) {
-			signal.throwIfAborted();
 			try {
 				return this.insert.run(id).changes > 0;
 			} catch (error) {
 				if (!locked(error)) throw error;
 			}
+
+			signal.throwIfAborted();
 			await delay(1);
 		}
 	}
