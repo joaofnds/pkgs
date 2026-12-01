@@ -2,10 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-	InvalidFlumeConfigurationError,
-	TopologyManifest,
-} from "@joaofnds/flume";
+import { TopologyManifest } from "@joaofnds/flume";
 import { DeploymentJournal } from "@joaofnds/flume/operator";
 import { RecordingProbeLogger } from "@joaofnds/flume-test-support";
 import { addressFor } from "../src/nats-address";
@@ -264,7 +261,11 @@ describe("NatsRetentionOperator", () => {
 				await using fixture = await PressureFixture.start(harness);
 
 				expect(() => fixture.operator(threshold)).toThrow(
-					InvalidFlumeConfigurationError,
+					expect.objectContaining({
+						name: "InvalidFlumeConfigurationError",
+						field: "nats.retention.pressureThreshold",
+						requirement: "a fraction above 0 and below 1",
+					}),
 				);
 			});
 		});

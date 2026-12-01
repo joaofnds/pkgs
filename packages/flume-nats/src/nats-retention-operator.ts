@@ -41,7 +41,7 @@ export class NatsRetentionOperator {
 		this.threshold = options.pressureThreshold ?? 0.75;
 		if (!(this.threshold > 0 && this.threshold < 1))
 			throw new InvalidFlumeConfigurationError(
-				"pressureThreshold",
+				"nats.retention.pressureThreshold",
 				"a fraction above 0 and below 1",
 			);
 	}
