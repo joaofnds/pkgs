@@ -627,11 +627,12 @@ than the adapter's peer version without a warning, and the adapter then runs
 against a core it was not qualified with.
 
 The qualified brokers are Redis 8.10.3 through `redis@6.3.1` and NATS Server
-2.15.3 through the 3.4.0 `@nats-io` clients. The adapters declare these exact
-peer versions. Redis runs as a primary and one asynchronous replica, and NATS
-runs three servers with separate file stores and three-replica streams. Every
-client authenticates over plain TCP. TLS, managed broker services, Redis
-Sentinel and Redis Cluster are not qualified. The
+2.15.3 through the 3.4.0 `@nats-io` clients, and no other server or client
+version is qualified. The adapters declare these exact peer versions. Redis
+runs as a primary and one asynchronous replica, and NATS runs three servers
+with separate file stores and three-replica streams. Every client
+authenticates over plain TCP. TLS, managed broker services, Redis Sentinel and
+Redis Cluster are not qualified. The
 [Redis](../flume-redis/README.md#qualified-deployment-profile) and
 [JetStream](../flume-nats/README.md#qualified-deployment-profile) guides give
 each broker's settings and limits.
