@@ -484,7 +484,8 @@ neither received nor holds pending. It is `"unknown"` in these cases:
   more than 256 entries above its start position, or with entries deleted above
   it, has none. Neither does a group an earlier version of this package
   created. Redis restores the counter when the group reads the stream's newest
-  entry.
+  entry, or the first entry still in the stream while no entry after it was
+  removed with `XDEL`.
 - At `consume()`, the check had to read the group's unread range and found
   more than 256 entries in it.
 - The member received more than 100,000 entries between two audits, because it
@@ -514,8 +515,8 @@ The checks have these limits:
   succeed and grows with each failed or skipped one. A failed stop audit
   reports `healthCheckFailed` at `warn`.
 - While Redis has no read counter for the group, each audit in which the
-  group's last-delivered ID advanced reports `"unknown"` again, until the member
-  reads the stream's newest entry.
+  group's last-delivered ID advanced reports `"unknown"` again, until Redis
+  restores the counter.
 - Between audits, an `XDEL` of an unread entry makes the count unknown or leaves
   it exact, depending on timing, and either report is true. Flume sends no
   `XDEL`.
@@ -588,7 +589,7 @@ Code holding that credential directly can issue the underlying commands. Keep it
 
 The operator trims a live stream with `trim(topic, revision)` and a member replay stream with `trimReplay(member.parking, revision)`. Replay requires a `beforeReplay` evidence callback that covers the physical replay stream. Without it the replay frontier stays pinned. On Redis 8.2 or later it checks every declared group's original enrollment, last-delivered ID and oldest pending entry, then intersects the settled prefix with independent handling or parking evidence. An absent group, uncertain evidence or a pending gap pins the affected range. Each call selects up to 64 entries and observes at most 65 live frames. A changed membership revision invalidates the native transaction. The final command uses an explicit exclusive ID and Redis's `ACKED` guard. A retry keeps that same cutoff. Parking records stay available for redrive.
 
-Parked records stay in their member's parking stream until the owner removes them. The operator removes old ones with `expireParked(member.parking, { retentionMs, expectedRevision })`, which deletes the records whose IDs are more than `retentionMs` older than Redis `TIME`, using `XTRIM MINID` under the deployment journal. Each call removes at most `maxEntries` records, 16 by default and at most 64, and returns `{ cutoff, removed }`. Call it again until `cutoff` is `null`. A retry of a failed call keeps the cutoff its first attempt recorded. `retentionMs` is at most 365 days and must exceed every member's `parkingRetry.episodeTimeoutMs` plus the registered `reclaim.minIdleTime`, because a record's ID is taken when its parking episode first reserves it, which can be that long before the append. Redis streams have no native age, so nothing removes a record between calls. A parked record therefore lives at least `retentionMs` minus the parking episode and the lease, and at most `retentionMs` plus the time until the next call that reaches it. A removed record can no longer be accepted for redrive. A record accepted before its removal stays in the `ReplayIntentStore` until a terminal relay receipt releases its payload, and the relayed copy stays in the member's replay stream until `trimReplay` removes it.
+Parked records stay in their member's parking stream until the owner removes them. The operator removes old ones with `expireParked(member.parking, { retentionMs, expectedRevision })`, which deletes the records whose IDs are more than `retentionMs` older than Redis `TIME`, using `XTRIM MINID` under the deployment journal. Each call removes at most `maxEntries` records, 16 by default and at most 64, and returns `{ cutoff, removed }`. Call it again until `cutoff` is `null`, passing the journal's current revision each time, because a call that repeats the previous call's `expectedRevision` returns that call's result again and removes nothing. A retry of a failed call keeps the cutoff its first attempt recorded. `retentionMs` is at most 365 days and must exceed every member's `parkingRetry.episodeTimeoutMs` plus the registered `reclaim.minIdleTime`, because a record's ID is taken when its parking episode first reserves it, which can be that long before the append. Redis streams have no native age, so nothing removes a record between calls. A parked record therefore lives at least `retentionMs` minus the parking episode and the lease, and at most `retentionMs` plus the time until the next call that reaches it. Both bounds assume Flume assigns every parking ID and the Redis clock does not jump. A record appended with a future ID keeps itself and every record parked after it from expiring, because each later record takes an ID past it. A clock that jumps ahead, for example after a failover to a replica whose clock runs fast, removes records younger than `retentionMs`. A removed record can no longer be accepted for redrive. A record accepted before its removal stays in the `ReplayIntentStore` until a terminal relay receipt releases its payload, and the relayed copy stays in the member's replay stream until `trimReplay` removes it.
 
 ### A publish-only credential
 
