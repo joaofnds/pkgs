@@ -18,6 +18,7 @@ import {
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { createClient } from "redis";
 import { qualifyJetStreamPressure } from "./jetstream-pressure";
+import { qualifyJetStreamQuota } from "./jetstream-quota";
 import { eventually, LocalBrokerLab } from "./local-broker-lab";
 import {
 	effectEvidence,
@@ -341,6 +342,10 @@ async function run() {
 	console.log(
 		"JetStream pressure",
 		JSON.stringify(await qualifyJetStreamPressure(operator, root)),
+	);
+	console.log(
+		"JetStream quota",
+		JSON.stringify(await qualifyJetStreamQuota(operator, root)),
 	);
 }
 void run().catch((error) => {
