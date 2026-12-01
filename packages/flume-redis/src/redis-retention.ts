@@ -17,7 +17,6 @@ import {
 } from "./redis-registration";
 import { compareStreamIds } from "./stream-id";
 
-const MAX_SPAN = 64;
 const MAX_ID_PART = 18446744073709551615n;
 const MAX_PARKING_RETENTION_MS = 365 * 86_400_000;
 
@@ -106,7 +105,6 @@ export class RedisRetention {
 		maxEntries: number,
 		upperCutoff: string | null,
 	): Promise<RedisTrimIntent> {
-		requireSpan(maxEntries);
 		const { addresses, manifest } = this.registration;
 		const partition = manifest.partition(topic);
 		const members = topic.parking
@@ -315,7 +313,6 @@ export class RedisRetention {
 				"redis.expireParked.retentionMs",
 				`an integer above ${floor} ms, the parking episode plus the lease, and at most ${MAX_PARKING_RETENTION_MS} ms`,
 			);
-		requireSpan(maxEntries);
 
 		const sink = addresses.stream(parking);
 		await this.registration.verifySeal(this.client);
@@ -372,13 +369,4 @@ export class RedisRetention {
 			},
 		);
 	}
-}
-
-function requireSpan(maxEntries: number) {
-	if (
-		!Number.isSafeInteger(maxEntries) ||
-		maxEntries < 1 ||
-		maxEntries > MAX_SPAN
-	)
-		throw drift(`trim selection must contain 1 through ${MAX_SPAN} entries`);
 }

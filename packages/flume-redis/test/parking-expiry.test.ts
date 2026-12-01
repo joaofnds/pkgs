@@ -299,6 +299,24 @@ describe("RedisRetentionOperator", () => {
 			});
 		});
 
+		describe("when maxEntries is not an integer from 1 through 64", () => {
+			it.each([0, 65, 1.5])("refuses %p", async (maxEntries) => {
+				await using redis = await provisioned();
+
+				const expiry = redis.operator().expireParked(redis.parking, {
+					retentionMs: RETENTION_MS,
+					expectedRevision: redis.revision(),
+					maxEntries,
+				});
+
+				await expect(expiry).rejects.toMatchObject({
+					name: "InvalidFlumeConfigurationError",
+					field: "redis.expireParked.maxEntries",
+					requirement: "an integer from 1 through 64",
+				});
+			});
+		});
+
 		describe("when a recovery trial parks a record after the sink was refused for longer than the retention", () => {
 			it("keeps the record", async () => {
 				await using redis = await provisioned();
@@ -355,6 +373,42 @@ describe("RedisRetentionOperator", () => {
 					name: "TopologyMismatchError",
 					field: "redis.expireParked.parking",
 					requirement: "a declared member parking address",
+				});
+			});
+		});
+	});
+
+	describe("trim", () => {
+		describe("when maxEntries is not an integer from 1 through 64", () => {
+			it.each([0, 65, 1.5])("refuses %p", async (maxEntries) => {
+				await using redis = await provisioned();
+
+				const trim = redis
+					.operator()
+					.trim(redis.live, redis.revision(), maxEntries);
+
+				await expect(trim).rejects.toMatchObject({
+					name: "InvalidFlumeConfigurationError",
+					field: "redis.trim.maxEntries",
+					requirement: "an integer from 1 through 64",
+				});
+			});
+		});
+	});
+
+	describe("trimReplay", () => {
+		describe("when maxEntries is not an integer from 1 through 64", () => {
+			it.each([0, 65, 1.5])("refuses %p", async (maxEntries) => {
+				await using redis = await provisioned();
+
+				const trim = redis
+					.operator()
+					.trimReplay(redis.parking, redis.revision(), maxEntries);
+
+				await expect(trim).rejects.toMatchObject({
+					name: "InvalidFlumeConfigurationError",
+					field: "redis.trimReplay.maxEntries",
+					requirement: "an integer from 1 through 64",
 				});
 			});
 		});

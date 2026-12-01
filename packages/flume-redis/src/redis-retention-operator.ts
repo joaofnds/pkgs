@@ -1,4 +1,5 @@
 import {
+	InvalidFlumeConfigurationError,
 	ManifestSubscription,
 	Topic,
 	TopologyManifest,
@@ -24,6 +25,8 @@ import {
 } from "./redis-retention";
 import { RedisTopologyAdmin } from "./redis-topology-admin";
 import { compareStreamIds } from "./stream-id";
+
+const MAX_SPAN = 64;
 
 /** Returns an exclusive upper bound for a contiguous range of completed effects
  * or confirmed parking belonging to this enrollment; unknown coverage pins it. */
@@ -169,6 +172,7 @@ export class RedisRetentionOperator {
 				"redis.trim.topic",
 				"a declared live route",
 			);
+		requireSpan("redis.trim.maxEntries", maxEntries);
 		return this.trimRoute(topic, expectedRevision, maxEntries);
 	}
 
@@ -182,6 +186,7 @@ export class RedisRetentionOperator {
 				"redis.trimReplay.parking",
 				"a declared member parking address",
 			);
+		requireSpan("redis.trimReplay.maxEntries", maxEntries);
 		return this.trimRoute(parking, expectedRevision, maxEntries);
 	}
 
@@ -194,6 +199,7 @@ export class RedisRetentionOperator {
 				"redis.expireParked.parking",
 				"a declared member parking address",
 			);
+		requireSpan("redis.expireParked.maxEntries", maxEntries);
 
 		const expire = async (saved: string) => {
 			this.requireRoutes();
@@ -293,4 +299,16 @@ export class RedisRetentionOperator {
 		const { cutoff, state, removed }: RedisTrimResult = JSON.parse(result);
 		return { cutoff, state, removed };
 	}
+}
+
+function requireSpan(field: string, maxEntries: number) {
+	if (
+		!Number.isSafeInteger(maxEntries) ||
+		maxEntries < 1 ||
+		maxEntries > MAX_SPAN
+	)
+		throw new InvalidFlumeConfigurationError(
+			field,
+			`an integer from 1 through ${MAX_SPAN}`,
+		);
 }
