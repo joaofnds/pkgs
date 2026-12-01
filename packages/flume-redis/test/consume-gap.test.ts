@@ -354,6 +354,35 @@ describe("consume", () => {
 			]);
 		});
 
+		it("reports nothing when a trim removed only redriven entries the member settled", async () => {
+			const probe = new RecordingBrokerProbe();
+			await using fixture = await BrokerHarness.start(
+				{ members: [{ name: "h" }] },
+				probe,
+			);
+			const { sub, stream, group } = replayRoute(fixture);
+			await appendRedriven(fixture, stream, [
+				"100-1",
+				"100-3",
+				"100-5",
+				"100-7",
+			]);
+			await fixture.maint.xReadGroup(
+				group,
+				"earlier",
+				[{ key: stream, id: ">" }],
+				{
+					COUNT: 2,
+				},
+			);
+			await fixture.maint.xAck(stream, group, ["100-1", "100-3"]);
+			await fixture.maint.xTrim(stream, "MINID", "100-5");
+
+			await fixture.broker.consume(sub, async (msg) => msg.ack());
+
+			expect(probe.deliveryGaps).toEqual([]);
+		});
+
 		it("reports a removed pending entry as trimmed-pending before it resolves", async () => {
 			const probe = new RecordingBrokerProbe();
 			await using fixture = await BrokerHarness.start(
