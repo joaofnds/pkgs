@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import ts from "typescript";
+import { reportFailure } from "./failure-report";
 import { faults } from "./fault-suites";
 import { installPackages } from "./packed-install";
 
@@ -146,8 +147,4 @@ async function main() {
 		await rm(directory, { recursive: true, force: true });
 	}
 }
-if (require.main === module)
-	void main().catch((error) => {
-		console.error(error);
-		process.exitCode = 1;
-	});
+if (require.main === module) void main().catch(reportFailure);

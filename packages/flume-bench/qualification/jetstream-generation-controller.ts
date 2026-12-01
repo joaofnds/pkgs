@@ -10,6 +10,7 @@ import {
 	GenerationIntent,
 } from "@joaofnds/flume/operator";
 import { NatsRegistration } from "@joaofnds/flume-nats";
+import { describeFailure } from "./failure-report";
 import { LocalJetStreamGeneration } from "./jetstream-generation-domain";
 import { JetStreamGenerationJobs } from "./jetstream-generation-jobs";
 import { JetStreamGenerationWitness } from "./jetstream-generation-witness";
@@ -113,7 +114,7 @@ export async function killPartiallyAdmittedController(fixture: Fixture) {
 if (process.argv[2] === "--controller")
 	process.once("message", (fixture: Fixture) => {
 		void controller(fixture).catch((error) => {
-			console.error(error);
+			console.error(describeFailure(error));
 			process.exit(1);
 		});
 	});

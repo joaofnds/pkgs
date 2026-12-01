@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { arch, platform, release } from "node:os";
+import { reportFailure } from "./failure-report";
 import { jetStreamFailover } from "./jetstream-failover";
 import { LocalBrokerLab } from "./local-broker-lab";
 import { redisFailover } from "./redis-failover";
@@ -67,7 +68,4 @@ async function run() {
 	}
 }
 
-void run().catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+void run().catch(reportFailure);

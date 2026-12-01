@@ -7,6 +7,7 @@ import { NatsParkingTransport } from "@joaofnds/flume-nats/operator";
 import { RedisStreamsBroker } from "@joaofnds/flume-redis";
 import { type Deployment, openBroker } from "../benchmark/bench-topology";
 import { OrderService } from "../examples/order-service";
+import { reportFailure } from "./failure-report";
 
 function crash(point: string) {
 	writeSync(1, point);
@@ -75,7 +76,4 @@ async function main() {
 	});
 	console.log(JSON.stringify({ count }));
 }
-void main().catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+void main().catch(reportFailure);

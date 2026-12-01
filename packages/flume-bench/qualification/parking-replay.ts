@@ -18,6 +18,7 @@ import { natsReplayAddress } from "@joaofnds/flume-nats";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { type Deployment, openBroker } from "../benchmark/bench-topology";
 import { OrderService } from "../examples/order-service";
+import { reportFailure } from "./failure-report";
 import { eventually } from "./local-broker-lab";
 import {
 	natsFixture,
@@ -284,8 +285,4 @@ async function run() {
 		await qualify(f, join(dir, f.relay.system));
 	}
 }
-if (require.main === module)
-	void run().catch((e) => {
-		console.error(e);
-		process.exitCode = 1;
-	});
+if (require.main === module) void run().catch(reportFailure);

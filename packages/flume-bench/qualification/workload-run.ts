@@ -24,6 +24,7 @@ import {
 	provisionRedis,
 	redisBrokerOptions,
 } from "../benchmark/bench-topology";
+import { reportFailure } from "./failure-report";
 import { holdInDeadConsumer } from "./redis-dead-consumer";
 import {
 	environment,
@@ -541,7 +542,4 @@ async function main() {
 	assert.ok(kind === "jobs" || kind === "events");
 	await run(backend, kind, scenario);
 }
-void main().catch((cause) => {
-	console.error(cause);
-	process.exitCode = 1;
-});
+void main().catch(reportFailure);

@@ -17,6 +17,7 @@ import { DeploymentJournal } from "@joaofnds/flume/operator";
 import { RedisAddresses } from "@joaofnds/flume-redis";
 import { RedisTopologyOperator } from "@joaofnds/flume-redis/operator";
 import { declarationFor, openBroker } from "../benchmark/bench-topology";
+import { reportFailure } from "./failure-report";
 import { eventually } from "./local-broker-lab";
 import {
 	barrier,
@@ -557,7 +558,4 @@ async function run() {
 		}),
 	);
 }
-void run().catch((e) => {
-	console.error(e);
-	process.exitCode = 1;
-});
+void run().catch(reportFailure);

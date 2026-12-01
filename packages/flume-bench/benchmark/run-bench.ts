@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createClient } from "redis";
+import { reportFailure } from "../qualification/failure-report";
 import { eventually, LocalBrokerLab } from "../qualification/local-broker-lab";
 
 async function run(args: string[]) {
@@ -126,7 +127,4 @@ async function run(args: string[]) {
 		await compose("down", "--volumes", "--rmi", "local", "--timeout", "2");
 	}
 }
-void run(process.argv.slice(2)).catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+void run(process.argv.slice(2)).catch(reportFailure);

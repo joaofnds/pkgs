@@ -23,6 +23,7 @@ import {
 	openBroker,
 	provisionNats,
 } from "../benchmark/bench-topology";
+import { reportFailure } from "./failure-report";
 import {
 	readReplicatedDurable,
 	readSurvivingWorkload,
@@ -506,7 +507,4 @@ async function run() {
 		if (killed) await compose("start", leader);
 	}
 }
-void run().catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+void run().catch(reportFailure);

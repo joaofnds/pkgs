@@ -10,7 +10,7 @@
     "directory": "packages/flume-bench"
   },
   "scripts": {
-    "test": "bun test benchmark/*.test.ts examples/*.test.ts qualification/workload-*.test.ts qualification/packed-*.test.ts",
+    "test": "bun test benchmark/*.test.ts examples/*.test.ts qualification/*.test.ts",
     "typecheck": "bun check --no-script -p tsconfig.json",
     "qualify:packed-quickstart": "bun benchmark/run-bench.ts bun qualification/packed-quickstart.ts",
     "qualify:workloads": "bun qualification/workload.ts",

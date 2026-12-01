@@ -18,6 +18,7 @@ import {
 	retirePendingRedisPressure,
 } from "@joaofnds/flume-redis/operator";
 import { RESP_TYPES } from "redis";
+import { reportFailure } from "./failure-report";
 import { LocalBrokerLab } from "./local-broker-lab";
 import {
 	compose,
@@ -990,7 +991,4 @@ async function run() {
 }
 
 const main = process.argv[2] === "--die" ? die(process.argv[3]) : run();
-main.catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+main.catch(reportFailure);

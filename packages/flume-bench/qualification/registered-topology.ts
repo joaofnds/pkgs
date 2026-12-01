@@ -17,6 +17,7 @@ import {
 } from "@joaofnds/flume-redis/operator";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { createClient } from "redis";
+import { reportFailure } from "./failure-report";
 import { qualifyJetStreamPressure } from "./jetstream-pressure";
 import { qualifyJetStreamQuota } from "./jetstream-quota";
 import { eventually, LocalBrokerLab } from "./local-broker-lab";
@@ -348,7 +349,4 @@ async function run() {
 		JSON.stringify(await qualifyJetStreamQuota(operator, root)),
 	);
 }
-void run().catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+void run().catch(reportFailure);

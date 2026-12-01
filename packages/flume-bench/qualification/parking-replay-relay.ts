@@ -7,6 +7,7 @@ import { NatsParkingTransport } from "@joaofnds/flume-nats/operator";
 import { RedisStreamsBroker } from "@joaofnds/flume-redis";
 import { type Deployment, openBroker } from "../benchmark/bench-topology";
 import { orders } from "../examples/order-service";
+import { reportFailure } from "./failure-report";
 export async function openOperator(
 	deployment: Deployment,
 	directory: string,
@@ -53,8 +54,4 @@ async function run() {
 	);
 	process.stdout.write(String(await operator.relay(parking, id)));
 }
-if (require.main === module)
-	void run().catch((e) => {
-		console.error(e);
-		process.exitCode = 1;
-	});
+if (require.main === module) void run().catch(reportFailure);

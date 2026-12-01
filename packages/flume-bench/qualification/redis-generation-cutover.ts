@@ -11,6 +11,7 @@ import {
 } from "@joaofnds/flume/operator";
 import { RedisAddresses } from "@joaofnds/flume-redis";
 import { RedisTopologyOperator } from "@joaofnds/flume-redis/operator";
+import { reportFailure } from "./failure-report";
 import { replayRecord } from "./generation-replay-coverage";
 import { eventually, LocalBrokerLab } from "./local-broker-lab";
 import {
@@ -832,7 +833,4 @@ async function run() {
 (process.argv[2] === "--interrupt"
 	? interruptedOperator(process.argv[3], process.argv[4])
 	: run()
-).catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+).catch(reportFailure);

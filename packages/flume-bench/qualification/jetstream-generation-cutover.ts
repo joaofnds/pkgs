@@ -12,6 +12,7 @@ import {
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { jetstream, jetstreamManager } from "@nats-io/jetstream";
 import { headers } from "@nats-io/transport-node";
+import { reportFailure } from "./failure-report";
 import { replayRecord } from "./generation-replay-coverage";
 import { broadcastSuccession } from "./jetstream-generation-broadcast";
 import { killPartiallyAdmittedController } from "./jetstream-generation-controller";
@@ -643,7 +644,4 @@ async function run() {
 	await broadcastSuccession(domain, root);
 }
 
-void run().catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+void run().catch(reportFailure);

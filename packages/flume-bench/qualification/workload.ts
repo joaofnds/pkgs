@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { reportFailure } from "./failure-report";
 import { installPackages } from "./packed-install";
 
 // The measurement and its four replicas resolve one private copy of every workspace
@@ -136,7 +137,4 @@ async function main() {
 		await rm(directory, { recursive: true, force: true });
 	}
 }
-void main().catch((cause) => {
-	console.error(cause);
-	process.exitCode = 1;
-});
+void main().catch(reportFailure);

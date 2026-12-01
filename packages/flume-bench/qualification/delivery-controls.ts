@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { type DeliveredMessage } from "@joaofnds/flume";
 import { type ControlLab, setup } from "./delivery-controls-lab";
 import { redisHardLimit, shutdownRollback } from "./delivery-controls-shutdown";
+import { reportFailure } from "./failure-report";
 import { eventually } from "./local-broker-lab";
 import { bounded } from "./workload-fleet";
 
@@ -257,7 +258,4 @@ async function main() {
 		);
 	}
 }
-void main().catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+void main().catch(reportFailure);

@@ -38,6 +38,7 @@ import {
 	OrderService,
 	orders,
 } from "../examples/order-service";
+import { reportFailure } from "./failure-report";
 import { eventually } from "./local-broker-lab";
 
 type Fault =
@@ -423,7 +424,4 @@ async function qualify(system: Deployment["system"]) {
 async function main() {
 	for (const system of ["redis", "nats"] as const) await qualify(system);
 }
-void main().catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+void main().catch(reportFailure);

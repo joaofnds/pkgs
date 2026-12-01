@@ -5,6 +5,7 @@ import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
+import { reportFailure } from "./failure-report";
 import { installPackages } from "./packed-install";
 
 async function run() {
@@ -56,7 +57,4 @@ async function run() {
 		await rm(directory, { recursive: true, force: true });
 	}
 }
-void run().catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+void run().catch(reportFailure);

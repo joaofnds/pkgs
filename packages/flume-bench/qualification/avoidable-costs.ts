@@ -24,6 +24,7 @@ import { connect } from "@nats-io/transport-node";
 import { createClient } from "redis";
 import { natsAdmin, redisAdminUrl } from "../benchmark/bench-endpoints";
 import { latencySummary } from "../benchmark/bench-report";
+import { reportFailure } from "./failure-report";
 import { eventually } from "./local-broker-lab";
 import {
 	environment,
@@ -313,7 +314,4 @@ async function main() {
 	);
 }
 
-void main().catch((cause) => {
-	console.error(cause);
-	process.exitCode = 1;
-});
+void main().catch(reportFailure);
