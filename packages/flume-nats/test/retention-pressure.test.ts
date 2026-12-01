@@ -119,7 +119,7 @@ class PressureFixture {
 		for (let sent = 0; sent < count; sent++) await this.publish();
 	}
 
-	async settle(name: string) {
+	async settle(name: string, through = Number.MAX_SAFE_INTEGER) {
 		const member = this.topology.manifest
 			.partition(this.topic)
 			.subscriptions.find((m) => m.name === name);
@@ -127,10 +127,11 @@ class PressureFixture {
 		const { durable } = this.topology.consumerReceipt(member);
 		const consumer = await this.harness.js.consumers.get(this.stream, durable);
 		for (;;) {
-			const { num_pending } = await consumer.info();
-			if (num_pending === 0) return;
+			const { num_pending, ack_floor } = await consumer.info();
+			const remaining = Math.min(num_pending, through - ack_floor.stream_seq);
+			if (remaining <= 0) return;
 			const batch = await consumer.fetch({
-				max_messages: Math.min(num_pending, 500),
+				max_messages: Math.min(remaining, 500),
 				expires: 5000,
 			});
 			for await (const msg of batch) await msg.ackAck();
@@ -267,6 +268,25 @@ describe("NatsRetentionOperator", () => {
 				expect(pressure).toMatchObject({
 					purgeable: MAX_PURGE_SPAN,
 					limit: { kind: "span" },
+				});
+			});
+		});
+
+		describe("when a member's floor is exactly at the per-call span", () => {
+			it("names that member as the limit", async () => {
+				await using harness = await NatsHarness.start();
+				await using fixture = await PressureFixture.start(harness, {
+					liveBytes: 1024 * 1024,
+				});
+				await fixture.publishMany(MAX_PURGE_SPAN + 1);
+				await fixture.settle("account", MAX_PURGE_SPAN);
+				await fixture.settle("audit");
+
+				const pressure = await fixture.operator().pressure(fixture.topic);
+
+				expect(pressure).toMatchObject({
+					purgeable: MAX_PURGE_SPAN,
+					limit: { kind: "member", subscription: "account" },
 				});
 			});
 		});
