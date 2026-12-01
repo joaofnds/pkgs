@@ -75,6 +75,7 @@ async function abandonedDelivery<B extends Broker>(
 	await broker.publish(topic, encode("old"));
 	await fixture.waitFor(() => abandoned.messages.length >= 1);
 	await running.stop();
+
 	return abandoned.messages[0];
 }
 
@@ -95,6 +96,7 @@ async function heldDelivery<B extends Broker>(
 				await msg.ack();
 				return;
 			}
+
 			held = msg;
 			await release;
 		},
@@ -104,6 +106,7 @@ async function heldDelivery<B extends Broker>(
 	await broker.publish(topic, encode("current"));
 	await fixture.waitFor(() => held !== undefined);
 	if (!held) throw new Error("replacement delivery missing");
+
 	return held;
 }
 

@@ -28,6 +28,7 @@ function longFunctions(file: string): string[] {
 			const first = tree.getLineAndCharacterOfPosition(node.getStart(tree));
 			const last = tree.getLineAndCharacterOfPosition(node.getEnd());
 			const lines = last.line - first.line + 1;
+
 			if (lines > MAX_LINES)
 				found.push(`${file}:${first.line + 1} spans ${lines} lines`);
 		}
