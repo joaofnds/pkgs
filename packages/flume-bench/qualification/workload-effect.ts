@@ -20,7 +20,7 @@ export class EffectReceipts {
 			try {
 				return this.insert.run(id).changes > 0;
 			} catch (error) {
-				if (!locked(error)) throw error;
+				if (!busy(error)) throw error;
 			}
 
 			signal.throwIfAborted();
@@ -33,10 +33,11 @@ export class EffectReceipts {
 	}
 }
 
-function locked(error: unknown) {
+function busy(error: unknown) {
 	return (
 		error instanceof Error &&
 		"errcode" in error &&
-		error.errcode === SQLITE_BUSY
+		typeof error.errcode === "number" &&
+		(error.errcode & 0xff) === SQLITE_BUSY
 	);
 }
