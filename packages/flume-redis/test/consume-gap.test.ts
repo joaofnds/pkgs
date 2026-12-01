@@ -48,6 +48,26 @@ async function appendRedriven(
 		});
 }
 
+async function credentialDenied(admin: BrokerHarness, command: string) {
+	const username = uniqueTopic();
+	await admin.maint.sendCommand([
+		"ACL",
+		"SETUSER",
+		username,
+		"on",
+		">pw",
+		"~*",
+		"+@all",
+		`-${command}`,
+	]);
+	return {
+		redis: { url: REDIS_URL, username, password: "pw" },
+		async [Symbol.asyncDispose]() {
+			await admin.maint.sendCommand(["ACL", "DELUSER", username]);
+		},
+	};
+}
+
 async function appendAndSettle(
 	fixture: BrokerHarness,
 	{ stream, group }: { stream: string; group: string },
@@ -293,40 +313,25 @@ describe("consume", () => {
 				]),
 			).toEqual([["100-4", "earlier", 1]]);
 		});
+	});
 
-		describe("when the credential may not claim pending entries", () => {
-			it("refuses the subscription before it resolves", async () => {
-				await using admin = await BrokerHarness.start();
-				const user = uniqueTopic();
-				await admin.maint.sendCommand([
-					"ACL",
-					"SETUSER",
-					user,
-					"on",
-					">pw",
-					"~*",
-					"+@all",
-					"-xautoclaim",
-				]);
-				try {
-					await using fixture = await BrokerHarness.start({
-						members: [{ name: "h" }],
-						redis: { url: REDIS_URL, username: user, password: "pw" },
-					});
+	describe("when the credential may not claim pending entries", () => {
+		it("refuses the subscription before it resolves", async () => {
+			await using admin = await BrokerHarness.start();
+			await using user = await credentialDenied(admin, "xautoclaim");
+			await using fixture = await BrokerHarness.start({
+				members: [{ name: "h" }],
+				redis: user.redis,
+			});
 
-					const [binding] = await Promise.allSettled([
-						fixture.broker.consume(subscription(fixture), async (msg) =>
-							msg.ack(),
-						),
-					]);
+			const binding = fixture.broker.consume(
+				subscription(fixture),
+				async (msg) => msg.ack(),
+			);
 
-					expect(binding).toMatchObject({
-						status: "rejected",
-						reason: { name: ConsumerBindingError.name, reason: "refused" },
-					});
-				} finally {
-					await admin.maint.sendCommand(["ACL", "DELUSER", user]);
-				}
+			await expect(binding).rejects.toMatchObject({
+				name: ConsumerBindingError.name,
+				reason: "refused",
 			});
 		});
 	});
