@@ -229,12 +229,13 @@ async function markWindows(
 	stream: string,
 	durables: string[],
 	start: number,
+	signal: AbortSignal,
 ) {
 	const marks = [];
 
 	for (let k = 0; k <= windows.length; k++) {
 		const wait = start + warmupMs + k * sampleMs - performance.now();
-		if (wait > 0) await delay(wait);
+		if (wait > 0) await delay(wait, undefined, { signal });
 
 		const mark = await floors(manager, stream, durables);
 		console.error(
@@ -356,6 +357,7 @@ async function measure(kind: Kind) {
 			connect({ ...natsAdmin, timeout: 2000 }),
 		),
 	);
+	const marking = new AbortController();
 
 	try {
 		const manager = await eventually(() =>
@@ -367,7 +369,7 @@ async function measure(kind: Kind) {
 
 		const [offered, marks, ...missed] = await Promise.all([
 			offer(admin, subject, new Inputs(kind, seed), schedule, start),
-			markWindows(manager, stream, durables, start),
+			markWindows(manager, stream, durables, start, marking.signal),
 			...workers.map(async (nc, i) =>
 				serve(
 					await jetstream(nc).consumers.get(
@@ -397,6 +399,7 @@ async function measure(kind: Kind) {
 			final,
 		};
 	} finally {
+		marking.abort();
 		await Promise.all([admin, ...workers].map((nc) => nc.close()));
 	}
 }
