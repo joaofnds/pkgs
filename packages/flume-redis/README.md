@@ -444,39 +444,71 @@ The operator gives each incarnation `ACL WHOAMI` and a dedicated ACL selector gr
 
 ## Delivery gaps
 
-A broadcast member reports `BrokerProbe.deliveryGap` when entries left its live
-stream before it read them, for example through a publisher's `XADD` with
-`MAXLEN` or `MINID` (see [Redis addresses and permissions](#redis-addresses-and-permissions)).
-The member audits its group's read counter with `XINFO GROUPS` at each
-`healthCheckInterval` and once more when it stops gracefully, counting from the
-group's position when `consume()` attached it. When the counter advanced past
-entries the member did not receive, it lists the group's pending entries with
-`XPENDING`, because a lost read reply leaves entries pending rather than
-missing. The worker ACL already grants both commands. Each audit reads one
-`XINFO GROUPS` reply, which lists every group on the stream, and pages through
-`XPENDING` only when the counter ran ahead of what the member received.
+Every subscription checks its live stream and its member replay stream when
+`consume()` attaches it. Before `consume()` resolves, it reports
+`BrokerProbe.deliveryGap` for each stream that lost entries its group had not
+read, for example through a publisher's `XADD` with `MAXLEN` or `MINID` (see
+[Redis addresses and permissions](#redis-addresses-and-permissions)), an
+operator's `XTRIM` or an `XDEL`. One `MULTI` of `XINFO STREAM` and
+`XINFO GROUPS` on the subscription's reader reads the stream's counters and the
+group's position together, because a peer reading between two separate replies
+would make the check count entries the peer received. When the counters cannot
+settle the count, the check reads the unread range once with `XRANGE`.
 
-The report names the `stream` and `group` and the window `(after, through]`
-between the last-delivered IDs of two audits. `missed` is the number of entries
-in that window the group read past that the member neither received nor holds
-pending. It is `"unknown"` in these cases:
+The same check reports each pending entry Redis no longer holds as
+`BrokerProbe.deliveryIssue` with reason `trimmed-pending`. It sends
+`XAUTOCLAIM` with `JUSTID` and an idle time no entry can reach, for at most ten
+pages of 100, so Redis drops those entries from the group's pending list and
+claims nothing. The read loop's reclaim scan reports any past those pages.
+
+A broadcast member also audits its group's read counter with `XINFO GROUPS` at
+each `healthCheckInterval` and once more when it stops gracefully, counting
+from where the check at `consume()` left the group. When the counter advanced
+past entries the member did not receive, it lists the group's pending entries
+with `XPENDING`, because a lost read reply leaves entries pending rather than
+missing. Each audit reads one `XINFO GROUPS` reply, which lists every group on
+the stream, and pages through `XPENDING` only when the counter ran ahead of
+what the member received. The worker ACL grants every command these checks
+send.
+
+The report names the `stream` and `group` and the window `(after, through]`.
+At `consume()` the window starts at the group's last-delivered ID and ends at
+the last removed position. For an audit it lies between the last-delivered IDs
+of two audits. `missed` is the number of entries in that window the group never
+delivered, or for an audit the number the group read past that the member
+neither received nor holds pending. It is `"unknown"` in these cases:
 
 - Redis has no read counter for the group. `XGROUP SETID` without `ENTRIESREAD`
-  clears it. Enrollment seeds it only where the stream's history proves the
-  count, so a group enrolled with more than 256 entries above its start
-  position, or with entries deleted above it, has none. Neither does a group
-  an earlier version of this package created.
+  clears it, and a member replay group starts without one. Enrollment seeds it
+  only where the stream's history proves the count, so a group enrolled with
+  more than 256 entries above its start position, or with entries deleted above
+  it, has none. Neither does a group an earlier version of this package
+  created. Redis restores the counter when the group reads the stream's newest
+  entry.
+- At `consume()`, the check had to read the group's unread range and found
+  more than 256 entries in it.
 - The member received more than 100,000 entries between two audits, because it
   stops tracking them past that limit. At the default 10-second interval that
   is about 10,000 entries per second, so lower `healthCheckInterval` for a
   faster broadcast member.
-- The counts disagree, because the member received or holds pending more
-  entries than the counter read.
+- The counts disagree, for example because the member received or holds
+  pending more entries than the counter read.
 
 `LoggingBrokerProbe` logs the report as `flume.broker.delivery_gap` at `error`.
 
-The audit has these limits:
+The checks have these limits:
 
+- Competing groups and replay routes are checked only when `consume()` attaches
+  them. A removal is reported only when no process of the group read past it
+  before that, so a gap a running competing group crosses is never reported.
+- Several processes attaching at once each report the same window.
+- While Redis has no read counter for the group, a removal of every entry the
+  group read is reported as `"unknown"` at `consume()`, even when it removed
+  nothing unread, unless it emptied the stream or the first remaining entry
+  directly follows the group's last-delivered ID. Generated IDs do so only
+  when both entries were added in the same millisecond.
+- A beginning member enrolled after an external `XDEL` above its frontier
+  reports one `"unknown"` window when it first attaches.
 - A process that crashes reports nothing for the window since its last
   completed audit. That window is one `healthCheckInterval` while audits
   succeed and grows with each failed or skipped one. A failed stop audit
@@ -484,14 +516,14 @@ The audit has these limits:
 - While Redis has no read counter for the group, each audit in which the
   group's last-delivered ID advanced reports `"unknown"` again, until the member
   reads the stream's newest entry.
-- An `XDEL` of an unread entry makes the count unknown or leaves it exact,
-  depending on timing, and either report is true. Flume sends no `XDEL`.
+- Between audits, an `XDEL` of an unread entry makes the count unknown or leaves
+  it exact, depending on timing, and either report is true. Flume sends no
+  `XDEL`.
 - `XCLAIM` with `LASTID`, which the worker ACL grants, can move the group past
-  unread entries without a report.
-- The count assumes the member is its group's only reader. A second reader's
-  deliveries are reported as missed or hide a gap, which is one reason a new
-  incarnation fences the previous principal before it attaches.
-- Competing groups and replay routes are not audited.
+  unread entries without a report, at `consume()` or in an audit.
+- An audit's count assumes the member is its group's only reader. A second
+  reader's deliveries are reported as missed or hide a gap, which is one reason
+  a new incarnation fences the previous principal before it attaches.
 
 ## Redis addresses and permissions
 

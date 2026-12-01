@@ -69,11 +69,12 @@ choice.
   (`.boris/CONTEXT.md`): the delivery loop ended and nothing restarts it; the loop
   runs but messages aren't arriving and retries aren't clearing it; the loop runs
   and messages arrive at a cost. flume-redis emits stopped and stalled only.
-- **delivery gap** means events that left a broadcast member's stream before the
-  member received them, while it held none of them pending. A report gives a
-  window of stream positions and how many events in it were lost, or `unknown`
-  when the count cannot be trusted. Each adapter's README, under Delivery gaps,
-  says how it bounds the window and which losses it cannot see.
+- **delivery gap** means events that left a subscription's stream before the
+  subscription received them, while it held none of them pending. A report
+  gives a window of stream positions and how many events in it were lost, or
+  `unknown` when the count cannot be trusted. Each adapter's README, under
+  Delivery gaps, says which subscriptions it checks and when, how it bounds the
+  window, and which losses it cannot see.
 
 ## Testing
 
