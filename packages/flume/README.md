@@ -679,15 +679,15 @@ accepted.
 
 Qualification shows that a release keeps up with the reference rates using
 the default settings, with Redis at a fixed 1 ms fsync cost and each JetStream
-store in memory. The broker guides say what that means for your storage. It
-does not find the rate at which a release falls
-behind, so higher rates and tuned settings beyond the tuning examples are not
-qualified. Every broker in the qualification shares one Docker host, so the
-suites cover process, network and retained-volume faults on that host. A
-failure of the physical host, its power or its storage controller takes every
-replica down together and lies outside what qualification shows. Broker backup
-and restore have not been rehearsed, so restoring Redis or JetStream data from
-a backup is not qualified.
+file store on tmpfs. It does not find the rate at which a release falls behind,
+so higher rates and tuned settings beyond the tuning examples are not
+qualified. The broker guides say what the qualified storage means for yours.
+Every broker in the qualification shares one Docker host, so the suites cover
+process, network and retained-volume faults on that host. A failure of the
+physical host, its power or its storage controller takes every replica down
+together and lies outside what qualification shows. Broker backup and restore
+have not been rehearsed, so restoring Redis or JetStream data from a backup is
+not qualified.
 
 ## Testing
 

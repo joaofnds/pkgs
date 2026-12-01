@@ -102,14 +102,18 @@ Every stream uses the replicated profile described under
 [Register a generation](#register-a-generation), and every client
 authenticates. In the
 [reference workloads](../flume/README.md#release-qualification) each server
-keeps its store on tmpfs, so every sync returns without reaching a disk and no
-storage speed is qualified for JetStream. The failover cells keep each store on
-a Docker volume on the host's disk. Slow storage delays each publish's
-confirmation, and the default publish window holds 64 unconfirmed operations.
-At the reference rate of 200 events per second, a stream that takes longer
-than about 320 ms to confirm fills that window, and `emit` then fails as
-`refused` until confirmations return. Measure your own storage at your own
-rate before you rely on the reference rate.
+keeps its file store on tmpfs, so every sync returns without reaching a disk
+and no storage speed is qualified for JetStream. The failover cells keep each
+store on a Docker volume on the host's disk. With each store on such a volume,
+the reference workloads fell short of the steady-delivery gate on the
+qualification host: emits were refused, and fewer deliveries settled than were
+offered. Slow storage delays each publish's confirmation, and the default
+publish window holds 64 unconfirmed operations. At the reference rate of 200
+events per second, a stream that takes longer than about 320 ms to confirm
+fills that window, and `emit` then fails as `refused` until confirmations
+return. Before you rely on the reference rate, measure publish confirmation
+time and how fast each durable's acknowledgement floor advances on your own
+storage at your own rate.
 
 At the default budgets each live topic reserves 1 GiB on every server, so this
 store holds one topic of one generation, which is the shape the workload cells
