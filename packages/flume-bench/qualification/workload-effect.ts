@@ -8,7 +8,7 @@ export class EffectReceipts {
 	private readonly insert: StatementSync;
 
 	constructor(path: string) {
-		this.db = new DatabaseSync(path, { timeout: 50 });
+		this.db = new DatabaseSync(path, { timeout: 0 });
 		this.db.exec("PRAGMA synchronous=FULL");
 		this.insert = this.db.prepare(
 			"INSERT INTO completed(id) VALUES (?) ON CONFLICT(id) DO NOTHING",
