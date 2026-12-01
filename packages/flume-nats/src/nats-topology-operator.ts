@@ -51,6 +51,8 @@ export class NatsTopologyOperator {
 			profile.liveBytes,
 			profile.parkingBytes,
 			profile.ackWaitMs,
+			// Appending an unset retention would change the contract of every topology
+			// registered before parkingRetentionMs existed, and register() would refuse it.
 			...(profile.parkingRetentionMs === undefined
 				? []
 				: [profile.parkingRetentionMs]),
