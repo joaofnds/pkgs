@@ -129,11 +129,11 @@ describe.concurrent("read deadline", () => {
 			);
 			const topic = "orders";
 			const deliveries = new Deliveries();
-			proxy.stallOn("XAUTOCLAIM");
 			await harness.broker.consume(
 				subscription(topic, "deadline-claim"),
 				deliveries.deliver,
 			);
+			proxy.stallOn("XAUTOCLAIM");
 
 			await probe.waitForStall("xAutoClaim");
 

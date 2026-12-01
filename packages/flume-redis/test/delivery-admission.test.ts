@@ -458,8 +458,9 @@ it("reports the IDs Redis drops during a reclaim scan after an external trim", a
 		group = h.group("orders", "h");
 	const id = await h.maint.xAdd(stream, "*", { payload: "lost" });
 	await h.maint.xReadGroup(group, "old", [{ key: stream, id: ">" }]);
-	await h.maint.xDel(stream, id);
 	await h.broker.consume(sub, async (msg) => msg.ack());
+
+	await h.maint.xDel(stream, id);
 
 	await waitFor(() => probe.deliveryIssues.length === 1);
 	expect(probe.deliveryIssues).toEqual([

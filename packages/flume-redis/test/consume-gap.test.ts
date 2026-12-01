@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { RetryPolicy, Subscription } from "@joaofnds/flume";
+import {
+	ConsumerBindingError,
+	RetryPolicy,
+	Subscription,
+} from "@joaofnds/flume";
+import { uniqueTopic } from "@joaofnds/flume-tck";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
-import { BrokerHarness } from "./support/harness";
+import { BrokerHarness, REDIS_URL } from "./support/harness";
 
 function subscription(fixture: BrokerHarness) {
 	const member = fixture.manifest.topics[0].subscriptions[0];
@@ -209,6 +214,123 @@ describe("consume", () => {
 		});
 	});
 
+	describe("when delivered entries still pending were removed before the subscription starts", () => {
+		async function pendingThenRemoved(fixture: BrokerHarness) {
+			const { sub, stream, group } = competingMember(fixture);
+			await appendAndSettle(
+				fixture,
+				{ stream, group },
+				["100-1", "100-2", "100-3", "100-4"],
+				1,
+			);
+			await fixture.maint.xReadGroup(group, "earlier", [
+				{ key: stream, id: ">" },
+			]);
+			await fixture.maint.xTrim(stream, "MINID", "100-3");
+			await fixture.maint.xDel(stream, "100-3");
+			return { sub, stream, group };
+		}
+
+		it("reports each one as trimmed-pending before it resolves", async () => {
+			const probe = new RecordingBrokerProbe();
+			await using fixture = await BrokerHarness.start(
+				{ members: [{ name: "h" }] },
+				probe,
+			);
+			const { sub, stream, group } = await pendingThenRemoved(fixture);
+
+			await fixture.broker.consume(sub, async (msg) => msg.ack());
+
+			expect(probe.deliveryIssues).toEqual([
+				{ stream, group, id: "100-2", reason: "trimmed-pending" },
+				{ stream, group, id: "100-3", reason: "trimmed-pending" },
+			]);
+		});
+
+		it("reports removed pending entries past the first claim page", async () => {
+			const probe = new RecordingBrokerProbe();
+			await using fixture = await BrokerHarness.start(
+				{ members: [{ name: "h" }] },
+				probe,
+			);
+			const { sub, stream, group } = competingMember(fixture);
+			const ids = Array.from({ length: 151 }, (_, i) => `100-${i + 1}`);
+			await Promise.all(
+				ids.map((id) => fixture.maint.xAdd(stream, id, { payload: id })),
+			);
+			await fixture.maint.xReadGroup(group, "earlier", [
+				{ key: stream, id: ">" },
+			]);
+			await fixture.maint.xTrim(stream, "MINID", "100-151");
+
+			await fixture.broker.consume(sub, async (msg) => msg.ack());
+
+			expect(probe.deliveryIssues.map((issue) => issue.id)).toEqual(
+				ids.slice(0, 150),
+			);
+		});
+
+		it("keeps only the pending entries that still exist, with their owner and delivery count", async () => {
+			await using fixture = await BrokerHarness.start({
+				members: [{ name: "h" }],
+			});
+			const { sub, stream, group } = await pendingThenRemoved(fixture);
+
+			await fixture.broker.consume(sub, async (msg) => msg.ack());
+
+			const pending = await fixture.maint.xPendingRange(
+				stream,
+				group,
+				"-",
+				"+",
+				10,
+			);
+			expect(
+				pending.map((entry) => [
+					String(entry.id),
+					String(entry.consumer),
+					entry.deliveriesCounter,
+				]),
+			).toEqual([["100-4", "earlier", 1]]);
+		});
+
+		describe("when the credential may not claim pending entries", () => {
+			it("refuses the subscription before it resolves", async () => {
+				await using admin = await BrokerHarness.start();
+				const user = uniqueTopic();
+				await admin.maint.sendCommand([
+					"ACL",
+					"SETUSER",
+					user,
+					"on",
+					">pw",
+					"~*",
+					"+@all",
+					"-xautoclaim",
+				]);
+				try {
+					await using fixture = await BrokerHarness.start({
+						members: [{ name: "h" }],
+						redis: { url: REDIS_URL, username: user, password: "pw" },
+					});
+
+					const [binding] = await Promise.allSettled([
+						fixture.broker.consume(subscription(fixture), async (msg) =>
+							msg.ack(),
+						),
+					]);
+
+					expect(binding).toMatchObject({
+						status: "rejected",
+						reason: { name: ConsumerBindingError.name, reason: "refused" },
+					});
+				} finally {
+					await admin.maint.sendCommand(["ACL", "DELUSER", user]);
+				}
+			});
+		});
+	});
+
 	describe("on the member's replay stream", () => {
 		it("reports the unread entries a trim removed before it resolves", async () => {
 			const probe = new RecordingBrokerProbe();
@@ -229,6 +351,26 @@ describe("consume", () => {
 
 			expect(probe.deliveryGaps).toEqual([
 				{ stream, group, after: "0-0", through: "100-2", missed: "unknown" },
+			]);
+		});
+
+		it("reports a removed pending entry as trimmed-pending before it resolves", async () => {
+			const probe = new RecordingBrokerProbe();
+			await using fixture = await BrokerHarness.start(
+				{ members: [{ name: "h" }] },
+				probe,
+			);
+			const { sub, stream, group } = replayRoute(fixture);
+			await appendRedriven(fixture, stream, ["100-1", "100-2", "100-3"]);
+			await fixture.maint.xReadGroup(group, "earlier", [
+				{ key: stream, id: ">" },
+			]);
+			await fixture.maint.xDel(stream, "100-2");
+
+			await fixture.broker.consume(sub, async (msg) => msg.ack());
+
+			expect(probe.deliveryIssues).toEqual([
+				{ stream, group, id: "100-2", reason: "trimmed-pending" },
 			]);
 		});
 

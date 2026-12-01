@@ -61,7 +61,8 @@ async function observeTurns(harness: BrokerHarness, stream: string) {
 		await monitor.monitor((reply) => {
 			const line = String(reply);
 			const turn = /^(\d+\.\d+) \[.*?\] "(XREADGROUP|XAUTOCLAIM)"/i.exec(line);
-			if (turn && line.includes(`"${stream}"`))
+			const loopTurn = turn && !line.includes('"JUSTID"');
+			if (loopTurn && line.includes(`"${stream}"`))
 				turns.push({
 					command: turn[2].toUpperCase(),
 					at: Number(turn[1]) * 1000,

@@ -48,6 +48,43 @@ export async function reportUnreadRemoved(
 	return window.resume;
 }
 
+const CLAIM_PAGE = 100;
+const CLAIM_PAGES = 10;
+const UNREACHABLE_IDLE_MS = "9223372036854775807";
+
+export async function reportPendingRemoved(
+	client: RedisTopologyClient,
+	probe: BrokerProbe<unknown>,
+	consumer: string,
+	{ stream, group }: StartCheckRoute,
+): Promise<void> {
+	let cursor = "0-0";
+	for (let page = 0; page < CLAIM_PAGES; page++) {
+		const reply = await client.sendCommand([
+			"XAUTOCLAIM",
+			stream,
+			group,
+			consumer,
+			UNREACHABLE_IDLE_MS,
+			cursor,
+			"COUNT",
+			String(CLAIM_PAGE),
+			"JUSTID",
+		]);
+		if (!Array.isArray(reply) || !Array.isArray(reply[2]))
+			throw drift("pending scan");
+		for (const id of reply[2])
+			probe.deliveryIssue?.({
+				stream,
+				group,
+				id: streamId(String(id)),
+				reason: "trimmed-pending",
+			});
+		cursor = streamId(String(reply[0]));
+		if (cursor === "0-0") return;
+	}
+}
+
 async function settle(
 	client: RedisTopologyClient,
 	stream: string,

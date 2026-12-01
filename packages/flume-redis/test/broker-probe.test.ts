@@ -148,7 +148,6 @@ describe("BrokerProbe wiring", () => {
 			">pw",
 			"~*",
 			"+@all",
-			"-xautoclaim",
 		]);
 		try {
 			await using broker = await BrokerHarness.start(
@@ -163,6 +162,8 @@ describe("BrokerProbe wiring", () => {
 				subscription("orders", "h"),
 				deliveries.deliver,
 			);
+			await admin.maint.sendCommand(["ACL", "SETUSER", user, "-xautoclaim"]);
+
 			expect(await handle.lifetime.terminal).toMatchObject({
 				status: "terminal",
 				reason: "refused",
