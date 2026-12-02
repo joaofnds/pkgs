@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -18,14 +18,22 @@ import { RedisBroadcastAuthority } from "../src/redis-broadcast-authority";
 import { REDIS_URL } from "./support/harness";
 import { runtimeUser } from "./support/runtime-user";
 
-const childDirectory = mkdtempSync(join(tmpdir(), "flume-broadcast-claim-"));
-afterAll(() => rmSync(childDirectory, { recursive: true, force: true }));
-const executable = Bun.build({
-	entrypoints: [join(__dirname, "support/broadcast-claim-child.ts")],
-	outdir: childDirectory,
-	target: "node",
-	format: "cjs",
-}).then((result) => result.outputs[0].path);
+// Bun runs no afterAll in a file whose tests a filter skips, so the
+// directory is made in beforeAll, which that run skips too.
+let childDirectory: string | undefined;
+let executable: Promise<string>;
+beforeAll(() => {
+	childDirectory = mkdtempSync(join(tmpdir(), "flume-broadcast-claim-"));
+	executable = Bun.build({
+		entrypoints: [join(__dirname, "support/broadcast-claim-child.ts")],
+		outdir: childDirectory,
+		target: "node",
+		format: "cjs",
+	}).then((result) => result.outputs[0].path);
+});
+afterAll(() => {
+	if (childDirectory) rmSync(childDirectory, { recursive: true, force: true });
+});
 function worker(entry: string, configuration: unknown) {
 	const child = spawn("node", [entry], {
 		stdio: ["pipe", "pipe", "pipe"],
