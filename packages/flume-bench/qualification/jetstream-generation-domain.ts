@@ -30,17 +30,16 @@ type NodeName = (typeof nodes)[number];
 const profile = { liveBytes: 1024 ** 2, parkingBytes: 1024 ** 2 };
 const serverConfig = "/etc/nats/generation.conf";
 const monitoring = "127.0.0.1:8222";
-const restartSeconds = 45;
-const everyStreamAndConsumerCurrent = {
-	test: [
-		"CMD",
-		"wget",
-		"-q",
-		"-O",
-		"/dev/null",
-		`http://${monitoring}/healthz`,
-	],
-	start_period: `${restartSeconds}s`,
+const everyStreamAndConsumerCurrent = [
+	"CMD",
+	"wget",
+	"-q",
+	"-O",
+	"/dev/null",
+	`http://${monitoring}/healthz`,
+];
+const restartDeadline = {
+	start_period: "45s",
 	start_interval: "250ms",
 	retries: 1,
 };
@@ -261,7 +260,10 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 						node,
 						{
 							command: ["-c", serverConfig],
-							healthcheck: everyStreamAndConsumerCurrent,
+							healthcheck: {
+								test: everyStreamAndConsumerCurrent,
+								...restartDeadline,
+							},
 						},
 					]),
 				),
