@@ -11,7 +11,14 @@ import {
 	NatsStreamsBroker,
 	NatsTopology,
 	NatsTopologyOptions,
+	NoopBrokerProbe,
 } from "../../src";
+
+class ReconnectionReporter extends NoopBrokerProbe {
+	reconnected(): void {
+		process.send?.("reconnected");
+	}
+}
 
 interface Input {
 	servers: string;
@@ -28,18 +35,21 @@ process.once("message", async (data: Input) => {
 		topics: data.topics,
 	});
 	const member = manifest.topics[0].subscriptions[0];
-	const broker = new NatsStreamsBroker({
-		topology: new NatsTopology(manifest, data.registration, data.profile),
-		nats: {
-			servers: data.servers,
-			user: data.grant.principal,
-			pass: "test",
-			inboxPrefix: "_INBOX.tck",
-			reconnectTimeWait: 250,
-			reconnectJitter: 1,
+	const broker = new NatsStreamsBroker(
+		{
+			topology: new NatsTopology(manifest, data.registration, data.profile),
+			nats: {
+				servers: data.servers,
+				user: data.grant.principal,
+				pass: "test",
+				inboxPrefix: "_INBOX.tck",
+				reconnectTimeWait: 250,
+				reconnectJitter: 1,
+			},
+			broadcastGrants: [data.grant],
 		},
-		broadcastGrants: [data.grant],
-	});
+		new ReconnectionReporter(),
+	);
 	try {
 		await broker.connect();
 		await broker.consume(

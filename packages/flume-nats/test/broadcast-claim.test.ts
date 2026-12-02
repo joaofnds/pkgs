@@ -147,6 +147,7 @@ it("admits one of two processes with an identical grant, retains the winner acro
 			),
 		);
 		proxy.sever();
+		await waitFor(() => winner.messages.includes("reconnected"));
 		await owner.js.publish(subject, "two");
 		await waitFor(() =>
 			winner.messages.some(
