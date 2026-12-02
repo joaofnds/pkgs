@@ -149,6 +149,7 @@ async function runTarget(
 	);
 	const finished = once(child, "close");
 	const rows: Observation[] = [];
+	const unparsed: number[] = [];
 	for await (const line of createInterface({ input: child.stdout })) {
 		console.log(line);
 		const plain = stripVTControlCharacters(line);
@@ -157,12 +158,19 @@ async function runTarget(
 		try {
 			rows.push(JSON.parse(plain.slice(start)));
 		} catch {
-			/* Nx also prints ordinary terminal output. */
+			unparsed.push(plain.length);
 		}
 	}
 	const [code, signal] = await finished;
 	assert.equal(code, 0, `${gate} failed ${signal ?? ""}`);
-	validateObservations(gate, archives, rows);
+	try {
+		validateObservations(gate, archives, rows);
+	} catch (failure) {
+		console.error(
+			`${gate} output lines holding { that are not JSON, by length: [${unparsed.join(", ")}]`,
+		);
+		throw failure;
+	}
 }
 
 async function qualificationNodes() {
