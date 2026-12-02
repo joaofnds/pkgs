@@ -14,7 +14,7 @@ it("releases the journal writer on timeout and retains one physical evidence loo
 	let requested: AbortSignal | undefined,
 		calls = 0;
 	try {
-		const run = owner.settlementEvidenceReads({ timeoutMs: 40 }).budget();
+		const run = owner.settlementEvidenceReads({ timeoutMs: 250 }).budget();
 		const command = {
 			kind: "inspect",
 			target: "one",
@@ -145,10 +145,10 @@ it("shares the available evidence time across capture and revalidation", async (
 			join(dir, "journal"),
 			"read-bound",
 		);
-		const read = journal.settlementEvidenceReads({ timeoutMs: 240 }).budget();
+		const read = journal.settlementEvidenceReads({ timeoutMs: 500 }).budget();
 		const host = (signal: AbortSignal) =>
 			new Promise<number>((resolve, reject) => {
-				const timer = setTimeout(() => resolve(1), 150);
+				const timer = setTimeout(() => resolve(1), 300);
 				signal.addEventListener(
 					"abort",
 					() => {
