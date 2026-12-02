@@ -14,7 +14,7 @@
     },
     "packages/bee": {
       "name": "@joaofnds/bee",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "dependencies": {
         "@nestjs/common": "^12.5.0",
         "@nestjs/event-emitter": "^12.0.3",
@@ -32,7 +32,7 @@
     },
     "packages/flume": {
       "name": "@joaofnds/flume",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "devDependencies": {
         "@types/node": "^26.6.6",
         "typescript": "^7.0.2",
@@ -59,7 +59,7 @@
     },
     "packages/flume-nats": {
       "name": "@joaofnds/flume-nats",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "dependencies": {
         "@nats-io/nats-core": "3.4.0",
       },
@@ -80,7 +80,7 @@
     },
     "packages/flume-redis": {
       "name": "@joaofnds/flume-redis",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "dependencies": {
         "@joaofnds/throughput": "workspace:*",
       },
@@ -121,14 +121,14 @@
     },
     "packages/state-markov": {
       "name": "@joaofnds/state-markov",
-      "version": "1.5.10",
+      "version": "1.5.11",
       "devDependencies": {
         "typescript": "^7.0.2",
       },
     },
     "packages/streams-connector": {
       "name": "@joaofnds/streams-connector",
-      "version": "0.6.10",
+      "version": "0.6.11",
       "dependencies": {
         "@joaofnds/throughput": "workspace:^",
         "@nestjs/common": "^12.5.0",
@@ -144,7 +144,7 @@
     },
     "packages/throughput": {
       "name": "@joaofnds/throughput",
-      "version": "0.6.10",
+      "version": "0.6.11",
       "devDependencies": {
         "@types/node": "^26.6.6",
         "typescript": "^7.0.2",
