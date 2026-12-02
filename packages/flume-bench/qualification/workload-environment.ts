@@ -256,11 +256,17 @@ export class ResourceSampler {
 	readonly #worker: Worker;
 	readonly #target: Omit<ResourceRequest, "pids">;
 	#measuring = false;
+	#failure: unknown;
 	constructor(entry: string, target: Omit<ResourceRequest, "pids">) {
 		this.#worker = new Worker(entry);
+		// A worker that fails while idle would otherwise crash the run before its cleanup.
+		this.#worker.on("error", (failure) => {
+			this.#failure ??= failure;
+		});
 		this.#target = target;
 	}
 	async measure(pids: number[]) {
+		if (this.#failure) throw this.#failure;
 		const request: ResourceRequest = { pids, ...this.#target };
 		assert.ok(!this.#measuring, "one resource sample at a time");
 		this.#measuring = true;
