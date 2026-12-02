@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { reportFailure } from "./failure-report";
+import { recordObservation } from "./observations";
 import { installPackages } from "./packed-install";
 
 // The measurement and its four replicas resolve one private copy of every workspace
@@ -14,16 +15,14 @@ async function main() {
 	const directory = await mkdtemp(join(tmpdir(), "flume-workload-artifact-"));
 	try {
 		const { consumer, archives } = await installPackages(directory);
-		console.log(
-			JSON.stringify({
-				type: "workload-archives",
-				artifacts: archives.map(({ name, version, digest }) => ({
-					name,
-					version,
-					digest,
-				})),
-			}),
-		);
+		recordObservation({
+			type: "workload-archives",
+			artifacts: archives.map(({ name, version, digest }) => ({
+				name,
+				version,
+				digest,
+			})),
+		});
 		await promisify(execFile)(
 			process.execPath,
 			[

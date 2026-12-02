@@ -29,6 +29,7 @@ import {
 	readSurvivingWorkload,
 } from "./jetstream-workload-history";
 import { attachedWorkloadProject, eventually } from "./local-broker-lab";
+import { recordObservation } from "./observations";
 import { CutIngress } from "./workload-cut-ingress";
 import { environment } from "./workload-environment";
 import { bounded, WorkloadFleet } from "./workload-fleet";
@@ -429,80 +430,78 @@ async function run() {
 		const sourcePositions = retainedRows.map((r) => [r.position, r.id]);
 		await fleet.close();
 		fleet.assertHealthy();
-		console.log(
-			JSON.stringify({
-				type: "workload-failover",
-				adapter: "nats",
-				kind,
-				repetition,
-				generation: manifest.generation,
-				durationMs: Math.ceil(performance.now() - started),
-				peakPendingOffers,
-				pacing,
-				recoveryClock: {
-					processDeathDetectedMs: deadAt - injectedAt,
-					dependencyAvailableMs: quorumObservedMs,
-					fullyDrainedMs: settledCohortMs,
-					reader: readerObservation(),
-				},
-				frameDigestSha256: digest(
-					ledger.native.map((r) => [r.position, r.frameSha256]),
-				),
-				survivingFrameDigestSha256: digest(
-					retainedRows.map((r) => [r.position, r.frameSha256]),
-				),
-				node: process.versions.node,
-				seed,
-				offeredRate: config.rate,
-				offered: ledger.offers.length,
-				...counts,
-				missingConfirmed,
-				duplicateEffects,
-				effectsByScope,
-				firstConfirmedByScopeMs,
-				physicalRecords: ledger.native.length,
-				nativeLogicalIds: ids.size,
-				nativeFloors,
-				sentinelsByScope: Object.fromEntries(witnesses),
-				nativeSettledByScope: Object.fromEntries(
-					[...ledger.effects].map(([scope, e]) => [
-						scope,
-						[...confirmed].filter((id) => e.settled.has(id)).length,
-					]),
-				),
-				outcomesByOrdinal: outcomes,
-				sourcePositions,
-				...(readRetry && { readRetry }),
-				durableReceiptDigests,
-				retainedUnknownIds: [...ids].filter(
-					(id) => outcomes[id - 1] === "unknown",
-				),
-				cut: {
-					oldLeader: leader,
-					newLeader: retained.leader,
-					beforeHead: before.head,
-					quorumHead: quorum.head,
-					restoredHead: restored.head,
-					retainedHead: retained.head,
-					beforeCurrentReplicas: before.current.length,
-					quorumCurrentReplicas: retained.current.length,
-					restoredCurrentReplicas: restored.current.length,
-					beforeDurables,
-					restoredDurables,
-					quorumObservedMs,
-					settledCohortMs,
-					offersBeforeCut,
-					offersWhileDown: ledger.offers.length - firstPostCutId + 1,
-					firstPostCutId,
-					exitCode: 137,
-					survivingEndpoint: peer,
-				},
-				environment: host,
-				brokerVersion: connection.info?.version,
-				replicas: before.replicas,
-				workerReplicas: fleet.pids.length,
-			}),
-		);
+		recordObservation({
+			type: "workload-failover",
+			adapter: "nats",
+			kind,
+			repetition,
+			generation: manifest.generation,
+			durationMs: Math.ceil(performance.now() - started),
+			peakPendingOffers,
+			pacing,
+			recoveryClock: {
+				processDeathDetectedMs: deadAt - injectedAt,
+				dependencyAvailableMs: quorumObservedMs,
+				fullyDrainedMs: settledCohortMs,
+				reader: readerObservation(),
+			},
+			frameDigestSha256: digest(
+				ledger.native.map((r) => [r.position, r.frameSha256]),
+			),
+			survivingFrameDigestSha256: digest(
+				retainedRows.map((r) => [r.position, r.frameSha256]),
+			),
+			node: process.versions.node,
+			seed,
+			offeredRate: config.rate,
+			offered: ledger.offers.length,
+			...counts,
+			missingConfirmed,
+			duplicateEffects,
+			effectsByScope,
+			firstConfirmedByScopeMs,
+			physicalRecords: ledger.native.length,
+			nativeLogicalIds: ids.size,
+			nativeFloors,
+			sentinelsByScope: Object.fromEntries(witnesses),
+			nativeSettledByScope: Object.fromEntries(
+				[...ledger.effects].map(([scope, e]) => [
+					scope,
+					[...confirmed].filter((id) => e.settled.has(id)).length,
+				]),
+			),
+			outcomesByOrdinal: outcomes,
+			sourcePositions,
+			...(readRetry && { readRetry }),
+			durableReceiptDigests,
+			retainedUnknownIds: [...ids].filter(
+				(id) => outcomes[id - 1] === "unknown",
+			),
+			cut: {
+				oldLeader: leader,
+				newLeader: retained.leader,
+				beforeHead: before.head,
+				quorumHead: quorum.head,
+				restoredHead: restored.head,
+				retainedHead: retained.head,
+				beforeCurrentReplicas: before.current.length,
+				quorumCurrentReplicas: retained.current.length,
+				restoredCurrentReplicas: restored.current.length,
+				beforeDurables,
+				restoredDurables,
+				quorumObservedMs,
+				settledCohortMs,
+				offersBeforeCut,
+				offersWhileDown: ledger.offers.length - firstPostCutId + 1,
+				firstPostCutId,
+				exitCode: 137,
+				survivingEndpoint: peer,
+			},
+			environment: host,
+			brokerVersion: connection.info?.version,
+			replicas: before.replicas,
+			workerReplicas: fleet.pids.length,
+		});
 	} finally {
 		timed.stop();
 		await ingress;

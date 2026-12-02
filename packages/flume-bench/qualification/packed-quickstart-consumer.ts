@@ -27,6 +27,7 @@ import {
 	provisionRedis,
 } from "../benchmark/bench-topology";
 import { reportFailure } from "./failure-report";
+import { recordObservation } from "./observations";
 
 async function quickstart(
 	directory: string,
@@ -34,7 +35,7 @@ async function quickstart(
 	node: string,
 	example = "packed-quickstart.cjs",
 ) {
-	await new Promise<void>((resolve, reject) => {
+	const output = await new Promise<string>((resolve, reject) => {
 		const child = execFile(
 			node,
 			[example],
@@ -59,21 +60,24 @@ async function quickstart(
 						return;
 					}
 				}
-				process.stdout.write(stdout);
 				process.stderr.write(stderr);
-				if (error)
+				if (error) {
+					process.stdout.write(stdout);
 					reject(
 						new Error(
 							`packed quickstart failed (${error.code ?? error.signal})`,
 						),
 					);
-				else resolve();
+				} else resolve(stdout);
 			},
 		);
 		assert.ok(child.stdin);
 		child.stdin.on("error", reject);
 		child.stdin.end(JSON.stringify(deployment));
 	});
+
+	for (const line of output.split("\n"))
+		if (line) recordObservation(JSON.parse(line));
 }
 async function lostPublishReply(
 	directory: string,
@@ -187,20 +191,18 @@ async function natsFixture(declaration: Declaration) {
 }
 function checkedReceipt(deployment: Deployment, useCase: string) {
 	assert.match(deployment.registration.authority ?? "", /^[a-f0-9-]+$/);
-	console.log(
-		JSON.stringify({
-			type: "packed-provision",
-			node: process.version,
-			adapter: deployment.system,
-			operator:
-				deployment.system === "redis"
-					? "RedisTopologyOperator"
-					: "NatsTopologyOperator",
-			useCase,
-			generation: deployment.declaration.generation,
-			authority: deployment.registration.authority,
-		}),
-	);
+	recordObservation({
+		type: "packed-provision",
+		node: process.version,
+		adapter: deployment.system,
+		operator:
+			deployment.system === "redis"
+				? "RedisTopologyOperator"
+				: "NatsTopologyOperator",
+		useCase,
+		generation: deployment.declaration.generation,
+		authority: deployment.registration.authority,
+	});
 }
 async function run() {
 	const consumer = realpathSync(process.cwd()),

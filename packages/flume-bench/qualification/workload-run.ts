@@ -25,6 +25,7 @@ import {
 	redisBrokerOptions,
 } from "../benchmark/bench-topology";
 import { reportFailure } from "./failure-report";
+import { recordObservation } from "./observations";
 import { holdInDeadConsumer } from "./redis-dead-consumer";
 import {
 	environment,
@@ -131,46 +132,44 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 	assert.ok(
 		initial.records === 0 && initial.parked === 0 && initial.replay === 0,
 	);
-	console.log(
-		JSON.stringify({
-			type: "start",
-			backend,
-			kind,
-			scenario,
-			profile,
-			seed,
-			declaration: fixture.deployment.declaration,
-			artifact: reference,
-			broker: oracle.profile,
-			storage: replicated
-				? await (backend === "redis" ? redisStorage() : natsStorage())
-				: undefined,
-			workload: config,
-			initialNative: {
-				records: initial.records,
-				parked: initial.parked,
-				replay: initial.replay,
-				resources: initial.resources,
-			},
-			initialResources: await resources(fleet.pids, backend, replicated),
-			limits: producer.publishWindow.limits,
-			workerLimits: {
-				replicas: 4,
-				slotsPerReplica: 4,
-				waitersPerReplica: 1,
-				maxBytesPerSlot: backend === "redis" ? 65536 : 65536 + 512,
-			},
-			pacingPolicy: { producerWindowFraction: 1 / 8, maxEarlyIntervals: 1 },
-			phases,
-			cap: {
-				maxOffers: 90000,
-				observationPage: 128,
-				nativeReadConcurrency: 8,
-				processes: 5,
-				maxDrainMs,
-			},
-		}),
-	);
+	recordObservation({
+		type: "start",
+		backend,
+		kind,
+		scenario,
+		profile,
+		seed,
+		declaration: fixture.deployment.declaration,
+		artifact: reference,
+		broker: oracle.profile,
+		storage: replicated
+			? await (backend === "redis" ? redisStorage() : natsStorage())
+			: undefined,
+		workload: config,
+		initialNative: {
+			records: initial.records,
+			parked: initial.parked,
+			replay: initial.replay,
+			resources: initial.resources,
+		},
+		initialResources: await resources(fleet.pids, backend, replicated),
+		limits: producer.publishWindow.limits,
+		workerLimits: {
+			replicas: 4,
+			slotsPerReplica: 4,
+			waitersPerReplica: 1,
+			maxBytesPerSlot: backend === "redis" ? 65536 : 65536 + 512,
+		},
+		pacingPolicy: { producerWindowFraction: 1 / 8, maxEarlyIntervals: 1 },
+		phases,
+		cap: {
+			maxOffers: 90000,
+			observationPage: 128,
+			nativeReadConcurrency: 8,
+			processes: 5,
+			maxDrainMs,
+		},
+	});
 	let phaseError: unknown,
 		polling: Promise<void> | undefined,
 		nextPoll = 0;
@@ -179,17 +178,15 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 		ledger.observe(s, performance.now());
 		if (!pressureDisabled && s.resources.maxObservedMemoryRatio >= 0.75) {
 			pressureDisabled = true;
-			console.log(
-				JSON.stringify({
-					type: "pressure",
-					backend,
-					kind,
-					scenario,
-					disabledIngress: true,
-					threshold: 0.75,
-					resources: s.resources,
-				}),
-			);
+			recordObservation({
+				type: "pressure",
+				backend,
+				kind,
+				scenario,
+				disabledIngress: true,
+				threshold: 0.75,
+				resources: s.resources,
+			});
 		}
 	};
 	observe(initial);
@@ -296,32 +293,28 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 				producer.publishWindow.limits.maxCount,
 			);
 			if (pressureDisabled && pacing.omitted) {
-				console.log(
-					JSON.stringify({
-						type: "ingress-capacity",
-						backend,
-						kind,
-						scenario,
-						phase,
-						pacing,
-						threshold: 0.75,
-					}),
-				);
+				recordObservation({
+					type: "ingress-capacity",
+					backend,
+					kind,
+					scenario,
+					phase,
+					pacing,
+					threshold: 0.75,
+				});
 				throw new Error(
 					"broker memory pressure stopped the reference offer cohort",
 				);
 			}
 			if (!pacing.valid) {
-				console.log(
-					JSON.stringify({
-						type: "invalid-load-injection",
-						backend,
-						kind,
-						scenario,
-						phase,
-						pacing,
-					}),
-				);
+				recordObservation({
+					type: "invalid-load-injection",
+					backend,
+					kind,
+					scenario,
+					phase,
+					pacing,
+				});
 				throw new Error(
 					"invalid offered workload: ingress pacing exceeded the prospective tolerance",
 				);
@@ -367,25 +360,23 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 					};
 				}
 				availability = performance.now();
-				console.log(
-					JSON.stringify({
-						type: "workers-unavailable",
-						backend,
-						kind,
-						workersUnavailableMs: availability - start,
-						atIngressCut: atCut.records,
-						retainedLiveFrameBytes: ledger.native.reduce(
-							(n, r) => n + r.frameBytes,
-							0,
-						),
-						confirmed: ledger.offers.filter(
-							(offer) => offer.outcome === "confirmed",
-						).length,
-						nativeStorageAtCut: atCut.resources,
-						offers: ledger.offers.length,
-						...(pendingSet && { pendingSet }),
-					}),
-				);
+				recordObservation({
+					type: "workers-unavailable",
+					backend,
+					kind,
+					workersUnavailableMs: availability - start,
+					atIngressCut: atCut.records,
+					retainedLiveFrameBytes: ledger.native.reduce(
+						(n, r) => n + r.frameBytes,
+						0,
+					),
+					confirmed: ledger.offers.filter(
+						(offer) => offer.outcome === "confirmed",
+					).length,
+					nativeStorageAtCut: atCut.resources,
+					offers: ledger.offers.length,
+					...(pendingSet && { pendingSet }),
+				});
 				await fleet.start(fixture.deployment, seed);
 			}
 			const deadline = performance.now() + maxDrainMs;
@@ -395,18 +386,16 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 				await sample();
 				if (ledger.drained()) break;
 				if (performance.now() >= deadline) {
-					console.log(
-						JSON.stringify({
-							type: "unresolved",
-							backend,
-							kind,
-							phase,
-							records: ledger.records,
-							observed: ledger.native.length,
-							durableReceiptCounts: fleet.durableReceiptCounts(),
-							cumulativeClientSettlements: ledger.clientEvidence(),
-						}),
-					);
+					recordObservation({
+						type: "unresolved",
+						backend,
+						kind,
+						phase,
+						records: ledger.records,
+						observed: ledger.native.length,
+						durableReceiptCounts: fleet.durableReceiptCounts(),
+						cumulativeClientSettlements: ledger.clientEvidence(),
+					});
 					throw new Error("unreconciled workload at drain deadline");
 				}
 				await delay(50);
@@ -422,48 +411,46 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 			await resourcePoll;
 			healthy();
 			const resourceObservation = await measureResources();
-			console.log(
-				JSON.stringify({
-					type: "sample",
-					backend,
-					kind,
-					scenario,
-					phase,
-					...sampleResult,
-					pacing,
-					plannedOffers: count,
-					afterIngressDrainMs: Math.max(0, drained - end),
-					pressureDisabled,
-					actualOfferedInWindow: sampleResult.counts.offered,
-					physicalRecordsAtCut: atCut.records,
-					cumulativeNative: ledger.records,
-					distinctEffects: [...ledger.effects].map(([scope, e]) => [
-						scope,
-						e.commits.size,
-					]),
-					cumulativeRedeliveries: ledger.redelivered,
-					cumulativeClientSettlements: ledger.clientEvidence(),
-					parking: ledger.parked,
-					replay: ledger.replayed,
-					cumulativePeaks: ledger.peaks,
-					resourcesAfterDrain: resourceObservation,
-					clockCalibrationErrorMs: fleet.clockErrorMs,
-					...(availability !== undefined && {
-						recovery: {
-							ingressDuringDrain: 0,
-							workersUnavailableMs: availability - start,
-							nativeRecordsAtCut: atCut.records,
-							retainedFrameBytes: ledger.native.reduce(
-								(n, r) => n + r.frameBytes,
-								0,
-							),
-							firstConfirmedByScopeMs,
-							fullyDrainedMs: drained - availability,
-							...(pendingSet && { pendingSet }),
-						},
-					}),
+			recordObservation({
+				type: "sample",
+				backend,
+				kind,
+				scenario,
+				phase,
+				...sampleResult,
+				pacing,
+				plannedOffers: count,
+				afterIngressDrainMs: Math.max(0, drained - end),
+				pressureDisabled,
+				actualOfferedInWindow: sampleResult.counts.offered,
+				physicalRecordsAtCut: atCut.records,
+				cumulativeNative: ledger.records,
+				distinctEffects: [...ledger.effects].map(([scope, e]) => [
+					scope,
+					e.commits.size,
+				]),
+				cumulativeRedeliveries: ledger.redelivered,
+				cumulativeClientSettlements: ledger.clientEvidence(),
+				parking: ledger.parked,
+				replay: ledger.replayed,
+				cumulativePeaks: ledger.peaks,
+				resourcesAfterDrain: resourceObservation,
+				clockCalibrationErrorMs: fleet.clockErrorMs,
+				...(availability !== undefined && {
+					recovery: {
+						ingressDuringDrain: 0,
+						workersUnavailableMs: availability - start,
+						nativeRecordsAtCut: atCut.records,
+						retainedFrameBytes: ledger.native.reduce(
+							(n, r) => n + r.frameBytes,
+							0,
+						),
+						firstConfirmedByScopeMs,
+						fullyDrainedMs: drained - availability,
+						...(pendingSet && { pendingSet }),
+					},
 				}),
-			);
+			});
 			if (scenario !== "smoke") {
 				assert.equal(
 					sampleResult.counts.offered,
@@ -505,18 +492,16 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 			}
 			if (phase !== "warmup") windows.push(sampleResult);
 		}
-		console.log(
-			JSON.stringify({
-				type: "spread",
-				backend,
-				kind,
-				scenario,
-				settledPerSecond: {
-					min: Math.min(...windows.map((w) => w.settledPerSecond)),
-					max: Math.max(...windows.map((w) => w.settledPerSecond)),
-				},
-			}),
-		);
+		recordObservation({
+			type: "spread",
+			backend,
+			kind,
+			scenario,
+			settledPerSecond: {
+				min: Math.min(...windows.map((w) => w.settledPerSecond)),
+				max: Math.max(...windows.map((w) => w.settledPerSecond)),
+			},
+		});
 	} finally {
 		await polling;
 		await resourcePoll;

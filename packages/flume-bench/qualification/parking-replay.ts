@@ -20,6 +20,7 @@ import { type Deployment, openBroker } from "../benchmark/bench-topology";
 import { OrderService } from "../examples/order-service";
 import { reportFailure } from "./failure-report";
 import { eventually } from "./local-broker-lab";
+import { recordObservation } from "./observations";
 import {
 	natsFixture,
 	type ReplayFixture,
@@ -239,40 +240,38 @@ async function qualify(fixture: ReplayFixture, directory: string) {
 	assert.deepEqual(siblingPositions, [["live", live.position]]);
 	assert.deepEqual(inserted, [true, false, false]);
 	assert.equal(await fixture.siblingPositions(), 0);
-	console.log(
-		JSON.stringify({
-			type: "parking-replay",
-			node: process.versions.node,
-			adapter: relay.system,
-			brokerVersion: fixture.brokerVersion,
-			replicas: fixture.replicas,
-			requestId: request,
-			replayId: intent.id,
-			eventId,
-			bodyHash: intent.bodyHash,
-			episode: intent.episode,
-			scopeWriteRefusals: 2,
-			target: parking.key(),
-			sibling: sibling.parking.key(),
-			originalLivePosition: live.position,
-			originalLiveAtMs: live.at,
-			originalParkingPosition: parked.position,
-			originalParkingAtMs: parked.at,
-			sourceRemoval: relay.system === "nats" ? "native-ttl" : "native-xdel",
-			attempts: confirmed.attempts,
-			wireRepliesLost: 2,
-			killedRelay: 1,
-			positions: rows.map((row) => row.position),
-			storedAtMs: rows.map((row) => row.at),
-			siblingLivePositions: siblingPositions.length,
-			siblingReplayPositions: 0,
-			logicalEffects: inserted.filter(Boolean).length,
-			comparisonWindowMs: windowMs,
-			nativeDuplicateWindowMs: relay.system === "nats" ? windowMs : null,
-			withinWindowMs: inside,
-			afterWindowMs: outside,
-		}),
-	);
+	recordObservation({
+		type: "parking-replay",
+		node: process.versions.node,
+		adapter: relay.system,
+		brokerVersion: fixture.brokerVersion,
+		replicas: fixture.replicas,
+		requestId: request,
+		replayId: intent.id,
+		eventId,
+		bodyHash: intent.bodyHash,
+		episode: intent.episode,
+		scopeWriteRefusals: 2,
+		target: parking.key(),
+		sibling: sibling.parking.key(),
+		originalLivePosition: live.position,
+		originalLiveAtMs: live.at,
+		originalParkingPosition: parked.position,
+		originalParkingAtMs: parked.at,
+		sourceRemoval: relay.system === "nats" ? "native-ttl" : "native-xdel",
+		attempts: confirmed.attempts,
+		wireRepliesLost: 2,
+		killedRelay: 1,
+		positions: rows.map((row) => row.position),
+		storedAtMs: rows.map((row) => row.at),
+		siblingLivePositions: siblingPositions.length,
+		siblingReplayPositions: 0,
+		logicalEffects: inserted.filter(Boolean).length,
+		comparisonWindowMs: windowMs,
+		nativeDuplicateWindowMs: relay.system === "nats" ? windowMs : null,
+		withinWindowMs: inside,
+		afterWindowMs: outside,
+	});
 }
 async function run() {
 	await using cleanup = new AsyncDisposableStack();

@@ -5,6 +5,7 @@ import { type ControlLab, setup } from "./delivery-controls-lab";
 import { redisHardLimit, shutdownRollback } from "./delivery-controls-shutdown";
 import { reportFailure } from "./failure-report";
 import { eventually } from "./local-broker-lab";
+import { recordObservation } from "./observations";
 import { bounded } from "./workload-fleet";
 
 type Violation =
@@ -242,20 +243,18 @@ async function main() {
 			system === "redis"
 				? await redisHardLimit(lab, (seed % 99000) + 24)
 				: undefined;
-		console.log(
-			JSON.stringify({
-				type: "delivery-controls",
-				adapter: system,
-				node: process.versions.node,
-				seed,
-				sourceCut: seed & 1 ? "abandoned" : "callback-rejected",
-				dial,
-				nativeProfile: lab.profile,
-				observations,
-				shutdown,
-				oom,
-			}),
-		);
+		recordObservation({
+			type: "delivery-controls",
+			adapter: system,
+			node: process.versions.node,
+			seed,
+			sourceCut: seed & 1 ? "abandoned" : "callback-rejected",
+			dial,
+			nativeProfile: lab.profile,
+			observations,
+			shutdown,
+			oom,
+		});
 	}
 }
 void main().catch(reportFailure);

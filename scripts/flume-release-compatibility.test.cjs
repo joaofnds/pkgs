@@ -344,6 +344,49 @@ test("a local qualification refuses a gate outside the matrix", () => {
 	);
 });
 
+test("qualification reads every observation a gate's processes recorded, in each process's order", async () => {
+	const { readObservations } = require("./flume-release-evidence.ts");
+	const recorder = join(
+		__dirname,
+		"../packages/flume-bench/qualification/observations.ts",
+	);
+	const { OBSERVATION_DIRECTORY } = require(recorder);
+	const directory = mkdtempSync(join(tmpdir(), "flume-observations-"));
+	const record = (...observations) =>
+		execFileSync(
+			process.execPath,
+			[
+				"-e",
+				"const { recordObservation } = require(process.argv[1]); for (const row of JSON.parse(process.argv[2])) recordObservation(row);",
+				recorder,
+				JSON.stringify(observations),
+			],
+			{ env: { ...process.env, [OBSERVATION_DIRECTORY]: directory } },
+		);
+	try {
+		record(
+			{ suite: "first", type: "start" },
+			{ suite: "first", type: "sample" },
+		);
+		record({ suite: "second", type: "start" });
+
+		const observations = await readObservations(directory);
+
+		assert.deepEqual(
+			{ ...Object.groupBy(observations, (row) => row.suite) },
+			{
+				first: [
+					{ suite: "first", type: "start" },
+					{ suite: "first", type: "sample" },
+				],
+				second: [{ suite: "second", type: "start" }],
+			},
+		);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
+
 test("each Node quickstart has both real adapters, each use case, ambiguity and tuning", () => {
 	const { validateObservations } = require("./flume-release-evidence.ts");
 	const gate = "24.22.3 packed-quickstart";

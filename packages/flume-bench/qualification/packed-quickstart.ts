@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { reportFailure } from "./failure-report";
+import { recordObservation } from "./observations";
 import { installPackages } from "./packed-install";
 
 async function run() {
@@ -44,15 +45,13 @@ async function run() {
 				`packed operator and consumer exited ${signal ?? code}`,
 			);
 		}
-		console.log(
-			JSON.stringify({
-				artifacts: archives.map(({ name, version, digest }) => ({
-					name,
-					version,
-					digest,
-				})),
-			}),
-		);
+		recordObservation({
+			artifacts: archives.map(({ name, version, digest }) => ({
+				name,
+				version,
+				digest,
+			})),
+		});
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { faults } from "../packages/flume-bench/qualification/fault-suites.ts";
 import {
 	verifyWorkloadFailovers,
@@ -443,6 +445,18 @@ export interface Observation
 	kind?: string;
 	scenario?: string;
 	artifacts?: Archive[];
+}
+
+export async function readObservations(
+	directory: string,
+): Promise<Observation[]> {
+	const observations: Observation[] = [];
+	for (const name of await readdir(directory)) {
+		const lines = (await readFile(join(directory, name), "utf8")).split("\n");
+		for (const line of lines) if (line) observations.push(JSON.parse(line));
+	}
+
+	return observations;
 }
 
 export function validateObservations(

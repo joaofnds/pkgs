@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 import ts from "typescript";
 import { reportFailure } from "./failure-report";
 import { faults } from "./fault-suites";
+import { recordObservation } from "./observations";
 import { installPackages } from "./packed-install";
 
 const exec = promisify(execFile);
@@ -123,26 +124,20 @@ async function main() {
 					`${name} ${settings.FLUME_WORKLOAD_KIND ?? ""} ${settings.FLUME_FAILOVER_REPETITION ?? ""} failed ${signal ?? ""}`,
 				);
 			}
-			console.log(
-				JSON.stringify({
-					type: "packed-fault",
-					suite: name,
-					node: (
-						await exec(node, ["-p", "process.versions.node"])
-					).stdout.trim(),
-				}),
-			);
+			recordObservation({
+				type: "packed-fault",
+				suite: name,
+				node: (await exec(node, ["-p", "process.versions.node"])).stdout.trim(),
+			});
 		}
-		console.log(
-			JSON.stringify({
-				type: "fault-archives",
-				artifacts: archives.map(({ name, version, digest }) => ({
-					name,
-					version,
-					digest,
-				})),
-			}),
-		);
+		recordObservation({
+			type: "fault-archives",
+			artifacts: archives.map(({ name, version, digest }) => ({
+				name,
+				version,
+				digest,
+			})),
+		});
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

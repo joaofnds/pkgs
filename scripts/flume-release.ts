@@ -5,8 +5,8 @@ import { once } from "node:events";
 import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { createInterface } from "node:readline";
-import { promisify, stripVTControlCharacters } from "node:util";
+import { promisify } from "node:util";
+import { OBSERVATION_DIRECTORY } from "../packages/flume-bench/qualification/observations";
 import {
 	libraryPackages,
 	packLibraries,
@@ -17,7 +17,7 @@ import {
 	type Archive,
 	matrix,
 	nodeTuples,
-	type Observation,
+	readObservations,
 	selectedGates,
 	validateObservations,
 } from "./flume-release-evidence";
@@ -27,8 +27,6 @@ const registry = "https://npm.pkg.github.com";
 const sandbox = "http://127.0.0.1:1";
 
 const root = resolve(__dirname, "..");
-// Nx running on Bun drops and reorders lines of a piped stdout, which cuts evidence rows.
-const nx = require.resolve("nx/bin/nx.js");
 type Name = (typeof libraryPackages)[number];
 
 interface Qualification {
@@ -120,56 +118,41 @@ async function fetchArchive(dist: Distribution) {
 async function runTarget(
 	gate: string,
 	archives: Archive[],
-	toolchainNode: string,
 	env: NodeJS.ProcessEnv,
 ) {
 	const [, scenario, backend, kind] = gate.split(" ");
 	const workload = Boolean(backend);
 	const target = workload ? "workloads" : scenario;
-	const child = spawn(
-		toolchainNode,
-		[
-			nx,
-			"run",
-			`@joaofnds/flume-bench:qualify:${target}`,
-			"--skip-nx-cache",
-			// Nx's stream style ends a line at every pipe chunk and cuts long evidence rows.
-			"--output-style=static",
-		],
-		{
-			cwd: root,
-			env: {
-				...env,
-				FLUME_WORKLOAD_CASE: scenario,
-				FLUME_WORKLOAD_BACKEND: backend,
-				FLUME_WORKLOAD_KIND: kind,
-			},
-			stdio: ["ignore", "pipe", "inherit"],
-		},
-	);
-	const finished = once(child, "close");
-	const rows: Observation[] = [];
-	const unparsed: number[] = [];
-	for await (const line of createInterface({ input: child.stdout })) {
-		console.log(line);
-		const plain = stripVTControlCharacters(line);
-		const start = plain.indexOf("{");
-		if (start < 0) continue;
-		try {
-			rows.push(JSON.parse(plain.slice(start)));
-		} catch {
-			unparsed.push(plain.length);
-		}
-	}
-	const [code, signal] = await finished;
-	assert.equal(code, 0, `${gate} failed ${signal ?? ""}`);
+	const observations = await mkdtemp(join(tmpdir(), "flume-observations-"));
 	try {
-		validateObservations(gate, archives, rows);
-	} catch (failure) {
-		console.error(
-			`${gate} output lines holding { that are not JSON, by length: [${unparsed.join(", ")}]`,
+		const child = spawn(
+			"bun",
+			[
+				"run",
+				"nx",
+				"run",
+				`@joaofnds/flume-bench:qualify:${target}`,
+				"--skip-nx-cache",
+				"--output-style=static",
+			],
+			{
+				cwd: root,
+				env: {
+					...env,
+					[OBSERVATION_DIRECTORY]: observations,
+					FLUME_WORKLOAD_CASE: scenario,
+					FLUME_WORKLOAD_BACKEND: backend,
+					FLUME_WORKLOAD_KIND: kind,
+				},
+				stdio: ["ignore", "inherit", "inherit"],
+			},
 		);
-		throw failure;
+		const [code, signal] = await once(child, "close");
+		assert.equal(code, 0, `${gate} failed ${signal ?? ""}`);
+
+		validateObservations(gate, archives, await readObservations(observations));
+	} finally {
+		await rm(observations, { recursive: true, force: true });
 	}
 }
 
@@ -192,13 +175,11 @@ async function exerciseArchives(
 	onFailure?: (gate: string, cause: unknown) => void,
 ) {
 	const passed: string[] = [];
-	const toolchainNode = (
-		await exec("node", ["-p", "process.execPath"])
-	).stdout.trim();
 	const build = await exec(
-		toolchainNode,
+		"bun",
 		[
-			nx,
+			"run",
+			"nx",
 			"run-many",
 			"--target=build",
 			`--projects=${libraryPackages.map((pkg) => `@joaofnds/${pkg}`).join(",")}`,
@@ -234,7 +215,7 @@ async function exerciseArchives(
 		const version = nodeTuples[index];
 		for (const gate of gates.filter((cell) => cell.startsWith(`${version} `))) {
 			try {
-				await runTarget(gate, manifestArchives, toolchainNode, env);
+				await runTarget(gate, manifestArchives, env);
 				passed.push(gate);
 			} catch (cause) {
 				if (!onFailure) throw cause;
