@@ -63,6 +63,9 @@ jobs:
           FLUME_QUALIFICATION_NODES="$FLUME_NODE_24:$(node -p process.execPath)"
           export FLUME_QUALIFICATION_NODES
           bun scripts/flume-release.ts qualify
+      - name: push the release commit and tags
+        if: env.RELEASE == 'true'
+        run: git push --atomic --follow-tags
       - run: bun run publish
         if: env.RELEASE == 'true'
         env:
@@ -70,6 +73,3 @@ jobs:
       - name: remove Flume release archives
         if: always() && env.FLUME_RELEASE_DIRECTORY != ''
         run: rm -rf -- "$FLUME_RELEASE_DIRECTORY"
-      - name: push the release commit and tags
-        if: env.RELEASE == 'true'
-        run: git push --follow-tags
