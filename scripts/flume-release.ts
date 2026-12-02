@@ -18,6 +18,7 @@ import {
 	matrix,
 	nodeTuples,
 	type Observation,
+	selectedGates,
 	validateObservations,
 } from "./flume-release-evidence";
 
@@ -177,6 +178,7 @@ async function exerciseArchives(
 	directory: string,
 	nodes: string[],
 	published: ReadonlyMap<string, Buffer>,
+	gates: readonly string[],
 	onFailure?: (gate: string, cause: unknown) => void,
 ) {
 	const passed: string[] = [];
@@ -218,9 +220,7 @@ async function exerciseArchives(
 			NX_TASKS_RUNNER_DYNAMIC_OUTPUT: "false",
 		};
 		const version = nodeTuples[index];
-		for (const gate of matrix().filter((cell) =>
-			cell.startsWith(`${version} `),
-		)) {
+		for (const gate of gates.filter((cell) => cell.startsWith(`${version} `))) {
 			try {
 				await runTarget(gate, manifestArchives, env);
 				passed.push(gate);
@@ -233,7 +233,8 @@ async function exerciseArchives(
 	return { archives: manifestArchives, passed };
 }
 
-async function qualifyLocally() {
+async function qualifyLocally(requested: readonly string[]) {
+	const gates = selectedGates(requested);
 	const nodes = await qualificationNodes();
 	const scratch = await mkdtemp(join(tmpdir(), "flume-local-matrix-"));
 	try {
@@ -242,6 +243,7 @@ async function qualifyLocally() {
 			scratch,
 			nodes,
 			new Map(),
+			gates,
 			(gate, cause) => {
 				failed.push(gate);
 				console.error(
@@ -286,7 +288,12 @@ async function qualify(directory: string) {
 		const published = new Map<string, Buffer>();
 		for (const [name, dist] of releases)
 			published.set(name, await fetchArchive(dist));
-		const result = await exerciseArchives(directory, nodes, published);
+		const result = await exerciseArchives(
+			directory,
+			nodes,
+			published,
+			matrix(),
+		);
 		manifest.archives = result.archives;
 		manifest.passed = result.passed;
 	}
@@ -411,7 +418,7 @@ async function publish(directory: string, name: Name, dryRun: boolean) {
 
 async function main() {
 	const [mode, ...args] = process.argv.slice(2);
-	if (mode === "local") return qualifyLocally();
+	if (mode === "local") return qualifyLocally(args);
 	const directory = required("FLUME_RELEASE_DIRECTORY");
 	if (mode === "qualify") return qualify(directory);
 	assert.equal(mode, "publish", "unknown release operation");

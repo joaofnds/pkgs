@@ -311,6 +311,39 @@ test("every qualified library publishes through the qualification gate", () => {
 	});
 });
 
+test("a local qualification with no named gates runs the whole matrix", () => {
+	const { matrix, selectedGates } = require("./flume-release-evidence.ts");
+
+	assert.deepEqual(selectedGates([]), matrix());
+});
+
+test("a local qualification runs only the named gates, in matrix order", () => {
+	const { selectedGates } = require("./flume-release-evidence.ts");
+
+	const gates = selectedGates([
+		"26.13.1 steady redis jobs",
+		"24.22.3 packed-faults",
+	]);
+
+	assert.deepEqual(gates, [
+		"24.22.3 packed-faults",
+		"26.13.1 steady redis jobs",
+	]);
+});
+
+test("a local qualification refuses a gate outside the matrix", () => {
+	const { selectedGates } = require("./flume-release-evidence.ts");
+
+	assert.throws(
+		() =>
+			selectedGates(["24.22.3 steady redis jobs", "24.22.3 steady kafka jobs"]),
+		{
+			name: "AssertionError",
+			message: "unknown qualification gates: 24.22.3 steady kafka jobs",
+		},
+	);
+});
+
 test("each Node quickstart has both real adapters, each use case, ambiguity and tuning", () => {
 	const { validateObservations } = require("./flume-release-evidence.ts");
 	const gate = "24.22.3 packed-quickstart";

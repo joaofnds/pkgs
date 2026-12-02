@@ -29,6 +29,16 @@ export function matrix() {
 	]);
 }
 
+export function selectedGates(requested: readonly string[]) {
+	const gates = matrix();
+	const unknown = requested.filter((gate) => !gates.includes(gate));
+	if (unknown.length > 0)
+		assert.fail(`unknown qualification gates: ${unknown.join(", ")}`);
+
+	if (requested.length === 0) return gates;
+	return gates.filter((gate) => requested.includes(gate));
+}
+
 interface ParkingReplayEvidence {
 	brokerVersion: string;
 	replicas: number;
