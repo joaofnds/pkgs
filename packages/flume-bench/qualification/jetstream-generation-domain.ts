@@ -41,6 +41,7 @@ const everyStreamAndConsumerCurrent = [
 const restartDeadline = {
 	start_period: "45s",
 	start_interval: "250ms",
+	interval: "5s",
 	retries: 1,
 };
 function jobsManifest(generation: string) {
