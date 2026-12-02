@@ -254,20 +254,14 @@ type ResourceReply =
 // so the sampler starts lsof and docker on a worker, away from the paced offer loop.
 export class ResourceSampler {
 	readonly #worker: Worker;
+	readonly #target: Omit<ResourceRequest, "pids">;
 	#measuring = false;
-	constructor(
-		entry: string,
-		private readonly backend: "redis" | "nats",
-		private readonly replicated: boolean,
-	) {
+	constructor(entry: string, target: Omit<ResourceRequest, "pids">) {
 		this.#worker = new Worker(entry);
+		this.#target = target;
 	}
 	async measure(pids: number[]) {
-		const request: ResourceRequest = {
-			pids,
-			backend: this.backend,
-			replicated: this.replicated,
-		};
+		const request: ResourceRequest = { pids, ...this.#target };
 		assert.ok(!this.#measuring, "one resource sample at a time");
 		this.#measuring = true;
 		this.#worker.postMessage(request);

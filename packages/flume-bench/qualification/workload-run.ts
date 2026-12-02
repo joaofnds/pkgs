@@ -101,8 +101,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 	cleanup.defer(() => oracle.close());
 	const sampler = new ResourceSampler(
 		join(dirname(process.argv[1]), resourceWorker),
-		backend,
-		replicated,
+		{ backend, replicated },
 	);
 	cleanup.defer(() => sampler.close());
 	const producer = openBroker(fixture.deployment, 4);
