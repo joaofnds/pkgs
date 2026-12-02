@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { setPriority } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Deployment } from "../benchmark/bench-topology";
@@ -137,7 +136,6 @@ export class WorkloadFleet {
 				stdio: ["ignore", "ignore", "inherit", "ipc"],
 			});
 			assert.ok(child.pid);
-			setPriority(child.pid, 10);
 			this.pids.push(child.pid);
 			let stopping = false,
 				acknowledgedStop = false,
