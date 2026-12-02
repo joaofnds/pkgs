@@ -197,9 +197,11 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 	observe(initial);
 	const sample = () =>
 		bounded(oracle.sample(), 10000, "native oracle deadline").then(observe);
+	const resourceCadenceMs = 15000;
 	let resourcePoll: Promise<void> | undefined,
-		nextResource = 0;
+		nextResource = performance.now() + resourceCadenceMs;
 	const measureResources = async () => {
+		nextResource = performance.now() + resourceCadenceMs;
 		const result = await sampler.measure(fleet.pids);
 		ledger.peak("sampledTcpConnections", result.harnessAndWorkerTcp);
 		for (const [node, usage] of Object.entries(result.nodes)) {
@@ -210,7 +212,6 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 	};
 	const pollResources = () => {
 		if (!resourcePoll && performance.now() >= nextResource) {
-			nextResource = performance.now() + 15000;
 			resourcePoll = measureResources()
 				.then(
 					() => {},
