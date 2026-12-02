@@ -31,6 +31,7 @@ import { environment, natsStorage, redisStorage } from "./workload-environment";
 import { bounded, WorkloadFleet } from "./workload-fleet";
 import { Inputs, type Kind, payload, workloads } from "./workload-inputs";
 import { offerPacing, WorkloadLedger } from "./workload-ledger";
+import { OfferThreadMeter } from "./workload-offer-thread";
 import { openOracle } from "./workload-oracle";
 import { ResourceSampler } from "./workload-resource-sampler";
 
@@ -253,6 +254,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 			const count = (rate * duration) / 1000;
 			const firstOffer = ledger.offers.length;
 			assert.ok(ledger.offers.length + count <= 90000);
+			const offerThread = new OfferThreadMeter();
 			for (let i = 0; i < count; i++) {
 				const due = start + (i * 1000) / rate;
 				const wait = due - performance.now();
@@ -263,6 +265,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 				const issued = performance.now(),
 					id = ledger.offer(issued),
 					{ bytes } = inputs.at(id);
+				offerThread.mark(issued);
 				ledger.peak("offerLagMs", Math.max(0, issued - due));
 				const call = app
 					.emitEncoded(kind, payload(id, bytes), { id: String(id) })
@@ -289,13 +292,16 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 			await bounded(Promise.all(pending), 12000, "publish cohort timeout");
 			await polling;
 			healthy();
-			const pacing = offerPacing(
-				ledger.offers.slice(firstOffer).map((o) => o.start),
-				start,
-				rate,
-				count,
-				producer.publishWindow.limits.maxCount,
-			);
+			const pacing = {
+				...offerPacing(
+					ledger.offers.slice(firstOffer).map((o) => o.start),
+					start,
+					rate,
+					count,
+					producer.publishWindow.limits.maxCount,
+				),
+				offerThread: offerThread.stalls(),
+			};
 			if (pressureDisabled && pacing.omitted) {
 				recordObservation({
 					type: "ingress-capacity",

@@ -66,3 +66,46 @@ export function measuredCutPacing(
 		),
 	};
 }
+
+export type OfferMark = {
+	readonly at: number;
+	readonly cpuMs: number;
+	readonly runQueueMs?: number;
+};
+
+export type GcPause = { readonly at: number; readonly ms: number };
+
+export function offerStalls(
+	marks: readonly OfferMark[],
+	gcPauses: readonly GcPause[],
+	limit: number,
+) {
+	const gaps = marks.slice(1).map((mark, i) => {
+		const previous = marks[i];
+		return {
+			offer: i + 1,
+			...gap(previous, mark, gcPauses),
+		};
+	});
+	const longest = gaps.sort((a, b) => b.wallMs - a.wallMs).slice(0, limit);
+	const first = marks[0],
+		last = marks.at(-1);
+	if (!first || !last) return { wallMs: 0, cpuMs: 0, gcMs: 0, longest };
+
+	return { ...gap(first, last, gcPauses), longest };
+}
+
+function gap(from: OfferMark, to: OfferMark, gcPauses: readonly GcPause[]) {
+	const gcMs = gcPauses
+		.filter((pause) => pause.at < to.at && pause.at + pause.ms > from.at)
+		.reduce((sum, pause) => sum + pause.ms, 0);
+	return {
+		wallMs: to.at - from.at,
+		cpuMs: to.cpuMs - from.cpuMs,
+		...(from.runQueueMs !== undefined &&
+			to.runQueueMs !== undefined && {
+				runQueueMs: to.runQueueMs - from.runQueueMs,
+			}),
+		gcMs,
+	};
+}
