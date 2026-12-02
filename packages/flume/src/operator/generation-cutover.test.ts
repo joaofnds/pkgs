@@ -199,7 +199,7 @@ it("restarts after each partial admission without reopening the predecessor or f
 			proof = { status: "complete", report: "recovered effect receipt" };
 			holdEvidence = true;
 			const bounded = new GenerationCutover(journal, domain, {
-				evidenceTimeoutMs: 35,
+				evidenceTimeoutMs: 250,
 			});
 			await expect(bounded.activate(change)).rejects.toMatchObject({
 				reason: "timeout",

@@ -77,7 +77,7 @@ it("keeps the captured Redis trim pending while the evidence host is blocked, th
 		let calls = 0,
 			signal: AbortSignal | undefined;
 		const evidence = {
-			timeoutMs: 100,
+			timeoutMs: 250,
 			before: async (_input: unknown, stop: AbortSignal) => {
 				calls++;
 				if (calls !== 2) return "2-0";

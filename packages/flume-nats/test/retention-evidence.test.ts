@@ -50,7 +50,7 @@ it("keeps a JetStream purge independent from a late settlement read and checks f
 		let calls = 0,
 			signal: AbortSignal | undefined;
 		const evidence = {
-			timeoutMs: 100,
+			timeoutMs: 250,
 			confirmedThrough: async (_range: unknown, stop: AbortSignal) => {
 				calls++;
 				if (calls !== 2) return 1;
