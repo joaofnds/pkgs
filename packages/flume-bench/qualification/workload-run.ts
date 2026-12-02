@@ -258,8 +258,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 			const offerThread = new OfferThreadMeter();
 			for (let i = 0; i < count; i++) {
 				const due = start + (i * 1000) / rate;
-				const wait = due - performance.now();
-				if (wait > 0) await delay(wait);
+				while (performance.now() < due) await delay(due - performance.now());
 				healthy();
 				if (pressureDisabled) break;
 				poll();
