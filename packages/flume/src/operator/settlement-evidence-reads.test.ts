@@ -117,8 +117,10 @@ it("holds an unanswered provider read across garbage collection and admits recov
 				`
 			const {DeploymentJournal}=require(process.argv[1]);
 			const journal=DeploymentJournal.open(process.argv[2],"read-bound");
-			try{await journal.settlementEvidenceReads({timeoutMs:20}).budget()(()=>new Promise(()=>{}));process.exitCode=1;}
+			let asked=false;
+			try{await journal.settlementEvidenceReads({timeoutMs:250}).budget()(()=>{asked=true;return new Promise(()=>{});});process.exitCode=1;}
 			catch(e){if(e.reason!=="timeout")throw e;}
+			if(!asked)process.exit(3);
 			for(let i=0;i<3;i++){Bun.gc(true);await new Promise(setImmediate);}
 			try{await journal.settlementEvidenceReads().budget()(async()=>1);process.exitCode=2;}catch(e){if(e.reason!=="busy")throw e;}
 		`,
