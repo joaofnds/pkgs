@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm, statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
 	Flume,
@@ -30,8 +30,8 @@ import { holdInDeadConsumer } from "./redis-dead-consumer";
 import {
 	environment,
 	natsStorage,
+	ResourceSampler,
 	redisStorage,
-	resources,
 } from "./workload-environment";
 import { bounded, WorkloadFleet } from "./workload-fleet";
 import { Inputs, type Kind, payload, workloads } from "./workload-inputs";
@@ -40,6 +40,8 @@ import { openOracle } from "./workload-oracle";
 
 type Case = "steady" | "burst" | "backlog" | "reclaim" | "smoke";
 const deadConsumerOfferMs = 6000;
+// The bundle step writes this worker beside the driver, so the harness hash covers it.
+const resourceWorker = "workload-resource-worker.js";
 type PendingSet = Awaited<ReturnType<typeof holdInDeadConsumer>> & {
 	worker: Pick<ResolvedOptions, "readCount" | "readTimeout" | "reclaim">;
 };
@@ -97,6 +99,12 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 	cleanup.defer(() => fixture.close());
 	const oracle = await openOracle(fixture.deployment, replicated);
 	cleanup.defer(() => oracle.close());
+	const sampler = new ResourceSampler(
+		join(dirname(process.argv[1]), resourceWorker),
+		backend,
+		replicated,
+	);
+	cleanup.defer(() => sampler.close());
 	const producer = openBroker(fixture.deployment, 4);
 	cleanup.defer(() => producer.close());
 	await producer.connect();
@@ -127,7 +135,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 					: scenario === "burst"
 						? ([["burst", config.burstMs, config.burstRate]] as const)
 						: ([["smoke", 2000, config.rate]] as const);
-	const reference = environment();
+	const reference = environment(["workload-replica.js", resourceWorker]);
 	const initial = await oracle.sample();
 	assert.ok(
 		initial.records === 0 && initial.parked === 0 && initial.replay === 0,
@@ -152,7 +160,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 			replay: initial.replay,
 			resources: initial.resources,
 		},
-		initialResources: await resources(fleet.pids, backend, replicated),
+		initialResources: await sampler.measure(fleet.pids),
 		limits: producer.publishWindow.limits,
 		workerLimits: {
 			replicas: 4,
@@ -195,7 +203,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 	let resourcePoll: Promise<void> | undefined,
 		nextResource = 0;
 	const measureResources = async () => {
-		const result = await resources(fleet.pids, backend, replicated);
+		const result = await sampler.measure(fleet.pids);
 		ledger.peak("sampledTcpConnections", result.harnessAndWorkerTcp);
 		for (const [node, usage] of Object.entries(result.nodes)) {
 			ledger.peak(`${node}DiskBytes`, usage.diskBytes);

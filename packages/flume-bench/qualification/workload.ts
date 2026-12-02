@@ -29,6 +29,7 @@ async function main() {
 				"build",
 				join(__dirname, "workload-run.ts"),
 				join(__dirname, "workload-replica.ts"),
+				join(__dirname, "workload-resource-worker.ts"),
 				"--packages=external",
 				"--format=cjs",
 				"--target=node",
