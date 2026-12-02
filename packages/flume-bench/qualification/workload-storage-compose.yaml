@@ -1,7 +1,5 @@
 x-controlled-fsync: &controlled-fsync
-  image: !reset null
   build: ./fsync-delay
-  volumes: !reset []
   tmpfs: ["/data"]
   environment:
     LD_PRELOAD: /usr/local/lib/fsync-delay.so
@@ -13,8 +11,14 @@ x-memory-store: &memory-store
       target: /data
 
 services:
-  primary: *controlled-fsync
-  replica: *controlled-fsync
+  primary:
+    <<: *controlled-fsync
+    image: !reset null
+    volumes: !reset []
+  replica:
+    <<: *controlled-fsync
+    image: !reset null
+    volumes: !reset []
   nats-a: *memory-store
   nats-b: *memory-store
   nats-c: *memory-store
