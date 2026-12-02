@@ -57,9 +57,11 @@ jobs:
         id: flume
         if: env.RELEASE == 'true'
         run: |
-          export FLUME_RELEASE_DIRECTORY="$(mktemp -d "$RUNNER_TEMP/flume-release.XXXXXXXX")"
+          FLUME_RELEASE_DIRECTORY="$(mktemp -d "$RUNNER_TEMP/flume-release.XXXXXXXX")"
+          export FLUME_RELEASE_DIRECTORY
           echo "FLUME_RELEASE_DIRECTORY=$FLUME_RELEASE_DIRECTORY" >> "$GITHUB_ENV"
-          export FLUME_QUALIFICATION_NODES="$FLUME_NODE_24:$(node -p process.execPath)"
+          FLUME_QUALIFICATION_NODES="$FLUME_NODE_24:$(node -p process.execPath)"
+          export FLUME_QUALIFICATION_NODES
           bun scripts/flume-release.ts qualify
       - run: bun run publish
         if: env.RELEASE == 'true'
