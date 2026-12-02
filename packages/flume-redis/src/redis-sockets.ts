@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { channel } from "node:diagnostics_channel";
 import { Socket } from "node:net";
 import { RedisClientOptions } from "redis";
+import { ReadyDeadlineError } from "./ready-deadline-error";
 import { RedisDialLookup } from "./redis-dial-lookup";
 import { RedisNativeReconnect } from "./redis-native-reconnect";
 
@@ -25,6 +26,10 @@ export class RedisSockets {
 	private stopped = false;
 	private observing = false;
 	private native?: RedisNativeReconnect;
+	private ready?: {
+		readonly client: { readonly isReady: boolean };
+		readonly withinMs: number;
+	};
 	private readonly retirement = Promise.withResolvers<void>();
 	private readonly revoked = new Error("Redis socket revoked");
 
@@ -69,7 +74,14 @@ export class RedisSockets {
 		return { ...redis, socket };
 	}
 
-	watch(client: ConstructorParameters<typeof RedisNativeReconnect>[0]): void {
+	// The SDK bounds a dial but not the handshake after it, so a peer that
+	// accepts and never answers would hold a reconnect forever. Destroying the
+	// socket hands it back to the SDK's reconnect loop.
+	watch(
+		client: ConstructorParameters<typeof RedisNativeReconnect>[0],
+		readyWithinMs: number,
+	): void {
+		this.ready = { client, withinMs: readyWithinMs };
 		this.native = new RedisNativeReconnect(client, () => {
 			this.awaitingDial = true;
 		});
@@ -101,7 +113,15 @@ export class RedisSockets {
 		this.latest?.revoke();
 		this.latest = physical;
 		this.active.set(socket, physical);
+		const ready = this.ready;
+		const deadline =
+			ready &&
+			setTimeout(() => {
+				if (this.latest === physical && !ready.client.isReady)
+					socket.destroy(new ReadyDeadlineError(ready.withinMs));
+			}, ready.withinMs).unref();
 		socket.once("close", () => {
+			clearTimeout(deadline);
 			physical.revoke();
 			this.active.delete(socket);
 			if (this.latest === physical) this.latest = undefined;

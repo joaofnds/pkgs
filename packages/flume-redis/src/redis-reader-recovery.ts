@@ -19,7 +19,8 @@ export class RedisReaderRecovery {
 
 	constructor(
 		private readonly redis: RedisClientOptions,
-		options?: ManagedReplacementOptions,
+		options: ManagedReplacementOptions | undefined,
+		private readonly readyWithinMs: number,
 	) {
 		this.admission = new ManagedReplacement(
 			{
@@ -82,7 +83,7 @@ export class RedisReaderRecovery {
 			await sockets.close();
 			throw error;
 		}
-		sockets.watch(reader);
+		sockets.watch(reader, this.readyWithinMs);
 
 		let socketFailure: unknown;
 		const terminated = (cause: unknown) => {
