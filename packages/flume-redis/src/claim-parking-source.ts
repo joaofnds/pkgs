@@ -43,26 +43,27 @@ export async function claimParkingSource(
 	const directory = { state: key, revision, limit };
 	const stripe = parkingStripeKey(directory, operation);
 	try {
-		const [, start, pending, end, slots, stripeValue] = await Promise.all([
+		const [[clock, pending], , slots, stripeValue] = await Promise.all([
+			// TIME inside the transaction reads the instant XPENDING measures idle at,
+			// which dates the delivery exactly. Its EXEC drops every WATCH, so it runs first.
+			reader.multi().time().xPendingRange(stream, group, id, id, 1).execTyped(),
 			reader.watch([key, stripe]),
-			reader.sendCommand(["TIME"]),
-			readPending(),
-			reader.sendCommand(["TIME"]),
 			parkingSlots(reader, directory),
 			reader.get(stripe),
 		]);
 		if (!stripeValue) throw drift("registered parking stripe");
 		const observed = pending[0];
 		if (!observed) return [];
-		const remaining = minIdleTime - observed.millisecondsSinceLastDelivery;
-		const early = remaining > 0;
+		const now = redisNow(clock);
+		const deliveredAt = now - observed.millisecondsSinceLastDelivery;
+		const early = observed.millisecondsSinceLastDelivery < minIdleTime;
 		const through = source.recoverThrough;
-		if (through !== undefined && redisNow(start) <= through) return;
+		if (through !== undefined && now <= through) return;
 		if (
 			early &&
 			(through === undefined ||
 				String(observed.consumer) !== consumer ||
-				redisNow(end) - observed.millisecondsSinceLastDelivery > through)
+				deliveredAt > through)
 		)
 			return [];
 
@@ -82,7 +83,7 @@ export async function claimParkingSource(
 			// A recent uncharged source has no slot fence. Expiry aborts this
 			// WATCH before another reader can claim the source at its native idle time.
 			check();
-			await reader.set(guard, token, { PXAT: redisNow(start) + remaining - 1 });
+			await reader.set(guard, token, { PXAT: deliveredAt + minIdleTime - 1 });
 			const [, armed, current] = await Promise.all([
 				reader.watch(guard),
 				reader.get(guard),
