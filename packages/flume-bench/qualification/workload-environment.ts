@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { once } from "node:events";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { arch, cpus, hostname, platform, release } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
-import { Worker } from "node:worker_threads";
 
 const exec = promisify(execFile);
 export function rootOf(name: string, from?: string) {
@@ -242,45 +240,4 @@ export async function resources(
 			.length,
 		nodes: Object.fromEntries(nodes),
 	};
-}
-export interface ResourceRequest {
-	pids: number[];
-	backend: "redis" | "nats";
-	replicated: boolean;
-}
-type ResourceReply =
-	{ measured: Awaited<ReturnType<typeof resources>> } | { failure: unknown };
-// Starting a process blocks the calling thread for a time that grows with its memory,
-// so the sampler starts lsof and docker on a worker, away from the paced offer loop.
-export class ResourceSampler {
-	readonly #worker: Worker;
-	readonly #target: Omit<ResourceRequest, "pids">;
-	#measuring = false;
-	#failure: unknown;
-	constructor(entry: string, target: Omit<ResourceRequest, "pids">) {
-		this.#worker = new Worker(entry);
-		// A worker that fails while idle would otherwise crash the run before its cleanup.
-		this.#worker.on("error", (failure) => {
-			this.#failure ??= failure;
-		});
-		this.#target = target;
-	}
-	async measure(pids: number[]) {
-		if (this.#failure) throw this.#failure;
-		const request: ResourceRequest = { pids, ...this.#target };
-		assert.ok(!this.#measuring, "one resource sample at a time");
-		this.#measuring = true;
-		this.#worker.postMessage(request);
-		const [reply]: ResourceReply[] = await once(
-			this.#worker,
-			"message",
-		).finally(() => {
-			this.#measuring = false;
-		});
-		if ("failure" in reply) throw reply.failure;
-		return reply.measured;
-	}
-	async close() {
-		await this.#worker.terminate();
-	}
 }

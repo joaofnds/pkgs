@@ -27,16 +27,12 @@ import {
 import { reportFailure } from "./failure-report";
 import { recordObservation } from "./observations";
 import { holdInDeadConsumer } from "./redis-dead-consumer";
-import {
-	environment,
-	natsStorage,
-	ResourceSampler,
-	redisStorage,
-} from "./workload-environment";
+import { environment, natsStorage, redisStorage } from "./workload-environment";
 import { bounded, WorkloadFleet } from "./workload-fleet";
 import { Inputs, type Kind, payload, workloads } from "./workload-inputs";
 import { offerPacing, WorkloadLedger } from "./workload-ledger";
 import { openOracle } from "./workload-oracle";
+import { ResourceSampler } from "./workload-resource-sampler";
 
 type Case = "steady" | "burst" | "backlog" | "reclaim" | "smoke";
 const deadConsumerOfferMs = 6000;
@@ -102,6 +98,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 	const sampler = new ResourceSampler(
 		join(dirname(process.argv[1]), resourceWorker),
 		{ backend, replicated },
+		30000,
 	);
 	cleanup.defer(() => sampler.close());
 	const producer = openBroker(fixture.deployment, 4);
