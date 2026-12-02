@@ -4,7 +4,8 @@
 **Author:** experiment run with Claude Code
 **Scope:** (A) making the NATS JetStream adapter competitive with the Redis adapter,
 (B) a one-off Dragonfly-vs-Redis comparison, (C) a multi-core saturation study that
-ramps concurrent producers/consumers until each backend (or the client) is the bottleneck.
+ramps concurrent producers/consumers until each backend (or the client) is the bottleneck,
+and (D) the release qualification matrix on the adapters as they ship.
 
 This document is the durable record of the experiment. The saturation sweep is expensive
 to run (it saturates every core on the test machine), so **all measurements are captured
@@ -13,14 +14,14 @@ here** — re-running should not be necessary to recover any number below.
 `readCount` below is the name the NATS adapter's concurrency option carried at
 measurement time; `PKGS-12` renamed it to `concurrency`. The figures are unchanged.
 
-Every NATS figure here predates the current adapter. It was measured with the
+Every NATS figure in Parts A to C predates the current adapter. It was measured with the
 `nats@2.29.3` v2 client against `nats:2.10`. Part A's baseline row waited for the
 server to confirm each acknowledgement through a sequential drain, and every later
 consumer figure used acknowledgements the client queued without waiting for the
 server. The adapter now uses the `@nats-io` 3.4.0 clients, waits for the server to
 confirm each acknowledgement through a concurrent drain, and is qualified against
-`nats:2.15.3`. None of these figures has been re-measured on that combination, so run
-the current matrix the [README](./README.md) describes for comparisons.
+`nats:2.15.3`. None of those figures has been re-measured on that combination. Part D
+measures the current adapters.
 
 ---
 
@@ -354,6 +355,122 @@ into multiple streams is the lever** to raise the NATS ceiling — not more core
 | dragonfly | shared | 770,722 | 12 | unsaturated |
 | nats | independent | 142,089 | 4 | unsaturated (single-stream) |
 | nats | shared | 137,154 | 4 | unsaturated (single-stream) |
+
+---
+
+## Part D: release qualification on the shipping adapters
+
+Run from 2026-12-01 to 2026-12-02 on the archives that qualified for release:
+`@joaofnds/flume` 0.1.0, `@joaofnds/flume-redis` 0.2.0, `@joaofnds/flume-nats` 0.3.0 and
+`@joaofnds/throughput` 0.6.10, with sha256 digests starting `3ac9ab66`, `ae77d800`,
+`49a65faa` and `5b91f4a9`. The core [README](../flume/README.md#release-qualification)
+defines the reference workloads and their gates, and this package's
+[README](./README.md#resilience-qualification-measurements) defines the measurement rules.
+
+### Environment
+
+| | |
+|---|---|
+| Machine | Apple M5 Pro, 18 cores, Darwin 27.2.0, shared with other work |
+| Runtimes | Node 24.22.3 and Node 26.13.1, every gate on both |
+| Redis | 8.10.3, primary and replica, `appendfsync always` with a fixed 1 ms fsync delay, data on tmpfs, 1 GiB `maxmemory` with `noeviction` |
+| NATS | 2.15.3, three servers, R3 file streams with data on tmpfs |
+| Clients | `redis` 6.3.1, `@nats-io/nats-core`, `@nats-io/jetstream` and `@nats-io/transport-node` 3.4.0 |
+
+Each gate ran through `bun scripts/flume-release.ts local` and passed the release script's
+validators. The harness refuses to judge a run whose producer fell behind its pacing
+tolerance, which other work on the machine caused for some gates. Those gates were rerun
+alone once the machine was quiet. Every pass ran the same archive bytes and the same
+harness build.
+
+### Accepted guarantee
+
+On both adapters, settlement waits for the broker to confirm it. Redis replies to `XACK`,
+and JetStream answers `ackAck()` within a bounded timeout, in place of the fire-and-forget
+`ack()` that Part A measured. An independent ledger checked every run. Every confirmed
+publish had exactly one committed effect per subscription, through the failovers as well,
+and no effect was committed twice.
+
+### Steady windows
+
+Each cell ran three 60-second windows after a 15-second warm-up. The ranges span both
+Nodes.
+
+| broker | workload | gate per window | lowest window | publish p99 | admitted to commit p50 | admitted to commit p99 |
+|---|---|---|---|---|---|---|
+| Redis | jobs | 5920 of 6000 | 5987 | 2.3 to 2.4 ms | 23.3 to 23.5 ms | 55.7 to 68.0 ms |
+| Redis | service events | 23856 of 24000 | 23950 | 4.4 to 4.8 ms | 10.9 to 11.5 ms | 66.9 to 95.6 ms |
+| NATS | jobs | 5920 of 6000 | 5987 | 1.0 to 5.3 ms | 21.0 to 21.6 ms | 55.1 to 199.6 ms |
+| NATS | service events | 23856 of 24000 | 23950 | 1.2 to 2.4 ms | 5.9 ms | 30.8 to 100.1 ms |
+
+What a window fell short of settled after the window closed, and every effect
+reconciled. Handlers take 20 ms for 90% of jobs and 5 ms for 90% of events, which sets
+most of the admitted-to-commit time.
+
+### Bursts
+
+Jobs arrive at 250 per second for 10 seconds, and service events at 400 per second for 5
+seconds. These figures come from one run per Node on a quiet machine.
+
+| broker | workload | admitted to commit p50 | admitted to commit p99 | backlog cleared after ingress stopped |
+|---|---|---|---|---|
+| Redis | jobs | 24.5 to 24.6 ms | 69.9 to 89.3 ms | 55 to 59 ms |
+| Redis | service events | 1.37 to 1.41 s | 2.64 to 2.65 s | 2.7 s |
+| NATS | jobs | 20.8 ms | 52.4 to 56.0 ms | 54 to 55 ms |
+| NATS | service events | 5.4 to 5.5 ms | 21.8 to 22.6 ms | 54 ms |
+
+Every burst publish was confirmed. Redis service events queue during the burst and clear
+2.7 seconds after it ends, which fits the [Redis guide](../flume-redis/README.md)'s
+statement that a 1 ms fsync leaves almost no capacity above the reference service-event
+rate. While other work loaded the machine, the same bursts still passed, but the medians
+grew to as much as 17.8 seconds, so burst latency measured on a busy machine describes
+the machine.
+
+### Worker outage
+
+Every worker stops while 15 minutes of jobs (90000) or 5 minutes of service events
+(60000 events, 120000 effects) arrive. The brokers retained all of it. The gate allows
+60 seconds from the workers' return to the first effect.
+
+| broker | workload | first effect after the workers return | backlog drained |
+|---|---|---|---|
+| Redis | jobs | 224 to 234 ms | 259 to 263 s |
+| Redis | service events | 266 to 308 ms | 233 to 246 s |
+| NATS | jobs | 241 to 256 ms | 147 to 153 s |
+| NATS | service events | 213 to 229 ms | 64 s |
+
+### Failover
+
+Each workload ran two repetitions per Node. The Redis suite cuts replication, kills the
+primary under load and recovers the way the operator runbook says, by promoting the
+replica, copying the missing records back and issuing a fresh worker credential. The
+JetStream suite kills the stream leader, and the remaining servers elect a new one.
+
+| broker | broker available again | backlog drained |
+|---|---|---|
+| Redis | 7.2 to 9.9 s | 29.9 to 30.7 s |
+| NATS | 5.1 to 6.9 s | 5.4 to 35.4 s |
+
+No confirmed publish went missing, and no effect was committed twice.
+
+### Cost of the guarantee
+
+Measured on 2026-12-01 on the same machine, with Node 26.13.1 and the same storage:
+
+- `ackAck()` takes 0.52 to 0.68 ms at p50 and 1.2 to 1.4 ms at p99 per ack, against 2.9
+  to 5.5 µs for `ack()`, and adds about 0.6 to 0.8 ms to the median offer-to-settlement
+  time. Every window still settled the full reference rate for both workloads, so the
+  cost is latency, not throughput (`qualify:ack-cost` at 5f77b28).
+- The broker round trip dominates a publish. `XADD` takes 1.14 to 1.21 ms at p50 and a
+  JetStream publish 0.19 to 0.46 ms, across 1, 4 and 60 KiB payloads. Flume's own emit
+  and delivery take 9.7, 23.7 and 299.7 µs at those sizes, about 0.38% of one core for
+  the job burst and 0.58% for the service-event burst (`qualify:costs` at 3692cbf).
+
+These runs show that the release keeps up with the reference rates at the default
+settings. They do not find the rate at which it falls behind, and every broker shared
+one Docker host. The README's
+[local release qualification](./README.md#local-release-qualification) section says how
+to rerun the matrix or a single gate.
 
 ---
 
