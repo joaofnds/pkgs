@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { getPriority } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Deployment } from "../benchmark/bench-topology";
@@ -13,8 +14,6 @@ import {
 	workloads,
 } from "./workload-inputs";
 import type { WorkloadLedger } from "./workload-ledger";
-
-export const replicaNice = 10;
 
 export async function bounded<T>(
 	operation: Promise<T>,
@@ -88,6 +87,7 @@ export class WorkloadFleet {
 		private readonly ledger: WorkloadLedger,
 		private readonly root: string,
 		private readonly kind: Kind,
+		private readonly niceAboveRunner: number,
 	) {
 		for (const effect of workloads[kind].effects)
 			createServiceDatabase(this.dbPath(effect));
@@ -134,7 +134,7 @@ export class WorkloadFleet {
 			const entry = join(dirname(process.argv[1]), "workload-replica.js");
 			const child = spawn(
 				"nice",
-				["-n", String(replicaNice), process.execPath, entry],
+				["-n", String(this.niceAboveRunner), process.execPath, entry],
 				{
 					// The parent owns broker administration. A worker receives only its runtime deployment over IPC.
 					env: { PATH: process.env.PATH },
@@ -306,6 +306,11 @@ export class WorkloadFleet {
 			});
 			child.send(cfg);
 			await startup(ready.promise, 15000, "replica startup timeout");
+			assert.equal(
+				getPriority(child.pid) - getPriority(),
+				this.niceAboveRunner,
+				`${cfg.replica} runs at a nice value other than ${this.niceAboveRunner} above the runner`,
+			);
 			let best = Infinity;
 			for (let n = 0; n < 5; n++) {
 				pong = Promise.withResolvers<number>();

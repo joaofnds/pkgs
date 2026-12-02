@@ -28,7 +28,7 @@ import { reportFailure } from "./failure-report";
 import { recordObservation } from "./observations";
 import { holdInDeadConsumer } from "./redis-dead-consumer";
 import { environment, natsStorage, redisStorage } from "./workload-environment";
-import { bounded, replicaNice, WorkloadFleet } from "./workload-fleet";
+import { bounded, WorkloadFleet } from "./workload-fleet";
 import { Inputs, type Kind, payload, workloads } from "./workload-inputs";
 import { offerPacing, WorkloadLedger } from "./workload-ledger";
 import { OfferThreadMeter } from "./workload-offer-thread";
@@ -113,8 +113,10 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 		codec: new JsonCodec(),
 		probe: new LoggingProbe({ info() {}, warn() {}, error() {} }),
 	});
+	// A burst offers fastest, so its lag limit of eight intervals is the tightest of any phase. Its replicas yield to the offer loop on a busy host.
+	const replicaNiceAboveRunner = scenario === "burst" ? 10 : 0;
 	const ledger = new WorkloadLedger(config.effects),
-		fleet = new WorkloadFleet(ledger, dir, kind);
+		fleet = new WorkloadFleet(ledger, dir, kind, replicaNiceAboveRunner);
 	cleanup.defer(() => fleet.close());
 	if (!workersUnavailable) await fleet.start(fixture.deployment, seed);
 	const phases =
@@ -165,7 +167,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 			slotsPerReplica: 4,
 			waitersPerReplica: 1,
 			maxBytesPerSlot: backend === "redis" ? 65536 : 65536 + 512,
-			nice: replicaNice,
+			niceAboveRunner: replicaNiceAboveRunner,
 		},
 		pacingPolicy: { producerWindowFraction: 1 / 8, maxEarlyIntervals: 1 },
 		phases,

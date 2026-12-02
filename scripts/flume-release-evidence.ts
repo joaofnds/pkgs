@@ -480,7 +480,7 @@ export function validateObservations(
 		);
 		const start = cell.find((row) => row.type === "start");
 		assert.ok(start);
-		verifyWorkloadStart(start, node, backend, kind, archives);
+		verifyWorkloadStart(start, node, backend, scenario, kind, archives);
 		verifyWorkloadSamples(
 			backend,
 			scenario,

@@ -114,7 +114,7 @@ async function run() {
 	};
 	const ingress = await producer(old);
 	const ledger = new WorkloadLedger(scopes),
-		fleet = new WorkloadFleet(ledger, root, kind);
+		fleet = new WorkloadFleet(ledger, root, kind, 0);
 	cleanup.defer(() => fleet.close());
 	await fleet.start(deploy(old), seed);
 	const workerReplicas = fleet.pids.length;

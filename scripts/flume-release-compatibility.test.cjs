@@ -528,7 +528,7 @@ test("a completed workload reports its exact runtime, replicated broker, broker 
 			slotsPerReplica: 4,
 			waitersPerReplica: 1,
 			maxBytesPerSlot: 65536,
-			nice: 10,
+			niceAboveRunner: 0,
 		},
 		pacingPolicy: { producerWindowFraction: 1 / 8, maxEarlyIntervals: 1 },
 		broker: {
@@ -802,6 +802,12 @@ test("a completed workload reports its exact runtime, replicated broker, broker 
 		{ cumulativePeaks: { ...peaks, workerDeliveryWaiters: 5 } },
 		{ cumulativePeaks: { ...peaks, workerDeliveryBytes: 16 * 65536 + 1 } },
 		{ pacing: { ...windows[3].pacing, maxLagMs: 41 } },
+		{
+			pacing: {
+				...windows[3].pacing,
+				maxEarlyMs: windows[3].pacing.intervalMs + 1,
+			},
+		},
 		{ pacing: { ...windows[3].pacing, maxOffersInInterval: 9 } },
 		{ pacing: { ...windows[3].pacing, omitted: 1 } },
 	])
@@ -919,6 +925,28 @@ test("a completed workload reports its exact runtime, replicated broker, broker 
 		),
 	])
 		assert.throws(() => verify({ ...start, ...invalid }));
+	const { niceAboveRunner: _, ...withoutNice } = start.workerLimits;
+	for (const workerLimits of [
+		{ ...start.workerLimits, niceAboveRunner: 10 },
+		withoutNice,
+	])
+		assert.throws(() => verify({ ...start, workerLimits }), /niceAboveRunner/);
+	const { verifyWorkloadStart } = require("./flume-release-workload.ts");
+	const startBurst = (niceAboveRunner) =>
+		verifyWorkloadStart(
+			{
+				...start,
+				scenario: "burst",
+				workerLimits: { ...start.workerLimits, niceAboveRunner },
+			},
+			"26.13.1",
+			"redis",
+			"burst",
+			"events",
+			archives,
+		);
+	startBurst(10);
+	assert.throws(() => startBurst(0), /niceAboveRunner/);
 	assert.throws(() => verify(start, done, []));
 	for (const observation of [
 		{ ...sample, cumulativeClientSettlements: undefined },

@@ -181,7 +181,7 @@ async function run() {
 	);
 	cleanup.defer(() => oracle.close());
 	const ledger = new WorkloadLedger(config.effects);
-	const fleet = new WorkloadFleet(ledger, directory, kind);
+	const fleet = new WorkloadFleet(ledger, directory, kind, 0);
 	cleanup.defer(() => fleet.close());
 	await fleet.start(deployment, seed);
 	assert.equal(fleet.pids.length, 4);
