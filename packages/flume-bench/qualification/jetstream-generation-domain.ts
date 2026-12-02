@@ -21,6 +21,7 @@ import { NatsTopologyOperator } from "@joaofnds/flume-nats/operator";
 import { JetStreamManager } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 import { JetStreamGenerationWitness } from "./jetstream-generation-witness";
+import { restartEvidence } from "./jetstream-restart-evidence";
 import { eventually, LocalBrokerLab } from "./local-broker-lab";
 
 export const nodes = ["nats-a", "nats-b", "nats-c"] as const;
@@ -285,7 +286,7 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 				...nodes,
 			);
 		} catch (cause) {
-			const [status, log] = await Promise.all([
+			const [status, ...logs] = await Promise.all([
 				this.compose(
 					"ps",
 					"--all",
@@ -293,16 +294,16 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 					"{{.Name}} {{.Status}}",
 					...nodes,
 				),
-				this.compose("logs", "--no-color", "--since", since, ...nodes),
+				...nodes.map((node) =>
+					this.compose("logs", "--no-color", "--since", since, node),
+				),
 			]);
-			const lines = log.split("\n");
-			const diagnostics = lines.filter((line) => !line.includes("[INF]"));
 			throw new Error(
 				[
 					"JetStream restart failed",
 					String(cause),
 					status,
-					...diagnostics.slice(-30),
+					...logs.flatMap(restartEvidence),
 				].join("\n"),
 				{ cause },
 			);
