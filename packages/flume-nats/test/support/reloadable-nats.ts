@@ -124,7 +124,7 @@ export class ReloadableNats implements AsyncDisposable {
 
 	async [Symbol.asyncDispose](): Promise<void> {
 		try {
-			await run("docker", ["rm", "--force", this.id]);
+			await run("docker", ["kill", "--signal=TERM", this.id]);
 		} finally {
 			await rm(this.directory, { recursive: true, force: true });
 		}
