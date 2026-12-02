@@ -28,6 +28,20 @@ type NodeName = (typeof nodes)[number];
 
 const profile = { liveBytes: 1024 ** 2, parkingBytes: 1024 ** 2 };
 const serverConfig = "/etc/nats/generation.conf";
+const monitoring = "127.0.0.1:8222";
+const restartSeconds = 45;
+const everyStreamAndConsumerCurrent = {
+	test: [
+		"CMD",
+		"wget",
+		"-q",
+		"-O",
+		"/dev/null",
+		`http://${monitoring}/healthz`,
+	],
+	start_period: `${restartSeconds}s`,
+	start_interval: "250ms",
+};
 function jobsManifest(generation: string) {
 	return new TopologyManifest({
 		generation,
@@ -208,6 +222,7 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 		return {
 			server_name: node,
 			port: 4222,
+			http: monitoring,
 			authorization: { users },
 			jetstream: {
 				store_dir: "/data",
@@ -240,7 +255,13 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 			this.overlay,
 			JSON.stringify({
 				services: Object.fromEntries(
-					nodes.map((node) => [node, { command: ["-c", serverConfig] }]),
+					nodes.map((node) => [
+						node,
+						{
+							command: ["-c", serverConfig],
+							healthcheck: everyStreamAndConsumerCurrent,
+						},
+					]),
 				),
 			}),
 		);
@@ -256,7 +277,13 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 	private async restart() {
 		const since = new Date().toISOString();
 		try {
-			await this.compose("start", "--wait", "--wait-timeout", "45", ...nodes);
+			await this.compose(
+				"start",
+				"--wait",
+				"--wait-timeout",
+				String(restartSeconds),
+				...nodes,
+			);
 		} catch (cause) {
 			const [status, log] = await Promise.all([
 				this.compose(
