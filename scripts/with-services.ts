@@ -7,6 +7,8 @@ const service =
 if (service !== undefined && service !== "redis" && service !== "nats")
 	throw new Error("Expected an isolated Redis or NATS service");
 const env = { ...process.env };
+const run = randomUUID();
+env.WORKSPACE_TEST_RUN = run;
 if (service) env.COMPOSE_PROJECT_NAME = `pkgs-test-${service}-${randomUUID()}`;
 if (command.length === 0) {
 	throw new Error("A command is required");
@@ -19,6 +21,47 @@ let child: Bun.Subprocess | undefined;
 function interrupt(signal: "SIGINT" | "SIGTERM") {
 	signalExitCode = signal === "SIGINT" ? 130 : 143;
 	child?.kill(signal);
+}
+
+async function containersLeft(): Promise<string[]> {
+	const list = Bun.spawn(
+		[
+			"docker",
+			"ps",
+			"--all",
+			"--quiet",
+			"--filter",
+			`label=pkgs.test-run=${run}`,
+		],
+		{ stdout: "pipe", stderr: "inherit", timeout: 5000 },
+	);
+	const [ids, status] = await Promise.all([
+		new Response(list.stdout as ReadableStream).text(),
+		list.exited,
+	]);
+	if (status !== 0)
+		throw new Error("Could not list this run's test containers");
+	return ids.split("\n").filter(Boolean);
+}
+
+/** A test stops its own containers with TERM and --rm removes them once they exit,
+ * so the run waits for that and removes by force only what outlives the wait. */
+async function removeTestContainers(): Promise<number> {
+	let left = await containersLeft();
+	for (
+		const deadline = Date.now() + 15_000;
+		left.length > 0 && Date.now() < deadline;
+		left = await containersLeft()
+	)
+		await Bun.sleep(250);
+	if (left.length === 0) return 0;
+	console.error(`Removing test containers that outlived the run: ${left}`);
+	return Bun.spawn(["docker", "rm", "--force", ...left], {
+		stdout: "ignore",
+		stderr: "inherit",
+		timeout: 30_000,
+		killSignal: "SIGKILL",
+	}).exited;
 }
 
 process.on("SIGINT", () => interrupt("SIGINT"));
@@ -68,6 +111,11 @@ try {
 	}
 } finally {
 	child = undefined;
+	const removeCode = await removeTestContainers().catch((error) => {
+		console.error(error);
+		return 1;
+	});
+	if (exitCode === 0) exitCode = removeCode;
 	const stop = Bun.spawn(
 		["docker", "compose", "down", ...(service ? ["--volumes"] : [])],
 		{

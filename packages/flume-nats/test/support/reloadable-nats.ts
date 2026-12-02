@@ -57,6 +57,9 @@ export class ReloadableNats implements AsyncDisposable {
 				"run",
 				"--detach",
 				"--rm",
+				...(process.env.WORKSPACE_TEST_RUN
+					? ["--label", `pkgs.test-run=${process.env.WORKSPACE_TEST_RUN}`]
+					: []),
 				"--publish",
 				"127.0.0.1::4222",
 				...(websocket ? ["--publish", "127.0.0.1::4224"] : []),
@@ -124,7 +127,12 @@ export class ReloadableNats implements AsyncDisposable {
 
 	async [Symbol.asyncDispose](): Promise<void> {
 		try {
-			await run("docker", ["kill", "--signal=TERM", this.id]);
+			await run("docker", ["kill", "--signal=TERM", this.id]).catch(
+				(error: { stderr?: string }) => {
+					if (!/No such container|is not running/.test(error.stderr ?? ""))
+						throw error;
+				},
+			);
 		} finally {
 			await rm(this.directory, { recursive: true, force: true });
 		}
