@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      gates:
+        description: Run these qualification gates instead of releasing, comma-separated as scripts/flume-release-evidence.ts names them, for example "26.13.1 burst nats events"
+        type: string
+        default: ""
 
 jobs:
   build:
@@ -16,7 +21,7 @@ jobs:
       id-token: write # to use OIDC for npm provenance
     env:
       NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      RELEASE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+      RELEASE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.gates == '' }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -51,6 +56,19 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 26.13.1
+      - run: echo "FLUME_QUALIFICATION_NODES=$FLUME_NODE_24:$(node -p process.execPath)" >> "$GITHUB_ENV"
+      - name: qualify the named Flume gates without releasing
+        if: github.event_name == 'workflow_dispatch' && inputs.gates != ''
+        env:
+          GATES: ${{ inputs.gates }}
+        run: |
+          names="$(printf '%s' "$GATES" | tr '\n' ',' | sed -E 's/[[:space:]]*,[[:space:]]*/,/g')"
+          IFS=, read -r -a gates <<< "$names"
+          if [ "${#gates[@]}" -eq 0 ]; then
+            echo "::error::the gates input names no gate"
+            exit 1
+          fi
+          scripts/with-runner-cpu.sh bun scripts/flume-release.ts local "${gates[@]}"
       - run: bun run version
         if: env.RELEASE == 'true'
       - name: qualify Flume release archives
@@ -60,9 +78,7 @@ jobs:
           FLUME_RELEASE_DIRECTORY="$(mktemp -d "$RUNNER_TEMP/flume-release.XXXXXXXX")"
           export FLUME_RELEASE_DIRECTORY
           echo "FLUME_RELEASE_DIRECTORY=$FLUME_RELEASE_DIRECTORY" >> "$GITHUB_ENV"
-          FLUME_QUALIFICATION_NODES="$FLUME_NODE_24:$(node -p process.execPath)"
-          export FLUME_QUALIFICATION_NODES
-          bun scripts/flume-release.ts qualify
+          scripts/with-runner-cpu.sh bun scripts/flume-release.ts qualify
       - name: push the release commit and tags
         if: env.RELEASE == 'true'
         run: git push --atomic --follow-tags
