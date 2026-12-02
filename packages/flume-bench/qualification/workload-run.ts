@@ -263,10 +263,10 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 				healthy();
 				if (pressureDisabled) break;
 				poll();
-				const issued = performance.now(),
-					id = ledger.offer(issued),
-					{ bytes } = inputs.at(id);
+				const issued = performance.now();
 				offerThread.mark(issued);
+				const id = ledger.offer(issued),
+					{ bytes } = inputs.at(id);
 				ledger.peak("offerLagMs", Math.max(0, issued - due));
 				const call = app
 					.emitEncoded(kind, payload(id, bytes), { id: String(id) })
@@ -301,7 +301,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 					count,
 					producer.publishWindow.limits.maxCount,
 				),
-				offerThread: offerThread.stalls(),
+				offerThread: offerThread.stop(),
 			};
 			if (pressureDisabled && pacing.omitted) {
 				recordObservation({

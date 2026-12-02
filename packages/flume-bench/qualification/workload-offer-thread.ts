@@ -1,18 +1,23 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { type GcPause, type OfferMark, offerStalls } from "./workload-pacing";
 
 const schedstat = "/proc/thread-self/schedstat";
 
 export class OfferThreadMeter {
 	private readonly marks: OfferMark[] = [];
-	private readonly gcPauses: GcPause[] = [];
-	private readonly reportsRunQueue = process.platform === "linux";
-	private readonly gc = new PerformanceObserver((list) => {
-		for (const entry of list.getEntries())
-			this.gcPauses.push({ at: entry.startTime, ms: entry.duration });
-	});
+	private readonly reportsRunQueue = existsSync(schedstat);
+	private readonly gcPauses?: GcPause[];
+	private readonly gc?: PerformanceObserver;
 
 	constructor() {
+		if (!PerformanceObserver.supportedEntryTypes.includes("gc")) return;
+
+		const gcPauses: GcPause[] = [];
+		this.gcPauses = gcPauses;
+		this.gc = new PerformanceObserver((list) => {
+			for (const entry of list.getEntries())
+				gcPauses.push({ at: entry.startTime, ms: entry.duration });
+		});
 		this.gc.observe({ entryTypes: ["gc"] });
 	}
 
@@ -27,9 +32,13 @@ export class OfferThreadMeter {
 		);
 	}
 
-	stalls() {
-		this.gc.disconnect();
-		return offerStalls(this.marks, this.gcPauses, 10);
+	stop() {
+		this.gc?.disconnect();
+		return offerStalls({
+			marks: this.marks,
+			gcPauses: this.gcPauses,
+			limit: 10,
+		});
 	}
 }
 
