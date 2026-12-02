@@ -42,6 +42,7 @@ const everyStreamAndConsumerCurrent = {
 	],
 	start_period: `${restartSeconds}s`,
 	start_interval: "250ms",
+	retries: 1,
 };
 function jobsManifest(generation: string) {
 	return new TopologyManifest({
@@ -278,13 +279,7 @@ export class LocalJetStreamGeneration implements GenerationDomain {
 	private async restart() {
 		const since = new Date().toISOString();
 		try {
-			await this.compose(
-				"start",
-				"--wait",
-				"--wait-timeout",
-				String(restartSeconds),
-				...nodes,
-			);
+			await this.compose("start", "--wait", ...nodes);
 		} catch (cause) {
 			const [status, ...logs] = await Promise.all([
 				this.compose(
