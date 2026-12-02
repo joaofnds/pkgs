@@ -685,7 +685,9 @@ the default settings, with Redis at a fixed 1 ms fsync cost and each JetStream
 file store on tmpfs. It does not find the rate at which a release falls behind,
 so higher rates and tuned settings beyond the tuning examples are not
 qualified. The broker guides say what the qualified storage means for yours.
-Every broker in the qualification shares one Docker host, so the suites cover
+[Part D of the benchmark report](../flume-bench/REPORT.md#part-d-release-qualification-of-the-current-adapters)
+gives the figures that local runs of this matrix measured and the machine they
+ran on. Every broker in the qualification shares one Docker host, so the suites cover
 process, network and retained-volume faults on that host. A failure of the
 physical host, its power or its storage controller takes every replica down
 together and lies outside what qualification shows. Broker backup and restore
