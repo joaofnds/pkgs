@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { offerStalls } from "./workload-pacing";
+import { offerStalls, waitUntil } from "./workload-pacing";
 
 describe("offerStalls", () => {
 	test("ranks the gaps between offers by wall time and keeps the longest", () => {
@@ -84,5 +84,38 @@ describe("offerStalls", () => {
 			cpuMs: 1,
 			longest: [{ offer: 1, wallMs: 5, cpuMs: 1 }],
 		});
+	});
+});
+
+describe("waitUntil", () => {
+	test("returns only once the clock reaches the due time when timers wake early", async () => {
+		let now = 0;
+		const requested: number[] = [];
+
+		await waitUntil(
+			2.5,
+			() => now,
+			async (ms) => {
+				requested.push(ms);
+				now += Math.max(ms - 1.5, 0.5);
+			},
+		);
+
+		assert.ok(now >= 2.5);
+		assert.deepEqual(requested, [2.5, 1.5, 1, 0.5]);
+	});
+
+	test("does not wait for a time already passed", async () => {
+		let sleeps = 0;
+
+		await waitUntil(
+			2.5,
+			() => 3,
+			async () => {
+				sleeps++;
+			},
+		);
+
+		assert.equal(sleeps, 0);
 	});
 });

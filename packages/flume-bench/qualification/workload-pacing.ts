@@ -123,3 +123,11 @@ function pausedMs(gcPauses: readonly GcPause[], from: number, to: number) {
 		return sum + Math.max(0, overlap);
 	}, 0);
 }
+
+export async function waitUntil(
+	due: number,
+	now: () => number,
+	sleep: (ms: number) => Promise<unknown>,
+) {
+	for (let wait = due - now(); wait > 0; wait = due - now()) await sleep(wait);
+}

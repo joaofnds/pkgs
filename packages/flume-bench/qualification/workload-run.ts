@@ -33,6 +33,7 @@ import { Inputs, type Kind, payload, workloads } from "./workload-inputs";
 import { offerPacing, WorkloadLedger } from "./workload-ledger";
 import { OfferThreadMeter } from "./workload-offer-thread";
 import { openOracle } from "./workload-oracle";
+import { waitUntil } from "./workload-pacing";
 import { ResourceSampler } from "./workload-resource-sampler";
 
 type Case = "steady" | "burst" | "backlog" | "reclaim" | "smoke";
@@ -259,7 +260,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 			const offerThread = new OfferThreadMeter();
 			for (let i = 0; i < count; i++) {
 				const due = start + (i * 1000) / rate;
-				while (performance.now() < due) await delay(due - performance.now());
+				await waitUntil(due, () => performance.now(), delay);
 				healthy();
 				if (pressureDisabled) break;
 				poll();
