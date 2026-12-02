@@ -1,6 +1,8 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { RetryPolicy, Subscription, TopologyManifest } from "@joaofnds/flume";
@@ -16,14 +18,16 @@ import { RedisBroadcastAuthority } from "../src/redis-broadcast-authority";
 import { REDIS_URL } from "./support/harness";
 import { runtimeUser } from "./support/runtime-user";
 
+const childDirectory = mkdtempSync(join(tmpdir(), "flume-broadcast-claim-"));
+afterAll(() => rmSync(childDirectory, { recursive: true, force: true }));
 const executable = Bun.build({
 	entrypoints: [join(__dirname, "support/broadcast-claim-child.ts")],
+	outdir: childDirectory,
 	target: "node",
 	format: "cjs",
-	packages: "external",
-}).then((result) => result.outputs[0].text());
-function worker(script: string, configuration: unknown) {
-	const child = spawn("node", ["-e", script], {
+}).then((result) => result.outputs[0].path);
+function worker(entry: string, configuration: unknown) {
+	const child = spawn("node", [entry], {
 		stdio: ["pipe", "pipe", "pipe"],
 	});
 	const lines = createInterface({ input: child.stdout })[
@@ -112,10 +116,10 @@ test("only one authenticated process with a copied grant dials a reader; old and
 			readTimeout: 50,
 			readCount: 1,
 		};
-		const script = await executable;
+		const entry = await executable;
 		const children = [
-			worker(script, { definition, options }),
-			worker(script, { definition, options }),
+			worker(entry, { definition, options }),
+			worker(entry, { definition, options }),
 		];
 		for (const child of children) close.defer(child.kill);
 		expect(await Promise.all(children.map((c) => c.next()))).toEqual([
