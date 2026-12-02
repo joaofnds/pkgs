@@ -57,8 +57,8 @@ export class ReloadableNats implements AsyncDisposable {
 				"run",
 				"--detach",
 				"--rm",
-				...(process.env.WORKSPACE_TEST_RUN
-					? ["--label", `pkgs.test-run=${process.env.WORKSPACE_TEST_RUN}`]
+				...(process.env.WORKSPACE_TEST_LABEL
+					? ["--label", process.env.WORKSPACE_TEST_LABEL]
 					: []),
 				"--publish",
 				"127.0.0.1::4222",

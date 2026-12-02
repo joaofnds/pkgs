@@ -7,8 +7,8 @@ const service =
 if (service !== undefined && service !== "redis" && service !== "nats")
 	throw new Error("Expected an isolated Redis or NATS service");
 const env = { ...process.env };
-const run = randomUUID();
-env.WORKSPACE_TEST_RUN = run;
+const label = `pkgs.test-run=${randomUUID()}`;
+env.WORKSPACE_TEST_LABEL = label;
 if (service) env.COMPOSE_PROJECT_NAME = `pkgs-test-${service}-${randomUUID()}`;
 if (command.length === 0) {
 	throw new Error("A command is required");
@@ -25,14 +25,7 @@ function interrupt(signal: "SIGINT" | "SIGTERM") {
 
 async function containersLeft(): Promise<string[]> {
 	const list = Bun.spawn(
-		[
-			"docker",
-			"ps",
-			"--all",
-			"--quiet",
-			"--filter",
-			`label=pkgs.test-run=${run}`,
-		],
+		["docker", "ps", "--all", "--quiet", "--filter", `label=${label}`],
 		{ stdout: "pipe", stderr: "inherit", timeout: 5000 },
 	);
 	const [ids, status] = await Promise.all([
