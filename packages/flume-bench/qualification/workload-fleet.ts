@@ -14,6 +14,8 @@ import {
 } from "./workload-inputs";
 import type { WorkloadLedger } from "./workload-ledger";
 
+export const replicaNice = 10;
+
 export async function bounded<T>(
 	operation: Promise<T>,
 	ms: number,
@@ -130,11 +132,15 @@ export class WorkloadFleet {
 				replica: `replica-${i}`,
 			};
 			const entry = join(dirname(process.argv[1]), "workload-replica.js");
-			const child = spawn(process.execPath, [entry], {
-				// The parent owns broker administration. A worker receives only its runtime deployment over IPC.
-				env: { PATH: process.env.PATH },
-				stdio: ["ignore", "ignore", "inherit", "ipc"],
-			});
+			const child = spawn(
+				"nice",
+				["-n", String(replicaNice), process.execPath, entry],
+				{
+					// The parent owns broker administration. A worker receives only its runtime deployment over IPC.
+					env: { PATH: process.env.PATH },
+					stdio: ["ignore", "ignore", "inherit", "ipc"],
+				},
+			);
 			assert.ok(child.pid);
 			this.pids.push(child.pid);
 			let stopping = false,

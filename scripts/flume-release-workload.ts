@@ -99,6 +99,7 @@ export interface WorkloadSample {
 		slotsPerReplica: number;
 		waitersPerReplica: number;
 		maxBytesPerSlot: number;
+		nice: number;
 	};
 	pacingPolicy?: { producerWindowFraction: number; maxEarlyIntervals: number };
 	pacing?: Pacing;
@@ -482,6 +483,7 @@ export function verifyWorkloadStart(
 		slotsPerReplica: 4,
 		waitersPerReplica: 1,
 		maxBytesPerSlot: backend === "redis" ? 65536 : 66048,
+		nice: 10,
 	});
 	assert.deepEqual(start.pacingPolicy, {
 		producerWindowFraction: 1 / 8,

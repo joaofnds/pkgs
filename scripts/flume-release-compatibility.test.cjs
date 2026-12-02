@@ -528,6 +528,7 @@ test("a completed workload reports its exact runtime, replicated broker, broker 
 			slotsPerReplica: 4,
 			waitersPerReplica: 1,
 			maxBytesPerSlot: 65536,
+			nice: 10,
 		},
 		pacingPolicy: { producerWindowFraction: 1 / 8, maxEarlyIntervals: 1 },
 		broker: {

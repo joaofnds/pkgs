@@ -28,7 +28,7 @@ import { reportFailure } from "./failure-report";
 import { recordObservation } from "./observations";
 import { holdInDeadConsumer } from "./redis-dead-consumer";
 import { environment, natsStorage, redisStorage } from "./workload-environment";
-import { bounded, WorkloadFleet } from "./workload-fleet";
+import { bounded, replicaNice, WorkloadFleet } from "./workload-fleet";
 import { Inputs, type Kind, payload, workloads } from "./workload-inputs";
 import { offerPacing, WorkloadLedger } from "./workload-ledger";
 import { OfferThreadMeter } from "./workload-offer-thread";
@@ -164,6 +164,7 @@ async function run(backend: "redis" | "nats", kind: Kind, scenario: Case) {
 			slotsPerReplica: 4,
 			waitersPerReplica: 1,
 			maxBytesPerSlot: backend === "redis" ? 65536 : 65536 + 512,
+			nice: replicaNice,
 		},
 		pacingPolicy: { producerWindowFraction: 1 / 8, maxEarlyIntervals: 1 },
 		phases,
