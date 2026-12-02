@@ -27,6 +27,8 @@ const registry = "https://npm.pkg.github.com";
 const sandbox = "http://127.0.0.1:1";
 
 const root = resolve(__dirname, "..");
+// Nx running on Bun drops and reorders lines of a piped stdout, which cuts evidence rows.
+const nx = require.resolve("nx/bin/nx.js");
 type Name = (typeof libraryPackages)[number];
 
 interface Qualification {
@@ -118,16 +120,16 @@ async function fetchArchive(dist: Distribution) {
 async function runTarget(
 	gate: string,
 	archives: Archive[],
+	toolchainNode: string,
 	env: NodeJS.ProcessEnv,
 ) {
 	const [, scenario, backend, kind] = gate.split(" ");
 	const workload = Boolean(backend);
 	const target = workload ? "workloads" : scenario;
 	const child = spawn(
-		"bun",
+		toolchainNode,
 		[
-			"run",
-			"nx",
+			nx,
 			"run",
 			`@joaofnds/flume-bench:qualify:${target}`,
 			"--skip-nx-cache",
@@ -182,11 +184,13 @@ async function exerciseArchives(
 	onFailure?: (gate: string, cause: unknown) => void,
 ) {
 	const passed: string[] = [];
+	const toolchainNode = (
+		await exec("node", ["-p", "process.execPath"])
+	).stdout.trim();
 	const build = await exec(
-		"bun",
+		toolchainNode,
 		[
-			"run",
-			"nx",
+			nx,
 			"run-many",
 			"--target=build",
 			`--projects=${libraryPackages.map((pkg) => `@joaofnds/${pkg}`).join(",")}`,
@@ -222,7 +226,7 @@ async function exerciseArchives(
 		const version = nodeTuples[index];
 		for (const gate of gates.filter((cell) => cell.startsWith(`${version} `))) {
 			try {
-				await runTarget(gate, manifestArchives, env);
+				await runTarget(gate, manifestArchives, toolchainNode, env);
 				passed.push(gate);
 			} catch (cause) {
 				if (!onFailure) throw cause;
