@@ -141,8 +141,6 @@ export class WorkloadFleet {
 					stdio: ["ignore", "ignore", "inherit", "ipc"],
 				},
 			);
-			assert.ok(child.pid);
-			this.pids.push(child.pid);
 			let stopping = false,
 				acknowledgedStop = false,
 				offset = 0;
@@ -178,6 +176,9 @@ export class WorkloadFleet {
 				},
 				() => fail(new Error(`${scope}/${cfg.replica} process error`)),
 			);
+			// A failed spawn has no pid and reports only through the error event that exited handles.
+			assert.ok(child.pid);
+			this.pids.push(child.pid);
 
 			this.stopWorkers.push(async () => {
 				if (stopping) {
