@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { MaintenanceSweep } from "./maintenance-sweep";
 import { SweepAlreadyStartedError } from "./sweep-already-started-error";
+import { FakeTimer } from "./test-support/fake-timer";
 
-const NEVER_FIRES_MS = 60_000;
+const INTERVAL_MS = 1000;
 
 describe("MaintenanceSweep", () => {
 	it("does not enter the sweep a second time while the first is in flight", async () => {
@@ -14,7 +15,8 @@ describe("MaintenanceSweep", () => {
 				await gate.promise;
 			},
 			ignoreFailure,
-			NEVER_FIRES_MS,
+			INTERVAL_MS,
+			new FakeTimer(),
 		);
 
 		const inFlight = sweep.run();
@@ -35,7 +37,8 @@ describe("MaintenanceSweep", () => {
 				throw failure;
 			},
 			(error) => reported.push(error),
-			NEVER_FIRES_MS,
+			INTERVAL_MS,
+			new FakeTimer(),
 		);
 
 		await sweep.run();
@@ -50,7 +53,8 @@ describe("MaintenanceSweep", () => {
 		const sweep = new MaintenanceSweep(
 			() => gate.promise,
 			(error) => reported.push(error),
-			NEVER_FIRES_MS,
+			INTERVAL_MS,
+			new FakeTimer(),
 		);
 		const running = sweep.run();
 
@@ -69,7 +73,8 @@ describe("MaintenanceSweep", () => {
 				throw new Error("sweep failed");
 			},
 			ignoreFailure,
-			NEVER_FIRES_MS,
+			INTERVAL_MS,
+			new FakeTimer(),
 		);
 
 		await sweep.run();
@@ -100,7 +105,12 @@ describe("MaintenanceSweep", () => {
 });
 
 function idleSweep(): MaintenanceSweep {
-	return new MaintenanceSweep(async () => {}, ignoreFailure, NEVER_FIRES_MS);
+	return new MaintenanceSweep(
+		async () => {},
+		ignoreFailure,
+		INTERVAL_MS,
+		new FakeTimer(),
+	);
 }
 
 function ignoreFailure(): void {}

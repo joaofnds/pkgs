@@ -15,6 +15,7 @@ import { RedisHandles } from "./redis-handles";
 import { RedisTopologyClient } from "./redis-registration";
 import { RedisSocketRegistration } from "./redis-socket-registration";
 import { RedisSockets } from "./redis-sockets";
+import { Timer } from "./timer";
 
 const EMPTY_WRITE = Buffer.alloc(0);
 
@@ -54,7 +55,8 @@ export class RedisCommandLane {
 		private readonly maxCount: number,
 		private readonly timeoutMs: number,
 		inspect: (client: RedisTopologyClient) => Promise<unknown>,
-		private readonly handle: RedisHandle = new RedisHandles().reserve(),
+		private readonly timer: Timer,
+		private readonly handle: RedisHandle = new RedisHandles(timer).reserve(),
 	) {
 		this.sockets = handle.sockets();
 		this.client = createWriteClient(this.sockets.options(options));
@@ -127,9 +129,9 @@ export class RedisCommandLane {
 			this.sockets.run(() => physical.socket.destroy(expired));
 			setImmediate(() => result.reject(expired));
 		};
-		const timer = setTimeout(expire, remaining);
+		const cancelExpiry = this.timer.after(remaining, expire);
 		const finish = () => {
-			clearTimeout(timer);
+			cancelExpiry();
 			this.pending.delete(abort);
 			release();
 			retirement.resolve();
@@ -158,7 +160,7 @@ export class RedisCommandLane {
 				releaseReply();
 				result.reject(cause);
 			} else {
-				clearTimeout(timer);
+				cancelExpiry();
 				this.sockets.run(() => physical.socket.destroy());
 				void physical.closed.then(finish);
 				result.reject(cause);

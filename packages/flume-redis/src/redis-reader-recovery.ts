@@ -8,6 +8,7 @@ import { RedisClientOptions } from "redis";
 import { createReadClient, ReadClient, whileOpening } from "./clients";
 import { commandFailure, connectionFailure } from "./errors";
 import { RedisSockets } from "./redis-sockets";
+import { Timer } from "./timer";
 
 interface ReaderCandidate {
 	install(take: (reader: ReadClient, sockets: RedisSockets) => void): void;
@@ -19,6 +20,7 @@ export class RedisReaderRecovery {
 
 	constructor(
 		private readonly redis: RedisClientOptions,
+		private readonly timer: Timer,
 		options?: ManagedReplacementOptions,
 	) {
 		this.admission = new ManagedReplacement(
@@ -54,7 +56,7 @@ export class RedisReaderRecovery {
 						stream,
 						group,
 						attempt,
-						lifecycle.openSockets?.() ?? new RedisSockets(),
+						lifecycle.openSockets?.() ?? new RedisSockets(this.timer),
 					).catch((error) => {
 						if (!signal.aborted)
 							observeSafely(() => lifecycle.onAttemptFailed?.(error));

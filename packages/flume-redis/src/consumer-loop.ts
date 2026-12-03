@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import {
 	ConsumerFailureReason,
 	ConsumerLifetime,
@@ -61,6 +60,7 @@ import { drift, missing, RedisTopologyClient } from "./redis-registration";
 import { RedisSocketRegistration } from "./redis-socket-registration";
 import { RedisSockets } from "./redis-sockets";
 import { idOf } from "./stream-message";
+import { Timer } from "./timer";
 
 type StreamEntry = [Buffer, Buffer[]];
 
@@ -118,6 +118,7 @@ export class ConsumerLoop implements ConsumerHandle {
 	private readonly registry: ConsumerRegistry<ConsumerLoop>;
 	readonly verifyMember: (reader: RedisTopologyClient) => Promise<unknown>;
 	private registration: RedisSocketRegistration;
+	private readonly timer: Timer;
 
 	constructor(props: {
 		binding: DeliveryBinding;
@@ -144,6 +145,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		registry: ConsumerRegistry<ConsumerLoop>;
 		verifyMember: (reader: RedisTopologyClient) => Promise<unknown>;
 		registration: RedisSocketRegistration;
+		timer: Timer;
 	}) {
 		this.binding = props.binding;
 		this.topic = props.topic;
@@ -170,6 +172,7 @@ export class ConsumerLoop implements ConsumerHandle {
 		this.registry = props.registry;
 		this.verifyMember = props.verifyMember;
 		this.registration = props.registration;
+		this.timer = props.timer;
 		this.binding.observeStall(() => this.refreshHealth());
 		this.watchReader(this.readClient);
 	}
@@ -330,8 +333,7 @@ export class ConsumerLoop implements ConsumerHandle {
 			}
 
 			const delay = this.parkingWakeAt - performance.now();
-			if (delay > 0)
-				await sleep(delay, undefined, { signal: this.shutdown.signal });
+			if (delay > 0) await this.pause(delay);
 			const batch = await this.binding.reserve(this.options.readCount);
 			if (this.opening || this.shutdown.signal.aborted) {
 				batch.release();
@@ -648,7 +650,7 @@ export class ConsumerLoop implements ConsumerHandle {
 	): Promise<{ reply: T; check: () => void; session: AbortSignal }> {
 		const deadline = this.options.readDeadline;
 		const client = this.readClient;
-		let timer: NodeJS.Timeout | undefined;
+		let disarm = () => {};
 
 		try {
 			// Promise.race, not a bare void: an abandoned promise with no handler
@@ -683,9 +685,8 @@ export class ConsumerLoop implements ConsumerHandle {
 					return { reply, check, session };
 				})(),
 				new Promise<never>((_resolve, reject) => {
-					timer = setTimeout(
-						() => reject(new ReadDeadlineError(operation, deadline)),
-						deadline,
+					disarm = this.timer.after(deadline, () =>
+						reject(new ReadDeadlineError(operation, deadline)),
 					);
 				}),
 			]);
@@ -700,7 +701,7 @@ export class ConsumerLoop implements ConsumerHandle {
 			else if (isReadDeadlineError(error)) this.abortReadClient(error);
 			throw error;
 		} finally {
-			clearTimeout(timer);
+			disarm();
 		}
 	}
 
@@ -867,8 +868,25 @@ export class ConsumerLoop implements ConsumerHandle {
 	private async missedPullWindow(): Promise<null> {
 		// Repeated scheduler delays can exhaust even a valid grant. Let timers,
 		// native I/O and shutdown run before this reader requests a new one.
-		await sleep(1, undefined, { signal: this.shutdown.signal });
+		await this.pause(1);
 		return null;
+	}
+
+	private pause(ms: number): Promise<void> {
+		const signal = this.shutdown.signal;
+		if (signal.aborted) return Promise.reject(signal.reason);
+
+		return new Promise((resolve, reject) => {
+			const abort = () => {
+				disarm();
+				reject(signal.reason);
+			};
+			const disarm = this.timer.after(ms, () => {
+				signal.removeEventListener("abort", abort);
+				resolve();
+			});
+			signal.addEventListener("abort", abort, { once: true });
+		});
 	}
 
 	private recordStall(error: unknown): void {
@@ -887,9 +905,7 @@ export class ConsumerLoop implements ConsumerHandle {
 
 	private async stallConsumer(error: unknown): Promise<void> {
 		this.recordStall(error);
-		await sleep(this.readBackoff(this.consecutiveReadFailures), undefined, {
-			signal: this.shutdown.signal,
-		});
+		await this.pause(this.readBackoff(this.consecutiveReadFailures));
 	}
 
 	private fail(reason: ConsumerFailureReason, error: unknown): void {

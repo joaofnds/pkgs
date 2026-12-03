@@ -71,6 +71,8 @@ import {
 	streamId,
 } from "./redis-registration";
 import { RedisSocketRegistration } from "./redis-socket-registration";
+import { systemTimer } from "./system-timer";
+import { Timer } from "./timer";
 
 import { UnsupportedRetryDelayError } from "./unsupported-retry-delay-error";
 
@@ -91,6 +93,7 @@ export class RedisStreamsBroker implements Broker {
 	private lifecycle?: ClientLifecycle;
 	private readonly healthChecks: MaintenanceSweep;
 	private readonly consumers = new ConsumerRegistry<ConsumerLoop>();
+	private readonly timer: Timer = systemTimer;
 
 	constructor(
 		options: RedisStreamsBrokerOptions,
@@ -108,6 +111,7 @@ export class RedisStreamsBroker implements Broker {
 		this.publishWindow = new PublishWindow(this.options.transport);
 		this.readers = new RedisReaderRecovery(
 			this.options.redis,
+			this.timer,
 			options.managedReplacement,
 		);
 		this.registration = new RedisRegistration(
@@ -136,6 +140,7 @@ export class RedisStreamsBroker implements Broker {
 			() => this.checkHeldGroups(),
 			(error) => this.probe.healthCheckFailed(error),
 			this.options.healthCheckInterval,
+			this.timer,
 		);
 	}
 
@@ -156,7 +161,7 @@ export class RedisStreamsBroker implements Broker {
 		)
 			this.health = new ConsumerLifetime("starting");
 		this.closing = undefined;
-		const handles = new RedisHandles();
+		const handles = new RedisHandles(this.timer);
 		const inspect = async (candidate: RedisTopologyClient) => {
 			await this.registration.verifyRoutes(candidate);
 			for (const loop of this.consumers) await loop.verifyMember(candidate);
@@ -169,6 +174,7 @@ export class RedisStreamsBroker implements Broker {
 				this.options.settlement.maxCount,
 				this.options.settlement.timeoutMs,
 				inspect,
+				this.timer,
 				handles.reserve(),
 			);
 			const options = this.options.redis;
@@ -177,6 +183,7 @@ export class RedisStreamsBroker implements Broker {
 				this.publishWindow.limits.maxCount,
 				this.publishWindow.limits.timeoutMs,
 				inspect,
+				this.timer,
 				handles.reserve(),
 			);
 		} catch {
@@ -200,6 +207,7 @@ export class RedisStreamsBroker implements Broker {
 		let attached = false;
 		const verify = (lane: RedisCommandLane) =>
 			withRedisDeadline(
+				this.timer,
 				"Redis route verification deadline elapsed",
 				this.publishWindow.limits.timeoutMs,
 				[connection.signal],
@@ -267,6 +275,7 @@ export class RedisStreamsBroker implements Broker {
 		publisher.client.on("reconnecting", reconnecting);
 		watchTermination(publisher.client, ended, () => publisher.sockets.revoke());
 		return withRedisDeadline(
+			this.timer,
 			"Redis connect deadline elapsed",
 			this.publishWindow.limits.timeoutMs,
 			[],
@@ -327,9 +336,8 @@ export class RedisStreamsBroker implements Broker {
 		this.closing = barrier.promise;
 		// Keep the connection installed until every physical resource retires.
 		// An uncooperative DNS resolver can outlive the caller's shutdown budget.
-		const timeout = setTimeout(
-			() => barrier.reject(new Error("Redis shutdown deadline elapsed")),
-			this.options.settlement.timeoutMs,
+		const disarm = this.timer.after(this.options.settlement.timeoutMs, () =>
+			barrier.reject(new Error("Redis shutdown deadline elapsed")),
 		);
 		connection.lifetime.drain();
 		this.lifecycle?.stop();
@@ -337,7 +345,7 @@ export class RedisStreamsBroker implements Broker {
 		void this.closeConnection(connection)
 			.finally(() => {
 				this.connection = undefined;
-				clearTimeout(timeout);
+				disarm();
 			})
 			.then(barrier.resolve, barrier.reject);
 		return barrier.promise;
@@ -351,9 +359,9 @@ export class RedisStreamsBroker implements Broker {
 			connection.settled(),
 			Promise.resolve().then(() => this.throughput.stop()),
 		];
-		const deadline = setTimeout(() => {
+		const disarm = this.timer.after(this.options.settlement.timeoutMs, () => {
 			void connection.control.close();
-		}, this.options.settlement.timeoutMs);
+		});
 		try {
 			const results = await Promise.allSettled(operations);
 			const failures = results.flatMap((result) =>
@@ -362,7 +370,7 @@ export class RedisStreamsBroker implements Broker {
 			if (failures.length)
 				throw new AggregateError(failures, "Redis shutdown failed");
 		} finally {
-			clearTimeout(deadline);
+			disarm();
 			await connection.control.close();
 			connection.lifetime.stop();
 		}
@@ -407,6 +415,7 @@ export class RedisStreamsBroker implements Broker {
 	): Promise<PreparedConsumer> {
 		const connection = this.requireConnection();
 		return withRedisDeadline(
+			this.timer,
 			"Redis bind deadline elapsed",
 			this.options.settlement.timeoutMs,
 			signal ? [connection.signal, signal] : [connection.signal],
@@ -597,6 +606,7 @@ export class RedisStreamsBroker implements Broker {
 				registry: this.consumers,
 				registration,
 				verifyMember: verify,
+				timer: this.timer,
 			});
 			const stop = this.consumers.add(loop);
 			return {

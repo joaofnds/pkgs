@@ -1,4 +1,5 @@
 import { RedisSockets } from "./redis-sockets";
+import { Timer } from "./timer";
 
 // A reader keeps its place across recovery, including pauses between attempts.
 // Finishing a subscription can precede retirement of a timed-out dial or lookup.
@@ -7,13 +8,16 @@ export class RedisHandle {
 	private ending = false;
 	private readonly retired = Promise.withResolvers<void>();
 
-	constructor(private readonly release: () => void) {}
+	constructor(
+		private readonly timer: Timer,
+		private readonly release: () => void,
+	) {}
 
 	sockets(): RedisSockets {
 		if (this.ending || this.current)
 			throw new Error("Redis handle is closed or still owns a client");
 
-		const sockets = new RedisSockets(() => {
+		const sockets = new RedisSockets(this.timer, () => {
 			if (this.current !== sockets) return;
 
 			this.current = undefined;

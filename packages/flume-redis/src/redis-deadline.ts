@@ -1,4 +1,7 @@
+import { Timer } from "./timer";
+
 export async function withRedisDeadline<T>(
+	timer: Timer,
 	message: string,
 	timeoutMs: number,
 	parents: AbortSignal[],
@@ -10,13 +13,15 @@ export async function withRedisDeadline<T>(
 	const caller = Promise.withResolvers<T>();
 	const cancel = () => caller.reject(signal.reason);
 	signal.addEventListener("abort", cancel, { once: true });
-	const timer = setTimeout(() => timeout.abort(new Error(message)), timeoutMs);
+	const disarm = timer.after(timeoutMs, () =>
+		timeout.abort(new Error(message)),
+	);
 	try {
 		const operation = start(signal);
 		void operation.then(caller.resolve, caller.reject);
 		return await caller.promise;
 	} finally {
 		signal.removeEventListener("abort", cancel);
-		clearTimeout(timer);
+		disarm();
 	}
 }

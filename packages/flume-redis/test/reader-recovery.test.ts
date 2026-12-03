@@ -7,6 +7,7 @@ import { ReadClient } from "../src/clients";
 import { commandFailure } from "../src/errors";
 import { RedisReaderRecovery } from "../src/redis-reader-recovery";
 import { RedisSockets } from "../src/redis-sockets";
+import { systemTimer } from "../src/system-timer";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 
 const fast = { initialMs: 4, maximumMs: 4 };
@@ -22,7 +23,11 @@ describe("RedisReaderRecovery", () => {
 			const stream = uniqueTopic();
 			const group = uniqueTopic();
 			await fixture.maint.xGroupCreate(stream, group, "0", { MKSTREAM: true });
-			const recovery = new RedisReaderRecovery({ url: REDIS_URL }, options);
+			const recovery = new RedisReaderRecovery(
+				{ url: REDIS_URL },
+				systemTimer,
+				options,
+			);
 			let installed: { reader: ReadClient; sockets: RedisSockets } | undefined;
 			try {
 				const began = performance.now();
@@ -53,7 +58,11 @@ describe("RedisReaderRecovery", () => {
 		const stream = uniqueTopic();
 		const group = uniqueTopic();
 		await fixture.maint.xAdd(stream, "*", { data: "retained" });
-		const recovery = new RedisReaderRecovery({ url: REDIS_URL }, fast);
+		const recovery = new RedisReaderRecovery(
+			{ url: REDIS_URL },
+			systemTimer,
+			fast,
+		);
 		try {
 			const error = await recovery
 				.recover(stream, group, new AbortController().signal, () => {})
@@ -106,6 +115,7 @@ describe("RedisReaderRecovery", () => {
 			const { port } = server.address() as net.AddressInfo;
 			const recovery = new RedisReaderRecovery(
 				{ url: `redis://127.0.0.1:${port}` },
+				systemTimer,
 				fast,
 			);
 			const installed: string[] = [];
@@ -143,6 +153,7 @@ describe("RedisReaderRecovery", () => {
 		const { port } = server.address() as net.AddressInfo;
 		const recovery = new RedisReaderRecovery(
 			{ url: `redis://127.0.0.1:${port}` },
+			systemTimer,
 			fast,
 		);
 		let installed = false;
@@ -174,10 +185,10 @@ describe("RedisReaderRecovery", () => {
 		const sibling = uniqueTopic();
 		await fixture.maint.xGroupCreate(stream, sibling, "0");
 		const stop = new AbortController();
-		const recovery = new RedisReaderRecovery(
-			{ url: proxy.url },
-			{ ...fast, concurrency: 1 },
-		);
+		const recovery = new RedisReaderRecovery({ url: proxy.url }, systemTimer, {
+			...fast,
+			concurrency: 1,
+		});
 		const installed: string[] = [];
 		let bound: { reader: ReadClient; sockets: RedisSockets } | undefined;
 		try {
@@ -233,6 +244,7 @@ describe("RedisReaderRecovery", () => {
 			const { port } = server.address() as net.AddressInfo;
 			const recovery = new RedisReaderRecovery(
 				{ socket: { host: "127.0.0.1", port, tls: true } },
+				systemTimer,
 				{ ...fast, attemptTimeoutMs: 250, episodeTimeoutMs: 2000 },
 			);
 			const installed: string[] = [];
@@ -260,6 +272,7 @@ describe("RedisReaderRecovery", () => {
 		};
 		const recovery = new RedisReaderRecovery(
 			{ socket: { host: "held.invalid", port: 1, lookup } },
+			systemTimer,
 			{
 				...fast,
 				concurrency: 1,

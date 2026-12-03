@@ -3,6 +3,7 @@ import { RedisCommandLane } from "./redis-command-lane";
 import { RedisCommandRefused } from "./redis-command-refused";
 import { withRedisDeadline } from "./redis-deadline";
 import { drift, RedisTopologyClient } from "./redis-registration";
+import { systemTimer } from "./system-timer";
 
 /** Every command, including buffered writes, runs only on the physical process identified
  * by runId. Implementations must verify that identity on their command socket before
@@ -74,6 +75,7 @@ export class RedisPressureConnection
 				)
 					throw drift("physical pressure endpoint run ID");
 			},
+			systemTimer,
 		);
 	}
 
@@ -94,6 +96,7 @@ export class RedisPressureConnection
 		};
 		const deadline = performance.now() + this.timeoutMs;
 		this.ready ??= withRedisDeadline(
+			systemTimer,
 			"Redis pressure registration deadline elapsed",
 			this.timeoutMs,
 			[this.closed.signal],

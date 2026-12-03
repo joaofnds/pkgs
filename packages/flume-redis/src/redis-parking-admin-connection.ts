@@ -7,6 +7,7 @@ import {
 } from "redis";
 import { type RedisAdminClient } from "./redis-admin-session";
 import { RedisCommandRefused } from "./redis-command-refused";
+import { Timer } from "./timer";
 
 export type DedicatedClient = RedisAdminClient & {
 	destroy(): void;
@@ -23,20 +24,23 @@ const connections = new WeakMap<DedicatedClient, RedisParkingAdminConnection>();
 export class RedisParkingAdminConnection implements RedisAdminClient {
 	private retired = false;
 
-	static bind(client: DedicatedClient) {
+	static bind(client: DedicatedClient, timer: Timer) {
 		if (typeof client.destroy !== "function")
 			throw new RedisCommandRefused(
 				"Parking administration requires a dedicated, destroyable Redis client",
 			);
 		let connection = connections.get(client);
 		if (!connection) {
-			connection = new RedisParkingAdminConnection(client);
+			connection = new RedisParkingAdminConnection(client, timer);
 			connections.set(client, connection);
 		}
 		return connection;
 	}
 
-	private constructor(private readonly native: DedicatedClient) {}
+	private constructor(
+		private readonly native: DedicatedClient,
+		private readonly timer: Timer,
+	) {}
 
 	private async command<T>(work: () => Promise<T>): Promise<T> {
 		if (this.retired)
@@ -44,14 +48,12 @@ export class RedisParkingAdminConnection implements RedisAdminClient {
 				"Parking administration connection retired",
 			);
 		const expired = Promise.withResolvers<never>();
-		const timer = setTimeout(
-			() =>
-				expired.reject(
-					new RedisCommandRefused(
-						"Parking administration command deadline elapsed",
-					),
+		const disarm = this.timer.after(10000, () =>
+			expired.reject(
+				new RedisCommandRefused(
+					"Parking administration command deadline elapsed",
 				),
-			10000,
+			),
 		);
 		try {
 			return await Promise.race([work(), expired.promise]);
@@ -70,7 +72,7 @@ export class RedisParkingAdminConnection implements RedisAdminClient {
 			}
 			throw cause;
 		} finally {
-			clearTimeout(timer);
+			disarm();
 		}
 	}
 	sendCommand(args: string[]) {

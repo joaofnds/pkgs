@@ -5,6 +5,7 @@ import { RedisClientOptions } from "redis";
 import { ReadyDeadlineError } from "./ready-deadline-error";
 import { RedisDialLookup } from "./redis-dial-lookup";
 import { RedisNativeReconnect } from "./redis-native-reconnect";
+import { Timer } from "./timer";
 
 const REDIS_CLIENT_DEFAULT_CONNECT_TIMEOUT_MS = 5000;
 const connecting = new AsyncLocalStorage<RedisSockets>();
@@ -32,7 +33,10 @@ export class RedisSockets {
 	private readonly retirement = Promise.withResolvers<void>();
 	private readonly revoked = new Error("Redis socket revoked");
 
-	constructor(private readonly retired?: () => void) {}
+	constructor(
+		private readonly timer: Timer,
+		private readonly retired?: () => void,
+	) {}
 
 	private readonly observe = (value: unknown) => {
 		if (
@@ -110,9 +114,9 @@ export class RedisSockets {
 		this.latest?.revoke();
 		this.latest = physical;
 		this.active.set(socket, physical);
-		const deadline = this.readyDeadline(physical);
+		const cancelDeadline = this.readyDeadline(physical);
 		socket.once("close", () => {
-			clearTimeout(deadline);
+			cancelDeadline();
 			physical.revoke();
 			this.active.delete(socket);
 			if (this.latest === physical) this.latest = undefined;
@@ -124,15 +128,15 @@ export class RedisSockets {
 	// node-redis's connectTimeout ends at the dial, so without this a peer that
 	// accepts and never answers holds the client unready forever, reconnects
 	// included. Destroying the socket hands it back to the SDK's reconnect loop.
-	private readyDeadline(physical: RedisSocket): NodeJS.Timeout | undefined {
+	private readyDeadline(physical: RedisSocket): () => void {
 		const client = this.client;
-		if (!client) return undefined;
+		if (!client) return () => {};
 
 		const withinMs = this.readyWithinMs;
-		return setTimeout(() => {
+		return this.timer.background(withinMs, () => {
 			if (this.latest === physical && !client.isReady)
 				physical.socket.destroy(new ReadyDeadlineError(withinMs));
-		}, withinMs).unref();
+		});
 	}
 
 	revoke(): void {

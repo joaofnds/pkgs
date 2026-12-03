@@ -30,6 +30,7 @@ import {
 	type RedisTopologyReceipt,
 	streamId,
 } from "./redis-registration";
+import { systemTimer } from "./system-timer";
 
 export interface RedisParkingDecision {
 	readonly slot: number;
@@ -62,7 +63,7 @@ export class RedisParkingOperator {
 			receipt,
 			resolveReclaim(reclaim),
 		);
-		this.client = RedisParkingAdminConnection.bind(client);
+		this.client = RedisParkingAdminConnection.bind(client, systemTimer);
 		this.session = new RedisAdminSession(this.client, client);
 	}
 

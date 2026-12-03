@@ -1,11 +1,5 @@
-import { describe, expect, it } from "bun:test";
-import { setTimeout as sleep } from "node:timers/promises";
-import {
-	DeliveryMode,
-	RetryPolicy,
-	Subscription,
-	Topic,
-} from "@joaofnds/flume";
+import { describe, it } from "bun:test";
+import { RetryPolicy, Topic } from "@joaofnds/flume";
 import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import {
 	FaultProxy,
@@ -66,39 +60,16 @@ describe("RedisStreamsBroker", () => {
 		});
 	}, 45_000);
 
-	it("leaves a ready connection open past its connect timeout", async () => {
-		let dials = 0;
-		using proxy = await FaultProxy.start(REDIS_URL, () => {
-			dials += 1;
-		});
-		await using harness = await BrokerHarness.start({
-			members: [{ name: "steady", maxAttempts: 3 }],
-			redis: { url: proxy.url, socket: { connectTimeout: 200 } },
-		});
-		await harness.broker.consume(
-			new Subscription({
-				topic: new Topic("orders"),
-				name: "steady",
-				handler: { async handle() {} },
-				retry: new RetryPolicy({ maxAttempts: 3 }),
-				delivery: DeliveryMode.Competing,
-			}),
-			async (msg) => msg.ack(),
-		);
-		const opened = dials;
-
-		await sleep(1000);
-
-		expect(dials).toBe(opened);
-	});
-
 	it("recovers when its route check after a reconnect answers late", async () => {
 		const topic = uniqueTopic();
 		await using observer = await BrokerHarness.start({
 			topics: [{ name: topic, subscriptions: [{ name: "receipt" }] }],
 			reclaim: RECLAIM,
 		});
-		using proxy = await FaultProxy.start(REDIS_URL);
+		let dials = 0;
+		using proxy = await FaultProxy.start(REDIS_URL, () => {
+			dials += 1;
+		});
 		const broker = new RedisStreamsBroker({
 			manifest: observer.manifest,
 			registration: observer.registration,
@@ -116,7 +87,12 @@ describe("RedisStreamsBroker", () => {
 			const checking = proxy.stallOn("TYPE");
 			proxy.sever();
 			await checking;
-			await sleep(1500);
+			const stalledAt = dials;
+			await waitFor(() => dials > stalledAt, {
+				timeout: 5000,
+				interval: 50,
+				message: "the broker should dial again once its route check times out",
+			});
 			proxy.resume();
 
 			await waitFor(
