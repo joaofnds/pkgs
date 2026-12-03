@@ -10,7 +10,7 @@ const CONNECT_TIMEOUT_MS = 200;
 describe("RedisSockets", () => {
 	it("closes a connection that is not ready within its connect timeout", async () => {
 		const timer = new FakeTimer();
-		const socket = dial(timer, new NativeClient(false));
+		const socket = dial(timer, new NativeClient());
 		const failure = once(socket, "error");
 
 		timer.advance(CONNECT_TIMEOUT_MS);
@@ -18,10 +18,23 @@ describe("RedisSockets", () => {
 		expect(await failure).toEqual([new ReadyDeadlineError(CONNECT_TIMEOUT_MS)]);
 	});
 
-	it("leaves a ready connection open past its connect timeout", () => {
+	it("keeps an unready connection open until its connect timeout", () => {
 		const timer = new FakeTimer();
-		const socket = dial(timer, new NativeClient(true));
+		const socket = dial(timer, new NativeClient());
 
+		timer.advance(CONNECT_TIMEOUT_MS - 1);
+
+		expect(socket.destroyed).toBe(false);
+		socket.destroy();
+	});
+
+	it("leaves a connection that became ready in time open past its connect timeout", () => {
+		const timer = new FakeTimer();
+		const client = new NativeClient();
+		const socket = dial(timer, client);
+
+		timer.advance(CONNECT_TIMEOUT_MS - 1);
+		client.becomeReady();
 		timer.advance(CONNECT_TIMEOUT_MS * 10);
 
 		expect(socket.destroyed).toBe(false);
@@ -30,8 +43,11 @@ describe("RedisSockets", () => {
 });
 
 class NativeClient extends EventEmitter {
-	constructor(readonly isReady: boolean) {
-		super();
+	isReady = false;
+
+	becomeReady(): void {
+		this.isReady = true;
+		this.emit("ready");
 	}
 
 	destroy(): void {}

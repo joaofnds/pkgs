@@ -84,6 +84,48 @@ describe("MaintenanceSweep", () => {
 		expect(sweep.skipped).toBe(0);
 	});
 
+	it("sweeps once per interval while started", async () => {
+		let entered = 0;
+		const timer = new FakeTimer();
+		const sweep = new MaintenanceSweep(
+			async () => {
+				entered += 1;
+			},
+			ignoreFailure,
+			INTERVAL_MS,
+			timer,
+		);
+		sweep.start();
+
+		timer.advance(INTERVAL_MS);
+		await nextTurn();
+		timer.advance(INTERVAL_MS);
+		await nextTurn();
+
+		expect(entered).toBe(2);
+		await sweep.stop();
+	});
+
+	it("stops sweeping once stopped", async () => {
+		let entered = 0;
+		const timer = new FakeTimer();
+		const sweep = new MaintenanceSweep(
+			async () => {
+				entered += 1;
+			},
+			ignoreFailure,
+			INTERVAL_MS,
+			timer,
+		);
+		sweep.start();
+		await sweep.stop();
+
+		timer.advance(INTERVAL_MS * 2);
+		await nextTurn();
+
+		expect(entered).toBe(0);
+	});
+
 	it("refuses a second start", () => {
 		const sweep = idleSweep();
 		sweep.start();
@@ -114,3 +156,7 @@ function idleSweep(): MaintenanceSweep {
 }
 
 function ignoreFailure(): void {}
+
+function nextTurn(): Promise<void> {
+	return new Promise((resolve) => setImmediate(resolve));
+}

@@ -5,7 +5,7 @@ export const systemTimer: Timer = {
 		const timer = setTimeout(wake, ms);
 		return () => clearTimeout(timer);
 	},
-	background(ms, wake) {
+	afterUnref(ms, wake) {
 		const timer = setTimeout(wake, ms).unref();
 		return () => clearTimeout(timer);
 	},

@@ -133,7 +133,7 @@ export class RedisSockets {
 		if (!client) return () => {};
 
 		const withinMs = this.readyWithinMs;
-		return this.timer.background(withinMs, () => {
+		return this.timer.afterUnref(withinMs, () => {
 			if (this.latest === physical && !client.isReady)
 				physical.socket.destroy(new ReadyDeadlineError(withinMs));
 		});

@@ -15,7 +15,7 @@ export class FakeTimer implements Timer {
 		return this.schedule({ at: this.elapsed + Math.max(0, ms), wake });
 	}
 
-	background(ms: number, wake: () => void): () => void {
+	afterUnref(ms: number, wake: () => void): () => void {
 		return this.after(ms, wake);
 	}
 
@@ -33,7 +33,7 @@ export class FakeTimer implements Timer {
 			else entry.at += entry.period;
 			entry.wake();
 		}
-		this.elapsed = until;
+		this.elapsed = Math.max(this.elapsed, until);
 	}
 
 	private schedule(entry: Scheduled): () => void {
