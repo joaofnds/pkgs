@@ -200,6 +200,12 @@ jitter within the 10,000 ms ceiling. An invalid return, a thrown exception or a
 socket inactivity timeout ends the native retry loop. The driver can enter its
 first reconnect immediately after losing a ready socket.
 
+`redis.socket.connectTimeout` bounds each connection from its dial until it is
+ready, 5000 ms when unset. The driver applies it only to the dial, so the broker
+closes a connection still not ready at that bound with `ReadyDeadlineError`, and
+the native reconnect strategy dials again. A peer that accepts and never answers
+therefore costs one bound per attempt. A ready connection is never closed by it.
+
 The default nominal delays start at one second, double after each failed start, and cap at 100 seconds. Flume samples between half the nominal delay and its full value before each attempt. Each attempt gets up to five seconds within a 60-second episode. The episode includes time spent retiring the previous reader. A subscription can reach its terminal state while a socket or resolver still holds its place. Override individual fields on `managedReplacement`.
 
 <!-- snippet
