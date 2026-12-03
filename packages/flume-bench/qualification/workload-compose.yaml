@@ -14,7 +14,6 @@ x-nats: &nats
 
 x-nats-env: &nats-env
   FLUME_LAB_PASSWORD: ${FLUME_LAB_PASSWORD:?use the workload qualification target}
-  FLUME_BENCH_RUNTIME_PASSWORD: ${FLUME_BENCH_RUNTIME_PASSWORD:?use the workload qualification target}
 
 services:
   primary:

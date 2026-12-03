@@ -1,37 +1,46 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import {
-	libraryPackages,
-	sha256,
-	workspacePackage,
-} from "../packages/flume-bench/qualification/packed-install";
 
 const exec = promisify(execFile);
 const registry = "https://npm.pkg.github.com";
 const sandbox = "http://127.0.0.1:1";
-
 const root = resolve(__dirname, "..");
+const libraries = ["flume", "flume-redis", "flume-nats", "throughput"] as const;
 const gates: readonly string[] = [];
-type Name = (typeof libraryPackages)[number];
+const noGate = "no qualification gate is defined";
 
-interface Archive {
-	name: string;
-	version: string;
-	digest: string;
+type Library = (typeof libraries)[number];
+
+interface Manifest {
+	readonly name: string;
+	readonly version: string;
+}
+
+interface Archive extends Manifest {
+	readonly digest: string;
 }
 
 interface Qualification {
-	revision: string;
-	run: string;
-	attempt: string;
-	versions: Record<string, string>;
-	candidates: Name[];
-	archives: Archive[];
-	passed: string[];
+	readonly revision: string;
+	readonly run: string;
+	readonly attempt: string;
+	readonly versions: Readonly<Record<string, string>>;
+	readonly candidates: readonly Library[];
+	readonly archives: readonly Archive[];
+	readonly passed: readonly string[];
+}
+
+function isLibrary(name: string): name is Library {
+	return libraries.some((library) => library === name);
+}
+
+function sha256(data: Buffer) {
+	return createHash("sha256").update(data).digest("hex");
 }
 
 function required(name: string) {
@@ -39,21 +48,84 @@ function required(name: string) {
 	assert.ok(value, `missing ${name}`);
 	return value;
 }
+
+function field(value: unknown, key: string): unknown {
+	assert.ok(
+		typeof value === "object" && value !== null,
+		`${key} has no record`,
+	);
+	assert.ok(Object.hasOwn(value, key), `missing ${key}`);
+	return Reflect.get(value, key);
+}
+
+function text(value: unknown, key: string) {
+	const found = field(value, key);
+	assert.ok(typeof found === "string", `${key} is not text`);
+	return found;
+}
+
+function list(value: unknown, key: string): readonly unknown[] {
+	const found = field(value, key);
+	assert.ok(Array.isArray(found), `${key} is not a list`);
+	return found;
+}
+
+function manifest(value: unknown): Manifest {
+	return { name: text(value, "name"), version: text(value, "version") };
+}
+
+function qualification(bytes: Buffer): Qualification {
+	const value: unknown = JSON.parse(bytes.toString());
+	const versions = field(value, "versions");
+	assert.ok(
+		typeof versions === "object" && versions !== null,
+		"versions is not a record",
+	);
+	return {
+		revision: text(value, "revision"),
+		run: text(value, "run"),
+		attempt: text(value, "attempt"),
+		versions: Object.fromEntries(
+			Object.keys(versions).map((name) => [name, text(versions, name)]),
+		),
+		candidates: list(value, "candidates").map((name) => {
+			assert.ok(
+				typeof name === "string" && isLibrary(name),
+				"unknown qualification candidate",
+			);
+			return name;
+		}),
+		archives: list(value, "archives").map((archive) => ({
+			...manifest(archive),
+			digest: text(archive, "digest"),
+		})),
+		passed: list(value, "passed").map((gate) => {
+			assert.ok(typeof gate === "string", "passed gate is not text");
+			return gate;
+		}),
+	};
+}
+
 async function revision() {
 	return (
 		await exec("git", ["rev-parse", "HEAD"], { cwd: root })
 	).stdout.trim();
 }
+
 async function versions() {
 	const entries = await Promise.all(
-		libraryPackages.map(async (name) => {
-			const manifest = await workspacePackage(name);
-			return [manifest.name, manifest.version];
+		libraries.map(async (library) => {
+			const file = join(root, "packages", library, "package.json");
+			const { name, version } = manifest(
+				JSON.parse(await readFile(file, "utf8")),
+			);
+			return [name, version];
 		}),
 	);
-	return Object.fromEntries(entries) as Record<string, string>;
+	return Object.fromEntries(entries);
 }
-async function publish(directory: string, name: Name, dryRun: boolean) {
+
+async function publish(directory: string, name: Library, dryRun: boolean) {
 	const expectedDigest = required("FLUME_QUALIFICATION_SHA256");
 	const bytes = await readFile(join(directory, "qualification.json"));
 	assert.equal(
@@ -61,44 +133,44 @@ async function publish(directory: string, name: Name, dryRun: boolean) {
 		expectedDigest,
 		"qualification differs from the CI result",
 	);
-	const manifest: Qualification = JSON.parse(bytes.toString());
-	assert.equal(manifest.revision, await revision(), "stale release revision");
+	const receipt = qualification(bytes);
+	assert.equal(receipt.revision, await revision(), "stale release revision");
 	assert.equal(
-		manifest.run,
+		receipt.run,
 		required("GITHUB_RUN_ID"),
 		"stale qualification run",
 	);
 	assert.equal(
-		manifest.attempt,
+		receipt.attempt,
 		required("GITHUB_RUN_ATTEMPT"),
 		"stale qualification attempt",
 	);
 	assert.deepEqual(
-		manifest.versions,
+		receipt.versions,
 		await versions(),
 		"stale package versions",
 	);
-	if (!manifest.candidates.includes(name)) {
+	if (!receipt.candidates.includes(name)) {
 		console.log(
 			"Registry already has",
 			name,
-			manifest.versions[`@joaofnds/${name}`],
+			receipt.versions[`@joaofnds/${name}`],
 		);
 		return;
 	}
-	assert.deepEqual(manifest.passed, gates, "incomplete qualification matrix");
+	assert.deepEqual(receipt.passed, gates, "incomplete qualification matrix");
 	assert.deepEqual(
-		manifest.archives.map((a) => a.name),
-		libraryPackages.map((pkg) => `@joaofnds/${pkg}`),
+		receipt.archives.map((a) => a.name),
+		libraries.map((library) => `@joaofnds/${library}`),
 		"incomplete qualification archives",
 	);
-	const qualified = manifest.archives.find(
+	const qualified = receipt.archives.find(
 		(a) => a.name === `@joaofnds/${name}`,
 	);
 	assert.ok(qualified);
 	assert.equal(
 		qualified.version,
-		manifest.versions[qualified.name],
+		receipt.versions[qualified.name],
 		"stale archive version",
 	);
 	const archive = await readFile(join(directory, "archives", `${name}.tgz`));
@@ -111,8 +183,10 @@ async function publish(directory: string, name: Name, dryRun: boolean) {
 		);
 		const file = join(staging, `${name}.tgz`);
 		await writeFile(file, archive, { flag: "wx", mode: 0o400 });
-		const packed = JSON.parse(
-			(await exec("tar", ["-xOzf", file, "package/package.json"])).stdout,
+		const packed = manifest(
+			JSON.parse(
+				(await exec("tar", ["-xOzf", file, "package/package.json"])).stdout,
+			),
 		);
 		assert.equal(packed.name, qualified.name, "archive package name differs");
 		assert.equal(
@@ -120,7 +194,7 @@ async function publish(directory: string, name: Name, dryRun: boolean) {
 			qualified.version,
 			"archive package version differs",
 		);
-		assert.ok(gates.length > 0, "no qualification gate is defined");
+		assert.ok(gates.length > 0, noGate);
 		const destination = dryRun ? sandbox : registry;
 		const auth = dryRun ? "local-dry-run-only" : required("NODE_AUTH_TOKEN");
 		const npmrc = join(staging, ".npmrc");
@@ -160,15 +234,11 @@ async function publish(directory: string, name: Name, dryRun: boolean) {
 
 async function main() {
 	const [mode, ...args] = process.argv.slice(2);
-	if (mode === "local" || mode === "qualify")
-		assert.ok(gates.length > 0, "no qualification gate is defined");
+	if (mode === "local" || mode === "qualify") assert.fail(noGate);
 	assert.equal(mode, "publish", "unknown release operation");
 	const directory = required("FLUME_RELEASE_DIRECTORY");
-	const name = required("NX_TASK_TARGET_PROJECT").replace(
-		/^@joaofnds\//,
-		"",
-	) as Name;
-	assert.ok(libraryPackages.includes(name), "unknown Flume release project");
+	const name = required("NX_TASK_TARGET_PROJECT").replace(/^@joaofnds\//, "");
+	assert.ok(isLibrary(name), "unknown Flume release project");
 	const permitted = new Set([
 		`--registry=${registry}`,
 		"--tag=latest",

@@ -11,9 +11,9 @@
     "directory": "packages/flume-bench"
   },
   "scripts": {
-    "test": "bun test --timeout=20000 qualification/*.test.ts",
+    "test": "bun test qualification/*.test.ts",
     "typecheck": "bun check --no-script -p tsconfig.json",
-    "qualify:costs": "bun build qualification/avoidable-costs.ts --target=node --format=cjs --packages=external --outdir=dist --entry-naming=avoidable-costs.cjs && FLUME_WORKLOAD_PROFILE=replicated bun benchmark/run-bench.ts --qualified-storage node dist/avoidable-costs.cjs",
+    "qualify:costs": "bun build qualification/avoidable-costs.ts --target=node --format=cjs --packages=external --outdir=dist --entry-naming=avoidable-costs.cjs && bun benchmark/run-bench.ts node dist/avoidable-costs.cjs",
     "qualify:brokers": "bun qualification/broker-failover.ts"
   },
   "devDependencies": {

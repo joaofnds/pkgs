@@ -67,26 +67,6 @@ export class LocalBrokerLab {
 		);
 	}
 }
-export async function attachedWorkloadProject() {
-	const local = await LocalBrokerLab.local();
-	const project = process.env.COMPOSE_PROJECT_NAME;
-	const file = "qualification/workload-compose.yaml";
-	assert.ok(
-		project && /^flume-lab-[a-f0-9-]{36}$/.test(project),
-		"invalid local workload project",
-	);
-	assert.equal(process.env.COMPOSE_FILE, file);
-	const docker = local.docker.bind(local);
-	const compose = (...args: string[]) =>
-		docker("compose", "-p", project, "-f", file, ...args);
-	async function port(service: string, internal: number) {
-		const published = await compose("port", service, String(internal));
-		assert.match(published, /^127\.0\.0\.1:\d+$/);
-		return published;
-	}
-	return { compose, docker, port };
-}
-
 export async function eventually<T>(observation: () => Promise<T>): Promise<T> {
 	const deadline = performance.now() + 30_000;
 	for (;;) {

@@ -1,27 +1,18 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { arch, cpus, hostname, platform, release } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
+import { packageManifest, packageRoot } from "./package-root";
 
 const exec = promisify(execFile);
-export function rootOf(name: string, from?: string) {
-	let current = dirname(
-		require.resolve(name, from ? { paths: [from] } : undefined),
-	);
-	while (
-		!existsSync(join(current, "package.json")) ||
-		JSON.parse(readFileSync(join(current, "package.json"), "utf8")).name !==
-			name
-	) {
-		const parent = dirname(current);
-		assert.notEqual(current, parent, "package metadata missing");
-		current = parent;
-	}
-	return current;
-}
+const fixtures = [
+	"qualification/workload-compose.yaml",
+	"qualification/workload-storage-compose.yaml",
+];
+
 function hashFiles(base: string, files: string[]) {
 	const hash = createHash("sha256");
 	for (const file of files.sort()) {
@@ -32,19 +23,7 @@ function hashFiles(base: string, files: string[]) {
 	}
 	return hash.digest("hex");
 }
-export const libraries = [
-	"@joaofnds/flume",
-	"@joaofnds/flume-redis",
-	"@joaofnds/flume-nats",
-	"@joaofnds/throughput",
-];
-export const peers = [
-	"redis",
-	"@nats-io/nats-core",
-	"@nats-io/jetstream",
-	"@nats-io/transport-node",
-];
-export function artifactHash(root: string) {
+function artifactHash(root: string) {
 	const files = readdirSync(join(root, "dist"), {
 		recursive: true,
 		withFileTypes: true,
@@ -55,66 +34,47 @@ export function artifactHash(root: string) {
 		...files.map((e) => join(e.parentPath, e.name)),
 	]);
 }
-function harnessHash(companions: string[]) {
+// The entry is a bundle of its local imports, so the harness is the bundle
+// and the fixtures the run's brokers were started from.
+function harnessHash() {
 	const entry = process.argv[1];
-	const dir = dirname(entry);
-	if (basename(dir) === "qualification") {
-		const root = dirname(dir);
-		const files = ["qualification", "benchmark", "examples"].flatMap(
-			(folder) => {
-				const path = join(root, folder);
-				return readdirSync(path)
-					.filter((name) => /\.(js|ts|conf|yaml)$/.test(name))
-					.map((name) => join(path, name));
-			},
-		);
-		return hashFiles(root, [
-			...files,
-			...["Dockerfile", "fsync-delay.c"].map((name) =>
-				join(dir, "fsync-delay", name),
-			),
-			join(root, "compose.yaml"),
-			join(root, "node_modules/@joaofnds/flume-test-support/index.js"),
-		]);
-	}
-	// The standalone workload driver and worker bundle their local imports.
 	const source = process.cwd();
-	const fixtures = process.env.COMPOSE_FILE?.split(":") ?? [];
-	const replicated = fixtures[0] === "qualification/workload-compose.yaml";
-	const qualifiedStorage =
-		fixtures[1] === "qualification/workload-storage-compose.yaml";
-	assert.ok(
-		(fixtures.length === 1 && (replicated || fixtures[0] === "compose.yaml")) ||
-			(fixtures.length === 2 && replicated && qualifiedStorage),
+	assert.equal(
+		process.env.COMPOSE_FILE,
+		fixtures.join(":"),
 		"unknown local Compose profile",
 	);
 	return createHash("sha256")
+		.update(hashFiles(dirname(entry), [entry]))
 		.update(
-			hashFiles(dir, [entry, ...companions.map((name) => join(dir, name))]),
-		)
-		.update(
-			hashFiles(source, [
-				...fixtures.map((fixture) => join(source, fixture)),
-				...(qualifiedStorage
-					? ["Dockerfile", "fsync-delay.c"].map((name) =>
-							join(source, "qualification/fsync-delay", name),
-						)
-					: []),
-				join(source, "benchmark/run-bench.ts"),
-				join(source, "qualification/local-broker-lab.ts"),
-				join(source, "benchmark/nats-bench-users.conf"),
-				join(
-					source,
-					replicated
-						? "qualification/nats-workload.conf"
-						: "benchmark/nats-bench.conf",
-				),
-			]),
+			hashFiles(
+				source,
+				[
+					...fixtures,
+					"qualification/fsync-delay/Dockerfile",
+					"qualification/fsync-delay/fsync-delay.c",
+					"qualification/nats-workload.conf",
+					"benchmark/nats-bench-users.conf",
+					"benchmark/run-bench.ts",
+					"qualification/local-broker-lab.ts",
+				].map((file) => join(source, file)),
+			),
 		)
 		.digest("hex");
 }
-export function environment(companions = ["workload-replica.js"]) {
-	const names = [...libraries, ...peers, "@redis/client"];
+function loaded() {
+	const redis = packageRoot("redis");
+	const transport = packageRoot("@nats-io/transport-node");
+	return {
+		"@joaofnds/flume": packageRoot("@joaofnds/flume"),
+		redis,
+		"@redis/client": packageRoot("@redis/client", redis),
+		"@nats-io/jetstream": packageRoot("@nats-io/jetstream"),
+		"@nats-io/transport-node": transport,
+		"@nats-io/nats-core": packageRoot("@nats-io/nats-core", transport),
+	};
+}
+export function environment() {
 	return {
 		host: hostname(),
 		platform: platform(),
@@ -123,22 +83,17 @@ export function environment(companions = ["workload-replica.js"]) {
 		cpu: cpus()[0]?.model,
 		runtime: process.versions,
 		packages: Object.fromEntries(
-			names.map((name) => {
-				const root = rootOf(
-						name,
-						name === "@redis/client" ? rootOf("redis") : undefined,
-					),
-					manifest = join(root, "package.json");
-				const version = JSON.parse(readFileSync(manifest, "utf8")).version;
+			Object.entries(loaded()).map(([name, root]) => {
+				const { version } = packageManifest(root);
 				if (!name.startsWith("@joaofnds/")) return [name, { version }];
 				return [name, { version, builtTreeSha256: artifactHash(root) }];
 			}),
 		),
-		harnessSha256: harnessHash(companions),
+		harnessSha256: harnessHash(),
 	};
 }
 const storageScript = String.raw`printf 'delay=%s\nshim=%s\nfs=%s\n' "$FSYNC_DELAY_US" "$(grep -c fsync-delay.so /proc/1/maps)" "$(awk '$2 == "/data" { print $3 }' /proc/mounts)"`;
-export function storageRecord(stdout: string) {
+function storageRecord(stdout: string) {
 	const field = (name: string) =>
 		stdout.match(new RegExp(`^${name}=(.*)$`, "m"))?.[1] ?? "";
 	return {
@@ -184,60 +139,4 @@ async function storageOf(services: string[]) {
 		}),
 	);
 	return Object.fromEntries(nodes);
-}
-export async function resources(
-	pids: number[],
-	backend: "redis" | "nats",
-	replicated: boolean,
-) {
-	const services =
-		backend === "redis"
-			? replicated
-				? ["primary", "replica"]
-				: ["redis"]
-			: replicated
-				? ["nats-a", "nats-b", "nats-c"]
-				: ["nats"];
-	const { stdout: sockets } = await exec(
-		"lsof",
-		[
-			"-nP",
-			"-a",
-			"-p",
-			[process.pid, ...pids].join(","),
-			"-iTCP",
-			"-sTCP:ESTABLISHED",
-			"-Ff",
-		],
-		{ timeout: 5000 },
-	);
-	const nodes = await Promise.all(
-		services.map(async (service) => {
-			const { stdout } = await exec(
-				"docker",
-				[
-					"compose",
-					"exec",
-					"-T",
-					service,
-					"sh",
-					"-c",
-					"du -sk /data && cat /proc/1/status",
-				],
-				{ timeout: 5000 },
-			);
-			const disk = Number(stdout.match(/^(\d+)\s+\/data/m)?.[1]),
-				rss = Number(stdout.match(/^VmRSS:\s+(\d+) kB/m)?.[1]);
-			assert.ok(Number.isFinite(disk) && Number.isFinite(rss));
-			return [
-				service,
-				{ diskBytes: disk * 1024, rssBytes: rss * 1024 },
-			] as const;
-		}),
-	);
-	return {
-		harnessAndWorkerTcp: sockets.split("\n").filter((l) => l.startsWith("f"))
-			.length,
-		nodes: Object.fromEntries(nodes),
-	};
 }

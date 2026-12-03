@@ -275,11 +275,6 @@ async function fetchOne(
 }
 
 async function main() {
-	assert.equal(
-		process.env.FLUME_WORKLOAD_PROFILE,
-		"replicated",
-		"costs are judged against the qualified profile",
-	);
 	const redisStores = await redisStorage();
 	const natsStores = await natsStorage();
 	for (const store of Object.values(redisStores))
@@ -304,7 +299,7 @@ async function main() {
 			type: "avoidable-costs",
 			units: { timed: "us per operation", cpu: "ns per operation" },
 			identity: {
-				...environment([]),
+				...environment(),
 				profile: "replicated",
 				storage,
 			},

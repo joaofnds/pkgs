@@ -4,6 +4,7 @@ import { arch, platform, release } from "node:os";
 import { reportFailure } from "./failure-report";
 import { jetStreamFailover } from "./jetstream-failover";
 import { LocalBrokerLab } from "./local-broker-lab";
+import { packageManifest, packageRoot } from "./package-root";
 import { redisFailover } from "./redis-failover";
 
 async function provenance(lab: LocalBrokerLab) {
@@ -18,16 +19,17 @@ async function provenance(lab: LocalBrokerLab) {
 	]) {
 		hash.update(await readFile(`qualification/${file}`));
 	}
-	const peers: Record<string, string> = {};
-	for (const name of [
-		"@nats-io/jetstream",
-		"@nats-io/transport-node",
-		"@nats-io/nats-core",
-	]) {
-		peers[name] = JSON.parse(
-			await readFile(`node_modules/${name}/package.json`, "utf8"),
-		).version;
-	}
+	const transport = packageRoot("@nats-io/transport-node");
+	const peers = Object.fromEntries(
+		[
+			packageRoot("@nats-io/jetstream"),
+			transport,
+			packageRoot("@nats-io/nats-core", transport),
+		].map((root) => {
+			const { name, version } = packageManifest(root);
+			return [name, version];
+		}),
+	);
 	const containers = (await lab.compose("ps", "-q")).split("\n");
 	return {
 		fixtureSHA256: hash.digest("hex"),
