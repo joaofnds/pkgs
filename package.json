@@ -29,14 +29,5 @@
 	"workspaces": [
 		"packages/*"
 	],
-	"trustedDependencies": [],
-	"overrides": {
-		"baseline-browser-mapping": "2.11.37",
-		"brace-expansion": "5.0.13",
-		"browserslist": "4.29.5",
-		"minimatch": "11.0.8"
-	},
-	"patchedDependencies": {
-		"nx@24.1.0": "patches/nx@24.1.0.patch"
-	}
+	"trustedDependencies": []
 }
