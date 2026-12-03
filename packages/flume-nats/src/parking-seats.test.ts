@@ -52,3 +52,31 @@ it("returns idle surplus while retaining the pool unit just released by a busy h
 		jest.useRealTimers();
 	}
 });
+
+it("seats a delivery on a new connection while a grant request on the lost one is still pending", async () => {
+	const lost = new Socket();
+	const current = new Socket();
+	try {
+		const seats = new ParkingSeats(4, 64, async () => {});
+		const lostRequest = Promise.withResolvers<undefined>();
+		const grant = async (_token: string, units: number) => ({
+			units,
+			status: "confirmed" as const,
+			pooled: true,
+			expires: performance.now() + 30000,
+			allocatedAt: 1,
+		});
+		const stranded = seats.take(lost, 1000, () => lostRequest.promise);
+
+		const seat = seats.take(current, 1000, grant);
+		lostRequest.reject(new Error("request timed out on the lost connection"));
+
+		expect(await seat).toMatchObject({ released: false });
+		expect(await stranded.catch((error: Error) => error.message)).toBe(
+			"request timed out on the lost connection",
+		);
+	} finally {
+		lost.destroy();
+		current.destroy();
+	}
+});

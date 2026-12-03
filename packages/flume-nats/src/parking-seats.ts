@@ -67,7 +67,7 @@ interface LocalGrant {
 /** One binding pools its granted seats and serializes their native retirement. */
 export class ParkingSeats {
 	private readonly grants = new Map<string, LocalGrant>();
-	private opening?: Promise<void>;
+	private readonly opening = new Map<Socket, Promise<void>>();
 	private retiring?: Promise<void>;
 	constructor(
 		readonly slots: number,
@@ -195,8 +195,9 @@ export class ParkingSeats {
 					released: false,
 				};
 			}
-			if (this.opening) {
-				await this.opening;
+			const opening = this.opening.get(socket);
+			if (opening) {
+				await opening;
 				continue;
 			}
 			if (this.grants.size >= this.maxPending) {
@@ -207,7 +208,7 @@ export class ParkingSeats {
 			const token = randomUUID();
 			const requested = Math.max(1, this.slots - active);
 			let admitted = false;
-			this.opening = acquire(token, requested)
+			const opened = acquire(token, requested)
 				.then((row) => {
 					if (!row) return;
 					admitted = row.status === "confirmed";
@@ -227,9 +228,10 @@ export class ParkingSeats {
 					if (!admitted) this.drain();
 				})
 				.finally(() => {
-					this.opening = undefined;
+					this.opening.delete(socket);
 				});
-			await this.opening;
+			this.opening.set(socket, opened);
+			await opened;
 			if (!admitted) return;
 		}
 	}
