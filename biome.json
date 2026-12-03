@@ -46,10 +46,36 @@
 									"setTimeout": "Schedule through the injected Timer.",
 									"setInterval": "Schedule through the injected Timer.",
 									"clearTimeout": "Cancel through the function the Timer returned.",
-									"clearInterval": "Cancel through the function the Timer returned."
+									"clearInterval": "Cancel through the function the Timer returned.",
+									"globalThis": "Reach timers through the injected Timer, not the global object."
 								}
 							}
 						},
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"node:timers": "Schedule through the injected Timer.",
+									"node:timers/promises": "Schedule through the injected Timer.",
+									"timers": "Schedule through the injected Timer.",
+									"timers/promises": "Schedule through the injected Timer.",
+									"./system-timer": "Take a Timer from the caller. Only the broker and the operator entry points wire the real one."
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"packages/flume-redis/src/redis-streams-broker.ts",
+				"packages/flume-redis/src/redis-parking-operator.ts",
+				"packages/flume-redis/src/redis-pressure-connection.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
