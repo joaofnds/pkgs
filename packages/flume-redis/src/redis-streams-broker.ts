@@ -37,7 +37,7 @@ import { ConsumerLoop } from "./consumer-loop";
 import { ConsumerHandle, ConsumerRegistry } from "./consumer-registry";
 import { ConsumerSaturation } from "./consumer-saturation";
 import { DeliveryGapDetector } from "./delivery-gap-detector";
-import { asBrokerError, commandFailure } from "./errors";
+import { asBrokerError, commandFailure, routeFailure } from "./errors";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { MaintenanceSweep } from "./maintenance-sweep";
 import { NoopBrokerProbe } from "./noop-broker-probe";
@@ -228,11 +228,15 @@ export class RedisStreamsBroker implements Broker {
 				},
 				(error) => {
 					if (
-						!connection.signal.aborted &&
-						current[0] === control.sockets.current() &&
-						current[1] === publisher.sockets.current()
+						connection.signal.aborted ||
+						current[0] !== control.sockets.current() ||
+						current[1] !== publisher.sockets.current()
 					)
-						ended(commandFailure(error) ?? "failed", error);
+						return;
+
+					const reason = routeFailure(error);
+					if (reason) ended(reason, error);
+					else for (const socket of current) socket?.socket.destroy(error);
 				},
 			);
 		};

@@ -6,7 +6,7 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { uniqueTopic } from "@joaofnds/flume-tck";
+import { uniqueTopic, waitFor } from "@joaofnds/flume-tck";
 import {
 	FaultProxy,
 	hungConnectionScenario,
@@ -90,5 +90,49 @@ describe("a hung Redis connection", () => {
 		await sleep(1000);
 
 		expect(dials).toBe(opened);
+	});
+
+	it("recovers when its route check after a reconnect answers late", async () => {
+		const topic = uniqueTopic();
+		await using observer = await BrokerHarness.start({
+			topics: [{ name: topic, subscriptions: [{ name: "receipt" }] }],
+			reclaim: RECLAIM,
+		});
+		using proxy = await FaultProxy.start(REDIS_URL);
+		const broker = new RedisStreamsBroker({
+			manifest: observer.manifest,
+			registration: observer.registration,
+			redis: { url: proxy.url },
+			reclaim: RECLAIM,
+			transport: {
+				publish: { timeoutMs: 1000 },
+				settlement: { timeoutMs: 1000 },
+			},
+		});
+		await broker.connect();
+		const publish = () => broker.publish(new Topic(topic), new Uint8Array([1]));
+		try {
+			await publish();
+			const checking = proxy.stallOn("TYPE");
+			proxy.sever();
+			await checking;
+			await sleep(1500);
+			proxy.resume();
+
+			await waitFor(
+				() =>
+					publish().then(
+						() => true,
+						() => false,
+					),
+				{
+					timeout: 5000,
+					interval: 100,
+					message: "the broker should publish again once Redis answers",
+				},
+			);
+		} finally {
+			await broker.close();
+		}
 	});
 });
