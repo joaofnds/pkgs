@@ -1,5 +1,5 @@
 {
-	"files": ["src/index.ts", "src/operator.ts"],
+	"files": ["src/index.ts"],
 	"compilerOptions": {
 		"declaration": true,
 		"lib": ["esnext"],

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { deliveryFailurePoint } from "./consumer-drain";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "./test-support/throwing-broker-probe";
@@ -75,34 +74,6 @@ describe(GuardedBrokerProbe, () => {
 				durable: "orders__workers",
 				reason: "no_responders",
 				occurrences: 1,
-			},
-		]);
-	});
-
-	it("reports a delivery with an unreadable native sequence without exposing its getter error", () => {
-		const point = deliveryFailurePoint(
-			{
-				get seq(): number {
-					throw new Error("private native reply");
-				},
-			},
-			false,
-		);
-		probe.deliveryFailed({
-			name: "Error",
-			message: "lease",
-			subject: "orders",
-			durable: "workers",
-			...point,
-		});
-		expect(delegate.deliveryFailures).toEqual([
-			{
-				name: "Error",
-				message: "lease",
-				subject: "orders",
-				durable: "workers",
-				stage: "delivery",
-				dispatchEntered: false,
 			},
 		]);
 	});

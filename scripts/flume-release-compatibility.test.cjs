@@ -14,7 +14,7 @@ const { after, before, describe, test } = require("node:test");
 
 const root = join(__dirname, "..");
 const script = join(__dirname, "flume-release.ts");
-const libraries = ["flume", "flume-redis", "flume-nats", "throughput"];
+const libraries = ["flume", "flume-redis", "flume-nats"];
 const undefinedGate = "24.22.3 packed-quickstart";
 const run = "isolated-contract-test";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -274,7 +274,7 @@ describe("publication", () => {
 	}
 });
 
-test("packed adapters pin the core and throughput versions packed with them, sharing the host's core", () => {
+test("packed adapters pin the core version packed with them, sharing the host's core", () => {
 	const directory = mkdtempSync(join(tmpdir(), "flume-pins-"));
 	const version = (name) =>
 		require(join(root, "packages", name, "package.json")).version;
@@ -310,10 +310,7 @@ test("packed adapters pin the core and throughput versions packed with them, sha
 
 		const core = { "@joaofnds/flume": version("flume") };
 		assert.deepEqual(pins, {
-			"flume-redis": {
-				dependencies: { "@joaofnds/throughput": version("throughput") },
-				peerDependencies: core,
-			},
+			"flume-redis": { dependencies: {}, peerDependencies: core },
 			"flume-nats": { dependencies: {}, peerDependencies: core },
 		});
 	} finally {
@@ -321,28 +318,42 @@ test("packed adapters pin the core and throughput versions packed with them, sha
 	}
 });
 
-test("every qualified library publishes through the qualification gate", () => {
-	const commands = Object.fromEntries(
-		libraries.map((name) => {
-			const project = JSON.parse(
-				execFileSync(
-					"bun",
-					["run", "nx", "show", "project", `@joaofnds/${name}`, "--json"],
-					{
-						cwd: root,
-						encoding: "utf8",
-						env: { ...process.env, NX_DAEMON: "false" },
-					},
-				),
-			);
-			return [name, project.targets["nx-release-publish"].options.command];
-		}),
-	);
+test("only the qualified libraries publish through the qualification gate", () => {
+	const directory = mkdtempSync(join(tmpdir(), "flume-release-graph-"));
+	try {
+		const file = join(directory, "graph.json");
+		execFileSync("bun", ["run", "nx", "graph", `--file=${file}`], {
+			cwd: root,
+			env: { ...process.env, NX_DAEMON: "false" },
+		});
+		const { graph } = JSON.parse(readFileSync(file, "utf8"));
+		const routes = Object.fromEntries(
+			Object.entries(graph.nodes)
+				.filter(([, node]) => "nx-release-publish" in node.data.targets)
+				.map(([name, node]) => {
+					const target = node.data.targets["nx-release-publish"];
+					return [
+						name,
+						{ executor: target.executor, command: target.options.command },
+					];
+				}),
+		);
 
-	assert.deepEqual(commands, {
-		flume: "bun scripts/flume-release.ts publish",
-		"flume-redis": "bun scripts/flume-release.ts publish",
-		"flume-nats": "bun scripts/flume-release.ts publish",
-		throughput: "bun scripts/flume-release.ts publish",
-	});
+		const gate = {
+			executor: "nx:run-commands",
+			command: "bun scripts/flume-release.ts publish",
+		};
+		const standard = { executor: "@nx/js:release-publish", command: undefined };
+		assert.deepEqual(routes, {
+			"@joaofnds/flume": gate,
+			"@joaofnds/flume-redis": gate,
+			"@joaofnds/flume-nats": gate,
+			"@joaofnds/throughput": standard,
+			"@joaofnds/bee": standard,
+			"@joaofnds/state-markov": standard,
+			"@joaofnds/streams-connector": standard,
+		});
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
 });

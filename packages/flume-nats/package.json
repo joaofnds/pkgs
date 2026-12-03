@@ -14,10 +14,6 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./operator": {
-      "types": "./dist/operator.d.ts",
-      "default": "./dist/operator.js"
     }
   },
   "author": "joaofnds <joaofnds@joaofnds.com>",
@@ -28,10 +24,10 @@
   },
   "scripts": {
     "prebuild": "rm -rf dist",
-    "build": "bun build-driver.ts && bun --bun tsc --build",
+    "build": "bun --bun tsc --build",
     "typecheck": "bun check --no-script -p tsconfig.test.json",
-    "pretest": "bun build-driver.ts && bun run typecheck",
-    "test": "bun ../../scripts/with-services.ts --isolated nats bun test --parallel=4 --timeout=20000"
+    "pretest": "bun run typecheck",
+    "test": "bun test"
   },
   "nx": {
     "targets": {
@@ -48,20 +44,12 @@
       }
     }
   },
-  "dependencies": {
-    "@nats-io/nats-core": "3.4.0"
-  },
   "peerDependencies": {
-    "@joaofnds/flume": "workspace:*",
-    "@nats-io/jetstream": "3.4.0",
-    "@nats-io/transport-node": "3.4.0"
+    "@joaofnds/flume": "workspace:*"
   },
   "devDependencies": {
     "@joaofnds/flume": "workspace:*",
-    "@joaofnds/flume-tck": "workspace:^",
     "@joaofnds/flume-test-support": "workspace:^",
-    "@nats-io/jetstream": "3.4.0",
-    "@nats-io/transport-node": "3.4.0",
     "@types/node": "^26.6.6",
     "typescript": "^7.0.2"
   }

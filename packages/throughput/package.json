@@ -26,20 +26,5 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "typescript": "^7.0.2"
-  },
-  "nx": {
-    "targets": {
-      "nx-release-publish": {
-        "executor": "nx:run-commands",
-        "dependsOn": [
-          "^nx-release-publish",
-          "^build"
-        ],
-        "cache": false,
-        "options": {
-          "command": "bun scripts/flume-release.ts publish"
-        }
-      }
-    }
   }
 }

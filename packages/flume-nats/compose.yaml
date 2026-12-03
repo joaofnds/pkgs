@@ -1,8 +1,0 @@
-services:
-  nats:
-    image: nats:2.15.3-alpine3.22
-    command: ["-c", "/etc/nats/test.conf"]
-    volumes:
-      - ./test/nats.conf:/etc/nats/test.conf:ro
-    ports:
-      - "127.0.0.1::4222"

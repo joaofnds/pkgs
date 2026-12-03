@@ -10,7 +10,7 @@ const exec = promisify(execFile);
 const registry = "https://npm.pkg.github.com";
 const sandbox = "http://127.0.0.1:1";
 const root = resolve(__dirname, "..");
-const libraries = ["flume", "flume-redis", "flume-nats", "throughput"] as const;
+const libraries = ["flume", "flume-redis", "flume-nats"] as const;
 const gates: readonly string[] = [];
 const noGate = "no qualification gate is defined";
 

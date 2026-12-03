@@ -14,10 +14,6 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./operator": {
-      "types": "./dist/operator.d.ts",
-      "default": "./dist/operator.js"
     }
   },
   "author": "joaofnds <joaofnds@joaofnds.com>",
@@ -31,21 +27,15 @@
     "build": "bun --bun tsc --build",
     "typecheck": "bun check --no-script -p tsconfig.test.json",
     "pretest": "bun run typecheck",
-    "test": "bun ../../scripts/with-services.ts --isolated redis bun test --parallel=4 --timeout=20000"
-  },
-  "dependencies": {
-    "@joaofnds/throughput": "workspace:*"
+    "test": "bun test"
   },
   "peerDependencies": {
-    "@joaofnds/flume": "workspace:*",
-    "redis": "6.3.1"
+    "@joaofnds/flume": "workspace:*"
   },
   "devDependencies": {
     "@joaofnds/flume": "workspace:*",
-    "@joaofnds/flume-tck": "workspace:^",
     "@joaofnds/flume-test-support": "workspace:^",
     "@types/node": "^26.6.6",
-    "redis": "6.3.1",
     "typescript": "^7.0.2"
   },
   "nx": {

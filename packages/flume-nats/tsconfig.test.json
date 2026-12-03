@@ -7,10 +7,5 @@
 		"rootDir": ".",
 		"types": ["node", "bun"]
 	},
-	"include": [
-		"src/**/*.ts",
-		"test/**/*.ts",
-		"driver/**/*.ts",
-		"build-driver.ts"
-	]
+	"include": ["src/**/*.ts", "test/**/*.ts"]
 }

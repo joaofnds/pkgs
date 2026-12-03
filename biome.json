@@ -32,10 +32,7 @@
 	},
 	"overrides": [
 		{
-			"includes": [
-				"packages/flume-redis/src/**",
-				"!packages/flume-redis/src/system-timer.ts"
-			],
+			"includes": ["packages/flume-redis/src/**"],
 			"linter": {
 				"rules": {
 					"style": {
@@ -51,31 +48,6 @@
 								}
 							}
 						},
-						"noRestrictedImports": {
-							"level": "error",
-							"options": {
-								"paths": {
-									"node:timers": "Schedule through the injected Timer.",
-									"node:timers/promises": "Schedule through the injected Timer.",
-									"timers": "Schedule through the injected Timer.",
-									"timers/promises": "Schedule through the injected Timer.",
-									"./system-timer": "Take a Timer from the caller. Only the broker and the operator entry points wire the real one."
-								}
-							}
-						}
-					}
-				}
-			}
-		},
-		{
-			"includes": [
-				"packages/flume-redis/src/redis-streams-broker.ts",
-				"packages/flume-redis/src/redis-parking-operator.ts",
-				"packages/flume-redis/src/redis-pressure-connection.ts"
-			],
-			"linter": {
-				"rules": {
-					"style": {
 						"noRestrictedImports": {
 							"level": "error",
 							"options": {
