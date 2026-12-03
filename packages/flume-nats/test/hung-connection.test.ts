@@ -9,9 +9,16 @@ import { uniqueTopic } from "@joaofnds/flume-tck";
 import { hungConnectionScenario } from "@joaofnds/flume-test-support";
 import { NatsHarness } from "./support/nats-harness";
 
-it("keeps every confirmed event exactly once and recovers after its connections hang", async () => {
+// The shortest lease the topology allows, so a delivery cut in flight comes
+// back within the test.
+const EXECUTION = { handlerDeadlineMs: 1000, leaseMs: 15_000 };
+
+it("delivers every confirmed event and recovers after its connections hang", async () => {
 	const topic = uniqueTopic();
-	const retry = new RetryPolicy({ maxAttempts: 3 });
+	const subscription = {
+		retry: new RetryPolicy({ maxAttempts: 3 }),
+		execution: EXECUTION,
+	};
 	await using harness = await NatsHarness.start();
 	const proxy = await harness.proxy();
 	await harness.provision({
@@ -20,20 +27,21 @@ it("keeps every confirmed event exactly once and recovers after its connections 
 				topic: new Topic(topic),
 				name: "receipt",
 				namespace: "ledger",
-				retry,
+				...subscription,
 				delivery: DeliveryMode.Competing,
 				handler: { async handle() {} },
 			}),
 		],
+		ackWaitMs: EXECUTION.leaseMs,
 	});
 
 	await hungConnectionScenario({
 		topic,
 		proxy,
-		retry,
+		subscription,
 		hangMs: 3000,
-		recoveryMs: 5000,
-		deliveryMs: 5000,
+		confirmAgainWithinMs: 5000,
+		deliverWithinMs: 20_000,
 		open: () => harness.startBroker({ servers: proxy.url, timeout: 1000 }),
 	});
-}, 30_000);
+}, 45_000);

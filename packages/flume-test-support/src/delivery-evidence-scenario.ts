@@ -13,6 +13,7 @@ import {
 } from "@joaofnds/flume";
 import { DeliveryLedger } from "./delivery-ledger";
 import { LedgerDestination } from "./ledger-destination";
+import { withinDeadline } from "./within-deadline";
 
 interface EvidenceBroker extends Broker {
 	close(): Promise<void>;
@@ -239,23 +240,4 @@ async function waitForEvidence(
 		timeoutMs,
 		"settlement evidence",
 	);
-}
-
-async function withinDeadline<T>(
-	action: (signal: AbortSignal) => Promise<T>,
-	ms: number,
-	label: string,
-): Promise<T> {
-	const timer = new AbortController();
-
-	try {
-		return await Promise.race([
-			action(timer.signal),
-			sleep(ms, undefined, { signal: timer.signal }).then(() => {
-				throw new Error(`${label} exceeded its deadline`);
-			}),
-		]);
-	} finally {
-		timer.abort();
-	}
 }

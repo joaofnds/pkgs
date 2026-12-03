@@ -49,6 +49,7 @@ export class FaultProxy implements Disposable {
 	private refusing = false;
 	private holding = false;
 	private readonly held = new Set<net.Socket>();
+	private heldTotal = 0;
 
 	private constructor(
 		server: net.Server,
@@ -139,15 +140,15 @@ export class FaultProxy implements Disposable {
 		this.refusing = true;
 	}
 
-	// Accepts each new connection and then never answers it, the way a peer
-	// that stopped responding looks to the client. Held connections stay
-	// silent until close(), so only the client's own timeouts end them.
+	// Accepts each new connection, discards what it sends and never answers,
+	// the way a peer that stopped responding looks to the client. A held
+	// connection ends when the client gives up on it or at close().
 	holdNew(): void {
 		this.holding = true;
 	}
 
-	get heldConnections(): number {
-		return this.held.size;
+	get connectionsHeld(): number {
+		return this.heldTotal;
 	}
 
 	acceptNew(): void {
@@ -179,7 +180,9 @@ export class FaultProxy implements Disposable {
 		}
 		if (this.holding) {
 			this.held.add(client);
+			this.heldTotal += 1;
 			client.on("close", () => this.held.delete(client));
+			client.resume();
 			return;
 		}
 

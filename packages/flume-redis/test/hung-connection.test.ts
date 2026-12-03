@@ -1,4 +1,4 @@
-import { it } from "bun:test";
+import { describe, it } from "bun:test";
 import { RetryPolicy } from "@joaofnds/flume";
 import { uniqueTopic } from "@joaofnds/flume-tck";
 import {
@@ -8,47 +8,55 @@ import {
 import { RedisStreamsBroker } from "../src/index";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 
+// The shortest lease the topology allows, so a delivery cut in flight comes
+// back within the test.
+const EXECUTION = { handlerDeadlineMs: 1000, leaseMs: 15_000 };
 const RECLAIM = {
 	interval: 250,
-	minIdleTime: 30_000,
+	minIdleTime: EXECUTION.leaseMs,
 	throughputThreshold: 1_000_000,
 };
 
-it("keeps every confirmed event exactly once and recovers after its connections hang", async () => {
-	const topic = uniqueTopic();
-	await using observer = await BrokerHarness.start({
-		topics: [
-			{
-				name: topic,
-				subscriptions: [{ name: "receipt", namespace: "ledger" }],
-			},
-		],
-		reclaim: RECLAIM,
-	});
-	using proxy = await FaultProxy.start(REDIS_URL);
-
-	await hungConnectionScenario({
-		topic,
-		proxy,
-		retry: new RetryPolicy({ maxAttempts: 5 }),
-		hangMs: 3000,
-		recoveryMs: 5000,
-		// A hung read connection is given up after readTimeout plus 5000 ms.
-		deliveryMs: 10_000,
-		async open() {
-			const broker = new RedisStreamsBroker({
-				manifest: observer.manifest,
-				registration: observer.registration,
-				redis: { url: proxy.url },
-				reclaim: RECLAIM,
-				readTimeout: 1000,
-				transport: {
-					publish: { timeoutMs: 1000 },
-					settlement: { timeoutMs: 1000 },
+describe("a hung Redis connection", () => {
+	it("delivers every confirmed event and recovers after its connections hang", async () => {
+		const topic = uniqueTopic();
+		await using observer = await BrokerHarness.start({
+			topics: [
+				{
+					name: topic,
+					subscriptions: [
+						{ name: "receipt", namespace: "ledger", execution: EXECUTION },
+					],
 				},
-			});
-			await broker.connect();
-			return broker;
-		},
-	});
-}, 40_000);
+			],
+			reclaim: RECLAIM,
+		});
+		using proxy = await FaultProxy.start(REDIS_URL);
+
+		await hungConnectionScenario({
+			topic,
+			proxy,
+			subscription: {
+				retry: new RetryPolicy({ maxAttempts: 5 }),
+				execution: EXECUTION,
+			},
+			hangMs: 3000,
+			confirmAgainWithinMs: 5000,
+			deliverWithinMs: 20_000,
+			async open() {
+				const broker = new RedisStreamsBroker({
+					manifest: observer.manifest,
+					registration: observer.registration,
+					redis: { url: proxy.url, socket: { connectTimeout: 1000 } },
+					reclaim: RECLAIM,
+					transport: {
+						publish: { timeoutMs: 1000 },
+						settlement: { timeoutMs: 1000 },
+					},
+				});
+				await broker.connect();
+				return broker;
+			},
+		});
+	}, 45_000);
+});
