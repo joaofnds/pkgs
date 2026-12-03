@@ -199,7 +199,6 @@ export class DeliveryLedger {
 
 		if (
 			!this.watches.has(id) &&
-			subscription.startFrom !== "beginning" &&
 			[...this.emissions.values()].some(
 				(emission) =>
 					emission.topic === topic &&
@@ -218,7 +217,7 @@ export class DeliveryLedger {
 		if (!this.watches.has(id)) {
 			this.watches.set(id, {
 				destination,
-				since: subscription.startFrom === "beginning" ? 0 : this.emissions.size,
+				since: this.emissions.size,
 				evidence: new Map(),
 			});
 		}

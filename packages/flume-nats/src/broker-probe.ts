@@ -58,7 +58,6 @@ export interface RetryFallback {
 export interface ParkingIncident {
 	readonly id: string;
 	readonly subject: string;
-	readonly route: "live" | "replay";
 	readonly position: string;
 	readonly attempts: number;
 	readonly elapsedMs: number;

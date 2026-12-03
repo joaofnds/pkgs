@@ -25,7 +25,6 @@ describe(LoggingBrokerProbe, () => {
 		probe.parkingStalled({
 			id: "incident",
 			subject: "parking",
-			route: "live",
 			position: "1",
 			attempts: 8,
 			elapsedMs: 242000,

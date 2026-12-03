@@ -4,10 +4,9 @@ import {
 	validateFrameSize,
 } from "./frame-limits";
 import { InvalidDeadLetterError } from "./invalid-dead-letter-error";
-import { isReplayId } from "./replay-id";
 import { TruncatedDeadLetterError } from "./truncated-dead-letter-error";
 
-const VERSION = 2;
+const VERSION = 3;
 const HEADER_BYTES = 3;
 const MAX_METADATA_BYTES =
 	MAX_PARKING_FRAME_BYTES - MAX_LIVE_FRAME_BYTES - HEADER_BYTES;
@@ -15,10 +14,8 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
 export interface QuarantineProvenance {
-	readonly generation: string;
 	readonly position: string;
 	readonly format: "native-body" | "redis-fields";
-	readonly route?: "live" | "replay";
 }
 export type ParkingSource =
 	| {
@@ -36,7 +33,6 @@ export interface ParkingDetails {
 	readonly deliveryCount: number;
 	readonly parkedAt: Date;
 	readonly handlerInvoked?: boolean;
-	readonly replayId?: string;
 }
 
 function validText(value: unknown, max: number): value is string {
@@ -78,24 +74,17 @@ function readMetadata(metadata: unknown): ParkingDetails {
 		if (raw !== undefined) {
 			if (
 				!Array.isArray(raw) ||
-				(raw.length !== 3 && raw.length !== 4) ||
-				!validText(raw[0], 1024) ||
-				!validText(raw[1], 3100) ||
-				(raw[2] !== "native-body" && raw[2] !== "redis-fields") ||
-				(raw.length === 4 && raw[3] !== "live" && raw[3] !== "replay")
+				raw.length !== 2 ||
+				!validText(raw[0], 3100) ||
+				(raw[1] !== "native-body" && raw[1] !== "redis-fields")
 			)
 				throw new InvalidDeadLetterError("quarantine provenance");
-			provenance = {
-				generation: raw[0],
-				position: raw[1],
-				format: raw[2],
-				...(raw.length === 4 && { route: raw[3] }),
-			};
+			provenance = { position: raw[0], format: raw[1] };
 		}
 		source = { cause, brokerId: id, ...(provenance && { provenance }) };
 	} else if (
 		(cause === "permanent-failure" || cause === "attempts-exhausted") &&
-		(raw === undefined || isReplayId(raw))
+		raw === undefined
 	) {
 		source = { cause, eventId: id };
 	} else throw new InvalidDeadLetterError("source");
@@ -107,7 +96,6 @@ function readMetadata(metadata: unknown): ParkingDetails {
 		deliveryCount,
 		parkedAt: new Date(timestamp),
 		...(handlerInvoked === undefined ? {} : { handlerInvoked }),
-		...(typeof raw === "string" && { replayId: raw }),
 	};
 }
 
@@ -139,22 +127,10 @@ export class DeadLetter {
 		return source.cause === "invalid-envelope" ? undefined : source.eventId;
 	}
 	toBytes(): Uint8Array {
-		const {
-			source,
-			destination,
-			deliveryCount,
-			parkedAt,
-			handlerInvoked,
-			replayId,
-		} = this.details;
+		const { source, destination, deliveryCount, parkedAt, handlerInvoked } =
+			this.details;
 		const provenance =
 			source.cause === "invalid-envelope" ? source.provenance : undefined;
-		if (
-			replayId !== undefined &&
-			(source.cause === "invalid-envelope" ||
-				typeof handlerInvoked !== "boolean")
-		)
-			throw new InvalidDeadLetterError("replay evidence");
 		validateFrameSize(
 			this.body,
 			provenance
@@ -168,16 +144,9 @@ export class DeadLetter {
 			deliveryCount,
 			parkedAt.getTime(),
 		];
-		if (provenance || handlerInvoked !== undefined || replayId !== undefined)
+		if (provenance || handlerInvoked !== undefined)
 			metadata.push(handlerInvoked ?? false);
-		if (provenance)
-			metadata.push([
-				provenance.generation,
-				provenance.position,
-				provenance.format,
-				...(provenance.route === undefined ? [] : [provenance.route]),
-			]);
-		else if (replayId !== undefined) metadata.push(replayId);
+		if (provenance) metadata.push([provenance.position, provenance.format]);
 		readMetadata(metadata);
 		const header = encoder.encode(JSON.stringify(metadata));
 		validateFrameSize(header, MAX_METADATA_BYTES);

@@ -78,11 +78,7 @@
     "packages/flume-tck": {
       "name": "@joaofnds/flume-tck",
       "version": "0.0.0",
-      "dependencies": {
-        "@joaofnds/flume": "workspace:^",
-      },
       "devDependencies": {
-        "@joaofnds/flume-test-support": "workspace:^",
         "@types/node": "^26.6.6",
         "typescript": "6.0.3",
       },

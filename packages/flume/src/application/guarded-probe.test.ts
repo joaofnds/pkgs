@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { runInNewContext } from "node:vm";
 import {
 	type ConsumerEndObservation,
 	DeliveryMode,
@@ -36,18 +37,17 @@ describe(GuardedProbe, () => {
 		return broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
 	}
 
-	it("distinguishes native settlement failures at the same position across two generations", async () => {
-		for (const generation of ["blue", "green"]) {
-			const msg = Object.assign(await message(), {
-				provenance: { generation, position: "1" },
-			});
-			probe.ackFailed(sub, msg, new Error("reply lost"), true);
-			msg.provenance.generation = "changed";
-		}
-		expect(delegate.ackFailedCalls.map(({ msg }) => msg.provenance)).toEqual([
-			{ generation: "blue", position: "1" },
-			{ generation: "green", position: "1" },
-		]);
+	it("reports the native position a settlement failure had when it was observed", async () => {
+		const msg = Object.assign(await message(), {
+			provenance: { position: "1" },
+		});
+
+		probe.ackFailed(sub, msg, new Error("reply lost"), true);
+		msg.provenance.position = "changed";
+
+		expect(delegate.ackFailedCalls[0].msg.provenance).toEqual({
+			position: "1",
+		});
 	});
 
 	it("forwards every call to the delegate", async () => {
@@ -131,23 +131,18 @@ describe(GuardedProbe, () => {
 		await new Promise<void>((resolve) => setImmediate(resolve));
 	});
 
-	it("contains a thenable rejection returned by a JavaScript callback", async () => {
-		const observed = Promise.withResolvers<void>();
+	it("contains a rejection from a promise of another realm", async () => {
+		const foreign = runInNewContext(
+			"Promise.reject(new Error('telemetry unavailable'))",
+		);
 		const probe = new GuardedProbe(
-			Object.assign(new FakeProbe(), {
-				dispatched: () => ({
-					// biome-ignore lint/suspicious/noThenProperty: this test exercises JavaScript thenable assimilation.
-					then(_resolve: unknown, reject: (cause: Error) => void) {
-						reject(new Error("telemetry unavailable"));
-						observed.resolve();
-					},
-				}),
-			}),
+			Object.assign(new FakeProbe(), { dispatched: () => foreign }),
 		);
 
 		probe.dispatched(topic);
-		await observed.promise;
 		await new Promise<void>((resolve) => setImmediate(resolve));
+
+		expect(foreign).not.toBeInstanceOf(Promise);
 	});
 
 	it("keeps a handler's thrown object outside the failure observation", async () => {
@@ -176,16 +171,26 @@ describe(GuardedProbe, () => {
 			message: "unavailable",
 		});
 	});
-	it("gives publish observers detached topic metadata", () => {
-		probe.dispatched(topic);
-		probe.dispatchFailed(topic, new Error("offline"));
-		for (const value of [
-			delegate.dispatchedTopics[0],
-			delegate.dispatchFailedCalls[0].topic,
-		]) {
-			expect(value).toEqual({ name: topic.name });
-			expect(value).not.toBe(topic);
-			expect(Object.isFrozen(value)).toBe(true);
-		}
+	it.each([
+		[
+			"dispatched",
+			() => {
+				probe.dispatched(topic);
+				return delegate.dispatchedTopics[0];
+			},
+		],
+		[
+			"dispatchFailed",
+			() => {
+				probe.dispatchFailed(topic, new Error("offline"));
+				return delegate.dispatchFailedCalls[0].topic;
+			},
+		],
+	])("gives %s observers detached topic metadata", (_, observe) => {
+		const value = observe();
+
+		expect(value).toEqual({ name: topic.name });
+		expect(value).not.toBe(topic);
+		expect(Object.isFrozen(value)).toBe(true);
 	});
 });

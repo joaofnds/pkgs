@@ -9,6 +9,11 @@ import {
 	TruncatedDeadLetterError,
 } from "../index";
 
+function frame(version: number, metadata: unknown[]): Uint8Array {
+	const header = new TextEncoder().encode(JSON.stringify(metadata));
+	return Uint8Array.of(version, 0, header.length, ...header, 0xfe);
+}
+
 describe(DeadLetter, () => {
 	function parked(originalId: string, body: Uint8Array): DeadLetter {
 		return new DeadLetter({
@@ -22,26 +27,27 @@ describe(DeadLetter, () => {
 		});
 	}
 
-	it("refuses contradictory host invocation evidence at construction", () => {
-		for (const [cause, handlerInvoked] of [
-			["permanent-failure", undefined],
-			["attempts-exhausted", true],
-		] as const) {
-			expect(
-				() =>
-					new DeadLetter({
-						body: new Uint8Array(),
-						details: {
-							source: { cause, eventId: "event" },
-							destination: "parking",
-							deliveryCount: 1,
-							parkedAt: new Date(0),
-							handlerInvoked,
-						},
-					}),
-			).toThrow(InvalidDeadLetterError);
-		}
-	});
+	it.each([
+		["permanent-failure", undefined],
+		["attempts-exhausted", true],
+	] as const)(
+		"refuses a %s record whose handler invocation is %p at construction",
+		(cause, handlerInvoked) => {
+			const construct = () =>
+				new DeadLetter({
+					body: new Uint8Array(),
+					details: {
+						source: { cause, eventId: "event" },
+						destination: "parking",
+						deliveryCount: 1,
+						parkedAt: new Date(0),
+						handlerInvoked,
+					},
+				});
+
+			expect(construct).toThrow(InvalidDeadLetterError);
+		},
+	);
 
 	it("round-trips the original id and body", () => {
 		const body = new Uint8Array([10, 20, 30]);
@@ -53,17 +59,52 @@ describe(DeadLetter, () => {
 		expect(parsed.details).toEqual(parked("1718-0", body).details);
 	});
 
-	it("reads an existing five-field parking record without guessing whether its handler ran", () => {
-		const metadata = new TextEncoder().encode(
-			JSON.stringify(["attempts-exhausted", "event", "parking", 6, 42]),
-		);
-		const fixture = Uint8Array.of(2, 0, metadata.length, ...metadata, 0xfe);
+	it("reads a five-field record without guessing whether its handler ran", () => {
+		const fixture = frame(3, ["attempts-exhausted", "event", "parking", 6, 42]);
+
 		const parked = DeadLetter.parse(fixture);
+
 		expect(parked.details.handlerInvoked).toBeUndefined();
 		expect(parked.originalId).toBe("event");
 		expect(parked.body).toEqual(Uint8Array.of(0xfe));
 	});
-	it("quarantines a maximum-sized native record with scoped provenance without creating a replay identity", () => {
+
+	it.each([
+		[
+			"a version 2 frame",
+			frame(2, ["attempts-exhausted", "event", "parking", 6, 42]),
+			"version",
+		],
+		[
+			"a provenance with three fields",
+			frame(3, [
+				"invalid-envelope",
+				"7",
+				"parking",
+				1,
+				42,
+				false,
+				["g", "7", "native-body"],
+			]),
+			"quarantine provenance",
+		],
+		[
+			"a replay id on an exhausted record",
+			frame(3, ["attempts-exhausted", "event", "parking", 6, 42, false, "r"]),
+			"source",
+		],
+		[
+			"a replay id on a permanent failure",
+			frame(3, ["permanent-failure", "event", "parking", 1, 42, true, "r"]),
+			"source",
+		],
+	])("refuses %s", (_, bytes, field) => {
+		expect(() => DeadLetter.parse(bytes)).toThrow(
+			expect.objectContaining({ name: "InvalidDeadLetterError", field }),
+		);
+	});
+
+	it("quarantines a maximum-sized native record with scoped provenance with its position and format", () => {
 		const part = "\0".repeat(128);
 		const member = new Topic(part, {
 			namespace: part,
@@ -77,7 +118,7 @@ describe(DeadLetter, () => {
 			source: {
 				cause: "invalid-envelope",
 				brokerId: position,
-				provenance: { generation: part, position, format: "native-body" },
+				provenance: { position, format: "native-body" },
 			},
 			destination: member.key(),
 			deliveryCount: 1,
@@ -113,8 +154,8 @@ describe(DeadLetter, () => {
 	});
 
 	it("rejects a frame whose declared id length overruns the buffer", () => {
-		const frame = new Uint8Array([2, 0, 9, 1, 2]);
+		const overrun = new Uint8Array([3, 0, 9, 1, 2]);
 
-		expect(() => DeadLetter.parse(frame)).toThrow(TruncatedDeadLetterError);
+		expect(() => DeadLetter.parse(overrun)).toThrow(TruncatedDeadLetterError);
 	});
 });

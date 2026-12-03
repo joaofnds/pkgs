@@ -8,12 +8,9 @@ import {
 import { EventHandler } from "../domain/event-handler";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { optionBag } from "../domain/option-bag";
-import { ParkingRetryOptions } from "../domain/parking-retry";
 import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
-import { StartFrom, Subscription } from "../domain/subscription";
+import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
-import { ManifestSubscription } from "../domain/topology-manifest";
-import { TopologyMismatchError } from "../domain/topology-mismatch-error";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
 import { Broker } from "../ports/consumer";
@@ -25,14 +22,11 @@ import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
 export interface SubscribeOptions {
-	readonly parkingRetry?: ParkingRetryOptions;
 	retry?: RetryPolicy;
 	delivery?: DeliveryMode;
-	startFrom?: StartFrom;
 	execution?: DeliveryExecutionOptions;
 	retryDelay?: RetryDelayOptions;
 	backoff?: DeliveryBackoff;
-	hookRevision?: string;
 }
 
 export class Flume {
@@ -86,63 +80,13 @@ export class Flume {
 	}
 
 	on(
-		member: ManifestSubscription,
-		handler: EventHandler,
-		options?: Pick<SubscribeOptions, "backoff" | "hookRevision">,
-	): SubscriptionHealth;
-	on(
 		topic: string,
 		name: string,
 		handler: EventHandler,
-		options?: SubscribeOptions,
-	): SubscriptionHealth;
-	on(
-		topic: string | ManifestSubscription,
-		nameOrHandler: string | EventHandler,
-		handler?: EventHandler | Pick<SubscribeOptions, "backoff" | "hookRevision">,
 		options: SubscribeOptions = {},
 	): SubscriptionHealth {
-		if (typeof topic !== "string") {
-			if (
-				!topic ||
-				!(topic.topic instanceof Topic) ||
-				!(topic.parking instanceof Topic) ||
-				typeof topic.manifestRevision !== "string"
-			)
-				throw new InvalidFlumeConfigurationError(
-					"subscription",
-					"a resolved manifest member",
-				);
-			if (topic.namespace !== undefined && topic.namespace !== this.namespace)
-				throw new TopologyMismatchError(
-					"subscription.namespace",
-					"the application namespace",
-				);
-			if (typeof nameOrHandler === "string")
-				throw new InvalidFlumeConfigurationError(
-					"subscription.handler",
-					"an event handler",
-				);
-			const hooks = optionBag(handler, "subscription", [
-				"backoff",
-				"hookRevision",
-			]) as Pick<SubscribeOptions, "backoff" | "hookRevision">;
-			if (handler !== undefined && hooks.hookRevision !== topic.hookRevision)
-				throw new TopologyMismatchError(
-					"subscription.hookRevision",
-					"the declared hook revision",
-				);
-			return this.worker.register(
-				new Subscription({
-					...topic,
-					handler: nameOrHandler,
-					backoff: hooks.backoff,
-					retry: new RetryPolicy({ maxAttempts: topic.maxAttempts }),
-				}),
-			);
-		}
 		if (
-			typeof nameOrHandler !== "string" ||
+			typeof name !== "string" ||
 			typeof handler !== "object" ||
 			handler === null ||
 			!("handle" in handler)
@@ -151,21 +95,19 @@ export class Flume {
 				"subscription",
 				"a name and event handler",
 			);
+
 		const settings = optionBag(options, "subscription", [
 			"retry",
 			"delivery",
-			"startFrom",
 			"execution",
 			"retryDelay",
-			"parkingRetry",
 			"backoff",
-			"hookRevision",
 		] satisfies (keyof SubscribeOptions)[]) as SubscribeOptions;
 		return this.worker.register(
 			new Subscription({
 				topic: new Topic(topic),
 				namespace: this.namespace,
-				name: nameOrHandler,
+				name,
 				handler,
 				retry:
 					settings.retry === undefined
@@ -175,11 +117,8 @@ export class Flume {
 					settings.delivery === undefined
 						? DeliveryMode.Competing
 						: settings.delivery,
-				startFrom: settings.startFrom,
-				hookRevision: settings.hookRevision,
 				execution: settings.execution,
 				retryDelay: settings.retryDelay,
-				parkingRetry: settings.parkingRetry,
 				backoff: settings.backoff,
 			}),
 		);

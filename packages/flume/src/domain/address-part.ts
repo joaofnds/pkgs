@@ -1,6 +1,5 @@
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
 
-export const DEFAULT_TOPOLOGY_GENERATION = "v2";
 const MAX_ADDRESS_PART_BYTES = 128;
 const encoder = new TextEncoder();
 

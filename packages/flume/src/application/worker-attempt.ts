@@ -8,7 +8,6 @@ import { Subscription } from "../domain/subscription";
 import { Clock } from "../ports/clock";
 import { Codec } from "../ports/codec";
 import { DeliveredMessage } from "../ports/consumer";
-import { finishHandler } from "../ports/delivery-execution";
 import { DeliveryStage } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { systemRecoveryTime } from "../ports/recovery/recovery-time";
@@ -49,38 +48,6 @@ export class WorkerAttempt {
 			return this.fail(
 				new InvalidDeliveryError("count", "a positive safe integer"),
 			);
-
-		if (msg.disposition) {
-			this.assertCanInvoke();
-			const next = await msg.disposition.begin();
-			switch (next) {
-				case "held":
-					this.probe.parkingHeld(sub, msg);
-					return;
-				case "resume-parking":
-					this.assertCanSettle();
-					try {
-						await msg.disposition.resumeParking();
-					} catch (error) {
-						this.probe.settlementFailed(sub, msg, error, "park", false);
-						throw error;
-					}
-					await this.ack();
-					this.probe.deadLettered(sub, msg, false);
-					return;
-				case "settle":
-					await this.ack();
-					this.probe.deadLettered(sub, msg, false);
-					return;
-				case "invoke":
-					break;
-				default:
-					throw new InvalidDeliveryError(
-						"disposition",
-						"a recognized parking decision",
-					);
-			}
-		}
 
 		let envelope: Envelope;
 		this.stage = "envelope";
@@ -138,7 +105,6 @@ export class WorkerAttempt {
 			result = sub.handler.handle(event, context);
 		} catch (error) {
 			this.permanent = PermanentFailure.is(error);
-			finishHandler(msg.execution);
 			this.probe.handlerInvoked(sub, msg);
 			throw error;
 		}
@@ -149,12 +115,10 @@ export class WorkerAttempt {
 				const latency = sample(
 					() => this.clock.now().getTime() - envelope.dispatchedAt.getTime(),
 				);
-				finishHandler(msg.execution);
 				return { handlerDurationMs: duration, endToEndLatencyMs: latency };
 			},
 			(error) => {
 				this.permanent = PermanentFailure.is(error);
-				finishHandler(msg.execution);
 				throw error;
 			},
 		);
@@ -208,8 +172,6 @@ export class WorkerAttempt {
 					deliveryCount: msg.deliveryCount,
 					parkedAt: this.clock.now(),
 					handlerInvoked: this.invoked,
-					...(source.cause !== "invalid-envelope" &&
-						msg.replayId !== undefined && { replayId: msg.replayId }),
 				},
 			}).toBytes();
 			this.assertCanSettle();
@@ -244,7 +206,6 @@ export class WorkerAttempt {
 	}
 	private assertCanSettle(): void {
 		try {
-			finishHandler(this.msg.execution);
 			this.signal.throwIfAborted();
 			this.msg.execution?.assertCanSettle();
 		} catch (cause) {
@@ -265,11 +226,6 @@ export class WorkerAttempt {
 				"present exactly for broadcast deliveries",
 			);
 		}
-		if (sub.instanceId !== undefined && sub.instanceId !== instanceId)
-			throw new InvalidDeliveryError(
-				"instanceId",
-				"the registered broadcast member",
-			);
 		if (instanceId !== undefined)
 			validateAddressPart(instanceId, "delivery.instanceId");
 	}

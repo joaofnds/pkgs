@@ -32,7 +32,6 @@ const sub: SubscriptionObservation = {
 	topic: topic.name,
 	name: "svc:send-email",
 	delivery: DeliveryMode.Competing,
-	startFrom: "new",
 };
 
 function message(deliveryCount = 1): DeliveryObservation {
@@ -49,12 +48,16 @@ describe(LoggingProbe, () => {
 	});
 
 	it("attributes unconfirmed broadcast settlement to the affected member", () => {
-		for (const instanceId of ["east", "west"])
+		const settlementFailed = (instanceId: string) =>
 			probe.settlementFailed(
 				{ ...sub, delivery: DeliveryMode.Broadcast },
 				{ ...message(), instanceId, stage: "nack" },
 				{ name: "TimeoutError", message: "reply lost" },
 			);
+
+		settlementFailed("east");
+		settlementFailed("west");
+
 		expect(logger.lines.map((line) => line.fields.instanceId)).toEqual([
 			"east",
 			"west",
@@ -123,6 +126,16 @@ describe(LoggingProbe, () => {
 				},
 			},
 		]);
+	});
+
+	it("logs the native position of a delivery that carries one", () => {
+		probe.failed(
+			sub,
+			{ ...message(), provenance: { position: "42" } },
+			new Error("handler blew up"),
+		);
+
+		expect(logger.lines[0].fields.position).toBe("42");
 	});
 
 	it("logs the stage of a failure the handler never reached", () => {

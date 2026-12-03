@@ -1,14 +1,16 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	type Consumer,
 	ConsumerBindingError,
 	type ConsumerEndPolicy,
 	ConsumerLifetime,
+	type ConsumerObservation,
 	DeliveryMode,
 	Envelope,
 	EventId,
 	JsonCodec,
 	type PreparedConsumer,
+	type Probe,
 	RetryPolicy,
 	Subscription,
 	Topic,
@@ -36,14 +38,29 @@ function subscription(name: string) {
 	});
 }
 
-function worker(consumer: Consumer, policy?: ConsumerEndPolicy) {
-	return new Worker(
+let runs: Worker[] = [];
+
+function worker(
+	consumer: Consumer,
+	policy?: ConsumerEndPolicy,
+	probe: Probe = new FakeProbe(),
+) {
+	const run = new Worker(
 		consumer,
 		new JsonCodec(),
 		new FakeClock(),
-		new FakeProbe(),
+		probe,
 		policy,
 	);
+	runs.push(run);
+	return run;
+}
+
+function bySubscription(
+	handles: Record<string, () => PreparedConsumer | Promise<PreparedConsumer>>,
+	lifetime?: ConsumerObservation,
+): Consumer {
+	return { lifetime, prepare: async (sub) => handles[sub.name]() };
 }
 
 function handle(
@@ -60,6 +77,14 @@ function handle(
 }
 
 describe("worker lifetime", () => {
+	beforeEach(() => {
+		runs = [];
+	});
+
+	afterEach(async () => {
+		await Promise.allSettled(runs.map((run) => run.stop()));
+	});
+
 	it("both stop callers join the disposal of a handle acquired after shutdown", async () => {
 		const entered = Promise.withResolvers<void>();
 		const acquired = Promise.withResolvers<PreparedConsumer>();
@@ -92,7 +117,7 @@ describe("worker lifetime", () => {
 		await expect(run.start()).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
 		cleanup.resolve();
 		await stop;
-		await expect(start).rejects.toThrow();
+		await expect(start).rejects.toMatchObject({ name: "AbortError" });
 		expect(opened).toEqual(["first"]);
 		expect(first.state.status).toBe("stopped");
 		expect(second.state.status).toBe("stopped");
@@ -105,22 +130,23 @@ describe("worker lifetime", () => {
 		const preparingSecond = Promise.withResolvers<void>();
 		const events: string[] = [];
 		const refusal = new Error("binding refused");
-		const run = worker({
-			async prepare(sub) {
-				if (sub.name === "first")
-					return {
-						...first,
-						async activate() {
-							events.push("pull");
-						},
-						async stop() {
-							events.push("disposed");
-						},
-					};
-				preparingSecond.resolve();
-				return second.promise;
-			},
-		});
+		const run = worker(
+			bySubscription({
+				first: () => ({
+					...first,
+					async activate() {
+						events.push("pull");
+					},
+					async stop() {
+						events.push("disposed");
+					},
+				}),
+				second: () => {
+					preparingSecond.resolve();
+					return second.promise;
+				},
+			}),
+		);
 		run.register(subscription("first"));
 		const refused = run.register(subscription("second"));
 		const start = run.start();
@@ -142,19 +168,20 @@ describe("worker lifetime", () => {
 		const later = Promise.withResolvers<PreparedConsumer>();
 		const installing = Promise.withResolvers<void>();
 		const pulled: string[] = [];
-		const run = worker({
-			async prepare(sub) {
-				if (sub.name === "first")
-					return {
-						...early,
-						async activate() {
-							pulled.push(sub.name);
-						},
-					};
-				installing.resolve();
-				return later.promise;
-			},
-		});
+		const run = worker(
+			bySubscription({
+				first: () => ({
+					...early,
+					async activate() {
+						pulled.push("first");
+					},
+				}),
+				second: () => {
+					installing.resolve();
+					return later.promise;
+				},
+			}),
+		);
 		run.register(subscription("first"));
 		run.register(subscription("second"));
 		const start = run.start();
@@ -176,20 +203,19 @@ describe("worker lifetime", () => {
 		const held = Promise.withResolvers<void>();
 		const entered = Promise.withResolvers<void>();
 		const thrown = new Error("sync stop");
-		const run = worker({
-			async prepare(sub) {
-				return handle(
-					sub.name === "first"
-						? () => {
-								throw thrown;
-							}
-						: () => {
-								entered.resolve();
-								return held.promise;
-							},
-				);
-			},
-		});
+		const run = worker(
+			bySubscription({
+				first: () =>
+					handle(() => {
+						throw thrown;
+					}),
+				second: () =>
+					handle(() => {
+						entered.resolve();
+						return held.promise;
+					}),
+			}),
+		);
 		run.register(subscription("first"));
 		run.register(subscription("second"));
 		await run.start();
@@ -211,12 +237,7 @@ describe("worker lifetime", () => {
 		const b = handle();
 		const policyCalls: string[] = [];
 		const run = worker(
-			{
-				lifetime: broker,
-				async prepare(sub) {
-					return sub.name === "a" ? a : b;
-				},
-			},
+			bySubscription({ a: () => a, b: () => b }, broker),
 			(failure) => {
 				policyCalls.push(failure.scope);
 			},
@@ -250,23 +271,22 @@ describe("worker lifetime", () => {
 			reason: "refused",
 		});
 		expect(policyCalls).toEqual(["subscription", "connection"]);
-		await run.stop();
 	});
 
 	it("lists each subscription's state with its cause in its status", async () => {
 		const stalledReader = handle();
 		const refusedReader = handle();
-		const readers = new Map([
-			["stalled", stalledReader],
-			["refused", refusedReader],
-		]);
 		const refusal = new Error("group deleted");
-		const run = worker({
-			lifetime: new ConsumerLifetime(),
-			async prepare(sub) {
-				return readers.get(sub.name) ?? handle();
-			},
-		});
+		const run = worker(
+			bySubscription(
+				{
+					running: () => handle(),
+					stalled: () => stalledReader,
+					refused: () => refusedReader,
+				},
+				new ConsumerLifetime(),
+			),
+		);
 		run.register(subscription("running"));
 		run.register(subscription("stalled"));
 		const refused = run.register(subscription("refused"));
@@ -335,22 +355,20 @@ describe("worker lifetime", () => {
 			reason: "missing-topology",
 			subscription: "affected",
 		});
-		await run.stop();
 	});
 
 	it("cancels a queued activation when another consumer isolates the binding", async () => {
 		const second = handle();
 		const activity: string[] = [];
-		const run = worker({
-			async prepare(sub) {
-				if (sub.name === "first")
-					return {
-						...handle(),
-						async activate() {
-							second.lifetime.fail("refused");
-						},
-					};
-				return {
+		const run = worker(
+			bySubscription({
+				first: () => ({
+					...handle(),
+					async activate() {
+						second.lifetime.fail("refused");
+					},
+				}),
+				second: () => ({
 					...second,
 					async activate() {
 						activity.push("activated");
@@ -358,9 +376,9 @@ describe("worker lifetime", () => {
 					async stop() {
 						activity.push("stopped");
 					},
-				};
-			},
-		});
+				}),
+			}),
+		);
 		run.register(subscription("first"));
 		const isolated = run.register(subscription("second"));
 
@@ -375,15 +393,12 @@ describe("worker lifetime", () => {
 		const connection = new ConsumerLifetime();
 		const first = handle();
 		const run = worker(
-			{
-				lifetime: connection,
-				async prepare(sub) {
-					return sub.name === "first" ? first : handle();
-				},
-			},
-			(failure) => {
-				if (failure.scope === "subscription")
-					connection.fail("exhausted", new Error("disconnected"), "connection");
+			bySubscription(
+				{ first: () => first, second: () => handle() },
+				connection,
+			),
+			() => {
+				connection.fail("exhausted", new Error("disconnected"), "connection");
 				return "stop";
 			},
 		);
@@ -419,15 +434,17 @@ describe("worker lifetime", () => {
 	it("keeps binding refusal and cleanup errors separately identifiable", async () => {
 		const denied = new Error("subscription inspection refused");
 		const cleanup = new Error("close failed");
-		const run = worker({
-			async prepare(sub) {
-				if (sub.name === "second")
+		const run = worker(
+			bySubscription({
+				first: () =>
+					handle(async () => {
+						throw cleanup;
+					}),
+				second: () => {
 					throw new ConsumerBindingError("refused", denied);
-				return handle(async () => {
-					throw cleanup;
-				});
-			},
-		});
+				},
+			}),
+		);
 		run.register(subscription("first"));
 		const failed = run.register(subscription("second"));
 		await expect(run.start()).rejects.toBeInstanceOf(AggregateError);
@@ -447,22 +464,22 @@ describe("worker lifetime", () => {
 		const second = Promise.withResolvers<PreparedConsumer>();
 		const fault = new Error("pull unavailable");
 		const started: string[] = [];
-		const run = worker({
-			async prepare(sub) {
-				if (sub.name === "first") {
-					const reader = handle();
-					return {
-						...reader,
-						async activate() {
-							await reader.activate();
-							started.push("first");
-						},
-					};
-				}
-				prepared.resolve();
-				return second.promise;
-			},
-		});
+		const reader = handle();
+		const run = worker(
+			bySubscription({
+				first: () => ({
+					...reader,
+					async activate() {
+						await reader.activate();
+						started.push("first");
+					},
+				}),
+				second: () => {
+					prepared.resolve();
+					return second.promise;
+				},
+			}),
+		);
 		const first = run.register(subscription("first"));
 		const failed = run.register(subscription("second"));
 		const start = run.start();
@@ -487,7 +504,6 @@ describe("worker lifetime", () => {
 			"second",
 		]);
 		expect(first.state.status).toBe("running");
-		await run.stop();
 	});
 
 	it("acknowledges a message delivered before activation returns", async () => {
@@ -517,7 +533,6 @@ describe("worker lifetime", () => {
 		await delivered.promise;
 
 		expect(message.acked).toBe(true);
-		await run.stop();
 	});
 
 	it("joins an outstanding activation even when the same consumer throws on stop", async () => {
@@ -559,18 +574,16 @@ describe("worker lifetime", () => {
 			}
 		})();
 		const binding = handle();
-		const run = new Worker(
+		const run = worker(
 			{
 				async prepare() {
 					return binding;
 				},
 			},
-			new JsonCodec(),
-			new FakeClock(),
-			probe,
 			() => {
 				throw failure;
 			},
+			probe,
 		);
 		const sub = run.register(subscription("affected"));
 		await run.start();
@@ -645,12 +658,9 @@ describe("worker lifetime", () => {
 		const broker = new ConsumerLifetime();
 		const first = handle();
 		const second = handle();
-		const run = worker({
-			lifetime: broker,
-			async prepare(sub) {
-				return sub.name === "a" ? first : second;
-			},
-		});
+		const run = worker(
+			bySubscription({ a: () => first, b: () => second }, broker),
+		);
 		const a = run.register(subscription("a"));
 		const b = run.register(subscription("b"));
 		await run.start();
@@ -658,55 +668,19 @@ describe("worker lifetime", () => {
 		ConsumerLifetime.failConnection(
 			[first.lifetime, second.lifetime, broker],
 			"exhausted",
-			"replacement handshake ended",
-			"original connection ended",
+			"connection ended",
 		);
 		expect(await b.terminal).toMatchObject({
 			status: "terminal",
 			scope: "connection",
 			name: "b",
-			cause: "replacement handshake ended",
-			recoveryCause: "original connection ended",
+			cause: "connection ended",
 		});
 		expect(await run.ended).toMatchObject({
 			status: "terminal",
 			reason: "exhausted",
 			affected: [{ name: "a" }, { name: "b" }],
 		});
-	});
-
-	it("contains a rejected JavaScript policy while leaving a healthy sibling running", async () => {
-		const failure = new Error("unexpected async policy");
-		const first = handle();
-		const second = handle();
-		const probe = new (class extends FakeProbe {
-			readonly diagnostics: string[] = [];
-			policyFailed(error: { message: string }) {
-				this.diagnostics.push(error.message);
-			}
-		})();
-		const run = new Worker(
-			{
-				async prepare(sub) {
-					return sub.name === "a" ? first : second;
-				},
-			},
-			new JsonCodec(),
-			new FakeClock(),
-			probe,
-			// @ts-expect-error JavaScript hosts can return a promise despite the synchronous policy contract.
-			async () => {
-				throw failure;
-			},
-		);
-		run.register(subscription("a"));
-		const sibling = run.register(subscription("b"));
-		await run.start();
-		first.lifetime.fail("refused");
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		expect(probe.diagnostics).toHaveLength(1);
-		expect(sibling.state.status).toBe("running");
-		await run.stop();
 	});
 
 	it("disposes every native handle even if the provider and consumer unsubscribe callbacks throw", async () => {

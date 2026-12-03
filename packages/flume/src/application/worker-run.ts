@@ -26,21 +26,13 @@ interface AffectedSubscriptions {
 	readonly affected: readonly SubscriptionIdentity[];
 }
 export type WorkerFailure = ConsumerFailure & AffectedSubscriptions;
-type RecoveryFailure = {
-	readonly status: "stalled";
-	readonly reason: "exhausted" | "refused";
-	readonly cause: unknown;
-} & (
-	| { readonly scope: "subscription"; readonly recovery: "replace-reader" }
-	| { readonly scope: "connection"; readonly recovery: "replace-connection" }
-);
 
 export type WorkerOutcome =
 	| { readonly status: "stopped" }
 	| (WorkerFailure & { readonly cleanupErrors: readonly unknown[] });
 export type ConsumerEndPolicy = (
-	failure: (ConsumerFailure | RecoveryFailure) & AffectedSubscriptions,
-) => "stop" | "isolate" | "revive" | "reconnect" | undefined;
+	failure: ConsumerFailure & AffectedSubscriptions,
+) => "stop" | "isolate" | undefined;
 
 export class WorkerRun {
 	private readonly subscriptions = new Map<string, WorkerSubscription>();
@@ -51,8 +43,6 @@ export class WorkerRun {
 	private installation?: Promise<void>;
 	private stopping?: Promise<void>;
 	private detach?: () => void;
-	private detachRecovery?: () => void;
-	private observedConnectionEnd?: { cause: unknown };
 	private open = false;
 	private connection?: ConsumerObservation;
 	private failure?: WorkerFailure;
@@ -92,8 +82,8 @@ export class WorkerRun {
 		if (this.subscriptions.has(sub.key()))
 			throw new DuplicateSubscriptionError(sub.topic.name, sub.name);
 
-		const binding = new WorkerSubscription(sub, (failure, source, decision) =>
-			this.failed(failure, source, decision),
+		const binding = new WorkerSubscription(sub, (failure, source) =>
+			this.failed(failure, source),
 		);
 		this.subscriptions.set(sub.key(), binding);
 		return binding.observation;
@@ -143,24 +133,6 @@ export class WorkerRun {
 		const signal = this.shutdown.signal;
 		signal.throwIfAborted();
 		this.connection = this.consumer.lifetime;
-		if (this.policy)
-			this.detachRecovery = this.consumer.observeConnectionRecovery?.(
-				(cause, reason) => {
-					this.observedConnectionEnd = { cause };
-					const decision = this.decide(
-						this.describe({
-							status: "stalled",
-							scope: "connection",
-							reason,
-							recovery: "replace-connection",
-							cause,
-						}),
-					);
-					return decision === "reconnect" || decision === "stop"
-						? decision
-						: undefined;
-				},
-			);
 		this.detach = this.connection?.observeTerminal((outcome) =>
 			this.brokerEnded(outcome),
 		);
@@ -175,23 +147,6 @@ export class WorkerRun {
 						await this.process(binding.sub, msg, binding.signal);
 				},
 				signal,
-				(cause) => {
-					const decision = this.decide(
-						this.describe(
-							{
-								status: "stalled",
-								scope: "subscription",
-								reason: "exhausted",
-								recovery: "replace-reader",
-								cause,
-							},
-							binding,
-						),
-					);
-					return decision === "stop" || decision === "isolate"
-						? decision
-						: undefined;
-				},
 			);
 		}
 		signal.throwIfAborted();
@@ -208,10 +163,10 @@ export class WorkerRun {
 		else void this.stop().catch(() => {});
 	}
 
-	private describe<T extends ConsumerFailure | RecoveryFailure>(
-		failure: T,
+	private describe(
+		failure: ConsumerFailure,
 		binding?: WorkerSubscription,
-	): T & AffectedSubscriptions {
+	): WorkerFailure {
 		const sub = binding?.sub;
 		const affected = binding
 			? [binding.observation.identity]
@@ -227,11 +182,7 @@ export class WorkerRun {
 		});
 	}
 
-	private failed(
-		failure: ConsumerFailure,
-		binding?: WorkerSubscription,
-		decision?: "stop" | "isolate",
-	): void {
+	private failed(failure: ConsumerFailure, binding?: WorkerSubscription): void {
 		if (this.stopping || this.failure) return;
 
 		const shared = failure.scope === "connection";
@@ -248,13 +199,7 @@ export class WorkerRun {
 			for (const entry of affected)
 				this.probe.consumerEnded(outcome, entry.sub);
 		} else this.probe.consumerEnded(outcome, binding?.sub);
-		const alreadyObserved =
-			shared &&
-			this.observedConnectionEnd &&
-			Object.hasOwn(outcome, "recoveryCause") &&
-			Object.is(this.observedConnectionEnd.cause, outcome.recoveryCause);
-		const action =
-			decision ?? (alreadyObserved ? "stop" : this.decide(outcome));
+		const action = this.decide(outcome);
 		if (canIsolate && action !== "stop") {
 			void binding?.close().catch(() => {});
 			return;
@@ -264,17 +209,9 @@ export class WorkerRun {
 		void this.stop().catch(() => {});
 	}
 
-	private decide(
-		outcome: Parameters<ConsumerEndPolicy>[0],
-	): ReturnType<ConsumerEndPolicy> {
+	private decide(outcome: WorkerFailure): ReturnType<ConsumerEndPolicy> {
 		try {
 			const action: unknown = this.policy?.(outcome);
-			if (outcome.status === "stalled") {
-				if (action === "revive" && outcome.recovery === "replace-reader")
-					return action;
-				if (action === "reconnect" && outcome.recovery === "replace-connection")
-					return action;
-			}
 			if (
 				action === "stop" ||
 				(action === "isolate" && outcome.scope === "subscription") ||
@@ -314,7 +251,6 @@ export class WorkerRun {
 		const results = await Promise.allSettled([
 			...Array.from(this.subscriptions.values(), (binding) => binding.close()),
 			Promise.try(() => this.detach?.()),
-			Promise.try(() => this.detachRecovery?.()),
 		]);
 		await this.installation?.catch(() => {});
 		const failures = results.flatMap((r) =>

@@ -192,21 +192,3 @@ export function resolveRetryDelay(
 	retrySettings.add(settings);
 	return settings;
 }
-
-export function deliveryPolicyRevision(
-	execution: DeliveryExecutionSettings,
-	retry: RetryDelaySettings,
-): string {
-	return JSON.stringify([
-		execution.workload,
-		execution.slots,
-		execution.handlerDeadlineMs,
-		execution.leaseMs,
-		retry.initialMs,
-		retry.maximumMs,
-		retry.multiplier,
-		retry.jitterLowerFraction,
-		execution.source,
-		retry.source,
-	]);
-}

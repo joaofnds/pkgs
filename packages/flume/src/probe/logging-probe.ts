@@ -98,10 +98,6 @@ export class LoggingProbe implements Probe {
 		});
 	}
 
-	parkingHeld(sub: SubscriptionObservation, msg: DeliveryObservation) {
-		return this.logger.warn("flume.parking_held", this.context(sub, msg));
-	}
-
 	deadLettered(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
@@ -118,11 +114,7 @@ export class LoggingProbe implements Probe {
 			...(sub.namespace === undefined ? {} : { namespace: sub.namespace }),
 			topic: msg.topic,
 			id: msg.id,
-			...(msg.provenance && {
-				generation: msg.provenance.generation,
-				position: msg.provenance.position,
-				...(msg.provenance.route && { route: msg.provenance.route }),
-			}),
+			...(msg.provenance && { position: msg.provenance.position }),
 			...(msg.instanceId === undefined ? {} : { instanceId: msg.instanceId }),
 			deliveryCount: msg.deliveryCount,
 			...(msg.stage && { stage: msg.stage }),

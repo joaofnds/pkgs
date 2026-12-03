@@ -50,15 +50,6 @@ export class GuardedProbe {
 		observeSafely(() => this.delegate.policyFailed?.(observeFailure(cause)));
 	}
 
-	parkingHeld(sub: Subscription, msg: DeliveredMessage): void {
-		observeSafely(() =>
-			this.delegate.parkingHeld?.(
-				observeSubscription(sub),
-				observeDelivery(msg, "park", false),
-			),
-		);
-	}
-
 	handlerInvoked(sub: Subscription, msg: DeliveredMessage): void {
 		observeSafely(() =>
 			this.delegate.handlerInvoked?.(
@@ -158,14 +149,13 @@ export class GuardedProbe {
 
 function observeSubscription(
 	sub: Subscription,
-	instanceId = sub.instanceId,
+	instanceId?: string,
 ): SubscriptionObservation {
 	return Object.freeze({
 		topic: sub.topic.name,
 		namespace: sub.namespace,
 		name: sub.name,
 		delivery: sub.delivery,
-		startFrom: sub.startFrom,
 		...(instanceId !== undefined && { instanceId }),
 	});
 }
@@ -179,11 +169,7 @@ function observeDelivery(
 		topic: msg.topic.name,
 		id: msg.id,
 		...(msg.provenance && {
-			provenance: Object.freeze({
-				generation: msg.provenance.generation,
-				position: msg.provenance.position,
-				...(msg.provenance.route && { route: msg.provenance.route }),
-			}),
+			provenance: Object.freeze({ position: msg.provenance.position }),
 		}),
 		deliveryCount: msg.deliveryCount,
 		...(stage && { stage }),

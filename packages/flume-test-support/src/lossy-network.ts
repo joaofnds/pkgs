@@ -85,15 +85,12 @@ export class LossyNetwork {
 
 	private groupFor(sub: Subscription, instanceId: string): Group {
 		const targetInstance =
-			sub.delivery === DeliveryMode.Broadcast
-				? (sub.instanceId ?? instanceId)
-				: undefined;
+			sub.delivery === DeliveryMode.Broadcast ? instanceId : undefined;
 		const key = JSON.stringify([sub.key(), targetInstance]);
 		const existing = this.groups.get(key);
 		if (existing) return existing;
 
-		const cursor =
-			sub.startFrom === "beginning" ? 0 : this.logOf(sub.topic).length;
+		const cursor = this.logOf(sub.topic).length;
 		const created: Group = {
 			topic: sub.topic,
 			parking: sub.topic.parking ? undefined : sub.parkingTopic(targetInstance),

@@ -16,11 +16,7 @@
     "pretest": "bun run typecheck",
     "test": "bun test"
   },
-  "dependencies": {
-    "@joaofnds/flume": "workspace:^"
-  },
   "devDependencies": {
-    "@joaofnds/flume-test-support": "workspace:^",
     "@types/node": "^26.6.6",
     "typescript": "6.0.3"
   }

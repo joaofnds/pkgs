@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { DeliveryMode, RetryPolicy, Subscription, Topic } from "../index";
+import {
+	DeliveryBackoff,
+	DeliveryMode,
+	RetryPolicy,
+	Subscription,
+	Topic,
+} from "../index";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Subscription, () => {
@@ -12,10 +18,6 @@ describe(Subscription, () => {
 			delivery: DeliveryMode.Competing,
 		});
 	}
-
-	it("defaults startFrom to new", () => {
-		expect(subscription("t", "n").startFrom).toBe("new");
-	});
 
 	describe("key", () => {
 		it("matches another subscription with the same topic and name", () => {
@@ -39,5 +41,20 @@ describe(Subscription, () => {
 				subscription("a b", "c").key(),
 			);
 		});
+	});
+
+	it("keeps a function backoff hook", () => {
+		const backoff: DeliveryBackoff = () => 10;
+
+		const sub = new Subscription({
+			topic: new Topic("t"),
+			name: "n",
+			handler: new RecordingHandler(),
+			retry: new RetryPolicy({ maxAttempts: 1 }),
+			delivery: DeliveryMode.Competing,
+			backoff,
+		});
+
+		expect(sub.backoff).toBe(backoff);
 	});
 });

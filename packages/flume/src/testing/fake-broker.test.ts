@@ -40,6 +40,25 @@ describe(FakeBroker, () => {
 		expect(delivered[0].deliveryCount).toBe(3);
 	});
 
+	it("reports a running consumer as consuming", () => {
+		expect(broker.isConsuming(sub)).toBe(true);
+	});
+
+	it("reports a stopped consumer as no longer consuming", async () => {
+		const audit = new Subscription({
+			topic: new Topic("user.created"),
+			name: "audit",
+			handler: new RecordingHandler(),
+			retry: new RetryPolicy({ maxAttempts: 1 }),
+			delivery: DeliveryMode.Competing,
+		});
+		const running = await broker.consume(audit, async () => {});
+
+		await running.stop();
+
+		expect(broker.isConsuming(audit)).toBe(false);
+	});
+
 	it("refuses a replaced registration's parking and settlement", async () => {
 		const old = await broker.deliverFresh(sub, {
 			id: "1",
@@ -75,7 +94,10 @@ describe(FakeBroker, () => {
 	it("refuses a redelivery with a fresh-delivery count", async () => {
 		await expect(
 			broker.redeliver(sub, { id: "1", body: new Uint8Array(), count: 1 }),
-		).rejects.toThrow();
+		).rejects.toMatchObject({
+			name: "FakeBrokerMisuseError",
+			misuse: "fresh-redelivery-count",
+		});
 	});
 
 	it("refuses to deliver to a subscription with no consumer", async () => {
@@ -89,7 +111,29 @@ describe(FakeBroker, () => {
 
 		await expect(
 			broker.deliverFresh(other, { id: "1", body: new Uint8Array() }),
-		).rejects.toThrow();
+		).rejects.toMatchObject({
+			name: "FakeBrokerMisuseError",
+			misuse: "unregistered-consumer",
+		});
+	});
+
+	it("refuses to deliver to a stopped consumer", async () => {
+		const audit = new Subscription({
+			topic: new Topic("user.created"),
+			name: "audit",
+			handler: new RecordingHandler(),
+			retry: new RetryPolicy({ maxAttempts: 1 }),
+			delivery: DeliveryMode.Competing,
+		});
+		const running = await broker.consume(audit, async () => {});
+		await running.stop();
+
+		await expect(
+			broker.deliverFresh(audit, { id: "1", body: new Uint8Array() }),
+		).rejects.toMatchObject({
+			name: "FakeBrokerMisuseError",
+			misuse: "stopped-consumer",
+		});
 	});
 
 	it("fails delivered acks with the seeded error, leaving the message unacked", async () => {

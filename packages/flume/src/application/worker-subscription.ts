@@ -18,7 +18,6 @@ export interface SubscriptionIdentity {
 	readonly topic: Topic;
 	readonly namespace?: string;
 	readonly name: string;
-	readonly instanceId?: string;
 	readonly delivery: Subscription["delivery"];
 }
 
@@ -47,7 +46,6 @@ export class WorkerSubscription {
 		private readonly onFailure: (
 			failure: ConsumerFailure,
 			source: WorkerSubscription,
-			decision?: "stop" | "isolate",
 		) => void,
 	) {
 		const binding = this;
@@ -55,7 +53,6 @@ export class WorkerSubscription {
 			topic: sub.topic,
 			namespace: sub.namespace,
 			name: sub.name,
-			...(sub.instanceId !== undefined ? { instanceId: sub.instanceId } : {}),
 			delivery: sub.delivery,
 		});
 		const identify = (outcome: ConsumerOutcome): SubscriptionOutcome =>
@@ -104,7 +101,6 @@ export class WorkerSubscription {
 			bindings.map((binding) => binding.lifetime),
 			failure.reason,
 			failure.cause,
-			...recoveryCause(failure),
 		);
 	}
 
@@ -112,21 +108,16 @@ export class WorkerSubscription {
 		consumer: Consumer,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
-		beforeReplacement: (cause: unknown) => "stop" | "isolate" | undefined,
 	): Promise<void> {
-		let decision: "stop" | "isolate" | undefined;
 		this.preparing = Promise.resolve().then(() => {
 			signal.throwIfAborted();
-			return consumer.prepare(this.sub, deliver, signal, (cause) => {
-				decision = beforeReplacement(cause);
-				return decision === undefined && !signal.aborted;
-			});
+			return consumer.prepare(this.sub, deliver, signal);
 		});
 		this.handle = await this.preparing;
 		this.detach = this.handle.lifetime.observeTerminal((outcome) => {
 			this.shutdown.abort();
 			if (outcome.status === "terminal") {
-				this.reportFailure(outcome, decision);
+				this.reportFailure(outcome);
 			} else if (!this.active && !signal.aborted) {
 				this.reportFailure({
 					status: "terminal",
@@ -161,21 +152,13 @@ export class WorkerSubscription {
 			});
 	}
 
-	private reportFailure(
-		failure: ConsumerFailure,
-		decision?: "stop" | "isolate",
-	): void {
-		this.onFailure(failure, this, decision);
+	private reportFailure(failure: ConsumerFailure): void {
+		this.onFailure(failure, this);
 		this.end(failure);
 	}
 
 	end(failure: ConsumerFailure): void {
-		this.lifetime.fail(
-			failure.reason,
-			failure.cause,
-			failure.scope,
-			...recoveryCause(failure),
-		);
+		this.lifetime.fail(failure.reason, failure.cause, failure.scope);
 	}
 
 	close(): Promise<void> {
@@ -216,8 +199,4 @@ export class WorkerSubscription {
 			});
 		}
 	}
-}
-
-function recoveryCause(failure: ConsumerFailure): [cause?: unknown] {
-	return Object.hasOwn(failure, "recoveryCause") ? [failure.recoveryCause] : [];
 }

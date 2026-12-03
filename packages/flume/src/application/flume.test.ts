@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	DeliveryMode,
 	DuplicateSubscriptionError,
@@ -10,8 +10,6 @@ import {
 	RetryPolicy,
 	Subscription,
 	Topic,
-	TopologyManifest,
-	TopologyMismatchError,
 } from "../index";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -33,6 +31,8 @@ describe(Flume, () => {
 			retryTime: { now: () => 0, random: () => 0.5 },
 		});
 	});
+
+	afterEach(() => flume.stop());
 
 	it("exposes its namespace", () => {
 		expect(flume.namespace).toBe("billing");
@@ -60,7 +60,7 @@ describe(Flume, () => {
 		"orders:dead:billing",
 		"flume:redriven:orders",
 		"orders.redrive.request",
-	])("refuses reserved or wildcard publish destinations", async (topic) => {
+	])("refuses the reserved or wildcard destination %s", async (topic) => {
 		await expect(flume.emit(topic, "payload")).rejects.toThrow(
 			InvalidFlumeConfigurationError,
 		);
@@ -82,17 +82,11 @@ describe(Flume, () => {
 		).toThrow(InvalidFlumeConfigurationError);
 	});
 
-	it("rejects unsupported registration options through both public overloads", () => {
-		const member = new TopologyManifest({
-			generation: "blue",
-			topics: [{ name: "jobs", subscriptions: [{ name: "work" }] }],
-		}).topics[0].subscriptions[0];
-		const handler = new RecordingHandler();
+	it("rejects unsupported registration options", () => {
 		expect(() =>
-			flume.on(member, handler, { execution: { slots: 1 } } as never),
-		).toThrow(InvalidFlumeConfigurationError);
-		expect(() =>
-			flume.on("jobs", "work", handler, { execuiton: { slots: 1 } } as never),
+			flume.on("jobs", "work", new RecordingHandler(), {
+				execuiton: { slots: 1 },
+			} as never),
 		).toThrow(InvalidFlumeConfigurationError);
 	});
 
@@ -104,54 +98,6 @@ describe(Flume, () => {
 		).not.toThrow();
 	});
 
-	it("uses the declared retry hook on a failing delivery and rejects a different hook revision", async () => {
-		const manifest = new TopologyManifest({
-			generation: "g",
-			topics: [
-				{
-					name: "orders",
-					subscriptions: [
-						{
-							name: "ledger",
-							namespace: "billing",
-							retryDelay: { initialMs: 100, maximumMs: 300 },
-							hookRevision: "v2",
-							execution: { workload: "service-event" },
-						},
-					],
-				},
-			],
-		});
-		const member = manifest.topics[0].subscriptions[0];
-		const handler = {
-			async handle() {
-				throw new Error("transient");
-			},
-		};
-		const hook = { hookRevision: "v2", backoff: () => 20 };
-		expect(() =>
-			flume.on(member, handler, { ...hook, hookRevision: "v1" }),
-		).toThrow(TopologyMismatchError);
-		expect(() => flume.on(member, handler)).toThrow(
-			InvalidFlumeConfigurationError,
-		);
-		flume.on(member, handler, hook);
-		await flume.start();
-		await flume.emit("orders", "payload");
-		const sub = new Subscription({
-			...member,
-			...hook,
-			handler,
-			retry: new RetryPolicy({ maxAttempts: member.maxAttempts }),
-		});
-		const delivery = await broker.redeliver(sub, {
-			id: "entry",
-			body: broker.published[0].body,
-			count: 2,
-		});
-		expect(delivery.retryDelayMs).toBe(15);
-		await flume.stop();
-	});
 	it("keeps the namespace separate from the subscription name", async () => {
 		const handler = new RecordingHandler();
 		flume.on("user.created", "send-welcome", handler);
@@ -174,170 +120,6 @@ describe(Flume, () => {
 		expect(handler.payloads()).toEqual([{ id: 1 }]);
 	});
 
-	it("passes the shared declaration and handler through the normal prepare and activation boundary", async () => {
-		const manifest = new TopologyManifest({
-			generation: "g",
-			topics: [
-				{
-					name: "orders",
-					subscriptions: [
-						{
-							namespace: "billing",
-							name: "ledger",
-							delivery: "broadcast",
-							instanceId: "east",
-							startFrom: "beginning",
-							maxAttempts: 3,
-						},
-					],
-				},
-			],
-		});
-		const member = manifest.topics[0].subscriptions[0];
-		class DeclaredBroker extends FakeBroker {
-			override async prepare(...args: Parameters<FakeBroker["prepare"]>) {
-				expect(manifest.requireSubscription(args[0], "east")).toBe(member);
-				return super.prepare(...args);
-			}
-		}
-		const declaredBroker = new DeclaredBroker("east");
-		const app = new Flume({
-			namespace: "billing",
-			broker: declaredBroker,
-			codec: new JsonCodec(),
-			clock: new FakeClock(),
-			probe: new FakeProbe(),
-		});
-		const handler = new RecordingHandler();
-		app.on(member, handler);
-		await app.start();
-		try {
-			await app.emit("orders", new JsonRecord([["id", 3]]));
-			const sub = new Subscription({
-				...member,
-				handler,
-				retry: new RetryPolicy({ maxAttempts: 3 }),
-			});
-			await declaredBroker.deliverFresh(sub, {
-				id: "entry",
-				body: declaredBroker.published[0].body,
-			});
-			expect(handler.payloads()).toEqual([{ id: 3 }]);
-		} finally {
-			await app.stop();
-		}
-	});
-
-	it.each([
-		{ generation: "green", sibling: "neighbors" },
-		{ generation: "blue", sibling: "changed" },
-	])(
-		"refuses a resolved handler from a different canonical declaration before activation",
-		async ({ generation, sibling }) => {
-			const declaration = (generation: string, sibling: string) =>
-				new TopologyManifest({
-					generation,
-					topics: [
-						{ name: "orders", subscriptions: [{ name: "process" }] },
-						{ name: sibling, subscriptions: [] },
-					],
-				});
-			const old = declaration("blue", "neighbors");
-			const active = declaration(generation, sibling);
-			class ActiveBroker extends FakeBroker {
-				override async prepare(...args: Parameters<FakeBroker["prepare"]>) {
-					active.requireSubscription(args[0]);
-					return super.prepare(...args);
-				}
-			}
-			const app = new Flume({
-				namespace: "billing",
-				broker: new ActiveBroker(),
-				clock: new FakeClock(),
-				codec: new JsonCodec(),
-				probe: new FakeProbe(),
-			});
-			app.on(
-				old.partition(new Topic("orders")).subscriptions[0],
-				new RecordingHandler(),
-			);
-
-			await expect(app.start()).rejects.toThrow(TopologyMismatchError);
-		},
-	);
-
-	it("binds equivalent independently constructed declarations and keeps both broadcast positions distinct", async () => {
-		const orders = new Topic("orders");
-		const input = {
-			generation: "g",
-			topics: [
-				{
-					name: orders.name,
-					subscriptions: ["east", "west"].map((instanceId) => ({
-						namespace: "billing",
-						name: "work",
-						delivery: "broadcast" as const,
-						instanceId,
-						maxAttempts: 1,
-					})),
-				},
-			],
-		};
-		const declared = new TopologyManifest(input),
-			active = new TopologyManifest(input);
-		class ActiveBroker extends FakeBroker {
-			override async prepare(...args: Parameters<FakeBroker["prepare"]>) {
-				active.requireSubscription(args[0]);
-				return super.prepare(...args);
-			}
-		}
-		const live = new ActiveBroker();
-		const app = new Flume({
-			namespace: "billing",
-			broker: live,
-			clock: new FakeClock(),
-			codec: new JsonCodec(),
-			probe: new FakeProbe(),
-		});
-		const bindings = ["east", "west"].map((instanceId) => {
-			const member = declared.member(orders, {
-				namespace: "billing",
-				name: "work",
-				delivery: "broadcast",
-				instanceId,
-			});
-			const handler = new RecordingHandler();
-			const health = app.on(member, handler);
-			return {
-				member,
-				health,
-				handler,
-				sub: new Subscription({
-					...member,
-					handler,
-					retry: new RetryPolicy({ maxAttempts: 1 }),
-				}),
-			};
-		});
-
-		await app.start();
-		try {
-			await app.emit("orders", "one");
-			for (const { member, health, sub } of bindings) {
-				const exhausted = await live.redeliver(sub, {
-					id: "2",
-					body: live.published[0].body,
-					count: 2,
-				});
-				expect(health.identity.instanceId).toBe(member.instanceId);
-				expect(exhausted.acked).toBe(true);
-				expect(live.publishedTo(member.parking)).toHaveLength(1);
-			}
-		} finally {
-			await app.stop();
-		}
-	});
-
 	it("keeps the numeric retry limit when a caller mutates or overrides its policy", async () => {
 		class NeverExhausted extends RetryPolicy {
 			override exhaustedBy() {
@@ -358,34 +140,17 @@ describe(Flume, () => {
 		Object.assign(retry, { maxAttempts: 9 });
 
 		await flume.start();
-		try {
-			await flume.emit("orders", "one");
-			const msg = await broker.redeliver(sub, {
-				id: "2",
-				body: broker.published[0].body,
-				count: 2,
-			});
-			expect(msg.acked).toBe(true);
-			expect(handler.events).toHaveLength(0);
-			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
-		} finally {
-			await flume.stop();
-		}
-	});
+		await flume.emit("orders", "one");
 
-	it("refuses a declaration for another named service", () => {
-		const manifest = new TopologyManifest({
-			generation: "g",
-			topics: [
-				{
-					name: "orders",
-					subscriptions: [{ name: "work", namespace: "other" }],
-				},
-			],
+		const msg = await broker.redeliver(sub, {
+			id: "2",
+			body: broker.published[0].body,
+			count: 2,
 		});
-		expect(() =>
-			flume.on(manifest.topics[0].subscriptions[0], new RecordingHandler()),
-		).toThrow(TopologyMismatchError);
+
+		expect(msg.acked).toBe(true);
+		expect(handler.events).toHaveLength(0);
+		expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
 	});
 
 	it("starts and stops without error", async () => {

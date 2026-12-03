@@ -1,4 +1,4 @@
-import { DeliveryAdmissionError, FailureObservation } from "@joaofnds/flume";
+import { FailureObservation } from "@joaofnds/flume";
 import { ConsumerStall } from "./consumer-stall";
 import { ConsumerStop } from "./consumer-stop";
 
@@ -17,14 +17,12 @@ export interface RedisDeliveryIssue {
 	readonly stream: string;
 	readonly group: string;
 	readonly id: string;
-	readonly admission?: DeliveryAdmissionError["reason"];
 	readonly reason:
 		| "trimmed-pending"
 		| "missing-pending"
 		| "changed-owner"
 		| "invalid-count"
 		| "oversized"
-		| "admission-refused"
 		| "dispatch-failed";
 }
 

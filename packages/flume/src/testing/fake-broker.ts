@@ -11,6 +11,7 @@ import {
 } from "../ports/consumer";
 import { ConsumerLifetime } from "../ports/consumer-lifetime";
 import { PublishOutcomeError } from "../ports/publish-outcome-error";
+import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeDeliveredMessage } from "./fake-delivered-message";
 import { PublishedMessage } from "./published-message";
 
@@ -65,6 +66,11 @@ export class FakeBroker implements Broker {
 		};
 	}
 
+	isConsuming(sub: Subscription): boolean {
+		const registration = this.registrations.get(sub.key());
+		return registration !== undefined && !registration.stopped;
+	}
+
 	publishedTo(topic: Topic | string): PublishedMessage[] {
 		const destination = typeof topic === "string" ? new Topic(topic) : topic;
 		return this.published.filter((m) => m.topic.equals(destination));
@@ -81,11 +87,9 @@ export class FakeBroker implements Broker {
 		sub: Subscription,
 		message: { id: string; body: Bytes; count: number; topic?: Topic },
 	): Promise<FakeDeliveredMessage> {
-		if (message.count <= 1) {
-			throw new Error(
-				`redeliver models reclaim; count must be > 1, got ${message.count}`,
-			);
-		}
+		if (message.count <= 1)
+			throw new FakeBrokerMisuseError("fresh-redelivery-count", sub.key());
+
 		return this.deliver(sub, {
 			id: message.id,
 			body: message.body,
@@ -104,16 +108,14 @@ export class FakeBroker implements Broker {
 		},
 	): Promise<FakeDeliveredMessage> {
 		const registration = this.registrations.get(sub.key());
-		if (!registration) {
-			throw new Error(`no consumer registered for ${sub.key()}`);
-		}
-		if (registration.stopped) {
-			throw new Error(`consumer for ${sub.key()} is stopped`);
-		}
+		if (!registration)
+			throw new FakeBrokerMisuseError("unregistered-consumer", sub.key());
+
+		if (registration.stopped)
+			throw new FakeBrokerMisuseError("stopped-consumer", sub.key());
+
 		const instanceId =
-			sub.delivery === DeliveryMode.Broadcast
-				? (registration.sub.instanceId ?? this.instanceId)
-				: undefined;
+			sub.delivery === DeliveryMode.Broadcast ? this.instanceId : undefined;
 		const delivered = new FakeDeliveredMessage(
 			message.topic ?? sub.topic,
 			message.id,

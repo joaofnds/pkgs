@@ -1,5 +1,4 @@
 import { DeliveryMode } from "../domain/delivery-mode";
-import { StartFrom } from "../domain/subscription";
 import { ConsumerFailure } from "./consumer-lifetime";
 import { ProcessingTiming } from "./processing-timing";
 
@@ -12,7 +11,6 @@ export interface SubscriptionObservation {
 	readonly namespace?: string;
 	readonly name: string;
 	readonly delivery: DeliveryMode;
-	readonly startFrom: StartFrom;
 	readonly instanceId?: string;
 }
 
@@ -31,9 +29,7 @@ export interface DeliveryObservation {
 	readonly deliveryCount: number;
 	readonly stage?: DeliveryStage;
 	readonly provenance?: {
-		readonly generation: string;
 		readonly position: string;
-		readonly route?: "live" | "replay";
 	};
 	readonly handlerInvoked?: boolean;
 	readonly instanceId?: string;
@@ -55,7 +51,6 @@ export interface ConsumerEndObservation {
 }
 
 export interface Probe {
-	parkingHeld?(sub: SubscriptionObservation, msg: DeliveryObservation): void;
 	handlerInvoked?(sub: SubscriptionObservation, msg: DeliveryObservation): void;
 	retryFallback?(
 		sub: SubscriptionObservation,
