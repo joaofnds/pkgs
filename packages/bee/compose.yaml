@@ -2,4 +2,4 @@ services:
   redis:
     image: redis:8.10.3-alpine3.23
     ports:
-      - 6380:6379
+      - "127.0.0.1::6379"

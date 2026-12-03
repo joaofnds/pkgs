@@ -24,11 +24,12 @@ describe(BeeModule.name, () => {
 	let testing: BeeTesting;
 
 	beforeAll(async () => {
+		const redis = new URL(String(process.env.WORKSPACE_TEST_BROKER_URL));
 		const module = await Test.createTestingModule({
 			imports: [
 				EventEmitterModule.forRoot({ wildcard: true }),
 				BeeModule.forRoot({
-					redisOptions: { host: "localhost", port: 6380 },
+					redisOptions: { host: redis.hostname, port: Number(redis.port) },
 				}),
 			],
 			providers: [TestEmitter, TestListenerOne, TestListenerTwo],
