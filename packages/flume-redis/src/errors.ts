@@ -42,9 +42,6 @@ export function commandFailure(
 	if (/^(?:WRONGPASS|NOAUTH|NOPERM)\b/.test(error.message)) return "refused";
 }
 
-// A route check that failed for any reason but the topology itself is retried
-// on a fresh connection, because a slow or vanished reply says nothing about
-// the routes.
 export function routeFailure(
 	error: unknown,
 ): ConsumerFailureReason | undefined {

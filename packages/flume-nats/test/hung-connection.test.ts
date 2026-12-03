@@ -9,8 +9,8 @@ import { uniqueTopic } from "@joaofnds/flume-tck";
 import { hungConnectionScenario } from "@joaofnds/flume-test-support";
 import { NatsHarness } from "./support/nats-harness";
 
-// The shortest lease the topology allows, so a delivery cut in flight comes
-// back within the test.
+// A longer lease fails this test whenever a delivery is in flight at the cut,
+// because the broker redelivers it only once the lease ends.
 const EXECUTION = { handlerDeadlineMs: 1000, leaseMs: 15_000 };
 
 it("delivers every confirmed event and recovers after its connections hang", async () => {

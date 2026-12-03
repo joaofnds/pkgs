@@ -17,11 +17,9 @@ interface HungConnectionBroker extends Broker {
 interface HungConnectionControls {
 	readonly topic: string;
 	readonly proxy: FaultProxy;
-	// Must match the provisioned subscription.
 	readonly subscription: SubscribeOptions;
 	readonly hangMs: number;
 	readonly confirmAgainWithinMs: number;
-	// Covers the broker's own redelivery of a delivery cut in flight.
 	readonly deliverWithinMs: number;
 	open(): Promise<HungConnectionBroker>;
 }

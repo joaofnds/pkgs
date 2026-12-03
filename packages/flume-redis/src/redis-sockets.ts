@@ -6,8 +6,7 @@ import { ReadyDeadlineError } from "./ready-deadline-error";
 import { RedisDialLookup } from "./redis-dial-lookup";
 import { RedisNativeReconnect } from "./redis-native-reconnect";
 
-// @redis/client's default for socket.connectTimeout.
-const SDK_CONNECT_TIMEOUT_MS = 5000;
+const REDIS_CLIENT_DEFAULT_CONNECT_TIMEOUT_MS = 5000;
 const connecting = new AsyncLocalStorage<RedisSockets>();
 const connections = channel("net.client.socket");
 
@@ -29,7 +28,7 @@ export class RedisSockets {
 	private observing = false;
 	private native?: RedisNativeReconnect;
 	private client?: { readonly isReady: boolean };
-	private readyWithinMs = SDK_CONNECT_TIMEOUT_MS;
+	private readyWithinMs = REDIS_CLIENT_DEFAULT_CONNECT_TIMEOUT_MS;
 	private readonly retirement = Promise.withResolvers<void>();
 	private readonly revoked = new Error("Redis socket revoked");
 
@@ -59,7 +58,7 @@ export class RedisSockets {
 		this.readyWithinMs =
 			(supplied && "connectTimeout" in supplied
 				? supplied.connectTimeout
-				: undefined) ?? SDK_CONNECT_TIMEOUT_MS;
+				: undefined) ?? REDIS_CLIENT_DEFAULT_CONNECT_TIMEOUT_MS;
 		if (!process.versions.bun) return { ...redis, socket: options };
 
 		// Bun's socket does not emit Node's diagnostics event. Its TCP and TLS

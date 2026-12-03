@@ -14,8 +14,8 @@ import {
 import { RedisStreamsBroker } from "../src/index";
 import { BrokerHarness, REDIS_URL } from "./support/harness";
 
-// The shortest lease the topology allows, so a delivery cut in flight comes
-// back within the test.
+// A longer lease fails this test whenever a delivery is in flight at the cut,
+// because the broker redelivers it only once the lease ends.
 const EXECUTION = { handlerDeadlineMs: 1000, leaseMs: 15_000 };
 const RECLAIM = {
 	interval: 250,
@@ -23,7 +23,7 @@ const RECLAIM = {
 	throughputThreshold: 1_000_000,
 };
 
-describe("a hung Redis connection", () => {
+describe("RedisStreamsBroker", () => {
 	it("delivers every confirmed event and recovers after its connections hang", async () => {
 		const topic = uniqueTopic();
 		await using observer = await BrokerHarness.start({
