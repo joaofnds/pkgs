@@ -29,5 +29,41 @@
 	},
 	"formatter": {
 		"enabled": false
-	}
+	},
+	"overrides": [
+		{
+			"includes": [
+				"packages/flume-redis/src/**",
+				"!packages/flume-redis/src/system-timer.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedGlobals": {
+							"level": "error",
+							"options": {
+								"deniedGlobals": {
+									"setTimeout": "Schedule through the injected Timer.",
+									"setInterval": "Schedule through the injected Timer.",
+									"clearTimeout": "Cancel through the function the Timer returned.",
+									"clearInterval": "Cancel through the function the Timer returned."
+								}
+							}
+						},
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"paths": {
+									"node:timers": "Schedule through the injected Timer.",
+									"node:timers/promises": "Schedule through the injected Timer.",
+									"timers": "Schedule through the injected Timer.",
+									"timers/promises": "Schedule through the injected Timer."
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	]
 }
