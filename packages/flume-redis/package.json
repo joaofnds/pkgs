@@ -30,8 +30,6 @@
     "prebuild": "rm -rf dist",
     "build": "bun --bun tsc --build",
     "typecheck": "bun check --no-script -p tsconfig.test.json",
-    "qualify:delivery-budget": "bun ../../scripts/with-services.ts --isolated redis bun qualification/delivery-budget.ts",
-    "qualify:pressure": "bun qualification/pressure.ts",
     "pretest": "bun run typecheck",
     "test": "bun ../../scripts/with-services.ts --isolated redis bun test --parallel=4 --timeout=20000"
   },

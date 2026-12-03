@@ -24,36 +24,7 @@
 			"dependsOn": ["^build"],
 			"cache": true
 		},
-		"qualify:pressure": {
-			"dependsOn": ["^build"]
-		},
-		"qualify:delivery-budget": { "dependsOn": ["build"] },
-		"qualify:packed-quickstart": { "dependsOn": ["^build"] },
-		"qualify:workloads": { "dependsOn": ["^build"] },
-		"qualify:packed-faults": { "dependsOn": ["^build"] },
-		"qualify:host-outbox": { "dependsOn": ["^build"] },
-		"qualify:delivery-churn": { "dependsOn": ["^build"] },
-		"qualify:costs": { "dependsOn": ["^build"] },
-		"qualify:ack-cost": { "dependsOn": ["^build"] },
-		"qualify:redis-pressure-incident": { "dependsOn": ["^build"] },
-		"qualify:redis-generation": {
-			"dependsOn": ["^build"]
-		},
-		"qualify:nats-generation": {
-			"dependsOn": ["^build"]
-		},
-		"qualify:topology": {
-			"dependsOn": ["^build"]
-		},
-		"bench": {
-			"dependsOn": ["^build"]
-		},
-		"bench:sat": {
-			"dependsOn": ["^build"]
-		},
-		"bench:profile": {
-			"dependsOn": ["^build"]
-		}
+		"qualify:costs": { "dependsOn": ["^build"] }
 	},
 	"plugins": [],
 	"release": {

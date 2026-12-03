@@ -31,17 +31,10 @@
     "build": "bun build-driver.ts && bun --bun tsc --build",
     "typecheck": "bun check --no-script -p tsconfig.test.json",
     "pretest": "bun build-driver.ts && bun run typecheck",
-    "test": "bun ../../scripts/with-services.ts --isolated nats bun test --parallel=4 --timeout=20000",
-    "qualify:drain-heap": "node --expose-gc qualification/drain-heap.cjs control && node --expose-gc qualification/drain-heap.cjs held"
+    "test": "bun ../../scripts/with-services.ts --isolated nats bun test --parallel=4 --timeout=20000"
   },
   "nx": {
     "targets": {
-      "qualify:drain-heap": {
-        "dependsOn": [
-          "build"
-        ],
-        "cache": false
-      },
       "nx-release-publish": {
         "executor": "nx:run-commands",
         "dependsOn": [

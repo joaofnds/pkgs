@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       gates:
-        description: Run these qualification gates instead of releasing, comma-separated as scripts/flume-release-evidence.ts names them, for example "26.13.1 burst nats events"
+        description: Run these qualification gates instead of releasing, comma-separated, by the names the release script's gate table gives them
         type: string
         default: ""
 
@@ -51,12 +51,10 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24.22.3
-      - run: echo "FLUME_NODE_24=$(node -p process.execPath)" >> "$GITHUB_ENV"
       - run: bun run check:node
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 26.13.1
-      - run: echo "FLUME_QUALIFICATION_NODES=$FLUME_NODE_24:$(node -p process.execPath)" >> "$GITHUB_ENV"
       - name: qualify the named Flume gates without releasing
         if: github.event_name == 'workflow_dispatch' && inputs.gates != ''
         env:
