@@ -20,6 +20,7 @@ export * from "./logging-broker-probe";
 export * from "./noop-broker-probe";
 export * from "./options";
 export * from "./read-deadline-error";
+export * from "./ready-deadline-error";
 export { RedisAddresses, streamFor } from "./redis-addresses";
 export type { RedisTopologyReceipt } from "./redis-registration";
 export * from "./redis-streams-broker";

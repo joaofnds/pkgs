@@ -58,7 +58,7 @@ export class RedisCommandLane {
 	) {
 		this.sockets = handle.sockets();
 		this.client = createWriteClient(this.sockets.options(options));
-		this.sockets.watch(this.client, timeoutMs);
+		this.sockets.watch(this.client);
 		this.registration = new RedisSocketRegistration(
 			this.client,
 			this.sockets,

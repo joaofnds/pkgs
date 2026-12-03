@@ -1,5 +1,11 @@
-import { describe, it } from "bun:test";
-import { RetryPolicy } from "@joaofnds/flume";
+import { describe, expect, it } from "bun:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+	DeliveryMode,
+	RetryPolicy,
+	Subscription,
+	Topic,
+} from "@joaofnds/flume";
 import { uniqueTopic } from "@joaofnds/flume-tck";
 import {
 	FaultProxy,
@@ -59,4 +65,30 @@ describe("a hung Redis connection", () => {
 			},
 		});
 	}, 45_000);
+
+	it("leaves a ready connection open past its connect timeout", async () => {
+		let dials = 0;
+		using proxy = await FaultProxy.start(REDIS_URL, () => {
+			dials += 1;
+		});
+		await using harness = await BrokerHarness.start({
+			members: [{ name: "steady", maxAttempts: 3 }],
+			redis: { url: proxy.url, socket: { connectTimeout: 200 } },
+		});
+		await harness.broker.consume(
+			new Subscription({
+				topic: new Topic("orders"),
+				name: "steady",
+				handler: { async handle() {} },
+				retry: new RetryPolicy({ maxAttempts: 3 }),
+				delivery: DeliveryMode.Competing,
+			}),
+			async (msg) => msg.ack(),
+		);
+		const opened = dials;
+
+		await sleep(1000);
+
+		expect(dials).toBe(opened);
+	});
 });

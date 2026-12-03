@@ -109,7 +109,6 @@ export class RedisStreamsBroker implements Broker {
 		this.readers = new RedisReaderRecovery(
 			this.options.redis,
 			options.managedReplacement,
-			this.options.readDeadline,
 		);
 		this.registration = new RedisRegistration(
 			options.manifest,
@@ -494,7 +493,7 @@ export class RedisStreamsBroker implements Broker {
 				sockets,
 				verify,
 			);
-			sockets.watch(readClient, this.options.readDeadline);
+			sockets.watch(readClient);
 			await sockets.run(() =>
 				whileOpening(
 					readClient,
