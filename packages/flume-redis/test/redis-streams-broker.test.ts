@@ -265,13 +265,21 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 	});
 
 	it("yields after an expired pull grant and delivers when the next grant has time", async () => {
+		const firstGrantExpiryCheck = 2;
 		let now = 0,
 			expiredChecks = 0,
 			recovered = false;
 		const admission = new DeliveryAdmission({
 			now: () => {
 				// The cap keeps a hot-loop regression observable without starving the test process.
-				if (!recovered && expiredChecks++ < 100) now += 30000;
+				if (!recovered && expiredChecks < 100) {
+					expiredChecks++;
+					now += 30000;
+					if (expiredChecks === firstGrantExpiryCheck)
+						setTimeout(() => {
+							recovered = true;
+						}, 0);
+				}
 				return now;
 			},
 			random: Math.random,
@@ -293,18 +301,13 @@ describe("RedisStreamsBroker (Redis-specific mechanics)", () => {
 				done.resolve();
 			},
 		);
-		const timer = setTimeout(() => {
-			recovered = true;
-		}, 0);
-		try {
-			await reader.activate();
-			await done.promise;
-			expect(expiredChecks).toBeGreaterThanOrEqual(2);
-			expect(expiredChecks).toBeLessThan(100);
-			expect(recovered).toBe(true);
-		} finally {
-			clearTimeout(timer);
-		}
+
+		await reader.activate();
+		await done.promise;
+
+		expect(expiredChecks).toBeGreaterThanOrEqual(firstGrantExpiryCheck);
+		expect(expiredChecks).toBeLessThan(100);
+		expect(recovered).toBe(true);
 	});
 
 	it("spaces native reclaim scans while the next pending page is already eligible", async () => {
