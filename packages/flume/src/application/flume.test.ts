@@ -62,6 +62,10 @@ describe(Flume, () => {
 		expect(flume.namespace).toBe("billing");
 	});
 
+	it("draws its instance id from the injected random source", () => {
+		expect(flume.instanceId).toBe("0001020304050607");
+	});
+
 	it("emits a durable framed event", async () => {
 		await flume.emit("user.created", { userId: "1" });
 
@@ -373,6 +377,14 @@ describe(Flume, () => {
 			expect(Envelope.parse(broker.published[0].body).payload).toEqual(
 				new TextEncoder().encode(JSON.stringify(order)),
 			);
+		});
+
+		it("draws a distinct 16-character hexadecimal instance id from system randomness", () => {
+			const other = new Flume({ namespace: "billing", broker });
+
+			expect(minimal.instanceId).toMatch(/^[0-9a-f]{16}$/);
+			expect(other.instanceId).toMatch(/^[0-9a-f]{16}$/);
+			expect(other.instanceId).not.toBe(minimal.instanceId);
 		});
 	});
 });

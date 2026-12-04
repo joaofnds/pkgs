@@ -2,6 +2,7 @@ import { Random } from "../ports/random";
 
 export class FakeRandom implements Random {
 	private issued = 0;
+	private drawn = 0;
 
 	constructor(private readonly sample = 0.5) {
 		if (!(sample >= 0 && sample < 1))
@@ -15,5 +16,9 @@ export class FakeRandom implements Random {
 	id(): string {
 		this.issued += 1;
 		return `fake-id-${this.issued}`;
+	}
+
+	bytes(count: number): Uint8Array {
+		return Uint8Array.from({ length: count }, () => this.drawn++ % 256);
 	}
 }

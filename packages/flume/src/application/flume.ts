@@ -23,6 +23,8 @@ import { Worker } from "./worker";
 import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
+const INSTANCE_ID_BYTES = 8;
+
 export interface SubscribeOptions {
 	retry?: RetryPolicy;
 	delivery?: DeliveryMode;
@@ -32,6 +34,7 @@ export interface SubscribeOptions {
 
 export class Flume {
 	readonly namespace: string;
+	readonly instanceId: string;
 	private readonly dispatcher: Dispatcher;
 	private readonly worker: Worker;
 
@@ -52,6 +55,7 @@ export class Flume {
 		const probe = props.probe ?? new LoggingProbe();
 
 		this.namespace = props.namespace;
+		this.instanceId = random.bytes(INSTANCE_ID_BYTES).toHex();
 		this.dispatcher = new Dispatcher(
 			props.broker,
 			codec,
