@@ -11,6 +11,8 @@ import { ParkingAddress } from "./parking-address";
 import { RetryPolicy } from "./retry-policy";
 import { Topic } from "./topic";
 
+export const DEFAULT_LEASE_MS = 30_000;
+
 export class Subscription {
 	readonly topic: Topic;
 	readonly namespace: string;
@@ -20,6 +22,7 @@ export class Subscription {
 	readonly backoff?: DeliveryBackoff;
 	readonly retry: RetryPolicy;
 	readonly delivery: DeliveryMode;
+	readonly leaseMs = DEFAULT_LEASE_MS;
 
 	constructor(props: {
 		topic: Topic;

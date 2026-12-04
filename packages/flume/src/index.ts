@@ -56,6 +56,8 @@ export {
 } from "./domain/retry-policy";
 export * from "./domain/subscription";
 export * from "./domain/topic";
+export * from "./domain/topic-declaration";
+export * from "./domain/topology-entry";
 export * from "./domain/topology-mismatch-error";
 export * from "./domain/truncated-dead-letter-error";
 export * from "./domain/unsupported-envelope-version-error";
