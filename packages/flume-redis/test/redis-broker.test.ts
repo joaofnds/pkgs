@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "bun:test";
 import {
 	Broker,
 	Clock,
@@ -9,6 +17,7 @@ import {
 	PublishRejectedError,
 	Retention,
 	RetryPolicy,
+	RunningConsumer,
 	Subscription,
 	SystemClock,
 	SystemRandom,
@@ -22,26 +31,10 @@ import { brokerUrl } from "./broker-url";
 
 const HOUR_MS = 60 * 60 * 1000;
 const random = new SystemRandom();
-const inspector = createClient({ url: brokerUrl() });
-const brokers: Broker[] = [];
 
-beforeAll(() => inspector.connect());
-
-afterAll(async () => {
-	await Promise.all(brokers.map((broker) => broker.close()));
-	inspector.destroy();
-});
-
-async function connectedBroker(
-	clock: Clock = new SystemClock(),
-): Promise<Broker> {
-	const broker = redisBroker({ url: brokerUrl() })(
-		createFlumeInstance({ clock, random }),
-	);
-	brokers.push(broker);
-
-	await broker.connect();
-	return broker;
+interface StoredEntry {
+	readonly declaredAt: number;
+	readonly [field: string]: unknown;
 }
 
 function declaration(topic: Topic) {
@@ -70,24 +63,59 @@ function uniqueTopic(): Topic {
 	return new Topic(`orders.${random.id()}`);
 }
 
-async function serverTimeMs(): Promise<number> {
-	const [seconds, micros] = await inspector.time();
-	return Number(seconds) * 1000 + Math.floor(Number(micros) / 1000);
-}
-
-async function pending(topic: Topic): Promise<number> {
-	const summary = await inspector.xPending(
-		`flume:{${topic.name}}:stream`,
-		"shipping:label",
-	);
-	return summary.pending;
-}
-
-async function entry(key: string): Promise<unknown> {
-	return JSON.parse((await inspector.get(key)) ?? "null");
-}
-
 describe("RedisBroker", () => {
+	let inspector: ReturnType<typeof createClient>;
+	let brokers: Broker[];
+	let consumers: RunningConsumer[];
+
+	beforeAll(async () => {
+		inspector = createClient({ url: brokerUrl() });
+		await inspector.connect();
+	});
+
+	afterAll(() => inspector.destroy());
+
+	beforeEach(() => {
+		brokers = [];
+		consumers = [];
+	});
+
+	afterEach(async () => {
+		await Promise.all(consumers.map((consumer) => consumer.stop()));
+		await Promise.all(brokers.map((broker) => broker.close()));
+	});
+
+	async function connectedBroker(
+		clock: Clock = new SystemClock(),
+	): Promise<Broker> {
+		const broker = redisBroker({ url: brokerUrl() })(
+			createFlumeInstance({ clock, random }),
+		);
+		brokers.push(broker);
+
+		await broker.connect();
+		return broker;
+	}
+
+	async function serverTimeMs(): Promise<number> {
+		const [seconds, micros] = await inspector.time();
+		return Number(seconds) * 1000 + Math.floor(Number(micros) / 1000);
+	}
+
+	async function pending(topic: Topic): Promise<number> {
+		const summary = await inspector.xPending(
+			`flume:{${topic.name}}:stream`,
+			"shipping:label",
+		);
+		return summary.pending;
+	}
+
+	async function entry(key: string): Promise<StoredEntry> {
+		const stored = await inspector.get(key);
+		if (stored === null) throw new Error(`no record entry at ${key}`);
+		return JSON.parse(stored);
+	}
+
 	describe("declare", () => {
 		it("creates the topic stream with no entries and a last id of 0-1", async () => {
 			const topic = uniqueTopic();
@@ -102,7 +130,7 @@ describe("RedisBroker", () => {
 			);
 		});
 
-		it("creates the competing group at the stream's end and indexes the subscription", async () => {
+		it("creates the competing group at the stream's end", async () => {
 			const topic = uniqueTopic();
 			const broker = await connectedBroker();
 
@@ -116,12 +144,20 @@ describe("RedisBroker", () => {
 					"last-delivered-id": "0-1",
 				}),
 			]);
+		});
+
+		it("indexes the subscription under its topic", async () => {
+			const topic = uniqueTopic();
+			const broker = await connectedBroker();
+
+			await broker.declare(declaration(topic));
+
 			expect(await inspector.sMembers(`flume:{${topic.name}}:subs`)).toEqual([
 				"shipping:label",
 			]);
 		});
 
-		it("refuses a topic whose stream key holds another type and leaves the key", async () => {
+		it("refuses a stream key of another type without overwriting it", async () => {
 			const topic = uniqueTopic();
 			const key = `flume:{${topic.name}}:stream`;
 			const broker = await connectedBroker();
@@ -168,15 +204,11 @@ describe("RedisBroker", () => {
 				state: "active",
 				settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 3 },
 			});
-			for (const { declaredAt } of [topicEntry, subscriptionEntry] as {
-				declaredAt: number;
-			}[]) {
-				expect(declaredAt).toBeGreaterThanOrEqual(before);
-				expect(declaredAt).toBeLessThanOrEqual(after);
-			}
+			expect(topicEntry.declaredAt).toBeWithin(before, after + 1);
+			expect(subscriptionEntry.declaredAt).toBeWithin(before, after + 1);
 		});
 
-		it("keeps the entries and the messages a later declaration finds", async () => {
+		it("changes nothing a first declaration made when declared again", async () => {
 			const topic = uniqueTopic();
 			const first = await connectedBroker();
 			await first.declare(declaration(topic));
@@ -196,7 +228,7 @@ describe("RedisBroker", () => {
 	});
 
 	describe("publish", () => {
-		it("rejects with cause lost and creates nothing when the topic stream is missing", async () => {
+		it("rejects a publish to a missing topic stream as lost without creating it", async () => {
 			const topic = uniqueTopic();
 			const broker = await connectedBroker();
 
@@ -221,9 +253,10 @@ describe("RedisBroker", () => {
 			const declared = declaration(topic);
 			await broker.declare(declared);
 			const delivered = Promise.withResolvers<DeliveredMessage>();
-			const running = await broker.consume(
-				declared.subscriptions[0],
-				async (msg) => delivered.resolve(msg),
+			consumers.push(
+				await broker.consume(declared.subscriptions[0], async (msg) =>
+					delivered.resolve(msg),
+				),
 			);
 			await broker.publish(
 				topic,
@@ -235,7 +268,6 @@ describe("RedisBroker", () => {
 
 			await msg.ack();
 
-			await running.stop();
 			expect([pendingBefore, await pending(topic)]).toEqual([1, 0]);
 		});
 	});

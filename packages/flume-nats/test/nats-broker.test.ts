@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "bun:test";
 import {
 	Broker,
 	Clock,
@@ -8,6 +16,7 @@ import {
 	EventId,
 	Retention,
 	RetryPolicy,
+	RunningConsumer,
 	Subscription,
 	SystemClock,
 	SystemRandom,
@@ -35,51 +44,19 @@ import { brokerUrl } from "./broker-url";
 
 const HOUR_MS = 60 * 60 * 1000;
 const random = new SystemRandom();
-const brokers: Broker[] = [];
-let inspector: NatsConnection;
-let manager: JetStreamManager;
 
-beforeAll(async () => {
-	inspector = await connect({ servers: brokerUrl() });
-	manager = await jetstreamManager(inspector);
-});
+interface StoredEntry {
+	readonly declaredAt: number;
+	readonly [field: string]: unknown;
+}
 
-afterAll(async () => {
-	await Promise.all(brokers.map((broker) => broker.close()));
-	await inspector.close();
-});
+interface TestTopic {
+	readonly topic: Topic;
+	readonly token: string;
+}
 
 function asUser(user: string) {
 	return usernamePasswordAuthenticator(user, user);
-}
-
-async function connectionsOf(user: string): Promise<number> {
-	const system = await connect({
-		servers: brokerUrl(),
-		authenticator: asUser("sys"),
-	});
-	try {
-		const reply = await system.request(
-			"$SYS.REQ.SERVER.PING.CONNZ",
-			JSON.stringify({ auth: true, user }),
-		);
-		return reply.json<{ data: { num_connections: number } }>().data
-			.num_connections;
-	} finally {
-		await system.close();
-	}
-}
-
-async function connectedBroker(
-	clock: Clock = new SystemClock(),
-): Promise<Broker> {
-	const broker = natsBroker({ servers: [brokerUrl()] })(
-		createFlumeInstance({ clock, random }),
-	);
-	brokers.push(broker);
-
-	await broker.connect();
-	return broker;
 }
 
 function declaration(topic: Topic) {
@@ -104,37 +81,95 @@ function declaration(topic: Topic) {
 	};
 }
 
-function uniqueTopic(): Topic {
-	return new Topic(`orders.${random.id()}`);
-}
-
-function mapped(topic: Topic): string {
-	return topic.name.replaceAll(".", "_");
-}
-
-async function serverTimeMs(): Promise<number> {
-	const { ts } = await manager.streams.info("flume_topology");
-	if (ts === undefined) throw new Error("stream info carries no server time");
-	return Date.parse(ts);
-}
-
-async function ackPending(topic: Topic): Promise<number> {
-	const info = await manager.consumers.info(
-		`flume__${mapped(topic)}`,
-		"shipping__label_print",
-	);
-	return info.num_ack_pending;
-}
-
-async function entry(subject: string) {
-	const stored = await manager.streams.getMessage("flume_topology", {
-		last_by_subj: subject,
-	});
-	if (stored === null) throw new Error(`no record entry on ${subject}`);
-	return { seq: stored.seq, value: stored.json<unknown>() };
+function uniqueTopic(): TestTopic {
+	const id = random.id();
+	return { topic: new Topic(`orders.${id}`), token: `orders_${id}` };
 }
 
 describe("NatsBroker", () => {
+	let inspector: NatsConnection;
+	let manager: JetStreamManager;
+	let brokers: Broker[];
+	let consumers: RunningConsumer[];
+
+	beforeAll(async () => {
+		inspector = await connect({ servers: brokerUrl() });
+		manager = await jetstreamManager(inspector);
+	});
+
+	afterAll(() => inspector.close());
+
+	beforeEach(() => {
+		brokers = [];
+		consumers = [];
+	});
+
+	afterEach(async () => {
+		await Promise.all(consumers.map((consumer) => consumer.stop()));
+		await Promise.all(brokers.map((broker) => broker.close()));
+	});
+
+	async function connectionsOf(user: string): Promise<number> {
+		const system = await connect({
+			servers: brokerUrl(),
+			authenticator: asUser("sys"),
+		});
+		try {
+			const reply = await system.request(
+				"$SYS.REQ.SERVER.PING.CONNZ",
+				JSON.stringify({ auth: true, user }),
+			);
+			return reply.json<{ data: { num_connections: number } }>().data
+				.num_connections;
+		} finally {
+			await system.close();
+		}
+	}
+
+	async function connectedBroker(
+		clock: Clock = new SystemClock(),
+	): Promise<Broker> {
+		const broker = natsBroker({ servers: [brokerUrl()] })(
+			createFlumeInstance({ clock, random }),
+		);
+		brokers.push(broker);
+
+		await broker.connect();
+		return broker;
+	}
+
+	async function serverTimeMs(): Promise<number> {
+		const { ts } = await manager.streams.info("flume_topology");
+		if (ts === undefined) throw new Error("stream info carries no server time");
+		return Date.parse(ts);
+	}
+
+	async function ackPending(token: string): Promise<number> {
+		const info = await manager.consumers.info(
+			`flume__${token}`,
+			"shipping__label_print",
+		);
+		return info.num_ack_pending;
+	}
+
+	async function entry(subject: string) {
+		const stored = await manager.streams.getMessage("flume_topology", {
+			last_by_subj: subject,
+		});
+		if (stored === null) throw new Error(`no record entry on ${subject}`);
+		return { seq: stored.seq, value: stored.json<StoredEntry>() };
+	}
+
+	async function deleteRecordStream(): Promise<void> {
+		await manager.streams.delete("flume_topology").catch((error: unknown) => {
+			if (
+				!(error instanceof JetStreamApiError) ||
+				error.code !== JetStreamApiCodes.StreamNotFound
+			)
+				throw error;
+		});
+	}
+
 	describe("connect", () => {
 		it("authenticates with the authenticator it is given", async () => {
 			const broker = natsBroker({
@@ -206,13 +241,13 @@ describe("NatsBroker", () => {
 		});
 
 		it("keeps serving on its first connection after refusing a second", async () => {
-			const topic = uniqueTopic();
+			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
-			await broker.connect().catch(() => {});
+			await Promise.allSettled([broker.connect()]);
 
 			await broker.declare(declaration(topic));
 
-			expect(await entry(`flume_topology.topic.${mapped(topic)}`)).toEqual(
+			expect(await entry(`flume_topology.topic.${token}`)).toEqual(
 				expect.objectContaining({ seq: expect.any(Number) }),
 			);
 		});
@@ -220,13 +255,7 @@ describe("NatsBroker", () => {
 
 	describe("declare", () => {
 		it("creates the record stream holding one entry per subject", async () => {
-			await manager.streams.delete("flume_topology").catch((error: unknown) => {
-				if (
-					!(error instanceof JetStreamApiError) ||
-					error.code !== JetStreamApiCodes.StreamNotFound
-				)
-					throw error;
-			});
+			await deleteRecordStream();
 			const broker = await connectedBroker();
 
 			await broker.declare({ topics: [], subscriptions: [] });
@@ -240,23 +269,21 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates the topic stream with interest retention on its subject", async () => {
-			const topic = uniqueTopic();
+			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
 
 			await broker.declare(declaration(topic));
 
-			expect(
-				(await manager.streams.info(`flume__${mapped(topic)}`)).config,
-			).toEqual(
+			expect((await manager.streams.info(`flume__${token}`)).config).toEqual(
 				expect.objectContaining({
-					subjects: [`flume.t.${mapped(topic)}`],
+					subjects: [`flume.t.${token}`],
 					retention: RetentionPolicy.Interest,
 				}),
 			);
 		});
 
 		it("creates the competing consumer at new messages with the lease as its ack wait", async () => {
-			const topic = uniqueTopic();
+			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
 
 			await broker.declare(declaration(topic));
@@ -264,7 +291,7 @@ describe("NatsBroker", () => {
 			expect(
 				(
 					await manager.consumers.info(
-						`flume__${mapped(topic)}`,
+						`flume__${token}`,
 						"shipping__label_print",
 					)
 				).config,
@@ -279,7 +306,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("writes each record entry at the server time of the first declaration", async () => {
-			const topic = uniqueTopic();
+			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker(new FakeClock());
 			await broker.declare({ topics: [], subscriptions: [] });
 			const before = await serverTimeMs();
@@ -287,9 +314,9 @@ describe("NatsBroker", () => {
 			await broker.declare(declaration(topic));
 
 			const after = await serverTimeMs();
-			const topicEntry = await entry(`flume_topology.topic.${mapped(topic)}`);
+			const topicEntry = await entry(`flume_topology.topic.${token}`);
 			const subscriptionEntry = await entry(
-				`flume_topology.sub.${mapped(topic)}.shipping.label_print`,
+				`flume_topology.sub.${token}.shipping.label_print`,
 			);
 			expect(topicEntry.value).toEqual({
 				version: 1,
@@ -305,42 +332,34 @@ describe("NatsBroker", () => {
 				state: "active",
 				settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 3 },
 			});
-			for (const { declaredAt } of [
-				topicEntry.value,
-				subscriptionEntry.value,
-			] as {
-				declaredAt: number;
-			}[]) {
-				expect(declaredAt).toBeGreaterThanOrEqual(before);
-				expect(declaredAt).toBeLessThanOrEqual(after);
-			}
+			expect(topicEntry.value.declaredAt).toBeWithin(before, after + 1);
+			expect(subscriptionEntry.value.declaredAt).toBeWithin(before, after + 1);
 		});
 
 		it("keeps the entries a later declaration finds", async () => {
-			const topic = uniqueTopic();
+			const { topic, token } = uniqueTopic();
 			const first = await connectedBroker();
 			await first.declare(declaration(topic));
-			const firstEntry = await entry(`flume_topology.topic.${mapped(topic)}`);
+			const firstEntry = await entry(`flume_topology.topic.${token}`);
 			const second = await connectedBroker();
 
 			await second.declare(declaration(topic));
 
-			expect(await entry(`flume_topology.topic.${mapped(topic)}`)).toEqual(
-				firstEntry,
-			);
+			expect(await entry(`flume_topology.topic.${token}`)).toEqual(firstEntry);
 		});
 	});
 
 	describe("consume", () => {
 		it("acknowledges a delivery on the server when it is acked", async () => {
-			const topic = uniqueTopic();
+			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
 			const declared = declaration(topic);
 			await broker.declare(declared);
 			const delivered = Promise.withResolvers<DeliveredMessage>();
-			const running = await broker.consume(
-				declared.subscriptions[0],
-				async (msg) => delivered.resolve(msg),
+			consumers.push(
+				await broker.consume(declared.subscriptions[0], async (msg) =>
+					delivered.resolve(msg),
+				),
 			);
 			await broker.publish(
 				topic,
@@ -348,12 +367,11 @@ describe("NatsBroker", () => {
 				new EventId({ producer: "billing", value: "e-1" }),
 			);
 			const msg = await delivered.promise;
-			const pendingBefore = await ackPending(topic);
+			const pendingBefore = await ackPending(token);
 
 			await msg.ack();
 
-			await running.stop();
-			expect([pendingBefore, await ackPending(topic)]).toEqual([1, 0]);
+			expect([pendingBefore, await ackPending(token)]).toEqual([1, 0]);
 		});
 	});
 });
