@@ -1,21 +1,23 @@
 import { FailureObservation } from "./probe";
 
 export function observeFailure(error: unknown): FailureObservation {
-	if (typeof error !== "object" || error === null)
-		return Object.freeze({ name: "ThrownValue", message: String(error) });
-	if (isObservation(error))
-		return Object.freeze({ name: error.name, message: error.message });
-	return Object.freeze({
-		name: "ThrownValue",
-		message: "Non-Error object thrown",
-	});
+	if (Error.isError(error)) return observeError(error);
+	if (typeof error === "object" && error !== null)
+		return thrownValue("Non-Error object thrown");
+	return thrownValue(String(error));
 }
 
-function isObservation(value: object): value is FailureObservation {
-	return (
-		"name" in value &&
-		typeof value.name === "string" &&
-		"message" in value &&
-		typeof value.message === "string"
-	);
+function observeError(error: Error): FailureObservation {
+	try {
+		return Object.freeze({
+			name: String(error.name),
+			message: String(error.message),
+		});
+	} catch {
+		return thrownValue("Unreadable Error thrown");
+	}
+}
+
+function thrownValue(message: string): FailureObservation {
+	return Object.freeze({ name: "ThrownValue", message });
 }

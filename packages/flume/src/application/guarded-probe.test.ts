@@ -208,8 +208,10 @@ describe(GuardedProbe, () => {
 
 	it.each([
 		["a delivery", undefined],
-		["an object whose name is not text", { name: 7, message: "unavailable" }],
-		["an object whose message is not text", { name: "Fault", message: 7 }],
+		[
+			"an object shaped like an error",
+			{ name: "Fault", message: "unavailable" },
+		],
 	])(
 		"keeps a thrown object outside the failure observation: %s",
 		async (_, thrown) => {
@@ -231,18 +233,6 @@ describe(GuardedProbe, () => {
 		probe.failed(sub, delivery, "storage unavailable");
 
 		expect(delegate.failedCalls[0].error.message).toBe("storage unavailable");
-	});
-
-	it("preserves failure metadata passed through a second observer", async () => {
-		const delivery = await message();
-		probe.failed(sub, delivery, new TypeError("unavailable"));
-
-		probe.failed(sub, delivery, delegate.failedCalls[0].error);
-
-		expect(delegate.failedCalls[1].error).toEqual({
-			name: "TypeError",
-			message: "unavailable",
-		});
 	});
 
 	it("observes a publish failure as its class, cause and message", () => {
