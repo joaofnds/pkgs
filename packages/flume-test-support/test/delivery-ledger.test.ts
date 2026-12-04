@@ -376,7 +376,8 @@ describe(DeliveryLedger, () => {
 				wrap: (inner) =>
 					new RefusingBroker(
 						inner,
-						(eventId) => new PublishUnknownError(cause, eventId),
+						(eventId) =>
+							new PublishUnknownError("unclassified", eventId, cause),
 					),
 			});
 			app.subscribe(ORDERS, CHARGE);
@@ -395,7 +396,11 @@ describe(DeliveryLedger, () => {
 
 		it("rethrows the exact publish failure", async () => {
 			expect(await rejectionOf(emitted)).toEqual(
-				expect.objectContaining({ constructor: PublishUnknownError, cause }),
+				expect.objectContaining({
+					constructor: PublishUnknownError,
+					cause: "unclassified",
+					thrown: cause,
+				}),
 			);
 		});
 
@@ -518,7 +523,8 @@ describe(DeliveryLedger, () => {
 			expect(await rejectionOf(emitted)).toEqual(
 				expect.objectContaining({
 					constructor: PublishUnknownError,
-					cause: lostReply,
+					cause: "unclassified",
+					thrown: lostReply,
 				}),
 			);
 		});

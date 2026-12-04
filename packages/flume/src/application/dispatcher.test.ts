@@ -319,20 +319,21 @@ describe(Dispatcher, () => {
 	describe("when the publisher throws an error of no outcome class", () => {
 		const boom = new TypeError("socket closed");
 
-		it("rejects as unknown with the thrown error as cause and the event id", async () => {
+		it("rejects as unknown with cause unclassified, the thrown error and the event id", async () => {
 			const emitted = dispatcher({
 				publisher: new FailingPublisher(boom),
 			}).dispatch(topic, "order", { id: "order-42" });
 
 			expect(await rejectionOf(emitted)).toEqual(
 				anError(PublishUnknownError, {
-					cause: boom,
+					cause: "unclassified",
+					thrown: boom,
 					eventId: new EventId({ producer: "test", value: "order-42" }),
 				}),
 			);
 		});
 
-		it("reports it as unknown, naming the thrown error's class as cause", async () => {
+		it("reports it as unknown with cause unclassified", async () => {
 			await rejectionOf(
 				dispatcher({ publisher: new FailingPublisher(boom) }).dispatch(
 					topic,
@@ -345,8 +346,8 @@ describe(Dispatcher, () => {
 					topic: { name: topic.name },
 					failure: {
 						name: "PublishUnknownError",
-						cause: "TypeError",
-						message: "publish outcome unknown: socket closed",
+						cause: "unclassified",
+						message: "publish outcome unknown: TypeError: socket closed",
 					},
 				},
 			]);
@@ -359,7 +360,7 @@ describe(Dispatcher, () => {
 			}).dispatch(topic, "order");
 
 			expect(await rejectionOf(emitted)).toEqual(
-				anError(PublishUnknownError, { cause: boom }),
+				anError(PublishUnknownError, { cause: "unclassified", thrown: boom }),
 			);
 		});
 	});

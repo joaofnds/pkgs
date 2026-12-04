@@ -331,8 +331,9 @@ not stored, and a retry can succeed once its cause, such as `disconnected` or
 `window-full`, clears. A `PublishRejectedError` was not stored, and a retry
 fails the same way until the topology or the message changes. A
 `PublishUnknownError` may already be stored. Its cause is `deadline` when the
-broker confirmed nothing before the publish deadline, and otherwise the error
-the adapter threw.
+broker confirmed nothing before the publish deadline, and `unclassified` when the
+adapter threw an error of none of the three classes, which it carries as
+`thrown`.
 
 <!-- snippet
 import { Flume } from "@joaofnds/flume";

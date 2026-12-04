@@ -1,6 +1,9 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { ConsumerFailure } from "./consumer-lifetime";
 import { ProcessingTiming } from "./processing-timing";
+import { PublishRefusedCause } from "./publish-refused-error";
+import { PublishRejectedCause } from "./publish-rejected-error";
+import { PublishUnknownCause } from "./publish-unknown-error";
 
 export interface TopicObservation {
 	readonly name: string;
@@ -41,7 +44,8 @@ export interface FailureObservation {
 }
 
 export interface PublishFailureObservation extends FailureObservation {
-	readonly cause: string;
+	readonly cause:
+		PublishRefusedCause | PublishRejectedCause | PublishUnknownCause;
 }
 
 export interface ConsumerEndObservation {

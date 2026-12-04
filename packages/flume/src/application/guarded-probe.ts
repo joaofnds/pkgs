@@ -34,10 +34,7 @@ export class GuardedProbe {
 				Object.freeze({
 					name: failure.name,
 					message: failure.message,
-					cause:
-						typeof failure.cause === "string"
-							? failure.cause
-							: observeFailure(failure.cause).name,
+					cause: failure.cause,
 				}),
 			),
 		);

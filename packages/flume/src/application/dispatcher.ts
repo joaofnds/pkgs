@@ -185,7 +185,7 @@ function isPublishFailure(error: unknown): error is PublishFailure {
 function publishFailure(error: unknown, id: EventId): PublishFailure {
 	if (isPublishFailure(error)) return error;
 
-	return new PublishUnknownError(error, id);
+	return new PublishUnknownError("unclassified", id, error);
 }
 
 export function publishDeadline(input: number | undefined): number {
