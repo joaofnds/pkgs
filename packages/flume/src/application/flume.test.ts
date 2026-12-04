@@ -13,6 +13,7 @@ import {
 	Envelope,
 	type EventHandler,
 	Flume,
+	FlumeAlreadyStartedError,
 	type FlumeInstance,
 	InvalidDeclarationError,
 	InvalidEventIdError,
@@ -21,9 +22,11 @@ import {
 	JsonCodec,
 	Retention,
 	RetryPolicy,
+	StartRollbackFailedError,
 	Subscription,
 	SystemClock,
 	Topic,
+	WorkerStopFailedError,
 } from "../index";
 import { SystemRandom } from "../random/system-random";
 import { anError } from "../test-support/an-error";
@@ -308,6 +311,75 @@ describe(Flume, () => {
 			});
 			await other.stop();
 		});
+
+		it("refuses a second start", async () => {
+			await flume.start();
+
+			expect(await rejectionOf(flume.start())).toEqual(
+				anError(FlumeAlreadyStartedError),
+			);
+		});
+
+		it("refuses a topic declared after start", async () => {
+			await flume.start();
+
+			expect(() => flume.topic("order.shipped")).toThrow(
+				FlumeAlreadyStartedError,
+			);
+		});
+
+		it("refuses a subscription registered after start", async () => {
+			await flume.start();
+
+			expect(() =>
+				flume.on("order.shipped", "notify", new RecordingHandler()),
+			).toThrow(FlumeAlreadyStartedError);
+		});
+
+		describe("when the declaration fails", () => {
+			const refused = new Error("declaration refused");
+
+			beforeEach(() => broker.failDeclaresWith(refused));
+
+			afterEach(() => broker.failClosesWith(undefined));
+
+			it("rejects with the broker's error and closes the broker", async () => {
+				const rejection = await rejectionOf(flume.start());
+
+				expect([rejection, broker.connected]).toEqual([refused, false]);
+			});
+
+			it("rejects naming both errors when closing the broker fails too", async () => {
+				const closing = new Error("close failed");
+				broker.failClosesWith(closing);
+
+				expect(await rejectionOf(flume.start())).toEqual(
+					anError(StartRollbackFailedError, {
+						failure: refused,
+						rollback: closing,
+					}),
+				);
+			});
+
+			it("refuses a later start", async () => {
+				await rejectionOf(flume.start());
+
+				expect(await rejectionOf(flume.start())).toEqual(
+					anError(FlumeAlreadyStartedError),
+				);
+			});
+		});
+
+		describe("when stopped before it finishes", () => {
+			it("finishes, then closes the broker", async () => {
+				const starting = flume.start();
+
+				await flume.stop();
+
+				await starting;
+				expect(broker.connected).toBe(false);
+			});
+		});
 	});
 
 	describe("stop", () => {
@@ -317,6 +389,36 @@ describe(Flume, () => {
 			await flume.stop();
 
 			expect(broker.connected).toBe(false);
+		});
+
+		it("stops its consumers before it closes the broker", async () => {
+			flume.on("orders", "charge", new RecordingHandler());
+			await flume.start();
+
+			await flume.stop();
+
+			expect(broker.connected).toBe(false);
+		});
+
+		describe("when a consumer fails to stop", () => {
+			it("rejects and still closes the broker", async () => {
+				const failing = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				const failingBroker = server.broker(failing.instanceId);
+				failing.on("orders", "charge", new RecordingHandler());
+				await failing.start();
+				failingBroker.failConsumerStopsWith(new Error("consumer stop failed"));
+
+				const rejection = await rejectionOf(failing.stop());
+
+				expect([rejection, failingBroker.connected]).toEqual([
+					anError(WorkerStopFailedError),
+					false,
+				]);
+			});
 		});
 	});
 

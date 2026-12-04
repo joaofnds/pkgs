@@ -23,8 +23,9 @@ import { Random } from "../ports/random";
 import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
+import { FlumeAlreadyStartedError } from "./flume-already-started-error";
+import { StartRollbackFailedError } from "./start-rollback-failed-error";
 import { Worker } from "./worker";
-import { WorkerAlreadyStartedError } from "./worker-already-started-error";
 import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
@@ -48,7 +49,7 @@ export class Flume {
 	private readonly worker: Worker;
 	private readonly topics = new Map<string, TopicDeclaration>();
 	private readonly subscriptions: Subscription[] = [];
-	private started = false;
+	private starting?: Promise<void>;
 
 	constructor(props: {
 		namespace: string;
@@ -110,7 +111,7 @@ export class Flume {
 	}
 
 	topic(name: string, options: TopicOptions = {}): void {
-		if (this.started) throw new WorkerAlreadyStartedError();
+		if (this.starting) throw new FlumeAlreadyStartedError();
 
 		const { retention = Retention.DEFAULT, ...unsupported } = options;
 		const [option] = Object.keys(unsupported);
@@ -139,6 +140,8 @@ export class Flume {
 		handler: EventHandler,
 		options: SubscribeOptions = {},
 	): SubscriptionHealth {
+		if (this.starting) throw new FlumeAlreadyStartedError();
+
 		const {
 			retry = new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
 			delivery = DeliveryMode.Competing,
@@ -179,19 +182,33 @@ export class Flume {
 	}
 
 	async start(): Promise<void> {
-		if (this.started) throw new WorkerAlreadyStartedError();
-		this.started = true;
+		if (this.starting) throw new FlumeAlreadyStartedError();
 
-		await this.broker.connect();
-		await this.broker.declare({
-			topics: [...this.topics.values()],
-			subscriptions: this.subscriptions,
-		});
-		await this.worker.start();
+		this.starting = this.run();
+		return this.starting;
 	}
 
 	async stop(): Promise<void> {
-		await this.worker.stop();
+		await this.starting?.catch(() => {});
+
+		const [worker] = await Promise.allSettled([this.worker.stop()]);
 		await this.broker.close();
+		if (worker.status === "rejected") throw worker.reason;
+	}
+
+	private async run(): Promise<void> {
+		try {
+			await this.broker.connect();
+			await this.broker.declare({
+				topics: [...this.topics.values()],
+				subscriptions: [...this.subscriptions],
+			});
+			await this.worker.start();
+		} catch (failure) {
+			await this.broker.close().catch((rollback: unknown) => {
+				throw new StartRollbackFailedError({ failure, rollback });
+			});
+			throw failure;
+		}
 	}
 }

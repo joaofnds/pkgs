@@ -49,6 +49,9 @@ export class FakeBroker implements Broker {
 	private readonly idleWaiters: (() => void)[] = [];
 	private callbacksRunning = 0;
 	private ackError: unknown;
+	private declareError: unknown;
+	private closeError: unknown;
+	private consumerStopError: unknown;
 	private isConnected = false;
 
 	constructor(
@@ -71,6 +74,8 @@ export class FakeBroker implements Broker {
 				this.instance.id,
 			);
 
+		if (this.declareError !== undefined) throw this.declareError;
+
 		const serverTime = this.instance.clock.now().getTime();
 		for (const topic of declaration.topics)
 			this.server.declareTopic(topic, serverTime);
@@ -79,11 +84,30 @@ export class FakeBroker implements Broker {
 	}
 
 	async close(): Promise<void> {
+		if (this.joined.some(({ member }) => !member.stopped))
+			throw new FakeBrokerMisuseError(
+				"closed-with-running-consumers",
+				this.instance.id,
+			);
+		if (this.closeError !== undefined) throw this.closeError;
+
 		this.isConnected = false;
 	}
 
 	get published(): readonly PublishedMessage[] {
 		return this.server.published;
+	}
+
+	failDeclaresWith(error: unknown): void {
+		this.declareError = error;
+	}
+
+	failClosesWith(error: unknown): void {
+		this.closeError = error;
+	}
+
+	failConsumerStopsWith(error: unknown): void {
+		this.consumerStopError = error;
 	}
 
 	failAcksWith(error: unknown): void {
@@ -171,6 +195,7 @@ export class FakeBroker implements Broker {
 					this.server.destroyGroup(key);
 
 				lifetime.stop();
+				if (this.consumerStopError !== undefined) throw this.consumerStopError;
 			},
 		};
 	}

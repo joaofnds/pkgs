@@ -2,11 +2,13 @@ export * from "./application/consumer-stop-failed-error";
 export * from "./application/dispatcher";
 export * from "./application/duplicate-subscription-error";
 export * from "./application/flume";
+export * from "./application/flume-already-started-error";
 export * from "./application/guarded-probe";
 export {
 	PUBLISH_WINDOW_MAX_BYTES,
 	PUBLISH_WINDOW_MAX_COUNT,
 } from "./application/publish-window";
+export * from "./application/start-rollback-failed-error";
 export * from "./application/worker";
 export * from "./application/worker-already-started-error";
 export * from "./application/worker-ended-error";
