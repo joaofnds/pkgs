@@ -11,6 +11,7 @@ import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
 import { GuardedProbe } from "./guarded-probe";
 import { WorkerAlreadyStartedError } from "./worker-already-started-error";
 import { WorkerEndedError } from "./worker-ended-error";
+import { WorkerRollbackFailedError } from "./worker-rollback-failed-error";
 import { WorkerStopFailedError } from "./worker-stop-failed-error";
 import {
 	SubscriptionHealth,
@@ -116,11 +117,7 @@ export class WorkerRun {
 			try {
 				await this.stop();
 			} catch (cleanup) {
-				throw new AggregateError(
-					[cause, cleanup],
-					"worker startup and rollback failed",
-					{ cause },
-				);
+				throw new WorkerRollbackFailedError(cause, cleanup);
 			}
 			throw cause;
 		}

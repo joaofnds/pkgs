@@ -1,0 +1,64 @@
+import { describe, expect, it } from "bun:test";
+import { anError } from "../test-support/an-error";
+import { rejectionOf } from "../test-support/rejection-of";
+import { activateConsumer, PreparedConsumer } from "./consumer";
+import { ConsumerLifetime } from "./consumer-lifetime";
+import { ConsumerRollbackFailedError } from "./consumer-rollback-failed-error";
+
+class ScriptedConsumer implements PreparedConsumer {
+	readonly lifetime = new ConsumerLifetime("starting");
+	stopped = false;
+
+	constructor(
+		private readonly activation?: Error,
+		private readonly rollback?: Error,
+	) {}
+
+	async activate(): Promise<void> {
+		if (this.activation) throw this.activation;
+	}
+
+	async stop(): Promise<void> {
+		this.stopped = true;
+		if (this.rollback) throw this.rollback;
+	}
+}
+
+describe(activateConsumer, () => {
+	it("returns the activated consumer", async () => {
+		const prepared = new ScriptedConsumer();
+
+		const running = await activateConsumer(prepared);
+
+		expect(running).toBe(prepared);
+		expect(prepared.stopped).toBe(false);
+	});
+
+	describe("when activation fails", () => {
+		it("stops the consumer and rejects with the activation failure", async () => {
+			const refused = new Error("activation refused");
+			const prepared = new ScriptedConsumer(refused);
+
+			const failure = await rejectionOf(activateConsumer(prepared));
+
+			expect(failure).toBe(refused);
+			expect(prepared.stopped).toBe(true);
+		});
+
+		it("names the activation failure and the rollback failure when the stop fails too", async () => {
+			const refused = new Error("activation refused");
+			const unclosed = new Error("close failed");
+			const prepared = new ScriptedConsumer(refused, unclosed);
+
+			const failure = await rejectionOf(activateConsumer(prepared));
+
+			expect(failure).toEqual(
+				anError(ConsumerRollbackFailedError, {
+					failure: refused,
+					rollback: unclosed,
+					cause: refused,
+				}),
+			);
+		});
+	});
+});

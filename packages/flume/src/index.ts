@@ -10,6 +10,7 @@ export {
 export * from "./application/worker";
 export * from "./application/worker-already-started-error";
 export * from "./application/worker-ended-error";
+export * from "./application/worker-rollback-failed-error";
 export type {
 	ConsumerEndPolicy,
 	WorkerFailure,
@@ -61,6 +62,7 @@ export * from "./ports/codec";
 export * from "./ports/consumer";
 export * from "./ports/consumer-binding-error";
 export * from "./ports/consumer-lifetime";
+export * from "./ports/consumer-rollback-failed-error";
 export type { DeliveryExecution } from "./ports/delivery-execution";
 export { InvalidTimerDelayError } from "./ports/invalid-timer-delay-error";
 export * from "./ports/observe-failure";

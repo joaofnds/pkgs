@@ -18,6 +18,7 @@ import {
 	Worker,
 	WorkerAlreadyStartedError,
 	WorkerEndedError,
+	WorkerRollbackFailedError,
 	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
@@ -730,18 +731,19 @@ describe(Worker, () => {
 			const start = run.start();
 
 			expect(await rejectionOf(start)).toEqual(
-				anError(AggregateError, {
-					errors: [
-						anError(ConsumerBindingError, { reason: "refused", cause: denied }),
-						anError(WorkerStopFailedError, {
-							errors: [
-								anError(ConsumerStopFailedError, {
-									subscription: "first",
-									cause: cleanup,
-								}),
-							],
-						}),
-					],
+				anError(WorkerRollbackFailedError, {
+					failure: anError(ConsumerBindingError, {
+						reason: "refused",
+						cause: denied,
+					}),
+					rollback: anError(WorkerStopFailedError, {
+						errors: [
+							anError(ConsumerStopFailedError, {
+								subscription: "first",
+								cause: cleanup,
+							}),
+						],
+					}),
 				}),
 			);
 			expect(await failed.terminal).toMatchObject({

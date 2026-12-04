@@ -3,6 +3,7 @@ import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Bytes } from "./codec";
 import { ConsumerObservation } from "./consumer-lifetime";
+import { ConsumerRollbackFailedError } from "./consumer-rollback-failed-error";
 import { DeliveryExecution } from "./delivery-execution";
 import { Publisher } from "./publisher";
 
@@ -64,11 +65,7 @@ export async function activateConsumer(
 		try {
 			await prepared.stop();
 		} catch (cleanup) {
-			throw new AggregateError(
-				[cause, cleanup],
-				"consumer activation and rollback failed",
-				{ cause },
-			);
+			throw new ConsumerRollbackFailedError(cause, cleanup);
 		}
 		throw cause;
 	}
