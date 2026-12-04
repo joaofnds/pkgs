@@ -151,8 +151,8 @@ export class WorkerRun {
 	}
 
 	async admit(sub: Subscription): Promise<void> {
-		const binding = this.subscriptions.get(sub.key());
-		if (!binding || !this.open) return;
+		const binding = this.openBinding(sub);
+		if (!binding) return;
 
 		const signal = this.shutdown.signal;
 		try {
@@ -166,17 +166,23 @@ export class WorkerRun {
 	}
 
 	end({ subscription, reason }: TopologyEnd): void {
-		const binding = this.subscriptions.get(subscription.key());
-		if (!binding || !this.open) return;
+		const binding = this.openBinding(subscription);
+		if (!binding) return;
 
 		binding.reportFailure(topologyFailure(reason));
 	}
 
 	refuse(sub: Subscription, cause: InvalidDeclarationError): void {
-		const binding = this.subscriptions.get(sub.key());
-		if (!binding || !this.open) return;
+		const binding = this.openBinding(sub);
+		if (!binding) return;
 
 		binding.reportFailure({ status: "terminal", reason: "refused", cause });
+	}
+
+	private openBinding(sub: Subscription): WorkerSubscription | undefined {
+		if (!this.open) return undefined;
+
+		return this.subscriptions.get(sub.key());
 	}
 
 	private deliverTo(
