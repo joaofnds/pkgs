@@ -76,9 +76,12 @@ class WaitingPull implements Pull {
 }
 
 class ScriptedPulls implements PullSource {
+	fetched = 0;
+
 	constructor(private readonly script: Pull[]) {}
 
 	async fetch(): Promise<Pull> {
+		this.fetched++;
 		return this.script.shift() ?? new WaitingPull();
 	}
 }
@@ -97,13 +100,13 @@ describe(NatsCompetingConsumer, () => {
 	let consumer: NatsCompetingConsumer;
 
 	function consumerOf(
-		pulls: Pull[],
+		pulls: Pull[] | ScriptedPulls,
 		statuses = new StatusFeed(),
 	): NatsCompetingConsumer {
 		consumer = new NatsCompetingConsumer(
 			subscription,
 			async () => {},
-			new ScriptedPulls(pulls),
+			pulls instanceof ScriptedPulls ? pulls : new ScriptedPulls(pulls),
 			new NatsConnectionState(
 				statuses,
 				new GuardedBrokerProbe(new NoopBrokerProbe()),
@@ -155,6 +158,61 @@ describe(NatsCompetingConsumer, () => {
 		await pollUntil(
 			"the subscription reads running",
 			() => subject.lifetime.state.status === "running",
+			1_000,
+		);
+	});
+
+	it("stops while it pauses after a failed pull", async () => {
+		const subject = consumerOf([
+			new EndedPull(new JetStreamError("exceeded maxwaiting")),
+		]);
+		await subject.activate();
+		await pollUntil(
+			"the subscription reads stalled",
+			() => subject.lifetime.state.status === "stalled",
+			1_000,
+		);
+
+		await subject.stop();
+
+		expect(subject.lifetime.state.status).toBe("stopped");
+	});
+
+	it("pauses for the first delay again after a completed pull ends a run of failures", async () => {
+		const failed = () =>
+			new EndedPull(new JetStreamError("exceeded maxwaiting"));
+		const pulls = new ScriptedPulls([
+			failed(),
+			failed(),
+			new EndedPull(),
+			failed(),
+			new EndedPull(),
+		]);
+		const subject = consumerOf(pulls);
+		await subject.activate();
+		await pollUntil(
+			"the subscription reads stalled",
+			() => subject.lifetime.state.status === "stalled",
+			1_000,
+		);
+		clock.advance(125);
+		await pollUntil(
+			"the second pull is fetched",
+			() => pulls.fetched === 2,
+			1_000,
+		);
+		clock.advance(250);
+		await pollUntil(
+			"the fourth pull is fetched",
+			() => pulls.fetched === 4,
+			1_000,
+		);
+
+		clock.advance(125);
+
+		await pollUntil(
+			"the fifth pull is fetched",
+			() => pulls.fetched >= 5,
 			1_000,
 		);
 	});
