@@ -134,24 +134,42 @@ describe("NatsBroker", () => {
 
 	const CONNECTION_STATE = { open: 0, closed: 1 } as const;
 
-	async function connectionsOf(
-		user: string,
-		state: "open" | "closed" = "open",
-	): Promise<number> {
+	async function asSystem<T>(
+		query: (system: NatsConnection) => Promise<T>,
+	): Promise<T> {
 		const system = await connect({
 			servers: brokerUrl(),
 			authenticator: asUser("sys"),
 		});
 		try {
+			return await query(system);
+		} finally {
+			await system.close();
+		}
+	}
+
+	function connectionMark(): Promise<number> {
+		return asSystem(async (system) => {
+			if (!system.info) throw new Error("the system connection has no info");
+			return system.info.client_id;
+		});
+	}
+
+	function connectionsSince(
+		mark: number,
+		user: string,
+		state: "open" | "closed" = "open",
+	): Promise<number> {
+		return asSystem(async (system) => {
 			const reply = await system.request(
 				"$SYS.REQ.SERVER.PING.CONNZ",
 				JSON.stringify({ auth: true, user, state: CONNECTION_STATE[state] }),
 			);
-			return reply.json<{ data: { num_connections: number } }>().data
-				.num_connections;
-		} finally {
-			await system.close();
-		}
+			const { connections } = reply.json<{
+				data: { connections: { cid: number }[] };
+			}>().data;
+			return connections.filter(({ cid }) => cid > mark).length;
+		});
 	}
 
 	async function connectedBroker(
@@ -206,11 +224,11 @@ describe("NatsBroker", () => {
 				authenticator: asUser("billing"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
-			const before = await connectionsOf("billing");
+			const mark = await connectionMark();
 
 			await broker.connect(new AbortController().signal);
 
-			expect(await connectionsOf("billing")).toBe(before + 1);
+			expect(await connectionsSince(mark, "billing")).toBe(1);
 		});
 
 		it("closes its connection when its user may not use JetStream", async () => {
@@ -218,16 +236,21 @@ describe("NatsBroker", () => {
 				servers: [brokerUrl()],
 				authenticator: asUser("nojs"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
+			const mark = await connectionMark();
 
 			const failure = await broker.connect(new AbortController().signal).then(
 				() => undefined,
 				(error: unknown) => error,
 			);
 
-			expect([failure, await connectionsOf("nojs")]).toEqual([
-				expect.any(Error),
-				0,
-			]);
+			expect(failure).toEqual(expect.any(Error));
+			await pollUntil(
+				"the refused connection closes",
+				async () =>
+					(await connectionsSince(mark, "nojs", "closed")) === 1 &&
+					(await connectionsSince(mark, "nojs")) === 0,
+				5_000,
+			);
 		});
 
 		it("refuses a second connect without dialling again", async () => {
@@ -237,16 +260,16 @@ describe("NatsBroker", () => {
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
 			await broker.connect(new AbortController().signal);
-			const before = await connectionsOf("billing");
+			const mark = await connectionMark();
 
 			const failure = await broker.connect(new AbortController().signal).then(
 				() => undefined,
 				(error: unknown) => error,
 			);
 
-			expect([failure, await connectionsOf("billing")]).toEqual([
+			expect([failure, await connectionsSince(mark, "billing")]).toEqual([
 				expect.any(NatsBrokerAlreadyConnectedError),
-				before,
+				0,
 			]);
 		});
 
@@ -256,7 +279,7 @@ describe("NatsBroker", () => {
 				authenticator: asUser("billing"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
-			const before = await connectionsOf("billing");
+			const mark = await connectionMark();
 
 			const outcomes = await Promise.allSettled([
 				broker.connect(new AbortController().signal),
@@ -265,8 +288,8 @@ describe("NatsBroker", () => {
 
 			expect([
 				outcomes.map(({ status }) => status),
-				await connectionsOf("billing"),
-			]).toEqual([["fulfilled", "rejected"], before + 1]);
+				await connectionsSince(mark, "billing"),
+			]).toEqual([["fulfilled", "rejected"], 1]);
 		});
 
 		it("rejects with its signal's reason while the server has not answered the handshake", async () => {
@@ -320,10 +343,7 @@ describe("NatsBroker", () => {
 				authenticator: asUser("billing"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
-			const [open, closed] = [
-				await connectionsOf("billing"),
-				await connectionsOf("billing", "closed"),
-			];
+			const mark = await connectionMark();
 			const dial = new AbortController();
 			const connecting = broker.connect(dial.signal).then(
 				() => undefined,
@@ -336,8 +356,8 @@ describe("NatsBroker", () => {
 			await pollUntil(
 				"the late connection closes",
 				async () =>
-					(await connectionsOf("billing", "closed")) === closed + 1 &&
-					(await connectionsOf("billing")) === open,
+					(await connectionsSince(mark, "billing", "closed")) === 1 &&
+					(await connectionsSince(mark, "billing")) === 0,
 				5_000,
 			);
 		});
@@ -377,10 +397,7 @@ describe("NatsBroker", () => {
 				servers: [brokerUrl()],
 				authenticator: asUser("billing"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
-			const [open, closed] = [
-				await connectionsOf("billing"),
-				await connectionsOf("billing", "closed"),
-			];
+			const mark = await connectionMark();
 			const connecting = broker.connect(new AbortController().signal).then(
 				() => undefined,
 				(error: unknown) => error,
@@ -395,8 +412,8 @@ describe("NatsBroker", () => {
 			await pollUntil(
 				"the late connection closes",
 				async () =>
-					(await connectionsOf("billing", "closed")) === closed + 1 &&
-					(await connectionsOf("billing")) === open,
+					(await connectionsSince(mark, "billing", "closed")) === 1 &&
+					(await connectionsSince(mark, "billing")) === 0,
 				5_000,
 			);
 		});
@@ -490,19 +507,16 @@ describe("NatsBroker", () => {
 				{ slots: 1 },
 			);
 			await flume.start();
-			const before = [
-				await connectionsOf("billing"),
-				await connectionsOf("billing", "closed"),
-			];
+			const mark = await connectionMark();
 
 			await flume.emit(topic.name, "first");
 			await flume.emit(topic.name, "second");
 			await secondHandled.promise;
 
 			expect([
-				await connectionsOf("billing"),
-				await connectionsOf("billing", "closed"),
-			]).toEqual(before);
+				await connectionsSince(mark, "billing"),
+				await connectionsSince(mark, "billing", "closed"),
+			]).toEqual([0, 0]);
 		});
 	});
 
