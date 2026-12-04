@@ -345,16 +345,20 @@ export class Declarer {
 	}
 
 	async endingOf(subscription: Subscription): Promise<TopologyEndReason> {
-		const entry = await this.store.readEntry({
-			kind: "subscription",
-			subscription,
+		const ending = await readable(async () => {
+			const entry = await this.store.readEntry({
+				kind: "subscription",
+				subscription,
+			});
+			if (isRetired(entry, "subscription")) return RETIRED;
+
+			if ((await this.topicState(subscription.topic)) === "retired")
+				return RETIRED;
+
+			return LOST;
 		});
-		if (isRetired(entry, "subscription")) return "retired";
 
-		if ((await this.topicState(subscription.topic)) === "retired")
-			return "retired";
-
-		return "lost";
+		return ending.kind === "ended" ? ending.reason : "lost";
 	}
 
 	private async topicState(topic: Topic): Promise<TopicState> {
@@ -440,7 +444,7 @@ export class Declarer {
 		const source = sourceOf(address);
 		const own = TopologyEntry.forSubscription(subscription, declaredAt);
 		const entry = await this.store.readEntry(address);
-		if (isRetired(entry, address.kind)) {
+		if (entry.kind === "present" && isRetired(entry, address.kind)) {
 			if (!recreating) return RETIRED;
 			if (!(await this.reactivated(address, entry.bytes, own))) return RETIRED;
 		}
@@ -579,7 +583,7 @@ function reconciliation(
 function isRetired(
 	entry: StoredEntry,
 	kind: TopologyEntryAddress["kind"],
-): entry is StoredEntry & { readonly kind: "present" } {
+): boolean {
 	return (
 		entry.kind === "present" &&
 		TopologyEntry.decode(entry.bytes, kind).state === "retired"

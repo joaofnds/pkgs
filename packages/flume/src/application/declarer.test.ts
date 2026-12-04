@@ -8,6 +8,7 @@ import { TopicDeclaration } from "../domain/topic-declaration";
 import { RacedTopologyStore } from "../test-support/raced-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
+import { FakeTopologyStore } from "../testing/fake-topology-store";
 import { RecordingHandler } from "../testing/recording-handler";
 import { Declarer } from "./declarer";
 
@@ -90,5 +91,47 @@ describe(Declarer, () => {
 				},
 			]);
 		});
+	});
+
+	describe("when a subscription's position is gone", () => {
+		const subscription = charge(DeliveryMode.Competing);
+		const unreadable = new TextEncoder().encode("{");
+		const newer = new TextEncoder().encode(JSON.stringify({ version: 2 }));
+
+		function endingWith(
+			address: "topic" | "subscription",
+			bytes: Uint8Array,
+		): Promise<string> {
+			const server = new FakeServer();
+			server.createEntry(
+				address === "topic"
+					? { kind: "topic", topic }
+					: { kind: "subscription", subscription },
+				bytes,
+			);
+			const store = new FakeTopologyStore(
+				server,
+				new FakeClock(),
+				async () => {},
+			);
+			return new Declarer(store).endingOf(subscription);
+		}
+
+		it.each([
+			["subscription", "undecodable", unreadable, "invalid-record"],
+			[
+				"subscription",
+				"of a newer version",
+				newer,
+				"unsupported-record-version",
+			],
+			["topic", "undecodable", unreadable, "invalid-record"],
+			["topic", "of a newer version", newer, "unsupported-record-version"],
+		] as const)(
+			"ends it with the entry's cause when its %s entry is %s",
+			async (address, _, bytes, reason) => {
+				expect(await endingWith(address, bytes)).toBe(reason);
+			},
+		);
 	});
 });
