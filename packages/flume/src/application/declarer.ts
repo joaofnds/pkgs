@@ -16,6 +16,7 @@ import {
 	TopologyEntryAddress,
 	TopologyStore,
 } from "../ports/topology-store";
+import { DeclarationMode } from "./declaration-mode";
 import { RetiredName, RetireRejectedError } from "./retire-rejected-error";
 import { TopologyEnd, TopologyEndReason } from "./topology-end";
 
@@ -28,7 +29,7 @@ export interface DeclarationOutcome {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly waiting: readonly Subscription[];
 	readonly ended: readonly TopologyEnd[];
-	readonly retiredTopics: readonly Topic[];
+	readonly endedTopics: readonly Topic[];
 }
 
 type Declared =
@@ -40,6 +41,10 @@ type Declared =
 
 const LOST: Declared = Object.freeze({ kind: "ended", reason: "lost" });
 const RETIRED: Declared = Object.freeze({ kind: "ended", reason: "retired" });
+const NOT_DECLARED: Declared = Object.freeze({
+	kind: "ended",
+	reason: "not-declared",
+});
 
 type TopicState = "undeclared" | "active" | "retired";
 
@@ -63,30 +68,48 @@ interface EntryPlan {
 export class Declarer {
 	constructor(private readonly store: TopologyStore) {}
 
-	async declare(
+	declare(
 		declaration: Declaration,
 		recreate: readonly Subscription[] = [],
+	): Promise<DeclarationOutcome> {
+		return this.settle(declaration, "create", recreate);
+	}
+
+	verify(declaration: Declaration): Promise<DeclarationOutcome> {
+		return this.settle(declaration, "verify", []);
+	}
+
+	private async settle(
+		declaration: Declaration,
+		mode: DeclarationMode,
+		recreate: readonly Subscription[],
 	): Promise<DeclarationOutcome> {
 		const declaredAt = await this.store.serverTime();
 		const declared = new Set(
 			declaration.topics.map((topic) => topic.topic.key()),
 		);
-		const endedTopics = new Map<string, TopologyEndReason>();
+		const topicEnds = new Map<string, TopologyEndReason>();
 		const drift: TopologyDriftObservation[] = [];
 		const waiting: Subscription[] = [];
 		const ended: TopologyEnd[] = [];
-		const retiredTopics: Topic[] = [];
+		const endedTopics: Topic[] = [];
 
 		for (const topic of declaration.topics) {
-			const outcome = await this.declareTopic(topic, declaredAt);
-			if (outcome === RETIRED) retiredTopics.push(topic.topic);
-			if (outcome.kind === "ended")
-				endedTopics.set(topic.topic.key(), outcome.reason);
-			else drift.push(...outcome.drift);
+			const outcome =
+				mode === "verify"
+					? await this.verifyTopic(topic, declaredAt)
+					: await this.declareTopic(topic, declaredAt);
+			if (outcome.kind === "declared") {
+				drift.push(...outcome.drift);
+				continue;
+			}
+
+			topicEnds.set(topic.topic.key(), outcome.reason);
+			endedTopics.push(topic.topic);
 		}
 		for (const subscription of declaration.subscriptions) {
 			const topic = subscription.topic;
-			const topicEnd = endedTopics.get(topic.key());
+			const topicEnd = topicEnds.get(topic.key());
 			if (topicEnd) {
 				ended.push({ subscription, reason: topicEnd });
 				continue;
@@ -98,23 +121,30 @@ export class Declarer {
 					ended.push({ subscription, reason: "retired" });
 					continue;
 				}
+				if (state === "undeclared" && mode === "verify") {
+					ended.push({ subscription, reason: "not-declared" });
+					continue;
+				}
 				if (state === "undeclared") {
 					waiting.push(subscription);
 					continue;
 				}
 			}
 
-			const outcome = await this.declareSubscription(
-				subscription,
-				declaredAt,
-				recreate.includes(subscription),
-			);
+			const outcome =
+				mode === "verify"
+					? await this.verifySubscription(subscription, declaredAt)
+					: await this.declareSubscription(
+							subscription,
+							declaredAt,
+							recreate.includes(subscription),
+						);
 			if (outcome.kind === "ended")
 				ended.push({ subscription, reason: outcome.reason });
 			else drift.push(...outcome.drift);
 		}
 
-		return { drift, waiting, ended, retiredTopics };
+		return { drift, waiting, ended, endedTopics };
 	}
 
 	async reconcile(
@@ -330,6 +360,50 @@ export class Declarer {
 			TopologyEntry.forTopic(declaration, declaredAt),
 		);
 		return declared(resource, recordDrift, source);
+	}
+
+	private async verifyTopic(
+		declaration: TopicDeclaration,
+		declaredAt: number,
+	): Promise<Declared> {
+		const address = topicAddress(declaration);
+		const entry = await this.store.readEntry(address);
+		if (entry.kind === "absent") return NOT_DECLARED;
+
+		const recorded = TopologyEntry.decode(entry.bytes, address.kind);
+		if (recorded.state === "retired") return RETIRED;
+
+		const resource = await this.store.inspectTopic(declaration);
+		const own = TopologyEntry.forTopic(declaration, declaredAt);
+
+		return declared(resource, recorded.differencesFrom(own), sourceOf(address));
+	}
+
+	private async verifySubscription(
+		subscription: Subscription,
+		declaredAt: number,
+	): Promise<Declared> {
+		const address = { kind: "subscription", subscription } as const;
+		const entry = await this.store.readEntry(address);
+		if (entry.kind === "absent") return NOT_DECLARED;
+
+		const recorded = TopologyEntry.decode(entry.bytes, address.kind);
+		if (recorded.state === "retired") return RETIRED;
+
+		const resource = await this.store.inspectPosition(subscription);
+		if (
+			resource.kind === "absent" &&
+			subscription.delivery === DeliveryMode.Competing
+		)
+			return LOST;
+		if (
+			resource.kind === "absent" &&
+			!(await this.positionCreated(subscription, "new"))
+		)
+			return LOST;
+
+		const own = TopologyEntry.forSubscription(subscription, declaredAt);
+		return declared(resource, recorded.differencesFrom(own), sourceOf(address));
 	}
 
 	private async declareSubscription(

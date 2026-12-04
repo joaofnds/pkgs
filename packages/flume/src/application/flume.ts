@@ -30,6 +30,7 @@ import {
 	DeadlineExceededError,
 	DeadlineOperation,
 } from "./deadline-exceeded-error";
+import { DeclarationMode } from "./declaration-mode";
 import { DeclarationWait } from "./declaration-wait";
 import { DeclaredTopics } from "./declared-topics";
 import { Declarer } from "./declarer";
@@ -57,6 +58,7 @@ export interface SubscribeOptions {
 export interface StartOptions {
 	readonly signal?: AbortSignal;
 	readonly deadlineMs?: number;
+	readonly declare?: DeclarationMode;
 }
 
 export interface RecreateTarget {
@@ -251,12 +253,14 @@ export class Flume {
 		const {
 			signal,
 			deadlineMs = DEFAULT_START_DEADLINE_MS,
+			declare = "create",
 			...unsupported
 		} = options;
 		refuseUnsupportedOptions(unsupported, "start");
 		requireTimerDelay("start.deadlineMs", deadlineMs);
+		requireDeclarationMode(declare);
 
-		this.starting = this.runWithin(deadlineMs, signal);
+		this.starting = this.runWithin(deadlineMs, declare, signal);
 		return this.starting;
 	}
 
@@ -325,6 +329,7 @@ export class Flume {
 
 	private async runWithin(
 		deadlineMs: number,
+		mode: DeclarationMode,
 		caller: AbortSignal | undefined,
 	): Promise<void> {
 		const deadline = this.deadline("start", deadlineMs);
@@ -333,7 +338,7 @@ export class Flume {
 		const signal = AbortSignal.any(sources);
 
 		try {
-			await this.run(signal);
+			await this.run(mode, signal);
 		} finally {
 			deadline.cancel();
 		}
@@ -420,13 +425,15 @@ export class Flume {
 		return { signal: deadline.signal, cancel };
 	}
 
-	private async run(signal: AbortSignal): Promise<void> {
+	private async run(mode: DeclarationMode, signal: AbortSignal): Promise<void> {
 		try {
 			await this.broker.connect(signal);
-			const { drift, waiting, ended, retiredTopics } =
-				await this.declarer.declare(this.declaration());
+			const { drift, waiting, ended, endedTopics } =
+				mode === "verify"
+					? await this.declarer.verify(this.declaration())
+					: await this.declarer.declare(this.declaration());
 			this.reportDrift(drift);
-			for (const topic of retiredTopics) this.declaredTopics.forget(topic);
+			for (const topic of endedTopics) this.declaredTopics.forget(topic);
 
 			await this.worker.start({ waiting, ended });
 			this.declarationWait.start(waiting);
@@ -439,6 +446,14 @@ export class Flume {
 			throw failure;
 		}
 	}
+}
+
+function requireDeclarationMode(mode: DeclarationMode): void {
+	if (mode !== "create" && mode !== "verify")
+		throw new InvalidFlumeConfigurationError({
+			field: "start.declare",
+			requirement: "create or verify",
+		});
 }
 
 function requireTimerDelay(field: string, ms: number): void {

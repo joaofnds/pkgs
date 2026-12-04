@@ -88,6 +88,18 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			failsOn:
 				"the start is refused naming from, and the subscription has no position",
 		},
+	"starts a verifying instance over what a deploy step declared, leaving the entries as written":
+		{
+			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			failsOn:
+				"the verifying start runs the subscription and leaves both entries as the deploy step wrote them",
+		},
+	"ends the subscriptions of a missing topic as not declared when verifying, creating nothing for them, and starts the rest":
+		{
+			decorator: () => (healthy) => new ReadsEveryTopicEntryAsPresent(healthy),
+			failsOn:
+				"the missing topic's subscription ends as not declared with no topic, position or entry created, and the declared topic's subscription runs",
+		},
 	"writes an owned topic's reconciled settings to its entry, keeping its owner and first declaration time":
 		{
 			decorator: () => (healthy) =>

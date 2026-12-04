@@ -1,24 +1,9 @@
-import {
-	ConsumerState,
-	PublishRejectedError,
-	TopologyLostError,
-} from "@joaofnds/flume";
+import { PublishRejectedError } from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { ending } from "../ending";
 
 const LOST = { reason: "lost", cause: "TopologyLostError" };
-
-function ending(state: ConsumerState): unknown {
-	if (state.status !== "terminal") return state.status;
-
-	return {
-		reason: state.reason,
-		cause:
-			state.cause instanceof TopologyLostError
-				? "TopologyLostError"
-				: state.cause,
-	};
-}
 
 function rejectionCause(error: unknown): unknown {
 	return error instanceof PublishRejectedError ? error.cause : error;

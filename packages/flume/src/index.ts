@@ -1,5 +1,6 @@
 export * from "./application/consumer-stop-failed-error";
 export * from "./application/deadline-exceeded-error";
+export type { DeclarationMode } from "./application/declaration-mode";
 export * from "./application/declared-topics";
 export * from "./application/declarer";
 export * from "./application/dispatcher";

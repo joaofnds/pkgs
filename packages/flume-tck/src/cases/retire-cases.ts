@@ -1,25 +1,8 @@
-import {
-	ConsumerState,
-	PublishRejectedError,
-	RetireRejectedError,
-	TopologyLostError,
-} from "@joaofnds/flume";
+import { PublishRejectedError, RetireRejectedError } from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { ending } from "../ending";
 import { RecordEntry } from "../record-entry";
-
-function ending(state: ConsumerState): unknown {
-	if (state.status !== "terminal") return state.status;
-	if (state.reason !== "lost") return { reason: state.reason };
-
-	return {
-		reason: state.reason,
-		cause:
-			state.cause instanceof TopologyLostError
-				? "TopologyLostError"
-				: state.cause,
-	};
-}
 
 function stateOf(entry: RecordEntry | undefined): unknown {
 	return entry?.kind === "present" ? entry.state : entry;

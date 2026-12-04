@@ -1093,6 +1093,258 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when it verifies the declaration", () => {
+			const notDeclared = {
+				status: "terminal",
+				reason: "not-declared",
+			} as const;
+			const charge = billingSubscription(
+				"orders",
+				"charge",
+				new RecordingHandler(),
+			);
+
+			async function declaredByDeployStep(
+				declare: (deploy: Flume) => void,
+			): Promise<void> {
+				const deploy = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				owners.push(deploy);
+				declare(deploy);
+				await deploy.declare();
+			}
+
+			function ordersWithCharge(declaring: Flume): void {
+				declaring.topic("orders");
+				declaring.on("orders", "charge", new RecordingHandler());
+			}
+
+			it("starts the subscriptions a deploy step declared", async () => {
+				await declaredByDeployStep(ordersWithCharge);
+				flume.topic("orders");
+				const health = flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start({ declare: "verify" });
+
+				expect(health.state).toEqual({ status: "running" });
+			});
+
+			it("reports a setting the record holds differently as drift without writing it", async () => {
+				await declaredByDeployStep((deploy) => {
+					deploy.topic("orders");
+					deploy.on("orders", "charge", new RecordingHandler(), {
+						retry: new RetryPolicy({ maxAttempts: 3 }),
+					});
+				});
+				flume.on("orders", "charge", new RecordingHandler(), {
+					retry: new RetryPolicy({ maxAttempts: 7 }),
+				});
+
+				await flume.start({ declare: "verify" });
+
+				expect([
+					flume.status().drift,
+					server.subscriptionEntry("orders", "billing", "charge"),
+				]).toEqual([
+					[
+						{
+							topic: "orders",
+							namespace: "billing",
+							subscription: "charge",
+							field: "maxAttempts",
+							declared: 7,
+							actual: 3,
+						},
+					],
+					expect.objectContaining({
+						settings: expect.objectContaining({ maxAttempts: 3 }),
+					}),
+				]);
+			});
+
+			it("creates a broadcast subscription's own position", async () => {
+				const notify = new Subscription({
+					topic: new Topic("orders"),
+					namespace: "billing",
+					name: "notify",
+					handler: new RecordingHandler(),
+					retry: new RetryPolicy({ maxAttempts: 1 }),
+					delivery: DeliveryMode.Broadcast,
+				});
+				await declaredByDeployStep((deploy) => {
+					deploy.topic("orders");
+					deploy.on("orders", "notify", new RecordingHandler(), {
+						delivery: DeliveryMode.Broadcast,
+					});
+				});
+				server.deletePosition(notify);
+				const health = flume.on("orders", "notify", new RecordingHandler(), {
+					delivery: DeliveryMode.Broadcast,
+				});
+
+				await flume.start({ declare: "verify" });
+
+				expect([health.state, server.inspectPosition(notify).kind]).toEqual([
+					{ status: "running" },
+					"present",
+				]);
+			});
+
+			describe("when nothing is declared", () => {
+				it("ends each subscription as not declared", async () => {
+					flume.topic("orders");
+					const health = flume.on("orders", "charge", new RecordingHandler());
+
+					await flume.start({ declare: "verify" });
+
+					expect(health.state).toEqual(notDeclared);
+				});
+
+				it("creates no topic, position or entry", async () => {
+					flume.topic("orders");
+					flume.on("orders", "charge", new RecordingHandler());
+
+					await flume.start({ declare: "verify" });
+
+					expect([
+						server.inspectTopic(new Topic("orders")),
+						server.inspectPosition(charge),
+						server.topicEntry("orders"),
+						server.subscriptionEntry("orders", "billing", "charge"),
+					]).toEqual([
+						{ kind: "absent" },
+						{ kind: "absent" },
+						undefined,
+						undefined,
+					]);
+				});
+
+				it("reports the end to the probe", async () => {
+					flume.on("orders", "charge", new RecordingHandler());
+
+					await flume.start({ declare: "verify" });
+
+					expect(probe.consumerEndings).toEqual([
+						expect.objectContaining({
+							topic: "orders",
+							subscription: "charge",
+							reason: "not-declared",
+						}),
+					]);
+				});
+
+				it("rejects an emit to its own topic as not declared", async () => {
+					flume.topic("orders");
+					await flume.start({ declare: "verify" });
+
+					expect(await rejectionOf(flume.emit("orders", "payload"))).toEqual(
+						anError(PublishRejectedError, { cause: "not-declared" }),
+					);
+				});
+			});
+
+			describe("when one topic is missing", () => {
+				it("starts the subscriptions of the declared topics", async () => {
+					await declaredByDeployStep(ordersWithCharge);
+					flume.topic("orders");
+					flume.topic("refunds");
+					const charge = flume.on("orders", "charge", new RecordingHandler());
+					const refund = flume.on("refunds", "refund", new RecordingHandler());
+
+					await flume.start({ declare: "verify" });
+
+					expect([charge.state, refund.state]).toEqual([
+						{ status: "running" },
+						notDeclared,
+					]);
+				});
+			});
+
+			describe("when the topic is declared and the subscription is not", () => {
+				beforeEach(() =>
+					declaredByDeployStep((deploy) => deploy.topic("orders")),
+				);
+
+				it("ends the subscription as not declared without creating its position", async () => {
+					const health = flume.on("orders", "charge", new RecordingHandler());
+
+					await flume.start({ declare: "verify" });
+
+					expect([health.state, server.inspectPosition(charge)]).toEqual([
+						notDeclared,
+						{ kind: "absent" },
+					]);
+				});
+			});
+
+			describe("when a declared position was deleted", () => {
+				it("ends the subscription as lost", async () => {
+					await declaredByDeployStep(ordersWithCharge);
+					server.deletePosition(charge);
+					const health = flume.on("orders", "charge", new RecordingHandler());
+
+					await flume.start({ declare: "verify" });
+
+					expect(health.state).toEqual({
+						status: "terminal",
+						reason: "lost",
+						cause: expect.any(TopologyLostError),
+					});
+				});
+			});
+
+			describe("when a declared topic's stream was deleted", () => {
+				it("ends its subscriptions as lost", async () => {
+					await declaredByDeployStep(ordersWithCharge);
+					server.deleteTopic(new Topic("orders"));
+					flume.topic("orders");
+					const health = flume.on("orders", "charge", new RecordingHandler());
+
+					await flume.start({ declare: "verify" });
+
+					expect(health.state).toEqual({
+						status: "terminal",
+						reason: "lost",
+						cause: expect.any(TopologyLostError),
+					});
+				});
+			});
+
+			describe("when the subscription's entry is retired", () => {
+				it("ends the subscription as retired", async () => {
+					await declaredByDeployStep(ordersWithCharge);
+					retireSubscription(server, "charge");
+					const health = flume.on("orders", "charge", new RecordingHandler());
+
+					await flume.start({ declare: "verify" });
+
+					expect(health.state).toEqual({
+						status: "terminal",
+						reason: "retired",
+					});
+				});
+			});
+
+			describe("when the topic's entry is retired", () => {
+				it("ends its subscriptions as retired", async () => {
+					await declaredByDeployStep(ordersWithCharge);
+					retireTopic(server, "orders");
+					flume.topic("orders");
+					const health = flume.on("orders", "charge", new RecordingHandler());
+
+					await flume.start({ declare: "verify" });
+
+					expect(health.state).toEqual({
+						status: "terminal",
+						reason: "retired",
+					});
+				});
+			});
+		});
+
 		it("refuses a second start", async () => {
 			await flume.start();
 

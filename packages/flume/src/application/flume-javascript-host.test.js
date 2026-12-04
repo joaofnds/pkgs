@@ -65,6 +65,14 @@ describe(Flume, () => {
 			);
 		});
 
+		it("refuses a declaration mode other than create or verify", async () => {
+			const started = flume.start({ declare: "skip" });
+
+			expect(await rejectionOf(started)).toEqual(
+				anError(InvalidFlumeConfigurationError, { field: "start.declare" }),
+			);
+		});
+
 		it.each([
 			["an option it does not support", { partitions: 3 }, "topic.partitions"],
 			[

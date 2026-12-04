@@ -1,6 +1,6 @@
 import { Subscription } from "../domain/subscription";
 
-export type TopologyEndReason = "lost" | "retired";
+export type TopologyEndReason = "lost" | "retired" | "not-declared";
 
 export interface TopologyEnd {
 	readonly subscription: Subscription;

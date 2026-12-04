@@ -9,6 +9,7 @@ import { FakeClock } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";
+import { ending } from "../ending";
 import { RecordEntry } from "../record-entry";
 
 const HOUR_MS = 3_600_000;
@@ -225,6 +226,70 @@ export const declarationCases = {
 					"the start is refused naming from, and the subscription has no position",
 				actual: [refused, await fixture.positionPresent("archive")],
 				expected: ["from", false],
+			});
+		},
+
+	"starts a verifying instance over what a deploy step declared, leaving the entries as written":
+		async (fixture: ContractFixture) => {
+			const deploy = fixture.instance();
+			deploy.topic(fixture.topic);
+			deploy.on(fixture.topic, "charge", fixture.handler());
+			await deploy.declare();
+			const declared = await fixture.entries("charge");
+			const app = fixture.instance();
+			app.topic(fixture.topic);
+			const charge = app.on(fixture.topic, "charge", fixture.handler());
+
+			await app.start({ declare: "verify" });
+
+			await fixture.poll(
+				"the verified subscription leaves starting",
+				() => charge.state.status !== "starting",
+			);
+			assertClaim({
+				claim:
+					"the verifying start runs the subscription and leaves both entries as the deploy step wrote them",
+				actual: [ending(charge.state), await fixture.entries("charge")],
+				expected: ["running", declared],
+			});
+		},
+
+	"ends the subscriptions of a missing topic as not declared when verifying, creating nothing for them, and starts the rest":
+		async (fixture: ContractFixture) => {
+			const declaredTopic = `${fixture.topic}.declared`;
+			const deploy = fixture.instance();
+			deploy.topic(declaredTopic);
+			deploy.on(declaredTopic, "audit", fixture.handler());
+			await deploy.declare();
+			const app = fixture.instance();
+			app.topic(fixture.topic);
+			app.topic(declaredTopic);
+			const charge = app.on(fixture.topic, "charge", fixture.handler());
+			const audit = app.on(declaredTopic, "audit", fixture.handler());
+
+			await app.start({ declare: "verify" });
+
+			await fixture.poll(
+				"the declared topic's subscription leaves starting",
+				() => audit.state.status !== "starting",
+			);
+			assertClaim({
+				claim:
+					"the missing topic's subscription ends as not declared with no topic, position or entry created, and the declared topic's subscription runs",
+				actual: {
+					charge: ending(charge.state),
+					audit: ending(audit.state),
+					topic: await fixture.topicPresent(),
+					position: await fixture.positionPresent("charge"),
+					entries: (await fixture.entries("charge")).map((entry) => entry.kind),
+				},
+				expected: {
+					charge: { reason: "not-declared" },
+					audit: "running",
+					topic: false,
+					position: false,
+					entries: ["absent", "absent"],
+				},
 			});
 		},
 };

@@ -1,6 +1,7 @@
 import { observeSafely } from "./observe-safely";
 
-export type ConsumerFailureReason = "refused" | "lost" | "retired" | "failed";
+export type ConsumerFailureReason =
+	"refused" | "lost" | "retired" | "not-declared" | "failed";
 
 export interface ConsumerFailure {
 	readonly status: "terminal";
