@@ -118,10 +118,13 @@ describe("flume consumer", () => {
 			codec.decode(Envelope.parse(broker.published[0].body).payload),
 			{ orderId: "ord_123", cents: 4200 },
 		);
-		for (const handler of [chargeCard, sendReceipt])
-			assert.deepEqual(handler.payloads(), [
-				{ orderId: "ord_123", cents: 4200 },
-			]);
+		assert.deepEqual(
+			[chargeCard.payloads(), sendReceipt.payloads()],
+			[
+				[{ orderId: "ord_123", cents: 4200 }],
+				[{ orderId: "ord_123", cents: 4200 }],
+			],
+		);
 		await flume.stop();
 	});
 

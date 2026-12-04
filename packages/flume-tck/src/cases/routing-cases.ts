@@ -6,12 +6,17 @@ export const routingCases = {
 		fixture: ContractFixture,
 	) => {
 		const holding = fixture.gate();
-		const consumers = [1, 2].map(() => fixture.handler(() => holding.passed));
-		for (const handler of consumers) {
-			const app = fixture.instance();
-			app.on(fixture.topic, "charge", handler);
-			await app.start();
-		}
+		const consumers = [
+			fixture.handler(() => holding.passed),
+			fixture.handler(() => holding.passed),
+		];
+		await Promise.all(
+			consumers.map((handler) => {
+				const app = fixture.instance();
+				app.on(fixture.topic, "charge", handler);
+				return app.start();
+			}),
+		);
 
 		await fixture.instance().emit(fixture.topic, 1);
 		await fixture.instance().emit(fixture.topic, 2);
