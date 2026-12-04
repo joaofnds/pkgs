@@ -161,6 +161,26 @@ describe("RedisBroker over maxmemory", () => {
 		});
 	});
 
+	it("refuses a first declaration of a retained subscription with cause memory and leaves what the topic holds", async () => {
+		const topic = `orders.${random.id()}`;
+		const retention = Retention.window({ maxAgeMs: DAY_MS });
+		const owner = instance();
+		owner.topic(topic, { retention });
+		await owner.declare();
+		const before = await stored(topic);
+		await using _ = await faults.overMaxmemory();
+		const deploy = instance();
+		deploy.topic(topic, { retention });
+		deploy.on(topic, "archive", new RecordingHandler(), { from: "retained" });
+
+		const refused = await refusal(deploy.declare());
+
+		expect({ refused, stored: await stored(topic) }).toEqual({
+			refused: "memory",
+			stored: before,
+		});
+	});
+
 	it("refuses a reconcile with cause memory and leaves what the topic holds", async () => {
 		const topic = `orders.${random.id()}`;
 		await declaredEarlier(topic, ["charge"]);
