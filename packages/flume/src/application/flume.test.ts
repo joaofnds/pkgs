@@ -34,6 +34,7 @@ import {
 } from "../index";
 import { SystemRandom } from "../random/system-random";
 import { anError } from "../test-support/an-error";
+import { settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -407,9 +408,7 @@ describe(Flume, () => {
 
 				clock.advance(29_999);
 
-				expect(clock.pendingTimers).toBe(1);
-				clock.advance(1);
-				await starting;
+				expect(await settlesWithinATurn(starting)).toBe(false);
 			});
 
 			it("rejects at the deadline set for the call", async () => {
@@ -568,9 +567,7 @@ describe(Flume, () => {
 
 				clock.advance(29_999);
 
-				expect(clock.pendingTimers).toBe(1);
-				clock.advance(1);
-				await stopping;
+				expect(await settlesWithinATurn(stopping)).toBe(false);
 			});
 
 			it("rejects at the stop deadline it was built with", async () => {
@@ -646,22 +643,6 @@ describe(Flume, () => {
 
 			expect(() => flume.topic("orders")).toThrow(
 				anError(InvalidDeclarationError, { field: "topic" }),
-			);
-		});
-
-		it("refuses an option it does not support", () => {
-			const declare = () => flume.topic("orders", { partitions: 3 } as never);
-
-			expect(declare).toThrow(
-				anError(InvalidDeclarationError, { field: "topic.partitions" }),
-			);
-		});
-
-		it("refuses a retention not built by Retention", () => {
-			const retention = { strategy: "untilAcknowledged", maxAgeMs: 1 };
-
-			expect(() => flume.topic("orders", { retention } as never)).toThrow(
-				anError(InvalidDeclarationError, { field: "retention" }),
 			);
 		});
 

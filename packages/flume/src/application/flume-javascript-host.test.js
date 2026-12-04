@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { Flume, InvalidFlumeConfigurationError, JsonCodec } from "../index";
+import {
+	Flume,
+	InvalidDeclarationError,
+	InvalidFlumeConfigurationError,
+	JsonCodec,
+} from "../index";
 import { anError } from "../test-support/an-error";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeClock } from "../testing/fake-clock";
@@ -53,6 +58,19 @@ describe(Flume, () => {
 			expect(await rejectionOf(started)).toEqual(
 				anError(InvalidFlumeConfigurationError, { field: "start.retries" }),
 			);
+		});
+
+		it.each([
+			["an option it does not support", { partitions: 3 }, "topic.partitions"],
+			[
+				"a retention not built by Retention",
+				{ retention: { strategy: "untilAcknowledged", maxAgeMs: 1 } },
+				"retention",
+			],
+		])("refuses a topic with %s, naming it", (_, options, field) => {
+			const declare = () => flume.topic("orders", options);
+
+			expect(declare).toThrow(anError(InvalidDeclarationError, { field }));
 		});
 
 		it.each([
