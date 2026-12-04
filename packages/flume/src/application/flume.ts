@@ -227,6 +227,7 @@ export class Flume {
 			const [close] = await Promise.allSettled([
 				this.broker.close(deadline.signal),
 			]);
+
 			if (worker.status === "rejected" && close.status === "rejected")
 				throw new StopFailedError({
 					worker: worker.reason,
