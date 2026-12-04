@@ -30,6 +30,7 @@ import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
 import { brokerUrl } from "./broker-url";
+import { ServerFaults } from "./server-faults";
 
 const HOUR_MS = 60 * 60 * 1000;
 const random = new SystemRandom();
@@ -71,7 +72,7 @@ interface StoredEntry {
 	readonly [field: string]: unknown;
 }
 
-function declaration(topic: Topic) {
+function declaration(topic: Topic, slots?: number) {
 	return {
 		topics: [
 			new TopicDeclaration({
@@ -88,6 +89,7 @@ function declaration(topic: Topic) {
 				handler: new RecordingHandler(),
 				retry: new RetryPolicy({ maxAttempts: 3 }),
 				delivery: DeliveryMode.Competing,
+				slots,
 			}),
 		],
 	};
@@ -99,12 +101,14 @@ function uniqueTopic(): Topic {
 
 describe("RedisBroker", () => {
 	let inspector: ReturnType<typeof createClient>;
+	let faults: ServerFaults;
 	let brokers: Broker[];
 	let consumers: RunningConsumer[];
 
 	beforeAll(async () => {
 		inspector = createClient({ url: brokerUrl() });
 		await inspector.connect();
+		faults = new ServerFaults(inspector);
 	});
 
 	afterAll(() => inspector.destroy());
@@ -178,6 +182,16 @@ describe("RedisBroker", () => {
 		} finally {
 			monitor.destroy();
 		}
+	}
+
+	async function readingConnectionId(instance: FlumeInstance): Promise<number> {
+		const clients = await inspector.clientList();
+		const reader = clients.find(({ name }) =>
+			name.startsWith(`flume:${instance.id}:read:`),
+		);
+		if (reader === undefined)
+			throw new Error(`${instance.id} has no reading connection`);
+		return reader.id;
 	}
 
 	async function entry(key: string): Promise<StoredEntry> {
@@ -339,6 +353,206 @@ describe("RedisBroker", () => {
 			await msg.ack();
 
 			expect([pendingBefore, await pending(topic)]).toEqual([1, 0]);
+		});
+
+		describe("when the connection fails", () => {
+			async function subscribedThrough(proxy: FaultProxy) {
+				const topic = uniqueTopic();
+				const broker = await connectedBroker(flumeInstance(), proxy.url);
+				const declared = declaration(topic);
+				await broker.declare(declared);
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				const consumer = await broker.consume(
+					declared.subscriptions[0],
+					async (msg) => delivered.resolve(msg),
+				);
+				consumers.push(consumer);
+
+				return {
+					consumer,
+					async publishOnceConnected() {
+						await pollUntil(
+							"the broker reconnects",
+							() => broker.connected,
+							15_000,
+						);
+						await broker.publish(
+							topic,
+							new Uint8Array([2]),
+							new EventId({ producer: "billing", value: "e-2" }),
+						);
+						return (await delivered.promise).body;
+					},
+				};
+			}
+
+			it("stalls the subscription while the server is unreachable and delivers again once it returns", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { consumer, publishOnceConnected } =
+					await subscribedThrough(proxy);
+				proxy.refuseNew();
+				proxy.sever();
+				await pollUntil(
+					"the subscription reads stalled",
+					() => consumer.lifetime.state.status === "stalled",
+					5_000,
+				);
+
+				proxy.acceptNew();
+
+				expect([
+					await publishOnceConnected(),
+					consumer.lifetime.state.status,
+				]).toEqual([new Uint8Array([2]), "running"]);
+			});
+
+			it("stops a subscription stalled on the unreachable server", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { consumer } = await subscribedThrough(proxy);
+				proxy.refuseNew();
+				proxy.sever();
+				await pollUntil(
+					"the subscription reads stalled",
+					() => consumer.lifetime.state.status === "stalled",
+					5_000,
+				);
+
+				await consumer.stop();
+
+				expect(consumer.lifetime.state.status).toBe("stopped");
+			});
+
+			it("delivers again after the connection drops once", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { consumer, publishOnceConnected } =
+					await subscribedThrough(proxy);
+
+				proxy.sever();
+				await pollUntil(
+					"the subscription reads stalled",
+					() => consumer.lifetime.state.status === "stalled",
+					5_000,
+				);
+
+				expect([
+					await publishOnceConnected(),
+					consumer.lifetime.state.status,
+				]).toEqual([new Uint8Array([2]), "running"]);
+			});
+
+			it("delivers again after the connection stops answering", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { consumer, publishOnceConnected } =
+					await subscribedThrough(proxy);
+
+				proxy.silence();
+				await pollUntil(
+					"the subscription reads stalled",
+					() => consumer.lifetime.state.status === "stalled",
+					20_000,
+				);
+
+				expect([
+					await publishOnceConnected(),
+					consumer.lifetime.state.status,
+				]).toEqual([new Uint8Array([2]), "running"]);
+			}, 30_000);
+		});
+	});
+
+	describe("when the server cannot serve for a while", () => {
+		it.each([
+			{ situation: "a script keeps it busy", start: () => faults.busyScript() },
+			{ situation: "it reloads its dataset", start: () => faults.slowReload() },
+			{
+				situation: "it is a replica cut off from its primary",
+				start: () => faults.replicaOfMissingPrimary(),
+			},
+		])(
+			"stalls the subscription while $situation and delivers again once it can",
+			async ({ start }) => {
+				const topic = uniqueTopic();
+				const broker = await connectedBroker();
+				const declared = declaration(topic, 1);
+				await broker.declare(declared);
+				const received: Uint8Array[] = [];
+				const release = Promise.withResolvers<void>();
+				const consumer = await broker.consume(
+					declared.subscriptions[0],
+					async (msg) => {
+						received.push(msg.body);
+						await release.promise;
+					},
+				);
+				consumers.push(consumer);
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				await pollUntil(
+					"the first delivery arrives",
+					() => received.length === 1,
+					5_000,
+				);
+				await using fault = await start();
+				release.resolve();
+				await pollUntil(
+					"the subscription reads stalled",
+					() => consumer.lifetime.state.status === "stalled",
+					5_000,
+				);
+
+				await fault.end();
+				await broker.publish(
+					topic,
+					new Uint8Array([2]),
+					new EventId({ producer: "billing", value: "e-2" }),
+				);
+				await pollUntil(
+					"the second delivery arrives",
+					() => received.length === 2,
+					10_000,
+				);
+
+				expect([received, consumer.lifetime.state.status]).toEqual([
+					[new Uint8Array([1]), new Uint8Array([2])],
+					"running",
+				]);
+			},
+		);
+	});
+
+	describe("when the server ends a waiting read with an error", () => {
+		it("delivers again on the same subscription", async () => {
+			const topic = uniqueTopic();
+			const instance = flumeInstance();
+			const broker = await connectedBroker(instance);
+			const declared = declaration(topic);
+			await broker.declare(declared);
+			const delivered = Promise.withResolvers<DeliveredMessage>();
+			const consumer = await broker.consume(
+				declared.subscriptions[0],
+				async (msg) => delivered.resolve(msg),
+			);
+			consumers.push(consumer);
+			const reader = await readingConnectionId(instance);
+			await pollUntil(
+				"the waiting read is unblocked",
+				async () => (await inspector.clientUnblock(reader, "ERROR")) === 1,
+				5_000,
+			);
+
+			await broker.publish(
+				topic,
+				new Uint8Array([2]),
+				new EventId({ producer: "billing", value: "e-2" }),
+			);
+
+			expect([
+				(await delivered.promise).body,
+				consumer.lifetime.state.status,
+			]).toEqual([new Uint8Array([2]), "running"]);
 		});
 	});
 

@@ -1,10 +1,13 @@
 import {
 	ConsumerLifetime,
 	DeliveredMessage,
+	FlumeInstance,
 	PreparedConsumer,
+	reconnectDelayMs,
 	Subscription,
 } from "@joaofnds/flume";
 import {
+	isUnavailableReply,
 	READ_BLOCK_MS,
 	RedisConnection,
 	RedisReadingConnection,
@@ -20,6 +23,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	private readonly stream: string;
 	private readonly group: string;
 	private readonly inFlight = new Set<Promise<void>>();
+	private readonly stopped = Promise.withResolvers<void>();
 	private reading?: Promise<void>;
 	private stopping = false;
 
@@ -28,6 +32,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 		private readonly deliver: (msg: DeliveredMessage) => Promise<void>,
 		private readonly reader: RedisReadingConnection,
 		private readonly control: RedisConnection,
+		private readonly instance: FlumeInstance,
 	) {
 		this.stream = topicStreamKey(sub.topic);
 		this.group = groupName(sub);
@@ -42,6 +47,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 	async stop(): Promise<void> {
 		this.stopping = true;
+		this.stopped.resolve();
 		if (this.reader.isOpen) this.reader.destroy();
 
 		await this.reading;
@@ -50,6 +56,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	}
 
 	private async read(): Promise<void> {
+		let unavailable = 0;
 		while (!this.stopping) {
 			const free = this.sub.slots - this.inFlight.size;
 			if (free === 0) {
@@ -58,10 +65,43 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 			}
 
 			try {
-				await this.readBatch(free);
+				const batch = await this.readBatch(free);
+				unavailable = 0;
+				this.owner.resume();
+				for (const msg of batch) this.dispatch(msg);
 			} catch (cause) {
-				this.end(cause);
+				if (isUnavailableReply(cause)) {
+					this.owner.stall();
+					await this.pause(
+						reconnectDelayMs(this.instance.random, unavailable++),
+					);
+				} else if (this.reader.isReady) {
+					this.end(cause);
+				} else {
+					this.owner.stall();
+					await this.reconnected();
+				}
 			}
+		}
+	}
+
+	private async pause(delayMs: number): Promise<void> {
+		const woken = Promise.withResolvers<void>();
+		const cancel = this.instance.clock.after(delayMs, woken.resolve);
+		try {
+			await Promise.race([woken.promise, this.stopped.promise]);
+		} finally {
+			cancel();
+		}
+	}
+
+	private async reconnected(): Promise<void> {
+		const ready = Promise.withResolvers<void>();
+		this.reader.once("ready", ready.resolve);
+		try {
+			await Promise.race([ready.promise, this.stopped.promise]);
+		} finally {
+			this.reader.off("ready", ready.resolve);
 		}
 	}
 
@@ -73,7 +113,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 		this.owner.fail("failed", cause);
 	}
 
-	private async readBatch(free: number): Promise<void> {
+	private async readBatch(free: number): Promise<RedisDeliveredMessage[]> {
 		const reply = await this.reader.xReadGroup(
 			this.group,
 			COMPETING_CONSUMER,
@@ -81,16 +121,16 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 			{ COUNT: free, BLOCK: READ_BLOCK_MS },
 		);
 
-		for (const { messages } of reply ?? [])
-			for (const { id, message } of messages)
-				this.dispatch(
-					RedisDeliveredMessage.read({
-						topic: this.sub.topic,
-						id: id.toString(),
-						fields: message,
-						acknowledge: (entryId) => this.acknowledge(entryId),
-					}),
-				);
+		return (reply ?? []).flatMap(({ messages }) =>
+			messages.map(({ id, message }) =>
+				RedisDeliveredMessage.read({
+					topic: this.sub.topic,
+					id: id.toString(),
+					fields: message,
+					acknowledge: (entryId) => this.acknowledge(entryId),
+				}),
+			),
+		);
 	}
 
 	private dispatch(msg: RedisDeliveredMessage): void {

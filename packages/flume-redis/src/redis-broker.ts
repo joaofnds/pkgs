@@ -126,6 +126,7 @@ export class RedisBroker implements Broker {
 				random: this.instance.random,
 			}),
 			this.control,
+			this.instance,
 		);
 	}
 

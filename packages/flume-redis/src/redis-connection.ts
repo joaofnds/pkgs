@@ -40,8 +40,25 @@ export function openReadingConnection(
 	);
 }
 
+const UNAVAILABLE_REPLIES: ReadonlySet<string> = new Set([
+	"LOADING",
+	"BUSY",
+	"MASTERDOWN",
+	"UNBLOCKED",
+]);
+
 export function isErrorCode(error: unknown, code: string): boolean {
-	return error instanceof ErrorReply && error.message.split(" ", 1)[0] === code;
+	return error instanceof ErrorReply && replyCode(error) === code;
+}
+
+export function isUnavailableReply(error: unknown): boolean {
+	return (
+		error instanceof ErrorReply && UNAVAILABLE_REPLIES.has(replyCode(error))
+	);
+}
+
+function replyCode(error: ErrorReply): string {
+	return error.message.split(" ", 1)[0] ?? "";
 }
 
 function dial(
