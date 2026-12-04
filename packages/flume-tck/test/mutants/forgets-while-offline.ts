@@ -1,0 +1,47 @@
+import {
+	Bytes,
+	EventId,
+	PreparedConsumer,
+	Subscription,
+	Topic,
+} from "@joaofnds/flume";
+import { BrokerDecorator, Deliver } from "./broker-decorator";
+
+export class ForgetsWhileOffline extends BrokerDecorator {
+	private readonly running = new Map<string, number>();
+
+	override async publish(
+		topic: Topic,
+		body: Bytes,
+		eventId: EventId,
+	): Promise<void> {
+		if (this.consumersOf(topic.key()) === 0) return;
+
+		await this.inner.publish(topic, body, eventId);
+	}
+
+	override async prepare(
+		sub: Subscription,
+		deliver: Deliver,
+		signal?: AbortSignal,
+	): Promise<PreparedConsumer> {
+		const prepared = await this.inner.prepare(sub, deliver, signal);
+		const key = sub.topic.key();
+
+		return {
+			lifetime: prepared.lifetime,
+			activate: async () => {
+				await prepared.activate();
+				this.running.set(key, this.consumersOf(key) + 1);
+			},
+			stop: async () => {
+				this.running.set(key, this.consumersOf(key) - 1);
+				await prepared.stop();
+			},
+		};
+	}
+
+	private consumersOf(topicKey: string): number {
+		return this.running.get(topicKey) ?? 0;
+	}
+}

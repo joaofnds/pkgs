@@ -1,0 +1,47 @@
+import {
+	DeliveredMessage,
+	PreparedConsumer,
+	Subscription,
+} from "@joaofnds/flume";
+import { altered } from "./altered";
+import { BrokerDecorator, Deliver } from "./broker-decorator";
+
+export class StopAcknowledgesUnsettled extends BrokerDecorator {
+	override async prepare(
+		sub: Subscription,
+		deliver: Deliver,
+		signal?: AbortSignal,
+	): Promise<PreparedConsumer> {
+		const unsettled = new Set<DeliveredMessage>();
+		const settling = (msg: DeliveredMessage) =>
+			altered(msg, {
+				ack: () => {
+					unsettled.delete(msg);
+					return msg.ack();
+				},
+				nack: (delayMs) => {
+					unsettled.delete(msg);
+					return msg.nack(delayMs);
+				},
+			});
+		const prepared = await this.inner.prepare(
+			sub,
+			(msg) => {
+				unsettled.add(msg);
+				return deliver(settling(msg));
+			},
+			signal,
+		);
+
+		return {
+			lifetime: prepared.lifetime,
+			activate: () => prepared.activate(),
+			stop: async () => {
+				const abandoned = [...unsettled];
+				unsettled.clear();
+				await Promise.all(abandoned.map((msg) => msg.ack()));
+				await prepared.stop();
+			},
+		};
+	}
+}

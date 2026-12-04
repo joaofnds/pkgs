@@ -1,71 +1,62 @@
 # @joaofnds/flume-tck
 
-A broker **contract test kit** for [`@joaofnds/flume`](../flume): one suite of
-port-level behaviors that every `Broker` adapter must satisfy, so a new adapter
-proves its conformance by running the shared suite instead of re-writing the tests.
+A broker contract test kit for [`@joaofnds/flume`](../flume). It holds the
+behaviors every `Broker` adapter must show, so an adapter proves conformance by
+running the shared cases instead of writing its own.
 
-It is a **source-only, test-time** package — it ships TypeScript, never a build, and
-is consumed under the adapter's Bun test runner. Production code
-never imports it.
+It is a source-only, test-time package. It ships TypeScript and no build, runs
+under the adapter's Bun test runner, and production code never imports it.
 
 ## Usage
 
-Call `brokerContractTests` with the adapter’s capabilities and a factory that opens a connected runtime broker. Each test supplies a fresh generation manifest to `makeBroker`. The Redis and JetStream conformance tests are complete factory examples. [Redis](../flume-redis/test/conformance.test.ts) · [JetStream](../flume-nats/test/conformance.test.ts)
+Call `brokerContractTests` from a test file with a profile of the adapter:
 
-For an explicitly provisioned adapter, supply three fixture operations with separate admin credentials.
+```ts
+import { brokerContractTests } from "@joaofnds/flume-tck";
 
-- `provisionTopology(manifest)` creates live and parking routes before clients publish.
-- `provisionSubscription(manifest, member)` establishes the durable's initial position. The suite can publish before this call, and again after it while the subscriber is offline. Connecting the runtime must preserve that position.
-- `readParking(manifest, topic)` returns the stored parking frames. This observation reads retained data without acknowledging it or enrolling another subscription.
+brokerContractTests({
+	name: "Redis",
+	deliveryTimeoutMs: 20_000,
+	connect: () => connectBroker(),
+	disconnect: (broker) => broker.close(),
+});
+```
 
-Bun loads the kit's TypeScript source directly. Run the adapter's Nx test target
-to build dependencies and manage its test server.
+The kit connects a broker for each case, runs the case on a topic no other case
+uses, stops every consumer the case started and then disconnects the broker.
 
-### Contenders and observation windows
-
-The competing case holds the first consumer's callback and requires the second
-consumer to handle a known later event before releasing it. Configure the adapter
-fixture for one active callback and at most two prefetched events per consumer.
-The reclaim or ack deadline leaves room for the second consumer to start and
-handle the event while the first callback is held.
-
-The suite waits `quietWindowMs` before closing observations that require no
-further deliveries. It defaults to **250 ms** and must exceed the adapter's
-redelivery window to catch a missing ack. The NATS fixture waits 18.5 seconds with an 18-second acknowledgement lease.
-The Redis fixture allows 18 seconds for its 16-second idle threshold and reclaim sweep. `deliveryTimeoutMs` bounds
-the wait for an expected delivery and defaults to **5,000 ms**.
+`deliveryTimeoutMs` bounds every wait for something the case expects, including
+a redelivery, so it must exceed the adapter's lease. A case never sleeps a fixed
+time. A wait that runs out rejects with a `ConditionTimeoutError` naming what did
+not happen. A case that shows something did not happen, such as a second delivery,
+waits for a later event to arrive and then asserts on what arrived before it.
 
 ## What it covers
 
-The suite drives the broker and Flume facade and records the events each handler receives. Parking checks read the original stored frames. Adapter-specific checks for Redis pending entries, reclaim cursors and JetStream acknowledgement floors live in the adapter packages.
+Delivery: a fresh delivery has count 1, a body that is not UTF-8 arrives byte for
+byte, a stopped consumer receives nothing more, what is published while a
+subscription has no consumer waits for the next one, and an event is handled
+exactly once.
 
-The base suite covers fresh delivery with `deliveryCount` 1, non-UTF-8 round-trip,
-exactly-once processing, `startFrom:"new"`, exact deliveries across competing
-consumers and independent subscriptions, and no further delivery after `stop()`.
+Redelivery: a nacked event comes back with count 2, a message a stopped consumer
+left unsettled goes to a surviving consumer with count 2, a message whose delivery
+callback rejected is redelivered, and a failing handler leaves an independent
+subscription on the same topic untouched.
 
-Capability-gated behaviors (a broker declares what it supports; the rest are skipped):
+Routing and lifetimes: competing consumers of one subscription split its work,
+each independent subscription receives every event, and successive consumer
+lifetimes on one broker each settle their own deliveries.
 
-| Capability | Behaviors |
-| --- | --- |
-| `redelivery` | Stable IDs and incremented counts after nack, callback rejection, or stop with unsettled work. Dead-letter boundaries at one and two attempts. Sibling-handler isolation. |
-| `startFromBeginning` | replays events published before the subscription |
-| `broadcast` | Each instance receives exactly one copy of every event. |
-| `redrive` | Implement `redrive(manifest, parking)` with a restricted operator transport. The helper `redriveParkingPage(transport, parking)` scans one bounded page and waits for durable replay confirmation. The suite checks empty parking and verifies that only the intended subscriber reprocesses a replay. |
+Adapter-specific behavior, such as Redis pending entries or JetStream
+acknowledgement floors, is tested in the adapter's own package.
 
 ## Testing the kit
 
-Run `bun run nx test @joaofnds/flume-tck --skip-nx-cache` from the repository
-root. The in-process fixture has a healthy control and exercises the same suite
-against lost unsettled work, all work going to the first contender, a delayed
-duplicate, and delivery after stop. Each mutant must fail at its expected check.
-
-To replay one case, select its fixture and contract test name.
-
-```sh
-FLUME_TCK_MUTATION=later-duplicate bun test --timeout=1500 \
-  ./packages/flume-tck/test/fixtures/contract.ts \
-  -t 'splits work across competing consumers in the same group'
-```
+Run `bun run nx test @joaofnds/flume-tck` from the repository root. The kit's
+own test runs every case on `FakeBroker`, where each must pass, and runs each case
+against a broker decorator built to break that one behavior, where it must fail at
+the check the test names. The mutant table is keyed on the case names, so a case
+added without a mutant does not compile.
 
 ## License
 

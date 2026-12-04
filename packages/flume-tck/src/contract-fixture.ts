@@ -1,0 +1,116 @@
+import {
+	Broker,
+	DeliveredMessage,
+	DeliveryMode,
+	Event,
+	EventId,
+	Flume,
+	JsonCodec,
+	Random,
+	RetryPolicy,
+	RunningConsumer,
+	Subscription,
+	Topic,
+} from "@joaofnds/flume";
+import { FakeProbe } from "@joaofnds/flume/testing";
+import { CollectingHandler } from "./collecting-handler";
+import { Collector } from "./collector";
+import { Gate } from "./gate";
+import { ConditionWait } from "./wait";
+
+const NAMESPACE = "tck";
+
+export class ContractFixture {
+	readonly topic: string;
+	private readonly instances: Flume[] = [];
+	private readonly consumers: RunningConsumer[] = [];
+	private readonly gates: Gate[] = [];
+
+	constructor(
+		readonly broker: Broker,
+		private readonly wait: ConditionWait,
+		private readonly random: Random,
+	) {
+		this.topic = `tck.${random.id()}`;
+	}
+
+	instance(): Flume {
+		const instance = new Flume({
+			namespace: NAMESPACE,
+			broker: this.broker,
+			codec: new JsonCodec(),
+			probe: new FakeProbe(),
+		});
+
+		this.instances.push(instance);
+		return instance;
+	}
+
+	handler(
+		react: (event: Event) => Promise<void> = async () => {},
+	): CollectingHandler {
+		return new CollectingHandler(this.collector(), react);
+	}
+
+	collector<T>(): Collector<T> {
+		return new Collector<T>(this.wait);
+	}
+
+	subscription(name: string): Subscription {
+		return new Subscription({
+			topic: new Topic(this.topic),
+			namespace: NAMESPACE,
+			name,
+			handler: this.handler(),
+			retry: new RetryPolicy({ maxAttempts: 5 }),
+			delivery: DeliveryMode.Competing,
+		});
+	}
+
+	async consume(
+		name: string,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<RunningConsumer> {
+		const consumer = await this.broker.consume(
+			this.subscription(name),
+			deliver,
+		);
+
+		this.consumers.push(consumer);
+		return consumer;
+	}
+
+	gate(): Gate {
+		const gate = new Gate();
+
+		this.gates.push(gate);
+		return gate;
+	}
+
+	publish(body: Uint8Array): Promise<void> {
+		return this.broker.publish(
+			new Topic(this.topic),
+			body,
+			new EventId({ producer: NAMESPACE, value: this.random.id() }),
+		);
+	}
+
+	until(condition: string, met: () => boolean): Promise<void> {
+		return this.wait.until(condition, met);
+	}
+
+	async close(): Promise<void> {
+		for (const gate of this.gates) gate.open();
+
+		const stops = await Promise.allSettled([
+			...this.instances.map((instance) => instance.stop()),
+			...this.consumers.map((consumer) => consumer.stop()),
+		]);
+		const failures = stops.flatMap((stop) =>
+			stop.status === "rejected" ? [stop.reason] : [],
+		);
+
+		if (failures.length > 0)
+			throw new AggregateError(failures, "the contract fixture did not stop");
+	}
+}
