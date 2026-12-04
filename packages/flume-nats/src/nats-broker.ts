@@ -27,7 +27,12 @@ import {
 	jetstreamManager,
 	RetentionPolicy,
 } from "@nats-io/jetstream";
-import { connect, NatsConnection, nanos } from "@nats-io/transport-node";
+import {
+	Authenticator,
+	connect,
+	NatsConnection,
+	nanos,
+} from "@nats-io/transport-node";
 import { NatsBrokerNotConnectedError } from "./nats-broker-not-connected-error";
 import { NatsCompetingConsumer } from "./nats-competing-consumer";
 import {
@@ -42,6 +47,7 @@ import { ServerTimeMissingError } from "./server-time-missing-error";
 
 export interface NatsBrokerOptions {
 	readonly servers: readonly string[];
+	readonly authenticator?: Authenticator | Authenticator[];
 }
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
@@ -64,7 +70,10 @@ export class NatsBroker implements Broker {
 	) {}
 
 	async connect(): Promise<void> {
-		const connection = await connect({ servers: [...this.options.servers] });
+		const connection = await connect({
+			servers: [...this.options.servers],
+			authenticator: this.options.authenticator,
+		});
 		this.session = {
 			connection,
 			manager: await jetstreamManager(connection),

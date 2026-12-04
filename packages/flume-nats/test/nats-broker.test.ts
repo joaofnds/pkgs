@@ -21,7 +21,12 @@ import {
 	jetstreamManager,
 	RetentionPolicy,
 } from "@nats-io/jetstream";
-import { connect, NatsConnection, nanos } from "@nats-io/transport-node";
+import {
+	connect,
+	NatsConnection,
+	nanos,
+	usernamePasswordAuthenticator,
+} from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import { brokerUrl } from "./broker-url";
 
@@ -40,6 +45,27 @@ afterAll(async () => {
 	await Promise.all(brokers.map((broker) => broker.close()));
 	await inspector.close();
 });
+
+function asUser(user: string) {
+	return usernamePasswordAuthenticator(user, user);
+}
+
+async function connectionsOf(user: string): Promise<number> {
+	const system = await connect({
+		servers: brokerUrl(),
+		authenticator: asUser("sys"),
+	});
+	try {
+		const reply = await system.request(
+			"$SYS.REQ.SERVER.PING.CONNZ",
+			JSON.stringify({ auth: true, user }),
+		);
+		return reply.json<{ data: { num_connections: number } }>().data
+			.num_connections;
+	} finally {
+		await system.close();
+	}
+}
 
 async function connectedBroker(): Promise<Broker> {
 	const broker = natsBroker({ servers: [brokerUrl()] })(
@@ -104,6 +130,20 @@ async function entry(subject: string) {
 }
 
 describe("NatsBroker", () => {
+	describe("connect", () => {
+		it("authenticates with the authenticator it is given", async () => {
+			const broker = natsBroker({
+				servers: [brokerUrl()],
+				authenticator: asUser("billing"),
+			})(createFlumeInstance({ clock: new SystemClock(), random }));
+			brokers.push(broker);
+
+			await broker.connect();
+
+			expect(await connectionsOf("billing")).toBe(1);
+		});
+	});
+
 	describe("declare", () => {
 		it("creates the record stream holding one entry per subject", async () => {
 			const broker = await connectedBroker();
