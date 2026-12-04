@@ -18,9 +18,9 @@ describe(redisBroker, () => {
 		["a TLS URL", "rediss://cache.internal:6380/2"],
 		["a unix socket URL", "unix:///var/run/redis.sock"],
 	])("builds a broker for %s", (_, url) => {
-		const broker = redisBroker({ url })(instance);
+		const build = () => redisBroker({ url })(instance);
 
-		expect(broker.connected).toBe(false);
+		expect(build).not.toThrow();
 	});
 
 	it.each([

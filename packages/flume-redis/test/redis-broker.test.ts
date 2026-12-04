@@ -33,6 +33,7 @@ import {
 import {
 	FakeClock,
 	FakeProbe,
+	FakeRandom,
 	RecordingHandler,
 	ThrowingProbe,
 } from "@joaofnds/flume/testing";
@@ -41,9 +42,8 @@ import {
 	holdRedisRepliesAfter,
 	pollUntil,
 } from "@joaofnds/flume-test-support";
-import { createClient } from "redis";
+import { createClient, SimpleError } from "redis";
 import { redisBroker } from "../src/index";
-import { isErrorCode } from "../src/redis-connection";
 import { groupName, topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
 import { ServerFaults } from "./server-faults";
@@ -157,6 +157,32 @@ describe("RedisBroker", () => {
 
 		await broker.connect(new AbortController().signal);
 		return broker;
+	}
+
+	async function aclUser(
+		rules: string[],
+	): Promise<
+		AsyncDisposable & { readonly name: string; readonly url: string }
+	> {
+		const name = `flume-${random.id()}`;
+		await inspector.aclSetUser(name, ["on", `>${name}`, ...rules]);
+		const url = new URL(brokerUrl());
+		url.username = name;
+		url.password = name;
+		return {
+			name,
+			url: url.toString(),
+			[Symbol.asyncDispose]: async () => {
+				await inspector.aclDelUser(name);
+			},
+		};
+	}
+
+	function errorReply(code: string) {
+		return expect.objectContaining({
+			constructor: SimpleError,
+			message: expect.stringMatching(new RegExp(`^${code} `)),
+		});
 	}
 
 	async function serverTimeMs(): Promise<number> {
@@ -533,7 +559,12 @@ describe("RedisBroker", () => {
 			"stalls the subscription while $situation and delivers again once it can",
 			async ({ start }) => {
 				const topic = uniqueTopic();
-				const broker = await connectedBroker();
+				const broker = await connectedBroker(
+					createFlumeInstance({
+						clock: new SystemClock(),
+						random: new FakeRandom(0.5),
+					}),
+				);
 				const declared = declaration(topic, 1);
 				await broker.declare(declared);
 				const received: Uint8Array[] = [];
@@ -624,9 +655,12 @@ describe("RedisBroker", () => {
 			};
 		}
 
-		async function endedWith(consumer: RunningConsumer, code: string) {
-			const outcome = await consumer.lifetime.terminal;
-			return outcome.status === "terminal" && isErrorCode(outcome.cause, code);
+		function endedWith(code: string) {
+			return expect.objectContaining({
+				status: "terminal",
+				reason: "failed",
+				cause: errorReply(code),
+			});
 		}
 
 		it("ends only the subscription whose group was deleted", async () => {
@@ -635,9 +669,9 @@ describe("RedisBroker", () => {
 			await inspector.xGroupDestroy(refused.key, groupName(refused.sub));
 
 			expect([
-				await endedWith(refused.consumer, "NOGROUP"),
+				await refused.consumer.lifetime.terminal,
 				await healthyReceives(),
-			]).toEqual([true, [new Uint8Array([2]), "running"]]);
+			]).toEqual([endedWith("NOGROUP"), [new Uint8Array([2]), "running"]]);
 		});
 
 		it("ends only the subscription whose stream key holds another type", async () => {
@@ -650,28 +684,23 @@ describe("RedisBroker", () => {
 				.exec();
 
 			expect([
-				await endedWith(refused.consumer, "WRONGTYPE"),
+				await refused.consumer.lifetime.terminal,
 				await healthyReceives(),
-			]).toEqual([true, [new Uint8Array([2]), "running"]]);
+			]).toEqual([endedWith("WRONGTYPE"), [new Uint8Array([2]), "running"]]);
 		});
 
 		it("ends only the subscription whose key permission was revoked", async () => {
-			const user = `flume-${random.id()}`;
-			await inspector.aclSetUser(user, ["on", `>${user}`, "~*", "&*", "+@all"]);
-			const url = new URL(brokerUrl());
-			url.username = user;
-			url.password = user;
-			const { broker, refused, healthyKey, healthyReceives } =
-				await twoSubscriptions(url.toString());
+			await using user = await aclUser(["~*", "&*", "+@all"]);
+			const { refused, healthyKey, healthyReceives } = await twoSubscriptions(
+				user.url,
+			);
 
-			await inspector.aclSetUser(user, ["resetkeys", `~${healthyKey}`]);
+			await inspector.aclSetUser(user.name, ["resetkeys", `~${healthyKey}`]);
 
 			expect([
-				await endedWith(refused.consumer, "NOPERM"),
+				await refused.consumer.lifetime.terminal,
 				await healthyReceives(),
-			]).toEqual([true, [new Uint8Array([2]), "running"]]);
-			await broker.close(new AbortController().signal);
-			await inspector.aclDelUser(user);
+			]).toEqual([endedWith("NOPERM"), [new Uint8Array([2]), "running"]]);
 		});
 	});
 
@@ -840,19 +869,8 @@ describe("RedisBroker", () => {
 
 	describe("when the server's release cannot be read", () => {
 		it("refuses to connect", async () => {
-			const user = `flume-${random.id()}`;
-			await inspector.aclSetUser(user, [
-				"on",
-				`>${user}`,
-				"~*",
-				"&*",
-				"+@all",
-				"-info",
-			]);
-			const url = new URL(brokerUrl());
-			url.username = user;
-			url.password = user;
-			const broker = redisBroker({ url: url.toString() })(flumeInstance());
+			await using user = await aclUser(["~*", "&*", "+@all", "-info"]);
+			const broker = redisBroker({ url: user.url })(flumeInstance());
 			brokers.push(broker);
 
 			const refusal = await broker.connect(new AbortController().signal).then(
@@ -860,8 +878,7 @@ describe("RedisBroker", () => {
 				(error: unknown) => error,
 			);
 
-			expect(isErrorCode(refusal, "NOPERM")).toBe(true);
-			await inspector.aclDelUser(user);
+			expect(refusal).toEqual(errorReply("NOPERM"));
 		});
 	});
 
