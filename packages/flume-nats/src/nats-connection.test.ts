@@ -1,0 +1,69 @@
+import { describe, expect, it } from "bun:test";
+import { FakeRandom } from "@joaofnds/flume/testing";
+import { Server, ServerInfo } from "@nats-io/transport-node";
+import { connectionOptions } from "./nats-connection";
+
+const servers = ["nats://127.0.0.1:4222"];
+
+function server(reconnects: number): Server {
+	return {
+		hostname: "127.0.0.1",
+		port: 4222,
+		listen: "127.0.0.1:4222",
+		src: "nats://127.0.0.1:4222",
+		tlsName: "",
+		reconnects,
+		lastConnect: 0,
+		gossiped: false,
+		didConnect: true,
+	};
+}
+
+const lastInfo: ServerInfo = {
+	client_id: 1,
+	go: "go1.25",
+	host: "0.0.0.0",
+	max_payload: 1_048_576,
+	port: 4222,
+	proto: 1,
+	server_id: "server",
+	server_name: "server",
+	version: "2.15.3",
+};
+
+describe(connectionOptions, () => {
+	it("keeps reconnecting without a limit", () => {
+		const options = connectionOptions({ servers }, new FakeRandom());
+
+		expect(options.maxReconnectAttempts).toBe(-1);
+	});
+
+	it("pings every 10 seconds and gives the server two unanswered pings", () => {
+		const options = connectionOptions({ servers }, new FakeRandom());
+
+		expect(options).toMatchObject({ pingInterval: 10_000, maxPingOut: 2 });
+	});
+
+	it.each([
+		{ reconnects: 0, delay: 125 },
+		{ reconnects: 3, delay: 1_000 },
+		{ reconnects: 40, delay: 5_000 },
+	])(
+		"waits $delay ms and nothing more before redialling a server after $reconnects failed attempts",
+		({ reconnects, delay }) => {
+			const options = connectionOptions({ servers }, new FakeRandom(0.5));
+			const target = server(reconnects);
+
+			expect([
+				options.reconnectDelayHandler?.(),
+				options.reconnectToServer?.([target], lastInfo),
+			]).toEqual([0, { server: target, delay }]);
+		},
+	);
+
+	it("dials the first connection without waiting", () => {
+		const options = connectionOptions({ servers }, new FakeRandom(0.5));
+
+		expect(options.reconnectToServer?.([server(0)], null)).toBeNull();
+	});
+});

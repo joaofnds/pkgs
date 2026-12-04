@@ -28,15 +28,12 @@ import {
 	jetstreamManager,
 	RetentionPolicy,
 } from "@nats-io/jetstream";
-import {
-	Authenticator,
-	connect,
-	NatsConnection,
-	nanos,
-} from "@nats-io/transport-node";
+import { connect, NatsConnection, nanos } from "@nats-io/transport-node";
 import { NatsBrokerAlreadyConnectedError } from "./nats-broker-already-connected-error";
 import { NatsBrokerNotConnectedError } from "./nats-broker-not-connected-error";
+import { NatsBrokerOptions } from "./nats-broker-options";
 import { NatsCompetingConsumer } from "./nats-competing-consumer";
+import { connectionOptions } from "./nats-connection";
 import {
 	consumerName,
 	subscriptionEntrySubject,
@@ -46,11 +43,6 @@ import {
 	topicSubject,
 } from "./nats-names";
 import { ServerTimeMissingError } from "./server-time-missing-error";
-
-export interface NatsBrokerOptions {
-	readonly servers: readonly string[];
-	readonly authenticator?: Authenticator | Authenticator[];
-}
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 	return (instance) => new NatsBroker(instance, options);
@@ -189,10 +181,9 @@ export class NatsBroker implements Broker {
 	}
 
 	private async dial(): Promise<Session> {
-		const connection = await connect({
-			servers: [...this.options.servers],
-			authenticator: this.options.authenticator,
-		});
+		const connection = await connect(
+			connectionOptions(this.options, this.instance.random),
+		);
 		try {
 			return {
 				connection,
