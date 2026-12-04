@@ -6,6 +6,7 @@ import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { Deliver } from "./mutants/broker-decorator";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
 import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
+import { DropsPublishes } from "./mutants/drops-publishes";
 import { FirstSubscriptionOnly } from "./mutants/first-subscription-only";
 import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
 import { IgnoresStop } from "./mutants/ignores-stop";
@@ -25,7 +26,11 @@ export interface Mutant {
 }
 
 export const mutants: Record<ContractCaseName, Mutant> = {
-	"carries an event from emit to a competing handler, and one emitted while the subscription is stopped to its next start":
+	"carries an emitted event to a competing handler": {
+		decorator: () => (healthy) => new DropsPublishes(healthy),
+		failsOn: "the running subscription handles the event",
+	},
+	"carries an event emitted while its subscription is stopped to the next start":
 		{
 			decorator: () => {
 				const running = new Map<string, number>();

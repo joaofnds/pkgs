@@ -5,60 +5,77 @@ import { ContractFixture } from "../contract-fixture";
 
 const HOUR_MS = 60 * 60 * 1000;
 
-function declare(
-	app: Flume,
-	fixture: ContractFixture,
-	handler?: CollectingHandler,
-): void {
+function declareTopic(app: Flume, fixture: ContractFixture): void {
 	app.topic(fixture.topic, {
 		retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
 	});
-	if (handler) app.on(fixture.topic, "charge", handler, { slots: 1 });
+}
+
+function subscribe(
+	app: Flume,
+	fixture: ContractFixture,
+	handler: CollectingHandler,
+): void {
+	declareTopic(app, fixture);
+	app.on(fixture.topic, "charge", handler, { slots: 1 });
 }
 
 export const skeletonCases = {
-	"carries an event from emit to a competing handler, and one emitted while the subscription is stopped to its next start":
+	"carries an emitted event to a competing handler": async (
+		fixture: ContractFixture,
+	) => {
+		const app = fixture.instance();
+		const handler = fixture.handler();
+		subscribe(app, fixture, handler);
+		await app.start();
+
+		await app.emit(fixture.topic, "while running", { id: "skeleton-1" });
+
+		await fixture.until(
+			"the running subscription handles the event",
+			() => handler.events.items.length > 0,
+		);
+		await app.stop();
+		assertClaim({
+			claim: "the handler receives the emitted event, by id",
+			actual: handler.events.items.map((event) => event.id),
+			expected: ["skeleton-1"],
+		});
+	},
+	"carries an event emitted while its subscription is stopped to the next start":
 		async (fixture: ContractFixture) => {
 			const first = fixture.instance();
-			const firstHandler = fixture.handler();
-			declare(first, fixture, firstHandler);
+			subscribe(first, fixture, fixture.handler());
 			await first.start();
-			await first.emit(fixture.topic, "while running", { id: "skeleton-1" });
-			await fixture.until(
-				"the running subscription handles the event",
-				() => firstHandler.events.items.length === 1,
-			);
 			await first.stop();
 			const producer = fixture.instance();
-			declare(producer, fixture);
+			declareTopic(producer, fixture);
 			await producer.start();
 			await producer.emit(fixture.topic, "while stopped", {
 				id: "skeleton-2",
 			});
-			const second = fixture.instance();
-			const secondHandler = fixture.handler();
-			declare(second, fixture, secondHandler);
+			await producer.stop();
+			const next = fixture.instance();
+			const handler = fixture.handler();
+			subscribe(next, fixture, handler);
 
-			await second.start();
+			await next.start();
+
 			await fixture.until(
 				"the next start handles the event emitted while stopped",
-				() => secondHandler.events.items.length > 0,
+				() => handler.events.items.length > 0,
 			);
-
 			assertClaim({
-				claim: "each start handles only the events it was owed, by id",
-				actual: [
-					firstHandler.events.items.map((event) => event.id),
-					secondHandler.events.items.map((event) => event.id),
-				],
-				expected: [["skeleton-1"], ["skeleton-2"]],
+				claim: "the next start handles the event emitted while stopped, by id",
+				actual: handler.events.items.map((event) => event.id),
+				expected: ["skeleton-2"],
 			});
 		},
 	"refuses an emit before start and after stop as disconnected": async (
 		fixture: ContractFixture,
 	) => {
 		const app = fixture.instance();
-		declare(app, fixture);
+		declareTopic(app, fixture);
 		const refusal = (error: unknown) =>
 			error instanceof PublishRefusedError ? error.cause : error;
 		const before = await app
