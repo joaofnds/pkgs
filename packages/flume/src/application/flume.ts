@@ -15,20 +15,18 @@ import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
-import { Bytes, Codec } from "../ports/codec";
-import { Broker, BrokerFactory } from "../ports/consumer";
+import { Bytes } from "../ports/codec";
+import { Broker } from "../ports/consumer";
 import { createFlumeInstance } from "../ports/flume-instance";
-import { Probe } from "../ports/probe";
-import { Random } from "../ports/random";
 import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
+import { FlumeOptions, validateFlumeOptions } from "./flume-options";
 import { StartRollbackFailedError } from "./start-rollback-failed-error";
 import { StopFailedError } from "./stop-failed-error";
 import { Worker } from "./worker";
-import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
 export interface SubscribeOptions {
@@ -63,18 +61,10 @@ export class Flume {
 	private readonly subscriptions: Subscription[] = [];
 	private starting?: Promise<void>;
 
-	constructor(props: {
-		namespace: string;
-		broker: BrokerFactory;
-		codec?: Codec;
-		clock?: Clock;
-		random?: Random;
-		probe?: Probe;
-		publishDeadlineMs?: number;
-		stopDeadlineMs?: number;
-		onConsumerEnded?: ConsumerEndPolicy;
-	}) {
+	constructor(props: FlumeOptions) {
+		validateFlumeOptions(props);
 		validateName(props.namespace, "namespace");
+
 		const codec = props.codec ?? new JsonCodec();
 		const clock = props.clock ?? new SystemClock();
 		const random = props.random ?? new SystemRandom();
@@ -86,11 +76,6 @@ export class Flume {
 			throw new InvalidFlumeConfigurationError({
 				field: "stopDeadlineMs",
 				requirement: `an integer from 1 through ${MAX_TIMER_DELAY_MS} ms`,
-			});
-		if (typeof props.broker !== "function")
-			throw new InvalidFlumeConfigurationError({
-				field: "broker",
-				requirement: "a function that builds the broker for an instance",
 			});
 
 		const instance = createFlumeInstance({ clock, random });

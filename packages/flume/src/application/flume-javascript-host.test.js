@@ -56,5 +56,40 @@ describe(Flume, () => {
 				anError(InvalidFlumeConfigurationError, { field: "broker" }),
 			);
 		});
+
+		it.each([
+			["a misspelled option", { stopDeadline: 5_000 }, "stopDeadline"],
+			["a codec without decode", { codec: {} }, "codec.decode"],
+			[
+				"a codec whose encodeInto is not a function",
+				{ codec: { decode: () => null, encodeInto: true } },
+				"codec.encodeInto",
+			],
+			["a clock without now", { clock: {} }, "clock.now"],
+			["a random source without fraction", { random: {} }, "random.fraction"],
+			["a null probe", { probe: null }, "probe"],
+			["a probe without published", { probe: {} }, "probe.published"],
+			[
+				"a probe whose optional member is not a function",
+				{ probe: Object.assign(new FakeProbe(), { consumerEnded: "log" }) },
+				"probe.consumerEnded",
+			],
+			[
+				"a consumer end policy that is not a function",
+				{ onConsumerEnded: "stop" },
+				"onConsumerEnded",
+			],
+		])("refuses %s, naming it", (_, options, field) => {
+			const construct = () =>
+				new Flume({
+					namespace: "billing",
+					broker: new FakeServer().connect,
+					...options,
+				});
+
+			expect(construct).toThrow(
+				anError(InvalidFlumeConfigurationError, { field }),
+			);
+		});
 	});
 });
