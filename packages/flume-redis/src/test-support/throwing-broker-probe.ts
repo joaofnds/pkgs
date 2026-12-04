@@ -28,4 +28,16 @@ export class ThrowingBrokerProbe implements BrokerProbe {
 	consumerStopped(): void {
 		throw new Error("broker probe boom");
 	}
+	parkingIncident(): void {
+		throw new Error("broker probe boom");
+	}
+	policyFailed(): void {
+		throw new Error("broker probe boom");
+	}
+	deliveryIssue(): void {
+		throw new Error("broker probe boom");
+	}
+	deliveryGap(): void {
+		throw new Error("broker probe boom");
+	}
 }

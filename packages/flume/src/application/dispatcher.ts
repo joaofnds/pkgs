@@ -12,6 +12,7 @@ import {
 	PublishWindowOptions,
 } from "../ports/publish-window";
 import { Publisher } from "../ports/publisher";
+import { Random } from "../ports/random";
 import { Envelope } from "./envelope";
 import { MAX_ENCODING_OVERHEAD } from "./envelope-format";
 import { GuardedProbe } from "./guarded-probe";
@@ -29,7 +30,6 @@ export class Dispatcher {
 	private readonly probe: GuardedProbe;
 	private readonly producer: string;
 	private readonly encodePayload?: Codec["encodeInto"];
-	private readonly createEventId: () => string;
 	private readonly window: PublishWindow;
 	private readonly sharedWindow?: PublishWindow;
 	private readonly localLimit?: PublishWindow;
@@ -38,22 +38,22 @@ export class Dispatcher {
 		private readonly publisher: Publisher,
 		codec: Codec,
 		private readonly clock: Clock,
+		private readonly random: Random,
 		probe: Probe,
 		options: {
 			producer: string;
 			admission?: PublishAdmission;
-			createEventId?: () => string;
 		},
 	) {
 		EventId.validatePart(options.producer, "producer");
 		this.producer = options.producer;
 		this.encodePayload = codec.encodeInto?.bind(codec);
-		this.createEventId = options.createEventId ?? (() => crypto.randomUUID());
 		this.sharedWindow = publisher.publishWindow;
 		this.window =
-			this.sharedWindow ?? PublishWindow.forDispatcher(options.admission);
+			this.sharedWindow ??
+			PublishWindow.forDispatcher(clock, options.admission);
 		if (this.sharedWindow && options.admission !== undefined)
-			this.localLimit = PublishWindow.forDispatcher(options.admission);
+			this.localLimit = PublishWindow.forDispatcher(clock, options.admission);
 
 		this.probe = new GuardedProbe(probe);
 	}
@@ -101,7 +101,7 @@ export class Dispatcher {
 			staged = this.window.stage(reserved);
 			const id = new EventId({
 				producer: this.producer,
-				value: options.id ?? this.createEventId(),
+				value: options.id ?? this.random.id(),
 			});
 			const bytes = Envelope.encode(
 				{

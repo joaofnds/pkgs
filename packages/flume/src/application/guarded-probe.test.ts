@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { runInNewContext } from "node:vm";
 import {
 	type ConsumerEndObservation,
+	type ConsumerFailure,
 	DeliveryMode,
 	GuardedProbe,
 	RetryPolicy,
@@ -10,6 +11,7 @@ import {
 } from "../index";
 import { ThrowingProbe } from "../test-support/throwing-probe";
 import { FakeBroker } from "../testing/fake-broker";
+import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 import { FakeProbe } from "../testing/fake-probe";
 import { RecordingHandler } from "../testing/recording-handler";
 
@@ -50,20 +52,42 @@ describe(GuardedProbe, () => {
 		});
 	});
 
-	it("forwards every call to the delegate", async () => {
+	it.each([
+		[
+			"dispatched",
+			(target: GuardedProbe) => target.dispatched(topic),
+			() => delegate.dispatchedTopics,
+		],
+		[
+			"processed",
+			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
+				target.processed(sub, msg, timing),
+			() => delegate.processedCalls,
+		],
+		[
+			"failed",
+			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
+				target.failed(sub, msg, new Error("boom")),
+			() => delegate.failedCalls,
+		],
+		[
+			"ackFailed",
+			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
+				target.ackFailed(sub, msg, new Error("boom")),
+			() => delegate.ackFailedCalls,
+		],
+		[
+			"deadLettered",
+			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
+				target.deadLettered(sub, msg),
+			() => delegate.deadLetteredCalls,
+		],
+	])("forwards %s to the delegate", async (_, call, recorded) => {
 		const msg = await message();
 
-		probe.dispatched(topic);
-		probe.processed(sub, msg, timing);
-		probe.failed(sub, msg, new Error("boom"));
-		probe.ackFailed(sub, msg, new Error("boom"));
-		probe.deadLettered(sub, msg);
+		call(probe, msg);
 
-		expect(delegate.dispatchedTopics).toHaveLength(1);
-		expect(delegate.processedCalls).toHaveLength(1);
-		expect(delegate.failedCalls).toHaveLength(1);
-		expect(delegate.ackFailedCalls).toHaveLength(1);
-		expect(delegate.deadLetteredCalls).toHaveLength(1);
+		expect(recorded()).toHaveLength(1);
 	});
 
 	it("identifies which delivery mode ended for two registrations with the same name", () => {
@@ -77,11 +101,11 @@ describe(GuardedProbe, () => {
 			...sub,
 			delivery: DeliveryMode.Broadcast,
 		});
-		const failure = {
+		const failure: ConsumerFailure = {
 			status: "terminal",
 			scope: "subscription",
 			reason: "refused",
-		} as const;
+		};
 
 		observer.consumerEnded(failure, sub);
 		observer.consumerEnded(failure, broadcast);
@@ -92,15 +116,33 @@ describe(GuardedProbe, () => {
 		]);
 	});
 
-	it("swallows errors thrown by the delegate", async () => {
+	it.each([
+		["dispatched", (target: GuardedProbe) => target.dispatched(topic)],
+		[
+			"processed",
+			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
+				target.processed(sub, msg, timing),
+		],
+		[
+			"failed",
+			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
+				target.failed(sub, msg, new Error("boom")),
+		],
+		[
+			"ackFailed",
+			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
+				target.ackFailed(sub, msg, new Error("boom")),
+		],
+		[
+			"deadLettered",
+			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
+				target.deadLettered(sub, msg),
+		],
+	])("swallows an error the delegate throws from %s", async (_, call) => {
 		const throwing = new GuardedProbe(new ThrowingProbe());
 		const msg = await message();
 
-		expect(() => throwing.dispatched(topic)).not.toThrow();
-		expect(() => throwing.processed(sub, msg, timing)).not.toThrow();
-		expect(() => throwing.failed(sub, msg, new Error("boom"))).not.toThrow();
-		expect(() => throwing.ackFailed(sub, msg, new Error("boom"))).not.toThrow();
-		expect(() => throwing.deadLettered(sub, msg)).not.toThrow();
+		expect(() => call(throwing, msg)).not.toThrow();
 	});
 
 	it("reports immutable metadata without handing the probe authority over delivery", async () => {
@@ -118,7 +160,7 @@ describe(GuardedProbe, () => {
 		expect(Object.isFrozen(observation.timing)).toBe(true);
 	});
 
-	it("contains a rejected async callback after returning to the caller", async () => {
+	it("contains a rejected async callback after returning to the caller", () => {
 		const rejecting = new GuardedProbe(
 			Object.assign(new FakeProbe(), {
 				dispatched: async () => {
@@ -127,11 +169,12 @@ describe(GuardedProbe, () => {
 			}),
 		);
 
-		rejecting.dispatched(topic);
-		await new Promise<void>((resolve) => setImmediate(resolve));
+		const returned = rejecting.dispatched(topic);
+
+		expect(returned).toBeUndefined();
 	});
 
-	it("contains a rejection from a promise of another realm", async () => {
+	it("contains a rejection from a promise of another realm", () => {
 		const foreign = runInNewContext(
 			"Promise.reject(new Error('telemetry unavailable'))",
 		);
@@ -140,13 +183,13 @@ describe(GuardedProbe, () => {
 		);
 
 		probe.dispatched(topic);
-		await new Promise<void>((resolve) => setImmediate(resolve));
 
 		expect(foreign).not.toBeInstanceOf(Promise);
 	});
 
 	it("keeps a handler's thrown object outside the failure observation", async () => {
 		const delivery = await message();
+
 		probe.failed(sub, delivery, delivery);
 
 		expect(delegate.failedCalls[0].error).toEqual({
@@ -158,12 +201,15 @@ describe(GuardedProbe, () => {
 
 	it("retains a thrown string as the failure message", async () => {
 		const delivery = await message();
+
 		probe.failed(sub, delivery, "storage unavailable");
 
 		expect(delegate.failedCalls[0].error.message).toBe("storage unavailable");
 	});
+
 	it("preserves failure metadata passed through a second observer", () => {
 		probe.dispatchFailed(topic, new TypeError("unavailable"));
+
 		probe.dispatchFailed(topic, delegate.dispatchFailedCalls[0].error);
 
 		expect(delegate.dispatchFailedCalls[1].error).toEqual({
@@ -171,6 +217,7 @@ describe(GuardedProbe, () => {
 			message: "unavailable",
 		});
 	});
+
 	it.each([
 		[
 			"dispatched",

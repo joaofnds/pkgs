@@ -3,10 +3,8 @@ import { Clock } from "../ports/clock";
 import { Codec } from "../ports/codec";
 import { Consumer } from "../ports/consumer";
 import { Probe } from "../ports/probe";
-import {
-	RetryDelayPolicy,
-	RetryDelayTime,
-} from "../ports/recovery/retry-delay-policy";
+import { Random } from "../ports/random";
+import { RetryDelayPolicy } from "../ports/recovery/retry-delay-policy";
 import { GuardedProbe } from "./guarded-probe";
 import { WorkerAttempt } from "./worker-attempt";
 import { ConsumerEndPolicy, WorkerRun } from "./worker-run";
@@ -21,9 +19,9 @@ export class Worker {
 		consumer: Consumer,
 		private readonly codec: Codec,
 		private readonly clock: Clock,
+		private readonly random: Random,
 		probe: Probe,
 		onConsumerEnded?: ConsumerEndPolicy,
-		private readonly retryTime?: RetryDelayTime,
 	) {
 		this.probe = new GuardedProbe(probe);
 		this.run = new WorkerRun(
@@ -66,11 +64,9 @@ export class Worker {
 	private retryDelay(sub: Subscription): RetryDelayPolicy {
 		let policy = this.delays.get(sub);
 		if (!policy) {
-			policy = new RetryDelayPolicy(
-				sub.retryDelay,
-				{ backoff: sub.backoff },
-				this.retryTime,
-			);
+			policy = new RetryDelayPolicy(this.clock, this.random, sub.retryDelay, {
+				backoff: sub.backoff,
+			});
 			this.delays.set(sub, policy);
 		}
 		return policy;

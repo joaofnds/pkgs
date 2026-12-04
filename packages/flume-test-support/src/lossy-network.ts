@@ -2,6 +2,7 @@ import {
 	activateConsumer,
 	Broker,
 	Bytes,
+	Clock,
 	ConsumerLifetime,
 	DeliveredMessage,
 	DeliveryMode,
@@ -35,6 +36,8 @@ export class LossyNetwork {
 	private readonly logs = new Map<string, StoredMessage[]>();
 	private readonly groups = new Map<string, Group>();
 	private seq = 0;
+
+	constructor(private readonly clock: Clock) {}
 
 	broker(instanceId: string): Broker {
 		const prepare = async (
@@ -147,7 +150,7 @@ export class LossyNetwork {
 				if (next) this.send(next, group, message, deliveryCount + 1);
 			},
 		};
-		setImmediate(() => {
+		this.clock.after(0, () => {
 			if (registration.stopped) return;
 			registration.deliver(delivered).catch(() => {});
 		});

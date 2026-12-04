@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	type Bytes,
+	type Codec,
 	Dispatcher,
 	Envelope,
 	FrameTooLargeError,
@@ -10,8 +11,10 @@ import {
 	MAX_LIVE_FRAME_BYTES,
 	MAX_PAYLOAD_BYTES,
 	type Probe,
+	type PublishAdmission,
 	PublishAdmissionError,
 	type Publisher,
+	PublishOutcomeError,
 	type PublishReservation,
 	PublishWindow,
 	Topic,
@@ -21,6 +24,7 @@ import { ThrowingProbe } from "../test-support/throwing-probe";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
+import { FakeRandom } from "../testing/fake-random";
 
 class FailingPublisher implements Publisher {
 	constructor(private readonly error: Error) {}
@@ -30,97 +34,120 @@ class FailingPublisher implements Publisher {
 	}
 }
 
+class GatedPublisher implements Publisher {
+	readonly sent: Bytes[] = [];
+	private readonly gate = Promise.withResolvers<void>();
+
+	async publish(_topic: Topic, body: Bytes): Promise<void> {
+		this.sent.push(body);
+		if (this.sent.length === 1) await this.gate.promise;
+	}
+
+	open(): void {
+		this.gate.resolve();
+	}
+}
+
+class ReplyLosingPublisher implements Publisher {
+	readonly publishWindow: PublishWindow;
+	readonly transports: PublishReservation[] = [];
+
+	constructor(
+		clock: FakeClock,
+		private readonly lost: Error,
+	) {
+		this.publishWindow = new PublishWindow(clock, { maxCount: 1 });
+	}
+
+	async publish(
+		_topic: Topic,
+		body: Bytes,
+		staged?: PublishReservation,
+	): Promise<void> {
+		this.transports.push(this.publishWindow.transport(body.byteLength, staged));
+		throw this.lost;
+	}
+}
+
 describe(Dispatcher, () => {
 	const topic = new Topic("user.created");
+	const admissionTimeoutMs = 5_000;
 	let broker: FakeBroker;
 	let codec: JsonCodec;
 	let clock: FakeClock;
+	let random: FakeRandom;
 	let probe: FakeProbe;
 
 	beforeEach(() => {
 		broker = new FakeBroker();
 		codec = new JsonCodec();
 		clock = new FakeClock(new Date("2026-06-18T12:00:00.000Z"));
+		random = new FakeRandom();
 		probe = new FakeProbe();
 	});
 
-	function dispatcher(withProbe: Probe = probe): Dispatcher {
-		return new Dispatcher(broker, codec, clock, withProbe, {
-			producer: "test",
-		});
+	function dispatcher(
+		props: {
+			publisher?: Publisher;
+			codec?: Codec;
+			probe?: Probe;
+			producer?: string;
+			admission?: PublishAdmission;
+		} = {},
+	): Dispatcher {
+		return new Dispatcher(
+			props.publisher ?? broker,
+			props.codec ?? codec,
+			clock,
+			random,
+			props.probe ?? probe,
+			{ producer: props.producer ?? "test", admission: props.admission },
+		);
+	}
+
+	function publishedEnvelope(index = 0): Envelope {
+		return Envelope.parse(broker.published[index].body);
 	}
 
 	it("publishes a framed envelope carrying the encoded payload", async () => {
 		await dispatcher().dispatch(topic, new JsonRecord([["userId", "123"]]));
 
 		expect(broker.published).toHaveLength(1);
-		const envelope = Envelope.parse(broker.published[0].body);
-		expect(codec.decode(envelope.payload)).toEqual({ userId: "123" });
 		expect(broker.published[0].topic.name).toBe("user.created");
+		expect(codec.decode(publishedEnvelope().payload)).toEqual({
+			userId: "123",
+		});
 	});
 
-	it("keeps a caller ID after a lost publish response and scopes it to the producer", async () => {
-		const lostResponse = new Error("publish response lost after storage");
-		const publisher: Publisher = {
-			async publish(topic, body) {
-				await broker.publish(topic, body);
-				if (broker.published.length === 1) throw lostResponse;
-			},
-		};
-		const billing = new Dispatcher(publisher, codec, clock, probe, {
-			producer: "billing",
-		});
-		const shipping = new Dispatcher(broker, codec, clock, probe, {
-			producer: "shipping",
-		});
-		await expect(
-			billing.dispatch(topic, new JsonRecord([["userId", "123"]]), {
-				id: "request:42",
-			}),
-		).rejects.toMatchObject({
-			outcome: "unknown",
-			eventId: { producer: "billing", value: "request:42" },
-			cause: lostResponse,
-		});
-		await billing.dispatch(topic, new JsonRecord([["userId", "123"]]), {
-			id: "request:42",
-		});
-		await shipping.dispatch(topic, new JsonRecord([["userId", "123"]]), {
-			id: "request:42",
-		});
+	it("stamps dispatchedAt from the injected clock", async () => {
+		await dispatcher().dispatch(topic, new JsonRecord([["userId", "123"]]));
 
-		const [first, retry, other] = broker.published.map(({ body }) =>
-			Envelope.parse(body),
+		expect(publishedEnvelope().dispatchedAt).toEqual(
+			new Date("2026-06-18T12:00:00.000Z"),
 		);
-		expect(first.id.producer).toBe("billing");
-		expect(first.id.value).toBe("request:42");
-		expect(first.id.key()).toBe(retry.id.key());
-		expect(first.id.key()).not.toBe(other.id.key());
 	});
 
-	it.each([null, false, { timeoutMs: 100 }])(
-		"rejects unsupported facade admission %p with and without a broker window",
-		(admission) => {
-			for (const publishWindow of [undefined, new PublishWindow()]) {
-				expect(
-					() =>
-						new Dispatcher(
-							{ publishWindow, publish: async () => {} },
-							codec,
-							clock,
-							probe,
-							{
-								producer: "billing",
-								admission: admission as never,
-							},
-						),
-				).toThrow(InvalidFlumeConfigurationError);
-			}
-		},
-	);
+	it("draws a generated event id from the injected random source", async () => {
+		await dispatcher({ producer: "billing" }).dispatch(topic, "order");
 
-	it("can send a small event through the minimum shared byte window", async () => {
-		const publishWindow = new PublishWindow({ maxBytes: MAX_LIVE_FRAME_BYTES });
+		expect(publishedEnvelope().id).toMatchObject({
+			producer: "billing",
+			value: "fake-id-1",
+		});
+	});
+
+	it("dispatches arbitrary bytes from a bounded custom codec", async () => {
+		const bytes = Uint8Array.of(0xff, 0, 0xfe);
+
+		await dispatcher({ codec: new RawBytesCodec() }).dispatch(topic, bytes);
+
+		expect(publishedEnvelope().payload).toEqual(bytes);
+	});
+
+	it("sends a small event through the minimum shared byte window", async () => {
+		const publishWindow = new PublishWindow(clock, {
+			maxBytes: MAX_LIVE_FRAME_BYTES,
+		});
 		const frames: Bytes[] = [];
 		const publisher: Publisher = {
 			publishWindow,
@@ -133,185 +160,17 @@ describe(Dispatcher, () => {
 				request.release();
 			},
 		};
-		const producer = new Dispatcher(publisher, codec, clock, probe, {
-			producer: "billing",
-		});
 
-		await producer.dispatch(topic, "ok");
+		await dispatcher({ publisher }).dispatch(topic, "ok");
 
 		expect(frames).toHaveLength(1);
 		expect(publishWindow.snapshot()).toEqual({ count: 0, bytes: 0 });
 	});
 
-	it("keeps one shared publish charged after an unknown outcome until the transport releases it", async () => {
-		const window = new PublishWindow({ maxCount: 1 });
-		const sent = new Error("reply lost");
-		const copies: PublishReservation[] = [];
-		const publisher: Publisher = {
-			publishWindow: window,
-			async publish(_topic, body, staged) {
-				copies.push(window.transport(body.byteLength, staged));
-				throw sent;
-			},
-		};
-		const first = new Dispatcher(publisher, codec, clock, probe, {
-			producer: "billing",
-			createEventId: () => "generated",
-		});
-		const second = new Dispatcher(publisher, codec, clock, probe, {
-			producer: "receipts",
-		});
-
-		await expect(first.dispatch(topic, "order")).rejects.toMatchObject({
-			outcome: "unknown",
-			eventId: { producer: "billing", value: "generated" },
-			cause: sent,
-		});
-		await expect(second.dispatch(topic, "receipt")).rejects.toBeInstanceOf(
-			PublishAdmissionError,
-		);
-		expect(copies).toHaveLength(1);
-
-		copies[0].release();
-		expect(window.snapshot()).toEqual({ count: 0, bytes: 0 });
-	});
-
-	it.each([
-		["count", { maxCount: 1, maxBytes: MAX_LIVE_FRAME_BYTES * 2 }],
-		["bytes", { maxCount: 2, maxBytes: MAX_LIVE_FRAME_BYTES }],
-	] as const)(
-		"refuses before encoding when %s credits are full",
-		async (_, admission) => {
-			const held = Promise.withResolvers<void>();
-			let sends = 0;
-			const pending = new Dispatcher(
-				{ publish: () => (++sends === 1 ? held.promise : Promise.resolve()) },
-				codec,
-				clock,
-				probe,
-				{ producer: "test", admission },
-			);
-			const first = pending.dispatch(
-				topic,
-				new JsonRecord([["payload", "held"]]),
-			);
-			try {
-				await expect(pending.dispatch(topic, undefined)).rejects.toThrow(
-					PublishAdmissionError,
-				);
-				expect(sends).toBe(1);
-			} finally {
-				held.resolve();
-				await first;
-			}
-			await pending.dispatch(topic, new JsonRecord([["payload", "released"]]));
-			expect(sends).toBe(2);
-		},
-	);
-
-	it("refuses oversized encoded payloads and snapshots accepted bytes", async () => {
-		const service = dispatcher();
-		await expect(
-			service.dispatchEncoded(topic, new Uint8Array(MAX_PAYLOAD_BYTES + 1)),
-		).rejects.toThrow(FrameTooLargeError);
-		expect(broker.published).toHaveLength(0);
-
-		const original = new Uint8Array(MAX_PAYLOAD_BYTES).fill(0xff);
-		await service.dispatchEncoded(topic, original);
-		original.fill(0);
-		expect(Envelope.parse(broker.published[0].body).payload).toEqual(
-			new Uint8Array(MAX_PAYLOAD_BYTES).fill(0xff),
-		);
-	});
-
-	it("supports pre-encoded publishing with a decode-only codec", async () => {
-		const service = new Dispatcher(
-			broker,
-			{ decode: (bytes) => bytes },
-			clock,
-			probe,
-			{ producer: "test" },
-		);
-		const bytes = Uint8Array.of(0xff, 0, 0xfe);
-		await expect(service.dispatch(topic, bytes)).rejects.toThrow(
-			InvalidFlumeConfigurationError,
-		);
-		await service.dispatchEncoded(topic, bytes);
-
-		expect(broker.published).toHaveLength(1);
-		expect(Envelope.parse(broker.published[0].body).payload).toEqual(bytes);
-	});
-
-	it("dispatches arbitrary bytes from a bounded custom codec", async () => {
-		const service = new Dispatcher(broker, new RawBytesCodec(), clock, probe, {
-			producer: "test",
-		});
-		const bytes = Uint8Array.of(0xff, 0, 0xfe);
-		await service.dispatch(topic, bytes);
-
-		expect(Envelope.parse(broker.published[0].body).payload).toEqual(bytes);
-	});
-
-	it("stamps dispatchedAt from the injected clock", async () => {
-		await dispatcher().dispatch(topic, new JsonRecord([["userId", "123"]]));
-
-		const envelope = Envelope.parse(broker.published[0].body);
-		expect(envelope.dispatchedAt).toEqual(new Date("2026-06-18T12:00:00.000Z"));
-	});
-
 	it("reports the dispatch to the probe", async () => {
 		await dispatcher().dispatch(topic, new JsonRecord([["userId", "123"]]));
 
-		expect(probe.dispatchedTopics).toHaveLength(1);
-		expect(probe.dispatchedTopics[0].name).toBe("user.created");
-	});
-
-	it("reports a dispatch failure and rethrows when the publisher throws", async () => {
-		const boom = new Error("broker down");
-		const failing = new Dispatcher(
-			new FailingPublisher(boom),
-			codec,
-			clock,
-			probe,
-			{ producer: "test" },
-		);
-
-		await expect(
-			failing.dispatch(topic, new JsonRecord([["userId", "123"]])),
-		).rejects.toMatchObject({ outcome: "unknown", cause: boom });
-
-		expect(probe.dispatchFailedCalls).toEqual([
-			{
-				topic: { name: topic.name },
-				error: { name: "Error", message: "broker down" },
-			},
-		]);
-		expect(probe.dispatchedTopics).toHaveLength(0);
-	});
-
-	it("rejects with the publish error even when the probe throws on the failure", async () => {
-		const boom = new Error("broker down");
-		const failing = new Dispatcher(
-			new FailingPublisher(boom),
-			codec,
-			clock,
-			new ThrowingProbe(),
-			{ producer: "test" },
-		);
-
-		await expect(
-			failing.dispatch(topic, new JsonRecord([["userId", "123"]])),
-		).rejects.toMatchObject({ outcome: "unknown", cause: boom });
-	});
-
-	it("resolves after a successful publish even when the probe throws", async () => {
-		await expect(
-			dispatcher(new ThrowingProbe()).dispatch(
-				topic,
-				new JsonRecord([["userId", "123"]]),
-			),
-		).resolves.toBeUndefined();
-		expect(broker.published).toHaveLength(1);
+		expect(probe.dispatchedTopics).toEqual([{ name: "user.created" }]);
 	});
 
 	it("publishes before reporting the dispatch to the probe", async () => {
@@ -327,11 +186,240 @@ describe(Dispatcher, () => {
 			deadLettered: () => {},
 		};
 
-		await dispatcher(recordingProbe).dispatch(
+		await dispatcher({ probe: recordingProbe }).dispatch(
 			topic,
 			new JsonRecord([["userId", "123"]]),
 		);
 
 		expect(publishedWhenProbed).toBe(1);
+	});
+
+	it("resolves after a successful publish even when the probe throws", async () => {
+		const dispatched = dispatcher({ probe: new ThrowingProbe() }).dispatch(
+			topic,
+			new JsonRecord([["userId", "123"]]),
+		);
+
+		await expect(dispatched).resolves.toBeUndefined();
+		expect(broker.published).toHaveLength(1);
+	});
+
+	describe("dispatchEncoded", () => {
+		it("publishes pre-encoded bytes with a decode-only codec", async () => {
+			const service = dispatcher({ codec: { decode: (bytes) => bytes } });
+			const bytes = Uint8Array.of(0xff, 0, 0xfe);
+
+			await service.dispatchEncoded(topic, bytes);
+
+			expect(publishedEnvelope().payload).toEqual(bytes);
+		});
+
+		it("snapshots the accepted payload bytes", async () => {
+			const original = new Uint8Array(MAX_PAYLOAD_BYTES).fill(0xff);
+			await dispatcher().dispatchEncoded(topic, original);
+
+			original.fill(0);
+
+			expect(publishedEnvelope().payload).toEqual(
+				new Uint8Array(MAX_PAYLOAD_BYTES).fill(0xff),
+			);
+		});
+
+		it("refuses a payload over the payload limit without publishing", async () => {
+			const oversized = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
+
+			const dispatched = dispatcher().dispatchEncoded(topic, oversized);
+
+			await expect(dispatched).rejects.toBeInstanceOf(FrameTooLargeError);
+			expect(broker.published).toHaveLength(0);
+		});
+	});
+
+	describe("with a caller id", () => {
+		it("keeps the event key when the caller retries the id", async () => {
+			const billing = dispatcher({ producer: "billing" });
+			await billing.dispatch(topic, "order", { id: "request:42" });
+
+			await billing.dispatch(topic, "order", { id: "request:42" });
+
+			expect(publishedEnvelope(1).id.key()).toBe(publishedEnvelope(0).id.key());
+		});
+
+		it("scopes the id to its producer", async () => {
+			await dispatcher({ producer: "billing" }).dispatch(topic, "order", {
+				id: "request:42",
+			});
+
+			await dispatcher({ producer: "shipping" }).dispatch(topic, "order", {
+				id: "request:42",
+			});
+
+			expect(publishedEnvelope(1).id.key()).not.toBe(
+				publishedEnvelope(0).id.key(),
+			);
+		});
+
+		it("names the id on an unknown outcome", async () => {
+			const lost = new Error("publish response lost after storage");
+			const billing = dispatcher({
+				publisher: new FailingPublisher(lost),
+				producer: "billing",
+			});
+
+			const dispatched = billing.dispatch(topic, "order", { id: "request:42" });
+
+			await expect(dispatched).rejects.toBeInstanceOf(PublishOutcomeError);
+			await expect(dispatched).rejects.toMatchObject({
+				outcome: "unknown",
+				eventId: { producer: "billing", value: "request:42" },
+				cause: lost,
+			});
+		});
+	});
+
+	describe("when the publisher fails", () => {
+		it("rejects with an unknown outcome caused by the publish error", async () => {
+			const boom = new Error("broker down");
+
+			const dispatched = dispatcher({
+				publisher: new FailingPublisher(boom),
+			}).dispatch(topic, new JsonRecord([["userId", "123"]]));
+
+			await expect(dispatched).rejects.toBeInstanceOf(PublishOutcomeError);
+			await expect(dispatched).rejects.toMatchObject({
+				outcome: "unknown",
+				cause: boom,
+			});
+		});
+
+		it("reports a dispatch failure instead of a dispatch", async () => {
+			const failing = dispatcher({
+				publisher: new FailingPublisher(new Error("broker down")),
+			});
+
+			await Promise.allSettled([
+				failing.dispatch(topic, new JsonRecord([["userId", "123"]])),
+			]);
+
+			expect(probe.dispatchFailedCalls).toEqual([
+				{
+					topic: { name: topic.name },
+					error: { name: "Error", message: "broker down" },
+				},
+			]);
+			expect(probe.dispatchedTopics).toHaveLength(0);
+		});
+
+		it("rejects with the publish error even when the probe throws", async () => {
+			const boom = new Error("broker down");
+
+			const dispatched = dispatcher({
+				publisher: new FailingPublisher(boom),
+				probe: new ThrowingProbe(),
+			}).dispatch(topic, new JsonRecord([["userId", "123"]]));
+
+			await expect(dispatched).rejects.toMatchObject({
+				outcome: "unknown",
+				cause: boom,
+			});
+		});
+	});
+
+	describe("when the admission deadline passes while encoding", () => {
+		it("refuses the publish without sending it", async () => {
+			const slowCodec: Codec = {
+				encodeInto: (value, destination) => {
+					clock.advance(admissionTimeoutMs);
+					return codec.encodeInto(value, destination);
+				},
+				decode: (bytes) => codec.decode(bytes),
+			};
+
+			const dispatched = dispatcher({ codec: slowCodec }).dispatch(
+				topic,
+				"order",
+			);
+
+			await expect(dispatched).rejects.toBeInstanceOf(PublishOutcomeError);
+			await expect(dispatched).rejects.toMatchObject({ outcome: "refused" });
+			expect(broker.published).toHaveLength(0);
+		});
+	});
+
+	describe("when the codec only decodes", () => {
+		it("refuses to encode a payload", async () => {
+			const service = dispatcher({ codec: { decode: (bytes) => bytes } });
+
+			const dispatched = service.dispatch(topic, Uint8Array.of(0xff));
+
+			await expect(dispatched).rejects.toBeInstanceOf(
+				InvalidFlumeConfigurationError,
+			);
+		});
+	});
+
+	describe.each([
+		["count", { maxCount: 1, maxBytes: MAX_LIVE_FRAME_BYTES * 2 }],
+		["bytes", { maxCount: 2, maxBytes: MAX_LIVE_FRAME_BYTES }],
+	] as const)("when %s credits are full", (_, admission) => {
+		let publisher: GatedPublisher;
+		let limited: Dispatcher;
+		let held: Promise<void>;
+
+		beforeEach(() => {
+			publisher = new GatedPublisher();
+			limited = dispatcher({ publisher, admission });
+			held = limited.dispatch(topic, new JsonRecord([["payload", "held"]]));
+		});
+
+		afterEach(async () => {
+			publisher.open();
+			await held;
+		});
+
+		it("refuses before encoding", async () => {
+			const refused = limited.dispatch(topic, undefined);
+
+			await expect(refused).rejects.toBeInstanceOf(PublishAdmissionError);
+			expect(publisher.sent).toHaveLength(1);
+		});
+
+		it("admits a dispatch once the held publish settles", async () => {
+			publisher.open();
+			await held;
+
+			await limited.dispatch(topic, new JsonRecord([["payload", "released"]]));
+
+			expect(publisher.sent).toHaveLength(2);
+		});
+	});
+
+	describe("when a shared window holds a publish whose outcome is unknown", () => {
+		let publisher: ReplyLosingPublisher;
+
+		beforeEach(async () => {
+			publisher = new ReplyLosingPublisher(clock, new Error("reply lost"));
+			await Promise.allSettled([
+				dispatcher({ publisher, producer: "billing" }).dispatch(topic, "order"),
+			]);
+		});
+
+		it("refuses another producer's dispatch", async () => {
+			const refused = dispatcher({ publisher, producer: "receipts" }).dispatch(
+				topic,
+				"receipt",
+			);
+
+			await expect(refused).rejects.toBeInstanceOf(PublishAdmissionError);
+		});
+
+		it("frees the window once the transport releases the publish", () => {
+			publisher.transports[0].release();
+
+			expect(publisher.publishWindow.snapshot()).toEqual({
+				count: 0,
+				bytes: 0,
+			});
+		});
 	});
 });

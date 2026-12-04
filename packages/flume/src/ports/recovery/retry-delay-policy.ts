@@ -6,11 +6,10 @@ import {
 } from "../../domain/delivery-settings";
 import { InvalidFlumeConfigurationError } from "../../domain/invalid-flume-configuration-error";
 import { optionBag } from "../../domain/option-bag";
+import { Clock } from "../clock";
 import { observeFailure } from "../observe-failure";
 import { observeSafely } from "../observe-safely";
-import { RecoveryTime, systemRecoveryTime } from "./recovery-time";
-
-export type RetryDelayTime = Pick<RecoveryTime, "now" | "random">;
+import { Random } from "../random";
 
 export type BackoffFallback = "invalid-delay" | "async-result" | "hook-threw";
 
@@ -26,11 +25,12 @@ export class RetryDelayPolicy {
 	private nextDiagnostic = -Infinity;
 
 	constructor(
+		private readonly clock: Clock,
+		private readonly random: Random,
 		settings: RetryDelayOptions = {},
 		hooks: BackoffHooks = {},
-		private readonly time: RetryDelayTime = systemRecoveryTime,
-		path = "subscription.retryDelay",
 	) {
+		const path = "subscription.retryDelay";
 		this.settings = resolveRetryDelay(settings, path);
 		const options = optionBag(hooks, path, ["backoff", "onBackoffFallback"]);
 		for (const name of ["backoff", "onBackoffFallback"] as const) {
@@ -63,7 +63,7 @@ export class RetryDelayPolicy {
 		);
 		const nominal = this.override(owner, attempt, cause, onFallback) ?? builtIn;
 		const lower = Math.ceil(nominal * this.settings.jitterLowerFraction);
-		return lower + Math.floor(this.time.random() * (nominal - lower + 1));
+		return lower + Math.floor(this.random.fraction() * (nominal - lower + 1));
 	}
 
 	private override(
@@ -108,7 +108,7 @@ export class RetryDelayPolicy {
 		reason: BackoffFallback,
 		onFallback: BackoffHooks["onBackoffFallback"],
 	): void {
-		const now = this.time.now();
+		const now = this.clock.monotonicNow();
 		if (now < this.nextDiagnostic) return;
 		this.nextDiagnostic = now + 60_000;
 		observeSafely(() => onFallback?.(reason));

@@ -10,7 +10,6 @@ import { Codec } from "../ports/codec";
 import { DeliveredMessage } from "../ports/consumer";
 import { DeliveryStage } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
-import { systemRecoveryTime } from "../ports/recovery/recovery-time";
 import { RetryDelayPolicy } from "../ports/recovery/retry-delay-policy";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { Envelope } from "./envelope";
@@ -96,7 +95,7 @@ export class WorkerAttempt {
 			dispatchedAt: new Date(envelope.dispatchedAt.getTime()),
 		});
 		const context = Object.freeze({ signal: this.signal });
-		const start = sample(() => this.now());
+		const start = sample(() => this.clock.monotonicNow());
 		this.assertCanInvoke();
 		this.stage = "handler";
 		this.invoked = true;
@@ -111,7 +110,9 @@ export class WorkerAttempt {
 		const measured = Promise.resolve(result).then(
 			() => {
 				const duration =
-					start === undefined ? undefined : sample(() => this.now() - start);
+					start === undefined
+						? undefined
+						: sample(() => this.clock.monotonicNow() - start);
 				const latency = sample(
 					() => this.clock.now().getTime() - envelope.dispatchedAt.getTime(),
 				);
@@ -191,13 +192,6 @@ export class WorkerAttempt {
 			this.probe.ackFailed(this.sub, this.msg, error, this.invoked);
 			throw error;
 		}
-	}
-	private now(): number {
-		return (
-			this.msg.execution?.now() ??
-			this.clock.monotonicNow?.() ??
-			systemRecoveryTime.now()
-		);
 	}
 	private assertCanInvoke(): void {
 		this.stage = "admission";

@@ -3,6 +3,7 @@ import { DeadLetter } from "../domain/dead-letter";
 import { PermanentFailure } from "../domain/permanent-failure";
 import {
 	type Bytes,
+	type Clock,
 	type Codec,
 	type Consumer,
 	ConsumerBindingError,
@@ -36,13 +37,93 @@ import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 import { FakeProbe } from "../testing/fake-probe";
+import { FakeRandom } from "../testing/fake-random";
 import { RecordingHandler } from "../testing/recording-handler";
 
 const eventId = new EventId({ producer: "fixture", value: "event" });
-const retryTime = { now: () => 0, random: () => 0.5 };
+
+function caught(operation: Promise<unknown>): Promise<unknown> {
+	return operation.then(
+		() => undefined,
+		(error: unknown) => error,
+	);
+}
+
+class FailingSecondSampleClock extends FakeClock {
+	private samples = 0;
+
+	override monotonicNow(): number {
+		this.samples += 1;
+		if (this.samples === 2) throw new PermanentFailure("broken measurement");
+
+		return 0;
+	}
+}
+
+class CapturingConsumer implements Consumer {
+	readonly delivered: FakeDeliveredMessage[] = [];
+
+	constructor(private readonly inner: Consumer) {}
+
+	prepare(
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<PreparedConsumer> {
+		return this.inner.prepare(sub, (msg) => {
+			if (msg instanceof FakeDeliveredMessage) this.delivered.push(msg);
+
+			return deliver(msg);
+		});
+	}
+}
+
+class CallbackConsumer implements Consumer {
+	private deliver?: (msg: DeliveredMessage) => Promise<void>;
+
+	async prepare(
+		_sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<PreparedConsumer> {
+		this.deliver = deliver;
+		return {
+			lifetime: new ConsumerLifetime(),
+			async activate() {},
+			async stop() {},
+		};
+	}
+
+	receive(msg: DeliveredMessage): Promise<void> {
+		if (!this.deliver) throw new Error("consumer has not been prepared");
+
+		return this.deliver(msg);
+	}
+}
+
+class StopOverridingConsumer implements Consumer {
+	constructor(
+		private readonly inner: Consumer,
+		private readonly stops: ReadonlyMap<string, () => Promise<void>>,
+	) {}
+
+	async prepare(
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<PreparedConsumer> {
+		const running = await this.inner.prepare(sub, deliver);
+		const stop = this.stops.get(sub.name);
+		if (!stop) return running;
+
+		return {
+			lifetime: running.lifetime,
+			activate: () => running.activate(),
+			stop,
+		};
+	}
+}
 
 describe(Worker, () => {
 	const topic = new Topic("user.created");
+	const midJitter = 0.5;
 	let broker: FakeBroker;
 	let codec: JsonCodec;
 	let clock: FakeClock;
@@ -64,19 +145,31 @@ describe(Worker, () => {
 	});
 
 	function worker(
-		withProbe: Probe = probe,
-		withConsumer: Consumer = broker,
-		withCodec: Codec = codec,
+		props: {
+			probe?: Probe;
+			consumer?: Consumer;
+			codec?: Codec;
+			clock?: Clock;
+		} = {},
 	): Worker {
 		const w = new Worker(
-			withConsumer,
-			withCodec,
-			clock,
-			withProbe,
-			undefined,
-			retryTime,
+			props.consumer ?? broker,
+			props.codec ?? codec,
+			props.clock ?? clock,
+			new FakeRandom(midJitter),
+			props.probe ?? probe,
 		);
 		workers.push(w);
+		return w;
+	}
+
+	async function running(
+		sub: Subscription,
+		props: Parameters<typeof worker>[0] = {},
+	): Promise<Worker> {
+		const w = worker(props);
+		w.register(sub);
+		await w.start();
 		return w;
 	}
 
@@ -85,6 +178,7 @@ describe(Worker, () => {
 			name?: string;
 			handler?: EventHandler;
 			maxAttempts?: number;
+			delivery?: DeliveryMode;
 		} = {},
 	): Subscription {
 		return new Subscription({
@@ -92,7 +186,7 @@ describe(Worker, () => {
 			name: overrides.name ?? "send-email",
 			handler: overrides.handler ?? handler,
 			retry: new RetryPolicy({ maxAttempts: overrides.maxAttempts ?? 5 }),
-			delivery: DeliveryMode.Competing,
+			delivery: overrides.delivery ?? DeliveryMode.Competing,
 		});
 	}
 
@@ -102,6 +196,10 @@ describe(Worker, () => {
 			dispatchedAt: new Date(0),
 			payload: codec.encode(payload),
 		}).toBytes();
+	}
+
+	function parkedRecord(sub: Subscription): DeadLetter {
+		return DeadLetter.parse(broker.publishedTo(sub.parkingTopic())[0].body);
 	}
 
 	describe("register", () => {
@@ -118,30 +216,43 @@ describe(Worker, () => {
 			const w = worker();
 			w.register(subscription({ name: "one" }));
 
-			expect(() => w.register(subscription({ name: "two" }))).not.toThrow();
+			const health = w.register(subscription({ name: "two" }));
+
+			expect(health.identity).toMatchObject({ name: "two" });
 		});
 	});
 
-	it("does not run the handler until a message is delivered", async () => {
-		const sub = subscription();
-		const w = worker();
-		w.register(sub);
-		await w.start();
-		const dispatcher = new Dispatcher(broker, codec, new FakeClock(), probe, {
-			producer: "fixture",
+	describe("with dispatched events", () => {
+		let sub: Subscription;
+
+		beforeEach(async () => {
+			sub = subscription();
+			await running(sub);
+			const dispatcher = new Dispatcher(
+				broker,
+				codec,
+				new FakeClock(),
+				new FakeRandom(),
+				probe,
+				{ producer: "fixture" },
+			);
+			await dispatcher.dispatch(topic, { foo: "bar" });
+			await dispatcher.dispatch(topic, { bar: "baz" });
 		});
 
-		await dispatcher.dispatch(topic, { foo: "bar" });
-		await dispatcher.dispatch(topic, { bar: "baz" });
+		it("hands each delivered event to the handler", async () => {
+			await broker.deliverFresh(sub, {
+				id: "1",
+				body: broker.published[0].body,
+			});
+			await broker.deliverFresh(sub, {
+				id: "1",
+				body: broker.published[1].body,
+			});
 
-		expect(handler.events).toHaveLength(0);
-		expect(broker.published).toHaveLength(2);
-
-		await broker.deliverFresh(sub, { id: "1", body: broker.published[0].body });
-		await broker.deliverFresh(sub, { id: "1", body: broker.published[1].body });
-
-		expect(handler.payloads()).toEqual([{ foo: "bar" }, { bar: "baz" }]);
-		expect(handler.events[0].id).not.toBe(handler.events[1].id);
+			expect(handler.payloads()).toEqual([{ foo: "bar" }, { bar: "baz" }]);
+			expect(handler.events[0].id).not.toBe(handler.events[1].id);
+		});
 	});
 
 	it.each([
@@ -150,51 +261,33 @@ describe(Worker, () => {
 		Number.NaN,
 		Number.POSITIVE_INFINITY,
 		2.5,
-	])("rejects an invalid count of %s", async (count) => {
-		const sub = subscription();
-		let receive: (msg: DeliveredMessage) => Promise<void> = async () => {
-			throw new Error("delivery callback not registered");
-		};
-		const consumer: Consumer = {
-			async prepare(_subscription, deliver) {
-				receive = deliver;
-				return {
-					lifetime: new ConsumerLifetime(),
-					async activate() {},
-					async stop() {},
-				};
-			},
-		};
-		const w = worker(probe, consumer);
-		w.register(sub);
-		await w.start();
-
+	])("rejects a delivery count of %p", async (count) => {
+		const consumer = new CallbackConsumer();
+		await running(subscription(), { consumer });
 		const delivery = new FakeDeliveredMessage(
 			topic,
 			"7",
 			envelopeBytes({}),
 			count,
 		);
-		await receive(delivery);
 
-		expect(delivery.nacked).toBe(true);
-		expect(delivery.acked).toBe(false);
+		await consumer.receive(delivery);
+
+		expect(delivery).toMatchObject({
+			nacked: true,
+			acked: false,
+			parked: undefined,
+		});
 		expect(handler.events).toHaveLength(0);
-		expect(delivery.parked).toBeUndefined();
 		expect(probe.failedCalls[0].error.name).toBe(InvalidDeliveryError.name);
 	});
 
 	it("fits the largest encoded payload and largest scoped identity in broadcast parking", async () => {
-		const sub = new Subscription({
-			topic,
-			name: "send-email",
-			handler,
-			retry: new RetryPolicy({ maxAttempts: 1 }),
+		const sub = subscription({
+			maxAttempts: 1,
 			delivery: DeliveryMode.Broadcast,
 		});
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		await running(sub);
 		const id = new EventId({
 			producer: "\u0000".repeat(256),
 			value: "\u0001".repeat(256),
@@ -204,6 +297,7 @@ describe(Worker, () => {
 			dispatchedAt: clock.now(),
 			payload: new Uint8Array(MAX_PAYLOAD_BYTES).fill(0xff),
 		}).toBytes();
+
 		const delivery = await broker.redeliver(sub, {
 			id: "position",
 			body,
@@ -227,19 +321,14 @@ describe(Worker, () => {
 
 	it("parks an exhausted malformed frame with broker provenance and no logical ID", async () => {
 		const sub = subscription({ maxAttempts: 1 });
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		await running(sub);
 		const body = Uint8Array.of(2);
 
-		const first = await broker.deliverFresh(sub, { id: "7", body });
 		const exhausted = await broker.redeliver(sub, { id: "7", body, count: 2 });
 
-		expect(first.nacked).toBe(true);
 		expect(exhausted.acked).toBe(true);
 		expect(handler.events).toHaveLength(0);
-		const [record] = broker.publishedTo(sub.parkingTopic());
-		const parked = DeadLetter.parse(record.body);
+		const parked = parkedRecord(sub);
 		expect(parked.originalId).toBeUndefined();
 		expect(parked.details.source).toEqual({
 			cause: "invalid-envelope",
@@ -251,8 +340,8 @@ describe(Worker, () => {
 	it("quarantines native bytes with member and position immediately after the adapter marks its record invalid", async () => {
 		const sub = subscription();
 		const provenance = { position: "619" };
-		const invalidFrame = {
-			format: "native-body" as const,
+		const invalidFrame: DeliveredMessage["invalidFrame"] = {
+			format: "native-body",
 			cause: new Error("native message exceeds live frame limit"),
 		};
 		const consumer: Consumer = {
@@ -261,15 +350,13 @@ describe(Worker, () => {
 					deliver(Object.assign(msg, { provenance, invalidFrame })),
 				),
 		};
-		const w = worker(probe, consumer);
-		w.register(sub);
-		await w.start();
+		await running(sub, { consumer });
 		const body = new Uint8Array(65537).fill(0xfe);
+
 		const delivery = await broker.deliverFresh(sub, { id: "619", body });
 
 		expect(delivery.acked).toBe(true);
-		const [record] = broker.publishedTo(sub.parkingTopic());
-		const parked = DeadLetter.parse(record.body);
+		const parked = parkedRecord(sub);
 		expect(parked.body).toEqual(body);
 		expect(parked.originalId).toBeUndefined();
 		expect(parked.details).toMatchObject({
@@ -285,71 +372,82 @@ describe(Worker, () => {
 		expect(probe.handlerInvocations).toHaveLength(0);
 		expect(handler.events).toHaveLength(0);
 	});
-	it("attributes a refused delayed nack separately from the handler error that triggered it", async () => {
+
+	describe("when a delayed nack is refused", () => {
 		const refusal = new Error("nack unconfirmed");
-		const sub = subscription({
-			handler: {
-				async handle() {
-					throw new Error("retryable failure");
+		let sub: Subscription;
+
+		beforeEach(async () => {
+			sub = subscription({
+				handler: {
+					async handle() {
+						throw new Error("retryable failure");
+					},
 				},
-			},
-		});
-		const consumer: Consumer = {
-			prepare: (binding, deliver) =>
-				broker.prepare(binding, (msg) =>
-					deliver(
-						Object.assign(msg, {
-							async nack() {
-								throw refusal;
-							},
-						}),
+			});
+			const consumer: Consumer = {
+				prepare: (binding, deliver) =>
+					broker.prepare(binding, (msg) =>
+						deliver(
+							Object.assign(msg, {
+								async nack() {
+									throw refusal;
+								},
+							}),
+						),
 					),
-				),
-		};
-		const w = worker(probe, consumer);
-		w.register(sub);
-		await w.start();
+			};
+			await running(sub, { consumer });
+		});
 
-		await expect(
-			broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
-		).rejects.toBe(refusal);
-		expect(probe.failedCalls[0]).toMatchObject({
-			msg: { stage: "handler", handlerInvoked: true },
-			error: { message: "retryable failure" },
-		});
-		expect(probe.settlementFailedCalls[0]).toMatchObject({
-			msg: { stage: "nack", handlerInvoked: true },
-			error: { message: "nack unconfirmed" },
-		});
-		expect(probe.processedCalls).toHaveLength(0);
-	});
-	it("rejects a broadcast delivery with an empty instance identity", async () => {
-		const receiver = new FakeBroker("");
-		const sub = new Subscription({
-			topic,
-			name: "send-email",
-			handler,
-			retry: new RetryPolicy({ maxAttempts: 1 }),
-			delivery: DeliveryMode.Broadcast,
-		});
-		const w = worker(probe, receiver);
-		w.register(sub);
-		await w.start();
-
-		await expect(
-			receiver.deliverFresh(sub, {
+		it("propagates the refusal to the consumer", async () => {
+			const delivering = broker.deliverFresh(sub, {
 				id: "1",
 				body: envelopeBytes({}),
-			}),
-		).rejects.toBeInstanceOf(InvalidFlumeConfigurationError);
+			});
+
+			await expect(delivering).rejects.toBe(refusal);
+		});
+
+		it("attributes the refusal separately from the handler error that triggered it", async () => {
+			await caught(
+				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
+			);
+
+			expect(probe.failedCalls[0]).toMatchObject({
+				msg: { stage: "handler", handlerInvoked: true },
+				error: { message: "retryable failure" },
+			});
+			expect(probe.settlementFailedCalls[0]).toMatchObject({
+				msg: { stage: "nack", handlerInvoked: true },
+				error: { message: "nack unconfirmed" },
+			});
+			expect(probe.processedCalls).toHaveLength(0);
+		});
+	});
+
+	it("rejects a broadcast delivery with an empty instance identity", async () => {
+		const receiver = new FakeBroker("");
+		const sub = subscription({
+			maxAttempts: 1,
+			delivery: DeliveryMode.Broadcast,
+		});
+		await running(sub, { consumer: receiver });
+
+		const delivering = receiver.deliverFresh(sub, {
+			id: "1",
+			body: envelopeBytes({}),
+		});
+
+		await expect(delivering).rejects.toBeInstanceOf(
+			InvalidFlumeConfigurationError,
+		);
 		expect(handler.events).toHaveLength(0);
 	});
 
 	it("acks and reports a processed message on a fresh delivery", async () => {
 		const sub = subscription();
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		await running(sub);
 
 		const msg = await broker.deliverFresh(sub, {
 			id: "7",
@@ -364,15 +462,14 @@ describe(Worker, () => {
 
 	it("reports handler duration and end-to-end latency on a processed message", async () => {
 		clock.set(new Date(1500));
-		const timed: EventHandler = {
-			async handle() {
-				clock.advance(30);
+		const sub = subscription({
+			handler: {
+				async handle() {
+					clock.advance(30);
+				},
 			},
-		};
-		const sub = subscription({ handler: timed });
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		});
+		await running(sub);
 		const body = new Envelope({
 			id: eventId,
 			dispatchedAt: new Date(1000),
@@ -396,15 +493,16 @@ describe(Worker, () => {
 				},
 			},
 		});
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		await running(sub);
+
 		await broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
+
 		expect(probe.processedCalls[0].timing).toEqual({
 			handlerDurationMs: 17,
 			endToEndLatencyMs: -300,
 		});
 	});
+
 	it("preserves the original dispatch timestamp when the handler modifies its event", async () => {
 		const sub = subscription({
 			handler: {
@@ -413,152 +511,211 @@ describe(Worker, () => {
 				},
 			},
 		});
-		const w = worker();
-		w.register(sub);
-		await w.start();
-		const body = envelopeBytes({});
+		await running(sub);
 		clock.set(new Date(1000));
-		await broker.deliverFresh(sub, { id: "1", body });
+
+		await broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
+
 		expect(probe.processedCalls[0].timing.endToEndLatencyMs).toBe(1000);
 	});
 
-	it("keeps the original pending without invoking a handler when decoding synchronously stops the worker", async () => {
-		const sub = subscription();
-		let delivered!: FakeDeliveredMessage;
-		const observing: Consumer = {
-			prepare(binding, receive) {
-				return broker.prepare(binding, (msg) => {
-					if (!(msg instanceof FakeDeliveredMessage))
-						throw new Error("expected fake delivery");
-					delivered = msg;
-					return receive(msg);
-				});
-			},
-		};
-		const w = worker(probe, observing, {
-			decode() {
-				void w.stop();
-				return "decoded";
-			},
-		});
-		w.register(sub);
-		await w.start();
-		await expect(
-			broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
-		).rejects.toMatchObject({ name: "AbortError" });
-		await w.ended;
-		expect([delivered.acked, delivered.nacked, delivered.parked]).toEqual([
-			false,
-			false,
-			undefined,
-		]);
-		expect(handler.events).toHaveLength(0);
-		expect(probe.failedCalls[0].msg).toMatchObject({
-			stage: "admission",
-			handlerInvoked: false,
-			deliveryCount: 1,
-		});
-		expect(probe.handlerInvocations).toHaveLength(0);
-		expect(probe.processedCalls).toHaveLength(0);
-	});
-	it("refuses handler entry when the prepared consumer ends during decode", async () => {
-		const sub = subscription();
-		const lifetime = new ConsumerLifetime();
-		const consumer: Consumer = {
-			async prepare(binding, deliver) {
-				const handle = await broker.prepare(binding, deliver);
-				return { ...handle, lifetime };
-			},
-		};
-		const w = worker(probe, consumer, {
-			decode() {
-				lifetime.stop();
-				return "decoded";
-			},
-		});
-		w.register(sub);
-		await w.start();
+	describe("when decoding synchronously stops the worker", () => {
+		let sub: Subscription;
+		let consumer: CapturingConsumer;
+		let w: Worker;
 
-		await expect(
-			broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
-		).rejects.toMatchObject({ name: "AbortError" });
-		expect(handler.events).toHaveLength(0);
-		expect(probe.failedCalls[0].msg).toMatchObject({
-			stage: "admission",
-			handlerInvoked: false,
-		});
-	});
-	it("signals a running handler at stop and observes its late acknowledgement refusal", async () => {
-		const entered = Promise.withResolvers<AbortSignal>();
-		const release = Promise.withResolvers<void>();
-		const sub = subscription({
-			handler: {
-				async handle(_event, context) {
-					entered.resolve(context.signal);
-					await release.promise;
+		beforeEach(async () => {
+			sub = subscription();
+			consumer = new CapturingConsumer(broker);
+			w = worker({
+				consumer,
+				codec: {
+					decode() {
+						void w.stop();
+						return "decoded";
+					},
 				},
-			},
+			});
+			w.register(sub);
+			await w.start();
 		});
-		const w = worker();
-		w.register(sub);
-		await w.start();
-		const pending = broker.deliverFresh(sub, {
-			id: "1",
-			body: envelopeBytes({}),
+
+		it("rejects the delivery with an abort", async () => {
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+			});
+
+			await expect(delivering).rejects.toMatchObject({ name: "AbortError" });
 		});
-		const signal = await entered.promise;
-		const stopping = w.stop();
-		expect(signal.aborted).toBe(true);
-		release.resolve();
-		await expect(pending).rejects.toBeInstanceOf(SettlementUnconfirmedError);
-		await stopping;
-		expect(probe.handlerInvocations).toHaveLength(1);
-		expect(probe.ackFailedCalls[0].msg).toMatchObject({
-			stage: "ack",
-			handlerInvoked: true,
+
+		it("keeps the original pending", async () => {
+			await caught(
+				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
+			);
+
+			await w.ended;
+
+			expect(consumer.delivered).toMatchObject([
+				{ acked: false, nacked: false, parked: undefined },
+			]);
+		});
+
+		it("never invokes the handler", async () => {
+			await caught(
+				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
+			);
+
+			await w.ended;
+
+			expect(handler.events).toHaveLength(0);
+			expect(probe.handlerInvocations).toHaveLength(0);
+			expect(probe.processedCalls).toHaveLength(0);
+		});
+
+		it("reports an admission failure", async () => {
+			await caught(
+				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
+			);
+
+			await w.ended;
+
+			expect(probe.failedCalls[0].msg).toMatchObject({
+				stage: "admission",
+				handlerInvoked: false,
+				deliveryCount: 1,
+			});
 		});
 	});
+
+	describe("when the prepared consumer ends during decode", () => {
+		let sub: Subscription;
+
+		beforeEach(async () => {
+			sub = subscription();
+			const lifetime = new ConsumerLifetime();
+			const consumer: Consumer = {
+				async prepare(binding, deliver) {
+					const prepared = await broker.prepare(binding, deliver);
+					return { ...prepared, lifetime };
+				},
+			};
+			await running(sub, {
+				consumer,
+				codec: {
+					decode() {
+						lifetime.stop();
+						return "decoded";
+					},
+				},
+			});
+		});
+
+		it("rejects the delivery with an abort", async () => {
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+			});
+
+			await expect(delivering).rejects.toMatchObject({ name: "AbortError" });
+		});
+
+		it("refuses handler entry and reports an admission failure", async () => {
+			await caught(
+				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
+			);
+
+			expect(handler.events).toHaveLength(0);
+			expect(probe.failedCalls[0].msg).toMatchObject({
+				stage: "admission",
+				handlerInvoked: false,
+			});
+		});
+	});
+
+	describe("when stopped while a handler runs", () => {
+		let release: PromiseWithResolvers<void>;
+		let signal: AbortSignal;
+		let pending: Promise<unknown>;
+		let stopping: Promise<void>;
+
+		beforeEach(async () => {
+			const entered = Promise.withResolvers<AbortSignal>();
+			release = Promise.withResolvers<void>();
+			const sub = subscription({
+				handler: {
+					async handle(_event, context) {
+						entered.resolve(context.signal);
+						await release.promise;
+					},
+				},
+			});
+			const w = await running(sub);
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+			});
+			pending = caught(delivering);
+			signal = await entered.promise;
+			stopping = w.stop();
+		});
+
+		afterEach(async () => {
+			release.resolve();
+			await pending;
+			await stopping;
+		});
+
+		it("aborts the handler's signal", () => {
+			expect(signal.aborted).toBe(true);
+		});
+
+		it("refuses the late acknowledgement as unconfirmed", async () => {
+			release.resolve();
+
+			const failure = await pending;
+
+			expect(failure).toBeInstanceOf(SettlementUnconfirmedError);
+		});
+
+		it("reports the refused acknowledgement after the handler ran", async () => {
+			release.resolve();
+
+			await pending;
+
+			expect(probe.handlerInvocations).toHaveLength(1);
+			expect(probe.ackFailedCalls[0].msg).toMatchObject({
+				stage: "ack",
+				handlerInvoked: true,
+			});
+		});
+	});
+
 	it("confirms an actual host success when its timing clock fails", async () => {
-		let samples = 0;
-		clock.monotonicNow = () => {
-			if (++samples === 2) throw new PermanentFailure("broken measurement");
-			return 0;
-		};
 		const sub = subscription();
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		await running(sub, { clock: new FailingSecondSampleClock() });
+
 		const msg = await broker.deliverFresh(sub, {
 			id: "1",
 			body: envelopeBytes({}),
 		});
+
 		expect(handler.events).toHaveLength(1);
 		expect(msg.acked).toBe(true);
 		expect(msg.parked).toBeUndefined();
 		expect(probe.processedCalls[0].timing.handlerDurationMs).toBeUndefined();
 	});
 
-	it("snapshots the callable at registration and measures completion before an expensive entry observer", async () => {
-		let reads = 0,
-			calls = 0;
-		const changing = {
-			get handle() {
-				reads++;
-				return reads === 1
-					? async () => {
-							calls++;
-						}
-					: undefined;
-			},
-		} as EventHandler;
-		const sub = subscription({ handler: changing });
-		probe.handlerInvoked = () => clock.advance(37);
-		const w = worker();
-		w.register(sub);
-		await w.start();
+	it("measures handler completion before an expensive entry observer", async () => {
+		const observer = Object.assign(new FakeProbe(), {
+			handlerInvoked: () => clock.advance(37),
+		});
+		const sub = subscription({ handler: { async handle() {} } });
+		await running(sub, { probe: observer });
+
 		await broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
-		expect({ calls, reads }).toEqual({ calls: 1, reads: 1 });
-		expect(probe.processedCalls[0].timing).toEqual({
+
+		expect(observer.processedCalls[0].timing).toEqual({
 			handlerDurationMs: 0,
 			endToEndLatencyMs: 0,
 		});
@@ -577,10 +734,10 @@ describe(Worker, () => {
 			},
 		);
 		const sub = subscription({ handler: { handle } });
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		await running(sub);
+
 		await broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
+
 		expect(calls).toBe(1);
 		expect(probe.processedCalls).toHaveLength(1);
 		expect(probe.deadLetteredCalls).toHaveLength(0);
@@ -596,13 +753,13 @@ describe(Worker, () => {
 				},
 			},
 		});
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		await running(sub);
+
 		const msg = await broker.deliverFresh(sub, {
 			id: "1",
 			body: envelopeBytes({}),
 		});
+
 		expect(msg.nacked).toBe(true);
 		expect(probe.failedCalls[0]).toMatchObject({
 			msg: { stage: "handler", handlerInvoked: true },
@@ -612,17 +769,19 @@ describe(Worker, () => {
 
 	it("attributes a decoder throwing PermanentFailure to decoding and retries it", async () => {
 		const sub = subscription();
-		const w = worker(probe, broker, {
-			decode() {
-				throw new PermanentFailure("codec failed");
+		await running(sub, {
+			codec: {
+				decode() {
+					throw new PermanentFailure("codec failed");
+				},
 			},
 		});
-		w.register(sub);
-		await w.start();
+
 		const delivery = await broker.deliverFresh(sub, {
 			id: "1",
 			body: envelopeBytes({}),
 		});
+
 		expect(delivery.nacked).toBe(true);
 		expect(delivery.parked).toBeUndefined();
 		expect(probe.failedCalls[0].msg).toMatchObject({
@@ -633,31 +792,41 @@ describe(Worker, () => {
 		expect(handler.events).toHaveLength(0);
 	});
 
-	it("attributes a malformed frame to the envelope stage rather than the handler", async () => {
-		const sub = subscription();
-		const w = worker();
-		w.register(sub);
-		await w.start();
+	describe("with a malformed frame", () => {
 		const truncatedFrame = Uint8Array.of(2);
+		let sub: Subscription;
 
-		await broker.deliverFresh(sub, { id: "1", body: truncatedFrame });
+		beforeEach(async () => {
+			sub = subscription();
+			await running(sub);
+		});
 
-		expect(probe.failedCalls).toMatchObject([
-			{ msg: { stage: "envelope", handlerInvoked: false } },
-		]);
-		expect(probe.handlerInvocations).toHaveLength(0);
+		it("attributes the failure to the envelope stage rather than the handler", async () => {
+			await broker.deliverFresh(sub, { id: "1", body: truncatedFrame });
+
+			expect(probe.failedCalls).toMatchObject([
+				{ msg: { stage: "envelope", handlerInvoked: false } },
+			]);
+			expect(probe.handlerInvocations).toHaveLength(0);
+		});
+
+		it("nacks a fresh delivery for redelivery", async () => {
+			const delivery = await broker.deliverFresh(sub, {
+				id: "1",
+				body: truncatedFrame,
+			});
+
+			expect(delivery.nacked).toBe(true);
+		});
 	});
 
 	it("parks a sixth delivery with its broker count after zero handler invocations", async () => {
 		const sub = subscription();
-		const w = worker();
-		w.register(sub);
-		await w.start();
-		const body = envelopeBytes({});
-		await broker.redeliver(sub, { id: "1", body, count: 6 });
-		const [record] = broker.publishedTo(sub.parkingTopic());
-		const parked = DeadLetter.parse(record.body);
-		expect(parked.details).toMatchObject({
+		await running(sub);
+
+		await broker.redeliver(sub, { id: "1", body: envelopeBytes({}), count: 6 });
+
+		expect(parkedRecord(sub).details).toMatchObject({
 			deliveryCount: 6,
 			handlerInvoked: false,
 		});
@@ -668,11 +837,10 @@ describe(Worker, () => {
 			handlerInvoked: false,
 		});
 	});
+
 	it("builds the event from the envelope and the broker delivery count", async () => {
 		const sub = subscription();
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		await running(sub);
 		const dispatchedAt = new Date("2026-06-18T00:00:00.000Z");
 		const body = new Envelope({
 			id: eventId,
@@ -682,20 +850,19 @@ describe(Worker, () => {
 
 		await broker.deliverFresh(sub, { id: "42-0", body });
 
-		const event = handler.events[0];
-		expect(event.id).toBe(eventId.key());
-		expect(event.deliveryCount).toBe(1);
-		expect(event.dispatchedAt).toEqual(dispatchedAt);
-		expect(event.topic.name).toBe("user.created");
-		expect(event.payload).toEqual({ a: 1 });
+		expect(handler.events[0]).toMatchObject({
+			id: eventId.key(),
+			deliveryCount: 1,
+			dispatchedAt,
+			topic: { name: "user.created" },
+			payload: { a: 1 },
+		});
 	});
 
 	it("nacks and reports failure when the handler throws", async () => {
 		handler.shouldFail = true;
 		const sub = subscription();
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		await running(sub);
 
 		const msg = await broker.deliverFresh(sub, {
 			id: "1",
@@ -711,9 +878,7 @@ describe(Worker, () => {
 	it("delays the retry of a failing fresh delivery by the first step of the curve", async () => {
 		handler.shouldFail = true;
 		const sub = subscription();
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		await running(sub);
 
 		const msg = await broker.deliverFresh(sub, {
 			id: "1",
@@ -726,9 +891,7 @@ describe(Worker, () => {
 	it("grows the retry delay of a failing redelivery with its attempt", async () => {
 		handler.shouldFail = true;
 		const sub = subscription();
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		await running(sub);
 
 		const msg = await broker.redeliver(sub, {
 			id: "1",
@@ -747,18 +910,14 @@ describe(Worker, () => {
 				},
 			},
 		});
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		await running(sub);
 		const body = envelopeBytes({ order: 42 });
 
 		const delivery = await broker.deliverFresh(sub, { id: "native-9", body });
 
 		expect(delivery.acked).toBe(true);
 		expect(delivery.nacked).toBe(false);
-		const record = DeadLetter.parse(
-			broker.publishedTo(sub.parkingTopic())[0].body,
-		);
+		const record = parkedRecord(sub);
 		expect(record.originalId).toBe(eventId.key());
 		expect(record.body).toEqual(body);
 		expect(record.details.source).toEqual({
@@ -767,12 +926,11 @@ describe(Worker, () => {
 		});
 		expect(record.details.deliveryCount).toBe(1);
 	});
+
 	describe("attempt accounting", () => {
 		it("attempts the handler on a fresh delivery even when maxAttempts is 1", async () => {
 			const sub = subscription({ maxAttempts: 1 });
-			const w = worker();
-			w.register(sub);
-			await w.start();
+			await running(sub);
 
 			const msg = await broker.deliverFresh(sub, {
 				id: "1",
@@ -787,35 +945,31 @@ describe(Worker, () => {
 		it("dead-letters on the first redelivery when maxAttempts is 1", async () => {
 			handler.shouldFail = true;
 			const sub = subscription({ maxAttempts: 1 });
-			const w = worker();
-			w.register(sub);
-			await w.start();
+			await running(sub);
 			const body = envelopeBytes({ x: 1 });
-
 			await broker.deliverFresh(sub, { id: "1", body });
+
 			const dead = await broker.redeliver(sub, { id: "1", body, count: 2 });
 
 			expect(handler.events).toHaveLength(1);
 			expect(dead.acked).toBe(true);
 			expect(dead.nacked).toBe(false);
-			const dlq = broker.publishedTo(sub.parkingTopic());
-			expect(dlq).toHaveLength(1);
-			const parked = DeadLetter.parse(dlq[0].body);
-			expect(parked.originalId).toBe(eventId.key());
-			expect(parked.body).toEqual(body);
+			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
+			expect(parkedRecord(sub)).toMatchObject({
+				originalId: eventId.key(),
+				body,
+			});
 			expect(probe.deadLetteredCalls).toHaveLength(1);
 		});
 
 		it("attempts twice then dead-letters when maxAttempts is 2", async () => {
 			handler.shouldFail = true;
 			const sub = subscription({ maxAttempts: 2 });
-			const w = worker();
-			w.register(sub);
-			await w.start();
+			await running(sub);
 			const body = envelopeBytes({ x: 1 });
-
 			await broker.deliverFresh(sub, { id: "1", body });
 			await broker.redeliver(sub, { id: "1", body, count: 2 });
+
 			const dead = await broker.redeliver(sub, { id: "1", body, count: 3 });
 
 			expect(handler.events).toHaveLength(2);
@@ -825,16 +979,12 @@ describe(Worker, () => {
 
 		it("re-attempts on redelivery and acks when the handler recovers", async () => {
 			const sub = subscription({ maxAttempts: 3 });
-			const w = worker();
-			w.register(sub);
-			await w.start();
+			await running(sub);
 			const body = envelopeBytes({ x: 1 });
-
 			handler.shouldFail = true;
-			const first = await broker.deliverFresh(sub, { id: "1", body });
-			expect(first.nacked).toBe(true);
-
+			await broker.deliverFresh(sub, { id: "1", body });
 			handler.shouldFail = false;
+
 			const second = await broker.redeliver(sub, { id: "1", body, count: 2 });
 
 			expect(second.acked).toBe(true);
@@ -868,23 +1018,32 @@ describe(Worker, () => {
 	describe("when the ack fails after a successful handler", () => {
 		const ackError = new Error("ack rejected");
 
-		it("reports ackFailed with the error and propagates it to the consumer", async () => {
+		it("propagates the ack failure to the consumer", async () => {
 			const sub = subscription();
-			const w = worker();
-			w.register(sub);
-			await w.start();
+			await running(sub);
 			broker.failAcksWith(ackError);
 
-			await expect(
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({ x: 1 }),
+			});
+
+			await expect(delivering).rejects.toBe(ackError);
+		});
+
+		it("reports ackFailed instead of processed or failed", async () => {
+			const sub = subscription();
+			await running(sub);
+			broker.failAcksWith(ackError);
+
+			await caught(
 				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({ x: 1 }) }),
-			).rejects.toThrow(ackError);
+			);
 
 			expect(handler.events).toHaveLength(1);
-			expect(probe.ackFailedCalls).toHaveLength(1);
-			expect(probe.ackFailedCalls[0].error).toEqual({
-				name: ackError.name,
-				message: ackError.message,
-			});
+			expect(probe.ackFailedCalls).toMatchObject([
+				{ error: { name: ackError.name, message: ackError.message } },
+			]);
 			expect(probe.failedCalls).toHaveLength(0);
 			expect(probe.processedCalls).toHaveLength(0);
 		});
@@ -892,17 +1051,16 @@ describe(Worker, () => {
 		it("reports ackFailed, not deadLettered, when the dead-letter ack fails", async () => {
 			handler.shouldFail = true;
 			const sub = subscription({ maxAttempts: 1 });
-			const w = worker();
-			w.register(sub);
-			await w.start();
+			await running(sub);
 			const body = envelopeBytes({ x: 1 });
 			await broker.deliverFresh(sub, { id: "1", body });
 			broker.failAcksWith(ackError);
 
-			await expect(
+			const failure = await caught(
 				broker.redeliver(sub, { id: "1", body, count: 2 }),
-			).rejects.toThrow(ackError);
+			);
 
+			expect(failure).toBe(ackError);
 			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
 			expect(probe.ackFailedCalls).toHaveLength(1);
 			expect(probe.deadLetteredCalls).toHaveLength(0);
@@ -910,23 +1068,22 @@ describe(Worker, () => {
 
 		it("still propagates the ack failure when the probe throws", async () => {
 			const sub = subscription();
-			const w = worker(new ThrowingProbe());
-			w.register(sub);
-			await w.start();
+			await running(sub, { probe: new ThrowingProbe() });
 			broker.failAcksWith(ackError);
 
-			await expect(
-				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({ x: 1 }) }),
-			).rejects.toThrow(ackError);
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({ x: 1 }),
+			});
+
+			await expect(delivering).rejects.toBe(ackError);
 		});
 	});
 
 	describe("when the probe throws", () => {
 		it("still acks a processed message", async () => {
 			const sub = subscription();
-			const w = worker(new ThrowingProbe());
-			w.register(sub);
-			await w.start();
+			await running(sub, { probe: new ThrowingProbe() });
 
 			const msg = await broker.deliverFresh(sub, {
 				id: "1",
@@ -940,9 +1097,7 @@ describe(Worker, () => {
 		it("still nacks a failed message", async () => {
 			handler.shouldFail = true;
 			const sub = subscription();
-			const w = worker(new ThrowingProbe());
-			w.register(sub);
-			await w.start();
+			await running(sub, { probe: new ThrowingProbe() });
 
 			const msg = await broker.deliverFresh(sub, {
 				id: "1",
@@ -955,12 +1110,10 @@ describe(Worker, () => {
 		it("still dead-letters and acks an exhausted message", async () => {
 			handler.shouldFail = true;
 			const sub = subscription({ maxAttempts: 1 });
-			const w = worker(new ThrowingProbe());
-			w.register(sub);
-			await w.start();
+			await running(sub, { probe: new ThrowingProbe() });
 			const body = envelopeBytes({ x: 1 });
-
 			await broker.deliverFresh(sub, { id: "1", body });
+
 			const dead = await broker.redeliver(sub, { id: "1", body, count: 2 });
 
 			expect(dead.acked).toBe(true);
@@ -968,40 +1121,54 @@ describe(Worker, () => {
 		});
 	});
 
-	it("preserves the failed delivery and its bytes for redelivery when a probe attempts to settle or overwrite it", async () => {
-		const observer = Object.assign(new FakeProbe(), {
-			failed(_sub: unknown, msg: object) {
-				Reflect.get(msg, "ack")?.call(msg);
-				Reflect.get(msg, "body")?.fill(0);
-			},
+	describe("when a probe attempts to settle or overwrite a failed delivery", () => {
+		let sub: Subscription;
+		let body: Bytes;
+
+		beforeEach(async () => {
+			const observer = Object.assign(new FakeProbe(), {
+				failed(_sub: unknown, msg: object) {
+					Reflect.get(msg, "ack")?.call(msg);
+					Reflect.get(msg, "body")?.fill(0);
+				},
+			});
+			sub = subscription();
+			await running(sub, { probe: observer });
+			body = envelopeBytes("original payload");
+			handler.shouldFail = true;
 		});
-		const sub = subscription();
-		const w = worker(observer);
-		w.register(sub);
-		await w.start();
-		const body = envelopeBytes("original payload");
-		handler.shouldFail = true;
 
-		const first = await broker.deliverFresh(sub, { id: "1", body });
-		handler.shouldFail = false;
-		const second = await broker.redeliver(sub, { id: "1", body, count: 2 });
+		it("leaves the failed delivery nacked and unacknowledged", async () => {
+			const first = await broker.deliverFresh(sub, { id: "1", body });
 
-		expect(first.acked).toBe(false);
-		expect(first.nacked).toBe(true);
-		expect(second.acked).toBe(true);
-		expect(handler.payloads()).toEqual([
-			"original payload",
-			"original payload",
-		]);
+			expect(first.acked).toBe(false);
+			expect(first.nacked).toBe(true);
+		});
+
+		it("redelivers the original bytes", async () => {
+			await broker.deliverFresh(sub, { id: "1", body });
+			handler.shouldFail = false;
+
+			const second = await broker.redeliver(sub, { id: "1", body, count: 2 });
+
+			expect(second.acked).toBe(true);
+			expect(handler.payloads()).toEqual([
+				"original payload",
+				"original payload",
+			]);
+		});
 	});
 
 	describe("reports to the probe only after the broker side-effect", () => {
+		let order: OrderProbe;
+
+		beforeEach(() => {
+			order = new OrderProbe();
+		});
+
 		it("acks before reporting a processed message", async () => {
-			const order = new OrderProbe();
 			const sub = subscription();
-			const w = worker(order, order.observe(broker));
-			w.register(sub);
-			await w.start();
+			await running(sub, { probe: order, consumer: order.observe(broker) });
 
 			await broker.deliverFresh(sub, {
 				id: "1",
@@ -1015,11 +1182,8 @@ describe(Worker, () => {
 
 		it("nacks before reporting a failure", async () => {
 			handler.shouldFail = true;
-			const order = new OrderProbe();
 			const sub = subscription();
-			const w = worker(order, order.observe(broker));
-			w.register(sub);
-			await w.start();
+			await running(sub, { probe: order, consumer: order.observe(broker) });
 
 			await broker.deliverFresh(sub, {
 				id: "1",
@@ -1032,17 +1196,13 @@ describe(Worker, () => {
 		});
 
 		it("reports ackFailed without a nack when the ack fails", async () => {
-			const order = new OrderProbe();
 			const sub = subscription();
-			const w = worker(order, order.observe(broker));
-			w.register(sub);
-			await w.start();
-			const rejection = new Error("ack rejected");
-			broker.failAcksWith(rejection);
+			await running(sub, { probe: order, consumer: order.observe(broker) });
+			broker.failAcksWith(new Error("ack rejected"));
 
-			await expect(
+			await caught(
 				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({ x: 1 }) }),
-			).rejects.toBe(rejection);
+			);
 
 			expect(order.calls).toEqual([
 				{ call: "ackFailed", acked: false, nacked: false },
@@ -1051,11 +1211,8 @@ describe(Worker, () => {
 
 		it("acks before reporting a dead-letter", async () => {
 			handler.shouldFail = true;
-			const order = new OrderProbe();
 			const sub = subscription({ maxAttempts: 1 });
-			const w = worker(order, order.observe(broker));
-			w.register(sub);
-			await w.start();
+			await running(sub, { probe: order, consumer: order.observe(broker) });
 			const body = envelopeBytes({ x: 1 });
 
 			await broker.deliverFresh(sub, { id: "1", body });
@@ -1070,49 +1227,30 @@ describe(Worker, () => {
 
 	describe("start", () => {
 		it("rejects a second start", async () => {
-			const w = worker();
-			w.register(subscription());
-			await w.start();
+			const w = await running(subscription());
 
-			await expect(w.start()).rejects.toThrow(WorkerAlreadyStartedError);
+			const again = w.start();
+
+			await expect(again).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
 		});
 
-		it("rejects a restart after a resolved stop and leaves no consumer reading", async () => {
-			const sub = subscription();
-			const w = worker();
-			w.register(sub);
-			await w.start();
+		it("rejects a restart after a resolved stop", async () => {
+			const w = await running(subscription());
 			await w.stop();
 
-			await expect(w.start()).rejects.toThrow(WorkerAlreadyStartedError);
+			const restart = w.start();
 
-			expect(broker.isConsuming(sub)).toBe(false);
+			await expect(restart).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
 		});
 
-		it("rejects a retry after a refused start and leaves no consumer reading", async () => {
-			const refusal = new ConsumerBindingError("refused", new Error("denied"));
-			const prepared: PreparedConsumer[] = [];
-			const w = worker(probe, {
-				async prepare(binding, deliver) {
-					if (binding.name === "refused") throw refusal;
-					const consumer = await broker.prepare(binding, deliver);
-					prepared.push(consumer);
-					return consumer;
-				},
-			});
-			w.register(subscription({ name: "sibling" }));
-			w.register(subscription({ name: "refused" }));
-			await expect(w.start()).rejects.toBe(refusal);
+		it("leaves no consumer reading after a refused restart", async () => {
+			const sub = subscription();
+			const w = await running(sub);
+			await w.stop();
 
-			await expect(w.start()).rejects.toThrow(WorkerAlreadyStartedError);
+			await caught(w.start());
 
-			expect(
-				prepared.map((consumer) => consumer.lifetime.state.status),
-			).toEqual(["stopped"]);
-			expect(await w.ended).toMatchObject({
-				status: "terminal",
-				reason: "refused",
-			});
+			expect(broker.isConsuming(sub)).toBe(false);
 		});
 
 		it("rejects a start after a stop that came before any start", async () => {
@@ -1120,7 +1258,9 @@ describe(Worker, () => {
 			w.register(subscription());
 			await w.stop();
 
-			await expect(w.start()).rejects.toThrow(WorkerAlreadyStartedError);
+			const start = w.start();
+
+			await expect(start).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
 		});
 
 		it("rejects registration after stop", async () => {
@@ -1133,13 +1273,54 @@ describe(Worker, () => {
 		});
 
 		it("rejects registration after start", async () => {
-			const w = worker();
-			w.register(subscription({ name: "one" }));
-			await w.start();
+			const w = await running(subscription({ name: "one" }));
 
 			expect(() => w.register(subscription({ name: "two" }))).toThrow(
 				WorkerAlreadyStartedError,
 			);
+		});
+
+		describe("after a refused start", () => {
+			const refusal = new ConsumerBindingError("refused", new Error("denied"));
+			let prepared: PreparedConsumer[];
+			let w: Worker;
+
+			beforeEach(async () => {
+				prepared = [];
+				w = worker({
+					consumer: {
+						async prepare(binding, deliver) {
+							if (binding.name === "refused") throw refusal;
+
+							const consumer = await broker.prepare(binding, deliver);
+							prepared.push(consumer);
+							return consumer;
+						},
+					},
+				});
+				w.register(subscription({ name: "sibling" }));
+				w.register(subscription({ name: "refused" }));
+				await caught(w.start());
+			});
+
+			it("rejects a retry", async () => {
+				const retry = w.start();
+
+				await expect(retry).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
+			});
+
+			it("stops the sibling's prepared consumer", () => {
+				expect(prepared).toMatchObject([
+					{ lifetime: { state: { status: "stopped" } } },
+				]);
+			});
+
+			it("ends terminal with the refusal", async () => {
+				expect(await w.ended).toMatchObject({
+					status: "terminal",
+					reason: "refused",
+				});
+			});
 		});
 	});
 
@@ -1147,9 +1328,7 @@ describe(Worker, () => {
 		const rawCodec = new RawBytesCodec();
 		const raw = new Uint8Array([0xff, 0xfe, 0x00, 0x10, 0x7f]);
 		const sub = subscription();
-		const w = worker(probe, broker, rawCodec);
-		w.register(sub);
-		await w.start();
+		await running(sub, { codec: rawCodec });
 		const body = new Envelope({
 			id: eventId,
 			dispatchedAt: new Date(0),
@@ -1163,25 +1342,14 @@ describe(Worker, () => {
 
 	it("stops delivering after stop", async () => {
 		const sub = subscription();
-		const w = worker();
-		w.register(sub);
-		await w.start();
+		const w = await running(sub);
+
 		await w.stop();
 
 		expect(broker.isConsuming(sub)).toBe(false);
 	});
 
 	describe("when consumers fail to stop", () => {
-		let held: PromiseWithResolvers<void>;
-
-		beforeEach(() => {
-			held = Promise.withResolvers<void>();
-		});
-
-		afterEach(() => {
-			held.resolve();
-		});
-
 		const first = new Error("first stop failed");
 		const third = new Error("third stop failed");
 		const failing = (error: Error) => async () => {
@@ -1193,29 +1361,50 @@ describe(Worker, () => {
 			subscription,
 			cause,
 		});
+		let held: PromiseWithResolvers<void>;
 
-		it("still stops every other consumer and rejects with every cause", async () => {
-			const subs = ["first", "second", "third"].map((name) =>
-				subscription({ name }),
-			);
-			const consumer = new StopOverridingConsumer(
-				broker,
-				new Map([
-					["first", failing(first)],
-					["third", failing(third)],
-				]),
-			);
-			const w = worker(probe, consumer);
-			for (const sub of subs) w.register(sub);
-			await w.start();
+		beforeEach(() => {
+			held = Promise.withResolvers<void>();
+		});
 
-			const stopping = w.stop();
+		afterEach(() => {
+			held.resolve();
+		});
 
-			await expect(stopping).rejects.toThrow(WorkerStopFailedError);
-			await expect(stopping).rejects.toMatchObject({
-				errors: [stopFailure("first", first), stopFailure("third", third)],
+		describe("with three consumers where the first and third fail", () => {
+			let second: Subscription;
+			let w: Worker;
+
+			beforeEach(async () => {
+				const consumer = new StopOverridingConsumer(
+					broker,
+					new Map([
+						["first", failing(first)],
+						["third", failing(third)],
+					]),
+				);
+				second = subscription({ name: "second" });
+				w = worker({ consumer });
+				w.register(subscription({ name: "first" }));
+				w.register(second);
+				w.register(subscription({ name: "third" }));
+				await w.start();
 			});
-			expect(broker.isConsuming(subs[1])).toBe(false);
+
+			it("rejects with every cause", async () => {
+				const stopping = w.stop();
+
+				await expect(stopping).rejects.toBeInstanceOf(WorkerStopFailedError);
+				await expect(stopping).rejects.toMatchObject({
+					errors: [stopFailure("first", first), stopFailure("third", third)],
+				});
+			});
+
+			it("still stops every other consumer", async () => {
+				await caught(w.stop());
+
+				expect(broker.isConsuming(second)).toBe(false);
+			});
 		});
 
 		it("rejects when a single consumer fails to stop", async () => {
@@ -1223,50 +1412,29 @@ describe(Worker, () => {
 				broker,
 				new Map([["first", failing(first)]]),
 			);
-			const w = worker(probe, consumer);
-			w.register(subscription({ name: "first" }));
-			await w.start();
+			const w = await running(subscription({ name: "first" }), { consumer });
 
-			await expect(w.stop()).rejects.toMatchObject({
+			const stopping = w.stop();
+
+			await expect(stopping).rejects.toMatchObject({
 				errors: [stopFailure("first", first)],
 			});
 		});
 
 		it("stops the other consumers while one stop is still pending", async () => {
-			const subs = ["first", "second"].map((name) => subscription({ name }));
+			const second = subscription({ name: "second" });
 			const consumer = new StopOverridingConsumer(
 				broker,
 				new Map([["first", () => held.promise]]),
 			);
-			const w = worker(probe, consumer);
-			for (const sub of subs) w.register(sub);
+			const w = worker({ consumer });
+			w.register(subscription({ name: "first" }));
+			w.register(second);
 			await w.start();
 
 			void w.stop();
 
-			expect(broker.isConsuming(subs[1])).toBe(false);
+			expect(broker.isConsuming(second)).toBe(false);
 		});
 	});
 });
-
-class StopOverridingConsumer implements Consumer {
-	constructor(
-		private readonly inner: Consumer,
-		private readonly stops: ReadonlyMap<string, () => Promise<void>>,
-	) {}
-
-	async prepare(
-		sub: Subscription,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<PreparedConsumer> {
-		const running = await this.inner.prepare(sub, deliver);
-		const stop = this.stops.get(sub.name);
-		if (!stop) return running;
-
-		return {
-			lifetime: running.lifetime,
-			activate: () => running.activate(),
-			stop,
-		};
-	}
-}

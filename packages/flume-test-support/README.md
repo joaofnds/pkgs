@@ -63,8 +63,8 @@ whatever process binds the freed port next.
 ## DeliveryLedger
 
 ```ts
-const ledger = new DeliveryLedger();
-const app = ledger.instance({ namespace: "ns", broker, codec, clock });
+const ledger = new DeliveryLedger({ clock, random });
+const app = ledger.instance({ namespace: "ns", broker, codec });
 const destination = app.subscribe("orders", "charge", { handler: chargeHandler });
 await app.flume.start();
 
@@ -89,6 +89,10 @@ key for each operation. A successful publish is `confirmed`. For a typed
 or `unknown` outcome. Other failures default to `unknown`. The fixture may
 supply `classifyFailure` on an emit when it has independent evidence for a
 classification. `outcome(topic, key)` exposes the result.
+
+Every instance the ledger builds runs on the ledger's clock and random source.
+`verify` measures `within` and `quietFor` on that clock too, so with a fake clock
+the test advances it to reach either bound.
 
 The default fixture emits a `JsonRecord` containing `ledgerTopic` and
 `ledgerKey`. For a custom codec, pass `{ payload }` as the third argument to
@@ -116,9 +120,10 @@ effect still fail. `counts(destination, key)` reports each category.
 
 ## LossyNetwork
 
-`network.broker(instanceId)` returns a `Broker`. Brokers from one network share
-its streams and groups. A delivery abandoned by a stopped consumer is never
-handed to another consumer, a message whose `deliver()` rejects is dropped, and
-`ack()` does nothing. `nack()` does redeliver, straight away, to the group's first
-live consumer. Two networks share nothing, so tests cannot leak messages
-into each other.
+`new LossyNetwork(clock)` hands each delivery to the consumer on a zero-delay
+timer of that clock. `network.broker(instanceId)` returns a `Broker`. Brokers
+from one network share its streams and groups. A delivery abandoned by a stopped
+consumer is never handed to another consumer, a message whose `deliver()` rejects
+is dropped, and `ack()` does nothing. `nack()` does redeliver, straight away, to
+the group's first live consumer. Two networks share nothing, so tests cannot
+leak messages into each other.

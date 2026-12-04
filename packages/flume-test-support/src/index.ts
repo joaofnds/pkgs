@@ -1,3 +1,4 @@
+export { BroadcastIdentityError } from "./broadcast-identity-error";
 export type {
 	LedgerEmitOptions,
 	LedgerInstance,
@@ -13,4 +14,5 @@ export { LossyNetwork } from "./lossy-network";
 export { LostEventsError } from "./lost-events-error";
 export { RecordingProbeLogger } from "./recording-probe-logger";
 export { ReusedKeyError } from "./reused-key-error";
+export { UnquietLedgerError } from "./unquiet-ledger-error";
 export { UnwatchedTopicError } from "./unwatched-topic-error";

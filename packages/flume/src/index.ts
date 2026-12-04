@@ -53,7 +53,8 @@ export * from "./domain/subscription";
 export * from "./domain/topic";
 export * from "./domain/topology-mismatch-error";
 export * from "./domain/truncated-dead-letter-error";
-export * from "./ports/clock";
+export type { CancelTimer, Clock } from "./ports/clock";
+export { assertTimerDelay, MAX_TIMER_DELAY_MS } from "./ports/clock";
 export * from "./ports/codec";
 export * from "./ports/consumer";
 export * from "./ports/consumer-binding-error";
@@ -67,10 +68,10 @@ export * from "./ports/publish-admission-error";
 export * from "./ports/publish-outcome-error";
 export * from "./ports/publish-window";
 export * from "./ports/publisher";
+export type { Random } from "./ports/random";
 export {
 	type BackoffFallback,
 	RetryDelayPolicy,
-	type RetryDelayTime,
 } from "./ports/recovery/retry-delay-policy";
 export * from "./ports/settlement-unconfirmed-error";
 export {
@@ -81,3 +82,4 @@ export {
 export * from "./probe/console-probe-logger";
 export * from "./probe/logging-probe";
 export * from "./probe/probe-logger";
+export * from "./random/system-random";

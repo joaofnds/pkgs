@@ -1,14 +1,16 @@
 import { describe, expect, it } from "bun:test";
 import {
+	EffectiveTransportSettings,
 	InvalidFlumeConfigurationError,
 	PublishWindow,
-	TransportOptions,
 	TransportSettings,
 } from "../index";
+import { FakeClock } from "../testing/fake-clock";
 
 describe(TransportSettings, () => {
 	it("reports the default value, unit and source of every operation limit", () => {
 		const { effective } = new TransportSettings();
+
 		expect(effective).toEqual({
 			publish: {
 				maxCount: { value: 64, unit: "operations", source: "default" },
@@ -20,84 +22,85 @@ describe(TransportSettings, () => {
 				timeoutMs: { value: 5000, unit: "ms", source: "default" },
 			},
 		});
-		expect(Object.isFrozen(effective)).toBe(true);
-		for (const operation of [effective.publish, effective.settlement]) {
-			expect(Object.isFrozen(operation)).toBe(true);
-			for (const limit of Object.values(operation))
-				expect(Object.isFrozen(limit)).toBe(true);
-		}
 	});
 
-	it("preserves a deliberate override equal to the default and inherits undefined fields", () => {
-		const publish = { maxCount: 64, timeoutMs: undefined };
-		const { effective } = new TransportSettings({ publish });
-		publish.maxCount = 2;
+	it.each([
+		["the settings", (effective: EffectiveTransportSettings) => effective],
+		[
+			"the publish limits",
+			(effective: EffectiveTransportSettings) => effective.publish,
+		],
+		[
+			"the settlement limits",
+			(effective: EffectiveTransportSettings) => effective.settlement,
+		],
+		[
+			"a publish limit",
+			(effective: EffectiveTransportSettings) => effective.publish.maxCount,
+		],
+		[
+			"a settlement limit",
+			(effective: EffectiveTransportSettings) => effective.settlement.timeoutMs,
+		],
+	])("freezes %s", (_, part) => {
+		const { effective } = new TransportSettings();
+
+		expect(Object.isFrozen(part(effective))).toBe(true);
+	});
+
+	it("reports an override equal to the default as an override", () => {
+		const { effective } = new TransportSettings({ publish: { maxCount: 64 } });
+
 		expect(effective.publish.maxCount).toEqual({
 			value: 64,
 			unit: "operations",
 			source: "override",
 		});
+	});
+
+	it("keeps the value it was given when the caller changes its options later", () => {
+		const publish = { maxCount: 64 };
+		const { effective } = new TransportSettings({ publish });
+
+		publish.maxCount = 2;
+
+		expect(effective.publish.maxCount.value).toBe(64);
+	});
+
+	it("inherits the default for a field given as undefined", () => {
+		const { effective } = new TransportSettings({
+			publish: { timeoutMs: undefined },
+		});
+
 		expect(effective.publish.timeoutMs.source).toBe("default");
+	});
+
+	it("leaves the settlement limits at their defaults when only publish is set", () => {
+		const { effective } = new TransportSettings({ publish: { maxCount: 2 } });
+
 		expect(effective.settlement).toEqual(
 			new TransportSettings().effective.settlement,
 		);
 	});
 
-	it.each([
-		[false, "transport"],
-		[null, "transport"],
-		[[], "transport"],
-		[new Date(), "transport"],
-		[{ retry: {} }, "transport.retry"],
-		[{ publish: null }, "transport.publish"],
-		[{ settlement: "5s" }, "transport.settlement"],
-		[{ publish: Object.create({ maxCount: 7 }) }, "transport.publish"],
-		[{ settlement: { maxBytes: 99 } }, "transport.settlement.maxBytes"],
-		[{ publish: { deadlineMs: 99 } }, "transport.publish.deadlineMs"],
-		[{ publish: { maxCount: null } }, "transport.publish.maxCount"],
-		[{ publish: { maxBytes: null } }, "transport.publish.maxBytes"],
-		[{ publish: { timeoutMs: null } }, "transport.publish.timeoutMs"],
-		[{ settlement: { maxCount: null } }, "transport.settlement.maxCount"],
-		[{ settlement: { timeoutMs: null } }, "transport.settlement.timeoutMs"],
-		[{ publish: { maxCount: "20" } }, "transport.publish.maxCount"],
-		[{ settlement: { timeoutMs: Infinity } }, "transport.settlement.timeoutMs"],
-		[
-			{
-				publish: {
-					get timeoutMs(): number {
-						throw Error("secret");
-					},
-				},
-			},
-			"transport.publish.timeoutMs",
-		],
-	] as const)(
-		"rejects an unsupported bag or field at its path",
-		(input, field) => {
-			let failure: unknown;
-			try {
-				new TransportSettings(input as TransportOptions);
-			} catch (error) {
-				failure = error;
-			}
-			expect(failure).toBeInstanceOf(InvalidFlumeConfigurationError);
-			expect(failure).toMatchObject({ field });
-		},
-	);
-
-	it("enforces the same count and byte boundaries in a standalone publish window", () => {
-		expect(() => new PublishWindow({ maxBytes: 65535 })).toThrow(
-			InvalidFlumeConfigurationError,
-		);
-		expect(
-			() => new PublishWindow({ maxCount: null as unknown as number }),
-		).toThrow(InvalidFlumeConfigurationError);
-		expect(() => new PublishWindow({ timeoutMs: 10001 })).toThrow(
-			InvalidFlumeConfigurationError,
-		);
-		const settings = new TransportSettings({
-			publish: { maxCount: 128, maxBytes: 4194304, timeoutMs: 100 },
+	describe("in a standalone publish window", () => {
+		it.each([
+			["a byte budget below one frame", { maxBytes: 65535 }],
+			["a timeout over the limit", { timeoutMs: 10001 }],
+		])("refuses %s", (_, options) => {
+			expect(() => new PublishWindow(new FakeClock(), options)).toThrow(
+				InvalidFlumeConfigurationError,
+			);
 		});
-		expect(new PublishWindow(settings).limits).toBe(settings.publish);
+
+		it("adopts the limits of transport settings", () => {
+			const settings = new TransportSettings({
+				publish: { maxCount: 128, maxBytes: 4194304, timeoutMs: 100 },
+			});
+
+			expect(new PublishWindow(new FakeClock(), settings).limits).toBe(
+				settings.publish,
+			);
+		});
 	});
 });

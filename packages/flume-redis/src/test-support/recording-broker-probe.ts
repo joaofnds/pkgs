@@ -2,6 +2,7 @@ import {
 	BrokerProbe,
 	RedisDeliveryGap,
 	RedisDeliveryIssue,
+	RedisParkingIncident,
 } from "../broker-probe";
 import { ConsumerStall } from "../consumer-stall";
 import { ConsumerStop } from "../consumer-stop";
@@ -31,6 +32,16 @@ export class RecordingBrokerProbe implements BrokerProbe {
 
 	connectionAbandoned(error: unknown): void {
 		this.connectionAbandonedCalls.push(error);
+	}
+
+	readonly parkingIncidents: RedisParkingIncident[] = [];
+	parkingIncident(incident: RedisParkingIncident): void {
+		this.parkingIncidents.push(incident);
+	}
+
+	readonly policyFailures: unknown[] = [];
+	policyFailed(cause: unknown): void {
+		this.policyFailures.push(cause);
 	}
 
 	readonly deliveryIssues: RedisDeliveryIssue[] = [];

@@ -79,8 +79,8 @@ versions and settings each release is tested against.
 | Import | Contents |
 | --- | --- |
 | `@joaofnds/flume/operator` | Persistent deployment journal, broadcast grant issuance and generation cutover |
-| `@joaofnds/flume` | core — `Flume`, `Dispatcher`, `Worker`, domain types, `JsonCodec`, `SystemClock`, `LoggingProbe` |
-| `@joaofnds/flume/testing` | `FakeBroker`, `FakeClock`, `FakeProbe`, `RecordingHandler` for unit tests with no broker |
+| `@joaofnds/flume` | core — `Flume`, `Dispatcher`, `Worker`, domain types, `JsonCodec`, `SystemClock`, `SystemRandom`, `LoggingProbe` |
+| `@joaofnds/flume/testing` | `FakeBroker`, `FakeClock`, `FakeRandom`, `FakeProbe`, `RecordingHandler` for unit tests with no broker |
 | [`@joaofnds/flume-redis`](../flume-redis) | `RedisStreamsBroker` and its options/errors — a separate package |
 | [`@joaofnds/flume-nats`](../flume-nats) | `NatsStreamsBroker` over NATS JetStream — a separate package |
 
@@ -556,8 +556,12 @@ Pluggable seams, all injected into `Flume`:
   At capacity, a publish rejects
   with `PublishAdmissionError` before encoding. Encoded payloads are limited to
   60 KiB, live frames to 64 KiB, and parking frames to 80 KiB.
-- **`Clock`** — `SystemClock` in production, `FakeClock` in tests. `dispatchedAt` is
-  stamped from the clock, never global time.
+- **`Clock`** gives wall time, monotonic time and cancellable timers, and
+  **`Random`** gives jitter fractions and event ids. Pass `FakeClock` and
+  `FakeRandom` in tests. A Flume built without them uses `SystemClock` and
+  `SystemRandom`, the only code that reads the process's time and randomness.
+  `dispatchedAt` is stamped from the clock's wall time, and deadlines and
+  handler timing use its monotonic time.
 - **`Probe`** reports dispatch through `dispatched` and `dispatchFailed`,
   processing through `processed`, handler failure through `failed`,
   acknowledgement failure through `ackFailed` and parking through
@@ -700,7 +704,7 @@ Use `@joaofnds/flume/testing` to drive handlers with no Redis:
 
 ```ts
 import { Flume, JsonCodec } from "@joaofnds/flume";
-import { FakeBroker, FakeClock, FakeProbe } from "@joaofnds/flume/testing";
+import { FakeBroker, FakeClock, FakeProbe, FakeRandom } from "@joaofnds/flume/testing";
 
 const broker = new FakeBroker();
 const flume = new Flume({
@@ -708,6 +712,7 @@ const flume = new Flume({
   broker,
   codec: new JsonCodec(),
   clock: new FakeClock(),
+  random: new FakeRandom(),
   probe: new FakeProbe(),
 });
 ```

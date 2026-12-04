@@ -1,3 +1,4 @@
+import { SystemClock } from "../clock/system-clock";
 import { validateAddressPart } from "../domain/address-part";
 import { DeliveryMode } from "../domain/delivery-mode";
 import {
@@ -15,7 +16,8 @@ import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { Probe } from "../ports/probe";
-import { RetryDelayTime } from "../ports/recovery/retry-delay-policy";
+import { Random } from "../ports/random";
+import { SystemRandom } from "../random/system-random";
 import { Dispatcher, PublishAdmission, PublishOptions } from "./dispatcher";
 import { Worker } from "./worker";
 import { ConsumerEndPolicy } from "./worker-run";
@@ -38,28 +40,32 @@ export class Flume {
 		namespace: string;
 		broker: Broker;
 		codec: Codec;
-		clock: Clock;
+		clock?: Clock;
+		random?: Random;
 		probe: Probe;
 		admission?: PublishAdmission;
 		onConsumerEnded?: ConsumerEndPolicy;
-		retryTime?: RetryDelayTime;
 	}) {
 		validateAddressPart(props.namespace, "namespace");
+		const clock = props.clock ?? new SystemClock();
+		const random = props.random ?? new SystemRandom();
+
 		this.namespace = props.namespace;
 		this.dispatcher = new Dispatcher(
 			props.broker,
 			props.codec,
-			props.clock,
+			clock,
+			random,
 			props.probe,
 			{ producer: props.namespace, admission: props.admission },
 		);
 		this.worker = new Worker(
 			props.broker,
 			props.codec,
-			props.clock,
+			clock,
+			random,
 			props.probe,
 			props.onConsumerEnded,
-			props.retryTime,
 		);
 	}
 

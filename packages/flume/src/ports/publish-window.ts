@@ -1,4 +1,5 @@
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { Clock } from "./clock";
 import { PublishAdmissionError } from "./publish-admission-error";
 import {
 	PublishWindowOptions,
@@ -26,8 +27,8 @@ export class PublishWindow {
 	readonly limits: Readonly<Required<PublishWindowOptions>>;
 
 	constructor(
+		private readonly clock: Clock,
 		options: PublishWindowOptions | TransportSettings = {},
-		private readonly now: () => number = () => performance.now(),
 		scope: "transport" | "dispatcher" = "transport",
 	) {
 		this.limits =
@@ -37,9 +38,10 @@ export class PublishWindow {
 	}
 
 	static forDispatcher(
+		clock: Clock,
 		options?: Pick<PublishWindowOptions, "maxCount" | "maxBytes">,
 	): PublishWindow {
-		return new PublishWindow(options, undefined, "dispatcher");
+		return new PublishWindow(clock, options, "dispatcher");
 	}
 
 	snapshot() {
@@ -58,7 +60,7 @@ export class PublishWindow {
 
 		const publish = this.staged.get(staged);
 		if (!publish) throw new PublishAdmissionError("reservation");
-		if (this.now() >= publish.deadline)
+		if (this.clock.monotonicNow() >= publish.deadline)
 			throw new PublishAdmissionError("deadline");
 
 		const transport = this.charge(publish, bytes);
@@ -69,7 +71,10 @@ export class PublishWindow {
 	private newPublish(): PendingPublish {
 		if (this.count >= this.limits.maxCount) throw new PublishAdmissionError();
 
-		return { deadline: this.now() + this.limits.timeoutMs, owners: 0 };
+		return {
+			deadline: this.clock.monotonicNow() + this.limits.timeoutMs,
+			owners: 0,
+		};
 	}
 
 	private charge(publish: PendingPublish, bytes: number): PublishReservation {
@@ -88,7 +93,8 @@ export class PublishWindow {
 		let released = false;
 		const reservation: PublishReservation = Object.freeze({
 			deadline: publish.deadline,
-			remainingMs: () => Math.max(0, Math.ceil(publish.deadline - this.now())),
+			remainingMs: () =>
+				Math.max(0, Math.ceil(publish.deadline - this.clock.monotonicNow())),
 			release: () => {
 				if (released) return;
 

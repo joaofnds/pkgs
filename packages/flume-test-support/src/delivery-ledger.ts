@@ -1,6 +1,6 @@
-import { setTimeout as sleep } from "node:timers/promises";
 import {
 	activateConsumer,
+	assertTimerDelay,
 	Broker,
 	Clock,
 	Codec,
@@ -12,15 +12,18 @@ import {
 	JsonRecord,
 	Probe,
 	PublishOutcomeError,
+	Random,
 	SubscribeOptions,
 	Subscription,
 } from "@joaofnds/flume";
+import { BroadcastIdentityError } from "./broadcast-identity-error";
 import {
 	destinationId,
 	destinationLabel,
 	LedgerDestination,
 } from "./ledger-destination";
 import { LedgerEvidenceError } from "./ledger-evidence-error";
+import { LedgerVerification } from "./ledger-verification";
 import { LostEventsError } from "./lost-events-error";
 import { ReusedKeyError } from "./reused-key-error";
 import { UnwatchedTopicError } from "./unwatched-topic-error";
@@ -86,18 +89,24 @@ const NOOP_PROBE: Probe = {
 	deadLettered() {},
 };
 const NOOP_HANDLER: EventHandler = { async handle() {} };
-const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export class DeliveryLedger {
 	private readonly emissions = new Map<string, Emission>();
 	private readonly watches = new Map<string, Watch>();
+	private readonly verifications = new Set<LedgerVerification>();
+	private readonly clock: Clock;
+	private readonly random: Random;
 	private violation?: LedgerEvidenceError;
+
+	constructor(props: { clock: Clock; random: Random }) {
+		this.clock = props.clock;
+		this.random = props.random;
+	}
 
 	instance(props: {
 		namespace: string;
 		broker: Broker;
 		codec: Codec;
-		clock: Clock;
 		instanceId?: string;
 	}): LedgerInstance {
 		const instanceId = props.instanceId;
@@ -105,7 +114,8 @@ export class DeliveryLedger {
 			namespace: props.namespace,
 			broker: this.observeBroker(props.broker, props.codec, instanceId),
 			codec: props.codec,
-			clock: props.clock,
+			clock: this.clock,
+			random: this.random,
 			probe: NOOP_PROBE,
 		});
 
@@ -123,6 +133,7 @@ export class DeliveryLedger {
 
 	observe({ destination, key, kind, recordId }: LedgerObservation): void {
 		this.evidenceAt(destination, key)?.[kind].add(recordId);
+		this.changed();
 	}
 
 	counts(destination: LedgerDestination, key: string) {
@@ -142,42 +153,31 @@ export class DeliveryLedger {
 	}): Promise<void> {
 		const quietFor = options.quietFor ?? 0;
 
-		if (
-			!validDuration(options.within) ||
-			!validDuration(quietFor) ||
-			(quietFor > 0 && quietFor >= options.within)
-		) {
+		assertTimerDelay(options.within);
+		assertTimerDelay(quietFor);
+		if (quietFor > 0 && quietFor >= options.within) {
 			throw new RangeError(
 				"a positive quiet window must fit inside the verification deadline",
 			);
 		}
 
-		const deadline = performance.now() + options.within;
-		let missing = this.missing();
 		if (options.within === 0) {
+			const missing = this.missing();
 			if (missing.size > 0) throw new LostEventsError(missing);
 			return;
 		}
 
-		let quietSince: number | undefined;
-		let reserved = this.emissions.size;
-		while (performance.now() <= deadline) {
-			const now = performance.now();
-			if (reserved !== this.emissions.size) {
-				quietSince = undefined;
-				reserved = this.emissions.size;
-			}
-			missing = this.missing();
-			quietSince = missing.size === 0 ? (quietSince ?? now) : undefined;
-			if (quietSince !== undefined && now - quietSince >= quietFor) return;
-
-			await sleep(Math.min(10, Math.max(0, deadline - now)));
-		}
-
-		if (missing.size > 0) throw new LostEventsError(missing);
-		throw new Error(
-			"delivery ledger did not complete verification within its deadline",
+		const verification = new LedgerVerification(
+			this.clock,
+			() => this.missing(),
+			{ within: options.within, quietFor },
 		);
+		this.verifications.add(verification);
+		try {
+			await verification.result;
+		} finally {
+			this.verifications.delete(verification);
+		}
 	}
 
 	private subscribe(
@@ -247,6 +247,7 @@ export class DeliveryLedger {
 			allowRedelivery: options.allowRedelivery ?? false,
 		};
 		this.emissions.set(id, emission);
+		this.changed();
 
 		try {
 			await flume.emit(
@@ -272,6 +273,8 @@ export class DeliveryLedger {
 				);
 			}
 			throw error;
+		} finally {
+			this.changed();
 		}
 	}
 
@@ -345,6 +348,8 @@ export class DeliveryLedger {
 				message.id,
 				`invalid delivery evidence: ${String(error)}`,
 			);
+		} finally {
+			this.changed();
 		}
 	}
 
@@ -429,6 +434,10 @@ export class DeliveryLedger {
 	): void {
 		this.violation ??= new LedgerEvidenceError(destination, key, reason);
 	}
+
+	private changed(): void {
+		for (const verification of this.verifications) verification.check();
+	}
 }
 
 function destinationFor({
@@ -446,8 +455,7 @@ function destinationFor({
 }): LedgerDestination {
 	if (delivery !== DeliveryMode.Broadcast)
 		return { topic, namespace, subscription };
-	if (!instance)
-		throw new Error("broadcast evidence requires an explicit instanceId");
+	if (!instance) throw new BroadcastIdentityError(topic, subscription);
 
 	return { topic, namespace, subscription, instanceId: instance };
 }
@@ -479,10 +487,6 @@ function completed(evidence: Evidence | undefined): boolean {
 		evidence !== undefined &&
 		(evidence.effect.size > 0 || evidence.parking.size > 0)
 	);
-}
-
-function validDuration(value: number): boolean {
-	return Number.isSafeInteger(value) && value >= 0 && value <= MAX_TIMER_MS;
 }
 
 function emissionId(topic: string, key: string): string {
