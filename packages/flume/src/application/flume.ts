@@ -9,6 +9,7 @@ import { EventHandler } from "../domain/event-handler";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { validateName } from "../domain/name";
+import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
 import { Retention } from "../domain/retention";
 import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
@@ -78,11 +79,7 @@ export class Flume {
 
 		const publishDeadlineMs = publishDeadline(props.publishDeadlineMs);
 		const { stopDeadlineMs = DEFAULT_STOP_DEADLINE_MS } = props;
-		if (!isTimerDelay(stopDeadlineMs))
-			throw new InvalidFlumeConfigurationError({
-				field: "stopDeadlineMs",
-				requirement: `an integer from 1 through ${MAX_TIMER_DELAY_MS} ms`,
-			});
+		requireTimerDelay("stopDeadlineMs", stopDeadlineMs);
 
 		const instance = createFlumeInstance({ clock, random });
 		const broker = props.broker(instance);
@@ -126,12 +123,7 @@ export class Flume {
 		if (this.starting) throw new FlumeAlreadyStartedError();
 
 		const { retention = Retention.DEFAULT, ...unsupported } = options;
-		const [option] = Object.keys(unsupported);
-		if (option !== undefined)
-			throw new InvalidDeclarationError({
-				field: `topic.${option}`,
-				requirement: "a supported option",
-			});
+		refuseUnsupportedOptions(unsupported, "topic", InvalidDeclarationError);
 
 		const topic = new Topic(name);
 		if (this.topics.has(topic.key()))
@@ -162,12 +154,7 @@ export class Flume {
 			slots,
 			...unsupported
 		} = options;
-		const [option] = Object.keys(unsupported);
-		if (option !== undefined)
-			throw new InvalidFlumeConfigurationError({
-				field: `subscription.${option}`,
-				requirement: "a supported option",
-			});
+		refuseUnsupportedOptions(unsupported, "subscription");
 
 		const subscription = new Subscription({
 			topic: new Topic(topic),
@@ -201,17 +188,8 @@ export class Flume {
 			deadlineMs = DEFAULT_START_DEADLINE_MS,
 			...unsupported
 		} = options;
-		const [option] = Object.keys(unsupported);
-		if (option !== undefined)
-			throw new InvalidFlumeConfigurationError({
-				field: `start.${option}`,
-				requirement: "a supported option",
-			});
-		if (!isTimerDelay(deadlineMs))
-			throw new InvalidFlumeConfigurationError({
-				field: "start.deadlineMs",
-				requirement: `an integer from 1 through ${MAX_TIMER_DELAY_MS} ms`,
-			});
+		refuseUnsupportedOptions(unsupported, "start");
+		requireTimerDelay("start.deadlineMs", deadlineMs);
 
 		this.starting = this.runWithin(deadlineMs, signal);
 		return this.starting;
@@ -285,6 +263,10 @@ export class Flume {
 	}
 }
 
-function isTimerDelay(ms: number): boolean {
-	return Number.isSafeInteger(ms) && ms >= 1 && ms <= MAX_TIMER_DELAY_MS;
+function requireTimerDelay(field: string, ms: number): void {
+	if (!Number.isSafeInteger(ms) || ms < 1 || ms > MAX_TIMER_DELAY_MS)
+		throw new InvalidFlumeConfigurationError({
+			field,
+			requirement: `an integer from 1 through ${MAX_TIMER_DELAY_MS} ms`,
+		});
 }

@@ -1,4 +1,5 @@
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
 import { Clock } from "../ports/clock";
 import { Codec } from "../ports/codec";
 import { BrokerFactory } from "../ports/consumer";
@@ -63,12 +64,7 @@ export function validateFlumeOptions(options: FlumeOptions): void {
 		onConsumerEnded,
 		...unsupported
 	} = options;
-	const [option] = Object.keys(unsupported);
-	if (option !== undefined)
-		throw new InvalidFlumeConfigurationError({
-			field: option,
-			requirement: "a supported option",
-		});
+	refuseUnsupportedOptions(unsupported);
 	if (typeof broker !== "function")
 		throw new InvalidFlumeConfigurationError({
 			field: "broker",

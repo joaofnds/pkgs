@@ -1,6 +1,7 @@
 import {
 	InvalidFlumeConfigurationError,
 	PortMembers,
+	refuseUnsupportedOptions,
 	validatePort,
 } from "@joaofnds/flume";
 import { Authenticator } from "@nats-io/transport-node";
@@ -33,12 +34,7 @@ const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
 
 export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
 	const { servers, authenticator, probe, ...unsupported } = options;
-	const [option] = Object.keys(unsupported);
-	if (option !== undefined)
-		throw new InvalidFlumeConfigurationError({
-			field: option,
-			requirement: "a supported option",
-		});
+	refuseUnsupportedOptions(unsupported);
 	if (!isServerList(servers))
 		throw new InvalidFlumeConfigurationError({
 			field: "servers",

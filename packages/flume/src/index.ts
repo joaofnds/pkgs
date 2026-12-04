@@ -53,6 +53,7 @@ export * from "./domain/invalid-retry-policy-error";
 export type { NameKind } from "./domain/name";
 export * from "./domain/parking-address";
 export * from "./domain/permanent-failure";
+export * from "./domain/refuse-unsupported-options";
 export * from "./domain/retention";
 export {
 	DEFAULT_MAX_ATTEMPTS,

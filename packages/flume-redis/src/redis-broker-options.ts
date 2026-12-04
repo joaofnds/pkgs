@@ -1,6 +1,7 @@
 import {
 	InvalidFlumeConfigurationError,
 	PortMembers,
+	refuseUnsupportedOptions,
 	validatePort,
 } from "@joaofnds/flume";
 import { RedisClient } from "redis";
@@ -29,12 +30,7 @@ const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
 
 export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
 	const { url, probe, ...unsupported } = options;
-	const [option] = Object.keys(unsupported);
-	if (option !== undefined)
-		throw new InvalidFlumeConfigurationError({
-			field: option,
-			requirement: "a supported option",
-		});
+	refuseUnsupportedOptions(unsupported);
 	if (!isRedisUrl(url))
 		throw new InvalidFlumeConfigurationError({
 			field: "url",
