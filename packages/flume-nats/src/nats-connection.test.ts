@@ -55,6 +55,21 @@ describe(connectionOptions, () => {
 		expect(options.ignoreAuthErrorAbort).toBe(true);
 	});
 
+	it("requires TLS of tls: servers", () => {
+		const options = connectionOptions(
+			{ servers: ["tls://127.0.0.1:4222"] },
+			new FakeRandom(),
+		);
+
+		expect(options.tls).toEqual({});
+	});
+
+	it("leaves TLS to the offer of nats: servers", () => {
+		const options = connectionOptions({ servers }, new FakeRandom());
+
+		expect(options.tls).toBeUndefined();
+	});
+
 	it("pings every 10 seconds and gives the server two unanswered pings", () => {
 		const options = connectionOptions({ servers }, new FakeRandom());
 

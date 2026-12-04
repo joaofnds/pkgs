@@ -5,7 +5,7 @@ import {
 	PermissionViolationError,
 	UserAuthenticationExpiredError,
 } from "@nats-io/transport-node";
-import { NatsBrokerOptions } from "./nats-broker-options";
+import { NatsBrokerOptions, TLS_PROTOCOL } from "./nats-broker-options";
 
 const PING_INTERVAL_MS = 10_000;
 const MAX_UNANSWERED_PINGS = 2;
@@ -16,6 +16,7 @@ export function connectionOptions(
 ): NodeConnectionOptions {
 	return {
 		servers: [...options.servers],
+		tls: requiresTls(options) ? {} : undefined,
 		authenticator: options.authenticator,
 		maxReconnectAttempts: -1,
 		ignoreAuthErrorAbort: true,
@@ -29,6 +30,15 @@ export function connectionOptions(
 		pingInterval: PING_INTERVAL_MS,
 		maxPingOut: MAX_UNANSWERED_PINGS,
 	};
+}
+
+// The driver drops the protocol of a server URL and encrypts whenever the
+// server offers TLS, so only the tls option makes it refuse a server that
+// does not.
+function requiresTls(options: NatsBrokerOptions): boolean {
+	return options.servers.every(
+		(server) => new URL(server).protocol === TLS_PROTOCOL,
+	);
 }
 
 /**

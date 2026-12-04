@@ -23,6 +23,10 @@ describe(natsBroker, () => {
 			{ servers: ["nats://nats-1.internal:4222", "nats://nats-2.internal"] },
 		],
 		[
+			"a cluster that requires TLS",
+			{ servers: ["tls://nats-1.internal:4222", "tls://nats-2.internal"] },
+		],
+		[
 			"an authenticator",
 			{
 				servers: ["nats://127.0.0.1:4222"],
@@ -53,8 +57,9 @@ describe(natsBroker, () => {
 	it.each([
 		["no servers", { servers: [] }, "servers"],
 		["a server without a protocol", { servers: ["nats:4222"] }, "servers"],
+		["a server of another protocol", { servers: ["ws://a:4222"] }, "servers"],
 		[
-			"a server of another protocol",
+			"servers that disagree on TLS",
 			{ servers: ["nats://a:4222", "tls://b:4222"] },
 			"servers",
 		],

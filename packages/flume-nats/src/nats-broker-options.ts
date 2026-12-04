@@ -8,6 +8,9 @@ export interface NatsBrokerOptions {
 	readonly probe?: BrokerProbe;
 }
 
+/** The protocol of servers the connection requires TLS of. */
+export const TLS_PROTOCOL = "tls:";
+
 const PROBE_MEMBERS: Record<keyof BrokerProbe, "required" | "optional"> = {
 	connected: "required",
 	disconnected: "required",
@@ -32,14 +35,11 @@ export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
 			field: option,
 			requirement: "a supported option",
 		});
-	if (
-		!Array.isArray(servers) ||
-		servers.length === 0 ||
-		!servers.every(isServerUrl)
-	)
+	if (!isServerList(servers))
 		throw new InvalidFlumeConfigurationError({
 			field: "servers",
-			requirement: "a non-empty list of nats: URLs, each naming a host",
+			requirement:
+				"a non-empty list of URLs of one protocol, nats: or tls:, each naming a host",
 		});
 	if (authenticator !== undefined && !isAuthenticator(authenticator))
 		throw new InvalidFlumeConfigurationError({
@@ -67,11 +67,21 @@ function validateProbe(probe: BrokerProbe): void {
 	}
 }
 
-function isServerUrl(server: unknown): boolean {
-	if (typeof server !== "string" || !URL.canParse(server)) return false;
+function isServerList(servers: unknown): boolean {
+	if (!Array.isArray(servers) || servers.length === 0) return false;
+
+	const protocols = new Set(servers.map(protocolOf));
+	return (
+		protocols.size === 1 &&
+		(protocols.has("nats:") || protocols.has(TLS_PROTOCOL))
+	);
+}
+
+function protocolOf(server: unknown): string | undefined {
+	if (typeof server !== "string" || !URL.canParse(server)) return undefined;
 
 	const url = new URL(server);
-	return url.protocol === "nats:" && url.hostname !== "";
+	return url.hostname === "" ? undefined : url.protocol;
 }
 
 function isAuthenticator(authenticator: unknown): boolean {

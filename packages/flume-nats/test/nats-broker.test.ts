@@ -394,6 +394,23 @@ describe("NatsBroker", () => {
 			expect(broker.connected).toBe(true);
 		});
 
+		it("never connects in the clear when given tls: servers", async () => {
+			const broker = natsBroker({
+				servers: [brokerUrl().replace("nats:", "tls:")],
+			})(createFlumeInstance({ clock: new SystemClock(), random }));
+			brokers.push(broker);
+			const deadline = new AbortController();
+			const reason = new Error("gave up");
+			setTimeout(() => deadline.abort(reason), 1_000);
+
+			const failure = await broker.connect(deadline.signal).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+			expect([failure, broker.connected]).toEqual([reason, false]);
+		});
+
 		it("rejects at once when the server refuses its credentials", async () => {
 			const broker = natsBroker({
 				servers: [brokerUrl()],
