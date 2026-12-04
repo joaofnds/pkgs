@@ -28,6 +28,7 @@ import {
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
 import { FlumeOptions, validateFlumeOptions } from "./flume-options";
+import { FlumeStoppedError } from "./flume-stopped-error";
 import { StartRollbackFailedError } from "./start-rollback-failed-error";
 import { StopFailedError } from "./stop-failed-error";
 import { Worker } from "./worker";
@@ -64,6 +65,7 @@ export class Flume {
 	private readonly topics = new Map<string, TopicDeclaration>();
 	private readonly subscriptions: Subscription[] = [];
 	private starting?: Promise<void>;
+	private readonly stopping = new AbortController();
 
 	constructor(props: FlumeOptions) {
 		validateFlumeOptions(props);
@@ -217,6 +219,7 @@ export class Flume {
 
 	async stop(): Promise<void> {
 		const deadline = this.deadline("stop", this.stopDeadlineMs);
+		this.stopping.abort(new FlumeStoppedError());
 
 		try {
 			await this.starting?.catch(() => {});
@@ -241,9 +244,9 @@ export class Flume {
 		caller: AbortSignal | undefined,
 	): Promise<void> {
 		const deadline = this.deadline("start", deadlineMs);
-		const signal = caller
-			? AbortSignal.any([caller, deadline.signal])
-			: deadline.signal;
+		const sources = [deadline.signal, this.stopping.signal];
+		if (caller) sources.push(caller);
+		const signal = AbortSignal.any(sources);
 
 		try {
 			await this.run(signal);

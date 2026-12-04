@@ -4,6 +4,7 @@ export * from "./application/dispatcher";
 export * from "./application/duplicate-subscription-error";
 export * from "./application/flume";
 export * from "./application/flume-already-started-error";
+export * from "./application/flume-stopped-error";
 export * from "./application/guarded-probe";
 export {
 	PUBLISH_WINDOW_MAX_BYTES,

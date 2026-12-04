@@ -17,6 +17,7 @@ import {
 	Flume,
 	FlumeAlreadyStartedError,
 	type FlumeInstance,
+	FlumeStoppedError,
 	InvalidDeclarationError,
 	InvalidEventIdError,
 	InvalidFlumeConfigurationError,
@@ -307,6 +308,17 @@ describe(Flume, () => {
 			);
 		});
 
+		it("refuses a start after a stop, leaving the broker unconnected", async () => {
+			await flume.stop();
+
+			const starting = await rejectionOf(flume.start());
+
+			expect([starting, broker.connected]).toEqual([
+				anError(FlumeStoppedError),
+				false,
+			]);
+		});
+
 		it("refuses a topic declared after start", async () => {
 			await flume.start();
 
@@ -418,6 +430,17 @@ describe(Flume, () => {
 				caller.abort(reason);
 
 				expect([await starting, broker.dialling]).toEqual([reason, false]);
+			});
+
+			it("rejects at once when stopped, and closes the broker", async () => {
+				const starting = rejectionOf(flume.start());
+
+				await flume.stop();
+
+				expect([await starting, broker.dialling]).toEqual([
+					anError(FlumeStoppedError),
+					false,
+				]);
 			});
 		});
 
