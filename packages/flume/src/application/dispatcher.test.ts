@@ -7,6 +7,7 @@ import {
 	EventId,
 	InvalidEnvelopeError,
 	InvalidFlumeConfigurationError,
+	InvalidNameError,
 	JsonCodec,
 	MAX_PAYLOAD_BYTES,
 	type Probe,
@@ -373,6 +374,19 @@ describe(Dispatcher, () => {
 				anError(InvalidFlumeConfigurationError, { field: "codec.encodeInto" }),
 			);
 		});
+	});
+
+	describe("when the producer is not a namespace name", () => {
+		it.each(["Billing", "bill:ing", ""])(
+			"refuses %p as its producer",
+			(producer) => {
+				const construct = () => dispatcher({ producer });
+
+				expect(construct).toThrow(
+					anError(InvalidNameError, { kind: "namespace", value: producer }),
+				);
+			},
+		);
 	});
 
 	describe("when the publish deadline is outside 100 to 10000 ms", () => {

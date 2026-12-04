@@ -7,7 +7,7 @@ import {
 	TIMESTAMP_OFFSET,
 	VERSION,
 } from "./envelope-format";
-import { EventId, MAX_EVENT_ID_PART_BYTES } from "./event-id";
+import { EventId } from "./event-id";
 import {
 	MAX_LIVE_FRAME_BYTES,
 	MAX_PAYLOAD_BYTES,
@@ -76,15 +76,9 @@ export class Envelope {
 		const valueLength = view.getUint16(ID_LENGTH_OFFSET);
 		const producerEnd = FIXED_HEADER_BYTES + producerLength;
 		const identityEnd = producerEnd + valueLength;
-		if (
-			producerLength === 0 ||
-			valueLength === 0 ||
-			producerLength > MAX_EVENT_ID_PART_BYTES ||
-			valueLength > MAX_EVENT_ID_PART_BYTES ||
-			identityEnd > headerLength
-		) {
+		if (identityEnd > headerLength)
 			throw new InvalidEnvelopeError("identity length");
-		}
+
 		if (
 			headerLength + view.getUint16(PAYLOAD_LENGTH_OFFSET) !==
 			bytes.byteLength

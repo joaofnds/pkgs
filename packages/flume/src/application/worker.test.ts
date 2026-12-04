@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DeadLetter } from "../domain/dead-letter";
+import { MAX_NAME_LENGTH } from "../domain/name";
 import { PermanentFailure } from "../domain/permanent-failure";
 import {
 	type Bytes,
@@ -302,7 +303,7 @@ describe(Worker, () => {
 		});
 		await running(sub);
 		const id = new EventId({
-			producer: "\u0000".repeat(256),
+			producer: "a".repeat(MAX_NAME_LENGTH.namespace),
 			value: "~".repeat(MAX_EVENT_ID_LENGTH),
 		});
 		const body = new Envelope({

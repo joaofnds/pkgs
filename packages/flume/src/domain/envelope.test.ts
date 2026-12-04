@@ -4,13 +4,39 @@ import {
 	EventId,
 	FrameTooLargeError,
 	InvalidEnvelopeError,
+	InvalidEventIdError,
+	InvalidNameError,
 	MAX_LIVE_FRAME_BYTES,
 	UnsupportedEnvelopeVersionError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import {
+	FIXED_HEADER_BYTES,
+	HEADER_LENGTH_OFFSET,
+	ID_LENGTH_OFFSET,
+	PRODUCER_LENGTH_OFFSET,
+	VERSION,
+} from "./envelope-format";
 
 describe(Envelope, () => {
-	const id = new EventId({ producer: "\uFEFFprod:é", value: "evt" });
+	const id = new EventId({ producer: "billing", value: "evt" });
+
+	function frameWithIdentity(producer: string, value: string): Uint8Array {
+		const encoder = new TextEncoder();
+		const producerBytes = encoder.encode(producer);
+		const valueBytes = encoder.encode(value);
+		const headerLength =
+			FIXED_HEADER_BYTES + producerBytes.length + valueBytes.length;
+		const frame = new Uint8Array(headerLength);
+		const view = new DataView(frame.buffer);
+		view.setUint8(0, VERSION);
+		view.setUint16(HEADER_LENGTH_OFFSET, headerLength);
+		view.setUint16(PRODUCER_LENGTH_OFFSET, producerBytes.length);
+		view.setUint16(ID_LENGTH_OFFSET, valueBytes.length);
+		frame.set(producerBytes, FIXED_HEADER_BYTES);
+		frame.set(valueBytes, FIXED_HEADER_BYTES + producerBytes.length);
+		return frame;
+	}
 
 	function emptyFrame(): Uint8Array {
 		return new Envelope({
@@ -148,14 +174,29 @@ describe(Envelope, () => {
 		);
 	});
 
-	it("rejects an identity part longer than its bound", () => {
-		const frame = emptyFrame();
-		new DataView(frame.buffer).setUint16(11, 257);
+	it.each<[string, string, string, abstract new (...args: never[]) => Error]>([
+		["an uppercase producer", "Billing", "order-42", InvalidNameError],
+		[
+			"a producer led by a byte order mark",
+			"\uFEFFbilling",
+			"order-42",
+			InvalidNameError,
+		],
+		["a 65-character producer", "a".repeat(65), "order-42", InvalidNameError],
+		["an event id with a space", "billing", "order 42", InvalidEventIdError],
+	])(
+		"refuses a frame carrying %s, naming its identity",
+		(_, producer, value, cause) => {
+			const frame = frameWithIdentity(producer, value);
 
-		expect(() => Envelope.parse(frame)).toThrow(
-			anError(InvalidEnvelopeError, { field: "identity length" }),
-		);
-	});
+			expect(() => Envelope.parse(frame)).toThrow(
+				anError(InvalidEnvelopeError, {
+					field: "identity",
+					cause: anError(cause),
+				}),
+			);
+		},
+	);
 
 	it("rejects a payload whose size disagrees with its header", () => {
 		const bytes = new Envelope({

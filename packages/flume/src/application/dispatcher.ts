@@ -5,6 +5,7 @@ import { MAX_PAYLOAD_BYTES, validateFrameSize } from "../domain/frame-limits";
 import { FrameTooLargeError } from "../domain/frame-too-large-error";
 import { InvalidEnvelopeError } from "../domain/invalid-envelope-error";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { validateName } from "../domain/name";
 import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
@@ -45,7 +46,7 @@ export class Dispatcher {
 			publishDeadlineMs?: number;
 		},
 	) {
-		EventId.validatePart(options.producer, "producer");
+		validateName(options.producer, "namespace");
 		this.producer = options.producer;
 		this.publishDeadlineMs = publishDeadline(options.publishDeadlineMs);
 		this.encodePayload = codec.encodeInto?.bind(codec);
