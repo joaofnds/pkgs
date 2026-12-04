@@ -1,5 +1,5 @@
 import { Subscription } from "../domain/subscription";
-import { Clock } from "../ports/clock";
+import { CancelTimer, Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
 import { DeliveredMessage } from "../ports/consumer";
 import {
@@ -33,6 +33,7 @@ export interface ReadyDelivery {
 
 interface HeldDelivery extends ReadyDelivery {
 	readonly member: GroupMember;
+	readonly cancelLease: CancelTimer;
 }
 
 export class FakeGroup {
@@ -85,38 +86,45 @@ export class FakeGroup {
 	}
 
 	private dispatch(member: GroupMember, delivery: ReadyDelivery): void {
+		const held: HeldDelivery = {
+			...delivery,
+			member,
+			cancelLease: member.clock.after(this.leaseMs, () =>
+				this.expire(msg, held),
+			),
+		};
 		const msg = member.message(delivery, {
 			isCurrent: () => this.held.has(msg),
 			settle: (outcome) => {
-				this.held.delete(msg);
-				member.inFlight -= 1;
-				if (outcome === "nacked") this.retry(delivery);
+				this.free(msg, held);
+				held.cancelLease();
+				if (outcome === "nacked") this.retry(held);
 
 				this.dispatchReady();
 			},
 		});
 
 		member.inFlight += 1;
-		this.held.set(msg, { ...delivery, member });
-		member.deliver(msg).catch(() => this.abandon(msg));
+		this.held.set(msg, held);
+		void member.deliver(msg).catch(() => {});
 	}
 
-	private abandon(msg: FakeDeliveredMessage): void {
-		const delivery = this.held.get(msg);
-		if (delivery === undefined) return;
+	private expire(msg: FakeDeliveredMessage, held: HeldDelivery): void {
+		if (this.held.has(msg)) this.free(msg, held);
 
-		this.held.delete(msg);
-		delivery.member.inFlight -= 1;
-		delivery.member.clock.after(this.leaseMs, () => {
-			this.retry(delivery);
-			this.dispatchReady();
-		});
+		this.retry(held);
+		this.dispatchReady();
 	}
 
-	private release(msg: FakeDeliveredMessage, delivery: HeldDelivery): void {
+	private release(msg: FakeDeliveredMessage, held: HeldDelivery): void {
+		this.free(msg, held);
+		held.cancelLease();
+		this.retry(held);
+	}
+
+	private free(msg: FakeDeliveredMessage, held: HeldDelivery): void {
 		this.held.delete(msg);
-		delivery.member.inFlight -= 1;
-		this.retry(delivery);
+		held.member.inFlight -= 1;
 	}
 
 	private retry(delivery: ReadyDelivery): void {

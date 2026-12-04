@@ -7,6 +7,7 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 	RetryPolicy,
+	SettlementUnconfirmedError,
 	Subscription,
 	Topic,
 } from "../index";
@@ -383,12 +384,87 @@ describe(FakeBroker, () => {
 			expect(attempts(charge.seen)).toEqual([[1, 1]]);
 		});
 
+		it("accepts settlement of a delivery whose callback rejected while its lease runs", async () => {
+			const charge = await member(subscription("charge"), async () => {
+				throw new Error("handler crashed");
+			});
+			await publish(1);
+			await broker.idle();
+
+			await charge.seen[0].ack();
+			clock.advance(broker.server.leaseMs);
+			await broker.idle();
+
+			expect(attempts(charge.seen)).toEqual([[1, 1]]);
+		});
+
+		it("redelivers a delivery held past its lease as the next attempt", async () => {
+			const charge = await member(subscription("charge"), hold);
+			await publish(1);
+			await broker.idle();
+
+			clock.advance(broker.server.leaseMs);
+			await broker.idle();
+
+			expect(attempts(charge.seen)).toEqual([
+				[1, 1],
+				[1, 2],
+			]);
+		});
+
+		it("keeps a held delivery with its holder until its lease ends", async () => {
+			const charge = await member(subscription("charge"), hold);
+			await publish(1);
+			await broker.idle();
+
+			clock.advance(broker.server.leaseMs - 1);
+			await broker.idle();
+
+			expect(attempts(charge.seen)).toEqual([[1, 1]]);
+		});
+
+		it("never redelivers an acknowledged delivery once its lease ends", async () => {
+			const charge = await member(subscription("charge"), ack);
+			await publish(1);
+			await broker.idle();
+
+			clock.advance(broker.server.leaseMs);
+			await broker.idle();
+
+			expect(attempts(charge.seen)).toEqual([[1, 1]]);
+		});
+
+		it("refuses settlement from a holder whose lease ended", async () => {
+			const charge = await member(subscription("charge"), hold);
+			await publish(1);
+			await broker.idle();
+			clock.advance(broker.server.leaseMs);
+			await broker.idle();
+
+			const late = await rejectionOf(charge.seen[0].ack());
+
+			expect(late).toBeInstanceOf(SettlementUnconfirmedError);
+		});
+
 		it("hands a stopped member's unsettled delivery to another member as the next attempt", async () => {
 			const holding = await member(subscription("charge"), hold);
 			await publish(1);
 			const surviving = await member(subscription("charge"), ack);
 
 			await holding.running.stop();
+			await broker.idle();
+
+			expect(attempts(surviving.seen)).toEqual([[1, 2]]);
+		});
+
+		it("hands a stopped member's unsettled delivery on only once", async () => {
+			const holding = await member(subscription("charge"), hold);
+			await publish(1);
+			const surviving = await member(subscription("charge"), ack);
+			await holding.running.stop();
+			await broker.idle();
+
+			clock.advance(broker.server.leaseMs);
 			await broker.idle();
 
 			expect(attempts(surviving.seen)).toEqual([[1, 2]]);
