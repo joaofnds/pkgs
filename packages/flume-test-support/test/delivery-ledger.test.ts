@@ -752,11 +752,13 @@ describe(DeliveryLedger, () => {
 				retry: new RetryPolicy({ maxAttempts: 1 }),
 			});
 			await start(app);
+			app.broker.failAcksWith(new Error("acknowledgement lost"));
 			await app.emit(ORDERS, ORDER, { allowRedelivery: true });
 			await app.broker.idle();
-			const [{ body }] = app.broker.publishedTo(ORDERS);
-			await app.broker.redeliver(route(), { id: "original", body, count: 2 });
-			await app.broker.redeliver(route(), { id: "original", body, count: 3 });
+			clock.advance(server.leaseMs);
+			await app.broker.idle();
+			clock.advance(server.leaseMs);
+			await app.broker.idle();
 		});
 
 		it("parks the ledger's synthetic payload", () => {
@@ -780,7 +782,7 @@ describe(DeliveryLedger, () => {
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 
-		it("counts the handled delivery, both redeliveries and both parked records", () => {
+		it("counts the handled delivery, both redeliveries after lost acknowledgements and both parked records", () => {
 			ledger.observe(parked(charge));
 
 			ledger.observe(parked(charge, "parked-2"));
