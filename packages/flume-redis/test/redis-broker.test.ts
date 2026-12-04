@@ -488,6 +488,52 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when a record entry key holds another type", () => {
+		it("ends only that entry's subscription with cause invalid-record and leaves the key", async () => {
+			const topic = uniqueTopic();
+			const flume = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url: brokerUrl() }),
+				probe: new FakeProbe(),
+			});
+			flumes.push(flume);
+			flume.topic(topic.name);
+			flume.on(topic.name, "charge", new RecordingHandler());
+			flume.on(topic.name, "refund", new RecordingHandler());
+			const key = `flume:{${topic.name}}:sub:billing:charge`;
+			await inspector.hSet(key, "f", "v");
+
+			await flume.start();
+
+			await pollUntil(
+				"the other subscription runs",
+				() =>
+					flume
+						.status()
+						.subscriptions.some(
+							({ name, state }) =>
+								name === "refund" && state.status === "running",
+						),
+				5_000,
+			);
+			expect({
+				states: flume
+					.status()
+					.subscriptions.map(({ name, state }) => [
+						name,
+						state.status === "terminal" ? state.reason : state.status,
+					]),
+				key: await inspector.type(key),
+			}).toEqual({
+				states: [
+					["charge", "invalid-record"],
+					["refund", "running"],
+				],
+				key: "hash",
+			});
+		});
+	});
+
 	describe("when a compare-and-set cannot read the entry it replaces", () => {
 		it("leaves no watch behind to abort the next compare-and-set", async () => {
 			const broker = await connectedBroker();

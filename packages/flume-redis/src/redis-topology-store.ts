@@ -28,6 +28,7 @@ import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
 const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 const ABSENT: BrokerResource = { kind: "absent" };
 const PRESENT: BrokerResource = { kind: "present", settings: [] };
+const KEY_OF_ANOTHER_TYPE = Buffer.alloc(0);
 
 export class RedisTopologyStore implements TopologyStore {
 	constructor(
@@ -43,7 +44,11 @@ export class RedisTopologyStore implements TopologyStore {
 	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
 		const bytes = await this.control
 			.withTypeMapping(BINARY_REPLIES)
-			.get(entryKey(address));
+			.get(entryKey(address))
+			.catch((cause: unknown) => {
+				if (isErrorCode(cause, "WRONGTYPE")) return KEY_OF_ANOTHER_TYPE;
+				throw cause;
+			});
 		if (bytes === null) return { kind: "absent" };
 
 		return { kind: "present", bytes };
