@@ -5,6 +5,7 @@ import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { Deliver } from "./mutants/broker-decorator";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
+import { CreatesPositionsOnDeletedTopics } from "./mutants/creates-positions-on-deleted-topics";
 import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
 import { DropsPublishes } from "./mutants/drops-publishes";
 import { FirstSubscriptionOnly } from "./mutants/first-subscription-only";
@@ -161,5 +162,10 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
 		failsOn:
 			"the next start ends the subscription as lost with a TopologyLostError",
+	},
+	"ends a subscription new to a topic whose stream was deleted as lost": {
+		decorator: () => (healthy) => new CreatesPositionsOnDeletedTopics(healthy),
+		failsOn:
+			"the start ends the new subscription as lost with a TopologyLostError",
 	},
 };

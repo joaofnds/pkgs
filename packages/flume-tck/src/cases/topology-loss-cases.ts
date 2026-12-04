@@ -99,6 +99,27 @@ export const topologyLossCases = {
 		});
 	},
 
+	"ends a subscription new to a topic whose stream was deleted as lost": async (
+		fixture: ContractFixture,
+	) => {
+		const owner = fixture.instance();
+		owner.topic(fixture.topic);
+		await owner.start();
+		await owner.stop();
+		await fixture.deleteTopic();
+		const app = fixture.instance();
+		const charge = app.on(fixture.topic, "charge", fixture.handler());
+
+		await app.start();
+
+		assertClaim({
+			claim:
+				"the start ends the new subscription as lost with a TopologyLostError",
+			actual: ending(charge.state),
+			expected: LOST,
+		});
+	},
+
 	"ends a subscription whose position was deleted as lost on the next start":
 		async (fixture: ContractFixture) => {
 			const earlier = fixture.instance();

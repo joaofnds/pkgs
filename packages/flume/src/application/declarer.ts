@@ -5,6 +5,7 @@ import { TopicDeclaration } from "../domain/topic-declaration";
 import { SettingDifference, TopologyEntry } from "../domain/topology-entry";
 import { Declaration } from "../ports/declaration";
 import { TopologyDriftObservation } from "../ports/probe";
+import { TopologyLostError } from "../ports/topology-lost-error";
 import {
 	BrokerResource,
 	StoredEntry,
@@ -112,14 +113,28 @@ export class Declarer {
 		)
 			return LOST;
 
-		if (resource.kind === "absent")
-			await this.store.createPosition(subscription);
+		if (
+			resource.kind === "absent" &&
+			!(await this.positionCreated(subscription))
+		)
+			return LOST;
 
 		const recordDrift = await this.writeEntry(
 			address,
 			TopologyEntry.forSubscription(subscription, declaredAt),
 		);
 		return declared(resource, recordDrift, source);
+	}
+
+	private async positionCreated(subscription: Subscription): Promise<boolean> {
+		try {
+			await this.store.createPosition(subscription);
+			return true;
+		} catch (cause) {
+			if (cause instanceof TopologyLostError) return false;
+
+			throw cause;
+		}
 	}
 
 	private async writeEntry(

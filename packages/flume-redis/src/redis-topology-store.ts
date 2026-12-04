@@ -5,6 +5,7 @@ import {
 	Subscription,
 	TopicDeclaration,
 	TopologyEntryAddress,
+	TopologyLostError,
 	TopologyStore,
 } from "@joaofnds/flume";
 import { RESP_TYPES } from "redis";
@@ -78,10 +79,15 @@ export class RedisTopologyStore implements TopologyStore {
 	}
 
 	async createPosition(subscription: Subscription): Promise<void> {
-		await this.createGroup(
-			topicStreamKey(subscription.topic),
-			groupName(subscription),
-		);
+		const stream = topicStreamKey(subscription.topic);
+		try {
+			await this.createGroup(stream, groupName(subscription));
+		} catch (cause) {
+			if (!(await this.streamPresent(stream)))
+				throw new TopologyLostError(cause);
+
+			throw cause;
+		}
 	}
 
 	private async createStream(key: string): Promise<void> {

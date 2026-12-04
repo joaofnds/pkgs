@@ -78,8 +78,9 @@ an undeclared topic is rejected as `not-declared` until then.
 Topology loss: deleting a running subscription's position ends it as `lost` while
 its sibling keeps handling events, deleting a topic's stream ends every running
 subscription of the topic as `lost`, an emit to that topic is rejected as `lost`,
-and a position deleted while its subscription was stopped ends it as `lost` on the
-next start.
+a position deleted while its subscription was stopped ends it as `lost` on the
+next start, and a subscription new to a topic whose stream was deleted ends as
+`lost` at its first start.
 
 Routing and lifetimes: competing consumers of one subscription split its work,
 each independent subscription receives every event, and successive consumer

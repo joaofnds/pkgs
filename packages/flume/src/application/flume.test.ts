@@ -589,6 +589,16 @@ describe(Flume, () => {
 				expect(refund.state).toEqual(lost);
 			});
 
+			it("ends a subscription new to a lost topic another namespace declared as lost", async () => {
+				await declaredByAnotherNamespace("orders");
+				server.deleteTopic(new Topic("orders"));
+				const charge = flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect(charge.state).toEqual(lost);
+			});
+
 			it("leaves a lost topic stream deleted", async () => {
 				await declaredEarlier([]);
 				server.deleteTopic(new Topic("orders"));
@@ -802,6 +812,19 @@ describe(Flume, () => {
 				expect(await rejectionOf(flume.start())).toEqual(
 					anError(FlumeAlreadyStartedError),
 				);
+			});
+		});
+
+		describe("when creating a subscription's position fails", () => {
+			it("rejects with the broker's error and closes the broker", async () => {
+				const refused = new Error("position refused");
+				await declaredByAnotherNamespace("orders");
+				server.failPositionCreatesWith(refused);
+				flume.on("orders", "charge", new RecordingHandler());
+
+				const rejection = await rejectionOf(flume.start());
+
+				expect([rejection, broker.connected]).toEqual([refused, false]);
 			});
 		});
 

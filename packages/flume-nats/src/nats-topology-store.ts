@@ -6,6 +6,7 @@ import {
 	Subscription,
 	TopicDeclaration,
 	TopologyEntryAddress,
+	TopologyLostError,
 	TopologyStore,
 } from "@joaofnds/flume";
 import {
@@ -134,16 +135,26 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	async createPosition(subscription: Subscription): Promise<void> {
-		await this.session().manager.consumers.add(
-			topicStreamName(subscription.topic),
-			{
-				durable_name: consumerName(subscription),
-				ack_policy: AckPolicy.Explicit,
-				ack_wait: ackWait(subscription),
-				deliver_policy: DeliverPolicy.New,
-				max_deliver: -1,
-			},
-		);
+		try {
+			await this.session().manager.consumers.add(
+				topicStreamName(subscription.topic),
+				{
+					durable_name: consumerName(subscription),
+					ack_policy: AckPolicy.Explicit,
+					ack_wait: ackWait(subscription),
+					deliver_policy: DeliverPolicy.New,
+					max_deliver: -1,
+				},
+			);
+		} catch (cause) {
+			if (
+				cause instanceof JetStreamApiError &&
+				cause.code === JetStreamApiCodes.StreamNotFound
+			)
+				throw new TopologyLostError(cause);
+
+			throw cause;
+		}
 	}
 }
 

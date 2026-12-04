@@ -815,6 +815,26 @@ describe(FakeBroker, () => {
 			]).toEqual([{ kind: "absent" }, { kind: "absent" }]);
 		});
 
+		it("refuses a position on a deleted topic as lost", async () => {
+			broker.server.deleteTopic(sub.topic);
+
+			const error = await rejectionOf(broker.topology.createPosition(sub));
+
+			expect(error).toBeInstanceOf(TopologyLostError);
+		});
+
+		it("creates a position once a deleted topic is created again", async () => {
+			broker.server.deleteTopic(sub.topic);
+			broker.server.createTopic(sub.topic);
+
+			await broker.topology.createPosition(sub);
+
+			expect(broker.server.inspectPosition(sub)).toEqual({
+				kind: "present",
+				settings: [],
+			});
+		});
+
 		it("rejects a publish to a deleted topic as lost, recording nothing", async () => {
 			broker.server.deleteTopic(orders);
 

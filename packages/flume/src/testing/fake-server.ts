@@ -3,6 +3,7 @@ import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import { FlumeInstance } from "../ports/flume-instance";
+import { TopologyLostError } from "../ports/topology-lost-error";
 import {
 	BrokerResource,
 	BrokerSetting,
@@ -30,6 +31,7 @@ export class FakeServer {
 	private readonly positions = new Map<string, Position>();
 	private readonly lostTopics = new Set<string>();
 	private sequence = 0;
+	private positionCreateError: unknown;
 
 	constructor(readonly leaseMs = DEFAULT_FAKE_LEASE_MS) {}
 
@@ -104,7 +106,14 @@ export class FakeServer {
 		return { kind: "present", settings: position.settings };
 	}
 
+	failPositionCreatesWith(error: unknown): void {
+		this.positionCreateError = error;
+	}
+
 	createPosition(subscription: Subscription): void {
+		if (this.positionCreateError !== undefined) throw this.positionCreateError;
+		if (this.isLost(subscription.topic)) throw new TopologyLostError();
+
 		if (!this.positions.has(subscription.key()))
 			this.seedPosition(subscription, []);
 	}

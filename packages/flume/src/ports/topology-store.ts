@@ -32,6 +32,9 @@ export interface TopologyStore {
 	/** A topic another writer created first counts as created. */
 	createTopic(declaration: TopicDeclaration): Promise<void>;
 	inspectPosition(subscription: Subscription): Promise<BrokerResource>;
-	/** A position another writer created first counts as created. */
+	/**
+	 * A position another writer created first counts as created. Rejects with
+	 * TopologyLostError when the topic's stream is gone.
+	 */
 	createPosition(subscription: Subscription): Promise<void>;
 }
