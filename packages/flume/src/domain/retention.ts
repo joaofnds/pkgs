@@ -1,0 +1,35 @@
+import { InvalidDeclarationError } from "./invalid-declaration-error";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const MIN_RETENTION_AGE_MS = 60 * 1000;
+export const MAX_RETENTION_AGE_MS = 365 * DAY_MS;
+export const DEFAULT_RETENTION_AGE_MS = 7 * DAY_MS;
+
+export type RetentionStrategy = "untilAcknowledged";
+
+export class Retention {
+	static readonly DEFAULT = Retention.untilAcknowledged({
+		maxAgeMs: DEFAULT_RETENTION_AGE_MS,
+	});
+
+	private constructor(
+		readonly strategy: RetentionStrategy,
+		readonly maxAgeMs: number,
+	) {
+		Object.freeze(this);
+	}
+
+	static untilAcknowledged({ maxAgeMs }: { maxAgeMs: number }): Retention {
+		if (
+			!Number.isSafeInteger(maxAgeMs) ||
+			maxAgeMs < MIN_RETENTION_AGE_MS ||
+			maxAgeMs > MAX_RETENTION_AGE_MS
+		)
+			throw new InvalidDeclarationError({
+				field: "retention.maxAgeMs",
+				requirement: `an integer from ${MIN_RETENTION_AGE_MS} through ${MAX_RETENTION_AGE_MS} ms`,
+			});
+
+		return new Retention("untilAcknowledged", maxAgeMs);
+	}
+}

@@ -37,6 +37,7 @@ export * from "./domain/event-id";
 export * from "./domain/frame-limits";
 export * from "./domain/frame-too-large-error";
 export * from "./domain/invalid-dead-letter-error";
+export * from "./domain/invalid-declaration-error";
 export * from "./domain/invalid-delivery-error";
 export * from "./domain/invalid-envelope-error";
 export * from "./domain/invalid-event-id-error";
@@ -46,6 +47,7 @@ export * from "./domain/invalid-retry-policy-error";
 export type { NameKind } from "./domain/name";
 export * from "./domain/parking-address";
 export * from "./domain/permanent-failure";
+export * from "./domain/retention";
 export {
 	DEFAULT_MAX_ATTEMPTS,
 	MAX_MAX_ATTEMPTS,
