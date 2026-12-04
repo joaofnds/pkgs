@@ -12,6 +12,7 @@ import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
 import { IgnoresStop } from "./mutants/ignores-stop";
 import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
+import { OverwritesEntries } from "./mutants/overwrites-entries";
 import { PublishesTwice } from "./mutants/publishes-twice";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
@@ -46,6 +47,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		decorator: () => (healthy) => new ReportsNoSettings(healthy),
 		failsOn: "the start reports each differing broker setting as drift",
 	},
+	"reports what the record holds differently from a later declaration as drift without overwriting it":
+		{
+			decorator: () => (healthy) => new OverwritesEntries(healthy),
+			failsOn:
+				"the later start reports each setting the record holds differently, and the earlier instance, which matches the record, reports none",
+		},
 	"holds a subscription on an undeclared topic in starting until the owner declares it":
 		{
 			decorator: () => (healthy) => new ReadsEveryTopicEntryAsPresent(healthy),

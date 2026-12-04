@@ -1,4 +1,4 @@
-import { PublishRejectedError } from "@joaofnds/flume";
+import { PublishRejectedError, Retention, RetryPolicy } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
@@ -72,6 +72,55 @@ export const declarationCases = {
 					topic: fixture.topic,
 					...setting,
 				})),
+			});
+		},
+
+	"reports what the record holds differently from a later declaration as drift without overwriting it":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic, {
+				retention: Retention.untilAcknowledged({ maxAgeMs: 3_600_000 }),
+			});
+			earlier.on(fixture.topic, "charge", fixture.handler(), {
+				retry: new RetryPolicy({ maxAttempts: 3 }),
+			});
+			await earlier.start();
+			const later = fixture.instance();
+			later.topic(fixture.topic, {
+				retention: Retention.untilAcknowledged({ maxAgeMs: 86_400_000 }),
+			});
+			later.on(fixture.topic, "charge", fixture.handler(), {
+				retry: new RetryPolicy({ maxAttempts: 7 }),
+			});
+
+			await later.start();
+
+			assertClaim({
+				claim:
+					"the later start reports each setting the record holds differently, and the earlier instance, which matches the record, reports none",
+				actual: {
+					later: later.status().drift,
+					earlier: earlier.status().drift,
+				},
+				expected: {
+					later: [
+						{
+							topic: fixture.topic,
+							field: "maxAgeMs",
+							declared: 86_400_000,
+							actual: 3_600_000,
+						},
+						{
+							topic: fixture.topic,
+							namespace: "tck",
+							subscription: "charge",
+							field: "maxAttempts",
+							declared: 7,
+							actual: 3,
+						},
+					],
+					earlier: [],
+				},
 			});
 		},
 
