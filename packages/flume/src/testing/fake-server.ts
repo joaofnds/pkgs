@@ -1,3 +1,4 @@
+import { DeliveryMode } from "../domain/delivery-mode";
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
@@ -153,6 +154,8 @@ export class FakeServer {
 		if (this.positions.has(subscription.key())) return;
 
 		this.seedPosition(subscription, []);
+		if (subscription.delivery === DeliveryMode.Competing)
+			this.group(subscription.key(), subscription);
 		if (start === "retained") this.offerHeld(subscription);
 	}
 

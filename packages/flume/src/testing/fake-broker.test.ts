@@ -288,6 +288,17 @@ describe(FakeBroker, () => {
 			).toEqual([["user.created", Uint8Array.of(7), 1]]);
 		});
 
+		it("keeps for a position what is published before its first consumer joins", async () => {
+			const audit = subscription("audit");
+			broker.server.createPosition(audit, "new");
+			await publish(1);
+
+			const late = await member(audit, ack);
+			await broker.idle();
+
+			expect(attempts(late.seen)).toEqual([[1, 1]]);
+		});
+
 		it("delivers every message to each subscription of the topic", async () => {
 			const charge = await member(subscription("charge"), ack);
 			const audit = await member(subscription("audit"), ack);
