@@ -52,7 +52,6 @@ export interface Consumer {
 export interface Broker extends Publisher, Consumer {
 	readonly lifetime: ConsumerObservation;
 	connect(): Promise<void>;
-	/** Creates what is missing, and writes each missing record entry create-if-absent. */
 	declare(declaration: Declaration): Promise<void>;
 	close(): Promise<void>;
 	consume(
