@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
 	Broker,
+	Clock,
 	createFlumeInstance,
 	DeliveredMessage,
 	DeliveryMode,
@@ -14,7 +15,7 @@ import {
 	Topic,
 	TopicDeclaration,
 } from "@joaofnds/flume";
-import { RecordingHandler } from "@joaofnds/flume/testing";
+import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
 import { brokerUrl } from "./broker-url";
@@ -31,9 +32,11 @@ afterAll(async () => {
 	inspector.destroy();
 });
 
-async function connectedBroker(): Promise<Broker> {
+async function connectedBroker(
+	clock: Clock = new SystemClock(),
+): Promise<Broker> {
 	const broker = redisBroker({ url: brokerUrl() })(
-		createFlumeInstance({ clock: new SystemClock(), random }),
+		createFlumeInstance({ clock, random }),
 	);
 	brokers.push(broker);
 
@@ -118,9 +121,30 @@ describe("RedisBroker", () => {
 			]);
 		});
 
+		it("refuses a topic whose stream key holds another type and leaves the key", async () => {
+			const topic = uniqueTopic();
+			const key = `flume:{${topic.name}}:stream`;
+			const broker = await connectedBroker();
+			await inspector.set(key, "kept");
+
+			const failure = await broker.declare(declaration(topic)).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+			expect([failure, await inspector.get(key)]).toEqual([
+				expect.objectContaining({
+					name: "UnexpectedRedisTypeError",
+					key,
+					type: "string",
+				}),
+				"kept",
+			]);
+		});
+
 		it("writes each record entry at the server time of the first declaration", async () => {
 			const topic = uniqueTopic();
-			const broker = await connectedBroker();
+			const broker = await connectedBroker(new FakeClock());
 			const before = await serverTimeMs();
 
 			await broker.declare(declaration(topic));

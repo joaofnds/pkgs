@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
 	Broker,
+	Clock,
 	createFlumeInstance,
 	DeliveredMessage,
 	DeliveryMode,
@@ -13,7 +14,7 @@ import {
 	Topic,
 	TopicDeclaration,
 } from "@joaofnds/flume";
-import { RecordingHandler } from "@joaofnds/flume/testing";
+import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	AckPolicy,
 	DeliverPolicy,
@@ -67,9 +68,11 @@ async function connectionsOf(user: string): Promise<number> {
 	}
 }
 
-async function connectedBroker(): Promise<Broker> {
+async function connectedBroker(
+	clock: Clock = new SystemClock(),
+): Promise<Broker> {
 	const broker = natsBroker({ servers: [brokerUrl()] })(
-		createFlumeInstance({ clock: new SystemClock(), random }),
+		createFlumeInstance({ clock, random }),
 	);
 	brokers.push(broker);
 
@@ -268,7 +271,7 @@ describe("NatsBroker", () => {
 
 		it("writes each record entry at the server time of the first declaration", async () => {
 			const topic = uniqueTopic();
-			const broker = await connectedBroker();
+			const broker = await connectedBroker(new FakeClock());
 			await broker.declare({ topics: [], subscriptions: [] });
 			const before = await serverTimeMs();
 
