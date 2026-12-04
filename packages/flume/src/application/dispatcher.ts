@@ -110,7 +110,9 @@ export class Dispatcher {
 					() => new PublishRefusedError("disconnected", id),
 				);
 
-			await this.send(topic, id, frame, deadline);
+			await this.send(topic, id, frame, deadline).catch((failure: unknown) =>
+				this.explained(topic, failure, deadline),
+			);
 		} catch (error) {
 			if (!isPublishFailure(error)) throw error;
 
@@ -166,17 +168,32 @@ export class Dispatcher {
 		}
 	}
 
-	private within(
-		operation: Promise<void>,
+	private async explained(
+		topic: Topic,
+		failure: unknown,
+		deadline: Deadline,
+	): Promise<never> {
+		if (!(failure instanceof PublishRejectedError) || failure.cause !== "lost")
+			throw failure;
+
+		throw await this.within(
+			this.topics.explainLoss(topic, failure),
+			deadline,
+			() => failure,
+		);
+	}
+
+	private within<T>(
+		operation: Promise<T>,
 		deadline: Deadline,
 		expired: () => PublishFailure,
-	): Promise<void> {
+	): Promise<T> {
 		return new Promise((resolve, reject) => {
 			const cancelTimer = deadline.onExpiry(() => reject(expired()));
 			operation.then(
-				() => {
+				(value) => {
 					cancelTimer();
-					resolve();
+					resolve(value);
 				},
 				(error: unknown) => {
 					cancelTimer();

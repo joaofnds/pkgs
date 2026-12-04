@@ -1858,6 +1858,86 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("to a topic whose entry is retired", () => {
+			beforeEach(() => declaredByAnotherNamespace("orders"));
+
+			it("rejects the event as retired without publishing it", async () => {
+				retireTopic(server, "orders");
+				await flume.start();
+
+				const emitted = flume.emit("orders", "one");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRejectedError, { cause: "retired" }),
+				);
+				expect(broker.published).toHaveLength(0);
+			});
+
+			it("rejects the event as retired when it declared the topic too", async () => {
+				retireTopic(server, "orders");
+				flume.topic("orders");
+				await flume.start();
+
+				const emitted = flume.emit("orders", "one");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRejectedError, { cause: "retired" }),
+				);
+				expect(broker.published).toHaveLength(0);
+			});
+
+			it("rejects the event as retired once the retire deletes a stream it published to", async () => {
+				await flume.start();
+				await flume.emit("orders", "one");
+				retireTopic(server, "orders");
+				server.deleteTopic(new Topic("orders"));
+
+				const emitted = flume.emit("orders", "two");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRejectedError, { cause: "retired" }),
+				);
+			});
+		});
+
+		describe("to a topic whose stream is gone and whose entry cannot be read", () => {
+			it("rejects the event as lost", async () => {
+				await declaredByAnotherNamespace("orders");
+				await flume.start();
+				await flume.emit("orders", "one");
+				server.deleteTopic(new Topic("orders"));
+				broker.failDeclaresWith(new Error("control connection reset"));
+
+				const emitted = flume.emit("orders", "two");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRejectedError, { cause: "lost" }),
+				);
+			});
+		});
+
+		describe("to a topic whose entry is not a record entry", () => {
+			it("rejects the event as an invalid record without publishing it", async () => {
+				await declaredByAnotherNamespace("orders");
+				const address = { kind: "topic", topic: new Topic("orders") } as const;
+				const stored = server.readEntry(address);
+				if (stored.kind === "absent") throw new Error("no entry to corrupt");
+				server.replaceEntry(
+					address,
+					stored.bytes,
+					new TextEncoder().encode("{"),
+				);
+				await flume.start();
+
+				const emitted = flume.emit("orders", "one");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRejectedError, { cause: "invalid-record" }),
+				);
+				expect(broker.published).toHaveLength(0);
+			});
+		});
+
 		describe("when the topic's entry cannot be read", () => {
 			it("refuses the event as disconnected without publishing it", async () => {
 				await flume.start();

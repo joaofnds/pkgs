@@ -24,6 +24,7 @@ export interface DeclarationOutcome {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly waiting: readonly Subscription[];
 	readonly ended: readonly TopologyEnd[];
+	readonly retiredTopics: readonly Topic[];
 }
 
 type Declared =
@@ -70,9 +71,11 @@ export class Declarer {
 		const drift: TopologyDriftObservation[] = [];
 		const waiting: Subscription[] = [];
 		const ended: TopologyEnd[] = [];
+		const retiredTopics: Topic[] = [];
 
 		for (const topic of declaration.topics) {
 			const outcome = await this.declareTopic(topic, declaredAt);
+			if (outcome === RETIRED) retiredTopics.push(topic.topic);
 			if (outcome.kind === "ended")
 				endedTopics.set(topic.topic.key(), outcome.reason);
 			else drift.push(...outcome.drift);
@@ -107,7 +110,7 @@ export class Declarer {
 			else drift.push(...outcome.drift);
 		}
 
-		return { drift, waiting, ended };
+		return { drift, waiting, ended, retiredTopics };
 	}
 
 	async reconcile(

@@ -480,6 +480,31 @@ describe(Dispatcher, () => {
 		});
 	});
 
+	describe("when the topic's entry read after a lost publish outlasts the publish deadline", () => {
+		it("rejects the event as lost", async () => {
+			const store = new GatedTopologyStore(new FakeServer(), clock, () => {});
+			const topics = new DeclaredTopics(store);
+			topics.add(topic);
+			broker.rejectPublishes("lost");
+			store.hold();
+			const rejected = rejectionOf(
+				new Dispatcher(broker, topics, codec, clock, random, probe, {
+					producer: "test",
+				}).dispatch(topic, "payload"),
+			);
+			await nextTurn();
+
+			clock.advance(publishDeadlineMs);
+			const rejection = await rejected;
+			store.release();
+			await nextTurn();
+
+			expect(rejection).toEqual(
+				anError(PublishRejectedError, { cause: "lost" }),
+			);
+		});
+	});
+
 	describe("publish window", () => {
 		const frameOverhead = new Envelope({
 			id: new EventId({ producer: "test", value: "e-00" }),

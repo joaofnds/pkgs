@@ -1,8 +1,12 @@
 import { EventId } from "../domain/event-id";
+import { InvalidRecordEntryError } from "../domain/invalid-record-entry-error";
 import { Topic } from "../domain/topic";
+import { TopologyEntry, TopologyEntryState } from "../domain/topology-entry";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { StoredEntry, TopologyStore } from "../ports/topology-store";
+
+type TopicEntryState = "undeclared" | TopologyEntryState;
 
 export class DeclaredTopics {
 	private readonly known = new Set<string>();
@@ -13,16 +17,52 @@ export class DeclaredTopics {
 		this.known.add(topic.key());
 	}
 
+	forget(topic: Topic): void {
+		this.known.delete(topic.key());
+	}
+
 	declared(topic: Topic): boolean {
 		return this.known.has(topic.key());
 	}
 
 	async confirm(topic: Topic, eventId: EventId): Promise<void> {
-		const entry = await this.read(topic, eventId);
-		if (entry.kind === "absent")
+		const state = await this.state(topic, eventId);
+		if (state === "undeclared")
 			throw new PublishRejectedError("not-declared", eventId);
+		if (state === "retired") throw new PublishRejectedError("retired", eventId);
 
 		this.add(topic);
+	}
+
+	async explainLoss(
+		topic: Topic,
+		loss: PublishRejectedError,
+	): Promise<PublishRejectedError> {
+		try {
+			if ((await this.state(topic, loss.eventId)) !== "retired") return loss;
+		} catch {
+			return loss;
+		}
+
+		this.forget(topic);
+		return new PublishRejectedError("retired", loss.eventId);
+	}
+
+	private async state(
+		topic: Topic,
+		eventId: EventId,
+	): Promise<TopicEntryState> {
+		const entry = await this.read(topic, eventId);
+		if (entry.kind === "absent") return "undeclared";
+
+		try {
+			return TopologyEntry.decode(entry.bytes, "topic").state;
+		} catch (cause) {
+			if (cause instanceof InvalidRecordEntryError)
+				throw new PublishRejectedError("invalid-record", eventId);
+
+			throw cause;
+		}
 	}
 
 	private async read(topic: Topic, eventId: EventId): Promise<StoredEntry> {

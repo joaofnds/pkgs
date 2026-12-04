@@ -372,10 +372,10 @@ export class Flume {
 	private async run(signal: AbortSignal): Promise<void> {
 		try {
 			await this.broker.connect(signal);
-			const { drift, waiting, ended } = await this.declarer.declare(
-				this.declaration(),
-			);
+			const { drift, waiting, ended, retiredTopics } =
+				await this.declarer.declare(this.declaration());
 			this.reportDrift(drift);
+			for (const topic of retiredTopics) this.declaredTopics.forget(topic);
 
 			await this.worker.start({ waiting, ended });
 			this.declarationWait.start(waiting);

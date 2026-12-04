@@ -335,7 +335,12 @@ rejects with one of three errors, each carrying the event ID, generated IDs
 included, as `eventId` and the reason as `cause`. A `PublishRefusedError` was
 not stored, and a retry can succeed once its cause, such as `disconnected` or
 `window-full`, clears. A `PublishRejectedError` was not stored, and a retry
-fails the same way until the topology or the message changes. A
+fails the same way until the topology or the message changes. Its cause is
+`retired` for a topic whose record entry is retired, read on the first emit to
+a topic the instance did not declare, at the start for one it did, and again
+when the broker reports the topic's stream gone, which otherwise rejects with
+`lost`. A topic entry that is not a valid record entry rejects with
+`invalid-record`. A
 `PublishUnknownError` may already be stored. Its cause is `deadline` when the
 broker confirmed nothing before the publish deadline, and `unclassified` when the
 adapter threw an error of none of the three classes, which it carries as
