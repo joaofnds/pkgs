@@ -53,6 +53,7 @@ import {
 	JetStreamManager,
 	jetstreamManager,
 	RetentionPolicy,
+	StorageType,
 } from "@nats-io/jetstream";
 import {
 	AuthorizationError,
@@ -69,6 +70,8 @@ import { brokerUrl } from "./broker-url";
 
 const HOUR_MS = 60 * 60 * 1000;
 const REPLICAS_NOT_SUPPORTED = 10074;
+const MAX_TOPIC_NAME_LENGTH = 128;
+const MAX_PART_NAME_LENGTH = 64;
 const random = new SystemRandom();
 
 interface StoredEntry {
@@ -985,6 +988,75 @@ describe("NatsBroker", () => {
 			await new Declarer(second.topology).declare(declaration(topic));
 
 			expect(await entry(`flume_topology.topic.${token}`)).toEqual(firstEntry);
+		});
+
+		describe("when every name is as long as its limit allows", () => {
+			function longestNames() {
+				const id = random.id();
+				const topic = new Topic(
+					`${"t".repeat(MAX_TOPIC_NAME_LENGTH - id.length - 1)}.${id}`,
+				);
+				const namespace = "n".repeat(MAX_PART_NAME_LENGTH);
+				const name = "s".repeat(MAX_PART_NAME_LENGTH);
+				return {
+					topic,
+					token: topic.name.replaceAll(".", "_"),
+					subscription: new Subscription({
+						topic,
+						namespace,
+						name,
+						handler: new RecordingHandler(),
+						retry: new RetryPolicy({ maxAttempts: 3 }),
+						delivery: DeliveryMode.Competing,
+					}),
+					consumer: `${namespace}__${name}`,
+				};
+			}
+
+			it("creates the topic stream and the competing consumer on the file store", async () => {
+				const { topic, token, subscription, consumer } = longestNames();
+				const broker = await connectedBroker();
+
+				await new Declarer(broker.topology).declare({
+					topics: declaration(topic).topics,
+					subscriptions: [subscription],
+				});
+
+				const stream = await manager.streams.info(`flume__${token}`);
+				const position = await manager.consumers.info(
+					`flume__${token}`,
+					consumer,
+				);
+				expect({
+					stream: [stream.config.name.length, stream.config.storage],
+					consumer: [position.name.length, position.config.ack_policy],
+				}).toEqual({
+					stream: [135, StorageType.File],
+					consumer: [130, AckPolicy.Explicit],
+				});
+			});
+
+			it("leaves the file store room for the 144-character redrive stream and its consumer", async () => {
+				const { token, consumer } = longestNames();
+				const redrive = `flume__${token}__redrive`;
+
+				await manager.streams.add({
+					name: redrive,
+					subjects: [`flume.r.${token}.>`],
+					storage: StorageType.File,
+				});
+				await manager.consumers.add(redrive, {
+					durable_name: consumer,
+					ack_policy: AckPolicy.Explicit,
+				});
+
+				const stream = await manager.streams.info(redrive);
+				expect([
+					stream.config.name.length,
+					stream.config.storage,
+					stream.state.consumer_count,
+				]).toEqual([144, StorageType.File, 1]);
+			});
 		});
 	});
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { SubscriptionAddress, Topic } from "@joaofnds/flume";
 import {
+	consumerName,
 	subscriptionEntrySubject,
 	subscriptionOfEntrySubject,
 } from "./nats-names";
@@ -25,6 +26,36 @@ describe(subscriptionOfEntrySubject, () => {
 			);
 
 			expect(read).toEqual(address);
+		},
+	);
+});
+
+describe(consumerName, () => {
+	it.each([
+		[
+			["a.b", "c"],
+			["a", "b.c"],
+		],
+		[
+			["a.b.c", "d"],
+			["a.b", "c.d"],
+		],
+	])(
+		"gives namespace and subscription %p a name apart from %p",
+		([firstNamespace, firstName], [secondNamespace, secondName]) => {
+			const topic = new Topic("orders");
+			const first = new SubscriptionAddress({
+				topic,
+				namespace: firstNamespace,
+				name: firstName,
+			});
+			const second = new SubscriptionAddress({
+				topic,
+				namespace: secondNamespace,
+				name: secondName,
+			});
+
+			expect(consumerName(first)).not.toBe(consumerName(second));
 		},
 	);
 });
