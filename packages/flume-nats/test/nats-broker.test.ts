@@ -38,6 +38,7 @@ import {
 	connect,
 	NatsConnection,
 	nanos,
+	PermissionViolationError,
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { NatsBrokerAlreadyConnectedError, natsBroker } from "../src/index";
@@ -60,7 +61,7 @@ function asUser(user: string) {
 	return usernamePasswordAuthenticator(user, user);
 }
 
-function declaration(topic: Topic) {
+function declaration(topic: Topic, namespace = "shipping") {
 	return {
 		topics: [
 			new TopicDeclaration({
@@ -72,7 +73,7 @@ function declaration(topic: Topic) {
 		subscriptions: [
 			new Subscription({
 				topic,
-				namespace: "shipping",
+				namespace,
 				name: "label.print",
 				handler: new RecordingHandler(),
 				retry: new RetryPolicy({ maxAttempts: 3 }),
@@ -410,6 +411,74 @@ describe("NatsBroker", () => {
 			await msg.ack();
 
 			expect([pendingBefore, await ackPending(token)]).toEqual([1, 0]);
+		});
+
+		describe("when the server refuses one subscription for good", () => {
+			async function twoSubscriptions(broker: Broker) {
+				const refused = uniqueTopic();
+				const healthy = declaration(uniqueTopic().topic);
+				const refusedDeclaration = declaration(refused.topic, "refused");
+				await broker.declare(refusedDeclaration);
+				await broker.declare(healthy);
+				const refusedConsumer = await broker.consume(
+					refusedDeclaration.subscriptions[0],
+					async () => {},
+				);
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				const healthyConsumer = await broker.consume(
+					healthy.subscriptions[0],
+					async (msg) => delivered.resolve(msg),
+				);
+				consumers.push(refusedConsumer, healthyConsumer);
+
+				return {
+					refusedStream: `flume__${refused.token}`,
+					refusedConsumer,
+					async healthyReceives() {
+						await broker.publish(
+							healthy.subscriptions[0].topic,
+							new Uint8Array([2]),
+							new EventId({ producer: "billing", value: "e-2" }),
+						);
+						return [
+							(await delivered.promise).body,
+							healthyConsumer.lifetime.state.status,
+						];
+					},
+				};
+			}
+
+			it("ends only the subscription whose consumer was deleted", async () => {
+				const broker = await connectedBroker();
+				const { refusedStream, refusedConsumer, healthyReceives } =
+					await twoSubscriptions(broker);
+
+				await manager.consumers.delete(refusedStream, "refused__label_print");
+
+				expect([
+					(await refusedConsumer.lifetime.terminal).status,
+					await healthyReceives(),
+				]).toEqual(["terminal", [new Uint8Array([2]), "running"]]);
+			});
+
+			it("ends only the subscription the server denies pulls to", async () => {
+				const broker = natsBroker({
+					servers: [brokerUrl()],
+					authenticator: asUser("nopull"),
+				})(createFlumeInstance({ clock: new SystemClock(), random }));
+				brokers.push(broker);
+				await broker.connect();
+				const { refusedConsumer, healthyReceives } =
+					await twoSubscriptions(broker);
+
+				const outcome = await refusedConsumer.lifetime.terminal;
+
+				expect([
+					outcome.status === "terminal" &&
+						outcome.cause instanceof PermissionViolationError,
+					await healthyReceives(),
+				]).toEqual([true, [new Uint8Array([2]), "running"]]);
+			});
 		});
 
 		describe("when the connection fails", () => {

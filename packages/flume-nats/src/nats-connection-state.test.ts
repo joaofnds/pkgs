@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { Status } from "@nats-io/transport-node";
+import { PermissionViolationError, Status } from "@nats-io/transport-node";
 import { NatsConnectionState } from "./nats-connection-state";
 import { StatusFeed } from "./test-support/status-feed";
 
@@ -52,6 +52,55 @@ describe(NatsConnectionState, () => {
 
 		unsubscribe();
 		await feed.push(disconnect);
+
+		expect(heard).toBe(0);
+	});
+
+	it("tells each denial listener about a publish the server denied", async () => {
+		const feed = new StatusFeed();
+		const state = new NatsConnectionState(feed);
+		const denied: PermissionViolationError[] = [];
+		state.onPublishDenied((denial) => denied.push(denial));
+		const denial = new PermissionViolationError(
+			'Permissions Violation for Publish to "orders"',
+			"publish",
+			"orders",
+		);
+
+		await feed.push({ type: "error", error: denial });
+
+		expect(denied).toEqual([denial]);
+	});
+
+	it("keeps a subscription the server denied from the denial listeners", async () => {
+		const feed = new StatusFeed();
+		const state = new NatsConnectionState(feed);
+		let heard = 0;
+		state.onPublishDenied(() => heard++);
+
+		await feed.push({
+			type: "error",
+			error: new PermissionViolationError(
+				'Permissions Violation for Subscription to "orders"',
+				"subscription",
+				"orders",
+			),
+		});
+
+		expect(heard).toBe(0);
+	});
+
+	it("stops telling a denial listener that unsubscribed", async () => {
+		const feed = new StatusFeed();
+		const state = new NatsConnectionState(feed);
+		let heard = 0;
+		const unsubscribe = state.onPublishDenied(() => heard++);
+
+		unsubscribe();
+		await feed.push({
+			type: "error",
+			error: new PermissionViolationError("denied", "publish", "orders"),
+		});
 
 		expect(heard).toBe(0);
 	});

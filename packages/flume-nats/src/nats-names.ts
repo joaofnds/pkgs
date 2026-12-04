@@ -25,3 +25,7 @@ export function topicEntrySubject(topic: Topic): string {
 export function subscriptionEntrySubject(sub: Subscription): string {
 	return `${TOPOLOGY_STREAM}.sub.${mapped(sub.topic.name)}.${mapped(sub.namespace)}.${mapped(sub.name)}`;
 }
+
+export function pullSubject(sub: Subscription): string {
+	return `$JS.API.CONSUMER.MSG.NEXT.${topicStreamName(sub.topic)}.${consumerName(sub)}`;
+}

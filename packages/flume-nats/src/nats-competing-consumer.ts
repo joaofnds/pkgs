@@ -9,6 +9,7 @@ import {
 import { Consumer, ConsumerMessages } from "@nats-io/jetstream";
 import { NatsConnectionState } from "./nats-connection-state";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
+import { pullSubject } from "./nats-names";
 import { isUnansweredPull } from "./unanswered-pull";
 
 export const MAX_PULL_EXPIRY_MS = 5_000;
@@ -25,7 +26,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 	private pull?: ConsumerMessages;
 	private reading?: Promise<void>;
 	private stopping = false;
-	private unwatch = () => {};
+	private unwatch: (() => void)[] = [];
 
 	constructor(
 		private readonly sub: Subscription,
@@ -36,7 +37,13 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 	) {}
 
 	async activate(): Promise<void> {
-		this.unwatch = this.connection.onDisconnect(() => this.owner.stall());
+		const subject = pullSubject(this.sub);
+		this.unwatch = [
+			this.connection.onDisconnect(() => this.owner.stall()),
+			this.connection.onPublishDenied((denial) => {
+				if (denial.subject === subject) this.end(denial);
+			}),
+		];
 		this.owner.resume();
 		this.reading = this.read();
 	}
@@ -92,7 +99,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 	private halt(): void {
 		this.stopping = true;
 		this.stopped.resolve();
-		this.unwatch();
+		for (const unwatch of this.unwatch) unwatch();
 		this.pull?.stop();
 	}
 
