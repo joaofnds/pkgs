@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
 	DeliveryBackoff,
 	RetryDelayOptions,
+	RetryDelaySettings,
 } from "../../domain/delivery-settings";
 import { InvalidFlumeConfigurationError } from "../../domain/invalid-flume-configuration-error";
 import { FakeClock } from "../../testing/fake-clock";
@@ -13,13 +14,12 @@ function policy(props: {
 	clock?: FakeClock;
 	settings?: RetryDelayOptions;
 	backoff?: DeliveryBackoff;
-	onBackoffFallback?: (reason: BackoffFallback) => void;
 }): RetryDelayPolicy {
 	return new RetryDelayPolicy(
 		props.clock ?? new FakeClock(),
 		props.random ?? new FakeRandom(0),
-		props.settings,
-		{ backoff: props.backoff, onBackoffFallback: props.onBackoffFallback },
+		new RetryDelaySettings(props.settings),
+		props.backoff,
 	);
 }
 
@@ -108,13 +108,13 @@ describe(RetryDelayPolicy, () => {
 
 		it.each(failures)("reports %s at most once a minute", (reason, backoff) => {
 			const reported: BackoffFallback[] = [];
+			const report = (reason: BackoffFallback) => reported.push(reason);
 			const delays = policy({
 				backoff,
-				onBackoffFallback: (r) => reported.push(r),
 			});
 
-			delays.delay("jobs", 1);
-			delays.delay("jobs", 2);
+			delays.delay("jobs", 1, undefined, report);
+			delays.delay("jobs", 2, undefined, report);
 
 			expect(reported).toEqual([reason]);
 		});
@@ -124,15 +124,15 @@ describe(RetryDelayPolicy, () => {
 			(reason, backoff) => {
 				const clock = new FakeClock();
 				const reported: BackoffFallback[] = [];
+				const report = (reason: BackoffFallback) => reported.push(reason);
 				const delays = policy({
 					clock,
 					backoff,
-					onBackoffFallback: (r) => reported.push(r),
 				});
-				delays.delay("jobs", 1);
+				delays.delay("jobs", 1, undefined, report);
 
 				clock.advance(59_999);
-				delays.delay("jobs", 1);
+				delays.delay("jobs", 1, undefined, report);
 
 				expect(reported).toEqual([reason]);
 			},
@@ -143,16 +143,16 @@ describe(RetryDelayPolicy, () => {
 			(reason, backoff) => {
 				const clock = new FakeClock(new Date("2026-06-18T12:00:00.000Z"));
 				const reported: BackoffFallback[] = [];
+				const report = (reason: BackoffFallback) => reported.push(reason);
 				const delays = policy({
 					clock,
 					backoff,
-					onBackoffFallback: (r) => reported.push(r),
 				});
-				delays.delay("jobs", 1);
+				delays.delay("jobs", 1, undefined, report);
 				clock.set(new Date("2026-06-18T11:00:00.000Z"));
 
 				clock.advance(60_000);
-				delays.delay("jobs", 1);
+				delays.delay("jobs", 1, undefined, report);
 
 				expect(reported).toEqual([reason, reason]);
 			},
@@ -161,15 +161,15 @@ describe(RetryDelayPolicy, () => {
 		it.each(failures)("reports %s again a minute later", (reason, backoff) => {
 			const clock = new FakeClock();
 			const reported: BackoffFallback[] = [];
+			const report = (reason: BackoffFallback) => reported.push(reason);
 			const delays = policy({
 				clock,
 				backoff,
-				onBackoffFallback: (r) => reported.push(r),
 			});
-			delays.delay("jobs", 1);
+			delays.delay("jobs", 1, undefined, report);
 
 			clock.advance(60000);
-			delays.delay("jobs", 1);
+			delays.delay("jobs", 1, undefined, report);
 
 			expect(reported).toEqual([reason, reason]);
 		});

@@ -1,11 +1,8 @@
 import {
 	DeliveryBackoff,
-	RetryDelayOptions,
 	RetryDelaySettings,
-	resolveRetryDelay,
 } from "../../domain/delivery-settings";
 import { InvalidFlumeConfigurationError } from "../../domain/invalid-flume-configuration-error";
-import { optionBag } from "../../domain/option-bag";
 import { Clock } from "../clock";
 import { observeFailure } from "../observe-failure";
 import { observeSafely } from "../observe-safely";
@@ -13,42 +10,23 @@ import { Random } from "../random";
 
 export type BackoffFallback = "invalid-delay" | "async-result" | "hook-threw";
 
-interface BackoffHooks {
-	readonly backoff?: DeliveryBackoff;
-	readonly onBackoffFallback?: (reason: BackoffFallback) => void;
-}
+type FallbackListener = (reason: BackoffFallback) => void;
 
 export class RetryDelayPolicy {
-	private readonly settings: RetryDelaySettings;
-	private readonly backoff?: DeliveryBackoff;
-	private readonly onFallback?: BackoffHooks["onBackoffFallback"];
 	private nextDiagnostic = -Infinity;
 
 	constructor(
 		private readonly clock: Clock,
 		private readonly random: Random,
-		settings: RetryDelayOptions = {},
-		hooks: BackoffHooks = {},
-	) {
-		const path = "subscription.retryDelay";
-		this.settings = resolveRetryDelay(settings, path);
-		const options = optionBag(hooks, path, ["backoff", "onBackoffFallback"]);
-		for (const name of ["backoff", "onBackoffFallback"] as const) {
-			if (options[name] !== undefined && typeof options[name] !== "function")
-				throw new InvalidFlumeConfigurationError(
-					`${path}.${name}`,
-					"a synchronous function",
-				);
-		}
-		this.backoff = options.backoff as BackoffHooks["backoff"];
-		this.onFallback =
-			options.onBackoffFallback as BackoffHooks["onBackoffFallback"];
-	}
+		private readonly settings: RetryDelaySettings,
+		private readonly backoff?: DeliveryBackoff,
+	) {}
+
 	delay(
 		owner: string,
 		attempt: number,
 		cause?: unknown,
-		onFallback = this.onFallback,
+		onFallback?: FallbackListener,
 	): number {
 		if (!Number.isSafeInteger(attempt) || attempt < 1)
 			throw new InvalidFlumeConfigurationError(
@@ -70,7 +48,7 @@ export class RetryDelayPolicy {
 		owner: string,
 		attempt: number,
 		cause: unknown,
-		onFallback: BackoffHooks["onBackoffFallback"],
+		onFallback: FallbackListener | undefined,
 	): number | undefined {
 		if (!this.backoff) return;
 		try {
@@ -106,7 +84,7 @@ export class RetryDelayPolicy {
 
 	private report(
 		reason: BackoffFallback,
-		onFallback: BackoffHooks["onBackoffFallback"],
+		onFallback: FallbackListener | undefined,
 	): void {
 		const now = this.clock.monotonicNow();
 		if (now < this.nextDiagnostic) return;

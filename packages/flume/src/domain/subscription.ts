@@ -4,7 +4,6 @@ import {
 	DeliveryBackoff,
 	RetryDelayOptions,
 	RetryDelaySettings,
-	resolveRetryDelay,
 } from "./delivery-settings";
 import { EventHandler } from "./event-handler";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
@@ -17,7 +16,6 @@ export class Subscription {
 	readonly name: string;
 	readonly handler: EventHandler;
 	readonly retryDelay: RetryDelaySettings;
-	readonly hasRetryDelayOverride: boolean;
 	readonly backoff?: DeliveryBackoff;
 	readonly retry: RetryPolicy;
 	readonly delivery: DeliveryMode;
@@ -48,10 +46,7 @@ export class Subscription {
 				"an object with a handle method",
 			);
 		}
-		this.retryDelay = resolveRetryDelay(props.retryDelay);
-		this.hasRetryDelayOverride = Object.values(this.retryDelay.source).includes(
-			"override",
-		);
+		this.retryDelay = new RetryDelaySettings(props.retryDelay);
 		const backoff = props.backoff;
 		if (backoff !== undefined && typeof backoff !== "function")
 			throw new InvalidFlumeConfigurationError(

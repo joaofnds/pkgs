@@ -28,12 +28,7 @@ export * from "./codec/payload-too-large-error";
 export * from "./domain/address-part";
 export * from "./domain/dead-letter";
 export * from "./domain/delivery-mode";
-export type {
-	DeliveryBackoff,
-	DeliveryBackoffContext,
-	RetryDelayOptions,
-	RetryDelaySettings,
-} from "./domain/delivery-settings";
+export * from "./domain/delivery-settings";
 export * from "./domain/envelope";
 export * from "./domain/envelope-error";
 export * from "./domain/event";

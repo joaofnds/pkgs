@@ -64,9 +64,12 @@ export class Worker {
 	private retryDelay(sub: Subscription): RetryDelayPolicy {
 		let policy = this.delays.get(sub);
 		if (!policy) {
-			policy = new RetryDelayPolicy(this.clock, this.random, sub.retryDelay, {
-				backoff: sub.backoff,
-			});
+			policy = new RetryDelayPolicy(
+				this.clock,
+				this.random,
+				sub.retryDelay,
+				sub.backoff,
+			);
 			this.delays.set(sub, policy);
 		}
 		return policy;
