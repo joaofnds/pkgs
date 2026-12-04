@@ -1,15 +1,19 @@
 import { ProbeLogger } from "./probe-logger";
 
+export type ConsoleSink = Pick<Console, "info" | "warn" | "error">;
+
 export class ConsoleProbeLogger implements ProbeLogger {
+	constructor(private readonly sink: ConsoleSink = console) {}
+
 	info(event: string, fields: Record<string, unknown>): void {
-		console.info(JSON.stringify({ event, ...fields }));
+		this.sink.info(JSON.stringify({ event, ...fields }));
 	}
 
 	warn(event: string, fields: Record<string, unknown>): void {
-		console.warn(JSON.stringify({ event, ...fields }));
+		this.sink.warn(JSON.stringify({ event, ...fields }));
 	}
 
 	error(event: string, fields: Record<string, unknown>): void {
-		console.error(JSON.stringify({ event, ...fields }));
+		this.sink.error(JSON.stringify({ event, ...fields }));
 	}
 }

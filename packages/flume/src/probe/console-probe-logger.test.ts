@@ -1,25 +1,33 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { ConsoleProbeLogger } from "./console-probe-logger";
+import { describe, expect, it } from "bun:test";
+import { ConsoleProbeLogger, ConsoleSink } from "./console-probe-logger";
+
+class RecordingConsole implements ConsoleSink {
+	readonly lines: [keyof ConsoleSink, string][] = [];
+
+	info(line: string): void {
+		this.lines.push(["info", line]);
+	}
+
+	warn(line: string): void {
+		this.lines.push(["warn", line]);
+	}
+
+	error(line: string): void {
+		this.lines.push(["error", line]);
+	}
+}
 
 describe(ConsoleProbeLogger, () => {
-	let originalWarn: typeof console.warn;
-	let calls: string[];
+	it.each(["info", "warn", "error"] as const)(
+		"writes a %s event to the console method of its level as one JSON line",
+		(level) => {
+			const sink = new RecordingConsole();
 
-	beforeEach(() => {
-		originalWarn = console.warn;
-		calls = [];
-		console.warn = (line: string) => {
-			calls.push(line);
-		};
-	});
+			new ConsoleProbeLogger(sink)[level]("flume.x", { a: 1 });
 
-	afterEach(() => {
-		console.warn = originalWarn;
-	});
-
-	it("logs a warning through console.warn as a JSON line", () => {
-		new ConsoleProbeLogger().warn("flume.x", { a: 1 });
-
-		expect(calls).toEqual([JSON.stringify({ event: "flume.x", a: 1 })]);
-	});
+			expect(sink.lines).toEqual([
+				[level, JSON.stringify({ event: "flume.x", a: 1 })],
+			]);
+		},
+	);
 });
