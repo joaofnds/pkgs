@@ -1,11 +1,15 @@
 import { Subscription } from "../domain/subscription";
+import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { Bytes } from "./codec";
 
 export type TopologyEntryAddress =
 	| { readonly kind: "topic"; readonly topic: Topic }
-	| { readonly kind: "subscription"; readonly subscription: Subscription };
+	| {
+			readonly kind: "subscription";
+			readonly subscription: SubscriptionAddress;
+	  };
 
 export type StoredEntry =
 	| { readonly kind: "absent" }

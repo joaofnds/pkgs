@@ -9,6 +9,7 @@ import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-er
 import { validateName } from "./name";
 import { ParkingAddress } from "./parking-address";
 import { RetryPolicy } from "./retry-policy";
+import { subscriptionKey } from "./subscription-address";
 import { Topic } from "./topic";
 
 export const DEFAULT_LEASE_MS = 30_000;
@@ -81,7 +82,7 @@ export class Subscription {
 	}
 
 	key(): string {
-		return JSON.stringify([this.topic.key(), this.namespace, this.name]);
+		return subscriptionKey(this);
 	}
 
 	parkingAddress(instanceId?: string): ParkingAddress {

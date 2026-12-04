@@ -1,4 +1,4 @@
-import { Subscription, Topic } from "@joaofnds/flume";
+import { SubscriptionAddress, Topic } from "@joaofnds/flume";
 
 export const TOPOLOGY_STREAM = "flume_topology";
 
@@ -14,7 +14,7 @@ export function topicSubject(topic: Topic): string {
 	return `flume.t.${mapped(topic.name)}`;
 }
 
-export function consumerName(sub: Subscription): string {
+export function consumerName(sub: SubscriptionAddress): string {
 	return `${mapped(sub.namespace)}__${mapped(sub.name)}`;
 }
 
@@ -22,10 +22,10 @@ export function topicEntrySubject(topic: Topic): string {
 	return `${TOPOLOGY_STREAM}.topic.${mapped(topic.name)}`;
 }
 
-export function subscriptionEntrySubject(sub: Subscription): string {
+export function subscriptionEntrySubject(sub: SubscriptionAddress): string {
 	return `${TOPOLOGY_STREAM}.sub.${mapped(sub.topic.name)}.${mapped(sub.namespace)}.${mapped(sub.name)}`;
 }
 
-export function pullSubject(sub: Subscription): string {
+export function pullSubject(sub: SubscriptionAddress): string {
 	return `$JS.API.CONSUMER.MSG.NEXT.${topicStreamName(sub.topic)}.${consumerName(sub)}`;
 }

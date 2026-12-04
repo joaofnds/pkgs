@@ -70,6 +70,7 @@ export {
 	RetryPolicy,
 } from "./domain/retry-policy";
 export * from "./domain/subscription";
+export { SubscriptionAddress } from "./domain/subscription-address";
 export * from "./domain/topic";
 export * from "./domain/topic-declaration";
 export * from "./domain/topology-entry";
