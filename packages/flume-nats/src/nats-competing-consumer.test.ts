@@ -96,13 +96,16 @@ describe(NatsCompetingConsumer, () => {
 	const clock = new FakeClock();
 	let consumer: NatsCompetingConsumer;
 
-	function consumerOf(pulls: Pull[]): NatsCompetingConsumer {
+	function consumerOf(
+		pulls: Pull[],
+		statuses = new StatusFeed(),
+	): NatsCompetingConsumer {
 		consumer = new NatsCompetingConsumer(
 			subscription,
 			async () => {},
 			new ScriptedPulls(pulls),
 			new NatsConnectionState(
-				new StatusFeed(),
+				statuses,
 				new GuardedBrokerProbe(new NoopBrokerProbe()),
 			),
 			createFlumeInstance({ clock, random: new FakeRandom(0.5) }),
@@ -125,6 +128,29 @@ describe(NatsCompetingConsumer, () => {
 		);
 
 		clock.advance(125);
+
+		await pollUntil(
+			"the subscription reads running",
+			() => subject.lifetime.state.status === "running",
+			1_000,
+		);
+	});
+
+	it("pulls again as soon as the connection is back instead of waiting out its pause", async () => {
+		const statuses = new StatusFeed();
+		const subject = consumerOf(
+			[new EndedPull(new JetStreamError("heartbeats missed")), new EndedPull()],
+			statuses,
+		);
+		await subject.activate();
+		await pollUntil(
+			"the subscription reads stalled",
+			() => subject.lifetime.state.status === "stalled",
+			1_000,
+		);
+		await statuses.push({ type: "disconnect", server: "127.0.0.1:4222" });
+
+		await statuses.push({ type: "reconnect", server: "127.0.0.1:4222" });
 
 		await pollUntil(
 			"the subscription reads running",
