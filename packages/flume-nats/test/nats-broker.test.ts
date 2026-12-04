@@ -19,6 +19,7 @@ import {
 	EventId,
 	Flume,
 	PublishRefusedError,
+	PublishRejectedError,
 	Retention,
 	RetryPolicy,
 	RunningConsumer,
@@ -664,6 +665,29 @@ describe("NatsBroker", () => {
 				expect.objectContaining({
 					constructor: PublishRefusedError,
 					cause: "disconnected",
+					eventId,
+				}),
+			);
+		});
+
+		it("rejects as lost once its topic stream was deleted, storing nothing", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			await manager.streams.delete(`flume__${token}`);
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			const rejection = await broker
+				.publish(topic, new Uint8Array([1]), eventId)
+				.then(
+					() => "published",
+					(error: unknown) => error,
+				);
+
+			expect(rejection).toEqual(
+				expect.objectContaining({
+					constructor: PublishRejectedError,
+					cause: "lost",
 					eventId,
 				}),
 			);

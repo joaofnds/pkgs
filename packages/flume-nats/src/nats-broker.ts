@@ -10,6 +10,7 @@ import {
 	FlumeInstance,
 	PreparedConsumer,
 	PublishRefusedError,
+	PublishRejectedError,
 	RunningConsumer,
 	reconnectDelayMs,
 	Subscription,
@@ -37,6 +38,7 @@ import { connectionOptions, isPermanentDialError } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
 import { consumerName, topicStreamName, topicSubject } from "./nats-names";
 import { NatsTopologyStore } from "./nats-topology-store";
+import { foundNoStream, streamIsMissing } from "./publish-failure";
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 	return (instance) => new NatsBroker(instance, options);
@@ -114,12 +116,24 @@ export class NatsBroker implements Broker {
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		if (!this.session?.state.connected)
+		const session = this.session;
+		if (!session?.state.connected)
 			throw new PublishRefusedError("disconnected", eventId);
 
-		await this.session.client.publish(topicSubject(topic), body, {
-			expect: { streamName: topicStreamName(topic) },
-		});
+		const stream = topicStreamName(topic);
+		try {
+			await session.client.publish(topicSubject(topic), body, {
+				expect: { streamName: stream },
+			});
+		} catch (cause) {
+			if (
+				foundNoStream(cause) &&
+				(await streamIsMissing(session.manager.streams, stream))
+			)
+				throw new PublishRejectedError("lost", eventId);
+
+			throw cause;
+		}
 	}
 
 	async consume(

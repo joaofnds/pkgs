@@ -817,6 +817,8 @@ intact registered durable retains its pending and unread positions. Reconcile
 lost resources through the deployment owner before admitting work again.
 A fresh worker has read-only access to the registered topology. Publishing to
 an undeclared or missing partition cannot provision it.
+A publish to a topic whose stream is gone rejects with `PublishRejectedError`
+and cause `lost` once a stream lookup confirms the stream is missing.
 
 ## Recover from a server loss
 

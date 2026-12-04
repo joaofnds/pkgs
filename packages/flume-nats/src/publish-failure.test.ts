@@ -1,0 +1,88 @@
+import { describe, expect, it } from "bun:test";
+import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
+import {
+	NoRespondersError,
+	RequestError,
+	TimeoutError,
+} from "@nats-io/transport-node";
+import { foundNoStream, streamIsMissing } from "./publish-failure";
+
+function lookup(info: () => Promise<unknown>) {
+	return { info };
+}
+
+describe(foundNoStream, () => {
+	it("reads a publish no stream answered as having found no stream", () => {
+		const cause = new Error("jetstream is not enabled", {
+			cause: new RequestError("request failed", {
+				cause: new NoRespondersError("flume.orders"),
+			}),
+		});
+
+		expect(foundNoStream(cause)).toBe(true);
+	});
+
+	it.each([
+		{
+			failure: "a publish that timed out",
+			cause: new Error("request failed", {
+				cause: new RequestError("request failed", {
+					cause: new TimeoutError(),
+				}),
+			}),
+		},
+		{ failure: "an unrecognised error", cause: new Error("unexpected") },
+	])("reads $failure as not having found no stream", ({ cause }) => {
+		expect(foundNoStream(cause)).toBe(false);
+	});
+});
+
+describe(streamIsMissing, () => {
+	it("reads a stream the server reports not found as missing", async () => {
+		const streams = lookup(() =>
+			Promise.reject(
+				new JetStreamApiError({
+					err_code: JetStreamApiCodes.StreamNotFound,
+					code: 404,
+					description: "stream not found",
+				}),
+			),
+		);
+
+		expect(await streamIsMissing(streams, "flume__orders")).toBe(true);
+	});
+
+	it.each([
+		{ outcome: "is found", info: () => Promise.resolve({}) },
+		{
+			outcome: "cannot be looked up",
+			info: () => Promise.reject(new TimeoutError()),
+		},
+		{
+			outcome: "is refused with another JetStream code",
+			info: () =>
+				Promise.reject(
+					new JetStreamApiError({
+						err_code: JetStreamApiCodes.ConsumerNotFound,
+						code: 404,
+						description: "consumer not found",
+					}),
+				),
+		},
+	])("reads a stream that $outcome as not missing", async ({ info }) => {
+		expect(await streamIsMissing(lookup(info), "flume__orders")).toBe(false);
+	});
+
+	it("looks up the stream it is given", async () => {
+		const asked: string[] = [];
+		const streams = {
+			info: async (stream: string) => {
+				asked.push(stream);
+			},
+		};
+
+		await streamIsMissing(streams, "flume__orders");
+
+		expect(asked).toEqual(["flume__orders"]);
+	});
+});
