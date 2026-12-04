@@ -1,4 +1,7 @@
 import {
+	DEFAULT_MAX_ATTEMPTS,
+	DEFAULT_RETENTION_AGE_MS,
+	DeliveryMode,
 	Flume,
 	InvalidDeclarationError,
 	PublishRejectedError,
@@ -373,6 +376,45 @@ export const declarationCases = {
 					[1, 2],
 					[1, 2],
 				],
+			});
+		},
+
+	"records a declaration stating the defaults and one omitting them as the same entries, each subscription's owned by its namespace":
+		async (fixture: ContractFixture) => {
+			const stated = fixture.instance();
+			stated.topic(fixture.topic, {
+				retention: Retention.untilAcknowledged({
+					maxAgeMs: DEFAULT_RETENTION_AGE_MS,
+				}),
+			});
+			stated.on(fixture.topic, "charge", fixture.handler(), {
+				retry: new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
+				delivery: DeliveryMode.Competing,
+			});
+			await stated.declare();
+			const written = await fixture.entries("charge");
+			const omitted = fixture.instance();
+			omitted.topic(fixture.topic);
+			omitted.on(fixture.topic, "charge", fixture.handler());
+			const billing = fixture.instance({ namespace: "billing" });
+			billing.on(fixture.topic, "charge", fixture.handler());
+
+			await omitted.declare();
+			await billing.declare();
+
+			const [, billingEntry] = await fixture.entries("charge", "billing");
+			assertClaim({
+				claim:
+					"the declaration omitting the defaults reports no drift and leaves the entries as the stated one wrote them, and the billing subscription's entry is owned by billing",
+				actual: {
+					drift: omitted.status().drift,
+					entries: await fixture.entries("charge"),
+					billingOwner:
+						billingEntry?.kind === "present"
+							? billingEntry.owner
+							: billingEntry,
+				},
+				expected: { drift: [], entries: written, billingOwner: "billing" },
 			});
 		},
 };

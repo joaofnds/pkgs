@@ -107,10 +107,10 @@ export class ContractFixture {
 		return new Collector<T>(this.wait);
 	}
 
-	subscription(name: string): Subscription {
+	subscription(name: string, namespace = NAMESPACE): Subscription {
 		return new Subscription({
 			topic: new Topic(this.topic),
-			namespace: NAMESPACE,
+			namespace,
 			name,
 			handler: this.handler(),
 			retry: new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
@@ -192,11 +192,14 @@ export class ContractFixture {
 			});
 	}
 
-	async entries(name: string): Promise<readonly RecordEntry[]> {
+	async entries(
+		name: string,
+		namespace = NAMESPACE,
+	): Promise<readonly RecordEntry[]> {
 		const broker = await this.directBroker();
 		const topic = await broker.topology.readEntry(this.topicAddress());
 		const subscription = await broker.topology.readEntry(
-			this.subscriptionAddress(name),
+			this.subscriptionAddress(name, namespace),
 		);
 
 		return [readRecordEntry(topic), readRecordEntry(subscription)];
@@ -243,8 +246,14 @@ export class ContractFixture {
 		return stored.bytes;
 	}
 
-	private subscriptionAddress(name: string): TopologyEntryAddress {
-		return { kind: "subscription", subscription: this.subscription(name) };
+	private subscriptionAddress(
+		name: string,
+		namespace = NAMESPACE,
+	): TopologyEntryAddress {
+		return {
+			kind: "subscription",
+			subscription: this.subscription(name, namespace),
+		};
 	}
 
 	private topicAddress(): TopologyEntryAddress {

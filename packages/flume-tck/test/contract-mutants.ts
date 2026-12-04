@@ -20,6 +20,7 @@ import { ListsNoSubscriptions } from "./mutants/lists-no-subscriptions";
 import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
 import { OverwritesEntries } from "./mutants/overwrites-entries";
+import { OwnsSubscriptionEntriesAsTopic } from "./mutants/owns-subscription-entries-as-topic";
 import { PublishesToDeletedTopics } from "./mutants/publishes-to-deleted-topics";
 import { PublishesTwice } from "./mutants/publishes-twice";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
@@ -110,6 +111,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			},
 			failsOn:
 				"both starts resolve, the topic and subscription each have an entry, and the instances handle each event once between them",
+		},
+	"records a declaration stating the defaults and one omitting them as the same entries, each subscription's owned by its namespace":
+		{
+			decorator: () => (healthy) => new OwnsSubscriptionEntriesAsTopic(healthy),
+			failsOn:
+				"the declaration omitting the defaults reports no drift and leaves the entries as the stated one wrote them, and the billing subscription's entry is owned by billing",
 		},
 	"loses no pending or unread event when a racing first declaration creates the topic and its positions again":
 		{
