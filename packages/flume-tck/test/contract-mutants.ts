@@ -12,6 +12,7 @@ import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
 import { PublishesTwice } from "./mutants/publishes-twice";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
+import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 
 export const ASSERTION = "an assertion";
@@ -33,6 +34,10 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"delivers nothing to a consumer once it is stopped": {
 		broker: (healthy) => new IgnoresStop(healthy),
 		failsOn: "the survivor handles both events",
+	},
+	"starts a new subscription at messages published after it": {
+		broker: (healthy) => new ReplaysHistoryToNewSubscription(healthy),
+		failsOn: ASSERTION,
 	},
 	"keeps what is published while a subscription has no consumer": {
 		broker: (healthy) => new ForgetsWhileOffline(healthy),

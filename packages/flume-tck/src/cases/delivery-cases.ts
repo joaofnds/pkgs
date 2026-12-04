@@ -64,6 +64,24 @@ export const deliveryCases = {
 		expect(stoppedHandler.events.items).toEqual([]);
 	},
 
+	"starts a new subscription at messages published after it": async (
+		fixture: ContractFixture,
+	) => {
+		const received = fixture.collector<DeliveredMessage>();
+		await fixture.publish(new Uint8Array([1]));
+		await fixture.consume("charge", async (msg) => {
+			received.add(msg);
+			await msg.ack();
+		});
+
+		await fixture.publish(new Uint8Array([2]));
+		await fixture.until("the later message is delivered", () =>
+			received.items.some((msg) => msg.body[0] === 2),
+		);
+
+		expect(received.items.map((msg) => [...msg.body])).toEqual([[2]]);
+	},
+
 	"keeps what is published while a subscription has no consumer": async (
 		fixture: ContractFixture,
 	) => {
