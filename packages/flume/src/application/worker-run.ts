@@ -75,11 +75,12 @@ export class WorkerRun {
 		return binding.observation;
 	}
 
-	async start(): Promise<void> {
+	async start(waiting: readonly Subscription[] = []): Promise<void> {
 		if (this.installation || this.stopping)
 			throw new WorkerAlreadyStartedError();
 
-		this.installation = Promise.resolve().then(() => this.install());
+		const deferred = new Set(waiting.map((sub) => sub.key()));
+		this.installation = Promise.resolve().then(() => this.install(deferred));
 		try {
 			await this.installation;
 		} catch (cause) {
@@ -113,11 +114,18 @@ export class WorkerRun {
 		}
 	}
 
-	private async install(): Promise<void> {
+	private async install(deferred: ReadonlySet<string>): Promise<void> {
 		const signal = this.shutdown.signal;
 		signal.throwIfAborted();
+		const installed: WorkerSubscription[] = [];
 		for (const binding of this.subscriptions.values()) {
 			signal.throwIfAborted();
+			if (deferred.has(binding.sub.key())) {
+				binding.wait();
+				continue;
+			}
+
+			installed.push(binding);
 			this.installing = binding;
 			await binding.prepare(
 				this.consumer,
@@ -133,9 +141,7 @@ export class WorkerRun {
 		this.installing = undefined;
 		this.open = true;
 		this.activation.resolve();
-		for (const binding of this.subscriptions.values()) {
-			binding.startPulling(signal);
-		}
+		for (const binding of installed) binding.startPulling(signal);
 	}
 
 	private describe(

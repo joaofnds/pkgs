@@ -7,6 +7,7 @@ export const lifecycleCases = {
 			const lifetime = async (payload: number) => {
 				const handler = fixture.handler();
 				const app = fixture.instance();
+				app.topic(fixture.topic);
 				app.on(fixture.topic, "charge", handler);
 				await app.start();
 				await app.emit(fixture.topic, payload);

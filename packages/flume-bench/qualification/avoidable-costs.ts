@@ -110,6 +110,7 @@ async function corePath(size: number) {
 	});
 	const broker = server.broker(flume.instanceId);
 	const handler = { async handle() {} };
+	flume.topic("costs");
 	flume.on("costs", "worker", handler);
 	await flume.start();
 

@@ -258,12 +258,16 @@ export class Flume {
 	private async run(signal: AbortSignal): Promise<void> {
 		try {
 			await this.broker.connect(signal);
-			this.drift = await new Declarer(this.broker.topology).declare({
+			const { drift, waiting } = await new Declarer(
+				this.broker.topology,
+			).declare({
 				topics: [...this.topics.values()],
 				subscriptions: [...this.subscriptions],
 			});
-			for (const drift of this.drift) this.probe.topologyDrift(drift);
-			await this.worker.start();
+			this.drift = drift;
+			for (const observation of drift) this.probe.topologyDrift(observation);
+
+			await this.worker.start(waiting);
 		} catch (failure) {
 			await this.broker.close(signal).catch((rollback: unknown) => {
 				if (rollback instanceof CloseIncompleteError) return;

@@ -20,6 +20,7 @@ declare const sendReceipt: EventHandler;
 ```ts
 const flume = new Flume({ namespace: "billing", broker });
 
+flume.topic("order.placed");
 flume.on("order.placed", "charge-card", chargeCard);
 flume.on("order.placed", "send-receipt", sendReceipt);
 
@@ -27,7 +28,9 @@ await flume.start();
 await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
 ```
 
-`charge-card` and `send-receipt` each get their own durable cursor. If `charge-card`
+`flume.topic()` declares the topic and makes this namespace its owner. A subscription
+on a topic that no namespace has declared waits in `starting`, and `start()` resolves
+without it. `charge-card` and `send-receipt` each get their own durable cursor. If `charge-card`
 throws, it retries on its own schedule; `send-receipt` is untouched.
 
 ## Why

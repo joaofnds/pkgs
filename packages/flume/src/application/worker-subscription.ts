@@ -37,6 +37,7 @@ export class WorkerSubscription {
 	private handle?: PreparedConsumer;
 	private detach?: () => void;
 	private active = false;
+	private waiting = false;
 	private closing?: Promise<void>;
 	private pulling?: Promise<void>;
 	readonly observation: SubscriptionHealth;
@@ -74,7 +75,11 @@ export class WorkerSubscription {
 
 		if (this.active && this.handle) return this.handle.lifetime.state;
 
-		return this.preparing ? { status: "starting" } : state;
+		return this.preparing || this.waiting ? { status: "starting" } : state;
+	}
+
+	wait(): void {
+		this.waiting = true;
 	}
 
 	get acceptsDelivery(): boolean {

@@ -123,6 +123,7 @@ describe(Flume, () => {
 
 	it("starts consuming a registered subscription", async () => {
 		const handler = new RecordingHandler();
+		flume.topic("user.created");
 		flume.on("user.created", "send-welcome", handler);
 
 		await flume.start();
@@ -136,6 +137,7 @@ describe(Flume, () => {
 
 	it("stops consuming when stopped", async () => {
 		const handler = new RecordingHandler();
+		flume.topic("user.created");
 		flume.on("user.created", "send-welcome", handler);
 		await flume.start();
 
@@ -150,6 +152,7 @@ describe(Flume, () => {
 
 	it("delivers under the namespace kept apart from the subscription name", async () => {
 		const handler = new RecordingHandler();
+		flume.topic("user.created");
 		flume.on("user.created", "send-welcome", handler);
 		await flume.start();
 
@@ -162,6 +165,7 @@ describe(Flume, () => {
 	it("jitters a failed delivery's retry from the injected random source", async () => {
 		const handler = new RecordingHandler();
 		handler.shouldFail = true;
+		flume.topic("orders");
 		flume.on("orders", "charge", handler);
 		await flume.start();
 
@@ -173,7 +177,9 @@ describe(Flume, () => {
 
 	it("allows the same name on different topics", async () => {
 		const handler = new RecordingHandler();
+		flume.topic("user.created");
 		flume.on("user.created", "send-welcome", handler);
+		flume.topic("user.deleted");
 		flume.on("user.deleted", "send-welcome", handler);
 
 		await flume.start();
@@ -188,6 +194,7 @@ describe(Flume, () => {
 	it("runs a failing handler on deliveries 1 to 5 under the default of five attempts and parks delivery 6 without running it", async () => {
 		const handler = new RecordingHandler();
 		handler.shouldFail = true;
+		flume.topic("orders");
 		flume.on("orders", "charge", handler);
 		await flume.start();
 
@@ -208,6 +215,7 @@ describe(Flume, () => {
 	describe("event id", () => {
 		async function handled(id?: string) {
 			const handler = new RecordingHandler();
+			flume.topic("orders");
 			flume.on("orders", "charge", handler);
 			await flume.start();
 			await flume.emit("orders", "one", { id });
@@ -280,6 +288,7 @@ describe(Flume, () => {
 		});
 
 		it("writes each registered subscription's record entry", async () => {
+			flume.topic("orders");
 			flume.on("orders", "charge", new RecordingHandler());
 
 			await flume.start();
@@ -362,6 +371,55 @@ describe(Flume, () => {
 				expect(flume.status().drift).toEqual([
 					{ topic: "orders", field: "max_msgs", declared: -1, actual: 1_000 },
 				]);
+			});
+		});
+
+		describe("when no namespace has declared a subscription's topic", () => {
+			it("resolves with the subscription waiting in starting", async () => {
+				const health = flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect(health.state).toEqual({ status: "starting" });
+			});
+
+			it("creates neither the subscription's position nor its entry", async () => {
+				const handler = new RecordingHandler();
+				flume.on("orders", "charge", handler);
+
+				await flume.start();
+
+				expect([
+					broker.isConsuming(billingSubscription("orders", "charge", handler)),
+					server.subscriptionEntry("orders", "billing", "charge"),
+				]).toEqual([false, undefined]);
+			});
+		});
+
+		describe("when another namespace has declared a subscription's topic", () => {
+			let owner: Flume;
+
+			beforeEach(async () => {
+				owner = new Flume({
+					namespace: "orders",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				owner.topic("orders");
+				await owner.start();
+			});
+
+			afterEach(() => owner.stop());
+
+			it("starts the subscription", async () => {
+				const handler = new RecordingHandler();
+				flume.on("orders", "charge", handler);
+
+				await flume.start();
+
+				expect(
+					broker.isConsuming(billingSubscription("orders", "charge", handler)),
+				).toBe(true);
 			});
 		});
 
@@ -664,6 +722,7 @@ describe(Flume, () => {
 					probe: new FakeProbe(),
 				});
 				const failingBroker = server.broker(failing.instanceId);
+				failing.topic("orders");
 				failing.on("orders", "charge", new RecordingHandler());
 				await failing.start();
 				failingBroker.failConsumerStopsWith(new Error("consumer stop failed"));
@@ -683,6 +742,7 @@ describe(Flume, () => {
 					probe: new FakeProbe(),
 				});
 				const failingBroker = server.broker(failing.instanceId);
+				failing.topic("orders");
 				failing.on("orders", "charge", new RecordingHandler());
 				await failing.start();
 				const closing = new Error("close failed");
@@ -983,6 +1043,7 @@ describe(Flume, () => {
 
 		it("delivers an emitted plain object to its handler", async () => {
 			const handler = new RecordingHandler();
+			minimal.topic("orders");
 			minimal.on("orders", "charge", handler);
 			await minimal.start();
 

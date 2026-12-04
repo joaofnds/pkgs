@@ -1,4 +1,5 @@
 import { Subscription } from "../domain/subscription";
+import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopologyEntry } from "../domain/topology-entry";
 import { Declaration } from "../ports/declaration";
@@ -10,21 +11,40 @@ type DriftSource = Pick<
 	"topic" | "namespace" | "subscription"
 >;
 
+export interface DeclarationOutcome {
+	readonly drift: readonly TopologyDriftObservation[];
+	readonly waiting: readonly Subscription[];
+}
+
 export class Declarer {
 	constructor(private readonly store: TopologyStore) {}
 
-	async declare(
-		declaration: Declaration,
-	): Promise<readonly TopologyDriftObservation[]> {
+	async declare(declaration: Declaration): Promise<DeclarationOutcome> {
 		const declaredAt = await this.store.serverTime();
+		const declared = new Set(
+			declaration.topics.map((topic) => topic.topic.key()),
+		);
 		const drift: TopologyDriftObservation[] = [];
+		const waiting: Subscription[] = [];
 
 		for (const topic of declaration.topics)
 			drift.push(...(await this.declareTopic(topic, declaredAt)));
-		for (const subscription of declaration.subscriptions)
-			drift.push(...(await this.declareSubscription(subscription, declaredAt)));
+		for (const subscription of declaration.subscriptions) {
+			const topic = subscription.topic;
+			if (!declared.has(topic.key()) && !(await this.topicDeclared(topic))) {
+				waiting.push(subscription);
+				continue;
+			}
 
-		return drift;
+			drift.push(...(await this.declareSubscription(subscription, declaredAt)));
+		}
+
+		return { drift, waiting };
+	}
+
+	private async topicDeclared(topic: Topic): Promise<boolean> {
+		const entry = await this.store.readEntry({ kind: "topic", topic });
+		return entry.kind === "present";
 	}
 
 	private async declareTopic(

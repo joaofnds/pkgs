@@ -8,6 +8,7 @@ export const deliveryCases = {
 	) => {
 		const app = fixture.instance();
 		const handler = fixture.handler();
+		app.topic(fixture.topic);
 		app.on(fixture.topic, "charge", handler);
 		await app.start();
 
@@ -52,9 +53,11 @@ export const deliveryCases = {
 	) => {
 		const stopped = fixture.instance();
 		const stoppedHandler = fixture.handler();
+		stopped.topic(fixture.topic);
 		stopped.on(fixture.topic, "charge", stoppedHandler);
 		const survivor = fixture.instance();
 		const survivorHandler = fixture.handler();
+		survivor.topic(fixture.topic);
 		survivor.on(fixture.topic, "charge", survivorHandler);
 		await stopped.start();
 		await survivor.start();
@@ -100,6 +103,7 @@ export const deliveryCases = {
 		fixture: ContractFixture,
 	) => {
 		const first = fixture.instance();
+		first.topic(fixture.topic);
 		first.on(fixture.topic, "charge", fixture.handler());
 		await first.start();
 		await first.stop();
@@ -109,6 +113,7 @@ export const deliveryCases = {
 		await producer.emit(fixture.topic, 1);
 		const successor = fixture.instance();
 		const handler = fixture.handler();
+		successor.topic(fixture.topic);
 		successor.on(fixture.topic, "charge", handler);
 		await successor.start();
 		await fixture.until(
@@ -128,6 +133,7 @@ export const deliveryCases = {
 	) => {
 		const app = fixture.instance();
 		const handler = fixture.handler();
+		app.topic(fixture.topic);
 		app.on(fixture.topic, "charge", handler);
 		await app.start();
 

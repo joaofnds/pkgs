@@ -13,6 +13,7 @@ export const routingCases = {
 		await Promise.all(
 			consumers.map((handler) => {
 				const app = fixture.instance();
+				app.topic(fixture.topic);
 				app.on(fixture.topic, "charge", handler);
 				return app.start();
 			}),
@@ -42,6 +43,7 @@ export const routingCases = {
 		fixture: ContractFixture,
 	) => {
 		const app = fixture.instance();
+		app.topic(fixture.topic);
 		const subscriptions = ["charge", "notify"].map((name) => {
 			const handler = fixture.handler();
 			app.on(fixture.topic, name, handler);

@@ -53,8 +53,8 @@ export class Worker {
 		return this.run.register(sub);
 	}
 
-	start(): Promise<void> {
-		return this.run.start();
+	start(waiting: readonly Subscription[] = []): Promise<void> {
+		return this.run.start(waiting);
 	}
 
 	stop(): Promise<void> {

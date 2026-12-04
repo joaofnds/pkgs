@@ -324,6 +324,8 @@ describe(DeliveryLedger, () => {
 			broker: (flume) => wrap(on.connect(flume)),
 			codec: options.codec ?? codec,
 		});
+		app.flume.topic(ORDERS);
+		app.flume.topic(REFUNDS);
 		return { ...app, broker: on.broker(app.flume.instanceId) };
 	}
 
@@ -870,6 +872,7 @@ describe(DeliveryLedger, () => {
 	it("reports separately missing destinations with similar labels", async () => {
 		const app = instance();
 		const { instanceId } = app.flume;
+		app.flume.topic(`orders.at.instance.${instanceId}`);
 		app.subscribe(`orders.at.instance.${instanceId}`, "audit");
 		app.subscribe(ORDERS, "audit", { delivery: DeliveryMode.Broadcast });
 		await start(app);

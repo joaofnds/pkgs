@@ -10,6 +10,7 @@ export const redeliveryCases = {
 		const handler = fixture.handler(async (event) => {
 			if (event.deliveryCount === 1) throw new Error("first attempt fails");
 		});
+		app.topic(fixture.topic);
 		app.on(fixture.topic, "charge", handler);
 		await app.start();
 
@@ -93,6 +94,7 @@ export const redeliveryCases = {
 			throw new Error("handler fails");
 		});
 		const independent = fixture.handler();
+		app.topic(fixture.topic);
 		app.on(fixture.topic, "charge", failing);
 		app.on(fixture.topic, "notify", independent);
 		await app.start();
