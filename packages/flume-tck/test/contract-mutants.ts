@@ -77,6 +77,18 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			failsOn:
 				"the reconciled entry holds the declared settings with the owner, first-declared time and state it had",
 		},
+	"refuses a reconciled strategy change with a topology mismatch, leaving the entry as it was":
+		{
+			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			failsOn:
+				"the reconcile is refused naming the strategy, and the entry keeps the strategy it recorded",
+		},
+	"leaves a topic another namespace owns as it is on reconcile and reports its drift":
+		{
+			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			failsOn:
+				"the entry keeps its owner's settings, and the reconcile reports each setting it holds differently as drift",
+		},
 	"lets one of several writers holding the same read replace an entry": {
 		decorator: () => (healthy) => new ReplacesEntriesBlindly(healthy),
 		failsOn: "exactly one of the writers that read the same entry replaces it",

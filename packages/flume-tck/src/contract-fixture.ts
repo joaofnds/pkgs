@@ -52,9 +52,9 @@ export class ContractFixture {
 		this.topic = `tck.${random.id()}`;
 	}
 
-	instance(options: { clock?: Clock } = {}): Flume {
+	instance(options: { clock?: Clock; namespace?: string } = {}): Flume {
 		const instance = new Flume({
-			namespace: NAMESPACE,
+			namespace: options.namespace ?? NAMESPACE,
 			broker: (instance) => this.server.broker(instance),
 			codec: new JsonCodec(),
 			clock: options.clock,
@@ -150,6 +150,13 @@ export class ContractFixture {
 		});
 
 		return [readRecordEntry(topic), readRecordEntry(subscription)];
+	}
+
+	async topicRecord(): Promise<RecordEntry> {
+		const broker = await this.directBroker();
+		return readRecordEntry(
+			await broker.topology.readEntry(this.topicAddress()),
+		);
 	}
 
 	async topicEntry(): Promise<PresentRecordEntry> {

@@ -1,10 +1,29 @@
-import { Retention } from "@joaofnds/flume";
+import { Retention, TopologyMismatchError } from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { RecordEntry } from "../record-entry";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const RACING_WRITERS = 8;
+const HOURLY_UNTIL_ACKNOWLEDGED = {
+	strategy: "untilAcknowledged",
+	maxAgeMs: HOUR_MS,
+};
+
+function outcomeOf(declared: Promise<void>): Promise<unknown> {
+	return declared.then(
+		() => "resolved",
+		(error: unknown) =>
+			error instanceof TopologyMismatchError
+				? { refused: error.name, field: error.field }
+				: error,
+	);
+}
+
+function settingsOf(entry: RecordEntry): unknown {
+	return entry.kind === "present" ? entry.settings : entry;
+}
 
 export const reconcileCases = {
 	"writes an owned topic's reconciled settings to its entry, keeping its owner and first declaration time":
@@ -29,6 +48,66 @@ export const reconcileCases = {
 				expected: {
 					...first,
 					settings: { strategy: "untilAcknowledged", maxAgeMs: DAY_MS },
+				},
+			});
+		},
+
+	"refuses a reconciled strategy change with a topology mismatch, leaving the entry as it was":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic, {
+				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
+			});
+			await earlier.declare();
+			const later = fixture.instance();
+			later.topic(fixture.topic, {
+				retention: Retention.window({ maxAgeMs: HOUR_MS }),
+			});
+
+			const outcome = await outcomeOf(later.declare({ reconcile: true }));
+
+			assertClaim({
+				claim:
+					"the reconcile is refused naming the strategy, and the entry keeps the strategy it recorded",
+				actual: { outcome, settings: settingsOf(await fixture.topicRecord()) },
+				expected: {
+					outcome: { refused: "TopologyMismatchError", field: "strategy" },
+					settings: HOURLY_UNTIL_ACKNOWLEDGED,
+				},
+			});
+		},
+
+	"leaves a topic another namespace owns as it is on reconcile and reports its drift":
+		async (fixture: ContractFixture) => {
+			const owner = fixture.instance({ namespace: "owner" });
+			owner.topic(fixture.topic, {
+				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
+			});
+			await owner.declare();
+			const other = fixture.instance();
+			other.topic(fixture.topic, {
+				retention: Retention.untilAcknowledged({ maxAgeMs: DAY_MS }),
+			});
+
+			await other.declare({ reconcile: true });
+
+			assertClaim({
+				claim:
+					"the entry keeps its owner's settings, and the reconcile reports each setting it holds differently as drift",
+				actual: {
+					settings: settingsOf(await fixture.topicRecord()),
+					drift: other.status().drift,
+				},
+				expected: {
+					settings: HOURLY_UNTIL_ACKNOWLEDGED,
+					drift: [
+						{
+							topic: fixture.topic,
+							field: "maxAgeMs",
+							declared: DAY_MS,
+							actual: HOUR_MS,
+						},
+					],
 				},
 			});
 		},

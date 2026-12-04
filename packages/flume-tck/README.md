@@ -76,8 +76,11 @@ undeclared topic waits in `starting` until the owner declares it, and an emit to
 an undeclared topic is rejected as `not-declared` until then.
 
 Reconcile: a reconcile writes an owned topic's declared settings into its entry
-and keeps the entry's owner and first-declared time, and of several writers that
-read the same entry exactly one replaces it.
+and keeps the entry's owner and first-declared time, refuses a strategy change
+with a `TopologyMismatchError` naming the strategy and leaves the entry as it was,
+leaves a topic another namespace owns as it is and reports each setting it holds
+differently as drift, and of several writers that read the same entry exactly
+one replaces it.
 
 Topology loss: deleting a running subscription's position ends it as `lost` while
 its sibling keeps handling events, deleting a topic's stream ends every running
