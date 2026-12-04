@@ -7,7 +7,7 @@ import {
 	MAX_PAYLOAD_BYTES,
 	PayloadTooLargeError,
 } from "../index";
-import { rejectionOf } from "../test-support/rejection-of";
+import { anError } from "../test-support/an-error";
 
 const utf8 = new TextEncoder();
 
@@ -89,7 +89,7 @@ describe(JsonCodec, () => {
 			const destination = new Uint8Array(capacity);
 
 			expect(() => codec.encodeInto(value, destination)).toThrow(
-				PayloadTooLargeError,
+				anError(PayloadTooLargeError, { maxBytes: capacity }),
 			);
 		});
 
@@ -98,14 +98,16 @@ describe(JsonCodec, () => {
 			const destination = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
 
 			expect(() => codec.encodeInto(value, destination)).toThrow(
-				PayloadTooLargeError,
+				anError(PayloadTooLargeError, { maxBytes: MAX_PAYLOAD_BYTES }),
 			);
 		});
 
 		it("rejects an encoded payload beyond the codec limit", () => {
 			const value = "x".repeat(MAX_PAYLOAD_BYTES - 1);
 
-			expect(() => codec.encode(value)).toThrow(PayloadTooLargeError);
+			expect(() => codec.encode(value)).toThrow(
+				anError(PayloadTooLargeError, { maxBytes: MAX_PAYLOAD_BYTES }),
+			);
 		});
 	});
 
@@ -115,17 +117,18 @@ describe(JsonCodec, () => {
 			["a function", () => 1],
 			["a symbol", Symbol("event")],
 		])("rejects %s", (_, value) => {
-			expect(() => codec.encode(value)).toThrow(JsonEncodingError);
+			expect(() => codec.encode(value)).toThrow(
+				anError(JsonEncodingError, { cause: undefined }),
+			);
 		});
 
 		it.each([
 			["a cycle", ((cycle: unknown[]) => cycle.push(cycle) && cycle)([])],
 			["a bigint", 1n],
-		])("rejects %s with the error JSON.stringify threw", async (_, value) => {
-			const error = await rejectionOf(Promise.try(() => codec.encode(value)));
-
-			expect(error).toBeInstanceOf(JsonEncodingError);
-			expect(error).toHaveProperty("cause", expect.any(TypeError));
+		])("rejects %s with the error JSON.stringify threw", (_, value) => {
+			expect(() => codec.encode(value)).toThrow(
+				anError(JsonEncodingError, { cause: expect.any(TypeError) }),
+			);
 		});
 	});
 
@@ -133,17 +136,21 @@ describe(JsonCodec, () => {
 		it.each([
 			["invalid UTF-8", Uint8Array.of(0x22, 0xff, 0x22), TypeError],
 			["text that is not JSON", utf8.encode("{"), SyntaxError],
-		])("rejects %s with the decoder's error", async (_, body, cause) => {
-			const error = await rejectionOf(Promise.try(() => codec.decode(body)));
-
-			expect(error).toBeInstanceOf(JsonDecodingError);
-			expect(error).toHaveProperty("cause", expect.any(cause));
+		])("rejects %s with the decoder's error", (_, body, cause) => {
+			expect(() => codec.decode(body)).toThrow(
+				anError(JsonDecodingError, { cause: expect.any(cause) }),
+			);
 		});
 
 		it("refuses a body beyond the codec limit", () => {
 			const body = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
 
-			expect(() => codec.decode(body)).toThrow(FrameTooLargeError);
+			expect(() => codec.decode(body)).toThrow(
+				anError(FrameTooLargeError, {
+					size: MAX_PAYLOAD_BYTES + 1,
+					maximum: MAX_PAYLOAD_BYTES,
+				}),
+			);
 		});
 	});
 });

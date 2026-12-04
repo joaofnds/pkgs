@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { DeliveryMode, ParkingAddress, Topic } from "../index";
+import {
+	DeliveryMode,
+	InvalidFlumeConfigurationError,
+	ParkingAddress,
+	Topic,
+} from "../index";
+import { anError } from "../test-support/an-error";
 
 type Props = ConstructorParameters<typeof ParkingAddress>[0];
 
@@ -74,8 +80,7 @@ describe(ParkingAddress, () => {
 		["an empty instance", { ...broadcast, instanceId: "" }, "instanceId"],
 	])("refuses %s, naming the part", (_, props, part) => {
 		expect(() => new ParkingAddress(props)).toThrow(
-			expect.objectContaining({
-				name: "InvalidFlumeConfigurationError",
+			anError(InvalidFlumeConfigurationError, {
 				field: `parking.${part}`,
 			}),
 		);

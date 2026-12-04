@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { InvalidRetryPolicyError, RetryPolicy } from "../index";
+import { anError } from "../test-support/an-error";
 
 describe(RetryPolicy, () => {
 	describe("exhaustedBy", () => {
@@ -37,8 +38,7 @@ describe(RetryPolicy, () => {
 		"refuses %s attempts, outside doc-79's range of 1 to 20",
 		(_, maxAttempts) => {
 			expect(() => new RetryPolicy({ maxAttempts })).toThrow(
-				expect.objectContaining({
-					constructor: InvalidRetryPolicyError,
+				anError(InvalidRetryPolicyError, {
 					field: "subscription.maxAttempts",
 				}),
 			);

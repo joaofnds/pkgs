@@ -7,9 +7,18 @@ import {
 	MAX_LIVE_FRAME_BYTES,
 	UnsupportedEnvelopeVersionError,
 } from "../index";
+import { anError } from "../test-support/an-error";
 
 describe(Envelope, () => {
 	const id = new EventId({ producer: "\uFEFFprod:é", value: "evt" });
+
+	function emptyFrame(): Uint8Array {
+		return new Envelope({
+			id,
+			dispatchedAt: new Date(0),
+			payload: new Uint8Array(),
+		}).toBytes();
+	}
 	it("round-trips version, dispatchedAt, and payload", () => {
 		const dispatchedAt = new Date("2026-06-18T00:00:00.000Z");
 		const payload = new Uint8Array([1, 2, 3]);
@@ -79,49 +88,73 @@ describe(Envelope, () => {
 		);
 
 		expect(() => Envelope.parse(bytes)).toThrow(
-			new UnsupportedEnvelopeVersionError(Number.parseInt(version, 16)),
+			anError(UnsupportedEnvelopeVersionError, {
+				version: Number.parseInt(version, 16),
+			}),
 		);
 	});
 
 	it.each([
-		["with no bytes", ""],
-		["cut inside the fixed header", "0300134097"],
-		["cut inside the identity", "0300134097700000000000000100010001"],
-		["cut inside the payload", "03001340977000000000000001000100027065ff"],
-		["running past its payload", "03001340977000000000000001000100017065ff00"],
+		["with no bytes", "", "version"],
+		["cut inside the fixed header", "0300134097", "header length"],
+		[
+			"cut inside the identity",
+			"0300134097700000000000000100010001",
+			"payload length",
+		],
+		[
+			"cut inside the payload",
+			"03001340977000000000000001000100027065ff",
+			"payload length",
+		],
+		[
+			"running past its payload",
+			"03001340977000000000000001000100017065ff00",
+			"payload length",
+		],
 		[
 			"whose header length runs past the frame",
 			"03001840977000000000000001000100017065ff",
+			"payload length",
 		],
 		[
 			"whose header length ends inside the identity",
 			"03001240977000000000000001000100027065ff",
+			"identity length",
 		],
-	])("refuses as invalid a frame %s", (_, hex) => {
+	])("refuses as invalid a frame %s, naming its %s", (_, hex, field) => {
 		expect(() => Envelope.parse(Uint8Array.fromHex(hex))).toThrow(
-			InvalidEnvelopeError,
+			anError(InvalidEnvelopeError, { field }),
 		);
 	});
 
 	it("rejects oversized input", () => {
 		expect(() =>
 			Envelope.parse(new Uint8Array(MAX_LIVE_FRAME_BYTES + 1)),
-		).toThrow(FrameTooLargeError);
+		).toThrow(
+			anError(FrameTooLargeError, {
+				size: MAX_LIVE_FRAME_BYTES + 1,
+				maximum: MAX_LIVE_FRAME_BYTES,
+			}),
+		);
 	});
 
-	it("rejects invalid timestamps and identity bounds", () => {
-		const frame = new Envelope({
-			id,
-			dispatchedAt: new Date(0),
-			payload: new Uint8Array(),
-		}).toBytes();
-		const badTime = frame.slice();
-		new DataView(badTime.buffer).setFloat64(3, Number.NaN);
-		expect(() => Envelope.parse(badTime)).toThrow(InvalidEnvelopeError);
+	it("rejects a timestamp that is not a date", () => {
+		const frame = emptyFrame();
+		new DataView(frame.buffer).setFloat64(3, Number.NaN);
 
-		const badLength = frame.slice();
-		new DataView(badLength.buffer).setUint16(11, 257);
-		expect(() => Envelope.parse(badLength)).toThrow(InvalidEnvelopeError);
+		expect(() => Envelope.parse(frame)).toThrow(
+			anError(InvalidEnvelopeError, { field: "timestamp" }),
+		);
+	});
+
+	it("rejects an identity part longer than its bound", () => {
+		const frame = emptyFrame();
+		new DataView(frame.buffer).setUint16(11, 257);
+
+		expect(() => Envelope.parse(frame)).toThrow(
+			anError(InvalidEnvelopeError, { field: "identity length" }),
+		);
 	});
 
 	it("rejects a payload whose size disagrees with its header", () => {
@@ -132,7 +165,7 @@ describe(Envelope, () => {
 		}).toBytes();
 
 		expect(() => Envelope.parse(bytes.subarray(0, bytes.length - 1))).toThrow(
-			InvalidEnvelopeError,
+			anError(InvalidEnvelopeError, { field: "payload length" }),
 		);
 	});
 });

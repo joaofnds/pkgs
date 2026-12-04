@@ -13,6 +13,7 @@ import {
 	SystemClock,
 	Topic,
 } from "../index";
+import { anError } from "../test-support/an-error";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -227,8 +228,7 @@ describe(Flume, () => {
 				flume.on("user.created", "send-welcome", new RecordingHandler());
 
 			expect(again).toThrow(
-				expect.objectContaining({
-					name: "DuplicateSubscriptionError",
+				anError(DuplicateSubscriptionError, {
 					topic: "user.created",
 					namespace: "billing",
 					subscription: "send-welcome",
@@ -244,7 +244,13 @@ describe(Flume, () => {
 					delivery: DeliveryMode.Broadcast,
 				});
 
-			expect(again).toThrow(DuplicateSubscriptionError);
+			expect(again).toThrow(
+				anError(DuplicateSubscriptionError, {
+					topic: "user.created",
+					namespace: "billing",
+					subscription: "send-welcome",
+				}),
+			);
 		});
 
 		it("refuses a function where a handler object is required", () => {
@@ -253,7 +259,11 @@ describe(Flume, () => {
 
 			const register = () => flume.on("user.created", "send-welcome", callable);
 
-			expect(register).toThrow(InvalidFlumeConfigurationError);
+			expect(register).toThrow(
+				anError(InvalidFlumeConfigurationError, {
+					field: "subscription.handler",
+				}),
+			);
 		});
 	});
 
@@ -267,8 +277,8 @@ describe(Flume, () => {
 		])("refuses the reserved or wildcard destination %s", async (topic) => {
 			const emitted = flume.emit(topic, "payload");
 
-			expect(await rejectionOf(emitted)).toBeInstanceOf(
-				InvalidFlumeConfigurationError,
+			expect(await rejectionOf(emitted)).toEqual(
+				anError(InvalidFlumeConfigurationError, { field: "topic" }),
 			);
 			expect(broker.published).toHaveLength(0);
 		});
@@ -286,8 +296,7 @@ describe(Flume, () => {
 				});
 
 			expect(construct).toThrow(
-				expect.objectContaining({
-					constructor: InvalidFlumeConfigurationError,
+				anError(InvalidFlumeConfigurationError, {
 					field: "publishDeadlineMs",
 				}),
 			);

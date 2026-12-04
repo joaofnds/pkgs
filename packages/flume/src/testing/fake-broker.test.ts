@@ -10,6 +10,7 @@ import {
 	Subscription,
 	Topic,
 } from "../index";
+import { anError } from "../test-support/an-error";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "./fake-broker";
 import { RecordingHandler } from "./recording-handler";
@@ -186,8 +187,7 @@ describe(FakeBroker, () => {
 		);
 
 		expect(await rejectionOf(publishing)).toEqual(
-			expect.objectContaining({
-				constructor: PublishRefusedError,
+			anError(PublishRefusedError, {
 				cause: "disconnected",
 				eventId,
 			}),
@@ -205,8 +205,7 @@ describe(FakeBroker, () => {
 		);
 
 		expect(await rejectionOf(publishing)).toEqual(
-			expect.objectContaining({
-				constructor: PublishRejectedError,
+			anError(PublishRejectedError, {
 				cause: "not-declared",
 				eventId,
 			}),

@@ -18,6 +18,7 @@ import {
 	PublishUnknownError,
 	Topic,
 } from "../index";
+import { anError } from "../test-support/an-error";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
 import { ThrowingProbe } from "../test-support/throwing-probe";
@@ -174,7 +175,12 @@ describe(Dispatcher, () => {
 
 			const dispatched = dispatcher().dispatchEncoded(topic, oversized);
 
-			expect(await rejectionOf(dispatched)).toBeInstanceOf(FrameTooLargeError);
+			expect(await rejectionOf(dispatched)).toEqual(
+				anError(FrameTooLargeError, {
+					size: MAX_PAYLOAD_BYTES + 1,
+					maximum: MAX_PAYLOAD_BYTES,
+				}),
+			);
 			expect(broker.published).toHaveLength(0);
 		});
 	});
@@ -217,15 +223,14 @@ describe(Dispatcher, () => {
 			PublishRejectedError,
 			"not-declared",
 		],
-	])("when %s", (_, fail, outcome, cause) => {
+	] as const)("when %s", (_, fail, outcome, cause) => {
 		beforeEach(fail);
 
 		it("rejects naming the cause and the event id", async () => {
 			const emitted = dispatcher().dispatch(topic, "order", { id: "order-42" });
 
 			expect(await rejectionOf(emitted)).toEqual(
-				expect.objectContaining({
-					constructor: outcome,
+				anError<PublishRefusedError | PublishRejectedError>(outcome, {
 					cause,
 					eventId: new EventId({ producer: "test", value: "order-42" }),
 				}),
@@ -255,8 +260,7 @@ describe(Dispatcher, () => {
 			}).dispatch(topic, "order", { id: "order-42" });
 
 			expect(await rejectionOf(emitted)).toEqual(
-				expect.objectContaining({
-					constructor: PublishUnknownError,
+				anError(PublishUnknownError, {
 					cause: boom,
 					eventId: new EventId({ producer: "test", value: "order-42" }),
 				}),
@@ -289,7 +293,9 @@ describe(Dispatcher, () => {
 				probe: new ThrowingProbe(),
 			}).dispatch(topic, "order");
 
-			expect(await rejectionOf(emitted)).toBeInstanceOf(PublishUnknownError);
+			expect(await rejectionOf(emitted)).toEqual(
+				anError(PublishUnknownError, { cause: boom }),
+			);
 		});
 	});
 
@@ -299,8 +305,8 @@ describe(Dispatcher, () => {
 
 			const dispatched = service.dispatch(topic, Uint8Array.of(0xff));
 
-			expect(await rejectionOf(dispatched)).toBeInstanceOf(
-				InvalidFlumeConfigurationError,
+			expect(await rejectionOf(dispatched)).toEqual(
+				anError(InvalidFlumeConfigurationError, { field: "codec.encodeInto" }),
 			);
 		});
 	});
@@ -312,8 +318,7 @@ describe(Dispatcher, () => {
 				const construct = () => dispatcher({ publishDeadlineMs });
 
 				expect(construct).toThrow(
-					expect.objectContaining({
-						constructor: InvalidFlumeConfigurationError,
+					anError(InvalidFlumeConfigurationError, {
 						field: "publishDeadlineMs",
 					}),
 				);
@@ -458,8 +463,7 @@ describe(Dispatcher, () => {
 				clock.advance(publishDeadlineMs);
 
 				expect(await rejectionOf(emitted)).toEqual(
-					expect.objectContaining({
-						constructor: PublishUnknownError,
+					anError(PublishUnknownError, {
 						cause: "deadline",
 						eventId: new EventId({ producer: "test", value: "e-00" }),
 					}),
@@ -537,8 +541,7 @@ describe(Dispatcher, () => {
 				clock.advance(publishDeadlineMs);
 
 				expect(await rejectionOf(emits[PUBLISH_WINDOW_MAX_COUNT])).toEqual(
-					expect.objectContaining({
-						constructor: PublishRefusedError,
+					anError(PublishRefusedError, {
 						cause: "window-full",
 						eventId: new EventId({
 							producer: "test",

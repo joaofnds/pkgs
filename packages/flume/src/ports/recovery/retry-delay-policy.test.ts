@@ -5,6 +5,7 @@ import {
 	RetryDelaySettings,
 } from "../../domain/delivery-settings";
 import { InvalidFlumeConfigurationError } from "../../domain/invalid-flume-configuration-error";
+import { anError } from "../../test-support/an-error";
 import { FakeClock } from "../../testing/fake-clock";
 import { FakeRandom } from "../../testing/fake-random";
 import { BackoffFallback, RetryDelayPolicy } from "./retry-delay-policy";
@@ -189,8 +190,7 @@ describe(RetryDelayPolicy, () => {
 	describe("when the delivery count is invalid", () => {
 		it.each([0, -1, NaN, Infinity])("refuses %p", (attempt) => {
 			expect(() => policy({}).delay("jobs", attempt)).toThrow(
-				expect.objectContaining({
-					constructor: InvalidFlumeConfigurationError,
+				anError(InvalidFlumeConfigurationError, {
 					field: "retry.attempt",
 				}),
 			);

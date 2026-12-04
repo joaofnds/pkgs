@@ -11,6 +11,8 @@ import {
 	Topic,
 	TruncatedDeadLetterError,
 } from "../index";
+import { anError } from "../test-support/an-error";
+import { MAX_METADATA_BYTES } from "./dead-letter";
 
 function frame(version: number, metadata: unknown[]): Uint8Array {
 	const header = new TextEncoder().encode(JSON.stringify(metadata));
@@ -48,7 +50,9 @@ describe(DeadLetter, () => {
 					},
 				});
 
-			expect(construct).toThrow(InvalidDeadLetterError);
+			expect(construct).toThrow(
+				anError(InvalidDeadLetterError, { field: "handler invocation" }),
+			);
 		},
 	);
 
@@ -116,28 +120,29 @@ describe(DeadLetter, () => {
 
 		const construct = () => new DeadLetter({ body: new Uint8Array(), details });
 
-		expect(construct).toThrow(
-			expect.objectContaining({ name: "InvalidDeadLetterError", field }),
-		);
+		expect(construct).toThrow(anError(InvalidDeadLetterError, { field }));
 	});
 
 	it.each([
-		["a body", "\0", MAX_LIVE_FRAME_BYTES + 1],
-		["metadata", "\0".repeat(3000), 0],
-	])("refuses %s past the frame bound at construction", (_, eventId, size) => {
-		const construct = () =>
-			new DeadLetter({
-				body: new Uint8Array(size),
-				details: {
-					source: { cause: "attempts-exhausted", eventId },
-					destination: "orders parking",
-					deliveryCount: 2,
-					parkedAt: new Date(42),
-				},
-			});
+		["a body", "\0", MAX_LIVE_FRAME_BYTES + 1, MAX_LIVE_FRAME_BYTES],
+		["metadata", "\0".repeat(3000), 0, MAX_METADATA_BYTES],
+	])(
+		"refuses %s past its frame bound at construction",
+		(_, eventId, size, maximum) => {
+			const construct = () =>
+				new DeadLetter({
+					body: new Uint8Array(size),
+					details: {
+						source: { cause: "attempts-exhausted", eventId },
+						destination: "orders parking",
+						deliveryCount: 2,
+						parkedAt: new Date(42),
+					},
+				});
 
-		expect(construct).toThrow(FrameTooLargeError);
-	});
+			expect(construct).toThrow(anError(FrameTooLargeError, { maximum }));
+		},
+	);
 
 	it("parks an unreadable frame past the live frame bound", () => {
 		const body = new Uint8Array(MAX_LIVE_FRAME_BYTES + 1);
@@ -184,7 +189,7 @@ describe(DeadLetter, () => {
 
 		it("refuses a body one byte past the parking frame bound", () => {
 			expect(() => quarantined(new Uint8Array(fill + 1))).toThrow(
-				FrameTooLargeError,
+				anError(FrameTooLargeError, { size: fill + 1, maximum: fill }),
 			);
 		});
 	});
@@ -309,7 +314,7 @@ describe(DeadLetter, () => {
 		],
 	])("refuses %s", (_, bytes, field) => {
 		expect(() => DeadLetter.parse(bytes)).toThrow(
-			expect.objectContaining({ name: "InvalidDeadLetterError", field }),
+			anError(InvalidDeadLetterError, { field }),
 		);
 	});
 
@@ -359,13 +364,15 @@ describe(DeadLetter, () => {
 
 	it("rejects a frame too short to hold its header", () => {
 		expect(() => DeadLetter.parse(new Uint8Array([0, 0]))).toThrow(
-			TruncatedDeadLetterError,
+			anError(TruncatedDeadLetterError, { length: 2 }),
 		);
 	});
 
 	it("rejects a frame whose declared id length overruns the buffer", () => {
 		const overrun = new Uint8Array([3, 0, 9, 1, 2]);
 
-		expect(() => DeadLetter.parse(overrun)).toThrow(TruncatedDeadLetterError);
+		expect(() => DeadLetter.parse(overrun)).toThrow(
+			anError(TruncatedDeadLetterError, { length: 5 }),
+		);
 	});
 });

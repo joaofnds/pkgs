@@ -1,4 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { MAX_TIMER_DELAY_MS } from "../ports/clock";
+import { InvalidTimerDelayError } from "../ports/invalid-timer-delay-error";
+import { anError } from "../test-support/an-error";
 import { FakeClock } from "./fake-clock";
 
 describe(FakeClock, () => {
@@ -93,6 +96,11 @@ describe(FakeClock, () => {
 	])("refuses %s", (_, ms) => {
 		const clock = new FakeClock();
 
-		expect(() => clock.after(ms, () => {})).toThrow(RangeError);
+		expect(() => clock.after(ms, () => {})).toThrow(
+			anError(InvalidTimerDelayError, {
+				delayMs: ms,
+				maximumMs: MAX_TIMER_DELAY_MS,
+			}),
+		);
 	});
 });

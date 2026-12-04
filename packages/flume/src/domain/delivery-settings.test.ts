@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { RetryDelayOptions, RetryDelaySettings } from "../index";
+import {
+	InvalidFlumeConfigurationError,
+	RetryDelayOptions,
+	RetryDelaySettings,
+} from "../index";
+import { anError } from "../test-support/an-error";
 
 describe(RetryDelaySettings, () => {
 	it("defaults to doc-55's capped curve of 1 s initial, multiplier 2, 100 s cap and lower jitter fraction 0.5", () => {
@@ -65,8 +70,7 @@ describe(RetryDelaySettings, () => {
 			const construct = () => new RetryDelaySettings(options);
 
 			expect(construct).toThrow(
-				expect.objectContaining({
-					name: "InvalidFlumeConfigurationError",
+				anError(InvalidFlumeConfigurationError, {
 					field: `subscription.retryDelay.${field}`,
 				}),
 			);

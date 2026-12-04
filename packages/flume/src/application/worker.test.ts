@@ -32,6 +32,7 @@ import {
 	WorkerAlreadyStartedError,
 	WorkerStopFailedError,
 } from "../index";
+import { anError } from "../test-support/an-error";
 import { OrderProbe } from "../test-support/order-probe";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -43,6 +44,7 @@ import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
 import { RecordingHandler } from "../testing/recording-handler";
+import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 
 const eventId = new EventId({ producer: "fixture", value: "event" });
 
@@ -215,7 +217,11 @@ describe(Worker, () => {
 			w.register(subscription({ name: "send-email" }));
 
 			expect(() => w.register(subscription({ name: "send-email" }))).toThrow(
-				DuplicateSubscriptionError,
+				anError(DuplicateSubscriptionError, {
+					topic: "user.created",
+					namespace: undefined,
+					subscription: "send-email",
+				}),
 			);
 		});
 
@@ -443,8 +449,8 @@ describe(Worker, () => {
 			body: envelopeBytes({}),
 		});
 
-		expect(await rejectionOf(delivering)).toBeInstanceOf(
-			InvalidFlumeConfigurationError,
+		expect(await rejectionOf(delivering)).toEqual(
+			anError(InvalidFlumeConfigurationError, { field: "delivery.instanceId" }),
 		);
 		expect(handler.events).toHaveLength(0);
 	});
@@ -683,7 +689,9 @@ describe(Worker, () => {
 
 			const failure = await pending;
 
-			expect(failure).toBeInstanceOf(SettlementUnconfirmedError);
+			expect(failure).toEqual(
+				anError(SettlementUnconfirmedError, { cause: signal.reason }),
+			);
 		});
 
 		it("reports the refused acknowledgement after the handler ran", async () => {
@@ -1248,8 +1256,8 @@ describe(Worker, () => {
 
 			const again = w.start();
 
-			expect(await rejectionOf(again)).toBeInstanceOf(
-				WorkerAlreadyStartedError,
+			expect(await rejectionOf(again)).toEqual(
+				anError(WorkerAlreadyStartedError),
 			);
 		});
 
@@ -1259,8 +1267,8 @@ describe(Worker, () => {
 
 			const restart = w.start();
 
-			expect(await rejectionOf(restart)).toBeInstanceOf(
-				WorkerAlreadyStartedError,
+			expect(await rejectionOf(restart)).toEqual(
+				anError(WorkerAlreadyStartedError),
 			);
 		});
 
@@ -1281,8 +1289,8 @@ describe(Worker, () => {
 
 			const start = w.start();
 
-			expect(await rejectionOf(start)).toBeInstanceOf(
-				WorkerAlreadyStartedError,
+			expect(await rejectionOf(start)).toEqual(
+				anError(WorkerAlreadyStartedError),
 			);
 		});
 
@@ -1291,7 +1299,7 @@ describe(Worker, () => {
 			await w.stop();
 
 			expect(() => w.register(subscription())).toThrow(
-				WorkerAlreadyStartedError,
+				anError(WorkerAlreadyStartedError),
 			);
 		});
 
@@ -1299,7 +1307,7 @@ describe(Worker, () => {
 			const w = await running(subscription({ name: "one" }));
 
 			expect(() => w.register(subscription({ name: "two" }))).toThrow(
-				WorkerAlreadyStartedError,
+				anError(WorkerAlreadyStartedError),
 			);
 		});
 
@@ -1329,8 +1337,8 @@ describe(Worker, () => {
 			it("rejects a retry", async () => {
 				const retry = w.start();
 
-				expect(await rejectionOf(retry)).toBeInstanceOf(
-					WorkerAlreadyStartedError,
+				expect(await rejectionOf(retry)).toEqual(
+					anError(WorkerAlreadyStartedError),
 				);
 			});
 
@@ -1380,12 +1388,12 @@ describe(Worker, () => {
 		const failing = (error: Error) => async () => {
 			throw error;
 		};
-		const stopFailure = (subscription: string, cause: Error) => ({
-			name: "ConsumerStopFailedError",
-			topic: topic.name,
-			subscription,
-			cause,
-		});
+		const stopFailure = (subscription: string, cause: Error) =>
+			anError(ConsumerStopFailedError, {
+				topic: topic.name,
+				subscription,
+				cause,
+			});
 		let held: PromiseWithResolvers<void>;
 
 		beforeEach(() => {
@@ -1419,12 +1427,11 @@ describe(Worker, () => {
 			it("rejects with every cause", async () => {
 				const stopping = w.stop();
 
-				expect(await rejectionOf(stopping)).toBeInstanceOf(
-					WorkerStopFailedError,
+				expect(await rejectionOf(stopping)).toEqual(
+					anError(WorkerStopFailedError, {
+						errors: [stopFailure("first", first), stopFailure("third", third)],
+					}),
 				);
-				expect(await rejectionOf(stopping)).toMatchObject({
-					errors: [stopFailure("first", first), stopFailure("third", third)],
-				});
 			});
 
 			it("still stops every other consumer", async () => {

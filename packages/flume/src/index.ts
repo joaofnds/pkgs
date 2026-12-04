@@ -62,6 +62,7 @@ export * from "./ports/consumer";
 export * from "./ports/consumer-binding-error";
 export * from "./ports/consumer-lifetime";
 export type { DeliveryExecution } from "./ports/delivery-execution";
+export { InvalidTimerDelayError } from "./ports/invalid-timer-delay-error";
 export * from "./ports/observe-failure";
 export * from "./ports/observe-safely";
 export * from "./ports/probe";

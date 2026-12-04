@@ -20,6 +20,7 @@ import {
 	WorkerEndedError,
 	WorkerStopFailedError,
 } from "../index";
+import { anError } from "../test-support/an-error";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
 import {
@@ -30,6 +31,7 @@ import {
 	FakeRandom,
 	RecordingHandler,
 } from "../testing";
+import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 
 const topic = new Topic("jobs");
 
@@ -191,8 +193,8 @@ describe(Worker, () => {
 
 				const restart = run.start();
 
-				expect(await rejectionOf(restart)).toBeInstanceOf(
-					WorkerAlreadyStartedError,
+				expect(await rejectionOf(restart)).toEqual(
+					anError(WorkerAlreadyStartedError),
 				);
 			});
 
@@ -339,7 +341,14 @@ describe(Worker, () => {
 
 				const failure = await started;
 
-				expect(failure).toBeInstanceOf(WorkerEndedError);
+				expect(failure).toEqual(
+					anError(WorkerEndedError, {
+						outcome: expect.objectContaining({
+							reason: "failed",
+							subscription: "first",
+						}),
+					}),
+				);
 				expect(await run.ended).toMatchObject({
 					status: "terminal",
 					reason: "failed",
@@ -393,10 +402,16 @@ describe(Worker, () => {
 
 				held.finish();
 
-				expect(await rejectionOf(stop)).toBeInstanceOf(WorkerStopFailedError);
-				expect(await rejectionOf(stop)).toMatchObject({
-					errors: [{ subscription: "first", cause: thrown }],
-				});
+				expect(await rejectionOf(stop)).toEqual(
+					anError(WorkerStopFailedError, {
+						errors: [
+							anError(ConsumerStopFailedError, {
+								subscription: "first",
+								cause: thrown,
+							}),
+						],
+					}),
+				);
 			});
 
 			it("hands every stop caller the same rejection", async () => {
@@ -680,7 +695,14 @@ describe(Worker, () => {
 
 			const start = run.start();
 
-			expect(await rejectionOf(start)).toBeInstanceOf(WorkerEndedError);
+			expect(await rejectionOf(start)).toEqual(
+				anError(WorkerEndedError, {
+					outcome: expect.objectContaining({
+						reason: "refused",
+						scope: "connection",
+					}),
+				}),
+			);
 			expect(await run.ended).toMatchObject({
 				status: "terminal",
 				reason: "refused",
@@ -707,7 +729,21 @@ describe(Worker, () => {
 
 			const start = run.start();
 
-			expect(await rejectionOf(start)).toBeInstanceOf(AggregateError);
+			expect(await rejectionOf(start)).toEqual(
+				anError(AggregateError, {
+					errors: [
+						anError(ConsumerBindingError, { reason: "refused", cause: denied }),
+						anError(WorkerStopFailedError, {
+							errors: [
+								anError(ConsumerStopFailedError, {
+									subscription: "first",
+									cause: cleanup,
+								}),
+							],
+						}),
+					],
+				}),
+			);
 			expect(await failed.terminal).toMatchObject({
 				name: "second",
 				reason: "refused",
@@ -775,8 +811,8 @@ describe(Worker, () => {
 			it("refuses a second start", async () => {
 				const restart = run.start();
 
-				expect(await rejectionOf(restart)).toBeInstanceOf(
-					WorkerAlreadyStartedError,
+				expect(await rejectionOf(restart)).toEqual(
+					anError(WorkerAlreadyStartedError),
 				);
 			});
 
