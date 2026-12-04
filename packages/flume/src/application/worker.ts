@@ -6,6 +6,7 @@ import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
 import { RetryDelayPolicy } from "../ports/recovery/retry-delay-policy";
 import { GuardedProbe } from "./guarded-probe";
+import { TopologyEnd } from "./topology-end";
 import { WorkerAttempt } from "./worker-attempt";
 import { ConsumerEndPolicy, StartPlan, WorkerRun } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
@@ -61,8 +62,8 @@ export class Worker {
 		return this.run.admit(sub);
 	}
 
-	lose(sub: Subscription): void {
-		this.run.lose(sub);
+	end(end: TopologyEnd): void {
+		this.run.end(end);
 	}
 
 	stop(): Promise<void> {

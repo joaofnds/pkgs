@@ -2,6 +2,7 @@ import { Subscription } from "../domain/subscription";
 import { CancelTimer, Clock } from "../ports/clock";
 import { TopologyDriftObservation } from "../ports/probe";
 import { Declarer } from "./declarer";
+import { TopologyEnd } from "./topology-end";
 
 export const DECLARATION_REREAD_PERIOD_MS = 60_000;
 
@@ -9,7 +10,7 @@ export interface DeclarationWaitOptions {
 	readonly clock: Clock;
 	readonly declarer: Declarer;
 	readonly admit: (subscription: Subscription) => Promise<void>;
-	readonly lose: (subscription: Subscription) => void;
+	readonly end: (end: TopologyEnd) => void;
 	readonly drifted: (drift: readonly TopologyDriftObservation[]) => void;
 }
 
@@ -51,7 +52,10 @@ export class DeclarationWait {
 		for (const subscription of waiting) {
 			if (outcome.waiting.includes(subscription)) continue;
 
-			if (outcome.lost.includes(subscription)) this.options.lose(subscription);
+			const end = outcome.ended.find(
+				(ended) => ended.subscription === subscription,
+			);
+			if (end) this.options.end(end);
 			else await this.options.admit(subscription);
 		}
 		return outcome.waiting;

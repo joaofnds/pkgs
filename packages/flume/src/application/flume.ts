@@ -136,7 +136,7 @@ export class Flume {
 			clock,
 			declarer: this.declarer,
 			admit: (subscription) => this.worker.admit(subscription),
-			lose: (subscription) => this.worker.lose(subscription),
+			end: (end) => this.worker.end(end),
 			drifted: (drift) => this.reportDrift(drift),
 		});
 		this.entryReread = new EntryReread({
@@ -372,12 +372,12 @@ export class Flume {
 	private async run(signal: AbortSignal): Promise<void> {
 		try {
 			await this.broker.connect(signal);
-			const { drift, waiting, lost } = await this.declarer.declare(
+			const { drift, waiting, ended } = await this.declarer.declare(
 				this.declaration(),
 			);
 			this.reportDrift(drift);
 
-			await this.worker.start({ waiting, lost });
+			await this.worker.start({ waiting, ended });
 			this.declarationWait.start(waiting);
 			this.entryReread.start();
 		} catch (failure) {

@@ -13,6 +13,7 @@ import {
 	TopologyEntryAddress,
 	TopologyStore,
 } from "../ports/topology-store";
+import { TopologyEnd } from "./topology-end";
 
 type DriftSource = Pick<
 	TopologyDriftObservation,
@@ -22,7 +23,7 @@ type DriftSource = Pick<
 export interface DeclarationOutcome {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly waiting: readonly Subscription[];
-	readonly lost: readonly Subscription[];
+	readonly ended: readonly TopologyEnd[];
 }
 
 type Declared =
@@ -65,7 +66,7 @@ export class Declarer {
 		const lostTopics = new Set<string>();
 		const drift: TopologyDriftObservation[] = [];
 		const waiting: Subscription[] = [];
-		const lost: Subscription[] = [];
+		const ended: TopologyEnd[] = [];
 
 		for (const topic of declaration.topics) {
 			const outcome = await this.declareTopic(topic, declaredAt);
@@ -75,7 +76,7 @@ export class Declarer {
 		for (const subscription of declaration.subscriptions) {
 			const topic = subscription.topic;
 			if (lostTopics.has(topic.key())) {
-				lost.push(subscription);
+				ended.push({ subscription, reason: "lost" });
 				continue;
 			}
 
@@ -89,11 +90,11 @@ export class Declarer {
 				declaredAt,
 				recreate.includes(subscription),
 			);
-			if (outcome.kind === "lost") lost.push(subscription);
+			if (outcome.kind === "lost") ended.push({ subscription, reason: "lost" });
 			else drift.push(...outcome.drift);
 		}
 
-		return { drift, waiting, lost };
+		return { drift, waiting, ended };
 	}
 
 	async reconcile(

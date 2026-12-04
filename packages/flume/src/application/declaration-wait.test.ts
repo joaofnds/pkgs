@@ -12,6 +12,7 @@ import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { DeclarationWait } from "./declaration-wait";
 import { Declarer } from "./declarer";
+import { TopologyEnd } from "./topology-end";
 
 const topic = new Topic("orders");
 
@@ -20,7 +21,7 @@ describe(DeclarationWait, () => {
 	let server: FakeServer;
 	let store: GatedTopologyStore;
 	let admitted: Subscription[];
-	let lost: Subscription[];
+	let ended: TopologyEnd[];
 	let wait: DeclarationWait;
 	let charge: Subscription;
 
@@ -29,15 +30,15 @@ describe(DeclarationWait, () => {
 		server = new FakeServer();
 		store = new GatedTopologyStore(server, clock, () => {});
 		admitted = [];
-		lost = [];
+		ended = [];
 		wait = new DeclarationWait({
 			clock,
 			declarer: new Declarer(store),
 			admit: async (subscription) => {
 				admitted.push(subscription);
 			},
-			lose: (subscription) => {
-				lost.push(subscription);
+			end: (end) => {
+				ended.push(end);
 			},
 			drifted: () => {},
 		});
@@ -88,7 +89,10 @@ describe(DeclarationWait, () => {
 
 			await periodPasses();
 
-			expect({ admitted, lost }).toEqual({ admitted: [], lost: [charge] });
+			expect({ admitted, ended }).toEqual({
+				admitted: [],
+				ended: [{ subscription: charge, reason: "lost" }],
+			});
 		});
 	});
 

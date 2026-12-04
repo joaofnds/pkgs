@@ -322,7 +322,7 @@ describe(Worker, () => {
 				);
 				sibling = run.register(subscription("sibling"));
 				refused = run.register(waiting);
-				await run.start({ waiting: [waiting], lost: [] });
+				await run.start({ waiting: [waiting], ended: [] });
 
 				admission = await caught(run.admit(waiting));
 			});
@@ -365,9 +365,9 @@ describe(Worker, () => {
 				);
 				sibling = run.register(subscription("sibling"));
 				lost = run.register(waiting);
-				await run.start({ waiting: [waiting], lost: [] });
+				await run.start({ waiting: [waiting], ended: [] });
 
-				run.lose(waiting);
+				run.end({ subscription: waiting, reason: "lost" });
 			});
 
 			it("ends the subscription as lost", () => {
@@ -395,10 +395,10 @@ describe(Worker, () => {
 				const waiting = subscription("waiting");
 				const run = worker(bySubscription({}), undefined, probe);
 				const health = run.register(waiting);
-				await run.start({ waiting: [waiting], lost: [] });
+				await run.start({ waiting: [waiting], ended: [] });
 				const stopped = run.stop();
 
-				run.lose(waiting);
+				run.end({ subscription: waiting, reason: "lost" });
 				await stopped;
 
 				expect([health.state, probe.consumerEndings]).toEqual([
@@ -425,7 +425,7 @@ describe(Worker, () => {
 					probe,
 				);
 				const health = run.register(waiting);
-				await run.start({ waiting: [waiting], lost: [] });
+				await run.start({ waiting: [waiting], ended: [] });
 				const admission = run.admit(waiting);
 				await entered.promise;
 
