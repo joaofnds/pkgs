@@ -29,6 +29,8 @@ import { ContractViolationError } from "./contract-violation-error";
 import { Gate } from "./gate";
 import { BrokerServer } from "./profile";
 import {
+	changedRecordEntry,
+	EntryChange,
 	PresentRecordEntry,
 	RecordEntry,
 	readPresentRecordEntry,
@@ -216,6 +218,48 @@ export class ContractFixture {
 		return readPresentRecordEntry(await this.topicEntryBytes());
 	}
 
+	rewriteTopicEntry(change: EntryChange): Promise<void> {
+		return this.rewriteAt(this.topicAddress(), change);
+	}
+
+	rewriteSubscriptionEntry(name: string, change: EntryChange): Promise<void> {
+		return this.rewriteAt(this.subscriptionAddress(name), change);
+	}
+
+	private async rewriteAt(
+		address: TopologyEntryAddress,
+		change: EntryChange,
+	): Promise<void> {
+		const broker = await this.directBroker();
+		const stored = await this.presentEntryBytes(address);
+
+		const replaced = await broker.topology.replaceEntry(
+			address,
+			stored,
+			changedRecordEntry(stored, change),
+		);
+		if (!replaced)
+			throw new ContractViolationError({
+				claim: "an entry written over the entry just read replaces it",
+				actual: replaced,
+				expected: true,
+			});
+	}
+
+	async storedEntries(name: string): Promise<readonly string[]> {
+		const broker = await this.directBroker();
+		const addresses = [this.topicAddress(), this.subscriptionAddress(name)];
+
+		const stored = await Promise.all(
+			addresses.map((address) => broker.topology.readEntry(address)),
+		);
+		return stored.map((entry) =>
+			entry.kind === "absent"
+				? "absent"
+				: new TextDecoder().decode(entry.bytes),
+		);
+	}
+
 	async replaceTopicEntryConcurrently(writers: number): Promise<number> {
 		const read = await this.topicEntryBytes();
 
@@ -233,12 +277,18 @@ export class ContractFixture {
 		return replaced.filter(Boolean).length;
 	}
 
-	private async topicEntryBytes(): Promise<Bytes> {
+	private topicEntryBytes(): Promise<Bytes> {
+		return this.presentEntryBytes(this.topicAddress());
+	}
+
+	private async presentEntryBytes(
+		address: TopologyEntryAddress,
+	): Promise<Bytes> {
 		const broker = await this.directBroker();
-		const stored = await broker.topology.readEntry(this.topicAddress());
+		const stored = await broker.topology.readEntry(address);
 		if (stored.kind === "absent")
 			throw new ContractViolationError({
-				claim: "the declared topic has a record entry",
+				claim: "the declared resource has a record entry",
 				actual: stored,
 				expected: "a present entry",
 			});

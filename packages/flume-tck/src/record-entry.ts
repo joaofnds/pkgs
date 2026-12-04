@@ -48,3 +48,33 @@ export function readPresentRecordEntry(bytes: Bytes): PresentRecordEntry {
 		expected: "a JSON object with owner, declaredAt, state and settings",
 	});
 }
+
+export interface EntryChange {
+	readonly fields?: Readonly<Record<string, unknown>>;
+	readonly settings?: Readonly<Record<string, unknown>>;
+	readonly without?: string;
+}
+
+export function changedRecordEntry(bytes: Bytes, change: EntryChange): Bytes {
+	const text = new TextDecoder().decode(bytes);
+	const stored = jsonObject(JSON.parse(text), text);
+	const changed: Record<string, unknown> = {
+		...stored,
+		...change.fields,
+		settings: { ...jsonObject(stored.settings, text), ...change.settings },
+	};
+	if (change.without !== undefined) delete changed[change.without];
+
+	return new TextEncoder().encode(JSON.stringify(changed));
+}
+
+function jsonObject(value: unknown, text: string): Record<string, unknown> {
+	if (typeof value === "object" && value !== null && !Array.isArray(value))
+		return { ...value };
+
+	throw new ContractViolationError({
+		claim: "a stored record entry and its settings are JSON objects",
+		actual: text,
+		expected: "a JSON object",
+	});
+}

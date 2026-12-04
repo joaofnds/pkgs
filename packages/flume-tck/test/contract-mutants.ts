@@ -29,10 +29,12 @@ import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
 import { RefusesExistingPositions } from "./mutants/refuses-existing-positions";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplacesEntriesBlindly } from "./mutants/replaces-entries-blindly";
+import { ReplacesUnreadableEntries } from "./mutants/replaces-unreadable-entries";
 import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
 import { ReportsLossAsFailure } from "./mutants/reports-loss-as-failure";
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
 import { ReportsReplacementsWithoutWriting } from "./mutants/reports-replacements-without-writing";
+import { SizesEntriesAtFirstWrite } from "./mutants/sizes-entries-at-first-write";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 import { StoresWhileDisconnected } from "./mutants/stores-while-disconnected";
 import { WritesEntriesOnlyForCreatedResources } from "./mutants/writes-entries-only-for-created-resources";
@@ -322,4 +324,56 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		failsOn:
 			"the emit is rejected with cause retired and the topic has no stream",
 	},
+	"ends only the subscription whose stored entry lacks a field as an invalid record":
+		{
+			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			failsOn:
+				"the subscription whose entry was written by another writer ends, and its sibling runs",
+		},
+	"ends only the subscription whose stored entry holds a field of the wrong type as an invalid record":
+		{
+			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			failsOn:
+				"the subscription whose entry was written by another writer ends, and its sibling runs",
+		},
+	"ends only the subscription whose stored entry holds a setting outside its bound as an invalid record":
+		{
+			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			failsOn:
+				"the subscription whose entry was written by another writer ends, and its sibling runs",
+		},
+	"ends only the subscription whose stored entry is of a version it does not support as unsupported":
+		{
+			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			failsOn:
+				"the subscription whose entry was written by another writer ends, and its sibling runs",
+		},
+	"ends the subscriptions of a topic whose stored entry is invalid and starts those of another topic":
+		{
+			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			failsOn:
+				"the subscription on the topic with the invalid entry ends as an invalid record, and the other topic's runs",
+		},
+	"rejects an emit to a topic whose stored entry holds a setting outside its bound as an invalid record":
+		{
+			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			failsOn: "the emit is rejected with the cause the topic's entry gives",
+		},
+	"rejects an emit to a topic whose stored entry is of a version it does not support as unsupported":
+		{
+			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			failsOn: "the emit is rejected with the cause the topic's entry gives",
+		},
+	"leaves each stored entry it cannot act on as it was stored": {
+		decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+		failsOn: "the start leaves both entries as the other writer stored them",
+	},
+	"reads a stored entry holding fields it does not know as the entry it extends":
+		{
+			decorator: () => {
+				const slots = new Map<string, number>();
+				return (healthy) => new SizesEntriesAtFirstWrite(healthy, slots);
+			},
+			failsOn: "the subscription runs and the start reports no drift",
+		},
 };
