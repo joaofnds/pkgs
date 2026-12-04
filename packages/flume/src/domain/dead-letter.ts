@@ -1,149 +1,199 @@
+import { validateDeliveryMode } from "./delivery-mode";
+import { Envelope } from "./envelope";
+import { EventId } from "./event-id";
 import {
 	MAX_LIVE_FRAME_BYTES,
 	MAX_PARKING_FRAME_BYTES,
 	validateFrameSize,
 } from "./frame-limits";
 import { InvalidDeadLetterError } from "./invalid-dead-letter-error";
+import { ParkingAddress } from "./parking-address";
+import { Topic } from "./topic";
 import { TruncatedDeadLetterError } from "./truncated-dead-letter-error";
 
-const VERSION = 3;
+const VERSION = 4;
 const HEADER_BYTES = 3;
 export const MAX_METADATA_BYTES =
 	MAX_PARKING_FRAME_BYTES - MAX_LIVE_FRAME_BYTES - HEADER_BYTES;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
+const READABLE_CAUSES = ["attempts-exhausted", "permanent-failure"] as const;
+const UNREADABLE_CAUSES = [
+	"invalid-envelope",
+	"unsupported-envelope-version",
+] as const;
+const QUARANTINE_FORMATS = ["native-body", "redis-fields"] as const;
 
 export interface QuarantineProvenance {
 	readonly position: string;
-	readonly format: "native-body" | "redis-fields";
+	readonly format: (typeof QUARANTINE_FORMATS)[number];
 }
 export interface ReadableSource {
-	readonly cause: "attempts-exhausted" | "permanent-failure";
-	readonly eventId: string;
+	readonly cause: (typeof READABLE_CAUSES)[number];
 }
 export interface UnreadableSource {
-	readonly cause: "invalid-envelope" | "unsupported-envelope-version";
+	readonly cause: (typeof UNREADABLE_CAUSES)[number];
 	readonly brokerId: string;
 	readonly provenance?: QuarantineProvenance;
 }
 export type ParkingSource = ReadableSource | UnreadableSource;
 export interface ParkingDetails {
 	readonly source: ParkingSource;
-	readonly destination: string;
+	readonly destination: ParkingAddress;
 	readonly deliveryCount: number;
 	readonly parkedAt: Date;
-	readonly handlerInvoked?: boolean;
+}
+
+function isOneOf<T extends string>(
+	values: readonly T[],
+	value: unknown,
+): value is T {
+	return values.some((candidate) => candidate === value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readable(source: ParkingSource): source is ReadableSource {
-	return (
-		source.cause === "attempts-exhausted" ||
-		source.cause === "permanent-failure"
-	);
+	return isOneOf(READABLE_CAUSES, source.cause);
 }
 
-function validText(value: string): boolean {
-	return value.length > 0 && value.isWellFormed();
+function validText(value: unknown): boolean {
+	return typeof value === "string" && value.length > 0 && value.isWellFormed();
+}
+
+function validateSource(source: unknown): asserts source is ParkingSource {
+	if (!isRecord(source)) throw new InvalidDeadLetterError("source");
+	if (isOneOf(READABLE_CAUSES, source.cause)) return;
+	if (!isOneOf(UNREADABLE_CAUSES, source.cause))
+		throw new InvalidDeadLetterError("source");
+	if (!validText(source.brokerId))
+		throw new InvalidDeadLetterError("broker id");
+	const provenance = source.provenance;
+	if (
+		provenance !== undefined &&
+		(!isRecord(provenance) ||
+			!validText(provenance.position) ||
+			!isOneOf(QUARANTINE_FORMATS, provenance.format))
+	)
+		throw new InvalidDeadLetterError("quarantine provenance");
 }
 
 function validateDetails(details: ParkingDetails): void {
-	const { source, destination, deliveryCount, parkedAt, handlerInvoked } =
-		details;
-	if (readable(source)) {
-		if (!validText(source.eventId))
-			throw new InvalidDeadLetterError("event id");
-	} else {
-		if (!validText(source.brokerId))
-			throw new InvalidDeadLetterError("broker id");
-		if (source.provenance && !validText(source.provenance.position))
-			throw new InvalidDeadLetterError("quarantine provenance");
-	}
-	if (!validText(destination)) throw new InvalidDeadLetterError("destination");
-	if (!Number.isSafeInteger(deliveryCount) || deliveryCount < 1)
+	validateSource(details.source);
+	if (!(details.destination instanceof ParkingAddress))
+		throw new InvalidDeadLetterError("destination");
+	if (!Number.isSafeInteger(details.deliveryCount) || details.deliveryCount < 1)
 		throw new InvalidDeadLetterError("delivery count");
-	if (Number.isNaN(parkedAt.getTime()))
-		throw new InvalidDeadLetterError("parked at");
 	if (
-		(source.cause === "permanent-failure" && handlerInvoked !== true) ||
-		(source.cause !== "permanent-failure" && handlerInvoked === true)
+		!(details.parkedAt instanceof Date) ||
+		Number.isNaN(details.parkedAt.getTime())
 	)
-		throw new InvalidDeadLetterError("handler invocation");
+		throw new InvalidDeadLetterError("parked at");
 }
 
-function readSource(cause: unknown, id: string, raw: unknown): ParkingSource {
-	if (
-		cause === "invalid-envelope" ||
-		cause === "unsupported-envelope-version"
-	) {
-		if (raw === undefined) return { cause, brokerId: id };
-		if (
-			!Array.isArray(raw) ||
-			raw.length !== 2 ||
-			typeof raw[0] !== "string" ||
-			(raw[1] !== "native-body" && raw[1] !== "redis-fields")
-		)
-			throw new InvalidDeadLetterError("quarantine provenance");
-		return {
-			cause,
-			brokerId: id,
-			provenance: { position: raw[0], format: raw[1] },
-		};
+function envelopeIn(body: Uint8Array): Envelope {
+	try {
+		return Envelope.parse(body);
+	} catch (cause) {
+		throw new InvalidDeadLetterError("body", cause);
 	}
+}
+
+function writeMetadata(details: ParkingDetails): Record<string, unknown> {
+	const { source, destination, deliveryCount, parkedAt } = details;
+	return {
+		cause: source.cause,
+		...(readable(source)
+			? {}
+			: {
+					brokerId: source.brokerId,
+					...(source.provenance && { provenance: source.provenance }),
+				}),
+		destination: {
+			topic: destination.topic.name,
+			namespace: destination.namespace,
+			subscription: destination.subscription,
+			delivery: destination.delivery,
+			...(destination.instanceId !== undefined && {
+				instanceId: destination.instanceId,
+			}),
+		},
+		deliveryCount,
+		parkedAt: parkedAt.getTime(),
+	};
+}
+
+function readSource(metadata: Record<string, unknown>): ParkingSource {
+	const { cause, brokerId, provenance } = metadata;
+	if (isOneOf(READABLE_CAUSES, cause)) {
+		if (brokerId !== undefined || provenance !== undefined)
+			throw new InvalidDeadLetterError("source");
+		return { cause };
+	}
+	if (!isOneOf(UNREADABLE_CAUSES, cause))
+		throw new InvalidDeadLetterError("source");
+	if (typeof brokerId !== "string")
+		throw new InvalidDeadLetterError("metadata");
+	if (provenance === undefined) return { cause, brokerId };
 	if (
-		(cause === "permanent-failure" || cause === "attempts-exhausted") &&
-		raw === undefined
+		!isRecord(provenance) ||
+		typeof provenance.position !== "string" ||
+		!isOneOf(QUARANTINE_FORMATS, provenance.format)
 	)
-		return { cause, eventId: id };
-	throw new InvalidDeadLetterError("source");
+		throw new InvalidDeadLetterError("quarantine provenance");
+	return {
+		cause,
+		brokerId,
+		provenance: { position: provenance.position, format: provenance.format },
+	};
+}
+
+function readDestination(destination: unknown): ParkingAddress {
+	if (!isRecord(destination)) throw new InvalidDeadLetterError("destination");
+	const { topic, namespace, subscription, delivery, instanceId } = destination;
+	if (
+		typeof topic !== "string" ||
+		typeof namespace !== "string" ||
+		typeof subscription !== "string" ||
+		(instanceId !== undefined && typeof instanceId !== "string")
+	)
+		throw new InvalidDeadLetterError("destination");
+	try {
+		validateDeliveryMode(delivery, "destination.delivery");
+		return new ParkingAddress({
+			topic: new Topic(topic),
+			namespace,
+			subscription,
+			delivery,
+			instanceId,
+		});
+	} catch (cause) {
+		throw new InvalidDeadLetterError("destination", cause);
+	}
 }
 
 function readMetadata(metadata: unknown): ParkingDetails {
-	if (!Array.isArray(metadata) || metadata.length < 5 || metadata.length > 7)
-		throw new InvalidDeadLetterError("metadata");
-	const [
-		cause,
-		id,
-		destination,
-		deliveryCount,
-		timestamp,
-		handlerInvoked,
-		raw,
-	]: unknown[] = metadata;
+	if (!isRecord(metadata)) throw new InvalidDeadLetterError("metadata");
+	const { deliveryCount, parkedAt } = metadata;
 	if (
-		typeof id !== "string" ||
-		typeof destination !== "string" ||
 		typeof deliveryCount !== "number" ||
-		typeof timestamp !== "number" ||
-		!Number.isInteger(timestamp) ||
-		(handlerInvoked !== undefined && typeof handlerInvoked !== "boolean")
+		typeof parkedAt !== "number" ||
+		!Number.isInteger(parkedAt)
 	)
 		throw new InvalidDeadLetterError("metadata");
 
 	return {
-		source: readSource(cause, id, raw),
-		destination,
+		source: readSource(metadata),
+		destination: readDestination(metadata.destination),
 		deliveryCount,
-		parkedAt: new Date(timestamp),
-		...(handlerInvoked === undefined ? {} : { handlerInvoked }),
+		parkedAt: new Date(parkedAt),
 	};
 }
 
 function encode(body: Uint8Array, details: ParkingDetails): Uint8Array {
-	const { source, destination, deliveryCount, parkedAt, handlerInvoked } =
-		details;
-	const provenance = readable(source) ? undefined : source.provenance;
-	if (readable(source)) validateFrameSize(body, MAX_LIVE_FRAME_BYTES);
-	const metadata: unknown[] = [
-		source.cause,
-		readable(source) ? source.eventId : source.brokerId,
-		destination,
-		deliveryCount,
-		parkedAt.getTime(),
-	];
-	if (provenance || handlerInvoked !== undefined)
-		metadata.push(handlerInvoked ?? false);
-	if (provenance) metadata.push([provenance.position, provenance.format]);
-	const header = encoder.encode(JSON.stringify(metadata));
+	const header = encoder.encode(JSON.stringify(writeMetadata(details)));
 	validateFrameSize(header, MAX_METADATA_BYTES);
 	validateFrameSize(
 		body,
@@ -162,16 +212,15 @@ function encode(body: Uint8Array, details: ParkingDetails): Uint8Array {
 export class DeadLetter {
 	readonly body: Uint8Array;
 	readonly details: ParkingDetails;
+	readonly eventId?: EventId;
 	private readonly frame: Uint8Array;
 	constructor(props: { body: Uint8Array; details: ParkingDetails }) {
 		validateDetails(props.details);
+		if (readable(props.details.source))
+			this.eventId = envelopeIn(props.body).id;
 		this.frame = encode(props.body, props.details);
 		this.body = props.body;
 		this.details = props.details;
-	}
-	get originalId(): string | undefined {
-		const source = this.details.source;
-		return readable(source) ? source.eventId : undefined;
 	}
 	toBytes(): Uint8Array {
 		return this.frame;

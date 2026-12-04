@@ -321,14 +321,13 @@ describe(Worker, () => {
 		const [parked] = broker.publishedTo(sub.parkingAddress(INSTANCE));
 		expect(parked.body.byteLength).toBeLessThanOrEqual(MAX_PARKING_FRAME_BYTES);
 		const original = DeadLetter.parse(parked.body);
-		expect(original.originalId).toBe(id.key());
+		expect(original.eventId).toEqual(id);
 		expect(original.body).toEqual(body);
 		expect(original.details).toEqual({
-			source: { cause: "attempts-exhausted", eventId: id.key() },
-			destination: sub.parkingAddress(INSTANCE).key(),
+			source: { cause: "attempts-exhausted" },
+			destination: sub.parkingAddress(INSTANCE),
 			deliveryCount: 2,
 			parkedAt: clock.now(),
-			handlerInvoked: false,
 		});
 		expect(delivery.acked).toBe(true);
 	});
@@ -347,7 +346,7 @@ describe(Worker, () => {
 		expect(redelivered.acked).toBe(true);
 		expect(handler.events).toHaveLength(0);
 		const parked = parkedRecord(sub);
-		expect(parked.originalId).toBeUndefined();
+		expect(parked.eventId).toBeUndefined();
 		expect(parked.details.source).toEqual({
 			cause: "invalid-envelope",
 			brokerId: "7",
@@ -376,16 +375,15 @@ describe(Worker, () => {
 		expect(delivery.acked).toBe(true);
 		const parked = parkedRecord(sub);
 		expect(parked.body).toEqual(body);
-		expect(parked.originalId).toBeUndefined();
+		expect(parked.eventId).toBeUndefined();
 		expect(parked.details).toMatchObject({
 			source: {
 				cause: "invalid-envelope",
 				brokerId: "619",
 				provenance: { ...provenance, format: "native-body" },
 			},
-			destination: sub.parkingAddress().key(),
+			destination: sub.parkingAddress(),
 			deliveryCount: 1,
-			handlerInvoked: false,
 		});
 		expect(probe.handlerInvocations).toHaveLength(0);
 		expect(handler.events).toHaveLength(0);
@@ -807,10 +805,9 @@ describe(Worker, () => {
 			expect(delivery.nacked).toBe(false);
 			expect(parkedRecord(sub).details).toEqual({
 				source: { cause: "invalid-envelope", brokerId: "1" },
-				destination: sub.parkingAddress().key(),
+				destination: sub.parkingAddress(),
 				deliveryCount: 1,
 				parkedAt: clock.now(),
-				handlerInvoked: false,
 			});
 			expect(parkedRecord(sub).body).toEqual(body);
 		});
@@ -862,10 +859,9 @@ describe(Worker, () => {
 			expect(delivery.nacked).toBe(false);
 			expect(parkedRecord(sub).details).toEqual({
 				source: { cause, brokerId: "1" },
-				destination: sub.parkingAddress().key(),
+				destination: sub.parkingAddress(),
 				deliveryCount: 1,
 				parkedAt: clock.now(),
-				handlerInvoked: false,
 			});
 			expect(parkedRecord(sub).body).toEqual(body);
 		});
@@ -878,8 +874,8 @@ describe(Worker, () => {
 		await broker.redeliver(sub, { id: "1", body: envelopeBytes({}), count: 6 });
 
 		expect(parkedRecord(sub).details).toMatchObject({
+			source: { cause: "attempts-exhausted" },
 			deliveryCount: 6,
-			handlerInvoked: false,
 		});
 		expect(probe.handlerInvocations).toHaveLength(0);
 		expect(handler.events).toHaveLength(0);
@@ -983,12 +979,9 @@ describe(Worker, () => {
 			expect(delivery.acked).toBe(true);
 			expect(delivery.nacked).toBe(false);
 			const record = parkedRecord(sub);
-			expect(record.originalId).toBe(eventId.key());
+			expect(record.eventId).toEqual(eventId);
 			expect(record.body).toEqual(body);
-			expect(record.details.source).toEqual({
-				cause: "permanent-failure",
-				eventId: eventId.key(),
-			});
+			expect(record.details.source).toEqual({ cause: "permanent-failure" });
 			expect(record.details.deliveryCount).toBe(1);
 		},
 	);
@@ -1021,10 +1014,7 @@ describe(Worker, () => {
 			expect(dead.acked).toBe(true);
 			expect(dead.nacked).toBe(false);
 			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
-			expect(parkedRecord(sub)).toMatchObject({
-				originalId: eventId.key(),
-				body,
-			});
+			expect(parkedRecord(sub)).toMatchObject({ eventId, body });
 			expect(probe.deadLetteredCalls).toHaveLength(1);
 		});
 

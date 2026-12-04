@@ -58,15 +58,14 @@ export class WorkerAttempt {
 			return this.parkUnreadable(error);
 		}
 
-		const eventId = envelope.id.key();
 		if (sub.retry.exhaustedBy(msg.deliveryCount))
-			return this.park({ cause: "attempts-exhausted", eventId });
+			return this.park({ cause: "attempts-exhausted" });
 
 		let timing: ProcessingTiming;
 		try {
 			timing = await this.invoke(envelope);
 		} catch (error) {
-			return this.attemptFailed(error, eventId);
+			return this.attemptFailed(error);
 		}
 		await this.ack();
 		this.probe.processed(sub, msg, timing);
@@ -104,7 +103,7 @@ export class WorkerAttempt {
 		};
 	}
 
-	private async attemptFailed(error: unknown, eventId: string): Promise<void> {
+	private async attemptFailed(error: unknown): Promise<void> {
 		if (this.stage === "decode") return this.parkUnreadable(error);
 		if (this.stage === "admission") {
 			this.probe.failed(this.sub, this.msg, error, this.stage, this.invoked);
@@ -112,7 +111,7 @@ export class WorkerAttempt {
 		}
 		if (this.permanent) {
 			this.probe.failed(this.sub, this.msg, error, this.stage, true);
-			return this.park({ cause: "permanent-failure", eventId });
+			return this.park({ cause: "permanent-failure" });
 		}
 		return this.fail(error);
 	}
@@ -165,10 +164,9 @@ export class WorkerAttempt {
 				body: msg.body,
 				details: {
 					source,
-					destination: destination.key(),
+					destination,
 					deliveryCount: msg.deliveryCount,
 					parkedAt: this.clock.now(),
-					handlerInvoked: this.invoked,
 				},
 			}).toBytes();
 			this.assertCanSettle();
