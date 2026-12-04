@@ -447,6 +447,82 @@ describe("RedisBroker", () => {
 			expect([pendingBefore, await pending(topic)]).toEqual([1, 0]);
 		});
 
+		describe("when it stops while its read waits on the server", () => {
+			async function waitingThrough(proxy: FaultProxy) {
+				const topic = uniqueTopic();
+				const instance = flumeInstance();
+				const broker = await connectedBroker(instance, proxy.url);
+				const declared = declaration(topic);
+				await new Declarer(broker.topology).declare(declared);
+				const consumer = await broker.consume(
+					declared.subscriptions[0],
+					async () => {},
+				);
+				consumers.push(consumer);
+				await readWaits(instance);
+
+				return { topic, instance, consumer };
+			}
+
+			async function waitingReaders(
+				instance: FlumeInstance,
+			): Promise<number[]> {
+				const clients = await inspector.clientList();
+				return clients
+					.filter(
+						({ name, flags }) =>
+							name.startsWith(`flume:${instance.id}:read:`) &&
+							flags.includes("b"),
+					)
+					.map(({ id }) => id);
+			}
+
+			function readWaits(
+				instance: FlumeInstance,
+				apartFrom: readonly number[] = [],
+			): Promise<void> {
+				return pollUntil(
+					"a read waits on the server",
+					async () =>
+						(await waitingReaders(instance)).some(
+							(id) => !apartFrom.includes(id),
+						),
+					15_000,
+				);
+			}
+
+			function added(topic: Topic): Promise<unknown> {
+				return inspector.xAdd(`flume:{${topic.name}}:stream`, "*", {
+					late: "1",
+				});
+			}
+
+			it("leaves no entry added afterwards pending on the stopped read", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, consumer } = await waitingThrough(proxy);
+				proxy.lingerUpstreams();
+
+				await consumer.stop();
+				await added(topic);
+
+				expect(await pending(topic)).toBe(0);
+			});
+
+			it("ends the read of a connection it reopened", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, instance, consumer } = await waitingThrough(proxy);
+				const first = await waitingReaders(instance);
+				proxy.sever();
+				await readWaits(instance, first);
+				proxy.lingerUpstreams();
+
+				await consumer.stop();
+				await added(topic);
+
+				expect(await pending(topic)).toBe(0);
+			});
+		});
+
 		describe("when the connection fails", () => {
 			async function subscribedThrough(proxy: FaultProxy) {
 				const topic = uniqueTopic();

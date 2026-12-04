@@ -56,6 +56,8 @@ export class FaultProxy implements Disposable {
 	private refusing = false;
 	private holding = false;
 	private readonly held = new Set<net.Socket>();
+	private lingering = false;
+	private readonly lingered = new Set<net.Socket>();
 	private connectionFilter?: () => ConnectionFilter;
 
 	private readonly scheme: string;
@@ -178,6 +180,13 @@ export class FaultProxy implements Disposable {
 		this.connectionFilter = create;
 	}
 
+	// Keeps each connection's upstream open after its client closes, until
+	// close(), the way a server that has not yet seen a client leave still
+	// serves what that client was waiting on.
+	lingerUpstreams(): void {
+		this.lingering = true;
+	}
+
 	acceptNew(): void {
 		this.refusing = false;
 		this.holding = false;
@@ -190,6 +199,8 @@ export class FaultProxy implements Disposable {
 		this.sever();
 		for (const client of this.held) client.destroy();
 		this.held.clear();
+		for (const upstream of this.lingered) upstream.destroy();
+		this.lingered.clear();
 		this.server.close();
 	}
 
@@ -223,8 +234,19 @@ export class FaultProxy implements Disposable {
 			client.destroy();
 			upstream.destroy();
 		};
-		client.on("close", drop);
-		upstream.on("close", drop);
+		client.on("close", () => {
+			if (!this.lingering) {
+				drop();
+				return;
+			}
+
+			this.pairs.delete(pair);
+			this.lingered.add(upstream);
+		});
+		upstream.on("close", () => {
+			this.lingered.delete(upstream);
+			drop();
+		});
 
 		client.on("data", (chunk) => {
 			if (this.silenced.has(pair)) return;

@@ -28,6 +28,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	private readonly inFlight = new Set<Promise<void>>();
 	private readonly stopped = Promise.withResolvers<void>();
 	private reading?: Promise<void>;
+	private readerId?: number;
 	private stopping = false;
 
 	constructor(
@@ -42,6 +43,9 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	}
 
 	async activate(): Promise<void> {
+		this.reader.on("ready", () => {
+			this.readerId = undefined;
+		});
 		await this.reader.connect();
 
 		this.owner.resume();
@@ -51,6 +55,10 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	async stop(): Promise<void> {
 		this.stopping = true;
 		this.stopped.resolve();
+		// Destroying the socket alone leaves the read waiting on the server
+		// until it sees the close, and an entry added meanwhile is handed to
+		// this departed reader and waits out the lease.
+		await this.unblockReader();
 		if (this.reader.isOpen) this.reader.destroy();
 
 		await this.reading;
@@ -90,6 +98,12 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 		}
 	}
 
+	private async unblockReader(): Promise<void> {
+		if (this.readerId === undefined || !this.control.isReady) return;
+
+		await this.control.clientUnblock(this.readerId).catch(() => {});
+	}
+
 	private async pause(delayMs: number): Promise<void> {
 		const woken = Promise.withResolvers<void>();
 		const cancel = this.instance.clock.after(delayMs, woken.resolve);
@@ -121,6 +135,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	}
 
 	private async readBatch(free: number): Promise<RedisDeliveredMessage[]> {
+		this.readerId ??= await this.reader.clientId();
 		const reply = await this.reader.xReadGroup(
 			this.group,
 			COMPETING_CONSUMER,
