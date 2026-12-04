@@ -27,7 +27,7 @@ import {
 	nanos,
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
-import { natsBroker } from "../src/index";
+import { NatsBrokerAlreadyConnectedError, natsBroker } from "../src/index";
 import { brokerUrl } from "./broker-url";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -137,10 +137,79 @@ describe("NatsBroker", () => {
 				authenticator: asUser("billing"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
+			const before = await connectionsOf("billing");
 
 			await broker.connect();
 
-			expect(await connectionsOf("billing")).toBe(1);
+			expect(await connectionsOf("billing")).toBe(before + 1);
+		});
+
+		it("closes its connection when its user may not use JetStream", async () => {
+			const broker = natsBroker({
+				servers: [brokerUrl()],
+				authenticator: asUser("nojs"),
+			})(createFlumeInstance({ clock: new SystemClock(), random }));
+
+			const failure = await broker.connect().then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+			expect([failure, await connectionsOf("nojs")]).toEqual([
+				expect.any(Error),
+				0,
+			]);
+		});
+
+		it("refuses a second connect without dialling again", async () => {
+			const broker = natsBroker({
+				servers: [brokerUrl()],
+				authenticator: asUser("billing"),
+			})(createFlumeInstance({ clock: new SystemClock(), random }));
+			brokers.push(broker);
+			await broker.connect();
+			const before = await connectionsOf("billing");
+
+			const failure = await broker.connect().then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+			expect([failure, await connectionsOf("billing")]).toEqual([
+				expect.any(NatsBrokerAlreadyConnectedError),
+				before,
+			]);
+		});
+
+		it("refuses a connect made while the first is still dialling", async () => {
+			const broker = natsBroker({
+				servers: [brokerUrl()],
+				authenticator: asUser("billing"),
+			})(createFlumeInstance({ clock: new SystemClock(), random }));
+			brokers.push(broker);
+			const before = await connectionsOf("billing");
+
+			const outcomes = await Promise.allSettled([
+				broker.connect(),
+				broker.connect(),
+			]);
+
+			expect([
+				outcomes.map(({ status }) => status),
+				await connectionsOf("billing"),
+			]).toEqual([["fulfilled", "rejected"], before + 1]);
+		});
+
+		it("keeps serving on its first connection after refusing a second", async () => {
+			const topic = uniqueTopic();
+			const broker = await connectedBroker();
+			await broker.connect().catch(() => {});
+
+			await broker.declare(declaration(topic));
+
+			expect(await entry(`flume_topology.topic.${mapped(topic)}`)).toEqual(
+				expect.objectContaining({ seq: expect.any(Number) }),
+			);
 		});
 	});
 

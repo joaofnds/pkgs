@@ -33,6 +33,7 @@ import {
 	NatsConnection,
 	nanos,
 } from "@nats-io/transport-node";
+import { NatsBrokerAlreadyConnectedError } from "./nats-broker-already-connected-error";
 import { NatsBrokerNotConnectedError } from "./nats-broker-not-connected-error";
 import { NatsCompetingConsumer } from "./nats-competing-consumer";
 import {
@@ -63,6 +64,7 @@ interface Session {
 export class NatsBroker implements Broker {
 	readonly lifetime = new ConsumerLifetime().observation;
 	private session?: Session;
+	private dialling = false;
 
 	constructor(
 		readonly instance: FlumeInstance,
@@ -70,15 +72,15 @@ export class NatsBroker implements Broker {
 	) {}
 
 	async connect(): Promise<void> {
-		const connection = await connect({
-			servers: [...this.options.servers],
-			authenticator: this.options.authenticator,
-		});
-		this.session = {
-			connection,
-			manager: await jetstreamManager(connection),
-			client: jetstream(connection),
-		};
+		if (this.dialling || this.session)
+			throw new NatsBrokerAlreadyConnectedError();
+
+		this.dialling = true;
+		try {
+			this.session = await this.dial();
+		} finally {
+			this.dialling = false;
+		}
 	}
 
 	async declare(declaration: Declaration): Promise<void> {
@@ -180,6 +182,23 @@ export class NatsBroker implements Broker {
 				cause.code !== JetStreamApiCodes.StreamWrongLastSequence
 			)
 				throw cause;
+		}
+	}
+
+	private async dial(): Promise<Session> {
+		const connection = await connect({
+			servers: [...this.options.servers],
+			authenticator: this.options.authenticator,
+		});
+		try {
+			return {
+				connection,
+				manager: await jetstreamManager(connection),
+				client: jetstream(connection),
+			};
+		} catch (cause) {
+			await connection.close();
+			throw cause;
 		}
 	}
 
