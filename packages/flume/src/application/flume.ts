@@ -55,7 +55,9 @@ export class Flume {
 		const probe = props.probe ?? new LoggingProbe();
 
 		this.namespace = props.namespace;
-		this.instanceId = random.bytes(INSTANCE_ID_BYTES).toHex();
+		this.instanceId = Array.from(random.bytes(INSTANCE_ID_BYTES), (byte) =>
+			byte.toString(16).padStart(2, "0"),
+		).join("");
 		this.dispatcher = new Dispatcher(
 			props.broker,
 			codec,
