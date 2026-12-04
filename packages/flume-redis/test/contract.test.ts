@@ -1,7 +1,6 @@
-import { describe, it } from "bun:test";
 import {
 	BrokerProfile,
-	runContractCase,
+	brokerContractTests,
 	skeletonCases,
 } from "@joaofnds/flume-tck";
 import { redisBroker } from "../src/index";
@@ -16,8 +15,4 @@ const redis: BrokerProfile = {
 	}),
 };
 
-describe("Redis broker contract", () => {
-	it.each(Object.entries(skeletonCases))("%s", (_, contractCase) =>
-		runContractCase(redis, contractCase),
-	);
-});
+brokerContractTests(redis, skeletonCases);
