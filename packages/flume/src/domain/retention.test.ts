@@ -13,9 +13,10 @@ describe(Retention, () => {
 		])(
 			"accepts an age of %s, at the edge of doc-79's bounds",
 			(_, maxAgeMs) => {
-				expect(Retention.untilAcknowledged({ maxAgeMs })).toEqual(
-					expect.objectContaining({ strategy: "untilAcknowledged", maxAgeMs }),
-				);
+				expect(Retention.untilAcknowledged({ maxAgeMs })).toEqual({
+					strategy: "untilAcknowledged",
+					maxAgeMs,
+				});
 			},
 		);
 
