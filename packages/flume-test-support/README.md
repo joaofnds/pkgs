@@ -7,8 +7,6 @@ Fault support for the flume suites:
   untouched.
 - `DeliveryLedger`, which reconciles confirmed publishes against independently observed
   effects or retained parking for each entitled subscription.
-- `LossyNetwork`, a broker family that loses events on purpose, so a check can
-  show that it notices a loss.
 
 It is a private, source-only, test-time package. It ships TypeScript and is never
 built, and production code never imports it. A consuming package adds it as a
@@ -118,13 +116,3 @@ unchecked. `quietFor` must leave time before the deadline to observe completion 
 delivery. `allowRedelivery` on a specific faulted emit allows repeat delivery or
 parking records under that operation. Distinct committed receipts for the same
 effect still fail. `counts(destination, key)` reports each category.
-
-## LossyNetwork
-
-`new LossyNetwork(clock)` hands each delivery to the consumer on a zero-delay
-timer of that clock. `network.broker(instanceId)` returns a `Broker`. Brokers
-from one network share its streams and groups. A delivery abandoned by a stopped
-consumer is never handed to another consumer, a message whose `deliver()` rejects
-is dropped, and `ack()` does nothing. `nack()` does redeliver, straight away, to
-the group's first live consumer. Two networks share nothing, so tests cannot
-leak messages into each other.

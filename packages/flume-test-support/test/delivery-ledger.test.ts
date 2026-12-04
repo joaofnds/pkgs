@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+	activateConsumer,
 	Broker,
 	Bytes,
 	Codec,
@@ -28,7 +29,6 @@ import {
 } from "../src/delivery-ledger";
 import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
-import { LossyNetwork } from "../src/lossy-network";
 import { LostEventsError } from "../src/lost-events-error";
 import { ReusedKeyError } from "../src/reused-key-error";
 import { UnquietLedgerError } from "../src/unquiet-ledger-error";
@@ -91,6 +91,29 @@ class ReplyLosingBroker extends ForwardingBroker {
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
 		await this.inner.publish(topic, body, eventId);
 		throw this.lostReply;
+	}
+}
+
+class AckOnReceiptBroker extends ForwardingBroker {
+	publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		return this.inner.publish(topic, body, eventId);
+	}
+
+	override prepare(
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<PreparedConsumer> {
+		return this.inner.prepare(sub, async (message) => {
+			await message.ack();
+			await deliver(message);
+		});
+	}
+
+	override async consume(
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<RunningConsumer> {
+		return activateConsumer(await this.prepare(sub, deliver));
 	}
 }
 
@@ -972,18 +995,16 @@ describe(DeliveryLedger, () => {
 		});
 	});
 
-	describe("on the deliberately lossy network", () => {
-		let network: LossyNetwork;
+	describe("on a broker that acknowledges each delivery on receipt", () => {
 		let entered: PromiseWithResolvers<void>;
 		let held: PromiseWithResolvers<void>;
 		let first: LedgerInstance;
 		let charge: LedgerDestination;
 
 		beforeEach(async () => {
-			network = new LossyNetwork(clock);
 			entered = Promise.withResolvers<void>();
 			held = Promise.withResolvers<void>();
-			first = instance(network.broker());
+			first = instance(new AckOnReceiptBroker(broker));
 			charge = first.subscribe(ORDERS, CHARGE, {
 				handler: {
 					async handle() {
@@ -1000,22 +1021,11 @@ describe(DeliveryLedger, () => {
 			held.resolve();
 		});
 
-		it("delivers nothing until the clock advances", () => {
-			expect(ledger.counts(charge, ORDER).deliveries).toBe(0);
-		});
-
-		it("delivers once the clock advances", () => {
-			clock.advance(0);
-
-			expect(ledger.counts(charge, ORDER).deliveries).toBe(1);
-		});
-
 		describe("when the consumer stops holding a delivery", () => {
 			beforeEach(async () => {
-				clock.advance(0);
 				await entered.promise;
 				await first.flume.stop();
-				const successor = instance(network.broker());
+				const successor = instance(peer());
 				successor.subscribe(ORDERS, CHARGE);
 				await start(successor);
 			});
