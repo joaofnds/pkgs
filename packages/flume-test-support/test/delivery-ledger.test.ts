@@ -37,6 +37,7 @@ import { LostEventsError } from "../src/lost-events-error";
 import { ReusedKeyError } from "../src/reused-key-error";
 import { UnquietLedgerError } from "../src/unquiet-ledger-error";
 import { UnwatchedTopicError } from "../src/unwatched-topic-error";
+import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
 
 const ORDERS = "orders";
@@ -207,7 +208,7 @@ function parkedPayload(
 }
 
 function missingAt(label: string, keys: string[]): LostEventsError {
-	return new LostEventsError(new Map([[label, keys]]));
+	return anError(LostEventsError, { missing: new Map([[label, keys]]) });
 }
 
 function unquietFor(quietFor: number) {
@@ -293,7 +294,9 @@ describe(DeliveryLedger, () => {
 
 			const reused = app.emit(ORDERS, ORDER);
 
-			expect(await rejectionOf(reused)).toBeInstanceOf(ReusedKeyError);
+			expect(await rejectionOf(reused)).toEqual(
+				anError(ReusedKeyError, { topic: ORDERS, key: ORDER }),
+			);
 		});
 
 		it("refuses an unwatched topic before publication", async () => {
@@ -302,7 +305,9 @@ describe(DeliveryLedger, () => {
 
 			const unwatched = app.emit(REFUNDS, ORDER);
 
-			expect(await rejectionOf(unwatched)).toBeInstanceOf(UnwatchedTopicError);
+			expect(await rejectionOf(unwatched)).toEqual(
+				anError(UnwatchedTopicError, { topic: REFUNDS }),
+			);
 			expect(server.published).toHaveLength(0);
 		});
 
@@ -325,21 +330,21 @@ describe(DeliveryLedger, () => {
 		[
 			"refused",
 			(eventId: EventId) => new PublishRefusedError("disconnected", eventId),
-			PublishRefusedError,
+			anError(PublishRefusedError, { cause: "disconnected" }),
 		],
 		[
 			"rejected",
 			(eventId: EventId) => new PublishRejectedError("not-declared", eventId),
-			PublishRejectedError,
+			anError(PublishRejectedError, { cause: "not-declared" }),
 		],
 		[
 			"unknown",
 			(eventId: EventId) => new PublishUnknownError("deadline", eventId),
-			PublishUnknownError,
+			anError(PublishUnknownError, { cause: "deadline" }),
 		],
 	] as const)(
 		"when the broker reports a %s publish",
-		(outcome, failure, outcomeClass) => {
+		(outcome, failure, rethrown) => {
 			let emitted: Promise<void>;
 
 			beforeEach(async () => {
@@ -352,7 +357,7 @@ describe(DeliveryLedger, () => {
 			});
 
 			it("rethrows the publish failure", async () => {
-				expect(await rejectionOf(emitted)).toBeInstanceOf(outcomeClass);
+				expect(await rejectionOf(emitted)).toEqual(rethrown);
 			});
 
 			it("records the outcome", () => {
@@ -479,7 +484,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("counts the pending event as lost", async () => {
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject(
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
 				missingAt(CHARGE_LABEL, [ORDER]),
 			);
 		});
@@ -530,7 +535,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("names the subscriber whose effect is unobserved", async () => {
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject(
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
 				missingAt(AUDIT_LABEL, [ORDER]),
 			);
 		});
@@ -558,7 +563,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("counts the event lost until its effect is observed", async () => {
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject(
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
 				missingAt(CHARGE_LABEL, [ORDER]),
 			);
 		});
@@ -698,8 +703,8 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("counts the event lost until its parked records are observed", async () => {
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toBeInstanceOf(
-				LostEventsError,
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				missingAt(CHARGE_LABEL, [ORDER]),
 			);
 		});
 
@@ -782,9 +787,9 @@ describe(DeliveryLedger, () => {
 
 		const verifying = ledger.verify({ within: 0 });
 
-		expect(await rejectionOf(verifying)).toMatchObject(
-			new LostEventsError(
-				new Map([
+		expect(await rejectionOf(verifying)).toEqual(
+			anError(LostEventsError, {
+				missing: new Map([
 					[
 						`"audit" on "orders.at.instance.${instanceId}" in "ns"`,
 						["competing-lost"],
@@ -794,7 +799,7 @@ describe(DeliveryLedger, () => {
 						["broadcast-lost"],
 					],
 				]),
-			),
+			}),
 		);
 	});
 
@@ -829,7 +834,7 @@ describe(DeliveryLedger, () => {
 		}
 
 		it("names the instance whose copy is unobserved", async () => {
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject(
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
 				missingAt(
 					`"audit" on "orders" in "ns" at instance "${second.flume.instanceId}"`,
 					[ORDER],
@@ -952,7 +957,7 @@ describe(DeliveryLedger, () => {
 
 				clock.advance(50);
 
-				expect(await rejectionOf(verifying)).toMatchObject(
+				expect(await rejectionOf(verifying)).toEqual(
 					missingAt(CHARGE_LABEL, [ORDER]),
 				);
 			});
@@ -1064,7 +1069,7 @@ describe(DeliveryLedger, () => {
 
 				clock.advance(30);
 
-				expect(await rejectionOf(verifying)).toMatchObject(
+				expect(await rejectionOf(verifying)).toEqual(
 					missingAt(CHARGE_LABEL, [ORDER]),
 				);
 			});

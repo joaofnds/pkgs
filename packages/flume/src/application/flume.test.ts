@@ -365,7 +365,9 @@ describe(Flume, () => {
 					publishDeadlineMs: 99,
 				});
 
-			expect(invalid).toThrow(InvalidFlumeConfigurationError);
+			expect(invalid).toThrow(
+				anError(InvalidFlumeConfigurationError, { field: "publishDeadlineMs" }),
+			);
 			expect(built).toHaveLength(0);
 		});
 
