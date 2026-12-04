@@ -7,10 +7,10 @@ import {
 import { ConsumerStall } from "../consumer-stall";
 import { ConsumerStop } from "../consumer-stop";
 
+type ConnectionEvent = "connected" | "disconnected" | "reconnected";
+
 export class RecordingBrokerProbe implements BrokerProbe {
-	connectedCount = 0;
-	disconnectedCount = 0;
-	reconnectedCount = 0;
+	readonly connectionEvents: ConnectionEvent[] = [];
 	readonly connectionAbandonedCalls: unknown[] = [];
 	readonly reclaimedCounts: number[] = [];
 	readonly reclaimFailures: unknown[] = [];
@@ -19,15 +19,15 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	readonly consumerStoppedCalls: ConsumerStop[] = [];
 
 	connected(): void {
-		this.connectedCount += 1;
+		this.connectionEvents.push("connected");
 	}
 
 	disconnected(): void {
-		this.disconnectedCount += 1;
+		this.connectionEvents.push("disconnected");
 	}
 
 	reconnected(): void {
-		this.reconnectedCount += 1;
+		this.connectionEvents.push("reconnected");
 	}
 
 	connectionAbandoned(error: unknown): void {

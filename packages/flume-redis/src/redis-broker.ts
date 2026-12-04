@@ -19,6 +19,8 @@ import {
 	TopologyEntry,
 	untilAborted,
 } from "@joaofnds/flume";
+import { GuardedBrokerProbe } from "./guarded-broker-probe";
+import { LoggingBrokerProbe } from "./logging-broker-probe";
 import {
 	RedisBrokerOptions,
 	validateRedisBrokerOptions,
@@ -35,6 +37,7 @@ import {
 	connectionName,
 	readingConnectionName,
 } from "./redis-connection-names";
+import { RedisConnectionState } from "./redis-connection-state";
 import {
 	ENVELOPE_FIELD,
 	groupName,
@@ -60,6 +63,7 @@ export class RedisBroker implements Broker {
 	private readonly publishing: RedisConnection;
 	private readonly transaction: RedisConnection;
 	private readonly named: readonly NamedConnection[];
+	private readonly state: RedisConnectionState;
 	private connecting?: AbortController;
 
 	constructor(
@@ -75,10 +79,14 @@ export class RedisBroker implements Broker {
 		this.control = control.connection;
 		this.publishing = publishing.connection;
 		this.transaction = transaction.connection;
+		this.state = new RedisConnectionState(
+			this.connections(),
+			new GuardedBrokerProbe(options.probe ?? new LoggingBrokerProbe()),
+		);
 	}
 
 	get connected(): boolean {
-		return this.connections().every((connection) => connection.isReady);
+		return this.state.connected;
 	}
 
 	async connect(signal: AbortSignal): Promise<void> {
@@ -100,6 +108,7 @@ export class RedisBroker implements Broker {
 		);
 
 		requireSupportedServer(await this.control.info("server"));
+		this.state.follow();
 	}
 
 	async declare(declaration: Declaration): Promise<void> {

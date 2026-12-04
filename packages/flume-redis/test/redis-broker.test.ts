@@ -45,6 +45,7 @@ import {
 import { createClient, SimpleError } from "redis";
 import { redisBroker } from "../src/index";
 import { groupName, topicStreamKey } from "../src/redis-keys";
+import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { brokerUrl } from "./broker-url";
 import { ServerFaults } from "./server-faults";
 
@@ -1007,6 +1008,46 @@ describe("RedisBroker", () => {
 				() => broker.connected,
 				15_000,
 			);
+		});
+	});
+
+	describe("broker probe", () => {
+		it("reports connected, then one disconnect and one reconnect across an outage", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const probe = new RecordingBrokerProbe();
+			const broker = redisBroker({ url: proxy.url, probe })(flumeInstance());
+			brokers.push(broker);
+			await broker.connect(new AbortController().signal);
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the probe hears of the disconnect",
+				() => !broker.connected && probe.connectionEvents.length === 2,
+				5_000,
+			);
+
+			proxy.acceptNew();
+
+			await pollUntil(
+				"the broker reads connected",
+				() => broker.connected,
+				15_000,
+			);
+			expect(probe.connectionEvents).toEqual([
+				"connected",
+				"disconnected",
+				"reconnected",
+			]);
+		});
+
+		it("reports no disconnect when it closes", async () => {
+			const probe = new RecordingBrokerProbe();
+			const broker = redisBroker({ url: brokerUrl(), probe })(flumeInstance());
+			await broker.connect(new AbortController().signal);
+
+			await broker.close(new AbortController().signal);
+
+			expect(probe.connectionEvents).toEqual(["connected"]);
 		});
 	});
 

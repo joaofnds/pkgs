@@ -43,20 +43,20 @@ const calls: {
 	{
 		call: "connected",
 		invoke: (probe) => probe.connected(),
-		recorded: (delegate) => delegate.connectedCount,
-		expected: 1,
+		recorded: (delegate) => delegate.connectionEvents,
+		expected: ["connected"],
 	},
 	{
 		call: "disconnected",
 		invoke: (probe) => probe.disconnected(),
-		recorded: (delegate) => delegate.disconnectedCount,
-		expected: 1,
+		recorded: (delegate) => delegate.connectionEvents,
+		expected: ["disconnected"],
 	},
 	{
 		call: "reconnected",
 		invoke: (probe) => probe.reconnected(),
-		recorded: (delegate) => delegate.reconnectedCount,
-		expected: 1,
+		recorded: (delegate) => delegate.connectionEvents,
+		expected: ["reconnected"],
 	},
 	{
 		call: "connectionAbandoned",

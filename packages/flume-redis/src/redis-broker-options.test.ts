@@ -4,8 +4,10 @@ import {
 	InvalidFlumeConfigurationError,
 } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+import { NoopBrokerProbe } from "./noop-broker-probe";
 import { redisBroker } from "./redis-broker";
 import { RedisBrokerOptions } from "./redis-broker-options";
+import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 
 describe(redisBroker, () => {
 	const instance = createFlumeInstance({
@@ -14,11 +16,19 @@ describe(redisBroker, () => {
 	});
 
 	it.each([
-		["a redis URL", "redis://127.0.0.1:6379"],
-		["a TLS URL", "rediss://cache.internal:6380/2"],
-		["a unix socket URL", "unix:///var/run/redis.sock"],
-	])("builds a broker for %s", (_, url) => {
-		const build = () => redisBroker({ url })(instance);
+		["a redis URL", { url: "redis://127.0.0.1:6379" }],
+		["a TLS URL", { url: "rediss://cache.internal:6380/2" }],
+		["a unix socket URL", { url: "unix:///var/run/redis.sock" }],
+		[
+			"a probe that implements only the required members",
+			{ url: "redis://127.0.0.1:6379", probe: new NoopBrokerProbe() },
+		],
+		[
+			"a probe that implements every member",
+			{ url: "redis://127.0.0.1:6379", probe: new RecordingBrokerProbe() },
+		],
+	])("builds a broker for %s", (_, options: RedisBrokerOptions) => {
+		const build = () => redisBroker(options)(instance);
 
 		expect(build).not.toThrow();
 	});

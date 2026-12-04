@@ -1,12 +1,34 @@
-import { InvalidFlumeConfigurationError } from "@joaofnds/flume";
+import {
+	InvalidFlumeConfigurationError,
+	PortMembers,
+	validatePort,
+} from "@joaofnds/flume";
 import { RedisClient } from "redis";
+import { BrokerProbe } from "./broker-probe";
 
 export interface RedisBrokerOptions {
 	readonly url: string;
+	readonly probe?: BrokerProbe;
 }
 
+const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
+	connected: "required",
+	disconnected: "required",
+	reconnected: "required",
+	connectionAbandoned: "required",
+	reclaimed: "required",
+	reclaimFailed: "required",
+	healthCheckFailed: "required",
+	consumerStalled: "required",
+	consumerStopped: "required",
+	parkingIncident: "optional",
+	policyFailed: "optional",
+	deliveryIssue: "optional",
+	deliveryGap: "optional",
+};
+
 export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
-	const { url, ...unsupported } = options;
+	const { url, probe, ...unsupported } = options;
 	const [option] = Object.keys(unsupported);
 	if (option !== undefined)
 		throw new InvalidFlumeConfigurationError({
@@ -18,6 +40,8 @@ export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
 			field: "url",
 			requirement: "a redis:, rediss: or unix: URL",
 		});
+	if (probe !== undefined)
+		validatePort("probe", "BrokerProbe", probe, PROBE_MEMBERS);
 }
 
 function isRedisUrl(url: unknown): boolean {
