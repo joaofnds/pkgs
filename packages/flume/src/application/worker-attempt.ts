@@ -6,6 +6,7 @@ import { Event } from "../domain/event";
 import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
 import { PermanentFailure } from "../domain/permanent-failure";
 import { Subscription } from "../domain/subscription";
+import { UnsupportedEnvelopeVersionError } from "../domain/unsupported-envelope-version-error";
 import { Clock } from "../ports/clock";
 import { Codec } from "../ports/codec";
 import { DeliveredMessage } from "../ports/consumer";
@@ -54,15 +55,16 @@ export class WorkerAttempt {
 			if (msg.invalidFrame) throw msg.invalidFrame.cause;
 			envelope = Envelope.parse(msg.body);
 		} catch (error) {
-			if (!msg.invalidFrame && !sub.retry.exhaustedBy(msg.deliveryCount))
-				return this.fail(error);
 			this.probe.failed(sub, msg, error, this.stage, this.invoked);
 			const provenance = msg.provenance && {
 				...msg.provenance,
 				format: msg.invalidFrame?.format ?? ("native-body" as const),
 			};
 			return this.park({
-				cause: "invalid-envelope",
+				cause:
+					error instanceof UnsupportedEnvelopeVersionError
+						? "unsupported-envelope-version"
+						: "invalid-envelope",
 				brokerId: msg.id,
 				...(provenance && { provenance }),
 			});

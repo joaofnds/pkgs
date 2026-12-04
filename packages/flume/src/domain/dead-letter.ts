@@ -17,22 +17,29 @@ export interface QuarantineProvenance {
 	readonly position: string;
 	readonly format: "native-body" | "redis-fields";
 }
-export type ParkingSource =
-	| {
-			readonly cause: "attempts-exhausted" | "permanent-failure";
-			readonly eventId: string;
-	  }
-	| {
-			readonly cause: "invalid-envelope";
-			readonly brokerId: string;
-			readonly provenance?: QuarantineProvenance;
-	  };
+export interface ReadableSource {
+	readonly cause: "attempts-exhausted" | "permanent-failure";
+	readonly eventId: string;
+}
+export interface UnreadableSource {
+	readonly cause: "invalid-envelope" | "unsupported-envelope-version";
+	readonly brokerId: string;
+	readonly provenance?: QuarantineProvenance;
+}
+export type ParkingSource = ReadableSource | UnreadableSource;
 export interface ParkingDetails {
 	readonly source: ParkingSource;
 	readonly destination: string;
 	readonly deliveryCount: number;
 	readonly parkedAt: Date;
 	readonly handlerInvoked?: boolean;
+}
+
+function readable(source: ParkingSource): source is ReadableSource {
+	return (
+		source.cause === "attempts-exhausted" ||
+		source.cause === "permanent-failure"
+	);
 }
 
 function validText(value: unknown, max: number): value is string {
@@ -69,7 +76,10 @@ function readMetadata(metadata: unknown): ParkingDetails {
 	)
 		throw new InvalidDeadLetterError("metadata");
 	let source: ParkingSource;
-	if (cause === "invalid-envelope") {
+	if (
+		cause === "invalid-envelope" ||
+		cause === "unsupported-envelope-version"
+	) {
 		let provenance: QuarantineProvenance | undefined;
 		if (raw !== undefined) {
 			if (
@@ -124,13 +134,12 @@ export class DeadLetter {
 	}
 	get originalId(): string | undefined {
 		const source = this.details.source;
-		return source.cause === "invalid-envelope" ? undefined : source.eventId;
+		return readable(source) ? source.eventId : undefined;
 	}
 	toBytes(): Uint8Array {
 		const { source, destination, deliveryCount, parkedAt, handlerInvoked } =
 			this.details;
-		const provenance =
-			source.cause === "invalid-envelope" ? source.provenance : undefined;
+		const provenance = readable(source) ? undefined : source.provenance;
 		validateFrameSize(
 			this.body,
 			provenance
@@ -139,7 +148,7 @@ export class DeadLetter {
 		);
 		const metadata: unknown[] = [
 			source.cause,
-			source.cause === "invalid-envelope" ? source.brokerId : source.eventId,
+			readable(source) ? source.eventId : source.brokerId,
 			destination,
 			deliveryCount,
 			parkedAt.getTime(),
@@ -188,10 +197,7 @@ export class DeadLetter {
 		}
 		const details = readMetadata(metadata);
 		const body = bytes.subarray(metadataEnd);
-		if (
-			details.source.cause !== "invalid-envelope" ||
-			!details.source.provenance
-		)
+		if (readable(details.source) || !details.source.provenance)
 			validateFrameSize(body, MAX_LIVE_FRAME_BYTES);
 		return new DeadLetter({ body: Uint8Array.from(body), details });
 	}

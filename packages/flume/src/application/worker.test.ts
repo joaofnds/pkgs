@@ -321,14 +321,18 @@ describe(Worker, () => {
 		expect(delivery.acked).toBe(true);
 	});
 
-	it("parks an exhausted malformed frame with broker provenance and no logical ID", async () => {
+	it("parks a malformed redelivered frame with its broker id and no logical ID", async () => {
 		const sub = subscription({ maxAttempts: 1 });
 		await running(sub);
-		const body = Uint8Array.of(2);
+		const body = Uint8Array.of(3);
 
-		const exhausted = await broker.redeliver(sub, { id: "7", body, count: 2 });
+		const redelivered = await broker.redeliver(sub, {
+			id: "7",
+			body,
+			count: 2,
+		});
 
-		expect(exhausted.acked).toBe(true);
+		expect(redelivered.acked).toBe(true);
 		expect(handler.events).toHaveLength(0);
 		const parked = parkedRecord(sub);
 		expect(parked.originalId).toBeUndefined();
@@ -798,8 +802,14 @@ describe(Worker, () => {
 		expect(handler.events).toHaveLength(0);
 	});
 
-	describe("with a malformed frame", () => {
-		const truncatedFrame = Uint8Array.of(2);
+	describe.each([
+		["a malformed frame", Uint8Array.of(3), "invalid-envelope"],
+		[
+			"a frame of an unsupported version",
+			Uint8Array.of(2),
+			"unsupported-envelope-version",
+		],
+	] as const)("with %s", (_, body, cause) => {
 		let sub: Subscription;
 
 		beforeEach(async () => {
@@ -808,7 +818,7 @@ describe(Worker, () => {
 		});
 
 		it("attributes the failure to the envelope stage rather than the handler", async () => {
-			await broker.deliverFresh(sub, { id: "1", body: truncatedFrame });
+			await broker.deliverFresh(sub, { id: "1", body });
 
 			expect(probe.failedCalls).toMatchObject([
 				{ msg: { stage: "envelope", handlerInvoked: false } },
@@ -816,13 +826,19 @@ describe(Worker, () => {
 			expect(probe.handlerInvocations).toHaveLength(0);
 		});
 
-		it("nacks a fresh delivery for redelivery", async () => {
-			const delivery = await broker.deliverFresh(sub, {
-				id: "1",
-				body: truncatedFrame,
-			});
+		it("parks a fresh delivery at once with its cause and broker id", async () => {
+			const delivery = await broker.deliverFresh(sub, { id: "1", body });
 
-			expect(delivery.nacked).toBe(true);
+			expect(delivery.acked).toBe(true);
+			expect(delivery.nacked).toBe(false);
+			expect(parkedRecord(sub).details).toEqual({
+				source: { cause, brokerId: "1" },
+				destination: sub.parkingTopic().key(),
+				deliveryCount: 1,
+				parkedAt: clock.now(),
+				handlerInvoked: false,
+			});
+			expect(parkedRecord(sub).body).toEqual(body);
 		});
 	});
 

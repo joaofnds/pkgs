@@ -59,6 +59,27 @@ describe(DeadLetter, () => {
 		expect(parsed.details).toEqual(parked("1718-0", body).details);
 	});
 
+	it.each(["invalid-envelope", "unsupported-envelope-version"] as const)(
+		"round-trips an unreadable frame parked as %s with its broker id and no original id",
+		(cause) => {
+			const details = {
+				source: { cause, brokerId: "1718-0" },
+				destination: "orders parking",
+				deliveryCount: 1,
+				parkedAt: new Date(42),
+				handlerInvoked: false,
+			};
+
+			const parsed = DeadLetter.parse(
+				new DeadLetter({ body: Uint8Array.of(2), details }).toBytes(),
+			);
+
+			expect(parsed.originalId).toBeUndefined();
+			expect(parsed.details).toEqual(details);
+			expect(parsed.body).toEqual(Uint8Array.of(2));
+		},
+	);
+
 	it("reads a five-field record without guessing whether its handler ran", () => {
 		const fixture = frame(3, ["attempts-exhausted", "event", "parking", 6, 42]);
 
