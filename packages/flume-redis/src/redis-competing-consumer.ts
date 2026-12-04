@@ -4,11 +4,14 @@ import {
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume";
-import { RedisConnection, RedisReadingConnection } from "./redis-connection";
+import {
+	READ_BLOCK_MS,
+	RedisConnection,
+	RedisReadingConnection,
+} from "./redis-connection";
 import { RedisDeliveredMessage } from "./redis-delivered-message";
 import { groupName, topicStreamKey } from "./redis-keys";
 
-export const READ_BLOCK_MS = 5_000;
 export const COMPETING_CONSUMER = "competing";
 
 export class RedisCompetingConsumer implements PreparedConsumer {

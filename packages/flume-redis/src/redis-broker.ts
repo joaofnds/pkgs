@@ -50,7 +50,10 @@ export class RedisBroker implements Broker {
 		readonly instance: FlumeInstance,
 		private readonly options: RedisBrokerOptions,
 	) {
-		this.control = openConnection(options.url);
+		this.control = openConnection({
+			url: options.url,
+			random: instance.random,
+		});
 	}
 
 	async connect(): Promise<void> {
@@ -99,7 +102,10 @@ export class RedisBroker implements Broker {
 		return new RedisCompetingConsumer(
 			sub,
 			deliver,
-			openReadingConnection(this.options.url),
+			openReadingConnection({
+				url: this.options.url,
+				random: this.instance.random,
+			}),
 			this.control,
 		);
 	}

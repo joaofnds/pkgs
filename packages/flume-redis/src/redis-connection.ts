@@ -1,4 +1,9 @@
+import { Random, reconnectDelayMs } from "@joaofnds/flume";
 import { createClient, ErrorReply, RESP_TYPES, RedisClientType } from "redis";
+
+export const READ_BLOCK_MS = 5_000;
+const SOCKET_TIMEOUT_MS = 10_000;
+const PING_INTERVAL_MS = 3_000;
 
 const READING_TYPE_MAPPING = { [RESP_TYPES.BLOB_STRING]: Buffer };
 
@@ -17,17 +22,42 @@ export type RedisReadingConnection = RedisClientType<
 	typeof READING_TYPE_MAPPING
 >;
 
-export function openConnection(url: string): RedisConnection {
-	const connection = createClient({ url, RESP: 2 });
-	// Without a listener, a socket fault is an uncaught 'error' that ends the host process.
-	connection.on("error", () => {});
-	return connection;
+export interface ConnectionSettings {
+	readonly url: string;
+	readonly random: Random;
 }
 
-export function openReadingConnection(url: string): RedisReadingConnection {
-	return openConnection(url).withTypeMapping(READING_TYPE_MAPPING);
+export function openConnection(settings: ConnectionSettings): RedisConnection {
+	return dial(settings, SOCKET_TIMEOUT_MS);
+}
+
+export function openReadingConnection(
+	settings: ConnectionSettings,
+): RedisReadingConnection {
+	return dial(settings, READ_BLOCK_MS + SOCKET_TIMEOUT_MS).withTypeMapping(
+		READING_TYPE_MAPPING,
+	);
 }
 
 export function isErrorCode(error: unknown, code: string): boolean {
 	return error instanceof ErrorReply && error.message.split(" ", 1)[0] === code;
+}
+
+function dial(
+	{ url, random }: ConnectionSettings,
+	socketTimeout: number,
+): RedisConnection {
+	const connection = createClient({
+		url,
+		RESP: 2,
+		disableOfflineQueue: true,
+		pingInterval: PING_INTERVAL_MS,
+		socket: {
+			socketTimeout,
+			reconnectStrategy: (retries) => reconnectDelayMs(random, retries),
+		},
+	});
+	// Without a listener, a socket fault is an uncaught 'error' that ends the host process.
+	connection.on("error", () => {});
+	return connection;
 }
