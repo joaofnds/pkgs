@@ -90,7 +90,8 @@ export class WorkerAttempt {
 		const event = new Event({
 			topic: msg.topic,
 			payload,
-			id: envelope.id.key(),
+			id: envelope.id.value,
+			producer: envelope.id.producer,
 			deliveryCount: msg.deliveryCount,
 			dispatchedAt: new Date(envelope.dispatchedAt.getTime()),
 		});

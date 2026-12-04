@@ -5,6 +5,7 @@ import {
 	Envelope,
 	type EventHandler,
 	Flume,
+	InvalidEventIdError,
 	InvalidFlumeConfigurationError,
 	JsonCodec,
 	JsonRecord,
@@ -183,6 +184,63 @@ describe(Flume, () => {
 		expect(msg.acked).toBe(true);
 		expect(handler.events).toHaveLength(0);
 		expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
+	});
+
+	describe("event id", () => {
+		async function handled(id?: string) {
+			const handler = new RecordingHandler();
+			flume.on("orders", "charge", handler);
+			await flume.start();
+			await flume.emit("orders", "one", { id });
+
+			await broker.deliverFresh(
+				billingSubscription("orders", "charge", handler),
+				{
+					id: "1",
+					body: broker.published[0].body,
+				},
+			);
+
+			return handler.events[0];
+		}
+
+		it("hands the caller's id to the handler with the producing namespace", async () => {
+			expect(await handled("order-42")).toMatchObject({
+				id: "order-42",
+				producer: "billing",
+			});
+		});
+
+		it("hands an assigned id to the handler when the caller passes none", async () => {
+			expect(await handled()).toMatchObject({ id: "fake-id-1" });
+		});
+
+		it.each([
+			["one character", "a"],
+			["128 characters", "a".repeat(128)],
+			["the lowest and highest printable characters", "!~"],
+		])("publishes an id of %s as given", async (_, id) => {
+			await flume.emit("orders", "one", { id });
+
+			expect(Envelope.parse(broker.published[0].body).id.value).toBe(id);
+		});
+
+		describe("when the id is invalid", () => {
+			it.each([
+				["that is empty", ""],
+				["of 129 characters", "a".repeat(129)],
+				["holding a space", "order 42"],
+				["holding a character above 0x7E", "order-é"],
+				["holding DEL", "order-\u007f"],
+			])("refuses an id %s before sending it", async (_, id) => {
+				const emitted = flume.emit("orders", "one", { id });
+
+				expect(await rejectionOf(emitted)).toEqual(
+					expect.objectContaining({ constructor: InvalidEventIdError, id }),
+				);
+				expect(broker.published).toHaveLength(0);
+			});
+		});
 	});
 
 	describe("when registering", () => {

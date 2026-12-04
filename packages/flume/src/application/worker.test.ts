@@ -18,6 +18,7 @@ import {
 	InvalidDeliveryError,
 	InvalidFlumeConfigurationError,
 	JsonCodec,
+	MAX_EVENT_ID_LENGTH,
 	MAX_PARKING_FRAME_BYTES,
 	MAX_PAYLOAD_BYTES,
 	type PreparedConsumer,
@@ -291,7 +292,7 @@ describe(Worker, () => {
 		await running(sub);
 		const id = new EventId({
 			producer: "\u0000".repeat(256),
-			value: "\u0001".repeat(256),
+			value: "~".repeat(MAX_EVENT_ID_LENGTH),
 		});
 		const body = new Envelope({
 			id,
@@ -856,7 +857,8 @@ describe(Worker, () => {
 		await broker.deliverFresh(sub, { id: "42-0", body });
 
 		expect(handler.events[0]).toMatchObject({
-			id: eventId.key(),
+			id: eventId.value,
+			producer: eventId.producer,
 			deliveryCount: 1,
 			dispatchedAt,
 			topic: { name: "user.created" },

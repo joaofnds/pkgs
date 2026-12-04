@@ -10,7 +10,7 @@ import {
 } from "../index";
 
 describe(Envelope, () => {
-	const id = new EventId({ producer: "prod:é", value: "\uFEFFevt" });
+	const id = new EventId({ producer: "\uFEFFprod:é", value: "evt" });
 	it("round-trips version, dispatchedAt, and payload", () => {
 		const dispatchedAt = new Date("2026-06-18T00:00:00.000Z");
 		const payload = new Uint8Array([1, 2, 3]);

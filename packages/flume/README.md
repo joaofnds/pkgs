@@ -153,7 +153,7 @@ credentials for its declared routes.
 import { RedisTopologyReceipt } from "@joaofnds/flume-redis";
 
 declare function loadDeploymentConfiguration(): Promise<{ registration: RedisTopologyReceipt }>;
-declare function chargeCardOnce(eventId: string, payload: unknown): Promise<void>;
+declare function chargeCardOnce(producer: string, eventId: string, payload: unknown): Promise<void>;
 -->
 ```ts
 import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe } from "@joaofnds/flume";
@@ -179,7 +179,7 @@ const flume = new Flume({
 
 flume.on(charge, {
   async handle(event) {
-    await chargeCardOnce(event.id, event.payload);
+    await chargeCardOnce(event.producer, event.id, event.payload);
   },
 });
 
@@ -228,8 +228,9 @@ A recoverable native end reaches the same policy with `status: "stalled"` before
 ## Concepts
 
 **Event handler.** Anything with `handle(event): Promise<void>`. The handler is the
-durable unit. `event.payload` is your decoded value. `event.id` is an opaque key
-for the producer and its event ID. `event.deliveryCount` is the broker's attempt
+durable unit. `event.payload` is your decoded value. `event.id` is the ID the
+producer assigned and `event.producer` is the namespace that emitted it. The two
+together name the logical event. `event.deliveryCount` is the broker's attempt
 count. `event.dispatchedAt` is the producer's timestamp.
 Flume never checks a payload against the type argument of `Event<T>` or
 `EventHandler<T>`. The codec decodes the bytes and the handler receives the result
@@ -326,7 +327,8 @@ belong to the deployment owner.
 
 **Publishing and retrying.** An ordinary `emit(topic, payload)` creates an event
 ID and resolves with no value, so a producer that needs the ID after a
-successful publish supplies its own with `{ id }`. If the producer may retry the same event after a failed publish response,
+successful publish supplies its own with `{ id }`. An ID is 1 to 128 printable ASCII characters,
+and `emit` rejects any other with `InvalidEventIdError` before sending. If the producer may retry the same event after a failed publish response,
 store and reuse the ID under the same producer namespace. A transport failure
 reports a `PublishOutcomeError` with an `outcome` and the original `cause`.
 A `refused` send stopped before submission. A `rejected` send received a

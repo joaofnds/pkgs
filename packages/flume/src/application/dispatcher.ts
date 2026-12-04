@@ -94,15 +94,15 @@ export class Dispatcher {
 		writePayload: (destination: Bytes) => number,
 	): Promise<void> {
 		topic.requirePublishable();
+		const id = new EventId({
+			producer: this.producer,
+			value: options.id ?? this.random.id(),
+		});
 		const reserved = capacity + MAX_ENCODING_OVERHEAD;
 		const local = this.localLimit?.stage(reserved);
 		let staged: PublishReservation | undefined;
 		try {
 			staged = this.window.stage(reserved);
-			const id = new EventId({
-				producer: this.producer,
-				value: options.id ?? this.random.id(),
-			});
 			const bytes = Envelope.encode(
 				{
 					id,
