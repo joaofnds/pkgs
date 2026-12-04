@@ -30,7 +30,8 @@ class RecordingLogger implements ProbeLogger {
 const topic = new Topic("user.created");
 const sub: SubscriptionObservation = {
 	topic: topic.name,
-	name: "svc:send-email",
+	namespace: "svc",
+	name: "send-email",
 	delivery: DeliveryMode.Competing,
 };
 
@@ -108,7 +109,8 @@ describe(LoggingProbe, () => {
 				level: "info",
 				event: "flume.processed",
 				fields: {
-					subscription: "svc:send-email",
+					subscription: "send-email",
+					namespace: "svc",
 					topic: "user.created",
 					id: "1718-0",
 					deliveryCount: 2,
@@ -127,7 +129,8 @@ describe(LoggingProbe, () => {
 				level: "warn",
 				event: "flume.failed",
 				fields: {
-					subscription: "svc:send-email",
+					subscription: "send-email",
+					namespace: "svc",
 					topic: "user.created",
 					id: "1718-0",
 					deliveryCount: 1,
@@ -159,7 +162,8 @@ describe(LoggingProbe, () => {
 				level: "warn",
 				event: "flume.failed",
 				fields: {
-					subscription: "svc:send-email",
+					subscription: "send-email",
+					namespace: "svc",
 					topic: "user.created",
 					id: "1718-0",
 					deliveryCount: 1,
@@ -179,7 +183,8 @@ describe(LoggingProbe, () => {
 				level: "warn",
 				event: "flume.ack_failed",
 				fields: {
-					subscription: "svc:send-email",
+					subscription: "send-email",
+					namespace: "svc",
 					topic: "user.created",
 					id: "1718-0",
 					deliveryCount: 2,
@@ -197,7 +202,8 @@ describe(LoggingProbe, () => {
 				level: "error",
 				event: "flume.dead_lettered",
 				fields: {
-					subscription: "svc:send-email",
+					subscription: "send-email",
+					namespace: "svc",
 					topic: "user.created",
 					id: "1718-0",
 					deliveryCount: 4,

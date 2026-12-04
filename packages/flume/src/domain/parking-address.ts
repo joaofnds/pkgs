@@ -6,7 +6,7 @@ import { Topic } from "./topic";
 
 export class ParkingAddress {
 	readonly topic: Topic;
-	readonly namespace?: string;
+	readonly namespace: string;
 	readonly subscription: string;
 	readonly delivery: DeliveryMode;
 	readonly instanceId?: string;
@@ -14,14 +14,14 @@ export class ParkingAddress {
 
 	constructor(props: {
 		topic: Topic;
-		namespace?: string;
+		namespace: string;
 		subscription: string;
 		delivery: DeliveryMode;
 		instanceId?: string;
 	}) {
 		const { topic, namespace, subscription, delivery, instanceId } = props;
 		validateName(subscription, "subscription");
-		if (namespace !== undefined) validateName(namespace, "namespace");
+		validateName(namespace, "namespace");
 		validateDeliveryMode(delivery, "parking.delivery");
 		if ((delivery === DeliveryMode.Broadcast) !== (instanceId !== undefined))
 			throw new InvalidFlumeConfigurationError(

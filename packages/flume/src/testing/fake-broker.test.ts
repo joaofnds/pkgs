@@ -18,6 +18,7 @@ import { RecordingHandler } from "./recording-handler";
 describe(FakeBroker, () => {
 	const sub = new Subscription({
 		topic: new Topic("user.created"),
+		namespace: "billing",
 		name: "send-email",
 		handler: new RecordingHandler(),
 		retry: new RetryPolicy({ maxAttempts: 1 }),
@@ -54,6 +55,7 @@ describe(FakeBroker, () => {
 	it("reports a stopped consumer as no longer consuming", async () => {
 		const audit = new Subscription({
 			topic: new Topic("user.created"),
+			namespace: "billing",
 			name: "audit",
 			handler: new RecordingHandler(),
 			retry: new RetryPolicy({ maxAttempts: 1 }),
@@ -89,6 +91,7 @@ describe(FakeBroker, () => {
 		expect(broker.publishedTo(parking)).toHaveLength(0);
 		const foreign = new ParkingAddress({
 			topic: sub.topic,
+			namespace: "billing",
 			subscription: "another",
 			delivery: DeliveryMode.Competing,
 		});
@@ -119,6 +122,7 @@ describe(FakeBroker, () => {
 	it("refuses to deliver to a subscription with no consumer", async () => {
 		const other = new Subscription({
 			topic: new Topic("user.created"),
+			namespace: "billing",
 			name: "other",
 			handler: new RecordingHandler(),
 			retry: new RetryPolicy({ maxAttempts: 1 }),
@@ -138,6 +142,7 @@ describe(FakeBroker, () => {
 	it("refuses to deliver to a stopped consumer", async () => {
 		const audit = new Subscription({
 			topic: new Topic("user.created"),
+			namespace: "billing",
 			name: "audit",
 			handler: new RecordingHandler(),
 			retry: new RetryPolicy({ maxAttempts: 1 }),
@@ -219,6 +224,7 @@ describe(FakeBroker, () => {
 		function subscription(name: string) {
 			return new Subscription({
 				topic: orders,
+				namespace: "billing",
 				name,
 				handler: new RecordingHandler(),
 				retry: new RetryPolicy({ maxAttempts: 1 }),

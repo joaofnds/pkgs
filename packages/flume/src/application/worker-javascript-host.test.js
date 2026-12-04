@@ -13,6 +13,7 @@ import { FakeClock, FakeProbe, FakeRandom, RecordingHandler } from "../testing";
 function subscription(name, handler = new RecordingHandler()) {
 	return new Subscription({
 		topic: new Topic("jobs"),
+		namespace: "billing",
 		name,
 		handler,
 		retry: new RetryPolicy({ maxAttempts: 2 }),

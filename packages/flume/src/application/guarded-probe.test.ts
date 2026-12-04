@@ -28,6 +28,7 @@ describe(GuardedProbe, () => {
 	const timing = { handlerDurationMs: 5, endToEndLatencyMs: 12 };
 	const sub = new Subscription({
 		topic,
+		namespace: "billing",
 		name: "send-email",
 		handler: new RecordingHandler(),
 		retry: new RetryPolicy({ maxAttempts: 1 }),

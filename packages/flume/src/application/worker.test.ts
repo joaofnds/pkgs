@@ -192,6 +192,7 @@ describe(Worker, () => {
 	): Subscription {
 		return new Subscription({
 			topic,
+			namespace: "billing",
 			name: overrides.name ?? "send-email",
 			handler: overrides.handler ?? handler,
 			retry: new RetryPolicy({ maxAttempts: overrides.maxAttempts ?? 5 }),
@@ -219,7 +220,7 @@ describe(Worker, () => {
 			expect(() => w.register(subscription({ name: "send-email" }))).toThrow(
 				anError(DuplicateSubscriptionError, {
 					topic: "user.created",
-					namespace: undefined,
+					namespace: "billing",
 					subscription: "send-email",
 				}),
 			);

@@ -8,7 +8,7 @@ export interface TopicObservation {
 
 export interface SubscriptionObservation {
 	readonly topic: string;
-	readonly namespace?: string;
+	readonly namespace: string;
 	readonly name: string;
 	readonly delivery: DeliveryMode;
 	readonly instanceId?: string;

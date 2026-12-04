@@ -30,7 +30,6 @@ describe(ParkingAddress, () => {
 	it.each<[string, Partial<Props>]>([
 		["topic", { topic: new Topic("payments") }],
 		["namespace", { namespace: "shipping" }],
-		["absent namespace", { namespace: undefined }],
 		["subscription", { subscription: "refund" }],
 	])("differs from an address with another %s", (_, change) => {
 		const address = new ParkingAddress(competing);

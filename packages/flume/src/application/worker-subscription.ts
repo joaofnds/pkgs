@@ -16,7 +16,7 @@ import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 
 export interface SubscriptionIdentity {
 	readonly topic: Topic;
-	readonly namespace?: string;
+	readonly namespace: string;
 	readonly name: string;
 	readonly delivery: Subscription["delivery"];
 }

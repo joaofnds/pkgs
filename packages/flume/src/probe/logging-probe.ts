@@ -33,7 +33,7 @@ export class LoggingProbe implements Probe {
 		return this.logger.warn("flume.retry_fallback", {
 			topic: sub.topic,
 			subscription: sub.name,
-			...(sub.namespace === undefined ? {} : { namespace: sub.namespace }),
+			namespace: sub.namespace,
 			...(sub.instanceId !== undefined && { instanceId: sub.instanceId }),
 			reason,
 		});
@@ -114,7 +114,7 @@ export class LoggingProbe implements Probe {
 	): Record<string, unknown> {
 		return {
 			subscription: sub.name,
-			...(sub.namespace === undefined ? {} : { namespace: sub.namespace }),
+			namespace: sub.namespace,
 			topic: msg.topic,
 			id: msg.id,
 			...(msg.provenance && { position: msg.provenance.position }),

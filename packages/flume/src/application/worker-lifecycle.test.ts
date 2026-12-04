@@ -39,6 +39,7 @@ const topic = new Topic("jobs");
 function subscription(name: string) {
 	return new Subscription({
 		topic,
+		namespace: "billing",
 		name,
 		handler: new RecordingHandler(),
 		retry: new RetryPolicy({ maxAttempts: 2 }),

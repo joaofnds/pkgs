@@ -6,6 +6,7 @@ import {
 	Subscription,
 	Topic,
 } from "../index";
+import { anError } from "../test-support/an-error";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe("Subscription under a JavaScript host", () => {
@@ -13,6 +14,7 @@ describe("Subscription under a JavaScript host", () => {
 		const construct = () =>
 			new Subscription({
 				topic: new Topic("t"),
+				namespace: "billing",
 				name: "n",
 				handler: new RecordingHandler(),
 				retry: new RetryPolicy({ maxAttempts: 1 }),
@@ -20,6 +22,10 @@ describe("Subscription under a JavaScript host", () => {
 				backoff: 10,
 			});
 
-		expect(construct).toThrow(InvalidFlumeConfigurationError);
+		expect(construct).toThrow(
+			anError(InvalidFlumeConfigurationError, {
+				field: "subscription.backoff",
+			}),
+		);
 	});
 });

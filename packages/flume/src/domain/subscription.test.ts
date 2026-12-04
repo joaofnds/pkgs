@@ -15,6 +15,7 @@ describe(Subscription, () => {
 	function subscription(topicName: string, name: string): Subscription {
 		return new Subscription({
 			topic: new Topic(topicName),
+			namespace: "billing",
 			name,
 			handler: new RecordingHandler(),
 			retry: new RetryPolicy({ maxAttempts: 1 }),
@@ -51,6 +52,7 @@ describe(Subscription, () => {
 
 		const sub = new Subscription({
 			topic: new Topic("t"),
+			namespace: "billing",
 			name: "n",
 			handler: new RecordingHandler(),
 			retry: new RetryPolicy({ maxAttempts: 1 }),
@@ -61,8 +63,8 @@ describe(Subscription, () => {
 		expect(sub.backoff).toBe(backoff);
 	});
 
-	it.each<[NameKind, { namespace?: string; name: string }]>([
-		["subscription", { name: "charge_card" }],
+	it.each<[NameKind, { namespace: string; name: string }]>([
+		["subscription", { namespace: "billing", name: "charge_card" }],
 		["namespace", { namespace: "Billing", name: "charge" }],
 	])("refuses an ill-formed %s name", (kind, names) => {
 		const construct = () =>

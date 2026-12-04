@@ -13,7 +13,7 @@ import { Topic } from "./topic";
 
 export class Subscription {
 	readonly topic: Topic;
-	readonly namespace?: string;
+	readonly namespace: string;
 	readonly name: string;
 	readonly handler: EventHandler;
 	readonly retryDelay: RetryDelaySettings;
@@ -23,7 +23,7 @@ export class Subscription {
 
 	constructor(props: {
 		topic: Topic;
-		namespace?: string;
+		namespace: string;
 		name: string;
 		handler: EventHandler;
 		retryDelay?: RetryDelayOptions;
@@ -33,9 +33,7 @@ export class Subscription {
 	}) {
 		const { topic, namespace, name, handler, retry, delivery } = props;
 		validateName(name, "subscription");
-		if (namespace !== undefined) {
-			validateName(namespace, "namespace");
-		}
+		validateName(namespace, "namespace");
 		validateDeliveryMode(delivery, "subscription.delivery");
 		if (!(retry instanceof RetryPolicy))
 			throw new InvalidFlumeConfigurationError(

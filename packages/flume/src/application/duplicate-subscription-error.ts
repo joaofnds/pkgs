@@ -3,7 +3,7 @@ export class DuplicateSubscriptionError extends Error {
 
 	constructor(
 		readonly topic: string,
-		readonly namespace: string | undefined,
+		readonly namespace: string,
 		readonly subscription: string,
 	) {
 		super(
