@@ -79,6 +79,10 @@ export class TopologyEntry {
 		);
 	}
 
+	canStartFromRetained(): boolean {
+		return "strategy" in this.settings && this.settings.strategy === "window";
+	}
+
 	retire(): TopologyEntry {
 		return new TopologyEntry(
 			this.owner,

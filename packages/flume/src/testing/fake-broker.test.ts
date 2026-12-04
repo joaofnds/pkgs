@@ -805,7 +805,7 @@ describe(FakeBroker, () => {
 
 		it("removes a deleted topic and its positions", () => {
 			broker.server.createTopic(sub.topic);
-			broker.server.createPosition(sub);
+			broker.server.createPosition(sub, "new");
 
 			broker.server.deleteTopic(sub.topic);
 
@@ -818,7 +818,9 @@ describe(FakeBroker, () => {
 		it("refuses a position on a deleted topic as lost", async () => {
 			broker.server.deleteTopic(sub.topic);
 
-			const error = await rejectionOf(broker.topology.createPosition(sub));
+			const error = await rejectionOf(
+				broker.topology.createPosition(sub, "new"),
+			);
 
 			expect(error).toBeInstanceOf(TopologyLostError);
 		});
@@ -827,7 +829,7 @@ describe(FakeBroker, () => {
 			broker.server.deleteTopic(sub.topic);
 			broker.server.createTopic(sub.topic);
 
-			await broker.topology.createPosition(sub);
+			await broker.topology.createPosition(sub, "new");
 
 			expect(broker.server.inspectPosition(sub)).toEqual({
 				kind: "present",
@@ -898,8 +900,37 @@ describe(FakeBroker, () => {
 			expect(seen).toEqual([]);
 		});
 
+		describe("when a position starts from what its topic retains", () => {
+			const charge = () => subscription("charge", { topic: sub.topic });
+
+			async function bodiesSeenByRetainedStart(): Promise<number[][]> {
+				broker.server.createPosition(charge(), "retained");
+				const seen: number[][] = [];
+				await broker.consume(charge(), async (msg) => {
+					seen.push([...msg.body]);
+				});
+				return seen;
+			}
+
+			it("offers what the topic holds", async () => {
+				broker.server.createTopic(sub.topic);
+				await broker.publish(sub.topic, Uint8Array.of(1), eventId);
+
+				expect(await bodiesSeenByRetainedStart()).toEqual([[1]]);
+			});
+
+			it("offers nothing a deleted topic held once it is created again", async () => {
+				broker.server.createTopic(sub.topic);
+				await broker.publish(sub.topic, Uint8Array.of(1), eventId);
+				broker.server.deleteTopic(sub.topic);
+				broker.server.createTopic(sub.topic);
+
+				expect(await bodiesSeenByRetainedStart()).toEqual([]);
+			});
+		});
+
 		it("removes a deleted position", () => {
-			broker.server.createPosition(sub);
+			broker.server.createPosition(sub, "new");
 
 			broker.server.deletePosition(sub);
 

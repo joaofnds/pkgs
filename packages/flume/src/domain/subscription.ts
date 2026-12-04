@@ -10,6 +10,10 @@ import { validateName } from "./name";
 import { ParkingAddress } from "./parking-address";
 import { RetryPolicy } from "./retry-policy";
 import { subscriptionKey } from "./subscription-address";
+import {
+	SubscriptionStart,
+	validateSubscriptionStart,
+} from "./subscription-start";
 import { Topic } from "./topic";
 
 export const DEFAULT_LEASE_MS = 30_000;
@@ -24,6 +28,7 @@ export class Subscription {
 	readonly backoff?: DeliveryBackoff;
 	readonly retry: RetryPolicy;
 	readonly delivery: DeliveryMode;
+	readonly from: SubscriptionStart;
 	readonly leaseMs = DEFAULT_LEASE_MS;
 	readonly slots: number;
 
@@ -36,12 +41,15 @@ export class Subscription {
 		backoff?: DeliveryBackoff;
 		retry: RetryPolicy;
 		delivery: DeliveryMode;
+		from?: SubscriptionStart;
 		slots?: number;
 	}) {
 		const { topic, namespace, name, handler, retry, delivery } = props;
 		validateName(name, "subscription");
 		validateName(namespace, "namespace");
 		validateDeliveryMode(delivery, "subscription.delivery");
+		const from = props.from ?? "new";
+		validateSubscriptionStart(from, "subscription.from");
 		if (!(retry instanceof RetryPolicy))
 			throw new InvalidFlumeConfigurationError({
 				field: "subscription.retry",
@@ -78,6 +86,7 @@ export class Subscription {
 		this.handler = handler;
 		this.retry = retry;
 		this.delivery = delivery;
+		this.from = from;
 		Object.freeze(this);
 	}
 

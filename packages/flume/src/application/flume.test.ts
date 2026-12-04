@@ -936,6 +936,163 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when a subscription starts from what its topic retains", () => {
+			const window = Retention.window({ maxAgeMs: 3_600_000 });
+			const archive = billingSubscription(
+				"audit",
+				"archive",
+				new RecordingHandler(),
+			);
+
+			async function auditOwner(
+				retention: Retention,
+				held: readonly string[] = [],
+			): Promise<Flume> {
+				const owner = new Flume({
+					namespace: "audit",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				owners.push(owner);
+				owner.topic("audit", { retention });
+				await owner.start();
+				for (const payload of held) await owner.emit("audit", payload);
+
+				return owner;
+			}
+
+			it("handles what a window topic held before the subscription's first declaration", async () => {
+				await auditOwner(window, ["one", "two"]);
+				const handler = new RecordingHandler();
+				flume.on("audit", "archive", handler, { from: "retained" });
+
+				await flume.start();
+				await broker.idle();
+
+				expect(handler.payloads()).toEqual(["one", "two"]);
+			});
+
+			describe("when the topic's record holds untilAcknowledged", () => {
+				it("refuses the start naming from", async () => {
+					await auditOwner(Retention.DEFAULT);
+					flume.on("audit", "archive", new RecordingHandler(), {
+						from: "retained",
+					});
+
+					expect(await rejectionOf(flume.start())).toEqual(
+						anError(InvalidDeclarationError, { field: "from" }),
+					);
+				});
+
+				it("creates no position for the subscription", async () => {
+					await auditOwner(Retention.DEFAULT);
+					flume.on("audit", "archive", new RecordingHandler(), {
+						from: "retained",
+					});
+
+					await rejectionOf(flume.start());
+
+					expect(server.inspectPosition(archive)).toEqual({ kind: "absent" });
+				});
+
+				it("refuses the start though the instance declares the topic as a window", async () => {
+					const earlier = new Flume({
+						namespace: "billing",
+						broker: server.connect,
+						probe: new FakeProbe(),
+					});
+					owners.push(earlier);
+					earlier.topic("audit");
+					await earlier.declare();
+					flume.topic("audit", { retention: window });
+					flume.on("audit", "archive", new RecordingHandler(), {
+						from: "retained",
+					});
+
+					expect(await rejectionOf(flume.start())).toEqual(
+						anError(InvalidDeclarationError, { field: "from" }),
+					);
+				});
+
+				describe("when the owner declares the topic after the start", () => {
+					it("ends the subscription as refused naming from", async () => {
+						const archiving = flume.on(
+							"audit",
+							"archive",
+							new RecordingHandler(),
+							{ from: "retained" },
+						);
+						await flume.start();
+						await auditOwner(Retention.DEFAULT);
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect(archiving.state).toEqual({
+							status: "terminal",
+							reason: "refused",
+							cause: anError(InvalidDeclarationError, { field: "from" }),
+						});
+					});
+
+					it("starts a subscription waiting on another topic", async () => {
+						flume.on("audit", "archive", new RecordingHandler(), {
+							from: "retained",
+						});
+						const charging = flume.on(
+							"orders",
+							"charge",
+							new RecordingHandler(),
+						);
+						await flume.start();
+						await auditOwner(Retention.DEFAULT);
+						await declaredByAnotherNamespace("orders");
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect(charging.state).toEqual({ status: "running" });
+					});
+				});
+			});
+
+			describe("when the subscription was declared before", () => {
+				it("recreates its position at new events", async () => {
+					const owner = await auditOwner(window);
+					const earlier = new Flume({
+						namespace: "billing",
+						broker: server.connect,
+						probe: new FakeProbe(),
+					});
+					owners.push(earlier);
+					earlier.on("audit", "archive", new RecordingHandler());
+					await earlier.declare();
+					server.deletePosition(archive);
+					await owner.emit("audit", "before");
+					flume.on("audit", "archive", new RecordingHandler(), {
+						from: "retained",
+					});
+					await flume.declare({
+						recreate: [{ topic: "audit", subscription: "archive" }],
+					});
+					const later = new Flume({
+						namespace: "billing",
+						broker: server.connect,
+						probe: new FakeProbe(),
+					});
+					owners.push(later);
+					const handler = new RecordingHandler();
+					later.on("audit", "archive", handler, { from: "retained" });
+					await later.start();
+
+					await owner.emit("audit", "after");
+					await server.broker(later.instanceId).idle();
+
+					expect(handler.payloads()).toEqual(["after"]);
+				});
+			});
+		});
+
 		it("refuses a second start", async () => {
 			await flume.start();
 

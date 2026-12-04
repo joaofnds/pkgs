@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import {
 	type Consumer,
 	ConsumerBindingError,
@@ -399,6 +400,28 @@ describe(Worker, () => {
 				const stopped = run.stop();
 
 				run.end({ subscription: waiting, reason: "lost" });
+				await stopped;
+
+				expect([health.state, probe.consumerEndings]).toEqual([
+					{ status: "stopped" },
+					[],
+				]);
+			});
+		});
+
+		describe("when a waiting subscription is refused during stop", () => {
+			it("leaves it stopped without reporting an end", async () => {
+				const probe = new FakeProbe();
+				const waiting = subscription("waiting");
+				const run = worker(bySubscription({}), undefined, probe);
+				const health = run.register(waiting);
+				await run.start({ waiting: [waiting], ended: [] });
+				const stopped = run.stop();
+
+				run.refuse(
+					waiting,
+					new InvalidDeclarationError({ field: "from", requirement: "new" }),
+				);
 				await stopped;
 
 				expect([health.state, probe.consumerEndings]).toEqual([

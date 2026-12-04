@@ -7,6 +7,7 @@ import {
 	NameKind,
 	RetryPolicy,
 	Subscription,
+	SubscriptionStart,
 	Topic,
 } from "../index";
 import { anError } from "../test-support/an-error";
@@ -83,6 +84,28 @@ describe(Subscription, () => {
 			});
 
 		expect(construct).toThrow(anError(InvalidNameError, { kind }));
+	});
+
+	describe("from", () => {
+		function startingFrom(from: SubscriptionStart): Subscription {
+			return new Subscription({
+				topic: new Topic("audit"),
+				namespace: "billing",
+				name: "archive",
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 1 }),
+				delivery: DeliveryMode.Competing,
+				from,
+			});
+		}
+
+		it("starts at new events when no start is given", () => {
+			expect(subscription("audit", "archive").from).toBe("new");
+		});
+
+		it("keeps a retained start", () => {
+			expect(startingFrom("retained").from).toBe("retained");
+		});
 	});
 
 	describe("slots", () => {

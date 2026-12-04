@@ -4,16 +4,18 @@ import {
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
+	SubscriptionStart,
 	Topic,
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyLostError,
 	TopologyStore,
 } from "@joaofnds/flume";
-import { RESP_TYPES, WatchError } from "redis";
+import { MultiErrorReply, RESP_TYPES, WatchError } from "redis";
 import { isErrorCode, RedisConnection } from "./redis-connection";
 import {
 	groupName,
+	retainedStartsKey,
 	subscriptionEntryKey,
 	subscriptionIndexKey,
 	subscriptionOfGroup,
@@ -104,10 +106,14 @@ export class RedisTopologyStore implements TopologyStore {
 		return groups.some((group) => group.name === name) ? PRESENT : ABSENT;
 	}
 
-	async createPosition(subscription: Subscription): Promise<void> {
+	async createPosition(
+		subscription: Subscription,
+		start: SubscriptionStart,
+	): Promise<void> {
 		const stream = topicStreamKey(subscription.topic);
 		try {
-			await this.createGroup(stream, groupName(subscription));
+			if (start === "retained") await this.createRetainedGroup(subscription);
+			else await this.createGroup(stream, groupName(subscription));
 		} catch (cause) {
 			if (!(await this.streamPresent(stream)))
 				throw new TopologyLostError(cause);
@@ -137,6 +143,7 @@ export class RedisTopologyStore implements TopologyStore {
 		await this.control.del([
 			topicStreamKey(topic),
 			subscriptionIndexKey(topic),
+			retainedStartsKey(topic),
 		]);
 	}
 
@@ -163,6 +170,22 @@ export class RedisTopologyStore implements TopologyStore {
 		}
 	}
 
+	private async createRetainedGroup(subscription: Subscription): Promise<void> {
+		try {
+			await this.control
+				.multi()
+				.xGroupCreate(
+					topicStreamKey(subscription.topic),
+					groupName(subscription),
+					"0",
+				)
+				.incr(retainedStartsKey(subscription.topic))
+				.exec();
+		} catch (cause) {
+			if (!onlyBusyGroup(cause)) throw cause;
+		}
+	}
+
 	private async streamPresent(key: string): Promise<boolean> {
 		const type = await this.control.type(key);
 		if (type === "none") return false;
@@ -180,4 +203,11 @@ function entryKey(address: TopologyEntryAddress): string {
 
 function asBuffer(bytes: Bytes): Buffer {
 	return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
+function onlyBusyGroup(error: unknown): boolean {
+	return (
+		error instanceof MultiErrorReply &&
+		[...error.errors()].every((reply) => isErrorCode(reply, "BUSYGROUP"))
+	);
 }

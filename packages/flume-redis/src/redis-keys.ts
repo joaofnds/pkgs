@@ -18,6 +18,10 @@ export function subscriptionIndexKey(topic: Topic): string {
 	return `flume:{${topic.name}}:subs`;
 }
 
+export function retainedStartsKey(topic: Topic): string {
+	return `flume:{${topic.name}}:starts`;
+}
+
 export function groupName(sub: SubscriptionAddress): string {
 	return `${sub.namespace}:${sub.name}`;
 }

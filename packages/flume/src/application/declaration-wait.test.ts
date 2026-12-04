@@ -3,6 +3,7 @@ import { DeliveryMode } from "../domain/delivery-mode";
 import { Retention } from "../domain/retention";
 import { RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
+import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { nextTurn } from "../test-support/event-loop-turn";
@@ -22,6 +23,7 @@ describe(DeclarationWait, () => {
 	let store: GatedTopologyStore;
 	let admitted: Subscription[];
 	let ended: TopologyEnd[];
+	let refused: { subscription: Subscription; field: string }[];
 	let wait: DeclarationWait;
 	let charge: Subscription;
 
@@ -31,6 +33,7 @@ describe(DeclarationWait, () => {
 		store = new GatedTopologyStore(server, clock, () => {});
 		admitted = [];
 		ended = [];
+		refused = [];
 		wait = new DeclarationWait({
 			clock,
 			declarer: new Declarer(store),
@@ -40,17 +43,28 @@ describe(DeclarationWait, () => {
 			end: (end) => {
 				ended.push(end);
 			},
+			refuse: (subscription, cause) => {
+				refused.push({ subscription, field: cause.field });
+			},
 			drifted: () => {},
 		});
-		charge = new Subscription({
+		charge = billing("charge");
+	});
+
+	function billing(
+		name: string,
+		from: SubscriptionStart = "new",
+	): Subscription {
+		return new Subscription({
 			topic,
 			namespace: "billing",
-			name: "charge",
+			name,
 			handler: new RecordingHandler(),
 			retry: new RetryPolicy({ maxAttempts: 1 }),
 			delivery: DeliveryMode.Competing,
+			from,
 		});
-	});
+	}
 
 	function ownerDeclaresTopic(
 		subscriptions: readonly Subscription[] = [],
@@ -106,6 +120,34 @@ describe(DeclarationWait, () => {
 			await periodPasses();
 
 			expect(admitted).toEqual([charge]);
+		});
+	});
+
+	describe("when a re-read refuses the subscription's declaration", () => {
+		it("refuses it instead of admitting it", async () => {
+			const archive = billing("archive", "retained");
+			wait.start([archive]);
+			await ownerDeclaresTopic();
+
+			await periodPasses();
+
+			expect({ admitted, refused }).toEqual({
+				admitted: [],
+				refused: [{ subscription: archive, field: "from" }],
+			});
+		});
+	});
+
+	describe("when the re-read of one subscription fails", () => {
+		it("admits the others the same period", async () => {
+			const refund = billing("refund");
+			wait.start([charge, refund]);
+			await ownerDeclaresTopic();
+			store.failNextRead(new Error("connection reset"));
+
+			await periodPasses();
+
+			expect(admitted).toEqual([refund]);
 		});
 	});
 

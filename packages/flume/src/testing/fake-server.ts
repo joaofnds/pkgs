@@ -1,6 +1,7 @@
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
+import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import { FlumeInstance } from "../ports/flume-instance";
@@ -13,7 +14,7 @@ import {
 } from "../ports/topology-store";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
-import { FakeGroup } from "./fake-group";
+import { FakeGroup, GroupEntry } from "./fake-group";
 import { PublishedMessage } from "./published-message";
 
 const DEFAULT_FAKE_LEASE_MS = 30_000;
@@ -31,6 +32,7 @@ export class FakeServer {
 	private readonly topics = new Map<string, readonly BrokerSetting[]>();
 	private readonly positions = new Map<string, Position>();
 	private readonly lostTopics = new Set<string>();
+	private readonly held = new Map<string, GroupEntry[]>();
 	private sequence = 0;
 	private positionCreateError: unknown;
 	private positionDeleteError: unknown;
@@ -64,6 +66,7 @@ export class FakeServer {
 		this.record(topic, body);
 		this.sequence += 1;
 		const entry = { id: `${this.sequence}`, body };
+		this.held.set(topic.name, [...(this.held.get(topic.name) ?? []), entry]);
 
 		for (const group of this.groups.values())
 			if (group.sub.topic.equals(topic)) group.offer(entry);
@@ -124,6 +127,7 @@ export class FakeServer {
 
 	deleteTopic(topic: Topic): void {
 		this.topics.delete(topic.name);
+		this.held.delete(topic.name);
 		this.lostTopics.add(topic.name);
 		this.lose((sub) => sub.topic.equals(topic));
 	}
@@ -143,12 +147,19 @@ export class FakeServer {
 		this.positionCreateError = error;
 	}
 
-	createPosition(subscription: Subscription): void {
+	createPosition(subscription: Subscription, start: SubscriptionStart): void {
 		if (this.positionCreateError !== undefined) throw this.positionCreateError;
 		if (this.isLost(subscription.topic)) throw new TopologyLostError();
+		if (this.positions.has(subscription.key())) return;
 
-		if (!this.positions.has(subscription.key()))
-			this.seedPosition(subscription, []);
+		this.seedPosition(subscription, []);
+		if (start === "retained") this.offerHeld(subscription);
+	}
+
+	private offerHeld(subscription: Subscription): void {
+		const group = this.group(subscription.key(), subscription);
+		for (const entry of this.held.get(subscription.topic.name) ?? [])
+			group.offer(entry);
 	}
 
 	deletePosition(subscription: SubscriptionAddress): void {

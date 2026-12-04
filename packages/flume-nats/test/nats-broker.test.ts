@@ -795,6 +795,28 @@ describe("NatsBroker", () => {
 			);
 		});
 
+		it("creates a retained start's consumer at the oldest message", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+			const { topics, subscriptions } = declaration(
+				topic,
+				"shipping",
+				Retention.window({ maxAgeMs: HOUR_MS }),
+			);
+			await broker.topology.createTopic(topics[0]);
+
+			await broker.topology.createPosition(subscriptions[0], "retained");
+
+			expect(
+				(
+					await manager.consumers.info(
+						`flume__${token}`,
+						"shipping__label_print",
+					)
+				).config,
+			).toEqual(expect.objectContaining({ deliver_policy: DeliverPolicy.All }));
+		});
+
 		it("writes each record entry at the server time of the first declaration", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker(new FakeClock());

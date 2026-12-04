@@ -1,6 +1,7 @@
 import {
 	Bytes,
 	Subscription,
+	SubscriptionStart,
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyStore,
@@ -16,9 +17,12 @@ class CreatorOnlyStore extends TopologyStoreDecorator {
 		await this.inner.createTopic(declaration);
 	}
 
-	override async createPosition(subscription: Subscription): Promise<void> {
+	override async createPosition(
+		subscription: Subscription,
+		start: SubscriptionStart,
+	): Promise<void> {
 		this.created.add(subscription.key());
-		await this.inner.createPosition(subscription);
+		await this.inner.createPosition(subscription, start);
 	}
 
 	override async createEntry(

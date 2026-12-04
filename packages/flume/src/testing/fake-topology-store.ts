@@ -1,5 +1,6 @@
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
+import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { Clock } from "../ports/clock";
@@ -61,9 +62,12 @@ export class FakeTopologyStore implements TopologyStore {
 		return this.server.inspectPosition(subscription);
 	}
 
-	async createPosition(subscription: Subscription): Promise<void> {
+	async createPosition(
+		subscription: Subscription,
+		start: SubscriptionStart,
+	): Promise<void> {
 		this.requireDeclarable();
-		this.server.createPosition(subscription);
+		this.server.createPosition(subscription, start);
 	}
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {

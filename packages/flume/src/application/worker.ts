@@ -1,3 +1,4 @@
+import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
 import { Clock } from "../ports/clock";
 import { Codec } from "../ports/codec";
@@ -64,6 +65,10 @@ export class Worker {
 
 	end(end: TopologyEnd): void {
 		this.run.end(end);
+	}
+
+	refuse(sub: Subscription, cause: InvalidDeclarationError): void {
+		this.run.refuse(sub, cause);
 	}
 
 	stop(): Promise<void> {

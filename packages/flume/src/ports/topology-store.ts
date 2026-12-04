@@ -1,5 +1,6 @@
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
+import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { Bytes } from "./codec";
@@ -49,7 +50,14 @@ export interface TopologyStore {
 	 * A position another writer created first counts as created. Rejects with
 	 * TopologyLostError when the topic's stream is gone.
 	 */
-	createPosition(subscription: Subscription): Promise<void>;
+	/**
+	 * A `retained` start puts the new position at the oldest message the topic
+	 * holds, and a `new` start at the messages published after it.
+	 */
+	createPosition(
+		subscription: Subscription,
+		start: SubscriptionStart,
+	): Promise<void>;
 	/** A position that is missing, or whose stream is, counts as deleted. */
 	deletePosition(subscription: SubscriptionAddress): Promise<void>;
 	/**

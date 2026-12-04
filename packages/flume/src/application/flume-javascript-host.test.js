@@ -39,6 +39,11 @@ describe(Flume, () => {
 			],
 			["a null delivery mode", { delivery: null }, "subscription.delivery"],
 			[
+				"a start that is neither new nor retained",
+				{ from: "oldest" },
+				"subscription.from",
+			],
+			[
 				"a misspelled option",
 				{ execuiton: { slots: 1 } },
 				"subscription.execuiton",

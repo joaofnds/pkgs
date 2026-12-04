@@ -1,9 +1,17 @@
-import { PublishRejectedError, Retention, RetryPolicy } from "@joaofnds/flume";
+import {
+	Flume,
+	InvalidDeclarationError,
+	PublishRejectedError,
+	Retention,
+	RetryPolicy,
+} from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";
 import { RecordEntry } from "../record-entry";
+
+const HOUR_MS = 3_600_000;
 
 function ownership(entry: RecordEntry, from: number, to: number) {
 	if (entry.kind === "absent") return entry;
@@ -176,7 +184,65 @@ export const declarationCases = {
 				expected: ["not-declared", "stored"],
 			});
 		},
+
+	"starts a retained subscription on a window topic at the oldest message the topic holds":
+		async (fixture: ContractFixture) => {
+			const owner = await topicOwner(
+				fixture,
+				Retention.window({ maxAgeMs: HOUR_MS }),
+			);
+			await owner.emit(fixture.topic, "held", { id: "held-1" });
+			const app = fixture.instance();
+			const handler = fixture.handler();
+			app.on(fixture.topic, "archive", handler, { from: "retained" });
+
+			await app.start();
+
+			await fixture.until(
+				"the retained subscription handles what the topic held before its first declaration",
+				() => handler.events.items.length > 0,
+			);
+			assertClaim({
+				claim: "the retained subscription handles the event the topic held",
+				actual: handler.events.items.map((event) => event.id),
+				expected: ["held-1"],
+			});
+		},
+
+	"refuses a retained start on an untilAcknowledged topic without creating its position":
+		async (fixture: ContractFixture) => {
+			await topicOwner(
+				fixture,
+				Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
+			);
+			const app = fixture.instance();
+			app.on(fixture.topic, "archive", fixture.handler(), { from: "retained" });
+
+			const refused = await app.start().then(() => "started", refusedField);
+
+			assertClaim({
+				claim:
+					"the start is refused naming from, and the subscription has no position",
+				actual: [refused, await fixture.positionPresent("archive")],
+				expected: ["from", false],
+			});
+		},
 };
+
+async function topicOwner(
+	fixture: ContractFixture,
+	retention: Retention,
+): Promise<Flume> {
+	const owner = fixture.instance();
+	owner.topic(fixture.topic, { retention });
+	await owner.start();
+
+	return owner;
+}
+
+function refusedField(error: unknown): unknown {
+	return error instanceof InvalidDeclarationError ? error.field : error;
+}
 
 function notDeclared(error: unknown): unknown {
 	return error instanceof PublishRejectedError ? error.cause : error;

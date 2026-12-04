@@ -1,3 +1,4 @@
+import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Consumer, DeliveredMessage } from "../ports/consumer";
@@ -169,6 +170,13 @@ export class WorkerRun {
 		if (!binding || !this.open) return;
 
 		binding.reportFailure(topologyFailure(reason));
+	}
+
+	refuse(sub: Subscription, cause: InvalidDeclarationError): void {
+		const binding = this.subscriptions.get(sub.key());
+		if (!binding || !this.open) return;
+
+		binding.reportFailure({ status: "terminal", reason: "refused", cause });
 	}
 
 	private deliverTo(

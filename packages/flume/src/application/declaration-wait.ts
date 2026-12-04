@@ -1,3 +1,4 @@
+import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
 import { CancelTimer, Clock } from "../ports/clock";
 import { TopologyDriftObservation } from "../ports/probe";
@@ -11,6 +12,10 @@ export interface DeclarationWaitOptions {
 	readonly declarer: Declarer;
 	readonly admit: (subscription: Subscription) => Promise<void>;
 	readonly end: (end: TopologyEnd) => void;
+	readonly refuse: (
+		subscription: Subscription,
+		cause: InvalidDeclarationError,
+	) => void;
 	readonly drifted: (drift: readonly TopologyDriftObservation[]) => void;
 }
 
@@ -36,28 +41,35 @@ export class DeclarationWait {
 	}
 
 	private async reread(waiting: readonly Subscription[]): Promise<void> {
-		const remaining = await this.admitDeclared(waiting).catch(() => waiting);
+		const remaining: Subscription[] = [];
+		for (const subscription of waiting)
+			if (await this.stillWaiting(subscription)) remaining.push(subscription);
+
 		if (!this.stopped && remaining.length > 0) this.schedule(remaining);
 	}
 
-	private async admitDeclared(
-		waiting: readonly Subscription[],
-	): Promise<readonly Subscription[]> {
+	private async stillWaiting(subscription: Subscription): Promise<boolean> {
+		try {
+			return await this.admitDeclared(subscription);
+		} catch (cause) {
+			if (!(cause instanceof InvalidDeclarationError)) return true;
+
+			this.options.refuse(subscription, cause);
+			return false;
+		}
+	}
+
+	private async admitDeclared(subscription: Subscription): Promise<boolean> {
 		const outcome = await this.options.declarer.declare({
 			topics: [],
-			subscriptions: waiting,
+			subscriptions: [subscription],
 		});
 		this.options.drifted(outcome.drift);
+		if (outcome.waiting.length > 0) return true;
 
-		for (const subscription of waiting) {
-			if (outcome.waiting.includes(subscription)) continue;
-
-			const end = outcome.ended.find(
-				(ended) => ended.subscription === subscription,
-			);
-			if (end) this.options.end(end);
-			else await this.options.admit(subscription);
-		}
-		return outcome.waiting;
+		const [end] = outcome.ended;
+		if (end) this.options.end(end);
+		else await this.options.admit(subscription);
+		return false;
 	}
 }

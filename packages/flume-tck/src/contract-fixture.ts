@@ -127,7 +127,7 @@ export class ContractFixture {
 		const broker = await this.directBroker();
 
 		await broker.topology.createTopic(this.topicDeclaration());
-		await broker.topology.createPosition(this.subscription(name));
+		await broker.topology.createPosition(this.subscription(name), "new");
 	}
 
 	createDriftedTopic(): Promise<readonly BrokerSetting[]> {

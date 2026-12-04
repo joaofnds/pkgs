@@ -14,6 +14,7 @@ import { Retention } from "../domain/retention";
 import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
+import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { CancelTimer, Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
@@ -47,6 +48,7 @@ import { SubscriptionHealth } from "./worker-subscription";
 export interface SubscribeOptions {
 	readonly retry?: RetryPolicy;
 	readonly delivery?: DeliveryMode;
+	readonly from?: SubscriptionStart;
 	readonly retryDelay?: RetryDelayOptions;
 	readonly backoff?: DeliveryBackoff;
 	readonly slots?: number;
@@ -148,6 +150,7 @@ export class Flume {
 			declarer: this.declarer,
 			admit: (subscription) => this.worker.admit(subscription),
 			end: (end) => this.worker.end(end),
+			refuse: (subscription, cause) => this.worker.refuse(subscription, cause),
 			drifted: (drift) => this.reportDrift(drift),
 		});
 		this.entryReread = new EntryReread({
@@ -205,6 +208,7 @@ export class Flume {
 		const {
 			retry = new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
 			delivery = DeliveryMode.Competing,
+			from,
 			retryDelay,
 			backoff,
 			slots,
@@ -219,6 +223,7 @@ export class Flume {
 			handler,
 			retry,
 			delivery,
+			from,
 			retryDelay,
 			backoff,
 			slots,

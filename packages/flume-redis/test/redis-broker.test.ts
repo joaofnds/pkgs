@@ -374,6 +374,62 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when a position starts from what its topic retains", () => {
+		async function retainedStart(topic: Topic, starts = 1): Promise<void> {
+			const broker = await connectedBroker();
+			const { topics, subscriptions } = declaration(topic);
+			await broker.topology.createTopic(topics[0]);
+
+			for (let start = 0; start < starts; start++)
+				await broker.topology.createPosition(subscriptions[0], "retained");
+		}
+
+		it("creates the group at the stream's start", async () => {
+			const topic = uniqueTopic();
+
+			await retainedStart(topic);
+
+			expect(
+				await inspector.xInfoGroups(`flume:{${topic.name}}:stream`),
+			).toEqual([
+				expect.objectContaining({
+					name: "shipping:label",
+					"last-delivered-id": "0-0",
+				}),
+			]);
+		});
+
+		it("raises the topic's retained start counter", async () => {
+			const topic = uniqueTopic();
+
+			await retainedStart(topic);
+
+			expect(await inspector.get(`flume:{${topic.name}}:starts`)).toBe("1");
+		});
+
+		it("raises the counter again when the group exists already", async () => {
+			const topic = uniqueTopic();
+
+			await retainedStart(topic, 2);
+
+			expect(await inspector.get(`flume:{${topic.name}}:starts`)).toBe("2");
+		});
+
+		it("refuses a retained start on a missing topic stream as lost", async () => {
+			const broker = await connectedBroker();
+			const { subscriptions } = declaration(uniqueTopic());
+
+			const failure = await broker.topology
+				.createPosition(subscriptions[0], "retained")
+				.then(
+					() => undefined,
+					(error: unknown) => error,
+				);
+
+			expect(failure).toBeInstanceOf(TopologyLostError);
+		});
+	});
+
 	describe("retire", () => {
 		async function declaredThenRetired(topic: Topic): Promise<Declarer> {
 			const broker = await connectedBroker();
@@ -390,9 +446,10 @@ describe("RedisBroker", () => {
 			return declarer;
 		}
 
-		it("deletes the topic stream and its subscription index", async () => {
+		it("deletes the topic stream, its subscription index and its retained start counter", async () => {
 			const topic = uniqueTopic();
 			const declarer = await declaredThenRetired(topic);
+			await inspector.incr(`flume:{${topic.name}}:starts`);
 
 			await declarer.retireTopic(topic, "billing");
 
@@ -400,6 +457,7 @@ describe("RedisBroker", () => {
 				await inspector.exists([
 					`flume:{${topic.name}}:stream`,
 					`flume:{${topic.name}}:subs`,
+					`flume:{${topic.name}}:starts`,
 				]),
 			).toBe(0);
 		});

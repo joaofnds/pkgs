@@ -6,6 +6,7 @@ import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { Deliver } from "./mutants/broker-decorator";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
 import { CreatesNoPositions } from "./mutants/creates-no-positions";
+import { CreatesPositionsAtNew } from "./mutants/creates-positions-at-new";
 import { CreatesPositionsOnDeletedTopics } from "./mutants/creates-positions-on-deleted-topics";
 import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
 import { DeletesNoPositions } from "./mutants/deletes-no-positions";
@@ -74,6 +75,18 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
 			failsOn:
 				"an emit is rejected as not declared before the owner declares the topic and stored after",
+		},
+	"starts a retained subscription on a window topic at the oldest message the topic holds":
+		{
+			decorator: () => (healthy) => new CreatesPositionsAtNew(healthy),
+			failsOn:
+				"the retained subscription handles what the topic held before its first declaration",
+		},
+	"refuses a retained start on an untilAcknowledged topic without creating its position":
+		{
+			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			failsOn:
+				"the start is refused naming from, and the subscription has no position",
 		},
 	"writes an owned topic's reconciled settings to its entry, keeping its owner and first declaration time":
 		{

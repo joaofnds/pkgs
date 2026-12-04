@@ -68,6 +68,10 @@ choice.
 - **tombstone** is a record entry in the retired state. It keeps the settings,
   owner and first-declared time it had, so an instance of an earlier version
   that still registers the name ends it as retired instead of creating it again.
+- **retained start** places a new subscription's position at the oldest message
+  a window topic still holds, so it reads what was published before it existed.
+  Without it a subscription starts at the messages published after its first
+  declaration.
 
 ## Observability
 

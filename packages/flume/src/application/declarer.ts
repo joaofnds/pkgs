@@ -1,6 +1,8 @@
 import { DeliveryMode } from "../domain/delivery-mode";
+import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
+import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { SettingDifference, TopologyEntry } from "../domain/topology-entry";
@@ -344,6 +346,9 @@ export class Declarer {
 			if (!(await this.reactivated(address, entry.bytes, own))) return RETIRED;
 		}
 
+		const start = entry.kind === "absent" ? subscription.from : "new";
+		if (start === "retained") await this.requireRetainingTopic(subscription);
+
 		const resource = await this.store.inspectPosition(subscription);
 		if (
 			subscription.delivery === DeliveryMode.Competing &&
@@ -354,7 +359,7 @@ export class Declarer {
 
 		if (
 			resource.kind === "absent" &&
-			!(await this.positionCreated(subscription))
+			!(await this.positionCreated(subscription, start))
 		)
 			return LOST;
 
@@ -372,9 +377,30 @@ export class Declarer {
 		return !isRetired(await this.store.readEntry(address), address.kind);
 	}
 
-	private async positionCreated(subscription: Subscription): Promise<boolean> {
+	private async requireRetainingTopic(
+		subscription: Subscription,
+	): Promise<void> {
+		const entry = await this.store.readEntry({
+			kind: "topic",
+			topic: subscription.topic,
+		});
+		if (
+			entry.kind === "absent" ||
+			!TopologyEntry.decode(entry.bytes, "topic").canStartFromRetained()
+		)
+			throw new InvalidDeclarationError({
+				field: "from",
+				requirement:
+					"new, or retained on a topic whose record entry holds the window strategy",
+			});
+	}
+
+	private async positionCreated(
+		subscription: Subscription,
+		start: SubscriptionStart,
+	): Promise<boolean> {
 		try {
-			await this.store.createPosition(subscription);
+			await this.store.createPosition(subscription, start);
 			return true;
 		} catch (cause) {
 			if (cause instanceof TopologyLostError) return false;

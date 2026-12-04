@@ -72,6 +72,7 @@ export {
 } from "./domain/retry-policy";
 export * from "./domain/subscription";
 export { SubscriptionAddress } from "./domain/subscription-address";
+export type { SubscriptionStart } from "./domain/subscription-start";
 export * from "./domain/topic";
 export * from "./domain/topic-declaration";
 export * from "./domain/topology-entry";

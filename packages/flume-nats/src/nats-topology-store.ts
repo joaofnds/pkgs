@@ -6,6 +6,7 @@ import {
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
+	SubscriptionStart,
 	Topic,
 	TopicDeclaration,
 	TopologyEntryAddress,
@@ -44,6 +45,11 @@ type TopicStreamSettings = Pick<
 	StreamConfig,
 	"retention" | "discard" | "max_msgs" | "max_bytes" | "max_age"
 >;
+
+const DELIVER_POLICY: Readonly<Record<SubscriptionStart, DeliverPolicy>> = {
+	new: DeliverPolicy.New,
+	retained: DeliverPolicy.All,
+};
 
 const RETENTION_POLICY: Readonly<Record<RetentionStrategy, RetentionPolicy>> = {
 	untilAcknowledged: RetentionPolicy.Interest,
@@ -158,7 +164,10 @@ export class NatsTopologyStore implements TopologyStore {
 		}
 	}
 
-	async createPosition(subscription: Subscription): Promise<void> {
+	async createPosition(
+		subscription: Subscription,
+		start: SubscriptionStart,
+	): Promise<void> {
 		try {
 			await this.session().manager.consumers.add(
 				topicStreamName(subscription.topic),
@@ -166,7 +175,7 @@ export class NatsTopologyStore implements TopologyStore {
 					durable_name: consumerName(subscription),
 					ack_policy: AckPolicy.Explicit,
 					ack_wait: ackWait(subscription),
-					deliver_policy: DeliverPolicy.New,
+					deliver_policy: DELIVER_POLICY[start],
 					max_deliver: -1,
 				},
 			);
