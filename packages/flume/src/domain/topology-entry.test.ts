@@ -389,9 +389,67 @@ describe(TopologyEntry, () => {
 				"topic",
 			);
 
-			expect(read).toEqual(
-				TopologyEntry.decode(stored(topicSettings), "topic"),
+			const known = ({
+				owner,
+				declaredAt,
+				state,
+				settings,
+			}: TopologyEntry) => ({
+				owner,
+				declaredAt,
+				state,
+				settings,
+			});
+			expect(known(read)).toEqual(
+				known(TopologyEntry.decode(stored(topicSettings), "topic")),
 			);
+		});
+
+		describe("when it holds fields a later release added", () => {
+			const later = json({
+				version: 1,
+				owner: "billing",
+				declaredAt: 1,
+				state: "active",
+				note: "added by a later release",
+				settings: { ...topicSettings, hint: 1 },
+			});
+			const declared = TopologyEntry.forTopic(
+				new TopicDeclaration({
+					topic: new Topic("orders.created"),
+					owner: "billing",
+					retention: Retention.untilAcknowledged({ maxAgeMs: 120_000 }),
+				}),
+				DECLARED_AT,
+			);
+
+			it("keeps them when it retires the entry", () => {
+				const retired = TopologyEntry.decode(later, "topic").retire();
+
+				expect(decoded(retired)).toEqual({
+					version: 1,
+					owner: "billing",
+					declaredAt: 1,
+					state: "retired",
+					note: "added by a later release",
+					settings: { ...topicSettings, hint: 1 },
+				});
+			});
+
+			it("keeps them when it reconciles the entry to a declaration", () => {
+				const reconciled = TopologyEntry.decode(later, "topic").reconciledTo(
+					declared,
+				);
+
+				expect(decoded(reconciled)).toEqual({
+					version: 1,
+					owner: "billing",
+					declaredAt: 1,
+					state: "active",
+					note: "added by a later release",
+					settings: { ...topicSettings, maxAgeMs: 120_000, hint: 1 },
+				});
+			});
 		});
 
 		it.each([

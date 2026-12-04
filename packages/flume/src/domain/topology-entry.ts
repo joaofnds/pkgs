@@ -28,17 +28,38 @@ export type TopologyEntrySettings =
 			readonly maxAttempts: number;
 	  };
 
+type Fields = Readonly<Record<string, unknown>>;
+
+interface TopologyEntryProps {
+	readonly owner: string;
+	readonly declaredAt: number;
+	readonly state: TopologyEntryState;
+	readonly settings: TopologyEntrySettings;
+	readonly unknown?: {
+		readonly entry: Fields;
+		readonly settings: Fields;
+	};
+}
+
+const NOTHING_UNKNOWN = Object.freeze({ entry: {}, settings: {} });
+
 export class TopologyEntry {
-	private constructor(
-		readonly owner: string,
-		readonly declaredAt: number,
-		readonly state: TopologyEntryState,
-		readonly settings: TopologyEntrySettings,
-	) {
-		if (!isServerTime(declaredAt))
+	readonly owner: string;
+	readonly declaredAt: number;
+	readonly state: TopologyEntryState;
+	readonly settings: TopologyEntrySettings;
+	private readonly unknown: NonNullable<TopologyEntryProps["unknown"]>;
+
+	private constructor(props: TopologyEntryProps) {
+		if (!isServerTime(props.declaredAt))
 			throw new RangeError(
-				`declaredAt must be a server time in whole milliseconds, got ${declaredAt}`,
+				`declaredAt must be a server time in whole milliseconds, got ${props.declaredAt}`,
 			);
+		this.owner = props.owner;
+		this.declaredAt = props.declaredAt;
+		this.state = props.state;
+		this.settings = props.settings;
+		this.unknown = props.unknown ?? NOTHING_UNKNOWN;
 		Object.freeze(this);
 	}
 
@@ -46,9 +67,14 @@ export class TopologyEntry {
 		declaration: TopicDeclaration,
 		declaredAt: number,
 	): TopologyEntry {
-		return new TopologyEntry(declaration.owner, declaredAt, "active", {
-			strategy: declaration.retention.strategy,
-			maxAgeMs: declaration.retention.maxAgeMs,
+		return new TopologyEntry({
+			owner: declaration.owner,
+			declaredAt,
+			state: "active",
+			settings: {
+				strategy: declaration.retention.strategy,
+				maxAgeMs: declaration.retention.maxAgeMs,
+			},
 		});
 	}
 
@@ -56,10 +82,15 @@ export class TopologyEntry {
 		subscription: Subscription,
 		declaredAt: number,
 	): TopologyEntry {
-		return new TopologyEntry(subscription.namespace, declaredAt, "active", {
-			delivery: subscription.delivery,
-			leaseMs: subscription.leaseMs,
-			maxAttempts: subscription.retry.maxAttempts,
+		return new TopologyEntry({
+			owner: subscription.namespace,
+			declaredAt,
+			state: "active",
+			settings: {
+				delivery: subscription.delivery,
+				leaseMs: subscription.leaseMs,
+				maxAttempts: subscription.retry.maxAttempts,
+			},
 		});
 	}
 
@@ -67,7 +98,7 @@ export class TopologyEntry {
 		const value = parse(bytes);
 		if (!isRecord(value)) throw new InvalidRecordEntryError("entry");
 
-		const { version, owner, declaredAt, state, settings } = value;
+		const { version, owner, declaredAt, state, settings, ...entry } = value;
 		if (
 			typeof version !== "number" ||
 			!Number.isSafeInteger(version) ||
@@ -81,13 +112,16 @@ export class TopologyEntry {
 			throw new InvalidRecordEntryError("declaredAt");
 		if (state !== "active" && state !== "retired")
 			throw new InvalidRecordEntryError("state");
+		if (!isRecord(settings)) throw new InvalidRecordEntryError("settings");
 
-		return new TopologyEntry(
+		const known = decodeSettings(settings, kind);
+		return new TopologyEntry({
 			owner,
 			declaredAt,
 			state,
-			decodeSettings(settings, kind),
-		);
+			settings: known,
+			unknown: { entry, settings: without(settings, Object.keys(known)) },
+		});
 	}
 
 	canStartFromRetained(): boolean {
@@ -95,12 +129,7 @@ export class TopologyEntry {
 	}
 
 	retire(): TopologyEntry {
-		return new TopologyEntry(
-			this.owner,
-			this.declaredAt,
-			"retired",
-			this.settings,
-		);
+		return new TopologyEntry({ ...this.props(), state: "retired" });
 	}
 
 	reconciledTo(declared: TopologyEntry): TopologyEntry {
@@ -123,12 +152,7 @@ export class TopologyEntry {
 				requirement: `the recorded ${this.settings.delivery}, since competing and broadcast positions are different broker resources`,
 			});
 
-		return new TopologyEntry(
-			this.owner,
-			this.declaredAt,
-			this.state,
-			declared.settings,
-		);
+		return new TopologyEntry({ ...this.props(), settings: declared.settings });
 	}
 
 	differencesFrom(declared: TopologyEntry): readonly SettingDifference[] {
@@ -146,13 +170,24 @@ export class TopologyEntry {
 	encode(): Uint8Array {
 		return new TextEncoder().encode(
 			JSON.stringify({
+				...this.unknown.entry,
 				version: TOPOLOGY_ENTRY_VERSION,
 				owner: this.owner,
 				declaredAt: this.declaredAt,
 				state: this.state,
-				settings: this.settings,
+				settings: { ...this.unknown.settings, ...this.settings },
 			}),
 		);
+	}
+
+	private props(): TopologyEntryProps {
+		return {
+			owner: this.owner,
+			declaredAt: this.declaredAt,
+			state: this.state,
+			settings: this.settings,
+			unknown: this.unknown,
+		};
 	}
 }
 
@@ -172,12 +207,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function without(fields: Fields, names: readonly string[]): Fields {
+	return Object.fromEntries(
+		Object.entries(fields).filter(([name]) => !names.includes(name)),
+	);
+}
+
 function decodeSettings(
-	value: unknown,
+	value: Fields,
 	kind: TopologyEntryKind,
 ): TopologyEntrySettings {
-	if (!isRecord(value)) throw new InvalidRecordEntryError("settings");
-
 	const { strategy, maxAgeMs, delivery, leaseMs, maxAttempts } = value;
 	if (
 		kind === "topic" &&
