@@ -377,7 +377,7 @@ describe(Worker, () => {
 				),
 		};
 		await running(sub, { consumer });
-		const body = new Uint8Array(65537).fill(0xfe);
+		const body = envelopeBytes({ x: 1 });
 
 		const delivery = await broker.deliverFresh(sub, { id: "619", body });
 
