@@ -5,6 +5,7 @@ import { RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
+import { TopologyEntry } from "../domain/topology-entry";
 import { RacedTopologyStore } from "../test-support/raced-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
@@ -133,5 +134,46 @@ describe(Declarer, () => {
 				expect(await endingWith(address, bytes)).toBe(reason);
 			},
 		);
+	});
+
+	describe("when one entry it observes is unreadable", () => {
+		it("still reports the drift the other entries record", async () => {
+			const refunds = new TopicDeclaration({
+				topic: new Topic("refunds"),
+				owner: "billing",
+				retention: Retention.DEFAULT,
+			});
+			const server = new FakeServer();
+			server.createEntry(
+				{ kind: "topic", topic },
+				new TextEncoder().encode("{"),
+			);
+			server.createEntry(
+				{ kind: "topic", topic: refunds.topic },
+				TopologyEntry.forTopic(
+					new TopicDeclaration({
+						topic: refunds.topic,
+						owner: "billing",
+						retention: Retention.window({ maxAgeMs: 60_000 }),
+					}),
+					0,
+				).encode(),
+			);
+			const store = new FakeTopologyStore(
+				server,
+				new FakeClock(),
+				async () => {},
+			);
+
+			const drift = await new Declarer(store).observe({
+				topics: [orders, refunds],
+				subscriptions: [],
+			});
+
+			expect(drift.map(({ topic, field }) => [topic, field])).toEqual([
+				["refunds", "strategy"],
+				["refunds", "maxAgeMs"],
+			]);
+		});
 	});
 });

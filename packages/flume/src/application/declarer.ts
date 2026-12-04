@@ -279,7 +279,7 @@ export class Declarer {
 		const recordDrift =
 			stored.kind === "absent"
 				? []
-				: TopologyEntry.decode(stored.bytes, address.kind).differencesFrom(own);
+				: recordedDifferences(stored.bytes, address.kind, own);
 
 		return driftFrom(resource, recordDrift, sourceOf(address));
 	}
@@ -542,6 +542,24 @@ async function readable<T extends Settled>(
 		if (cause instanceof InvalidRecordEntryError) return INVALID_RECORD;
 		if (cause instanceof UnsupportedRecordVersionError)
 			return UNSUPPORTED_RECORD_VERSION;
+
+		throw cause;
+	}
+}
+
+function recordedDifferences(
+	bytes: Bytes,
+	kind: TopologyEntryAddress["kind"],
+	own: TopologyEntry,
+): readonly SettingDifference[] {
+	try {
+		return TopologyEntry.decode(bytes, kind).differencesFrom(own);
+	} catch (cause) {
+		if (
+			cause instanceof InvalidRecordEntryError ||
+			cause instanceof UnsupportedRecordVersionError
+		)
+			return [];
 
 		throw cause;
 	}
