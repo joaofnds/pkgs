@@ -15,8 +15,9 @@ export function connectionOptions(
 		maxReconnectAttempts: -1,
 		ignoreAuthErrorAbort: true,
 		reconnectDelayHandler: () => 0,
-		reconnectToServer: ([server], lastInfo) => {
-			if (lastInfo === null) return null;
+		reconnectToServer: (servers) => {
+			const [server] = servers;
+			if (!servers.some((candidate) => candidate.didConnect)) return null;
 
 			return { server, delay: reconnectDelayMs(random, server.reconnects) };
 		},

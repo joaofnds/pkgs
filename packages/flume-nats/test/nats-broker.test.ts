@@ -27,6 +27,7 @@ import {
 } from "@joaofnds/flume";
 import {
 	FakeClock,
+	FakeRandom,
 	RecordingHandler,
 	ThrowingProbe,
 } from "@joaofnds/flume/testing";
@@ -492,6 +493,38 @@ describe("NatsBroker", () => {
 				() => broker.connected,
 				15_000,
 			);
+		});
+	});
+
+	describe("when the server refuses every redial", () => {
+		it("waits on the reconnect delay curve before each redial", async () => {
+			const dialledAt: number[] = [];
+			using proxy = await FaultProxy.start(brokerUrl(), () =>
+				dialledAt.push(performance.now()),
+			);
+			const broker = natsBroker({ servers: [proxy.url] })(
+				createFlumeInstance({
+					clock: new SystemClock(),
+					random: new FakeRandom(0.5),
+				}),
+			);
+			brokers.push(broker);
+			await broker.connect(new AbortController().signal);
+			proxy.refuseNew();
+
+			proxy.sever();
+			await pollUntil(
+				"four redials arrive",
+				() => dialledAt.length >= 5,
+				10_000,
+			);
+
+			const redials = dialledAt.slice(1, 5);
+			const curve = [250, 500, 1_000];
+			const tooSoon = curve.filter(
+				(delayMs, index) => redials[index + 1] - redials[index] < delayMs,
+			);
+			expect(tooSoon).toEqual([]);
 		});
 	});
 

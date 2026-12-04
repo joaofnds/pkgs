@@ -5,17 +5,17 @@ import { connectionOptions } from "./nats-connection";
 
 const servers = ["nats://127.0.0.1:4222"];
 
-function server(reconnects: number): Server {
+function server(props: { reconnects: number; didConnect: boolean }): Server {
 	return {
 		hostname: "127.0.0.1",
 		port: 4222,
 		listen: "127.0.0.1:4222",
 		src: "nats://127.0.0.1:4222",
 		tlsName: "",
-		reconnects,
+		reconnects: props.reconnects,
 		lastConnect: 0,
 		gossiped: false,
-		didConnect: true,
+		didConnect: props.didConnect,
 	};
 }
 
@@ -58,7 +58,7 @@ describe(connectionOptions, () => {
 		"waits $delay ms and nothing more before redialling a server after $reconnects failed attempts",
 		({ reconnects, delay }) => {
 			const options = connectionOptions({ servers }, new FakeRandom(0.5));
-			const target = server(reconnects);
+			const target = server({ reconnects, didConnect: true });
 
 			expect([
 				options.reconnectDelayHandler?.(),
@@ -67,9 +67,24 @@ describe(connectionOptions, () => {
 		},
 	);
 
+	it("waits before redialling after a failed redial that left the client no server information", () => {
+		const options = connectionOptions({ servers }, new FakeRandom(0.5));
+		const target = server({ reconnects: 1, didConnect: true });
+
+		expect(options.reconnectToServer?.([target], null)).toEqual({
+			server: target,
+			delay: 250,
+		});
+	});
+
 	it("dials the first connection without waiting", () => {
 		const options = connectionOptions({ servers }, new FakeRandom(0.5));
 
-		expect(options.reconnectToServer?.([server(0)], null)).toBeNull();
+		expect(
+			options.reconnectToServer?.(
+				[server({ reconnects: 0, didConnect: false })],
+				null,
+			),
+		).toBeNull();
 	});
 });
