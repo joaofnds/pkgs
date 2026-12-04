@@ -294,28 +294,6 @@ describe(Flume, () => {
 			});
 		});
 
-		it("keeps the entry another instance declared first", async () => {
-			flume.topic("orders");
-			await flume.start();
-			const other = new Flume({
-				namespace: "shipping",
-				broker: server.connect,
-				clock: new FakeClock(new Date(startedAt.getTime() + 1_000)),
-				probe: new FakeProbe(),
-			});
-			other.topic("orders", {
-				retention: Retention.untilAcknowledged({ maxAgeMs: 60_000 }),
-			});
-
-			await other.start();
-
-			expect(server.topicEntry("orders")).toMatchObject({
-				owner: "billing",
-				declaredAt: startedAt.getTime(),
-			});
-			await other.stop();
-		});
-
 		it("refuses a second start", async () => {
 			await flume.start();
 

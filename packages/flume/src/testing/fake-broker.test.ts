@@ -1,15 +1,18 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import {
+	type Declaration,
 	type DeliveredMessage,
 	DeliveryMode,
 	EventId,
 	ParkingAddress,
 	PublishRefusedError,
 	PublishRejectedError,
+	Retention,
 	RetryPolicy,
 	SettlementUnconfirmedError,
 	Subscription,
 	Topic,
+	TopicDeclaration,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -36,6 +39,19 @@ function subscription(
 		retry: new RetryPolicy({ maxAttempts: 1 }),
 		delivery: options.delivery ?? DeliveryMode.Competing,
 	});
+}
+
+function topicDeclaration(owner: string, maxAgeMs: number): Declaration {
+	return {
+		topics: [
+			new TopicDeclaration({
+				topic: orders,
+				owner,
+				retention: Retention.untilAcknowledged({ maxAgeMs }),
+			}),
+		],
+		subscriptions: [],
+	};
 }
 
 describe(FakeBroker, () => {
@@ -538,6 +554,21 @@ describe(FakeBroker, () => {
 			});
 			return seen;
 		}
+
+		it("keeps the topic entry the first instance declared", async () => {
+			await broker.declare(topicDeclaration("billing", 60_000));
+			clock.advance(1_000);
+
+			await second.declare(topicDeclaration("shipping", 120_000));
+
+			expect(broker.server.topicEntry("orders")).toEqual({
+				version: 1,
+				owner: "billing",
+				declaredAt: 0,
+				state: "active",
+				settings: { strategy: "untilAcknowledged", maxAgeMs: 60_000 },
+			});
+		});
 
 		it("finds the broker it built for each instance", () => {
 			expect(broker.server.broker("0000000000000002")).toBe(second);
