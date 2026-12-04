@@ -16,6 +16,7 @@ import {
 	DeliveryMode,
 	EventId,
 	Flume,
+	PublishRefusedError,
 	Retention,
 	RetryPolicy,
 	RunningConsumer,
@@ -492,6 +493,38 @@ describe("NatsBroker", () => {
 				"the broker reads connected",
 				() => broker.connected,
 				15_000,
+			);
+		});
+	});
+
+	describe("publish", () => {
+		it("refuses as disconnected while the server is unreachable, so nothing queues", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const { topic } = uniqueTopic();
+			const broker = await connectedBroker(new SystemClock(), proxy.url);
+			await broker.declare(declaration(topic));
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the broker reads disconnected",
+				() => !broker.connected,
+				5_000,
+			);
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			const refusal = await broker
+				.publish(topic, new Uint8Array([1]), eventId)
+				.then(
+					() => "published",
+					(error: unknown) => error,
+				);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: PublishRefusedError,
+					cause: "disconnected",
+					eventId,
+				}),
 			);
 		});
 	});
