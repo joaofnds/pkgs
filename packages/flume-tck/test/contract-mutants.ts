@@ -5,6 +5,7 @@ import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { Deliver } from "./mutants/broker-decorator";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
+import { CreatesNoPositions } from "./mutants/creates-no-positions";
 import { CreatesPositionsOnDeletedTopics } from "./mutants/creates-positions-on-deleted-topics";
 import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
 import { DropsPublishes } from "./mutants/drops-publishes";
@@ -108,6 +109,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
 			failsOn:
 				"the reconcile is refused naming the delivery, and the subscription entry keeps the delivery it recorded",
+		},
+	"recreates a lost position empty and keeps a present one with what it holds":
+		{
+			decorator: () => (healthy) => new CreatesNoPositions(healthy),
+			failsOn: "both subscriptions handle the event emitted after the recreate",
 		},
 	"lets one of several writers holding the same read replace an entry": {
 		decorator: () => (healthy) => new ReplacesEntriesBlindly(healthy),

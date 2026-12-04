@@ -1260,6 +1260,124 @@ describe(Flume, () => {
 				});
 			});
 		});
+
+		describe("with recreate", () => {
+			const charge = billingSubscription(
+				"orders",
+				"charge",
+				new RecordingHandler(),
+			);
+
+			async function declaredEarlier(): Promise<void> {
+				const earlier = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				owners.push(earlier);
+				earlier.topic("orders");
+				earlier.on("orders", "charge", new RecordingHandler());
+				await earlier.declare();
+			}
+
+			it("creates a named subscription's lost position", async () => {
+				await declaredEarlier();
+				server.deletePosition(charge);
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.declare({
+					recreate: [{ topic: "orders", subscription: "charge" }],
+				});
+
+				expect(server.inspectPosition(charge)).toEqual({
+					kind: "present",
+					settings: [],
+				});
+			});
+
+			it("lets a later start run the recreated subscription", async () => {
+				await declaredEarlier();
+				server.deletePosition(charge);
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+				await flume.declare({
+					recreate: [{ topic: "orders", subscription: "charge" }],
+				});
+				const later = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				owners.push(later);
+				later.topic("orders");
+				const health = later.on("orders", "charge", new RecordingHandler());
+
+				await later.start();
+
+				expect(health.state.status).toBe("running");
+			});
+
+			describe("when it names a subscription this instance did not register", () => {
+				it("refuses naming recreate", async () => {
+					flume.topic("orders");
+
+					const failure = await rejectionOf(
+						flume.declare({
+							recreate: [{ topic: "orders", subscription: "charge" }],
+						}),
+					);
+
+					expect(failure).toEqual(
+						anError(InvalidDeclarationError, { field: "recreate" }),
+					);
+				});
+
+				it("declares nothing", async () => {
+					flume.topic("orders");
+
+					await rejectionOf(
+						flume.declare({
+							recreate: [{ topic: "orders", subscription: "charge" }],
+						}),
+					);
+
+					expect(server.topicEntry("orders")).toBeUndefined();
+				});
+			});
+
+			describe("when it runs with reconcile", () => {
+				it("refuses naming recreate", async () => {
+					flume.topic("orders");
+					flume.on("orders", "charge", new RecordingHandler());
+
+					const failure = await rejectionOf(
+						flume.declare({
+							reconcile: true,
+							recreate: [{ topic: "orders", subscription: "charge" }],
+						}),
+					);
+
+					expect(failure).toEqual(
+						anError(InvalidDeclarationError, { field: "recreate" }),
+					);
+				});
+
+				it("declares nothing", async () => {
+					flume.topic("orders");
+					flume.on("orders", "charge", new RecordingHandler());
+
+					await rejectionOf(
+						flume.declare({
+							reconcile: true,
+							recreate: [{ topic: "orders", subscription: "charge" }],
+						}),
+					);
+
+					expect(server.topicEntry("orders")).toBeUndefined();
+				});
+			});
+		});
 	});
 
 	describe("status", () => {

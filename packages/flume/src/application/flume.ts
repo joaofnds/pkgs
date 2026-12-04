@@ -55,8 +55,14 @@ export interface StartOptions {
 	readonly deadlineMs?: number;
 }
 
+export interface RecreateTarget {
+	readonly topic: string;
+	readonly subscription: string;
+}
+
 export interface DeclareOptions {
 	readonly reconcile?: boolean;
+	readonly recreate?: readonly RecreateTarget[];
 }
 
 export const DEFAULT_START_DEADLINE_MS = 30_000;
@@ -241,10 +247,16 @@ export class Flume {
 	async declare(options: DeclareOptions = {}): Promise<void> {
 		if (this.starting) throw new FlumeAlreadyStartedError();
 
-		const { reconcile = false, ...unsupported } = options;
+		const { reconcile = false, recreate = [], ...unsupported } = options;
 		refuseUnsupportedOptions(unsupported, "declare");
+		if (reconcile && recreate.length > 0)
+			throw new InvalidDeclarationError({
+				field: "recreate",
+				requirement: "a declaration of its own, apart from a reconcile",
+			});
+		const recreated = recreate.map((target) => this.registered(target));
 
-		this.starting = this.declareOnce(reconcile);
+		this.starting = this.declareOnce(reconcile, recreated);
 		return this.starting;
 	}
 
@@ -289,7 +301,24 @@ export class Flume {
 		}
 	}
 
-	private async declareOnce(reconcile: boolean): Promise<void> {
+	private registered(target: RecreateTarget): Subscription {
+		const subscription = this.subscriptions.find(
+			({ topic, name }) =>
+				topic.name === target.topic && name === target.subscription,
+		);
+		if (subscription === undefined)
+			throw new InvalidDeclarationError({
+				field: "recreate",
+				requirement: `subscriptions this instance registered, and ${target.topic} ${target.subscription} is not one`,
+			});
+
+		return subscription;
+	}
+
+	private async declareOnce(
+		reconcile: boolean,
+		recreate: readonly Subscription[],
+	): Promise<void> {
 		const signal = this.stopping.signal;
 		await this.broker.connect(signal);
 
@@ -297,7 +326,7 @@ export class Flume {
 			this.reportDrift(
 				reconcile
 					? await this.declarer.reconcile(this.declaration())
-					: (await this.declarer.declare(this.declaration())).drift,
+					: (await this.declarer.declare(this.declaration(), recreate)).drift,
 			);
 		} finally {
 			await this.broker.close(signal);

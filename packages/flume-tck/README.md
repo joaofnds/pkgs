@@ -83,7 +83,8 @@ with a `TopologyMismatchError` naming the strategy and a delivery change with on
 naming the delivery and leaves the entry as it was,
 leaves a topic another namespace owns as it is and reports each setting it holds
 differently as drift, and of several writers that read the same entry exactly
-one replaces it.
+one replaces it. A recreate creates a lost position again, empty, and keeps a
+present one with what it holds.
 
 Topology loss: deleting a running subscription's position ends it as `lost` while
 its sibling keeps handling events, deleting a topic's stream ends every running

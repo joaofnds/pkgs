@@ -54,7 +54,10 @@ interface EntryPlan {
 export class Declarer {
 	constructor(private readonly store: TopologyStore) {}
 
-	async declare(declaration: Declaration): Promise<DeclarationOutcome> {
+	async declare(
+		declaration: Declaration,
+		recreate: readonly Subscription[] = [],
+	): Promise<DeclarationOutcome> {
 		const declaredAt = await this.store.serverTime();
 		const declared = new Set(
 			declaration.topics.map((topic) => topic.topic.key()),
@@ -81,7 +84,11 @@ export class Declarer {
 				continue;
 			}
 
-			const outcome = await this.declareSubscription(subscription, declaredAt);
+			const outcome = await this.declareSubscription(
+				subscription,
+				declaredAt,
+				recreate.includes(subscription),
+			);
 			if (outcome.kind === "lost") lost.push(subscription);
 			else drift.push(...outcome.drift);
 		}
@@ -160,7 +167,11 @@ export class Declarer {
 	): Promise<readonly TopologyDriftObservation[]> {
 		if (!(await this.topicDeclared(subscription.topic))) return [];
 
-		const outcome = await this.declareSubscription(subscription, declaredAt);
+		const outcome = await this.declareSubscription(
+			subscription,
+			declaredAt,
+			false,
+		);
 		return outcome.kind === "declared" ? outcome.drift : [];
 	}
 
@@ -226,6 +237,7 @@ export class Declarer {
 	private async declareSubscription(
 		subscription: Subscription,
 		declaredAt: number,
+		recreating: boolean,
 	): Promise<Declared> {
 		const address = { kind: "subscription", subscription } as const;
 		const source = sourceOf(address);
@@ -233,6 +245,7 @@ export class Declarer {
 		const resource = await this.store.inspectPosition(subscription);
 		if (
 			subscription.delivery === DeliveryMode.Competing &&
+			!recreating &&
 			wasDeleted(entry, resource)
 		)
 			return LOST;

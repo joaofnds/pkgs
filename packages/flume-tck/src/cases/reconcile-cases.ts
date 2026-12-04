@@ -209,6 +209,54 @@ export const reconcileCases = {
 			});
 		},
 
+	"recreates a lost position empty and keeps a present one with what it holds":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic);
+			earlier.on(fixture.topic, "charge", fixture.handler());
+			earlier.on(fixture.topic, "refund", fixture.handler());
+			await earlier.start();
+			await earlier.stop();
+			const emitter = fixture.instance();
+			emitter.topic(fixture.topic);
+			await emitter.start();
+			await emitter.emit(fixture.topic, "held", { id: "held-1" });
+			await fixture.deletePosition("charge");
+			const recreating = fixture.instance();
+			recreating.topic(fixture.topic);
+			recreating.on(fixture.topic, "charge", fixture.handler());
+			recreating.on(fixture.topic, "refund", fixture.handler());
+
+			await recreating.declare({
+				recreate: [
+					{ topic: fixture.topic, subscription: "charge" },
+					{ topic: fixture.topic, subscription: "refund" },
+				],
+			});
+
+			const later = fixture.instance();
+			later.topic(fixture.topic);
+			const charge = fixture.handler();
+			const refund = fixture.handler();
+			later.on(fixture.topic, "charge", charge);
+			later.on(fixture.topic, "refund", refund);
+			await later.start();
+			await emitter.emit(fixture.topic, "fresh", { id: "fresh-1" });
+			await fixture.until(
+				"both subscriptions handle the event emitted after the recreate",
+				() => charge.events.items.length > 0 && refund.events.items.length > 1,
+			);
+			assertClaim({
+				claim:
+					"the recreated subscription handles only the event emitted after it, and the kept one also handles the event it held",
+				actual: {
+					charge: charge.events.items.map((event) => event.id),
+					refund: refund.events.items.map((event) => event.id).sort(),
+				},
+				expected: { charge: ["fresh-1"], refund: ["fresh-1", "held-1"] },
+			});
+		},
+
 	"lets one of several writers holding the same read replace an entry": async (
 		fixture: ContractFixture,
 	) => {
