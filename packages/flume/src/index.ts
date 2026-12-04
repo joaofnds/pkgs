@@ -10,7 +10,6 @@ export {
 	PUBLISH_WINDOW_MAX_BYTES,
 	PUBLISH_WINDOW_MAX_COUNT,
 } from "./application/publish-window";
-export * from "./application/truncated-envelope-error";
 export * from "./application/unsupported-envelope-version-error";
 export * from "./application/worker";
 export * from "./application/worker-already-started-error";

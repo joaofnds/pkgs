@@ -5,7 +5,6 @@ import {
 	FrameTooLargeError,
 	InvalidEnvelopeError,
 	MAX_LIVE_FRAME_BYTES,
-	TruncatedEnvelopeError,
 	UnsupportedEnvelopeVersionError,
 } from "../index";
 
@@ -19,7 +18,7 @@ describe(Envelope, () => {
 			new Envelope({ id, dispatchedAt, payload }).toBytes(),
 		);
 
-		expect(parsed.version).toBe(2);
+		expect(parsed.version).toBe(3);
 		expect(parsed.id.key()).toBe(id.key());
 		expect(parsed.dispatchedAt).toEqual(dispatchedAt);
 		expect(parsed.payload).toEqual(payload);
@@ -42,37 +41,65 @@ describe(Envelope, () => {
 			new Envelope({ id, dispatchedAt, payload: new Uint8Array() }).toBytes(),
 		);
 
-		expect(parsed.version).toBe(2);
+		expect(parsed.version).toBe(3);
 		expect(parsed.dispatchedAt).toEqual(dispatchedAt);
 		expect(parsed.payload).toEqual(new Uint8Array());
 	});
 
-	it("uses wire version 2", () => {
+	it("writes the version, header length, time, identity lengths and payload length before the identity and the payload", () => {
 		const envelope = new Envelope({
-			id,
-			dispatchedAt: new Date(0),
-			payload: new Uint8Array(),
+			id: new EventId({ producer: "p", value: "e" }),
+			dispatchedAt: new Date(1500),
+			payload: Uint8Array.of(0xff),
 		});
 
-		expect(envelope.version).toBe(2);
-	});
-
-	it("rejects a frame too short to hold the header", () => {
-		expect(() => Envelope.parse(new Uint8Array([1, 0, 0]))).toThrow(
-			TruncatedEnvelopeError,
+		expect(envelope.toBytes().toHex()).toBe(
+			"03001340977000000000000001000100017065ff",
 		);
 	});
 
-	it("rejects an unsupported version", () => {
-		const frame = new Envelope({
-			id,
-			dispatchedAt: new Date(0),
-			payload: new Uint8Array(),
-		}).toBytes();
-		frame[0] = 1;
+	it("reads a frame carrying a header field it does not know", () => {
+		const bytes = Uint8Array.fromHex(
+			"030017409770000000000000010001000170650a0b0c0dff",
+		);
 
-		expect(() => Envelope.parse(frame)).toThrow(
-			UnsupportedEnvelopeVersionError,
+		const envelope = Envelope.parse(bytes);
+
+		expect(envelope.id).toEqual(new EventId({ producer: "p", value: "e" }));
+		expect(envelope.dispatchedAt).toEqual(new Date(1500));
+		expect(envelope.payload).toEqual(Uint8Array.of(0xff));
+	});
+
+	it.each([
+		["an earlier", "02"],
+		["a later", "04"],
+	])("refuses a frame of %s version as unsupported", (_, version) => {
+		const bytes = Uint8Array.fromHex(
+			`${version}001340977000000000000001000100017065ff`,
+		);
+
+		expect(() => Envelope.parse(bytes)).toThrow(
+			new UnsupportedEnvelopeVersionError(Number.parseInt(version, 16)),
+		);
+	});
+
+	it.each([
+		["with no bytes", ""],
+		["cut inside the fixed header", "0300134097"],
+		["cut inside the identity", "0300134097700000000000000100010001"],
+		["cut inside the payload", "03001340977000000000000001000100027065ff"],
+		["running past its payload", "03001340977000000000000001000100017065ff00"],
+		[
+			"whose header length runs past the frame",
+			"03001840977000000000000001000100017065ff",
+		],
+		[
+			"whose header length ends inside the identity",
+			"03001240977000000000000001000100027065ff",
+		],
+	])("refuses as invalid a frame %s", (_, hex) => {
+		expect(() => Envelope.parse(Uint8Array.fromHex(hex))).toThrow(
+			InvalidEnvelopeError,
 		);
 	});
 
@@ -82,18 +109,6 @@ describe(Envelope, () => {
 		).toThrow(FrameTooLargeError);
 	});
 
-	it("reads the v2 wire representation independently of the current writer", () => {
-		const bytes = Uint8Array.fromHex(
-			"024097700000000000000100010001a0c59ce87065ff",
-		);
-		const envelope = Envelope.parse(bytes);
-
-		expect(envelope.id).toEqual(new EventId({ producer: "p", value: "e" }));
-		expect(envelope.dispatchedAt).toEqual(new Date(1500));
-		expect(envelope.payload).toEqual(Uint8Array.of(0xff));
-		expect(envelope.toBytes()).toEqual(bytes);
-	});
-
 	it("rejects invalid timestamps and identity bounds", () => {
 		const frame = new Envelope({
 			id,
@@ -101,11 +116,11 @@ describe(Envelope, () => {
 			payload: new Uint8Array(),
 		}).toBytes();
 		const badTime = frame.slice();
-		new DataView(badTime.buffer).setFloat64(1, Number.NaN);
+		new DataView(badTime.buffer).setFloat64(3, Number.NaN);
 		expect(() => Envelope.parse(badTime)).toThrow(InvalidEnvelopeError);
 
 		const badLength = frame.slice();
-		new DataView(badLength.buffer).setUint16(9, 257);
+		new DataView(badLength.buffer).setUint16(11, 257);
 		expect(() => Envelope.parse(badLength)).toThrow(InvalidEnvelopeError);
 	});
 
@@ -119,16 +134,5 @@ describe(Envelope, () => {
 		expect(() => Envelope.parse(bytes.subarray(0, bytes.length - 1))).toThrow(
 			InvalidEnvelopeError,
 		);
-	});
-
-	it("rejects same-length corruption of the encoded payload", () => {
-		const bytes = new Envelope({
-			id,
-			dispatchedAt: new Date(0),
-			payload: Uint8Array.of(1, 2),
-		}).toBytes();
-		bytes[bytes.length - 1] = 3;
-
-		expect(() => Envelope.parse(bytes)).toThrow(InvalidEnvelopeError);
 	});
 });
