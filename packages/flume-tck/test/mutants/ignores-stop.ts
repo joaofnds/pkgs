@@ -15,4 +15,6 @@ export class IgnoresStop extends BrokerDecorator {
 			stop: async () => {},
 		};
 	}
+
+	override async close(): Promise<void> {}
 }
