@@ -24,6 +24,7 @@ export type RedisReadingConnection = RedisClientType<
 
 export interface ConnectionSettings {
 	readonly url: string;
+	readonly name: string;
 	readonly random: Random;
 }
 
@@ -44,11 +45,12 @@ export function isErrorCode(error: unknown, code: string): boolean {
 }
 
 function dial(
-	{ url, random }: ConnectionSettings,
+	{ url, name, random }: ConnectionSettings,
 	socketTimeout: number,
 ): RedisConnection {
 	const connection = createClient({
 		url,
+		name,
 		RESP: 2,
 		disableOfflineQueue: true,
 		pingInterval: PING_INTERVAL_MS,

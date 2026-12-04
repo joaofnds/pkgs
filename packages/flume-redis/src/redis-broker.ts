@@ -25,6 +25,11 @@ import {
 	RedisConnection,
 } from "./redis-connection";
 import {
+	ConnectionRole,
+	connectionName,
+	readingConnectionName,
+} from "./redis-connection-names";
+import {
 	ENVELOPE_FIELD,
 	groupName,
 	subscriptionEntryKey,
@@ -45,19 +50,22 @@ export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
 export class RedisBroker implements Broker {
 	readonly lifetime = new ConsumerLifetime().observation;
 	private readonly control: RedisConnection;
+	private readonly publishing: RedisConnection;
+	private readonly transaction: RedisConnection;
 
 	constructor(
 		readonly instance: FlumeInstance,
 		private readonly options: RedisBrokerOptions,
 	) {
-		this.control = openConnection({
-			url: options.url,
-			random: instance.random,
-		});
+		this.control = this.open("control");
+		this.publishing = this.open("publish");
+		this.transaction = this.open("transaction");
 	}
 
 	async connect(): Promise<void> {
-		await this.control.connect();
+		await Promise.all(
+			this.connections().map((connection) => connection.connect()),
+		);
 	}
 
 	async declare(declaration: Declaration): Promise<void> {
@@ -70,20 +78,28 @@ export class RedisBroker implements Broker {
 	}
 
 	async close(): Promise<void> {
-		if (this.control.isOpen) await this.control.close();
+		await Promise.all(
+			this.connections()
+				.filter((connection) => connection.isOpen)
+				.map((connection) => connection.close()),
+		);
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		if (!this.control.isReady)
+		if (!this.publishing.isReady)
 			throw new PublishRefusedError("disconnected", eventId);
 
-		const id = await this.control.xAddNoMkStream(topicStreamKey(topic), "*", {
-			[ENVELOPE_FIELD]: Buffer.from(
-				body.buffer,
-				body.byteOffset,
-				body.byteLength,
-			),
-		});
+		const id = await this.publishing.xAddNoMkStream(
+			topicStreamKey(topic),
+			"*",
+			{
+				[ENVELOPE_FIELD]: Buffer.from(
+					body.buffer,
+					body.byteOffset,
+					body.byteLength,
+				),
+			},
+		);
 
 		if (id === null) throw new PublishRejectedError("lost", eventId);
 	}
@@ -104,10 +120,23 @@ export class RedisBroker implements Broker {
 			deliver,
 			openReadingConnection({
 				url: this.options.url,
+				name: readingConnectionName(this.instance, sub),
 				random: this.instance.random,
 			}),
 			this.control,
 		);
+	}
+
+	private open(role: ConnectionRole): RedisConnection {
+		return openConnection({
+			url: this.options.url,
+			name: connectionName(this.instance, role),
+			random: this.instance.random,
+		});
+	}
+
+	private connections(): RedisConnection[] {
+		return [this.control, this.publishing, this.transaction];
 	}
 
 	private async declareTopic(
@@ -157,7 +186,7 @@ export class RedisBroker implements Broker {
 	}
 
 	private async writeEntry(key: string, entry: TopologyEntry): Promise<void> {
-		await this.control.set(key, Buffer.from(entry.encode()), {
+		await this.transaction.set(key, Buffer.from(entry.encode()), {
 			condition: "NX",
 		});
 	}

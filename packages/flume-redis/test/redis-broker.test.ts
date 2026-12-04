@@ -14,6 +14,7 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	EventId,
+	FlumeInstance,
 	PublishRejectedError,
 	Retention,
 	RetryPolicy,
@@ -31,6 +32,38 @@ import { brokerUrl } from "./broker-url";
 
 const HOUR_MS = 60 * 60 * 1000;
 const random = new SystemRandom();
+
+interface MonitoredCommand {
+	readonly connection: string;
+	readonly args: readonly string[];
+}
+
+const MONITOR_LINE = /^\S+ \[\d+ (\S+)\] (.*)$/;
+const MONITOR_ARG = /"((?:[^"\\]|\\.)*)"/g;
+
+function parseMonitorLine(
+	line: string,
+	names: ReadonlyMap<string, string>,
+): MonitoredCommand {
+	const match = MONITOR_LINE.exec(line);
+	if (match === null) throw new Error(`not a MONITOR line: ${line}`);
+
+	const [, addr = "", rest = ""] = match;
+	return {
+		connection: names.get(addr) ?? "",
+		args: [...rest.matchAll(MONITOR_ARG)].map(([, arg = ""]) => arg),
+	};
+}
+
+function connectionsRunning(
+	commands: readonly MonitoredCommand[],
+	...prefix: string[]
+): string[] {
+	const running = commands.filter(({ args }) =>
+		prefix.every((word, i) => args[i] === word),
+	);
+	return [...new Set(running.map(({ connection }) => connection))].sort();
+}
 
 interface StoredEntry {
 	readonly declaredAt: number;
@@ -85,12 +118,14 @@ describe("RedisBroker", () => {
 		await Promise.all(brokers.map((broker) => broker.close()));
 	});
 
+	function flumeInstance(clock: Clock = new SystemClock()): FlumeInstance {
+		return createFlumeInstance({ clock, random });
+	}
+
 	async function connectedBroker(
-		clock: Clock = new SystemClock(),
+		instance: FlumeInstance = flumeInstance(),
 	): Promise<Broker> {
-		const broker = redisBroker({ url: brokerUrl() })(
-			createFlumeInstance({ clock, random }),
-		);
+		const broker = redisBroker({ url: brokerUrl() })(instance);
 		brokers.push(broker);
 
 		await broker.connect();
@@ -108,6 +143,39 @@ describe("RedisBroker", () => {
 			"shipping:label",
 		);
 		return summary.pending;
+	}
+
+	async function namedConnections(prefix: string): Promise<string[]> {
+		const clients = await inspector.clientList();
+		return clients
+			.map(({ name }) => name)
+			.filter((name) => name.startsWith(prefix))
+			.sort();
+	}
+
+	async function monitored(
+		act: () => Promise<void>,
+	): Promise<MonitoredCommand[]> {
+		const monitor = inspector.duplicate();
+		await monitor.connect();
+		const lines: string[] = [];
+		const barrier = `barrier-${random.id()}`;
+		const reachedBarrier = Promise.withResolvers<void>();
+		await monitor.monitor((line) => {
+			lines.push(line);
+			if (line.includes(barrier)) reachedBarrier.resolve();
+		});
+
+		try {
+			await act();
+			await inspector.echo(barrier);
+			await reachedBarrier.promise;
+			const clients = await inspector.clientList();
+			const names = new Map(clients.map(({ addr, name }) => [addr, name]));
+			return lines.map((line) => parseMonitorLine(line, names));
+		} finally {
+			monitor.destroy();
+		}
 	}
 
 	async function entry(key: string): Promise<StoredEntry> {
@@ -180,7 +248,7 @@ describe("RedisBroker", () => {
 
 		it("writes each record entry at the server time of the first declaration", async () => {
 			const topic = uniqueTopic();
-			const broker = await connectedBroker(new FakeClock());
+			const broker = await connectedBroker(flumeInstance(new FakeClock()));
 			const before = await serverTimeMs();
 
 			await broker.declare(declaration(topic));
@@ -269,6 +337,65 @@ describe("RedisBroker", () => {
 			await msg.ack();
 
 			expect([pendingBefore, await pending(topic)]).toEqual([1, 0]);
+		});
+	});
+
+	describe("connections", () => {
+		it("names a control, a publishing and a transaction connection, and one reading connection per subscription", async () => {
+			const topic = uniqueTopic();
+			const instance = flumeInstance();
+			const broker = await connectedBroker(instance);
+			const declared = declaration(topic);
+			await broker.declare(declared);
+
+			consumers.push(
+				await broker.consume(declared.subscriptions[0], async () => {}),
+			);
+
+			expect(await namedConnections(`flume:${instance.id}:`)).toEqual([
+				`flume:${instance.id}:control`,
+				`flume:${instance.id}:publish`,
+				`flume:${instance.id}:read:${topic.name}:shipping:label`,
+				`flume:${instance.id}:transaction`,
+			]);
+		});
+
+		it("reads on the reading connection, publishes on the publishing connection and writes first record entries on the transaction connection", async () => {
+			const topic = uniqueTopic();
+			const instance = flumeInstance();
+			const broker = await connectedBroker(instance);
+			const declared = declaration(topic);
+			const delivered = Promise.withResolvers<DeliveredMessage>();
+
+			const commands = await monitored(async () => {
+				await broker.declare(declared);
+				consumers.push(
+					await broker.consume(declared.subscriptions[0], async (msg) =>
+						delivered.resolve(msg),
+					),
+				);
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				await delivered.promise;
+			});
+
+			expect({
+				reads: connectionsRunning(commands, "XREADGROUP"),
+				publishes: connectionsRunning(
+					commands,
+					"XADD",
+					`flume:{${topic.name}}:stream`,
+					"NOMKSTREAM",
+				),
+				recordWrites: connectionsRunning(commands, "SET"),
+			}).toEqual({
+				reads: [`flume:${instance.id}:read:${topic.name}:shipping:label`],
+				publishes: [`flume:${instance.id}:publish`],
+				recordWrites: [`flume:${instance.id}:transaction`],
+			});
 		});
 	});
 });
