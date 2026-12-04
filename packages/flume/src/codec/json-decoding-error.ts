@@ -1,9 +1,6 @@
 export class JsonDecodingError extends Error {
-	constructor(
-		readonly reason: "depth" | "syntax",
-		cause?: unknown,
-	) {
-		super(`Cannot decode JSON payload: ${reason}`, { cause });
+	constructor(cause: unknown) {
+		super("Cannot decode the payload as JSON", { cause });
 		this.name = "JsonDecodingError";
 	}
 }

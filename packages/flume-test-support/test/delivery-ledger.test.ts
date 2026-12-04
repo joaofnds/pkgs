@@ -104,7 +104,7 @@ class HeldBroker extends ForwardingBroker {
 }
 
 function ledgerRecordCodec(): Codec {
-	const records = new JsonCodec({ allowPlainObjects: true });
+	const records = new JsonCodec();
 	return {
 		decode: (bytes) => records.decode(bytes),
 		encodeInto(value, destination) {

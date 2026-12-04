@@ -67,7 +67,7 @@ declare function chargeCardOnce(producer: string, eventId: string, payload: unkn
 -->
 ```ts
 import { readFile } from "node:fs/promises";
-import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe, Topic, TopologyManifest } from "@joaofnds/flume";
+import { Flume, JsonCodec, SystemClock, LoggingProbe, Topic, TopologyManifest } from "@joaofnds/flume";
 import { LoggingBrokerProbe, RedisStreamsBroker } from "@joaofnds/flume-redis";
 
 const { declaration, registration } = JSON.parse(await readFile("billing-registration.json", "utf8"));
@@ -96,7 +96,7 @@ flume.on(charge, {
 });
 
 await flume.start();
-await flume.emit("order.placed", new JsonRecord([["orderId", "ord_123"], ["cents", 4200]]));
+await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
 
 await shutdown;
 try {

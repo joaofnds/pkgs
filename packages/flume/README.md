@@ -11,7 +11,7 @@ Applications that must recover that write retain a durable publish intent and
 deduplicate effects by event ID. [Transactional application example](../flume-bench/examples/order-service.ts)
 
 <!-- snippet
-import { Broker, Clock, Codec, EventHandler, Flume, JsonRecord, Probe } from "@joaofnds/flume";
+import { Broker, Clock, Codec, EventHandler, Flume, Probe } from "@joaofnds/flume";
 
 declare const broker: Broker;
 declare const codec: Codec;
@@ -27,7 +27,7 @@ flume.on("order.placed", "charge-card", chargeCard);
 flume.on("order.placed", "send-receipt", sendReceipt);
 
 await flume.start();
-await flume.emit("order.placed", new JsonRecord([["orderId", "ord_123"], ["cents", 4200]]));
+await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
 ```
 
 `charge-card` and `send-receipt` each get their own durable cursor. If `charge-card`
@@ -156,7 +156,7 @@ declare function loadDeploymentConfiguration(): Promise<{ registration: RedisTop
 declare function chargeCardOnce(producer: string, eventId: string, payload: unknown): Promise<void>;
 -->
 ```ts
-import { Flume, JsonCodec, JsonRecord, SystemClock, LoggingProbe } from "@joaofnds/flume";
+import { Flume, JsonCodec, SystemClock, LoggingProbe } from "@joaofnds/flume";
 import { RedisStreamsBroker } from "@joaofnds/flume-redis";
 import { manifest, charge } from "./billing-topology";
 
@@ -184,7 +184,7 @@ flume.on(charge, {
 });
 
 await flume.start();
-await flume.emit("order.placed", new JsonRecord([["orderId", "ord_123"], ["cents", 4200]]));
+await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
 
 await shutdown;
 try {
@@ -340,14 +340,14 @@ broker confirmed nothing before the publish deadline, and otherwise the error
 the adapter threw.
 
 <!-- snippet
-import { Flume, JsonRecord } from "@joaofnds/flume";
+import { Flume } from "@joaofnds/flume";
 
 declare const flume: Flume;
 declare const order: { readonly id: string };
 declare const outboxEntry: { readonly id: string };
 -->
 ```ts
-await flume.emit("order.placed", new JsonRecord([["orderId", order.id]]), {
+await flume.emit("order.placed", { orderId: order.id }, {
   id: outboxEntry.id,
 });
 ```
@@ -542,17 +542,12 @@ Recovery keeps the exact cutoff and records the original outcome as
 
 Pluggable seams, all injected into `Flume`:
 
-- **`Codec`** controls serialization. By default `JsonCodec` accepts JSON scalars,
-  arrays, and `JsonRecord` objects. It checks collection sizes before visiting
-  their entries, writes to a bounded byte sink, and rejects cycles, nesting
-  beyond 64 containers, and values that need user-defined serialization.
-  Handlers receive ordinary decoded JSON objects. Applications with independently
-  bounded plain objects can opt into `new JsonCodec({ allowPlainObjects: true })`.
-  In that mode the JavaScript engine can allocate memory to enumerate keys
-  before the byte bound takes effect. A trusted codec can implement
-  `encodeInto(value, destination)` for binary formats. `emitEncoded(topic, bytes)`
-  checks the size and copies bytes a caller already encoded. The receiving codec
-  must understand those bytes.
+- **`Codec`** controls serialization. By default `JsonCodec` writes what
+  `JSON.stringify` writes, refuses a value `JSON.stringify` cannot write, and
+  refuses a payload past 60 KiB. Handlers receive what `JSON.parse` returns. A
+  codec can implement `encodeInto(value, destination)` for binary formats.
+  `emitEncoded(topic, bytes)` checks the size and copies bytes a caller already
+  encoded. The receiving codec must understand those bytes.
 - **`publishDeadlineMs`** bounds how long `emit` waits, counted from the call,
   for room in the publish window and for the broker's confirmation. It accepts
   100 through 10000 ms and defaults to 5000. The window holds up to 64

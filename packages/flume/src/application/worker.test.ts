@@ -135,7 +135,7 @@ describe(Worker, () => {
 
 	beforeEach(() => {
 		broker = new FakeBroker();
-		codec = new JsonCodec({ allowPlainObjects: true });
+		codec = new JsonCodec();
 		clock = new FakeClock();
 		probe = new FakeProbe();
 		handler = new RecordingHandler();

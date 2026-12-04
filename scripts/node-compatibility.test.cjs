@@ -86,7 +86,6 @@ describe("flume consumer", () => {
 			DeliveryMode,
 			Flume,
 			JsonCodec,
-			JsonRecord,
 			Subscription,
 			RetryPolicy,
 			Topic,
@@ -114,13 +113,7 @@ describe("flume consumer", () => {
 		flume.on("order.placed", "charge-card", chargeCard);
 		flume.on("order.placed", "send-receipt", sendReceipt);
 		await flume.start();
-		await flume.emit(
-			"order.placed",
-			new JsonRecord([
-				["orderId", "ord_123"],
-				["cents", 4200],
-			]),
-		);
+		await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
 
 		assert.ok(broker.published[0] instanceof PublishedMessage);
 		assert.ok(broker.published[0].topic instanceof Topic);

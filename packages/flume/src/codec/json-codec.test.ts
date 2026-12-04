@@ -1,79 +1,24 @@
 import { describe, expect, it } from "bun:test";
 import {
+	FrameTooLargeError,
 	JsonCodec,
 	JsonDecodingError,
-	JsonRecord,
+	JsonEncodingError,
 	MAX_PAYLOAD_BYTES,
+	PayloadTooLargeError,
 } from "../index";
-import { JsonEncodingError } from "./json-encoding-error";
-import { PayloadTooLargeError } from "./payload-too-large-error";
+import { rejectionOf } from "../test-support/rejection-of";
+
+const utf8 = new TextEncoder();
 
 describe(JsonCodec, () => {
-	const codec = new JsonCodec({ allowPlainObjects: true });
-	const bounded = new JsonCodec();
+	const codec = new JsonCodec();
+	const nestingText = `${"[".repeat(MAX_PAYLOAD_BYTES / 2)}${"]".repeat(MAX_PAYLOAD_BYTES / 2)}`;
 
-	it("round-trips nested records through the default codec", () => {
-		const payload = new JsonRecord([
-			["order", new JsonRecord([["id", "ord-1"]])],
-			["tags", ["paid", "repeat"]],
-		]);
-		expect(bounded.decode(bounded.encode(payload))).toEqual({
-			order: { id: "ord-1" },
-			tags: ["paid", "repeat"],
-		});
-	});
+	it("round-trips a plain object", () => {
+		const value = { order: { id: "ord-1" }, tags: ["paid", "repeat"] };
 
-	it("refuses a plain record unless the caller opts into enumeration", () => {
-		const payload = { order: "ord-1" };
-		expect(() => bounded.encode(payload)).toThrow(JsonEncodingError);
-		expect(codec.decode(codec.encode(payload))).toEqual(payload);
-	});
-
-	it("checks record width before reading entries", () => {
-		const entries = new Array<readonly [string, unknown]>(100_000);
-		let reads = 0;
-		Object.defineProperty(entries, 0, {
-			get() {
-				reads++;
-				return ["a", 1];
-			},
-		});
-
-		expect(() =>
-			bounded.encodeInto(new JsonRecord(entries), new Uint8Array(3)),
-		).toThrow(PayloadTooLargeError);
-		expect(reads).toBe(0);
-	});
-
-	it("rejects duplicate fields in an indexed record", () => {
-		expect(() =>
-			bounded.encode(
-				new JsonRecord([
-					["cents", 1],
-					["cents", 2],
-				]),
-			),
-		).toThrow(JsonEncodingError);
-	});
-
-	it("applies the same nesting bound to pre-encoded JSON and ignores braces in strings", () => {
-		const utf8 = new TextEncoder();
-		const nested = utf8.encode(`${"[".repeat(65)}0${"]".repeat(65)}`);
-		expect(() => bounded.decode(nested)).toThrow(JsonDecodingError);
-
-		const text = `escaped "[{${"[".repeat(65)}`;
-		expect(bounded.decode(utf8.encode(JSON.stringify([text])))).toEqual([text]);
-	});
-
-	it("encodes to a Uint8Array", () => {
-		expect(codec.encode({ a: 1 })).toBeInstanceOf(Uint8Array);
-	});
-
-	it("round-trips an object", () => {
-		expect(codec.decode(codec.encode({ a: 1, b: ["x"] }))).toEqual({
-			a: 1,
-			b: ["x"],
-		});
+		expect(codec.decode(codec.encode(value))).toEqual(value);
 	});
 
 	it("round-trips multibyte UTF-8 content", () => {
@@ -89,7 +34,7 @@ describe(JsonCodec, () => {
 			a: shared,
 			b: shared,
 		};
-		const expected = new TextEncoder().encode(JSON.stringify(value));
+		const expected = utf8.encode(JSON.stringify(value));
 		const destination = new Uint8Array(expected.length + 1).fill(0xff);
 
 		const written = codec.encodeInto(value, destination);
@@ -99,8 +44,18 @@ describe(JsonCodec, () => {
 		expect(destination[written]).toBe(0xff);
 	});
 
-	it("preserves signed zero", () => {
-		expect(bounded.decode(bounded.encode(-0))).toBe(-0);
+	it.each([
+		["a non-finite number", Infinity],
+		["negative zero", -0],
+		["a sparse array", new Array(3)],
+		["a value with a serialization hook", { toJSON: () => "hooked" }],
+		[
+			"a getter",
+			Object.defineProperty({}, "value", { enumerable: true, get: () => 1 }),
+		],
+		["a proxy", new Proxy({ a: 1 }, {})],
+	])("writes what JSON.stringify writes for %s", (_, value) => {
+		expect(codec.encode(value)).toEqual(utf8.encode(JSON.stringify(value)));
 	});
 
 	it("fills the destination at the payload limit", () => {
@@ -111,6 +66,18 @@ describe(JsonCodec, () => {
 
 		expect(written).toBe(destination.byteLength);
 		expect(codec.decode(destination)).toBe(value);
+	});
+
+	it("encodes an array nested to the full payload bound", () => {
+		const nested = JSON.parse(nestingText);
+
+		expect(codec.encode(nested)).toEqual(utf8.encode(nestingText));
+	});
+
+	it("decodes an array nested to the full payload bound", () => {
+		const decoded = codec.decode(utf8.encode(nestingText));
+
+		expect(JSON.stringify(decoded)).toBe(nestingText);
 	});
 
 	describe("when the payload does not fit", () => {
@@ -134,53 +101,49 @@ describe(JsonCodec, () => {
 				PayloadTooLargeError,
 			);
 		});
+
+		it("rejects an encoded payload beyond the codec limit", () => {
+			const value = "x".repeat(MAX_PAYLOAD_BYTES - 1);
+
+			expect(() => codec.encode(value)).toThrow(PayloadTooLargeError);
+		});
 	});
 
-	describe("when the input is outside the JSON traversal contract", () => {
-		it("rejects cycles", () => {
-			const cycle: unknown[] = [];
-			cycle.push(cycle);
-
-			expect(() => codec.encode(cycle)).toThrow(JsonEncodingError);
-		});
-
-		it("rejects deeply nested input", () => {
-			const value = Array.from({ length: 65 }).reduce<unknown>(
-				(child) => [child],
-				null,
-			);
-
-			expect(() => codec.encode(value)).toThrow(JsonEncodingError);
-		});
-
+	describe("when the value has no JSON form", () => {
 		it.each([
 			["undefined", undefined],
-			["non-finite numbers", Infinity],
-			["bigints", 1n],
+			["a function", () => 1],
+			["a symbol", Symbol("event")],
 		])("rejects %s", (_, value) => {
 			expect(() => codec.encode(value)).toThrow(JsonEncodingError);
 		});
 
 		it.each([
-			[
-				"a getter",
-				(invoke: () => never) =>
-					Object.defineProperty({}, "value", { enumerable: true, get: invoke }),
-			],
-			["a serialization hook", (invoke: () => never) => ({ toJSON: invoke })],
-			[
-				"a proxy trap",
-				(invoke: () => never) => new Proxy({}, { getPrototypeOf: invoke }),
-			],
-		])("rejects %s without invoking it", (_, createValue) => {
-			let invoked = false;
-			const value = createValue(() => {
-				invoked = true;
-				throw new Error("Unexpected invocation");
-			});
+			["a cycle", ((cycle: unknown[]) => cycle.push(cycle) && cycle)([])],
+			["a bigint", 1n],
+		])("rejects %s with the error JSON.stringify threw", async (_, value) => {
+			const error = await rejectionOf(Promise.try(() => codec.encode(value)));
 
-			expect(() => codec.encode(value)).toThrow(JsonEncodingError);
-			expect(invoked).toBe(false);
+			expect(error).toBeInstanceOf(JsonEncodingError);
+			expect(error).toHaveProperty("cause", expect.any(TypeError));
+		});
+	});
+
+	describe("when the body is not a JSON payload", () => {
+		it.each([
+			["invalid UTF-8", Uint8Array.of(0x22, 0xff, 0x22), TypeError],
+			["text that is not JSON", utf8.encode("{"), SyntaxError],
+		])("rejects %s with the decoder's error", async (_, body, cause) => {
+			const error = await rejectionOf(Promise.try(() => codec.decode(body)));
+
+			expect(error).toBeInstanceOf(JsonDecodingError);
+			expect(error).toHaveProperty("cause", expect.any(cause));
+		});
+
+		it("refuses a body beyond the codec limit", () => {
+			const body = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
+
+			expect(() => codec.decode(body)).toThrow(FrameTooLargeError);
 		});
 	});
 });

@@ -8,7 +8,6 @@ import {
 	FrameTooLargeError,
 	InvalidFlumeConfigurationError,
 	JsonCodec,
-	JsonRecord,
 	MAX_PAYLOAD_BYTES,
 	type Probe,
 	PUBLISH_WINDOW_MAX_BYTES,
@@ -79,7 +78,7 @@ describe(Dispatcher, () => {
 	}
 
 	it("publishes a framed envelope carrying the encoded payload", async () => {
-		await dispatcher().dispatch(topic, new JsonRecord([["userId", "123"]]));
+		await dispatcher().dispatch(topic, { userId: "123" });
 
 		expect(broker.published).toHaveLength(1);
 		expect(broker.published[0].topic.name).toBe("user.created");
@@ -89,7 +88,7 @@ describe(Dispatcher, () => {
 	});
 
 	it("stamps dispatchedAt from the injected clock", async () => {
-		await dispatcher().dispatch(topic, new JsonRecord([["userId", "123"]]));
+		await dispatcher().dispatch(topic, { userId: "123" });
 
 		expect(publishedEnvelope().dispatchedAt).toEqual(
 			new Date("2026-06-18T12:00:00.000Z"),
@@ -114,7 +113,7 @@ describe(Dispatcher, () => {
 	});
 
 	it("reports the publish to the probe", async () => {
-		await dispatcher().dispatch(topic, new JsonRecord([["userId", "123"]]));
+		await dispatcher().dispatch(topic, { userId: "123" });
 
 		expect(probe.publishedTopics).toEqual([{ name: "user.created" }]);
 	});
@@ -132,10 +131,9 @@ describe(Dispatcher, () => {
 			deadLettered: () => {},
 		};
 
-		await dispatcher({ probe: recordingProbe }).dispatch(
-			topic,
-			new JsonRecord([["userId", "123"]]),
-		);
+		await dispatcher({ probe: recordingProbe }).dispatch(topic, {
+			userId: "123",
+		});
 
 		expect(publishedWhenProbed).toBe(1);
 	});
@@ -143,7 +141,7 @@ describe(Dispatcher, () => {
 	it("resolves after a successful publish even when the probe throws", async () => {
 		const dispatched = dispatcher({ probe: new ThrowingProbe() }).dispatch(
 			topic,
-			new JsonRecord([["userId", "123"]]),
+			{ userId: "123" },
 		);
 
 		expect(await dispatched).toBeUndefined();

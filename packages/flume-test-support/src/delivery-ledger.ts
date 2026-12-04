@@ -9,7 +9,6 @@ import {
 	Envelope,
 	EventHandler,
 	Flume,
-	JsonRecord,
 	Probe,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -253,11 +252,7 @@ export class DeliveryLedger {
 		try {
 			await flume.emit(
 				topic,
-				options.payload ??
-					new JsonRecord([
-						["ledgerTopic", topic],
-						["ledgerKey", key],
-					]),
+				options.payload ?? { ledgerTopic: topic, ledgerKey: key },
 			);
 			emission.outcome = "confirmed";
 		} catch (error) {

@@ -8,7 +8,6 @@ import {
 	InvalidEventIdError,
 	InvalidFlumeConfigurationError,
 	JsonCodec,
-	JsonRecord,
 	RetryPolicy,
 	Subscription,
 	SystemClock,
@@ -62,7 +61,7 @@ describe(Flume, () => {
 	});
 
 	it("emits a durable framed event", async () => {
-		await flume.emit("user.created", new JsonRecord([["userId", "1"]]));
+		await flume.emit("user.created", { userId: "1" });
 
 		expect(broker.published).toHaveLength(1);
 		const envelope = Envelope.parse(broker.published[0].body);
@@ -117,7 +116,7 @@ describe(Flume, () => {
 		const handler = new RecordingHandler();
 		flume.on("user.created", "send-welcome", handler);
 		await flume.start();
-		await flume.emit("user.created", new JsonRecord([["id", 1]]));
+		await flume.emit("user.created", { id: 1 });
 
 		await broker.deliverFresh(
 			billingSubscription("user.created", "send-welcome", handler),

@@ -24,7 +24,6 @@ export * from "./clock/system-clock";
 export * from "./codec/json-codec";
 export * from "./codec/json-decoding-error";
 export * from "./codec/json-encoding-error";
-export * from "./codec/json-record";
 export * from "./codec/payload-too-large-error";
 export * from "./domain/address-part";
 export * from "./domain/dead-letter";

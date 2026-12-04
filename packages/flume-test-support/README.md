@@ -95,7 +95,7 @@ Every instance the ledger builds runs on the ledger's clock and random source.
 `verify` measures `within` and `quietFor` on that clock too, so with a fake clock
 the test advances it to reach either bound.
 
-The default fixture emits a `JsonRecord` containing `ledgerTopic` and
+The default fixture emits a plain object containing `ledgerTopic` and
 `ledgerKey`. For a custom codec, pass `{ payload }` as the third argument to
 `app.emit`. Decode that payload to an object with the same topic and key so the
 ledger can correlate it with observations.
