@@ -15,6 +15,7 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	EventId,
+	Flume,
 	Retention,
 	RetryPolicy,
 	RunningConsumer,
@@ -24,7 +25,11 @@ import {
 	Topic,
 	TopicDeclaration,
 } from "@joaofnds/flume";
-import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
+import {
+	FakeClock,
+	RecordingHandler,
+	ThrowingProbe,
+} from "@joaofnds/flume/testing";
 import {
 	dropNatsPublishes,
 	FaultProxy,
@@ -48,6 +53,7 @@ import {
 } from "@nats-io/transport-node";
 import { NatsBrokerAlreadyConnectedError, natsBroker } from "../src/index";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -98,6 +104,7 @@ describe("NatsBroker", () => {
 	let inspector: NatsConnection;
 	let manager: JetStreamManager;
 	let brokers: Broker[];
+	let flumes: Flume[];
 	let consumers: RunningConsumer[];
 
 	beforeAll(async () => {
@@ -110,9 +117,11 @@ describe("NatsBroker", () => {
 	beforeEach(() => {
 		brokers = [];
 		consumers = [];
+		flumes = [];
 	});
 
 	afterEach(async () => {
+		await Promise.all(flumes.map((flume) => flume.stop()));
 		await Promise.all(consumers.map((consumer) => consumer.stop()));
 		await Promise.all(
 			brokers.map((broker) => broker.close(new AbortController().signal)),
@@ -374,6 +383,48 @@ describe("NatsBroker", () => {
 			expect(await entry(`flume_topology.topic.${token}`)).toEqual(
 				expect.objectContaining({ seq: expect.any(Number) }),
 			);
+		});
+	});
+
+	describe("when the probes throw", () => {
+		it("keeps its connection while it delivers", async () => {
+			const { topic } = uniqueTopic();
+			const secondHandled = Promise.withResolvers<void>();
+			const flume = new Flume({
+				namespace: "billing",
+				broker: natsBroker({
+					servers: [brokerUrl()],
+					authenticator: asUser("billing"),
+					probe: new ThrowingBrokerProbe(),
+				}),
+				probe: new ThrowingProbe(),
+			});
+			flumes.push(flume);
+			flume.topic(topic.name);
+			flume.on(
+				topic.name,
+				"invoice",
+				{
+					handle: async ({ payload }) => {
+						if (payload === "second") secondHandled.resolve();
+					},
+				},
+				{ slots: 1 },
+			);
+			await flume.start();
+			const before = [
+				await connectionsOf("billing"),
+				await connectionsOf("billing", "closed"),
+			];
+
+			await flume.emit(topic.name, "first");
+			await flume.emit(topic.name, "second");
+			await secondHandled.promise;
+
+			expect([
+				await connectionsOf("billing"),
+				await connectionsOf("billing", "closed"),
+			]).toEqual(before);
 		});
 	});
 
