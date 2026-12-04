@@ -6,6 +6,7 @@ import {
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
+	Topic,
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyLostError,
@@ -26,7 +27,9 @@ import {
 import { nanos } from "@nats-io/transport-node";
 import {
 	consumerName,
+	subscriptionEntriesFilter,
 	subscriptionEntrySubject,
+	subscriptionOfEntrySubject,
 	TOPOLOGY_STREAM,
 	topicEntrySubject,
 	topicStreamName,
@@ -175,6 +178,27 @@ export class NatsTopologyStore implements TopologyStore {
 				throw new TopologyLostError(cause);
 
 			throw cause;
+		}
+	}
+
+	async listSubscriptions(
+		topic: Topic,
+	): Promise<readonly SubscriptionAddress[]> {
+		const { state } = await this.session().manager.streams.info(
+			TOPOLOGY_STREAM,
+			{ subjects_filter: subscriptionEntriesFilter(topic) },
+		);
+
+		return Object.keys(state.subjects ?? {}).map((subject) =>
+			subscriptionOfEntrySubject(topic, subject),
+		);
+	}
+
+	async deleteTopic(topic: Topic): Promise<void> {
+		try {
+			await this.session().manager.streams.delete(topicStreamName(topic));
+		} catch (cause) {
+			if (!isMissing(cause)) throw cause;
 		}
 	}
 

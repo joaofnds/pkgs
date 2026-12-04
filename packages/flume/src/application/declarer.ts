@@ -14,7 +14,7 @@ import {
 	TopologyEntryAddress,
 	TopologyStore,
 } from "../ports/topology-store";
-import { RetireRejectedError } from "./retire-rejected-error";
+import { RetiredName, RetireRejectedError } from "./retire-rejected-error";
 import { TopologyEnd, TopologyEndReason } from "./topology-end";
 
 type DriftSource = Pick<
@@ -230,22 +230,53 @@ export class Declarer {
 	}
 
 	async retire(subscription: SubscriptionAddress): Promise<void> {
-		await this.tombstone({ kind: "subscription", subscription });
+		await this.tombstone(
+			{ kind: "subscription", subscription },
+			{ topic: subscription.topic.name, subscription: subscription.name },
+		);
 
 		await this.store.deletePosition(subscription);
 	}
 
+	async retireTopic(topic: Topic, namespace: string): Promise<void> {
+		const address = { kind: "topic", topic } as const;
+		const target = { topic: topic.name };
+		const stored = await this.store.readEntry(address);
+		if (
+			stored.kind === "present" &&
+			TopologyEntry.decode(stored.bytes, "topic").owner !== namespace
+		)
+			throw new RetireRejectedError("not-owner", target);
+		if (await this.anySubscriptionActive(topic))
+			throw new RetireRejectedError("active-subscriptions", target);
+
+		await this.tombstone(address, target);
+
+		await this.store.deleteTopic(topic);
+	}
+
+	private async anySubscriptionActive(topic: Topic): Promise<boolean> {
+		for (const subscription of await this.store.listSubscriptions(topic)) {
+			const entry = await this.store.readEntry({
+				kind: "subscription",
+				subscription,
+			});
+			if (entry.kind === "present" && !isRetired(entry, "subscription"))
+				return true;
+		}
+
+		return false;
+	}
+
 	private async tombstone(
-		address: TopologyEntryAddress & { readonly kind: "subscription" },
+		address: TopologyEntryAddress,
+		target: RetiredName,
 	): Promise<void> {
 		let stored = await this.store.readEntry(address);
 
 		for (;;) {
 			if (stored.kind === "absent")
-				throw new RetireRejectedError("not-declared", {
-					topic: address.subscription.topic.name,
-					subscription: address.subscription.name,
-				});
+				throw new RetireRejectedError("not-declared", target);
 
 			const entry = TopologyEntry.decode(stored.bytes, address.kind);
 			if (entry.state === "retired") return;

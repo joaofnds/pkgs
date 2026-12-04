@@ -9,11 +9,13 @@ import { CreatesNoPositions } from "./mutants/creates-no-positions";
 import { CreatesPositionsOnDeletedTopics } from "./mutants/creates-positions-on-deleted-topics";
 import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
 import { DeletesNoPositions } from "./mutants/deletes-no-positions";
+import { DeletesNoTopics } from "./mutants/deletes-no-topics";
 import { DropsPublishes } from "./mutants/drops-publishes";
 import { FirstSubscriptionOnly } from "./mutants/first-subscription-only";
 import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
 import { IgnoresStop } from "./mutants/ignores-stop";
 import { KeepsFirstEntryReads } from "./mutants/keeps-first-entry-reads";
+import { ListsNoSubscriptions } from "./mutants/lists-no-subscriptions";
 import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
 import { OverwritesEntries } from "./mutants/overwrites-entries";
@@ -245,4 +247,31 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 				new ReportsReplacementsWithoutWriting(healthy),
 			failsOn: "the running subscription ends as retired",
 		},
+	"retires a topic whose subscriptions are all retired by writing its entry as a tombstone and deleting its stream":
+		{
+			decorator: () => (healthy) => new DeletesNoTopics(healthy),
+			failsOn: "the topic entry is a tombstone and its stream is gone",
+		},
+	"deletes the stream of a topic a crashed retire left tombstoned on a rerun": {
+		decorator: () => (healthy) => new DeletesNoTopics(healthy),
+		failsOn:
+			"the rerun deletes the stream the crashed retire left, and the entry stays a tombstone",
+	},
+	"refuses to retire a topic with an active subscription, leaving the topic as it was":
+		{
+			decorator: () => (healthy) => new ListsNoSubscriptions(healthy),
+			failsOn:
+				"the retire is refused naming active subscriptions, and the topic keeps its entry and stream",
+		},
+	"refuses a topic retire from a namespace that does not own the topic": {
+		decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+		failsOn:
+			"the retire is refused naming the owner, and the topic keeps its entry and stream",
+	},
+	"rejects an emit to a retired topic as retired and stores nothing": {
+		decorator: () => (healthy) =>
+			new ReportsReplacementsWithoutWriting(healthy),
+		failsOn:
+			"the emit is rejected with cause retired and the topic has no stream",
+	},
 };

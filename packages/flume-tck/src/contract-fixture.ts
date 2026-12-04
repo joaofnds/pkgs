@@ -151,18 +151,32 @@ export class ContractFixture {
 		return position.kind === "present";
 	}
 
-	async tombstone(name: string): Promise<void> {
+	async topicPresent(): Promise<boolean> {
 		const broker = await this.directBroker();
-		const address = this.subscriptionAddress(name);
+		const topic = await broker.topology.inspectTopic(this.topicDeclaration());
+
+		return topic.kind === "present";
+	}
+
+	tombstone(name: string): Promise<void> {
+		return this.tombstoneAt(this.subscriptionAddress(name));
+	}
+
+	tombstoneTopic(): Promise<void> {
+		return this.tombstoneAt(this.topicAddress());
+	}
+
+	private async tombstoneAt(address: TopologyEntryAddress): Promise<void> {
+		const broker = await this.directBroker();
 		const stored = await broker.topology.readEntry(address);
 		if (stored.kind === "absent")
 			throw new ContractViolationError({
-				claim: "the subscription to tombstone has a record entry",
+				claim: "the entry to tombstone is present",
 				actual: stored,
 				expected: "a present entry",
 			});
 
-		const tombstone = TopologyEntry.decode(stored.bytes, "subscription")
+		const tombstone = TopologyEntry.decode(stored.bytes, address.kind)
 			.retire()
 			.encode();
 		const replaced = await broker.topology.replaceEntry(

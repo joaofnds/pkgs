@@ -1,5 +1,6 @@
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
+import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
@@ -68,5 +69,17 @@ export class FakeTopologyStore implements TopologyStore {
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
 		this.requireDeclarable();
 		this.server.deletePositionByFlume(subscription);
+	}
+
+	async listSubscriptions(
+		topic: Topic,
+	): Promise<readonly SubscriptionAddress[]> {
+		this.requireDeclarable();
+		return this.server.listSubscriptions(topic);
+	}
+
+	async deleteTopic(topic: Topic): Promise<void> {
+		this.requireDeclarable();
+		this.server.deleteTopicByFlume(topic);
 	}
 }

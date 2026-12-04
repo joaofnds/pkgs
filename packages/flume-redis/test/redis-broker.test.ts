@@ -26,6 +26,7 @@ import {
 	RetryPolicy,
 	RunningConsumer,
 	Subscription,
+	SubscriptionAddress,
 	SystemClock,
 	SystemRandom,
 	Topic,
@@ -370,6 +371,49 @@ describe("RedisBroker", () => {
 
 			expect(await entry(`flume:{${topic.name}}:topic`)).toEqual(firstEntry);
 			expect(await inspector.xLen(`flume:{${topic.name}}:stream`)).toBe(1);
+		});
+	});
+
+	describe("retire", () => {
+		async function declaredThenRetired(topic: Topic): Promise<Declarer> {
+			const broker = await connectedBroker();
+			const declarer = new Declarer(broker.topology);
+			await declarer.declare(declaration(topic));
+			await declarer.retire(
+				new SubscriptionAddress({
+					topic,
+					namespace: "shipping",
+					name: "label",
+				}),
+			);
+
+			return declarer;
+		}
+
+		it("deletes the topic stream and its subscription index", async () => {
+			const topic = uniqueTopic();
+			const declarer = await declaredThenRetired(topic);
+
+			await declarer.retireTopic(topic, "billing");
+
+			expect(
+				await inspector.exists([
+					`flume:{${topic.name}}:stream`,
+					`flume:{${topic.name}}:subs`,
+				]),
+			).toBe(0);
+		});
+
+		describe("when the index holds a subscription with no entry", () => {
+			it("retires the topic", async () => {
+				const topic = uniqueTopic();
+				const declarer = await declaredThenRetired(topic);
+				await inspector.sAdd(`flume:{${topic.name}}:subs`, "shipping:ghost");
+
+				await declarer.retireTopic(topic, "billing");
+
+				expect(await inspector.exists(`flume:{${topic.name}}:stream`)).toBe(0);
+			});
 		});
 	});
 

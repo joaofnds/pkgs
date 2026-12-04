@@ -1695,6 +1695,130 @@ describe(Flume, () => {
 			);
 		});
 
+		describe("a topic", () => {
+			const orders = { topic: "orders" };
+
+			function topicState(): unknown {
+				return Object(server.topicEntry("orders")).state;
+			}
+
+			function stream(): string {
+				return server.inspectTopic(new Topic("orders")).kind;
+			}
+
+			it("writes the topic's entry as retired and deletes its stream once its subscriptions are retired", async () => {
+				await declaredEarlier();
+
+				await flume.retire([charge, orders]);
+
+				expect({ state: topicState(), stream: stream() }).toEqual({
+					state: "retired",
+					stream: "absent",
+				});
+			});
+
+			it("rejects an emit to it with cause retired", async () => {
+				await declaredEarlier();
+				await flume.retire([charge, orders]);
+				const emitter = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				owners.push(emitter);
+				await emitter.start();
+
+				const rejection = await rejectionOf(
+					emitter.emit("orders", "late", { id: "late-1" }),
+				);
+
+				expect(rejection).toEqual(
+					anError(PublishRejectedError, { cause: "retired" }),
+				);
+			});
+
+			it("skips a subscription the index lists with no entry", async () => {
+				await declaredEarlier();
+				server.seedIndexMember(
+					billingSubscription("orders", "refund", new RecordingHandler()),
+				);
+
+				await flume.retire([charge, orders]);
+
+				expect(topicState()).toBe("retired");
+			});
+
+			describe("while a subscription of the topic is active", () => {
+				it("rejects with cause active-subscriptions and changes nothing", async () => {
+					await declaredEarlier();
+
+					const rejection = await rejectionOf(flume.retire([orders]));
+
+					expect({ rejection, state: topicState(), stream: stream() }).toEqual({
+						rejection: anError(RetireRejectedError, {
+							cause: "active-subscriptions",
+						}),
+						state: "active",
+						stream: "present",
+					});
+				});
+			});
+
+			describe("from a namespace that does not own it", () => {
+				it("rejects with cause not-owner and changes nothing", async () => {
+					await declaredByAnotherNamespace("orders");
+
+					const rejection = await rejectionOf(flume.retire([orders]));
+
+					expect({ rejection, state: topicState(), stream: stream() }).toEqual({
+						rejection: anError(RetireRejectedError, { cause: "not-owner" }),
+						state: "active",
+						stream: "present",
+					});
+				});
+			});
+
+			describe("with no entry", () => {
+				it("rejects with cause not-declared", async () => {
+					const rejection = await rejectionOf(flume.retire([orders]));
+
+					expect(rejection).toEqual(
+						anError(RetireRejectedError, { cause: "not-declared" }),
+					);
+				});
+			});
+
+			describe("when the stream delete fails after the tombstone", () => {
+				it("leaves the entry retired", async () => {
+					await declaredEarlier();
+					server.failTopicDeletesWith(new Error("connection reset"));
+
+					await rejectionOf(flume.retire([charge, orders]));
+
+					expect(topicState()).toBe("retired");
+				});
+
+				it("deletes the stream on a rerun", async () => {
+					await declaredEarlier();
+					server.failTopicDeletesWith(new Error("connection reset"));
+					await rejectionOf(flume.retire([charge, orders]));
+					server.failTopicDeletesWith(undefined);
+					const rerun = new Flume({
+						namespace: "billing",
+						broker: server.connect,
+						probe: new FakeProbe(),
+					});
+
+					await rerun.retire([orders]);
+
+					expect({ state: topicState(), stream: stream() }).toEqual({
+						state: "retired",
+						stream: "absent",
+					});
+				});
+			});
+		});
+
 		describe("when another writer replaces the entry first", () => {
 			it("reads it again and writes it as retired", async () => {
 				await declaredEarlier();

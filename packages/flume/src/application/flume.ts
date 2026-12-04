@@ -64,7 +64,7 @@ export interface RecreateTarget {
 
 export interface RetireTarget {
 	readonly topic: string;
-	readonly subscription: string;
+	readonly subscription?: string;
 }
 
 export interface DeclareOptions {
@@ -274,17 +274,23 @@ export class Flume {
 	async retire(targets: readonly RetireTarget[]): Promise<void> {
 		if (this.starting) throw new FlumeAlreadyStartedError();
 
-		const subscriptions = targets.map(
-			(target) =>
-				new SubscriptionAddress({
-					topic: new Topic(target.topic),
-					namespace: this.namespace,
-					name: target.subscription,
-				}),
-		);
+		const retirements = targets.map((target) => this.retirement(target));
 
-		this.starting = this.retireOnce(subscriptions);
+		this.starting = this.retireOnce(retirements);
 		return this.starting;
+	}
+
+	private retirement(target: RetireTarget): () => Promise<void> {
+		const topic = new Topic(target.topic);
+		if (target.subscription === undefined)
+			return () => this.declarer.retireTopic(topic, this.namespace);
+
+		const subscription = new SubscriptionAddress({
+			topic,
+			namespace: this.namespace,
+			name: target.subscription,
+		});
+		return () => this.declarer.retire(subscription);
 	}
 
 	async stop(): Promise<void> {
@@ -361,14 +367,13 @@ export class Flume {
 	}
 
 	private async retireOnce(
-		subscriptions: readonly SubscriptionAddress[],
+		retirements: readonly (() => Promise<void>)[],
 	): Promise<void> {
 		const signal = this.stopping.signal;
 		await this.broker.connect(signal);
 
 		try {
-			for (const subscription of subscriptions)
-				await this.declarer.retire(subscription);
+			for (const retire of retirements) await retire();
 		} finally {
 			await this.broker.close(signal);
 		}

@@ -4,6 +4,7 @@ import {
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
+	Topic,
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyStore,
@@ -50,5 +51,13 @@ export class TopologyStoreDecorator implements TopologyStore {
 
 	deletePosition(subscription: SubscriptionAddress): Promise<void> {
 		return this.inner.deletePosition(subscription);
+	}
+
+	listSubscriptions(topic: Topic): Promise<readonly SubscriptionAddress[]> {
+		return this.inner.listSubscriptions(topic);
+	}
+
+	deleteTopic(topic: Topic): Promise<void> {
+		return this.inner.deleteTopic(topic);
 	}
 }

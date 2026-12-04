@@ -34,6 +34,11 @@ export class FakeServer {
 	private sequence = 0;
 	private positionCreateError: unknown;
 	private positionDeleteError: unknown;
+	private topicDeleteError: unknown;
+	private readonly indexes = new Map<
+		string,
+		Map<string, SubscriptionAddress>
+	>();
 	private replacementsToLose = 0;
 
 	constructor(readonly leaseMs = DEFAULT_FAKE_LEASE_MS) {}
@@ -76,6 +81,9 @@ export class FakeServer {
 	}
 
 	createEntry(address: TopologyEntryAddress, entry: Bytes): void {
+		if (address.kind === "subscription")
+			this.seedIndexMember(address.subscription);
+
 		const key = entryKey(address);
 		if (!this.entries.has(key)) this.entries.set(key, entry);
 	}
@@ -149,6 +157,27 @@ export class FakeServer {
 
 	failPositionDeletesWith(error: unknown): void {
 		this.positionDeleteError = error;
+	}
+
+	seedIndexMember(subscription: SubscriptionAddress): void {
+		const index = this.indexes.get(subscription.topic.name) ?? new Map();
+		index.set(subscription.key(), subscription);
+		this.indexes.set(subscription.topic.name, index);
+	}
+
+	listSubscriptions(topic: Topic): readonly SubscriptionAddress[] {
+		return [...(this.indexes.get(topic.name)?.values() ?? [])];
+	}
+
+	failTopicDeletesWith(error: unknown): void {
+		this.topicDeleteError = error;
+	}
+
+	deleteTopicByFlume(topic: Topic): void {
+		if (this.topicDeleteError !== undefined) throw this.topicDeleteError;
+
+		this.indexes.delete(topic.name);
+		this.deleteTopic(topic);
 	}
 
 	deletePositionByFlume(subscription: SubscriptionAddress): void {

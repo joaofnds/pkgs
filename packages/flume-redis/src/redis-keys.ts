@@ -21,3 +21,16 @@ export function subscriptionIndexKey(topic: Topic): string {
 export function groupName(sub: SubscriptionAddress): string {
 	return `${sub.namespace}:${sub.name}`;
 }
+
+export function subscriptionOfGroup(
+	topic: Topic,
+	group: string,
+): SubscriptionAddress {
+	const separator = group.indexOf(":");
+
+	return new SubscriptionAddress({
+		topic,
+		namespace: group.slice(0, separator),
+		name: group.slice(separator + 1),
+	});
+}

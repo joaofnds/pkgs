@@ -61,6 +61,13 @@ choice.
   replay.
 - **topology generation** is a named set of broker resources with independent
   delivery positions.
+- **retire** ends a topic or subscription for good. A subscription is retired
+  from its namespace once no deploy registers it, and a topic only by its owner
+  once each of its subscriptions is retired. The broker resources are deleted
+  and the record entry stays behind as a tombstone.
+- **tombstone** is a record entry in the retired state. It keeps the settings,
+  owner and first-declared time it had, so an instance of an earlier version
+  that still registers the name ends it as retired instead of creating it again.
 
 ## Observability
 

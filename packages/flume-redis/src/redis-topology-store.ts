@@ -4,6 +4,7 @@ import {
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
+	Topic,
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyLostError,
@@ -15,6 +16,7 @@ import {
 	groupName,
 	subscriptionEntryKey,
 	subscriptionIndexKey,
+	subscriptionOfGroup,
 	topicEntryKey,
 	topicStreamKey,
 } from "./redis-keys";
@@ -121,6 +123,21 @@ export class RedisTopologyStore implements TopologyStore {
 		} catch (cause) {
 			if (await this.streamPresent(stream)) throw cause;
 		}
+	}
+
+	async listSubscriptions(
+		topic: Topic,
+	): Promise<readonly SubscriptionAddress[]> {
+		const groups = await this.control.sMembers(subscriptionIndexKey(topic));
+
+		return groups.map((group) => subscriptionOfGroup(topic, group));
+	}
+
+	async deleteTopic(topic: Topic): Promise<void> {
+		await this.control.del([
+			topicStreamKey(topic),
+			subscriptionIndexKey(topic),
+		]);
 	}
 
 	private async createStream(key: string): Promise<void> {

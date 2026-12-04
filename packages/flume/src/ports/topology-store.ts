@@ -52,4 +52,14 @@ export interface TopologyStore {
 	createPosition(subscription: Subscription): Promise<void>;
 	/** A position that is missing, or whose stream is, counts as deleted. */
 	deletePosition(subscription: SubscriptionAddress): Promise<void>;
+	/**
+	 * Lists the subscriptions the topic's index holds. A subscription can be
+	 * listed whose entry was never written.
+	 */
+	listSubscriptions(topic: Topic): Promise<readonly SubscriptionAddress[]>;
+	/**
+	 * Deletes the topic's stream, and its subscription index where the index is
+	 * kept apart from the record entries. A missing stream counts as deleted.
+	 */
+	deleteTopic(topic: Topic): Promise<void>;
 }
