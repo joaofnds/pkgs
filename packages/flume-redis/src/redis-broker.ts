@@ -43,6 +43,7 @@ import {
 	topicEntryKey,
 	topicStreamKey,
 } from "./redis-keys";
+import { requireSupportedServer } from "./redis-server-version";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
 
 export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
@@ -75,14 +76,20 @@ export class RedisBroker implements Broker {
 		this.connecting = connecting;
 		try {
 			await untilAborted(
-				Promise.all(
-					this.connections().map((connection) => connection.connect()),
-				),
+				this.establish(),
 				AbortSignal.any([signal, connecting.signal]),
 			);
 		} finally {
 			if (this.connecting === connecting) this.connecting = undefined;
 		}
+	}
+
+	private async establish(): Promise<void> {
+		await Promise.all(
+			this.connections().map((connection) => connection.connect()),
+		);
+
+		requireSupportedServer(await this.control.info("server"));
 	}
 
 	async declare(declaration: Declaration): Promise<void> {

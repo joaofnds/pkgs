@@ -8,3 +8,4 @@ export * from "./noop-broker-probe";
 export * from "./redis-broker";
 export * from "./redis-broker-options";
 export * from "./unexpected-redis-type-error";
+export * from "./unsupported-redis-server-error";

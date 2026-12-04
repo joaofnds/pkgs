@@ -807,6 +807,33 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when the server's release cannot be read", () => {
+		it("refuses to connect", async () => {
+			const user = `flume-${random.id()}`;
+			await inspector.aclSetUser(user, [
+				"on",
+				`>${user}`,
+				"~*",
+				"&*",
+				"+@all",
+				"-info",
+			]);
+			const url = new URL(brokerUrl());
+			url.username = user;
+			url.password = user;
+			const broker = redisBroker({ url: url.toString() })(flumeInstance());
+			brokers.push(broker);
+
+			const refusal = await broker.connect(new AbortController().signal).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+			expect(isErrorCode(refusal, "NOPERM")).toBe(true);
+			await inspector.aclDelUser(user);
+		});
+	});
+
 	describe("when it closes while a connect is still dialling", () => {
 		it("rejects the connect and leaves no connection open", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
