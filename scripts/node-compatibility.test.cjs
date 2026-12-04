@@ -138,6 +138,44 @@ describe("flume consumer", () => {
 	});
 });
 
+describe("flume adapter consumers", () => {
+	const adapters = [
+		{
+			library: "flume-redis",
+			factory: "redisBroker",
+			broker: "RedisBroker",
+			options: { url: "redis://127.0.0.1:6379" },
+		},
+		{
+			library: "flume-nats",
+			factory: "natsBroker",
+			broker: "NatsBroker",
+			options: { servers: ["nats://127.0.0.1:4222"] },
+		},
+	];
+
+	for (const { library, factory, broker, options } of adapters) {
+		test(`constructs the ${library} broker from its required options without dialling`, async () => {
+			const consumerRequire = createRequire(
+				join(packagesRoot, library, "package.json"),
+			);
+			const adapter = consumerRequire(`@joaofnds/${library}`);
+			const { createFlumeInstance, SystemClock, SystemRandom } =
+				consumerRequire("@joaofnds/flume");
+
+			const constructed = adapter[factory](options)(
+				createFlumeInstance({
+					clock: new SystemClock(),
+					random: new SystemRandom(),
+				}),
+			);
+
+			assert.ok(constructed instanceof adapter[broker]);
+			await constructed.close();
+		});
+	}
+});
+
 describe("state-markov consumer", () => {
 	test("returns states with the exported class identity", () => {
 		const { State, StateMarkov } = require("../packages/state-markov");
