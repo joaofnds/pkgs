@@ -5,7 +5,6 @@ import {
 	Bytes,
 	Codec,
 	DeadLetter,
-	Declaration,
 	DeliveredMessage,
 	DeliveryMode,
 	Envelope,
@@ -21,6 +20,7 @@ import {
 	RunningConsumer,
 	Subscription,
 	Topic,
+	TopologyStore,
 } from "@joaofnds/flume";
 import {
 	FakeBroker,
@@ -61,8 +61,8 @@ abstract class ForwardingBroker implements Broker {
 		return this.inner.connect(signal);
 	}
 
-	declare(declaration: Declaration): Promise<void> {
-		return this.inner.declare(declaration);
+	get topology(): TopologyStore {
+		return this.inner.topology;
 	}
 
 	close(signal: AbortSignal): Promise<void> {

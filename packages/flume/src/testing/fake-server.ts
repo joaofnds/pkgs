@@ -1,10 +1,14 @@
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
-import { TopicDeclaration } from "../domain/topic-declaration";
-import { TopologyEntry } from "../domain/topology-entry";
 import { Bytes } from "../ports/codec";
 import { FlumeInstance } from "../ports/flume-instance";
+import {
+	BrokerResource,
+	BrokerSetting,
+	StoredEntry,
+	TopologyEntryAddress,
+} from "../ports/topology-store";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeGroup } from "./fake-group";
@@ -17,6 +21,8 @@ export class FakeServer {
 	private readonly groups = new Map<string, FakeGroup>();
 	private readonly brokers = new Map<string, FakeBroker>();
 	private readonly entries = new Map<string, Bytes>();
+	private readonly topics = new Map<string, readonly BrokerSetting[]>();
+	private readonly positions = new Set<string>();
 	private sequence = 0;
 
 	constructor(readonly leaseMs = DEFAULT_FAKE_LEASE_MS) {}
@@ -51,22 +57,37 @@ export class FakeServer {
 		this.published.push(new PublishedMessage(destination, body));
 	}
 
-	declareTopic(declaration: TopicDeclaration, serverTime: number): void {
-		this.writeEntryIfAbsent(
-			topicEntryKey(declaration.topic.name),
-			TopologyEntry.forTopic(declaration, serverTime),
-		);
+	readEntry(address: TopologyEntryAddress): StoredEntry {
+		const bytes = this.entries.get(entryKey(address));
+		if (bytes === undefined) return { kind: "absent" };
+
+		return { kind: "present", bytes };
 	}
 
-	declareSubscription(sub: Subscription, serverTime: number): void {
-		this.writeEntryIfAbsent(
-			subscriptionEntryKey(sub.topic.name, sub.namespace, sub.name),
-			TopologyEntry.forSubscription(sub, serverTime),
-		);
+	createEntry(address: TopologyEntryAddress, entry: Bytes): void {
+		const key = entryKey(address);
+		if (!this.entries.has(key)) this.entries.set(key, entry);
 	}
 
-	private writeEntryIfAbsent(key: string, entry: TopologyEntry): void {
-		if (!this.entries.has(key)) this.entries.set(key, entry.encode());
+	inspectTopic(topic: Topic): BrokerResource {
+		const settings = this.topics.get(topic.name);
+		if (settings === undefined) return { kind: "absent" };
+
+		return { kind: "present", settings };
+	}
+
+	createTopic(topic: Topic): void {
+		if (!this.topics.has(topic.name)) this.topics.set(topic.name, []);
+	}
+
+	inspectPosition(subscription: Subscription): BrokerResource {
+		if (!this.positions.has(subscription.key())) return { kind: "absent" };
+
+		return { kind: "present", settings: [] };
+	}
+
+	createPosition(subscription: Subscription): void {
+		this.positions.add(subscription.key());
 	}
 
 	topicEntry(topic: string): unknown {
@@ -105,6 +126,17 @@ export class FakeServer {
 		).key();
 		return this.published.filter((m) => m.destination.key() === key);
 	}
+}
+
+function entryKey(address: TopologyEntryAddress): string {
+	if (address.kind === "topic") return topicEntryKey(address.topic.name);
+
+	const { subscription } = address;
+	return subscriptionEntryKey(
+		subscription.topic.name,
+		subscription.namespace,
+		subscription.name,
+	);
 }
 
 function topicEntryKey(topic: string): string {

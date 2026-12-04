@@ -13,6 +13,7 @@ import {
 	Clock,
 	CloseIncompleteError,
 	createFlumeInstance,
+	Declarer,
 	DeliveredMessage,
 	DeliveryMode,
 	EventId,
@@ -473,7 +474,7 @@ describe("NatsBroker", () => {
 			const broker = await connectedBroker();
 			await Promise.allSettled([broker.connect(new AbortController().signal)]);
 
-			await broker.declare(declaration(topic));
+			await new Declarer(broker.topology).declare(declaration(topic));
 
 			expect(await entry(`flume_topology.topic.${token}`)).toEqual(
 				expect.objectContaining({ seq: expect.any(Number) }),
@@ -561,7 +562,7 @@ describe("NatsBroker", () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const { topic } = uniqueTopic();
 			const broker = await connectedBroker(new SystemClock(), proxy.url);
-			await broker.declare(declaration(topic));
+			await new Declarer(broker.topology).declare(declaration(topic));
 			proxy.silence();
 			const publishing = broker
 				.publish(
@@ -640,7 +641,7 @@ describe("NatsBroker", () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const { topic } = uniqueTopic();
 			const broker = await connectedBroker(new SystemClock(), proxy.url);
-			await broker.declare(declaration(topic));
+			await new Declarer(broker.topology).declare(declaration(topic));
 			proxy.refuseNew();
 			proxy.sever();
 			await pollUntil(
@@ -704,7 +705,10 @@ describe("NatsBroker", () => {
 			await deleteRecordStream();
 			const broker = await connectedBroker();
 
-			await broker.declare({ topics: [], subscriptions: [] });
+			await new Declarer(broker.topology).declare({
+				topics: [],
+				subscriptions: [],
+			});
 
 			expect((await manager.streams.info("flume_topology")).config).toEqual(
 				expect.objectContaining({
@@ -718,7 +722,7 @@ describe("NatsBroker", () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
 
-			await broker.declare(declaration(topic));
+			await new Declarer(broker.topology).declare(declaration(topic));
 
 			expect((await manager.streams.info(`flume__${token}`)).config).toEqual(
 				expect.objectContaining({
@@ -732,7 +736,7 @@ describe("NatsBroker", () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
 
-			await broker.declare(declaration(topic));
+			await new Declarer(broker.topology).declare(declaration(topic));
 
 			expect(
 				(
@@ -754,10 +758,13 @@ describe("NatsBroker", () => {
 		it("writes each record entry at the server time of the first declaration", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker(new FakeClock());
-			await broker.declare({ topics: [], subscriptions: [] });
+			await new Declarer(broker.topology).declare({
+				topics: [],
+				subscriptions: [],
+			});
 			const before = await serverTimeMs();
 
-			await broker.declare(declaration(topic));
+			await new Declarer(broker.topology).declare(declaration(topic));
 
 			const after = await serverTimeMs();
 			const topicEntry = await entry(`flume_topology.topic.${token}`);
@@ -785,11 +792,11 @@ describe("NatsBroker", () => {
 		it("keeps the entries a later declaration finds", async () => {
 			const { topic, token } = uniqueTopic();
 			const first = await connectedBroker();
-			await first.declare(declaration(topic));
+			await new Declarer(first.topology).declare(declaration(topic));
 			const firstEntry = await entry(`flume_topology.topic.${token}`);
 			const second = await connectedBroker();
 
-			await second.declare(declaration(topic));
+			await new Declarer(second.topology).declare(declaration(topic));
 
 			expect(await entry(`flume_topology.topic.${token}`)).toEqual(firstEntry);
 		});
@@ -800,7 +807,7 @@ describe("NatsBroker", () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
 			const declared = declaration(topic);
-			await broker.declare(declared);
+			await new Declarer(broker.topology).declare(declared);
 			const delivered = Promise.withResolvers<DeliveredMessage>();
 			consumers.push(
 				await broker.consume(declared.subscriptions[0], async (msg) =>
@@ -825,8 +832,8 @@ describe("NatsBroker", () => {
 				const refused = uniqueTopic();
 				const healthy = declaration(uniqueTopic().topic);
 				const refusedDeclaration = declaration(refused.topic, "refused");
-				await broker.declare(refusedDeclaration);
-				await broker.declare(healthy);
+				await new Declarer(broker.topology).declare(refusedDeclaration);
+				await new Declarer(broker.topology).declare(healthy);
 				const refusedConsumer = await broker.consume(
 					refusedDeclaration.subscriptions[0],
 					async () => {},
@@ -903,8 +910,8 @@ describe("NatsBroker", () => {
 				const broker = await connectedBroker(new SystemClock(), proxy.url);
 				const heldDeclaration = declaration(held.topic, "held");
 				const healthyDeclaration = declaration(healthy.topic);
-				await broker.declare(heldDeclaration);
-				await broker.declare(healthyDeclaration);
+				await new Declarer(broker.topology).declare(heldDeclaration);
+				await new Declarer(broker.topology).declare(healthyDeclaration);
 				const heldConsumer = await broker.consume(
 					heldDeclaration.subscriptions[0],
 					async () => {},
@@ -954,7 +961,7 @@ describe("NatsBroker", () => {
 				const { topic } = uniqueTopic();
 				const broker = await connectedBroker(new SystemClock(), proxy.url);
 				const declared = declaration(topic);
-				await broker.declare(declared);
+				await new Declarer(broker.topology).declare(declared);
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 				const consumer = await broker.consume(
 					declared.subscriptions[0],

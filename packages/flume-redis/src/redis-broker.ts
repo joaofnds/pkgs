@@ -5,7 +5,6 @@ import {
 	BrokerFactory,
 	Bytes,
 	CloseIncompleteError,
-	Declaration,
 	DeliveredMessage,
 	EventId,
 	FlumeInstance,
@@ -15,8 +14,7 @@ import {
 	RunningConsumer,
 	Subscription,
 	Topic,
-	TopicDeclaration,
-	TopologyEntry,
+	TopologyStore,
 	untilAborted,
 } from "@joaofnds/flume";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
@@ -29,7 +27,6 @@ import { RedisCompetingConsumer } from "./redis-competing-consumer";
 import {
 	createConnection,
 	createReadingConnection,
-	isErrorCode,
 	RedisConnection,
 } from "./redis-connection";
 import {
@@ -38,16 +35,9 @@ import {
 	readingConnectionName,
 } from "./redis-connection-names";
 import { RedisConnectionState } from "./redis-connection-state";
-import {
-	ENVELOPE_FIELD,
-	groupName,
-	subscriptionEntryKey,
-	subscriptionIndexKey,
-	topicEntryKey,
-	topicStreamKey,
-} from "./redis-keys";
+import { ENVELOPE_FIELD, topicStreamKey } from "./redis-keys";
 import { requireSupportedServer } from "./redis-server-version";
-import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
+import { RedisTopologyStore } from "./redis-topology-store";
 
 export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
 	return (instance) => new RedisBroker(instance, options);
@@ -62,6 +52,7 @@ export class RedisBroker implements Broker {
 	private readonly control: RedisConnection;
 	private readonly publishing: RedisConnection;
 	private readonly transaction: RedisConnection;
+	readonly topology: TopologyStore;
 	private readonly named: readonly NamedConnection[];
 	private readonly state: RedisConnectionState;
 	private connecting?: AbortController;
@@ -79,6 +70,7 @@ export class RedisBroker implements Broker {
 		this.control = control.connection;
 		this.publishing = publishing.connection;
 		this.transaction = transaction.connection;
+		this.topology = new RedisTopologyStore(this.control, this.transaction);
 		this.state = new RedisConnectionState(
 			this.connections(),
 			new GuardedBrokerProbe(options.probe ?? new LoggingBrokerProbe()),
@@ -109,15 +101,6 @@ export class RedisBroker implements Broker {
 
 		requireSupportedServer(await this.control.info("server"));
 		this.state.follow();
-	}
-
-	async declare(declaration: Declaration): Promise<void> {
-		const declaredAt = await this.serverTimeMs();
-
-		for (const topic of declaration.topics)
-			await this.declareTopic(topic, declaredAt);
-		for (const sub of declaration.subscriptions)
-			await this.declareSubscription(sub, declaredAt);
 	}
 
 	async close(signal: AbortSignal): Promise<void> {
@@ -200,62 +183,5 @@ export class RedisBroker implements Broker {
 
 	private connections(): RedisConnection[] {
 		return this.named.map(({ connection }) => connection);
-	}
-
-	private async declareTopic(
-		declaration: TopicDeclaration,
-		declaredAt: number,
-	): Promise<void> {
-		await this.createStream(topicStreamKey(declaration.topic));
-		await this.writeEntry(
-			topicEntryKey(declaration.topic),
-			TopologyEntry.forTopic(declaration, declaredAt),
-		);
-	}
-
-	private async declareSubscription(
-		sub: Subscription,
-		declaredAt: number,
-	): Promise<void> {
-		await this.createGroup(topicStreamKey(sub.topic), groupName(sub));
-		await this.control.sAdd(subscriptionIndexKey(sub.topic), groupName(sub));
-		await this.writeEntry(
-			subscriptionEntryKey(sub),
-			TopologyEntry.forSubscription(sub, declaredAt),
-		);
-	}
-
-	private async createStream(key: string): Promise<void> {
-		try {
-			await this.control.xAdd(
-				key,
-				"0-1",
-				{ flume: "declared" },
-				{ TRIM: { strategy: "MAXLEN", strategyModifier: "=", threshold: 0 } },
-			);
-		} catch (cause) {
-			const type = await this.control.type(key);
-			if (type !== "stream")
-				throw new UnexpectedRedisTypeError(key, type, cause);
-		}
-	}
-
-	private async createGroup(stream: string, group: string): Promise<void> {
-		try {
-			await this.control.xGroupCreate(stream, group, "$");
-		} catch (cause) {
-			if (!isErrorCode(cause, "BUSYGROUP")) throw cause;
-		}
-	}
-
-	private async writeEntry(key: string, entry: TopologyEntry): Promise<void> {
-		await this.transaction.set(key, Buffer.from(entry.encode()), {
-			condition: "NX",
-		});
-	}
-
-	private async serverTimeMs(): Promise<number> {
-		const [seconds, micros] = await this.control.time();
-		return Number(seconds) * 1000 + Math.floor(Number(micros) / 1000);
 	}
 }

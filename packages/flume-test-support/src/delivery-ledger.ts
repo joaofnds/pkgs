@@ -292,7 +292,7 @@ export class DeliveryLedger {
 				return broker.connected;
 			},
 			connect: (signal) => broker.connect(signal),
-			declare: (declaration) => broker.declare(declaration),
+			topology: broker.topology,
 			close: (signal) => broker.close(signal),
 			publish: (topic, body, eventId) => broker.publish(topic, body, eventId),
 			prepare,

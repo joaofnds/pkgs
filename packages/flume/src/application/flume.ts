@@ -26,6 +26,7 @@ import {
 	DeadlineExceededError,
 	DeadlineOperation,
 } from "./deadline-exceeded-error";
+import { Declarer } from "./declarer";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
 import { FlumeOptions, validateFlumeOptions } from "./flume-options";
@@ -248,7 +249,7 @@ export class Flume {
 	private async run(signal: AbortSignal): Promise<void> {
 		try {
 			await this.broker.connect(signal);
-			await this.broker.declare({
+			await new Declarer(this.broker.topology).declare({
 				topics: [...this.topics.values()],
 				subscriptions: [...this.subscriptions],
 			});

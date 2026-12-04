@@ -1,0 +1,123 @@
+import {
+	BrokerResource,
+	Bytes,
+	StoredEntry,
+	Subscription,
+	TopicDeclaration,
+	TopologyEntryAddress,
+	TopologyStore,
+} from "@joaofnds/flume";
+import { RESP_TYPES } from "redis";
+import { isErrorCode, RedisConnection } from "./redis-connection";
+import {
+	groupName,
+	subscriptionEntryKey,
+	subscriptionIndexKey,
+	topicEntryKey,
+	topicStreamKey,
+} from "./redis-keys";
+import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
+
+const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
+const ABSENT: BrokerResource = { kind: "absent" };
+const PRESENT: BrokerResource = { kind: "present", settings: [] };
+
+export class RedisTopologyStore implements TopologyStore {
+	constructor(
+		private readonly control: RedisConnection,
+		private readonly transaction: RedisConnection,
+	) {}
+
+	async serverTime(): Promise<number> {
+		const [seconds, micros] = await this.control.time();
+		return Number(seconds) * 1000 + Math.floor(Number(micros) / 1000);
+	}
+
+	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
+		const bytes = await this.control
+			.withTypeMapping(BINARY_REPLIES)
+			.get(entryKey(address));
+		if (bytes === null) return { kind: "absent" };
+
+		return { kind: "present", bytes };
+	}
+
+	async createEntry(
+		address: TopologyEntryAddress,
+		entry: Bytes,
+	): Promise<void> {
+		if (address.kind === "subscription")
+			await this.control.sAdd(
+				subscriptionIndexKey(address.subscription.topic),
+				groupName(address.subscription),
+			);
+
+		await this.transaction.set(
+			entryKey(address),
+			Buffer.from(entry.buffer, entry.byteOffset, entry.byteLength),
+			{ condition: "NX" },
+		);
+	}
+
+	async inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
+		const present = await this.streamPresent(topicStreamKey(declaration.topic));
+		return present ? PRESENT : ABSENT;
+	}
+
+	async createTopic(declaration: TopicDeclaration): Promise<void> {
+		await this.createStream(topicStreamKey(declaration.topic));
+	}
+
+	async inspectPosition(subscription: Subscription): Promise<BrokerResource> {
+		const stream = topicStreamKey(subscription.topic);
+		if (!(await this.streamPresent(stream))) return ABSENT;
+
+		const groups = await this.control.xInfoGroups(stream);
+		const name = groupName(subscription);
+		return groups.some((group) => group.name === name) ? PRESENT : ABSENT;
+	}
+
+	async createPosition(subscription: Subscription): Promise<void> {
+		await this.createGroup(
+			topicStreamKey(subscription.topic),
+			groupName(subscription),
+		);
+	}
+
+	private async createStream(key: string): Promise<void> {
+		try {
+			await this.control.xAdd(
+				key,
+				"0-1",
+				{ flume: "declared" },
+				{ TRIM: { strategy: "MAXLEN", strategyModifier: "=", threshold: 0 } },
+			);
+		} catch (cause) {
+			const type = await this.control.type(key);
+			if (type !== "stream")
+				throw new UnexpectedRedisTypeError(key, type, cause);
+		}
+	}
+
+	private async createGroup(stream: string, group: string): Promise<void> {
+		try {
+			await this.control.xGroupCreate(stream, group, "$");
+		} catch (cause) {
+			if (!isErrorCode(cause, "BUSYGROUP")) throw cause;
+		}
+	}
+
+	private async streamPresent(key: string): Promise<boolean> {
+		const type = await this.control.type(key);
+		if (type === "none") return false;
+		if (type !== "stream") throw new UnexpectedRedisTypeError(key, type);
+
+		return true;
+	}
+}
+
+function entryKey(address: TopologyEntryAddress): string {
+	if (address.kind === "topic") return topicEntryKey(address.topic);
+
+	return subscriptionEntryKey(address.subscription);
+}

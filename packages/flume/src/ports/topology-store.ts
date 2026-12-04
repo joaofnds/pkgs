@@ -1,0 +1,37 @@
+import { Subscription } from "../domain/subscription";
+import { Topic } from "../domain/topic";
+import { TopicDeclaration } from "../domain/topic-declaration";
+import { Bytes } from "./codec";
+
+export type TopologyEntryAddress =
+	| { readonly kind: "topic"; readonly topic: Topic }
+	| { readonly kind: "subscription"; readonly subscription: Subscription };
+
+export type StoredEntry =
+	| { readonly kind: "absent" }
+	| { readonly kind: "present"; readonly bytes: Bytes };
+
+export type SettingValue = string | number;
+
+export interface BrokerSetting {
+	readonly field: string;
+	readonly declared: SettingValue;
+	readonly actual: SettingValue;
+}
+
+export type BrokerResource =
+	| { readonly kind: "absent" }
+	| { readonly kind: "present"; readonly settings: readonly BrokerSetting[] };
+
+export interface TopologyStore {
+	serverTime(): Promise<number>;
+	readEntry(address: TopologyEntryAddress): Promise<StoredEntry>;
+	/** Writes the entry only where none exists. */
+	createEntry(address: TopologyEntryAddress, entry: Bytes): Promise<void>;
+	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource>;
+	/** A topic another writer created first counts as created. */
+	createTopic(declaration: TopicDeclaration): Promise<void>;
+	inspectPosition(subscription: Subscription): Promise<BrokerResource>;
+	/** A position another writer created first counts as created. */
+	createPosition(subscription: Subscription): Promise<void>;
+}

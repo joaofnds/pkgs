@@ -14,7 +14,6 @@ import {
 	RunningConsumer,
 } from "../ports/consumer";
 import { ConsumerLifetime } from "../ports/consumer-lifetime";
-import { Declaration } from "../ports/declaration";
 import { FlumeInstance } from "../ports/flume-instance";
 import {
 	PublishRefusedCause,
@@ -24,6 +23,7 @@ import {
 	PublishRejectedCause,
 	PublishRejectedError,
 } from "../ports/publish-rejected-error";
+import { TopologyStore } from "../ports/topology-store";
 import { untilAborted } from "../ports/until-aborted";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import {
@@ -32,6 +32,7 @@ import {
 } from "./fake-delivered-message";
 import { GroupMember, ReadyDelivery } from "./fake-group";
 import { FakeServer } from "./fake-server";
+import { FakeTopologyStore } from "./fake-topology-store";
 import { HeldPublish } from "./held-publish";
 import { PublishedMessage } from "./published-message";
 
@@ -87,20 +88,15 @@ export class FakeBroker implements Broker {
 		this.isConnected = true;
 	}
 
-	async declare(declaration: Declaration): Promise<void> {
-		if (!this.isConnected)
-			throw new FakeBrokerMisuseError(
-				"declared-while-disconnected",
-				this.instance.id,
-			);
-
-		if (this.declareError !== undefined) throw this.declareError;
-
-		const serverTime = this.instance.clock.now().getTime();
-		for (const topic of declaration.topics)
-			this.server.declareTopic(topic, serverTime);
-		for (const sub of declaration.subscriptions)
-			this.server.declareSubscription(sub, serverTime);
+	get topology(): TopologyStore {
+		return new FakeTopologyStore(this.server, this.instance.clock, () => {
+			if (!this.isConnected)
+				throw new FakeBrokerMisuseError(
+					"declared-while-disconnected",
+					this.instance.id,
+				);
+			if (this.declareError !== undefined) throw this.declareError;
+		});
 	}
 
 	async close(signal: AbortSignal): Promise<void> {

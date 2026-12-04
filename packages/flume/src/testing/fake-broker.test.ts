@@ -3,6 +3,7 @@ import {
 	BrokerClosedError,
 	CloseIncompleteError,
 	type Declaration,
+	Declarer,
 	type DeliveredMessage,
 	DeliveryMode,
 	EventId,
@@ -650,10 +651,14 @@ describe(FakeBroker, () => {
 		}
 
 		it("keeps the topic entry the first instance declared", async () => {
-			await broker.declare(topicDeclaration("billing", 60_000));
+			await new Declarer(broker.topology).declare(
+				topicDeclaration("billing", 60_000),
+			);
 			clock.advance(1_000);
 
-			await second.declare(topicDeclaration("shipping", 120_000));
+			await new Declarer(second.topology).declare(
+				topicDeclaration("shipping", 120_000),
+			);
 
 			expect(broker.server.topicEntry("orders")).toEqual({
 				version: 1,

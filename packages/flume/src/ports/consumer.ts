@@ -4,10 +4,10 @@ import { Topic } from "../domain/topic";
 import { Bytes } from "./codec";
 import { ConsumerObservation } from "./consumer-lifetime";
 import { ConsumerRollbackFailedError } from "./consumer-rollback-failed-error";
-import { Declaration } from "./declaration";
 import { DeliveryExecution } from "./delivery-execution";
 import { FlumeInstance } from "./flume-instance";
 import { Publisher } from "./publisher";
+import { TopologyStore } from "./topology-store";
 
 export interface DeliveredMessage {
 	/** Native idle-based brokers retain the delivery when it is negatively acknowledged. */
@@ -50,13 +50,13 @@ export interface Consumer {
 
 export interface Broker extends Publisher, Consumer {
 	readonly connected: boolean;
+	readonly topology: TopologyStore;
 	/**
 	 * Rejects with the signal's reason once it aborts, and with
 	 * `BrokerClosedError` once a `close()` overtakes it. `close()` releases
 	 * whatever it opened.
 	 */
 	connect(signal: AbortSignal): Promise<void>;
-	declare(declaration: Declaration): Promise<void>;
 	/**
 	 * Resolves once every connection the broker opened has closed. Once the
 	 * signal aborts it ends what is still closing and rejects with

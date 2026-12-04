@@ -2,13 +2,13 @@ import {
 	activateConsumer,
 	Broker,
 	Bytes,
-	Declaration,
 	DeliveredMessage,
 	EventId,
 	PreparedConsumer,
 	RunningConsumer,
 	Subscription,
 	Topic,
+	TopologyStore,
 } from "@joaofnds/flume";
 
 export type Deliver = (msg: DeliveredMessage) => Promise<void>;
@@ -24,8 +24,8 @@ export class BrokerDecorator implements Broker {
 		return this.inner.connect(signal);
 	}
 
-	declare(declaration: Declaration): Promise<void> {
-		return this.inner.declare(declaration);
+	get topology(): TopologyStore {
+		return this.inner.topology;
 	}
 
 	close(signal: AbortSignal): Promise<void> {
