@@ -23,6 +23,7 @@ import {
 	PublishRejectedCause,
 	PublishRejectedError,
 } from "../ports/publish-rejected-error";
+import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyStore } from "../ports/topology-store";
 import { untilAborted } from "../ports/until-aborted";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
@@ -38,7 +39,9 @@ import { PublishedMessage } from "./published-message";
 
 interface JoinedMember {
 	readonly key: string;
+	readonly sub: Subscription;
 	readonly member: GroupMember;
+	readonly lifetime: ConsumerLifetime;
 }
 
 export class FakeBroker implements Broker {
@@ -188,6 +191,8 @@ export class FakeBroker implements Broker {
 		if (!this.isConnected)
 			throw new PublishRefusedError("disconnected", eventId);
 		if (this.publishFailure) throw this.publishFailure(eventId);
+		if (this.server.isLost(topic))
+			throw new PublishRejectedError("lost", eventId);
 		if (this.holding) await this.hold(new HeldPublish(topic, body));
 
 		this.server.append(topic, body);
@@ -239,7 +244,7 @@ export class FakeBroker implements Broker {
 					},
 					clock,
 				});
-				this.joined.push({ key, member });
+				this.joined.push({ key, sub, member, lifetime });
 				lifetime.resume();
 			},
 			stop: async () => {
@@ -251,6 +256,15 @@ export class FakeBroker implements Broker {
 				if (this.consumerStopError !== undefined) throw this.consumerStopError;
 			},
 		};
+	}
+
+	lose(affected: (sub: Subscription) => boolean): void {
+		for (const { sub, member, lifetime } of this.joined) {
+			if (member.stopped || !affected(sub)) continue;
+
+			member.stopped = true;
+			lifetime.fail("lost", new TopologyLostError());
+		}
 	}
 
 	private groupKey(sub: Subscription): string {

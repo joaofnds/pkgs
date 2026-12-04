@@ -16,13 +16,19 @@ import { PublishedMessage } from "./published-message";
 
 const DEFAULT_FAKE_LEASE_MS = 30_000;
 
+interface Position {
+	readonly subscription: Subscription;
+	readonly settings: readonly BrokerSetting[];
+}
+
 export class FakeServer {
 	readonly published: PublishedMessage[] = [];
 	private readonly groups = new Map<string, FakeGroup>();
 	private readonly brokers = new Map<string, FakeBroker>();
 	private readonly entries = new Map<string, Bytes>();
 	private readonly topics = new Map<string, readonly BrokerSetting[]>();
-	private readonly positions = new Map<string, readonly BrokerSetting[]>();
+	private readonly positions = new Map<string, Position>();
+	private readonly lostTopics = new Set<string>();
 	private sequence = 0;
 
 	constructor(readonly leaseMs = DEFAULT_FAKE_LEASE_MS) {}
@@ -77,19 +83,42 @@ export class FakeServer {
 	}
 
 	createTopic(topic: Topic): void {
+		this.lostTopics.delete(topic.name);
 		if (!this.topics.has(topic.name)) this.topics.set(topic.name, []);
 	}
 
-	inspectPosition(subscription: Subscription): BrokerResource {
-		const settings = this.positions.get(subscription.key());
-		if (settings === undefined) return { kind: "absent" };
+	deleteTopic(topic: Topic): void {
+		this.topics.delete(topic.name);
+		this.lostTopics.add(topic.name);
+		this.lose((sub) => sub.topic.equals(topic));
+	}
 
-		return { kind: "present", settings };
+	isLost(topic: Topic): boolean {
+		return this.lostTopics.has(topic.name);
+	}
+
+	inspectPosition(subscription: Subscription): BrokerResource {
+		const position = this.positions.get(subscription.key());
+		if (position === undefined) return { kind: "absent" };
+
+		return { kind: "present", settings: position.settings };
 	}
 
 	createPosition(subscription: Subscription): void {
 		if (!this.positions.has(subscription.key()))
-			this.positions.set(subscription.key(), []);
+			this.seedPosition(subscription, []);
+	}
+
+	deletePosition(subscription: Subscription): void {
+		this.lose((sub) => sub.key() === subscription.key());
+	}
+
+	private lose(affected: (sub: Subscription) => boolean): void {
+		for (const [key, position] of this.positions)
+			if (affected(position.subscription)) this.positions.delete(key);
+		for (const [key, group] of this.groups)
+			if (affected(group.sub)) this.groups.delete(key);
+		for (const broker of this.brokers.values()) broker.lose(affected);
 	}
 
 	seedTopic(topic: Topic, settings: readonly BrokerSetting[]): void {
@@ -100,7 +129,7 @@ export class FakeServer {
 		subscription: Subscription,
 		settings: readonly BrokerSetting[],
 	): void {
-		this.positions.set(subscription.key(), settings);
+		this.positions.set(subscription.key(), { subscription, settings });
 	}
 
 	topicEntry(topic: string): unknown {
