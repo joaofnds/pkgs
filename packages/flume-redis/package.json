@@ -27,7 +27,8 @@
     "build": "bun --bun tsc --build",
     "typecheck": "bun check --no-script -p tsconfig.test.json",
     "pretest": "bun run typecheck",
-    "test": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000"
+    "test": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 --path-ignore-patterns='test/maxmemory/**'",
+    "test:maxmemory": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 test/maxmemory"
   },
   "peerDependencies": {
     "@joaofnds/flume": "workspace:*",
@@ -44,6 +45,15 @@
   "nx": {
     "targets": {
       "test": {
+        "inputs": [
+          "default",
+          "^default",
+          {
+            "env": "FLUME_REDIS_IMAGE"
+          }
+        ]
+      },
+      "test:maxmemory": {
         "inputs": [
           "default",
           "^default",

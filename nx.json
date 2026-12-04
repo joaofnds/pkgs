@@ -13,6 +13,10 @@
 			"dependsOn": ["^build"],
 			"cache": true
 		},
+		"test:maxmemory": {
+			"dependsOn": ["^build"],
+			"cache": true
+		},
 		"nx-release-publish": {
 			"dependsOn": ["^build"],
 			"options": {

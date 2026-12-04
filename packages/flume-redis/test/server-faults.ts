@@ -79,6 +79,30 @@ export class ServerFaults {
 		});
 	}
 
+	async overMaxmemory(): Promise<ServerFault> {
+		const previous = await this.inspector.configGet([
+			"maxmemory",
+			"maxmemory-policy",
+		]);
+		await this.inspector.configSet({
+			maxmemory: "1",
+			"maxmemory-policy": "noeviction",
+		});
+		await pollUntil(
+			"the server refuses a write with OOM",
+			() =>
+				this.inspector.set("flume:fault-probe", "x").then(
+					() => false,
+					(error) => isErrorCode(error, "OOM"),
+				),
+			5_000,
+		);
+
+		return fault(async () => {
+			await this.inspector.configSet(previous);
+		});
+	}
+
 	private async connectedDuplicate(): Promise<Client> {
 		const client = this.inspector.duplicate();
 		client.on("error", () => {});

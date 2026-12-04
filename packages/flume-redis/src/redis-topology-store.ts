@@ -52,15 +52,12 @@ export class RedisTopologyStore implements TopologyStore {
 		address: TopologyEntryAddress,
 		entry: Bytes,
 	): Promise<void> {
-		if (address.kind === "subscription")
-			await this.control.sAdd(
-				subscriptionIndexKey(address.subscription.topic),
-				groupName(address.subscription),
-			);
+		if (address.kind === "subscription") await this.index(address.subscription);
 
-		await this.transaction.set(entryKey(address), asBuffer(entry), {
-			condition: "NX",
-		});
+		const key = entryKey(address);
+		if ((await this.control.exists(key)) === 1) return;
+
+		await this.transaction.set(key, asBuffer(entry), { condition: "NX" });
 	}
 
 	async replaceEntry(
@@ -184,6 +181,14 @@ export class RedisTopologyStore implements TopologyStore {
 		} catch (cause) {
 			if (!onlyBusyGroup(cause)) throw cause;
 		}
+	}
+
+	private async index(subscription: SubscriptionAddress): Promise<void> {
+		const index = subscriptionIndexKey(subscription.topic);
+		const member = groupName(subscription);
+		if ((await this.control.sIsMember(index, member)) === 1) return;
+
+		await this.control.sAdd(index, member);
 	}
 
 	private async streamPresent(key: string): Promise<boolean> {
