@@ -2,6 +2,7 @@ import {
 	BrokerResource,
 	BrokerSetting,
 	Bytes,
+	RetentionStrategy,
 	StoredEntry,
 	Subscription,
 	TopicDeclaration,
@@ -35,15 +36,14 @@ import { ServerTimeMissingError } from "./server-time-missing-error";
 const ABSENT: BrokerResource = { kind: "absent" };
 const UNSET = "unset";
 
-const TOPIC_STREAM_SETTINGS: Pick<
+type TopicStreamSettings = Pick<
 	StreamConfig,
 	"retention" | "discard" | "max_msgs" | "max_bytes" | "max_age"
-> = {
-	retention: RetentionPolicy.Interest,
-	discard: DiscardPolicy.New,
-	max_msgs: -1,
-	max_bytes: -1,
-	max_age: 0,
+>;
+
+const RETENTION_POLICY: Readonly<Record<RetentionStrategy, RetentionPolicy>> = {
+	untilAcknowledged: RetentionPolicy.Interest,
+	window: RetentionPolicy.Limits,
 };
 
 export interface JetStreamSession {
@@ -101,7 +101,7 @@ export class NatsTopologyStore implements TopologyStore {
 			);
 			return {
 				kind: "present",
-				settings: topicStreamSettings(config),
+				settings: topicStreamSettings(declaration, config),
 			};
 		} catch (cause) {
 			if (isMissing(cause)) return ABSENT;
@@ -113,7 +113,7 @@ export class NatsTopologyStore implements TopologyStore {
 		await this.session().manager.streams.add({
 			name: topicStreamName(declaration.topic),
 			subjects: [topicSubject(declaration.topic)],
-			...TOPIC_STREAM_SETTINGS,
+			...topicStreamConfig(declaration),
 			allow_direct: true,
 		});
 	}
@@ -158,8 +158,21 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 }
 
-function topicStreamSettings(actual: StreamConfig): readonly BrokerSetting[] {
-	const declared = TOPIC_STREAM_SETTINGS;
+function topicStreamConfig(declaration: TopicDeclaration): TopicStreamSettings {
+	return {
+		retention: RETENTION_POLICY[declaration.retention.strategy],
+		discard: DiscardPolicy.New,
+		max_msgs: -1,
+		max_bytes: -1,
+		max_age: 0,
+	};
+}
+
+function topicStreamSettings(
+	declaration: TopicDeclaration,
+	actual: StreamConfig,
+): readonly BrokerSetting[] {
+	const declared = topicStreamConfig(declaration);
 
 	return [
 		{

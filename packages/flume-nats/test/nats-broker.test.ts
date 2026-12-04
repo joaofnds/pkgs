@@ -81,15 +81,13 @@ function asUser(user: string) {
 	return usernamePasswordAuthenticator(user, user);
 }
 
-function declaration(topic: Topic, namespace = "shipping") {
+function declaration(
+	topic: Topic,
+	namespace = "shipping",
+	retention = Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
+) {
 	return {
-		topics: [
-			new TopicDeclaration({
-				topic,
-				owner: "billing",
-				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
-			}),
-		],
+		topics: [new TopicDeclaration({ topic, owner: "billing", retention })],
 		subscriptions: [
 			new Subscription({
 				topic,
@@ -754,6 +752,22 @@ describe("NatsBroker", () => {
 				expect.objectContaining({
 					subjects: [`flume.t.${token}`],
 					retention: RetentionPolicy.Interest,
+				}),
+			);
+		});
+
+		it("creates a window topic's stream with limits retention and no age", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+
+			await new Declarer(broker.topology).declare(
+				declaration(topic, "shipping", Retention.window({ maxAgeMs: HOUR_MS })),
+			);
+
+			expect((await manager.streams.info(`flume__${token}`)).config).toEqual(
+				expect.objectContaining({
+					retention: RetentionPolicy.Limits,
+					max_age: 0,
 				}),
 			);
 		});

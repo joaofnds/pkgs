@@ -6,17 +6,17 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
 describe(Retention, () => {
-	describe("untilAcknowledged", () => {
+	describe.each([
+		["untilAcknowledged", Retention.untilAcknowledged],
+		["window", Retention.window],
+	] as const)("%s", (strategy, retention) => {
 		it.each([
 			["1 minute", MINUTE],
 			["365 days", 365 * DAY],
 		])(
 			"accepts an age of %s, at the edge of doc-79's bounds",
 			(_, maxAgeMs) => {
-				expect(Retention.untilAcknowledged({ maxAgeMs })).toEqual({
-					strategy: "untilAcknowledged",
-					maxAgeMs,
-				});
+				expect(retention({ maxAgeMs })).toEqual({ strategy, maxAgeMs });
 			},
 		);
 
@@ -30,7 +30,7 @@ describe(Retention, () => {
 		])(
 			"refuses an age of %s, outside doc-79's bounds of 1 minute to 365 days",
 			(_, maxAgeMs) => {
-				expect(() => Retention.untilAcknowledged({ maxAgeMs })).toThrow(
+				expect(() => retention({ maxAgeMs })).toThrow(
 					anError(InvalidDeclarationError, { field: "retention.maxAgeMs" }),
 				);
 			},

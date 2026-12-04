@@ -93,6 +93,18 @@ describe(TopologyEntry, () => {
 				),
 			],
 			[
+				"window topic",
+				"topic",
+				TopologyEntry.forTopic(
+					new TopicDeclaration({
+						topic: new Topic("orders.created"),
+						owner: "billing",
+						retention: Retention.window({ maxAgeMs: 3_600_000 }),
+					}),
+					DECLARED_AT,
+				),
+			],
+			[
 				"subscription",
 				"subscription",
 				TopologyEntry.forSubscription(

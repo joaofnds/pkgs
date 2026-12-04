@@ -114,7 +114,7 @@ function decodeSettings(
 	const { strategy, maxAgeMs, delivery, leaseMs, maxAttempts } = value;
 	if (
 		kind === "topic" &&
-		strategy === "untilAcknowledged" &&
+		(strategy === "untilAcknowledged" || strategy === "window") &&
 		typeof maxAgeMs === "number"
 	)
 		return { strategy, maxAgeMs };
