@@ -65,18 +65,20 @@ describe(Flume, () => {
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
+	let probe: FakeProbe;
 	let flume: Flume;
 
 	beforeEach(() => {
 		server = new FakeServer();
 		clock = new FakeClock(startedAt);
+		probe = new FakeProbe();
 		flume = new Flume({
 			namespace: "billing",
 			broker: server.connect,
 			codec: new JsonCodec(),
 			clock,
 			random: new FakeRandom(lowestJitter),
-			probe: new FakeProbe(),
+			probe,
 		});
 		broker = server.broker(flume.instanceId);
 	});
@@ -298,6 +300,68 @@ describe(Flume, () => {
 
 			expect(server.topicEntry("orders")).toMatchObject({
 				settings: { strategy: "untilAcknowledged", maxAgeMs: 604_800_000 },
+			});
+		});
+
+		describe("when the broker already holds the declared resources", () => {
+			const charge = billingSubscription(
+				"orders",
+				"charge",
+				new RecordingHandler(),
+			);
+
+			beforeEach(() => {
+				server.seedTopic(new Topic("orders"), [
+					{ field: "max_msgs", declared: -1, actual: 1_000 },
+					{ field: "replicas", declared: 1, actual: 1 },
+				]);
+				server.seedPosition(charge, [
+					{ field: "ack_wait", declared: 30_000, actual: 5_000 },
+				]);
+			});
+
+			it("writes each resource's record entry", async () => {
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect([
+					server.topicEntry("orders"),
+					server.subscriptionEntry("orders", "billing", "charge"),
+				]).toEqual([
+					expect.objectContaining({ owner: "billing", state: "active" }),
+					expect.objectContaining({ owner: "billing", state: "active" }),
+				]);
+			});
+
+			it("reports each broker setting that differs as topology drift", async () => {
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect(probe.topologyDrifts).toEqual([
+					{ topic: "orders", field: "max_msgs", declared: -1, actual: 1_000 },
+					{
+						topic: "orders",
+						namespace: "billing",
+						subscription: "charge",
+						field: "ack_wait",
+						declared: 30_000,
+						actual: 5_000,
+					},
+				]);
+			});
+
+			it("reports the drift in its status", async () => {
+				flume.topic("orders");
+
+				await flume.start();
+
+				expect(flume.status().drift).toEqual([
+					{ topic: "orders", field: "max_msgs", declared: -1, actual: 1_000 },
+				]);
 			});
 		});
 

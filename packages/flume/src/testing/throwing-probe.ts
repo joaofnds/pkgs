@@ -16,6 +16,9 @@ export class ThrowingProbe implements Required<Probe> {
 	policyFailed(): void {
 		throw new Error("probe boom");
 	}
+	topologyDrift(): void {
+		throw new Error("probe boom");
+	}
 	published(): void {
 		throw new Error("probe boom");
 	}

@@ -194,6 +194,28 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
+	it("logs a topology drift at error with the field and both values", () => {
+		probe.topologyDrift({
+			topic: "orders",
+			field: "max_msgs",
+			declared: -1,
+			actual: 1_000,
+		});
+
+		expect(logger.lines).toEqual([
+			{
+				level: "error",
+				event: "flume.topology_drift",
+				fields: {
+					topic: "orders",
+					field: "max_msgs",
+					declared: -1,
+					actual: 1_000,
+				},
+			},
+		]);
+	});
+
 	it("logs a dead-letter at error", () => {
 		probe.deadLettered(sub, message(4));
 

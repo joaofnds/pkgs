@@ -22,7 +22,7 @@ export class FakeServer {
 	private readonly brokers = new Map<string, FakeBroker>();
 	private readonly entries = new Map<string, Bytes>();
 	private readonly topics = new Map<string, readonly BrokerSetting[]>();
-	private readonly positions = new Set<string>();
+	private readonly positions = new Map<string, readonly BrokerSetting[]>();
 	private sequence = 0;
 
 	constructor(readonly leaseMs = DEFAULT_FAKE_LEASE_MS) {}
@@ -81,13 +81,26 @@ export class FakeServer {
 	}
 
 	inspectPosition(subscription: Subscription): BrokerResource {
-		if (!this.positions.has(subscription.key())) return { kind: "absent" };
+		const settings = this.positions.get(subscription.key());
+		if (settings === undefined) return { kind: "absent" };
 
-		return { kind: "present", settings: [] };
+		return { kind: "present", settings };
 	}
 
 	createPosition(subscription: Subscription): void {
-		this.positions.add(subscription.key());
+		if (!this.positions.has(subscription.key()))
+			this.positions.set(subscription.key(), []);
+	}
+
+	seedTopic(topic: Topic, settings: readonly BrokerSetting[]): void {
+		this.topics.set(topic.name, settings);
+	}
+
+	seedPosition(
+		subscription: Subscription,
+		settings: readonly BrokerSetting[],
+	): void {
+		this.positions.set(subscription.key(), settings);
 	}
 
 	topicEntry(topic: string): unknown {

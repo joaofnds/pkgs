@@ -9,6 +9,7 @@ import {
 	DeliveryStage,
 	Probe,
 	SubscriptionObservation,
+	TopologyDriftObservation,
 } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { PublishRefusedError } from "../ports/publish-refused-error";
@@ -58,6 +59,12 @@ export class GuardedProbe {
 
 	policyFailed(cause: unknown): void {
 		observeSafely(() => this.delegate.policyFailed?.(observeFailure(cause)));
+	}
+
+	topologyDrift(drift: TopologyDriftObservation): void {
+		observeSafely(() =>
+			this.delegate.topologyDrift?.(Object.freeze({ ...drift })),
+		);
 	}
 
 	handlerInvoked(sub: Subscription, msg: DeliveredMessage): void {

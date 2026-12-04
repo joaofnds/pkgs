@@ -193,7 +193,7 @@ A worker starts at most once, and never after its first `stop()`. Any other `sta
 
 `stop()` closes admission and releases the worker's broker resources. A handler already executing can outlive it. If a handler uses an application-owned database or client, let those invocations finish before disposing of that dependency. Create a new worker for a new run.
 
-`flume.on()` and `worker.register()` return a subscription observation. Read `state.status` for its current condition or await `terminal` for its final outcome. A subscription can be registered, starting, running, stalled, draining, stopped, or terminal. Call `flume.status()` or `worker.status()` for a snapshot of the broker and every registered subscription. A stall can recover on the existing connection. An isolated terminal subscription leaves healthy siblings running.
+`flume.on()` and `worker.register()` return a subscription observation. Read `state.status` for its current condition or await `terminal` for its final outcome. A subscription can be registered, starting, running, stalled, draining, stopped, or terminal. Call `flume.status()` or `worker.status()` for a snapshot of the broker and every registered subscription. `flume.status().drift` also lists each broker setting the last start found differing from the declaration, naming the field and both values, and the probe's `topologyDrift` reports each one as the start finds it. Drift never stops a start. A stall can recover on the existing connection. An isolated terminal subscription leaves healthy siblings running.
 
 <!-- snippet
 import { EventHandler, Flume } from "@joaofnds/flume";

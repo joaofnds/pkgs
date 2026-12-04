@@ -62,6 +62,16 @@ describe(GuardedProbe, () => {
 			call: (target) => target.policyFailed(new Error("boom")),
 			recorded: (delegate) => delegate.policyFailures,
 		},
+		topologyDrift: {
+			call: (target) =>
+				target.topologyDrift({
+					topic: topic.name,
+					field: "max_msgs",
+					declared: -1,
+					actual: 1_000,
+				}),
+			recorded: (delegate) => delegate.topologyDrifts,
+		},
 		published: {
 			call: (target) => target.published(topic),
 			recorded: (delegate) => delegate.publishedTopics,

@@ -52,6 +52,16 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 		probe.policyFailed(error);
 		return { recorded: probe.policyFailures, expected: [error] };
 	},
+	topologyDrift(probe) {
+		const drift = {
+			topic: "orders",
+			field: "max_msgs",
+			declared: -1,
+			actual: 1_000,
+		};
+		probe.topologyDrift(drift);
+		return { recorded: probe.topologyDrifts, expected: [drift] };
+	},
 	published(probe) {
 		probe.published({ name: "orders" });
 		return { recorded: probe.publishedTopics, expected: [{ name: "orders" }] };

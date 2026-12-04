@@ -6,6 +6,7 @@ import {
 	PublishFailureObservation,
 	SubscriptionObservation,
 	TopicObservation,
+	TopologyDriftObservation,
 } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { ConsoleProbeLogger } from "./console-probe-logger";
@@ -49,6 +50,10 @@ export class LoggingProbe implements Probe {
 		return this.logger.error("flume.consumer_policy_failed", {
 			error: cause.message,
 		});
+	}
+
+	topologyDrift(drift: TopologyDriftObservation): void | PromiseLike<void> {
+		return this.logger.error("flume.topology_drift", { ...drift });
 	}
 
 	published(topic: TopicObservation): void | PromiseLike<void> {

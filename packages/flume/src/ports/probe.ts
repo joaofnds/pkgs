@@ -5,6 +5,7 @@ import { PublishRefusedCause } from "./publish-refused-error";
 import { PublishRejectedCause } from "./publish-rejected-error";
 import { PublishUnknownCause } from "./publish-unknown-error";
 import { BackoffFallback } from "./recovery/backoff-fallback";
+import { SettingValue } from "./topology-store";
 
 export interface TopicObservation {
 	readonly name: string;
@@ -58,6 +59,15 @@ export interface ConsumerEndObservation {
 	readonly cause: FailureObservation;
 }
 
+export interface TopologyDriftObservation {
+	readonly topic: string;
+	readonly namespace?: string;
+	readonly subscription?: string;
+	readonly field: string;
+	readonly declared: SettingValue;
+	readonly actual: SettingValue;
+}
+
 export interface Probe {
 	handlerInvoked?(sub: SubscriptionObservation, msg: DeliveryObservation): void;
 	retryFallback?(sub: SubscriptionObservation, reason: BackoffFallback): void;
@@ -68,6 +78,7 @@ export interface Probe {
 	): void;
 	consumerEnded?(event: ConsumerEndObservation): void;
 	policyFailed?(cause: FailureObservation): void;
+	topologyDrift?(drift: TopologyDriftObservation): void;
 	published(topic: TopicObservation): void;
 	publishFailed(
 		topic: TopicObservation,

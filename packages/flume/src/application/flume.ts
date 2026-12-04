@@ -20,6 +20,7 @@ import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { createFlumeInstance } from "../ports/flume-instance";
+import { TopologyDriftObservation } from "../ports/probe";
 import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
 import {
@@ -31,6 +32,7 @@ import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
 import { FlumeOptions, validateFlumeOptions } from "./flume-options";
 import { FlumeStoppedError } from "./flume-stopped-error";
+import { GuardedProbe } from "./guarded-probe";
 import { StartRollbackFailedError } from "./start-rollback-failed-error";
 import { StopFailedError } from "./stop-failed-error";
 import { Worker } from "./worker";
@@ -60,12 +62,14 @@ export class Flume {
 	readonly namespace: string;
 	readonly instanceId: string;
 	private readonly broker: Broker;
+	private readonly probe: GuardedProbe;
 	private readonly clock: Clock;
 	private readonly stopDeadlineMs: number;
 	private readonly dispatcher: Dispatcher;
 	private readonly worker: Worker;
 	private readonly topics = new Map<string, TopicDeclaration>();
 	private readonly subscriptions: Subscription[] = [];
+	private drift: readonly TopologyDriftObservation[] = [];
 	private starting?: Promise<void>;
 	private readonly stopping = new AbortController();
 
@@ -88,6 +92,7 @@ export class Flume {
 		this.namespace = props.namespace;
 		this.instanceId = instance.id;
 		this.broker = broker;
+		this.probe = new GuardedProbe(probe);
 		this.clock = clock;
 		this.stopDeadlineMs = stopDeadlineMs;
 		this.dispatcher = new Dispatcher(broker, codec, clock, random, probe, {
@@ -174,7 +179,11 @@ export class Flume {
 	}
 
 	status() {
-		return { connected: this.broker.connected, ...this.worker.status() };
+		return {
+			connected: this.broker.connected,
+			drift: this.drift,
+			...this.worker.status(),
+		};
 	}
 
 	get ended() {
@@ -249,10 +258,11 @@ export class Flume {
 	private async run(signal: AbortSignal): Promise<void> {
 		try {
 			await this.broker.connect(signal);
-			await new Declarer(this.broker.topology).declare({
+			this.drift = await new Declarer(this.broker.topology).declare({
 				topics: [...this.topics.values()],
 				subscriptions: [...this.subscriptions],
 			});
+			for (const drift of this.drift) this.probe.topologyDrift(drift);
 			await this.worker.start();
 		} catch (failure) {
 			await this.broker.close(signal).catch((rollback: unknown) => {

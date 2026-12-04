@@ -29,6 +29,10 @@ export class SlowProbe implements Required<Probe> {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.policyFailed(...args);
 	}
+	topologyDrift(...args: Parameters<FakeProbe["topologyDrift"]>): void {
+		this.clock.advance(SLOW_PROBE_CALL_MS);
+		this.recorded.topologyDrift(...args);
+	}
 	published(...args: Parameters<FakeProbe["published"]>): void {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.published(...args);

@@ -6,6 +6,7 @@ import {
 	PublishFailureObservation,
 	SubscriptionObservation,
 	TopicObservation,
+	TopologyDriftObservation,
 } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 
@@ -49,6 +50,7 @@ export class FakeProbe implements Required<Probe> {
 	readonly deadLetteredCalls: DeadLetteredCall[] = [];
 	readonly consumerEndings: ConsumerEndObservation[] = [];
 	readonly policyFailures: FailureObservation[] = [];
+	readonly topologyDrifts: TopologyDriftObservation[] = [];
 
 	handlerInvoked(
 		_sub: SubscriptionObservation,
@@ -71,6 +73,9 @@ export class FakeProbe implements Required<Probe> {
 	}
 	policyFailed(cause: FailureObservation): void {
 		this.policyFailures.push(cause);
+	}
+	topologyDrift(drift: TopologyDriftObservation): void {
+		this.topologyDrifts.push(drift);
 	}
 	published(topic: TopicObservation): void {
 		this.publishedTopics.push(topic);

@@ -49,6 +49,7 @@ const PROBE_MEMBERS: PortMembers<Probe> = {
 	settlementFailed: "optional",
 	consumerEnded: "optional",
 	policyFailed: "optional",
+	topologyDrift: "optional",
 };
 
 export function validateFlumeOptions(options: FlumeOptions): void {
