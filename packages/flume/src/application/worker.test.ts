@@ -19,6 +19,7 @@ import {
 	InvalidFlumeConfigurationError,
 	JsonCodec,
 	MAX_EVENT_ID_LENGTH,
+	MAX_LIVE_FRAME_BYTES,
 	MAX_PARKING_FRAME_BYTES,
 	MAX_PAYLOAD_BYTES,
 	type PreparedConsumer,
@@ -121,6 +122,20 @@ class StopOverridingConsumer implements Consumer {
 			stop,
 		};
 	}
+}
+
+function oversizedFrame(): Uint8Array {
+	const headerLength = 19;
+	const payloadLength = MAX_LIVE_FRAME_BYTES - headerLength + 1;
+	const frame = new Uint8Array(headerLength + payloadLength);
+	const view = new DataView(frame.buffer);
+	view.setUint8(0, 3);
+	view.setUint16(1, headerLength);
+	view.setUint16(11, 1);
+	view.setUint16(13, 1);
+	view.setUint16(15, payloadLength);
+	frame.set([0x70, 0x65], 17);
+	return frame;
 }
 
 describe(Worker, () => {
@@ -777,33 +792,74 @@ describe(Worker, () => {
 		});
 	});
 
-	it("attributes a decoder throwing PermanentFailure to decoding and retries it", async () => {
-		const sub = subscription();
-		await running(sub, {
-			codec: {
-				decode() {
+	describe.each([
+		["a payload that is not UTF-8", undefined, Uint8Array.of(0x22, 0xff, 0x22)],
+		[
+			"a decoder throwing PermanentFailure",
+			{
+				decode(): never {
 					throw new PermanentFailure("codec failed");
 				},
 			},
+			Uint8Array.of(0x7b, 0x7d),
+		],
+	])("with %s", (_, decoder, payload) => {
+		let sub: Subscription;
+		let body: Bytes;
+
+		beforeEach(async () => {
+			sub = subscription();
+			body = new Envelope({
+				id: eventId,
+				dispatchedAt: new Date(0),
+				payload,
+			}).toBytes();
+			await running(sub, decoder && { codec: decoder });
 		});
 
-		const delivery = await broker.deliverFresh(sub, {
+		it("attributes the failure to decoding before the handler", async () => {
+			await broker.deliverFresh(sub, { id: "1", body });
+
+			expect(probe.failedCalls).toMatchObject([
+				{ msg: { stage: "decode", handlerInvoked: false } },
+			]);
+			expect(probe.handlerInvocations).toHaveLength(0);
+			expect(handler.events).toHaveLength(0);
+		});
+
+		it("parks a fresh delivery at once as an invalid envelope", async () => {
+			const delivery = await broker.deliverFresh(sub, { id: "1", body });
+
+			expect(delivery.acked).toBe(true);
+			expect(delivery.nacked).toBe(false);
+			expect(parkedRecord(sub).details).toEqual({
+				source: { cause: "invalid-envelope", brokerId: "1" },
+				destination: sub.parkingTopic().key(),
+				deliveryCount: 1,
+				parkedAt: clock.now(),
+				handlerInvoked: false,
+			});
+			expect(parkedRecord(sub).body).toEqual(body);
+		});
+	});
+
+	it("hands the handler a payload nested to the full payload bound", async () => {
+		const half = MAX_PAYLOAD_BYTES / 2;
+		const nested = `${"[".repeat(half)}${"]".repeat(half)}`;
+		const sub = subscription();
+		await running(sub);
+
+		await broker.deliverFresh(sub, {
 			id: "1",
-			body: envelopeBytes({}),
+			body: envelopeBytes(JSON.parse(nested)),
 		});
 
-		expect(delivery.nacked).toBe(true);
-		expect(delivery.parked).toBeUndefined();
-		expect(probe.failedCalls[0].msg).toMatchObject({
-			stage: "decode",
-			handlerInvoked: false,
-		});
-		expect(probe.handlerInvocations).toHaveLength(0);
-		expect(handler.events).toHaveLength(0);
+		expect(JSON.stringify(handler.events[0].payload)).toBe(nested);
 	});
 
 	describe.each([
 		["a malformed frame", Uint8Array.of(3), "invalid-envelope"],
+		["a frame past the live frame bound", oversizedFrame(), "invalid-envelope"],
 		[
 			"a frame of an unsupported version",
 			Uint8Array.of(2),

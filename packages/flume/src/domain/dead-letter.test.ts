@@ -138,6 +138,23 @@ describe(DeadLetter, () => {
 		expect(construct).toThrow(FrameTooLargeError);
 	});
 
+	it("parks an unreadable frame past the live frame bound", () => {
+		const body = new Uint8Array(MAX_LIVE_FRAME_BYTES + 1);
+
+		const parked = new DeadLetter({
+			body,
+			details: {
+				source: { cause: "invalid-envelope", brokerId: "7" },
+				destination: "orders parking",
+				deliveryCount: 1,
+				parkedAt: new Date(42),
+				handlerInvoked: false,
+			},
+		});
+
+		expect(DeadLetter.parse(parked.toBytes()).body).toEqual(body);
+	});
+
 	describe("with quarantine provenance", () => {
 		function quarantined(body: Uint8Array): DeadLetter {
 			return new DeadLetter({

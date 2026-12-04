@@ -55,19 +55,7 @@ export class WorkerAttempt {
 			if (msg.invalidFrame) throw msg.invalidFrame.cause;
 			envelope = Envelope.parse(msg.body);
 		} catch (error) {
-			this.probe.failed(sub, msg, error, this.stage, this.invoked);
-			const provenance = msg.provenance && {
-				...msg.provenance,
-				format: msg.invalidFrame?.format ?? ("native-body" as const),
-			};
-			return this.park({
-				cause:
-					error instanceof UnsupportedEnvelopeVersionError
-						? "unsupported-envelope-version"
-						: "invalid-envelope",
-				brokerId: msg.id,
-				...(provenance && { provenance }),
-			});
+			return this.parkUnreadable(error);
 		}
 
 		const eventId = envelope.id.key();
@@ -131,6 +119,7 @@ export class WorkerAttempt {
 	}
 
 	private async attemptFailed(error: unknown, eventId: string): Promise<void> {
+		if (this.stage === "decode") return this.parkUnreadable(error);
 		if (this.stage === "admission") {
 			this.probe.failed(this.sub, this.msg, error, this.stage, this.invoked);
 			throw error;
@@ -140,6 +129,24 @@ export class WorkerAttempt {
 			return this.park({ cause: "permanent-failure", eventId });
 		}
 		return this.fail(error);
+	}
+
+	private async parkUnreadable(error: unknown): Promise<void> {
+		const { msg, sub } = this;
+		this.probe.failed(sub, msg, error, this.stage, this.invoked);
+		const provenance = msg.provenance && {
+			...msg.provenance,
+			format: msg.invalidFrame?.format ?? ("native-body" as const),
+		};
+
+		return this.park({
+			cause:
+				error instanceof UnsupportedEnvelopeVersionError
+					? "unsupported-envelope-version"
+					: "invalid-envelope",
+			brokerId: msg.id,
+			...(provenance && { provenance }),
+		});
 	}
 
 	private async fail(error: unknown): Promise<void> {

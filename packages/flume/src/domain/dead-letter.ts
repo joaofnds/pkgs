@@ -132,7 +132,7 @@ function encode(body: Uint8Array, details: ParkingDetails): Uint8Array {
 	const { source, destination, deliveryCount, parkedAt, handlerInvoked } =
 		details;
 	const provenance = readable(source) ? undefined : source.provenance;
-	if (!provenance) validateFrameSize(body, MAX_LIVE_FRAME_BYTES);
+	if (readable(source)) validateFrameSize(body, MAX_LIVE_FRAME_BYTES);
 	const metadata: unknown[] = [
 		source.cause,
 		readable(source) ? source.eventId : source.brokerId,
