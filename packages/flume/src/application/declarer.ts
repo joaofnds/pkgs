@@ -373,11 +373,13 @@ export class Declarer {
 		const entry = await this.store.readEntry(address);
 		if (isRetired(entry, address.kind)) return RETIRED;
 
-		const resource = await this.store.inspectTopic(declaration);
-		if (wasDeleted(entry, resource)) return LOST;
+		const inspected = await this.store.inspectTopic(declaration);
+		if (wasDeleted(entry, inspected)) return LOST;
 
-		if (resource.kind === "absent") await this.store.createTopic(declaration);
-
+		const resource =
+			inspected.kind === "absent"
+				? await this.createdTopic(declaration)
+				: inspected;
 		const recordDrift = await this.writeEntry(
 			address,
 			TopologyEntry.forTopic(declaration, declaredAt),
@@ -413,17 +415,17 @@ export class Declarer {
 		const recorded = TopologyEntry.decode(entry.bytes, address.kind);
 		if (recorded.state === "retired") return RETIRED;
 
-		const resource = await this.store.inspectPosition(subscription);
+		const inspected = await this.store.inspectPosition(subscription);
 		if (
-			resource.kind === "absent" &&
+			inspected.kind === "absent" &&
 			subscription.delivery === DeliveryMode.Competing
 		)
 			return LOST;
-		if (
-			resource.kind === "absent" &&
-			!(await this.positionCreated(subscription, "new"))
-		)
-			return LOST;
+		const resource =
+			inspected.kind === "absent"
+				? await this.createdPosition(subscription, "new")
+				: inspected;
+		if (resource === undefined) return LOST;
 
 		const own = TopologyEntry.forSubscription(subscription, declaredAt);
 		return declared(resource, recorded.differencesFrom(own), sourceOf(address));
@@ -446,19 +448,19 @@ export class Declarer {
 		const start = entry.kind === "absent" ? subscription.from : "new";
 		if (start === "retained") await this.requireRetainingTopic(subscription);
 
-		const resource = await this.store.inspectPosition(subscription);
+		const inspected = await this.store.inspectPosition(subscription);
 		if (
 			subscription.delivery === DeliveryMode.Competing &&
 			!recreating &&
-			wasDeleted(entry, resource)
+			wasDeleted(entry, inspected)
 		)
 			return LOST;
 
-		if (
-			resource.kind === "absent" &&
-			!(await this.positionCreated(subscription, start))
-		)
-			return LOST;
+		const resource =
+			inspected.kind === "absent"
+				? await this.createdPosition(subscription, start)
+				: inspected;
+		if (resource === undefined) return LOST;
 
 		const recordDrift = await this.writeEntry(address, own);
 		return declared(resource, recordDrift, source);
@@ -492,18 +494,25 @@ export class Declarer {
 			});
 	}
 
-	private async positionCreated(
+	private async createdTopic(
+		declaration: TopicDeclaration,
+	): Promise<BrokerResource> {
+		await this.store.createTopic(declaration);
+		return this.store.inspectTopic(declaration);
+	}
+
+	private async createdPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<boolean> {
+	): Promise<BrokerResource | undefined> {
 		try {
 			await this.store.createPosition(subscription, start);
-			return true;
 		} catch (cause) {
-			if (cause instanceof TopologyLostError) return false;
+			if (cause instanceof TopologyLostError) return undefined;
 
 			throw cause;
 		}
+		return this.store.inspectPosition(subscription);
 	}
 
 	private async writeEntry(
