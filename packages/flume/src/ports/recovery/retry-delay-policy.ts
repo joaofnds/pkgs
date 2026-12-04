@@ -35,14 +35,10 @@ export class RetryDelayPolicy {
 				field: "retry.attempt",
 				requirement: "a positive safe integer",
 			});
-		const builtIn = Math.floor(
-			Math.min(
-				this.settings.maximumMs,
-				this.settings.initialMs * this.settings.multiplier ** (attempt - 1),
-			),
-		);
-		const nominal = this.override(owner, attempt, cause, onFallback) ?? builtIn;
-		const lower = Math.ceil(nominal * this.settings.jitterLowerFraction);
+		const nominal =
+			this.override(owner, attempt, cause, onFallback) ??
+			this.settings.nominalDelay(attempt);
+		const lower = this.settings.jitterFloor(nominal);
 		return lower + Math.floor(this.random.fraction() * (nominal - lower + 1));
 	}
 
@@ -66,7 +62,7 @@ export class RetryDelayPolicy {
 				typeof result === "number" &&
 				Number.isSafeInteger(result) &&
 				result <= this.settings.maximumMs &&
-				Math.ceil(result * this.settings.jitterLowerFraction) < result
+				this.settings.canJitter(result)
 			)
 				return result;
 			if (

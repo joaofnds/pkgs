@@ -67,12 +67,29 @@ export class RetryDelaySettings {
 			MAX_JITTER_LOWER_FRACTION,
 		);
 
-		if (Math.ceil(initialMs * jitterLowerFraction) >= initialMs)
+		if (!this.canJitter(initialMs))
 			throw new InvalidFlumeConfigurationError({
 				field: "subscription.retryDelay.initialMs",
 				requirement:
 					"large enough for at least two distinct jitter samples in milliseconds",
 			});
+	}
+
+	nominalDelay(attempt: number): number {
+		return Math.floor(
+			Math.min(
+				this.maximumMs,
+				this.initialMs * this.multiplier ** (attempt - 1),
+			),
+		);
+	}
+
+	jitterFloor(nominalMs: number): number {
+		return Math.ceil(nominalMs * this.jitterLowerFraction);
+	}
+
+	canJitter(nominalMs: number): boolean {
+		return this.jitterFloor(nominalMs) < nominalMs;
 	}
 }
 
