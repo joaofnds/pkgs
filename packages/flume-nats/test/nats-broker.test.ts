@@ -42,6 +42,7 @@ import {
 import {
 	AckPolicy,
 	DeliverPolicy,
+	DiscardPolicy,
 	JetStreamApiCodes,
 	JetStreamApiError,
 	JetStreamManager,
@@ -799,6 +800,81 @@ describe("NatsBroker", () => {
 			await new Declarer(second.topology).declare(declaration(topic));
 
 			expect(await entry(`flume_topology.topic.${token}`)).toEqual(firstEntry);
+		});
+	});
+
+	describe("topology", () => {
+		it("reports the settings of a topic stream it created as declared", async () => {
+			const { topic } = uniqueTopic();
+			const { topics } = declaration(topic);
+			const broker = await connectedBroker();
+			await new Declarer(broker.topology).declare(declaration(topic));
+
+			const resource = await broker.topology.inspectTopic(topics[0]);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: [
+					{ field: "retention", declared: "interest", actual: "interest" },
+					{ field: "discard", declared: "new", actual: "new" },
+					{ field: "max_msgs", declared: -1, actual: -1 },
+					{ field: "max_bytes", declared: -1, actual: -1 },
+					{ field: "max_age", declared: 0, actual: 0 },
+				],
+			});
+		});
+
+		it("reports the settings a topic stream created elsewhere holds", async () => {
+			const { topic, token } = uniqueTopic();
+			const { topics } = declaration(topic);
+			const broker = await connectedBroker();
+			await manager.streams.add({
+				name: `flume__${token}`,
+				subjects: [`flume.t.${token}`],
+				retention: RetentionPolicy.Limits,
+				discard: DiscardPolicy.Old,
+				max_msgs: 10,
+				max_bytes: 1_000_000,
+				max_age: nanos(HOUR_MS),
+			});
+
+			const resource = await broker.topology.inspectTopic(topics[0]);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: [
+					{ field: "retention", declared: "interest", actual: "limits" },
+					{ field: "discard", declared: "new", actual: "old" },
+					{ field: "max_msgs", declared: -1, actual: 10 },
+					{ field: "max_bytes", declared: -1, actual: 1_000_000 },
+					{ field: "max_age", declared: 0, actual: nanos(HOUR_MS) },
+				],
+			});
+		});
+
+		it("reports the ack wait a consumer created elsewhere holds", async () => {
+			const { topic, token } = uniqueTopic();
+			const { subscriptions } = declaration(topic);
+			const broker = await connectedBroker();
+			await manager.streams.add({
+				name: `flume__${token}`,
+				subjects: [`flume.t.${token}`],
+				retention: RetentionPolicy.Interest,
+			});
+			await manager.consumers.add(`flume__${token}`, {
+				durable_name: "shipping__label_print",
+				ack_policy: AckPolicy.Explicit,
+				ack_wait: nanos(5_000),
+			});
+
+			const resource = await broker.topology.inspectPosition(subscriptions[0]);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: [
+					{ field: "ack_wait", declared: nanos(30_000), actual: nanos(5_000) },
+				],
+			});
 		});
 	});
 

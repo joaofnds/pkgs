@@ -1,5 +1,6 @@
 import {
 	BrokerResource,
+	BrokerSetting,
 	Bytes,
 	StoredEntry,
 	Subscription,
@@ -9,6 +10,7 @@ import {
 } from "@joaofnds/flume";
 import {
 	AckPolicy,
+	ConsumerConfig,
 	DeliverPolicy,
 	DiscardPolicy,
 	JetStreamApiCodes,
@@ -16,6 +18,7 @@ import {
 	JetStreamClient,
 	JetStreamManager,
 	RetentionPolicy,
+	StreamConfig,
 } from "@nats-io/jetstream";
 import { nanos } from "@nats-io/transport-node";
 import {
@@ -29,7 +32,18 @@ import {
 import { ServerTimeMissingError } from "./server-time-missing-error";
 
 const ABSENT: BrokerResource = { kind: "absent" };
-const PRESENT: BrokerResource = { kind: "present", settings: [] };
+const UNSET = "unset";
+
+const TOPIC_STREAM_SETTINGS: Pick<
+	StreamConfig,
+	"retention" | "discard" | "max_msgs" | "max_bytes" | "max_age"
+> = {
+	retention: RetentionPolicy.Interest,
+	discard: DiscardPolicy.New,
+	max_msgs: -1,
+	max_bytes: -1,
+	max_age: 0,
+};
 
 export interface JetStreamSession {
 	readonly manager: JetStreamManager;
@@ -81,10 +95,13 @@ export class NatsTopologyStore implements TopologyStore {
 
 	async inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
 		try {
-			await this.session().manager.streams.info(
+			const { config } = await this.session().manager.streams.info(
 				topicStreamName(declaration.topic),
 			);
-			return PRESENT;
+			return {
+				kind: "present",
+				settings: topicStreamSettings(config),
+			};
 		} catch (cause) {
 			if (isMissing(cause)) return ABSENT;
 			throw cause;
@@ -95,19 +112,21 @@ export class NatsTopologyStore implements TopologyStore {
 		await this.session().manager.streams.add({
 			name: topicStreamName(declaration.topic),
 			subjects: [topicSubject(declaration.topic)],
-			retention: RetentionPolicy.Interest,
-			discard: DiscardPolicy.New,
+			...TOPIC_STREAM_SETTINGS,
 			allow_direct: true,
 		});
 	}
 
 	async inspectPosition(subscription: Subscription): Promise<BrokerResource> {
 		try {
-			await this.session().manager.consumers.info(
+			const { config } = await this.session().manager.consumers.info(
 				topicStreamName(subscription.topic),
 				consumerName(subscription),
 			);
-			return PRESENT;
+			return {
+				kind: "present",
+				settings: positionSettings(subscription, config),
+			};
 		} catch (cause) {
 			if (isMissing(cause)) return ABSENT;
 			throw cause;
@@ -120,12 +139,49 @@ export class NatsTopologyStore implements TopologyStore {
 			{
 				durable_name: consumerName(subscription),
 				ack_policy: AckPolicy.Explicit,
-				ack_wait: nanos(subscription.leaseMs),
+				ack_wait: ackWait(subscription),
 				deliver_policy: DeliverPolicy.New,
 				max_deliver: -1,
 			},
 		);
 	}
+}
+
+function topicStreamSettings(actual: StreamConfig): readonly BrokerSetting[] {
+	const declared = TOPIC_STREAM_SETTINGS;
+
+	return [
+		{
+			field: "retention",
+			declared: declared.retention,
+			actual: actual.retention,
+		},
+		{ field: "discard", declared: declared.discard, actual: actual.discard },
+		{ field: "max_msgs", declared: declared.max_msgs, actual: actual.max_msgs },
+		{
+			field: "max_bytes",
+			declared: declared.max_bytes,
+			actual: actual.max_bytes,
+		},
+		{ field: "max_age", declared: declared.max_age, actual: actual.max_age },
+	];
+}
+
+function positionSettings(
+	subscription: Subscription,
+	actual: ConsumerConfig,
+): readonly BrokerSetting[] {
+	return [
+		{
+			field: "ack_wait",
+			declared: ackWait(subscription),
+			actual: actual.ack_wait ?? UNSET,
+		},
+	];
+}
+
+function ackWait(subscription: Subscription): number {
+	return nanos(subscription.leaseMs);
 }
 
 function entrySubject(address: TopologyEntryAddress): string {
