@@ -1255,5 +1255,25 @@ describe("RedisBroker", () => {
 				recordWrites: [`flume:${instance.id}:transaction`],
 			});
 		});
+
+		it("reads each record entry on the control connection", async () => {
+			const topic = uniqueTopic();
+			const instance = flumeInstance();
+			const broker = await connectedBroker(instance);
+			const declared = declaration(topic);
+			await new Declarer(broker.topology).declare(declared);
+
+			const commands = await monitored(async () => {
+				await broker.topology.readEntry({ kind: "topic", topic });
+				await broker.topology.readEntry({
+					kind: "subscription",
+					subscription: declared.subscriptions[0],
+				});
+			});
+
+			expect(connectionsRunning(commands, "GET")).toEqual([
+				`flume:${instance.id}:control`,
+			]);
+		});
 	});
 });
