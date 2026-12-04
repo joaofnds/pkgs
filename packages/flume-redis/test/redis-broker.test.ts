@@ -463,6 +463,18 @@ describe("RedisBroker", () => {
 			).toBe(0);
 		});
 
+		describe("when the index holds a member no subscription's group name has", () => {
+			it("retires the topic", async () => {
+				const topic = uniqueTopic();
+				const declarer = await declaredThenRetired(topic);
+				await inspector.sAdd(`flume:{${topic.name}}:subs`, "x");
+
+				await declarer.retireTopic(topic, "billing");
+
+				expect(await inspector.exists(`flume:{${topic.name}}:stream`)).toBe(0);
+			});
+		});
+
 		describe("when the index holds a subscription with no entry", () => {
 			it("retires the topic", async () => {
 				const topic = uniqueTopic();
@@ -472,6 +484,37 @@ describe("RedisBroker", () => {
 				await declarer.retireTopic(topic, "billing");
 
 				expect(await inspector.exists(`flume:{${topic.name}}:stream`)).toBe(0);
+			});
+		});
+	});
+
+	describe("when a compare-and-set cannot read the entry it replaces", () => {
+		it("leaves no watch behind to abort the next compare-and-set", async () => {
+			const broker = await connectedBroker();
+			const unreadable = uniqueTopic();
+			const other = uniqueTopic();
+			const [one, two] = ["one", "two"].map((text) =>
+				new TextEncoder().encode(text),
+			);
+			await inspector.hSet(`flume:{${unreadable.name}}:topic`, "f", "v");
+			const failed = await broker.topology
+				.replaceEntry({ kind: "topic", topic: unreadable }, one, two)
+				.then(
+					() => "resolved",
+					() => "rejected",
+				);
+			await broker.topology.createEntry({ kind: "topic", topic: other }, one);
+			await inspector.del(`flume:{${unreadable.name}}:topic`);
+
+			const replaced = await broker.topology.replaceEntry(
+				{ kind: "topic", topic: other },
+				one,
+				two,
+			);
+
+			expect({ failed, replaced }).toEqual({
+				failed: "rejected",
+				replaced: true,
 			});
 		});
 	});

@@ -86,7 +86,11 @@ export class RedisTopologyStore implements TopologyStore {
 
 		const stored = await this.transaction
 			.withTypeMapping(BINARY_REPLIES)
-			.get(key);
+			.get(key)
+			.catch(async (cause: unknown) => {
+				await this.transaction.unwatch().catch(() => {});
+				throw cause;
+			});
 		if (stored === null || !stored.equals(current)) {
 			await this.transaction.unwatch();
 			return false;
