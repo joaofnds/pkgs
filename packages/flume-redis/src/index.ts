@@ -6,5 +6,4 @@ export * from "./invalid-redis-entry-error";
 export * from "./logging-broker-probe";
 export * from "./noop-broker-probe";
 export * from "./redis-broker";
-export * from "./settlement-not-built-error";
 export * from "./unexpected-redis-type-error";

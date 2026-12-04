@@ -6,4 +6,3 @@ export * from "./nats-broker-already-connected-error";
 export * from "./nats-broker-not-connected-error";
 export * from "./noop-broker-probe";
 export * from "./server-time-missing-error";
-export * from "./settlement-not-built-error";
