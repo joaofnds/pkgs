@@ -29,6 +29,8 @@ import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
 import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
+import { isErrorCode } from "../src/redis-connection";
+import { groupName, topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
 import { ServerFaults } from "./server-faults";
 
@@ -521,6 +523,97 @@ describe("RedisBroker", () => {
 				]);
 			},
 		);
+	});
+
+	describe("when the server refuses one subscription for good", () => {
+		async function twoSubscriptions(url = brokerUrl()) {
+			const broker = await connectedBroker(flumeInstance(), url);
+			const refused = declaration(uniqueTopic());
+			const healthy = declaration(uniqueTopic());
+			await broker.declare(refused);
+			await broker.declare(healthy);
+			const refusedConsumer = await broker.consume(
+				refused.subscriptions[0],
+				async () => {},
+			);
+			const delivered = Promise.withResolvers<DeliveredMessage>();
+			const healthyConsumer = await broker.consume(
+				healthy.subscriptions[0],
+				async (msg) => delivered.resolve(msg),
+			);
+			consumers.push(refusedConsumer, healthyConsumer);
+
+			return {
+				broker,
+				refused: {
+					sub: refused.subscriptions[0],
+					key: topicStreamKey(refused.subscriptions[0].topic),
+					consumer: refusedConsumer,
+				},
+				healthyKey: topicStreamKey(healthy.subscriptions[0].topic),
+				async healthyReceives() {
+					await broker.publish(
+						healthy.subscriptions[0].topic,
+						new Uint8Array([2]),
+						new EventId({ producer: "billing", value: "e-2" }),
+					);
+					return [
+						(await delivered.promise).body,
+						healthyConsumer.lifetime.state.status,
+					];
+				},
+			};
+		}
+
+		async function endedWith(consumer: RunningConsumer, code: string) {
+			const outcome = await consumer.lifetime.terminal;
+			return outcome.status === "terminal" && isErrorCode(outcome.cause, code);
+		}
+
+		it("ends only the subscription whose group was deleted", async () => {
+			const { refused, healthyReceives } = await twoSubscriptions();
+
+			await inspector.xGroupDestroy(refused.key, groupName(refused.sub));
+
+			expect([
+				await endedWith(refused.consumer, "NOGROUP"),
+				await healthyReceives(),
+			]).toEqual([true, [new Uint8Array([2]), "running"]]);
+		});
+
+		it("ends only the subscription whose stream key holds another type", async () => {
+			const { refused, healthyReceives } = await twoSubscriptions();
+
+			await inspector
+				.multi()
+				.del(refused.key)
+				.set(refused.key, "not a stream")
+				.exec();
+
+			expect([
+				await endedWith(refused.consumer, "WRONGTYPE"),
+				await healthyReceives(),
+			]).toEqual([true, [new Uint8Array([2]), "running"]]);
+		});
+
+		it("ends only the subscription whose key permission was revoked", async () => {
+			const user = `flume-${random.id()}`;
+			await inspector.aclSetUser(user, ["on", `>${user}`, "~*", "&*", "+@all"]);
+			const url = new URL(brokerUrl());
+			url.username = user;
+			url.password = user;
+			const { broker, refused, healthyKey, healthyReceives } =
+				await twoSubscriptions(url.toString());
+
+			await inspector.aclSetUser(user, ["resetkeys", `~${healthyKey}`]);
+
+			expect([
+				await endedWith(refused.consumer, "NOPERM"),
+				await healthyReceives(),
+			]).toEqual([true, [new Uint8Array([2]), "running"]]);
+			await broker.close();
+			await inspector.aclDelUser(user);
+		});
 	});
 
 	describe("when the server ends a waiting read with an error", () => {
