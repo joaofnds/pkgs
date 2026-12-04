@@ -72,7 +72,8 @@ export class RetryDelayPolicy {
 			if (
 				result !== null &&
 				(typeof result === "object" || typeof result === "function") &&
-				typeof (result as PromiseLike<unknown>).then === "function"
+				"then" in result &&
+				typeof result.then === "function"
 			) {
 				void Promise.resolve(result).catch(() => {});
 				this.report("async-result", onFallback);
