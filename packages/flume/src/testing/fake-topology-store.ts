@@ -17,16 +17,16 @@ export class FakeTopologyStore implements TopologyStore {
 	constructor(
 		private readonly server: FakeServer,
 		private readonly clock: Clock,
-		private readonly requireDeclarable: () => void,
+		private readonly requireDeclarable: () => Promise<void>,
 	) {}
 
 	async serverTime(): Promise<number> {
-		this.requireDeclarable();
+		await this.requireDeclarable();
 		return this.clock.now().getTime();
 	}
 
 	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
-		this.requireDeclarable();
+		await this.requireDeclarable();
 		return this.server.readEntry(address);
 	}
 
@@ -34,7 +34,7 @@ export class FakeTopologyStore implements TopologyStore {
 		address: TopologyEntryAddress,
 		entry: Bytes,
 	): Promise<void> {
-		this.requireDeclarable();
+		await this.requireDeclarable();
 		this.server.createEntry(address, entry);
 	}
 
@@ -43,22 +43,22 @@ export class FakeTopologyStore implements TopologyStore {
 		current: Bytes,
 		next: Bytes,
 	): Promise<boolean> {
-		this.requireDeclarable();
+		await this.requireDeclarable();
 		return this.server.replaceEntry(address, current, next);
 	}
 
 	async inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
-		this.requireDeclarable();
+		await this.requireDeclarable();
 		return this.server.inspectTopic(declaration.topic);
 	}
 
 	async createTopic(declaration: TopicDeclaration): Promise<void> {
-		this.requireDeclarable();
+		await this.requireDeclarable();
 		this.server.createTopic(declaration.topic);
 	}
 
 	async inspectPosition(subscription: Subscription): Promise<BrokerResource> {
-		this.requireDeclarable();
+		await this.requireDeclarable();
 		return this.server.inspectPosition(subscription);
 	}
 
@@ -66,24 +66,24 @@ export class FakeTopologyStore implements TopologyStore {
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<void> {
-		this.requireDeclarable();
+		await this.requireDeclarable();
 		this.server.createPosition(subscription, start);
 	}
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
-		this.requireDeclarable();
+		await this.requireDeclarable();
 		this.server.deletePositionByFlume(subscription);
 	}
 
 	async listSubscriptions(
 		topic: Topic,
 	): Promise<readonly SubscriptionAddress[]> {
-		this.requireDeclarable();
+		await this.requireDeclarable();
 		return this.server.listSubscriptions(topic);
 	}
 
 	async deleteTopic(topic: Topic): Promise<void> {
-		this.requireDeclarable();
+		await this.requireDeclarable();
 		this.server.deleteTopicByFlume(topic);
 	}
 }

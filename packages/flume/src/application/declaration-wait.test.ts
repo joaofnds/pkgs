@@ -30,7 +30,7 @@ describe(DeclarationWait, () => {
 	beforeEach(() => {
 		clock = new FakeClock();
 		server = new FakeServer();
-		store = new GatedTopologyStore(server, clock, () => {});
+		store = new GatedTopologyStore(server, clock, async () => {});
 		admitted = [];
 		ended = [];
 		refused = [];

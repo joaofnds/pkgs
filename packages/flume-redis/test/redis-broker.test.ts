@@ -23,6 +23,7 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 	Retention,
+	RetireOptions,
 	RetryPolicy,
 	RunningConsumer,
 	Subscription,
@@ -1169,6 +1170,116 @@ describe("RedisBroker", () => {
 			await pollUntil(
 				"every dialled connection closes",
 				() => proxy.connectionsHeld === 0,
+				1_000,
+			);
+		});
+	});
+
+	describe("when the server holds its replies to a declaration call", () => {
+		const calls = [
+			{
+				name: "declare",
+				call: (flume: Flume, _topic: Topic, options: RetireOptions) =>
+					flume.declare(options),
+			},
+			{
+				name: "retire",
+				call: (flume: Flume, topic: Topic, options: RetireOptions) =>
+					flume.retire(
+						[{ topic: topic.name, subscription: "charge" }],
+						options,
+					),
+			},
+		];
+
+		function heldFlume(proxy: FaultProxy, topic: Topic): Flume {
+			const flume = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url: proxy.url }),
+				probe: new FakeProbe(),
+			});
+			flumes.push(flume);
+			flume.topic(topic.name);
+			flume.on(topic.name, "charge", new RecordingHandler());
+			return flume;
+		}
+
+		it.each(calls)(
+			"ends a $name at the deadline set for the call and closes every connection it opened",
+			async ({ name, call }) => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const topic = uniqueTopic();
+				const flume = heldFlume(proxy, topic);
+				const held = proxy.stallOn(topic.name);
+
+				const ending = call(flume, topic, { deadlineMs: 1_000 }).then(
+					() => undefined,
+					(error: unknown) => error,
+				);
+				await held;
+
+				expect(await ending).toEqual(
+					expect.objectContaining({
+						constructor: DeadlineExceededError,
+						operation: name,
+						deadlineMs: 1_000,
+					}),
+				);
+				await pollUntil(
+					"every connection it opened closes",
+					() => proxy.activeConnections === 0,
+					1_000,
+				);
+			},
+		);
+
+		it.each(calls)(
+			"ends a $name with the caller's reason when the caller aborts mid-call, and closes every connection it opened",
+			async ({ call }) => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const topic = uniqueTopic();
+				const flume = heldFlume(proxy, topic);
+				const held = proxy.stallOn(topic.name);
+				const caller = new AbortController();
+				const reason = new Error("deploy cancelled");
+				const ending = call(flume, topic, { signal: caller.signal }).then(
+					() => undefined,
+					(error: unknown) => error,
+				);
+				await held;
+
+				caller.abort(reason);
+
+				expect(await ending).toBe(reason);
+				await pollUntil(
+					"every connection it opened closes",
+					() => proxy.activeConnections === 0,
+					1_000,
+				);
+			},
+		);
+
+		it("ends a start at its deadline and closes every connection it opened", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const topic = uniqueTopic();
+			const flume = heldFlume(proxy, topic);
+			const held = proxy.stallOn(topic.name);
+
+			const starting = flume.start({ deadlineMs: 1_000 }).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+			await held;
+
+			expect(await starting).toEqual(
+				expect.objectContaining({
+					constructor: DeadlineExceededError,
+					operation: "start",
+				}),
+			);
+			await pollUntil(
+				"every connection it opened closes",
+				() => proxy.activeConnections === 0,
 				1_000,
 			);
 		});

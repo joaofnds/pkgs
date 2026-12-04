@@ -446,7 +446,11 @@ describe(Dispatcher, () => {
 
 	describe("when the topic's entry read outlasts the publish deadline", () => {
 		it("refuses the event as disconnected and never publishes it", async () => {
-			const store = new GatedTopologyStore(new FakeServer(), clock, () => {});
+			const store = new GatedTopologyStore(
+				new FakeServer(),
+				clock,
+				async () => {},
+			);
 			await new Declarer(store).declare({
 				topics: [
 					new TopicDeclaration({
@@ -482,7 +486,11 @@ describe(Dispatcher, () => {
 
 	describe("when the topic's entry read after a lost publish outlasts the publish deadline", () => {
 		it("rejects the event as lost", async () => {
-			const store = new GatedTopologyStore(new FakeServer(), clock, () => {});
+			const store = new GatedTopologyStore(
+				new FakeServer(),
+				clock,
+				async () => {},
+			);
 			const topics = new DeclaredTopics(store);
 			topics.add(topic);
 			broker.rejectPublishes("lost");

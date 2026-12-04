@@ -36,7 +36,7 @@ describe(EntryReread, () => {
 	beforeEach(async () => {
 		clock = new FakeClock();
 		const server = new FakeServer();
-		store = new GatedTopologyStore(server, clock, () => {});
+		store = new GatedTopologyStore(server, clock, async () => {});
 		await new Declarer(store).declare({
 			topics: [
 				new TopicDeclaration({

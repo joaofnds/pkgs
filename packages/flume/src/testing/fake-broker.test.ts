@@ -19,6 +19,7 @@ import {
 	TopologyLostError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
@@ -638,6 +639,34 @@ describe(FakeBroker, () => {
 				anError(BrokerClosedError),
 				false,
 			]);
+		});
+	});
+
+	describe("when holding topology replies", () => {
+		let held: FakeBroker;
+
+		beforeEach(async () => {
+			held = new FakeServer().connect({
+				id: INSTANCE,
+				clock,
+				random: new FakeRandom(),
+			});
+			await held.connect(new AbortController().signal);
+			held.holdTopology();
+		});
+
+		it("keeps a topology call pending", async () => {
+			const reading = held.topology.serverTime();
+
+			expect(await settlesWithinATurn(reading)).toBe(false);
+		});
+
+		it("rejects a held topology call once it closes", async () => {
+			const reading = rejectionOf(held.topology.serverTime());
+
+			await held.close(new AbortController().signal);
+
+			expect(await reading).toEqual(anError(BrokerClosedError));
 		});
 	});
 

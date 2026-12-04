@@ -14,7 +14,7 @@ export {
 	PUBLISH_WINDOW_MAX_COUNT,
 } from "./application/publish-window";
 export * from "./application/retire-rejected-error";
-export * from "./application/start-rollback-failed-error";
+export * from "./application/rollback-failed-error";
 export * from "./application/stop-failed-error";
 export type {
 	TopologyEnd,

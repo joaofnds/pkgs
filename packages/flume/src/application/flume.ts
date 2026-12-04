@@ -24,6 +24,7 @@ import { Broker } from "../ports/consumer";
 import { Declaration } from "../ports/declaration";
 import { createFlumeInstance } from "../ports/flume-instance";
 import { TopologyDriftObservation } from "../ports/probe";
+import { untilAborted } from "../ports/until-aborted";
 import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
 import {
@@ -41,7 +42,7 @@ import { FlumeOptions, validateFlumeOptions } from "./flume-options";
 import { FlumeStoppedError } from "./flume-stopped-error";
 import { GuardedProbe } from "./guarded-probe";
 import { LossCheckingConsumer } from "./loss-checking-consumer";
-import { StartRollbackFailedError } from "./start-rollback-failed-error";
+import { RollbackFailedError } from "./rollback-failed-error";
 import { StopFailedError } from "./stop-failed-error";
 import { Worker } from "./worker";
 import { SubscriptionHealth } from "./worker-subscription";
@@ -72,11 +73,20 @@ export interface RetireTarget {
 }
 
 export interface DeclareOptions {
+	readonly signal?: AbortSignal;
+	readonly deadlineMs?: number;
 	readonly reconcile?: boolean;
 	readonly recreate?: readonly RecreateTarget[];
 }
 
+export interface RetireOptions {
+	readonly signal?: AbortSignal;
+	readonly deadlineMs?: number;
+}
+
 export const DEFAULT_START_DEADLINE_MS = 30_000;
+export const DEFAULT_DECLARE_DEADLINE_MS = 30_000;
+export const DEFAULT_RETIRE_DEADLINE_MS = 30_000;
 export const DEFAULT_STOP_DEADLINE_MS = 30_000;
 
 export interface TopicOptions {
@@ -260,15 +270,24 @@ export class Flume {
 		requireTimerDelay("start.deadlineMs", deadlineMs);
 		requireDeclarationMode(declare);
 
-		this.starting = this.runWithin(deadlineMs, declare, signal);
+		this.starting = this.within("start", deadlineMs, signal, (bounded) =>
+			this.run(declare, bounded),
+		);
 		return this.starting;
 	}
 
 	async declare(options: DeclareOptions = {}): Promise<void> {
 		if (this.starting) throw new FlumeAlreadyStartedError();
 
-		const { reconcile = false, recreate = [], ...unsupported } = options;
+		const {
+			signal,
+			deadlineMs = DEFAULT_DECLARE_DEADLINE_MS,
+			reconcile = false,
+			recreate = [],
+			...unsupported
+		} = options;
 		refuseUnsupportedOptions(unsupported, "declare");
+		requireTimerDelay("declare.deadlineMs", deadlineMs);
 		if (reconcile && recreate.length > 0)
 			throw new InvalidDeclarationError({
 				field: "recreate",
@@ -276,16 +295,32 @@ export class Flume {
 			});
 		const recreated = recreate.map((target) => this.registered(target));
 
-		this.starting = this.declareOnce(reconcile, recreated);
+		this.starting = this.within("declare", deadlineMs, signal, (bounded) =>
+			this.whileConnected(bounded, () =>
+				this.declareOnce(reconcile, recreated),
+			),
+		);
 		return this.starting;
 	}
 
-	async retire(targets: readonly RetireTarget[]): Promise<void> {
+	async retire(
+		targets: readonly RetireTarget[],
+		options: RetireOptions = {},
+	): Promise<void> {
 		if (this.starting) throw new FlumeAlreadyStartedError();
 
+		const {
+			signal,
+			deadlineMs = DEFAULT_RETIRE_DEADLINE_MS,
+			...unsupported
+		} = options;
+		refuseUnsupportedOptions(unsupported, "retire");
+		requireTimerDelay("retire.deadlineMs", deadlineMs);
 		const retirements = targets.map((target) => this.retirement(target));
 
-		this.starting = this.retireOnce(retirements);
+		this.starting = this.within("retire", deadlineMs, signal, (bounded) =>
+			this.whileConnected(bounded, () => this.retireOnce(retirements)),
+		);
 		return this.starting;
 	}
 
@@ -327,21 +362,47 @@ export class Flume {
 		}
 	}
 
-	private async runWithin(
+	private async within(
+		operation: DeadlineOperation,
 		deadlineMs: number,
-		mode: DeclarationMode,
 		caller: AbortSignal | undefined,
+		work: (signal: AbortSignal) => Promise<void>,
 	): Promise<void> {
-		const deadline = this.deadline("start", deadlineMs);
+		const deadline = this.deadline(operation, deadlineMs);
 		const sources = [deadline.signal, this.stopping.signal];
 		if (caller) sources.push(caller);
 		const signal = AbortSignal.any(sources);
 
 		try {
-			await this.run(mode, signal);
+			await work(signal);
 		} finally {
 			deadline.cancel();
 		}
+	}
+
+	private async whileConnected(
+		signal: AbortSignal,
+		work: () => Promise<void>,
+	): Promise<void> {
+		try {
+			await this.broker.connect(signal);
+			await untilAborted(work(), signal);
+		} catch (failure) {
+			await this.closeAfter(failure, signal);
+		}
+
+		await this.broker.close(signal);
+	}
+
+	private async closeAfter(
+		failure: unknown,
+		signal: AbortSignal,
+	): Promise<never> {
+		await this.broker.close(signal).catch((rollback: unknown) => {
+			if (rollback instanceof CloseIncompleteError) return;
+			throw new RollbackFailedError({ failure, rollback });
+		});
+		throw failure;
 	}
 
 	private registered(target: RecreateTarget): Subscription {
@@ -362,31 +423,17 @@ export class Flume {
 		reconcile: boolean,
 		recreate: readonly Subscription[],
 	): Promise<void> {
-		const signal = this.stopping.signal;
-		await this.broker.connect(signal);
-
-		try {
-			this.reportDrift(
-				reconcile
-					? await this.declarer.reconcile(this.declaration())
-					: (await this.declarer.declare(this.declaration(), recreate)).drift,
-			);
-		} finally {
-			await this.broker.close(signal);
-		}
+		this.reportDrift(
+			reconcile
+				? await this.declarer.reconcile(this.declaration())
+				: (await this.declarer.declare(this.declaration(), recreate)).drift,
+		);
 	}
 
 	private async retireOnce(
 		retirements: readonly (() => Promise<void>)[],
 	): Promise<void> {
-		const signal = this.stopping.signal;
-		await this.broker.connect(signal);
-
-		try {
-			for (const retire of retirements) await retire();
-		} finally {
-			await this.broker.close(signal);
-		}
+		for (const retire of retirements) await retire();
 	}
 
 	private declaration(): Declaration {
@@ -428,10 +475,12 @@ export class Flume {
 	private async run(mode: DeclarationMode, signal: AbortSignal): Promise<void> {
 		try {
 			await this.broker.connect(signal);
-			const { drift, waiting, ended, endedTopics } =
+			const { drift, waiting, ended, endedTopics } = await untilAborted(
 				mode === "verify"
-					? await this.declarer.verify(this.declaration())
-					: await this.declarer.declare(this.declaration());
+					? this.declarer.verify(this.declaration())
+					: this.declarer.declare(this.declaration()),
+				signal,
+			);
 			this.reportDrift(drift);
 			for (const topic of endedTopics) this.declaredTopics.forget(topic);
 
@@ -439,11 +488,7 @@ export class Flume {
 			this.declarationWait.start(waiting);
 			this.entryReread.start();
 		} catch (failure) {
-			await this.broker.close(signal).catch((rollback: unknown) => {
-				if (rollback instanceof CloseIncompleteError) return;
-				throw new StartRollbackFailedError({ failure, rollback });
-			});
-			throw failure;
+			await this.closeAfter(failure, signal);
 		}
 	}
 }

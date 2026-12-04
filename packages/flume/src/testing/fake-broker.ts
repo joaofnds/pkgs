@@ -63,6 +63,7 @@ export class FakeBroker implements Broker {
 	private holdingCloses = false;
 	private readonly closeHeld = Promise.withResolvers<void>();
 	private connecting?: AbortController;
+	private topologyHold?: AbortController;
 
 	constructor(
 		readonly instance: FlumeInstance,
@@ -92,13 +93,18 @@ export class FakeBroker implements Broker {
 	}
 
 	get topology(): TopologyStore {
-		return new FakeTopologyStore(this.server, this.instance.clock, () => {
+		return new FakeTopologyStore(this.server, this.instance.clock, async () => {
 			if (!this.isConnected)
 				throw new FakeBrokerMisuseError(
 					"declared-while-disconnected",
 					this.instance.id,
 				);
 			if (this.declareError !== undefined) throw this.declareError;
+			if (this.topologyHold)
+				await untilAborted(
+					new Promise<never>(() => {}),
+					this.topologyHold.signal,
+				);
 		});
 	}
 
@@ -113,6 +119,7 @@ export class FakeBroker implements Broker {
 		const held = this.holdingCloses && this.isConnected;
 		this.connecting?.abort(new BrokerClosedError());
 		this.connecting = undefined;
+		this.topologyHold?.abort(new BrokerClosedError());
 		this.isConnected = false;
 		if (!held) return;
 
@@ -141,6 +148,11 @@ export class FakeBroker implements Broker {
 
 	holdConnects(): void {
 		this.holdingConnects = true;
+	}
+
+	/** Holds every topology call until the broker closes. */
+	holdTopology(): void {
+		this.topologyHold = new AbortController();
 	}
 
 	holdCloses(): void {

@@ -29,7 +29,7 @@ import {
 	Retention,
 	RetireRejectedError,
 	RetryPolicy,
-	StartRollbackFailedError,
+	RollbackFailedError,
 	StopFailedError,
 	Subscription,
 	SystemClock,
@@ -1517,7 +1517,7 @@ describe(Flume, () => {
 				broker.failClosesWith(closing);
 
 				expect(await rejectionOf(flume.start())).toEqual(
-					anError(StartRollbackFailedError, {
+					anError(RollbackFailedError, {
 						failure: refused,
 						rollback: closing,
 					}),
@@ -1619,6 +1619,25 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when the broker holds the declaration's replies", () => {
+			it("rejects at its deadline and closes the broker", async () => {
+				flume.topic("orders");
+				broker.holdTopology();
+				const starting = rejectionOf(flume.start());
+				await nextTurn();
+
+				clock.advance(30_000);
+
+				expect([await starting, broker.connected]).toEqual([
+					anError(DeadlineExceededError, {
+						operation: "start",
+						deadlineMs: 30_000,
+					}),
+					false,
+				]);
+			});
+		});
+
 		describe("when its options are invalid", () => {
 			it.each([0, -1, 1.5, Number.NaN, 2 ** 31])(
 				"refuses a deadline of %p",
@@ -1641,13 +1660,15 @@ describe(Flume, () => {
 		});
 
 		describe("when stopped before it finishes", () => {
-			it("finishes, then closes the broker", async () => {
-				const starting = flume.start();
+			it("ends the start as stopped and closes the broker", async () => {
+				const starting = rejectionOf(flume.start());
 
 				await flume.stop();
 
-				await starting;
-				expect(broker.connected).toBe(false);
+				expect([await starting, broker.connected]).toEqual([
+					anError(FlumeStoppedError),
+					false,
+				]);
 			});
 		});
 	});
@@ -2066,6 +2087,103 @@ describe(Flume, () => {
 				});
 			});
 		});
+
+		describe("when the broker holds its replies", () => {
+			beforeEach(() => {
+				flume.topic("orders");
+				broker.holdTopology();
+			});
+
+			it("rejects at its default deadline of 30 s and closes the broker", async () => {
+				const declaring = rejectionOf(flume.declare());
+				await nextTurn();
+
+				clock.advance(30_000);
+
+				expect([await declaring, broker.connected]).toEqual([
+					anError(DeadlineExceededError, {
+						operation: "declare",
+						deadlineMs: 30_000,
+					}),
+					false,
+				]);
+			});
+
+			it("keeps its deadline pending until 30 s have passed", async () => {
+				const declaring = rejectionOf(flume.declare());
+
+				clock.advance(29_999);
+
+				expect(await settlesWithinATurn(declaring)).toBe(false);
+			});
+
+			it("rejects at the deadline set for the call", async () => {
+				const declaring = rejectionOf(flume.declare({ deadlineMs: 1_000 }));
+				await nextTurn();
+
+				clock.advance(1_000);
+
+				expect(await declaring).toEqual(
+					anError(DeadlineExceededError, {
+						operation: "declare",
+						deadlineMs: 1_000,
+					}),
+				);
+			});
+
+			it("rejects with the caller's reason when the caller aborts, and closes the broker", async () => {
+				const caller = new AbortController();
+				const reason = new Error("deploy cancelled");
+				const declaring = rejectionOf(flume.declare({ signal: caller.signal }));
+				await nextTurn();
+
+				caller.abort(reason);
+
+				expect([await declaring, broker.connected]).toEqual([reason, false]);
+			});
+
+			it("rejects with the deadline's error when the close it forces ends incomplete", async () => {
+				broker.holdCloses();
+				const declaring = rejectionOf(flume.declare());
+				await nextTurn();
+
+				clock.advance(30_000);
+
+				expect(await declaring).toEqual(
+					anError(DeadlineExceededError, { operation: "declare" }),
+				);
+			});
+		});
+
+		describe("when the declaration fails and closing the broker fails too", () => {
+			const refused = new Error("declaration refused");
+			const closing = new Error("close failed");
+
+			afterEach(() => broker.failClosesWith(undefined));
+
+			it("rejects naming both errors", async () => {
+				flume.topic("orders");
+				broker.failDeclaresWith(refused);
+				broker.failClosesWith(closing);
+
+				expect(await rejectionOf(flume.declare())).toEqual(
+					anError(RollbackFailedError, { failure: refused, rollback: closing }),
+				);
+			});
+		});
+
+		describe("when its options are invalid", () => {
+			it.each([0, -1, 1.5, Number.NaN, 2 ** 31])(
+				"refuses a deadline of %p",
+				async (deadlineMs) => {
+					expect(await rejectionOf(flume.declare({ deadlineMs }))).toEqual(
+						anError(InvalidFlumeConfigurationError, {
+							field: "declare.deadlineMs",
+						}),
+					);
+				},
+			);
+		});
 	});
 
 	describe("while running", () => {
@@ -2404,6 +2522,89 @@ describe(Flume, () => {
 					position: "present",
 				});
 			});
+		});
+
+		describe("when the broker holds its replies", () => {
+			beforeEach(async () => {
+				await declaredEarlier();
+				broker.holdTopology();
+			});
+
+			it("rejects at its default deadline of 30 s and closes the broker", async () => {
+				const retiring = rejectionOf(flume.retire([charge]));
+				await nextTurn();
+
+				clock.advance(30_000);
+
+				expect([await retiring, broker.connected]).toEqual([
+					anError(DeadlineExceededError, {
+						operation: "retire",
+						deadlineMs: 30_000,
+					}),
+					false,
+				]);
+			});
+
+			it("rejects at the deadline set for the call", async () => {
+				const retiring = rejectionOf(
+					flume.retire([charge], { deadlineMs: 1_000 }),
+				);
+				await nextTurn();
+
+				clock.advance(1_000);
+
+				expect(await retiring).toEqual(
+					anError(DeadlineExceededError, {
+						operation: "retire",
+						deadlineMs: 1_000,
+					}),
+				);
+			});
+
+			it("rejects with the caller's reason when the caller aborts, and closes the broker", async () => {
+				const caller = new AbortController();
+				const reason = new Error("deploy cancelled");
+				const retiring = rejectionOf(
+					flume.retire([charge], { signal: caller.signal }),
+				);
+				await nextTurn();
+
+				caller.abort(reason);
+
+				expect([await retiring, broker.connected]).toEqual([reason, false]);
+			});
+		});
+
+		describe("when the retire fails and closing the broker fails too", () => {
+			const refused = new Error("retire refused");
+			const closing = new Error("close failed");
+
+			afterEach(() => broker.failClosesWith(undefined));
+
+			it("rejects naming both errors", async () => {
+				await declaredEarlier();
+				broker.failDeclaresWith(refused);
+				broker.failClosesWith(closing);
+
+				expect(await rejectionOf(flume.retire([charge]))).toEqual(
+					anError(RollbackFailedError, { failure: refused, rollback: closing }),
+				);
+			});
+		});
+
+		describe("when its options are invalid", () => {
+			it.each([0, -1, 1.5, Number.NaN, 2 ** 31])(
+				"refuses a deadline of %p",
+				async (deadlineMs) => {
+					expect(
+						await rejectionOf(flume.retire([charge], { deadlineMs })),
+					).toEqual(
+						anError(InvalidFlumeConfigurationError, {
+							field: "retire.deadlineMs",
+						}),
+					);
+				},
+			);
 		});
 	});
 
