@@ -1,4 +1,4 @@
-import { Topic } from "@joaofnds/flume";
+import { Subscription, Topic } from "@joaofnds/flume";
 import {
 	BrokerProfile,
 	brokerContractTests,
@@ -7,11 +7,16 @@ import {
 	lifecycleCases,
 	routingCases,
 	skeletonCases,
+	topologyLossCases,
 } from "@joaofnds/flume-tck";
-import { jetstreamManager, RetentionPolicy } from "@nats-io/jetstream";
+import {
+	JetStreamManager,
+	jetstreamManager,
+	RetentionPolicy,
+} from "@nats-io/jetstream";
 import { connect, NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
-import { topicStreamName, topicSubject } from "../src/nats-names";
+import { consumerName, topicStreamName, topicSubject } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
 
 const nats: BrokerProfile = {
@@ -19,13 +24,16 @@ const nats: BrokerProfile = {
 	deliveryTimeoutMs: 10_000,
 	server: () => {
 		let raw: NatsConnection | undefined;
+		const manager = async (): Promise<JetStreamManager> => {
+			raw ??= await connect({ servers: brokerUrl() });
+			return jetstreamManager(raw);
+		};
 
 		return {
 			broker: natsBroker({ servers: [brokerUrl()] }),
 			createDriftedTopic: async (topic: Topic) => {
-				raw = await connect({ servers: brokerUrl() });
-				const manager = await jetstreamManager(raw);
-				await manager.streams.add({
+				const streams = (await manager()).streams;
+				await streams.add({
 					name: topicStreamName(topic),
 					subjects: [topicSubject(topic)],
 					retention: RetentionPolicy.Limits,
@@ -36,6 +44,17 @@ const nats: BrokerProfile = {
 					{ field: "discard", declared: "new", actual: "old" },
 					{ field: "max_msgs", declared: -1, actual: 10 },
 				];
+			},
+			deleteTopic: async (topic: Topic) => {
+				await (await manager()).streams.delete(topicStreamName(topic));
+			},
+			deletePosition: async (subscription: Subscription) => {
+				await (
+					await manager()
+				).consumers.delete(
+					topicStreamName(subscription.topic),
+					consumerName(subscription),
+				);
 			},
 			close: async () => {
 				await raw?.close();
@@ -50,4 +69,5 @@ brokerContractTests(nats, {
 	...deliveryCases,
 	...lifecycleCases,
 	...routingCases,
+	...topologyLossCases,
 });

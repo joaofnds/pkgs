@@ -108,6 +108,14 @@ export class ContractFixture {
 		return this.server.createDriftedTopic(new Topic(this.topic));
 	}
 
+	deleteTopic(): Promise<void> {
+		return this.server.deleteTopic(new Topic(this.topic));
+	}
+
+	deletePosition(name: string): Promise<void> {
+		return this.server.deletePosition(this.subscription(name));
+	}
+
 	async entries(name: string): Promise<readonly RecordEntry[]> {
 		const broker = await this.directBroker();
 		const topic = await broker.topology.readEntry({

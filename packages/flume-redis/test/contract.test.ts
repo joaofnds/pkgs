@@ -1,4 +1,4 @@
-import { Topic } from "@joaofnds/flume";
+import { Subscription, Topic } from "@joaofnds/flume";
 import {
 	BrokerProfile,
 	brokerContractTests,
@@ -7,10 +7,11 @@ import {
 	lifecycleCases,
 	routingCases,
 	skeletonCases,
+	topologyLossCases,
 } from "@joaofnds/flume-tck";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
-import { topicStreamKey } from "../src/redis-keys";
+import { groupName, topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
 
 const redis: BrokerProfile = {
@@ -18,13 +19,28 @@ const redis: BrokerProfile = {
 	deliveryTimeoutMs: 10_000,
 	server: () => {
 		const raw = createClient({ url: brokerUrl() });
+		const connected = async () => {
+			if (!raw.isOpen) await raw.connect();
+			return raw;
+		};
 
 		return {
 			broker: redisBroker({ url: brokerUrl() }),
 			createDriftedTopic: async (topic: Topic) => {
-				await raw.connect();
-				await raw.xAdd(topicStreamKey(topic), "*", { created: "elsewhere" });
+				const client = await connected();
+				await client.xAdd(topicStreamKey(topic), "*", { created: "elsewhere" });
 				return [];
+			},
+			deleteTopic: async (topic: Topic) => {
+				const client = await connected();
+				await client.del(topicStreamKey(topic));
+			},
+			deletePosition: async (subscription: Subscription) => {
+				const client = await connected();
+				await client.xGroupDestroy(
+					topicStreamKey(subscription.topic),
+					groupName(subscription),
+				);
 			},
 			close: async () => {
 				if (raw.isOpen) await raw.close();
@@ -39,4 +55,5 @@ brokerContractTests(redis, {
 	...deliveryCases,
 	...lifecycleCases,
 	...routingCases,
+	...topologyLossCases,
 });

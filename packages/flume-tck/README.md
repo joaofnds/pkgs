@@ -25,6 +25,9 @@ brokerContractTests({
 				brokers.push(broker);
 				return broker;
 			},
+			createDriftedTopic: async (topic) => createTopicElsewhere(topic),
+			deleteTopic: async (topic) => deleteStream(topic),
+			deletePosition: async (subscription) => destroyGroup(subscription),
 			close: async () => {
 				await Promise.all(brokers.map((broker) => broker.close()));
 			},
@@ -32,6 +35,12 @@ brokerContractTests({
 	},
 });
 ```
+
+The server also acts on the backend the way an operator outside flume would.
+`createDriftedTopic` creates a topic with every broker-enforced setting the
+backend lets differ from flume's declaration and returns those settings.
+`deleteTopic` deletes a topic's stream, and `deletePosition` deletes a competing
+subscription's position.
 
 The kit asks the profile for a server for each case and runs the case on a topic
 no other case uses. Every Flume instance the case builds gets its own broker from
@@ -58,6 +67,19 @@ Redelivery: a nacked event comes back with count 2, a message a stopped consumer
 left unsettled goes to a surviving consumer with count 2, a message whose delivery
 callback rejected is redelivered, and a failing handler leaves an independent
 subscription on the same topic untouched.
+
+Declaration: a first declaration writes each record entry with its owner and the
+server time, a start adopts a topic and position that have no entries, a topic
+created elsewhere is reported as drift, a later declaration that differs from the
+record is reported as drift without overwriting it, a subscription on an
+undeclared topic waits in `starting` until the owner declares it, and an emit to
+an undeclared topic is rejected as `not-declared` until then.
+
+Topology loss: deleting a running subscription's position ends it as `lost` while
+its sibling keeps handling events, deleting a topic's stream ends every running
+subscription of the topic as `lost`, an emit to that topic is rejected as `lost`,
+and a position deleted while its subscription was stopped ends it as `lost` on the
+next start.
 
 Routing and lifetimes: competing consumers of one subscription split its work,
 each independent subscription receives every event, and successive consumer

@@ -13,11 +13,13 @@ import { IgnoresStop } from "./mutants/ignores-stop";
 import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
 import { OverwritesEntries } from "./mutants/overwrites-entries";
+import { PublishesToDeletedTopics } from "./mutants/publishes-to-deleted-topics";
 import { PublishesTwice } from "./mutants/publishes-twice";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
+import { ReportsLossAsFailure } from "./mutants/reports-loss-as-failure";
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 import { StoresWhileDisconnected } from "./mutants/stores-while-disconnected";
@@ -138,5 +140,26 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"refuses an emit before start and after stop as disconnected": {
 		decorator: () => (healthy) => new StoresWhileDisconnected(healthy),
 		failsOn: "an emit outside a run is refused as disconnected",
+	},
+	"ends a running subscription as lost when its position is deleted and keeps its sibling handling events":
+		{
+			decorator: () => (healthy) => new ReportsLossAsFailure(healthy),
+			failsOn:
+				"the subscription ends as lost with a TopologyLostError and its sibling handles the next event",
+		},
+	"ends every running subscription of a topic as lost when its stream is deleted":
+		{
+			decorator: () => (healthy) => new ReportsLossAsFailure(healthy),
+			failsOn:
+				"each subscription of the deleted topic ends as lost with a TopologyLostError",
+		},
+	"rejects an emit to a topic whose stream was deleted as lost": {
+		decorator: () => (healthy) => new PublishesToDeletedTopics(healthy),
+		failsOn: "the emit is rejected with cause lost",
+	},
+	"ends a subscription whose position was deleted as lost on the next start": {
+		decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+		failsOn:
+			"the next start ends the subscription as lost with a TopologyLostError",
 	},
 };

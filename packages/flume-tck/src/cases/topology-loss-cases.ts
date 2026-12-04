@@ -1,0 +1,123 @@
+import {
+	ConsumerState,
+	PublishRejectedError,
+	TopologyLostError,
+} from "@joaofnds/flume";
+import { assertClaim } from "../assert-claim";
+import { ContractFixture } from "../contract-fixture";
+
+const LOST = { reason: "lost", cause: "TopologyLostError" };
+
+function ending(state: ConsumerState): unknown {
+	if (state.status !== "terminal") return state.status;
+
+	return {
+		reason: state.reason,
+		cause:
+			state.cause instanceof TopologyLostError
+				? "TopologyLostError"
+				: state.cause,
+	};
+}
+
+function rejectionCause(error: unknown): unknown {
+	return error instanceof PublishRejectedError ? error.cause : error;
+}
+
+export const topologyLossCases = {
+	"ends a running subscription as lost when its position is deleted and keeps its sibling handling events":
+		async (fixture: ContractFixture) => {
+			const app = fixture.instance();
+			app.topic(fixture.topic);
+			const charge = app.on(fixture.topic, "charge", fixture.handler());
+			const auditHandler = fixture.handler();
+			app.on(fixture.topic, "audit", auditHandler);
+			await app.start();
+
+			await fixture.deletePosition("charge");
+			await fixture.poll(
+				"the subscription whose position was deleted ends",
+				() => charge.state.status === "terminal",
+			);
+			await app.emit(fixture.topic, "after", { id: "after-1" });
+			await fixture.until(
+				"the sibling handles an event emitted after the loss",
+				() => auditHandler.events.items.length > 0,
+			);
+
+			assertClaim({
+				claim:
+					"the subscription ends as lost with a TopologyLostError and its sibling handles the next event",
+				actual: {
+					charge: ending(charge.state),
+					audit: auditHandler.events.items.map((event) => event.id),
+				},
+				expected: { charge: LOST, audit: ["after-1"] },
+			});
+		},
+
+	"ends every running subscription of a topic as lost when its stream is deleted":
+		async (fixture: ContractFixture) => {
+			const app = fixture.instance();
+			app.topic(fixture.topic);
+			const charge = app.on(fixture.topic, "charge", fixture.handler());
+			const audit = app.on(fixture.topic, "audit", fixture.handler());
+			await app.start();
+
+			await fixture.deleteTopic();
+			await fixture.poll(
+				"both subscriptions of the deleted topic end",
+				() =>
+					charge.state.status === "terminal" &&
+					audit.state.status === "terminal",
+			);
+
+			assertClaim({
+				claim:
+					"each subscription of the deleted topic ends as lost with a TopologyLostError",
+				actual: [ending(charge.state), ending(audit.state)],
+				expected: [LOST, LOST],
+			});
+		},
+
+	"rejects an emit to a topic whose stream was deleted as lost": async (
+		fixture: ContractFixture,
+	) => {
+		const app = fixture.instance();
+		app.topic(fixture.topic);
+		await app.start();
+		await fixture.deleteTopic();
+
+		const outcome = await app
+			.emit(fixture.topic, "after")
+			.then(() => "stored", rejectionCause);
+
+		assertClaim({
+			claim: "the emit is rejected with cause lost",
+			actual: outcome,
+			expected: "lost",
+		});
+	},
+
+	"ends a subscription whose position was deleted as lost on the next start":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic);
+			earlier.on(fixture.topic, "charge", fixture.handler());
+			await earlier.start();
+			await earlier.stop();
+			await fixture.deletePosition("charge");
+			const later = fixture.instance();
+			later.topic(fixture.topic);
+			const charge = later.on(fixture.topic, "charge", fixture.handler());
+
+			await later.start();
+
+			assertClaim({
+				claim:
+					"the next start ends the subscription as lost with a TopologyLostError",
+				actual: ending(charge.state),
+				expected: LOST,
+			});
+		},
+};

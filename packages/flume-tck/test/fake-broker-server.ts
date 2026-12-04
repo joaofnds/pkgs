@@ -1,4 +1,10 @@
-import { Broker, BrokerSetting, FlumeInstance, Topic } from "@joaofnds/flume";
+import {
+	Broker,
+	BrokerSetting,
+	FlumeInstance,
+	Subscription,
+	Topic,
+} from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import { BrokerServer } from "../src";
 
@@ -19,6 +25,9 @@ export function fakeBrokerServer(
 			server.seedTopic(topic, DRIFTED_TOPIC_SETTINGS);
 			return [DRIFTED_TOPIC_SETTINGS[0]];
 		},
+		deleteTopic: async (topic: Topic) => server.deleteTopic(topic),
+		deletePosition: async (subscription: Subscription) =>
+			server.deletePosition(subscription),
 		close: async () => {},
 	};
 }
