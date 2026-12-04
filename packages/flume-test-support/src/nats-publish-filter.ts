@@ -1,5 +1,6 @@
 import { ConnectionFilter } from "./fault-proxy";
 import { Framed, FrameReader } from "./frame-reader";
+import { MalformedFrameError } from "./malformed-frame-error";
 
 const LINE_END = "\r\n";
 
@@ -11,16 +12,17 @@ function frameAt(bytes: Buffer): Frame | undefined {
 	const lineEnd = bytes.indexOf(LINE_END);
 	if (lineEnd < 0) return undefined;
 
-	const [operation = "", ...args] = bytes
-		.subarray(0, lineEnd)
-		.toString()
-		.split(/[ \t]+/);
+	const line = bytes.subarray(0, lineEnd).toString();
+	const [operation = "", ...args] = line.split(/[ \t]+/);
 	const head = lineEnd + LINE_END.length;
 	const operationName = operation.toUpperCase();
 	if (operationName !== "PUB" && operationName !== "HPUB")
 		return { length: head };
 
-	const length = head + Number(args.at(-1)) + LINE_END.length;
+	const size = args.at(-1) ?? "";
+	if (!/^\d+$/.test(size)) throw new MalformedFrameError(line);
+
+	const length = head + Number(size) + LINE_END.length;
 	return bytes.length < length ? undefined : { length, subject: args[0] };
 }
 

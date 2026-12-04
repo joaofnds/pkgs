@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { MalformedFrameError } from "../src/malformed-frame-error";
 import { dropNatsPublishes } from "../src/nats-publish-filter";
 
 const HELD = "$JS.API.CONSUMER.MSG.NEXT.s.held";
@@ -34,6 +35,15 @@ describe(dropNatsPublishes, () => {
 		expect(
 			filtered(`PUB ${HELD} _INB`, "OX.a 5\r\nab", "c\r\n\r\nPING\r\n"),
 		).toBe("PING\r\n");
+	});
+
+	it.each(["1a", "-1", "1.5"])("refuses a publish whose size is %s", (size) => {
+		expect(() => filtered(`PUB ${HELD} ${size}\r\nhi\r\n`)).toThrow(
+			expect.objectContaining({
+				constructor: MalformedFrameError,
+				line: `PUB ${HELD} ${size}`,
+			}),
+		);
 	});
 
 	it("passes every reply", () => {

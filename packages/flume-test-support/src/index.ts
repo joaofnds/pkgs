@@ -16,6 +16,7 @@ export type {
 } from "./ledger-evidence-error";
 export { LedgerEvidenceError } from "./ledger-evidence-error";
 export { LostEventsError } from "./lost-events-error";
+export { MalformedFrameError } from "./malformed-frame-error";
 export { dropNatsPublishes } from "./nats-publish-filter";
 export { pollUntil } from "./poll-until";
 export { RecordingProbeLogger } from "./recording-probe-logger";
