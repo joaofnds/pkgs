@@ -76,10 +76,8 @@ export * from "./ports/publish-rejected-error";
 export * from "./ports/publish-unknown-error";
 export * from "./ports/publisher";
 export type { Random } from "./ports/random";
-export {
-	type BackoffFallback,
-	RetryDelayPolicy,
-} from "./ports/recovery/retry-delay-policy";
+export type { BackoffFallback } from "./ports/recovery/backoff-fallback";
+export { RetryDelayPolicy } from "./ports/recovery/retry-delay-policy";
 export * from "./ports/settlement-unconfirmed-error";
 export * from "./probe/console-probe-logger";
 export * from "./probe/logging-probe";

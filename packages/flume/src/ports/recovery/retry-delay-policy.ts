@@ -7,8 +7,7 @@ import { Clock } from "../clock";
 import { observeFailure } from "../observe-failure";
 import { observeSafely } from "../observe-safely";
 import { Random } from "../random";
-
-export type BackoffFallback = "invalid-delay" | "async-result" | "hook-threw";
+import { BackoffFallback } from "./backoff-fallback";
 
 type FallbackListener = (reason: BackoffFallback) => void;
 

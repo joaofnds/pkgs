@@ -8,7 +8,8 @@ import { InvalidFlumeConfigurationError } from "../../domain/invalid-flume-confi
 import { anError } from "../../test-support/an-error";
 import { FakeClock } from "../../testing/fake-clock";
 import { FakeRandom } from "../../testing/fake-random";
-import { BackoffFallback, RetryDelayPolicy } from "./retry-delay-policy";
+import { BackoffFallback } from "./backoff-fallback";
+import { RetryDelayPolicy } from "./retry-delay-policy";
 
 function policy(props: {
 	random?: FakeRandom;

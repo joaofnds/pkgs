@@ -4,6 +4,7 @@ import { ProcessingTiming } from "./processing-timing";
 import { PublishRefusedCause } from "./publish-refused-error";
 import { PublishRejectedCause } from "./publish-rejected-error";
 import { PublishUnknownCause } from "./publish-unknown-error";
+import { BackoffFallback } from "./recovery/backoff-fallback";
 
 export interface TopicObservation {
 	readonly name: string;
@@ -60,10 +61,7 @@ export interface ConsumerEndObservation {
 
 export interface Probe {
 	handlerInvoked?(sub: SubscriptionObservation, msg: DeliveryObservation): void;
-	retryFallback?(
-		sub: SubscriptionObservation,
-		reason: "invalid-delay" | "async-result" | "hook-threw",
-	): void;
+	retryFallback?(sub: SubscriptionObservation, reason: BackoffFallback): void;
 	settlementFailed?(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,

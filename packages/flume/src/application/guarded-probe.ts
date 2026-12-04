@@ -14,6 +14,7 @@ import { ProcessingTiming } from "../ports/processing-timing";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { PublishUnknownError } from "../ports/publish-unknown-error";
+import { BackoffFallback } from "../ports/recovery/backoff-fallback";
 
 export type PublishFailure =
 	PublishRefusedError | PublishRejectedError | PublishUnknownError;
@@ -85,7 +86,7 @@ export class GuardedProbe {
 	}
 	retryFallback(
 		sub: Subscription,
-		reason: "invalid-delay" | "async-result" | "hook-threw",
+		reason: BackoffFallback,
 		instanceId?: string,
 	): void {
 		observeSafely(() =>
