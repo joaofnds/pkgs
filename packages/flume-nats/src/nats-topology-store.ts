@@ -44,14 +44,18 @@ const UNSET = "unset";
 const STREAM_EXISTS_WITH_OTHER_SETTINGS = 10058;
 const CONSUMER_EXISTS_WITH_OTHER_SETTINGS = 10148;
 
+const TOPIC_STREAM_FIELDS = [
+	"retention",
+	"discard",
+	"max_msgs",
+	"max_bytes",
+	"max_age",
+	"num_replicas",
+] as const;
+
 type TopicStreamSettings = Pick<
 	StreamConfig,
-	| "retention"
-	| "discard"
-	| "max_msgs"
-	| "max_bytes"
-	| "max_age"
-	| "num_replicas"
+	(typeof TOPIC_STREAM_FIELDS)[number]
 >;
 
 const DELIVER_POLICY: Readonly<Record<SubscriptionStart, DeliverPolicy>> = {
@@ -274,26 +278,11 @@ function topicStreamSettings(
 ): readonly BrokerSetting[] {
 	const declared = topicStreamConfig(declaration, replicas);
 
-	return [
-		{
-			field: "retention",
-			declared: declared.retention,
-			actual: actual.retention,
-		},
-		{ field: "discard", declared: declared.discard, actual: actual.discard },
-		{ field: "max_msgs", declared: declared.max_msgs, actual: actual.max_msgs },
-		{
-			field: "max_bytes",
-			declared: declared.max_bytes,
-			actual: actual.max_bytes,
-		},
-		{ field: "max_age", declared: declared.max_age, actual: actual.max_age },
-		{
-			field: "num_replicas",
-			declared: declared.num_replicas,
-			actual: actual.num_replicas,
-		},
-	];
+	return TOPIC_STREAM_FIELDS.map((field) => ({
+		field,
+		declared: declared[field],
+		actual: actual[field],
+	}));
 }
 
 function positionSettings(
