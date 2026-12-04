@@ -439,6 +439,14 @@ describe(Flume, () => {
 			);
 		});
 
+		it("refuses a retention not built by Retention", () => {
+			const retention = { strategy: "untilAcknowledged", maxAgeMs: 1 };
+
+			expect(() => flume.topic("orders", { retention } as never)).toThrow(
+				anError(InvalidDeclarationError, { field: "retention" }),
+			);
+		});
+
 		it("refuses an ill-formed topic name", () => {
 			expect(() => flume.topic("Orders")).toThrow(
 				anError(InvalidNameError, { kind: "topic", value: "Orders" }),
