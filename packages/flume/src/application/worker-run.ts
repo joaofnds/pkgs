@@ -2,36 +2,27 @@ import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerBindingError } from "../ports/consumer-binding-error";
-import {
-	ConsumerFailure,
-	ConsumerObservation,
-	ConsumerOutcome,
-} from "../ports/consumer-lifetime";
+import { ConsumerFailure } from "../ports/consumer-lifetime";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
 import { GuardedProbe } from "./guarded-probe";
 import { WorkerAlreadyStartedError } from "./worker-already-started-error";
 import { WorkerEndedError } from "./worker-ended-error";
 import { WorkerRollbackFailedError } from "./worker-rollback-failed-error";
 import { WorkerStopFailedError } from "./worker-stop-failed-error";
-import {
-	SubscriptionHealth,
-	SubscriptionIdentity,
-	WorkerSubscription,
-} from "./worker-subscription";
+import { SubscriptionHealth, WorkerSubscription } from "./worker-subscription";
 
-interface AffectedSubscriptions {
+interface FailedSubscription {
 	readonly topic?: Topic;
 	readonly subscription?: string;
 	readonly namespace?: string;
-	readonly affected: readonly SubscriptionIdentity[];
 }
-export type WorkerFailure = ConsumerFailure & AffectedSubscriptions;
+export type WorkerFailure = ConsumerFailure & FailedSubscription;
 
 export type WorkerOutcome =
 	| { readonly status: "stopped" }
 	| (WorkerFailure & { readonly cleanupErrors: readonly unknown[] });
 export type ConsumerEndPolicy = (
-	failure: ConsumerFailure & AffectedSubscriptions,
+	failure: WorkerFailure,
 ) => "stop" | "isolate" | undefined;
 
 export class WorkerRun {
@@ -42,9 +33,7 @@ export class WorkerRun {
 	readonly ended = this.completion.promise;
 	private installation?: Promise<void>;
 	private stopping?: Promise<void>;
-	private detach?: () => void;
 	private open = false;
-	private connection?: ConsumerObservation;
 	private failure?: WorkerFailure;
 	private installing?: WorkerSubscription;
 
@@ -61,7 +50,6 @@ export class WorkerRun {
 
 	status() {
 		return {
-			broker: (this.connection ?? this.consumer.lifetime)?.state,
 			subscriptions: Array.from(this.subscriptions.values(), (binding) => ({
 				...binding.observation.identity,
 				state: binding.state,
@@ -102,7 +90,6 @@ export class WorkerRun {
 						? state
 						: {
 								status: "terminal",
-								scope: "subscription",
 								reason:
 									cause instanceof ConsumerBindingError
 										? cause.reason
@@ -129,10 +116,6 @@ export class WorkerRun {
 	private async install(): Promise<void> {
 		const signal = this.shutdown.signal;
 		signal.throwIfAborted();
-		this.connection = this.consumer.lifetime;
-		this.detach = this.connection?.observeTerminal((outcome) =>
-			this.brokerEnded(outcome),
-		);
 		for (const binding of this.subscriptions.values()) {
 			signal.throwIfAborted();
 			this.installing = binding;
@@ -155,49 +138,26 @@ export class WorkerRun {
 		}
 	}
 
-	private brokerEnded(outcome: ConsumerOutcome): void {
-		if (outcome.status === "terminal") this.failed(outcome);
-		else void this.stop().catch(() => {});
-	}
-
 	private describe(
 		failure: ConsumerFailure,
 		binding?: WorkerSubscription,
 	): WorkerFailure {
 		const sub = binding?.sub;
-		const affected = binding
-			? [binding.observation.identity]
-			: Array.from(this.subscriptions.values())
-					.filter((entry) => entry.dependsOnConnection)
-					.map((entry) => entry.observation.identity);
 		return Object.freeze({
 			...failure,
 			topic: sub?.topic,
 			subscription: sub?.name,
 			namespace: sub?.namespace,
-			affected: Object.freeze(affected),
 		});
 	}
 
 	private failed(failure: ConsumerFailure, binding?: WorkerSubscription): void {
 		if (this.stopping || this.failure) return;
 
-		const shared = failure.scope === "connection";
-		if (shared && binding && this.connection) return;
-
-		const canIsolate = this.open && !shared;
-		const outcome = this.describe(failure, shared ? undefined : binding);
-		if (shared) {
-			this.failure = outcome;
-			const affected = Array.from(this.subscriptions.values()).filter(
-				(entry) => entry.dependsOnConnection,
-			);
-			WorkerSubscription.endConnection(affected, failure);
-			for (const entry of affected)
-				this.probe.consumerEnded(outcome, entry.sub);
-		} else this.probe.consumerEnded(outcome, binding?.sub);
+		const outcome = this.describe(failure, binding);
+		this.probe.consumerEnded(outcome, binding?.sub);
 		const action = this.decide(outcome);
-		if (canIsolate && action !== "stop") {
+		if (this.open && action !== "stop") {
 			void binding?.close().catch(() => {});
 			return;
 		}
@@ -209,16 +169,12 @@ export class WorkerRun {
 	private decide(outcome: WorkerFailure): ReturnType<ConsumerEndPolicy> {
 		try {
 			const action: unknown = this.policy?.(outcome);
-			if (
-				action === "stop" ||
-				(action === "isolate" && outcome.scope === "subscription") ||
-				action === undefined
-			)
+			if (action === "stop" || action === "isolate" || action === undefined)
 				return action;
 
 			this.probe.policyFailed(
 				new TypeError(
-					"onConsumerEnded must return a synchronous action allowed for this failure",
+					'onConsumerEnded must return "stop", "isolate" or nothing, synchronously',
 				),
 			);
 			void Promise.resolve(action).catch(() => {});
@@ -230,11 +186,6 @@ export class WorkerRun {
 	stop(): Promise<void> {
 		if (this.stopping) return this.stopping;
 
-		const brokerState = this.connection?.state;
-		if (!this.failure && brokerState?.status === "terminal") {
-			this.failed(brokerState);
-			if (this.stopping) return this.stopping;
-		}
 		const barrier = Promise.withResolvers<void>();
 		this.stopping = barrier.promise;
 		this.open = false;
@@ -245,10 +196,9 @@ export class WorkerRun {
 	}
 
 	private async close(): Promise<void> {
-		const results = await Promise.allSettled([
-			...Array.from(this.subscriptions.values(), (binding) => binding.close()),
-			Promise.try(() => this.detach?.()),
-		]);
+		const results = await Promise.allSettled(
+			Array.from(this.subscriptions.values(), (binding) => binding.close()),
+		);
 		await this.installation?.catch(() => {});
 		const failures = results.flatMap((r) =>
 			r.status === "rejected" ? [r.reason] : [],

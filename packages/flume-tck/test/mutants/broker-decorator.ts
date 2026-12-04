@@ -16,10 +16,6 @@ export type Deliver = (msg: DeliveredMessage) => Promise<void>;
 export class BrokerDecorator implements Broker {
 	constructor(protected readonly inner: Broker) {}
 
-	get lifetime() {
-		return this.inner.lifetime;
-	}
-
 	connect(): Promise<void> {
 		return this.inner.connect();
 	}

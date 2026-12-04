@@ -38,7 +38,6 @@ interface JoinedMember {
 }
 
 export class FakeBroker implements Broker {
-	readonly lifetime = new ConsumerLifetime();
 	readonly heldPublishes: HeldPublish[] = [];
 	private readonly heldCountWaiters: { count: number; reached: () => void }[] =
 		[];

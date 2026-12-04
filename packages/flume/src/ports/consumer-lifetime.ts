@@ -1,12 +1,10 @@
 import { observeSafely } from "./observe-safely";
 
-export type ConsumerFailureReason =
-	"exhausted" | "refused" | "missing-topology" | "failed";
+export type ConsumerFailureReason = "refused" | "missing-topology" | "failed";
 
 export interface ConsumerFailure {
 	readonly status: "terminal";
 	readonly reason: ConsumerFailureReason;
-	readonly scope: "connection" | "subscription";
 	readonly cause?: unknown;
 }
 
@@ -77,48 +75,18 @@ export class ConsumerLifetime implements ConsumerObservation {
 		this.finish({ status: "stopped" });
 	}
 
-	fail(
-		reason: ConsumerFailureReason,
-		cause?: unknown,
-		scope: ConsumerFailure["scope"] = "subscription",
-	): void {
-		this.finish({ status: "terminal", reason, scope, cause });
-	}
-
-	static failConnection(
-		owners: Iterable<ConsumerLifetime>,
-		reason: ConsumerFailureReason,
-		cause?: unknown,
-	): void {
-		const outcome: ConsumerFailure = Object.freeze({
-			status: "terminal",
-			scope: "connection",
-			reason,
-			cause,
-		});
-		const affected: ConsumerLifetime[] = [];
-		for (const owner of owners) {
-			if (owner.commit(outcome)) affected.push(owner);
-		}
-		for (const owner of affected) owner.notify(outcome);
+	fail(reason: ConsumerFailureReason, cause?: unknown): void {
+		this.finish({ status: "terminal", reason, cause });
 	}
 
 	private finish(outcome: ConsumerOutcome): void {
-		if (this.commit(Object.freeze(outcome))) this.notify(outcome);
-	}
-
-	private commit(outcome: ConsumerOutcome): boolean {
 		if (this.current.status === "stopped" || this.current.status === "terminal")
-			return false;
+			return;
 
-		this.current = outcome;
-		this.completion.resolve(outcome);
-		return true;
-	}
-
-	private notify(outcome: ConsumerOutcome): void {
-		for (const listener of this.listeners)
-			observeSafely(() => listener(outcome));
+		const final = Object.freeze(outcome);
+		this.current = final;
+		this.completion.resolve(final);
+		for (const listener of this.listeners) observeSafely(() => listener(final));
 		this.listeners.clear();
 	}
 }

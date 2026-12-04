@@ -45,7 +45,6 @@ export class GuardedProbe {
 		observeSafely(() =>
 			this.delegate.consumerEnded?.(
 				Object.freeze({
-					scope: failure.scope,
 					reason: failure.reason,
 					topic: sub?.topic.name,
 					subscription: sub?.name,

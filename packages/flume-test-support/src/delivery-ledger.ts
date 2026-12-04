@@ -288,9 +288,6 @@ export class DeliveryLedger {
 				signal,
 			);
 		return {
-			get lifetime() {
-				return broker.lifetime;
-			},
 			connect: () => broker.connect(),
 			declare: (declaration) => broker.declare(declaration),
 			close: () => broker.close(),

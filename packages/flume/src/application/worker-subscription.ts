@@ -77,30 +77,11 @@ export class WorkerSubscription {
 		return this.preparing ? { status: "starting" } : state;
 	}
 
-	get dependsOnConnection(): boolean {
-		const state = this.state;
-		return (
-			state.status !== "stopped" &&
-			(state.status !== "terminal" || state.scope === "connection")
-		);
-	}
-
 	get acceptsDelivery(): boolean {
 		const { status } = this.state;
 		return (
 			this.active &&
 			(status === "starting" || status === "running" || status === "stalled")
-		);
-	}
-
-	static endConnection(
-		bindings: readonly WorkerSubscription[],
-		failure: ConsumerFailure,
-	): void {
-		ConsumerLifetime.failConnection(
-			bindings.map((binding) => binding.lifetime),
-			failure.reason,
-			failure.cause,
 		);
 	}
 
@@ -121,7 +102,6 @@ export class WorkerSubscription {
 			} else if (!this.active && !signal.aborted) {
 				this.reportFailure({
 					status: "terminal",
-					scope: "subscription",
 					reason: "failed",
 					cause: new Error("prepared subscription stopped before activation"),
 				});
@@ -145,7 +125,6 @@ export class WorkerSubscription {
 
 				this.reportFailure({
 					status: "terminal",
-					scope: "subscription",
 					reason: "failed",
 					cause,
 				});
@@ -158,7 +137,7 @@ export class WorkerSubscription {
 	}
 
 	end(failure: ConsumerFailure): void {
-		this.lifetime.fail(failure.reason, failure.cause, failure.scope);
+		this.lifetime.fail(failure.reason, failure.cause);
 	}
 
 	close(): Promise<void> {

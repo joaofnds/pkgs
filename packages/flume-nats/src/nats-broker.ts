@@ -3,7 +3,6 @@ import {
 	Broker,
 	BrokerFactory,
 	Bytes,
-	ConsumerLifetime,
 	Declaration,
 	DeliveredMessage,
 	EventId,
@@ -55,7 +54,6 @@ interface Session {
 }
 
 export class NatsBroker implements Broker {
-	readonly lifetime = new ConsumerLifetime().observation;
 	private session?: Session;
 	private dialling = false;
 

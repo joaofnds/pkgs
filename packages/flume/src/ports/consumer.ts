@@ -41,7 +41,6 @@ export interface PreparedConsumer extends RunningConsumer {
 }
 
 export interface Consumer {
-	readonly lifetime?: ConsumerObservation;
 	prepare(
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
@@ -50,7 +49,6 @@ export interface Consumer {
 }
 
 export interface Broker extends Publisher, Consumer {
-	readonly lifetime: ConsumerObservation;
 	connect(): Promise<void>;
 	declare(declaration: Declaration): Promise<void>;
 	close(): Promise<void>;

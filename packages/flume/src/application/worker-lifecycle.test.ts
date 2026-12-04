@@ -4,7 +4,6 @@ import {
 	ConsumerBindingError,
 	type ConsumerEndPolicy,
 	ConsumerLifetime,
-	type ConsumerObservation,
 	DeliveryMode,
 	Envelope,
 	EventId,
@@ -29,7 +28,6 @@ import {
 	FakeDeliveredMessage,
 	FakeProbe,
 	FakeRandom,
-	FakeServer,
 	RecordingHandler,
 } from "../testing";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
@@ -49,9 +47,8 @@ function subscription(name: string) {
 
 function bySubscription(
 	handles: Record<string, () => PreparedConsumer | Promise<PreparedConsumer>>,
-	lifetime?: ConsumerObservation,
 ): Consumer {
-	return { lifetime, prepare: async (sub) => handles[sub.name]() };
+	return { prepare: async (sub) => handles[sub.name]() };
 }
 
 function handle(
@@ -438,26 +435,17 @@ describe(Worker, () => {
 			});
 		});
 
-		describe("with two subscriptions on one connection", () => {
-			let connection: ConsumerLifetime;
+		describe("with two subscriptions", () => {
 			let a: ReturnType<typeof handle>;
 			let b: ReturnType<typeof handle>;
-			let policyCalls: string[];
 			let first: SubscriptionHealth;
 			let sibling: SubscriptionHealth;
 			let run: Worker;
 
 			beforeEach(async () => {
-				connection = new ConsumerLifetime();
 				a = handle();
 				b = handle();
-				policyCalls = [];
-				run = worker(
-					bySubscription({ a: () => a, b: () => b }, connection),
-					(failure) => {
-						policyCalls.push(failure.scope);
-					},
-				);
+				run = worker(bySubscription({ a: () => a, b: () => b }));
 				first = run.register(subscription("a"));
 				sibling = run.register(subscription("b"));
 				await run.start();
@@ -493,54 +481,6 @@ describe(Worker, () => {
 
 				expect(sibling.state.status).toBe("running");
 			});
-
-			describe("when the connection is exhausted after a refusal", () => {
-				beforeEach(async () => {
-					a.lifetime.fail("refused");
-					await first.terminal;
-				});
-
-				it("ends the worker naming the subscriptions still on the connection", async () => {
-					connection.fail("exhausted", new Error("no sockets"), "connection");
-
-					expect(await run.ended).toMatchObject({
-						status: "terminal",
-						reason: "exhausted",
-						scope: "connection",
-						affected: [{ name: "b" }],
-					});
-				});
-
-				it("ends the running sibling", async () => {
-					connection.fail("exhausted", new Error("no sockets"), "connection");
-
-					await run.ended;
-
-					expect(sibling.state).toMatchObject({
-						status: "terminal",
-						reason: "exhausted",
-					});
-				});
-
-				it("keeps the refusal as the refused subscription's end", async () => {
-					connection.fail("exhausted", new Error("no sockets"), "connection");
-
-					await run.ended;
-
-					expect(first.state).toMatchObject({
-						status: "terminal",
-						reason: "refused",
-					});
-				});
-
-				it("asks the end policy about each failure in order", async () => {
-					connection.fail("exhausted", new Error("no sockets"), "connection");
-
-					await run.ended;
-
-					expect(policyCalls).toEqual(["subscription", "connection"]);
-				});
-			});
 		});
 
 		it("lists each subscription's state with its cause in its status", async () => {
@@ -548,14 +488,11 @@ describe(Worker, () => {
 			const refusedReader = handle();
 			const refusal = new Error("group deleted");
 			const run = worker(
-				bySubscription(
-					{
-						running: () => handle(),
-						stalled: () => stalledReader,
-						refused: () => refusedReader,
-					},
-					new ConsumerLifetime(),
-				),
+				bySubscription({
+					running: () => handle(),
+					stalled: () => stalledReader,
+					refused: () => refusedReader,
+				}),
 			);
 			run.register(subscription("running"));
 			run.register(subscription("stalled"));
@@ -567,7 +504,6 @@ describe(Worker, () => {
 			await refused.terminal;
 
 			expect(run.status()).toMatchObject({
-				broker: { status: "running" },
 				subscriptions: [
 					{ name: "running", state: { status: "running" } },
 					{ name: "stalled", state: { status: "stalled" } },
@@ -575,35 +511,11 @@ describe(Worker, () => {
 						name: "refused",
 						state: {
 							status: "terminal",
-							scope: "subscription",
 							reason: "refused",
 							cause: refusal,
 						},
 					},
 				],
-			});
-		});
-
-		it("reports the broker's end in its status", async () => {
-			const broker = new ConsumerLifetime();
-			const lost = new Error("no sockets");
-			const run = worker({
-				lifetime: broker,
-				async prepare() {
-					return handle();
-				},
-			});
-			run.register(subscription("running"));
-			await run.start();
-
-			broker.fail("exhausted", lost, "connection");
-			await run.ended;
-
-			expect(run.status().broker).toEqual({
-				status: "terminal",
-				scope: "connection",
-				reason: "exhausted",
-				cause: lost,
 			});
 		});
 
@@ -659,63 +571,6 @@ describe(Worker, () => {
 			await run.stop();
 
 			expect(activity).toEqual(["stopped"]);
-		});
-
-		it("preserves a shared failure reported during the host decision for a local failure", async () => {
-			const connection = new ConsumerLifetime();
-			const first = handle();
-			const run = worker(
-				bySubscription(
-					{ first: () => first, second: () => handle() },
-					connection,
-				),
-				() => {
-					connection.fail("exhausted", new Error("disconnected"), "connection");
-					return "stop";
-				},
-			);
-			run.register(subscription("first"));
-			const second = run.register(subscription("second"));
-			await run.start();
-
-			first.lifetime.fail("refused");
-
-			expect(await run.ended).toMatchObject({
-				reason: "exhausted",
-				scope: "connection",
-				affected: [{ name: "second" }],
-			});
-			expect(await second.terminal).toMatchObject({ reason: "exhausted" });
-		});
-
-		it("notices an already-ended connection even with no subscriptions", async () => {
-			const broker = new FakeServer().connect({
-				id: "0000000000000001",
-				clock: new FakeClock(),
-				random: new FakeRandom(),
-			});
-			broker.lifetime.fail(
-				"refused",
-				new Error("credentials refused"),
-				"connection",
-			);
-			const run = worker(broker);
-
-			const start = run.start();
-
-			expect(await rejectionOf(start)).toEqual(
-				anError(WorkerEndedError, {
-					outcome: expect.objectContaining({
-						reason: "refused",
-						scope: "connection",
-					}),
-				}),
-			);
-			expect(await run.ended).toMatchObject({
-				status: "terminal",
-				reason: "refused",
-				scope: "connection",
-			});
 		});
 
 		it("keeps binding refusal and cleanup errors separately identifiable", async () => {
@@ -1077,38 +932,7 @@ describe(Worker, () => {
 			});
 		});
 
-		it("preserves a shared end when a subscription observer immediately stops the worker", async () => {
-			const broker = new ConsumerLifetime();
-			const first = handle();
-			const second = handle();
-			const run = worker(
-				bySubscription({ a: () => first, b: () => second }, broker),
-			);
-			const a = run.register(subscription("a"));
-			const b = run.register(subscription("b"));
-			await run.start();
-			a.observeTerminal(() => run.stop());
-
-			ConsumerLifetime.failConnection(
-				[first.lifetime, second.lifetime, broker],
-				"exhausted",
-				"connection ended",
-			);
-
-			expect(await b.terminal).toMatchObject({
-				status: "terminal",
-				scope: "connection",
-				name: "b",
-				cause: "connection ended",
-			});
-			expect(await run.ended).toMatchObject({
-				status: "terminal",
-				reason: "exhausted",
-				affected: [{ name: "a" }, { name: "b" }],
-			});
-		});
-
-		describe("when the provider and consumer unsubscribe callbacks throw", () => {
+		describe("when every subscription's unsubscribe callback throws", () => {
 			const fault = new Error("observer teardown failed");
 			let released: string[];
 			let run: Worker;
@@ -1122,7 +946,6 @@ describe(Worker, () => {
 					},
 				};
 				run = worker({
-					lifetime: observation,
 					async prepare(sub) {
 						return {
 							...handle(async () => {
@@ -1144,7 +967,6 @@ describe(Worker, () => {
 					errors: [
 						{ subscription: "a", cause: fault },
 						{ subscription: "b", cause: fault },
-						fault,
 					],
 				});
 			});

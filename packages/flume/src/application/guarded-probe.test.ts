@@ -38,7 +38,6 @@ describe(GuardedProbe, () => {
 	});
 	const failure: ConsumerFailure = {
 		status: "terminal",
-		scope: "subscription",
 		reason: "failed",
 	};
 	const members: Record<keyof Probe, Member> = {
@@ -141,7 +140,6 @@ describe(GuardedProbe, () => {
 		});
 		const failure: ConsumerFailure = {
 			status: "terminal",
-			scope: "subscription",
 			reason: "refused",
 		};
 

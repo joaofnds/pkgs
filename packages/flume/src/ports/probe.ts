@@ -50,7 +50,6 @@ export interface PublishFailureObservation extends FailureObservation {
 }
 
 export interface ConsumerEndObservation {
-	readonly scope: ConsumerFailure["scope"];
 	readonly reason: ConsumerFailure["reason"];
 	readonly topic?: string;
 	readonly subscription?: string;

@@ -3,7 +3,6 @@ import {
 	Broker,
 	BrokerFactory,
 	Bytes,
-	ConsumerLifetime,
 	Declaration,
 	DeliveredMessage,
 	EventId,
@@ -48,7 +47,6 @@ export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
 }
 
 export class RedisBroker implements Broker {
-	readonly lifetime = new ConsumerLifetime().observation;
 	private readonly control: RedisConnection;
 	private readonly publishing: RedisConnection;
 	private readonly transaction: RedisConnection;

@@ -40,13 +40,12 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 	},
 	consumerEnded(probe) {
 		probe.consumerEnded({
-			scope: "subscription",
 			reason: "failed",
 			cause: error,
 		});
 		return {
 			recorded: probe.consumerEndings,
-			expected: [{ scope: "subscription", reason: "failed", cause: error }],
+			expected: [{ reason: "failed", cause: error }],
 		};
 	},
 	policyFailed(probe) {

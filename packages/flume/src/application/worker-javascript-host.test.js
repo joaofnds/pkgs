@@ -76,7 +76,7 @@ describe(Worker, () => {
 				expect(await reported).toEqual({
 					name: "TypeError",
 					message:
-						"onConsumerEnded must return a synchronous action allowed for this failure",
+						'onConsumerEnded must return "stop", "isolate" or nothing, synchronously',
 				});
 			});
 
