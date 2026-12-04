@@ -2,9 +2,11 @@ import { describe, expect, it } from "bun:test";
 import {
 	DeadLetter,
 	DeliveryMode,
+	FrameTooLargeError,
 	InvalidDeadLetterError,
 	MAX_LIVE_FRAME_BYTES,
 	MAX_PARKING_FRAME_BYTES,
+	ParkingDetails,
 	Topic,
 	TruncatedDeadLetterError,
 } from "../index";
@@ -48,6 +50,126 @@ describe(DeadLetter, () => {
 			expect(construct).toThrow(InvalidDeadLetterError);
 		},
 	);
+
+	it.each<[string, Partial<ParkingDetails>, string]>([
+		[
+			"an empty event id",
+			{ source: { cause: "attempts-exhausted", eventId: "" } },
+			"event id",
+		],
+		[
+			"an ill-formed event id",
+			{ source: { cause: "permanent-failure", eventId: "\ud800" } },
+			"event id",
+		],
+		[
+			"an empty broker id",
+			{ source: { cause: "invalid-envelope", brokerId: "" } },
+			"broker id",
+		],
+		[
+			"an ill-formed broker id",
+			{ source: { cause: "unsupported-envelope-version", brokerId: "\udc00" } },
+			"broker id",
+		],
+		[
+			"an empty quarantine position",
+			{
+				source: {
+					cause: "invalid-envelope",
+					brokerId: "7",
+					provenance: { position: "", format: "native-body" },
+				},
+			},
+			"quarantine provenance",
+		],
+		[
+			"an ill-formed quarantine position",
+			{
+				source: {
+					cause: "invalid-envelope",
+					brokerId: "7",
+					provenance: { position: "\ud800", format: "redis-fields" },
+				},
+			},
+			"quarantine provenance",
+		],
+		["an empty destination", { destination: "" }, "destination"],
+		["an ill-formed destination", { destination: "\ud800" }, "destination"],
+		["a delivery count of 0", { deliveryCount: 0 }, "delivery count"],
+		["a fractional delivery count", { deliveryCount: 1.5 }, "delivery count"],
+		[
+			"a delivery count past the safe integers",
+			{ deliveryCount: 2 ** 53 },
+			"delivery count",
+		],
+		["an invalid parked time", { parkedAt: new Date(Number.NaN) }, "parked at"],
+	])("refuses %s at construction", (_, invalid, field) => {
+		const details: ParkingDetails = {
+			source: { cause: "attempts-exhausted", eventId: "event" },
+			destination: "orders parking",
+			deliveryCount: 2,
+			parkedAt: new Date(42),
+			...invalid,
+		};
+
+		const construct = () => new DeadLetter({ body: new Uint8Array(), details });
+
+		expect(construct).toThrow(
+			expect.objectContaining({ name: "InvalidDeadLetterError", field }),
+		);
+	});
+
+	it.each([
+		["a body", "\0", MAX_LIVE_FRAME_BYTES + 1],
+		["metadata", "\0".repeat(3000), 0],
+	])("refuses %s past the frame bound at construction", (_, eventId, size) => {
+		const construct = () =>
+			new DeadLetter({
+				body: new Uint8Array(size),
+				details: {
+					source: { cause: "attempts-exhausted", eventId },
+					destination: "orders parking",
+					deliveryCount: 2,
+					parkedAt: new Date(42),
+				},
+			});
+
+		expect(construct).toThrow(FrameTooLargeError);
+	});
+
+	describe("with quarantine provenance", () => {
+		function quarantined(body: Uint8Array): DeadLetter {
+			return new DeadLetter({
+				body,
+				details: {
+					source: {
+						cause: "invalid-envelope",
+						brokerId: "7",
+						provenance: { position: "7", format: "native-body" },
+					},
+					destination: "orders parking",
+					deliveryCount: 1,
+					parkedAt: new Date(42),
+					handlerInvoked: false,
+				},
+			});
+		}
+		const fill =
+			MAX_PARKING_FRAME_BYTES - quarantined(new Uint8Array()).toBytes().length;
+
+		it("writes a frame exactly at the parking frame bound", () => {
+			const parkedFrame = quarantined(new Uint8Array(fill)).toBytes();
+
+			expect(parkedFrame.length).toBe(MAX_PARKING_FRAME_BYTES);
+		});
+
+		it("refuses a body one byte past the parking frame bound", () => {
+			expect(() => quarantined(new Uint8Array(fill + 1))).toThrow(
+				FrameTooLargeError,
+			);
+		});
+	});
 
 	it("round-trips the original id and body", () => {
 		const body = new Uint8Array([10, 20, 30]);
@@ -118,6 +240,54 @@ describe(DeadLetter, () => {
 			"a replay id on a permanent failure",
 			frame(3, ["permanent-failure", "event", "parking", 1, 42, true, "r"]),
 			"source",
+		],
+		[
+			"a quarantine position that is not text",
+			frame(3, [
+				"invalid-envelope",
+				"7",
+				"parking",
+				1,
+				42,
+				false,
+				[["7"], "native-body"],
+			]),
+			"quarantine provenance",
+		],
+		[
+			"an event id that is not text",
+			frame(3, ["attempts-exhausted", 7, "parking", 6, 42]),
+			"metadata",
+		],
+		[
+			"a destination that is not text",
+			frame(3, ["attempts-exhausted", "event", 7, 6, 42]),
+			"metadata",
+		],
+		[
+			"a delivery count that is not a number",
+			frame(3, ["attempts-exhausted", "event", "parking", "6", 42]),
+			"metadata",
+		],
+		[
+			"a parked time that is not a number",
+			frame(3, ["attempts-exhausted", "event", "parking", 6, "42"]),
+			"metadata",
+		],
+		[
+			"a fractional parked time",
+			frame(3, ["attempts-exhausted", "event", "parking", 6, 42.5]),
+			"metadata",
+		],
+		[
+			"a parked time past the date range",
+			frame(3, ["attempts-exhausted", "event", "parking", 6, 8.64e15 + 1]),
+			"parked at",
+		],
+		[
+			"a handler invocation that is not a boolean",
+			frame(3, ["attempts-exhausted", "event", "parking", 6, 42, "no"]),
+			"metadata",
 		],
 	])("refuses %s", (_, bytes, field) => {
 		expect(() => DeadLetter.parse(bytes)).toThrow(
