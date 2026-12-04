@@ -19,6 +19,10 @@ import {
 	TopologyEntry,
 	untilAborted,
 } from "@joaofnds/flume";
+import {
+	RedisBrokerOptions,
+	validateRedisBrokerOptions,
+} from "./redis-broker-options";
 import { RedisCompetingConsumer } from "./redis-competing-consumer";
 import {
 	isErrorCode,
@@ -41,10 +45,6 @@ import {
 } from "./redis-keys";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
 
-export interface RedisBrokerOptions {
-	readonly url: string;
-}
-
 export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
 	return (instance) => new RedisBroker(instance, options);
 }
@@ -59,6 +59,8 @@ export class RedisBroker implements Broker {
 		readonly instance: FlumeInstance,
 		private readonly options: RedisBrokerOptions,
 	) {
+		validateRedisBrokerOptions(options);
+
 		this.control = this.open("control");
 		this.publishing = this.open("publish");
 		this.transaction = this.open("transaction");
