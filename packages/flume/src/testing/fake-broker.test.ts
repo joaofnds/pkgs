@@ -163,4 +163,41 @@ describe(FakeBroker, () => {
 		expect(broker.published).toHaveLength(2);
 		expect(broker.publishedTo("b")).toHaveLength(1);
 	});
+
+	describe("when holding publishes", () => {
+		beforeEach(() => broker.holdPublishes());
+
+		it("records a held publish once it is confirmed", async () => {
+			const publishing = broker.publish(new Topic("a"), new Uint8Array([1]));
+			await broker.publishesHeld(1);
+
+			broker.heldPublishes[0].confirm();
+			await publishing;
+
+			expect(broker.publishedTo("a")).toHaveLength(1);
+		});
+
+		it("rejects a held publish with the error it fails with, recording nothing", async () => {
+			const seeded = new Error("broker down");
+			const publishing = broker.publish(new Topic("a"), new Uint8Array([1]));
+			await broker.publishesHeld(1);
+
+			broker.heldPublishes[0].fail(seeded);
+
+			expect(await rejectionOf(publishing)).toBe(seeded);
+			expect(broker.published).toHaveLength(0);
+		});
+
+		it("resolves a wait for held publishes already held", async () => {
+			broker.publish(new Topic("a"), new Uint8Array([1]));
+			broker.publish(new Topic("b"), new Uint8Array([2]));
+
+			await broker.publishesHeld(2);
+
+			expect(broker.heldPublishes.map((held) => held.topic.name)).toEqual([
+				"a",
+				"b",
+			]);
+		});
+	});
 });

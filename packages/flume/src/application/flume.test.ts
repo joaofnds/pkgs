@@ -280,6 +280,26 @@ describe(Flume, () => {
 		});
 	});
 
+	describe("when the publish deadline is out of range", () => {
+		it("refuses construction naming the publish deadline", () => {
+			const construct = () =>
+				new Flume({
+					namespace: "billing",
+					broker,
+					codec: new JsonCodec(),
+					probe: new FakeProbe(),
+					publishDeadlineMs: 99,
+				});
+
+			expect(construct).toThrow(
+				expect.objectContaining({
+					constructor: InvalidFlumeConfigurationError,
+					field: "publishDeadlineMs",
+				}),
+			);
+		});
+	});
+
 	describe("without a clock or random source", () => {
 		let defaulted: Flume;
 

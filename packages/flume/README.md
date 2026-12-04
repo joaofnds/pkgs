@@ -549,15 +549,14 @@ Pluggable seams, all injected into `Flume`:
   `encodeInto(value, destination)` for binary formats. `emitEncoded(topic, bytes)`
   checks the size and copies bytes a caller already encoded. The receiving codec
   must understand those bytes.
-- **`admission`** limits the core dispatcher's in-flight frame staging. Defaults
-  are 64 operations and 2 MiB. Facades sharing a Redis or JetStream broker
-  share its transport budget. Use the adapter’s `transport.publish` options to
-  set its count, byte and deadline limits. A per-facade allowance can further
-  restrict staging. Each active dispatch reserves one slot and an
-  allowance for its payload capacity and frame overhead until publish settles.
-  At capacity, a publish rejects
-  with `PublishAdmissionError` before encoding. Encoded payloads are limited to
-  60 KiB, live frames to 64 KiB, and parking frames to 80 KiB.
+- **`publishDeadlineMs`** bounds how long `emit` waits for room in the publish
+  window, counted from the call. It accepts 100 through 10000 ms and defaults
+  to 5000. The window holds up to 64 publishes or 2 MiB of encoded frames until
+  the broker settles each one, and admits waiting publishes in call order. A
+  publish still waiting at the deadline rejects with `PublishOutcomeError`,
+  outcome `refused` and cause `window-full`, and is never sent. Encoded
+  payloads are limited to 60 KiB, live frames to 64 KiB, and parking frames to
+  80 KiB.
 - **`Clock`** gives wall time, monotonic time and cancellable timers, and
   **`Random`** gives jitter fractions and event ids. Pass `FakeClock` and
   `FakeRandom` in tests. A Flume built without them uses `SystemClock` and

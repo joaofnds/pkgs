@@ -296,8 +296,7 @@ export class DeliveryLedger {
 			get lifetime() {
 				return broker.lifetime;
 			},
-			publishWindow: broker.publishWindow,
-			publish: (topic, body, staged) => broker.publish(topic, body, staged),
+			publish: (topic, body) => broker.publish(topic, body),
 			prepare,
 			consume: async (sub, deliver) =>
 				activateConsumer(await prepare(sub, deliver)),

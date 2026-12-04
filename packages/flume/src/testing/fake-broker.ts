@@ -13,6 +13,7 @@ import { ConsumerLifetime } from "../ports/consumer-lifetime";
 import { PublishOutcomeError } from "../ports/publish-outcome-error";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeDeliveredMessage } from "./fake-delivered-message";
+import { HeldPublish } from "./held-publish";
 import { PublishedMessage } from "./published-message";
 
 interface Registration {
@@ -24,6 +25,10 @@ interface Registration {
 export class FakeBroker implements Broker {
 	readonly lifetime = new ConsumerLifetime();
 	readonly published: PublishedMessage[] = [];
+	readonly heldPublishes: HeldPublish[] = [];
+	private readonly heldCountWaiters: { count: number; reached: () => void }[] =
+		[];
+	private holding = false;
 	private readonly registrations = new Map<string, Registration>();
 	private ackError: unknown;
 
@@ -33,8 +38,36 @@ export class FakeBroker implements Broker {
 		this.ackError = error;
 	}
 
+	holdPublishes(): void {
+		this.holding = true;
+	}
+
+	publishesHeld(count: number): Promise<void> {
+		const reached = Promise.withResolvers<void>();
+		this.heldCountWaiters.push({ count, reached: reached.resolve });
+		this.wakeHeldCountWaiters();
+		return reached.promise;
+	}
+
 	async publish(topic: Topic, body: Bytes): Promise<void> {
+		if (this.holding) await this.hold(new HeldPublish(topic, body));
+
 		this.published.push(new PublishedMessage(topic, body));
+	}
+
+	private hold(held: HeldPublish): Promise<void> {
+		this.heldPublishes.push(held);
+		this.wakeHeldCountWaiters();
+		return held.settled;
+	}
+
+	private wakeHeldCountWaiters(): void {
+		for (const waiter of [...this.heldCountWaiters]) {
+			if (this.heldPublishes.length < waiter.count) continue;
+
+			this.heldCountWaiters.splice(this.heldCountWaiters.indexOf(waiter), 1);
+			waiter.reached();
+		}
 	}
 
 	async consume(

@@ -6,33 +6,26 @@ import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
 import { Probe } from "../ports/probe";
 import { PublishOutcomeError } from "../ports/publish-outcome-error";
-import {
-	PublishReservation,
-	PublishWindow,
-	PublishWindowOptions,
-} from "../ports/publish-window";
 import { Publisher } from "../ports/publisher";
 import { Random } from "../ports/random";
 import { Envelope } from "./envelope";
-import { MAX_ENCODING_OVERHEAD } from "./envelope-format";
 import { GuardedProbe } from "./guarded-probe";
+import { PublishWindow } from "./publish-window";
 
 export interface PublishOptions {
 	readonly id?: string;
 }
 
-export type PublishAdmission = Pick<
-	PublishWindowOptions,
-	"maxCount" | "maxBytes"
->;
+export const DEFAULT_PUBLISH_DEADLINE_MS = 5_000;
+export const MIN_PUBLISH_DEADLINE_MS = 100;
+export const MAX_PUBLISH_DEADLINE_MS = 10_000;
 
 export class Dispatcher {
 	private readonly probe: GuardedProbe;
 	private readonly producer: string;
 	private readonly encodePayload?: Codec["encodeInto"];
+	private readonly publishDeadlineMs: number;
 	private readonly window: PublishWindow;
-	private readonly sharedWindow?: PublishWindow;
-	private readonly localLimit?: PublishWindow;
 
 	constructor(
 		private readonly publisher: Publisher,
@@ -42,19 +35,14 @@ export class Dispatcher {
 		probe: Probe,
 		options: {
 			producer: string;
-			admission?: PublishAdmission;
+			publishDeadlineMs?: number;
 		},
 	) {
 		EventId.validatePart(options.producer, "producer");
 		this.producer = options.producer;
+		this.publishDeadlineMs = publishDeadline(options.publishDeadlineMs);
 		this.encodePayload = codec.encodeInto?.bind(codec);
-		this.sharedWindow = publisher.publishWindow;
-		this.window =
-			this.sharedWindow ??
-			PublishWindow.forDispatcher(clock, options.admission);
-		if (this.sharedWindow && options.admission !== undefined)
-			this.localLimit = PublishWindow.forDispatcher(clock, options.admission);
-
+		this.window = new PublishWindow(clock);
 		this.probe = new GuardedProbe(probe);
 	}
 
@@ -94,44 +82,28 @@ export class Dispatcher {
 		writePayload: (destination: Bytes) => number,
 	): Promise<void> {
 		topic.requirePublishable();
+		const deadline = this.clock.monotonicNow() + this.publishDeadlineMs;
 		const id = new EventId({
 			producer: this.producer,
 			value: options.id ?? this.random.id(),
 		});
-		const reserved = capacity + MAX_ENCODING_OVERHEAD;
-		const local = this.localLimit?.stage(reserved);
-		let staged: PublishReservation | undefined;
-		try {
-			staged = this.window.stage(reserved);
-			const bytes = Envelope.encode(
-				{
-					id,
-					dispatchedAt: this.clock.now(),
-				},
-				capacity,
-				writePayload,
-			);
-			await this.send(topic, bytes, id, staged);
-		} finally {
-			staged?.release();
-			local?.release();
-		}
-	}
+		const bytes = Envelope.encode(
+			{ id, dispatchedAt: this.clock.now() },
+			capacity,
+			writePayload,
+		);
 
-	private async send(
-		topic: Topic,
-		bytes: Bytes,
-		id: EventId,
-		staged: PublishReservation,
-	): Promise<void> {
 		try {
-			if (staged.remainingMs() === 0)
-				throw new PublishOutcomeError("refused", "deadline", id);
-			await this.publisher.publish(
-				topic,
-				bytes,
-				this.sharedWindow ? staged : undefined,
+			const reservation = await this.window.admit(
+				bytes.byteLength,
+				id,
+				deadline,
 			);
+			try {
+				await this.publisher.publish(topic, bytes);
+			} finally {
+				reservation.release();
+			}
 		} catch (error) {
 			this.probe.dispatchFailed(topic, error);
 			if (error instanceof PublishOutcomeError)
@@ -141,4 +113,19 @@ export class Dispatcher {
 		}
 		this.probe.dispatched(topic);
 	}
+}
+
+function publishDeadline(input: number | undefined): number {
+	const deadline = input === undefined ? DEFAULT_PUBLISH_DEADLINE_MS : input;
+	if (
+		!Number.isSafeInteger(deadline) ||
+		deadline < MIN_PUBLISH_DEADLINE_MS ||
+		deadline > MAX_PUBLISH_DEADLINE_MS
+	)
+		throw new InvalidFlumeConfigurationError(
+			"publishDeadlineMs",
+			`an integer from ${MIN_PUBLISH_DEADLINE_MS} through ${MAX_PUBLISH_DEADLINE_MS} ms`,
+		);
+
+	return deadline;
 }

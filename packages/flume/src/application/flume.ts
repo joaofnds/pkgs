@@ -18,7 +18,7 @@ import { Broker } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
 import { SystemRandom } from "../random/system-random";
-import { Dispatcher, PublishAdmission, PublishOptions } from "./dispatcher";
+import { Dispatcher, PublishOptions } from "./dispatcher";
 import { Worker } from "./worker";
 import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
@@ -43,7 +43,7 @@ export class Flume {
 		clock?: Clock;
 		random?: Random;
 		probe: Probe;
-		admission?: PublishAdmission;
+		publishDeadlineMs?: number;
 		onConsumerEnded?: ConsumerEndPolicy;
 	}) {
 		validateAddressPart(props.namespace, "namespace");
@@ -57,7 +57,10 @@ export class Flume {
 			clock,
 			random,
 			props.probe,
-			{ producer: props.namespace, admission: props.admission },
+			{
+				producer: props.namespace,
+				publishDeadlineMs: props.publishDeadlineMs,
+			},
 		);
 		this.worker = new Worker(
 			props.broker,

@@ -1,22 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it } from "bun:test";
 import {
 	type Bytes,
 	type Codec,
 	Dispatcher,
 	Envelope,
+	EventId,
 	FrameTooLargeError,
 	InvalidFlumeConfigurationError,
 	JsonCodec,
 	JsonRecord,
-	MAX_LIVE_FRAME_BYTES,
 	MAX_PAYLOAD_BYTES,
 	type Probe,
-	type PublishAdmission,
-	PublishAdmissionError,
+	PUBLISH_WINDOW_MAX_BYTES,
+	PUBLISH_WINDOW_MAX_COUNT,
 	type Publisher,
 	PublishOutcomeError,
-	type PublishReservation,
-	PublishWindow,
 	Topic,
 } from "../index";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
@@ -35,44 +33,9 @@ class FailingPublisher implements Publisher {
 	}
 }
 
-class GatedPublisher implements Publisher {
-	readonly sent: Bytes[] = [];
-	private readonly gate = Promise.withResolvers<void>();
-
-	async publish(_topic: Topic, body: Bytes): Promise<void> {
-		this.sent.push(body);
-		if (this.sent.length === 1) await this.gate.promise;
-	}
-
-	open(): void {
-		this.gate.resolve();
-	}
-}
-
-class ReplyLosingPublisher implements Publisher {
-	readonly publishWindow: PublishWindow;
-	readonly transports: PublishReservation[] = [];
-
-	constructor(
-		clock: FakeClock,
-		private readonly lost: Error,
-	) {
-		this.publishWindow = new PublishWindow(clock, { maxCount: 1 });
-	}
-
-	async publish(
-		_topic: Topic,
-		body: Bytes,
-		staged?: PublishReservation,
-	): Promise<void> {
-		this.transports.push(this.publishWindow.transport(body.byteLength, staged));
-		throw this.lost;
-	}
-}
-
 describe(Dispatcher, () => {
 	const topic = new Topic("user.created");
-	const admissionTimeoutMs = 5_000;
+	const publishDeadlineMs = 5_000;
 	let broker: FakeBroker;
 	let codec: JsonCodec;
 	let clock: FakeClock;
@@ -93,7 +56,7 @@ describe(Dispatcher, () => {
 			codec?: Codec;
 			probe?: Probe;
 			producer?: string;
-			admission?: PublishAdmission;
+			publishDeadlineMs?: number;
 		} = {},
 	): Dispatcher {
 		return new Dispatcher(
@@ -102,7 +65,10 @@ describe(Dispatcher, () => {
 			clock,
 			random,
 			props.probe ?? probe,
-			{ producer: props.producer ?? "test", admission: props.admission },
+			{
+				producer: props.producer ?? "test",
+				publishDeadlineMs: props.publishDeadlineMs,
+			},
 		);
 	}
 
@@ -143,29 +109,6 @@ describe(Dispatcher, () => {
 		await dispatcher({ codec: new RawBytesCodec() }).dispatch(topic, bytes);
 
 		expect(publishedEnvelope().payload).toEqual(bytes);
-	});
-
-	it("sends a small event through the minimum shared byte window", async () => {
-		const publishWindow = new PublishWindow(clock, {
-			maxBytes: MAX_LIVE_FRAME_BYTES,
-		});
-		const frames: Bytes[] = [];
-		const publisher: Publisher = {
-			publishWindow,
-			async publish(_topic, body, staged) {
-				const request = publishWindow.transport(
-					2 * (body.byteLength + 160),
-					staged,
-				);
-				frames.push(Uint8Array.from(body));
-				request.release();
-			},
-		};
-
-		await dispatcher({ publisher }).dispatch(topic, "ok");
-
-		expect(frames).toHaveLength(1);
-		expect(publishWindow.snapshot()).toEqual({ count: 0, bytes: 0 });
 	});
 
 	it("reports the dispatch to the probe", async () => {
@@ -326,29 +269,6 @@ describe(Dispatcher, () => {
 		});
 	});
 
-	describe("when the admission deadline passes while encoding", () => {
-		it("refuses the publish without sending it", async () => {
-			const slowCodec: Codec = {
-				encodeInto: (value, destination) => {
-					clock.advance(admissionTimeoutMs);
-					return codec.encodeInto(value, destination);
-				},
-				decode: (bytes) => codec.decode(bytes),
-			};
-
-			const dispatched = dispatcher({ codec: slowCodec }).dispatch(
-				topic,
-				"order",
-			);
-
-			expect(await rejectionOf(dispatched)).toBeInstanceOf(PublishOutcomeError);
-			expect(await rejectionOf(dispatched)).toMatchObject({
-				outcome: "refused",
-			});
-			expect(broker.published).toHaveLength(0);
-		});
-	});
-
 	describe("when the codec only decodes", () => {
 		it("refuses to encode a payload", async () => {
 			const service = dispatcher({ codec: { decode: (bytes) => bytes } });
@@ -361,68 +281,188 @@ describe(Dispatcher, () => {
 		});
 	});
 
-	describe.each([
-		["count", { maxCount: 1, maxBytes: MAX_LIVE_FRAME_BYTES * 2 }],
-		["bytes", { maxCount: 2, maxBytes: MAX_LIVE_FRAME_BYTES }],
-	] as const)("when %s credits are full", (_, admission) => {
-		let publisher: GatedPublisher;
-		let limited: Dispatcher;
-		let held: Promise<void>;
+	describe("when the publish deadline is outside 100 to 10000 ms", () => {
+		it.each([99, 10_001, 1_000.5, Number.NaN])(
+			"refuses %p as its publish deadline",
+			(publishDeadlineMs) => {
+				const construct = () => dispatcher({ publishDeadlineMs });
 
-		beforeEach(() => {
-			publisher = new GatedPublisher();
-			limited = dispatcher({ publisher, admission });
-			held = limited.dispatch(topic, new JsonRecord([["payload", "held"]]));
-		});
-
-		afterEach(async () => {
-			publisher.open();
-			await held;
-		});
-
-		it("refuses before encoding", async () => {
-			const refused = limited.dispatch(topic, undefined);
-
-			expect(await rejectionOf(refused)).toBeInstanceOf(PublishAdmissionError);
-			expect(publisher.sent).toHaveLength(1);
-		});
-
-		it("admits a dispatch once the held publish settles", async () => {
-			publisher.open();
-			await held;
-
-			await limited.dispatch(topic, new JsonRecord([["payload", "released"]]));
-
-			expect(publisher.sent).toHaveLength(2);
-		});
+				expect(construct).toThrow(
+					expect.objectContaining({
+						constructor: InvalidFlumeConfigurationError,
+						field: "publishDeadlineMs",
+					}),
+				);
+			},
+		);
 	});
 
-	describe("when a shared window holds a publish whose outcome is unknown", () => {
-		let publisher: ReplyLosingPublisher;
+	describe("publish window", () => {
+		const frameOverhead = new Envelope({
+			id: new EventId({ producer: "test", value: "e-00" }),
+			dispatchedAt: new Date(0),
+			payload: new Uint8Array(0),
+		}).toBytes().byteLength;
+		let windowed: Dispatcher;
 
-		beforeEach(async () => {
-			publisher = new ReplyLosingPublisher(clock, new Error("reply lost"));
-			await Promise.allSettled([
-				dispatcher({ publisher, producer: "billing" }).dispatch(topic, "order"),
+		beforeEach(() => {
+			broker.holdPublishes();
+			windowed = dispatcher();
+		});
+
+		const evenFrameBytes = PUBLISH_WINDOW_MAX_BYTES / PUBLISH_WINDOW_MAX_COUNT;
+
+		function emitFrame(index: number, frameBytes: number): Promise<void> {
+			return windowed.dispatchEncoded(
+				topic,
+				new Uint8Array(frameBytes - frameOverhead),
+				{ id: `e-${String(index).padStart(2, "0")}` },
+			);
+		}
+
+		function emitEvenFramesLeavingOne(): Promise<void>[] {
+			return Array.from({ length: PUBLISH_WINDOW_MAX_COUNT - 1 }, (_, index) =>
+				emitFrame(index, evenFrameBytes),
+			);
+		}
+
+		function emitPayloads(count: number, payloadBytes: number) {
+			return Array.from({ length: count }, (_, index) =>
+				windowed.dispatchEncoded(topic, new Uint8Array(payloadBytes), {
+					id: `e-${index}`,
+				}),
+			);
+		}
+
+		function confirmHeld(): void {
+			for (const held of broker.heldPublishes) held.confirm();
+		}
+
+		function heldIds(): string[] {
+			return broker.heldPublishes.map(
+				(held) => Envelope.parse(held.body).id.value,
+			);
+		}
+
+		it("sends the 65th publish once a held publish settles", async () => {
+			emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
+
+			broker.heldPublishes[0].confirm();
+			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT + 1);
+
+			expect(heldIds().at(-1)).toBe(`e-${PUBLISH_WINDOW_MAX_COUNT}`);
+		});
+
+		it("sends 65 1 KiB publishes and two 10-byte ones as held publishes settle, refusing none", async () => {
+			const emits = [
+				...emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024),
+				windowed.dispatchEncoded(topic, new Uint8Array(10), { id: "small-1" }),
+				windowed.dispatchEncoded(topic, new Uint8Array(10), { id: "small-2" }),
+			];
+			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
+
+			confirmHeld();
+			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT + 3);
+			confirmHeld();
+
+			expect(await Promise.all(emits)).toHaveLength(
+				PUBLISH_WINDOW_MAX_COUNT + 3,
+			);
+		});
+
+		it("sends the 65th publish once a held publish fails", async () => {
+			const emits = emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
+
+			broker.heldPublishes[0].fail(new Error("broker down"));
+			await rejectionOf(emits[0]);
+			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT + 1);
+
+			expect(heldIds().at(-1)).toBe(`e-${PUBLISH_WINDOW_MAX_COUNT}`);
+		});
+
+		it("sends a waiting publish that gets room 1 ms before the publish deadline", async () => {
+			emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
+
+			clock.advance(publishDeadlineMs - 1);
+			broker.heldPublishes[0].confirm();
+			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT + 1);
+
+			expect(heldIds().at(-1)).toBe(`e-${PUBLISH_WINDOW_MAX_COUNT}`);
+		});
+
+		it("sends a frame that exactly fills the remaining bytes", async () => {
+			emitEvenFramesLeavingOne();
+
+			emitFrame(PUBLISH_WINDOW_MAX_COUNT - 1, evenFrameBytes);
+			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
+
+			expect(heldIds().at(-1)).toBe(`e-${PUBLISH_WINDOW_MAX_COUNT - 1}`);
+		});
+
+		it("sends a smaller later publish only after an earlier waiting one", async () => {
+			emitEvenFramesLeavingOne();
+			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT - 1);
+			emitFrame(PUBLISH_WINDOW_MAX_COUNT - 1, evenFrameBytes + 1);
+			emitFrame(PUBLISH_WINDOW_MAX_COUNT, frameOverhead);
+
+			broker.heldPublishes[0].confirm();
+			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT + 1);
+
+			expect(heldIds().slice(-2)).toEqual([
+				`e-${PUBLISH_WINDOW_MAX_COUNT - 1}`,
+				`e-${PUBLISH_WINDOW_MAX_COUNT}`,
 			]);
 		});
 
-		it("refuses another producer's dispatch", async () => {
-			const refused = dispatcher({ publisher, producer: "receipts" }).dispatch(
-				topic,
-				"receipt",
-			);
+		describe("when no publish settles before the publish deadline", () => {
+			it("refuses the 65th publish as window-full without sending it", async () => {
+				const emits = emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
-			expect(await rejectionOf(refused)).toBeInstanceOf(PublishAdmissionError);
-		});
+				clock.advance(publishDeadlineMs);
 
-		it("frees the window once the transport releases the publish", () => {
-			publisher.transports[0].release();
-
-			expect(publisher.publishWindow.snapshot()).toEqual({
-				count: 0,
-				bytes: 0,
+				expect(await rejectionOf(emits[PUBLISH_WINDOW_MAX_COUNT])).toEqual(
+					expect.objectContaining({
+						constructor: PublishOutcomeError,
+						outcome: "refused",
+						cause: "window-full",
+					}),
+				);
+				expect(heldIds()).not.toContain(`e-${PUBLISH_WINDOW_MAX_COUNT}`);
 			});
+
+			it("refuses a frame one byte larger than the remaining bytes", async () => {
+				emitEvenFramesLeavingOne();
+				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT - 1);
+
+				const over = emitFrame(
+					PUBLISH_WINDOW_MAX_COUNT - 1,
+					evenFrameBytes + 1,
+				);
+				clock.advance(publishDeadlineMs);
+
+				expect(await rejectionOf(over)).toMatchObject({ cause: "window-full" });
+			});
+
+			it.each([100, 10_000])(
+				"refuses at a configured deadline of %d ms",
+				async (deadlineMs) => {
+					windowed = dispatcher({ publishDeadlineMs: deadlineMs });
+					const emits = emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+					await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
+
+					clock.advance(deadlineMs);
+
+					expect(
+						await rejectionOf(emits[PUBLISH_WINDOW_MAX_COUNT]),
+					).toMatchObject({
+						cause: "window-full",
+					});
+				},
+			);
 		});
 	});
 });
