@@ -104,6 +104,7 @@ describe("flume consumer", () => {
 
 		const chargeCard = new RecordingHandler();
 		const sendReceipt = new RecordingHandler();
+		flume.topic("order.placed");
 		flume.on("order.placed", "charge-card", chargeCard);
 		flume.on("order.placed", "send-receipt", sendReceipt);
 		const broker = server.broker(flume.instanceId);
