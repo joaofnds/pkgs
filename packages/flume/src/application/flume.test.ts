@@ -265,6 +265,24 @@ describe(Flume, () => {
 				}),
 			);
 		});
+
+		it("refuses an option the subscription does not support, naming it", () => {
+			const options = { retry: undefined, concurrency: 4 };
+
+			const register = () =>
+				flume.on(
+					"user.created",
+					"send-welcome",
+					new RecordingHandler(),
+					options,
+				);
+
+			expect(register).toThrow(
+				anError(InvalidFlumeConfigurationError, {
+					field: "subscription.concurrency",
+				}),
+			);
+		});
 	});
 
 	describe("when emitting", () => {

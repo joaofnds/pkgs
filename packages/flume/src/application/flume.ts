@@ -98,11 +98,13 @@ export class Flume {
 			backoff,
 			...unsupported
 		} = options;
-		for (const option of Object.keys(unsupported))
+		const [option] = Object.keys(unsupported);
+		if (option !== undefined)
 			throw new InvalidFlumeConfigurationError(
 				`subscription.${option}`,
 				"a supported option",
 			);
+
 		return this.worker.register(
 			new Subscription({
 				topic: new Topic(topic),
