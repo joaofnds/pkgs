@@ -31,9 +31,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	) {}
 
 	async park(destination: ParkingAddress, frame: Bytes): Promise<void> {
-		if (this.binding && !this.binding.isCurrent())
-			throw new SettlementUnconfirmedError();
-
+		this.requireCurrent();
 		await this.binding?.publish(destination, frame);
 		this.parked = new PublishedMessage(destination, frame);
 	}
