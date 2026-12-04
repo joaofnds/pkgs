@@ -14,7 +14,7 @@ import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
 import { PublishesTwice } from "./mutants/publishes-twice";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
-import { ReadsEveryEntryAsPresent } from "./mutants/reads-every-entry-as-present";
+import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
@@ -48,7 +48,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	},
 	"holds a subscription on an undeclared topic in starting until the owner declares it":
 		{
-			decorator: () => (healthy) => new ReadsEveryEntryAsPresent(healthy),
+			decorator: () => (healthy) => new ReadsEveryTopicEntryAsPresent(healthy),
 			failsOn:
 				"the start resolves with the subscription waiting in starting, and once admitted it handles the owner's event",
 		},

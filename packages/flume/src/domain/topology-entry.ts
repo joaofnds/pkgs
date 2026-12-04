@@ -1,9 +1,18 @@
 import { DeliveryMode } from "./delivery-mode";
+import { InvalidRecordEntryError } from "./invalid-record-entry-error";
 import { RetentionStrategy } from "./retention";
 import { Subscription } from "./subscription";
 import { TopicDeclaration } from "./topic-declaration";
 
 export const TOPOLOGY_ENTRY_VERSION = 1;
+
+export type TopologyEntryKind = "topic" | "subscription";
+
+export interface SettingDifference {
+	readonly field: string;
+	readonly declared: string | number;
+	readonly actual: string | number;
+}
 
 export type TopologyEntrySettings =
 	| { readonly strategy: RetentionStrategy; readonly maxAgeMs: number }
@@ -47,6 +56,30 @@ export class TopologyEntry {
 		});
 	}
 
+	static decode(bytes: Uint8Array, kind: TopologyEntryKind): TopologyEntry {
+		const value = parse(bytes);
+		if (!isRecord(value)) throw new InvalidRecordEntryError("entry");
+
+		const { owner, declaredAt, settings } = value;
+		if (typeof owner !== "string") throw new InvalidRecordEntryError("owner");
+		if (typeof declaredAt !== "number")
+			throw new InvalidRecordEntryError("declaredAt");
+
+		return new TopologyEntry(owner, declaredAt, decodeSettings(settings, kind));
+	}
+
+	differencesFrom(declared: TopologyEntry): readonly SettingDifference[] {
+		const recorded: Readonly<Record<string, string | number>> = this.settings;
+
+		return Object.entries(declared.settings)
+			.filter(([field, value]) => recorded[field] !== value)
+			.map(([field, value]) => ({
+				field,
+				declared: value,
+				actual: recorded[field],
+			}));
+	}
+
 	encode(): Uint8Array {
 		return new TextEncoder().encode(
 			JSON.stringify({
@@ -58,4 +91,41 @@ export class TopologyEntry {
 			}),
 		);
 	}
+}
+
+function parse(bytes: Uint8Array): unknown {
+	try {
+		return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+	} catch (cause) {
+		throw new InvalidRecordEntryError("encoding", cause);
+	}
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function decodeSettings(
+	value: unknown,
+	kind: TopologyEntryKind,
+): TopologyEntrySettings {
+	if (!isRecord(value)) throw new InvalidRecordEntryError("settings");
+
+	const { strategy, maxAgeMs, delivery, leaseMs, maxAttempts } = value;
+	if (
+		kind === "topic" &&
+		strategy === "untilAcknowledged" &&
+		typeof maxAgeMs === "number"
+	)
+		return { strategy, maxAgeMs };
+	if (
+		kind === "subscription" &&
+		(delivery === DeliveryMode.Competing ||
+			delivery === DeliveryMode.Broadcast) &&
+		typeof leaseMs === "number" &&
+		typeof maxAttempts === "number"
+	)
+		return { delivery, leaseMs, maxAttempts };
+
+	throw new InvalidRecordEntryError("settings");
 }

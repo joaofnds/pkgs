@@ -9,8 +9,26 @@ import {
 	TopologyEntry,
 } from "../index";
 import { RecordingHandler } from "../testing/recording-handler";
+import { InvalidRecordEntryError } from "./invalid-record-entry-error";
 
 const DECLARED_AT = 1_780_000_000_000;
+
+function text(value: string): Uint8Array {
+	return new TextEncoder().encode(value);
+}
+
+function json(value: unknown): Uint8Array {
+	return text(JSON.stringify(value));
+}
+
+function refusal(decode: () => unknown): unknown {
+	try {
+		decode();
+	} catch (error) {
+		return error;
+	}
+	throw new Error("decoded without a refusal");
+}
 
 function decoded(entry: TopologyEntry): unknown {
 	return JSON.parse(new TextDecoder().decode(entry.encode()));
@@ -57,6 +75,142 @@ describe(TopologyEntry, () => {
 				state: "active",
 				settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 3 },
 			});
+		});
+	});
+
+	describe("decode", () => {
+		it.each([
+			[
+				"topic",
+				"topic",
+				TopologyEntry.forTopic(
+					new TopicDeclaration({
+						topic: new Topic("orders.created"),
+						owner: "billing",
+						retention: Retention.untilAcknowledged({ maxAgeMs: 3_600_000 }),
+					}),
+					DECLARED_AT,
+				),
+			],
+			[
+				"subscription",
+				"subscription",
+				TopologyEntry.forSubscription(
+					new Subscription({
+						topic: new Topic("orders.created"),
+						namespace: "shipping",
+						name: "label",
+						handler: new RecordingHandler(),
+						retry: new RetryPolicy({ maxAttempts: 3 }),
+						delivery: DeliveryMode.Competing,
+					}),
+					DECLARED_AT,
+				),
+			],
+			[
+				"broadcast subscription",
+				"subscription",
+				TopologyEntry.forSubscription(
+					new Subscription({
+						topic: new Topic("orders.created"),
+						namespace: "shipping",
+						name: "audit",
+						handler: new RecordingHandler(),
+						retry: new RetryPolicy({ maxAttempts: 3 }),
+						delivery: DeliveryMode.Broadcast,
+					}),
+					DECLARED_AT,
+				),
+			],
+		] as const)("reads back a %s entry it encoded", (_, kind, entry) => {
+			expect(TopologyEntry.decode(entry.encode(), kind)).toEqual(entry);
+		});
+
+		describe("when the bytes are not a record entry", () => {
+			const topicSettings = { strategy: "untilAcknowledged", maxAgeMs: 60_000 };
+			const subscriptionSettings = {
+				delivery: "competing",
+				leaseMs: 30_000,
+				maxAttempts: 3,
+			};
+
+			function entry(settings: unknown): Uint8Array {
+				return json({ owner: "billing", declaredAt: 1, settings });
+			}
+
+			it.each([
+				[
+					"encoding",
+					"an owner that is not UTF-8",
+					"topic",
+					new Uint8Array([...text('{"owner":"'), 0xff, ...text('"}')]),
+				],
+				["encoding", "text that is not JSON", "topic", text("{")],
+				["entry", "a JSON array", "topic", json([])],
+				[
+					"owner",
+					"no owner",
+					"topic",
+					json({ declaredAt: 1, settings: topicSettings }),
+				],
+				[
+					"declaredAt",
+					"a declaredAt that is text",
+					"topic",
+					json({ owner: "billing", declaredAt: "1", settings: topicSettings }),
+				],
+				["settings", "no settings", "topic", entry(undefined)],
+				[
+					"settings",
+					"a strategy it does not know",
+					"topic",
+					entry({ ...topicSettings, strategy: "forever" }),
+				],
+				[
+					"settings",
+					"a maxAgeMs that is text",
+					"topic",
+					entry({ ...topicSettings, maxAgeMs: "60000" }),
+				],
+				[
+					"settings",
+					"subscription settings at a topic address",
+					"topic",
+					entry(subscriptionSettings),
+				],
+				[
+					"settings",
+					"topic settings at a subscription address",
+					"subscription",
+					entry(topicSettings),
+				],
+				[
+					"settings",
+					"a delivery it does not know",
+					"subscription",
+					entry({ ...subscriptionSettings, delivery: "fanout" }),
+				],
+				[
+					"settings",
+					"a leaseMs that is text",
+					"subscription",
+					entry({ ...subscriptionSettings, leaseMs: "1" }),
+				],
+				[
+					"settings",
+					"a maxAttempts that is text",
+					"subscription",
+					entry({ ...subscriptionSettings, maxAttempts: "1" }),
+				],
+			] as const)(
+				"refuses it as an invalid %s given %s",
+				(field, _, kind, bytes) => {
+					const error = refusal(() => TopologyEntry.decode(bytes, kind));
+
+					expect(error).toBeInstanceOf(InvalidRecordEntryError);
+					expect(error).toHaveProperty("field", field);
+				},
+			);
 		});
 	});
 

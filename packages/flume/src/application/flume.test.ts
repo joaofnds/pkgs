@@ -395,6 +395,90 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when an earlier instance declared different settings", () => {
+			const hourly = Retention.untilAcknowledged({ maxAgeMs: 3_600_000 });
+			const daily = Retention.untilAcknowledged({ maxAgeMs: 86_400_000 });
+
+			async function declaredEarlier(declare: (earlier: Flume) => void) {
+				const earlier = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				owners.push(earlier);
+				declare(earlier);
+				await earlier.start();
+			}
+
+			it("reports a topic setting its record holds differently as topology drift", async () => {
+				await declaredEarlier((earlier) =>
+					earlier.topic("orders", { retention: hourly }),
+				);
+				flume.topic("orders", { retention: daily });
+
+				await flume.start();
+
+				expect(probe.topologyDrifts).toEqual([
+					{
+						topic: "orders",
+						field: "maxAgeMs",
+						declared: 86_400_000,
+						actual: 3_600_000,
+					},
+				]);
+			});
+
+			it("reports a subscription setting its record holds differently as topology drift", async () => {
+				await declaredEarlier((earlier) => {
+					earlier.topic("orders");
+					earlier.on("orders", "charge", new RecordingHandler(), {
+						retry: new RetryPolicy({ maxAttempts: 3 }),
+					});
+				});
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler(), {
+					retry: new RetryPolicy({ maxAttempts: 7 }),
+				});
+
+				await flume.start();
+
+				expect(probe.topologyDrifts).toEqual([
+					{
+						topic: "orders",
+						namespace: "billing",
+						subscription: "charge",
+						field: "maxAttempts",
+						declared: 7,
+						actual: 3,
+					},
+				]);
+			});
+
+			it("leaves the record entry as the earlier instance wrote it", async () => {
+				await declaredEarlier((earlier) =>
+					earlier.topic("orders", { retention: hourly }),
+				);
+				flume.topic("orders", { retention: daily });
+
+				await flume.start();
+
+				expect(server.topicEntry("orders")).toMatchObject({
+					settings: { maxAgeMs: 3_600_000 },
+				});
+			});
+
+			it("reports no drift once its declaration matches the record", async () => {
+				await declaredEarlier((earlier) =>
+					earlier.topic("orders", { retention: hourly }),
+				);
+				flume.topic("orders", { retention: hourly });
+
+				await flume.start();
+
+				expect(flume.status().drift).toEqual([]);
+			});
+		});
+
 		describe("when no namespace has declared a subscription's topic", () => {
 			it("resolves with the subscription waiting in starting", async () => {
 				const health = flume.on("orders", "charge", new RecordingHandler());
