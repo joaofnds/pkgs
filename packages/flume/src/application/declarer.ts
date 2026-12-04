@@ -99,7 +99,7 @@ export class Declarer {
 		recreate: readonly Subscription[],
 	): Promise<DeclarationOutcome> {
 		const declaredAt = await this.store.serverTime();
-		const declared = new Set(
+		const declaredTopics = new Set(
 			declaration.topics.map((topic) => topic.topic.key()),
 		);
 		const topicEnds = new Map<string, TopologyEndReason>();
@@ -134,7 +134,7 @@ export class Declarer {
 				this.settleSubscription(subscription, {
 					mode,
 					declaredAt,
-					topicDeclared: declared.has(topic.key()),
+					topicDeclared: declaredTopics.has(topic.key()),
 					recreating: recreate.includes(subscription),
 				}),
 			);
