@@ -24,6 +24,14 @@ export interface Mutant {
 }
 
 export const mutants: Record<ContractCaseName, Mutant> = {
+	"carries an event from emit to a competing handler, and one emitted while the subscription is stopped to its next start":
+		{
+			decorator: () => {
+				const running = new Map<string, number>();
+				return (healthy) => new ForgetsWhileOffline(healthy, running);
+			},
+			failsOn: "the next start handles the event emitted while stopped",
+		},
 	"delivers a freshly published event with delivery count 1": {
 		decorator: () => (healthy) => new CountsFreshAsRedelivery(healthy),
 		failsOn: "the fresh delivery counts as attempt 1",
