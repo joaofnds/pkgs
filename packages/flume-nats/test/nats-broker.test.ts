@@ -184,8 +184,9 @@ describe("NatsBroker", () => {
 	async function connectedBroker(
 		clock: Clock = new SystemClock(),
 		server = brokerUrl(),
+		replicas = 1,
 	): Promise<Broker> {
-		const broker = natsBroker({ servers: [server], replicas: 1 })(
+		const broker = natsBroker({ servers: [server], replicas })(
 			createFlumeInstance({ clock, random }),
 		);
 		brokers.push(broker);
@@ -1140,6 +1141,7 @@ describe("NatsBroker", () => {
 					{ field: "max_msgs", declared: -1, actual: -1 },
 					{ field: "max_bytes", declared: -1, actual: -1 },
 					{ field: "max_age", declared: 0, actual: 0 },
+					{ field: "num_replicas", declared: 1, actual: 1 },
 				],
 			});
 		});
@@ -1168,7 +1170,29 @@ describe("NatsBroker", () => {
 					{ field: "max_msgs", declared: -1, actual: 10 },
 					{ field: "max_bytes", declared: -1, actual: 1_000_000 },
 					{ field: "max_age", declared: 0, actual: nanos(HOUR_MS) },
+					{ field: "num_replicas", declared: 1, actual: 1 },
 				],
+			});
+		});
+
+		it("reports a topic stream created elsewhere with another replica count as drift", async () => {
+			const { topic, token } = uniqueTopic();
+			const { topics } = declaration(topic);
+			const broker = await connectedBroker(new SystemClock(), brokerUrl(), 3);
+			await manager.streams.add({
+				name: `flume__${token}`,
+				subjects: [`flume.t.${token}`],
+				retention: RetentionPolicy.Interest,
+				num_replicas: 1,
+			});
+
+			const resource = await broker.topology.inspectTopic(topics[0]);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: expect.arrayContaining([
+					{ field: "num_replicas", declared: 3, actual: 1 },
+				]),
 			});
 		});
 

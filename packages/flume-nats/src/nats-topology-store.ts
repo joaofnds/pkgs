@@ -46,7 +46,12 @@ const CONSUMER_EXISTS_WITH_OTHER_SETTINGS = 10148;
 
 type TopicStreamSettings = Pick<
 	StreamConfig,
-	"retention" | "discard" | "max_msgs" | "max_bytes" | "max_age"
+	| "retention"
+	| "discard"
+	| "max_msgs"
+	| "max_bytes"
+	| "max_age"
+	| "num_replicas"
 >;
 
 const DELIVER_POLICY: Readonly<Record<SubscriptionStart, DeliverPolicy>> = {
@@ -131,7 +136,7 @@ export class NatsTopologyStore implements TopologyStore {
 			);
 			return {
 				kind: "present",
-				settings: topicStreamSettings(declaration, config),
+				settings: topicStreamSettings(declaration, this.replicas, config),
 			};
 		} catch (cause) {
 			if (isMissing(cause)) return ABSENT;
@@ -144,8 +149,7 @@ export class NatsTopologyStore implements TopologyStore {
 			await this.session().manager.streams.add({
 				name: topicStreamName(declaration.topic),
 				subjects: [topicSubject(declaration.topic)],
-				...topicStreamConfig(declaration),
-				num_replicas: this.replicas,
+				...topicStreamConfig(declaration, this.replicas),
 				allow_direct: true,
 			});
 		} catch (cause) {
@@ -249,21 +253,26 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 }
 
-function topicStreamConfig(declaration: TopicDeclaration): TopicStreamSettings {
+function topicStreamConfig(
+	declaration: TopicDeclaration,
+	replicas: number,
+): TopicStreamSettings {
 	return {
 		retention: RETENTION_POLICY[declaration.retention.strategy],
 		discard: DiscardPolicy.New,
 		max_msgs: -1,
 		max_bytes: -1,
 		max_age: 0,
+		num_replicas: replicas,
 	};
 }
 
 function topicStreamSettings(
 	declaration: TopicDeclaration,
+	replicas: number,
 	actual: StreamConfig,
 ): readonly BrokerSetting[] {
-	const declared = topicStreamConfig(declaration);
+	const declared = topicStreamConfig(declaration, replicas);
 
 	return [
 		{
@@ -279,6 +288,11 @@ function topicStreamSettings(
 			actual: actual.max_bytes,
 		},
 		{ field: "max_age", declared: declared.max_age, actual: actual.max_age },
+		{
+			field: "num_replicas",
+			declared: declared.num_replicas,
+			actual: actual.num_replicas,
+		},
 	];
 }
 
