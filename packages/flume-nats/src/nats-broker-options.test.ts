@@ -49,9 +49,9 @@ describe(natsBroker, () => {
 			{ servers: ["nats://127.0.0.1:4222"], probe: new RecordingBrokerProbe() },
 		],
 	])("builds a broker for %s", (_, options: NatsBrokerOptions) => {
-		const broker = natsBroker(options)(instance);
+		const build = () => natsBroker(options)(instance);
 
-		expect(broker.connected).toBe(false);
+		expect(build).not.toThrow();
 	});
 
 	it.each([

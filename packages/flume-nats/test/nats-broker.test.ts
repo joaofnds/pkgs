@@ -275,6 +275,7 @@ describe("NatsBroker", () => {
 			const broker = natsBroker({ servers: [proxy.url] })(
 				createFlumeInstance({ clock: new SystemClock(), random }),
 			);
+			brokers.push(broker);
 			const dial = new AbortController();
 			const reason = new Error("gave up");
 			const connecting = broker.connect(dial.signal).then(
@@ -297,6 +298,7 @@ describe("NatsBroker", () => {
 				servers: [brokerUrl()],
 				authenticator: asUser("billing"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
+			brokers.push(broker);
 			const [open, closed] = [
 				await connectionsOf("billing"),
 				await connectionsOf("billing", "closed"),
@@ -326,6 +328,7 @@ describe("NatsBroker", () => {
 			const broker = natsBroker({ servers: [proxy.url], probe })(
 				createFlumeInstance({ clock: new SystemClock(), random }),
 			);
+			brokers.push(broker);
 			const dial = new AbortController();
 			const connecting = broker.connect(dial.signal).then(
 				() => undefined,
