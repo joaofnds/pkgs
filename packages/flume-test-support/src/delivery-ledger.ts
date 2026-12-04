@@ -237,7 +237,7 @@ export class DeliveryLedger {
 		if (!watched) throw new UnwatchedTopicError(topic);
 
 		const id = emissionId(topic, key);
-		if (this.emissions.has(id)) throw new ReusedKeyError(topic, key);
+		if (this.emissions.has(id)) throw new ReusedKeyError({ topic, key });
 
 		const emission: Emission = {
 			topic,

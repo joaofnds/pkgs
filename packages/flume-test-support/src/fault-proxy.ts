@@ -51,13 +51,20 @@ export class FaultProxy implements Disposable {
 	private readonly held = new Set<net.Socket>();
 	private heldTotal = 0;
 
-	private constructor(
-		server: net.Server,
-		private readonly scheme: string,
-		private readonly upstreamHost: string,
-		private readonly upstreamPort: number,
-	) {
-		this.server = server;
+	private readonly scheme: string;
+	private readonly upstreamHost: string;
+	private readonly upstreamPort: number;
+
+	private constructor(props: {
+		server: net.Server;
+		scheme: string;
+		upstreamHost: string;
+		upstreamPort: number;
+	}) {
+		this.server = props.server;
+		this.scheme = props.scheme;
+		this.upstreamHost = props.upstreamHost;
+		this.upstreamPort = props.upstreamPort;
 	}
 
 	static async start(
@@ -69,12 +76,12 @@ export class FaultProxy implements Disposable {
 			throw new Error(`fault proxy upstream has no port: ${upstreamUrl}`);
 		}
 		const server = net.createServer();
-		const proxy = new FaultProxy(
+		const proxy = new FaultProxy({
 			server,
-			upstream.protocol,
-			upstream.hostname,
-			Number(upstream.port),
-		);
+			scheme: upstream.protocol,
+			upstreamHost: upstream.hostname,
+			upstreamPort: Number(upstream.port),
+		});
 		server.on("connection", (client) => {
 			onDial?.();
 			proxy.connect(client);

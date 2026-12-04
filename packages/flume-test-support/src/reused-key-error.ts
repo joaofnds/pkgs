@@ -1,9 +1,11 @@
 export class ReusedKeyError extends Error {
-	constructor(
-		readonly topic: string,
-		readonly key: string,
-	) {
-		super(`ledger key ${key} was already emitted to ${topic}`);
+	readonly topic: string;
+	readonly key: string;
+
+	constructor(props: { topic: string; key: string }) {
+		super(`ledger key ${props.key} was already emitted to ${props.topic}`);
 		this.name = "ReusedKeyError";
+		this.topic = props.topic;
+		this.key = props.key;
 	}
 }

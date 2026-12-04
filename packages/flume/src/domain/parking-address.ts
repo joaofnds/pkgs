@@ -24,15 +24,15 @@ export class ParkingAddress {
 		validateName(namespace, "namespace");
 		validateDeliveryMode(delivery, "parking.delivery");
 		if ((delivery === DeliveryMode.Broadcast) !== (instanceId !== undefined))
-			throw new InvalidFlumeConfigurationError(
-				"parking.instanceId",
-				"present exactly for broadcast parking",
-			);
+			throw new InvalidFlumeConfigurationError({
+				field: "parking.instanceId",
+				requirement: "present exactly for broadcast parking",
+			});
 		if (instanceId !== undefined && !isInstanceId(instanceId))
-			throw new InvalidFlumeConfigurationError(
-				"parking.instanceId",
-				INSTANCE_ID_FORM,
-			);
+			throw new InvalidFlumeConfigurationError({
+				field: "parking.instanceId",
+				requirement: INSTANCE_ID_FORM,
+			});
 		this.topic = topic;
 		this.namespace = namespace;
 		this.subscription = subscription;

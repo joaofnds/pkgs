@@ -61,10 +61,11 @@ export class Dispatcher {
 	): Promise<void> {
 		const encode = this.encodePayload;
 		if (encode === undefined) {
-			throw new InvalidFlumeConfigurationError(
-				"codec.encodeInto",
-				"provided for emit; use emitEncoded with a decode-only codec",
-			);
+			throw new InvalidFlumeConfigurationError({
+				field: "codec.encodeInto",
+				requirement:
+					"provided for emit; use emitEncoded with a decode-only codec",
+			});
 		}
 		return this.publish(topic, options, () => {
 			const written = encode(payload, this.payloadBuffer);
@@ -195,10 +196,10 @@ export function publishDeadline(input: number | undefined): number {
 		deadline < MIN_PUBLISH_DEADLINE_MS ||
 		deadline > MAX_PUBLISH_DEADLINE_MS
 	)
-		throw new InvalidFlumeConfigurationError(
-			"publishDeadlineMs",
-			`an integer from ${MIN_PUBLISH_DEADLINE_MS} through ${MAX_PUBLISH_DEADLINE_MS} ms`,
-		);
+		throw new InvalidFlumeConfigurationError({
+			field: "publishDeadlineMs",
+			requirement: `an integer from ${MIN_PUBLISH_DEADLINE_MS} through ${MAX_PUBLISH_DEADLINE_MS} ms`,
+		});
 
 	return deadline;
 }

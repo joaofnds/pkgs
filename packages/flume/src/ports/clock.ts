@@ -16,5 +16,8 @@ export function assertTimerDelay(delayMs: number): void {
 		delayMs < 0 ||
 		delayMs > MAX_TIMER_DELAY_MS
 	)
-		throw new InvalidTimerDelayError(delayMs, MAX_TIMER_DELAY_MS);
+		throw new InvalidTimerDelayError({
+			delayMs,
+			maximumMs: MAX_TIMER_DELAY_MS,
+		});
 }

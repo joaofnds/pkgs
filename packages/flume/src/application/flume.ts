@@ -55,10 +55,10 @@ export class Flume {
 
 		const publishDeadlineMs = publishDeadline(props.publishDeadlineMs);
 		if (typeof props.broker !== "function")
-			throw new InvalidFlumeConfigurationError(
-				"broker",
-				"a function that builds the broker for an instance",
-			);
+			throw new InvalidFlumeConfigurationError({
+				field: "broker",
+				requirement: "a function that builds the broker for an instance",
+			});
 
 		const instance = createFlumeInstance({ clock, random });
 		const broker = props.broker(instance);
@@ -110,10 +110,10 @@ export class Flume {
 		} = options;
 		const [option] = Object.keys(unsupported);
 		if (option !== undefined)
-			throw new InvalidFlumeConfigurationError(
-				`subscription.${option}`,
-				"a supported option",
-			);
+			throw new InvalidFlumeConfigurationError({
+				field: `subscription.${option}`,
+				requirement: "a supported option",
+			});
 
 		return this.worker.register(
 			new Subscription({

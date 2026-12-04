@@ -31,10 +31,10 @@ export class RetryDelayPolicy {
 		onFallback?: FallbackListener,
 	): number {
 		if (!Number.isSafeInteger(attempt) || attempt < 1)
-			throw new InvalidFlumeConfigurationError(
-				"retry.attempt",
-				"a positive safe integer",
-			);
+			throw new InvalidFlumeConfigurationError({
+				field: "retry.attempt",
+				requirement: "a positive safe integer",
+			});
 		const builtIn = Math.floor(
 			Math.min(
 				this.settings.maximumMs,

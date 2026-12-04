@@ -13,7 +13,10 @@ export class RetryPolicy {
 			maxAttempts < MIN_MAX_ATTEMPTS ||
 			maxAttempts > MAX_MAX_ATTEMPTS
 		)
-			throw new InvalidRetryPolicyError(MIN_MAX_ATTEMPTS, MAX_MAX_ATTEMPTS);
+			throw new InvalidRetryPolicyError({
+				minimum: MIN_MAX_ATTEMPTS,
+				maximum: MAX_MAX_ATTEMPTS,
+			});
 		this.maxAttempts = maxAttempts;
 	}
 

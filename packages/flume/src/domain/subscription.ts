@@ -36,27 +36,27 @@ export class Subscription {
 		validateName(namespace, "namespace");
 		validateDeliveryMode(delivery, "subscription.delivery");
 		if (!(retry instanceof RetryPolicy))
-			throw new InvalidFlumeConfigurationError(
-				"subscription.retry",
-				"a RetryPolicy",
-			);
+			throw new InvalidFlumeConfigurationError({
+				field: "subscription.retry",
+				requirement: "a RetryPolicy",
+			});
 		if (
 			typeof handler !== "object" ||
 			handler === null ||
 			typeof handler.handle !== "function"
 		) {
-			throw new InvalidFlumeConfigurationError(
-				"subscription.handler",
-				"an object with a handle method",
-			);
+			throw new InvalidFlumeConfigurationError({
+				field: "subscription.handler",
+				requirement: "an object with a handle method",
+			});
 		}
 		this.retryDelay = new RetryDelaySettings(props.retryDelay);
 		const backoff = props.backoff;
 		if (backoff !== undefined && typeof backoff !== "function")
-			throw new InvalidFlumeConfigurationError(
-				"subscription.backoff",
-				"a synchronous function",
-			);
+			throw new InvalidFlumeConfigurationError({
+				field: "subscription.backoff",
+				requirement: "a synchronous function",
+			});
 		this.backoff = backoff;
 		this.topic = topic;
 		this.namespace = namespace;

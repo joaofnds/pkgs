@@ -10,6 +10,9 @@ export function validateDeliveryMode(
 	field = "delivery",
 ): asserts mode is DeliveryMode {
 	if (mode !== DeliveryMode.Competing && mode !== DeliveryMode.Broadcast) {
-		throw new InvalidFlumeConfigurationError(field, "competing or broadcast");
+		throw new InvalidFlumeConfigurationError({
+			field,
+			requirement: "competing or broadcast",
+		});
 	}
 }

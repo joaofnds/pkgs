@@ -3,8 +3,8 @@ import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-er
 export class TopologyMismatchError extends InvalidFlumeConfigurationError {
 	readonly reason = "manifest-mismatch";
 
-	constructor(field: string, requirement: string) {
-		super(field, requirement);
+	constructor(props: { field: string; requirement: string }) {
+		super(props);
 		this.name = "TopologyMismatchError";
 	}
 }

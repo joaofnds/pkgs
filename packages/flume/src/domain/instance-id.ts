@@ -12,10 +12,10 @@ export function isInstanceId(value: unknown): value is string {
 
 export function instanceIdFrom(bytes: Uint8Array): string {
 	if (bytes.length !== INSTANCE_ID_BYTES)
-		throw new InvalidFlumeConfigurationError(
-			"random.bytes",
-			`${INSTANCE_ID_BYTES} bytes when asked for ${INSTANCE_ID_BYTES}`,
-		);
+		throw new InvalidFlumeConfigurationError({
+			field: "random.bytes",
+			requirement: `${INSTANCE_ID_BYTES} bytes when asked for ${INSTANCE_ID_BYTES}`,
+		});
 
 	return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
 		"",

@@ -1,9 +1,11 @@
 export class InvalidDeliveryError extends Error {
-	constructor(
-		readonly field: string,
-		readonly requirement: string,
-	) {
-		super(`Delivery ${field} must be ${requirement}`);
+	readonly field: string;
+	readonly requirement: string;
+
+	constructor(props: { field: string; requirement: string }) {
+		super(`Delivery ${props.field} must be ${props.requirement}`);
 		this.name = "InvalidDeliveryError";
+		this.field = props.field;
+		this.requirement = props.requirement;
 	}
 }

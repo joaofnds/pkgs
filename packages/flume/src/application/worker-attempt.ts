@@ -46,7 +46,10 @@ export class WorkerAttempt {
 		}
 		if (!Number.isSafeInteger(msg.deliveryCount) || msg.deliveryCount < 1)
 			return this.fail(
-				new InvalidDeliveryError("count", "a positive safe integer"),
+				new InvalidDeliveryError({
+					field: "count",
+					requirement: "a positive safe integer",
+				}),
 			);
 
 		let envelope: Envelope;
@@ -203,18 +206,24 @@ export class WorkerAttempt {
 	private validateRoute(): void {
 		const { sub, msg, instanceId } = this;
 		if (!sub.topic.equals(msg.topic)) {
-			throw new InvalidDeliveryError("topic", "the subscription topic");
+			throw new InvalidDeliveryError({
+				field: "topic",
+				requirement: "the subscription topic",
+			});
 		}
 		if (
 			(sub.delivery === DeliveryMode.Broadcast) !==
 			(instanceId !== undefined)
 		) {
-			throw new InvalidDeliveryError(
-				"instanceId",
-				"present exactly for broadcast deliveries",
-			);
+			throw new InvalidDeliveryError({
+				field: "instanceId",
+				requirement: "present exactly for broadcast deliveries",
+			});
 		}
 		if (instanceId !== undefined && !isInstanceId(instanceId))
-			throw new InvalidDeliveryError("instanceId", INSTANCE_ID_FORM);
+			throw new InvalidDeliveryError({
+				field: "instanceId",
+				requirement: INSTANCE_ID_FORM,
+			});
 	}
 }

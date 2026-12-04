@@ -68,10 +68,11 @@ export class RetryDelaySettings {
 		);
 
 		if (Math.ceil(initialMs * jitterLowerFraction) >= initialMs)
-			throw new InvalidFlumeConfigurationError(
-				"subscription.retryDelay.initialMs",
-				"large enough for at least two distinct jitter samples in milliseconds",
-			);
+			throw new InvalidFlumeConfigurationError({
+				field: "subscription.retryDelay.initialMs",
+				requirement:
+					"large enough for at least two distinct jitter samples in milliseconds",
+			});
 	}
 }
 
@@ -82,10 +83,10 @@ function milliseconds(
 	max: number,
 ): number {
 	if (!Number.isSafeInteger(value) || value < min || value > max)
-		throw new InvalidFlumeConfigurationError(
-			`subscription.retryDelay.${option}`,
-			`an integer from ${min} to ${max} ms`,
-		);
+		throw new InvalidFlumeConfigurationError({
+			field: `subscription.retryDelay.${option}`,
+			requirement: `an integer from ${min} to ${max} ms`,
+		});
 	return value;
 }
 
@@ -96,9 +97,9 @@ function ratio(
 	max: number,
 ): number {
 	if (!Number.isFinite(value) || value < min || value > max)
-		throw new InvalidFlumeConfigurationError(
-			`subscription.retryDelay.${option}`,
-			`a number from ${min} to ${max}`,
-		);
+		throw new InvalidFlumeConfigurationError({
+			field: `subscription.retryDelay.${option}`,
+			requirement: `a number from ${min} to ${max}`,
+		});
 	return value;
 }

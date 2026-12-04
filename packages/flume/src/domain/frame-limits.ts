@@ -6,6 +6,6 @@ export const MAX_PARKING_FRAME_BYTES = 80 * 1024;
 
 export function validateFrameSize(bytes: Uint8Array, maximum: number): void {
 	if (bytes.byteLength > maximum) {
-		throw new FrameTooLargeError(bytes.byteLength, maximum);
+		throw new FrameTooLargeError({ size: bytes.byteLength, maximum });
 	}
 }

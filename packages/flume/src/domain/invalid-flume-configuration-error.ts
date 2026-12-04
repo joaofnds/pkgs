@@ -1,9 +1,11 @@
 export class InvalidFlumeConfigurationError extends Error {
-	constructor(
-		readonly field: string,
-		readonly requirement: string,
-	) {
-		super(`${field} must be ${requirement}`);
+	readonly field: string;
+	readonly requirement: string;
+
+	constructor(props: { field: string; requirement: string }) {
+		super(`${props.field} must be ${props.requirement}`);
 		this.name = "InvalidFlumeConfigurationError";
+		this.field = props.field;
+		this.requirement = props.requirement;
 	}
 }
