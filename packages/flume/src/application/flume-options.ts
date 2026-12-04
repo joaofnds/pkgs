@@ -4,6 +4,7 @@ import { Codec } from "../ports/codec";
 import { BrokerFactory } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
+import { PortMembers, validatePort } from "./validate-port";
 import { ConsumerEndPolicy } from "./worker-run";
 
 export interface FlumeOptions {
@@ -18,26 +19,24 @@ export interface FlumeOptions {
 	readonly onConsumerEnded?: ConsumerEndPolicy;
 }
 
-type Presence = "required" | "optional";
-
-const CODEC_MEMBERS: Record<keyof Codec, Presence> = {
+const CODEC_MEMBERS: PortMembers<Codec> = {
 	decode: "required",
 	encodeInto: "optional",
 };
 
-const CLOCK_MEMBERS: Record<keyof Clock, Presence> = {
+const CLOCK_MEMBERS: PortMembers<Clock> = {
 	now: "required",
 	monotonicNow: "required",
 	after: "required",
 };
 
-const RANDOM_MEMBERS: Record<keyof Random, Presence> = {
+const RANDOM_MEMBERS: PortMembers<Random> = {
 	fraction: "required",
 	id: "required",
 	bytes: "required",
 };
 
-const PROBE_MEMBERS: Record<keyof Probe, Presence> = {
+const PROBE_MEMBERS: PortMembers<Probe> = {
 	published: "required",
 	publishFailed: "required",
 	processed: "required",
@@ -85,27 +84,4 @@ export function validateFlumeOptions(options: FlumeOptions): void {
 			field: "onConsumerEnded",
 			requirement: "a function that picks how an ended consumer is handled",
 		});
-}
-
-function validatePort(
-	field: string,
-	port: string,
-	implementation: unknown,
-	members: Record<string, Presence>,
-): void {
-	if (typeof implementation !== "object" || implementation === null)
-		throw new InvalidFlumeConfigurationError({
-			field,
-			requirement: `an object implementing ${port}`,
-		});
-	for (const [member, presence] of Object.entries(members)) {
-		const value: unknown = Reflect.get(implementation, member);
-		if (typeof value === "function") continue;
-		if (presence === "optional" && value === undefined) continue;
-
-		throw new InvalidFlumeConfigurationError({
-			field: `${field}.${member}`,
-			requirement: `a function, since ${port} declares it ${presence}`,
-		});
-	}
 }

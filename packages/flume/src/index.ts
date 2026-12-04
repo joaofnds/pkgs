@@ -11,6 +11,7 @@ export {
 } from "./application/publish-window";
 export * from "./application/start-rollback-failed-error";
 export * from "./application/stop-failed-error";
+export * from "./application/validate-port";
 export * from "./application/worker";
 export * from "./application/worker-already-started-error";
 export * from "./application/worker-ended-error";
