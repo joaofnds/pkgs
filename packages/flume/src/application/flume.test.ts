@@ -348,6 +348,16 @@ describe(Flume, () => {
 				);
 			});
 
+			it("rejects with the broker's error when the close is still going at the deadline and is ended there", async () => {
+				broker.holdCloses();
+				const starting = rejectionOf(flume.start());
+				await broker.untilCloseHeld();
+
+				clock.advance(30_000);
+
+				expect([await starting, broker.connected]).toEqual([refused, false]);
+			});
+
 			it("refuses a later start", async () => {
 				await rejectionOf(flume.start());
 

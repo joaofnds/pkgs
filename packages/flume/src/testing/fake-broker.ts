@@ -57,6 +57,7 @@ export class FakeBroker implements Broker {
 	private isConnected = false;
 	private holdingConnects = false;
 	private holdingCloses = false;
+	private readonly closeHeld = Promise.withResolvers<void>();
 	private connecting?: AbortController;
 
 	constructor(
@@ -116,6 +117,7 @@ export class FakeBroker implements Broker {
 		this.isConnected = false;
 		if (!held) return;
 
+		this.closeHeld.resolve();
 		try {
 			await untilAborted(new Promise<never>(() => {}), signal);
 		} catch (cause) {
@@ -144,6 +146,11 @@ export class FakeBroker implements Broker {
 
 	holdCloses(): void {
 		this.holdingCloses = true;
+	}
+
+	/** Resolves once a close is held open, waiting on its signal. */
+	untilCloseHeld(): Promise<void> {
+		return this.closeHeld.promise;
 	}
 
 	failDeclaresWith(error: unknown): void {

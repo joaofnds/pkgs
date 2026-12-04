@@ -14,13 +14,17 @@ import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
+import { CancelTimer, Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
+import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { createFlumeInstance } from "../ports/flume-instance";
 import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
-import { DeadlineExceededError } from "./deadline-exceeded-error";
+import {
+	DeadlineExceededError,
+	DeadlineOperation,
+} from "./deadline-exceeded-error";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
 import { FlumeOptions, validateFlumeOptions } from "./flume-options";
@@ -212,15 +216,7 @@ export class Flume {
 	}
 
 	async stop(): Promise<void> {
-		const deadline = new AbortController();
-		const cancel = this.clock.after(this.stopDeadlineMs, () =>
-			deadline.abort(
-				new DeadlineExceededError({
-					operation: "stop",
-					deadlineMs: this.stopDeadlineMs,
-				}),
-			),
-		);
+		const deadline = this.deadline("stop", this.stopDeadlineMs);
 
 		try {
 			await this.starting?.catch(() => {});
@@ -236,7 +232,7 @@ export class Flume {
 			if (worker.status === "rejected") throw worker.reason;
 			if (close.status === "rejected") throw close.reason;
 		} finally {
-			cancel();
+			deadline.cancel();
 		}
 	}
 
@@ -244,12 +240,7 @@ export class Flume {
 		deadlineMs: number,
 		caller: AbortSignal | undefined,
 	): Promise<void> {
-		const deadline = new AbortController();
-		const cancel = this.clock.after(deadlineMs, () =>
-			deadline.abort(
-				new DeadlineExceededError({ operation: "start", deadlineMs }),
-			),
-		);
+		const deadline = this.deadline("start", deadlineMs);
 		const signal = caller
 			? AbortSignal.any([caller, deadline.signal])
 			: deadline.signal;
@@ -257,8 +248,19 @@ export class Flume {
 		try {
 			await this.run(signal);
 		} finally {
-			cancel();
+			deadline.cancel();
 		}
+	}
+
+	private deadline(
+		operation: DeadlineOperation,
+		deadlineMs: number,
+	): { signal: AbortSignal; cancel: CancelTimer } {
+		const deadline = new AbortController();
+		const cancel = this.clock.after(deadlineMs, () =>
+			deadline.abort(new DeadlineExceededError({ operation, deadlineMs })),
+		);
+		return { signal: deadline.signal, cancel };
 	}
 
 	private async run(signal: AbortSignal): Promise<void> {
@@ -271,6 +273,7 @@ export class Flume {
 			await this.worker.start();
 		} catch (failure) {
 			await this.broker.close(signal).catch((rollback: unknown) => {
+				if (rollback instanceof CloseIncompleteError) return;
 				throw new StartRollbackFailedError({ failure, rollback });
 			});
 			throw failure;
