@@ -5,6 +5,7 @@ import {
 	Bytes,
 	Codec,
 	DeadLetter,
+	Declaration,
 	DeliveredMessage,
 	DeliveryMode,
 	Envelope,
@@ -54,6 +55,18 @@ abstract class ForwardingBroker implements Broker {
 
 	get lifetime() {
 		return this.inner.lifetime;
+	}
+
+	connect(): Promise<void> {
+		return this.inner.connect();
+	}
+
+	declare(declaration: Declaration): Promise<void> {
+		return this.inner.declare(declaration);
+	}
+
+	close(): Promise<void> {
+		return this.inner.close();
 	}
 
 	abstract publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void>;

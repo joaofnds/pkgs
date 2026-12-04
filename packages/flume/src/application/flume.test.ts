@@ -14,10 +14,12 @@ import {
 	type EventHandler,
 	Flume,
 	type FlumeInstance,
+	InvalidDeclarationError,
 	InvalidEventIdError,
 	InvalidFlumeConfigurationError,
 	InvalidNameError,
 	JsonCodec,
+	Retention,
 	RetryPolicy,
 	Subscription,
 	SystemClock,
@@ -235,6 +237,110 @@ describe(Flume, () => {
 				);
 				expect(broker.published).toHaveLength(0);
 			});
+		});
+	});
+
+	describe("start", () => {
+		it("connects the broker", async () => {
+			await flume.start();
+
+			expect(broker.connected).toBe(true);
+		});
+
+		it("writes each declared topic's record entry at the server time", async () => {
+			flume.topic("orders", {
+				retention: Retention.untilAcknowledged({ maxAgeMs: 3_600_000 }),
+			});
+
+			await flume.start();
+
+			expect(server.topicEntry("orders")).toEqual({
+				version: 1,
+				owner: "billing",
+				declaredAt: startedAt.getTime(),
+				state: "active",
+				settings: { strategy: "untilAcknowledged", maxAgeMs: 3_600_000 },
+			});
+		});
+
+		it("writes each registered subscription's record entry", async () => {
+			flume.on("orders", "charge", new RecordingHandler());
+
+			await flume.start();
+
+			expect(server.subscriptionEntry("orders", "billing", "charge")).toEqual({
+				version: 1,
+				owner: "billing",
+				declaredAt: startedAt.getTime(),
+				state: "active",
+				settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 5 },
+			});
+		});
+
+		it("declares a topic with no retention as untilAcknowledged for 7 days", async () => {
+			flume.topic("orders");
+
+			await flume.start();
+
+			expect(server.topicEntry("orders")).toMatchObject({
+				settings: { strategy: "untilAcknowledged", maxAgeMs: 604_800_000 },
+			});
+		});
+
+		it("keeps the entry another instance declared first", async () => {
+			flume.topic("orders");
+			await flume.start();
+			const other = new Flume({
+				namespace: "shipping",
+				broker: server.connect,
+				clock: new FakeClock(new Date(startedAt.getTime() + 1_000)),
+				probe: new FakeProbe(),
+			});
+			other.topic("orders", {
+				retention: Retention.untilAcknowledged({ maxAgeMs: 60_000 }),
+			});
+
+			await other.start();
+
+			expect(server.topicEntry("orders")).toMatchObject({
+				owner: "billing",
+				declaredAt: startedAt.getTime(),
+			});
+			await other.stop();
+		});
+	});
+
+	describe("stop", () => {
+		it("closes the broker", async () => {
+			await flume.start();
+
+			await flume.stop();
+
+			expect(broker.connected).toBe(false);
+		});
+	});
+
+	describe("topic", () => {
+		it("refuses a second declaration of the same topic", () => {
+			flume.topic("orders");
+
+			expect(() => flume.topic("orders")).toThrow(
+				anError(InvalidDeclarationError, { field: "topic" }),
+			);
+		});
+
+		it("refuses an option it does not support", () => {
+			const declare = () => flume.topic("orders", { partitions: 3 } as never);
+
+			expect(declare).toThrow(
+				anError(InvalidDeclarationError, { field: "topic.partitions" }),
+			);
+		});
+
+		it("refuses an ill-formed topic name", () => {
+			expect(() => flume.topic("Orders")).toThrow(
+				anError(InvalidNameError, { kind: "topic", value: "Orders" }),
+			);
 		});
 	});
 

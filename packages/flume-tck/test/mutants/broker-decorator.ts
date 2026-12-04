@@ -2,6 +2,7 @@ import {
 	activateConsumer,
 	Broker,
 	Bytes,
+	Declaration,
 	DeliveredMessage,
 	EventId,
 	PreparedConsumer,
@@ -17,6 +18,18 @@ export class BrokerDecorator implements Broker {
 
 	get lifetime() {
 		return this.inner.lifetime;
+	}
+
+	connect(): Promise<void> {
+		return this.inner.connect();
+	}
+
+	declare(declaration: Declaration): Promise<void> {
+		return this.inner.declare(declaration);
+	}
+
+	close(): Promise<void> {
+		return this.inner.close();
 	}
 
 	publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {

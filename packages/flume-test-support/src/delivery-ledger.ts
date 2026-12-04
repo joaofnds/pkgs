@@ -291,6 +291,9 @@ export class DeliveryLedger {
 			get lifetime() {
 				return broker.lifetime;
 			},
+			connect: () => broker.connect(),
+			declare: (declaration) => broker.declare(declaration),
+			close: () => broker.close(),
 			publish: (topic, body, eventId) => broker.publish(topic, body, eventId),
 			prepare,
 			consume: async (sub, deliver) =>

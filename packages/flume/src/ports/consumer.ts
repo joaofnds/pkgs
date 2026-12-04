@@ -4,6 +4,7 @@ import { Topic } from "../domain/topic";
 import { Bytes } from "./codec";
 import { ConsumerObservation } from "./consumer-lifetime";
 import { ConsumerRollbackFailedError } from "./consumer-rollback-failed-error";
+import { Declaration } from "./declaration";
 import { DeliveryExecution } from "./delivery-execution";
 import { FlumeInstance } from "./flume-instance";
 import { Publisher } from "./publisher";
@@ -50,6 +51,10 @@ export interface Consumer {
 
 export interface Broker extends Publisher, Consumer {
 	readonly lifetime: ConsumerObservation;
+	connect(): Promise<void>;
+	/** Creates what is missing, and writes each missing record entry create-if-absent. */
+	declare(declaration: Declaration): Promise<void>;
+	close(): Promise<void>;
 	consume(
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,

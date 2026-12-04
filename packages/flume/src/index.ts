@@ -68,6 +68,7 @@ export * from "./ports/consumer";
 export * from "./ports/consumer-binding-error";
 export * from "./ports/consumer-lifetime";
 export * from "./ports/consumer-rollback-failed-error";
+export type { Declaration } from "./ports/declaration";
 export type { DeliveryExecution } from "./ports/delivery-execution";
 export * from "./ports/flume-instance";
 export { InvalidTimerDelayError } from "./ports/invalid-timer-delay-error";

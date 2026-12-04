@@ -6,14 +6,17 @@ import {
 	RetryDelayOptions,
 } from "../domain/delivery-settings";
 import { EventHandler } from "../domain/event-handler";
+import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { validateName } from "../domain/name";
+import { Retention } from "../domain/retention";
 import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { TopicDeclaration } from "../domain/topic-declaration";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
-import { BrokerFactory } from "../ports/consumer";
+import { Broker, BrokerFactory } from "../ports/consumer";
 import { createFlumeInstance } from "../ports/flume-instance";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
@@ -21,6 +24,7 @@ import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { Worker } from "./worker";
+import { WorkerAlreadyStartedError } from "./worker-already-started-error";
 import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
@@ -31,11 +35,19 @@ export interface SubscribeOptions {
 	readonly backoff?: DeliveryBackoff;
 }
 
+export interface TopicOptions {
+	readonly retention?: Retention;
+}
+
 export class Flume {
 	readonly namespace: string;
 	readonly instanceId: string;
+	private readonly broker: Broker;
 	private readonly dispatcher: Dispatcher;
 	private readonly worker: Worker;
+	private readonly topics = new Map<string, TopicDeclaration>();
+	private readonly subscriptions: Subscription[] = [];
+	private started = false;
 
 	constructor(props: {
 		namespace: string;
@@ -65,6 +77,7 @@ export class Flume {
 
 		this.namespace = props.namespace;
 		this.instanceId = instance.id;
+		this.broker = broker;
 		this.dispatcher = new Dispatcher(broker, codec, clock, random, probe, {
 			producer: props.namespace,
 			publishDeadlineMs,
@@ -95,6 +108,30 @@ export class Flume {
 		return this.dispatcher.dispatchEncoded(new Topic(topic), payload, options);
 	}
 
+	topic(name: string, options: TopicOptions = {}): void {
+		if (this.started) throw new WorkerAlreadyStartedError();
+
+		const { retention = Retention.DEFAULT, ...unsupported } = options;
+		const [option] = Object.keys(unsupported);
+		if (option !== undefined)
+			throw new InvalidDeclarationError({
+				field: `topic.${option}`,
+				requirement: "a supported option",
+			});
+
+		const topic = new Topic(name);
+		if (this.topics.has(topic.key()))
+			throw new InvalidDeclarationError({
+				field: "topic",
+				requirement: `declared once per instance, and ${name} already is`,
+			});
+
+		this.topics.set(
+			topic.key(),
+			new TopicDeclaration({ topic, owner: this.namespace, retention }),
+		);
+	}
+
 	on(
 		topic: string,
 		name: string,
@@ -115,18 +152,19 @@ export class Flume {
 				requirement: "a supported option",
 			});
 
-		return this.worker.register(
-			new Subscription({
-				topic: new Topic(topic),
-				namespace: this.namespace,
-				name,
-				handler,
-				retry,
-				delivery,
-				retryDelay,
-				backoff,
-			}),
-		);
+		const subscription = new Subscription({
+			topic: new Topic(topic),
+			namespace: this.namespace,
+			name,
+			handler,
+			retry,
+			delivery,
+			retryDelay,
+			backoff,
+		});
+		const health = this.worker.register(subscription);
+		this.subscriptions.push(subscription);
+		return health;
 	}
 
 	status() {
@@ -137,11 +175,20 @@ export class Flume {
 		return this.worker.ended;
 	}
 
-	start(): Promise<void> {
-		return this.worker.start();
+	async start(): Promise<void> {
+		if (this.started) throw new WorkerAlreadyStartedError();
+		this.started = true;
+
+		await this.broker.connect();
+		await this.broker.declare({
+			topics: [...this.topics.values()],
+			subscriptions: this.subscriptions,
+		});
+		await this.worker.start();
 	}
 
-	stop(): Promise<void> {
-		return this.worker.stop();
+	async stop(): Promise<void> {
+		await this.worker.stop();
+		await this.broker.close();
 	}
 }

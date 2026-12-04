@@ -1,6 +1,8 @@
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { TopicDeclaration } from "../domain/topic-declaration";
+import { TopologyEntry } from "../domain/topology-entry";
 import { Bytes } from "../ports/codec";
 import { FlumeInstance } from "../ports/flume-instance";
 import { FakeBroker } from "./fake-broker";
@@ -14,6 +16,7 @@ export class FakeServer {
 	readonly published: PublishedMessage[] = [];
 	private readonly groups = new Map<string, FakeGroup>();
 	private readonly brokers = new Map<string, FakeBroker>();
+	private readonly entries = new Map<string, Bytes>();
 	private sequence = 0;
 
 	constructor(readonly leaseMs = DEFAULT_FAKE_LEASE_MS) {}
@@ -48,6 +51,39 @@ export class FakeServer {
 		this.published.push(new PublishedMessage(destination, body));
 	}
 
+	declareTopic(declaration: TopicDeclaration, serverTime: number): void {
+		this.writeEntryIfAbsent(
+			topicEntryKey(declaration.topic.name),
+			TopologyEntry.forTopic(declaration, serverTime),
+		);
+	}
+
+	declareSubscription(sub: Subscription, serverTime: number): void {
+		this.writeEntryIfAbsent(
+			subscriptionEntryKey(sub.topic.name, sub.namespace, sub.name),
+			TopologyEntry.forSubscription(sub, serverTime),
+		);
+	}
+
+	private writeEntryIfAbsent(key: string, entry: TopologyEntry): void {
+		if (!this.entries.has(key)) this.entries.set(key, entry.encode());
+	}
+
+	topicEntry(topic: string): unknown {
+		return this.decodedEntry(topicEntryKey(topic));
+	}
+
+	subscriptionEntry(topic: string, namespace: string, name: string): unknown {
+		return this.decodedEntry(subscriptionEntryKey(topic, namespace, name));
+	}
+
+	private decodedEntry(key: string): unknown {
+		const bytes = this.entries.get(key);
+		if (bytes === undefined) return undefined;
+
+		return JSON.parse(new TextDecoder().decode(bytes));
+	}
+
 	group(key: string, sub: Subscription): FakeGroup {
 		const existing = this.groups.get(key);
 		if (existing) return existing;
@@ -69,4 +105,16 @@ export class FakeServer {
 		).key();
 		return this.published.filter((m) => m.destination.key() === key);
 	}
+}
+
+function topicEntryKey(topic: string): string {
+	return JSON.stringify(["topic", topic]);
+}
+
+function subscriptionEntryKey(
+	topic: string,
+	namespace: string,
+	name: string,
+): string {
+	return JSON.stringify(["subscription", topic, namespace, name]);
 }

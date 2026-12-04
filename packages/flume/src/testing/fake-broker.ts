@@ -12,6 +12,7 @@ import {
 	RunningConsumer,
 } from "../ports/consumer";
 import { ConsumerLifetime } from "../ports/consumer-lifetime";
+import { Declaration } from "../ports/declaration";
 import { FlumeInstance } from "../ports/flume-instance";
 import {
 	PublishRefusedCause,
@@ -48,11 +49,38 @@ export class FakeBroker implements Broker {
 	private readonly idleWaiters: (() => void)[] = [];
 	private callbacksRunning = 0;
 	private ackError: unknown;
+	private isConnected = false;
 
 	constructor(
 		readonly instance: FlumeInstance,
 		readonly server: FakeServer,
 	) {}
+
+	get connected(): boolean {
+		return this.isConnected;
+	}
+
+	async connect(): Promise<void> {
+		this.isConnected = true;
+	}
+
+	async declare(declaration: Declaration): Promise<void> {
+		if (!this.isConnected)
+			throw new FakeBrokerMisuseError(
+				"declared-while-disconnected",
+				this.instance.id,
+			);
+
+		const serverTime = this.instance.clock.now().getTime();
+		for (const topic of declaration.topics)
+			this.server.declareTopic(topic, serverTime);
+		for (const sub of declaration.subscriptions)
+			this.server.declareSubscription(sub, serverTime);
+	}
+
+	async close(): Promise<void> {
+		this.isConnected = false;
+	}
 
 	get published(): readonly PublishedMessage[] {
 		return this.server.published;

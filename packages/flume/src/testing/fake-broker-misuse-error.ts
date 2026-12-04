@@ -4,7 +4,8 @@ export type FakeBrokerMisuse =
 	| "stopped-consumer"
 	| "foreign-parking-destination"
 	| "instance-connected"
-	| "instance-not-connected";
+	| "instance-not-connected"
+	| "declared-while-disconnected";
 
 export class FakeBrokerMisuseError extends Error {
 	constructor(
