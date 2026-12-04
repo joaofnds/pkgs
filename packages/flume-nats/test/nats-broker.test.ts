@@ -869,6 +869,69 @@ describe("NatsBroker", () => {
 			);
 		});
 
+		it("reads the server time from a record stream another writer created with other settings", async () => {
+			await deleteRecordStream();
+			await manager.streams.add({
+				name: "flume_topology",
+				subjects: ["flume_topology.>"],
+				max_msgs_per_subject: 1,
+				discard: DiscardPolicy.New,
+				num_replicas: 1,
+				allow_direct: true,
+				description: "created by another writer",
+			});
+			const broker = await connectedBroker();
+
+			const time = await broker.topology.serverTime();
+
+			expect({
+				time: Number.isSafeInteger(time),
+				description: (await manager.streams.info("flume_topology")).config
+					.description,
+			}).toEqual({ time: true, description: "created by another writer" });
+			await deleteRecordStream();
+		});
+
+		it("counts a topic stream another writer created first with other settings as created", async () => {
+			const { topic, token } = uniqueTopic();
+			const { topics } = declaration(topic);
+			const broker = await connectedBroker();
+			await manager.streams.add({
+				name: `flume__${token}`,
+				subjects: [`flume.t.${token}`],
+				retention: RetentionPolicy.Limits,
+			});
+
+			await broker.topology.createTopic(topics[0]);
+
+			expect((await manager.streams.info(`flume__${token}`)).config).toEqual(
+				expect.objectContaining({ retention: RetentionPolicy.Limits }),
+			);
+		});
+
+		it("counts a position another writer created first with other settings as created", async () => {
+			const { topic, token } = uniqueTopic();
+			const { topics, subscriptions } = declaration(topic);
+			const broker = await connectedBroker();
+			await broker.topology.createTopic(topics[0]);
+			await manager.consumers.add(`flume__${token}`, {
+				durable_name: "shipping__label_print",
+				ack_policy: AckPolicy.Explicit,
+				ack_wait: nanos(5_000),
+			});
+
+			await broker.topology.createPosition(subscriptions[0], "new");
+
+			expect(
+				(
+					await manager.consumers.info(
+						`flume__${token}`,
+						"shipping__label_print",
+					)
+				).config.ack_wait,
+			).toBe(nanos(5_000));
+		});
+
 		it("creates the topic stream with interest retention on its subject", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
@@ -1153,7 +1216,10 @@ describe("NatsBroker", () => {
 		it.each([
 			{
 				stream: "the record stream",
-				create: (broker: Broker, _topic: Topic) => broker.topology.serverTime(),
+				create: async (broker: Broker, _topic: Topic) => {
+					await deleteRecordStream();
+					return broker.topology.serverTime();
+				},
 			},
 			{
 				stream: "a topic stream",

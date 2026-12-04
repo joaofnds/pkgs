@@ -24,6 +24,7 @@ import {
 	JetStreamManager,
 	RetentionPolicy,
 	StreamConfig,
+	StreamInfo,
 } from "@nats-io/jetstream";
 import { nanos } from "@nats-io/transport-node";
 import {
@@ -40,6 +41,8 @@ import { ServerTimeMissingError } from "./server-time-missing-error";
 
 const ABSENT: BrokerResource = { kind: "absent" };
 const UNSET = "unset";
+const STREAM_EXISTS_WITH_OTHER_SETTINGS = 10058;
+const CONSUMER_EXISTS_WITH_OTHER_SETTINGS = 10148;
 
 type TopicStreamSettings = Pick<
 	StreamConfig,
@@ -68,14 +71,7 @@ export class NatsTopologyStore implements TopologyStore {
 	) {}
 
 	async serverTime(): Promise<number> {
-		const info = await this.session().manager.streams.add({
-			name: TOPOLOGY_STREAM,
-			subjects: [`${TOPOLOGY_STREAM}.>`],
-			max_msgs_per_subject: 1,
-			discard: DiscardPolicy.New,
-			num_replicas: this.replicas,
-			allow_direct: true,
-		});
+		const info = await this.recordStream();
 		if (info.ts === undefined)
 			throw new ServerTimeMissingError(TOPOLOGY_STREAM);
 		return Date.parse(info.ts);
@@ -144,13 +140,17 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	async createTopic(declaration: TopicDeclaration): Promise<void> {
-		await this.session().manager.streams.add({
-			name: topicStreamName(declaration.topic),
-			subjects: [topicSubject(declaration.topic)],
-			...topicStreamConfig(declaration),
-			num_replicas: this.replicas,
-			allow_direct: true,
-		});
+		try {
+			await this.session().manager.streams.add({
+				name: topicStreamName(declaration.topic),
+				subjects: [topicSubject(declaration.topic)],
+				...topicStreamConfig(declaration),
+				num_replicas: this.replicas,
+				allow_direct: true,
+			});
+		} catch (cause) {
+			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
+		}
 	}
 
 	async inspectPosition(subscription: Subscription): Promise<BrokerResource> {
@@ -185,11 +185,9 @@ export class NatsTopologyStore implements TopologyStore {
 				},
 			);
 		} catch (cause) {
-			if (
-				cause instanceof JetStreamApiError &&
-				cause.code === JetStreamApiCodes.StreamNotFound
-			)
+			if (isApiError(cause, JetStreamApiCodes.StreamNotFound))
 				throw new TopologyLostError(cause);
+			if (isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)) return;
 
 			throw cause;
 		}
@@ -224,6 +222,29 @@ export class NatsTopologyStore implements TopologyStore {
 			);
 		} catch (cause) {
 			if (!isMissing(cause)) throw cause;
+		}
+	}
+
+	private async recordStream(): Promise<StreamInfo> {
+		const { manager } = this.session();
+		try {
+			return await manager.streams.info(TOPOLOGY_STREAM);
+		} catch (cause) {
+			if (!isMissing(cause)) throw cause;
+		}
+
+		try {
+			return await manager.streams.add({
+				name: TOPOLOGY_STREAM,
+				subjects: [`${TOPOLOGY_STREAM}.>`],
+				max_msgs_per_subject: 1,
+				discard: DiscardPolicy.New,
+				num_replicas: this.replicas,
+				allow_direct: true,
+			});
+		} catch (cause) {
+			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
+			return manager.streams.info(TOPOLOGY_STREAM);
 		}
 	}
 }
@@ -286,15 +307,15 @@ function entrySubject(address: TopologyEntryAddress): string {
 
 function isMissing(cause: unknown): boolean {
 	return (
-		cause instanceof JetStreamApiError &&
-		(cause.code === JetStreamApiCodes.StreamNotFound ||
-			cause.code === JetStreamApiCodes.ConsumerNotFound)
+		isApiError(cause, JetStreamApiCodes.StreamNotFound) ||
+		isApiError(cause, JetStreamApiCodes.ConsumerNotFound)
 	);
 }
 
 function isLostWrite(cause: unknown): boolean {
-	return (
-		cause instanceof JetStreamApiError &&
-		cause.code === JetStreamApiCodes.StreamWrongLastSequence
-	);
+	return isApiError(cause, JetStreamApiCodes.StreamWrongLastSequence);
+}
+
+function isApiError(cause: unknown, code: number): boolean {
+	return cause instanceof JetStreamApiError && cause.code === code;
 }
