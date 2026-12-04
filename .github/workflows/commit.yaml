@@ -13,7 +13,41 @@ on:
         default: ""
 
 jobs:
+  servers:
+    runs-on: ubuntu-latest
+    outputs:
+      redis: ${{ steps.read.outputs.redis }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          sparse-checkout: .github/server-matrix.json
+          sparse-checkout-cone-mode: false
+      - id: read
+        run: echo "redis=$(jq -c .redis .github/server-matrix.json)" >> "$GITHUB_OUTPUT"
+
+  redis:
+    name: redis (${{ matrix.image }})
+    needs: servers
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.servers.outputs.redis) }}
+    env:
+      FLUME_REDIS_IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - run: bun install --frozen-lockfile
+      - run: bun run nx test @joaofnds/flume-redis --output-style=static
+
   build:
+    needs: redis
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       packages: write # to publish to npm
@@ -21,7 +55,7 @@ jobs:
       id-token: write # to use OIDC for npm provenance
     env:
       NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      RELEASE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.gates == '' }}
+      RELEASE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.gates == '' && needs.redis.result == 'success' }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -46,7 +80,7 @@ jobs:
       - run: bun run check
       - run: bun run build
       - run: bun run typecheck
-      - run: bun run test
+      - run: bun run test --exclude=@joaofnds/flume-redis
       - run: bun run check:node
       - uses: actions/setup-node@v7.1.0
         with:

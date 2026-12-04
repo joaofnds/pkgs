@@ -1,0 +1,22 @@
+{
+	"redis": [
+		"redis:7.2.0-alpine",
+		"redis:7.2.17-alpine",
+		"redis:7.4.0-alpine",
+		"redis:8.0.0-alpine",
+		"redis:8.2.0-alpine",
+		"redis:8.4.0-alpine",
+		"redis:8.6.0-alpine",
+		"redis:8.8.0-alpine",
+		"redis:8.10.0-alpine",
+		"redis:8.12.0-alpine",
+		"valkey/valkey:7.2.5-alpine",
+		"valkey/valkey:7.2.16-alpine",
+		"valkey/valkey:8.0.0-alpine",
+		"valkey/valkey:8.1.0-alpine",
+		"valkey/valkey:9.0.0-alpine",
+		"valkey/valkey:9.1.0-alpine",
+		"valkey/valkey:9.2.0-alpine",
+		"valkey/valkey:9.2.1-alpine"
+	]
+}
