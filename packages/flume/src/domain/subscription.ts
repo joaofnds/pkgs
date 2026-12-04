@@ -12,6 +12,7 @@ import { RetryPolicy } from "./retry-policy";
 import { Topic } from "./topic";
 
 export const DEFAULT_LEASE_MS = 30_000;
+export const DEFAULT_SLOTS = 4;
 
 export class Subscription {
 	readonly topic: Topic;
@@ -23,6 +24,7 @@ export class Subscription {
 	readonly retry: RetryPolicy;
 	readonly delivery: DeliveryMode;
 	readonly leaseMs = DEFAULT_LEASE_MS;
+	readonly slots: number;
 
 	constructor(props: {
 		topic: Topic;
@@ -33,6 +35,7 @@ export class Subscription {
 		backoff?: DeliveryBackoff;
 		retry: RetryPolicy;
 		delivery: DeliveryMode;
+		slots?: number;
 	}) {
 		const { topic, namespace, name, handler, retry, delivery } = props;
 		validateName(name, "subscription");
@@ -53,6 +56,13 @@ export class Subscription {
 				requirement: "an object with a handle method",
 			});
 		}
+		const slots = props.slots ?? DEFAULT_SLOTS;
+		if (!Number.isSafeInteger(slots) || slots < 1)
+			throw new InvalidFlumeConfigurationError({
+				field: "subscription.slots",
+				requirement: "an integer of at least 1",
+			});
+		this.slots = slots;
 		this.retryDelay = new RetryDelaySettings(props.retryDelay);
 		const backoff = props.backoff;
 		if (backoff !== undefined && typeof backoff !== "function")

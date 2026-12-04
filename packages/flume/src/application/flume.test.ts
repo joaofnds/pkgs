@@ -377,6 +377,20 @@ describe(Flume, () => {
 			);
 		});
 
+		it("refuses a slot count below 1", () => {
+			const register = () =>
+				flume.on("user.created", "send-welcome", new RecordingHandler(), {
+					slots: 0,
+				});
+
+			expect(register).toThrow(
+				anError(InvalidFlumeConfigurationError, {
+					field: "subscription.slots",
+					requirement: "an integer of at least 1",
+				}),
+			);
+		});
+
 		it("refuses a function where a handler object is required", () => {
 			const handle = async () => {};
 			const callable = Object.assign(handle, { handle });

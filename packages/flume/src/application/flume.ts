@@ -33,6 +33,7 @@ export interface SubscribeOptions {
 	readonly delivery?: DeliveryMode;
 	readonly retryDelay?: RetryDelayOptions;
 	readonly backoff?: DeliveryBackoff;
+	readonly slots?: number;
 }
 
 export interface TopicOptions {
@@ -143,6 +144,7 @@ export class Flume {
 			delivery = DeliveryMode.Competing,
 			retryDelay,
 			backoff,
+			slots,
 			...unsupported
 		} = options;
 		const [option] = Object.keys(unsupported);
@@ -161,6 +163,7 @@ export class Flume {
 			delivery,
 			retryDelay,
 			backoff,
+			slots,
 		});
 		const health = this.worker.register(subscription);
 		this.subscriptions.push(subscription);

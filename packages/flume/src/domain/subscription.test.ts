@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
 	DeliveryBackoff,
 	DeliveryMode,
+	InvalidFlumeConfigurationError,
 	InvalidNameError,
 	NameKind,
 	RetryPolicy,
@@ -77,5 +78,40 @@ describe(Subscription, () => {
 			});
 
 		expect(construct).toThrow(anError(InvalidNameError, { kind }));
+	});
+
+	describe("slots", () => {
+		function withSlots(slots?: number): Subscription {
+			return new Subscription({
+				topic: new Topic("orders"),
+				namespace: "billing",
+				name: "charge",
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 1 }),
+				delivery: DeliveryMode.Competing,
+				slots,
+			});
+		}
+
+		it("runs 4 handlers at once when none are given, doc-79's default", () => {
+			expect(withSlots().slots).toBe(4);
+		});
+
+		it("keeps a single slot", () => {
+			expect(withSlots(1).slots).toBe(1);
+		});
+
+		it.each([
+			["0", 0],
+			["a fraction", 1.5],
+			["infinity", Infinity],
+			["not a number", Number.NaN],
+		])("refuses %s slots", (_, slots) => {
+			expect(() => withSlots(slots)).toThrow(
+				anError(InvalidFlumeConfigurationError, {
+					field: "subscription.slots",
+				}),
+			);
+		});
 	});
 });
