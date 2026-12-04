@@ -1,6 +1,6 @@
 import {
 	Broker,
-	BrokerFactory,
+	BrokerSetting,
 	createFlumeInstance,
 	DEFAULT_MAX_ATTEMPTS,
 	DeliveredMessage,
@@ -10,16 +10,20 @@ import {
 	Flume,
 	JsonCodec,
 	Random,
+	Retention,
 	RetryPolicy,
 	RunningConsumer,
 	Subscription,
 	SystemClock,
 	Topic,
+	TopicDeclaration,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { CollectingHandler } from "./collecting-handler";
 import { Collector } from "./collector";
 import { Gate } from "./gate";
+import { BrokerServer } from "./profile";
+import { RecordEntry, readRecordEntry } from "./record-entry";
 import { ConditionWait } from "./wait";
 
 const NAMESPACE = "tck";
@@ -32,7 +36,7 @@ export class ContractFixture {
 	private readonly gates: Gate[] = [];
 
 	constructor(
-		private readonly broker: BrokerFactory,
+		private readonly server: BrokerServer,
 		private readonly wait: ConditionWait,
 		private readonly random: Random,
 	) {
@@ -42,7 +46,7 @@ export class ContractFixture {
 	instance(): Flume {
 		const instance = new Flume({
 			namespace: NAMESPACE,
-			broker: this.broker,
+			broker: (instance) => this.server.broker(instance),
 			codec: new JsonCodec(),
 			random: this.random,
 			probe: new FakeProbe(),
@@ -58,7 +62,7 @@ export class ContractFixture {
 	}
 
 	private async connectDirect(): Promise<Broker> {
-		const broker = this.broker(
+		const broker = this.server.broker(
 			createFlumeInstance({ clock: new SystemClock(), random: this.random }),
 		);
 		await broker.connect(new AbortController().signal);
@@ -83,6 +87,44 @@ export class ContractFixture {
 			handler: this.handler(),
 			retry: new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
 			delivery: DeliveryMode.Competing,
+		});
+	}
+
+	async serverTime(): Promise<number> {
+		const broker = await this.directBroker();
+		return broker.topology.serverTime();
+	}
+
+	async createResources(name: string): Promise<void> {
+		const broker = await this.directBroker();
+
+		await broker.topology.createTopic(this.topicDeclaration());
+		await broker.topology.createPosition(this.subscription(name));
+	}
+
+	createDriftedTopic(): Promise<readonly BrokerSetting[]> {
+		return this.server.createDriftedTopic(new Topic(this.topic));
+	}
+
+	async entries(name: string): Promise<readonly RecordEntry[]> {
+		const broker = await this.directBroker();
+		const topic = await broker.topology.readEntry({
+			kind: "topic",
+			topic: new Topic(this.topic),
+		});
+		const subscription = await broker.topology.readEntry({
+			kind: "subscription",
+			subscription: this.subscription(name),
+		});
+
+		return [readRecordEntry(topic), readRecordEntry(subscription)];
+	}
+
+	private topicDeclaration(): TopicDeclaration {
+		return new TopicDeclaration({
+			topic: new Topic(this.topic),
+			owner: NAMESPACE,
+			retention: Retention.DEFAULT,
 		});
 	}
 

@@ -15,8 +15,11 @@ import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
 import { PublishesTwice } from "./mutants/publishes-twice";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
+import { ReportsNoSettings } from "./mutants/reports-no-settings";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 import { StoresWhileDisconnected } from "./mutants/stores-while-disconnected";
+import { WritesEntriesOnlyForCreatedResources } from "./mutants/writes-entries-only-for-created-resources";
+import { WritesNoEntries } from "./mutants/writes-no-entries";
 
 export type Decorate = (healthy: FakeBroker) => Broker;
 
@@ -26,6 +29,21 @@ export interface Mutant {
 }
 
 export const mutants: Record<ContractCaseName, Mutant> = {
+	"writes each entry of a first declaration with its owner and the server time":
+		{
+			decorator: () => (healthy) => new WritesNoEntries(healthy),
+			failsOn:
+				"each entry names its owner and a first-declared time read during the start",
+		},
+	"writes the entries of a topic and position that have none": {
+		decorator: () => (healthy) =>
+			new WritesEntriesOnlyForCreatedResources(healthy),
+		failsOn: "the start writes an entry for each resource it adopts",
+	},
+	"reports each broker setting a topic created elsewhere holds as drift": {
+		decorator: () => (healthy) => new ReportsNoSettings(healthy),
+		failsOn: "the start reports each differing broker setting as drift",
+	},
 	"carries an emitted event to a competing handler": {
 		decorator: () => (healthy) => new DropsPublishes(healthy),
 		failsOn: "the running subscription handles the event",

@@ -1,0 +1,24 @@
+import { Broker, BrokerSetting, FlumeInstance, Topic } from "@joaofnds/flume";
+import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
+import { BrokerServer } from "../src";
+
+const DRIFTED_TOPIC_SETTINGS: readonly BrokerSetting[] = [
+	{ field: "max_msgs", declared: -1, actual: 10 },
+	{ field: "replicas", declared: 1, actual: 1 },
+];
+
+export function fakeBrokerServer(
+	leaseMs: number,
+	decorate: (healthy: FakeBroker) => Broker = (healthy) => healthy,
+): BrokerServer {
+	const server = new FakeServer(leaseMs);
+
+	return {
+		broker: (instance: FlumeInstance) => decorate(server.connect(instance)),
+		createDriftedTopic: async (topic: Topic) => {
+			server.seedTopic(topic, DRIFTED_TOPIC_SETTINGS);
+			return [DRIFTED_TOPIC_SETTINGS[0]];
+		},
+		close: async () => {},
+	};
+}

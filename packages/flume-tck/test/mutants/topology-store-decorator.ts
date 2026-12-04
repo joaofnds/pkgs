@@ -1,0 +1,41 @@
+import {
+	BrokerResource,
+	Bytes,
+	StoredEntry,
+	Subscription,
+	TopicDeclaration,
+	TopologyEntryAddress,
+	TopologyStore,
+} from "@joaofnds/flume";
+
+export class TopologyStoreDecorator implements TopologyStore {
+	constructor(protected readonly inner: TopologyStore) {}
+
+	serverTime(): Promise<number> {
+		return this.inner.serverTime();
+	}
+
+	readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
+		return this.inner.readEntry(address);
+	}
+
+	createEntry(address: TopologyEntryAddress, entry: Bytes): Promise<void> {
+		return this.inner.createEntry(address, entry);
+	}
+
+	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
+		return this.inner.inspectTopic(declaration);
+	}
+
+	createTopic(declaration: TopicDeclaration): Promise<void> {
+		return this.inner.createTopic(declaration);
+	}
+
+	inspectPosition(subscription: Subscription): Promise<BrokerResource> {
+		return this.inner.inspectPosition(subscription);
+	}
+
+	createPosition(subscription: Subscription): Promise<void> {
+		return this.inner.createPosition(subscription);
+	}
+}

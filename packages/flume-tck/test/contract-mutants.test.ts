@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { FakeServer } from "@joaofnds/flume/testing";
 import {
 	ConditionTimeoutError,
 	ContractCaseName,
@@ -8,6 +7,7 @@ import {
 	runContractCase,
 } from "../src";
 import { mutants } from "./contract-mutants";
+import { fakeBrokerServer } from "./fake-broker-server";
 import { rejectionOf } from "./rejection-of";
 
 const LEASE_MS = 20;
@@ -28,14 +28,7 @@ describe("broker contract cases", () => {
 					{
 						name: "mutant",
 						deliveryTimeoutMs: 100,
-						server: () => {
-							const server = new FakeServer(LEASE_MS);
-							const decorate = mutant.decorator();
-							return {
-								broker: (instance) => decorate(server.connect(instance)),
-								close: async () => {},
-							};
-						},
+						server: () => fakeBrokerServer(LEASE_MS, mutant.decorator()),
 					},
 					contractCases[name as ContractCaseName],
 				),
