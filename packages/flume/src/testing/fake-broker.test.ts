@@ -95,12 +95,12 @@ describe(FakeBroker, () => {
 		});
 		const parking = sub.parkingAddress();
 
-		expect(await rejectionOf(old.park(parking, old.body))).toMatchObject({
-			name: "SettlementUnconfirmedError",
-		});
-		expect(await rejectionOf(old.ack())).toMatchObject({
-			name: "SettlementUnconfirmedError",
-		});
+		expect(await rejectionOf(old.park(parking, old.body))).toBeInstanceOf(
+			SettlementUnconfirmedError,
+		);
+		expect(await rejectionOf(old.ack())).toBeInstanceOf(
+			SettlementUnconfirmedError,
+		);
 		expect(broker.publishedTo(parking)).toHaveLength(0);
 		const foreign = new ParkingAddress({
 			topic: sub.topic,
@@ -108,10 +108,9 @@ describe(FakeBroker, () => {
 			subscription: "another",
 			delivery: DeliveryMode.Competing,
 		});
-		expect(await rejectionOf(fresh.park(foreign, fresh.body))).toMatchObject({
-			name: "FakeBrokerMisuseError",
-			misuse: "foreign-parking-destination",
-		});
+		expect(await rejectionOf(fresh.park(foreign, fresh.body))).toEqual(
+			anError(FakeBrokerMisuseError, { misuse: "foreign-parking-destination" }),
+		);
 		expect(broker.publishedTo(foreign)).toHaveLength(0);
 		await fresh.park(parking, fresh.body);
 		await fresh.ack();
@@ -126,10 +125,9 @@ describe(FakeBroker, () => {
 			await rejectionOf(
 				broker.redeliver(sub, { id: "1", body: new Uint8Array(), count: 1 }),
 			),
-		).toMatchObject({
-			name: "FakeBrokerMisuseError",
-			misuse: "fresh-redelivery-count",
-		});
+		).toEqual(
+			anError(FakeBrokerMisuseError, { misuse: "fresh-redelivery-count" }),
+		);
 	});
 
 	it("refuses to deliver to a subscription with no consumer", async () => {
@@ -146,10 +144,9 @@ describe(FakeBroker, () => {
 			await rejectionOf(
 				broker.deliverFresh(other, { id: "1", body: new Uint8Array() }),
 			),
-		).toMatchObject({
-			name: "FakeBrokerMisuseError",
-			misuse: "unregistered-consumer",
-		});
+		).toEqual(
+			anError(FakeBrokerMisuseError, { misuse: "unregistered-consumer" }),
+		);
 	});
 
 	it("refuses to deliver to a stopped consumer", async () => {
@@ -168,10 +165,7 @@ describe(FakeBroker, () => {
 			await rejectionOf(
 				broker.deliverFresh(audit, { id: "1", body: new Uint8Array() }),
 			),
-		).toMatchObject({
-			name: "FakeBrokerMisuseError",
-			misuse: "stopped-consumer",
-		});
+		).toEqual(anError(FakeBrokerMisuseError, { misuse: "stopped-consumer" }));
 	});
 
 	it("fails delivered acks with the seeded error, leaving the message unacked", async () => {
@@ -477,9 +471,7 @@ describe(FakeBroker, () => {
 
 			const again = rejectionOf(charge.seen[0].nack());
 
-			expect(await again).toMatchObject({
-				name: "SettlementUnconfirmedError",
-			});
+			expect(await again).toBeInstanceOf(SettlementUnconfirmedError);
 			expect(attempts(charge.seen)).toEqual([[1, 1]]);
 		});
 

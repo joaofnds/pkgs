@@ -73,7 +73,11 @@ describe(Worker, () => {
 
 				handles.a.lifetime.fail("refused");
 
-				expect(await reported).toMatchObject({ name: "TypeError" });
+				expect(await reported).toEqual({
+					name: "TypeError",
+					message:
+						"onConsumerEnded must return a synchronous action allowed for this failure",
+				});
 			});
 
 			it("contains the rejection and keeps a healthy sibling running", async () => {

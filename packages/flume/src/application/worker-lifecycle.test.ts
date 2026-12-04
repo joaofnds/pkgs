@@ -206,7 +206,9 @@ describe(Worker, () => {
 				acquired.resolve(handle());
 				await stop;
 
-				expect(await started).toMatchObject({ name: "AbortError" });
+				expect(await started).toEqual(
+					anError(DOMException, { name: "AbortError" }),
+				);
 			});
 
 			it("never prepares a later subscription", async () => {

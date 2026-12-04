@@ -569,9 +569,9 @@ describe(Worker, () => {
 				body: envelopeBytes({}),
 			});
 
-			expect(await rejectionOf(delivering)).toMatchObject({
-				name: "AbortError",
-			});
+			expect(await rejectionOf(delivering)).toEqual(
+				anError(DOMException, { name: "AbortError" }),
+			);
 		});
 
 		it("keeps the original pending", async () => {
@@ -642,9 +642,9 @@ describe(Worker, () => {
 				body: envelopeBytes({}),
 			});
 
-			expect(await rejectionOf(delivering)).toMatchObject({
-				name: "AbortError",
-			});
+			expect(await rejectionOf(delivering)).toEqual(
+				anError(DOMException, { name: "AbortError" }),
+			);
 		});
 
 		it("refuses handler entry and reports an admission failure", async () => {
