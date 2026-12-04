@@ -79,6 +79,15 @@ export class TopologyEntry {
 				field: "strategy",
 				requirement: `the recorded ${this.settings.strategy}, since a topic that needs another strategy is a new topic`,
 			});
+		if (
+			"delivery" in this.settings &&
+			"delivery" in declared.settings &&
+			this.settings.delivery !== declared.settings.delivery
+		)
+			throw new TopologyMismatchError({
+				field: "delivery",
+				requirement: `the recorded ${this.settings.delivery}, since competing and broadcast positions are different broker resources`,
+			});
 
 		return new TopologyEntry(this.owner, this.declaredAt, declared.settings);
 	}

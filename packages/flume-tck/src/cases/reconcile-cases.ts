@@ -1,4 +1,9 @@
-import { Retention, TopologyMismatchError } from "@joaofnds/flume";
+import {
+	DeliveryMode,
+	Retention,
+	RetryPolicy,
+	TopologyMismatchError,
+} from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { RecordEntry } from "../record-entry";
@@ -108,6 +113,59 @@ export const reconcileCases = {
 							actual: HOUR_MS,
 						},
 					],
+				},
+			});
+		},
+
+	"writes a subscription's reconciled maximum attempts to its entry, keeping its first declaration time":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic);
+			earlier.on(fixture.topic, "charge", fixture.handler());
+			await earlier.declare();
+			const [, first] = await fixture.entries("charge");
+			const later = fixture.instance();
+			later.topic(fixture.topic);
+			later.on(fixture.topic, "charge", fixture.handler(), {
+				retry: new RetryPolicy({ maxAttempts: 8 }),
+			});
+
+			await later.declare({ reconcile: true });
+
+			const [, reconciled] = await fixture.entries("charge");
+			assertClaim({
+				claim:
+					"the reconciled subscription entry holds the declared maximum attempts with the first-declared time and state it had",
+				actual: reconciled,
+				expected: {
+					...first,
+					settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 8 },
+				},
+			});
+		},
+
+	"refuses a reconciled delivery change with a topology mismatch, leaving the entry as it was":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic);
+			earlier.on(fixture.topic, "charge", fixture.handler());
+			await earlier.declare();
+			const later = fixture.instance();
+			later.topic(fixture.topic);
+			later.on(fixture.topic, "charge", fixture.handler(), {
+				delivery: DeliveryMode.Broadcast,
+			});
+
+			const outcome = await outcomeOf(later.declare({ reconcile: true }));
+
+			const [, entry] = await fixture.entries("charge");
+			assertClaim({
+				claim:
+					"the reconcile is refused naming the delivery, and the subscription entry keeps the delivery it recorded",
+				actual: { outcome, settings: settingsOf(entry) },
+				expected: {
+					outcome: { refused: "TopologyMismatchError", field: "delivery" },
+					settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 5 },
 				},
 			});
 		},

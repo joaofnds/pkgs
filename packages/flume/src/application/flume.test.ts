@@ -1008,6 +1008,45 @@ describe(Flume, () => {
 				});
 			});
 
+			it("writes a subscription's changed maximum attempts to its entry, keeping its first declaration time", async () => {
+				await declaredEarlier((earlier) => {
+					earlier.topic("orders");
+					earlier.on("orders", "charge", new RecordingHandler());
+				});
+				clock.advance(1_000);
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler(), {
+					retry: new RetryPolicy({ maxAttempts: 8 }),
+				});
+
+				await flume.declare({ reconcile: true });
+
+				expect(server.subscriptionEntry("orders", "billing", "charge")).toEqual(
+					{
+						version: 1,
+						owner: "billing",
+						declaredAt: startedAt.getTime(),
+						state: "active",
+						settings: {
+							delivery: "competing",
+							leaseMs: 30_000,
+							maxAttempts: 8,
+						},
+					},
+				);
+			});
+
+			it("declares a registered subscription that has no entry yet", async () => {
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.declare({ reconcile: true });
+
+				expect(
+					server.subscriptionEntry("orders", "billing", "charge"),
+				).toMatchObject({ settings: { maxAttempts: 5 } });
+			});
+
 			describe("when another writer wins its first write", () => {
 				it("writes the declared settings on a later attempt", async () => {
 					await declaredEarlier((earlier) =>
@@ -1051,6 +1090,46 @@ describe(Flume, () => {
 					await rejectionOf(flume.declare({ reconcile: true }));
 
 					expect(server.topicEntry("invoices")).toEqual(invoices);
+				});
+			});
+
+			describe("when a subscription's delivery changes", () => {
+				it("refuses the reconcile with a topology mismatch naming the delivery", async () => {
+					await declaredEarlier((earlier) => {
+						earlier.topic("orders");
+						earlier.on("orders", "charge", new RecordingHandler());
+					});
+					flume.topic("orders");
+					flume.on("orders", "charge", new RecordingHandler(), {
+						delivery: DeliveryMode.Broadcast,
+					});
+
+					const failure = await rejectionOf(flume.declare({ reconcile: true }));
+
+					expect(failure).toBeInstanceOf(TopologyMismatchError);
+					expect(failure).toMatchObject({ field: "delivery" });
+				});
+
+				it("writes no entry of the declaration", async () => {
+					await declaredEarlier((earlier) => {
+						earlier.topic("orders");
+						earlier.on("orders", "audit", new RecordingHandler());
+						earlier.on("orders", "charge", new RecordingHandler());
+					});
+					const audit = server.subscriptionEntry("orders", "billing", "audit");
+					flume.topic("orders");
+					flume.on("orders", "audit", new RecordingHandler(), {
+						retry: new RetryPolicy({ maxAttempts: 8 }),
+					});
+					flume.on("orders", "charge", new RecordingHandler(), {
+						delivery: DeliveryMode.Broadcast,
+					});
+
+					await rejectionOf(flume.declare({ reconcile: true }));
+
+					expect(
+						server.subscriptionEntry("orders", "billing", "audit"),
+					).toEqual(audit);
 				});
 			});
 

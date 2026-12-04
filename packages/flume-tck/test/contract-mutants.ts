@@ -89,6 +89,19 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			failsOn:
 				"the entry keeps its owner's settings, and the reconcile reports each setting it holds differently as drift",
 		},
+	"writes a subscription's reconciled maximum attempts to its entry, keeping its first declaration time":
+		{
+			decorator: () => (healthy) =>
+				new ReportsReplacementsWithoutWriting(healthy),
+			failsOn:
+				"the reconciled subscription entry holds the declared maximum attempts with the first-declared time and state it had",
+		},
+	"refuses a reconciled delivery change with a topology mismatch, leaving the entry as it was":
+		{
+			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			failsOn:
+				"the reconcile is refused naming the delivery, and the subscription entry keeps the delivery it recorded",
+		},
 	"lets one of several writers holding the same read replace an entry": {
 		decorator: () => (healthy) => new ReplacesEntriesBlindly(healthy),
 		failsOn: "exactly one of the writers that read the same entry replaces it",
