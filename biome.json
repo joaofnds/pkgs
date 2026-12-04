@@ -32,7 +32,13 @@
 	},
 	"overrides": [
 		{
-			"includes": ["packages/flume-redis/src/**"],
+			"includes": [
+				"packages/flume/src/**",
+				"packages/flume-nats/src/**",
+				"packages/flume-redis/src/**",
+				"packages/flume-tck/src/**",
+				"packages/flume-test-support/src/**"
+			],
 			"linter": {
 				"rules": {
 					"style": {
@@ -40,11 +46,20 @@
 							"level": "error",
 							"options": {
 								"deniedGlobals": {
-									"setTimeout": "Schedule through the injected Timer.",
-									"setInterval": "Schedule through the injected Timer.",
-									"clearTimeout": "Cancel through the function the Timer returned.",
-									"clearInterval": "Cancel through the function the Timer returned.",
-									"globalThis": "Reach timers through the injected Timer, not the global object."
+									"setTimeout": "Schedule and read time through the injected Clock.",
+									"setInterval": "Schedule and read time through the injected Clock.",
+									"setImmediate": "Schedule and read time through the injected Clock.",
+									"clearTimeout": "Cancel through the function Clock.after returned.",
+									"clearInterval": "Cancel through the function Clock.after returned.",
+									"clearImmediate": "Cancel through the function Clock.after returned.",
+									"performance": "Schedule and read time through the injected Clock.",
+									"crypto": "Draw randomness through the injected Random.",
+									"Bun": "Reach time and randomness through the injected Clock and Random.",
+									"globalThis": "Reach time and randomness through the injected Clock and Random.",
+									"global": "Reach time and randomness through the injected Clock and Random.",
+									"process": "Reach time and randomness through the injected Clock and Random.",
+									"self": "Reach time and randomness through the injected Clock and Random.",
+									"window": "Reach time and randomness through the injected Clock and Random."
 								}
 							}
 						},
@@ -52,16 +67,47 @@
 							"level": "error",
 							"options": {
 								"paths": {
-									"node:timers": "Schedule through the injected Timer.",
-									"node:timers/promises": "Schedule through the injected Timer.",
-									"timers": "Schedule through the injected Timer.",
-									"timers/promises": "Schedule through the injected Timer."
+									"node:timers": "Schedule and read time through the injected Clock.",
+									"node:timers/promises": "Schedule and read time through the injected Clock.",
+									"timers": "Schedule and read time through the injected Clock.",
+									"timers/promises": "Schedule and read time through the injected Clock.",
+									"node:crypto": "Draw randomness through the injected Random.",
+									"crypto": "Draw randomness through the injected Random.",
+									"node:perf_hooks": "Schedule and read time through the injected Clock.",
+									"perf_hooks": "Schedule and read time through the injected Clock."
 								}
 							}
 						}
 					}
 				}
 			}
+		},
+		{
+			"includes": [
+				"packages/flume/src/clock/system-clock.ts",
+				"packages/flume/src/random/system-random.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedGlobals": "off"
+					}
+				}
+			}
+		}
+	],
+	"plugins": [
+		{
+			"path": "./biome-plugins/ambient-time-and-randomness.grit",
+			"includes": [
+				"packages/flume/src/**",
+				"packages/flume-nats/src/**",
+				"packages/flume-redis/src/**",
+				"packages/flume-tck/src/**",
+				"packages/flume-test-support/src/**",
+				"!packages/flume/src/clock/system-clock.ts",
+				"!packages/flume/src/random/system-random.ts"
+			]
 		}
 	]
 }

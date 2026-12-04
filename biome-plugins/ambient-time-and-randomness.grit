@@ -1,0 +1,22 @@
+language js
+
+or {
+	`Date.now` as $read where {
+		register_diagnostic(span=$read, message="Read the time through the injected Clock.")
+	},
+	`new Date()` as $read where {
+		register_diagnostic(span=$read, message="Read the time through the injected Clock.")
+	},
+	`new Date` as $read where {
+		register_diagnostic(span=$read, message="Read the time through the injected Clock.")
+	},
+	`Date()` as $read where {
+		register_diagnostic(span=$read, message="Read the time through the injected Clock.")
+	},
+	`AbortSignal.timeout` as $read where {
+		register_diagnostic(span=$read, message="Arm deadlines through the injected Clock.")
+	},
+	`Math.random` as $draw where {
+		register_diagnostic(span=$draw, message="Draw randomness through the injected Random.")
+	}
+}
