@@ -22,6 +22,7 @@ import {
 	PublishRejectedCause,
 	PublishRejectedError,
 } from "../ports/publish-rejected-error";
+import { untilAborted } from "../ports/until-aborted";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import {
 	DeliverySession,
@@ -52,6 +53,8 @@ export class FakeBroker implements Broker {
 	private closeError: unknown;
 	private consumerStopError: unknown;
 	private isConnected = false;
+	private holdingConnects = false;
+	private isDialling = false;
 
 	constructor(
 		readonly instance: FlumeInstance,
@@ -62,7 +65,17 @@ export class FakeBroker implements Broker {
 		return this.isConnected;
 	}
 
-	async connect(): Promise<void> {
+	get dialling(): boolean {
+		return this.isDialling;
+	}
+
+	async connect(signal: AbortSignal): Promise<void> {
+		signal.throwIfAborted();
+		if (this.holdingConnects) {
+			this.isDialling = true;
+			await untilAborted(new Promise<never>(() => {}), signal);
+		}
+
 		this.isConnected = true;
 	}
 
@@ -90,6 +103,7 @@ export class FakeBroker implements Broker {
 			);
 		if (this.closeError !== undefined) throw this.closeError;
 
+		this.isDialling = false;
 		this.isConnected = false;
 	}
 
@@ -103,6 +117,10 @@ export class FakeBroker implements Broker {
 
 	restoreConnection(): void {
 		this.isConnected = true;
+	}
+
+	holdConnects(): void {
+		this.holdingConnects = true;
 	}
 
 	failDeclaresWith(error: unknown): void {

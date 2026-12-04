@@ -14,6 +14,7 @@ import {
 	Topic,
 	TopicDeclaration,
 	TopologyEntry,
+	untilAborted,
 } from "@joaofnds/flume";
 import {
 	AckPolicy,
@@ -68,13 +69,17 @@ export class NatsBroker implements Broker {
 		return this.session?.state.connected ?? false;
 	}
 
-	async connect(): Promise<void> {
+	async connect(signal: AbortSignal): Promise<void> {
 		if (this.dialling || this.session)
 			throw new NatsBrokerAlreadyConnectedError();
 
 		this.dialling = true;
+		const dialled = this.dial();
 		try {
-			this.session = await this.dial();
+			this.session = await untilAborted(dialled, signal);
+		} catch (cause) {
+			if (signal.aborted) this.closeOnArrival(dialled);
+			throw cause;
 		} finally {
 			this.dialling = false;
 		}
@@ -207,6 +212,10 @@ export class NatsBroker implements Broker {
 			await connection.close();
 			throw cause;
 		}
+	}
+
+	private closeOnArrival(dialled: Promise<Session>): void {
+		dialled.then((late) => late.connection.close()).catch(() => {});
 	}
 
 	private open(): Session {

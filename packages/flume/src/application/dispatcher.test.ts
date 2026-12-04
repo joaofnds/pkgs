@@ -55,7 +55,7 @@ describe(Dispatcher, () => {
 			clock,
 			random,
 		});
-		await broker.connect();
+		await broker.connect(new AbortController().signal);
 		probe = new FakeProbe();
 	});
 

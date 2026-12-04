@@ -61,7 +61,7 @@ export class ContractFixture {
 		const broker = this.broker(
 			createFlumeInstance({ clock: new SystemClock(), random: this.random }),
 		);
-		await broker.connect();
+		await broker.connect(new AbortController().signal);
 		return broker;
 	}
 

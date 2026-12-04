@@ -70,7 +70,7 @@ describe(FakeBroker, () => {
 			clock,
 			random: new FakeRandom(),
 		});
-		await broker.connect();
+		await broker.connect(new AbortController().signal);
 		delivered = [];
 		await broker.consume(sub, async (msg) => {
 			delivered.push(msg);
@@ -534,6 +534,41 @@ describe(FakeBroker, () => {
 		});
 	});
 
+	describe("when holding connects", () => {
+		let held: FakeBroker;
+
+		beforeEach(() => {
+			held = new FakeServer().connect({
+				id: INSTANCE,
+				clock,
+				random: new FakeRandom(),
+			});
+			held.holdConnects();
+		});
+
+		it("rejects a connect with its signal's reason once the signal aborts", async () => {
+			const dial = new AbortController();
+			const reason = new Error("gave up");
+			const connecting = rejectionOf(held.connect(dial.signal));
+
+			dial.abort(reason);
+
+			expect([await connecting, held.connected]).toEqual([reason, false]);
+		});
+
+		it("keeps the dial open until it closes", async () => {
+			const dial = new AbortController();
+			const connecting = rejectionOf(held.connect(dial.signal));
+			dial.abort();
+			await connecting;
+
+			const dialling = held.dialling;
+			await held.close();
+
+			expect([dialling, held.dialling]).toEqual([true, false]);
+		});
+	});
+
 	describe("when two instances share a server", () => {
 		let second: FakeBroker;
 
@@ -543,7 +578,7 @@ describe(FakeBroker, () => {
 				clock,
 				random: new FakeRandom(),
 			});
-			await second.connect();
+			await second.connect(new AbortController().signal);
 		});
 
 		async function consumeOn(on: FakeBroker, to: Subscription) {

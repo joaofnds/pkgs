@@ -20,8 +20,8 @@ export class BrokerDecorator implements Broker {
 		return this.inner.connected;
 	}
 
-	connect(): Promise<void> {
-		return this.inner.connect();
+	connect(signal: AbortSignal): Promise<void> {
+		return this.inner.connect(signal);
 	}
 
 	declare(declaration: Declaration): Promise<void> {

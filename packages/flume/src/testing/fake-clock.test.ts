@@ -25,6 +25,18 @@ describe(FakeClock, () => {
 		expect(fired).toEqual([]);
 	});
 
+	it("counts the timers still waiting to fire", () => {
+		const clock = new FakeClock();
+		clock.after(10, () => {});
+		const cancel = clock.after(20, () => {});
+		clock.after(30, () => {});
+
+		cancel();
+		clock.advance(10);
+
+		expect(clock.pendingTimers).toBe(1);
+	});
+
 	it("never fires a cancelled timer", () => {
 		const clock = new FakeClock();
 		const fired: string[] = [];

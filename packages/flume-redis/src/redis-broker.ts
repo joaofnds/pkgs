@@ -15,6 +15,7 @@ import {
 	Topic,
 	TopicDeclaration,
 	TopologyEntry,
+	untilAborted,
 } from "@joaofnds/flume";
 import { RedisCompetingConsumer } from "./redis-competing-consumer";
 import {
@@ -64,9 +65,10 @@ export class RedisBroker implements Broker {
 		return this.connections().every((connection) => connection.isReady);
 	}
 
-	async connect(): Promise<void> {
-		await Promise.all(
-			this.connections().map((connection) => connection.connect()),
+	async connect(signal: AbortSignal): Promise<void> {
+		await untilAborted(
+			Promise.all(this.connections().map((connection) => connection.connect())),
+			signal,
 		);
 	}
 
@@ -80,9 +82,13 @@ export class RedisBroker implements Broker {
 	}
 
 	async close(): Promise<void> {
+		const open = this.connections().filter((connection) => connection.isOpen);
+		for (const dialling of open.filter((connection) => !connection.isReady))
+			dialling.destroy();
+
 		await Promise.all(
-			this.connections()
-				.filter((connection) => connection.isOpen)
+			open
+				.filter((connection) => connection.isReady)
 				.map((connection) => connection.close()),
 		);
 	}

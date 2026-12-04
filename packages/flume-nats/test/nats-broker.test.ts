@@ -111,7 +111,12 @@ describe("NatsBroker", () => {
 		await Promise.all(brokers.map((broker) => broker.close()));
 	});
 
-	async function connectionsOf(user: string): Promise<number> {
+	const CONNECTION_STATE = { open: 0, closed: 1 } as const;
+
+	async function connectionsOf(
+		user: string,
+		state: "open" | "closed" = "open",
+	): Promise<number> {
 		const system = await connect({
 			servers: brokerUrl(),
 			authenticator: asUser("sys"),
@@ -119,7 +124,7 @@ describe("NatsBroker", () => {
 		try {
 			const reply = await system.request(
 				"$SYS.REQ.SERVER.PING.CONNZ",
-				JSON.stringify({ auth: true, user }),
+				JSON.stringify({ auth: true, user, state: CONNECTION_STATE[state] }),
 			);
 			return reply.json<{ data: { num_connections: number } }>().data
 				.num_connections;
@@ -137,7 +142,7 @@ describe("NatsBroker", () => {
 		);
 		brokers.push(broker);
 
-		await broker.connect();
+		await broker.connect(new AbortController().signal);
 		return broker;
 	}
 
@@ -182,7 +187,7 @@ describe("NatsBroker", () => {
 			brokers.push(broker);
 			const before = await connectionsOf("billing");
 
-			await broker.connect();
+			await broker.connect(new AbortController().signal);
 
 			expect(await connectionsOf("billing")).toBe(before + 1);
 		});
@@ -193,7 +198,7 @@ describe("NatsBroker", () => {
 				authenticator: asUser("nojs"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 
-			const failure = await broker.connect().then(
+			const failure = await broker.connect(new AbortController().signal).then(
 				() => undefined,
 				(error: unknown) => error,
 			);
@@ -210,10 +215,10 @@ describe("NatsBroker", () => {
 				authenticator: asUser("billing"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
-			await broker.connect();
+			await broker.connect(new AbortController().signal);
 			const before = await connectionsOf("billing");
 
-			const failure = await broker.connect().then(
+			const failure = await broker.connect(new AbortController().signal).then(
 				() => undefined,
 				(error: unknown) => error,
 			);
@@ -233,8 +238,8 @@ describe("NatsBroker", () => {
 			const before = await connectionsOf("billing");
 
 			const outcomes = await Promise.allSettled([
-				broker.connect(),
-				broker.connect(),
+				broker.connect(new AbortController().signal),
+				broker.connect(new AbortController().signal),
 			]);
 
 			expect([
@@ -243,10 +248,60 @@ describe("NatsBroker", () => {
 			]).toEqual([["fulfilled", "rejected"], before + 1]);
 		});
 
+		it("rejects with its signal's reason while the server has not answered the handshake", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.holdNew();
+			const broker = natsBroker({ servers: [proxy.url] })(
+				createFlumeInstance({ clock: new SystemClock(), random }),
+			);
+			const dial = new AbortController();
+			const reason = new Error("gave up");
+			const connecting = broker.connect(dial.signal).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+			await pollUntil(
+				"the broker dials",
+				() => proxy.connectionsHeld > 0,
+				1_000,
+			);
+
+			dial.abort(reason);
+
+			expect(await connecting).toBe(reason);
+		});
+
+		it("closes a connection that arrives after its signal aborted", async () => {
+			const broker = natsBroker({
+				servers: [brokerUrl()],
+				authenticator: asUser("billing"),
+			})(createFlumeInstance({ clock: new SystemClock(), random }));
+			const [open, closed] = [
+				await connectionsOf("billing"),
+				await connectionsOf("billing", "closed"),
+			];
+			const dial = new AbortController();
+			const connecting = broker.connect(dial.signal).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+			dial.abort();
+
+			await connecting;
+			await pollUntil(
+				"the late connection closes",
+				async () =>
+					(await connectionsOf("billing", "closed")) === closed + 1 &&
+					(await connectionsOf("billing")) === open,
+				5_000,
+			);
+		});
+
 		it("keeps serving on its first connection after refusing a second", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
-			await Promise.allSettled([broker.connect()]);
+			await Promise.allSettled([broker.connect(new AbortController().signal)]);
 
 			await broker.declare(declaration(topic));
 
@@ -467,7 +522,7 @@ describe("NatsBroker", () => {
 					authenticator: asUser("nopull"),
 				})(createFlumeInstance({ clock: new SystemClock(), random }));
 				brokers.push(broker);
-				await broker.connect();
+				await broker.connect(new AbortController().signal);
 				const { refusedConsumer, healthyReceives } =
 					await twoSubscriptions(broker);
 

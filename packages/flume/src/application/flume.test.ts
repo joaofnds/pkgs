@@ -8,6 +8,7 @@ import {
 	spyOn,
 } from "bun:test";
 import {
+	DeadlineExceededError,
 	DeliveryMode,
 	DuplicateSubscriptionError,
 	Envelope,
@@ -58,16 +59,18 @@ describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
 	const lowestJitter = 0;
 	let server: FakeServer;
+	let clock: FakeClock;
 	let broker: FakeBroker;
 	let flume: Flume;
 
 	beforeEach(() => {
 		server = new FakeServer();
+		clock = new FakeClock(startedAt);
 		flume = new Flume({
 			namespace: "billing",
 			broker: server.connect,
 			codec: new JsonCodec(),
-			clock: new FakeClock(startedAt),
+			clock,
 			random: new FakeRandom(lowestJitter),
 			probe: new FakeProbe(),
 		});
@@ -349,6 +352,89 @@ describe(Flume, () => {
 				expect(await rejectionOf(flume.start())).toEqual(
 					anError(FlumeAlreadyStartedError),
 				);
+			});
+		});
+
+		it("leaves no timer behind once it starts", async () => {
+			await flume.start();
+
+			expect(clock.pendingTimers).toBe(0);
+		});
+
+		describe("when the broker never connects", () => {
+			beforeEach(() => broker.holdConnects());
+
+			it("rejects at its default deadline of 30 s and closes the broker", async () => {
+				const starting = rejectionOf(flume.start());
+
+				clock.advance(30_000);
+
+				expect([await starting, broker.dialling]).toEqual([
+					anError(DeadlineExceededError, {
+						operation: "start",
+						deadlineMs: 30_000,
+					}),
+					false,
+				]);
+			});
+
+			it("keeps its deadline pending until 30 s have passed", async () => {
+				const starting = rejectionOf(flume.start());
+
+				clock.advance(29_999);
+
+				expect(clock.pendingTimers).toBe(1);
+				clock.advance(1);
+				await starting;
+			});
+
+			it("rejects at the deadline set for the call", async () => {
+				const starting = rejectionOf(flume.start({ deadlineMs: 5_000 }));
+
+				clock.advance(5_000);
+
+				expect(await starting).toEqual(
+					anError(DeadlineExceededError, { deadlineMs: 5_000 }),
+				);
+			});
+
+			it("rejects with the caller's reason when the caller aborts", async () => {
+				const caller = new AbortController();
+				const reason = new Error("shutting down");
+				const starting = rejectionOf(flume.start({ signal: caller.signal }));
+
+				caller.abort(reason);
+
+				expect([await starting, broker.dialling]).toEqual([reason, false]);
+			});
+		});
+
+		describe("when its options are invalid", () => {
+			it.each([0, -1, 1.5, Number.NaN, 2 ** 31])(
+				"refuses a deadline of %p",
+				async (deadlineMs) => {
+					expect(await rejectionOf(flume.start({ deadlineMs }))).toEqual(
+						anError(InvalidFlumeConfigurationError, {
+							field: "start.deadlineMs",
+						}),
+					);
+				},
+			);
+
+			it("refuses an option it does not support", async () => {
+				const started = flume.start({ retries: 3 } as never);
+
+				expect(await rejectionOf(started)).toEqual(
+					anError(InvalidFlumeConfigurationError, { field: "start.retries" }),
+				);
+			});
+
+			it("still starts afterwards", async () => {
+				await rejectionOf(flume.start({ deadlineMs: 0 }));
+
+				await flume.start();
+
+				expect(broker.connected).toBe(true);
 			});
 		});
 

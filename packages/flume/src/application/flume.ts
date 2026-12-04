@@ -14,7 +14,7 @@ import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { Clock } from "../ports/clock";
+import { Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
 import { Broker, BrokerFactory } from "../ports/consumer";
 import { createFlumeInstance } from "../ports/flume-instance";
@@ -22,6 +22,7 @@ import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
 import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
+import { DeadlineExceededError } from "./deadline-exceeded-error";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
 import { StartRollbackFailedError } from "./start-rollback-failed-error";
@@ -37,6 +38,13 @@ export interface SubscribeOptions {
 	readonly slots?: number;
 }
 
+export interface StartOptions {
+	readonly signal?: AbortSignal;
+	readonly deadlineMs?: number;
+}
+
+export const DEFAULT_START_DEADLINE_MS = 30_000;
+
 export interface TopicOptions {
 	readonly retention?: Retention;
 }
@@ -45,6 +53,7 @@ export class Flume {
 	readonly namespace: string;
 	readonly instanceId: string;
 	private readonly broker: Broker;
+	private readonly clock: Clock;
 	private readonly dispatcher: Dispatcher;
 	private readonly worker: Worker;
 	private readonly topics = new Map<string, TopicDeclaration>();
@@ -80,6 +89,7 @@ export class Flume {
 		this.namespace = props.namespace;
 		this.instanceId = instance.id;
 		this.broker = broker;
+		this.clock = clock;
 		this.dispatcher = new Dispatcher(broker, codec, clock, random, probe, {
 			producer: props.namespace,
 			publishDeadlineMs,
@@ -181,10 +191,31 @@ export class Flume {
 		return this.worker.ended;
 	}
 
-	async start(): Promise<void> {
+	async start(options: StartOptions = {}): Promise<void> {
 		if (this.starting) throw new FlumeAlreadyStartedError();
 
-		this.starting = this.run();
+		const {
+			signal,
+			deadlineMs = DEFAULT_START_DEADLINE_MS,
+			...unsupported
+		} = options;
+		const [option] = Object.keys(unsupported);
+		if (option !== undefined)
+			throw new InvalidFlumeConfigurationError({
+				field: `start.${option}`,
+				requirement: "a supported option",
+			});
+		if (
+			!Number.isSafeInteger(deadlineMs) ||
+			deadlineMs < 1 ||
+			deadlineMs > MAX_TIMER_DELAY_MS
+		)
+			throw new InvalidFlumeConfigurationError({
+				field: "start.deadlineMs",
+				requirement: `an integer from 1 through ${MAX_TIMER_DELAY_MS} ms`,
+			});
+
+		this.starting = this.runWithin(deadlineMs, signal);
 		return this.starting;
 	}
 
@@ -196,9 +227,30 @@ export class Flume {
 		if (worker.status === "rejected") throw worker.reason;
 	}
 
-	private async run(): Promise<void> {
+	private async runWithin(
+		deadlineMs: number,
+		caller: AbortSignal | undefined,
+	): Promise<void> {
+		const deadline = new AbortController();
+		const cancel = this.clock.after(deadlineMs, () =>
+			deadline.abort(
+				new DeadlineExceededError({ operation: "start", deadlineMs }),
+			),
+		);
+		const signal = caller
+			? AbortSignal.any([caller, deadline.signal])
+			: deadline.signal;
+
 		try {
-			await this.broker.connect();
+			await this.run(signal);
+		} finally {
+			cancel();
+		}
+	}
+
+	private async run(signal: AbortSignal): Promise<void> {
+		try {
+			await this.broker.connect(signal);
 			await this.broker.declare({
 				topics: [...this.topics.values()],
 				subscriptions: [...this.subscriptions],

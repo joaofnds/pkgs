@@ -30,6 +30,10 @@ export class FakeClock implements Clock {
 		return () => this.timers.delete(timer);
 	}
 
+	get pendingTimers(): number {
+		return this.timers.size;
+	}
+
 	set(date: Date): void {
 		this.current = date;
 	}

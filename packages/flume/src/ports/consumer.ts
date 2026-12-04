@@ -50,7 +50,8 @@ export interface Consumer {
 
 export interface Broker extends Publisher, Consumer {
 	readonly connected: boolean;
-	connect(): Promise<void>;
+	/** Rejects with the signal's reason once it aborts. `close()` releases whatever it opened. */
+	connect(signal: AbortSignal): Promise<void>;
 	declare(declaration: Declaration): Promise<void>;
 	close(): Promise<void>;
 	consume(

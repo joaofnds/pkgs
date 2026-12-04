@@ -159,7 +159,7 @@ describe(Worker, () => {
 			clock,
 			random: new FakeRandom(midJitter),
 		});
-		await broker.connect();
+		await broker.connect(new AbortController().signal);
 		probe = new FakeProbe();
 		handler = new RecordingHandler();
 		workers = [];

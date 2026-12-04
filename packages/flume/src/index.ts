@@ -1,4 +1,5 @@
 export * from "./application/consumer-stop-failed-error";
+export * from "./application/deadline-exceeded-error";
 export * from "./application/dispatcher";
 export * from "./application/duplicate-subscription-error";
 export * from "./application/flume";
@@ -87,6 +88,7 @@ export * from "./ports/reconnect-delay";
 export type { BackoffFallback } from "./ports/recovery/backoff-fallback";
 export { RetryDelayPolicy } from "./ports/recovery/retry-delay-policy";
 export * from "./ports/settlement-unconfirmed-error";
+export * from "./ports/until-aborted";
 export * from "./probe/console-probe-logger";
 export * from "./probe/logging-probe";
 export * from "./probe/probe-logger";

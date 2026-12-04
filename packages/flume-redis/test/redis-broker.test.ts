@@ -11,9 +11,11 @@ import {
 	Broker,
 	Clock,
 	createFlumeInstance,
+	DeadlineExceededError,
 	DeliveredMessage,
 	DeliveryMode,
 	EventId,
+	Flume,
 	FlumeInstance,
 	PublishRejectedError,
 	Retention,
@@ -25,7 +27,11 @@ import {
 	Topic,
 	TopicDeclaration,
 } from "@joaofnds/flume";
-import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
+import {
+	FakeClock,
+	FakeProbe,
+	RecordingHandler,
+} from "@joaofnds/flume/testing";
 import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
@@ -136,7 +142,7 @@ describe("RedisBroker", () => {
 		const broker = redisBroker({ url })(instance);
 		brokers.push(broker);
 
-		await broker.connect();
+		await broker.connect(new AbortController().signal);
 		return broker;
 	}
 
@@ -646,6 +652,40 @@ describe("RedisBroker", () => {
 				(await delivered.promise).body,
 				consumer.lifetime.state.status,
 			]).toEqual([new Uint8Array([2]), "running"]);
+		});
+	});
+
+	describe("when the server accepts and never answers", () => {
+		it("ends a start at its deadline and closes every connection it opened", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.holdNew();
+			const flume = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url: proxy.url }),
+				probe: new FakeProbe(),
+			});
+
+			const starting = flume.start({ deadlineMs: 1_000 }).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+			await pollUntil(
+				"the broker dials",
+				() => proxy.connectionsHeld > 0,
+				1_000,
+			);
+
+			expect(await starting).toEqual(
+				expect.objectContaining({
+					constructor: DeadlineExceededError,
+					operation: "start",
+				}),
+			);
+			await pollUntil(
+				"every dialled connection closes",
+				() => proxy.connectionsHeld === 0,
+				1_000,
+			);
 		});
 	});
 
