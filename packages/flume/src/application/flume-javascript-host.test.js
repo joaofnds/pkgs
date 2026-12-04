@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Flume, InvalidFlumeConfigurationError, JsonCodec } from "../index";
+import { anError } from "../test-support/an-error";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
@@ -41,10 +42,7 @@ describe(Flume, () => {
 				flume.on("jobs", "work", new RecordingHandler(), options);
 
 			expect(register).toThrow(
-				expect.objectContaining({
-					constructor: InvalidFlumeConfigurationError,
-					field,
-				}),
+				anError(InvalidFlumeConfigurationError, { field }),
 			);
 		});
 	});

@@ -4,6 +4,7 @@ import {
 	InvalidFlumeConfigurationError,
 	JsonCodec,
 } from "../index";
+import { anError } from "../test-support/an-error";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
@@ -25,8 +26,7 @@ describe(Dispatcher, () => {
 					);
 
 				expect(construct).toThrow(
-					expect.objectContaining({
-						constructor: InvalidFlumeConfigurationError,
+					anError(InvalidFlumeConfigurationError, {
 						field: "publishDeadlineMs",
 					}),
 				);
