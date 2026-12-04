@@ -54,8 +54,8 @@ export class WorkerAttempt {
 
 		let envelope: Envelope;
 		this.stage = "envelope";
+		if (msg.invalidFrame) return this.parkUnreadable(msg.invalidFrame.cause);
 		try {
-			if (msg.invalidFrame) throw msg.invalidFrame.cause;
 			envelope = Envelope.parse(msg.body);
 		} catch (error) {
 			return this.parkUnreadable(error);

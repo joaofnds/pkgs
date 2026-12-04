@@ -25,10 +25,10 @@ import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
 export interface SubscribeOptions {
-	retry?: RetryPolicy;
-	delivery?: DeliveryMode;
-	retryDelay?: RetryDelayOptions;
-	backoff?: DeliveryBackoff;
+	readonly retry?: RetryPolicy;
+	readonly delivery?: DeliveryMode;
+	readonly retryDelay?: RetryDelayOptions;
+	readonly backoff?: DeliveryBackoff;
 }
 
 export class Flume {

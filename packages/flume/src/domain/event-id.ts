@@ -22,7 +22,7 @@ export class EventId {
 		return this.identity;
 	}
 
-	static validateId(value: unknown): void {
+	private static validateId(value: unknown): void {
 		if (
 			typeof value !== "string" ||
 			value.length > MAX_EVENT_ID_LENGTH ||
