@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Flume, InvalidFlumeConfigurationError, JsonCodec } from "../index";
 import { anError } from "../test-support/an-error";
+import { rejectionOf } from "../test-support/rejection-of";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
@@ -43,6 +44,14 @@ describe(Flume, () => {
 
 			expect(register).toThrow(
 				anError(InvalidFlumeConfigurationError, { field }),
+			);
+		});
+
+		it("refuses a start option it does not support, naming it", async () => {
+			const started = flume.start({ retries: 3 });
+
+			expect(await rejectionOf(started)).toEqual(
+				anError(InvalidFlumeConfigurationError, { field: "start.retries" }),
 			);
 		});
 

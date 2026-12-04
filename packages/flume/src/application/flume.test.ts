@@ -433,14 +433,6 @@ describe(Flume, () => {
 				},
 			);
 
-			it("refuses an option it does not support", async () => {
-				const started = flume.start({ retries: 3 } as never);
-
-				expect(await rejectionOf(started)).toEqual(
-					anError(InvalidFlumeConfigurationError, { field: "start.retries" }),
-				);
-			});
-
 			it("still starts afterwards", async () => {
 				await rejectionOf(flume.start({ deadlineMs: 0 }));
 
