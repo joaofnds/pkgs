@@ -69,7 +69,10 @@ export async function activateConsumer(
 		try {
 			await prepared.stop();
 		} catch (cleanup) {
-			throw new ConsumerRollbackFailedError(cause, cleanup);
+			throw new ConsumerRollbackFailedError({
+				failure: cause,
+				rollback: cleanup,
+			});
 		}
 		throw cause;
 	}

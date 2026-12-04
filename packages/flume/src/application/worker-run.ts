@@ -74,11 +74,11 @@ export class WorkerRun {
 			throw new WorkerAlreadyStartedError();
 
 		if (this.subscriptions.has(sub.key()))
-			throw new DuplicateSubscriptionError(
-				sub.topic.name,
-				sub.namespace,
-				sub.name,
-			);
+			throw new DuplicateSubscriptionError({
+				topic: sub.topic.name,
+				namespace: sub.namespace,
+				subscription: sub.name,
+			});
 
 		const binding = new WorkerSubscription(sub, (failure, source) =>
 			this.failed(failure, source),
@@ -117,7 +117,10 @@ export class WorkerRun {
 			try {
 				await this.stop();
 			} catch (cleanup) {
-				throw new WorkerRollbackFailedError(cause, cleanup);
+				throw new WorkerRollbackFailedError({
+					failure: cause,
+					rollback: cleanup,
+				});
 			}
 			throw cause;
 		}

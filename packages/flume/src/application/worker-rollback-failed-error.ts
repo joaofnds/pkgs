@@ -1,11 +1,17 @@
 export class WorkerRollbackFailedError extends AggregateError {
-	constructor(
-		readonly failure: unknown,
-		readonly rollback: unknown,
-	) {
-		super([failure, rollback], "worker startup and its rollback failed", {
-			cause: failure,
-		});
+	readonly failure: unknown;
+	readonly rollback: unknown;
+
+	constructor(props: { failure: unknown; rollback: unknown }) {
+		super(
+			[props.failure, props.rollback],
+			"worker startup and its rollback failed",
+			{
+				cause: props.failure,
+			},
+		);
 		this.name = "WorkerRollbackFailedError";
+		this.failure = props.failure;
+		this.rollback = props.rollback;
 	}
 }
