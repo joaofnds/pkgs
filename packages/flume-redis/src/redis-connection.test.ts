@@ -2,30 +2,38 @@ import { describe, expect, it } from "bun:test";
 import { FakeRandom } from "@joaofnds/flume/testing";
 import { ConnectionTimeoutError, ErrorReply, SocketTimeoutError } from "redis";
 import {
+	createConnection,
+	createReadingConnection,
 	isPermanentReply,
-	openConnection,
-	openReadingConnection,
 } from "./redis-connection";
 
 const url = "redis://127.0.0.1:6379";
 const name = "flume:0123456789abcdef:control";
 
-function reconnectStrategyOf(connection: ReturnType<typeof openConnection>) {
+function reconnectStrategyOf(connection: ReturnType<typeof createConnection>) {
 	const strategy = connection.options?.socket?.reconnectStrategy;
 	if (typeof strategy !== "function")
 		throw new Error("the connection carries no reconnect strategy");
 	return strategy;
 }
 
-describe(openConnection, () => {
+describe(createConnection, () => {
 	it("names the connection so CLIENT LIST shows its role", () => {
-		const connection = openConnection({ url, name, random: new FakeRandom() });
+		const connection = createConnection({
+			url,
+			name,
+			random: new FakeRandom(),
+		});
 
 		expect(connection.options?.name).toBe(name);
 	});
 
 	it("fails commands at once while disconnected and pings every 3 seconds", () => {
-		const connection = openConnection({ url, name, random: new FakeRandom() });
+		const connection = createConnection({
+			url,
+			name,
+			random: new FakeRandom(),
+		});
 
 		expect(connection.options).toMatchObject({
 			disableOfflineQueue: true,
@@ -34,7 +42,11 @@ describe(openConnection, () => {
 	});
 
 	it("times out a socket silent for 10 seconds", () => {
-		const connection = openConnection({ url, name, random: new FakeRandom() });
+		const connection = createConnection({
+			url,
+			name,
+			random: new FakeRandom(),
+		});
 
 		expect(connection.options?.socket?.socketTimeout).toBe(10_000);
 	});
@@ -62,7 +74,7 @@ describe(openConnection, () => {
 		"redials $delayMs ms after retry $retries failed with $failure",
 		({ cause, retries, delayMs }) => {
 			const strategy = reconnectStrategyOf(
-				openConnection({ url, name, random: new FakeRandom(0.5) }),
+				createConnection({ url, name, random: new FakeRandom(0.5) }),
 			);
 
 			expect(strategy(retries, cause)).toBe(delayMs);
@@ -70,9 +82,9 @@ describe(openConnection, () => {
 	);
 });
 
-describe(openReadingConnection, () => {
+describe(createReadingConnection, () => {
 	it("times out a socket silent for the blocking read plus 10 seconds", () => {
-		const connection = openReadingConnection({
+		const connection = createReadingConnection({
 			url,
 			name,
 			random: new FakeRandom(),
@@ -82,7 +94,7 @@ describe(openReadingConnection, () => {
 	});
 
 	it("names the connection so CLIENT LIST shows its subscription", () => {
-		const connection = openReadingConnection({
+		const connection = createReadingConnection({
 			url,
 			name,
 			random: new FakeRandom(),
@@ -92,7 +104,7 @@ describe(openReadingConnection, () => {
 	});
 
 	it("keeps the settings every connection dials with", () => {
-		const connection = openReadingConnection({
+		const connection = createReadingConnection({
 			url,
 			name,
 			random: new FakeRandom(),

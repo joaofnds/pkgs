@@ -27,9 +27,9 @@ import {
 } from "./redis-broker-options";
 import { RedisCompetingConsumer } from "./redis-competing-consumer";
 import {
+	createConnection,
+	createReadingConnection,
 	isErrorCode,
-	openConnection,
-	openReadingConnection,
 	RedisConnection,
 } from "./redis-connection";
 import {
@@ -72,9 +72,9 @@ export class RedisBroker implements Broker {
 	) {
 		validateRedisBrokerOptions(options);
 
-		const control = this.open("control");
-		const publishing = this.open("publish");
-		const transaction = this.open("transaction");
+		const control = this.connectionFor("control");
+		const publishing = this.connectionFor("publish");
+		const transaction = this.connectionFor("transaction");
 		this.named = [control, publishing, transaction];
 		this.control = control.connection;
 		this.publishing = publishing.connection;
@@ -122,6 +122,7 @@ export class RedisBroker implements Broker {
 
 	async close(signal: AbortSignal): Promise<void> {
 		this.connecting?.abort(new BrokerClosedError());
+
 		const open = this.named.filter(({ connection }) => connection.isOpen);
 		for (const { connection } of open)
 			if (!connection.isReady) connection.destroy();
@@ -177,7 +178,7 @@ export class RedisBroker implements Broker {
 		return new RedisCompetingConsumer(
 			sub,
 			deliver,
-			openReadingConnection({
+			createReadingConnection({
 				url: this.options.url,
 				name: readingConnectionName(this.instance, sub),
 				random: this.instance.random,
@@ -187,9 +188,9 @@ export class RedisBroker implements Broker {
 		);
 	}
 
-	private open(role: ConnectionRole): NamedConnection {
+	private connectionFor(role: ConnectionRole): NamedConnection {
 		const name = connectionName(this.instance, role);
-		const connection = openConnection({
+		const connection = createConnection({
 			url: this.options.url,
 			name,
 			random: this.instance.random,

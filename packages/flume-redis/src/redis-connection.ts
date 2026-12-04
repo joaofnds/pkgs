@@ -28,16 +28,19 @@ export interface ConnectionSettings {
 	readonly random: Random;
 }
 
-export function openConnection(settings: ConnectionSettings): RedisConnection {
-	return dial(settings, SOCKET_TIMEOUT_MS);
+export function createConnection(
+	settings: ConnectionSettings,
+): RedisConnection {
+	return configuredClient(settings, SOCKET_TIMEOUT_MS);
 }
 
-export function openReadingConnection(
+export function createReadingConnection(
 	settings: ConnectionSettings,
 ): RedisReadingConnection {
-	return dial(settings, READ_BLOCK_MS + SOCKET_TIMEOUT_MS).withTypeMapping(
-		READING_TYPE_MAPPING,
-	);
+	return configuredClient(
+		settings,
+		READ_BLOCK_MS + SOCKET_TIMEOUT_MS,
+	).withTypeMapping(READING_TYPE_MAPPING);
 }
 
 const PERMANENT_REPLIES: ReadonlySet<string> = new Set([
@@ -59,7 +62,7 @@ function replyCode(error: ErrorReply): string {
 	return error.message.split(" ", 1)[0] ?? "";
 }
 
-function dial(
+function configuredClient(
 	{ url, name, random }: ConnectionSettings,
 	socketTimeout: number,
 ): RedisConnection {
