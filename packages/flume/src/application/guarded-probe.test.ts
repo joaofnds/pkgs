@@ -190,17 +190,24 @@ describe(GuardedProbe, () => {
 		expect(foreign).not.toBeInstanceOf(Promise);
 	});
 
-	it("keeps a handler's thrown object outside the failure observation", async () => {
-		const delivery = await message();
+	it.each([
+		["a delivery", undefined],
+		["an object whose name is not text", { name: 7, message: "unavailable" }],
+		["an object whose message is not text", { name: "Fault", message: 7 }],
+	])(
+		"keeps a thrown object outside the failure observation: %s",
+		async (_, thrown) => {
+			const delivery = await message();
 
-		probe.failed(sub, delivery, delivery);
+			probe.failed(sub, delivery, thrown ?? delivery);
 
-		expect(delegate.failedCalls[0].error).toEqual({
-			name: "ThrownValue",
-			message: "Non-Error object thrown",
-		});
-		expect(Object.isFrozen(delegate.failedCalls[0].error)).toBe(true);
-	});
+			expect(delegate.failedCalls[0].error).toEqual({
+				name: "ThrownValue",
+				message: "Non-Error object thrown",
+			});
+			expect(Object.isFrozen(delegate.failedCalls[0].error)).toBe(true);
+		},
+	);
 
 	it("retains a thrown string as the failure message", async () => {
 		const delivery = await message();
