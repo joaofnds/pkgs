@@ -169,7 +169,7 @@ describe(RetryDelayPolicy, () => {
 			});
 			delays.delay("jobs", 1, undefined, report);
 
-			clock.advance(60000);
+			clock.advance(60_000);
 			delays.delay("jobs", 1, undefined, report);
 
 			expect(reported).toEqual([reason, reason]);

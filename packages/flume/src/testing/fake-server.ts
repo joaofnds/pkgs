@@ -8,13 +8,15 @@ import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeGroup } from "./fake-group";
 import { PublishedMessage } from "./published-message";
 
+const DEFAULT_FAKE_LEASE_MS = 30_000;
+
 export class FakeServer {
 	readonly published: PublishedMessage[] = [];
 	private readonly groups = new Map<string, FakeGroup>();
 	private readonly brokers = new Map<string, FakeBroker>();
 	private sequence = 0;
 
-	constructor(readonly leaseMs = 30_000) {}
+	constructor(readonly leaseMs = DEFAULT_FAKE_LEASE_MS) {}
 
 	readonly connect = (instance: FlumeInstance): FakeBroker => {
 		if (this.brokers.has(instance.id))

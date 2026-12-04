@@ -2,6 +2,7 @@ import {
 	Broker,
 	BrokerFactory,
 	createFlumeInstance,
+	DEFAULT_MAX_ATTEMPTS,
 	DeliveredMessage,
 	DeliveryMode,
 	Event,
@@ -76,7 +77,7 @@ export class ContractFixture {
 			namespace: NAMESPACE,
 			name,
 			handler: this.handler(),
-			retry: new RetryPolicy({ maxAttempts: 5 }),
+			retry: new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
 			delivery: DeliveryMode.Competing,
 		});
 	}

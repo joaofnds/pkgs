@@ -12,6 +12,8 @@ export type BackoffFallback = "invalid-delay" | "async-result" | "hook-threw";
 
 type FallbackListener = (reason: BackoffFallback) => void;
 
+const FALLBACK_REPORT_INTERVAL_MS = 60_000;
+
 export class RetryDelayPolicy {
 	private nextDiagnostic = -Infinity;
 
@@ -88,7 +90,7 @@ export class RetryDelayPolicy {
 	): void {
 		const now = this.clock.monotonicNow();
 		if (now < this.nextDiagnostic) return;
-		this.nextDiagnostic = now + 60_000;
+		this.nextDiagnostic = now + FALLBACK_REPORT_INTERVAL_MS;
 		observeSafely(() => onFallback?.(reason));
 	}
 }
