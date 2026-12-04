@@ -3,6 +3,7 @@ import {
 	type DeliveredMessage,
 	DeliveryMode,
 	EventId,
+	ParkingAddress,
 	RetryPolicy,
 	type RunningConsumer,
 	SettlementUnconfirmedError,
@@ -45,7 +46,7 @@ describe(LossyNetwork, () => {
 	it("parks a delivery to its subscription's parking topic", async () => {
 		const [delivery] = delivered;
 
-		const parked = delivery.park(sub.parkingTopic(), delivery.body);
+		const parked = delivery.park(sub.parkingAddress(), delivery.body);
 
 		expect(await parked).toBeUndefined();
 	});
@@ -55,17 +56,22 @@ describe(LossyNetwork, () => {
 			const [delivery] = delivered;
 			await running.stop();
 
-			const parked = delivery.park(sub.parkingTopic(), delivery.body);
+			const parked = delivery.park(sub.parkingAddress(), delivery.body);
 
 			expect(await rejectionOf(parked)).toBeInstanceOf(
 				SettlementUnconfirmedError,
 			);
 		});
 
-		it("refuses a destination other than the subscription's parking topic", async () => {
+		it("refuses a destination other than the subscription's parking address", async () => {
 			const [delivery] = delivered;
+			const foreign = new ParkingAddress({
+				topic,
+				subscription: "another",
+				delivery: DeliveryMode.Competing,
+			});
 
-			const parked = delivery.park(topic, delivery.body);
+			const parked = delivery.park(foreign, delivery.body);
 
 			expect(await rejectionOf(parked)).toEqual(
 				expect.objectContaining({

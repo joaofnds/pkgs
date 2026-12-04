@@ -167,7 +167,7 @@ function parkedPayload(
 	sub: Subscription,
 	instance?: string,
 ) {
-	const [{ body }] = broker.publishedTo(sub.parkingTopic(instance));
+	const [{ body }] = broker.publishedTo(sub.parkingAddress(instance));
 
 	return codec.decode(Envelope.parse(DeadLetter.parse(body).body).payload);
 }

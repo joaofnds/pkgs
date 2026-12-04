@@ -184,7 +184,7 @@ describe(Flume, () => {
 			});
 
 			expect(handler.events).toHaveLength(runs);
-			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(parked);
+			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(parked);
 		},
 	);
 

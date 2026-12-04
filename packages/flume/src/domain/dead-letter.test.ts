@@ -6,6 +6,7 @@ import {
 	InvalidDeadLetterError,
 	MAX_LIVE_FRAME_BYTES,
 	MAX_PARKING_FRAME_BYTES,
+	ParkingAddress,
 	ParkingDetails,
 	Topic,
 	TruncatedDeadLetterError,
@@ -314,7 +315,8 @@ describe(DeadLetter, () => {
 
 	it("quarantines a maximum-sized native record with scoped provenance with its position and format", () => {
 		const part = "\0".repeat(128);
-		const member = new Topic(part, {
+		const member = new ParkingAddress({
+			topic: new Topic(part),
 			namespace: part,
 			subscription: part,
 			delivery: DeliveryMode.Broadcast,

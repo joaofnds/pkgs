@@ -3,6 +3,7 @@ import {
 	type DeliveredMessage,
 	DeliveryMode,
 	EventId,
+	ParkingAddress,
 	PublishRefusedError,
 	PublishRejectedError,
 	RetryPolicy,
@@ -75,7 +76,7 @@ describe(FakeBroker, () => {
 			body: new Uint8Array(),
 			count: 2,
 		});
-		const parking = sub.parkingTopic();
+		const parking = sub.parkingAddress();
 
 		expect(await rejectionOf(old.park(parking, old.body))).toMatchObject({
 			name: "SettlementUnconfirmedError",
@@ -84,11 +85,16 @@ describe(FakeBroker, () => {
 			name: "SettlementUnconfirmedError",
 		});
 		expect(broker.publishedTo(parking)).toHaveLength(0);
-		expect(await rejectionOf(fresh.park(sub.topic, fresh.body))).toMatchObject({
+		const foreign = new ParkingAddress({
+			topic: sub.topic,
+			subscription: "another",
+			delivery: DeliveryMode.Competing,
+		});
+		expect(await rejectionOf(fresh.park(foreign, fresh.body))).toMatchObject({
 			name: "FakeBrokerMisuseError",
 			misuse: "foreign-parking-destination",
 		});
-		expect(broker.publishedTo(sub.topic)).toHaveLength(0);
+		expect(broker.publishedTo(foreign)).toHaveLength(0);
 		await fresh.park(parking, fresh.body);
 		await fresh.ack();
 

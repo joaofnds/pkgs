@@ -205,7 +205,7 @@ describe(Worker, () => {
 	}
 
 	function parkedRecord(sub: Subscription): DeadLetter {
-		return DeadLetter.parse(broker.publishedTo(sub.parkingTopic())[0].body);
+		return DeadLetter.parse(broker.publishedTo(sub.parkingAddress())[0].body);
 	}
 
 	describe("register", () => {
@@ -310,14 +310,14 @@ describe(Worker, () => {
 			count: 2,
 		});
 
-		const [parked] = broker.publishedTo(sub.parkingTopic("fake-instance"));
+		const [parked] = broker.publishedTo(sub.parkingAddress("fake-instance"));
 		expect(parked.body.byteLength).toBeLessThanOrEqual(MAX_PARKING_FRAME_BYTES);
 		const original = DeadLetter.parse(parked.body);
 		expect(original.originalId).toBe(id.key());
 		expect(original.body).toEqual(body);
 		expect(original.details).toEqual({
 			source: { cause: "attempts-exhausted", eventId: id.key() },
-			destination: sub.parkingTopic("fake-instance").key(),
+			destination: sub.parkingAddress("fake-instance").key(),
 			deliveryCount: 2,
 			parkedAt: clock.now(),
 			handlerInvoked: false,
@@ -375,7 +375,7 @@ describe(Worker, () => {
 				brokerId: "619",
 				provenance: { ...provenance, format: "native-body" },
 			},
-			destination: sub.parkingTopic().key(),
+			destination: sub.parkingAddress().key(),
 			deliveryCount: 1,
 			handlerInvoked: false,
 		});
@@ -762,7 +762,7 @@ describe(Worker, () => {
 			expect(delivery.nacked).toBe(false);
 			expect(parkedRecord(sub).details).toEqual({
 				source: { cause: "invalid-envelope", brokerId: "1" },
-				destination: sub.parkingTopic().key(),
+				destination: sub.parkingAddress().key(),
 				deliveryCount: 1,
 				parkedAt: clock.now(),
 				handlerInvoked: false,
@@ -817,7 +817,7 @@ describe(Worker, () => {
 			expect(delivery.nacked).toBe(false);
 			expect(parkedRecord(sub).details).toEqual({
 				source: { cause, brokerId: "1" },
-				destination: sub.parkingTopic().key(),
+				destination: sub.parkingAddress().key(),
 				deliveryCount: 1,
 				parkedAt: clock.now(),
 				handlerInvoked: false,
@@ -960,7 +960,7 @@ describe(Worker, () => {
 
 			expect(handler.events).toHaveLength(1);
 			expect(msg.acked).toBe(true);
-			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(0);
+			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(0);
 		});
 
 		it("dead-letters on the first redelivery when maxAttempts is 1", async () => {
@@ -975,7 +975,7 @@ describe(Worker, () => {
 			expect(handler.events).toHaveLength(1);
 			expect(dead.acked).toBe(true);
 			expect(dead.nacked).toBe(false);
-			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
+			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
 			expect(parkedRecord(sub)).toMatchObject({
 				originalId: eventId.key(),
 				body,
@@ -995,7 +995,7 @@ describe(Worker, () => {
 
 			expect(handler.events).toHaveLength(2);
 			expect(dead.acked).toBe(true);
-			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
+			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
 		});
 
 		it("re-attempts on redelivery and acks when the handler recovers", async () => {
@@ -1010,7 +1010,7 @@ describe(Worker, () => {
 
 			expect(second.acked).toBe(true);
 			expect(handler.events).toHaveLength(2);
-			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(0);
+			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(0);
 		});
 	});
 
@@ -1082,7 +1082,7 @@ describe(Worker, () => {
 			);
 
 			expect(failure).toBe(ackError);
-			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
+			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
 			expect(probe.ackFailedCalls).toHaveLength(1);
 			expect(probe.deadLetteredCalls).toHaveLength(0);
 		});
@@ -1138,7 +1138,7 @@ describe(Worker, () => {
 			const dead = await broker.redeliver(sub, { id: "1", body, count: 2 });
 
 			expect(dead.acked).toBe(true);
-			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
+			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
 		});
 	});
 

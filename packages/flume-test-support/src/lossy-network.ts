@@ -6,6 +6,7 @@ import {
 	ConsumerLifetime,
 	DeliveredMessage,
 	DeliveryMode,
+	ParkingAddress,
 	PreparedConsumer,
 	SettlementUnconfirmedError,
 	Subscription,
@@ -24,7 +25,7 @@ interface Registration {
 }
 
 interface Group {
-	readonly parking?: Topic;
+	readonly parking: ParkingAddress;
 	readonly topic: Topic;
 	readonly instanceId?: string;
 	readonly registrations: Registration[];
@@ -54,14 +55,18 @@ export class LossyNetwork {
 	}
 
 	private append(topic: Topic, body: Bytes): void {
-		this.seq += 1;
-		this.logOf(topic).push({
-			id: String(this.seq),
-			body: new Uint8Array(body),
-		});
+		this.store(topic, body);
 		for (const group of this.groups.values()) {
 			if (group.topic.equals(topic)) this.pump(group);
 		}
+	}
+
+	private store(destination: Topic | ParkingAddress, body: Bytes): void {
+		this.seq += 1;
+		this.logOf(destination).push({
+			id: String(this.seq),
+			body: new Uint8Array(body),
+		});
 	}
 
 	private join(
@@ -96,7 +101,7 @@ export class LossyNetwork {
 		const cursor = this.logOf(sub.topic).length;
 		const created: Group = {
 			topic: sub.topic,
-			parking: sub.topic.parking ? undefined : sub.parkingTopic(targetInstance),
+			parking: sub.parkingAddress(targetInstance),
 			instanceId: targetInstance,
 			registrations: [],
 			cursor,
@@ -133,10 +138,10 @@ export class LossyNetwork {
 			instanceId: group.instanceId,
 			park: async (destination, frame) => {
 				if (registration.stopped) throw new SettlementUnconfirmedError();
-				if (!group.parking?.equals(destination))
-					throw new ForeignParkingDestinationError(destination.name);
+				if (!group.parking.equals(destination))
+					throw new ForeignParkingDestinationError(destination.topic.name);
 
-				this.append(destination, frame);
+				this.store(destination, frame);
 			},
 			ack: async () => {
 				if (registration.stopped) throw new SettlementUnconfirmedError();
@@ -153,8 +158,8 @@ export class LossyNetwork {
 		});
 	}
 
-	private logOf(topic: Topic): StoredMessage[] {
-		const key = topic.key();
+	private logOf(destination: Topic | ParkingAddress): StoredMessage[] {
+		const key = destination.key();
 		const existing = this.logs.get(key);
 		if (existing) return existing;
 

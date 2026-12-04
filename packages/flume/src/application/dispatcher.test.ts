@@ -81,7 +81,7 @@ describe(Dispatcher, () => {
 		await dispatcher().dispatch(topic, { userId: "123" });
 
 		expect(broker.published).toHaveLength(1);
-		expect(broker.published[0].topic.name).toBe("user.created");
+		expect(broker.publishedTo("user.created")).toHaveLength(1);
 		expect(codec.decode(publishedEnvelope().payload)).toEqual({
 			userId: "123",
 		});

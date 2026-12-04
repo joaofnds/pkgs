@@ -1,4 +1,3 @@
-import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Consumer, DeliveredMessage } from "../ports/consumer";
@@ -72,12 +71,6 @@ export class WorkerRun {
 	register(sub: Subscription): SubscriptionHealth {
 		if (this.installation || this.stopping)
 			throw new WorkerAlreadyStartedError();
-
-		if (sub.topic.parking !== undefined)
-			throw new InvalidFlumeConfigurationError(
-				"subscription.topic",
-				"a live topic",
-			);
 
 		if (this.subscriptions.has(sub.key()))
 			throw new DuplicateSubscriptionError(

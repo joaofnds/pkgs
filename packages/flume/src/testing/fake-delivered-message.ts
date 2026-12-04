@@ -1,3 +1,4 @@
+import { ParkingAddress } from "../domain/parking-address";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import { DeliveredMessage } from "../ports/consumer";
@@ -6,7 +7,7 @@ import { PublishedMessage } from "./published-message";
 
 interface DeliveryBinding {
 	isCurrent(): boolean;
-	publish(destination: Topic, frame: Bytes): Promise<void>;
+	publish(destination: ParkingAddress, frame: Bytes): Promise<void>;
 }
 
 export class FakeDeliveredMessage implements DeliveredMessage {
@@ -25,7 +26,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		private readonly binding?: DeliveryBinding,
 	) {}
 
-	async park(destination: Topic, frame: Bytes): Promise<void> {
+	async park(destination: ParkingAddress, frame: Bytes): Promise<void> {
 		if (this.binding && !this.binding.isCurrent())
 			throw new SettlementUnconfirmedError();
 

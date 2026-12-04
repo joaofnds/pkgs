@@ -151,7 +151,7 @@ export class WorkerAttempt {
 				this.stage === "delivery" || msg.retrySchedule === "native-idle"
 					? undefined
 					: this.retry.delay(
-							sub.parkingTopic(this.instanceId).key(),
+							sub.parkingAddress(this.instanceId).key(),
 							msg.deliveryCount,
 							error,
 							(reason) =>
@@ -168,7 +168,7 @@ export class WorkerAttempt {
 	}
 	private async park(source: ParkingSource): Promise<void> {
 		const { msg, sub } = this;
-		const destination = sub.parkingTopic(this.instanceId);
+		const destination = sub.parkingAddress(this.instanceId);
 		try {
 			const frame = new DeadLetter({
 				body: msg.body,

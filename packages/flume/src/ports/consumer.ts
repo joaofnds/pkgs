@@ -1,3 +1,4 @@
+import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Bytes } from "./codec";
@@ -22,7 +23,7 @@ export interface DeliveredMessage {
 	readonly deliveryCount: number;
 	readonly instanceId?: string;
 	/** Confirm parking through the original delivery session before settling it. */
-	park(destination: Topic, frame: Bytes): Promise<void>;
+	park(destination: ParkingAddress, frame: Bytes): Promise<void>;
 	ack(): Promise<void>;
 	nack(delayMs?: number): Promise<void>;
 }

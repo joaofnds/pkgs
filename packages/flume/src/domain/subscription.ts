@@ -7,6 +7,7 @@ import {
 } from "./delivery-settings";
 import { EventHandler } from "./event-handler";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
+import { ParkingAddress } from "./parking-address";
 import { RetryPolicy } from "./retry-policy";
 import { Topic } from "./topic";
 
@@ -72,14 +73,9 @@ export class Subscription {
 		return JSON.stringify([this.topic.key(), this.namespace, this.name]);
 	}
 
-	parkingTopic(instanceId?: string): Topic {
-		if (this.topic.parking !== undefined) {
-			throw new InvalidFlumeConfigurationError(
-				"subscription.topic",
-				"a live topic when deriving parking",
-			);
-		}
-		return new Topic(this.topic.name, {
+	parkingAddress(instanceId?: string): ParkingAddress {
+		return new ParkingAddress({
+			topic: this.topic,
 			namespace: this.namespace,
 			subscription: this.name,
 			delivery: this.delivery,

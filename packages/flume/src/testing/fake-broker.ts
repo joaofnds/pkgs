@@ -1,5 +1,6 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { EventId } from "../domain/event-id";
+import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
@@ -73,8 +74,8 @@ export class FakeBroker implements Broker {
 		this.record(topic, body);
 	}
 
-	private record(topic: Topic, body: Bytes): void {
-		this.published.push(new PublishedMessage(topic, body));
+	private record(destination: Topic | ParkingAddress, body: Bytes): void {
+		this.published.push(new PublishedMessage(destination, body));
 	}
 
 	private hold(held: HeldPublish): Promise<void> {
@@ -126,9 +127,13 @@ export class FakeBroker implements Broker {
 		return registration !== undefined && !registration.stopped;
 	}
 
-	publishedTo(topic: Topic | string): PublishedMessage[] {
-		const destination = typeof topic === "string" ? new Topic(topic) : topic;
-		return this.published.filter((m) => m.topic.equals(destination));
+	publishedTo(
+		destination: Topic | ParkingAddress | string,
+	): PublishedMessage[] {
+		const key = (
+			typeof destination === "string" ? new Topic(destination) : destination
+		).key();
+		return this.published.filter((m) => m.destination.key() === key);
 	}
 
 	async deliverFresh(
@@ -182,7 +187,7 @@ export class FakeBroker implements Broker {
 					!registration.stopped &&
 					registration === this.registrations.get(sub.key()),
 				publish: async (destination, frame) => {
-					if (!destination.equals(registration.sub.parkingTopic(instanceId)))
+					if (!destination.equals(registration.sub.parkingAddress(instanceId)))
 						throw new FakeBrokerMisuseError(
 							"foreign-parking-destination",
 							registration.sub.name,
