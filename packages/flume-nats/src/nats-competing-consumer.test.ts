@@ -5,6 +5,7 @@ import {
 	RetryPolicy,
 	Subscription,
 	Topic,
+	TopologyLostError,
 } from "@joaofnds/flume";
 import {
 	FakeClock,
@@ -228,21 +229,30 @@ describe(NatsCompetingConsumer, () => {
 					description: "consumer deleted",
 				} satisfies ConsumerNotification,
 			],
+			ending: {
+				status: "terminal",
+				reason: "lost",
+				cause: expect.any(TopologyLostError),
+			},
 		},
 		{
 			failure: "a closed connection",
 			cause: new ClosedConnectionError(),
 			notices: [],
+			ending: {
+				status: "terminal",
+				reason: "failed",
+				cause: expect.any(ClosedConnectionError),
+			},
 		},
-	])("ends the subscription after $failure", async ({ cause, notices }) => {
-		const subject = consumerOf([new EndedPull(cause, notices)]);
+	])(
+		"ends the subscription after $failure as $ending.reason",
+		async ({ cause, notices, ending }) => {
+			const subject = consumerOf([new EndedPull(cause, notices)]);
 
-		await subject.activate();
+			await subject.activate();
 
-		expect(await subject.lifetime.terminal).toEqual({
-			status: "terminal",
-			reason: "failed",
-			cause,
-		});
-	});
+			expect(await subject.lifetime.terminal).toEqual(ending);
+		},
+	);
 });

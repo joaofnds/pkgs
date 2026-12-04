@@ -27,6 +27,7 @@ import {
 	SystemRandom,
 	Topic,
 	TopicDeclaration,
+	TopologyLostError,
 } from "@joaofnds/flume";
 import {
 	FakeClock,
@@ -938,7 +939,13 @@ describe("NatsBroker", () => {
 				};
 			}
 
-			it("ends only the subscription whose consumer was deleted", async () => {
+			const lost = expect.objectContaining({
+				status: "terminal",
+				reason: "lost",
+				cause: expect.any(TopologyLostError),
+			});
+
+			it("ends only the subscription whose consumer was deleted, as lost", async () => {
 				const broker = await connectedBroker();
 				const { refusedStream, refusedConsumer, healthyReceives } =
 					await twoSubscriptions(broker);
@@ -946,9 +953,22 @@ describe("NatsBroker", () => {
 				await manager.consumers.delete(refusedStream, "refused__label_print");
 
 				expect([
-					(await refusedConsumer.lifetime.terminal).status,
+					await refusedConsumer.lifetime.terminal,
 					await healthyReceives(),
-				]).toEqual(["terminal", [new Uint8Array([2]), "running"]]);
+				]).toEqual([lost, [new Uint8Array([2]), "running"]]);
+			});
+
+			it("ends only the subscription whose topic stream was deleted, as lost", async () => {
+				const broker = await connectedBroker();
+				const { refusedStream, refusedConsumer, healthyReceives } =
+					await twoSubscriptions(broker);
+
+				await manager.streams.delete(refusedStream);
+
+				expect([
+					await refusedConsumer.lifetime.terminal,
+					await healthyReceives(),
+				]).toEqual([lost, [new Uint8Array([2]), "running"]]);
 			});
 
 			it("ends only the subscription the server denies pulls to", async () => {

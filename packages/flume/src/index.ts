@@ -97,6 +97,7 @@ export * from "./ports/reconnect-delay";
 export type { BackoffFallback } from "./ports/recovery/backoff-fallback";
 export { RetryDelayPolicy } from "./ports/recovery/retry-delay-policy";
 export * from "./ports/settlement-unconfirmed-error";
+export * from "./ports/topology-lost-error";
 export type * from "./ports/topology-store";
 export * from "./ports/until-aborted";
 export * from "./probe/console-probe-logger";

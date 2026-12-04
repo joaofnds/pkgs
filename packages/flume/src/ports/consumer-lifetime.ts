@@ -1,6 +1,6 @@
 import { observeSafely } from "./observe-safely";
 
-export type ConsumerFailureReason = "refused" | "missing-topology" | "failed";
+export type ConsumerFailureReason = "refused" | "lost" | "failed";
 
 export interface ConsumerFailure {
 	readonly status: "terminal";

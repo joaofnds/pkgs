@@ -30,6 +30,7 @@ import {
 	SystemRandom,
 	Topic,
 	TopicDeclaration,
+	TopologyLostError,
 } from "@joaofnds/flume";
 import {
 	FakeClock,
@@ -811,7 +812,13 @@ describe("RedisBroker", () => {
 			});
 		}
 
-		it("ends only the subscription whose group was deleted", async () => {
+		const lost = expect.objectContaining({
+			status: "terminal",
+			reason: "lost",
+			cause: expect.any(TopologyLostError),
+		});
+
+		it("ends only the subscription whose group was deleted, as lost", async () => {
 			const { refused, healthyReceives } = await twoSubscriptions();
 
 			await inspector.xGroupDestroy(refused.key, groupName(refused.sub));
@@ -819,7 +826,18 @@ describe("RedisBroker", () => {
 			expect([
 				await refused.consumer.lifetime.terminal,
 				await healthyReceives(),
-			]).toEqual([endedWith("NOGROUP"), [new Uint8Array([2]), "running"]]);
+			]).toEqual([lost, [new Uint8Array([2]), "running"]]);
+		});
+
+		it("ends only the subscription whose topic stream was deleted, as lost", async () => {
+			const { refused, healthyReceives } = await twoSubscriptions();
+
+			await inspector.del(refused.key);
+
+			expect([
+				await refused.consumer.lifetime.terminal,
+				await healthyReceives(),
+			]).toEqual([lost, [new Uint8Array([2]), "running"]]);
 		});
 
 		it("ends only the subscription whose stream key holds another type", async () => {

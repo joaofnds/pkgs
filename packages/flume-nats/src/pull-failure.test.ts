@@ -9,7 +9,7 @@ import {
 	ClosedConnectionError,
 	PermissionViolationError,
 } from "@nats-io/transport-node";
-import { isPermanentPullError, reportsMissingResource } from "./pull-failure";
+import { classifyPullError, reportsMissingResource } from "./pull-failure";
 
 async function* noticesOf(
 	...notices: ConsumerNotification[]
@@ -65,7 +65,7 @@ describe(reportsMissingResource, () => {
 	);
 });
 
-describe(isPermanentPullError, () => {
+describe(classifyPullError, () => {
 	it.each([
 		{
 			failure: "a denied pull",
@@ -74,8 +74,13 @@ describe(isPermanentPullError, () => {
 				"subscription",
 				"_INBOX.x",
 			),
+			ending: "failed",
 		},
-		{ failure: "a closed connection", cause: new ClosedConnectionError() },
+		{
+			failure: "a closed connection",
+			cause: new ClosedConnectionError(),
+			ending: "failed",
+		},
 		{
 			failure: "a missing consumer",
 			cause: new JetStreamApiError({
@@ -83,6 +88,7 @@ describe(isPermanentPullError, () => {
 				code: 404,
 				description: "consumer not found",
 			}),
+			ending: "lost",
 		},
 		{
 			failure: "a missing stream",
@@ -91,15 +97,12 @@ describe(isPermanentPullError, () => {
 				code: 404,
 				description: "stream not found",
 			}),
+			ending: "lost",
 		},
-	])("reads $failure as permanent", ({ cause }) => {
-		expect(isPermanentPullError(cause)).toBe(true);
-	});
-
-	it.each([
 		{
 			failure: "a pull turned away over a server limit",
 			cause: new JetStreamError("exceeded maxwaiting"),
+			ending: "transient",
 		},
 		{
 			failure: "a JetStream API error a later call can survive",
@@ -108,9 +111,14 @@ describe(isPermanentPullError, () => {
 				code: 404,
 				description: "no message found",
 			}),
+			ending: "transient",
 		},
-		{ failure: "an unrecognised error", cause: new Error("unexpected") },
-	])("reads $failure as one a later pull can survive", ({ cause }) => {
-		expect(isPermanentPullError(cause)).toBe(false);
+		{
+			failure: "an unrecognised error",
+			cause: new Error("unexpected"),
+			ending: "transient",
+		},
+	])("reads $failure as $ending", ({ cause, ending }) => {
+		expect(classifyPullError(cause)).toBe(ending);
 	});
 });

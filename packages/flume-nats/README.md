@@ -749,7 +749,7 @@ The adapter retries a transient disconnect without limit by default
 with its stream and durable intact. During an outage the broker probe reports
 `consumerStalled` with reason `connection_lost` after two idle-heartbeat
 intervals and again each interval until the consumer sees server activity.
-A confirmed missing durable ends that subscription with `missing-topology`.
+A confirmed missing durable ends that subscription as `lost`.
 The native driver measures each server's cooldown from its previous dial. A
 server whose cooldown has elapsed, or one it has never dialed, is immediately
 eligible. The default wait is 2,000 ms plus a uniform integer from 0 to 1,000 ms,
@@ -810,8 +810,8 @@ the caller observes a timeout.
 ## Stream loss
 
 When JetStream reports that an active subscription's durable or stream is missing,
-the handle's `lifetime.terminal` resolves with `reason: "missing-topology"` and
-`scope: "subscription"`. Its consumer ends even if a handler is still running.
+the handle's `lifetime.terminal` resolves with `reason: "lost"`,
+`scope: "subscription"`, and a `TopologyLostError` cause. Its consumer ends even if a handler is still running.
 Other subscriptions whose resources survive can continue. A reconnect to an
 intact registered durable retains its pending and unread positions. Reconcile
 lost resources through the deployment owner before admitting work again.

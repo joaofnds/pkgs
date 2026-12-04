@@ -122,7 +122,9 @@ consumer to `stalled` and back to `running` on the original group. Each lifetime
 permanent failure, the outcome carries its `reason`, `scope`, and driver cause.
 
 A lost read socket affects its subscription. A terminal writer affects all
-subscriptions sharing that broker. Redis reports a missing group on a read. While
+subscriptions sharing that broker. Redis reports a missing group or stream on a
+read, which ends the subscription with reason `lost` and a `TopologyLostError`
+that carries the driver cause. While
 a handler is busy, a read-only health check inspects that group with a one-entry
 `XPENDING` query. A handler can still be executing after a terminal outcome.
 Its attempt to acknowledge through that closed consumer will reject.

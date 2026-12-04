@@ -26,11 +26,19 @@ export async function reportsMissingResource(
 	return false;
 }
 
-export function isPermanentPullError(cause: unknown): boolean {
-	return (
+export type PullEnding = "lost" | "failed" | "transient";
+
+export function classifyPullError(cause: unknown): PullEnding {
+	if (
+		cause instanceof JetStreamApiError &&
+		MISSING_RESOURCE_CODES.has(cause.code)
+	)
+		return "lost";
+	if (
 		cause instanceof PermissionViolationError ||
-		cause instanceof ClosedConnectionError ||
-		(cause instanceof JetStreamApiError &&
-			MISSING_RESOURCE_CODES.has(cause.code))
-	);
+		cause instanceof ClosedConnectionError
+	)
+		return "failed";
+
+	return "transient";
 }

@@ -1,16 +1,22 @@
 import {
+	ConsumerFailureReason,
 	ConsumerLifetime,
 	DeliveredMessage,
 	FlumeInstance,
 	PreparedConsumer,
 	reconnectDelayMs,
 	Subscription,
+	TopologyLostError,
 } from "@joaofnds/flume";
 import { ConsumerNotification, JsMsg } from "@nats-io/jetstream";
 import { NatsConnectionState } from "./nats-connection-state";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
 import { pullSubject } from "./nats-names";
-import { isPermanentPullError, reportsMissingResource } from "./pull-failure";
+import {
+	classifyPullError,
+	PullEnding,
+	reportsMissingResource,
+} from "./pull-failure";
 
 export const MAX_PULL_EXPIRY_MS = 5_000;
 
@@ -29,7 +35,7 @@ export interface PullSource {
 
 interface PullFailure {
 	readonly cause: unknown;
-	readonly permanent: boolean;
+	readonly ending: PullEnding;
 }
 
 type PullOutcome = "completed" | PullFailure;
@@ -57,7 +63,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		this.unwatch = [
 			this.connection.onDisconnect(() => this.owner.stall()),
 			this.connection.onPublishDenied((denial) => {
-				if (denial.subject === subject) this.end(denial);
+				if (denial.subject === subject) this.end("failed", denial);
 			}),
 		];
 		this.owner.resume();
@@ -85,8 +91,10 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 			if (outcome === "completed") {
 				failedPulls = 0;
 				this.progressed();
-			} else if (outcome.permanent) {
-				this.end(outcome.cause);
+			} else if (outcome.ending === "lost") {
+				this.end("lost", new TopologyLostError(outcome.cause));
+			} else if (outcome.ending === "failed") {
+				this.end("failed", outcome.cause);
 			} else {
 				this.owner.stall();
 				await this.pause(reconnectDelayMs(this.instance.random, failedPulls++));
@@ -117,11 +125,11 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		this.pull?.stop();
 	}
 
-	private end(cause: unknown): void {
+	private end(reason: ConsumerFailureReason, cause: unknown): void {
 		if (this.stopping) return;
 
 		this.halt();
-		this.owner.fail("failed", cause);
+		this.owner.fail(reason, cause);
 	}
 
 	private async pullOnce(free: number): Promise<PullOutcome> {
@@ -141,16 +149,15 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 			}
 			return "completed";
 		} catch (cause) {
-			return {
-				cause,
-				permanent: isPermanentPullError(cause) || (await missingResource),
-			};
+			if (await missingResource) return { cause, ending: "lost" };
+
+			return { cause, ending: classifyPullError(cause) };
 		}
 	}
 
 	private dispatch(msg: NatsDeliveredMessage): void {
 		const delivery = this.deliver(msg)
-			.catch((cause) => this.end(cause))
+			.catch((cause) => this.end("failed", cause))
 			.finally(() => this.inFlight.delete(delivery));
 		this.inFlight.add(delivery);
 	}

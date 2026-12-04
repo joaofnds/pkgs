@@ -614,11 +614,11 @@ describe(Worker, () => {
 			run.register(subscription("affected"));
 			await run.start();
 
-			local.lifetime.fail("missing-topology");
+			local.lifetime.fail("lost");
 
 			expect(await run.ended).toMatchObject({
 				status: "terminal",
-				reason: "missing-topology",
+				reason: "lost",
 				subscription: "affected",
 			});
 		});
@@ -897,17 +897,17 @@ describe(Worker, () => {
 			});
 
 			it("isolates the failed subscription", async () => {
-				binding.lifetime.fail("missing-topology", cause);
+				binding.lifetime.fail("lost", cause);
 
 				expect(await sub.terminal).toMatchObject({
 					name: "affected",
-					reason: "missing-topology",
+					reason: "lost",
 					cause,
 				});
 			});
 
 			it("reports the policy failure", async () => {
-				binding.lifetime.fail("missing-topology", cause);
+				binding.lifetime.fail("lost", cause);
 
 				await sub.terminal;
 
@@ -917,7 +917,7 @@ describe(Worker, () => {
 			});
 
 			it("keeps the worker running until it is stopped", async () => {
-				binding.lifetime.fail("missing-topology", cause);
+				binding.lifetime.fail("lost", cause);
 				await sub.terminal;
 
 				await run.stop();

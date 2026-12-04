@@ -1,12 +1,15 @@
 import {
+	ConsumerFailureReason,
 	ConsumerLifetime,
 	DeliveredMessage,
 	FlumeInstance,
 	PreparedConsumer,
 	reconnectDelayMs,
 	Subscription,
+	TopologyLostError,
 } from "@joaofnds/flume";
 import {
+	isErrorCode,
 	isPermanentReply,
 	READ_BLOCK_MS,
 	RedisConnection,
@@ -70,8 +73,10 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 				this.owner.resume();
 				for (const msg of batch) this.dispatch(msg);
 			} catch (cause) {
-				if (isPermanentReply(cause)) {
-					this.end(cause);
+				if (isErrorCode(cause, "NOGROUP")) {
+					this.end("lost", new TopologyLostError(cause));
+				} else if (isPermanentReply(cause)) {
+					this.end("failed", cause);
 				} else if (this.reader.isReady) {
 					this.owner.stall();
 					await this.pause(
@@ -107,12 +112,12 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 		}
 	}
 
-	private end(cause: unknown): void {
+	private end(reason: ConsumerFailureReason, cause: unknown): void {
 		if (this.stopping) return;
 
 		this.stopping = true;
 		if (this.reader.isOpen) this.reader.destroy();
-		this.owner.fail("failed", cause);
+		this.owner.fail(reason, cause);
 	}
 
 	private async readBatch(free: number): Promise<RedisDeliveredMessage[]> {
@@ -137,7 +142,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 	private dispatch(msg: RedisDeliveredMessage): void {
 		const delivery = this.deliver(msg)
-			.catch((cause) => this.end(cause))
+			.catch((cause) => this.end("failed", cause))
 			.finally(() => this.inFlight.delete(delivery));
 		this.inFlight.add(delivery);
 	}
