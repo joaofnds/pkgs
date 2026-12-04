@@ -11,6 +11,7 @@ import {
 	Broker,
 	BrokerClosedError,
 	Clock,
+	CloseIncompleteError,
 	createFlumeInstance,
 	DeliveredMessage,
 	DeliveryMode,
@@ -47,6 +48,7 @@ import {
 	RetentionPolicy,
 } from "@nats-io/jetstream";
 import {
+	AuthorizationError,
 	connect,
 	NatsConnection,
 	nanos,
@@ -375,6 +377,39 @@ describe("NatsBroker", () => {
 			);
 		});
 
+		it("keeps dialling while the server refuses connections and connects once it accepts", async () => {
+			let dials = 0;
+			using proxy = await FaultProxy.start(brokerUrl(), () => dials++);
+			proxy.refuseNew();
+			const broker = natsBroker({ servers: [proxy.url] })(
+				createFlumeInstance({ clock: new SystemClock(), random }),
+			);
+			brokers.push(broker);
+			const connecting = broker.connect(new AbortController().signal);
+			await pollUntil("the broker dials twice", () => dials >= 2, 5_000);
+
+			proxy.acceptNew();
+
+			await connecting;
+			expect(broker.connected).toBe(true);
+		});
+
+		it("rejects at once when the server refuses its credentials", async () => {
+			const broker = natsBroker({
+				servers: [brokerUrl()],
+				authenticator: usernamePasswordAuthenticator("billing", "wrong"),
+			})(createFlumeInstance({ clock: new SystemClock(), random }));
+
+			const failure = await broker.connect(new AbortController().signal).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+			expect(failure).toEqual(
+				expect.objectContaining({ constructor: AuthorizationError }),
+			);
+		});
+
 		it("keeps serving on its first connection after refusing a second", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
@@ -431,6 +466,40 @@ describe("NatsBroker", () => {
 	});
 
 	describe("close", () => {
+		it("rejects naming the connection still dialling when its signal aborts", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.holdNew();
+			const broker = natsBroker({ servers: [proxy.url] })(
+				createFlumeInstance({ clock: new SystemClock(), random }),
+			);
+			const connecting = broker.connect(new AbortController().signal).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+			await pollUntil(
+				"the broker dials",
+				() => proxy.connectionsHeld > 0,
+				1_000,
+			);
+			const deadline = new AbortController();
+			const reason = new Error("close deadline");
+			const closing = broker.close(deadline.signal).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+			deadline.abort(reason);
+
+			expect([await closing, await connecting]).toEqual([
+				expect.objectContaining({
+					constructor: CloseIncompleteError,
+					outstanding: [proxy.url],
+					cause: reason,
+				}),
+				expect.objectContaining({ constructor: BrokerClosedError }),
+			]);
+		});
+
 		it("ends a connection that stops answering without waiting on the server", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const { topic } = uniqueTopic();

@@ -1,7 +1,18 @@
 import { describe, expect, it } from "bun:test";
 import { FakeRandom } from "@joaofnds/flume/testing";
-import { Server, ServerInfo } from "@nats-io/transport-node";
-import { connectionOptions } from "./nats-connection";
+import {
+	AuthorizationError,
+	ConnectionError,
+	NoRespondersError,
+	PermissionViolationError,
+	ProtocolError,
+	RequestError,
+	Server,
+	ServerInfo,
+	TimeoutError,
+	UserAuthenticationExpiredError,
+} from "@nats-io/transport-node";
+import { connectionOptions, isPermanentDialError } from "./nats-connection";
 
 const servers = ["nats://127.0.0.1:4222"];
 
@@ -86,5 +97,55 @@ describe(connectionOptions, () => {
 				null,
 			),
 		).toBeNull();
+	});
+});
+
+describe(isPermanentDialError, () => {
+	const denial = new PermissionViolationError(
+		'Permissions Violation for Publish to "$JS.API.INFO"',
+		"publish",
+		"$JS.API.INFO",
+	);
+
+	it.each([
+		{ failure: "refused credentials", cause: new AuthorizationError("denied") },
+		{
+			failure: "expired credentials",
+			cause: new UserAuthenticationExpiredError("expired"),
+		},
+		{
+			failure: "a JetStream check the server denied",
+			cause: new RequestError(denial.message, { cause: denial }),
+		},
+	])("is permanent for $failure", ({ cause }) => {
+		expect(isPermanentDialError(cause)).toBe(true);
+	});
+
+	it.each([
+		{
+			failure: "a refused connection",
+			cause: new ConnectionError("connection refused"),
+		},
+		{
+			failure: "an unresolved host",
+			cause: Object.assign(new Error("getaddrinfo ENOTFOUND"), {
+				code: "ENOTFOUND",
+			}),
+		},
+		{ failure: "an unanswered handshake", cause: new TimeoutError() },
+		{
+			failure: "a server at its connection limit",
+			cause: new ProtocolError("maximum connections exceeded"),
+		},
+		{
+			failure: "a JetStream check nothing answered",
+			cause: new NoRespondersError("$JS.API.INFO"),
+		},
+		{
+			failure: "a request failing for another reason",
+			cause: new RequestError("failed", { cause: new TimeoutError() }),
+		},
+	])("is not permanent for $failure", ({ cause }) => {
+		expect(isPermanentDialError(cause)).toBe(false);
 	});
 });

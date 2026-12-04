@@ -4,6 +4,7 @@ import {
 	BrokerClosedError,
 	BrokerFactory,
 	Bytes,
+	CloseIncompleteError,
 	Declaration,
 	DeliveredMessage,
 	EventId,
@@ -11,6 +12,7 @@ import {
 	PreparedConsumer,
 	PublishRefusedError,
 	RunningConsumer,
+	reconnectDelayMs,
 	Subscription,
 	Topic,
 	TopicDeclaration,
@@ -39,7 +41,7 @@ import {
 	validateNatsBrokerOptions,
 } from "./nats-broker-options";
 import { NatsCompetingConsumer } from "./nats-competing-consumer";
-import { connectionOptions } from "./nats-connection";
+import { connectionOptions, isPermanentDialError } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
 import {
 	consumerName,
@@ -55,6 +57,11 @@ export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 	return (instance) => new NatsBroker(instance, options);
 }
 
+interface Connecting {
+	readonly controller: AbortController;
+	readonly attempt: Promise<void>;
+}
+
 interface Session {
 	readonly connection: NatsConnection;
 	readonly state: NatsConnectionState;
@@ -64,7 +71,8 @@ interface Session {
 
 export class NatsBroker implements Broker {
 	private session?: Session;
-	private connecting?: AbortController;
+	private connecting?: Connecting;
+	private readonly lateDials = new Set<Promise<void>>();
 	private readonly probe: GuardedBrokerProbe;
 
 	constructor(
@@ -86,15 +94,13 @@ export class NatsBroker implements Broker {
 		if (this.connecting || this.session)
 			throw new NatsBrokerAlreadyConnectedError();
 
-		const connecting = new AbortController();
-		this.connecting = connecting;
-		const abandoned = AbortSignal.any([signal, connecting.signal]);
-		const dialled = this.dial();
+		const controller = new AbortController();
+		const attempt = this.dialUntilConnected(
+			AbortSignal.any([signal, controller.signal]),
+		);
+		this.connecting = { controller, attempt: attempt.catch(() => {}) };
 		try {
-			this.session = await untilAborted(dialled, abandoned);
-		} catch (cause) {
-			if (abandoned.aborted) this.closeOnArrival(dialled);
-			throw cause;
+			await attempt;
 		} finally {
 			this.connecting = undefined;
 		}
@@ -110,11 +116,24 @@ export class NatsBroker implements Broker {
 	}
 
 	// The driver's close skips the outbound flush and destroys the socket at
-	// once, so it never waits on the server and leaves the signal nothing to end.
-	async close(): Promise<void> {
-		this.connecting?.abort(new BrokerClosedError());
+	// once, so the signal bounds only the wait on a dial still in flight, which
+	// the driver gives no way to end and which closes on arrival.
+	async close(signal: AbortSignal): Promise<void> {
+		const connecting = this.connecting;
+		connecting?.controller.abort(new BrokerClosedError());
+		await connecting?.attempt;
 		await this.session?.connection.close();
 		this.session = undefined;
+		if (this.lateDials.size === 0) return;
+
+		try {
+			await untilAborted(Promise.all(this.lateDials), signal);
+		} catch (cause) {
+			throw new CloseIncompleteError({
+				outstanding: this.options.servers,
+				cause,
+			});
+		}
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
@@ -215,6 +234,33 @@ export class NatsBroker implements Broker {
 		}
 	}
 
+	private async dialUntilConnected(signal: AbortSignal): Promise<void> {
+		for (let failures = 0; ; failures++) {
+			const dialled = this.dial();
+			try {
+				this.session = await untilAborted(dialled, signal);
+				return;
+			} catch (cause) {
+				if (signal.aborted) {
+					this.closeOnArrival(dialled);
+					throw signal.reason;
+				}
+				if (isPermanentDialError(cause)) throw cause;
+			}
+			await this.wait(reconnectDelayMs(this.instance.random, failures), signal);
+		}
+	}
+
+	private async wait(delayMs: number, signal: AbortSignal): Promise<void> {
+		const elapsed = Promise.withResolvers<void>();
+		const cancel = this.instance.clock.after(delayMs, elapsed.resolve);
+		try {
+			await untilAborted(elapsed.promise, signal);
+		} finally {
+			cancel();
+		}
+	}
+
 	private async dial(): Promise<Session> {
 		const connection = await connect(
 			connectionOptions(this.options, this.instance.random),
@@ -234,9 +280,11 @@ export class NatsBroker implements Broker {
 	}
 
 	private closeOnArrival(dialled: Promise<Session>): void {
-		dialled
+		const closing = dialled
 			.then((late) => late.connection.close())
-			.catch((cause: unknown) => this.probe.abandonedConnectionFailed(cause));
+			.catch((cause: unknown) => this.probe.abandonedConnectionFailed(cause))
+			.finally(() => this.lateDials.delete(closing));
+		this.lateDials.add(closing);
 	}
 
 	private open(): Session {

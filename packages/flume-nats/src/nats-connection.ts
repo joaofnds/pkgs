@@ -1,5 +1,10 @@
 import { Random, reconnectDelayMs } from "@joaofnds/flume";
-import { NodeConnectionOptions } from "@nats-io/transport-node";
+import {
+	AuthorizationError,
+	NodeConnectionOptions,
+	PermissionViolationError,
+	UserAuthenticationExpiredError,
+} from "@nats-io/transport-node";
 import { NatsBrokerOptions } from "./nats-broker-options";
 
 const PING_INTERVAL_MS = 10_000;
@@ -24,4 +29,20 @@ export function connectionOptions(
 		pingInterval: PING_INTERVAL_MS,
 		maxPingOut: MAX_UNANSWERED_PINGS,
 	};
+}
+
+/**
+ * Whether a first connection failed for a reason another dial cannot fix: the
+ * server refused the credentials, or denied the JetStream check that follows.
+ */
+export function isPermanentDialError(cause: unknown): boolean {
+	const failure =
+		cause instanceof Error && cause.cause instanceof PermissionViolationError
+			? cause.cause
+			: cause;
+	return (
+		failure instanceof AuthorizationError ||
+		failure instanceof UserAuthenticationExpiredError ||
+		failure instanceof PermissionViolationError
+	);
 }
