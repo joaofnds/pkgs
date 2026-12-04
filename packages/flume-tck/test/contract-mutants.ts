@@ -8,6 +8,7 @@ import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
 import { CreatesNoPositions } from "./mutants/creates-no-positions";
 import { CreatesPositionsOnDeletedTopics } from "./mutants/creates-positions-on-deleted-topics";
 import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
+import { DeletesNoPositions } from "./mutants/deletes-no-positions";
 import { DropsPublishes } from "./mutants/drops-publishes";
 import { FirstSubscriptionOnly } from "./mutants/first-subscription-only";
 import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
@@ -219,4 +220,29 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		failsOn:
 			"the start ends the new subscription as lost with a TopologyLostError",
 	},
+	"retires a subscription by writing its entry as a tombstone and deleting its position":
+		{
+			decorator: () => (healthy) => new DeletesNoPositions(healthy),
+			failsOn:
+				"the entry keeps its settings, owner and first-declared time as a tombstone, and the position is gone",
+		},
+	"deletes the position of a subscription a crashed retire left tombstoned on a rerun":
+		{
+			decorator: () => (healthy) => new DeletesNoPositions(healthy),
+			failsOn:
+				"the rerun deletes the position the crashed retire left, and the entry stays a tombstone",
+		},
+	"ends a retired subscription as retired on an instance that starts after the retire":
+		{
+			decorator: () => (healthy) =>
+				new ReportsReplacementsWithoutWriting(healthy),
+			failsOn:
+				"the instance that still registers the subscription ends it as retired at start",
+		},
+	"ends a subscription running on another instance as retired when it is retired":
+		{
+			decorator: () => (healthy) =>
+				new ReportsReplacementsWithoutWriting(healthy),
+			failsOn: "the running subscription ends as retired",
+		},
 };

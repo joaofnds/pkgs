@@ -3,6 +3,7 @@ export { declarationCases } from "./cases/declaration-cases";
 export { deliveryCases } from "./cases/delivery-cases";
 export { lifecycleCases } from "./cases/lifecycle-cases";
 export { reconcileCases } from "./cases/reconcile-cases";
+export { retireCases } from "./cases/retire-cases";
 export { routingCases } from "./cases/routing-cases";
 export { skeletonCases } from "./cases/skeleton-cases";
 export { topologyLossCases } from "./cases/topology-loss-cases";

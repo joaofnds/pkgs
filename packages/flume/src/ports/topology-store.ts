@@ -50,4 +50,6 @@ export interface TopologyStore {
 	 * TopologyLostError when the topic's stream is gone.
 	 */
 	createPosition(subscription: Subscription): Promise<void>;
+	/** A position that is missing, or whose stream is, counts as deleted. */
+	deletePosition(subscription: SubscriptionAddress): Promise<void>;
 }

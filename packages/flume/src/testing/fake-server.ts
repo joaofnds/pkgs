@@ -1,5 +1,6 @@
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
+import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import { FlumeInstance } from "../ports/flume-instance";
@@ -32,6 +33,7 @@ export class FakeServer {
 	private readonly lostTopics = new Set<string>();
 	private sequence = 0;
 	private positionCreateError: unknown;
+	private positionDeleteError: unknown;
 	private replacementsToLose = 0;
 
 	constructor(readonly leaseMs = DEFAULT_FAKE_LEASE_MS) {}
@@ -141,8 +143,18 @@ export class FakeServer {
 			this.seedPosition(subscription, []);
 	}
 
-	deletePosition(subscription: Subscription): void {
+	deletePosition(subscription: SubscriptionAddress): void {
 		this.lose((sub) => sub.key() === subscription.key());
+	}
+
+	failPositionDeletesWith(error: unknown): void {
+		this.positionDeleteError = error;
+	}
+
+	deletePositionByFlume(subscription: SubscriptionAddress): void {
+		if (this.positionDeleteError !== undefined) throw this.positionDeleteError;
+
+		this.deletePosition(subscription);
 	}
 
 	private lose(affected: (sub: Subscription) => boolean): void {

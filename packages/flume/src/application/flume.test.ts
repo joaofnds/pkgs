@@ -27,6 +27,7 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 	Retention,
+	RetireRejectedError,
 	RetryPolicy,
 	StartRollbackFailedError,
 	StopFailedError,
@@ -1583,6 +1584,174 @@ describe(Flume, () => {
 			expect(await charge.terminal).toEqual(
 				expect.objectContaining({ status: "terminal", reason: "retired" }),
 			);
+		});
+	});
+
+	describe("retire", () => {
+		const charge = { topic: "orders", subscription: "charge" };
+
+		async function declaredEarlier(): Promise<void> {
+			const earlier = new Flume({
+				namespace: "billing",
+				broker: server.connect,
+				clock,
+				probe: new FakeProbe(),
+			});
+			earlier.topic("orders");
+			earlier.on("orders", "charge", new RecordingHandler());
+			await earlier.declare();
+		}
+
+		function chargeSubscription(): Subscription {
+			return billingSubscription("orders", "charge", new RecordingHandler());
+		}
+
+		function entryState(): unknown {
+			const entry = server.subscriptionEntry("orders", "billing", "charge");
+			return entry === undefined ? entry : Object(entry).state;
+		}
+
+		it("writes the subscription's entry as retired and deletes its position", async () => {
+			await declaredEarlier();
+
+			await flume.retire([charge]);
+
+			expect({
+				state: entryState(),
+				position: server.inspectPosition(chargeSubscription()).kind,
+			}).toEqual({ state: "retired", position: "absent" });
+		});
+
+		it("keeps the entry's settings, owner and first declaration time", async () => {
+			await declaredEarlier();
+			const first = server.subscriptionEntry("orders", "billing", "charge");
+
+			await flume.retire([charge]);
+
+			expect(server.subscriptionEntry("orders", "billing", "charge")).toEqual({
+				...Object(first),
+				state: "retired",
+			});
+		});
+
+		it("ends a later start of the subscription as retired", async () => {
+			await declaredEarlier();
+			await flume.retire([charge]);
+			const later = new Flume({
+				namespace: "billing",
+				broker: server.connect,
+				probe: new FakeProbe(),
+			});
+			owners.push(later);
+			later.topic("orders");
+			const running = later.on("orders", "charge", new RecordingHandler());
+
+			await later.start();
+
+			expect(await running.terminal).toEqual(
+				expect.objectContaining({ status: "terminal", reason: "retired" }),
+			);
+		});
+
+		it("ends the subscription where it runs as retired", async () => {
+			flume.topic("orders");
+			const running = flume.on("orders", "charge", new RecordingHandler());
+			await flume.start();
+			const retiring = new Flume({
+				namespace: "billing",
+				broker: server.connect,
+				probe: new FakeProbe(),
+			});
+
+			await retiring.retire([charge]);
+
+			expect(await running.terminal).toEqual(
+				expect.objectContaining({ status: "terminal", reason: "retired" }),
+			);
+		});
+
+		it("closes the broker once retired", async () => {
+			await declaredEarlier();
+
+			await flume.retire([charge]);
+
+			expect(flume.status().connected).toBe(false);
+		});
+
+		it("refuses a later start", async () => {
+			await declaredEarlier();
+			await flume.retire([charge]);
+
+			expect(await rejectionOf(flume.start())).toBeInstanceOf(
+				FlumeAlreadyStartedError,
+			);
+		});
+
+		it("is refused once started", async () => {
+			await flume.start();
+
+			expect(await rejectionOf(flume.retire([charge]))).toBeInstanceOf(
+				FlumeAlreadyStartedError,
+			);
+		});
+
+		describe("when another writer replaces the entry first", () => {
+			it("reads it again and writes it as retired", async () => {
+				await declaredEarlier();
+				server.loseNextEntryReplacement();
+
+				await flume.retire([charge]);
+
+				expect(entryState()).toBe("retired");
+			});
+		});
+
+		describe("when the position delete fails after the tombstone", () => {
+			it("leaves the entry retired", async () => {
+				await declaredEarlier();
+				server.failPositionDeletesWith(new Error("connection reset"));
+
+				await rejectionOf(flume.retire([charge]));
+
+				expect(entryState()).toBe("retired");
+			});
+
+			it("deletes the position on a rerun", async () => {
+				await declaredEarlier();
+				server.failPositionDeletesWith(new Error("connection reset"));
+				await rejectionOf(flume.retire([charge]));
+				server.failPositionDeletesWith(undefined);
+				const rerun = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+
+				await rerun.retire([charge]);
+
+				expect(server.inspectPosition(chargeSubscription()).kind).toBe(
+					"absent",
+				);
+			});
+		});
+
+		describe("when the subscription has no entry", () => {
+			it("rejects as not declared and deletes nothing", async () => {
+				server.seedPosition(
+					billingSubscription("orders", "charge", new RecordingHandler()),
+					[],
+				);
+
+				const rejection = await rejectionOf(flume.retire([charge]));
+
+				expect({
+					rejection,
+					position: server.inspectPosition(chargeSubscription()).kind,
+				}).toEqual({
+					rejection: anError(RetireRejectedError, { cause: "not-declared" }),
+					position: "present",
+				});
+			});
 		});
 	});
 

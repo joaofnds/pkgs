@@ -1,5 +1,6 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
+import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { SettingDifference, TopologyEntry } from "../domain/topology-entry";
@@ -13,6 +14,7 @@ import {
 	TopologyEntryAddress,
 	TopologyStore,
 } from "../ports/topology-store";
+import { RetireRejectedError } from "./retire-rejected-error";
 import { TopologyEnd, TopologyEndReason } from "./topology-end";
 
 type DriftSource = Pick<
@@ -225,6 +227,35 @@ export class Declarer {
 				: TopologyEntry.decode(stored.bytes, address.kind).differencesFrom(own);
 
 		return driftFrom(resource, recordDrift, sourceOf(address));
+	}
+
+	async retire(subscription: SubscriptionAddress): Promise<void> {
+		await this.tombstone({ kind: "subscription", subscription });
+
+		await this.store.deletePosition(subscription);
+	}
+
+	private async tombstone(
+		address: TopologyEntryAddress & { readonly kind: "subscription" },
+	): Promise<void> {
+		let stored = await this.store.readEntry(address);
+
+		for (;;) {
+			if (stored.kind === "absent")
+				throw new RetireRejectedError("not-declared", {
+					topic: address.subscription.topic.name,
+					subscription: address.subscription.name,
+				});
+
+			const entry = TopologyEntry.decode(stored.bytes, address.kind);
+			if (entry.state === "retired") return;
+
+			const tombstone = entry.retire().encode();
+			if (await this.store.replaceEntry(address, stored.bytes, tombstone))
+				return;
+
+			stored = await this.store.readEntry(address);
+		}
 	}
 
 	async endingOf(subscription: Subscription): Promise<TopologyEndReason> {

@@ -19,6 +19,7 @@ import {
 	SystemClock,
 	Topic,
 	TopicDeclaration,
+	TopologyEntry,
 	TopologyEntryAddress,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
@@ -141,13 +142,48 @@ export class ContractFixture {
 		return this.server.deletePosition(this.subscription(name));
 	}
 
+	async positionPresent(name: string): Promise<boolean> {
+		const broker = await this.directBroker();
+		const position = await broker.topology.inspectPosition(
+			this.subscription(name),
+		);
+
+		return position.kind === "present";
+	}
+
+	async tombstone(name: string): Promise<void> {
+		const broker = await this.directBroker();
+		const address = this.subscriptionAddress(name);
+		const stored = await broker.topology.readEntry(address);
+		if (stored.kind === "absent")
+			throw new ContractViolationError({
+				claim: "the subscription to tombstone has a record entry",
+				actual: stored,
+				expected: "a present entry",
+			});
+
+		const tombstone = TopologyEntry.decode(stored.bytes, "subscription")
+			.retire()
+			.encode();
+		const replaced = await broker.topology.replaceEntry(
+			address,
+			stored.bytes,
+			tombstone,
+		);
+		if (!replaced)
+			throw new ContractViolationError({
+				claim: "a tombstone written over the entry just read replaces it",
+				actual: replaced,
+				expected: true,
+			});
+	}
+
 	async entries(name: string): Promise<readonly RecordEntry[]> {
 		const broker = await this.directBroker();
 		const topic = await broker.topology.readEntry(this.topicAddress());
-		const subscription = await broker.topology.readEntry({
-			kind: "subscription",
-			subscription: this.subscription(name),
-		});
+		const subscription = await broker.topology.readEntry(
+			this.subscriptionAddress(name),
+		);
 
 		return [readRecordEntry(topic), readRecordEntry(subscription)];
 	}
@@ -191,6 +227,10 @@ export class ContractFixture {
 			});
 
 		return stored.bytes;
+	}
+
+	private subscriptionAddress(name: string): TopologyEntryAddress {
+		return { kind: "subscription", subscription: this.subscription(name) };
 	}
 
 	private topicAddress(): TopologyEntryAddress {

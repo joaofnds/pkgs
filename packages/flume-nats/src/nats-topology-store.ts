@@ -5,6 +5,7 @@ import {
 	RetentionStrategy,
 	StoredEntry,
 	Subscription,
+	SubscriptionAddress,
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyLostError,
@@ -174,6 +175,17 @@ export class NatsTopologyStore implements TopologyStore {
 				throw new TopologyLostError(cause);
 
 			throw cause;
+		}
+	}
+
+	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
+		try {
+			await this.session().manager.consumers.delete(
+				topicStreamName(subscription.topic),
+				consumerName(subscription),
+			);
+		} catch (cause) {
+			if (!isMissing(cause)) throw cause;
 		}
 	}
 }

@@ -3,6 +3,7 @@ import {
 	Bytes,
 	StoredEntry,
 	Subscription,
+	SubscriptionAddress,
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyStore,
@@ -45,5 +46,9 @@ export class TopologyStoreDecorator implements TopologyStore {
 
 	createPosition(subscription: Subscription): Promise<void> {
 		return this.inner.createPosition(subscription);
+	}
+
+	deletePosition(subscription: SubscriptionAddress): Promise<void> {
+		return this.inner.deletePosition(subscription);
 	}
 }

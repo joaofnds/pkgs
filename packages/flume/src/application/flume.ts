@@ -13,6 +13,7 @@ import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
 import { Retention } from "../domain/retention";
 import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
+import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { CancelTimer, Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
@@ -57,6 +58,11 @@ export interface StartOptions {
 }
 
 export interface RecreateTarget {
+	readonly topic: string;
+	readonly subscription: string;
+}
+
+export interface RetireTarget {
 	readonly topic: string;
 	readonly subscription: string;
 }
@@ -265,6 +271,22 @@ export class Flume {
 		return this.starting;
 	}
 
+	async retire(targets: readonly RetireTarget[]): Promise<void> {
+		if (this.starting) throw new FlumeAlreadyStartedError();
+
+		const subscriptions = targets.map(
+			(target) =>
+				new SubscriptionAddress({
+					topic: new Topic(target.topic),
+					namespace: this.namespace,
+					name: target.subscription,
+				}),
+		);
+
+		this.starting = this.retireOnce(subscriptions);
+		return this.starting;
+	}
+
 	async stop(): Promise<void> {
 		const deadline = this.deadline("stop", this.stopDeadlineMs);
 		this.stopping.abort(new FlumeStoppedError());
@@ -333,6 +355,20 @@ export class Flume {
 					? await this.declarer.reconcile(this.declaration())
 					: (await this.declarer.declare(this.declaration(), recreate)).drift,
 			);
+		} finally {
+			await this.broker.close(signal);
+		}
+	}
+
+	private async retireOnce(
+		subscriptions: readonly SubscriptionAddress[],
+	): Promise<void> {
+		const signal = this.stopping.signal;
+		await this.broker.connect(signal);
+
+		try {
+			for (const subscription of subscriptions)
+				await this.declarer.retire(subscription);
 		} finally {
 			await this.broker.close(signal);
 		}

@@ -3,6 +3,7 @@ import {
 	Bytes,
 	StoredEntry,
 	Subscription,
+	SubscriptionAddress,
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyLostError,
@@ -110,6 +111,15 @@ export class RedisTopologyStore implements TopologyStore {
 				throw new TopologyLostError(cause);
 
 			throw cause;
+		}
+	}
+
+	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
+		const stream = topicStreamKey(subscription.topic);
+		try {
+			await this.control.xGroupDestroy(stream, groupName(subscription));
+		} catch (cause) {
+			if (await this.streamPresent(stream)) throw cause;
 		}
 	}
 
