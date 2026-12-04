@@ -1,11 +1,13 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
+import { InvalidRecordEntryError } from "../domain/invalid-record-entry-error";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { SettingDifference, TopologyEntry } from "../domain/topology-entry";
+import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
 import { Bytes } from "../ports/codec";
 import { Declaration } from "../ports/declaration";
 import { TopologyDriftObservation } from "../ports/probe";
@@ -45,6 +47,18 @@ const NOT_DECLARED: Declared = Object.freeze({
 	kind: "ended",
 	reason: "not-declared",
 });
+const INVALID_RECORD: Declared = Object.freeze({
+	kind: "ended",
+	reason: "invalid-record",
+});
+const UNSUPPORTED_RECORD_VERSION: Declared = Object.freeze({
+	kind: "ended",
+	reason: "unsupported-record-version",
+});
+
+type Settled = Declared | { readonly kind: "waiting" };
+
+const WAITING: Settled = Object.freeze({ kind: "waiting" });
 
 type TopicState = "undeclared" | "active" | "retired";
 
@@ -95,10 +109,11 @@ export class Declarer {
 		const endedTopics: Topic[] = [];
 
 		for (const topic of declaration.topics) {
-			const outcome =
+			const outcome = await readable(() =>
 				mode === "verify"
-					? await this.verifyTopic(topic, declaredAt)
-					: await this.declareTopic(topic, declaredAt);
+					? this.verifyTopic(topic, declaredAt)
+					: this.declareTopic(topic, declaredAt),
+			);
 			if (outcome.kind === "declared") {
 				drift.push(...outcome.drift);
 				continue;
@@ -115,36 +130,44 @@ export class Declarer {
 				continue;
 			}
 
-			if (!declared.has(topic.key())) {
-				const state = await this.topicState(topic);
-				if (state === "retired") {
-					ended.push({ subscription, reason: "retired" });
-					continue;
-				}
-				if (state === "undeclared" && mode === "verify") {
-					ended.push({ subscription, reason: "not-declared" });
-					continue;
-				}
-				if (state === "undeclared") {
-					waiting.push(subscription);
-					continue;
-				}
-			}
-
-			const outcome =
-				mode === "verify"
-					? await this.verifySubscription(subscription, declaredAt)
-					: await this.declareSubscription(
-							subscription,
-							declaredAt,
-							recreate.includes(subscription),
-						);
-			if (outcome.kind === "ended")
+			const outcome = await readable(() =>
+				this.settleSubscription(subscription, {
+					mode,
+					declaredAt,
+					topicDeclared: declared.has(topic.key()),
+					recreating: recreate.includes(subscription),
+				}),
+			);
+			if (outcome.kind === "waiting") waiting.push(subscription);
+			else if (outcome.kind === "ended")
 				ended.push({ subscription, reason: outcome.reason });
 			else drift.push(...outcome.drift);
 		}
 
 		return { drift, waiting, ended, endedTopics };
+	}
+
+	private async settleSubscription(
+		subscription: Subscription,
+		settling: {
+			readonly mode: DeclarationMode;
+			readonly declaredAt: number;
+			readonly topicDeclared: boolean;
+			readonly recreating: boolean;
+		},
+	): Promise<Settled> {
+		const { mode, declaredAt, topicDeclared, recreating } = settling;
+		if (!topicDeclared) {
+			const state = await this.topicState(subscription.topic);
+			if (state === "retired") return RETIRED;
+			if (state === "undeclared" && mode === "verify") return NOT_DECLARED;
+			if (state === "undeclared") return WAITING;
+		}
+
+		if (mode === "verify")
+			return this.verifySubscription(subscription, declaredAt);
+
+		return this.declareSubscription(subscription, declaredAt, recreating);
 	}
 
 	async reconcile(
@@ -494,6 +517,20 @@ export class Declarer {
 		return TopologyEntry.decode(stored.bytes, address.kind).differencesFrom(
 			own,
 		);
+	}
+}
+
+async function readable<T extends Settled>(
+	settle: () => Promise<T>,
+): Promise<T | Declared> {
+	try {
+		return await settle();
+	} catch (cause) {
+		if (cause instanceof InvalidRecordEntryError) return INVALID_RECORD;
+		if (cause instanceof UnsupportedRecordVersionError)
+			return UNSUPPORTED_RECORD_VERSION;
+
+		throw cause;
 	}
 }
 

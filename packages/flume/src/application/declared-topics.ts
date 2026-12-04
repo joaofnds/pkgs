@@ -2,6 +2,7 @@ import { EventId } from "../domain/event-id";
 import { InvalidRecordEntryError } from "../domain/invalid-record-entry-error";
 import { Topic } from "../domain/topic";
 import { TopologyEntry, TopologyEntryState } from "../domain/topology-entry";
+import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { StoredEntry, TopologyStore } from "../ports/topology-store";
@@ -60,6 +61,8 @@ export class DeclaredTopics {
 		} catch (cause) {
 			if (cause instanceof InvalidRecordEntryError)
 				throw new PublishRejectedError("invalid-record", eventId);
+			if (cause instanceof UnsupportedRecordVersionError)
+				throw new PublishRejectedError("unsupported-record-version", eventId);
 
 			throw cause;
 		}

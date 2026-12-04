@@ -86,6 +86,37 @@ function retireSubscription(server: FakeServer, name: string): void {
 	});
 }
 
+function rewritten(
+	server: FakeServer,
+	address: TopologyEntryAddress,
+	change: { version?: number; settings?: Record<string, unknown> },
+): Uint8Array {
+	const stored = server.readEntry(address);
+	if (stored.kind === "absent") throw new Error("no entry to rewrite");
+
+	const entry = JSON.parse(new TextDecoder().decode(stored.bytes));
+	const bytes = new TextEncoder().encode(
+		JSON.stringify({
+			...entry,
+			...change,
+			settings: { ...entry.settings, ...change.settings },
+		}),
+	);
+	server.replaceEntry(address, stored.bytes, bytes);
+	return bytes;
+}
+
+function topicAddress(topic: string): TopologyEntryAddress {
+	return { kind: "topic", topic: new Topic(topic) };
+}
+
+function subscriptionAddress(name: string): TopologyEntryAddress {
+	return {
+		kind: "subscription",
+		subscription: billingSubscription("orders", name, new RecordingHandler()),
+	};
+}
+
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
 	const lowestJitter = 0;
@@ -847,6 +878,94 @@ describe(Flume, () => {
 				await flume.start();
 
 				expect(charge.state).toEqual(retired);
+			});
+		});
+
+		describe("when an entry an earlier instance declared cannot be acted on", () => {
+			const invalid = { status: "terminal", reason: "invalid-record" } as const;
+			const unsupported = {
+				status: "terminal",
+				reason: "unsupported-record-version",
+			} as const;
+
+			it("ends a subscription whose entry holds a value outside its bounds as an invalid record", async () => {
+				await declaredEarlier(["charge"]);
+				rewritten(server, subscriptionAddress("charge"), {
+					settings: { maxAttempts: 21 },
+				});
+				flume.topic("orders");
+				const charge = flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect(charge.state).toEqual(invalid);
+			});
+
+			it("ends a subscription whose entry is of a version it does not support as unsupported", async () => {
+				await declaredEarlier(["charge"]);
+				rewritten(server, subscriptionAddress("charge"), { version: 2 });
+				flume.topic("orders");
+				const charge = flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect(charge.state).toEqual(unsupported);
+			});
+
+			it("ends every subscription of a topic whose entry is invalid as an invalid record", async () => {
+				await declaredEarlier(["charge", "audit"]);
+				rewritten(server, topicAddress("orders"), {
+					settings: { maxAgeMs: 1 },
+				});
+				flume.topic("orders");
+				const charge = flume.on("orders", "charge", new RecordingHandler());
+				const audit = flume.on("orders", "audit", new RecordingHandler());
+
+				await flume.start();
+
+				expect([charge.state, audit.state]).toEqual([invalid, invalid]);
+			});
+
+			it("ends a subscription on a topic another namespace declared at a version it does not support as unsupported", async () => {
+				await declaredByAnotherNamespace("orders");
+				rewritten(server, topicAddress("orders"), { version: 2 });
+				const charge = flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect(charge.state).toEqual(unsupported);
+			});
+
+			it("starts the subscriptions whose entries it can read", async () => {
+				await declaredEarlier(["charge", "audit"]);
+				rewritten(server, subscriptionAddress("charge"), { version: 2 });
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+				const audit = flume.on("orders", "audit", new RecordingHandler());
+
+				await flume.start();
+
+				expect(audit.state).toEqual({ status: "running" });
+			});
+
+			it("leaves each entry as it was stored", async () => {
+				await declaredEarlier(["charge"]);
+				const topic = rewritten(server, topicAddress("orders"), { version: 2 });
+				const charge = rewritten(server, subscriptionAddress("charge"), {
+					settings: { leaseMs: 1 },
+				});
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect([
+					server.readEntry(topicAddress("orders")),
+					server.readEntry(subscriptionAddress("charge")),
+				]).toEqual([
+					{ kind: "present", bytes: topic },
+					{ kind: "present", bytes: charge },
+				]);
 			});
 		});
 
@@ -2684,6 +2803,50 @@ describe(Flume, () => {
 					anError(PublishRejectedError, { cause: "invalid-record" }),
 				);
 				expect(broker.published).toHaveLength(0);
+			});
+		});
+
+		describe("to a topic whose entry it cannot act on", () => {
+			it.each([
+				[
+					"holds a value outside its bounds",
+					{ settings: { maxAgeMs: 1 } },
+					"invalid-record",
+				],
+				[
+					"is of a version it does not support",
+					{ version: 2 },
+					"unsupported-record-version",
+				],
+			] as const)(
+				"rejects the event when the entry %s without publishing it",
+				async (_, change, cause) => {
+					await declaredByAnotherNamespace("orders");
+					rewritten(server, topicAddress("orders"), change);
+					await flume.start();
+
+					const emitted = flume.emit("orders", "one");
+
+					expect(await rejectionOf(emitted)).toEqual(
+						anError(PublishRejectedError, { cause }),
+					);
+					expect(broker.published).toHaveLength(0);
+				},
+			);
+
+			it("rejects an emit to a topic it declared whose entry it cannot act on", async () => {
+				await declaredByAnotherNamespace("orders");
+				rewritten(server, topicAddress("orders"), { version: 2 });
+				flume.topic("orders");
+				await flume.start();
+
+				const emitted = flume.emit("orders", "one");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRejectedError, {
+						cause: "unsupported-record-version",
+					}),
+				);
 			});
 		});
 
