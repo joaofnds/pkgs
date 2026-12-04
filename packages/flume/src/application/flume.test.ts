@@ -160,6 +160,34 @@ describe(Flume, () => {
 		).toBe(true);
 	});
 
+	it.each([
+		[5, "runs the handler", 1, 0],
+		[6, "parks without running", 0, 1],
+	])(
+		"on delivery %p of a subscription with doc-79's default of five attempts, %s",
+		async (count, _, runs, parked) => {
+			const handler = new RecordingHandler();
+			flume.on("orders", "charge", handler);
+			const sub = billingSubscription(
+				"orders",
+				"charge",
+				handler,
+				new RetryPolicy({ maxAttempts: 5 }),
+			);
+			await flume.start();
+			await flume.emit("orders", "one");
+
+			await broker.redeliver(sub, {
+				id: "2",
+				body: broker.published[0].body,
+				count,
+			});
+
+			expect(handler.events).toHaveLength(runs);
+			expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(parked);
+		},
+	);
+
 	describe("event id", () => {
 		async function handled(id?: string) {
 			const handler = new RecordingHandler();

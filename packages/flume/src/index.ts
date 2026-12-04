@@ -43,7 +43,12 @@ export * from "./domain/invalid-event-id-error";
 export * from "./domain/invalid-flume-configuration-error";
 export * from "./domain/invalid-retry-policy-error";
 export * from "./domain/permanent-failure";
-export { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "./domain/retry-policy";
+export {
+	DEFAULT_MAX_ATTEMPTS,
+	MAX_MAX_ATTEMPTS,
+	MIN_MAX_ATTEMPTS,
+	RetryPolicy,
+} from "./domain/retry-policy";
 export * from "./domain/subscription";
 export * from "./domain/topic";
 export * from "./domain/topology-mismatch-error";

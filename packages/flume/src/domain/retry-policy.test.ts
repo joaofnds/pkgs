@@ -19,32 +19,29 @@ describe(RetryPolicy, () => {
 		);
 	});
 
-	it("rejects a policy that allows fewer than one attempt", () => {
-		expect(() => new RetryPolicy({ maxAttempts: 0 })).toThrow(
-			InvalidRetryPolicyError,
-		);
-	});
+	it.each([1, 20])(
+		"accepts %p attempts, at the edge of doc-79's range of 1 to 20",
+		(maxAttempts) => {
+			expect(new RetryPolicy({ maxAttempts }).maxAttempts).toBe(maxAttempts);
+		},
+	);
 
-	it("reports the setting path for a nonnumeric JavaScript option", () => {
-		expect(
-			() => new RetryPolicy({ maxAttempts: Symbol("invalid") as never }),
-		).toThrow(InvalidRetryPolicyError);
-	});
-	it("rejects more than twenty delivery attempts", () => {
-		expect(() => new RetryPolicy({ maxAttempts: 21 })).toThrow(
-			InvalidRetryPolicyError,
-		);
-	});
-
-	it("rejects a non-finite maxAttempts", () => {
-		expect(() => new RetryPolicy({ maxAttempts: Infinity })).toThrow(
-			InvalidRetryPolicyError,
-		);
-	});
-
-	it("rejects a non-integer maxAttempts", () => {
-		expect(() => new RetryPolicy({ maxAttempts: 2.5 })).toThrow(
-			InvalidRetryPolicyError,
-		);
-	});
+	it.each([
+		["0", 0],
+		["21", 21],
+		["a fraction", 2.5],
+		["infinity", Infinity],
+		["not a number", Number.NaN],
+		["a symbol", Symbol("invalid") as never],
+	])(
+		"refuses %s attempts, outside doc-79's range of 1 to 20",
+		(_, maxAttempts) => {
+			expect(() => new RetryPolicy({ maxAttempts })).toThrow(
+				expect.objectContaining({
+					constructor: InvalidRetryPolicyError,
+					field: "subscription.maxAttempts",
+				}),
+			);
+		},
+	);
 });
