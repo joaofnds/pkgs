@@ -67,6 +67,7 @@ describe(LossyNetwork, () => {
 			const [delivery] = delivered;
 			const foreign = new ParkingAddress({
 				topic,
+				namespace: "billing",
 				subscription: "another",
 				delivery: DeliveryMode.Competing,
 			});
