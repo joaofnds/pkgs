@@ -17,18 +17,26 @@ const sub: SubscriptionObservation = {
 const msg: DeliveryObservation = { topic: "orders", id: "1", deliveryCount: 1 };
 const error: FailureObservation = { name: "Error", message: "unavailable" };
 
-const records: Record<keyof Probe, (probe: FakeProbe) => readonly unknown[]> = {
+interface Recording {
+	readonly recorded: readonly unknown[];
+	readonly expected: readonly unknown[];
+}
+
+const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 	handlerInvoked(probe) {
 		probe.handlerInvoked(sub, msg);
-		return probe.handlerInvocations;
+		return { recorded: probe.handlerInvocations, expected: [msg] };
 	},
 	retryFallback(probe) {
 		probe.retryFallback(sub, "hook-threw");
-		return probe.retryFallbacks;
+		return { recorded: probe.retryFallbacks, expected: ["hook-threw"] };
 	},
 	settlementFailed(probe) {
 		probe.settlementFailed(sub, msg, error);
-		return probe.settlementFailedCalls;
+		return {
+			recorded: probe.settlementFailedCalls,
+			expected: [{ sub, msg, error }],
+		};
 	},
 	consumerEnded(probe) {
 		probe.consumerEnded({
@@ -36,42 +44,55 @@ const records: Record<keyof Probe, (probe: FakeProbe) => readonly unknown[]> = {
 			reason: "failed",
 			cause: error,
 		});
-		return probe.consumerEndings;
+		return {
+			recorded: probe.consumerEndings,
+			expected: [{ scope: "subscription", reason: "failed", cause: error }],
+		};
 	},
 	policyFailed(probe) {
 		probe.policyFailed(error);
-		return probe.policyFailures;
+		return { recorded: probe.policyFailures, expected: [error] };
 	},
 	published(probe) {
 		probe.published({ name: "orders" });
-		return probe.publishedTopics;
+		return { recorded: probe.publishedTopics, expected: [{ name: "orders" }] };
 	},
 	publishFailed(probe) {
 		probe.publishFailed({ name: "orders" }, { ...error, cause: "deadline" });
-		return probe.publishFailedCalls;
+		return {
+			recorded: probe.publishFailedCalls,
+			expected: [
+				{ topic: { name: "orders" }, failure: { ...error, cause: "deadline" } },
+			],
+		};
 	},
 	processed(probe) {
 		probe.processed(sub, msg, { handlerDurationMs: 1, endToEndLatencyMs: 2 });
-		return probe.processedCalls;
+		return {
+			recorded: probe.processedCalls,
+			expected: [
+				{ sub, msg, timing: { handlerDurationMs: 1, endToEndLatencyMs: 2 } },
+			],
+		};
 	},
 	failed(probe) {
 		probe.failed(sub, msg, error);
-		return probe.failedCalls;
+		return { recorded: probe.failedCalls, expected: [{ sub, msg, error }] };
 	},
 	ackFailed(probe) {
 		probe.ackFailed(sub, msg, error);
-		return probe.ackFailedCalls;
+		return { recorded: probe.ackFailedCalls, expected: [{ sub, msg, error }] };
 	},
 	deadLettered(probe) {
 		probe.deadLettered(sub, msg);
-		return probe.deadLetteredCalls;
+		return { recorded: probe.deadLetteredCalls, expected: [{ sub, msg }] };
 	},
 };
 
 describe(FakeProbe, () => {
 	it.each(Object.entries(records))("records every %s call", (_, call) => {
-		const probe = new FakeProbe();
+		const { recorded, expected } = call(new FakeProbe());
 
-		expect(call(probe)).toHaveLength(1);
+		expect(recorded).toEqual(expected);
 	});
 });

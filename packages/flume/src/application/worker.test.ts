@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DeadLetter } from "../domain/dead-letter";
+import {
+	FIXED_HEADER_BYTES,
+	HEADER_LENGTH_OFFSET,
+	ID_LENGTH_OFFSET,
+	PAYLOAD_LENGTH_OFFSET,
+	PRODUCER_LENGTH_OFFSET,
+	VERSION,
+} from "../domain/envelope-format";
 import { MAX_NAME_LENGTH } from "../domain/name";
 import { PermanentFailure } from "../domain/permanent-failure";
 import {
@@ -118,16 +126,17 @@ class StopOverridingConsumer implements Consumer {
 }
 
 function oversizedFrame(): Uint8Array {
-	const headerLength = 19;
+	const identity = new TextEncoder().encode("pe");
+	const headerLength = FIXED_HEADER_BYTES + identity.length;
 	const payloadLength = MAX_LIVE_FRAME_BYTES - headerLength + 1;
 	const frame = new Uint8Array(headerLength + payloadLength);
 	const view = new DataView(frame.buffer);
-	view.setUint8(0, 3);
-	view.setUint16(1, headerLength);
-	view.setUint16(11, 1);
-	view.setUint16(13, 1);
-	view.setUint16(15, payloadLength);
-	frame.set([0x70, 0x65], 17);
+	view.setUint8(0, VERSION);
+	view.setUint16(HEADER_LENGTH_OFFSET, headerLength);
+	view.setUint16(PRODUCER_LENGTH_OFFSET, 1);
+	view.setUint16(ID_LENGTH_OFFSET, 1);
+	view.setUint16(PAYLOAD_LENGTH_OFFSET, payloadLength);
+	frame.set(identity, FIXED_HEADER_BYTES);
 	return frame;
 }
 

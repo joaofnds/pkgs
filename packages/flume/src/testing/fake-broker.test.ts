@@ -16,20 +16,31 @@ import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeClock } from "./fake-clock";
+import { FakeDeliveredMessage } from "./fake-delivered-message";
 import { FakeRandom } from "./fake-random";
 import { FakeServer } from "./fake-server";
 import { RecordingHandler } from "./recording-handler";
 
 const INSTANCE = "0000000000000001";
+const orders = new Topic("orders");
 
-describe(FakeBroker, () => {
-	const sub = new Subscription({
-		topic: new Topic("user.created"),
+function subscription(
+	name: string,
+	options: { topic?: Topic; delivery?: DeliveryMode } = {},
+): Subscription {
+	return new Subscription({
+		topic: options.topic ?? orders,
 		namespace: "billing",
-		name: "send-email",
+		name,
 		handler: new RecordingHandler(),
 		retry: new RetryPolicy({ maxAttempts: 1 }),
-		delivery: DeliveryMode.Competing,
+		delivery: options.delivery ?? DeliveryMode.Competing,
+	});
+}
+
+describe(FakeBroker, () => {
+	const sub = subscription("send-email", {
+		topic: new Topic("user.created"),
 	});
 	const eventId = new EventId({ producer: "billing", value: "order-42" });
 	let clock: FakeClock;
@@ -66,14 +77,7 @@ describe(FakeBroker, () => {
 	});
 
 	it("reports a stopped consumer as no longer consuming", async () => {
-		const audit = new Subscription({
-			topic: new Topic("user.created"),
-			namespace: "billing",
-			name: "audit",
-			handler: new RecordingHandler(),
-			retry: new RetryPolicy({ maxAttempts: 1 }),
-			delivery: DeliveryMode.Competing,
-		});
+		const audit = subscription("audit");
 		const running = await broker.consume(audit, async () => {});
 
 		await running.stop();
@@ -81,43 +85,59 @@ describe(FakeBroker, () => {
 		expect(broker.isConsuming(audit)).toBe(false);
 	});
 
-	it("refuses parking and settlement from a member that has stopped", async () => {
-		const member = await broker.consume(sub, async () => {});
-		const old = await broker.deliverFresh(sub, {
-			id: "1",
-			body: new Uint8Array(),
-		});
-		await member.stop();
-		const fresh = await broker.redeliver(sub, {
-			id: "1",
-			body: new Uint8Array(),
-			count: 2,
-		});
+	describe("when a member stops holding a delivery", () => {
 		const parking = sub.parkingAddress();
+		let old: FakeDeliveredMessage;
+		let fresh: FakeDeliveredMessage;
 
-		expect(await rejectionOf(old.park(parking, old.body))).toBeInstanceOf(
-			SettlementUnconfirmedError,
-		);
-		expect(await rejectionOf(old.ack())).toBeInstanceOf(
-			SettlementUnconfirmedError,
-		);
-		expect(broker.publishedTo(parking)).toHaveLength(0);
-		const foreign = new ParkingAddress({
-			topic: sub.topic,
-			namespace: "billing",
-			subscription: "another",
-			delivery: DeliveryMode.Competing,
+		beforeEach(async () => {
+			const member = await broker.consume(sub, async () => {});
+			old = await broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
+			await member.stop();
+			fresh = await broker.redeliver(sub, {
+				id: "1",
+				body: new Uint8Array(),
+				count: 2,
+			});
 		});
-		expect(await rejectionOf(fresh.park(foreign, fresh.body))).toEqual(
-			anError(FakeBrokerMisuseError, { misuse: "foreign-parking-destination" }),
-		);
-		expect(broker.publishedTo(foreign)).toHaveLength(0);
-		await fresh.park(parking, fresh.body);
-		await fresh.ack();
 
-		expect(broker.publishedTo(parking)).toHaveLength(1);
-		expect(old.acked).toBe(false);
-		expect(fresh.acked).toBe(true);
+		it("refuses parking from the stopped member", async () => {
+			expect(await rejectionOf(old.park(parking, old.body))).toBeInstanceOf(
+				SettlementUnconfirmedError,
+			);
+			expect(broker.publishedTo(parking)).toHaveLength(0);
+		});
+
+		it("refuses an acknowledgement from the stopped member", async () => {
+			expect(await rejectionOf(old.ack())).toBeInstanceOf(
+				SettlementUnconfirmedError,
+			);
+			expect(old.acked).toBe(false);
+		});
+
+		it("refuses parking at another subscription's address", async () => {
+			const foreign = new ParkingAddress({
+				topic: sub.topic,
+				namespace: "billing",
+				subscription: "another",
+				delivery: DeliveryMode.Competing,
+			});
+
+			expect(await rejectionOf(fresh.park(foreign, fresh.body))).toEqual(
+				anError(FakeBrokerMisuseError, {
+					misuse: "foreign-parking-destination",
+				}),
+			);
+			expect(broker.publishedTo(foreign)).toHaveLength(0);
+		});
+
+		it("parks and acknowledges the current delivery", async () => {
+			await fresh.park(parking, fresh.body);
+			await fresh.ack();
+
+			expect(broker.publishedTo(parking)).toHaveLength(1);
+			expect(fresh.acked).toBe(true);
+		});
 	});
 
 	it("refuses a redelivery with a fresh-delivery count", async () => {
@@ -131,14 +151,7 @@ describe(FakeBroker, () => {
 	});
 
 	it("refuses to deliver to a subscription with no consumer", async () => {
-		const other = new Subscription({
-			topic: new Topic("user.created"),
-			namespace: "billing",
-			name: "other",
-			handler: new RecordingHandler(),
-			retry: new RetryPolicy({ maxAttempts: 1 }),
-			delivery: DeliveryMode.Competing,
-		});
+		const other = subscription("other");
 
 		expect(
 			await rejectionOf(
@@ -150,14 +163,7 @@ describe(FakeBroker, () => {
 	});
 
 	it("refuses to deliver to a stopped consumer", async () => {
-		const audit = new Subscription({
-			topic: new Topic("user.created"),
-			namespace: "billing",
-			name: "audit",
-			handler: new RecordingHandler(),
-			retry: new RetryPolicy({ maxAttempts: 1 }),
-			delivery: DeliveryMode.Competing,
-		});
+		const audit = subscription("audit");
 		const running = await broker.consume(audit, async () => {});
 		await running.stop();
 
@@ -226,19 +232,6 @@ describe(FakeBroker, () => {
 	});
 
 	describe("when routing what is published to a live topic", () => {
-		const orders = new Topic("orders");
-
-		function subscription(name: string) {
-			return new Subscription({
-				topic: orders,
-				namespace: "billing",
-				name,
-				handler: new RecordingHandler(),
-				retry: new RetryPolicy({ maxAttempts: 1 }),
-				delivery: DeliveryMode.Competing,
-			});
-		}
-
 		async function member(
 			to: Subscription,
 			settle: (msg: DeliveredMessage) => Promise<void>,
@@ -510,12 +503,7 @@ describe(FakeBroker, () => {
 
 	describe("when connected for an instance", () => {
 		it("delivers a broadcast message with the instance id", async () => {
-			const fanout = new Subscription({
-				topic: new Topic("cache.invalidated"),
-				namespace: "billing",
-				name: "evict",
-				handler: new RecordingHandler(),
-				retry: new RetryPolicy({ maxAttempts: 1 }),
+			const fanout = subscription("evict", {
 				delivery: DeliveryMode.Broadcast,
 			});
 			const seen: DeliveredMessage[] = [];
@@ -530,7 +518,6 @@ describe(FakeBroker, () => {
 	});
 
 	describe("when two instances share a server", () => {
-		const orders = new Topic("orders");
 		let second: FakeBroker;
 
 		beforeEach(() => {
@@ -540,17 +527,6 @@ describe(FakeBroker, () => {
 				random: new FakeRandom(),
 			});
 		});
-
-		function subscription(delivery: DeliveryMode) {
-			return new Subscription({
-				topic: orders,
-				namespace: "billing",
-				name: "charge",
-				handler: new RecordingHandler(),
-				retry: new RetryPolicy({ maxAttempts: 1 }),
-				delivery,
-			});
-		}
 
 		async function consumeOn(on: FakeBroker, to: Subscription) {
 			const seen: DeliveredMessage[] = [];
@@ -593,7 +569,9 @@ describe(FakeBroker, () => {
 		});
 
 		it("hands each message of a competing subscription to one instance", async () => {
-			const competing = subscription(DeliveryMode.Competing);
+			const competing = subscription("charge", {
+				delivery: DeliveryMode.Competing,
+			});
 			const atFirst = await consumeOn(broker, competing);
 			const atSecond = await consumeOn(second, competing);
 
@@ -607,7 +585,9 @@ describe(FakeBroker, () => {
 		});
 
 		it("delivers every message of a broadcast subscription to each instance under its id", async () => {
-			const broadcast = subscription(DeliveryMode.Broadcast);
+			const broadcast = subscription("charge", {
+				delivery: DeliveryMode.Broadcast,
+			});
 			const atFirst = await consumeOn(broker, broadcast);
 			const atSecond = await consumeOn(second, broadcast);
 
@@ -623,7 +603,9 @@ describe(FakeBroker, () => {
 		});
 
 		it("starts a restarted broadcast consumer at new messages", async () => {
-			const broadcast = subscription(DeliveryMode.Broadcast);
+			const broadcast = subscription("charge", {
+				delivery: DeliveryMode.Broadcast,
+			});
 			const first = await broker.consume(broadcast, (msg) => msg.ack());
 			await first.stop();
 			await broker.publish(orders, Uint8Array.of(1), eventId);
@@ -636,7 +618,9 @@ describe(FakeBroker, () => {
 		});
 
 		it("drops a stopped broadcast consumer's unsettled delivery", async () => {
-			const broadcast = subscription(DeliveryMode.Broadcast);
+			const broadcast = subscription("charge", {
+				delivery: DeliveryMode.Broadcast,
+			});
 			const first = await broker.consume(broadcast, async () => {});
 			await broker.publish(orders, Uint8Array.of(1), eventId);
 			await first.stop();

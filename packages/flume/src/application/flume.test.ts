@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	type Mock,
+	spyOn,
+} from "bun:test";
 import {
 	DeliveryMode,
 	DuplicateSubscriptionError,
@@ -434,14 +442,27 @@ describe(Flume, () => {
 		const order = { orderId: "o-1", lines: [{ sku: "a", quantity: 2 }] };
 		let own: FakeBroker;
 		let minimal: Flume;
+		let consoleInfo: Mock<typeof console.info>;
 
 		beforeEach(() => {
+			consoleInfo = spyOn(console, "info").mockImplementation(() => {});
 			const ownServer = new FakeServer();
 			minimal = new Flume({ namespace: "billing", broker: ownServer.connect });
 			own = ownServer.broker(minimal.instanceId);
 		});
 
-		afterEach(() => minimal.stop());
+		afterEach(async () => {
+			await minimal.stop();
+			consoleInfo.mockRestore();
+		});
+
+		it("logs each publish as a JSON line on the console", async () => {
+			await minimal.emit("orders", order);
+
+			expect(consoleInfo.mock.calls).toEqual([
+				['{"event":"flume.published","topic":"orders"}'],
+			]);
+		});
 
 		it("delivers an emitted plain object to its handler", async () => {
 			const handler = new RecordingHandler();
