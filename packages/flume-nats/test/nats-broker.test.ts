@@ -510,9 +510,11 @@ describe("NatsBroker", () => {
 		it("rejects naming the connection still dialling when its signal aborts", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			proxy.holdNew();
-			const broker = natsBroker({ servers: [proxy.url] })(
-				createFlumeInstance({ clock: new SystemClock(), random }),
-			);
+			const broker = natsBroker({
+				servers: [proxy.url],
+				probe: new RecordingBrokerProbe(),
+			})(createFlumeInstance({ clock: new SystemClock(), random }));
+			brokers.push(broker);
 			const connecting = broker.connect(new AbortController().signal).then(
 				() => undefined,
 				(error: unknown) => error,
@@ -864,11 +866,13 @@ describe("NatsBroker", () => {
 
 				const outcome = await refusedConsumer.lifetime.terminal;
 
-				expect([
-					outcome.status === "terminal" &&
-						outcome.cause instanceof PermissionViolationError,
-					await healthyReceives(),
-				]).toEqual([true, [new Uint8Array([2]), "running"]]);
+				expect([outcome, await healthyReceives()]).toEqual([
+					expect.objectContaining({
+						status: "terminal",
+						cause: expect.any(PermissionViolationError),
+					}),
+					[new Uint8Array([2]), "running"],
+				]);
 			});
 		});
 
