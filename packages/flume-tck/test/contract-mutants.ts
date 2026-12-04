@@ -11,6 +11,7 @@ import { DropsPublishes } from "./mutants/drops-publishes";
 import { FirstSubscriptionOnly } from "./mutants/first-subscription-only";
 import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
 import { IgnoresStop } from "./mutants/ignores-stop";
+import { KeepsFirstEntryReads } from "./mutants/keeps-first-entry-reads";
 import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
 import { OverwritesEntries } from "./mutants/overwrites-entries";
@@ -95,6 +96,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 				new ReportsReplacementsWithoutWriting(healthy),
 			failsOn:
 				"the reconciled subscription entry holds the declared maximum attempts with the first-declared time and state it had",
+		},
+	"brings a running instance's drift in line with a reconcile within one re-read period":
+		{
+			decorator: () => (healthy) => new KeepsFirstEntryReads(healthy),
+			failsOn:
+				"the running instance reports no drift once it re-reads the reconciled entry",
 		},
 	"refuses a reconciled delivery change with a topology mismatch, leaving the entry as it was":
 		{

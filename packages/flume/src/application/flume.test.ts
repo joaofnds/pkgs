@@ -483,6 +483,99 @@ describe(Flume, () => {
 
 				expect(flume.status().drift).toEqual([]);
 			});
+
+			describe("when a reconcile changes the record while it runs", () => {
+				const attempts = (maxAttempts: number) => ({
+					retry: new RetryPolicy({ maxAttempts }),
+				});
+
+				async function startedWith(recorded: number, declared: number) {
+					await declaredEarlier((earlier) => {
+						earlier.topic("orders");
+						earlier.on(
+							"orders",
+							"charge",
+							new RecordingHandler(),
+							attempts(recorded),
+						);
+					});
+					flume.topic("orders");
+					flume.on(
+						"orders",
+						"charge",
+						new RecordingHandler(),
+						attempts(declared),
+					);
+					await flume.start();
+				}
+
+				async function reconciledTo(maxAttempts: number) {
+					const reconciler = new Flume({
+						namespace: "billing",
+						broker: server.connect,
+						probe: new FakeProbe(),
+					});
+					reconciler.topic("orders");
+					reconciler.on(
+						"orders",
+						"charge",
+						new RecordingHandler(),
+						attempts(maxAttempts),
+					);
+					await reconciler.declare({ reconcile: true });
+				}
+
+				const maxAttemptsDrift = (declared: number, actual: number) => ({
+					topic: "orders",
+					namespace: "billing",
+					subscription: "charge",
+					field: "maxAttempts",
+					declared,
+					actual,
+				});
+
+				it("reports no drift once a period passes after the record matches its declaration", async () => {
+					await startedWith(3, 7);
+					await reconciledTo(7);
+
+					clock.advance(60_000);
+					await nextTurn();
+
+					expect(flume.status().drift).toEqual([]);
+				});
+
+				it("keeps the drift it read until a full period has passed", async () => {
+					await startedWith(3, 7);
+					await reconciledTo(7);
+
+					clock.advance(59_999);
+					await nextTurn();
+
+					expect(flume.status().drift).toEqual([maxAttemptsDrift(7, 3)]);
+				});
+
+				it("reports drift that appears while it runs once a period passes", async () => {
+					await startedWith(7, 7);
+					await reconciledTo(3);
+
+					clock.advance(60_000);
+					await nextTurn();
+
+					expect(flume.status().drift).toEqual([maxAttemptsDrift(7, 3)]);
+				});
+
+				it("tells the probe of each drift once while it lasts", async () => {
+					await startedWith(7, 7);
+					await reconciledTo(3);
+
+					clock.advance(60_000);
+					await nextTurn();
+					clock.advance(60_000);
+					await nextTurn();
+
+					expect(probe.topologyDrifts).toEqual([maxAttemptsDrift(7, 3)]);
+				});
+			});
 		});
 
 		describe("when a resource an earlier instance declared was deleted", () => {
@@ -833,10 +926,10 @@ describe(Flume, () => {
 			});
 		});
 
-		it("leaves no timer behind once it starts", async () => {
+		it("leaves only its entry re-read pending once it starts", async () => {
 			await flume.start();
 
-			expect(clock.pendingTimers).toBe(0);
+			expect(clock.pendingTimers).toBe(1);
 		});
 
 		describe("when the broker never connects", () => {

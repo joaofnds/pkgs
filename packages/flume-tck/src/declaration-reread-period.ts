@@ -1,0 +1,1 @@
+export const DECLARATION_REREAD_PERIOD_MS = 60_000;

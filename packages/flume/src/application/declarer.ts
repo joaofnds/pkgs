@@ -164,6 +164,41 @@ export class Declarer {
 		return outcome.kind === "declared" ? outcome.drift : [];
 	}
 
+	async observe(
+		declaration: Declaration,
+	): Promise<readonly TopologyDriftObservation[]> {
+		const declaredAt = await this.store.serverTime();
+		const drift: TopologyDriftObservation[] = [];
+		for (const topic of declaration.topics) {
+			const own = TopologyEntry.forTopic(topic, declaredAt);
+			const resource = await this.store.inspectTopic(topic);
+			drift.push(
+				...(await this.observeEntry(topicAddress(topic), own, resource)),
+			);
+		}
+		for (const subscription of declaration.subscriptions) {
+			const own = TopologyEntry.forSubscription(subscription, declaredAt);
+			const resource = await this.store.inspectPosition(subscription);
+			const address = { kind: "subscription", subscription } as const;
+			drift.push(...(await this.observeEntry(address, own, resource)));
+		}
+		return drift;
+	}
+
+	private async observeEntry(
+		address: TopologyEntryAddress,
+		own: TopologyEntry,
+		resource: BrokerResource,
+	): Promise<readonly TopologyDriftObservation[]> {
+		const stored = await this.store.readEntry(address);
+		const recordDrift =
+			stored.kind === "absent"
+				? []
+				: TopologyEntry.decode(stored.bytes, address.kind).differencesFrom(own);
+
+		return driftFrom(resource, recordDrift, sourceOf(address));
+	}
+
 	private async topicDeclared(topic: Topic): Promise<boolean> {
 		const entry = await this.store.readEntry({ kind: "topic", topic });
 		return entry.kind === "present";
@@ -282,10 +317,15 @@ function declared(
 	recordDrift: readonly SettingDifference[],
 	source: DriftSource,
 ): Declared {
-	return {
-		kind: "declared",
-		drift: [...driftOf(resource, source), ...observed(recordDrift, source)],
-	};
+	return { kind: "declared", drift: driftFrom(resource, recordDrift, source) };
+}
+
+function driftFrom(
+	resource: BrokerResource,
+	recordDrift: readonly SettingDifference[],
+	source: DriftSource,
+): readonly TopologyDriftObservation[] {
+	return [...driftOf(resource, source), ...observed(recordDrift, source)];
 }
 
 function driftOf(

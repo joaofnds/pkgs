@@ -77,7 +77,8 @@ an undeclared topic is rejected as `not-declared` until then.
 
 Reconcile: a reconcile writes an owned topic's declared settings into its entry
 and keeps the entry's owner and first-declared time, writes a subscription's
-declared maximum attempts into its entry the same way, refuses a strategy change
+declared maximum attempts into its entry the same way, shows in a running
+instance's drift within one re-read period, refuses a strategy change
 with a `TopologyMismatchError` naming the strategy and a delivery change with one
 naming the delivery and leaves the entry as it was,
 leaves a topic another namespace owns as it is and reports each setting it holds

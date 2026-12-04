@@ -4,8 +4,10 @@ import {
 	RetryPolicy,
 	TopologyMismatchError,
 } from "@joaofnds/flume";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";
 import { RecordEntry } from "../record-entry";
 
 const HOUR_MS = 3_600_000;
@@ -141,6 +143,43 @@ export const reconcileCases = {
 					...first,
 					settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 8 },
 				},
+			});
+		},
+
+	"brings a running instance's drift in line with a reconcile within one re-read period":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic);
+			earlier.on(fixture.topic, "charge", fixture.handler(), {
+				retry: new RetryPolicy({ maxAttempts: 3 }),
+			});
+			await earlier.declare();
+			const clock = new FakeClock();
+			const running = fixture.instance({ clock });
+			running.topic(fixture.topic);
+			running.on(fixture.topic, "charge", fixture.handler(), {
+				retry: new RetryPolicy({ maxAttempts: 7 }),
+			});
+			await running.start();
+			const before = running.status().drift.map(({ field }) => field);
+			const reconciling = fixture.instance();
+			reconciling.topic(fixture.topic);
+			reconciling.on(fixture.topic, "charge", fixture.handler(), {
+				retry: new RetryPolicy({ maxAttempts: 7 }),
+			});
+			await reconciling.declare({ reconcile: true });
+
+			clock.advance(DECLARATION_REREAD_PERIOD_MS);
+			await fixture.poll(
+				"the running instance reports no drift once it re-reads the reconciled entry",
+				() => running.status().drift.length === 0,
+			);
+
+			assertClaim({
+				claim:
+					"the running instance reports the record's maximum attempts as drift until the reconcile, and none after one re-read period",
+				actual: { before, after: running.status().drift },
+				expected: { before: ["maxAttempts"], after: [] },
 			});
 		},
 

@@ -2,9 +2,8 @@ import { PublishRejectedError, Retention, RetryPolicy } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";
 import { RecordEntry } from "../record-entry";
-
-const DECLARATION_REREAD_PERIOD_MS = 60_000;
 
 function ownership(entry: RecordEntry, from: number, to: number) {
 	if (entry.kind === "absent") return entry;

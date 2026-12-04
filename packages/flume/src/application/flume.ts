@@ -32,6 +32,7 @@ import { DeclarationWait } from "./declaration-wait";
 import { DeclaredTopics } from "./declared-topics";
 import { Declarer } from "./declarer";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
+import { EntryReread } from "./entry-reread";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
 import { FlumeOptions, validateFlumeOptions } from "./flume-options";
 import { FlumeStoppedError } from "./flume-stopped-error";
@@ -77,6 +78,7 @@ export class Flume {
 	private readonly declarer: Declarer;
 	private readonly declaredTopics: DeclaredTopics;
 	private readonly declarationWait: DeclarationWait;
+	private readonly entryReread: EntryReread;
 	private readonly topics = new Map<string, TopicDeclaration>();
 	private readonly subscriptions: Subscription[] = [];
 	private drift: readonly TopologyDriftObservation[] = [];
@@ -130,6 +132,12 @@ export class Flume {
 			admit: (subscription) => this.worker.admit(subscription),
 			lose: (subscription) => this.worker.lose(subscription),
 			drifted: (drift) => this.reportDrift(drift),
+		});
+		this.entryReread = new EntryReread({
+			clock,
+			declarer: this.declarer,
+			declaration: () => this.declaration(),
+			read: (drift) => this.replaceDrift(drift),
 		});
 	}
 
@@ -247,6 +255,7 @@ export class Flume {
 		try {
 			await this.starting?.catch(() => {});
 			this.declarationWait.stop();
+			this.entryReread.stop();
 			const [worker] = await Promise.allSettled([this.worker.stop()]);
 			const [close] = await Promise.allSettled([
 				this.broker.close(deadline.signal),
@@ -303,8 +312,21 @@ export class Flume {
 	}
 
 	private reportDrift(drift: readonly TopologyDriftObservation[]): void {
-		this.drift = [...this.drift, ...drift];
-		for (const observation of drift) this.probe.topologyDrift(observation);
+		const unseen = drift.filter((observation) => !this.drifted(observation));
+
+		this.drift = [...this.drift, ...unseen];
+		for (const observation of unseen) this.probe.topologyDrift(observation);
+	}
+
+	private replaceDrift(drift: readonly TopologyDriftObservation[]): void {
+		const unseen = drift.filter((observation) => !this.drifted(observation));
+
+		this.drift = drift;
+		for (const observation of unseen) this.probe.topologyDrift(observation);
+	}
+
+	private drifted(observation: TopologyDriftObservation): boolean {
+		return this.drift.some((seen) => sameDrift(seen, observation));
 	}
 
 	private deadline(
@@ -328,6 +350,7 @@ export class Flume {
 
 			await this.worker.start({ waiting, lost });
 			this.declarationWait.start(waiting);
+			this.entryReread.start();
 		} catch (failure) {
 			await this.broker.close(signal).catch((rollback: unknown) => {
 				if (rollback instanceof CloseIncompleteError) return;
@@ -344,4 +367,18 @@ function requireTimerDelay(field: string, ms: number): void {
 			field,
 			requirement: `an integer from 1 through ${MAX_TIMER_DELAY_MS} ms`,
 		});
+}
+
+function sameDrift(
+	a: TopologyDriftObservation,
+	b: TopologyDriftObservation,
+): boolean {
+	return (
+		a.topic === b.topic &&
+		a.namespace === b.namespace &&
+		a.subscription === b.subscription &&
+		a.field === b.field &&
+		a.declared === b.declared &&
+		a.actual === b.actual
+	);
 }
