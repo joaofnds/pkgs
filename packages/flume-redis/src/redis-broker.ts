@@ -50,10 +50,16 @@ export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
 	return (instance) => new RedisBroker(instance, options);
 }
 
+interface NamedConnection {
+	readonly name: string;
+	readonly connection: RedisConnection;
+}
+
 export class RedisBroker implements Broker {
 	private readonly control: RedisConnection;
 	private readonly publishing: RedisConnection;
 	private readonly transaction: RedisConnection;
+	private readonly named: readonly NamedConnection[];
 	private connecting?: AbortController;
 
 	constructor(
@@ -62,9 +68,13 @@ export class RedisBroker implements Broker {
 	) {
 		validateRedisBrokerOptions(options);
 
-		this.control = this.open("control");
-		this.publishing = this.open("publish");
-		this.transaction = this.open("transaction");
+		const control = this.open("control");
+		const publishing = this.open("publish");
+		const transaction = this.open("transaction");
+		this.named = [control, publishing, transaction];
+		this.control = control.connection;
+		this.publishing = publishing.connection;
+		this.transaction = transaction.connection;
 	}
 
 	get connected(): boolean {
@@ -103,7 +113,7 @@ export class RedisBroker implements Broker {
 
 	async close(signal: AbortSignal): Promise<void> {
 		this.connecting?.abort(new BrokerClosedError());
-		const open = this.roles().filter(({ connection }) => connection.isOpen);
+		const open = this.named.filter(({ connection }) => connection.isOpen);
 		for (const { connection } of open)
 			if (!connection.isReady) connection.destroy();
 
@@ -168,33 +178,18 @@ export class RedisBroker implements Broker {
 		);
 	}
 
-	private open(role: ConnectionRole): RedisConnection {
-		return openConnection({
+	private open(role: ConnectionRole): NamedConnection {
+		const name = connectionName(this.instance, role);
+		const connection = openConnection({
 			url: this.options.url,
-			name: connectionName(this.instance, role),
+			name,
 			random: this.instance.random,
 		});
+		return { name, connection };
 	}
 
 	private connections(): RedisConnection[] {
-		return this.roles().map(({ connection }) => connection);
-	}
-
-	private roles(): { name: string; connection: RedisConnection }[] {
-		return [
-			{
-				name: connectionName(this.instance, "control"),
-				connection: this.control,
-			},
-			{
-				name: connectionName(this.instance, "publish"),
-				connection: this.publishing,
-			},
-			{
-				name: connectionName(this.instance, "transaction"),
-				connection: this.transaction,
-			},
-		];
+		return this.named.map(({ connection }) => connection);
 	}
 
 	private async declareTopic(
