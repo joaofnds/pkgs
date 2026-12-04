@@ -28,6 +28,21 @@ describe(subscriptionOfEntrySubject, () => {
 			expect(read).toEqual(address);
 		},
 	);
+
+	it.each([
+		"flume_topology.sub.orders.billing",
+		"flume_topology.sub.orders.billing.charge.extra",
+		"flume_topology.sub.orders.Billing.charge",
+		"flume_topology.sub.orders..charge",
+		"flume_topology.sub.orders.billing__x.charge",
+	])(
+		"reads nothing from the subject %p no subscription's entry has",
+		(subject) => {
+			expect(
+				subscriptionOfEntrySubject(new Topic("orders"), subject),
+			).toBeUndefined();
+		},
+	);
 });
 
 describe(consumerName, () => {

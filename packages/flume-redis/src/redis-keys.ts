@@ -1,4 +1,4 @@
-import { SubscriptionAddress, Topic } from "@joaofnds/flume";
+import { InvalidNameError, SubscriptionAddress, Topic } from "@joaofnds/flume";
 
 export const ENVELOPE_FIELD = "envelope";
 
@@ -29,12 +29,16 @@ export function groupName(sub: SubscriptionAddress): string {
 export function subscriptionOfGroup(
 	topic: Topic,
 	group: string,
-): SubscriptionAddress {
-	const separator = group.indexOf(":");
+): SubscriptionAddress | undefined {
+	const [namespace, name, ...rest] = group.split(":");
+	if (namespace === undefined || name === undefined || rest.length > 0)
+		return undefined;
 
-	return new SubscriptionAddress({
-		topic,
-		namespace: group.slice(0, separator),
-		name: group.slice(separator + 1),
-	});
+	try {
+		return new SubscriptionAddress({ topic, namespace, name });
+	} catch (cause) {
+		if (cause instanceof InvalidNameError) return undefined;
+
+		throw cause;
+	}
 }

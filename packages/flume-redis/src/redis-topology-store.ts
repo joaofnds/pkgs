@@ -158,7 +158,7 @@ export class RedisTopologyStore implements TopologyStore {
 	): Promise<readonly SubscriptionAddress[]> {
 		const groups = await this.control.sMembers(subscriptionIndexKey(topic));
 
-		return groups.map((group) => subscriptionOfGroup(topic, group));
+		return groups.flatMap((group) => subscriptionOfGroup(topic, group) ?? []);
 	}
 
 	async deleteTopic(topic: Topic): Promise<void> {

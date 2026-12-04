@@ -1,4 +1,4 @@
-import { SubscriptionAddress, Topic } from "@joaofnds/flume";
+import { InvalidNameError, SubscriptionAddress, Topic } from "@joaofnds/flume";
 
 export const TOPOLOGY_STREAM = "flume_topology";
 
@@ -41,16 +41,24 @@ export function subscriptionEntriesFilter(topic: Topic): string {
 export function subscriptionOfEntrySubject(
 	topic: Topic,
 	subject: string,
-): SubscriptionAddress {
-	const [namespace = "", name = ""] = subject
-		.slice(subscriptionEntriesPrefix(topic).length)
-		.split(".");
+): SubscriptionAddress | undefined {
+	const prefix = subscriptionEntriesPrefix(topic);
+	if (!subject.startsWith(prefix)) return undefined;
 
-	return new SubscriptionAddress({
-		topic,
-		namespace: unmapped(namespace),
-		name: unmapped(name),
-	});
+	const [namespace, name, ...rest] = subject
+		.slice(prefix.length)
+		.split(".")
+		.map(unmapped);
+	if (namespace === undefined || name === undefined || rest.length > 0)
+		return undefined;
+
+	try {
+		return new SubscriptionAddress({ topic, namespace, name });
+	} catch (cause) {
+		if (cause instanceof InvalidNameError) return undefined;
+
+		throw cause;
+	}
 }
 
 export function pullSubject(sub: SubscriptionAddress): string {

@@ -21,4 +21,11 @@ describe(subscriptionOfGroup, () => {
 			expect(read).toEqual(address);
 		},
 	);
+
+	it.each(["orders", "x", ":charge", "billing:", "Billing:charge", "a:b:c"])(
+		"reads nothing from the member %p no subscription's group name has",
+		(group) => {
+			expect(subscriptionOfGroup(new Topic("orders"), group)).toBeUndefined();
+		},
+	);
 });

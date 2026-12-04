@@ -201,8 +201,8 @@ export class NatsTopologyStore implements TopologyStore {
 			{ subjects_filter: subscriptionEntriesFilter(topic) },
 		);
 
-		return Object.keys(state.subjects ?? {}).map((subject) =>
-			subscriptionOfEntrySubject(topic, subject),
+		return Object.keys(state.subjects ?? {}).flatMap(
+			(subject) => subscriptionOfEntrySubject(topic, subject) ?? [],
 		);
 	}
 
