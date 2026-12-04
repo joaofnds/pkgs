@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { runInNewContext } from "node:vm";
 import {
-	type ConsumerEndObservation,
 	type ConsumerFailure,
 	DeliveryMode,
 	EventId,
 	GuardedProbe,
+	type Probe,
 	PublishRefusedError,
 	RetryPolicy,
 	Subscription,
@@ -16,6 +16,11 @@ import { FakeBroker } from "../testing/fake-broker";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 import { FakeProbe } from "../testing/fake-probe";
 import { RecordingHandler } from "../testing/recording-handler";
+
+interface Member {
+	call(target: GuardedProbe, msg: FakeDeliveredMessage): void;
+	recorded(delegate: FakeProbe): readonly unknown[];
+}
 
 describe(GuardedProbe, () => {
 	const topic = new Topic("user.created");
@@ -28,6 +33,62 @@ describe(GuardedProbe, () => {
 		retry: new RetryPolicy({ maxAttempts: 1 }),
 		delivery: DeliveryMode.Competing,
 	});
+	const failure: ConsumerFailure = {
+		status: "terminal",
+		scope: "subscription",
+		reason: "failed",
+	};
+	const members: Record<keyof Probe, Member> = {
+		handlerInvoked: {
+			call: (target, msg) => target.handlerInvoked(sub, msg),
+			recorded: (delegate) => delegate.handlerInvocations,
+		},
+		retryFallback: {
+			call: (target) => target.retryFallback(sub, "hook-threw"),
+			recorded: (delegate) => delegate.retryFallbacks,
+		},
+		settlementFailed: {
+			call: (target, msg) =>
+				target.settlementFailed(sub, msg, new Error("boom"), "park", true),
+			recorded: (delegate) => delegate.settlementFailedCalls,
+		},
+		consumerEnded: {
+			call: (target) => target.consumerEnded(failure, sub),
+			recorded: (delegate) => delegate.consumerEndings,
+		},
+		policyFailed: {
+			call: (target) => target.policyFailed(new Error("boom")),
+			recorded: (delegate) => delegate.policyFailures,
+		},
+		published: {
+			call: (target) => target.published(topic),
+			recorded: (delegate) => delegate.publishedTopics,
+		},
+		publishFailed: {
+			call: (target) =>
+				target.publishFailed(
+					topic,
+					new PublishRefusedError("disconnected", eventId),
+				),
+			recorded: (delegate) => delegate.publishFailedCalls,
+		},
+		processed: {
+			call: (target, msg) => target.processed(sub, msg, timing),
+			recorded: (delegate) => delegate.processedCalls,
+		},
+		failed: {
+			call: (target, msg) => target.failed(sub, msg, new Error("boom")),
+			recorded: (delegate) => delegate.failedCalls,
+		},
+		ackFailed: {
+			call: (target, msg) => target.ackFailed(sub, msg, new Error("boom")),
+			recorded: (delegate) => delegate.ackFailedCalls,
+		},
+		deadLettered: {
+			call: (target, msg) => target.deadLettered(sub, msg),
+			recorded: (delegate) => delegate.deadLetteredCalls,
+		},
+	};
 	let delegate: FakeProbe;
 	let probe: GuardedProbe;
 
@@ -55,51 +116,18 @@ describe(GuardedProbe, () => {
 		});
 	});
 
-	it.each([
-		[
-			"published",
-			(target: GuardedProbe) => target.published(topic),
-			() => delegate.publishedTopics,
-		],
-		[
-			"processed",
-			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
-				target.processed(sub, msg, timing),
-			() => delegate.processedCalls,
-		],
-		[
-			"failed",
-			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
-				target.failed(sub, msg, new Error("boom")),
-			() => delegate.failedCalls,
-		],
-		[
-			"ackFailed",
-			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
-				target.ackFailed(sub, msg, new Error("boom")),
-			() => delegate.ackFailedCalls,
-		],
-		[
-			"deadLettered",
-			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
-				target.deadLettered(sub, msg),
-			() => delegate.deadLetteredCalls,
-		],
-	])("forwards %s to the delegate", async (_, call, recorded) => {
-		const msg = await message();
+	it.each(Object.entries(members))(
+		"forwards %s to the delegate",
+		async (_, { call, recorded }) => {
+			const msg = await message();
 
-		call(probe, msg);
+			call(probe, msg);
 
-		expect(recorded()).toHaveLength(1);
-	});
+			expect(recorded(delegate)).toHaveLength(1);
+		},
+	);
 
 	it("identifies which delivery mode ended for two registrations with the same name", () => {
-		const ended: ConsumerEndObservation[] = [];
-		const observer = new GuardedProbe(
-			Object.assign(delegate, {
-				consumerEnded: (event: ConsumerEndObservation) => ended.push(event),
-			}),
-		);
 		const broadcast = new Subscription({
 			...sub,
 			delivery: DeliveryMode.Broadcast,
@@ -110,43 +138,24 @@ describe(GuardedProbe, () => {
 			reason: "refused",
 		};
 
-		observer.consumerEnded(failure, sub);
-		observer.consumerEnded(failure, broadcast);
+		probe.consumerEnded(failure, sub);
+		probe.consumerEnded(failure, broadcast);
 
-		expect(ended.map((event) => event.delivery)).toEqual([
+		expect(delegate.consumerEndings.map((event) => event.delivery)).toEqual([
 			DeliveryMode.Competing,
 			DeliveryMode.Broadcast,
 		]);
 	});
 
-	it.each([
-		["published", (target: GuardedProbe) => target.published(topic)],
-		[
-			"processed",
-			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
-				target.processed(sub, msg, timing),
-		],
-		[
-			"failed",
-			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
-				target.failed(sub, msg, new Error("boom")),
-		],
-		[
-			"ackFailed",
-			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
-				target.ackFailed(sub, msg, new Error("boom")),
-		],
-		[
-			"deadLettered",
-			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
-				target.deadLettered(sub, msg),
-		],
-	])("swallows an error the delegate throws from %s", async (_, call) => {
-		const throwing = new GuardedProbe(new ThrowingProbe());
-		const msg = await message();
+	it.each(Object.entries(members))(
+		"swallows an error the delegate throws from %s",
+		async (_, { call }) => {
+			const throwing = new GuardedProbe(new ThrowingProbe());
+			const msg = await message();
 
-		expect(() => call(throwing, msg)).not.toThrow();
-	});
+			expect(() => call(throwing, msg)).not.toThrow();
+		},
+	);
 
 	it("reports immutable metadata without handing the probe authority over delivery", async () => {
 		const delivery = await message();

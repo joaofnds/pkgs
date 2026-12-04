@@ -8,7 +8,6 @@ import {
 	DeliveryMode,
 	Envelope,
 	EventId,
-	type FailureObservation,
 	JsonCodec,
 	type PreparedConsumer,
 	type Probe,
@@ -69,14 +68,6 @@ function caught(operation: Promise<unknown>): Promise<unknown> {
 		() => undefined,
 		(error: unknown) => error,
 	);
-}
-
-class PolicyFailureProbe extends FakeProbe {
-	readonly policyFailures: FailureObservation[] = [];
-
-	policyFailed(cause: FailureObservation): void {
-		this.policyFailures.push(cause);
-	}
 }
 
 class LateCleanup {
@@ -900,13 +891,13 @@ describe(Worker, () => {
 
 		describe("when the host policy throws", () => {
 			const cause = new Error("missing durable");
-			let probe: PolicyFailureProbe;
+			let probe: FakeProbe;
 			let binding: ReturnType<typeof handle>;
 			let sub: SubscriptionHealth;
 			let run: Worker;
 
 			beforeEach(async () => {
-				probe = new PolicyFailureProbe();
+				probe = new FakeProbe();
 				binding = handle();
 				run = worker(
 					{

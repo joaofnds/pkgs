@@ -1,4 +1,5 @@
 import {
+	ConsumerEndObservation,
 	DeliveryObservation,
 	FailureObservation,
 	Probe,
@@ -36,7 +37,7 @@ export interface DeadLetteredCall {
 	msg: DeliveryObservation;
 }
 
-export class FakeProbe implements Probe {
+export class FakeProbe implements Required<Probe> {
 	readonly handlerInvocations: DeliveryObservation[] = [];
 	readonly settlementFailedCalls: FailedCall[] = [];
 	readonly retryFallbacks: string[] = [];
@@ -46,6 +47,8 @@ export class FakeProbe implements Probe {
 	readonly failedCalls: FailedCall[] = [];
 	readonly ackFailedCalls: AckFailedCall[] = [];
 	readonly deadLetteredCalls: DeadLetteredCall[] = [];
+	readonly consumerEndings: ConsumerEndObservation[] = [];
+	readonly policyFailures: FailureObservation[] = [];
 
 	handlerInvoked(
 		_sub: SubscriptionObservation,
@@ -62,6 +65,12 @@ export class FakeProbe implements Probe {
 	}
 	retryFallback(_sub: SubscriptionObservation, reason: string): void {
 		this.retryFallbacks.push(reason);
+	}
+	consumerEnded(event: ConsumerEndObservation): void {
+		this.consumerEndings.push(event);
+	}
+	policyFailed(cause: FailureObservation): void {
+		this.policyFailures.push(cause);
 	}
 	published(topic: TopicObservation): void {
 		this.publishedTopics.push(topic);

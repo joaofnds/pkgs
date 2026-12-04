@@ -35,6 +35,7 @@ import {
 import { OrderProbe } from "../test-support/order-probe";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
+import { SlowProbe } from "../test-support/slow-probe";
 import { ThrowingProbe } from "../test-support/throwing-probe";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -705,19 +706,21 @@ describe(Worker, () => {
 		});
 	});
 
-	it("measures handler completion before an expensive entry observer", async () => {
-		const observer = Object.assign(new FakeProbe(), {
-			handlerInvoked: () => clock.advance(37),
+	it("reports the handler's own duration when every probe call takes a second", async () => {
+		const slow = new SlowProbe(clock);
+		const sub = subscription({
+			handler: {
+				async handle() {
+					clock.advance(250);
+				},
+			},
 		});
-		const sub = subscription({ handler: { async handle() {} } });
-		await running(sub, { probe: observer });
+		await running(sub, { probe: slow });
 
 		await broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
 
-		expect(observer.processedCalls[0].timing).toEqual({
-			handlerDurationMs: 0,
-			endToEndLatencyMs: 0,
-		});
+		expect(slow.recorded.handlerInvocations).toHaveLength(1);
+		expect(slow.recorded.processedCalls[0].timing.handlerDurationMs).toBe(250);
 	});
 
 	describe.each([

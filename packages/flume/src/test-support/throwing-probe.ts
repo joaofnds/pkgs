@@ -1,6 +1,21 @@
 import { Probe } from "../ports/probe";
 
-export class ThrowingProbe implements Probe {
+export class ThrowingProbe implements Required<Probe> {
+	handlerInvoked(): void {
+		throw new Error("probe boom");
+	}
+	retryFallback(): void {
+		throw new Error("probe boom");
+	}
+	settlementFailed(): void {
+		throw new Error("probe boom");
+	}
+	consumerEnded(): void {
+		throw new Error("probe boom");
+	}
+	policyFailed(): void {
+		throw new Error("probe boom");
+	}
 	published(): void {
 		throw new Error("probe boom");
 	}
