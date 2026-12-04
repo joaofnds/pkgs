@@ -78,6 +78,46 @@ describe(TopologyEntry, () => {
 		});
 	});
 
+	describe("retire", () => {
+		it("records the entry as retired with its owner, first-declared time and settings", () => {
+			const entry = TopologyEntry.forTopic(
+				new TopicDeclaration({
+					topic: new Topic("orders.created"),
+					owner: "billing",
+					retention: Retention.untilAcknowledged({ maxAgeMs: 3_600_000 }),
+				}),
+				DECLARED_AT,
+			);
+
+			const retired = entry.retire();
+
+			expect(decoded(retired)).toEqual({
+				version: 1,
+				owner: "billing",
+				declaredAt: DECLARED_AT,
+				state: "retired",
+				settings: { strategy: "untilAcknowledged", maxAgeMs: 3_600_000 },
+			});
+		});
+	});
+
+	describe("reconciledTo", () => {
+		it("keeps a retired entry retired", () => {
+			const declaration = new TopicDeclaration({
+				topic: new Topic("orders.created"),
+				owner: "billing",
+				retention: Retention.untilAcknowledged({ maxAgeMs: 3_600_000 }),
+			});
+			const retired = TopologyEntry.forTopic(declaration, DECLARED_AT).retire();
+
+			const reconciled = retired.reconciledTo(
+				TopologyEntry.forTopic(declaration, DECLARED_AT + 1),
+			);
+
+			expect(reconciled.state).toBe("retired");
+		});
+	});
+
 	describe("decode", () => {
 		it.each([
 			[
@@ -134,6 +174,21 @@ describe(TopologyEntry, () => {
 					DECLARED_AT,
 				),
 			],
+			[
+				"retired subscription",
+				"subscription",
+				TopologyEntry.forSubscription(
+					new Subscription({
+						topic: new Topic("orders.created"),
+						namespace: "shipping",
+						name: "label",
+						handler: new RecordingHandler(),
+						retry: new RetryPolicy({ maxAttempts: 3 }),
+						delivery: DeliveryMode.Competing,
+					}),
+					DECLARED_AT,
+				).retire(),
+			],
 		] as const)("reads back a %s entry it encoded", (_, kind, entry) => {
 			expect(TopologyEntry.decode(entry.encode(), kind)).toEqual(entry);
 		});
@@ -147,7 +202,7 @@ describe(TopologyEntry, () => {
 			};
 
 			function entry(settings: unknown): Uint8Array {
-				return json({ owner: "billing", declaredAt: 1, settings });
+				return json({ owner: "billing", declaredAt: 1, state: "active", settings });
 			}
 
 			it.each([
@@ -170,6 +225,23 @@ describe(TopologyEntry, () => {
 					"a declaredAt that is text",
 					"topic",
 					json({ owner: "billing", declaredAt: "1", settings: topicSettings }),
+				],
+				[
+					"state",
+					"no state",
+					"topic",
+					json({ owner: "billing", declaredAt: 1, settings: topicSettings }),
+				],
+				[
+					"state",
+					"a state it does not know",
+					"topic",
+					json({
+						owner: "billing",
+						declaredAt: 1,
+						state: "deleted",
+						settings: topicSettings,
+					}),
 				],
 				["settings", "no settings", "topic", entry(undefined)],
 				[

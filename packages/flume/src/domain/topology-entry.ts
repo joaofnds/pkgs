@@ -9,6 +9,8 @@ export const TOPOLOGY_ENTRY_VERSION = 1;
 
 export type TopologyEntryKind = "topic" | "subscription";
 
+export type TopologyEntryState = "active" | "retired";
+
 export interface SettingDifference {
 	readonly field: string;
 	readonly declared: string | number;
@@ -27,6 +29,7 @@ export class TopologyEntry {
 	private constructor(
 		readonly owner: string,
 		readonly declaredAt: number,
+		readonly state: TopologyEntryState,
 		readonly settings: TopologyEntrySettings,
 	) {
 		if (!Number.isSafeInteger(declaredAt) || declaredAt < 0)
@@ -40,7 +43,7 @@ export class TopologyEntry {
 		declaration: TopicDeclaration,
 		declaredAt: number,
 	): TopologyEntry {
-		return new TopologyEntry(declaration.owner, declaredAt, {
+		return new TopologyEntry(declaration.owner, declaredAt, "active", {
 			strategy: declaration.retention.strategy,
 			maxAgeMs: declaration.retention.maxAgeMs,
 		});
@@ -50,7 +53,7 @@ export class TopologyEntry {
 		subscription: Subscription,
 		declaredAt: number,
 	): TopologyEntry {
-		return new TopologyEntry(subscription.namespace, declaredAt, {
+		return new TopologyEntry(subscription.namespace, declaredAt, "active", {
 			delivery: subscription.delivery,
 			leaseMs: subscription.leaseMs,
 			maxAttempts: subscription.retry.maxAttempts,
@@ -61,12 +64,28 @@ export class TopologyEntry {
 		const value = parse(bytes);
 		if (!isRecord(value)) throw new InvalidRecordEntryError("entry");
 
-		const { owner, declaredAt, settings } = value;
+		const { owner, declaredAt, state, settings } = value;
 		if (typeof owner !== "string") throw new InvalidRecordEntryError("owner");
 		if (typeof declaredAt !== "number")
 			throw new InvalidRecordEntryError("declaredAt");
+		if (state !== "active" && state !== "retired")
+			throw new InvalidRecordEntryError("state");
 
-		return new TopologyEntry(owner, declaredAt, decodeSettings(settings, kind));
+		return new TopologyEntry(
+			owner,
+			declaredAt,
+			state,
+			decodeSettings(settings, kind),
+		);
+	}
+
+	retire(): TopologyEntry {
+		return new TopologyEntry(
+			this.owner,
+			this.declaredAt,
+			"retired",
+			this.settings,
+		);
 	}
 
 	reconciledTo(declared: TopologyEntry): TopologyEntry {
@@ -89,7 +108,12 @@ export class TopologyEntry {
 				requirement: `the recorded ${this.settings.delivery}, since competing and broadcast positions are different broker resources`,
 			});
 
-		return new TopologyEntry(this.owner, this.declaredAt, declared.settings);
+		return new TopologyEntry(
+			this.owner,
+			this.declaredAt,
+			this.state,
+			declared.settings,
+		);
 	}
 
 	differencesFrom(declared: TopologyEntry): readonly SettingDifference[] {
@@ -110,7 +134,7 @@ export class TopologyEntry {
 				version: TOPOLOGY_ENTRY_VERSION,
 				owner: this.owner,
 				declaredAt: this.declaredAt,
-				state: "active",
+				state: this.state,
 				settings: this.settings,
 			}),
 		);
