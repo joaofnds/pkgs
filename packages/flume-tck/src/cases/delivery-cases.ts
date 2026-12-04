@@ -43,8 +43,8 @@ export const deliveryCases = {
 
 		assertClaim({
 			claim: "the body arrives byte for byte",
-			actual: received.items[0].body,
-			expected: body,
+			actual: received.items.map((msg) => [...msg.body]),
+			expected: [[...body]],
 		});
 	},
 

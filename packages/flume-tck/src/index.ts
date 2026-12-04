@@ -1,5 +1,8 @@
 export * from "./broker-contract-tests";
 export { declarationCases } from "./cases/declaration-cases";
+export { deliveryCases } from "./cases/delivery-cases";
+export { lifecycleCases } from "./cases/lifecycle-cases";
+export { routingCases } from "./cases/routing-cases";
 export { skeletonCases } from "./cases/skeleton-cases";
 export * from "./condition-timeout-error";
 export * from "./contract-cases";

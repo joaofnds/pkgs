@@ -134,6 +134,7 @@ export class ContractFixture {
 		name: string,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
+		await this.createResources(name);
 		const broker = await this.directBroker();
 		const consumer = await broker.consume(this.subscription(name), deliver);
 
@@ -150,6 +151,7 @@ export class ContractFixture {
 
 	async publish(body: Uint8Array): Promise<void> {
 		const broker = await this.directBroker();
+		await broker.topology.createTopic(this.topicDeclaration());
 		await broker.publish(
 			new Topic(this.topic),
 			body,

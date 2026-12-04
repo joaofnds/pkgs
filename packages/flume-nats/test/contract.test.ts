@@ -3,6 +3,9 @@ import {
 	BrokerProfile,
 	brokerContractTests,
 	declarationCases,
+	deliveryCases,
+	lifecycleCases,
+	routingCases,
 	skeletonCases,
 } from "@joaofnds/flume-tck";
 import { jetstreamManager, RetentionPolicy } from "@nats-io/jetstream";
@@ -41,4 +44,10 @@ const nats: BrokerProfile = {
 	},
 };
 
-brokerContractTests(nats, { ...skeletonCases, ...declarationCases });
+brokerContractTests(nats, {
+	...skeletonCases,
+	...declarationCases,
+	...deliveryCases,
+	...lifecycleCases,
+	...routingCases,
+});

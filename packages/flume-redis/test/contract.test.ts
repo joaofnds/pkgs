@@ -3,6 +3,9 @@ import {
 	BrokerProfile,
 	brokerContractTests,
 	declarationCases,
+	deliveryCases,
+	lifecycleCases,
+	routingCases,
 	skeletonCases,
 } from "@joaofnds/flume-tck";
 import { createClient } from "redis";
@@ -30,4 +33,10 @@ const redis: BrokerProfile = {
 	},
 };
 
-brokerContractTests(redis, { ...skeletonCases, ...declarationCases });
+brokerContractTests(redis, {
+	...skeletonCases,
+	...declarationCases,
+	...deliveryCases,
+	...lifecycleCases,
+	...routingCases,
+});
