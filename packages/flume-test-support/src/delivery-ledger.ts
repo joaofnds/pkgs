@@ -2,7 +2,7 @@ import {
 	activateConsumer,
 	assertTimerDelay,
 	Broker,
-	BrokerNotAttachedError,
+	BrokerFactory,
 	Clock,
 	Codec,
 	DeliveredMessage,
@@ -10,7 +10,6 @@ import {
 	Envelope,
 	EventHandler,
 	Flume,
-	FlumeInstance,
 	Probe,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -106,12 +105,13 @@ export class DeliveryLedger {
 
 	instance(props: {
 		namespace: string;
-		broker: Broker;
+		broker: BrokerFactory;
 		codec: Codec;
 	}): LedgerInstance {
 		const flume = new Flume({
 			namespace: props.namespace,
-			broker: this.observeBroker(props.broker, props.codec),
+			broker: (instance) =>
+				this.observeBroker(props.broker(instance), instance.id, props.codec),
 			codec: props.codec,
 			clock: this.clock,
 			random: this.random,
@@ -271,13 +271,13 @@ export class DeliveryLedger {
 		}
 	}
 
-	private observeBroker(broker: Broker, codec: Codec): Broker {
-		let attached: FlumeInstance | undefined;
-		const prepare: Broker["prepare"] = (sub, deliver, signal) => {
-			if (!attached) throw new BrokerNotAttachedError();
-
-			const instance = attached.id;
-			return broker.prepare(
+	private observeBroker(
+		broker: Broker,
+		instance: string,
+		codec: Codec,
+	): Broker {
+		const prepare: Broker["prepare"] = (sub, deliver, signal) =>
+			broker.prepare(
 				sub,
 				(message) => {
 					this.delivered(sub, instance, codec, message);
@@ -285,14 +285,9 @@ export class DeliveryLedger {
 				},
 				signal,
 			);
-		};
 		return {
 			get lifetime() {
 				return broker.lifetime;
-			},
-			attach: (instance) => {
-				broker.attach(instance);
-				attached = instance;
 			},
 			publish: (topic, body, eventId) => broker.publish(topic, body, eventId),
 			prepare,

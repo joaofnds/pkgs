@@ -7,7 +7,7 @@ import {
 	LoggingProbe,
 	SystemClock,
 } from "@joaofnds/flume";
-import { FakeBroker } from "@joaofnds/flume/testing";
+import { FakeServer } from "@joaofnds/flume/testing";
 import {
 	AckPolicy,
 	type JetStreamClient,
@@ -100,14 +100,15 @@ function copyCosts() {
 }
 
 async function corePath(size: number) {
-	const broker = new FakeBroker();
+	const server = new FakeServer();
 	const flume = new Flume({
 		namespace: "costs",
-		broker,
+		broker: server.connect,
 		codec: new JsonCodec(),
 		clock: new SystemClock(),
 		probe: new LoggingProbe(silent),
 	});
+	const broker = server.broker(flume.instanceId);
 	const handler = { async handle() {} };
 	flume.on("costs", "worker", handler);
 	await flume.start();
@@ -118,7 +119,7 @@ async function corePath(size: number) {
 		return await awaitedMicros(2000, 5000, async () => {
 			await flume.emit("costs", payload);
 			await broker.idle();
-			broker.server.published.splice(0);
+			server.published.splice(0);
 		});
 	} finally {
 		await flume.stop();

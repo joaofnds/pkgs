@@ -10,7 +10,6 @@ import {
 	Envelope,
 	EventId,
 	Flume,
-	FlumeInstance,
 	JsonCodec,
 	PreparedConsumer,
 	PublishRefusedError,
@@ -21,7 +20,12 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeBroker, FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+import {
+	FakeBroker,
+	FakeClock,
+	FakeRandom,
+	FakeServer,
+} from "@joaofnds/flume/testing";
 import {
 	DeliveryLedger,
 	LedgerInstance,
@@ -49,10 +53,6 @@ abstract class ForwardingBroker implements Broker {
 		return this.inner.lifetime;
 	}
 
-	attach(instance: FlumeInstance): void {
-		this.inner.attach(instance);
-	}
-
 	abstract publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void>;
 
 	prepare(
@@ -71,8 +71,11 @@ abstract class ForwardingBroker implements Broker {
 }
 
 class RefusingBroker extends ForwardingBroker {
-	constructor(private readonly failure: (eventId: EventId) => Error) {
-		super(new FakeBroker());
+	constructor(
+		inner: FakeBroker,
+		private readonly failure: (eventId: EventId) => Error,
+	) {
+		super(inner);
 	}
 
 	publish(_topic: Topic, _body: Bytes, eventId: EventId): Promise<void> {
@@ -177,6 +180,10 @@ function parked(
 	return { kind: "parking", destination, key: ORDER, recordId };
 }
 
+interface TestInstance extends LedgerInstance {
+	readonly broker: FakeBroker;
+}
+
 function deliverPublished(
 	broker: FakeBroker,
 	options: { sub?: Subscription; from?: string; index?: number } = {},
@@ -190,11 +197,11 @@ function deliverPublished(
 }
 
 function parkedPayload(
-	broker: FakeBroker,
+	server: FakeServer,
 	sub: Subscription,
 	instance?: string,
 ) {
-	const [{ body }] = broker.publishedTo(sub.parkingAddress(instance));
+	const [{ body }] = server.publishedTo(sub.parkingAddress(instance));
 
 	return codec.decode(Envelope.parse(DeadLetter.parse(body).body).payload);
 }
@@ -216,13 +223,13 @@ const AUDIT_LABEL = '"audit" on "orders" in "ns"';
 describe(DeliveryLedger, () => {
 	let clock: FakeClock;
 	let ledger: DeliveryLedger;
-	let broker: FakeBroker;
+	let server: FakeServer;
 	let running: Flume[];
 
 	beforeEach(() => {
 		clock = new FakeClock();
 		ledger = new DeliveryLedger({ clock, random: new FakeRandom() });
-		broker = new FakeBroker();
+		server = new FakeServer();
 		running = [];
 	});
 
@@ -230,19 +237,20 @@ describe(DeliveryLedger, () => {
 		await Promise.all(running.map((flume) => flume.stop()));
 	});
 
-	function peer(): FakeBroker {
-		return new FakeBroker(broker.server);
-	}
-
 	function instance(
-		on: Broker = broker,
-		withCodec: Codec = codec,
-	): LedgerInstance {
-		return ledger.instance({
+		options: {
+			wrap?: (inner: FakeBroker) => Broker;
+			codec?: Codec;
+			on?: FakeServer;
+		} = {},
+	): TestInstance {
+		const { wrap = (inner) => inner, on = server } = options;
+		const app = ledger.instance({
 			namespace: "ns",
-			broker: on,
-			codec: withCodec,
+			broker: (flume) => wrap(on.connect(flume)),
+			codec: options.codec ?? codec,
 		});
+		return { ...app, broker: on.broker(app.flume.instanceId) };
 	}
 
 	async function start(app: LedgerInstance): Promise<void> {
@@ -275,7 +283,7 @@ describe(DeliveryLedger, () => {
 				app.emit(ORDERS, ORDER),
 			]);
 
-			expect(broker.publishedTo(ORDERS)).toHaveLength(1);
+			expect(server.publishedTo(ORDERS)).toHaveLength(1);
 		});
 
 		it("refuses a reused topic key after confirmation", async () => {
@@ -295,17 +303,17 @@ describe(DeliveryLedger, () => {
 			const unwatched = app.emit(REFUNDS, ORDER);
 
 			expect(await rejectionOf(unwatched)).toBeInstanceOf(UnwatchedTopicError);
-			expect(broker.published).toHaveLength(0);
+			expect(server.published).toHaveLength(0);
 		});
 
 		it("accepts the synthetic evidence fields in a caller codec's input representation", async () => {
-			const app = instance(broker, ledgerRecordCodec());
+			const app = instance({ codec: ledgerRecordCodec() });
 			const charge = app.subscribe(ORDERS, CHARGE);
 			await start(app);
 			await app.emit(ORDERS, ORDER, {
 				payload: { ledgerTopic: ORDERS, ledgerKey: ORDER },
 			});
-			await broker.idle();
+			await app.broker.idle();
 
 			ledger.observe(committed(charge));
 
@@ -335,7 +343,9 @@ describe(DeliveryLedger, () => {
 			let emitted: Promise<void>;
 
 			beforeEach(async () => {
-				const app = instance(new RefusingBroker(failure));
+				const app = instance({
+					wrap: (inner) => new RefusingBroker(inner, failure),
+				});
 				app.subscribe(ORDERS, CHARGE);
 				emitted = app.emit(ORDERS, ORDER);
 				await Promise.allSettled([emitted]);
@@ -362,11 +372,13 @@ describe(DeliveryLedger, () => {
 
 		beforeEach(async () => {
 			classified = [];
-			const app = instance(
-				new RefusingBroker(
-					(eventId) => new PublishUnknownError(cause, eventId),
-				),
-			);
+			const app = instance({
+				wrap: (inner) =>
+					new RefusingBroker(
+						inner,
+						(eventId) => new PublishUnknownError(cause, eventId),
+					),
+			});
 			app.subscribe(ORDERS, CHARGE);
 			emitted = app.emit(ORDERS, ORDER, {
 				classifyFailure(error) {
@@ -401,11 +413,13 @@ describe(DeliveryLedger, () => {
 
 		beforeEach(async () => {
 			classified = [];
-			const app = instance(
-				new RefusingBroker(
-					(eventId) => new PublishRejectedError("not-declared", eventId),
-				),
-			);
+			const app = instance({
+				wrap: (inner) =>
+					new RefusingBroker(
+						inner,
+						(eventId) => new PublishRejectedError("not-declared", eventId),
+					),
+			});
 			app.subscribe(ORDERS, CHARGE);
 			emitted = app.emit(ORDERS, ORDER, {
 				classifyFailure(error) {
@@ -440,8 +454,12 @@ describe(DeliveryLedger, () => {
 		let publishing: Promise<void>;
 
 		beforeEach(() => {
-			held = new HeldBroker(broker);
-			const app = instance(held);
+			const app = instance({
+				wrap: (inner) => {
+					held = new HeldBroker(inner);
+					return held;
+				},
+			});
 			app.subscribe(ORDERS, CHARGE);
 			publishing = app.emit(ORDERS, ORDER);
 		});
@@ -462,7 +480,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("refuses a tail enrollment the publish could still cross", () => {
-			const late = instance(peer());
+			const late = instance();
 
 			const enroll = () => late.subscribe(ORDERS, "new");
 
@@ -484,13 +502,15 @@ describe(DeliveryLedger, () => {
 		let emitted: Promise<void>;
 
 		beforeEach(async () => {
-			const app = instance(new ReplyLosingBroker(broker, lostReply));
+			const app = instance({
+				wrap: (inner) => new ReplyLosingBroker(inner, lostReply),
+			});
 			const charge = app.subscribe(ORDERS, CHARGE);
 			audit = app.subscribe(ORDERS, "audit");
 			await start(app);
 			emitted = app.emit(ORDERS, ORDER);
 			await Promise.allSettled([emitted]);
-			await broker.idle();
+			await app.broker.idle();
 			ledger.observe(committed(charge));
 		});
 
@@ -528,7 +548,7 @@ describe(DeliveryLedger, () => {
 			charge = app.subscribe(ORDERS, CHARGE);
 			await start(app);
 			await app.emit(ORDERS, ORDER);
-			await broker.idle();
+			await app.broker.idle();
 		});
 
 		it("counts the event lost until its effect is observed", async () => {
@@ -572,9 +592,9 @@ describe(DeliveryLedger, () => {
 			});
 			await start(first);
 			await first.emit(ORDERS, ORDER);
-			await broker.idle();
+			await first.broker.idle();
 			await first.flume.stop();
-			const successor = instance(peer());
+			const successor = instance();
 			successor.subscribe(ORDERS, CHARGE);
 			await start(successor);
 			ledger.observe(receipts[0]);
@@ -596,12 +616,13 @@ describe(DeliveryLedger, () => {
 
 	describe("when a consumer stops mid-delivery", () => {
 		let release: PromiseWithResolvers<void>;
+		let first: TestInstance;
 		let charge: LedgerDestination;
 
 		beforeEach(async () => {
 			release = Promise.withResolvers<void>();
 			const entered = Promise.withResolvers<void>();
-			const first = instance();
+			first = instance();
 			first.subscribe(ORDERS, CHARGE, {
 				handler: {
 					async handle() {
@@ -615,7 +636,7 @@ describe(DeliveryLedger, () => {
 			await first.emit(ORDERS, ORDER, { allowRedelivery: true });
 			await entered.promise;
 			await first.flume.stop();
-			const successor = instance(peer());
+			const successor = instance();
 			const observed = Promise.withResolvers<void>();
 			charge = successor.subscribe(ORDERS, CHARGE, {
 				handler: {
@@ -631,7 +652,7 @@ describe(DeliveryLedger, () => {
 
 		afterEach(async () => {
 			release.resolve();
-			await broker.idle();
+			await first.broker.idle();
 		});
 
 		it("verifies the successor's receipt", async () => {
@@ -657,14 +678,14 @@ describe(DeliveryLedger, () => {
 			});
 			await start(app);
 			await app.emit(ORDERS, ORDER, { allowRedelivery: true });
-			await broker.idle();
-			const [{ body }] = broker.publishedTo(ORDERS);
-			await broker.redeliver(route(), { id: "original", body, count: 2 });
-			await broker.redeliver(route(), { id: "original", body, count: 3 });
+			await app.broker.idle();
+			const [{ body }] = app.broker.publishedTo(ORDERS);
+			await app.broker.redeliver(route(), { id: "original", body, count: 2 });
+			await app.broker.redeliver(route(), { id: "original", body, count: 3 });
 		});
 
 		it("parks the ledger's synthetic payload", () => {
-			expect(parkedPayload(broker, route())).toEqual({
+			expect(parkedPayload(server, route())).toEqual({
 				ledgerTopic: ORDERS,
 				ledgerKey: ORDER,
 			});
@@ -718,7 +739,7 @@ describe(DeliveryLedger, () => {
 		await app.emit(ORDERS, ORDER);
 		await app.emit(REFUNDS, ORDER);
 
-		await deliverPublished(broker, {
+		await deliverPublished(app.broker, {
 			sub: route(REFUNDS, "notify"),
 			from: ORDERS,
 		});
@@ -775,15 +796,15 @@ describe(DeliveryLedger, () => {
 		const audit = route(ORDERS, "audit", DeliveryMode.Broadcast);
 		let firstBroker: FakeBroker;
 		let secondBroker: FakeBroker;
-		let second: LedgerInstance;
+		let second: TestInstance;
 		let firstCopy: LedgerDestination;
 		let secondCopy: LedgerDestination;
 
 		beforeEach(async () => {
-			firstBroker = new FakeBroker();
-			secondBroker = new FakeBroker();
-			const first = instance(firstBroker);
-			second = instance(secondBroker);
+			const first = instance({ on: new FakeServer() });
+			second = instance({ on: new FakeServer() });
+			firstBroker = first.broker;
+			secondBroker = second.broker;
 			const broadcast = { delivery: DeliveryMode.Broadcast };
 			const charge = first.subscribe(ORDERS, CHARGE);
 			firstCopy = first.subscribe(ORDERS, "audit", broadcast);
@@ -834,15 +855,15 @@ describe(DeliveryLedger, () => {
 		const sub = route(ORDERS, CHARGE, DeliveryMode.Broadcast);
 		let firstBroker: FakeBroker;
 		let failing: FakeBroker;
-		let second: LedgerInstance;
+		let second: TestInstance;
 		let firstCopy: LedgerDestination;
 		let secondCopy: LedgerDestination;
 
 		beforeEach(async () => {
-			firstBroker = new FakeBroker();
-			failing = new FakeBroker();
-			const first = instance(firstBroker);
-			second = instance(failing);
+			const first = instance({ on: new FakeServer() });
+			second = instance({ on: new FakeServer() });
+			firstBroker = first.broker;
+			failing = second.broker;
 			const broadcast = {
 				delivery: DeliveryMode.Broadcast,
 				retry: new RetryPolicy({ maxAttempts: 1 }),
@@ -860,7 +881,9 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("parks the ledger's synthetic payload at that instance", () => {
-			expect(parkedPayload(failing, sub, second.flume.instanceId)).toEqual({
+			expect(
+				parkedPayload(failing.server, sub, second.flume.instanceId),
+			).toEqual({
 				ledgerTopic: ORDERS,
 				ledgerKey: ORDER,
 			});
@@ -899,7 +922,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		describe("when an event awaits its effect", () => {
-			let app: LedgerInstance;
+			let app: TestInstance;
 			let charge: LedgerDestination;
 
 			beforeEach(async () => {
@@ -907,7 +930,7 @@ describe(DeliveryLedger, () => {
 				charge = app.subscribe(ORDERS, CHARGE);
 				await start(app);
 				await app.emit(ORDERS, ORDER);
-				await broker.idle();
+				await app.broker.idle();
 			});
 
 			it("resolves as soon as the effect is observed without a quiet window", async () => {
@@ -950,7 +973,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		describe("when the evidence is complete", () => {
-			let app: LedgerInstance;
+			let app: TestInstance;
 			let charge: LedgerDestination;
 
 			beforeEach(async () => {
@@ -958,7 +981,7 @@ describe(DeliveryLedger, () => {
 				charge = app.subscribe(ORDERS, CHARGE);
 				await start(app);
 				await app.emit(ORDERS, ORDER);
-				await broker.idle();
+				await app.broker.idle();
 				ledger.observe(committed(charge));
 			});
 
@@ -974,7 +997,7 @@ describe(DeliveryLedger, () => {
 				const verifying = ledger.verify({ within: 60, quietFor: 40 });
 				clock.advance(30);
 				await app.emit(ORDERS, SECOND_ORDER);
-				await broker.idle();
+				await app.broker.idle();
 				ledger.observe(committed(charge, SECOND_ORDER));
 
 				clock.advance(30);
@@ -985,7 +1008,7 @@ describe(DeliveryLedger, () => {
 			it("rejects a duplicate delivered inside the quiet window before the deadline", async () => {
 				const verifying = ledger.verify({ within: 100, quietFor: 40 });
 
-				await deliverPublished(broker);
+				await deliverPublished(app.broker);
 				clock.advance(99);
 
 				expect(await rejectionOf(verifying)).toBeInstanceOf(
@@ -1004,7 +1027,7 @@ describe(DeliveryLedger, () => {
 		beforeEach(async () => {
 			entered = Promise.withResolvers<void>();
 			held = Promise.withResolvers<void>();
-			first = instance(new AckOnReceiptBroker(broker));
+			first = instance({ wrap: (inner) => new AckOnReceiptBroker(inner) });
 			charge = first.subscribe(ORDERS, CHARGE, {
 				handler: {
 					async handle() {
@@ -1025,7 +1048,7 @@ describe(DeliveryLedger, () => {
 			beforeEach(async () => {
 				await entered.promise;
 				await first.flume.stop();
-				const successor = instance(peer());
+				const successor = instance();
 				successor.subscribe(ORDERS, CHARGE);
 				await start(successor);
 			});

@@ -5,22 +5,29 @@ import {
 	JsonCodec,
 } from "../index";
 import { anError } from "../test-support/an-error";
-import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
+import { FakeServer } from "../testing/fake-server";
 
 describe(Dispatcher, () => {
 	describe("under a JavaScript host", () => {
 		it.each([null, false, "5000"])(
 			"refuses %p as its publish deadline",
 			(publishDeadlineMs) => {
+				const clock = new FakeClock();
+				const random = new FakeRandom();
+				const publisher = new FakeServer().connect({
+					id: "0000000000000001",
+					clock,
+					random,
+				});
 				const construct = () =>
 					new Dispatcher(
-						new FakeBroker(),
+						publisher,
 						new JsonCodec(),
-						new FakeClock(),
-						new FakeRandom(),
+						clock,
+						random,
 						new FakeProbe(),
 						{ producer: "billing", publishDeadlineMs },
 					);

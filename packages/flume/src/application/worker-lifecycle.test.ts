@@ -25,11 +25,11 @@ import { anError } from "../test-support/an-error";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
 import {
-	FakeBroker,
 	FakeClock,
 	FakeDeliveredMessage,
 	FakeProbe,
 	FakeRandom,
+	FakeServer,
 	RecordingHandler,
 } from "../testing";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
@@ -687,7 +687,11 @@ describe(Worker, () => {
 		});
 
 		it("notices an already-ended connection even with no subscriptions", async () => {
-			const broker = new FakeBroker();
+			const broker = new FakeServer().connect({
+				id: "0000000000000001",
+				clock: new FakeClock(),
+				random: new FakeRandom(),
+			});
 			broker.lifetime.fail(
 				"refused",
 				new Error("credentials refused"),

@@ -11,9 +11,9 @@ Applications that must recover that write retain a durable publish intent and
 deduplicate effects by event ID. [Transactional application example](../flume-bench/examples/order-service.ts)
 
 <!-- snippet
-import { Broker, EventHandler, Flume } from "@joaofnds/flume";
+import { BrokerFactory, EventHandler, Flume } from "@joaofnds/flume";
 
-declare const broker: Broker;
+declare const broker: BrokerFactory;
 declare const chargeCard: EventHandler;
 declare const sendReceipt: EventHandler;
 -->

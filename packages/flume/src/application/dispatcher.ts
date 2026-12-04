@@ -187,7 +187,7 @@ function publishFailure(error: unknown, id: EventId): PublishFailure {
 	return new PublishUnknownError(error, id);
 }
 
-function publishDeadline(input: number | undefined): number {
+export function publishDeadline(input: number | undefined): number {
 	const deadline = input === undefined ? DEFAULT_PUBLISH_DEADLINE_MS : input;
 	if (
 		!Number.isSafeInteger(deadline) ||

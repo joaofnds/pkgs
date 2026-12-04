@@ -87,15 +87,16 @@ describe("flume consumer", () => {
 		const {
 			FakeBroker,
 			FakeClock,
+			FakeServer,
 			FakeProbe,
 			PublishedMessage,
 			RecordingHandler,
 		} = consumerRequire("@joaofnds/flume/testing");
-		const broker = new FakeBroker();
+		const server = new FakeServer();
 		const codec = new JsonCodec();
 		const flume = new Flume({
 			namespace: "billing",
-			broker,
+			broker: server.connect,
 			codec,
 			clock: new FakeClock(),
 			probe: new FakeProbe(),
@@ -105,6 +106,8 @@ describe("flume consumer", () => {
 		const sendReceipt = new RecordingHandler();
 		flume.on("order.placed", "charge-card", chargeCard);
 		flume.on("order.placed", "send-receipt", sendReceipt);
+		const broker = server.broker(flume.instanceId);
+		assert.ok(broker instanceof FakeBroker);
 		await flume.start();
 		await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
 		await broker.idle();

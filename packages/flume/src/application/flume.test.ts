@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-	BrokerAlreadyAttachedError,
 	DeliveryMode,
 	DuplicateSubscriptionError,
 	Envelope,
 	type EventHandler,
 	Flume,
+	type FlumeInstance,
 	InvalidEventIdError,
 	InvalidFlumeConfigurationError,
 	InvalidNameError,
@@ -17,12 +17,12 @@ import {
 } from "../index";
 import { SystemRandom } from "../random/system-random";
 import { anError } from "../test-support/an-error";
-import { RecordingBroker } from "../test-support/recording-broker";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
+import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 
 function billingSubscription(
@@ -44,19 +44,21 @@ function billingSubscription(
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
 	const lowestJitter = 0;
+	let server: FakeServer;
 	let broker: FakeBroker;
 	let flume: Flume;
 
 	beforeEach(() => {
-		broker = new FakeBroker();
+		server = new FakeServer();
 		flume = new Flume({
 			namespace: "billing",
-			broker,
+			broker: server.connect,
 			codec: new JsonCodec(),
 			clock: new FakeClock(startedAt),
 			random: new FakeRandom(lowestJitter),
 			probe: new FakeProbe(),
 		});
+		broker = server.broker(flume.instanceId);
 	});
 
 	afterEach(() => flume.stop());
@@ -291,7 +293,8 @@ describe(Flume, () => {
 
 	describe("when the namespace is ill-formed", () => {
 		it("refuses construction naming the namespace", () => {
-			const construct = () => new Flume({ namespace: "Billing", broker });
+			const construct = () =>
+				new Flume({ namespace: "Billing", broker: server.connect });
 
 			expect(construct).toThrow(
 				anError(InvalidNameError, { kind: "namespace", value: "Billing" }),
@@ -304,7 +307,7 @@ describe(Flume, () => {
 			const construct = () =>
 				new Flume({
 					namespace: "billing",
-					broker,
+					broker: server.connect,
 					codec: new JsonCodec(),
 					probe: new FakeProbe(),
 					publishDeadlineMs: 99,
@@ -319,60 +322,71 @@ describe(Flume, () => {
 	});
 
 	describe("when built", () => {
-		it("attaches its broker to its own clock, random source and instance id before any other broker call", async () => {
-			const recording = new RecordingBroker();
+		let built: FlumeInstance[];
+		const recordingFactory = (instance: FlumeInstance) => {
+			built.push(instance);
+			return new FakeServer().connect(instance);
+		};
+
+		beforeEach(() => {
+			built = [];
+		});
+
+		it("builds one broker for its own clock, random source and instance id", () => {
 			const clock = new FakeClock(startedAt);
 			const random = new FakeRandom(lowestJitter);
+
 			const app = new Flume({
 				namespace: "billing",
-				broker: recording,
+				broker: recordingFactory,
 				clock,
 				random,
 				probe: new FakeProbe(),
 			});
-			app.on("orders", "charge", new RecordingHandler());
 
-			await app.start();
-			await app.emit("orders", "one");
-			await app.stop();
-
-			expect(recording.calls).toEqual(["attach", "prepare", "publish"]);
-			expect(recording.attached).toHaveLength(1);
-			expect(recording.attached[0].id).toBe(app.instanceId);
-			expect(recording.attached[0].clock).toBe(clock);
-			expect(recording.attached[0].random).toBe(random);
+			expect(built).toHaveLength(1);
+			expect(built[0].id).toBe(app.instanceId);
+			expect(built[0].clock).toBe(clock);
+			expect(built[0].random).toBe(random);
 		});
 
-		it("attaches its broker to the system clock and random source when the host passes none", () => {
-			const recording = new RecordingBroker();
+		it("builds its broker for the system clock and random source when the host passes none", () => {
+			new Flume({ namespace: "billing", broker: recordingFactory });
 
-			new Flume({ namespace: "billing", broker: recording });
-
-			expect(recording.attached[0].clock).toBeInstanceOf(SystemClock);
-			expect(recording.attached[0].random).toBeInstanceOf(SystemRandom);
+			expect(built[0].clock).toBeInstanceOf(SystemClock);
+			expect(built[0].random).toBeInstanceOf(SystemRandom);
 		});
 
-		it("refuses a broker another Flume already attached", () => {
-			const construct = () => new Flume({ namespace: "shipping", broker });
-
-			expect(construct).toThrow(
-				anError(BrokerAlreadyAttachedError, { instanceId: flume.instanceId }),
-			);
-		});
-
-		it("leaves its broker unattached when its construction fails", () => {
-			const fresh = new FakeBroker();
+		it("builds no broker when its configuration is invalid", () => {
 			const invalid = () =>
 				new Flume({
 					namespace: "billing",
-					broker: fresh,
+					broker: recordingFactory,
 					publishDeadlineMs: 99,
 				});
+
 			expect(invalid).toThrow(InvalidFlumeConfigurationError);
+			expect(built).toHaveLength(0);
+		});
 
-			const valid = new Flume({ namespace: "billing", broker: fresh });
+		it("refuses a random source that returns the wrong number of bytes", () => {
+			const short = new (class extends FakeRandom {
+				override bytes(): Uint8Array {
+					return Uint8Array.of(1);
+				}
+			})();
 
-			expect(valid.instanceId).toMatch(/^[0-9a-f]{16}$/);
+			const construct = () =>
+				new Flume({
+					namespace: "billing",
+					broker: recordingFactory,
+					random: short,
+				});
+
+			expect(construct).toThrow(
+				anError(InvalidFlumeConfigurationError, { field: "random.bytes" }),
+			);
+			expect(built).toHaveLength(0);
 		});
 	});
 
@@ -381,13 +395,14 @@ describe(Flume, () => {
 		let defaulted: Flume;
 
 		beforeEach(() => {
-			own = new FakeBroker();
+			const ownServer = new FakeServer();
 			defaulted = new Flume({
 				namespace: "billing",
-				broker: own,
+				broker: ownServer.connect,
 				codec: new JsonCodec(),
 				probe: new FakeProbe(),
 			});
+			own = ownServer.broker(defaulted.instanceId);
 		});
 
 		afterEach(() => defaulted.stop());
@@ -419,8 +434,9 @@ describe(Flume, () => {
 		let minimal: Flume;
 
 		beforeEach(() => {
-			own = new FakeBroker();
-			minimal = new Flume({ namespace: "billing", broker: own });
+			const ownServer = new FakeServer();
+			minimal = new Flume({ namespace: "billing", broker: ownServer.connect });
+			own = ownServer.broker(minimal.instanceId);
 		});
 
 		afterEach(() => minimal.stop());
@@ -447,7 +463,7 @@ describe(Flume, () => {
 		it("draws a distinct 16-character hexadecimal instance id from system randomness", () => {
 			const other = new Flume({
 				namespace: "billing",
-				broker: new FakeBroker(),
+				broker: new FakeServer().connect,
 			});
 
 			expect(minimal.instanceId).toMatch(/^[0-9a-f]{16}$/);

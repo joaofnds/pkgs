@@ -50,13 +50,14 @@ export interface Consumer {
 
 export interface Broker extends Publisher, Consumer {
 	readonly lifetime: ConsumerObservation;
-	/** Called once, by the Flume's constructor, before any other member. */
-	attach(instance: FlumeInstance): void;
 	consume(
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer>;
 }
+
+/** Called once, by the Flume's constructor, for the broker that serves it. */
+export type BrokerFactory = (instance: FlumeInstance) => Broker;
 
 export async function activateConsumer(
 	prepared: PreparedConsumer,

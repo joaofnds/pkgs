@@ -13,17 +13,16 @@ import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
-import { Broker } from "../ports/consumer";
+import { BrokerFactory } from "../ports/consumer";
+import { createFlumeInstance } from "../ports/flume-instance";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
 import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
-import { Dispatcher, PublishOptions } from "./dispatcher";
+import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { Worker } from "./worker";
 import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
-
-const INSTANCE_ID_BYTES = 8;
 
 export interface SubscribeOptions {
 	retry?: RetryPolicy;
@@ -40,7 +39,7 @@ export class Flume {
 
 	constructor(props: {
 		namespace: string;
-		broker: Broker;
+		broker: BrokerFactory;
 		codec?: Codec;
 		clock?: Clock;
 		random?: Random;
@@ -54,30 +53,30 @@ export class Flume {
 		const random = props.random ?? new SystemRandom();
 		const probe = props.probe ?? new LoggingProbe();
 
+		const publishDeadlineMs = publishDeadline(props.publishDeadlineMs);
+		if (typeof props.broker !== "function")
+			throw new InvalidFlumeConfigurationError(
+				"broker",
+				"a function that builds the broker for an instance",
+			);
+
+		const instance = createFlumeInstance({ clock, random });
+		const broker = props.broker(instance);
+
 		this.namespace = props.namespace;
-		this.instanceId = Array.from(random.bytes(INSTANCE_ID_BYTES), (byte) =>
-			byte.toString(16).padStart(2, "0"),
-		).join("");
-		this.dispatcher = new Dispatcher(
-			props.broker,
-			codec,
-			clock,
-			random,
-			probe,
-			{
-				producer: props.namespace,
-				publishDeadlineMs: props.publishDeadlineMs,
-			},
-		);
+		this.instanceId = instance.id;
+		this.dispatcher = new Dispatcher(broker, codec, clock, random, probe, {
+			producer: props.namespace,
+			publishDeadlineMs,
+		});
 		this.worker = new Worker(
-			props.broker,
+			broker,
 			codec,
 			clock,
 			random,
 			probe,
 			props.onConsumerEnded,
 		);
-		props.broker.attach({ id: this.instanceId, clock, random });
 	}
 
 	async emit(

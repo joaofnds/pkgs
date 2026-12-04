@@ -1,7 +1,7 @@
-import { Broker } from "@joaofnds/flume";
+import { Broker, FlumeInstance } from "@joaofnds/flume";
 
 export interface BrokerServer<B extends Broker = Broker> {
-	broker(): B;
+	broker(instance: FlumeInstance): B;
 	close(): Promise<void>;
 }
 

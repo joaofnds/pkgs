@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import {
-	BrokerAlreadyAttachedError,
-	BrokerNotAttachedError,
 	type DeliveredMessage,
 	DeliveryMode,
 	EventId,
@@ -15,8 +13,10 @@ import {
 import { anError } from "../test-support/an-error";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "./fake-broker";
+import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeClock } from "./fake-clock";
 import { FakeRandom } from "./fake-random";
+import { FakeServer } from "./fake-server";
 import { RecordingHandler } from "./recording-handler";
 
 const INSTANCE = "0000000000000001";
@@ -37,8 +37,11 @@ describe(FakeBroker, () => {
 
 	beforeEach(async () => {
 		clock = new FakeClock();
-		broker = new FakeBroker();
-		broker.attach({ id: INSTANCE, clock, random: new FakeRandom() });
+		broker = new FakeServer().connect({
+			id: INSTANCE,
+			clock,
+			random: new FakeRandom(),
+		});
 		delivered = [];
 		await broker.consume(sub, async (msg) => {
 			delivered.push(msg);
@@ -437,21 +440,8 @@ describe(FakeBroker, () => {
 		});
 	});
 
-	describe("when attached", () => {
-		it("refuses a second attachment, naming the instance it is attached to", () => {
-			const second = () =>
-				broker.attach({
-					id: "0000000000000002",
-					clock,
-					random: new FakeRandom(),
-				});
-
-			expect(second).toThrow(
-				anError(BrokerAlreadyAttachedError, { instanceId: INSTANCE }),
-			);
-		});
-
-		it("delivers a broadcast message with the attached instance id", async () => {
+	describe("when connected for an instance", () => {
+		it("delivers a broadcast message with the instance id", async () => {
 			const fanout = new Subscription({
 				topic: new Topic("cache.invalidated"),
 				namespace: "billing",
@@ -476,8 +466,7 @@ describe(FakeBroker, () => {
 		let second: FakeBroker;
 
 		beforeEach(() => {
-			second = new FakeBroker(broker.server);
-			second.attach({
+			second = broker.server.connect({
 				id: "0000000000000002",
 				clock,
 				random: new FakeRandom(),
@@ -503,6 +492,37 @@ describe(FakeBroker, () => {
 			});
 			return seen;
 		}
+
+		it("finds the broker it built for each instance", () => {
+			expect(broker.server.broker("0000000000000002")).toBe(second);
+		});
+
+		it("refuses a second broker for an instance it already serves", () => {
+			const again = () =>
+				broker.server.connect({
+					id: INSTANCE,
+					clock,
+					random: new FakeRandom(),
+				});
+
+			expect(again).toThrow(
+				anError(FakeBrokerMisuseError, {
+					misuse: "instance-connected",
+					subject: INSTANCE,
+				}),
+			);
+		});
+
+		it("refuses to find a broker for an instance it never served", () => {
+			const lookup = () => broker.server.broker("0000000000000003");
+
+			expect(lookup).toThrow(
+				anError(FakeBrokerMisuseError, {
+					misuse: "instance-not-connected",
+					subject: "0000000000000003",
+				}),
+			);
+		});
 
 		it("hands each message of a competing subscription to one instance", async () => {
 			const competing = subscription(DeliveryMode.Competing);
@@ -540,30 +560,6 @@ describe(FakeBroker, () => {
 			expect(broker.publishedTo(orders).map((m) => m.body)).toEqual([
 				Uint8Array.of(1),
 			]);
-		});
-	});
-
-	describe("when not attached", () => {
-		const unattached = () => new FakeBroker();
-
-		it("refuses a publish", async () => {
-			const publishing = unattached().publish(
-				sub.topic,
-				new Uint8Array(),
-				eventId,
-			);
-
-			expect(await rejectionOf(publishing)).toBeInstanceOf(
-				BrokerNotAttachedError,
-			);
-		});
-
-		it("refuses to prepare a consumer", async () => {
-			const preparing = unattached().prepare(sub, async () => {});
-
-			expect(await rejectionOf(preparing)).toBeInstanceOf(
-				BrokerNotAttachedError,
-			);
 		});
 	});
 

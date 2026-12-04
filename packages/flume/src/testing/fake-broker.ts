@@ -3,8 +3,6 @@ import { EventId } from "../domain/event-id";
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
-import { BrokerAlreadyAttachedError } from "../ports/broker-already-attached-error";
-import { BrokerNotAttachedError } from "../ports/broker-not-attached-error";
 import { Bytes } from "../ports/codec";
 import {
 	activateConsumer,
@@ -50,24 +48,14 @@ export class FakeBroker implements Broker {
 	private readonly idleWaiters: (() => void)[] = [];
 	private callbacksRunning = 0;
 	private ackError: unknown;
-	private attached?: FlumeInstance;
 
-	constructor(readonly server = new FakeServer()) {}
+	constructor(
+		readonly instance: FlumeInstance,
+		readonly server: FakeServer,
+	) {}
 
 	get published(): readonly PublishedMessage[] {
 		return this.server.published;
-	}
-
-	attach(instance: FlumeInstance): void {
-		if (this.attached) throw new BrokerAlreadyAttachedError(this.attached.id);
-
-		this.attached = instance;
-	}
-
-	private requireAttached(): FlumeInstance {
-		if (!this.attached) throw new BrokerNotAttachedError();
-
-		return this.attached;
 	}
 
 	failAcksWith(error: unknown): void {
@@ -94,7 +82,6 @@ export class FakeBroker implements Broker {
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		this.requireAttached();
 		if (this.publishFailure) throw this.publishFailure(eventId);
 		if (this.holding) await this.hold(new HeldPublish(topic, body));
 
@@ -127,7 +114,7 @@ export class FakeBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		const { clock } = this.requireAttached();
+		const { clock } = this.instance;
 		const key = this.groupKey(sub);
 		const group = this.server.group(key, sub);
 		const lifetime = new ConsumerLifetime("starting");
@@ -161,7 +148,7 @@ export class FakeBroker implements Broker {
 	private groupKey(sub: Subscription): string {
 		if (sub.delivery !== DeliveryMode.Broadcast) return sub.key();
 
-		return JSON.stringify([sub.key(), this.requireAttached().id]);
+		return JSON.stringify([sub.key(), this.instance.id]);
 	}
 
 	private latestMember(sub: Subscription): GroupMember | undefined {
@@ -262,9 +249,7 @@ export class FakeBroker implements Broker {
 		topic = sub.topic,
 	): FakeDeliveredMessage {
 		const instanceId =
-			sub.delivery === DeliveryMode.Broadcast
-				? this.requireAttached().id
-				: undefined;
+			sub.delivery === DeliveryMode.Broadcast ? this.instance.id : undefined;
 		const delivered = new FakeDeliveredMessage(
 			topic,
 			delivery.entry.id,
@@ -277,7 +262,7 @@ export class FakeBroker implements Broker {
 					if (!destination.equals(sub.parkingAddress(instanceId)))
 						throw new FakeBrokerMisuseError(
 							"foreign-parking-destination",
-							sub.name,
+							sub.key(),
 						);
 
 					this.server.record(destination, frame);

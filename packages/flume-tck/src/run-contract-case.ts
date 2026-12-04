@@ -10,7 +10,7 @@ export async function runContractCase<B extends Broker>(
 ): Promise<void> {
 	const server = profile.server();
 	const fixture = new ContractFixture(
-		() => server.broker(),
+		(instance) => server.broker(instance),
 		new ConditionWait(new SystemClock(), profile.deliveryTimeoutMs),
 		new SystemRandom(),
 	);

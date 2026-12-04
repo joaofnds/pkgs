@@ -20,8 +20,8 @@ brokerContractTests({
 	server: () => {
 		const brokers: RedisBroker[] = [];
 		return {
-			broker: () => {
-				const broker = new RedisBroker(url);
+			broker: (instance) => {
+				const broker = new RedisBroker(url, instance);
 				brokers.push(broker);
 				return broker;
 			},
@@ -35,7 +35,9 @@ brokerContractTests({
 
 The kit asks the profile for a server for each case and runs the case on a topic
 no other case uses. Every Flume instance the case builds gets its own broker from
-that server, since a broker serves the one instance that attached it. After the
+that server, since a broker serves the one instance it was built for. The kit
+also builds one broker of its own, for an instance id it draws, to publish and
+consume without a Flume. After the
 case the kit stops every instance and consumer it started and then closes the
 server, which closes every broker it made.
 

@@ -42,6 +42,7 @@ import { FakeClock } from "../testing/fake-clock";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
+import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 
@@ -144,8 +145,11 @@ describe(Worker, () => {
 	beforeEach(() => {
 		codec = new JsonCodec();
 		clock = new FakeClock();
-		broker = new FakeBroker();
-		broker.attach({ id: INSTANCE, clock, random: new FakeRandom(midJitter) });
+		broker = new FakeServer().connect({
+			id: INSTANCE,
+			clock,
+			random: new FakeRandom(midJitter),
+		});
 		probe = new FakeProbe();
 		handler = new RecordingHandler();
 		workers = [];
@@ -442,8 +446,11 @@ describe(Worker, () => {
 	it.each(["", "fake-instance", "0123456789ABCDEF", "0123456789abcdef0"])(
 		"rejects a broadcast delivery with the instance id %p",
 		async (instanceId) => {
-			const receiver = new FakeBroker();
-			receiver.attach({ id: instanceId, clock, random: new FakeRandom() });
+			const receiver = new FakeServer().connect({
+				id: instanceId,
+				clock,
+				random: new FakeRandom(),
+			});
 			const sub = subscription({
 				maxAttempts: 1,
 				delivery: DeliveryMode.Broadcast,

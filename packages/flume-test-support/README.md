@@ -62,7 +62,7 @@ whatever process binds the freed port next.
 
 ```ts
 const ledger = new DeliveryLedger({ clock, random });
-const app = ledger.instance({ namespace: "ns", broker, codec });
+const app = ledger.instance({ namespace: "ns", broker: brokerFor, codec });
 const destination = app.subscribe("orders", "charge", { handler: chargeHandler });
 await app.flume.start();
 
@@ -89,7 +89,8 @@ key for each operation. A successful publish is `confirmed`. A
 supply `classifyFailure` on an emit when it has independent evidence for a
 classification. `outcome(topic, key)` exposes the result.
 
-Every instance the ledger builds runs on the ledger's clock and random source.
+`broker` is the broker factory a `Flume` takes, and the ledger observes the
+deliveries of every broker it builds. Every instance the ledger builds runs on the ledger's clock and random source.
 `verify` measures `within` and `quietFor` on that clock too, so with a fake clock
 the test advances it to reach either bound.
 

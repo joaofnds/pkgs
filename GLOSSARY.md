@@ -48,7 +48,7 @@ choice.
 - **competing / broadcast** — `DeliveryMode`: one shared consumer group splitting
   work, versus a per-instance group so every instance sees every event.
 - **instance** is one running Flume in a service. It draws its own random id
-  at construction, and a broker serves the one instance that attached it. A
+  at construction, and a broker serves the one instance it was built for. A
   broadcast subscription keeps one broker position per instance.
 - **lease** is how long a delivery stays with the instance that received it
   before the broker hands it out again. A handler that crashes or hangs gives

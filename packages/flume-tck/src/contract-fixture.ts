@@ -1,5 +1,7 @@
 import {
 	Broker,
+	BrokerFactory,
+	createFlumeInstance,
 	DeliveredMessage,
 	DeliveryMode,
 	Event,
@@ -10,6 +12,7 @@ import {
 	RetryPolicy,
 	RunningConsumer,
 	Subscription,
+	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
@@ -28,7 +31,7 @@ export class ContractFixture {
 	private readonly gates: Gate[] = [];
 
 	constructor(
-		private readonly broker: () => Broker,
+		private readonly broker: BrokerFactory,
 		private readonly wait: ConditionWait,
 		private readonly random: Random,
 	) {
@@ -36,13 +39,9 @@ export class ContractFixture {
 	}
 
 	instance(): Flume {
-		return this.instanceOn(this.broker());
-	}
-
-	private instanceOn(broker: Broker): Flume {
 		const instance = new Flume({
 			namespace: NAMESPACE,
-			broker,
+			broker: this.broker,
 			codec: new JsonCodec(),
 			random: this.random,
 			probe: new FakeProbe(),
@@ -55,10 +54,10 @@ export class ContractFixture {
 	private directBroker(): Broker {
 		if (this.direct) return this.direct;
 
-		const broker = this.broker();
-		this.instanceOn(broker);
-		this.direct = broker;
-		return broker;
+		this.direct = this.broker(
+			createFlumeInstance({ clock: new SystemClock(), random: this.random }),
+		);
+		return this.direct;
 	}
 
 	handler(

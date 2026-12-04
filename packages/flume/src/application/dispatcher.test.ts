@@ -26,6 +26,7 @@ import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
+import { FakeServer } from "../testing/fake-server";
 
 class FailingPublisher implements Publisher {
 	constructor(private readonly error: Error) {}
@@ -48,8 +49,11 @@ describe(Dispatcher, () => {
 		codec = new JsonCodec();
 		clock = new FakeClock(new Date("2026-06-18T12:00:00.000Z"));
 		random = new FakeRandom();
-		broker = new FakeBroker();
-		broker.attach({ id: "0000000000000001", clock, random });
+		broker = new FakeServer().connect({
+			id: "0000000000000001",
+			clock,
+			random,
+		});
 		probe = new FakeProbe();
 	});
 
