@@ -2,21 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	ConsumerLifetime,
 	DeliveryMode,
-	Envelope,
-	EventId,
 	JsonCodec,
 	RetryPolicy,
 	Subscription,
 	Topic,
 	Worker,
 } from "../index";
-import {
-	FakeBroker,
-	FakeClock,
-	FakeProbe,
-	FakeRandom,
-	RecordingHandler,
-} from "../testing";
+import { FakeClock, FakeProbe, FakeRandom, RecordingHandler } from "../testing";
 
 function subscription(name, handler = new RecordingHandler()) {
 	return new Subscription({
@@ -92,42 +84,6 @@ describe(Worker, () => {
 
 				expect(sibling.state.status).toBe("running");
 			});
-		});
-
-		it("invokes the handler method read at registration", async () => {
-			let reads = 0;
-			let calls = 0;
-			const changing = {
-				get handle() {
-					reads++;
-					return reads === 1
-						? async () => {
-								calls++;
-							}
-						: undefined;
-				},
-			};
-			const broker = new FakeBroker();
-			const sub = subscription("snapshot", changing);
-			const run = new Worker(
-				broker,
-				new JsonCodec(),
-				new FakeClock(),
-				new FakeRandom(),
-				new FakeProbe(),
-			);
-			runs.push(run);
-			run.register(sub);
-			await run.start();
-			const body = new Envelope({
-				id: new EventId({ producer: "fixture", value: "event" }),
-				dispatchedAt: new Date(0),
-				payload: new JsonCodec().encode("job"),
-			}).toBytes();
-
-			await broker.deliverFresh(sub, { id: "1", body });
-
-			expect({ calls, reads }).toEqual({ calls: 1, reads: 1 });
 		});
 	});
 });

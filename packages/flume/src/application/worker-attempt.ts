@@ -94,7 +94,7 @@ export class WorkerAttempt {
 		try {
 			result = sub.handler.handle(event, context);
 		} catch (error) {
-			this.permanent = PermanentFailure.is(error);
+			this.permanent = error instanceof PermanentFailure;
 			this.probe.handlerInvoked(sub, msg);
 			throw error;
 		}
@@ -110,7 +110,7 @@ export class WorkerAttempt {
 				return { handlerDurationMs: duration, endToEndLatencyMs: latency };
 			},
 			(error) => {
-				this.permanent = PermanentFailure.is(error);
+				this.permanent = error instanceof PermanentFailure;
 				throw error;
 			},
 		);

@@ -24,14 +24,28 @@ describe(Flume, () => {
 		afterEach(() => flume.stop());
 
 		it.each([
-			["a null retry policy", { retry: null }],
-			["a null delivery mode", { delivery: null }],
-			["a misspelled option", { execuiton: { slots: 1 } }],
-		])("refuses %s", (_, options) => {
+			["a null retry policy", { retry: null }, "subscription.retry"],
+			[
+				"a retry policy that is plain data",
+				{ retry: { maxAttempts: 3 } },
+				"subscription.retry",
+			],
+			["a null delivery mode", { delivery: null }, "subscription.delivery"],
+			[
+				"a misspelled option",
+				{ execuiton: { slots: 1 } },
+				"subscription.execuiton",
+			],
+		])("refuses %s, naming it", (_, options, field) => {
 			const register = () =>
 				flume.on("jobs", "work", new RecordingHandler(), options);
 
-			expect(register).toThrow(InvalidFlumeConfigurationError);
+			expect(register).toThrow(
+				expect.objectContaining({
+					constructor: InvalidFlumeConfigurationError,
+					field,
+				}),
+			);
 		});
 	});
 });

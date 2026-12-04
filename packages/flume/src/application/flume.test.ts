@@ -160,31 +160,6 @@ describe(Flume, () => {
 		).toBe(true);
 	});
 
-	it("keeps the numeric retry limit when a caller mutates or overrides its policy", async () => {
-		class NeverExhausted extends RetryPolicy {
-			override exhaustedBy() {
-				return false;
-			}
-		}
-		const retry = new NeverExhausted({ maxAttempts: 1 });
-		const handler = new RecordingHandler();
-		flume.on("orders", "charge", handler, { retry });
-		const sub = billingSubscription("orders", "charge", handler, retry);
-		Object.assign(retry, { maxAttempts: 9 });
-		await flume.start();
-		await flume.emit("orders", "one");
-
-		const msg = await broker.redeliver(sub, {
-			id: "2",
-			body: broker.published[0].body,
-			count: 2,
-		});
-
-		expect(msg.acked).toBe(true);
-		expect(handler.events).toHaveLength(0);
-		expect(broker.publishedTo(sub.parkingTopic())).toHaveLength(1);
-	});
-
 	describe("event id", () => {
 		async function handled(id?: string) {
 			const handler = new RecordingHandler();

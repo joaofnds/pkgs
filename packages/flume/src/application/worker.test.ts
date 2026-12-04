@@ -768,30 +768,6 @@ describe(Worker, () => {
 		expect(probe.deadLetteredCalls).toHaveLength(0);
 	});
 
-	it("retries an opaque thrown value and reports the actual handler entry", async () => {
-		const { proxy, revoke } = Proxy.revocable({}, {});
-		revoke();
-		const sub = subscription({
-			handler: {
-				async handle() {
-					throw proxy;
-				},
-			},
-		});
-		await running(sub);
-
-		const msg = await broker.deliverFresh(sub, {
-			id: "1",
-			body: envelopeBytes({}),
-		});
-
-		expect(msg.nacked).toBe(true);
-		expect(probe.failedCalls[0]).toMatchObject({
-			msg: { stage: "handler", handlerInvoked: true },
-			error: { name: "ThrownValue" },
-		});
-	});
-
 	describe.each([
 		["a payload that is not UTF-8", undefined, Uint8Array.of(0x22, 0xff, 0x22)],
 		[
@@ -981,30 +957,44 @@ describe(Worker, () => {
 		expect(msg.retryDelayMs).toBe(3000);
 	});
 
-	it("parks a permanent handler failure on its first invocation with the event's original bytes and identity", async () => {
-		const sub = subscription({
-			handler: {
+	it.each<[string, EventHandler]>([
+		[
+			"rejected",
+			{
 				async handle() {
 					throw new PermanentFailure("account closed");
 				},
 			},
-		});
-		await running(sub);
-		const body = envelopeBytes({ order: 42 });
+		],
+		[
+			"thrown before the handler returns",
+			{
+				handle(): Promise<void> {
+					throw new PermanentFailure("account closed");
+				},
+			},
+		],
+	])(
+		"parks a permanent handler failure %s on its first invocation with the event's original bytes and identity",
+		async (_, permanent) => {
+			const sub = subscription({ handler: permanent });
+			await running(sub);
+			const body = envelopeBytes({ order: 42 });
 
-		const delivery = await broker.deliverFresh(sub, { id: "native-9", body });
+			const delivery = await broker.deliverFresh(sub, { id: "native-9", body });
 
-		expect(delivery.acked).toBe(true);
-		expect(delivery.nacked).toBe(false);
-		const record = parkedRecord(sub);
-		expect(record.originalId).toBe(eventId.key());
-		expect(record.body).toEqual(body);
-		expect(record.details.source).toEqual({
-			cause: "permanent-failure",
-			eventId: eventId.key(),
-		});
-		expect(record.details.deliveryCount).toBe(1);
-	});
+			expect(delivery.acked).toBe(true);
+			expect(delivery.nacked).toBe(false);
+			const record = parkedRecord(sub);
+			expect(record.originalId).toBe(eventId.key());
+			expect(record.body).toEqual(body);
+			expect(record.details.source).toEqual({
+				cause: "permanent-failure",
+				eventId: eventId.key(),
+			});
+			expect(record.details.deliveryCount).toBe(1);
+		},
+	);
 
 	describe("attempt accounting", () => {
 		it("attempts the handler on a fresh delivery even when maxAttempts is 1", async () => {

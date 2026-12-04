@@ -7,7 +7,6 @@ import {
 } from "../domain/delivery-settings";
 import { EventHandler } from "../domain/event-handler";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
-import { optionBag } from "../domain/option-bag";
 import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
@@ -92,39 +91,28 @@ export class Flume {
 		handler: EventHandler,
 		options: SubscribeOptions = {},
 	): SubscriptionHealth {
-		if (
-			typeof name !== "string" ||
-			typeof handler !== "object" ||
-			handler === null ||
-			!("handle" in handler)
-		)
+		const {
+			retry = new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
+			delivery = DeliveryMode.Competing,
+			retryDelay,
+			backoff,
+			...unsupported
+		} = options;
+		for (const option of Object.keys(unsupported))
 			throw new InvalidFlumeConfigurationError(
-				"subscription",
-				"a name and event handler",
+				`subscription.${option}`,
+				"a supported option",
 			);
-
-		const settings = optionBag(options, "subscription", [
-			"retry",
-			"delivery",
-			"retryDelay",
-			"backoff",
-		] satisfies (keyof SubscribeOptions)[]) as SubscribeOptions;
 		return this.worker.register(
 			new Subscription({
 				topic: new Topic(topic),
 				namespace: this.namespace,
 				name,
 				handler,
-				retry:
-					settings.retry === undefined
-						? new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS })
-						: settings.retry,
-				delivery:
-					settings.delivery === undefined
-						? DeliveryMode.Competing
-						: settings.delivery,
-				retryDelay: settings.retryDelay,
-				backoff: settings.backoff,
+				retry,
+				delivery,
+				retryDelay,
+				backoff,
 			}),
 		);
 	}

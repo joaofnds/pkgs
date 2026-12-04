@@ -35,12 +35,17 @@ export class Subscription {
 		if (namespace !== undefined) {
 			validateAddressPart(namespace, "subscription.namespace");
 		}
-		validateDeliveryMode(delivery);
-		const handle =
-			typeof handler === "object" && handler !== null
-				? handler.handle
-				: undefined;
-		if (typeof handle !== "function") {
+		validateDeliveryMode(delivery, "subscription.delivery");
+		if (!(retry instanceof RetryPolicy))
+			throw new InvalidFlumeConfigurationError(
+				"subscription.retry",
+				"a RetryPolicy",
+			);
+		if (
+			typeof handler !== "object" ||
+			handler === null ||
+			typeof handler.handle !== "function"
+		) {
 			throw new InvalidFlumeConfigurationError(
 				"subscription.handler",
 				"an object with a handle method",
@@ -57,13 +62,8 @@ export class Subscription {
 		this.topic = topic;
 		this.namespace = namespace;
 		this.name = name;
-		this.handler = Object.freeze({
-			handle: (event, context) =>
-				Reflect.apply(handle, handler, [event, context]),
-		} satisfies EventHandler);
-		this.retry = Object.freeze(
-			new RetryPolicy({ maxAttempts: retry?.maxAttempts }),
-		);
+		this.handler = handler;
+		this.retry = retry;
 		this.delivery = delivery;
 		Object.freeze(this);
 	}
