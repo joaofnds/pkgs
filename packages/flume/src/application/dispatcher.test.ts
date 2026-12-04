@@ -5,7 +5,7 @@ import {
 	Dispatcher,
 	Envelope,
 	EventId,
-	FrameTooLargeError,
+	InvalidEnvelopeError,
 	InvalidFlumeConfigurationError,
 	JsonCodec,
 	MAX_PAYLOAD_BYTES,
@@ -160,30 +160,89 @@ describe(Dispatcher, () => {
 			expect(publishedEnvelope().payload).toEqual(bytes);
 		});
 
-		it("snapshots the accepted payload bytes", async () => {
+		it("publishes the payload as it was when the emit began, though the caller changes it while the publish waits", async () => {
+			broker.holdPublishes();
 			const original = new Uint8Array(MAX_PAYLOAD_BYTES).fill(0xff);
-			await dispatcher().dispatchEncoded(topic, original);
+			const dispatched = dispatcher().dispatchEncoded(topic, original);
+			await broker.publishesHeld(1);
 
 			original.fill(0);
+			broker.heldPublishes[0].confirm();
+			await dispatched;
 
 			expect(publishedEnvelope().payload).toEqual(
 				new Uint8Array(MAX_PAYLOAD_BYTES).fill(0xff),
 			);
 		});
 
-		it("refuses a payload over the payload limit without publishing", async () => {
+		it("rejects a payload over the payload limit as too large without publishing", async () => {
 			const oversized = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
 
 			const dispatched = dispatcher().dispatchEncoded(topic, oversized);
 
 			expect(await rejectionOf(dispatched)).toEqual(
-				anError(FrameTooLargeError, {
-					size: MAX_PAYLOAD_BYTES + 1,
-					maximum: MAX_PAYLOAD_BYTES,
-				}),
+				anError(PublishRejectedError, { cause: "frame-too-large" }),
 			);
 			expect(broker.published).toHaveLength(0);
 		});
+
+		it("reports a payload over the payload limit as a failed publish", async () => {
+			const oversized = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
+
+			await rejectionOf(dispatcher().dispatchEncoded(topic, oversized));
+
+			expect(probe.publishFailedCalls).toEqual([
+				{
+					topic: { name: topic.name },
+					failure: expect.objectContaining({
+						name: "PublishRejectedError",
+						cause: "frame-too-large",
+					}),
+				},
+			]);
+		});
+	});
+
+	describe("when the encoded payload exceeds the payload limit", () => {
+		it("rejects the emit as too large without publishing", async () => {
+			const dispatched = dispatcher().dispatch(
+				topic,
+				"x".repeat(MAX_PAYLOAD_BYTES),
+			);
+
+			expect(await rejectionOf(dispatched)).toEqual(
+				anError(PublishRejectedError, { cause: "frame-too-large" }),
+			);
+			expect(broker.published).toHaveLength(0);
+		});
+	});
+
+	describe.each([
+		["more bytes than the destination holds", MAX_PAYLOAD_BYTES + 1],
+		["a negative count", -1],
+		["a fractional count", 1.5],
+	])("when the codec reports %s", (_, written) => {
+		it("rejects the emit as an invalid payload length without publishing", async () => {
+			const lying = new (class extends JsonCodec {
+				override encodeInto(): number {
+					return written;
+				}
+			})();
+
+			const dispatched = dispatcher({ codec: lying }).dispatch(topic, 1);
+
+			expect(await rejectionOf(dispatched)).toEqual(
+				anError(InvalidEnvelopeError, { field: "payload length" }),
+			);
+			expect(broker.published).toHaveLength(0);
+		});
+	});
+
+	it("publishes a frame that holds only its own bytes", async () => {
+		await dispatcher().dispatch(topic, 1);
+
+		const { body } = broker.published[0];
+		expect(body.buffer.byteLength).toBe(body.byteLength);
 	});
 
 	describe("with a caller id", () => {

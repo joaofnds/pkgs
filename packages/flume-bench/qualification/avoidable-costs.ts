@@ -1,16 +1,11 @@
 import assert from "node:assert/strict";
 import {
-	DeliveryMode,
 	Envelope,
 	EventId,
 	Flume,
 	JsonCodec,
 	LoggingProbe,
-	MAX_PAYLOAD_BYTES,
-	RetryPolicy,
-	Subscription,
 	SystemClock,
-	Topic,
 } from "@joaofnds/flume";
 import { FakeBroker } from "@joaofnds/flume/testing";
 import {
@@ -87,11 +82,8 @@ function copyCosts() {
 	return Object.fromEntries(
 		sizes.map((size) => {
 			const body = Buffer.alloc(size, 120);
-			const frame = (capacity: number) =>
-				Envelope.encode({ id, dispatchedAt: new Date() }, capacity, (to) => {
-					to.set(body);
-					return size;
-				}).byteLength;
+			const frame = () =>
+				Envelope.encode({ id, dispatchedAt: new Date() }, body).byteLength;
 			return [
 				size,
 				{
@@ -100,8 +92,7 @@ function copyCosts() {
 						payload.set(body);
 						return payload[size - 1];
 					}),
-					emitFrameAtMaxPayload: batchedNanos(() => frame(MAX_PAYLOAD_BYTES)),
-					emitFrameAtPayload: batchedNanos(() => frame(size)),
+					emitFrame: batchedNanos(frame),
 				},
 			];
 		}),
@@ -121,25 +112,13 @@ async function corePath(size: number) {
 	flume.on("costs", "worker", handler);
 	await flume.start();
 
-	const subscription = new Subscription({
-		topic: new Topic("costs"),
-		namespace: "costs",
-		name: "worker",
-		handler,
-		retry: new RetryPolicy({ maxAttempts: 1 }),
-		delivery: DeliveryMode.Competing,
-	});
 	const payload = "x".repeat(size - 2);
-	let id = 0;
 
 	try {
 		return await awaitedMicros(2000, 5000, async () => {
 			await flume.emit("costs", payload);
-			const [message] = broker.server.published.splice(0);
-			await broker.deliverFresh(subscription, {
-				id: String(id++),
-				body: message.body,
-			});
+			await broker.idle();
+			broker.server.published.splice(0);
 		});
 	} finally {
 		await flume.stop();

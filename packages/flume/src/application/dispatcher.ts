@@ -1,6 +1,9 @@
+import { PayloadTooLargeError } from "../codec/payload-too-large-error";
 import { Envelope } from "../domain/envelope";
 import { EventId } from "../domain/event-id";
 import { MAX_PAYLOAD_BYTES, validateFrameSize } from "../domain/frame-limits";
+import { FrameTooLargeError } from "../domain/frame-too-large-error";
+import { InvalidEnvelopeError } from "../domain/invalid-envelope-error";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
@@ -29,6 +32,7 @@ export class Dispatcher {
 	private readonly encodePayload?: Codec["encodeInto"];
 	private readonly publishDeadlineMs: number;
 	private readonly window: PublishWindow;
+	private readonly payloadBuffer = new Uint8Array(MAX_PAYLOAD_BYTES);
 
 	constructor(
 		private readonly publisher: Publisher,
@@ -61,9 +65,17 @@ export class Dispatcher {
 				"provided for emit; use emitEncoded with a decode-only codec",
 			);
 		}
-		return this.publish(topic, options, MAX_PAYLOAD_BYTES, (destination) =>
-			encode(payload, destination),
-		);
+		return this.publish(topic, options, () => {
+			const written = encode(payload, this.payloadBuffer);
+			if (
+				!Number.isSafeInteger(written) ||
+				written < 0 ||
+				written > this.payloadBuffer.byteLength
+			)
+				throw new InvalidEnvelopeError("payload length");
+
+			return this.payloadBuffer.subarray(0, written);
+		});
 	}
 
 	async dispatchEncoded(
@@ -71,30 +83,54 @@ export class Dispatcher {
 		payload: Bytes,
 		options: PublishOptions = {},
 	): Promise<void> {
-		validateFrameSize(payload, MAX_PAYLOAD_BYTES);
-		return this.publish(topic, options, payload.byteLength, (destination) => {
-			destination.set(payload);
-			return payload.byteLength;
-		});
+		return this.publish(topic, options, () => payload);
 	}
 
 	private async publish(
 		topic: Topic,
 		options: PublishOptions,
-		capacity: number,
-		writePayload: (destination: Bytes) => number,
+		encodePayload: () => Bytes,
 	): Promise<void> {
 		const deadline = new Deadline(this.clock, this.publishDeadlineMs);
 		const id = new EventId({
 			producer: this.producer,
 			value: options.id ?? this.random.id(),
 		});
-		const bytes = Envelope.encode(
-			{ id, dispatchedAt: this.clock.now() },
-			capacity,
-			writePayload,
-		);
 
+		try {
+			await this.send(topic, id, this.frame(id, encodePayload), deadline);
+		} catch (error) {
+			if (!isPublishFailure(error)) throw error;
+
+			this.probe.publishFailed(topic, error);
+			throw error;
+		}
+		this.probe.published(topic);
+	}
+
+	private frame(id: EventId, encodePayload: () => Bytes): Bytes {
+		let payload: Bytes;
+		try {
+			payload = encodePayload();
+			validateFrameSize(payload, MAX_PAYLOAD_BYTES);
+		} catch (error) {
+			if (
+				error instanceof PayloadTooLargeError ||
+				error instanceof FrameTooLargeError
+			)
+				throw new PublishRejectedError("frame-too-large", id);
+
+			throw error;
+		}
+		return Envelope.encode({ id, dispatchedAt: this.clock.now() }, payload);
+	}
+
+	private async send(
+		topic: Topic,
+		id: EventId,
+		bytes: Bytes,
+		deadline: Deadline,
+	): Promise<void> {
 		try {
 			const reservation = await this.window.admit(
 				bytes.byteLength,
@@ -110,11 +146,8 @@ export class Dispatcher {
 			);
 			await this.confirmedBy(sending, id, deadline);
 		} catch (error) {
-			const failure = publishFailure(error, id);
-			this.probe.publishFailed(topic, failure);
-			throw failure;
+			throw publishFailure(error, id);
 		}
-		this.probe.published(topic);
 	}
 
 	private confirmedBy(
@@ -140,13 +173,16 @@ export class Dispatcher {
 	}
 }
 
-function publishFailure(error: unknown, id: EventId): PublishFailure {
-	if (
+function isPublishFailure(error: unknown): error is PublishFailure {
+	return (
 		error instanceof PublishRefusedError ||
 		error instanceof PublishRejectedError ||
 		error instanceof PublishUnknownError
-	)
-		return error;
+	);
+}
+
+function publishFailure(error: unknown, id: EventId): PublishFailure {
+	if (isPublishFailure(error)) return error;
 
 	return new PublishUnknownError(error, id);
 }
