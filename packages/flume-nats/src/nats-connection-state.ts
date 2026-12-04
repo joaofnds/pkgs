@@ -50,9 +50,11 @@ export class NatsConnectionState {
 	private observe(status: Status): void {
 		if (status.type === "disconnect") {
 			this.up = false;
+			this.probe.disconnected();
 			for (const listener of this.disconnectListeners) listener();
 		} else if (status.type === "reconnect") {
 			this.up = true;
+			this.probe.reconnected();
 			for (const listener of this.reconnectListeners) listener();
 		} else if (
 			status.type === "error" &&

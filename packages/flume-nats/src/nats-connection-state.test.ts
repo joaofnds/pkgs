@@ -44,6 +44,17 @@ describe(NatsConnectionState, () => {
 		expect(state.connected).toBe(true);
 	});
 
+	it("reports a disconnect and the reconnect after it to the broker probe", async () => {
+		const feed = new StatusFeed();
+		const probe = new RecordingBrokerProbe();
+		new NatsConnectionState(feed, new GuardedBrokerProbe(probe));
+
+		await feed.push(disconnect);
+		await feed.push(reconnect);
+
+		expect(probe.connectionEvents).toEqual(["disconnected", "reconnected"]);
+	});
+
 	it("tells each disconnect listener when the driver reports a disconnect", async () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(

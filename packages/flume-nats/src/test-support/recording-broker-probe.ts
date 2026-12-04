@@ -10,10 +10,10 @@ import {
 	RetryFallback,
 } from "../broker-probe";
 
+type ConnectionEvent = "connected" | "disconnected" | "reconnected";
+
 export class RecordingBrokerProbe implements BrokerProbe {
-	connectedCount = 0;
-	disconnectedCount = 0;
-	reconnectedCount = 0;
+	readonly connectionEvents: ConnectionEvent[] = [];
 	readonly statusWatchFailures: FailureObservation[] = [];
 	readonly abandonedConnectionFailures: FailureObservation[] = [];
 	readonly retryFallbacks: RetryFallback[] = [];
@@ -33,15 +33,15 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	}
 
 	connected(): void {
-		this.connectedCount += 1;
+		this.connectionEvents.push("connected");
 	}
 
 	disconnected(): void {
-		this.disconnectedCount += 1;
+		this.connectionEvents.push("disconnected");
 	}
 
 	reconnected(): void {
-		this.reconnectedCount += 1;
+		this.connectionEvents.push("reconnected");
 	}
 
 	statusWatchFailed(cause: FailureObservation): void {

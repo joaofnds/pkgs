@@ -239,6 +239,7 @@ export class NatsBroker implements Broker {
 			const dialled = this.dial();
 			try {
 				this.session = await untilAborted(dialled, signal);
+				this.probe.connected();
 				return;
 			} catch (cause) {
 				if (signal.aborted) {

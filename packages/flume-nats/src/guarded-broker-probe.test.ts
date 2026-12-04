@@ -49,9 +49,11 @@ describe(GuardedBrokerProbe, () => {
 			occurrences: 1,
 		});
 
-		expect(delegate.connectedCount).toBe(1);
-		expect(delegate.disconnectedCount).toBe(1);
-		expect(delegate.reconnectedCount).toBe(1);
+		expect(delegate.connectionEvents).toEqual([
+			"connected",
+			"disconnected",
+			"reconnected",
+		]);
 		expect(delegate.statusWatchFailures).toEqual([
 			{ name: "TypeError", message: "status stream failed" },
 		]);
