@@ -83,6 +83,7 @@ export * from "./ports/publish-rejected-error";
 export * from "./ports/publish-unknown-error";
 export * from "./ports/publisher";
 export type { Random } from "./ports/random";
+export * from "./ports/reconnect-delay";
 export type { BackoffFallback } from "./ports/recovery/backoff-fallback";
 export { RetryDelayPolicy } from "./ports/recovery/retry-delay-policy";
 export * from "./ports/settlement-unconfirmed-error";
