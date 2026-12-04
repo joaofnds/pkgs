@@ -1,6 +1,7 @@
 import { validateAddressPart } from "../domain/address-part";
 import { DeadLetter, ParkingSource } from "../domain/dead-letter";
 import { DeliveryMode } from "../domain/delivery-mode";
+import { Envelope } from "../domain/envelope";
 import { Event } from "../domain/event";
 import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
 import { PermanentFailure } from "../domain/permanent-failure";
@@ -12,7 +13,6 @@ import { DeliveryStage } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { RetryDelayPolicy } from "../ports/recovery/retry-delay-policy";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
-import { Envelope } from "./envelope";
 import { GuardedProbe } from "./guarded-probe";
 
 export class WorkerAttempt {

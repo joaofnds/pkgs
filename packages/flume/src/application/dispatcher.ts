@@ -1,3 +1,4 @@
+import { Envelope } from "../domain/envelope";
 import { EventId } from "../domain/event-id";
 import { MAX_PAYLOAD_BYTES, validateFrameSize } from "../domain/frame-limits";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
@@ -11,7 +12,6 @@ import { PublishUnknownError } from "../ports/publish-unknown-error";
 import { Publisher } from "../ports/publisher";
 import { Random } from "../ports/random";
 import { Deadline } from "./deadline";
-import { Envelope } from "./envelope";
 import { GuardedProbe, PublishFailure } from "./guarded-probe";
 import { PublishWindow } from "./publish-window";
 

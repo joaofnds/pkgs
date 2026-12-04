@@ -1,16 +1,12 @@
 export * from "./application/consumer-stop-failed-error";
 export * from "./application/dispatcher";
 export * from "./application/duplicate-subscription-error";
-export * from "./application/envelope";
-export * from "./application/envelope-error";
 export * from "./application/flume";
 export * from "./application/guarded-probe";
-export * from "./application/invalid-envelope-error";
 export {
 	PUBLISH_WINDOW_MAX_BYTES,
 	PUBLISH_WINDOW_MAX_COUNT,
 } from "./application/publish-window";
-export * from "./application/unsupported-envelope-version-error";
 export * from "./application/worker";
 export * from "./application/worker-already-started-error";
 export * from "./application/worker-ended-error";
@@ -41,6 +37,8 @@ export type {
 	RetryDelayOptions,
 	RetryDelaySettings,
 } from "./domain/delivery-settings";
+export * from "./domain/envelope";
+export * from "./domain/envelope-error";
 export * from "./domain/event";
 export * from "./domain/event-handler";
 export * from "./domain/event-id";
@@ -48,6 +46,7 @@ export * from "./domain/frame-limits";
 export * from "./domain/frame-too-large-error";
 export * from "./domain/invalid-dead-letter-error";
 export * from "./domain/invalid-delivery-error";
+export * from "./domain/invalid-envelope-error";
 export * from "./domain/invalid-event-id-error";
 export * from "./domain/invalid-flume-configuration-error";
 export * from "./domain/invalid-retry-policy-error";
@@ -57,6 +56,7 @@ export * from "./domain/subscription";
 export * from "./domain/topic";
 export * from "./domain/topology-mismatch-error";
 export * from "./domain/truncated-dead-letter-error";
+export * from "./domain/unsupported-envelope-version-error";
 export type { CancelTimer, Clock } from "./ports/clock";
 export { assertTimerDelay, MAX_TIMER_DELAY_MS } from "./ports/clock";
 export * from "./ports/codec";

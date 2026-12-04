@@ -112,6 +112,14 @@
 		{
 			"path": "./biome-plugins/settled-assertions.grit",
 			"includes": ["packages/**/*.test.ts", "packages/**/*.test.js"]
+		},
+		{
+			"path": "./biome-plugins/domain-depends-on-nothing.grit",
+			"includes": [
+				"packages/flume/src/domain/**",
+				"!packages/flume/src/domain/**/*.test.ts",
+				"!packages/flume/src/domain/**/*.test.js"
+			]
 		}
 	]
 }

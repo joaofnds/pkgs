@@ -1,0 +1,6 @@
+language js
+
+JsModuleSource() as $source where {
+	$source <: not r"[\"']\./.*",
+	register_diagnostic(span=$source, message="The domain depends on nothing outside it, so import only files in packages/flume/src/domain.")
+}

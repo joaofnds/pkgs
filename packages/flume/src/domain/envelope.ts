@@ -1,10 +1,3 @@
-import { EventId, MAX_EVENT_ID_PART_BYTES } from "../domain/event-id";
-import {
-	MAX_LIVE_FRAME_BYTES,
-	MAX_PAYLOAD_BYTES,
-	validateFrameSize,
-} from "../domain/frame-limits";
-import { Bytes } from "../ports/codec";
 import {
 	FIXED_HEADER_BYTES,
 	HEADER_LENGTH_OFFSET,
@@ -14,6 +7,12 @@ import {
 	TIMESTAMP_OFFSET,
 	VERSION,
 } from "./envelope-format";
+import { EventId, MAX_EVENT_ID_PART_BYTES } from "./event-id";
+import {
+	MAX_LIVE_FRAME_BYTES,
+	MAX_PAYLOAD_BYTES,
+	validateFrameSize,
+} from "./frame-limits";
 import { InvalidEnvelopeError } from "./invalid-envelope-error";
 import { UnsupportedEnvelopeVersionError } from "./unsupported-envelope-version-error";
 
@@ -24,15 +23,15 @@ export class Envelope {
 	readonly version = VERSION;
 	readonly id: EventId;
 	readonly dispatchedAt: Date;
-	readonly payload: Bytes;
+	readonly payload: Uint8Array;
 
-	constructor(props: { id: EventId; dispatchedAt: Date; payload: Bytes }) {
+	constructor(props: { id: EventId; dispatchedAt: Date; payload: Uint8Array }) {
 		this.id = props.id;
 		this.dispatchedAt = props.dispatchedAt;
 		this.payload = props.payload;
 	}
 
-	toBytes(): Bytes {
+	toBytes(): Uint8Array {
 		validateFrameSize(this.payload, MAX_PAYLOAD_BYTES);
 		return Envelope.encode(this, this.payload.length, (destination) => {
 			destination.set(this.payload);
@@ -43,8 +42,8 @@ export class Envelope {
 	static encode(
 		metadata: { id: EventId; dispatchedAt: Date },
 		capacity: number,
-		writePayload: (destination: Bytes) => number,
-	): Bytes {
+		writePayload: (destination: Uint8Array) => number,
+	): Uint8Array {
 		const dispatchedAt = metadata.dispatchedAt.getTime();
 		Envelope.validateTimestamp(dispatchedAt);
 		if (!(metadata.id instanceof EventId)) {
@@ -77,7 +76,7 @@ export class Envelope {
 		return frame.subarray(0, headerLength + written);
 	}
 
-	static parse(bytes: Bytes): Envelope {
+	static parse(bytes: Uint8Array): Envelope {
 		validateFrameSize(bytes, MAX_LIVE_FRAME_BYTES);
 		if (bytes.byteLength === 0) throw new InvalidEnvelopeError("version");
 
