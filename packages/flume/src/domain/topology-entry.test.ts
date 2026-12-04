@@ -202,7 +202,12 @@ describe(TopologyEntry, () => {
 			};
 
 			function entry(settings: unknown): Uint8Array {
-				return json({ owner: "billing", declaredAt: 1, state: "active", settings });
+				return json({
+					owner: "billing",
+					declaredAt: 1,
+					state: "active",
+					settings,
+				});
 			}
 
 			it.each([
