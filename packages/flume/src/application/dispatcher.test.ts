@@ -45,10 +45,11 @@ describe(Dispatcher, () => {
 	let probe: FakeProbe;
 
 	beforeEach(() => {
-		broker = new FakeBroker();
 		codec = new JsonCodec();
 		clock = new FakeClock(new Date("2026-06-18T12:00:00.000Z"));
 		random = new FakeRandom();
+		broker = new FakeBroker();
+		broker.attach({ id: "0000000000000001", clock, random });
 		probe = new FakeProbe();
 	});
 

@@ -1,9 +1,16 @@
-import { FakeBroker } from "@joaofnds/flume/testing";
+import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import { brokerContractTests } from "../src";
+
+const LEASE_MS = 50;
 
 brokerContractTests({
 	name: "FakeBroker",
 	deliveryTimeoutMs: 200,
-	connect: async () => new FakeBroker(),
-	disconnect: async () => {},
+	server: () => {
+		const server = new FakeServer(LEASE_MS);
+		return {
+			broker: () => new FakeBroker(server),
+			close: async () => {},
+		};
+	},
 });

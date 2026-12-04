@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import {
+	BrokerAlreadyAttachedError,
+	BrokerNotAttachedError,
 	type DeliveredMessage,
 	DeliveryMode,
 	EventId,
@@ -13,7 +15,11 @@ import {
 import { anError } from "../test-support/an-error";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "./fake-broker";
+import { FakeClock } from "./fake-clock";
+import { FakeRandom } from "./fake-random";
 import { RecordingHandler } from "./recording-handler";
+
+const INSTANCE = "0000000000000001";
 
 describe(FakeBroker, () => {
 	const sub = new Subscription({
@@ -25,11 +31,14 @@ describe(FakeBroker, () => {
 		delivery: DeliveryMode.Competing,
 	});
 	const eventId = new EventId({ producer: "billing", value: "order-42" });
+	let clock: FakeClock;
 	let broker: FakeBroker;
 	let delivered: DeliveredMessage[];
 
 	beforeEach(async () => {
+		clock = new FakeClock();
 		broker = new FakeBroker();
+		broker.attach({ id: INSTANCE, clock, random: new FakeRandom() });
 		delivered = [];
 		await broker.consume(sub, async (msg) => {
 			delivered.push(msg);
@@ -340,20 +349,35 @@ describe(FakeBroker, () => {
 			]);
 		});
 
-		it("redelivers a message whose delivery callback rejects as the next attempt", async () => {
+		it("redelivers a message whose delivery callback rejects as the next attempt once its lease ends", async () => {
 			const charge = await member(subscription("charge"), async (msg) => {
 				if (msg.deliveryCount === 1) throw new Error("handler crashed");
 
 				await msg.ack();
 			});
-
 			await publish(1);
+			await broker.idle();
+
+			clock.advance(broker.server.leaseMs);
 			await broker.idle();
 
 			expect(attempts(charge.seen)).toEqual([
 				[1, 1],
 				[1, 2],
 			]);
+		});
+
+		it("keeps a message whose delivery callback rejects until its lease ends", async () => {
+			const charge = await member(subscription("charge"), async () => {
+				throw new Error("handler crashed");
+			});
+			await publish(1);
+			await broker.idle();
+
+			clock.advance(broker.server.leaseMs - 1);
+			await broker.idle();
+
+			expect(attempts(charge.seen)).toEqual([[1, 1]]);
 		});
 
 		it("hands a stopped member's unsettled delivery to another member as the next attempt", async () => {
@@ -410,6 +434,136 @@ describe(FakeBroker, () => {
 			await idle;
 
 			expect(finished).toBe(true);
+		});
+	});
+
+	describe("when attached", () => {
+		it("refuses a second attachment, naming the instance it is attached to", () => {
+			const second = () =>
+				broker.attach({
+					id: "0000000000000002",
+					clock,
+					random: new FakeRandom(),
+				});
+
+			expect(second).toThrow(
+				anError(BrokerAlreadyAttachedError, { instanceId: INSTANCE }),
+			);
+		});
+
+		it("delivers a broadcast message with the attached instance id", async () => {
+			const fanout = new Subscription({
+				topic: new Topic("cache.invalidated"),
+				namespace: "billing",
+				name: "evict",
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 1 }),
+				delivery: DeliveryMode.Broadcast,
+			});
+			const seen: DeliveredMessage[] = [];
+			await broker.consume(fanout, async (msg) => {
+				seen.push(msg);
+			});
+
+			await broker.deliverFresh(fanout, { id: "1", body: new Uint8Array() });
+
+			expect(seen[0].instanceId).toBe(INSTANCE);
+		});
+	});
+
+	describe("when two instances share a server", () => {
+		const orders = new Topic("orders");
+		let second: FakeBroker;
+
+		beforeEach(() => {
+			second = new FakeBroker(broker.server);
+			second.attach({
+				id: "0000000000000002",
+				clock,
+				random: new FakeRandom(),
+			});
+		});
+
+		function subscription(delivery: DeliveryMode) {
+			return new Subscription({
+				topic: orders,
+				namespace: "billing",
+				name: "charge",
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 1 }),
+				delivery,
+			});
+		}
+
+		async function consumeOn(on: FakeBroker, to: Subscription) {
+			const seen: DeliveredMessage[] = [];
+			await on.consume(to, async (msg) => {
+				seen.push(msg);
+				await msg.ack();
+			});
+			return seen;
+		}
+
+		it("hands each message of a competing subscription to one instance", async () => {
+			const competing = subscription(DeliveryMode.Competing);
+			const atFirst = await consumeOn(broker, competing);
+			const atSecond = await consumeOn(second, competing);
+
+			await broker.publish(orders, Uint8Array.of(1), eventId);
+			await second.publish(orders, Uint8Array.of(2), eventId);
+			await Promise.all([broker.idle(), second.idle()]);
+
+			expect(
+				[...atFirst, ...atSecond].map((msg) => msg.body[0]).sort(),
+			).toEqual([1, 2]);
+		});
+
+		it("delivers every message of a broadcast subscription to each instance under its id", async () => {
+			const broadcast = subscription(DeliveryMode.Broadcast);
+			const atFirst = await consumeOn(broker, broadcast);
+			const atSecond = await consumeOn(second, broadcast);
+
+			await broker.publish(orders, Uint8Array.of(1), eventId);
+			await Promise.all([broker.idle(), second.idle()]);
+
+			expect(
+				[...atFirst, ...atSecond].map((msg) => [msg.body[0], msg.instanceId]),
+			).toEqual([
+				[1, INSTANCE],
+				[1, "0000000000000002"],
+			]);
+		});
+
+		it("records what either instance publishes", async () => {
+			await second.publish(orders, Uint8Array.of(1), eventId);
+
+			expect(broker.publishedTo(orders).map((m) => m.body)).toEqual([
+				Uint8Array.of(1),
+			]);
+		});
+	});
+
+	describe("when not attached", () => {
+		const unattached = () => new FakeBroker();
+
+		it("refuses a publish", async () => {
+			const publishing = unattached().publish(
+				sub.topic,
+				new Uint8Array(),
+				eventId,
+			);
+
+			expect(await rejectionOf(publishing)).toBeInstanceOf(
+				BrokerNotAttachedError,
+			);
+		});
+
+		it("refuses to prepare a consumer", async () => {
+			const preparing = unattached().prepare(sub, async () => {});
+
+			expect(await rejectionOf(preparing)).toBeInstanceOf(
+				BrokerNotAttachedError,
+			);
 		});
 	});
 

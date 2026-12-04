@@ -2,6 +2,7 @@ import {
 	activateConsumer,
 	assertTimerDelay,
 	Broker,
+	BrokerNotAttachedError,
 	Clock,
 	Codec,
 	DeliveredMessage,
@@ -9,6 +10,7 @@ import {
 	Envelope,
 	EventHandler,
 	Flume,
+	FlumeInstance,
 	Probe,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -16,7 +18,6 @@ import {
 	SubscribeOptions,
 	Subscription,
 } from "@joaofnds/flume";
-import { BroadcastIdentityError } from "./broadcast-identity-error";
 import {
 	destinationId,
 	destinationLabel,
@@ -107,12 +108,10 @@ export class DeliveryLedger {
 		namespace: string;
 		broker: Broker;
 		codec: Codec;
-		instanceId?: string;
 	}): LedgerInstance {
-		const instanceId = props.instanceId;
 		const flume = new Flume({
 			namespace: props.namespace,
-			broker: this.observeBroker(props.broker, props.codec, instanceId),
+			broker: this.observeBroker(props.broker, props.codec),
 			codec: props.codec,
 			clock: this.clock,
 			random: this.random,
@@ -122,7 +121,7 @@ export class DeliveryLedger {
 		return {
 			flume,
 			subscribe: (topic, name, options = {}) =>
-				this.subscribe(flume, instanceId, topic, name, options),
+				this.subscribe(flume, topic, name, options),
 			emit: (topic, key, options = {}) => this.emit(flume, topic, key, options),
 		};
 	}
@@ -182,7 +181,6 @@ export class DeliveryLedger {
 
 	private subscribe(
 		flume: Flume,
-		instance: string | undefined,
 		topic: string,
 		name: string,
 		options: LedgerSubscribeOptions,
@@ -193,7 +191,7 @@ export class DeliveryLedger {
 			namespace: flume.namespace,
 			subscription: name,
 			delivery: subscription.delivery,
-			instance,
+			instance: flume.instanceId,
 		});
 		const id = destinationId(destination);
 
@@ -273,13 +271,13 @@ export class DeliveryLedger {
 		}
 	}
 
-	private observeBroker(
-		broker: Broker,
-		codec: Codec,
-		instance: string | undefined,
-	): Broker {
-		const prepare: Broker["prepare"] = (sub, deliver, signal) =>
-			broker.prepare(
+	private observeBroker(broker: Broker, codec: Codec): Broker {
+		let attached: FlumeInstance | undefined;
+		const prepare: Broker["prepare"] = (sub, deliver, signal) => {
+			if (!attached) throw new BrokerNotAttachedError();
+
+			const instance = attached.id;
+			return broker.prepare(
 				sub,
 				(message) => {
 					this.delivered(sub, instance, codec, message);
@@ -287,9 +285,14 @@ export class DeliveryLedger {
 				},
 				signal,
 			);
+		};
 		return {
 			get lifetime() {
 				return broker.lifetime;
+			},
+			attach: (instance) => {
+				broker.attach(instance);
+				attached = instance;
 			},
 			publish: (topic, body, eventId) => broker.publish(topic, body, eventId),
 			prepare,
@@ -300,7 +303,7 @@ export class DeliveryLedger {
 
 	private delivered(
 		sub: Subscription,
-		instance: string | undefined,
+		instance: string,
 		codec: Codec,
 		message: DeliveredMessage,
 	): void {
@@ -445,11 +448,10 @@ function destinationFor({
 	readonly namespace: string;
 	readonly subscription: string;
 	readonly delivery: DeliveryMode | undefined;
-	readonly instance: string | undefined;
+	readonly instance: string;
 }): LedgerDestination {
 	if (delivery !== DeliveryMode.Broadcast)
 		return { topic, namespace, subscription };
-	if (!instance) throw new BroadcastIdentityError(topic, subscription);
 
 	return { topic, namespace, subscription, instanceId: instance };
 }

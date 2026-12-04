@@ -23,11 +23,12 @@ const NAMESPACE = "tck";
 export class ContractFixture {
 	readonly topic: string;
 	private readonly instances: Flume[] = [];
+	private direct?: Broker;
 	private readonly consumers: RunningConsumer[] = [];
 	private readonly gates: Gate[] = [];
 
 	constructor(
-		readonly broker: Broker,
+		private readonly broker: () => Broker,
 		private readonly wait: ConditionWait,
 		private readonly random: Random,
 	) {
@@ -35,15 +36,29 @@ export class ContractFixture {
 	}
 
 	instance(): Flume {
+		return this.instanceOn(this.broker());
+	}
+
+	private instanceOn(broker: Broker): Flume {
 		const instance = new Flume({
 			namespace: NAMESPACE,
-			broker: this.broker,
+			broker,
 			codec: new JsonCodec(),
+			random: this.random,
 			probe: new FakeProbe(),
 		});
 
 		this.instances.push(instance);
 		return instance;
+	}
+
+	private directBroker(): Broker {
+		if (this.direct) return this.direct;
+
+		const broker = this.broker();
+		this.instanceOn(broker);
+		this.direct = broker;
+		return broker;
 	}
 
 	handler(
@@ -71,7 +86,7 @@ export class ContractFixture {
 		name: string,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
-		const consumer = await this.broker.consume(
+		const consumer = await this.directBroker().consume(
 			this.subscription(name),
 			deliver,
 		);
@@ -88,7 +103,7 @@ export class ContractFixture {
 	}
 
 	publish(body: Uint8Array): Promise<void> {
-		return this.broker.publish(
+		return this.directBroker().publish(
 			new Topic(this.topic),
 			body,
 			new EventId({ producer: NAMESPACE, value: this.random.id() }),

@@ -77,6 +77,7 @@ export class Flume {
 			probe,
 			props.onConsumerEnded,
 		);
+		props.broker.attach({ id: this.instanceId, clock, random });
 	}
 
 	async emit(

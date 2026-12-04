@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeBroker } from "@joaofnds/flume/testing";
+import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import {
 	ConditionTimeoutError,
 	ContractCaseName,
@@ -8,6 +8,8 @@ import {
 } from "../src";
 import { ASSERTION, mutants } from "./contract-mutants";
 import { rejectionOf } from "./rejection-of";
+
+const LEASE_MS = 20;
 
 function failedOn(failure: unknown): unknown {
 	if (failure instanceof ConditionTimeoutError) return failure.condition;
@@ -26,8 +28,14 @@ describe("broker contract cases", () => {
 					{
 						name: "mutant",
 						deliveryTimeoutMs: 100,
-						connect: async () => mutant.broker(new FakeBroker()),
-						disconnect: async () => {},
+						server: () => {
+							const server = new FakeServer(LEASE_MS);
+							const decorate = mutant.decorator();
+							return {
+								broker: () => decorate(new FakeBroker(server)),
+								close: async () => {},
+							};
+						},
 					},
 					contractCases[name as ContractCaseName],
 				),

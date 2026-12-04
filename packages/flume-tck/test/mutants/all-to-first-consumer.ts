@@ -1,8 +1,13 @@
-import { PreparedConsumer, Subscription } from "@joaofnds/flume";
+import { Broker, PreparedConsumer, Subscription } from "@joaofnds/flume";
 import { BrokerDecorator, Deliver } from "./broker-decorator";
 
 export class AllToFirstConsumer extends BrokerDecorator {
-	private readonly first = new Map<string, Deliver>();
+	constructor(
+		inner: Broker,
+		private readonly first: Map<string, Deliver>,
+	) {
+		super(inner);
+	}
 
 	override prepare(
 		sub: Subscription,

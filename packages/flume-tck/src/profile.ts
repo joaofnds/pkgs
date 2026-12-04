@@ -1,8 +1,12 @@
 import { Broker } from "@joaofnds/flume";
 
+export interface BrokerServer<B extends Broker = Broker> {
+	broker(): B;
+	close(): Promise<void>;
+}
+
 export interface BrokerProfile<B extends Broker = Broker> {
 	readonly name: string;
 	readonly deliveryTimeoutMs: number;
-	connect(): Promise<B>;
-	disconnect(broker: B): Promise<void>;
+	server(): BrokerServer<B>;
 }

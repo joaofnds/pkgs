@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import {
+	type Broker,
+	BrokerAlreadyAttachedError,
+	BrokerNotAttachedError,
 	type DeliveredMessage,
 	DeliveryMode,
 	EventId,
@@ -10,7 +13,11 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
+import {
+	FakeClock,
+	FakeRandom,
+	RecordingHandler,
+} from "@joaofnds/flume/testing";
 import { ForeignParkingDestinationError } from "../src/foreign-parking-destination-error";
 import { LossyNetwork } from "../src/lossy-network";
 import { rejectionOf } from "./rejection-of";
@@ -25,21 +32,25 @@ describe(LossyNetwork, () => {
 		retry: new RetryPolicy({ maxAttempts: 1 }),
 		delivery: DeliveryMode.Competing,
 	});
+	const eventId = new EventId({ producer: "billing", value: "order-42" });
+	let clock: FakeClock;
+	let broker: Broker;
 	let delivered: DeliveredMessage[];
 	let running: RunningConsumer;
 
 	beforeEach(async () => {
-		const clock = new FakeClock();
-		const broker = new LossyNetwork(clock).broker("0000000000000001");
+		clock = new FakeClock();
+		broker = new LossyNetwork(clock).broker();
+		broker.attach({
+			id: "0000000000000001",
+			clock,
+			random: new FakeRandom(),
+		});
 		delivered = [];
 		running = await broker.consume(sub, async (message) => {
 			delivered.push(message);
 		});
-		await broker.publish(
-			topic,
-			Uint8Array.of(1),
-			new EventId({ producer: "billing", value: "order-42" }),
-		);
+		await broker.publish(topic, Uint8Array.of(1), eventId);
 		clock.advance(0);
 	});
 
@@ -49,6 +60,42 @@ describe(LossyNetwork, () => {
 		const parked = delivery.park(sub.parkingAddress(), delivery.body);
 
 		expect(await parked).toBeUndefined();
+	});
+
+	it("refuses a second attachment, naming the instance it is attached to", () => {
+		const second = () =>
+			broker.attach({
+				id: "0000000000000002",
+				clock,
+				random: new FakeRandom(),
+			});
+
+		expect(second).toThrow(
+			expect.objectContaining({
+				constructor: BrokerAlreadyAttachedError,
+				instanceId: "0000000000000001",
+			}),
+		);
+	});
+
+	describe("when not attached", () => {
+		const unattached = () => new LossyNetwork(new FakeClock()).broker();
+
+		it("refuses a publish", async () => {
+			const publishing = unattached().publish(topic, Uint8Array.of(1), eventId);
+
+			expect(await rejectionOf(publishing)).toBeInstanceOf(
+				BrokerNotAttachedError,
+			);
+		});
+
+		it("refuses a consumer", async () => {
+			const consuming = unattached().consume(sub, async () => {});
+
+			expect(await rejectionOf(consuming)).toBeInstanceOf(
+				BrokerNotAttachedError,
+			);
+		});
 	});
 
 	describe("when parking is refused", () => {

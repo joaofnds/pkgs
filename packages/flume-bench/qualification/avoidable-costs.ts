@@ -135,7 +135,7 @@ async function corePath(size: number) {
 	try {
 		return await awaitedMicros(2000, 5000, async () => {
 			await flume.emit("costs", payload);
-			const [message] = broker.published.splice(0);
+			const [message] = broker.server.published.splice(0);
 			await broker.deliverFresh(subscription, {
 				id: String(id++),
 				body: message.body,

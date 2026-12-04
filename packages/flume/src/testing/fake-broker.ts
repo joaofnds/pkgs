@@ -3,6 +3,8 @@ import { EventId } from "../domain/event-id";
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { BrokerAlreadyAttachedError } from "../ports/broker-already-attached-error";
+import { BrokerNotAttachedError } from "../ports/broker-not-attached-error";
 import { Bytes } from "../ports/codec";
 import {
 	activateConsumer,
@@ -12,6 +14,7 @@ import {
 	RunningConsumer,
 } from "../ports/consumer";
 import { ConsumerLifetime } from "../ports/consumer-lifetime";
+import { FlumeInstance } from "../ports/flume-instance";
 import {
 	PublishRefusedCause,
 	PublishRefusedError,
@@ -25,26 +28,47 @@ import {
 	DeliverySession,
 	FakeDeliveredMessage,
 } from "./fake-delivered-message";
-import { FakeGroup, GroupMember, ReadyDelivery } from "./fake-group";
+import { GroupMember, ReadyDelivery } from "./fake-group";
+import { FakeServer } from "./fake-server";
 import { HeldPublish } from "./held-publish";
 import { PublishedMessage } from "./published-message";
 
+interface JoinedMember {
+	readonly key: string;
+	readonly member: GroupMember;
+}
+
 export class FakeBroker implements Broker {
 	readonly lifetime = new ConsumerLifetime();
-	readonly published: PublishedMessage[] = [];
 	readonly heldPublishes: HeldPublish[] = [];
 	private readonly heldCountWaiters: { count: number; reached: () => void }[] =
 		[];
 	private holding = false;
 	private publishFailure?: (eventId: EventId) => Error;
 	readonly deliveries: FakeDeliveredMessage[] = [];
-	private readonly groups = new Map<string, FakeGroup>();
+	private readonly joined: JoinedMember[] = [];
 	private readonly idleWaiters: (() => void)[] = [];
 	private callbacksRunning = 0;
-	private sequence = 0;
 	private ackError: unknown;
+	private attached?: FlumeInstance;
 
-	constructor(readonly instanceId = "0000000000000001") {}
+	constructor(readonly server = new FakeServer()) {}
+
+	get published(): readonly PublishedMessage[] {
+		return this.server.published;
+	}
+
+	attach(instance: FlumeInstance): void {
+		if (this.attached) throw new BrokerAlreadyAttachedError(this.attached.id);
+
+		this.attached = instance;
+	}
+
+	private requireAttached(): FlumeInstance {
+		if (!this.attached) throw new BrokerNotAttachedError();
+
+		return this.attached;
+	}
 
 	failAcksWith(error: unknown): void {
 		this.ackError = error;
@@ -70,23 +94,11 @@ export class FakeBroker implements Broker {
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		this.requireAttached();
 		if (this.publishFailure) throw this.publishFailure(eventId);
 		if (this.holding) await this.hold(new HeldPublish(topic, body));
 
-		this.record(topic, body);
-		this.route(topic, body);
-	}
-
-	private route(topic: Topic, body: Bytes): void {
-		this.sequence += 1;
-		const entry = { id: `${this.sequence}`, body };
-
-		for (const group of this.groups.values())
-			if (group.sub.topic.equals(topic)) group.offer(entry);
-	}
-
-	private record(destination: Topic | ParkingAddress, body: Bytes): void {
-		this.published.push(new PublishedMessage(destination, body));
+		this.server.append(topic, body);
 	}
 
 	private hold(held: HeldPublish): Promise<void> {
@@ -115,6 +127,9 @@ export class FakeBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
+		const { clock } = this.requireAttached();
+		const key = this.groupKey(sub);
+		const group = this.server.group(key, sub);
 		const lifetime = new ConsumerLifetime("starting");
 		let member: GroupMember | undefined;
 		return {
@@ -123,28 +138,37 @@ export class FakeBroker implements Broker {
 				if (lifetime.state.status !== "starting")
 					throw new Error("consumer cannot activate");
 
-				member = this.group(sub).join((msg) => this.track(deliver, msg));
+				member = group.join({
+					deliver: (msg) => this.track(deliver, msg),
+					message: (delivery, session) => {
+						const msg = this.message(sub, delivery, session);
+						this.deliveries.push(msg);
+						return msg;
+					},
+					clock,
+				});
+				this.joined.push({ key, member });
 				lifetime.resume();
 			},
 			stop: async () => {
-				if (member) this.group(sub).leave(member);
+				if (member) group.leave(member);
 
 				lifetime.stop();
 			},
 		};
 	}
 
-	private group(sub: Subscription): FakeGroup {
-		const existing = this.groups.get(sub.key());
-		if (existing) return existing;
+	private groupKey(sub: Subscription): string {
+		if (sub.delivery !== DeliveryMode.Broadcast) return sub.key();
 
-		const group = new FakeGroup(sub, (delivery, session) => {
-			const msg = this.message(sub, delivery, session);
-			this.deliveries.push(msg);
-			return msg;
-		});
-		this.groups.set(sub.key(), group);
-		return group;
+		return JSON.stringify([sub.key(), this.requireAttached().id]);
+	}
+
+	private latestMember(sub: Subscription): GroupMember | undefined {
+		const key = this.groupKey(sub);
+		return this.joined.findLast(
+			(joined) => joined.key === key && !joined.member.stopped,
+		)?.member;
 	}
 
 	idle(): Promise<void> {
@@ -174,16 +198,13 @@ export class FakeBroker implements Broker {
 	}
 
 	isConsuming(sub: Subscription): boolean {
-		return this.groups.get(sub.key())?.latest() !== undefined;
+		return this.latestMember(sub) !== undefined;
 	}
 
 	publishedTo(
 		destination: Topic | ParkingAddress | string,
 	): PublishedMessage[] {
-		const key = (
-			typeof destination === "string" ? new Topic(destination) : destination
-		).key();
-		return this.published.filter((m) => m.destination.key() === key);
+		return this.server.publishedTo(destination);
 	}
 
 	async deliverFresh(
@@ -217,11 +238,11 @@ export class FakeBroker implements Broker {
 			topic?: Topic;
 		},
 	): Promise<FakeDeliveredMessage> {
-		const group = this.groups.get(sub.key());
-		if (!group)
+		const key = this.groupKey(sub);
+		if (!this.joined.some((joined) => joined.key === key))
 			throw new FakeBrokerMisuseError("unregistered-consumer", sub.key());
 
-		const member = group.latest();
+		const member = this.latestMember(sub);
 		if (!member) throw new FakeBrokerMisuseError("stopped-consumer", sub.key());
 
 		const delivered = this.message(
@@ -241,7 +262,9 @@ export class FakeBroker implements Broker {
 		topic = sub.topic,
 	): FakeDeliveredMessage {
 		const instanceId =
-			sub.delivery === DeliveryMode.Broadcast ? this.instanceId : undefined;
+			sub.delivery === DeliveryMode.Broadcast
+				? this.requireAttached().id
+				: undefined;
 		const delivered = new FakeDeliveredMessage(
 			topic,
 			delivery.entry.id,
@@ -257,7 +280,7 @@ export class FakeBroker implements Broker {
 							sub.name,
 						);
 
-					this.record(destination, frame);
+					this.server.record(destination, frame);
 				},
 			},
 		);

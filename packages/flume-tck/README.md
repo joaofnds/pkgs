@@ -17,13 +17,27 @@ import { brokerContractTests } from "@joaofnds/flume-tck";
 brokerContractTests({
 	name: "Redis",
 	deliveryTimeoutMs: 20_000,
-	connect: () => connectBroker(),
-	disconnect: (broker) => broker.close(),
+	server: () => {
+		const brokers: RedisBroker[] = [];
+		return {
+			broker: () => {
+				const broker = new RedisBroker(url);
+				brokers.push(broker);
+				return broker;
+			},
+			close: async () => {
+				await Promise.all(brokers.map((broker) => broker.close()));
+			},
+		};
+	},
 });
 ```
 
-The kit connects a broker for each case, runs the case on a topic no other case
-uses, stops every consumer the case started and then disconnects the broker.
+The kit asks the profile for a server for each case and runs the case on a topic
+no other case uses. Every Flume instance the case builds gets its own broker from
+that server, since a broker serves the one instance that attached it. After the
+case the kit stops every instance and consumer it started and then closes the
+server, which closes every broker it made.
 
 `deliveryTimeoutMs` bounds every wait for something the case expects, including
 a redelivery, so it must exceed the adapter's lease. A case never sleeps a fixed

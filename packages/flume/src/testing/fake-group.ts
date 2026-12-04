@@ -1,4 +1,5 @@
 import { Subscription } from "../domain/subscription";
+import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
 import { DeliveredMessage } from "../ports/consumer";
 import {
@@ -6,8 +7,16 @@ import {
 	FakeDeliveredMessage,
 } from "./fake-delivered-message";
 
-export interface GroupMember {
+export interface MemberConnection {
 	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
+	readonly message: (
+		delivery: ReadyDelivery,
+		session: DeliverySession,
+	) => FakeDeliveredMessage;
+	readonly clock: Clock;
+}
+
+export interface GroupMember extends MemberConnection {
 	inFlight: number;
 	stopped: boolean;
 }
@@ -33,14 +42,11 @@ export class FakeGroup {
 
 	constructor(
 		readonly sub: Subscription,
-		private readonly message: (
-			delivery: ReadyDelivery,
-			session: DeliverySession,
-		) => FakeDeliveredMessage,
+		private readonly leaseMs: number,
 	) {}
 
-	join(deliver: (msg: DeliveredMessage) => Promise<void>): GroupMember {
-		const member: GroupMember = { deliver, inFlight: 0, stopped: false };
+	join(connection: MemberConnection): GroupMember {
+		const member: GroupMember = { ...connection, inFlight: 0, stopped: false };
 
 		this.members.push(member);
 		this.dispatchReady();
@@ -56,10 +62,6 @@ export class FakeGroup {
 			if (delivery.member === member) this.release(msg, delivery);
 
 		this.dispatchReady();
-	}
-
-	latest(): GroupMember | undefined {
-		return this.members.at(-1);
 	}
 
 	offer(entry: GroupEntry): void {
@@ -83,7 +85,7 @@ export class FakeGroup {
 	}
 
 	private dispatch(member: GroupMember, delivery: ReadyDelivery): void {
-		const msg = this.message(delivery, {
+		const msg = member.message(delivery, {
 			isCurrent: () => this.held.has(msg),
 			settle: (outcome) => {
 				this.held.delete(msg);
@@ -103,8 +105,12 @@ export class FakeGroup {
 		const delivery = this.held.get(msg);
 		if (delivery === undefined) return;
 
-		this.release(msg, delivery);
-		this.dispatchReady();
+		this.held.delete(msg);
+		delivery.member.inFlight -= 1;
+		delivery.member.clock.after(this.leaseMs, () => {
+			this.retry(delivery);
+			this.dispatchReady();
+		});
 	}
 
 	private release(msg: FakeDeliveredMessage, delivery: HeldDelivery): void {

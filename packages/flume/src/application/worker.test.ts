@@ -129,6 +129,8 @@ function oversizedFrame(): Uint8Array {
 	return frame;
 }
 
+const INSTANCE = "0000000000000001";
+
 describe(Worker, () => {
 	const topic = new Topic("user.created");
 	const midJitter = 0.5;
@@ -140,9 +142,10 @@ describe(Worker, () => {
 	let workers: Worker[];
 
 	beforeEach(() => {
-		broker = new FakeBroker();
 		codec = new JsonCodec();
 		clock = new FakeClock();
+		broker = new FakeBroker();
+		broker.attach({ id: INSTANCE, clock, random: new FakeRandom(midJitter) });
 		probe = new FakeProbe();
 		handler = new RecordingHandler();
 		workers = [];
@@ -310,14 +313,14 @@ describe(Worker, () => {
 			count: 2,
 		});
 
-		const [parked] = broker.publishedTo(sub.parkingAddress(broker.instanceId));
+		const [parked] = broker.publishedTo(sub.parkingAddress(INSTANCE));
 		expect(parked.body.byteLength).toBeLessThanOrEqual(MAX_PARKING_FRAME_BYTES);
 		const original = DeadLetter.parse(parked.body);
 		expect(original.originalId).toBe(id.key());
 		expect(original.body).toEqual(body);
 		expect(original.details).toEqual({
 			source: { cause: "attempts-exhausted", eventId: id.key() },
-			destination: sub.parkingAddress(broker.instanceId).key(),
+			destination: sub.parkingAddress(INSTANCE).key(),
 			deliveryCount: 2,
 			parkedAt: clock.now(),
 			handlerInvoked: false,
@@ -439,7 +442,8 @@ describe(Worker, () => {
 	it.each(["", "fake-instance", "0123456789ABCDEF", "0123456789abcdef0"])(
 		"rejects a broadcast delivery with the instance id %p",
 		async (instanceId) => {
-			const receiver = new FakeBroker(instanceId);
+			const receiver = new FakeBroker();
+			receiver.attach({ id: instanceId, clock, random: new FakeRandom() });
 			const sub = subscription({
 				maxAttempts: 1,
 				delivery: DeliveryMode.Broadcast,

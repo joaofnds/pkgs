@@ -1,4 +1,3 @@
-export { BroadcastIdentityError } from "./broadcast-identity-error";
 export type {
 	LedgerEmitOptions,
 	LedgerInstance,

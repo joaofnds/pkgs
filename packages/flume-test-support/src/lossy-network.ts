@@ -1,11 +1,14 @@
 import {
 	activateConsumer,
 	Broker,
+	BrokerAlreadyAttachedError,
+	BrokerNotAttachedError,
 	Bytes,
 	Clock,
 	ConsumerLifetime,
 	DeliveredMessage,
 	DeliveryMode,
+	FlumeInstance,
 	ParkingAddress,
 	PreparedConsumer,
 	SettlementUnconfirmedError,
@@ -40,15 +43,29 @@ export class LossyNetwork {
 
 	constructor(private readonly clock: Clock) {}
 
-	broker(instanceId: string): Broker {
+	broker(): Broker {
+		let attached: FlumeInstance | undefined;
+		const requireAttached = () => {
+			if (!attached) throw new BrokerNotAttachedError();
+
+			return attached;
+		};
 		const prepare = async (
 			sub: Subscription,
 			deliver: (msg: DeliveredMessage) => Promise<void>,
-		) => this.join(sub, instanceId, deliver);
+		) => this.join(sub, requireAttached().id, deliver);
 		return {
 			lifetime: new ConsumerLifetime(),
+			attach: (instance) => {
+				if (attached) throw new BrokerAlreadyAttachedError(attached.id);
+
+				attached = instance;
+			},
 			prepare,
-			publish: async (topic, body) => this.append(topic, body),
+			publish: async (topic, body) => {
+				requireAttached();
+				this.append(topic, body);
+			},
 			consume: async (sub, deliver) =>
 				activateConsumer(await prepare(sub, deliver)),
 		};

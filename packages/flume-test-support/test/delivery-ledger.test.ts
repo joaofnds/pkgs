@@ -9,6 +9,7 @@ import {
 	Envelope,
 	EventId,
 	Flume,
+	FlumeInstance,
 	JsonCodec,
 	PreparedConsumer,
 	PublishRefusedError,
@@ -20,7 +21,6 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { FakeBroker, FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import { BroadcastIdentityError } from "../src/broadcast-identity-error";
 import {
 	DeliveryLedger,
 	LedgerInstance,
@@ -47,6 +47,10 @@ abstract class ForwardingBroker implements Broker {
 
 	get lifetime() {
 		return this.inner.lifetime;
+	}
+
+	attach(instance: FlumeInstance): void {
+		this.inner.attach(instance);
 	}
 
 	abstract publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void>;
@@ -186,9 +190,6 @@ function unquietFor(quietFor: number) {
 const CHARGE_LABEL = '"charge" on "orders" in "ns"';
 const AUDIT_LABEL = '"audit" on "orders" in "ns"';
 
-const FIRST = "0000000000000001";
-const SECOND = "0000000000000002";
-
 describe(DeliveryLedger, () => {
 	let clock: FakeClock;
 	let ledger: DeliveryLedger;
@@ -206,16 +207,18 @@ describe(DeliveryLedger, () => {
 		await Promise.all(running.map((flume) => flume.stop()));
 	});
 
+	function peer(): FakeBroker {
+		return new FakeBroker(broker.server);
+	}
+
 	function instance(
 		on: Broker = broker,
-		instanceId?: string,
 		withCodec: Codec = codec,
 	): LedgerInstance {
 		return ledger.instance({
 			namespace: "ns",
 			broker: on,
 			codec: withCodec,
-			instanceId,
 		});
 	}
 
@@ -273,7 +276,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("accepts the synthetic evidence fields in a caller codec's input representation", async () => {
-			const app = instance(broker, undefined, ledgerRecordCodec());
+			const app = instance(broker, ledgerRecordCodec());
 			const charge = app.subscribe(ORDERS, CHARGE);
 			await start(app);
 			await app.emit(ORDERS, ORDER, {
@@ -436,7 +439,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("refuses a tail enrollment the publish could still cross", () => {
-			const late = instance();
+			const late = instance(peer());
 
 			const enroll = () => late.subscribe(ORDERS, "new");
 
@@ -548,7 +551,7 @@ describe(DeliveryLedger, () => {
 			await first.emit(ORDERS, ORDER);
 			await broker.idle();
 			await first.flume.stop();
-			const successor = instance();
+			const successor = instance(peer());
 			successor.subscribe(ORDERS, CHARGE);
 			await start(successor);
 			ledger.observe(receipts[0]);
@@ -589,7 +592,7 @@ describe(DeliveryLedger, () => {
 			await first.emit(ORDERS, ORDER, { allowRedelivery: true });
 			await entered.promise;
 			await first.flume.stop();
-			const successor = instance();
+			const successor = instance(peer());
 			const observed = Promise.withResolvers<void>();
 			charge = successor.subscribe(ORDERS, CHARGE, {
 				handler: {
@@ -719,23 +722,12 @@ describe(DeliveryLedger, () => {
 		expect(await ledger.verify({ within: 0 })).toBeUndefined();
 	});
 
-	it("refuses a broadcast destination without the broker instance identity", () => {
-		const app = instance();
-
-		const subscribe = () =>
-			app.subscribe(ORDERS, "audit", { delivery: DeliveryMode.Broadcast });
-
-		expect(subscribe).toThrow(BroadcastIdentityError);
-		expect(subscribe).toThrow(
-			expect.objectContaining({ topic: ORDERS, subscription: "audit" }),
-		);
-	});
-
 	it("reports separately missing destinations with similar labels", async () => {
-		const app = instance(broker, SECOND);
-		app.subscribe(`orders.at.instance.${SECOND}`, "audit");
+		const app = instance();
+		const { instanceId } = app.flume;
+		app.subscribe(`orders.at.instance.${instanceId}`, "audit");
 		app.subscribe(ORDERS, "audit", { delivery: DeliveryMode.Broadcast });
-		await app.emit(`orders.at.instance.${SECOND}`, "competing-lost");
+		await app.emit(`orders.at.instance.${instanceId}`, "competing-lost");
 		await app.emit(ORDERS, "broadcast-lost");
 
 		const verifying = ledger.verify({ within: 0 });
@@ -744,11 +736,11 @@ describe(DeliveryLedger, () => {
 			new LostEventsError(
 				new Map([
 					[
-						`"audit" on "orders.at.instance.${SECOND}" in "ns"`,
+						`"audit" on "orders.at.instance.${instanceId}" in "ns"`,
 						["competing-lost"],
 					],
 					[
-						`"audit" on "orders" in "ns" at instance "${SECOND}"`,
+						`"audit" on "orders" in "ns" at instance "${instanceId}"`,
 						["broadcast-lost"],
 					],
 				]),
@@ -760,14 +752,15 @@ describe(DeliveryLedger, () => {
 		const audit = route(ORDERS, "audit", DeliveryMode.Broadcast);
 		let firstBroker: FakeBroker;
 		let secondBroker: FakeBroker;
+		let second: LedgerInstance;
 		let firstCopy: LedgerDestination;
 		let secondCopy: LedgerDestination;
 
 		beforeEach(async () => {
-			firstBroker = new FakeBroker(FIRST);
-			secondBroker = new FakeBroker(SECOND);
-			const first = instance(firstBroker, FIRST);
-			const second = instance(secondBroker, SECOND);
+			firstBroker = new FakeBroker();
+			secondBroker = new FakeBroker();
+			const first = instance(firstBroker);
+			second = instance(secondBroker);
 			const broadcast = { delivery: DeliveryMode.Broadcast };
 			const charge = first.subscribe(ORDERS, CHARGE);
 			firstCopy = first.subscribe(ORDERS, "audit", broadcast);
@@ -787,9 +780,10 @@ describe(DeliveryLedger, () => {
 
 		it("names the instance whose copy is unobserved", async () => {
 			expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject(
-				missingAt(`"audit" on "orders" in "ns" at instance "${SECOND}"`, [
-					ORDER,
-				]),
+				missingAt(
+					`"audit" on "orders" in "ns" at instance "${second.flume.instanceId}"`,
+					[ORDER],
+				),
 			);
 		});
 
@@ -817,14 +811,15 @@ describe(DeliveryLedger, () => {
 		const sub = route(ORDERS, CHARGE, DeliveryMode.Broadcast);
 		let firstBroker: FakeBroker;
 		let failing: FakeBroker;
+		let second: LedgerInstance;
 		let firstCopy: LedgerDestination;
 		let secondCopy: LedgerDestination;
 
 		beforeEach(async () => {
-			firstBroker = new FakeBroker(FIRST);
-			failing = new FakeBroker(SECOND);
-			const first = instance(firstBroker, FIRST);
-			const second = instance(failing, SECOND);
+			firstBroker = new FakeBroker();
+			failing = new FakeBroker();
+			const first = instance(firstBroker);
+			second = instance(failing);
 			const broadcast = {
 				delivery: DeliveryMode.Broadcast,
 				retry: new RetryPolicy({ maxAttempts: 1 }),
@@ -842,7 +837,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("parks the ledger's synthetic payload at that instance", () => {
-			expect(parkedPayload(failing, sub, SECOND)).toEqual({
+			expect(parkedPayload(failing, sub, second.flume.instanceId)).toEqual({
 				ledgerTopic: ORDERS,
 				ledgerKey: ORDER,
 			});
@@ -988,7 +983,7 @@ describe(DeliveryLedger, () => {
 			network = new LossyNetwork(clock);
 			entered = Promise.withResolvers<void>();
 			held = Promise.withResolvers<void>();
-			first = instance(network.broker(FIRST));
+			first = instance(network.broker());
 			charge = first.subscribe(ORDERS, CHARGE, {
 				handler: {
 					async handle() {
@@ -1020,7 +1015,7 @@ describe(DeliveryLedger, () => {
 				clock.advance(0);
 				await entered.promise;
 				await first.flume.stop();
-				const successor = instance(network.broker(SECOND));
+				const successor = instance(network.broker());
 				successor.subscribe(ORDERS, CHARGE);
 				await start(successor);
 			});

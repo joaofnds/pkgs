@@ -1,4 +1,5 @@
 import {
+	Broker,
 	Bytes,
 	EventId,
 	PreparedConsumer,
@@ -8,7 +9,12 @@ import {
 import { BrokerDecorator, Deliver } from "./broker-decorator";
 
 export class ForgetsWhileOffline extends BrokerDecorator {
-	private readonly running = new Map<string, number>();
+	constructor(
+		inner: Broker,
+		private readonly running: Map<string, number>,
+	) {
+		super(inner);
+	}
 
 	override async publish(
 		topic: Topic,

@@ -8,9 +8,9 @@ export async function runContractCase<B extends Broker>(
 	profile: BrokerProfile<B>,
 	contractCase: ContractCase,
 ): Promise<void> {
-	const broker = await profile.connect();
+	const server = profile.server();
 	const fixture = new ContractFixture(
-		broker,
+		() => server.broker(),
 		new ConditionWait(new SystemClock(), profile.deliveryTimeoutMs),
 		new SystemRandom(),
 	);
@@ -18,7 +18,7 @@ export async function runContractCase<B extends Broker>(
 
 	await contractCase(fixture).catch((failure) => failures.push(failure));
 	await fixture.close().catch((failure) => failures.push(failure));
-	await profile.disconnect(broker).catch((failure) => failures.push(failure));
+	await server.close().catch((failure) => failures.push(failure));
 
 	if (failures.length === 1) throw failures[0];
 	if (failures.length > 1)

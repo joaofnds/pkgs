@@ -13,8 +13,10 @@ import {
 } from "../index";
 import { ThrowingProbe } from "../test-support/throwing-probe";
 import { FakeBroker } from "../testing/fake-broker";
+import { FakeClock } from "../testing/fake-clock";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 import { FakeProbe } from "../testing/fake-probe";
+import { FakeRandom } from "../testing/fake-random";
 import { RecordingHandler } from "../testing/recording-handler";
 
 interface Member {
@@ -100,6 +102,11 @@ describe(GuardedProbe, () => {
 
 	async function message() {
 		const broker = new FakeBroker();
+		broker.attach({
+			id: "0000000000000001",
+			clock: new FakeClock(),
+			random: new FakeRandom(),
+		});
 		await broker.consume(sub, async () => {});
 		return broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
 	}

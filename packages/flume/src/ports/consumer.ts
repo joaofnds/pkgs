@@ -5,6 +5,7 @@ import { Bytes } from "./codec";
 import { ConsumerObservation } from "./consumer-lifetime";
 import { ConsumerRollbackFailedError } from "./consumer-rollback-failed-error";
 import { DeliveryExecution } from "./delivery-execution";
+import { FlumeInstance } from "./flume-instance";
 import { Publisher } from "./publisher";
 
 export interface DeliveredMessage {
@@ -49,6 +50,8 @@ export interface Consumer {
 
 export interface Broker extends Publisher, Consumer {
 	readonly lifetime: ConsumerObservation;
+	/** Called once, by the Flume's constructor, before any other member. */
+	attach(instance: FlumeInstance): void;
 	consume(
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,

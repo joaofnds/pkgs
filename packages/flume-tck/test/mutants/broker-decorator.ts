@@ -4,6 +4,7 @@ import {
 	Bytes,
 	DeliveredMessage,
 	EventId,
+	FlumeInstance,
 	PreparedConsumer,
 	RunningConsumer,
 	Subscription,
@@ -17,6 +18,10 @@ export class BrokerDecorator implements Broker {
 
 	get lifetime() {
 		return this.inner.lifetime;
+	}
+
+	attach(instance: FlumeInstance): void {
+		this.inner.attach(instance);
 	}
 
 	publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
