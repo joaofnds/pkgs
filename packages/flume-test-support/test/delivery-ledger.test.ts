@@ -186,6 +186,9 @@ function unquietFor(quietFor: number) {
 const CHARGE_LABEL = '"charge" on "orders" in "ns"';
 const AUDIT_LABEL = '"audit" on "orders" in "ns"';
 
+const FIRST = "0000000000000001";
+const SECOND = "0000000000000002";
+
 describe(DeliveryLedger, () => {
 	let clock: FakeClock;
 	let ledger: DeliveryLedger;
@@ -729,10 +732,10 @@ describe(DeliveryLedger, () => {
 	});
 
 	it("reports separately missing destinations with similar labels", async () => {
-		const app = instance(broker, "second");
-		app.subscribe("orders.at.instance.second", "audit");
+		const app = instance(broker, SECOND);
+		app.subscribe(`orders.at.instance.${SECOND}`, "audit");
 		app.subscribe(ORDERS, "audit", { delivery: DeliveryMode.Broadcast });
-		await app.emit("orders.at.instance.second", "competing-lost");
+		await app.emit(`orders.at.instance.${SECOND}`, "competing-lost");
 		await app.emit(ORDERS, "broadcast-lost");
 
 		const verifying = ledger.verify({ within: 0 });
@@ -741,11 +744,11 @@ describe(DeliveryLedger, () => {
 			new LostEventsError(
 				new Map([
 					[
-						'"audit" on "orders.at.instance.second" in "ns"',
+						`"audit" on "orders.at.instance.${SECOND}" in "ns"`,
 						["competing-lost"],
 					],
 					[
-						'"audit" on "orders" in "ns" at instance "second"',
+						`"audit" on "orders" in "ns" at instance "${SECOND}"`,
 						["broadcast-lost"],
 					],
 				]),
@@ -761,10 +764,10 @@ describe(DeliveryLedger, () => {
 		let secondCopy: LedgerDestination;
 
 		beforeEach(async () => {
-			firstBroker = new FakeBroker("first");
-			secondBroker = new FakeBroker("second");
-			const first = instance(firstBroker, "first");
-			const second = instance(secondBroker, "second");
+			firstBroker = new FakeBroker(FIRST);
+			secondBroker = new FakeBroker(SECOND);
+			const first = instance(firstBroker, FIRST);
+			const second = instance(secondBroker, SECOND);
 			const broadcast = { delivery: DeliveryMode.Broadcast };
 			const charge = first.subscribe(ORDERS, CHARGE);
 			firstCopy = first.subscribe(ORDERS, "audit", broadcast);
@@ -784,7 +787,9 @@ describe(DeliveryLedger, () => {
 
 		it("names the instance whose copy is unobserved", async () => {
 			expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject(
-				missingAt('"audit" on "orders" in "ns" at instance "second"', [ORDER]),
+				missingAt(`"audit" on "orders" in "ns" at instance "${SECOND}"`, [
+					ORDER,
+				]),
 			);
 		});
 
@@ -816,10 +821,10 @@ describe(DeliveryLedger, () => {
 		let secondCopy: LedgerDestination;
 
 		beforeEach(async () => {
-			firstBroker = new FakeBroker("first");
-			failing = new FakeBroker("second");
-			const first = instance(firstBroker, "first");
-			const second = instance(failing, "second");
+			firstBroker = new FakeBroker(FIRST);
+			failing = new FakeBroker(SECOND);
+			const first = instance(firstBroker, FIRST);
+			const second = instance(failing, SECOND);
 			const broadcast = {
 				delivery: DeliveryMode.Broadcast,
 				retry: new RetryPolicy({ maxAttempts: 1 }),
@@ -837,7 +842,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("parks the ledger's synthetic payload at that instance", () => {
-			expect(parkedPayload(failing, sub, "second")).toEqual({
+			expect(parkedPayload(failing, sub, SECOND)).toEqual({
 				ledgerTopic: ORDERS,
 				ledgerKey: ORDER,
 			});
@@ -983,7 +988,7 @@ describe(DeliveryLedger, () => {
 			network = new LossyNetwork(clock);
 			entered = Promise.withResolvers<void>();
 			held = Promise.withResolvers<void>();
-			first = instance(network.broker("a"));
+			first = instance(network.broker(FIRST));
 			charge = first.subscribe(ORDERS, CHARGE, {
 				handler: {
 					async handle() {
@@ -1015,7 +1020,7 @@ describe(DeliveryLedger, () => {
 				clock.advance(0);
 				await entered.promise;
 				await first.flume.stop();
-				const successor = instance(network.broker("b"));
+				const successor = instance(network.broker(SECOND));
 				successor.subscribe(ORDERS, CHARGE);
 				await start(successor);
 			});

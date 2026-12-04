@@ -30,7 +30,7 @@ describe(LossyNetwork, () => {
 
 	beforeEach(async () => {
 		const clock = new FakeClock();
-		const broker = new LossyNetwork(clock).broker("a");
+		const broker = new LossyNetwork(clock).broker("0000000000000001");
 		delivered = [];
 		running = await broker.consume(sub, async (message) => {
 			delivered.push(message);
