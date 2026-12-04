@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
 	Broker,
 	createFlumeInstance,
+	DeliveredMessage,
 	DeliveryMode,
 	EventId,
 	PublishRejectedError,
@@ -69,6 +70,14 @@ function uniqueTopic(): Topic {
 async function serverTimeMs(): Promise<number> {
 	const [seconds, micros] = await inspector.time();
 	return Number(seconds) * 1000 + Math.floor(Number(micros) / 1000);
+}
+
+async function pending(topic: Topic): Promise<number> {
+	const summary = await inspector.xPending(
+		`flume:{${topic.name}}:stream`,
+		"shipping:label",
+	);
+	return summary.pending;
 }
 
 async function entry(key: string): Promise<unknown> {
@@ -178,6 +187,32 @@ describe("RedisBroker", () => {
 			expect(rejection).toBeInstanceOf(PublishRejectedError);
 			expect(rejection).toHaveProperty("cause", "lost");
 			expect(await inspector.exists(`flume:{${topic.name}}:stream`)).toBe(0);
+		});
+	});
+
+	describe("consume", () => {
+		it("acknowledges a delivery on the server when it is acked", async () => {
+			const topic = uniqueTopic();
+			const broker = await connectedBroker();
+			const declared = declaration(topic);
+			await broker.declare(declared);
+			const delivered = Promise.withResolvers<DeliveredMessage>();
+			const running = await broker.consume(
+				declared.subscriptions[0],
+				async (msg) => delivered.resolve(msg),
+			);
+			await broker.publish(
+				topic,
+				new Uint8Array([1]),
+				new EventId({ producer: "billing", value: "e-1" }),
+			);
+			const msg = await delivered.promise;
+			const pendingBefore = await pending(topic);
+
+			await msg.ack();
+
+			await running.stop();
+			expect([pendingBefore, await pending(topic)]).toEqual([1, 0]);
 		});
 	});
 });
