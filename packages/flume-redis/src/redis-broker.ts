@@ -9,6 +9,7 @@ import {
 	EventId,
 	FlumeInstance,
 	PreparedConsumer,
+	PublishRefusedError,
 	PublishRejectedError,
 	RunningConsumer,
 	Subscription,
@@ -70,6 +71,9 @@ export class RedisBroker implements Broker {
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		if (!this.control.isReady)
+			throw new PublishRefusedError("disconnected", eventId);
+
 		const id = await this.control.xAddNoMkStream(topicStreamKey(topic), "*", {
 			[ENVELOPE_FIELD]: Buffer.from(
 				body.buffer,

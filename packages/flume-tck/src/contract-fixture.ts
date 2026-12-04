@@ -27,7 +27,7 @@ const NAMESPACE = "tck";
 export class ContractFixture {
 	readonly topic: string;
 	private readonly instances: Flume[] = [];
-	private direct?: Broker;
+	private direct?: Promise<Broker>;
 	private readonly consumers: RunningConsumer[] = [];
 	private readonly gates: Gate[] = [];
 
@@ -52,13 +52,17 @@ export class ContractFixture {
 		return instance;
 	}
 
-	private directBroker(): Broker {
-		if (this.direct) return this.direct;
+	private directBroker(): Promise<Broker> {
+		this.direct ??= this.connectDirect();
+		return this.direct;
+	}
 
-		this.direct = this.broker(
+	private async connectDirect(): Promise<Broker> {
+		const broker = this.broker(
 			createFlumeInstance({ clock: new SystemClock(), random: this.random }),
 		);
-		return this.direct;
+		await broker.connect();
+		return broker;
 	}
 
 	handler(
@@ -86,10 +90,8 @@ export class ContractFixture {
 		name: string,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
-		const consumer = await this.directBroker().consume(
-			this.subscription(name),
-			deliver,
-		);
+		const broker = await this.directBroker();
+		const consumer = await broker.consume(this.subscription(name), deliver);
 
 		this.consumers.push(consumer);
 		return consumer;
@@ -102,8 +104,9 @@ export class ContractFixture {
 		return gate;
 	}
 
-	publish(body: Uint8Array): Promise<void> {
-		return this.directBroker().publish(
+	async publish(body: Uint8Array): Promise<void> {
+		const broker = await this.directBroker();
+		await broker.publish(
 			new Topic(this.topic),
 			body,
 			new EventId({ producer: NAMESPACE, value: this.random.id() }),
@@ -121,7 +124,10 @@ export class ContractFixture {
 			...this.instances.map((instance) => instance.stop()),
 			...this.consumers.map((consumer) => consumer.stop()),
 		]);
-		const failures = stops.flatMap((stop) =>
+		const closes = await Promise.allSettled([
+			this.direct?.then((broker) => broker.close()),
+		]);
+		const failures = [...stops, ...closes].flatMap((stop) =>
 			stop.status === "rejected" ? [stop.reason] : [],
 		);
 

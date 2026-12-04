@@ -54,6 +54,7 @@ describe(FakeBroker, () => {
 			clock,
 			random: new FakeRandom(),
 		});
+		await broker.connect();
 		delivered = [];
 		await broker.consume(sub, async (msg) => {
 			delivered.push(msg);
@@ -520,12 +521,13 @@ describe(FakeBroker, () => {
 	describe("when two instances share a server", () => {
 		let second: FakeBroker;
 
-		beforeEach(() => {
+		beforeEach(async () => {
 			second = broker.server.connect({
 				id: "0000000000000002",
 				clock,
 				random: new FakeRandom(),
 			});
+			await second.connect();
 		});
 
 		async function consumeOn(on: FakeBroker, to: Subscription) {

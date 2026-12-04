@@ -336,6 +336,7 @@ describe(DeliveryLedger, () => {
 		it("refuses a key another concurrent emit has reserved", async () => {
 			const app = instance();
 			app.subscribe(ORDERS, CHARGE);
+			await start(app);
 
 			const [, second] = await Promise.allSettled([
 				app.emit(ORDERS, ORDER),
@@ -351,6 +352,7 @@ describe(DeliveryLedger, () => {
 		it("publishes a concurrently emitted key once", async () => {
 			const app = instance();
 			app.subscribe(ORDERS, CHARGE);
+			await start(app);
 
 			await Promise.allSettled([
 				app.emit(ORDERS, ORDER),
@@ -363,6 +365,7 @@ describe(DeliveryLedger, () => {
 		it("refuses a reused topic key after confirmation", async () => {
 			const app = instance();
 			app.subscribe(ORDERS, CHARGE);
+			await start(app);
 			await app.emit(ORDERS, ORDER);
 
 			const reused = app.emit(ORDERS, ORDER);
@@ -375,6 +378,7 @@ describe(DeliveryLedger, () => {
 		it("refuses an unwatched topic before publication", async () => {
 			const app = instance();
 			app.subscribe(ORDERS, CHARGE);
+			await start(app);
 
 			const unwatched = app.emit(REFUNDS, ORDER);
 
@@ -425,6 +429,7 @@ describe(DeliveryLedger, () => {
 					wrap: (inner) => new RefusingBroker(inner, failure),
 				});
 				app.subscribe(ORDERS, CHARGE);
+				await start(app);
 				emitted = app.emit(ORDERS, ORDER);
 				await Promise.allSettled([emitted]);
 			});
@@ -459,6 +464,7 @@ describe(DeliveryLedger, () => {
 					),
 			});
 			app.subscribe(ORDERS, CHARGE);
+			await start(app);
 			emitted = app.emit(ORDERS, ORDER, {
 				classifyFailure(error) {
 					classified.push(error);
@@ -504,6 +510,7 @@ describe(DeliveryLedger, () => {
 					),
 			});
 			app.subscribe(ORDERS, CHARGE);
+			await start(app);
 			emitted = app.emit(ORDERS, ORDER, {
 				classifyFailure(error) {
 					classified.push(error);
@@ -536,7 +543,7 @@ describe(DeliveryLedger, () => {
 		let held: HeldBroker;
 		let publishing: Promise<void>;
 
-		beforeEach(() => {
+		beforeEach(async () => {
 			const app = instance({
 				wrap: (inner) => {
 					held = new HeldBroker(inner);
@@ -544,6 +551,7 @@ describe(DeliveryLedger, () => {
 				},
 			});
 			app.subscribe(ORDERS, CHARGE);
+			await start(app);
 			publishing = app.emit(ORDERS, ORDER);
 		});
 
@@ -847,8 +855,9 @@ describe(DeliveryLedger, () => {
 	it("limits a new subscription's entitlement to events after enrollment", async () => {
 		const app = instance();
 		const charge = app.subscribe(ORDERS, CHARGE);
+		await start(app);
 		await app.emit(ORDERS, ORDER);
-		const audit = app.subscribe(ORDERS, "audit");
+		const audit = instance().subscribe(ORDERS, "audit");
 		await app.emit(ORDERS, SECOND_ORDER);
 
 		ledger.observe(committed(charge));
@@ -863,6 +872,7 @@ describe(DeliveryLedger, () => {
 		const { instanceId } = app.flume;
 		app.subscribe(`orders.at.instance.${instanceId}`, "audit");
 		app.subscribe(ORDERS, "audit", { delivery: DeliveryMode.Broadcast });
+		await start(app);
 		await app.emit(`orders.at.instance.${instanceId}`, "competing-lost");
 		await app.emit(ORDERS, "broadcast-lost");
 
@@ -894,6 +904,7 @@ describe(DeliveryLedger, () => {
 					),
 			});
 			const charge = app.subscribe(ORDERS, CHARGE);
+			await start(app);
 			await rejectionOf(app.emit(ORDERS, ORDER));
 
 			ledger.observe(committed(charge));
@@ -910,6 +921,7 @@ describe(DeliveryLedger, () => {
 		it("reports an effect and a parked record outside a declared fault", async () => {
 			const app = instance();
 			const charge = app.subscribe(ORDERS, CHARGE);
+			await start(app);
 			await app.emit(ORDERS, ORDER);
 
 			ledger.observe(committed(charge));
@@ -927,6 +939,7 @@ describe(DeliveryLedger, () => {
 		it("reports two parked records outside a declared fault", async () => {
 			const app = instance();
 			const charge = app.subscribe(ORDERS, CHARGE);
+			await start(app);
 			await app.emit(ORDERS, ORDER);
 
 			ledger.observe(parked(charge));

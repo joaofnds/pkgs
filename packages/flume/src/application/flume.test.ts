@@ -85,6 +85,7 @@ describe(Flume, () => {
 	});
 
 	it("emits a durable framed event", async () => {
+		await flume.start();
 		await flume.emit("user.created", { userId: "1" });
 
 		expect(broker.published).toHaveLength(1);
@@ -93,6 +94,7 @@ describe(Flume, () => {
 	});
 
 	it("stamps an emitted event from the injected clock", async () => {
+		await flume.start();
 		await flume.emit("user.created", "payload");
 
 		expect(Envelope.parse(broker.published[0].body).dispatchedAt).toEqual(
@@ -101,6 +103,7 @@ describe(Flume, () => {
 	});
 
 	it("names an emitted event from the injected random source", async () => {
+		await flume.start();
 		await flume.emit("user.created", "payload");
 
 		expect(Envelope.parse(broker.published[0].body).id).toMatchObject({
@@ -220,6 +223,7 @@ describe(Flume, () => {
 			["128 characters", "a".repeat(128)],
 			["the lowest and highest printable characters", "!~"],
 		])("publishes an id of %s as given", async (_, id) => {
+			await flume.start();
 			await flume.emit("orders", "one", { id });
 
 			expect(Envelope.parse(broker.published[0].body).id.value).toBe(id);
@@ -648,6 +652,7 @@ describe(Flume, () => {
 		afterEach(() => defaulted.stop());
 
 		it("stamps an event from the system clock", async () => {
+			await defaulted.start();
 			const before = new SystemClock().now();
 
 			await defaulted.emit("user.created", "payload");
@@ -660,6 +665,7 @@ describe(Flume, () => {
 		});
 
 		it("names an event with a random UUID from the system random source", async () => {
+			await defaulted.start();
 			await defaulted.emit("user.created", "payload");
 
 			expect(Envelope.parse(own.published[0].body).id.value).toMatch(
@@ -687,6 +693,7 @@ describe(Flume, () => {
 		});
 
 		it("logs each publish as a JSON line on the console", async () => {
+			await minimal.start();
 			await minimal.emit("orders", order);
 
 			expect(consoleInfo.mock.calls).toEqual([
@@ -706,6 +713,7 @@ describe(Flume, () => {
 		});
 
 		it("writes the payload exactly as JSON.stringify writes it", async () => {
+			await minimal.start();
 			await minimal.emit("orders", order);
 
 			expect(Envelope.parse(own.published[0].body).payload).toEqual(

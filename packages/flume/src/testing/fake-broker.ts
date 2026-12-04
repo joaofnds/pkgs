@@ -134,6 +134,8 @@ export class FakeBroker implements Broker {
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		if (!this.isConnected)
+			throw new PublishRefusedError("disconnected", eventId);
 		if (this.publishFailure) throw this.publishFailure(eventId);
 		if (this.holding) await this.hold(new HeldPublish(topic, body));
 

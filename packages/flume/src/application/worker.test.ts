@@ -152,7 +152,7 @@ describe(Worker, () => {
 	let handler: RecordingHandler;
 	let workers: Worker[];
 
-	beforeEach(() => {
+	beforeEach(async () => {
 		codec = new JsonCodec();
 		clock = new FakeClock();
 		broker = new FakeServer().connect({
@@ -160,6 +160,7 @@ describe(Worker, () => {
 			clock,
 			random: new FakeRandom(midJitter),
 		});
+		await broker.connect();
 		probe = new FakeProbe();
 		handler = new RecordingHandler();
 		workers = [];

@@ -103,11 +103,13 @@ export const deliveryCases = {
 		first.on(fixture.topic, "charge", fixture.handler());
 		await first.start();
 		await first.stop();
+		const producer = fixture.instance();
+		await producer.start();
+
+		await producer.emit(fixture.topic, 1);
 		const successor = fixture.instance();
 		const handler = fixture.handler();
 		successor.on(fixture.topic, "charge", handler);
-
-		await successor.emit(fixture.topic, 1);
 		await successor.start();
 		await fixture.until(
 			"the successor handles the event",

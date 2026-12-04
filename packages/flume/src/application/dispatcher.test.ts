@@ -46,7 +46,7 @@ describe(Dispatcher, () => {
 	let random: FakeRandom;
 	let probe: FakeProbe;
 
-	beforeEach(() => {
+	beforeEach(async () => {
 		codec = new JsonCodec();
 		clock = new FakeClock(new Date("2026-06-18T12:00:00.000Z"));
 		random = new FakeRandom();
@@ -55,6 +55,7 @@ describe(Dispatcher, () => {
 			clock,
 			random,
 		});
+		await broker.connect();
 		probe = new FakeProbe();
 	});
 

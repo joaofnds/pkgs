@@ -18,8 +18,11 @@ export const routingCases = {
 			}),
 		);
 
-		await fixture.instance().emit(fixture.topic, 1);
-		await fixture.instance().emit(fixture.topic, 2);
+		const producer = fixture.instance();
+		await producer.start();
+
+		await producer.emit(fixture.topic, 1);
+		await producer.emit(fixture.topic, 2);
 		await fixture.until("each consumer holds one event", () =>
 			consumers.every((handler) => handler.events.items.length === 1),
 		);

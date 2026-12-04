@@ -1,4 +1,4 @@
-import { Flume, Retention } from "@joaofnds/flume";
+import { Flume, PublishRefusedError, Retention } from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
@@ -54,4 +54,27 @@ export const skeletonCases = {
 				expected: [["skeleton-1"], ["skeleton-2"]],
 			});
 		},
+	"refuses an emit before start and after stop as disconnected": async (
+		fixture: ContractFixture,
+	) => {
+		const app = fixture.instance();
+		declare(app, fixture);
+		const refusal = (error: unknown) =>
+			error instanceof PublishRefusedError ? error.cause : error;
+		const before = await app
+			.emit(fixture.topic, "before start")
+			.then(() => "stored", refusal);
+		await app.start();
+		await app.stop();
+
+		const after = await app
+			.emit(fixture.topic, "after stop")
+			.then(() => "stored", refusal);
+
+		assertClaim({
+			claim: "an emit outside a run is refused as disconnected",
+			actual: [before, after],
+			expected: ["disconnected", "disconnected"],
+		});
+	},
 };

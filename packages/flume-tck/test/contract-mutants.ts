@@ -15,6 +15,7 @@ import { PublishesTwice } from "./mutants/publishes-twice";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
+import { StoresWhileDisconnected } from "./mutants/stores-while-disconnected";
 
 export type Decorate = (healthy: FakeBroker) => Broker;
 
@@ -89,5 +90,9 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"delivers every event to each independent subscription": {
 		decorator: () => (healthy) => new FirstSubscriptionOnly(healthy),
 		failsOn: "each subscription handles both events",
+	},
+	"refuses an emit before start and after stop as disconnected": {
+		decorator: () => (healthy) => new StoresWhileDisconnected(healthy),
+		failsOn: "an emit outside a run is refused as disconnected",
 	},
 };

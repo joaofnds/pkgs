@@ -9,6 +9,7 @@ import {
 	EventId,
 	FlumeInstance,
 	PreparedConsumer,
+	PublishRefusedError,
 	RunningConsumer,
 	Subscription,
 	Topic,
@@ -97,8 +98,10 @@ export class NatsBroker implements Broker {
 		this.session = undefined;
 	}
 
-	async publish(topic: Topic, body: Bytes, _eventId: EventId): Promise<void> {
-		await this.open().client.publish(topicSubject(topic), body, {
+	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		if (!this.session) throw new PublishRefusedError("disconnected", eventId);
+
+		await this.session.client.publish(topicSubject(topic), body, {
 			expect: { streamName: topicStreamName(topic) },
 		});
 	}
