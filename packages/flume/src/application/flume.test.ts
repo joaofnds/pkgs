@@ -33,10 +33,12 @@ import {
 	Subscription,
 	SystemClock,
 	Topic,
+	TopologyEntry,
 	TopologyLostError,
 	TopologyMismatchError,
 	WorkerStopFailedError,
 } from "../index";
+import { TopologyEntryAddress } from "../ports/topology-store";
 import { SystemRandom } from "../random/system-random";
 import { anError } from "../test-support/an-error";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
@@ -61,6 +63,25 @@ function billingSubscription(
 		handler,
 		retry,
 		delivery: DeliveryMode.Competing,
+	});
+}
+
+function retired(server: FakeServer, address: TopologyEntryAddress): void {
+	const stored = server.readEntry(address);
+	if (stored.kind === "absent") throw new Error("no entry to retire");
+
+	const tombstone = TopologyEntry.decode(stored.bytes, address.kind).retire();
+	server.replaceEntry(address, stored.bytes, tombstone.encode());
+}
+
+function retireTopic(server: FakeServer, topic: string): void {
+	retired(server, { kind: "topic", topic: new Topic(topic) });
+}
+
+function retireSubscription(server: FakeServer, name: string): void {
+	retired(server, {
+		kind: "subscription",
+		subscription: billingSubscription("orders", name, new RecordingHandler()),
 	});
 }
 
@@ -578,29 +599,29 @@ describe(Flume, () => {
 			});
 		});
 
+		async function declaredEarlier(
+			subscriptions: readonly string[],
+			delivery = DeliveryMode.Competing,
+		): Promise<void> {
+			const earlier = new Flume({
+				namespace: "billing",
+				broker: server.connect,
+				probe: new FakeProbe(),
+			});
+			owners.push(earlier);
+			earlier.topic("orders");
+			for (const name of subscriptions)
+				earlier.on("orders", name, new RecordingHandler(), { delivery });
+			await earlier.start();
+			await earlier.stop();
+		}
+
 		describe("when a resource an earlier instance declared was deleted", () => {
 			const lost = {
 				status: "terminal",
 				reason: "lost",
 				cause: expect.any(TopologyLostError),
 			} as const;
-
-			async function declaredEarlier(
-				subscriptions: readonly string[],
-				delivery = DeliveryMode.Competing,
-			): Promise<void> {
-				const earlier = new Flume({
-					namespace: "billing",
-					broker: server.connect,
-					probe: new FakeProbe(),
-				});
-				owners.push(earlier);
-				earlier.topic("orders");
-				for (const name of subscriptions)
-					earlier.on("orders", name, new RecordingHandler(), { delivery });
-				await earlier.start();
-				await earlier.stop();
-			}
 
 			it("ends a subscription whose position is gone as lost", async () => {
 				await declaredEarlier(["charge"]);
@@ -745,6 +766,86 @@ describe(Flume, () => {
 				await flume.start();
 
 				expect(audit.state).toEqual({ status: "running" });
+			});
+		});
+
+		describe("when an entry an earlier instance declared is retired", () => {
+			const retired = { status: "terminal", reason: "retired" } as const;
+
+			it("ends a subscription whose entry is retired as retired", async () => {
+				await declaredEarlier(["charge"]);
+				retireSubscription(server, "charge");
+				flume.topic("orders");
+				const charge = flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect(charge.state).toEqual(retired);
+			});
+
+			it("creates no position for a retired subscription", async () => {
+				await declaredEarlier(["charge"]);
+				retireSubscription(server, "charge");
+				server.deletePosition(
+					billingSubscription("orders", "charge", new RecordingHandler()),
+				);
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect(
+					server.inspectPosition(
+						billingSubscription("orders", "charge", new RecordingHandler()),
+					),
+				).toEqual({ kind: "absent" });
+			});
+
+			it("starts the subscriptions whose entries are active", async () => {
+				await declaredEarlier(["charge", "audit"]);
+				retireSubscription(server, "charge");
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+				const audit = flume.on("orders", "audit", new RecordingHandler());
+
+				await flume.start();
+
+				expect(audit.state).toEqual({ status: "running" });
+			});
+
+			it("ends every subscription of a retired topic as retired", async () => {
+				await declaredEarlier(["charge", "audit"]);
+				retireTopic(server, "orders");
+				flume.topic("orders");
+				const charge = flume.on("orders", "charge", new RecordingHandler());
+				const audit = flume.on("orders", "audit", new RecordingHandler());
+
+				await flume.start();
+
+				expect([charge.state, audit.state]).toEqual([retired, retired]);
+			});
+
+			it("creates no stream for a retired topic", async () => {
+				await declaredEarlier([]);
+				retireTopic(server, "orders");
+				server.deleteTopic(new Topic("orders"));
+				flume.topic("orders");
+
+				await flume.start();
+
+				expect(server.inspectTopic(new Topic("orders"))).toEqual({
+					kind: "absent",
+				});
+			});
+
+			it("ends a subscription on a retired topic another namespace declared as retired", async () => {
+				await declaredByAnotherNamespace("orders");
+				retireTopic(server, "orders");
+				const charge = flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect(charge.state).toEqual(retired);
 			});
 		});
 
@@ -1316,6 +1417,64 @@ describe(Flume, () => {
 				await later.start();
 
 				expect(health.state.status).toBe("running");
+			});
+
+			it("writes a retired subscription's entry active again", async () => {
+				await declaredEarlier();
+				retireSubscription(server, "charge");
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.declare({
+					recreate: [{ topic: "orders", subscription: "charge" }],
+				});
+
+				expect(server.subscriptionEntry("orders", "billing", "charge")).toEqual(
+					expect.objectContaining({
+						declaredAt: startedAt.getTime(),
+						state: "active",
+					}),
+				);
+			});
+
+			it("lets a later start run a recreated retired subscription", async () => {
+				await declaredEarlier();
+				retireSubscription(server, "charge");
+				server.deletePosition(charge);
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+				await flume.declare({
+					recreate: [{ topic: "orders", subscription: "charge" }],
+				});
+				const later = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				owners.push(later);
+				later.topic("orders");
+				const health = later.on("orders", "charge", new RecordingHandler());
+
+				await later.start();
+
+				expect(health.state.status).toBe("running");
+			});
+
+			describe("when another writer changes a retired entry first", () => {
+				it("creates no position while the entry stays retired", async () => {
+					await declaredEarlier();
+					retireSubscription(server, "charge");
+					server.deletePosition(charge);
+					server.loseNextEntryReplacement();
+					flume.topic("orders");
+					flume.on("orders", "charge", new RecordingHandler());
+
+					await flume.declare({
+						recreate: [{ topic: "orders", subscription: "charge" }],
+					});
+
+					expect(server.inspectPosition(charge)).toEqual({ kind: "absent" });
+				});
 			});
 
 			describe("when it names a subscription this instance did not register", () => {

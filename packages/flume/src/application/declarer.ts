@@ -13,7 +13,7 @@ import {
 	TopologyEntryAddress,
 	TopologyStore,
 } from "../ports/topology-store";
-import { TopologyEnd } from "./topology-end";
+import { TopologyEnd, TopologyEndReason } from "./topology-end";
 
 type DriftSource = Pick<
 	TopologyDriftObservation,
@@ -27,13 +27,16 @@ export interface DeclarationOutcome {
 }
 
 type Declared =
-	| { readonly kind: "lost" }
+	| { readonly kind: "ended"; readonly reason: TopologyEndReason }
 	| {
 			readonly kind: "declared";
 			readonly drift: readonly TopologyDriftObservation[];
 	  };
 
-const LOST: Declared = Object.freeze({ kind: "lost" });
+const LOST: Declared = Object.freeze({ kind: "ended", reason: "lost" });
+const RETIRED: Declared = Object.freeze({ kind: "ended", reason: "retired" });
+
+type TopicState = "undeclared" | "active" | "retired";
 
 type Reconciliation =
 	| { readonly kind: "create" }
@@ -63,26 +66,35 @@ export class Declarer {
 		const declared = new Set(
 			declaration.topics.map((topic) => topic.topic.key()),
 		);
-		const lostTopics = new Set<string>();
+		const endedTopics = new Map<string, TopologyEndReason>();
 		const drift: TopologyDriftObservation[] = [];
 		const waiting: Subscription[] = [];
 		const ended: TopologyEnd[] = [];
 
 		for (const topic of declaration.topics) {
 			const outcome = await this.declareTopic(topic, declaredAt);
-			if (outcome.kind === "lost") lostTopics.add(topic.topic.key());
+			if (outcome.kind === "ended")
+				endedTopics.set(topic.topic.key(), outcome.reason);
 			else drift.push(...outcome.drift);
 		}
 		for (const subscription of declaration.subscriptions) {
 			const topic = subscription.topic;
-			if (lostTopics.has(topic.key())) {
-				ended.push({ subscription, reason: "lost" });
+			const topicEnd = endedTopics.get(topic.key());
+			if (topicEnd) {
+				ended.push({ subscription, reason: topicEnd });
 				continue;
 			}
 
-			if (!declared.has(topic.key()) && !(await this.topicDeclared(topic))) {
-				waiting.push(subscription);
-				continue;
+			if (!declared.has(topic.key())) {
+				const state = await this.topicState(topic);
+				if (state === "retired") {
+					ended.push({ subscription, reason: "retired" });
+					continue;
+				}
+				if (state === "undeclared") {
+					waiting.push(subscription);
+					continue;
+				}
 			}
 
 			const outcome = await this.declareSubscription(
@@ -90,7 +102,8 @@ export class Declarer {
 				declaredAt,
 				recreate.includes(subscription),
 			);
-			if (outcome.kind === "lost") ended.push({ subscription, reason: "lost" });
+			if (outcome.kind === "ended")
+				ended.push({ subscription, reason: outcome.reason });
 			else drift.push(...outcome.drift);
 		}
 
@@ -166,7 +179,7 @@ export class Declarer {
 		subscription: Subscription,
 		declaredAt: number,
 	): Promise<readonly TopologyDriftObservation[]> {
-		if (!(await this.topicDeclared(subscription.topic))) return [];
+		if ((await this.topicState(subscription.topic)) !== "active") return [];
 
 		const outcome = await this.declareSubscription(
 			subscription,
@@ -211,9 +224,11 @@ export class Declarer {
 		return driftFrom(resource, recordDrift, sourceOf(address));
 	}
 
-	private async topicDeclared(topic: Topic): Promise<boolean> {
+	private async topicState(topic: Topic): Promise<TopicState> {
 		const entry = await this.store.readEntry({ kind: "topic", topic });
-		return entry.kind === "present";
+		if (entry.kind === "absent") return "undeclared";
+
+		return TopologyEntry.decode(entry.bytes, "topic").state;
 	}
 
 	private async declareTopic(
@@ -223,6 +238,8 @@ export class Declarer {
 		const address = topicAddress(declaration);
 		const source = sourceOf(address);
 		const entry = await this.store.readEntry(address);
+		if (isRetired(entry, address.kind)) return RETIRED;
+
 		const resource = await this.store.inspectTopic(declaration);
 		if (wasDeleted(entry, resource)) return LOST;
 
@@ -242,7 +259,13 @@ export class Declarer {
 	): Promise<Declared> {
 		const address = { kind: "subscription", subscription } as const;
 		const source = sourceOf(address);
+		const own = TopologyEntry.forSubscription(subscription, declaredAt);
 		const entry = await this.store.readEntry(address);
+		if (isRetired(entry, address.kind)) {
+			if (!recreating) return RETIRED;
+			if (!(await this.reactivated(address, entry.bytes, own))) return RETIRED;
+		}
+
 		const resource = await this.store.inspectPosition(subscription);
 		if (
 			subscription.delivery === DeliveryMode.Competing &&
@@ -257,11 +280,18 @@ export class Declarer {
 		)
 			return LOST;
 
-		const recordDrift = await this.writeEntry(
-			address,
-			TopologyEntry.forSubscription(subscription, declaredAt),
-		);
+		const recordDrift = await this.writeEntry(address, own);
 		return declared(resource, recordDrift, source);
+	}
+
+	private async reactivated(
+		address: TopologyEntryAddress,
+		retired: Bytes,
+		own: TopologyEntry,
+	): Promise<boolean> {
+		await this.store.replaceEntry(address, retired, own.encode());
+
+		return !isRetired(await this.store.readEntry(address), address.kind);
 	}
 
 	private async positionCreated(subscription: Subscription): Promise<boolean> {
@@ -320,6 +350,16 @@ function reconciliation(
 		current: stored.bytes,
 		next: recorded.reconciledTo(own),
 	};
+}
+
+function isRetired(
+	entry: StoredEntry,
+	kind: TopologyEntryAddress["kind"],
+): entry is StoredEntry & { readonly kind: "present" } {
+	return (
+		entry.kind === "present" &&
+		TopologyEntry.decode(entry.bytes, kind).state === "retired"
+	);
 }
 
 function wasDeleted(entry: StoredEntry, resource: BrokerResource): boolean {

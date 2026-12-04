@@ -259,6 +259,8 @@ export class WorkerRun {
 }
 
 function topologyFailure(reason: TopologyEndReason): ConsumerFailure {
+	if (reason === "retired") return { status: "terminal", reason };
+
 	return { status: "terminal", reason, cause: new TopologyLostError() };
 }
 
