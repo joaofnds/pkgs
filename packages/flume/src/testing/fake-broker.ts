@@ -139,6 +139,8 @@ export class FakeBroker implements Broker {
 			},
 			stop: async () => {
 				if (member) group.leave(member);
+				if (sub.delivery === DeliveryMode.Broadcast)
+					this.server.destroyGroup(key);
 
 				lifetime.stop();
 			},

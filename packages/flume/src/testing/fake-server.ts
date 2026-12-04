@@ -57,6 +57,10 @@ export class FakeServer {
 		return group;
 	}
 
+	destroyGroup(key: string): void {
+		this.groups.delete(key);
+	}
+
 	publishedTo(
 		destination: Topic | ParkingAddress | string,
 	): PublishedMessage[] {

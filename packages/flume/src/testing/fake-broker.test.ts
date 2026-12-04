@@ -622,6 +622,32 @@ describe(FakeBroker, () => {
 			]);
 		});
 
+		it("starts a restarted broadcast consumer at new messages", async () => {
+			const broadcast = subscription(DeliveryMode.Broadcast);
+			const first = await broker.consume(broadcast, (msg) => msg.ack());
+			await first.stop();
+			await broker.publish(orders, Uint8Array.of(1), eventId);
+
+			const restarted = await consumeOn(broker, broadcast);
+			await broker.publish(orders, Uint8Array.of(2), eventId);
+			await broker.idle();
+
+			expect(restarted.map((msg) => msg.body[0])).toEqual([2]);
+		});
+
+		it("drops a stopped broadcast consumer's unsettled delivery", async () => {
+			const broadcast = subscription(DeliveryMode.Broadcast);
+			const first = await broker.consume(broadcast, async () => {});
+			await broker.publish(orders, Uint8Array.of(1), eventId);
+			await first.stop();
+
+			const restarted = await consumeOn(broker, broadcast);
+			clock.advance(broker.server.leaseMs);
+			await broker.idle();
+
+			expect(restarted).toEqual([]);
+		});
+
 		it("records what either instance publishes", async () => {
 			await second.publish(orders, Uint8Array.of(1), eventId);
 
