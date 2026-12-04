@@ -8,11 +8,7 @@ export class RetryPolicy {
 	readonly maxAttempts: number;
 
 	constructor({ maxAttempts }: { maxAttempts: number }) {
-		if (
-			!Number.isSafeInteger(maxAttempts) ||
-			maxAttempts < MIN_MAX_ATTEMPTS ||
-			maxAttempts > MAX_MAX_ATTEMPTS
-		)
+		if (!isMaxAttempts(maxAttempts))
 			throw new InvalidDeclarationError({
 				field: "subscription.maxAttempts",
 				requirement: `an integer from ${MIN_MAX_ATTEMPTS} through ${MAX_MAX_ATTEMPTS} attempts`,
@@ -23,4 +19,13 @@ export class RetryPolicy {
 	exhaustedBy(deliveryCount: number): boolean {
 		return deliveryCount > this.maxAttempts;
 	}
+}
+
+export function isMaxAttempts(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isSafeInteger(value) &&
+		value >= MIN_MAX_ATTEMPTS &&
+		value <= MAX_MAX_ATTEMPTS
+	);
 }

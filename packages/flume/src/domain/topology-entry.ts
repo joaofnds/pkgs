@@ -1,9 +1,12 @@
 import { DeliveryMode } from "./delivery-mode";
 import { InvalidRecordEntryError } from "./invalid-record-entry-error";
-import { RetentionStrategy } from "./retention";
-import { Subscription } from "./subscription";
+import { isName } from "./name";
+import { isRetentionAge, RetentionStrategy } from "./retention";
+import { isMaxAttempts } from "./retry-policy";
+import { isLeaseMs, Subscription } from "./subscription";
 import { TopicDeclaration } from "./topic-declaration";
 import { TopologyMismatchError } from "./topology-mismatch-error";
+import { UnsupportedRecordVersionError } from "./unsupported-record-version-error";
 
 export const TOPOLOGY_ENTRY_VERSION = 1;
 
@@ -32,7 +35,7 @@ export class TopologyEntry {
 		readonly state: TopologyEntryState,
 		readonly settings: TopologyEntrySettings,
 	) {
-		if (!Number.isSafeInteger(declaredAt) || declaredAt < 0)
+		if (!isServerTime(declaredAt))
 			throw new RangeError(
 				`declaredAt must be a server time in whole milliseconds, got ${declaredAt}`,
 			);
@@ -64,9 +67,17 @@ export class TopologyEntry {
 		const value = parse(bytes);
 		if (!isRecord(value)) throw new InvalidRecordEntryError("entry");
 
-		const { owner, declaredAt, state, settings } = value;
-		if (typeof owner !== "string") throw new InvalidRecordEntryError("owner");
-		if (typeof declaredAt !== "number")
+		const { version, owner, declaredAt, state, settings } = value;
+		if (
+			typeof version !== "number" ||
+			!Number.isSafeInteger(version) ||
+			version < 1
+		)
+			throw new InvalidRecordEntryError("version");
+		if (version !== TOPOLOGY_ENTRY_VERSION)
+			throw new UnsupportedRecordVersionError(version);
+		if (!isName(owner, "namespace")) throw new InvalidRecordEntryError("owner");
+		if (!isServerTime(declaredAt))
 			throw new InvalidRecordEntryError("declaredAt");
 		if (state !== "active" && state !== "retired")
 			throw new InvalidRecordEntryError("state");
@@ -153,6 +164,10 @@ function parse(bytes: Uint8Array): unknown {
 	}
 }
 
+function isServerTime(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -167,15 +182,15 @@ function decodeSettings(
 	if (
 		kind === "topic" &&
 		(strategy === "untilAcknowledged" || strategy === "window") &&
-		typeof maxAgeMs === "number"
+		isRetentionAge(maxAgeMs)
 	)
 		return { strategy, maxAgeMs };
 	if (
 		kind === "subscription" &&
 		(delivery === DeliveryMode.Competing ||
 			delivery === DeliveryMode.Broadcast) &&
-		typeof leaseMs === "number" &&
-		typeof maxAttempts === "number"
+		isLeaseMs(leaseMs) &&
+		isMaxAttempts(maxAttempts)
 	)
 		return { delivery, leaseMs, maxAttempts };
 

@@ -29,15 +29,20 @@ export class Retention {
 }
 
 function validAge(maxAgeMs: number): number {
-	if (
-		!Number.isSafeInteger(maxAgeMs) ||
-		maxAgeMs < MIN_RETENTION_AGE_MS ||
-		maxAgeMs > MAX_RETENTION_AGE_MS
-	)
+	if (!isRetentionAge(maxAgeMs))
 		throw new InvalidDeclarationError({
 			field: "retention.maxAgeMs",
 			requirement: `an integer from ${MIN_RETENTION_AGE_MS} through ${MAX_RETENTION_AGE_MS} ms`,
 		});
 
 	return maxAgeMs;
+}
+
+export function isRetentionAge(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isSafeInteger(value) &&
+		value >= MIN_RETENTION_AGE_MS &&
+		value <= MAX_RETENTION_AGE_MS
+	);
 }

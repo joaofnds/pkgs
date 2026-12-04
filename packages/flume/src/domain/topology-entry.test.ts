@@ -8,8 +8,10 @@ import {
 	TopicDeclaration,
 	TopologyEntry,
 } from "../index";
+import { anError } from "../test-support/an-error";
 import { RecordingHandler } from "../testing/recording-handler";
 import { InvalidRecordEntryError } from "./invalid-record-entry-error";
+import { UnsupportedRecordVersionError } from "./unsupported-record-version-error";
 
 const DECLARED_AT = 1_780_000_000_000;
 
@@ -203,6 +205,7 @@ describe(TopologyEntry, () => {
 
 			function entry(settings: unknown): Uint8Array {
 				return json({
+					version: 1,
 					owner: "billing",
 					declaredAt: 1,
 					state: "active",
@@ -223,25 +226,36 @@ describe(TopologyEntry, () => {
 					"owner",
 					"no owner",
 					"topic",
-					json({ declaredAt: 1, settings: topicSettings }),
+					json({ version: 1, declaredAt: 1, settings: topicSettings }),
 				],
 				[
 					"declaredAt",
 					"a declaredAt that is text",
 					"topic",
-					json({ owner: "billing", declaredAt: "1", settings: topicSettings }),
+					json({
+						version: 1,
+						owner: "billing",
+						declaredAt: "1",
+						settings: topicSettings,
+					}),
 				],
 				[
 					"state",
 					"no state",
 					"topic",
-					json({ owner: "billing", declaredAt: 1, settings: topicSettings }),
+					json({
+						version: 1,
+						owner: "billing",
+						declaredAt: 1,
+						settings: topicSettings,
+					}),
 				],
 				[
 					"state",
 					"a state it does not know",
 					"topic",
 					json({
+						version: 1,
 						owner: "billing",
 						declaredAt: 1,
 						state: "deleted",
@@ -299,6 +313,175 @@ describe(TopologyEntry, () => {
 					expect(error).toBeInstanceOf(InvalidRecordEntryError);
 					expect(error).toHaveProperty("field", field);
 				},
+			);
+		});
+	});
+
+	describe("decode of an entry another writer stored", () => {
+		const DAY = 24 * 60 * 60 * 1000;
+		const topicSettings = {
+			strategy: "untilAcknowledged",
+			maxAgeMs: 60_000,
+		} as const;
+		const subscriptionSettings = {
+			delivery: DeliveryMode.Competing,
+			leaseMs: 30_000,
+			maxAttempts: 3,
+		} as const;
+
+		function stored(settings: object, fields: object = {}): Uint8Array {
+			return json({
+				version: 1,
+				owner: "billing",
+				declaredAt: 1,
+				state: "active",
+				settings,
+				...fields,
+			});
+		}
+
+		it.each([
+			["an age of 1 minute", "topic", { ...topicSettings, maxAgeMs: 60_000 }],
+			[
+				"an age of 365 days",
+				"topic",
+				{ ...topicSettings, maxAgeMs: 365 * DAY },
+			],
+			[
+				"1 attempt",
+				"subscription",
+				{ ...subscriptionSettings, maxAttempts: 1 },
+			],
+			[
+				"20 attempts",
+				"subscription",
+				{ ...subscriptionSettings, maxAttempts: 20 },
+			],
+			[
+				"a lease of 5 seconds",
+				"subscription",
+				{ ...subscriptionSettings, leaseMs: 5_000 },
+			],
+			[
+				"a lease of 5 minutes",
+				"subscription",
+				{ ...subscriptionSettings, leaseMs: 300_000 },
+			],
+		] as const)(
+			"reads an entry holding %s, at the edge of doc-79's bounds",
+			(_, kind, settings) => {
+				expect(TopologyEntry.decode(stored(settings), kind).settings).toEqual(
+					settings,
+				);
+			},
+		);
+
+		it("ignores a field it does not know", () => {
+			const entry = { owner: "billing", declaredAt: 1, state: "active" };
+
+			const read = TopologyEntry.decode(
+				json({
+					version: 1,
+					...entry,
+					note: "added by a later release",
+					settings: { ...topicSettings, hint: 1 },
+				}),
+				"topic",
+			);
+
+			expect(read).toEqual(
+				TopologyEntry.decode(stored(topicSettings), "topic"),
+			);
+		});
+
+		it.each([
+			[
+				"settings",
+				"an age just under 1 minute",
+				"topic",
+				stored({ ...topicSettings, maxAgeMs: 59_999 }),
+			],
+			[
+				"settings",
+				"an age just over 365 days",
+				"topic",
+				stored({ ...topicSettings, maxAgeMs: 365 * DAY + 1 }),
+			],
+			[
+				"settings",
+				"an age that is a fraction",
+				"topic",
+				stored({ ...topicSettings, maxAgeMs: 60_000.5 }),
+			],
+			[
+				"settings",
+				"0 attempts",
+				"subscription",
+				stored({ ...subscriptionSettings, maxAttempts: 0 }),
+			],
+			[
+				"settings",
+				"21 attempts",
+				"subscription",
+				stored({ ...subscriptionSettings, maxAttempts: 21 }),
+			],
+			[
+				"settings",
+				"a lease just under 5 seconds",
+				"subscription",
+				stored({ ...subscriptionSettings, leaseMs: 4_999 }),
+			],
+			[
+				"settings",
+				"a lease just over 5 minutes",
+				"subscription",
+				stored({ ...subscriptionSettings, leaseMs: 300_001 }),
+			],
+			[
+				"owner",
+				"an owner that is not a namespace name",
+				"topic",
+				stored(topicSettings, { owner: "Billing" }),
+			],
+			[
+				"declaredAt",
+				"a negative declaredAt",
+				"topic",
+				stored(topicSettings, { declaredAt: -1 }),
+			],
+			[
+				"declaredAt",
+				"a declaredAt that is a fraction",
+				"topic",
+				stored(topicSettings, { declaredAt: 1.5 }),
+			],
+			[
+				"version",
+				"no version",
+				"topic",
+				stored(topicSettings, { version: undefined }),
+			],
+			[
+				"version",
+				"a version that is text",
+				"topic",
+				stored(topicSettings, { version: "1" }),
+			],
+			["version", "version 0", "topic", stored(topicSettings, { version: 0 })],
+		] as const)(
+			"refuses it as an invalid %s given %s",
+			(field, _, kind, bytes) => {
+				expect(refusal(() => TopologyEntry.decode(bytes, kind))).toEqual(
+					anError(InvalidRecordEntryError, { field }),
+				);
+			},
+		);
+
+		it("refuses an entry of a version it does not support, whatever it holds", () => {
+			const bytes = json({ version: 2, layout: "unknown to version 1" });
+
+			expect(refusal(() => TopologyEntry.decode(bytes, "topic"))).toEqual(
+				anError(UnsupportedRecordVersionError, { version: 2 }),
 			);
 		});
 	});

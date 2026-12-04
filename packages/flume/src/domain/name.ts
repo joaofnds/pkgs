@@ -13,11 +13,14 @@ export function validateName(
 	value: unknown,
 	kind: NameKind,
 ): asserts value is string {
-	const maxLength = MAX_NAME_LENGTH[kind];
-	if (
-		typeof value !== "string" ||
-		value.length > maxLength ||
-		!NAME.test(value)
-	)
-		throw new InvalidNameError(kind, value, maxLength);
+	if (!isName(value, kind))
+		throw new InvalidNameError(kind, value, MAX_NAME_LENGTH[kind]);
+}
+
+export function isName(value: unknown, kind: NameKind): value is string {
+	return (
+		typeof value === "string" &&
+		value.length <= MAX_NAME_LENGTH[kind] &&
+		NAME.test(value)
+	);
 }

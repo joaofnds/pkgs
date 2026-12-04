@@ -79,6 +79,7 @@ export * from "./domain/topology-entry";
 export * from "./domain/topology-mismatch-error";
 export * from "./domain/truncated-dead-letter-error";
 export * from "./domain/unsupported-envelope-version-error";
+export * from "./domain/unsupported-record-version-error";
 export * from "./ports/broker-closed-error";
 export type { CancelTimer, Clock } from "./ports/clock";
 export { assertTimerDelay, MAX_TIMER_DELAY_MS } from "./ports/clock";

@@ -16,6 +16,8 @@ import {
 } from "./subscription-start";
 import { Topic } from "./topic";
 
+export const MIN_LEASE_MS = 5_000;
+export const MAX_LEASE_MS = 300_000;
 export const DEFAULT_LEASE_MS = 30_000;
 export const DEFAULT_SLOTS = 4;
 
@@ -103,4 +105,13 @@ export class Subscription {
 			instanceId,
 		});
 	}
+}
+
+export function isLeaseMs(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isSafeInteger(value) &&
+		value >= MIN_LEASE_MS &&
+		value <= MAX_LEASE_MS
+	);
 }
