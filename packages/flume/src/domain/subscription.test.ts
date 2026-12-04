@@ -13,7 +13,11 @@ import { anError } from "../test-support/an-error";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Subscription, () => {
-	function subscription(topicName: string, name: string): Subscription {
+	function subscription(
+		topicName: string,
+		name: string,
+		slots?: number,
+	): Subscription {
 		return new Subscription({
 			topic: new Topic(topicName),
 			namespace: "billing",
@@ -21,6 +25,7 @@ describe(Subscription, () => {
 			handler: new RecordingHandler(),
 			retry: new RetryPolicy({ maxAttempts: 1 }),
 			delivery: DeliveryMode.Competing,
+			slots,
 		});
 	}
 
@@ -81,24 +86,12 @@ describe(Subscription, () => {
 	});
 
 	describe("slots", () => {
-		function withSlots(slots?: number): Subscription {
-			return new Subscription({
-				topic: new Topic("orders"),
-				namespace: "billing",
-				name: "charge",
-				handler: new RecordingHandler(),
-				retry: new RetryPolicy({ maxAttempts: 1 }),
-				delivery: DeliveryMode.Competing,
-				slots,
-			});
-		}
-
 		it("runs 4 handlers at once when none are given, doc-79's default", () => {
-			expect(withSlots().slots).toBe(4);
+			expect(subscription("orders", "charge").slots).toBe(4);
 		});
 
 		it("keeps a single slot", () => {
-			expect(withSlots(1).slots).toBe(1);
+			expect(subscription("orders", "charge", 1).slots).toBe(1);
 		});
 
 		it.each([
@@ -107,7 +100,7 @@ describe(Subscription, () => {
 			["infinity", Infinity],
 			["not a number", Number.NaN],
 		])("refuses %s slots", (_, slots) => {
-			expect(() => withSlots(slots)).toThrow(
+			expect(() => subscription("orders", "charge", slots)).toThrow(
 				anError(InvalidFlumeConfigurationError, {
 					field: "subscription.slots",
 				}),
