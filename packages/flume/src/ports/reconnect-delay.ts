@@ -11,5 +11,5 @@ export function reconnectDelayMs(
 		MAX_RECONNECT_DELAY_MS,
 		INITIAL_RECONNECT_DELAY_MS * 2 ** failedAttempts,
 	);
-	return random.fraction() * ceiling;
+	return Math.floor(random.fraction() * ceiling);
 }

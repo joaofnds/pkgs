@@ -11,6 +11,7 @@ describe(reconnectDelayMs, () => {
 		{ failedAttempts: 2_000, fraction: 0.5, delayMs: 5_000 },
 		{ failedAttempts: 3, fraction: 0, delayMs: 0 },
 		{ failedAttempts: 3, fraction: 0.25, delayMs: 500 },
+		{ failedAttempts: 0, fraction: 0.1234, delayMs: 30 },
 	])(
 		"waits $delayMs ms after $failedAttempts failed attempts when the random fraction is $fraction",
 		({ failedAttempts, fraction, delayMs }) => {
