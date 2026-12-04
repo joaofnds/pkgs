@@ -1,0 +1,21 @@
+services:
+  nats:
+    image: nats:2.15.3-alpine3.22
+    command: ["-c", "/etc/nats/test.conf"]
+    volumes:
+      - ./test/nats.conf:/etc/nats/test.conf:ro
+    ports:
+      - "127.0.0.1::4222"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:8222/healthz?js-enabled-only=true",
+        ]
+      interval: 1s
+      timeout: 2s
+      retries: 30
