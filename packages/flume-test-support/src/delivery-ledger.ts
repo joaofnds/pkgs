@@ -442,7 +442,7 @@ function destinationFor({
 	instance,
 }: {
 	readonly topic: string;
-	readonly namespace?: string;
+	readonly namespace: string;
 	readonly subscription: string;
 	readonly delivery: DeliveryMode | undefined;
 	readonly instance: string | undefined;

@@ -1,6 +1,6 @@
 export interface LedgerDestination {
 	readonly topic: string;
-	readonly namespace?: string;
+	readonly namespace: string;
 	readonly subscription: string;
 	readonly instanceId?: string;
 }
@@ -20,11 +20,7 @@ export function destinationLabel({
 	subscription,
 	instanceId,
 }: LedgerDestination): string {
-	const scope = `${JSON.stringify(subscription)} on ${JSON.stringify(topic)}`;
-	const owner =
-		namespace === undefined
-			? scope
-			: `${scope} in ${JSON.stringify(namespace)}`;
+	const owner = `${JSON.stringify(subscription)} on ${JSON.stringify(topic)} in ${JSON.stringify(namespace)}`;
 	return instanceId === undefined
 		? owner
 		: `${owner} at instance ${JSON.stringify(instanceId)}`;
