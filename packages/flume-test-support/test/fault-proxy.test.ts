@@ -9,6 +9,7 @@ import {
 } from "bun:test";
 import net from "node:net";
 import { FaultProxy } from "../src/fault-proxy";
+import { pollUntil } from "../src/poll-until";
 
 class EchoServer {
 	private constructor(
@@ -305,6 +306,52 @@ describe(FaultProxy, () => {
 
 		it("forwards new connections again after acceptNew", async () => {
 			proxy.refuseNew();
+			proxy.acceptNew();
+
+			const client = await connect();
+
+			expect(await client.echo("ping")).toBe("ping");
+		});
+	});
+
+	describe("holdNew", () => {
+		it("counts a held connection until the client closes it", async () => {
+			proxy.holdNew();
+			const client = await connect();
+			await pollUntil(
+				"the dial is held",
+				() => proxy.connectionsHeld === 1,
+				1_000,
+			);
+
+			client.destroy();
+
+			await pollUntil(
+				"the held dial is released",
+				() => proxy.connectionsHeld === 0,
+				1_000,
+			);
+		});
+
+		it("forwards nothing a held connection sends", async () => {
+			proxy.holdNew();
+			const client = await connect();
+			const before = upstream.received();
+
+			client.send("ping");
+			await pollUntil(
+				"the dial is held",
+				() => proxy.connectionsHeld === 1,
+				1_000,
+			);
+
+			expect([upstream.received() - before, proxy.activeConnections]).toEqual([
+				0, 0,
+			]);
+		});
+
+		it("forwards new connections again after acceptNew", async () => {
+			proxy.holdNew();
 			proxy.acceptNew();
 
 			const client = await connect();

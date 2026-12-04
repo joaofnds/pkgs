@@ -50,7 +50,6 @@ export class FaultProxy implements Disposable {
 	private refusing = false;
 	private holding = false;
 	private readonly held = new Set<net.Socket>();
-	private heldTotal = 0;
 
 	private readonly scheme: string;
 	private readonly upstreamHost: string;
@@ -163,7 +162,7 @@ export class FaultProxy implements Disposable {
 	}
 
 	get connectionsHeld(): number {
-		return this.heldTotal;
+		return this.held.size;
 	}
 
 	acceptNew(): void {
@@ -195,7 +194,6 @@ export class FaultProxy implements Disposable {
 		}
 		if (this.holding) {
 			this.held.add(client);
-			this.heldTotal += 1;
 			client.on("close", () => this.held.delete(client));
 			client.resume();
 			return;
