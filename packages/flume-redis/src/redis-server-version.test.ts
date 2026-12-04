@@ -42,6 +42,7 @@ describe(requireSupportedServer, () => {
 				constructor: UnsupportedRedisServerError,
 				server: "redis",
 				version: "7.0.15",
+				problem: "older",
 			}),
 		);
 	});
@@ -57,16 +58,28 @@ describe(requireSupportedServer, () => {
 				constructor: UnsupportedRedisServerError,
 				server: "valkey",
 				version: "7.0.0",
+				problem: "older",
 			}),
 		);
 	});
 
 	it.each([
-		["no version", {}],
-		["a version that is not a release number", { redis_version: "unstable" }],
-	])("refuses a server that reports %s", (_, fields) => {
+		["no version", {}, undefined],
+		[
+			"a version that is not a release number",
+			{ redis_version: "unstable" },
+			"unstable",
+		],
+	])("refuses a server that reports %s as unreadable", (_, fields, version) => {
 		const check = () => requireSupportedServer(infoServer(fields));
 
-		expect(check).toThrow(UnsupportedRedisServerError);
+		expect(check).toThrow(
+			expect.objectContaining({
+				constructor: UnsupportedRedisServerError,
+				server: "redis",
+				version,
+				problem: "unreadable",
+			}),
+		);
 	});
 });
