@@ -292,6 +292,89 @@ export const declarationCases = {
 				},
 			});
 		},
+
+	"declares a topic and subscription two instances first declare at once as one entry and one set of resources":
+		async (fixture: ContractFixture) => {
+			const handlers = [fixture.handler(), fixture.handler()];
+			const apps = handlers.map((handler) => {
+				const app = fixture.instance();
+				app.topic(fixture.topic);
+				app.on(fixture.topic, "charge", handler);
+				return app;
+			});
+
+			const starts = await Promise.allSettled(apps.map((app) => app.start()));
+
+			const producer = fixture.instance();
+			await producer.start();
+			await producer.emit(fixture.topic, 1);
+			await producer.emit(fixture.topic, 2);
+			await fixture.until(
+				"the two events are handled",
+				() => handlers.flatMap((handler) => handler.events.items).length >= 2,
+			);
+			assertClaim({
+				claim:
+					"both starts resolve, the topic and subscription each have an entry, and the instances handle each event once between them",
+				actual: {
+					starts: starts.map((start) => start.status),
+					entries: (await fixture.entries("charge")).map((entry) => entry.kind),
+					handled: handlers
+						.flatMap((handler) =>
+							handler.events.items.map((event) => event.payload),
+						)
+						.toSorted(),
+				},
+				expected: {
+					starts: ["fulfilled", "fulfilled"],
+					entries: ["present", "present"],
+					handled: [1, 2],
+				},
+			});
+		},
+
+	"loses no pending or unread event when a racing first declaration creates the topic and its positions again":
+		async (fixture: ContractFixture) => {
+			const deploy = fixture.instance();
+			deploy.topic(fixture.topic);
+			deploy.on(fixture.topic, "audit", fixture.handler());
+			await deploy.declare();
+			const holding = fixture.gate();
+			const charge = fixture.handler(() => holding.passed);
+			const app = fixture.instance();
+			app.on(fixture.topic, "charge", charge);
+			await app.start();
+			await app.emit(fixture.topic, 1);
+			await app.emit(fixture.topic, 2);
+			await fixture.until(
+				"charge holds an event",
+				() => charge.events.items.length > 0,
+			);
+
+			await fixture.createResources("charge");
+			await fixture.createResources("audit");
+
+			holding.open();
+			const audit = fixture.handler();
+			const reader = fixture.instance();
+			reader.on(fixture.topic, "audit", audit);
+			await reader.start();
+			await fixture.until(
+				"both subscriptions handle both events",
+				() => charge.events.items.length >= 2 && audit.events.items.length >= 2,
+			);
+			assertClaim({
+				claim:
+					"each subscription handles each event the topic held when it was created again",
+				actual: [charge, audit].map((handler) =>
+					handler.events.items.map((event) => event.payload).toSorted(),
+				),
+				expected: [
+					[1, 2],
+					[1, 2],
+				],
+			});
+		},
 };
 
 async function topicOwner(

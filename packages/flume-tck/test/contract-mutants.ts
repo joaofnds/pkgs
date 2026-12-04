@@ -24,6 +24,8 @@ import { PublishesToDeletedTopics } from "./mutants/publishes-to-deleted-topics"
 import { PublishesTwice } from "./mutants/publishes-twice";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
+import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
+import { RefusesExistingPositions } from "./mutants/refuses-existing-positions";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplacesEntriesBlindly } from "./mutants/replaces-entries-blindly";
 import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
@@ -99,6 +101,20 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ReadsEveryTopicEntryAsPresent(healthy),
 			failsOn:
 				"the missing topic's subscription ends as not declared with no topic, position or entry created, and the declared topic's subscription runs",
+		},
+	"declares a topic and subscription two instances first declare at once as one entry and one set of resources":
+		{
+			decorator: () => {
+				const created = new Set<string>();
+				return (healthy) => new RefusesExistingPositions(healthy, created);
+			},
+			failsOn:
+				"both starts resolve, the topic and subscription each have an entry, and the instances handle each event once between them",
+		},
+	"loses no pending or unread event when a racing first declaration creates the topic and its positions again":
+		{
+			decorator: () => (healthy) => new RecreatesExistingTopics(healthy),
+			failsOn: "both subscriptions handle both events",
 		},
 	"writes an owned topic's reconciled settings to its entry, keeping its owner and first declaration time":
 		{
