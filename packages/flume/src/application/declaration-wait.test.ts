@@ -6,6 +6,7 @@ import { Subscription } from "../domain/subscription";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
+import { TopologyDriftObservation } from "../ports/probe";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { FakeClock } from "../testing/fake-clock";
@@ -24,6 +25,7 @@ describe(DeclarationWait, () => {
 	let admitted: Subscription[];
 	let ended: TopologyEnd[];
 	let refused: { subscription: Subscription; field: string }[];
+	let drift: TopologyDriftObservation[];
 	let wait: DeclarationWait;
 	let charge: Subscription;
 
@@ -34,6 +36,7 @@ describe(DeclarationWait, () => {
 		admitted = [];
 		ended = [];
 		refused = [];
+		drift = [];
 		wait = new DeclarationWait({
 			clock,
 			declarer: new Declarer(store),
@@ -46,7 +49,9 @@ describe(DeclarationWait, () => {
 			refuse: (subscription, cause) => {
 				refused.push({ subscription, field: cause.field });
 			},
-			drifted: () => {},
+			drifted: (observed) => {
+				drift.push(...observed);
+			},
 		});
 		charge = billing("charge");
 	});
@@ -54,13 +59,14 @@ describe(DeclarationWait, () => {
 	function billing(
 		name: string,
 		from: SubscriptionStart = "new",
+		maxAttempts = 1,
 	): Subscription {
 		return new Subscription({
 			topic,
 			namespace: "billing",
 			name,
 			handler: new RecordingHandler(),
-			retry: new RetryPolicy({ maxAttempts: 1 }),
+			retry: new RetryPolicy({ maxAttempts }),
 			delivery: DeliveryMode.Competing,
 			from,
 		});
@@ -93,6 +99,29 @@ describe(DeclarationWait, () => {
 		await periodPasses();
 
 		expect(admitted).toEqual([charge]);
+	});
+
+	describe("when the entry a re-read finds records other settings", () => {
+		it("reports the difference as drift and admits the subscription", async () => {
+			wait.start([charge]);
+			await ownerDeclaresTopic([billing("charge", "new", 3)]);
+
+			await periodPasses();
+
+			expect({ admitted, drift }).toEqual({
+				admitted: [charge],
+				drift: [
+					{
+						topic: "orders",
+						namespace: "billing",
+						subscription: "charge",
+						field: "maxAttempts",
+						declared: 1,
+						actual: 3,
+					},
+				],
+			});
+		});
 	});
 
 	describe("when a re-read finds the subscription's position deleted", () => {
