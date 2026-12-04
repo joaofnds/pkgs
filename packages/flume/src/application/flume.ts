@@ -26,6 +26,7 @@ import { DeadlineExceededError } from "./deadline-exceeded-error";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
 import { StartRollbackFailedError } from "./start-rollback-failed-error";
+import { StopFailedError } from "./stop-failed-error";
 import { Worker } from "./worker";
 import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
@@ -239,8 +240,16 @@ export class Flume {
 		try {
 			await this.starting?.catch(() => {});
 			const [worker] = await Promise.allSettled([this.worker.stop()]);
-			await this.broker.close(deadline.signal);
+			const [close] = await Promise.allSettled([
+				this.broker.close(deadline.signal),
+			]);
+			if (worker.status === "rejected" && close.status === "rejected")
+				throw new StopFailedError({
+					worker: worker.reason,
+					close: close.reason,
+				});
 			if (worker.status === "rejected") throw worker.reason;
+			if (close.status === "rejected") throw close.reason;
 		} finally {
 			cancel();
 		}

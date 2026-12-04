@@ -25,6 +25,7 @@ import {
 	Retention,
 	RetryPolicy,
 	StartRollbackFailedError,
+	StopFailedError,
 	Subscription,
 	SystemClock,
 	Topic,
@@ -587,6 +588,29 @@ describe(Flume, () => {
 					anError(WorkerStopFailedError),
 					false,
 				]);
+			});
+
+			it("rejects with both failures when the broker's close fails too", async () => {
+				const failing = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				const failingBroker = server.broker(failing.instanceId);
+				failing.on("orders", "charge", new RecordingHandler());
+				await failing.start();
+				const closing = new Error("close failed");
+				failingBroker.failConsumerStopsWith(new Error("consumer stop failed"));
+				failingBroker.failClosesWith(closing);
+
+				const rejection = await rejectionOf(failing.stop());
+
+				expect(rejection).toEqual(
+					anError(StopFailedError, {
+						worker: anError(WorkerStopFailedError),
+						close: closing,
+					}),
+				);
 			});
 		});
 	});
