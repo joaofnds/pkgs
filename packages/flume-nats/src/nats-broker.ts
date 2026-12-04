@@ -113,11 +113,18 @@ export class NatsBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		const consumer = await this.open().client.consumers.get(
+		const session = this.open();
+		const consumer = await session.client.consumers.get(
 			topicStreamName(sub.topic),
 			consumerName(sub),
 		);
-		return new NatsCompetingConsumer(sub, deliver, consumer);
+		return new NatsCompetingConsumer(
+			sub,
+			deliver,
+			consumer,
+			session.state,
+			this.instance,
+		);
 	}
 
 	private async declareRecordStream(): Promise<number> {

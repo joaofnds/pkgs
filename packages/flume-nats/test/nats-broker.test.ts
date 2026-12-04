@@ -411,5 +411,103 @@ describe("NatsBroker", () => {
 
 			expect([pendingBefore, await ackPending(token)]).toEqual([1, 0]);
 		});
+
+		describe("when the connection fails", () => {
+			async function subscribedThrough(proxy: FaultProxy) {
+				const { topic } = uniqueTopic();
+				const broker = await connectedBroker(new SystemClock(), proxy.url);
+				const declared = declaration(topic);
+				await broker.declare(declared);
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				const consumer = await broker.consume(
+					declared.subscriptions[0],
+					async (msg) => delivered.resolve(msg),
+				);
+				consumers.push(consumer);
+
+				const publisher = await connectedBroker();
+
+				return {
+					consumer,
+					async publishAndReceive() {
+						await publisher.publish(
+							topic,
+							new Uint8Array([2]),
+							new EventId({ producer: "billing", value: "e-2" }),
+						);
+						return (await delivered.promise).body;
+					},
+				};
+			}
+
+			it("stalls the subscription while the server is unreachable and delivers again once it returns", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { consumer, publishAndReceive } = await subscribedThrough(proxy);
+				proxy.refuseNew();
+				proxy.sever();
+				await pollUntil(
+					"the subscription reads stalled",
+					() => consumer.lifetime.state.status === "stalled",
+					5_000,
+				);
+
+				proxy.acceptNew();
+
+				expect([
+					await publishAndReceive(),
+					consumer.lifetime.state.status,
+				]).toEqual([new Uint8Array([2]), "running"]);
+			});
+
+			it("stops a subscription stalled on the unreachable server", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { consumer } = await subscribedThrough(proxy);
+				proxy.refuseNew();
+				proxy.sever();
+				await pollUntil(
+					"the subscription reads stalled",
+					() => consumer.lifetime.state.status === "stalled",
+					5_000,
+				);
+
+				await consumer.stop();
+
+				expect(consumer.lifetime.state.status).toBe("stopped");
+			});
+
+			it("delivers again after the connection drops once", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { consumer, publishAndReceive } = await subscribedThrough(proxy);
+
+				proxy.sever();
+				await pollUntil(
+					"the subscription reads stalled",
+					() => consumer.lifetime.state.status === "stalled",
+					5_000,
+				);
+
+				expect([
+					await publishAndReceive(),
+					consumer.lifetime.state.status,
+				]).toEqual([new Uint8Array([2]), "running"]);
+			});
+
+			it("delivers again after the connection stops answering", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { consumer, publishAndReceive } = await subscribedThrough(proxy);
+
+				proxy.silence();
+				await pollUntil(
+					"the subscription reads stalled",
+					() => consumer.lifetime.state.status === "stalled",
+					40_000,
+				);
+
+				expect([
+					await publishAndReceive(),
+					consumer.lifetime.state.status,
+				]).toEqual([new Uint8Array([2]), "running"]);
+			}, 60_000);
+		});
 	});
 });

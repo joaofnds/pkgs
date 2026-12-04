@@ -32,6 +32,30 @@ describe(NatsConnectionState, () => {
 		expect(state.connected).toBe(true);
 	});
 
+	it("tells each disconnect listener when the driver reports a disconnect", async () => {
+		const feed = new StatusFeed();
+		const state = new NatsConnectionState(feed);
+		const heard: string[] = [];
+		state.onDisconnect(() => heard.push("first"));
+		state.onDisconnect(() => heard.push("second"));
+
+		await feed.push(disconnect);
+
+		expect(heard).toEqual(["first", "second"]);
+	});
+
+	it("stops telling a listener that unsubscribed", async () => {
+		const feed = new StatusFeed();
+		const state = new NatsConnectionState(feed);
+		let heard = 0;
+		const unsubscribe = state.onDisconnect(() => heard++);
+
+		unsubscribe();
+		await feed.push(disconnect);
+
+		expect(heard).toBe(0);
+	});
+
 	it("reads disconnected once the driver's status stream ends", async () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(feed);
