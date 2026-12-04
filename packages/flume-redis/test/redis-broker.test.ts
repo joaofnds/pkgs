@@ -33,6 +33,7 @@ import {
 	FakeClock,
 	FakeProbe,
 	RecordingHandler,
+	ThrowingProbe,
 } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
@@ -118,6 +119,7 @@ describe("RedisBroker", () => {
 	let faults: ServerFaults;
 	let brokers: Broker[];
 	let consumers: RunningConsumer[];
+	let flumes: Flume[];
 
 	beforeAll(async () => {
 		inspector = createClient({ url: brokerUrl() });
@@ -130,9 +132,11 @@ describe("RedisBroker", () => {
 	beforeEach(() => {
 		brokers = [];
 		consumers = [];
+		flumes = [];
 	});
 
 	afterEach(async () => {
+		await Promise.all(flumes.map((flume) => flume.stop()));
 		await Promise.all(consumers.map((consumer) => consumer.stop()));
 		await Promise.all(
 			brokers.map((broker) => broker.close(new AbortController().signal)),
@@ -198,6 +202,16 @@ describe("RedisBroker", () => {
 		} finally {
 			monitor.destroy();
 		}
+	}
+
+	async function connectionsOf(
+		instanceId: string,
+	): Promise<{ id: number; name: string }[]> {
+		const clients = await inspector.clientList();
+		return clients
+			.filter(({ name }) => name.startsWith(`flume:${instanceId}:`))
+			.map(({ id, name }) => ({ id, name }))
+			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
 	async function readingConnectionId(instance: FlumeInstance): Promise<number> {
@@ -753,6 +767,43 @@ describe("RedisBroker", () => {
 				() => proxy.connectionsHeld === 0,
 				1_000,
 			);
+		});
+	});
+
+	describe("when the probe throws", () => {
+		it("keeps every connection while it delivers", async () => {
+			const topic = uniqueTopic();
+			const secondHandled = Promise.withResolvers<void>();
+			const flume = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url: brokerUrl() }),
+				probe: new ThrowingProbe(),
+			});
+			flumes.push(flume);
+			flume.topic(topic.name);
+			flume.on(
+				topic.name,
+				"invoice",
+				{
+					handle: async ({ payload }) => {
+						if (payload === "second") secondHandled.resolve();
+					},
+				},
+				{ slots: 1 },
+			);
+			await flume.start();
+			await pollUntil(
+				"the subscription's reading connection opens",
+				async () => (await connectionsOf(flume.instanceId)).length === 4,
+				1_000,
+			);
+			const before = await connectionsOf(flume.instanceId);
+
+			await flume.emit(topic.name, "first");
+			await flume.emit(topic.name, "second");
+			await secondHandled.promise;
+
+			expect(await connectionsOf(flume.instanceId)).toEqual(before);
 		});
 	});
 
