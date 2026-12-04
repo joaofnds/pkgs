@@ -13,6 +13,7 @@ export function connectionOptions(
 		servers: [...options.servers],
 		authenticator: options.authenticator,
 		maxReconnectAttempts: -1,
+		ignoreAuthErrorAbort: true,
 		reconnectDelayHandler: () => 0,
 		reconnectToServer: ([server], lastInfo) => {
 			if (lastInfo === null) return null;

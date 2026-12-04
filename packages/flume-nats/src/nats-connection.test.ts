@@ -38,6 +38,12 @@ describe(connectionOptions, () => {
 		expect(options.maxReconnectAttempts).toBe(-1);
 	});
 
+	it("keeps reconnecting after repeated authorization errors", () => {
+		const options = connectionOptions({ servers }, new FakeRandom());
+
+		expect(options.ignoreAuthErrorAbort).toBe(true);
+	});
+
 	it("pings every 10 seconds and gives the server two unanswered pings", () => {
 		const options = connectionOptions({ servers }, new FakeRandom());
 
