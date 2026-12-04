@@ -54,9 +54,9 @@ describe(GuardedProbe, () => {
 
 	it.each([
 		[
-			"dispatched",
-			(target: GuardedProbe) => target.dispatched(topic),
-			() => delegate.dispatchedTopics,
+			"published",
+			(target: GuardedProbe) => target.published(topic),
+			() => delegate.publishedTopics,
 		],
 		[
 			"processed",
@@ -117,7 +117,7 @@ describe(GuardedProbe, () => {
 	});
 
 	it.each([
-		["dispatched", (target: GuardedProbe) => target.dispatched(topic)],
+		["published", (target: GuardedProbe) => target.published(topic)],
 		[
 			"processed",
 			(target: GuardedProbe, msg: FakeDeliveredMessage) =>
@@ -163,13 +163,13 @@ describe(GuardedProbe, () => {
 	it("contains a rejected async callback after returning to the caller", () => {
 		const rejecting = new GuardedProbe(
 			Object.assign(new FakeProbe(), {
-				dispatched: async () => {
+				published: async () => {
 					throw new Error("telemetry unavailable");
 				},
 			}),
 		);
 
-		const returned = rejecting.dispatched(topic);
+		const returned = rejecting.published(topic);
 
 		expect(returned).toBeUndefined();
 	});
@@ -179,10 +179,10 @@ describe(GuardedProbe, () => {
 			"Promise.reject(new Error('telemetry unavailable'))",
 		);
 		const probe = new GuardedProbe(
-			Object.assign(new FakeProbe(), { dispatched: () => foreign }),
+			Object.assign(new FakeProbe(), { published: () => foreign }),
 		);
 
-		probe.dispatched(topic);
+		probe.published(topic);
 
 		expect(foreign).not.toBeInstanceOf(Promise);
 	});
@@ -208,11 +208,11 @@ describe(GuardedProbe, () => {
 	});
 
 	it("preserves failure metadata passed through a second observer", () => {
-		probe.dispatchFailed(topic, new TypeError("unavailable"));
+		probe.publishFailed(topic, new TypeError("unavailable"));
 
-		probe.dispatchFailed(topic, delegate.dispatchFailedCalls[0].error);
+		probe.publishFailed(topic, delegate.publishFailedCalls[0].error);
 
-		expect(delegate.dispatchFailedCalls[1].error).toEqual({
+		expect(delegate.publishFailedCalls[1].error).toEqual({
 			name: "TypeError",
 			message: "unavailable",
 		});
@@ -220,17 +220,17 @@ describe(GuardedProbe, () => {
 
 	it.each([
 		[
-			"dispatched",
+			"published",
 			() => {
-				probe.dispatched(topic);
-				return delegate.dispatchedTopics[0];
+				probe.published(topic);
+				return delegate.publishedTopics[0];
 			},
 		],
 		[
-			"dispatchFailed",
+			"publishFailed",
 			() => {
-				probe.dispatchFailed(topic, new Error("offline"));
-				return delegate.dispatchFailedCalls[0].topic;
+				probe.publishFailed(topic, new Error("offline"));
+				return delegate.publishFailedCalls[0].topic;
 			},
 		],
 	])("gives %s observers detached topic metadata", (_, observe) => {

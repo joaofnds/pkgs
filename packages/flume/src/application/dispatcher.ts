@@ -105,13 +105,13 @@ export class Dispatcher {
 				reservation.release();
 			}
 		} catch (error) {
-			this.probe.dispatchFailed(topic, error);
+			this.probe.publishFailed(topic, error);
 			if (error instanceof PublishOutcomeError)
 				throw new PublishOutcomeError(error.outcome, error.cause, id);
 
 			throw new PublishOutcomeError("unknown", error, id);
 		}
-		this.probe.dispatched(topic);
+		this.probe.published(topic);
 	}
 }
 

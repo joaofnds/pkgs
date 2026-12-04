@@ -64,25 +64,25 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	it("logs a dispatch at info with the topic", () => {
-		probe.dispatched(topic);
+	it("logs a publish at info with the topic", () => {
+		probe.published(topic);
 
 		expect(logger.lines).toEqual([
 			{
 				level: "info",
-				event: "flume.dispatched",
+				event: "flume.published",
 				fields: { topic: "user.created" },
 			},
 		]);
 	});
 
-	it("logs a dispatch failure at error with the topic and reason", () => {
-		probe.dispatchFailed(topic, new Error("broker down"));
+	it("logs a publish failure at error with the topic and reason", () => {
+		probe.publishFailed(topic, new Error("broker down"));
 
 		expect(logger.lines).toEqual([
 			{
 				level: "error",
-				event: "flume.dispatch_failed",
+				event: "flume.publish_failed",
 				fields: { topic: "user.created", error: "broker down" },
 			},
 		]);

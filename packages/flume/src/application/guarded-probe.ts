@@ -15,15 +15,15 @@ import { ProcessingTiming } from "../ports/processing-timing";
 export class GuardedProbe {
 	constructor(private readonly delegate: Probe) {}
 
-	dispatched(topic: Topic): void {
+	published(topic: Topic): void {
 		observeSafely(() =>
-			this.delegate.dispatched(Object.freeze({ name: topic.name })),
+			this.delegate.published(Object.freeze({ name: topic.name })),
 		);
 	}
 
-	dispatchFailed(topic: Topic, error: unknown): void {
+	publishFailed(topic: Topic, error: unknown): void {
 		observeSafely(() =>
-			this.delegate.dispatchFailed(
+			this.delegate.publishFailed(
 				Object.freeze({ name: topic.name }),
 				observeFailure(error),
 			),

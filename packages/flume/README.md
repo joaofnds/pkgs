@@ -563,7 +563,7 @@ Pluggable seams, all injected into `Flume`:
   `SystemRandom`, the only code that reads the process's time and randomness.
   `dispatchedAt` is stamped from the clock's wall time, and deadlines and
   handler timing use its monotonic time.
-- **`Probe`** reports dispatch through `dispatched` and `dispatchFailed`,
+- **`Probe`** reports publishing through `published` and `publishFailed`,
   processing through `processed`, handler failure through `failed`,
   acknowledgement failure through `ackFailed` and parking through
   `deadLettered`. Optional `consumerEnded` reports the affected subscription and its reason. Optional `policyFailed` reports a problem applying the host policy. Optional `settlementFailed` reports a failed nack or parking write, `parkingHeld` a delivery that its recorded parking decision holds without invoking the handler, `handlerInvoked` each handler call, and `retryFallback` a retry delay hook that returned an invalid value or a promise, or threw, so the default delay applied. Delivery callbacks receive frozen subscription and message

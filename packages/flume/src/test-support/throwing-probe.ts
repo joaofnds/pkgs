@@ -1,10 +1,10 @@
 import { Probe } from "../ports/probe";
 
 export class ThrowingProbe implements Probe {
-	dispatched(): void {
+	published(): void {
 		throw new Error("probe boom");
 	}
-	dispatchFailed(): void {
+	publishFailed(): void {
 		throw new Error("probe boom");
 	}
 	processed(): void {

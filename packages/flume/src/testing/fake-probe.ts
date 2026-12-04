@@ -19,7 +19,7 @@ export interface FailedCall {
 	error: FailureObservation;
 }
 
-export interface DispatchFailedCall {
+export interface PublishFailedCall {
 	topic: TopicObservation;
 	error: FailureObservation;
 }
@@ -39,8 +39,8 @@ export class FakeProbe implements Probe {
 	readonly handlerInvocations: DeliveryObservation[] = [];
 	readonly settlementFailedCalls: FailedCall[] = [];
 	readonly retryFallbacks: string[] = [];
-	readonly dispatchedTopics: TopicObservation[] = [];
-	readonly dispatchFailedCalls: DispatchFailedCall[] = [];
+	readonly publishedTopics: TopicObservation[] = [];
+	readonly publishFailedCalls: PublishFailedCall[] = [];
 	readonly processedCalls: ProcessedCall[] = [];
 	readonly failedCalls: FailedCall[] = [];
 	readonly ackFailedCalls: AckFailedCall[] = [];
@@ -62,12 +62,12 @@ export class FakeProbe implements Probe {
 	retryFallback(_sub: SubscriptionObservation, reason: string): void {
 		this.retryFallbacks.push(reason);
 	}
-	dispatched(topic: TopicObservation): void {
-		this.dispatchedTopics.push(topic);
+	published(topic: TopicObservation): void {
+		this.publishedTopics.push(topic);
 	}
 
-	dispatchFailed(topic: TopicObservation, error: FailureObservation): void {
-		this.dispatchFailedCalls.push({ topic, error });
+	publishFailed(topic: TopicObservation, error: FailureObservation): void {
+		this.publishFailedCalls.push({ topic, error });
 	}
 
 	processed(

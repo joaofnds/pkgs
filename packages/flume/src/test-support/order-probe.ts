@@ -3,7 +3,7 @@ import { Probe } from "../ports/probe";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 
 export interface ProbeCall {
-	call: "dispatched" | "processed" | "failed" | "ackFailed" | "deadLettered";
+	call: "published" | "processed" | "failed" | "ackFailed" | "deadLettered";
 	acked: boolean;
 	nacked: boolean;
 }
@@ -29,11 +29,11 @@ export class OrderProbe implements Probe {
 		};
 	}
 
-	dispatched(): void {
-		this.calls.push({ call: "dispatched", acked: false, nacked: false });
+	published(): void {
+		this.calls.push({ call: "published", acked: false, nacked: false });
 	}
 
-	dispatchFailed(): void {}
+	publishFailed(): void {}
 
 	processed(): void {
 		this.record("processed");

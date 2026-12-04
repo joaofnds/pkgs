@@ -63,8 +63,8 @@ export interface Probe {
 	): void;
 	consumerEnded?(event: ConsumerEndObservation): void;
 	policyFailed?(cause: FailureObservation): void;
-	dispatched(topic: TopicObservation): void;
-	dispatchFailed(topic: TopicObservation, error: FailureObservation): void;
+	published(topic: TopicObservation): void;
+	publishFailed(topic: TopicObservation, error: FailureObservation): void;
 	processed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,

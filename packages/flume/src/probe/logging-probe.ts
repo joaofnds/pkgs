@@ -50,15 +50,15 @@ export class LoggingProbe implements Probe {
 		});
 	}
 
-	dispatched(topic: TopicObservation): void | PromiseLike<void> {
-		return this.logger.info("flume.dispatched", { topic: topic.name });
+	published(topic: TopicObservation): void | PromiseLike<void> {
+		return this.logger.info("flume.published", { topic: topic.name });
 	}
 
-	dispatchFailed(
+	publishFailed(
 		topic: TopicObservation,
 		error: FailureObservation,
 	): void | PromiseLike<void> {
-		return this.logger.error("flume.dispatch_failed", {
+		return this.logger.error("flume.publish_failed", {
 			topic: topic.name,
 			error: error.message,
 		});

@@ -111,19 +111,19 @@ describe(Dispatcher, () => {
 		expect(publishedEnvelope().payload).toEqual(bytes);
 	});
 
-	it("reports the dispatch to the probe", async () => {
+	it("reports the publish to the probe", async () => {
 		await dispatcher().dispatch(topic, new JsonRecord([["userId", "123"]]));
 
-		expect(probe.dispatchedTopics).toEqual([{ name: "user.created" }]);
+		expect(probe.publishedTopics).toEqual([{ name: "user.created" }]);
 	});
 
-	it("publishes before reporting the dispatch to the probe", async () => {
+	it("publishes before reporting the publish to the probe", async () => {
 		let publishedWhenProbed = -1;
 		const recordingProbe: Probe = {
-			dispatched: () => {
+			published: () => {
 				publishedWhenProbed = broker.published.length;
 			},
-			dispatchFailed: () => {},
+			publishFailed: () => {},
 			processed: () => {},
 			failed: () => {},
 			ackFailed: () => {},
@@ -236,7 +236,7 @@ describe(Dispatcher, () => {
 			});
 		});
 
-		it("reports a dispatch failure instead of a dispatch", async () => {
+		it("reports a publish failure instead of a publish", async () => {
 			const failing = dispatcher({
 				publisher: new FailingPublisher(new Error("broker down")),
 			});
@@ -245,13 +245,13 @@ describe(Dispatcher, () => {
 				failing.dispatch(topic, new JsonRecord([["userId", "123"]])),
 			]);
 
-			expect(probe.dispatchFailedCalls).toEqual([
+			expect(probe.publishFailedCalls).toEqual([
 				{
 					topic: { name: topic.name },
 					error: { name: "Error", message: "broker down" },
 				},
 			]);
-			expect(probe.dispatchedTopics).toHaveLength(0);
+			expect(probe.publishedTopics).toHaveLength(0);
 		});
 
 		it("rejects with the publish error even when the probe throws", async () => {
