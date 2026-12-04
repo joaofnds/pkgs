@@ -108,7 +108,7 @@ try {
 
 Register each handler on its declared member from `manifest.member`. The form `flume.on(topic, name, handler)` registers the member with default settings, so `flume.start()` rejects it with `TopologyMismatchError` when the declaration overrides them, as a service-event member does. `LoggingBrokerProbe` logs the adapter's connection and delivery diagnostics.
 
-`chargeCardOnce` is the application handler. Use the stable event ID as the idempotency key at the payment provider. For effects in a local database, commit the effect and its receipt in one transaction. [Runnable transactional example](../flume-bench/examples/order-service.ts)
+`chargeCardOnce` is the application handler. Use the producer and the event ID together as the idempotency key at the payment provider, since two producers can assign the same ID. For effects in a local database, commit the effect and its receipt in one transaction.
 
 The host owns the Redis connection. Call `flume.stop()` to stop that worker and
 `broker.close()` when every caller has finished using the shared broker.

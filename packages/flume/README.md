@@ -8,7 +8,7 @@ business effect commits and the acknowledgement reply is lost.
 A confirmed publish has the durability of the configured broker. With asynchronous
 Redis replication, a promoted replica can be missing a write the primary confirmed.
 Applications that must recover that write retain a durable publish intent and
-deduplicate effects by event ID. [Transactional application example](../flume-bench/examples/order-service.ts)
+deduplicate effects by producer and event ID.
 
 <!-- snippet
 import { BrokerFactory, EventHandler, Flume } from "@joaofnds/flume";
@@ -185,7 +185,7 @@ try {
 }
 ```
 
-`chargeCardOnce` is the application handler. Use the stable event ID as the idempotency key at the payment provider. For effects in a local database, commit the effect and its receipt in one transaction. [Runnable transactional example](../flume-bench/examples/order-service.ts)
+`chargeCardOnce` is the application handler. Use the producer and the event ID together as the idempotency key at the payment provider, since two producers can assign the same ID. For effects in a local database, commit the effect and its receipt in one transaction.
 
 Connect the broker before starting a worker. The host owns the connection and can keep publishing after stopping its worker.
 
@@ -565,7 +565,7 @@ and a broker uses `JsonCodec`, `SystemClock`, `SystemRandom` and `LoggingProbe`.
 - **`Probe`** reports publishing through `published` and `publishFailed`,
   processing through `processed`, handler failure through `failed`,
   acknowledgement failure through `ackFailed` and parking through
-  `deadLettered`. Optional `consumerEnded` reports the affected subscription and its reason. Optional `policyFailed` reports a problem applying the host policy. Optional `settlementFailed` reports a failed nack or parking write, `parkingHeld` a delivery that its recorded parking decision holds without invoking the handler, `handlerInvoked` each handler call, and `retryFallback` a retry delay hook that returned an invalid value or a promise, or threw, so the default delay applied. Delivery callbacks receive frozen subscription and message
+  `deadLettered`. Optional `consumerEnded` reports the affected subscription and its reason. Optional `policyFailed` reports a problem applying the host policy. Optional `settlementFailed` reports a failed nack or parking write, `handlerInvoked` each handler call, and `retryFallback` a retry delay hook that returned an invalid value or a promise, or threw, so the default delay applied. Delivery callbacks receive frozen subscription and message
   metadata, including the broker ID and delivery count. Failure callbacks receive
   the error name and message. Flume calls the probe after the broker operation
   and contains both thrown errors and rejected callbacks. `processed` and
