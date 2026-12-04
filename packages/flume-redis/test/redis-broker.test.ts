@@ -557,15 +557,14 @@ describe("RedisBroker", () => {
 				start: () => faults.replicaOfMissingPrimary(),
 			},
 		])(
-			"stalls the subscription while $situation and delivers again once it can",
+			"stalls the subscription while $situation and delivers again on the same connections once it can",
 			async ({ start }) => {
 				const topic = uniqueTopic();
-				const broker = await connectedBroker(
-					createFlumeInstance({
-						clock: new SystemClock(),
-						random: new FakeRandom(0.5),
-					}),
-				);
+				const instance = createFlumeInstance({
+					clock: new SystemClock(),
+					random: new FakeRandom(0.5),
+				});
+				const broker = await connectedBroker(instance);
 				const declared = declaration(topic, 1);
 				await broker.declare(declared);
 				const received: Uint8Array[] = [];
@@ -588,6 +587,7 @@ describe("RedisBroker", () => {
 					() => received.length === 1,
 					5_000,
 				);
+				const before = await connectionsOf(instance.id);
 				await using fault = await start();
 				release.resolve();
 				await pollUntil(
@@ -608,9 +608,14 @@ describe("RedisBroker", () => {
 					10_000,
 				);
 
-				expect([received, consumer.lifetime.state.status]).toEqual([
+				expect([
+					received,
+					consumer.lifetime.state.status,
+					await connectionsOf(instance.id),
+				]).toEqual([
 					[new Uint8Array([1]), new Uint8Array([2])],
 					"running",
+					before,
 				]);
 			},
 		);
