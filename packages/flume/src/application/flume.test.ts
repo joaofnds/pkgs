@@ -168,7 +168,7 @@ describe(Flume, () => {
 		).toBe(true);
 	});
 
-	it("runs a failing handler on deliveries 1 to 5 under doc-79's default of five attempts and parks delivery 6 without running it", async () => {
+	it("runs a failing handler on deliveries 1 to 5 under the default of five attempts and parks delivery 6 without running it", async () => {
 		const handler = new RecordingHandler();
 		handler.shouldFail = true;
 		flume.on("orders", "charge", handler);
