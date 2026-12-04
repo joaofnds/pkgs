@@ -28,6 +28,10 @@ export type BrokerResource =
 	| { readonly kind: "absent" }
 	| { readonly kind: "present"; readonly settings: readonly BrokerSetting[] };
 
+/**
+ * Each method that writes rejects with TopologyWriteRefusedError when the
+ * broker refuses the write for a cause that clears by itself.
+ */
 export interface TopologyStore {
 	serverTime(): Promise<number>;
 	readEntry(address: TopologyEntryAddress): Promise<StoredEntry>;
@@ -48,11 +52,9 @@ export interface TopologyStore {
 	inspectPosition(subscription: Subscription): Promise<BrokerResource>;
 	/**
 	 * A position another writer created first counts as created. Rejects with
-	 * TopologyLostError when the topic's stream is gone.
-	 */
-	/**
-	 * A `retained` start puts the new position at the oldest message the topic
-	 * holds, and a `new` start at the messages published after it.
+	 * TopologyLostError when the topic's stream is gone. A `retained` start
+	 * puts the new position at the oldest message the topic holds, and a `new`
+	 * start at the messages published after it.
 	 */
 	createPosition(
 		subscription: Subscription,

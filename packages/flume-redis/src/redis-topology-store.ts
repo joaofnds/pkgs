@@ -10,6 +10,7 @@ import {
 	TopologyEntryAddress,
 	TopologyLostError,
 	TopologyStore,
+	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { MultiErrorReply, RESP_TYPES, WatchError } from "redis";
 import { isErrorCode, RedisConnection } from "./redis-connection";
@@ -52,6 +53,13 @@ export class RedisTopologyStore implements TopologyStore {
 		address: TopologyEntryAddress,
 		entry: Bytes,
 	): Promise<void> {
+		await refusedForMemory(() => this.putEntry(address, entry));
+	}
+
+	private async putEntry(
+		address: TopologyEntryAddress,
+		entry: Bytes,
+	): Promise<void> {
 		if (address.kind === "subscription") await this.index(address.subscription);
 
 		const key = entryKey(address);
@@ -60,7 +68,15 @@ export class RedisTopologyStore implements TopologyStore {
 		await this.transaction.set(key, asBuffer(entry), { condition: "NX" });
 	}
 
-	async replaceEntry(
+	replaceEntry(
+		address: TopologyEntryAddress,
+		current: Bytes,
+		next: Bytes,
+	): Promise<boolean> {
+		return refusedForMemory(() => this.swapEntry(address, current, next));
+	}
+
+	private async swapEntry(
 		address: TopologyEntryAddress,
 		current: Bytes,
 		next: Bytes,
@@ -91,7 +107,9 @@ export class RedisTopologyStore implements TopologyStore {
 	}
 
 	async createTopic(declaration: TopicDeclaration): Promise<void> {
-		await this.createStream(topicStreamKey(declaration.topic));
+		await refusedForMemory(() =>
+			this.createStream(topicStreamKey(declaration.topic)),
+		);
 	}
 
 	async inspectPosition(subscription: Subscription): Promise<BrokerResource> {
@@ -104,6 +122,13 @@ export class RedisTopologyStore implements TopologyStore {
 	}
 
 	async createPosition(
+		subscription: Subscription,
+		start: SubscriptionStart,
+	): Promise<void> {
+		await refusedForMemory(() => this.createGroupAt(subscription, start));
+	}
+
+	private async createGroupAt(
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<void> {
@@ -154,6 +179,7 @@ export class RedisTopologyStore implements TopologyStore {
 			);
 		} catch (cause) {
 			const type = await this.control.type(key);
+			if (type === "none") throw cause;
 			if (type !== "stream")
 				throw new UnexpectedRedisTypeError(key, type, cause);
 		}
@@ -204,6 +230,16 @@ function entryKey(address: TopologyEntryAddress): string {
 	if (address.kind === "topic") return topicEntryKey(address.topic);
 
 	return subscriptionEntryKey(address.subscription);
+}
+
+async function refusedForMemory<T>(write: () => Promise<T>): Promise<T> {
+	try {
+		return await write();
+	} catch (cause) {
+		if (isErrorCode(cause, "OOM"))
+			throw new TopologyWriteRefusedError("memory");
+		throw cause;
+	}
 }
 
 function asBuffer(bytes: Bytes): Buffer {

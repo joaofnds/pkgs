@@ -1,0 +1,200 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import {
+	Flume,
+	Retention,
+	SystemRandom,
+	TopologyWriteRefusedError,
+} from "@joaofnds/flume";
+import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
+import { pollUntil } from "@joaofnds/flume-test-support";
+import { createClient } from "redis";
+import { redisBroker } from "../../src/index";
+import { brokerUrl } from "../broker-url";
+import { ServerFaults } from "../server-faults";
+
+const random = new SystemRandom();
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+describe("RedisBroker over maxmemory", () => {
+	let inspector: ReturnType<typeof createClient>;
+	let faults: ServerFaults;
+	let flumes: Flume[] = [];
+
+	beforeAll(async () => {
+		inspector = createClient({ url: brokerUrl() });
+		await inspector.connect();
+		faults = new ServerFaults(inspector);
+	});
+
+	afterAll(() => inspector.destroy());
+
+	afterEach(async () => {
+		await Promise.all(flumes.map((flume) => flume.stop()));
+		flumes = [];
+	});
+
+	function instance(): Flume {
+		const flume = new Flume({
+			namespace: "billing",
+			broker: redisBroker({ url: brokerUrl() }),
+			probe: new FakeProbe(),
+		});
+		flumes.push(flume);
+		return flume;
+	}
+
+	async function stored(topic: string): Promise<[string, unknown][]> {
+		const keys = (await inspector.keys(`flume:{${topic}}:*`)).sort();
+		return Promise.all(
+			keys.map(async (key): Promise<[string, unknown]> => [
+				key,
+				await contents(key),
+			]),
+		);
+	}
+
+	async function contents(key: string): Promise<unknown> {
+		const type = await inspector.type(key);
+		if (type === "string") return inspector.get(key);
+		if (type === "set") return (await inspector.sMembers(key)).sort();
+		if (type === "stream")
+			return (await inspector.xInfoGroups(key)).map(({ name }) => name).sort();
+		return type;
+	}
+
+	async function declaredEarlier(
+		topic: string,
+		subscriptions: readonly string[],
+	): Promise<void> {
+		const deploy = instance();
+		deploy.topic(topic);
+		for (const name of subscriptions)
+			deploy.on(topic, name, new RecordingHandler());
+
+		await deploy.declare();
+	}
+
+	function refusal(call: Promise<unknown>): Promise<unknown> {
+		return call.then(
+			() => "resolved",
+			(error: unknown) =>
+				error instanceof TopologyWriteRefusedError ? error.cause : error,
+		);
+	}
+
+	it("starts over the topic and subscription a deploy step declared and handles what the topic holds", async () => {
+		const topic = `orders.${random.id()}`;
+		const deploy = instance();
+		deploy.topic(topic);
+		deploy.on(topic, "charge", new RecordingHandler());
+		await deploy.declare();
+		const producer = instance();
+		await producer.start();
+		await producer.emit(topic, 1);
+		await using _ = await faults.overMaxmemory();
+		const handler = new RecordingHandler();
+		const app = instance();
+		app.topic(topic);
+		app.on(topic, "charge", handler);
+
+		await app.start();
+
+		await pollUntil(
+			"the subscription handles the event",
+			() => handler.events.length > 0,
+			5_000,
+		);
+		expect({
+			states: app.status().subscriptions.map(({ state }) => state.status),
+			handled: handler.events.map((event) => event.payload),
+		}).toEqual({ states: ["running"], handled: [1] });
+	});
+
+	it("refuses a first declaration with cause memory and writes nothing", async () => {
+		const topic = `orders.${random.id()}`;
+		await using _ = await faults.overMaxmemory();
+		const deploy = instance();
+		deploy.topic(topic);
+		deploy.on(topic, "charge", new RecordingHandler());
+
+		const refused = await refusal(deploy.declare());
+
+		expect({ refused, stored: await stored(topic) }).toEqual({
+			refused: "memory",
+			stored: [],
+		});
+	});
+
+	it("refuses a first declaration of a topic stream created elsewhere with cause memory and leaves the stream as it was", async () => {
+		const topic = `orders.${random.id()}`;
+		await inspector.xAdd(`flume:{${topic}}:stream`, "0-1", {
+			flume: "declared",
+		});
+		const before = await stored(topic);
+		await using _ = await faults.overMaxmemory();
+		const deploy = instance();
+		deploy.topic(topic);
+
+		const refused = await refusal(deploy.declare());
+
+		expect({ refused, stored: await stored(topic) }).toEqual({
+			refused: "memory",
+			stored: before,
+		});
+	});
+
+	it("refuses a first declaration of a subscription on a declared topic with cause memory and leaves what the topic holds", async () => {
+		const topic = `orders.${random.id()}`;
+		await declaredEarlier(topic, ["charge"]);
+		const before = await stored(topic);
+		await using _ = await faults.overMaxmemory();
+		const deploy = instance();
+		deploy.topic(topic);
+		deploy.on(topic, "charge", new RecordingHandler());
+		deploy.on(topic, "refund", new RecordingHandler());
+
+		const refused = await refusal(deploy.declare());
+
+		expect({ refused, stored: await stored(topic) }).toEqual({
+			refused: "memory",
+			stored: before,
+		});
+	});
+
+	it("refuses a reconcile with cause memory and leaves what the topic holds", async () => {
+		const topic = `orders.${random.id()}`;
+		await declaredEarlier(topic, ["charge"]);
+		const before = await stored(topic);
+		await using _ = await faults.overMaxmemory();
+		const deploy = instance();
+		deploy.topic(topic, {
+			retention: Retention.untilAcknowledged({ maxAgeMs: DAY_MS }),
+		});
+		deploy.on(topic, "charge", new RecordingHandler());
+
+		const refused = await refusal(deploy.declare({ reconcile: true }));
+
+		expect({ refused, stored: await stored(topic) }).toEqual({
+			refused: "memory",
+			stored: before,
+		});
+	});
+
+	it("refuses a retire with cause memory and leaves what the topic holds", async () => {
+		const topic = `orders.${random.id()}`;
+		await declaredEarlier(topic, ["charge", "old-charge"]);
+		const before = await stored(topic);
+		await using _ = await faults.overMaxmemory();
+		const deploy = instance();
+		deploy.topic(topic);
+
+		const refused = await refusal(
+			deploy.retire([{ topic, subscription: "old-charge" }]),
+		);
+
+		expect({ refused, stored: await stored(topic) }).toEqual({
+			refused: "memory",
+			stored: before,
+		});
+	});
+});
