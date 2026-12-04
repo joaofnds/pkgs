@@ -1,5 +1,5 @@
-import { expect } from "bun:test";
 import { DeliveredMessage } from "@joaofnds/flume";
+import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 
 export const redeliveryCases = {
@@ -19,9 +19,11 @@ export const redeliveryCases = {
 			() => handler.events.items.length === 2,
 		);
 
-		expect(handler.events.items.map((event) => event.deliveryCount)).toEqual([
-			1, 2,
-		]);
+		assertClaim({
+			claim: "the redelivery counts as attempt 2",
+			actual: handler.events.items.map((event) => event.deliveryCount),
+			expected: [1, 2],
+		});
 	},
 
 	"redelivers what a stopped consumer left unsettled to a surviving consumer":
@@ -49,9 +51,14 @@ export const redeliveryCases = {
 				() => received.items.length === 1,
 			);
 
-			expect(
-				received.items.map(({ id, deliveryCount }) => ({ id, deliveryCount })),
-			).toEqual([{ id: held.items[0].id, deliveryCount: 2 }]);
+			assertClaim({
+				claim: "the survivor receives the held message as attempt 2",
+				actual: received.items.map(({ id, deliveryCount }) => ({
+					id,
+					deliveryCount,
+				})),
+				expected: [{ id: held.items[0].id, deliveryCount: 2 }],
+			});
 		},
 
 	"redelivers a message whose delivery callback rejected": async (
@@ -71,7 +78,11 @@ export const redeliveryCases = {
 			() => received.items.length === 2,
 		);
 
-		expect(received.items.map((msg) => msg.deliveryCount)).toEqual([1, 2]);
+		assertClaim({
+			claim: "the redelivery counts as attempt 2",
+			actual: received.items.map((msg) => msg.deliveryCount),
+			expected: [1, 2],
+		});
 	},
 
 	"keeps a failing handler from affecting an independent subscription": async (
@@ -96,8 +107,10 @@ export const redeliveryCases = {
 			independent.events.items.some((event) => event.payload === 2),
 		);
 
-		expect(independent.events.items.map((event) => event.payload)).toEqual([
-			1, 2,
-		]);
+		assertClaim({
+			claim: "the independent subscription handles each event once",
+			actual: independent.events.items.map((event) => event.payload),
+			expected: [1, 2],
+		});
 	},
 };

@@ -3,18 +3,18 @@ import { FakeServer } from "@joaofnds/flume/testing";
 import {
 	ConditionTimeoutError,
 	ContractCaseName,
+	ContractViolationError,
 	contractCases,
 	runContractCase,
 } from "../src";
-import { ASSERTION, mutants } from "./contract-mutants";
+import { mutants } from "./contract-mutants";
 import { rejectionOf } from "./rejection-of";
 
 const LEASE_MS = 20;
 
 function failedOn(failure: unknown): unknown {
 	if (failure instanceof ConditionTimeoutError) return failure.condition;
-	if (failure instanceof Error && failure.constructor === Error)
-		return ASSERTION;
+	if (failure instanceof ContractViolationError) return failure.claim;
 
 	return failure;
 }

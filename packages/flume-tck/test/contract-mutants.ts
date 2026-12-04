@@ -16,8 +16,6 @@ import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 
-export const ASSERTION = "an assertion";
-
 export type Decorate = (healthy: FakeBroker) => Broker;
 
 export interface Mutant {
@@ -28,11 +26,11 @@ export interface Mutant {
 export const mutants: Record<ContractCaseName, Mutant> = {
 	"delivers a freshly published event with delivery count 1": {
 		decorator: () => (healthy) => new CountsFreshAsRedelivery(healthy),
-		failsOn: ASSERTION,
+		failsOn: "the fresh delivery counts as attempt 1",
 	},
 	"delivers a body that is not UTF-8 byte for byte": {
 		decorator: () => (healthy) => new DecodesBodiesAsText(healthy),
-		failsOn: ASSERTION,
+		failsOn: "the body arrives byte for byte",
 	},
 	"delivers nothing to a consumer once it is stopped": {
 		decorator: () => (healthy) => new IgnoresStop(healthy),
@@ -40,7 +38,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	},
 	"starts a new subscription at messages published after it": {
 		decorator: () => (healthy) => new ReplaysHistoryToNewSubscription(healthy),
-		failsOn: ASSERTION,
+		failsOn: "the subscription receives only the later message",
 	},
 	"keeps what is published while a subscription has no consumer": {
 		decorator: () => {
@@ -51,11 +49,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	},
 	"handles a published event exactly once": {
 		decorator: () => (healthy) => new PublishesTwice(healthy),
-		failsOn: ASSERTION,
+		failsOn: "each event is handled once",
 	},
 	"settles each delivery across successive consumer lifetimes on one broker": {
 		decorator: () => (healthy) => new AckSettlesNothing(healthy),
-		failsOn: ASSERTION,
+		failsOn: "each lifetime handles only its own event",
 	},
 	"redelivers a nacked event with its delivery count raised to 2": {
 		decorator: () => (healthy) => new NackAcknowledges(healthy),
@@ -71,7 +69,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	},
 	"keeps a failing handler from affecting an independent subscription": {
 		decorator: () => (healthy) => new NackReachesSibling(healthy),
-		failsOn: ASSERTION,
+		failsOn: "the independent subscription handles each event once",
 	},
 	"splits the work of one subscription across its competing consumers": {
 		decorator: () => {

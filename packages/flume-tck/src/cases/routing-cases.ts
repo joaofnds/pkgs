@@ -1,4 +1,4 @@
-import { expect } from "bun:test";
+import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 
 export const routingCases = {
@@ -19,13 +19,15 @@ export const routingCases = {
 			consumers.every((handler) => handler.events.items.length === 1),
 		);
 
-		expect(
-			consumers
+		assertClaim({
+			claim: "the consumers hold different events",
+			actual: consumers
 				.flatMap((handler) =>
 					handler.events.items.map((event) => event.payload),
 				)
 				.toSorted(),
-		).toEqual([1, 2]);
+			expected: [1, 2],
+		});
 	},
 
 	"delivers every event to each independent subscription": async (
@@ -45,13 +47,15 @@ export const routingCases = {
 			subscriptions.every((handler) => handler.events.items.length >= 2),
 		);
 
-		expect(
-			subscriptions.map((handler) =>
+		assertClaim({
+			claim: "each subscription handles each event once",
+			actual: subscriptions.map((handler) =>
 				handler.events.items.map((event) => event.payload),
 			),
-		).toEqual([
-			[1, 2],
-			[1, 2],
-		]);
+			expected: [
+				[1, 2],
+				[1, 2],
+			],
+		});
 	},
 };

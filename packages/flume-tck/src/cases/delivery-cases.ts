@@ -1,5 +1,5 @@
-import { expect } from "bun:test";
 import { DeliveredMessage } from "@joaofnds/flume";
+import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 
 export const deliveryCases = {
@@ -17,9 +17,11 @@ export const deliveryCases = {
 			() => handler.events.items.length === 1,
 		);
 
-		expect(handler.events.items.map((event) => event.deliveryCount)).toEqual([
-			1,
-		]);
+		assertClaim({
+			claim: "the fresh delivery counts as attempt 1",
+			actual: handler.events.items.map((event) => event.deliveryCount),
+			expected: [1],
+		});
 	},
 
 	"delivers a body that is not UTF-8 byte for byte": async (
@@ -38,7 +40,11 @@ export const deliveryCases = {
 			() => received.items.length === 1,
 		);
 
-		expect(received.items[0].body).toEqual(body);
+		assertClaim({
+			claim: "the body arrives byte for byte",
+			actual: received.items[0].body,
+			expected: body,
+		});
 	},
 
 	"delivers nothing to a consumer once it is stopped": async (
@@ -61,7 +67,11 @@ export const deliveryCases = {
 			() => survivorHandler.events.items.length === 2,
 		);
 
-		expect(stoppedHandler.events.items).toEqual([]);
+		assertClaim({
+			claim: "the stopped consumer handles nothing",
+			actual: stoppedHandler.events.items,
+			expected: [],
+		});
 	},
 
 	"starts a new subscription at messages published after it": async (
@@ -79,7 +89,11 @@ export const deliveryCases = {
 			received.items.some((msg) => msg.body[0] === 2),
 		);
 
-		expect(received.items.map((msg) => [...msg.body])).toEqual([[2]]);
+		assertClaim({
+			claim: "the subscription receives only the later message",
+			actual: received.items.map((msg) => [...msg.body]),
+			expected: [[2]],
+		});
 	},
 
 	"keeps what is published while a subscription has no consumer": async (
@@ -100,7 +114,11 @@ export const deliveryCases = {
 			() => handler.events.items.length === 1,
 		);
 
-		expect(handler.events.items.map((event) => event.payload)).toEqual([1]);
+		assertClaim({
+			claim: "the successor handles the event once",
+			actual: handler.events.items.map((event) => event.payload),
+			expected: [1],
+		});
 	},
 
 	"handles a published event exactly once": async (
@@ -117,6 +135,10 @@ export const deliveryCases = {
 			handler.events.items.some((event) => event.payload === 2),
 		);
 
-		expect(handler.events.items.map((event) => event.payload)).toEqual([1, 2]);
+		assertClaim({
+			claim: "each event is handled once",
+			actual: handler.events.items.map((event) => event.payload),
+			expected: [1, 2],
+		});
 	},
 };

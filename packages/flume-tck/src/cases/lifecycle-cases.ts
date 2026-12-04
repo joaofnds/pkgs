@@ -1,4 +1,4 @@
-import { expect } from "bun:test";
+import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 
 export const lifecycleCases = {
@@ -17,10 +17,12 @@ export const lifecycleCases = {
 				await app.stop();
 			}
 
-			expect(
-				lifetimes.map((handler) =>
+			assertClaim({
+				claim: "each lifetime handles only its own event",
+				actual: lifetimes.map((handler) =>
 					handler.events.items.map((event) => event.payload),
 				),
-			).toEqual([[1], [2], [3]]);
+				expected: [[1], [2], [3]],
+			});
 		},
 };
