@@ -9,6 +9,7 @@ import {
 } from "bun:test";
 import {
 	CloseIncompleteError,
+	DEFAULT_RETENTION_AGE_MS,
 	DeadlineExceededError,
 	DeliveryMode,
 	DuplicateSubscriptionError,
@@ -33,6 +34,7 @@ import {
 	SystemClock,
 	Topic,
 	TopologyLostError,
+	TopologyMismatchError,
 	WorkerStopFailedError,
 } from "../index";
 import { SystemRandom } from "../random/system-random";
@@ -400,9 +402,12 @@ describe(Flume, () => {
 			const hourly = Retention.untilAcknowledged({ maxAgeMs: 3_600_000 });
 			const daily = Retention.untilAcknowledged({ maxAgeMs: 86_400_000 });
 
-			async function declaredEarlier(declare: (earlier: Flume) => void) {
+			async function declaredEarlier(
+				declare: (earlier: Flume) => void,
+				namespace = "billing",
+			) {
 				const earlier = new Flume({
-					namespace: "billing",
+					namespace,
 					broker: server.connect,
 					probe: new FakeProbe(),
 				});
@@ -920,6 +925,167 @@ describe(Flume, () => {
 
 				await starting;
 				expect(broker.connected).toBe(false);
+			});
+		});
+	});
+
+	describe("declare", () => {
+		it("writes each declared topic's entry at the server time", async () => {
+			flume.topic("orders");
+
+			await flume.declare();
+
+			expect(server.topicEntry("orders")).toEqual({
+				version: 1,
+				owner: "billing",
+				declaredAt: startedAt.getTime(),
+				state: "active",
+				settings: {
+					strategy: "untilAcknowledged",
+					maxAgeMs: DEFAULT_RETENTION_AGE_MS,
+				},
+			});
+		});
+
+		it("closes the broker once declared", async () => {
+			flume.topic("orders");
+
+			await flume.declare();
+
+			expect(flume.status().connected).toBe(false);
+		});
+
+		it("refuses a later start", async () => {
+			await flume.declare();
+
+			expect(await rejectionOf(flume.start())).toBeInstanceOf(
+				FlumeAlreadyStartedError,
+			);
+		});
+
+		it("is refused once started", async () => {
+			await flume.start();
+
+			expect(await rejectionOf(flume.declare())).toBeInstanceOf(
+				FlumeAlreadyStartedError,
+			);
+		});
+
+		describe("with reconcile", () => {
+			const hourly = Retention.untilAcknowledged({ maxAgeMs: 3_600_000 });
+			const daily = Retention.untilAcknowledged({ maxAgeMs: 86_400_000 });
+
+			async function declaredEarlier(
+				declare: (earlier: Flume) => void,
+				namespace = "billing",
+			) {
+				const earlier = new Flume({
+					namespace,
+					broker: server.connect,
+					clock,
+					probe: new FakeProbe(),
+				});
+				owners.push(earlier);
+				declare(earlier);
+				await earlier.start();
+			}
+
+			it("writes an owned topic's changed settings to its entry, keeping its owner and first declaration time", async () => {
+				await declaredEarlier((earlier) =>
+					earlier.topic("orders", { retention: hourly }),
+				);
+				clock.advance(1_000);
+				flume.topic("orders", { retention: daily });
+
+				await flume.declare({ reconcile: true });
+
+				expect(server.topicEntry("orders")).toEqual({
+					version: 1,
+					owner: "billing",
+					declaredAt: startedAt.getTime(),
+					state: "active",
+					settings: { strategy: "untilAcknowledged", maxAgeMs: 86_400_000 },
+				});
+			});
+
+			describe("when another writer wins its first write", () => {
+				it("writes the declared settings on a later attempt", async () => {
+					await declaredEarlier((earlier) =>
+						earlier.topic("orders", { retention: hourly }),
+					);
+					server.loseNextEntryReplacement();
+					flume.topic("orders", { retention: daily });
+
+					await flume.declare({ reconcile: true });
+
+					expect(server.topicEntry("orders")).toMatchObject({
+						settings: { strategy: "untilAcknowledged", maxAgeMs: 86_400_000 },
+					});
+				});
+			});
+
+			describe("when a topic's strategy changes", () => {
+				const hourlyWindow = Retention.window({ maxAgeMs: 3_600_000 });
+
+				it("refuses the reconcile with a topology mismatch naming the strategy", async () => {
+					await declaredEarlier((earlier) =>
+						earlier.topic("orders", { retention: hourly }),
+					);
+					flume.topic("orders", { retention: hourlyWindow });
+
+					const failure = await rejectionOf(flume.declare({ reconcile: true }));
+
+					expect(failure).toBeInstanceOf(TopologyMismatchError);
+					expect(failure).toMatchObject({ field: "strategy" });
+				});
+
+				it("writes no entry of the declaration", async () => {
+					await declaredEarlier((earlier) => {
+						earlier.topic("invoices", { retention: hourly });
+						earlier.topic("orders", { retention: hourly });
+					});
+					const invoices = server.topicEntry("invoices");
+					flume.topic("invoices", { retention: daily });
+					flume.topic("orders", { retention: hourlyWindow });
+
+					await rejectionOf(flume.declare({ reconcile: true }));
+
+					expect(server.topicEntry("invoices")).toEqual(invoices);
+				});
+			});
+
+			describe("when another namespace owns the topic", () => {
+				it("leaves its entry as it is", async () => {
+					await declaredEarlier(
+						(earlier) => earlier.topic("orders", { retention: hourly }),
+						"shipping",
+					);
+					const orders = server.topicEntry("orders");
+					flume.topic("orders", { retention: daily });
+
+					await flume.declare({ reconcile: true });
+
+					expect(server.topicEntry("orders")).toEqual(orders);
+				});
+
+				it("reports each setting its entry holds differently as drift", async () => {
+					await declaredEarlier(
+						(earlier) => earlier.topic("orders", { retention: hourly }),
+						"shipping",
+					);
+					flume.topic("orders", { retention: daily });
+
+					await flume.declare({ reconcile: true });
+
+					expect(flume.status().drift).toEqual([
+						{
+							topic: "orders",
+							field: "maxAgeMs",
+							declared: 86_400_000,
+							actual: 3_600_000,
+						},
+					]);
+				});
 			});
 		});
 	});

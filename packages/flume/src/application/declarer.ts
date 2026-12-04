@@ -3,6 +3,7 @@ import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { SettingDifference, TopologyEntry } from "../domain/topology-entry";
+import { Bytes } from "../ports/codec";
 import { Declaration } from "../ports/declaration";
 import { TopologyDriftObservation } from "../ports/probe";
 import { TopologyLostError } from "../ports/topology-lost-error";
@@ -32,6 +33,21 @@ type Declared =
 	  };
 
 const LOST: Declared = Object.freeze({ kind: "lost" });
+
+type Reconciliation =
+	| { readonly kind: "create" }
+	| { readonly kind: "foreign"; readonly drift: readonly SettingDifference[] }
+	| {
+			readonly kind: "replace";
+			readonly current: Bytes;
+			readonly next: TopologyEntry;
+	  };
+
+interface TopicPlan {
+	readonly topic: TopicDeclaration;
+	readonly own: TopologyEntry;
+	readonly step: Reconciliation;
+}
 
 export class Declarer {
 	constructor(private readonly store: TopologyStore) {}
@@ -69,6 +85,45 @@ export class Declarer {
 		}
 
 		return { drift, waiting, lost };
+	}
+
+	async reconcile(
+		declaration: Declaration,
+	): Promise<readonly TopologyDriftObservation[]> {
+		const declaredAt = await this.store.serverTime();
+		const plans: TopicPlan[] = [];
+		for (const topic of declaration.topics) {
+			const own = TopologyEntry.forTopic(topic, declaredAt);
+			const stored = await this.store.readEntry(topicAddress(topic));
+			plans.push({ topic, own, step: reconciliation(stored, own) });
+		}
+
+		const drift: TopologyDriftObservation[] = [];
+		for (const plan of plans) drift.push(...(await this.reconcileTopic(plan)));
+		return drift;
+	}
+
+	private async reconcileTopic({
+		topic,
+		own,
+		step: first,
+	}: TopicPlan): Promise<readonly TopologyDriftObservation[]> {
+		const address = topicAddress(topic);
+		let step = first;
+
+		for (;;) {
+			if (step.kind === "create") {
+				const outcome = await this.declareTopic(topic, own.declaredAt);
+				return outcome.kind === "declared" ? outcome.drift : [];
+			}
+			if (step.kind === "foreign")
+				return observed(step.drift, { topic: topic.topic.name });
+
+			const next = step.next.encode();
+			if (await this.store.replaceEntry(address, step.current, next)) return [];
+
+			step = reconciliation(await this.store.readEntry(address), own);
+		}
 	}
 
 	private async topicDeclared(topic: Topic): Promise<boolean> {
@@ -149,6 +204,27 @@ export class Declarer {
 			own,
 		);
 	}
+}
+
+function topicAddress(declaration: TopicDeclaration): TopologyEntryAddress {
+	return { kind: "topic", topic: declaration.topic };
+}
+
+function reconciliation(
+	stored: StoredEntry,
+	own: TopologyEntry,
+): Reconciliation {
+	if (stored.kind === "absent") return { kind: "create" };
+
+	const recorded = TopologyEntry.decode(stored.bytes, "topic");
+	if (recorded.owner !== own.owner)
+		return { kind: "foreign", drift: recorded.differencesFrom(own) };
+
+	return {
+		kind: "replace",
+		current: stored.bytes,
+		next: recorded.reconciledTo(own),
+	};
 }
 
 function wasDeleted(entry: StoredEntry, resource: BrokerResource): boolean {

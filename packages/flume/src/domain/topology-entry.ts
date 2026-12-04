@@ -3,6 +3,7 @@ import { InvalidRecordEntryError } from "./invalid-record-entry-error";
 import { RetentionStrategy } from "./retention";
 import { Subscription } from "./subscription";
 import { TopicDeclaration } from "./topic-declaration";
+import { TopologyMismatchError } from "./topology-mismatch-error";
 
 export const TOPOLOGY_ENTRY_VERSION = 1;
 
@@ -66,6 +67,20 @@ export class TopologyEntry {
 			throw new InvalidRecordEntryError("declaredAt");
 
 		return new TopologyEntry(owner, declaredAt, decodeSettings(settings, kind));
+	}
+
+	reconciledTo(declared: TopologyEntry): TopologyEntry {
+		if (
+			"strategy" in this.settings &&
+			"strategy" in declared.settings &&
+			this.settings.strategy !== declared.settings.strategy
+		)
+			throw new TopologyMismatchError({
+				field: "strategy",
+				requirement: `the recorded ${this.settings.strategy}, since a topic that needs another strategy is a new topic`,
+			});
+
+		return new TopologyEntry(this.owner, this.declaredAt, declared.settings);
 	}
 
 	differencesFrom(declared: TopologyEntry): readonly SettingDifference[] {

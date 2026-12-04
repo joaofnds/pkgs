@@ -23,6 +23,14 @@ export class TopologyStoreDecorator implements TopologyStore {
 		return this.inner.createEntry(address, entry);
 	}
 
+	replaceEntry(
+		address: TopologyEntryAddress,
+		current: Bytes,
+		next: Bytes,
+	): Promise<boolean> {
+		return this.inner.replaceEntry(address, current, next);
+	}
+
 	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
 		return this.inner.inspectTopic(declaration);
 	}

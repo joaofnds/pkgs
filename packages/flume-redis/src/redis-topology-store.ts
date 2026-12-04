@@ -8,7 +8,7 @@ import {
 	TopologyLostError,
 	TopologyStore,
 } from "@joaofnds/flume";
-import { RESP_TYPES } from "redis";
+import { RESP_TYPES, WatchError } from "redis";
 import { isErrorCode, RedisConnection } from "./redis-connection";
 import {
 	groupName,
@@ -53,11 +53,34 @@ export class RedisTopologyStore implements TopologyStore {
 				groupName(address.subscription),
 			);
 
-		await this.transaction.set(
-			entryKey(address),
-			Buffer.from(entry.buffer, entry.byteOffset, entry.byteLength),
-			{ condition: "NX" },
-		);
+		await this.transaction.set(entryKey(address), asBuffer(entry), {
+			condition: "NX",
+		});
+	}
+
+	async replaceEntry(
+		address: TopologyEntryAddress,
+		current: Bytes,
+		next: Bytes,
+	): Promise<boolean> {
+		const key = entryKey(address);
+		await this.transaction.watch(key);
+
+		const stored = await this.transaction
+			.withTypeMapping(BINARY_REPLIES)
+			.get(key);
+		if (stored === null || !stored.equals(current)) {
+			await this.transaction.unwatch();
+			return false;
+		}
+
+		try {
+			await this.transaction.multi().set(key, asBuffer(next)).exec();
+			return true;
+		} catch (cause) {
+			if (cause instanceof WatchError) return false;
+			throw cause;
+		}
 	}
 
 	async inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
@@ -126,4 +149,8 @@ function entryKey(address: TopologyEntryAddress): string {
 	if (address.kind === "topic") return topicEntryKey(address.topic);
 
 	return subscriptionEntryKey(address.subscription);
+}
+
+function asBuffer(bytes: Bytes): Buffer {
+	return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }

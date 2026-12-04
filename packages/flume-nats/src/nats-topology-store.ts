@@ -86,11 +86,31 @@ export class NatsTopologyStore implements TopologyStore {
 				expect: { lastSubjectSequence: 0 },
 			});
 		} catch (cause) {
-			if (
-				!(cause instanceof JetStreamApiError) ||
-				cause.code !== JetStreamApiCodes.StreamWrongLastSequence
-			)
-				throw cause;
+			if (!isLostWrite(cause)) throw cause;
+		}
+	}
+
+	async replaceEntry(
+		address: TopologyEntryAddress,
+		current: Bytes,
+		next: Bytes,
+	): Promise<boolean> {
+		const subject = entrySubject(address);
+		const stored = await this.session().manager.streams.getMessage(
+			TOPOLOGY_STREAM,
+			{ last_by_subj: subject },
+		);
+		if (stored === null || Buffer.compare(stored.data, current) !== 0)
+			return false;
+
+		try {
+			await this.session().client.publish(subject, next, {
+				expect: { lastSubjectSequence: stored.seq },
+			});
+			return true;
+		} catch (cause) {
+			if (isLostWrite(cause)) return false;
+			throw cause;
 		}
 	}
 
@@ -219,5 +239,12 @@ function isMissing(cause: unknown): boolean {
 		cause instanceof JetStreamApiError &&
 		(cause.code === JetStreamApiCodes.StreamNotFound ||
 			cause.code === JetStreamApiCodes.ConsumerNotFound)
+	);
+}
+
+function isLostWrite(cause: unknown): boolean {
+	return (
+		cause instanceof JetStreamApiError &&
+		cause.code === JetStreamApiCodes.StreamWrongLastSequence
 	);
 }

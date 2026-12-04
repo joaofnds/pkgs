@@ -1,0 +1,15 @@
+import { TopologyStore } from "@joaofnds/flume";
+import { BrokerDecorator } from "./broker-decorator";
+import { TopologyStoreDecorator } from "./topology-store-decorator";
+
+class UnwrittenReplacementStore extends TopologyStoreDecorator {
+	override async replaceEntry(): Promise<boolean> {
+		return true;
+	}
+}
+
+export class ReportsReplacementsWithoutWriting extends BrokerDecorator {
+	override get topology(): TopologyStore {
+		return new UnwrittenReplacementStore(this.inner.topology);
+	}
+}

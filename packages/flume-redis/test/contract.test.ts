@@ -5,6 +5,7 @@ import {
 	declarationCases,
 	deliveryCases,
 	lifecycleCases,
+	reconcileCases,
 	routingCases,
 	skeletonCases,
 	topologyLossCases,
@@ -54,6 +55,7 @@ brokerContractTests(redis, {
 	...declarationCases,
 	...deliveryCases,
 	...lifecycleCases,
+	...reconcileCases,
 	...routingCases,
 	...topologyLossCases,
 });

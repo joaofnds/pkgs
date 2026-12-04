@@ -1,6 +1,7 @@
 import {
 	Broker,
 	BrokerSetting,
+	Bytes,
 	Clock,
 	createFlumeInstance,
 	DEFAULT_MAX_ATTEMPTS,
@@ -18,13 +19,20 @@ import {
 	SystemClock,
 	Topic,
 	TopicDeclaration,
+	TopologyEntryAddress,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { CollectingHandler } from "./collecting-handler";
 import { Collector } from "./collector";
+import { ContractViolationError } from "./contract-violation-error";
 import { Gate } from "./gate";
 import { BrokerServer } from "./profile";
-import { RecordEntry, readRecordEntry } from "./record-entry";
+import {
+	PresentRecordEntry,
+	RecordEntry,
+	readPresentRecordEntry,
+	readRecordEntry,
+} from "./record-entry";
 import { ConditionWait } from "./wait";
 
 const NAMESPACE = "tck";
@@ -69,6 +77,23 @@ export class ContractFixture {
 		);
 		await broker.connect(new AbortController().signal);
 		return broker;
+	}
+
+	private async withDirectBrokers<T>(
+		count: number,
+		use: (brokers: readonly Broker[]) => Promise<T>,
+	): Promise<T> {
+		const brokers = await Promise.all(
+			Array.from({ length: count }, () => this.connectDirect()),
+		);
+
+		try {
+			return await use(brokers);
+		} finally {
+			await Promise.all(
+				brokers.map((broker) => broker.close(new AbortController().signal)),
+			);
+		}
 	}
 
 	handler(
@@ -118,16 +143,51 @@ export class ContractFixture {
 
 	async entries(name: string): Promise<readonly RecordEntry[]> {
 		const broker = await this.directBroker();
-		const topic = await broker.topology.readEntry({
-			kind: "topic",
-			topic: new Topic(this.topic),
-		});
+		const topic = await broker.topology.readEntry(this.topicAddress());
 		const subscription = await broker.topology.readEntry({
 			kind: "subscription",
 			subscription: this.subscription(name),
 		});
 
 		return [readRecordEntry(topic), readRecordEntry(subscription)];
+	}
+
+	async topicEntry(): Promise<PresentRecordEntry> {
+		return readPresentRecordEntry(await this.topicEntryBytes());
+	}
+
+	async replaceTopicEntryConcurrently(writers: number): Promise<number> {
+		const read = await this.topicEntryBytes();
+
+		const replaced = await this.withDirectBrokers(writers, (brokers) =>
+			Promise.all(
+				brokers.map((writer, index) =>
+					writer.topology.replaceEntry(
+						this.topicAddress(),
+						read,
+						new TextEncoder().encode(`writer-${index}`),
+					),
+				),
+			),
+		);
+		return replaced.filter(Boolean).length;
+	}
+
+	private async topicEntryBytes(): Promise<Bytes> {
+		const broker = await this.directBroker();
+		const stored = await broker.topology.readEntry(this.topicAddress());
+		if (stored.kind === "absent")
+			throw new ContractViolationError({
+				claim: "the declared topic has a record entry",
+				actual: stored,
+				expected: "a present entry",
+			});
+
+		return stored.bytes;
+	}
+
+	private topicAddress(): TopologyEntryAddress {
+		return { kind: "topic", topic: new Topic(this.topic) };
 	}
 
 	private topicDeclaration(): TopicDeclaration {

@@ -1,0 +1,24 @@
+import { Bytes, TopologyEntryAddress, TopologyStore } from "@joaofnds/flume";
+import { BrokerDecorator } from "./broker-decorator";
+import { TopologyStoreDecorator } from "./topology-store-decorator";
+
+class BlindReplacementStore extends TopologyStoreDecorator {
+	override async replaceEntry(
+		address: TopologyEntryAddress,
+		_current: Bytes,
+		next: Bytes,
+	): Promise<boolean> {
+		for (;;) {
+			const stored = await this.inner.readEntry(address);
+			if (stored.kind === "absent") return false;
+			if (await this.inner.replaceEntry(address, stored.bytes, next))
+				return true;
+		}
+	}
+}
+
+export class ReplacesEntriesBlindly extends BrokerDecorator {
+	override get topology(): TopologyStore {
+		return new BlindReplacementStore(this.inner.topology);
+	}
+}

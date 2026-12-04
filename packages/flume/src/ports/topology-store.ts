@@ -28,6 +28,15 @@ export interface TopologyStore {
 	readEntry(address: TopologyEntryAddress): Promise<StoredEntry>;
 	/** Writes the entry only where none exists. */
 	createEntry(address: TopologyEntryAddress, entry: Bytes): Promise<void>;
+	/**
+	 * Replaces the entry only while it still holds `current`. Resolves false
+	 * when another writer changed or removed it first.
+	 */
+	replaceEntry(
+		address: TopologyEntryAddress,
+		current: Bytes,
+		next: Bytes,
+	): Promise<boolean>;
 	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource>;
 	/** A topic another writer created first counts as created. */
 	createTopic(declaration: TopicDeclaration): Promise<void>;

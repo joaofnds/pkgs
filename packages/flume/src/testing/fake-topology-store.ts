@@ -35,6 +35,15 @@ export class FakeTopologyStore implements TopologyStore {
 		this.server.createEntry(address, entry);
 	}
 
+	async replaceEntry(
+		address: TopologyEntryAddress,
+		current: Bytes,
+		next: Bytes,
+	): Promise<boolean> {
+		this.requireDeclarable();
+		return this.server.replaceEntry(address, current, next);
+	}
+
 	async inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
 		this.requireDeclarable();
 		return this.server.inspectTopic(declaration.topic);

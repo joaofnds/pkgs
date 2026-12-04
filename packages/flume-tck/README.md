@@ -75,6 +75,10 @@ record is reported as drift without overwriting it, a subscription on an
 undeclared topic waits in `starting` until the owner declares it, and an emit to
 an undeclared topic is rejected as `not-declared` until then.
 
+Reconcile: a reconcile writes an owned topic's declared settings into its entry
+and keeps the entry's owner and first-declared time, and of several writers that
+read the same entry exactly one replaces it.
+
 Topology loss: deleting a running subscription's position ends it as `lost` while
 its sibling keeps handling events, deleting a topic's stream ends every running
 subscription of the topic as `lost`, an emit to that topic is rejected as `lost`,

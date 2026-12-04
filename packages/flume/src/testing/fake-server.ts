@@ -32,6 +32,7 @@ export class FakeServer {
 	private readonly lostTopics = new Set<string>();
 	private sequence = 0;
 	private positionCreateError: unknown;
+	private replacementsToLose = 0;
 
 	constructor(readonly leaseMs = DEFAULT_FAKE_LEASE_MS) {}
 
@@ -75,6 +76,28 @@ export class FakeServer {
 	createEntry(address: TopologyEntryAddress, entry: Bytes): void {
 		const key = entryKey(address);
 		if (!this.entries.has(key)) this.entries.set(key, entry);
+	}
+
+	replaceEntry(
+		address: TopologyEntryAddress,
+		current: Bytes,
+		next: Bytes,
+	): boolean {
+		if (this.replacementsToLose > 0) {
+			this.replacementsToLose -= 1;
+			return false;
+		}
+
+		const key = entryKey(address);
+		const stored = this.entries.get(key);
+		if (stored === undefined || !sameBytes(stored, current)) return false;
+
+		this.entries.set(key, next);
+		return true;
+	}
+
+	loseNextEntryReplacement(): void {
+		this.replacementsToLose += 1;
 	}
 
 	inspectTopic(topic: Topic): BrokerResource {
@@ -200,4 +223,8 @@ function subscriptionEntryKey(
 	name: string,
 ): string {
 	return JSON.stringify(["subscription", topic, namespace, name]);
+}
+
+function sameBytes(a: Bytes, b: Bytes): boolean {
+	return a.length === b.length && a.every((byte, index) => byte === b[index]);
 }

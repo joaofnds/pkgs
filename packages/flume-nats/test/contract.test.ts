@@ -5,6 +5,7 @@ import {
 	declarationCases,
 	deliveryCases,
 	lifecycleCases,
+	reconcileCases,
 	routingCases,
 	skeletonCases,
 	topologyLossCases,
@@ -68,6 +69,7 @@ brokerContractTests(nats, {
 	...declarationCases,
 	...deliveryCases,
 	...lifecycleCases,
+	...reconcileCases,
 	...routingCases,
 	...topologyLossCases,
 });

@@ -19,9 +19,11 @@ import { PublishesTwice } from "./mutants/publishes-twice";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
+import { ReplacesEntriesBlindly } from "./mutants/replaces-entries-blindly";
 import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
 import { ReportsLossAsFailure } from "./mutants/reports-loss-as-failure";
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
+import { ReportsReplacementsWithoutWriting } from "./mutants/reports-replacements-without-writing";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 import { StoresWhileDisconnected } from "./mutants/stores-while-disconnected";
 import { WritesEntriesOnlyForCreatedResources } from "./mutants/writes-entries-only-for-created-resources";
@@ -68,6 +70,17 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			failsOn:
 				"an emit is rejected as not declared before the owner declares the topic and stored after",
 		},
+	"writes an owned topic's reconciled settings to its entry, keeping its owner and first declaration time":
+		{
+			decorator: () => (healthy) =>
+				new ReportsReplacementsWithoutWriting(healthy),
+			failsOn:
+				"the reconciled entry holds the declared settings with the owner, first-declared time and state it had",
+		},
+	"lets one of several writers holding the same read replace an entry": {
+		decorator: () => (healthy) => new ReplacesEntriesBlindly(healthy),
+		failsOn: "exactly one of the writers that read the same entry replaces it",
+	},
 	"carries an emitted event to a competing handler": {
 		decorator: () => (healthy) => new DropsPublishes(healthy),
 		failsOn: "the running subscription handles the event",

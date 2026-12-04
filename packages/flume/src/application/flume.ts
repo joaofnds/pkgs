@@ -19,6 +19,7 @@ import { CancelTimer, Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import { Broker } from "../ports/consumer";
+import { Declaration } from "../ports/declaration";
 import { createFlumeInstance } from "../ports/flume-instance";
 import { TopologyDriftObservation } from "../ports/probe";
 import { LoggingProbe } from "../probe/logging-probe";
@@ -51,6 +52,10 @@ export interface SubscribeOptions {
 export interface StartOptions {
 	readonly signal?: AbortSignal;
 	readonly deadlineMs?: number;
+}
+
+export interface DeclareOptions {
+	readonly reconcile?: boolean;
 }
 
 export const DEFAULT_START_DEADLINE_MS = 30_000;
@@ -225,6 +230,16 @@ export class Flume {
 		return this.starting;
 	}
 
+	async declare(options: DeclareOptions = {}): Promise<void> {
+		if (this.starting) throw new FlumeAlreadyStartedError();
+
+		const { reconcile = false, ...unsupported } = options;
+		refuseUnsupportedOptions(unsupported, "declare");
+
+		this.starting = this.declareOnce(reconcile);
+		return this.starting;
+	}
+
 	async stop(): Promise<void> {
 		const deadline = this.deadline("stop", this.stopDeadlineMs);
 		this.stopping.abort(new FlumeStoppedError());
@@ -265,6 +280,28 @@ export class Flume {
 		}
 	}
 
+	private async declareOnce(reconcile: boolean): Promise<void> {
+		const signal = this.stopping.signal;
+		await this.broker.connect(signal);
+
+		try {
+			this.reportDrift(
+				reconcile
+					? await this.declarer.reconcile(this.declaration())
+					: (await this.declarer.declare(this.declaration())).drift,
+			);
+		} finally {
+			await this.broker.close(signal);
+		}
+	}
+
+	private declaration(): Declaration {
+		return {
+			topics: [...this.topics.values()],
+			subscriptions: [...this.subscriptions],
+		};
+	}
+
 	private reportDrift(drift: readonly TopologyDriftObservation[]): void {
 		this.drift = [...this.drift, ...drift];
 		for (const observation of drift) this.probe.topologyDrift(observation);
@@ -284,10 +321,9 @@ export class Flume {
 	private async run(signal: AbortSignal): Promise<void> {
 		try {
 			await this.broker.connect(signal);
-			const { drift, waiting, lost } = await this.declarer.declare({
-				topics: [...this.topics.values()],
-				subscriptions: [...this.subscriptions],
-			});
+			const { drift, waiting, lost } = await this.declarer.declare(
+				this.declaration(),
+			);
 			this.reportDrift(drift);
 
 			await this.worker.start({ waiting, lost });
