@@ -13,39 +13,51 @@ describe(natsBroker, () => {
 			random: new FakeRandom(),
 		});
 		const servers = ["nats://127.0.0.1:4222"];
+		const replicas = 1;
 
 		it.each([
 			["no servers", {}, "servers"],
 			["a server list that is one string", { servers: servers[0] }, "servers"],
 			["a server that is not a string", { servers: [4222] }, "servers"],
+			["no replica count", { servers }, "replicas"],
+			[
+				"a replica count that is not a number",
+				{ servers, replicas: "3" },
+				"replicas",
+			],
 			[
 				"an authenticator that is not a function",
-				{ servers, authenticator: "secret" },
+				{ servers, replicas, authenticator: "secret" },
 				"authenticator",
 			],
 			[
 				"an authenticator list holding something else",
-				{ servers, authenticator: [() => ({}), "secret"] },
+				{ servers, replicas, authenticator: [() => ({}), "secret"] },
 				"authenticator",
 			],
-			["a probe that is not an object", { servers, probe: true }, "probe"],
-			["a null probe", { servers, probe: null }, "probe"],
+			[
+				"a probe that is not an object",
+				{ servers, replicas, probe: true },
+				"probe",
+			],
+			["a null probe", { servers, replicas, probe: null }, "probe"],
 			[
 				"a probe missing a required member",
 				{
 					servers,
+					replicas,
 					probe: probeWith({ consumerStopped: undefined }),
 				},
 				"probe.consumerStopped",
 			],
 			[
 				"a probe whose optional member is not a function",
-				{ servers, probe: probeWith({ deliveryGap: 1 }) },
+				{ servers, replicas, probe: probeWith({ deliveryGap: 1 }) },
 				"probe.deliveryGap",
 			],
 			[
 				"an option the adapter does not have",
-				{ servers, concurrency: 10 },
+				{ servers, replicas, concurrency: 10 },
 				"concurrency",
 			],
 		])("refuses %s, naming its field", (_, options, field) => {

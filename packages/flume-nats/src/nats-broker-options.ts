@@ -9,9 +9,12 @@ import { BrokerProbe } from "./broker-probe";
 
 export interface NatsBrokerOptions {
 	readonly servers: readonly string[];
+	readonly replicas: number;
 	readonly authenticator?: Authenticator | Authenticator[];
 	readonly probe?: BrokerProbe;
 }
+
+const MAX_REPLICAS = 5;
 
 /** The protocol of servers the connection requires TLS of. */
 export const TLS_PROTOCOL = "tls:";
@@ -33,13 +36,18 @@ const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
 };
 
 export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
-	const { servers, authenticator, probe, ...unsupported } = options;
+	const { servers, replicas, authenticator, probe, ...unsupported } = options;
 	refuseUnsupportedOptions(unsupported);
 	if (!isServerList(servers))
 		throw new InvalidFlumeConfigurationError({
 			field: "servers",
 			requirement:
 				"a non-empty list of URLs of one protocol, nats: or tls:, each naming a host",
+		});
+	if (!isReplicaCount(replicas))
+		throw new InvalidFlumeConfigurationError({
+			field: "replicas",
+			requirement: `an integer from 1 through ${MAX_REPLICAS}`,
 		});
 	if (authenticator !== undefined && !isAuthenticator(authenticator))
 		throw new InvalidFlumeConfigurationError({
@@ -65,6 +73,15 @@ function protocolOf(server: unknown): string | undefined {
 
 	const url = new URL(server);
 	return url.hostname === "" ? undefined : url.protocol;
+}
+
+function isReplicaCount(replicas: unknown): boolean {
+	return (
+		typeof replicas === "number" &&
+		Number.isSafeInteger(replicas) &&
+		replicas >= 1 &&
+		replicas <= MAX_REPLICAS
+	);
 }
 
 function isAuthenticator(authenticator: unknown): boolean {

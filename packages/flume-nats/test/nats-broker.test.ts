@@ -68,6 +68,7 @@ import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
 
 const HOUR_MS = 60 * 60 * 1000;
+const REPLICAS_NOT_SUPPORTED = 10074;
 const random = new SystemRandom();
 
 interface StoredEntry {
@@ -181,7 +182,7 @@ describe("NatsBroker", () => {
 		clock: Clock = new SystemClock(),
 		server = brokerUrl(),
 	): Promise<Broker> {
-		const broker = natsBroker({ servers: [server] })(
+		const broker = natsBroker({ servers: [server], replicas: 1 })(
 			createFlumeInstance({ clock, random }),
 		);
 		brokers.push(broker);
@@ -226,6 +227,7 @@ describe("NatsBroker", () => {
 		it("authenticates with the authenticator it is given", async () => {
 			const broker = natsBroker({
 				servers: [brokerUrl()],
+				replicas: 1,
 				authenticator: asUser("billing"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
@@ -239,6 +241,7 @@ describe("NatsBroker", () => {
 		it("closes its connection when its user may not use JetStream", async () => {
 			const broker = natsBroker({
 				servers: [brokerUrl()],
+				replicas: 1,
 				authenticator: asUser("nojs"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			const mark = await connectionMark();
@@ -261,6 +264,7 @@ describe("NatsBroker", () => {
 		it("refuses a second connect without dialling again", async () => {
 			const broker = natsBroker({
 				servers: [brokerUrl()],
+				replicas: 1,
 				authenticator: asUser("billing"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
@@ -281,6 +285,7 @@ describe("NatsBroker", () => {
 		it("refuses a connect made while the first is still dialling", async () => {
 			const broker = natsBroker({
 				servers: [brokerUrl()],
+				replicas: 1,
 				authenticator: asUser("billing"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
@@ -300,7 +305,7 @@ describe("NatsBroker", () => {
 		it("rejects with its signal's reason while the server has not answered the handshake", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			proxy.holdNew();
-			const broker = natsBroker({ servers: [proxy.url] })(
+			const broker = natsBroker({ servers: [proxy.url], replicas: 1 })(
 				createFlumeInstance({ clock: new SystemClock(), random }),
 			);
 			brokers.push(broker);
@@ -324,7 +329,7 @@ describe("NatsBroker", () => {
 		it("dials nothing when its signal has already aborted", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			proxy.holdNew();
-			const broker = natsBroker({ servers: [proxy.url] })(
+			const broker = natsBroker({ servers: [proxy.url], replicas: 1 })(
 				createFlumeInstance({ clock: new SystemClock(), random }),
 			);
 			brokers.push(broker);
@@ -345,6 +350,7 @@ describe("NatsBroker", () => {
 		it("closes a connection that arrives after its signal aborted", async () => {
 			const broker = natsBroker({
 				servers: [brokerUrl()],
+				replicas: 1,
 				authenticator: asUser("billing"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
@@ -371,7 +377,7 @@ describe("NatsBroker", () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			proxy.holdNew();
 			const probe = new RecordingBrokerProbe();
-			const broker = natsBroker({ servers: [proxy.url], probe })(
+			const broker = natsBroker({ servers: [proxy.url], replicas: 1, probe })(
 				createFlumeInstance({ clock: new SystemClock(), random }),
 			);
 			brokers.push(broker);
@@ -400,6 +406,7 @@ describe("NatsBroker", () => {
 		it("rejects a connect overtaken by a close and closes its connection once it arrives", async () => {
 			const broker = natsBroker({
 				servers: [brokerUrl()],
+				replicas: 1,
 				authenticator: asUser("billing"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			const mark = await connectionMark();
@@ -427,7 +434,7 @@ describe("NatsBroker", () => {
 			let dials = 0;
 			using proxy = await FaultProxy.start(brokerUrl(), () => dials++);
 			proxy.refuseNew();
-			const broker = natsBroker({ servers: [proxy.url] })(
+			const broker = natsBroker({ servers: [proxy.url], replicas: 1 })(
 				createFlumeInstance({ clock: new SystemClock(), random }),
 			);
 			brokers.push(broker);
@@ -443,6 +450,7 @@ describe("NatsBroker", () => {
 		it("never connects in the clear when given tls: servers", async () => {
 			const broker = natsBroker({
 				servers: [brokerUrl().replace("nats:", "tls:")],
+				replicas: 1,
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
 			const deadline = new AbortController();
@@ -460,6 +468,7 @@ describe("NatsBroker", () => {
 		it("rejects at once when the server refuses its credentials", async () => {
 			const broker = natsBroker({
 				servers: [brokerUrl()],
+				replicas: 1,
 				authenticator: usernamePasswordAuthenticator("billing", "wrong"),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 
@@ -494,6 +503,7 @@ describe("NatsBroker", () => {
 				namespace: "billing",
 				broker: natsBroker({
 					servers: [brokerUrl()],
+					replicas: 1,
 					authenticator: asUser("billing"),
 					probe: new ThrowingBrokerProbe(),
 				}),
@@ -531,6 +541,7 @@ describe("NatsBroker", () => {
 			proxy.holdNew();
 			const broker = natsBroker({
 				servers: [proxy.url],
+				replicas: 1,
 				probe: new RecordingBrokerProbe(),
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
@@ -609,7 +620,7 @@ describe("NatsBroker", () => {
 
 		it("reports connected to its broker probe once connected", async () => {
 			const probe = new RecordingBrokerProbe();
-			const broker = natsBroker({ servers: [brokerUrl()], probe })(
+			const broker = natsBroker({ servers: [brokerUrl()], replicas: 1, probe })(
 				createFlumeInstance({ clock: new SystemClock(), random }),
 			);
 			brokers.push(broker);
@@ -701,7 +712,7 @@ describe("NatsBroker", () => {
 			using proxy = await FaultProxy.start(brokerUrl(), () =>
 				dialledAt.push(performance.now()),
 			);
-			const broker = natsBroker({ servers: [proxy.url] })(
+			const broker = natsBroker({ servers: [proxy.url], replicas: 1 })(
 				createFlumeInstance({
 					clock: new SystemClock(),
 					random: new FakeRandom(0.5),
@@ -747,7 +758,7 @@ describe("NatsBroker", () => {
 		function heldFlume(proxy: FaultProxy, topic: Topic): Flume {
 			const flume = new Flume({
 				namespace: "billing",
-				broker: natsBroker({ servers: [proxy.url] }),
+				broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 				probe: new FakeProbe(),
 			});
 			flumes.push(flume);
@@ -1050,6 +1061,56 @@ describe("NatsBroker", () => {
 				],
 			});
 		});
+
+		it("creates the record stream and each topic stream with its replica count", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+
+			await new Declarer(broker.topology).declare(declaration(topic));
+
+			expect(
+				await Promise.all(
+					["flume_topology", `flume__${token}`].map(
+						async (stream) =>
+							(await manager.streams.info(stream)).config.num_replicas,
+					),
+				),
+			).toEqual([1, 1]);
+		});
+
+		it.each([
+			{
+				stream: "the record stream",
+				create: (broker: Broker, _topic: Topic) => broker.topology.serverTime(),
+			},
+			{
+				stream: "a topic stream",
+				create: (broker: Broker, topic: Topic) =>
+					broker.topology.createTopic(declaration(topic).topics[0]),
+			},
+		])(
+			"asks the server for its replica count when it creates $stream",
+			async ({ create }) => {
+				const { topic } = uniqueTopic();
+				const broker = natsBroker({ servers: [brokerUrl()], replicas: 3 })(
+					createFlumeInstance({ clock: new SystemClock(), random }),
+				);
+				brokers.push(broker);
+				await broker.connect(new AbortController().signal);
+
+				const creating = await create(broker, topic).then(
+					() => undefined,
+					(error: unknown) => error,
+				);
+
+				expect(creating).toEqual(
+					expect.objectContaining({
+						constructor: JetStreamApiError,
+						code: REPLICAS_NOT_SUPPORTED,
+					}),
+				);
+			},
+		);
 	});
 
 	describe("consume", () => {
@@ -1147,6 +1208,7 @@ describe("NatsBroker", () => {
 			it("ends only the subscription the server denies pulls to", async () => {
 				const broker = natsBroker({
 					servers: [brokerUrl()],
+					replicas: 1,
 					authenticator: asUser("nopull"),
 				})(createFlumeInstance({ clock: new SystemClock(), random }));
 				brokers.push(broker);

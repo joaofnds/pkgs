@@ -17,19 +17,26 @@ describe(natsBroker, () => {
 	});
 
 	it.each([
-		["one server", { servers: ["nats://127.0.0.1:4222"] }],
+		["one server", { servers: ["nats://127.0.0.1:4222"], replicas: 1 }],
 		[
 			"a cluster",
-			{ servers: ["nats://nats-1.internal:4222", "nats://nats-2.internal"] },
+			{
+				servers: ["nats://nats-1.internal:4222", "nats://nats-2.internal"],
+				replicas: 3,
+			},
 		],
 		[
 			"a cluster that requires TLS",
-			{ servers: ["tls://nats-1.internal:4222", "tls://nats-2.internal"] },
+			{
+				servers: ["tls://nats-1.internal:4222", "tls://nats-2.internal"],
+				replicas: 5,
+			},
 		],
 		[
 			"an authenticator",
 			{
 				servers: ["nats://127.0.0.1:4222"],
+				replicas: 1,
 				authenticator: tokenAuthenticator("secret"),
 			},
 		],
@@ -37,16 +44,25 @@ describe(natsBroker, () => {
 			"a list of authenticators",
 			{
 				servers: ["nats://127.0.0.1:4222"],
+				replicas: 1,
 				authenticator: [tokenAuthenticator("a"), tokenAuthenticator("b")],
 			},
 		],
 		[
 			"a probe that implements only the required members",
-			{ servers: ["nats://127.0.0.1:4222"], probe: new NoopBrokerProbe() },
+			{
+				servers: ["nats://127.0.0.1:4222"],
+				replicas: 1,
+				probe: new NoopBrokerProbe(),
+			},
 		],
 		[
 			"a probe that implements every member",
-			{ servers: ["nats://127.0.0.1:4222"], probe: new RecordingBrokerProbe() },
+			{
+				servers: ["nats://127.0.0.1:4222"],
+				replicas: 1,
+				probe: new RecordingBrokerProbe(),
+			},
 		],
 	])("builds a broker for %s", (_, options: NatsBrokerOptions) => {
 		const build = () => natsBroker(options)(instance);
@@ -55,16 +71,39 @@ describe(natsBroker, () => {
 	});
 
 	it.each([
-		["no servers", { servers: [] }, "servers"],
-		["a server without a protocol", { servers: ["nats:4222"] }, "servers"],
-		["a server of another protocol", { servers: ["ws://a:4222"] }, "servers"],
+		["no servers", { servers: [], replicas: 1 }, "servers"],
 		[
-			"servers that disagree on TLS",
-			{ servers: ["nats://a:4222", "tls://b:4222"] },
+			"a server without a protocol",
+			{ servers: ["nats:4222"], replicas: 1 },
 			"servers",
 		],
-		["a server without a host", { servers: ["nats://"] }, "servers"],
-		["an empty server", { servers: [""] }, "servers"],
+		[
+			"a server of another protocol",
+			{ servers: ["ws://a:4222"], replicas: 1 },
+			"servers",
+		],
+		[
+			"servers that disagree on TLS",
+			{ servers: ["nats://a:4222", "tls://b:4222"], replicas: 1 },
+			"servers",
+		],
+		[
+			"a server without a host",
+			{ servers: ["nats://"], replicas: 1 },
+			"servers",
+		],
+		["an empty server", { servers: [""], replicas: 1 }, "servers"],
+		["no replica", { servers: ["nats://a:4222"], replicas: 0 }, "replicas"],
+		[
+			"more replicas than JetStream keeps",
+			{ servers: ["nats://a:4222"], replicas: 6 },
+			"replicas",
+		],
+		[
+			"a fractional replica count",
+			{ servers: ["nats://a:4222"], replicas: 1.5 },
+			"replicas",
+		],
 	])("refuses %s, naming its field", (_, options: NatsBrokerOptions, field) => {
 		const build = () => natsBroker(options)(instance);
 

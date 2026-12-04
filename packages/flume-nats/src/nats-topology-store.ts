@@ -62,7 +62,10 @@ export interface JetStreamSession {
 }
 
 export class NatsTopologyStore implements TopologyStore {
-	constructor(private readonly session: () => JetStreamSession) {}
+	constructor(
+		private readonly session: () => JetStreamSession,
+		private readonly replicas: number,
+	) {}
 
 	async serverTime(): Promise<number> {
 		const info = await this.session().manager.streams.add({
@@ -70,6 +73,7 @@ export class NatsTopologyStore implements TopologyStore {
 			subjects: [`${TOPOLOGY_STREAM}.>`],
 			max_msgs_per_subject: 1,
 			discard: DiscardPolicy.New,
+			num_replicas: this.replicas,
 			allow_direct: true,
 		});
 		if (info.ts === undefined)
@@ -144,6 +148,7 @@ export class NatsTopologyStore implements TopologyStore {
 			name: topicStreamName(declaration.topic),
 			subjects: [topicSubject(declaration.topic)],
 			...topicStreamConfig(declaration),
+			num_replicas: this.replicas,
 			allow_direct: true,
 		});
 	}

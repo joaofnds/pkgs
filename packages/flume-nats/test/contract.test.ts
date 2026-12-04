@@ -33,7 +33,7 @@ const nats: BrokerProfile = {
 		};
 
 		return {
-			broker: natsBroker({ servers: [brokerUrl()] }),
+			broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),
 			createDriftedTopic: async (topic: Topic) => {
 				const streams = (await manager()).streams;
 				await streams.add({

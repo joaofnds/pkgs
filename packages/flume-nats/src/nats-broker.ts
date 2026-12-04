@@ -58,7 +58,7 @@ interface Session {
 
 export class NatsBroker implements Broker {
 	private session?: Session;
-	readonly topology: TopologyStore = new NatsTopologyStore(() => this.open());
+	readonly topology: TopologyStore;
 	private connecting?: Connecting;
 	private readonly lateDials = new Set<Promise<void>>();
 	private readonly probe: GuardedBrokerProbe;
@@ -69,6 +69,7 @@ export class NatsBroker implements Broker {
 	) {
 		validateNatsBrokerOptions(options);
 
+		this.topology = new NatsTopologyStore(() => this.open(), options.replicas);
 		this.probe = new GuardedBrokerProbe(
 			options.probe ?? new LoggingBrokerProbe(),
 		);

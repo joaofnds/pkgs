@@ -151,7 +151,7 @@ describe("flume adapter consumers", () => {
 			library: "flume-nats",
 			factory: "natsBroker",
 			broker: "NatsBroker",
-			options: { servers: ["nats://127.0.0.1:4222"] },
+			options: { servers: ["nats://127.0.0.1:4222"], replicas: 1 },
 		},
 	];
 

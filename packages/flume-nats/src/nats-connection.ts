@@ -7,11 +7,13 @@ import {
 } from "@nats-io/transport-node";
 import { NatsBrokerOptions, TLS_PROTOCOL } from "./nats-broker-options";
 
+type ConnectionSettings = Pick<NatsBrokerOptions, "servers" | "authenticator">;
+
 const PING_INTERVAL_MS = 10_000;
 const MAX_UNANSWERED_PINGS = 2;
 
 export function connectionOptions(
-	options: NatsBrokerOptions,
+	options: ConnectionSettings,
 	random: Random,
 ): NodeConnectionOptions {
 	return {
@@ -35,7 +37,7 @@ export function connectionOptions(
 // The driver drops the protocol of a server URL and encrypts whenever the
 // server offers TLS, so only the tls option makes it refuse a server that
 // does not.
-function requiresTls(options: NatsBrokerOptions): boolean {
+function requiresTls(options: ConnectionSettings): boolean {
 	return options.servers.every(
 		(server) => new URL(server).protocol === TLS_PROTOCOL,
 	);
