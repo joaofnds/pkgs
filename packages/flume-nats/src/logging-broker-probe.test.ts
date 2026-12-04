@@ -59,6 +59,23 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
+	it("logs a status watch failure at error with the failure", () => {
+		probe.statusWatchFailed({
+			name: "TypeError",
+			message: "status stream failed",
+		});
+
+		expect(logger.lines).toEqual([
+			{
+				level: "error",
+				event: "flume.broker.status_watch_failed",
+				fields: {
+					failure: { name: "TypeError", message: "status stream failed" },
+				},
+			},
+		]);
+	});
+
 	it("logs a delivery failure at error with the reason", () => {
 		const context = {
 			subject: "flume.orders",

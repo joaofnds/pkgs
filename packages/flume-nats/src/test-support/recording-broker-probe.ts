@@ -1,3 +1,4 @@
+import { FailureObservation } from "@joaofnds/flume";
 import {
 	BrokerProbe,
 	ConsumerDegradation,
@@ -13,6 +14,7 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	connectedCount = 0;
 	disconnectedCount = 0;
 	reconnectedCount = 0;
+	readonly statusWatchFailures: FailureObservation[] = [];
 	readonly retryFallbacks: RetryFallback[] = [];
 	readonly deliveryFailures: DeliveryFailure[] = [];
 	readonly consumerStoppedCalls: ConsumerStop[] = [];
@@ -39,6 +41,10 @@ export class RecordingBrokerProbe implements BrokerProbe {
 
 	reconnected(): void {
 		this.reconnectedCount += 1;
+	}
+
+	statusWatchFailed(cause: FailureObservation): void {
+		this.statusWatchFailures.push(cause);
 	}
 
 	retryFallback(fallback: RetryFallback): void {

@@ -29,6 +29,8 @@ import {
 	RetentionPolicy,
 } from "@nats-io/jetstream";
 import { connect, NatsConnection, nanos } from "@nats-io/transport-node";
+import { GuardedBrokerProbe } from "./guarded-broker-probe";
+import { LoggingBrokerProbe } from "./logging-broker-probe";
 import { NatsBrokerAlreadyConnectedError } from "./nats-broker-already-connected-error";
 import { NatsBrokerNotConnectedError } from "./nats-broker-not-connected-error";
 import { NatsBrokerOptions } from "./nats-broker-options";
@@ -59,11 +61,16 @@ interface Session {
 export class NatsBroker implements Broker {
 	private session?: Session;
 	private dialling = false;
+	private readonly probe: GuardedBrokerProbe;
 
 	constructor(
 		readonly instance: FlumeInstance,
 		private readonly options: NatsBrokerOptions,
-	) {}
+	) {
+		this.probe = new GuardedBrokerProbe(
+			options.probe ?? new LoggingBrokerProbe(),
+		);
+	}
 
 	get connected(): boolean {
 		return this.session?.state.connected ?? false;
@@ -200,7 +207,7 @@ export class NatsBroker implements Broker {
 		const connection = await connect(
 			connectionOptions(this.options, this.instance.random),
 		);
-		const state = new NatsConnectionState(connection.status());
+		const state = new NatsConnectionState(connection.status(), this.probe);
 		try {
 			return {
 				connection,

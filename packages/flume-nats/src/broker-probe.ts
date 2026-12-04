@@ -78,6 +78,7 @@ export interface BrokerProbe {
 	connected(): void;
 	disconnected(): void;
 	reconnected(): void;
+	statusWatchFailed(cause: FailureObservation): void;
 	retryFallback?(fallback: RetryFallback): void;
 	deliveryFailed(failure: DeliveryFailure): void;
 	consumerStopped(stop: ConsumerStop): void;

@@ -40,6 +40,10 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		return this.logger.info("flume.broker.reconnected", {});
 	}
 
+	statusWatchFailed(failure: FailureObservation) {
+		return this.logger.error("flume.broker.status_watch_failed", { failure });
+	}
+
 	retryFallback({ owner, reason }: RetryFallback) {
 		return this.logger.warn("flume.broker.retry_fallback", { owner, reason });
 	}

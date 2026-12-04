@@ -10,6 +10,9 @@ export class ThrowingBrokerProbe implements BrokerProbe {
 	reconnected(): void {
 		throw new Error("broker probe boom");
 	}
+	statusWatchFailed(): void {
+		throw new Error("broker probe boom");
+	}
 	deliveryFailed(): void {
 		throw new Error("broker probe boom");
 	}

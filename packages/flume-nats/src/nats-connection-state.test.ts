@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { PermissionViolationError, Status } from "@nats-io/transport-node";
+import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
+import { NoopBrokerProbe } from "./noop-broker-probe";
+import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { StatusFeed } from "./test-support/status-feed";
 
 const disconnect: Status = { type: "disconnect", server: "127.0.0.1:4222" };
@@ -8,14 +11,20 @@ const reconnect: Status = { type: "reconnect", server: "127.0.0.1:4222" };
 
 describe(NatsConnectionState, () => {
 	it("reads connected once dialled", () => {
-		const state = new NatsConnectionState(new StatusFeed());
+		const state = new NatsConnectionState(
+			new StatusFeed(),
+			new GuardedBrokerProbe(new NoopBrokerProbe()),
+		);
 
 		expect(state.connected).toBe(true);
 	});
 
 	it("reads disconnected after the driver reports a disconnect", async () => {
 		const feed = new StatusFeed();
-		const state = new NatsConnectionState(feed);
+		const state = new NatsConnectionState(
+			feed,
+			new GuardedBrokerProbe(new NoopBrokerProbe()),
+		);
 
 		await feed.push(disconnect);
 
@@ -24,7 +33,10 @@ describe(NatsConnectionState, () => {
 
 	it("reads connected again after the driver reports a reconnect", async () => {
 		const feed = new StatusFeed();
-		const state = new NatsConnectionState(feed);
+		const state = new NatsConnectionState(
+			feed,
+			new GuardedBrokerProbe(new NoopBrokerProbe()),
+		);
 		await feed.push(disconnect);
 
 		await feed.push(reconnect);
@@ -34,7 +46,10 @@ describe(NatsConnectionState, () => {
 
 	it("tells each disconnect listener when the driver reports a disconnect", async () => {
 		const feed = new StatusFeed();
-		const state = new NatsConnectionState(feed);
+		const state = new NatsConnectionState(
+			feed,
+			new GuardedBrokerProbe(new NoopBrokerProbe()),
+		);
 		const heard: string[] = [];
 		state.onDisconnect(() => heard.push("first"));
 		state.onDisconnect(() => heard.push("second"));
@@ -46,7 +61,10 @@ describe(NatsConnectionState, () => {
 
 	it("stops telling a listener that unsubscribed", async () => {
 		const feed = new StatusFeed();
-		const state = new NatsConnectionState(feed);
+		const state = new NatsConnectionState(
+			feed,
+			new GuardedBrokerProbe(new NoopBrokerProbe()),
+		);
 		let heard = 0;
 		const unsubscribe = state.onDisconnect(() => heard++);
 
@@ -58,7 +76,10 @@ describe(NatsConnectionState, () => {
 
 	it("tells each denial listener about a publish the server denied", async () => {
 		const feed = new StatusFeed();
-		const state = new NatsConnectionState(feed);
+		const state = new NatsConnectionState(
+			feed,
+			new GuardedBrokerProbe(new NoopBrokerProbe()),
+		);
 		const denied: PermissionViolationError[] = [];
 		state.onPublishDenied((denial) => denied.push(denial));
 		const denial = new PermissionViolationError(
@@ -74,7 +95,10 @@ describe(NatsConnectionState, () => {
 
 	it("keeps a subscription the server denied from the denial listeners", async () => {
 		const feed = new StatusFeed();
-		const state = new NatsConnectionState(feed);
+		const state = new NatsConnectionState(
+			feed,
+			new GuardedBrokerProbe(new NoopBrokerProbe()),
+		);
 		let heard = 0;
 		state.onPublishDenied(() => heard++);
 
@@ -92,7 +116,10 @@ describe(NatsConnectionState, () => {
 
 	it("stops telling a denial listener that unsubscribed", async () => {
 		const feed = new StatusFeed();
-		const state = new NatsConnectionState(feed);
+		const state = new NatsConnectionState(
+			feed,
+			new GuardedBrokerProbe(new NoopBrokerProbe()),
+		);
 		let heard = 0;
 		const unsubscribe = state.onPublishDenied(() => heard++);
 
@@ -107,7 +134,10 @@ describe(NatsConnectionState, () => {
 
 	it("reads disconnected once the driver's status stream ends", async () => {
 		const feed = new StatusFeed();
-		const state = new NatsConnectionState(feed);
+		const state = new NatsConnectionState(
+			feed,
+			new GuardedBrokerProbe(new NoopBrokerProbe()),
+		);
 
 		await feed.push("end");
 
@@ -116,10 +146,25 @@ describe(NatsConnectionState, () => {
 
 	it("reads disconnected once the driver's status stream throws", async () => {
 		const feed = new StatusFeed();
-		const state = new NatsConnectionState(feed);
+		const state = new NatsConnectionState(
+			feed,
+			new GuardedBrokerProbe(new NoopBrokerProbe()),
+		);
 
 		await feed.push(new Error("status stream failed"));
 
 		expect(state.connected).toBe(false);
+	});
+
+	it("reports a status stream that throws to the broker probe", async () => {
+		const feed = new StatusFeed();
+		const probe = new RecordingBrokerProbe();
+		new NatsConnectionState(feed, new GuardedBrokerProbe(probe));
+
+		await feed.push(new TypeError("status stream failed"));
+
+		expect(probe.statusWatchFailures).toEqual([
+			{ name: "TypeError", message: "status stream failed" },
+		]);
 	});
 });

@@ -1,4 +1,5 @@
 import { PermissionViolationError, Status } from "@nats-io/transport-node";
+import { GuardedBrokerProbe } from "./guarded-broker-probe";
 
 export class NatsConnectionState {
 	private up = true;
@@ -7,7 +8,10 @@ export class NatsConnectionState {
 		(denial: PermissionViolationError) => void
 	>();
 
-	constructor(statuses: AsyncIterable<Status>) {
+	constructor(
+		statuses: AsyncIterable<Status>,
+		private readonly probe: GuardedBrokerProbe,
+	) {
 		void this.follow(statuses);
 	}
 
@@ -30,10 +34,11 @@ export class NatsConnectionState {
 	private async follow(statuses: AsyncIterable<Status>): Promise<void> {
 		try {
 			for await (const status of statuses) this.observe(status);
-		} catch {
-			// A stream that throws leaves the state unknown, so it reads disconnected.
+			this.up = false;
+		} catch (cause) {
+			this.up = false;
+			this.probe.statusWatchFailed(cause);
 		}
-		this.up = false;
 	}
 
 	private observe(status: Status): void {
