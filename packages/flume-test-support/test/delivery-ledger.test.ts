@@ -730,9 +730,9 @@ describe(DeliveryLedger, () => {
 
 	it("reports separately missing destinations with similar labels", async () => {
 		const app = instance(broker, "second");
-		app.subscribe("orders at instance second", "audit");
+		app.subscribe("orders.at.instance.second", "audit");
 		app.subscribe(ORDERS, "audit", { delivery: DeliveryMode.Broadcast });
-		await app.emit("orders at instance second", "competing-lost");
+		await app.emit("orders.at.instance.second", "competing-lost");
 		await app.emit(ORDERS, "broadcast-lost");
 
 		const verifying = ledger.verify({ within: 0 });
@@ -741,7 +741,7 @@ describe(DeliveryLedger, () => {
 			new LostEventsError(
 				new Map([
 					[
-						'"audit" on "orders at instance second" in "ns"',
+						'"audit" on "orders.at.instance.second" in "ns"',
 						["competing-lost"],
 					],
 					[
