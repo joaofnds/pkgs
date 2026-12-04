@@ -11,13 +11,13 @@ import {
 	Subscription,
 	Topic,
 } from "../index";
-import { ThrowingProbe } from "../test-support/throwing-probe";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
+import { ThrowingProbe } from "../testing/throwing-probe";
 
 interface Member {
 	call(target: GuardedProbe, msg: FakeDeliveredMessage): void;

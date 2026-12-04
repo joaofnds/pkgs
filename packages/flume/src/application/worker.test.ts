@@ -44,7 +44,6 @@ import { OrderProbe } from "../test-support/order-probe";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
 import { SlowProbe } from "../test-support/slow-probe";
-import { ThrowingProbe } from "../test-support/throwing-probe";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
@@ -52,6 +51,7 @@ import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
+import { ThrowingProbe } from "../testing/throwing-probe";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 
 const eventId = new EventId({ producer: "fixture", value: "event" });

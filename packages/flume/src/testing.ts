@@ -8,3 +8,4 @@ export * from "./testing/fake-server";
 export * from "./testing/held-publish";
 export * from "./testing/published-message";
 export * from "./testing/recording-handler";
+export * from "./testing/throwing-probe";

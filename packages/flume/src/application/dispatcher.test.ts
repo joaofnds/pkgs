@@ -22,12 +22,12 @@ import {
 import { anError } from "../test-support/an-error";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
-import { ThrowingProbe } from "../test-support/throwing-probe";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
+import { ThrowingProbe } from "../testing/throwing-probe";
 
 class FailingPublisher implements Publisher {
 	constructor(private readonly error: Error) {}
