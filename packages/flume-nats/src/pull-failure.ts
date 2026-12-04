@@ -1,0 +1,36 @@
+import {
+	ConsumerNotification,
+	JetStreamApiCodes,
+	JetStreamApiError,
+} from "@nats-io/jetstream";
+import {
+	ClosedConnectionError,
+	PermissionViolationError,
+} from "@nats-io/transport-node";
+
+const MISSING_RESOURCE_NOTICES: ReadonlySet<ConsumerNotification["type"]> =
+	new Set(["consumer_deleted", "consumer_not_found", "stream_not_found"]);
+
+const MISSING_RESOURCE_CODES: ReadonlySet<number> = new Set([
+	JetStreamApiCodes.ConsumerNotFound,
+	JetStreamApiCodes.StreamNotFound,
+]);
+
+/** Resolves true once a pull reports its consumer or stream gone, and false when its notices end. */
+export async function reportsMissingResource(
+	notices: AsyncIterable<ConsumerNotification>,
+): Promise<boolean> {
+	for await (const notice of notices) {
+		if (MISSING_RESOURCE_NOTICES.has(notice.type)) return true;
+	}
+	return false;
+}
+
+export function isPermanentPullError(cause: unknown): boolean {
+	return (
+		cause instanceof PermissionViolationError ||
+		cause instanceof ClosedConnectionError ||
+		(cause instanceof JetStreamApiError &&
+			MISSING_RESOURCE_CODES.has(cause.code))
+	);
+}

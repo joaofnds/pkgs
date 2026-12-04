@@ -1,0 +1,164 @@
+import { afterEach, describe, expect, it } from "bun:test";
+import {
+	createFlumeInstance,
+	DeliveryMode,
+	RetryPolicy,
+	Subscription,
+	Topic,
+} from "@joaofnds/flume";
+import {
+	FakeClock,
+	FakeRandom,
+	RecordingHandler,
+} from "@joaofnds/flume/testing";
+import { pollUntil } from "@joaofnds/flume-test-support";
+import {
+	ConsumerNotification,
+	JetStreamError,
+	JsMsg,
+} from "@nats-io/jetstream";
+import { ClosedConnectionError } from "@nats-io/transport-node";
+import { GuardedBrokerProbe } from "./guarded-broker-probe";
+import {
+	NatsCompetingConsumer,
+	Pull,
+	PullSource,
+} from "./nats-competing-consumer";
+import { NatsConnectionState } from "./nats-connection-state";
+import { NoopBrokerProbe } from "./noop-broker-probe";
+import { StatusFeed } from "./test-support/status-feed";
+
+class EndedPull implements Pull {
+	constructor(
+		private readonly failure?: unknown,
+		private readonly notices: readonly ConsumerNotification[] = [],
+	) {}
+
+	[Symbol.asyncIterator](): AsyncIterator<JsMsg> {
+		return {
+			next: async () => {
+				if (this.failure !== undefined) throw this.failure;
+				return { done: true, value: undefined };
+			},
+		};
+	}
+
+	async *status(): AsyncIterable<ConsumerNotification> {
+		yield* this.notices;
+	}
+
+	stop(): void {}
+}
+
+class WaitingPull implements Pull {
+	private readonly stopped = Promise.withResolvers<void>();
+
+	[Symbol.asyncIterator](): AsyncIterator<JsMsg> {
+		return this.endOnStop();
+	}
+
+	status(): AsyncIterable<ConsumerNotification> {
+		return { [Symbol.asyncIterator]: () => this.endOnStop() };
+	}
+
+	private endOnStop<T>(): AsyncIterator<T> {
+		return {
+			next: async () => {
+				await this.stopped.promise;
+				return { done: true, value: undefined };
+			},
+		};
+	}
+
+	stop(): void {
+		this.stopped.resolve();
+	}
+}
+
+class ScriptedPulls implements PullSource {
+	constructor(private readonly script: Pull[]) {}
+
+	async fetch(): Promise<Pull> {
+		return this.script.shift() ?? new WaitingPull();
+	}
+}
+
+const subscription = new Subscription({
+	topic: new Topic("orders"),
+	namespace: "shipping",
+	name: "label.print",
+	handler: new RecordingHandler(),
+	retry: new RetryPolicy({ maxAttempts: 3 }),
+	delivery: DeliveryMode.Competing,
+});
+
+describe(NatsCompetingConsumer, () => {
+	const clock = new FakeClock();
+	let consumer: NatsCompetingConsumer;
+
+	function consumerOf(pulls: Pull[]): NatsCompetingConsumer {
+		consumer = new NatsCompetingConsumer(
+			subscription,
+			async () => {},
+			new ScriptedPulls(pulls),
+			new NatsConnectionState(
+				new StatusFeed(),
+				new GuardedBrokerProbe(new NoopBrokerProbe()),
+			),
+			createFlumeInstance({ clock, random: new FakeRandom(0.5) }),
+		);
+		return consumer;
+	}
+
+	afterEach(() => consumer.stop());
+
+	it("stalls after a pull the server turned away and runs again once a later pull completes", async () => {
+		const subject = consumerOf([
+			new EndedPull(new JetStreamError("exceeded maxwaiting")),
+			new EndedPull(),
+		]);
+		await subject.activate();
+		await pollUntil(
+			"the subscription reads stalled",
+			() => subject.lifetime.state.status === "stalled",
+			1_000,
+		);
+
+		clock.advance(125);
+
+		await pollUntil(
+			"the subscription reads running",
+			() => subject.lifetime.state.status === "running",
+			1_000,
+		);
+	});
+
+	it.each([
+		{
+			failure: "a pull reporting its consumer deleted",
+			cause: new JetStreamError("consumer deleted"),
+			notices: [
+				{
+					type: "consumer_deleted",
+					code: 409,
+					description: "consumer deleted",
+				} satisfies ConsumerNotification,
+			],
+		},
+		{
+			failure: "a closed connection",
+			cause: new ClosedConnectionError(),
+			notices: [],
+		},
+	])("ends the subscription after $failure", async ({ cause, notices }) => {
+		const subject = consumerOf([new EndedPull(cause, notices)]);
+
+		await subject.activate();
+
+		expect(await subject.lifetime.terminal).toEqual({
+			status: "terminal",
+			reason: "failed",
+			cause,
+		});
+	});
+});
