@@ -5,11 +5,14 @@ import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
 import { Probe } from "../ports/probe";
-import { PublishOutcomeError } from "../ports/publish-outcome-error";
+import { PublishRefusedError } from "../ports/publish-refused-error";
+import { PublishRejectedError } from "../ports/publish-rejected-error";
+import { PublishUnknownError } from "../ports/publish-unknown-error";
 import { Publisher } from "../ports/publisher";
 import { Random } from "../ports/random";
+import { Deadline } from "./deadline";
 import { Envelope } from "./envelope";
-import { GuardedProbe } from "./guarded-probe";
+import { GuardedProbe, PublishFailure } from "./guarded-probe";
 import { PublishWindow } from "./publish-window";
 
 export interface PublishOptions {
@@ -42,7 +45,7 @@ export class Dispatcher {
 		this.producer = options.producer;
 		this.publishDeadlineMs = publishDeadline(options.publishDeadlineMs);
 		this.encodePayload = codec.encodeInto?.bind(codec);
-		this.window = new PublishWindow(clock);
+		this.window = new PublishWindow();
 		this.probe = new GuardedProbe(probe);
 	}
 
@@ -82,7 +85,7 @@ export class Dispatcher {
 		writePayload: (destination: Bytes) => number,
 	): Promise<void> {
 		topic.requirePublishable();
-		const deadline = this.clock.monotonicNow() + this.publishDeadlineMs;
+		const deadline = new Deadline(this.clock, this.publishDeadlineMs);
 		const id = new EventId({
 			producer: this.producer,
 			value: options.id ?? this.random.id(),
@@ -99,20 +102,54 @@ export class Dispatcher {
 				id,
 				deadline,
 			);
-			try {
-				await this.publisher.publish(topic, bytes);
-			} finally {
-				reservation.release();
-			}
+			const sending = Promise.try(() =>
+				this.publisher.publish(topic, bytes, id),
+			);
+			sending.then(
+				() => reservation.release(),
+				() => reservation.release(),
+			);
+			await this.confirmedBy(sending, id, deadline);
 		} catch (error) {
-			this.probe.publishFailed(topic, error);
-			if (error instanceof PublishOutcomeError)
-				throw new PublishOutcomeError(error.outcome, error.cause, id);
-
-			throw new PublishOutcomeError("unknown", error, id);
+			const failure = publishFailure(error, id);
+			this.probe.publishFailed(topic, failure);
+			throw failure;
 		}
 		this.probe.published(topic);
 	}
+
+	private confirmedBy(
+		sending: Promise<void>,
+		id: EventId,
+		deadline: Deadline,
+	): Promise<void> {
+		return new Promise((resolve, reject) => {
+			const cancelTimer = deadline.onExpiry(() =>
+				reject(new PublishUnknownError("deadline", id)),
+			);
+			sending.then(
+				() => {
+					cancelTimer();
+					resolve();
+				},
+				(error: unknown) => {
+					cancelTimer();
+					reject(error);
+				},
+			);
+		});
+	}
+}
+
+function publishFailure(error: unknown, id: EventId): PublishFailure {
+	if (
+		error instanceof PublishRefusedError ||
+		error instanceof PublishRejectedError ||
+		error instanceof PublishUnknownError
+	)
+		return error;
+
+	return new PublishUnknownError(error, id);
 }
 
 function publishDeadline(input: number | undefined): number {

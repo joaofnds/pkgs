@@ -2,6 +2,7 @@ import {
 	DeliveryObservation,
 	FailureObservation,
 	Probe,
+	PublishFailureObservation,
 	SubscriptionObservation,
 	TopicObservation,
 } from "../ports/probe";
@@ -21,7 +22,7 @@ export interface FailedCall {
 
 export interface PublishFailedCall {
 	topic: TopicObservation;
-	error: FailureObservation;
+	failure: PublishFailureObservation;
 }
 
 export interface AckFailedCall {
@@ -66,8 +67,11 @@ export class FakeProbe implements Probe {
 		this.publishedTopics.push(topic);
 	}
 
-	publishFailed(topic: TopicObservation, error: FailureObservation): void {
-		this.publishFailedCalls.push({ topic, error });
+	publishFailed(
+		topic: TopicObservation,
+		failure: PublishFailureObservation,
+	): void {
+		this.publishFailedCalls.push({ topic, failure });
 	}
 
 	processed(

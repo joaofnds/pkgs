@@ -1,5 +1,8 @@
 export type FakeBrokerMisuse =
-	"fresh-redelivery-count" | "unregistered-consumer" | "stopped-consumer";
+	| "fresh-redelivery-count"
+	| "unregistered-consumer"
+	| "stopped-consumer"
+	| "foreign-parking-destination";
 
 export class FakeBrokerMisuseError extends Error {
 	constructor(

@@ -329,11 +329,15 @@ belong to the deployment owner.
 ID and resolves with no value, so a producer that needs the ID after a
 successful publish supplies its own with `{ id }`. An ID is 1 to 128 printable ASCII characters,
 and `emit` rejects any other with `InvalidEventIdError` before sending. If the producer may retry the same event after a failed publish response,
-store and reuse the ID under the same producer namespace. A transport failure
-reports a `PublishOutcomeError` with an `outcome` and the original `cause`.
-A `refused` send stopped before submission. A `rejected` send received a
-definitive broker rejection. An `unknown` send may already be stored. The
-error carries the logical event ID once assigned, including generated IDs.
+store and reuse the ID under the same producer namespace. A failed publish
+rejects with one of three errors, each carrying the event ID, generated IDs
+included, as `eventId` and the reason as `cause`. A `PublishRefusedError` was
+not stored, and a retry can succeed once its cause, such as `disconnected` or
+`window-full`, clears. A `PublishRejectedError` was not stored, and a retry
+fails the same way until the topology or the message changes. A
+`PublishUnknownError` may already be stored. Its cause is `deadline` when the
+broker confirmed nothing before the publish deadline, and otherwise the error
+the adapter threw.
 
 <!-- snippet
 import { Flume, JsonRecord } from "@joaofnds/flume";
@@ -549,12 +553,15 @@ Pluggable seams, all injected into `Flume`:
   `encodeInto(value, destination)` for binary formats. `emitEncoded(topic, bytes)`
   checks the size and copies bytes a caller already encoded. The receiving codec
   must understand those bytes.
-- **`publishDeadlineMs`** bounds how long `emit` waits for room in the publish
-  window, counted from the call. It accepts 100 through 10000 ms and defaults
-  to 5000. The window holds up to 64 publishes or 2 MiB of encoded frames until
-  the broker settles each one, and admits waiting publishes in call order. A
-  publish still waiting at the deadline rejects with `PublishOutcomeError`,
-  outcome `refused` and cause `window-full`, and is never sent. Encoded
+- **`publishDeadlineMs`** bounds how long `emit` waits, counted from the call,
+  for room in the publish window and for the broker's confirmation. It accepts
+  100 through 10000 ms and defaults to 5000. The window holds up to 64
+  publishes or 2 MiB of encoded frames until the broker settles each one, and
+  admits waiting publishes in call order. A publish still waiting for room at
+  the deadline rejects with `PublishRefusedError`, cause `window-full`, and is
+  never sent. A publish sent but unconfirmed at the deadline rejects with
+  `PublishUnknownError`, cause `deadline`, and keeps its room in the window
+  until the broker settles it. Encoded
   payloads are limited to 60 KiB, live frames to 64 KiB, and parking frames to
   80 KiB.
 - **`Clock`** gives wall time, monotonic time and cancellable timers, and

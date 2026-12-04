@@ -1,7 +1,6 @@
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import { DeliveredMessage } from "../ports/consumer";
-import { PublishOutcomeError } from "../ports/publish-outcome-error";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { PublishedMessage } from "./published-message";
 
@@ -28,10 +27,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 	async park(destination: Topic, frame: Bytes): Promise<void> {
 		if (this.binding && !this.binding.isCurrent())
-			throw new PublishOutcomeError(
-				"refused",
-				new Error("delivery registration ended"),
-			);
+			throw new SettlementUnconfirmedError();
 
 		await this.binding?.publish(destination, frame);
 		this.parked = new PublishedMessage(destination, frame);

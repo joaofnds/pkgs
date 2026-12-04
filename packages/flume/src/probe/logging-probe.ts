@@ -3,6 +3,7 @@ import {
 	DeliveryObservation,
 	FailureObservation,
 	Probe,
+	PublishFailureObservation,
 	SubscriptionObservation,
 	TopicObservation,
 } from "../ports/probe";
@@ -56,11 +57,13 @@ export class LoggingProbe implements Probe {
 
 	publishFailed(
 		topic: TopicObservation,
-		error: FailureObservation,
+		failure: PublishFailureObservation,
 	): void | PromiseLike<void> {
 		return this.logger.error("flume.publish_failed", {
 			topic: topic.name,
-			error: error.message,
+			error: failure.name,
+			cause: failure.cause,
+			message: failure.message,
 		});
 	}
 

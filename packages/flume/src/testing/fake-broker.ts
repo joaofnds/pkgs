@@ -1,4 +1,5 @@
 import { DeliveryMode } from "../domain/delivery-mode";
+import { EventId } from "../domain/event-id";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
@@ -10,7 +11,14 @@ import {
 	RunningConsumer,
 } from "../ports/consumer";
 import { ConsumerLifetime } from "../ports/consumer-lifetime";
-import { PublishOutcomeError } from "../ports/publish-outcome-error";
+import {
+	PublishRefusedCause,
+	PublishRefusedError,
+} from "../ports/publish-refused-error";
+import {
+	PublishRejectedCause,
+	PublishRejectedError,
+} from "../ports/publish-rejected-error";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeDeliveredMessage } from "./fake-delivered-message";
 import { HeldPublish } from "./held-publish";
@@ -29,6 +37,7 @@ export class FakeBroker implements Broker {
 	private readonly heldCountWaiters: { count: number; reached: () => void }[] =
 		[];
 	private holding = false;
+	private publishFailure?: (eventId: EventId) => Error;
 	private readonly registrations = new Map<string, Registration>();
 	private ackError: unknown;
 
@@ -36,6 +45,14 @@ export class FakeBroker implements Broker {
 
 	failAcksWith(error: unknown): void {
 		this.ackError = error;
+	}
+
+	refusePublishes(cause: PublishRefusedCause): void {
+		this.publishFailure = (eventId) => new PublishRefusedError(cause, eventId);
+	}
+
+	rejectPublishes(cause: PublishRejectedCause): void {
+		this.publishFailure = (eventId) => new PublishRejectedError(cause, eventId);
 	}
 
 	holdPublishes(): void {
@@ -49,9 +66,14 @@ export class FakeBroker implements Broker {
 		return reached.promise;
 	}
 
-	async publish(topic: Topic, body: Bytes): Promise<void> {
+	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		if (this.publishFailure) throw this.publishFailure(eventId);
 		if (this.holding) await this.hold(new HeldPublish(topic, body));
 
+		this.record(topic, body);
+	}
+
+	private record(topic: Topic, body: Bytes): void {
 		this.published.push(new PublishedMessage(topic, body));
 	}
 
@@ -161,12 +183,12 @@ export class FakeBroker implements Broker {
 					registration === this.registrations.get(sub.key()),
 				publish: async (destination, frame) => {
 					if (!destination.equals(registration.sub.parkingTopic(instanceId)))
-						throw new PublishOutcomeError(
-							"refused",
-							new Error("parking destination differs from the subscription"),
+						throw new FakeBrokerMisuseError(
+							"foreign-parking-destination",
+							registration.sub.name,
 						);
 
-					await this.publish(destination, frame);
+					this.record(destination, frame);
 				},
 			},
 		);

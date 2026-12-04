@@ -14,7 +14,9 @@ import {
 	PUBLISH_WINDOW_MAX_BYTES,
 	PUBLISH_WINDOW_MAX_COUNT,
 	type Publisher,
-	PublishOutcomeError,
+	PublishRefusedError,
+	PublishRejectedError,
+	PublishUnknownError,
 	Topic,
 } from "../index";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
@@ -28,7 +30,7 @@ import { FakeRandom } from "../testing/fake-random";
 class FailingPublisher implements Publisher {
 	constructor(private readonly error: Error) {}
 
-	publish(_topic: Topic, _body: Bytes): Promise<void> {
+	publish(_topic: Topic, _body: Bytes, _eventId: EventId): Promise<void> {
 		return Promise.reject(this.error);
 	}
 }
@@ -202,70 +204,94 @@ describe(Dispatcher, () => {
 				publishedEnvelope(0).id.key(),
 			);
 		});
-
-		it("names the id on an unknown outcome", async () => {
-			const lost = new Error("publish response lost after storage");
-			const billing = dispatcher({
-				publisher: new FailingPublisher(lost),
-				producer: "billing",
-			});
-
-			const dispatched = billing.dispatch(topic, "order", { id: "request:42" });
-
-			expect(await rejectionOf(dispatched)).toBeInstanceOf(PublishOutcomeError);
-			expect(await rejectionOf(dispatched)).toMatchObject({
-				outcome: "unknown",
-				eventId: { producer: "billing", value: "request:42" },
-				cause: lost,
-			});
-		});
 	});
 
-	describe("when the publisher fails", () => {
-		it("rejects with an unknown outcome caused by the publish error", async () => {
-			const boom = new Error("broker down");
+	describe.each([
+		[
+			"the broker refuses before sending",
+			() => broker.refusePublishes("disconnected"),
+			PublishRefusedError,
+			"disconnected",
+		],
+		[
+			"the broker rejects the publish",
+			() => broker.rejectPublishes("not-declared"),
+			PublishRejectedError,
+			"not-declared",
+		],
+	])("when %s", (_, fail, outcome, cause) => {
+		beforeEach(fail);
 
-			const dispatched = dispatcher({
-				publisher: new FailingPublisher(boom),
-			}).dispatch(topic, new JsonRecord([["userId", "123"]]));
+		it("rejects naming the cause and the event id", async () => {
+			const emitted = dispatcher().dispatch(topic, "order", { id: "order-42" });
 
-			expect(await rejectionOf(dispatched)).toBeInstanceOf(PublishOutcomeError);
-			expect(await rejectionOf(dispatched)).toMatchObject({
-				outcome: "unknown",
-				cause: boom,
-			});
+			expect(await rejectionOf(emitted)).toEqual(
+				expect.objectContaining({
+					constructor: outcome,
+					cause,
+					eventId: new EventId({ producer: "test", value: "order-42" }),
+				}),
+			);
+			expect(broker.published).toHaveLength(0);
 		});
 
-		it("reports a publish failure instead of a publish", async () => {
-			const failing = dispatcher({
-				publisher: new FailingPublisher(new Error("broker down")),
-			});
-
-			await Promise.allSettled([
-				failing.dispatch(topic, new JsonRecord([["userId", "123"]])),
-			]);
+		it("reports the failure with its class and cause instead of a publish", async () => {
+			await rejectionOf(dispatcher().dispatch(topic, "order"));
 
 			expect(probe.publishFailedCalls).toEqual([
 				{
 					topic: { name: topic.name },
-					error: { name: "Error", message: "broker down" },
+					failure: expect.objectContaining({ name: outcome.name, cause }),
 				},
 			]);
 			expect(probe.publishedTopics).toHaveLength(0);
 		});
+	});
 
-		it("rejects with the publish error even when the probe throws", async () => {
-			const boom = new Error("broker down");
+	describe("when the publisher throws an error of no outcome class", () => {
+		const boom = new TypeError("socket closed");
 
-			const dispatched = dispatcher({
+		it("rejects as unknown with the thrown error as cause and the event id", async () => {
+			const emitted = dispatcher({
+				publisher: new FailingPublisher(boom),
+			}).dispatch(topic, "order", { id: "order-42" });
+
+			expect(await rejectionOf(emitted)).toEqual(
+				expect.objectContaining({
+					constructor: PublishUnknownError,
+					cause: boom,
+					eventId: new EventId({ producer: "test", value: "order-42" }),
+				}),
+			);
+		});
+
+		it("reports it as unknown, naming the thrown error's class as cause", async () => {
+			await rejectionOf(
+				dispatcher({ publisher: new FailingPublisher(boom) }).dispatch(
+					topic,
+					"order",
+				),
+			);
+
+			expect(probe.publishFailedCalls).toEqual([
+				{
+					topic: { name: topic.name },
+					failure: {
+						name: "PublishUnknownError",
+						cause: "TypeError",
+						message: "publish outcome unknown: socket closed",
+					},
+				},
+			]);
+		});
+
+		it("rejects with the outcome even when the probe throws", async () => {
+			const emitted = dispatcher({
 				publisher: new FailingPublisher(boom),
 				probe: new ThrowingProbe(),
-			}).dispatch(topic, new JsonRecord([["userId", "123"]]));
+			}).dispatch(topic, "order");
 
-			expect(await rejectionOf(dispatched)).toMatchObject({
-				outcome: "unknown",
-				cause: boom,
-			});
+			expect(await rejectionOf(emitted)).toBeInstanceOf(PublishUnknownError);
 		});
 	});
 
@@ -312,11 +338,18 @@ describe(Dispatcher, () => {
 
 		const evenFrameBytes = PUBLISH_WINDOW_MAX_BYTES / PUBLISH_WINDOW_MAX_COUNT;
 
+		function rejectionAllowed(emit: Promise<void>): Promise<void> {
+			emit.catch(() => {});
+			return emit;
+		}
+
 		function emitFrame(index: number, frameBytes: number): Promise<void> {
-			return windowed.dispatchEncoded(
-				topic,
-				new Uint8Array(frameBytes - frameOverhead),
-				{ id: `e-${String(index).padStart(2, "0")}` },
+			return rejectionAllowed(
+				windowed.dispatchEncoded(
+					topic,
+					new Uint8Array(frameBytes - frameOverhead),
+					{ id: `e-${String(index).padStart(2, "0")}` },
+				),
 			);
 		}
 
@@ -328,9 +361,11 @@ describe(Dispatcher, () => {
 
 		function emitPayloads(count: number, payloadBytes: number) {
 			return Array.from({ length: count }, (_, index) =>
-				windowed.dispatchEncoded(topic, new Uint8Array(payloadBytes), {
-					id: `e-${index}`,
-				}),
+				rejectionAllowed(
+					windowed.dispatchEncoded(topic, new Uint8Array(payloadBytes), {
+						id: `e-${index}`,
+					}),
+				),
 			);
 		}
 
@@ -417,6 +452,85 @@ describe(Dispatcher, () => {
 			]);
 		});
 
+		describe("when a sent publish is unconfirmed at the publish deadline", () => {
+			it("rejects as unknown with cause deadline and the event id", async () => {
+				const emitted = emitFrame(0, evenFrameBytes);
+				await broker.publishesHeld(1);
+
+				clock.advance(publishDeadlineMs);
+
+				expect(await rejectionOf(emitted)).toEqual(
+					expect.objectContaining({
+						constructor: PublishUnknownError,
+						cause: "deadline",
+						eventId: new EventId({ producer: "test", value: "e-00" }),
+					}),
+				);
+			});
+
+			it("reports it as unknown with cause deadline", async () => {
+				const emitted = emitFrame(0, evenFrameBytes);
+				await broker.publishesHeld(1);
+
+				clock.advance(publishDeadlineMs);
+				await rejectionOf(emitted);
+
+				expect(probe.publishFailedCalls.map(({ failure }) => failure)).toEqual([
+					{
+						name: "PublishUnknownError",
+						cause: "deadline",
+						message: "publish outcome unknown: deadline",
+					},
+				]);
+			});
+
+			it("keeps the publish's window slot charged until the broker settles it", async () => {
+				const sent = emitPayloads(PUBLISH_WINDOW_MAX_COUNT, 1024);
+				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
+				clock.advance(publishDeadlineMs);
+				await Promise.allSettled(sent);
+
+				const late = emitFrame(PUBLISH_WINDOW_MAX_COUNT, evenFrameBytes);
+				clock.advance(publishDeadlineMs);
+
+				expect(await rejectionOf(late)).toMatchObject({ cause: "window-full" });
+			});
+		});
+
+		describe("when a fractional millisecond passes after the emit starts", () => {
+			it("refuses at the deadline a publish that waited after a slow encode", async () => {
+				windowed = dispatcher({
+					codec: new (class extends JsonCodec {
+						override encodeInto(value: unknown, destination: Bytes): number {
+							clock.advance(0.5);
+							return super.encodeInto(value, destination);
+						}
+					})(),
+				});
+				emitPayloads(PUBLISH_WINDOW_MAX_COUNT, 1024);
+				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
+
+				const late = rejectionAllowed(windowed.dispatch(topic, "late"));
+				clock.advance(publishDeadlineMs);
+
+				expect(await rejectionOf(late)).toMatchObject({ cause: "window-full" });
+			});
+
+			it("rejects at the deadline a publish admitted late and left unconfirmed", async () => {
+				const emits = emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
+
+				clock.advance(0.5);
+				broker.heldPublishes[0].confirm();
+				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT + 1);
+				clock.advance(publishDeadlineMs);
+
+				expect(
+					await rejectionOf(emits[PUBLISH_WINDOW_MAX_COUNT]),
+				).toMatchObject({ cause: "deadline" });
+			});
+		});
+
 		describe("when no publish settles before the publish deadline", () => {
 			it("refuses the 65th publish as window-full without sending it", async () => {
 				const emits = emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
@@ -426,12 +540,32 @@ describe(Dispatcher, () => {
 
 				expect(await rejectionOf(emits[PUBLISH_WINDOW_MAX_COUNT])).toEqual(
 					expect.objectContaining({
-						constructor: PublishOutcomeError,
-						outcome: "refused",
+						constructor: PublishRefusedError,
 						cause: "window-full",
+						eventId: new EventId({
+							producer: "test",
+							value: `e-${PUBLISH_WINDOW_MAX_COUNT}`,
+						}),
 					}),
 				);
 				expect(heldIds()).not.toContain(`e-${PUBLISH_WINDOW_MAX_COUNT}`);
+			});
+
+			it("reports the window-full refusal with its class and cause", async () => {
+				const emits = emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
+
+				clock.advance(publishDeadlineMs);
+				await rejectionOf(emits[PUBLISH_WINDOW_MAX_COUNT]);
+
+				expect(
+					probe.publishFailedCalls.map(({ failure }) => failure),
+				).toContainEqual(
+					expect.objectContaining({
+						name: "PublishRefusedError",
+						cause: "window-full",
+					}),
+				);
 			});
 
 			it("refuses a frame one byte larger than the remaining bytes", async () => {

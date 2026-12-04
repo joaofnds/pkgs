@@ -11,7 +11,8 @@ import {
 	Flume,
 	JsonRecord,
 	Probe,
-	PublishOutcomeError,
+	PublishRefusedError,
+	PublishRejectedError,
 	Random,
 	SubscribeOptions,
 	Subscription,
@@ -263,8 +264,7 @@ export class DeliveryLedger {
 			emission.outcome = "unknown";
 			try {
 				emission.outcome =
-					options.classifyFailure?.(error) ??
-					(error instanceof PublishOutcomeError ? error.outcome : "unknown");
+					options.classifyFailure?.(error) ?? publishOutcome(error);
 			} catch (classificationError) {
 				throw new AggregateError(
 					[error, classificationError],
@@ -296,7 +296,7 @@ export class DeliveryLedger {
 			get lifetime() {
 				return broker.lifetime;
 			},
-			publish: (topic, body) => broker.publish(topic, body),
+			publish: (topic, body, eventId) => broker.publish(topic, body, eventId),
 			prepare,
 			consume: async (sub, deliver) =>
 				activateConsumer(await prepare(sub, deliver)),
@@ -506,4 +506,11 @@ function readPayload(codec: Codec, { body }: DeliveredMessage) {
 	}
 
 	throw new Error("missing ledger key or topic");
+}
+
+function publishOutcome(error: unknown): "refused" | "rejected" | "unknown" {
+	if (error instanceof PublishRefusedError) return "refused";
+	if (error instanceof PublishRejectedError) return "rejected";
+
+	return "unknown";
 }

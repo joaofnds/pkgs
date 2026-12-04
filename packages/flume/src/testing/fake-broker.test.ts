@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import {
 	type DeliveredMessage,
 	DeliveryMode,
+	EventId,
+	PublishRefusedError,
+	PublishRejectedError,
 	RetryPolicy,
 	Subscription,
 	Topic,
@@ -18,6 +21,7 @@ describe(FakeBroker, () => {
 		retry: new RetryPolicy({ maxAttempts: 1 }),
 		delivery: DeliveryMode.Competing,
 	});
+	const eventId = new EventId({ producer: "billing", value: "order-42" });
 	let broker: FakeBroker;
 	let delivered: DeliveredMessage[];
 
@@ -74,14 +78,15 @@ describe(FakeBroker, () => {
 		const parking = sub.parkingTopic();
 
 		expect(await rejectionOf(old.park(parking, old.body))).toMatchObject({
-			outcome: "refused",
+			name: "SettlementUnconfirmedError",
 		});
 		expect(await rejectionOf(old.ack())).toMatchObject({
 			name: "SettlementUnconfirmedError",
 		});
 		expect(broker.publishedTo(parking)).toHaveLength(0);
 		expect(await rejectionOf(fresh.park(sub.topic, fresh.body))).toMatchObject({
-			outcome: "refused",
+			name: "FakeBrokerMisuseError",
+			misuse: "foreign-parking-destination",
 		});
 		expect(broker.publishedTo(sub.topic)).toHaveLength(0);
 		await fresh.park(parking, fresh.body);
@@ -157,18 +162,60 @@ describe(FakeBroker, () => {
 	});
 
 	it("records every published message", async () => {
-		await broker.publish(new Topic("a"), new Uint8Array([1]));
-		await broker.publish(new Topic("b"), new Uint8Array([2]));
+		await broker.publish(new Topic("a"), new Uint8Array([1]), eventId);
+		await broker.publish(new Topic("b"), new Uint8Array([2]), eventId);
 
 		expect(broker.published).toHaveLength(2);
 		expect(broker.publishedTo("b")).toHaveLength(1);
+	});
+
+	it("refuses publishes with the seeded cause and the event id, recording nothing", async () => {
+		broker.refusePublishes("disconnected");
+
+		const publishing = broker.publish(
+			new Topic("a"),
+			new Uint8Array([1]),
+			eventId,
+		);
+
+		expect(await rejectionOf(publishing)).toEqual(
+			expect.objectContaining({
+				constructor: PublishRefusedError,
+				cause: "disconnected",
+				eventId,
+			}),
+		);
+		expect(broker.published).toHaveLength(0);
+	});
+
+	it("rejects publishes with the seeded cause and the event id, recording nothing", async () => {
+		broker.rejectPublishes("not-declared");
+
+		const publishing = broker.publish(
+			new Topic("a"),
+			new Uint8Array([1]),
+			eventId,
+		);
+
+		expect(await rejectionOf(publishing)).toEqual(
+			expect.objectContaining({
+				constructor: PublishRejectedError,
+				cause: "not-declared",
+				eventId,
+			}),
+		);
+		expect(broker.published).toHaveLength(0);
 	});
 
 	describe("when holding publishes", () => {
 		beforeEach(() => broker.holdPublishes());
 
 		it("records a held publish once it is confirmed", async () => {
-			const publishing = broker.publish(new Topic("a"), new Uint8Array([1]));
+			const publishing = broker.publish(
+				new Topic("a"),
+				new Uint8Array([1]),
+				eventId,
+			);
 			await broker.publishesHeld(1);
 
 			broker.heldPublishes[0].confirm();
@@ -179,7 +226,11 @@ describe(FakeBroker, () => {
 
 		it("rejects a held publish with the error it fails with, recording nothing", async () => {
 			const seeded = new Error("broker down");
-			const publishing = broker.publish(new Topic("a"), new Uint8Array([1]));
+			const publishing = broker.publish(
+				new Topic("a"),
+				new Uint8Array([1]),
+				eventId,
+			);
 			await broker.publishesHeld(1);
 
 			broker.heldPublishes[0].fail(seeded);
@@ -189,8 +240,8 @@ describe(FakeBroker, () => {
 		});
 
 		it("resolves a wait for held publishes already held", async () => {
-			broker.publish(new Topic("a"), new Uint8Array([1]));
-			broker.publish(new Topic("b"), new Uint8Array([2]));
+			broker.publish(new Topic("a"), new Uint8Array([1]), eventId);
+			broker.publish(new Topic("b"), new Uint8Array([2]), eventId);
 
 			await broker.publishesHeld(2);
 

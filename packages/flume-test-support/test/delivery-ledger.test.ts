@@ -7,10 +7,13 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	Envelope,
+	EventId,
 	Flume,
 	JsonCodec,
 	PreparedConsumer,
-	PublishOutcomeError,
+	PublishRefusedError,
+	PublishRejectedError,
+	PublishUnknownError,
 	RetryPolicy,
 	RunningConsumer,
 	Subscription,
@@ -46,7 +49,7 @@ abstract class ForwardingBroker implements Broker {
 		return this.inner.lifetime;
 	}
 
-	abstract publish(topic: Topic, body: Bytes): Promise<void>;
+	abstract publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void>;
 
 	prepare(
 		sub: Subscription,
@@ -64,12 +67,12 @@ abstract class ForwardingBroker implements Broker {
 }
 
 class RefusingBroker extends ForwardingBroker {
-	constructor(private readonly failure: PublishOutcomeError) {
+	constructor(private readonly failure: (eventId: EventId) => Error) {
 		super(new FakeBroker());
 	}
 
-	publish(): Promise<void> {
-		return Promise.reject(this.failure);
+	publish(_topic: Topic, _body: Bytes, eventId: EventId): Promise<void> {
+		return Promise.reject(this.failure(eventId));
 	}
 }
 
@@ -81,8 +84,8 @@ class ReplyLosingBroker extends ForwardingBroker {
 		super(inner);
 	}
 
-	async publish(topic: Topic, body: Bytes): Promise<void> {
-		await this.inner.publish(topic, body);
+	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		await this.inner.publish(topic, body, eventId);
 		throw this.lostReply;
 	}
 }
@@ -90,9 +93,9 @@ class ReplyLosingBroker extends ForwardingBroker {
 class HeldBroker extends ForwardingBroker {
 	private readonly gate = Promise.withResolvers<void>();
 
-	async publish(topic: Topic, body: Bytes): Promise<void> {
+	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
 		await this.gate.promise;
-		await this.inner.publish(topic, body);
+		await this.inner.publish(topic, body, eventId);
 	}
 
 	release(): void {
@@ -281,24 +284,36 @@ describe(DeliveryLedger, () => {
 		});
 	});
 
-	describe.each(["refused", "rejected", "unknown"] as const)(
+	describe.each([
+		[
+			"refused",
+			(eventId: EventId) => new PublishRefusedError("disconnected", eventId),
+			PublishRefusedError,
+		],
+		[
+			"rejected",
+			(eventId: EventId) => new PublishRejectedError("not-declared", eventId),
+			PublishRejectedError,
+		],
+		[
+			"unknown",
+			(eventId: EventId) => new PublishUnknownError("deadline", eventId),
+			PublishUnknownError,
+		],
+	] as const)(
 		"when the broker reports a %s publish",
-		(outcome) => {
-			const cause = new Error(outcome);
+		(outcome, failure, outcomeClass) => {
 			let emitted: Promise<void>;
 
 			beforeEach(async () => {
-				const app = instance(
-					new RefusingBroker(new PublishOutcomeError(outcome, cause)),
-				);
+				const app = instance(new RefusingBroker(failure));
 				app.subscribe(ORDERS, CHARGE);
 				emitted = app.emit(ORDERS, ORDER);
 				await Promise.allSettled([emitted]);
 			});
 
 			it("rethrows the publish failure", async () => {
-				expect(await rejectionOf(emitted)).toBeInstanceOf(PublishOutcomeError);
-				expect(await rejectionOf(emitted)).toMatchObject({ outcome, cause });
+				expect(await rejectionOf(emitted)).toBeInstanceOf(outcomeClass);
 			});
 
 			it("records the outcome", () => {
@@ -319,7 +334,9 @@ describe(DeliveryLedger, () => {
 		beforeEach(async () => {
 			classified = [];
 			const app = instance(
-				new RefusingBroker(new PublishOutcomeError("unknown", cause)),
+				new RefusingBroker(
+					(eventId) => new PublishUnknownError(cause, eventId),
+				),
 			);
 			app.subscribe(ORDERS, CHARGE);
 			emitted = app.emit(ORDERS, ORDER, {
@@ -336,11 +353,9 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("rethrows the exact publish failure", async () => {
-			expect(await rejectionOf(emitted)).toBeInstanceOf(PublishOutcomeError);
-			expect(await rejectionOf(emitted)).toMatchObject({
-				outcome: "unknown",
-				cause,
-			});
+			expect(await rejectionOf(emitted)).toEqual(
+				expect.objectContaining({ constructor: PublishUnknownError, cause }),
+			);
 		});
 
 		it("hands the classifier the publish failure", async () => {
@@ -359,7 +374,7 @@ describe(DeliveryLedger, () => {
 			classified = [];
 			const app = instance(
 				new RefusingBroker(
-					new PublishOutcomeError("rejected", new Error("capacity")),
+					(eventId) => new PublishRejectedError("not-declared", eventId),
 				),
 			);
 			app.subscribe(ORDERS, CHARGE);
@@ -377,7 +392,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("hands the classifier the publish failure", () => {
-			expect(classified).toEqual([expect.any(PublishOutcomeError)]);
+			expect(classified).toEqual([expect.any(PublishRejectedError)]);
 		});
 
 		it("rejects with both failures", async () => {
@@ -451,11 +466,12 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("rejects the emit as an unknown outcome", async () => {
-			expect(await rejectionOf(emitted)).toBeInstanceOf(PublishOutcomeError);
-			expect(await rejectionOf(emitted)).toMatchObject({
-				outcome: "unknown",
-				cause: lostReply,
-			});
+			expect(await rejectionOf(emitted)).toEqual(
+				expect.objectContaining({
+					constructor: PublishUnknownError,
+					cause: lostReply,
+				}),
+			);
 		});
 
 		it("names the subscriber whose effect is unobserved", async () => {

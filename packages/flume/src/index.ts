@@ -69,7 +69,9 @@ export * from "./ports/observe-failure";
 export * from "./ports/observe-safely";
 export * from "./ports/probe";
 export * from "./ports/processing-timing";
-export * from "./ports/publish-outcome-error";
+export * from "./ports/publish-refused-error";
+export * from "./ports/publish-rejected-error";
+export * from "./ports/publish-unknown-error";
 export * from "./ports/publisher";
 export type { Random } from "./ports/random";
 export {

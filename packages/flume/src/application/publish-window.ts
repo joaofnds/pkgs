@@ -1,6 +1,6 @@
 import { EventId } from "../domain/event-id";
-import { Clock } from "../ports/clock";
-import { PublishOutcomeError } from "../ports/publish-outcome-error";
+import { PublishRefusedError } from "../ports/publish-refused-error";
+import { Deadline } from "./deadline";
 
 export const PUBLISH_WINDOW_MAX_COUNT = 64;
 export const PUBLISH_WINDOW_MAX_BYTES = 2 * 1024 * 1024;
@@ -19,12 +19,10 @@ export class PublishWindow {
 	private bytes = 0;
 	private readonly waiting: WaitingPublish[] = [];
 
-	constructor(private readonly clock: Clock) {}
-
 	admit(
 		bytes: number,
 		eventId: EventId,
-		deadline: number,
+		deadline: Deadline,
 	): Promise<PublishReservation> {
 		if (this.waiting.length === 0 && this.fits(bytes))
 			return Promise.resolve(this.charge(bytes));
@@ -38,14 +36,11 @@ export class PublishWindow {
 				},
 			};
 			this.waiting.push(publish);
-			const cancelTimer = this.clock.after(
-				Math.max(0, deadline - this.clock.monotonicNow()),
-				() => {
-					this.waiting.splice(this.waiting.indexOf(publish), 1);
-					reject(new PublishOutcomeError("refused", "window-full", eventId));
-					this.admitWaiting();
-				},
-			);
+			const cancelTimer = deadline.onExpiry(() => {
+				this.waiting.splice(this.waiting.indexOf(publish), 1);
+				reject(new PublishRefusedError("window-full", eventId));
+				this.admitWaiting();
+			});
 		});
 	}
 

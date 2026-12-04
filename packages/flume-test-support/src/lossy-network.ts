@@ -7,11 +7,11 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	PreparedConsumer,
-	PublishOutcomeError,
 	SettlementUnconfirmedError,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
+import { ForeignParkingDestinationError } from "./foreign-parking-destination-error";
 
 interface StoredMessage {
 	readonly id: string;
@@ -132,13 +132,10 @@ export class LossyNetwork {
 			deliveryCount,
 			instanceId: group.instanceId,
 			park: async (destination, frame) => {
-				if (registration.stopped || !group.parking?.equals(destination))
-					throw new PublishOutcomeError(
-						"refused",
-						new Error(
-							"parking requires the original active subscription and destination",
-						),
-					);
+				if (registration.stopped) throw new SettlementUnconfirmedError();
+				if (!group.parking?.equals(destination))
+					throw new ForeignParkingDestinationError(destination.name);
+
 				this.append(destination, frame);
 			},
 			ack: async () => {

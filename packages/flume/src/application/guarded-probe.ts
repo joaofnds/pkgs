@@ -11,6 +11,12 @@ import {
 	SubscriptionObservation,
 } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
+import { PublishRefusedError } from "../ports/publish-refused-error";
+import { PublishRejectedError } from "../ports/publish-rejected-error";
+import { PublishUnknownError } from "../ports/publish-unknown-error";
+
+export type PublishFailure =
+	PublishRefusedError | PublishRejectedError | PublishUnknownError;
 
 export class GuardedProbe {
 	constructor(private readonly delegate: Probe) {}
@@ -21,11 +27,18 @@ export class GuardedProbe {
 		);
 	}
 
-	publishFailed(topic: Topic, error: unknown): void {
+	publishFailed(topic: Topic, failure: PublishFailure): void {
 		observeSafely(() =>
 			this.delegate.publishFailed(
 				Object.freeze({ name: topic.name }),
-				observeFailure(error),
+				Object.freeze({
+					name: failure.name,
+					message: failure.message,
+					cause:
+						typeof failure.cause === "string"
+							? failure.cause
+							: observeFailure(failure.cause).name,
+				}),
 			),
 		);
 	}

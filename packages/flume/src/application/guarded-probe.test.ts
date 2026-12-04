@@ -4,7 +4,9 @@ import {
 	type ConsumerEndObservation,
 	type ConsumerFailure,
 	DeliveryMode,
+	EventId,
 	GuardedProbe,
+	PublishRefusedError,
 	RetryPolicy,
 	Subscription,
 	Topic,
@@ -17,6 +19,7 @@ import { RecordingHandler } from "../testing/recording-handler";
 
 describe(GuardedProbe, () => {
 	const topic = new Topic("user.created");
+	const eventId = new EventId({ producer: "billing", value: "order-42" });
 	const timing = { handlerDurationMs: 5, endToEndLatencyMs: 12 };
 	const sub = new Subscription({
 		topic,
@@ -207,14 +210,28 @@ describe(GuardedProbe, () => {
 		expect(delegate.failedCalls[0].error.message).toBe("storage unavailable");
 	});
 
-	it("preserves failure metadata passed through a second observer", () => {
-		probe.publishFailed(topic, new TypeError("unavailable"));
+	it("preserves failure metadata passed through a second observer", async () => {
+		const delivery = await message();
+		probe.failed(sub, delivery, new TypeError("unavailable"));
 
-		probe.publishFailed(topic, delegate.publishFailedCalls[0].error);
+		probe.failed(sub, delivery, delegate.failedCalls[0].error);
 
-		expect(delegate.publishFailedCalls[1].error).toEqual({
+		expect(delegate.failedCalls[1].error).toEqual({
 			name: "TypeError",
 			message: "unavailable",
+		});
+	});
+
+	it("observes a publish failure as its class, cause and message", () => {
+		probe.publishFailed(
+			topic,
+			new PublishRefusedError("disconnected", eventId),
+		);
+
+		expect(delegate.publishFailedCalls[0].failure).toEqual({
+			name: "PublishRefusedError",
+			cause: "disconnected",
+			message: "publish refused: disconnected",
 		});
 	});
 
@@ -229,7 +246,10 @@ describe(GuardedProbe, () => {
 		[
 			"publishFailed",
 			() => {
-				probe.publishFailed(topic, new Error("offline"));
+				probe.publishFailed(
+					topic,
+					new PublishRefusedError("disconnected", eventId),
+				);
 				return delegate.publishFailedCalls[0].topic;
 			},
 		],

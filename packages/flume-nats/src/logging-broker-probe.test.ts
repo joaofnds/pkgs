@@ -18,8 +18,8 @@ describe(LoggingBrokerProbe, () => {
 			position: "1",
 			subject: "live",
 			durable: "worker",
-			name: "PublishOutcomeError",
-			message: "publish outcome: refused",
+			name: "PublishRefusedError",
+			message: "publish refused: disconnected",
 			parkingRetained: true,
 		});
 		probe.parkingStalled({

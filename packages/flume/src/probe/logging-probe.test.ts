@@ -76,14 +76,23 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	it("logs a publish failure at error with the topic and reason", () => {
-		probe.publishFailed(topic, new Error("broker down"));
+	it("logs a publish failure at error with the topic, class, cause and message", () => {
+		probe.publishFailed(topic, {
+			name: "PublishRefusedError",
+			cause: "disconnected",
+			message: "publish refused: disconnected",
+		});
 
 		expect(logger.lines).toEqual([
 			{
 				level: "error",
 				event: "flume.publish_failed",
-				fields: { topic: "user.created", error: "broker down" },
+				fields: {
+					topic: "user.created",
+					error: "PublishRefusedError",
+					cause: "disconnected",
+					message: "publish refused: disconnected",
+				},
 			},
 		]);
 	});

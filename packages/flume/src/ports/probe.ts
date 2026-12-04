@@ -40,6 +40,10 @@ export interface FailureObservation {
 	readonly message: string;
 }
 
+export interface PublishFailureObservation extends FailureObservation {
+	readonly cause: string;
+}
+
 export interface ConsumerEndObservation {
 	readonly scope: ConsumerFailure["scope"];
 	readonly reason: ConsumerFailure["reason"];
@@ -64,7 +68,10 @@ export interface Probe {
 	consumerEnded?(event: ConsumerEndObservation): void;
 	policyFailed?(cause: FailureObservation): void;
 	published(topic: TopicObservation): void;
-	publishFailed(topic: TopicObservation, error: FailureObservation): void;
+	publishFailed(
+		topic: TopicObservation,
+		failure: PublishFailureObservation,
+	): void;
 	processed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,

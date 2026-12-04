@@ -84,9 +84,10 @@ try {
 ```
 
 The ledger reserves each `(topic, key)` before publishing. Use a distinct fixture
-key for each operation. A successful publish is `confirmed`. For a typed
-`PublishOutcomeError`, the ledger records the adapter's `refused`, `rejected`
-or `unknown` outcome. Other failures default to `unknown`. The fixture may
+key for each operation. A successful publish is `confirmed`. A
+`PublishRefusedError` is recorded as `refused` and a `PublishRejectedError` as
+`rejected`. Every other failure, a `PublishUnknownError` among them, is
+`unknown`. The fixture may
 supply `classifyFailure` on an emit when it has independent evidence for a
 classification. `outcome(topic, key)` exposes the result.
 
