@@ -33,7 +33,6 @@ import {
 	type PreparedConsumer,
 	type Probe,
 	RetryPolicy,
-	SettlementUnconfirmedError,
 	Subscription,
 	Topic,
 	Worker,
@@ -673,7 +672,7 @@ describe(Worker, () => {
 	describe("when stopped while a handler runs", () => {
 		let release: PromiseWithResolvers<void>;
 		let signal: AbortSignal;
-		let pending: Promise<unknown>;
+		let pending: Promise<FakeDeliveredMessage>;
 		let stopping: Promise<void>;
 
 		beforeEach(async () => {
@@ -688,11 +687,10 @@ describe(Worker, () => {
 				},
 			});
 			const w = await running(sub);
-			const delivering = broker.deliverFresh(sub, {
+			pending = broker.deliverFresh(sub, {
 				id: "1",
 				body: envelopeBytes({}),
 			});
-			pending = caught(delivering);
 			signal = await entered.promise;
 			stopping = w.stop();
 		});
@@ -710,11 +708,17 @@ describe(Worker, () => {
 		it("refuses the late acknowledgement as unconfirmed", async () => {
 			release.resolve();
 
-			const failure = await pending;
+			await pending;
 
-			expect(failure).toEqual(
-				anError(SettlementUnconfirmedError, { cause: signal.reason }),
+			expect(probe.ackFailedCalls[0].error.name).toBe(
+				"SettlementUnconfirmedError",
 			);
+		});
+
+		it("leaves the late delivery unacknowledged", async () => {
+			release.resolve();
+
+			expect(await pending).toMatchObject({ acked: false, nacked: false });
 		});
 
 		it("reports the refused acknowledgement after the handler ran", async () => {
@@ -1084,17 +1088,17 @@ describe(Worker, () => {
 	describe("when the ack fails after a successful handler", () => {
 		const ackError = new Error("ack rejected");
 
-		it("propagates the ack failure to the consumer", async () => {
+		it("leaves the delivery unacknowledged for the broker to deliver again", async () => {
 			const sub = subscription();
 			await running(sub);
 			broker.failAcksWith(ackError);
 
-			const delivering = broker.deliverFresh(sub, {
+			const msg = await broker.deliverFresh(sub, {
 				id: "1",
 				body: envelopeBytes({ x: 1 }),
 			});
 
-			expect(await rejectionOf(delivering)).toBe(ackError);
+			expect([msg.acked, msg.nacked]).toEqual([false, false]);
 		});
 
 		it("reports ackFailed instead of processed or failed", async () => {
@@ -1102,9 +1106,10 @@ describe(Worker, () => {
 			await running(sub);
 			broker.failAcksWith(ackError);
 
-			await caught(
-				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({ x: 1 }) }),
-			);
+			await broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({ x: 1 }),
+			});
 
 			expect(handler.events).toHaveLength(1);
 			expect(probe.ackFailedCalls).toMatchObject([
@@ -1122,27 +1127,24 @@ describe(Worker, () => {
 			await broker.deliverFresh(sub, { id: "1", body });
 			broker.failAcksWith(ackError);
 
-			const failure = await caught(
-				broker.redeliver(sub, { id: "1", body, count: 2 }),
-			);
+			await broker.redeliver(sub, { id: "1", body, count: 2 });
 
-			expect(failure).toBe(ackError);
 			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
 			expect(probe.ackFailedCalls).toHaveLength(1);
 			expect(probe.deadLetteredCalls).toHaveLength(0);
 		});
 
-		it("still propagates the ack failure when the probe throws", async () => {
+		it("leaves the delivery unacknowledged when the probe throws too", async () => {
 			const sub = subscription();
 			await running(sub, { probe: new ThrowingProbe() });
 			broker.failAcksWith(ackError);
 
-			const delivering = broker.deliverFresh(sub, {
+			const msg = await broker.deliverFresh(sub, {
 				id: "1",
 				body: envelopeBytes({ x: 1 }),
 			});
 
-			expect(await rejectionOf(delivering)).toBe(ackError);
+			expect(msg.acked).toBe(false);
 		});
 	});
 
@@ -1266,9 +1268,10 @@ describe(Worker, () => {
 			await running(sub, { probe: order, consumer: order.observe(broker) });
 			broker.failAcksWith(new Error("ack rejected"));
 
-			await caught(
-				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({ x: 1 }) }),
-			);
+			await broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({ x: 1 }),
+			});
 
 			expect(order.calls).toEqual([
 				{ call: "ackFailed", acked: false, nacked: false },

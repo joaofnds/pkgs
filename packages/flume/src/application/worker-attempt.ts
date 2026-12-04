@@ -70,8 +70,7 @@ export class WorkerAttempt {
 		} catch (error) {
 			return this.attemptFailed(error);
 		}
-		await this.ack();
-		this.probe.processed(sub, msg, timing);
+		if (await this.ack()) this.probe.processed(sub, msg, timing);
 	}
 
 	private async invoke(envelope: Envelope): Promise<ProcessingTiming> {
@@ -178,16 +177,16 @@ export class WorkerAttempt {
 			this.probe.settlementFailed(sub, msg, error, "park", this.invoked);
 			throw error;
 		}
-		await this.ack();
-		this.probe.deadLettered(sub, msg, this.invoked);
+		if (await this.ack()) this.probe.deadLettered(sub, msg, this.invoked);
 	}
-	private async ack(): Promise<void> {
+	private async ack(): Promise<boolean> {
 		try {
 			this.assertCanSettle();
 			await this.msg.ack();
+			return true;
 		} catch (error) {
 			this.probe.ackFailed(this.sub, this.msg, error, this.invoked);
-			throw error;
+			return false;
 		}
 	}
 	private assertCanInvoke(): void {
