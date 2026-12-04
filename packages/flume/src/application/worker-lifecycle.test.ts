@@ -22,6 +22,7 @@ import {
 	WorkerStopFailedError,
 } from "../index";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
+import { rejectionOf } from "../test-support/rejection-of";
 import {
 	FakeBroker,
 	FakeClock,
@@ -191,7 +192,7 @@ describe(Worker, () => {
 
 				acquired.resolve(late.handle());
 
-				await expect(late.closing.promise).resolves.toBeUndefined();
+				expect(await late.closing.promise).toBeUndefined();
 			});
 
 			it("refuses a start while stopping", async () => {
@@ -199,7 +200,9 @@ describe(Worker, () => {
 
 				const restart = run.start();
 
-				await expect(restart).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
+				expect(await rejectionOf(restart)).toBeInstanceOf(
+					WorkerAlreadyStartedError,
+				);
 			});
 
 			it("aborts the pending start", async () => {
@@ -399,8 +402,8 @@ describe(Worker, () => {
 
 				held.finish();
 
-				await expect(stop).rejects.toBeInstanceOf(WorkerStopFailedError);
-				await expect(stop).rejects.toMatchObject({
+				expect(await rejectionOf(stop)).toBeInstanceOf(WorkerStopFailedError);
+				expect(await rejectionOf(stop)).toMatchObject({
 					errors: [{ subscription: "first", cause: thrown }],
 				});
 			});
@@ -686,7 +689,7 @@ describe(Worker, () => {
 
 			const start = run.start();
 
-			await expect(start).rejects.toBeInstanceOf(WorkerEndedError);
+			expect(await rejectionOf(start)).toBeInstanceOf(WorkerEndedError);
 			expect(await run.ended).toMatchObject({
 				status: "terminal",
 				reason: "refused",
@@ -713,7 +716,7 @@ describe(Worker, () => {
 
 			const start = run.start();
 
-			await expect(start).rejects.toBeInstanceOf(AggregateError);
+			expect(await rejectionOf(start)).toBeInstanceOf(AggregateError);
 			expect(await failed.terminal).toMatchObject({
 				name: "second",
 				reason: "refused",
@@ -781,7 +784,9 @@ describe(Worker, () => {
 			it("refuses a second start", async () => {
 				const restart = run.start();
 
-				await expect(restart).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
+				expect(await rejectionOf(restart)).toBeInstanceOf(
+					WorkerAlreadyStartedError,
+				);
 			});
 
 			it("isolates a later pull failure to its subscription", async () => {
@@ -887,7 +892,7 @@ describe(Worker, () => {
 
 				release.resolve();
 
-				await expect(stopping).rejects.toMatchObject({
+				expect(await rejectionOf(stopping)).toMatchObject({
 					errors: [{ subscription: "billing", cause: fault }],
 				});
 			});
@@ -1099,7 +1104,7 @@ describe(Worker, () => {
 			it("rejects the stop with every unsubscribe fault", async () => {
 				const stopping = run.stop();
 
-				await expect(stopping).rejects.toMatchObject({
+				expect(await rejectionOf(stopping)).toMatchObject({
 					errors: [
 						{ subscription: "a", cause: fault },
 						{ subscription: "b", cause: fault },

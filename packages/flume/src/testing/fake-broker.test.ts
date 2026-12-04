@@ -6,6 +6,7 @@ import {
 	Subscription,
 	Topic,
 } from "../index";
+import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "./fake-broker";
 import { RecordingHandler } from "./recording-handler";
 
@@ -72,14 +73,14 @@ describe(FakeBroker, () => {
 		});
 		const parking = sub.parkingTopic();
 
-		await expect(old.park(parking, old.body)).rejects.toMatchObject({
+		expect(await rejectionOf(old.park(parking, old.body))).toMatchObject({
 			outcome: "refused",
 		});
-		await expect(old.ack()).rejects.toMatchObject({
+		expect(await rejectionOf(old.ack())).toMatchObject({
 			name: "SettlementUnconfirmedError",
 		});
 		expect(broker.publishedTo(parking)).toHaveLength(0);
-		await expect(fresh.park(sub.topic, fresh.body)).rejects.toMatchObject({
+		expect(await rejectionOf(fresh.park(sub.topic, fresh.body))).toMatchObject({
 			outcome: "refused",
 		});
 		expect(broker.publishedTo(sub.topic)).toHaveLength(0);
@@ -92,9 +93,11 @@ describe(FakeBroker, () => {
 	});
 
 	it("refuses a redelivery with a fresh-delivery count", async () => {
-		await expect(
-			broker.redeliver(sub, { id: "1", body: new Uint8Array(), count: 1 }),
-		).rejects.toMatchObject({
+		expect(
+			await rejectionOf(
+				broker.redeliver(sub, { id: "1", body: new Uint8Array(), count: 1 }),
+			),
+		).toMatchObject({
 			name: "FakeBrokerMisuseError",
 			misuse: "fresh-redelivery-count",
 		});
@@ -109,9 +112,11 @@ describe(FakeBroker, () => {
 			delivery: DeliveryMode.Competing,
 		});
 
-		await expect(
-			broker.deliverFresh(other, { id: "1", body: new Uint8Array() }),
-		).rejects.toMatchObject({
+		expect(
+			await rejectionOf(
+				broker.deliverFresh(other, { id: "1", body: new Uint8Array() }),
+			),
+		).toMatchObject({
 			name: "FakeBrokerMisuseError",
 			misuse: "unregistered-consumer",
 		});
@@ -128,23 +133,26 @@ describe(FakeBroker, () => {
 		const running = await broker.consume(audit, async () => {});
 		await running.stop();
 
-		await expect(
-			broker.deliverFresh(audit, { id: "1", body: new Uint8Array() }),
-		).rejects.toMatchObject({
+		expect(
+			await rejectionOf(
+				broker.deliverFresh(audit, { id: "1", body: new Uint8Array() }),
+			),
+		).toMatchObject({
 			name: "FakeBrokerMisuseError",
 			misuse: "stopped-consumer",
 		});
 	});
 
 	it("fails delivered acks with the seeded error, leaving the message unacked", async () => {
-		broker.failAcksWith(new Error("ack rejected"));
+		const seeded = new Error("ack rejected");
+		broker.failAcksWith(seeded);
 
 		const msg = await broker.deliverFresh(sub, {
 			id: "1",
 			body: new Uint8Array(),
 		});
 
-		await expect(msg.ack()).rejects.toThrow("ack rejected");
+		expect(await rejectionOf(msg.ack())).toBe(seeded);
 		expect(msg.acked).toBe(false);
 	});
 

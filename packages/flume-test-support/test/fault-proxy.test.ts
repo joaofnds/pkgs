@@ -136,7 +136,7 @@ describe(FaultProxy, () => {
 			using _scope = proxy;
 		}
 
-		await expect(client.closed).resolves.toBeUndefined();
+		expect(await client.closed).toBeUndefined();
 	});
 
 	describe("stallOn", () => {

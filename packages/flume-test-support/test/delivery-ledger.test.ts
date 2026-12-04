@@ -30,6 +30,7 @@ import { LostEventsError } from "../src/lost-events-error";
 import { ReusedKeyError } from "../src/reused-key-error";
 import { UnquietLedgerError } from "../src/unquiet-ledger-error";
 import { UnwatchedTopicError } from "../src/unwatched-topic-error";
+import { rejectionOf } from "./rejection-of";
 
 const ORDERS = "orders";
 const REFUNDS = "refunds";
@@ -168,13 +169,6 @@ function parkedPayload(
 	return codec.decode(Envelope.parse(DeadLetter.parse(body).body).payload);
 }
 
-function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
-	return promise.then(
-		() => undefined,
-		(error: unknown) => error,
-	);
-}
-
 function missingAt(label: string, keys: string[]): LostEventsError {
 	return new LostEventsError(new Map([[label, keys]]));
 }
@@ -259,7 +253,7 @@ describe(DeliveryLedger, () => {
 
 			const reused = app.emit(ORDERS, ORDER);
 
-			await expect(reused).rejects.toBeInstanceOf(ReusedKeyError);
+			expect(await rejectionOf(reused)).toBeInstanceOf(ReusedKeyError);
 		});
 
 		it("refuses an unwatched topic before publication", async () => {
@@ -268,7 +262,7 @@ describe(DeliveryLedger, () => {
 
 			const unwatched = app.emit(REFUNDS, ORDER);
 
-			await expect(unwatched).rejects.toBeInstanceOf(UnwatchedTopicError);
+			expect(await rejectionOf(unwatched)).toBeInstanceOf(UnwatchedTopicError);
 			expect(broker.published).toHaveLength(0);
 		});
 
@@ -283,7 +277,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge));
 
-			await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 	});
 
@@ -303,8 +297,8 @@ describe(DeliveryLedger, () => {
 			});
 
 			it("rethrows the publish failure", async () => {
-				await expect(emitted).rejects.toBeInstanceOf(PublishOutcomeError);
-				await expect(emitted).rejects.toMatchObject({ outcome, cause });
+				expect(await rejectionOf(emitted)).toBeInstanceOf(PublishOutcomeError);
+				expect(await rejectionOf(emitted)).toMatchObject({ outcome, cause });
 			});
 
 			it("records the outcome", () => {
@@ -312,7 +306,7 @@ describe(DeliveryLedger, () => {
 			});
 
 			it("expects no evidence for the event", async () => {
-				await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+				expect(await ledger.verify({ within: 0 })).toBeUndefined();
 			});
 		},
 	);
@@ -342,8 +336,8 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("rethrows the exact publish failure", async () => {
-			await expect(emitted).rejects.toBeInstanceOf(PublishOutcomeError);
-			await expect(emitted).rejects.toMatchObject({
+			expect(await rejectionOf(emitted)).toBeInstanceOf(PublishOutcomeError);
+			expect(await rejectionOf(emitted)).toMatchObject({
 				outcome: "unknown",
 				cause,
 			});
@@ -418,7 +412,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("counts the pending event as lost", async () => {
-			await expect(ledger.verify({ within: 0 })).rejects.toMatchObject(
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject(
 				missingAt(CHARGE_LABEL, [ORDER]),
 			);
 		});
@@ -457,15 +451,15 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("rejects the emit as an unknown outcome", async () => {
-			await expect(emitted).rejects.toBeInstanceOf(PublishOutcomeError);
-			await expect(emitted).rejects.toMatchObject({
+			expect(await rejectionOf(emitted)).toBeInstanceOf(PublishOutcomeError);
+			expect(await rejectionOf(emitted)).toMatchObject({
 				outcome: "unknown",
 				cause: lostReply,
 			});
 		});
 
 		it("names the subscriber whose effect is unobserved", async () => {
-			await expect(ledger.verify({ within: 0 })).rejects.toMatchObject(
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject(
 				missingAt(AUDIT_LABEL, [ORDER]),
 			);
 		});
@@ -475,7 +469,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(audit));
 
-			await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 
 		it("keeps the publish outcome unknown", () => {
@@ -495,7 +489,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("counts the event lost until its effect is observed", async () => {
-			await expect(ledger.verify({ within: 0 })).rejects.toMatchObject(
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject(
 				missingAt(CHARGE_LABEL, [ORDER]),
 			);
 		});
@@ -503,7 +497,7 @@ describe(DeliveryLedger, () => {
 		it("verifies once the effect is observed", async () => {
 			ledger.observe(committed(charge));
 
-			await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 
 		it("counts one delivery and one effect", () => {
@@ -549,7 +543,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("verifies an effect committed before the restart", async () => {
-			await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 
 		it("counts a reread effect once", () => {
@@ -599,7 +593,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("verifies the successor's receipt", async () => {
-			await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 
 		it("counts both deliveries and one effect", () => {
@@ -634,7 +628,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("counts the event lost until its parked records are observed", async () => {
-			await expect(ledger.verify({ within: 0 })).rejects.toBeInstanceOf(
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toBeInstanceOf(
 				LostEventsError,
 			);
 		});
@@ -644,7 +638,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(parked(charge, "parked-2"));
 
-			await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 
 		it("counts both deliveries and both parked records", () => {
@@ -664,7 +658,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge, ORDER, "commit-2"));
 
-			await expect(ledger.verify({ within: 0 })).rejects.toMatchObject({
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject({
 				name: "LedgerEvidenceError",
 				destination: charge,
 				key: ORDER,
@@ -686,7 +680,7 @@ describe(DeliveryLedger, () => {
 			from: ORDERS,
 		});
 
-		await expect(ledger.verify({ within: 0 })).rejects.toMatchObject({
+		expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject({
 			name: "LedgerEvidenceError",
 			destination: notify,
 			key: ORDER,
@@ -705,7 +699,7 @@ describe(DeliveryLedger, () => {
 		ledger.observe(committed(charge, SECOND_ORDER));
 		ledger.observe(committed(audit, SECOND_ORDER));
 
-		await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+		expect(await ledger.verify({ within: 0 })).toBeUndefined();
 	});
 
 	it("refuses a broadcast destination without the broker instance identity", () => {
@@ -729,7 +723,7 @@ describe(DeliveryLedger, () => {
 
 		const verifying = ledger.verify({ within: 0 });
 
-		await expect(verifying).rejects.toMatchObject(
+		expect(await rejectionOf(verifying)).toMatchObject(
 			new LostEventsError(
 				new Map([
 					[
@@ -776,7 +770,7 @@ describe(DeliveryLedger, () => {
 		}
 
 		it("names the instance whose copy is unobserved", async () => {
-			await expect(ledger.verify({ within: 0 })).rejects.toMatchObject(
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject(
 				missingAt('"audit" on "orders" in "ns" at instance "second"', [ORDER]),
 			);
 		});
@@ -786,7 +780,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(secondCopy));
 
-			await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 
 		it("counts each instance's delivery separately", async () => {
@@ -837,7 +831,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("verifies the handled copy and the parked copy", async () => {
-			await expect(ledger.verify({ within: 0 })).resolves.toBeUndefined();
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 
 		it("counts the parked record only at the instance that parked it", () => {
@@ -859,13 +853,13 @@ describe(DeliveryLedger, () => {
 		])("refuses %s", async (_, bounds) => {
 			const verifying = ledger.verify(bounds);
 
-			await expect(verifying).rejects.toBeInstanceOf(RangeError);
+			expect(await rejectionOf(verifying)).toBeInstanceOf(RangeError);
 		});
 
 		it("refuses a quiet window that leaves no time to observe completion", async () => {
 			const verifying = ledger.verify({ within: 20, quietFor: 20 });
 
-			await expect(verifying).rejects.toBeInstanceOf(RangeError);
+			expect(await rejectionOf(verifying)).toBeInstanceOf(RangeError);
 		});
 
 		describe("when an event awaits its effect", () => {
@@ -893,7 +887,7 @@ describe(DeliveryLedger, () => {
 
 				clock.advance(50);
 
-				await expect(verifying).rejects.toMatchObject(
+				expect(await rejectionOf(verifying)).toMatchObject(
 					missingAt(CHARGE_LABEL, [ORDER]),
 				);
 			});
@@ -905,7 +899,7 @@ describe(DeliveryLedger, () => {
 
 				clock.advance(30);
 
-				await expect(verifying).rejects.toEqual(unquietFor(40));
+				expect(await rejectionOf(verifying)).toEqual(unquietFor(40));
 			});
 
 			it("resolves when the quiet window ends exactly at the deadline", async () => {
@@ -915,7 +909,7 @@ describe(DeliveryLedger, () => {
 
 				clock.advance(40);
 
-				await expect(verifying).resolves.toBeUndefined();
+				expect(await verifying).toBeUndefined();
 			});
 		});
 
@@ -937,7 +931,7 @@ describe(DeliveryLedger, () => {
 
 				clock.advance(41);
 
-				await expect(verifying).resolves.toBeUndefined();
+				expect(await verifying).toBeUndefined();
 			});
 
 			it("restarts the quiet window when a new emission arrives", async () => {
@@ -949,7 +943,7 @@ describe(DeliveryLedger, () => {
 
 				clock.advance(30);
 
-				await expect(verifying).rejects.toEqual(unquietFor(40));
+				expect(await rejectionOf(verifying)).toEqual(unquietFor(40));
 			});
 
 			it("rejects a duplicate delivered inside the quiet window before the deadline", async () => {
@@ -958,7 +952,9 @@ describe(DeliveryLedger, () => {
 				await deliverPublished(broker);
 				clock.advance(99);
 
-				await expect(verifying).rejects.toBeInstanceOf(LedgerEvidenceError);
+				expect(await rejectionOf(verifying)).toBeInstanceOf(
+					LedgerEvidenceError,
+				);
 			});
 		});
 	});
@@ -1016,7 +1012,7 @@ describe(DeliveryLedger, () => {
 
 				clock.advance(30);
 
-				await expect(verifying).rejects.toMatchObject(
+				expect(await rejectionOf(verifying)).toMatchObject(
 					missingAt(CHARGE_LABEL, [ORDER]),
 				);
 			});

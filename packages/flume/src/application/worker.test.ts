@@ -32,6 +32,7 @@ import {
 } from "../index";
 import { OrderProbe } from "../test-support/order-probe";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
+import { rejectionOf } from "../test-support/rejection-of";
 import { ThrowingProbe } from "../test-support/throwing-probe";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -406,7 +407,7 @@ describe(Worker, () => {
 				body: envelopeBytes({}),
 			});
 
-			await expect(delivering).rejects.toBe(refusal);
+			expect(await rejectionOf(delivering)).toBe(refusal);
 		});
 
 		it("attributes the refusal separately from the handler error that triggered it", async () => {
@@ -439,7 +440,7 @@ describe(Worker, () => {
 			body: envelopeBytes({}),
 		});
 
-		await expect(delivering).rejects.toBeInstanceOf(
+		expect(await rejectionOf(delivering)).toBeInstanceOf(
 			InvalidFlumeConfigurationError,
 		);
 		expect(handler.events).toHaveLength(0);
@@ -546,7 +547,9 @@ describe(Worker, () => {
 				body: envelopeBytes({}),
 			});
 
-			await expect(delivering).rejects.toMatchObject({ name: "AbortError" });
+			expect(await rejectionOf(delivering)).toMatchObject({
+				name: "AbortError",
+			});
 		});
 
 		it("keeps the original pending", async () => {
@@ -617,7 +620,9 @@ describe(Worker, () => {
 				body: envelopeBytes({}),
 			});
 
-			await expect(delivering).rejects.toMatchObject({ name: "AbortError" });
+			expect(await rejectionOf(delivering)).toMatchObject({
+				name: "AbortError",
+			});
 		});
 
 		it("refuses handler entry and reports an admission failure", async () => {
@@ -1028,7 +1033,7 @@ describe(Worker, () => {
 				body: envelopeBytes({ x: 1 }),
 			});
 
-			await expect(delivering).rejects.toBe(ackError);
+			expect(await rejectionOf(delivering)).toBe(ackError);
 		});
 
 		it("reports ackFailed instead of processed or failed", async () => {
@@ -1076,7 +1081,7 @@ describe(Worker, () => {
 				body: envelopeBytes({ x: 1 }),
 			});
 
-			await expect(delivering).rejects.toBe(ackError);
+			expect(await rejectionOf(delivering)).toBe(ackError);
 		});
 	});
 
@@ -1231,7 +1236,9 @@ describe(Worker, () => {
 
 			const again = w.start();
 
-			await expect(again).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
+			expect(await rejectionOf(again)).toBeInstanceOf(
+				WorkerAlreadyStartedError,
+			);
 		});
 
 		it("rejects a restart after a resolved stop", async () => {
@@ -1240,7 +1247,9 @@ describe(Worker, () => {
 
 			const restart = w.start();
 
-			await expect(restart).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
+			expect(await rejectionOf(restart)).toBeInstanceOf(
+				WorkerAlreadyStartedError,
+			);
 		});
 
 		it("leaves no consumer reading after a refused restart", async () => {
@@ -1260,7 +1269,9 @@ describe(Worker, () => {
 
 			const start = w.start();
 
-			await expect(start).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
+			expect(await rejectionOf(start)).toBeInstanceOf(
+				WorkerAlreadyStartedError,
+			);
 		});
 
 		it("rejects registration after stop", async () => {
@@ -1306,7 +1317,9 @@ describe(Worker, () => {
 			it("rejects a retry", async () => {
 				const retry = w.start();
 
-				await expect(retry).rejects.toBeInstanceOf(WorkerAlreadyStartedError);
+				expect(await rejectionOf(retry)).toBeInstanceOf(
+					WorkerAlreadyStartedError,
+				);
 			});
 
 			it("stops the sibling's prepared consumer", () => {
@@ -1394,8 +1407,10 @@ describe(Worker, () => {
 			it("rejects with every cause", async () => {
 				const stopping = w.stop();
 
-				await expect(stopping).rejects.toBeInstanceOf(WorkerStopFailedError);
-				await expect(stopping).rejects.toMatchObject({
+				expect(await rejectionOf(stopping)).toBeInstanceOf(
+					WorkerStopFailedError,
+				);
+				expect(await rejectionOf(stopping)).toMatchObject({
 					errors: [stopFailure("first", first), stopFailure("third", third)],
 				});
 			});
@@ -1416,7 +1431,7 @@ describe(Worker, () => {
 
 			const stopping = w.stop();
 
-			await expect(stopping).rejects.toMatchObject({
+			expect(await rejectionOf(stopping)).toMatchObject({
 				errors: [stopFailure("first", first)],
 			});
 		});

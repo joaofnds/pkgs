@@ -13,6 +13,7 @@ import {
 	SystemClock,
 	Topic,
 } from "../index";
+import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
@@ -214,7 +215,7 @@ describe(Flume, () => {
 		])("refuses the reserved or wildcard destination %s", async (topic) => {
 			const emitted = flume.emit(topic, "payload");
 
-			await expect(emitted).rejects.toBeInstanceOf(
+			expect(await rejectionOf(emitted)).toBeInstanceOf(
 				InvalidFlumeConfigurationError,
 			);
 			expect(broker.published).toHaveLength(0);

@@ -1,0 +1,10 @@
+language js
+
+or {
+	`expect($subject).resolves` as $assertion where {
+		register_diagnostic(span=$assertion, message="Await the promise and assert on its value, since Bun's .resolves hangs past the test timeout on a promise that never settles.")
+	},
+	`expect($subject).rejects` as $assertion where {
+		register_diagnostic(span=$assertion, message="Await rejectionOf(promise) and assert on the reason, since Bun's .rejects hangs past the test timeout on a promise that never settles.")
+	}
+}

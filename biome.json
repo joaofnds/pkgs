@@ -108,6 +108,10 @@
 				"!packages/flume/src/clock/system-clock.ts",
 				"!packages/flume/src/random/system-random.ts"
 			]
+		},
+		{
+			"path": "./biome-plugins/settled-assertions.grit",
+			"includes": ["packages/**/*.test.ts", "packages/**/*.test.js"]
 		}
 	]
 }

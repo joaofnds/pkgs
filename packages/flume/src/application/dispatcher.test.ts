@@ -20,6 +20,7 @@ import {
 	Topic,
 } from "../index";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
+import { rejectionOf } from "../test-support/rejection-of";
 import { ThrowingProbe } from "../test-support/throwing-probe";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -200,7 +201,7 @@ describe(Dispatcher, () => {
 			new JsonRecord([["userId", "123"]]),
 		);
 
-		await expect(dispatched).resolves.toBeUndefined();
+		expect(await dispatched).toBeUndefined();
 		expect(broker.published).toHaveLength(1);
 	});
 
@@ -230,7 +231,7 @@ describe(Dispatcher, () => {
 
 			const dispatched = dispatcher().dispatchEncoded(topic, oversized);
 
-			await expect(dispatched).rejects.toBeInstanceOf(FrameTooLargeError);
+			expect(await rejectionOf(dispatched)).toBeInstanceOf(FrameTooLargeError);
 			expect(broker.published).toHaveLength(0);
 		});
 	});
@@ -268,8 +269,8 @@ describe(Dispatcher, () => {
 
 			const dispatched = billing.dispatch(topic, "order", { id: "request:42" });
 
-			await expect(dispatched).rejects.toBeInstanceOf(PublishOutcomeError);
-			await expect(dispatched).rejects.toMatchObject({
+			expect(await rejectionOf(dispatched)).toBeInstanceOf(PublishOutcomeError);
+			expect(await rejectionOf(dispatched)).toMatchObject({
 				outcome: "unknown",
 				eventId: { producer: "billing", value: "request:42" },
 				cause: lost,
@@ -285,8 +286,8 @@ describe(Dispatcher, () => {
 				publisher: new FailingPublisher(boom),
 			}).dispatch(topic, new JsonRecord([["userId", "123"]]));
 
-			await expect(dispatched).rejects.toBeInstanceOf(PublishOutcomeError);
-			await expect(dispatched).rejects.toMatchObject({
+			expect(await rejectionOf(dispatched)).toBeInstanceOf(PublishOutcomeError);
+			expect(await rejectionOf(dispatched)).toMatchObject({
 				outcome: "unknown",
 				cause: boom,
 			});
@@ -318,7 +319,7 @@ describe(Dispatcher, () => {
 				probe: new ThrowingProbe(),
 			}).dispatch(topic, new JsonRecord([["userId", "123"]]));
 
-			await expect(dispatched).rejects.toMatchObject({
+			expect(await rejectionOf(dispatched)).toMatchObject({
 				outcome: "unknown",
 				cause: boom,
 			});
@@ -340,8 +341,10 @@ describe(Dispatcher, () => {
 				"order",
 			);
 
-			await expect(dispatched).rejects.toBeInstanceOf(PublishOutcomeError);
-			await expect(dispatched).rejects.toMatchObject({ outcome: "refused" });
+			expect(await rejectionOf(dispatched)).toBeInstanceOf(PublishOutcomeError);
+			expect(await rejectionOf(dispatched)).toMatchObject({
+				outcome: "refused",
+			});
 			expect(broker.published).toHaveLength(0);
 		});
 	});
@@ -352,7 +355,7 @@ describe(Dispatcher, () => {
 
 			const dispatched = service.dispatch(topic, Uint8Array.of(0xff));
 
-			await expect(dispatched).rejects.toBeInstanceOf(
+			expect(await rejectionOf(dispatched)).toBeInstanceOf(
 				InvalidFlumeConfigurationError,
 			);
 		});
@@ -380,7 +383,7 @@ describe(Dispatcher, () => {
 		it("refuses before encoding", async () => {
 			const refused = limited.dispatch(topic, undefined);
 
-			await expect(refused).rejects.toBeInstanceOf(PublishAdmissionError);
+			expect(await rejectionOf(refused)).toBeInstanceOf(PublishAdmissionError);
 			expect(publisher.sent).toHaveLength(1);
 		});
 
@@ -410,7 +413,7 @@ describe(Dispatcher, () => {
 				"receipt",
 			);
 
-			await expect(refused).rejects.toBeInstanceOf(PublishAdmissionError);
+			expect(await rejectionOf(refused)).toBeInstanceOf(PublishAdmissionError);
 		});
 
 		it("frees the window once the transport releases the publish", () => {
