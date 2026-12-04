@@ -38,6 +38,7 @@ class RequestMarker {
 export class FaultProxy implements Disposable {
 	private readonly server: net.Server;
 	private readonly pairs = new Set<Pair>();
+	private readonly silenced = new WeakSet<Pair>();
 	private readonly buffered: Array<() => void> = [];
 	private stall?: { marker: RequestMarker; held(): void };
 	private replyFault?: {
@@ -141,6 +142,13 @@ export class FaultProxy implements Disposable {
 		this.pairs.clear();
 	}
 
+	// Keeps every live connection open but passes nothing either way, the way
+	// a connection whose network path died looks to both ends. Connections
+	// dialled afterwards forward as usual.
+	silence(): void {
+		for (const pair of this.pairs) this.silenced.add(pair);
+	}
+
 	// Keeps listening but closes each new connection on arrival. Closing the
 	// listener instead would free the port for anything else to bind.
 	refuseNew(): void {
@@ -207,6 +215,7 @@ export class FaultProxy implements Disposable {
 		upstream.on("close", drop);
 
 		client.on("data", (chunk) => {
+			if (this.silenced.has(pair)) return;
 			const fault = this.replyFault;
 			if (fault && !fault.connection && fault.marker.matches(pair, chunk))
 				fault.connection = pair;
@@ -217,6 +226,7 @@ export class FaultProxy implements Disposable {
 			this.forward(chunk, upstream);
 		});
 		upstream.on("data", (chunk) => {
+			if (this.silenced.has(pair)) return;
 			if (this.replyFault?.connection === pair) {
 				this.replyFault.dropped();
 				return;

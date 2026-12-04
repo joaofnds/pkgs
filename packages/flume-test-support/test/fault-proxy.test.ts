@@ -85,6 +85,10 @@ class Client {
 		return Promise.race([reply, closed]);
 	}
 
+	send(text: string): void {
+		this.socket.write(text);
+	}
+
 	destroy(): void {
 		this.socket.destroy();
 	}
@@ -232,6 +236,32 @@ describe(FaultProxy, () => {
 		it("forwards a connection dialled afterwards", async () => {
 			await connect();
 			proxy.sever();
+
+			const client = await connect();
+
+			expect(await client.echo("ping")).toBe("ping");
+		});
+	});
+
+	describe("silence", () => {
+		it("drops what a live connection sends and keeps it open", async () => {
+			const silenced = await connect();
+			await silenced.echo("ping");
+			const before = upstream.received();
+
+			proxy.silence();
+			silenced.send("lost");
+			const fresh = await connect();
+			await fresh.echo("ping");
+
+			expect([upstream.received() - before, proxy.activeConnections]).toEqual([
+				4, 2,
+			]);
+		});
+
+		it("forwards a connection dialled afterwards", async () => {
+			await connect();
+			proxy.silence();
 
 			const client = await connect();
 
