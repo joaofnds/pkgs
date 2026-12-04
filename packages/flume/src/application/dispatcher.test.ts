@@ -390,6 +390,35 @@ describe(Dispatcher, () => {
 		);
 	});
 
+	it("times a publish out after doc-55's default deadline of 5 s", async () => {
+		broker.holdPublishes();
+		const emitted = rejectionOf(dispatcher().dispatch(topic, {}));
+		await broker.publishesHeld(1);
+
+		clock.advance(5_000);
+
+		expect(await emitted).toEqual(
+			anError(PublishUnknownError, { cause: "deadline" }),
+		);
+	});
+
+	it.each([100, 10_000])(
+		"times a publish out after %p ms, at the edge of doc-55's 100 to 10000 ms",
+		async (publishDeadlineMs) => {
+			broker.holdPublishes();
+			const emitted = rejectionOf(
+				dispatcher({ publishDeadlineMs }).dispatch(topic, {}),
+			);
+			await broker.publishesHeld(1);
+
+			clock.advance(publishDeadlineMs);
+
+			expect(await emitted).toEqual(
+				anError(PublishUnknownError, { cause: "deadline" }),
+			);
+		},
+	);
+
 	describe("when the publish deadline is outside 100 to 10000 ms", () => {
 		it.each([99, 10_001, 1_000.5, Number.NaN])(
 			"refuses %p as its publish deadline",
@@ -460,6 +489,15 @@ describe(Dispatcher, () => {
 				(held) => Envelope.parse(held.body).id.value,
 			);
 		}
+
+		it("admits doc-55's 64 publishes or 2 MiB in flight per connection", () => {
+			const window = {
+				count: PUBLISH_WINDOW_MAX_COUNT,
+				bytes: PUBLISH_WINDOW_MAX_BYTES,
+			};
+
+			expect(window).toEqual({ count: 64, bytes: 2 * 1024 * 1024 });
+		});
 
 		it("sends the 65th publish once a held publish settles", async () => {
 			emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
