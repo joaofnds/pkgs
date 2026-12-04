@@ -1,3 +1,4 @@
+import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
@@ -6,6 +7,7 @@ import { Declaration } from "../ports/declaration";
 import { TopologyDriftObservation } from "../ports/probe";
 import {
 	BrokerResource,
+	StoredEntry,
 	TopologyEntryAddress,
 	TopologyStore,
 } from "../ports/topology-store";
@@ -18,7 +20,17 @@ type DriftSource = Pick<
 export interface DeclarationOutcome {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly waiting: readonly Subscription[];
+	readonly lost: readonly Subscription[];
 }
+
+type Declared =
+	| { readonly kind: "lost" }
+	| {
+			readonly kind: "declared";
+			readonly drift: readonly TopologyDriftObservation[];
+	  };
+
+const LOST: Declared = Object.freeze({ kind: "lost" });
 
 export class Declarer {
 	constructor(private readonly store: TopologyStore) {}
@@ -28,22 +40,34 @@ export class Declarer {
 		const declared = new Set(
 			declaration.topics.map((topic) => topic.topic.key()),
 		);
+		const lostTopics = new Set<string>();
 		const drift: TopologyDriftObservation[] = [];
 		const waiting: Subscription[] = [];
+		const lost: Subscription[] = [];
 
-		for (const topic of declaration.topics)
-			drift.push(...(await this.declareTopic(topic, declaredAt)));
+		for (const topic of declaration.topics) {
+			const outcome = await this.declareTopic(topic, declaredAt);
+			if (outcome.kind === "lost") lostTopics.add(topic.topic.key());
+			else drift.push(...outcome.drift);
+		}
 		for (const subscription of declaration.subscriptions) {
 			const topic = subscription.topic;
+			if (lostTopics.has(topic.key())) {
+				lost.push(subscription);
+				continue;
+			}
+
 			if (!declared.has(topic.key()) && !(await this.topicDeclared(topic))) {
 				waiting.push(subscription);
 				continue;
 			}
 
-			drift.push(...(await this.declareSubscription(subscription, declaredAt)));
+			const outcome = await this.declareSubscription(subscription, declaredAt);
+			if (outcome.kind === "lost") lost.push(subscription);
+			else drift.push(...outcome.drift);
 		}
 
-		return { drift, waiting };
+		return { drift, waiting, lost };
 	}
 
 	private async topicDeclared(topic: Topic): Promise<boolean> {
@@ -54,36 +78,48 @@ export class Declarer {
 	private async declareTopic(
 		declaration: TopicDeclaration,
 		declaredAt: number,
-	): Promise<readonly TopologyDriftObservation[]> {
+	): Promise<Declared> {
 		const source = { topic: declaration.topic.name };
+		const address = { kind: "topic", topic: declaration.topic } as const;
+		const entry = await this.store.readEntry(address);
 		const resource = await this.store.inspectTopic(declaration);
+		if (wasDeleted(entry, resource)) return LOST;
+
 		if (resource.kind === "absent") await this.store.createTopic(declaration);
 
 		const recordDrift = await this.writeEntry(
-			{ kind: "topic", topic: declaration.topic },
+			address,
 			TopologyEntry.forTopic(declaration, declaredAt),
 		);
-		return [...driftOf(resource, source), ...observed(recordDrift, source)];
+		return declared(resource, recordDrift, source);
 	}
 
 	private async declareSubscription(
 		subscription: Subscription,
 		declaredAt: number,
-	): Promise<readonly TopologyDriftObservation[]> {
+	): Promise<Declared> {
 		const source = {
 			topic: subscription.topic.name,
 			namespace: subscription.namespace,
 			subscription: subscription.name,
 		};
+		const address = { kind: "subscription", subscription } as const;
+		const entry = await this.store.readEntry(address);
 		const resource = await this.store.inspectPosition(subscription);
+		if (
+			subscription.delivery === DeliveryMode.Competing &&
+			wasDeleted(entry, resource)
+		)
+			return LOST;
+
 		if (resource.kind === "absent")
 			await this.store.createPosition(subscription);
 
 		const recordDrift = await this.writeEntry(
-			{ kind: "subscription", subscription },
+			address,
 			TopologyEntry.forSubscription(subscription, declaredAt),
 		);
-		return [...driftOf(resource, source), ...observed(recordDrift, source)];
+		return declared(resource, recordDrift, source);
 	}
 
 	private async writeEntry(
@@ -98,6 +134,21 @@ export class Declarer {
 			own,
 		);
 	}
+}
+
+function wasDeleted(entry: StoredEntry, resource: BrokerResource): boolean {
+	return entry.kind === "present" && resource.kind === "absent";
+}
+
+function declared(
+	resource: BrokerResource,
+	recordDrift: readonly SettingDifference[],
+	source: DriftSource,
+): Declared {
+	return {
+		kind: "declared",
+		drift: [...driftOf(resource, source), ...observed(recordDrift, source)],
+	};
 }
 
 function driftOf(

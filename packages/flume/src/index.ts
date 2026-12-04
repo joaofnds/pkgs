@@ -21,6 +21,7 @@ export * from "./application/worker-ended-error";
 export * from "./application/worker-rollback-failed-error";
 export type {
 	ConsumerEndPolicy,
+	StartPlan,
 	WorkerFailure,
 	WorkerOutcome,
 } from "./application/worker-run";

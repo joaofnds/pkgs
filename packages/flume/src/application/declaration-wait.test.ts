@@ -17,23 +17,30 @@ const topic = new Topic("orders");
 
 describe(DeclarationWait, () => {
 	let clock: FakeClock;
+	let server: FakeServer;
 	let store: GatedTopologyStore;
 	let admitted: Subscription[];
+	let lost: Subscription[];
 	let wait: DeclarationWait;
 	let charge: Subscription;
 
 	beforeEach(() => {
 		clock = new FakeClock();
-		store = new GatedTopologyStore(new FakeServer(), clock, () => {});
+		server = new FakeServer();
+		store = new GatedTopologyStore(server, clock, () => {});
 		admitted = [];
-		wait = new DeclarationWait(
+		lost = [];
+		wait = new DeclarationWait({
 			clock,
-			new Declarer(store),
-			async (subscription) => {
+			declarer: new Declarer(store),
+			admit: async (subscription) => {
 				admitted.push(subscription);
 			},
-			() => {},
-		);
+			lose: (subscription) => {
+				lost.push(subscription);
+			},
+			drifted: () => {},
+		});
 		charge = new Subscription({
 			topic,
 			namespace: "billing",
@@ -44,7 +51,9 @@ describe(DeclarationWait, () => {
 		});
 	});
 
-	function ownerDeclaresTopic(): Promise<unknown> {
+	function ownerDeclaresTopic(
+		subscriptions: readonly Subscription[] = [],
+	): Promise<unknown> {
 		return new Declarer(store).declare({
 			topics: [
 				new TopicDeclaration({
@@ -53,7 +62,7 @@ describe(DeclarationWait, () => {
 					retention: Retention.DEFAULT,
 				}),
 			],
-			subscriptions: [],
+			subscriptions,
 		});
 	}
 
@@ -69,6 +78,18 @@ describe(DeclarationWait, () => {
 		await periodPasses();
 
 		expect(admitted).toEqual([charge]);
+	});
+
+	describe("when a re-read finds the subscription's position deleted", () => {
+		it("ends it as lost instead of admitting it", async () => {
+			await ownerDeclaresTopic([charge]);
+			server.deletePosition(charge);
+			wait.start([charge]);
+
+			await periodPasses();
+
+			expect({ admitted, lost }).toEqual({ admitted: [], lost: [charge] });
+		});
 	});
 
 	describe("when a re-read fails", () => {

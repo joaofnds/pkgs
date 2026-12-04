@@ -119,12 +119,13 @@ export class Flume {
 			props.onConsumerEnded,
 		);
 		this.declarer = new Declarer(broker.topology);
-		this.declarationWait = new DeclarationWait(
+		this.declarationWait = new DeclarationWait({
 			clock,
-			this.declarer,
-			(subscription) => this.worker.admit(subscription),
-			(drift) => this.reportDrift(drift),
-		);
+			declarer: this.declarer,
+			admit: (subscription) => this.worker.admit(subscription),
+			lose: (subscription) => this.worker.lose(subscription),
+			drifted: (drift) => this.reportDrift(drift),
+		});
 	}
 
 	async emit(
@@ -283,13 +284,13 @@ export class Flume {
 	private async run(signal: AbortSignal): Promise<void> {
 		try {
 			await this.broker.connect(signal);
-			const { drift, waiting } = await this.declarer.declare({
+			const { drift, waiting, lost } = await this.declarer.declare({
 				topics: [...this.topics.values()],
 				subscriptions: [...this.subscriptions],
 			});
 			this.reportDrift(drift);
 
-			await this.worker.start(waiting);
+			await this.worker.start({ waiting, lost });
 			this.declarationWait.start(waiting);
 		} catch (failure) {
 			await this.broker.close(signal).catch((rollback: unknown) => {

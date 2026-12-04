@@ -3,6 +3,7 @@ import { Topic } from "../domain/topic";
 import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerBindingError } from "../ports/consumer-binding-error";
 import { ConsumerFailure } from "../ports/consumer-lifetime";
+import { TopologyLostError } from "../ports/topology-lost-error";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
 import { GuardedProbe } from "./guarded-probe";
 import { WorkerAlreadyStartedError } from "./worker-already-started-error";
@@ -21,6 +22,10 @@ export type WorkerFailure = ConsumerFailure & FailedSubscription;
 export type WorkerOutcome =
 	| { readonly status: "stopped" }
 	| (WorkerFailure & { readonly cleanupErrors: readonly unknown[] });
+export interface StartPlan {
+	readonly waiting: readonly Subscription[];
+	readonly lost: readonly Subscription[];
+}
 export type ConsumerEndPolicy = (
 	failure: WorkerFailure,
 ) => "stop" | "isolate" | undefined;
@@ -75,12 +80,15 @@ export class WorkerRun {
 		return binding.observation;
 	}
 
-	async start(waiting: readonly Subscription[] = []): Promise<void> {
+	async start(plan: StartPlan = { waiting: [], lost: [] }): Promise<void> {
 		if (this.installation || this.stopping)
 			throw new WorkerAlreadyStartedError();
 
-		const deferred = new Set(waiting.map((sub) => sub.key()));
-		this.installation = Promise.resolve().then(() => this.install(deferred));
+		const deferred = new Set(plan.waiting.map((sub) => sub.key()));
+		const lost = new Set(plan.lost.map((sub) => sub.key()));
+		this.installation = Promise.resolve().then(() =>
+			this.install(deferred, lost),
+		);
 		try {
 			await this.installation;
 		} catch (cause) {
@@ -104,14 +112,23 @@ export class WorkerRun {
 		}
 	}
 
-	private async install(deferred: ReadonlySet<string>): Promise<void> {
+	private async install(
+		deferred: ReadonlySet<string>,
+		lost: ReadonlySet<string>,
+	): Promise<void> {
 		const signal = this.shutdown.signal;
 		signal.throwIfAborted();
 		const installed: WorkerSubscription[] = [];
+		const ended: WorkerSubscription[] = [];
 		for (const binding of this.subscriptions.values()) {
 			signal.throwIfAborted();
 			if (deferred.has(binding.sub.key())) {
 				binding.wait();
+				continue;
+			}
+
+			if (lost.has(binding.sub.key())) {
+				ended.push(binding);
 				continue;
 			}
 
@@ -123,6 +140,7 @@ export class WorkerRun {
 		this.installing = undefined;
 		this.open = true;
 		this.activation.resolve();
+		for (const binding of ended) binding.reportFailure(topologyLost());
 		for (const binding of installed) binding.startPulling(signal);
 	}
 
@@ -139,6 +157,13 @@ export class WorkerRun {
 		}
 
 		binding.startPulling(signal);
+	}
+
+	lose(sub: Subscription): void {
+		const binding = this.subscriptions.get(sub.key());
+		if (!binding || !this.open) return;
+
+		binding.reportFailure(topologyLost());
 	}
 
 	private deliverTo(
@@ -226,6 +251,10 @@ export class WorkerRun {
 		);
 		if (failures.length) throw new WorkerStopFailedError(failures);
 	}
+}
+
+function topologyLost(): ConsumerFailure {
+	return { status: "terminal", reason: "lost", cause: new TopologyLostError() };
 }
 
 function bindingFailure(cause: unknown): ConsumerFailure {

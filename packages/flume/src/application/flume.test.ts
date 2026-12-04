@@ -32,6 +32,7 @@ import {
 	Subscription,
 	SystemClock,
 	Topic,
+	TopologyLostError,
 	WorkerStopFailedError,
 } from "../index";
 import { SystemRandom } from "../random/system-random";
@@ -476,6 +477,166 @@ describe(Flume, () => {
 				await flume.start();
 
 				expect(flume.status().drift).toEqual([]);
+			});
+		});
+
+		describe("when a resource an earlier instance declared was deleted", () => {
+			const lost = {
+				status: "terminal",
+				reason: "lost",
+				cause: expect.any(TopologyLostError),
+			} as const;
+
+			async function declaredEarlier(
+				subscriptions: readonly string[],
+				delivery = DeliveryMode.Competing,
+			): Promise<void> {
+				const earlier = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				owners.push(earlier);
+				earlier.topic("orders");
+				for (const name of subscriptions)
+					earlier.on("orders", name, new RecordingHandler(), { delivery });
+				await earlier.start();
+				await earlier.stop();
+			}
+
+			it("ends a subscription whose position is gone as lost", async () => {
+				await declaredEarlier(["charge"]);
+				server.deletePosition(
+					billingSubscription("orders", "charge", new RecordingHandler()),
+				);
+				flume.topic("orders");
+				const health = flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect(health.state).toEqual(lost);
+			});
+
+			it("leaves a lost position deleted", async () => {
+				await declaredEarlier(["charge"]);
+				const charge = billingSubscription(
+					"orders",
+					"charge",
+					new RecordingHandler(),
+				);
+				server.deletePosition(charge);
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect(server.inspectPosition(charge)).toEqual({ kind: "absent" });
+			});
+
+			it("reports the lost subscription's end to the probe", async () => {
+				await declaredEarlier(["charge"]);
+				server.deletePosition(
+					billingSubscription("orders", "charge", new RecordingHandler()),
+				);
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+
+				expect(probe.consumerEndings).toEqual([
+					expect.objectContaining({
+						topic: "orders",
+						subscription: "charge",
+						reason: "lost",
+					}),
+				]);
+			});
+
+			it("starts the subscriptions whose resources survive", async () => {
+				await declaredEarlier(["charge", "audit"]);
+				server.deletePosition(
+					billingSubscription("orders", "charge", new RecordingHandler()),
+				);
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+				const audit = flume.on("orders", "audit", new RecordingHandler());
+
+				await flume.start();
+
+				expect(audit.state).toEqual({ status: "running" });
+			});
+
+			it("ends every subscription of a topic whose stream is gone as lost", async () => {
+				await declaredEarlier(["charge", "audit"]);
+				server.deleteTopic(new Topic("orders"));
+				flume.topic("orders");
+				const charge = flume.on("orders", "charge", new RecordingHandler());
+				const audit = flume.on("orders", "audit", new RecordingHandler());
+
+				await flume.start();
+
+				expect([charge.state, audit.state]).toEqual([lost, lost]);
+			});
+
+			it("ends a subscription new to a lost topic as lost", async () => {
+				await declaredEarlier([]);
+				server.deleteTopic(new Topic("orders"));
+				flume.topic("orders");
+				const refund = flume.on("orders", "refund", new RecordingHandler());
+
+				await flume.start();
+
+				expect(refund.state).toEqual(lost);
+			});
+
+			it("leaves a lost topic stream deleted", async () => {
+				await declaredEarlier([]);
+				server.deleteTopic(new Topic("orders"));
+				flume.topic("orders");
+
+				await flume.start();
+
+				expect(server.inspectTopic(new Topic("orders"))).toEqual({
+					kind: "absent",
+				});
+			});
+
+			it("rejects an emit to a lost topic with cause lost", async () => {
+				await declaredEarlier([]);
+				server.deleteTopic(new Topic("orders"));
+				flume.topic("orders");
+				await flume.start();
+
+				const rejection = await rejectionOf(flume.emit("orders", "payload"));
+
+				expect(rejection).toEqual(
+					expect.objectContaining({
+						constructor: PublishRejectedError,
+						cause: "lost",
+					}),
+				);
+			});
+
+			it("creates a broadcast subscription's missing position again", async () => {
+				await declaredEarlier(["audit"], DeliveryMode.Broadcast);
+				server.deletePosition(
+					new Subscription({
+						topic: new Topic("orders"),
+						namespace: "billing",
+						name: "audit",
+						handler: new RecordingHandler(),
+						retry: new RetryPolicy({ maxAttempts: 1 }),
+						delivery: DeliveryMode.Broadcast,
+					}),
+				);
+				flume.topic("orders");
+				const audit = flume.on("orders", "audit", new RecordingHandler(), {
+					delivery: DeliveryMode.Broadcast,
+				});
+
+				await flume.start();
+
+				expect(audit.state).toEqual({ status: "running" });
 			});
 		});
 

@@ -14,6 +14,7 @@ import {
 	Subscription,
 	type SubscriptionHealth,
 	Topic,
+	TopologyLostError,
 	Worker,
 	WorkerAlreadyStartedError,
 	WorkerEndedError,
@@ -321,7 +322,7 @@ describe(Worker, () => {
 				);
 				sibling = run.register(subscription("sibling"));
 				refused = run.register(waiting);
-				await run.start([waiting]);
+				await run.start({ waiting: [waiting], lost: [] });
 
 				admission = await caught(run.admit(waiting));
 			});
@@ -349,6 +350,64 @@ describe(Worker, () => {
 			});
 		});
 
+		describe("when a waiting subscription is lost", () => {
+			let probe: FakeProbe;
+			let sibling: SubscriptionHealth;
+			let lost: SubscriptionHealth;
+
+			beforeEach(async () => {
+				probe = new FakeProbe();
+				const waiting = subscription("waiting");
+				const run = worker(
+					bySubscription({ sibling: () => handle() }),
+					undefined,
+					probe,
+				);
+				sibling = run.register(subscription("sibling"));
+				lost = run.register(waiting);
+				await run.start({ waiting: [waiting], lost: [] });
+
+				run.lose(waiting);
+			});
+
+			it("ends the subscription as lost", () => {
+				expect(lost.state).toEqual({
+					status: "terminal",
+					reason: "lost",
+					cause: expect.any(TopologyLostError),
+				});
+			});
+
+			it("reports the subscription's end", () => {
+				expect(probe.consumerEndings).toMatchObject([
+					{ topic: "jobs", subscription: "waiting", reason: "lost" },
+				]);
+			});
+
+			it("keeps its sibling running", () => {
+				expect(sibling.state).toEqual({ status: "running" });
+			});
+		});
+
+		describe("when a waiting subscription is lost during stop", () => {
+			it("leaves it stopped without reporting an end", async () => {
+				const probe = new FakeProbe();
+				const waiting = subscription("waiting");
+				const run = worker(bySubscription({}), undefined, probe);
+				const health = run.register(waiting);
+				await run.start({ waiting: [waiting], lost: [] });
+				const stopped = run.stop();
+
+				run.lose(waiting);
+				await stopped;
+
+				expect([health.state, probe.consumerEndings]).toEqual([
+					{ status: "stopped" },
+					[],
+				]);
+			});
+		});
+
 		describe("when stopped while an admitted subscription is being prepared", () => {
 			it("stops the subscription without reporting a failure", async () => {
 				const probe = new FakeProbe();
@@ -366,7 +425,7 @@ describe(Worker, () => {
 					probe,
 				);
 				const health = run.register(waiting);
-				await run.start([waiting]);
+				await run.start({ waiting: [waiting], lost: [] });
 				const admission = run.admit(waiting);
 				await entered.promise;
 

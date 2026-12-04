@@ -7,7 +7,7 @@ import { Random } from "../ports/random";
 import { RetryDelayPolicy } from "../ports/recovery/retry-delay-policy";
 import { GuardedProbe } from "./guarded-probe";
 import { WorkerAttempt } from "./worker-attempt";
-import { ConsumerEndPolicy, WorkerRun } from "./worker-run";
+import { ConsumerEndPolicy, StartPlan, WorkerRun } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
 export class Worker {
@@ -53,12 +53,16 @@ export class Worker {
 		return this.run.register(sub);
 	}
 
-	start(waiting: readonly Subscription[] = []): Promise<void> {
-		return this.run.start(waiting);
+	start(plan?: StartPlan): Promise<void> {
+		return this.run.start(plan);
 	}
 
 	admit(sub: Subscription): Promise<void> {
 		return this.run.admit(sub);
+	}
+
+	lose(sub: Subscription): void {
+		this.run.lose(sub);
 	}
 
 	stop(): Promise<void> {

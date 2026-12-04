@@ -5,18 +5,19 @@ import { Declarer } from "./declarer";
 
 export const DECLARATION_REREAD_PERIOD_MS = 60_000;
 
+export interface DeclarationWaitOptions {
+	readonly clock: Clock;
+	readonly declarer: Declarer;
+	readonly admit: (subscription: Subscription) => Promise<void>;
+	readonly lose: (subscription: Subscription) => void;
+	readonly drifted: (drift: readonly TopologyDriftObservation[]) => void;
+}
+
 export class DeclarationWait {
 	private cancel?: CancelTimer;
 	private stopped = false;
 
-	constructor(
-		private readonly clock: Clock,
-		private readonly declarer: Declarer,
-		private readonly admit: (subscription: Subscription) => Promise<void>,
-		private readonly drifted: (
-			drift: readonly TopologyDriftObservation[],
-		) => void,
-	) {}
+	constructor(private readonly options: DeclarationWaitOptions) {}
 
 	start(waiting: readonly Subscription[]): void {
 		if (waiting.length > 0) this.schedule(waiting);
@@ -28,7 +29,7 @@ export class DeclarationWait {
 	}
 
 	private schedule(waiting: readonly Subscription[]): void {
-		this.cancel = this.clock.after(DECLARATION_REREAD_PERIOD_MS, () => {
+		this.cancel = this.options.clock.after(DECLARATION_REREAD_PERIOD_MS, () => {
 			void this.reread(waiting);
 		});
 	}
@@ -41,15 +42,18 @@ export class DeclarationWait {
 	private async admitDeclared(
 		waiting: readonly Subscription[],
 	): Promise<readonly Subscription[]> {
-		const outcome = await this.declarer.declare({
+		const outcome = await this.options.declarer.declare({
 			topics: [],
 			subscriptions: waiting,
 		});
-		this.drifted(outcome.drift);
+		this.options.drifted(outcome.drift);
 
-		for (const subscription of waiting)
-			if (!outcome.waiting.includes(subscription))
-				await this.admit(subscription);
+		for (const subscription of waiting) {
+			if (outcome.waiting.includes(subscription)) continue;
+
+			if (outcome.lost.includes(subscription)) this.options.lose(subscription);
+			else await this.options.admit(subscription);
+		}
 		return outcome.waiting;
 	}
 }
