@@ -1,7 +1,7 @@
 import { CancelTimer, Clock } from "../ports/clock";
 import { Declaration } from "../ports/declaration";
 import { TopologyDriftObservation } from "../ports/probe";
-import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-wait";
+import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { Declarer } from "./declarer";
 
 export interface EntryRereadOptions {

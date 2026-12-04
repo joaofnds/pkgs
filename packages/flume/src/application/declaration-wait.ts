@@ -2,10 +2,9 @@ import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
 import { CancelTimer, Clock } from "../ports/clock";
 import { TopologyDriftObservation } from "../ports/probe";
+import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { Declarer } from "./declarer";
 import { TopologyEnd } from "./topology-end";
-
-export const DECLARATION_REREAD_PERIOD_MS = 60_000;
 
 export interface DeclarationWaitOptions {
 	readonly clock: Clock;
