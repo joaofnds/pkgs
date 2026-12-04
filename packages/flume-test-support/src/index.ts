@@ -7,6 +7,7 @@ export type {
 	LedgerSubscribeOptions,
 } from "./delivery-ledger";
 export { DeliveryLedger } from "./delivery-ledger";
+export type { ConnectionFilter } from "./fault-proxy";
 export { FaultProxy } from "./fault-proxy";
 export type { LedgerDestination } from "./ledger-destination";
 export type {
@@ -15,8 +16,10 @@ export type {
 } from "./ledger-evidence-error";
 export { LedgerEvidenceError } from "./ledger-evidence-error";
 export { LostEventsError } from "./lost-events-error";
+export { dropNatsPublishes } from "./nats-publish-filter";
 export { pollUntil } from "./poll-until";
 export { RecordingProbeLogger } from "./recording-probe-logger";
+export { holdRedisRepliesAfter } from "./redis-reply-hold";
 export { ReusedKeyError } from "./reused-key-error";
 export { UnquietLedgerError } from "./unquiet-ledger-error";
 export { UnresolvedEnrollmentError } from "./unresolved-enrollment-error";

@@ -314,6 +314,43 @@ describe(FaultProxy, () => {
 		});
 	});
 
+	describe("filterConnections", () => {
+		const withoutDrop = (chunk: Buffer) =>
+			Buffer.from(chunk.toString().replaceAll("drop", ""));
+
+		it("forwards what its filter keeps of a request", async () => {
+			proxy.filterConnections(() => ({
+				request: withoutDrop,
+				reply: (chunk) => chunk,
+			}));
+			const client = await connect();
+
+			expect(await client.echo("keep drop")).toBe("keep ");
+		});
+
+		it("forwards what its filter keeps of a reply", async () => {
+			proxy.filterConnections(() => ({
+				request: (chunk) => chunk,
+				reply: withoutDrop,
+			}));
+			const client = await connect();
+
+			expect(await client.echo("keep drop")).toBe("keep ");
+		});
+
+		it("leaves a connection dialled before it unfiltered", async () => {
+			const client = await connect();
+			await client.echo("ping");
+
+			proxy.filterConnections(() => ({
+				request: withoutDrop,
+				reply: withoutDrop,
+			}));
+
+			expect(await client.echo("keep drop")).toBe("keep drop");
+		});
+	});
+
 	describe("holdNew", () => {
 		it("counts a held connection until the client closes it", async () => {
 			proxy.holdNew();

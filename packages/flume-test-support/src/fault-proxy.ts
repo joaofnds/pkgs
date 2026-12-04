@@ -1,6 +1,12 @@
 import net from "node:net";
 import { StringDecoder } from "node:string_decoder";
 
+/** Returns, for each chunk one connection carries, the bytes to forward. */
+export interface ConnectionFilter {
+	request(chunk: Buffer): Buffer;
+	reply(chunk: Buffer): Buffer;
+}
+
 interface Pair {
 	readonly client: net.Socket;
 	readonly upstream: net.Socket;
@@ -50,6 +56,7 @@ export class FaultProxy implements Disposable {
 	private refusing = false;
 	private holding = false;
 	private readonly held = new Set<net.Socket>();
+	private connectionFilter?: () => ConnectionFilter;
 
 	private readonly scheme: string;
 	private readonly upstreamHost: string;
@@ -165,6 +172,12 @@ export class FaultProxy implements Disposable {
 		return this.held.size;
 	}
 
+	// Passes what each connection dialled afterwards carries through a filter
+	// of its own, which sees that connection's bytes from the first one on.
+	filterConnections(create: () => ConnectionFilter): void {
+		this.connectionFilter = create;
+	}
+
 	acceptNew(): void {
 		this.refusing = false;
 		this.holding = false;
@@ -199,6 +212,7 @@ export class FaultProxy implements Disposable {
 			return;
 		}
 
+		const filter = this.connectionFilter?.();
 		const upstream = net.connect(this.upstreamPort, this.upstreamHost);
 		upstream.on("error", () => {});
 		const pair: Pair = { client, upstream };
@@ -221,7 +235,8 @@ export class FaultProxy implements Disposable {
 				this.stalled = true;
 				this.stall.held();
 			}
-			this.forward(chunk, upstream);
+			const request = filter ? filter.request(Buffer.from(chunk)) : chunk;
+			if (request.length > 0) this.forward(request, upstream);
 		});
 		upstream.on("data", (chunk) => {
 			if (this.silenced.has(pair)) return;
@@ -230,7 +245,8 @@ export class FaultProxy implements Disposable {
 				return;
 			}
 
-			this.forward(chunk, client);
+			const reply = filter ? filter.reply(Buffer.from(chunk)) : chunk;
+			if (reply.length > 0) this.forward(reply, client);
 		});
 	}
 
