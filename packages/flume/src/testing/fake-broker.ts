@@ -3,6 +3,7 @@ import { EventId } from "../domain/event-id";
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { BrokerClosedError } from "../ports/broker-closed-error";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import {
@@ -56,7 +57,7 @@ export class FakeBroker implements Broker {
 	private isConnected = false;
 	private holdingConnects = false;
 	private holdingCloses = false;
-	private isDialling = false;
+	private connecting?: AbortController;
 
 	constructor(
 		readonly instance: FlumeInstance,
@@ -68,14 +69,18 @@ export class FakeBroker implements Broker {
 	}
 
 	get dialling(): boolean {
-		return this.isDialling;
+		return this.connecting !== undefined;
 	}
 
 	async connect(signal: AbortSignal): Promise<void> {
 		signal.throwIfAborted();
 		if (this.holdingConnects) {
-			this.isDialling = true;
-			await untilAborted(new Promise<never>(() => {}), signal);
+			const connecting = new AbortController();
+			this.connecting = connecting;
+			await untilAborted(
+				new Promise<never>(() => {}),
+				AbortSignal.any([signal, connecting.signal]),
+			);
 		}
 
 		this.isConnected = true;
@@ -106,7 +111,8 @@ export class FakeBroker implements Broker {
 		if (this.closeError !== undefined) throw this.closeError;
 
 		const held = this.holdingCloses && this.isConnected;
-		this.isDialling = false;
+		this.connecting?.abort(new BrokerClosedError());
+		this.connecting = undefined;
 		this.isConnected = false;
 		if (!held) return;
 

@@ -1,6 +1,7 @@
 import {
 	activateConsumer,
 	Broker,
+	BrokerClosedError,
 	BrokerFactory,
 	Bytes,
 	Declaration,
@@ -60,7 +61,7 @@ interface Session {
 
 export class NatsBroker implements Broker {
 	private session?: Session;
-	private dialling = false;
+	private connecting?: AbortController;
 	private readonly probe: GuardedBrokerProbe;
 
 	constructor(
@@ -77,18 +78,20 @@ export class NatsBroker implements Broker {
 	}
 
 	async connect(signal: AbortSignal): Promise<void> {
-		if (this.dialling || this.session)
+		if (this.connecting || this.session)
 			throw new NatsBrokerAlreadyConnectedError();
 
-		this.dialling = true;
+		const connecting = new AbortController();
+		this.connecting = connecting;
+		const abandoned = AbortSignal.any([signal, connecting.signal]);
 		const dialled = this.dial();
 		try {
-			this.session = await untilAborted(dialled, signal);
+			this.session = await untilAborted(dialled, abandoned);
 		} catch (cause) {
-			if (signal.aborted) this.closeOnArrival(dialled);
+			if (abandoned.aborted) this.closeOnArrival(dialled);
 			throw cause;
 		} finally {
-			this.dialling = false;
+			this.connecting = undefined;
 		}
 	}
 
@@ -104,6 +107,7 @@ export class NatsBroker implements Broker {
 	// The driver's close skips the outbound flush and destroys the socket at
 	// once, so it never waits on the server and leaves the signal nothing to end.
 	async close(): Promise<void> {
+		this.connecting?.abort(new BrokerClosedError());
 		await this.session?.connection.close();
 		this.session = undefined;
 	}

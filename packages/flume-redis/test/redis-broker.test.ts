@@ -9,6 +9,7 @@ import {
 } from "bun:test";
 import {
 	Broker,
+	BrokerClosedError,
 	Clock,
 	CloseIncompleteError,
 	createFlumeInstance,
@@ -747,6 +748,35 @@ describe("RedisBroker", () => {
 					operation: "start",
 				}),
 			);
+			await pollUntil(
+				"every dialled connection closes",
+				() => proxy.connectionsHeld === 0,
+				1_000,
+			);
+		});
+	});
+
+	describe("when it closes while a connect is still dialling", () => {
+		it("rejects the connect and leaves no connection open", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.holdNew();
+			const broker = redisBroker({ url: proxy.url })(flumeInstance());
+			const connecting = broker.connect(new AbortController().signal).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+			await pollUntil(
+				"the broker dials",
+				() => proxy.connectionsHeld > 0,
+				1_000,
+			);
+
+			await broker.close(new AbortController().signal);
+
+			expect([await connecting, broker.connected]).toEqual([
+				expect.objectContaining({ constructor: BrokerClosedError }),
+				false,
+			]);
 			await pollUntil(
 				"every dialled connection closes",
 				() => proxy.connectionsHeld === 0,

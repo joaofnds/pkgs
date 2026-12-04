@@ -1,6 +1,7 @@
 import {
 	activateConsumer,
 	Broker,
+	BrokerClosedError,
 	BrokerFactory,
 	Bytes,
 	CloseIncompleteError,
@@ -52,6 +53,7 @@ export class RedisBroker implements Broker {
 	private readonly control: RedisConnection;
 	private readonly publishing: RedisConnection;
 	private readonly transaction: RedisConnection;
+	private connecting?: AbortController;
 
 	constructor(
 		readonly instance: FlumeInstance,
@@ -67,10 +69,18 @@ export class RedisBroker implements Broker {
 	}
 
 	async connect(signal: AbortSignal): Promise<void> {
-		await untilAborted(
-			Promise.all(this.connections().map((connection) => connection.connect())),
-			signal,
-		);
+		const connecting = new AbortController();
+		this.connecting = connecting;
+		try {
+			await untilAborted(
+				Promise.all(
+					this.connections().map((connection) => connection.connect()),
+				),
+				AbortSignal.any([signal, connecting.signal]),
+			);
+		} finally {
+			if (this.connecting === connecting) this.connecting = undefined;
+		}
 	}
 
 	async declare(declaration: Declaration): Promise<void> {
@@ -83,6 +93,7 @@ export class RedisBroker implements Broker {
 	}
 
 	async close(signal: AbortSignal): Promise<void> {
+		this.connecting?.abort(new BrokerClosedError());
 		const open = this.roles().filter(({ connection }) => connection.isOpen);
 		for (const { connection } of open)
 			if (!connection.isReady) connection.destroy();

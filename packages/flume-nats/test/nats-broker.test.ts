@@ -9,6 +9,7 @@ import {
 } from "bun:test";
 import {
 	Broker,
+	BrokerClosedError,
 	Clock,
 	createFlumeInstance,
 	DeliveredMessage,
@@ -330,6 +331,35 @@ describe("NatsBroker", () => {
 			await pollUntil(
 				"the broker probe hears of the failed connection",
 				() => probe.abandonedConnectionFailures.length === 1,
+				5_000,
+			);
+		});
+
+		it("rejects a connect overtaken by a close and closes its connection once it arrives", async () => {
+			const broker = natsBroker({
+				servers: [brokerUrl()],
+				authenticator: asUser("billing"),
+			})(createFlumeInstance({ clock: new SystemClock(), random }));
+			const [open, closed] = [
+				await connectionsOf("billing"),
+				await connectionsOf("billing", "closed"),
+			];
+			const connecting = broker.connect(new AbortController().signal).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+			await broker.close(new AbortController().signal);
+
+			expect([await connecting, broker.connected]).toEqual([
+				expect.objectContaining({ constructor: BrokerClosedError }),
+				false,
+			]);
+			await pollUntil(
+				"the late connection closes",
+				async () =>
+					(await connectionsOf("billing", "closed")) === closed + 1 &&
+					(await connectionsOf("billing")) === open,
 				5_000,
 			);
 		});

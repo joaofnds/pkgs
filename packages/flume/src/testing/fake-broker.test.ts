@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import {
+	BrokerClosedError,
 	CloseIncompleteError,
 	type Declaration,
 	type DeliveredMessage,
@@ -611,6 +612,19 @@ describe(FakeBroker, () => {
 			await held.close(new AbortController().signal);
 
 			expect([dialling, held.dialling]).toEqual([true, false]);
+		});
+
+		it("rejects a connect a close overtook", async () => {
+			const connecting = rejectionOf(
+				held.connect(new AbortController().signal),
+			);
+
+			await held.close(new AbortController().signal);
+
+			expect([await connecting, held.connected]).toEqual([
+				anError(BrokerClosedError),
+				false,
+			]);
 		});
 	});
 
