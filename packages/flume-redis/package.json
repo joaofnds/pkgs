@@ -43,6 +43,15 @@
   },
   "nx": {
     "targets": {
+      "test": {
+        "inputs": [
+          "default",
+          "^default",
+          {
+            "env": "FLUME_REDIS_IMAGE"
+          }
+        ]
+      },
       "nx-release-publish": {
         "executor": "nx:run-commands",
         "dependsOn": [
