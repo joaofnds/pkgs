@@ -355,4 +355,34 @@ describe(Flume, () => {
 			);
 		});
 	});
+
+	describe("with only a namespace and a broker", () => {
+		const order = { orderId: "o-1", lines: [{ sku: "a", quantity: 2 }] };
+		let minimal: Flume;
+
+		beforeEach(() => {
+			minimal = new Flume({ namespace: "billing", broker });
+		});
+
+		afterEach(() => minimal.stop());
+
+		it("delivers an emitted plain object to its handler", async () => {
+			const handler = new RecordingHandler();
+			minimal.on("orders", "charge", handler);
+			await minimal.start();
+
+			await minimal.emit("orders", order);
+			await broker.idle();
+
+			expect(handler.payloads()).toEqual([order]);
+		});
+
+		it("writes the payload exactly as JSON.stringify writes it", async () => {
+			await minimal.emit("orders", order);
+
+			expect(Envelope.parse(broker.published[0].body).payload).toEqual(
+				new TextEncoder().encode(JSON.stringify(order)),
+			);
+		});
+	});
 });

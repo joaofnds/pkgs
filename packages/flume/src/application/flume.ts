@@ -1,4 +1,5 @@
 import { SystemClock } from "../clock/system-clock";
+import { JsonCodec } from "../codec/json-codec";
 import { validateAddressPart } from "../domain/address-part";
 import { DeliveryMode } from "../domain/delivery-mode";
 import {
@@ -15,6 +16,7 @@ import { Bytes, Codec } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
+import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
 import { Dispatcher, PublishOptions } from "./dispatcher";
 import { Worker } from "./worker";
@@ -36,24 +38,26 @@ export class Flume {
 	constructor(props: {
 		namespace: string;
 		broker: Broker;
-		codec: Codec;
+		codec?: Codec;
 		clock?: Clock;
 		random?: Random;
-		probe: Probe;
+		probe?: Probe;
 		publishDeadlineMs?: number;
 		onConsumerEnded?: ConsumerEndPolicy;
 	}) {
 		validateAddressPart(props.namespace, "namespace");
+		const codec = props.codec ?? new JsonCodec();
 		const clock = props.clock ?? new SystemClock();
 		const random = props.random ?? new SystemRandom();
+		const probe = props.probe ?? new LoggingProbe();
 
 		this.namespace = props.namespace;
 		this.dispatcher = new Dispatcher(
 			props.broker,
-			props.codec,
+			codec,
 			clock,
 			random,
-			props.probe,
+			probe,
 			{
 				producer: props.namespace,
 				publishDeadlineMs: props.publishDeadlineMs,
@@ -61,10 +65,10 @@ export class Flume {
 		);
 		this.worker = new Worker(
 			props.broker,
-			props.codec,
+			codec,
 			clock,
 			random,
-			props.probe,
+			probe,
 			props.onConsumerEnded,
 		);
 	}

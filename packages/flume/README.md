@@ -11,17 +11,14 @@ Applications that must recover that write retain a durable publish intent and
 deduplicate effects by event ID. [Transactional application example](../flume-bench/examples/order-service.ts)
 
 <!-- snippet
-import { Broker, Clock, Codec, EventHandler, Flume, Probe } from "@joaofnds/flume";
+import { Broker, EventHandler, Flume } from "@joaofnds/flume";
 
 declare const broker: Broker;
-declare const codec: Codec;
-declare const clock: Clock;
-declare const probe: Probe;
 declare const chargeCard: EventHandler;
 declare const sendReceipt: EventHandler;
 -->
 ```ts
-const flume = new Flume({ namespace: "billing", broker, codec, clock, probe });
+const flume = new Flume({ namespace: "billing", broker });
 
 flume.on("order.placed", "charge-card", chargeCard);
 flume.on("order.placed", "send-receipt", sendReceipt);
@@ -156,7 +153,7 @@ declare function loadDeploymentConfiguration(): Promise<{ registration: RedisTop
 declare function chargeCardOnce(producer: string, eventId: string, payload: unknown): Promise<void>;
 -->
 ```ts
-import { Flume, JsonCodec, SystemClock, LoggingProbe } from "@joaofnds/flume";
+import { Flume } from "@joaofnds/flume";
 import { RedisStreamsBroker } from "@joaofnds/flume-redis";
 import { manifest, charge } from "./billing-topology";
 
@@ -169,13 +166,7 @@ const broker = new RedisStreamsBroker({
 await broker.connect();
 
 const shutdown = new Promise<void>((resolve) => process.once("SIGTERM", () => resolve()));
-const flume = new Flume({
-  namespace: "billing",
-  broker,
-  codec: new JsonCodec(),
-  clock: new SystemClock(),
-  probe: new LoggingProbe(),
-});
+const flume = new Flume({ namespace: "billing", broker });
 
 flume.on(charge, {
   async handle(event) {
@@ -540,7 +531,8 @@ Recovery keeps the exact cutoff and records the original outcome as
 
 ## Configuration
 
-Pluggable seams, all injected into `Flume`:
+Pluggable seams, all injected into `Flume`. A Flume built with only a namespace
+and a broker uses `JsonCodec`, `SystemClock`, `SystemRandom` and `LoggingProbe`.
 
 - **`Codec`** controls serialization. By default `JsonCodec` writes what
   `JSON.stringify` writes, refuses a value `JSON.stringify` cannot write, and
