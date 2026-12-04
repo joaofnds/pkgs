@@ -24,7 +24,11 @@ import {
 	TopicDeclaration,
 } from "@joaofnds/flume";
 import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	dropNatsPublishes,
+	FaultProxy,
+	pollUntil,
+} from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,
 	DeliverPolicy,
@@ -534,6 +538,65 @@ describe("NatsBroker", () => {
 					await healthyReceives(),
 				]).toEqual([true, [new Uint8Array([2]), "running"]]);
 			});
+		});
+
+		describe("when the server never answers one subscription's pulls", () => {
+			it("keeps delivering and settling the other subscription's messages", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const held = uniqueTopic();
+				const healthy = uniqueTopic();
+				proxy.filterConnections(() =>
+					dropNatsPublishes(
+						`$JS.API.CONSUMER.MSG.NEXT.flume__${held.token}.held__label_print`,
+					),
+				);
+				const broker = await connectedBroker(new SystemClock(), proxy.url);
+				const heldDeclaration = declaration(held.topic, "held");
+				const healthyDeclaration = declaration(healthy.topic);
+				await broker.declare(heldDeclaration);
+				await broker.declare(healthyDeclaration);
+				const heldConsumer = await broker.consume(
+					heldDeclaration.subscriptions[0],
+					async () => {},
+				);
+				const settled: Uint8Array[] = [];
+				const healthyConsumer = await broker.consume(
+					healthyDeclaration.subscriptions[0],
+					async (msg) => {
+						await msg.ack();
+						settled.push(msg.body);
+					},
+				);
+				consumers.push(heldConsumer, healthyConsumer);
+				await pollUntil(
+					"the held subscription reads stalled",
+					() => heldConsumer.lifetime.state.status === "stalled",
+					20_000,
+				);
+
+				for (const value of [1, 2, 3])
+					await broker.publish(
+						healthy.topic,
+						new Uint8Array([value]),
+						new EventId({ producer: "billing", value: `e-${value}` }),
+					);
+				await pollUntil(
+					"three deliveries settle on the server",
+					async () =>
+						settled.length === 3 && (await ackPending(healthy.token)) === 0,
+					5_000,
+				);
+
+				expect([
+					settled,
+					healthyConsumer.lifetime.state.status,
+					heldConsumer.lifetime.state.status,
+				]).toEqual([
+					[new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])],
+					"running",
+					"stalled",
+				]);
+			}, 30_000);
 		});
 
 		describe("when the connection fails", () => {

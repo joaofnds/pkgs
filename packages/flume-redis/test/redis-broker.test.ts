@@ -32,7 +32,11 @@ import {
 	FakeProbe,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	holdRedisRepliesAfter,
+	pollUntil,
+} from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
 import { isErrorCode } from "../src/redis-connection";
@@ -620,6 +624,65 @@ describe("RedisBroker", () => {
 			await broker.close();
 			await inspector.aclDelUser(user);
 		});
+	});
+
+	describe("when the server never answers one subscription's reads", () => {
+		it("keeps delivering and settling the other subscription's messages", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const held = declaration(uniqueTopic());
+			const healthy = declaration(uniqueTopic());
+			const heldKey = topicStreamKey(held.subscriptions[0].topic);
+			proxy.filterConnections(() =>
+				holdRedisRepliesAfter(
+					(args) => args[0] === "XREADGROUP" && args.includes(heldKey),
+				),
+			);
+			const broker = await connectedBroker(flumeInstance(), proxy.url);
+			await broker.declare(held);
+			await broker.declare(healthy);
+			const heldConsumer = await broker.consume(
+				held.subscriptions[0],
+				async () => {},
+			);
+			const settled: Uint8Array[] = [];
+			const healthyConsumer = await broker.consume(
+				healthy.subscriptions[0],
+				async (msg) => {
+					await msg.ack();
+					settled.push(msg.body);
+				},
+			);
+			consumers.push(heldConsumer, healthyConsumer);
+			await pollUntil(
+				"the held subscription reads stalled",
+				() => heldConsumer.lifetime.state.status === "stalled",
+				20_000,
+			);
+
+			for (const value of [1, 2, 3])
+				await broker.publish(
+					healthy.subscriptions[0].topic,
+					new Uint8Array([value]),
+					new EventId({ producer: "billing", value: `e-${value}` }),
+				);
+			await pollUntil(
+				"three deliveries settle",
+				() => settled.length === 3,
+				5_000,
+			);
+
+			expect([
+				settled,
+				await pending(healthy.subscriptions[0].topic),
+				healthyConsumer.lifetime.state.status,
+				heldConsumer.lifetime.state.status,
+			]).toEqual([
+				[new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])],
+				0,
+				"running",
+				"stalled",
+			]);
+		}, 30_000);
 	});
 
 	describe("when the server ends a waiting read with an error", () => {
