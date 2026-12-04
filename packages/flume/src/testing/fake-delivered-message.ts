@@ -5,8 +5,12 @@ import { DeliveredMessage } from "../ports/consumer";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { PublishedMessage } from "./published-message";
 
-interface DeliveryBinding {
+export interface DeliverySession {
 	isCurrent(): boolean;
+	settle(outcome: "acked" | "nacked"): void;
+}
+
+export interface DeliveryBinding extends DeliverySession {
 	publish(destination: ParkingAddress, frame: Bytes): Promise<void>;
 }
 
@@ -44,12 +48,14 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 			throw this.ackError;
 		}
 		this.acked = true;
+		this.binding?.settle("acked");
 	}
 
 	async nack(delayMs?: number): Promise<void> {
 		this.requireCurrent();
 		this.nacked = true;
 		this.retryDelayMs = delayMs;
+		this.binding?.settle("nacked");
 	}
 
 	private requireCurrent(): void {

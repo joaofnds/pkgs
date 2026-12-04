@@ -82,15 +82,8 @@ describe("flume consumer", () => {
 		const consumerRequire = createRequire(
 			join(packagesRoot, "flume/package.json"),
 		);
-		const {
-			DeliveryMode,
-			Flume,
-			JsonCodec,
-			Subscription,
-			RetryPolicy,
-			Topic,
-			Envelope,
-		} = consumerRequire("@joaofnds/flume");
+		const { Flume, JsonCodec, Topic, Envelope } =
+			consumerRequire("@joaofnds/flume");
 		const {
 			FakeBroker,
 			FakeClock,
@@ -114,6 +107,7 @@ describe("flume consumer", () => {
 		flume.on("order.placed", "send-receipt", sendReceipt);
 		await flume.start();
 		await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
+		await broker.idle();
 
 		assert.ok(broker.published[0] instanceof PublishedMessage);
 		assert.ok(broker.published[0].destination instanceof Topic);
@@ -121,26 +115,10 @@ describe("flume consumer", () => {
 			codec.decode(Envelope.parse(broker.published[0].body).payload),
 			{ orderId: "ord_123", cents: 4200 },
 		);
-		for (const [name, handler] of [
-			["charge-card", chargeCard],
-			["send-receipt", sendReceipt],
-		]) {
-			const subscription = new Subscription({
-				topic: new Topic("order.placed"),
-				namespace: "billing",
-				name,
-				handler,
-				retry: new RetryPolicy({ maxAttempts: 5 }),
-				delivery: DeliveryMode.Competing,
-			});
-			await broker.deliverFresh(subscription, {
-				id: "position",
-				body: broker.published[0].body,
-			});
+		for (const handler of [chargeCard, sendReceipt])
 			assert.deepEqual(handler.payloads(), [
 				{ orderId: "ord_123", cents: 4200 },
 			]);
-		}
 		await flume.stop();
 	});
 

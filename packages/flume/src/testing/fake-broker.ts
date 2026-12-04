@@ -21,15 +21,13 @@ import {
 	PublishRejectedError,
 } from "../ports/publish-rejected-error";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
-import { FakeDeliveredMessage } from "./fake-delivered-message";
+import {
+	DeliverySession,
+	FakeDeliveredMessage,
+} from "./fake-delivered-message";
+import { FakeGroup, GroupMember, ReadyDelivery } from "./fake-group";
 import { HeldPublish } from "./held-publish";
 import { PublishedMessage } from "./published-message";
-
-interface Registration {
-	sub: Subscription;
-	deliver: (msg: DeliveredMessage) => Promise<void>;
-	stopped: boolean;
-}
 
 export class FakeBroker implements Broker {
 	readonly lifetime = new ConsumerLifetime();
@@ -39,7 +37,11 @@ export class FakeBroker implements Broker {
 		[];
 	private holding = false;
 	private publishFailure?: (eventId: EventId) => Error;
-	private readonly registrations = new Map<string, Registration>();
+	readonly deliveries: FakeDeliveredMessage[] = [];
+	private readonly groups = new Map<string, FakeGroup>();
+	private readonly idleWaiters: (() => void)[] = [];
+	private callbacksRunning = 0;
+	private sequence = 0;
 	private ackError: unknown;
 
 	constructor(private readonly instanceId = "fake-instance") {}
@@ -72,6 +74,15 @@ export class FakeBroker implements Broker {
 		if (this.holding) await this.hold(new HeldPublish(topic, body));
 
 		this.record(topic, body);
+		this.route(topic, body);
+	}
+
+	private route(topic: Topic, body: Bytes): void {
+		this.sequence += 1;
+		const entry = { id: `${this.sequence}`, body };
+
+		for (const group of this.groups.values())
+			if (group.sub.topic.equals(topic)) group.offer(entry);
 	}
 
 	private record(destination: Topic | ParkingAddress, body: Bytes): void {
@@ -105,26 +116,65 @@ export class FakeBroker implements Broker {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		const lifetime = new ConsumerLifetime("starting");
-		const registration: Registration = { sub, deliver, stopped: false };
+		let member: GroupMember | undefined;
 		return {
 			lifetime,
 			activate: async () => {
 				if (lifetime.state.status !== "starting")
 					throw new Error("consumer cannot activate");
 
-				this.registrations.set(sub.key(), registration);
+				member = this.group(sub).join((msg) => this.track(deliver, msg));
 				lifetime.resume();
 			},
 			stop: async () => {
-				registration.stopped = true;
+				if (member) this.group(sub).leave(member);
+
 				lifetime.stop();
 			},
 		};
 	}
 
+	private group(sub: Subscription): FakeGroup {
+		const existing = this.groups.get(sub.key());
+		if (existing) return existing;
+
+		const group = new FakeGroup(sub, (delivery, session) => {
+			const msg = this.message(sub, delivery, session);
+			this.deliveries.push(msg);
+			return msg;
+		});
+		this.groups.set(sub.key(), group);
+		return group;
+	}
+
+	idle(): Promise<void> {
+		const idle = Promise.withResolvers<void>();
+		this.idleWaiters.push(idle.resolve);
+		this.wakeIdleWaiters();
+		return idle.promise;
+	}
+
+	private async track(
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+		msg: DeliveredMessage,
+	): Promise<void> {
+		this.callbacksRunning += 1;
+		try {
+			await deliver(msg);
+		} finally {
+			this.callbacksRunning -= 1;
+			this.wakeIdleWaiters();
+		}
+	}
+
+	private wakeIdleWaiters(): void {
+		if (this.callbacksRunning > 0) return;
+
+		for (const wake of this.idleWaiters.splice(0)) wake();
+	}
+
 	isConsuming(sub: Subscription): boolean {
-		const registration = this.registrations.get(sub.key());
-		return registration !== undefined && !registration.stopped;
+		return this.groups.get(sub.key())?.latest() !== undefined;
 	}
 
 	publishedTo(
@@ -167,41 +217,52 @@ export class FakeBroker implements Broker {
 			topic?: Topic;
 		},
 	): Promise<FakeDeliveredMessage> {
-		const registration = this.registrations.get(sub.key());
-		if (!registration)
+		const group = this.groups.get(sub.key());
+		if (!group)
 			throw new FakeBrokerMisuseError("unregistered-consumer", sub.key());
 
-		if (registration.stopped)
-			throw new FakeBrokerMisuseError("stopped-consumer", sub.key());
+		const member = group.latest();
+		if (!member) throw new FakeBrokerMisuseError("stopped-consumer", sub.key());
 
+		const delivered = this.message(
+			sub,
+			{ entry: message, deliveryCount: message.deliveryCount },
+			{ isCurrent: () => !member.stopped, settle: () => {} },
+			message.topic,
+		);
+		await member.deliver(delivered);
+		return delivered;
+	}
+
+	private message(
+		sub: Subscription,
+		delivery: ReadyDelivery,
+		session: DeliverySession,
+		topic = sub.topic,
+	): FakeDeliveredMessage {
 		const instanceId =
 			sub.delivery === DeliveryMode.Broadcast ? this.instanceId : undefined;
 		const delivered = new FakeDeliveredMessage(
-			message.topic ?? sub.topic,
-			message.id,
-			message.body,
-			message.deliveryCount,
+			topic,
+			delivery.entry.id,
+			delivery.entry.body,
+			delivery.deliveryCount,
 			instanceId,
 			{
-				isCurrent: () =>
-					!registration.stopped &&
-					registration === this.registrations.get(sub.key()),
+				...session,
 				publish: async (destination, frame) => {
-					if (!destination.equals(registration.sub.parkingAddress(instanceId)))
+					if (!destination.equals(sub.parkingAddress(instanceId)))
 						throw new FakeBrokerMisuseError(
 							"foreign-parking-destination",
-							registration.sub.name,
+							sub.name,
 						);
 
 					this.record(destination, frame);
 				},
 			},
 		);
-		if (this.ackError !== undefined) {
-			delivered.failAckWith(this.ackError);
-		}
+		if (this.ackError !== undefined) delivered.failAckWith(this.ackError);
 
-		await registration.deliver(delivered);
 		return delivered;
 	}
 }

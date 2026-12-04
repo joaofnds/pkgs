@@ -65,12 +65,13 @@ describe(FakeBroker, () => {
 		expect(broker.isConsuming(audit)).toBe(false);
 	});
 
-	it("refuses a replaced registration's parking and settlement", async () => {
+	it("refuses parking and settlement from a member that has stopped", async () => {
+		const member = await broker.consume(sub, async () => {});
 		const old = await broker.deliverFresh(sub, {
 			id: "1",
 			body: new Uint8Array(),
 		});
-		await broker.consume(sub, async () => {});
+		await member.stop();
 		const fresh = await broker.redeliver(sub, {
 			id: "1",
 			body: new Uint8Array(),
@@ -211,6 +212,200 @@ describe(FakeBroker, () => {
 			}),
 		);
 		expect(broker.published).toHaveLength(0);
+	});
+
+	describe("when routing what is published to a live topic", () => {
+		const orders = new Topic("orders");
+
+		function subscription(name: string) {
+			return new Subscription({
+				topic: orders,
+				name,
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 1 }),
+				delivery: DeliveryMode.Competing,
+			});
+		}
+
+		async function member(
+			to: Subscription,
+			settle: (msg: DeliveredMessage) => Promise<void>,
+		) {
+			const seen: DeliveredMessage[] = [];
+			const running = await broker.consume(to, async (msg) => {
+				seen.push(msg);
+				await settle(msg);
+			});
+			return { seen, running };
+		}
+
+		function publish(...bodies: number[]) {
+			return Promise.all(
+				bodies.map((body) =>
+					broker.publish(orders, Uint8Array.of(body), eventId),
+				),
+			);
+		}
+
+		function attempts(seen: DeliveredMessage[]) {
+			return seen.map((msg) => [msg.body[0], msg.deliveryCount]);
+		}
+
+		const ack = (msg: DeliveredMessage) => msg.ack();
+		const hold = async () => {};
+
+		it("delivers a published message to the topic's consumer as attempt 1", async () => {
+			await broker.publish(sub.topic, Uint8Array.of(7), eventId);
+
+			expect(
+				delivered.map((msg) => [msg.topic.name, msg.body, msg.deliveryCount]),
+			).toEqual([["user.created", Uint8Array.of(7), 1]]);
+		});
+
+		it("delivers every message to each subscription of the topic", async () => {
+			const charge = await member(subscription("charge"), ack);
+			const audit = await member(subscription("audit"), ack);
+
+			await publish(1, 2);
+			await broker.idle();
+
+			expect(attempts(charge.seen)).toEqual([
+				[1, 1],
+				[2, 1],
+			]);
+			expect(attempts(audit.seen)).toEqual([
+				[1, 1],
+				[2, 1],
+			]);
+		});
+
+		it("records each routed delivery in the order it was made", async () => {
+			await member(subscription("charge"), ack);
+			await member(subscription("audit"), ack);
+
+			await publish(1);
+			await broker.idle();
+
+			expect(broker.deliveries.map((msg) => msg.body[0])).toEqual([1, 1]);
+		});
+
+		it("leaves undelivered what was published before the subscription's first consumer", async () => {
+			await publish(1);
+
+			const charge = await member(subscription("charge"), ack);
+			await broker.idle();
+
+			expect(charge.seen).toEqual([]);
+		});
+
+		it("keeps what is published while the subscription has no consumer for its next one", async () => {
+			const first = await member(subscription("charge"), ack);
+			await first.running.stop();
+			await publish(1);
+
+			const next = await member(subscription("charge"), ack);
+			await broker.idle();
+
+			expect(first.seen).toEqual([]);
+			expect(attempts(next.seen)).toEqual([[1, 1]]);
+		});
+
+		it("passes over a member holding a delivery for an idle member", async () => {
+			const holding = await member(subscription("charge"), hold);
+			const idle = await member(subscription("charge"), ack);
+
+			await publish(1, 2);
+			await broker.idle();
+
+			expect(attempts(holding.seen)).toEqual([[1, 1]]);
+			expect(attempts(idle.seen)).toEqual([[2, 1]]);
+		});
+
+		it("redelivers a nacked message as the next attempt", async () => {
+			const charge = await member(subscription("charge"), (msg) =>
+				msg.deliveryCount === 1 ? msg.nack() : msg.ack(),
+			);
+
+			await publish(1);
+			await broker.idle();
+
+			expect(attempts(charge.seen)).toEqual([
+				[1, 1],
+				[1, 2],
+			]);
+		});
+
+		it("redelivers a message whose delivery callback rejects as the next attempt", async () => {
+			const charge = await member(subscription("charge"), async (msg) => {
+				if (msg.deliveryCount === 1) throw new Error("handler crashed");
+
+				await msg.ack();
+			});
+
+			await publish(1);
+			await broker.idle();
+
+			expect(attempts(charge.seen)).toEqual([
+				[1, 1],
+				[1, 2],
+			]);
+		});
+
+		it("hands a stopped member's unsettled delivery to another member as the next attempt", async () => {
+			const holding = await member(subscription("charge"), hold);
+			await publish(1);
+			const surviving = await member(subscription("charge"), ack);
+
+			await holding.running.stop();
+			await broker.idle();
+
+			expect(attempts(surviving.seen)).toEqual([[1, 2]]);
+		});
+
+		it("refuses a second settlement of a routed delivery", async () => {
+			const charge = await member(subscription("charge"), ack);
+			await publish(1);
+			await broker.idle();
+
+			const again = rejectionOf(charge.seen[0].nack());
+
+			expect(await again).toMatchObject({
+				name: "SettlementUnconfirmedError",
+			});
+			expect(attempts(charge.seen)).toEqual([[1, 1]]);
+		});
+
+		it("parks a routed delivery on its subscription's parking address", async () => {
+			const charge = subscription("charge");
+			await member(charge, async (msg) => {
+				await msg.park(charge.parkingAddress(), msg.body);
+				await msg.ack();
+			});
+
+			await publish(1);
+			await broker.idle();
+
+			expect(
+				broker.publishedTo(charge.parkingAddress()).map((m) => m.body),
+			).toEqual([Uint8Array.of(1)]);
+		});
+
+		it("resolves idle only once every delivery callback has finished", async () => {
+			const gate = Promise.withResolvers<void>();
+			let finished = false;
+			await member(subscription("charge"), async (msg) => {
+				await gate.promise;
+				await msg.ack();
+				finished = true;
+			});
+			await publish(1);
+
+			const idle = broker.idle();
+			gate.resolve();
+			await idle;
+
+			expect(finished).toBe(true);
+		});
 	});
 
 	describe("when holding publishes", () => {

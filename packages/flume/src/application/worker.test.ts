@@ -248,14 +248,7 @@ describe(Worker, () => {
 		});
 
 		it("hands each delivered event to the handler", async () => {
-			await broker.deliverFresh(sub, {
-				id: "1",
-				body: broker.published[0].body,
-			});
-			await broker.deliverFresh(sub, {
-				id: "1",
-				body: broker.published[1].body,
-			});
+			await broker.idle();
 
 			expect(handler.payloads()).toEqual([{ foo: "bar" }, { bar: "baz" }]);
 			expect(handler.events[0].id).not.toBe(handler.events[1].id);

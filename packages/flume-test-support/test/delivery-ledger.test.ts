@@ -276,7 +276,7 @@ describe(DeliveryLedger, () => {
 			await app.emit(ORDERS, ORDER, {
 				payload: { ledgerTopic: ORDERS, ledgerKey: ORDER },
 			});
-			await deliverPublished(broker);
+			await broker.idle();
 
 			ledger.observe(committed(charge));
 
@@ -461,7 +461,7 @@ describe(DeliveryLedger, () => {
 			await start(app);
 			emitted = app.emit(ORDERS, ORDER);
 			await Promise.allSettled([emitted]);
-			await deliverPublished(broker);
+			await broker.idle();
 			ledger.observe(committed(charge));
 		});
 
@@ -481,8 +481,6 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("verifies once every subscriber's effect is observed", async () => {
-			await deliverPublished(broker, { sub: route(ORDERS, "audit") });
-
 			ledger.observe(committed(audit));
 
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
@@ -501,7 +499,7 @@ describe(DeliveryLedger, () => {
 			charge = app.subscribe(ORDERS, CHARGE);
 			await start(app);
 			await app.emit(ORDERS, ORDER);
-			await deliverPublished(broker);
+			await broker.idle();
 		});
 
 		it("counts the event lost until its effect is observed", async () => {
@@ -545,7 +543,7 @@ describe(DeliveryLedger, () => {
 			});
 			await start(first);
 			await first.emit(ORDERS, ORDER);
-			await deliverPublished(broker);
+			await broker.idle();
 			await first.flume.stop();
 			const successor = instance();
 			successor.subscribe(ORDERS, CHARGE);
@@ -569,7 +567,6 @@ describe(DeliveryLedger, () => {
 
 	describe("when a consumer stops mid-delivery", () => {
 		let release: PromiseWithResolvers<void>;
-		let oldDelivery: Promise<unknown>;
 		let charge: LedgerDestination;
 
 		beforeEach(async () => {
@@ -587,25 +584,25 @@ describe(DeliveryLedger, () => {
 			});
 			await start(first);
 			await first.emit(ORDERS, ORDER, { allowRedelivery: true });
-			const [{ body }] = broker.publishedTo(ORDERS);
-			oldDelivery = deliverPublished(broker);
 			await entered.promise;
 			await first.flume.stop();
 			const successor = instance();
+			const observed = Promise.withResolvers<void>();
 			charge = successor.subscribe(ORDERS, CHARGE, {
 				handler: {
 					async handle() {
 						ledger.observe(committed(charge));
+						observed.resolve();
 					},
 				},
 			});
 			await start(successor);
-			await broker.redeliver(route(), { id: "record-0", body, count: 2 });
+			await observed.promise;
 		});
 
 		afterEach(async () => {
 			release.resolve();
-			await Promise.allSettled([oldDelivery]);
+			await broker.idle();
 		});
 
 		it("verifies the successor's receipt", async () => {
@@ -631,6 +628,7 @@ describe(DeliveryLedger, () => {
 			});
 			await start(app);
 			await app.emit(ORDERS, ORDER, { allowRedelivery: true });
+			await broker.idle();
 			const [{ body }] = broker.publishedTo(ORDERS);
 			await broker.redeliver(route(), { id: "original", body, count: 2 });
 			await broker.redeliver(route(), { id: "original", body, count: 3 });
@@ -657,13 +655,13 @@ describe(DeliveryLedger, () => {
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 
-		it("counts both deliveries and both parked records", () => {
+		it("counts the handled delivery, both redeliveries and both parked records", () => {
 			ledger.observe(parked(charge));
 
 			ledger.observe(parked(charge, "parked-2"));
 
 			expect(ledger.counts(charge, ORDER)).toEqual({
-				deliveries: 2,
+				deliveries: 3,
 				effects: 0,
 				parking: 2,
 			});
@@ -774,8 +772,7 @@ describe(DeliveryLedger, () => {
 			await start(first);
 			await start(second);
 			await first.emit(ORDERS, ORDER);
-			await deliverPublished(firstBroker);
-			await deliverPublished(firstBroker, { sub: audit });
+			await firstBroker.idle();
 			ledger.observe(committed(charge));
 			ledger.observe(committed(firstCopy));
 		});
@@ -833,7 +830,7 @@ describe(DeliveryLedger, () => {
 			await start(second);
 			await first.emit(ORDERS, ORDER);
 			const [{ body }] = firstBroker.publishedTo(ORDERS);
-			await deliverPublished(firstBroker, { sub });
+			await firstBroker.idle();
 			ledger.observe(committed(firstCopy));
 			await failing.redeliver(sub, { id: "record-0", body, count: 2 });
 			ledger.observe(parked(secondCopy));
@@ -887,7 +884,7 @@ describe(DeliveryLedger, () => {
 				charge = app.subscribe(ORDERS, CHARGE);
 				await start(app);
 				await app.emit(ORDERS, ORDER);
-				await deliverPublished(broker);
+				await broker.idle();
 			});
 
 			it("resolves as soon as the effect is observed without a quiet window", async () => {
@@ -938,7 +935,7 @@ describe(DeliveryLedger, () => {
 				charge = app.subscribe(ORDERS, CHARGE);
 				await start(app);
 				await app.emit(ORDERS, ORDER);
-				await deliverPublished(broker);
+				await broker.idle();
 				ledger.observe(committed(charge));
 			});
 
@@ -954,7 +951,7 @@ describe(DeliveryLedger, () => {
 				const verifying = ledger.verify({ within: 60, quietFor: 40 });
 				clock.advance(30);
 				await app.emit(ORDERS, SECOND_ORDER);
-				await deliverPublished(broker, { index: 1 });
+				await broker.idle();
 				ledger.observe(committed(charge, SECOND_ORDER));
 
 				clock.advance(30);

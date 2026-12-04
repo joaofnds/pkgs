@@ -116,12 +116,9 @@ describe(Flume, () => {
 		const handler = new RecordingHandler();
 		flume.on("user.created", "send-welcome", handler);
 		await flume.start();
-		await flume.emit("user.created", { id: 1 });
 
-		await broker.deliverFresh(
-			billingSubscription("user.created", "send-welcome", handler),
-			{ id: "1", body: broker.published[0].body },
-		);
+		await flume.emit("user.created", { id: 1 });
+		await broker.idle();
 
 		expect(handler.payloads()).toEqual([{ id: 1 }]);
 	});
@@ -131,19 +128,11 @@ describe(Flume, () => {
 		handler.shouldFail = true;
 		flume.on("orders", "charge", handler);
 		await flume.start();
+
 		await flume.emit("orders", "one");
+		await broker.idle();
 
-		const msg = await broker.deliverFresh(
-			billingSubscription(
-				"orders",
-				"charge",
-				handler,
-				new RetryPolicy({ maxAttempts: 5 }),
-			),
-			{ id: "1", body: broker.published[0].body },
-		);
-
-		expect(msg.retryDelayMs).toBe(500);
+		expect(broker.deliveries[0].retryDelayMs).toBe(500);
 	});
 
 	it("allows the same name on different topics", async () => {
@@ -160,33 +149,25 @@ describe(Flume, () => {
 		).toBe(true);
 	});
 
-	it.each([
-		[5, "runs the handler", 1, 0],
-		[6, "parks without running", 0, 1],
-	])(
-		"on delivery %p of a subscription with doc-79's default of five attempts, %s",
-		async (count, _, runs, parked) => {
-			const handler = new RecordingHandler();
-			flume.on("orders", "charge", handler);
-			const sub = billingSubscription(
-				"orders",
-				"charge",
-				handler,
-				new RetryPolicy({ maxAttempts: 5 }),
-			);
-			await flume.start();
-			await flume.emit("orders", "one");
+	it("runs a failing handler on deliveries 1 to 5 under doc-79's default of five attempts and parks delivery 6 without running it", async () => {
+		const handler = new RecordingHandler();
+		handler.shouldFail = true;
+		flume.on("orders", "charge", handler);
+		await flume.start();
 
-			await broker.redeliver(sub, {
-				id: "2",
-				body: broker.published[0].body,
-				count,
-			});
+		await flume.emit("orders", "one");
+		await broker.idle();
 
-			expect(handler.events).toHaveLength(runs);
-			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(parked);
-		},
-	);
+		expect(broker.deliveries.map((msg) => msg.deliveryCount)).toEqual([
+			1, 2, 3, 4, 5, 6,
+		]);
+		expect(handler.events).toHaveLength(5);
+		expect(
+			broker.publishedTo(
+				billingSubscription("orders", "charge", handler).parkingAddress(),
+			),
+		).toHaveLength(1);
+	});
 
 	describe("event id", () => {
 		async function handled(id?: string) {
@@ -194,14 +175,7 @@ describe(Flume, () => {
 			flume.on("orders", "charge", handler);
 			await flume.start();
 			await flume.emit("orders", "one", { id });
-
-			await broker.deliverFresh(
-				billingSubscription("orders", "charge", handler),
-				{
-					id: "1",
-					body: broker.published[0].body,
-				},
-			);
+			await broker.idle();
 
 			return handler.events[0];
 		}
