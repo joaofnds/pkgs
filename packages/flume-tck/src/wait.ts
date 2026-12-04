@@ -1,5 +1,7 @@
-import { Clock } from "@joaofnds/flume";
+import { CancelTimer, Clock } from "@joaofnds/flume";
 import { ConditionTimeoutError } from "./condition-timeout-error";
+
+const POLL_MS = 10;
 
 export class ConditionWait {
 	private readonly rechecks = new Set<() => void>();
@@ -34,5 +36,16 @@ export class ConditionWait {
 
 		this.rechecks.add(recheck);
 		return waiting.promise;
+	}
+
+	poll(condition: string, met: () => boolean): Promise<void> {
+		let cancel: CancelTimer = () => {};
+		const tick = () => {
+			this.changed();
+			cancel = this.clock.after(POLL_MS, tick);
+		};
+		cancel = this.clock.after(POLL_MS, tick);
+
+		return this.until(condition, met).finally(() => cancel());
 	}
 }

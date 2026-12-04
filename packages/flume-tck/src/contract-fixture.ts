@@ -1,6 +1,7 @@
 import {
 	Broker,
 	BrokerSetting,
+	Clock,
 	createFlumeInstance,
 	DEFAULT_MAX_ATTEMPTS,
 	DeliveredMessage,
@@ -43,11 +44,12 @@ export class ContractFixture {
 		this.topic = `tck.${random.id()}`;
 	}
 
-	instance(): Flume {
+	instance(options: { clock?: Clock } = {}): Flume {
 		const instance = new Flume({
 			namespace: NAMESPACE,
 			broker: (instance) => this.server.broker(instance),
 			codec: new JsonCodec(),
+			clock: options.clock,
 			random: this.random,
 			probe: new FakeProbe(),
 		});
@@ -157,6 +159,10 @@ export class ContractFixture {
 
 	until(condition: string, met: () => boolean): Promise<void> {
 		return this.wait.until(condition, met);
+	}
+
+	poll(condition: string, met: () => boolean): Promise<void> {
+		return this.wait.poll(condition, met);
 	}
 
 	async close(): Promise<void> {

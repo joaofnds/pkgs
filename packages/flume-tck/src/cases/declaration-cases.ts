@@ -1,6 +1,10 @@
+import { PublishRejectedError } from "@joaofnds/flume";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { RecordEntry } from "../record-entry";
+
+const DECLARATION_REREAD_PERIOD_MS = 60_000;
 
 function ownership(entry: RecordEntry, from: number, to: number) {
 	if (entry.kind === "absent") return entry;
@@ -70,4 +74,62 @@ export const declarationCases = {
 				})),
 			});
 		},
+
+	"holds a subscription on an undeclared topic in starting until the owner declares it":
+		async (fixture: ContractFixture) => {
+			const clock = new FakeClock();
+			const app = fixture.instance({ clock });
+			const handler = fixture.handler();
+			const charge = app.on(fixture.topic, "charge", handler);
+			await app.start();
+			const waiting = charge.state.status;
+			const owner = fixture.instance();
+			owner.topic(fixture.topic);
+			await owner.start();
+
+			clock.advance(DECLARATION_REREAD_PERIOD_MS);
+			await fixture.poll(
+				"the subscription runs once the owner declares its topic",
+				() => charge.state.status === "running",
+			);
+			await owner.emit(fixture.topic, "declared", { id: "declared-1" });
+			await fixture.until(
+				"the admitted subscription handles an event",
+				() => handler.events.items.length > 0,
+			);
+
+			assertClaim({
+				claim:
+					"the start resolves with the subscription waiting in starting, and once admitted it handles the owner's event",
+				actual: [waiting, handler.events.items.map((event) => event.id)],
+				expected: ["starting", ["declared-1"]],
+			});
+		},
+
+	"rejects an emit to an undeclared topic as not declared until the owner declares it":
+		async (fixture: ContractFixture) => {
+			const app = fixture.instance();
+			await app.start();
+			const before = await app
+				.emit(fixture.topic, "before")
+				.then(() => "stored", notDeclared);
+			const owner = fixture.instance();
+			owner.topic(fixture.topic);
+			await owner.start();
+
+			const after = await app
+				.emit(fixture.topic, "after")
+				.then(() => "stored", notDeclared);
+
+			assertClaim({
+				claim:
+					"an emit is rejected as not declared before the owner declares the topic and stored after",
+				actual: [before, after],
+				expected: ["not-declared", "stored"],
+			});
+		},
 };
+
+function notDeclared(error: unknown): unknown {
+	return error instanceof PublishRejectedError ? error.cause : error;
+}

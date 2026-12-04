@@ -13,6 +13,8 @@ import { IgnoresStop } from "./mutants/ignores-stop";
 import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
 import { PublishesTwice } from "./mutants/publishes-twice";
+import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
+import { ReadsEveryEntryAsPresent } from "./mutants/reads-every-entry-as-present";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
@@ -44,6 +46,18 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		decorator: () => (healthy) => new ReportsNoSettings(healthy),
 		failsOn: "the start reports each differing broker setting as drift",
 	},
+	"holds a subscription on an undeclared topic in starting until the owner declares it":
+		{
+			decorator: () => (healthy) => new ReadsEveryEntryAsPresent(healthy),
+			failsOn:
+				"the start resolves with the subscription waiting in starting, and once admitted it handles the owner's event",
+		},
+	"rejects an emit to an undeclared topic as not declared until the owner declares it":
+		{
+			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			failsOn:
+				"an emit is rejected as not declared before the owner declares the topic and stored after",
+		},
 	"carries an emitted event to a competing handler": {
 		decorator: () => (healthy) => new DropsPublishes(healthy),
 		failsOn: "the running subscription handles the event",
