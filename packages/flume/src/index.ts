@@ -1,5 +1,6 @@
 export * from "./application/consumer-stop-failed-error";
 export * from "./application/deadline-exceeded-error";
+export * from "./application/declared-topics";
 export * from "./application/declarer";
 export * from "./application/dispatcher";
 export * from "./application/duplicate-subscription-error";

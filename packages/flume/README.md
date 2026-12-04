@@ -30,7 +30,8 @@ await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
 
 `flume.topic()` declares the topic and makes this namespace its owner. A subscription
 on a topic that no namespace has declared waits in `starting`, and `start()` resolves
-without it. `charge-card` and `send-receipt` each get their own durable cursor. If `charge-card`
+without it. An emit to such a topic rejects with `PublishRejectedError`, cause
+`not-declared`. `charge-card` and `send-receipt` each get their own durable cursor. If `charge-card`
 throws, it retries on its own schedule; `send-receipt` is untouched.
 
 ## Why

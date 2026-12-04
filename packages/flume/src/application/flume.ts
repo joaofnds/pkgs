@@ -28,6 +28,7 @@ import {
 	DeadlineOperation,
 } from "./deadline-exceeded-error";
 import { DeclarationWait } from "./declaration-wait";
+import { DeclaredTopics } from "./declared-topics";
 import { Declarer } from "./declarer";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
@@ -69,6 +70,7 @@ export class Flume {
 	private readonly dispatcher: Dispatcher;
 	private readonly worker: Worker;
 	private readonly declarer: Declarer;
+	private readonly declaredTopics: DeclaredTopics;
 	private readonly declarationWait: DeclarationWait;
 	private readonly topics = new Map<string, TopicDeclaration>();
 	private readonly subscriptions: Subscription[] = [];
@@ -98,10 +100,16 @@ export class Flume {
 		this.probe = new GuardedProbe(probe);
 		this.clock = clock;
 		this.stopDeadlineMs = stopDeadlineMs;
-		this.dispatcher = new Dispatcher(broker, codec, clock, random, probe, {
-			producer: props.namespace,
-			publishDeadlineMs,
-		});
+		this.declaredTopics = new DeclaredTopics(broker.topology);
+		this.dispatcher = new Dispatcher(
+			broker,
+			this.declaredTopics,
+			codec,
+			clock,
+			random,
+			probe,
+			{ producer: props.namespace, publishDeadlineMs },
+		);
 		this.worker = new Worker(
 			broker,
 			codec,
@@ -152,6 +160,7 @@ export class Flume {
 			topic.key(),
 			new TopicDeclaration({ topic, owner: this.namespace, retention }),
 		);
+		this.declaredTopics.add(topic);
 	}
 
 	on(

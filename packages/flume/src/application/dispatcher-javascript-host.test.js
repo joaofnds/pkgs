@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	DeclaredTopics,
 	Dispatcher,
 	InvalidFlumeConfigurationError,
 	JsonCodec,
@@ -25,6 +26,7 @@ describe(Dispatcher, () => {
 				const construct = () =>
 					new Dispatcher(
 						publisher,
+						new DeclaredTopics(publisher.topology),
 						new JsonCodec(),
 						clock,
 						random,

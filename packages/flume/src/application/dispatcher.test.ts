@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { TopicDeclaration } from "../domain/topic-declaration";
 import {
 	type Bytes,
 	type Codec,
+	DeclaredTopics,
+	Declarer,
 	Dispatcher,
 	Envelope,
 	EventId,
@@ -17,9 +20,12 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 	PublishUnknownError,
+	Retention,
 	Topic,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { nextTurn } from "../test-support/event-loop-turn";
+import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
@@ -68,8 +74,11 @@ describe(Dispatcher, () => {
 			publishDeadlineMs?: number;
 		} = {},
 	): Dispatcher {
+		const topics = new DeclaredTopics(broker.topology);
+		topics.add(topic);
 		return new Dispatcher(
 			props.publisher ?? broker,
+			topics,
 			props.codec ?? codec,
 			clock,
 			random,
@@ -433,6 +442,42 @@ describe(Dispatcher, () => {
 				);
 			},
 		);
+	});
+
+	describe("when the topic's entry read outlasts the publish deadline", () => {
+		it("refuses the event as disconnected and never publishes it", async () => {
+			const store = new GatedTopologyStore(new FakeServer(), clock, () => {});
+			await new Declarer(store).declare({
+				topics: [
+					new TopicDeclaration({
+						topic,
+						owner: "orders",
+						retention: Retention.DEFAULT,
+					}),
+				],
+				subscriptions: [],
+			});
+			store.hold();
+			const emitted = new Dispatcher(
+				broker,
+				new DeclaredTopics(store),
+				codec,
+				clock,
+				random,
+				probe,
+				{ producer: "test" },
+			).dispatch(topic, "payload");
+
+			clock.advance(publishDeadlineMs);
+			const refusal = await rejectionOf(emitted);
+			store.release();
+			await nextTurn();
+
+			expect(refusal).toEqual(
+				anError(PublishRefusedError, { cause: "disconnected" }),
+			);
+			expect(broker.published).toHaveLength(0);
+		});
 	});
 
 	describe("publish window", () => {

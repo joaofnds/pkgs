@@ -23,6 +23,8 @@ import {
 	InvalidFlumeConfigurationError,
 	InvalidNameError,
 	JsonCodec,
+	PublishRefusedError,
+	PublishRejectedError,
 	Retention,
 	RetryPolicy,
 	StartRollbackFailedError,
@@ -67,8 +69,10 @@ describe(Flume, () => {
 	let broker: FakeBroker;
 	let probe: FakeProbe;
 	let flume: Flume;
+	let owners: Flume[];
 
 	beforeEach(() => {
+		owners = [];
 		server = new FakeServer();
 		clock = new FakeClock(startedAt);
 		probe = new FakeProbe();
@@ -83,7 +87,20 @@ describe(Flume, () => {
 		broker = server.broker(flume.instanceId);
 	});
 
-	afterEach(() => flume.stop());
+	afterEach(() =>
+		Promise.all([flume.stop(), ...owners.map((owner) => owner.stop())]),
+	);
+
+	async function declaredByAnotherNamespace(topic: string): Promise<void> {
+		const owner = new Flume({
+			namespace: "orders",
+			broker: server.connect,
+			probe: new FakeProbe(),
+		});
+		owners.push(owner);
+		owner.topic(topic);
+		await owner.start();
+	}
 
 	it("exposes its namespace", () => {
 		expect(flume.namespace).toBe("billing");
@@ -94,6 +111,7 @@ describe(Flume, () => {
 	});
 
 	it("emits a durable framed event", async () => {
+		flume.topic("user.created");
 		await flume.start();
 		await flume.emit("user.created", { userId: "1" });
 
@@ -103,6 +121,7 @@ describe(Flume, () => {
 	});
 
 	it("stamps an emitted event from the injected clock", async () => {
+		flume.topic("user.created");
 		await flume.start();
 		await flume.emit("user.created", "payload");
 
@@ -112,6 +131,7 @@ describe(Flume, () => {
 	});
 
 	it("names an emitted event from the injected random source", async () => {
+		flume.topic("user.created");
 		await flume.start();
 		await flume.emit("user.created", "payload");
 
@@ -240,6 +260,7 @@ describe(Flume, () => {
 			["128 characters", "a".repeat(128)],
 			["the lowest and highest printable characters", "!~"],
 		])("publishes an id of %s as given", async (_, id) => {
+			flume.topic("orders");
 			await flume.start();
 			await flume.emit("orders", "one", { id });
 
@@ -265,25 +286,6 @@ describe(Flume, () => {
 	});
 
 	describe("start", () => {
-		let owners: Flume[];
-
-		beforeEach(() => {
-			owners = [];
-		});
-
-		afterEach(() => Promise.all(owners.map((owner) => owner.stop())));
-
-		async function declaredByAnotherNamespace(topic: string): Promise<void> {
-			const owner = new Flume({
-				namespace: "orders",
-				broker: server.connect,
-				probe: new FakeProbe(),
-			});
-			owners.push(owner);
-			owner.topic(topic);
-			await owner.start();
-		}
-
 		it("connects the broker", async () => {
 			await flume.start();
 
@@ -906,6 +908,86 @@ describe(Flume, () => {
 				expect(broker.published).toHaveLength(0);
 			},
 		);
+
+		it("publishes to a topic it declared without reading the topic's entry", async () => {
+			flume.topic("orders");
+			await flume.start();
+			broker.failDeclaresWith(new Error("control connection reset"));
+
+			await flume.emit("orders", "one");
+
+			expect(broker.publishedTo("orders")).toHaveLength(1);
+		});
+
+		describe("to a topic another namespace has declared", () => {
+			beforeEach(() => declaredByAnotherNamespace("orders"));
+
+			it("publishes the event", async () => {
+				await flume.start();
+
+				await flume.emit("orders", "one");
+
+				expect(broker.publishedTo("orders")).toHaveLength(1);
+			});
+
+			it("keeps publishing without reading the topic's entry again", async () => {
+				await flume.start();
+				await flume.emit("orders", "one");
+				broker.failDeclaresWith(new Error("control connection reset"));
+
+				await flume.emit("orders", "two");
+
+				expect(broker.publishedTo("orders")).toHaveLength(2);
+			});
+		});
+
+		describe("to a topic no namespace has declared", () => {
+			it("rejects the event as not declared without publishing it", async () => {
+				await flume.start();
+
+				const emitted = flume.emit("orders", "one");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRejectedError, { cause: "not-declared" }),
+				);
+				expect(broker.published).toHaveLength(0);
+			});
+
+			it("rejects the next emit while the topic stays undeclared", async () => {
+				await flume.start();
+				await rejectionOf(flume.emit("orders", "one"));
+
+				const emitted = flume.emit("orders", "two");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRejectedError, { cause: "not-declared" }),
+				);
+			});
+
+			it("reads the topic's entry again on the next emit", async () => {
+				await flume.start();
+				await rejectionOf(flume.emit("orders", "one"));
+				await declaredByAnotherNamespace("orders");
+
+				await flume.emit("orders", "two");
+
+				expect(broker.publishedTo("orders")).toHaveLength(1);
+			});
+		});
+
+		describe("when the topic's entry cannot be read", () => {
+			it("refuses the event as disconnected without publishing it", async () => {
+				await flume.start();
+				broker.failDeclaresWith(new Error("control connection reset"));
+
+				const emitted = flume.emit("orders", "one");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRefusedError, { cause: "disconnected" }),
+				);
+				expect(broker.published).toHaveLength(0);
+			});
+		});
 	});
 
 	describe("when the namespace is ill-formed", () => {
@@ -1048,6 +1130,7 @@ describe(Flume, () => {
 		afterEach(() => defaulted.stop());
 
 		it("stamps an event from the system clock", async () => {
+			defaulted.topic("user.created");
 			await defaulted.start();
 			const before = new SystemClock().now();
 
@@ -1061,6 +1144,7 @@ describe(Flume, () => {
 		});
 
 		it("names an event with a random UUID from the system random source", async () => {
+			defaulted.topic("user.created");
 			await defaulted.start();
 			await defaulted.emit("user.created", "payload");
 
@@ -1089,6 +1173,7 @@ describe(Flume, () => {
 		});
 
 		it("logs each publish as a JSON line on the console", async () => {
+			minimal.topic("orders");
 			await minimal.start();
 			await minimal.emit("orders", order);
 
@@ -1110,6 +1195,7 @@ describe(Flume, () => {
 		});
 
 		it("writes the payload exactly as JSON.stringify writes it", async () => {
+			minimal.topic("orders");
 			await minimal.start();
 			await minimal.emit("orders", order);
 

@@ -16,6 +16,7 @@ import { PublishUnknownError } from "../ports/publish-unknown-error";
 import { Publisher } from "../ports/publisher";
 import { Random } from "../ports/random";
 import { Deadline } from "./deadline";
+import { DeclaredTopics } from "./declared-topics";
 import { GuardedProbe, PublishFailure } from "./guarded-probe";
 import { PublishWindow } from "./publish-window";
 
@@ -37,6 +38,7 @@ export class Dispatcher {
 
 	constructor(
 		private readonly publisher: Publisher,
+		private readonly topics: DeclaredTopics,
 		codec: Codec,
 		private readonly clock: Clock,
 		private readonly random: Random,
@@ -100,7 +102,15 @@ export class Dispatcher {
 		});
 
 		try {
-			await this.send(topic, id, this.frame(id, encodePayload), deadline);
+			const frame = this.frame(id, encodePayload);
+			if (!this.topics.declared(topic))
+				await this.within(
+					this.topics.confirm(topic, id),
+					deadline,
+					() => new PublishRefusedError("disconnected", id),
+				);
+
+			await this.send(topic, id, frame, deadline);
 		} catch (error) {
 			if (!isPublishFailure(error)) throw error;
 
@@ -146,22 +156,24 @@ export class Dispatcher {
 				() => reservation.release(),
 				() => reservation.release(),
 			);
-			await this.confirmedBy(sending, id, deadline);
+			await this.within(
+				sending,
+				deadline,
+				() => new PublishUnknownError("deadline", id),
+			);
 		} catch (error) {
 			throw publishFailure(error, id);
 		}
 	}
 
-	private confirmedBy(
-		sending: Promise<void>,
-		id: EventId,
+	private within(
+		operation: Promise<void>,
 		deadline: Deadline,
+		expired: () => PublishFailure,
 	): Promise<void> {
 		return new Promise((resolve, reject) => {
-			const cancelTimer = deadline.onExpiry(() =>
-				reject(new PublishUnknownError("deadline", id)),
-			);
-			sending.then(
+			const cancelTimer = deadline.onExpiry(() => reject(expired()));
+			operation.then(
 				() => {
 					cancelTimer();
 					resolve();

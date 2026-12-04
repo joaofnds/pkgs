@@ -17,6 +17,7 @@ import {
 	type Consumer,
 	ConsumerBindingError,
 	ConsumerLifetime,
+	DeclaredTopics,
 	type DeliveredMessage,
 	DeliveryMode,
 	Dispatcher,
@@ -258,8 +259,11 @@ describe(Worker, () => {
 		beforeEach(async () => {
 			sub = subscription();
 			await running(sub);
+			const topics = new DeclaredTopics(broker.topology);
+			topics.add(topic);
 			const dispatcher = new Dispatcher(
 				broker,
+				topics,
 				codec,
 				new FakeClock(),
 				new FakeRandom(),

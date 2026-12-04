@@ -5,42 +5,15 @@ import { RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { StoredEntry, TopologyEntryAddress } from "../ports/topology-store";
 import { nextTurn } from "../test-support/event-loop-turn";
+import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
-import { FakeTopologyStore } from "../testing/fake-topology-store";
 import { RecordingHandler } from "../testing/recording-handler";
 import { DeclarationWait } from "./declaration-wait";
 import { Declarer } from "./declarer";
 
 const topic = new Topic("orders");
-
-class GatedTopologyStore extends FakeTopologyStore {
-	private gate?: PromiseWithResolvers<void>;
-	private failure?: unknown;
-
-	hold(): void {
-		this.gate = Promise.withResolvers<void>();
-	}
-
-	release(): void {
-		this.gate?.resolve();
-	}
-
-	failNextRead(error: unknown): void {
-		this.failure = error;
-	}
-
-	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
-		await this.gate?.promise;
-		const failure = this.failure;
-		this.failure = undefined;
-		if (failure !== undefined) throw failure;
-
-		return super.readEntry(address);
-	}
-}
 
 describe(DeclarationWait, () => {
 	let clock: FakeClock;
