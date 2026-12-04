@@ -12,6 +12,9 @@ on:
         type: string
         default: ""
 
+permissions:
+  contents: read
+
 jobs:
   servers:
     runs-on: ubuntu-latest

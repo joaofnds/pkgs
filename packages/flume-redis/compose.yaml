@@ -1,5 +1,5 @@
 services:
   redis:
-    image: ${FLUME_REDIS_IMAGE:-redis:7.2.17-alpine}
+    image: ${FLUME_REDIS_IMAGE:-redis:7.2.17-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335}
     ports:
       - "127.0.0.1::6379"

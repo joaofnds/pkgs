@@ -1,6 +1,6 @@
 services:
   nats:
-    image: nats:2.15.3-alpine3.22
+    image: nats:2.15.3-alpine3.22@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
     command: ["-c", "/etc/nats/test.conf"]
     volumes:
       - ./test/nats.conf:/etc/nats/test.conf:ro
