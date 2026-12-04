@@ -88,10 +88,12 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	private async pause(delayMs: number): Promise<void> {
 		const woken = Promise.withResolvers<void>();
 		const cancel = this.instance.clock.after(delayMs, woken.resolve);
+		this.reader.once("ready", woken.resolve);
 		try {
 			await Promise.race([woken.promise, this.stopped.promise]);
 		} finally {
 			cancel();
+			this.reader.off("ready", woken.resolve);
 		}
 	}
 
