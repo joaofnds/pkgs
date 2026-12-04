@@ -63,7 +63,7 @@ try {
 Copy the operator-written `billing-registration.json` to the worker as read-only configuration. Set `REDIS_ADMIN_URL` only in the operator process and `REDIS_RUNTIME_URL` in the worker to the primary with the worker's restricted user, such as `redis://billing-worker:<password>@primary:6379`. Use the deployment's manifest and registration with the worker's restricted Redis credentials. Each writer connection checks the native generation seal and declared routes before accepting work. A reader verifies its registration, start policy and native group before pulling.
 
 <!-- snippet
-declare function chargeCardOnce(eventId: string, payload: unknown): Promise<void>;
+declare function chargeCardOnce(producer: string, eventId: string, payload: unknown): Promise<void>;
 -->
 ```ts
 import { readFile } from "node:fs/promises";
@@ -91,7 +91,7 @@ const flume = new Flume({
 const charge = manifest.member(new Topic("order.placed"), { namespace: "billing", name: "charge-card" });
 flume.on(charge, {
   async handle(event) {
-    await chargeCardOnce(event.id, event.payload);
+    await chargeCardOnce(event.producer, event.id, event.payload);
   },
 });
 

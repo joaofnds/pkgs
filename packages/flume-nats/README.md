@@ -20,7 +20,7 @@ The fixture starts three authenticated JetStream servers with separate stores, s
 Provision the generation as described below. Mount its `billing-registration.json` read-only and give the worker its restricted NATS username, password and private inbox prefix.
 
 <!-- snippet
-declare function chargeCardOnce(eventId: string, payload: unknown): Promise<void>;
+declare function chargeCardOnce(producer: string, eventId: string, payload: unknown): Promise<void>;
 -->
 ```ts
 import { readFile } from "node:fs/promises";
@@ -51,7 +51,7 @@ const flume = new Flume({
 const charge = manifest.member(new Topic("order.placed"), { namespace: "billing", name: "charge-card" });
 flume.on(charge, {
   async handle(event) {
-    await chargeCardOnce(event.id, event.payload);
+    await chargeCardOnce(event.producer, event.id, event.payload);
   },
 });
 
