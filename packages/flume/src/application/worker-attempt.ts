@@ -86,7 +86,7 @@ export class WorkerAttempt {
 			dispatchedAt: new Date(envelope.dispatchedAt.getTime()),
 		});
 		const context = Object.freeze({ signal: this.signal });
-		const start = sample(() => this.clock.monotonicNow());
+		const start = this.clock.monotonicNow();
 		this.assertCanInvoke();
 		this.stage = "handler";
 		this.invoked = true;
@@ -99,16 +99,11 @@ export class WorkerAttempt {
 			throw error;
 		}
 		const measured = Promise.resolve(result).then(
-			() => {
-				const duration =
-					start === undefined
-						? undefined
-						: sample(() => this.clock.monotonicNow() - start);
-				const latency = sample(
-					() => this.clock.now().getTime() - envelope.dispatchedAt.getTime(),
-				);
-				return { handlerDurationMs: duration, endToEndLatencyMs: latency };
-			},
+			() => ({
+				handlerDurationMs: this.clock.monotonicNow() - start,
+				endToEndLatencyMs:
+					this.clock.now().getTime() - envelope.dispatchedAt.getTime(),
+			}),
 			(error) => {
 				this.permanent = error instanceof PermanentFailure;
 				throw error;
@@ -232,14 +227,5 @@ export class WorkerAttempt {
 		}
 		if (instanceId !== undefined)
 			validateAddressPart(instanceId, "delivery.instanceId");
-	}
-}
-
-function sample(read: () => number): number | undefined {
-	try {
-		const value = read();
-		return Number.isFinite(value) ? value : undefined;
-	} catch {
-		return undefined;
 	}
 }

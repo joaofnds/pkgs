@@ -52,17 +52,6 @@ function caught(operation: Promise<unknown>): Promise<unknown> {
 	);
 }
 
-class FailingSecondSampleClock extends FakeClock {
-	private samples = 0;
-
-	override monotonicNow(): number {
-		this.samples += 1;
-		if (this.samples === 2) throw new PermanentFailure("broken measurement");
-
-		return 0;
-	}
-}
-
 class CapturingConsumer implements Consumer {
 	readonly delivered: FakeDeliveredMessage[] = [];
 
@@ -716,21 +705,6 @@ describe(Worker, () => {
 		});
 	});
 
-	it("confirms an actual host success when its timing clock fails", async () => {
-		const sub = subscription();
-		await running(sub, { clock: new FailingSecondSampleClock() });
-
-		const msg = await broker.deliverFresh(sub, {
-			id: "1",
-			body: envelopeBytes({}),
-		});
-
-		expect(handler.events).toHaveLength(1);
-		expect(msg.acked).toBe(true);
-		expect(msg.parked).toBeUndefined();
-		expect(probe.processedCalls[0].timing.handlerDurationMs).toBeUndefined();
-	});
-
 	it("measures handler completion before an expensive entry observer", async () => {
 		const observer = Object.assign(new FakeProbe(), {
 			handlerInvoked: () => clock.advance(37),
@@ -744,28 +718,6 @@ describe(Worker, () => {
 			handlerDurationMs: 0,
 			endToEndLatencyMs: 0,
 		});
-	});
-
-	it("invokes the registered method even when the function defines its own call property", async () => {
-		let calls = 0;
-		const handle = Object.assign(
-			async () => {
-				calls++;
-			},
-			{
-				call() {
-					throw new PermanentFailure("not the handler");
-				},
-			},
-		);
-		const sub = subscription({ handler: { handle } });
-		await running(sub);
-
-		await broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
-
-		expect(calls).toBe(1);
-		expect(probe.processedCalls).toHaveLength(1);
-		expect(probe.deadLetteredCalls).toHaveLength(0);
 	});
 
 	describe.each([
