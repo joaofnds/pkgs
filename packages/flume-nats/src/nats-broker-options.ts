@@ -1,4 +1,8 @@
-import { InvalidFlumeConfigurationError } from "@joaofnds/flume";
+import {
+	InvalidFlumeConfigurationError,
+	PortMembers,
+	validatePort,
+} from "@joaofnds/flume";
 import { Authenticator } from "@nats-io/transport-node";
 import { BrokerProbe } from "./broker-probe";
 
@@ -11,7 +15,7 @@ export interface NatsBrokerOptions {
 /** The protocol of servers the connection requires TLS of. */
 export const TLS_PROTOCOL = "tls:";
 
-const PROBE_MEMBERS: Record<keyof BrokerProbe, "required" | "optional"> = {
+const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
 	connected: "required",
 	disconnected: "required",
 	reconnected: "required",
@@ -46,25 +50,8 @@ export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
 			field: "authenticator",
 			requirement: "a function or a list of functions",
 		});
-	if (probe !== undefined) validateProbe(probe);
-}
-
-function validateProbe(probe: BrokerProbe): void {
-	if (typeof probe !== "object" || probe === null)
-		throw new InvalidFlumeConfigurationError({
-			field: "probe",
-			requirement: "an object implementing BrokerProbe",
-		});
-	for (const [member, presence] of Object.entries(PROBE_MEMBERS)) {
-		const implementation: unknown = probe[member as keyof BrokerProbe];
-		if (typeof implementation === "function") continue;
-		if (presence === "optional" && implementation === undefined) continue;
-
-		throw new InvalidFlumeConfigurationError({
-			field: `probe.${member}`,
-			requirement: `a function, since BrokerProbe declares it ${presence}`,
-		});
-	}
+	if (probe !== undefined)
+		validatePort("probe", "BrokerProbe", probe, PROBE_MEMBERS);
 }
 
 function isServerList(servers: unknown): boolean {
