@@ -11,6 +11,7 @@ import {
 	EventId,
 	Flume,
 	JsonCodec,
+	ParkingAddress,
 	PreparedConsumer,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -36,6 +37,7 @@ import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostEventsError } from "../src/lost-events-error";
 import { ReusedKeyError } from "../src/reused-key-error";
 import { UnquietLedgerError } from "../src/unquiet-ledger-error";
+import { UnresolvedEnrollmentError } from "../src/unresolved-enrollment-error";
 import { UnwatchedTopicError } from "../src/unwatched-topic-error";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
@@ -111,6 +113,64 @@ class AckOnReceiptBroker extends ForwardingBroker {
 			await message.ack();
 			await deliver(message);
 		});
+	}
+
+	override async consume(
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<RunningConsumer> {
+		return activateConsumer(await this.prepare(sub, deliver));
+	}
+}
+
+class RelabelledMessage implements DeliveredMessage {
+	readonly topic: Topic;
+	readonly id: string;
+	readonly body: Bytes;
+	readonly deliveryCount: number;
+
+	constructor(
+		private readonly inner: DeliveredMessage,
+		readonly instanceId: string,
+	) {
+		this.topic = inner.topic;
+		this.id = inner.id;
+		this.body = inner.body;
+		this.deliveryCount = inner.deliveryCount;
+	}
+
+	park(destination: ParkingAddress, frame: Bytes): Promise<void> {
+		return this.inner.park(destination, frame);
+	}
+
+	ack(): Promise<void> {
+		return this.inner.ack();
+	}
+
+	nack(delayMs?: number): Promise<void> {
+		return this.inner.nack(delayMs);
+	}
+}
+
+class RelabellingBroker extends ForwardingBroker {
+	constructor(
+		inner: FakeBroker,
+		private readonly instanceId: string,
+	) {
+		super(inner);
+	}
+
+	publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		return this.inner.publish(topic, body, eventId);
+	}
+
+	override prepare(
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<PreparedConsumer> {
+		return this.inner.prepare(sub, (message) =>
+			deliver(new RelabelledMessage(message, this.instanceId)),
+		);
 	}
 
 	override async consume(
@@ -494,7 +554,11 @@ describe(DeliveryLedger, () => {
 
 			const enroll = () => late.subscribe(ORDERS, "new");
 
-			expect(enroll).toThrow(LedgerEvidenceError);
+			expect(enroll).toThrow(
+				anError(UnresolvedEnrollmentError, {
+					destination: { topic: ORDERS, namespace: "ns", subscription: "new" },
+				}),
+			);
 		});
 
 		it("records the publish confirmed once it completes", async () => {
@@ -733,12 +797,13 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge, ORDER, "commit-2"));
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject({
-				name: "LedgerEvidenceError",
-				destination: charge,
-				key: ORDER,
-				reason: "multiple committed effects",
-			});
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				anError(LedgerEvidenceError, {
+					destination: charge,
+					key: ORDER,
+					problem: "multiple-effects",
+				}),
+			);
 		});
 	});
 
@@ -755,12 +820,13 @@ describe(DeliveryLedger, () => {
 			from: ORDERS,
 		});
 
-		expect(await rejectionOf(ledger.verify({ within: 0 }))).toMatchObject({
-			name: "LedgerEvidenceError",
-			destination: notify,
-			key: ORDER,
-			reason: "misrouted from orders via refunds",
-		});
+		expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			anError(LedgerEvidenceError, {
+				destination: notify,
+				key: ORDER,
+				problem: "misrouted",
+			}),
+		);
 	});
 
 	it("limits a new subscription's entitlement to events after enrollment", async () => {
@@ -801,6 +867,121 @@ describe(DeliveryLedger, () => {
 				]),
 			}),
 		);
+	});
+
+	describe("when the evidence contradicts the run", () => {
+		it("reports evidence for a refused publish", async () => {
+			const app = instance({
+				wrap: (inner) =>
+					new RefusingBroker(
+						inner,
+						(eventId) => new PublishRefusedError("disconnected", eventId),
+					),
+			});
+			const charge = app.subscribe(ORDERS, CHARGE);
+			await rejectionOf(app.emit(ORDERS, ORDER));
+
+			ledger.observe(committed(charge));
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				anError(LedgerEvidenceError, {
+					destination: charge,
+					key: ORDER,
+					problem: "evidence-for-failed-publish",
+				}),
+			);
+		});
+
+		it("reports an effect and a parked record outside a declared fault", async () => {
+			const app = instance();
+			const charge = app.subscribe(ORDERS, CHARGE);
+			await app.emit(ORDERS, ORDER);
+
+			ledger.observe(committed(charge));
+			ledger.observe(parked(charge));
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				anError(LedgerEvidenceError, {
+					destination: charge,
+					key: ORDER,
+					problem: "effect-and-parking",
+				}),
+			);
+		});
+
+		it("reports two parked records outside a declared fault", async () => {
+			const app = instance();
+			const charge = app.subscribe(ORDERS, CHARGE);
+			await app.emit(ORDERS, ORDER);
+
+			ledger.observe(parked(charge));
+			ledger.observe(parked(charge, "parked-2"));
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				anError(LedgerEvidenceError, {
+					destination: charge,
+					key: ORDER,
+					problem: "multiple-parked-records",
+				}),
+			);
+		});
+
+		it("reports evidence at a destination the key was never published to", async () => {
+			const app = instance();
+			const charge = app.subscribe(ORDERS, CHARGE);
+
+			ledger.observe(committed(charge));
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				anError(LedgerEvidenceError, {
+					destination: charge,
+					key: ORDER,
+					problem: "no-entitlement",
+				}),
+			);
+		});
+
+		it("reports a delivery it cannot read, by its record id", async () => {
+			const app = instance();
+			const charge = app.subscribe(ORDERS, CHARGE);
+			await start(app);
+
+			await app.broker.deliverFresh(route(), {
+				id: "record-x",
+				body: Uint8Array.of(0),
+			});
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				anError(LedgerEvidenceError, {
+					destination: charge,
+					key: "record-x",
+					problem: "unreadable-delivery",
+				}),
+			);
+		});
+
+		it("reports a broadcast delivery labelled with another instance", async () => {
+			const app = instance({
+				wrap: (inner) => new RelabellingBroker(inner, "0123456789abcdef"),
+			});
+			const audit = app.subscribe(ORDERS, "audit", {
+				delivery: DeliveryMode.Broadcast,
+			});
+			await start(app);
+			await app.emit(ORDERS, ORDER);
+
+			await deliverPublished(app.broker, {
+				sub: route(ORDERS, "audit", DeliveryMode.Broadcast),
+			});
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				anError(LedgerEvidenceError, {
+					destination: audit,
+					key: ORDER,
+					problem: "foreign-instance",
+				}),
+			);
+		});
 	});
 
 	describe("with broadcast instances", () => {
@@ -1022,8 +1203,12 @@ describe(DeliveryLedger, () => {
 				await deliverPublished(app.broker);
 				clock.advance(99);
 
-				expect(await rejectionOf(verifying)).toBeInstanceOf(
-					LedgerEvidenceError,
+				expect(await rejectionOf(verifying)).toEqual(
+					anError(LedgerEvidenceError, {
+						destination: charge,
+						key: ORDER,
+						problem: "repeated-delivery",
+					}),
 				);
 			});
 		});

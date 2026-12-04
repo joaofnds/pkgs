@@ -22,10 +22,16 @@ import {
 	destinationLabel,
 	LedgerDestination,
 } from "./ledger-destination";
-import { LedgerEvidenceError } from "./ledger-evidence-error";
+import {
+	LedgerEvidenceError,
+	LedgerEvidenceFailure,
+	LedgerEvidenceProblem,
+} from "./ledger-evidence-error";
+
 import { LedgerVerification } from "./ledger-verification";
 import { LostEventsError } from "./lost-events-error";
 import { ReusedKeyError } from "./reused-key-error";
+import { UnresolvedEnrollmentError } from "./unresolved-enrollment-error";
 import { UnwatchedTopicError } from "./unwatched-topic-error";
 
 export interface LedgerObservation {
@@ -203,11 +209,7 @@ export class DeliveryLedger {
 					(emission.outcome === "pending" || emission.outcome === "unknown"),
 			)
 		) {
-			throw new LedgerEvidenceError(
-				destination,
-				"<enrollment>",
-				"publish outcome is unresolved at enrollment",
-			);
+			throw new UnresolvedEnrollmentError(destination);
 		}
 
 		flume.on(topic, name, handler, subscription);
@@ -316,19 +318,15 @@ export class DeliveryLedger {
 				ledgerTopic !== destination.topic ||
 				!message.topic.equals(sub.topic)
 			) {
-				this.fail(
-					destination,
-					ledgerKey,
-					`misrouted from ${ledgerTopic} via ${message.topic.name}`,
-				);
+				this.fail({ destination, key: ledgerKey, problem: "misrouted" });
 				return;
 			}
 			if (message.instanceId !== destination.instanceId) {
-				this.fail(
+				this.fail({
 					destination,
-					ledgerKey,
-					"delivery instance does not match its destination",
-				);
+					key: ledgerKey,
+					problem: "foreign-instance",
+				});
 				return;
 			}
 
@@ -336,9 +334,8 @@ export class DeliveryLedger {
 			if (evidence) evidence.deliveries += 1;
 		} catch (error) {
 			this.fail(
-				destination,
-				message.id,
-				`invalid delivery evidence: ${String(error)}`,
+				{ destination, key: message.id, problem: "unreadable-delivery" },
+				{ cause: error },
 			);
 		} finally {
 			this.changed();
@@ -352,7 +349,7 @@ export class DeliveryLedger {
 		const watch = this.watches.get(destinationId(destination));
 		const emission = this.emissions.get(emissionId(destination.topic, key));
 		if (!watch || !emission || emission.order < watch.since) {
-			this.fail(destination, key, "no matching entitlement");
+			this.fail({ destination, key, problem: "no-entitlement" });
 			return undefined;
 		}
 
@@ -393,11 +390,11 @@ export class DeliveryLedger {
 				if (evidence) {
 					const problem = evidenceProblem(emission, evidence);
 					if (problem)
-						throw new LedgerEvidenceError(
-							watch.destination,
-							emission.key,
+						throw new LedgerEvidenceError({
+							destination: watch.destination,
+							key: emission.key,
 							problem,
-						);
+						});
 				}
 
 				const admitted =
@@ -419,12 +416,8 @@ export class DeliveryLedger {
 		return missing;
 	}
 
-	private fail(
-		destination: LedgerDestination,
-		key: string,
-		reason: string,
-	): void {
-		this.violation ??= new LedgerEvidenceError(destination, key, reason);
+	private fail(failure: LedgerEvidenceFailure, options?: ErrorOptions): void {
+		this.violation ??= new LedgerEvidenceError(failure, options);
 	}
 
 	private changed(): void {
@@ -454,19 +447,17 @@ function destinationFor({
 function evidenceProblem(
 	emission: Emission,
 	evidence: Evidence,
-): string | undefined {
+): LedgerEvidenceProblem | undefined {
 	if (emission.outcome === "refused" || emission.outcome === "rejected") {
-		return `unexpected evidence for ${emission.outcome} publication`;
+		return "evidence-for-failed-publish";
 	}
 
-	if (evidence.effect.size > 1) return "multiple committed effects";
+	if (evidence.effect.size > 1) return "multiple-effects";
 	if (!emission.allowRedelivery) {
-		if (evidence.deliveries > 1)
-			return "repeated delivery outside a declared fault";
-		if (evidence.parking.size > 1)
-			return "multiple parked records outside a declared fault";
+		if (evidence.deliveries > 1) return "repeated-delivery";
+		if (evidence.parking.size > 1) return "multiple-parked-records";
 		if (evidence.effect.size > 0 && evidence.parking.size > 0) {
-			return "effect and parking both recorded outside a declared fault";
+			return "effect-and-parking";
 		}
 	}
 
