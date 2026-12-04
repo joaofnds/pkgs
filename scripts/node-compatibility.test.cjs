@@ -155,7 +155,7 @@ describe("flume adapter consumers", () => {
 	];
 
 	for (const { library, factory, broker, options } of adapters) {
-		test(`constructs the ${library} broker from its required options without dialling`, async () => {
+		test(`constructs the ${library} broker from its required options and closes it unconnected`, async () => {
 			const consumerRequire = createRequire(
 				join(packagesRoot, library, "package.json"),
 			);

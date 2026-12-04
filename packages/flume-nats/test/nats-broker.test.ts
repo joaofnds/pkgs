@@ -18,6 +18,8 @@ import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	AckPolicy,
 	DeliverPolicy,
+	JetStreamApiCodes,
+	JetStreamApiError,
 	JetStreamManager,
 	jetstreamManager,
 	RetentionPolicy,
@@ -218,6 +220,13 @@ describe("NatsBroker", () => {
 
 	describe("declare", () => {
 		it("creates the record stream holding one entry per subject", async () => {
+			await manager.streams.delete("flume_topology").catch((error: unknown) => {
+				if (
+					!(error instanceof JetStreamApiError) ||
+					error.code !== JetStreamApiCodes.StreamNotFound
+				)
+					throw error;
+			});
 			const broker = await connectedBroker();
 
 			await broker.declare({ topics: [], subscriptions: [] });
