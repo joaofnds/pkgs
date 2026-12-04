@@ -224,7 +224,9 @@ export class NatsBroker implements Broker {
 	}
 
 	private closeOnArrival(dialled: Promise<Session>): void {
-		dialled.then((late) => late.connection.close()).catch(() => {});
+		dialled
+			.then((late) => late.connection.close())
+			.catch((cause: unknown) => this.probe.abandonedConnectionFailed(cause));
 	}
 
 	private open(): Session {

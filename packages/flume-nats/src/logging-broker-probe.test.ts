@@ -76,6 +76,23 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
+	it("logs a failure of a connection its start abandoned at warn", () => {
+		probe.abandonedConnectionFailed({
+			name: "ConnectionError",
+			message: "dial refused",
+		});
+
+		expect(logger.lines).toEqual([
+			{
+				level: "warn",
+				event: "flume.broker.abandoned_connection_failed",
+				fields: {
+					failure: { name: "ConnectionError", message: "dial refused" },
+				},
+			},
+		]);
+	});
+
 	it("logs a delivery failure at error with the reason", () => {
 		const context = {
 			subject: "flume.orders",

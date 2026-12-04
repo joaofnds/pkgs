@@ -5,6 +5,7 @@ export class NoopBrokerProbe implements BrokerProbe {
 	disconnected(): void {}
 	reconnected(): void {}
 	statusWatchFailed(): void {}
+	abandonedConnectionFailed(): void {}
 	deliveryFailed(): void {}
 	consumerStopped(): void {}
 	consumerStalled(): void {}

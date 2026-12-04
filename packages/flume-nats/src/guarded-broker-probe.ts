@@ -42,6 +42,12 @@ export class GuardedBrokerProbe implements BrokerProbe {
 		observeSafely(() => this.delegate.statusWatchFailed(observeFailure(cause)));
 	}
 
+	abandonedConnectionFailed(cause: unknown): void {
+		observeSafely(() =>
+			this.delegate.abandonedConnectionFailed(observeFailure(cause)),
+		);
+	}
+
 	retryFallback(fallback: RetryFallback): void {
 		observeSafely(() =>
 			this.delegate.retryFallback?.(

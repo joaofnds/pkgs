@@ -15,6 +15,7 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	disconnectedCount = 0;
 	reconnectedCount = 0;
 	readonly statusWatchFailures: FailureObservation[] = [];
+	readonly abandonedConnectionFailures: FailureObservation[] = [];
 	readonly retryFallbacks: RetryFallback[] = [];
 	readonly deliveryFailures: DeliveryFailure[] = [];
 	readonly consumerStoppedCalls: ConsumerStop[] = [];
@@ -45,6 +46,10 @@ export class RecordingBrokerProbe implements BrokerProbe {
 
 	statusWatchFailed(cause: FailureObservation): void {
 		this.statusWatchFailures.push(cause);
+	}
+
+	abandonedConnectionFailed(cause: FailureObservation): void {
+		this.abandonedConnectionFailures.push(cause);
 	}
 
 	retryFallback(fallback: RetryFallback): void {

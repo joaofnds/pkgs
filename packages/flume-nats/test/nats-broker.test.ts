@@ -46,6 +46,7 @@ import {
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { NatsBrokerAlreadyConnectedError, natsBroker } from "../src/index";
+import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { brokerUrl } from "./broker-url";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -300,6 +301,35 @@ describe("NatsBroker", () => {
 				async () =>
 					(await connectionsOf("billing", "closed")) === closed + 1 &&
 					(await connectionsOf("billing")) === open,
+				5_000,
+			);
+		});
+
+		it("reports a connection that fails after its signal aborted to its broker probe", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.holdNew();
+			const probe = new RecordingBrokerProbe();
+			const broker = natsBroker({ servers: [proxy.url], probe })(
+				createFlumeInstance({ clock: new SystemClock(), random }),
+			);
+			const dial = new AbortController();
+			const connecting = broker.connect(dial.signal).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+			await pollUntil(
+				"the broker dials",
+				() => proxy.connectionsHeld > 0,
+				1_000,
+			);
+			dial.abort();
+			await connecting;
+
+			proxy.close();
+
+			await pollUntil(
+				"the broker probe hears of the failed connection",
+				() => probe.abandonedConnectionFailures.length === 1,
 				5_000,
 			);
 		});

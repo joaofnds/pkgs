@@ -44,6 +44,12 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		return this.logger.error("flume.broker.status_watch_failed", { failure });
 	}
 
+	abandonedConnectionFailed(failure: FailureObservation) {
+		return this.logger.warn("flume.broker.abandoned_connection_failed", {
+			failure,
+		});
+	}
+
 	retryFallback({ owner, reason }: RetryFallback) {
 		return this.logger.warn("flume.broker.retry_fallback", { owner, reason });
 	}

@@ -28,6 +28,7 @@ describe(GuardedBrokerProbe, () => {
 		probe.disconnected();
 		probe.reconnected();
 		probe.statusWatchFailed(new TypeError("status stream failed"));
+		probe.abandonedConnectionFailed(new RangeError("dial refused"));
 		const internal = { ...pullFailure, privateField: "not for probes" };
 		probe.deliveryFailed(internal);
 		probe.consumerStopped({
@@ -53,6 +54,9 @@ describe(GuardedBrokerProbe, () => {
 		expect(delegate.reconnectedCount).toBe(1);
 		expect(delegate.statusWatchFailures).toEqual([
 			{ name: "TypeError", message: "status stream failed" },
+		]);
+		expect(delegate.abandonedConnectionFailures).toEqual([
+			{ name: "RangeError", message: "dial refused" },
 		]);
 		expect(delegate.deliveryFailures).toEqual([pullFailure]);
 		expect(Object.isFrozen(delegate.deliveryFailures[0])).toBe(true);
@@ -105,6 +109,9 @@ describe(GuardedBrokerProbe, () => {
 		expect(() => throwing.disconnected()).not.toThrow();
 		expect(() => throwing.reconnected()).not.toThrow();
 		expect(() => throwing.statusWatchFailed(new Error("x"))).not.toThrow();
+		expect(() =>
+			throwing.abandonedConnectionFailed(new Error("x")),
+		).not.toThrow();
 		expect(() => throwing.deliveryFailed(pullFailure)).not.toThrow();
 		expect(() =>
 			throwing.consumerStopped({
