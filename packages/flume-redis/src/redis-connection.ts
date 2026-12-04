@@ -40,21 +40,19 @@ export function openReadingConnection(
 	);
 }
 
-const UNAVAILABLE_REPLIES: ReadonlySet<string> = new Set([
-	"LOADING",
-	"BUSY",
-	"MASTERDOWN",
-	"UNBLOCKED",
+const PERMANENT_REPLIES: ReadonlySet<string> = new Set([
+	"NOPERM",
+	"NOGROUP",
+	"WRONGTYPE",
+	"OOM",
 ]);
 
 export function isErrorCode(error: unknown, code: string): boolean {
 	return error instanceof ErrorReply && replyCode(error) === code;
 }
 
-export function isUnavailableReply(error: unknown): boolean {
-	return (
-		error instanceof ErrorReply && UNAVAILABLE_REPLIES.has(replyCode(error))
-	);
+export function isPermanentReply(error: unknown): boolean {
+	return error instanceof ErrorReply && PERMANENT_REPLIES.has(replyCode(error));
 }
 
 function replyCode(error: ErrorReply): string {

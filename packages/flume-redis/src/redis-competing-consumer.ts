@@ -7,7 +7,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume";
 import {
-	isUnavailableReply,
+	isPermanentReply,
 	READ_BLOCK_MS,
 	RedisConnection,
 	RedisReadingConnection,
@@ -56,7 +56,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	}
 
 	private async read(): Promise<void> {
-		let unavailable = 0;
+		let failedReads = 0;
 		while (!this.stopping) {
 			const free = this.sub.slots - this.inFlight.size;
 			if (free === 0) {
@@ -66,17 +66,17 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 			try {
 				const batch = await this.readBatch(free);
-				unavailable = 0;
+				failedReads = 0;
 				this.owner.resume();
 				for (const msg of batch) this.dispatch(msg);
 			} catch (cause) {
-				if (isUnavailableReply(cause)) {
+				if (isPermanentReply(cause)) {
+					this.end(cause);
+				} else if (this.reader.isReady) {
 					this.owner.stall();
 					await this.pause(
-						reconnectDelayMs(this.instance.random, unavailable++),
+						reconnectDelayMs(this.instance.random, failedReads++),
 					);
-				} else if (this.reader.isReady) {
-					this.end(cause);
 				} else {
 					this.owner.stall();
 					await this.reconnected();

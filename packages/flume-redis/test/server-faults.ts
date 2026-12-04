@@ -68,14 +68,8 @@ export class ServerFaults {
 	}
 
 	async replicaOfMissingPrimary(): Promise<ServerFault> {
-		const previous = await this.inspector.configGet([
-			"replica-serve-stale-data",
-			"replica-read-only",
-		]);
-		await this.inspector.configSet({
-			"replica-serve-stale-data": "no",
-			"replica-read-only": "no",
-		});
+		const previous = await this.inspector.configGet("replica-serve-stale-data");
+		await this.inspector.configSet("replica-serve-stale-data", "no");
 		await this.inspector.sendCommand(["REPLICAOF", "127.0.0.1", "1"]);
 		await this.answering("MASTERDOWN");
 
