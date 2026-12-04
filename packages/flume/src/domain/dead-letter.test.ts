@@ -324,7 +324,7 @@ describe(DeadLetter, () => {
 			namespace: "n".repeat(64),
 			subscription: "s".repeat(64),
 			delivery: DeliveryMode.Broadcast,
-			instanceId: "\0".repeat(128),
+			instanceId: "f".repeat(16),
 		});
 		const position = String(Number.MAX_SAFE_INTEGER);
 		const body = new Uint8Array(MAX_LIVE_FRAME_BYTES + 512).fill(0xfe);

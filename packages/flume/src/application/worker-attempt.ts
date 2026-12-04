@@ -1,8 +1,8 @@
-import { validateAddressPart } from "../domain/address-part";
 import { DeadLetter, ParkingSource } from "../domain/dead-letter";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Envelope } from "../domain/envelope";
 import { Event } from "../domain/event";
+import { INSTANCE_ID_FORM, isInstanceId } from "../domain/instance-id";
 import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
 import { PermanentFailure } from "../domain/permanent-failure";
 import { Subscription } from "../domain/subscription";
@@ -225,7 +225,7 @@ export class WorkerAttempt {
 				"present exactly for broadcast deliveries",
 			);
 		}
-		if (instanceId !== undefined)
-			validateAddressPart(instanceId, "delivery.instanceId");
+		if (instanceId !== undefined && !isInstanceId(instanceId))
+			throw new InvalidDeliveryError("instanceId", INSTANCE_ID_FORM);
 	}
 }

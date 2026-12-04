@@ -24,7 +24,7 @@ describe(ParkingAddress, () => {
 		namespace: "billing",
 		subscription: "charge",
 		delivery: DeliveryMode.Broadcast,
-		instanceId: "instance-1",
+		instanceId: "0123456789abcdef",
 	};
 
 	it.each<[string, Partial<Props>]>([
@@ -44,7 +44,7 @@ describe(ParkingAddress, () => {
 
 		const other = new ParkingAddress({
 			...broadcast,
-			instanceId: "instance-2",
+			instanceId: "fedcba9876543210",
 		});
 
 		expect(member.equals(other)).toBe(false);
@@ -64,7 +64,7 @@ describe(ParkingAddress, () => {
 		],
 		[
 			"a competing address with an instance",
-			{ ...competing, instanceId: "instance-1" },
+			{ ...competing, instanceId: "0123456789abcdef" },
 			"instanceId",
 		],
 		[
@@ -73,6 +73,21 @@ describe(ParkingAddress, () => {
 			"instanceId",
 		],
 		["an empty instance", { ...broadcast, instanceId: "" }, "instanceId"],
+		[
+			"an uppercase instance",
+			{ ...broadcast, instanceId: "0123456789ABCDEF" },
+			"instanceId",
+		],
+		[
+			"a 15-character instance",
+			{ ...broadcast, instanceId: "0123456789abcde" },
+			"instanceId",
+		],
+		[
+			"a 17-character instance",
+			{ ...broadcast, instanceId: "0123456789abcdef0" },
+			"instanceId",
+		],
 	])("refuses %s, naming the part", (_, props, part) => {
 		expect(() => new ParkingAddress(props)).toThrow(
 			anError(InvalidFlumeConfigurationError, {

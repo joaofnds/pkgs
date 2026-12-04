@@ -16,7 +16,6 @@ import {
 	type EventHandler,
 	EventId,
 	InvalidDeliveryError,
-	InvalidFlumeConfigurationError,
 	JsonCodec,
 	MAX_EVENT_ID_LENGTH,
 	MAX_LIVE_FRAME_BYTES,
@@ -311,14 +310,14 @@ describe(Worker, () => {
 			count: 2,
 		});
 
-		const [parked] = broker.publishedTo(sub.parkingAddress("fake-instance"));
+		const [parked] = broker.publishedTo(sub.parkingAddress(broker.instanceId));
 		expect(parked.body.byteLength).toBeLessThanOrEqual(MAX_PARKING_FRAME_BYTES);
 		const original = DeadLetter.parse(parked.body);
 		expect(original.originalId).toBe(id.key());
 		expect(original.body).toEqual(body);
 		expect(original.details).toEqual({
 			source: { cause: "attempts-exhausted", eventId: id.key() },
-			destination: sub.parkingAddress("fake-instance").key(),
+			destination: sub.parkingAddress(broker.instanceId).key(),
 			deliveryCount: 2,
 			parkedAt: clock.now(),
 			handlerInvoked: false,
@@ -437,24 +436,27 @@ describe(Worker, () => {
 		});
 	});
 
-	it("rejects a broadcast delivery with an empty instance identity", async () => {
-		const receiver = new FakeBroker("");
-		const sub = subscription({
-			maxAttempts: 1,
-			delivery: DeliveryMode.Broadcast,
-		});
-		await running(sub, { consumer: receiver });
+	it.each(["", "fake-instance", "0123456789ABCDEF", "0123456789abcdef0"])(
+		"rejects a broadcast delivery with the instance id %p",
+		async (instanceId) => {
+			const receiver = new FakeBroker(instanceId);
+			const sub = subscription({
+				maxAttempts: 1,
+				delivery: DeliveryMode.Broadcast,
+			});
+			await running(sub, { consumer: receiver });
 
-		const delivering = receiver.deliverFresh(sub, {
-			id: "1",
-			body: envelopeBytes({}),
-		});
+			const delivering = receiver.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+			});
 
-		expect(await rejectionOf(delivering)).toEqual(
-			anError(InvalidFlumeConfigurationError, { field: "delivery.instanceId" }),
-		);
-		expect(handler.events).toHaveLength(0);
-	});
+			expect(await rejectionOf(delivering)).toEqual(
+				anError(InvalidDeliveryError, { field: "instanceId" }),
+			);
+			expect(handler.events).toHaveLength(0);
+		},
+	);
 
 	it("acks and reports a processed message on a fresh delivery", async () => {
 		const sub = subscription();

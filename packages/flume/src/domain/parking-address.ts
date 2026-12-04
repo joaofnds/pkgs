@@ -1,5 +1,5 @@
-import { validateAddressPart } from "./address-part";
 import { DeliveryMode, validateDeliveryMode } from "./delivery-mode";
+import { INSTANCE_ID_FORM, isInstanceId } from "./instance-id";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
 import { validateName } from "./name";
 import { Topic } from "./topic";
@@ -28,8 +28,11 @@ export class ParkingAddress {
 				"parking.instanceId",
 				"present exactly for broadcast parking",
 			);
-		if (instanceId !== undefined)
-			validateAddressPart(instanceId, "parking.instanceId");
+		if (instanceId !== undefined && !isInstanceId(instanceId))
+			throw new InvalidFlumeConfigurationError(
+				"parking.instanceId",
+				INSTANCE_ID_FORM,
+			);
 		this.topic = topic;
 		this.namespace = namespace;
 		this.subscription = subscription;

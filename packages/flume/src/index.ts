@@ -26,7 +26,6 @@ export * from "./codec/json-codec";
 export * from "./codec/json-decoding-error";
 export * from "./codec/json-encoding-error";
 export * from "./codec/payload-too-large-error";
-export * from "./domain/address-part";
 export * from "./domain/dead-letter";
 export * from "./domain/delivery-mode";
 export * from "./domain/delivery-settings";

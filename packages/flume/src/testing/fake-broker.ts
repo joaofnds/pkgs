@@ -44,7 +44,7 @@ export class FakeBroker implements Broker {
 	private sequence = 0;
 	private ackError: unknown;
 
-	constructor(private readonly instanceId = "fake-instance") {}
+	constructor(readonly instanceId = "0000000000000001") {}
 
 	failAcksWith(error: unknown): void {
 		this.ackError = error;
