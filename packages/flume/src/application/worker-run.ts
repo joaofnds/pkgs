@@ -80,7 +80,11 @@ export class WorkerRun {
 			);
 
 		if (this.subscriptions.has(sub.key()))
-			throw new DuplicateSubscriptionError(sub.topic.name, sub.name);
+			throw new DuplicateSubscriptionError(
+				sub.topic.name,
+				sub.namespace,
+				sub.name,
+			);
 
 		const binding = new WorkerSubscription(sub, (failure, source) =>
 			this.failed(failure, source),

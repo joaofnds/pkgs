@@ -1,11 +1,13 @@
 export class DuplicateSubscriptionError extends Error {
+	override readonly name = "DuplicateSubscriptionError";
+
 	constructor(
 		readonly topic: string,
-		readonly name: string,
+		readonly namespace: string | undefined,
+		readonly subscription: string,
 	) {
 		super(
-			`a subscription for topic "${topic}" with name "${name}" is already registered`,
+			`subscription "${subscription}" of namespace "${namespace}" on topic "${topic}" is already registered`,
 		);
-		this.name = "DuplicateSubscriptionError";
 	}
 }

@@ -243,11 +243,29 @@ describe(Flume, () => {
 	});
 
 	describe("when registering", () => {
-		it("rejects two subscriptions with the same topic and name", () => {
+		it("rejects a second subscription with the same identity, naming it", () => {
 			flume.on("user.created", "send-welcome", new RecordingHandler());
 
 			const again = () =>
 				flume.on("user.created", "send-welcome", new RecordingHandler());
+
+			expect(again).toThrow(
+				expect.objectContaining({
+					name: "DuplicateSubscriptionError",
+					topic: "user.created",
+					namespace: "billing",
+					subscription: "send-welcome",
+				}),
+			);
+		});
+
+		it("rejects a second subscription with the same identity and another delivery mode", () => {
+			flume.on("user.created", "send-welcome", new RecordingHandler());
+
+			const again = () =>
+				flume.on("user.created", "send-welcome", new RecordingHandler(), {
+					delivery: DeliveryMode.Broadcast,
+				});
 
 			expect(again).toThrow(DuplicateSubscriptionError);
 		});

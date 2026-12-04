@@ -80,12 +80,7 @@ export class Subscription {
 	}
 
 	key(): string {
-		return JSON.stringify([
-			this.topic.key(),
-			this.namespace,
-			this.name,
-			this.delivery,
-		]);
+		return JSON.stringify([this.topic.key(), this.namespace, this.name]);
 	}
 
 	parkingTopic(instanceId?: string): Topic {
