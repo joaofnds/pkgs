@@ -15,6 +15,7 @@ import {
 	HEADER_LENGTH_OFFSET,
 	ID_LENGTH_OFFSET,
 	PRODUCER_LENGTH_OFFSET,
+	TIMESTAMP_OFFSET,
 	VERSION,
 } from "./envelope-format";
 
@@ -165,11 +166,38 @@ describe(Envelope, () => {
 		);
 	});
 
-	it("rejects a timestamp that is not a date", () => {
+	it.each([
+		["not a number", Number.NaN],
+		["fractional", 42.5],
+		["past the date range", 8.64e15 + 1],
+		["before the date range", -8.64e15 - 1],
+	])("rejects a timestamp that is %s", (_, time) => {
 		const frame = emptyFrame();
-		new DataView(frame.buffer).setFloat64(3, Number.NaN);
+		new DataView(frame.buffer).setFloat64(TIMESTAMP_OFFSET, time);
 
 		expect(() => Envelope.parse(frame)).toThrow(
+			anError(InvalidEnvelopeError, { field: "timestamp" }),
+		);
+	});
+
+	it.each([
+		["the latest", 8.64e15],
+		["the earliest", -8.64e15],
+	])("reads %s time a date can hold", (_, time) => {
+		const frame = emptyFrame();
+		new DataView(frame.buffer).setFloat64(TIMESTAMP_OFFSET, time);
+
+		expect(Envelope.parse(frame).dispatchedAt.getTime()).toBe(time);
+	});
+
+	it("refuses to frame an invalid date", () => {
+		const invalid = new Envelope({
+			id,
+			dispatchedAt: new Date(Number.NaN),
+			payload: new Uint8Array(),
+		});
+
+		expect(() => invalid.toBytes()).toThrow(
 			anError(InvalidEnvelopeError, { field: "timestamp" }),
 		);
 	});

@@ -106,7 +106,7 @@ export class Envelope {
 	}
 
 	private static validateTimestamp(time: number): void {
-		if (!Number.isSafeInteger(time) || Math.abs(time) > 8_640_000_000_000_000) {
+		if (!Number.isInteger(time) || Number.isNaN(new Date(time).getTime())) {
 			throw new InvalidEnvelopeError("timestamp");
 		}
 	}
