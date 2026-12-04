@@ -293,6 +293,27 @@ describe("NatsBroker", () => {
 			expect(await connecting).toBe(reason);
 		});
 
+		it("dials nothing when its signal has already aborted", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.holdNew();
+			const broker = natsBroker({ servers: [proxy.url] })(
+				createFlumeInstance({ clock: new SystemClock(), random }),
+			);
+			brokers.push(broker);
+			const reason = new Error("gave up");
+
+			const connecting = await broker.connect(AbortSignal.abort(reason)).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+			const closing = await broker.close(AbortSignal.abort()).then(
+				() => "closed",
+				(error: unknown) => error,
+			);
+			expect([connecting, closing]).toEqual([reason, "closed"]);
+		});
+
 		it("closes a connection that arrives after its signal aborted", async () => {
 			const broker = natsBroker({
 				servers: [brokerUrl()],

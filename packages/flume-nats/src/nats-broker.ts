@@ -236,6 +236,7 @@ export class NatsBroker implements Broker {
 
 	private async dialUntilConnected(signal: AbortSignal): Promise<void> {
 		for (let failures = 0; ; failures++) {
+			signal.throwIfAborted();
 			const dialled = this.dial();
 			try {
 				this.session = await untilAborted(dialled, signal);
