@@ -1,35 +1,46 @@
 import { describe, expect, it } from "bun:test";
-import {
-	JetStreamError,
-	JetStreamStatusError,
-} from "@nats-io/jetstream/internal";
-import { isUnansweredPull } from "./unanswered-pull";
+import { ConsumerNotification } from "@nats-io/jetstream";
+import { reportsUnansweredPull } from "./unanswered-pull";
 
-describe(isUnansweredPull, () => {
-	it.each([
+async function* noticesOf(
+	...notices: ConsumerNotification[]
+): AsyncIterable<ConsumerNotification> {
+	yield* notices;
+}
+
+describe(reportsUnansweredPull, () => {
+	it.each<{ failure: string; notice: ConsumerNotification }>([
 		{
 			failure: "no JetStream server answering",
-			error: new JetStreamStatusError("no responders", 503),
+			notice: { type: "no_responders", code: 503 },
 		},
 		{
 			failure: "heartbeats missed while the pull waited",
-			error: new JetStreamError("heartbeats missed"),
+			notice: { type: "heartbeats_missed", count: 2 },
 		},
-	])("reads $failure as an unanswered pull", ({ error }) => {
-		expect(isUnansweredPull(error)).toBe(true);
+	])("reads $failure as an unanswered pull", async ({ notice }) => {
+		const notices = noticesOf(
+			{ type: "discard", messagesLeft: 1, bytesLeft: 0 },
+			notice,
+		);
+
+		expect(await reportsUnansweredPull(notices)).toBe(true);
 	});
 
-	it.each([
+	it.each<{ failure: string; notice: ConsumerNotification }>([
 		{
 			failure: "a deleted consumer",
-			error: new JetStreamStatusError("consumer deleted", 409),
+			notice: { type: "consumer_deleted", code: 409, description: "" },
 		},
 		{
-			failure: "a bad request",
-			error: new JetStreamStatusError("bad request", 400),
+			failure: "a missing consumer",
+			notice: { type: "consumer_not_found", name: "c", stream: "s", count: 1 },
 		},
-		{ failure: "any other error", error: new Error("boom") },
-	])("reads $failure as something else", ({ error }) => {
-		expect(isUnansweredPull(error)).toBe(false);
+	])("reads $failure as something else", async ({ notice }) => {
+		expect(await reportsUnansweredPull(noticesOf(notice))).toBe(false);
+	});
+
+	it("reads a pull that reported nothing as answered", async () => {
+		expect(await reportsUnansweredPull(noticesOf())).toBe(false);
 	});
 });

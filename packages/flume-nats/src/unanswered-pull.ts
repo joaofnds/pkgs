@@ -1,14 +1,15 @@
-import {
-	JetStreamError,
-	JetStreamStatusError,
-} from "@nats-io/jetstream/internal";
+import { ConsumerNotification } from "@nats-io/jetstream";
 
-const NO_RESPONDERS = 503;
+const UNANSWERED: ReadonlySet<ConsumerNotification["type"]> = new Set([
+	"no_responders",
+	"heartbeats_missed",
+]);
 
-export function isUnansweredPull(error: unknown): boolean {
-	if (error instanceof JetStreamStatusError)
-		return error.code === NO_RESPONDERS;
-	// In a pull, the driver throws a bare JetStreamError only when the server's
-	// heartbeats stopped arriving, so the type alone identifies that failure.
-	return error instanceof JetStreamError;
+export async function reportsUnansweredPull(
+	notices: AsyncIterable<ConsumerNotification>,
+): Promise<boolean> {
+	for await (const notice of notices) {
+		if (UNANSWERED.has(notice.type)) return true;
+	}
+	return false;
 }

@@ -10,7 +10,7 @@ import { Consumer, ConsumerMessages } from "@nats-io/jetstream";
 import { NatsConnectionState } from "./nats-connection-state";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
 import { pullSubject } from "./nats-names";
-import { isUnansweredPull } from "./unanswered-pull";
+import { reportsUnansweredPull } from "./unanswered-pull";
 
 export const MAX_PULL_EXPIRY_MS = 5_000;
 
@@ -66,18 +66,17 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 			}
 
 			try {
-				await this.fetch(free);
-				unanswered = 0;
-				this.progressed();
-			} catch (cause) {
-				if (isUnansweredPull(cause)) {
+				if (await this.fetch(free)) {
+					unanswered = 0;
+					this.progressed();
+				} else {
 					this.owner.stall();
 					await this.pause(
 						reconnectDelayMs(this.instance.random, unanswered++),
 					);
-				} else {
-					this.end(cause);
 				}
+			} catch (cause) {
+				this.end(cause);
 			}
 		}
 	}
@@ -110,16 +109,25 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		this.owner.fail("failed", cause);
 	}
 
-	private async fetch(free: number): Promise<void> {
-		this.pull = await this.consumer.fetch({
+	/** Resolves false when no server answered the pull, which a later pull can survive. */
+	private async fetch(free: number): Promise<boolean> {
+		const pull = await this.consumer.fetch({
 			max_messages: free,
 			expires: pullExpiryMs(this.sub.leaseMs),
 		});
-		if (this.stopping) this.pull.stop();
+		this.pull = pull;
+		const unanswered = reportsUnansweredPull(pull.status());
+		if (this.stopping) pull.stop();
 
-		for await (const msg of this.pull) {
-			this.progressed();
-			this.dispatch(new NatsDeliveredMessage(this.sub.topic, msg));
+		try {
+			for await (const msg of pull) {
+				this.progressed();
+				this.dispatch(new NatsDeliveredMessage(this.sub.topic, msg));
+			}
+			return true;
+		} catch (cause) {
+			if (await unanswered) return false;
+			throw cause;
 		}
 	}
 
