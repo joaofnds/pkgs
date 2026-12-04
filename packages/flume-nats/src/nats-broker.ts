@@ -34,7 +34,10 @@ import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 import { NatsBrokerAlreadyConnectedError } from "./nats-broker-already-connected-error";
 import { NatsBrokerNotConnectedError } from "./nats-broker-not-connected-error";
-import { NatsBrokerOptions } from "./nats-broker-options";
+import {
+	NatsBrokerOptions,
+	validateNatsBrokerOptions,
+} from "./nats-broker-options";
 import { NatsCompetingConsumer } from "./nats-competing-consumer";
 import { connectionOptions } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
@@ -68,6 +71,8 @@ export class NatsBroker implements Broker {
 		readonly instance: FlumeInstance,
 		private readonly options: NatsBrokerOptions,
 	) {
+		validateNatsBrokerOptions(options);
+
 		this.probe = new GuardedBrokerProbe(
 			options.probe ?? new LoggingBrokerProbe(),
 		);
