@@ -620,61 +620,143 @@ describe("RedisBroker", () => {
 			},
 		);
 
-		it("reads again as soon as its reading connection is back instead of waiting out its pause", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const topic = uniqueTopic();
-			const broker = await connectedBroker(
-				flumeInstance(new FakeClock()),
-				proxy.url,
-			);
-			const declared = declaration(topic, 1);
-			await broker.declare(declared);
-			const received: Uint8Array[] = [];
-			const release = Promise.withResolvers<void>();
-			const consumer = await broker.consume(
-				declared.subscriptions[0],
-				async (msg) => {
-					received.push(msg.body);
-					await release.promise;
-				},
-			);
-			consumers.push(consumer);
-			await broker.publish(
-				topic,
-				new Uint8Array([1]),
-				new EventId({ producer: "billing", value: "e-1" }),
-			);
-			await pollUntil(
-				"the first delivery arrives",
-				() => received.length === 1,
-				5_000,
-			);
-			const fault = await faults.busyScript();
-			release.resolve();
-			await pollUntil(
-				"the subscription reads stalled",
-				() => consumer.lifetime.state.status === "stalled",
-				5_000,
-			);
-			await fault.end();
-			proxy.refuseNew();
-			proxy.sever();
-			await pollUntil("the broker disconnects", () => !broker.connected, 5_000);
+		describe("when a read fails while the connection stays up", () => {
+			const openings: (() => void)[] = [];
 
-			proxy.acceptNew();
+			afterEach(() => {
+				for (const open of openings.splice(0)) open();
+			});
 
-			await pollUntil("the broker reconnects", () => broker.connected, 5_000);
-			await broker.publish(
-				topic,
-				new Uint8Array([2]),
-				new EventId({ producer: "billing", value: "e-2" }),
-			);
-			await pollUntil(
-				"the second delivery arrives",
-				() => received.length === 2,
-				5_000,
-			);
-			expect(consumer.lifetime.state.status).toBe("running");
+			async function heldSubscription(url = brokerUrl()) {
+				const clock = new FakeClock();
+				const topic = uniqueTopic();
+				const broker = await connectedBroker(
+					createFlumeInstance({ clock, random: new FakeRandom(0.5) }),
+					url,
+				);
+				const declared = declaration(topic, 1);
+				await broker.declare(declared);
+				const received: number[] = [];
+				let hold = Promise.withResolvers<void>();
+				let opened = false;
+				const consumer = await broker.consume(
+					declared.subscriptions[0],
+					async (msg) => {
+						received.push(msg.body[0]);
+						if (!opened) await hold.promise;
+					},
+				);
+				consumers.push(consumer);
+				openings.push(() => {
+					opened = true;
+					hold.resolve();
+				});
+
+				return {
+					broker,
+					clock,
+					consumer,
+					received,
+					async publish(n: number) {
+						await broker.publish(
+							topic,
+							new Uint8Array([n]),
+							new EventId({ producer: "billing", value: `e-${n}` }),
+						);
+					},
+					release() {
+						const held = hold;
+						hold = Promise.withResolvers<void>();
+						held.resolve();
+					},
+					async until(condition: string, met: () => boolean) {
+						await pollUntil(condition, met, 5_000);
+					},
+				};
+			}
+
+			async function pausedOnBusyServer(url = brokerUrl()) {
+				const subscription = await heldSubscription(url);
+				await subscription.publish(1);
+				await subscription.until(
+					"the first delivery arrives",
+					() => subscription.received.length === 1,
+				);
+				const fault = await faults.busyScript();
+				subscription.release();
+				await subscription.until(
+					"the subscription reads stalled",
+					() => subscription.consumer.lifetime.state.status === "stalled",
+				);
+				return { ...subscription, fault };
+			}
+
+			it("stops while it pauses", async () => {
+				const { consumer, fault } = await pausedOnBusyServer();
+				await using _ = fault;
+
+				await consumer.stop();
+
+				expect(consumer.lifetime.state.status).toBe("stopped");
+			});
+
+			it("pauses for the first delay again after a successful read ends a run of failures", async () => {
+				const subscription = await pausedOnBusyServer();
+				const { clock, consumer, received } = subscription;
+				clock.advance(125);
+				await subscription.until(
+					"the second failed read pauses",
+					() => clock.pendingTimers === 1,
+				);
+				await subscription.fault.end();
+				await subscription.publish(2);
+				clock.advance(250);
+				await subscription.until(
+					"the second delivery arrives",
+					() => received.length === 2,
+				);
+				await using _ = await faults.busyScript();
+				subscription.release();
+				await subscription.until(
+					"the subscription reads stalled again",
+					() => consumer.lifetime.state.status === "stalled",
+				);
+				await _.end();
+				await subscription.publish(3);
+
+				clock.advance(125);
+
+				await subscription.until(
+					"the third delivery arrives",
+					() => received.length === 3,
+				);
+			});
+
+			it("reads again as soon as its reading connection is back instead of waiting out its pause", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const subscription = await pausedOnBusyServer(proxy.url);
+				const { broker, consumer, received } = subscription;
+				await subscription.fault.end();
+				proxy.refuseNew();
+				proxy.sever();
+				await subscription.until(
+					"the broker disconnects",
+					() => !broker.connected,
+				);
+
+				proxy.acceptNew();
+
+				await subscription.until(
+					"the broker reconnects",
+					() => broker.connected,
+				);
+				await subscription.publish(2);
+				await subscription.until(
+					"the second delivery arrives",
+					() => received.length === 2,
+				);
+				expect(consumer.lifetime.state.status).toBe("running");
+			});
 		});
 	});
 
