@@ -1,4 +1,4 @@
-import { InvalidRetryPolicyError } from "./invalid-retry-policy-error";
+import { InvalidDeclarationError } from "./invalid-declaration-error";
 
 export const MIN_MAX_ATTEMPTS = 1;
 export const MAX_MAX_ATTEMPTS = 20;
@@ -13,9 +13,9 @@ export class RetryPolicy {
 			maxAttempts < MIN_MAX_ATTEMPTS ||
 			maxAttempts > MAX_MAX_ATTEMPTS
 		)
-			throw new InvalidRetryPolicyError({
-				minimum: MIN_MAX_ATTEMPTS,
-				maximum: MAX_MAX_ATTEMPTS,
+			throw new InvalidDeclarationError({
+				field: "subscription.maxAttempts",
+				requirement: `an integer from ${MIN_MAX_ATTEMPTS} through ${MAX_MAX_ATTEMPTS} attempts`,
 			});
 		this.maxAttempts = maxAttempts;
 	}
