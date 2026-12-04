@@ -65,8 +65,8 @@ abstract class ForwardingBroker implements Broker {
 		return this.inner.declare(declaration);
 	}
 
-	close(): Promise<void> {
-		return this.inner.close();
+	close(signal: AbortSignal): Promise<void> {
+		return this.inner.close(signal);
 	}
 
 	abstract publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void>;

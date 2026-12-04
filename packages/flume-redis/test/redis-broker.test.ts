@@ -10,6 +10,7 @@ import {
 import {
 	Broker,
 	Clock,
+	CloseIncompleteError,
 	createFlumeInstance,
 	DeadlineExceededError,
 	DeliveredMessage,
@@ -132,7 +133,9 @@ describe("RedisBroker", () => {
 
 	afterEach(async () => {
 		await Promise.all(consumers.map((consumer) => consumer.stop()));
-		await Promise.all(brokers.map((broker) => broker.close()));
+		await Promise.all(
+			brokers.map((broker) => broker.close(new AbortController().signal)),
+		);
 	});
 
 	function flumeInstance(clock: Clock = new SystemClock()): FlumeInstance {
@@ -621,7 +624,7 @@ describe("RedisBroker", () => {
 				await endedWith(refused.consumer, "NOPERM"),
 				await healthyReceives(),
 			]).toEqual([true, [new Uint8Array([2]), "running"]]);
-			await broker.close();
+			await broker.close(new AbortController().signal);
 			await inspector.aclDelUser(user);
 		});
 	});
@@ -752,6 +755,63 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when a close outlasts its signal", () => {
+		it("ends the connection still closing and rejects naming it", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const publishSent = Promise.withResolvers<void>();
+			proxy.filterConnections(() =>
+				holdRedisRepliesAfter((args) => {
+					const publish = args[0] === "XADD" && args.includes("NOMKSTREAM");
+					if (publish) publishSent.resolve();
+					return publish;
+				}),
+			);
+			const instance = flumeInstance();
+			const broker = await connectedBroker(instance, proxy.url);
+			const topic = uniqueTopic();
+			await broker.declare(declaration(topic));
+			const publishing = broker
+				.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				)
+				.then(
+					() => "published",
+					() => "rejected",
+				);
+			await publishSent.promise;
+			const deadline = new AbortController();
+			const reason = new Error("the stop deadline passed");
+
+			const closing = broker.close(deadline.signal).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+			await pollUntil(
+				"only the publishing connection is still closing",
+				() => proxy.activeConnections === 1,
+				1_000,
+			);
+			deadline.abort(reason);
+			const closed = await closing;
+			await pollUntil(
+				"every connection closes",
+				() => proxy.activeConnections === 0,
+				1_000,
+			);
+
+			expect([closed, await publishing]).toEqual([
+				expect.objectContaining({
+					constructor: CloseIncompleteError,
+					outstanding: [`flume:${instance.id}:publish`],
+					cause: reason,
+				}),
+				"rejected",
+			]);
+		});
+	});
+
 	describe("connected", () => {
 		it("reads disconnected before it connects", () => {
 			const broker = redisBroker({ url: brokerUrl() })(flumeInstance());
@@ -768,7 +828,7 @@ describe("RedisBroker", () => {
 		it("reads disconnected once closed", async () => {
 			const broker = await connectedBroker();
 
-			await broker.close();
+			await broker.close(new AbortController().signal);
 
 			expect(broker.connected).toBe(false);
 		});

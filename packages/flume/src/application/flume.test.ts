@@ -8,6 +8,7 @@ import {
 	spyOn,
 } from "bun:test";
 import {
+	CloseIncompleteError,
 	DeadlineExceededError,
 	DeliveryMode,
 	DuplicateSubscriptionError,
@@ -497,6 +498,77 @@ describe(Flume, () => {
 			expect(broker.connected).toBe(false);
 		});
 
+		it("leaves no timer behind once it stops", async () => {
+			await flume.start();
+
+			await flume.stop();
+
+			expect(clock.pendingTimers).toBe(0);
+		});
+
+		describe("when the broker's close outlasts the stop deadline", () => {
+			beforeEach(() => broker.holdCloses());
+
+			it("rejects at its default deadline of 30 s naming what the close left", async () => {
+				await flume.start();
+				const stopping = rejectionOf(flume.stop());
+
+				clock.advance(30_000);
+
+				expect(await stopping).toEqual(
+					anError(CloseIncompleteError, { outstanding: ["fake connection"] }),
+				);
+			});
+
+			it("ends the close with the stop deadline as its cause", async () => {
+				await flume.start();
+				const stopping = rejectionOf(flume.stop());
+
+				clock.advance(30_000);
+
+				expect(await stopping).toEqual(
+					anError(CloseIncompleteError, {
+						cause: anError(DeadlineExceededError, {
+							operation: "stop",
+							deadlineMs: 30_000,
+						}),
+					}),
+				);
+			});
+
+			it("keeps its deadline pending until 30 s have passed", async () => {
+				await flume.start();
+				const stopping = rejectionOf(flume.stop());
+
+				clock.advance(29_999);
+
+				expect(clock.pendingTimers).toBe(1);
+				clock.advance(1);
+				await stopping;
+			});
+
+			it("rejects at the stop deadline it was built with", async () => {
+				const bounded = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					clock,
+					probe: new FakeProbe(),
+					stopDeadlineMs: 5_000,
+				});
+				server.broker(bounded.instanceId).holdCloses();
+				await bounded.start();
+				const stopping = rejectionOf(bounded.stop());
+
+				clock.advance(5_000);
+
+				expect(await stopping).toEqual(
+					anError(CloseIncompleteError, {
+						cause: anError(DeadlineExceededError, { deadlineMs: 5_000 }),
+					}),
+				);
+			});
+		});
+
 		describe("when a consumer fails to stop", () => {
 			it("rejects and still closes the broker", async () => {
 				const failing = new Flume({
@@ -635,6 +707,27 @@ describe(Flume, () => {
 				anError(InvalidNameError, { kind: "namespace", value: "Billing" }),
 			);
 		});
+	});
+
+	describe("when the stop deadline is out of range", () => {
+		it.each([0, -1, 1.5, Number.NaN, 2 ** 31])(
+			"refuses a deadline of %p naming the stop deadline",
+			(stopDeadlineMs) => {
+				const construct = () =>
+					new Flume({
+						namespace: "billing",
+						broker: server.connect,
+						probe: new FakeProbe(),
+						stopDeadlineMs,
+					});
+
+				expect(construct).toThrow(
+					anError(InvalidFlumeConfigurationError, {
+						field: "stopDeadlineMs",
+					}),
+				);
+			},
+		);
 	});
 
 	describe("when the publish deadline is out of range", () => {

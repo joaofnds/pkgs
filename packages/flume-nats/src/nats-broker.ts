@@ -101,6 +101,8 @@ export class NatsBroker implements Broker {
 			await this.declareSubscription(sub, declaredAt);
 	}
 
+	// The driver's close skips the outbound flush and destroys the socket at
+	// once, so it never waits on the server and leaves the signal nothing to end.
 	async close(): Promise<void> {
 		await this.session?.connection.close();
 		this.session = undefined;

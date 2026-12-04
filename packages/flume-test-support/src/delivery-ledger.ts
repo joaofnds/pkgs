@@ -293,7 +293,7 @@ export class DeliveryLedger {
 			},
 			connect: (signal) => broker.connect(signal),
 			declare: (declaration) => broker.declare(declaration),
-			close: () => broker.close(),
+			close: (signal) => broker.close(signal),
 			publish: (topic, body, eventId) => broker.publish(topic, body, eventId),
 			prepare,
 			consume: async (sub, deliver) =>

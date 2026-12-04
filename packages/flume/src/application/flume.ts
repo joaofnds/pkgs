@@ -44,6 +44,7 @@ export interface StartOptions {
 }
 
 export const DEFAULT_START_DEADLINE_MS = 30_000;
+export const DEFAULT_STOP_DEADLINE_MS = 30_000;
 
 export interface TopicOptions {
 	readonly retention?: Retention;
@@ -54,6 +55,7 @@ export class Flume {
 	readonly instanceId: string;
 	private readonly broker: Broker;
 	private readonly clock: Clock;
+	private readonly stopDeadlineMs: number;
 	private readonly dispatcher: Dispatcher;
 	private readonly worker: Worker;
 	private readonly topics = new Map<string, TopicDeclaration>();
@@ -68,6 +70,7 @@ export class Flume {
 		random?: Random;
 		probe?: Probe;
 		publishDeadlineMs?: number;
+		stopDeadlineMs?: number;
 		onConsumerEnded?: ConsumerEndPolicy;
 	}) {
 		validateName(props.namespace, "namespace");
@@ -77,6 +80,12 @@ export class Flume {
 		const probe = props.probe ?? new LoggingProbe();
 
 		const publishDeadlineMs = publishDeadline(props.publishDeadlineMs);
+		const { stopDeadlineMs = DEFAULT_STOP_DEADLINE_MS } = props;
+		if (!isTimerDelay(stopDeadlineMs))
+			throw new InvalidFlumeConfigurationError({
+				field: "stopDeadlineMs",
+				requirement: `an integer from 1 through ${MAX_TIMER_DELAY_MS} ms`,
+			});
 		if (typeof props.broker !== "function")
 			throw new InvalidFlumeConfigurationError({
 				field: "broker",
@@ -90,6 +99,7 @@ export class Flume {
 		this.instanceId = instance.id;
 		this.broker = broker;
 		this.clock = clock;
+		this.stopDeadlineMs = stopDeadlineMs;
 		this.dispatcher = new Dispatcher(broker, codec, clock, random, probe, {
 			producer: props.namespace,
 			publishDeadlineMs,
@@ -205,11 +215,7 @@ export class Flume {
 				field: `start.${option}`,
 				requirement: "a supported option",
 			});
-		if (
-			!Number.isSafeInteger(deadlineMs) ||
-			deadlineMs < 1 ||
-			deadlineMs > MAX_TIMER_DELAY_MS
-		)
+		if (!isTimerDelay(deadlineMs))
 			throw new InvalidFlumeConfigurationError({
 				field: "start.deadlineMs",
 				requirement: `an integer from 1 through ${MAX_TIMER_DELAY_MS} ms`,
@@ -220,11 +226,24 @@ export class Flume {
 	}
 
 	async stop(): Promise<void> {
-		await this.starting?.catch(() => {});
+		const deadline = new AbortController();
+		const cancel = this.clock.after(this.stopDeadlineMs, () =>
+			deadline.abort(
+				new DeadlineExceededError({
+					operation: "stop",
+					deadlineMs: this.stopDeadlineMs,
+				}),
+			),
+		);
 
-		const [worker] = await Promise.allSettled([this.worker.stop()]);
-		await this.broker.close();
-		if (worker.status === "rejected") throw worker.reason;
+		try {
+			await this.starting?.catch(() => {});
+			const [worker] = await Promise.allSettled([this.worker.stop()]);
+			await this.broker.close(deadline.signal);
+			if (worker.status === "rejected") throw worker.reason;
+		} finally {
+			cancel();
+		}
 	}
 
 	private async runWithin(
@@ -257,10 +276,14 @@ export class Flume {
 			});
 			await this.worker.start();
 		} catch (failure) {
-			await this.broker.close().catch((rollback: unknown) => {
+			await this.broker.close(signal).catch((rollback: unknown) => {
 				throw new StartRollbackFailedError({ failure, rollback });
 			});
 			throw failure;
 		}
 	}
+}
+
+function isTimerDelay(ms: number): boolean {
+	return Number.isSafeInteger(ms) && ms >= 1 && ms <= MAX_TIMER_DELAY_MS;
 }

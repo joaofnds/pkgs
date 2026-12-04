@@ -125,7 +125,7 @@ export class ContractFixture {
 			...this.consumers.map((consumer) => consumer.stop()),
 		]);
 		const closes = await Promise.allSettled([
-			this.direct?.then((broker) => broker.close()),
+			this.direct?.then((broker) => broker.close(new AbortController().signal)),
 		]);
 		const failures = [...stops, ...closes].flatMap((stop) =>
 			stop.status === "rejected" ? [stop.reason] : [],

@@ -171,7 +171,7 @@ describe("flume adapter consumers", () => {
 			);
 
 			assert.ok(constructed instanceof adapter[broker]);
-			await constructed.close();
+			await constructed.close(new AbortController().signal);
 		});
 	}
 });

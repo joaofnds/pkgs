@@ -28,8 +28,8 @@ export class BrokerDecorator implements Broker {
 		return this.inner.declare(declaration);
 	}
 
-	close(): Promise<void> {
-		return this.inner.close();
+	close(signal: AbortSignal): Promise<void> {
+		return this.inner.close(signal);
 	}
 
 	publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {

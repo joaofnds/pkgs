@@ -3,6 +3,7 @@ import {
 	Broker,
 	BrokerFactory,
 	Bytes,
+	CloseIncompleteError,
 	Declaration,
 	DeliveredMessage,
 	EventId,
@@ -81,16 +82,27 @@ export class RedisBroker implements Broker {
 			await this.declareSubscription(sub, declaredAt);
 	}
 
-	async close(): Promise<void> {
-		const open = this.connections().filter((connection) => connection.isOpen);
-		for (const dialling of open.filter((connection) => !connection.isReady))
-			dialling.destroy();
+	async close(signal: AbortSignal): Promise<void> {
+		const open = this.roles().filter(({ connection }) => connection.isOpen);
+		for (const { connection } of open)
+			if (!connection.isReady) connection.destroy();
 
-		await Promise.all(
-			open
-				.filter((connection) => connection.isReady)
-				.map((connection) => connection.close()),
-		);
+		const ready = open.filter(({ connection }) => connection.isReady);
+		try {
+			await untilAborted(
+				Promise.all(ready.map(({ connection }) => connection.close())),
+				signal,
+			);
+		} catch (cause) {
+			if (!signal.aborted) throw cause;
+			const draining = ready.filter(({ connection }) => connection.isReady);
+			for (const { connection } of draining) connection.destroy();
+			if (draining.length > 0)
+				throw new CloseIncompleteError({
+					outstanding: draining.map(({ name }) => name),
+					cause,
+				});
+		}
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
@@ -145,7 +157,24 @@ export class RedisBroker implements Broker {
 	}
 
 	private connections(): RedisConnection[] {
-		return [this.control, this.publishing, this.transaction];
+		return this.roles().map(({ connection }) => connection);
+	}
+
+	private roles(): { name: string; connection: RedisConnection }[] {
+		return [
+			{
+				name: connectionName(this.instance, "control"),
+				connection: this.control,
+			},
+			{
+				name: connectionName(this.instance, "publish"),
+				connection: this.publishing,
+			},
+			{
+				name: connectionName(this.instance, "transaction"),
+				connection: this.transaction,
+			},
+		];
 	}
 
 	private async declareTopic(

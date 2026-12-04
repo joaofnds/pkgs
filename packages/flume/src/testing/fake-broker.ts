@@ -3,6 +3,7 @@ import { EventId } from "../domain/event-id";
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import {
 	activateConsumer,
@@ -54,6 +55,7 @@ export class FakeBroker implements Broker {
 	private consumerStopError: unknown;
 	private isConnected = false;
 	private holdingConnects = false;
+	private holdingCloses = false;
 	private isDialling = false;
 
 	constructor(
@@ -95,7 +97,7 @@ export class FakeBroker implements Broker {
 			this.server.declareSubscription(sub, serverTime);
 	}
 
-	async close(): Promise<void> {
+	async close(signal: AbortSignal): Promise<void> {
 		if (this.joined.some(({ member }) => !member.stopped))
 			throw new FakeBrokerMisuseError(
 				"closed-with-running-consumers",
@@ -103,8 +105,19 @@ export class FakeBroker implements Broker {
 			);
 		if (this.closeError !== undefined) throw this.closeError;
 
+		const held = this.holdingCloses && this.isConnected;
 		this.isDialling = false;
 		this.isConnected = false;
+		if (!held) return;
+
+		try {
+			await untilAborted(new Promise<never>(() => {}), signal);
+		} catch (cause) {
+			throw new CloseIncompleteError({
+				outstanding: ["fake connection"],
+				cause,
+			});
+		}
 	}
 
 	get published(): readonly PublishedMessage[] {
@@ -121,6 +134,10 @@ export class FakeBroker implements Broker {
 
 	holdConnects(): void {
 		this.holdingConnects = true;
+	}
+
+	holdCloses(): void {
+		this.holdingCloses = true;
 	}
 
 	failDeclaresWith(error: unknown): void {

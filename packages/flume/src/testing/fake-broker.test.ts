@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import {
+	CloseIncompleteError,
 	type Declaration,
 	type DeliveredMessage,
 	DeliveryMode,
@@ -534,6 +535,50 @@ describe(FakeBroker, () => {
 		});
 	});
 
+	describe("when holding closes", () => {
+		let held: FakeBroker;
+
+		beforeEach(async () => {
+			held = new FakeServer().connect({
+				id: INSTANCE,
+				clock,
+				random: new FakeRandom(),
+			});
+			await held.connect(new AbortController().signal);
+			held.holdCloses();
+		});
+
+		it("rejects naming the fake connection once its signal aborts", async () => {
+			const deadline = new AbortController();
+			const reason = new Error("stop deadline");
+			const closing = rejectionOf(held.close(deadline.signal));
+
+			deadline.abort(reason);
+
+			expect(await closing).toEqual(
+				anError(CloseIncompleteError, {
+					outstanding: ["fake connection"],
+					cause: reason,
+				}),
+			);
+		});
+
+		it("reads disconnected while the close is held", () => {
+			void rejectionOf(held.close(new AbortController().signal));
+
+			expect(held.connected).toBe(false);
+		});
+
+		it("closes at once a broker whose close it already ended", async () => {
+			const deadline = new AbortController();
+			const first = rejectionOf(held.close(deadline.signal));
+			deadline.abort();
+			await first;
+
+			await held.close(new AbortController().signal);
+		});
+	});
+
 	describe("when holding connects", () => {
 		let held: FakeBroker;
 
@@ -563,7 +608,7 @@ describe(FakeBroker, () => {
 			await connecting;
 
 			const dialling = held.dialling;
-			await held.close();
+			await held.close(new AbortController().signal);
 
 			expect([dialling, held.dialling]).toEqual([true, false]);
 		});

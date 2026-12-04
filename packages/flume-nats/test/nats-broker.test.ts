@@ -112,7 +112,9 @@ describe("NatsBroker", () => {
 
 	afterEach(async () => {
 		await Promise.all(consumers.map((consumer) => consumer.stop()));
-		await Promise.all(brokers.map((broker) => broker.close()));
+		await Promise.all(
+			brokers.map((broker) => broker.close(new AbortController().signal)),
+		);
 	});
 
 	const CONNECTION_STATE = { open: 0, closed: 1 } as const;
@@ -315,6 +317,37 @@ describe("NatsBroker", () => {
 		});
 	});
 
+	describe("close", () => {
+		it("ends a connection that stops answering without waiting on the server", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const { topic } = uniqueTopic();
+			const broker = await connectedBroker(new SystemClock(), proxy.url);
+			await broker.declare(declaration(topic));
+			proxy.silence();
+			const publishing = broker
+				.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				)
+				.then(
+					() => "published",
+					() => "rejected",
+				);
+			let closed = false;
+
+			void broker.close(new AbortController().signal).then(() => {
+				closed = true;
+			});
+
+			await pollUntil("the close resolves", () => closed, 1_000);
+			expect([await publishing, proxy.activeConnections]).toEqual([
+				"rejected",
+				0,
+			]);
+		});
+	});
+
 	describe("connected", () => {
 		it("reads connected once connected", async () => {
 			const broker = await connectedBroker();
@@ -325,7 +358,7 @@ describe("NatsBroker", () => {
 		it("reads disconnected once closed", async () => {
 			const broker = await connectedBroker();
 
-			await broker.close();
+			await broker.close(new AbortController().signal);
 
 			expect(broker.connected).toBe(false);
 		});

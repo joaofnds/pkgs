@@ -53,7 +53,12 @@ export interface Broker extends Publisher, Consumer {
 	/** Rejects with the signal's reason once it aborts. `close()` releases whatever it opened. */
 	connect(signal: AbortSignal): Promise<void>;
 	declare(declaration: Declaration): Promise<void>;
-	close(): Promise<void>;
+	/**
+	 * Resolves once every connection the broker opened has closed. Once the
+	 * signal aborts it ends what is still closing and rejects with
+	 * `CloseIncompleteError` naming it, with the signal's reason as the cause.
+	 */
+	close(signal: AbortSignal): Promise<void>;
 	consume(
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
