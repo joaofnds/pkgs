@@ -32,6 +32,8 @@ interface PullFailure {
 	readonly permanent: boolean;
 }
 
+type PullOutcome = "completed" | PullFailure;
+
 export class NatsCompetingConsumer implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime("starting");
 	readonly lifetime = this.owner.observation;
@@ -79,12 +81,12 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 				continue;
 			}
 
-			const failure = await this.fetch(free);
-			if (!failure) {
+			const outcome = await this.pullOnce(free);
+			if (outcome === "completed") {
 				failedPulls = 0;
 				this.progressed();
-			} else if (failure.permanent) {
-				this.end(failure.cause);
+			} else if (outcome.permanent) {
+				this.end(outcome.cause);
 			} else {
 				this.owner.stall();
 				await this.pause(reconnectDelayMs(this.instance.random, failedPulls++));
@@ -122,8 +124,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		this.owner.fail("failed", cause);
 	}
 
-	/** Resolves with what ended the pull early, or undefined once it completed. */
-	private async fetch(free: number): Promise<PullFailure | undefined> {
+	private async pullOnce(free: number): Promise<PullOutcome> {
 		let missingResource = Promise.resolve(false);
 		try {
 			const pull = await this.consumer.fetch({
@@ -138,7 +139,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 				this.progressed();
 				this.dispatch(new NatsDeliveredMessage(this.sub.topic, msg));
 			}
-			return undefined;
+			return "completed";
 		} catch (cause) {
 			return {
 				cause,
