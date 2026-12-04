@@ -27,6 +27,7 @@ import {
 	DeadlineExceededError,
 	DeadlineOperation,
 } from "./deadline-exceeded-error";
+import { DeclarationWait } from "./declaration-wait";
 import { Declarer } from "./declarer";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
@@ -67,6 +68,8 @@ export class Flume {
 	private readonly stopDeadlineMs: number;
 	private readonly dispatcher: Dispatcher;
 	private readonly worker: Worker;
+	private readonly declarer: Declarer;
+	private readonly declarationWait: DeclarationWait;
 	private readonly topics = new Map<string, TopicDeclaration>();
 	private readonly subscriptions: Subscription[] = [];
 	private drift: readonly TopologyDriftObservation[] = [];
@@ -106,6 +109,13 @@ export class Flume {
 			random,
 			probe,
 			props.onConsumerEnded,
+		);
+		this.declarer = new Declarer(broker.topology);
+		this.declarationWait = new DeclarationWait(
+			clock,
+			this.declarer,
+			(subscription) => this.worker.admit(subscription),
+			(drift) => this.reportDrift(drift),
 		);
 	}
 
@@ -211,6 +221,7 @@ export class Flume {
 
 		try {
 			await this.starting?.catch(() => {});
+			this.declarationWait.stop();
 			const [worker] = await Promise.allSettled([this.worker.stop()]);
 			const [close] = await Promise.allSettled([
 				this.broker.close(deadline.signal),
@@ -244,6 +255,11 @@ export class Flume {
 		}
 	}
 
+	private reportDrift(drift: readonly TopologyDriftObservation[]): void {
+		this.drift = [...this.drift, ...drift];
+		for (const observation of drift) this.probe.topologyDrift(observation);
+	}
+
 	private deadline(
 		operation: DeadlineOperation,
 		deadlineMs: number,
@@ -258,16 +274,14 @@ export class Flume {
 	private async run(signal: AbortSignal): Promise<void> {
 		try {
 			await this.broker.connect(signal);
-			const { drift, waiting } = await new Declarer(
-				this.broker.topology,
-			).declare({
+			const { drift, waiting } = await this.declarer.declare({
 				topics: [...this.topics.values()],
 				subscriptions: [...this.subscriptions],
 			});
-			this.drift = drift;
-			for (const observation of drift) this.probe.topologyDrift(observation);
+			this.reportDrift(drift);
 
 			await this.worker.start(waiting);
+			this.declarationWait.start(waiting);
 		} catch (failure) {
 			await this.broker.close(signal).catch((rollback: unknown) => {
 				if (rollback instanceof CloseIncompleteError) return;

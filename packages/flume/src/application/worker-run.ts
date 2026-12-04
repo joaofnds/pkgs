@@ -87,17 +87,7 @@ export class WorkerRun {
 			if (!this.stopping) {
 				const state = this.installing?.state;
 				const failure: ConsumerFailure =
-					state?.status === "terminal"
-						? state
-						: {
-								status: "terminal",
-								reason:
-									cause instanceof ConsumerBindingError
-										? cause.reason
-										: "failed",
-								cause:
-									cause instanceof ConsumerBindingError ? cause.cause : cause,
-							};
+					state?.status === "terminal" ? state : bindingFailure(cause);
 				this.installing?.end(failure);
 				this.failure = this.describe(failure, this.installing);
 				this.probe.consumerEnded(failure, this.installing?.sub);
@@ -127,21 +117,38 @@ export class WorkerRun {
 
 			installed.push(binding);
 			this.installing = binding;
-			await binding.prepare(
-				this.consumer,
-				async (msg) => {
-					if (!this.open) await this.activation.promise;
-					if (this.open && binding.acceptsDelivery)
-						await this.process(binding.sub, msg, binding.signal);
-				},
-				signal,
-			);
+			await binding.prepare(this.consumer, this.deliverTo(binding), signal);
 		}
 		signal.throwIfAborted();
 		this.installing = undefined;
 		this.open = true;
 		this.activation.resolve();
 		for (const binding of installed) binding.startPulling(signal);
+	}
+
+	async admit(sub: Subscription): Promise<void> {
+		const binding = this.subscriptions.get(sub.key());
+		if (!binding || !this.open) return;
+
+		const signal = this.shutdown.signal;
+		try {
+			await binding.prepare(this.consumer, this.deliverTo(binding), signal);
+		} catch (cause) {
+			if (!signal.aborted) binding.reportFailure(bindingFailure(cause));
+			return;
+		}
+
+		binding.startPulling(signal);
+	}
+
+	private deliverTo(
+		binding: WorkerSubscription,
+	): (msg: DeliveredMessage) => Promise<void> {
+		return async (msg) => {
+			if (!this.open) await this.activation.promise;
+			if (this.open && binding.acceptsDelivery)
+				await this.process(binding.sub, msg, binding.signal);
+		};
 	}
 
 	private describe(
@@ -219,4 +226,11 @@ export class WorkerRun {
 		);
 		if (failures.length) throw new WorkerStopFailedError(failures);
 	}
+}
+
+function bindingFailure(cause: unknown): ConsumerFailure {
+	if (cause instanceof ConsumerBindingError)
+		return { status: "terminal", reason: cause.reason, cause: cause.cause };
+
+	return { status: "terminal", reason: "failed", cause };
 }

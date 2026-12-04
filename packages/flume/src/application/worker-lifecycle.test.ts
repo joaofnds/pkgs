@@ -299,6 +299,88 @@ describe(Worker, () => {
 			});
 		});
 
+		describe("when an admitted subscription's prepare is refused", () => {
+			const refusal = new ConsumerBindingError("refused", new Error("denied"));
+			let probe: FakeProbe;
+			let sibling: SubscriptionHealth;
+			let refused: SubscriptionHealth;
+			let admission: unknown;
+
+			beforeEach(async () => {
+				probe = new FakeProbe();
+				const waiting = subscription("waiting");
+				const run = worker(
+					bySubscription({
+						sibling: () => handle(),
+						waiting: () => {
+							throw refusal;
+						},
+					}),
+					undefined,
+					probe,
+				);
+				sibling = run.register(subscription("sibling"));
+				refused = run.register(waiting);
+				await run.start([waiting]);
+
+				admission = await caught(run.admit(waiting));
+			});
+
+			it("settles the admission", () => {
+				expect(admission).toBeUndefined();
+			});
+
+			it("ends the subscription with the refusal", () => {
+				expect(refused.state).toMatchObject({
+					status: "terminal",
+					reason: "refused",
+					cause: refusal.cause,
+				});
+			});
+
+			it("reports the subscription's end", () => {
+				expect(probe.consumerEndings).toMatchObject([
+					{ topic: "jobs", subscription: "waiting", reason: "refused" },
+				]);
+			});
+
+			it("keeps its sibling running", () => {
+				expect(sibling.state).toEqual({ status: "running" });
+			});
+		});
+
+		describe("when stopped while an admitted subscription is being prepared", () => {
+			it("stops the subscription without reporting a failure", async () => {
+				const probe = new FakeProbe();
+				const entered = Promise.withResolvers<void>();
+				const preparing = Promise.withResolvers<PreparedConsumer>();
+				const waiting = subscription("waiting");
+				const run = worker(
+					bySubscription({
+						waiting: () => {
+							entered.resolve();
+							return preparing.promise;
+						},
+					}),
+					undefined,
+					probe,
+				);
+				const health = run.register(waiting);
+				await run.start([waiting]);
+				const admission = run.admit(waiting);
+				await entered.promise;
+
+				const stopped = run.stop();
+				preparing.reject(new Error("aborted"));
+				await Promise.all([admission, stopped]);
+
+				expect([health.state, probe.consumerEndings]).toEqual([
+					{ status: "stopped" },
+					[],
+				]);
+			});
+		});
+
 		describe("when a prepared handle stops before commit", () => {
 			let early: ReturnType<typeof handle>;
 			let later: PromiseWithResolvers<PreparedConsumer>;

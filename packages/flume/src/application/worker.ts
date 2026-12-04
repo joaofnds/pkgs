@@ -57,6 +57,10 @@ export class Worker {
 		return this.run.start(waiting);
 	}
 
+	admit(sub: Subscription): Promise<void> {
+		return this.run.admit(sub);
+	}
+
 	stop(): Promise<void> {
 		return this.run.stop();
 	}

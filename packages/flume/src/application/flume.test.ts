@@ -34,7 +34,7 @@ import {
 } from "../index";
 import { SystemRandom } from "../random/system-random";
 import { anError } from "../test-support/an-error";
-import { settlesWithinATurn } from "../test-support/event-loop-turn";
+import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -265,6 +265,25 @@ describe(Flume, () => {
 	});
 
 	describe("start", () => {
+		let owners: Flume[];
+
+		beforeEach(() => {
+			owners = [];
+		});
+
+		afterEach(() => Promise.all(owners.map((owner) => owner.stop())));
+
+		async function declaredByAnotherNamespace(topic: string): Promise<void> {
+			const owner = new Flume({
+				namespace: "orders",
+				broker: server.connect,
+				probe: new FakeProbe(),
+			});
+			owners.push(owner);
+			owner.topic(topic);
+			await owner.start();
+		}
+
 		it("connects the broker", async () => {
 			await flume.start();
 
@@ -394,22 +413,59 @@ describe(Flume, () => {
 					server.subscriptionEntry("orders", "billing", "charge"),
 				]).toEqual([false, undefined]);
 			});
+
+			it("starts the subscription once the owner declares the topic and a period passes", async () => {
+				const handler = new RecordingHandler();
+				const health = flume.on("orders", "charge", handler);
+				await flume.start();
+				await declaredByAnotherNamespace("orders");
+
+				clock.advance(60_000);
+				await nextTurn();
+
+				expect([
+					health.state,
+					broker.isConsuming(billingSubscription("orders", "charge", handler)),
+				]).toEqual([{ status: "running" }, true]);
+			});
+
+			it("leaves the subscription waiting until a full period has passed", async () => {
+				const handler = new RecordingHandler();
+				const health = flume.on("orders", "charge", handler);
+				await flume.start();
+				await declaredByAnotherNamespace("orders");
+
+				clock.advance(59_999);
+				await nextTurn();
+
+				expect(health.state).toEqual({ status: "starting" });
+			});
+
+			it("re-reads the topic's entry every period until the owner declares it", async () => {
+				const health = flume.on("orders", "charge", new RecordingHandler());
+				await flume.start();
+				clock.advance(60_000);
+				await nextTurn();
+				await declaredByAnotherNamespace("orders");
+
+				clock.advance(60_000);
+				await nextTurn();
+
+				expect(health.state).toEqual({ status: "running" });
+			});
+
+			it("leaves no re-read pending once stopped", async () => {
+				flume.on("orders", "charge", new RecordingHandler());
+				await flume.start();
+
+				await flume.stop();
+
+				expect(clock.pendingTimers).toBe(0);
+			});
 		});
 
 		describe("when another namespace has declared a subscription's topic", () => {
-			let owner: Flume;
-
-			beforeEach(async () => {
-				owner = new Flume({
-					namespace: "orders",
-					broker: server.connect,
-					probe: new FakeProbe(),
-				});
-				owner.topic("orders");
-				await owner.start();
-			});
-
-			afterEach(() => owner.stop());
+			beforeEach(() => declaredByAnotherNamespace("orders"));
 
 			it("starts the subscription", async () => {
 				const handler = new RecordingHandler();

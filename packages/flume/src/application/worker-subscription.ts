@@ -136,7 +136,7 @@ export class WorkerSubscription {
 			});
 	}
 
-	private reportFailure(failure: ConsumerFailure): void {
+	reportFailure(failure: ConsumerFailure): void {
 		this.onFailure(failure, this);
 		this.end(failure);
 	}
