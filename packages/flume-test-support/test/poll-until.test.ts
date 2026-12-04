@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { SystemClock } from "@joaofnds/flume";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { ConditionUnmetError, pollUntil } from "../src/index";
 
 describe(pollUntil, () => {
@@ -18,16 +20,34 @@ describe(pollUntil, () => {
 		expect(checks).toBe(2);
 	});
 
-	it("rejects naming the condition once its time is up", async () => {
-		const outcome = pollUntil("never", () => false, 30).catch(
-			(error: unknown) => error,
-		);
-
-		expect(await outcome).toMatchObject({
-			name: "ConditionUnmetError",
-			condition: "never",
-			withinMs: 30,
+	it("checks until its time is up, then rejects naming the condition", async () => {
+		const clock = new FakeClock();
+		let checks = 0;
+		let outcome: unknown = "pending";
+		pollUntil("never", () => ++checks < 0, 30, clock).catch((error) => {
+			outcome = error;
 		});
-		expect(await outcome).toBeInstanceOf(ConditionUnmetError);
+
+		const pendingAt = [];
+		for (let elapsedMs = 0; elapsedMs < 30; elapsedMs += 10) {
+			await nextTurn();
+			pendingAt.push(outcome);
+			clock.advance(10);
+		}
+		await nextTurn();
+
+		expect([pendingAt, checks, outcome]).toEqual([
+			["pending", "pending", "pending"],
+			4,
+			expect.objectContaining({
+				constructor: ConditionUnmetError,
+				condition: "never",
+				withinMs: 30,
+			}),
+		]);
 	});
 });
+
+function nextTurn(): Promise<void> {
+	return new Promise((resolve) => new SystemClock().after(0, resolve));
+}

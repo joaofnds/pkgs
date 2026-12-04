@@ -90,6 +90,10 @@ class Client {
 		this.socket.write(text);
 	}
 
+	sendLast(text: string): void {
+		this.socket.end(text);
+	}
+
 	destroy(): void {
 		this.socket.destroy();
 	}
@@ -373,18 +377,27 @@ describe(FaultProxy, () => {
 		it("forwards nothing a held connection sends", async () => {
 			proxy.holdNew();
 			const client = await connect();
-			const before = upstream.received();
-
-			client.send("ping");
+			const control = await Client.connect(upstream.url);
+			clients.push(control);
 			await pollUntil(
 				"the dial is held",
 				() => proxy.connectionsHeld === 1,
 				1_000,
 			);
+			const before = upstream.received();
 
-			expect([upstream.received() - before, proxy.activeConnections]).toEqual([
-				0, 0,
-			]);
+			client.sendLast("ping");
+			await pollUntil(
+				"the proxy reads the held connection to its end",
+				() => proxy.connectionsHeld === 0,
+				1_000,
+			);
+
+			expect([
+				await control.echo("barrier"),
+				upstream.received() - before,
+				proxy.activeConnections,
+			]).toEqual(["barrier", Buffer.byteLength("barrier"), 0]);
 		});
 
 		it("forwards new connections again after acceptNew", async () => {
