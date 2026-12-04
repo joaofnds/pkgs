@@ -26,6 +26,7 @@ import {
 	TopicDeclaration,
 } from "@joaofnds/flume";
 import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
+import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
 import { brokerUrl } from "./broker-url";
@@ -124,8 +125,9 @@ describe("RedisBroker", () => {
 
 	async function connectedBroker(
 		instance: FlumeInstance = flumeInstance(),
+		url = brokerUrl(),
 	): Promise<Broker> {
-		const broker = redisBroker({ url: brokerUrl() })(instance);
+		const broker = redisBroker({ url })(instance);
 		brokers.push(broker);
 
 		await broker.connect();
@@ -337,6 +339,48 @@ describe("RedisBroker", () => {
 			await msg.ack();
 
 			expect([pendingBefore, await pending(topic)]).toEqual([1, 0]);
+		});
+	});
+
+	describe("connected", () => {
+		it("reads disconnected before it connects", () => {
+			const broker = redisBroker({ url: brokerUrl() })(flumeInstance());
+
+			expect(broker.connected).toBe(false);
+		});
+
+		it("reads connected once connected", async () => {
+			const broker = await connectedBroker();
+
+			expect(broker.connected).toBe(true);
+		});
+
+		it("reads disconnected once closed", async () => {
+			const broker = await connectedBroker();
+
+			await broker.close();
+
+			expect(broker.connected).toBe(false);
+		});
+
+		it("reads disconnected while the server is unreachable and connected once it returns", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await connectedBroker(flumeInstance(), proxy.url);
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the broker reads disconnected",
+				() => !broker.connected,
+				5_000,
+			);
+
+			proxy.acceptNew();
+
+			await pollUntil(
+				"the broker reads connected",
+				() => broker.connected,
+				15_000,
+			);
 		});
 	});
 

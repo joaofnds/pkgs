@@ -24,6 +24,7 @@ import {
 	TopicDeclaration,
 } from "@joaofnds/flume";
 import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
+import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,
 	DeliverPolicy,
@@ -128,8 +129,9 @@ describe("NatsBroker", () => {
 
 	async function connectedBroker(
 		clock: Clock = new SystemClock(),
+		server = brokerUrl(),
 	): Promise<Broker> {
-		const broker = natsBroker({ servers: [brokerUrl()] })(
+		const broker = natsBroker({ servers: [server] })(
 			createFlumeInstance({ clock, random }),
 		);
 		brokers.push(broker);
@@ -249,6 +251,42 @@ describe("NatsBroker", () => {
 
 			expect(await entry(`flume_topology.topic.${token}`)).toEqual(
 				expect.objectContaining({ seq: expect.any(Number) }),
+			);
+		});
+	});
+
+	describe("connected", () => {
+		it("reads connected once connected", async () => {
+			const broker = await connectedBroker();
+
+			expect(broker.connected).toBe(true);
+		});
+
+		it("reads disconnected once closed", async () => {
+			const broker = await connectedBroker();
+
+			await broker.close();
+
+			expect(broker.connected).toBe(false);
+		});
+
+		it("reads disconnected while the server is unreachable and connected once it returns", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await connectedBroker(new SystemClock(), proxy.url);
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the broker reads disconnected",
+				() => !broker.connected,
+				5_000,
+			);
+
+			proxy.acceptNew();
+
+			await pollUntil(
+				"the broker reads connected",
+				() => broker.connected,
+				15_000,
 			);
 		});
 	});

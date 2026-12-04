@@ -60,6 +60,10 @@ export class RedisBroker implements Broker {
 		this.transaction = this.open("transaction");
 	}
 
+	get connected(): boolean {
+		return this.connections().every((connection) => connection.isReady);
+	}
+
 	async connect(): Promise<void> {
 		await Promise.all(
 			this.connections().map((connection) => connection.connect()),

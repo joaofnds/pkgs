@@ -97,6 +97,14 @@ export class FakeBroker implements Broker {
 		return this.server.published;
 	}
 
+	dropConnection(): void {
+		this.isConnected = false;
+	}
+
+	restoreConnection(): void {
+		this.isConnected = true;
+	}
+
 	failDeclaresWith(error: unknown): void {
 		this.declareError = error;
 	}

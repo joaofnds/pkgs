@@ -288,6 +288,9 @@ export class DeliveryLedger {
 				signal,
 			);
 		return {
+			get connected() {
+				return broker.connected;
+			},
 			connect: () => broker.connect(),
 			declare: (declaration) => broker.declare(declaration),
 			close: () => broker.close(),

@@ -49,6 +49,7 @@ export interface Consumer {
 }
 
 export interface Broker extends Publisher, Consumer {
+	readonly connected: boolean;
 	connect(): Promise<void>;
 	declare(declaration: Declaration): Promise<void>;
 	close(): Promise<void>;

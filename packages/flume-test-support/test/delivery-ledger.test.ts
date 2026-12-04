@@ -53,6 +53,10 @@ const codec = new JsonCodec();
 abstract class ForwardingBroker implements Broker {
 	constructor(protected readonly inner: FakeBroker) {}
 
+	get connected(): boolean {
+		return this.inner.connected;
+	}
+
 	connect(): Promise<void> {
 		return this.inner.connect();
 	}

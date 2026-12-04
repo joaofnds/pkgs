@@ -33,6 +33,7 @@ import { NatsBrokerNotConnectedError } from "./nats-broker-not-connected-error";
 import { NatsBrokerOptions } from "./nats-broker-options";
 import { NatsCompetingConsumer } from "./nats-competing-consumer";
 import { connectionOptions } from "./nats-connection";
+import { NatsConnectionState } from "./nats-connection-state";
 import {
 	consumerName,
 	subscriptionEntrySubject,
@@ -49,6 +50,7 @@ export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 
 interface Session {
 	readonly connection: NatsConnection;
+	readonly state: NatsConnectionState;
 	readonly manager: JetStreamManager;
 	readonly client: JetStreamClient;
 }
@@ -61,6 +63,10 @@ export class NatsBroker implements Broker {
 		readonly instance: FlumeInstance,
 		private readonly options: NatsBrokerOptions,
 	) {}
+
+	get connected(): boolean {
+		return this.session?.state.connected ?? false;
+	}
 
 	async connect(): Promise<void> {
 		if (this.dialling || this.session)
@@ -182,9 +188,11 @@ export class NatsBroker implements Broker {
 		const connection = await connect(
 			connectionOptions(this.options, this.instance.random),
 		);
+		const state = new NatsConnectionState(connection.status());
 		try {
 			return {
 				connection,
+				state,
 				manager: await jetstreamManager(connection),
 				client: jetstream(connection),
 			};

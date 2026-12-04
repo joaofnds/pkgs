@@ -364,6 +364,35 @@ describe(Flume, () => {
 		});
 	});
 
+	describe("status", () => {
+		it("reports the broker disconnected before start", () => {
+			expect(flume.status().connected).toBe(false);
+		});
+
+		it("reports the broker connected once started", async () => {
+			await flume.start();
+
+			expect(flume.status().connected).toBe(true);
+		});
+
+		it("reports the broker disconnected while its connection is down", async () => {
+			await flume.start();
+
+			broker.dropConnection();
+
+			expect(flume.status().connected).toBe(false);
+		});
+
+		it("reports the broker connected again once its connection returns", async () => {
+			await flume.start();
+			broker.dropConnection();
+
+			broker.restoreConnection();
+
+			expect(flume.status().connected).toBe(true);
+		});
+	});
+
 	describe("stop", () => {
 		it("closes the broker", async () => {
 			await flume.start();

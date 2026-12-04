@@ -16,6 +16,10 @@ export type Deliver = (msg: DeliveredMessage) => Promise<void>;
 export class BrokerDecorator implements Broker {
 	constructor(protected readonly inner: Broker) {}
 
+	get connected(): boolean {
+		return this.inner.connected;
+	}
+
 	connect(): Promise<void> {
 		return this.inner.connect();
 	}

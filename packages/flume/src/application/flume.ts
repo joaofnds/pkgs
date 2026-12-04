@@ -174,7 +174,7 @@ export class Flume {
 	}
 
 	status() {
-		return this.worker.status();
+		return { connected: this.broker.connected, ...this.worker.status() };
 	}
 
 	get ended() {
