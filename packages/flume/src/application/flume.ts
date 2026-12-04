@@ -37,6 +37,7 @@ import { FlumeAlreadyStartedError } from "./flume-already-started-error";
 import { FlumeOptions, validateFlumeOptions } from "./flume-options";
 import { FlumeStoppedError } from "./flume-stopped-error";
 import { GuardedProbe } from "./guarded-probe";
+import { LossCheckingConsumer } from "./loss-checking-consumer";
 import { StartRollbackFailedError } from "./start-rollback-failed-error";
 import { StopFailedError } from "./stop-failed-error";
 import { Worker } from "./worker";
@@ -123,15 +124,19 @@ export class Flume {
 			probe,
 			{ producer: props.namespace, publishDeadlineMs },
 		);
+		this.declarer = new Declarer(broker.topology);
 		this.worker = new Worker(
-			broker,
+			new LossCheckingConsumer(
+				broker,
+				(subscription) => this.declarer.endingOf(subscription),
+				clock,
+			),
 			codec,
 			clock,
 			random,
 			probe,
 			props.onConsumerEnded,
 		);
-		this.declarer = new Declarer(broker.topology);
 		this.declarationWait = new DeclarationWait({
 			clock,
 			declarer: this.declarer,

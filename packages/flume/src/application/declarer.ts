@@ -227,6 +227,19 @@ export class Declarer {
 		return driftFrom(resource, recordDrift, sourceOf(address));
 	}
 
+	async endingOf(subscription: Subscription): Promise<TopologyEndReason> {
+		const entry = await this.store.readEntry({
+			kind: "subscription",
+			subscription,
+		});
+		if (isRetired(entry, "subscription")) return "retired";
+
+		if ((await this.topicState(subscription.topic)) === "retired")
+			return "retired";
+
+		return "lost";
+	}
+
 	private async topicState(topic: Topic): Promise<TopicState> {
 		const entry = await this.store.readEntry({ kind: "topic", topic });
 		if (entry.kind === "absent") return "undeclared";

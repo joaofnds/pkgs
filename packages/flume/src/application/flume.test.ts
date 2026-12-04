@@ -1539,6 +1539,53 @@ describe(Flume, () => {
 		});
 	});
 
+	describe("while running", () => {
+		it("ends a subscription whose position is deleted as lost while its entry is active", async () => {
+			flume.topic("orders");
+			const charge = flume.on("orders", "charge", new RecordingHandler());
+			await flume.start();
+
+			server.deletePosition(
+				billingSubscription("orders", "charge", new RecordingHandler()),
+			);
+
+			expect(await charge.terminal).toEqual(
+				expect.objectContaining({
+					reason: "lost",
+					cause: expect.any(TopologyLostError),
+				}),
+			);
+		});
+
+		it("ends a subscription whose position a retire deleted as retired", async () => {
+			flume.topic("orders");
+			const charge = flume.on("orders", "charge", new RecordingHandler());
+			await flume.start();
+
+			retireSubscription(server, "charge");
+			server.deletePosition(
+				billingSubscription("orders", "charge", new RecordingHandler()),
+			);
+
+			expect(await charge.terminal).toEqual(
+				expect.objectContaining({ status: "terminal", reason: "retired" }),
+			);
+		});
+
+		it("ends the subscriptions of a topic whose stream a retire deleted as retired", async () => {
+			flume.topic("orders");
+			const charge = flume.on("orders", "charge", new RecordingHandler());
+			await flume.start();
+
+			retireTopic(server, "orders");
+			server.deleteTopic(new Topic("orders"));
+
+			expect(await charge.terminal).toEqual(
+				expect.objectContaining({ status: "terminal", reason: "retired" }),
+			);
+		});
+	});
+
 	describe("status", () => {
 		it("reports the broker disconnected before start", () => {
 			expect(flume.status().connected).toBe(false);
