@@ -1,24 +1,5 @@
-import { DeliveryMode } from "./delivery-mode";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
 import { boundedSetting, optionBag } from "./option-bag";
-
-export const deliverySchedulingMarginMs = 5_000;
-export function deliveryPullWindowMs(
-	leaseMs: number,
-	handlerMs: number,
-	settlementMs: number,
-): number {
-	return Math.floor(
-		(leaseMs - handlerMs - settlementMs - deliverySchedulingMarginMs) / 2,
-	);
-}
-
-export interface DeliveryExecutionOptions {
-	readonly workload?: "job" | "service-event";
-	readonly slots?: number;
-	readonly handlerDeadlineMs?: number;
-	readonly leaseMs?: number;
-}
 
 export interface RetryDelayOptions {
 	readonly initialMs?: number;
@@ -30,7 +11,6 @@ export interface RetryDelayOptions {
 type Resolved<T> = Readonly<Required<T>> & {
 	readonly source: Readonly<Record<keyof T, "default" | "override">>;
 };
-export type DeliveryExecutionSettings = Resolved<DeliveryExecutionOptions>;
 export type RetryDelaySettings = Resolved<RetryDelayOptions>;
 
 export interface DeliveryBackoffContext {
@@ -42,86 +22,10 @@ export type DeliveryBackoff = (
 	context: DeliveryBackoffContext,
 ) => number | undefined;
 
-const executionSettings = new WeakMap<object, DeliveryMode>();
 const retrySettings = new WeakSet<object>();
 
 function source(value: unknown) {
 	return value === undefined ? "default" : "override";
-}
-
-export function resolveExecution(
-	input: unknown,
-	delivery: DeliveryMode,
-	path = "subscription.execution",
-): DeliveryExecutionSettings {
-	if (
-		typeof input === "object" &&
-		input !== null &&
-		executionSettings.has(input)
-	) {
-		const previous = input as DeliveryExecutionSettings;
-		if (executionSettings.get(previous) === delivery) return previous;
-		input = Object.fromEntries(
-			Object.entries(previous.source)
-				.filter(([, source]) => source === "override")
-				.map(([key]) => [key, previous[key as keyof DeliveryExecutionOptions]]),
-		);
-	}
-
-	const options = optionBag(input, path, [
-		"workload",
-		"slots",
-		"handlerDeadlineMs",
-		"leaseMs",
-	]);
-	const workload =
-		options.workload === undefined
-			? delivery === DeliveryMode.Broadcast
-				? "service-event"
-				: "job"
-			: options.workload;
-	if (workload !== "job" && workload !== "service-event")
-		throw new InvalidFlumeConfigurationError(
-			`${path}.workload`,
-			"job or service-event",
-		);
-
-	const settings = Object.freeze({
-		workload,
-		slots: boundedSetting(options.slots, `${path}.slots`, 4, 1, 16, "slots"),
-		handlerDeadlineMs: boundedSetting(
-			options.handlerDeadlineMs,
-			`${path}.handlerDeadlineMs`,
-			workload === "job" ? 10000 : 3000,
-			1,
-			120000,
-			"ms",
-		),
-		leaseMs: boundedSetting(
-			options.leaseMs,
-			`${path}.leaseMs`,
-			30000,
-			15000,
-			120000,
-			"ms",
-		),
-		source: Object.freeze({
-			workload: source(options.workload),
-			slots: source(options.slots),
-			handlerDeadlineMs: source(options.handlerDeadlineMs),
-			leaseMs: source(options.leaseMs),
-		}),
-	});
-	// An adapter may supply the native lease when the declaration inherits it.
-	const longestLease =
-		settings.source.leaseMs === "override" ? settings.leaseMs : 120000;
-	if (deliveryPullWindowMs(longestLease, settings.handlerDeadlineMs, 100) < 1)
-		throw new InvalidFlumeConfigurationError(
-			`${path}.handlerDeadlineMs`,
-			"short enough for native polling, settlement and the 5000 ms scheduling margin",
-		);
-	executionSettings.set(settings, delivery);
-	return settings;
 }
 
 export function resolveRetryDelay(

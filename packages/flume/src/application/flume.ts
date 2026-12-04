@@ -3,7 +3,6 @@ import { validateAddressPart } from "../domain/address-part";
 import { DeliveryMode } from "../domain/delivery-mode";
 import {
 	DeliveryBackoff,
-	DeliveryExecutionOptions,
 	RetryDelayOptions,
 } from "../domain/delivery-settings";
 import { EventHandler } from "../domain/event-handler";
@@ -26,7 +25,6 @@ import { SubscriptionHealth } from "./worker-subscription";
 export interface SubscribeOptions {
 	retry?: RetryPolicy;
 	delivery?: DeliveryMode;
-	execution?: DeliveryExecutionOptions;
 	retryDelay?: RetryDelayOptions;
 	backoff?: DeliveryBackoff;
 }
@@ -108,7 +106,6 @@ export class Flume {
 		const settings = optionBag(options, "subscription", [
 			"retry",
 			"delivery",
-			"execution",
 			"retryDelay",
 			"backoff",
 		] satisfies (keyof SubscribeOptions)[]) as SubscribeOptions;
@@ -126,7 +123,6 @@ export class Flume {
 					settings.delivery === undefined
 						? DeliveryMode.Competing
 						: settings.delivery,
-				execution: settings.execution,
 				retryDelay: settings.retryDelay,
 				backoff: settings.backoff,
 			}),

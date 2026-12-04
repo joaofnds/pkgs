@@ -2,11 +2,8 @@ import { validateAddressPart } from "./address-part";
 import { DeliveryMode, validateDeliveryMode } from "./delivery-mode";
 import {
 	DeliveryBackoff,
-	DeliveryExecutionOptions,
-	DeliveryExecutionSettings,
 	RetryDelayOptions,
 	RetryDelaySettings,
-	resolveExecution,
 	resolveRetryDelay,
 } from "./delivery-settings";
 import { EventHandler } from "./event-handler";
@@ -19,7 +16,6 @@ export class Subscription {
 	readonly namespace?: string;
 	readonly name: string;
 	readonly handler: EventHandler;
-	readonly execution: DeliveryExecutionSettings;
 	readonly retryDelay: RetryDelaySettings;
 	readonly hasRetryDelayOverride: boolean;
 	readonly backoff?: DeliveryBackoff;
@@ -31,7 +27,6 @@ export class Subscription {
 		namespace?: string;
 		name: string;
 		handler: EventHandler;
-		execution?: DeliveryExecutionOptions;
 		retryDelay?: RetryDelayOptions;
 		backoff?: DeliveryBackoff;
 		retry: RetryPolicy;
@@ -53,7 +48,6 @@ export class Subscription {
 				"an object with a handle method",
 			);
 		}
-		this.execution = resolveExecution(props.execution, delivery);
 		this.retryDelay = resolveRetryDelay(props.retryDelay);
 		this.hasRetryDelayOverride = Object.values(this.retryDelay.source).includes(
 			"override",

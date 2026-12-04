@@ -31,8 +31,6 @@ export * from "./domain/delivery-mode";
 export type {
 	DeliveryBackoff,
 	DeliveryBackoffContext,
-	DeliveryExecutionOptions,
-	DeliveryExecutionSettings,
 	RetryDelayOptions,
 	RetryDelaySettings,
 } from "./domain/delivery-settings";
