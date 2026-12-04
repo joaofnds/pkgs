@@ -86,31 +86,22 @@ export class WorkerAttempt {
 			dispatchedAt: new Date(envelope.dispatchedAt.getTime()),
 		});
 		const context = Object.freeze({ signal: this.signal });
-		const start = this.clock.monotonicNow();
 		this.assertCanInvoke();
 		this.stage = "handler";
 		this.invoked = true;
-		let result: Promise<void>;
+		this.probe.handlerInvoked(sub, msg);
+		const start = this.clock.monotonicNow();
 		try {
-			result = sub.handler.handle(event, context);
+			await sub.handler.handle(event, context);
 		} catch (error) {
 			this.permanent = error instanceof PermanentFailure;
-			this.probe.handlerInvoked(sub, msg);
 			throw error;
 		}
-		const measured = Promise.resolve(result).then(
-			() => ({
-				handlerDurationMs: this.clock.monotonicNow() - start,
-				endToEndLatencyMs:
-					this.clock.now().getTime() - envelope.dispatchedAt.getTime(),
-			}),
-			(error) => {
-				this.permanent = error instanceof PermanentFailure;
-				throw error;
-			},
-		);
-		queueMicrotask(() => this.probe.handlerInvoked(sub, msg));
-		return measured;
+		return {
+			handlerDurationMs: this.clock.monotonicNow() - start,
+			endToEndLatencyMs:
+				this.clock.now().getTime() - envelope.dispatchedAt.getTime(),
+		};
 	}
 
 	private async attemptFailed(error: unknown, eventId: string): Promise<void> {

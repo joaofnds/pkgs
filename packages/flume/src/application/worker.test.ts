@@ -731,6 +731,32 @@ describe(Worker, () => {
 		expect(slow.recorded.processedCalls[0].timing.handlerDurationMs).toBe(250);
 	});
 
+	it("reports the handler's own duration when every probe call takes a second and the handler waits", async () => {
+		const slow = new SlowProbe(clock);
+		const entered = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const sub = subscription({
+			handler: {
+				async handle() {
+					entered.resolve();
+					await release.promise;
+					clock.advance(250);
+				},
+			},
+		});
+		await running(sub, { probe: slow });
+
+		const delivered = broker.deliverFresh(sub, {
+			id: "1",
+			body: envelopeBytes({}),
+		});
+		await entered.promise;
+		release.resolve();
+		await delivered;
+
+		expect(slow.recorded.processedCalls[0].timing.handlerDurationMs).toBe(250);
+	});
+
 	describe.each([
 		["a payload that is not UTF-8", undefined, Uint8Array.of(0x22, 0xff, 0x22)],
 		[
