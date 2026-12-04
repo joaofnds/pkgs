@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 import {
 	DeliveryMode,
 	InvalidFlumeConfigurationError,
+	InvalidNameError,
+	NameKind,
 	ParkingAddress,
 	Topic,
 } from "../index";
@@ -57,12 +59,6 @@ describe(ParkingAddress, () => {
 
 	it.each<[string, Props, string]>([
 		[
-			"an empty subscription",
-			{ ...competing, subscription: "" },
-			"subscription",
-		],
-		["an empty namespace", { ...competing, namespace: "" }, "namespace"],
-		[
 			"an unknown delivery mode",
 			{ ...competing, delivery: "fanout" as DeliveryMode },
 			"delivery",
@@ -83,6 +79,15 @@ describe(ParkingAddress, () => {
 			anError(InvalidFlumeConfigurationError, {
 				field: `parking.${part}`,
 			}),
+		);
+	});
+
+	it.each<[NameKind, Partial<Props>]>([
+		["subscription", { subscription: "Charge" }],
+		["namespace", { namespace: "billing:eu" }],
+	])("refuses an ill-formed %s name", (kind, change) => {
+		expect(() => new ParkingAddress({ ...competing, ...change })).toThrow(
+			anError(InvalidNameError, { kind }),
 		);
 	});
 });

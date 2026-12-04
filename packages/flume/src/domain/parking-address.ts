@@ -1,6 +1,7 @@
 import { validateAddressPart } from "./address-part";
 import { DeliveryMode, validateDeliveryMode } from "./delivery-mode";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
+import { validateName } from "./name";
 import { Topic } from "./topic";
 
 export class ParkingAddress {
@@ -19,9 +20,8 @@ export class ParkingAddress {
 		instanceId?: string;
 	}) {
 		const { topic, namespace, subscription, delivery, instanceId } = props;
-		validateAddressPart(subscription, "parking.subscription");
-		if (namespace !== undefined)
-			validateAddressPart(namespace, "parking.namespace");
+		validateName(subscription, "subscription");
+		if (namespace !== undefined) validateName(namespace, "namespace");
 		validateDeliveryMode(delivery, "parking.delivery");
 		if ((delivery === DeliveryMode.Broadcast) !== (instanceId !== undefined))
 			throw new InvalidFlumeConfigurationError(

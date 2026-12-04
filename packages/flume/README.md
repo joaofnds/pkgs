@@ -218,6 +218,11 @@ A recoverable native end reaches the same policy with `status: "stalled"` before
 
 ## Concepts
 
+**Names.** Topic names, namespaces and subscription names are lowercase letters,
+digits and hyphens, in segments joined by single dots, such as `orders.created`.
+A topic name is at most 128 characters, and a namespace or a subscription name at
+most 64. Any other name throws `InvalidNameError` naming its kind and value.
+
 **Event handler.** Anything with `handle(event): Promise<void>`. The handler is the
 durable unit. `event.payload` is your decoded value. `event.id` is the ID the
 producer assigned and `event.producer` is the namespace that emitted it. The two
@@ -304,11 +309,10 @@ A broadcast row requires a stable `instanceId`. Each named namespace must
 match the application using its declaration. An omitted namespace denotes an
 unscoped membership. An empty subscription list declares a producer-only route.
 The manifest accepts 1–64 live topics, up to 256 memberships across the
-generation, and 1–20 attempts per membership. Live topic names follow the same
-wildcard and reserved-routing restrictions as `emit`. JavaScript enumerates the
-own keys of each plain declaration object during validation, so apply an input
-size limit before parsing externally supplied declarations. Identifiers accept up to 128 UTF-8
-bytes. A backend may impose a shorter limit on the complete physical address.
+generation, and 1–20 attempts per membership. Names follow the rule under
+Concepts. JavaScript enumerates the own keys of each plain declaration object
+during validation, so apply an input size limit before parsing externally
+supplied declarations.
 
 `topology.revision` is canonical declaration text. Reordering topics or
 members, or spelling out their defaults, preserves that revision. First

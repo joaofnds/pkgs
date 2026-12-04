@@ -1,4 +1,3 @@
-import { validateAddressPart } from "./address-part";
 import { DeliveryMode, validateDeliveryMode } from "./delivery-mode";
 import {
 	DeliveryBackoff,
@@ -7,6 +6,7 @@ import {
 } from "./delivery-settings";
 import { EventHandler } from "./event-handler";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
+import { validateName } from "./name";
 import { ParkingAddress } from "./parking-address";
 import { RetryPolicy } from "./retry-policy";
 import { Topic } from "./topic";
@@ -32,9 +32,9 @@ export class Subscription {
 		delivery: DeliveryMode;
 	}) {
 		const { topic, namespace, name, handler, retry, delivery } = props;
-		validateAddressPart(name, "subscription.name");
+		validateName(name, "subscription");
 		if (namespace !== undefined) {
-			validateAddressPart(namespace, "subscription.namespace");
+			validateName(namespace, "namespace");
 		}
 		validateDeliveryMode(delivery, "subscription.delivery");
 		if (!(retry instanceof RetryPolicy))

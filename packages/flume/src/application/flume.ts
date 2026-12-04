@@ -1,6 +1,5 @@
 import { SystemClock } from "../clock/system-clock";
 import { JsonCodec } from "../codec/json-codec";
-import { validateAddressPart } from "../domain/address-part";
 import { DeliveryMode } from "../domain/delivery-mode";
 import {
 	DeliveryBackoff,
@@ -8,6 +7,7 @@ import {
 } from "../domain/delivery-settings";
 import { EventHandler } from "../domain/event-handler";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { validateName } from "../domain/name";
 import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
@@ -45,7 +45,7 @@ export class Flume {
 		publishDeadlineMs?: number;
 		onConsumerEnded?: ConsumerEndPolicy;
 	}) {
-		validateAddressPart(props.namespace, "namespace");
+		validateName(props.namespace, "namespace");
 		const codec = props.codec ?? new JsonCodec();
 		const clock = props.clock ?? new SystemClock();
 		const random = props.random ?? new SystemRandom();

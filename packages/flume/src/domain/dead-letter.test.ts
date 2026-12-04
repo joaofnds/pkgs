@@ -319,13 +319,12 @@ describe(DeadLetter, () => {
 	});
 
 	it("quarantines a maximum-sized native record with scoped provenance with its position and format", () => {
-		const part = "\0".repeat(128);
 		const member = new ParkingAddress({
-			topic: new Topic(part),
-			namespace: part,
-			subscription: part,
+			topic: new Topic("t".repeat(128)),
+			namespace: "n".repeat(64),
+			subscription: "s".repeat(64),
 			delivery: DeliveryMode.Broadcast,
-			instanceId: part,
+			instanceId: "\0".repeat(128),
 		});
 		const position = String(Number.MAX_SAFE_INTEGER);
 		const body = new Uint8Array(MAX_LIVE_FRAME_BYTES + 512).fill(0xfe);

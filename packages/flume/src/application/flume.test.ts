@@ -7,6 +7,7 @@ import {
 	Flume,
 	InvalidEventIdError,
 	InvalidFlumeConfigurationError,
+	InvalidNameError,
 	JsonCodec,
 	RetryPolicy,
 	Subscription,
@@ -286,19 +287,26 @@ describe(Flume, () => {
 	});
 
 	describe("when emitting", () => {
-		it.each([
-			"*",
-			">",
-			"orders:dead:billing",
-			"flume:redriven:orders",
-			"orders.redrive.request",
-		])("refuses the reserved or wildcard destination %s", async (topic) => {
-			const emitted = flume.emit(topic, "payload");
+		it.each(["*", ">", "orders:dead:billing", "Orders"])(
+			"refuses the ill-formed topic name %s",
+			async (topic) => {
+				const emitted = flume.emit(topic, "payload");
 
-			expect(await rejectionOf(emitted)).toEqual(
-				anError(InvalidFlumeConfigurationError, { field: "topic" }),
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(InvalidNameError, { kind: "topic", value: topic }),
+				);
+				expect(broker.published).toHaveLength(0);
+			},
+		);
+	});
+
+	describe("when the namespace is ill-formed", () => {
+		it("refuses construction naming the namespace", () => {
+			const construct = () => new Flume({ namespace: "Billing", broker });
+
+			expect(construct).toThrow(
+				anError(InvalidNameError, { kind: "namespace", value: "Billing" }),
 			);
-			expect(broker.published).toHaveLength(0);
 		});
 	});
 

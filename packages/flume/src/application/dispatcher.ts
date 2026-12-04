@@ -84,7 +84,6 @@ export class Dispatcher {
 		capacity: number,
 		writePayload: (destination: Bytes) => number,
 	): Promise<void> {
-		topic.requirePublishable();
 		const deadline = new Deadline(this.clock, this.publishDeadlineMs);
 		const id = new EventId({
 			producer: this.producer,

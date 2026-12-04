@@ -2,10 +2,13 @@ import { describe, expect, it } from "bun:test";
 import {
 	DeliveryBackoff,
 	DeliveryMode,
+	InvalidNameError,
+	NameKind,
 	RetryPolicy,
 	Subscription,
 	Topic,
 } from "../index";
+import { anError } from "../test-support/an-error";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Subscription, () => {
@@ -37,8 +40,8 @@ describe(Subscription, () => {
 		});
 
 		it("does not collide across a separator-ambiguous boundary", () => {
-			expect(subscription("a", "b c").key()).not.toBe(
-				subscription("a b", "c").key(),
+			expect(subscription("a", "b.c").key()).not.toBe(
+				subscription("a.b", "c").key(),
 			);
 		});
 	});
@@ -56,5 +59,21 @@ describe(Subscription, () => {
 		});
 
 		expect(sub.backoff).toBe(backoff);
+	});
+
+	it.each<[NameKind, { namespace?: string; name: string }]>([
+		["subscription", { name: "charge_card" }],
+		["namespace", { namespace: "Billing", name: "charge" }],
+	])("refuses an ill-formed %s name", (kind, names) => {
+		const construct = () =>
+			new Subscription({
+				topic: new Topic("orders"),
+				...names,
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 1 }),
+				delivery: DeliveryMode.Competing,
+			});
+
+		expect(construct).toThrow(anError(InvalidNameError, { kind }));
 	});
 });
