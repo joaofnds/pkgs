@@ -63,6 +63,7 @@ export class FakeBroker implements Broker {
 	private ackError: unknown;
 	private parkError: unknown;
 	private parkAcknowledgementError: unknown;
+	private parkRelease?: Promise<void>;
 	private declareError: unknown;
 	private closeError: unknown;
 	private consumerStopError: unknown;
@@ -279,6 +280,13 @@ export class FakeBroker implements Broker {
 	/** Each park from now on stores its dead letter and then fails with `error`, leaving the delivery pending. */
 	failParkAcknowledgementsWith(error: unknown): void {
 		this.parkAcknowledgementError = error;
+	}
+
+	/** Holds each park from now on until the returned release is called, the way a slow parking write keeps its delivery waiting. */
+	holdParks(): () => void {
+		const released = Promise.withResolvers<void>();
+		this.parkRelease = released.promise;
+		return () => released.resolve();
 	}
 
 	refusePublishes(cause: PublishRefusedReason): void {
@@ -575,6 +583,8 @@ export class FakeBroker implements Broker {
 		);
 		if (this.ackError !== undefined) delivered.failAckWith(this.ackError);
 		if (this.parkError !== undefined) delivered.failParkWith(this.parkError);
+		if (this.parkRelease !== undefined)
+			delivered.holdParksUntil(this.parkRelease);
 		if (this.parkAcknowledgementError !== undefined)
 			delivered.failParkAcknowledgementWith(this.parkAcknowledgementError);
 

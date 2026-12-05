@@ -27,6 +27,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	private parkAcknowledgementError: unknown;
 	private extensionError: unknown;
 	private extensionReply: Promise<void> = Promise.resolve();
+	private parkRelease: Promise<void> = Promise.resolve();
 	private claimedElsewhere = false;
 
 	constructor(
@@ -46,6 +47,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 	async park(destination: ParkingAddress, frame: Bytes): Promise<Hold> {
 		if (this.fenced()) return "fenced";
+		await this.parkRelease;
 		if (this.parkError !== undefined) throw this.parkError;
 
 		await this.binding?.publish(destination, frame);
@@ -61,6 +63,11 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		const reply = Promise.withResolvers<void>();
 		this.extensionReply = reply.promise;
 		return () => reply.resolve();
+	}
+
+	/** Holds each park until `released` settles, the way a slow parking write keeps its delivery waiting. */
+	holdParksUntil(released: Promise<void>): void {
+		this.parkRelease = released;
 	}
 
 	failExtensionsWith(error: unknown): void {
