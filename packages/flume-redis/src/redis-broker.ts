@@ -105,6 +105,7 @@ export class RedisBroker implements Broker {
 
 	async close(signal: AbortSignal): Promise<void> {
 		this.connecting?.abort(new BrokerClosedError());
+		this.state.unfollow();
 
 		const open = this.named.filter(({ connection }) => connection.isOpen);
 		for (const { connection } of open)

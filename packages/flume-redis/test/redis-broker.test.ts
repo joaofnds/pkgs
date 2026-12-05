@@ -1592,6 +1592,18 @@ describe("RedisBroker", () => {
 
 			expect(probe.connectionEvents).toEqual(["connected"]);
 		});
+
+		it("reports a connect after a close as connected, with no outage", async () => {
+			const probe = new RecordingBrokerProbe();
+			const broker = redisBroker({ url: brokerUrl(), probe })(flumeInstance());
+			brokers.push(broker);
+			await broker.connect(new AbortController().signal);
+			await broker.close(new AbortController().signal);
+
+			await broker.connect(new AbortController().signal);
+
+			expect(probe.connectionEvents).toEqual(["connected", "connected"]);
+		});
 	});
 
 	describe("connections", () => {

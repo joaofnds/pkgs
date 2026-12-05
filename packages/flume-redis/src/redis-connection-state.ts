@@ -25,6 +25,10 @@ export class RedisConnectionState {
 		this.probe.connected();
 	}
 
+	unfollow(): void {
+		this.following = false;
+	}
+
 	private observe(): void {
 		if (!this.following || this.connected === this.up) return;
 
