@@ -1,4 +1,8 @@
-import { Random, reconnectDelayMs } from "@joaofnds/flume";
+import {
+	Random,
+	reconnectDelayMs,
+	TopologyWriteRefusedError,
+} from "@joaofnds/flume";
 import { createClient, ErrorReply, RESP_TYPES, RedisClientType } from "redis";
 
 export const READ_BLOCK_MS = 5_000;
@@ -52,6 +56,16 @@ const PERMANENT_REPLIES: ReadonlySet<string> = new Set([
 
 export function isErrorCode(error: unknown, code: string): boolean {
 	return error instanceof ErrorReply && replyCode(error) === code;
+}
+
+export async function refusedForMemory<T>(write: () => Promise<T>): Promise<T> {
+	try {
+		return await write();
+	} catch (cause) {
+		if (isErrorCode(cause, "OOM"))
+			throw new TopologyWriteRefusedError("memory", cause);
+		throw cause;
+	}
 }
 
 export function isPermanentReply(error: unknown): boolean {

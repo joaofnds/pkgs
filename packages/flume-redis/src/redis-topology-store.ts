@@ -12,11 +12,14 @@ import {
 	TopologyLostError,
 	TopologyReadRefusedError,
 	TopologyStore,
-	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { MultiErrorReply, RESP_TYPES, WatchError } from "redis";
 import { readStoredEntry } from "./read-stored-entry";
-import { isErrorCode, RedisConnection } from "./redis-connection";
+import {
+	isErrorCode,
+	RedisConnection,
+	refusedForMemory,
+} from "./redis-connection";
 import {
 	groupName,
 	parkingStreamKey,
@@ -264,16 +267,6 @@ function entryKey(address: TopologyEntryAddress): string {
 	if (address.kind === "topic") return topicEntryKey(address.topic);
 
 	return subscriptionEntryKey(address.subscription);
-}
-
-async function refusedForMemory<T>(write: () => Promise<T>): Promise<T> {
-	try {
-		return await write();
-	} catch (cause) {
-		if (isErrorCode(cause, "OOM"))
-			throw new TopologyWriteRefusedError("memory", cause);
-		throw cause;
-	}
 }
 
 function asBuffer(bytes: Bytes): Buffer {

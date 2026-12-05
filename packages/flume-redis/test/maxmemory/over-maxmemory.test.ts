@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
 	Flume,
+	PermanentFailure,
 	Retention,
 	SystemRandom,
 	TopologyWriteRefusedError,
@@ -72,6 +73,32 @@ describe("RedisBroker over maxmemory", () => {
 			deploy.on(topic, name, new RecordingHandler());
 
 		await deploy.declare();
+	}
+
+	async function parkedOrder(topic: string): Promise<void> {
+		const probe = new FakeProbe();
+		const worker = new Flume({
+			namespace: "billing",
+			broker: redisBroker({ url: brokerUrl() }),
+			probe,
+		});
+		worker.topic(topic);
+		worker.on(topic, "charge", {
+			handle: async () => {
+				throw new PermanentFailure("the order cannot be charged");
+			},
+		});
+		await worker.start();
+		try {
+			await worker.emit(topic, "order-1");
+			await pollUntil(
+				"the order is parked",
+				() => probe.parkedCalls.length === 1,
+				5_000,
+			);
+		} finally {
+			await worker.stop();
+		}
 	}
 
 	function refusal(call: Promise<unknown>): Promise<unknown> {
@@ -220,6 +247,25 @@ describe("RedisBroker over maxmemory", () => {
 			refused: "memory",
 			stored: before,
 		});
+	});
+
+	it("refuses a redrive with reason memory and leaves the message parked", async () => {
+		const topic = `orders.${random.id()}`;
+		await parkedOrder(topic);
+		await using _ = await faults.overMaxmemory();
+		const operator = instance();
+		operator.topic(topic);
+		operator.on(topic, "charge", new RecordingHandler());
+		await operator.start();
+
+		const refused = await refusal(
+			operator.redrive(topic, "charge", { limit: 10 }),
+		);
+
+		expect({
+			refused,
+			parked: (await operator.parked(topic, "charge", { limit: 10 })).length,
+		}).toEqual({ refused: "memory", parked: 1 });
 	});
 
 	it("refuses a retire with reason memory and leaves what the topic holds", async () => {

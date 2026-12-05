@@ -13,7 +13,11 @@ import {
 } from "@joaofnds/flume";
 import { RESP_TYPES, WatchError } from "redis";
 import { readStoredEntry } from "./read-stored-entry";
-import { isErrorCode, RedisConnection } from "./redis-connection";
+import {
+	isErrorCode,
+	RedisConnection,
+	refusedForMemory,
+} from "./redis-connection";
 import {
 	DEAD_LETTER_FIELD,
 	ENVELOPE_FIELD,
@@ -129,7 +133,7 @@ async function redriveOnce(
 		parking,
 		moves.map(({ position }) => position),
 	);
-	await transaction.exec();
+	await refusedForMemory(() => transaction.exec());
 	return { moved: moves.length, skipped, last };
 }
 

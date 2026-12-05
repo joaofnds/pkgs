@@ -60,8 +60,11 @@ export interface ParkingStore {
 	 * Moves each entry of the page that `rules` choose to the subscription's
 	 * redrive route, which only that subscription reads, and deletes it from
 	 * the parking, each entry once however many redrives overlap. Rejects
-	 * with what `rules.admit` throws, moving nothing, and otherwise as `list`
-	 * does.
+	 * with what `rules.admit` throws, moving nothing, with
+	 * `TopologyLostError` when the redrive route is gone or either stream
+	 * holds something else, with `TopologyWriteRefusedError` when the broker
+	 * refuses the move for a cause that clears by itself, and otherwise as
+	 * `list` does.
 	 */
 	redrive(
 		subscription: SubscriptionAddress,
