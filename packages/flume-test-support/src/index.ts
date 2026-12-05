@@ -7,8 +7,10 @@ export type {
 	LedgerSubscribeOptions,
 } from "./delivery-ledger";
 export { DeliveryLedger } from "./delivery-ledger";
+export { outcomeOf, tally } from "./emit-outcomes";
 export type { ConnectionFilter } from "./fault-proxy";
 export { FaultProxy } from "./fault-proxy";
+export { HeldHandler } from "./held-handler";
 export type { LedgerDestination } from "./ledger-destination";
 export type {
 	LedgerEvidenceFailure,

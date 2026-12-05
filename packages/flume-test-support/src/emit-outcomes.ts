@@ -1,0 +1,15 @@
+import { PublishRefusedError } from "@joaofnds/flume";
+
+export function outcomeOf(emit: Promise<void>): Promise<string> {
+	return emit.then(
+		() => "stored",
+		(error: unknown) =>
+			error instanceof PublishRefusedError ? error.reason : String(error),
+	);
+}
+
+export function tally(outcomes: readonly string[]): Record<string, number> {
+	const counts: Record<string, number> = {};
+	for (const outcome of outcomes) counts[outcome] = (counts[outcome] ?? 0) + 1;
+	return counts;
+}

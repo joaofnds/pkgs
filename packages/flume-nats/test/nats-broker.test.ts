@@ -17,7 +17,6 @@ import {
 	Declarer,
 	DeliveredMessage,
 	DeliveryMode,
-	EventHandler,
 	EventId,
 	Flume,
 	MIN_LEASE_MS,
@@ -46,7 +45,10 @@ import {
 import {
 	dropNatsPublishes,
 	FaultProxy,
+	HeldHandler,
+	outcomeOf,
 	pollUntil,
+	tally,
 } from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,
@@ -78,20 +80,6 @@ import { brokerUrl } from "./broker-url";
 const HOUR_MS = 60 * 60 * 1000;
 const OUTAGE_SECONDS = 60;
 const SETTLEMENT_PAYLOAD_BYTES = "+ACK".length + "+WPI".length;
-
-class HeldHandler implements EventHandler {
-	running = 0;
-	private readonly released = Promise.withResolvers<void>();
-
-	async handle(): Promise<void> {
-		this.running++;
-		await this.released.promise;
-	}
-
-	release(): void {
-		this.released.resolve();
-	}
-}
 
 class RecordedDials {
 	readonly connections: NatsConnection[] = [];
@@ -126,19 +114,6 @@ function outBytesAcrossOutage(connection: NatsConnection): OutageBytes {
 	};
 }
 
-function outcomeOf(emit: Promise<void>): Promise<string> {
-	return emit.then(
-		() => "stored",
-		(error: unknown) =>
-			error instanceof PublishRefusedError ? error.reason : String(error),
-	);
-}
-
-function tally(outcomes: readonly string[]): Record<string, number> {
-	const counts: Record<string, number> = {};
-	for (const outcome of outcomes) counts[outcome] = (counts[outcome] ?? 0) + 1;
-	return counts;
-}
 const REPLICAS_NOT_SUPPORTED = 10074;
 const MAX_TOPIC_NAME_LENGTH = 128;
 const MAX_PART_NAME_LENGTH = 64;

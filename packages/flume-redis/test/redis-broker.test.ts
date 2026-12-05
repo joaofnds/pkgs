@@ -18,7 +18,6 @@ import {
 	Declarer,
 	DeliveredMessage,
 	DeliveryMode,
-	EventHandler,
 	EventId,
 	Flume,
 	FlumeInstance,
@@ -48,8 +47,11 @@ import {
 } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
+	HeldHandler,
 	holdRedisRepliesAfter,
+	outcomeOf,
 	pollUntil,
+	tally,
 } from "@joaofnds/flume-test-support";
 import { createClient, SimpleError } from "redis";
 import { redisBroker } from "../src/index";
@@ -61,33 +63,6 @@ import { ServerFaults } from "./server-faults";
 const HOUR_MS = 60 * 60 * 1000;
 const OUTAGE_SECONDS = 60;
 
-class HeldHandler implements EventHandler {
-	running = 0;
-	private readonly released = Promise.withResolvers<void>();
-
-	async handle(): Promise<void> {
-		this.running++;
-		await this.released.promise;
-	}
-
-	release(): void {
-		this.released.resolve();
-	}
-}
-
-function outcomeOf(emit: Promise<void>): Promise<string> {
-	return emit.then(
-		() => "stored",
-		(error: unknown) =>
-			error instanceof PublishRefusedError ? error.reason : String(error),
-	);
-}
-
-function tally(outcomes: readonly string[]): Record<string, number> {
-	const counts: Record<string, number> = {};
-	for (const outcome of outcomes) counts[outcome] = (counts[outcome] ?? 0) + 1;
-	return counts;
-}
 const random = new SystemRandom();
 
 interface MonitoredCommand {
@@ -915,15 +890,17 @@ describe("RedisBroker", () => {
 				expect(delivered).toEqual([]);
 			});
 
-			it("keeps one consumer in its group across ten restarts", async () => {
+			it("keeps one consumer in its group across ten instance restarts", async () => {
 				const topic = uniqueTopic();
-				const { broker, sub } = await subscribed(topic);
+				const { sub } = await subscribed(topic);
 
 				for (let restart = 0; restart < 10; restart++) {
+					const broker = await connectedBroker();
 					const delivered = Promise.withResolvers<void>();
-					const consumer = await broker.consume(sub, async () =>
-						delivered.resolve(),
-					);
+					const consumer = await broker.consume(sub, async (msg) => {
+						await msg.ack();
+						delivered.resolve();
+					});
 					await broker.publish(
 						topic,
 						new Uint8Array([restart]),
@@ -931,6 +908,7 @@ describe("RedisBroker", () => {
 					);
 					await delivered.promise;
 					await consumer.stop();
+					await broker.close(new AbortController().signal);
 				}
 
 				const members = await inspector.xInfoConsumers(
