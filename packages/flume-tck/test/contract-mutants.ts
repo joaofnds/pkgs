@@ -237,7 +237,8 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"stores a 30 s lease in the entry of a subscription declared with none": {
 		decorator: () => (healthy) => new StoresAnotherLease(healthy),
-		failsOn: "the subscription's entry holds a lease of 30 s",
+		failsOn:
+			"the subscription's entry holds the default settings, a lease of 30 s among them",
 	},
 	"runs a deploy step's declare and retire and then starts on one instance": {
 		decorator: () => (healthy) => new ConnectsOnce(healthy),

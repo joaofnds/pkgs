@@ -11,6 +11,10 @@ export interface PresentRecordEntry {
 
 export type RecordEntry = { readonly kind: "absent" } | PresentRecordEntry;
 
+export function settingsOf(entry: RecordEntry): unknown {
+	return entry.kind === "present" ? entry.settings : entry;
+}
+
 export function readRecordEntry(stored: StoredEntry): RecordEntry {
 	if (stored.kind === "absent") return { kind: "absent" };
 

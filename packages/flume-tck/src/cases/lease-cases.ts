@@ -1,4 +1,5 @@
 import {
+	DEFAULT_MAX_ATTEMPTS,
 	DeadlineExceededError,
 	Event,
 	EventHandler,
@@ -8,6 +9,7 @@ import {
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { settingsOf } from "../record-entry";
 
 const HANDLER_RUN_MS = 20_000;
 const HANDLER_DEADLINE_MS = 10_000;
@@ -153,12 +155,14 @@ export const leaseCases = {
 
 			const [, entry] = await fixture.entries("charge");
 			assertClaim({
-				claim: "the subscription's entry holds a lease of 30 s",
-				actual:
-					entry.kind === "present"
-						? Reflect.get(entry.settings, "leaseMs")
-						: entry,
-				expected: 30_000,
+				claim:
+					"the subscription's entry holds the default settings, a lease of 30 s among them",
+				actual: settingsOf(entry),
+				expected: {
+					delivery: "competing",
+					leaseMs: 30_000,
+					maxAttempts: DEFAULT_MAX_ATTEMPTS,
+				},
 			});
 		},
 };

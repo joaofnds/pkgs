@@ -8,7 +8,7 @@ import { FakeClock } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";
-import { RecordEntry } from "../record-entry";
+import { settingsOf } from "../record-entry";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -26,10 +26,6 @@ function outcomeOf(declared: Promise<void>): Promise<unknown> {
 				? { refused: error.name, field: error.field }
 				: error,
 	);
-}
-
-function settingsOf(entry: RecordEntry): unknown {
-	return entry.kind === "present" ? entry.settings : entry;
 }
 
 export const reconcileCases = {
