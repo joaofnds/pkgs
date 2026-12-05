@@ -316,6 +316,25 @@ describe(Worker, () => {
 		expect(probe.failedCalls[0].error.name).toBe(InvalidDeliveryError.name);
 	});
 
+	it("holds the delivery's slot until the broker settles its acknowledgement", async () => {
+		const consumer = new CallbackConsumer();
+		await running(subscription(), { consumer });
+		const reply = Promise.withResolvers<void>();
+		const delivery = new (class extends FakeDeliveredMessage {
+			override async ack(): Promise<void> {
+				await reply.promise;
+				await super.ack();
+			}
+		})(topic, "7", envelopeBytes({}), 1);
+		const handled = consumer.receive(delivery);
+
+		const settledBeforeReply = await settlesWithinATurn(handled);
+		reply.resolve();
+		await handled;
+
+		expect([settledBeforeReply, delivery.acked]).toEqual([false, true]);
+	});
+
 	it("fits the largest encoded payload and largest scoped identity in broadcast parking", async () => {
 		const sub = subscription({
 			maxAttempts: 1,
