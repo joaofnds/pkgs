@@ -110,25 +110,28 @@ describe(DeclarationWait, () => {
 	});
 
 	describe("when the entry a re-read finds records other settings", () => {
-		it("reports the difference as drift and admits the subscription", async () => {
+		beforeEach(async () => {
 			wait.start([charge]);
 			await ownerDeclaresTopic([billing("charge", "new", 3)]);
 
 			await periodPasses();
+		});
 
-			expect({ admitted, drift }).toEqual({
-				admitted: [charge],
-				drift: [
-					{
-						topic: "orders",
-						namespace: "billing",
-						subscription: "charge",
-						field: "maxAttempts",
-						declared: 1,
-						actual: 3,
-					},
-				],
-			});
+		it("reports the difference as drift", () => {
+			expect(drift).toEqual([
+				{
+					topic: "orders",
+					namespace: "billing",
+					subscription: "charge",
+					field: "maxAttempts",
+					declared: 1,
+					actual: 3,
+				},
+			]);
+		});
+
+		it("admits the subscription", () => {
+			expect(admitted).toEqual([charge]);
 		});
 	});
 
@@ -148,19 +151,24 @@ describe(DeclarationWait, () => {
 	});
 
 	describe("when a re-read fails", () => {
-		it("hands over the subscription and the error, and re-reads again the next period", async () => {
-			const reset = new Error("connection reset");
+		const reset = new Error("connection reset");
+
+		beforeEach(async () => {
 			wait.start([charge]);
 			await ownerDeclaresTopic();
 			store.failNextRead(reset);
-			await periodPasses();
 
 			await periodPasses();
+		});
 
-			expect({ failed, admitted }).toEqual({
-				failed: [{ subscription: charge, cause: reset }],
-				admitted: [charge],
-			});
+		it("hands over the subscription and the error", () => {
+			expect(failed).toEqual([{ subscription: charge, cause: reset }]);
+		});
+
+		it("re-reads again the next period", async () => {
+			await periodPasses();
+
+			expect(admitted).toEqual([charge]);
 		});
 	});
 

@@ -90,20 +90,24 @@ describe(EntryReread, () => {
 	});
 
 	describe("when an entry cannot be read", () => {
-		it("hands it over with its error and re-reads again the next period", async () => {
-			const reset = new Error("connection reset");
+		const reset = new Error("connection reset");
+
+		function observed() {
+			return reads.map(({ drift, unread }) => ({
+				drift,
+				unread: unread.map(({ source, cause }) => ({ source, cause })),
+			}));
+		}
+
+		beforeEach(async () => {
 			reread.start();
 			store.failNextRead(reset);
-			await periodPasses();
 
 			await periodPasses();
+		});
 
-			expect(
-				reads.map(({ drift, unread }) => ({
-					drift,
-					unread: unread.map(({ source, cause }) => ({ source, cause })),
-				})),
-			).toEqual([
+		it("hands it over with its error", () => {
+			expect(observed()).toEqual([
 				{
 					drift: [],
 					unread: [
@@ -117,24 +121,34 @@ describe(EntryReread, () => {
 						},
 					],
 				},
-				{ drift: [maxAttemptsDrift], unread: [] },
 			]);
+		});
+
+		it("re-reads it again the next period", async () => {
+			await periodPasses();
+
+			expect(observed()[1]).toEqual({ drift: [maxAttemptsDrift], unread: [] });
 		});
 	});
 
 	describe("when a re-read fails before it reads any entry", () => {
-		it("hands over the error and re-reads again the next period", async () => {
-			const reset = new Error("connection reset");
+		const reset = new Error("connection reset");
+
+		beforeEach(async () => {
 			reread.start();
 			store.failNextServerTime(reset);
-			await periodPasses();
 
 			await periodPasses();
+		});
 
-			expect({ failures, reads: reads.length }).toEqual({
-				failures: [reset],
-				reads: 1,
-			});
+		it("hands over the error", () => {
+			expect(failures).toEqual([reset]);
+		});
+
+		it("re-reads again the next period", async () => {
+			await periodPasses();
+
+			expect(reads).toHaveLength(1);
 		});
 	});
 

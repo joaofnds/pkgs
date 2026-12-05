@@ -8,6 +8,11 @@ describe(instanceIdFrom, () => {
 		const id = instanceIdFrom(Uint8Array.of(0, 1, 10, 15, 16, 171, 254, 255));
 
 		expect(id).toBe("00010a0f10abfeff");
+	});
+
+	it("writes an id that the instance id check accepts", () => {
+		const id = instanceIdFrom(Uint8Array.of(0, 1, 10, 15, 16, 171, 254, 255));
+
 		expect(isInstanceId(id)).toBe(true);
 	});
 

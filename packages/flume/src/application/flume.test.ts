@@ -257,35 +257,44 @@ describe(Flume, () => {
 		expect(broker.deliveries[0].retryDelayMs).toBe(500);
 	});
 
-	it("aborts a handler at the deadline its subscription declares, and hands its delivery back", async () => {
-		const runs = [
-			Promise.withResolvers<AbortSignal>(),
-			Promise.withResolvers<AbortSignal>(),
-		];
-		let started = 0;
-		flume.topic("orders");
-		flume.on(
-			"orders",
-			"charge",
-			{
-				async handle(_event, context) {
-					runs[started++]?.resolve(context.signal);
-					await new Promise((resolve) =>
-						context.signal.addEventListener("abort", resolve),
-					);
+	describe("when a handler runs past the deadline its subscription declares", () => {
+		let first: AbortSignal;
+
+		beforeEach(async () => {
+			const runs = [
+				Promise.withResolvers<AbortSignal>(),
+				Promise.withResolvers<AbortSignal>(),
+			];
+			let started = 0;
+			flume.topic("orders");
+			flume.on(
+				"orders",
+				"charge",
+				{
+					async handle(_event, context) {
+						runs[started++]?.resolve(context.signal);
+						await new Promise((resolve) =>
+							context.signal.addEventListener("abort", resolve),
+						);
+					},
 				},
-			},
-			{ handlerDeadlineMs: 1_000 },
-		);
-		await flume.start();
-		await flume.emit("orders", "one");
-		const first = await runs[0].promise;
+				{ handlerDeadlineMs: 1_000 },
+			);
+			await flume.start();
+			await flume.emit("orders", "one");
+			first = await runs[0].promise;
 
-		clock.advance(1_000);
-		await runs[1].promise;
+			clock.advance(1_000);
+			await runs[1].promise;
+		});
 
-		expect(first.aborted).toBe(true);
-		expect(broker.deliveries[0].nacked).toBe(true);
+		it("aborts the handler", () => {
+			expect(first.aborted).toBe(true);
+		});
+
+		it("hands its delivery back", () => {
+			expect(broker.deliveries[0].nacked).toBe(true);
+		});
 	});
 
 	it("allows the same name on different topics", async () => {
@@ -304,26 +313,36 @@ describe(Flume, () => {
 		).toBe(true);
 	});
 
-	it("runs a failing handler on deliveries 1 to 5 under the default of five attempts and parks the fifth as exhausted", async () => {
-		const handler = new RecordingHandler();
-		handler.shouldFail = true;
-		flume.topic("orders");
-		flume.on("orders", "charge", handler);
-		await flume.start();
+	describe("when a handler keeps failing under the default of five attempts", () => {
+		let handler: RecordingHandler;
 
-		await flume.emit("orders", "one");
-		await broker.idle();
+		beforeEach(async () => {
+			handler = new RecordingHandler();
+			handler.shouldFail = true;
+			flume.topic("orders");
+			flume.on("orders", "charge", handler);
+			await flume.start();
 
-		expect(broker.deliveries.map((msg) => msg.deliveryCount)).toEqual([
-			1, 2, 3, 4, 5,
-		]);
-		expect(handler.events).toHaveLength(5);
-		const parked = broker.publishedTo(
-			billingSubscription("orders", "charge", handler).parkingAddress(),
-		);
-		expect(
-			parked.map((record) => DeadLetter.parse(record.body).details.source),
-		).toEqual([{ cause: "exhausted" }]);
+			await flume.emit("orders", "one");
+			await broker.idle();
+		});
+
+		it("runs it on deliveries 1 to 5", () => {
+			expect(broker.deliveries.map((msg) => msg.deliveryCount)).toEqual([
+				1, 2, 3, 4, 5,
+			]);
+			expect(handler.events).toHaveLength(5);
+		});
+
+		it("parks the fifth delivery as exhausted", () => {
+			const parked = broker.publishedTo(
+				billingSubscription("orders", "charge", handler).parkingAddress(),
+			);
+
+			expect(
+				parked.map((record) => DeadLetter.parse(record.body).details.source),
+			).toEqual([{ cause: "exhausted" }]);
+		});
 	});
 
 	describe("event id", () => {
@@ -747,7 +766,40 @@ describe(Flume, () => {
 				});
 
 				describe("when a periodic re-read cannot read one entry", () => {
-					it("reports the entry and the broker's error, and keeps the drift it read for it", async () => {
+					it("reports the entry and the broker's error", async () => {
+						await startedWith(3, 7);
+						broker.failEntryReadsWith(new Error("connection reset"), {
+							topic: "orders",
+							subscription: "charge",
+						});
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect(probe.topologyRereadFailures).toEqual([
+							{
+								topic: "orders",
+								namespace: "billing",
+								subscription: "charge",
+								cause: { name: "Error", message: "connection reset" },
+							},
+						]);
+					});
+
+					it("keeps the drift it read for the entry", async () => {
+						await startedWith(3, 7);
+						broker.failEntryReadsWith(new Error("connection reset"), {
+							topic: "orders",
+							subscription: "charge",
+						});
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect(flume.status().drift).toEqual([maxAttemptsDrift(7, 3)]);
+					});
+
+					it("keeps the entry's subscription running", async () => {
 						const health = await startedWith(3, 7);
 						broker.failEntryReadsWith(new Error("connection reset"), {
 							topic: "orders",
@@ -757,22 +809,25 @@ describe(Flume, () => {
 						clock.advance(60_000);
 						await nextTurn();
 
-						expect({
-							failures: probe.topologyRereadFailures,
-							drift: flume.status().drift,
-							state: health.state,
-						}).toEqual({
-							failures: [
-								{
-									topic: "orders",
-									namespace: "billing",
-									subscription: "charge",
-									cause: { name: "Error", message: "connection reset" },
-								},
-							],
-							drift: [maxAttemptsDrift(7, 3)],
-							state: { status: "running" },
+						expect(health.state).toEqual({ status: "running" });
+					});
+
+					it("reports the topic's entry and the broker's error", async () => {
+						await startedWith(3, 7);
+						await reconciledTo(7);
+						broker.failEntryReadsWith(new Error("connection reset"), {
+							topic: "orders",
 						});
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect(probe.topologyRereadFailures).toEqual([
+							{
+								topic: "orders",
+								cause: { name: "Error", message: "connection reset" },
+							},
+						]);
 					});
 
 					it("reads the other entries", async () => {
@@ -785,18 +840,7 @@ describe(Flume, () => {
 						clock.advance(60_000);
 						await nextTurn();
 
-						expect({
-							failures: probe.topologyRereadFailures,
-							drift: flume.status().drift,
-						}).toEqual({
-							failures: [
-								{
-									topic: "orders",
-									cause: { name: "Error", message: "connection reset" },
-								},
-							],
-							drift: [],
-						});
+						expect(flume.status().drift).toEqual([]);
 					});
 
 					it("drops the drift of the other entries once they read clean", async () => {
@@ -851,15 +895,18 @@ describe(Flume, () => {
 				});
 
 				describe("when the broker refuses a periodic re-read of a subscription's entry for permission", () => {
-					it("ends that subscription with reason refused and the refusal, and leaves the others running", async () => {
+					const refusal = new TopologyReadRefusedError(
+						"permission",
+						new Error("NOPERM"),
+					);
+					let charge: SubscriptionHealth;
+					let refund: SubscriptionHealth;
+
+					beforeEach(async () => {
 						flume.topic("orders");
-						const charge = flume.on("orders", "charge", new RecordingHandler());
-						const refund = flume.on("orders", "refund", new RecordingHandler());
+						charge = flume.on("orders", "charge", new RecordingHandler());
+						refund = flume.on("orders", "refund", new RecordingHandler());
 						await flume.start();
-						const refusal = new TopologyReadRefusedError(
-							"permission",
-							new Error("NOPERM"),
-						);
 						broker.failEntryReadsWith(refusal, {
 							topic: "orders",
 							subscription: "charge",
@@ -867,62 +914,80 @@ describe(Flume, () => {
 
 						clock.advance(60_000);
 						await nextTurn();
+					});
 
-						expect({
-							states: [charge.state, refund.state],
-							failures: probe.topologyRereadFailures,
-						}).toEqual({
-							states: [
-								{ status: "terminal", reason: "refused", cause: refusal },
-								{ status: "running" },
-							],
-							failures: [],
+					it("ends that subscription with reason refused and the refusal", () => {
+						expect(charge.state).toEqual({
+							status: "terminal",
+							reason: "refused",
+							cause: refusal,
 						});
+					});
+
+					it("leaves the other subscriptions running", () => {
+						expect(refund.state).toEqual({ status: "running" });
+					});
+
+					it("reports no re-read failure for the refusal", () => {
+						expect(probe.topologyRereadFailures).toEqual([]);
 					});
 				});
 
 				describe("when the broker refuses a periodic re-read of a topic's entry for permission", () => {
-					it("ends every subscription on that topic and leaves the others running", async () => {
+					const refusal = new TopologyReadRefusedError(
+						"permission",
+						new Error("NOPERM"),
+					);
+					let charge: SubscriptionHealth;
+					let refund: SubscriptionHealth;
+					let bill: SubscriptionHealth;
+
+					beforeEach(async () => {
 						flume.topic("orders");
 						flume.topic("invoices");
-						const charge = flume.on("orders", "charge", new RecordingHandler());
-						const refund = flume.on("orders", "refund", new RecordingHandler());
-						const bill = flume.on("invoices", "bill", new RecordingHandler());
+						charge = flume.on("orders", "charge", new RecordingHandler());
+						refund = flume.on("orders", "refund", new RecordingHandler());
+						bill = flume.on("invoices", "bill", new RecordingHandler());
 						await flume.start();
-						const refusal = new TopologyReadRefusedError(
-							"permission",
-							new Error("NOPERM"),
-						);
 						broker.failEntryReadsWith(refusal, { topic: "orders" });
 
 						clock.advance(60_000);
 						await nextTurn();
+					});
 
-						expect([charge.state, refund.state, bill.state]).toEqual([
+					it("ends every subscription on that topic", () => {
+						expect([charge.state, refund.state]).toEqual([
 							{ status: "terminal", reason: "refused", cause: refusal },
 							{ status: "terminal", reason: "refused", cause: refusal },
-							{ status: "running" },
 						]);
+					});
+
+					it("leaves the subscriptions of other topics running", () => {
+						expect(bill.state).toEqual({ status: "running" });
 					});
 				});
 
 				describe("when a periodic re-read fails before it reads any entry", () => {
-					it("reports the broker's error and keeps the drift it read", async () => {
+					it("reports the broker's error", async () => {
 						await startedWith(3, 7);
 						broker.failDeclaresWith(new Error("connection reset"));
 
 						clock.advance(60_000);
 						await nextTurn();
 
-						expect({
-							failures: probe.topologyRereadFailures,
-							drift: flume.status().drift,
-						}).toEqual({
-							failures: [
-								{ cause: { name: "Error", message: "connection reset" } },
-							],
-							drift: [maxAttemptsDrift(7, 3)],
-						});
+						expect(probe.topologyRereadFailures).toEqual([
+							{ cause: { name: "Error", message: "connection reset" } },
+						]);
+					});
+
+					it("keeps the drift it read", async () => {
+						await startedWith(3, 7);
+						broker.failDeclaresWith(new Error("connection reset"));
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect(flume.status().drift).toEqual([maxAttemptsDrift(7, 3)]);
 					});
 				});
 
@@ -1349,7 +1414,27 @@ describe(Flume, () => {
 			});
 
 			describe("when a re-read of the waiting subscription fails", () => {
-				it("reports the subscription and the broker's error, and keeps it waiting", async () => {
+				it("reports the subscription and the broker's error", async () => {
+					flume.on("orders", "charge", new RecordingHandler());
+					await flume.start();
+					broker.failEntryReadsWith(new Error("connection reset"), {
+						topic: "orders",
+					});
+
+					clock.advance(60_000);
+					await nextTurn();
+
+					expect(probe.topologyRereadFailures).toEqual([
+						{
+							topic: "orders",
+							namespace: "billing",
+							subscription: "charge",
+							cause: { name: "Error", message: "connection reset" },
+						},
+					]);
+				});
+
+				it("keeps the subscription waiting", async () => {
 					const health = flume.on("orders", "charge", new RecordingHandler());
 					await flume.start();
 					broker.failEntryReadsWith(new Error("connection reset"), {
@@ -1359,20 +1444,7 @@ describe(Flume, () => {
 					clock.advance(60_000);
 					await nextTurn();
 
-					expect({
-						failures: probe.topologyRereadFailures,
-						state: health.state,
-					}).toEqual({
-						failures: [
-							{
-								topic: "orders",
-								namespace: "billing",
-								subscription: "charge",
-								cause: { name: "Error", message: "connection reset" },
-							},
-						],
-						state: { status: "starting" },
-					});
+					expect(health.state).toEqual({ status: "starting" });
 				});
 			});
 
@@ -1611,24 +1683,23 @@ describe(Flume, () => {
 				expect(health.state).toEqual({ status: "running" });
 			});
 
-			it("reports a setting the record holds differently as drift without writing it", async () => {
-				await declaredByDeployStep((deploy) => {
-					deploy.topic("orders");
-					deploy.on("orders", "charge", new RecordingHandler(), {
-						retry: new RetryPolicy({ maxAttempts: 3 }),
+			describe("when the record holds a setting differently", () => {
+				beforeEach(async () => {
+					await declaredByDeployStep((deploy) => {
+						deploy.topic("orders");
+						deploy.on("orders", "charge", new RecordingHandler(), {
+							retry: new RetryPolicy({ maxAttempts: 3 }),
+						});
 					});
-				});
-				flume.on("orders", "charge", new RecordingHandler(), {
-					retry: new RetryPolicy({ maxAttempts: 7 }),
+					flume.on("orders", "charge", new RecordingHandler(), {
+						retry: new RetryPolicy({ maxAttempts: 7 }),
+					});
+
+					await flume.start({ declare: "verify" });
 				});
 
-				await flume.start({ declare: "verify" });
-
-				expect([
-					flume.status().drift,
-					server.subscriptionEntry("orders", "billing", "charge"),
-				]).toEqual([
-					[
+				it("reports it as drift", () => {
+					expect(flume.status().drift).toEqual([
 						{
 							topic: "orders",
 							namespace: "billing",
@@ -1637,14 +1708,21 @@ describe(Flume, () => {
 							declared: 7,
 							actual: 3,
 						},
-					],
-					expect.objectContaining({
-						settings: expect.objectContaining({ maxAttempts: 3 }),
-					}),
-				]);
+					]);
+				});
+
+				it("leaves it as it was stored", () => {
+					expect(
+						server.subscriptionEntry("orders", "billing", "charge"),
+					).toEqual(
+						expect.objectContaining({
+							settings: expect.objectContaining({ maxAttempts: 3 }),
+						}),
+					);
+				});
 			});
 
-			it("creates a broadcast subscription's own position", async () => {
+			describe("when a broadcast subscription's own position is missing", () => {
 				const notify = new Subscription({
 					topic: new Topic("orders"),
 					namespace: "billing",
@@ -1653,23 +1731,30 @@ describe(Flume, () => {
 					retry: new RetryPolicy({ maxAttempts: 1 }),
 					delivery: DeliveryMode.Broadcast,
 				});
-				await declaredByDeployStep((deploy) => {
-					deploy.topic("orders");
-					deploy.on("orders", "notify", new RecordingHandler(), {
+				let health: SubscriptionHealth;
+
+				beforeEach(async () => {
+					await declaredByDeployStep((deploy) => {
+						deploy.topic("orders");
+						deploy.on("orders", "notify", new RecordingHandler(), {
+							delivery: DeliveryMode.Broadcast,
+						});
+					});
+					server.deletePosition(notify);
+					health = flume.on("orders", "notify", new RecordingHandler(), {
 						delivery: DeliveryMode.Broadcast,
 					});
-				});
-				server.deletePosition(notify);
-				const health = flume.on("orders", "notify", new RecordingHandler(), {
-					delivery: DeliveryMode.Broadcast,
+
+					await flume.start({ declare: "verify" });
 				});
 
-				await flume.start({ declare: "verify" });
+				it("creates it", () => {
+					expect(server.inspectPosition(notify).kind).toBe("present");
+				});
 
-				expect([health.state, server.inspectPosition(notify).kind]).toEqual([
-					{ status: "running" },
-					"present",
-				]);
+				it("starts the subscription", () => {
+					expect(health.state).toEqual({ status: "running" });
+				});
 			});
 
 			describe("when nothing is declared", () => {
@@ -1731,14 +1816,23 @@ describe(Flume, () => {
 					flume.topic("orders");
 					flume.topic("refunds");
 					const charge = flume.on("orders", "charge", new RecordingHandler());
+					flume.on("refunds", "refund", new RecordingHandler());
+
+					await flume.start({ declare: "verify" });
+
+					expect(charge.state).toEqual({ status: "running" });
+				});
+
+				it("ends the subscriptions of the missing topic as not declared", async () => {
+					await declaredByDeployStep(ordersWithCharge);
+					flume.topic("orders");
+					flume.topic("refunds");
+					flume.on("orders", "charge", new RecordingHandler());
 					const refund = flume.on("refunds", "refund", new RecordingHandler());
 
 					await flume.start({ declare: "verify" });
 
-					expect([charge.state, refund.state]).toEqual([
-						{ status: "running" },
-						notDeclared,
-					]);
+					expect(refund.state).toEqual(notDeclared);
 				});
 			});
 
@@ -1747,15 +1841,20 @@ describe(Flume, () => {
 					declaredByDeployStep((deploy) => deploy.topic("orders")),
 				);
 
-				it("ends the subscription as not declared without creating its position", async () => {
+				it("ends the subscription as not declared", async () => {
 					const health = flume.on("orders", "charge", new RecordingHandler());
 
 					await flume.start({ declare: "verify" });
 
-					expect([health.state, server.inspectPosition(charge)]).toEqual([
-						notDeclared,
-						{ kind: "absent" },
-					]);
+					expect(health.state).toEqual(notDeclared);
+				});
+
+				it("creates no position for a subscription it ends as not declared", async () => {
+					flume.on("orders", "charge", new RecordingHandler());
+
+					await flume.start({ declare: "verify" });
+
+					expect(server.inspectPosition(charge)).toEqual({ kind: "absent" });
 				});
 			});
 
@@ -1832,15 +1931,20 @@ describe(Flume, () => {
 			);
 		});
 
-		it("refuses a start after a stop, leaving the broker unconnected", async () => {
+		it("refuses a start after a stop", async () => {
 			await flume.stop();
 
 			const starting = await rejectionOf(flume.start());
 
-			expect([starting, broker.connected]).toEqual([
-				anError(FlumeStoppedError),
-				false,
-			]);
+			expect(starting).toEqual(anError(FlumeStoppedError));
+		});
+
+		it("leaves the broker unconnected when it refuses a start after a stop", async () => {
+			await flume.stop();
+
+			await rejectionOf(flume.start());
+
+			expect(broker.connected).toBe(false);
 		});
 
 		it("refuses a topic declared after start", async () => {
@@ -1866,10 +1970,16 @@ describe(Flume, () => {
 
 			afterEach(() => broker.failClosesWith(undefined));
 
-			it("rejects with the broker's error and closes the broker", async () => {
+			it("rejects with the broker's error", async () => {
 				const rejection = await rejectionOf(flume.start());
 
-				expect([rejection, broker.connected]).toEqual([refused, false]);
+				expect(rejection).toEqual(refused);
+			});
+
+			it("closes the broker", async () => {
+				await rejectionOf(flume.start());
+
+				expect(broker.connected).toBe(false);
 			});
 
 			it("rejects naming both errors when closing the broker fails too", async () => {
@@ -1884,14 +1994,26 @@ describe(Flume, () => {
 				);
 			});
 
-			it("rejects with the broker's error when the close is still going at the deadline and is ended there", async () => {
+			it("rejects with the broker's error when the close is still going at the deadline", async () => {
 				broker.holdCloses();
 				const starting = rejectionOf(flume.start());
 				await broker.untilCloseHeld();
 
 				clock.advance(30_000);
 
-				expect([await starting, broker.connected]).toEqual([refused, false]);
+				expect(await starting).toEqual(refused);
+			});
+
+			it("ends a close still going at the deadline", async () => {
+				broker.holdCloses();
+				const starting = rejectionOf(flume.start());
+				await broker.untilCloseHeld();
+
+				clock.advance(30_000);
+
+				await starting;
+
+				expect(broker.connected).toBe(false);
 			});
 
 			it("refuses a later start", async () => {
@@ -1904,7 +2026,7 @@ describe(Flume, () => {
 		});
 
 		describe("when creating a subscription's position fails", () => {
-			it("rejects with the broker's error and closes the broker", async () => {
+			it("rejects with the broker's error", async () => {
 				const refused = new Error("position refused");
 				await declaredByAnotherNamespace("orders");
 				server.failPositionCreatesWith(refused);
@@ -1912,7 +2034,18 @@ describe(Flume, () => {
 
 				const rejection = await rejectionOf(flume.start());
 
-				expect([rejection, broker.connected]).toEqual([refused, false]);
+				expect(rejection).toEqual(refused);
+			});
+
+			it("closes the broker", async () => {
+				const refused = new Error("position refused");
+				await declaredByAnotherNamespace("orders");
+				server.failPositionCreatesWith(refused);
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await rejectionOf(flume.start());
+
+				expect(broker.connected).toBe(false);
 			});
 		});
 
@@ -1925,18 +2058,27 @@ describe(Flume, () => {
 		describe("when the broker never connects", () => {
 			beforeEach(() => broker.holdConnects());
 
-			it("rejects at its default deadline of 30 s, doc-79's default, and closes the broker", async () => {
+			it("rejects at its default deadline of 30 s, doc-79's default", async () => {
 				const starting = rejectionOf(flume.start());
 
 				clock.advance(30_000);
 
-				expect([await starting, broker.dialling]).toEqual([
+				expect(await starting).toEqual(
 					anError(DeadlineExceededError, {
 						operation: "start",
 						deadlineMs: 30_000,
 					}),
-					false,
-				]);
+				);
+			});
+
+			it("stops dialling the broker at its default deadline", async () => {
+				const starting = rejectionOf(flume.start());
+
+				clock.advance(30_000);
+
+				await starting;
+
+				expect(broker.dialling).toBe(false);
 			});
 
 			it("keeps its deadline pending until 30 s have passed", async () => {
@@ -1964,23 +2106,42 @@ describe(Flume, () => {
 
 				caller.abort(reason);
 
-				expect([await starting, broker.dialling]).toEqual([reason, false]);
+				expect(await starting).toEqual(reason);
 			});
 
-			it("rejects at once when stopped, and closes the broker", async () => {
+			it("stops dialling the broker when the caller aborts", async () => {
+				const caller = new AbortController();
+				const reason = new Error("shutting down");
+				const starting = rejectionOf(flume.start({ signal: caller.signal }));
+
+				caller.abort(reason);
+
+				await starting;
+
+				expect(broker.dialling).toBe(false);
+			});
+
+			it("rejects at once when stopped", async () => {
 				const starting = rejectionOf(flume.start());
 
 				await flume.stop();
 
-				expect([await starting, broker.dialling]).toEqual([
-					anError(FlumeStoppedError),
-					false,
-				]);
+				expect(await starting).toEqual(anError(FlumeStoppedError));
+			});
+
+			it("stops dialling the broker when stopped", async () => {
+				const starting = rejectionOf(flume.start());
+
+				await flume.stop();
+
+				await starting;
+
+				expect(broker.dialling).toBe(false);
 			});
 		});
 
 		describe("when the broker holds the declaration's replies", () => {
-			it("rejects at its deadline and closes the broker", async () => {
+			it("rejects at its deadline", async () => {
 				flume.topic("orders");
 				broker.holdTopology();
 				const starting = rejectionOf(flume.start());
@@ -1988,13 +2149,25 @@ describe(Flume, () => {
 
 				clock.advance(30_000);
 
-				expect([await starting, broker.connected]).toEqual([
+				expect(await starting).toEqual(
 					anError(DeadlineExceededError, {
 						operation: "start",
 						deadlineMs: 30_000,
 					}),
-					false,
-				]);
+				);
+			});
+
+			it("closes the broker at its deadline", async () => {
+				flume.topic("orders");
+				broker.holdTopology();
+				const starting = rejectionOf(flume.start());
+				await nextTurn();
+
+				clock.advance(30_000);
+
+				await starting;
+
+				expect(broker.connected).toBe(false);
 			});
 		});
 
@@ -2007,32 +2180,60 @@ describe(Flume, () => {
 				broker.holdPrepares();
 			});
 
-			it("rejects at its deadline, leaves the subscription stopped and closes the broker", async () => {
+			it("rejects at its deadline", async () => {
 				const starting = rejectionOf(flume.start({ deadlineMs: 1_000 }));
 				await nextTurn();
 
 				clock.advance(1_000);
 
-				expect([await starting, charge.state, broker.connected]).toEqual([
+				expect(await starting).toEqual(
 					anError(DeadlineExceededError, {
 						operation: "start",
 						deadlineMs: 1_000,
 					}),
-					{ status: "stopped" },
-					false,
-				]);
+				);
 			});
 
-			it("ends the start as stopped when stopped, and closes the broker", async () => {
+			it("leaves the subscription stopped at its deadline", async () => {
+				const starting = rejectionOf(flume.start({ deadlineMs: 1_000 }));
+				await nextTurn();
+
+				clock.advance(1_000);
+
+				await starting;
+
+				expect(charge.state).toEqual({ status: "stopped" });
+			});
+
+			it("closes the broker at its deadline", async () => {
+				const starting = rejectionOf(flume.start({ deadlineMs: 1_000 }));
+				await nextTurn();
+
+				clock.advance(1_000);
+
+				await starting;
+
+				expect(broker.connected).toBe(false);
+			});
+
+			it("ends the start as stopped when stopped", async () => {
 				const starting = rejectionOf(flume.start());
 				await nextTurn();
 
 				await flume.stop();
 
-				expect([await starting, broker.connected]).toEqual([
-					anError(FlumeStoppedError),
-					false,
-				]);
+				expect(await starting).toEqual(anError(FlumeStoppedError));
+			});
+
+			it("closes the broker when stopped", async () => {
+				const starting = rejectionOf(flume.start());
+				await nextTurn();
+
+				await flume.stop();
+
+				await starting;
+
+				expect(broker.connected).toBe(false);
 			});
 		});
 
@@ -2058,15 +2259,22 @@ describe(Flume, () => {
 		});
 
 		describe("when stopped before it finishes", () => {
-			it("ends the start as stopped and closes the broker", async () => {
+			it("ends the start as stopped", async () => {
 				const starting = rejectionOf(flume.start());
 
 				await flume.stop();
 
-				expect([await starting, broker.connected]).toEqual([
-					anError(FlumeStoppedError),
-					false,
-				]);
+				expect(await starting).toEqual(anError(FlumeStoppedError));
+			});
+
+			it("closes the broker", async () => {
+				const starting = rejectionOf(flume.start());
+
+				await flume.stop();
+
+				await starting;
+
+				expect(broker.connected).toBe(false);
 			});
 		});
 	});
@@ -2596,7 +2804,7 @@ describe(Flume, () => {
 			});
 
 			describe("when another writer changes a retired entry first", () => {
-				it("creates no position while the entry stays retired", async () => {
+				it("refuses naming the subscription retired", async () => {
 					await declaredEarlier();
 					retireSubscription(server, "charge");
 					server.deletePosition(charge);
@@ -2610,14 +2818,30 @@ describe(Flume, () => {
 						}),
 					);
 
-					expect([refusal, server.inspectPosition(charge)]).toEqual([
+					expect(refusal).toEqual(
 						anError(DeclarationIncompleteError, {
 							targets: [
 								{ topic: "orders", subscription: "charge", reason: "retired" },
 							],
 						}),
-						{ kind: "absent" },
-					]);
+					);
+				});
+
+				it("creates no position while the entry stays retired", async () => {
+					await declaredEarlier();
+					retireSubscription(server, "charge");
+					server.deletePosition(charge);
+					server.loseNextEntryReplacement();
+					flume.topic("orders");
+					flume.on("orders", "charge", new RecordingHandler());
+
+					await rejectionOf(
+						flume.declare({
+							recreate: [{ topic: "orders", subscription: "charge" }],
+						}),
+					);
+
+					expect(server.inspectPosition(charge)).toEqual({ kind: "absent" });
 				});
 			});
 
@@ -2678,7 +2902,7 @@ describe(Flume, () => {
 				});
 
 				describe("when another namespace owns the topic", () => {
-					it("refuses naming recreate and creates no stream", async () => {
+					it("refuses naming recreate", async () => {
 						await declaredByAnotherNamespace("orders");
 						server.deleteTopic(orders);
 						flume.topic("orders");
@@ -2687,15 +2911,26 @@ describe(Flume, () => {
 							flume.declare({ recreate: [{ topic: "orders" }] }),
 						);
 
-						expect([failure, server.inspectTopic(orders)]).toEqual([
+						expect(failure).toEqual(
 							anError(InvalidDeclarationError, { field: "recreate" }),
-							{ kind: "absent" },
-						]);
+						);
+					});
+
+					it("creates no stream when it refuses", async () => {
+						await declaredByAnotherNamespace("orders");
+						server.deleteTopic(orders);
+						flume.topic("orders");
+
+						await rejectionOf(
+							flume.declare({ recreate: [{ topic: "orders" }] }),
+						);
+
+						expect(server.inspectTopic(orders)).toEqual({ kind: "absent" });
 					});
 				});
 
 				describe("when its recorded strategy differs from the declared one", () => {
-					it("refuses with a topology mismatch naming the strategy and creates no stream", async () => {
+					it("refuses with a topology mismatch naming the strategy", async () => {
 						await declaredEarlier();
 						server.deleteTopic(orders);
 						flume.topic("orders", {
@@ -2706,10 +2941,23 @@ describe(Flume, () => {
 							flume.declare({ recreate: [{ topic: "orders" }] }),
 						);
 
-						expect([failure, server.inspectTopic(orders)]).toEqual([
+						expect(failure).toEqual(
 							anError(TopologyMismatchError, { field: "strategy" }),
-							{ kind: "absent" },
-						]);
+						);
+					});
+
+					it("creates no stream when the strategy differs", async () => {
+						await declaredEarlier();
+						server.deleteTopic(orders);
+						flume.topic("orders", {
+							retention: Retention.window({ maxAgeMs: 3_600_000 }),
+						});
+
+						await rejectionOf(
+							flume.declare({ recreate: [{ topic: "orders" }] }),
+						);
+
+						expect(server.inspectTopic(orders)).toEqual({ kind: "absent" });
 					});
 				});
 
@@ -2749,7 +2997,7 @@ describe(Flume, () => {
 			});
 
 			describe("when it names only a subscription of a lost topic", () => {
-				it("leaves the topic's stream missing and names both as lost", async () => {
+				it("names the topic and the subscription as lost", async () => {
 					await declaredEarlier();
 					server.deleteTopic(new Topic("orders"));
 					flume.topic("orders");
@@ -2761,15 +3009,31 @@ describe(Flume, () => {
 						}),
 					);
 
-					expect([refusal, server.inspectTopic(new Topic("orders"))]).toEqual([
+					expect(refusal).toEqual(
 						anError(DeclarationIncompleteError, {
 							targets: [
 								{ topic: "orders", reason: "lost" },
 								{ topic: "orders", subscription: "charge", reason: "lost" },
 							],
 						}),
-						{ kind: "absent" },
-					]);
+					);
+				});
+
+				it("leaves the topic's stream missing", async () => {
+					await declaredEarlier();
+					server.deleteTopic(new Topic("orders"));
+					flume.topic("orders");
+					flume.on("orders", "charge", new RecordingHandler());
+
+					await rejectionOf(
+						flume.declare({
+							recreate: [{ topic: "orders", subscription: "charge" }],
+						}),
+					);
+
+					expect(server.inspectTopic(new Topic("orders"))).toEqual({
+						kind: "absent",
+					});
 				});
 			});
 
@@ -2840,19 +3104,29 @@ describe(Flume, () => {
 				broker.holdTopology();
 			});
 
-			it("rejects at its default deadline of 30 s, doc-79's default, and closes the broker", async () => {
+			it("rejects at its default deadline of 30 s, doc-79's default", async () => {
 				const declaring = rejectionOf(flume.declare());
 				await nextTurn();
 
 				clock.advance(30_000);
 
-				expect([await declaring, broker.connected]).toEqual([
+				expect(await declaring).toEqual(
 					anError(DeadlineExceededError, {
 						operation: "declare",
 						deadlineMs: 30_000,
 					}),
-					false,
-				]);
+				);
+			});
+
+			it("closes the broker at its default deadline", async () => {
+				const declaring = rejectionOf(flume.declare());
+				await nextTurn();
+
+				clock.advance(30_000);
+
+				await declaring;
+
+				expect(broker.connected).toBe(false);
 			});
 
 			it("keeps its deadline pending until 30 s have passed", async () => {
@@ -2877,7 +3151,7 @@ describe(Flume, () => {
 				);
 			});
 
-			it("rejects with the caller's reason when the caller aborts, and closes the broker", async () => {
+			it("rejects with the caller's reason when the caller aborts", async () => {
 				const caller = new AbortController();
 				const reason = new Error("deploy cancelled");
 				const declaring = rejectionOf(flume.declare({ signal: caller.signal }));
@@ -2885,7 +3159,20 @@ describe(Flume, () => {
 
 				caller.abort(reason);
 
-				expect([await declaring, broker.connected]).toEqual([reason, false]);
+				expect(await declaring).toEqual(reason);
+			});
+
+			it("closes the broker when the caller aborts", async () => {
+				const caller = new AbortController();
+				const reason = new Error("deploy cancelled");
+				const declaring = rejectionOf(flume.declare({ signal: caller.signal }));
+				await nextTurn();
+
+				caller.abort(reason);
+
+				await declaring;
+
+				expect(broker.connected).toBe(false);
 			});
 
 			it("rejects with the deadline's error when the close it forces ends incomplete", async () => {
@@ -3287,19 +3574,29 @@ describe(Flume, () => {
 				broker.holdTopology();
 			});
 
-			it("rejects at its default deadline of 30 s, doc-79's default, and closes the broker", async () => {
+			it("rejects at its default deadline of 30 s, doc-79's default", async () => {
 				const retiring = rejectionOf(flume.retire([charge]));
 				await nextTurn();
 
 				clock.advance(30_000);
 
-				expect([await retiring, broker.connected]).toEqual([
+				expect(await retiring).toEqual(
 					anError(DeadlineExceededError, {
 						operation: "retire",
 						deadlineMs: 30_000,
 					}),
-					false,
-				]);
+				);
+			});
+
+			it("closes the broker at its default deadline", async () => {
+				const retiring = rejectionOf(flume.retire([charge]));
+				await nextTurn();
+
+				clock.advance(30_000);
+
+				await retiring;
+
+				expect(broker.connected).toBe(false);
 			});
 
 			it("rejects at the deadline set for the call", async () => {
@@ -3318,7 +3615,7 @@ describe(Flume, () => {
 				);
 			});
 
-			it("rejects with the caller's reason when the caller aborts, and closes the broker", async () => {
+			it("rejects with the caller's reason when the caller aborts", async () => {
 				const caller = new AbortController();
 				const reason = new Error("deploy cancelled");
 				const retiring = rejectionOf(
@@ -3328,7 +3625,22 @@ describe(Flume, () => {
 
 				caller.abort(reason);
 
-				expect([await retiring, broker.connected]).toEqual([reason, false]);
+				expect(await retiring).toEqual(reason);
+			});
+
+			it("closes the broker when the caller aborts", async () => {
+				const caller = new AbortController();
+				const reason = new Error("deploy cancelled");
+				const retiring = rejectionOf(
+					flume.retire([charge], { signal: caller.signal }),
+				);
+				await nextTurn();
+
+				caller.abort(reason);
+
+				await retiring;
+
+				expect(broker.connected).toBe(false);
 			});
 		});
 
@@ -3450,13 +3762,24 @@ describe(Flume, () => {
 				);
 			});
 
-			it("keeps its deadline pending until 30 s have passed", async () => {
-				await flume.start();
-				const stopping = rejectionOf(flume.stop());
+			describe("before its deadline", () => {
+				let stopping: Promise<unknown>;
 
-				clock.advance(29_999);
+				beforeEach(async () => {
+					await flume.start();
+					stopping = rejectionOf(flume.stop());
+				});
 
-				expect(await settlesWithinATurn(stopping)).toBe(false);
+				afterEach(async () => {
+					clock.advance(30_000);
+					await stopping;
+				});
+
+				it("keeps its deadline pending until 30 s have passed", async () => {
+					clock.advance(29_999);
+
+					expect(await settlesWithinATurn(stopping)).toBe(false);
+				});
 			});
 
 			it("rejects at the stop deadline it was built with", async () => {
@@ -3482,7 +3805,7 @@ describe(Flume, () => {
 		});
 
 		describe("when a consumer fails to stop", () => {
-			it("rejects and still closes the broker", async () => {
+			it("rejects naming the stop failure", async () => {
 				const failing = new Flume({
 					namespace: "billing",
 					broker: server.connect,
@@ -3496,10 +3819,24 @@ describe(Flume, () => {
 
 				const rejection = await rejectionOf(failing.stop());
 
-				expect([rejection, failingBroker.connected]).toEqual([
-					anError(WorkerStopFailedError),
-					false,
-				]);
+				expect(rejection).toEqual(anError(WorkerStopFailedError));
+			});
+
+			it("still closes the broker", async () => {
+				const failing = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				const failingBroker = server.broker(failing.instanceId);
+				failing.topic("orders");
+				failing.on("orders", "charge", new RecordingHandler());
+				await failing.start();
+				failingBroker.failConsumerStopsWith(new Error("consumer stop failed"));
+
+				await rejectionOf(failing.stop());
+
+				expect(failingBroker.connected).toBe(false);
 			});
 
 			it("rejects with both failures when the broker's close fails too", async () => {
@@ -4015,6 +4352,25 @@ describe(Flume, () => {
 			expect(construct).toThrow(
 				anError(InvalidFlumeConfigurationError, { field: "random.bytes" }),
 			);
+		});
+
+		it("builds no broker for a random source that returns the wrong number of bytes", () => {
+			const short = new (class extends FakeRandom {
+				override bytes(): Uint8Array {
+					return Uint8Array.of(1);
+				}
+			})();
+
+			const construct = () =>
+				new Flume({
+					namespace: "billing",
+					broker: recordingFactory,
+					random: short,
+				});
+
+			expect(construct).toThrow(
+				anError(InvalidFlumeConfigurationError, { field: "random.bytes" }),
+			);
 			expect(built).toHaveLength(0);
 		});
 	});
@@ -4060,7 +4416,7 @@ describe(Flume, () => {
 			);
 		});
 
-		it("draws a distinct 16-character hexadecimal instance id from system randomness", () => {
+		it("draws a 16-character hexadecimal instance id from system randomness", () => {
 			const other = new Flume({
 				namespace: "billing",
 				broker: new FakeServer().connect,
@@ -4068,6 +4424,14 @@ describe(Flume, () => {
 
 			expect(defaulted.instanceId).toMatch(/^[0-9a-f]{16}$/);
 			expect(other.instanceId).toMatch(/^[0-9a-f]{16}$/);
+		});
+
+		it("draws a distinct instance id for each instance", () => {
+			const other = new Flume({
+				namespace: "billing",
+				broker: new FakeServer().connect,
+			});
+
 			expect(other.instanceId).not.toBe(defaulted.instanceId);
 		});
 	});

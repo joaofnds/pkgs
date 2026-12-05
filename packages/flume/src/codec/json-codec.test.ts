@@ -41,6 +41,15 @@ describe(JsonCodec, () => {
 
 		expect(written).toBe(expected.length);
 		expect(destination.subarray(0, written)).toEqual(expected);
+	});
+
+	it("leaves the destination past the written bytes untouched", () => {
+		const value = { a: [null, true, 1.5e-25] };
+		const length = utf8.encode(JSON.stringify(value)).length;
+		const destination = new Uint8Array(length + 1).fill(0xff);
+
+		const written = codec.encodeInto(value, destination);
+
 		expect(destination[written]).toBe(0xff);
 	});
 

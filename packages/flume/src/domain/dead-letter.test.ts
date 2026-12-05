@@ -316,7 +316,7 @@ describe(DeadLetter, () => {
 		});
 	});
 
-	it("fits a maximum-sized quarantined record with the longest broadcast destination", () => {
+	describe("with a maximum-sized quarantined record and the longest broadcast destination", () => {
 		const member = new ParkingAddress({
 			topic: new Topic("t".repeat(128)),
 			namespace: "n".repeat(64),
@@ -336,12 +336,20 @@ describe(DeadLetter, () => {
 			deliveryCount: 1,
 		});
 
-		const bytes = new DeadLetter({ body, details: written }).toBytes();
-		const parked = DeadLetter.parse(bytes);
+		it("fits the record within the parking frame bound", () => {
+			const bytes = new DeadLetter({ body, details: written }).toBytes();
 
-		expect(bytes.length).toBeLessThanOrEqual(MAX_PARKING_FRAME_BYTES);
-		expect(parked.details).toEqual(written);
-		expect(parked.body).toEqual(body);
+			expect(bytes.length).toBeLessThanOrEqual(MAX_PARKING_FRAME_BYTES);
+		});
+
+		it("round-trips the record's details and body", () => {
+			const parked = DeadLetter.parse(
+				new DeadLetter({ body, details: written }).toBytes(),
+			);
+
+			expect(parked.details).toEqual(written);
+			expect(parked.body).toEqual(body);
+		});
 	});
 
 	it("preserves a non-UTF-8 unreadable body byte for byte", () => {

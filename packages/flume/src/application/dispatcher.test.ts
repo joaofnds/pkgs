@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import {
 	type Bytes,
@@ -66,6 +66,10 @@ describe(Dispatcher, () => {
 		probe = new FakeProbe();
 	});
 
+	afterEach(() => {
+		for (const held of broker.heldPublishes) held.confirm();
+	});
+
 	function dispatcher(
 		props: {
 			publisher?: Publisher;
@@ -99,10 +103,15 @@ describe(Dispatcher, () => {
 		await dispatcher().dispatch(topic, { userId: "123" });
 
 		expect(broker.published).toHaveLength(1);
-		expect(broker.publishedTo("user.created")).toHaveLength(1);
 		expect(codec.decode(publishedEnvelope().payload)).toEqual({
 			userId: "123",
 		});
+	});
+
+	it("publishes to the topic's name", async () => {
+		await dispatcher().dispatch(topic, { userId: "123" });
+
+		expect(broker.publishedTo("user.created")).toHaveLength(1);
 	});
 
 	it("stamps dispatchedAt from the injected clock", async () => {

@@ -107,8 +107,11 @@ describe(Subscription, () => {
 			});
 		}
 
-		it("holds a delivery for 30 seconds when no lease is declared, doc-79's default", () => {
+		it("holds a delivery for 30 seconds by default, doc-79's default", () => {
 			expect(DEFAULT_LEASE_MS).toBe(30_000);
+		});
+
+		it("takes the default lease when none is declared", () => {
 			expect(leased().leaseMs).toBe(DEFAULT_LEASE_MS);
 		});
 
@@ -144,8 +147,11 @@ describe(Subscription, () => {
 			});
 		}
 
-		it("ends a handler at 5 minutes when no deadline is declared, doc-79's default", () => {
+		it("ends a handler at 5 minutes by default, doc-79's default", () => {
 			expect(DEFAULT_HANDLER_DEADLINE_MS).toBe(300_000);
+		});
+
+		it("takes the default deadline when none is declared", () => {
 			expect(bounded().handlerDeadlineMs).toBe(DEFAULT_HANDLER_DEADLINE_MS);
 		});
 

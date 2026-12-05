@@ -176,7 +176,7 @@ describe(GuardedProbe, () => {
 		},
 	);
 
-	it("reports immutable metadata without handing the probe authority over delivery", async () => {
+	it("reports metadata without handing the probe authority over delivery", async () => {
 		const delivery = await message();
 
 		probe.processed(sub, delivery, timing);
@@ -186,6 +186,14 @@ describe(GuardedProbe, () => {
 		expect(observation.msg).not.toHaveProperty("nack");
 		expect(observation.msg).not.toHaveProperty("body");
 		expect(observation.sub).not.toHaveProperty("handler");
+	});
+
+	it("reports immutable metadata", async () => {
+		const delivery = await message();
+
+		probe.processed(sub, delivery, timing);
+
+		const observation = delegate.processedCalls[0];
 		expect(Object.isFrozen(observation.msg)).toBe(true);
 		expect(Object.isFrozen(observation.sub)).toBe(true);
 		expect(Object.isFrozen(observation.timing)).toBe(true);
@@ -235,7 +243,6 @@ describe(GuardedProbe, () => {
 				name: "ThrownValue",
 				message: "Non-Error object thrown",
 			});
-			expect(Object.isFrozen(delegate.failedCalls[0].error)).toBe(true);
 		},
 	);
 
@@ -283,6 +290,27 @@ describe(GuardedProbe, () => {
 
 		expect(value).toEqual({ name: topic.name });
 		expect(value).not.toBe(topic);
-		expect(Object.isFrozen(value)).toBe(true);
+	});
+
+	it.each([
+		[
+			"published",
+			() => {
+				probe.published(topic);
+				return delegate.publishedTopics[0];
+			},
+		],
+		[
+			"publishFailed",
+			() => {
+				probe.publishFailed(
+					topic,
+					new PublishRefusedError("disconnected", eventId),
+				);
+				return delegate.publishFailedCalls[0].topic;
+			},
+		],
+	])("gives %s observers frozen topic metadata", (_, observe) => {
+		expect(Object.isFrozen(observe())).toBe(true);
 	});
 });

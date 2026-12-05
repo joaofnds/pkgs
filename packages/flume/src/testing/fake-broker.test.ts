@@ -151,11 +151,17 @@ describe(FakeBroker, () => {
 			expect(broker.publishedTo(foreign)).toHaveLength(0);
 		});
 
-		it("parks and acknowledges the current delivery", async () => {
+		it("parks the current delivery", async () => {
 			await fresh.park(parking, fresh.body);
-			await fresh.ack();
 
 			expect(broker.publishedTo(parking)).toHaveLength(1);
+		});
+
+		it("acknowledges the current delivery after parking it", async () => {
+			await fresh.park(parking, fresh.body);
+
+			await fresh.ack();
+
 			expect(fresh.acked).toBe(true);
 		});
 	});
@@ -212,6 +218,12 @@ describe(FakeBroker, () => {
 		await broker.publish(new Topic("b"), new Uint8Array([2]), eventId);
 
 		expect(broker.published).toHaveLength(2);
+	});
+
+	it("finds the published messages of one topic", async () => {
+		await broker.publish(new Topic("a"), new Uint8Array([1]), eventId);
+		await broker.publish(new Topic("b"), new Uint8Array([2]), eventId);
+
 		expect(broker.publishedTo("b")).toHaveLength(1);
 	});
 
@@ -553,24 +565,47 @@ describe(FakeBroker, () => {
 			expect(attempts(charge.seen)).toEqual([[1, 1]]);
 		});
 
-		it("finds a delivery fenced once its lease ended", async () => {
+		async function expiredDelivery(): Promise<DeliveredMessage> {
 			const charge = await member(subscription("charge"), hold);
 			await publish(1);
 			await broker.idle();
 			clock.advance(DEFAULT_LEASE_MS);
 			await broker.idle();
+			return charge.seen[0];
+		}
 
-			const late = [
-				await charge.seen[0].extend(),
-				await charge.seen[0].nack(),
-				await charge.seen[0].park(
-					subscription("charge").parkingAddress(),
-					new Uint8Array(),
-				),
-			];
+		const settlements = [
+			["extend", (msg: DeliveredMessage) => msg.extend()],
+			["nack", (msg: DeliveredMessage) => msg.nack()],
+			[
+				"park",
+				(msg: DeliveredMessage) =>
+					msg.park(subscription("charge").parkingAddress(), new Uint8Array()),
+			],
+		] as const;
 
-			expect(late).toEqual(["fenced", "fenced", "fenced"]);
-			expect(charge.seen[0]).toMatchObject({
+		it.each(settlements)(
+			"finds a %s fenced once the delivery's lease ended",
+			async (_, settle) => {
+				const expired = await expiredDelivery();
+
+				const late = await settle(expired);
+
+				expect(late).toBe("fenced");
+			},
+		);
+
+		it("records nothing a holder asks after its lease ended", async () => {
+			const expired = await expiredDelivery();
+
+			await expired.extend();
+			await expired.nack();
+			await expired.park(
+				subscription("charge").parkingAddress(),
+				new Uint8Array(),
+			);
+
+			expect(expired).toMatchObject({
 				extensions: 0,
 				nacked: false,
 				parked: undefined,
@@ -720,10 +755,23 @@ describe(FakeBroker, () => {
 			);
 		});
 
-		it("reads disconnected while the close is held", () => {
-			void rejectionOf(held.close(new AbortController().signal));
+		describe("while a close is held", () => {
+			let release: AbortController;
+			let closing: Promise<unknown>;
 
-			expect(held.connected).toBe(false);
+			beforeEach(() => {
+				release = new AbortController();
+				closing = rejectionOf(held.close(release.signal));
+			});
+
+			afterEach(async () => {
+				release.abort();
+				await closing;
+			});
+
+			it("reads disconnected", () => {
+				expect(held.connected).toBe(false);
+			});
 		});
 
 		it("closes at once a broker whose close it already ended", async () => {
@@ -797,8 +845,10 @@ describe(FakeBroker, () => {
 			held.holdTopology();
 		});
 
+		afterEach(() => held.close(new AbortController().signal));
+
 		it("keeps a topology call pending", async () => {
-			const reading = held.topology.serverTime();
+			const reading = rejectionOf(held.topology.serverTime());
 
 			expect(await settlesWithinATurn(reading)).toBe(false);
 		});
@@ -1041,11 +1091,7 @@ describe(FakeBroker, () => {
 			expect(broker.publishedTo(orders)).toHaveLength(1);
 		});
 
-		it("ends the consumers of a deleted position as lost and leaves its siblings running", async () => {
-			const sibling = await broker.consume(
-				subscription("audit", { topic: sub.topic }),
-				async () => {},
-			);
+		it("ends the consumers of a deleted position as lost", async () => {
 			const lostConsumer = await broker.consume(
 				subscription("charge", { topic: sub.topic }),
 				async () => {},
@@ -1055,10 +1101,24 @@ describe(FakeBroker, () => {
 				subscription("charge", { topic: sub.topic }),
 			);
 
-			expect([lostConsumer.lifetime.state, sibling.lifetime.state]).toEqual([
-				lost,
-				{ status: "running" },
-			]);
+			expect(lostConsumer.lifetime.state).toEqual(lost);
+		});
+
+		it("leaves the consumers of a deleted position's siblings running", async () => {
+			const sibling = await broker.consume(
+				subscription("audit", { topic: sub.topic }),
+				async () => {},
+			);
+			await broker.consume(
+				subscription("charge", { topic: sub.topic }),
+				async () => {},
+			);
+
+			broker.server.deletePosition(
+				subscription("charge", { topic: sub.topic }),
+			);
+
+			expect(sibling.lifetime.state).toEqual({ status: "running" });
 		});
 
 		it("no longer consumes a deleted position", () => {
@@ -1122,6 +1182,10 @@ describe(FakeBroker, () => {
 
 	describe("when holding publishes", () => {
 		beforeEach(() => broker.holdPublishes());
+
+		afterEach(() => {
+			for (const held of broker.heldPublishes) held.confirm();
+		});
 
 		it("records a held publish once it is confirmed", async () => {
 			const publishing = broker.publish(

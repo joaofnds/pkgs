@@ -32,17 +32,31 @@ describe(activateConsumer, () => {
 		const running = await activateConsumer(prepared);
 
 		expect(running).toBe(prepared);
+	});
+
+	it("leaves the activated consumer running", async () => {
+		const prepared = new ScriptedConsumer();
+
+		await activateConsumer(prepared);
+
 		expect(prepared.stopped).toBe(false);
 	});
 
 	describe("when activation fails", () => {
-		it("stops the consumer and rejects with the activation failure", async () => {
+		it("rejects with the activation failure", async () => {
 			const refused = new Error("activation refused");
 			const prepared = new ScriptedConsumer(refused);
 
 			const failure = await rejectionOf(activateConsumer(prepared));
 
 			expect(failure).toBe(refused);
+		});
+
+		it("stops the consumer", async () => {
+			const prepared = new ScriptedConsumer(new Error("activation refused"));
+
+			await rejectionOf(activateConsumer(prepared));
+
 			expect(prepared.stopped).toBe(true);
 		});
 

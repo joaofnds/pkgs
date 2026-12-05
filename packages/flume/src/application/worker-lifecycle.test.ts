@@ -228,7 +228,7 @@ describe(Worker, () => {
 				expect(opened).toEqual(["first"]);
 			});
 
-			it("stops every subscription and ends stopped", async () => {
+			it("stops every subscription", async () => {
 				const stop = run.stop();
 
 				acquired.resolve(handle());
@@ -236,6 +236,14 @@ describe(Worker, () => {
 
 				expect(first.state.status).toBe("stopped");
 				expect(second.state.status).toBe("stopped");
+			});
+
+			it("ends stopped", async () => {
+				const stop = run.stop();
+
+				acquired.resolve(handle());
+				await stop;
+
 				expect(await run.ended).toEqual({ status: "stopped" });
 			});
 		});
@@ -298,10 +306,24 @@ describe(Worker, () => {
 				const failure = await started;
 
 				expect(failure).toBe(refusal);
+			});
+
+			it("ends the refused subscription with the refusal", async () => {
+				second.reject(refusal);
+
+				await started;
+
 				expect(refused.state).toMatchObject({
 					status: "terminal",
 					cause: refusal,
 				});
+			});
+
+			it("ends the worker naming the refused subscription", async () => {
+				second.reject(refusal);
+
+				await started;
+
 				expect(await run.ended).toMatchObject({
 					status: "terminal",
 					subscription: "second",
@@ -543,6 +565,14 @@ describe(Worker, () => {
 						}),
 					}),
 				);
+			});
+
+			it("ends the worker naming the stopped subscription", async () => {
+				early.lifetime.stop();
+				later.resolve(handle());
+
+				await started;
+
 				expect(await run.ended).toMatchObject({
 					status: "terminal",
 					reason: "failed",
@@ -766,49 +796,67 @@ describe(Worker, () => {
 			expect(activity).toEqual(["stopped"]);
 		});
 
-		it("keeps binding refusal and cleanup errors separately identifiable", async () => {
+		describe("when a binding is refused and the cleanup of another fails", () => {
 			const denied = new Error("subscription inspection refused");
 			const cleanup = new Error("close failed");
-			const run = worker(
-				bySubscription({
-					first: () =>
-						handle(async () => {
-							throw cleanup;
-						}),
-					second: () => {
-						throw new ConsumerBindingError("refused", denied);
-					},
-				}),
-			);
-			run.register(subscription("first"));
-			const failed = run.register(subscription("second"));
+			let run: Worker;
+			let failed: SubscriptionHealth;
+			let start: Promise<unknown>;
 
-			const start = run.start();
-
-			expect(await rejectionOf(start)).toEqual(
-				anError(WorkerRollbackFailedError, {
-					failure: anError(ConsumerBindingError, {
-						reason: "refused",
-						cause: denied,
-					}),
-					rollback: anError(WorkerStopFailedError, {
-						errors: [
-							anError(ConsumerStopFailedError, {
-								subscription: "first",
-								cause: cleanup,
+			beforeEach(() => {
+				run = worker(
+					bySubscription({
+						first: () =>
+							handle(async () => {
+								throw cleanup;
 							}),
-						],
+						second: () => {
+							throw new ConsumerBindingError("refused", denied);
+						},
 					}),
-				}),
-			);
-			expect(await failed.terminal).toMatchObject({
-				name: "second",
-				reason: "refused",
-				cause: denied,
+				);
+				run.register(subscription("first"));
+				failed = run.register(subscription("second"));
+
+				start = rejectionOf(run.start());
 			});
-			expect(await run.ended).toMatchObject({
-				reason: "refused",
-				cleanupErrors: [{ subscription: "first", cause: cleanup }],
+
+			afterEach(async () => {
+				await start;
+			});
+
+			it("fails the startup naming the refusal and the cleanup failure apart", async () => {
+				expect(await start).toEqual(
+					anError(WorkerRollbackFailedError, {
+						failure: anError(ConsumerBindingError, {
+							reason: "refused",
+							cause: denied,
+						}),
+						rollback: anError(WorkerStopFailedError, {
+							errors: [
+								anError(ConsumerStopFailedError, {
+									subscription: "first",
+									cause: cleanup,
+								}),
+							],
+						}),
+					}),
+				);
+			});
+
+			it("ends the refused subscription with the refusal", async () => {
+				expect(await failed.terminal).toMatchObject({
+					name: "second",
+					reason: "refused",
+					cause: denied,
+				});
+			});
+
+			it("ends the worker with the refusal and the cleanup failure", async () => {
+				expect(await run.ended).toMatchObject({
+					reason: "refused",
+					cleanupErrors: [{ subscription: "first", cause: cleanup }],
+				});
 			});
 		});
 
@@ -873,7 +921,7 @@ describe(Worker, () => {
 				);
 			});
 
-			it("isolates a later pull failure to its subscription", async () => {
+			it("ends a later subscription whose pull fails", async () => {
 				second.resolve(failingPull());
 
 				await start;
@@ -883,6 +931,13 @@ describe(Worker, () => {
 					status: "terminal",
 					cause: fault,
 				});
+			});
+
+			it("keeps the earlier subscription running when a later pull fails", async () => {
+				second.resolve(failingPull());
+
+				await start;
+
 				expect(first.state.status).toBe("running");
 			});
 
