@@ -1,7 +1,12 @@
-import { Bytes, DeliveredMessage, Hold, Topic } from "@joaofnds/flume";
+import {
+	Bytes,
+	DeliveredMessage,
+	Hold,
+	ParkingAddress,
+	Topic,
+} from "@joaofnds/flume";
 import { InvalidRedisEntryError } from "./invalid-redis-entry-error";
 import { ENVELOPE_FIELD } from "./redis-keys";
-import { SettlementNotBuiltError } from "./settlement-not-built-error";
 
 /** A held delivery's id, and its delivery count as this holder claimed it. */
 export interface HeldEntry {
@@ -13,6 +18,11 @@ interface Settlement {
 	readonly acknowledge: (id: string) => Promise<void>;
 	readonly extend: (entry: HeldEntry) => Promise<Hold>;
 	readonly handBack: (entry: HeldEntry, delayMs?: number) => Promise<Hold>;
+	readonly park: (
+		entry: HeldEntry,
+		destination: ParkingAddress,
+		frame: Bytes,
+	) => Promise<Hold>;
 }
 
 export class RedisDeliveredMessage implements DeliveredMessage {
@@ -65,7 +75,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		return this.settlement.handBack(this, delayMs);
 	}
 
-	async park(): Promise<Hold> {
-		throw new SettlementNotBuiltError("park");
+	park(destination: ParkingAddress, frame: Bytes): Promise<Hold> {
+		return this.settlement.park(this, destination, frame);
 	}
 }

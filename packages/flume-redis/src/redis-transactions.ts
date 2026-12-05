@@ -10,10 +10,33 @@ export class RedisTransactions {
 
 	constructor(private readonly connection: RedisConnection) {}
 
-	run<T>(section: (connection: RedisConnection) => Promise<T>): Promise<T> {
-		const result = this.tail.then(() => this.isolated(section));
+	/**
+	 * A `waitLimit` that aborts before the section starts rejects the call
+	 * with its reason, and the section never runs. Once started, a section
+	 * runs to its end and its own outcome is the call's.
+	 */
+	run<T>(
+		section: (connection: RedisConnection) => Promise<T>,
+		waitLimit?: AbortSignal,
+	): Promise<T> {
+		let started = false;
+		const result = this.tail.then(() => {
+			waitLimit?.throwIfAborted();
+			started = true;
+			return this.isolated(section);
+		});
 		this.tail = result.catch(() => {});
-		return result;
+		if (waitLimit === undefined) return result;
+
+		return new Promise<T>((resolve, reject) => {
+			const abandon = () => {
+				if (!started) reject(waitLimit.reason);
+			};
+			waitLimit.addEventListener("abort", abandon, { once: true });
+			result
+				.then(resolve, reject)
+				.finally(() => waitLimit.removeEventListener("abort", abandon));
+		});
 	}
 
 	private async isolated<T>(

@@ -19,6 +19,7 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	EventId,
+	extensionIntervalMs,
 	Flume,
 	FlumeInstance,
 	MIN_LEASE_MS,
@@ -53,9 +54,18 @@ import {
 	pollUntil,
 	tally,
 } from "@joaofnds/flume-test-support";
-import { createClient, SimpleError } from "redis";
-import { redisBroker } from "../src/index";
-import { groupName, topicStreamKey } from "../src/redis-keys";
+import { createClient, RESP_TYPES, SimpleError } from "redis";
+import {
+	ParkAbortedError,
+	ParkWaitExceededError,
+	redisBroker,
+} from "../src/index";
+import {
+	groupName,
+	parkingStreamKey,
+	topicEntryKey,
+	topicStreamKey,
+} from "../src/redis-keys";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { brokerUrl } from "./broker-url";
 import { ServerFaults } from "./server-faults";
@@ -1217,6 +1227,272 @@ describe("RedisBroker", () => {
 					);
 				},
 			);
+		});
+
+		describe("when it parks a delivery", () => {
+			const FRAME = new Uint8Array([0xff, 0xfe, 7]);
+
+			async function held(
+				instance: FlumeInstance = flumeInstance(),
+				url = brokerUrl(),
+			) {
+				const topic = uniqueTopic();
+				const broker = await connectedBroker(instance, url);
+				const declared = declaration(topic);
+				await new Declarer(broker.topology).declare(declared);
+				const sub = declared.subscriptions[0];
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				const consumer = await broker.consume(sub, async (msg) =>
+					delivered.resolve(msg),
+				);
+				consumers.push(consumer);
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				return {
+					topic,
+					broker,
+					consumer,
+					msg: await delivered.promise,
+					destination: sub.parkingAddress(),
+					parking: parkingStreamKey(sub),
+				};
+			}
+
+			async function parkedFrames(parking: string) {
+				const entries = await inspector
+					.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer })
+					.xRange(parking, "-", "+");
+				return (entries ?? []).map(({ message }) => message);
+			}
+
+			async function pendingEntry(topic: Topic, id: string) {
+				const listed = await inspector.xPendingRange(
+					topicStreamKey(topic),
+					"shipping:label",
+					id,
+					id,
+					1,
+				);
+				return listed.at(0);
+			}
+
+			it("stores its dead letter in the subscription's parking stream and acknowledges it, together", async () => {
+				const { topic, msg, destination, parking } = await held();
+
+				const hold = await msg.park(destination, FRAME);
+
+				expect({
+					hold,
+					parked: await parkedFrames(parking),
+					pending: await pendingEntry(topic, msg.id),
+				}).toEqual({
+					hold: "held",
+					parked: [{ "dead-letter": Buffer.from(FRAME) }],
+					pending: undefined,
+				});
+			});
+
+			describe("when another holder claimed it since", () => {
+				it("reports it fenced and stores nothing", async () => {
+					const { topic, msg, destination, parking } = await held();
+					await inspector.xClaim(
+						topicStreamKey(topic),
+						"shipping:label",
+						"other",
+						0,
+						[msg.id],
+					);
+
+					const hold = await msg.park(destination, FRAME);
+
+					expect([
+						hold,
+						await parkedFrames(parking),
+						(await pendingEntry(topic, msg.id))?.deliveriesCounter,
+					]).toEqual(["fenced", [], 2]);
+				});
+			});
+
+			describe("when its parking stream was deleted", () => {
+				it("stores nothing, leaves it pending and ends the subscription as lost", async () => {
+					const { topic, consumer, msg, destination, parking } = await held();
+					await inspector.del(parking);
+
+					const parked = await msg.park(destination, FRAME).catch((e) => e);
+
+					expect([
+						parked,
+						await inspector.exists(parking),
+						(await pendingEntry(topic, msg.id))?.deliveriesCounter,
+						await consumer.lifetime.terminal,
+					]).toEqual([
+						expect.any(TopologyLostError),
+						0,
+						1,
+						expect.objectContaining({
+							status: "terminal",
+							reason: "lost",
+							cause: expect.any(TopologyLostError),
+						}),
+					]);
+				});
+			});
+
+			describe("when writes to its parking stream abort its transaction", () => {
+				async function abortEachTransaction(
+					proxy: FaultProxy,
+					parking: string,
+					times: number,
+				): Promise<void> {
+					let stalled = proxy.stallOn("EXEC");
+					for (let aborted = 0; aborted < times; aborted++) {
+						await stalled;
+						await inspector.xAdd(parking, "*", { other: "writer" });
+						proxy.resume();
+						stalled = proxy.stallOn("EXEC");
+					}
+				}
+
+				it("parks it on a later attempt", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const { topic, msg, destination, parking } = await held(
+						flumeInstance(),
+						proxy.url,
+					);
+					const aborting = abortEachTransaction(proxy, parking, 9);
+
+					const parked = msg.park(destination, FRAME);
+					await aborting;
+					proxy.resume();
+
+					expect([
+						await parked,
+						(await parkedFrames(parking)).at(-1),
+						await pendingEntry(topic, msg.id),
+					]).toEqual([
+						"held",
+						{ "dead-letter": Buffer.from(FRAME) },
+						undefined,
+					]);
+				});
+
+				it("fails after its tenth attempt and leaves it pending", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const { topic, msg, destination, parking } = await held(
+						flumeInstance(),
+						proxy.url,
+					);
+					const aborting = abortEachTransaction(proxy, parking, 10);
+
+					const parked = msg.park(destination, FRAME).catch((e) => e);
+					await aborting;
+					proxy.resume();
+
+					expect([
+						await parked,
+						await parkedFrames(parking),
+						(await pendingEntry(topic, msg.id))?.deliveriesCounter,
+					]).toEqual([
+						new ParkAbortedError(10),
+						Array.from({ length: 10 }, () => ({
+							other: Buffer.from("writer"),
+						})),
+						1,
+					]);
+				});
+			});
+
+			describe("when one lease passes while its transaction runs", () => {
+				it("reports the outcome of its transaction", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const clock = new FakeClock();
+					const { topic, msg, destination } = await held(
+						flumeInstance(clock),
+						proxy.url,
+					);
+					const committing = proxy.stallOn("EXEC");
+					const parked = msg.park(destination, FRAME);
+					await committing;
+
+					clock.advance(DEFAULT_LEASE_MS);
+					proxy.resume();
+
+					expect({
+						hold: await parked,
+						pending: await pendingEntry(topic, msg.id),
+					}).toEqual({ hold: "held", pending: undefined });
+				});
+			});
+
+			describe("when it waits for the transaction connection", () => {
+				it("fails once it has waited one lease, and never runs its transaction", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const clock = new FakeClock();
+					const { broker, topic, msg, destination, parking } = await held(
+						flumeInstance(clock),
+						proxy.url,
+					);
+					const occupied = { kind: "topic", topic: uniqueTopic() } as const;
+					const occupying = proxy.stallOn(topicEntryKey(occupied.topic));
+					const released = broker.topology.replaceEntry(occupied, FRAME, FRAME);
+					await occupying;
+					const parked = msg.park(destination, FRAME).catch((e) => e);
+
+					clock.advance(DEFAULT_LEASE_MS);
+					const outcome = await parked;
+					proxy.resume();
+					await released;
+					await broker.topology.replaceEntry(occupied, FRAME, FRAME);
+
+					expect([
+						outcome,
+						await parkedFrames(parking),
+						(await pendingEntry(topic, msg.id))?.deliveriesCounter,
+					]).toEqual([new ParkWaitExceededError(DEFAULT_LEASE_MS), [], 1]);
+				});
+
+				it("extends its lease while it waits", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const occupied = { kind: "topic", topic: uniqueTopic() } as const;
+					proxy.filterConnections(() =>
+						holdRedisRepliesAfter(
+							(args) =>
+								args[0] === "WATCH" &&
+								args.includes(topicEntryKey(occupied.topic)),
+						),
+					);
+					const clock = new FakeClock();
+					const { broker, topic, msg, destination } = await held(
+						flumeInstance(clock),
+						proxy.url,
+					);
+					void broker.topology
+						.replaceEntry(occupied, FRAME, FRAME)
+						.catch(() => {});
+					void msg.park(destination, FRAME).catch(() => {});
+					await inspector.xClaimJustId(
+						topicStreamKey(topic),
+						"shipping:label",
+						"competing",
+						0,
+						msg.id,
+						{ IDLE: DEFAULT_LEASE_MS - 1_000 },
+					);
+
+					clock.advance(extensionIntervalMs(DEFAULT_LEASE_MS));
+
+					await pollUntil(
+						"the delivery's idle time restarts",
+						async () =>
+							((await pendingEntry(topic, msg.id))
+								?.millisecondsSinceLastDelivery ?? DEFAULT_LEASE_MS) < 1_000,
+						5_000,
+					);
+				});
+			});
 		});
 
 		describe("when it stops while its read waits on the server", () => {

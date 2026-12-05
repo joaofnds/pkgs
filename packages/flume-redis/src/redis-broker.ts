@@ -54,7 +54,7 @@ interface NamedConnection {
 export class RedisBroker implements Broker {
 	private readonly control: RedisConnection;
 	private readonly publishing: RedisConnection;
-	private readonly transaction: RedisConnection;
+	private readonly transactions: RedisTransactions;
 	readonly topology: TopologyStore;
 	private readonly named: readonly NamedConnection[];
 	private readonly state: RedisConnectionState;
@@ -72,11 +72,8 @@ export class RedisBroker implements Broker {
 		this.named = [control, publishing, transaction];
 		this.control = control.connection;
 		this.publishing = publishing.connection;
-		this.transaction = transaction.connection;
-		this.topology = new RedisTopologyStore(
-			this.control,
-			new RedisTransactions(this.transaction),
-		);
+		this.transactions = new RedisTransactions(transaction.connection);
+		this.topology = new RedisTopologyStore(this.control, this.transactions);
 		this.state = new RedisConnectionState(
 			this.connections(),
 			new GuardedBrokerProbe(options.probe ?? new LoggingBrokerProbe()),
@@ -182,6 +179,7 @@ export class RedisBroker implements Broker {
 				random: this.instance.random,
 			}),
 			this.control,
+			this.transactions,
 			this.instance,
 		);
 	}

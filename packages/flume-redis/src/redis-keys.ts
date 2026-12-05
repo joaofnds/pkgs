@@ -1,6 +1,7 @@
 import { InvalidNameError, SubscriptionAddress, Topic } from "@joaofnds/flume";
 
 export const ENVELOPE_FIELD = "envelope";
+export const DEAD_LETTER_FIELD = "dead-letter";
 
 export function topicStreamKey(topic: Topic): string {
 	return `flume:{${topic.name}}:stream`;

@@ -1,16 +1,24 @@
 import {
+	Bytes,
 	ConsumerFailureReason,
 	ConsumerLifetime,
 	DeliveredMessage,
+	extensionIntervalMs,
 	FlumeInstance,
 	Hold,
+	ParkingAddress,
 	PreparedConsumer,
 	reconnectDelayMs,
 	Subscription,
+	SubscriptionAddress,
 	SubscriptionLease,
 	TopologyLostError,
 } from "@joaofnds/flume";
+import { WatchError } from "redis";
 import { AcknowledgementBatch } from "./acknowledgement-batch";
+import { LeaseKeeper } from "./lease-keeper";
+import { ParkAbortedError } from "./park-aborted-error";
+import { ParkWaitExceededError } from "./park-wait-exceeded-error";
 import {
 	isErrorCode,
 	isPermanentReply,
@@ -19,9 +27,16 @@ import {
 	RedisReadingConnection,
 } from "./redis-connection";
 import { HeldEntry, RedisDeliveredMessage } from "./redis-delivered-message";
-import { groupName, topicStreamKey } from "./redis-keys";
+import {
+	DEAD_LETTER_FIELD,
+	groupName,
+	parkingStreamKey,
+	topicStreamKey,
+} from "./redis-keys";
+import { RedisTransactions } from "./redis-transactions";
 
 export const COMPETING_CONSUMER = "competing";
+const PARK_ATTEMPTS = 10;
 
 export class RedisCompetingConsumer implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime("starting");
@@ -43,6 +58,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 		private readonly deliver: (msg: DeliveredMessage) => Promise<void>,
 		private readonly reader: RedisReadingConnection,
 		private readonly control: RedisConnection,
+		private readonly transactions: RedisTransactions,
 		private readonly instance: FlumeInstance,
 	) {
 		this.stream = topicStreamKey(sub.topic);
@@ -214,8 +230,11 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 		this.inFlight.add(delivery);
 	}
 
-	private async hold(entry: HeldEntry): Promise<Hold> {
-		const [pending] = await this.control.xPendingRange(
+	private async hold(
+		entry: HeldEntry,
+		connection: RedisConnection,
+	): Promise<Hold> {
+		const [pending] = await connection.xPendingRange(
 			this.stream,
 			this.group,
 			entry.id,
@@ -228,7 +247,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	}
 
 	private async reclaimIfHeld(entry: HeldEntry, idleMs: number): Promise<Hold> {
-		const hold = await this.hold(entry);
+		const hold = await this.hold(entry, this.control);
 		if (hold === "fenced") return hold;
 
 		await this.control.xClaimJustId(
@@ -242,6 +261,79 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 		return hold;
 	}
 
+	private async park(
+		entry: HeldEntry,
+		destination: ParkingAddress,
+		frame: Bytes,
+	): Promise<Hold> {
+		const { leaseMs } = this.lease;
+		const waitLimit = new AbortController();
+		const cancelWaitLimit = this.instance.clock.after(leaseMs, () =>
+			waitLimit.abort(new ParkWaitExceededError(leaseMs)),
+		);
+		const keeper = new LeaseKeeper(
+			this.instance.clock,
+			extensionIntervalMs(leaseMs),
+			() => this.reclaimIfHeld(entry, 0),
+		);
+		const parking = parkingStreamKey(
+			new SubscriptionAddress({
+				topic: destination.topic,
+				namespace: destination.namespace,
+				name: destination.subscription,
+			}),
+		);
+
+		try {
+			return await this.transactions.run(
+				(connection) => this.parkAttempts(connection, entry, parking, frame),
+				waitLimit.signal,
+			);
+		} finally {
+			cancelWaitLimit();
+			keeper.stop();
+		}
+	}
+
+	private async parkAttempts(
+		connection: RedisConnection,
+		entry: HeldEntry,
+		parking: string,
+		frame: Bytes,
+	): Promise<Hold> {
+		for (let attempt = 1; attempt <= PARK_ATTEMPTS; attempt++) {
+			await connection.watch(parking);
+			if ((await this.hold(entry, connection)) === "fenced") return "fenced";
+
+			// A park without its stream would acknowledge the delivery while
+			// NOMKSTREAM drops the dead letter.
+			if ((await connection.exists(parking)) === 0) {
+				const lost = new TopologyLostError();
+				this.end("lost", lost);
+				throw lost;
+			}
+
+			try {
+				await connection
+					.multi()
+					.xAddNoMkStream(parking, "*", {
+						[DEAD_LETTER_FIELD]: Buffer.from(
+							frame.buffer,
+							frame.byteOffset,
+							frame.byteLength,
+						),
+					})
+					.xAck(this.stream, this.group, entry.id)
+					.exec();
+				return "held";
+			} catch (cause) {
+				if (!(cause instanceof WatchError)) throw cause;
+			}
+		}
+
+		throw new ParkAbortedError(PARK_ATTEMPTS);
+	}
+
 	private readonly settlement = {
 		acknowledge: (id: string) => this.acknowledgements.acknowledge(id),
 		extend: (entry: HeldEntry): Promise<Hold> => this.reclaimIfHeld(entry, 0),
@@ -249,5 +341,10 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 			const { leaseMs } = this.lease;
 			return this.reclaimIfHeld(entry, leaseMs - Math.min(delayMs, leaseMs));
 		},
+		park: (
+			entry: HeldEntry,
+			destination: ParkingAddress,
+			frame: Bytes,
+		): Promise<Hold> => this.park(entry, destination, frame),
 	};
 }
