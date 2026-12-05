@@ -6,6 +6,7 @@ export function altered(
 ): DeliveredMessage {
 	return {
 		topic: msg.topic,
+		route: msg.route,
 		id: msg.id,
 		body: msg.body,
 		deliveryCount: msg.deliveryCount,

@@ -128,4 +128,38 @@ export const retentionDeadlineCases = {
 				expected: { runs: [1, 2], processed: 1, parked: [] },
 			});
 		},
+	"retries a failing redriven delivery whatever its topic's age, since its redrive route has none":
+		async (fixture: ContractFixture) => {
+			const clock = new ShiftedClock();
+			const aged = await agedSubscription(fixture, {
+				clock,
+				failsOn: (deliveryCount) => deliveryCount === 1,
+			});
+			clock.shift(NEAR_AGE_MS);
+			await aged.app.emit(fixture.topic, 1);
+			await fixture.poll(
+				"the delivery parks as retention-deadline",
+				() => aged.probe.parkedCalls.length > 0,
+			);
+
+			await aged.app.redrive(fixture.topic, "charge", { limit: 10 });
+			await fixture.poll(
+				"the redriven delivery is parked or its retry acknowledged",
+				() =>
+					aged.probe.parkedCalls.length > 1 ||
+					aged.probe.processedCalls.length > 0,
+				{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
+			);
+
+			assertClaim({
+				claim:
+					"the redriven delivery is retried and its retry acknowledged, not parked again",
+				actual: outcomeOf(aged),
+				expected: {
+					runs: [1, 1, 2],
+					processed: 1,
+					parked: ["retention-deadline"],
+				},
+			});
+		},
 };

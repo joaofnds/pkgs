@@ -34,6 +34,7 @@ import { ParksAsFenced } from "./mutants/parks-as-fenced";
 import { PublishesToDeletedTopics } from "./mutants/publishes-to-deleted-topics";
 import { PublishesTwice } from "./mutants/publishes-twice";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
+import { ReadsEveryRouteAsTopic } from "./mutants/reads-every-route-as-topic";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
 import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
 import { RedrivesToTheTopic } from "./mutants/redrives-to-the-topic";
@@ -323,6 +324,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ListsFromTheStart(healthy),
 			failsOn:
 				"each page lists the subscription's own parked messages oldest first, and the next page starts after the last position listed",
+		},
+	"retries a failing redriven delivery whatever its topic's age, since its redrive route has none":
+		{
+			decorator: () => (healthy) => new ReadsEveryRouteAsTopic(healthy),
+			failsOn:
+				"the redriven delivery is retried and its retry acknowledged, not parked again",
 		},
 	"redrives a subscription's parked messages back to it alone as first attempts, each once however many instances redrive at once":
 		{
