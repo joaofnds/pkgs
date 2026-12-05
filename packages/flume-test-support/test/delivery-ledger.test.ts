@@ -8,6 +8,7 @@ import {
 	DeadLetter,
 	DeliveredMessage,
 	DeliveryMode,
+	DeliveryRoute,
 	Envelope,
 	EventId,
 	Flume,
@@ -150,6 +151,7 @@ class AckOnReceiptBroker extends ForwardingBroker {
 
 class RelabelledMessage implements DeliveredMessage {
 	readonly topic: Topic;
+	readonly route: DeliveryRoute;
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
@@ -160,6 +162,7 @@ class RelabelledMessage implements DeliveredMessage {
 		readonly instanceId: string,
 	) {
 		this.topic = inner.topic;
+		this.route = inner.route;
 		this.id = inner.id;
 		this.body = inner.body;
 		this.deliveryCount = inner.deliveryCount;
