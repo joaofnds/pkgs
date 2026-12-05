@@ -9,6 +9,7 @@ import {
 	Subscription,
 	TopologyLostError,
 } from "@joaofnds/flume";
+import { AcknowledgementBatch } from "./acknowledgement-batch";
 import {
 	isErrorCode,
 	isPermanentReply,
@@ -31,6 +32,9 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	private reading?: Promise<void>;
 	private readerId?: number;
 	private stopping = false;
+	private readonly acknowledgements = new AcknowledgementBatch(async (ids) => {
+		await this.control.xAck(this.stream, this.group, [...ids]);
+	});
 
 	constructor(
 		private readonly sub: Subscription,
@@ -223,9 +227,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	}
 
 	private readonly settlement = {
-		acknowledge: async (id: string) => {
-			await this.control.xAck(this.stream, this.group, id);
-		},
+		acknowledge: (id: string) => this.acknowledgements.acknowledge(id),
 		extend: async (entry: HeldEntry): Promise<Hold> => {
 			const hold = await this.hold(entry);
 			if (hold === "fenced") return hold;

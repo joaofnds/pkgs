@@ -719,6 +719,47 @@ describe("RedisBroker", () => {
 			expect([pendingBefore, await pending(topic)]).toEqual([1, 0]);
 		});
 
+		it("acknowledges deliveries settled together in one XACK per batch, with no transaction", async () => {
+			const topic = uniqueTopic();
+			const broker = await connectedBroker();
+			const declared = declaration(topic, 4);
+			await new Declarer(broker.topology).declare(declared);
+			const delivered: DeliveredMessage[] = [];
+			consumers.push(
+				await broker.consume(declared.subscriptions[0], async (msg) => {
+					delivered.push(msg);
+				}),
+			);
+			for (const value of ["e-1", "e-2", "e-3", "e-4"])
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value }),
+				);
+			await pollUntil(
+				"four deliveries are held",
+				() => delivered.length === 4,
+				10_000,
+			);
+			const [first, ...rest] = delivered.map((msg) => msg.id);
+
+			const commands = await monitored(async () => {
+				await Promise.all(delivered.map((msg) => msg.ack()));
+			});
+
+			expect(
+				commands
+					.filter(({ args }) =>
+						["XACK", "MULTI", "EXEC"].includes(args[0] ?? ""),
+					)
+					.map(({ args }) => args),
+			).toEqual([
+				["XACK", topicStreamKey(topic), "shipping:label", first],
+				["XACK", topicStreamKey(topic), "shipping:label", ...rest],
+			]);
+			expect(await pending(topic)).toBe(0);
+		});
+
 		describe("when a delivery has idled past its lease", () => {
 			async function subscribed(topic: Topic, slots?: number) {
 				const broker = await connectedBroker();
