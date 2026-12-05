@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode, RetryPolicy, Subscription, Topic } from "../index";
-import { ConsumerOutcome } from "../ports/consumer-lifetime";
+import { ConsumerOutcome } from "../ports/consumer-observation";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { FakeBroker } from "../testing/fake-broker";

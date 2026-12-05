@@ -12,10 +12,10 @@ import { Codec } from "../ports/codec";
 import { DeliveredMessage, Hold } from "../ports/consumer";
 import { DeliveryStage } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
-import { RetryDelayPolicy } from "../ports/recovery/retry-delay-policy";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { GuardedProbe } from "./guarded-probe";
 import { HandlerRun } from "./handler-run";
+import { RetryDelayPolicy } from "./retry-delay-policy";
 
 export class WorkerAttempt {
 	private readonly signal: AbortSignal;

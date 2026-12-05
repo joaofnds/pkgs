@@ -3,6 +3,8 @@ import { EventId } from "../domain/event-id";
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
+import { untilAborted } from "../mechanism/until-aborted";
 import { BrokerClosedError } from "../ports/broker-closed-error";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
@@ -13,7 +15,6 @@ import {
 	PreparedConsumer,
 	RunningConsumer,
 } from "../ports/consumer";
-import { ConsumerLifetime } from "../ports/consumer-lifetime";
 import { FlumeInstance } from "../ports/flume-instance";
 import {
 	PublishRefusedError,
@@ -26,7 +27,6 @@ import {
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyStore } from "../ports/topology-store";
-import { untilAborted } from "../ports/until-aborted";
 import { EntryReadFailure } from "./entry-read-failure";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import {

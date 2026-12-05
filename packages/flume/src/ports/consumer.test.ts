@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
 import { anError } from "../test-support/an-error";
 import { rejectionOf } from "../test-support/rejection-of";
 import { activateConsumer, PreparedConsumer } from "./consumer";
-import { ConsumerLifetime } from "./consumer-lifetime";
 import { ConsumerRollbackFailedError } from "./consumer-rollback-failed-error";
 
 class ScriptedConsumer implements PreparedConsumer {

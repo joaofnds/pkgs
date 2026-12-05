@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { RetryDelaySettings } from "../../domain/delivery-settings";
-import { FakeClock } from "../../testing/fake-clock";
-import { FakeRandom } from "../../testing/fake-random";
+import { RetryDelaySettings } from "../domain/delivery-settings";
+import { FakeClock } from "../testing/fake-clock";
+import { FakeRandom } from "../testing/fake-random";
 import { RetryDelayPolicy } from "./retry-delay-policy";
 
 describe(RetryDelayPolicy, () => {

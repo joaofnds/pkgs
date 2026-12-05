@@ -1,5 +1,6 @@
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
 import {
 	Consumer,
 	DeliveredMessage,
@@ -7,11 +8,10 @@ import {
 } from "../ports/consumer";
 import {
 	ConsumerFailure,
-	ConsumerLifetime,
 	ConsumerObservation,
 	ConsumerOutcome,
 	ConsumerState,
-} from "../ports/consumer-lifetime";
+} from "../ports/consumer-observation";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 
 export interface SubscriptionIdentity {

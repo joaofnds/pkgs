@@ -1,4 +1,4 @@
-import { ConsumerFailureReason } from "./consumer-lifetime";
+import { ConsumerFailureReason } from "./consumer-observation";
 
 export class ConsumerBindingError extends Error {
 	constructor(

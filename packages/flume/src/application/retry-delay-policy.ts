@@ -1,13 +1,13 @@
 import {
 	DeliveryBackoff,
 	RetryDelaySettings,
-} from "../../domain/delivery-settings";
-import { InvalidFlumeConfigurationError } from "../../domain/invalid-flume-configuration-error";
-import { Clock } from "../clock";
-import { observeFailure } from "../observe-failure";
-import { observeSafely } from "../observe-safely";
-import { Random } from "../random";
-import { BackoffFallback } from "./backoff-fallback";
+} from "../domain/delivery-settings";
+import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { observeSafely } from "../mechanism/observe-safely";
+import { BackoffFallback } from "../ports/backoff-fallback";
+import { Clock } from "../ports/clock";
+import { observeFailure } from "../ports/observe-failure";
+import { Random } from "../ports/random";
 
 type FallbackListener = (reason: BackoffFallback) => void;
 

@@ -1,10 +1,10 @@
 import { DeliveryMode } from "../domain/delivery-mode";
-import { ConsumerFailure } from "./consumer-lifetime";
+import { BackoffFallback } from "./backoff-fallback";
+import { ConsumerFailure } from "./consumer-observation";
 import { ProcessingTiming } from "./processing-timing";
 import { PublishRefusedReason } from "./publish-refused-error";
 import { PublishRejectedReason } from "./publish-rejected-error";
 import { PublishUnknownReason } from "./publish-unknown-error";
-import { BackoffFallback } from "./recovery/backoff-fallback";
 import { SettingValue } from "./topology-store";
 
 export interface TopicObservation {

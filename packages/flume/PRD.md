@@ -683,6 +683,7 @@ packages/flume/
     domain/        Topic, Event, RetryPolicy, DeliveryMode, Subscription, EventHandler
     application/   Dispatcher, Worker, Flume (facade)
     ports/         Publisher, Consumer, Codec, Clock, Probe
+    mechanism/     ConsumerLifetime, reconnectDelayMs, untilAborted
     codec/         JsonCodec        (dependency-free, core default)
     clock/         SystemClock      (dependency-free, core default)
     testing/       FakeBroker, FakeClock, FakeProbe
@@ -702,8 +703,11 @@ packages/flume/
   pulls in `redis`.
 - `@joaofnds/flume/testing` → fakes, for consumers' own tests.
 
-**Dependency rule, made physical:** `adapters/redis` imports only from `ports/`
-and `domain/`; nothing in `domain/` `application/` `ports/` `codec/` `clock/`
+**Dependency rule, made physical:** `adapters/redis` imports only from `ports/`,
+`domain/` and `mechanism/`. `ports/` holds interfaces, types and the errors they
+name, and no mechanism; what every adapter runs the same way, the consumer
+lifetime, the reconnect backoff and the abort race, lives in `mechanism/`, which
+depends on `ports/` and `domain/` only. Nothing in `domain/` `application/` `ports/` `codec/` `clock/`
 may import from `adapters/`. The core never learns a broker exists. This is the
 precondition for splitting packages cleanly — and a lint/boundary check should
 enforce it so the arrow can't silently reverse.

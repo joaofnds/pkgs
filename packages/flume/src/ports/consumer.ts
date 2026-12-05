@@ -2,7 +2,7 @@ import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Bytes } from "./codec";
-import { ConsumerObservation } from "./consumer-lifetime";
+import { ConsumerObservation } from "./consumer-observation";
 import { ConsumerRollbackFailedError } from "./consumer-rollback-failed-error";
 import { DeliveryExecution } from "./delivery-execution";
 import { FlumeInstance } from "./flume-instance";

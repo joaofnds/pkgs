@@ -1,9 +1,10 @@
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { observeSafely } from "../mechanism/observe-safely";
+import { BackoffFallback } from "../ports/backoff-fallback";
 import { DeliveredMessage } from "../ports/consumer";
-import { ConsumerFailure } from "../ports/consumer-lifetime";
+import { ConsumerFailure } from "../ports/consumer-observation";
 import { observeFailure } from "../ports/observe-failure";
-import { observeSafely } from "../ports/observe-safely";
 import {
 	DeliveryObservation,
 	DeliveryStage,
@@ -16,7 +17,6 @@ import { ProcessingTiming } from "../ports/processing-timing";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { PublishUnknownError } from "../ports/publish-unknown-error";
-import { BackoffFallback } from "../ports/recovery/backoff-fallback";
 
 export type PublishFailure =
 	PublishRefusedError | PublishRejectedError | PublishUnknownError;

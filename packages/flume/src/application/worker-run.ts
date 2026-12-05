@@ -3,7 +3,7 @@ import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerBindingError } from "../ports/consumer-binding-error";
-import { ConsumerFailure } from "../ports/consumer-lifetime";
+import { ConsumerFailure } from "../ports/consumer-observation";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";

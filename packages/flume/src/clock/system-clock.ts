@@ -1,4 +1,5 @@
-import { assertTimerDelay, CancelTimer, Clock } from "../ports/clock";
+import { assertTimerDelay } from "../clock/timer-delay";
+import { CancelTimer, Clock } from "../ports/clock";
 
 export class SystemClock implements Clock {
 	now(): Date {

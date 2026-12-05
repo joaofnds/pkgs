@@ -2,7 +2,7 @@ import {
 	ConsumerObservation,
 	ConsumerOutcome,
 	ConsumerState,
-} from "../ports/consumer-lifetime";
+} from "../ports/consumer-observation";
 import { TopologyEndReason } from "./topology-end";
 
 const STALLED: ConsumerState = Object.freeze({ status: "stalled" });

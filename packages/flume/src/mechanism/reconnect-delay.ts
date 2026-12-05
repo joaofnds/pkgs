@@ -1,4 +1,4 @@
-import { Random } from "./random";
+import { Random } from "../ports/random";
 
 const INITIAL_RECONNECT_DELAY_MS = 250;
 const MAX_RECONNECT_DELAY_MS = 10_000;

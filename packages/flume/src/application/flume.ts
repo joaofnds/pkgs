@@ -20,17 +20,17 @@ import {
 import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
+import { untilAborted } from "../mechanism/until-aborted";
 import { CancelTimer, Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { Declaration } from "../ports/declaration";
-import { createFlumeInstance } from "../ports/flume-instance";
 import { refusedPermission } from "../ports/topology-read-refused-error";
 import { TopologyEntryAddress } from "../ports/topology-store";
-import { untilAborted } from "../ports/until-aborted";
 import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
+import { createFlumeInstance } from "./create-flume-instance";
 import {
 	DeadlineExceededError,
 	DeadlineOperation,

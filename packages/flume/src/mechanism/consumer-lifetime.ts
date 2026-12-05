@@ -1,34 +1,10 @@
+import {
+	ConsumerFailureReason,
+	ConsumerObservation,
+	ConsumerOutcome,
+	ConsumerState,
+} from "../ports/consumer-observation";
 import { observeSafely } from "./observe-safely";
-
-export type ConsumerFailureReason =
-	| "refused"
-	| "lost"
-	| "retired"
-	| "not-declared"
-	| "invalid-record"
-	| "unsupported-record-version"
-	| "failed";
-
-export interface ConsumerFailure {
-	readonly status: "terminal";
-	readonly reason: ConsumerFailureReason;
-	readonly cause?: unknown;
-}
-
-export type ConsumerOutcome = { readonly status: "stopped" } | ConsumerFailure;
-
-export type ConsumerState =
-	| {
-			readonly status:
-				"registered" | "starting" | "running" | "stalled" | "draining";
-	  }
-	| ConsumerOutcome;
-
-export interface ConsumerObservation {
-	readonly state: ConsumerState;
-	readonly terminal: Promise<ConsumerOutcome>;
-	observeTerminal(listener: (outcome: ConsumerOutcome) => void): () => void;
-}
 
 export class ConsumerLifetime implements ConsumerObservation {
 	private current: ConsumerState;

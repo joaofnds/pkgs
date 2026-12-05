@@ -3,12 +3,12 @@ import {
 	DeliveryBackoff,
 	RetryDelayOptions,
 	RetryDelaySettings,
-} from "../../domain/delivery-settings";
-import { InvalidFlumeConfigurationError } from "../../domain/invalid-flume-configuration-error";
-import { anError } from "../../test-support/an-error";
-import { FakeClock } from "../../testing/fake-clock";
-import { FakeRandom } from "../../testing/fake-random";
-import { BackoffFallback } from "./backoff-fallback";
+} from "../domain/delivery-settings";
+import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { BackoffFallback } from "../ports/backoff-fallback";
+import { anError } from "../test-support/an-error";
+import { FakeClock } from "../testing/fake-clock";
+import { FakeRandom } from "../testing/fake-random";
 import { RetryDelayPolicy } from "./retry-delay-policy";
 
 function policy(props: {
