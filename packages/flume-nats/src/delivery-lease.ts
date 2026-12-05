@@ -1,4 +1,4 @@
-import { Clock } from "@joaofnds/flume";
+import { Clock, extensionIntervalMs } from "@joaofnds/flume";
 import { NatsConnectionState } from "./nats-connection-state";
 
 /** When a pull was sent, and how often the connection had dropped by then. */
@@ -30,7 +30,8 @@ export class DeliveryLease {
 		const { pull, leaseMs, clock, connection } = this.props;
 		if (connection.drops !== pull.drops) return true;
 
-		return clock.monotonicNow() - this.anchoredAtMs > (leaseMs * 2) / 3;
+		const unrenewedMs = clock.monotonicNow() - this.anchoredAtMs;
+		return unrenewedMs > leaseMs - extensionIntervalMs(leaseMs);
 	}
 
 	async renew(send: () => void): Promise<void> {

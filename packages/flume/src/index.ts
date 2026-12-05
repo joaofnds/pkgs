@@ -71,6 +71,7 @@ export * from "./domain/invalid-event-id-error";
 export * from "./domain/invalid-flume-configuration-error";
 export * from "./domain/invalid-name-error";
 export * from "./domain/invalid-record-entry-error";
+export * from "./domain/lease-extension";
 export type { NameKind } from "./domain/name";
 export * from "./domain/parking-address";
 export * from "./domain/permanent-failure";

@@ -3,6 +3,7 @@ import {
 	createFlumeInstance,
 	DeliveredMessage,
 	DeliveryMode,
+	extensionIntervalMs,
 	MAX_LEASE_MS,
 	MIN_LEASE_MS,
 	RetryPolicy,
@@ -324,7 +325,7 @@ describe(NatsCompetingConsumer, () => {
 			"extends a delivery that arrived as its pull expired, a third of a %p ms lease after it arrived",
 			async (leaseMs) => {
 				const msg = await arrivedAfter(leaseMs, pullExpiryMs(leaseMs));
-				clock.advance(Math.floor(leaseMs / 3));
+				clock.advance(extensionIntervalMs(leaseMs));
 
 				expect(await msg.extend()).toBe("held");
 			},
@@ -347,7 +348,7 @@ describe(pullExpiryMs, () => {
 	it.each([MIN_LEASE_MS, 5_999, 6_000, MAX_LEASE_MS])(
 		"ends a pull before the first extension of a %i ms lease",
 		(leaseMs) => {
-			expect(pullExpiryMs(leaseMs)).toBeLessThan(Math.floor(leaseMs / 3));
+			expect(pullExpiryMs(leaseMs)).toBeLessThan(extensionIntervalMs(leaseMs));
 		},
 	);
 });

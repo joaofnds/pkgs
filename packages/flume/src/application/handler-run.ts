@@ -1,3 +1,4 @@
+import { extensionIntervalMs } from "../domain/lease-extension";
 import { Subscription } from "../domain/subscription";
 import { CancelTimer, Clock } from "../ports/clock";
 import { DeliveredMessage } from "../ports/consumer";
@@ -54,7 +55,7 @@ export class HandlerRun {
 	};
 
 	private extensionPeriodMs(): number {
-		return Math.floor(this.lease.leaseMs / 3);
+		return extensionIntervalMs(this.lease.leaseMs);
 	}
 
 	private scheduleExtension(delayMs: number): CancelTimer {
