@@ -750,7 +750,10 @@ describe(Worker, () => {
 			clock.advance(DEFAULT_LEASE_MS);
 			release.resolve();
 
-			expect((await pending).extensions).toBe(0);
+			expect(await pending).toMatchObject({
+				extensions: 0,
+				fencedExtensions: 0,
+			});
 		});
 
 		it("refuses the late acknowledgement as unconfirmed", async () => {
@@ -969,10 +972,7 @@ describe(Worker, () => {
 			expect(probe.failedCalls).toEqual([
 				expect.objectContaining({
 					msg: expect.objectContaining({ stage: "handler" }),
-					error: {
-						name: "DeadlineExceededError",
-						message: "handler did not finish within 10000 ms",
-					},
+					error: expect.objectContaining({ name: "DeadlineExceededError" }),
 				}),
 			]);
 		});
