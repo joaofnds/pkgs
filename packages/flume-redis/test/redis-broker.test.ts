@@ -1339,6 +1339,36 @@ describe("RedisBroker", () => {
 			expect(await inspector.xLen(redriveStreamKey(charge))).toBe(ids.length);
 		});
 
+		it("moves the page in one attempt while its subscription reads the redrive stream", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const charge = chargeOf(uniqueTopic());
+			const redrive = redriveStreamKey(charge);
+			await inspector.xAdd(redrive, "*", {
+				[ENVELOPE_FIELD]: "redriven before",
+			});
+			await inspector.xGroupCreate(redrive, "billing:charge", "0");
+			await parked(charge, "1-0");
+			const broker = await connectedBroker(flumeInstance(), proxy.url);
+			const committing = proxy.stallOn("EXEC");
+
+			const outcome = redriving(broker, charge, { limit: 1 });
+			await committing;
+			await inspector.xReadGroup(
+				"billing:charge",
+				"competing",
+				{ key: redrive, id: ">" },
+				{ COUNT: 1 },
+			);
+			proxy.resume();
+			const retried = proxy.stallOn("EXEC").then(() => "retried");
+
+			expect(await Promise.race([outcome, retried])).toEqual({
+				moved: 1,
+				skipped: [],
+			});
+			proxy.resume();
+		});
+
 		it("rejects as lost when the redrive key holds another type, leaving the page parked", async () => {
 			const charge = chargeOf(uniqueTopic());
 			await parked(charge, "1-0");

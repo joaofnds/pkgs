@@ -97,7 +97,7 @@ async function redriveOnce(
 	const redrive = redriveStreamKey(subscription);
 	const topicEntry = topicEntryKey(subscription.topic);
 	const subscriptionEntry = subscriptionEntryKey(subscription);
-	await connection.watch([parking, redrive, topicEntry, subscriptionEntry]);
+	await connection.watch([parking, topicEntry, subscriptionEntry]);
 
 	rules.admit({
 		topic: await readStoredEntry(connection, topicEntry),
