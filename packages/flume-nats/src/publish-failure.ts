@@ -1,5 +1,8 @@
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
-import { RequestError } from "@nats-io/transport-node";
+import {
+	PermissionViolationError,
+	RequestError,
+} from "@nats-io/transport-node";
 
 export interface StreamLookup {
 	info(stream: string): Promise<unknown>;
@@ -10,6 +13,13 @@ export function foundNoStream(cause: unknown): boolean {
 		cause instanceof Error &&
 		cause.cause instanceof RequestError &&
 		cause.cause.isNoResponders()
+	);
+}
+
+export function deniedPermission(cause: unknown): boolean {
+	return (
+		cause instanceof RequestError &&
+		cause.cause instanceof PermissionViolationError
 	);
 }
 

@@ -9,6 +9,7 @@ import {
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyLostError,
+	TopologyReadRefusedError,
 	TopologyStore,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
@@ -42,11 +43,16 @@ export class RedisTopologyStore implements TopologyStore {
 	}
 
 	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
+		if (!this.control.isReady)
+			throw new TopologyReadRefusedError("disconnected");
+
 		const bytes = await this.control
 			.withTypeMapping(BINARY_REPLIES)
 			.get(entryKey(address))
 			.catch((cause: unknown) => {
 				if (isErrorCode(cause, "WRONGTYPE")) return KEY_OF_ANOTHER_TYPE;
+				if (isErrorCode(cause, "NOPERM"))
+					throw new TopologyReadRefusedError("permission", cause);
 				throw cause;
 			});
 		if (bytes === null) return { kind: "absent" };

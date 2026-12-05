@@ -819,6 +819,9 @@ A fresh worker has read-only access to the registered topology. Publishing to
 an undeclared or missing partition cannot provision it.
 A publish to a topic whose stream is gone rejects with `PublishRejectedError`
 and reason `lost` once a stream lookup confirms the stream is missing.
+A publish, or a read of a topic's record entry, that the server refuses for
+permission rejects with `PublishRejectedError` and reason `permission`, carrying
+the server's permissions violation as `cause`.
 
 ## Recover from a server loss
 

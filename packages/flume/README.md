@@ -349,7 +349,8 @@ outside a declaration's bounds, rejects with `invalid-record`, and one of a
 record version this release cannot read with `unsupported-record-version`.
 That first read of a topic's entry can fail on its own. While the broker's
 connection is down, the emit refuses with `disconnected` without reading. A
-read the broker refuses for permission rejects with `permission`, and any other
+read the broker refuses for permission rejects with `permission`, as does a
+publish the broker refuses for permission, and any other
 failed read, or one with no answer before the publish deadline, refuses with
 `record-unavailable`. A
 `PublishUnknownError` may already be stored. Its reason is `deadline` when the

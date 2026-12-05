@@ -31,6 +31,7 @@ import {
 	Topic,
 	TopicDeclaration,
 	TopologyLostError,
+	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import {
 	FakeClock,
@@ -189,6 +190,18 @@ describe("NatsBroker", () => {
 		const broker = natsBroker({ servers: [server], replicas })(
 			createFlumeInstance({ clock, random }),
 		);
+		brokers.push(broker);
+
+		await broker.connect(new AbortController().signal);
+		return broker;
+	}
+
+	async function connectedAs(user: string): Promise<Broker> {
+		const broker = natsBroker({
+			servers: [brokerUrl()],
+			replicas: 1,
+			authenticator: asUser(user),
+		})(createFlumeInstance({ clock: new SystemClock(), random }));
 		brokers.push(broker);
 
 		await broker.connect(new AbortController().signal);
@@ -703,6 +716,35 @@ describe("NatsBroker", () => {
 			);
 		});
 
+		it("rejects as permission when its user may not publish to the topic, keeping the server's error and storing nothing", async () => {
+			const { topic, token } = uniqueTopic();
+			await new Declarer((await connectedBroker()).topology).declare(
+				declaration(topic),
+			);
+			const broker = await connectedAs("nopublish");
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			const rejection = await broker
+				.publish(topic, new Uint8Array([1]), eventId)
+				.then(
+					() => "published",
+					(error: unknown) => error,
+				);
+
+			expect({
+				rejection,
+				stored: (await manager.streams.info(`flume__${token}`)).state.messages,
+			}).toEqual({
+				rejection: expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "permission",
+					eventId,
+					cause: expect.any(Error),
+				}),
+				stored: 0,
+			});
+		});
+
 		it("rejects as lost once its topic stream was deleted, keeping the server's error and storing nothing", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
@@ -1139,6 +1181,53 @@ describe("NatsBroker", () => {
 					stream.state.consumer_count,
 				]).toEqual([144, StorageType.File, 1]);
 			});
+		});
+	});
+
+	describe("entry read", () => {
+		it("refuses as permission when its user may not read the entry, keeping the server's error", async () => {
+			const broker = await connectedAs("noentry");
+
+			const refusal = await broker.topology
+				.readEntry({ kind: "topic", topic: uniqueTopic().topic })
+				.then(
+					() => "read",
+					(error: unknown) => error,
+				);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "permission",
+					cause: expect.any(Error),
+				}),
+			);
+		});
+
+		it("refuses as disconnected while the server is unreachable", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await connectedBroker(new SystemClock(), proxy.url);
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the broker reads disconnected",
+				() => !broker.connected,
+				5_000,
+			);
+
+			const refusal = await broker.topology
+				.readEntry({ kind: "topic", topic: uniqueTopic().topic })
+				.then(
+					() => "read",
+					(error: unknown) => error,
+				);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				}),
+			);
 		});
 	});
 

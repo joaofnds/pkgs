@@ -27,6 +27,7 @@ import { RedisCompetingConsumer } from "./redis-competing-consumer";
 import {
 	createConnection,
 	createReadingConnection,
+	isErrorCode,
 	RedisConnection,
 } from "./redis-connection";
 import {
@@ -133,17 +134,19 @@ export class RedisBroker implements Broker {
 		if (!this.publishing.isReady)
 			throw new PublishRefusedError("disconnected", eventId);
 
-		const id = await this.publishing.xAddNoMkStream(
-			topicStreamKey(topic),
-			"*",
-			{
+		const id = await this.publishing
+			.xAddNoMkStream(topicStreamKey(topic), "*", {
 				[ENVELOPE_FIELD]: Buffer.from(
 					body.buffer,
 					body.byteOffset,
 					body.byteLength,
 				),
-			},
-		);
+			})
+			.catch((cause: unknown) => {
+				if (isErrorCode(cause, "NOPERM"))
+					throw new PublishRejectedError("permission", eventId, cause);
+				throw cause;
+			});
 
 		if (id === null) throw new PublishRejectedError("lost", eventId);
 	}

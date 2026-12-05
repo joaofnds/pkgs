@@ -38,7 +38,11 @@ import { connectionOptions, isPermanentDialError } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
 import { consumerName, topicStreamName, topicSubject } from "./nats-names";
 import { NatsTopologyStore } from "./nats-topology-store";
-import { foundNoStream, streamIsMissing } from "./publish-failure";
+import {
+	deniedPermission,
+	foundNoStream,
+	streamIsMissing,
+} from "./publish-failure";
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 	return (instance) => new NatsBroker(instance, options);
@@ -127,6 +131,8 @@ export class NatsBroker implements Broker {
 				expect: { streamName: stream },
 			});
 		} catch (cause) {
+			if (deniedPermission(cause))
+				throw new PublishRejectedError("permission", eventId, cause);
 			if (
 				foundNoStream(cause) &&
 				(await streamIsMissing(session.manager.streams, stream))

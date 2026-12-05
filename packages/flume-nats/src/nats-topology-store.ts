@@ -11,6 +11,7 @@ import {
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyLostError,
+	TopologyReadRefusedError,
 	TopologyStore,
 } from "@joaofnds/flume";
 import {
@@ -37,6 +38,7 @@ import {
 	topicStreamName,
 	topicSubject,
 } from "./nats-names";
+import { deniedPermission } from "./publish-failure";
 import { ServerTimeMissingError } from "./server-time-missing-error";
 
 const ABSENT: BrokerResource = { kind: "absent" };
@@ -71,6 +73,7 @@ const RETENTION_POLICY: Readonly<Record<RetentionStrategy, RetentionPolicy>> = {
 export interface JetStreamSession {
 	readonly manager: JetStreamManager;
 	readonly client: JetStreamClient;
+	readonly state: { readonly connected: boolean };
 }
 
 export class NatsTopologyStore implements TopologyStore {
@@ -87,10 +90,17 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
-		const stored = await this.session().manager.streams.getMessage(
-			TOPOLOGY_STREAM,
-			{ last_by_subj: entrySubject(address) },
-		);
+		const session = this.session();
+		if (!session.state.connected)
+			throw new TopologyReadRefusedError("disconnected");
+
+		const stored = await session.manager.streams
+			.getMessage(TOPOLOGY_STREAM, { last_by_subj: entrySubject(address) })
+			.catch((cause: unknown) => {
+				if (deniedPermission(cause))
+					throw new TopologyReadRefusedError("permission", cause);
+				throw cause;
+			});
 		if (stored === null) return { kind: "absent" };
 
 		return { kind: "present", bytes: stored.data };
