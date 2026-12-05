@@ -4,13 +4,14 @@ import { Envelope } from "../domain/envelope";
 import { Event } from "../domain/event";
 import { INSTANCE_ID_FORM, isInstanceId } from "../domain/instance-id";
 import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
+import { ParkingAddress } from "../domain/parking-address";
 import { PermanentFailure } from "../domain/permanent-failure";
 import { meetsRetentionDeadline } from "../domain/retention-deadline";
 import { retryDelayMs } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { UnsupportedEnvelopeVersionError } from "../domain/unsupported-envelope-version-error";
 import { Clock } from "../ports/clock";
-import { Codec } from "../ports/codec";
+import { Bytes, Codec } from "../ports/codec";
 import { DeliveredMessage, Hold } from "../ports/consumer";
 import { DeliveryStage } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
@@ -19,6 +20,7 @@ import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-erro
 import { GoverningTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
 import { HandlerRun } from "./handler-run";
+import { LeaseExtender } from "./lease-extender";
 import { TopicRetention } from "./topic-retention";
 
 export class WorkerAttempt {
@@ -198,13 +200,31 @@ export class WorkerAttempt {
 				},
 			}).toBytes();
 			this.assertCanSettle();
-			hold = await msg.park(destination, frame);
+			hold = await this.parkExtended(destination, frame);
 		} catch (error) {
 			this.probe.parkFailed(sub, msg, error, this.invoked);
 			throw error;
 		}
 		if (hold === "held")
 			this.probe.parked(sub, msg, source.cause, this.invoked);
+	}
+	private async parkExtended(
+		destination: ParkingAddress,
+		frame: Bytes,
+	): Promise<Hold> {
+		const extension = new LeaseExtender(
+			this.sub,
+			this.terms,
+			this.msg,
+			this.clock,
+			this.probe,
+			this.invoked,
+		);
+		try {
+			return await this.msg.park(destination, frame);
+		} finally {
+			extension.stop();
+		}
 	}
 	private async ack(): Promise<boolean> {
 		try {

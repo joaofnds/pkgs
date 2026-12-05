@@ -1030,6 +1030,75 @@ describe(Worker, () => {
 		});
 	});
 
+	describe("while a park waits past its lease", () => {
+		let releasePark: () => void;
+		let pending: Promise<FakeDeliveredMessage>;
+		let delivered: FakeDeliveredMessage;
+
+		beforeEach(async () => {
+			const sub = subscription({
+				leaseMs: 5_000,
+				handler: {
+					async handle() {
+						throw new PermanentFailure("account closed");
+					},
+				},
+			});
+			const consumer = new CapturingConsumer(broker);
+			await running(sub, { consumer });
+			releasePark = broker.holdParks();
+			pending = broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
+			await nextTurn();
+			delivered = consumer.delivered[0];
+		});
+
+		afterEach(async () => {
+			releasePark();
+			await pending;
+		});
+
+		it("extends the delivery every third of its lease", async () => {
+			await advanceInSteps(clock, 3, 1_666);
+
+			expect(delivered.extensions).toBe(3);
+		});
+
+		it("reports each refused extension as a failed settlement", async () => {
+			delivered.failExtensionsWith(new Error("connection lost"));
+
+			await advanceInSteps(clock, 2, 1_666);
+
+			expect(
+				probe.settlementFailedCalls.map(({ msg, error }) => ({
+					stage: msg.stage,
+					handlerInvoked: msg.handlerInvoked,
+					error,
+				})),
+			).toEqual([
+				{
+					stage: "extend",
+					handlerInvoked: true,
+					error: { name: "Error", message: "connection lost" },
+				},
+				{
+					stage: "extend",
+					handlerInvoked: true,
+					error: { name: "Error", message: "connection lost" },
+				},
+			]);
+		});
+
+		it("stops extending once the park ends", async () => {
+			await advanceInSteps(clock, 3, 1_666);
+			releasePark();
+			await pending;
+
+			await advanceInSteps(clock, 3, 1_666);
+
+			expect(delivered.extensions).toBe(3);
+		});
+	});
+
 	describe("when a handler runs past its deadline", () => {
 		let release: PromiseWithResolvers<void>;
 		let signal: AbortSignal;
