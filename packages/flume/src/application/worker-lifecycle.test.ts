@@ -33,6 +33,7 @@ import {
 	RecordingHandler,
 } from "../testing";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
+import { SubscriptionTerms } from "./governing-terms";
 import { ServerClock } from "./server-clock";
 
 const topic = new Topic("jobs");
@@ -50,11 +51,14 @@ function subscription(name: string) {
 
 const NO_AGES: ReadonlyMap<string, number> = new Map();
 
-function leasesOf(...names: string[]): ReadonlyMap<string, number> {
+function termsOf(...names: string[]): ReadonlyMap<string, SubscriptionTerms> {
 	return new Map(
 		names.map((name) => {
 			const sub = subscription(name);
-			return [sub.key(), sub.leaseMs];
+			return [
+				sub.key(),
+				{ leaseMs: sub.leaseMs, maxAttempts: sub.retry.maxAttempts },
+			];
 		}),
 	);
 }
@@ -362,12 +366,12 @@ describe(Worker, () => {
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					leases: leasesOf("sibling"),
+					terms: termsOf("sibling"),
 					ages: NO_AGES,
 				});
 
 				admission = await caught(
-					run.admit(waiting, leasesOf("waiting"), NO_AGES),
+					run.admit(waiting, termsOf("waiting"), NO_AGES),
 				);
 			});
 
@@ -412,7 +416,7 @@ describe(Worker, () => {
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					leases: leasesOf("sibling"),
+					terms: termsOf("sibling"),
 					ages: NO_AGES,
 				});
 
@@ -447,7 +451,7 @@ describe(Worker, () => {
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					leases: leasesOf("sibling"),
+					terms: termsOf("sibling"),
 					ages: NO_AGES,
 				});
 				const stopped = run.stop();
@@ -471,7 +475,7 @@ describe(Worker, () => {
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					leases: leasesOf("sibling"),
+					terms: termsOf("sibling"),
 					ages: NO_AGES,
 				});
 				const stopped = run.stop();
@@ -509,10 +513,10 @@ describe(Worker, () => {
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					leases: leasesOf("sibling"),
+					terms: termsOf("sibling"),
 					ages: NO_AGES,
 				});
-				const admission = run.admit(waiting, leasesOf("waiting"), NO_AGES);
+				const admission = run.admit(waiting, termsOf("waiting"), NO_AGES);
 				await entered.promise;
 
 				const stopped = run.stop();

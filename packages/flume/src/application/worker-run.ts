@@ -7,7 +7,7 @@ import { ConsumerFailure } from "../ports/consumer-observation";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
-import { GoverningLease } from "./governing-lease";
+import { GoverningTerms, SubscriptionTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
 import { TopologyEnd, TopologyEndReason } from "./topology-end";
 import { WorkerAlreadyStartedError } from "./worker-already-started-error";
@@ -29,7 +29,7 @@ export type WorkerOutcome =
 export interface StartPlan {
 	readonly waiting: readonly Subscription[];
 	readonly ended: readonly TopologyEnd[];
-	readonly leases: ReadonlyMap<string, number>;
+	readonly terms: ReadonlyMap<string, SubscriptionTerms>;
 	readonly ages: ReadonlyMap<string, number>;
 }
 export type ConsumerEndPolicy = (
@@ -38,7 +38,7 @@ export type ConsumerEndPolicy = (
 
 export class WorkerRun {
 	private readonly subscriptions = new Map<string, WorkerSubscription>();
-	private readonly leases = new Map<string, GoverningLease>();
+	private readonly governing = new Map<string, GoverningTerms>();
 	private readonly shutdown = new AbortController();
 	private readonly activation = Promise.withResolvers<void>();
 	private readonly completion = Promise.withResolvers<WorkerOutcome>();
@@ -53,7 +53,7 @@ export class WorkerRun {
 		private readonly consumer: Consumer,
 		private readonly process: (
 			sub: Subscription,
-			lease: GoverningLease,
+			terms: GoverningTerms,
 			msg: DeliveredMessage,
 			signal: AbortSignal,
 		) => Promise<void>,
@@ -102,7 +102,7 @@ export class WorkerRun {
 			plan.ended.map((end) => [end.subscription.key(), end.reason]),
 		);
 		this.installation = Promise.resolve().then(() =>
-			this.install(deferred, ended, plan.leases, signal),
+			this.install(deferred, ended, plan.terms, signal),
 		);
 		try {
 			await this.installation;
@@ -130,7 +130,7 @@ export class WorkerRun {
 	private async install(
 		deferred: ReadonlySet<string>,
 		endings: ReadonlyMap<string, TopologyEndReason>,
-		leases: ReadonlyMap<string, number>,
+		terms: ReadonlyMap<string, SubscriptionTerms>,
 		start: AbortSignal,
 	): Promise<void> {
 		const signal = AbortSignal.any([this.shutdown.signal, start]);
@@ -152,11 +152,11 @@ export class WorkerRun {
 
 			installed.push(binding);
 			this.installing = binding;
-			const lease = this.governingLease(leases, binding.sub);
+			const governing = this.governingTerms(terms, binding.sub);
 			await binding.prepare(
 				this.consumer,
-				lease,
-				this.deliverTo(binding, lease),
+				governing,
+				this.deliverTo(binding, governing),
 				signal,
 			);
 		}
@@ -171,18 +171,18 @@ export class WorkerRun {
 
 	async admit(
 		sub: Subscription,
-		leases: ReadonlyMap<string, number>,
+		terms: ReadonlyMap<string, SubscriptionTerms>,
 	): Promise<void> {
 		const binding = this.openBinding(sub);
 		if (!binding) return;
 
 		const signal = this.shutdown.signal;
 		try {
-			const lease = this.governingLease(leases, sub);
+			const governing = this.governingTerms(terms, sub);
 			await binding.prepare(
 				this.consumer,
-				lease,
-				this.deliverTo(binding, lease),
+				governing,
+				this.deliverTo(binding, governing),
 				signal,
 			);
 		} catch (cause) {
@@ -218,31 +218,33 @@ export class WorkerRun {
 
 	private deliverTo(
 		binding: WorkerSubscription,
-		lease: GoverningLease,
+		governing: GoverningTerms,
 	): (msg: DeliveredMessage) => Promise<void> {
 		return async (msg) => {
 			if (!this.open) await this.activation.promise;
 			if (this.open && binding.acceptsDelivery)
-				await this.process(binding.sub, lease, msg, binding.signal);
+				await this.process(binding.sub, governing, msg, binding.signal);
 		};
 	}
 
-	governLeases(leases: ReadonlyMap<string, number>): void {
-		for (const [key, leaseMs] of leases) this.leases.get(key)?.govern(leaseMs);
+	governTerms(terms: ReadonlyMap<string, SubscriptionTerms>): void {
+		for (const [key, recorded] of terms)
+			this.governing.get(key)?.govern(recorded);
 	}
 
-	private governingLease(
-		leases: ReadonlyMap<string, number>,
+	private governingTerms(
+		terms: ReadonlyMap<string, SubscriptionTerms>,
 		sub: Subscription,
-	): GoverningLease {
-		const leaseMs = leases.get(sub.key());
-		if (leaseMs === undefined)
-			throw new Error(`the start plan holds no lease for ${sub.key()}`);
+	): GoverningTerms {
+		const recorded = terms.get(sub.key());
+		if (recorded === undefined)
+			throw new Error(`the start plan holds no terms for ${sub.key()}`);
 
-		const lease = this.leases.get(sub.key()) ?? new GoverningLease(leaseMs);
-		lease.govern(leaseMs);
-		this.leases.set(sub.key(), lease);
-		return lease;
+		const governing =
+			this.governing.get(sub.key()) ?? new GoverningTerms(recorded);
+		governing.govern(recorded);
+		this.governing.set(sub.key(), governing);
+		return governing;
 	}
 
 	private ownPlan(): StartPlan {
@@ -253,7 +255,12 @@ export class WorkerRun {
 		return {
 			waiting: [],
 			ended: [],
-			leases: new Map(subscriptions.map((sub) => [sub.key(), sub.leaseMs])),
+			terms: new Map(
+				subscriptions.map((sub) => [
+					sub.key(),
+					{ leaseMs: sub.leaseMs, maxAttempts: sub.retry.maxAttempts },
+				]),
+			),
 			ages: new Map(),
 		};
 	}

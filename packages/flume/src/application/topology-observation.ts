@@ -1,5 +1,6 @@
 import { TopologyDriftObservation } from "../ports/probe";
 import { TopologyEntryAddress } from "../ports/topology-store";
+import { SubscriptionTerms } from "./governing-terms";
 
 export type EntrySource = Pick<
 	TopologyDriftObservation,
@@ -15,6 +16,6 @@ export interface UnreadEntry {
 export interface TopologyObservation {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly unread: readonly UnreadEntry[];
-	readonly leases: ReadonlyMap<string, number>;
+	readonly terms: ReadonlyMap<string, SubscriptionTerms>;
 	readonly ages: ReadonlyMap<string, number>;
 }

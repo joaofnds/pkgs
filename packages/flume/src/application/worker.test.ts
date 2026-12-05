@@ -1401,7 +1401,9 @@ describe(Worker, () => {
 			await w.start({
 				waiting: [],
 				ended: [],
-				leases: new Map([[sub.key(), leaseMs]]),
+				terms: new Map([
+					[sub.key(), { leaseMs, maxAttempts: sub.retry.maxAttempts }],
+				]),
 				ages: new Map([[topic.key(), maxAgeMs]]),
 			});
 		});
@@ -1521,7 +1523,7 @@ describe(Worker, () => {
 		handler.shouldFail = true;
 		const sub = subscription({ leaseMs: 30_000, maxAttempts: 10 });
 		const w = await running(sub);
-		w.governLeases(new Map([[sub.key(), 5_000]]));
+		w.governTerms(new Map([[sub.key(), { leaseMs: 5_000, maxAttempts: 10 }]]));
 
 		const msg = await broker.redeliver(sub, {
 			id: "1",

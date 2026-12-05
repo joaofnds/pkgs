@@ -21,6 +21,7 @@ import {
 } from "../ports/topology-store";
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome, DeclarationTally } from "./declaration-outcome";
+import { SubscriptionTerms } from "./governing-terms";
 import { RetiredName, RetireRejectedError } from "./retire-rejected-error";
 import { TopologyEndReason } from "./topology-end";
 import {
@@ -32,7 +33,7 @@ import {
 interface DeclaredEntry {
 	readonly kind: "declared";
 	readonly drift: readonly TopologyDriftObservation[];
-	readonly leaseMs?: number;
+	readonly terms?: SubscriptionTerms;
 	readonly topicAgeMs?: number;
 }
 
@@ -89,7 +90,7 @@ interface ObservedEntry {
 
 interface EntryReading {
 	readonly drift: readonly TopologyDriftObservation[];
-	readonly leaseMs?: number;
+	readonly terms?: SubscriptionTerms;
 	readonly topicAgeMs?: number;
 }
 
@@ -289,14 +290,14 @@ export class Declarer {
 
 		const drift: TopologyDriftObservation[] = [];
 		const unread: UnreadEntry[] = [];
-		const leases = new Map<string, number>();
+		const terms = new Map<string, SubscriptionTerms>();
 		const ages = new Map<string, number>();
 		for (const entry of entries) {
 			try {
 				const reading = await this.observeEntry(entry);
 				drift.push(...reading.drift);
-				if (entry.subscriptionKey && reading.leaseMs !== undefined)
-					leases.set(entry.subscriptionKey, reading.leaseMs);
+				if (entry.subscriptionKey && reading.terms !== undefined)
+					terms.set(entry.subscriptionKey, reading.terms);
 				if (entry.address.kind === "topic" && reading.topicAgeMs !== undefined)
 					ages.set(entry.address.topic.key(), reading.topicAgeMs);
 			} catch (cause) {
@@ -315,7 +316,7 @@ export class Declarer {
 				unread.push({ address, source: sourceOf(address), cause });
 			}
 		}
-		return { drift, unread, leases, ages };
+		return { drift, unread, terms, ages };
 	}
 
 	private async observeEntry({
@@ -333,7 +334,7 @@ export class Declarer {
 
 		return {
 			drift: driftFrom(resource, recordDrift, sourceOf(address)),
-			leaseMs: observedLeaseMs(resource, recorded),
+			terms: observedTerms(resource, recorded),
 			topicAgeMs: recorded && ageOf(recorded),
 		};
 	}
@@ -713,18 +714,29 @@ function declaredSubscription(
 ): Declared {
 	return {
 		...declared(resource, recorded.differencesFrom(own), source),
-		leaseMs: governingLeaseMs(resource, recorded),
+		terms: governingTerms(resource, recorded),
 	};
 }
 
-function governingLeaseMs(
+function governingTerms(
 	resource: PositionResource,
 	recorded: TopologyEntry,
-): number {
-	const leaseMs = observedLeaseMs(resource, recorded);
-	if (leaseMs === undefined) throw new InvalidRecordEntryError("settings");
+): SubscriptionTerms {
+	const terms = observedTerms(resource, recorded);
+	if (terms === undefined) throw new InvalidRecordEntryError("settings");
 
-	return leaseMs;
+	return terms;
+}
+
+function observedTerms(
+	resource: PositionResource,
+	recorded: TopologyEntry | undefined,
+): SubscriptionTerms | undefined {
+	const leaseMs = observedLeaseMs(resource, recorded);
+	if (leaseMs === undefined || !recorded) return undefined;
+	if (!("maxAttempts" in recorded.settings)) return undefined;
+
+	return { leaseMs, maxAttempts: recorded.settings.maxAttempts };
 }
 
 function ageOf(recorded: TopologyEntry): number | undefined {

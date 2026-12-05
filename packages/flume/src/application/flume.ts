@@ -198,8 +198,8 @@ export class Flume {
 		this.declarationWait = new DeclarationWait({
 			clock,
 			declarer: this.declarer,
-			admit: (subscription, { leases, ages }) =>
-				this.worker.admit(subscription, leases, ages),
+			admit: (subscription, { terms, ages }) =>
+				this.worker.admit(subscription, terms, ages),
 			end: (end) => this.worker.end(end),
 			refuse: (subscription, cause) => this.worker.refuse(subscription, cause),
 			failed: (subscription, cause) =>
@@ -634,8 +634,8 @@ export class Flume {
 		};
 	}
 
-	private reread({ drift, unread, leases, ages }: TopologyObservation): void {
-		this.worker.governLeases(leases);
+	private reread({ drift, unread, terms, ages }: TopologyObservation): void {
+		this.worker.governTerms(terms);
 		this.worker.governAges(ages);
 		this.drift.replace(
 			drift,
@@ -680,7 +680,7 @@ export class Flume {
 		try {
 			await this.broker.connect(signal);
 			await untilAborted(this.serverClock.sample(), signal);
-			const { drift, waiting, ended, endedTopics, leases, ages } =
+			const { drift, waiting, ended, endedTopics, terms, ages } =
 				await untilAborted(
 					mode === "verify"
 						? this.declarer.verify(this.declaration())
@@ -690,7 +690,7 @@ export class Flume {
 			this.drift.add(drift);
 			for (const { topic } of endedTopics) this.declaredTopics.forget(topic);
 
-			await this.worker.start({ waiting, ended, leases, ages }, signal);
+			await this.worker.start({ waiting, ended, terms, ages }, signal);
 			this.declarationWait.start(waiting);
 			this.entryReread.start();
 		} catch (failure) {

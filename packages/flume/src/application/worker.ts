@@ -6,6 +6,7 @@ import { Consumer } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
+import { SubscriptionTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
 import { ServerClock } from "./server-clock";
 import { TopicRetention } from "./topic-retention";
@@ -32,10 +33,10 @@ export class Worker {
 		this.retention = new TopicRetention(serverClock);
 		this.run = new WorkerRun(
 			consumer,
-			(sub, lease, msg, signal) =>
+			(sub, terms, msg, signal) =>
 				new WorkerAttempt(
 					sub,
-					lease,
+					terms,
 					msg,
 					signal,
 					this.codec,
@@ -61,8 +62,8 @@ export class Worker {
 		return this.run.register(sub);
 	}
 
-	governLeases(leases: ReadonlyMap<string, number>): void {
-		this.run.governLeases(leases);
+	governTerms(terms: ReadonlyMap<string, SubscriptionTerms>): void {
+		this.run.governTerms(terms);
 	}
 
 	governAges(ages: ReadonlyMap<string, number>): void {
@@ -77,12 +78,12 @@ export class Worker {
 
 	admit(
 		sub: Subscription,
-		leases: ReadonlyMap<string, number>,
+		terms: ReadonlyMap<string, SubscriptionTerms>,
 		ages: ReadonlyMap<string, number>,
 	): Promise<void> {
 		this.retention.govern(ages);
 
-		return this.run.admit(sub, leases);
+		return this.run.admit(sub, terms);
 	}
 
 	end(end: TopologyEnd): void {

@@ -16,7 +16,7 @@ import { DeliveryStage } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { Random } from "../ports/random";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
-import { GoverningLease } from "./governing-lease";
+import { GoverningTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
 import { HandlerRun } from "./handler-run";
 import { TopicRetention } from "./topic-retention";
@@ -28,7 +28,7 @@ export class WorkerAttempt {
 	private stage: DeliveryStage = "delivery";
 	constructor(
 		private readonly sub: Subscription,
-		private readonly lease: GoverningLease,
+		private readonly terms: GoverningTerms,
 		private readonly msg: DeliveredMessage,
 		private readonly signal: AbortSignal,
 		private readonly codec: Codec,
@@ -63,7 +63,7 @@ export class WorkerAttempt {
 			return this.parkUnreadable(error);
 		}
 
-		if (sub.retry.pastLimit(msg.deliveryCount))
+		if (this.terms.retry.pastLimit(msg.deliveryCount))
 			return this.park({ cause: "delivery-limit" });
 
 		let timing: ProcessingTiming;
@@ -95,7 +95,7 @@ export class WorkerAttempt {
 		const start = this.clock.monotonicNow();
 		const run = new HandlerRun(
 			sub,
-			this.lease,
+			this.terms,
 			msg,
 			this.signal,
 			this.clock,
@@ -129,21 +129,21 @@ export class WorkerAttempt {
 			this.probe.failed(this.sub, this.msg, error, this.stage, true);
 			return this.park({ cause: "permanent-failure" });
 		}
-		if (this.sub.retry.exhaustedBy(this.msg.deliveryCount)) {
+		if (this.terms.retry.exhaustedBy(this.msg.deliveryCount)) {
 			this.probe.failed(this.sub, this.msg, error, this.stage, true);
 			return this.park({ cause: "exhausted" });
 		}
 
 		const delayMs = retryDelayMs({
 			deliveryCount: this.msg.deliveryCount,
-			leaseMs: this.lease.leaseMs,
+			leaseMs: this.terms.leaseMs,
 			jitter: this.random.fraction(),
 		});
 		if (
 			meetsRetentionDeadline({
 				remainingMs: this.retention.remainingMs(this.msg),
 				retryDelayMs: delayMs,
-				leaseMs: this.lease.leaseMs,
+				leaseMs: this.terms.leaseMs,
 			})
 		) {
 			this.probe.failed(this.sub, this.msg, error, this.stage, true);

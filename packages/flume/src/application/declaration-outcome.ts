@@ -1,6 +1,7 @@
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopologyDriftObservation } from "../ports/probe";
+import { SubscriptionTerms } from "./governing-terms";
 import { TopicEnd, TopologyEnd, TopologyEndReason } from "./topology-end";
 
 export interface DeclarationOutcome {
@@ -8,7 +9,7 @@ export interface DeclarationOutcome {
 	readonly waiting: readonly Subscription[];
 	readonly ended: readonly TopologyEnd[];
 	readonly endedTopics: readonly TopicEnd[];
-	readonly leases: ReadonlyMap<string, number>;
+	readonly terms: ReadonlyMap<string, SubscriptionTerms>;
 	readonly ages: ReadonlyMap<string, number>;
 }
 
@@ -16,7 +17,7 @@ type Settlement =
 	| {
 			readonly kind: "declared";
 			readonly drift: readonly TopologyDriftObservation[];
-			readonly leaseMs?: number;
+			readonly terms?: SubscriptionTerms;
 			readonly topicAgeMs?: number;
 	  }
 	| { readonly kind: "ended"; readonly reason: TopologyEndReason }
@@ -27,7 +28,7 @@ export class DeclarationTally {
 	private readonly waiting: Subscription[] = [];
 	private readonly ended: TopologyEnd[] = [];
 	private readonly endedTopics: TopicEnd[] = [];
-	private readonly leases = new Map<string, number>();
+	private readonly terms = new Map<string, SubscriptionTerms>();
 	private readonly ages = new Map<string, number>();
 
 	topic(topic: Topic, settlement: Settlement): void {
@@ -41,8 +42,8 @@ export class DeclarationTally {
 	subscription(subscription: Subscription, settlement: Settlement): void {
 		if (settlement.kind === "declared") {
 			this.drift.push(...settlement.drift);
-			if (settlement.leaseMs !== undefined)
-				this.leases.set(subscription.key(), settlement.leaseMs);
+			if (settlement.terms !== undefined)
+				this.terms.set(subscription.key(), settlement.terms);
 			this.recordAge(subscription.topic, settlement.topicAgeMs);
 		} else if (settlement.kind === "ended")
 			this.ended.push({ subscription, reason: settlement.reason });
@@ -60,7 +61,7 @@ export class DeclarationTally {
 			waiting: this.waiting,
 			ended: this.ended,
 			endedTopics: this.endedTopics,
-			leases: this.leases,
+			terms: this.terms,
 			ages: this.ages,
 		};
 	}

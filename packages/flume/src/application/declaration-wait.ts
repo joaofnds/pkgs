@@ -16,7 +16,7 @@ export interface DeclarationWaitOptions {
 	readonly declarer: Declarer;
 	readonly admit: (
 		subscription: Subscription,
-		terms: Pick<DeclarationOutcome, "leases" | "ages">,
+		recorded: Pick<DeclarationOutcome, "terms" | "ages">,
 	) => Promise<void>;
 	readonly end: (end: TopologyEnd) => void;
 	readonly refuse: (

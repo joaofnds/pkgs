@@ -1212,6 +1212,41 @@ describe(Flume, () => {
 				]);
 			});
 
+			it("parks a failing delivery after the maximum attempts its record holds, not the ones it declares", async () => {
+				const earlier = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				earlier.topic("orders");
+				earlier.on("orders", "charge", new RecordingHandler(), {
+					retry: new RetryPolicy({ maxAttempts: 5 }),
+				});
+				await earlier.declare();
+				const handler = new RecordingHandler();
+				handler.shouldFail = true;
+				flume.topic("orders");
+				flume.on("orders", "charge", handler, {
+					retry: new RetryPolicy({ maxAttempts: 3 }),
+				});
+				await flume.start();
+
+				await flume.emit("orders", "one");
+				await broker.idle();
+				for (const delayMs of lowestRetryDelaysMs) {
+					clock.advance(delayMs);
+					await broker.idle();
+				}
+
+				expect({
+					runs: handler.events.length,
+					parked: probe.parkedCalls.map(({ cause, msg }) => [
+						cause,
+						msg.deliveryCount,
+					]),
+				}).toEqual({ runs: 5, parked: [["exhausted", 5]] });
+			});
+
 			it("leaves the record entry as the earlier instance wrote it", async () => {
 				await declaredEarlier((earlier) =>
 					earlier.topic("orders", { retention: hourly }),
@@ -1295,6 +1330,32 @@ describe(Flume, () => {
 					await nextTurn();
 
 					expect(flume.status().drift).toEqual([]);
+				});
+
+				it("parks a failing delivery after the maximum attempts the reconcile wrote once a period passes", async () => {
+					const handler = new RecordingHandler();
+					handler.shouldFail = true;
+					flume.topic("orders");
+					flume.on("orders", "charge", handler, attempts(5));
+					await flume.start();
+					await reconciledTo(2);
+					clock.advance(60_000);
+					await nextTurn();
+
+					await flume.emit("orders", "one");
+					await broker.idle();
+					for (const delayMs of lowestRetryDelaysMs) {
+						clock.advance(delayMs);
+						await broker.idle();
+					}
+
+					expect({
+						runs: handler.events.length,
+						parked: probe.parkedCalls.map(({ cause, msg }) => [
+							cause,
+							msg.deliveryCount,
+						]),
+					}).toEqual({ runs: 2, parked: [["exhausted", 2]] });
 				});
 
 				it("keeps the drift it read until a full period has passed", async () => {

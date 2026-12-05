@@ -3,7 +3,7 @@ import { Subscription } from "../domain/subscription";
 import { CancelTimer, Clock } from "../ports/clock";
 import { DeliveredMessage } from "../ports/consumer";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
-import { GoverningLease } from "./governing-lease";
+import { GoverningTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
 
 export class HandlerRun {
@@ -16,7 +16,7 @@ export class HandlerRun {
 
 	constructor(
 		private readonly sub: Subscription,
-		private readonly lease: GoverningLease,
+		private readonly lease: GoverningTerms,
 		private readonly msg: DeliveredMessage,
 		binding: AbortSignal,
 		private readonly clock: Clock,
@@ -24,7 +24,7 @@ export class HandlerRun {
 	) {
 		this.signal = AbortSignal.any([binding, this.deadline.signal]);
 		this.cancelExtension = this.scheduleExtension(this.extensionPeriodMs());
-		this.unwatchLease = lease.onChange(this.leaseChanged);
+		this.unwatchLease = lease.onLeaseChange(this.leaseChanged);
 		this.cancelDeadline = clock.after(sub.handlerDeadlineMs, () =>
 			this.deadline.abort(
 				new DeadlineExceededError({
