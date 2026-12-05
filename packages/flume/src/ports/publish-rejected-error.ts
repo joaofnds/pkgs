@@ -1,6 +1,7 @@
 import { EventId } from "../domain/event-id";
+import { withCause } from "./observe-failure";
 
-export type PublishRejectedCause =
+export type PublishRejectedReason =
 	| "frame-too-large"
 	| "not-declared"
 	| "lost"
@@ -9,13 +10,15 @@ export type PublishRejectedCause =
 	| "invalid-record";
 
 export class PublishRejectedError extends Error {
-	declare readonly cause: PublishRejectedCause;
-
 	constructor(
-		cause: PublishRejectedCause,
+		readonly reason: PublishRejectedReason,
 		readonly eventId: EventId,
+		cause?: unknown,
 	) {
-		super(`publish rejected: ${cause}`, { cause });
+		super(
+			withCause(`publish rejected: ${reason}`, cause),
+			cause === undefined ? undefined : { cause },
+		);
 		this.name = "PublishRejectedError";
 	}
 }

@@ -173,7 +173,7 @@ export class Dispatcher {
 		failure: unknown,
 		deadline: Deadline,
 	): Promise<never> {
-		if (!(failure instanceof PublishRejectedError) || failure.cause !== "lost")
+		if (!(failure instanceof PublishRejectedError) || failure.reason !== "lost")
 			throw failure;
 
 		throw await this.within(

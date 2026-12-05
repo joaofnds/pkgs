@@ -489,7 +489,7 @@ describe("RedisBroker", () => {
 	});
 
 	describe("when a record entry key holds another type", () => {
-		it("ends only that entry's subscription with cause invalid-record and leaves the key", async () => {
+		it("ends only that entry's subscription with reason invalid-record and leaves the key", async () => {
 			const topic = uniqueTopic();
 			const flume = new Flume({
 				namespace: "billing",
@@ -579,7 +579,7 @@ describe("RedisBroker", () => {
 				.catch((reason: unknown) => reason);
 
 			expect(rejection).toBeInstanceOf(PublishRejectedError);
-			expect(rejection).toHaveProperty("cause", "lost");
+			expect(rejection).toHaveProperty("reason", "lost");
 			expect(await inspector.exists(`flume:{${topic.name}}:stream`)).toBe(0);
 		});
 
@@ -607,7 +607,7 @@ describe("RedisBroker", () => {
 			expect(refusal).toEqual(
 				expect.objectContaining({
 					constructor: PublishRefusedError,
-					cause: "disconnected",
+					reason: "disconnected",
 					eventId,
 				}),
 			);

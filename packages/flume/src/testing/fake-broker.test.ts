@@ -228,7 +228,7 @@ describe(FakeBroker, () => {
 
 		expect(await rejectionOf(publishing)).toEqual(
 			anError(PublishRefusedError, {
-				cause: "disconnected",
+				reason: "disconnected",
 				eventId,
 			}),
 		);
@@ -246,7 +246,7 @@ describe(FakeBroker, () => {
 
 		expect(await rejectionOf(publishing)).toEqual(
 			anError(PublishRejectedError, {
-				cause: "not-declared",
+				reason: "not-declared",
 				eventId,
 			}),
 		);

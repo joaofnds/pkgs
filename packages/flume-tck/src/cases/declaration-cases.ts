@@ -438,5 +438,5 @@ function refusedField(error: unknown): unknown {
 }
 
 function notDeclared(error: unknown): unknown {
-	return error instanceof PublishRejectedError ? error.cause : error;
+	return error instanceof PublishRejectedError ? error.reason : error;
 }

@@ -196,7 +196,7 @@ describe(Dispatcher, () => {
 			const dispatched = dispatcher().dispatchEncoded(topic, oversized);
 
 			expect(await rejectionOf(dispatched)).toEqual(
-				anError(PublishRejectedError, { cause: "frame-too-large" }),
+				anError(PublishRejectedError, { reason: "frame-too-large" }),
 			);
 			expect(broker.published).toHaveLength(0);
 		});
@@ -211,7 +211,7 @@ describe(Dispatcher, () => {
 					topic: { name: topic.name },
 					failure: expect.objectContaining({
 						name: "PublishRejectedError",
-						cause: "frame-too-large",
+						reason: "frame-too-large",
 					}),
 				},
 			]);
@@ -226,7 +226,7 @@ describe(Dispatcher, () => {
 			);
 
 			expect(await rejectionOf(dispatched)).toEqual(
-				anError(PublishRejectedError, { cause: "frame-too-large" }),
+				anError(PublishRejectedError, { reason: "frame-too-large" }),
 			);
 			expect(broker.published).toHaveLength(0);
 		});
@@ -298,28 +298,28 @@ describe(Dispatcher, () => {
 			PublishRejectedError,
 			"not-declared",
 		],
-	] as const)("when %s", (_, fail, outcome, cause) => {
+	] as const)("when %s", (_, fail, outcome, reason) => {
 		beforeEach(fail);
 
-		it("rejects naming the cause and the event id", async () => {
+		it("rejects naming the reason and the event id", async () => {
 			const emitted = dispatcher().dispatch(topic, "order", { id: "order-42" });
 
 			expect(await rejectionOf(emitted)).toEqual(
 				anError<PublishRefusedError | PublishRejectedError>(outcome, {
-					cause,
+					reason,
 					eventId: new EventId({ producer: "test", value: "order-42" }),
 				}),
 			);
 			expect(broker.published).toHaveLength(0);
 		});
 
-		it("reports the failure with its class and cause instead of a publish", async () => {
+		it("reports the failure with its class and reason instead of a publish", async () => {
 			await rejectionOf(dispatcher().dispatch(topic, "order"));
 
 			expect(probe.publishFailedCalls).toEqual([
 				{
 					topic: { name: topic.name },
-					failure: expect.objectContaining({ name: outcome.name, cause }),
+					failure: expect.objectContaining({ name: outcome.name, reason }),
 				},
 			]);
 			expect(probe.publishedTopics).toHaveLength(0);
@@ -329,21 +329,21 @@ describe(Dispatcher, () => {
 	describe("when the publisher throws an error of no outcome class", () => {
 		const boom = new TypeError("socket closed");
 
-		it("rejects as unknown with cause unclassified, the thrown error and the event id", async () => {
+		it("rejects as unknown with reason unclassified, the thrown error as its cause and the event id", async () => {
 			const emitted = dispatcher({
 				publisher: new FailingPublisher(boom),
 			}).dispatch(topic, "order", { id: "order-42" });
 
 			expect(await rejectionOf(emitted)).toEqual(
 				anError(PublishUnknownError, {
-					cause: "unclassified",
-					thrown: boom,
+					reason: "unclassified",
+					cause: boom,
 					eventId: new EventId({ producer: "test", value: "order-42" }),
 				}),
 			);
 		});
 
-		it("reports it as unknown with cause unclassified", async () => {
+		it("reports it as unknown with reason unclassified and the thrown error", async () => {
 			await rejectionOf(
 				dispatcher({ publisher: new FailingPublisher(boom) }).dispatch(
 					topic,
@@ -356,8 +356,10 @@ describe(Dispatcher, () => {
 					topic: { name: topic.name },
 					failure: {
 						name: "PublishUnknownError",
-						cause: "unclassified",
-						message: "publish outcome unknown: TypeError: socket closed",
+						reason: "unclassified",
+						message:
+							"publish outcome unknown: unclassified (TypeError: socket closed)",
+						cause: { name: "TypeError", message: "socket closed" },
 					},
 				},
 			]);
@@ -370,7 +372,7 @@ describe(Dispatcher, () => {
 			}).dispatch(topic, "order");
 
 			expect(await rejectionOf(emitted)).toEqual(
-				anError(PublishUnknownError, { cause: "unclassified", thrown: boom }),
+				anError(PublishUnknownError, { reason: "unclassified", cause: boom }),
 			);
 		});
 	});
@@ -408,7 +410,7 @@ describe(Dispatcher, () => {
 		clock.advance(5_000);
 
 		expect(await emitted).toEqual(
-			anError(PublishUnknownError, { cause: "deadline" }),
+			anError(PublishUnknownError, { reason: "deadline" }),
 		);
 	});
 
@@ -424,7 +426,7 @@ describe(Dispatcher, () => {
 			clock.advance(publishDeadlineMs);
 
 			expect(await emitted).toEqual(
-				anError(PublishUnknownError, { cause: "deadline" }),
+				anError(PublishUnknownError, { reason: "deadline" }),
 			);
 		},
 	);
@@ -478,7 +480,7 @@ describe(Dispatcher, () => {
 			await nextTurn();
 
 			expect(refusal).toEqual(
-				anError(PublishRefusedError, { cause: "disconnected" }),
+				anError(PublishRefusedError, { reason: "disconnected" }),
 			);
 			expect(broker.published).toHaveLength(0);
 		});
@@ -508,7 +510,7 @@ describe(Dispatcher, () => {
 			await nextTurn();
 
 			expect(rejection).toEqual(
-				anError(PublishRejectedError, { cause: "lost" }),
+				anError(PublishRejectedError, { reason: "lost" }),
 			);
 		});
 	});
@@ -652,7 +654,7 @@ describe(Dispatcher, () => {
 		});
 
 		describe("when a sent publish is unconfirmed at the publish deadline", () => {
-			it("rejects as unknown with cause deadline and the event id", async () => {
+			it("rejects as unknown with reason deadline and the event id", async () => {
 				const emitted = emitFrame(0, evenFrameBytes);
 				await broker.publishesHeld(1);
 
@@ -660,13 +662,13 @@ describe(Dispatcher, () => {
 
 				expect(await rejectionOf(emitted)).toEqual(
 					anError(PublishUnknownError, {
-						cause: "deadline",
+						reason: "deadline",
 						eventId: new EventId({ producer: "test", value: "e-00" }),
 					}),
 				);
 			});
 
-			it("reports it as unknown with cause deadline", async () => {
+			it("reports it as unknown with reason deadline", async () => {
 				const emitted = emitFrame(0, evenFrameBytes);
 				await broker.publishesHeld(1);
 
@@ -676,7 +678,7 @@ describe(Dispatcher, () => {
 				expect(probe.publishFailedCalls.map(({ failure }) => failure)).toEqual([
 					{
 						name: "PublishUnknownError",
-						cause: "deadline",
+						reason: "deadline",
 						message: "publish outcome unknown: deadline",
 					},
 				]);
@@ -691,7 +693,9 @@ describe(Dispatcher, () => {
 				const late = emitFrame(PUBLISH_WINDOW_MAX_COUNT, evenFrameBytes);
 				clock.advance(publishDeadlineMs);
 
-				expect(await rejectionOf(late)).toMatchObject({ cause: "window-full" });
+				expect(await rejectionOf(late)).toMatchObject({
+					reason: "window-full",
+				});
 			});
 		});
 
@@ -711,7 +715,9 @@ describe(Dispatcher, () => {
 				const late = rejectionAllowed(windowed.dispatch(topic, "late"));
 				clock.advance(publishDeadlineMs);
 
-				expect(await rejectionOf(late)).toMatchObject({ cause: "window-full" });
+				expect(await rejectionOf(late)).toMatchObject({
+					reason: "window-full",
+				});
 			});
 
 			it("rejects at the deadline a publish admitted late and left unconfirmed", async () => {
@@ -725,7 +731,7 @@ describe(Dispatcher, () => {
 
 				expect(
 					await rejectionOf(emits[PUBLISH_WINDOW_MAX_COUNT]),
-				).toMatchObject({ cause: "deadline" });
+				).toMatchObject({ reason: "deadline" });
 			});
 		});
 
@@ -738,7 +744,7 @@ describe(Dispatcher, () => {
 
 				expect(await rejectionOf(emits[PUBLISH_WINDOW_MAX_COUNT])).toEqual(
 					anError(PublishRefusedError, {
-						cause: "window-full",
+						reason: "window-full",
 						eventId: new EventId({
 							producer: "test",
 							value: `e-${PUBLISH_WINDOW_MAX_COUNT}`,
@@ -760,7 +766,7 @@ describe(Dispatcher, () => {
 				).toContainEqual(
 					expect.objectContaining({
 						name: "PublishRefusedError",
-						cause: "window-full",
+						reason: "window-full",
 					}),
 				);
 			});
@@ -775,7 +781,9 @@ describe(Dispatcher, () => {
 				);
 				clock.advance(publishDeadlineMs);
 
-				expect(await rejectionOf(over)).toMatchObject({ cause: "window-full" });
+				expect(await rejectionOf(over)).toMatchObject({
+					reason: "window-full",
+				});
 			});
 
 			it.each([100, 10_000])(
@@ -790,7 +798,7 @@ describe(Dispatcher, () => {
 					expect(
 						await rejectionOf(emits[PUBLISH_WINDOW_MAX_COUNT]),
 					).toMatchObject({
-						cause: "window-full",
+						reason: "window-full",
 					});
 				},
 			);

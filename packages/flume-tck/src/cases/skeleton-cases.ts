@@ -77,7 +77,7 @@ export const skeletonCases = {
 		const app = fixture.instance();
 		declareTopic(app, fixture);
 		const refusal = (error: unknown) =>
-			error instanceof PublishRefusedError ? error.cause : error;
+			error instanceof PublishRefusedError ? error.reason : error;
 		const before = await app
 			.emit(fixture.topic, "before start")
 			.then(() => "stored", refusal);

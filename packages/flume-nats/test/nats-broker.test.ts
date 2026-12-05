@@ -697,13 +697,13 @@ describe("NatsBroker", () => {
 			expect(refusal).toEqual(
 				expect.objectContaining({
 					constructor: PublishRefusedError,
-					cause: "disconnected",
+					reason: "disconnected",
 					eventId,
 				}),
 			);
 		});
 
-		it("rejects as lost once its topic stream was deleted, storing nothing", async () => {
+		it("rejects as lost once its topic stream was deleted, keeping the server's error and storing nothing", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
 			await new Declarer(broker.topology).declare(declaration(topic));
@@ -720,8 +720,9 @@ describe("NatsBroker", () => {
 			expect(rejection).toEqual(
 				expect.objectContaining({
 					constructor: PublishRejectedError,
-					cause: "lost",
+					reason: "lost",
 					eventId,
+					cause: expect.any(Error),
 				}),
 			);
 		});

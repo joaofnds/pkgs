@@ -1,9 +1,9 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { ConsumerFailure } from "./consumer-lifetime";
 import { ProcessingTiming } from "./processing-timing";
-import { PublishRefusedCause } from "./publish-refused-error";
-import { PublishRejectedCause } from "./publish-rejected-error";
-import { PublishUnknownCause } from "./publish-unknown-error";
+import { PublishRefusedReason } from "./publish-refused-error";
+import { PublishRejectedReason } from "./publish-rejected-error";
+import { PublishUnknownReason } from "./publish-unknown-error";
 import { BackoffFallback } from "./recovery/backoff-fallback";
 import { SettingValue } from "./topology-store";
 
@@ -46,8 +46,9 @@ export interface FailureObservation {
 }
 
 export interface PublishFailureObservation extends FailureObservation {
-	readonly cause:
-		PublishRefusedCause | PublishRejectedCause | PublishUnknownCause;
+	readonly reason:
+		PublishRefusedReason | PublishRejectedReason | PublishUnknownReason;
+	readonly cause?: FailureObservation;
 }
 
 export interface ConsumerEndObservation {

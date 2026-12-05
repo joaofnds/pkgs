@@ -16,12 +16,12 @@ import {
 import { ConsumerLifetime } from "../ports/consumer-lifetime";
 import { FlumeInstance } from "../ports/flume-instance";
 import {
-	PublishRefusedCause,
 	PublishRefusedError,
+	PublishRefusedReason,
 } from "../ports/publish-refused-error";
 import {
-	PublishRejectedCause,
 	PublishRejectedError,
+	PublishRejectedReason,
 } from "../ports/publish-rejected-error";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyStore } from "../ports/topology-store";
@@ -180,11 +180,11 @@ export class FakeBroker implements Broker {
 		this.ackError = error;
 	}
 
-	refusePublishes(cause: PublishRefusedCause): void {
+	refusePublishes(cause: PublishRefusedReason): void {
 		this.publishFailure = (eventId) => new PublishRefusedError(cause, eventId);
 	}
 
-	rejectPublishes(cause: PublishRejectedCause): void {
+	rejectPublishes(cause: PublishRejectedReason): void {
 		this.publishFailure = (eventId) => new PublishRejectedError(cause, eventId);
 	}
 

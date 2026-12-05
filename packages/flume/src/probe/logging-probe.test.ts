@@ -80,7 +80,7 @@ describe(LoggingProbe, () => {
 	it("logs a publish failure at error with the topic, class, cause and message", () => {
 		probe.publishFailed(topic, {
 			name: "PublishRefusedError",
-			cause: "disconnected",
+			reason: "disconnected",
 			message: "publish refused: disconnected",
 		});
 
@@ -91,7 +91,7 @@ describe(LoggingProbe, () => {
 				fields: {
 					topic: "user.created",
 					error: "PublishRefusedError",
-					cause: "disconnected",
+					reason: "disconnected",
 					message: "publish refused: disconnected",
 				},
 			},

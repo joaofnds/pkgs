@@ -1,31 +1,20 @@
 import { EventId } from "../domain/event-id";
-import { observeFailure } from "./observe-failure";
+import { withCause } from "./observe-failure";
 
-export type PublishUnknownCause = "deadline" | "unclassified";
+export type PublishUnknownReason = "deadline" | "unclassified";
 
 export class PublishUnknownError extends Error {
-	declare readonly cause: PublishUnknownCause;
-
-	constructor(cause: "deadline", eventId: EventId);
-	constructor(cause: "unclassified", eventId: EventId, thrown: unknown);
+	constructor(reason: "deadline", eventId: EventId);
+	constructor(reason: "unclassified", eventId: EventId, cause: unknown);
 	constructor(
-		cause: PublishUnknownCause,
+		readonly reason: PublishUnknownReason,
 		readonly eventId: EventId,
-		readonly thrown?: unknown,
+		cause?: unknown,
 	) {
 		super(
-			`publish outcome unknown: ${PublishUnknownError.describe(cause, thrown)}`,
-			{
-				cause,
-			},
+			withCause(`publish outcome unknown: ${reason}`, cause),
+			cause === undefined ? undefined : { cause },
 		);
 		this.name = "PublishUnknownError";
-	}
-
-	private static describe(cause: PublishUnknownCause, thrown: unknown): string {
-		if (cause === "deadline") return cause;
-
-		const failure = observeFailure(thrown);
-		return `${failure.name}: ${failure.message}`;
 	}
 }

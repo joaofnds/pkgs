@@ -49,7 +49,7 @@ function rejectsAnEmitToATopicWhoseEntry(
 
 		const emitted = await producer
 			.emit(fixture.topic, "unreadable")
-			.then(() => "stored", rejectionCause);
+			.then(() => "stored", rejectionReason);
 
 		assertClaim({
 			claim: "the emit is rejected with the cause the topic's entry gives",
@@ -187,6 +187,6 @@ async function declaredEarlier(
 	await earlier.declare();
 }
 
-function rejectionCause(error: unknown): unknown {
-	return error instanceof PublishRejectedError ? error.cause : error;
+function rejectionReason(error: unknown): unknown {
+	return error instanceof PublishRejectedError ? error.reason : error;
 }

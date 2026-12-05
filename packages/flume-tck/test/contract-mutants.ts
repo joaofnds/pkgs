@@ -267,7 +267,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"rejects an emit to a topic whose stream was deleted as lost": {
 		decorator: () => (healthy) => new PublishesToDeletedTopics(healthy),
-		failsOn: "the emit is rejected with cause lost",
+		failsOn: "the emit is rejected with reason lost",
 	},
 	"ends a subscription whose position was deleted as lost on the next start": {
 		decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
@@ -343,7 +343,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		decorator: () => (healthy) =>
 			new ReportsReplacementsWithoutWriting(healthy),
 		failsOn:
-			"the emit is rejected with cause retired and the topic has no stream",
+			"the emit is rejected with reason retired and the topic has no stream",
 	},
 	"ends only the subscription whose stored entry lacks a field as an invalid record":
 		{

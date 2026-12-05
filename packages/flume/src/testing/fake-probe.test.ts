@@ -67,11 +67,14 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 		return { recorded: probe.publishedTopics, expected: [{ name: "orders" }] };
 	},
 	publishFailed(probe) {
-		probe.publishFailed({ name: "orders" }, { ...error, cause: "deadline" });
+		probe.publishFailed({ name: "orders" }, { ...error, reason: "deadline" });
 		return {
 			recorded: probe.publishFailedCalls,
 			expected: [
-				{ topic: { name: "orders" }, failure: { ...error, cause: "deadline" } },
+				{
+					topic: { name: "orders" },
+					failure: { ...error, reason: "deadline" },
+				},
 			],
 		};
 	},

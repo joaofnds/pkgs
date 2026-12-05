@@ -251,7 +251,7 @@ describe(GuardedProbe, () => {
 
 		expect(delegate.publishFailedCalls[0].failure).toEqual({
 			name: "PublishRefusedError",
-			cause: "disconnected",
+			reason: "disconnected",
 			message: "publish refused: disconnected",
 		});
 	});

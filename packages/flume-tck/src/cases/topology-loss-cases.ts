@@ -9,8 +9,8 @@ import { outcomeOf } from "../outcome";
 
 const LOST = { reason: "lost", cause: "TopologyLostError" };
 
-function rejectionCause(error: unknown): unknown {
-	return error instanceof PublishRejectedError ? error.cause : error;
+function rejectionReason(error: unknown): unknown {
+	return error instanceof PublishRejectedError ? error.reason : error;
 }
 
 function undeclared(error: unknown): unknown {
@@ -83,10 +83,10 @@ export const topologyLossCases = {
 
 		const outcome = await app
 			.emit(fixture.topic, "after")
-			.then(() => "stored", rejectionCause);
+			.then(() => "stored", rejectionReason);
 
 		assertClaim({
-			claim: "the emit is rejected with cause lost",
+			claim: "the emit is rejected with reason lost",
 			actual: outcome,
 			expected: "lost",
 		});

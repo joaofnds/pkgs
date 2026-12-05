@@ -131,7 +131,7 @@ export class NatsBroker implements Broker {
 				foundNoStream(cause) &&
 				(await streamIsMissing(session.manager.streams, stream))
 			)
-				throw new PublishRejectedError("lost", eventId);
+				throw new PublishRejectedError("lost", eventId, cause);
 
 			throw cause;
 		}

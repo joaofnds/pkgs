@@ -409,17 +409,17 @@ describe(DeliveryLedger, () => {
 		[
 			"refused",
 			(eventId: EventId) => new PublishRefusedError("disconnected", eventId),
-			anError(PublishRefusedError, { cause: "disconnected" }),
+			anError(PublishRefusedError, { reason: "disconnected" }),
 		],
 		[
 			"rejected",
 			(eventId: EventId) => new PublishRejectedError("not-declared", eventId),
-			anError(PublishRejectedError, { cause: "not-declared" }),
+			anError(PublishRejectedError, { reason: "not-declared" }),
 		],
 		[
 			"unknown",
 			(eventId: EventId) => new PublishUnknownError("deadline", eventId),
-			anError(PublishUnknownError, { cause: "deadline" }),
+			anError(PublishUnknownError, { reason: "deadline" }),
 		],
 	] as const)(
 		"when the broker reports a %s publish",
@@ -484,8 +484,8 @@ describe(DeliveryLedger, () => {
 			expect(await rejectionOf(emitted)).toEqual(
 				expect.objectContaining({
 					constructor: PublishUnknownError,
-					cause: "unclassified",
-					thrown: cause,
+					reason: "unclassified",
+					cause,
 				}),
 			);
 		});
@@ -615,8 +615,8 @@ describe(DeliveryLedger, () => {
 			expect(await rejectionOf(emitted)).toEqual(
 				expect.objectContaining({
 					constructor: PublishUnknownError,
-					cause: "unclassified",
-					thrown: lostReply,
+					reason: "unclassified",
+					cause: lostReply,
 				}),
 			);
 		});

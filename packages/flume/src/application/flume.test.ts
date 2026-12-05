@@ -765,7 +765,7 @@ describe(Flume, () => {
 				});
 			});
 
-			it("rejects an emit to a lost topic with cause lost", async () => {
+			it("rejects an emit to a lost topic with reason lost", async () => {
 				await declaredEarlier([]);
 				server.deleteTopic(new Topic("orders"));
 				flume.topic("orders");
@@ -776,7 +776,7 @@ describe(Flume, () => {
 				expect(rejection).toEqual(
 					expect.objectContaining({
 						constructor: PublishRejectedError,
-						cause: "lost",
+						reason: "lost",
 					}),
 				);
 			});
@@ -1363,7 +1363,7 @@ describe(Flume, () => {
 					await flume.start({ declare: "verify" });
 
 					expect(await rejectionOf(flume.emit("orders", "payload"))).toEqual(
-						anError(PublishRejectedError, { cause: "not-declared" }),
+						anError(PublishRejectedError, { reason: "not-declared" }),
 					);
 				});
 			});
@@ -2725,7 +2725,7 @@ describe(Flume, () => {
 				});
 			});
 
-			it("rejects an emit to it with cause retired", async () => {
+			it("rejects an emit to it with reason retired", async () => {
 				await declaredEarlier();
 				await flume.retire([charge, orders]);
 				const emitter = new Flume({
@@ -2741,7 +2741,7 @@ describe(Flume, () => {
 				);
 
 				expect(rejection).toEqual(
-					anError(PublishRejectedError, { cause: "retired" }),
+					anError(PublishRejectedError, { reason: "retired" }),
 				);
 			});
 
@@ -2757,14 +2757,14 @@ describe(Flume, () => {
 			});
 
 			describe("while a subscription of the topic is active", () => {
-				it("rejects with cause active-subscriptions and changes nothing", async () => {
+				it("rejects with reason active-subscriptions and changes nothing", async () => {
 					await declaredEarlier();
 
 					const rejection = await rejectionOf(flume.retire([orders]));
 
 					expect({ rejection, state: topicState(), stream: stream() }).toEqual({
 						rejection: anError(RetireRejectedError, {
-							cause: "active-subscriptions",
+							reason: "active-subscriptions",
 						}),
 						state: "active",
 						stream: "present",
@@ -2773,13 +2773,13 @@ describe(Flume, () => {
 			});
 
 			describe("from a namespace that does not own it", () => {
-				it("rejects with cause not-owner and changes nothing", async () => {
+				it("rejects with reason not-owner and changes nothing", async () => {
 					await declaredByAnotherNamespace("orders");
 
 					const rejection = await rejectionOf(flume.retire([orders]));
 
 					expect({ rejection, state: topicState(), stream: stream() }).toEqual({
-						rejection: anError(RetireRejectedError, { cause: "not-owner" }),
+						rejection: anError(RetireRejectedError, { reason: "not-owner" }),
 						state: "active",
 						stream: "present",
 					});
@@ -2787,11 +2787,11 @@ describe(Flume, () => {
 			});
 
 			describe("with no entry", () => {
-				it("rejects with cause not-declared", async () => {
+				it("rejects with reason not-declared", async () => {
 					const rejection = await rejectionOf(flume.retire([orders]));
 
 					expect(rejection).toEqual(
-						anError(RetireRejectedError, { cause: "not-declared" }),
+						anError(RetireRejectedError, { reason: "not-declared" }),
 					);
 				});
 			});
@@ -2880,7 +2880,7 @@ describe(Flume, () => {
 					rejection,
 					position: server.inspectPosition(chargeSubscription()).kind,
 				}).toEqual({
-					rejection: anError(RetireRejectedError, { cause: "not-declared" }),
+					rejection: anError(RetireRejectedError, { reason: "not-declared" }),
 					position: "present",
 				});
 			});
@@ -3262,7 +3262,7 @@ describe(Flume, () => {
 				const emitted = flume.emit("orders", "one");
 
 				expect(await rejectionOf(emitted)).toEqual(
-					anError(PublishRejectedError, { cause: "not-declared" }),
+					anError(PublishRejectedError, { reason: "not-declared" }),
 				);
 				expect(broker.published).toHaveLength(0);
 			});
@@ -3274,7 +3274,7 @@ describe(Flume, () => {
 				const emitted = flume.emit("orders", "two");
 
 				expect(await rejectionOf(emitted)).toEqual(
-					anError(PublishRejectedError, { cause: "not-declared" }),
+					anError(PublishRejectedError, { reason: "not-declared" }),
 				);
 			});
 
@@ -3299,7 +3299,7 @@ describe(Flume, () => {
 				const emitted = flume.emit("orders", "one");
 
 				expect(await rejectionOf(emitted)).toEqual(
-					anError(PublishRejectedError, { cause: "retired" }),
+					anError(PublishRejectedError, { reason: "retired" }),
 				);
 				expect(broker.published).toHaveLength(0);
 			});
@@ -3312,7 +3312,7 @@ describe(Flume, () => {
 				const emitted = flume.emit("orders", "one");
 
 				expect(await rejectionOf(emitted)).toEqual(
-					anError(PublishRejectedError, { cause: "retired" }),
+					anError(PublishRejectedError, { reason: "retired" }),
 				);
 				expect(broker.published).toHaveLength(0);
 			});
@@ -3326,7 +3326,7 @@ describe(Flume, () => {
 				const emitted = flume.emit("orders", "two");
 
 				expect(await rejectionOf(emitted)).toEqual(
-					anError(PublishRejectedError, { cause: "retired" }),
+					anError(PublishRejectedError, { reason: "retired" }),
 				);
 			});
 		});
@@ -3342,7 +3342,7 @@ describe(Flume, () => {
 				const emitted = flume.emit("orders", "two");
 
 				expect(await rejectionOf(emitted)).toEqual(
-					anError(PublishRejectedError, { cause: "lost" }),
+					anError(PublishRejectedError, { reason: "lost" }),
 				);
 			});
 		});
@@ -3363,7 +3363,7 @@ describe(Flume, () => {
 				const emitted = flume.emit("orders", "one");
 
 				expect(await rejectionOf(emitted)).toEqual(
-					anError(PublishRejectedError, { cause: "invalid-record" }),
+					anError(PublishRejectedError, { reason: "invalid-record" }),
 				);
 				expect(broker.published).toHaveLength(0);
 			});
@@ -3383,7 +3383,7 @@ describe(Flume, () => {
 				],
 			] as const)(
 				"rejects the event when the entry %s without publishing it",
-				async (_, change, cause) => {
+				async (_, change, reason) => {
 					await declaredByAnotherNamespace("orders");
 					rewritten(server, topicAddress("orders"), change);
 					await flume.start();
@@ -3391,7 +3391,7 @@ describe(Flume, () => {
 					const emitted = flume.emit("orders", "one");
 
 					expect(await rejectionOf(emitted)).toEqual(
-						anError(PublishRejectedError, { cause }),
+						anError(PublishRejectedError, { reason }),
 					);
 					expect(broker.published).toHaveLength(0);
 				},
@@ -3407,7 +3407,7 @@ describe(Flume, () => {
 
 				expect(await rejectionOf(emitted)).toEqual(
 					anError(PublishRejectedError, {
-						cause: "unsupported-record-version",
+						reason: "unsupported-record-version",
 					}),
 				);
 			});
@@ -3421,7 +3421,7 @@ describe(Flume, () => {
 				const emitted = flume.emit("orders", "one");
 
 				expect(await rejectionOf(emitted)).toEqual(
-					anError(PublishRefusedError, { cause: "disconnected" }),
+					anError(PublishRefusedError, { reason: "disconnected" }),
 				);
 				expect(broker.published).toHaveLength(0);
 			});

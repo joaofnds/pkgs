@@ -246,7 +246,7 @@ async function refusedForMemory<T>(write: () => Promise<T>): Promise<T> {
 		return await write();
 	} catch (cause) {
 		if (isErrorCode(cause, "OOM"))
-			throw new TopologyWriteRefusedError("memory");
+			throw new TopologyWriteRefusedError("memory", cause);
 		throw cause;
 	}
 }

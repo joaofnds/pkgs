@@ -1,16 +1,19 @@
 import { EventId } from "../domain/event-id";
+import { withCause } from "./observe-failure";
 
-export type PublishRefusedCause =
+export type PublishRefusedReason =
 	"disconnected" | "window-full" | "full" | "memory" | "eviction-policy";
 
 export class PublishRefusedError extends Error {
-	declare readonly cause: PublishRefusedCause;
-
 	constructor(
-		cause: PublishRefusedCause,
+		readonly reason: PublishRefusedReason,
 		readonly eventId: EventId,
+		cause?: unknown,
 	) {
-		super(`publish refused: ${cause}`, { cause });
+		super(
+			withCause(`publish refused: ${reason}`, cause),
+			cause === undefined ? undefined : { cause },
+		);
 		this.name = "PublishRefusedError";
 	}
 }

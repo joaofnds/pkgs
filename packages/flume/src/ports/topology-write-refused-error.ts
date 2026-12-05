@@ -1,10 +1,16 @@
-export type TopologyWriteRefusedCause = "memory";
+import { withCause } from "./observe-failure";
+
+export type TopologyWriteRefusedReason = "memory";
 
 export class TopologyWriteRefusedError extends Error {
-	declare readonly cause: TopologyWriteRefusedCause;
-
-	constructor(cause: TopologyWriteRefusedCause) {
-		super(`topology write refused: ${cause}`, { cause });
+	constructor(
+		readonly reason: TopologyWriteRefusedReason,
+		cause?: unknown,
+	) {
+		super(
+			withCause(`topology write refused: ${reason}`, cause),
+			cause === undefined ? undefined : { cause },
+		);
 		this.name = "TopologyWriteRefusedError";
 	}
 }

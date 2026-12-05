@@ -9,11 +9,11 @@ function stateOf(entry: RecordEntry | undefined): unknown {
 }
 
 function refusal(error: unknown): unknown {
-	return error instanceof RetireRejectedError ? error.cause : error;
+	return error instanceof RetireRejectedError ? error.reason : error;
 }
 
-function rejectionCause(error: unknown): unknown {
-	return error instanceof PublishRejectedError ? error.cause : error;
+function rejectionReason(error: unknown): unknown {
+	return error instanceof PublishRejectedError ? error.reason : error;
 }
 
 async function declaredTopic(fixture: ContractFixture): Promise<void> {
@@ -211,11 +211,11 @@ export const retireCases = {
 
 		const outcome = await app
 			.emit(fixture.topic, "after")
-			.then(() => "stored", rejectionCause);
+			.then(() => "stored", rejectionReason);
 
 		assertClaim({
 			claim:
-				"the emit is rejected with cause retired and the topic has no stream",
+				"the emit is rejected with reason retired and the topic has no stream",
 			actual: { outcome, stream: await fixture.topicPresent() },
 			expected: { outcome: "retired", stream: false },
 		});

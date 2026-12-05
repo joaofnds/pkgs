@@ -78,7 +78,7 @@ describe("RedisBroker over maxmemory", () => {
 		return call.then(
 			() => "resolved",
 			(error: unknown) =>
-				error instanceof TopologyWriteRefusedError ? error.cause : error,
+				error instanceof TopologyWriteRefusedError ? error.reason : error,
 		);
 	}
 
@@ -110,7 +110,7 @@ describe("RedisBroker over maxmemory", () => {
 		}).toEqual({ states: ["running"], handled: [1] });
 	});
 
-	it("refuses a first declaration with cause memory and writes nothing", async () => {
+	it("refuses a first declaration with reason memory and writes nothing", async () => {
 		const topic = `orders.${random.id()}`;
 		await using _ = await faults.overMaxmemory();
 		const deploy = instance();
@@ -125,7 +125,29 @@ describe("RedisBroker over maxmemory", () => {
 		});
 	});
 
-	it("refuses a first declaration of a topic stream created elsewhere with cause memory and leaves the stream as it was", async () => {
+	it("keeps the server's out-of-memory error as the refusal's cause", async () => {
+		const topic = `orders.${random.id()}`;
+		await using _ = await faults.overMaxmemory();
+		const deploy = instance();
+		deploy.topic(topic);
+
+		const failure = await deploy.declare().then(
+			() => "resolved",
+			(error: unknown) => error,
+		);
+
+		expect(failure).toEqual(
+			expect.objectContaining({
+				constructor: TopologyWriteRefusedError,
+				reason: "memory",
+				cause: expect.objectContaining({
+					message: expect.stringMatching(/^OOM /),
+				}),
+			}),
+		);
+	});
+
+	it("refuses a first declaration of a topic stream created elsewhere with reason memory and leaves the stream as it was", async () => {
 		const topic = `orders.${random.id()}`;
 		await inspector.xAdd(`flume:{${topic}}:stream`, "0-1", {
 			flume: "declared",
@@ -143,7 +165,7 @@ describe("RedisBroker over maxmemory", () => {
 		});
 	});
 
-	it("refuses a first declaration of a subscription on a declared topic with cause memory and leaves what the topic holds", async () => {
+	it("refuses a first declaration of a subscription on a declared topic with reason memory and leaves what the topic holds", async () => {
 		const topic = `orders.${random.id()}`;
 		await declaredEarlier(topic, ["charge"]);
 		const before = await stored(topic);
@@ -161,7 +183,7 @@ describe("RedisBroker over maxmemory", () => {
 		});
 	});
 
-	it("refuses a first declaration of a retained subscription with cause memory and leaves what the topic holds", async () => {
+	it("refuses a first declaration of a retained subscription with reason memory and leaves what the topic holds", async () => {
 		const topic = `orders.${random.id()}`;
 		const retention = Retention.window({ maxAgeMs: DAY_MS });
 		const owner = instance();
@@ -181,7 +203,7 @@ describe("RedisBroker over maxmemory", () => {
 		});
 	});
 
-	it("refuses a reconcile with cause memory and leaves what the topic holds", async () => {
+	it("refuses a reconcile with reason memory and leaves what the topic holds", async () => {
 		const topic = `orders.${random.id()}`;
 		await declaredEarlier(topic, ["charge"]);
 		const before = await stored(topic);
@@ -200,7 +222,7 @@ describe("RedisBroker over maxmemory", () => {
 		});
 	});
 
-	it("refuses a retire with cause memory and leaves what the topic holds", async () => {
+	it("refuses a retire with reason memory and leaves what the topic holds", async () => {
 		const topic = `orders.${random.id()}`;
 		await declaredEarlier(topic, ["charge", "old-charge"]);
 		const before = await stored(topic);

@@ -67,7 +67,7 @@ export class LoggingProbe implements Probe {
 		return this.logger.error("flume.publish_failed", {
 			topic: topic.name,
 			error: failure.name,
-			cause: failure.cause,
+			reason: failure.reason,
 			message: failure.message,
 		});
 	}

@@ -1,4 +1,4 @@
-export type RetireRejectedCause =
+export type RetireRejectedReason =
 	"not-declared" | "not-owner" | "active-subscriptions";
 
 export interface RetiredName {
@@ -7,13 +7,11 @@ export interface RetiredName {
 }
 
 export class RetireRejectedError extends Error {
-	declare readonly cause: RetireRejectedCause;
-
 	constructor(
-		cause: RetireRejectedCause,
+		readonly reason: RetireRejectedReason,
 		readonly target: RetiredName,
 	) {
-		super(`retire of ${describe(target)} rejected: ${cause}`, { cause });
+		super(`retire of ${describe(target)} rejected: ${reason}`);
 		this.name = "RetireRejectedError";
 	}
 }
