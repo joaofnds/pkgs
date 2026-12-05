@@ -16,6 +16,8 @@ export interface UnreadEntry {
 export interface TopologyObservation {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly unread: readonly UnreadEntry[];
+	/** The entries it read as retired. */
+	readonly retired: readonly TopologyEntryAddress[];
 	readonly terms: ReadonlyMap<string, SubscriptionTerms>;
 	readonly ages: ReadonlyMap<string, number>;
 }

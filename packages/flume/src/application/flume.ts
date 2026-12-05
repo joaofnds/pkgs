@@ -666,13 +666,22 @@ export class Flume {
 		};
 	}
 
-	private reread({ drift, unread, terms, ages }: TopologyObservation): void {
+	private reread({
+		drift,
+		unread,
+		retired,
+		terms,
+		ages,
+	}: TopologyObservation): void {
 		this.worker.governTerms(terms);
 		this.worker.governAges(ages);
 		this.drift.replace(
 			drift,
 			unread.map(({ source }) => source),
 		);
+		for (const address of retired)
+			for (const subscription of this.subscriptionsAt(address))
+				this.worker.end({ subscription, reason: "retired" });
 
 		for (const { address, source, cause } of unread) {
 			if (!refusedPermission(cause)) {

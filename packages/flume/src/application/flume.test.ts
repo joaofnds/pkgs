@@ -1895,6 +1895,49 @@ describe(Flume, () => {
 
 				expect(charge.state).toEqual(retired);
 			});
+
+			describe("when another instance retires it while this one runs", () => {
+				it("ends the retired subscription as retired at the next periodic re-read", async () => {
+					flume.topic("orders");
+					const charge = flume.on("orders", "charge", new RecordingHandler());
+					const audit = flume.on("orders", "audit", new RecordingHandler());
+					await flume.start();
+					retireSubscription(server, "charge");
+
+					clock.advance(60_000);
+					await nextTurn();
+
+					expect([charge.state, audit.state]).toEqual([
+						retired,
+						{ status: "running" },
+					]);
+				});
+
+				it("ends every subscription of a retired topic as retired at the next periodic re-read", async () => {
+					flume.topic("orders");
+					const charge = flume.on("orders", "charge", new RecordingHandler());
+					const audit = flume.on("orders", "audit", new RecordingHandler());
+					await flume.start();
+					retireTopic(server, "orders");
+
+					clock.advance(60_000);
+					await nextTurn();
+
+					expect([charge.state, audit.state]).toEqual([retired, retired]);
+				});
+
+				it("ends a subscription on a topic another namespace declared once that topic is retired", async () => {
+					await declaredByAnotherNamespace("orders");
+					const charge = flume.on("orders", "charge", new RecordingHandler());
+					await flume.start();
+					retireTopic(server, "orders");
+
+					clock.advance(60_000);
+					await nextTurn();
+
+					expect(charge.state).toEqual(retired);
+				});
+			});
 		});
 
 		describe("when an entry an earlier instance declared cannot be acted on", () => {

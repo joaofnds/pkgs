@@ -90,6 +90,7 @@ interface ObservedEntry {
 
 interface EntryReading {
 	readonly drift: readonly TopologyDriftObservation[];
+	readonly retired: boolean;
 	readonly terms?: SubscriptionTerms;
 	readonly topicAgeMs?: number;
 }
@@ -290,12 +291,14 @@ export class Declarer {
 
 		const drift: TopologyDriftObservation[] = [];
 		const unread: UnreadEntry[] = [];
+		const retired: TopologyEntryAddress[] = [];
 		const terms = new Map<string, SubscriptionTerms>();
 		const ages = new Map<string, number>();
 		for (const entry of entries) {
 			try {
 				const reading = await this.observeEntry(entry);
 				drift.push(...reading.drift);
+				if (reading.retired) retired.push(entry.address);
 				if (entry.subscriptionKey && reading.terms !== undefined)
 					terms.set(entry.subscriptionKey, reading.terms);
 				if (entry.address.kind === "topic" && reading.topicAgeMs !== undefined)
@@ -312,11 +315,12 @@ export class Declarer {
 				const recorded = await this.readTopic(topic);
 				const maxAgeMs = recorded && ageOf(recorded);
 				if (maxAgeMs !== undefined) ages.set(topic.key(), maxAgeMs);
+				if (recorded?.state === "retired") retired.push(address);
 			} catch (cause) {
 				unread.push({ address, source: sourceOf(address), cause });
 			}
 		}
-		return { drift, unread, terms, ages };
+		return { drift, unread, retired, terms, ages };
 	}
 
 	private async observeEntry({
@@ -334,6 +338,7 @@ export class Declarer {
 
 		return {
 			drift: driftFrom(resource, recordDrift, sourceOf(address)),
+			retired: recorded?.state === "retired",
 			terms: observedTerms(resource, recorded),
 			topicAgeMs: recorded && ageOf(recorded),
 		};
