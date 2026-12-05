@@ -26,6 +26,7 @@ import { IgnoresStop } from "./mutants/ignores-stop";
 import { KeepsFirstEntryReads } from "./mutants/keeps-first-entry-reads";
 import { ListsFromTheStart } from "./mutants/lists-from-the-start";
 import { ListsNoSubscriptions } from "./mutants/lists-no-subscriptions";
+import { ListsOnlyDeadLetters } from "./mutants/lists-only-dead-letters";
 import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
 import { OverwritesEntries } from "./mutants/overwrites-entries";
@@ -330,6 +331,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ReadsEveryRouteAsTopic(healthy),
 			failsOn:
 				"the redriven delivery is retried and its retry acknowledged, not parked again",
+		},
+	"lists a parked record whose bytes do not decode, in its place among the subscription's parked messages, with the error that refused them":
+		{
+			decorator: () => (healthy) => new ListsOnlyDeadLetters(healthy),
+			failsOn:
+				"the listing holds the undecodable record between the two parked messages, with the error that refused it",
 		},
 	"redrives a subscription's parked messages back to it alone as first attempts, each once however many instances redrive at once":
 		{

@@ -212,6 +212,10 @@ export class ContractFixture {
 		return allowOnce;
 	}
 
+	storeParkedRecord(name: string, record: Uint8Array): Promise<void> {
+		return this.server.storeParkedRecord(this.subscription(name), record);
+	}
+
 	async positionPresent(name: string): Promise<boolean> {
 		const broker = await this.directBroker();
 		const position = await broker.topology.inspectPosition(

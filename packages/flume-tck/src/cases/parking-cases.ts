@@ -345,4 +345,37 @@ export const parkingCases = {
 				},
 			});
 		},
+	"lists a parked record whose bytes do not decode, in its place among the subscription's parked messages, with the error that refused them":
+		async (fixture: ContractFixture) => {
+			const probe = new FakeProbe();
+			const app = fixture.instance({ probe });
+			const declines = fixture.handler(async () => {
+				throw new PermanentFailure("the order cannot be charged");
+			});
+			await charging(fixture, app, declines);
+			await app.emit(fixture.topic, 1, { id: "first" });
+			await fixture.poll("first is parked", () => probe.parkedCalls.length > 0);
+			await fixture.storeParkedRecord(
+				"charge",
+				new TextEncoder().encode("not a dead letter"),
+			);
+
+			await app.emit(fixture.topic, 2, { id: "second" });
+			await fixture.poll(
+				"second is parked",
+				() => probe.parkedCalls.length > 1,
+			);
+			const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
+
+			assertClaim({
+				claim:
+					"the listing holds the undecodable record between the two parked messages, with the error that refused it",
+				actual: parked.map((message) =>
+					message.kind === "undecodable"
+						? message.error.name
+						: message.eventId?.value,
+				),
+				expected: ["first", "InvalidDeadLetterError", "second"],
+			});
+		},
 };

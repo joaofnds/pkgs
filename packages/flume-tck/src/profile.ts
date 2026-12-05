@@ -31,6 +31,11 @@ export interface BrokerServer<B extends Broker = Broker> {
 	 * would, and returns a function that lets them through again.
 	 */
 	refuseParkingWrites(subscription: Subscription): Promise<() => Promise<void>>;
+	/** Stores `record` among a competing subscription's parked messages outside flume, as a foreign writer would. */
+	storeParkedRecord(
+		subscription: Subscription,
+		record: Uint8Array,
+	): Promise<void>;
 	close(): Promise<void>;
 }
 

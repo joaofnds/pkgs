@@ -44,6 +44,8 @@ export function fakeBrokerServer(
 			);
 			return async () => allow();
 		},
+		storeParkedRecord: async (subscription: Subscription, record: Uint8Array) =>
+			server.record(subscription.parkingAddress(), record),
 		close: async () => {},
 	};
 }
