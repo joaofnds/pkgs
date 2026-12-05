@@ -9,9 +9,11 @@ import {
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
+import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
 import { ending } from "../ending";
 import { listed } from "../listed";
+import { latestRetryStartMs } from "../retry-curve";
 
 const json = new JsonCodec();
 const undecodable: Codec = {
@@ -35,6 +37,45 @@ async function charging(
 	app.topic(fixture.topic);
 	app.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
 	await app.start();
+}
+
+interface ParkedCharges {
+	readonly app: Flume;
+	readonly other: Flume;
+	readonly charge: CollectingHandler;
+	readonly refund: CollectingHandler;
+}
+
+async function twoInstancesParkingEveryCharge(
+	fixture: ContractFixture,
+): Promise<ParkedCharges> {
+	const probe = new FakeProbe();
+	const app = fixture.instance({ probe });
+	let fixed = false;
+	const charge = fixture.handler(async (event) => {
+		if (fixed) return;
+		if (event.deliveryCount === 1)
+			throw new Error("the payment provider is unreachable");
+		throw new PermanentFailure("the order cannot be charged");
+	});
+	const refund = fixture.handler();
+	app.topic(fixture.topic);
+	app.on(fixture.topic, "charge", charge, { leaseMs: MIN_LEASE_MS });
+	app.on(fixture.topic, "refund", refund);
+	await app.start();
+	const other = fixture.instance({ probe });
+	await charging(fixture, other, charge);
+
+	for (const id of ["first", "second", "third"])
+		await app.emit(fixture.topic, id, { id });
+	await fixture.poll(
+		"every charge parks after its retry",
+		() => probe.parkedCalls.length === 3,
+		{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
+	);
+	fixed = true;
+
+	return { app, other, charge, refund };
 }
 
 export const parkingCases = {
@@ -249,6 +290,58 @@ export const parkingCases = {
 				expected: {
 					afterPark: { reason: "lost", cause: "TopologyLostError" },
 					parked: [["order-1", "permanent-failure"]],
+				},
+			});
+		},
+	"redrives a subscription's parked messages back to it alone as first attempts, each once however many instances redrive at once":
+		async (fixture: ContractFixture) => {
+			const { app, other, charge, refund } =
+				await twoInstancesParkingEveryCharge(fixture);
+
+			const first = await app.redrive(fixture.topic, "charge", { limit: 2 });
+			const overlapping = await Promise.all(
+				[app, other].map((instance) =>
+					instance.redrive(fixture.topic, "charge", { limit: 100 }),
+				),
+			);
+			await fixture.poll(
+				"every redriven charge runs",
+				() => charge.events.items.length >= 9,
+			);
+
+			assertClaim({
+				claim:
+					"each parked charge runs once more as its first attempt, no refund runs again, and the parking is left empty",
+				actual: {
+					moved: {
+						first: first.moved,
+						overlapping: overlapping[0].moved + overlapping[1].moved,
+					},
+					skipped: [first, ...overlapping].flatMap((result) => result.skipped),
+					charges: charge.events.items
+						.map((event) => `${event.id}@${event.deliveryCount}`)
+						.sort(),
+					refunds: refund.events.items.map((event) => event.id).sort(),
+					parked: (
+						await app.parked(fixture.topic, "charge", { limit: 100 })
+					).map(listed),
+				},
+				expected: {
+					moved: { first: 2, overlapping: 1 },
+					skipped: [],
+					charges: [
+						"first@1",
+						"first@1",
+						"first@2",
+						"second@1",
+						"second@1",
+						"second@2",
+						"third@1",
+						"third@1",
+						"third@2",
+					],
+					refunds: ["first", "second", "third"],
+					parked: [],
 				},
 			});
 		},

@@ -36,6 +36,7 @@ import { PublishesTwice } from "./mutants/publishes-twice";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
 import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
+import { RedrivesToTheTopic } from "./mutants/redrives-to-the-topic";
 import { RefusesAcknowledgementOnceFenced } from "./mutants/refuses-acknowledgement-once-fenced";
 import { RefusesEveryAck } from "./mutants/refuses-every-ack";
 import { RefusesExistingPositions } from "./mutants/refuses-existing-positions";
@@ -322,6 +323,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ListsFromTheStart(healthy),
 			failsOn:
 				"each page lists the subscription's own parked messages oldest first, and the next page starts after the last position listed",
+		},
+	"redrives a subscription's parked messages back to it alone as first attempts, each once however many instances redrive at once":
+		{
+			decorator: () => (healthy) => new RedrivesToTheTopic(healthy),
+			failsOn:
+				"each parked charge runs once more as its first attempt, no refund runs again, and the parking is left empty",
 		},
 	"parks once a delivery that a holder paused past its lease and the instance that claimed it both park":
 		{
