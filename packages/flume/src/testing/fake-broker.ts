@@ -430,6 +430,7 @@ export class FakeBroker implements Broker {
 			{
 				isCurrent: () => !member.stopped,
 				settle: () => {},
+				handBack: () => {},
 				extend: () => {},
 			},
 			message.topic,

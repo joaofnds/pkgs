@@ -6,7 +6,8 @@ import { PublishedMessage } from "./published-message";
 
 export interface DeliverySession {
 	isCurrent(): boolean;
-	settle(outcome: "acked" | "nacked" | "parked"): void;
+	settle(outcome: "acked" | "parked"): void;
+	handBack(delayMs: number): void;
 	extend(): void;
 }
 
@@ -81,7 +82,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 		this.nacked = true;
 		this.retryDelayMs = delayMs;
-		this.binding?.settle("nacked");
+		this.binding?.handBack(delayMs ?? 0);
 		return "held";
 	}
 

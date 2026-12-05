@@ -457,6 +457,41 @@ describe(FakeBroker, () => {
 			]);
 		});
 
+		describe("when a message is nacked with a retry delay", () => {
+			const RETRY_DELAY_MS = 1_000;
+
+			async function nackedOnce() {
+				const charge = await member(subscription("charge"), async (msg) => {
+					if (msg.deliveryCount === 1) await msg.nack(RETRY_DELAY_MS);
+					else await msg.ack();
+				});
+				await publish(1);
+				await broker.idle();
+				return charge;
+			}
+
+			it("keeps the message back until its delay passes", async () => {
+				const charge = await nackedOnce();
+
+				clock.advance(RETRY_DELAY_MS - 1);
+				await broker.idle();
+
+				expect(attempts(charge.seen)).toEqual([[1, 1]]);
+			});
+
+			it("redelivers the message as the next attempt once its delay passes", async () => {
+				const charge = await nackedOnce();
+
+				clock.advance(RETRY_DELAY_MS);
+				await broker.idle();
+
+				expect(attempts(charge.seen)).toEqual([
+					[1, 1],
+					[1, 2],
+				]);
+			});
+		});
+
 		it("redelivers a message whose delivery callback rejects as the next attempt once its lease ends", async () => {
 			const charge = await member(subscription("charge"), async (msg) => {
 				if (msg.deliveryCount === 1) throw new Error("handler crashed");

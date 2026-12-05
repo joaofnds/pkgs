@@ -27,6 +27,7 @@ import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
 import { OverwritesEntries } from "./mutants/overwrites-entries";
 import { OwnsSubscriptionEntriesAsTopic } from "./mutants/owns-subscription-entries-as-topic";
+import { ParksAsFenced } from "./mutants/parks-as-fenced";
 import { PublishesToDeletedTopics } from "./mutants/publishes-to-deleted-topics";
 import { PublishesTwice } from "./mutants/publishes-twice";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
@@ -42,6 +43,7 @@ import { ReportsLossAsFailure } from "./mutants/reports-loss-as-failure";
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
 import { ReportsReplacementsWithoutWriting } from "./mutants/reports-replacements-without-writing";
 import { ReportsTheDeclaredLease } from "./mutants/reports-the-declared-lease";
+import { RetriesAtOnce } from "./mutants/retries-at-once";
 import { RunsPastItsSlots } from "./mutants/runs-past-its-slots";
 import { SizesEntriesAtFirstWrite } from "./mutants/sizes-entries-at-first-write";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
@@ -271,6 +273,16 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"aborts a handler at its deadline and hands its delivery back": {
 		decorator: () => (healthy) => new HandsNothingBack(healthy),
 		failsOn: "the handed-back delivery runs again",
+	},
+	"runs a delivery whose handler always fails on each of its attempts, then parks it as exhausted":
+		{
+			decorator: () => (healthy) => new ParksAsFenced(healthy),
+			failsOn: "the delivery is parked",
+		},
+	"starts each retry of a failing delivery inside the retry curve's bound": {
+		decorator: () => (healthy) => new RetriesAtOnce(healthy),
+		failsOn:
+			"each retry starts no earlier than its jittered delay allows and no later than its delay plus the adapter's lateness",
 	},
 	"redelivers a nacked event with its delivery count raised to 2": {
 		decorator: () => (healthy) => new NackAcknowledges(healthy),

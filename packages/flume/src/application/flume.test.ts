@@ -126,6 +126,8 @@ function subscriptionAddress(name: string): TopologyEntryAddress {
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
 	const lowestJitter = 0;
+	const lowestRetryDelaysMs = [500, 1_000, 2_000, 4_000];
+	const [lowestFirstRetryDelayMs] = lowestRetryDelaysMs;
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -285,6 +287,8 @@ describe(Flume, () => {
 			first = await runs[0].promise;
 
 			clock.advance(1_000);
+			await broker.idle();
+			clock.advance(lowestFirstRetryDelayMs);
 			await runs[1].promise;
 		});
 
@@ -325,6 +329,10 @@ describe(Flume, () => {
 
 			await flume.emit("orders", "one");
 			await broker.idle();
+			for (const delayMs of lowestRetryDelaysMs) {
+				clock.advance(delayMs);
+				await broker.idle();
+			}
 		});
 
 		it("runs it on deliveries 1 to 5", () => {

@@ -10,6 +10,7 @@ import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { settingsOf } from "../record-entry";
+import { latestRetryStartMs } from "../retry-curve";
 
 const HANDLER_RUN_MS = 20_000;
 const HANDLER_DEADLINE_MS = 10_000;
@@ -121,7 +122,10 @@ export const leaseCases = {
 		await fixture.until(
 			"the handed-back delivery runs again",
 			() => runs.items.length === 2,
-			{ afterMs: HANDLER_DEADLINE_MS },
+			{
+				afterMs:
+					HANDLER_DEADLINE_MS + latestRetryStartMs(1, fixture.retryLatenessMs),
+			},
 		);
 		await fixture.poll(
 			"the first attempt's failure is reported",

@@ -13,6 +13,7 @@ export async function runContractCase<B extends Broker>(
 		server,
 		new ConditionWait(new SystemClock(), profile.deliveryTimeoutMs),
 		new SystemRandom(),
+		profile.retryLatenessMs,
 	);
 	const failures: unknown[] = [];
 

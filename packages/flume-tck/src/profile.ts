@@ -23,5 +23,7 @@ export interface BrokerServer<B extends Broker = Broker> {
 export interface BrokerProfile<B extends Broker = Broker> {
 	readonly name: string;
 	readonly deliveryTimeoutMs: number;
+	/** How long after its retry delay has passed a retried delivery may start. */
+	readonly retryLatenessMs: number;
 	server(): BrokerServer<B>;
 }

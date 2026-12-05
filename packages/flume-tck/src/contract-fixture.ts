@@ -58,6 +58,7 @@ export class ContractFixture {
 		private readonly server: BrokerServer,
 		private readonly wait: ConditionWait,
 		private readonly random: Random,
+		readonly retryLatenessMs: number,
 	) {
 		this.topic = `tck.${random.id()}`;
 	}

@@ -1,6 +1,7 @@
 import { DeliveredMessage, MIN_LEASE_MS } from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { latestRetryStartMs } from "../retry-curve";
 
 export const redeliveryCases = {
 	"redelivers a nacked event with its delivery count raised to 2": async (
@@ -18,6 +19,7 @@ export const redeliveryCases = {
 		await fixture.until(
 			"the event is redelivered",
 			() => handler.events.items.length === 2,
+			{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
 		);
 
 		assertClaim({
@@ -72,6 +74,7 @@ export const redeliveryCases = {
 		await fixture.until(
 			"the failing handler sees the event again",
 			() => failing.events.items.length >= 2,
+			{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
 		);
 
 		await app.emit(fixture.topic, 2);

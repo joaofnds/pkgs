@@ -61,7 +61,8 @@ export class FakeGroup {
 		member.stopped = true;
 		this.members.splice(this.members.indexOf(member), 1);
 		for (const [msg, delivery] of this.held)
-			if (delivery.member === member) this.release(msg, delivery);
+			if (delivery.member === member && this.release(msg, delivery))
+				this.retry(delivery);
 
 		this.dispatchReady();
 	}
@@ -98,15 +99,12 @@ export class FakeGroup {
 		const held: HeldDelivery = { ...delivery, member, cancelLease: lease() };
 		const msg = member.message(delivery, {
 			isCurrent: () => this.held.has(msg),
-			settle: (outcome) => {
-				if (!this.held.has(msg)) {
-					this.acknowledgeElsewhere(delivery.entry);
-					return;
-				}
-
-				this.held.delete(msg);
-				held.cancelLease();
-				if (outcome === "nacked") this.retry(held);
+			settle: () => {
+				this.release(msg, held);
+				this.dispatchReady();
+			},
+			handBack: (delayMs) => {
+				if (this.release(msg, held)) this.retryAfter(held, delayMs);
 
 				this.dispatchReady();
 			},
@@ -148,10 +146,27 @@ export class FakeGroup {
 		this.dispatchReady();
 	}
 
-	private release(msg: FakeDeliveredMessage, held: HeldDelivery): void {
+	private release(msg: FakeDeliveredMessage, held: HeldDelivery): boolean {
+		if (!this.held.has(msg)) {
+			this.acknowledgeElsewhere(held.entry);
+			return false;
+		}
+
 		this.held.delete(msg);
 		held.cancelLease();
-		this.retry(held);
+		return true;
+	}
+
+	private retryAfter(held: HeldDelivery, delayMs: number): void {
+		if (delayMs === 0) {
+			this.retry(held);
+			return;
+		}
+
+		held.member.clock.after(delayMs, () => {
+			this.retry(held);
+			this.dispatchReady();
+		});
 	}
 
 	private retry(delivery: ReadyDelivery): void {

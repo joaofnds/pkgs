@@ -11,6 +11,7 @@ import {
 	recordEntryCases,
 	redeliveryCases,
 	retireCases,
+	retryCases,
 	routingCases,
 	skeletonCases,
 	slotCases,
@@ -18,12 +19,14 @@ import {
 } from "@joaofnds/flume-tck";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
+import { READ_BLOCK_MS } from "../src/redis-connection";
 import { groupName, topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
 
 const redis: BrokerProfile = {
 	name: "Redis",
 	deliveryTimeoutMs: 10_000,
+	retryLatenessMs: READ_BLOCK_MS,
 	server: () => {
 		const raw = createClient({ url: brokerUrl() });
 		const connected = async () => {
@@ -67,6 +70,7 @@ brokerContractTests(redis, {
 	...recordEntryCases,
 	...redeliveryCases,
 	...retireCases,
+	...retryCases,
 	...routingCases,
 	...slotCases,
 	...topologyLossCases,

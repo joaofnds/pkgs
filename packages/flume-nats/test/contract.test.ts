@@ -11,6 +11,7 @@ import {
 	recordEntryCases,
 	redeliveryCases,
 	retireCases,
+	retryCases,
 	routingCases,
 	skeletonCases,
 	slotCases,
@@ -29,6 +30,7 @@ import { brokerUrl } from "./broker-url";
 const nats: BrokerProfile = {
 	name: "NATS",
 	deliveryTimeoutMs: 10_000,
+	retryLatenessMs: 0,
 	server: () => {
 		let raw: NatsConnection | undefined;
 		const manager = async (): Promise<JetStreamManager> => {
@@ -81,6 +83,7 @@ brokerContractTests(nats, {
 	...recordEntryCases,
 	...redeliveryCases,
 	...retireCases,
+	...retryCases,
 	...routingCases,
 	...slotCases,
 	...topologyLossCases,
