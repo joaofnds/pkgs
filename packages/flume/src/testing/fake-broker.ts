@@ -294,7 +294,7 @@ export class FakeBroker implements Broker {
 					throw new Error("consumer cannot activate");
 
 				member = group.join({
-					deliver: (msg) => this.track(deliver, msg),
+					deliver: (msg, finished) => this.track(deliver, msg, finished),
 					message: (delivery, session) => {
 						const msg = this.message(sub, delivery, session);
 						this.deliveries.push(msg);
@@ -348,11 +348,13 @@ export class FakeBroker implements Broker {
 	private async track(
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		msg: DeliveredMessage,
+		finished: () => void,
 	): Promise<void> {
 		this.callbacksRunning += 1;
 		try {
 			await deliver(msg);
 		} finally {
+			finished();
 			this.callbacksRunning -= 1;
 			this.wakeIdleWaiters();
 		}
@@ -422,7 +424,7 @@ export class FakeBroker implements Broker {
 			},
 			message.topic,
 		);
-		await member.deliver(delivered);
+		await member.deliver(delivered, () => {});
 		return delivered;
 	}
 

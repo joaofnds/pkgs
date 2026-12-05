@@ -8,7 +8,10 @@ import {
 } from "./fake-delivered-message";
 
 export interface MemberConnection {
-	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
+	readonly deliver: (
+		msg: DeliveredMessage,
+		finished: () => void,
+	) => Promise<void>;
 	readonly message: (
 		delivery: ReadyDelivery,
 		session: DeliverySession,
@@ -68,16 +71,23 @@ export class FakeGroup {
 	}
 
 	private dispatchReady(): void {
-		while (this.members.length > 0) {
+		for (
+			let member = this.idlest();
+			member && this.ready.length > 0;
+			member = this.idlest()
+		) {
 			const next = this.ready.shift();
-			if (next === undefined) return;
-
-			this.dispatch(this.idlest(), next);
+			if (next) this.dispatch(member, next);
 		}
 	}
 
-	private idlest(): GroupMember {
-		return this.members.reduce((idlest, member) =>
+	private idlest(): GroupMember | undefined {
+		const free = this.members.filter(
+			(member) => member.inFlight < this.sub.slots,
+		);
+		if (free.length === 0) return undefined;
+
+		return free.reduce((idlest, member) =>
 			member.inFlight < idlest.inFlight ? member : idlest,
 		);
 	}
@@ -94,7 +104,7 @@ export class FakeGroup {
 					return;
 				}
 
-				this.free(msg, held);
+				this.held.delete(msg);
 				held.cancelLease();
 				if (outcome === "nacked") this.retry(held);
 
@@ -110,13 +120,18 @@ export class FakeGroup {
 
 		member.inFlight += 1;
 		this.held.set(msg, held);
-		void member.deliver(msg).catch(() => {});
+		void member
+			.deliver(msg, () => {
+				member.inFlight -= 1;
+				this.dispatchReady();
+			})
+			.catch(() => {});
 	}
 
 	private acknowledgeElsewhere(entry: GroupEntry): void {
 		for (const [msg, held] of this.held)
 			if (held.entry.id === entry.id) {
-				this.free(msg, held);
+				this.held.delete(msg);
 				held.cancelLease();
 			}
 
@@ -127,21 +142,16 @@ export class FakeGroup {
 	}
 
 	private expire(msg: FakeDeliveredMessage, held: HeldDelivery): void {
-		if (this.held.has(msg)) this.free(msg, held);
+		if (this.held.has(msg)) this.held.delete(msg);
 
 		this.retry(held);
 		this.dispatchReady();
 	}
 
 	private release(msg: FakeDeliveredMessage, held: HeldDelivery): void {
-		this.free(msg, held);
+		this.held.delete(msg);
 		held.cancelLease();
 		this.retry(held);
-	}
-
-	private free(msg: FakeDeliveredMessage, held: HeldDelivery): void {
-		this.held.delete(msg);
-		held.member.inFlight -= 1;
 	}
 
 	private retry(delivery: ReadyDelivery): void {

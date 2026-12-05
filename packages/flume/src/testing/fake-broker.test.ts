@@ -19,7 +19,7 @@ import {
 	TopologyLostError,
 } from "../index";
 import { anError } from "../test-support/an-error";
-import { settlesWithinATurn } from "../test-support/event-loop-turn";
+import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
@@ -34,7 +34,7 @@ const orders = new Topic("orders");
 
 function subscription(
 	name: string,
-	options: { topic?: Topic; delivery?: DeliveryMode } = {},
+	options: { topic?: Topic; delivery?: DeliveryMode; slots?: number } = {},
 ): Subscription {
 	return new Subscription({
 		topic: options.topic ?? orders,
@@ -43,6 +43,7 @@ function subscription(
 		handler: new RecordingHandler(),
 		retry: new RetryPolicy({ maxAttempts: 1 }),
 		delivery: options.delivery ?? DeliveryMode.Competing,
+		slots: options.slots,
 	});
 }
 
@@ -354,6 +355,44 @@ describe(FakeBroker, () => {
 
 			expect(attempts(holding.seen)).toEqual([[1, 1]]);
 			expect(attempts(idle.seen)).toEqual([[2, 1]]);
+		});
+
+		it("holds a message back until a running callback frees one of its member's slots", async () => {
+			const callback = Promise.withResolvers<void>();
+			const busy = await member(
+				subscription("charge", { slots: 1 }),
+				() => callback.promise,
+			);
+			await publish(1, 2);
+			await nextTurn();
+			const whileRunning = attempts(busy.seen);
+
+			callback.resolve();
+			await broker.idle();
+
+			expect(whileRunning).toEqual([[1, 1]]);
+			expect(attempts(busy.seen)).toEqual([
+				[1, 1],
+				[2, 1],
+			]);
+		});
+
+		it("redelivers past its lease to another member a delivery whose callback still fills its holder's slots", async () => {
+			const callback = Promise.withResolvers<void>();
+			const busy = await member(
+				subscription("charge", { slots: 1 }),
+				() => callback.promise,
+			);
+			await publish(1);
+			await nextTurn();
+			const other = await member(subscription("charge", { slots: 1 }), ack);
+
+			clock.advance(DEFAULT_LEASE_MS);
+			await nextTurn();
+
+			expect(attempts(busy.seen)).toEqual([[1, 1]]);
+			expect(attempts(other.seen)).toEqual([[1, 2]]);
+			callback.resolve();
 		});
 
 		it("redelivers a nacked message as the next attempt", async () => {
