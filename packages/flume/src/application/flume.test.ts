@@ -565,6 +565,62 @@ describe(Flume, () => {
 				expect(broker.deliveries.map((msg) => msg.extensions)).toEqual([3]);
 			});
 
+			it("extends a delivery it holds every third of the lease a reconcile records, from the next re-read", async () => {
+				flume.topic("orders");
+				flume.on("orders", "charge", untilStopped, { leaseMs: 60_000 });
+				await flume.start();
+				await flume.emit("orders", 1);
+				await nextTurn();
+				const reconciler = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				owners.push(reconciler);
+				reconciler.topic("orders");
+				reconciler.on("orders", "charge", new RecordingHandler(), {
+					leaseMs: 6_000,
+				});
+				await reconciler.declare({ reconcile: true });
+				await advanceInSteps(clock, 6, 10_000);
+				const [held] = broker.deliveries;
+				const extendedBeforeReread = held.extensions;
+
+				await advanceInSteps(clock, 3, 2_000);
+
+				expect(held.extensions).toBe(extendedBeforeReread + 3);
+			});
+
+			it("sends no extension for a delivery it settled before a reconciled lease reaches it", async () => {
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler(), {
+					leaseMs: 60_000,
+				});
+				await flume.start();
+				await flume.emit("orders", 1);
+				await nextTurn();
+				const reconciler = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				owners.push(reconciler);
+				reconciler.topic("orders");
+				reconciler.on("orders", "charge", new RecordingHandler(), {
+					leaseMs: 6_000,
+				});
+				await reconciler.declare({ reconcile: true });
+
+				await advanceInSteps(clock, 7, 10_000);
+
+				expect(
+					broker.deliveries.map(({ extensions, fencedExtensions }) => ({
+						extensions,
+						fencedExtensions,
+					})),
+				).toEqual([{ extensions: 0, fencedExtensions: 0 }]);
+			});
+
 			it("reports a subscription setting its record holds differently as topology drift", async () => {
 				await declaredEarlier((earlier) => {
 					earlier.topic("orders");

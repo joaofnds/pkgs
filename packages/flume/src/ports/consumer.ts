@@ -55,7 +55,8 @@ export interface PreparedConsumer extends RunningConsumer {
 /**
  * The lease that governs a subscription's deliveries: the one the broker
  * enforces on the position where it enforces one, and the record entry's
- * otherwise.
+ * otherwise. A periodic re-read can change it while the consumer runs, so a
+ * consumer reads `leaseMs` at each use.
  */
 export interface SubscriptionLease {
 	readonly leaseMs: number;

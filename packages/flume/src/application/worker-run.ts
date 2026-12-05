@@ -1,16 +1,13 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
-import {
-	Consumer,
-	DeliveredMessage,
-	SubscriptionLease,
-} from "../ports/consumer";
+import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerBindingError } from "../ports/consumer-binding-error";
 import { ConsumerFailure } from "../ports/consumer-observation";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
+import { GoverningLease } from "./governing-lease";
 import { GuardedProbe } from "./guarded-probe";
 import { TopologyEnd, TopologyEndReason } from "./topology-end";
 import { WorkerAlreadyStartedError } from "./worker-already-started-error";
@@ -40,6 +37,7 @@ export type ConsumerEndPolicy = (
 
 export class WorkerRun {
 	private readonly subscriptions = new Map<string, WorkerSubscription>();
+	private readonly leases = new Map<string, GoverningLease>();
 	private readonly shutdown = new AbortController();
 	private readonly activation = Promise.withResolvers<void>();
 	private readonly completion = Promise.withResolvers<WorkerOutcome>();
@@ -54,7 +52,7 @@ export class WorkerRun {
 		private readonly consumer: Consumer,
 		private readonly process: (
 			sub: Subscription,
-			lease: SubscriptionLease,
+			lease: GoverningLease,
 			msg: DeliveredMessage,
 			signal: AbortSignal,
 		) => Promise<void>,
@@ -151,7 +149,7 @@ export class WorkerRun {
 
 			installed.push(binding);
 			this.installing = binding;
-			const lease = leaseOf(leases, binding.sub);
+			const lease = this.governingLease(leases, binding.sub);
 			await binding.prepare(
 				this.consumer,
 				lease,
@@ -177,7 +175,7 @@ export class WorkerRun {
 
 		const signal = this.shutdown.signal;
 		try {
-			const lease = leaseOf(leases, sub);
+			const lease = this.governingLease(leases, sub);
 			await binding.prepare(
 				this.consumer,
 				lease,
@@ -217,13 +215,31 @@ export class WorkerRun {
 
 	private deliverTo(
 		binding: WorkerSubscription,
-		lease: SubscriptionLease,
+		lease: GoverningLease,
 	): (msg: DeliveredMessage) => Promise<void> {
 		return async (msg) => {
 			if (!this.open) await this.activation.promise;
 			if (this.open && binding.acceptsDelivery)
 				await this.process(binding.sub, lease, msg, binding.signal);
 		};
+	}
+
+	governLeases(leases: ReadonlyMap<string, number>): void {
+		for (const [key, leaseMs] of leases) this.leases.get(key)?.govern(leaseMs);
+	}
+
+	private governingLease(
+		leases: ReadonlyMap<string, number>,
+		sub: Subscription,
+	): GoverningLease {
+		const leaseMs = leases.get(sub.key());
+		if (leaseMs === undefined)
+			throw new Error(`the start plan holds no lease for ${sub.key()}`);
+
+		const lease = this.leases.get(sub.key()) ?? new GoverningLease(leaseMs);
+		lease.govern(leaseMs);
+		this.leases.set(sub.key(), lease);
+		return lease;
 	}
 
 	private ownPlan(): StartPlan {
@@ -327,15 +343,4 @@ function bindingFailure(cause: unknown): ConsumerFailure {
 		return { status: "terminal", reason: cause.reason, cause: cause.cause };
 
 	return { status: "terminal", reason: "failed", cause };
-}
-
-function leaseOf(
-	leases: ReadonlyMap<string, number>,
-	sub: Subscription,
-): SubscriptionLease {
-	const leaseMs = leases.get(sub.key());
-	if (leaseMs === undefined)
-		throw new Error(`the start plan holds no lease for ${sub.key()}`);
-
-	return Object.freeze({ leaseMs });
 }

@@ -1,24 +1,27 @@
 import { Subscription } from "../domain/subscription";
 import { CancelTimer, Clock } from "../ports/clock";
-import { DeliveredMessage, SubscriptionLease } from "../ports/consumer";
+import { DeliveredMessage } from "../ports/consumer";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
+import { GoverningLease } from "./governing-lease";
 
 export class HandlerRun {
 	readonly signal: AbortSignal;
 	private readonly deadline = new AbortController();
 	private readonly cancelDeadline: CancelTimer;
 	private cancelExtension: CancelTimer;
+	private readonly unwatchLease: () => void;
 	private extending = false;
 
 	constructor(
 		sub: Subscription,
-		private readonly lease: SubscriptionLease,
+		private readonly lease: GoverningLease,
 		private readonly msg: DeliveredMessage,
 		binding: AbortSignal,
 		private readonly clock: Clock,
 	) {
 		this.signal = AbortSignal.any([binding, this.deadline.signal]);
-		this.cancelExtension = this.scheduleExtension();
+		this.cancelExtension = this.scheduleExtension(this.extensionPeriodMs());
+		this.unwatchLease = lease.onChange(this.leaseChanged);
 		this.cancelDeadline = clock.after(sub.handlerDeadlineMs, () =>
 			this.deadline.abort(
 				new DeadlineExceededError({
@@ -40,11 +43,23 @@ export class HandlerRun {
 		this.deadline.signal.throwIfAborted();
 	}
 
-	private readonly stopExtending = (): void => this.cancelExtension();
+	private readonly stopExtending = (): void => {
+		this.unwatchLease();
+		this.cancelExtension();
+	};
 
-	private scheduleExtension(): CancelTimer {
-		return this.clock.after(Math.floor(this.lease.leaseMs / 3), () => {
-			this.cancelExtension = this.scheduleExtension();
+	private readonly leaseChanged = (): void => {
+		this.cancelExtension();
+		this.cancelExtension = this.scheduleExtension(0);
+	};
+
+	private extensionPeriodMs(): number {
+		return Math.floor(this.lease.leaseMs / 3);
+	}
+
+	private scheduleExtension(delayMs: number): CancelTimer {
+		return this.clock.after(delayMs, () => {
+			this.cancelExtension = this.scheduleExtension(this.extensionPeriodMs());
 			if (this.extending) return;
 
 			this.extending = true;

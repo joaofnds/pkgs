@@ -82,7 +82,13 @@ const NO_RECREATION: Recreation = Object.freeze({
 interface ObservedEntry {
 	readonly address: TopologyEntryAddress;
 	readonly own: TopologyEntry;
-	readonly inspect: () => Promise<BrokerResource>;
+	readonly inspect: () => Promise<PositionResource>;
+	readonly subscriptionKey?: string;
+}
+
+interface EntryReading {
+	readonly drift: readonly TopologyDriftObservation[];
+	readonly leaseMs?: number;
 }
 
 interface EntryPlan {
@@ -269,35 +275,44 @@ export class Declarer {
 				address: { kind: "subscription", subscription } as const,
 				own: TopologyEntry.forSubscription(subscription, declaredAt),
 				inspect: () => this.store.inspectPosition(subscription),
+				subscriptionKey: subscription.key(),
 			})),
 		];
 
 		const drift: TopologyDriftObservation[] = [];
 		const unread: UnreadEntry[] = [];
+		const leases = new Map<string, number>();
 		for (const entry of entries) {
 			try {
-				drift.push(...(await this.observeEntry(entry)));
+				const reading = await this.observeEntry(entry);
+				drift.push(...reading.drift);
+				if (entry.subscriptionKey && reading.leaseMs !== undefined)
+					leases.set(entry.subscriptionKey, reading.leaseMs);
 			} catch (cause) {
 				const { address } = entry;
 				unread.push({ address, source: sourceOf(address), cause });
 			}
 		}
-		return { drift, unread };
+		return { drift, unread, leases };
 	}
 
 	private async observeEntry({
 		address,
 		own,
 		inspect,
-	}: ObservedEntry): Promise<readonly TopologyDriftObservation[]> {
+	}: ObservedEntry): Promise<EntryReading> {
 		const resource = await inspect();
 		const stored = await this.store.readEntry(address);
-		const recordDrift =
+		const recorded =
 			stored.kind === "absent"
-				? []
-				: recordedDifferences(stored.bytes, address.kind, own);
+				? undefined
+				: decodedOrUnreadable(stored.bytes, address.kind);
+		const recordDrift = recorded?.differencesFrom(own) ?? [];
 
-		return driftFrom(resource, recordDrift, sourceOf(address));
+		return {
+			drift: driftFrom(resource, recordDrift, sourceOf(address)),
+			leaseMs: observedLeaseMs(resource, recorded),
+		};
 	}
 
 	async retire(subscription: SubscriptionAddress): Promise<void> {
@@ -583,14 +598,6 @@ async function readable<T extends Settled>(
 	}
 }
 
-function recordedDifferences(
-	bytes: Bytes,
-	kind: TopologyEntryAddress["kind"],
-	own: TopologyEntry,
-): readonly SettingDifference[] {
-	return decodedOrUnreadable(bytes, kind)?.differencesFrom(own) ?? [];
-}
-
 function decodedOrUnreadable(
 	bytes: Bytes,
 	kind: TopologyEntryAddress["kind"],
@@ -679,12 +686,21 @@ function governingLeaseMs(
 	resource: PositionResource,
 	recorded: TopologyEntry,
 ): number {
+	const leaseMs = observedLeaseMs(resource, recorded);
+	if (leaseMs === undefined) throw new InvalidRecordEntryError("settings");
+
+	return leaseMs;
+}
+
+function observedLeaseMs(
+	resource: PositionResource,
+	recorded: TopologyEntry | undefined,
+): number | undefined {
 	if ("leaseMs" in resource) return resource.leaseMs;
+	if (recorded && "leaseMs" in recorded.settings)
+		return recorded.settings.leaseMs;
 
-	const { settings } = recorded;
-	if (!("leaseMs" in settings)) throw new InvalidRecordEntryError("settings");
-
-	return settings.leaseMs;
+	return undefined;
 }
 
 function driftFrom(

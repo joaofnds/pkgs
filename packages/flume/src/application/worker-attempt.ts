@@ -9,10 +9,11 @@ import { Subscription } from "../domain/subscription";
 import { UnsupportedEnvelopeVersionError } from "../domain/unsupported-envelope-version-error";
 import { Clock } from "../ports/clock";
 import { Codec } from "../ports/codec";
-import { DeliveredMessage, Hold, SubscriptionLease } from "../ports/consumer";
+import { DeliveredMessage, Hold } from "../ports/consumer";
 import { DeliveryStage } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
+import { GoverningLease } from "./governing-lease";
 import { GuardedProbe } from "./guarded-probe";
 import { HandlerRun } from "./handler-run";
 import { RetryDelayPolicy } from "./retry-delay-policy";
@@ -25,7 +26,7 @@ export class WorkerAttempt {
 	private stage: DeliveryStage = "delivery";
 	constructor(
 		private readonly sub: Subscription,
-		private readonly lease: SubscriptionLease,
+		private readonly lease: GoverningLease,
 		private readonly msg: DeliveredMessage,
 		binding: AbortSignal,
 		private readonly codec: Codec,

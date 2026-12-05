@@ -520,7 +520,8 @@ export class Flume {
 		};
 	}
 
-	private reread({ drift, unread }: TopologyObservation): void {
+	private reread({ drift, unread, leases }: TopologyObservation): void {
+		this.worker.governLeases(leases);
 		this.drift.replace(
 			drift,
 			unread.map(({ source }) => source),

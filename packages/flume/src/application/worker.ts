@@ -57,6 +57,10 @@ export class Worker {
 		return this.run.register(sub);
 	}
 
+	governLeases(leases: ReadonlyMap<string, number>): void {
+		this.run.governLeases(leases);
+	}
+
 	start(plan?: StartPlan, signal?: AbortSignal): Promise<void> {
 		return this.run.start(plan, signal);
 	}
