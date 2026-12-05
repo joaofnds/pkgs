@@ -26,7 +26,10 @@ export interface DeliveredMessage {
 	readonly body: Bytes;
 	readonly deliveryCount: number;
 	readonly instanceId?: string;
-	/** Confirm parking through the original delivery session before settling it. */
+	/**
+	 * Stores the dead letter and settles the delivery, both or neither. Rejects
+	 * when it did neither, and the delivery then stays pending.
+	 */
 	park(destination: ParkingAddress, frame: Bytes): Promise<Hold>;
 	/** Settles the delivery even when it is fenced. */
 	ack(): Promise<void>;

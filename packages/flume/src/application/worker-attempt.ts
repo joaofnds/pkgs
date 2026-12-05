@@ -188,12 +188,11 @@ export class WorkerAttempt {
 			this.assertCanSettle();
 			hold = await msg.park(destination, frame);
 		} catch (error) {
-			this.probe.settlementFailed(sub, msg, error, "park", this.invoked);
+			this.probe.parkFailed(sub, msg, error, this.invoked);
 			throw error;
 		}
-		if (hold === "fenced") return;
-
-		if (await this.ack()) this.probe.deadLettered(sub, msg, this.invoked);
+		if (hold === "held")
+			this.probe.parked(sub, msg, source.cause, this.invoked);
 	}
 	private async ack(): Promise<boolean> {
 		try {

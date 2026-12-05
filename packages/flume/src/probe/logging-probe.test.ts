@@ -238,19 +238,39 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	it("logs a dead-letter at error", () => {
-		probe.deadLettered(sub, message(4));
+	it("logs a parking at error with its cause", () => {
+		probe.parked(sub, message(4), "exhausted");
 
 		expect(logger.lines).toEqual([
 			{
 				level: "error",
-				event: "flume.dead_lettered",
+				event: "flume.parked",
 				fields: {
 					subscription: "send-email",
 					namespace: "svc",
 					topic: "user.created",
 					id: "1718-0",
 					deliveryCount: 4,
+					cause: "exhausted",
+				},
+			},
+		]);
+	});
+
+	it("logs a failed parking at error with its error", () => {
+		probe.parkFailed(sub, message(4), new Error("parking stream is full"));
+
+		expect(logger.lines).toEqual([
+			{
+				level: "error",
+				event: "flume.park_failed",
+				fields: {
+					subscription: "send-email",
+					namespace: "svc",
+					topic: "user.created",
+					id: "1718-0",
+					deliveryCount: 4,
+					error: "parking stream is full",
 				},
 			},
 		]);

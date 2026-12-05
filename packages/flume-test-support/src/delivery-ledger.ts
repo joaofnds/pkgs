@@ -92,7 +92,8 @@ const NOOP_PROBE: Probe = {
 	processed() {},
 	failed() {},
 	ackFailed() {},
-	deadLettered() {},
+	parked() {},
+	parkFailed() {},
 };
 const NOOP_HANDLER: EventHandler = { async handle() {} };
 

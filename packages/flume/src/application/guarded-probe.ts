@@ -1,3 +1,4 @@
+import { ParkingCause } from "../domain/dead-letter";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { observeSafely } from "../mechanism/observe-safely";
@@ -93,7 +94,7 @@ export class GuardedProbe {
 		sub: Subscription,
 		msg: DeliveredMessage,
 		error: unknown,
-		stage: "park" | "nack" | "extend",
+		stage: "nack" | "extend",
 		handlerInvoked: boolean,
 	): void {
 		observeSafely(() =>
@@ -152,15 +153,32 @@ export class GuardedProbe {
 		);
 	}
 
-	deadLettered(
+	parked(
 		sub: Subscription,
 		msg: DeliveredMessage,
+		cause: ParkingCause,
 		handlerInvoked?: boolean,
 	): void {
 		observeSafely(() =>
-			this.delegate.deadLettered(
+			this.delegate.parked(
 				observeSubscription(sub),
 				observeDelivery(msg, "park", handlerInvoked),
+				cause,
+			),
+		);
+	}
+
+	parkFailed(
+		sub: Subscription,
+		msg: DeliveredMessage,
+		error: unknown,
+		handlerInvoked?: boolean,
+	): void {
+		observeSafely(() =>
+			this.delegate.parkFailed(
+				observeSubscription(sub),
+				observeDelivery(msg, "park", handlerInvoked),
+				observeFailure(error),
 			),
 		);
 	}

@@ -155,7 +155,8 @@ describe(Dispatcher, () => {
 			processed: () => {},
 			failed: () => {},
 			ackFailed: () => {},
-			deadLettered: () => {},
+			parked: () => {},
+			parkFailed: () => {},
 		};
 
 		await dispatcher({ probe: recordingProbe }).dispatch(topic, {

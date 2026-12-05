@@ -96,9 +96,16 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 		probe.ackFailed(sub, msg, error);
 		return { recorded: probe.ackFailedCalls, expected: [{ sub, msg, error }] };
 	},
-	deadLettered(probe) {
-		probe.deadLettered(sub, msg);
-		return { recorded: probe.deadLetteredCalls, expected: [{ sub, msg }] };
+	parked(probe) {
+		probe.parked(sub, msg, "exhausted");
+		return {
+			recorded: probe.parkedCalls,
+			expected: [{ sub, msg, cause: "exhausted" }],
+		};
+	},
+	parkFailed(probe) {
+		probe.parkFailed(sub, msg, error);
+		return { recorded: probe.parkFailedCalls, expected: [{ sub, msg, error }] };
 	},
 };
 

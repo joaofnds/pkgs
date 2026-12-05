@@ -1,3 +1,4 @@
+import { ParkingCause } from "../domain/dead-letter";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { ConsumerFailure } from "./consumer-observation";
 import { ProcessingTiming } from "./processing-timing";
@@ -107,5 +108,15 @@ export interface Probe {
 		msg: DeliveryObservation,
 		error: FailureObservation,
 	): void;
-	deadLettered(sub: SubscriptionObservation, msg: DeliveryObservation): void;
+	parked(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		cause: ParkingCause,
+	): void;
+	/** The delivery stays pending, and a later delivery of it parks it. */
+	parkFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void;
 }

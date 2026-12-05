@@ -149,6 +149,16 @@ function oversizedFrame(): Uint8Array {
 }
 
 const INSTANCE = "0000000000000001";
+const PARKED = { acked: false, nacked: false, parked: true };
+const PENDING = { acked: false, nacked: false, parked: false };
+
+function settlementOf(delivery: FakeDeliveredMessage) {
+	return {
+		acked: delivery.acked,
+		nacked: delivery.nacked,
+		parked: delivery.parked !== undefined,
+	};
+}
 
 describe(Worker, () => {
 	const topic = new Topic("user.created");
@@ -400,8 +410,8 @@ describe(Worker, () => {
 			});
 		});
 
-		it("acknowledges the parked delivery", () => {
-			expect(delivery.acked).toBe(true);
+		it("settles the delivery through the park alone", () => {
+			expect(settlementOf(delivery)).toEqual(PARKED);
 		});
 	});
 
@@ -428,8 +438,8 @@ describe(Worker, () => {
 			expect(parked.body).toEqual(body);
 		});
 
-		it("acknowledges it", () => {
-			expect(redelivered.acked).toBe(true);
+		it("settles it through the park alone", () => {
+			expect(settlementOf(redelivered)).toEqual(PARKED);
 		});
 
 		it("never runs the handler", () => {
@@ -477,8 +487,8 @@ describe(Worker, () => {
 			});
 		});
 
-		it("acknowledges it", () => {
-			expect(delivery.acked).toBe(true);
+		it("settles it through the park alone", () => {
+			expect(settlementOf(delivery)).toEqual(PARKED);
 		});
 
 		it("never runs the handler", () => {
@@ -1003,7 +1013,8 @@ describe(Worker, () => {
 				});
 
 				it("reports neither a parking nor a failed settlement", () => {
-					expect(probe.deadLetteredCalls).toEqual([]);
+					expect(probe.parkedCalls).toEqual([]);
+					expect(probe.parkFailedCalls).toEqual([]);
 					expect(probe.settlementFailedCalls).toEqual([]);
 				});
 			});
@@ -1226,8 +1237,7 @@ describe(Worker, () => {
 		it("parks a fresh delivery at once as an invalid envelope", async () => {
 			const delivery = await broker.deliverFresh(sub, { id: "1", body });
 
-			expect(delivery.acked).toBe(true);
-			expect(delivery.nacked).toBe(false);
+			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(sub).details).toEqual({
 				source: { cause: "invalid-envelope", brokerId: "1" },
 				destination: sub.parkingAddress(),
@@ -1280,8 +1290,7 @@ describe(Worker, () => {
 		it("parks a fresh delivery at once with its cause and broker id", async () => {
 			const delivery = await broker.deliverFresh(sub, { id: "1", body });
 
-			expect(delivery.acked).toBe(true);
-			expect(delivery.nacked).toBe(false);
+			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(sub).details).toEqual({
 				source: { cause, brokerId: "1" },
 				destination: sub.parkingAddress(),
@@ -1307,11 +1316,7 @@ describe(Worker, () => {
 			source: { cause: "exhausted" },
 			deliveryCount: 5,
 		});
-		expect([handler.events.length, msg.nacked, msg.acked]).toEqual([
-			1,
-			false,
-			true,
-		]);
+		expect([handler.events.length, settlementOf(msg)]).toEqual([1, PARKED]);
 	});
 
 	describe("when a sixth delivery arrives past its five attempts", () => {
@@ -1340,8 +1345,12 @@ describe(Worker, () => {
 			expect(handler.events).toHaveLength(0);
 		});
 
+		it("reports the parking's cause as delivery-limit", () => {
+			expect(probe.parkedCalls[0].cause).toBe("delivery-limit");
+		});
+
 		it("reports it parked without the handler having run", () => {
-			expect(probe.deadLetteredCalls[0].msg).toMatchObject({
+			expect(probe.parkedCalls[0].msg).toMatchObject({
 				deliveryCount: 6,
 				handlerInvoked: false,
 			});
@@ -1463,8 +1472,7 @@ describe(Worker, () => {
 
 			const delivery = await broker.deliverFresh(sub, { id: "native-9", body });
 
-			expect(delivery.acked).toBe(true);
-			expect(delivery.nacked).toBe(false);
+			expect(settlementOf(delivery)).toEqual(PARKED);
 			const record = parkedRecord(sub);
 			expect(record.eventId).toEqual(eventId);
 			expect(record.body).toEqual(body);
@@ -1522,13 +1530,12 @@ describe(Worker, () => {
 				expect(parkedRecord(sub)).toMatchObject({ eventId, body });
 			});
 
-			it("acknowledges the parked delivery", () => {
-				expect(dead.acked).toBe(true);
-				expect(dead.nacked).toBe(false);
+			it("settles the delivery through the park alone", () => {
+				expect(settlementOf(dead)).toEqual(PARKED);
 			});
 
-			it("reports the parking", () => {
-				expect(probe.deadLetteredCalls).toHaveLength(1);
+			it("reports the parking as exhausted", () => {
+				expect(probe.parkedCalls).toMatchObject([{ cause: "exhausted" }]);
 			});
 		});
 
@@ -1555,8 +1562,8 @@ describe(Worker, () => {
 				expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
 			});
 
-			it("acknowledges the parked delivery", () => {
-				expect(dead.acked).toBe(true);
+			it("settles the delivery through the park alone", () => {
+				expect(settlementOf(dead)).toEqual(PARKED);
 			});
 		});
 
@@ -1643,20 +1650,6 @@ describe(Worker, () => {
 			expect(probe.processedCalls).toHaveLength(0);
 		});
 
-		it("reports ackFailed, not deadLettered, when the dead-letter ack fails", async () => {
-			handler.shouldFail = true;
-			const sub = subscription({ maxAttempts: 1 });
-			await running(sub);
-			const body = envelopeBytes({ x: 1 });
-			broker.failAcksWith(ackError);
-
-			await broker.deliverFresh(sub, { id: "1", body });
-
-			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
-			expect(probe.ackFailedCalls).toHaveLength(1);
-			expect(probe.deadLetteredCalls).toHaveLength(0);
-		});
-
 		it("leaves the delivery unacknowledged when the probe throws too", async () => {
 			const sub = subscription();
 			await running(sub, { probe: new ThrowingProbe() });
@@ -1668,6 +1661,50 @@ describe(Worker, () => {
 			});
 
 			expect(msg.acked).toBe(false);
+		});
+	});
+
+	describe("when the park fails", () => {
+		const parkError = new Error("parking refused");
+		let dead: FakeDeliveredMessage;
+		let sub: Subscription;
+
+		beforeEach(async () => {
+			handler.shouldFail = true;
+			sub = subscription({ maxAttempts: 1 });
+			await running(sub);
+			broker.failParksWith(parkError);
+
+			await broker.publish(sub.topic, envelopeBytes({ x: 1 }), eventId);
+			await broker.idle();
+			dead = broker.deliveries[0];
+		});
+
+		it("propagates the park's refusal to the consumer", async () => {
+			const delivering = broker.deliverFresh(sub, {
+				id: "2",
+				body: envelopeBytes({ x: 2 }),
+			});
+
+			expect(await rejectionOf(delivering)).toBe(parkError);
+		});
+
+		it("leaves the delivery pending for a later delivery to park", () => {
+			expect(settlementOf(dead)).toEqual(PENDING);
+		});
+
+		it("stores no dead letter", () => {
+			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(0);
+		});
+
+		it("reports parkFailed with the park's error", () => {
+			expect(probe.parkFailedCalls).toMatchObject([
+				{ error: { name: parkError.name, message: parkError.message } },
+			]);
+		});
+
+		it("reports no parking", () => {
+			expect(probe.parkedCalls).toEqual([]);
 		});
 	});
 
@@ -1698,7 +1735,7 @@ describe(Worker, () => {
 			expect(msg.nacked).toBe(true);
 		});
 
-		it("still parks and acks an exhausted message", async () => {
+		it("still parks an exhausted message", async () => {
 			handler.shouldFail = true;
 			const sub = subscription({ maxAttempts: 1 });
 			await running(sub, { probe: new ThrowingProbe() });
@@ -1706,8 +1743,7 @@ describe(Worker, () => {
 
 			const dead = await broker.deliverFresh(sub, { id: "1", body });
 
-			expect(dead.acked).toBe(true);
-			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
+			expect(settlementOf(dead)).toEqual(PARKED);
 		});
 	});
 
@@ -1799,7 +1835,7 @@ describe(Worker, () => {
 			]);
 		});
 
-		it("acks before reporting a dead-letter", async () => {
+		it("settles the park before reporting it", async () => {
 			handler.shouldFail = true;
 			const sub = subscription({ maxAttempts: 1 });
 			await running(sub, { probe: order, consumer: order.observe(broker) });
@@ -1809,7 +1845,7 @@ describe(Worker, () => {
 
 			expect(order.calls).toEqual([
 				{ call: "failed", acked: false, nacked: false },
-				{ call: "deadLettered", acked: true, nacked: false },
+				{ call: "parked", acked: false, nacked: false, parked: true },
 			]);
 		});
 	});

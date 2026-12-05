@@ -47,7 +47,7 @@ describe(GuardedProbe, () => {
 		},
 		settlementFailed: {
 			call: (target, msg) =>
-				target.settlementFailed(sub, msg, new Error("boom"), "park", true),
+				target.settlementFailed(sub, msg, new Error("boom"), "nack", true),
 			recorded: (delegate) => delegate.settlementFailedCalls,
 		},
 		consumerEnded: {
@@ -100,9 +100,13 @@ describe(GuardedProbe, () => {
 			call: (target, msg) => target.ackFailed(sub, msg, new Error("boom")),
 			recorded: (delegate) => delegate.ackFailedCalls,
 		},
-		deadLettered: {
-			call: (target, msg) => target.deadLettered(sub, msg),
-			recorded: (delegate) => delegate.deadLetteredCalls,
+		parked: {
+			call: (target, msg) => target.parked(sub, msg, "exhausted"),
+			recorded: (delegate) => delegate.parkedCalls,
+		},
+		parkFailed: {
+			call: (target, msg) => target.parkFailed(sub, msg, new Error("boom")),
+			recorded: (delegate) => delegate.parkFailedCalls,
 		},
 	};
 	let delegate: FakeProbe;

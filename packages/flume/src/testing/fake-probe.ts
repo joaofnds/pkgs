@@ -1,3 +1,4 @@
+import { ParkingCause } from "../domain/dead-letter";
 import {
 	ConsumerEndObservation,
 	DeliveryObservation,
@@ -34,9 +35,16 @@ export interface AckFailedCall {
 	error: FailureObservation;
 }
 
-export interface DeadLetteredCall {
+export interface ParkedCall {
 	sub: SubscriptionObservation;
 	msg: DeliveryObservation;
+	cause: ParkingCause;
+}
+
+export interface ParkFailedCall {
+	sub: SubscriptionObservation;
+	msg: DeliveryObservation;
+	error: FailureObservation;
 }
 
 export class FakeProbe implements Required<Probe> {
@@ -47,7 +55,8 @@ export class FakeProbe implements Required<Probe> {
 	readonly processedCalls: ProcessedCall[] = [];
 	readonly failedCalls: FailedCall[] = [];
 	readonly ackFailedCalls: AckFailedCall[] = [];
-	readonly deadLetteredCalls: DeadLetteredCall[] = [];
+	readonly parkedCalls: ParkedCall[] = [];
+	readonly parkFailedCalls: ParkFailedCall[] = [];
 	readonly consumerEndings: ConsumerEndObservation[] = [];
 	readonly policyFailures: FailureObservation[] = [];
 	readonly topologyDrifts: TopologyDriftObservation[] = [];
@@ -113,7 +122,19 @@ export class FakeProbe implements Required<Probe> {
 		this.ackFailedCalls.push({ sub, msg, error });
 	}
 
-	deadLettered(sub: SubscriptionObservation, msg: DeliveryObservation): void {
-		this.deadLetteredCalls.push({ sub, msg });
+	parked(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		cause: ParkingCause,
+	): void {
+		this.parkedCalls.push({ sub, msg, cause });
+	}
+
+	parkFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void {
+		this.parkFailedCalls.push({ sub, msg, error });
 	}
 }

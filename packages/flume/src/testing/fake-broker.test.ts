@@ -156,14 +156,6 @@ describe(FakeBroker, () => {
 
 			expect(broker.publishedTo(parking)).toHaveLength(1);
 		});
-
-		it("acknowledges the current delivery after parking it", async () => {
-			await fresh.park(parking, fresh.body);
-
-			await fresh.ack();
-
-			expect(fresh.acked).toBe(true);
-		});
 	});
 
 	it("refuses a redelivery with a fresh-delivery count", async () => {
@@ -211,6 +203,21 @@ describe(FakeBroker, () => {
 
 		expect(await rejectionOf(msg.ack())).toBe(seeded);
 		expect(msg.acked).toBe(false);
+	});
+
+	it("fails delivered parks with the seeded error, leaving the message unparked", async () => {
+		const seeded = new Error("parking refused");
+		broker.failParksWith(seeded);
+
+		const msg = await broker.deliverFresh(sub, {
+			id: "1",
+			body: new Uint8Array(),
+		});
+
+		expect(await rejectionOf(msg.park(sub.parkingAddress(), msg.body))).toBe(
+			seeded,
+		);
+		expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(0);
 	});
 
 	it("records every published message", async () => {
@@ -556,6 +563,19 @@ describe(FakeBroker, () => {
 
 		it("never redelivers an acknowledged delivery once its lease ends", async () => {
 			const charge = await member(subscription("charge"), ack);
+			await publish(1);
+			await broker.idle();
+
+			clock.advance(DEFAULT_LEASE_MS);
+			await broker.idle();
+
+			expect(attempts(charge.seen)).toEqual([[1, 1]]);
+		});
+
+		it("never redelivers a parked delivery once its lease ends", async () => {
+			const charge = await member(subscription("charge"), async (msg) => {
+				await msg.park(subscription("charge").parkingAddress(), msg.body);
+			});
 			await publish(1);
 			await broker.idle();
 

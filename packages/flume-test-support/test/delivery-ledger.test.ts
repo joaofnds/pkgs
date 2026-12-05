@@ -819,13 +819,13 @@ describe(DeliveryLedger, () => {
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 
-		it("counts the handled delivery, both redeliveries after lost acknowledgements and both parked records", () => {
+		it("counts the handled delivery, the redelivery its park settled and both parked records", () => {
 			ledger.observe(parked(charge));
 
 			ledger.observe(parked(charge, "parked-2"));
 
 			expect(ledger.counts(charge, ORDER)).toEqual({
-				deliveries: 3,
+				deliveries: 2,
 				effects: 0,
 				parking: 2,
 			});

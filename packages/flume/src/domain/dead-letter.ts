@@ -41,6 +41,7 @@ export interface UnreadableSource {
 	readonly provenance?: QuarantineProvenance;
 }
 export type ParkingSource = ReadableSource | UnreadableSource;
+export type ParkingCause = ParkingSource["cause"];
 export interface ParkingDetails {
 	readonly source: ParkingSource;
 	readonly destination: ParkingAddress;

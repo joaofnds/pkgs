@@ -58,6 +58,7 @@ export class FakeBroker implements Broker {
 	private readonly idleWaiters: (() => void)[] = [];
 	private callbacksRunning = 0;
 	private ackError: unknown;
+	private parkError: unknown;
 	private declareError: unknown;
 	private closeError: unknown;
 	private consumerStopError: unknown;
@@ -215,6 +216,10 @@ export class FakeBroker implements Broker {
 
 	failAcksWith(error: unknown): void {
 		this.ackError = error;
+	}
+
+	failParksWith(error: unknown): void {
+		this.parkError = error;
 	}
 
 	refusePublishes(cause: PublishRefusedReason): void {
@@ -461,6 +466,7 @@ export class FakeBroker implements Broker {
 			},
 		);
 		if (this.ackError !== undefined) delivered.failAckWith(this.ackError);
+		if (this.parkError !== undefined) delivered.failParkWith(this.parkError);
 
 		return delivered;
 	}

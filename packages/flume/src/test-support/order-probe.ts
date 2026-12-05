@@ -3,9 +3,10 @@ import { Probe } from "../ports/probe";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 
 export interface ProbeCall {
-	call: "published" | "processed" | "failed" | "ackFailed" | "deadLettered";
+	call: "published" | "processed" | "failed" | "ackFailed" | "parked";
 	acked: boolean;
 	nacked: boolean;
+	parked?: true;
 }
 
 export class OrderProbe implements Probe {
@@ -48,15 +49,22 @@ export class OrderProbe implements Probe {
 		this.record("ackFailed");
 	}
 
-	deadLettered(): void {
-		this.record("deadLettered");
+	parked(): void {
+		this.record("parked");
 	}
+
+	parkFailed(): void {}
 
 	private record(call: ProbeCall["call"]): void {
 		if (!this.current)
 			throw new Error("expected a broker delivery before its probe event");
 
-		const { acked, nacked } = this.current;
-		this.calls.push({ call, acked, nacked });
+		const { acked, nacked, parked } = this.current;
+		this.calls.push({
+			call,
+			acked,
+			nacked,
+			...(parked !== undefined && { parked: true }),
+		});
 	}
 }

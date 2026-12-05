@@ -34,7 +34,10 @@ export class ThrowingProbe implements Required<Probe> {
 	ackFailed(): void {
 		throw new Error("probe boom");
 	}
-	deadLettered(): void {
+	parked(): void {
+		throw new Error("probe boom");
+	}
+	parkFailed(): void {
 		throw new Error("probe boom");
 	}
 }

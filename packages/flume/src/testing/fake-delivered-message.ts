@@ -6,7 +6,7 @@ import { PublishedMessage } from "./published-message";
 
 export interface DeliverySession {
 	isCurrent(): boolean;
-	settle(outcome: "acked" | "nacked"): void;
+	settle(outcome: "acked" | "nacked" | "parked"): void;
 	extend(): void;
 }
 
@@ -22,6 +22,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	retryDelayMs?: number;
 	parked?: PublishedMessage;
 	private ackError: unknown;
+	private parkError: unknown;
 	private extensionError: unknown;
 	private extensionReply: Promise<void> = Promise.resolve();
 	private claimedElsewhere = false;
@@ -41,9 +42,11 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 	async park(destination: ParkingAddress, frame: Bytes): Promise<Hold> {
 		if (this.fenced()) return "fenced";
+		if (this.parkError !== undefined) throw this.parkError;
 
 		await this.binding?.publish(destination, frame);
 		this.parked = new PublishedMessage(destination, frame);
+		this.binding?.settle("parked");
 		return "held";
 	}
 
@@ -55,6 +58,10 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 	failExtensionsWith(error: unknown): void {
 		this.extensionError = error;
+	}
+
+	failParkWith(error: unknown): void {
+		this.parkError = error;
 	}
 
 	failAckWith(error: unknown): void {

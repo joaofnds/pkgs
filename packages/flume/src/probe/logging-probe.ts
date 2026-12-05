@@ -1,3 +1,4 @@
+import { ParkingCause } from "../domain/dead-letter";
 import {
 	ConsumerEndObservation,
 	DeliveryObservation,
@@ -104,11 +105,26 @@ export class LoggingProbe implements Probe {
 		});
 	}
 
-	deadLettered(
+	parked(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
+		cause: ParkingCause,
 	): void | PromiseLike<void> {
-		return this.logger.error("flume.dead_lettered", this.context(sub, msg));
+		return this.logger.error("flume.parked", {
+			...this.context(sub, msg),
+			cause,
+		});
+	}
+
+	parkFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void | PromiseLike<void> {
+		return this.logger.error("flume.park_failed", {
+			...this.context(sub, msg),
+			error: error.message,
+		});
 	}
 
 	private context(
