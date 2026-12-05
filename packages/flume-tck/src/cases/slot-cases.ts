@@ -1,8 +1,11 @@
-import { EventHandler } from "@joaofnds/flume";
+import { DEFAULT_SLOTS, EventHandler } from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";
 import { Gate } from "../gate";
+
+const FLEET_SIZE = 17;
+const QUEUED_EVENTS = 100;
 
 type Holder = "two slots" | "default slots" | "one slot";
 
@@ -67,6 +70,41 @@ export const slotCases = {
 					"one slot": runs.items.filter((run) => run === "one slot").length,
 				},
 				expected: { "two slots": 2, "default slots": 4, "one slot": 1 },
+			});
+		},
+
+	"runs the slots of every instance at once, with no ceiling across the fleet":
+		async (fixture: ContractFixture) => {
+			const runs = fixture.collector<number>();
+			const released = fixture.gate();
+			const fleet = [];
+			for (let instance = 0; instance < FLEET_SIZE; instance++) {
+				const app = fixture.instance();
+				app.topic(fixture.topic);
+				app.on(fixture.topic, "charge", {
+					async handle() {
+						runs.add(instance);
+						await released.passed;
+					},
+				});
+				await app.start();
+				fleet.push(app);
+			}
+
+			for (let event = 1; event <= QUEUED_EVENTS; event++)
+				await fleet[event % FLEET_SIZE]?.emit(fixture.topic, event);
+			await fixture.until(
+				"every instance runs as many events as its slots",
+				() => runs.items.length >= FLEET_SIZE * DEFAULT_SLOTS,
+			);
+
+			assertClaim({
+				claim: "each of the 17 instances runs its four slots at once",
+				actual: Array.from(
+					{ length: FLEET_SIZE },
+					(_, instance) => runs.items.filter((run) => run === instance).length,
+				),
+				expected: Array.from({ length: FLEET_SIZE }, () => DEFAULT_SLOTS),
 			});
 		},
 };

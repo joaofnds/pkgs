@@ -5,6 +5,7 @@ import { Deliver } from "../src/broker-decorator";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { AnswersHeldWhenFenced } from "./mutants/answers-held-when-fenced";
+import { CapsTheFleet, FleetSeats } from "./mutants/caps-the-fleet";
 import { ConnectsOnce } from "./mutants/connects-once";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
 import { CreatesNoPositions } from "./mutants/creates-no-positions";
@@ -235,6 +236,14 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new RunsPastItsSlots(healthy),
 			failsOn:
 				"each instance runs as many events as its slots, and reads none it cannot run",
+		},
+	"runs the slots of every instance at once, with no ceiling across the fleet":
+		{
+			decorator: () => {
+				const seats = new FleetSeats(64);
+				return (healthy) => new CapsTheFleet(healthy, seats);
+			},
+			failsOn: "every instance runs as many events as its slots",
 		},
 	"fences a holder paused past its lease, which then hands nothing back": {
 		decorator: () => (healthy) => new AnswersHeldWhenFenced(healthy),
