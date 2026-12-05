@@ -89,6 +89,11 @@ export class FakeGroup {
 		const msg = member.message(delivery, {
 			isCurrent: () => this.held.has(msg),
 			settle: (outcome) => {
+				if (!this.held.has(msg)) {
+					this.acknowledgeElsewhere(delivery.entry);
+					return;
+				}
+
 				this.free(msg, held);
 				held.cancelLease();
 				if (outcome === "nacked") this.retry(held);
@@ -106,6 +111,19 @@ export class FakeGroup {
 		member.inFlight += 1;
 		this.held.set(msg, held);
 		void member.deliver(msg).catch(() => {});
+	}
+
+	private acknowledgeElsewhere(entry: GroupEntry): void {
+		for (const [msg, held] of this.held)
+			if (held.entry.id === entry.id) {
+				this.free(msg, held);
+				held.cancelLease();
+			}
+
+		const waiting = this.ready.findIndex(
+			(ready) => ready.entry.id === entry.id,
+		);
+		if (waiting >= 0) this.ready.splice(waiting, 1);
 	}
 
 	private expire(msg: FakeDeliveredMessage, held: HeldDelivery): void {

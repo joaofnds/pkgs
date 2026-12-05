@@ -1,6 +1,7 @@
 import {
 	Bytes,
 	DeliveredMessage,
+	Hold,
 	SettlementUnconfirmedError,
 	Topic,
 } from "@joaofnds/flume";
@@ -25,15 +26,17 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		if (!(await this.msg.ackAck())) throw new SettlementUnconfirmedError();
 	}
 
-	async extend(): Promise<void> {
+	async extend(): Promise<Hold> {
 		this.msg.working();
+		return "held";
 	}
 
-	async nack(delayMs?: number): Promise<void> {
+	async nack(delayMs?: number): Promise<Hold> {
 		this.msg.nak(delayMs);
+		return "held";
 	}
 
-	async park(): Promise<void> {
+	async park(): Promise<Hold> {
 		throw new SettlementNotBuiltError("park");
 	}
 }

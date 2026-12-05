@@ -9,7 +9,7 @@ import { Subscription } from "../domain/subscription";
 import { UnsupportedEnvelopeVersionError } from "../domain/unsupported-envelope-version-error";
 import { Clock } from "../ports/clock";
 import { Codec } from "../ports/codec";
-import { DeliveredMessage } from "../ports/consumer";
+import { DeliveredMessage, Hold } from "../ports/consumer";
 import { DeliveryStage } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { RetryDelayPolicy } from "../ports/recovery/retry-delay-policy";
@@ -167,6 +167,7 @@ export class WorkerAttempt {
 	private async park(source: ParkingSource): Promise<void> {
 		const { msg, sub } = this;
 		const destination = sub.parkingAddress(this.instanceId);
+		let hold: Hold;
 		try {
 			const frame = new DeadLetter({
 				body: msg.body,
@@ -178,11 +179,13 @@ export class WorkerAttempt {
 				},
 			}).toBytes();
 			this.assertCanSettle();
-			await msg.park(destination, frame);
+			hold = await msg.park(destination, frame);
 		} catch (error) {
 			this.probe.settlementFailed(sub, msg, error, "park", this.invoked);
 			throw error;
 		}
+		if (hold === "fenced") return;
+
 		if (await this.ack()) this.probe.deadLettered(sub, msg, this.invoked);
 	}
 	private async ack(): Promise<boolean> {

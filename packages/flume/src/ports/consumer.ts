@@ -9,6 +9,12 @@ import { FlumeInstance } from "./flume-instance";
 import { Publisher } from "./publisher";
 import { TopologyStore } from "./topology-store";
 
+/**
+ * `fenced` when the holder can no longer show that it holds the delivery,
+ * since another instance may have claimed it, and the holder then did nothing.
+ */
+export type Hold = "held" | "fenced";
+
 export interface DeliveredMessage {
 	/** Native idle-based brokers retain the delivery when it is negatively acknowledged. */
 	readonly retrySchedule?: "native-idle" | "delayed-nack";
@@ -26,14 +32,15 @@ export interface DeliveredMessage {
 	readonly deliveryCount: number;
 	readonly instanceId?: string;
 	/** Confirm parking through the original delivery session before settling it. */
-	park(destination: ParkingAddress, frame: Bytes): Promise<void>;
+	park(destination: ParkingAddress, frame: Bytes): Promise<Hold>;
+	/** Settles the delivery even when it is fenced, since its work is done. */
 	ack(): Promise<void>;
-	nack(delayMs?: number): Promise<void>;
+	nack(delayMs?: number): Promise<Hold>;
 	/**
 	 * Keeps the delivery held for another lease. Rejects when the broker did
 	 * not take the extension, and the delivery then keeps the lease it had.
 	 */
-	extend(): Promise<void>;
+	extend(): Promise<Hold>;
 }
 
 export interface RunningConsumer {

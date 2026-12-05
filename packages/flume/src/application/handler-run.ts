@@ -43,7 +43,12 @@ export class HandlerRun {
 	private scheduleExtension(): CancelTimer {
 		return this.clock.after(Math.floor(this.sub.leaseMs / 3), () => {
 			this.cancelExtension = this.scheduleExtension();
-			this.msg.extend().catch(() => {});
+			this.msg.extend().then(
+				(hold) => {
+					if (hold === "fenced") this.stopExtending();
+				},
+				() => {},
+			);
 		});
 	}
 }

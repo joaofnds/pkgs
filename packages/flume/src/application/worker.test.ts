@@ -42,7 +42,7 @@ import {
 	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
-import { settlesWithinATurn } from "../test-support/event-loop-turn";
+import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { OrderProbe } from "../test-support/order-probe";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -803,6 +803,53 @@ describe(Worker, () => {
 				extensions: 12,
 				acked: true,
 				deliveryCount: 1,
+			});
+		});
+
+		describe("when another instance claims the delivery", () => {
+			beforeEach(async () => {
+				clock.advance(1_666);
+				delivered.fence();
+			});
+
+			it("stops extending it once an extension finds it fenced", async () => {
+				for (const _ of [1, 2, 3]) {
+					clock.advance(1_666);
+					await nextTurn();
+				}
+
+				expect(delivered).toMatchObject({
+					extensions: 1,
+					fencedExtensions: 1,
+				});
+			});
+
+			it("still acknowledges it once the handler succeeds", async () => {
+				release.resolve();
+				await pending;
+
+				expect(delivered.acked).toBe(true);
+				expect(probe.processedCalls).toHaveLength(1);
+			});
+
+			it("leaves it unsettled for the new holder when the handler fails", async () => {
+				release.reject(new Error("charge declined"));
+				await pending;
+
+				expect(delivered).toMatchObject({ acked: false, nacked: false });
+				expect(probe.failedCalls.map(({ error }) => error)).toEqual([
+					{ name: "Error", message: "charge declined" },
+				]);
+				expect(probe.settlementFailedCalls).toEqual([]);
+			});
+
+			it("neither parks nor acknowledges it when the handler fails permanently", async () => {
+				release.reject(new PermanentFailure("account closed"));
+				await pending;
+
+				expect(delivered).toMatchObject({ acked: false, parked: undefined });
+				expect(probe.deadLetteredCalls).toEqual([]);
+				expect(probe.settlementFailedCalls).toEqual([]);
 			});
 		});
 	});

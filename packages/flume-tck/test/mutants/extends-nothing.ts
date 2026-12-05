@@ -10,7 +10,7 @@ export class ExtendsNothing extends BrokerDecorator {
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(
 			sub,
-			(msg) => deliver(altered(msg, { extend: async () => {} })),
+			(msg) => deliver(altered(msg, { extend: async () => "held" })),
 			signal,
 		);
 	}

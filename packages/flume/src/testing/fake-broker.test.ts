@@ -13,7 +13,6 @@ import {
 	PublishRejectedError,
 	Retention,
 	RetryPolicy,
-	SettlementUnconfirmedError,
 	Subscription,
 	Topic,
 	TopicDeclaration,
@@ -124,18 +123,15 @@ describe(FakeBroker, () => {
 			});
 		});
 
-		it("refuses parking from the stopped member", async () => {
-			expect(await rejectionOf(old.park(parking, old.body))).toBeInstanceOf(
-				SettlementUnconfirmedError,
-			);
+		it("parks nothing for the stopped member, which finds the delivery fenced", async () => {
+			expect(await old.park(parking, old.body)).toBe("fenced");
 			expect(broker.publishedTo(parking)).toHaveLength(0);
 		});
 
-		it("refuses an acknowledgement from the stopped member", async () => {
-			expect(await rejectionOf(old.ack())).toBeInstanceOf(
-				SettlementUnconfirmedError,
-			);
-			expect(old.acked).toBe(false);
+		it("accepts an acknowledgement from the stopped member", async () => {
+			await old.ack();
+
+			expect(old.acked).toBe(true);
 		});
 
 		it("refuses parking at another subscription's address", async () => {
@@ -361,9 +357,10 @@ describe(FakeBroker, () => {
 		});
 
 		it("redelivers a nacked message as the next attempt", async () => {
-			const charge = await member(subscription("charge"), (msg) =>
-				msg.deliveryCount === 1 ? msg.nack() : msg.ack(),
-			);
+			const charge = await member(subscription("charge"), async (msg) => {
+				if (msg.deliveryCount === 1) await msg.nack();
+				else await msg.ack();
+			});
 
 			await publish(1);
 			await broker.idle();
@@ -489,16 +486,47 @@ describe(FakeBroker, () => {
 			expect(attempts(charge.seen)).toEqual([[1, 1]]);
 		});
 
-		it("refuses settlement from a holder whose lease ended", async () => {
+		it("finds a delivery fenced once its lease ended", async () => {
 			const charge = await member(subscription("charge"), hold);
 			await publish(1);
 			await broker.idle();
 			clock.advance(DEFAULT_LEASE_MS);
 			await broker.idle();
 
-			const late = await rejectionOf(charge.seen[0].ack());
+			const late = [
+				await charge.seen[0].extend(),
+				await charge.seen[0].nack(),
+				await charge.seen[0].park(
+					subscription("charge").parkingAddress(),
+					new Uint8Array(),
+				),
+			];
 
-			expect(late).toBeInstanceOf(SettlementUnconfirmedError);
+			expect(late).toEqual(["fenced", "fenced", "fenced"]);
+			expect(charge.seen[0]).toMatchObject({
+				extensions: 0,
+				nacked: false,
+				parked: undefined,
+			});
+		});
+
+		it("settles the message for every holder when a fenced holder acknowledges it", async () => {
+			const charge = await member(subscription("charge"), hold);
+			await publish(1);
+			await broker.idle();
+			clock.advance(DEFAULT_LEASE_MS);
+			await broker.idle();
+
+			await charge.seen[0].ack();
+			const current = await charge.seen[1].nack();
+			clock.advance(DEFAULT_LEASE_MS);
+			await broker.idle();
+
+			expect(current).toBe("fenced");
+			expect(attempts(charge.seen)).toEqual([
+				[1, 1],
+				[1, 2],
+			]);
 		});
 
 		it("hands a stopped member's unsettled delivery to another member as the next attempt", async () => {
@@ -510,6 +538,18 @@ describe(FakeBroker, () => {
 			await broker.idle();
 
 			expect(attempts(surviving.seen)).toEqual([[1, 2]]);
+		});
+
+		it("delivers no more a message its stopped holder acknowledged before another member joined", async () => {
+			const holding = await member(subscription("charge"), hold);
+			await publish(1);
+			await holding.running.stop();
+
+			await holding.seen[0].ack();
+			const joining = await member(subscription("charge"), ack);
+			await broker.idle();
+
+			expect(attempts(joining.seen)).toEqual([]);
 		});
 
 		it("hands a stopped member's unsettled delivery on only once", async () => {
@@ -525,14 +565,14 @@ describe(FakeBroker, () => {
 			expect(attempts(surviving.seen)).toEqual([[1, 2]]);
 		});
 
-		it("refuses a second settlement of a routed delivery", async () => {
+		it("finds an acknowledged delivery fenced", async () => {
 			const charge = await member(subscription("charge"), ack);
 			await publish(1);
 			await broker.idle();
 
-			const again = rejectionOf(charge.seen[0].nack());
+			const again = await charge.seen[0].nack();
 
-			expect(await again).toBeInstanceOf(SettlementUnconfirmedError);
+			expect(again).toBe("fenced");
 			expect(attempts(charge.seen)).toEqual([[1, 1]]);
 		});
 

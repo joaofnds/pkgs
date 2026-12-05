@@ -1,4 +1,4 @@
-import { Bytes, DeliveredMessage, Topic } from "@joaofnds/flume";
+import { Bytes, DeliveredMessage, Hold, Topic } from "@joaofnds/flume";
 import { InvalidRedisEntryError } from "./invalid-redis-entry-error";
 import { ENVELOPE_FIELD } from "./redis-keys";
 import { SettlementNotBuiltError } from "./settlement-not-built-error";
@@ -53,15 +53,17 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		return this.settlement.acknowledge(this.id);
 	}
 
-	extend(): Promise<void> {
-		return this.settlement.extend(this.id);
+	async extend(): Promise<Hold> {
+		await this.settlement.extend(this.id);
+		return "held";
 	}
 
-	nack(delayMs?: number): Promise<void> {
-		return this.settlement.handBack(this.id, delayMs);
+	async nack(delayMs?: number): Promise<Hold> {
+		await this.settlement.handBack(this.id, delayMs);
+		return "held";
 	}
 
-	async park(): Promise<void> {
+	async park(): Promise<Hold> {
 		throw new SettlementNotBuiltError("park");
 	}
 }

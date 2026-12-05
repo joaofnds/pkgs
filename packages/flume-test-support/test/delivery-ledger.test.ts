@@ -11,6 +11,7 @@ import {
 	Envelope,
 	EventId,
 	Flume,
+	Hold,
 	JsonCodec,
 	ParkingAddress,
 	PreparedConsumer,
@@ -153,7 +154,7 @@ class RelabelledMessage implements DeliveredMessage {
 		this.deliveryCount = inner.deliveryCount;
 	}
 
-	park(destination: ParkingAddress, frame: Bytes): Promise<void> {
+	park(destination: ParkingAddress, frame: Bytes): Promise<Hold> {
 		return this.inner.park(destination, frame);
 	}
 
@@ -161,11 +162,11 @@ class RelabelledMessage implements DeliveredMessage {
 		return this.inner.ack();
 	}
 
-	nack(delayMs?: number): Promise<void> {
+	nack(delayMs?: number): Promise<Hold> {
 		return this.inner.nack(delayMs);
 	}
 
-	extend(): Promise<void> {
+	extend(): Promise<Hold> {
 		return this.inner.extend();
 	}
 }

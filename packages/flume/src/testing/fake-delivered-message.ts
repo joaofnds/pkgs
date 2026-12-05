@@ -1,8 +1,7 @@
 import { ParkingAddress } from "../domain/parking-address";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
-import { DeliveredMessage } from "../ports/consumer";
-import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
+import { DeliveredMessage, Hold } from "../ports/consumer";
 import { PublishedMessage } from "./published-message";
 
 export interface DeliverySession {
@@ -19,9 +18,11 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	acked = false;
 	nacked = false;
 	extensions = 0;
+	fencedExtensions = 0;
 	retryDelayMs?: number;
 	parked?: PublishedMessage;
 	private ackError: unknown;
+	private claimedElsewhere = false;
 
 	constructor(
 		readonly topic: Topic,
@@ -32,10 +33,17 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		private readonly binding?: DeliveryBinding,
 	) {}
 
-	async park(destination: ParkingAddress, frame: Bytes): Promise<void> {
-		this.requireCurrent();
+	/** Fences the delivery, as when another instance claims it. */
+	fence(): void {
+		this.claimedElsewhere = true;
+	}
+
+	async park(destination: ParkingAddress, frame: Bytes): Promise<Hold> {
+		if (this.fenced()) return "fenced";
+
 		await this.binding?.publish(destination, frame);
 		this.parked = new PublishedMessage(destination, frame);
+		return "held";
 	}
 
 	failAckWith(error: unknown): void {
@@ -43,7 +51,6 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	}
 
 	async ack(): Promise<void> {
-		this.requireCurrent();
 		if (this.ackError !== undefined) {
 			throw this.ackError;
 		}
@@ -51,20 +58,27 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.binding?.settle("acked");
 	}
 
-	async nack(delayMs?: number): Promise<void> {
-		this.requireCurrent();
+	async nack(delayMs?: number): Promise<Hold> {
+		if (this.fenced()) return "fenced";
+
 		this.nacked = true;
 		this.retryDelayMs = delayMs;
 		this.binding?.settle("nacked");
+		return "held";
 	}
 
-	async extend(): Promise<void> {
+	async extend(): Promise<Hold> {
+		if (this.fenced()) {
+			this.fencedExtensions += 1;
+			return "fenced";
+		}
+
 		this.extensions += 1;
 		this.binding?.extend();
+		return "held";
 	}
 
-	private requireCurrent(): void {
-		if (this.binding && !this.binding.isCurrent())
-			throw new SettlementUnconfirmedError();
+	private fenced(): boolean {
+		return this.claimedElsewhere || this.binding?.isCurrent() === false;
 	}
 }

@@ -10,7 +10,15 @@ export class NackAcknowledges extends BrokerDecorator {
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(
 			sub,
-			(msg) => deliver(altered(msg, { nack: () => msg.ack() })),
+			(msg) =>
+				deliver(
+					altered(msg, {
+						nack: async () => {
+							await msg.ack();
+							return "held";
+						},
+					}),
+				),
 			signal,
 		);
 	}
