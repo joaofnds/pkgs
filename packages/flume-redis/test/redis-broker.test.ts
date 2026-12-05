@@ -18,10 +18,12 @@ import {
 	Declarer,
 	DeliveredMessage,
 	DeliveryMode,
+	EventHandler,
 	EventId,
 	Flume,
 	FlumeInstance,
 	MIN_LEASE_MS,
+	PUBLISH_WINDOW_MAX_COUNT,
 	PublishRefusedError,
 	PublishRejectedError,
 	Retention,
@@ -57,6 +59,35 @@ import { brokerUrl } from "./broker-url";
 import { ServerFaults } from "./server-faults";
 
 const HOUR_MS = 60 * 60 * 1000;
+const OUTAGE_SECONDS = 60;
+
+class HeldHandler implements EventHandler {
+	running = 0;
+	private readonly released = Promise.withResolvers<void>();
+
+	async handle(): Promise<void> {
+		this.running++;
+		await this.released.promise;
+	}
+
+	release(): void {
+		this.released.resolve();
+	}
+}
+
+function outcomeOf(emit: Promise<void>): Promise<string> {
+	return emit.then(
+		() => "stored",
+		(error: unknown) =>
+			error instanceof PublishRefusedError ? error.reason : String(error),
+	);
+}
+
+function tally(outcomes: readonly string[]): Record<string, number> {
+	const counts: Record<string, number> = {};
+	for (const outcome of outcomes) counts[outcome] = (counts[outcome] ?? 0) + 1;
+	return counts;
+}
 const random = new SystemRandom();
 
 interface MonitoredCommand {
@@ -1998,6 +2029,67 @@ describe("RedisBroker", () => {
 				processed: [2],
 			});
 		}, 30_000);
+	});
+
+	describe("when the server is unreachable for a minute under publish load", () => {
+		it("refuses every emit as disconnected and stores none", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const topic = uniqueTopic();
+			const handler = new HeldHandler();
+			const built: Broker[] = [];
+			const flume = new Flume({
+				namespace: "billing",
+				broker: (instance) => {
+					const broker = redisBroker({ url: proxy.url })(instance);
+					built.push(broker);
+					return broker;
+				},
+				probe: new FakeProbe(),
+			});
+			flumes.push(flume);
+			flume.topic(topic.name);
+			flume.on(topic.name, "charge", handler);
+			await flume.start();
+			const slots = 4;
+			for (let order = 0; order < slots; order++)
+				await flume.emit(topic.name, { order });
+			await pollUntil(
+				"every slot is held",
+				() => handler.running === slots,
+				5_000,
+			);
+
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the broker reads disconnected",
+				() => !built[0].connected,
+				5_000,
+			);
+			const emits: Promise<string>[] = [];
+			for (let second = 0; second < OUTAGE_SECONDS; second++) {
+				for (let order = 0; order < PUBLISH_WINDOW_MAX_COUNT; order++)
+					emits.push(outcomeOf(flume.emit(topic.name, { second, order })));
+				await new Promise<void>((done) => new SystemClock().after(1_000, done));
+			}
+			const outcomes = await Promise.all(emits);
+			proxy.acceptNew();
+			await pollUntil(
+				"the broker reads connected",
+				() => built[0].connected,
+				10_000,
+			);
+			const stored = await inspector.xLen(topicStreamKey(topic));
+			handler.release();
+
+			expect({
+				outcomes: tally(outcomes),
+				storedDuringOutage: stored - slots,
+			}).toEqual({
+				outcomes: { disconnected: OUTAGE_SECONDS * PUBLISH_WINDOW_MAX_COUNT },
+				storedDuringOutage: 0,
+			});
+		}, 120_000);
 	});
 
 	describe("connected", () => {
