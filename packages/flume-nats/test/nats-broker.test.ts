@@ -634,6 +634,23 @@ describe("NatsBroker", () => {
 			expect(probe.connectionEvents).toEqual(["connected"]);
 		});
 
+		it("reports a connect after a close as connected, with no outage", async () => {
+			const probe = new RecordingBrokerProbe();
+			const broker = natsBroker({ servers: [brokerUrl()], replicas: 1, probe })(
+				createFlumeInstance({ clock: new SystemClock(), random }),
+			);
+			brokers.push(broker);
+			await broker.connect(new AbortController().signal);
+			await broker.close(new AbortController().signal);
+
+			await broker.connect(new AbortController().signal);
+
+			expect([probe.connectionEvents, broker.connected]).toEqual([
+				["connected", "connected"],
+				true,
+			]);
+		});
+
 		it("reads disconnected while the server is unreachable and connected once it returns", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await connectedBroker(new SystemClock(), proxy.url);
