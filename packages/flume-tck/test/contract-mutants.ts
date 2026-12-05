@@ -279,6 +279,16 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ParksAsFenced(healthy),
 			failsOn: "the delivery is parked",
 		},
+	"parks a delivery whose handler throws PermanentFailure on its first delivery":
+		{
+			decorator: () => (healthy) => new ParksAsFenced(healthy),
+			failsOn: "the delivery is parked",
+		},
+	"parks a delivery its codec refuses with PermanentFailure on its first delivery without running its handler":
+		{
+			decorator: () => (healthy) => new ParksAsFenced(healthy),
+			failsOn: "the delivery is parked",
+		},
 	"starts each retry of a failing delivery inside the retry curve's bound": {
 		decorator: () => (healthy) => new RetriesAtOnce(healthy),
 		failsOn:

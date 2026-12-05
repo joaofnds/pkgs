@@ -3,6 +3,7 @@ import {
 	BrokerSetting,
 	Bytes,
 	Clock,
+	Codec,
 	createFlumeInstance,
 	DEFAULT_MAX_ATTEMPTS,
 	DeliveredMessage,
@@ -66,6 +67,7 @@ export class ContractFixture {
 	instance(
 		options: {
 			clock?: Clock;
+			codec?: Codec;
 			namespace?: string;
 			probe?: FakeProbe;
 			pause?: HolderPause;
@@ -77,7 +79,7 @@ export class ContractFixture {
 				const broker = this.server.broker(instance);
 				return options.pause ? options.pause.broker(broker) : broker;
 			},
-			codec: new JsonCodec(),
+			codec: options.codec ?? new JsonCodec(),
 			clock: options.clock,
 			random: this.random,
 			probe: options.probe ?? new FakeProbe(),

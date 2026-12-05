@@ -3,6 +3,7 @@ import { deliveryCases } from "./cases/delivery-cases";
 import { fenceCases } from "./cases/fence-cases";
 import { leaseCases } from "./cases/lease-cases";
 import { lifecycleCases } from "./cases/lifecycle-cases";
+import { parkingCases } from "./cases/parking-cases";
 import { reconcileCases } from "./cases/reconcile-cases";
 import { recordEntryCases } from "./cases/record-entry-cases";
 import { redeliveryCases } from "./cases/redelivery-cases";
@@ -19,6 +20,7 @@ export const contractCases = {
 	...deliveryCases,
 	...fenceCases,
 	...leaseCases,
+	...parkingCases,
 	...lifecycleCases,
 	...reconcileCases,
 	...recordEntryCases,
