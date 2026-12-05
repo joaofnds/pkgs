@@ -9,6 +9,7 @@ import {
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
+import { CollectingHandler } from "../collecting-handler";
 import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";
 import { listed } from "../listed";
@@ -23,6 +24,7 @@ const MEASUREMENT_MARGIN_MS = 500;
 const RECORDED_ATTEMPTS = 5;
 const DECLARED_ATTEMPTS = 3;
 const HELD_PARK_ATTEMPTS = 2;
+const CRASHING_ATTEMPTS = 2;
 
 interface Run {
 	readonly deliveryCount: number;
@@ -139,6 +141,23 @@ async function oneSlotHoldingParks(
 	await app.start();
 
 	return { app, runs, parks, probe };
+}
+
+async function stalledOnEveryRun(
+	fixture: ContractFixture,
+	handler: CollectingHandler,
+	probe = new FakeProbe(),
+): Promise<Flume> {
+	const app = fixture.instance({ pause: fixture.pause(), probe });
+	app.topic(fixture.topic);
+	app.on(fixture.topic, "charge", handler, {
+		leaseMs: MIN_LEASE_MS,
+		slots: 1,
+		retry: new RetryPolicy({ maxAttempts: CRASHING_ATTEMPTS }),
+	});
+	await app.start();
+
+	return app;
 }
 
 export const retryCases = {
@@ -267,6 +286,47 @@ export const retryCases = {
 						["order-parked", "permanent-failure", 1],
 						["order-retried", "exhausted", HELD_PARK_ATTEMPTS],
 					],
+				},
+			});
+		},
+
+	"parks a delivery whose handler crashes its instance on every run as delivery-limit once its count passes the maximum attempts, without running it again":
+		async (fixture: ContractFixture) => {
+			const crashed = fixture.gate();
+			const handler = fixture.handler(() => crashed.passed);
+			const first = await stalledOnEveryRun(fixture, handler);
+			const leaseEndsMs = MIN_LEASE_MS + fixture.retryLatenessMs;
+
+			await first.emit(fixture.topic, 1, { id: "order-1" });
+			await fixture.until(
+				"the first instance runs the delivery and stops answering",
+				() => handler.events.items.length === 1,
+			);
+			await stalledOnEveryRun(fixture, handler);
+			await fixture.until(
+				"a second instance claims the delivery once its lease ends and stops answering",
+				() => handler.events.items.length === CRASHING_ATTEMPTS,
+				{ afterMs: leaseEndsMs },
+			);
+			const probe = new FakeProbe();
+			const last = await stalledOnEveryRun(fixture, handler, probe);
+			await fixture.poll(
+				"the delivery is parked",
+				() => probe.parkedCalls.length > 0,
+				{ afterMs: leaseEndsMs },
+			);
+			const parked = await last.parked(fixture.topic, "charge", { limit: 100 });
+
+			assertClaim({
+				claim:
+					"the handler runs once per attempt, and the delivery past the limit parks as delivery-limit without running",
+				actual: {
+					runs: handler.events.items.map((event) => event.deliveryCount),
+					parked: parked.map(listed),
+				},
+				expected: {
+					runs: [1, CRASHING_ATTEMPTS],
+					parked: [["order-1", "delivery-limit", CRASHING_ATTEMPTS + 1]],
 				},
 			});
 		},

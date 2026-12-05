@@ -10,6 +10,7 @@ import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { AnswersHeldWhenFenced } from "./mutants/answers-held-when-fenced";
 import { CapsTheFleet, FleetSeats } from "./mutants/caps-the-fleet";
 import { ConnectsOnce } from "./mutants/connects-once";
+import { CountsEveryDeliveryAsFirst } from "./mutants/counts-every-delivery-as-first";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
 import { CreatesNoPositions } from "./mutants/creates-no-positions";
 import { CreatesPositionsAtNew } from "./mutants/creates-positions-at-new";
@@ -411,6 +412,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new SpendsAttemptsBehindParks(healthy),
 			failsOn:
 				"the retry that fell due behind the held park runs at its next attempt once the slot frees, and each event parks only after its handler ran",
+		},
+	"parks a delivery whose handler crashes its instance on every run as delivery-limit once its count passes the maximum attempts, without running it again":
+		{
+			decorator: () => (healthy) => new CountsEveryDeliveryAsFirst(healthy),
+			failsOn: "the delivery is parked",
 		},
 	"starts each retry of a failing delivery inside the retry curve's bound": {
 		decorator: () => (healthy) => new RetriesAtOnce(healthy),
