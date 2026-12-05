@@ -21,7 +21,6 @@ import {
 	DeliveryMode,
 	Envelope,
 	EventId,
-	extensionIntervalMs,
 	Flume,
 	FlumeInstance,
 	InvalidDeadLetterError,
@@ -2180,45 +2179,6 @@ describe("RedisBroker", () => {
 						await parkedFrames(parking),
 						(await pendingEntry(topic, msg.id))?.deliveriesCounter,
 					]).toEqual([new ParkWaitExceededError(DEFAULT_LEASE_MS), [], 1]);
-				});
-
-				it("extends its lease while it waits", async () => {
-					using proxy = await FaultProxy.start(brokerUrl());
-					const occupied = { kind: "topic", topic: uniqueTopic() } as const;
-					proxy.filterConnections(() =>
-						holdRedisRepliesAfter(
-							(args) =>
-								args[0] === "WATCH" &&
-								args.includes(topicEntryKey(occupied.topic)),
-						),
-					);
-					const clock = new FakeClock();
-					const { broker, topic, msg, destination } = await held(
-						flumeInstance(clock),
-						proxy.url,
-					);
-					void broker.topology
-						.replaceEntry(occupied, FRAME, FRAME)
-						.catch(() => {});
-					void msg.park(destination, FRAME).catch(() => {});
-					await inspector.xClaimJustId(
-						topicStreamKey(topic),
-						"shipping:label",
-						"competing",
-						0,
-						msg.id,
-						{ IDLE: DEFAULT_LEASE_MS - 1_000 },
-					);
-
-					clock.advance(extensionIntervalMs(DEFAULT_LEASE_MS));
-
-					await pollUntil(
-						"the delivery's idle time restarts",
-						async () =>
-							((await pendingEntry(topic, msg.id))
-								?.millisecondsSinceLastDelivery ?? DEFAULT_LEASE_MS) < 1_000,
-						5_000,
-					);
 				});
 			});
 		});

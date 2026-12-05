@@ -1,7 +1,6 @@
 import {
 	Bytes,
 	DeliveryRoute,
-	extensionIntervalMs,
 	FlumeInstance,
 	Hold,
 	ParkingAddress,
@@ -12,7 +11,6 @@ import {
 } from "@joaofnds/flume";
 import { WatchError } from "redis";
 import { AcknowledgementBatch } from "./acknowledgement-batch";
-import { LeaseKeeper } from "./lease-keeper";
 import { ParkAbortedError } from "./park-aborted-error";
 import { ParkWaitExceededError } from "./park-wait-exceeded-error";
 import { RedisConnection, RedisReadingConnection } from "./redis-connection";
@@ -169,11 +167,6 @@ export class RedisRoute {
 		const cancelWaitLimit = instance.clock.after(leaseMs, () =>
 			waitLimit.abort(new ParkWaitExceededError(leaseMs)),
 		);
-		const keeper = new LeaseKeeper(
-			instance.clock,
-			extensionIntervalMs(leaseMs),
-			() => this.reclaimIfHeld(entry, 0),
-		);
 		const parking = parkingStreamKey(
 			new SubscriptionAddress({
 				topic: destination.topic,
@@ -189,7 +182,6 @@ export class RedisRoute {
 			);
 		} finally {
 			cancelWaitLimit();
-			keeper.stop();
 		}
 	}
 
