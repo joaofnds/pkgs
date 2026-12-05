@@ -3,12 +3,16 @@ import { InvalidRedisEntryError } from "./invalid-redis-entry-error";
 import { ENVELOPE_FIELD } from "./redis-keys";
 import { SettlementNotBuiltError } from "./settlement-not-built-error";
 
-type Settle = (id: string) => Promise<void>;
+/** A held delivery's id, and its delivery count as this holder claimed it. */
+export interface HeldEntry {
+	readonly id: string;
+	readonly deliveryCount: number;
+}
 
 interface Settlement {
-	readonly acknowledge: Settle;
-	readonly extend: Settle;
-	readonly handBack: (id: string, delayMs?: number) => Promise<void>;
+	readonly acknowledge: (id: string) => Promise<void>;
+	readonly extend: (entry: HeldEntry) => Promise<Hold>;
+	readonly handBack: (entry: HeldEntry, delayMs?: number) => Promise<Hold>;
 }
 
 export class RedisDeliveredMessage implements DeliveredMessage {
@@ -53,14 +57,12 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		return this.settlement.acknowledge(this.id);
 	}
 
-	async extend(): Promise<Hold> {
-		await this.settlement.extend(this.id);
-		return "held";
+	extend(): Promise<Hold> {
+		return this.settlement.extend(this);
 	}
 
-	async nack(delayMs?: number): Promise<Hold> {
-		await this.settlement.handBack(this.id, delayMs);
-		return "held";
+	nack(delayMs?: number): Promise<Hold> {
+		return this.settlement.handBack(this, delayMs);
 	}
 
 	async park(): Promise<Hold> {

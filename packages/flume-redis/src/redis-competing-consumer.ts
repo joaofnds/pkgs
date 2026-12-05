@@ -3,6 +3,7 @@ import {
 	ConsumerLifetime,
 	DeliveredMessage,
 	FlumeInstance,
+	Hold,
 	PreparedConsumer,
 	reconnectDelayMs,
 	Subscription,
@@ -15,7 +16,7 @@ import {
 	RedisConnection,
 	RedisReadingConnection,
 } from "./redis-connection";
-import { RedisDeliveredMessage } from "./redis-delivered-message";
+import { HeldEntry, RedisDeliveredMessage } from "./redis-delivered-message";
 import { groupName, topicStreamKey } from "./redis-keys";
 
 export const COMPETING_CONSUMER = "competing";
@@ -208,29 +209,50 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 		this.inFlight.add(delivery);
 	}
 
+	private async hold(entry: HeldEntry): Promise<Hold> {
+		const [pending] = await this.control.xPendingRange(
+			this.stream,
+			this.group,
+			entry.id,
+			entry.id,
+			1,
+		);
+		if (pending === undefined) return "fenced";
+
+		return pending.deliveriesCounter > entry.deliveryCount ? "fenced" : "held";
+	}
+
 	private readonly settlement = {
 		acknowledge: async (id: string) => {
 			await this.control.xAck(this.stream, this.group, id);
 		},
-		extend: async (id: string) => {
+		extend: async (entry: HeldEntry): Promise<Hold> => {
+			const hold = await this.hold(entry);
+			if (hold === "fenced") return hold;
+
 			await this.control.xClaimJustId(
 				this.stream,
 				this.group,
 				COMPETING_CONSUMER,
 				0,
-				id,
+				entry.id,
 			);
+			return hold;
 		},
-		handBack: async (id: string, delayMs = 0) => {
+		handBack: async (entry: HeldEntry, delayMs = 0): Promise<Hold> => {
+			const hold = await this.hold(entry);
+			if (hold === "fenced") return hold;
+
 			const { leaseMs } = this.sub;
 			await this.control.xClaimJustId(
 				this.stream,
 				this.group,
 				COMPETING_CONSUMER,
 				0,
-				id,
+				entry.id,
 				{ IDLE: leaseMs - Math.min(delayMs, leaseMs) },
 			);
+			return hold;
 		},
 	};
 }

@@ -866,6 +866,116 @@ describe("RedisBroker", () => {
 				);
 				expect(members.map(({ name }) => name)).toEqual(["competing"]);
 			});
+
+			describe("when another instance may hold it", () => {
+				async function claimed(through?: FaultProxy) {
+					const topic = uniqueTopic();
+					const broker = await connectedBroker(flumeInstance(), through?.url);
+					const declared = declaration(topic);
+					await new Declarer(broker.topology).declare(declared);
+					const id = await abandoned(broker, topic);
+					const { delivered, deliver } = collecting();
+					const claiming = through?.stallOn("XCLAIM");
+					consumers.push(
+						await broker.consume(declared.subscriptions[0], deliver),
+					);
+					return { id, stream: topicStreamKey(topic), delivered, claiming };
+				}
+
+				async function claimedOnce(delivered: DeliveredMessage[]) {
+					await pollUntil(
+						"the entry is claimed",
+						() => delivered.length === 1,
+						10_000,
+					);
+					return delivered[0];
+				}
+
+				function claimElsewhere(stream: string, id: string) {
+					return inspector.xClaim(stream, "shipping:label", "competing", 0, id);
+				}
+
+				function handBackStale(stream: string, id: string) {
+					return inspector.xClaimJustId(
+						stream,
+						"shipping:label",
+						"competing",
+						0,
+						id,
+						{ IDLE: DEFAULT_LEASE_MS },
+					);
+				}
+
+				async function idleMs(stream: string, id: string) {
+					const [entry] = await inspector.xPendingRange(
+						stream,
+						"shipping:label",
+						id,
+						id,
+						1,
+					);
+					return entry?.millisecondsSinceLastDelivery;
+				}
+
+				it("finds a delivery it alone claimed held", async () => {
+					const { delivered } = await claimed();
+					const msg = await claimedOnce(delivered);
+
+					const holds = [await msg.extend(), await msg.nack()];
+
+					expect(holds).toEqual(["held", "held"]);
+				});
+
+				it("finds a delivery another instance claimed fenced, and leaves that claim in place", async () => {
+					const { id, stream, delivered } = await claimed();
+					const msg = await claimedOnce(delivered);
+					await claimElsewhere(stream, id);
+
+					const holds = [await msg.extend(), await msg.nack()];
+
+					expect(holds).toEqual(["fenced", "fenced"]);
+					expect(await idleMs(stream, id)).toBeLessThan(DEFAULT_LEASE_MS);
+				});
+
+				it("finds a delivery fenced once its entry left the pending list", async () => {
+					const { id, stream, delivered } = await claimed();
+					const msg = await claimedOnce(delivered);
+					await inspector.xAck(stream, "shipping:label", id);
+
+					expect(await msg.extend()).toBe("fenced");
+				});
+
+				it("counts its claim from its listing, so a claim by another instance between the two fences it from the start", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const { id, stream, delivered, claiming } = await claimed(proxy);
+					await claiming;
+					await claimElsewhere(stream, id);
+					await handBackStale(stream, id);
+
+					proxy.resume();
+					const msg = await claimedOnce(delivered);
+
+					expect(msg.deliveryCount).toBe(2);
+					expect(await msg.extend()).toBe("fenced");
+				});
+
+				it("delivers again what a stale hand-back released, and fences the holder it released it from", async () => {
+					const { id, stream, delivered } = await claimed();
+					const first = await claimedOnce(delivered);
+
+					await handBackStale(stream, id);
+					await pollUntil(
+						"the released entry is claimed again",
+						() => delivered.length === 2,
+						10_000,
+					);
+
+					expect(delivered.map(({ deliveryCount }) => deliveryCount)).toEqual([
+						2, 3,
+					]);
+					expect(await first.extend()).toBe("fenced");
+				});
+			});
 		});
 
 		describe("when it hands a delivery back", () => {
