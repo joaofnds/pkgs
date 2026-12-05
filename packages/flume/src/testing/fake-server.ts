@@ -4,6 +4,7 @@ import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
+import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
 import { FlumeInstance } from "../ports/flume-instance";
 import { TopologyLostError } from "../ports/topology-lost-error";
@@ -41,6 +42,12 @@ export class FakeServer {
 		Map<string, SubscriptionAddress>
 	>();
 	private replacementsToLose = 0;
+	private readonly clock?: Clock;
+
+	/** A server given a clock keeps its own time; one without answers with the clock of the instance that asks. */
+	constructor(options: { readonly clock?: Clock } = {}) {
+		this.clock = options.clock;
+	}
 
 	readonly connect = (instance: FlumeInstance): FakeBroker => {
 		if (this.brokers.has(instance.id))
@@ -57,6 +64,10 @@ export class FakeServer {
 			throw new FakeBrokerMisuseError("instance-not-connected", instanceId);
 
 		return broker;
+	}
+
+	nowMs(instanceClock: Clock): number {
+		return (this.clock ?? instanceClock).now().getTime();
 	}
 
 	append(topic: Topic, body: Bytes, storedAtMs: number): void {

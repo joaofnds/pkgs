@@ -33,6 +33,7 @@ import {
 	RecordingHandler,
 } from "../testing";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
+import { ServerClock } from "./server-clock";
 
 const topic = new Topic("jobs");
 
@@ -46,6 +47,8 @@ function subscription(name: string) {
 		delivery: DeliveryMode.Competing,
 	});
 }
+
+const NO_AGES: ReadonlyMap<string, number> = new Map();
 
 function leasesOf(...names: string[]): ReadonlyMap<string, number> {
 	return new Map(
@@ -107,10 +110,12 @@ describe(Worker, () => {
 			policy?: ConsumerEndPolicy,
 			probe: Probe = new FakeProbe(),
 		) {
+			const clock = new FakeClock();
 			const run = new Worker(
 				consumer,
 				new JsonCodec(),
-				new FakeClock(),
+				clock,
+				new ServerClock({ serverTime: async () => 0 }, clock),
 				new FakeRandom(),
 				probe,
 				policy,
@@ -358,9 +363,12 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					leases: leasesOf("sibling"),
+					ages: NO_AGES,
 				});
 
-				admission = await caught(run.admit(waiting, leasesOf("waiting")));
+				admission = await caught(
+					run.admit(waiting, leasesOf("waiting"), NO_AGES),
+				);
 			});
 
 			it("settles the admission", () => {
@@ -405,6 +413,7 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					leases: leasesOf("sibling"),
+					ages: NO_AGES,
 				});
 
 				run.end({ subscription: waiting, reason: "lost" });
@@ -439,6 +448,7 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					leases: leasesOf("sibling"),
+					ages: NO_AGES,
 				});
 				const stopped = run.stop();
 
@@ -462,6 +472,7 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					leases: leasesOf("sibling"),
+					ages: NO_AGES,
 				});
 				const stopped = run.stop();
 
@@ -499,8 +510,9 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					leases: leasesOf("sibling"),
+					ages: NO_AGES,
 				});
-				const admission = run.admit(waiting, leasesOf("waiting"));
+				const admission = run.admit(waiting, leasesOf("waiting"), NO_AGES);
 				await entered.promise;
 
 				const stopped = run.stop();

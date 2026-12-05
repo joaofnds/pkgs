@@ -132,6 +132,115 @@ describe(Declarer, () => {
 		);
 	});
 
+	describe("the topic ages it reports", () => {
+		const refunds = new Topic("refunds");
+
+		function aged(declared: Topic, maxAgeMs: number): TopicDeclaration {
+			return new TopicDeclaration({
+				topic: declared,
+				owner: "billing",
+				retention: Retention.untilAcknowledged({ maxAgeMs }),
+			});
+		}
+
+		function store(): FakeTopologyStore {
+			return new FakeTopologyStore(
+				new FakeServer(),
+				new FakeClock(),
+				UNGUARDED,
+			);
+		}
+
+		it("reports the age recorded for a topic it declares, over its own", async () => {
+			const topology = store();
+			await new Declarer(topology).declare({
+				topics: [aged(topic, 120_000)],
+				subscriptions: [],
+			});
+
+			const { ages } = await new Declarer(topology).declare({
+				topics: [aged(topic, 60_000)],
+				subscriptions: [],
+			});
+
+			expect(ages).toEqual(new Map([[topic.key(), 120_000]]));
+		});
+
+		it("reports the age recorded for the topic of a subscription it declares on another instance's topic", async () => {
+			const topology = store();
+			await new Declarer(topology).declare({
+				topics: [aged(topic, 120_000)],
+				subscriptions: [],
+			});
+
+			const { ages } = await new Declarer(topology).declare({
+				topics: [],
+				subscriptions: [charge(DeliveryMode.Competing)],
+			});
+
+			expect(ages).toEqual(new Map([[topic.key(), 120_000]]));
+		});
+
+		it("reports the age recorded for the topic of a subscription it verifies", async () => {
+			const topology = store();
+			await new Declarer(topology).declare({
+				topics: [aged(topic, 120_000)],
+				subscriptions: [charge(DeliveryMode.Competing)],
+			});
+
+			const { ages } = await new Declarer(topology).verify({
+				topics: [],
+				subscriptions: [charge(DeliveryMode.Competing)],
+			});
+
+			expect(ages).toEqual(new Map([[topic.key(), 120_000]]));
+		});
+
+		it("rereads the ages recorded for its topics and for its subscriptions' topics", async () => {
+			const topology = store();
+			await new Declarer(topology).declare({
+				topics: [aged(topic, 120_000), aged(refunds, 90_000)],
+				subscriptions: [charge(DeliveryMode.Competing)],
+			});
+
+			const { ages } = await new Declarer(topology).observe({
+				topics: [aged(refunds, 90_000)],
+				subscriptions: [charge(DeliveryMode.Competing)],
+			});
+
+			expect(ages).toEqual(
+				new Map([
+					[refunds.key(), 90_000],
+					[topic.key(), 120_000],
+				]),
+			);
+		});
+
+		it("reports a subscription's topic whose entry it cannot reread as unread", async () => {
+			const server = new FakeServer();
+			const subscription = charge(DeliveryMode.Competing);
+			server.createEntry(
+				{ kind: "topic", topic },
+				new TextEncoder().encode("{"),
+			);
+			const topology = new FakeTopologyStore(
+				server,
+				new FakeClock(),
+				UNGUARDED,
+			);
+
+			const { unread } = await new Declarer(topology).observe({
+				topics: [],
+				subscriptions: [subscription],
+			});
+
+			expect(unread.map(({ address }) => address)).toContainEqual({
+				kind: "topic",
+				topic,
+			});
+		});
+	});
+
 	describe("when one entry it observes is unreadable", () => {
 		it("still reports the drift the other entries record", async () => {
 			const refunds = new TopicDeclaration({

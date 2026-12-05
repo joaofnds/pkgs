@@ -21,6 +21,7 @@ const READABLE_CAUSES = [
 	"exhausted",
 	"delivery-limit",
 	"permanent-failure",
+	"retention-deadline",
 ] as const;
 const UNREADABLE_CAUSES = [
 	"invalid-envelope",

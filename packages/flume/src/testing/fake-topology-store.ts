@@ -32,7 +32,7 @@ export class FakeTopologyStore implements TopologyStore {
 
 	async serverTime(): Promise<number> {
 		await this.guards.everyOtherCall();
-		return this.clock.now().getTime();
+		return this.server.nowMs(this.clock);
 	}
 
 	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {

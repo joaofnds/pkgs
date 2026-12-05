@@ -20,6 +20,7 @@ export {
 export * from "./application/registration-closed-error";
 export * from "./application/retire-rejected-error";
 export * from "./application/rollback-failed-error";
+export * from "./application/server-clock";
 export * from "./application/stop-failed-error";
 export type {
 	TopologyEnd,

@@ -2,10 +2,12 @@ import { CancelTimer, Clock } from "../ports/clock";
 import { Declaration } from "../ports/declaration";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { Declarer } from "./declarer";
+import { ServerClock } from "./server-clock";
 import { TopologyObservation } from "./topology-observation";
 
 export interface EntryRereadOptions {
 	readonly clock: Clock;
+	readonly serverClock: ServerClock;
 	readonly declarer: Declarer;
 	readonly declaration: () => Declaration;
 	readonly read: (observation: TopologyObservation) => void;
@@ -34,10 +36,16 @@ export class EntryReread {
 	}
 
 	private async reread(): Promise<void> {
-		await this.options.declarer.observe(this.options.declaration()).then(
+		await this.observe().then(
 			(observation) => this.options.read(observation),
 			(cause: unknown) => this.options.failed(cause),
 		);
 		if (!this.stopped) this.schedule();
+	}
+
+	private async observe(): Promise<TopologyObservation> {
+		await this.options.serverClock.sample();
+
+		return this.options.declarer.observe(this.options.declaration());
 	}
 }

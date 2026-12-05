@@ -51,6 +51,7 @@ import { GuardedProbe } from "./guarded-probe";
 import { LossCheckingConsumer } from "./loss-checking-consumer";
 import { RegistrationClosedError } from "./registration-closed-error";
 import { RollbackFailedError } from "./rollback-failed-error";
+import { ServerClock } from "./server-clock";
 import { StopFailedError } from "./stop-failed-error";
 import { TopologyObservation } from "./topology-observation";
 import { Worker } from "./worker";
@@ -112,6 +113,7 @@ export class Flume {
 	private readonly dispatcher: Dispatcher;
 	private readonly worker: Worker;
 	private readonly declarer: Declarer;
+	private readonly serverClock: ServerClock;
 	private readonly declaredTopics: DeclaredTopics;
 	private readonly declarationWait: DeclarationWait;
 	private readonly entryReread: EntryReread;
@@ -158,6 +160,7 @@ export class Flume {
 			{ producer: props.namespace, publishDeadlineMs },
 		);
 		this.declarer = new Declarer(broker.topology);
+		this.serverClock = new ServerClock(broker.topology, clock);
 		this.worker = new Worker(
 			new LossCheckingConsumer(
 				broker,
@@ -166,6 +169,7 @@ export class Flume {
 			),
 			codec,
 			clock,
+			this.serverClock,
 			random,
 			probe,
 			props.onConsumerEnded,
@@ -173,7 +177,8 @@ export class Flume {
 		this.declarationWait = new DeclarationWait({
 			clock,
 			declarer: this.declarer,
-			admit: (subscription, leases) => this.worker.admit(subscription, leases),
+			admit: (subscription, { leases, ages }) =>
+				this.worker.admit(subscription, leases, ages),
 			end: (end) => this.worker.end(end),
 			refuse: (subscription, cause) => this.worker.refuse(subscription, cause),
 			failed: (subscription, cause) =>
@@ -189,6 +194,7 @@ export class Flume {
 		});
 		this.entryReread = new EntryReread({
 			clock,
+			serverClock: this.serverClock,
 			declarer: this.declarer,
 			declaration: () => this.declaration(),
 			read: (observation) => this.reread(observation),
@@ -510,8 +516,9 @@ export class Flume {
 		};
 	}
 
-	private reread({ drift, unread, leases }: TopologyObservation): void {
+	private reread({ drift, unread, leases, ages }: TopologyObservation): void {
 		this.worker.governLeases(leases);
+		this.worker.governAges(ages);
 		this.drift.replace(
 			drift,
 			unread.map(({ source }) => source),
@@ -554,16 +561,18 @@ export class Flume {
 	private async run(mode: DeclarationMode, signal: AbortSignal): Promise<void> {
 		try {
 			await this.broker.connect(signal);
-			const { drift, waiting, ended, endedTopics, leases } = await untilAborted(
-				mode === "verify"
-					? this.declarer.verify(this.declaration())
-					: this.declarer.declare(this.declaration()),
-				signal,
-			);
+			await untilAborted(this.serverClock.sample(), signal);
+			const { drift, waiting, ended, endedTopics, leases, ages } =
+				await untilAborted(
+					mode === "verify"
+						? this.declarer.verify(this.declaration())
+						: this.declarer.declare(this.declaration()),
+					signal,
+				);
 			this.drift.add(drift);
 			for (const { topic } of endedTopics) this.declaredTopics.forget(topic);
 
-			await this.worker.start({ waiting, ended, leases }, signal);
+			await this.worker.start({ waiting, ended, leases, ages }, signal);
 			this.declarationWait.start(waiting);
 			this.entryReread.start();
 		} catch (failure) {

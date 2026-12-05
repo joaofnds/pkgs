@@ -71,7 +71,12 @@ function unreadable(overrides: Record<string, unknown> = {}): unknown {
 }
 
 describe(DeadLetter, () => {
-	it.each(["exhausted", "delivery-limit", "permanent-failure"] as const)(
+	it.each([
+		"exhausted",
+		"delivery-limit",
+		"permanent-failure",
+		"retention-deadline",
+	] as const)(
 		"round-trips a %s dead letter with the event id of its envelope",
 		(cause) => {
 			const body = envelopeBytes();

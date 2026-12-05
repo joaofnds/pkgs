@@ -5,6 +5,7 @@ import { Event } from "../domain/event";
 import { INSTANCE_ID_FORM, isInstanceId } from "../domain/instance-id";
 import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
 import { PermanentFailure } from "../domain/permanent-failure";
+import { meetsRetentionDeadline } from "../domain/retention-deadline";
 import { retryDelayMs } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { UnsupportedEnvelopeVersionError } from "../domain/unsupported-envelope-version-error";
@@ -18,6 +19,7 @@ import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-erro
 import { GoverningLease } from "./governing-lease";
 import { GuardedProbe } from "./guarded-probe";
 import { HandlerRun } from "./handler-run";
+import { TopicRetention } from "./topic-retention";
 
 export class WorkerAttempt {
 	private instanceId?: string;
@@ -33,6 +35,7 @@ export class WorkerAttempt {
 		private readonly clock: Clock,
 		private readonly probe: GuardedProbe,
 		private readonly random: Random,
+		private readonly retention: TopicRetention,
 	) {}
 	async process(): Promise<void> {
 		const { msg, sub } = this;
@@ -130,7 +133,24 @@ export class WorkerAttempt {
 			this.probe.failed(this.sub, this.msg, error, this.stage, true);
 			return this.park({ cause: "exhausted" });
 		}
-		return this.fail(error);
+
+		const delayMs = retryDelayMs({
+			deliveryCount: this.msg.deliveryCount,
+			leaseMs: this.lease.leaseMs,
+			jitter: this.random.fraction(),
+		});
+		if (
+			meetsRetentionDeadline({
+				remainingMs: this.retention.remainingMs(this.msg),
+				retryDelayMs: delayMs,
+				leaseMs: this.lease.leaseMs,
+			})
+		) {
+			this.probe.failed(this.sub, this.msg, error, this.stage, true);
+			return this.park({ cause: "retention-deadline" });
+		}
+
+		return this.fail(error, delayMs);
 	}
 
 	private async parkUnreadable(error: unknown): Promise<void> {
@@ -151,17 +171,9 @@ export class WorkerAttempt {
 		});
 	}
 
-	private async fail(error: unknown): Promise<void> {
+	private async fail(error: unknown, delayMs?: number): Promise<void> {
 		const { msg, sub } = this;
 		try {
-			const delayMs =
-				this.stage === "delivery"
-					? undefined
-					: retryDelayMs({
-							deliveryCount: msg.deliveryCount,
-							leaseMs: this.lease.leaseMs,
-							jitter: this.random.fraction(),
-						});
 			this.assertCanSettle();
 			await msg.nack(delayMs);
 		} catch (cause) {

@@ -16,4 +16,5 @@ export interface TopologyObservation {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly unread: readonly UnreadEntry[];
 	readonly leases: ReadonlyMap<string, number>;
+	readonly ages: ReadonlyMap<string, number>;
 }

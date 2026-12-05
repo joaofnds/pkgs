@@ -59,6 +59,7 @@ import { RecordingHandler } from "../testing/recording-handler";
 import { ThrowingProbe } from "../testing/throwing-probe";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
+import { ServerClock } from "./server-clock";
 
 const eventId = new EventId({ producer: "fixture", value: "event" });
 
@@ -200,6 +201,7 @@ describe(Worker, () => {
 			props.consumer ?? broker,
 			props.codec ?? codec,
 			props.clock ?? clock,
+			new ServerClock(broker.topology, clock),
 			new FakeRandom(midJitter),
 			props.probe ?? probe,
 		);
@@ -1382,6 +1384,83 @@ describe(Worker, () => {
 			dispatchedAt,
 			topic: { name: "user.created" },
 			payload: { a: 1 },
+		});
+	});
+
+	describe("when a delivery fails close to its topic's age", () => {
+		const maxAgeMs = 60_000;
+		const leaseMs = 5_000;
+		let sub: Subscription;
+
+		beforeEach(async () => {
+			handler.shouldFail = true;
+			sub = subscription({ leaseMs });
+			const w = worker();
+			w.register(sub);
+			await w.start({
+				waiting: [],
+				ended: [],
+				leases: new Map([[sub.key(), leaseMs]]),
+				ages: new Map([[topic.key(), maxAgeMs]]),
+			});
+		});
+
+		function storedAgo(ageMs: number) {
+			return broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+				storedAtMs: clock.now().getTime() - ageMs,
+			});
+		}
+
+		it("parks it with cause retention-deadline once its handler ran", async () => {
+			const msg = await storedAgo(55_000);
+
+			expect(parkedRecord(sub).details).toMatchObject({
+				source: { cause: "retention-deadline" },
+				deliveryCount: 1,
+			});
+			expect([handler.events.length, settlementOf(msg)]).toEqual([1, PARKED]);
+		});
+
+		it("retries it while its message outlasts the next retry and lease", async () => {
+			const msg = await storedAgo(50_000);
+
+			expect(settlementOf(msg)).toEqual({
+				acked: false,
+				nacked: true,
+				parked: false,
+			});
+		});
+
+		it("acknowledges it when its handler succeeds", async () => {
+			handler.shouldFail = false;
+
+			const msg = await storedAgo(55_000);
+
+			expect(settlementOf(msg)).toEqual({
+				acked: true,
+				nacked: false,
+				parked: false,
+			});
+		});
+	});
+
+	it("retries a failing delivery of a topic whose age it does not know", async () => {
+		handler.shouldFail = true;
+		const sub = subscription();
+		await running(sub);
+
+		const msg = await broker.deliverFresh(sub, {
+			id: "1",
+			body: envelopeBytes({}),
+			storedAtMs: clock.now().getTime() - 365 * 24 * 60 * 60 * 1000,
+		});
+
+		expect(settlementOf(msg)).toEqual({
+			acked: false,
+			nacked: true,
+			parked: false,
 		});
 	});
 

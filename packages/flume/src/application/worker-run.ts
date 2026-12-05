@@ -30,6 +30,7 @@ export interface StartPlan {
 	readonly waiting: readonly Subscription[];
 	readonly ended: readonly TopologyEnd[];
 	readonly leases: ReadonlyMap<string, number>;
+	readonly ages: ReadonlyMap<string, number>;
 }
 export type ConsumerEndPolicy = (
 	failure: WorkerFailure,
@@ -251,6 +252,7 @@ export class WorkerRun {
 			waiting: [],
 			ended: [],
 			leases: new Map(subscriptions.map((sub) => [sub.key(), sub.leaseMs])),
+			ages: new Map(),
 		};
 	}
 

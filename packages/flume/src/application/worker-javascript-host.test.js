@@ -4,6 +4,7 @@ import {
 	DeliveryMode,
 	JsonCodec,
 	RetryPolicy,
+	ServerClock,
 	Subscription,
 	Topic,
 	Worker,
@@ -50,10 +51,12 @@ describe(Worker, () => {
 			const probe = Object.assign(new FakeProbe(), {
 				policyFailed: (cause) => reported.resolve(cause),
 			});
+			const clock = new FakeClock();
 			const run = new Worker(
 				{ prepare: async (sub) => handles[sub.name] },
 				new JsonCodec(),
-				new FakeClock(),
+				clock,
+				new ServerClock({ serverTime: async () => 0 }, clock),
 				new FakeRandom(),
 				probe,
 				async () => {

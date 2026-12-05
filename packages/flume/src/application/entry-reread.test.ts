@@ -13,6 +13,7 @@ import { UNGUARDED } from "../testing/fake-topology-store";
 import { RecordingHandler } from "../testing/recording-handler";
 import { Declarer } from "./declarer";
 import { EntryReread } from "./entry-reread";
+import { ServerClock } from "./server-clock";
 import { TopologyObservation } from "./topology-observation";
 
 const topic = new Topic("orders");
@@ -61,6 +62,7 @@ describe(EntryReread, () => {
 		failures = [];
 		reread = new EntryReread({
 			clock,
+			serverClock: new ServerClock(store, clock),
 			declarer: new Declarer(store),
 			declaration: () => ({ topics: [], subscriptions: [charge(7)] }),
 			read: (observation) => {

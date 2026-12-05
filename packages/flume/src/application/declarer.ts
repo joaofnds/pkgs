@@ -33,6 +33,7 @@ interface DeclaredEntry {
 	readonly kind: "declared";
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly leaseMs?: number;
+	readonly topicAgeMs?: number;
 }
 
 type Declared =
@@ -89,6 +90,7 @@ interface ObservedEntry {
 interface EntryReading {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly leaseMs?: number;
+	readonly topicAgeMs?: number;
 }
 
 interface EntryPlan {
@@ -170,17 +172,23 @@ export class Declarer {
 		},
 	): Promise<Settled> {
 		const { mode, declaredAt, topicDeclared, recreating } = settling;
+		let topicAgeMs: number | undefined;
 		if (!topicDeclared) {
-			const state = await this.topicState(subscription.topic);
-			if (state === "retired") return RETIRED;
-			if (state === "undeclared" && mode === "verify") return NOT_DECLARED;
-			if (state === "undeclared") return WAITING;
+			const recorded = await this.readTopic(subscription.topic);
+			if (recorded?.state === "retired") return RETIRED;
+			if (recorded === undefined && mode === "verify") return NOT_DECLARED;
+			if (recorded === undefined) return WAITING;
+
+			topicAgeMs = ageOf(recorded);
 		}
 
-		if (mode === "verify")
-			return this.verifySubscription(subscription, declaredAt);
+		const settled =
+			mode === "verify"
+				? await this.verifySubscription(subscription, declaredAt)
+				: await this.declareSubscription(subscription, declaredAt, recreating);
+		if (settled.kind !== "declared") return settled;
 
-		return this.declareSubscription(subscription, declaredAt, recreating);
+		return { ...settled, topicAgeMs };
 	}
 
 	async reconcile(declaration: Declaration): Promise<DeclarationOutcome> {
@@ -282,18 +290,32 @@ export class Declarer {
 		const drift: TopologyDriftObservation[] = [];
 		const unread: UnreadEntry[] = [];
 		const leases = new Map<string, number>();
+		const ages = new Map<string, number>();
 		for (const entry of entries) {
 			try {
 				const reading = await this.observeEntry(entry);
 				drift.push(...reading.drift);
 				if (entry.subscriptionKey && reading.leaseMs !== undefined)
 					leases.set(entry.subscriptionKey, reading.leaseMs);
+				if (entry.address.kind === "topic" && reading.topicAgeMs !== undefined)
+					ages.set(entry.address.topic.key(), reading.topicAgeMs);
 			} catch (cause) {
 				const { address } = entry;
 				unread.push({ address, source: sourceOf(address), cause });
 			}
 		}
-		return { drift, unread, leases };
+
+		for (const topic of undeclaredTopics(declaration)) {
+			const address = { kind: "topic", topic } as const;
+			try {
+				const recorded = await this.readTopic(topic);
+				const maxAgeMs = recorded && ageOf(recorded);
+				if (maxAgeMs !== undefined) ages.set(topic.key(), maxAgeMs);
+			} catch (cause) {
+				unread.push({ address, source: sourceOf(address), cause });
+			}
+		}
+		return { drift, unread, leases, ages };
 	}
 
 	private async observeEntry({
@@ -312,6 +334,7 @@ export class Declarer {
 		return {
 			drift: driftFrom(resource, recordDrift, sourceOf(address)),
 			leaseMs: observedLeaseMs(resource, recorded),
+			topicAgeMs: recorded && ageOf(recorded),
 		};
 	}
 
@@ -393,10 +416,16 @@ export class Declarer {
 	}
 
 	private async topicState(topic: Topic): Promise<TopicState> {
-		const entry = await this.store.readEntry({ kind: "topic", topic });
-		if (entry.kind === "absent") return "undeclared";
+		const recorded = await this.readTopic(topic);
 
-		return TopologyEntry.decode(entry.bytes, "topic").state;
+		return recorded?.state ?? "undeclared";
+	}
+
+	private async readTopic(topic: Topic): Promise<TopologyEntry | undefined> {
+		const entry = await this.store.readEntry({ kind: "topic", topic });
+		if (entry.kind === "absent") return undefined;
+
+		return TopologyEntry.decode(entry.bytes, "topic");
 	}
 
 	private async requireRecreatable(
@@ -441,7 +470,10 @@ export class Declarer {
 				? await this.createdTopic(declaration)
 				: inspected;
 		const recorded = await this.writeEntry(address, own);
-		return declared(resource, recorded.differencesFrom(own), source);
+		return {
+			...declared(resource, recorded.differencesFrom(own), source),
+			topicAgeMs: ageOf(recorded),
+		};
 	}
 
 	private async verifyTopic(
@@ -458,7 +490,10 @@ export class Declarer {
 		const resource = await this.store.inspectTopic(declaration);
 		const own = TopologyEntry.forTopic(declaration, declaredAt);
 
-		return declared(resource, recorded.differencesFrom(own), sourceOf(address));
+		return {
+			...declared(resource, recorded.differencesFrom(own), sourceOf(address)),
+			topicAgeMs: ageOf(recorded),
+		};
 	}
 
 	private async verifySubscription(
@@ -690,6 +725,21 @@ function governingLeaseMs(
 	if (leaseMs === undefined) throw new InvalidRecordEntryError("settings");
 
 	return leaseMs;
+}
+
+function ageOf(recorded: TopologyEntry): number | undefined {
+	if ("maxAgeMs" in recorded.settings) return recorded.settings.maxAgeMs;
+
+	return undefined;
+}
+
+function undeclaredTopics(declaration: Declaration): readonly Topic[] {
+	const declared = new Set(declaration.topics.map(({ topic }) => topic.key()));
+	const subscribed = new Map(
+		declaration.subscriptions.map(({ topic }) => [topic.key(), topic]),
+	);
+
+	return [...subscribed.values()].filter((topic) => !declared.has(topic.key()));
 }
 
 function observedLeaseMs(

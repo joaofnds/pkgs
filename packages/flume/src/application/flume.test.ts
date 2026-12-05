@@ -353,6 +353,118 @@ describe(Flume, () => {
 		});
 	});
 
+	describe("when a failing delivery's message nears its topic's age", () => {
+		const maxAgeMs = 60_000;
+		const nearAgeMs = 55_000;
+		let serverClock: FakeClock;
+		let agedServer: FakeServer;
+		let aged: Flume;
+		let agedBroker: FakeBroker;
+		let handler: RecordingHandler;
+
+		beforeEach(() => {
+			serverClock = new FakeClock(startedAt);
+			agedServer = new FakeServer({ clock: serverClock });
+			aged = new Flume({
+				namespace: "billing",
+				broker: agedServer.connect,
+				codec: new JsonCodec(),
+				clock,
+				random: new FakeRandom(lowestJitter),
+				probe: new FakeProbe(),
+			});
+			owners.push(aged);
+			agedBroker = agedServer.broker(aged.instanceId);
+			handler = new RecordingHandler();
+			handler.shouldFail = true;
+			aged.on("orders", "charge", handler, { leaseMs: 5_000 });
+		});
+
+		async function declaredAndStarted(): Promise<void> {
+			aged.topic("orders", {
+				retention: Retention.untilAcknowledged({ maxAgeMs }),
+			});
+			await aged.start();
+		}
+
+		async function emittedAndFailed(): Promise<void> {
+			await aged.emit("orders", "one");
+			await agedBroker.idle();
+		}
+
+		function parkedCauses(): unknown[] {
+			return agedBroker
+				.publishedTo(
+					billingSubscription("orders", "charge", handler).parkingAddress(),
+				)
+				.map((record) => DeadLetter.parse(record.body).details.source);
+		}
+
+		it("parks it as retention-deadline when the server stored it too long ago for a retry", async () => {
+			await declaredAndStarted();
+			serverClock.set(new Date(startedAt.getTime() - nearAgeMs));
+
+			await emittedAndFailed();
+
+			expect([handler.events.length, parkedCauses()]).toEqual([
+				1,
+				[{ cause: "retention-deadline" }],
+			]);
+		});
+
+		it("retries it while its next retry and lease fit inside its topic's age", async () => {
+			await declaredAndStarted();
+
+			await emittedAndFailed();
+
+			expect([agedBroker.deliveries[0].nacked, parkedCauses()]).toEqual([
+				true,
+				[],
+			]);
+		});
+
+		it("measures its time left by the server's clock when the instance's clock runs ahead", async () => {
+			serverClock.set(new Date(startedAt.getTime() - nearAgeMs));
+			await declaredAndStarted();
+
+			await emittedAndFailed();
+
+			expect(parkedCauses()).toEqual([]);
+		});
+
+		it("follows the server's clock on each periodic re-read", async () => {
+			await declaredAndStarted();
+			clock.advance(60_000);
+			serverClock.set(new Date(startedAt.getTime() + 60_000 - nearAgeMs));
+			await nextTurn();
+
+			await emittedAndFailed();
+
+			expect(parkedCauses()).toEqual([]);
+		});
+
+		it("takes the age of a topic another namespace declares after the start", async () => {
+			await aged.start();
+			const owner = new Flume({
+				namespace: "orders",
+				broker: agedServer.connect,
+				probe: new FakeProbe(),
+			});
+			owners.push(owner);
+			owner.topic("orders", {
+				retention: Retention.untilAcknowledged({ maxAgeMs }),
+			});
+			await owner.start();
+			clock.advance(60_000);
+			await nextTurn();
+			serverClock.set(new Date(startedAt.getTime() - nearAgeMs));
+
+			await emittedAndFailed();
+
+			expect(parkedCauses()).toEqual([{ cause: "retention-deadline" }]);
+		});
+	});
+
 	describe("event id", () => {
 		async function handled(id?: string) {
 			const handler = new RecordingHandler();
@@ -1422,7 +1534,7 @@ describe(Flume, () => {
 			});
 
 			describe("when a re-read of the waiting subscription fails", () => {
-				it("reports the subscription and the broker's error", async () => {
+				it("reports the subscription, its topic and the broker's error", async () => {
 					flume.on("orders", "charge", new RecordingHandler());
 					await flume.start();
 					broker.failEntryReadsWith(new Error("connection reset"), {
@@ -1437,6 +1549,10 @@ describe(Flume, () => {
 							topic: "orders",
 							namespace: "billing",
 							subscription: "charge",
+							cause: { name: "Error", message: "connection reset" },
+						},
+						{
+							topic: "orders",
 							cause: { name: "Error", message: "connection reset" },
 						},
 					]);

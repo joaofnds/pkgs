@@ -249,7 +249,7 @@ export class FakeBroker implements Broker {
 			throw new PublishRejectedError("lost", eventId);
 		if (this.holding) await this.hold(new HeldPublish(topic, body));
 
-		this.server.append(topic, body, this.instance.clock.now().getTime());
+		this.server.append(topic, body, this.server.nowMs(this.instance.clock));
 	}
 
 	private hold(held: HeldPublish): Promise<void> {
@@ -438,7 +438,8 @@ export class FakeBroker implements Broker {
 				entry: {
 					id: message.id,
 					body: message.body,
-					storedAtMs: message.storedAtMs ?? this.instance.clock.now().getTime(),
+					storedAtMs:
+						message.storedAtMs ?? this.server.nowMs(this.instance.clock),
 				},
 				deliveryCount: message.deliveryCount,
 			},

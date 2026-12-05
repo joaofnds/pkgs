@@ -6,6 +6,7 @@ import {
 	refusedPermission,
 	TopologyReadRefusedError,
 } from "../ports/topology-read-refused-error";
+import { DeclarationOutcome } from "./declaration-outcome";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { Declarer } from "./declarer";
 import { TopologyEnd } from "./topology-end";
@@ -15,7 +16,7 @@ export interface DeclarationWaitOptions {
 	readonly declarer: Declarer;
 	readonly admit: (
 		subscription: Subscription,
-		leases: ReadonlyMap<string, number>,
+		terms: Pick<DeclarationOutcome, "leases" | "ages">,
 	) => Promise<void>;
 	readonly end: (end: TopologyEnd) => void;
 	readonly refuse: (
@@ -82,7 +83,7 @@ export class DeclarationWait {
 
 		const [end] = outcome.ended;
 		if (end) this.options.end(end);
-		else await this.options.admit(subscription, outcome.leases);
+		else await this.options.admit(subscription, outcome);
 		return false;
 	}
 }
