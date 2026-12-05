@@ -70,6 +70,7 @@ export class NatsBroker implements Broker {
 	constructor(
 		readonly instance: FlumeInstance,
 		private readonly options: NatsBrokerOptions,
+		private readonly dialServer: typeof connect = connect,
 	) {
 		validateNatsBrokerOptions(options);
 
@@ -203,7 +204,7 @@ export class NatsBroker implements Broker {
 	}
 
 	private async dial(): Promise<Session> {
-		const connection = await connect(
+		const connection = await this.dialServer(
 			connectionOptions(this.options, this.instance.random),
 		);
 		const state = new NatsConnectionState(connection.status(), this.probe);
