@@ -18,6 +18,7 @@ import { MultiErrorReply, RESP_TYPES, WatchError } from "redis";
 import { isErrorCode, RedisConnection } from "./redis-connection";
 import {
 	groupName,
+	parkingStreamKey,
 	retainedStartsKey,
 	subscriptionEntryKey,
 	subscriptionIndexKey,
@@ -134,7 +135,10 @@ export class RedisTopologyStore implements TopologyStore {
 
 		const groups = await this.control.xInfoGroups(stream);
 		const name = groupName(subscription);
-		return groups.some((group) => group.name === name) ? PRESENT : ABSENT;
+		if (!groups.some((group) => group.name === name)) return ABSENT;
+
+		const parking = await this.streamPresent(parkingStreamKey(subscription));
+		return parking ? PRESENT : ABSENT;
 	}
 
 	async createPosition(
@@ -152,6 +156,7 @@ export class RedisTopologyStore implements TopologyStore {
 		try {
 			if (start === "retained") await this.createRetainedGroup(subscription);
 			else await this.createGroup(stream, groupName(subscription));
+			await this.createStream(parkingStreamKey(subscription));
 		} catch (cause) {
 			if (!(await this.streamPresent(stream)))
 				throw new TopologyLostError(cause);
@@ -167,6 +172,8 @@ export class RedisTopologyStore implements TopologyStore {
 		} catch (cause) {
 			if (await this.streamPresent(stream)) throw cause;
 		}
+
+		await this.control.del(parkingStreamKey(subscription));
 	}
 
 	async listSubscriptions(

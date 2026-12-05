@@ -301,6 +301,21 @@ describe("RedisBroker", () => {
 			]);
 		});
 
+		it("creates the competing subscription's parking stream with no entries", async () => {
+			const topic = uniqueTopic();
+			const broker = await connectedBroker();
+
+			await new Declarer(broker.topology).declare(declaration(topic));
+
+			expect(
+				await inspector.xInfoStream(
+					`flume:{${topic.name}}:park:shipping:label`,
+				),
+			).toEqual(
+				expect.objectContaining({ length: 0, "last-generated-id": "0-1" }),
+			);
+		});
+
 		it("indexes the subscription under its topic", async () => {
 			const topic = uniqueTopic();
 			const broker = await connectedBroker();
@@ -384,6 +399,44 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when a subscription's parking stream was deleted outside flume", () => {
+		async function parkingDeleted(topic: Topic) {
+			const broker = await connectedBroker();
+			const declared = declaration(topic);
+			await new Declarer(broker.topology).declare(declared);
+			await inspector.del(`flume:{${topic.name}}:park:shipping:label`);
+
+			return { store: broker.topology, sub: declared.subscriptions[0] };
+		}
+
+		it("finds the position absent", async () => {
+			const { store, sub } = await parkingDeleted(uniqueTopic());
+
+			const position = await store.inspectPosition(sub);
+
+			expect(position).toEqual({ kind: "absent" });
+		});
+
+		it("creates the parking stream again and keeps what the group has read", async () => {
+			const topic = uniqueTopic();
+			const { store, sub } = await parkingDeleted(topic);
+			const stream = `flume:{${topic.name}}:stream`;
+			await inspector.xAdd(stream, "*", { envelope: "held" });
+
+			await store.createPosition(sub, "new");
+
+			expect([
+				await inspector.xInfoStream(
+					`flume:{${topic.name}}:park:shipping:label`,
+				),
+				await inspector.xInfoGroups(stream),
+			]).toEqual([
+				expect.objectContaining({ length: 0, "last-generated-id": "0-1" }),
+				[expect.objectContaining({ name: "shipping:label", lag: 1 })],
+			]);
+		});
+	});
+
 	describe("when a position starts from what its topic retains", () => {
 		async function retainedStart(topic: Topic, starts = 1): Promise<void> {
 			const broker = await connectedBroker();
@@ -455,6 +508,16 @@ describe("RedisBroker", () => {
 
 			return declarer;
 		}
+
+		it("deletes a retired subscription's parking stream", async () => {
+			const topic = uniqueTopic();
+
+			await declaredThenRetired(topic);
+
+			expect(
+				await inspector.exists(`flume:{${topic.name}}:park:shipping:label`),
+			).toBe(0);
+		});
 
 		it("deletes the topic stream, its subscription index and its retained start counter", async () => {
 			const topic = uniqueTopic();
