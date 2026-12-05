@@ -255,6 +255,10 @@ describe("RedisBroker", () => {
 			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
+	async function connectionNamesOf(instanceId: string): Promise<string[]> {
+		return (await connectionsOf(instanceId)).map(({ name }) => name);
+	}
+
 	async function readingConnectionId(instance: FlumeInstance): Promise<number> {
 		const clients = await inspector.clientList();
 		const reader = clients.find(({ name }) =>
@@ -936,6 +940,37 @@ describe("RedisBroker", () => {
 				]);
 			});
 
+			it("claims on the reading connection and acknowledges on the control connection", async () => {
+				const topic = uniqueTopic();
+				const instance = flumeInstance();
+				const broker = await connectedBroker(instance);
+				const declared = declaration(topic);
+				await new Declarer(broker.topology).declare(declared);
+				await abandoned(broker, topic);
+				const acknowledged = Promise.withResolvers<void>();
+
+				const commands = await monitored(async () => {
+					consumers.push(
+						await broker.consume(declared.subscriptions[0], async (msg) => {
+							await msg.ack();
+							acknowledged.resolve();
+						}),
+					);
+					await acknowledged.promise;
+				});
+
+				const reader = `flume:${instance.id}:read:${topic.name}:shipping:label`;
+				expect({
+					listings: connectionsRunning(commands, "XPENDING"),
+					claims: connectionsRunning(commands, "XCLAIM"),
+					acknowledgements: connectionsRunning(commands, "XACK"),
+				}).toEqual({
+					listings: [reader],
+					claims: [reader],
+					acknowledgements: [`flume:${instance.id}:control`],
+				});
+			});
+
 			it("drops a trimmed entry from the pending list without delivering it", async () => {
 				const topic = uniqueTopic();
 				const { broker, sub } = await subscribed(topic);
@@ -1418,6 +1453,66 @@ describe("RedisBroker", () => {
 				]);
 			},
 		);
+
+		describe("when its connections drop and reconnect into it", () => {
+			it.each([
+				{
+					situation: "a script keeps it busy",
+					start: () => faults.busyScript(),
+				},
+				{
+					situation: "it reloads its dataset",
+					start: () => faults.slowReload(),
+				},
+				{
+					situation: "it is a replica cut off from its primary",
+					start: () => faults.replicaOfMissingPrimary(),
+				},
+			])(
+				"stalls the subscription while $situation and delivers again on connections of the same names once it can",
+				async ({ start }) => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const topic = uniqueTopic();
+					const instance = flumeInstance();
+					const broker = await connectedBroker(instance, proxy.url);
+					const declared = declaration(topic);
+					await new Declarer(broker.topology).declare(declared);
+					const delivered = Promise.withResolvers<DeliveredMessage>();
+					const consumer = await broker.consume(
+						declared.subscriptions[0],
+						async (msg) => delivered.resolve(msg),
+					);
+					consumers.push(consumer);
+					const before = await connectionNamesOf(instance.id);
+					await using fault = await start();
+					proxy.sever();
+					await pollUntil(
+						"the subscription reads stalled",
+						() => consumer.lifetime.state.status === "stalled",
+						5_000,
+					);
+
+					await fault.end();
+					await pollUntil(
+						"the broker reconnects",
+						() => broker.connected,
+						15_000,
+					);
+					await broker.publish(
+						topic,
+						new Uint8Array([2]),
+						new EventId({ producer: "billing", value: "e-2" }),
+					);
+
+					expect([
+						(await delivered.promise).body,
+						consumer.lifetime.state.status,
+						await connectionNamesOf(instance.id),
+					]).toEqual([new Uint8Array([2]), "running", before]);
+				},
+				30_000,
+			);
+		});
 
 		describe("when a read fails while the connection stays up", () => {
 			const openings: (() => void)[] = [];
@@ -1918,6 +2013,44 @@ describe("RedisBroker", () => {
 				{
 					handle: async ({ payload }) => {
 						if (payload === "second") secondHandled.resolve();
+					},
+				},
+				{ slots: 1 },
+			);
+			await flume.start();
+			await pollUntil(
+				"the subscription's reading connection opens",
+				async () => (await connectionsOf(flume.instanceId)).length === 4,
+				1_000,
+			);
+			const before = await connectionsOf(flume.instanceId);
+
+			await flume.emit(topic.name, "first");
+			await flume.emit(topic.name, "second");
+			await secondHandled.promise;
+
+			expect(await connectionsOf(flume.instanceId)).toEqual(before);
+		});
+	});
+
+	describe("when a handler throws", () => {
+		it("keeps every connection while it delivers", async () => {
+			const topic = uniqueTopic();
+			const secondHandled = Promise.withResolvers<void>();
+			const flume = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url: brokerUrl() }),
+				probe: new FakeProbe(),
+			});
+			flumes.push(flume);
+			flume.topic(topic.name);
+			flume.on(
+				topic.name,
+				"invoice",
+				{
+					handle: async ({ payload }) => {
+						if (payload === "first") throw new Error("handler failed");
+						secondHandled.resolve();
 					},
 				},
 				{ slots: 1 },
