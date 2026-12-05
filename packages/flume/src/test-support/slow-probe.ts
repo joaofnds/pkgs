@@ -33,6 +33,12 @@ export class SlowProbe implements Required<Probe> {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.topologyDrift(...args);
 	}
+	topologyRereadFailed(
+		...args: Parameters<FakeProbe["topologyRereadFailed"]>
+	): void {
+		this.clock.advance(SLOW_PROBE_CALL_MS);
+		this.recorded.topologyRereadFailed(...args);
+	}
 	published(...args: Parameters<FakeProbe["published"]>): void {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.published(...args);

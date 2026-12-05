@@ -6,6 +6,7 @@ import { Consumer } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
 import { RetryDelayPolicy } from "../ports/recovery/retry-delay-policy";
+import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { GuardedProbe } from "./guarded-probe";
 import { TopologyEnd } from "./topology-end";
 import { WorkerAttempt } from "./worker-attempt";
@@ -67,7 +68,10 @@ export class Worker {
 		this.run.end(end);
 	}
 
-	refuse(sub: Subscription, cause: InvalidDeclarationError): void {
+	refuse(
+		sub: Subscription,
+		cause: InvalidDeclarationError | TopologyReadRefusedError,
+	): void {
 		this.run.refuse(sub, cause);
 	}
 

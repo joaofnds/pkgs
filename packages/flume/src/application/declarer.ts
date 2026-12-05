@@ -22,11 +22,11 @@ import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome, DeclarationTally } from "./declaration-outcome";
 import { RetiredName, RetireRejectedError } from "./retire-rejected-error";
 import { TopologyEndReason } from "./topology-end";
-
-type DriftSource = Pick<
-	TopologyDriftObservation,
-	"topic" | "namespace" | "subscription"
->;
+import {
+	EntrySource,
+	TopologyObservation,
+	UnreadEntry,
+} from "./topology-observation";
 
 type Declared =
 	| { readonly kind: "ended"; readonly reason: TopologyEndReason }
@@ -75,10 +75,16 @@ const NO_RECREATION: Recreation = Object.freeze({
 	subscriptions: [],
 });
 
+interface ObservedEntry {
+	readonly address: TopologyEntryAddress;
+	readonly own: TopologyEntry;
+	readonly inspect: () => Promise<BrokerResource>;
+}
+
 interface EntryPlan {
 	readonly address: TopologyEntryAddress;
 	readonly own: TopologyEntry;
-	readonly source: DriftSource;
+	readonly source: EntrySource;
 	readonly step: Reconciliation;
 	readonly create: () => Promise<Settled>;
 }
@@ -247,32 +253,40 @@ export class Declarer {
 		return this.declareSubscription(subscription, declaredAt, false);
 	}
 
-	async observe(
-		declaration: Declaration,
-	): Promise<readonly TopologyDriftObservation[]> {
+	async observe(declaration: Declaration): Promise<TopologyObservation> {
 		const declaredAt = await this.store.serverTime();
+		const entries: ObservedEntry[] = [
+			...declaration.topics.map((topic) => ({
+				address: topicAddress(topic),
+				own: TopologyEntry.forTopic(topic, declaredAt),
+				inspect: () => this.store.inspectTopic(topic),
+			})),
+			...declaration.subscriptions.map((subscription) => ({
+				address: { kind: "subscription", subscription } as const,
+				own: TopologyEntry.forSubscription(subscription, declaredAt),
+				inspect: () => this.store.inspectPosition(subscription),
+			})),
+		];
+
 		const drift: TopologyDriftObservation[] = [];
-		for (const topic of declaration.topics) {
-			const own = TopologyEntry.forTopic(topic, declaredAt);
-			const resource = await this.store.inspectTopic(topic);
-			drift.push(
-				...(await this.observeEntry(topicAddress(topic), own, resource)),
-			);
+		const unread: UnreadEntry[] = [];
+		for (const entry of entries) {
+			try {
+				drift.push(...(await this.observeEntry(entry)));
+			} catch (cause) {
+				const { address } = entry;
+				unread.push({ address, source: sourceOf(address), cause });
+			}
 		}
-		for (const subscription of declaration.subscriptions) {
-			const own = TopologyEntry.forSubscription(subscription, declaredAt);
-			const resource = await this.store.inspectPosition(subscription);
-			const address = { kind: "subscription", subscription } as const;
-			drift.push(...(await this.observeEntry(address, own, resource)));
-		}
-		return drift;
+		return { drift, unread };
 	}
 
-	private async observeEntry(
-		address: TopologyEntryAddress,
-		own: TopologyEntry,
-		resource: BrokerResource,
-	): Promise<readonly TopologyDriftObservation[]> {
+	private async observeEntry({
+		address,
+		own,
+		inspect,
+	}: ObservedEntry): Promise<readonly TopologyDriftObservation[]> {
+		const resource = await inspect();
 		const stored = await this.store.readEntry(address);
 		const recordDrift =
 			stored.kind === "absent"
@@ -596,7 +610,7 @@ function topicAddress(declaration: TopicDeclaration): TopologyEntryAddress {
 	return { kind: "topic", topic: declaration.topic };
 }
 
-function sourceOf(address: TopologyEntryAddress): DriftSource {
+function sourceOf(address: TopologyEntryAddress): EntrySource {
 	if (address.kind === "topic") return { topic: address.topic.name };
 
 	const { subscription } = address;
@@ -642,7 +656,7 @@ function wasDeleted(entry: StoredEntry, resource: BrokerResource): boolean {
 function declared(
 	resource: BrokerResource,
 	recordDrift: readonly SettingDifference[],
-	source: DriftSource,
+	source: EntrySource,
 ): Declared {
 	return { kind: "declared", drift: driftFrom(resource, recordDrift, source) };
 }
@@ -650,14 +664,14 @@ function declared(
 function driftFrom(
 	resource: BrokerResource,
 	recordDrift: readonly SettingDifference[],
-	source: DriftSource,
+	source: EntrySource,
 ): readonly TopologyDriftObservation[] {
 	return [...driftOf(resource, source), ...observed(recordDrift, source)];
 }
 
 function driftOf(
 	resource: BrokerResource,
-	source: DriftSource,
+	source: EntrySource,
 ): readonly TopologyDriftObservation[] {
 	if (resource.kind === "absent") return [];
 
@@ -669,7 +683,7 @@ function driftOf(
 
 function observed(
 	differences: readonly SettingDifference[],
-	source: DriftSource,
+	source: EntrySource,
 ): readonly TopologyDriftObservation[] {
 	return differences.map((difference) =>
 		Object.freeze({ ...source, ...difference }),

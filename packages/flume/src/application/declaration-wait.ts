@@ -2,6 +2,10 @@ import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
 import { CancelTimer, Clock } from "../ports/clock";
 import { TopologyDriftObservation } from "../ports/probe";
+import {
+	refusedPermission,
+	TopologyReadRefusedError,
+} from "../ports/topology-read-refused-error";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { Declarer } from "./declarer";
 import { TopologyEnd } from "./topology-end";
@@ -13,8 +17,9 @@ export interface DeclarationWaitOptions {
 	readonly end: (end: TopologyEnd) => void;
 	readonly refuse: (
 		subscription: Subscription,
-		cause: InvalidDeclarationError,
+		cause: InvalidDeclarationError | TopologyReadRefusedError,
 	) => void;
+	readonly failed: (subscription: Subscription, cause: unknown) => void;
 	readonly drifted: (drift: readonly TopologyDriftObservation[]) => void;
 }
 
@@ -51,10 +56,16 @@ export class DeclarationWait {
 		try {
 			return await this.admitDeclared(subscription);
 		} catch (cause) {
-			if (!(cause instanceof InvalidDeclarationError)) return true;
+			if (
+				cause instanceof InvalidDeclarationError ||
+				refusedPermission(cause)
+			) {
+				this.options.refuse(subscription, cause);
+				return false;
+			}
 
-			this.options.refuse(subscription, cause);
-			return false;
+			this.options.failed(subscription, cause);
+			return true;
 		}
 	}
 

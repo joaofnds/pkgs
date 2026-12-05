@@ -14,7 +14,7 @@ import {
 import { FakeServer } from "./fake-server";
 
 export interface TopologyGuards {
-	readonly entryRead: () => Promise<void>;
+	readonly entryRead: (address: TopologyEntryAddress) => Promise<void>;
 	readonly everyOtherCall: () => Promise<void>;
 }
 
@@ -36,7 +36,7 @@ export class FakeTopologyStore implements TopologyStore {
 	}
 
 	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
-		await this.guards.entryRead();
+		await this.guards.entryRead(address);
 		return this.server.readEntry(address);
 	}
 

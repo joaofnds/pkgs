@@ -69,6 +69,13 @@ export interface TopologyDriftObservation {
 	readonly actual: SettingValue;
 }
 
+export interface TopologyRereadFailureObservation {
+	readonly topic?: string;
+	readonly namespace?: string;
+	readonly subscription?: string;
+	readonly cause: FailureObservation;
+}
+
 export interface Probe {
 	handlerInvoked?(sub: SubscriptionObservation, msg: DeliveryObservation): void;
 	retryFallback?(sub: SubscriptionObservation, reason: BackoffFallback): void;
@@ -80,6 +87,7 @@ export interface Probe {
 	consumerEnded?(event: ConsumerEndObservation): void;
 	policyFailed?(cause: FailureObservation): void;
 	topologyDrift?(drift: TopologyDriftObservation): void;
+	topologyRereadFailed?(failure: TopologyRereadFailureObservation): void;
 	published(topic: TopicObservation): void;
 	publishFailed(
 		topic: TopicObservation,

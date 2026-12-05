@@ -72,6 +72,14 @@ describe(GuardedProbe, () => {
 				}),
 			recorded: (delegate) => delegate.topologyDrifts,
 		},
+		topologyRereadFailed: {
+			call: (target) =>
+				target.topologyRereadFailed(
+					{ topic: topic.name },
+					new Error("connection reset"),
+				),
+			recorded: (delegate) => delegate.topologyRereadFailures,
+		},
 		published: {
 			call: (target) => target.published(topic),
 			recorded: (delegate) => delegate.publishedTopics,

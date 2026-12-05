@@ -157,7 +157,7 @@ describe(Declarer, () => {
 			);
 			const store = new FakeTopologyStore(server, new FakeClock(), UNGUARDED);
 
-			const drift = await new Declarer(store).observe({
+			const { drift } = await new Declarer(store).observe({
 				topics: [orders, refunds],
 				subscriptions: [],
 			});

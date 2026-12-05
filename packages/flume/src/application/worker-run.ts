@@ -5,6 +5,7 @@ import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerBindingError } from "../ports/consumer-binding-error";
 import { ConsumerFailure } from "../ports/consumer-lifetime";
 import { TopologyLostError } from "../ports/topology-lost-error";
+import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
 import { GuardedProbe } from "./guarded-probe";
 import { TopologyEnd, TopologyEndReason } from "./topology-end";
@@ -172,7 +173,10 @@ export class WorkerRun {
 		binding.reportFailure(topologyFailure(reason));
 	}
 
-	refuse(sub: Subscription, cause: InvalidDeclarationError): void {
+	refuse(
+		sub: Subscription,
+		cause: InvalidDeclarationError | TopologyReadRefusedError,
+	): void {
 		const binding = this.openBinding(sub);
 		if (!binding) return;
 

@@ -62,6 +62,11 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 		probe.topologyDrift(drift);
 		return { recorded: probe.topologyDrifts, expected: [drift] };
 	},
+	topologyRereadFailed(probe) {
+		const failure = { topic: "orders", cause: error };
+		probe.topologyRereadFailed(failure);
+		return { recorded: probe.topologyRereadFailures, expected: [failure] };
+	},
 	published(probe) {
 		probe.published({ name: "orders" });
 		return { recorded: probe.publishedTopics, expected: [{ name: "orders" }] };

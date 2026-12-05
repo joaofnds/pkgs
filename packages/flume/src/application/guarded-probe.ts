@@ -10,6 +10,7 @@ import {
 	Probe,
 	SubscriptionObservation,
 	TopologyDriftObservation,
+	TopologyRereadFailureObservation,
 } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { PublishRefusedError } from "../ports/publish-refused-error";
@@ -67,6 +68,17 @@ export class GuardedProbe {
 	topologyDrift(drift: TopologyDriftObservation): void {
 		observeSafely(() =>
 			this.delegate.topologyDrift?.(Object.freeze({ ...drift })),
+		);
+	}
+
+	topologyRereadFailed(
+		entry: Omit<TopologyRereadFailureObservation, "cause">,
+		cause: unknown,
+	): void {
+		observeSafely(() =>
+			this.delegate.topologyRereadFailed?.(
+				Object.freeze({ ...entry, cause: observeFailure(cause) }),
+			),
 		);
 	}
 

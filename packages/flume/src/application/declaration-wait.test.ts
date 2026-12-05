@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode } from "../domain/delivery-mode";
+import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Retention } from "../domain/retention";
 import { RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
@@ -7,6 +8,7 @@ import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopologyDriftObservation } from "../ports/probe";
+import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { FakeClock } from "../testing/fake-clock";
@@ -25,7 +27,8 @@ describe(DeclarationWait, () => {
 	let store: GatedTopologyStore;
 	let admitted: Subscription[];
 	let ended: TopologyEnd[];
-	let refused: { subscription: Subscription; field: string }[];
+	let refused: { subscription: Subscription; cause: unknown }[];
+	let failed: { subscription: Subscription; cause: unknown }[];
 	let drift: TopologyDriftObservation[];
 	let wait: DeclarationWait;
 	let charge: Subscription;
@@ -37,6 +40,7 @@ describe(DeclarationWait, () => {
 		admitted = [];
 		ended = [];
 		refused = [];
+		failed = [];
 		drift = [];
 		wait = new DeclarationWait({
 			clock,
@@ -48,7 +52,10 @@ describe(DeclarationWait, () => {
 				ended.push(end);
 			},
 			refuse: (subscription, cause) => {
-				refused.push({ subscription, field: cause.field });
+				refused.push({ subscription, cause });
+			},
+			failed: (subscription, cause) => {
+				failed.push({ subscription, cause });
 			},
 			drifted: (observed) => {
 				drift.push(...observed);
@@ -141,15 +148,36 @@ describe(DeclarationWait, () => {
 	});
 
 	describe("when a re-read fails", () => {
-		it("re-reads again the next period", async () => {
+		it("hands over the subscription and the error, and re-reads again the next period", async () => {
+			const reset = new Error("connection reset");
 			wait.start([charge]);
 			await ownerDeclaresTopic();
-			store.failNextRead(new Error("connection reset"));
+			store.failNextRead(reset);
 			await periodPasses();
 
 			await periodPasses();
 
-			expect(admitted).toEqual([charge]);
+			expect({ failed, admitted }).toEqual({
+				failed: [{ subscription: charge, cause: reset }],
+				admitted: [charge],
+			});
+		});
+	});
+
+	describe("when the broker refuses a re-read for permission", () => {
+		it("refuses the subscription instead of waiting on", async () => {
+			const refusal = new TopologyReadRefusedError("permission");
+			wait.start([charge]);
+			store.failNextRead(refusal);
+
+			await periodPasses();
+			await periodPasses();
+
+			expect({ refused, failed, pending: clock.pendingTimers }).toEqual({
+				refused: [{ subscription: charge, cause: refusal }],
+				failed: [],
+				pending: 0,
+			});
 		});
 	});
 
@@ -163,7 +191,15 @@ describe(DeclarationWait, () => {
 
 			expect({ admitted, refused }).toEqual({
 				admitted: [],
-				refused: [{ subscription: archive, field: "from" }],
+				refused: [
+					{
+						subscription: archive,
+						cause: expect.objectContaining({
+							constructor: InvalidDeclarationError,
+							field: "from",
+						}),
+					},
+				],
 			});
 		});
 	});

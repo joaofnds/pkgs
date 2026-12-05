@@ -14,3 +14,11 @@ export class TopologyReadRefusedError extends Error {
 		this.name = "TopologyReadRefusedError";
 	}
 }
+
+export function refusedPermission(
+	cause: unknown,
+): cause is TopologyReadRefusedError {
+	return (
+		cause instanceof TopologyReadRefusedError && cause.reason === "permission"
+	);
+}

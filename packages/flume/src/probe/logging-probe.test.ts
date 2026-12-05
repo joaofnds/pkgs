@@ -216,6 +216,28 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
+	it("logs a failed topology re-read at error with the entry and the cause's message", () => {
+		probe.topologyRereadFailed({
+			topic: "orders",
+			namespace: "billing",
+			subscription: "charge",
+			cause: { name: "Error", message: "connection reset" },
+		});
+
+		expect(logger.lines).toEqual([
+			{
+				level: "error",
+				event: "flume.topology_reread_failed",
+				fields: {
+					topic: "orders",
+					namespace: "billing",
+					subscription: "charge",
+					cause: "connection reset",
+				},
+			},
+		]);
+	});
+
 	it("logs a dead-letter at error", () => {
 		probe.deadLettered(sub, message(4));
 

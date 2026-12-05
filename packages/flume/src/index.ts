@@ -24,6 +24,11 @@ export type {
 	TopologyEnd,
 	TopologyEndReason,
 } from "./application/topology-end";
+export type {
+	EntrySource,
+	TopologyObservation,
+	UnreadEntry,
+} from "./application/topology-observation";
 export * from "./application/validate-port";
 export * from "./application/worker";
 export * from "./application/worker-already-started-error";

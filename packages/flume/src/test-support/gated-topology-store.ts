@@ -4,6 +4,7 @@ import { FakeTopologyStore } from "../testing/fake-topology-store";
 export class GatedTopologyStore extends FakeTopologyStore {
 	private gate?: PromiseWithResolvers<void>;
 	private failure?: unknown;
+	private clockFailure?: unknown;
 
 	hold(): void {
 		this.gate = Promise.withResolvers<void>();
@@ -15,6 +16,18 @@ export class GatedTopologyStore extends FakeTopologyStore {
 
 	failNextRead(error: unknown): void {
 		this.failure = error;
+	}
+
+	failNextServerTime(error: unknown): void {
+		this.clockFailure = error;
+	}
+
+	async serverTime(): Promise<number> {
+		const failure = this.clockFailure;
+		this.clockFailure = undefined;
+		if (failure !== undefined) throw failure;
+
+		return super.serverTime();
 	}
 
 	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {

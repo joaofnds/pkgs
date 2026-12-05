@@ -27,6 +27,7 @@ import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyStore } from "../ports/topology-store";
 import { untilAborted } from "../ports/until-aborted";
+import { EntryReadFailure } from "./entry-read-failure";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import {
 	DeliverySession,
@@ -65,6 +66,7 @@ export class FakeBroker implements Broker {
 	private readonly closeHeld = Promise.withResolvers<void>();
 	private connecting?: AbortController;
 	private topologyHold?: AbortController;
+	private entryReadFailure?: EntryReadFailure;
 
 	constructor(
 		readonly instance: FlumeInstance,
@@ -95,9 +97,11 @@ export class FakeBroker implements Broker {
 
 	get topology(): TopologyStore {
 		return new FakeTopologyStore(this.server, this.instance.clock, {
-			entryRead: async () => {
+			entryRead: async (address) => {
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");
+				if (this.entryReadFailure?.covers(address))
+					throw this.entryReadFailure.error;
 
 				await this.topologyCall();
 			},
@@ -180,6 +184,17 @@ export class FakeBroker implements Broker {
 
 	failDeclaresWith(error: unknown): void {
 		this.declareError = error;
+	}
+
+	/**
+	 * Fails each read of the topic's entry, or of the subscription's entry when
+	 * one is named.
+	 */
+	failEntryReadsWith(
+		error: unknown,
+		entry: { readonly topic: string; readonly subscription?: string },
+	): void {
+		this.entryReadFailure = new EntryReadFailure(error, entry);
 	}
 
 	failClosesWith(error: unknown): void {

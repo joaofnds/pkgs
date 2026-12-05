@@ -557,13 +557,14 @@ describe(Flume, () => {
 						);
 					});
 					flume.topic("orders");
-					flume.on(
+					const health = flume.on(
 						"orders",
 						"charge",
 						new RecordingHandler(),
 						attempts(declared),
 					);
 					await flume.start();
+					return health;
 				}
 
 				async function reconciledTo(maxAttempts: number) {
@@ -619,6 +620,186 @@ describe(Flume, () => {
 					await nextTurn();
 
 					expect(flume.status().drift).toEqual([maxAttemptsDrift(7, 3)]);
+				});
+
+				describe("when a periodic re-read cannot read one entry", () => {
+					it("reports the entry and the broker's error, and keeps the drift it read for it", async () => {
+						const health = await startedWith(3, 7);
+						broker.failEntryReadsWith(new Error("connection reset"), {
+							topic: "orders",
+							subscription: "charge",
+						});
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect({
+							failures: probe.topologyRereadFailures,
+							drift: flume.status().drift,
+							state: health.state,
+						}).toEqual({
+							failures: [
+								{
+									topic: "orders",
+									namespace: "billing",
+									subscription: "charge",
+									cause: { name: "Error", message: "connection reset" },
+								},
+							],
+							drift: [maxAttemptsDrift(7, 3)],
+							state: { status: "running" },
+						});
+					});
+
+					it("reads the other entries", async () => {
+						await startedWith(3, 7);
+						await reconciledTo(7);
+						broker.failEntryReadsWith(new Error("connection reset"), {
+							topic: "orders",
+						});
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect({
+							failures: probe.topologyRereadFailures,
+							drift: flume.status().drift,
+						}).toEqual({
+							failures: [
+								{
+									topic: "orders",
+									cause: { name: "Error", message: "connection reset" },
+								},
+							],
+							drift: [],
+						});
+					});
+
+					it("drops the drift of the other entries once they read clean", async () => {
+						await declaredEarlier((earlier) => {
+							earlier.topic("orders");
+							earlier.on(
+								"orders",
+								"charge",
+								new RecordingHandler(),
+								attempts(3),
+							);
+							earlier.on(
+								"orders",
+								"refund",
+								new RecordingHandler(),
+								attempts(3),
+							);
+						});
+						flume.topic("orders");
+						flume.on("orders", "charge", new RecordingHandler(), attempts(7));
+						flume.on("orders", "refund", new RecordingHandler(), attempts(7));
+						await flume.start();
+						const reconciler = new Flume({
+							namespace: "billing",
+							broker: server.connect,
+							probe: new FakeProbe(),
+						});
+						reconciler.topic("orders");
+						reconciler.on(
+							"orders",
+							"charge",
+							new RecordingHandler(),
+							attempts(3),
+						);
+						reconciler.on(
+							"orders",
+							"refund",
+							new RecordingHandler(),
+							attempts(7),
+						);
+						await reconciler.declare({ reconcile: true });
+						broker.failEntryReadsWith(new Error("connection reset"), {
+							topic: "orders",
+							subscription: "charge",
+						});
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect(flume.status().drift).toEqual([maxAttemptsDrift(7, 3)]);
+					});
+				});
+
+				describe("when the broker refuses a periodic re-read of a subscription's entry for permission", () => {
+					it("ends that subscription with reason refused and the refusal, and leaves the others running", async () => {
+						flume.topic("orders");
+						const charge = flume.on("orders", "charge", new RecordingHandler());
+						const refund = flume.on("orders", "refund", new RecordingHandler());
+						await flume.start();
+						const refusal = new TopologyReadRefusedError(
+							"permission",
+							new Error("NOPERM"),
+						);
+						broker.failEntryReadsWith(refusal, {
+							topic: "orders",
+							subscription: "charge",
+						});
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect({
+							states: [charge.state, refund.state],
+							failures: probe.topologyRereadFailures,
+						}).toEqual({
+							states: [
+								{ status: "terminal", reason: "refused", cause: refusal },
+								{ status: "running" },
+							],
+							failures: [],
+						});
+					});
+				});
+
+				describe("when the broker refuses a periodic re-read of a topic's entry for permission", () => {
+					it("ends every subscription on that topic and leaves the others running", async () => {
+						flume.topic("orders");
+						flume.topic("invoices");
+						const charge = flume.on("orders", "charge", new RecordingHandler());
+						const refund = flume.on("orders", "refund", new RecordingHandler());
+						const bill = flume.on("invoices", "bill", new RecordingHandler());
+						await flume.start();
+						const refusal = new TopologyReadRefusedError(
+							"permission",
+							new Error("NOPERM"),
+						);
+						broker.failEntryReadsWith(refusal, { topic: "orders" });
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect([charge.state, refund.state, bill.state]).toEqual([
+							{ status: "terminal", reason: "refused", cause: refusal },
+							{ status: "terminal", reason: "refused", cause: refusal },
+							{ status: "running" },
+						]);
+					});
+				});
+
+				describe("when a periodic re-read fails before it reads any entry", () => {
+					it("reports the broker's error and keeps the drift it read", async () => {
+						await startedWith(3, 7);
+						broker.failDeclaresWith(new Error("connection reset"));
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect({
+							failures: probe.topologyRereadFailures,
+							drift: flume.status().drift,
+						}).toEqual({
+							failures: [
+								{ cause: { name: "Error", message: "connection reset" } },
+							],
+							drift: [maxAttemptsDrift(7, 3)],
+						});
+					});
 				});
 
 				it("tells the probe of each drift once while it lasts", async () => {
@@ -1041,6 +1222,57 @@ describe(Flume, () => {
 				await flume.stop();
 
 				expect(clock.pendingTimers).toBe(0);
+			});
+
+			describe("when a re-read of the waiting subscription fails", () => {
+				it("reports the subscription and the broker's error, and keeps it waiting", async () => {
+					const health = flume.on("orders", "charge", new RecordingHandler());
+					await flume.start();
+					broker.failEntryReadsWith(new Error("connection reset"), {
+						topic: "orders",
+					});
+
+					clock.advance(60_000);
+					await nextTurn();
+
+					expect({
+						failures: probe.topologyRereadFailures,
+						state: health.state,
+					}).toEqual({
+						failures: [
+							{
+								topic: "orders",
+								namespace: "billing",
+								subscription: "charge",
+								cause: { name: "Error", message: "connection reset" },
+							},
+						],
+						state: { status: "starting" },
+					});
+				});
+			});
+
+			describe("when the broker refuses a re-read of the waiting subscription for permission", () => {
+				it("ends the subscription with reason refused and the refusal", async () => {
+					const health = flume.on("orders", "charge", new RecordingHandler());
+					await flume.start();
+					const refusal = new TopologyReadRefusedError(
+						"permission",
+						new Error("NOPERM"),
+					);
+					broker.failEntryReadsWith(refusal, { topic: "orders" });
+
+					clock.advance(60_000);
+					await nextTurn();
+
+					expect({
+						failures: probe.topologyRereadFailures,
+						state: health.state,
+					}).toEqual({
+						failures: [],
+						state: { status: "terminal", reason: "refused", cause: refusal },
+					});
+				});
 			});
 		});
 

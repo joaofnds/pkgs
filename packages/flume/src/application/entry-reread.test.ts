@@ -5,7 +5,6 @@ import { RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { TopologyDriftObservation } from "../ports/probe";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { FakeClock } from "../testing/fake-clock";
@@ -14,8 +13,17 @@ import { UNGUARDED } from "../testing/fake-topology-store";
 import { RecordingHandler } from "../testing/recording-handler";
 import { Declarer } from "./declarer";
 import { EntryReread } from "./entry-reread";
+import { TopologyObservation } from "./topology-observation";
 
 const topic = new Topic("orders");
+const maxAttemptsDrift = {
+	topic: "orders",
+	namespace: "billing",
+	subscription: "charge",
+	field: "maxAttempts",
+	declared: 7,
+	actual: 3,
+};
 
 function charge(maxAttempts: number): Subscription {
 	return new Subscription({
@@ -31,7 +39,8 @@ function charge(maxAttempts: number): Subscription {
 describe(EntryReread, () => {
 	let clock: FakeClock;
 	let store: GatedTopologyStore;
-	let reads: (readonly TopologyDriftObservation[])[];
+	let reads: TopologyObservation[];
+	let failures: unknown[];
 	let reread: EntryReread;
 
 	beforeEach(async () => {
@@ -49,12 +58,16 @@ describe(EntryReread, () => {
 			subscriptions: [charge(3)],
 		});
 		reads = [];
+		failures = [];
 		reread = new EntryReread({
 			clock,
 			declarer: new Declarer(store),
 			declaration: () => ({ topics: [], subscriptions: [charge(7)] }),
-			read: (drift) => {
-				reads.push(drift);
+			read: (observation) => {
+				reads.push(observation);
+			},
+			failed: (cause) => {
+				failures.push(cause);
 			},
 		});
 	});
@@ -70,39 +83,58 @@ describe(EntryReread, () => {
 		await periodPasses();
 		await periodPasses();
 
-		expect(reads).toEqual([
-			[
-				{
-					topic: "orders",
-					namespace: "billing",
-					subscription: "charge",
-					field: "maxAttempts",
-					declared: 7,
-					actual: 3,
-				},
-			],
-			[
-				{
-					topic: "orders",
-					namespace: "billing",
-					subscription: "charge",
-					field: "maxAttempts",
-					declared: 7,
-					actual: 3,
-				},
-			],
+		expect(reads.map(({ drift }) => drift)).toEqual([
+			[maxAttemptsDrift],
+			[maxAttemptsDrift],
 		]);
 	});
 
-	describe("when a re-read fails", () => {
-		it("hands over nothing and re-reads again the next period", async () => {
+	describe("when an entry cannot be read", () => {
+		it("hands it over with its error and re-reads again the next period", async () => {
+			const reset = new Error("connection reset");
 			reread.start();
-			store.failNextRead(new Error("connection reset"));
+			store.failNextRead(reset);
 			await periodPasses();
 
 			await periodPasses();
 
-			expect(reads).toHaveLength(1);
+			expect(
+				reads.map(({ drift, unread }) => ({
+					drift,
+					unread: unread.map(({ source, cause }) => ({ source, cause })),
+				})),
+			).toEqual([
+				{
+					drift: [],
+					unread: [
+						{
+							source: {
+								topic: "orders",
+								namespace: "billing",
+								subscription: "charge",
+							},
+							cause: reset,
+						},
+					],
+				},
+				{ drift: [maxAttemptsDrift], unread: [] },
+			]);
+		});
+	});
+
+	describe("when a re-read fails before it reads any entry", () => {
+		it("hands over the error and re-reads again the next period", async () => {
+			const reset = new Error("connection reset");
+			reread.start();
+			store.failNextServerTime(reset);
+			await periodPasses();
+
+			await periodPasses();
+
+			expect({ failures, reads: reads.length }).toEqual({
+				failures: [reset],
+				reads: 1,
+			});
 		});
 	});
 

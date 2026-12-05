@@ -13,7 +13,10 @@ import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
 import { Retention } from "../domain/retention";
 import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
-import { SubscriptionAddress } from "../domain/subscription-address";
+import {
+	SubscriptionAddress,
+	subscriptionKey,
+} from "../domain/subscription-address";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
@@ -24,6 +27,8 @@ import { Broker } from "../ports/consumer";
 import { Declaration } from "../ports/declaration";
 import { createFlumeInstance } from "../ports/flume-instance";
 import { TopologyDriftObservation } from "../ports/probe";
+import { refusedPermission } from "../ports/topology-read-refused-error";
+import { TopologyEntryAddress } from "../ports/topology-store";
 import { untilAborted } from "../ports/until-aborted";
 import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
@@ -51,6 +56,7 @@ import { LossCheckingConsumer } from "./loss-checking-consumer";
 import { RegistrationClosedError } from "./registration-closed-error";
 import { RollbackFailedError } from "./rollback-failed-error";
 import { StopFailedError } from "./stop-failed-error";
+import { EntrySource, TopologyObservation } from "./topology-observation";
 import { Worker } from "./worker";
 import { SubscriptionHealth } from "./worker-subscription";
 
@@ -172,13 +178,23 @@ export class Flume {
 			admit: (subscription) => this.worker.admit(subscription),
 			end: (end) => this.worker.end(end),
 			refuse: (subscription, cause) => this.worker.refuse(subscription, cause),
+			failed: (subscription, cause) =>
+				this.probe.topologyRereadFailed(
+					{
+						topic: subscription.topic.name,
+						namespace: subscription.namespace,
+						subscription: subscription.name,
+					},
+					cause,
+				),
 			drifted: (drift) => this.reportDrift(drift),
 		});
 		this.entryReread = new EntryReread({
 			clock,
 			declarer: this.declarer,
 			declaration: () => this.declaration(),
-			read: (drift) => this.replaceDrift(drift),
+			read: (observation) => this.reread(observation),
+			failed: (cause) => this.probe.topologyRereadFailed({}, cause),
 		});
 	}
 
@@ -503,6 +519,35 @@ export class Flume {
 		for (const observation of unseen) this.probe.topologyDrift(observation);
 	}
 
+	private reread({ drift, unread }: TopologyObservation): void {
+		const kept = this.drift.filter((seen) =>
+			unread.some(({ source }) => sameSource(seen, source)),
+		);
+		this.replaceDrift([...drift, ...kept]);
+
+		for (const { address, source, cause } of unread) {
+			if (!refusedPermission(cause)) {
+				this.probe.topologyRereadFailed(source, cause);
+				continue;
+			}
+
+			for (const subscription of this.subscriptionsAt(address))
+				this.worker.refuse(subscription, cause);
+		}
+	}
+
+	private subscriptionsAt(address: TopologyEntryAddress): Subscription[] {
+		if (address.kind === "topic")
+			return this.subscriptions.filter(({ topic }) =>
+				topic.equals(address.topic),
+			);
+
+		const key = subscriptionKey(address.subscription);
+		return this.subscriptions.filter(
+			(subscription) => subscription.key() === key,
+		);
+	}
+
 	private replaceDrift(drift: readonly TopologyDriftObservation[]): void {
 		const unseen = drift.filter((observation) => !this.drifted(observation));
 
@@ -580,6 +625,17 @@ function requireTimerDelay(field: string, ms: number): void {
 			field,
 			requirement: `an integer from 1 through ${MAX_TIMER_DELAY_MS} ms`,
 		});
+}
+
+function sameSource(
+	drift: TopologyDriftObservation,
+	source: EntrySource,
+): boolean {
+	return (
+		drift.topic === source.topic &&
+		drift.namespace === source.namespace &&
+		drift.subscription === source.subscription
+	);
 }
 
 function sameDrift(
