@@ -2226,6 +2226,158 @@ describe(Flume, () => {
 				});
 			});
 
+			describe("when it names a topic", () => {
+				const orders = new Topic("orders");
+
+				it("creates the topic's lost stream", async () => {
+					await declaredEarlier();
+					server.deleteTopic(orders);
+					flume.topic("orders");
+
+					await flume.declare({ recreate: [{ topic: "orders" }] });
+
+					expect(server.inspectTopic(orders)).toEqual({
+						kind: "present",
+						settings: [],
+					});
+				});
+
+				it("lets a later start run a subscription recreated beside it", async () => {
+					await declaredEarlier();
+					server.deleteTopic(orders);
+					flume.topic("orders");
+					flume.on("orders", "charge", new RecordingHandler());
+					await flume.declare({
+						recreate: [
+							{ topic: "orders" },
+							{ topic: "orders", subscription: "charge" },
+						],
+					});
+					const later = new Flume({
+						namespace: "billing",
+						broker: server.connect,
+						probe: new FakeProbe(),
+					});
+					owners.push(later);
+					later.topic("orders");
+					const health = later.on("orders", "charge", new RecordingHandler());
+
+					await later.start();
+
+					expect(health.state.status).toBe("running");
+				});
+
+				it("writes a retired topic's entry active again", async () => {
+					await declaredEarlier();
+					retireTopic(server, "orders");
+					flume.topic("orders");
+
+					await flume.declare({ recreate: [{ topic: "orders" }] });
+
+					expect(server.topicEntry("orders")).toEqual(
+						expect.objectContaining({
+							declaredAt: startedAt.getTime(),
+							state: "active",
+						}),
+					);
+				});
+
+				describe("when another namespace owns the topic", () => {
+					it("refuses naming recreate and creates no stream", async () => {
+						await declaredByAnotherNamespace("orders");
+						server.deleteTopic(orders);
+						flume.topic("orders");
+
+						const failure = await rejectionOf(
+							flume.declare({ recreate: [{ topic: "orders" }] }),
+						);
+
+						expect([failure, server.inspectTopic(orders)]).toEqual([
+							anError(InvalidDeclarationError, { field: "recreate" }),
+							{ kind: "absent" },
+						]);
+					});
+				});
+
+				describe("when its recorded strategy differs from the declared one", () => {
+					it("refuses with a topology mismatch naming the strategy and creates no stream", async () => {
+						await declaredEarlier();
+						server.deleteTopic(orders);
+						flume.topic("orders", {
+							retention: Retention.window({ maxAgeMs: 3_600_000 }),
+						});
+
+						const failure = await rejectionOf(
+							flume.declare({ recreate: [{ topic: "orders" }] }),
+						);
+
+						expect([failure, server.inspectTopic(orders)]).toEqual([
+							anError(TopologyMismatchError, { field: "strategy" }),
+							{ kind: "absent" },
+						]);
+					});
+				});
+
+				describe("when the topic's entry cannot be read", () => {
+					it("names the topic with the entry's reason", async () => {
+						await declaredEarlier();
+						rewritten(server, topicAddress("orders"), { version: 99 });
+						flume.topic("orders");
+
+						const refusal = await rejectionOf(
+							flume.declare({ recreate: [{ topic: "orders" }] }),
+						);
+
+						expect(refusal).toEqual(
+							anError(DeclarationIncompleteError, {
+								targets: [
+									{ topic: "orders", reason: "unsupported-record-version" },
+								],
+							}),
+						);
+					});
+				});
+
+				describe("when this instance did not declare the topic", () => {
+					it("refuses naming recreate", async () => {
+						flume.topic("invoices");
+
+						const failure = await rejectionOf(
+							flume.declare({ recreate: [{ topic: "orders" }] }),
+						);
+
+						expect(failure).toEqual(
+							anError(InvalidDeclarationError, { field: "recreate" }),
+						);
+					});
+				});
+			});
+
+			describe("when it names only a subscription of a lost topic", () => {
+				it("leaves the topic's stream missing and names both as lost", async () => {
+					await declaredEarlier();
+					server.deleteTopic(new Topic("orders"));
+					flume.topic("orders");
+					flume.on("orders", "charge", new RecordingHandler());
+
+					const refusal = await rejectionOf(
+						flume.declare({
+							recreate: [{ topic: "orders", subscription: "charge" }],
+						}),
+					);
+
+					expect([refusal, server.inspectTopic(new Topic("orders"))]).toEqual([
+						anError(DeclarationIncompleteError, {
+							targets: [
+								{ topic: "orders", reason: "lost" },
+								{ topic: "orders", subscription: "charge", reason: "lost" },
+							],
+						}),
+						{ kind: "absent" },
+					]);
+				});
+			});
+
 			describe("when it names a subscription this instance did not register", () => {
 				it("refuses naming recreate", async () => {
 					flume.topic("orders");

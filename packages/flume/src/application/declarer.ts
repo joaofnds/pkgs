@@ -65,6 +65,16 @@ type Reconciliation =
 			readonly next: TopologyEntry;
 	  };
 
+export interface Recreation {
+	readonly topics: readonly TopicDeclaration[];
+	readonly subscriptions: readonly Subscription[];
+}
+
+const NO_RECREATION: Recreation = Object.freeze({
+	topics: [],
+	subscriptions: [],
+});
+
 interface EntryPlan {
 	readonly address: TopologyEntryAddress;
 	readonly own: TopologyEntry;
@@ -78,21 +88,23 @@ export class Declarer {
 
 	declare(
 		declaration: Declaration,
-		recreate: readonly Subscription[] = [],
+		recreate: Recreation = NO_RECREATION,
 	): Promise<DeclarationOutcome> {
 		return this.settle(declaration, "create", recreate);
 	}
 
 	verify(declaration: Declaration): Promise<DeclarationOutcome> {
-		return this.settle(declaration, "verify", []);
+		return this.settle(declaration, "verify", NO_RECREATION);
 	}
 
 	private async settle(
 		declaration: Declaration,
 		mode: DeclarationMode,
-		recreate: readonly Subscription[],
+		recreate: Recreation,
 	): Promise<DeclarationOutcome> {
 		const declaredAt = await this.store.serverTime();
+		for (const topic of recreate.topics)
+			await this.requireRecreatable(topic, declaredAt);
 		const declaredTopics = new Set(
 			declaration.topics.map((topic) => topic.topic.key()),
 		);
@@ -102,7 +114,11 @@ export class Declarer {
 			const outcome = await readable(() =>
 				mode === "verify"
 					? this.verifyTopic(topic, declaredAt)
-					: this.declareTopic(topic, declaredAt),
+					: this.declareTopic(
+							topic,
+							declaredAt,
+							recreate.topics.includes(topic),
+						),
 			);
 			tally.topic(topic.topic, outcome);
 		}
@@ -119,7 +135,7 @@ export class Declarer {
 					mode,
 					declaredAt,
 					topicDeclared: declaredTopics.has(topic.key()),
-					recreating: recreate.includes(subscription),
+					recreating: recreate.subscriptions.includes(subscription),
 				}),
 			);
 			tally.subscription(subscription, outcome);
@@ -157,7 +173,7 @@ export class Declarer {
 		for (const topic of declaration.topics) {
 			const own = TopologyEntry.forTopic(topic, declaredAt);
 			const plan = await this.plan(topicAddress(topic), own, () =>
-				this.declareTopic(topic, declaredAt),
+				this.declareTopic(topic, declaredAt, false),
 			);
 			topicPlans.push([topic, plan]);
 		}
@@ -350,26 +366,48 @@ export class Declarer {
 		return TopologyEntry.decode(entry.bytes, "topic").state;
 	}
 
+	private async requireRecreatable(
+		declaration: TopicDeclaration,
+		declaredAt: number,
+	): Promise<void> {
+		const entry = await this.store.readEntry(topicAddress(declaration));
+		if (entry.kind === "absent") return;
+
+		const recorded = decodedOrUnreadable(entry.bytes, "topic");
+		if (recorded === undefined) return;
+
+		if (recorded.owner !== declaration.owner)
+			throw new InvalidDeclarationError({
+				field: "recreate",
+				requirement: `topics this namespace owns, and ${declaration.topic.name} is owned by ${recorded.owner}`,
+			});
+		recorded.requireSameStrategy(
+			TopologyEntry.forTopic(declaration, declaredAt),
+		);
+	}
+
 	private async declareTopic(
 		declaration: TopicDeclaration,
 		declaredAt: number,
+		recreating: boolean,
 	): Promise<Declared> {
 		const address = topicAddress(declaration);
 		const source = sourceOf(address);
+		const own = TopologyEntry.forTopic(declaration, declaredAt);
 		const entry = await this.store.readEntry(address);
-		if (isRetired(entry, address.kind)) return RETIRED;
+		if (entry.kind === "present" && isRetired(entry, address.kind)) {
+			if (!recreating) return RETIRED;
+			if (!(await this.reactivated(address, entry.bytes, own))) return RETIRED;
+		}
 
 		const inspected = await this.store.inspectTopic(declaration);
-		if (wasDeleted(entry, inspected)) return LOST;
+		if (!recreating && wasDeleted(entry, inspected)) return LOST;
 
 		const resource =
 			inspected.kind === "absent"
 				? await this.createdTopic(declaration)
 				: inspected;
-		const recordDrift = await this.writeEntry(
-			address,
-			TopologyEntry.forTopic(declaration, declaredAt),
-		);
+		const recordDrift = await this.writeEntry(address, own);
 		return declared(resource, recordDrift, source);
 	}
 
@@ -534,14 +572,21 @@ function recordedDifferences(
 	kind: TopologyEntryAddress["kind"],
 	own: TopologyEntry,
 ): readonly SettingDifference[] {
+	return decodedOrUnreadable(bytes, kind)?.differencesFrom(own) ?? [];
+}
+
+function decodedOrUnreadable(
+	bytes: Bytes,
+	kind: TopologyEntryAddress["kind"],
+): TopologyEntry | undefined {
 	try {
-		return TopologyEntry.decode(bytes, kind).differencesFrom(own);
+		return TopologyEntry.decode(bytes, kind);
 	} catch (cause) {
 		if (
 			cause instanceof InvalidRecordEntryError ||
 			cause instanceof UnsupportedRecordVersionError
 		)
-			return [];
+			return undefined;
 
 		throw cause;
 	}

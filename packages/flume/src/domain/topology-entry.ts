@@ -132,7 +132,7 @@ export class TopologyEntry {
 		return new TopologyEntry({ ...this.props(), state: "retired" });
 	}
 
-	reconciledTo(declared: TopologyEntry): TopologyEntry {
+	requireSameStrategy(declared: TopologyEntry): void {
 		if (
 			"strategy" in this.settings &&
 			"strategy" in declared.settings &&
@@ -142,6 +142,10 @@ export class TopologyEntry {
 				field: "strategy",
 				requirement: `the recorded ${this.settings.strategy}, since a topic that needs another strategy is a new topic`,
 			});
+	}
+
+	reconciledTo(declared: TopologyEntry): TopologyEntry {
+		this.requireSameStrategy(declared);
 		if (
 			"delivery" in this.settings &&
 			"delivery" in declared.settings &&

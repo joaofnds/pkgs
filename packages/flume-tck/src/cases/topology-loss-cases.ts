@@ -163,4 +163,47 @@ export const topologyLossCases = {
 				},
 			});
 		},
+
+	"recreates a topic whose stream was deleted, and a subscription recreated beside it handles new events":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic);
+			earlier.on(fixture.topic, "charge", fixture.handler());
+			await earlier.declare();
+			await fixture.deleteTopic();
+			const recreating = fixture.instance();
+			recreating.topic(fixture.topic);
+			recreating.on(fixture.topic, "charge", fixture.handler());
+
+			const recreated = await outcomeOf(
+				recreating.declare({
+					recreate: [
+						{ topic: fixture.topic },
+						{ topic: fixture.topic, subscription: "charge" },
+					],
+				}),
+			);
+
+			assertClaim({
+				claim: "the recreate of the topic and its subscription resolves",
+				actual: undeclared(recreated),
+				expected: "resolved",
+			});
+			const later = fixture.instance();
+			later.topic(fixture.topic);
+			const charge = fixture.handler();
+			later.on(fixture.topic, "charge", charge);
+			await later.start();
+			await later.emit(fixture.topic, "fresh", { id: "fresh-1" });
+			await fixture.until(
+				"the recreated subscription handles the event emitted after the recreate",
+				() => charge.events.items.length > 0,
+			);
+			assertClaim({
+				claim:
+					"the recreated subscription handles only the event emitted after the recreate",
+				actual: charge.events.items.map((event) => event.id),
+				expected: ["fresh-1"],
+			});
+		},
 };

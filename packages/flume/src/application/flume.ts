@@ -39,7 +39,7 @@ import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
 import { DeclarationWait } from "./declaration-wait";
 import { DeclaredTopics } from "./declared-topics";
-import { Declarer } from "./declarer";
+import { Declarer, Recreation } from "./declarer";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { EntryReread } from "./entry-reread";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
@@ -71,7 +71,7 @@ export interface StartOptions {
 
 export interface RecreateTarget {
 	readonly topic: string;
-	readonly subscription: string;
+	readonly subscription?: string;
 }
 
 export interface RetireTarget {
@@ -304,7 +304,7 @@ export class Flume {
 				field: "recreate",
 				requirement: "a declaration of its own, apart from a reconcile",
 			});
-		const recreated = recreate.map((target) => this.registered(target));
+		const recreated = this.recreation(recreate);
 
 		return this.occupy(
 			this.within("declare", deadlineMs, signal, (bounded) =>
@@ -432,15 +432,39 @@ export class Flume {
 		throw failure;
 	}
 
-	private registered(target: RecreateTarget): Subscription {
+	private recreation(targets: readonly RecreateTarget[]): Recreation {
+		const topics: TopicDeclaration[] = [];
+		const subscriptions: Subscription[] = [];
+		for (const { topic, subscription } of targets) {
+			if (subscription === undefined) topics.push(this.declaredTopic(topic));
+			else subscriptions.push(this.registered(topic, subscription));
+		}
+
+		return { topics, subscriptions };
+	}
+
+	private declaredTopic(name: string): TopicDeclaration {
+		const declaration = [...this.topics.values()].find(
+			({ topic }) => topic.name === name,
+		);
+		if (declaration === undefined)
+			throw new InvalidDeclarationError({
+				field: "recreate",
+				requirement: `topics this instance declared, and ${name} is not one`,
+			});
+
+		return declaration;
+	}
+
+	private registered(topicName: string, name: string): Subscription {
 		const subscription = this.subscriptions.find(
-			({ topic, name }) =>
-				topic.name === target.topic && name === target.subscription,
+			(registered) =>
+				registered.topic.name === topicName && registered.name === name,
 		);
 		if (subscription === undefined)
 			throw new InvalidDeclarationError({
 				field: "recreate",
-				requirement: `subscriptions this instance registered, and ${target.topic} ${target.subscription} is not one`,
+				requirement: `subscriptions this instance registered, and ${topicName} ${name} is not one`,
 			});
 
 		return subscription;
@@ -448,7 +472,7 @@ export class Flume {
 
 	private async declareOnce(
 		reconcile: boolean,
-		recreate: readonly Subscription[],
+		recreate: Recreation,
 	): Promise<void> {
 		const outcome = reconcile
 			? await this.declarer.reconcile(this.declaration())

@@ -9,6 +9,7 @@ import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
 import { CreatesNoPositions } from "./mutants/creates-no-positions";
 import { CreatesPositionsAtNew } from "./mutants/creates-positions-at-new";
 import { CreatesPositionsOnDeletedTopics } from "./mutants/creates-positions-on-deleted-topics";
+import { CreatesTopicsOnce } from "./mutants/creates-topics-once";
 import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
 import { DeletesNoPositions } from "./mutants/deletes-no-positions";
 import { DeletesNoTopics } from "./mutants/deletes-no-topics";
@@ -278,6 +279,14 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
 			failsOn:
 				"the declare rejects naming the subscription as lost and creates no position for it",
+		},
+	"recreates a topic whose stream was deleted, and a subscription recreated beside it handles new events":
+		{
+			decorator: () => {
+				const created = new Set<string>();
+				return (healthy) => new CreatesTopicsOnce(healthy, created);
+			},
+			failsOn: "the recreate of the topic and its subscription resolves",
 		},
 	"ends a subscription new to a topic whose stream was deleted as lost": {
 		decorator: () => (healthy) => new CreatesPositionsOnDeletedTopics(healthy),
