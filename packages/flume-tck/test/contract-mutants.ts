@@ -27,6 +27,7 @@ import { KeepsFirstEntryReads } from "./mutants/keeps-first-entry-reads";
 import { ListsFromTheStart } from "./mutants/lists-from-the-start";
 import { ListsNoSubscriptions } from "./mutants/lists-no-subscriptions";
 import { ListsOnlyDeadLetters } from "./mutants/lists-only-dead-letters";
+import { ListsUnderTheJoinedName } from "./mutants/lists-under-the-joined-name";
 import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
 import { OverwritesEntries } from "./mutants/overwrites-entries";
@@ -331,6 +332,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ReadsEveryRouteAsTopic(healthy),
 			failsOn:
 				"the redriven delivery is retried and its retry acknowledged, not parked again",
+		},
+	"keeps the parked messages of two subscriptions apart when one's namespace and name join into the other's":
+		{
+			decorator: () => (healthy) => new ListsUnderTheJoinedName(healthy),
+			failsOn: "each subscription lists only the message it parked itself",
 		},
 	"lists a parked record whose bytes do not decode, in its place among the subscription's parked messages, with the error that refused them":
 		{

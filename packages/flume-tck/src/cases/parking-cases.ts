@@ -345,6 +345,45 @@ export const parkingCases = {
 				},
 			});
 		},
+	"keeps the parked messages of two subscriptions apart when one's namespace and name join into the other's":
+		async (fixture: ContractFixture) => {
+			const probe = new FakeProbe();
+			const declining = (id: string) =>
+				fixture.handler(async (event) => {
+					if (event.id === id)
+						throw new PermanentFailure("the order cannot be charged");
+				});
+			const outer = fixture.instance({ namespace: "a.b", probe });
+			outer.topic(fixture.topic);
+			outer.on(fixture.topic, "c", declining("first"));
+			const inner = fixture.instance({ namespace: "a", probe });
+			inner.on(fixture.topic, "b.c", declining("second"));
+			await outer.start();
+			await inner.start();
+
+			for (const id of ["first", "second"])
+				await outer.emit(fixture.topic, id, { id });
+			await fixture.poll(
+				"each subscription parks one message",
+				() => probe.parkedCalls.length === 2,
+			);
+
+			assertClaim({
+				claim: "each subscription lists only the message it parked itself",
+				actual: {
+					outer: (await outer.parked(fixture.topic, "c", { limit: 100 })).map(
+						listed,
+					),
+					inner: (await inner.parked(fixture.topic, "b.c", { limit: 100 })).map(
+						listed,
+					),
+				},
+				expected: {
+					outer: [["first", "permanent-failure", 1]],
+					inner: [["second", "permanent-failure", 1]],
+				},
+			});
+		},
 	"lists a parked record whose bytes do not decode, in its place among the subscription's parked messages, with the error that refused them":
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
