@@ -3510,6 +3510,40 @@ describe(Flume, () => {
 			);
 		});
 
+		it("runs each instance in one process up to its own slots of one subscription", async () => {
+			const released = Promise.withResolvers<void>();
+			const runs: string[] = [];
+			const holding = (instance: string) => ({
+				async handle() {
+					runs.push(instance);
+					await released.promise;
+				},
+			});
+			flume.topic("orders");
+			flume.on("orders", "charge", holding("one slot"), { slots: 1 });
+			await flume.start();
+			const other = new Flume({
+				namespace: "billing",
+				broker: server.connect,
+				probe: new FakeProbe(),
+			});
+			owners.push(other);
+			other.on("orders", "charge", holding("three slots"), { slots: 3 });
+			await other.start();
+
+			for (const order of [1, 2, 3, 4, 5]) await flume.emit("orders", order);
+			await nextTurn();
+			const running = [...runs].sort();
+			released.resolve();
+
+			expect(running).toEqual([
+				"one slot",
+				"three slots",
+				"three slots",
+				"three slots",
+			]);
+		});
+
 		it("refuses a function where a handler object is required", () => {
 			const handle = async () => {};
 			const callable = Object.assign(handle, { handle });
