@@ -35,6 +35,18 @@ export function parkingSubject(sub: SubscriptionAddress): string {
 	return `flume.p.${mapped(sub.topic.name)}.${mapped(sub.namespace)}.${mapped(sub.name)}`;
 }
 
+export function redriveStreamName(topic: Topic): string {
+	return `${topicStreamName(topic)}__redrive`;
+}
+
+export function redriveSubjects(topic: Topic): string {
+	return `flume.r.${mapped(topic.name)}.>`;
+}
+
+export function redriveSubject(sub: SubscriptionAddress): string {
+	return `flume.r.${mapped(sub.topic.name)}.${mapped(sub.namespace)}.${mapped(sub.name)}`;
+}
+
 /** A stream as one incarnation: a stream deleted and created again under its name restarts its sequences at 1. */
 export interface StreamOrigin {
 	readonly stream: string;

@@ -1167,6 +1167,49 @@ describe("NatsBroker", () => {
 			);
 		});
 
+		it("creates the topic's redrive stream as a work queue with a duplicate window of four of the longest leases", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+
+			await new Declarer(broker.topology).declare(declaration(topic));
+
+			expect(
+				(await manager.streams.info(`flume__${token}__redrive`)).config,
+			).toEqual(
+				expect.objectContaining({
+					subjects: [`flume.r.${token}.>`],
+					retention: RetentionPolicy.Workqueue,
+					duplicate_window: nanos(4 * MAX_LEASE_MS),
+				}),
+			);
+		});
+
+		it("creates the subscription's redrive consumer on its own redrive subject, from the start", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+			const declared = declaration(topic);
+
+			await new Declarer(broker.topology).declare(declared);
+
+			expect(
+				(
+					await manager.consumers.info(
+						`flume__${token}__redrive`,
+						"shipping__label_print",
+					)
+				).config,
+			).toEqual(
+				expect.objectContaining({
+					filter_subject: `flume.r.${token}.shipping.label_print`,
+					ack_policy: AckPolicy.Explicit,
+					ack_wait: nanos(declared.subscriptions[0].leaseMs),
+					deliver_policy: DeliverPolicy.All,
+					max_deliver: -1,
+					max_ack_pending: -1,
+				}),
+			);
+		});
+
 		it("counts a topic stream another writer created first with other settings as created", async () => {
 			const { topic, token } = uniqueTopic();
 			const { topics } = declaration(topic);
@@ -1460,6 +1503,63 @@ describe("NatsBroker", () => {
 		});
 	});
 
+	describe("when a subscription's redrive route was deleted outside flume", () => {
+		async function declared(test: TestTopic) {
+			const broker = await connectedBroker();
+			const declared = declaration(test.topic);
+			await new Declarer(broker.topology).declare(declared);
+
+			return { store: broker.topology, sub: declared.subscriptions[0] };
+		}
+
+		it("finds the position absent when its consumer was deleted", async () => {
+			const test = uniqueTopic();
+			const { store, sub } = await declared(test);
+			await manager.consumers.delete(
+				`flume__${test.token}__redrive`,
+				"shipping__label_print",
+			);
+
+			const position = await store.inspectPosition(sub);
+
+			expect(position).toEqual({ kind: "absent" });
+		});
+
+		it("finds the position absent when its stream was deleted", async () => {
+			const test = uniqueTopic();
+			const { store, sub } = await declared(test);
+			await manager.streams.delete(`flume__${test.token}__redrive`);
+
+			const position = await store.inspectPosition(sub);
+
+			expect(position).toEqual({ kind: "absent" });
+		});
+
+		it("creates the consumer again with what the route held while it was missing", async () => {
+			const test = uniqueTopic();
+			const { store, sub } = await declared(test);
+			await manager.consumers.delete(
+				`flume__${test.token}__redrive`,
+				"shipping__label_print",
+			);
+			await jetstream(inspector).publish(
+				`flume.r.${test.token}.shipping.label_print`,
+				new Uint8Array([1]),
+			);
+
+			await store.createPosition(sub, "new");
+
+			expect(
+				(
+					await manager.consumers.info(
+						`flume__${test.token}__redrive`,
+						"shipping__label_print",
+					)
+				).num_pending,
+			).toBe(1);
+		});
+	});
+
 	describe("retire", () => {
 		async function parkedFor(token: string, names: readonly string[]) {
 			const js = jetstream(inspector);
@@ -1490,6 +1590,60 @@ describe("NatsBroker", () => {
 			expect(state.subjects).toEqual({
 				[`flume.p.${token}.shipping.label_void`]: 1,
 			});
+		});
+
+		it("deletes a retired subscription's redrive consumer and purges its redrive subject, keeping its siblings'", async () => {
+			const { topic, token } = uniqueTopic();
+			const declarer = new Declarer((await connectedBroker()).topology);
+			await declarer.declare(declaration(topic));
+			const js = jetstream(inspector);
+			for (const name of ["label_print", "label_void"])
+				await js.publish(
+					`flume.r.${token}.shipping.${name}`,
+					new Uint8Array([1]),
+				);
+
+			await declarer.retire(
+				new SubscriptionAddress({
+					topic,
+					namespace: "shipping",
+					name: "label.print",
+				}),
+			);
+
+			const { state } = await manager.streams.info(`flume__${token}__redrive`, {
+				subjects_filter: ">",
+			});
+			const consumers = await manager.consumers
+				.list(`flume__${token}__redrive`)
+				.next();
+			expect([state.subjects, consumers]).toEqual([
+				{ [`flume.r.${token}.shipping.label_void`]: 1 },
+				[],
+			]);
+		});
+
+		it("deletes a retired topic's redrive stream", async () => {
+			const { topic, token } = uniqueTopic();
+			const declarer = new Declarer((await connectedBroker()).topology);
+			await declarer.declare(declaration(topic));
+			await declarer.retire(
+				new SubscriptionAddress({
+					topic,
+					namespace: "shipping",
+					name: "label.print",
+				}),
+			);
+
+			await declarer.retireTopic(topic, "billing");
+
+			const missing = await manager.streams
+				.info(`flume__${token}__redrive`)
+				.then(
+					() => undefined,
+					(error: unknown) => error,
+				);
+			expect(missing).toBeInstanceOf(JetStreamApiError);
 		});
 
 		it("deletes a retired topic's parking stream", async () => {
@@ -1815,6 +1969,16 @@ describe("NatsBroker", () => {
 			await manager.streams.add({
 				name: `flume__${token}__park`,
 				subjects: [`flume.p.${token}.>`],
+			});
+			await manager.streams.add({
+				name: `flume__${token}__redrive`,
+				subjects: [`flume.r.${token}.>`],
+				retention: RetentionPolicy.Workqueue,
+			});
+			await manager.consumers.add(`flume__${token}__redrive`, {
+				durable_name: "shipping__label_print",
+				filter_subject: `flume.r.${token}.shipping.label_print`,
+				ack_policy: AckPolicy.Explicit,
 			});
 
 			const resource = await broker.topology.inspectPosition(subscriptions[0]);

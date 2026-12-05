@@ -35,6 +35,9 @@ import {
 	parkingStreamName,
 	parkingSubject,
 	parkingSubjects,
+	redriveStreamName,
+	redriveSubject,
+	redriveSubjects,
 	subscriptionEntriesFilter,
 	subscriptionEntrySubject,
 	subscriptionOfEntrySubject,
@@ -52,8 +55,8 @@ const UNSET = "unset";
 const UNLIMITED_ACK_PENDING = -1;
 const STREAM_EXISTS_WITH_OTHER_SETTINGS = 10058;
 const CONSUMER_EXISTS_WITH_OTHER_SETTINGS = 10148;
-/** Four of the longest lease, so a park repeated after a crash within four leases of any subscription is dropped. */
-const PARKING_DUPLICATE_WINDOW = nanos(4 * MAX_LEASE_MS);
+/** Four of the longest lease, so a park or a redrive repeated after a crash within four leases of any subscription is dropped. */
+const MOVE_DUPLICATE_WINDOW = nanos(4 * MAX_LEASE_MS);
 
 const TOPIC_STREAM_FIELDS = [
 	"retention",
@@ -188,6 +191,10 @@ export class NatsTopologyStore implements TopologyStore {
 				consumerName(subscription),
 			);
 			await manager.streams.info(parkingStreamName(subscription.topic));
+			await manager.consumers.info(
+				redriveStreamName(subscription.topic),
+				consumerName(subscription),
+			);
 			const settings = positionSettings(subscription, config);
 			if (config.ack_wait === undefined) return { kind: "present", settings };
 			return { kind: "present", settings, leaseMs: millis(config.ack_wait) };
@@ -220,6 +227,37 @@ export class NatsTopologyStore implements TopologyStore {
 		}
 
 		await this.createParking(subscription.topic);
+		await this.createRedriveRoute(subscription);
+	}
+
+	private async createRedriveRoute(subscription: Subscription): Promise<void> {
+		const { manager } = this.session();
+		const stream = redriveStreamName(subscription.topic);
+		try {
+			await manager.streams.add({
+				name: stream,
+				subjects: [redriveSubjects(subscription.topic)],
+				retention: RetentionPolicy.Workqueue,
+				duplicate_window: MOVE_DUPLICATE_WINDOW,
+				num_replicas: this.replicas,
+			});
+		} catch (cause) {
+			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
+		}
+
+		try {
+			await manager.consumers.add(stream, {
+				durable_name: consumerName(subscription),
+				filter_subject: redriveSubject(subscription),
+				ack_policy: AckPolicy.Explicit,
+				ack_wait: ackWait(subscription),
+				deliver_policy: DeliverPolicy.All,
+				max_deliver: -1,
+				max_ack_pending: UNLIMITED_ACK_PENDING,
+			});
+		} catch (cause) {
+			if (!isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
+		}
 	}
 
 	private async createParking(topic: Topic): Promise<void> {
@@ -227,7 +265,7 @@ export class NatsTopologyStore implements TopologyStore {
 			await this.session().manager.streams.add({
 				name: parkingStreamName(topic),
 				subjects: [parkingSubjects(topic)],
-				duplicate_window: PARKING_DUPLICATE_WINDOW,
+				duplicate_window: MOVE_DUPLICATE_WINDOW,
 				num_replicas: this.replicas,
 				allow_direct: true,
 			});
@@ -255,6 +293,9 @@ export class NatsTopologyStore implements TopologyStore {
 		await ignoringMissing(() =>
 			manager.streams.delete(parkingStreamName(topic)),
 		);
+		await ignoringMissing(() =>
+			manager.streams.delete(redriveStreamName(topic)),
+		);
 	}
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
@@ -268,6 +309,17 @@ export class NatsTopologyStore implements TopologyStore {
 		await ignoringMissing(() =>
 			manager.streams.purge(parkingStreamName(subscription.topic), {
 				filter: parkingSubject(subscription),
+			}),
+		);
+		await ignoringMissing(() =>
+			manager.consumers.delete(
+				redriveStreamName(subscription.topic),
+				consumerName(subscription),
+			),
+		);
+		await ignoringMissing(() =>
+			manager.streams.purge(redriveStreamName(subscription.topic), {
+				filter: redriveSubject(subscription),
 			}),
 		);
 	}
