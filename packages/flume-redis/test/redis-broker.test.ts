@@ -28,6 +28,7 @@ import {
 	InvalidFlumeConfigurationError,
 	MAX_LIVE_FRAME_BYTES,
 	MIN_LEASE_MS,
+	ParkedOptions,
 	ParkingPage,
 	PermanentFailure,
 	PUBLISH_WINDOW_MAX_COUNT,
@@ -1434,8 +1435,8 @@ describe("RedisBroker", () => {
 			const instance = flumeInstance();
 			const broker = await connectedBroker(instance, proxy.url);
 			proxy.refuseNew();
-			const transaction = (await connectionsOf(instance.id)).find(
-				({ name }) => name.endsWith(":transaction"),
+			const transaction = (await connectionsOf(instance.id)).find(({ name }) =>
+				name.endsWith(":transaction"),
 			);
 			await inspector.sendCommand([
 				"CLIENT",
@@ -3263,6 +3264,203 @@ describe("RedisBroker", () => {
 				() => proxy.activeConnections === 0,
 				1_000,
 			);
+		});
+	});
+
+	describe("when the server holds its replies to a parking call", () => {
+		const calls = [
+			{
+				name: "parked",
+				call: (flume: Flume, topic: Topic, options: ParkedOptions) =>
+					flume.parked(topic.name, "charge", options),
+			},
+			{
+				name: "redrive",
+				call: (flume: Flume, topic: Topic, options: ParkedOptions) =>
+					flume.redrive(topic.name, "charge", options),
+			},
+		];
+
+		async function startedFlume(
+			url: string,
+			register: (flume: Flume) => void = () => {},
+			probe = new FakeProbe(),
+		): Promise<Flume> {
+			const flume = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url }),
+				probe,
+			});
+			flumes.push(flume);
+			register(flume);
+			await flume.start();
+			return flume;
+		}
+
+		async function declared(topic: Topic): Promise<void> {
+			const flume = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url: brokerUrl() }),
+				probe: new FakeProbe(),
+			});
+			flume.topic(topic.name);
+			flume.on(topic.name, "charge", new RecordingHandler());
+			await flume.declare();
+		}
+
+		async function parkedOrders(
+			topic: Topic,
+			orders: readonly string[],
+		): Promise<void> {
+			const probe = new FakeProbe();
+			const worker = await startedFlume(
+				brokerUrl(),
+				(flume) => {
+					flume.topic(topic.name);
+					flume.on(topic.name, "charge", {
+						handle: async () => {
+							throw new PermanentFailure("the order cannot be charged");
+						},
+					});
+				},
+				probe,
+			);
+			for (const order of orders) await worker.emit(topic.name, order);
+			await pollUntil(
+				"every order is parked",
+				() => probe.parkedCalls.length === orders.length,
+				5_000,
+			);
+			await worker.stop();
+		}
+
+		function orderIn(envelope: Uint8Array): unknown {
+			return JSON.parse(
+				new TextDecoder().decode(Envelope.parse(envelope).payload),
+			);
+		}
+
+		async function ordersParked(observer: Flume, topic: Topic) {
+			const parked = await observer.parked(topic.name, "charge", {
+				limit: 10,
+			});
+			return parked
+				.map((message) =>
+					message.kind === "dead-letter" ? orderIn(message.body) : message,
+				)
+				.sort();
+		}
+
+		async function ordersRedriven(topic: Topic) {
+			const entries = await inspector
+				.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer })
+				.xRange(redriveStreamKey(chargeOf(topic)), "-", "+");
+			return (entries ?? [])
+				.map(({ message }) => orderIn(message[ENVELOPE_FIELD]))
+				.sort();
+		}
+
+		it.each(calls)(
+			"ends a $name at the deadline set for the call",
+			async ({ name, call }) => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const topic = uniqueTopic();
+				await declared(topic);
+				const operator = await startedFlume(proxy.url);
+				const held = proxy.stallOn(parkingStreamKey(chargeOf(topic)));
+
+				const ending = call(operator, topic, {
+					limit: 10,
+					deadlineMs: 1_000,
+				}).then(
+					() => undefined,
+					(error: unknown) => error,
+				);
+				await held;
+
+				expect(await ending).toEqual(
+					expect.objectContaining({
+						constructor: DeadlineExceededError,
+						operation: name,
+						deadlineMs: 1_000,
+					}),
+				);
+			},
+		);
+
+		it.each(calls)(
+			"ends a $name with the caller's reason when the caller aborts mid-call",
+			async ({ call }) => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const topic = uniqueTopic();
+				await declared(topic);
+				const operator = await startedFlume(proxy.url);
+				const held = proxy.stallOn(parkingStreamKey(chargeOf(topic)));
+				const caller = new AbortController();
+				const reason = new Error("redrive cancelled");
+				const ending = call(operator, topic, {
+					limit: 10,
+					signal: caller.signal,
+				}).then(
+					() => undefined,
+					(error: unknown) => error,
+				);
+				await held;
+
+				caller.abort(reason);
+
+				expect(await ending).toBe(reason);
+			},
+		);
+
+		it("leaves each message of a redrive cut after its first batch parked or redriven, and a rerun redrives the rest once each", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const topic = uniqueTopic();
+			await parkedOrders(topic, ["order-1", "order-2", "order-3"]);
+			const observer = await startedFlume(brokerUrl());
+			const operator = await startedFlume(proxy.url);
+			await operator.redrive(topic.name, "charge", { limit: 1 });
+			const held = proxy.stallOn("EXEC");
+
+			const cut = await operator
+				.redrive(topic.name, "charge", { limit: 2, deadlineMs: 1_000 })
+				.catch((error: unknown) => error);
+			await held;
+			const afterCut = {
+				parked: await ordersParked(observer, topic),
+				redriven: await ordersRedriven(topic),
+			};
+			proxy.refuseNew();
+			proxy.sever();
+			proxy.resume();
+			await pollUntil(
+				"the operator reads disconnected",
+				() => !operator.status().connected,
+				5_000,
+			);
+			proxy.acceptNew();
+			await pollUntil(
+				"the operator reconnects",
+				() => operator.status().connected,
+				10_000,
+			);
+			await operator.redrive(topic.name, "charge", { limit: 2 });
+
+			expect({
+				cut,
+				afterCut,
+				afterRerun: {
+					parked: await ordersParked(observer, topic),
+					redriven: await ordersRedriven(topic),
+				},
+			}).toEqual({
+				cut: expect.objectContaining({ constructor: DeadlineExceededError }),
+				afterCut: { parked: ["order-2", "order-3"], redriven: ["order-1"] },
+				afterRerun: {
+					parked: [],
+					redriven: ["order-1", "order-2", "order-3"],
+				},
+			});
 		});
 	});
 
