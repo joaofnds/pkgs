@@ -21,6 +21,7 @@ import {
 	EventId,
 	Flume,
 	FlumeInstance,
+	MIN_LEASE_MS,
 	PublishRefusedError,
 	PublishRejectedError,
 	Retention,
@@ -1953,6 +1954,50 @@ describe("RedisBroker", () => {
 				"rejected",
 			]);
 		});
+	});
+
+	describe("when its connection drops while an acknowledgement batch waits for its reply", () => {
+		it("reports the failed acknowledgement and handles the delivery again after its lease", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const topic = uniqueTopic();
+			const probe = new FakeProbe();
+			const flume = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url: proxy.url }),
+				probe,
+			});
+			flumes.push(flume);
+			flume.topic(topic.name);
+			flume.on(topic.name, "charge", new RecordingHandler(), {
+				leaseMs: MIN_LEASE_MS,
+			});
+			await flume.start();
+			const acknowledging = proxy.stallOn("XACK");
+
+			await flume.emit(topic.name, { order: 1 });
+			await acknowledging;
+			proxy.sever();
+			proxy.resume();
+			await pollUntil(
+				"the delivery is handled again and acknowledged",
+				() => probe.processedCalls.length === 1,
+				4 * MIN_LEASE_MS,
+			);
+
+			expect({
+				ackFailed: probe.ackFailedCalls.map(({ sub, msg }) => [
+					sub.namespace,
+					sub.name,
+					msg.deliveryCount,
+				]),
+				runs: probe.handlerInvocations.map((msg) => msg.deliveryCount),
+				processed: probe.processedCalls.map(({ msg }) => msg.deliveryCount),
+			}).toEqual({
+				ackFailed: [["billing", "charge", 1]],
+				runs: [1, 2],
+				processed: [2],
+			});
+		}, 30_000);
 	});
 
 	describe("connected", () => {
