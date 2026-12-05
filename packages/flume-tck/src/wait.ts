@@ -44,7 +44,11 @@ export class ConditionWait {
 		return waiting.promise;
 	}
 
-	poll(condition: string, met: () => boolean): Promise<void> {
+	poll(
+		condition: string,
+		met: () => boolean,
+		options?: { afterMs?: number },
+	): Promise<void> {
 		let cancel: CancelTimer = () => {};
 		const tick = () => {
 			this.changed();
@@ -52,6 +56,6 @@ export class ConditionWait {
 		};
 		cancel = this.clock.after(POLL_MS, tick);
 
-		return this.until(condition, met).finally(() => cancel());
+		return this.until(condition, met, options).finally(() => cancel());
 	}
 }

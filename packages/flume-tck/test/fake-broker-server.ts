@@ -3,6 +3,7 @@ import {
 	BrokerSetting,
 	FlumeInstance,
 	Subscription,
+	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
@@ -16,7 +17,7 @@ const DRIFTED_TOPIC_SETTINGS: readonly BrokerSetting[] = [
 export function fakeBrokerServer(
 	decorate: (healthy: FakeBroker) => Broker = (healthy) => healthy,
 ): BrokerServer {
-	const server = new FakeServer();
+	const server = new FakeServer({ clock: new SystemClock() });
 
 	return {
 		broker: (instance: FlumeInstance) => decorate(server.connect(instance)),

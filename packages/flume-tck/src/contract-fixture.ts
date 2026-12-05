@@ -396,8 +396,12 @@ export class ContractFixture {
 		return this.wait.until(condition, met, options);
 	}
 
-	poll(condition: string, met: () => boolean): Promise<void> {
-		return this.wait.poll(condition, met);
+	poll(
+		condition: string,
+		met: () => boolean,
+		options?: { afterMs?: number },
+	): Promise<void> {
+		return this.wait.poll(condition, met, options);
 	}
 
 	async close(): Promise<void> {

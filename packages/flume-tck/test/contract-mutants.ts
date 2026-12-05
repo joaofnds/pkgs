@@ -34,6 +34,7 @@ import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
 import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
 import { RefusesAcknowledgementOnceFenced } from "./mutants/refuses-acknowledgement-once-fenced";
+import { RefusesEveryAck } from "./mutants/refuses-every-ack";
 import { RefusesExistingPositions } from "./mutants/refuses-existing-positions";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplacesEntriesBlindly } from "./mutants/replaces-entries-blindly";
@@ -42,6 +43,7 @@ import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-ne
 import { ReportsLossAsFailure } from "./mutants/reports-loss-as-failure";
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
 import { ReportsReplacementsWithoutWriting } from "./mutants/reports-replacements-without-writing";
+import { ReportsServerTimeAMinuteAhead } from "./mutants/reports-server-time-a-minute-ahead";
 import { ReportsTheDeclaredLease } from "./mutants/reports-the-declared-lease";
 import { RetriesAtOnce } from "./mutants/retries-at-once";
 import { RunsPastItsSlots } from "./mutants/runs-past-its-slots";
@@ -294,6 +296,23 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		{
 			decorator: () => (healthy) => new ParksAsFenced(healthy),
 			failsOn: "the delivery is parked",
+		},
+	"parks a failing delivery as retention-deadline when its message is too close to its topic's age for a retry":
+		{
+			decorator: () => (healthy) => new StampsAnHourLate(healthy),
+			failsOn:
+				"the handler runs once, then the delivery parks as retention-deadline",
+		},
+	"acknowledges a delivery whose handler succeeds when its message is close to its topic's age":
+		{
+			decorator: () => (healthy) => new RefusesEveryAck(healthy),
+			failsOn: "the handler runs once and its delivery is acknowledged",
+		},
+	"retries a failing delivery its topic's age leaves time for, measured on the server's clock while the instance's clock runs ahead":
+		{
+			decorator: () => (healthy) => new ReportsServerTimeAMinuteAhead(healthy),
+			failsOn:
+				"the failed delivery is retried and its retry acknowledged, not parked",
 		},
 	"starts each retry of a failing delivery inside the retry curve's bound": {
 		decorator: () => (healthy) => new RetriesAtOnce(healthy),
