@@ -1,6 +1,7 @@
 import {
 	DEFAULT_MAX_ATTEMPTS,
 	MIN_LEASE_MS,
+	RetryPolicy,
 	SystemClock,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
@@ -10,6 +11,8 @@ import { ContractFixture } from "../contract-fixture";
 import { earliestRetryStartMs, latestRetryStartMs } from "../retry-curve";
 
 const MEASUREMENT_MARGIN_MS = 500;
+const RECORDED_ATTEMPTS = 5;
+const DECLARED_ATTEMPTS = 3;
 
 interface Run {
 	readonly deliveryCount: number;
@@ -69,14 +72,14 @@ async function failingEveryRun(
 	await fixture.until(
 		"the handler runs on every attempt",
 		() => runs.items.length === DEFAULT_MAX_ATTEMPTS,
-		{ afterMs: retryBudgetMs(fixture.retryLatenessMs) },
+		{ afterMs: retryBudgetMs(DEFAULT_MAX_ATTEMPTS, fixture.retryLatenessMs) },
 	);
 	return { runs, probe };
 }
 
-function retryBudgetMs(retryLatenessMs: number): number {
+function retryBudgetMs(attempts: number, retryLatenessMs: number): number {
 	let budgetMs = 0;
-	for (let attempt = 1; attempt < DEFAULT_MAX_ATTEMPTS; attempt++)
+	for (let attempt = 1; attempt < attempts; attempt++)
 		budgetMs += latestRetryStartMs(attempt, retryLatenessMs);
 
 	return budgetMs;
@@ -100,6 +103,59 @@ export const retryCases = {
 					parked: probe.parkedCalls.map((call) => call.cause),
 				},
 				expected: { runs: [1, 2, 3, 4, 5], parked: ["exhausted"] },
+			});
+		},
+
+	"runs a failing delivery for the maximum attempts its record holds rather than the ones its instance declares, and reports the difference as drift":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic);
+			earlier.on(fixture.topic, "charge", fixture.handler(), {
+				leaseMs: MIN_LEASE_MS,
+				retry: new RetryPolicy({ maxAttempts: RECORDED_ATTEMPTS }),
+			});
+			await earlier.declare();
+			const probe = new FakeProbe();
+			const app = fixture.instance({ probe });
+			const handler = fixture.handler(async () => {
+				throw new Error("handler fails on every run");
+			});
+			app.topic(fixture.topic);
+			app.on(fixture.topic, "charge", handler, {
+				leaseMs: MIN_LEASE_MS,
+				retry: new RetryPolicy({ maxAttempts: DECLARED_ATTEMPTS }),
+			});
+			await app.start();
+
+			await app.emit(fixture.topic, 1);
+			await fixture.poll(
+				"the delivery is parked",
+				() => probe.parkedCalls.length > 0,
+				{
+					afterMs: retryBudgetMs(RECORDED_ATTEMPTS, fixture.retryLatenessMs),
+				},
+			);
+
+			assertClaim({
+				claim:
+					"the handler runs once per attempt the record allows, the delivery parks as exhausted on the last, and the instance reports the maximum attempts it declares differently",
+				actual: {
+					runs: handler.events.items.map((event) => event.deliveryCount),
+					parked: probe.parkedCalls.map((call) => [
+						call.cause,
+						call.msg.deliveryCount,
+					]),
+					drift: probe.topologyDrifts.map(({ field, declared, actual }) => [
+						field,
+						declared,
+						actual,
+					]),
+				},
+				expected: {
+					runs: [1, 2, 3, 4, 5],
+					parked: [["exhausted", RECORDED_ATTEMPTS]],
+					drift: [["maxAttempts", DECLARED_ATTEMPTS, RECORDED_ATTEMPTS]],
+				},
 			});
 		},
 

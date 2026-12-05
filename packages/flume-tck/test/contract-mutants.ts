@@ -372,6 +372,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new AcknowledgesRefusedParks(healthy),
 			failsOn: "the delivery is parked",
 		},
+	"runs a failing delivery for the maximum attempts its record holds rather than the ones its instance declares, and reports the difference as drift":
+		{
+			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			failsOn:
+				"the handler runs once per attempt the record allows, the delivery parks as exhausted on the last, and the instance reports the maximum attempts it declares differently",
+		},
 	"starts each retry of a failing delivery inside the retry curve's bound": {
 		decorator: () => (healthy) => new RetriesAtOnce(healthy),
 		failsOn:
