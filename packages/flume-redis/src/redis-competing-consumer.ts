@@ -227,35 +227,27 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 		return pending.deliveriesCounter > entry.deliveryCount ? "fenced" : "held";
 	}
 
+	private async reclaimIfHeld(entry: HeldEntry, idleMs: number): Promise<Hold> {
+		const hold = await this.hold(entry);
+		if (hold === "fenced") return hold;
+
+		await this.control.xClaimJustId(
+			this.stream,
+			this.group,
+			COMPETING_CONSUMER,
+			0,
+			entry.id,
+			{ IDLE: idleMs },
+		);
+		return hold;
+	}
+
 	private readonly settlement = {
 		acknowledge: (id: string) => this.acknowledgements.acknowledge(id),
-		extend: async (entry: HeldEntry): Promise<Hold> => {
-			const hold = await this.hold(entry);
-			if (hold === "fenced") return hold;
-
-			await this.control.xClaimJustId(
-				this.stream,
-				this.group,
-				COMPETING_CONSUMER,
-				0,
-				entry.id,
-			);
-			return hold;
-		},
-		handBack: async (entry: HeldEntry, delayMs = 0): Promise<Hold> => {
-			const hold = await this.hold(entry);
-			if (hold === "fenced") return hold;
-
+		extend: (entry: HeldEntry): Promise<Hold> => this.reclaimIfHeld(entry, 0),
+		handBack: (entry: HeldEntry, delayMs = 0): Promise<Hold> => {
 			const { leaseMs } = this.lease;
-			await this.control.xClaimJustId(
-				this.stream,
-				this.group,
-				COMPETING_CONSUMER,
-				0,
-				entry.id,
-				{ IDLE: leaseMs - Math.min(delayMs, leaseMs) },
-			);
-			return hold;
+			return this.reclaimIfHeld(entry, leaseMs - Math.min(delayMs, leaseMs));
 		},
 	};
 }
