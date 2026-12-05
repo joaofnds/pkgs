@@ -28,6 +28,14 @@ export function fakeBrokerServer(
 			healthy.failParksWith(refusal);
 			return decorate(healthy);
 		},
+		losingADelivery: async () => ({
+			broker: (instance: FlumeInstance) => {
+				const healthy = server.connect(instance);
+				healthy.loseNextDelivery();
+				return decorate(healthy);
+			},
+			readAgainWithinMs: 0,
+		}),
 		createDriftedTopic: async (topic: Topic) => {
 			server.seedTopic(topic, DRIFTED_TOPIC_SETTINGS);
 			return [DRIFTED_TOPIC_SETTINGS[0]];

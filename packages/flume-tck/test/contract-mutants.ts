@@ -12,6 +12,7 @@ import { CapsTheFleet, FleetSeats } from "./mutants/caps-the-fleet";
 import { ConnectsOnce } from "./mutants/connects-once";
 import { CountsEveryDeliveryAsFirst } from "./mutants/counts-every-delivery-as-first";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
+import { CountsOnlyDeliveriesItReceives } from "./mutants/counts-only-deliveries-it-receives";
 import { CreatesNoPositions } from "./mutants/creates-no-positions";
 import { CreatesPositionsAtNew } from "./mutants/creates-positions-at-new";
 import { CreatesPositionsOnDeletedTopics } from "./mutants/creates-positions-on-deleted-topics";
@@ -416,6 +417,17 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"parks a delivery whose handler crashes its instance on every run as delivery-limit once its count passes the maximum attempts, without running it again":
 		{
 			decorator: () => (healthy) => new CountsEveryDeliveryAsFirst(healthy),
+			failsOn: "the delivery is parked",
+		},
+	"parks a delivery lost in transit on its last attempt as delivery-limit, without running it":
+		{
+			decorator: () => (healthy) => new CountsOnlyDeliveriesItReceives(healthy),
+			failsOn:
+				"the lost attempt counts, so the delivery read again past its only attempt parks as delivery-limit with its count and never runs",
+		},
+	"parks a delivery lost in transit as exhausted when its handler fails at its last count, after fewer runs than its maximum attempts":
+		{
+			decorator: () => (healthy) => new CountsOnlyDeliveriesItReceives(healthy),
 			failsOn: "the delivery is parked",
 		},
 	"starts each retry of a failing delivery inside the retry curve's bound": {

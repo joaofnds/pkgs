@@ -91,6 +91,19 @@ export class ContractFixture {
 		);
 	}
 
+	/** An instance whose server counts the subscription's next delivery but never hands it over, and how long the instance may take to give up on the reply that carried it. */
+	async instanceLosingADelivery(
+		name: string,
+		options: InstanceOptions = {},
+	): Promise<{ app: Flume; readAgainWithinMs: number }> {
+		const lost = await this.server.losingADelivery(this.subscription(name));
+
+		return {
+			app: this.instanceOn(lost.broker, options),
+			readAgainWithinMs: lost.readAgainWithinMs,
+		};
+	}
+
 	private instanceOn(
 		connect: (instance: FlumeInstance) => Broker,
 		options: InstanceOptions,

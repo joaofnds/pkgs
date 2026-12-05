@@ -160,6 +160,44 @@ async function stalledOnEveryRun(
 	return app;
 }
 
+interface LostDeliveryOutcome {
+	readonly runs: readonly number[];
+	readonly parked: readonly unknown[];
+}
+
+async function parkedAfterALostDelivery(
+	fixture: ContractFixture,
+	maxAttempts: number,
+): Promise<LostDeliveryOutcome> {
+	const probe = new FakeProbe();
+	const { app, readAgainWithinMs } = await fixture.instanceLosingADelivery(
+		"charge",
+		{ probe },
+	);
+	const handler = fixture.handler(async () => {
+		throw new Error("charge declined");
+	});
+	app.topic(fixture.topic);
+	app.on(fixture.topic, "charge", handler, {
+		leaseMs: MIN_LEASE_MS,
+		retry: new RetryPolicy({ maxAttempts }),
+	});
+	await app.start();
+
+	await app.emit(fixture.topic, 1, { id: "order-1" });
+	await fixture.poll(
+		"the delivery is parked",
+		() => probe.parkedCalls.length > 0,
+		{ afterMs: MIN_LEASE_MS + readAgainWithinMs + fixture.retryLatenessMs },
+	);
+	const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
+
+	return {
+		runs: handler.events.items.map((event) => event.deliveryCount),
+		parked: parked.map(listed),
+	};
+}
+
 export const retryCases = {
 	"runs a delivery whose handler always fails on each of its attempts, then parks it as exhausted":
 		async (fixture: ContractFixture) => {
@@ -328,6 +366,30 @@ export const retryCases = {
 					runs: [1, CRASHING_ATTEMPTS],
 					parked: [["order-1", "delivery-limit", CRASHING_ATTEMPTS + 1]],
 				},
+			});
+		},
+
+	"parks a delivery lost in transit on its last attempt as delivery-limit, without running it":
+		async (fixture: ContractFixture) => {
+			const outcome = await parkedAfterALostDelivery(fixture, 1);
+
+			assertClaim({
+				claim:
+					"the lost attempt counts, so the delivery read again past its only attempt parks as delivery-limit with its count and never runs",
+				actual: outcome,
+				expected: { runs: [], parked: [["order-1", "delivery-limit", 2]] },
+			});
+		},
+
+	"parks a delivery lost in transit as exhausted when its handler fails at its last count, after fewer runs than its maximum attempts":
+		async (fixture: ContractFixture) => {
+			const outcome = await parkedAfterALostDelivery(fixture, 2);
+
+			assertClaim({
+				claim:
+					"the lost attempt counts, so the handler runs only at the last count and the delivery parks as exhausted with that count",
+				actual: outcome,
+				expected: { runs: [2], parked: [["order-1", "exhausted", 2]] },
 			});
 		},
 

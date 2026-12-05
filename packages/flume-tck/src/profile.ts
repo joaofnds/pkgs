@@ -6,6 +6,13 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 
+export interface LosingADelivery<B extends Broker = Broker> {
+	/** Returns brokers through which the server counts the subscription's next delivery but never hands it to the consumer, as a reply lost in transit would. */
+	readonly broker: (instance: FlumeInstance) => B;
+	/** How long the adapter may take to give up on the reply that carried the lost delivery, after which it reads the delivery again once its lease has ended. */
+	readonly readAgainWithinMs: number;
+}
+
 export interface BrokerServer<B extends Broker = Broker> {
 	broker(instance: FlumeInstance): B;
 	/**
@@ -19,6 +26,7 @@ export interface BrokerServer<B extends Broker = Broker> {
 	 * broker has made to differ from flume's declaration, and returns those.
 	 */
 	createDriftedTopic(topic: Topic): Promise<readonly BrokerSetting[]>;
+	losingADelivery(subscription: Subscription): Promise<LosingADelivery<B>>;
 	/** Deletes the topic's stream outside flume, as an operator would. */
 	deleteTopic(topic: Topic): Promise<void>;
 	/** Deletes a competing subscription's position outside flume. */

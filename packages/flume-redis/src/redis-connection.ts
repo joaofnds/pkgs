@@ -3,7 +3,8 @@ import { createClient, ErrorReply, RESP_TYPES, RedisClientType } from "redis";
 
 export const READ_BLOCK_MS = 5_000;
 const SOCKET_TIMEOUT_MS = 10_000;
-const PING_INTERVAL_MS = 3_000;
+export const PING_INTERVAL_MS = 3_000;
+export const READ_SOCKET_TIMEOUT_MS = READ_BLOCK_MS + SOCKET_TIMEOUT_MS;
 
 const READING_TYPE_MAPPING = { [RESP_TYPES.BLOB_STRING]: Buffer };
 
@@ -37,10 +38,9 @@ export function createConnection(
 export function createReadingConnection(
 	settings: ConnectionSettings,
 ): RedisReadingConnection {
-	return configuredClient(
-		settings,
-		READ_BLOCK_MS + SOCKET_TIMEOUT_MS,
-	).withTypeMapping(READING_TYPE_MAPPING);
+	return configuredClient(settings, READ_SOCKET_TIMEOUT_MS).withTypeMapping(
+		READING_TYPE_MAPPING,
+	);
 }
 
 const PERMANENT_REPLIES: ReadonlySet<string> = new Set([

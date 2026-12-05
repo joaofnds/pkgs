@@ -1,8 +1,13 @@
 import { Subscription, SystemRandom, Topic } from "@joaofnds/flume";
 import { BrokerProfile } from "@joaofnds/flume-tck";
+import { FaultProxy, holdRedisRepliesFrom } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
-import { READ_BLOCK_MS } from "../src/redis-connection";
+import {
+	PING_INTERVAL_MS,
+	READ_BLOCK_MS,
+	READ_SOCKET_TIMEOUT_MS,
+} from "../src/redis-connection";
 import {
 	DEAD_LETTER_FIELD,
 	groupName,
@@ -25,6 +30,7 @@ export const redis: BrokerProfile = {
 			return raw;
 		};
 		const users: string[] = [];
+		const proxies: FaultProxy[] = [];
 
 		return {
 			broker: redisBroker({ url: brokerUrl() }),
@@ -38,6 +44,23 @@ export const redis: BrokerProfile = {
 				url.username = name;
 				url.password = name;
 				return redisBroker({ url: url.toString() });
+			},
+			losingADelivery: async (subscription: Subscription) => {
+				const proxy = await FaultProxy.start(brokerUrl());
+				proxies.push(proxy);
+				let lost = false;
+				proxy.filterConnections(() =>
+					holdRedisRepliesFrom(topicStreamKey(subscription.topic), () => {
+						if (lost) return false;
+
+						lost = true;
+						return true;
+					}),
+				);
+				return {
+					broker: redisBroker({ url: proxy.url }),
+					readAgainWithinMs: PING_INTERVAL_MS + READ_SOCKET_TIMEOUT_MS,
+				};
 			},
 			createDriftedTopic: async (topic: Topic) => {
 				const client = await connected();
@@ -73,6 +96,7 @@ export const redis: BrokerProfile = {
 				});
 			},
 			close: async () => {
+				for (const proxy of proxies) proxy.close();
 				if (!raw.isOpen) return;
 
 				if (users.length > 0) await raw.aclDelUser(users);

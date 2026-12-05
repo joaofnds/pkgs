@@ -1,4 +1,4 @@
-import { Subscription, Topic } from "@joaofnds/flume";
+import { MIN_LEASE_MS, Subscription, Topic } from "@joaofnds/flume";
 import {
 	BrokerProfile,
 	brokerContractTests,
@@ -21,6 +21,7 @@ import {
 	slotCases,
 	topologyLossCases,
 } from "@joaofnds/flume-tck";
+import { dropNatsDeliveries, FaultProxy } from "@joaofnds/flume-test-support";
 import {
 	DiscardPolicy,
 	JetStreamManager,
@@ -34,6 +35,7 @@ import {
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
+import { pullExpiryMs } from "../src/nats-competing-consumer";
 import {
 	consumerName,
 	parkingStreamName,
@@ -53,6 +55,7 @@ const nats: BrokerProfile = {
 			raw ??= await connect({ servers: brokerUrl() });
 			return raw;
 		};
+		const proxies: FaultProxy[] = [];
 		const manager = async (): Promise<JetStreamManager> =>
 			jetstreamManager(await connection());
 
@@ -64,6 +67,26 @@ const nats: BrokerProfile = {
 					replicas: 1,
 					authenticator: usernamePasswordAuthenticator("noack", "noack"),
 				}),
+			losingADelivery: async (subscription: Subscription) => {
+				const proxy = await FaultProxy.start(brokerUrl());
+				proxies.push(proxy);
+				let lost = false;
+				proxy.filterConnections(() =>
+					dropNatsDeliveries(
+						`$JS.ACK.${topicStreamName(subscription.topic)}.${consumerName(subscription)}.`,
+						() => {
+							if (lost) return false;
+
+							lost = true;
+							return true;
+						},
+					),
+				);
+				return {
+					broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
+					readAgainWithinMs: pullExpiryMs(MIN_LEASE_MS),
+				};
+			},
 			createDriftedTopic: async (topic: Topic) => {
 				const streams = (await manager()).streams;
 				await streams.add({
@@ -119,6 +142,7 @@ const nats: BrokerProfile = {
 				);
 			},
 			close: async () => {
+				for (const proxy of proxies) proxy.close();
 				await raw?.close();
 			},
 		};
