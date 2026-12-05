@@ -41,6 +41,7 @@ import { ReadsEveryRouteAsTopic } from "./mutants/reads-every-route-as-topic";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
 import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
 import { RedrivesToTheTopic } from "./mutants/redrives-to-the-topic";
+import { RedrivesUnreadableEntries } from "./mutants/redrives-unreadable-entries";
 import { RefusesAcknowledgementOnceFenced } from "./mutants/refuses-acknowledgement-once-fenced";
 import { RefusesEveryAck } from "./mutants/refuses-every-ack";
 import { RefusesExistingPositions } from "./mutants/refuses-existing-positions";
@@ -299,6 +300,32 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		{
 			decorator: () => (healthy) => new ParksAsFenced(healthy),
 			failsOn: "the delivery is parked",
+		},
+	"parks a delivery whose frame is of an envelope version it does not support as unsupported, without running its handler":
+		{
+			decorator: () => (healthy) => new ParksAsFenced(healthy),
+			failsOn: "the delivery is parked",
+		},
+	"parks a delivery whose frame is cut short as an invalid envelope, without running its handler":
+		{
+			decorator: () => (healthy) => new ParksAsFenced(healthy),
+			failsOn: "the delivery is parked",
+		},
+	"parks a delivery whose payload is not UTF-8 as an invalid envelope, without running its handler":
+		{
+			decorator: () => (healthy) => new ParksAsFenced(healthy),
+			failsOn: "the delivery is parked",
+		},
+	"parks a delivery whose frame is over the frame limit as an invalid envelope, without running its handler":
+		{
+			decorator: () => (healthy) => new ParksAsFenced(healthy),
+			failsOn: "the delivery is parked",
+		},
+	"leaves a parked frame cut short in the parking on redrive and lists it as skipped, moving the others":
+		{
+			decorator: () => (healthy) => new RedrivesUnreadableEntries(healthy),
+			failsOn:
+				"the redrive moves the whole event, lists the cut-short frame as skipped, and leaves it parked",
 		},
 	"parks a delivery its codec refuses with PermanentFailure on its first delivery without running its handler":
 		{

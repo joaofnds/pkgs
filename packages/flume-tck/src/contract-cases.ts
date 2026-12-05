@@ -1,5 +1,6 @@
 import { declarationCases } from "./cases/declaration-cases";
 import { deliveryCases } from "./cases/delivery-cases";
+import { envelopeCases } from "./cases/envelope-cases";
 import { fenceCases } from "./cases/fence-cases";
 import { leaseCases } from "./cases/lease-cases";
 import { lifecycleCases } from "./cases/lifecycle-cases";
@@ -20,6 +21,7 @@ import { topologyLossCases } from "./cases/topology-loss-cases";
 export const contractCases = {
 	...declarationCases,
 	...deliveryCases,
+	...envelopeCases,
 	...fenceCases,
 	...leaseCases,
 	...parkRefusalCases,
