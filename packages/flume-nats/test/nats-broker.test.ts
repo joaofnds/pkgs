@@ -17,9 +17,11 @@ import {
 	Declarer,
 	DeliveredMessage,
 	DeliveryMode,
+	EventHandler,
 	EventId,
 	Flume,
 	MIN_LEASE_MS,
+	PUBLISH_WINDOW_MAX_COUNT,
 	PublishRefusedError,
 	PublishRejectedError,
 	Retention,
@@ -59,6 +61,7 @@ import {
 } from "@nats-io/jetstream";
 import {
 	AuthorizationError,
+	ConnectionOptions,
 	connect,
 	NatsConnection,
 	nanos,
@@ -66,11 +69,75 @@ import {
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { NatsBrokerAlreadyConnectedError, natsBroker } from "../src/index";
+import { NatsBroker } from "../src/nats-broker";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
 
 const HOUR_MS = 60 * 60 * 1000;
+const OUTAGE_SECONDS = 60;
+const SETTLEMENT_PAYLOAD_BYTES = "+ACK".length + "+WPI".length;
+
+class HeldHandler implements EventHandler {
+	running = 0;
+	private readonly released = Promise.withResolvers<void>();
+
+	async handle(): Promise<void> {
+		this.running++;
+		await this.released.promise;
+	}
+
+	release(): void {
+		this.released.resolve();
+	}
+}
+
+class RecordedDials {
+	readonly connections: NatsConnection[] = [];
+
+	readonly dial = async (options?: ConnectionOptions) => {
+		const connection = await connect(options);
+		this.connections.push(connection);
+		return connection;
+	};
+}
+
+interface OutageBytes {
+	readonly disconnected: Promise<number>;
+	readonly reconnected: Promise<number>;
+}
+
+function outBytesAcrossOutage(connection: NatsConnection): OutageBytes {
+	const disconnected = Promise.withResolvers<number>();
+	const reconnected = Promise.withResolvers<number>();
+	void (async () => {
+		for await (const status of connection.status()) {
+			if (status.type === "disconnect")
+				disconnected.resolve(connection.stats().outBytes);
+			if (status.type === "reconnect")
+				reconnected.resolve(connection.stats().outBytes);
+		}
+	})();
+
+	return {
+		disconnected: disconnected.promise,
+		reconnected: reconnected.promise,
+	};
+}
+
+function outcomeOf(emit: Promise<void>): Promise<string> {
+	return emit.then(
+		() => "stored",
+		(error: unknown) =>
+			error instanceof PublishRefusedError ? error.reason : String(error),
+	);
+}
+
+function tally(outcomes: readonly string[]): Record<string, number> {
+	const counts: Record<string, number> = {};
+	for (const outcome of outcomes) counts[outcome] = (counts[outcome] ?? 0) + 1;
+	return counts;
+}
 const REPLICAS_NOT_SUPPORTED = 10074;
 const MAX_TOPIC_NAME_LENGTH = 128;
 const MAX_PART_NAME_LENGTH = 64;
@@ -663,6 +730,65 @@ describe("NatsBroker", () => {
 				processed: [2],
 			});
 		}, 30_000);
+	});
+
+	describe("when the server is unreachable for a minute under publish load", () => {
+		it("refuses every emit as disconnected, stores none and sends at most one acknowledgement and one extension per held slot", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const { topic, token } = uniqueTopic();
+			const dials = new RecordedDials();
+			const handler = new HeldHandler();
+			const flume = new Flume({
+				namespace: "billing",
+				broker: (instance) =>
+					new NatsBroker(
+						instance,
+						{ servers: [proxy.url], replicas: 1 },
+						dials.dial,
+					),
+				probe: new FakeProbe(),
+			});
+			flumes.push(flume);
+			flume.topic(topic.name);
+			flume.on(topic.name, "charge", handler);
+			await flume.start();
+			const slots = 4;
+			for (let order = 0; order < slots; order++)
+				await flume.emit(topic.name, { order });
+			await pollUntil(
+				"every slot is held",
+				() => handler.running === slots,
+				5_000,
+			);
+			const outage = outBytesAcrossOutage(dials.connections[0]);
+
+			proxy.refuseNew();
+			proxy.sever();
+			const bytesAtDisconnect = await outage.disconnected;
+			const emits: Promise<string>[] = [];
+			for (let second = 0; second < OUTAGE_SECONDS; second++) {
+				for (let order = 0; order < PUBLISH_WINDOW_MAX_COUNT; order++)
+					emits.push(outcomeOf(flume.emit(topic.name, { second, order })));
+				await new Promise<void>((done) => new SystemClock().after(1_000, done));
+			}
+			const outcomes = await Promise.all(emits);
+			proxy.acceptNew();
+			const bytesAtReconnect = await outage.reconnected;
+			const stored = (await manager.streams.info(`flume__${token}`)).state
+				.messages;
+			handler.release();
+
+			expect({
+				outcomes: tally(outcomes),
+				storedDuringOutage: stored - slots,
+			}).toEqual({
+				outcomes: { disconnected: OUTAGE_SECONDS * PUBLISH_WINDOW_MAX_COUNT },
+				storedDuringOutage: 0,
+			});
+			expect(bytesAtReconnect - bytesAtDisconnect).toBeLessThanOrEqual(
+				slots * SETTLEMENT_PAYLOAD_BYTES,
+			);
+		}, 120_000);
 	});
 
 	describe("connected", () => {
