@@ -46,7 +46,11 @@ export interface PreparedConsumer extends RunningConsumer {
 }
 
 export interface Consumer {
-	/** Rejects with the signal's reason once it aborts, with nothing left open. */
+	/**
+	 * Rejects with the signal's reason once it aborts, with nothing left open.
+	 * A delivery whose `deliver` rejects stays unsettled, so the broker
+	 * delivers it again once its lease ends, and the consumer keeps reading.
+	 */
 	prepare(
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
@@ -70,6 +74,10 @@ export interface Broker extends Publisher, Consumer {
 	 * `CloseIncompleteError` naming it, with the signal's reason as the cause.
 	 */
 	close(signal: AbortSignal): Promise<void>;
+	/**
+	 * A delivery whose `deliver` rejects stays unsettled, so the broker
+	 * delivers it again once its lease ends, and the consumer keeps reading.
+	 */
 	consume(
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,

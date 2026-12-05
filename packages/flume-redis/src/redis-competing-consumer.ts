@@ -157,7 +157,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 	private dispatch(msg: RedisDeliveredMessage): void {
 		const delivery = this.deliver(msg)
-			.catch((cause) => this.end("failed", cause))
+			.catch(() => {})
 			.finally(() => this.inFlight.delete(delivery));
 		this.inFlight.add(delivery);
 	}
