@@ -39,6 +39,7 @@ import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-ne
 import { ReportsLossAsFailure } from "./mutants/reports-loss-as-failure";
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
 import { ReportsReplacementsWithoutWriting } from "./mutants/reports-replacements-without-writing";
+import { RunsPastItsSlots } from "./mutants/runs-past-its-slots";
 import { SizesEntriesAtFirstWrite } from "./mutants/sizes-entries-at-first-write";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 import { StoresWhileDisconnected } from "./mutants/stores-while-disconnected";
@@ -229,6 +230,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		failsOn:
 			"the declare, the retire and the start each resolve on one instance",
 	},
+	"runs no more handlers at once on an instance than its slots, four by default":
+		{
+			decorator: () => (healthy) => new RunsPastItsSlots(healthy),
+			failsOn:
+				"each instance runs as many events as its slots, and reads none it cannot run",
+		},
 	"fences a holder paused past its lease, which then hands nothing back": {
 		decorator: () => (healthy) => new AnswersHeldWhenFenced(healthy),
 		failsOn:

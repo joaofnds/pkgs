@@ -10,6 +10,7 @@ export { redeliveryCases } from "./cases/redelivery-cases";
 export { retireCases } from "./cases/retire-cases";
 export { routingCases } from "./cases/routing-cases";
 export { skeletonCases } from "./cases/skeleton-cases";
+export { slotCases } from "./cases/slot-cases";
 export { stopCases } from "./cases/stop-cases";
 export { topologyLossCases } from "./cases/topology-loss-cases";
 export * from "./condition-timeout-error";

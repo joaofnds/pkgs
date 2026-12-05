@@ -13,6 +13,7 @@ import {
 	retireCases,
 	routingCases,
 	skeletonCases,
+	slotCases,
 	topologyLossCases,
 } from "@joaofnds/flume-tck";
 import { createClient } from "redis";
@@ -67,5 +68,6 @@ brokerContractTests(redis, {
 	...redeliveryCases,
 	...retireCases,
 	...routingCases,
+	...slotCases,
 	...topologyLossCases,
 });
