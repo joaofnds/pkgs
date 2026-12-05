@@ -35,7 +35,6 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		private readonly binding?: DeliveryBinding,
 	) {}
 
-	/** Fences the delivery, as when another instance claims it. */
 	fence(): void {
 		this.claimedElsewhere = true;
 	}

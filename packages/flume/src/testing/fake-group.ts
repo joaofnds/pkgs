@@ -72,11 +72,10 @@ export class FakeGroup {
 	}
 
 	private dispatchReady(): void {
-		for (
-			let member = this.idlest();
-			member && this.ready.length > 0;
-			member = this.idlest()
-		) {
+		while (this.ready.length > 0) {
+			const member = this.idlest();
+			if (!member) return;
+
 			const next = this.ready.shift();
 			if (next) this.dispatch(member, next);
 		}

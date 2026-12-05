@@ -8,8 +8,8 @@ import { Publisher } from "./publisher";
 import { TopologyStore } from "./topology-store";
 
 /**
- * `fenced` when the holder can no longer show that it holds the delivery,
- * since another instance may have claimed it, and the holder then did nothing.
+ * `fenced` when the holder can no longer show that it holds the delivery, and
+ * the holder then did nothing.
  */
 export type Hold = "held" | "fenced";
 
@@ -28,7 +28,7 @@ export interface DeliveredMessage {
 	readonly instanceId?: string;
 	/** Confirm parking through the original delivery session before settling it. */
 	park(destination: ParkingAddress, frame: Bytes): Promise<Hold>;
-	/** Settles the delivery even when it is fenced, since its work is done. */
+	/** Settles the delivery even when it is fenced. */
 	ack(): Promise<void>;
 	nack(delayMs?: number): Promise<Hold>;
 	/**
