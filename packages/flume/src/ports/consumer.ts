@@ -3,7 +3,6 @@ import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Bytes } from "./codec";
 import { ConsumerObservation } from "./consumer-observation";
-import { ConsumerRollbackFailedError } from "./consumer-rollback-failed-error";
 import { FlumeInstance } from "./flume-instance";
 import { Publisher } from "./publisher";
 import { TopologyStore } from "./topology-store";
@@ -101,22 +100,3 @@ export interface Broker extends Publisher, Consumer {
 
 /** Called once, by the Flume's constructor, for the broker that serves it. */
 export type BrokerFactory = (instance: FlumeInstance) => Broker;
-
-export async function activateConsumer(
-	prepared: PreparedConsumer,
-): Promise<RunningConsumer> {
-	try {
-		await prepared.activate();
-		return prepared;
-	} catch (cause) {
-		try {
-			await prepared.stop();
-		} catch (cleanup) {
-			throw new ConsumerRollbackFailedError({
-				failure: cause,
-				rollback: cleanup,
-			});
-		}
-		throw cause;
-	}
-}

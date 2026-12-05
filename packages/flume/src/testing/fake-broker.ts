@@ -3,13 +3,13 @@ import { EventId } from "../domain/event-id";
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { activateConsumer } from "../mechanism/activate-consumer";
 import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
 import { untilAborted } from "../mechanism/until-aborted";
 import { BrokerClosedError } from "../ports/broker-closed-error";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import {
-	activateConsumer,
 	Broker,
 	DeliveredMessage,
 	PreparedConsumer,

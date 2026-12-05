@@ -93,6 +93,7 @@ export * from "./domain/topology-mismatch-error";
 export * from "./domain/truncated-dead-letter-error";
 export * from "./domain/unsupported-envelope-version-error";
 export * from "./domain/unsupported-record-version-error";
+export * from "./mechanism/activate-consumer";
 export * from "./mechanism/consumer-lifetime";
 export * from "./mechanism/observe-safely";
 export * from "./mechanism/reconnect-delay";

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
+import { PreparedConsumer } from "../ports/consumer";
+import { ConsumerRollbackFailedError } from "../ports/consumer-rollback-failed-error";
 import { anError } from "../test-support/an-error";
 import { rejectionOf } from "../test-support/rejection-of";
-import { activateConsumer, PreparedConsumer } from "./consumer";
-import { ConsumerRollbackFailedError } from "./consumer-rollback-failed-error";
+import { activateConsumer } from "./activate-consumer";
+import { ConsumerLifetime } from "./consumer-lifetime";
 
 class ScriptedConsumer implements PreparedConsumer {
 	readonly lifetime = new ConsumerLifetime("starting");
