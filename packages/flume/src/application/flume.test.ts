@@ -15,11 +15,13 @@ import {
 	FlumeBusyError,
 	type FlumeInstance,
 	FlumeStoppedError,
+	FrameTooLargeError,
 	InvalidDeclarationError,
 	InvalidEventIdError,
 	InvalidFlumeConfigurationError,
 	InvalidNameError,
 	JsonCodec,
+	MAX_PARKING_FRAME_BYTES,
 	type ParkedMessage,
 	ParkingAddress,
 	ParkingRejectedError,
@@ -604,6 +606,23 @@ describe(Flume, () => {
 					error: new TruncatedDeadLetterError(1),
 				});
 			});
+
+			it("lists one past the parking frame limit with the frame's size", async () => {
+				server.record(
+					billingSubscription("orders", "charge", declines).parkingAddress(),
+					new Uint8Array(MAX_PARKING_FRAME_BYTES + 1),
+				);
+				const listed = await flume.parked("orders", "charge", { limit: 100 });
+
+				expect(listed.at(-1)).toEqual({
+					kind: "undecodable",
+					position: expect.any(String),
+					error: new FrameTooLargeError({
+						size: MAX_PARKING_FRAME_BYTES + 1,
+						maximum: MAX_PARKING_FRAME_BYTES,
+					}),
+				});
+			});
 		});
 
 		describe("when the subscription's entries leave nothing to list", () => {
@@ -774,6 +793,31 @@ describe(Flume, () => {
 		}
 
 		describe("when a parked record does not decode", () => {
+			it("leaves one past the parking frame limit parked and lists it as skipped", async () => {
+				server.record(
+					chargeParking(),
+					new Uint8Array(MAX_PARKING_FRAME_BYTES + 1),
+				);
+
+				const redriven = await flume.redrive("orders", "charge", {
+					limit: 100,
+				});
+
+				expect([redriven.skipped, await stillParked()]).toEqual([
+					[
+						{
+							kind: "undecodable",
+							position: expect.any(String),
+							error: new FrameTooLargeError({
+								size: MAX_PARKING_FRAME_BYTES + 1,
+								maximum: MAX_PARKING_FRAME_BYTES,
+							}),
+						},
+					],
+					redriven.skipped.map((message) => message.position),
+				]);
+			});
+
 			it("leaves it parked and lists it as skipped", async () => {
 				server.record(chargeParking(), new Uint8Array([4]));
 
