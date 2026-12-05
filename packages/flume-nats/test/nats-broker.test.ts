@@ -1427,6 +1427,49 @@ describe("NatsBroker", () => {
 			expect([pendingBefore, await ackPending(token)]).toEqual([1, 0]);
 		});
 
+		it("acknowledges all 20 deliveries settled within one round trip, refusing none", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+			const { topics } = declaration(topic);
+			const subscription = new Subscription({
+				topic,
+				namespace: "shipping",
+				name: "label.print",
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 3 }),
+				delivery: DeliveryMode.Competing,
+				slots: 20,
+			});
+			await new Declarer(broker.topology).declare({
+				topics,
+				subscriptions: [subscription],
+			});
+			const delivered: DeliveredMessage[] = [];
+			const allDelivered = Promise.withResolvers<void>();
+			consumers.push(
+				await broker.consume(subscription, async (msg) => {
+					delivered.push(msg);
+					if (delivered.length === 20) allDelivered.resolve();
+				}),
+			);
+			for (let i = 0; i < 20; i++)
+				await broker.publish(
+					topic,
+					new Uint8Array([i]),
+					new EventId({ producer: "billing", value: `e-${i}` }),
+				);
+			await allDelivered.promise;
+
+			const settled = await Promise.allSettled(
+				delivered.map((msg) => msg.ack()),
+			);
+
+			expect([
+				settled.filter(({ status }) => status === "fulfilled").length,
+				await ackPending(token),
+			]).toEqual([20, 0]);
+		});
+
 		describe("when the server holds its reply to the consumer lookup", () => {
 			it("ends the preparation with the signal's reason once it aborts", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
