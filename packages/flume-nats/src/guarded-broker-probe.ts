@@ -6,7 +6,6 @@ import {
 	DeliveryFailure,
 	NatsDeliveryGap,
 	ParkingIncident,
-	RetryFallback,
 } from "./broker-probe";
 
 export class GuardedBrokerProbe implements BrokerProbe {
@@ -45,14 +44,6 @@ export class GuardedBrokerProbe implements BrokerProbe {
 	abandonedConnectionFailed(cause: unknown): void {
 		observeSafely(() =>
 			this.delegate.abandonedConnectionFailed(observeFailure(cause)),
-		);
-	}
-
-	retryFallback(fallback: RetryFallback): void {
-		observeSafely(() =>
-			this.delegate.retryFallback?.(
-				Object.freeze({ owner: fallback.owner, reason: fallback.reason }),
-			),
 		);
 	}
 

@@ -1,7 +1,6 @@
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { observeSafely } from "../mechanism/observe-safely";
-import { BackoffFallback } from "../ports/backoff-fallback";
 import { DeliveredMessage } from "../ports/consumer";
 import { ConsumerFailure } from "../ports/consumer-observation";
 import { observeFailure } from "../ports/observe-failure";
@@ -102,18 +101,6 @@ export class GuardedProbe {
 				observeSubscription(sub),
 				observeDelivery(msg, stage, handlerInvoked),
 				observeFailure(error),
-			),
-		);
-	}
-	retryFallback(
-		sub: Subscription,
-		reason: BackoffFallback,
-		instanceId?: string,
-	): void {
-		observeSafely(() =>
-			this.delegate.retryFallback?.(
-				observeSubscription(sub, instanceId),
-				reason,
 			),
 		);
 	}

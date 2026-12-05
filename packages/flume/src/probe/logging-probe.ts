@@ -28,18 +28,6 @@ export class LoggingProbe implements Probe {
 			error: error.message,
 		});
 	}
-	retryFallback(
-		sub: SubscriptionObservation,
-		reason: string,
-	): void | PromiseLike<void> {
-		return this.logger.warn("flume.retry_fallback", {
-			topic: sub.topic,
-			subscription: sub.name,
-			namespace: sub.namespace,
-			...(sub.instanceId !== undefined && { instanceId: sub.instanceId }),
-			reason,
-		});
-	}
 	consumerEnded(event: ConsumerEndObservation): void | PromiseLike<void> {
 		return this.logger.error("flume.consumer_ended", {
 			...event,

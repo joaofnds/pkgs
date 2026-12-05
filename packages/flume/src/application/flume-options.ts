@@ -45,7 +45,6 @@ const PROBE_MEMBERS: PortMembers<Probe> = {
 	ackFailed: "required",
 	deadLettered: "required",
 	handlerInvoked: "optional",
-	retryFallback: "optional",
 	settlementFailed: "optional",
 	consumerEnded: "optional",
 	policyFailed: "optional",

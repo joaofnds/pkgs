@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { InvalidDeclarationError, RetryPolicy } from "../index";
 import { anError } from "../test-support/an-error";
+import { retryDelayMs } from "./retry-policy";
+
+const highestJitter = 1 - Number.EPSILON;
 
 describe(RetryPolicy, () => {
 	describe("exhaustedBy", () => {
@@ -44,4 +47,41 @@ describe(RetryPolicy, () => {
 			);
 		},
 	);
+
+	describe(retryDelayMs, () => {
+		it.each([
+			{ deliveryCount: 1, leaseMs: 30_000, jitter: 0, delayMs: 500 },
+			{
+				deliveryCount: 1,
+				leaseMs: 30_000,
+				jitter: highestJitter,
+				delayMs: 1_000,
+			},
+			{ deliveryCount: 2, leaseMs: 30_000, jitter: 0, delayMs: 1_000 },
+			{
+				deliveryCount: 3,
+				leaseMs: 30_000,
+				jitter: highestJitter,
+				delayMs: 4_000,
+			},
+			{ deliveryCount: 6, leaseMs: 30_000, jitter: 0, delayMs: 15_000 },
+			{
+				deliveryCount: 6,
+				leaseMs: 30_000,
+				jitter: highestJitter,
+				delayMs: 30_000,
+			},
+			{
+				deliveryCount: 20,
+				leaseMs: 5_000,
+				jitter: highestJitter,
+				delayMs: 5_000,
+			},
+		])(
+			"waits $delayMs ms after delivery $deliveryCount on a $leaseMs ms lease at jitter $jitter",
+			({ deliveryCount, leaseMs, jitter, delayMs }) => {
+				expect(retryDelayMs({ deliveryCount, leaseMs, jitter })).toBe(delayMs);
+			},
+		);
+	});
 });

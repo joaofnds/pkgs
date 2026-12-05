@@ -45,10 +45,6 @@ describe(GuardedProbe, () => {
 			call: (target, msg) => target.handlerInvoked(sub, msg),
 			recorded: (delegate) => delegate.handlerInvocations,
 		},
-		retryFallback: {
-			call: (target) => target.retryFallback(sub, "hook-threw"),
-			recorded: (delegate) => delegate.retryFallbacks,
-		},
 		settlementFailed: {
 			call: (target, msg) =>
 				target.settlementFailed(sub, msg, new Error("boom"), "park", true),

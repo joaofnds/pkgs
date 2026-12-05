@@ -7,7 +7,6 @@ import {
 	DeliveryFailure,
 	NatsDeliveryGap,
 	ParkingIncident,
-	RetryFallback,
 } from "../broker-probe";
 
 type ConnectionEvent = "connected" | "disconnected" | "reconnected";
@@ -16,7 +15,6 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	readonly connectionEvents: ConnectionEvent[] = [];
 	readonly statusWatchFailures: FailureObservation[] = [];
 	readonly abandonedConnectionFailures: FailureObservation[] = [];
-	readonly retryFallbacks: RetryFallback[] = [];
 	readonly deliveryFailures: DeliveryFailure[] = [];
 	readonly consumerStoppedCalls: ConsumerStop[] = [];
 	readonly consumerStalledCalls: ConsumerStall[] = [];
@@ -50,10 +48,6 @@ export class RecordingBrokerProbe implements BrokerProbe {
 
 	abandonedConnectionFailed(cause: FailureObservation): void {
 		this.abandonedConnectionFailures.push(cause);
-	}
-
-	retryFallback(fallback: RetryFallback): void {
-		this.retryFallbacks.push(fallback);
 	}
 
 	deliveryFailed(failure: DeliveryFailure): void {

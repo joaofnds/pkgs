@@ -13,10 +13,6 @@ export class SlowProbe implements Required<Probe> {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.handlerInvoked(...args);
 	}
-	retryFallback(...args: Parameters<FakeProbe["retryFallback"]>): void {
-		this.clock.advance(SLOW_PROBE_CALL_MS);
-		this.recorded.retryFallback(...args);
-	}
 	settlementFailed(...args: Parameters<FakeProbe["settlementFailed"]>): void {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.settlementFailed(...args);

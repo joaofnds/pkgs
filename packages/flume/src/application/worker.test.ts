@@ -1264,6 +1264,21 @@ describe(Worker, () => {
 		expect(msg.retryDelayMs).toBe(3000);
 	});
 
+	it("caps the retry delay at the lease its record governs, not the lease it declared", async () => {
+		handler.shouldFail = true;
+		const sub = subscription({ leaseMs: 30_000, maxAttempts: 10 });
+		const w = await running(sub);
+		w.governLeases(new Map([[sub.key(), 5_000]]));
+
+		const msg = await broker.redeliver(sub, {
+			id: "1",
+			body: envelopeBytes({ x: 1 }),
+			count: 6,
+		});
+
+		expect(msg.retryDelayMs).toBe(3_750);
+	});
+
 	it.each<[string, EventHandler]>([
 		[
 			"rejected",

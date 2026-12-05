@@ -4,9 +4,6 @@ export class ThrowingProbe implements Required<Probe> {
 	handlerInvoked(): void {
 		throw new Error("probe boom");
 	}
-	retryFallback(): void {
-		throw new Error("probe boom");
-	}
 	settlementFailed(): void {
 		throw new Error("probe boom");
 	}

@@ -1,9 +1,4 @@
 import { DeliveryMode, validateDeliveryMode } from "./delivery-mode";
-import {
-	DeliveryBackoff,
-	RetryDelayOptions,
-	RetryDelaySettings,
-} from "./delivery-settings";
 import { EventHandler } from "./event-handler";
 import { InvalidDeclarationError } from "./invalid-declaration-error";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
@@ -30,8 +25,6 @@ export class Subscription {
 	readonly namespace: string;
 	readonly name: string;
 	readonly handler: EventHandler;
-	readonly retryDelay: RetryDelaySettings;
-	readonly backoff?: DeliveryBackoff;
 	readonly retry: RetryPolicy;
 	readonly delivery: DeliveryMode;
 	readonly from: SubscriptionStart;
@@ -44,8 +37,6 @@ export class Subscription {
 		namespace: string;
 		name: string;
 		handler: EventHandler;
-		retryDelay?: RetryDelayOptions;
-		backoff?: DeliveryBackoff;
 		retry: RetryPolicy;
 		delivery: DeliveryMode;
 		from?: SubscriptionStart;
@@ -96,14 +87,6 @@ export class Subscription {
 				requirement: `an integer from ${MIN_HANDLER_DEADLINE_MS} through ${MAX_HANDLER_DEADLINE_MS} ms`,
 			});
 		this.handlerDeadlineMs = handlerDeadlineMs;
-		this.retryDelay = new RetryDelaySettings(props.retryDelay);
-		const backoff = props.backoff;
-		if (backoff !== undefined && typeof backoff !== "function")
-			throw new InvalidFlumeConfigurationError({
-				field: "subscription.backoff",
-				requirement: "a synchronous function",
-			});
-		this.backoff = backoff;
 		this.topic = topic;
 		this.namespace = namespace;
 		this.name = name;

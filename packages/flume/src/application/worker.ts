@@ -7,7 +7,6 @@ import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { GuardedProbe } from "./guarded-probe";
-import { RetryDelayPolicy } from "./retry-delay-policy";
 import { TopologyEnd } from "./topology-end";
 import { WorkerAttempt } from "./worker-attempt";
 import { ConsumerEndPolicy, StartPlan, WorkerRun } from "./worker-run";
@@ -16,7 +15,6 @@ import { SubscriptionHealth } from "./worker-subscription";
 export class Worker {
 	private readonly probe: GuardedProbe;
 	private readonly run: WorkerRun;
-	private readonly delays = new WeakMap<Subscription, RetryDelayPolicy>();
 
 	constructor(
 		consumer: Consumer,
@@ -38,7 +36,7 @@ export class Worker {
 					this.codec,
 					this.clock,
 					this.probe,
-					this.retryDelay(sub),
+					this.random,
 				).process(),
 			this.probe,
 			onConsumerEnded,
@@ -82,19 +80,5 @@ export class Worker {
 
 	stop(): Promise<void> {
 		return this.run.stop();
-	}
-
-	private retryDelay(sub: Subscription): RetryDelayPolicy {
-		let policy = this.delays.get(sub);
-		if (!policy) {
-			policy = new RetryDelayPolicy(
-				this.clock,
-				this.random,
-				sub.retryDelay,
-				sub.backoff,
-			);
-			this.delays.set(sub, policy);
-		}
-		return policy;
 	}
 }

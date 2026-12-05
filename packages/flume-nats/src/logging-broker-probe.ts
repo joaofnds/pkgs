@@ -8,7 +8,6 @@ import {
 	DeliveryFailure,
 	NatsDeliveryGap,
 	ParkingIncident,
-	RetryFallback,
 } from "./broker-probe";
 
 export class LoggingBrokerProbe implements BrokerProbe {
@@ -48,10 +47,6 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		return this.logger.warn("flume.broker.abandoned_connection_failed", {
 			failure,
 		});
-	}
-
-	retryFallback({ owner, reason }: RetryFallback) {
-		return this.logger.warn("flume.broker.retry_fallback", { owner, reason });
 	}
 
 	deliveryFailed(failure: DeliveryFailure) {

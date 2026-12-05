@@ -32,7 +32,6 @@ const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
 	parkingStalled: "optional",
 	deliveryGap: "optional",
 	policyFailed: "optional",
-	retryFallback: "optional",
 };
 
 export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {

@@ -1,10 +1,6 @@
 import { SystemClock } from "../clock/system-clock";
 import { JsonCodec } from "../codec/json-codec";
 import { DeliveryMode } from "../domain/delivery-mode";
-import {
-	DeliveryBackoff,
-	RetryDelayOptions,
-} from "../domain/delivery-settings";
 import { EventHandler } from "../domain/event-handler";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
@@ -64,8 +60,6 @@ export interface SubscribeOptions {
 	readonly retry?: RetryPolicy;
 	readonly delivery?: DeliveryMode;
 	readonly from?: SubscriptionStart;
-	readonly retryDelay?: RetryDelayOptions;
-	readonly backoff?: DeliveryBackoff;
 	readonly slots?: number;
 	readonly leaseMs?: number;
 	readonly handlerDeadlineMs?: number;
@@ -250,8 +244,6 @@ export class Flume {
 			retry = new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
 			delivery = DeliveryMode.Competing,
 			from,
-			retryDelay,
-			backoff,
 			slots,
 			leaseMs,
 			handlerDeadlineMs,
@@ -267,8 +259,6 @@ export class Flume {
 			retry,
 			delivery,
 			from,
-			retryDelay,
-			backoff,
 			slots,
 			leaseMs,
 			handlerDeadlineMs,

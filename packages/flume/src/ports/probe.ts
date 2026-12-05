@@ -1,5 +1,4 @@
 import { DeliveryMode } from "../domain/delivery-mode";
-import { BackoffFallback } from "./backoff-fallback";
 import { ConsumerFailure } from "./consumer-observation";
 import { ProcessingTiming } from "./processing-timing";
 import { PublishRefusedReason } from "./publish-refused-error";
@@ -79,7 +78,6 @@ export interface TopologyRereadFailureObservation {
 
 export interface Probe {
 	handlerInvoked?(sub: SubscriptionObservation, msg: DeliveryObservation): void;
-	retryFallback?(sub: SubscriptionObservation, reason: BackoffFallback): void;
 	settlementFailed?(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,

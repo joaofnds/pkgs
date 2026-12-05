@@ -27,10 +27,6 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 		probe.handlerInvoked(sub, msg);
 		return { recorded: probe.handlerInvocations, expected: [msg] };
 	},
-	retryFallback(probe) {
-		probe.retryFallback(sub, "hook-threw");
-		return { recorded: probe.retryFallbacks, expected: ["hook-threw"] };
-	},
 	settlementFailed(probe) {
 		probe.settlementFailed(sub, msg, error);
 		return {

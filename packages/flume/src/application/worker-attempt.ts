@@ -5,6 +5,7 @@ import { Event } from "../domain/event";
 import { INSTANCE_ID_FORM, isInstanceId } from "../domain/instance-id";
 import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
 import { PermanentFailure } from "../domain/permanent-failure";
+import { retryDelayMs } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { UnsupportedEnvelopeVersionError } from "../domain/unsupported-envelope-version-error";
 import { Clock } from "../ports/clock";
@@ -12,11 +13,11 @@ import { Codec } from "../ports/codec";
 import { DeliveredMessage, Hold } from "../ports/consumer";
 import { DeliveryStage } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
+import { Random } from "../ports/random";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { GoverningLease } from "./governing-lease";
 import { GuardedProbe } from "./guarded-probe";
 import { HandlerRun } from "./handler-run";
-import { RetryDelayPolicy } from "./retry-delay-policy";
 
 export class WorkerAttempt {
 	private instanceId?: string;
@@ -31,7 +32,7 @@ export class WorkerAttempt {
 		private readonly codec: Codec,
 		private readonly clock: Clock,
 		private readonly probe: GuardedProbe,
-		private readonly retry: RetryDelayPolicy,
+		private readonly random: Random,
 	) {}
 	async process(): Promise<void> {
 		const { msg, sub } = this;
@@ -152,13 +153,11 @@ export class WorkerAttempt {
 			const delayMs =
 				this.stage === "delivery"
 					? undefined
-					: this.retry.delay(
-							sub.parkingAddress(this.instanceId).key(),
-							msg.deliveryCount,
-							error,
-							(reason) =>
-								this.probe.retryFallback(sub, reason, this.instanceId),
-						);
+					: retryDelayMs({
+							deliveryCount: msg.deliveryCount,
+							leaseMs: this.lease.leaseMs,
+							jitter: this.random.fraction(),
+						});
 			this.assertCanSettle();
 			await msg.nack(delayMs);
 		} catch (cause) {

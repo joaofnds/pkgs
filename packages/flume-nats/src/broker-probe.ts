@@ -1,4 +1,4 @@
-import { BackoffFallback, FailureObservation } from "@joaofnds/flume";
+import { FailureObservation } from "@joaofnds/flume";
 
 export type StallReason =
 	| "heartbeats_missed"
@@ -50,11 +50,6 @@ export type DeliveryFailure = DeliveryFailurePoint &
 		readonly durable: string;
 	};
 
-export interface RetryFallback {
-	readonly owner: string;
-	readonly reason: BackoffFallback;
-}
-
 export interface ParkingIncident {
 	readonly id: string;
 	readonly subject: string;
@@ -80,7 +75,6 @@ export interface BrokerProbe {
 	reconnected(): void;
 	statusWatchFailed(cause: FailureObservation): void;
 	abandonedConnectionFailed(cause: FailureObservation): void;
-	retryFallback?(fallback: RetryFallback): void;
 	deliveryFailed(failure: DeliveryFailure): void;
 	consumerStopped(stop: ConsumerStop): void;
 	consumerStalled(stall: ConsumerStall): void;

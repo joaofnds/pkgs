@@ -19,7 +19,6 @@ export {
 } from "./application/publish-window";
 export * from "./application/registration-closed-error";
 export * from "./application/retire-rejected-error";
-export { RetryDelayPolicy } from "./application/retry-delay-policy";
 export * from "./application/rollback-failed-error";
 export * from "./application/stop-failed-error";
 export type {
@@ -55,7 +54,6 @@ export * from "./codec/json-encoding-error";
 export * from "./codec/payload-too-large-error";
 export * from "./domain/dead-letter";
 export * from "./domain/delivery-mode";
-export * from "./domain/delivery-settings";
 export * from "./domain/envelope";
 export * from "./domain/envelope-error";
 export * from "./domain/event";
@@ -98,7 +96,6 @@ export * from "./mechanism/consumer-lifetime";
 export * from "./mechanism/observe-safely";
 export * from "./mechanism/reconnect-delay";
 export * from "./mechanism/until-aborted";
-export type { BackoffFallback } from "./ports/backoff-fallback";
 export * from "./ports/broker-closed-error";
 export type { CancelTimer, Clock } from "./ports/clock";
 export { MAX_TIMER_DELAY_MS } from "./ports/clock";

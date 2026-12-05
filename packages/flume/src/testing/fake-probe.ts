@@ -42,7 +42,6 @@ export interface DeadLetteredCall {
 export class FakeProbe implements Required<Probe> {
 	readonly handlerInvocations: DeliveryObservation[] = [];
 	readonly settlementFailedCalls: FailedCall[] = [];
-	readonly retryFallbacks: string[] = [];
 	readonly publishedTopics: TopicObservation[] = [];
 	readonly publishFailedCalls: PublishFailedCall[] = [];
 	readonly processedCalls: ProcessedCall[] = [];
@@ -66,9 +65,6 @@ export class FakeProbe implements Required<Probe> {
 		error: FailureObservation,
 	): void {
 		this.settlementFailedCalls.push({ sub, msg, error });
-	}
-	retryFallback(_sub: SubscriptionObservation, reason: string): void {
-		this.retryFallbacks.push(reason);
 	}
 	consumerEnded(event: ConsumerEndObservation): void {
 		this.consumerEndings.push(event);
