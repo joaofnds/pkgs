@@ -35,7 +35,7 @@ import {
 	DeliverySession,
 	FakeDeliveredMessage,
 } from "./fake-delivered-message";
-import { GroupMember, ReadyDelivery } from "./fake-group";
+import { FakeGroup, GroupMember, ReadyDelivery } from "./fake-group";
 import { FakeServer } from "./fake-server";
 import { FakeTopologyStore } from "./fake-topology-store";
 import { HeldPublish } from "./held-publish";
@@ -44,6 +44,7 @@ import { PublishedMessage } from "./published-message";
 interface JoinedMember {
 	readonly key: string;
 	readonly sub: Subscription;
+	readonly group: FakeGroup;
 	readonly member: GroupMember;
 	readonly lifetime: ConsumerLifetime;
 }
@@ -336,7 +337,7 @@ export class FakeBroker implements Broker {
 					clock,
 					slots: sub.slots,
 				});
-				this.joined.push({ key, sub, member, lifetime });
+				this.joined.push({ key, sub, group, member, lifetime });
 				lifetime.resume();
 			},
 			stop: async () => {
@@ -351,10 +352,10 @@ export class FakeBroker implements Broker {
 	}
 
 	lose(affected: (sub: Subscription) => boolean): void {
-		for (const { sub, member, lifetime } of this.joined) {
+		for (const { sub, group, member, lifetime } of this.joined) {
 			if (member.stopped || !affected(sub)) continue;
 
-			member.stopped = true;
+			group.abandon(member);
 			lifetime.fail("lost", new TopologyLostError());
 		}
 	}
@@ -503,7 +504,13 @@ export class FakeBroker implements Broker {
 							sub.key(),
 						);
 
-					this.server.record(destination, frame);
+					try {
+						this.server.record(destination, frame);
+					} catch (cause) {
+						if (cause instanceof TopologyLostError)
+							this.lose((lost) => lost.key() === sub.key());
+						throw cause;
+					}
 				},
 			},
 		);

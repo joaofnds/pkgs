@@ -51,6 +51,8 @@ export class FakeServer {
 	>();
 	private replacementsToLose = 0;
 	private readonly parkingRefusals = new Map<string, { error: unknown }>();
+	private readonly lostParkings = new Set<string>();
+	private readonly parkingStarts = new Map<string, number>();
 	private readonly clock?: Clock;
 
 	/** A server given a clock keeps its own time; one without answers with the clock of the instance that asks. */
@@ -111,14 +113,22 @@ export class FakeServer {
 		};
 	}
 
+	/** Deletes the subscription's parking outside flume, with what it holds: a park fails with `TopologyLostError` and ends its consumer as lost, and the position reads as absent until a create of the position makes the parking again. */
+	deleteParking(subscription: SubscriptionAddress): void {
+		const key = subscriptionKey(subscription);
+		this.lostParkings.add(key);
+		this.parkingStarts.set(key, this.published.length);
+	}
+
 	private acceptParkingWrite(destination: ParkingAddress): void {
-		const refusal = this.parkingRefusals.get(
-			subscriptionKey({
-				topic: destination.topic,
-				namespace: destination.namespace,
-				name: destination.subscription,
-			}),
-		);
+		const key = subscriptionKey({
+			topic: destination.topic,
+			namespace: destination.namespace,
+			name: destination.subscription,
+		});
+		if (this.lostParkings.has(key)) throw new TopologyLostError();
+
+		const refusal = this.parkingRefusals.get(key);
 		if (refusal) throw refusal.error;
 	}
 
@@ -184,7 +194,11 @@ export class FakeServer {
 
 	inspectPosition(subscription: Subscription): BrokerResource {
 		const position = this.positions.get(subscription.key());
-		if (position === undefined) return { kind: "absent" };
+		if (
+			position === undefined ||
+			this.lostParkings.has(subscriptionKey(subscription))
+		)
+			return { kind: "absent" };
 
 		return { kind: "present", settings: position.settings };
 	}
@@ -196,6 +210,7 @@ export class FakeServer {
 	createPosition(subscription: Subscription, start: SubscriptionStart): void {
 		if (this.positionCreateError !== undefined) throw this.positionCreateError;
 		if (this.isLost(subscription.topic)) throw new TopologyLostError();
+		this.lostParkings.delete(subscriptionKey(subscription));
 		if (this.positions.has(subscription.key())) return;
 
 		this.seedPosition(subscription, []);
@@ -298,9 +313,11 @@ export class FakeServer {
 		page: ParkingPage,
 	): ParkedEntry[] {
 		const after = page.after === undefined ? -1 : publishedIndex(page.after);
+		const start = this.parkingStarts.get(subscriptionKey(subscription)) ?? 0;
 		const entries: ParkedEntry[] = [];
 		for (const [index, { destination, body }] of this.published.entries()) {
-			if (index <= after || !parksFor(destination, subscription)) continue;
+			if (index <= after || index < start) continue;
+			if (!parksFor(destination, subscription)) continue;
 
 			entries.push({ kind: "frame", position: String(index), frame: body });
 			if (entries.length === page.limit) break;

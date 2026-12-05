@@ -68,6 +68,14 @@ export class FakeGroup {
 		this.dispatchReady();
 	}
 
+	/** Removes a member that ended without handing back what it holds, so its deliveries return only as their leases end. */
+	abandon(member: GroupMember): void {
+		if (member.stopped) return;
+
+		member.stopped = true;
+		this.members.splice(this.members.indexOf(member), 1);
+	}
+
 	offer(entry: GroupEntry): void {
 		this.ready.push({ entry, deliveryCount: 1 });
 		this.dispatchReady();

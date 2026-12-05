@@ -653,6 +653,58 @@ describe(FakeBroker, () => {
 			]);
 		});
 
+		describe("when the subscription's parking was deleted", () => {
+			it("fails a park with TopologyLostError, ends its consumer as lost and redelivers the delivery once its lease ends", async () => {
+				const charge = subscription("charge");
+				const parks: unknown[] = [];
+				const parking = await broker.consume(charge, async (msg) => {
+					parks.push(
+						await msg.park(charge.parkingAddress(), msg.body).catch((e) => e),
+					);
+				});
+				server.deleteParking(charge);
+				await publish(1);
+				await broker.idle();
+				const later = await member(charge, hold);
+
+				clock.advance(DEFAULT_LEASE_MS);
+				await broker.idle();
+
+				expect([parks, parking.lifetime.state, attempts(later.seen)]).toEqual([
+					[expect.any(TopologyLostError)],
+					{
+						status: "terminal",
+						reason: "lost",
+						cause: expect.any(TopologyLostError),
+					},
+					[[1, 2]],
+				]);
+			});
+
+			it("reads the position as absent until a create makes the parking again, without what it held", async () => {
+				const charge = subscription("charge");
+				await member(charge, async (msg) => {
+					await msg.park(charge.parkingAddress(), msg.body);
+				});
+				await publish(1);
+				await broker.idle();
+				server.deleteParking(charge);
+				const absent = server.inspectPosition(charge);
+
+				server.createPosition(charge, "new");
+
+				expect([
+					absent,
+					server.inspectPosition(charge).kind,
+					await broker.parking.list(
+						charge,
+						{ limit: 100 },
+						new AbortController().signal,
+					),
+				]).toEqual([{ kind: "absent" }, "present", []]);
+			});
+		});
+
 		async function expiredDelivery(): Promise<DeliveredMessage> {
 			const charge = await member(subscription("charge"), hold);
 			await publish(1);
