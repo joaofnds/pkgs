@@ -14,10 +14,9 @@ const DRIFTED_TOPIC_SETTINGS: readonly BrokerSetting[] = [
 ];
 
 export function fakeBrokerServer(
-	leaseMs: number,
 	decorate: (healthy: FakeBroker) => Broker = (healthy) => healthy,
 ): BrokerServer {
-	const server = new FakeServer(leaseMs);
+	const server = new FakeServer();
 
 	return {
 		broker: (instance: FlumeInstance) => decorate(server.connect(instance)),

@@ -4,6 +4,7 @@ import {
 	Broker,
 	Bytes,
 	Codec,
+	DEFAULT_LEASE_MS,
 	DeadLetter,
 	DeliveredMessage,
 	DeliveryMode,
@@ -162,6 +163,10 @@ class RelabelledMessage implements DeliveredMessage {
 
 	nack(delayMs?: number): Promise<void> {
 		return this.inner.nack(delayMs);
+	}
+
+	extend(): Promise<void> {
+		return this.inner.extend();
 	}
 }
 
@@ -778,9 +783,9 @@ describe(DeliveryLedger, () => {
 			app.broker.failAcksWith(new Error("acknowledgement lost"));
 			await app.emit(ORDERS, ORDER, { allowRedelivery: true });
 			await app.broker.idle();
-			clock.advance(server.leaseMs);
+			clock.advance(DEFAULT_LEASE_MS);
 			await app.broker.idle();
-			clock.advance(server.leaseMs);
+			clock.advance(DEFAULT_LEASE_MS);
 			await app.broker.idle();
 		});
 

@@ -18,8 +18,6 @@ import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeGroup, GroupEntry } from "./fake-group";
 import { PublishedMessage } from "./published-message";
 
-const DEFAULT_FAKE_LEASE_MS = 30_000;
-
 interface Position {
 	readonly subscription: Subscription;
 	readonly settings: readonly BrokerSetting[];
@@ -43,8 +41,6 @@ export class FakeServer {
 		Map<string, SubscriptionAddress>
 	>();
 	private replacementsToLose = 0;
-
-	constructor(readonly leaseMs = DEFAULT_FAKE_LEASE_MS) {}
 
 	readonly connect = (instance: FlumeInstance): FakeBroker => {
 		if (this.brokers.has(instance.id))
@@ -238,7 +234,7 @@ export class FakeServer {
 		const existing = this.groups.get(key);
 		if (existing) return existing;
 
-		const group = new FakeGroup(sub, this.leaseMs);
+		const group = new FakeGroup(sub);
 		this.groups.set(key, group);
 		return group;
 	}

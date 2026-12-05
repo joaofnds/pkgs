@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	CONTRACT_CASE_TIMEOUT_MS,
 	ConditionTimeoutError,
 	ContractCaseName,
 	ContractViolationError,
@@ -9,8 +10,6 @@ import {
 import { mutants } from "./contract-mutants";
 import { fakeBrokerServer } from "./fake-broker-server";
 import { rejectionOf } from "./rejection-of";
-
-const LEASE_MS = 20;
 
 function failedOn(failure: unknown): unknown {
 	if (failure instanceof ConditionTimeoutError) return failure.condition;
@@ -28,7 +27,7 @@ describe("broker contract cases", () => {
 					{
 						name: "mutant",
 						deliveryTimeoutMs: 100,
-						server: () => fakeBrokerServer(LEASE_MS, mutant.decorator()),
+						server: () => fakeBrokerServer(mutant.decorator()),
 					},
 					contractCases[name as ContractCaseName],
 				),
@@ -36,5 +35,6 @@ describe("broker contract cases", () => {
 
 			expect(failedOn(failure)).toBe(mutant.failsOn);
 		},
+		CONTRACT_CASE_TIMEOUT_MS,
 	);
 });

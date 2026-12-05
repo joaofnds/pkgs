@@ -40,6 +40,11 @@ import { ConditionWait } from "./wait";
 
 const NAMESPACE = "tck";
 
+interface SubscriptionOptions {
+	readonly namespace?: string;
+	readonly leaseMs?: number;
+}
+
 export class ContractFixture {
 	readonly topic: string;
 	private readonly instances: Flume[] = [];
@@ -109,7 +114,10 @@ export class ContractFixture {
 		return new Collector<T>(this.wait);
 	}
 
-	subscription(name: string, namespace = NAMESPACE): Subscription {
+	subscription(
+		name: string,
+		{ namespace = NAMESPACE, leaseMs }: SubscriptionOptions = {},
+	): Subscription {
 		return new Subscription({
 			topic: new Topic(this.topic),
 			namespace,
@@ -117,6 +125,7 @@ export class ContractFixture {
 			handler: this.handler(),
 			retry: new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
 			delivery: DeliveryMode.Competing,
+			leaseMs,
 		});
 	}
 
@@ -125,11 +134,17 @@ export class ContractFixture {
 		return broker.topology.serverTime();
 	}
 
-	async createResources(name: string): Promise<void> {
+	async createResources(
+		name: string,
+		options: SubscriptionOptions = {},
+	): Promise<void> {
 		const broker = await this.directBroker();
 
 		await broker.topology.createTopic(this.topicDeclaration());
-		await broker.topology.createPosition(this.subscription(name), "new");
+		await broker.topology.createPosition(
+			this.subscription(name, options),
+			"new",
+		);
 	}
 
 	createDriftedTopic(): Promise<readonly BrokerSetting[]> {
@@ -302,7 +317,7 @@ export class ContractFixture {
 	): TopologyEntryAddress {
 		return {
 			kind: "subscription",
-			subscription: this.subscription(name, namespace),
+			subscription: this.subscription(name, { namespace }),
 		};
 	}
 
@@ -321,10 +336,14 @@ export class ContractFixture {
 	async consume(
 		name: string,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
+		options: SubscriptionOptions = {},
 	): Promise<RunningConsumer> {
-		await this.createResources(name);
+		await this.createResources(name, options);
 		const broker = await this.directBroker();
-		const consumer = await broker.consume(this.subscription(name), deliver);
+		const consumer = await broker.consume(
+			this.subscription(name, options),
+			deliver,
+		);
 
 		this.consumers.push(consumer);
 		return consumer;
@@ -347,8 +366,12 @@ export class ContractFixture {
 		);
 	}
 
-	until(condition: string, met: () => boolean): Promise<void> {
-		return this.wait.until(condition, met);
+	until(
+		condition: string,
+		met: () => boolean,
+		options?: { afterMs?: number },
+	): Promise<void> {
+		return this.wait.until(condition, met, options);
 	}
 
 	poll(condition: string, met: () => boolean): Promise<void> {

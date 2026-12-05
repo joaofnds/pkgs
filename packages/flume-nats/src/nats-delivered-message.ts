@@ -25,6 +25,10 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		if (!(await this.msg.ackAck())) throw new SettlementUnconfirmedError();
 	}
 
+	async extend(): Promise<void> {
+		this.msg.working();
+	}
+
 	async nack(): Promise<void> {
 		throw new SettlementNotBuiltError("hand-back");
 	}

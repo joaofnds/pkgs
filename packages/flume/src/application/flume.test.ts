@@ -256,6 +256,37 @@ describe(Flume, () => {
 		expect(broker.deliveries[0].retryDelayMs).toBe(500);
 	});
 
+	it("aborts a handler at the deadline its subscription declares, and hands its delivery back", async () => {
+		const runs = [
+			Promise.withResolvers<AbortSignal>(),
+			Promise.withResolvers<AbortSignal>(),
+		];
+		let started = 0;
+		flume.topic("orders");
+		flume.on(
+			"orders",
+			"charge",
+			{
+				async handle(_event, context) {
+					runs[started++]?.resolve(context.signal);
+					await new Promise((resolve) =>
+						context.signal.addEventListener("abort", resolve),
+					);
+				},
+			},
+			{ handlerDeadlineMs: 1_000 },
+		);
+		await flume.start();
+		await flume.emit("orders", "one");
+		const first = await runs[0].promise;
+
+		clock.advance(1_000);
+		await runs[1].promise;
+
+		expect(first.aborted).toBe(true);
+		expect(broker.deliveries[0].nacked).toBe(true);
+	});
+
 	it("allows the same name on different topics", async () => {
 		const handler = new RecordingHandler();
 		flume.topic("user.created");
@@ -382,6 +413,17 @@ describe(Flume, () => {
 				state: "active",
 				settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 5 },
 			});
+		});
+
+		it("writes a subscription's declared lease to its record entry", async () => {
+			flume.topic("orders");
+			flume.on("orders", "charge", new RecordingHandler(), { leaseMs: 5_000 });
+
+			await flume.start();
+
+			expect(
+				server.subscriptionEntry("orders", "billing", "charge"),
+			).toMatchObject({ settings: { leaseMs: 5_000 } });
 		});
 
 		it("declares a topic with no retention as untilAcknowledged for 7 days", async () => {

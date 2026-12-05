@@ -29,6 +29,11 @@ export interface DeliveredMessage {
 	park(destination: ParkingAddress, frame: Bytes): Promise<void>;
 	ack(): Promise<void>;
 	nack(delayMs?: number): Promise<void>;
+	/**
+	 * Keeps the delivery held for another lease. Rejects when the broker did
+	 * not take the extension, and the delivery then keeps the lease it had.
+	 */
+	extend(): Promise<void>;
 }
 
 export interface RunningConsumer {

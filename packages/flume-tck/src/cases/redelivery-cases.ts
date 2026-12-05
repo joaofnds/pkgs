@@ -1,4 +1,4 @@
-import { DeliveredMessage } from "@joaofnds/flume";
+import { DeliveredMessage, MIN_LEASE_MS } from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 
@@ -66,17 +66,22 @@ export const redeliveryCases = {
 		fixture: ContractFixture,
 	) => {
 		const received = fixture.collector<DeliveredMessage>();
-		await fixture.consume("charge", async (msg) => {
-			received.add(msg);
-			if (msg.deliveryCount === 1) throw new Error("callback rejects");
+		await fixture.consume(
+			"charge",
+			async (msg) => {
+				received.add(msg);
+				if (msg.deliveryCount === 1) throw new Error("callback rejects");
 
-			await msg.ack();
-		});
+				await msg.ack();
+			},
+			{ leaseMs: MIN_LEASE_MS },
+		);
 
 		await fixture.publish(new Uint8Array([1]));
 		await fixture.until(
 			"the message is redelivered",
 			() => received.items.length === 2,
+			{ afterMs: MIN_LEASE_MS },
 		);
 
 		assertClaim({

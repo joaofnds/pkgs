@@ -415,7 +415,11 @@ export class FakeBroker implements Broker {
 		const delivered = this.message(
 			sub,
 			{ entry: message, deliveryCount: message.deliveryCount },
-			{ isCurrent: () => !member.stopped, settle: () => {} },
+			{
+				isCurrent: () => !member.stopped,
+				settle: () => {},
+				extend: () => {},
+			},
 			message.topic,
 		);
 		await member.deliver(delivered);

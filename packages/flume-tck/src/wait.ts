@@ -15,9 +15,15 @@ export class ConditionWait {
 		for (const recheck of [...this.rechecks]) recheck();
 	}
 
-	until(condition: string, met: () => boolean): Promise<void> {
+	/** Waits the delivery timeout, plus `afterMs` for a case that must first let that much time pass. */
+	until(
+		condition: string,
+		met: () => boolean,
+		{ afterMs = 0 }: { afterMs?: number } = {},
+	): Promise<void> {
 		if (met()) return Promise.resolve();
 
+		const withinMs = this.withinMs + afterMs;
 		const waiting = Promise.withResolvers<void>();
 		const recheck = () => {
 			if (!met()) return;
@@ -25,9 +31,9 @@ export class ConditionWait {
 			finish();
 			waiting.resolve();
 		};
-		const cancel = this.clock.after(this.withinMs, () => {
+		const cancel = this.clock.after(withinMs, () => {
 			finish();
-			waiting.reject(new ConditionTimeoutError(condition, this.withinMs));
+			waiting.reject(new ConditionTimeoutError(condition, withinMs));
 		});
 		const finish = () => {
 			cancel();

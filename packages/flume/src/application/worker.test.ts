@@ -17,6 +17,7 @@ import {
 	type Consumer,
 	ConsumerBindingError,
 	ConsumerLifetime,
+	DEFAULT_LEASE_MS,
 	DeclaredTopics,
 	type DeliveredMessage,
 	DeliveryMode,
@@ -41,6 +42,7 @@ import {
 	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { settlesWithinATurn } from "../test-support/event-loop-turn";
 import { OrderProbe } from "../test-support/order-probe";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -54,6 +56,7 @@ import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { ThrowingProbe } from "../testing/throwing-probe";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
+import { DeadlineExceededError } from "./deadline-exceeded-error";
 
 const eventId = new EventId({ producer: "fixture", value: "event" });
 
@@ -205,6 +208,8 @@ describe(Worker, () => {
 			handler?: EventHandler;
 			maxAttempts?: number;
 			delivery?: DeliveryMode;
+			leaseMs?: number;
+			handlerDeadlineMs?: number;
 		} = {},
 	): Subscription {
 		return new Subscription({
@@ -214,6 +219,8 @@ describe(Worker, () => {
 			handler: overrides.handler ?? handler,
 			retry: new RetryPolicy({ maxAttempts: overrides.maxAttempts ?? 5 }),
 			delivery: overrides.delivery ?? DeliveryMode.Competing,
+			leaseMs: overrides.leaseMs,
+			handlerDeadlineMs: overrides.handlerDeadlineMs,
 		});
 	}
 
@@ -709,6 +716,13 @@ describe(Worker, () => {
 			expect(signal.aborted).toBe(true);
 		});
 
+		it("stops extending the delivery", async () => {
+			clock.advance(DEFAULT_LEASE_MS);
+			release.resolve();
+
+			expect((await pending).extensions).toBe(0);
+		});
+
 		it("refuses the late acknowledgement as unconfirmed", async () => {
 			release.resolve();
 
@@ -736,6 +750,179 @@ describe(Worker, () => {
 				handlerInvoked: true,
 			});
 		});
+	});
+
+	describe("while a handler runs past its lease", () => {
+		let release: PromiseWithResolvers<void>;
+		let pending: Promise<FakeDeliveredMessage>;
+		let delivered: FakeDeliveredMessage;
+
+		beforeEach(async () => {
+			const entered = Promise.withResolvers<void>();
+			release = Promise.withResolvers<void>();
+			const sub = subscription({
+				leaseMs: 5_000,
+				handler: {
+					async handle() {
+						entered.resolve();
+						await release.promise;
+					},
+				},
+			});
+			const consumer = new CapturingConsumer(broker);
+			await running(sub, { consumer });
+			pending = broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
+			await entered.promise;
+			delivered = consumer.delivered[0];
+		});
+
+		afterEach(async () => {
+			release.resolve();
+			await pending;
+		});
+
+		it("extends the delivery every third of its lease", () => {
+			const counts: number[] = [];
+
+			for (const step of [1_665, 1, 18_334]) {
+				clock.advance(step);
+				counts.push(delivered.extensions);
+			}
+
+			expect(counts).toEqual([0, 1, 12]);
+		});
+
+		it("stops extending once the handler returns, and acknowledges it as attempt 1", async () => {
+			clock.advance(20_000);
+			release.resolve();
+			await pending;
+
+			clock.advance(20_000);
+
+			expect(delivered).toMatchObject({
+				extensions: 12,
+				acked: true,
+				deliveryCount: 1,
+			});
+		});
+	});
+
+	describe("when a handler runs past its deadline", () => {
+		let release: PromiseWithResolvers<void>;
+		let signal: AbortSignal;
+		let pending: Promise<FakeDeliveredMessage>;
+		let delivered: FakeDeliveredMessage;
+
+		beforeEach(async () => {
+			const entered = Promise.withResolvers<AbortSignal>();
+			release = Promise.withResolvers<void>();
+			const sub = subscription({
+				leaseMs: 5_000,
+				handlerDeadlineMs: 10_000,
+				handler: {
+					async handle(_event, context) {
+						entered.resolve(context.signal);
+						await release.promise;
+					},
+				},
+			});
+			const consumer = new CapturingConsumer(broker);
+			await running(sub, { consumer });
+			pending = broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
+			signal = await entered.promise;
+			delivered = consumer.delivered[0];
+		});
+
+		afterEach(async () => {
+			release.resolve();
+			await pending;
+		});
+
+		it("aborts the handler's signal with the deadline error at the deadline", () => {
+			clock.advance(9_999);
+			const before = signal.aborted;
+
+			clock.advance(1);
+
+			expect(before).toBe(false);
+			expect(signal.reason).toEqual(
+				anError(DeadlineExceededError, {
+					operation: "handler",
+					deadlineMs: 10_000,
+				}),
+			);
+		});
+
+		it("stops extending the delivery at the deadline", () => {
+			clock.advance(10_000);
+			const atDeadline = delivered.extensions;
+
+			clock.advance(20_000);
+
+			expect([atDeadline, delivered.extensions]).toEqual([6, 6]);
+		});
+
+		it("leaves the delivery unsettled while the handler keeps running", async () => {
+			clock.advance(10_000);
+
+			expect(await settlesWithinATurn(pending)).toBe(false);
+			expect(delivered).toMatchObject({ acked: false, nacked: false });
+		});
+
+		it("hands the delivery back once the handler returns, reporting the deadline as its failure", async () => {
+			clock.advance(10_000);
+			release.resolve();
+
+			await pending;
+
+			expect(delivered).toMatchObject({ acked: false, nacked: true });
+			expect(probe.failedCalls).toEqual([
+				expect.objectContaining({
+					msg: expect.objectContaining({ stage: "handler" }),
+					error: {
+						name: "DeadlineExceededError",
+						message: "handler did not finish within 10000 ms",
+					},
+				}),
+			]);
+		});
+	});
+
+	it("leaves no timer waiting once a handler returns", async () => {
+		const sub = subscription();
+		await running(sub);
+		const before = clock.pendingTimers;
+
+		await broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
+
+		expect(clock.pendingTimers).toBe(before);
+	});
+
+	it("reports the deadline as the failure of a handler that rejects on its aborted signal", async () => {
+		const sub = subscription({
+			handlerDeadlineMs: 10_000,
+			handler: {
+				async handle(_event, context) {
+					await new Promise((_, reject) =>
+						context.signal.addEventListener("abort", () =>
+							reject(new Error("gave up")),
+						),
+					);
+				},
+			},
+		});
+		await running(sub);
+		const pending = broker.deliverFresh(sub, {
+			id: "1",
+			body: envelopeBytes({}),
+		});
+
+		clock.advance(10_000);
+
+		expect((await pending).nacked).toBe(true);
+		expect(probe.failedCalls.map((call) => call.error.name)).toEqual([
+			"DeadlineExceededError",
+		]);
 	});
 
 	it("reports the handler's own duration when every probe call takes a second", async () => {

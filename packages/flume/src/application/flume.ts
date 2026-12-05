@@ -67,6 +67,8 @@ export interface SubscribeOptions {
 	readonly retryDelay?: RetryDelayOptions;
 	readonly backoff?: DeliveryBackoff;
 	readonly slots?: number;
+	readonly leaseMs?: number;
+	readonly handlerDeadlineMs?: number;
 }
 
 export interface StartOptions {
@@ -251,6 +253,8 @@ export class Flume {
 			retryDelay,
 			backoff,
 			slots,
+			leaseMs,
+			handlerDeadlineMs,
 			...unsupported
 		} = options;
 		refuseUnsupportedOptions(unsupported, "subscription");
@@ -266,6 +270,8 @@ export class Flume {
 			retryDelay,
 			backoff,
 			slots,
+			leaseMs,
+			handlerDeadlineMs,
 		});
 		const health = this.worker.register(subscription);
 		this.subscriptions.push(subscription);

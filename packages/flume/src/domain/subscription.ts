@@ -5,6 +5,7 @@ import {
 	RetryDelaySettings,
 } from "./delivery-settings";
 import { EventHandler } from "./event-handler";
+import { InvalidDeclarationError } from "./invalid-declaration-error";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
 import { validateName } from "./name";
 import { ParkingAddress } from "./parking-address";
@@ -20,6 +21,9 @@ export const MIN_LEASE_MS = 5_000;
 export const MAX_LEASE_MS = 300_000;
 export const DEFAULT_LEASE_MS = 30_000;
 export const DEFAULT_SLOTS = 4;
+export const MIN_HANDLER_DEADLINE_MS = 1;
+export const MAX_HANDLER_DEADLINE_MS = 3_600_000;
+export const DEFAULT_HANDLER_DEADLINE_MS = 300_000;
 
 export class Subscription {
 	readonly topic: Topic;
@@ -31,7 +35,8 @@ export class Subscription {
 	readonly retry: RetryPolicy;
 	readonly delivery: DeliveryMode;
 	readonly from: SubscriptionStart;
-	readonly leaseMs = DEFAULT_LEASE_MS;
+	readonly leaseMs: number;
+	readonly handlerDeadlineMs: number;
 	readonly slots: number;
 
 	constructor(props: {
@@ -45,6 +50,8 @@ export class Subscription {
 		delivery: DeliveryMode;
 		from?: SubscriptionStart;
 		slots?: number;
+		leaseMs?: number;
+		handlerDeadlineMs?: number;
 	}) {
 		const { topic, namespace, name, handler, retry, delivery } = props;
 		validateName(name, "subscription");
@@ -74,6 +81,21 @@ export class Subscription {
 				requirement: "an integer of at least 1",
 			});
 		this.slots = slots;
+		const leaseMs = props.leaseMs ?? DEFAULT_LEASE_MS;
+		if (!isLeaseMs(leaseMs))
+			throw new InvalidDeclarationError({
+				field: "subscription.leaseMs",
+				requirement: `an integer from ${MIN_LEASE_MS} through ${MAX_LEASE_MS} ms`,
+			});
+		this.leaseMs = leaseMs;
+		const handlerDeadlineMs =
+			props.handlerDeadlineMs ?? DEFAULT_HANDLER_DEADLINE_MS;
+		if (!isHandlerDeadlineMs(handlerDeadlineMs))
+			throw new InvalidDeclarationError({
+				field: "subscription.handlerDeadlineMs",
+				requirement: `an integer from ${MIN_HANDLER_DEADLINE_MS} through ${MAX_HANDLER_DEADLINE_MS} ms`,
+			});
+		this.handlerDeadlineMs = handlerDeadlineMs;
 		this.retryDelay = new RetryDelaySettings(props.retryDelay);
 		const backoff = props.backoff;
 		if (backoff !== undefined && typeof backoff !== "function")
@@ -113,5 +135,13 @@ export function isLeaseMs(value: unknown): value is number {
 		Number.isSafeInteger(value) &&
 		value >= MIN_LEASE_MS &&
 		value <= MAX_LEASE_MS
+	);
+}
+
+function isHandlerDeadlineMs(value: number): boolean {
+	return (
+		Number.isSafeInteger(value) &&
+		value >= MIN_HANDLER_DEADLINE_MS &&
+		value <= MAX_HANDLER_DEADLINE_MS
 	);
 }

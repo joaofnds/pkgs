@@ -1,4 +1,5 @@
-export type DeadlineOperation = "start" | "declare" | "retire" | "stop";
+export type DeadlineOperation =
+	"start" | "declare" | "retire" | "stop" | "handler";
 
 export class DeadlineExceededError extends Error {
 	readonly operation: DeadlineOperation;

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import {
 	BrokerClosedError,
 	CloseIncompleteError,
+	DEFAULT_LEASE_MS,
 	type Declaration,
 	Declarer,
 	type DeliveredMessage,
@@ -382,7 +383,7 @@ describe(FakeBroker, () => {
 			await publish(1);
 			await broker.idle();
 
-			clock.advance(broker.server.leaseMs);
+			clock.advance(DEFAULT_LEASE_MS);
 			await broker.idle();
 
 			expect(attempts(charge.seen)).toEqual([
@@ -398,7 +399,41 @@ describe(FakeBroker, () => {
 			await publish(1);
 			await broker.idle();
 
-			clock.advance(broker.server.leaseMs - 1);
+			clock.advance(DEFAULT_LEASE_MS - 1);
+			await broker.idle();
+
+			expect(attempts(charge.seen)).toEqual([[1, 1]]);
+		});
+
+		it("keeps an extended delivery a full lease past its extension", async () => {
+			const charge = await member(subscription("charge"), async () => {
+				throw new Error("handler crashed");
+			});
+			await publish(1);
+			await broker.idle();
+			clock.advance(DEFAULT_LEASE_MS - 1);
+
+			await charge.seen[0].extend();
+			clock.advance(DEFAULT_LEASE_MS - 1);
+			await broker.idle();
+			const held = attempts(charge.seen);
+			clock.advance(1);
+			await broker.idle();
+
+			expect(held).toEqual([[1, 1]]);
+			expect(attempts(charge.seen)).toEqual([
+				[1, 1],
+				[1, 2],
+			]);
+		});
+
+		it("delivers an acknowledged delivery no more once it is extended", async () => {
+			const charge = await member(subscription("charge"), ack);
+			await publish(1);
+			await broker.idle();
+
+			await charge.seen[0].extend();
+			clock.advance(DEFAULT_LEASE_MS);
 			await broker.idle();
 
 			expect(attempts(charge.seen)).toEqual([[1, 1]]);
@@ -412,7 +447,7 @@ describe(FakeBroker, () => {
 			await broker.idle();
 
 			await charge.seen[0].ack();
-			clock.advance(broker.server.leaseMs);
+			clock.advance(DEFAULT_LEASE_MS);
 			await broker.idle();
 
 			expect(attempts(charge.seen)).toEqual([[1, 1]]);
@@ -423,7 +458,7 @@ describe(FakeBroker, () => {
 			await publish(1);
 			await broker.idle();
 
-			clock.advance(broker.server.leaseMs);
+			clock.advance(DEFAULT_LEASE_MS);
 			await broker.idle();
 
 			expect(attempts(charge.seen)).toEqual([
@@ -437,7 +472,7 @@ describe(FakeBroker, () => {
 			await publish(1);
 			await broker.idle();
 
-			clock.advance(broker.server.leaseMs - 1);
+			clock.advance(DEFAULT_LEASE_MS - 1);
 			await broker.idle();
 
 			expect(attempts(charge.seen)).toEqual([[1, 1]]);
@@ -448,7 +483,7 @@ describe(FakeBroker, () => {
 			await publish(1);
 			await broker.idle();
 
-			clock.advance(broker.server.leaseMs);
+			clock.advance(DEFAULT_LEASE_MS);
 			await broker.idle();
 
 			expect(attempts(charge.seen)).toEqual([[1, 1]]);
@@ -458,7 +493,7 @@ describe(FakeBroker, () => {
 			const charge = await member(subscription("charge"), hold);
 			await publish(1);
 			await broker.idle();
-			clock.advance(broker.server.leaseMs);
+			clock.advance(DEFAULT_LEASE_MS);
 			await broker.idle();
 
 			const late = await rejectionOf(charge.seen[0].ack());
@@ -484,7 +519,7 @@ describe(FakeBroker, () => {
 			await holding.running.stop();
 			await broker.idle();
 
-			clock.advance(broker.server.leaseMs);
+			clock.advance(DEFAULT_LEASE_MS);
 			await broker.idle();
 
 			expect(attempts(surviving.seen)).toEqual([[1, 2]]);
@@ -799,7 +834,7 @@ describe(FakeBroker, () => {
 			await first.stop();
 
 			const restarted = await consumeOn(broker, broadcast);
-			clock.advance(broker.server.leaseMs);
+			clock.advance(DEFAULT_LEASE_MS);
 			await broker.idle();
 
 			expect(restarted).toEqual([]);

@@ -14,6 +14,7 @@ import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
 import { DeletesNoPositions } from "./mutants/deletes-no-positions";
 import { DeletesNoTopics } from "./mutants/deletes-no-topics";
 import { DropsPublishes } from "./mutants/drops-publishes";
+import { ExtendsNothing } from "./mutants/extends-nothing";
 import { FirstSubscriptionOnly } from "./mutants/first-subscription-only";
 import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
 import { IgnoresStop } from "./mutants/ignores-stop";
@@ -216,6 +217,10 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"settles each delivery across successive consumer lifetimes on one broker": {
 		decorator: () => (healthy) => new AckSettlesNothing(healthy),
 		failsOn: "each lifetime handles only its own event",
+	},
+	"keeps a delivery from redelivery while its handler runs past the lease": {
+		decorator: () => (healthy) => new ExtendsNothing(healthy),
+		failsOn: "the event runs once, as attempt 1, through four leases",
 	},
 	"runs a deploy step's declare and retire and then starts on one instance": {
 		decorator: () => (healthy) => new ConnectsOnce(healthy),

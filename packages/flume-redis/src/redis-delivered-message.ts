@@ -3,7 +3,12 @@ import { InvalidRedisEntryError } from "./invalid-redis-entry-error";
 import { ENVELOPE_FIELD } from "./redis-keys";
 import { SettlementNotBuiltError } from "./settlement-not-built-error";
 
-type Acknowledge = (id: string) => Promise<void>;
+type Settle = (id: string) => Promise<void>;
+
+interface Settlement {
+	readonly acknowledge: Settle;
+	readonly extend: Settle;
+}
 
 export class RedisDeliveredMessage implements DeliveredMessage {
 	readonly deliveryCount = 1;
@@ -12,7 +17,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		readonly topic: Topic,
 		readonly id: string,
 		readonly body: Bytes,
-		private readonly acknowledge: Acknowledge,
+		private readonly settlement: Settlement,
 		readonly invalidFrame?: DeliveredMessage["invalidFrame"],
 	) {}
 
@@ -20,7 +25,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		topic: Topic;
 		id: string;
 		fields: Record<string, unknown>;
-		acknowledge: Acknowledge;
+		settlement: Settlement;
 	}): RedisDeliveredMessage {
 		const envelope = entry.fields[ENVELOPE_FIELD];
 		const names = Object.keys(entry.fields);
@@ -29,20 +34,24 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 				entry.topic,
 				entry.id,
 				envelope,
-				entry.acknowledge,
+				entry.settlement,
 			);
 
 		return new RedisDeliveredMessage(
 			entry.topic,
 			entry.id,
 			new Uint8Array(),
-			entry.acknowledge,
+			entry.settlement,
 			{ format: "redis-fields", cause: new InvalidRedisEntryError(names) },
 		);
 	}
 
 	ack(): Promise<void> {
-		return this.acknowledge(this.id);
+		return this.settlement.acknowledge(this.id);
+	}
+
+	extend(): Promise<void> {
+		return this.settlement.extend(this.id);
 	}
 
 	async nack(): Promise<void> {

@@ -33,7 +33,7 @@ export interface ReadyDelivery {
 
 interface HeldDelivery extends ReadyDelivery {
 	readonly member: GroupMember;
-	readonly cancelLease: CancelTimer;
+	cancelLease: CancelTimer;
 }
 
 export class FakeGroup {
@@ -41,10 +41,7 @@ export class FakeGroup {
 	private readonly ready: ReadyDelivery[] = [];
 	private readonly held = new Map<FakeDeliveredMessage, HeldDelivery>();
 
-	constructor(
-		readonly sub: Subscription,
-		private readonly leaseMs: number,
-	) {}
+	constructor(readonly sub: Subscription) {}
 
 	join(connection: MemberConnection): GroupMember {
 		const member: GroupMember = { ...connection, inFlight: 0, stopped: false };
@@ -86,13 +83,9 @@ export class FakeGroup {
 	}
 
 	private dispatch(member: GroupMember, delivery: ReadyDelivery): void {
-		const held: HeldDelivery = {
-			...delivery,
-			member,
-			cancelLease: member.clock.after(this.leaseMs, () =>
-				this.expire(msg, held),
-			),
-		};
+		const lease = () =>
+			member.clock.after(this.sub.leaseMs, () => this.expire(msg, held));
+		const held: HeldDelivery = { ...delivery, member, cancelLease: lease() };
 		const msg = member.message(delivery, {
 			isCurrent: () => this.held.has(msg),
 			settle: (outcome) => {
@@ -101,6 +94,12 @@ export class FakeGroup {
 				if (outcome === "nacked") this.retry(held);
 
 				this.dispatchReady();
+			},
+			extend: () => {
+				if (!this.held.has(msg)) return;
+
+				held.cancelLease();
+				held.cancelLease = lease();
 			},
 		});
 

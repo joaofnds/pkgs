@@ -8,6 +8,7 @@ import { PublishedMessage } from "./published-message";
 export interface DeliverySession {
 	isCurrent(): boolean;
 	settle(outcome: "acked" | "nacked"): void;
+	extend(): void;
 }
 
 export interface DeliveryBinding extends DeliverySession {
@@ -17,6 +18,7 @@ export interface DeliveryBinding extends DeliverySession {
 export class FakeDeliveredMessage implements DeliveredMessage {
 	acked = false;
 	nacked = false;
+	extensions = 0;
 	retryDelayMs?: number;
 	parked?: PublishedMessage;
 	private ackError: unknown;
@@ -54,6 +56,11 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.nacked = true;
 		this.retryDelayMs = delayMs;
 		this.binding?.settle("nacked");
+	}
+
+	async extend(): Promise<void> {
+		this.extensions += 1;
+		this.binding?.extend();
 	}
 
 	private requireCurrent(): void {

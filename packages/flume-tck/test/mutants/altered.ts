@@ -17,6 +17,7 @@ export function altered(
 		park: (destination, frame) => msg.park(destination, frame),
 		ack: () => msg.ack(),
 		nack: (delayMs) => msg.nack(delayMs),
+		extend: () => msg.extend(),
 		...change,
 	};
 }

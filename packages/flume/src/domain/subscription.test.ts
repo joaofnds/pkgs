@@ -1,7 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import {
+	DEFAULT_HANDLER_DEADLINE_MS,
+	DEFAULT_LEASE_MS,
 	DeliveryBackoff,
 	DeliveryMode,
+	InvalidDeclarationError,
 	InvalidFlumeConfigurationError,
 	InvalidNameError,
 	NameKind,
@@ -105,6 +108,80 @@ describe(Subscription, () => {
 
 		it("keeps a retained start", () => {
 			expect(startingFrom("retained").from).toBe("retained");
+		});
+	});
+
+	describe("lease", () => {
+		function leased(leaseMs?: number): Subscription {
+			return new Subscription({
+				topic: new Topic("orders"),
+				namespace: "billing",
+				name: "charge",
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 1 }),
+				delivery: DeliveryMode.Competing,
+				leaseMs,
+			});
+		}
+
+		it("holds a delivery for 30 seconds when no lease is declared, doc-79's default", () => {
+			expect(DEFAULT_LEASE_MS).toBe(30_000);
+			expect(leased().leaseMs).toBe(DEFAULT_LEASE_MS);
+		});
+
+		it.each([5_000, 300_000])("keeps a declared lease of %p ms", (leaseMs) => {
+			expect(leased(leaseMs).leaseMs).toBe(leaseMs);
+		});
+
+		it.each([
+			["below 5 seconds", 4_999],
+			["above 5 minutes", 300_001],
+			["a fraction", 5_000.5],
+			["not a number", Number.NaN],
+		])("refuses a lease %s", (_, leaseMs) => {
+			expect(() => leased(leaseMs)).toThrow(
+				anError(InvalidDeclarationError, {
+					field: "subscription.leaseMs",
+					requirement: "an integer from 5000 through 300000 ms",
+				}),
+			);
+		});
+	});
+
+	describe("handler deadline", () => {
+		function bounded(handlerDeadlineMs?: number): Subscription {
+			return new Subscription({
+				topic: new Topic("orders"),
+				namespace: "billing",
+				name: "charge",
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 1 }),
+				delivery: DeliveryMode.Competing,
+				handlerDeadlineMs,
+			});
+		}
+
+		it("ends a handler at 5 minutes when no deadline is declared, doc-79's default", () => {
+			expect(DEFAULT_HANDLER_DEADLINE_MS).toBe(300_000);
+			expect(bounded().handlerDeadlineMs).toBe(DEFAULT_HANDLER_DEADLINE_MS);
+		});
+
+		it.each([1, 3_600_000])("keeps a declared deadline of %p ms", (ms) => {
+			expect(bounded(ms).handlerDeadlineMs).toBe(ms);
+		});
+
+		it.each([
+			["of 0", 0],
+			["above 1 hour", 3_600_001],
+			["a fraction", 1.5],
+			["not a number", Number.NaN],
+		])("refuses a deadline %s", (_, ms) => {
+			expect(() => bounded(ms)).toThrow(
+				anError(InvalidDeclarationError, {
+					field: "subscription.handlerDeadlineMs",
+					requirement: "an integer from 1 through 3600000 ms",
+				}),
+			);
 		});
 	});
 

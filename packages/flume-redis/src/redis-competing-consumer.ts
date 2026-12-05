@@ -149,7 +149,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 					topic: this.sub.topic,
 					id: id.toString(),
 					fields: message,
-					acknowledge: (entryId) => this.acknowledge(entryId),
+					settlement: this.settlement,
 				}),
 			),
 		);
@@ -162,7 +162,18 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 		this.inFlight.add(delivery);
 	}
 
-	private async acknowledge(id: string): Promise<void> {
-		await this.control.xAck(this.stream, this.group, id);
-	}
+	private readonly settlement = {
+		acknowledge: async (id: string) => {
+			await this.control.xAck(this.stream, this.group, id);
+		},
+		extend: async (id: string) => {
+			await this.control.xClaimJustId(
+				this.stream,
+				this.group,
+				COMPETING_CONSUMER,
+				0,
+				id,
+			);
+		},
+	};
 }

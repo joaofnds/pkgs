@@ -15,6 +15,7 @@ import { ProcessingTiming } from "../ports/processing-timing";
 import { RetryDelayPolicy } from "../ports/recovery/retry-delay-policy";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { GuardedProbe } from "./guarded-probe";
+import { HandlerRun } from "./handler-run";
 
 export class WorkerAttempt {
 	private readonly signal: AbortSignal;
@@ -86,18 +87,23 @@ export class WorkerAttempt {
 			deliveryCount: msg.deliveryCount,
 			dispatchedAt: new Date(envelope.dispatchedAt.getTime()),
 		});
-		const context = Object.freeze({ signal: this.signal });
 		this.assertCanInvoke();
 		this.stage = "handler";
 		this.invoked = true;
 		this.probe.handlerInvoked(sub, msg);
 		const start = this.clock.monotonicNow();
+		const run = new HandlerRun(sub, msg, this.signal, this.clock);
 		try {
-			await sub.handler.handle(event, context);
+			await sub.handler.handle(event, Object.freeze({ signal: run.signal }));
 		} catch (error) {
+			run.throwIfPastDeadline();
 			this.permanent = error instanceof PermanentFailure;
 			throw error;
+		} finally {
+			run.end();
 		}
+		run.throwIfPastDeadline();
+
 		return {
 			handlerDurationMs: this.clock.monotonicNow() - start,
 			endToEndLatencyMs:
