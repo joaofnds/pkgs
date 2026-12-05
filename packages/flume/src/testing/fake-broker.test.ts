@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	BrokerClosedError,
 	CloseIncompleteError,
@@ -252,6 +252,14 @@ describe(FakeBroker, () => {
 	});
 
 	describe("when routing what is published to a live topic", () => {
+		let held: PromiseWithResolvers<void>;
+
+		beforeEach(() => {
+			held = Promise.withResolvers<void>();
+		});
+
+		afterEach(() => held.resolve());
+
 		async function member(
 			to: Subscription,
 			settle: (msg: DeliveredMessage) => Promise<void>,
@@ -378,16 +386,16 @@ describe(FakeBroker, () => {
 		});
 
 		it("bounds each member by its own subscription's slots", async () => {
-			const callbacks = Promise.withResolvers<void>();
 			const one = await member(
 				subscription("charge", { slots: 1 }),
-				() => callbacks.promise,
+				() => held.promise,
 			);
 			await publish(1, 2, 3, 4);
 			await nextTurn();
+
 			const three = await member(
 				subscription("charge", { slots: 3 }),
-				() => callbacks.promise,
+				() => held.promise,
 			);
 			await nextTurn();
 
@@ -397,14 +405,12 @@ describe(FakeBroker, () => {
 				[3, 1],
 				[4, 1],
 			]);
-			callbacks.resolve();
 		});
 
 		it("redelivers past its lease to another member a delivery whose callback still fills its holder's slots", async () => {
-			const callback = Promise.withResolvers<void>();
 			const busy = await member(
 				subscription("charge", { slots: 1 }),
-				() => callback.promise,
+				() => held.promise,
 			);
 			await publish(1);
 			await nextTurn();
@@ -415,7 +421,6 @@ describe(FakeBroker, () => {
 
 			expect(attempts(busy.seen)).toEqual([[1, 1]]);
 			expect(attempts(other.seen)).toEqual([[1, 2]]);
-			callback.resolve();
 		});
 
 		it("redelivers a nacked message as the next attempt", async () => {
