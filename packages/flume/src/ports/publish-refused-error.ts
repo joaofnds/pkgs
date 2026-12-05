@@ -2,7 +2,12 @@ import { EventId } from "../domain/event-id";
 import { withCause } from "./observe-failure";
 
 export type PublishRefusedReason =
-	"disconnected" | "window-full" | "full" | "memory" | "eviction-policy";
+	| "disconnected"
+	| "record-unavailable"
+	| "window-full"
+	| "full"
+	| "memory"
+	| "eviction-policy";
 
 export class PublishRefusedError extends Error {
 	constructor(

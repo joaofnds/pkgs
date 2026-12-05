@@ -34,6 +34,11 @@ export type BrokerResource =
  */
 export interface TopologyStore {
 	serverTime(): Promise<number>;
+	/**
+	 * Rejects with TopologyReadRefusedError, reason disconnected without
+	 * reading while the connection is down, and reason permission when the
+	 * broker refuses the read to these credentials.
+	 */
 	readEntry(address: TopologyEntryAddress): Promise<StoredEntry>;
 	/** Writes the entry only where none exists. */
 	createEntry(address: TopologyEntryAddress, entry: Bytes): Promise<void>;

@@ -107,7 +107,7 @@ export class Dispatcher {
 				await this.within(
 					this.topics.confirm(topic, id),
 					deadline,
-					() => new PublishRefusedError("disconnected", id),
+					() => new PublishRefusedError("record-unavailable", id),
 				);
 
 			await this.send(topic, id, frame, deadline).catch((failure: unknown) =>

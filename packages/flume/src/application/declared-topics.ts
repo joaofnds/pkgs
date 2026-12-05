@@ -5,6 +5,7 @@ import { TopologyEntry, TopologyEntryState } from "../domain/topology-entry";
 import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
+import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { StoredEntry, TopologyStore } from "../ports/topology-store";
 
 type TopicEntryState = "undeclared" | TopologyEntryState;
@@ -71,8 +72,13 @@ export class DeclaredTopics {
 	private async read(topic: Topic, eventId: EventId): Promise<StoredEntry> {
 		try {
 			return await this.store.readEntry({ kind: "topic", topic });
-		} catch {
-			throw new PublishRefusedError("disconnected", eventId);
+		} catch (cause) {
+			if (!(cause instanceof TopologyReadRefusedError))
+				throw new PublishRefusedError("record-unavailable", eventId, cause);
+			if (cause.reason === "permission")
+				throw new PublishRejectedError("permission", eventId, cause.cause);
+
+			throw new PublishRefusedError("disconnected", eventId, cause.cause);
 		}
 	}
 }

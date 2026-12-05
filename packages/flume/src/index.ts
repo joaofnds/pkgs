@@ -111,6 +111,7 @@ export type { BackoffFallback } from "./ports/recovery/backoff-fallback";
 export { RetryDelayPolicy } from "./ports/recovery/retry-delay-policy";
 export * from "./ports/settlement-unconfirmed-error";
 export * from "./ports/topology-lost-error";
+export * from "./ports/topology-read-refused-error";
 export type * from "./ports/topology-store";
 export * from "./ports/topology-write-refused-error";
 export * from "./ports/until-aborted";

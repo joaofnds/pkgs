@@ -40,6 +40,7 @@ import {
 	TopologyEntry,
 	TopologyLostError,
 	TopologyMismatchError,
+	TopologyReadRefusedError,
 	WorkerStopFailedError,
 } from "../index";
 import { TopologyEntryAddress } from "../ports/topology-store";
@@ -3414,9 +3415,49 @@ describe(Flume, () => {
 		});
 
 		describe("when the topic's entry cannot be read", () => {
-			it("refuses the event as disconnected without publishing it", async () => {
+			it("refuses the event as record-unavailable, keeping the read's error, without publishing it", async () => {
+				const reset = new Error("control connection reset");
 				await flume.start();
-				broker.failDeclaresWith(new Error("control connection reset"));
+				broker.failDeclaresWith(reset);
+
+				const emitted = flume.emit("orders", "one");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRefusedError, {
+						reason: "record-unavailable",
+						cause: reset,
+					}),
+				);
+				expect(broker.published).toHaveLength(0);
+			});
+		});
+
+		describe("when the broker refuses this instance permission to read the topic's entry", () => {
+			it("rejects the event as permission, keeping the broker's error, without publishing it", async () => {
+				const denial = new Error(
+					"NOPERM no permissions to run the 'get' command",
+				);
+				await flume.start();
+				broker.failDeclaresWith(
+					new TopologyReadRefusedError("permission", denial),
+				);
+
+				const emitted = flume.emit("orders", "one");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRejectedError, {
+						reason: "permission",
+						cause: denial,
+					}),
+				);
+				expect(broker.published).toHaveLength(0);
+			});
+		});
+
+		describe("when the broker's connection is down", () => {
+			it("refuses an event to a topic it has not declared as disconnected without publishing it", async () => {
+				await flume.start();
+				broker.dropConnection();
 
 				const emitted = flume.emit("orders", "one");
 

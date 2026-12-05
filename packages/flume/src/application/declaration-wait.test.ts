@@ -11,6 +11,7 @@ import { nextTurn } from "../test-support/event-loop-turn";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
+import { UNGUARDED } from "../testing/fake-topology-store";
 import { RecordingHandler } from "../testing/recording-handler";
 import { DeclarationWait } from "./declaration-wait";
 import { Declarer } from "./declarer";
@@ -32,7 +33,7 @@ describe(DeclarationWait, () => {
 	beforeEach(() => {
 		clock = new FakeClock();
 		server = new FakeServer();
-		store = new GatedTopologyStore(server, clock, async () => {});
+		store = new GatedTopologyStore(server, clock, UNGUARDED);
 		admitted = [];
 		ended = [];
 		refused = [];

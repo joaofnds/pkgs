@@ -24,6 +24,7 @@ import {
 	PublishRejectedReason,
 } from "../ports/publish-rejected-error";
 import { TopologyLostError } from "../ports/topology-lost-error";
+import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyStore } from "../ports/topology-store";
 import { untilAborted } from "../ports/until-aborted";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
@@ -93,19 +94,32 @@ export class FakeBroker implements Broker {
 	}
 
 	get topology(): TopologyStore {
-		return new FakeTopologyStore(this.server, this.instance.clock, async () => {
-			if (!this.isConnected)
-				throw new FakeBrokerMisuseError(
-					"declared-while-disconnected",
-					this.instance.id,
-				);
-			if (this.declareError !== undefined) throw this.declareError;
-			if (this.topologyHold)
-				await untilAborted(
-					new Promise<never>(() => {}),
-					this.topologyHold.signal,
-				);
+		return new FakeTopologyStore(this.server, this.instance.clock, {
+			entryRead: async () => {
+				if (!this.isConnected)
+					throw new TopologyReadRefusedError("disconnected");
+
+				await this.topologyCall();
+			},
+			everyOtherCall: async () => {
+				if (!this.isConnected)
+					throw new FakeBrokerMisuseError(
+						"declared-while-disconnected",
+						this.instance.id,
+					);
+
+				await this.topologyCall();
+			},
 		});
+	}
+
+	private async topologyCall(): Promise<void> {
+		if (this.declareError !== undefined) throw this.declareError;
+		if (this.topologyHold)
+			await untilAborted(
+				new Promise<never>(() => {}),
+				this.topologyHold.signal,
+			);
 	}
 
 	async close(signal: AbortSignal): Promise<void> {

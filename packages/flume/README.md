@@ -346,7 +346,12 @@ a topic the instance did not declare, at the start for one it did, and again
 when the broker reports the topic's stream gone, which otherwise rejects with
 `lost`. A topic entry that is not a valid record entry, or that holds a value
 outside a declaration's bounds, rejects with `invalid-record`, and one of a
-record version this release cannot read with `unsupported-record-version`. A
+record version this release cannot read with `unsupported-record-version`.
+That first read of a topic's entry can fail on its own. While the broker's
+connection is down, the emit refuses with `disconnected` without reading. A
+read the broker refuses for permission rejects with `permission`, and any other
+failed read, or one with no answer before the publish deadline, refuses with
+`record-unavailable`. A
 `PublishUnknownError` may already be stored. Its reason is `deadline` when the
 broker confirmed nothing before the publish deadline, and `unclassified` when the
 adapter threw an error of none of the three classes, which it carries as

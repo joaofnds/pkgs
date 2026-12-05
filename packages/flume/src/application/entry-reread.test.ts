@@ -10,6 +10,7 @@ import { nextTurn } from "../test-support/event-loop-turn";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
+import { UNGUARDED } from "../testing/fake-topology-store";
 import { RecordingHandler } from "../testing/recording-handler";
 import { Declarer } from "./declarer";
 import { EntryReread } from "./entry-reread";
@@ -36,7 +37,7 @@ describe(EntryReread, () => {
 	beforeEach(async () => {
 		clock = new FakeClock();
 		const server = new FakeServer();
-		store = new GatedTopologyStore(server, clock, async () => {});
+		store = new GatedTopologyStore(server, clock, UNGUARDED);
 		await new Declarer(store).declare({
 			topics: [
 				new TopicDeclaration({

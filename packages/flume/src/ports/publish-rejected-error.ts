@@ -6,6 +6,7 @@ export type PublishRejectedReason =
 	| "not-declared"
 	| "lost"
 	| "retired"
+	| "permission"
 	| "unsupported-record-version"
 	| "invalid-record";
 

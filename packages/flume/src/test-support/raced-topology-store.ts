@@ -4,7 +4,7 @@ import { TopicDeclaration } from "../domain/topic-declaration";
 import { Clock } from "../ports/clock";
 import { BrokerSetting } from "../ports/topology-store";
 import { FakeServer } from "../testing/fake-server";
-import { FakeTopologyStore } from "../testing/fake-topology-store";
+import { FakeTopologyStore, UNGUARDED } from "../testing/fake-topology-store";
 
 export class RacedTopologyStore extends FakeTopologyStore {
 	private topicSettings: readonly BrokerSetting[] = [];
@@ -14,7 +14,7 @@ export class RacedTopologyStore extends FakeTopologyStore {
 		private readonly fakeServer: FakeServer,
 		clock: Clock,
 	) {
-		super(fakeServer, clock, async () => {});
+		super(fakeServer, clock, UNGUARDED);
 	}
 
 	loseTopicCreatesTo(settings: readonly BrokerSetting[]): void {

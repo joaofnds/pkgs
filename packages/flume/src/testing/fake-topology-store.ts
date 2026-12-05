@@ -13,20 +13,30 @@ import {
 } from "../ports/topology-store";
 import { FakeServer } from "./fake-server";
 
+export interface TopologyGuards {
+	readonly entryRead: () => Promise<void>;
+	readonly everyOtherCall: () => Promise<void>;
+}
+
+export const UNGUARDED: TopologyGuards = {
+	entryRead: async () => {},
+	everyOtherCall: async () => {},
+};
+
 export class FakeTopologyStore implements TopologyStore {
 	constructor(
 		private readonly server: FakeServer,
 		private readonly clock: Clock,
-		private readonly requireDeclarable: () => Promise<void>,
+		private readonly guards: TopologyGuards,
 	) {}
 
 	async serverTime(): Promise<number> {
-		await this.requireDeclarable();
+		await this.guards.everyOtherCall();
 		return this.clock.now().getTime();
 	}
 
 	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
-		await this.requireDeclarable();
+		await this.guards.entryRead();
 		return this.server.readEntry(address);
 	}
 
@@ -34,7 +44,7 @@ export class FakeTopologyStore implements TopologyStore {
 		address: TopologyEntryAddress,
 		entry: Bytes,
 	): Promise<void> {
-		await this.requireDeclarable();
+		await this.guards.everyOtherCall();
 		this.server.createEntry(address, entry);
 	}
 
@@ -43,22 +53,22 @@ export class FakeTopologyStore implements TopologyStore {
 		current: Bytes,
 		next: Bytes,
 	): Promise<boolean> {
-		await this.requireDeclarable();
+		await this.guards.everyOtherCall();
 		return this.server.replaceEntry(address, current, next);
 	}
 
 	async inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
-		await this.requireDeclarable();
+		await this.guards.everyOtherCall();
 		return this.server.inspectTopic(declaration.topic);
 	}
 
 	async createTopic(declaration: TopicDeclaration): Promise<void> {
-		await this.requireDeclarable();
+		await this.guards.everyOtherCall();
 		this.server.createTopic(declaration.topic);
 	}
 
 	async inspectPosition(subscription: Subscription): Promise<BrokerResource> {
-		await this.requireDeclarable();
+		await this.guards.everyOtherCall();
 		return this.server.inspectPosition(subscription);
 	}
 
@@ -66,24 +76,24 @@ export class FakeTopologyStore implements TopologyStore {
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<void> {
-		await this.requireDeclarable();
+		await this.guards.everyOtherCall();
 		this.server.createPosition(subscription, start);
 	}
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
-		await this.requireDeclarable();
+		await this.guards.everyOtherCall();
 		this.server.deletePositionByFlume(subscription);
 	}
 
 	async listSubscriptions(
 		topic: Topic,
 	): Promise<readonly SubscriptionAddress[]> {
-		await this.requireDeclarable();
+		await this.guards.everyOtherCall();
 		return this.server.listSubscriptions(topic);
 	}
 
 	async deleteTopic(topic: Topic): Promise<void> {
-		await this.requireDeclarable();
+		await this.guards.everyOtherCall();
 		this.server.deleteTopicByFlume(topic);
 	}
 }

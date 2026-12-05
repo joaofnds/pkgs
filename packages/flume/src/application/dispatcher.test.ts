@@ -33,6 +33,7 @@ import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
+import { UNGUARDED } from "../testing/fake-topology-store";
 import { ThrowingProbe } from "../testing/throwing-probe";
 
 class FailingPublisher implements Publisher {
@@ -447,12 +448,8 @@ describe(Dispatcher, () => {
 	});
 
 	describe("when the topic's entry read outlasts the publish deadline", () => {
-		it("refuses the event as disconnected and never publishes it", async () => {
-			const store = new GatedTopologyStore(
-				new FakeServer(),
-				clock,
-				async () => {},
-			);
+		it("refuses the event as record-unavailable and never publishes it", async () => {
+			const store = new GatedTopologyStore(new FakeServer(), clock, UNGUARDED);
 			await new Declarer(store).declare({
 				topics: [
 					new TopicDeclaration({
@@ -480,7 +477,7 @@ describe(Dispatcher, () => {
 			await nextTurn();
 
 			expect(refusal).toEqual(
-				anError(PublishRefusedError, { reason: "disconnected" }),
+				anError(PublishRefusedError, { reason: "record-unavailable" }),
 			);
 			expect(broker.published).toHaveLength(0);
 		});
@@ -488,11 +485,7 @@ describe(Dispatcher, () => {
 
 	describe("when the topic's entry read after a lost publish outlasts the publish deadline", () => {
 		it("rejects the event as lost", async () => {
-			const store = new GatedTopologyStore(
-				new FakeServer(),
-				clock,
-				async () => {},
-			);
+			const store = new GatedTopologyStore(new FakeServer(), clock, UNGUARDED);
 			const topics = new DeclaredTopics(store);
 			topics.add(topic);
 			broker.rejectPublishes("lost");

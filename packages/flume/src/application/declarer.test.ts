@@ -9,7 +9,7 @@ import { TopologyEntry } from "../domain/topology-entry";
 import { RacedTopologyStore } from "../test-support/raced-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
-import { FakeTopologyStore } from "../testing/fake-topology-store";
+import { FakeTopologyStore, UNGUARDED } from "../testing/fake-topology-store";
 import { RecordingHandler } from "../testing/recording-handler";
 import { Declarer } from "./declarer";
 
@@ -110,11 +110,7 @@ describe(Declarer, () => {
 					: { kind: "subscription", subscription },
 				bytes,
 			);
-			const store = new FakeTopologyStore(
-				server,
-				new FakeClock(),
-				async () => {},
-			);
+			const store = new FakeTopologyStore(server, new FakeClock(), UNGUARDED);
 			return new Declarer(store).endingOf(subscription);
 		}
 
@@ -159,11 +155,7 @@ describe(Declarer, () => {
 					0,
 				).encode(),
 			);
-			const store = new FakeTopologyStore(
-				server,
-				new FakeClock(),
-				async () => {},
-			);
+			const store = new FakeTopologyStore(server, new FakeClock(), UNGUARDED);
 
 			const drift = await new Declarer(store).observe({
 				topics: [orders, refunds],
