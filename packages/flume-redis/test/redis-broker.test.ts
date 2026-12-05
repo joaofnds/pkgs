@@ -19,12 +19,14 @@ import {
 	Declarer,
 	DeliveredMessage,
 	DeliveryMode,
+	Envelope,
 	EventId,
 	extensionIntervalMs,
 	Flume,
 	FlumeInstance,
 	InvalidDeadLetterError,
 	InvalidFlumeConfigurationError,
+	MAX_LIVE_FRAME_BYTES,
 	MIN_LEASE_MS,
 	ParkingPage,
 	PermanentFailure,
@@ -70,6 +72,7 @@ import {
 } from "../src/index";
 import {
 	DEAD_LETTER_FIELD,
+	ENVELOPE_FIELD,
 	groupName,
 	parkingStreamKey,
 	redriveStreamKey,
@@ -719,6 +722,81 @@ describe("RedisBroker", () => {
 				key: "hash",
 			});
 		});
+	});
+
+	describe("when a topic stream holds an entry written outside flume", () => {
+		function framed(payload: string): Buffer {
+			return Buffer.from(
+				Envelope.encode(
+					{
+						id: new EventId({ producer: "billing", value: "foreign" }),
+						dispatchedAt: new SystemClock().now(),
+					},
+					new TextEncoder().encode(payload),
+				),
+			);
+		}
+
+		const foreign = [
+			{
+				shape: "a field beyond its envelope",
+				fields: () => ({
+					[ENVELOPE_FIELD]: framed('"charge"'),
+					note: "written outside flume",
+				}),
+			},
+			{
+				shape: "an envelope above the frame limit",
+				fields: () => ({
+					[ENVELOPE_FIELD]: Buffer.concat([
+						framed('"charge"'),
+						Buffer.alloc(MAX_LIVE_FRAME_BYTES),
+					]),
+				}),
+			},
+		];
+
+		it.each(foreign)(
+			"parks an entry with $shape once as invalid-envelope and acknowledges it without running its handler",
+			async ({ fields }) => {
+				const topic = uniqueTopic();
+				const probe = new FakeProbe();
+				const handler = new RecordingHandler();
+				const flume = new Flume({
+					namespace: "billing",
+					broker: redisBroker({ url: brokerUrl() }),
+					probe,
+				});
+				flumes.push(flume);
+				flume.topic(topic.name);
+				flume.on(topic.name, "charge", handler);
+				await flume.start();
+
+				await inspector.xAdd(topicStreamKey(topic), "*", fields());
+				await pollUntil(
+					"the entry is parked",
+					() => probe.parkedCalls.length > 0,
+					5_000,
+				);
+
+				expect({
+					runs: handler.events.length,
+					parked: (await flume.parked(topic.name, "charge", { limit: 10 })).map(
+						(message) =>
+							message.kind === "undecodable"
+								? message.error
+								: [message.cause, message.deliveryCount],
+					),
+					pending: (
+						await inspector.xPending(topicStreamKey(topic), "billing:charge")
+					).pending,
+				}).toEqual({
+					runs: 0,
+					parked: [["invalid-envelope", 1]],
+					pending: 0,
+				});
+			},
+		);
 	});
 
 	describe("when two compare-and-sets replace one entry at once", () => {
