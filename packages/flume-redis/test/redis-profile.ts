@@ -1,4 +1,4 @@
-import { Subscription, Topic } from "@joaofnds/flume";
+import { Subscription, SystemRandom, Topic } from "@joaofnds/flume";
 import { BrokerProfile } from "@joaofnds/flume-tck";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
@@ -19,9 +19,21 @@ export const redis: BrokerProfile = {
 			if (!raw.isOpen) await raw.connect();
 			return raw;
 		};
+		const users: string[] = [];
 
 		return {
 			broker: redisBroker({ url: brokerUrl() }),
+			refusingAcknowledgements: async () => {
+				const name = `flume-noack-${new SystemRandom().id()}`;
+				await (
+					await connected()
+				).aclSetUser(name, ["on", `>${name}`, "~*", "&*", "+@all", "-xack"]);
+				users.push(name);
+				const url = new URL(brokerUrl());
+				url.username = name;
+				url.password = name;
+				return redisBroker({ url: url.toString() });
+			},
 			createDriftedTopic: async (topic: Topic) => {
 				const client = await connected();
 				await client.xAdd(topicStreamKey(topic), "*", { created: "elsewhere" });
@@ -43,7 +55,10 @@ export const redis: BrokerProfile = {
 				return () => fault.end();
 			},
 			close: async () => {
-				if (raw.isOpen) await raw.close();
+				if (!raw.isOpen) return;
+
+				if (users.length > 0) await raw.aclDelUser(users);
+				await raw.close();
 			},
 		};
 	},

@@ -25,6 +25,10 @@ brokerContractTests({
 				brokers.push(broker);
 				return broker;
 			},
+			refusingAcknowledgements: async () => {
+				const user = await createUserDeniedAcknowledgements();
+				return (instance) => new RedisBroker(urlFor(user), instance);
+			},
 			createDriftedTopic: async (topic) => createTopicElsewhere(topic),
 			deleteTopic: async (topic) => deleteStream(topic),
 			deletePosition: async (subscription) => destroyGroup(subscription),
@@ -44,7 +48,9 @@ backend lets differ from flume's declaration and returns those settings.
 subscription's position. `refuseParkingWrites` makes the backend refuse writes to
 a subscription's parking stream while the stream stays, as a full server would,
 and returns a function that lets them through again. The kit lets them through
-when the case ends.
+when the case ends. `refusingAcknowledgements` returns brokers through which the
+backend refuses every acknowledgement, which is how a case builds an instance
+that dies after its park is stored and before the original is acknowledged.
 
 The kit asks the profile for a server for each case and runs the case on a topic
 no other case uses. Every Flume instance the case builds gets its own broker from

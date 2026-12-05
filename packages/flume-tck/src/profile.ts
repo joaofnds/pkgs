@@ -9,6 +9,12 @@ import {
 export interface BrokerServer<B extends Broker = Broker> {
 	broker(instance: FlumeInstance): B;
 	/**
+	 * Returns brokers through which the server refuses every acknowledgement,
+	 * so a park that stores its dead letter before it acknowledges the
+	 * original stops between the two, as an instance that dies there would.
+	 */
+	refusingAcknowledgements(): Promise<(instance: FlumeInstance) => B>;
+	/**
 	 * Creates the topic outside flume with every broker-enforced setting the
 	 * broker has made to differ from flume's declaration, and returns those.
 	 */

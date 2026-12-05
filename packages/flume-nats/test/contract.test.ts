@@ -26,7 +26,11 @@ import {
 	jetstreamManager,
 	RetentionPolicy,
 } from "@nats-io/jetstream";
-import { connect, NatsConnection } from "@nats-io/transport-node";
+import {
+	connect,
+	NatsConnection,
+	usernamePasswordAuthenticator,
+} from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import {
 	consumerName,
@@ -49,6 +53,12 @@ const nats: BrokerProfile = {
 
 		return {
 			broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),
+			refusingAcknowledgements: async () =>
+				natsBroker({
+					servers: [brokerUrl()],
+					replicas: 1,
+					authenticator: usernamePasswordAuthenticator("noack", "noack"),
+				}),
 			createDriftedTopic: async (topic: Topic) => {
 				const streams = (await manager()).streams;
 				await streams.add({

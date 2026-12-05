@@ -11,6 +11,7 @@ import {
 	Event,
 	EventId,
 	Flume,
+	FlumeInstance,
 	JsonCodec,
 	Random,
 	Retention,
@@ -42,6 +43,14 @@ import { ConditionWait } from "./wait";
 
 const NAMESPACE = "tck";
 
+interface InstanceOptions {
+	readonly clock?: Clock;
+	readonly codec?: Codec;
+	readonly namespace?: string;
+	readonly probe?: FakeProbe;
+	readonly pause?: HolderPause;
+}
+
 interface SubscriptionOptions {
 	readonly namespace?: string;
 	readonly leaseMs?: number;
@@ -65,19 +74,28 @@ export class ContractFixture {
 		this.topic = `tck.${random.id()}`;
 	}
 
-	instance(
-		options: {
-			clock?: Clock;
-			codec?: Codec;
-			namespace?: string;
-			probe?: FakeProbe;
-			pause?: HolderPause;
-		} = {},
+	instance(options: InstanceOptions = {}): Flume {
+		return this.instanceOn((instance) => this.server.broker(instance), options);
+	}
+
+	/** An instance whose acknowledgements the server refuses, as one that dies before they land. */
+	async instanceRefusingAcknowledgements(
+		options: InstanceOptions = {},
+	): Promise<Flume> {
+		return this.instanceOn(
+			await this.server.refusingAcknowledgements(),
+			options,
+		);
+	}
+
+	private instanceOn(
+		connect: (instance: FlumeInstance) => Broker,
+		options: InstanceOptions,
 	): Flume {
 		const instance = new Flume({
 			namespace: options.namespace ?? NAMESPACE,
 			broker: (instance) => {
-				const broker = this.server.broker(instance);
+				const broker = connect(instance);
 				return options.pause ? options.pause.broker(broker) : broker;
 			},
 			codec: options.codec ?? new JsonCodec(),
@@ -381,7 +399,11 @@ export class ContractFixture {
 	}
 
 	pause(): HolderPause {
-		const pause = new HolderPause(this.collector(), this.collector());
+		const pause = new HolderPause(
+			this.collector(),
+			this.collector(),
+			this.collector(),
+		);
 
 		this.pauses.push(pause);
 		return pause;

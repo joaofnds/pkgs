@@ -6,7 +6,7 @@ import { PausedBroker } from "./paused-broker";
 /**
  * Holds back every lease extension of one instance until `resume()`, the way
  * a host that pauses the process lets none out, and records what the broker
- * answers to each extension and hand-back.
+ * answers to each extension, hand-back and park.
  */
 export class HolderPause {
 	private readonly resumed = Promise.withResolvers<void>();
@@ -14,6 +14,7 @@ export class HolderPause {
 	constructor(
 		readonly extensions: Collector<Hold>,
 		readonly handBacks: Collector<Hold>,
+		readonly parks: Collector<Hold>,
 	) {}
 
 	resume(): void {
@@ -37,6 +38,12 @@ export class HolderPause {
 				const hold = await msg.nack(delayMs);
 
 				this.handBacks.add(hold);
+				return hold;
+			},
+			park: async (destination, frame) => {
+				const hold = await msg.park(destination, frame);
+
+				this.parks.add(hold);
 				return hold;
 			},
 		});

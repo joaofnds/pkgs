@@ -21,6 +21,13 @@ export function fakeBrokerServer(
 
 	return {
 		broker: (instance: FlumeInstance) => decorate(server.connect(instance)),
+		refusingAcknowledgements: async () => (instance: FlumeInstance) => {
+			const healthy = server.connect(instance);
+			const refusal = new Error("the server refuses acknowledgements");
+			healthy.failAcksWith(refusal);
+			healthy.failParksWith(refusal);
+			return decorate(healthy);
+		},
 		createDriftedTopic: async (topic: Topic) => {
 			server.seedTopic(topic, DRIFTED_TOPIC_SETTINGS);
 			return [DRIFTED_TOPIC_SETTINGS[0]];

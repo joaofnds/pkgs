@@ -3,6 +3,7 @@ import { FakeBroker } from "@joaofnds/flume/testing";
 import { ContractCaseName } from "../src";
 import { Deliver } from "../src/broker-decorator";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
+import { AcknowledgesRedeliveredParks } from "./mutants/acknowledges-redelivered-parks";
 import { AcknowledgesRefusedParks } from "./mutants/acknowledges-refused-parks";
 import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { AnswersHeldWhenFenced } from "./mutants/answers-held-when-fenced";
@@ -321,6 +322,17 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ListsFromTheStart(healthy),
 			failsOn:
 				"each page lists the subscription's own parked messages oldest first, and the next page starts after the last position listed",
+		},
+	"parks once a delivery that a holder paused past its lease and the instance that claimed it both park":
+		{
+			decorator: () => (healthy) => new AcknowledgesRedeliveredParks(healthy),
+			failsOn:
+				"the paused holder's park finds the delivery fenced, and the subscription holds the claiming instance's dead letter alone",
+		},
+	"parks a delivery once when the instance that parked it dies before acknowledging it, and another instance parks it again":
+		{
+			decorator: () => (healthy) => new AcknowledgesRedeliveredParks(healthy),
+			failsOn: "the subscription holds one parked message for the delivery",
 		},
 	"reports a refused park and leaves its delivery pending, then parks it on a later delivery once parking writes succeed":
 		{

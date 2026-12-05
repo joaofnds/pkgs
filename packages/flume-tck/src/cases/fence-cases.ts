@@ -1,10 +1,18 @@
-import { EventHandler, Flume, MIN_LEASE_MS } from "@joaofnds/flume";
+import {
+	EventHandler,
+	Flume,
+	MIN_LEASE_MS,
+	PermanentFailure,
+} from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";
 import { Gate } from "../gate";
 import { HolderPause } from "../holder-pause";
+import { listed } from "../listed";
+
+type Outcome = "succeeds" | "fails" | "parks";
 
 interface Run {
 	readonly holder: "paused" | "claiming";
@@ -14,23 +22,39 @@ interface Run {
 interface PausedHolder {
 	readonly pause: HolderPause;
 	readonly probe: FakeProbe;
+	readonly claimingProbe: FakeProbe;
+	readonly claiming: Flume;
 	readonly runs: Collector<Run>;
-	finish(outcome: "succeeds" | "fails"): void;
+	finish(outcome: Outcome): void;
+	finishClaiming(outcome: Outcome): void;
 }
 
-function holding(
-	holder: Run["holder"],
-	runs: Collector<Run>,
-	released: Gate,
-	fails: () => boolean,
-): EventHandler {
-	return {
-		async handle(event) {
-			runs.add({ holder, deliveryCount: event.deliveryCount });
-			await released.passed;
-			if (fails()) throw new Error("charge declined");
+class GatedHolder {
+	private outcome: Outcome = "succeeds";
+
+	constructor(
+		private readonly holder: Run["holder"],
+		private readonly runs: Collector<Run>,
+		private readonly released: Gate,
+	) {}
+
+	readonly handler: EventHandler = {
+		handle: async (event) => {
+			this.runs.add({
+				holder: this.holder,
+				deliveryCount: event.deliveryCount,
+			});
+			await this.released.passed;
+			if (this.outcome === "fails") throw new Error("charge declined");
+			if (this.outcome === "parks")
+				throw new PermanentFailure("the order cannot be charged");
 		},
 	};
+
+	finish(outcome: Outcome): void {
+		this.outcome = outcome;
+		this.released.open();
+	}
 }
 
 async function started(
@@ -49,26 +73,18 @@ async function pausedWhileAnotherInstanceClaims(
 	const pause = fixture.pause();
 	const probe = new FakeProbe();
 	const runs = fixture.collector<Run>();
-	const pausedHolds = fixture.gate();
-	let outcome: "succeeds" | "fails" = "succeeds";
-	const claimingHolds = fixture.gate();
+	const pausedHeld = new GatedHolder("paused", runs, fixture.gate());
+	const claimingHeld = new GatedHolder("claiming", runs, fixture.gate());
 	const paused = fixture.instance({ pause, probe });
-	await started(
-		fixture,
-		paused,
-		holding("paused", runs, pausedHolds, () => outcome === "fails"),
-	);
-	await paused.emit(fixture.topic, 1);
+	await started(fixture, paused, pausedHeld.handler);
+	await paused.emit(fixture.topic, 1, { id: "order-1" });
 	await fixture.until(
 		"the paused holder runs the delivery",
 		() => runs.items.length === 1,
 	);
-	const claiming = fixture.instance();
-	await started(
-		fixture,
-		claiming,
-		holding("claiming", runs, claimingHolds, () => false),
-	);
+	const claimingProbe = new FakeProbe();
+	const claiming = fixture.instance({ probe: claimingProbe });
+	await started(fixture, claiming, claimingHeld.handler);
 
 	await fixture.until(
 		"another instance claims the delivery once its lease ends",
@@ -84,11 +100,11 @@ async function pausedWhileAnotherInstanceClaims(
 	return {
 		pause,
 		probe,
+		claimingProbe,
+		claiming,
 		runs,
-		finish: (finished) => {
-			outcome = finished;
-			pausedHolds.open();
-		},
+		finish: (outcome) => pausedHeld.finish(outcome),
+		finishClaiming: (outcome) => claimingHeld.finish(outcome),
 	};
 }
 
@@ -147,4 +163,36 @@ export const fenceCases = {
 			expected: { processed: 1, ackFailures: [] },
 		});
 	},
+
+	"parks once a delivery that a holder paused past its lease and the instance that claimed it both park":
+		async (fixture: ContractFixture) => {
+			const holder = await pausedWhileAnotherInstanceClaims(fixture);
+
+			holder.finish("parks");
+			holder.finishClaiming("parks");
+			await fixture.until(
+				"the paused holder's park is answered",
+				() => holder.pause.parks.items.length === 1,
+			);
+			await fixture.poll(
+				"the claiming instance parks the delivery",
+				() => holder.claimingProbe.parkedCalls.length > 0,
+			);
+			const parked = await holder.claiming.parked(fixture.topic, "charge", {
+				limit: 100,
+			});
+
+			assertClaim({
+				claim:
+					"the paused holder's park finds the delivery fenced, and the subscription holds the claiming instance's dead letter alone",
+				actual: {
+					pausedPark: holder.pause.parks.items,
+					parked: parked.map(listed),
+				},
+				expected: {
+					pausedPark: ["fenced"],
+					parked: [["order-1", "permanent-failure", 2]],
+				},
+			});
+		},
 };

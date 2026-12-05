@@ -1,12 +1,16 @@
 import {
 	Codec,
+	EventHandler,
+	Flume,
 	JsonCodec,
+	MIN_LEASE_MS,
 	ParkedMessage,
 	PermanentFailure,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { listed } from "../listed";
 
 const json = new JsonCodec();
 const undecodable: Codec = {
@@ -16,10 +20,20 @@ const undecodable: Codec = {
 	},
 };
 
-function listed(message: ParkedMessage): unknown {
+function parkedFor(message: ParkedMessage): unknown {
 	if (message.kind === "undecodable") return message.error;
 
-	return [message.eventId?.value, message.cause, message.deliveryCount];
+	return [message.eventId?.value, message.cause];
+}
+
+async function charging(
+	fixture: ContractFixture,
+	app: Flume,
+	handler: EventHandler,
+): Promise<void> {
+	app.topic(fixture.topic);
+	app.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
+	await app.start();
 }
 
 export const parkingCases = {
@@ -135,6 +149,43 @@ export const parkingCases = {
 					secondPage: [["third", "permanent-failure", 1]],
 					sibling: [["second", "permanent-failure", 1]],
 				},
+			});
+		},
+
+	"parks a delivery once when the instance that parked it dies before acknowledging it, and another instance parks it again":
+		async (fixture: ContractFixture) => {
+			const declines = fixture.handler(async () => {
+				throw new PermanentFailure("the order cannot be charged");
+			});
+			const dyingProbe = new FakeProbe();
+			const dying = await fixture.instanceRefusingAcknowledgements({
+				probe: dyingProbe,
+			});
+			await charging(fixture, dying, declines);
+			await dying.emit(fixture.topic, 1, { id: "order-1" });
+			await fixture.poll(
+				"the dying instance's park is answered",
+				() =>
+					dyingProbe.parkedCalls.length + dyingProbe.parkFailedCalls.length > 0,
+			);
+			await dying.stop();
+			const probe = new FakeProbe();
+			const survivor = fixture.instance({ probe });
+
+			await charging(fixture, survivor, declines);
+			await fixture.poll(
+				"the surviving instance parks the delivery",
+				() => probe.parkedCalls.length > 0,
+				{ afterMs: MIN_LEASE_MS + fixture.retryLatenessMs },
+			);
+			const parked = await survivor.parked(fixture.topic, "charge", {
+				limit: 100,
+			});
+
+			assertClaim({
+				claim: "the subscription holds one parked message for the delivery",
+				actual: parked.map(parkedFor),
+				expected: [["order-1", "permanent-failure"]],
 			});
 		},
 };
