@@ -30,6 +30,7 @@ import { Collector } from "./collector";
 import { ContractViolationError } from "./contract-violation-error";
 import { Gate } from "./gate";
 import { HolderPause } from "./holder-pause";
+import { ParkHold } from "./park-hold";
 import { BrokerServer } from "./profile";
 import {
 	changedRecordEntry,
@@ -49,6 +50,7 @@ interface InstanceOptions {
 	readonly namespace?: string;
 	readonly probe?: FakeProbe;
 	readonly pause?: HolderPause;
+	readonly parks?: ParkHold;
 }
 
 interface SubscriptionOptions {
@@ -63,6 +65,7 @@ export class ContractFixture {
 	private readonly consumers: RunningConsumer[] = [];
 	private readonly gates: Gate[] = [];
 	private readonly pauses: HolderPause[] = [];
+	private readonly parkHolds: ParkHold[] = [];
 	private readonly refusals: (() => Promise<void>)[] = [];
 
 	constructor(
@@ -96,7 +99,9 @@ export class ContractFixture {
 			namespace: options.namespace ?? NAMESPACE,
 			broker: (instance) => {
 				const broker = connect(instance);
-				return options.pause ? options.pause.broker(broker) : broker;
+				const paused = options.pause ? options.pause.broker(broker) : broker;
+
+				return options.parks ? options.parks.broker(paused) : paused;
 			},
 			codec: options.codec ?? new JsonCodec(),
 			clock: options.clock,
@@ -428,6 +433,13 @@ export class ContractFixture {
 		return pause;
 	}
 
+	parkHold(): ParkHold {
+		const hold = new ParkHold(this.collector());
+
+		this.parkHolds.push(hold);
+		return hold;
+	}
+
 	gate(): Gate {
 		const gate = new Gate();
 
@@ -464,6 +476,7 @@ export class ContractFixture {
 	async close(): Promise<void> {
 		for (const gate of this.gates) gate.open();
 		for (const pause of this.pauses) pause.resume();
+		for (const hold of this.parkHolds) hold.release();
 
 		const allows = await Promise.allSettled(
 			this.refusals.map((allow) => allow()),

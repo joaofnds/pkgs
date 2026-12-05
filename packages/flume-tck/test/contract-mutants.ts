@@ -57,6 +57,7 @@ import { ReportsTheDeclaredLease } from "./mutants/reports-the-declared-lease";
 import { RetriesAtOnce } from "./mutants/retries-at-once";
 import { RunsPastItsSlots } from "./mutants/runs-past-its-slots";
 import { SizesEntriesAtFirstWrite } from "./mutants/sizes-entries-at-first-write";
+import { SpendsAttemptsBehindParks } from "./mutants/spends-attempts-behind-parks";
 import { StampsAnHourLate } from "./mutants/stamps-an-hour-late";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 import { StoresAnotherLease } from "./mutants/stores-another-lease";
@@ -404,6 +405,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
 			failsOn:
 				"the handler runs once per attempt the record allows, the delivery parks as exhausted on the last, and the instance reports the maximum attempts it declares differently",
+		},
+	"runs each delivery within its maximum attempts while a park holds the subscription's only slot, and parks none it did not run":
+		{
+			decorator: () => (healthy) => new SpendsAttemptsBehindParks(healthy),
+			failsOn:
+				"the retry that fell due behind the held park runs at its next attempt once the slot frees, and each event parks only after its handler ran",
 		},
 	"starts each retry of a failing delivery inside the retry curve's bound": {
 		decorator: () => (healthy) => new RetriesAtOnce(healthy),

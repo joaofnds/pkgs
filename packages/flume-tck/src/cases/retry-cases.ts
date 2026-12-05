@@ -1,6 +1,9 @@
 import {
+	Clock,
 	DEFAULT_MAX_ATTEMPTS,
+	Flume,
 	MIN_LEASE_MS,
+	PermanentFailure,
 	RetryPolicy,
 	SystemClock,
 } from "@joaofnds/flume";
@@ -8,15 +11,26 @@ import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";
-import { earliestRetryStartMs, latestRetryStartMs } from "../retry-curve";
+import { listed } from "../listed";
+import { ParkHold } from "../park-hold";
+import {
+	earliestRetryStartMs,
+	latestRetryStartMs,
+	nominalRetryDelayMs,
+} from "../retry-curve";
 
 const MEASUREMENT_MARGIN_MS = 500;
 const RECORDED_ATTEMPTS = 5;
 const DECLARED_ATTEMPTS = 3;
+const HELD_PARK_ATTEMPTS = 2;
 
 interface Run {
 	readonly deliveryCount: number;
 	readonly startedAtMs: number;
+}
+
+interface EventRun extends Run {
+	readonly eventId: string;
 }
 
 interface RetryStart {
@@ -83,6 +97,48 @@ function retryBudgetMs(attempts: number, retryLatenessMs: number): number {
 		budgetMs += latestRetryStartMs(attempt, retryLatenessMs);
 
 	return budgetMs;
+}
+
+interface HeldParkInstance {
+	readonly app: Flume;
+	readonly runs: Collector<EventRun>;
+	readonly parks: ParkHold;
+	readonly probe: FakeProbe;
+}
+
+async function oneSlotHoldingParks(
+	fixture: ContractFixture,
+	clock: Clock,
+): Promise<HeldParkInstance> {
+	const runs = fixture.collector<EventRun>();
+	const parks = fixture.parkHold();
+	const probe = new FakeProbe();
+	const app = fixture.instance({ parks, probe });
+	app.topic(fixture.topic);
+	app.on(
+		fixture.topic,
+		"charge",
+		{
+			async handle(event) {
+				runs.add({
+					eventId: event.id,
+					deliveryCount: event.deliveryCount,
+					startedAtMs: clock.monotonicNow(),
+				});
+				if (event.id === "order-parked")
+					throw new PermanentFailure("the order cannot be charged");
+				throw new Error("charge declined");
+			},
+		},
+		{
+			leaseMs: MIN_LEASE_MS,
+			slots: 1,
+			retry: new RetryPolicy({ maxAttempts: HELD_PARK_ATTEMPTS }),
+		},
+	);
+	await app.start();
+
+	return { app, runs, parks, probe };
 }
 
 export const retryCases = {
@@ -155,6 +211,62 @@ export const retryCases = {
 					runs: [1, 2, 3, 4, 5],
 					parked: [["exhausted", RECORDED_ATTEMPTS]],
 					drift: [["maxAttempts", DECLARED_ATTEMPTS, RECORDED_ATTEMPTS]],
+				},
+			});
+		},
+
+	"runs each delivery within its maximum attempts while a park holds the subscription's only slot, and parks none it did not run":
+		async (fixture: ContractFixture) => {
+			const clock = new SystemClock();
+			const { app, runs, parks, probe } = await oneSlotHoldingParks(
+				fixture,
+				clock,
+			);
+
+			await app.emit(fixture.topic, 1, { id: "order-retried" });
+			await fixture.until(
+				"the retried event runs its first attempt",
+				() => runs.items.length === 1,
+			);
+			const retryDueMs =
+				runs.items[0].startedAtMs +
+				nominalRetryDelayMs(1) +
+				MEASUREMENT_MARGIN_MS;
+			await app.emit(fixture.topic, 2, { id: "order-parked" });
+			await fixture.until(
+				"a park holds the only slot",
+				() => parks.held.items.length === 1,
+			);
+			await fixture.poll(
+				"the retried event's retry falls due while the park holds the slot",
+				() => clock.monotonicNow() >= retryDueMs,
+				{ afterMs: nominalRetryDelayMs(1) + MEASUREMENT_MARGIN_MS },
+			);
+			parks.release();
+			await fixture.poll(
+				"both events are parked",
+				() => probe.parkedCalls.length === 2,
+				{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
+			);
+			const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
+
+			assertClaim({
+				claim:
+					"the retry that fell due behind the held park runs at its next attempt once the slot frees, and each event parks only after its handler ran",
+				actual: {
+					runs: runs.items.map((run) => [run.eventId, run.deliveryCount]),
+					parked: parked.map(listed),
+				},
+				expected: {
+					runs: [
+						["order-retried", 1],
+						["order-parked", 1],
+						["order-retried", HELD_PARK_ATTEMPTS],
+					],
+					parked: [
+						["order-parked", "permanent-failure", 1],
+						["order-retried", "exhausted", HELD_PARK_ATTEMPTS],
+					],
 				},
 			});
 		},
