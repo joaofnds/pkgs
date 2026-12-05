@@ -26,15 +26,18 @@ function frameAt(bytes: Buffer): Frame | undefined {
 	return bytes.length < length ? undefined : { length, subject: args[0] };
 }
 
-/** Drops every PUB and HPUB frame a NATS client sends to `subject`, passing every other frame whole. */
-export function dropNatsPublishes(subject: string): ConnectionFilter {
+/** Drops each PUB and HPUB frame a NATS client sends to `subject` while `dropping` answers true, passing every other frame whole. */
+export function dropNatsPublishes(
+	subject: string,
+	dropping: () => boolean = () => true,
+): ConnectionFilter {
 	const requests = new FrameReader(frameAt);
 	return {
 		request: (chunk) =>
 			Buffer.concat(
 				requests
 					.read(chunk)
-					.filter(({ frame }) => frame.subject !== subject)
+					.filter(({ frame }) => frame.subject !== subject || !dropping())
 					.map(({ bytes }) => bytes),
 			),
 		reply: (chunk) => chunk,

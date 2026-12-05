@@ -46,6 +46,24 @@ describe(dropNatsPublishes, () => {
 		);
 	});
 
+	it("passes publishes to its subject once dropping ends, one split across the end included", () => {
+		let dropping = true;
+		const filter = dropNatsPublishes(HELD, () => dropping);
+		const whileDropping = filter
+			.request(Buffer.from(`PUB ${HELD} _INBOX.a 2\r\nhi\r\nPUB ${HELD} _IN`))
+			.toString();
+
+		dropping = false;
+		const afterwards = filter
+			.request(Buffer.from("BOX.b 2\r\nok\r\n"))
+			.toString();
+
+		expect([whileDropping, afterwards]).toEqual([
+			"",
+			`PUB ${HELD} _INBOX.b 2\r\nok\r\n`,
+		]);
+	});
+
 	it("passes every reply", () => {
 		const reply = `MSG _INBOX.a 1 ${HELD} 2\r\nhi\r\n`;
 
