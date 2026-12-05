@@ -120,7 +120,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 	private async dropPullOnServer(): Promise<void> {
 		if (!this.connection.connected) return;
 
-		await this.flush().catch(() => {});
+		await this.flush().catch((cause) => this.owner.readFailed(cause));
 	}
 
 	private async read(): Promise<void> {
@@ -142,6 +142,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 				this.end("failed", outcome.cause);
 			} else {
 				this.owner.stall();
+				this.owner.readFailed(outcome.cause);
 				await this.pause(reconnectDelayMs(this.instance.random, failedPulls++));
 			}
 		}

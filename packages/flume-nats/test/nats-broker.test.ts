@@ -62,6 +62,7 @@ import {
 	DiscardPolicy,
 	JetStreamApiCodes,
 	JetStreamApiError,
+	JetStreamError,
 	JetStreamManager,
 	jetstream,
 	jetstreamManager,
@@ -2855,6 +2856,40 @@ describe("NatsBroker", () => {
 		});
 
 		describe("when the server never answers one subscription's pulls", () => {
+			it("reports each failed pull of that subscription and leaves it stalled", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const held = uniqueTopic();
+				proxy.filterConnections(() =>
+					dropNatsPublishes(
+						`$JS.API.CONSUMER.MSG.NEXT.flume__${held.token}.held__label_print`,
+					),
+				);
+				const broker = await connectedBroker(new SystemClock(), proxy.url);
+				const declared = declaration(held.topic, "held");
+				await new Declarer(broker.topology).declare(declared);
+				const consumer = await broker.consume(
+					declared.subscriptions[0],
+					async () => {},
+				);
+				consumers.push(consumer);
+				const failures: unknown[] = [];
+				consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
+
+				await pollUntil(
+					"a failed pull is reported",
+					() => failures.length > 0,
+					20_000,
+				);
+
+				expect([failures[0], consumer.lifetime.state.status]).toEqual([
+					expect.objectContaining({
+						constructor: JetStreamError,
+						message: "heartbeats missed",
+					}),
+					"stalled",
+				]);
+			}, 30_000);
+
 			it("keeps delivering and settling the other subscription's messages", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const held = uniqueTopic();
@@ -2974,6 +3009,22 @@ describe("NatsBroker", () => {
 				await consumer.stop();
 
 				expect(consumer.lifetime.state.status).toBe("stopped");
+			});
+
+			it("reports the server's failure to confirm the end of its pull when it stops", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { consumer } = await subscribedThrough(proxy);
+				const failures: unknown[] = [];
+				consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
+				const confirming = proxy.stallOn("PING");
+
+				const stopping = consumer.stop();
+				await confirming;
+				proxy.refuseNew();
+				proxy.sever();
+				await stopping;
+
+				expect(failures).toEqual([expect.any(RequestError)]);
 			});
 
 			it("delivers again after the connection drops once", async () => {
