@@ -19,6 +19,10 @@ export function parkingStreamKey(sub: SubscriptionAddress): string {
 	return `flume:{${sub.topic.name}}:park:${groupName(sub)}`;
 }
 
+export function redriveStreamKey(sub: SubscriptionAddress): string {
+	return `flume:{${sub.topic.name}}:redrive:${groupName(sub)}`;
+}
+
 export function subscriptionIndexKey(topic: Topic): string {
 	return `flume:{${topic.name}}:subs`;
 }

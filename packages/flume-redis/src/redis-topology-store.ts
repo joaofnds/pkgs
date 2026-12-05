@@ -19,6 +19,7 @@ import { isErrorCode, RedisConnection } from "./redis-connection";
 import {
 	groupName,
 	parkingStreamKey,
+	redriveStreamKey,
 	retainedStartsKey,
 	subscriptionEntryKey,
 	subscriptionIndexKey,
@@ -129,12 +130,23 @@ export class RedisTopologyStore implements TopologyStore {
 		const stream = topicStreamKey(subscription.topic);
 		if (!(await this.streamPresent(stream))) return ABSENT;
 
+		if (!(await this.groupPresent(stream, subscription))) return ABSENT;
+		if (!(await this.streamPresent(parkingStreamKey(subscription))))
+			return ABSENT;
+
+		const redrive = redriveStreamKey(subscription);
+		if (!(await this.streamPresent(redrive))) return ABSENT;
+
+		return (await this.groupPresent(redrive, subscription)) ? PRESENT : ABSENT;
+	}
+
+	private async groupPresent(
+		stream: string,
+		subscription: SubscriptionAddress,
+	): Promise<boolean> {
 		const groups = await this.control.xInfoGroups(stream);
 		const name = groupName(subscription);
-		if (!groups.some((group) => group.name === name)) return ABSENT;
-
-		const parking = await this.streamPresent(parkingStreamKey(subscription));
-		return parking ? PRESENT : ABSENT;
+		return groups.some((group) => group.name === name);
 	}
 
 	async createPosition(
@@ -151,14 +163,21 @@ export class RedisTopologyStore implements TopologyStore {
 		const stream = topicStreamKey(subscription.topic);
 		try {
 			if (start === "retained") await this.createRetainedGroup(subscription);
-			else await this.createGroup(stream, groupName(subscription));
+			else await this.createGroup(stream, groupName(subscription), "$");
 			await this.createStream(parkingStreamKey(subscription));
+			await this.createRedriveRoute(subscription);
 		} catch (cause) {
 			if (!(await this.streamPresent(stream)))
 				throw new TopologyLostError(cause);
 
 			throw cause;
 		}
+	}
+
+	private async createRedriveRoute(subscription: Subscription): Promise<void> {
+		const redrive = redriveStreamKey(subscription);
+		await this.createStream(redrive);
+		await this.createGroup(redrive, groupName(subscription), "0");
 	}
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
@@ -169,7 +188,10 @@ export class RedisTopologyStore implements TopologyStore {
 			if (await this.streamPresent(stream)) throw cause;
 		}
 
-		await this.control.del(parkingStreamKey(subscription));
+		await this.control.del([
+			parkingStreamKey(subscription),
+			redriveStreamKey(subscription),
+		]);
 	}
 
 	async listSubscriptions(
@@ -204,9 +226,13 @@ export class RedisTopologyStore implements TopologyStore {
 		}
 	}
 
-	private async createGroup(stream: string, group: string): Promise<void> {
+	private async createGroup(
+		stream: string,
+		group: string,
+		start: "$" | "0",
+	): Promise<void> {
 		try {
-			await this.control.xGroupCreate(stream, group, "$");
+			await this.control.xGroupCreate(stream, group, start);
 		} catch (cause) {
 			if (!isErrorCode(cause, "BUSYGROUP")) throw cause;
 		}

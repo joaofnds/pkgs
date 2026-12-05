@@ -336,6 +336,27 @@ describe("RedisBroker", () => {
 			);
 		});
 
+		it("creates the competing subscription's redrive stream with no entries and its group at the start", async () => {
+			const topic = uniqueTopic();
+			const broker = await connectedBroker();
+			const redrive = `flume:{${topic.name}}:redrive:shipping:label`;
+
+			await new Declarer(broker.topology).declare(declaration(topic));
+
+			expect([
+				await inspector.xInfoStream(redrive),
+				await inspector.xInfoGroups(redrive),
+			]).toEqual([
+				expect.objectContaining({ length: 0, "last-generated-id": "0-1" }),
+				[
+					expect.objectContaining({
+						name: "shipping:label",
+						"last-delivered-id": "0-0",
+					}),
+				],
+			]);
+		});
+
 		it("indexes the subscription under its topic", async () => {
 			const topic = uniqueTopic();
 			const broker = await connectedBroker();
@@ -457,6 +478,50 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when a subscription's redrive stream was deleted outside flume", () => {
+		async function redriveDeleted(topic: Topic) {
+			const broker = await connectedBroker();
+			const declared = declaration(topic);
+			await new Declarer(broker.topology).declare(declared);
+			const redrive = `flume:{${topic.name}}:redrive:shipping:label`;
+			await inspector.del(redrive);
+
+			return {
+				store: broker.topology,
+				sub: declared.subscriptions[0],
+				redrive,
+			};
+		}
+
+		it("finds the position absent", async () => {
+			const { store, sub } = await redriveDeleted(uniqueTopic());
+
+			const position = await store.inspectPosition(sub);
+
+			expect(position).toEqual({ kind: "absent" });
+		});
+
+		it("finds the position absent while the stream is back without its group", async () => {
+			const { store, sub, redrive } = await redriveDeleted(uniqueTopic());
+			await inspector.xAdd(redrive, "*", { envelope: "redriven" });
+
+			const position = await store.inspectPosition(sub);
+
+			expect(position).toEqual({ kind: "absent" });
+		});
+
+		it("creates the group again at the start of what the stream holds", async () => {
+			const { store, sub, redrive } = await redriveDeleted(uniqueTopic());
+			await inspector.xAdd(redrive, "*", { envelope: "redriven" });
+
+			await store.createPosition(sub, "new");
+
+			expect(await inspector.xInfoGroups(redrive)).toEqual([
+				expect.objectContaining({ name: "shipping:label", lag: 1 }),
+			]);
+		});
+	});
+
 	describe("when a position starts from what its topic retains", () => {
 		async function retainedStart(topic: Topic, starts = 1): Promise<void> {
 			const broker = await connectedBroker();
@@ -536,6 +601,16 @@ describe("RedisBroker", () => {
 
 			expect(
 				await inspector.exists(`flume:{${topic.name}}:park:shipping:label`),
+			).toBe(0);
+		});
+
+		it("deletes a retired subscription's redrive stream", async () => {
+			const topic = uniqueTopic();
+
+			await declaredThenRetired(topic);
+
+			expect(
+				await inspector.exists(`flume:{${topic.name}}:redrive:shipping:label`),
 			).toBe(0);
 		});
 
