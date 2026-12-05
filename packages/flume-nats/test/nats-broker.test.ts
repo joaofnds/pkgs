@@ -26,6 +26,8 @@ import {
 	PUBLISH_WINDOW_MAX_COUNT,
 	PublishRefusedError,
 	PublishRejectedError,
+	RedrivenEntries,
+	RedriveRules,
 	Retention,
 	RetireOptions,
 	RetryPolicy,
@@ -1868,6 +1870,360 @@ describe("NatsBroker", () => {
 			);
 
 			const refusal = await listing(broker, labelPrintOf(uniqueTopic().topic), {
+				limit: 10,
+			});
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				}),
+			);
+		});
+	});
+
+	describe("parking redrive", () => {
+		const frameMover: RedriveRules = {
+			admit: () => {},
+			choose: (entry) =>
+				entry.kind === "frame"
+					? { kind: "move", envelope: entry.frame }
+					: { kind: "skip" },
+		};
+
+		function labelPrintOf(topic: Topic): SubscriptionAddress {
+			return new SubscriptionAddress({
+				topic,
+				namespace: "shipping",
+				name: "label.print",
+			});
+		}
+
+		async function declared(): Promise<TestTopic & { broker: Broker }> {
+			const test = uniqueTopic();
+			const broker = await connectedBroker();
+			await new Declarer(broker.topology).declare(declaration(test.topic));
+			return { ...test, broker };
+		}
+
+		async function parked(token: string, ...frames: string[]): Promise<void> {
+			for (const frame of frames)
+				await jetstream(inspector).publish(
+					`flume.p.${token}.shipping.label_print`,
+					frame,
+				);
+		}
+
+		async function redriving(
+			broker: Broker,
+			topic: Topic,
+			page: ParkingPage,
+			rules: RedriveRules = frameMover,
+		): Promise<unknown> {
+			return broker.parking
+				.redrive(labelPrintOf(topic), page, rules, new AbortController().signal)
+				.catch((error: unknown) => error);
+		}
+
+		async function onSubject(
+			stream: string,
+			subject: string,
+		): Promise<string[]> {
+			const { state } = await manager.streams.info(stream);
+			if (state.messages === 0) return [];
+
+			const frames: string[] = [];
+			for (let seq = state.first_seq; seq <= state.last_seq; seq++) {
+				const stored = await manager.streams.getMessage(stream, { seq });
+				if (stored?.subject === subject) frames.push(stored.string());
+			}
+			return frames;
+		}
+
+		function stillParked(token: string, name = "label_print") {
+			return onSubject(
+				`flume__${token}__park`,
+				`flume.p.${token}.shipping.${name}`,
+			);
+		}
+
+		function redriven(token: string) {
+			return onSubject(
+				`flume__${token}__redrive`,
+				`flume.r.${token}.shipping.label_print`,
+			);
+		}
+
+		it("moves the page's chosen entries oldest first onto the subscription's redrive subject and deletes them from its parking", async () => {
+			const { topic, token, broker } = await declared();
+			await parked(token, "first", "second", "third");
+
+			const outcome = await redriving(broker, topic, { limit: 2 });
+
+			expect({
+				outcome,
+				redriven: await redriven(token),
+				parked: await stillParked(token),
+			}).toEqual({
+				outcome: { moved: 2, skipped: [] },
+				redriven: ["first", "second"],
+				parked: ["third"],
+			});
+		});
+
+		it("leaves a sibling subscription's parked entries in place", async () => {
+			const { topic, token, broker } = await declared();
+			await parked(token, "first");
+			await jetstream(inspector).publish(
+				`flume.p.${token}.shipping.label_void`,
+				"sibling",
+			);
+
+			await redriving(broker, topic, { limit: 10 });
+
+			expect(await stillParked(token, "label_void")).toEqual(["sibling"]);
+		});
+
+		it("leaves an entry its rules skip parked and returns it", async () => {
+			const { topic, token, broker } = await declared();
+			await parked(token, "poison", "healthy");
+
+			const outcome = await redriving(
+				broker,
+				topic,
+				{ limit: 10 },
+				{
+					admit: () => {},
+					choose: (entry) =>
+						entry.kind === "frame" &&
+						new TextDecoder().decode(entry.frame) === "healthy"
+							? { kind: "move", envelope: entry.frame }
+							: { kind: "skip" },
+				},
+			);
+
+			expect({ outcome, parked: await stillParked(token) }).toEqual({
+				outcome: {
+					moved: 1,
+					skipped: [
+						expect.objectContaining({
+							kind: "frame",
+							frame: new TextEncoder().encode("poison"),
+						}),
+					],
+				},
+				parked: ["poison"],
+			});
+		});
+
+		it("starts after the listed position it is given", async () => {
+			const { topic, token, broker } = await declared();
+			await parked(token, "first", "second", "third");
+			const [first] = await broker.parking.list(
+				labelPrintOf(topic),
+				{ limit: 1 },
+				new AbortController().signal,
+			);
+
+			await redriving(broker, topic, { limit: 1, after: first.position });
+
+			expect({
+				redriven: await redriven(token),
+				parked: await stillParked(token),
+			}).toEqual({ redriven: ["second"], parked: ["first", "third"] });
+		});
+
+		it("checks its rules against the subscription's record entries as the server holds them", async () => {
+			const { topic, token, broker } = await declared();
+			await parked(token, "first");
+			const checked: RedrivenEntries[] = [];
+
+			await redriving(
+				broker,
+				topic,
+				{ limit: 10 },
+				{
+					...frameMover,
+					admit: (entries) => {
+						checked.push(entries);
+					},
+				},
+			);
+
+			expect(checked).toEqual([
+				{
+					topic: await broker.topology.readEntry({ kind: "topic", topic }),
+					subscription: await broker.topology.readEntry({
+						kind: "subscription",
+						subscription: labelPrintOf(topic),
+					}),
+				},
+			]);
+		});
+
+		it("moves nothing when its rules refuse the entries, rejecting with their refusal", async () => {
+			const { topic, token, broker } = await declared();
+			await parked(token, "first");
+			const refused = new Error("retired");
+
+			const refusal = await redriving(
+				broker,
+				topic,
+				{ limit: 10 },
+				{
+					...frameMover,
+					admit: () => {
+						throw refused;
+					},
+				},
+			);
+
+			expect({
+				refusal,
+				redriven: await redriven(token),
+				parked: await stillParked(token),
+			}).toEqual({ refusal: refused, redriven: [], parked: ["first"] });
+		});
+
+		it("moves each entry once while other brokers redrive the same parking", async () => {
+			const { topic, token } = await declared();
+			const frames = Array.from({ length: 30 }, (_, i) => `frame ${i}`);
+			await parked(token, ...frames);
+			const brokers = await Promise.all([1, 2, 3].map(() => connectedBroker()));
+
+			const moved = await Promise.all(
+				brokers.map(async (broker) => {
+					let total = 0;
+					for (;;) {
+						const outcome = await broker.parking.redrive(
+							labelPrintOf(topic),
+							{ limit: 2 },
+							frameMover,
+							new AbortController().signal,
+						);
+						if (outcome.moved === 0 && outcome.skipped.length === 0)
+							return total;
+						total += outcome.moved;
+					}
+				}),
+			);
+
+			expect({
+				moved: moved.reduce((sum, count) => sum + count, 0),
+				redriven: (await redriven(token)).toSorted(),
+				parked: await stillParked(token),
+			}).toEqual({
+				moved: frames.length,
+				redriven: frames.toSorted(),
+				parked: [],
+			});
+		});
+
+		it("deletes an entry an interrupted redrive already sent without sending it again", async () => {
+			const { topic, token, broker } = await declared();
+			await parked(token, "first");
+			const park = `flume__${token}__park`;
+			const { created } = await manager.streams.info(park);
+			const [entry] = await broker.parking.list(
+				labelPrintOf(topic),
+				{ limit: 1 },
+				new AbortController().signal,
+			);
+			await jetstream(inspector).publish(
+				`flume.r.${token}.shipping.label_print`,
+				"first",
+				{ msgID: `redrive:${park}@${Date.parse(created)}:${entry.position}` },
+			);
+
+			const outcome = await redriving(broker, topic, { limit: 10 });
+
+			expect({
+				outcome,
+				redriven: await redriven(token),
+				parked: await stillParked(token),
+			}).toEqual({
+				outcome: { moved: 0, skipped: [] },
+				redriven: ["first"],
+				parked: [],
+			});
+		});
+
+		it("rejects as lost when the redrive stream was deleted outside flume, leaving the page parked", async () => {
+			const { topic, token, broker } = await declared();
+			await parked(token, "first");
+			await manager.streams.delete(`flume__${token}__redrive`);
+
+			const refusal = await redriving(broker, topic, { limit: 10 });
+
+			expect({ refusal, parked: await stillParked(token) }).toEqual({
+				refusal: expect.objectContaining({ constructor: TopologyLostError }),
+				parked: ["first"],
+			});
+		});
+
+		it("rejects with its signal's reason once the signal aborts, moving nothing", async () => {
+			const { topic, token, broker } = await declared();
+			await parked(token, "first");
+			const reason = new Error("the operator cancelled the redrive");
+
+			const refusal = await broker.parking
+				.redrive(
+					labelPrintOf(topic),
+					{ limit: 10 },
+					frameMover,
+					AbortSignal.abort(reason),
+				)
+				.catch((error: unknown) => error);
+
+			expect({ refusal, parked: await stillParked(token) }).toEqual({
+				refusal: reason,
+				parked: ["first"],
+			});
+		});
+
+		it("refuses an after that is not a sequence", async () => {
+			const broker = await connectedBroker();
+
+			const refusal = await redriving(broker, uniqueTopic().topic, {
+				limit: 10,
+				after: "next",
+			});
+
+			expect(refusal).toEqual(
+				new InvalidFlumeConfigurationError({
+					field: "parked.after",
+					requirement: "a position a listing returned",
+				}),
+			);
+		});
+
+		it("refuses as permission when its user may not read the parking stream, keeping the server's error", async () => {
+			const { topic } = await declared();
+			const broker = await connectedAs("noparking");
+
+			const refusal = await redriving(broker, topic, { limit: 10 });
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "permission",
+					cause: expect.any(Error),
+				}),
+			);
+		});
+
+		it("refuses as disconnected while the server is unreachable", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await connectedBroker(new SystemClock(), proxy.url);
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the broker reads disconnected",
+				() => !broker.connected,
+				5_000,
+			);
+
+			const refusal = await redriving(broker, uniqueTopic().topic, {
 				limit: 10,
 			});
 

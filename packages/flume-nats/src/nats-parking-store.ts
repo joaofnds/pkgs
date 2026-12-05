@@ -1,16 +1,34 @@
 import {
+	Bytes,
 	ParkedEntry,
 	ParkingPage,
 	ParkingStore,
+	RedriveOutcome,
+	RedriveRules,
 	SubscriptionAddress,
+	TopologyLostError,
 	TopologyReadRefusedError,
 	unlistedPosition,
 } from "@joaofnds/flume";
 import { JetStreamManager, StoredMsg } from "@nats-io/jetstream";
 import { RequestError } from "@nats-io/transport-node";
-import { parkingStreamName, parkingSubject } from "./nats-names";
+import {
+	parkingStreamName,
+	parkingSubject,
+	redriveMessageId,
+	redriveStreamName,
+	redriveSubject,
+	StreamOrigin,
+	subscriptionEntrySubject,
+	topicEntrySubject,
+} from "./nats-names";
 import { JetStreamSession } from "./nats-topology-store";
-import { deniedPermission, streamIsMissing } from "./publish-failure";
+import {
+	deniedPermission,
+	foundNoStream,
+	streamIsMissing,
+} from "./publish-failure";
+import { readStoredEntry } from "./read-stored-entry";
 
 const SEQUENCE = /^[1-9][0-9]*$/;
 
@@ -43,6 +61,84 @@ export class NatsParkingStore implements ParkingStore {
 		}
 		return entries;
 	}
+
+	async redrive(
+		subscription: SubscriptionAddress,
+		page: ParkingPage,
+		rules: RedriveRules,
+		signal: AbortSignal,
+	): Promise<RedriveOutcome> {
+		const { manager, state } = this.session();
+		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
+		if (page.after !== undefined) sequenceAfter(page.after);
+
+		rules.admit({
+			topic: await readStoredEntry(
+				manager,
+				topicEntrySubject(subscription.topic),
+			),
+			subscription: await readStoredEntry(
+				manager,
+				subscriptionEntrySubject(subscription),
+			),
+		});
+		const entries = await this.list(subscription, page, signal);
+		if (entries.length === 0) return { moved: 0, skipped: [] };
+
+		const parking = await this.parkingOrigin(subscription);
+		let moved = 0;
+		const skipped: ParkedEntry[] = [];
+		for (const entry of entries) {
+			signal.throwIfAborted();
+			const choice = rules.choose(entry);
+			if (choice.kind === "skip") {
+				skipped.push(entry);
+				continue;
+			}
+
+			const sequence = Number(entry.position);
+			if (
+				await this.send(subscription, choice.envelope, { ...parking, sequence })
+			)
+				moved++;
+			await deleteParked(manager, parking.stream, sequence);
+		}
+		return { moved, skipped };
+	}
+
+	private async parkingOrigin(
+		subscription: SubscriptionAddress,
+	): Promise<StreamOrigin> {
+		const stream = parkingStreamName(subscription.topic);
+		const { created } = await this.session().manager.streams.info(stream);
+
+		return { stream, createdMs: Date.parse(created) };
+	}
+
+	/** Resolves whether this publish stored the envelope, rather than finding it stored under its message ID. */
+	private async send(
+		subscription: SubscriptionAddress,
+		envelope: Bytes,
+		source: StreamOrigin & { readonly sequence: number },
+	): Promise<boolean> {
+		const { client, manager } = this.session();
+		const stream = redriveStreamName(subscription.topic);
+		try {
+			const ack = await client.publish(redriveSubject(subscription), envelope, {
+				msgID: redriveMessageId(source),
+				expect: { streamName: stream },
+			});
+			return !ack.duplicate;
+		} catch (cause) {
+			if (
+				foundNoStream(cause) &&
+				(await streamIsMissing(manager.streams, stream))
+			)
+				throw new TopologyLostError(cause);
+
+			throw cause;
+		}
+	}
 }
 
 function sequenceAfter(position: string): number {
@@ -51,6 +147,19 @@ function sequenceAfter(position: string): number {
 		throw unlistedPosition();
 
 	return sequence + 1;
+}
+
+async function deleteParked(
+	manager: JetStreamManager,
+	stream: string,
+	sequence: number,
+): Promise<void> {
+	try {
+		await manager.streams.deleteMessage(stream, sequence, false);
+	} catch (cause) {
+		const left = await manager.streams.getMessage(stream, { seq: sequence });
+		if (left !== null) throw cause;
+	}
 }
 
 async function nextStored(

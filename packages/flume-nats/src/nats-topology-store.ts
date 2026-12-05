@@ -46,7 +46,7 @@ import {
 	topicStreamName,
 	topicSubject,
 } from "./nats-names";
-import { deniedPermission } from "./publish-failure";
+import { readStoredEntry } from "./read-stored-entry";
 import { ServerTimeMissingError } from "./server-time-missing-error";
 
 const ABSENT: BrokerResource = { kind: "absent" };
@@ -106,16 +106,7 @@ export class NatsTopologyStore implements TopologyStore {
 		if (!session.state.connected)
 			throw new TopologyReadRefusedError("disconnected");
 
-		const stored = await session.manager.streams
-			.getMessage(TOPOLOGY_STREAM, { last_by_subj: entrySubject(address) })
-			.catch((cause: unknown) => {
-				if (deniedPermission(cause))
-					throw new TopologyReadRefusedError("permission", cause);
-				throw cause;
-			});
-		if (stored === null) return { kind: "absent" };
-
-		return { kind: "present", bytes: stored.data };
+		return readStoredEntry(session.manager, entrySubject(address));
 	}
 
 	async createEntry(

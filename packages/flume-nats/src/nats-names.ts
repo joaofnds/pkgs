@@ -64,6 +64,10 @@ export function parkMessageId(
 	return `park:${destination.namespace}:${destination.subscription}:${source.stream}@${source.createdMs}:${source.sequence}`;
 }
 
+export function redriveMessageId(source: StreamPosition): string {
+	return `redrive:${source.stream}@${source.createdMs}:${source.sequence}`;
+}
+
 export function consumerName(sub: SubscriptionAddress): string {
 	return `${mapped(sub.namespace)}__${mapped(sub.name)}`;
 }
