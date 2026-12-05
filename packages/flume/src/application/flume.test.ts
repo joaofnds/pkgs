@@ -23,6 +23,7 @@ import {
 	type ParkedMessage,
 	ParkingAddress,
 	ParkingRejectedError,
+	ParkingRejectedReason,
 	PermanentFailure,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -117,6 +118,45 @@ function rewritten(
 	server.replaceEntry(address, stored.bytes, bytes);
 	return bytes;
 }
+
+const PARKING_REFUSALS: [
+	string,
+	(server: FakeServer) => unknown,
+	ParkingRejectedReason,
+][] = [
+	[
+		"the subscription is retired",
+		(server) => retireSubscription(server, "charge"),
+		"retired",
+	],
+	[
+		"the topic is retired",
+		(server) => retireTopic(server, "orders"),
+		"retired",
+	],
+	[
+		"the subscription is broadcast",
+		(server) =>
+			rewritten(server, subscriptionAddress("charge"), {
+				settings: { delivery: DeliveryMode.Broadcast },
+			}),
+		"broadcast",
+	],
+	[
+		"the subscription's entry holds an unsupported version",
+		(server) =>
+			rewritten(server, subscriptionAddress("charge"), { version: 99 }),
+		"unsupported-record-version",
+	],
+	[
+		"the topic's entry is invalid",
+		(server) =>
+			rewritten(server, topicAddress("orders"), {
+				settings: { maxAgeMs: -1 },
+			}),
+		"invalid-record",
+	],
+];
 
 function topicAddress(topic: string): TopologyEntryAddress {
 	return { kind: "topic", topic: new Topic(topic) };
@@ -566,6 +606,35 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when the subscription's entries leave nothing to list", () => {
+			it.each(PARKING_REFUSALS)(
+				"refuses when %s",
+				async (_, change, reason) => {
+					change(server);
+
+					expect(
+						await rejectionOf(flume.parked("orders", "charge", { limit: 100 })),
+					).toEqual(
+						expect.objectContaining({
+							constructor: ParkingRejectedError,
+							reason,
+						}),
+					);
+				},
+			);
+
+			it("refuses a subscription the record does not hold", async () => {
+				expect(
+					await rejectionOf(flume.parked("orders", "unknown", { limit: 100 })),
+				).toEqual(
+					expect.objectContaining({
+						constructor: ParkingRejectedError,
+						reason: "not-declared",
+					}),
+				);
+			});
+		});
+
 		describe("when the broker does not answer before its deadline", () => {
 			it("rejects with DeadlineExceededError naming the listing", async () => {
 				broker.holdParking();
@@ -690,6 +759,15 @@ describe(Flume, () => {
 			return billingSubscription("orders", "charge", charge).parkingAddress();
 		}
 
+		async function parkedInTheBroker(): Promise<number> {
+			const entries = await broker.parking.list(
+				billingSubscription("orders", "charge", charge),
+				{ limit: 100 },
+				new AbortController().signal,
+			);
+			return entries.length;
+		}
+
 		async function stillParked(): Promise<unknown[]> {
 			const parked = await flume.parked("orders", "charge", { limit: 100 });
 			return parked.map((message) => message.position);
@@ -753,54 +831,24 @@ describe(Flume, () => {
 		});
 
 		describe("when the subscription's entries leave nothing to redrive", () => {
-			it.each([
-				[
-					"the subscription is retired",
-					() => retireSubscription(server, "charge"),
-					"retired",
-				],
-				[
-					"the topic is retired",
-					() => retireTopic(server, "orders"),
-					"retired",
-				],
-				[
-					"the subscription is broadcast",
-					() =>
-						rewritten(server, subscriptionAddress("charge"), {
-							settings: { delivery: DeliveryMode.Broadcast },
-						}),
-					"broadcast",
-				],
-				[
-					"the subscription's entry holds an unsupported version",
-					() =>
-						rewritten(server, subscriptionAddress("charge"), { version: 99 }),
-					"unsupported-record-version",
-				],
-				[
-					"the topic's entry is invalid",
-					() =>
-						rewritten(server, topicAddress("orders"), {
-							settings: { maxAgeMs: -1 },
-						}),
-					"invalid-record",
-				],
-			])("refuses when %s, and moves nothing", async (_, change, reason) => {
-				change();
+			it.each(PARKING_REFUSALS)(
+				"refuses when %s, and moves nothing",
+				async (_, change, reason) => {
+					change(server);
 
-				const refusal = await rejectionOf(
-					flume.redrive("orders", "charge", { limit: 100 }),
-				);
+					const refusal = await rejectionOf(
+						flume.redrive("orders", "charge", { limit: 100 }),
+					);
 
-				expect([refusal, (await stillParked()).length]).toEqual([
-					expect.objectContaining({
-						constructor: ParkingRejectedError,
-						reason,
-					}),
-					3,
-				]);
-			});
+					expect([refusal, await parkedInTheBroker()]).toEqual([
+						expect.objectContaining({
+							constructor: ParkingRejectedError,
+							reason,
+						}),
+						3,
+					]);
+				},
+			);
 
 			it("refuses a subscription the record does not hold", async () => {
 				const refusal = await rejectionOf(

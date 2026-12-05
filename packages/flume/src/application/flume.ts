@@ -22,7 +22,7 @@ import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { Declaration } from "../ports/declaration";
-import { ParkingPage } from "../ports/parking-store";
+import { ParkedEntry, ParkingPage } from "../ports/parking-store";
 import { refusedPermission } from "../ports/topology-read-refused-error";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { LoggingProbe } from "../probe/logging-probe";
@@ -51,6 +51,7 @@ import { FlumeStoppedError } from "./flume-stopped-error";
 import { GuardedProbe } from "./guarded-probe";
 import { LossCheckingConsumer } from "./loss-checking-consumer";
 import { ParkedMessage, parkedMessage } from "./parked-message";
+import { admitParking } from "./parking-admission";
 import { redriveRules } from "./redrive-rules";
 import { RegistrationClosedError } from "./registration-closed-error";
 import { RollbackFailedError } from "./rollback-failed-error";
@@ -377,7 +378,11 @@ export class Flume {
 		);
 	}
 
-	/** Lists the subscription's parked messages, oldest first, through the connected broker. */
+	/**
+	 * Lists the subscription's parked messages, oldest first, through the
+	 * connected broker. Rejects with `ParkingRejectedError` unless the topic
+	 * and the subscription are active and the subscription is competing.
+	 */
 	async parked(
 		topic: string,
 		subscription: string,
@@ -388,10 +393,26 @@ export class Flume {
 			topic,
 			subscription,
 			options,
-			(address, page, bounded) =>
-				this.broker.parking.list(address, page, bounded),
+			(address, page, bounded) => this.listParked(address, page, bounded),
 		);
 		return entries.map(parkedMessage);
+	}
+
+	private async listParked(
+		address: SubscriptionAddress,
+		page: ParkingPage,
+		signal: AbortSignal,
+	): Promise<readonly ParkedEntry[]> {
+		const [topic, subscription] = await Promise.all([
+			this.broker.topology.readEntry({ kind: "topic", topic: address.topic }),
+			this.broker.topology.readEntry({
+				kind: "subscription",
+				subscription: address,
+			}),
+		]);
+		admitParking({ topic, subscription });
+
+		return this.broker.parking.list(address, page, signal);
 	}
 
 	/**
