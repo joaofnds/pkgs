@@ -157,24 +157,23 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 		);
 		if (listed.length === 0) return [];
 
-		const counts = new Map(
-			listed.map(({ id, deliveriesCounter }) => [
-				id.toString(),
-				deliveriesCounter,
-			]),
-		);
 		const claimed = await this.reader.xClaim(
 			this.stream,
 			this.group,
 			COMPETING_CONSUMER,
 			this.lease.leaseMs,
-			[...counts.keys()],
+			listed.map(({ id }) => id.toString()),
 		);
-		return claimed.flatMap((entry) => {
-			if (entry === null) return [];
+		const claimedFields = new Map(
+			claimed.flatMap((entry) =>
+				entry === null ? [] : [[entry.id.toString(), entry.message]],
+			),
+		);
+		return listed.flatMap(({ id, deliveriesCounter }) => {
+			const fields = claimedFields.get(id.toString());
+			if (fields === undefined) return [];
 
-			const id = entry.id.toString();
-			return [this.message(id, entry.message, (counts.get(id) ?? 0) + 1)];
+			return [this.message(id.toString(), fields, deliveriesCounter + 1)];
 		});
 	}
 
