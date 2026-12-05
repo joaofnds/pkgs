@@ -11,6 +11,7 @@ import {
 	CloseIncompleteError,
 	DEFAULT_RETENTION_AGE_MS,
 	DeadlineExceededError,
+	DeclarationIncompleteError,
 	DeliveryMode,
 	DuplicateSubscriptionError,
 	Envelope,
@@ -1774,6 +1775,136 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when a target cannot be declared", () => {
+			const charge = billingSubscription(
+				"orders",
+				"charge",
+				new RecordingHandler(),
+			);
+
+			async function declaredEarlier(): Promise<void> {
+				const earlier = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					clock,
+					probe: new FakeProbe(),
+				});
+				earlier.topic("orders");
+				earlier.on("orders", "charge", new RecordingHandler());
+				await earlier.declare();
+			}
+
+			it("rejects naming a subscription whose position is gone as lost", async () => {
+				await declaredEarlier();
+				server.deletePosition(charge);
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				expect(await rejectionOf(flume.declare())).toEqual(
+					anError(DeclarationIncompleteError, {
+						targets: [
+							{ topic: "orders", subscription: "charge", reason: "lost" },
+						],
+					}),
+				);
+			});
+
+			it("declares every other target before it rejects", async () => {
+				await declaredEarlier();
+				server.deletePosition(charge);
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+				flume.on("orders", "refund", new RecordingHandler());
+
+				await rejectionOf(flume.declare());
+
+				expect(
+					server.inspectPosition(
+						billingSubscription("orders", "refund", new RecordingHandler()),
+					).kind,
+				).toBe("present");
+			});
+
+			it("rejects naming a retired subscription as retired", async () => {
+				await declaredEarlier();
+				retireSubscription(server, "charge");
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				expect(await rejectionOf(flume.declare())).toEqual(
+					anError(DeclarationIncompleteError, {
+						targets: [
+							{ topic: "orders", subscription: "charge", reason: "retired" },
+						],
+					}),
+				);
+			});
+
+			it("rejects naming a subscription whose topic no namespace has declared as not declared", async () => {
+				flume.on("payments", "charge", new RecordingHandler());
+
+				expect(await rejectionOf(flume.declare())).toEqual(
+					anError(DeclarationIncompleteError, {
+						targets: [
+							{
+								topic: "payments",
+								subscription: "charge",
+								reason: "not-declared",
+							},
+						],
+					}),
+				);
+			});
+
+			it("rejects naming a topic whose stream is gone, and its subscriptions, as lost", async () => {
+				await declaredEarlier();
+				server.deleteTopic(new Topic("orders"));
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				expect(await rejectionOf(flume.declare())).toEqual(
+					anError(DeclarationIncompleteError, {
+						targets: [
+							{ topic: "orders", reason: "lost" },
+							{ topic: "orders", subscription: "charge", reason: "lost" },
+						],
+					}),
+				);
+			});
+
+			it("reports the drift it found before it rejects", async () => {
+				await declaredEarlier();
+				server.deletePosition(charge);
+				rewritten(server, topicAddress("orders"), {
+					settings: { maxAgeMs: 60_000 },
+				});
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await rejectionOf(flume.declare());
+
+				expect(flume.status().drift).toEqual([
+					expect.objectContaining({ topic: "orders", field: "maxAgeMs" }),
+				]);
+			});
+
+			it("rejects a reconcile naming a subscription it cannot create", async () => {
+				flume.on("payments", "charge", new RecordingHandler());
+
+				expect(await rejectionOf(flume.declare({ reconcile: true }))).toEqual(
+					anError(DeclarationIncompleteError, {
+						targets: [
+							{
+								topic: "payments",
+								subscription: "charge",
+								reason: "not-declared",
+							},
+						],
+					}),
+				);
+			});
+		});
+
 		describe("with reconcile", () => {
 			const hourly = Retention.untilAcknowledged({ maxAgeMs: 3_600_000 });
 			const daily = Retention.untilAcknowledged({ maxAgeMs: 86_400_000 });
@@ -2078,11 +2209,20 @@ describe(Flume, () => {
 					flume.topic("orders");
 					flume.on("orders", "charge", new RecordingHandler());
 
-					await flume.declare({
-						recreate: [{ topic: "orders", subscription: "charge" }],
-					});
+					const refusal = await rejectionOf(
+						flume.declare({
+							recreate: [{ topic: "orders", subscription: "charge" }],
+						}),
+					);
 
-					expect(server.inspectPosition(charge)).toEqual({ kind: "absent" });
+					expect([refusal, server.inspectPosition(charge)]).toEqual([
+						anError(DeclarationIncompleteError, {
+							targets: [
+								{ topic: "orders", subscription: "charge", reason: "retired" },
+							],
+						}),
+						{ kind: "absent" },
+					]);
 				});
 			});
 

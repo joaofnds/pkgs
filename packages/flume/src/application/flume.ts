@@ -31,7 +31,12 @@ import {
 	DeadlineExceededError,
 	DeadlineOperation,
 } from "./deadline-exceeded-error";
+import {
+	DeclarationIncompleteError,
+	UndeclaredTarget,
+} from "./declaration-incomplete-error";
 import { DeclarationMode } from "./declaration-mode";
+import { DeclarationOutcome } from "./declaration-outcome";
 import { DeclarationWait } from "./declaration-wait";
 import { DeclaredTopics } from "./declared-topics";
 import { Declarer } from "./declarer";
@@ -445,11 +450,13 @@ export class Flume {
 		reconcile: boolean,
 		recreate: readonly Subscription[],
 	): Promise<void> {
-		this.reportDrift(
-			reconcile
-				? await this.declarer.reconcile(this.declaration())
-				: (await this.declarer.declare(this.declaration(), recreate)).drift,
-		);
+		const outcome = reconcile
+			? await this.declarer.reconcile(this.declaration())
+			: await this.declarer.declare(this.declaration(), recreate);
+		this.reportDrift(outcome.drift);
+
+		const undeclared = undeclaredTargets(outcome);
+		if (undeclared.length > 0) throw new DeclarationIncompleteError(undeclared);
 	}
 
 	private async retireOnce(
@@ -504,7 +511,7 @@ export class Flume {
 				signal,
 			);
 			this.reportDrift(drift);
-			for (const topic of endedTopics) this.declaredTopics.forget(topic);
+			for (const { topic } of endedTopics) this.declaredTopics.forget(topic);
 
 			await this.worker.start({ waiting, ended });
 			this.declarationWait.start(waiting);
@@ -513,6 +520,26 @@ export class Flume {
 			await this.closeAfter(failure, signal);
 		}
 	}
+}
+
+function undeclaredTargets({
+	endedTopics,
+	ended,
+	waiting,
+}: DeclarationOutcome): readonly UndeclaredTarget[] {
+	return [
+		...endedTopics.map(({ topic, reason }) => ({ topic: topic.name, reason })),
+		...ended.map(({ subscription, reason }) => ({
+			topic: subscription.topic.name,
+			subscription: subscription.name,
+			reason,
+		})),
+		...waiting.map((subscription) => ({
+			topic: subscription.topic.name,
+			subscription: subscription.name,
+			reason: "not-declared" as const,
+		})),
+	];
 }
 
 function requireDeclarationMode(mode: DeclarationMode): void {

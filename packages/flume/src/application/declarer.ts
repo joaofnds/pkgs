@@ -19,20 +19,14 @@ import {
 	TopologyStore,
 } from "../ports/topology-store";
 import { DeclarationMode } from "./declaration-mode";
+import { DeclarationOutcome, DeclarationTally } from "./declaration-outcome";
 import { RetiredName, RetireRejectedError } from "./retire-rejected-error";
-import { TopologyEnd, TopologyEndReason } from "./topology-end";
+import { TopologyEndReason } from "./topology-end";
 
 type DriftSource = Pick<
 	TopologyDriftObservation,
 	"topic" | "namespace" | "subscription"
 >;
-
-export interface DeclarationOutcome {
-	readonly drift: readonly TopologyDriftObservation[];
-	readonly waiting: readonly Subscription[];
-	readonly ended: readonly TopologyEnd[];
-	readonly endedTopics: readonly Topic[];
-}
 
 type Declared =
 	| { readonly kind: "ended"; readonly reason: TopologyEndReason }
@@ -76,7 +70,7 @@ interface EntryPlan {
 	readonly own: TopologyEntry;
 	readonly source: DriftSource;
 	readonly step: Reconciliation;
-	readonly create: () => Promise<readonly TopologyDriftObservation[]>;
+	readonly create: () => Promise<Settled>;
 }
 
 export class Declarer {
@@ -102,11 +96,7 @@ export class Declarer {
 		const declaredTopics = new Set(
 			declaration.topics.map((topic) => topic.topic.key()),
 		);
-		const topicEnds = new Map<string, TopologyEndReason>();
-		const drift: TopologyDriftObservation[] = [];
-		const waiting: Subscription[] = [];
-		const ended: TopologyEnd[] = [];
-		const endedTopics: Topic[] = [];
+		const tally = new DeclarationTally();
 
 		for (const topic of declaration.topics) {
 			const outcome = await readable(() =>
@@ -114,19 +104,13 @@ export class Declarer {
 					? this.verifyTopic(topic, declaredAt)
 					: this.declareTopic(topic, declaredAt),
 			);
-			if (outcome.kind === "declared") {
-				drift.push(...outcome.drift);
-				continue;
-			}
-
-			topicEnds.set(topic.topic.key(), outcome.reason);
-			endedTopics.push(topic.topic);
+			tally.topic(topic.topic, outcome);
 		}
 		for (const subscription of declaration.subscriptions) {
 			const topic = subscription.topic;
-			const topicEnd = topicEnds.get(topic.key());
+			const topicEnd = tally.topicEnd(topic);
 			if (topicEnd) {
-				ended.push({ subscription, reason: topicEnd });
+				tally.subscription(subscription, { kind: "ended", reason: topicEnd });
 				continue;
 			}
 
@@ -138,13 +122,10 @@ export class Declarer {
 					recreating: recreate.includes(subscription),
 				}),
 			);
-			if (outcome.kind === "waiting") waiting.push(subscription);
-			else if (outcome.kind === "ended")
-				ended.push({ subscription, reason: outcome.reason });
-			else drift.push(...outcome.drift);
+			tally.subscription(subscription, outcome);
 		}
 
-		return { drift, waiting, ended, endedTopics };
+		return tally.outcome();
 	}
 
 	private async settleSubscription(
@@ -170,32 +151,34 @@ export class Declarer {
 		return this.declareSubscription(subscription, declaredAt, recreating);
 	}
 
-	async reconcile(
-		declaration: Declaration,
-	): Promise<readonly TopologyDriftObservation[]> {
+	async reconcile(declaration: Declaration): Promise<DeclarationOutcome> {
 		const declaredAt = await this.store.serverTime();
-		const plans: EntryPlan[] = [];
+		const topicPlans: [TopicDeclaration, EntryPlan][] = [];
 		for (const topic of declaration.topics) {
 			const own = TopologyEntry.forTopic(topic, declaredAt);
-			plans.push(
-				await this.plan(topicAddress(topic), own, async () => {
-					const outcome = await this.declareTopic(topic, declaredAt);
-					return outcome.kind === "declared" ? outcome.drift : [];
-				}),
+			const plan = await this.plan(topicAddress(topic), own, () =>
+				this.declareTopic(topic, declaredAt),
 			);
+			topicPlans.push([topic, plan]);
 		}
+		const subscriptionPlans: [Subscription, EntryPlan][] = [];
 		for (const subscription of declaration.subscriptions) {
 			const own = TopologyEntry.forSubscription(subscription, declaredAt);
-			plans.push(
-				await this.plan({ kind: "subscription", subscription }, own, () =>
-					this.createSubscription(subscription, declaredAt),
-				),
+			const plan = await this.plan(
+				{ kind: "subscription", subscription },
+				own,
+				() => this.createSubscription(subscription, declaredAt),
 			);
+			subscriptionPlans.push([subscription, plan]);
 		}
 
-		const drift: TopologyDriftObservation[] = [];
-		for (const plan of plans) drift.push(...(await this.reconcileEntry(plan)));
-		return drift;
+		const tally = new DeclarationTally();
+		for (const [topic, plan] of topicPlans)
+			tally.topic(topic.topic, await this.reconcileEntry(plan));
+		for (const [subscription, plan] of subscriptionPlans)
+			tally.subscription(subscription, await this.reconcileEntry(plan));
+
+		return tally.outcome();
 	}
 
 	private async plan(
@@ -220,15 +203,17 @@ export class Declarer {
 		source,
 		step: first,
 		create,
-	}: EntryPlan): Promise<readonly TopologyDriftObservation[]> {
+	}: EntryPlan): Promise<Settled> {
 		let step = first;
 
 		for (;;) {
 			if (step.kind === "create") return create();
-			if (step.kind === "foreign") return observed(step.drift, source);
+			if (step.kind === "foreign")
+				return { kind: "declared", drift: observed(step.drift, source) };
 
 			const next = step.next.encode();
-			if (await this.store.replaceEntry(address, step.current, next)) return [];
+			if (await this.store.replaceEntry(address, step.current, next))
+				return { kind: "declared", drift: [] };
 
 			const stored = await this.store.readEntry(address);
 			step = reconciliation(stored, own, address.kind);
@@ -238,15 +223,12 @@ export class Declarer {
 	private async createSubscription(
 		subscription: Subscription,
 		declaredAt: number,
-	): Promise<readonly TopologyDriftObservation[]> {
-		if ((await this.topicState(subscription.topic)) !== "active") return [];
+	): Promise<Settled> {
+		const state = await this.topicState(subscription.topic);
+		if (state === "retired") return RETIRED;
+		if (state === "undeclared") return WAITING;
 
-		const outcome = await this.declareSubscription(
-			subscription,
-			declaredAt,
-			false,
-		);
-		return outcome.kind === "declared" ? outcome.drift : [];
+		return this.declareSubscription(subscription, declaredAt, false);
 	}
 
 	async observe(

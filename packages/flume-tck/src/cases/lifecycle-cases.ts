@@ -1,12 +1,6 @@
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
-
-function outcomeOf(call: Promise<void>): Promise<unknown> {
-	return call.then(
-		() => "resolved",
-		(error: unknown) => error,
-	);
-}
+import { outcomeOf } from "../outcome";
 
 export const lifecycleCases = {
 	"settles each delivery across successive consumer lifetimes on one broker":

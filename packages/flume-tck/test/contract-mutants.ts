@@ -273,6 +273,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		failsOn:
 			"the next start ends the subscription as lost with a TopologyLostError",
 	},
+	"rejects a declare naming a subscription whose position was deleted as lost, and leaves it deleted":
+		{
+			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			failsOn:
+				"the declare rejects naming the subscription as lost and creates no position for it",
+		},
 	"ends a subscription new to a topic whose stream was deleted as lost": {
 		decorator: () => (healthy) => new CreatesPositionsOnDeletedTopics(healthy),
 		failsOn:

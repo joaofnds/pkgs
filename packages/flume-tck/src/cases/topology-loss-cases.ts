@@ -1,12 +1,20 @@
-import { PublishRejectedError } from "@joaofnds/flume";
+import {
+	DeclarationIncompleteError,
+	PublishRejectedError,
+} from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { ending } from "../ending";
+import { outcomeOf } from "../outcome";
 
 const LOST = { reason: "lost", cause: "TopologyLostError" };
 
 function rejectionCause(error: unknown): unknown {
 	return error instanceof PublishRejectedError ? error.cause : error;
+}
+
+function undeclared(error: unknown): unknown {
+	return error instanceof DeclarationIncompleteError ? error.targets : error;
 }
 
 export const topologyLossCases = {
@@ -124,6 +132,35 @@ export const topologyLossCases = {
 					"the next start ends the subscription as lost with a TopologyLostError",
 				actual: ending(charge.state),
 				expected: LOST,
+			});
+		},
+
+	"rejects a declare naming a subscription whose position was deleted as lost, and leaves it deleted":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic);
+			earlier.on(fixture.topic, "charge", fixture.handler());
+			await earlier.declare();
+			await fixture.deletePosition("charge");
+			const later = fixture.instance();
+			later.topic(fixture.topic);
+			later.on(fixture.topic, "charge", fixture.handler());
+
+			const refusal = undeclared(await outcomeOf(later.declare()));
+
+			assertClaim({
+				claim:
+					"the declare rejects naming the subscription as lost and creates no position for it",
+				actual: {
+					refusal,
+					position: await fixture.positionPresent("charge"),
+				},
+				expected: {
+					refusal: [
+						{ topic: fixture.topic, subscription: "charge", reason: "lost" },
+					],
+					position: false,
+				},
 			});
 		},
 };

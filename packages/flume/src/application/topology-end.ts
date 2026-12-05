@@ -1,4 +1,5 @@
 import { Subscription } from "../domain/subscription";
+import { Topic } from "../domain/topic";
 
 export type TopologyEndReason =
 	| "lost"
@@ -6,6 +7,11 @@ export type TopologyEndReason =
 	| "not-declared"
 	| "invalid-record"
 	| "unsupported-record-version";
+
+export interface TopicEnd {
+	readonly topic: Topic;
+	readonly reason: TopologyEndReason;
+}
 
 export interface TopologyEnd {
 	readonly subscription: Subscription;

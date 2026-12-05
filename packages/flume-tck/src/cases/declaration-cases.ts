@@ -13,6 +13,7 @@ import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";
 import { ending } from "../ending";
+import { outcomeOf } from "../outcome";
 import { RecordEntry } from "../record-entry";
 
 const HOUR_MS = 3_600_000;
@@ -263,7 +264,7 @@ export const declarationCases = {
 			const deploy = fixture.instance();
 			deploy.topic(declaredTopic);
 			deploy.on(declaredTopic, "audit", fixture.handler());
-			await deploy.declare();
+			const deployed = await outcomeOf(deploy.declare());
 			const app = fixture.instance();
 			app.topic(fixture.topic);
 			app.topic(declaredTopic);
@@ -280,6 +281,7 @@ export const declarationCases = {
 				claim:
 					"the missing topic's subscription ends as not declared with no topic, position or entry created, and the declared topic's subscription runs",
 				actual: {
+					deployed,
 					charge: ending(charge.state),
 					audit: ending(audit.state),
 					topic: await fixture.topicPresent(),
@@ -287,6 +289,7 @@ export const declarationCases = {
 					entries: (await fixture.entries("charge")).map((entry) => entry.kind),
 				},
 				expected: {
+					deployed: "resolved",
 					charge: { reason: "not-declared" },
 					audit: "running",
 					topic: false,
