@@ -87,8 +87,15 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		this.halt();
 
 		await this.reading;
+		await this.dropPullOnServer();
 		await Promise.all(this.inFlight);
 		this.owner.stop();
+	}
+
+	private async dropPullOnServer(): Promise<void> {
+		if (!this.connection.connected) return;
+
+		await this.flush().catch(() => {});
 	}
 
 	private async read(): Promise<void> {

@@ -22,7 +22,7 @@ import {
 	JetStreamError,
 	JsMsg,
 } from "@nats-io/jetstream";
-import { ClosedConnectionError } from "@nats-io/transport-node";
+import { ClosedConnectionError, RequestError } from "@nats-io/transport-node";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import {
 	MAX_PULL_EXPIRY_MS,
@@ -63,6 +63,8 @@ class EndedPull implements Pull {
 class WaitingPull implements Pull {
 	private readonly stopped = Promise.withResolvers<void>();
 
+	constructor(private readonly onStop: () => void = () => {}) {}
+
 	[Symbol.asyncIterator](): AsyncIterator<JsMsg> {
 		return this.endOnStop();
 	}
@@ -81,6 +83,7 @@ class WaitingPull implements Pull {
 	}
 
 	stop(): void {
+		this.onStop();
 		this.stopped.resolve();
 	}
 }
@@ -127,10 +130,12 @@ describe(NatsCompetingConsumer, () => {
 			statuses = new StatusFeed(),
 			sub = subscription,
 			deliver = async () => {},
+			flush = async () => {},
 		}: {
 			statuses?: StatusFeed;
 			sub?: Subscription;
 			deliver?: (msg: DeliveredMessage) => Promise<void>;
+			flush?: () => Promise<void>;
 		} = {},
 	): NatsCompetingConsumer {
 		consumer = new NatsCompetingConsumer(
@@ -143,7 +148,7 @@ describe(NatsCompetingConsumer, () => {
 				new GuardedBrokerProbe(new NoopBrokerProbe()),
 			),
 			createFlumeInstance({ clock, random: new FakeRandom(0.5) }),
-			async () => {},
+			flush,
 		);
 		return consumer;
 	}
@@ -290,6 +295,72 @@ describe(NatsCompetingConsumer, () => {
 			expect(await subject.lifetime.terminal).toEqual(ending);
 		},
 	);
+
+	describe("when stopped", () => {
+		it("resolves once the server has dropped its pull", async () => {
+			const events: string[] = [];
+			const confirmed = Promise.withResolvers<void>();
+			const pulls = new ScriptedPulls([
+				new WaitingPull(() => events.push("pull stopped")),
+			]);
+			const subject = consumerOf(pulls, {
+				flush: async () => {
+					events.push("flush sent");
+					await confirmed.promise;
+					events.push("server confirmed");
+				},
+			});
+			await subject.activate();
+			await pollUntil("the pull is sent", () => pulls.fetched === 1, 1_000);
+
+			const stopping = subject.stop().then(() => events.push("stopped"));
+			await pollUntil(
+				"the flush is sent",
+				() => events.includes("flush sent"),
+				1_000,
+			);
+			confirmed.resolve();
+			await stopping;
+
+			expect(events).toEqual([
+				"pull stopped",
+				"flush sent",
+				"server confirmed",
+				"stopped",
+			]);
+		});
+
+		it("resolves without a flush while disconnected, since the server dropped the pull with the connection", async () => {
+			const statuses = new StatusFeed();
+			let flushes = 0;
+			const subject = consumerOf([new WaitingPull()], {
+				statuses,
+				flush: () => {
+					flushes++;
+					return new Promise<void>(() => {});
+				},
+			});
+			await subject.activate();
+			await statuses.push({ type: "disconnect", server: "127.0.0.1:4222" });
+
+			await subject.stop();
+
+			expect(flushes).toBe(0);
+		});
+
+		it("stops when the connection drops before the server confirms", async () => {
+			const subject = consumerOf([new WaitingPull()], {
+				flush: async () => {
+					throw new RequestError("connection disconnected");
+				},
+			});
+			await subject.activate();
+
+			await subject.stop();
+
+			expect(subject.lifetime.state.status).toBe("stopped");
+		});
+	});
 
 	describe("when a delivery arrives late in its pull", () => {
 		async function arrivedAfter(
