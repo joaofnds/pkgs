@@ -19,7 +19,6 @@ import { HandlerRun } from "./handler-run";
 import { RetryDelayPolicy } from "./retry-delay-policy";
 
 export class WorkerAttempt {
-	private readonly signal: AbortSignal;
 	private instanceId?: string;
 	private invoked = false;
 	private permanent = false;
@@ -28,16 +27,12 @@ export class WorkerAttempt {
 		private readonly sub: Subscription,
 		private readonly lease: GoverningLease,
 		private readonly msg: DeliveredMessage,
-		binding: AbortSignal,
+		private readonly signal: AbortSignal,
 		private readonly codec: Codec,
 		private readonly clock: Clock,
 		private readonly probe: GuardedProbe,
 		private readonly retry: RetryDelayPolicy,
-	) {
-		this.signal = msg.execution
-			? AbortSignal.any([binding, msg.execution.signal])
-			: binding;
-	}
+	) {}
 	async process(): Promise<void> {
 		const { msg, sub } = this;
 		try {
@@ -155,7 +150,7 @@ export class WorkerAttempt {
 		const { msg, sub } = this;
 		try {
 			const delayMs =
-				this.stage === "delivery" || msg.retrySchedule === "native-idle"
+				this.stage === "delivery"
 					? undefined
 					: this.retry.delay(
 							sub.parkingAddress(this.instanceId).key(),
@@ -210,12 +205,10 @@ export class WorkerAttempt {
 	private assertCanInvoke(): void {
 		this.stage = "admission";
 		this.signal.throwIfAborted();
-		this.msg.execution?.assertCanInvoke();
 	}
 	private assertCanSettle(): void {
 		try {
 			this.signal.throwIfAborted();
-			this.msg.execution?.assertCanSettle();
 		} catch (cause) {
 			throw new SettlementUnconfirmedError(cause);
 		}

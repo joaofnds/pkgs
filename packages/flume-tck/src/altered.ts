@@ -10,8 +10,6 @@ export function altered(
 		body: msg.body,
 		deliveryCount: msg.deliveryCount,
 		instanceId: msg.instanceId,
-		retrySchedule: msg.retrySchedule,
-		execution: msg.execution,
 		provenance: msg.provenance,
 		invalidFrame: msg.invalidFrame,
 		park: (destination, frame) => msg.park(destination, frame),

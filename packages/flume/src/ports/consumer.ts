@@ -4,7 +4,6 @@ import { Topic } from "../domain/topic";
 import { Bytes } from "./codec";
 import { ConsumerObservation } from "./consumer-observation";
 import { ConsumerRollbackFailedError } from "./consumer-rollback-failed-error";
-import { DeliveryExecution } from "./delivery-execution";
 import { FlumeInstance } from "./flume-instance";
 import { Publisher } from "./publisher";
 import { TopologyStore } from "./topology-store";
@@ -16,9 +15,6 @@ import { TopologyStore } from "./topology-store";
 export type Hold = "held" | "fenced";
 
 export interface DeliveredMessage {
-	/** Native idle-based brokers retain the delivery when it is negatively acknowledged. */
-	readonly retrySchedule?: "native-idle" | "delayed-nack";
-	readonly execution?: DeliveryExecution;
 	readonly provenance?: {
 		readonly position: string;
 	};
