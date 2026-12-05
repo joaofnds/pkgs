@@ -102,4 +102,23 @@ export const leaseCases = {
 			],
 		});
 	},
+
+	"stores a 30 s lease in the entry of a subscription declared with none":
+		async (fixture: ContractFixture) => {
+			const app = fixture.instance();
+			app.topic(fixture.topic);
+			app.on(fixture.topic, "charge", fixture.handler());
+
+			await app.declare();
+
+			const [, entry] = await fixture.entries("charge");
+			assertClaim({
+				claim: "the subscription's entry holds a lease of 30 s",
+				actual:
+					entry.kind === "present"
+						? Reflect.get(entry.settings, "leaseMs")
+						: entry,
+				expected: 30_000,
+			});
+		},
 };

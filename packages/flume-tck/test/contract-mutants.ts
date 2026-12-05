@@ -43,6 +43,7 @@ import { ReportsReplacementsWithoutWriting } from "./mutants/reports-replacement
 import { RunsPastItsSlots } from "./mutants/runs-past-its-slots";
 import { SizesEntriesAtFirstWrite } from "./mutants/sizes-entries-at-first-write";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
+import { StoresAnotherLease } from "./mutants/stores-another-lease";
 import { StoresWhileDisconnected } from "./mutants/stores-while-disconnected";
 import { WritesEntriesOnlyForCreatedResources } from "./mutants/writes-entries-only-for-created-resources";
 import { WritesNoEntries } from "./mutants/writes-no-entries";
@@ -225,6 +226,10 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"keeps a delivery from redelivery while its handler runs past the lease": {
 		decorator: () => (healthy) => new ExtendsNothing(healthy),
 		failsOn: "the event runs once, as attempt 1, through four leases",
+	},
+	"stores a 30 s lease in the entry of a subscription declared with none": {
+		decorator: () => (healthy) => new StoresAnotherLease(healthy),
+		failsOn: "the subscription's entry holds a lease of 30 s",
 	},
 	"runs a deploy step's declare and retire and then starts on one instance": {
 		decorator: () => (healthy) => new ConnectsOnce(healthy),
