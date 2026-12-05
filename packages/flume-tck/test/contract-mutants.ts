@@ -4,6 +4,7 @@ import { ContractCaseName } from "../src";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { Deliver } from "./mutants/broker-decorator";
+import { ConnectsOnce } from "./mutants/connects-once";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
 import { CreatesNoPositions } from "./mutants/creates-no-positions";
 import { CreatesPositionsAtNew } from "./mutants/creates-positions-at-new";
@@ -214,6 +215,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"settles each delivery across successive consumer lifetimes on one broker": {
 		decorator: () => (healthy) => new AckSettlesNothing(healthy),
 		failsOn: "each lifetime handles only its own event",
+	},
+	"runs a deploy step's declare and retire and then starts on one instance": {
+		decorator: () => (healthy) => new ConnectsOnce(healthy),
+		failsOn:
+			"the declare, the retire and the start each resolve on one instance",
 	},
 	"redelivers a nacked event with its delivery count raised to 2": {
 		decorator: () => (healthy) => new NackAcknowledges(healthy),

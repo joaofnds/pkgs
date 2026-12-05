@@ -1,6 +1,6 @@
 export class FlumeStoppedError extends Error {
 	constructor() {
-		super("stop() was called before start() finished, so the start ended");
+		super("stop() was called, so this start(), declare() or retire() ended");
 		this.name = "FlumeStoppedError";
 	}
 }

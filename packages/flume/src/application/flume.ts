@@ -38,10 +38,12 @@ import { Declarer } from "./declarer";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
 import { EntryReread } from "./entry-reread";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
+import { FlumeBusyError } from "./flume-busy-error";
 import { FlumeOptions, validateFlumeOptions } from "./flume-options";
 import { FlumeStoppedError } from "./flume-stopped-error";
 import { GuardedProbe } from "./guarded-probe";
 import { LossCheckingConsumer } from "./loss-checking-consumer";
+import { RegistrationClosedError } from "./registration-closed-error";
 import { RollbackFailedError } from "./rollback-failed-error";
 import { StopFailedError } from "./stop-failed-error";
 import { Worker } from "./worker";
@@ -109,7 +111,9 @@ export class Flume {
 	private readonly topics = new Map<string, TopicDeclaration>();
 	private readonly subscriptions: Subscription[] = [];
 	private drift: readonly TopologyDriftObservation[] = [];
-	private starting?: Promise<void>;
+	private registering = true;
+	private started = false;
+	private running?: Promise<void>;
 	private readonly stopping = new AbortController();
 
 	constructor(props: FlumeOptions) {
@@ -190,7 +194,7 @@ export class Flume {
 	}
 
 	topic(name: string, options: TopicOptions = {}): void {
-		if (this.starting) throw new FlumeAlreadyStartedError();
+		if (!this.registering) throw new RegistrationClosedError();
 
 		const { retention = Retention.DEFAULT, ...unsupported } = options;
 		refuseUnsupportedOptions(unsupported, "topic", InvalidDeclarationError);
@@ -215,7 +219,7 @@ export class Flume {
 		handler: EventHandler,
 		options: SubscribeOptions = {},
 	): SubscriptionHealth {
-		if (this.starting) throw new FlumeAlreadyStartedError();
+		if (!this.registering) throw new RegistrationClosedError();
 
 		const {
 			retry = new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
@@ -258,7 +262,7 @@ export class Flume {
 	}
 
 	async start(options: StartOptions = {}): Promise<void> {
-		if (this.starting) throw new FlumeAlreadyStartedError();
+		this.refuseUnlessIdle();
 
 		const {
 			signal,
@@ -270,14 +274,16 @@ export class Flume {
 		requireTimerDelay("start.deadlineMs", deadlineMs);
 		requireDeclarationMode(declare);
 
-		this.starting = this.within("start", deadlineMs, signal, (bounded) =>
-			this.run(declare, bounded),
+		this.started = true;
+		return this.occupy(
+			this.within("start", deadlineMs, signal, (bounded) =>
+				this.run(declare, bounded),
+			),
 		);
-		return this.starting;
 	}
 
 	async declare(options: DeclareOptions = {}): Promise<void> {
-		if (this.starting) throw new FlumeAlreadyStartedError();
+		this.refuseUnlessIdle();
 
 		const {
 			signal,
@@ -295,19 +301,20 @@ export class Flume {
 			});
 		const recreated = recreate.map((target) => this.registered(target));
 
-		this.starting = this.within("declare", deadlineMs, signal, (bounded) =>
-			this.whileConnected(bounded, () =>
-				this.declareOnce(reconcile, recreated),
+		return this.occupy(
+			this.within("declare", deadlineMs, signal, (bounded) =>
+				this.whileConnected(bounded, () =>
+					this.declareOnce(reconcile, recreated),
+				),
 			),
 		);
-		return this.starting;
 	}
 
 	async retire(
 		targets: readonly RetireTarget[],
 		options: RetireOptions = {},
 	): Promise<void> {
-		if (this.starting) throw new FlumeAlreadyStartedError();
+		this.refuseUnlessIdle();
 
 		const {
 			signal,
@@ -318,10 +325,25 @@ export class Flume {
 		requireTimerDelay("retire.deadlineMs", deadlineMs);
 		const retirements = targets.map((target) => this.retirement(target));
 
-		this.starting = this.within("retire", deadlineMs, signal, (bounded) =>
-			this.whileConnected(bounded, () => this.retireOnce(retirements)),
+		return this.occupy(
+			this.within("retire", deadlineMs, signal, (bounded) =>
+				this.whileConnected(bounded, () => this.retireOnce(retirements)),
+			),
 		);
-		return this.starting;
+	}
+
+	private refuseUnlessIdle(): void {
+		if (this.started) throw new FlumeAlreadyStartedError();
+		if (this.running) throw new FlumeBusyError();
+	}
+
+	private occupy(work: Promise<void>): Promise<void> {
+		this.registering = false;
+		const running = work.finally(() => {
+			this.running = undefined;
+		});
+		this.running = running;
+		return running;
 	}
 
 	private retirement(target: RetireTarget): () => Promise<void> {
@@ -342,7 +364,7 @@ export class Flume {
 		this.stopping.abort(new FlumeStoppedError());
 
 		try {
-			await this.starting?.catch(() => {});
+			await this.running?.catch(() => {});
 			this.declarationWait.stop();
 			this.entryReread.stop();
 			const [worker] = await Promise.allSettled([this.worker.stop()]);

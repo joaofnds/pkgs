@@ -7,12 +7,14 @@ export * from "./application/dispatcher";
 export * from "./application/duplicate-subscription-error";
 export * from "./application/flume";
 export * from "./application/flume-already-started-error";
+export * from "./application/flume-busy-error";
 export * from "./application/flume-stopped-error";
 export * from "./application/guarded-probe";
 export {
 	PUBLISH_WINDOW_MAX_BYTES,
 	PUBLISH_WINDOW_MAX_COUNT,
 } from "./application/publish-window";
+export * from "./application/registration-closed-error";
 export * from "./application/retire-rejected-error";
 export * from "./application/rollback-failed-error";
 export * from "./application/stop-failed-error";

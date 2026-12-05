@@ -54,7 +54,8 @@ export interface Broker extends Publisher, Consumer {
 	/**
 	 * Rejects with the signal's reason once it aborts, and with
 	 * `BrokerClosedError` once a `close()` overtakes it. `close()` releases
-	 * whatever it opened.
+	 * whatever it opened. A connect after a close opens the broker again and
+	 * reports to the broker's probe as a first connect does, with no outage.
 	 */
 	connect(signal: AbortSignal): Promise<void>;
 	/**

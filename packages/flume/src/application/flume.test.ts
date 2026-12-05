@@ -17,6 +17,7 @@ import {
 	type EventHandler,
 	Flume,
 	FlumeAlreadyStartedError,
+	FlumeBusyError,
 	type FlumeInstance,
 	FlumeStoppedError,
 	InvalidDeclarationError,
@@ -26,6 +27,7 @@ import {
 	JsonCodec,
 	PublishRefusedError,
 	PublishRejectedError,
+	RegistrationClosedError,
 	Retention,
 	RetireRejectedError,
 	RetryPolicy,
@@ -1487,7 +1489,7 @@ describe(Flume, () => {
 			await flume.start();
 
 			expect(() => flume.topic("order.shipped")).toThrow(
-				FlumeAlreadyStartedError,
+				RegistrationClosedError,
 			);
 		});
 
@@ -1496,7 +1498,7 @@ describe(Flume, () => {
 
 			expect(() =>
 				flume.on("order.shipped", "notify", new RecordingHandler()),
-			).toThrow(FlumeAlreadyStartedError);
+			).toThrow(RegistrationClosedError);
 		});
 
 		describe("when the declaration fails", () => {
@@ -1699,12 +1701,38 @@ describe(Flume, () => {
 			expect(flume.status().connected).toBe(false);
 		});
 
-		it("refuses a later start", async () => {
+		it("lets a later start run", async () => {
+			flume.topic("orders");
 			await flume.declare();
 
-			expect(await rejectionOf(flume.start())).toBeInstanceOf(
-				FlumeAlreadyStartedError,
-			);
+			await flume.start();
+
+			expect(flume.status().connected).toBe(true);
+		});
+
+		it("runs again once the first declare has finished", async () => {
+			flume.topic("orders");
+			await flume.declare();
+			rewritten(server, topicAddress("orders"), {
+				settings: { maxAgeMs: 60_000 },
+			});
+
+			await flume.declare({ reconcile: true });
+
+			expect(server.topicEntry("orders")).toMatchObject({
+				settings: { maxAgeMs: DEFAULT_RETENTION_AGE_MS },
+			});
+		});
+
+		it("runs again after a declare that failed", async () => {
+			flume.topic("orders");
+			broker.failDeclaresWith(new Error("declaration refused"));
+			await rejectionOf(flume.declare());
+			broker.failDeclaresWith(undefined);
+
+			await flume.declare();
+
+			expect(server.topicEntry("orders")).toMatchObject({ state: "active" });
 		});
 
 		it("is refused once started", async () => {
@@ -1713,6 +1741,37 @@ describe(Flume, () => {
 			expect(await rejectionOf(flume.declare())).toBeInstanceOf(
 				FlumeAlreadyStartedError,
 			);
+		});
+
+		it.each([
+			["topic", (flume: Flume) => flume.topic("orders")],
+			[
+				"subscription",
+				(flume: Flume) => flume.on("orders", "charge", new RecordingHandler()),
+			],
+		])("refuses a %s registered once it is called", async (_, register) => {
+			const declaring = flume.declare();
+
+			expect(() => register(flume)).toThrow(RegistrationClosedError);
+			await declaring;
+		});
+
+		describe("while a declare runs", () => {
+			beforeEach(() => broker.holdConnects());
+
+			it.each([
+				["declare", (flume: Flume) => flume.declare()],
+				["retire", (flume: Flume) => flume.retire([{ topic: "orders" }])],
+				["start", (flume: Flume) => flume.start()],
+			])("refuses a %s as busy", async (_, call) => {
+				const declaring = rejectionOf(flume.declare());
+
+				const refusal = await rejectionOf(call(flume));
+
+				expect(refusal).toEqual(anError(FlumeBusyError));
+				await flume.stop();
+				await declaring;
+			});
 		});
 
 		describe("with reconcile", () => {
@@ -2324,13 +2383,24 @@ describe(Flume, () => {
 			expect(flume.status().connected).toBe(false);
 		});
 
-		it("refuses a later start", async () => {
+		it("lets a later start run", async () => {
 			await declaredEarlier();
 			await flume.retire([charge]);
 
-			expect(await rejectionOf(flume.start())).toBeInstanceOf(
-				FlumeAlreadyStartedError,
-			);
+			await flume.start();
+
+			expect(flume.status().connected).toBe(true);
+		});
+
+		it("refuses a declare as busy while it runs", async () => {
+			broker.holdConnects();
+			const retiring = rejectionOf(flume.retire([charge]));
+
+			const refusal = await rejectionOf(flume.declare());
+
+			expect(refusal).toEqual(anError(FlumeBusyError));
+			await flume.stop();
+			await retiring;
 		});
 
 		it("is refused once started", async () => {
