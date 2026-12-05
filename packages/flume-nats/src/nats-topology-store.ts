@@ -44,6 +44,8 @@ import { ServerTimeMissingError } from "./server-time-missing-error";
 
 const ABSENT: BrokerResource = { kind: "absent" };
 const UNSET = "unset";
+/** The server caps a consumer created without this at 1000 unacknowledged deliveries across every instance. */
+const UNLIMITED_ACK_PENDING = -1;
 const STREAM_EXISTS_WITH_OTHER_SETTINGS = 10058;
 const CONSUMER_EXISTS_WITH_OTHER_SETTINGS = 10148;
 
@@ -200,6 +202,7 @@ export class NatsTopologyStore implements TopologyStore {
 					ack_wait: ackWait(subscription),
 					deliver_policy: DELIVER_POLICY[start],
 					max_deliver: -1,
+					max_ack_pending: UNLIMITED_ACK_PENDING,
 				},
 			);
 		} catch (cause) {
@@ -304,6 +307,11 @@ function positionSettings(
 			field: "ack_wait",
 			declared: ackWait(subscription),
 			actual: actual.ack_wait ?? UNSET,
+		},
+		{
+			field: "max_ack_pending",
+			declared: UNLIMITED_ACK_PENDING,
+			actual: actual.max_ack_pending ?? UNSET,
 		},
 	];
 }

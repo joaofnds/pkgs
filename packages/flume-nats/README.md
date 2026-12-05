@@ -689,12 +689,11 @@ The five sampled delays total 15.5 to 31 seconds before broker and handler time.
 The same qualification with Redis's default native reclaim schedule took
 153.956 seconds.
 
-The registered durable allows 1,000 outstanding acknowledgements. A delayed
-negative acknowledgement occupies one of those positions until redelivery and
-settlement. With 999 outstanding, a fresh record was processed within a second.
-At 1,000 with unread work, the adapter checks the durable after an empty pull,
-reports `consumerStalled` with reason `max_ack_pending` and exposes the
-subscription as `stalled`. Delivery resumes when the durable can make progress.
+Flume creates each durable with no limit on outstanding acknowledgements,
+because the server's default of 1,000 would cap every instance of a subscription
+together. A delayed negative acknowledgement keeps its delivery outstanding
+until redelivery. A durable created outside flume with a limit is reported as
+topology drift on the `max_ack_pending` field when flume declares it.
 
 On retry exhaustion the worker parks through the delivery's original connection.
 The adapter checks that the consumer still owns that connection before sending

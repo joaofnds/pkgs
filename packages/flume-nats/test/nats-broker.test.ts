@@ -1194,7 +1194,7 @@ describe("NatsBroker", () => {
 			);
 		});
 
-		it("creates the competing consumer at new messages with the lease as its ack wait", async () => {
+		it("creates the competing consumer at new messages with the lease as its ack wait and no cap on unacknowledged deliveries", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
 
@@ -1213,6 +1213,7 @@ describe("NatsBroker", () => {
 					ack_wait: nanos(30_000),
 					deliver_policy: DeliverPolicy.New,
 					max_deliver: -1,
+					max_ack_pending: -1,
 				}),
 			);
 		});
@@ -1515,6 +1516,7 @@ describe("NatsBroker", () => {
 				kind: "present",
 				settings: [
 					{ field: "ack_wait", declared: nanos(30_000), actual: nanos(5_000) },
+					{ field: "max_ack_pending", declared: -1, actual: 1_000 },
 				],
 				leaseMs: 5_000,
 			});
