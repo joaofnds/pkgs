@@ -1068,6 +1068,26 @@ describe("NatsBroker", () => {
 			).toEqual(expect.objectContaining({ deliver_policy: DeliverPolicy.All }));
 		});
 
+		it("creates every consumer with explicit acknowledgement, whatever its start", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+			const window = Retention.window({ maxAgeMs: HOUR_MS });
+			const { topics, subscriptions } = declaration(topic, "shipping", window);
+			const [billing] = declaration(topic, "billing", window).subscriptions;
+			await broker.topology.createTopic(topics[0]);
+
+			await broker.topology.createPosition(subscriptions[0], "new");
+			await broker.topology.createPosition(billing, "retained");
+
+			const consumers = await manager.consumers.list(`flume__${token}`).next();
+			expect(
+				consumers.map(({ name, config }) => [name, config.ack_policy]).sort(),
+			).toEqual([
+				["billing__label_print", AckPolicy.Explicit],
+				["shipping__label_print", AckPolicy.Explicit],
+			]);
+		});
+
 		it("writes each record entry at the server time of the first declaration", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker(new FakeClock());
