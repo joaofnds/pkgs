@@ -148,6 +148,7 @@ class RelabelledMessage implements DeliveredMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
+	readonly storedAtMs: number;
 
 	constructor(
 		private readonly inner: DeliveredMessage,
@@ -157,6 +158,7 @@ class RelabelledMessage implements DeliveredMessage {
 		this.id = inner.id;
 		this.body = inner.body;
 		this.deliveryCount = inner.deliveryCount;
+		this.storedAtMs = inner.storedAtMs;
 	}
 
 	park(destination: ParkingAddress, frame: Bytes): Promise<Hold> {

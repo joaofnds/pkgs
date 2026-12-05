@@ -9,6 +9,7 @@ export function altered(
 		id: msg.id,
 		body: msg.body,
 		deliveryCount: msg.deliveryCount,
+		storedAtMs: msg.storedAtMs,
 		instanceId: msg.instanceId,
 		provenance: msg.provenance,
 		invalidFrame: msg.invalidFrame,

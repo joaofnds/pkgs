@@ -25,6 +25,33 @@ export const deliveryCases = {
 		});
 	},
 
+	"stamps a delivered message with the server time it was stored": async (
+		fixture: ContractFixture,
+	) => {
+		const received = fixture.collector<DeliveredMessage>();
+		await fixture.consume("charge", async (msg) => {
+			received.add(msg);
+			await msg.ack();
+		});
+
+		const beforeMs = await fixture.serverTime();
+		await fixture.publish(new Uint8Array([1]));
+		const afterMs = await fixture.serverTime();
+		await fixture.until(
+			"the message is delivered",
+			() => received.items.length === 1,
+		);
+
+		assertClaim({
+			claim:
+				"the message's stored time falls between the server times read before and after its publish",
+			actual: received.items.map(
+				({ storedAtMs }) => beforeMs <= storedAtMs && storedAtMs <= afterMs,
+			),
+			expected: [true],
+		});
+	},
+
 	"delivers a body that is not UTF-8 byte for byte": async (
 		fixture: ContractFixture,
 	) => {

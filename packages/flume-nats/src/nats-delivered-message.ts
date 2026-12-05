@@ -9,10 +9,13 @@ import {
 import { DeliveryLease } from "./delivery-lease";
 import { parkMessageId, StreamOrigin } from "./nats-names";
 
+const NANOS_PER_MS = 1_000_000n;
+
 export interface JetStreamDelivery {
 	readonly seq: number;
 	readonly data: Uint8Array;
 	readonly info: { readonly deliveryCount: number };
+	readonly timestampNanos: bigint;
 	working(): void;
 	nak(millis?: number): void;
 	ackAck(): Promise<boolean>;
@@ -36,6 +39,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
+	readonly storedAtMs: number;
 
 	constructor(
 		readonly topic: Topic,
@@ -46,6 +50,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		this.id = String(msg.seq);
 		this.body = msg.data;
 		this.deliveryCount = msg.info.deliveryCount;
+		this.storedAtMs = Number(msg.timestampNanos / NANOS_PER_MS);
 	}
 
 	async ack(): Promise<void> {

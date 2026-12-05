@@ -46,6 +46,7 @@ import { ReportsTheDeclaredLease } from "./mutants/reports-the-declared-lease";
 import { RetriesAtOnce } from "./mutants/retries-at-once";
 import { RunsPastItsSlots } from "./mutants/runs-past-its-slots";
 import { SizesEntriesAtFirstWrite } from "./mutants/sizes-entries-at-first-write";
+import { StampsAnHourLate } from "./mutants/stamps-an-hour-late";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 import { StoresAnotherLease } from "./mutants/stores-another-lease";
 import { StoresWhileDisconnected } from "./mutants/stores-while-disconnected";
@@ -199,6 +200,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"delivers a freshly published event with delivery count 1": {
 		decorator: () => (healthy) => new CountsFreshAsRedelivery(healthy),
 		failsOn: "the fresh delivery counts as attempt 1",
+	},
+	"stamps a delivered message with the server time it was stored": {
+		decorator: () => (healthy) => new StampsAnHourLate(healthy),
+		failsOn:
+			"the message's stored time falls between the server times read before and after its publish",
 	},
 	"delivers a body that is not UTF-8 byte for byte": {
 		decorator: () => (healthy) => new DecodesBodiesAsText(healthy),

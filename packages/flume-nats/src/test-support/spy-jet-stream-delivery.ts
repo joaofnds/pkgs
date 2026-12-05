@@ -4,6 +4,7 @@ export class SpyJetStreamDelivery implements JetStreamDelivery {
 	readonly seq = 7;
 	readonly data = new Uint8Array([1]);
 	readonly info = { deliveryCount: 1 };
+	readonly timestampNanos = 1_700_000_000_000_000_000n;
 	workings = 0;
 	readonly naks: (number | undefined)[] = [];
 	acks = 0;

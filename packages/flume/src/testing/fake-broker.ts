@@ -249,7 +249,7 @@ export class FakeBroker implements Broker {
 			throw new PublishRejectedError("lost", eventId);
 		if (this.holding) await this.hold(new HeldPublish(topic, body));
 
-		this.server.append(topic, body);
+		this.server.append(topic, body, this.instance.clock.now().getTime());
 	}
 
 	private hold(held: HeldPublish): Promise<void> {
@@ -388,14 +388,20 @@ export class FakeBroker implements Broker {
 
 	async deliverFresh(
 		sub: Subscription,
-		message: { id: string; body: Bytes; topic?: Topic },
+		message: { id: string; body: Bytes; topic?: Topic; storedAtMs?: number },
 	): Promise<FakeDeliveredMessage> {
 		return this.deliver(sub, { ...message, deliveryCount: 1 });
 	}
 
 	async redeliver(
 		sub: Subscription,
-		message: { id: string; body: Bytes; count: number; topic?: Topic },
+		message: {
+			id: string;
+			body: Bytes;
+			count: number;
+			topic?: Topic;
+			storedAtMs?: number;
+		},
 	): Promise<FakeDeliveredMessage> {
 		if (message.count <= 1)
 			throw new FakeBrokerMisuseError("fresh-redelivery-count", sub.key());
@@ -405,6 +411,7 @@ export class FakeBroker implements Broker {
 			body: message.body,
 			topic: message.topic,
 			deliveryCount: message.count,
+			storedAtMs: message.storedAtMs,
 		});
 	}
 
@@ -415,6 +422,7 @@ export class FakeBroker implements Broker {
 			body: Bytes;
 			deliveryCount: number;
 			topic?: Topic;
+			storedAtMs?: number;
 		},
 	): Promise<FakeDeliveredMessage> {
 		const key = this.groupKey(sub);
@@ -426,7 +434,14 @@ export class FakeBroker implements Broker {
 
 		const delivered = this.message(
 			sub,
-			{ entry: message, deliveryCount: message.deliveryCount },
+			{
+				entry: {
+					id: message.id,
+					body: message.body,
+					storedAtMs: message.storedAtMs ?? this.instance.clock.now().getTime(),
+				},
+				deliveryCount: message.deliveryCount,
+			},
 			{
 				isCurrent: () => !member.stopped,
 				settle: () => {},
@@ -452,6 +467,7 @@ export class FakeBroker implements Broker {
 			delivery.entry.id,
 			delivery.entry.body,
 			delivery.deliveryCount,
+			delivery.entry.storedAtMs,
 			instanceId,
 			{
 				...session,

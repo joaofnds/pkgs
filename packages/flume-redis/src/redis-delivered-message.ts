@@ -26,6 +26,8 @@ interface Settlement {
 }
 
 export class RedisDeliveredMessage implements DeliveredMessage {
+	readonly storedAtMs: number;
+
 	private constructor(
 		readonly topic: Topic,
 		readonly id: string,
@@ -33,7 +35,9 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		readonly body: Bytes,
 		private readonly settlement: Settlement,
 		readonly invalidFrame?: DeliveredMessage["invalidFrame"],
-	) {}
+	) {
+		this.storedAtMs = Number(id.slice(0, id.indexOf("-")));
+	}
 
 	static read(entry: {
 		topic: Topic;

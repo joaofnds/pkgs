@@ -28,6 +28,7 @@ export interface GroupMember extends MemberConnection {
 export interface GroupEntry {
 	readonly id: string;
 	readonly body: Bytes;
+	readonly storedAtMs: number;
 }
 
 export interface ReadyDelivery {

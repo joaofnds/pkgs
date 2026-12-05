@@ -33,6 +33,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		readonly id: string,
 		readonly body: Bytes,
 		readonly deliveryCount: number,
+		readonly storedAtMs: number,
 		readonly instanceId?: string,
 		private readonly binding?: DeliveryBinding,
 	) {}

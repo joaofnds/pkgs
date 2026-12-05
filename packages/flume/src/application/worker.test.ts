@@ -321,7 +321,13 @@ describe(Worker, () => {
 		beforeEach(async () => {
 			const consumer = new CallbackConsumer();
 			await running(subscription(), { consumer });
-			delivery = new FakeDeliveredMessage(topic, "7", envelopeBytes({}), count);
+			delivery = new FakeDeliveredMessage(
+				topic,
+				"7",
+				envelopeBytes({}),
+				count,
+				clock.now().getTime(),
+			);
 
 			await consumer.receive(delivery);
 		});
@@ -352,7 +358,7 @@ describe(Worker, () => {
 				await reply.promise;
 				await super.ack();
 			}
-		})(topic, "7", envelopeBytes({}), 1);
+		})(topic, "7", envelopeBytes({}), 1, clock.now().getTime());
 		const handled = consumer.receive(delivery);
 
 		const settledBeforeReply = await settlesWithinATurn(handled);

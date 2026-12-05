@@ -1,4 +1,4 @@
-import { Bytes, EventId, Topic } from "@joaofnds/flume";
+import { Bytes, EventId, SystemClock, Topic } from "@joaofnds/flume";
 import { FakeBroker } from "@joaofnds/flume/testing";
 import { BrokerDecorator } from "../../src/broker-decorator";
 
@@ -14,6 +14,6 @@ export class StoresWhileDisconnected extends BrokerDecorator {
 	): Promise<void> {
 		if (this.healthy.connected) return this.inner.publish(topic, body, eventId);
 
-		this.healthy.server.append(topic, body);
+		this.healthy.server.append(topic, body, new SystemClock().now().getTime());
 	}
 }

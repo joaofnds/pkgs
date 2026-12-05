@@ -25,6 +25,8 @@ export interface DeliveredMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
+	/** When the broker stored the message, in server time. */
+	readonly storedAtMs: number;
 	readonly instanceId?: string;
 	/**
 	 * Stores the dead letter and settles the delivery, both or neither. Rejects

@@ -59,10 +59,10 @@ export class FakeServer {
 		return broker;
 	}
 
-	append(topic: Topic, body: Bytes): void {
+	append(topic: Topic, body: Bytes, storedAtMs: number): void {
 		this.record(topic, body);
 		this.sequence += 1;
-		const entry = { id: `${this.sequence}`, body };
+		const entry = { id: `${this.sequence}`, body, storedAtMs };
 		this.held.set(topic.name, [...(this.held.get(topic.name) ?? []), entry]);
 
 		for (const group of this.groups.values())
