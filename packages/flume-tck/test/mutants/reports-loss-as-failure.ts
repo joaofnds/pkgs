@@ -30,6 +30,7 @@ export class ReportsLossAsFailure extends BrokerDecorator {
 			terminal: inner.terminal.then(relabel),
 			observeTerminal: (listener) =>
 				inner.observeTerminal((outcome) => listener(relabel(outcome))),
+			observeReadFailures: (listener) => inner.observeReadFailures(listener),
 		};
 
 		return {
