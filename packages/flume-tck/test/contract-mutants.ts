@@ -5,6 +5,7 @@ import { Deliver } from "../src/broker-decorator";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AcknowledgesRedeliveredParks } from "./mutants/acknowledges-redelivered-parks";
 import { AcknowledgesRefusedParks } from "./mutants/acknowledges-refused-parks";
+import { AdmitsEveryRedrive } from "./mutants/admits-every-redrive";
 import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { AnswersHeldWhenFenced } from "./mutants/answers-held-when-fenced";
 import { CapsTheFleet, FleetSeats } from "./mutants/caps-the-fleet";
@@ -538,6 +539,18 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		{
 			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
 			failsOn: "the emit is rejected with the cause the topic's entry gives",
+		},
+	"refuses to list or redrive the parked messages of a subscription whose stored entry holds a setting outside its bound as an invalid record":
+		{
+			decorator: () => (healthy) => new AdmitsEveryRedrive(healthy),
+			failsOn:
+				"listing and redriving each refuse with the cause the subscription's entry gives, and its parked message stays parked",
+		},
+	"refuses to list or redrive the parked messages of a subscription whose stored entry is of a version it does not support as unsupported":
+		{
+			decorator: () => (healthy) => new AdmitsEveryRedrive(healthy),
+			failsOn:
+				"listing and redriving each refuse with the cause the subscription's entry gives, and its parked message stays parked",
 		},
 	"leaves each stored entry it cannot act on as it was stored": {
 		decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),

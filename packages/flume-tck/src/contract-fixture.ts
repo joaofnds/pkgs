@@ -216,6 +216,17 @@ export class ContractFixture {
 		return this.server.storeParkedRecord(this.subscription(name), record);
 	}
 
+	async parkedCount(name: string): Promise<number> {
+		const broker = await this.directBroker();
+		const parked = await broker.parking.list(
+			this.subscription(name),
+			{ limit: 100 },
+			new AbortController().signal,
+		);
+
+		return parked.length;
+	}
+
 	async positionPresent(name: string): Promise<boolean> {
 		const broker = await this.directBroker();
 		const position = await broker.topology.inspectPosition(

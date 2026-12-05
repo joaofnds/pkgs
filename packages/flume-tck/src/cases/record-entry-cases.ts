@@ -1,4 +1,9 @@
-import { PublishRejectedError } from "@joaofnds/flume";
+import {
+	ParkingRejectedError,
+	PermanentFailure,
+	PublishRejectedError,
+} from "@joaofnds/flume";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractCase } from "../contract-case";
 import { ContractFixture } from "../contract-fixture";
@@ -55,6 +60,45 @@ function rejectsAnEmitToATopicWhoseEntry(
 			claim: "the emit is rejected with the cause the topic's entry gives",
 			actual: emitted,
 			expected: cause,
+		});
+	};
+}
+
+function refusesParkingCallsOnASubscriptionWhoseEntry(
+	change: EntryChange,
+	reason: string,
+): ContractCase {
+	return async (fixture) => {
+		const probe = new FakeProbe();
+		const app = fixture.instance({ probe });
+		app.topic(fixture.topic);
+		app.on(
+			fixture.topic,
+			"charge",
+			fixture.handler(async () => {
+				throw new PermanentFailure("the order cannot be charged");
+			}),
+		);
+		await app.start();
+		await app.emit(fixture.topic, 1);
+		await fixture.poll(
+			"the delivery is parked",
+			() => probe.parkedCalls.length > 0,
+		);
+		await fixture.rewriteSubscriptionEntry("charge", change);
+
+		const listed = await app
+			.parked(fixture.topic, "charge", { limit: 100 })
+			.then(() => "listed", parkingRefusal);
+		const redriven = await app
+			.redrive(fixture.topic, "charge", { limit: 100 })
+			.then(() => "redriven", parkingRefusal);
+
+		assertClaim({
+			claim:
+				"listing and redriving each refuse with the cause the subscription's entry gives, and its parked message stays parked",
+			actual: { listed, redriven, parked: await fixture.parkedCount("charge") },
+			expected: { listed: reason, redriven: reason, parked: 1 },
 		});
 	};
 }
@@ -116,6 +160,18 @@ export const recordEntryCases = {
 
 	"rejects an emit to a topic whose stored entry is of a version it does not support as unsupported":
 		rejectsAnEmitToATopicWhoseEntry(
+			{ fields: { version: UNSUPPORTED_VERSION } },
+			"unsupported-record-version",
+		),
+
+	"refuses to list or redrive the parked messages of a subscription whose stored entry holds a setting outside its bound as an invalid record":
+		refusesParkingCallsOnASubscriptionWhoseEntry(
+			{ settings: { maxAttempts: OUTSIDE_ATTEMPTS_BOUND } },
+			"invalid-record",
+		),
+
+	"refuses to list or redrive the parked messages of a subscription whose stored entry is of a version it does not support as unsupported":
+		refusesParkingCallsOnASubscriptionWhoseEntry(
 			{ fields: { version: UNSUPPORTED_VERSION } },
 			"unsupported-record-version",
 		),
@@ -189,4 +245,8 @@ async function declaredEarlier(
 
 function rejectionReason(error: unknown): unknown {
 	return error instanceof PublishRejectedError ? error.reason : error;
+}
+
+function parkingRefusal(error: unknown): unknown {
+	return error instanceof ParkingRejectedError ? error.reason : error;
 }
