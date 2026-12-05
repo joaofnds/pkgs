@@ -54,6 +54,7 @@ export class FakeServer {
 	private replacementsToLose = 0;
 	private readonly parkingRefusals = new Map<string, { error: unknown }>();
 	private readonly lostParkings = new Set<string>();
+	private readonly parkedDeliveries = new Map<string, Set<string>>();
 	private readonly parkingStarts = new Map<string, number>();
 	private readonly redrivenPositions = new Set<number>();
 	private readonly redriveRoutes = new Map<string, GroupEntry[]>();
@@ -100,6 +101,18 @@ export class FakeServer {
 			if (group.sub.topic.equals(topic)) group.offer(entry);
 	}
 
+	/** Stores the dead letter of `delivery` once: a park of a delivery the parking already holds stores nothing, as a broker that deduplicates parks by message ID does. */
+	park(destination: ParkingAddress, frame: Bytes, delivery: string): void {
+		this.acceptParkingWrite(destination);
+		const key = parkingKey(destination);
+		const parked = this.parkedDeliveries.get(key) ?? new Set<string>();
+		if (parked.has(delivery)) return;
+
+		parked.add(delivery);
+		this.parkedDeliveries.set(key, parked);
+		this.published.push(new PublishedMessage(destination, frame));
+	}
+
 	record(destination: Topic | ParkingAddress, body: Bytes): void {
 		if (destination instanceof ParkingAddress)
 			this.acceptParkingWrite(destination);
@@ -126,15 +139,12 @@ export class FakeServer {
 	deleteParking(subscription: SubscriptionAddress): void {
 		const key = subscriptionKey(subscription);
 		this.lostParkings.add(key);
+		this.parkedDeliveries.delete(key);
 		this.parkingStarts.set(key, this.published.length);
 	}
 
 	private acceptParkingWrite(destination: ParkingAddress): void {
-		const key = subscriptionKey({
-			topic: destination.topic,
-			namespace: destination.namespace,
-			name: destination.subscription,
-		});
+		const key = parkingKey(destination);
 		if (this.lostParkings.has(key)) throw new TopologyLostError();
 
 		const refusal = this.parkingRefusals.get(key);
@@ -447,4 +457,12 @@ function parksFor(
 		destination.namespace === subscription.namespace &&
 		destination.subscription === subscription.name
 	);
+}
+
+function parkingKey(destination: ParkingAddress): string {
+	return subscriptionKey({
+		topic: destination.topic,
+		namespace: destination.namespace,
+		name: destination.subscription,
+	});
 }

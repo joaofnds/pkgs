@@ -24,6 +24,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	parked?: PublishedMessage;
 	private ackError: unknown;
 	private parkError: unknown;
+	private parkAcknowledgementError: unknown;
 	private extensionError: unknown;
 	private extensionReply: Promise<void> = Promise.resolve();
 	private claimedElsewhere = false;
@@ -48,6 +49,9 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		if (this.parkError !== undefined) throw this.parkError;
 
 		await this.binding?.publish(destination, frame);
+		if (this.parkAcknowledgementError !== undefined)
+			throw this.parkAcknowledgementError;
+
 		this.parked = new PublishedMessage(destination, frame);
 		this.binding?.settle("parked");
 		return "held";
@@ -65,6 +69,11 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 	failParkWith(error: unknown): void {
 		this.parkError = error;
+	}
+
+	/** Stores each park and then fails it with `error` before acknowledging the delivery, as a broker that parks in two steps does when the second fails. */
+	failParkAcknowledgementWith(error: unknown): void {
+		this.parkAcknowledgementError = error;
 	}
 
 	failAckWith(error: unknown): void {

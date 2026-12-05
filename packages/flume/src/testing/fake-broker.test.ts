@@ -710,6 +710,36 @@ describe(FakeBroker, () => {
 			]);
 		});
 
+		it("redelivers a delivery whose park the server stored without acknowledging, and holds it parked once however often it parks again", async () => {
+			const charge = subscription("charge");
+			const refused = new Error("acknowledgement refused");
+			broker.failParkAcknowledgementsWith(refused);
+			const parks: unknown[] = [];
+			const charging = await member(charge, async (msg) => {
+				parks.push(
+					await msg.park(charge.parkingAddress(), msg.body).catch((e) => e),
+				);
+			});
+			await publish(1);
+			await broker.idle();
+
+			clock.advance(DEFAULT_LEASE_MS);
+			await broker.idle();
+
+			expect([
+				attempts(charging.seen),
+				parks,
+				broker.publishedTo(charge.parkingAddress()).length,
+			]).toEqual([
+				[
+					[1, 1],
+					[1, 2],
+				],
+				[refused, refused],
+				1,
+			]);
+		});
+
 		describe("when the subscription's parking was deleted", () => {
 			it("fails a park with TopologyLostError, ends its consumer as lost and redelivers the delivery once its lease ends", async () => {
 				const charge = subscription("charge");

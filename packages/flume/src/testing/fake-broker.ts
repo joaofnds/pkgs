@@ -62,6 +62,7 @@ export class FakeBroker implements Broker {
 	private deliveriesToLose = 0;
 	private ackError: unknown;
 	private parkError: unknown;
+	private parkAcknowledgementError: unknown;
 	private declareError: unknown;
 	private closeError: unknown;
 	private consumerStopError: unknown;
@@ -273,6 +274,11 @@ export class FakeBroker implements Broker {
 
 	failParksWith(error: unknown): void {
 		this.parkError = error;
+	}
+
+	/** Each park from now on stores its dead letter and then fails with `error`, leaving the delivery pending. */
+	failParkAcknowledgementsWith(error: unknown): void {
+		this.parkAcknowledgementError = error;
 	}
 
 	refusePublishes(cause: PublishRefusedReason): void {
@@ -554,7 +560,11 @@ export class FakeBroker implements Broker {
 						);
 
 					try {
-						this.server.record(destination, frame);
+						this.server.park(
+							destination,
+							frame,
+							`${delivery.entry.route}:${delivery.entry.id}`,
+						);
 					} catch (cause) {
 						if (cause instanceof TopologyLostError)
 							this.lose((lost) => lost.key() === sub.key());
@@ -565,6 +575,8 @@ export class FakeBroker implements Broker {
 		);
 		if (this.ackError !== undefined) delivered.failAckWith(this.ackError);
 		if (this.parkError !== undefined) delivered.failParkWith(this.parkError);
+		if (this.parkAcknowledgementError !== undefined)
+			delivered.failParkAcknowledgementWith(this.parkAcknowledgementError);
 
 		return delivered;
 	}
