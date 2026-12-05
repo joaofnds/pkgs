@@ -610,6 +610,24 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when two compare-and-sets replace one entry at once", () => {
+		it("lets only one of them replace it", async () => {
+			const broker = await connectedBroker();
+			const entry = { kind: "topic", topic: uniqueTopic() } as const;
+			const [current, first, second] = ["current", "first", "second"].map(
+				(text) => new TextEncoder().encode(text),
+			);
+			await broker.topology.createEntry(entry, current);
+
+			const replaced = await Promise.all([
+				broker.topology.replaceEntry(entry, current, first),
+				broker.topology.replaceEntry(entry, current, second),
+			]);
+
+			expect(replaced.filter(Boolean)).toHaveLength(1);
+		});
+	});
+
 	describe("when a compare-and-set cannot read the entry it replaces", () => {
 		it("leaves no watch behind to abort the next compare-and-set", async () => {
 			const broker = await connectedBroker();

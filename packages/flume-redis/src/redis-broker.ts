@@ -40,6 +40,7 @@ import { RedisConnectionState } from "./redis-connection-state";
 import { ENVELOPE_FIELD, topicStreamKey } from "./redis-keys";
 import { requireSupportedServer } from "./redis-server-version";
 import { RedisTopologyStore } from "./redis-topology-store";
+import { RedisTransactions } from "./redis-transactions";
 
 export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
 	return (instance) => new RedisBroker(instance, options);
@@ -72,7 +73,10 @@ export class RedisBroker implements Broker {
 		this.control = control.connection;
 		this.publishing = publishing.connection;
 		this.transaction = transaction.connection;
-		this.topology = new RedisTopologyStore(this.control, this.transaction);
+		this.topology = new RedisTopologyStore(
+			this.control,
+			new RedisTransactions(this.transaction),
+		);
 		this.state = new RedisConnectionState(
 			this.connections(),
 			new GuardedBrokerProbe(options.probe ?? new LoggingBrokerProbe()),

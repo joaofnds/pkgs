@@ -26,6 +26,7 @@ import {
 	topicEntryKey,
 	topicStreamKey,
 } from "./redis-keys";
+import { RedisTransactions } from "./redis-transactions";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
 
 const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
@@ -36,7 +37,7 @@ const KEY_OF_ANOTHER_TYPE = Buffer.alloc(0);
 export class RedisTopologyStore implements TopologyStore {
 	constructor(
 		private readonly control: RedisConnection,
-		private readonly transaction: RedisConnection,
+		private readonly transactions: RedisTransactions,
 	) {}
 
 	async serverTime(): Promise<number> {
@@ -78,7 +79,9 @@ export class RedisTopologyStore implements TopologyStore {
 		const key = entryKey(address);
 		if ((await this.control.exists(key)) === 1) return;
 
-		await this.transaction.set(key, asBuffer(entry), { condition: "NX" });
+		await this.transactions.run((connection) =>
+			connection.set(key, asBuffer(entry), { condition: "NX" }),
+		);
 	}
 
 	replaceEntry(
@@ -89,33 +92,26 @@ export class RedisTopologyStore implements TopologyStore {
 		return refusedForMemory(() => this.swapEntry(address, current, next));
 	}
 
-	private async swapEntry(
+	private swapEntry(
 		address: TopologyEntryAddress,
 		current: Bytes,
 		next: Bytes,
 	): Promise<boolean> {
 		const key = entryKey(address);
-		await this.transaction.watch(key);
 
-		const stored = await this.transaction
-			.withTypeMapping(BINARY_REPLIES)
-			.get(key)
-			.catch(async (cause: unknown) => {
-				await this.transaction.unwatch().catch(() => {});
+		return this.transactions.run(async (connection) => {
+			await connection.watch(key);
+			const stored = await connection.withTypeMapping(BINARY_REPLIES).get(key);
+			if (stored === null || !stored.equals(current)) return false;
+
+			try {
+				await connection.multi().set(key, asBuffer(next)).exec();
+				return true;
+			} catch (cause) {
+				if (cause instanceof WatchError) return false;
 				throw cause;
-			});
-		if (stored === null || !stored.equals(current)) {
-			await this.transaction.unwatch();
-			return false;
-		}
-
-		try {
-			await this.transaction.multi().set(key, asBuffer(next)).exec();
-			return true;
-		} catch (cause) {
-			if (cause instanceof WatchError) return false;
-			throw cause;
-		}
+			}
+		});
 	}
 
 	async inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
