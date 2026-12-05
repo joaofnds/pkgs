@@ -28,7 +28,8 @@ describe("broker contract cases", () => {
 						name: "mutant",
 						deliveryTimeoutMs: 100,
 						retryLatenessMs: 0,
-						server: () => fakeBrokerServer(mutant.decorator()),
+						server: () =>
+							fakeBrokerServer(mutant.decorator(), mutant.server?.()),
 					},
 					contractCases[name as ContractCaseName],
 				),

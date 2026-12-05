@@ -16,16 +16,15 @@ const DRIFTED_TOPIC_SETTINGS: readonly BrokerSetting[] = [
 
 export function fakeBrokerServer(
 	decorate: (healthy: FakeBroker) => Broker = (healthy) => healthy,
+	server = new FakeServer({ clock: new SystemClock() }),
 ): BrokerServer {
-	const server = new FakeServer({ clock: new SystemClock() });
-
 	return {
 		broker: (instance: FlumeInstance) => decorate(server.connect(instance)),
 		refusingAcknowledgements: async () => (instance: FlumeInstance) => {
 			const healthy = server.connect(instance);
 			const refusal = new Error("the server refuses acknowledgements");
 			healthy.failAcksWith(refusal);
-			healthy.failParksWith(refusal);
+			healthy.failParkAcknowledgementsWith(refusal);
 			return decorate(healthy);
 		},
 		losingADelivery: async () => ({

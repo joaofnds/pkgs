@@ -1,5 +1,5 @@
-import { Broker } from "@joaofnds/flume";
-import { FakeBroker } from "@joaofnds/flume/testing";
+import { Broker, SystemClock } from "@joaofnds/flume";
+import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import { ContractCaseName } from "../src";
 import { Deliver } from "../src/broker-decorator";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
@@ -36,6 +36,7 @@ import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
 import { OverwritesEntries } from "./mutants/overwrites-entries";
 import { OwnsSubscriptionEntriesAsTopic } from "./mutants/owns-subscription-entries-as-topic";
 import { ParksAsFenced } from "./mutants/parks-as-fenced";
+import { ParksWithoutDeduplication } from "./mutants/parks-without-deduplication";
 import { PublishesToDeletedTopics } from "./mutants/publishes-to-deleted-topics";
 import { PublishesTwice } from "./mutants/publishes-twice";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
@@ -72,6 +73,7 @@ export type Decorate = (healthy: FakeBroker) => Broker;
 
 export interface Mutant {
 	readonly decorator: () => Decorate;
+	readonly server?: () => FakeServer;
 	readonly failsOn: string;
 }
 
@@ -389,7 +391,8 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"parks a delivery once when the instance that parked it dies before acknowledging it, and another instance parks it again":
 		{
-			decorator: () => (healthy) => new AcknowledgesRedeliveredParks(healthy),
+			decorator: () => (healthy) => healthy,
+			server: () => new ParksWithoutDeduplication({ clock: new SystemClock() }),
 			failsOn: "the subscription holds one parked message for the delivery",
 		},
 	"ends a subscription as lost when its park finds the parking deleted outside flume, and parks the delivery it left pending once a recreate makes the parking again":
