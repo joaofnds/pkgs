@@ -60,6 +60,7 @@ import { RetriesAtOnce } from "./mutants/retries-at-once";
 import { RunsPastItsSlots } from "./mutants/runs-past-its-slots";
 import { SizesEntriesAtFirstWrite } from "./mutants/sizes-entries-at-first-write";
 import { SpendsAttemptsBehindParks } from "./mutants/spends-attempts-behind-parks";
+import { StallsOnLostPositions } from "./mutants/stalls-on-lost-positions";
 import { StampsAnHourLate } from "./mutants/stamps-an-hour-late";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 import { StoresAnotherLease } from "./mutants/stores-another-lease";
@@ -530,6 +531,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) =>
 				new ReportsReplacementsWithoutWriting(healthy),
 			failsOn: "the running subscription ends as retired",
+		},
+	"ends a subscription retired while its only slot is busy, between its reads, as retired":
+		{
+			decorator: () => (healthy) => new StallsOnLostPositions(healthy),
+			failsOn: "the retired subscription ends",
 		},
 	"retires a topic whose subscriptions are all retired by writing its entry as a tombstone and deleting its stream":
 		{

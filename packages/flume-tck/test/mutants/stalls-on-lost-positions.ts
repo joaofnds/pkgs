@@ -1,0 +1,44 @@
+import {
+	ConsumerObservation,
+	ConsumerOutcome,
+	ConsumerState,
+	PreparedConsumer,
+	Subscription,
+	SubscriptionLease,
+} from "@joaofnds/flume";
+import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+
+function isLoss(state: ConsumerState): boolean {
+	return state.status === "terminal" && state.reason === "lost";
+}
+
+export class StallsOnLostPositions extends BrokerDecorator {
+	override async prepare(
+		sub: Subscription,
+		lease: SubscriptionLease,
+		deliver: Deliver,
+		signal?: AbortSignal,
+	): Promise<PreparedConsumer> {
+		const prepared = await this.inner.prepare(sub, lease, deliver, signal);
+		const inner = prepared.lifetime;
+		const lifetime: ConsumerObservation = {
+			get state(): ConsumerState {
+				return isLoss(inner.state) ? { status: "stalled" } : inner.state;
+			},
+			terminal: inner.terminal.then((outcome) =>
+				isLoss(outcome) ? new Promise<ConsumerOutcome>(() => {}) : outcome,
+			),
+			observeTerminal: (listener) =>
+				inner.observeTerminal((outcome) => {
+					if (!isLoss(outcome)) listener(outcome);
+				}),
+			observeReadFailures: (listener) => inner.observeReadFailures(listener),
+		};
+
+		return {
+			lifetime,
+			activate: () => prepared.activate(),
+			stop: () => prepared.stop(),
+		};
+	}
+}

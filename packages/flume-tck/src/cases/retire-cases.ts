@@ -115,6 +115,37 @@ export const retireCases = {
 			});
 		},
 
+	"ends a subscription retired while its only slot is busy, between its reads, as retired":
+		async (fixture: ContractFixture) => {
+			const busy = fixture.gate();
+			const handler = fixture.handler(() => busy.passed);
+			const app = fixture.instance();
+			app.topic(fixture.topic);
+			const charge = app.on(fixture.topic, "charge", handler, { slots: 1 });
+			await app.start();
+			await app.emit(fixture.topic, 1);
+			await fixture.until(
+				"the handler holds the only slot",
+				() => handler.events.items.length === 1,
+			);
+
+			await fixture
+				.instance()
+				.retire([{ topic: fixture.topic, subscription: "charge" }]);
+			busy.open();
+			await fixture.poll(
+				"the retired subscription ends",
+				() => charge.state.status === "terminal",
+			);
+
+			assertClaim({
+				claim:
+					"the subscription retired between its reads ends as retired, never as a lost position",
+				actual: ending(charge.state),
+				expected: { reason: "retired" },
+			});
+		},
+
 	"retires a topic whose subscriptions are all retired by writing its entry as a tombstone and deleting its stream":
 		async (fixture: ContractFixture) => {
 			await declaredCharge(fixture);
