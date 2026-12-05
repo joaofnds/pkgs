@@ -14,7 +14,7 @@ export const routingCases = {
 			consumers.map((handler) => {
 				const app = fixture.instance();
 				app.topic(fixture.topic);
-				app.on(fixture.topic, "charge", handler);
+				app.on(fixture.topic, "charge", handler, { slots: 1 });
 				return app.start();
 			}),
 		);
