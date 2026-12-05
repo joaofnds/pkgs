@@ -17,7 +17,6 @@ import {
 	RedisReadingConnection,
 } from "./redis-connection";
 import { RedisDeliveredMessage } from "./redis-delivered-message";
-import { redriveStreamKey, topicStreamKey } from "./redis-keys";
 import { RedisRoute } from "./redis-route";
 import { RedisTransactions } from "./redis-transactions";
 
@@ -50,8 +49,8 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 			instance,
 			lost: (cause: TopologyLostError) => this.end("lost", cause),
 		};
-		this.topic = new RedisRoute(topicStreamKey(sub.topic), context);
-		this.redrive = new RedisRoute(redriveStreamKey(sub), context);
+		this.topic = new RedisRoute("topic", context);
+		this.redrive = new RedisRoute("redrive", context);
 	}
 
 	async activate(): Promise<void> {

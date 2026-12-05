@@ -1,6 +1,7 @@
 import {
 	Bytes,
 	DeliveredMessage,
+	DeliveryRoute,
 	Hold,
 	ParkingAddress,
 	Topic,
@@ -30,6 +31,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 
 	private constructor(
 		readonly topic: Topic,
+		readonly route: DeliveryRoute,
 		readonly id: string,
 		readonly deliveryCount: number,
 		readonly body: Bytes,
@@ -41,6 +43,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 
 	static read(entry: {
 		topic: Topic;
+		route: DeliveryRoute;
 		id: string;
 		fields: Record<string, unknown>;
 		deliveryCount: number;
@@ -51,6 +54,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		if (envelope instanceof Uint8Array && names.length === 1)
 			return new RedisDeliveredMessage(
 				entry.topic,
+				entry.route,
 				entry.id,
 				entry.deliveryCount,
 				envelope,
@@ -59,6 +63,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 
 		return new RedisDeliveredMessage(
 			entry.topic,
+			entry.route,
 			entry.id,
 			entry.deliveryCount,
 			new Uint8Array(),

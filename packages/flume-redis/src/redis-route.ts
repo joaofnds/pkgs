@@ -1,5 +1,6 @@
 import {
 	Bytes,
+	DeliveryRoute,
 	extensionIntervalMs,
 	FlumeInstance,
 	Hold,
@@ -16,7 +17,13 @@ import { ParkAbortedError } from "./park-aborted-error";
 import { ParkWaitExceededError } from "./park-wait-exceeded-error";
 import { RedisConnection, RedisReadingConnection } from "./redis-connection";
 import { HeldEntry, RedisDeliveredMessage } from "./redis-delivered-message";
-import { DEAD_LETTER_FIELD, groupName, parkingStreamKey } from "./redis-keys";
+import {
+	DEAD_LETTER_FIELD,
+	groupName,
+	parkingStreamKey,
+	redriveStreamKey,
+	topicStreamKey,
+} from "./redis-keys";
 import { RedisTransactions } from "./redis-transactions";
 
 export const COMPETING_CONSUMER = "competing";
@@ -38,15 +45,20 @@ export interface RouteContext {
  * stream or its redrive stream, with the deliveries held on it settled there.
  */
 export class RedisRoute {
+	private readonly stream: string;
 	private readonly group: string;
 	private readonly acknowledgements = new AcknowledgementBatch(async (ids) => {
 		await this.context.control.xAck(this.stream, this.group, [...ids]);
 	});
 
 	constructor(
-		private readonly stream: string,
+		private readonly route: DeliveryRoute,
 		private readonly context: RouteContext,
 	) {
+		this.stream =
+			route === "topic"
+				? topicStreamKey(context.sub.topic)
+				: redriveStreamKey(context.sub);
 		this.group = groupName(context.sub);
 	}
 
@@ -107,6 +119,7 @@ export class RedisRoute {
 	): RedisDeliveredMessage {
 		return RedisDeliveredMessage.read({
 			topic: this.context.sub.topic,
+			route: this.route,
 			id,
 			fields,
 			deliveryCount,
