@@ -8,6 +8,7 @@ import {
 	DeliveryMode,
 	DuplicateSubscriptionError,
 	Envelope,
+	type Event,
 	type EventHandler,
 	Flume,
 	FlumeAlreadyStartedError,
@@ -20,6 +21,8 @@ import {
 	InvalidNameError,
 	JsonCodec,
 	type ParkedMessage,
+	ParkingAddress,
+	ParkingRejectedError,
 	PermanentFailure,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -582,6 +585,249 @@ describe(Flume, () => {
 				).toEqual(
 					new InvalidFlumeConfigurationError({
 						field: "parked.limit",
+						requirement: "an integer from 1 through 100",
+					}),
+				);
+			});
+		});
+	});
+
+	describe("redrive", () => {
+		class DecliningUntilFixed implements EventHandler {
+			readonly runs: [string, number][] = [];
+			fixed = false;
+
+			async handle(event: Event): Promise<void> {
+				this.runs.push([event.id, event.deliveryCount]);
+				if (!this.fixed) throw new Error("the card is declined");
+			}
+		}
+
+		let charge: DecliningUntilFixed;
+		let refund: DecliningUntilFixed;
+
+		beforeEach(async () => {
+			charge = new DecliningUntilFixed();
+			refund = new DecliningUntilFixed();
+			const twice = { retry: new RetryPolicy({ maxAttempts: 2 }) };
+			flume.topic("orders");
+			flume.on("orders", "charge", charge, twice);
+			flume.on("orders", "refund", refund, twice);
+			await flume.start();
+
+			for (const id of ["first", "second", "third"])
+				await flume.emit("orders", id, { id });
+			await broker.idle();
+			clock.advance(lowestFirstRetryDelayMs);
+			await broker.idle();
+			charge.fixed = true;
+			refund.fixed = true;
+		});
+
+		it("sends the oldest parked messages back to the subscription as first attempts, up to its limit", async () => {
+			const redriven = await flume.redrive("orders", "charge", { limit: 2 });
+			await broker.idle();
+
+			expect([redriven, charge.runs.slice(6)]).toEqual([
+				{ moved: 2, skipped: [] },
+				[
+					["first", 1],
+					["second", 1],
+				],
+			]);
+		});
+
+		it("leaves parked only the messages past its limit", async () => {
+			await flume.redrive("orders", "charge", { limit: 2 });
+
+			const parked = await flume.parked("orders", "charge", { limit: 100 });
+
+			expect(
+				parked.map(
+					(message) =>
+						message.kind === "dead-letter" && [
+							message.eventId?.value,
+							message.deliveryCount,
+						],
+				),
+			).toEqual([["third", 2]]);
+		});
+
+		it("moves each parked message once across redrives", async () => {
+			await flume.redrive("orders", "charge", { limit: 2 });
+
+			const rest = await flume.redrive("orders", "charge", { limit: 100 });
+			await broker.idle();
+
+			expect([rest, charge.runs.slice(6).map(([id]) => id)]).toEqual([
+				{ moved: 1, skipped: [] },
+				["first", "second", "third"],
+			]);
+		});
+
+		it("sends nothing to a sibling subscription", async () => {
+			await flume.redrive("orders", "charge", { limit: 100 });
+			await broker.idle();
+
+			expect(refund.runs.length).toBe(6);
+		});
+
+		function chargeParking(): ParkingAddress {
+			return billingSubscription("orders", "charge", charge).parkingAddress();
+		}
+
+		async function stillParked(): Promise<unknown[]> {
+			const parked = await flume.parked("orders", "charge", { limit: 100 });
+			return parked.map((message) => message.position);
+		}
+
+		describe("when a parked record does not decode", () => {
+			it("leaves it parked and lists it as skipped", async () => {
+				server.record(chargeParking(), new Uint8Array([4]));
+
+				const redriven = await flume.redrive("orders", "charge", {
+					limit: 100,
+				});
+
+				expect([redriven, await stillParked()]).toEqual([
+					{
+						moved: 3,
+						skipped: [
+							{
+								kind: "undecodable",
+								position: expect.any(String),
+								error: new TruncatedDeadLetterError(1),
+							},
+						],
+					},
+					redriven.skipped.map((message) => message.position),
+				]);
+			});
+		});
+
+		describe("when a message was parked as an invalid envelope", () => {
+			it("leaves it parked and lists it as skipped", async () => {
+				server.record(
+					chargeParking(),
+					new DeadLetter({
+						body: Uint8Array.of(1),
+						details: {
+							source: { cause: "invalid-envelope", brokerId: "7" },
+							destination: chargeParking(),
+							deliveryCount: 1,
+							parkedAt: startedAt,
+						},
+					}).toBytes(),
+				);
+
+				const redriven = await flume.redrive("orders", "charge", {
+					limit: 100,
+				});
+
+				expect([
+					redriven.moved,
+					redriven.skipped.map(
+						(message) => message.kind === "dead-letter" && message.cause,
+					),
+					await stillParked(),
+				]).toEqual([
+					3,
+					["invalid-envelope"],
+					redriven.skipped.map((message) => message.position),
+				]);
+			});
+		});
+
+		describe("when the subscription's entries leave nothing to redrive", () => {
+			it.each([
+				[
+					"the subscription is retired",
+					() => retireSubscription(server, "charge"),
+					"retired",
+				],
+				[
+					"the topic is retired",
+					() => retireTopic(server, "orders"),
+					"retired",
+				],
+				[
+					"the subscription is broadcast",
+					() =>
+						rewritten(server, subscriptionAddress("charge"), {
+							settings: { delivery: DeliveryMode.Broadcast },
+						}),
+					"broadcast",
+				],
+				[
+					"the subscription's entry holds an unsupported version",
+					() =>
+						rewritten(server, subscriptionAddress("charge"), { version: 99 }),
+					"unsupported-record-version",
+				],
+				[
+					"the topic's entry is invalid",
+					() =>
+						rewritten(server, topicAddress("orders"), {
+							settings: { maxAgeMs: -1 },
+						}),
+					"invalid-record",
+				],
+			])("refuses when %s, and moves nothing", async (_, change, reason) => {
+				change();
+
+				const refusal = await rejectionOf(
+					flume.redrive("orders", "charge", { limit: 100 }),
+				);
+
+				expect([refusal, (await stillParked()).length]).toEqual([
+					expect.objectContaining({
+						constructor: ParkingRejectedError,
+						reason,
+					}),
+					3,
+				]);
+			});
+
+			it("refuses a subscription the record does not hold", async () => {
+				const refusal = await rejectionOf(
+					flume.redrive("orders", "unknown", { limit: 100 }),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: ParkingRejectedError,
+						reason: "not-declared",
+					}),
+				);
+			});
+		});
+
+		describe("when the broker does not answer before its deadline", () => {
+			it("rejects with DeadlineExceededError naming the redrive", async () => {
+				broker.holdParking();
+				const redrive = flume.redrive("orders", "charge", {
+					limit: 1,
+					deadlineMs: 1_000,
+				});
+
+				clock.advance(1_000);
+
+				expect(await rejectionOf(redrive)).toEqual(
+					new DeadlineExceededError({
+						operation: "redrive",
+						deadlineMs: 1_000,
+					}),
+				);
+			});
+		});
+
+		describe("when its limit is outside 1 to 100", () => {
+			it.each([0, 101, 1.5])("refuses %p", async (limit) => {
+				expect(
+					await rejectionOf(flume.redrive("orders", "charge", { limit })),
+				).toEqual(
+					new InvalidFlumeConfigurationError({
+						field: "redrive.limit",
 						requirement: "an integer from 1 through 100",
 					}),
 				);

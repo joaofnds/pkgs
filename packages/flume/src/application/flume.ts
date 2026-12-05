@@ -51,6 +51,7 @@ import { FlumeStoppedError } from "./flume-stopped-error";
 import { GuardedProbe } from "./guarded-probe";
 import { LossCheckingConsumer } from "./loss-checking-consumer";
 import { ParkedMessage, parkedMessage } from "./parked-message";
+import { redriveRules } from "./redrive-rules";
 import { RegistrationClosedError } from "./registration-closed-error";
 import { RollbackFailedError } from "./rollback-failed-error";
 import { ServerClock } from "./server-clock";
@@ -97,12 +98,18 @@ export interface RetireOptions {
 }
 
 export interface ParkedOptions {
-	/** How many to list, from 1 through `MAX_PARKED_LIMIT`. */
+	/** How many parked messages to list or redrive, from 1 through `MAX_PARKED_LIMIT`. */
 	readonly limit: number;
-	/** The position of a message an earlier listing returned; the listing starts after it. */
+	/** The position of a message an earlier call returned; the call starts after it. */
 	readonly after?: string;
 	readonly signal?: AbortSignal;
 	readonly deadlineMs?: number;
+}
+
+/** What a redrive did: how many parked messages went back, and those it left parked since they cannot run again. */
+export interface RedriveResult {
+	readonly moved: number;
+	readonly skipped: readonly ParkedMessage[];
 }
 
 export const MAX_PARKED_LIMIT = 100;
@@ -376,6 +383,53 @@ export class Flume {
 		subscription: string,
 		options: ParkedOptions,
 	): Promise<readonly ParkedMessage[]> {
+		const entries = await this.throughParking(
+			"parked",
+			topic,
+			subscription,
+			options,
+			(address, page, bounded) =>
+				this.broker.parking.list(address, page, bounded),
+		);
+		return entries.map(parkedMessage);
+	}
+
+	/**
+	 * Sends the subscription's oldest parked messages back to it alone, each
+	 * as a first attempt, and leaves parked those that cannot run again.
+	 * Rejects with `ParkingRejectedError` unless the topic and the
+	 * subscription are active and the subscription is competing.
+	 */
+	async redrive(
+		topic: string,
+		subscription: string,
+		options: ParkedOptions,
+	): Promise<RedriveResult> {
+		const outcome = await this.throughParking(
+			"redrive",
+			topic,
+			subscription,
+			options,
+			(address, page, bounded) =>
+				this.broker.parking.redrive(address, page, redriveRules, bounded),
+		);
+		return {
+			moved: outcome.moved,
+			skipped: outcome.skipped.map(parkedMessage),
+		};
+	}
+
+	private async throughParking<T>(
+		operation: "parked" | "redrive",
+		topic: string,
+		subscription: string,
+		options: ParkedOptions,
+		call: (
+			address: SubscriptionAddress,
+			page: ParkingPage,
+			bounded: AbortSignal,
+		) => Promise<T>,
+	): Promise<T> {
 		const {
 			limit,
 			after,
@@ -383,9 +437,9 @@ export class Flume {
 			deadlineMs = DEFAULT_PARKED_DEADLINE_MS,
 			...unsupported
 		} = options;
-		refuseUnsupportedOptions(unsupported, "parked");
-		requireTimerDelay("parked.deadlineMs", deadlineMs);
-		requireParkedLimit(limit);
+		refuseUnsupportedOptions(unsupported, operation);
+		requireTimerDelay(`${operation}.deadlineMs`, deadlineMs);
+		requireParkedLimit(`${operation}.limit`, limit);
 		const address = new SubscriptionAddress({
 			topic: new Topic(topic),
 			namespace: this.namespace,
@@ -394,19 +448,10 @@ export class Flume {
 		const page: ParkingPage =
 			after === undefined ? { limit } : { limit, after };
 
-		const entries = await this.within(
-			"parked",
-			deadlineMs,
-			signal,
-			async (bounded) => {
-				bounded.throwIfAborted();
-				return untilAborted(
-					this.broker.parking.list(address, page, bounded),
-					bounded,
-				);
-			},
-		);
-		return entries.map(parkedMessage);
+		return this.within(operation, deadlineMs, signal, async (bounded) => {
+			bounded.throwIfAborted();
+			return untilAborted(call(address, page, bounded), bounded);
+		});
 	}
 
 	private refuseUnlessIdle(): void {
@@ -661,10 +706,10 @@ function requireDeclarationMode(mode: DeclarationMode): void {
 		});
 }
 
-function requireParkedLimit(limit: number): void {
+function requireParkedLimit(field: string, limit: number): void {
 	if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PARKED_LIMIT)
 		throw new InvalidFlumeConfigurationError({
-			field: "parked.limit",
+			field,
 			requirement: `an integer from 1 through ${MAX_PARKED_LIMIT}`,
 		});
 }

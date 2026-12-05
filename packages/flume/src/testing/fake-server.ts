@@ -13,6 +13,8 @@ import { FlumeInstance } from "../ports/flume-instance";
 import {
 	ParkedEntry,
 	ParkingPage,
+	RedriveOutcome,
+	RedriveRules,
 	unlistedPosition,
 } from "../ports/parking-store";
 import { TopologyLostError } from "../ports/topology-lost-error";
@@ -53,6 +55,8 @@ export class FakeServer {
 	private readonly parkingRefusals = new Map<string, { error: unknown }>();
 	private readonly lostParkings = new Set<string>();
 	private readonly parkingStarts = new Map<string, number>();
+	private readonly redrivenPositions = new Set<number>();
+	private readonly redriveRoutes = new Map<string, GroupEntry[]>();
 	private readonly clock?: Clock;
 
 	/** A server given a clock keeps its own time; one without answers with the clock of the instance that asks. */
@@ -215,8 +219,14 @@ export class FakeServer {
 
 		this.seedPosition(subscription, []);
 		if (subscription.delivery === DeliveryMode.Competing)
-			this.group(subscription.key(), subscription);
+			this.offerRedriven(this.group(subscription.key(), subscription));
 		if (start === "retained") this.offerHeld(subscription);
+	}
+
+	private offerRedriven(group: FakeGroup): void {
+		const waiting = this.redriveRoutes.get(group.sub.key()) ?? [];
+		this.redriveRoutes.delete(group.sub.key());
+		for (const entry of waiting) group.offer(entry);
 	}
 
 	private offerHeld(subscription: Subscription): void {
@@ -307,6 +317,54 @@ export class FakeServer {
 		this.groups.delete(key);
 	}
 
+	/** Moves the page's parked entries that `rules` choose to the subscription's group as new entries, or keeps them on its redrive route until a group exists. */
+	redrive(
+		subscription: SubscriptionAddress,
+		page: ParkingPage,
+		rules: RedriveRules,
+		storedAtMs: number,
+	): RedriveOutcome {
+		rules.admit({
+			topic: this.readEntry({ kind: "topic", topic: subscription.topic }),
+			subscription: this.readEntry({ kind: "subscription", subscription }),
+		});
+		const skipped: ParkedEntry[] = [];
+		let moved = 0;
+
+		for (const entry of this.parkedEntries(subscription, page)) {
+			const choice = rules.choose(entry);
+			if (choice.kind === "skip") {
+				skipped.push(entry);
+				continue;
+			}
+
+			this.redrivenPositions.add(Number(entry.position));
+			this.sequence += 1;
+			this.routeRedriven(subscription, {
+				id: `${this.sequence}`,
+				body: choice.envelope,
+				storedAtMs,
+			});
+			moved += 1;
+		}
+
+		return { moved, skipped };
+	}
+
+	private routeRedriven(
+		subscription: SubscriptionAddress,
+		entry: GroupEntry,
+	): void {
+		const group = this.groups.get(subscription.key());
+		if (group) {
+			group.offer(entry);
+			return;
+		}
+
+		const route = this.redriveRoutes.get(subscription.key()) ?? [];
+		this.redriveRoutes.set(subscription.key(), [...route, entry]);
+	}
+
 	/** Lists the subscription's parking records, each at its index among everything published. */
 	parkedEntries(
 		subscription: SubscriptionAddress,
@@ -317,6 +375,7 @@ export class FakeServer {
 		const entries: ParkedEntry[] = [];
 		for (const [index, { destination, body }] of this.published.entries()) {
 			if (index <= after || index < start) continue;
+			if (this.redrivenPositions.has(index)) continue;
 			if (!parksFor(destination, subscription)) continue;
 
 			entries.push({ kind: "frame", position: String(index), frame: body });

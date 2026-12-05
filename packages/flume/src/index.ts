@@ -14,6 +14,7 @@ export * from "./application/flume-busy-error";
 export * from "./application/flume-stopped-error";
 export * from "./application/guarded-probe";
 export type * from "./application/parked-message";
+export * from "./application/parking-rejected-error";
 export {
 	PUBLISH_WINDOW_MAX_BYTES,
 	PUBLISH_WINDOW_MAX_COUNT,

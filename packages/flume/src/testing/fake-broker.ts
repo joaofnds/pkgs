@@ -136,6 +136,22 @@ export class FakeBroker implements Broker {
 
 				return this.server.parkedEntries(subscription, page);
 			},
+			redrive: async (subscription, page, rules) => {
+				if (!this.isConnected)
+					throw new TopologyReadRefusedError("disconnected");
+				if (this.parkingHold)
+					await untilAborted(
+						new Promise<never>(() => {}),
+						this.parkingHold.signal,
+					);
+
+				return this.server.redrive(
+					subscription,
+					page,
+					rules,
+					this.server.nowMs(this.instance.clock),
+				);
+			},
 		};
 	}
 
@@ -202,7 +218,7 @@ export class FakeBroker implements Broker {
 		this.prepareHold = new AbortController();
 	}
 
-	/** Holds every parking listing until the broker closes. */
+	/** Holds every parking listing and redrive until the broker closes. */
 	holdParking(): void {
 		this.parkingHold = new AbortController();
 	}

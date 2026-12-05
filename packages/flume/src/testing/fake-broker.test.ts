@@ -327,6 +327,31 @@ describe(FakeBroker, () => {
 			expect(attempts(late.seen)).toEqual([[1, 1]]);
 		});
 
+		it("keeps what a redrive moves while the subscription's position is lost, and delivers it as attempt 1 once a create makes the position again", async () => {
+			const audit = subscription("audit");
+			broker.server.createPosition(audit, "new");
+			broker.server.record(audit.parkingAddress(), Uint8Array.of(5));
+			broker.server.deletePosition(audit);
+			await broker.parking.redrive(
+				audit,
+				{ limit: 10 },
+				{
+					admit: () => {},
+					choose: (entry) =>
+						entry.kind === "frame"
+							? { kind: "move", envelope: entry.frame }
+							: { kind: "skip" },
+				},
+				new AbortController().signal,
+			);
+
+			broker.server.createPosition(audit, "new");
+			const late = await member(audit, ack);
+			await broker.idle();
+
+			expect(attempts(late.seen)).toEqual([[5, 1]]);
+		});
+
 		it("delivers every message to each subscription of the topic", async () => {
 			const charge = await member(subscription("charge"), ack);
 			const audit = await member(subscription("audit"), ack);
