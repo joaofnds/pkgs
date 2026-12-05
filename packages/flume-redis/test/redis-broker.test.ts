@@ -941,6 +941,8 @@ describe("RedisBroker", () => {
 			});
 
 			describe("when another instance may hold it", () => {
+				const OTHER_CLAIM_IDLE_MS = 1_000;
+
 				async function claimed(through?: FaultProxy) {
 					const topic = uniqueTopic();
 					const broker = await connectedBroker(flumeInstance(), through?.url);
@@ -965,7 +967,14 @@ describe("RedisBroker", () => {
 				}
 
 				function claimElsewhere(stream: string, id: string) {
-					return inspector.xClaim(stream, "shipping:label", "competing", 0, id);
+					return inspector.xClaim(
+						stream,
+						"shipping:label",
+						"competing",
+						0,
+						id,
+						{ IDLE: OTHER_CLAIM_IDLE_MS },
+					);
 				}
 
 				function handBackStale(stream: string, id: string) {
@@ -1007,7 +1016,9 @@ describe("RedisBroker", () => {
 					const holds = [await msg.extend(), await msg.nack()];
 
 					expect(holds).toEqual(["fenced", "fenced"]);
-					expect(await idleMs(stream, id)).toBeLessThan(DEFAULT_LEASE_MS);
+					const idle = await idleMs(stream, id);
+					expect(idle).toBeGreaterThanOrEqual(OTHER_CLAIM_IDLE_MS);
+					expect(idle).toBeLessThan(DEFAULT_LEASE_MS);
 				});
 
 				it("finds a delivery fenced once its entry left the pending list", async () => {
