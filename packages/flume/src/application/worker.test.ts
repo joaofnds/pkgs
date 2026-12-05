@@ -36,6 +36,7 @@ import {
 	type Probe,
 	RetryPolicy,
 	Subscription,
+	type SubscriptionLease,
 	Topic,
 	Worker,
 	WorkerAlreadyStartedError,
@@ -75,9 +76,10 @@ class CapturingConsumer implements Consumer {
 
 	prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, (msg) => {
+		return this.inner.prepare(sub, lease, (msg) => {
 			if (msg instanceof FakeDeliveredMessage) this.delivered.push(msg);
 
 			return deliver(msg);
@@ -90,6 +92,7 @@ class CallbackConsumer implements Consumer {
 
 	async prepare(
 		_sub: Subscription,
+		_lease: SubscriptionLease,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		this.deliver = deliver;
@@ -115,9 +118,10 @@ class StopOverridingConsumer implements Consumer {
 
 	async prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		const running = await this.inner.prepare(sub, deliver);
+		const running = await this.inner.prepare(sub, lease, deliver);
 		const stop = this.stops.get(sub.name);
 		if (!stop) return running;
 
@@ -402,8 +406,8 @@ describe(Worker, () => {
 			cause: new Error("native message exceeds live frame limit"),
 		};
 		const consumer: Consumer = {
-			prepare: (binding, deliver) =>
-				broker.prepare(binding, (msg) =>
+			prepare: (binding, lease, deliver) =>
+				broker.prepare(binding, lease, (msg) =>
 					deliver(Object.assign(msg, { provenance, invalidFrame })),
 				),
 		};
@@ -442,8 +446,8 @@ describe(Worker, () => {
 				},
 			});
 			const consumer: Consumer = {
-				prepare: (binding, deliver) =>
-					broker.prepare(binding, (msg) =>
+				prepare: (binding, lease, deliver) =>
+					broker.prepare(binding, lease, (msg) =>
 						deliver(
 							Object.assign(msg, {
 								async nack() {
@@ -660,8 +664,8 @@ describe(Worker, () => {
 			sub = subscription();
 			const lifetime = new ConsumerLifetime();
 			const consumer: Consumer = {
-				async prepare(binding, deliver) {
-					const prepared = await broker.prepare(binding, deliver);
+				async prepare(binding, lease, deliver) {
+					const prepared = await broker.prepare(binding, lease, deliver);
 					return { ...prepared, lifetime };
 				},
 			};
@@ -1635,10 +1639,10 @@ describe(Worker, () => {
 				prepared = [];
 				w = worker({
 					consumer: {
-						async prepare(binding, deliver) {
+						async prepare(binding, lease, deliver) {
 							if (binding.name === "refused") throw refusal;
 
-							const consumer = await broker.prepare(binding, deliver);
+							const consumer = await broker.prepare(binding, lease, deliver);
 							prepared.push(consumer);
 							return consumer;
 						},

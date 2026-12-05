@@ -4,6 +4,7 @@ import {
 	ConsumerState,
 	PreparedConsumer,
 	Subscription,
+	SubscriptionLease,
 } from "@joaofnds/flume";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
@@ -16,10 +17,11 @@ function relabel<T extends ConsumerState | ConsumerOutcome>(state: T): T {
 export class ReportsLossAsFailure extends BrokerDecorator {
 	override async prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
-		const prepared = await this.inner.prepare(sub, deliver, signal);
+		const prepared = await this.inner.prepare(sub, lease, deliver, signal);
 		const inner = prepared.lifetime;
 		const lifetime: ConsumerObservation = {
 			get state() {

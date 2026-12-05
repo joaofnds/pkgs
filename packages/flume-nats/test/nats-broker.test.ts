@@ -1494,7 +1494,7 @@ describe("NatsBroker", () => {
 			});
 		});
 
-		it("reports the ack wait a consumer created elsewhere holds", async () => {
+		it("reports the ack wait a consumer created elsewhere holds as its setting and its lease", async () => {
 			const { topic, token } = uniqueTopic();
 			const { subscriptions } = declaration(topic);
 			const broker = await connectedBroker();
@@ -1516,6 +1516,7 @@ describe("NatsBroker", () => {
 				settings: [
 					{ field: "ack_wait", declared: nanos(30_000), actual: nanos(5_000) },
 				],
+				leaseMs: 5_000,
 			});
 		});
 
@@ -1654,6 +1655,7 @@ describe("NatsBroker", () => {
 				const preparing = broker
 					.prepare(
 						declared.subscriptions[0],
+						{ leaseMs: declared.subscriptions[0].leaseMs },
 						async () => {},
 						preparation.signal,
 					)

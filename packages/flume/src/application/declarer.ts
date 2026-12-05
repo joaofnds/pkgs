@@ -14,6 +14,7 @@ import { TopologyDriftObservation } from "../ports/probe";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import {
 	BrokerResource,
+	PositionResource,
 	StoredEntry,
 	TopologyEntryAddress,
 	TopologyStore,
@@ -28,12 +29,15 @@ import {
 	UnreadEntry,
 } from "./topology-observation";
 
+interface DeclaredEntry {
+	readonly kind: "declared";
+	readonly drift: readonly TopologyDriftObservation[];
+	readonly leaseMs?: number;
+}
+
 type Declared =
 	| { readonly kind: "ended"; readonly reason: TopologyEndReason }
-	| {
-			readonly kind: "declared";
-			readonly drift: readonly TopologyDriftObservation[];
-	  };
+	| DeclaredEntry;
 
 const LOST: Declared = Object.freeze({ kind: "ended", reason: "lost" });
 const RETIRED: Declared = Object.freeze({ kind: "ended", reason: "retired" });
@@ -421,8 +425,8 @@ export class Declarer {
 			inspected.kind === "absent"
 				? await this.createdTopic(declaration)
 				: inspected;
-		const recordDrift = await this.writeEntry(address, own);
-		return declared(resource, recordDrift, source);
+		const recorded = await this.writeEntry(address, own);
+		return declared(resource, recorded.differencesFrom(own), source);
 	}
 
 	private async verifyTopic(
@@ -466,7 +470,7 @@ export class Declarer {
 		if (resource === undefined) return LOST;
 
 		const own = TopologyEntry.forSubscription(subscription, declaredAt);
-		return declared(resource, recorded.differencesFrom(own), sourceOf(address));
+		return declaredSubscription(resource, recorded, own, sourceOf(address));
 	}
 
 	private async declareSubscription(
@@ -500,8 +504,8 @@ export class Declarer {
 				: inspected;
 		if (resource === undefined) return LOST;
 
-		const recordDrift = await this.writeEntry(address, own);
-		return declared(resource, recordDrift, source);
+		const recorded = await this.writeEntry(address, own);
+		return declaredSubscription(resource, recorded, own, source);
 	}
 
 	private async reactivated(
@@ -542,7 +546,7 @@ export class Declarer {
 	private async createdPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<BrokerResource | undefined> {
+	): Promise<PositionResource | undefined> {
 		try {
 			await this.store.createPosition(subscription, start);
 		} catch (cause) {
@@ -556,14 +560,12 @@ export class Declarer {
 	private async writeEntry(
 		address: TopologyEntryAddress,
 		own: TopologyEntry,
-	): Promise<readonly SettingDifference[]> {
+	): Promise<TopologyEntry> {
 		await this.store.createEntry(address, own.encode());
 		const stored = await this.store.readEntry(address);
-		if (stored.kind === "absent") return [];
+		if (stored.kind === "absent") return own;
 
-		return TopologyEntry.decode(stored.bytes, address.kind).differencesFrom(
-			own,
-		);
+		return TopologyEntry.decode(stored.bytes, address.kind);
 	}
 }
 
@@ -657,8 +659,32 @@ function declared(
 	resource: BrokerResource,
 	recordDrift: readonly SettingDifference[],
 	source: EntrySource,
-): Declared {
+): DeclaredEntry {
 	return { kind: "declared", drift: driftFrom(resource, recordDrift, source) };
+}
+
+function declaredSubscription(
+	resource: PositionResource,
+	recorded: TopologyEntry,
+	own: TopologyEntry,
+	source: EntrySource,
+): Declared {
+	return {
+		...declared(resource, recorded.differencesFrom(own), source),
+		leaseMs: governingLeaseMs(resource, recorded),
+	};
+}
+
+function governingLeaseMs(
+	resource: PositionResource,
+	recorded: TopologyEntry,
+): number {
+	if ("leaseMs" in resource) return resource.leaseMs;
+
+	const { settings } = recorded;
+	if (!("leaseMs" in settings)) throw new InvalidRecordEntryError("settings");
+
+	return settings.leaseMs;
 }
 
 function driftFrom(

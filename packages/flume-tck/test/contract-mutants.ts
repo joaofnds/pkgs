@@ -40,6 +40,7 @@ import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-ne
 import { ReportsLossAsFailure } from "./mutants/reports-loss-as-failure";
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
 import { ReportsReplacementsWithoutWriting } from "./mutants/reports-replacements-without-writing";
+import { ReportsTheDeclaredLease } from "./mutants/reports-the-declared-lease";
 import { RunsPastItsSlots } from "./mutants/runs-past-its-slots";
 import { SizesEntriesAtFirstWrite } from "./mutants/sizes-entries-at-first-write";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
@@ -227,6 +228,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		decorator: () => (healthy) => new ExtendsNothing(healthy),
 		failsOn: "the event runs once, as attempt 1, through four leases",
 	},
+	"holds a delivery for the lease its record holds, whatever lease the holder declares":
+		{
+			decorator: () => (healthy) => new ReportsTheDeclaredLease(healthy),
+			failsOn:
+				"the event runs once, as attempt 1, through four of the recorded leases",
+		},
 	"stores a 30 s lease in the entry of a subscription declared with none": {
 		decorator: () => (healthy) => new StoresAnotherLease(healthy),
 		failsOn: "the subscription's entry holds a lease of 30 s",

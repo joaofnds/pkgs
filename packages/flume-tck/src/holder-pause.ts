@@ -4,6 +4,7 @@ import {
 	Hold,
 	PreparedConsumer,
 	Subscription,
+	SubscriptionLease,
 } from "@joaofnds/flume";
 import { altered } from "./altered";
 import { BrokerDecorator, Deliver } from "./broker-decorator";
@@ -59,9 +60,15 @@ class PausedBroker extends BrokerDecorator {
 
 	override prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, (msg) => deliver(this.pause(msg)), signal);
+		return this.inner.prepare(
+			sub,
+			lease,
+			(msg) => deliver(this.pause(msg)),
+			signal,
+		);
 	}
 }

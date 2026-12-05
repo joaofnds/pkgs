@@ -52,6 +52,15 @@ export interface PreparedConsumer extends RunningConsumer {
 	activate(): Promise<void>;
 }
 
+/**
+ * The lease that governs a subscription's deliveries: the one the broker
+ * enforces on the position where it enforces one, and the record entry's
+ * otherwise.
+ */
+export interface SubscriptionLease {
+	readonly leaseMs: number;
+}
+
 export interface Consumer {
 	/**
 	 * Rejects with the signal's reason once it aborts, with nothing left open.
@@ -60,6 +69,7 @@ export interface Consumer {
 	 */
 	prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer>;
@@ -82,8 +92,9 @@ export interface Broker extends Publisher, Consumer {
 	 */
 	close(signal: AbortSignal): Promise<void>;
 	/**
-	 * A delivery whose `deliver` rejects stays unsettled, so the broker
-	 * delivers it again once its lease ends, and the consumer keeps reading.
+	 * Holds each delivery for the subscription's own lease. A delivery whose
+	 * `deliver` rejects stays unsettled, so the broker delivers it again once
+	 * its lease ends, and the consumer keeps reading.
 	 */
 	consume(
 		sub: Subscription,

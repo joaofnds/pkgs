@@ -1,6 +1,7 @@
 import {
 	BrokerResource,
 	Bytes,
+	PositionResource,
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
@@ -42,7 +43,7 @@ export class TopologyStoreDecorator implements TopologyStore {
 		return this.inner.createTopic(declaration);
 	}
 
-	inspectPosition(subscription: Subscription): Promise<BrokerResource> {
+	inspectPosition(subscription: Subscription): Promise<PositionResource> {
 		return this.inner.inspectPosition(subscription);
 	}
 

@@ -29,9 +29,10 @@ export class Worker {
 		this.probe = new GuardedProbe(probe);
 		this.run = new WorkerRun(
 			consumer,
-			(sub, msg, signal) =>
+			(sub, lease, msg, signal) =>
 				new WorkerAttempt(
 					sub,
+					lease,
 					msg,
 					signal,
 					this.codec,
@@ -60,8 +61,8 @@ export class Worker {
 		return this.run.start(plan, signal);
 	}
 
-	admit(sub: Subscription): Promise<void> {
-		return this.run.admit(sub);
+	admit(sub: Subscription, leases: ReadonlyMap<string, number>): Promise<void> {
+		return this.run.admit(sub, leases);
 	}
 
 	end(end: TopologyEnd): void {

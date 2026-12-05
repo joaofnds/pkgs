@@ -47,6 +47,7 @@ import {
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { SystemRandom } from "../random/system-random";
 import { anError } from "../test-support/an-error";
+import { advanceInSteps } from "../test-support/clock-steps";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
@@ -55,6 +56,13 @@ import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
+
+const untilStopped: EventHandler = {
+	handle: (_event, { signal }) =>
+		new Promise<void>((stopped) =>
+			signal.addEventListener("abort", () => stopped(), { once: true }),
+		),
+};
 
 function billingSubscription(
 	topic: string,
@@ -532,6 +540,29 @@ describe(Flume, () => {
 						actual: 3_600_000,
 					},
 				]);
+			});
+
+			it("extends a delivery it holds every third of the lease its record holds", async () => {
+				const earlier = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					probe: new FakeProbe(),
+				});
+				owners.push(earlier);
+				earlier.topic("orders");
+				earlier.on("orders", "charge", new RecordingHandler(), {
+					leaseMs: 6_000,
+				});
+				await earlier.declare();
+				flume.topic("orders");
+				flume.on("orders", "charge", untilStopped, { leaseMs: 60_000 });
+				await flume.start();
+				await flume.emit("orders", 1);
+				await nextTurn();
+
+				await advanceInSteps(clock, 3, 2_000);
+
+				expect(broker.deliveries.map((msg) => msg.extensions)).toEqual([3]);
 			});
 
 			it("reports a subscription setting its record holds differently as topology drift", async () => {

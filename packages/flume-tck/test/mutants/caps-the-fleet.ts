@@ -1,4 +1,9 @@
-import { Broker, PreparedConsumer, Subscription } from "@joaofnds/flume";
+import {
+	Broker,
+	PreparedConsumer,
+	Subscription,
+	SubscriptionLease,
+} from "@joaofnds/flume";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
 export class FleetSeats {
@@ -35,11 +40,13 @@ export class CapsTheFleet extends BrokerDecorator {
 
 	override prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(
 			sub,
+			lease,
 			async (msg) => {
 				await this.seats.take();
 				try {

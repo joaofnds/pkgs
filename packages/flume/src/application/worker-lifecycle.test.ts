@@ -47,6 +47,15 @@ function subscription(name: string) {
 	});
 }
 
+function leasesOf(...names: string[]): ReadonlyMap<string, number> {
+	return new Map(
+		names.map((name) => {
+			const sub = subscription(name);
+			return [sub.key(), sub.leaseMs];
+		}),
+	);
+}
+
 function bySubscription(
 	handles: Record<string, () => PreparedConsumer | Promise<PreparedConsumer>>,
 ): Consumer {
@@ -323,9 +332,13 @@ describe(Worker, () => {
 				);
 				sibling = run.register(subscription("sibling"));
 				refused = run.register(waiting);
-				await run.start({ waiting: [waiting], ended: [] });
+				await run.start({
+					waiting: [waiting],
+					ended: [],
+					leases: leasesOf("sibling"),
+				});
 
-				admission = await caught(run.admit(waiting));
+				admission = await caught(run.admit(waiting, leasesOf("waiting")));
 			});
 
 			it("settles the admission", () => {
@@ -366,7 +379,11 @@ describe(Worker, () => {
 				);
 				sibling = run.register(subscription("sibling"));
 				lost = run.register(waiting);
-				await run.start({ waiting: [waiting], ended: [] });
+				await run.start({
+					waiting: [waiting],
+					ended: [],
+					leases: leasesOf("sibling"),
+				});
 
 				run.end({ subscription: waiting, reason: "lost" });
 			});
@@ -396,7 +413,11 @@ describe(Worker, () => {
 				const waiting = subscription("waiting");
 				const run = worker(bySubscription({}), undefined, probe);
 				const health = run.register(waiting);
-				await run.start({ waiting: [waiting], ended: [] });
+				await run.start({
+					waiting: [waiting],
+					ended: [],
+					leases: leasesOf("sibling"),
+				});
 				const stopped = run.stop();
 
 				run.end({ subscription: waiting, reason: "lost" });
@@ -415,7 +436,11 @@ describe(Worker, () => {
 				const waiting = subscription("waiting");
 				const run = worker(bySubscription({}), undefined, probe);
 				const health = run.register(waiting);
-				await run.start({ waiting: [waiting], ended: [] });
+				await run.start({
+					waiting: [waiting],
+					ended: [],
+					leases: leasesOf("sibling"),
+				});
 				const stopped = run.stop();
 
 				run.refuse(
@@ -448,8 +473,12 @@ describe(Worker, () => {
 					probe,
 				);
 				const health = run.register(waiting);
-				await run.start({ waiting: [waiting], ended: [] });
-				const admission = run.admit(waiting);
+				await run.start({
+					waiting: [waiting],
+					ended: [],
+					leases: leasesOf("sibling"),
+				});
+				const admission = run.admit(waiting, leasesOf("waiting"));
 				await entered.promise;
 
 				const stopped = run.stop();
@@ -886,7 +915,7 @@ describe(Worker, () => {
 			});
 			const message = new FakeDeliveredMessage(topic, "1", frame.toBytes(), 1);
 			const run = worker({
-				async prepare(_sub, deliver) {
+				async prepare(_sub, _lease, deliver) {
 					const reader = handle();
 					return {
 						...reader,

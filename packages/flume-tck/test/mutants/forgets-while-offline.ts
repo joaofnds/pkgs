@@ -4,6 +4,7 @@ import {
 	EventId,
 	PreparedConsumer,
 	Subscription,
+	SubscriptionLease,
 	Topic,
 } from "@joaofnds/flume";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
@@ -28,10 +29,11 @@ export class ForgetsWhileOffline extends BrokerDecorator {
 
 	override async prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
-		const prepared = await this.inner.prepare(sub, deliver, signal);
+		const prepared = await this.inner.prepare(sub, lease, deliver, signal);
 		const key = sub.topic.key();
 
 		return {

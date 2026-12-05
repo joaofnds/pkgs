@@ -126,6 +126,7 @@ describe(NatsCompetingConsumer, () => {
 	): NatsCompetingConsumer {
 		consumer = new NatsCompetingConsumer(
 			subscription,
+			{ leaseMs: subscription.leaseMs },
 			async () => {},
 			pulls instanceof ScriptedPulls ? pulls : new ScriptedPulls(pulls),
 			new NatsConnectionState(
@@ -295,6 +296,7 @@ describe(NatsCompetingConsumer, () => {
 					delivery: DeliveryMode.Competing,
 					leaseMs,
 				}),
+				{ leaseMs },
 				async (msg) => delivered.resolve(msg),
 				pulls,
 				new NatsConnectionState(

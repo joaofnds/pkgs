@@ -1,4 +1,8 @@
-import { PreparedConsumer, Subscription } from "@joaofnds/flume";
+import {
+	PreparedConsumer,
+	Subscription,
+	SubscriptionLease,
+} from "@joaofnds/flume";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
 export class FirstSubscriptionOnly extends BrokerDecorator {
@@ -6,6 +10,7 @@ export class FirstSubscriptionOnly extends BrokerDecorator {
 
 	override prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
@@ -15,6 +20,7 @@ export class FirstSubscriptionOnly extends BrokerDecorator {
 
 		return this.inner.prepare(
 			sub,
+			lease,
 			(msg) => (served ? deliver(msg) : msg.ack()),
 			signal,
 		);

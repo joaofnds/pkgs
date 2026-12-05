@@ -278,9 +278,10 @@ export class DeliveryLedger {
 		instance: string,
 		codec: Codec,
 	): Broker {
-		const prepare: Broker["prepare"] = (sub, deliver, signal) =>
+		const prepare: Broker["prepare"] = (sub, lease, deliver, signal) =>
 			broker.prepare(
 				sub,
+				lease,
 				(message) => {
 					this.delivered(sub, instance, codec, message);
 					return deliver(message);
@@ -297,7 +298,7 @@ export class DeliveryLedger {
 			publish: (topic, body, eventId) => broker.publish(topic, body, eventId),
 			prepare,
 			consume: async (sub, deliver) =>
-				activateConsumer(await prepare(sub, deliver)),
+				activateConsumer(await prepare(sub, { leaseMs: sub.leaseMs }, deliver)),
 		};
 	}
 

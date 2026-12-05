@@ -14,6 +14,7 @@ import {
 	RunningConsumer,
 	reconnectDelayMs,
 	Subscription,
+	SubscriptionLease,
 	Topic,
 	TopologyStore,
 	untilAborted,
@@ -148,11 +149,14 @@ export class NatsBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
-		return activateConsumer(await this.prepare(sub, deliver));
+		return activateConsumer(
+			await this.prepare(sub, { leaseMs: sub.leaseMs }, deliver),
+		);
 	}
 
 	async prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal = new AbortController().signal,
 	): Promise<PreparedConsumer> {
@@ -166,6 +170,7 @@ export class NatsBroker implements Broker {
 		);
 		return new NatsCompetingConsumer(
 			sub,
+			lease,
 			deliver,
 			consumer,
 			session.state,

@@ -13,7 +13,10 @@ import { TopologyEnd } from "./topology-end";
 export interface DeclarationWaitOptions {
 	readonly clock: Clock;
 	readonly declarer: Declarer;
-	readonly admit: (subscription: Subscription) => Promise<void>;
+	readonly admit: (
+		subscription: Subscription,
+		leases: ReadonlyMap<string, number>,
+	) => Promise<void>;
 	readonly end: (end: TopologyEnd) => void;
 	readonly refuse: (
 		subscription: Subscription,
@@ -79,7 +82,7 @@ export class DeclarationWait {
 
 		const [end] = outcome.ended;
 		if (end) this.options.end(end);
-		else await this.options.admit(subscription);
+		else await this.options.admit(subscription, outcome.leases);
 		return false;
 	}
 }

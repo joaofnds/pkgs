@@ -50,7 +50,11 @@ describe(LossCheckingConsumer, () => {
 			},
 			clock,
 		);
-		const handle = await consumer.prepare(charge, async () => {});
+		const handle = await consumer.prepare(
+			charge,
+			{ leaseMs: charge.leaseMs },
+			async () => {},
+		);
 		await handle.activate();
 		return handle;
 	}

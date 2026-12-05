@@ -21,6 +21,7 @@ import {
 	RetryPolicy,
 	RunningConsumer,
 	Subscription,
+	SubscriptionLease,
 	Topic,
 	TopologyStore,
 } from "@joaofnds/flume";
@@ -75,9 +76,10 @@ abstract class ForwardingBroker implements Broker {
 
 	prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, deliver);
+		return this.inner.prepare(sub, lease, deliver);
 	}
 
 	consume(
@@ -122,9 +124,10 @@ class AckOnReceiptBroker extends ForwardingBroker {
 
 	override prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, async (message) => {
+		return this.inner.prepare(sub, lease, async (message) => {
 			await message.ack();
 			await deliver(message);
 		});
@@ -134,7 +137,9 @@ class AckOnReceiptBroker extends ForwardingBroker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
-		return activateConsumer(await this.prepare(sub, deliver));
+		return activateConsumer(
+			await this.prepare(sub, { leaseMs: sub.leaseMs }, deliver),
+		);
 	}
 }
 
@@ -185,9 +190,10 @@ class RelabellingBroker extends ForwardingBroker {
 
 	override prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, (message) =>
+		return this.inner.prepare(sub, lease, (message) =>
 			deliver(new RelabelledMessage(message, this.instanceId)),
 		);
 	}
@@ -196,7 +202,9 @@ class RelabellingBroker extends ForwardingBroker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
-		return activateConsumer(await this.prepare(sub, deliver));
+		return activateConsumer(
+			await this.prepare(sub, { leaseMs: sub.leaseMs }, deliver),
+		);
 	}
 }
 

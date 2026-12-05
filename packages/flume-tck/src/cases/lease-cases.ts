@@ -11,6 +11,7 @@ import { ContractFixture } from "../contract-fixture";
 
 const HANDLER_RUN_MS = 20_000;
 const HANDLER_DEADLINE_MS = 10_000;
+const LONG_LEASE_MS = 60_000;
 
 interface Run {
 	readonly deliveryCount: number;
@@ -41,6 +42,50 @@ export const leaseCases = {
 			assertClaim({
 				claim: "the event runs once, as attempt 1, through four leases",
 				actual: handler.events.items.map((event) => event.deliveryCount),
+				expected: [1],
+			});
+		},
+
+	"holds a delivery for the lease its record holds, whatever lease the holder declares":
+		async (fixture: ContractFixture) => {
+			const clock = new SystemClock();
+			const runs = fixture.collector<number>();
+			const finished = fixture.collector<Event>();
+			const handler: EventHandler = {
+				async handle(event) {
+					runs.add(event.deliveryCount);
+					await new Promise<void>((done) => clock.after(HANDLER_RUN_MS, done));
+					finished.add(event);
+				},
+			};
+			const deploy = fixture.instance();
+			deploy.topic(fixture.topic);
+			deploy.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
+			await deploy.declare();
+			const holder = fixture.instance();
+			holder.topic(fixture.topic);
+			holder.on(fixture.topic, "charge", handler, { leaseMs: LONG_LEASE_MS });
+			await holder.start();
+			await holder.emit(fixture.topic, 1);
+			await fixture.poll(
+				"the holder runs the delivery",
+				() => runs.items.length === 1,
+			);
+			const other = fixture.instance();
+			other.topic(fixture.topic);
+			other.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
+
+			await other.start();
+
+			await fixture.until(
+				"the handler finishes",
+				() => finished.items.length > 0,
+				{ afterMs: HANDLER_RUN_MS },
+			);
+			assertClaim({
+				claim:
+					"the event runs once, as attempt 1, through four of the recorded leases",
+				actual: runs.items,
 				expected: [1],
 			});
 		},

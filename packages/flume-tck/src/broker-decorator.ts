@@ -7,6 +7,7 @@ import {
 	PreparedConsumer,
 	RunningConsumer,
 	Subscription,
+	SubscriptionLease,
 	Topic,
 	TopologyStore,
 } from "@joaofnds/flume";
@@ -37,14 +38,17 @@ export class BrokerDecorator implements Broker {
 	}
 
 	async consume(sub: Subscription, deliver: Deliver): Promise<RunningConsumer> {
-		return activateConsumer(await this.prepare(sub, deliver));
+		return activateConsumer(
+			await this.prepare(sub, { leaseMs: sub.leaseMs }, deliver),
+		);
 	}
 
 	prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, deliver, signal);
+		return this.inner.prepare(sub, lease, deliver, signal);
 	}
 }

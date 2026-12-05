@@ -7,6 +7,7 @@ import {
 	PreparedConsumer,
 	reconnectDelayMs,
 	Subscription,
+	SubscriptionLease,
 	TopologyLostError,
 } from "@joaofnds/flume";
 import { AcknowledgementBatch } from "./acknowledgement-batch";
@@ -38,6 +39,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 	constructor(
 		private readonly sub: Subscription,
+		private readonly lease: SubscriptionLease,
 		private readonly deliver: (msg: DeliveredMessage) => Promise<void>,
 		private readonly reader: RedisReadingConnection,
 		private readonly control: RedisConnection,
@@ -151,7 +153,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 			"-",
 			"+",
 			free,
-			{ IDLE: this.sub.leaseMs },
+			{ IDLE: this.lease.leaseMs },
 		);
 		if (listed.length === 0) return [];
 
@@ -165,7 +167,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 			this.stream,
 			this.group,
 			COMPETING_CONSUMER,
-			this.sub.leaseMs,
+			this.lease.leaseMs,
 			[...counts.keys()],
 		);
 		return claimed.flatMap((entry) => {
@@ -245,7 +247,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 			const hold = await this.hold(entry);
 			if (hold === "fenced") return hold;
 
-			const { leaseMs } = this.sub;
+			const { leaseMs } = this.lease;
 			await this.control.xClaimJustId(
 				this.stream,
 				this.group,

@@ -13,6 +13,7 @@ import {
 	PublishRejectedError,
 	RunningConsumer,
 	Subscription,
+	SubscriptionLease,
 	Topic,
 	TopologyStore,
 	untilAborted,
@@ -155,15 +156,19 @@ export class RedisBroker implements Broker {
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
-		return activateConsumer(await this.prepare(sub, deliver));
+		return activateConsumer(
+			await this.prepare(sub, { leaseMs: sub.leaseMs }, deliver),
+		);
 	}
 
 	async prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		return new RedisCompetingConsumer(
 			sub,
+			lease,
 			deliver,
 			createReadingConnection({
 				url: this.options.url,

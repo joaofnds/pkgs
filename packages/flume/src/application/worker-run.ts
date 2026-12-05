@@ -1,7 +1,11 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
-import { Consumer, DeliveredMessage } from "../ports/consumer";
+import {
+	Consumer,
+	DeliveredMessage,
+	SubscriptionLease,
+} from "../ports/consumer";
 import { ConsumerBindingError } from "../ports/consumer-binding-error";
 import { ConsumerFailure } from "../ports/consumer-observation";
 import { TopologyLostError } from "../ports/topology-lost-error";
@@ -28,6 +32,7 @@ export type WorkerOutcome =
 export interface StartPlan {
 	readonly waiting: readonly Subscription[];
 	readonly ended: readonly TopologyEnd[];
+	readonly leases: ReadonlyMap<string, number>;
 }
 export type ConsumerEndPolicy = (
 	failure: WorkerFailure,
@@ -49,6 +54,7 @@ export class WorkerRun {
 		private readonly consumer: Consumer,
 		private readonly process: (
 			sub: Subscription,
+			lease: SubscriptionLease,
 			msg: DeliveredMessage,
 			signal: AbortSignal,
 		) => Promise<void>,
@@ -84,7 +90,7 @@ export class WorkerRun {
 	}
 
 	async start(
-		plan: StartPlan = { waiting: [], ended: [] },
+		plan: StartPlan = this.ownPlan(),
 		signal: AbortSignal = new AbortController().signal,
 	): Promise<void> {
 		if (this.installation || this.stopping)
@@ -95,7 +101,7 @@ export class WorkerRun {
 			plan.ended.map((end) => [end.subscription.key(), end.reason]),
 		);
 		this.installation = Promise.resolve().then(() =>
-			this.install(deferred, ended, signal),
+			this.install(deferred, ended, plan.leases, signal),
 		);
 		try {
 			await this.installation;
@@ -123,6 +129,7 @@ export class WorkerRun {
 	private async install(
 		deferred: ReadonlySet<string>,
 		endings: ReadonlyMap<string, TopologyEndReason>,
+		leases: ReadonlyMap<string, number>,
 		start: AbortSignal,
 	): Promise<void> {
 		const signal = AbortSignal.any([this.shutdown.signal, start]);
@@ -144,7 +151,13 @@ export class WorkerRun {
 
 			installed.push(binding);
 			this.installing = binding;
-			await binding.prepare(this.consumer, this.deliverTo(binding), signal);
+			const lease = leaseOf(leases, binding.sub);
+			await binding.prepare(
+				this.consumer,
+				lease,
+				this.deliverTo(binding, lease),
+				signal,
+			);
 		}
 		signal.throwIfAborted();
 		this.installing = undefined;
@@ -155,13 +168,22 @@ export class WorkerRun {
 		for (const binding of installed) binding.startPulling(this.shutdown.signal);
 	}
 
-	async admit(sub: Subscription): Promise<void> {
+	async admit(
+		sub: Subscription,
+		leases: ReadonlyMap<string, number>,
+	): Promise<void> {
 		const binding = this.openBinding(sub);
 		if (!binding) return;
 
 		const signal = this.shutdown.signal;
 		try {
-			await binding.prepare(this.consumer, this.deliverTo(binding), signal);
+			const lease = leaseOf(leases, sub);
+			await binding.prepare(
+				this.consumer,
+				lease,
+				this.deliverTo(binding, lease),
+				signal,
+			);
 		} catch (cause) {
 			if (!signal.aborted) binding.reportFailure(bindingFailure(cause));
 			return;
@@ -195,11 +217,24 @@ export class WorkerRun {
 
 	private deliverTo(
 		binding: WorkerSubscription,
+		lease: SubscriptionLease,
 	): (msg: DeliveredMessage) => Promise<void> {
 		return async (msg) => {
 			if (!this.open) await this.activation.promise;
 			if (this.open && binding.acceptsDelivery)
-				await this.process(binding.sub, msg, binding.signal);
+				await this.process(binding.sub, lease, msg, binding.signal);
+		};
+	}
+
+	private ownPlan(): StartPlan {
+		const subscriptions = Array.from(
+			this.subscriptions.values(),
+			(binding) => binding.sub,
+		);
+		return {
+			waiting: [],
+			ended: [],
+			leases: new Map(subscriptions.map((sub) => [sub.key(), sub.leaseMs])),
 		};
 	}
 
@@ -292,4 +327,15 @@ function bindingFailure(cause: unknown): ConsumerFailure {
 		return { status: "terminal", reason: cause.reason, cause: cause.cause };
 
 	return { status: "terminal", reason: "failed", cause };
+}
+
+function leaseOf(
+	leases: ReadonlyMap<string, number>,
+	sub: Subscription,
+): SubscriptionLease {
+	const leaseMs = leases.get(sub.key());
+	if (leaseMs === undefined)
+		throw new Error(`the start plan holds no lease for ${sub.key()}`);
+
+	return Object.freeze({ leaseMs });
 }

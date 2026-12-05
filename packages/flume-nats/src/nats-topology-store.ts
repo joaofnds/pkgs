@@ -2,6 +2,7 @@ import {
 	BrokerResource,
 	BrokerSetting,
 	Bytes,
+	PositionResource,
 	RetentionStrategy,
 	StoredEntry,
 	Subscription,
@@ -27,7 +28,7 @@ import {
 	StreamConfig,
 	StreamInfo,
 } from "@nats-io/jetstream";
-import { nanos } from "@nats-io/transport-node";
+import { millis, nanos } from "@nats-io/transport-node";
 import {
 	consumerName,
 	subscriptionEntriesFilter,
@@ -171,16 +172,15 @@ export class NatsTopologyStore implements TopologyStore {
 		}
 	}
 
-	async inspectPosition(subscription: Subscription): Promise<BrokerResource> {
+	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
 		try {
 			const { config } = await this.session().manager.consumers.info(
 				topicStreamName(subscription.topic),
 				consumerName(subscription),
 			);
-			return {
-				kind: "present",
-				settings: positionSettings(subscription, config),
-			};
+			const settings = positionSettings(subscription, config);
+			if (config.ack_wait === undefined) return { kind: "present", settings };
+			return { kind: "present", settings, leaseMs: millis(config.ack_wait) };
 		} catch (cause) {
 			if (isMissing(cause)) return ABSENT;
 			throw cause;

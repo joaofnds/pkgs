@@ -1,6 +1,6 @@
 import { Subscription } from "../domain/subscription";
 import { CancelTimer, Clock } from "../ports/clock";
-import { DeliveredMessage } from "../ports/consumer";
+import { DeliveredMessage, SubscriptionLease } from "../ports/consumer";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
 
 export class HandlerRun {
@@ -11,7 +11,8 @@ export class HandlerRun {
 	private extending = false;
 
 	constructor(
-		private readonly sub: Subscription,
+		sub: Subscription,
+		private readonly lease: SubscriptionLease,
 		private readonly msg: DeliveredMessage,
 		binding: AbortSignal,
 		private readonly clock: Clock,
@@ -42,7 +43,7 @@ export class HandlerRun {
 	private readonly stopExtending = (): void => this.cancelExtension();
 
 	private scheduleExtension(): CancelTimer {
-		return this.clock.after(Math.floor(this.sub.leaseMs / 3), () => {
+		return this.clock.after(Math.floor(this.lease.leaseMs / 3), () => {
 			this.cancelExtension = this.scheduleExtension();
 			if (this.extending) return;
 

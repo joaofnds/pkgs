@@ -1,6 +1,7 @@
 import {
 	BrokerResource,
 	Bytes,
+	PositionResource,
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
@@ -127,7 +128,7 @@ export class RedisTopologyStore implements TopologyStore {
 		);
 	}
 
-	async inspectPosition(subscription: Subscription): Promise<BrokerResource> {
+	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
 		const stream = topicStreamKey(subscription.topic);
 		if (!(await this.streamPresent(stream))) return ABSENT;
 

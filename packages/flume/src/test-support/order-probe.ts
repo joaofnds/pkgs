@@ -14,9 +14,10 @@ export class OrderProbe implements Probe {
 
 	observe(consumer: Consumer): Consumer {
 		return {
-			prepare: (sub, deliver, signal) =>
+			prepare: (sub, lease, deliver, signal) =>
 				consumer.prepare(
 					sub,
+					lease,
 					(msg) => {
 						if (!(msg instanceof FakeDeliveredMessage))
 							throw new Error("expected a fake broker delivery");

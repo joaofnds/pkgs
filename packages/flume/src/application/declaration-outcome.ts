@@ -8,12 +8,14 @@ export interface DeclarationOutcome {
 	readonly waiting: readonly Subscription[];
 	readonly ended: readonly TopologyEnd[];
 	readonly endedTopics: readonly TopicEnd[];
+	readonly leases: ReadonlyMap<string, number>;
 }
 
 type Settlement =
 	| {
 			readonly kind: "declared";
 			readonly drift: readonly TopologyDriftObservation[];
+			readonly leaseMs?: number;
 	  }
 	| { readonly kind: "ended"; readonly reason: TopologyEndReason }
 	| { readonly kind: "waiting" };
@@ -23,6 +25,7 @@ export class DeclarationTally {
 	private readonly waiting: Subscription[] = [];
 	private readonly ended: TopologyEnd[] = [];
 	private readonly endedTopics: TopicEnd[] = [];
+	private readonly leases = new Map<string, number>();
 
 	topic(topic: Topic, settlement: Settlement): void {
 		if (settlement.kind === "declared") this.drift.push(...settlement.drift);
@@ -31,8 +34,11 @@ export class DeclarationTally {
 	}
 
 	subscription(subscription: Subscription, settlement: Settlement): void {
-		if (settlement.kind === "declared") this.drift.push(...settlement.drift);
-		else if (settlement.kind === "ended")
+		if (settlement.kind === "declared") {
+			this.drift.push(...settlement.drift);
+			if (settlement.leaseMs !== undefined)
+				this.leases.set(subscription.key(), settlement.leaseMs);
+		} else if (settlement.kind === "ended")
 			this.ended.push({ subscription, reason: settlement.reason });
 		else this.waiting.push(subscription);
 	}
@@ -48,6 +54,7 @@ export class DeclarationTally {
 			waiting: this.waiting,
 			ended: this.ended,
 			endedTopics: this.endedTopics,
+			leases: this.leases,
 		};
 	}
 }

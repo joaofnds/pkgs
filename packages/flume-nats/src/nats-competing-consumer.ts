@@ -6,6 +6,7 @@ import {
 	PreparedConsumer,
 	reconnectDelayMs,
 	Subscription,
+	SubscriptionLease,
 	TopologyLostError,
 } from "@joaofnds/flume";
 import { ConsumerNotification } from "@nats-io/jetstream";
@@ -62,6 +63,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 
 	constructor(
 		private readonly sub: Subscription,
+		private readonly lease: SubscriptionLease,
 		private readonly deliver: (msg: DeliveredMessage) => Promise<void>,
 		private readonly consumer: PullSource,
 		private readonly connection: NatsConnectionState,
@@ -152,7 +154,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		try {
 			const pull = await this.consumer.fetch({
 				max_messages: free,
-				expires: pullExpiryMs(this.sub.leaseMs),
+				expires: pullExpiryMs(this.lease.leaseMs),
 			});
 			this.pull = pull;
 			missingResource = reportsMissingResource(pull.status());
@@ -161,7 +163,11 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 			for await (const msg of pull) {
 				this.progressed();
 				this.dispatch(
-					new NatsDeliveredMessage(this.sub.topic, msg, this.lease(start)),
+					new NatsDeliveredMessage(
+						this.sub.topic,
+						msg,
+						this.deliveryLease(start),
+					),
 				);
 			}
 			return "completed";
@@ -172,10 +178,10 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		}
 	}
 
-	private lease(pull: PullStart): DeliveryLease {
+	private deliveryLease(pull: PullStart): DeliveryLease {
 		return new DeliveryLease({
 			pull,
-			leaseMs: this.sub.leaseMs,
+			leaseMs: this.lease.leaseMs,
 			clock: this.instance.clock,
 			connection: this.connection,
 			flush: this.flush,

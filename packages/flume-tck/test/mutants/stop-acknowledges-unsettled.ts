@@ -2,6 +2,7 @@ import {
 	DeliveredMessage,
 	PreparedConsumer,
 	Subscription,
+	SubscriptionLease,
 } from "@joaofnds/flume";
 import { altered } from "../../src/altered";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
@@ -9,6 +10,7 @@ import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 export class StopAcknowledgesUnsettled extends BrokerDecorator {
 	override async prepare(
 		sub: Subscription,
+		lease: SubscriptionLease,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
@@ -26,6 +28,7 @@ export class StopAcknowledgesUnsettled extends BrokerDecorator {
 			});
 		const prepared = await this.inner.prepare(
 			sub,
+			lease,
 			(msg) => {
 				unsettled.add(msg);
 				return deliver(settling(msg));

@@ -28,6 +28,15 @@ export type BrokerResource =
 	| { readonly kind: "absent" }
 	| { readonly kind: "present"; readonly settings: readonly BrokerSetting[] };
 
+export type PositionResource =
+	| BrokerResource
+	| {
+			readonly kind: "present";
+			readonly settings: readonly BrokerSetting[];
+			/** The lease the broker enforces on the position's deliveries. */
+			readonly leaseMs: number;
+	  };
+
 /**
  * Each method that writes rejects with TopologyWriteRefusedError when the
  * broker refuses the write for a cause that clears by itself.
@@ -54,7 +63,7 @@ export interface TopologyStore {
 	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource>;
 	/** A topic another writer created first counts as created. */
 	createTopic(declaration: TopicDeclaration): Promise<void>;
-	inspectPosition(subscription: Subscription): Promise<BrokerResource>;
+	inspectPosition(subscription: Subscription): Promise<PositionResource>;
 	/**
 	 * A position another writer created first counts as created. Rejects with
 	 * TopologyLostError when the topic's stream is gone. A `retained` start

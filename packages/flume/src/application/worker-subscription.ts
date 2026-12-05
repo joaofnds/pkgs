@@ -5,6 +5,7 @@ import {
 	Consumer,
 	DeliveredMessage,
 	PreparedConsumer,
+	SubscriptionLease,
 } from "../ports/consumer";
 import {
 	ConsumerFailure,
@@ -92,12 +93,13 @@ export class WorkerSubscription {
 
 	async prepare(
 		consumer: Consumer,
+		lease: SubscriptionLease,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
 	): Promise<void> {
 		this.preparing = Promise.resolve().then(() => {
 			signal.throwIfAborted();
-			return consumer.prepare(this.sub, deliver, signal);
+			return consumer.prepare(this.sub, lease, deliver, signal);
 		});
 		this.handle = await this.preparing;
 		this.detach = this.handle.lifetime.observeTerminal((outcome) => {

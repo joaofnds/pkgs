@@ -179,7 +179,7 @@ export class Flume {
 		this.declarationWait = new DeclarationWait({
 			clock,
 			declarer: this.declarer,
-			admit: (subscription) => this.worker.admit(subscription),
+			admit: (subscription, leases) => this.worker.admit(subscription, leases),
 			end: (end) => this.worker.end(end),
 			refuse: (subscription, cause) => this.worker.refuse(subscription, cause),
 			failed: (subscription, cause) =>
@@ -563,7 +563,7 @@ export class Flume {
 	private async run(mode: DeclarationMode, signal: AbortSignal): Promise<void> {
 		try {
 			await this.broker.connect(signal);
-			const { drift, waiting, ended, endedTopics } = await untilAborted(
+			const { drift, waiting, ended, endedTopics, leases } = await untilAborted(
 				mode === "verify"
 					? this.declarer.verify(this.declaration())
 					: this.declarer.declare(this.declaration()),
@@ -572,7 +572,7 @@ export class Flume {
 			this.drift.add(drift);
 			for (const { topic } of endedTopics) this.declaredTopics.forget(topic);
 
-			await this.worker.start({ waiting, ended }, signal);
+			await this.worker.start({ waiting, ended, leases }, signal);
 			this.declarationWait.start(waiting);
 			this.entryReread.start();
 		} catch (failure) {
