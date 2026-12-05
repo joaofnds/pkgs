@@ -7,6 +7,7 @@ import {
 } from "@nats-io/jetstream";
 import {
 	ClosedConnectionError,
+	InvalidArgumentError,
 	PermissionViolationError,
 } from "@nats-io/transport-node";
 import { classifyPullError, reportsMissingResource } from "./pull-failure";
@@ -79,6 +80,11 @@ describe(classifyPullError, () => {
 		{
 			failure: "a closed connection",
 			cause: new ClosedConnectionError(),
+			ending: "failed",
+		},
+		{
+			failure: "a pull the client refuses for its arguments",
+			cause: InvalidArgumentError.format("expires", "must be at least 1000ms"),
 			ending: "failed",
 		},
 		{

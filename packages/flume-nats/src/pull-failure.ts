@@ -5,6 +5,7 @@ import {
 } from "@nats-io/jetstream";
 import {
 	ClosedConnectionError,
+	InvalidArgumentError,
 	PermissionViolationError,
 } from "@nats-io/transport-node";
 
@@ -36,7 +37,8 @@ export function classifyPullError(cause: unknown): PullEnding {
 		return "lost";
 	if (
 		cause instanceof PermissionViolationError ||
-		cause instanceof ClosedConnectionError
+		cause instanceof ClosedConnectionError ||
+		cause instanceof InvalidArgumentError
 	)
 		return "failed";
 

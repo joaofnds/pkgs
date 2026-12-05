@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from "bun:test";
 import {
 	createFlumeInstance,
 	DeliveryMode,
+	MAX_LEASE_MS,
+	MIN_LEASE_MS,
 	RetryPolicy,
 	Subscription,
 	Topic,
@@ -21,9 +23,12 @@ import {
 import { ClosedConnectionError } from "@nats-io/transport-node";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import {
+	MAX_PULL_EXPIRY_MS,
+	MIN_PULL_EXPIRY_MS,
 	NatsCompetingConsumer,
 	Pull,
 	PullSource,
+	pullExpiryMs,
 } from "./nats-competing-consumer";
 import { NatsConnectionState } from "./nats-connection-state";
 import { NoopBrokerProbe } from "./noop-broker-probe";
@@ -253,6 +258,26 @@ describe(NatsCompetingConsumer, () => {
 			await subject.activate();
 
 			expect(await subject.lifetime.terminal).toEqual(ending);
+		},
+	);
+});
+
+describe(pullExpiryMs, () => {
+	it.each([
+		{ leaseMs: MIN_LEASE_MS, expiryMs: MIN_PULL_EXPIRY_MS },
+		{ leaseMs: 12_000, expiryMs: 2_000 },
+		{ leaseMs: MAX_LEASE_MS, expiryMs: MAX_PULL_EXPIRY_MS },
+	])(
+		"pulls for $expiryMs ms under a $leaseMs ms lease",
+		({ leaseMs, expiryMs }) => {
+			expect(pullExpiryMs(leaseMs)).toBe(expiryMs);
+		},
+	);
+
+	it.each([MIN_LEASE_MS, 5_999, 6_000, MAX_LEASE_MS])(
+		"ends a pull before the first extension of a %i ms lease",
+		(leaseMs) => {
+			expect(pullExpiryMs(leaseMs)).toBeLessThan(Math.floor(leaseMs / 3));
 		},
 	);
 });
