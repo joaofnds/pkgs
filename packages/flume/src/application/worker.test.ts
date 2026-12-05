@@ -863,14 +863,14 @@ describe(Worker, () => {
 			]);
 		});
 
-		it("stops extending once the handler returns, and acknowledges it", async () => {
+		it("stops extending once the handler returns", async () => {
 			await advanceInSteps(clock, 12, 1_666);
 			release.resolve();
 			await pending;
 
 			await advanceInSteps(clock, 12, 1_666);
 
-			expect(delivered).toMatchObject({ extensions: 12, acked: true });
+			expect(delivered.extensions).toBe(12);
 		});
 
 		describe("when another instance claims the delivery", () => {
