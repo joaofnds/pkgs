@@ -33,8 +33,6 @@ import {
 	Pull,
 	PullSource,
 	pullExpiryMs,
-	RedriveSource,
-	RedriveWaiting,
 } from "./nats-competing-consumer";
 import { NatsConnectionState } from "./nats-connection-state";
 import { JetStreamDelivery } from "./nats-delivered-message";
@@ -113,31 +111,19 @@ class ScriptedPulls implements PullSource {
 		private readonly script: Pull[],
 		private readonly log: string[] = [],
 		private readonly route = "topic",
+		private readonly exhausted: () => Pull = () => new WaitingPull(),
 	) {}
 
 	async fetch({ max_messages }: { max_messages: number }): Promise<Pull> {
 		this.fetched++;
 		this.log.push(`${this.route} ${max_messages}`);
-		return this.script.shift() ?? new WaitingPull();
+		return this.script.shift() ?? this.exhausted();
 	}
 }
 
-class ScriptedRedrive extends ScriptedPulls implements RedriveSource {
-	constructor(
-		private readonly waiting: RedriveWaiting | Error,
-		script: Pull[] = [],
-		log: string[] = [],
-	) {
-		super(script, log, "redrive");
-	}
-
-	async info(): Promise<RedriveWaiting> {
-		if (this.waiting instanceof Error) throw this.waiting;
-		return this.waiting;
-	}
+function redriveOf(script: Pull[] = [], log: string[] = []): ScriptedPulls {
+	return new ScriptedPulls(script, log, "redrive", () => new EndedPull());
 }
-
-const NOTHING_WAITING = { num_pending: 0, num_ack_pending: 0 };
 
 const subscription = new Subscription({
 	topic: new Topic("orders"),
@@ -160,14 +146,14 @@ describe(NatsCompetingConsumer, () => {
 			deliver = async () => {},
 			flush = async () => {},
 			parking = new ScriptedParkingPublisher(),
-			redrive = new ScriptedRedrive(NOTHING_WAITING),
+			redrive = redriveOf(),
 		}: {
 			statuses?: StatusFeed;
 			sub?: Subscription;
 			deliver?: (msg: DeliveredMessage) => Promise<void>;
 			flush?: () => Promise<void>;
 			parking?: ScriptedParkingPublisher;
-			redrive?: ScriptedRedrive;
+			redrive?: ScriptedPulls;
 		} = {},
 	): NatsCompetingConsumer {
 		consumer = new NatsCompetingConsumer(
@@ -457,69 +443,31 @@ describe(NatsCompetingConsumer, () => {
 	});
 
 	describe("when its redrive route holds messages", () => {
-		it("pulls from it first, for no more than what waits there, then pulls the topic for the slots left", async () => {
+		it("pulls from it first, for every free slot, then pulls the topic for the slots left", async () => {
 			const log: string[] = [];
-			const redrive = new ScriptedRedrive(
-				{ num_pending: 2, num_ack_pending: 0 },
-				[new EndedPull()],
-				log,
-			);
-			const subject = consumerOf(new ScriptedPulls([], log), { redrive });
-
-			await subject.activate();
-
-			await pollUntil("the topic is pulled", () => log.length === 2, 1_000);
-			expect(log).toEqual(["redrive 2", "topic 4"]);
-		});
-
-		it("does not count the redrive deliveries it holds as waiting", async () => {
-			const log: string[] = [];
-			const redrive = new ScriptedRedrive(
-				{ num_pending: 0, num_ack_pending: 1 },
+			const redrive = redriveOf(
 				[new ArrivingPull(Promise.resolve(new SpyJetStreamDelivery()))],
 				log,
 			);
 			const handling = Promise.withResolvers<void>();
-			const subject = consumerOf(new ScriptedPulls([new EndedPull()], log), {
+			const subject = consumerOf(new ScriptedPulls([], log), {
 				redrive,
 				deliver: () => handling.promise,
 			});
 
 			await subject.activate();
 
-			await pollUntil(
-				"the topic is pulled twice",
-				() => log.length === 3,
-				1_000,
-			);
+			await pollUntil("the topic is pulled", () => log.length === 2, 1_000);
 			handling.resolve();
-			expect(log).toEqual(["redrive 1", "topic 3", "topic 3"]);
-		});
-
-		it("counts a redrive delivery as waiting again once its handler finished", async () => {
-			const log: string[] = [];
-			const redrive = new ScriptedRedrive(
-				{ num_pending: 0, num_ack_pending: 1 },
-				[new ArrivingPull(Promise.resolve(new SpyJetStreamDelivery()))],
-				log,
-			);
-			const subject = consumerOf(new ScriptedPulls([new EndedPull()], log), {
-				redrive,
-			});
-
-			await subject.activate();
-
-			await pollUntil("three pulls are sent", () => log.length === 3, 1_000);
-			expect(log[2]).toBe("redrive 1");
+			expect(log).toEqual(["redrive 4", "topic 3"]);
 		});
 
 		it("parks a redriven delivery under the redrive stream's position", async () => {
 			const parking = new ScriptedParkingPublisher();
 			const parked = Promise.withResolvers<void>();
-			const redrive = new ScriptedRedrive(
-				{ num_pending: 1, num_ack_pending: 0 },
-				[new ArrivingPull(Promise.resolve(new SpyJetStreamDelivery()))],
-			);
+			const redrive = redriveOf([
+				new ArrivingPull(Promise.resolve(new SpyJetStreamDelivery())),
+			]);
 			const subject = consumerOf([], {
 				redrive,
 				parking,
@@ -545,13 +493,15 @@ describe(NatsCompetingConsumer, () => {
 	describe("when its redrive route is gone", () => {
 		it("ends the subscription as lost", async () => {
 			const subject = consumerOf([], {
-				redrive: new ScriptedRedrive(
-					new JetStreamApiError({
-						err_code: JetStreamApiCodes.ConsumerNotFound,
-						code: 404,
-						description: "consumer not found",
-					}),
-				),
+				redrive: redriveOf([
+					new EndedPull(
+						new JetStreamApiError({
+							err_code: JetStreamApiCodes.ConsumerNotFound,
+							code: 404,
+							description: "consumer not found",
+						}),
+					),
+				]),
 			});
 
 			await subject.activate();

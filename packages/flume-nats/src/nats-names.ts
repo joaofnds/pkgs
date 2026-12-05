@@ -111,6 +111,6 @@ export function subscriptionOfEntrySubject(
 	}
 }
 
-export function pullSubject(sub: SubscriptionAddress): string {
-	return `$JS.API.CONSUMER.MSG.NEXT.${topicStreamName(sub.topic)}.${consumerName(sub)}`;
+export function pullSubject(stream: string, sub: SubscriptionAddress): string {
+	return `$JS.API.CONSUMER.MSG.NEXT.${stream}.${consumerName(sub)}`;
 }

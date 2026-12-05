@@ -46,25 +46,16 @@ export interface PullSource {
 	fetch(options: { max_messages: number; expires: number }): Promise<Pull>;
 }
 
-/** What a consumer's info reports waiting for it, not yet delivered and delivered unacknowledged. */
-export interface RedriveWaiting {
-	readonly num_pending: number;
-	readonly num_ack_pending: number;
-}
-
-export interface RedriveSource extends PullSource {
-	info(): Promise<RedriveWaiting>;
-}
-
 /** A stream a competing subscription pulls from, and where its positions come from. */
-export interface Route<Source extends PullSource> {
-	readonly source: Source;
+export interface Route {
+	readonly source: PullSource;
 	readonly origin: StreamOrigin;
 }
 
 export interface Routes {
-	readonly topic: Route<PullSource>;
-	readonly redrive: Route<RedriveSource>;
+	readonly topic: Route;
+	/** Pulled first on every cycle, so its source answers with what it holds ready instead of waiting for more. */
+	readonly redrive: Route;
 }
 
 interface PullFailure {
@@ -80,7 +71,6 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 	private readonly inFlight = new Set<Promise<void>>();
 	private readonly stopped = Promise.withResolvers<void>();
 	private pull?: Pull;
-	private redriveHeld = 0;
 	private reading?: Promise<void>;
 	private stopping = false;
 	private unwatch: (() => void)[] = [];
@@ -97,11 +87,15 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 	) {}
 
 	async activate(): Promise<void> {
-		const subject = pullSubject(this.sub);
+		const subjects = new Set(
+			[this.routes.topic, this.routes.redrive].map(({ origin }) =>
+				pullSubject(origin.stream, this.sub),
+			),
+		);
 		this.unwatch = [
 			this.connection.onDisconnect(() => this.owner.stall()),
 			this.connection.onPublishDenied((denial) => {
-				if (denial.subject === subject) this.end("failed", denial);
+				if (subjects.has(denial.subject)) this.end("failed", denial);
 			}),
 		];
 		this.owner.resume();
@@ -179,22 +173,8 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 	}
 
 	private async pullRoutes(free: number): Promise<PullOutcome> {
-		let waiting: RedriveWaiting;
-		try {
-			waiting = await this.routes.redrive.source.info();
-		} catch (cause) {
-			return { cause, ending: classifyPullError(cause) };
-		}
-
-		const redriven =
-			waiting.num_pending + waiting.num_ack_pending - this.redriveHeld;
-		if (redriven > 0) {
-			const outcome = await this.pullOnce(
-				this.routes.redrive,
-				Math.min(free, redriven),
-			);
-			if (outcome !== "completed") return outcome;
-		}
+		const redriven = await this.pullOnce(this.routes.redrive, free);
+		if (redriven !== "completed") return redriven;
 
 		const left = this.sub.slots - this.inFlight.size;
 		if (left === 0 || this.stopping) return "completed";
@@ -202,10 +182,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		return this.pullOnce(this.routes.topic, left);
 	}
 
-	private async pullOnce(
-		route: Route<PullSource>,
-		free: number,
-	): Promise<PullOutcome> {
+	private async pullOnce(route: Route, free: number): Promise<PullOutcome> {
 		const name: DeliveryRoute =
 			route === this.routes.redrive ? "redrive" : "topic";
 		let missingResource = Promise.resolve(false);
@@ -264,14 +241,9 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 	}
 
 	private dispatch(msg: NatsDeliveredMessage): void {
-		const redriven = msg.route === "redrive";
-		if (redriven) this.redriveHeld++;
 		const delivery = this.deliver(msg)
 			.catch(() => {})
-			.finally(() => {
-				this.inFlight.delete(delivery);
-				if (redriven) this.redriveHeld--;
-			});
+			.finally(() => this.inFlight.delete(delivery));
 		this.inFlight.add(delivery);
 	}
 }

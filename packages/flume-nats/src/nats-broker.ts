@@ -36,18 +36,21 @@ import {
 	NatsBrokerOptions,
 	validateNatsBrokerOptions,
 } from "./nats-broker-options";
-import { NatsCompetingConsumer, Route } from "./nats-competing-consumer";
+import { NatsCompetingConsumer } from "./nats-competing-consumer";
 import { connectionOptions, isPermanentDialError } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
 import {
 	consumerName,
+	pullSubject,
 	redriveStreamName,
+	StreamOrigin,
 	topicStreamName,
 	topicSubject,
 } from "./nats-names";
 import { NatsParkingPublisher } from "./nats-parking-publisher";
 import { NatsParkingStore } from "./nats-parking-store";
 import { NatsTopologyStore } from "./nats-topology-store";
+import { NoWaitPullSource } from "./no-wait-pull-source";
 import {
 	deniedPermission,
 	foundNoStream,
@@ -183,7 +186,18 @@ export class NatsBroker implements Broker {
 			sub,
 			lease,
 			deliver,
-			{ topic, redrive },
+			{
+				topic: { source: topic.consumer, origin: topic.origin },
+				redrive: {
+					source: new NoWaitPullSource({
+						connection: session.connection,
+						consumer: redrive.consumer,
+						subject: pullSubject(redrive.origin.stream, sub),
+						clock: this.instance.clock,
+					}),
+					origin: redrive.origin,
+				},
+			},
 			session.state,
 			this.instance,
 			() => session.connection.flush(),
@@ -195,13 +209,13 @@ export class NatsBroker implements Broker {
 		session: Session,
 		stream: string,
 		sub: Subscription,
-	): Promise<Route<Consumer>> {
-		const source = await session.client.consumers.get(
+	): Promise<{ consumer: Consumer; origin: StreamOrigin }> {
+		const consumer = await session.client.consumers.get(
 			stream,
 			consumerName(sub),
 		);
 		const { created } = await session.manager.streams.info(stream);
-		return { source, origin: { stream, createdMs: Date.parse(created) } };
+		return { consumer, origin: { stream, createdMs: Date.parse(created) } };
 	}
 
 	private async dialUntilConnected(signal: AbortSignal): Promise<void> {

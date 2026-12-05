@@ -80,6 +80,7 @@ import {
 	nanos,
 	PermissionViolationError,
 	RequestError,
+	TimeoutError,
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { NatsBrokerAlreadyConnectedError, natsBroker } from "../src/index";
@@ -2745,6 +2746,45 @@ describe("NatsBroker", () => {
 				expect(delivered).toEqual([new Uint8Array([9]), new Uint8Array([1])]);
 			});
 
+			it("delivers the topic's messages without waiting while the redriven message waits out its retry delay", async () => {
+				const { topic, broker, sub } = await redriven();
+				const single = new Subscription({
+					topic,
+					namespace: sub.namespace,
+					name: sub.name,
+					handler: new RecordingHandler(),
+					retry: new RetryPolicy({ maxAttempts: 3 }),
+					delivery: DeliveryMode.Competing,
+					slots: 1,
+				});
+				const delivered: Uint8Array[] = [];
+				consumers.push(
+					await broker.consume(single, async (msg) => {
+						delivered.push(msg.body);
+						if (msg.route === "redrive") await msg.nack(HOUR_MS);
+						else await msg.ack();
+					}),
+				);
+				await pollUntil(
+					"the redriven message is delivered",
+					() => delivered.length === 1,
+					10_000,
+				);
+
+				for (const value of [1, 2])
+					await broker.publish(
+						topic,
+						new Uint8Array([value]),
+						new EventId({ producer: "billing", value: `e-${value}` }),
+					);
+
+				await pollUntil(
+					"both topic messages are delivered",
+					() => delivered.length === 3,
+					3_000,
+				);
+			});
+
 			it("parks it under the redrive stream's position and acknowledges it there", async () => {
 				const { token, broker, sub } = await redriven();
 				const delivered = Promise.withResolvers<DeliveredMessage>();
@@ -3114,6 +3154,61 @@ describe("NatsBroker", () => {
 						constructor: JetStreamError,
 						message: "heartbeats missed",
 					}),
+					"stalled",
+					[new Uint8Array([1])],
+					"running",
+				]);
+			}, 45_000);
+
+			it("reports each unanswered redrive pull as timed out and delivers again once the server answers", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const held = uniqueTopic();
+				let dropping = true;
+				proxy.filterConnections(() =>
+					dropNatsPublishes(
+						`$JS.API.CONSUMER.MSG.NEXT.flume__${held.token}__redrive.held__label_print`,
+						() => dropping,
+					),
+				);
+				const broker = await connectedBroker(new SystemClock(), proxy.url);
+				const declared = declaration(held.topic, "held");
+				await new Declarer(broker.topology).declare(declared);
+				const received: Uint8Array[] = [];
+				const consumer = await broker.consume(
+					declared.subscriptions[0],
+					async (msg) => {
+						received.push(msg.body);
+					},
+				);
+				consumers.push(consumer);
+				const failures: unknown[] = [];
+				consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
+				await pollUntil(
+					"a failed pull is reported",
+					() => failures.length > 0,
+					20_000,
+				);
+				const whileUnanswered = consumer.lifetime.state.status;
+
+				dropping = false;
+				await broker.publish(
+					held.topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				await pollUntil(
+					"the delivery arrives",
+					() => received.length === 1,
+					20_000,
+				);
+
+				expect([
+					failures[0],
+					whileUnanswered,
+					received,
+					consumer.lifetime.state.status,
+				]).toEqual([
+					expect.any(TimeoutError),
 					"stalled",
 					[new Uint8Array([1])],
 					"running",
