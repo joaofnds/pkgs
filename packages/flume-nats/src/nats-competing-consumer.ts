@@ -2,6 +2,7 @@ import {
 	ConsumerFailureReason,
 	ConsumerLifetime,
 	DeliveredMessage,
+	DeliveryRoute,
 	extensionIntervalMs,
 	FlumeInstance,
 	PreparedConsumer,
@@ -204,6 +205,8 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		route: Route<PullSource>,
 		free: number,
 	): Promise<PullOutcome> {
+		const name: DeliveryRoute =
+			route === this.routes.redrive ? "redrive" : "topic";
 		let missingResource = Promise.resolve(false);
 		const start: PullStart = {
 			sentAtMs: this.instance.clock.monotonicNow(),
@@ -223,11 +226,11 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 				this.dispatch(
 					new NatsDeliveredMessage(
 						this.sub.topic,
+						name,
 						msg,
 						this.deliveryLease(start),
 						{ origin: route.origin, publisher: this.endingOnLoss },
 					),
-					route === this.routes.redrive,
 				);
 			}
 			return "completed";
@@ -259,7 +262,8 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		});
 	}
 
-	private dispatch(msg: NatsDeliveredMessage, redriven: boolean): void {
+	private dispatch(msg: NatsDeliveredMessage): void {
+		const redriven = msg.route === "redrive";
 		if (redriven) this.redriveHeld++;
 		const delivery = this.deliver(msg)
 			.catch(() => {})

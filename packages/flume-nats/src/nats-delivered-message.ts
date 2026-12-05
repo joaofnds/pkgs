@@ -1,6 +1,7 @@
 import {
 	Bytes,
 	DeliveredMessage,
+	DeliveryRoute,
 	Hold,
 	ParkingAddress,
 	SettlementUnconfirmedError,
@@ -43,6 +44,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 
 	constructor(
 		readonly topic: Topic,
+		readonly route: DeliveryRoute,
 		private readonly msg: JetStreamDelivery,
 		private readonly lease: DeliveryLease,
 		private readonly parking: Parking,

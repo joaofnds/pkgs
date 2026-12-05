@@ -40,6 +40,7 @@ describe(NatsDeliveredMessage, () => {
 	function pulled(): NatsDeliveredMessage {
 		return new NatsDeliveredMessage(
 			new Topic("orders"),
+			"topic",
 			delivery,
 			new DeliveryLease({
 				pull: { sentAtMs: clock.monotonicNow(), drops: connection.drops },
