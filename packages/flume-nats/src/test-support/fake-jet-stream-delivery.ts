@@ -1,0 +1,23 @@
+import { JetStreamDelivery } from "../nats-delivered-message";
+
+export class FakeJetStreamDelivery implements JetStreamDelivery {
+	readonly seq = 7;
+	readonly data = new Uint8Array([1]);
+	readonly info = { deliveryCount: 1 };
+	workings = 0;
+	readonly naks: (number | undefined)[] = [];
+	acks = 0;
+
+	working(): void {
+		this.workings += 1;
+	}
+
+	nak(millis?: number): void {
+		this.naks.push(millis);
+	}
+
+	async ackAck(): Promise<boolean> {
+		this.acks += 1;
+		return true;
+	}
+}

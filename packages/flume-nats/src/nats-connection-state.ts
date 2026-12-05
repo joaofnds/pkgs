@@ -3,6 +3,7 @@ import { GuardedBrokerProbe } from "./guarded-broker-probe";
 
 export class NatsConnectionState {
 	private up = true;
+	private dropped = 0;
 	private readonly disconnectListeners = new Set<() => void>();
 	private readonly reconnectListeners = new Set<() => void>();
 	private readonly denialListeners = new Set<
@@ -18,6 +19,11 @@ export class NatsConnectionState {
 
 	get connected(): boolean {
 		return this.up;
+	}
+
+	/** How many times the connection has dropped since it was dialled. */
+	get drops(): number {
+		return this.dropped;
 	}
 
 	onDisconnect(listener: () => void): () => void {
@@ -40,16 +46,21 @@ export class NatsConnectionState {
 	private async follow(statuses: AsyncIterable<Status>): Promise<void> {
 		try {
 			for await (const status of statuses) this.observe(status);
-			this.up = false;
+			this.drop();
 		} catch (cause) {
-			this.up = false;
+			this.drop();
 			this.probe.statusWatchFailed(cause);
 		}
 	}
 
+	private drop(): void {
+		this.up = false;
+		this.dropped += 1;
+	}
+
 	private observe(status: Status): void {
 		if (status.type === "disconnect") {
-			this.up = false;
+			this.drop();
 			this.probe.disconnected();
 			for (const listener of this.disconnectListeners) listener();
 		} else if (status.type === "reconnect") {

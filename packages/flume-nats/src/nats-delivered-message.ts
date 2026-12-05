@@ -5,8 +5,18 @@ import {
 	SettlementUnconfirmedError,
 	Topic,
 } from "@joaofnds/flume";
-import { JsMsg } from "@nats-io/jetstream";
+import { DeliveryLease } from "./delivery-lease";
 import { SettlementNotBuiltError } from "./settlement-not-built-error";
+
+/** The part of a JetStream message a holder reads and settles. */
+export interface JetStreamDelivery {
+	readonly seq: number;
+	readonly data: Uint8Array;
+	readonly info: { readonly deliveryCount: number };
+	working(): void;
+	nak(millis?: number): void;
+	ackAck(): Promise<boolean>;
+}
 
 export class NatsDeliveredMessage implements DeliveredMessage {
 	readonly id: string;
@@ -15,7 +25,8 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 
 	constructor(
 		readonly topic: Topic,
-		private readonly msg: JsMsg,
+		private readonly msg: JetStreamDelivery,
+		private readonly lease: DeliveryLease,
 	) {
 		this.id = String(msg.seq);
 		this.body = msg.data;
@@ -27,11 +38,15 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 	}
 
 	async extend(): Promise<Hold> {
-		this.msg.working();
+		if (this.lease.fenced()) return "fenced";
+
+		await this.lease.renew(() => this.msg.working());
 		return "held";
 	}
 
 	async nack(delayMs?: number): Promise<Hold> {
+		if (this.lease.fenced()) return "fenced";
+
 		this.msg.nak(delayMs);
 		return "held";
 	}

@@ -169,6 +169,7 @@ export class NatsBroker implements Broker {
 			consumer,
 			session.state,
 			this.instance,
+			() => session.connection.flush(),
 		);
 	}
 

@@ -44,6 +44,20 @@ describe(NatsConnectionState, () => {
 		expect(state.connected).toBe(true);
 	});
 
+	it("counts each drop of the connection, the end of its status stream included", async () => {
+		const feed = new StatusFeed();
+		const state = new NatsConnectionState(
+			feed,
+			new GuardedBrokerProbe(new NoopBrokerProbe()),
+		);
+		await feed.push(disconnect);
+		await feed.push(reconnect);
+
+		await feed.push("end");
+
+		expect(state.drops).toBe(2);
+	});
+
 	it("reports a disconnect and the reconnect after it to the broker probe", async () => {
 		const feed = new StatusFeed();
 		const probe = new RecordingBrokerProbe();

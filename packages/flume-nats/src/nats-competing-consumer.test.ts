@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import {
 	createFlumeInstance,
+	DeliveredMessage,
 	DeliveryMode,
 	MAX_LEASE_MS,
 	MIN_LEASE_MS,
@@ -31,7 +32,9 @@ import {
 	pullExpiryMs,
 } from "./nats-competing-consumer";
 import { NatsConnectionState } from "./nats-connection-state";
+import { JetStreamDelivery } from "./nats-delivered-message";
 import { NoopBrokerProbe } from "./noop-broker-probe";
+import { FakeJetStreamDelivery } from "./test-support/fake-jet-stream-delivery";
 import { StatusFeed } from "./test-support/status-feed";
 
 class EndedPull implements Pull {
@@ -81,6 +84,18 @@ class WaitingPull implements Pull {
 	}
 }
 
+class ArrivingPull implements Pull {
+	constructor(private readonly arrival: Promise<JetStreamDelivery>) {}
+
+	async *[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {
+		yield await this.arrival;
+	}
+
+	async *status(): AsyncIterable<ConsumerNotification> {}
+
+	stop(): void {}
+}
+
 class ScriptedPulls implements PullSource {
 	fetched = 0;
 
@@ -118,6 +133,7 @@ describe(NatsCompetingConsumer, () => {
 				new GuardedBrokerProbe(new NoopBrokerProbe()),
 			),
 			createFlumeInstance({ clock, random: new FakeRandom(0.5) }),
+			async () => {},
 		);
 		return consumer;
 	}
@@ -260,6 +276,58 @@ describe(NatsCompetingConsumer, () => {
 			expect(await subject.lifetime.terminal).toEqual(ending);
 		},
 	);
+
+	describe("when a delivery arrives late in its pull", () => {
+		async function arrivedAfter(
+			leaseMs: number,
+			waitMs: number,
+		): Promise<DeliveredMessage> {
+			const arrival = Promise.withResolvers<JetStreamDelivery>();
+			const delivered = Promise.withResolvers<DeliveredMessage>();
+			const pulls = new ScriptedPulls([new ArrivingPull(arrival.promise)]);
+			consumer = new NatsCompetingConsumer(
+				new Subscription({
+					topic: new Topic("orders"),
+					namespace: "shipping",
+					name: "label.print",
+					handler: new RecordingHandler(),
+					retry: new RetryPolicy({ maxAttempts: 3 }),
+					delivery: DeliveryMode.Competing,
+					leaseMs,
+				}),
+				async (msg) => delivered.resolve(msg),
+				pulls,
+				new NatsConnectionState(
+					new StatusFeed(),
+					new GuardedBrokerProbe(new NoopBrokerProbe()),
+				),
+				createFlumeInstance({ clock, random: new FakeRandom(0.5) }),
+				async () => {},
+			);
+			await consumer.activate();
+			await pollUntil("the pull is sent", () => pulls.fetched === 1, 1_000);
+
+			clock.advance(waitMs);
+			arrival.resolve(new FakeJetStreamDelivery());
+			return delivered.promise;
+		}
+
+		it("counts its lease from when the pull was sent", async () => {
+			const msg = await arrivedAfter(6_000, 4_001);
+
+			expect(await msg.extend()).toBe("fenced");
+		});
+
+		it.each([MIN_LEASE_MS, 6_000, 60_000, MAX_LEASE_MS])(
+			"extends a delivery that arrived as its pull expired, a third of a %p ms lease after it arrived",
+			async (leaseMs) => {
+				const msg = await arrivedAfter(leaseMs, pullExpiryMs(leaseMs));
+				clock.advance(Math.floor(leaseMs / 3));
+
+				expect(await msg.extend()).toBe("held");
+			},
+		);
+	});
 });
 
 describe(pullExpiryMs, () => {

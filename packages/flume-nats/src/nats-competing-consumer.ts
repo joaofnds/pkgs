@@ -8,9 +8,13 @@ import {
 	Subscription,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { ConsumerNotification, JsMsg } from "@nats-io/jetstream";
+import { ConsumerNotification } from "@nats-io/jetstream";
+import { DeliveryLease, PullStart } from "./delivery-lease";
 import { NatsConnectionState } from "./nats-connection-state";
-import { NatsDeliveredMessage } from "./nats-delivered-message";
+import {
+	JetStreamDelivery,
+	NatsDeliveredMessage,
+} from "./nats-delivered-message";
 import { pullSubject } from "./nats-names";
 import {
 	classifyPullError,
@@ -30,7 +34,7 @@ export function pullExpiryMs(leaseMs: number): number {
 	);
 }
 
-export interface Pull extends AsyncIterable<JsMsg> {
+export interface Pull extends AsyncIterable<JetStreamDelivery> {
 	status(): AsyncIterable<ConsumerNotification>;
 	stop(): void;
 }
@@ -62,6 +66,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		private readonly consumer: PullSource,
 		private readonly connection: NatsConnectionState,
 		private readonly instance: FlumeInstance,
+		private readonly flush: () => Promise<void>,
 	) {}
 
 	async activate(): Promise<void> {
@@ -140,6 +145,10 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 
 	private async pullOnce(free: number): Promise<PullOutcome> {
 		let missingResource = Promise.resolve(false);
+		const start: PullStart = {
+			sentAtMs: this.instance.clock.monotonicNow(),
+			drops: this.connection.drops,
+		};
 		try {
 			const pull = await this.consumer.fetch({
 				max_messages: free,
@@ -151,7 +160,9 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 
 			for await (const msg of pull) {
 				this.progressed();
-				this.dispatch(new NatsDeliveredMessage(this.sub.topic, msg));
+				this.dispatch(
+					new NatsDeliveredMessage(this.sub.topic, msg, this.lease(start)),
+				);
 			}
 			return "completed";
 		} catch (cause) {
@@ -159,6 +170,16 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 
 			return { cause, ending: classifyPullError(cause) };
 		}
+	}
+
+	private lease(pull: PullStart): DeliveryLease {
+		return new DeliveryLease({
+			pull,
+			leaseMs: this.sub.leaseMs,
+			clock: this.instance.clock,
+			connection: this.connection,
+			flush: this.flush,
+		});
 	}
 
 	private dispatch(msg: NatsDeliveredMessage): void {
