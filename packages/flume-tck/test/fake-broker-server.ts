@@ -28,6 +28,13 @@ export function fakeBrokerServer(
 		deleteTopic: async (topic: Topic) => server.deleteTopic(topic),
 		deletePosition: async (subscription: Subscription) =>
 			server.deletePosition(subscription),
+		refuseParkingWrites: async (subscription: Subscription) => {
+			const allow = server.refuseParkingWith(
+				subscription,
+				new Error("the parking stream refuses writes"),
+			);
+			return async () => allow();
+		},
 		close: async () => {},
 	};
 }

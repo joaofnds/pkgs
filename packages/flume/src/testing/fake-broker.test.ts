@@ -66,12 +66,14 @@ describe(FakeBroker, () => {
 	});
 	const eventId = new EventId({ producer: "billing", value: "order-42" });
 	let clock: FakeClock;
+	let server: FakeServer;
 	let broker: FakeBroker;
 	let delivered: DeliveredMessage[];
 
 	beforeEach(async () => {
 		clock = new FakeClock();
-		broker = new FakeServer().connect({
+		server = new FakeServer();
+		broker = server.connect({
 			id: INSTANCE,
 			clock,
 			random: new FakeRandom(),
@@ -618,6 +620,37 @@ describe(FakeBroker, () => {
 			await broker.idle();
 
 			expect(attempts(charge.seen)).toEqual([[1, 1]]);
+		});
+
+		it("redelivers a delivery whose parking write the server refused once its lease ends", async () => {
+			const charge = subscription("charge");
+			const refused = new Error("parking refused");
+			const allow = server.refuseParkingWith(charge, refused);
+			const parks: unknown[] = [];
+			const charging = await member(charge, async (msg) => {
+				parks.push(
+					await msg.park(charge.parkingAddress(), msg.body).catch((e) => e),
+				);
+			});
+			await publish(1);
+			await broker.idle();
+
+			allow();
+			clock.advance(DEFAULT_LEASE_MS);
+			await broker.idle();
+
+			expect([
+				attempts(charging.seen),
+				parks,
+				broker.publishedTo(charge.parkingAddress()).length,
+			]).toEqual([
+				[
+					[1, 1],
+					[1, 2],
+				],
+				[refused, "held"],
+				1,
+			]);
 		});
 
 		async function expiredDelivery(): Promise<DeliveredMessage> {

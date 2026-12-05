@@ -1,7 +1,10 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
-import { SubscriptionAddress } from "../domain/subscription-address";
+import {
+	SubscriptionAddress,
+	subscriptionKey,
+} from "../domain/subscription-address";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
@@ -42,6 +45,7 @@ export class FakeServer {
 		Map<string, SubscriptionAddress>
 	>();
 	private replacementsToLose = 0;
+	private readonly parkingRefusals = new Map<string, { error: unknown }>();
 	private readonly clock?: Clock;
 
 	/** A server given a clock keeps its own time; one without answers with the clock of the instance that asks. */
@@ -81,7 +85,36 @@ export class FakeServer {
 	}
 
 	record(destination: Topic | ParkingAddress, body: Bytes): void {
+		if (destination instanceof ParkingAddress)
+			this.acceptParkingWrite(destination);
+
 		this.published.push(new PublishedMessage(destination, body));
+	}
+
+	/** Refuses every parking write of the subscription with `error`, as a server out of memory would, until the returned function lets them through again. */
+	refuseParkingWith(
+		subscription: Pick<SubscriptionAddress, "topic" | "namespace" | "name">,
+		error: unknown,
+	): () => void {
+		const key = subscriptionKey(subscription);
+		const refusal = { error };
+		this.parkingRefusals.set(key, refusal);
+
+		return () => {
+			if (this.parkingRefusals.get(key) === refusal)
+				this.parkingRefusals.delete(key);
+		};
+	}
+
+	private acceptParkingWrite(destination: ParkingAddress): void {
+		const refusal = this.parkingRefusals.get(
+			subscriptionKey({
+				topic: destination.topic,
+				namespace: destination.namespace,
+				name: destination.subscription,
+			}),
+		);
+		if (refusal) throw refusal.error;
 	}
 
 	readEntry(address: TopologyEntryAddress): StoredEntry {

@@ -1,0 +1,58 @@
+import { MIN_LEASE_MS, PermanentFailure } from "@joaofnds/flume";
+import { FakeProbe } from "@joaofnds/flume/testing";
+import { assertClaim } from "../assert-claim";
+import { ContractFixture } from "../contract-fixture";
+
+export const parkRefusalCases = {
+	"reports a refused park and leaves its delivery pending, then parks it on a later delivery once parking writes succeed":
+		async (fixture: ContractFixture) => {
+			const probe = new FakeProbe();
+			const app = fixture.instance({ probe });
+			const holding = fixture.gate();
+			const handler = fixture.handler(async (event) => {
+				if (event.deliveryCount === 1) await holding.passed;
+				throw new PermanentFailure("the order cannot be charged");
+			});
+			app.topic(fixture.topic);
+			app.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
+			await app.start();
+
+			await app.emit(fixture.topic, 1);
+			await fixture.until(
+				"the handler holds the delivery",
+				() => handler.events.items.length === 1,
+			);
+			const allowParking = await fixture.refuseParkingWrites("charge");
+			holding.open();
+			await fixture.poll(
+				"the park is refused",
+				() => probe.parkFailedCalls.length > 0,
+			);
+			await allowParking();
+			await fixture.poll(
+				"the delivery is parked",
+				() => probe.parkedCalls.length > 0,
+				{ afterMs: MIN_LEASE_MS + fixture.retryLatenessMs },
+			);
+
+			assertClaim({
+				claim:
+					"the refused park leaves the delivery pending, and its next delivery parks it",
+				actual: {
+					runs: handler.events.items.map((event) => event.deliveryCount),
+					parkFailed: probe.parkFailedCalls.map(
+						(call) => call.msg.deliveryCount,
+					),
+					parked: probe.parkedCalls.map((call) => [
+						call.cause,
+						call.msg.deliveryCount,
+					]),
+				},
+				expected: {
+					runs: [1, 2],
+					parkFailed: [1],
+					parked: [["permanent-failure", 2]],
+				},
+			});
+		},
+};

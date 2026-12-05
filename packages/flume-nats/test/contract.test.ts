@@ -8,6 +8,7 @@ import {
 	leaseCases,
 	lifecycleCases,
 	parkingCases,
+	parkRefusalCases,
 	reconcileCases,
 	recordEntryCases,
 	redeliveryCases,
@@ -20,13 +21,19 @@ import {
 	topologyLossCases,
 } from "@joaofnds/flume-tck";
 import {
+	DiscardPolicy,
 	JetStreamManager,
 	jetstreamManager,
 	RetentionPolicy,
 } from "@nats-io/jetstream";
 import { connect, NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
-import { consumerName, topicStreamName, topicSubject } from "../src/nats-names";
+import {
+	consumerName,
+	parkingStreamName,
+	topicStreamName,
+	topicSubject,
+} from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
 
 const nats: BrokerProfile = {
@@ -67,6 +74,21 @@ const nats: BrokerProfile = {
 					consumerName(subscription),
 				);
 			},
+			refuseParkingWrites: async (subscription: Subscription) => {
+				const streams = (await manager()).streams;
+				const name = parkingStreamName(subscription.topic);
+				const { config } = await streams.info(name);
+				await streams.update(name, {
+					max_bytes: 1,
+					discard: DiscardPolicy.New,
+				});
+				return async () => {
+					await streams.update(name, {
+						max_bytes: config.max_bytes,
+						discard: config.discard,
+					});
+				};
+			},
 			close: async () => {
 				await raw?.close();
 			},
@@ -85,6 +107,7 @@ brokerContractTests(nats, {
 	...recordEntryCases,
 	...redeliveryCases,
 	...retireCases,
+	...parkRefusalCases,
 	...parkingCases,
 	...retryCases,
 	...retentionDeadlineCases,

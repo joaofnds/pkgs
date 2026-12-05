@@ -3,6 +3,7 @@ import { FakeBroker } from "@joaofnds/flume/testing";
 import { ContractCaseName } from "../src";
 import { Deliver } from "../src/broker-decorator";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
+import { AcknowledgesRefusedParks } from "./mutants/acknowledges-refused-parks";
 import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { AnswersHeldWhenFenced } from "./mutants/answers-held-when-fenced";
 import { CapsTheFleet, FleetSeats } from "./mutants/caps-the-fleet";
@@ -313,6 +314,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ReportsServerTimeAMinuteAhead(healthy),
 			failsOn:
 				"the failed delivery is retried and its retry acknowledged, not parked",
+		},
+	"reports a refused park and leaves its delivery pending, then parks it on a later delivery once parking writes succeed":
+		{
+			decorator: () => (healthy) => new AcknowledgesRefusedParks(healthy),
+			failsOn: "the delivery is parked",
 		},
 	"starts each retry of a failing delivery inside the retry curve's bound": {
 		decorator: () => (healthy) => new RetriesAtOnce(healthy),

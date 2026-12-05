@@ -28,6 +28,7 @@ brokerContractTests({
 			createDriftedTopic: async (topic) => createTopicElsewhere(topic),
 			deleteTopic: async (topic) => deleteStream(topic),
 			deletePosition: async (subscription) => destroyGroup(subscription),
+			refuseParkingWrites: async (subscription) => refuseWrites(subscription),
 			close: async () => {
 				await Promise.all(brokers.map((broker) => broker.close()));
 			},
@@ -40,7 +41,10 @@ The server also acts on the backend the way an operator outside flume would.
 `createDriftedTopic` creates a topic with every broker-enforced setting the
 backend lets differ from flume's declaration and returns those settings.
 `deleteTopic` deletes a topic's stream, and `deletePosition` deletes a competing
-subscription's position.
+subscription's position. `refuseParkingWrites` makes the backend refuse writes to
+a subscription's parking stream while the stream stays, as a full server would,
+and returns a function that lets them through again. The kit lets them through
+when the case ends.
 
 The kit asks the profile for a server for each case and runs the case on a topic
 no other case uses. Every Flume instance the case builds gets its own broker from

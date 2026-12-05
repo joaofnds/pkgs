@@ -54,6 +54,7 @@ export class ContractFixture {
 	private readonly consumers: RunningConsumer[] = [];
 	private readonly gates: Gate[] = [];
 	private readonly pauses: HolderPause[] = [];
+	private readonly refusals: (() => Promise<void>)[] = [];
 
 	constructor(
 		private readonly server: BrokerServer,
@@ -172,6 +173,21 @@ export class ContractFixture {
 
 	deletePosition(name: string): Promise<void> {
 		return this.server.deletePosition(this.subscription(name));
+	}
+
+	/** Makes the broker refuse the subscription's parking writes until the returned function, or the fixture's close, lets them through. */
+	async refuseParkingWrites(name: string): Promise<() => Promise<void>> {
+		const allow = await this.server.refuseParkingWrites(
+			this.subscription(name),
+		);
+		let allowing: Promise<void> | undefined;
+		const allowOnce = () => {
+			allowing ??= allow();
+			return allowing;
+		};
+
+		this.refusals.push(allowOnce);
+		return allowOnce;
 	}
 
 	async positionPresent(name: string): Promise<boolean> {
@@ -408,6 +424,9 @@ export class ContractFixture {
 		for (const gate of this.gates) gate.open();
 		for (const pause of this.pauses) pause.resume();
 
+		const allows = await Promise.allSettled(
+			this.refusals.map((allow) => allow()),
+		);
 		const stops = await Promise.allSettled([
 			...this.instances.map((instance) => instance.stop()),
 			...this.consumers.map((consumer) => consumer.stop()),
@@ -415,7 +434,7 @@ export class ContractFixture {
 		const closes = await Promise.allSettled([
 			this.direct?.then((broker) => broker.close(new AbortController().signal)),
 		]);
-		const failures = [...stops, ...closes].flatMap((stop) =>
+		const failures = [...allows, ...stops, ...closes].flatMap((stop) =>
 			stop.status === "rejected" ? [stop.reason] : [],
 		);
 
