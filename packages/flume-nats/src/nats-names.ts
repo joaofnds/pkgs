@@ -18,6 +18,18 @@ export function topicSubject(topic: Topic): string {
 	return `flume.t.${mapped(topic.name)}`;
 }
 
+export function parkingStreamName(topic: Topic): string {
+	return `${topicStreamName(topic)}__park`;
+}
+
+export function parkingSubjects(topic: Topic): string {
+	return `flume.p.${mapped(topic.name)}.>`;
+}
+
+export function parkingSubject(sub: SubscriptionAddress): string {
+	return `flume.p.${mapped(sub.topic.name)}.${mapped(sub.namespace)}.${mapped(sub.name)}`;
+}
+
 export function consumerName(sub: SubscriptionAddress): string {
 	return `${mapped(sub.namespace)}__${mapped(sub.name)}`;
 }

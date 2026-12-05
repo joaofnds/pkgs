@@ -19,6 +19,7 @@ import {
 	DeliveryMode,
 	EventId,
 	Flume,
+	MAX_LEASE_MS,
 	MIN_LEASE_MS,
 	PUBLISH_WINDOW_MAX_COUNT,
 	PublishRefusedError,
@@ -28,6 +29,7 @@ import {
 	RetryPolicy,
 	RunningConsumer,
 	Subscription,
+	SubscriptionAddress,
 	SystemClock,
 	SystemRandom,
 	Topic,
@@ -1145,6 +1147,23 @@ describe("NatsBroker", () => {
 			await deleteRecordStream();
 		});
 
+		it("creates the topic's parking stream with a duplicate window of four of the longest leases", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+
+			await new Declarer(broker.topology).declare(declaration(topic));
+
+			expect(
+				(await manager.streams.info(`flume__${token}__park`)).config,
+			).toEqual(
+				expect.objectContaining({
+					subjects: [`flume.p.${token}.>`],
+					duplicate_window: nanos(4 * MAX_LEASE_MS),
+					allow_direct: true,
+				}),
+			);
+		});
+
 		it("counts a topic stream another writer created first with other settings as created", async () => {
 			const { topic, token } = uniqueTopic();
 			const { topics } = declaration(topic);
@@ -1397,6 +1416,101 @@ describe("NatsBroker", () => {
 		});
 	});
 
+	describe("when a topic's parking stream was deleted outside flume", () => {
+		async function parkingDeleted(test: TestTopic) {
+			const broker = await connectedBroker();
+			const declared = declaration(test.topic);
+			await new Declarer(broker.topology).declare(declared);
+			await manager.streams.delete(`flume__${test.token}__park`);
+
+			return { store: broker.topology, sub: declared.subscriptions[0] };
+		}
+
+		it("finds the position absent", async () => {
+			const { store, sub } = await parkingDeleted(uniqueTopic());
+
+			const position = await store.inspectPosition(sub);
+
+			expect(position).toEqual({ kind: "absent" });
+		});
+
+		it("creates the parking stream again and keeps what the consumer has to deliver", async () => {
+			const test = uniqueTopic();
+			const { store, sub } = await parkingDeleted(test);
+			await jetstream(inspector).publish(
+				`flume.t.${test.token}`,
+				new Uint8Array([1]),
+			);
+
+			await store.createPosition(sub, "new");
+
+			expect([
+				(await manager.streams.info(`flume__${test.token}__park`)).config
+					.subjects,
+				(
+					await manager.consumers.info(
+						`flume__${test.token}`,
+						"shipping__label_print",
+					)
+				).num_pending,
+			]).toEqual([[`flume.p.${test.token}.>`], 1]);
+		});
+	});
+
+	describe("retire", () => {
+		async function parkedFor(token: string, names: readonly string[]) {
+			const js = jetstream(inspector);
+			for (const name of names)
+				await js.publish(
+					`flume.p.${token}.shipping.${name}`,
+					new Uint8Array([1]),
+				);
+		}
+
+		it("purges a retired subscription's parked messages and keeps its siblings'", async () => {
+			const { topic, token } = uniqueTopic();
+			const declarer = new Declarer((await connectedBroker()).topology);
+			await declarer.declare(declaration(topic));
+			await parkedFor(token, ["label_print", "label_void"]);
+
+			await declarer.retire(
+				new SubscriptionAddress({
+					topic,
+					namespace: "shipping",
+					name: "label.print",
+				}),
+			);
+
+			const { state } = await manager.streams.info(`flume__${token}__park`, {
+				subjects_filter: ">",
+			});
+			expect(state.subjects).toEqual({
+				[`flume.p.${token}.shipping.label_void`]: 1,
+			});
+		});
+
+		it("deletes a retired topic's parking stream", async () => {
+			const { topic, token } = uniqueTopic();
+			const declarer = new Declarer((await connectedBroker()).topology);
+			await declarer.declare(declaration(topic));
+			await declarer.retire(
+				new SubscriptionAddress({
+					topic,
+					namespace: "shipping",
+					name: "label.print",
+				}),
+			);
+
+			await declarer.retireTopic(topic, "billing");
+
+			const missing = await manager.streams.info(`flume__${token}__park`).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+			expect(missing).toBeInstanceOf(JetStreamApiError);
+		});
+	});
+
 	describe("entry read", () => {
 		it("refuses as permission when its user may not read the entry, keeping the server's error", async () => {
 			const broker = await connectedAs("noentry");
@@ -1529,6 +1643,10 @@ describe("NatsBroker", () => {
 				durable_name: "shipping__label_print",
 				ack_policy: AckPolicy.Explicit,
 				ack_wait: nanos(5_000),
+			});
+			await manager.streams.add({
+				name: `flume__${token}__park`,
+				subjects: [`flume.p.${token}.>`],
 			});
 
 			const resource = await broker.topology.inspectPosition(subscriptions[0]);

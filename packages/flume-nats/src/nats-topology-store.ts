@@ -2,6 +2,7 @@ import {
 	BrokerResource,
 	BrokerSetting,
 	Bytes,
+	MAX_LEASE_MS,
 	PositionResource,
 	RetentionStrategy,
 	StoredEntry,
@@ -31,6 +32,9 @@ import {
 import { millis, nanos } from "@nats-io/transport-node";
 import {
 	consumerName,
+	parkingStreamName,
+	parkingSubject,
+	parkingSubjects,
 	subscriptionEntriesFilter,
 	subscriptionEntrySubject,
 	subscriptionOfEntrySubject,
@@ -48,6 +52,8 @@ const UNSET = "unset";
 const UNLIMITED_ACK_PENDING = -1;
 const STREAM_EXISTS_WITH_OTHER_SETTINGS = 10058;
 const CONSUMER_EXISTS_WITH_OTHER_SETTINGS = 10148;
+/** Four of the longest lease, so a park repeated after a crash within four leases of any subscription is dropped. */
+const PARKING_DUPLICATE_WINDOW = nanos(4 * MAX_LEASE_MS);
 
 const TOPIC_STREAM_FIELDS = [
 	"retention",
@@ -176,10 +182,12 @@ export class NatsTopologyStore implements TopologyStore {
 
 	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
 		try {
-			const { config } = await this.session().manager.consumers.info(
+			const { manager } = this.session();
+			const { config } = await manager.consumers.info(
 				topicStreamName(subscription.topic),
 				consumerName(subscription),
 			);
+			await manager.streams.info(parkingStreamName(subscription.topic));
 			const settings = positionSettings(subscription, config);
 			if (config.ack_wait === undefined) return { kind: "present", settings };
 			return { kind: "present", settings, leaseMs: millis(config.ack_wait) };
@@ -208,9 +216,23 @@ export class NatsTopologyStore implements TopologyStore {
 		} catch (cause) {
 			if (isApiError(cause, JetStreamApiCodes.StreamNotFound))
 				throw new TopologyLostError(cause);
-			if (isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)) return;
+			if (!isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
+		}
 
-			throw cause;
+		await this.createParking(subscription.topic);
+	}
+
+	private async createParking(topic: Topic): Promise<void> {
+		try {
+			await this.session().manager.streams.add({
+				name: parkingStreamName(topic),
+				subjects: [parkingSubjects(topic)],
+				duplicate_window: PARKING_DUPLICATE_WINDOW,
+				num_replicas: this.replicas,
+				allow_direct: true,
+			});
+		} catch (cause) {
+			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
 		}
 	}
 
@@ -228,22 +250,26 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	async deleteTopic(topic: Topic): Promise<void> {
-		try {
-			await this.session().manager.streams.delete(topicStreamName(topic));
-		} catch (cause) {
-			if (!isMissing(cause)) throw cause;
-		}
+		const { manager } = this.session();
+		await ignoringMissing(() => manager.streams.delete(topicStreamName(topic)));
+		await ignoringMissing(() =>
+			manager.streams.delete(parkingStreamName(topic)),
+		);
 	}
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
-		try {
-			await this.session().manager.consumers.delete(
+		const { manager } = this.session();
+		await ignoringMissing(() =>
+			manager.consumers.delete(
 				topicStreamName(subscription.topic),
 				consumerName(subscription),
-			);
-		} catch (cause) {
-			if (!isMissing(cause)) throw cause;
-		}
+			),
+		);
+		await ignoringMissing(() =>
+			manager.streams.purge(parkingStreamName(subscription.topic), {
+				filter: parkingSubject(subscription),
+			}),
+		);
 	}
 
 	private async recordStream(): Promise<StreamInfo> {
@@ -331,6 +357,14 @@ function isMissing(cause: unknown): boolean {
 		isApiError(cause, JetStreamApiCodes.StreamNotFound) ||
 		isApiError(cause, JetStreamApiCodes.ConsumerNotFound)
 	);
+}
+
+async function ignoringMissing(remove: () => Promise<unknown>): Promise<void> {
+	try {
+		await remove();
+	} catch (cause) {
+		if (!isMissing(cause)) throw cause;
+	}
 }
 
 function isLostWrite(cause: unknown): boolean {
