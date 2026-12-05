@@ -10,6 +10,7 @@ import {
 import {
 	Broker,
 	BrokerClosedError,
+	Bytes,
 	Clock,
 	CloseIncompleteError,
 	createFlumeInstance,
@@ -69,6 +70,7 @@ import {
 	DEAD_LETTER_FIELD,
 	groupName,
 	parkingStreamKey,
+	redriveStreamKey,
 	topicEntryKey,
 	topicStreamKey,
 } from "../src/redis-keys";
@@ -1204,7 +1206,10 @@ describe("RedisBroker", () => {
 				});
 
 				expect(
-					commands.find(({ args }) => args[0] === "XPENDING")?.args,
+					commands.find(
+						({ args }) =>
+							args[0] === "XPENDING" && args[1] === topicStreamKey(topic),
+					)?.args,
 				).toEqual([
 					"XPENDING",
 					topicStreamKey(topic),
@@ -1770,6 +1775,227 @@ describe("RedisBroker", () => {
 			});
 		});
 
+		describe("when its redrive stream holds an entry", () => {
+			async function redriven(slots?: number) {
+				const topic = uniqueTopic();
+				const broker = await connectedBroker();
+				const declared = declaration(topic, slots);
+				await new Declarer(broker.topology).declare(declared);
+				const sub = declared.subscriptions[0];
+				const redrive = redriveStreamKey(sub);
+				const id = await inspector.xAdd(redrive, "*", {
+					envelope: Buffer.from([9]),
+				});
+				return { topic, broker, sub, redrive, id };
+			}
+
+			async function redrivePending(redrive: string): Promise<number> {
+				return (await inspector.xPending(redrive, "shipping:label")).pending;
+			}
+
+			it("delivers it as a first attempt and acknowledges it on the redrive stream", async () => {
+				const { broker, sub, redrive, id } = await redriven();
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				consumers.push(
+					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+				);
+				const msg = await delivered.promise;
+				const pendingBefore = await redrivePending(redrive);
+
+				await msg.ack();
+
+				expect({
+					id: msg.id,
+					deliveryCount: msg.deliveryCount,
+					body: msg.body,
+					pending: [pendingBefore, await redrivePending(redrive)],
+				}).toEqual({
+					id,
+					deliveryCount: 1,
+					body: new Uint8Array([9]),
+					pending: [1, 0],
+				});
+			});
+
+			it("delivers it before an entry the topic stream holds", async () => {
+				const { topic, broker, sub } = await redriven(1);
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				const delivered: Bytes[] = [];
+
+				consumers.push(
+					await broker.consume(sub, async (msg) => {
+						delivered.push(msg.body);
+						await msg.ack();
+					}),
+				);
+				await pollUntil(
+					"both entries are delivered",
+					() => delivered.length === 2,
+					10_000,
+				);
+
+				expect(delivered).toEqual([new Uint8Array([9]), new Uint8Array([1])]);
+			});
+
+			it("reads it without blocking, then blocks on the topic stream for the slots left", async () => {
+				const { topic, broker, sub, redrive } = await redriven(4);
+				const delivered = Promise.withResolvers<void>();
+
+				const commands = await monitored(async () => {
+					consumers.push(
+						await broker.consume(sub, async () => delivered.resolve()),
+					);
+					await delivered.promise;
+					await pollUntil(
+						"the topic read blocks",
+						async () =>
+							(await inspector.clientList()).some(
+								({ name, flags }) =>
+									name.includes(`:read:${topic.name}:`) && flags.includes("b"),
+							),
+						10_000,
+					);
+				});
+
+				expect(
+					commands
+						.filter(({ args }) => args[0] === "XREADGROUP")
+						.slice(0, 2)
+						.map(({ args }) => args),
+				).toEqual([
+					[
+						"XREADGROUP",
+						"GROUP",
+						"shipping:label",
+						"competing",
+						"COUNT",
+						"4",
+						"STREAMS",
+						redrive,
+						">",
+					],
+					[
+						"XREADGROUP",
+						"GROUP",
+						"shipping:label",
+						"competing",
+						"COUNT",
+						"3",
+						"BLOCK",
+						"5000",
+						"STREAMS",
+						topicStreamKey(topic),
+						">",
+					],
+				]);
+			});
+
+			it("claims it as its next attempt once it idled past its lease", async () => {
+				const { broker, sub, redrive, id } = await redriven();
+				await inspector.xReadGroup(
+					"shipping:label",
+					"competing",
+					{ key: redrive, id: ">" },
+					{ COUNT: 1 },
+				);
+				await inspector.xClaimJustId(
+					redrive,
+					"shipping:label",
+					"competing",
+					0,
+					id,
+					{ IDLE: DEFAULT_LEASE_MS },
+				);
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+
+				consumers.push(
+					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+				);
+				const msg = await delivered.promise;
+
+				expect([msg.id, msg.deliveryCount]).toEqual([id, 2]);
+			});
+
+			it("claims it before an entry idle on the topic stream", async () => {
+				const { topic, broker, sub } = await redriven(1);
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				for (const stream of [redriveStreamKey(sub), topicStreamKey(topic)]) {
+					const reply = await inspector.xReadGroup(
+						"shipping:label",
+						"competing",
+						{ key: stream, id: ">" },
+						{ COUNT: 1 },
+					);
+					const read = reply?.[0]?.messages[0]?.id;
+					if (read === undefined) throw new Error(`nothing read on ${stream}`);
+					await inspector.xClaimJustId(
+						stream,
+						"shipping:label",
+						"competing",
+						0,
+						read,
+						{ IDLE: DEFAULT_LEASE_MS },
+					);
+				}
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+
+				consumers.push(
+					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+				);
+
+				expect((await delivered.promise).body).toEqual(new Uint8Array([9]));
+			});
+
+			it("hands it back on the redrive stream with its count kept", async () => {
+				const { broker, sub, redrive, id } = await redriven();
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				const consumer = await broker.consume(sub, async (msg) =>
+					delivered.resolve(msg),
+				);
+				const msg = await delivered.promise;
+				await consumer.stop();
+
+				await msg.nack();
+
+				const [entry] = await inspector.xPendingRange(
+					redrive,
+					"shipping:label",
+					id,
+					id,
+					1,
+				);
+				expect(entry?.deliveriesCounter).toBe(1);
+				expect(entry?.millisecondsSinceLastDelivery).toBeGreaterThanOrEqual(
+					DEFAULT_LEASE_MS,
+				);
+			});
+
+			it("parks it in the subscription's parking stream and acknowledges it on the redrive stream, together", async () => {
+				const { broker, sub, redrive } = await redriven();
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				consumers.push(
+					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+				);
+				const msg = await delivered.promise;
+
+				const hold = await msg.park(sub.parkingAddress(), new Uint8Array([7]));
+
+				expect({
+					hold,
+					parked: await inspector.xLen(parkingStreamKey(sub)),
+					pending: await redrivePending(redrive),
+				}).toEqual({ hold: "held", parked: 1, pending: 0 });
+			});
+		});
+
 		describe("when it stops while its read waits on the server", () => {
 			async function waitingThrough(proxy: FaultProxy) {
 				const topic = uniqueTopic();
@@ -2248,7 +2474,10 @@ describe("RedisBroker", () => {
 					key: topicStreamKey(refused.subscriptions[0].topic),
 					consumer: refusedConsumer,
 				},
-				healthyKey: topicStreamKey(healthy.subscriptions[0].topic),
+				healthyKeys: [
+					topicStreamKey(healthy.subscriptions[0].topic),
+					redriveStreamKey(healthy.subscriptions[0]),
+				],
 				async healthyReceives() {
 					await broker.publish(
 						healthy.subscriptions[0].topic,
@@ -2288,6 +2517,31 @@ describe("RedisBroker", () => {
 			]).toEqual([lost, [new Uint8Array([2]), "running"]]);
 		});
 
+		it("ends only the subscription whose redrive group was deleted, as lost", async () => {
+			const { refused, healthyReceives } = await twoSubscriptions();
+
+			await inspector.xGroupDestroy(
+				redriveStreamKey(refused.sub),
+				groupName(refused.sub),
+			);
+
+			expect([
+				await refused.consumer.lifetime.terminal,
+				await healthyReceives(),
+			]).toEqual([lost, [new Uint8Array([2]), "running"]]);
+		});
+
+		it("ends only the subscription whose redrive stream was deleted, as lost", async () => {
+			const { refused, healthyReceives } = await twoSubscriptions();
+
+			await inspector.del(redriveStreamKey(refused.sub));
+
+			expect([
+				await refused.consumer.lifetime.terminal,
+				await healthyReceives(),
+			]).toEqual([lost, [new Uint8Array([2]), "running"]]);
+		});
+
 		it("ends only the subscription whose topic stream was deleted, as lost", async () => {
 			const { refused, healthyReceives } = await twoSubscriptions();
 
@@ -2316,11 +2570,14 @@ describe("RedisBroker", () => {
 
 		it("ends only the subscription whose key permission was revoked", async () => {
 			await using user = await aclUser(["~*", "&*", "+@all"]);
-			const { refused, healthyKey, healthyReceives } = await twoSubscriptions(
+			const { refused, healthyKeys, healthyReceives } = await twoSubscriptions(
 				user.url,
 			);
 
-			await inspector.aclSetUser(user.name, ["resetkeys", `~${healthyKey}`]);
+			await inspector.aclSetUser(user.name, [
+				"resetkeys",
+				...healthyKeys.map((key) => `~${key}`),
+			]);
 
 			expect([
 				await refused.consumer.lifetime.terminal,
