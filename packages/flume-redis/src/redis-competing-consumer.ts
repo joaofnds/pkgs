@@ -103,6 +103,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 					this.end("failed", cause);
 				} else if (this.reader.isReady) {
 					this.owner.stall();
+					this.owner.readFailed(cause);
 					await this.pause(
 						reconnectDelayMs(this.instance.random, failedReads++),
 					);
@@ -117,7 +118,9 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	private async unblockReader(): Promise<void> {
 		if (this.readerId === undefined || !this.control.isReady) return;
 
-		await this.control.clientUnblock(this.readerId).catch(() => {});
+		await this.control
+			.clientUnblock(this.readerId)
+			.catch((cause) => this.owner.readFailed(cause));
 	}
 
 	private async pause(delayMs: number): Promise<void> {

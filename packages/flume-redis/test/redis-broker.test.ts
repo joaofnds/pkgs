@@ -62,7 +62,7 @@ import {
 	pollUntil,
 	tally,
 } from "@joaofnds/flume-test-support";
-import { createClient, RESP_TYPES, SimpleError } from "redis";
+import { createClient, ErrorReply, RESP_TYPES, SimpleError } from "redis";
 import {
 	ParkAbortedError,
 	ParkWaitExceededError,
@@ -144,6 +144,13 @@ function declaration(topic: Topic, slots?: number) {
 			}),
 		],
 	};
+}
+
+function replyCodesOf(failures: readonly unknown[]): string[] {
+	const codes = failures.map((cause) =>
+		cause instanceof ErrorReply ? cause.message.split(" ", 1)[0] : cause,
+	);
+	return [...new Set(codes)].map(String);
 }
 
 function uniqueTopic(): Topic {
@@ -2295,10 +2302,10 @@ describe("RedisBroker", () => {
 		});
 
 		describe("when it stops while its read waits on the server", () => {
-			async function waitingThrough(proxy: FaultProxy) {
+			async function waitingThrough(url: string) {
 				const topic = uniqueTopic();
 				const instance = flumeInstance();
-				const broker = await connectedBroker(instance, proxy.url);
+				const broker = await connectedBroker(instance, url);
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
 				const consumer = await broker.consume(
@@ -2346,7 +2353,7 @@ describe("RedisBroker", () => {
 
 			it("leaves no entry added afterwards pending on the stopped read", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { topic, consumer } = await waitingThrough(proxy);
+				const { topic, consumer } = await waitingThrough(proxy.url);
 				proxy.lingerUpstreams();
 
 				await consumer.stop();
@@ -2355,9 +2362,25 @@ describe("RedisBroker", () => {
 				expect(await pending(topic)).toBe(0);
 			});
 
+			it("reports the server's refusal to end the waiting read", async () => {
+				await using user = await aclUser([
+					"~*",
+					"&*",
+					"+@all",
+					"-client|unblock",
+				]);
+				const { consumer } = await waitingThrough(user.url);
+				const failures: unknown[] = [];
+				consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
+
+				await consumer.stop();
+
+				expect(failures).toEqual([errorReply("NOPERM")]);
+			});
+
 			it("ends the read of a connection it reopened", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { topic, instance, consumer } = await waitingThrough(proxy);
+				const { topic, instance, consumer } = await waitingThrough(proxy.url);
 				const first = await waitingReaders(instance);
 				proxy.sever();
 				await readWaits(instance, first);
@@ -2477,15 +2500,24 @@ describe("RedisBroker", () => {
 
 	describe("when the server cannot serve for a while", () => {
 		it.each([
-			{ situation: "a script keeps it busy", start: () => faults.busyScript() },
-			{ situation: "it reloads its dataset", start: () => faults.slowReload() },
+			{
+				situation: "a script keeps it busy",
+				start: () => faults.busyScript(),
+				reply: "BUSY",
+			},
+			{
+				situation: "it reloads its dataset",
+				start: () => faults.slowReload(),
+				reply: "LOADING",
+			},
 			{
 				situation: "it is a replica cut off from its primary",
 				start: () => faults.replicaOfMissingPrimary(),
+				reply: "MASTERDOWN",
 			},
 		])(
-			"stalls the subscription while $situation and delivers again on the same connections once it can",
-			async ({ start }) => {
+			"stalls the subscription while $situation, reports each failed read with the server's reply, and delivers again on the same connections once it can",
+			async ({ start, reply }) => {
 				const topic = uniqueTopic();
 				const instance = createFlumeInstance({
 					clock: new SystemClock(),
@@ -2504,6 +2536,8 @@ describe("RedisBroker", () => {
 					},
 				);
 				consumers.push(consumer);
+				const failures: unknown[] = [];
+				consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
 				await broker.publish(
 					topic,
 					new Uint8Array([1]),
@@ -2539,10 +2573,12 @@ describe("RedisBroker", () => {
 					received,
 					consumer.lifetime.state.status,
 					await connectionsOf(instance.id),
+					replyCodesOf(failures),
 				]).toEqual([
 					[new Uint8Array([1]), new Uint8Array([2])],
 					"running",
 					before,
+					[reply],
 				]);
 			},
 		);
