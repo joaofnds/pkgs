@@ -8,14 +8,14 @@ type Settle = (id: string) => Promise<void>;
 interface Settlement {
 	readonly acknowledge: Settle;
 	readonly extend: Settle;
+	readonly handBack: (id: string, delayMs?: number) => Promise<void>;
 }
 
 export class RedisDeliveredMessage implements DeliveredMessage {
-	readonly deliveryCount = 1;
-
 	private constructor(
 		readonly topic: Topic,
 		readonly id: string,
+		readonly deliveryCount: number,
 		readonly body: Bytes,
 		private readonly settlement: Settlement,
 		readonly invalidFrame?: DeliveredMessage["invalidFrame"],
@@ -25,6 +25,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		topic: Topic;
 		id: string;
 		fields: Record<string, unknown>;
+		deliveryCount: number;
 		settlement: Settlement;
 	}): RedisDeliveredMessage {
 		const envelope = entry.fields[ENVELOPE_FIELD];
@@ -33,6 +34,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 			return new RedisDeliveredMessage(
 				entry.topic,
 				entry.id,
+				entry.deliveryCount,
 				envelope,
 				entry.settlement,
 			);
@@ -40,6 +42,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		return new RedisDeliveredMessage(
 			entry.topic,
 			entry.id,
+			entry.deliveryCount,
 			new Uint8Array(),
 			entry.settlement,
 			{ format: "redis-fields", cause: new InvalidRedisEntryError(names) },
@@ -54,8 +57,8 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		return this.settlement.extend(this.id);
 	}
 
-	async nack(): Promise<void> {
-		throw new SettlementNotBuiltError("hand-back");
+	nack(delayMs?: number): Promise<void> {
+		return this.settlement.handBack(this.id, delayMs);
 	}
 
 	async park(): Promise<void> {

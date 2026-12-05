@@ -76,7 +76,12 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 			}
 
 			try {
-				const batch = await this.readBatch(free);
+				const claimed = await this.claim(free);
+				for (const msg of claimed) this.dispatch(msg);
+				const batch =
+					claimed.length < free
+						? await this.readBatch(free - claimed.length)
+						: [];
 				failedReads = 0;
 				this.owner.resume();
 				for (const msg of batch) this.dispatch(msg);
@@ -134,6 +139,38 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 		this.owner.fail(reason, cause);
 	}
 
+	private async claim(free: number): Promise<RedisDeliveredMessage[]> {
+		const listed = await this.reader.xPendingRange(
+			this.stream,
+			this.group,
+			"-",
+			"+",
+			free,
+			{ IDLE: this.sub.leaseMs },
+		);
+		if (listed.length === 0) return [];
+
+		const counts = new Map(
+			listed.map(({ id, deliveriesCounter }) => [
+				id.toString(),
+				deliveriesCounter,
+			]),
+		);
+		const claimed = await this.reader.xClaim(
+			this.stream,
+			this.group,
+			COMPETING_CONSUMER,
+			this.sub.leaseMs,
+			[...counts.keys()],
+		);
+		return claimed.flatMap((entry) => {
+			if (entry === null) return [];
+
+			const id = entry.id.toString();
+			return [this.message(id, entry.message, (counts.get(id) ?? 0) + 1)];
+		});
+	}
+
 	private async readBatch(free: number): Promise<RedisDeliveredMessage[]> {
 		this.readerId ??= await this.reader.clientId();
 		const reply = await this.reader.xReadGroup(
@@ -145,14 +182,23 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 		return (reply ?? []).flatMap(({ messages }) =>
 			messages.map(({ id, message }) =>
-				RedisDeliveredMessage.read({
-					topic: this.sub.topic,
-					id: id.toString(),
-					fields: message,
-					settlement: this.settlement,
-				}),
+				this.message(id.toString(), message, 1),
 			),
 		);
+	}
+
+	private message(
+		id: string,
+		fields: Record<string, unknown>,
+		deliveryCount: number,
+	): RedisDeliveredMessage {
+		return RedisDeliveredMessage.read({
+			topic: this.sub.topic,
+			id,
+			fields,
+			deliveryCount,
+			settlement: this.settlement,
+		});
 	}
 
 	private dispatch(msg: RedisDeliveredMessage): void {
@@ -173,6 +219,17 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 				COMPETING_CONSUMER,
 				0,
 				id,
+			);
+		},
+		handBack: async (id: string, delayMs = 0) => {
+			const { leaseMs } = this.sub;
+			await this.control.xClaimJustId(
+				this.stream,
+				this.group,
+				COMPETING_CONSUMER,
+				0,
+				id,
+				{ IDLE: leaseMs - Math.min(delayMs, leaseMs) },
 			);
 		},
 	};

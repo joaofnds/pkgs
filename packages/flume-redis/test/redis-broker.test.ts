@@ -13,6 +13,7 @@ import {
 	Clock,
 	CloseIncompleteError,
 	createFlumeInstance,
+	DEFAULT_LEASE_MS,
 	DeadlineExceededError,
 	Declarer,
 	DeliveredMessage,
@@ -716,6 +717,218 @@ describe("RedisBroker", () => {
 			await msg.ack();
 
 			expect([pendingBefore, await pending(topic)]).toEqual([1, 0]);
+		});
+
+		describe("when a delivery has idled past its lease", () => {
+			async function subscribed(topic: Topic, slots?: number) {
+				const broker = await connectedBroker();
+				const declared = declaration(topic, slots);
+				await new Declarer(broker.topology).declare(declared);
+				return { broker, sub: declared.subscriptions[0] };
+			}
+
+			async function abandoned(broker: Broker, topic: Topic): Promise<string> {
+				const value = random.id();
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value }),
+				);
+				const stream = topicStreamKey(topic);
+				const reply = await inspector.xReadGroup(
+					"shipping:label",
+					"competing",
+					{ key: stream, id: ">" },
+					{ COUNT: 1 },
+				);
+				const id = reply?.[0]?.messages[0]?.id;
+				if (id === undefined) throw new Error("nothing was read to abandon");
+				await inspector.xClaimJustId(
+					stream,
+					"shipping:label",
+					"competing",
+					0,
+					id,
+					{
+						IDLE: DEFAULT_LEASE_MS,
+					},
+				);
+				return id;
+			}
+
+			function collecting(): {
+				readonly delivered: DeliveredMessage[];
+				readonly deliver: (msg: DeliveredMessage) => Promise<void>;
+			} {
+				const delivered: DeliveredMessage[] = [];
+				return {
+					delivered,
+					deliver: async (msg) => {
+						delivered.push(msg);
+					},
+				};
+			}
+
+			it("claims it as its next attempt before it reads a new entry", async () => {
+				const topic = uniqueTopic();
+				const { broker, sub } = await subscribed(topic);
+				const id = await abandoned(broker, topic);
+				await broker.publish(
+					topic,
+					new Uint8Array([2]),
+					new EventId({ producer: "billing", value: "fresh" }),
+				);
+				const { delivered, deliver } = collecting();
+
+				consumers.push(await broker.consume(sub, deliver));
+				await pollUntil(
+					"both entries are delivered",
+					() => delivered.length === 2,
+					10_000,
+				);
+
+				expect(
+					delivered.map(({ id, deliveryCount }) => ({ id, deliveryCount })),
+				).toEqual([
+					{ id, deliveryCount: 2 },
+					{ id: expect.not.stringMatching(id), deliveryCount: 1 },
+				]);
+			});
+
+			it("lists only entries idle past the lease, no more than its free slots", async () => {
+				const topic = uniqueTopic();
+				const { broker, sub } = await subscribed(topic, 1);
+				await abandoned(broker, topic);
+				await abandoned(broker, topic);
+				const { delivered, deliver } = collecting();
+
+				const commands = await monitored(async () => {
+					consumers.push(await broker.consume(sub, deliver));
+					await pollUntil(
+						"a claimed entry is delivered",
+						() => delivered.length > 0,
+						10_000,
+					);
+				});
+
+				expect(
+					commands.find(({ args }) => args[0] === "XPENDING")?.args,
+				).toEqual([
+					"XPENDING",
+					topicStreamKey(topic),
+					"shipping:label",
+					"IDLE",
+					String(DEFAULT_LEASE_MS),
+					"-",
+					"+",
+					"1",
+				]);
+			});
+
+			it("drops a trimmed entry from the pending list without delivering it", async () => {
+				const topic = uniqueTopic();
+				const { broker, sub } = await subscribed(topic);
+				const id = await abandoned(broker, topic);
+				await inspector.xDel(topicStreamKey(topic), id);
+				const { delivered, deliver } = collecting();
+
+				consumers.push(await broker.consume(sub, deliver));
+				await pollUntil(
+					"the pending list empties",
+					async () => (await pending(topic)) === 0,
+					10_000,
+				);
+
+				expect(delivered).toEqual([]);
+			});
+
+			it("keeps one consumer in its group across ten restarts", async () => {
+				const topic = uniqueTopic();
+				const { broker, sub } = await subscribed(topic);
+
+				for (let restart = 0; restart < 10; restart++) {
+					const delivered = Promise.withResolvers<void>();
+					const consumer = await broker.consume(sub, async () =>
+						delivered.resolve(),
+					);
+					await broker.publish(
+						topic,
+						new Uint8Array([restart]),
+						new EventId({ producer: "billing", value: `e-${restart}` }),
+					);
+					await delivered.promise;
+					await consumer.stop();
+				}
+
+				const members = await inspector.xInfoConsumers(
+					topicStreamKey(topic),
+					"shipping:label",
+				);
+				expect(members.map(({ name }) => name)).toEqual(["competing"]);
+			});
+		});
+
+		describe("when it hands a delivery back", () => {
+			async function held(): Promise<{ topic: Topic; msg: DeliveredMessage }> {
+				const topic = uniqueTopic();
+				const broker = await connectedBroker();
+				const declared = declaration(topic);
+				await new Declarer(broker.topology).declare(declared);
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				const consumer = await broker.consume(
+					declared.subscriptions[0],
+					async (msg) => delivered.resolve(msg),
+				);
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				const msg = await delivered.promise;
+				await consumer.stop();
+				return { topic, msg };
+			}
+
+			async function pendingEntry(topic: Topic, id: string) {
+				const [entry] = await inspector.xPendingRange(
+					topicStreamKey(topic),
+					"shipping:label",
+					id,
+					id,
+					1,
+				);
+				return entry;
+			}
+
+			it.each([
+				{
+					delayMs: undefined,
+					idleFromMs: DEFAULT_LEASE_MS,
+					idleBelowMs: DEFAULT_LEASE_MS + 1_000,
+				},
+				{
+					delayMs: 1_000,
+					idleFromMs: DEFAULT_LEASE_MS - 1_000,
+					idleBelowMs: DEFAULT_LEASE_MS,
+				},
+				{ delayMs: DEFAULT_LEASE_MS * 2, idleFromMs: 0, idleBelowMs: 1_000 },
+			])(
+				"leaves it claimable after a delay of $delayMs ms, capped at the lease, with its count kept",
+				async ({ delayMs, idleFromMs, idleBelowMs }) => {
+					const { topic, msg } = await held();
+
+					await msg.nack(delayMs);
+
+					const entry = await pendingEntry(topic, msg.id);
+					expect(entry?.deliveriesCounter).toBe(1);
+					expect(entry?.millisecondsSinceLastDelivery).toBeGreaterThanOrEqual(
+						idleFromMs,
+					);
+					expect(entry?.millisecondsSinceLastDelivery).toBeLessThan(
+						idleBelowMs,
+					);
+				},
+			);
 		});
 
 		describe("when it stops while its read waits on the server", () => {
