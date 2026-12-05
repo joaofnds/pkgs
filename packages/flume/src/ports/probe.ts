@@ -88,6 +88,8 @@ export interface Probe {
 	policyFailed?(cause: FailureObservation): void;
 	topologyDrift?(drift: TopologyDriftObservation): void;
 	topologyRereadFailed?(failure: TopologyRereadFailureObservation): void;
+	/** A read of the subscription failed without ending it, or the broker refused to end a waiting read as the consumer stopped. */
+	readFailed?(sub: SubscriptionObservation, error: FailureObservation): void;
 	published(topic: TopicObservation): void;
 	publishFailed(
 		topic: TopicObservation,

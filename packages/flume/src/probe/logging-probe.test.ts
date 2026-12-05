@@ -238,6 +238,33 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
+	it("logs a failed read at error with the subscription and the error's message", () => {
+		probe.readFailed(
+			{
+				topic: "orders",
+				namespace: "billing",
+				name: "charge",
+				delivery: DeliveryMode.Broadcast,
+				instanceId: "0000000000000001",
+			},
+			{ name: "Error", message: "LOADING the dataset is loading" },
+		);
+
+		expect(logger.lines).toEqual([
+			{
+				level: "error",
+				event: "flume.read_failed",
+				fields: {
+					subscription: "charge",
+					namespace: "billing",
+					topic: "orders",
+					instanceId: "0000000000000001",
+					error: "LOADING the dataset is loading",
+				},
+			},
+		]);
+	});
+
 	it("logs a parking at error with its cause", () => {
 		probe.parked(sub, message(4), "exhausted");
 

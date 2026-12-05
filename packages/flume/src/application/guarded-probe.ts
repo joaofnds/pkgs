@@ -82,6 +82,15 @@ export class GuardedProbe {
 		);
 	}
 
+	readFailed(sub: Subscription, cause: unknown): void {
+		observeSafely(() =>
+			this.delegate.readFailed?.(
+				observeSubscription(sub),
+				observeFailure(cause),
+			),
+		);
+	}
+
 	handlerInvoked(sub: Subscription, msg: DeliveredMessage): void {
 		observeSafely(() =>
 			this.delegate.handlerInvoked?.(

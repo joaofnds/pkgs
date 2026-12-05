@@ -76,6 +76,10 @@ describe(GuardedProbe, () => {
 				),
 			recorded: (delegate) => delegate.topologyRereadFailures,
 		},
+		readFailed: {
+			call: (target) => target.readFailed(sub, new Error("LOADING")),
+			recorded: (delegate) => delegate.readFailedCalls,
+		},
 		published: {
 			call: (target) => target.published(topic),
 			recorded: (delegate) => delegate.publishedTopics,

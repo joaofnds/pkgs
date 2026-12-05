@@ -63,6 +63,10 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 		probe.topologyRereadFailed(failure);
 		return { recorded: probe.topologyRereadFailures, expected: [failure] };
 	},
+	readFailed(probe) {
+		probe.readFailed(sub, error);
+		return { recorded: probe.readFailedCalls, expected: [{ sub, error }] };
+	},
 	published(probe) {
 		probe.published({ name: "orders" });
 		return { recorded: probe.publishedTopics, expected: [{ name: "orders" }] };

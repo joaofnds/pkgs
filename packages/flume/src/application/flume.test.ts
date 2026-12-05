@@ -3728,6 +3728,48 @@ describe(Flume, () => {
 	});
 
 	describe("while running", () => {
+		it("reports a read of a subscription that fails, and leaves the subscription stalled rather than ended", async () => {
+			flume.topic("orders");
+			const charge = flume.on("orders", "charge", new RecordingHandler());
+			await flume.start();
+
+			broker.failReads(
+				(sub) => sub.name === "charge",
+				new Error("LOADING the dataset is loading"),
+			);
+
+			expect([probe.readFailedCalls, charge.state]).toEqual([
+				[
+					{
+						sub: {
+							topic: "orders",
+							namespace: "billing",
+							name: "charge",
+							delivery: DeliveryMode.Competing,
+						},
+						error: {
+							name: "Error",
+							message: "LOADING the dataset is loading",
+						},
+					},
+				],
+				{ status: "stalled" },
+			]);
+		});
+
+		it("reports a read the broker refuses to end while the subscription stops", async () => {
+			flume.topic("orders");
+			flume.on("orders", "charge", new RecordingHandler());
+			await flume.start();
+			broker.refuseReadEndsWith(new Error("NOPERM CLIENT UNBLOCK"));
+
+			await flume.stop();
+
+			expect(probe.readFailedCalls.map((call) => call.error)).toEqual([
+				{ name: "Error", message: "NOPERM CLIENT UNBLOCK" },
+			]);
+		});
+
 		it("ends a subscription whose position is deleted as lost while its entry is active", async () => {
 			flume.topic("orders");
 			const charge = flume.on("orders", "charge", new RecordingHandler());

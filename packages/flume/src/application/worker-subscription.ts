@@ -9,7 +9,6 @@ import {
 } from "../ports/consumer";
 import {
 	ConsumerFailure,
-	ConsumerObservation,
 	ConsumerOutcome,
 	ConsumerState,
 } from "../ports/consumer-observation";
@@ -24,8 +23,9 @@ export interface SubscriptionIdentity {
 
 type SubscriptionOutcome = ConsumerOutcome & SubscriptionIdentity;
 
-export interface SubscriptionHealth extends ConsumerObservation {
+export interface SubscriptionHealth {
 	readonly identity: SubscriptionIdentity;
+	readonly state: ConsumerState;
 	readonly terminal: Promise<SubscriptionOutcome>;
 	observeTerminal(listener: (outcome: SubscriptionOutcome) => void): () => void;
 }
@@ -49,6 +49,7 @@ export class WorkerSubscription {
 			failure: ConsumerFailure,
 			source: WorkerSubscription,
 		) => void,
+		private readonly onReadFailure: (cause: unknown) => void,
 	) {
 		const binding = this;
 		const identity = Object.freeze({
@@ -102,6 +103,7 @@ export class WorkerSubscription {
 			return consumer.prepare(this.sub, lease, deliver, signal);
 		});
 		this.handle = await this.preparing;
+		this.handle.lifetime.observeReadFailures(this.onReadFailure);
 		this.detach = this.handle.lifetime.observeTerminal((outcome) => {
 			this.shutdown.abort();
 			if (outcome.status === "terminal") {

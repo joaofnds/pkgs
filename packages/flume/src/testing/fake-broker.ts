@@ -64,6 +64,7 @@ export class FakeBroker implements Broker {
 	private declareError: unknown;
 	private closeError: unknown;
 	private consumerStopError: unknown;
+	private readEndRefusal: unknown;
 	private isConnected = false;
 	private holdingConnects = false;
 	private holdingCloses = false;
@@ -255,6 +256,11 @@ export class FakeBroker implements Broker {
 		this.consumerStopError = error;
 	}
 
+	/** Each consumer stop from now on reports `cause` as a read whose end the broker refused. */
+	refuseReadEndsWith(cause: unknown): void {
+		this.readEndRefusal = cause;
+	}
+
 	failAcksWith(error: unknown): void {
 		this.ackError = error;
 	}
@@ -357,6 +363,9 @@ export class FakeBroker implements Broker {
 				lifetime.resume();
 			},
 			stop: async () => {
+				if (this.readEndRefusal !== undefined)
+					lifetime.readFailed(this.readEndRefusal);
+
 				if (member) group.leave(member);
 				if (sub.delivery === DeliveryMode.Broadcast)
 					this.server.destroyGroup(key);
@@ -373,6 +382,16 @@ export class FakeBroker implements Broker {
 
 			group.abandon(member);
 			lifetime.fail("lost", new TopologyLostError());
+		}
+	}
+
+	/** Stalls each running consumer `affected` selects, reporting `cause` as a read that failed. */
+	failReads(affected: (sub: Subscription) => boolean, cause: unknown): void {
+		for (const { sub, member, lifetime } of this.joined) {
+			if (member.stopped || !affected(sub)) continue;
+
+			lifetime.stall();
+			lifetime.readFailed(cause);
 		}
 	}
 

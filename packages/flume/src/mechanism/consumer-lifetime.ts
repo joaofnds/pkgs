@@ -10,6 +10,7 @@ export class ConsumerLifetime implements ConsumerObservation {
 	private current: ConsumerState;
 	private readonly completion = Promise.withResolvers<ConsumerOutcome>();
 	private readonly listeners = new Set<(outcome: ConsumerOutcome) => void>();
+	private readonly readFailureListeners = new Set<(cause: unknown) => void>();
 	readonly terminal = this.completion.promise;
 	readonly observation: ConsumerObservation;
 
@@ -22,6 +23,7 @@ export class ConsumerLifetime implements ConsumerObservation {
 			},
 			terminal: this.terminal,
 			observeTerminal: this.observeTerminal.bind(this),
+			observeReadFailures: this.observeReadFailures.bind(this),
 		});
 	}
 
@@ -37,6 +39,15 @@ export class ConsumerLifetime implements ConsumerObservation {
 			this.listeners.add(listener);
 		}
 		return () => this.listeners.delete(listener);
+	}
+
+	observeReadFailures(listener: (cause: unknown) => void): void {
+		this.readFailureListeners.add(listener);
+	}
+
+	readFailed(cause: unknown): void {
+		for (const listener of this.readFailureListeners)
+			observeSafely(() => listener(cause));
 	}
 
 	stall(): void {

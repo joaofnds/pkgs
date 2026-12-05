@@ -81,8 +81,10 @@ export class WorkerRun {
 				subscription: sub.name,
 			});
 
-		const binding = new WorkerSubscription(sub, (failure, source) =>
-			this.failed(failure, source),
+		const binding = new WorkerSubscription(
+			sub,
+			(failure, source) => this.failed(failure, source),
+			(cause) => this.probe.readFailed(sub, cause),
 		);
 		this.subscriptions.set(sub.key(), binding);
 		return binding.observation;

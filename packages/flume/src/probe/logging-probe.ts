@@ -55,6 +55,19 @@ export class LoggingProbe implements Probe {
 		});
 	}
 
+	readFailed(
+		sub: SubscriptionObservation,
+		error: FailureObservation,
+	): void | PromiseLike<void> {
+		return this.logger.error("flume.read_failed", {
+			subscription: sub.name,
+			namespace: sub.namespace,
+			topic: sub.topic,
+			...(sub.instanceId === undefined ? {} : { instanceId: sub.instanceId }),
+			error: error.message,
+		});
+	}
+
 	published(topic: TopicObservation): void | PromiseLike<void> {
 		return this.logger.info("flume.published", { topic: topic.name });
 	}

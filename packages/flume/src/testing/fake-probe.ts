@@ -47,6 +47,11 @@ export interface ParkFailedCall {
 	error: FailureObservation;
 }
 
+export interface ReadFailedCall {
+	sub: SubscriptionObservation;
+	error: FailureObservation;
+}
+
 export class FakeProbe implements Required<Probe> {
 	readonly handlerInvocations: DeliveryObservation[] = [];
 	readonly settlementFailedCalls: FailedCall[] = [];
@@ -61,6 +66,7 @@ export class FakeProbe implements Required<Probe> {
 	readonly policyFailures: FailureObservation[] = [];
 	readonly topologyDrifts: TopologyDriftObservation[] = [];
 	readonly topologyRereadFailures: TopologyRereadFailureObservation[] = [];
+	readonly readFailedCalls: ReadFailedCall[] = [];
 
 	handlerInvoked(
 		_sub: SubscriptionObservation,
@@ -86,6 +92,9 @@ export class FakeProbe implements Required<Probe> {
 	}
 	topologyRereadFailed(failure: TopologyRereadFailureObservation): void {
 		this.topologyRereadFailures.push(failure);
+	}
+	readFailed(sub: SubscriptionObservation, error: FailureObservation): void {
+		this.readFailedCalls.push({ sub, error });
 	}
 	published(topic: TopicObservation): void {
 		this.publishedTopics.push(topic);

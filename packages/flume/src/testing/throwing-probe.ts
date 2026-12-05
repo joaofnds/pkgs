@@ -19,6 +19,9 @@ export class ThrowingProbe implements Required<Probe> {
 	topologyRereadFailed(): void {
 		throw new Error("probe boom");
 	}
+	readFailed(): void {
+		throw new Error("probe boom");
+	}
 	published(): void {
 		throw new Error("probe boom");
 	}

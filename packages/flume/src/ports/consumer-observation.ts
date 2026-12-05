@@ -26,4 +26,6 @@ export interface ConsumerObservation {
 	readonly state: ConsumerState;
 	readonly terminal: Promise<ConsumerOutcome>;
 	observeTerminal(listener: (outcome: ConsumerOutcome) => void): () => void;
+	/** Calls `listener` with each read that fails without ending the consumer. */
+	observeReadFailures(listener: (cause: unknown) => void): void;
 }
