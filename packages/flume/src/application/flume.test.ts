@@ -19,6 +19,8 @@ import {
 	InvalidFlumeConfigurationError,
 	InvalidNameError,
 	JsonCodec,
+	type ParkedMessage,
+	PermanentFailure,
 	PublishRefusedError,
 	PublishRejectedError,
 	RegistrationClosedError,
@@ -35,6 +37,7 @@ import {
 	TopologyLostError,
 	TopologyMismatchError,
 	TopologyReadRefusedError,
+	TruncatedDeadLetterError,
 	WorkerStopFailedError,
 } from "../index";
 import { TopologyEntryAddress } from "../ports/topology-store";
@@ -462,6 +465,127 @@ describe(Flume, () => {
 			await emittedAndFailed();
 
 			expect(parkedCauses()).toEqual([{ cause: "retention-deadline" }]);
+		});
+	});
+
+	describe("parked", () => {
+		const declines: EventHandler = {
+			handle: async () => {
+				throw new PermanentFailure("the card is declined");
+			},
+		};
+
+		beforeEach(async () => {
+			flume.topic("orders");
+			flume.on("orders", "charge", declines);
+			flume.on("orders", "refund", declines);
+			await flume.start();
+
+			for (const id of ["first", "second", "third"])
+				await flume.emit("orders", id, { id });
+			await broker.idle();
+		});
+
+		function described(listed: readonly ParkedMessage[]): unknown[] {
+			return listed.map((message) =>
+				message.kind === "dead-letter"
+					? [
+							message.eventId?.value,
+							message.cause,
+							message.deliveryCount,
+							message.parkedAt,
+						]
+					: message,
+			);
+		}
+
+		it("lists a subscription's parked messages oldest first, with why and when each was parked", async () => {
+			const listed = await flume.parked("orders", "charge", { limit: 100 });
+
+			expect(described(listed)).toEqual([
+				["first", "permanent-failure", 1, startedAt],
+				["second", "permanent-failure", 1, startedAt],
+				["third", "permanent-failure", 1, startedAt],
+			]);
+		});
+
+		it("lists each original as the broker delivered it", async () => {
+			const listed = await flume.parked("orders", "charge", { limit: 1 });
+
+			expect(
+				listed.map((message) => message.kind === "dead-letter" && message.body),
+			).toEqual([broker.deliveries[0].body]);
+		});
+
+		it("lists at most its limit, and starts after the position it is given", async () => {
+			const first = await flume.parked("orders", "charge", { limit: 2 });
+			const rest = await flume.parked("orders", "charge", {
+				limit: 2,
+				after: first[1].position,
+			});
+
+			expect([described(first), described(rest)]).toEqual([
+				[
+					["first", "permanent-failure", 1, startedAt],
+					["second", "permanent-failure", 1, startedAt],
+				],
+				[["third", "permanent-failure", 1, startedAt]],
+			]);
+		});
+
+		describe("when a parked record does not decode", () => {
+			it("lists it with the error that stopped its decoding", async () => {
+				server.record(
+					billingSubscription("orders", "charge", declines).parkingAddress(),
+					new Uint8Array([4]),
+				);
+				const listed = await flume.parked("orders", "charge", { limit: 100 });
+
+				expect(listed.at(-1)).toEqual({
+					kind: "undecodable",
+					position: expect.any(String),
+					error: new TruncatedDeadLetterError(1),
+				});
+			});
+		});
+
+		describe("when the broker does not answer before its deadline", () => {
+			it("rejects with DeadlineExceededError naming the listing", async () => {
+				broker.holdParking();
+				const listing = flume.parked("orders", "charge", {
+					limit: 1,
+					deadlineMs: 1_000,
+				});
+
+				clock.advance(1_000);
+
+				expect(await rejectionOf(listing)).toEqual(
+					new DeadlineExceededError({ operation: "parked", deadlineMs: 1_000 }),
+				);
+			});
+		});
+
+		describe("when the instance has stopped", () => {
+			it("rejects with FlumeStoppedError", async () => {
+				await flume.stop();
+
+				expect(
+					await rejectionOf(flume.parked("orders", "charge", { limit: 1 })),
+				).toBeInstanceOf(FlumeStoppedError);
+			});
+		});
+
+		describe("when its limit is outside 1 to 100", () => {
+			it.each([0, 101, 1.5])("refuses %p", async (limit) => {
+				expect(
+					await rejectionOf(flume.parked("orders", "charge", { limit })),
+				).toEqual(
+					new InvalidFlumeConfigurationError({
+						field: "parked.limit",
+						requirement: "an integer from 1 through 100",
+					}),
+				);
+			});
 		});
 	});
 

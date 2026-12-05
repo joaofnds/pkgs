@@ -8,6 +8,7 @@ import {
 	DeliveredMessage,
 	EventId,
 	FlumeInstance,
+	ParkingStore,
 	PreparedConsumer,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -39,6 +40,7 @@ import { connectionOptions, isPermanentDialError } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
 import { consumerName, topicStreamName, topicSubject } from "./nats-names";
 import { NatsParkingPublisher } from "./nats-parking-publisher";
+import { NatsParkingStore } from "./nats-parking-store";
 import { NatsTopologyStore } from "./nats-topology-store";
 import {
 	deniedPermission,
@@ -65,6 +67,7 @@ interface Session {
 export class NatsBroker implements Broker {
 	private session?: Session;
 	readonly topology: TopologyStore;
+	readonly parking: ParkingStore;
 	private connecting?: Connecting;
 	private readonly lateDials = new Set<Promise<void>>();
 	private readonly probe: GuardedBrokerProbe;
@@ -77,6 +80,7 @@ export class NatsBroker implements Broker {
 		validateNatsBrokerOptions(options);
 
 		this.topology = new NatsTopologyStore(() => this.open(), options.replicas);
+		this.parking = new NatsParkingStore(() => this.open());
 		this.probe = new GuardedBrokerProbe(
 			options.probe ?? new LoggingBrokerProbe(),
 		);

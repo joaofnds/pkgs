@@ -23,6 +23,7 @@ import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
 import { HandsNothingBack } from "./mutants/hands-nothing-back";
 import { IgnoresStop } from "./mutants/ignores-stop";
 import { KeepsFirstEntryReads } from "./mutants/keeps-first-entry-reads";
+import { ListsFromTheStart } from "./mutants/lists-from-the-start";
 import { ListsNoSubscriptions } from "./mutants/lists-no-subscriptions";
 import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
@@ -314,6 +315,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ReportsServerTimeAMinuteAhead(healthy),
 			failsOn:
 				"the failed delivery is retried and its retry acknowledged, not parked",
+		},
+	"lists a subscription's parked messages oldest first, a page at a time, each with its cause and delivery count, and none of a sibling subscription's":
+		{
+			decorator: () => (healthy) => new ListsFromTheStart(healthy),
+			failsOn:
+				"each page lists the subscription's own parked messages oldest first, and the next page starts after the last position listed",
 		},
 	"reports a refused park and leaves its delivery pending, then parks it on a later delivery once parking writes succeed":
 		{

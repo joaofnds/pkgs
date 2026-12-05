@@ -22,6 +22,7 @@ import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { Declaration } from "../ports/declaration";
+import { ParkingPage } from "../ports/parking-store";
 import { refusedPermission } from "../ports/topology-read-refused-error";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { LoggingProbe } from "../probe/logging-probe";
@@ -49,6 +50,7 @@ import { FlumeOptions, validateFlumeOptions } from "./flume-options";
 import { FlumeStoppedError } from "./flume-stopped-error";
 import { GuardedProbe } from "./guarded-probe";
 import { LossCheckingConsumer } from "./loss-checking-consumer";
+import { ParkedMessage, parkedMessage } from "./parked-message";
 import { RegistrationClosedError } from "./registration-closed-error";
 import { RollbackFailedError } from "./rollback-failed-error";
 import { ServerClock } from "./server-clock";
@@ -94,6 +96,17 @@ export interface RetireOptions {
 	readonly deadlineMs?: number;
 }
 
+export interface ParkedOptions {
+	/** How many to list, from 1 through `MAX_PARKED_LIMIT`. */
+	readonly limit: number;
+	/** The position of a message an earlier listing returned; the listing starts after it. */
+	readonly after?: string;
+	readonly signal?: AbortSignal;
+	readonly deadlineMs?: number;
+}
+
+export const MAX_PARKED_LIMIT = 100;
+export const DEFAULT_PARKED_DEADLINE_MS = 30_000;
 export const DEFAULT_START_DEADLINE_MS = 30_000;
 export const DEFAULT_DECLARE_DEADLINE_MS = 30_000;
 export const DEFAULT_RETIRE_DEADLINE_MS = 30_000;
@@ -357,6 +370,45 @@ export class Flume {
 		);
 	}
 
+	/** Lists the subscription's parked messages, oldest first, through the connected broker. */
+	async parked(
+		topic: string,
+		subscription: string,
+		options: ParkedOptions,
+	): Promise<readonly ParkedMessage[]> {
+		const {
+			limit,
+			after,
+			signal,
+			deadlineMs = DEFAULT_PARKED_DEADLINE_MS,
+			...unsupported
+		} = options;
+		refuseUnsupportedOptions(unsupported, "parked");
+		requireTimerDelay("parked.deadlineMs", deadlineMs);
+		requireParkedLimit(limit);
+		const address = new SubscriptionAddress({
+			topic: new Topic(topic),
+			namespace: this.namespace,
+			name: subscription,
+		});
+		const page: ParkingPage =
+			after === undefined ? { limit } : { limit, after };
+
+		const entries = await this.within(
+			"parked",
+			deadlineMs,
+			signal,
+			async (bounded) => {
+				bounded.throwIfAborted();
+				return untilAborted(
+					this.broker.parking.list(address, page, bounded),
+					bounded,
+				);
+			},
+		);
+		return entries.map(parkedMessage);
+	}
+
 	private refuseUnlessIdle(): void {
 		if (this.started) throw new FlumeAlreadyStartedError();
 		if (this.running) throw new FlumeBusyError();
@@ -409,19 +461,19 @@ export class Flume {
 		}
 	}
 
-	private async within(
+	private async within<T>(
 		operation: DeadlineOperation,
 		deadlineMs: number,
 		caller: AbortSignal | undefined,
-		work: (signal: AbortSignal) => Promise<void>,
-	): Promise<void> {
+		work: (signal: AbortSignal) => Promise<T>,
+	): Promise<T> {
 		const deadline = this.deadline(operation, deadlineMs);
 		const sources = [deadline.signal, this.stopping.signal];
 		if (caller) sources.push(caller);
 		const signal = AbortSignal.any(sources);
 
 		try {
-			await work(signal);
+			return await work(signal);
 		} finally {
 			deadline.cancel();
 		}
@@ -606,6 +658,14 @@ function requireDeclarationMode(mode: DeclarationMode): void {
 		throw new InvalidFlumeConfigurationError({
 			field: "start.declare",
 			requirement: "create or verify",
+		});
+}
+
+function requireParkedLimit(limit: number): void {
+	if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PARKED_LIMIT)
+		throw new InvalidFlumeConfigurationError({
+			field: "parked.limit",
+			requirement: `an integer from 1 through ${MAX_PARKED_LIMIT}`,
 		});
 }
 

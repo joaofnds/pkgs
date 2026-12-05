@@ -17,6 +17,7 @@ import {
 	SubscriptionLease,
 } from "../ports/consumer";
 import { FlumeInstance } from "../ports/flume-instance";
+import { ParkingStore } from "../ports/parking-store";
 import {
 	PublishRefusedError,
 	PublishRefusedReason,
@@ -69,6 +70,7 @@ export class FakeBroker implements Broker {
 	private connecting?: AbortController;
 	private topologyHold?: AbortController;
 	private prepareHold?: AbortController;
+	private parkingHold?: AbortController;
 	private entryReadFailure?: EntryReadFailure;
 
 	constructor(
@@ -120,6 +122,22 @@ export class FakeBroker implements Broker {
 		});
 	}
 
+	get parking(): ParkingStore {
+		return {
+			list: async (subscription, page) => {
+				if (!this.isConnected)
+					throw new TopologyReadRefusedError("disconnected");
+				if (this.parkingHold)
+					await untilAborted(
+						new Promise<never>(() => {}),
+						this.parkingHold.signal,
+					);
+
+				return this.server.parkedEntries(subscription, page);
+			},
+		};
+	}
+
 	private async topologyCall(): Promise<void> {
 		if (this.declareError !== undefined) throw this.declareError;
 		if (this.topologyHold)
@@ -142,6 +160,7 @@ export class FakeBroker implements Broker {
 		this.connecting = undefined;
 		this.topologyHold?.abort(new BrokerClosedError());
 		this.prepareHold?.abort(new BrokerClosedError());
+		this.parkingHold?.abort(new BrokerClosedError());
 		this.isConnected = false;
 		if (!held) return;
 
@@ -180,6 +199,11 @@ export class FakeBroker implements Broker {
 	/** Holds every consumer preparation until its signal aborts or the broker closes. */
 	holdPrepares(): void {
 		this.prepareHold = new AbortController();
+	}
+
+	/** Holds every parking listing until the broker closes. */
+	holdParking(): void {
+		this.parkingHold = new AbortController();
 	}
 
 	holdCloses(): void {

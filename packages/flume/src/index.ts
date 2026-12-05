@@ -13,6 +13,7 @@ export * from "./application/flume-already-started-error";
 export * from "./application/flume-busy-error";
 export * from "./application/flume-stopped-error";
 export * from "./application/guarded-probe";
+export type * from "./application/parked-message";
 export {
 	PUBLISH_WINDOW_MAX_BYTES,
 	PUBLISH_WINDOW_MAX_COUNT,
@@ -110,6 +111,7 @@ export type { Declaration } from "./ports/declaration";
 export * from "./ports/flume-instance";
 export { InvalidTimerDelayError } from "./ports/invalid-timer-delay-error";
 export * from "./ports/observe-failure";
+export * from "./ports/parking-store";
 export * from "./ports/probe";
 export * from "./ports/processing-timing";
 export * from "./ports/publish-refused-error";

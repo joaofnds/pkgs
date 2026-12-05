@@ -295,6 +295,7 @@ export class DeliveryLedger {
 			},
 			connect: (signal) => broker.connect(signal),
 			topology: broker.topology,
+			parking: broker.parking,
 			close: (signal) => broker.close(signal),
 			publish: (topic, body, eventId) => broker.publish(topic, body, eventId),
 			prepare,

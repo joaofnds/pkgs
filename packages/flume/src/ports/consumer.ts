@@ -4,6 +4,7 @@ import { Topic } from "../domain/topic";
 import { Bytes } from "./codec";
 import { ConsumerObservation } from "./consumer-observation";
 import { FlumeInstance } from "./flume-instance";
+import { ParkingStore } from "./parking-store";
 import { Publisher } from "./publisher";
 import { TopologyStore } from "./topology-store";
 
@@ -79,6 +80,7 @@ export interface Consumer {
 export interface Broker extends Publisher, Consumer {
 	readonly connected: boolean;
 	readonly topology: TopologyStore;
+	readonly parking: ParkingStore;
 	/**
 	 * Rejects with the signal's reason once it aborts, and with
 	 * `BrokerClosedError` once a `close()` overtakes it. `close()` releases

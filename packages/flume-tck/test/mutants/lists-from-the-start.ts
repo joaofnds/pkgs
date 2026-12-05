@@ -1,0 +1,12 @@
+import { ParkingStore } from "@joaofnds/flume";
+import { BrokerDecorator } from "../../src/broker-decorator";
+
+export class ListsFromTheStart extends BrokerDecorator {
+	override get parking(): ParkingStore {
+		const inner = this.inner.parking;
+		return {
+			list: (subscription, page, signal) =>
+				inner.list(subscription, { limit: page.limit }, signal),
+		};
+	}
+}

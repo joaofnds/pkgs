@@ -10,6 +10,11 @@ import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
 import { FlumeInstance } from "../ports/flume-instance";
+import {
+	ParkedEntry,
+	ParkingPage,
+	unlistedPosition,
+} from "../ports/parking-store";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import {
 	BrokerResource,
@@ -287,6 +292,23 @@ export class FakeServer {
 		this.groups.delete(key);
 	}
 
+	/** Lists the subscription's parking records, each at its index among everything published. */
+	parkedEntries(
+		subscription: SubscriptionAddress,
+		page: ParkingPage,
+	): ParkedEntry[] {
+		const after = page.after === undefined ? -1 : publishedIndex(page.after);
+		const entries: ParkedEntry[] = [];
+		for (const [index, { destination, body }] of this.published.entries()) {
+			if (index <= after || !parksFor(destination, subscription)) continue;
+
+			entries.push({ kind: "frame", position: String(index), frame: body });
+			if (entries.length === page.limit) break;
+		}
+
+		return entries;
+	}
+
 	publishedTo(
 		destination: Topic | ParkingAddress | string,
 	): PublishedMessage[] {
@@ -322,4 +344,24 @@ function subscriptionEntryKey(
 
 function sameBytes(a: Bytes, b: Bytes): boolean {
 	return a.length === b.length && a.every((byte, index) => byte === b[index]);
+}
+
+function publishedIndex(position: string): number {
+	const index = Number(position);
+	if (!/^(0|[1-9][0-9]*)$/.test(position) || !Number.isSafeInteger(index))
+		throw unlistedPosition();
+
+	return index;
+}
+
+function parksFor(
+	destination: Topic | ParkingAddress,
+	subscription: SubscriptionAddress,
+): boolean {
+	return (
+		destination instanceof ParkingAddress &&
+		destination.topic.equals(subscription.topic) &&
+		destination.namespace === subscription.namespace &&
+		destination.subscription === subscription.name
+	);
 }

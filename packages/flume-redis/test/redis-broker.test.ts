@@ -22,7 +22,10 @@ import {
 	extensionIntervalMs,
 	Flume,
 	FlumeInstance,
+	InvalidDeadLetterError,
+	InvalidFlumeConfigurationError,
 	MIN_LEASE_MS,
+	ParkingPage,
 	PUBLISH_WINDOW_MAX_COUNT,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -61,6 +64,7 @@ import {
 	redisBroker,
 } from "../src/index";
 import {
+	DEAD_LETTER_FIELD,
 	groupName,
 	parkingStreamKey,
 	topicEntryKey,
@@ -786,6 +790,174 @@ describe("RedisBroker", () => {
 					() => "read",
 					(error: unknown) => error,
 				);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				}),
+			);
+		});
+	});
+
+	describe("parking listing", () => {
+		function chargeOf(topic: Topic): SubscriptionAddress {
+			return new SubscriptionAddress({
+				topic,
+				namespace: "billing",
+				name: "charge",
+			});
+		}
+
+		async function listing(
+			broker: Broker,
+			subscription: SubscriptionAddress,
+			page: ParkingPage,
+		): Promise<unknown> {
+			return broker.parking
+				.list(subscription, page, new AbortController().signal)
+				.catch((error: unknown) => error);
+		}
+
+		it("lists a page of the subscription's entries oldest first after a listed position, each at its stream id", async () => {
+			const charge = chargeOf(uniqueTopic());
+			for (const id of ["1-0", "2-0", "3-0", "4-0"])
+				await inspector.xAdd(parkingStreamKey(charge), id, {
+					[DEAD_LETTER_FIELD]: Buffer.from(id),
+				});
+			const broker = await connectedBroker();
+
+			const page = await listing(broker, charge, { limit: 2, after: "1-0" });
+
+			expect(page).toEqual([
+				{ kind: "frame", position: "2-0", frame: Buffer.from("2-0") },
+				{ kind: "frame", position: "3-0", frame: Buffer.from("3-0") },
+			]);
+		});
+
+		it("lists an entry with a field other than its dead letter as unreadable", async () => {
+			const charge = chargeOf(uniqueTopic());
+			await inspector.xAdd(parkingStreamKey(charge), "1-0", {
+				[DEAD_LETTER_FIELD]: "frame",
+				note: "written outside flume",
+			});
+			await inspector.xAdd(parkingStreamKey(charge), "2-0", {
+				note: "foreign",
+			});
+			const broker = await connectedBroker();
+
+			const page = await listing(broker, charge, { limit: 10 });
+
+			expect(page).toEqual([
+				{
+					kind: "unreadable",
+					position: "1-0",
+					error: new InvalidDeadLetterError("fields"),
+				},
+				{
+					kind: "unreadable",
+					position: "2-0",
+					error: new InvalidDeadLetterError("fields"),
+				},
+			]);
+		});
+
+		it("lists nothing for a subscription with no parking stream", async () => {
+			const broker = await connectedBroker();
+
+			const page = await listing(broker, chargeOf(uniqueTopic()), {
+				limit: 10,
+			});
+
+			expect(page).toEqual([]);
+		});
+
+		it("lists nothing after the largest stream id", async () => {
+			const charge = chargeOf(uniqueTopic());
+			await inspector.xAdd(parkingStreamKey(charge), "1-0", {
+				[DEAD_LETTER_FIELD]: "frame",
+			});
+			const broker = await connectedBroker();
+
+			const page = await listing(broker, charge, {
+				limit: 10,
+				after: "18446744073709551615-18446744073709551615",
+			});
+
+			expect(page).toEqual([]);
+		});
+
+		it.each([
+			["not a stream id", "next"],
+			["a stream id missing its sequence", "1"],
+			["a stream id with a leading zero", "01-0"],
+			["a stream id whose time is past the largest", "18446744073709551616-0"],
+			[
+				"a stream id whose sequence is past the largest",
+				"0-18446744073709551616",
+			],
+		])("refuses an after that is %s", async (_, after) => {
+			const broker = await connectedBroker();
+
+			const refusal = await listing(broker, chargeOf(uniqueTopic()), {
+				limit: 10,
+				after,
+			});
+
+			expect(refusal).toEqual(
+				new InvalidFlumeConfigurationError({
+					field: "parked.after",
+					requirement: "a position a listing returned",
+				}),
+			);
+		});
+
+		it("rejects as lost when the parking key holds another type, keeping the server's error", async () => {
+			const charge = chargeOf(uniqueTopic());
+			await inspector.set(parkingStreamKey(charge), "not a stream");
+			const broker = await connectedBroker();
+
+			const refusal = await listing(broker, charge, { limit: 10 });
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyLostError,
+					cause: errorReply("WRONGTYPE"),
+				}),
+			);
+		});
+
+		it("refuses as permission when its user may not read the parking stream, keeping the server's error", async () => {
+			await using user = await aclUser(["~*", "&*", "+@all", "-xrange"]);
+			const broker = await connectedBroker(flumeInstance(), user.url);
+
+			const refusal = await listing(broker, chargeOf(uniqueTopic()), {
+				limit: 10,
+			});
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "permission",
+					cause: errorReply("NOPERM"),
+				}),
+			);
+		});
+
+		it("refuses as disconnected while the server is unreachable", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await connectedBroker(flumeInstance(), proxy.url);
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the broker reads disconnected",
+				() => !broker.connected,
+				5_000,
+			);
+
+			const refusal = await listing(broker, chargeOf(uniqueTopic()), {
+				limit: 10,
+			});
 
 			expect(refusal).toEqual(
 				expect.objectContaining({

@@ -8,6 +8,7 @@ import {
 	DeliveredMessage,
 	EventId,
 	FlumeInstance,
+	ParkingStore,
 	PreparedConsumer,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -38,6 +39,7 @@ import {
 } from "./redis-connection-names";
 import { RedisConnectionState } from "./redis-connection-state";
 import { ENVELOPE_FIELD, topicStreamKey } from "./redis-keys";
+import { RedisParkingStore } from "./redis-parking-store";
 import { requireSupportedServer } from "./redis-server-version";
 import { RedisTopologyStore } from "./redis-topology-store";
 import { RedisTransactions } from "./redis-transactions";
@@ -56,6 +58,7 @@ export class RedisBroker implements Broker {
 	private readonly publishing: RedisConnection;
 	private readonly transactions: RedisTransactions;
 	readonly topology: TopologyStore;
+	readonly parking: ParkingStore;
 	private readonly named: readonly NamedConnection[];
 	private readonly state: RedisConnectionState;
 	private connecting?: AbortController;
@@ -74,6 +77,7 @@ export class RedisBroker implements Broker {
 		this.publishing = publishing.connection;
 		this.transactions = new RedisTransactions(transaction.connection);
 		this.topology = new RedisTopologyStore(this.control, this.transactions);
+		this.parking = new RedisParkingStore(this.control);
 		this.state = new RedisConnectionState(
 			this.connections(),
 			new GuardedBrokerProbe(options.probe ?? new LoggingBrokerProbe()),

@@ -14,6 +14,7 @@ import {
 	Hold,
 	JsonCodec,
 	ParkingAddress,
+	ParkingStore,
 	PreparedConsumer,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -66,6 +67,10 @@ abstract class ForwardingBroker implements Broker {
 
 	get topology(): TopologyStore {
 		return this.inner.topology;
+	}
+
+	get parking(): ParkingStore {
+		return this.inner.parking;
 	}
 
 	close(signal: AbortSignal): Promise<void> {

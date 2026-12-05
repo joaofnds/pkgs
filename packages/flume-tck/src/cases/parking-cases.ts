@@ -1,4 +1,9 @@
-import { Codec, JsonCodec, PermanentFailure } from "@joaofnds/flume";
+import {
+	Codec,
+	JsonCodec,
+	ParkedMessage,
+	PermanentFailure,
+} from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
@@ -10,6 +15,12 @@ const undecodable: Codec = {
 		throw new PermanentFailure("the payload cannot be decoded");
 	},
 };
+
+function listed(message: ParkedMessage): unknown {
+	if (message.kind === "undecodable") return message.error;
+
+	return [message.eventId?.value, message.cause, message.deliveryCount];
+}
 
 export const parkingCases = {
 	"parks a delivery whose handler throws PermanentFailure on its first delivery":
@@ -66,6 +77,64 @@ export const parkingCases = {
 					]),
 				},
 				expected: { runs: 0, parked: [["invalid-envelope", 1]] },
+			});
+		},
+
+	"lists a subscription's parked messages oldest first, a page at a time, each with its cause and delivery count, and none of a sibling subscription's":
+		async (fixture: ContractFixture) => {
+			const probe = new FakeProbe();
+			const app = fixture.instance({ probe });
+			const charge = fixture.handler(async () => {
+				throw new PermanentFailure("the order cannot be charged");
+			});
+			const refund = fixture.handler(async (event) => {
+				if (event.id === "second")
+					throw new PermanentFailure("the refund cannot be issued");
+			});
+			app.topic(fixture.topic);
+			app.on(fixture.topic, "charge", charge);
+			app.on(fixture.topic, "refund", refund);
+			await app.start();
+
+			for (const [parks, id] of ["first", "second", "third"].entries()) {
+				await app.emit(fixture.topic, id, { id });
+				await fixture.poll(
+					`${id} is parked`,
+					() =>
+						probe.parkedCalls.filter((call) => call.sub.name === "charge")
+							.length > parks,
+				);
+			}
+			await fixture.poll("the sibling parks second", () =>
+				probe.parkedCalls.some((call) => call.sub.name === "refund"),
+			);
+			const firstPage = await app.parked(fixture.topic, "charge", {
+				limit: 2,
+			});
+			const secondPage = await app.parked(fixture.topic, "charge", {
+				limit: 2,
+				after: firstPage[1]?.position,
+			});
+			const sibling = await app.parked(fixture.topic, "refund", {
+				limit: 100,
+			});
+
+			assertClaim({
+				claim:
+					"each page lists the subscription's own parked messages oldest first, and the next page starts after the last position listed",
+				actual: {
+					firstPage: firstPage.map(listed),
+					secondPage: secondPage.map(listed),
+					sibling: sibling.map(listed),
+				},
+				expected: {
+					firstPage: [
+						["first", "permanent-failure", 1],
+						["second", "permanent-failure", 1],
+					],
+					secondPage: [["third", "permanent-failure", 1]],
+					sibling: [["second", "permanent-failure", 1]],
+				},
 			});
 		},
 };

@@ -19,8 +19,10 @@ import {
 	DeliveryMode,
 	EventId,
 	Flume,
+	InvalidFlumeConfigurationError,
 	MAX_LEASE_MS,
 	MIN_LEASE_MS,
+	ParkingPage,
 	PUBLISH_WINDOW_MAX_COUNT,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -71,6 +73,7 @@ import {
 	NatsConnection,
 	nanos,
 	PermissionViolationError,
+	RequestError,
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { NatsBrokerAlreadyConnectedError, natsBroker } from "../src/index";
@@ -1548,6 +1551,171 @@ describe("NatsBroker", () => {
 					() => "read",
 					(error: unknown) => error,
 				);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				}),
+			);
+		});
+	});
+
+	describe("parking listing", () => {
+		function labelPrintOf(topic: Topic): SubscriptionAddress {
+			return new SubscriptionAddress({
+				topic,
+				namespace: "shipping",
+				name: "label.print",
+			});
+		}
+
+		async function listing(
+			broker: Broker,
+			subscription: SubscriptionAddress,
+			page: ParkingPage,
+		): Promise<unknown> {
+			return broker.parking
+				.list(subscription, page, new AbortController().signal)
+				.catch((error: unknown) => error);
+		}
+
+		async function parked(subject: string, frame: string): Promise<string> {
+			const ack = await jetstream(inspector).publish(subject, frame);
+			return String(ack.seq);
+		}
+
+		it("lists a page of the subscription's entries oldest first after a listed position, each at its sequence, skipping a sibling's", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const own = `flume.p.${token}.shipping.label_print`;
+			const sibling = `flume.p.${token}.shipping.label_void`;
+			const first = await parked(own, "first");
+			await parked(sibling, "sibling");
+			const second = await parked(own, "second");
+			await parked(sibling, "sibling");
+			const third = await parked(own, "third");
+			await parked(own, "fourth");
+
+			const page = await listing(broker, labelPrintOf(topic), {
+				limit: 2,
+				after: first,
+			});
+
+			expect(page).toEqual([
+				{
+					kind: "frame",
+					position: second,
+					frame: new TextEncoder().encode("second"),
+				},
+				{
+					kind: "frame",
+					position: third,
+					frame: new TextEncoder().encode("third"),
+				},
+			]);
+		});
+
+		it("lists nothing for a topic with no parking stream", async () => {
+			const broker = await connectedBroker();
+
+			const page = await listing(broker, labelPrintOf(uniqueTopic().topic), {
+				limit: 10,
+			});
+
+			expect(page).toEqual([]);
+		});
+
+		it("rejects with the server's error when the parking stream another writer created serves no direct reads", async () => {
+			const { topic, token } = uniqueTopic();
+			await manager.streams.add({
+				name: `flume__${token}__park`,
+				subjects: [`flume.p.${token}.>`],
+				allow_direct: false,
+			});
+			const broker = await connectedBroker();
+
+			const refusal = await listing(broker, labelPrintOf(topic), {
+				limit: 10,
+			});
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: RequestError,
+					message: expect.stringContaining("no responders"),
+				}),
+			);
+		});
+
+		it("rejects with its signal's reason once the signal aborts, reading no further", async () => {
+			const { topic } = uniqueTopic();
+			const broker = await connectedBroker();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const reason = new Error("the operator cancelled the listing");
+
+			const refusal = await broker.parking
+				.list(labelPrintOf(topic), { limit: 10 }, AbortSignal.abort(reason))
+				.catch((error: unknown) => error);
+
+			expect(refusal).toBe(reason);
+		});
+
+		it.each([
+			["not a sequence", "next"],
+			["zero", "0"],
+			["a sequence with a leading zero", "01"],
+			["a sequence whose successor the client cannot read", "9007199254740991"],
+		])("refuses an after that is %s", async (_, after) => {
+			const broker = await connectedBroker();
+
+			const refusal = await listing(broker, labelPrintOf(uniqueTopic().topic), {
+				limit: 10,
+				after,
+			});
+
+			expect(refusal).toEqual(
+				new InvalidFlumeConfigurationError({
+					field: "parked.after",
+					requirement: "a position a listing returned",
+				}),
+			);
+		});
+
+		it("refuses as permission when its user may not read the parking stream, keeping the server's error", async () => {
+			const { topic } = uniqueTopic();
+			await new Declarer((await connectedBroker()).topology).declare(
+				declaration(topic),
+			);
+			const broker = await connectedAs("noparking");
+
+			const refusal = await listing(broker, labelPrintOf(topic), {
+				limit: 10,
+			});
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "permission",
+					cause: expect.any(Error),
+				}),
+			);
+		});
+
+		it("refuses as disconnected while the server is unreachable", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await connectedBroker(new SystemClock(), proxy.url);
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the broker reads disconnected",
+				() => !broker.connected,
+				5_000,
+			);
+
+			const refusal = await listing(broker, labelPrintOf(uniqueTopic().topic), {
+				limit: 10,
+			});
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
