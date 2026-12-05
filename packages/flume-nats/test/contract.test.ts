@@ -23,6 +23,7 @@ import {
 import {
 	DiscardPolicy,
 	JetStreamManager,
+	jetstream,
 	jetstreamManager,
 	RetentionPolicy,
 } from "@nats-io/jetstream";
@@ -35,6 +36,7 @@ import { natsBroker } from "../src/index";
 import {
 	consumerName,
 	parkingStreamName,
+	parkingSubject,
 	topicStreamName,
 	topicSubject,
 } from "../src/nats-names";
@@ -46,10 +48,12 @@ const nats: BrokerProfile = {
 	retryLatenessMs: 0,
 	server: () => {
 		let raw: NatsConnection | undefined;
-		const manager = async (): Promise<JetStreamManager> => {
+		const connection = async (): Promise<NatsConnection> => {
 			raw ??= await connect({ servers: brokerUrl() });
-			return jetstreamManager(raw);
+			return raw;
 		};
+		const manager = async (): Promise<JetStreamManager> =>
+			jetstreamManager(await connection());
 
 		return {
 			broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),
@@ -103,6 +107,15 @@ const nats: BrokerProfile = {
 						discard: config.discard,
 					});
 				};
+			},
+			storeParkedRecord: async (
+				subscription: Subscription,
+				record: Uint8Array,
+			) => {
+				await jetstream(await connection()).publish(
+					parkingSubject(subscription),
+					record,
+				);
 			},
 			close: async () => {
 				await raw?.close();
