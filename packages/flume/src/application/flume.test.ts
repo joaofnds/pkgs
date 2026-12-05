@@ -1,12 +1,4 @@
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	type Mock,
-	spyOn,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DeadLetter } from "../domain/dead-letter";
 import {
 	CloseIncompleteError,
@@ -1933,7 +1925,7 @@ describe(Flume, () => {
 		describe("when the broker never connects", () => {
 			beforeEach(() => broker.holdConnects());
 
-			it("rejects at its default deadline of 30 s and closes the broker", async () => {
+			it("rejects at its default deadline of 30 s, doc-79's default, and closes the broker", async () => {
 				const starting = rejectionOf(flume.start());
 
 				clock.advance(30_000);
@@ -2848,7 +2840,7 @@ describe(Flume, () => {
 				broker.holdTopology();
 			});
 
-			it("rejects at its default deadline of 30 s and closes the broker", async () => {
+			it("rejects at its default deadline of 30 s, doc-79's default, and closes the broker", async () => {
 				const declaring = rejectionOf(flume.declare());
 				await nextTurn();
 
@@ -3295,7 +3287,7 @@ describe(Flume, () => {
 				broker.holdTopology();
 			});
 
-			it("rejects at its default deadline of 30 s and closes the broker", async () => {
+			it("rejects at its default deadline of 30 s, doc-79's default, and closes the broker", async () => {
 				const retiring = rejectionOf(flume.retire([charge]));
 				await nextTurn();
 
@@ -3431,7 +3423,7 @@ describe(Flume, () => {
 		describe("when the broker's close outlasts the stop deadline", () => {
 			beforeEach(() => broker.holdCloses());
 
-			it("rejects at its default deadline of 30 s naming what the close left", async () => {
+			it("rejects at its default deadline of 30 s, doc-79's default, naming what the close left", async () => {
 				await flume.start();
 				const stopping = rejectionOf(flume.stop());
 
@@ -4067,35 +4059,35 @@ describe(Flume, () => {
 				/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
 			);
 		});
+
+		it("draws a distinct 16-character hexadecimal instance id from system randomness", () => {
+			const other = new Flume({
+				namespace: "billing",
+				broker: new FakeServer().connect,
+			});
+
+			expect(defaulted.instanceId).toMatch(/^[0-9a-f]{16}$/);
+			expect(other.instanceId).toMatch(/^[0-9a-f]{16}$/);
+			expect(other.instanceId).not.toBe(defaulted.instanceId);
+		});
 	});
 
-	describe("with only a namespace and a broker", () => {
+	describe("without a codec", () => {
 		const order = { orderId: "o-1", lines: [{ sku: "a", quantity: 2 }] };
 		let own: FakeBroker;
 		let minimal: Flume;
-		let consoleInfo: Mock<typeof console.info>;
 
 		beforeEach(() => {
-			consoleInfo = spyOn(console, "info").mockImplementation(() => {});
 			const ownServer = new FakeServer();
-			minimal = new Flume({ namespace: "billing", broker: ownServer.connect });
+			minimal = new Flume({
+				namespace: "billing",
+				broker: ownServer.connect,
+				probe: new FakeProbe(),
+			});
 			own = ownServer.broker(minimal.instanceId);
 		});
 
-		afterEach(async () => {
-			await minimal.stop();
-			consoleInfo.mockRestore();
-		});
-
-		it("logs each publish as a JSON line on the console", async () => {
-			minimal.topic("orders");
-			await minimal.start();
-			await minimal.emit("orders", order);
-
-			expect(consoleInfo.mock.calls).toEqual([
-				['{"event":"flume.published","topic":"orders"}'],
-			]);
-		});
+		afterEach(() => minimal.stop());
 
 		it("delivers an emitted plain object to its handler", async () => {
 			const handler = new RecordingHandler();
@@ -4117,17 +4109,6 @@ describe(Flume, () => {
 			expect(Envelope.parse(own.published[0].body).payload).toEqual(
 				new TextEncoder().encode(JSON.stringify(order)),
 			);
-		});
-
-		it("draws a distinct 16-character hexadecimal instance id from system randomness", () => {
-			const other = new Flume({
-				namespace: "billing",
-				broker: new FakeServer().connect,
-			});
-
-			expect(minimal.instanceId).toMatch(/^[0-9a-f]{16}$/);
-			expect(other.instanceId).toMatch(/^[0-9a-f]{16}$/);
-			expect(other.instanceId).not.toBe(minimal.instanceId);
 		});
 	});
 });

@@ -149,9 +149,12 @@ describe(Subscription, () => {
 			expect(bounded().handlerDeadlineMs).toBe(DEFAULT_HANDLER_DEADLINE_MS);
 		});
 
-		it.each([1, 3_600_000])("keeps a declared deadline of %p ms", (ms) => {
-			expect(bounded(ms).handlerDeadlineMs).toBe(ms);
-		});
+		it.each([1, 3_600_000])(
+			"keeps a declared deadline of %p ms, doc-79 allowing at most 1 hour",
+			(ms) => {
+				expect(bounded(ms).handlerDeadlineMs).toBe(ms);
+			},
+		);
 
 		it.each([
 			["of 0", 0],

@@ -1,10 +1,12 @@
 const assert = require("node:assert/strict");
+const { execFile } = require("node:child_process");
 const { readdirSync, readFileSync } = require("node:fs");
 const { createRequire } = require("node:module");
 const { join, resolve } = require("node:path");
 const { describe, test } = require("node:test");
 const { setTimeout } = require("node:timers/promises");
 const { pathToFileURL } = require("node:url");
+const { promisify } = require("node:util");
 
 const packagesRoot = resolve(__dirname, "../packages");
 const packages = readdirSync(packagesRoot)
@@ -127,6 +129,46 @@ describe("flume consumer", () => {
 			],
 		);
 		await flume.stop();
+	});
+
+	test("logs a Flume built from only a namespace and a broker as JSON lines on the console", async () => {
+		const program = `
+			const { Flume } = require("@joaofnds/flume");
+			const { FakeServer, RecordingHandler } = require("@joaofnds/flume/testing");
+			(async () => {
+				const server = new FakeServer();
+				const flume = new Flume({ namespace: "billing", broker: server.connect });
+				const handler = new RecordingHandler();
+				flume.topic("orders");
+				flume.on("orders", "charge", handler);
+				const broker = server.broker(flume.instanceId);
+				await flume.start();
+				await flume.emit("orders", { orderId: "o-1" });
+				await broker.idle();
+				await flume.stop();
+				process.stderr.write(JSON.stringify(handler.payloads()));
+			})();
+		`;
+
+		const { stdout, stderr } = await promisify(execFile)(
+			process.execPath,
+			["-e", program],
+			{ cwd: join(packagesRoot, "flume") },
+		);
+
+		const lines = stdout
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		assert.deepEqual(JSON.parse(stderr), [{ orderId: "o-1" }]);
+		assert.deepEqual(
+			lines.find(({ event }) => event === "flume.published"),
+			{ event: "flume.published", topic: "orders" },
+		);
+		assert.deepEqual(lines.map(({ event }) => event).sort(), [
+			"flume.processed",
+			"flume.published",
+		]);
 	});
 
 	test("exposes the error class thrown by its public parser", () => {
