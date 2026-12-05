@@ -612,6 +612,38 @@ describe(FakeBroker, () => {
 			]);
 		});
 
+		describe("when the next delivery is lost in transit", () => {
+			it("hands the delivery to no member", async () => {
+				const charge = await member(subscription("charge"), ack);
+				broker.loseNextDelivery();
+				await publish(1);
+				await broker.idle();
+
+				expect(attempts(charge.seen)).toEqual([]);
+			});
+
+			it("keeps the member's slot free for the next delivery", async () => {
+				const charge = await member(subscription("charge", { slots: 1 }), hold);
+				broker.loseNextDelivery();
+				await publish(1, 2);
+				await broker.idle();
+
+				expect(attempts(charge.seen)).toEqual([[2, 1]]);
+			});
+
+			it("delivers it as the next attempt once its lease ends", async () => {
+				const charge = await member(subscription("charge"), ack);
+				broker.loseNextDelivery();
+				await publish(1);
+				await broker.idle();
+
+				clock.advance(DEFAULT_LEASE_MS);
+				await broker.idle();
+
+				expect(attempts(charge.seen)).toEqual([[1, 2]]);
+			});
+		});
+
 		it("keeps a held delivery with its holder until its lease ends", async () => {
 			const charge = await member(subscription("charge"), hold);
 			await publish(1);

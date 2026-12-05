@@ -59,6 +59,7 @@ export class FakeBroker implements Broker {
 	private readonly joined: JoinedMember[] = [];
 	private readonly idleWaiters: (() => void)[] = [];
 	private callbacksRunning = 0;
+	private deliveriesToLose = 0;
 	private ackError: unknown;
 	private parkError: unknown;
 	private declareError: unknown;
@@ -261,6 +262,11 @@ export class FakeBroker implements Broker {
 		this.readEndRefusal = cause;
 	}
 
+	/** Counts the next delivery to this broker's consumers without handing it over, as a reply lost in transit would, so it returns only once its lease ends. */
+	loseNextDelivery(): void {
+		this.deliveriesToLose += 1;
+	}
+
 	failAcksWith(error: unknown): void {
 		this.ackError = error;
 	}
@@ -420,6 +426,12 @@ export class FakeBroker implements Broker {
 		msg: DeliveredMessage,
 		finished: () => void,
 	): Promise<void> {
+		if (this.deliveriesToLose > 0) {
+			this.deliveriesToLose -= 1;
+			finished();
+			return;
+		}
+
 		this.callbacksRunning += 1;
 		try {
 			await deliver(msg);
