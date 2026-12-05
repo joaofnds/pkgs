@@ -60,8 +60,8 @@ export class WorkerAttempt {
 			return this.parkUnreadable(error);
 		}
 
-		if (sub.retry.exhaustedBy(msg.deliveryCount))
-			return this.park({ cause: "attempts-exhausted" });
+		if (sub.retry.pastLimit(msg.deliveryCount))
+			return this.park({ cause: "delivery-limit" });
 
 		let timing: ProcessingTiming;
 		try {
@@ -125,6 +125,10 @@ export class WorkerAttempt {
 		if (this.permanent) {
 			this.probe.failed(this.sub, this.msg, error, this.stage, true);
 			return this.park({ cause: "permanent-failure" });
+		}
+		if (this.sub.retry.exhaustedBy(this.msg.deliveryCount)) {
+			this.probe.failed(this.sub, this.msg, error, this.stage, true);
+			return this.park({ cause: "exhausted" });
 		}
 		return this.fail(error);
 	}

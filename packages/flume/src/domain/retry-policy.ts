@@ -20,6 +20,10 @@ export class RetryPolicy {
 	}
 
 	exhaustedBy(deliveryCount: number): boolean {
+		return deliveryCount >= this.maxAttempts;
+	}
+
+	pastLimit(deliveryCount: number): boolean {
 		return deliveryCount > this.maxAttempts;
 	}
 }

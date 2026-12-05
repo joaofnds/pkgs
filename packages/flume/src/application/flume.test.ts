@@ -7,6 +7,7 @@ import {
 	type Mock,
 	spyOn,
 } from "bun:test";
+import { DeadLetter } from "../domain/dead-letter";
 import {
 	CloseIncompleteError,
 	DEFAULT_RETENTION_AGE_MS,
@@ -311,7 +312,7 @@ describe(Flume, () => {
 		).toBe(true);
 	});
 
-	it("runs a failing handler on deliveries 1 to 5 under the default of five attempts and parks delivery 6 without running it", async () => {
+	it("runs a failing handler on deliveries 1 to 5 under the default of five attempts and parks the fifth as exhausted", async () => {
 		const handler = new RecordingHandler();
 		handler.shouldFail = true;
 		flume.topic("orders");
@@ -322,14 +323,15 @@ describe(Flume, () => {
 		await broker.idle();
 
 		expect(broker.deliveries.map((msg) => msg.deliveryCount)).toEqual([
-			1, 2, 3, 4, 5, 6,
+			1, 2, 3, 4, 5,
 		]);
 		expect(handler.events).toHaveLength(5);
+		const parked = broker.publishedTo(
+			billingSubscription("orders", "charge", handler).parkingAddress(),
+		);
 		expect(
-			broker.publishedTo(
-				billingSubscription("orders", "charge", handler).parkingAddress(),
-			),
-		).toHaveLength(1);
+			parked.map((record) => DeadLetter.parse(record.body).details.source),
+		).toEqual([{ cause: "exhausted" }]);
 	});
 
 	describe("event id", () => {

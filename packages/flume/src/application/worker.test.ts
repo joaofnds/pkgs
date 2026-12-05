@@ -368,7 +368,7 @@ describe(Worker, () => {
 		expect(original.eventId).toEqual(id);
 		expect(original.body).toEqual(body);
 		expect(original.details).toEqual({
-			source: { cause: "attempts-exhausted" },
+			source: { cause: "delivery-limit" },
 			destination: sub.parkingAddress(INSTANCE),
 			deliveryCount: 2,
 			parkedAt: clock.now(),
@@ -1181,14 +1181,36 @@ describe(Worker, () => {
 		});
 	});
 
-	it("parks a sixth delivery with its broker count after zero handler invocations", async () => {
+	it("parks a delivery whose handler fails at its last attempt, with cause exhausted", async () => {
+		handler.shouldFail = true;
+		const sub = subscription({ maxAttempts: 5 });
+		await running(sub);
+
+		const msg = await broker.redeliver(sub, {
+			id: "1",
+			body: envelopeBytes({}),
+			count: 5,
+		});
+
+		expect(parkedRecord(sub).details).toMatchObject({
+			source: { cause: "exhausted" },
+			deliveryCount: 5,
+		});
+		expect([handler.events.length, msg.nacked, msg.acked]).toEqual([
+			1,
+			false,
+			true,
+		]);
+	});
+
+	it("parks a sixth delivery past its five attempts without running it, with cause delivery-limit", async () => {
 		const sub = subscription();
 		await running(sub);
 
 		await broker.redeliver(sub, { id: "1", body: envelopeBytes({}), count: 6 });
 
 		expect(parkedRecord(sub).details).toMatchObject({
-			source: { cause: "attempts-exhausted" },
+			source: { cause: "delivery-limit" },
 			deliveryCount: 6,
 		});
 		expect(probe.handlerInvocations).toHaveLength(0);
@@ -1330,14 +1352,13 @@ describe(Worker, () => {
 			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(0);
 		});
 
-		it("dead-letters on the first redelivery when maxAttempts is 1", async () => {
+		it("parks the first failure when maxAttempts is 1", async () => {
 			handler.shouldFail = true;
 			const sub = subscription({ maxAttempts: 1 });
 			await running(sub);
 			const body = envelopeBytes({ x: 1 });
-			await broker.deliverFresh(sub, { id: "1", body });
 
-			const dead = await broker.redeliver(sub, { id: "1", body, count: 2 });
+			const dead = await broker.deliverFresh(sub, { id: "1", body });
 
 			expect(handler.events).toHaveLength(1);
 			expect(dead.acked).toBe(true);
@@ -1347,15 +1368,14 @@ describe(Worker, () => {
 			expect(probe.deadLetteredCalls).toHaveLength(1);
 		});
 
-		it("attempts twice then dead-letters when maxAttempts is 2", async () => {
+		it("runs twice and parks the second failure when maxAttempts is 2", async () => {
 			handler.shouldFail = true;
 			const sub = subscription({ maxAttempts: 2 });
 			await running(sub);
 			const body = envelopeBytes({ x: 1 });
 			await broker.deliverFresh(sub, { id: "1", body });
-			await broker.redeliver(sub, { id: "1", body, count: 2 });
 
-			const dead = await broker.redeliver(sub, { id: "1", body, count: 3 });
+			const dead = await broker.redeliver(sub, { id: "1", body, count: 2 });
 
 			expect(handler.events).toHaveLength(2);
 			expect(dead.acked).toBe(true);
@@ -1439,10 +1459,9 @@ describe(Worker, () => {
 			const sub = subscription({ maxAttempts: 1 });
 			await running(sub);
 			const body = envelopeBytes({ x: 1 });
-			await broker.deliverFresh(sub, { id: "1", body });
 			broker.failAcksWith(ackError);
 
-			await broker.redeliver(sub, { id: "1", body, count: 2 });
+			await broker.deliverFresh(sub, { id: "1", body });
 
 			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
 			expect(probe.ackFailedCalls).toHaveLength(1);
@@ -1490,14 +1509,13 @@ describe(Worker, () => {
 			expect(msg.nacked).toBe(true);
 		});
 
-		it("still dead-letters and acks an exhausted message", async () => {
+		it("still parks and acks an exhausted message", async () => {
 			handler.shouldFail = true;
 			const sub = subscription({ maxAttempts: 1 });
 			await running(sub, { probe: new ThrowingProbe() });
 			const body = envelopeBytes({ x: 1 });
-			await broker.deliverFresh(sub, { id: "1", body });
 
-			const dead = await broker.redeliver(sub, { id: "1", body, count: 2 });
+			const dead = await broker.deliverFresh(sub, { id: "1", body });
 
 			expect(dead.acked).toBe(true);
 			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
@@ -1600,10 +1618,9 @@ describe(Worker, () => {
 			const body = envelopeBytes({ x: 1 });
 
 			await broker.deliverFresh(sub, { id: "1", body });
-			await broker.redeliver(sub, { id: "1", body, count: 2 });
 
 			expect(order.calls).toEqual([
-				{ call: "failed", acked: false, nacked: true },
+				{ call: "failed", acked: false, nacked: false },
 				{ call: "deadLettered", acked: true, nacked: false },
 			]);
 		});

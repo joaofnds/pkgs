@@ -17,7 +17,11 @@ export const MAX_METADATA_BYTES =
 	MAX_PARKING_FRAME_BYTES - MAX_LIVE_FRAME_BYTES - HEADER_BYTES;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
-const READABLE_CAUSES = ["attempts-exhausted", "permanent-failure"] as const;
+const READABLE_CAUSES = [
+	"exhausted",
+	"delivery-limit",
+	"permanent-failure",
+] as const;
 const UNREADABLE_CAUSES = [
 	"invalid-envelope",
 	"unsupported-envelope-version",

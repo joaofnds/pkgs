@@ -8,17 +8,31 @@ const highestJitter = 1 - Number.EPSILON;
 describe(RetryPolicy, () => {
 	describe("exhaustedBy", () => {
 		it.each([
-			{ maxAttempts: 1, deliveryCount: 1, exhausted: false },
-			{ maxAttempts: 1, deliveryCount: 2, exhausted: true },
+			{ maxAttempts: 1, deliveryCount: 1, exhausted: true },
 			{ maxAttempts: 2, deliveryCount: 1, exhausted: false },
-			{ maxAttempts: 2, deliveryCount: 2, exhausted: false },
-			{ maxAttempts: 2, deliveryCount: 3, exhausted: true },
+			{ maxAttempts: 2, deliveryCount: 2, exhausted: true },
 		])(
-			"maxAttempts $maxAttempts is exhausted by delivery $deliveryCount → $exhausted",
+			"maxAttempts $maxAttempts is exhausted by a failure at delivery $deliveryCount → $exhausted",
 			({ maxAttempts, deliveryCount, exhausted }) => {
 				expect(
 					new RetryPolicy({ maxAttempts }).exhaustedBy(deliveryCount),
 				).toBe(exhausted);
+			},
+		);
+	});
+
+	describe("pastLimit", () => {
+		it.each([
+			{ maxAttempts: 1, deliveryCount: 1, past: false },
+			{ maxAttempts: 1, deliveryCount: 2, past: true },
+			{ maxAttempts: 2, deliveryCount: 2, past: false },
+			{ maxAttempts: 2, deliveryCount: 3, past: true },
+		])(
+			"maxAttempts $maxAttempts puts delivery $deliveryCount past the limit → $past",
+			({ maxAttempts, deliveryCount, past }) => {
+				expect(new RetryPolicy({ maxAttempts }).pastLimit(deliveryCount)).toBe(
+					past,
+				);
 			},
 		);
 	});

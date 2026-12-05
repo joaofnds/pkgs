@@ -42,7 +42,7 @@ function envelopeBytes(payload = Uint8Array.of(1, 2, 3)): Uint8Array {
 
 function details(overrides: Partial<ParkingDetails> = {}): ParkingDetails {
 	return {
-		source: { cause: "attempts-exhausted" },
+		source: { cause: "exhausted" },
 		destination,
 		deliveryCount: 2,
 		parkedAt: new Date(42),
@@ -71,7 +71,7 @@ function unreadable(overrides: Record<string, unknown> = {}): unknown {
 }
 
 describe(DeadLetter, () => {
-	it.each(["attempts-exhausted", "permanent-failure"] as const)(
+	it.each(["exhausted", "delivery-limit", "permanent-failure"] as const)(
 		"round-trips a %s dead letter with the event id of its envelope",
 		(cause) => {
 			const body = envelopeBytes();
@@ -149,7 +149,7 @@ describe(DeadLetter, () => {
 		);
 
 		expect(metadata).toEqual({
-			cause: "attempts-exhausted",
+			cause: "exhausted",
 			destination: storedDestination,
 			deliveryCount: 2,
 			parkedAt: 42,
@@ -390,7 +390,7 @@ describe(DeadLetter, () => {
 		["an unknown cause", frame(4, unreadable({ cause: "expired" })), "source"],
 		[
 			"a broker id on a readable record",
-			frame(4, unreadable({ cause: "attempts-exhausted" }), envelopeBytes()),
+			frame(4, unreadable({ cause: "exhausted" }), envelopeBytes()),
 			"source",
 		],
 		[
@@ -425,7 +425,7 @@ describe(DeadLetter, () => {
 			"a readable record whose body is not an envelope",
 			frame(4, {
 				...(unreadable() as object),
-				cause: "attempts-exhausted",
+				cause: "exhausted",
 				brokerId: undefined,
 			}),
 			"body",
