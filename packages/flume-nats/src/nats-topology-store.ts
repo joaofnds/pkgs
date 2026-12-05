@@ -182,13 +182,23 @@ export class NatsTopologyStore implements TopologyStore {
 				consumerName(subscription),
 			);
 			await manager.streams.info(parkingStreamName(subscription.topic));
-			await manager.consumers.info(
+			const redrive = await manager.consumers.info(
 				redriveStreamName(subscription.topic),
 				consumerName(subscription),
 			);
-			const settings = positionSettings(subscription, config);
-			if (config.ack_wait === undefined) return { kind: "present", settings };
-			return { kind: "present", settings, leaseMs: millis(config.ack_wait) };
+			const settings = [
+				...positionSettings("", subscription, config),
+				...positionSettings("redrive.", subscription, redrive.config),
+			];
+			const ackWaits = [config.ack_wait, redrive.config.ack_wait].filter(
+				(ackWait) => ackWait !== undefined,
+			);
+			if (ackWaits.length === 0) return { kind: "present", settings };
+			return {
+				kind: "present",
+				settings,
+				leaseMs: millis(Math.min(...ackWaits)),
+			};
 		} catch (cause) {
 			if (isMissing(cause)) return ABSENT;
 			throw cause;
@@ -231,6 +241,7 @@ export class NatsTopologyStore implements TopologyStore {
 				retention: RetentionPolicy.Workqueue,
 				duplicate_window: MOVE_DUPLICATE_WINDOW,
 				num_replicas: this.replicas,
+				allow_direct: true,
 			});
 		} catch (cause) {
 			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
@@ -368,17 +379,18 @@ function topicStreamSettings(
 }
 
 function positionSettings(
+	consumer: "" | "redrive.",
 	subscription: Subscription,
 	actual: ConsumerConfig,
 ): readonly BrokerSetting[] {
 	return [
 		{
-			field: "ack_wait",
+			field: `${consumer}ack_wait`,
 			declared: ackWait(subscription),
 			actual: actual.ack_wait ?? UNSET,
 		},
 		{
-			field: "max_ack_pending",
+			field: `${consumer}max_ack_pending`,
 			declared: UNLIMITED_ACK_PENDING,
 			actual: actual.max_ack_pending ?? UNSET,
 		},
