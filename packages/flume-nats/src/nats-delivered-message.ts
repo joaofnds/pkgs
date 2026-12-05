@@ -29,8 +29,8 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		this.msg.working();
 	}
 
-	async nack(): Promise<void> {
-		throw new SettlementNotBuiltError("hand-back");
+	async nack(delayMs?: number): Promise<void> {
+		this.msg.nak(delayMs);
 	}
 
 	async park(): Promise<void> {
