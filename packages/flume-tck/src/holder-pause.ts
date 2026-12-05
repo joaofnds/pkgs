@@ -1,14 +1,7 @@
-import {
-	Broker,
-	DeliveredMessage,
-	Hold,
-	PreparedConsumer,
-	Subscription,
-	SubscriptionLease,
-} from "@joaofnds/flume";
+import { Broker, DeliveredMessage, Hold } from "@joaofnds/flume";
 import { altered } from "./altered";
-import { BrokerDecorator, Deliver } from "./broker-decorator";
 import { Collector } from "./collector";
+import { PausedBroker } from "./paused-broker";
 
 /**
  * Holds back every lease extension of one instance until `resume()`, the way
@@ -47,28 +40,5 @@ export class HolderPause {
 				return hold;
 			},
 		});
-	}
-}
-
-class PausedBroker extends BrokerDecorator {
-	constructor(
-		inner: Broker,
-		private readonly pause: (msg: DeliveredMessage) => DeliveredMessage,
-	) {
-		super(inner);
-	}
-
-	override prepare(
-		sub: Subscription,
-		lease: SubscriptionLease,
-		deliver: Deliver,
-		signal?: AbortSignal,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(
-			sub,
-			lease,
-			(msg) => deliver(this.pause(msg)),
-			signal,
-		);
 	}
 }
