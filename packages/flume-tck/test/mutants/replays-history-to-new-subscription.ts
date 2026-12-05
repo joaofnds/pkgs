@@ -5,7 +5,7 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { BrokerDecorator, Deliver } from "./broker-decorator";
+import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
 interface Published {
 	readonly topic: Topic;

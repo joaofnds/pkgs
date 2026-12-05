@@ -1,5 +1,5 @@
 import { TopologyStore } from "@joaofnds/flume";
-import { BrokerDecorator } from "./broker-decorator";
+import { BrokerDecorator } from "../../src/broker-decorator";
 import { TopologyStoreDecorator } from "./topology-store-decorator";
 
 class UnwrittenReplacementStore extends TopologyStoreDecorator {

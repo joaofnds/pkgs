@@ -1,6 +1,6 @@
 import { TopicDeclaration, TopologyStore } from "@joaofnds/flume";
 import { FakeBroker } from "@joaofnds/flume/testing";
-import { BrokerDecorator } from "./broker-decorator";
+import { BrokerDecorator } from "../../src/broker-decorator";
 import { TopologyStoreDecorator } from "./topology-store-decorator";
 
 class RememberingStore extends TopologyStoreDecorator {

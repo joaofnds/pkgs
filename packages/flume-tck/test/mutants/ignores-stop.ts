@@ -1,5 +1,5 @@
 import { PreparedConsumer, Subscription } from "@joaofnds/flume";
-import { BrokerDecorator, Deliver } from "./broker-decorator";
+import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
 export class IgnoresStop extends BrokerDecorator {
 	override async prepare(

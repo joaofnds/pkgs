@@ -1,5 +1,5 @@
 import { Broker, PreparedConsumer, Subscription } from "@joaofnds/flume";
-import { BrokerDecorator, Deliver } from "./broker-decorator";
+import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
 export class AllToFirstConsumer extends BrokerDecorator {
 	constructor(

@@ -1,6 +1,6 @@
 import { Bytes, Topic } from "@joaofnds/flume";
 import { FakeBroker } from "@joaofnds/flume/testing";
-import { BrokerDecorator } from "./broker-decorator";
+import { BrokerDecorator } from "../../src/broker-decorator";
 
 export class PublishesToDeletedTopics extends BrokerDecorator {
 	constructor(private readonly healthy: FakeBroker) {

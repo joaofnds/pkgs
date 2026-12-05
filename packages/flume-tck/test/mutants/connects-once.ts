@@ -1,4 +1,4 @@
-import { BrokerDecorator } from "./broker-decorator";
+import { BrokerDecorator } from "../../src/broker-decorator";
 
 export class ConnectsOnce extends BrokerDecorator {
 	private closed = false;

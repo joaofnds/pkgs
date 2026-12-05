@@ -1,9 +1,9 @@
 import { Broker } from "@joaofnds/flume";
 import { FakeBroker } from "@joaofnds/flume/testing";
 import { ContractCaseName } from "../src";
+import { Deliver } from "../src/broker-decorator";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
-import { Deliver } from "./mutants/broker-decorator";
 import { ConnectsOnce } from "./mutants/connects-once";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
 import { CreatesNoPositions } from "./mutants/creates-no-positions";

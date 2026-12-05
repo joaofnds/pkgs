@@ -1,6 +1,6 @@
 import { PreparedConsumer, Subscription } from "@joaofnds/flume";
-import { altered } from "./altered";
-import { BrokerDecorator, Deliver } from "./broker-decorator";
+import { altered } from "../../src/altered";
+import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
 export class ExtendsNothing extends BrokerDecorator {
 	override prepare(

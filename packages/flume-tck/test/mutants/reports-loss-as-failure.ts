@@ -5,7 +5,7 @@ import {
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume";
-import { BrokerDecorator, Deliver } from "./broker-decorator";
+import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
 function relabel<T extends ConsumerState | ConsumerOutcome>(state: T): T {
 	if (state.status !== "terminal" || state.reason !== "lost") return state;
