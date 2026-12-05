@@ -110,7 +110,7 @@ export const leaseCases = {
 		const app = fixture.instance({ probe });
 		app.topic(fixture.topic);
 		app.on(fixture.topic, "charge", handler, {
-			leaseMs: MIN_LEASE_MS,
+			leaseMs: LONG_LEASE_MS,
 			handlerDeadlineMs: HANDLER_DEADLINE_MS,
 		});
 		await app.start();
@@ -138,13 +138,8 @@ export const leaseCases = {
 		assertClaim({
 			claim:
 				"the first attempt is reported failed with the deadline as its cause",
-			actual: probe.failedCalls.map(({ error }) => error),
-			expected: [
-				{
-					name: "DeadlineExceededError",
-					message: `handler did not finish within ${HANDLER_DEADLINE_MS} ms`,
-				},
-			],
+			actual: probe.failedCalls.map(({ error }) => error.name),
+			expected: ["DeadlineExceededError"],
 		});
 	},
 

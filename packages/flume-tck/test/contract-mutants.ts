@@ -19,6 +19,7 @@ import { DropsPublishes } from "./mutants/drops-publishes";
 import { ExtendsNothing } from "./mutants/extends-nothing";
 import { FirstSubscriptionOnly } from "./mutants/first-subscription-only";
 import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
+import { HandsNothingBack } from "./mutants/hands-nothing-back";
 import { IgnoresStop } from "./mutants/ignores-stop";
 import { KeepsFirstEntryReads } from "./mutants/keeps-first-entry-reads";
 import { ListsNoSubscriptions } from "./mutants/lists-no-subscriptions";
@@ -267,7 +268,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		failsOn: "the paused holder's acknowledgement goes through",
 	},
 	"aborts a handler at its deadline and hands its delivery back": {
-		decorator: () => (healthy) => new NackAcknowledges(healthy),
+		decorator: () => (healthy) => new HandsNothingBack(healthy),
 		failsOn: "the handed-back delivery runs again",
 	},
 	"redelivers a nacked event with its delivery count raised to 2": {
