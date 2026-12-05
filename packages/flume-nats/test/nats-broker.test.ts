@@ -2870,9 +2870,9 @@ describe("NatsBroker", () => {
 		describe("when it parks a delivery", () => {
 			const FRAME = new Uint8Array([0xff, 0xfe, 7]);
 
-			async function held() {
+			async function held(broker?: Broker) {
 				const { topic, token } = uniqueTopic();
-				const broker = await connectedBroker();
+				broker ??= await connectedBroker();
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
 				const sub = declared.subscriptions[0];
@@ -2976,6 +2976,28 @@ describe("NatsBroker", () => {
 					}).toEqual({
 						parked: expect.any(Error),
 						stored: 0,
+						pending: 1,
+					});
+				});
+			});
+
+			describe("when its user may not publish to the parking subject", () => {
+				it("fails the park with the server's permission error, stores nothing and leaves it pending", async () => {
+					const { token, msg, destination } = await held(
+						await connectedAs("nopark"),
+					);
+
+					const parked = await msg.park(destination, FRAME).catch((e) => e);
+
+					expect({
+						cause: parked?.cause,
+						parked: await parkedMessages(token),
+						pending: await ackPending(token),
+					}).toEqual({
+						cause: expect.objectContaining({
+							message: expect.stringContaining("Permissions Violation"),
+						}),
+						parked: [],
 						pending: 1,
 					});
 				});
