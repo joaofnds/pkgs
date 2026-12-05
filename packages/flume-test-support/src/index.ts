@@ -19,10 +19,14 @@ export type {
 export { LedgerEvidenceError } from "./ledger-evidence-error";
 export { LostEventsError } from "./lost-events-error";
 export { MalformedFrameError } from "./malformed-frame-error";
+export { dropNatsDeliveries } from "./nats-delivery-filter";
 export { dropNatsPublishes } from "./nats-publish-filter";
 export { pollUntil } from "./poll-until";
 export { RecordingProbeLogger } from "./recording-probe-logger";
-export { holdRedisRepliesAfter } from "./redis-reply-hold";
+export {
+	holdRedisRepliesAfter,
+	holdRedisRepliesFrom,
+} from "./redis-reply-hold";
 export { ReusedKeyError } from "./reused-key-error";
 export { UnquietLedgerError } from "./unquiet-ledger-error";
 export { UnresolvedEnrollmentError } from "./unresolved-enrollment-error";

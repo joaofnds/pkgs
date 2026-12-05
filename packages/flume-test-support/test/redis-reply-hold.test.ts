@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { holdRedisRepliesAfter } from "../src/redis-reply-hold";
+import {
+	holdRedisRepliesAfter,
+	holdRedisRepliesFrom,
+} from "../src/redis-reply-hold";
 
 function command(...args: string[]): Buffer {
 	const bulks = args.map((arg) => `$${Buffer.byteLength(arg)}\r\n${arg}\r\n`);
@@ -48,5 +51,40 @@ describe(holdRedisRepliesAfter, () => {
 		const set = command("SET", "k", READ_HELD.toString());
 
 		expect(repliesAfter(set)).toBe("+OK\r\n");
+	});
+});
+
+const ENTRIES = Buffer.from("*1\r\n*2\r\n$4\r\nheld\r\n*0\r\n");
+
+function repliesFrom(...chunks: Buffer[]): string {
+	const filter = holdRedisRepliesFrom("held");
+	return chunks.map((chunk) => filter.reply(chunk).toString()).join("");
+}
+
+describe(holdRedisRepliesFrom, () => {
+	it("forwards replies that do not carry its marker", () => {
+		expect(repliesFrom(REPLY, Buffer.from("$5\r\nother\r\n"))).toBe(
+			"+OK\r\n$5\r\nother\r\n",
+		);
+	});
+
+	it("holds the reply that carries its marker and every reply after it", () => {
+		expect(repliesFrom(REPLY, ENTRIES, REPLY)).toBe("+OK\r\n");
+	});
+
+	it("finds a marker split across replies", () => {
+		expect(
+			repliesFrom(ENTRIES.subarray(0, 14), ENTRIES.subarray(14), REPLY),
+		).toBe(ENTRIES.subarray(0, 14).toString());
+	});
+
+	it("forwards replies that carry its marker while holding answers false", () => {
+		const filter = holdRedisRepliesFrom("held", () => false);
+
+		expect(filter.reply(ENTRIES)).toEqual(ENTRIES);
+	});
+
+	it("forwards every command it is sent", () => {
+		expect(holdRedisRepliesFrom("held").request(READ_HELD)).toEqual(READ_HELD);
 	});
 });
