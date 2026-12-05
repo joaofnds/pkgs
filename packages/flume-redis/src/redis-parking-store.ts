@@ -58,7 +58,7 @@ export class RedisParkingStore implements ParkingStore {
 		rules: RedriveRules,
 		signal: AbortSignal,
 	): Promise<RedriveOutcome> {
-		if (!this.control.isReady)
+		if (!this.transactions.isReady)
 			throw new TopologyReadRefusedError("disconnected");
 		if (page.after !== undefined) requireStreamId(page.after);
 

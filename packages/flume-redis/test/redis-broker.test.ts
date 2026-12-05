@@ -1428,6 +1428,38 @@ describe("RedisBroker", () => {
 				}),
 			);
 		});
+
+		it("refuses as disconnected while its transaction connection is down", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const instance = flumeInstance();
+			const broker = await connectedBroker(instance, proxy.url);
+			proxy.refuseNew();
+			const transaction = (await connectionsOf(instance.id)).find(
+				({ name }) => name.endsWith(":transaction"),
+			);
+			await inspector.sendCommand([
+				"CLIENT",
+				"KILL",
+				"ID",
+				String(transaction?.id),
+			]);
+			await pollUntil(
+				"the broker reads disconnected",
+				() => !broker.connected,
+				5_000,
+			);
+
+			const refusal = await redriving(broker, chargeOf(uniqueTopic()), {
+				limit: 10,
+			});
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				}),
+			);
+		});
 	});
 
 	describe("consume", () => {

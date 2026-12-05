@@ -10,6 +10,10 @@ export class RedisTransactions {
 
 	constructor(private readonly connection: RedisConnection) {}
 
+	get isReady(): boolean {
+		return this.connection.isReady;
+	}
+
 	/**
 	 * A `waitLimit` that aborts before the section starts rejects the call
 	 * with its reason, and the section never runs. Once started, a section
