@@ -12,6 +12,7 @@ import {
 } from "@joaofnds/flume";
 import { JetStreamManager, StoredMsg } from "@nats-io/jetstream";
 import { RequestError } from "@nats-io/transport-node";
+import { deleteParked } from "./delete-parked";
 import {
 	parkingStreamName,
 	parkingSubject,
@@ -102,7 +103,7 @@ export class NatsParkingStore implements ParkingStore {
 				await this.send(subscription, choice.envelope, { ...parking, sequence })
 			)
 				moved++;
-			await deleteParked(manager, parking.stream, sequence);
+			await deleteParked(manager.streams, parking.stream, sequence);
 		}
 		return { moved, skipped, last };
 	}
@@ -148,19 +149,6 @@ function sequenceAfter(position: string): number {
 		throw unlistedPosition();
 
 	return sequence + 1;
-}
-
-async function deleteParked(
-	manager: JetStreamManager,
-	stream: string,
-	sequence: number,
-): Promise<void> {
-	try {
-		await manager.streams.deleteMessage(stream, sequence, false);
-	} catch (cause) {
-		const left = await manager.streams.getMessage(stream, { seq: sequence });
-		if (left !== null) throw cause;
-	}
 }
 
 async function nextStored(
