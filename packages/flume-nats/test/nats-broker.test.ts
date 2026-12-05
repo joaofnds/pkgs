@@ -2856,39 +2856,63 @@ describe("NatsBroker", () => {
 		});
 
 		describe("when the server never answers one subscription's pulls", () => {
-			it("reports each failed pull of that subscription and leaves it stalled", async () => {
+			it("reports each failed pull of that subscription and delivers again once the server answers", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const held = uniqueTopic();
+				let dropping = true;
 				proxy.filterConnections(() =>
 					dropNatsPublishes(
 						`$JS.API.CONSUMER.MSG.NEXT.flume__${held.token}.held__label_print`,
+						() => dropping,
 					),
 				);
 				const broker = await connectedBroker(new SystemClock(), proxy.url);
 				const declared = declaration(held.topic, "held");
 				await new Declarer(broker.topology).declare(declared);
+				const received: Uint8Array[] = [];
 				const consumer = await broker.consume(
 					declared.subscriptions[0],
-					async () => {},
+					async (msg) => {
+						received.push(msg.body);
+					},
 				);
 				consumers.push(consumer);
 				const failures: unknown[] = [];
 				consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
-
 				await pollUntil(
 					"a failed pull is reported",
 					() => failures.length > 0,
 					20_000,
 				);
+				const whileUnanswered = consumer.lifetime.state.status;
 
-				expect([failures[0], consumer.lifetime.state.status]).toEqual([
+				dropping = false;
+				await broker.publish(
+					held.topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				await pollUntil(
+					"the delivery arrives",
+					() => received.length === 1,
+					20_000,
+				);
+
+				expect([
+					failures[0],
+					whileUnanswered,
+					received,
+					consumer.lifetime.state.status,
+				]).toEqual([
 					expect.objectContaining({
 						constructor: JetStreamError,
 						message: "heartbeats missed",
 					}),
 					"stalled",
+					[new Uint8Array([1])],
+					"running",
 				]);
-			}, 30_000);
+			}, 45_000);
 
 			it("keeps delivering and settling the other subscription's messages", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
