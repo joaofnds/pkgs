@@ -305,9 +305,10 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 			await connection.watch(parking);
 			if ((await this.hold(entry, connection)) === "fenced") return "fenced";
 
-			// A park without its stream would acknowledge the delivery while
-			// NOMKSTREAM drops the dead letter.
-			if ((await connection.exists(parking)) === 0) {
+			// A park without its stream would acknowledge the delivery while its
+			// dead letter is dropped: NOMKSTREAM skips a missing key, and a key of
+			// another type fails the XADD without aborting the XACK.
+			if ((await connection.type(parking)) !== "stream") {
 				const lost = new TopologyLostError();
 				this.end("lost", lost);
 				throw lost;

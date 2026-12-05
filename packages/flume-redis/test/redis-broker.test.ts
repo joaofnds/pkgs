@@ -1341,6 +1341,32 @@ describe("RedisBroker", () => {
 				});
 			});
 
+			describe("when its parking key holds something other than a stream", () => {
+				it("stores nothing, leaves it pending and ends the subscription as lost", async () => {
+					const { topic, consumer, msg, destination, parking } = await held();
+					await inspector.del(parking);
+					await inspector.set(parking, "not a stream");
+
+					const parked = await msg.park(destination, FRAME).catch((e) => e);
+
+					expect([
+						parked,
+						await inspector.get(parking),
+						(await pendingEntry(topic, msg.id))?.deliveriesCounter,
+						await consumer.lifetime.terminal,
+					]).toEqual([
+						expect.any(TopologyLostError),
+						"not a stream",
+						1,
+						expect.objectContaining({
+							status: "terminal",
+							reason: "lost",
+							cause: expect.any(TopologyLostError),
+						}),
+					]);
+				});
+			});
+
 			describe("when writes to its parking stream abort its transaction", () => {
 				async function abortEachTransaction(
 					proxy: FaultProxy,
