@@ -1,4 +1,9 @@
-import { InvalidNameError, SubscriptionAddress, Topic } from "@joaofnds/flume";
+import {
+	InvalidNameError,
+	ParkingAddress,
+	SubscriptionAddress,
+	Topic,
+} from "@joaofnds/flume";
 
 export const TOPOLOGY_STREAM = "flume_topology";
 
@@ -28,6 +33,23 @@ export function parkingSubjects(topic: Topic): string {
 
 export function parkingSubject(sub: SubscriptionAddress): string {
 	return `flume.p.${mapped(sub.topic.name)}.${mapped(sub.namespace)}.${mapped(sub.name)}`;
+}
+
+/** A stream as one incarnation: a stream deleted and created again under its name restarts its sequences at 1. */
+export interface StreamOrigin {
+	readonly stream: string;
+	readonly createdMs: number;
+}
+
+export interface StreamPosition extends StreamOrigin {
+	readonly sequence: number;
+}
+
+export function parkMessageId(
+	destination: ParkingAddress,
+	source: StreamPosition,
+): string {
+	return `park:${destination.namespace}:${destination.subscription}:${source.stream}@${source.createdMs}:${source.sequence}`;
 }
 
 export function consumerName(sub: SubscriptionAddress): string {

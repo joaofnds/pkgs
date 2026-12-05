@@ -1783,6 +1783,144 @@ describe("NatsBroker", () => {
 			]).toEqual([20, 0]);
 		});
 
+		describe("when it parks a delivery", () => {
+			const FRAME = new Uint8Array([0xff, 0xfe, 7]);
+
+			async function held() {
+				const { topic, token } = uniqueTopic();
+				const broker = await connectedBroker();
+				const declared = declaration(topic);
+				await new Declarer(broker.topology).declare(declared);
+				const sub = declared.subscriptions[0];
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				const consumer = await broker.consume(sub, async (msg) =>
+					delivered.resolve(msg),
+				);
+				consumers.push(consumer);
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				const msg = await delivered.promise;
+				const source = `flume__${token}`;
+				const { created } = await manager.streams.info(source);
+				return {
+					token,
+					consumer,
+					msg,
+					destination: sub.parkingAddress(),
+					parkId: `park:shipping:label.print:${source}@${Date.parse(created)}:${msg.id}`,
+				};
+			}
+
+			async function parkedMessages(token: string) {
+				const stream = `flume__${token}__park`;
+				const { state } = await manager.streams.info(stream);
+				if (state.messages === 0) return [];
+
+				const last = await manager.streams.getMessage(stream, {
+					last_by_subj: `flume.p.${token}.shipping.label_print`,
+				});
+				return [
+					{
+						count: state.messages,
+						id: last?.header.get("Nats-Msg-Id"),
+						data: last?.data,
+					},
+				];
+			}
+
+			it("stores its dead letter under its park id on the subscription's parking subject, then acknowledges it", async () => {
+				const { token, msg, destination, parkId } = await held();
+
+				const hold = await msg.park(destination, FRAME);
+
+				expect({
+					hold,
+					parked: await parkedMessages(token),
+					pending: await ackPending(token),
+				}).toEqual({
+					hold: "held",
+					parked: [{ count: 1, id: parkId, data: FRAME }],
+					pending: 0,
+				});
+			});
+
+			describe("when a park of it was stored before", () => {
+				it("stores no second dead letter and acknowledges it", async () => {
+					const { token, msg, destination, parkId } = await held();
+					const earlier = new Uint8Array([9]);
+					await jetstream(inspector).publish(
+						`flume.p.${token}.shipping.label_print`,
+						earlier,
+						{
+							msgID: parkId,
+						},
+					);
+
+					const hold = await msg.park(destination, FRAME);
+
+					expect({
+						hold,
+						parked: await parkedMessages(token),
+						pending: await ackPending(token),
+					}).toEqual({
+						hold: "held",
+						parked: [{ count: 1, id: parkId, data: earlier }],
+						pending: 0,
+					});
+				});
+			});
+
+			describe("when another stream took its parking subject", () => {
+				it("stores nothing there and leaves it pending", async () => {
+					const { token, msg, destination } = await held();
+					await manager.streams.delete(`flume__${token}__park`);
+					await manager.streams.add({
+						name: `other_${token}`,
+						subjects: [`flume.p.${token}.>`],
+					});
+
+					const parked = await msg.park(destination, FRAME).catch((e) => e);
+
+					expect({
+						parked,
+						stored: (await manager.streams.info(`other_${token}`)).state
+							.messages,
+						pending: await ackPending(token),
+					}).toEqual({
+						parked: expect.any(Error),
+						stored: 0,
+						pending: 1,
+					});
+				});
+			});
+
+			describe("when its parking stream was deleted", () => {
+				it("leaves it pending and ends the subscription as lost", async () => {
+					const { token, consumer, msg, destination } = await held();
+					await manager.streams.delete(`flume__${token}__park`);
+
+					const parked = await msg.park(destination, FRAME).catch((e) => e);
+
+					expect([
+						parked,
+						await ackPending(token),
+						await consumer.lifetime.terminal,
+					]).toEqual([
+						expect.any(TopologyLostError),
+						1,
+						expect.objectContaining({
+							status: "terminal",
+							reason: "lost",
+							cause: expect.any(TopologyLostError),
+						}),
+					]);
+				});
+			});
+		});
+
 		describe("when the server holds its reply to the consumer lookup", () => {
 			it("ends the preparation with the signal's reason once it aborts", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());

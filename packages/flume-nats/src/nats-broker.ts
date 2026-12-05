@@ -38,6 +38,7 @@ import { NatsCompetingConsumer } from "./nats-competing-consumer";
 import { connectionOptions, isPermanentDialError } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
 import { consumerName, topicStreamName, topicSubject } from "./nats-names";
+import { NatsParkingPublisher } from "./nats-parking-publisher";
 import { NatsTopologyStore } from "./nats-topology-store";
 import {
 	deniedPermission,
@@ -161,11 +162,13 @@ export class NatsBroker implements Broker {
 		signal: AbortSignal = new AbortController().signal,
 	): Promise<PreparedConsumer> {
 		const session = this.open();
+		const stream = topicStreamName(sub.topic);
 		const consumer = await untilAborted(
-			session.client.consumers.get(
-				topicStreamName(sub.topic),
-				consumerName(sub),
-			),
+			session.client.consumers.get(stream, consumerName(sub)),
+			signal,
+		);
+		const { created } = await untilAborted(
+			session.manager.streams.info(stream),
 			signal,
 		);
 		return new NatsCompetingConsumer(
@@ -176,6 +179,13 @@ export class NatsBroker implements Broker {
 			session.state,
 			this.instance,
 			() => session.connection.flush(),
+			{
+				origin: { stream, createdMs: Date.parse(created) },
+				publisher: new NatsParkingPublisher(
+					session.client,
+					session.manager.streams,
+				),
+			},
 		);
 	}
 

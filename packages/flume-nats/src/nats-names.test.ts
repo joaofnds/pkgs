@@ -1,7 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import { SubscriptionAddress, Topic } from "@joaofnds/flume";
+import {
+	DeliveryMode,
+	ParkingAddress,
+	SubscriptionAddress,
+	Topic,
+} from "@joaofnds/flume";
 import {
 	consumerName,
+	parkMessageId,
 	subscriptionEntrySubject,
 	subscriptionOfEntrySubject,
 } from "./nats-names";
@@ -73,4 +79,50 @@ describe(consumerName, () => {
 			expect(consumerName(first)).not.toBe(consumerName(second));
 		},
 	);
+});
+
+describe(parkMessageId, () => {
+	const source = { stream: "flume__orders", createdMs: 1_000, sequence: 7 };
+
+	function parkingOf(namespace: string, subscription: string) {
+		return new ParkingAddress({
+			topic: new Topic("orders"),
+			namespace,
+			subscription,
+			delivery: DeliveryMode.Competing,
+		});
+	}
+
+	it.each([
+		[
+			["a.b", "c"],
+			["a", "b.c"],
+		],
+		[
+			["a.b.c", "d"],
+			["a.b", "c.d"],
+		],
+	])(
+		"gives a park by namespace and subscription %p an id apart from one by %p",
+		([firstNamespace, firstName], [secondNamespace, secondName]) => {
+			const first = parkingOf(firstNamespace, firstName);
+			const second = parkingOf(secondNamespace, secondName);
+
+			expect(parkMessageId(first, source)).not.toBe(
+				parkMessageId(second, source),
+			);
+		},
+	);
+
+	it.each([
+		["source stream", { ...source, stream: "flume__orders__redrive" }],
+		["source stream incarnation", { ...source, createdMs: 2_000 }],
+		["position", { ...source, sequence: 8 }],
+	])("gives a park from another %s another id", (_, other) => {
+		const parking = parkingOf("shipping", "label.print");
+
+		expect(parkMessageId(parking, source)).not.toBe(
+			parkMessageId(parking, other),
+		);
+	});
 });

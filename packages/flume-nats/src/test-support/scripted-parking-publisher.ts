@@ -1,0 +1,32 @@
+import { Bytes, ParkingAddress } from "@joaofnds/flume";
+import { ParkingPublisher } from "../nats-delivered-message";
+
+export interface PublishedDeadLetter {
+	readonly destination: ParkingAddress;
+	readonly frame: Bytes;
+	readonly messageId: string;
+}
+
+export class ScriptedParkingPublisher implements ParkingPublisher {
+	readonly published: PublishedDeadLetter[] = [];
+	private readonly stores: PromiseWithResolvers<void>[] = [];
+
+	publish(
+		destination: ParkingAddress,
+		frame: Bytes,
+		messageId: string,
+	): Promise<void> {
+		this.published.push({ destination, frame, messageId });
+		const store = Promise.withResolvers<void>();
+		this.stores.push(store);
+		return store.promise;
+	}
+
+	confirm(): void {
+		for (const store of this.stores.splice(0)) store.resolve();
+	}
+
+	refuse(cause: unknown): void {
+		for (const store of this.stores.splice(0)) store.reject(cause);
+	}
+}

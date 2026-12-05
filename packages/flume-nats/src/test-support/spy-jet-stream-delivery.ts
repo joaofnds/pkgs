@@ -7,6 +7,7 @@ export class SpyJetStreamDelivery implements JetStreamDelivery {
 	workings = 0;
 	readonly naks: (number | undefined)[] = [];
 	acks = 0;
+	confirms = true;
 
 	working(): void {
 		this.workings += 1;
@@ -18,6 +19,6 @@ export class SpyJetStreamDelivery implements JetStreamDelivery {
 
 	async ackAck(): Promise<boolean> {
 		this.acks += 1;
-		return true;
+		return this.confirms;
 	}
 }

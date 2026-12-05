@@ -16,6 +16,8 @@ import { NatsConnectionState } from "./nats-connection-state";
 import {
 	JetStreamDelivery,
 	NatsDeliveredMessage,
+	Parking,
+	ParkingPublisher,
 } from "./nats-delivered-message";
 import { pullSubject } from "./nats-names";
 import {
@@ -69,6 +71,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		private readonly connection: NatsConnectionState,
 		private readonly instance: FlumeInstance,
 		private readonly flush: () => Promise<void>,
+		private readonly parking: Parking,
 	) {}
 
 	async activate(): Promise<void> {
@@ -174,6 +177,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 						this.sub.topic,
 						msg,
 						this.deliveryLease(start),
+						{ origin: this.parking.origin, publisher: this.endingOnLoss },
 					),
 				);
 			}
@@ -184,6 +188,17 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 			return { cause, ending: classifyPullError(cause) };
 		}
 	}
+
+	private readonly endingOnLoss: ParkingPublisher = {
+		publish: async (destination, frame, messageId) => {
+			try {
+				await this.parking.publisher.publish(destination, frame, messageId);
+			} catch (cause) {
+				if (cause instanceof TopologyLostError) this.end("lost", cause);
+				throw cause;
+			}
+		},
+	};
 
 	private deliveryLease(pull: PullStart): DeliveryLease {
 		return new DeliveryLease({

@@ -2,11 +2,12 @@ import {
 	Bytes,
 	DeliveredMessage,
 	Hold,
+	ParkingAddress,
 	SettlementUnconfirmedError,
 	Topic,
 } from "@joaofnds/flume";
 import { DeliveryLease } from "./delivery-lease";
-import { SettlementNotBuiltError } from "./settlement-not-built-error";
+import { parkMessageId, StreamOrigin } from "./nats-names";
 
 export interface JetStreamDelivery {
 	readonly seq: number;
@@ -15,6 +16,20 @@ export interface JetStreamDelivery {
 	working(): void;
 	nak(millis?: number): void;
 	ackAck(): Promise<boolean>;
+}
+
+/** Stores a dead letter on its parking subject and resolves once the server confirmed it stored. */
+export interface ParkingPublisher {
+	publish(
+		destination: ParkingAddress,
+		frame: Bytes,
+		messageId: string,
+	): Promise<void>;
+}
+
+export interface Parking {
+	readonly origin: StreamOrigin;
+	readonly publisher: ParkingPublisher;
 }
 
 export class NatsDeliveredMessage implements DeliveredMessage {
@@ -26,6 +41,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		readonly topic: Topic,
 		private readonly msg: JetStreamDelivery,
 		private readonly lease: DeliveryLease,
+		private readonly parking: Parking,
 	) {
 		this.id = String(msg.seq);
 		this.body = msg.data;
@@ -50,7 +66,16 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		return "held";
 	}
 
-	async park(): Promise<Hold> {
-		throw new SettlementNotBuiltError("park");
+	async park(destination: ParkingAddress, frame: Bytes): Promise<Hold> {
+		if (this.lease.fenced()) return "fenced";
+
+		const { origin, publisher } = this.parking;
+		await publisher.publish(
+			destination,
+			frame,
+			parkMessageId(destination, { ...origin, sequence: this.msg.seq }),
+		);
+		await this.ack();
+		return "held";
 	}
 }

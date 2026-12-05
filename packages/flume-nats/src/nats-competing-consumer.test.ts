@@ -35,6 +35,7 @@ import {
 import { NatsConnectionState } from "./nats-connection-state";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { NoopBrokerProbe } from "./noop-broker-probe";
+import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
 import { StatusFeed } from "./test-support/status-feed";
 
@@ -131,11 +132,13 @@ describe(NatsCompetingConsumer, () => {
 			sub = subscription,
 			deliver = async () => {},
 			flush = async () => {},
+			parking = new ScriptedParkingPublisher(),
 		}: {
 			statuses?: StatusFeed;
 			sub?: Subscription;
 			deliver?: (msg: DeliveredMessage) => Promise<void>;
 			flush?: () => Promise<void>;
+			parking?: ScriptedParkingPublisher;
 		} = {},
 	): NatsCompetingConsumer {
 		consumer = new NatsCompetingConsumer(
@@ -149,6 +152,10 @@ describe(NatsCompetingConsumer, () => {
 			),
 			createFlumeInstance({ clock, random: new FakeRandom(0.5) }),
 			flush,
+			{
+				origin: { stream: "flume__orders", createdMs: 1_000 },
+				publisher: parking,
+			},
 		);
 		return consumer;
 	}
@@ -359,6 +366,57 @@ describe(NatsCompetingConsumer, () => {
 			await subject.stop();
 
 			expect(subject.lifetime.state.status).toBe("stopped");
+		});
+	});
+
+	describe("when a park of a delivery fails", () => {
+		async function failedPark(
+			refusal: unknown,
+		): Promise<NatsCompetingConsumer> {
+			const arrival = Promise.withResolvers<JetStreamDelivery>();
+			const parkStarted = Promise.withResolvers<void>();
+			const parked = Promise.withResolvers<void>();
+			const parking = new ScriptedParkingPublisher();
+			const subject = consumerOf(
+				new ScriptedPulls([new ArrivingPull(arrival.promise)]),
+				{
+					parking,
+					deliver: async (msg) => {
+						const park = msg.park(
+							subscription.parkingAddress(),
+							new Uint8Array([7]),
+						);
+						parkStarted.resolve();
+						await park.catch(() => {});
+						parked.resolve();
+					},
+				},
+			);
+			await subject.activate();
+			arrival.resolve(new SpyJetStreamDelivery());
+			await parkStarted.promise;
+
+			parking.refuse(refusal);
+			await parked.promise;
+			return subject;
+		}
+
+		it("ends the subscription as lost when its parking stream is gone", async () => {
+			const lost = new TopologyLostError();
+
+			const subject = await failedPark(lost);
+
+			expect(await subject.lifetime.terminal).toEqual({
+				status: "terminal",
+				reason: "lost",
+				cause: lost,
+			});
+		});
+
+		it("keeps the subscription running when the server refused it for another cause", async () => {
+			const subject = await failedPark(new Error("parking refused"));
+
+			expect(subject.lifetime.state.status).toBe("running");
 		});
 	});
 
