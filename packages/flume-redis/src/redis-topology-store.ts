@@ -15,6 +15,7 @@ import {
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { MultiErrorReply, RESP_TYPES, WatchError } from "redis";
+import { readStoredEntry } from "./read-stored-entry";
 import { isErrorCode, RedisConnection } from "./redis-connection";
 import {
 	groupName,
@@ -33,7 +34,6 @@ import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
 const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 const ABSENT: BrokerResource = { kind: "absent" };
 const PRESENT: BrokerResource = { kind: "present", settings: [] };
-const KEY_OF_ANOTHER_TYPE = Buffer.alloc(0);
 
 export class RedisTopologyStore implements TopologyStore {
 	constructor(
@@ -50,18 +50,7 @@ export class RedisTopologyStore implements TopologyStore {
 		if (!this.control.isReady)
 			throw new TopologyReadRefusedError("disconnected");
 
-		const bytes = await this.control
-			.withTypeMapping(BINARY_REPLIES)
-			.get(entryKey(address))
-			.catch((cause: unknown) => {
-				if (isErrorCode(cause, "WRONGTYPE")) return KEY_OF_ANOTHER_TYPE;
-				if (isErrorCode(cause, "NOPERM"))
-					throw new TopologyReadRefusedError("permission", cause);
-				throw cause;
-			});
-		if (bytes === null) return { kind: "absent" };
-
-		return { kind: "present", bytes };
+		return readStoredEntry(this.control, entryKey(address));
 	}
 
 	async createEntry(
