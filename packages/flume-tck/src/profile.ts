@@ -23,6 +23,8 @@ export interface BrokerServer<B extends Broker = Broker> {
 	deleteTopic(topic: Topic): Promise<void>;
 	/** Deletes a competing subscription's position outside flume. */
 	deletePosition(subscription: Subscription): Promise<void>;
+	/** Deletes the stream that holds a competing subscription's parked messages outside flume, with what it holds. */
+	deleteParking(subscription: Subscription): Promise<void>;
 	/**
 	 * Makes the broker refuse writes to the subscription's parking stream
 	 * while the stream stays, as a server out of memory or a full stream

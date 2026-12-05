@@ -35,6 +35,8 @@ export function fakeBrokerServer(
 		deleteTopic: async (topic: Topic) => server.deleteTopic(topic),
 		deletePosition: async (subscription: Subscription) =>
 			server.deletePosition(subscription),
+		deleteParking: async (subscription: Subscription) =>
+			server.deleteParking(subscription),
 		refuseParkingWrites: async (subscription: Subscription) => {
 			const allow = server.refuseParkingWith(
 				subscription,

@@ -10,6 +10,7 @@ import {
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { ending } from "../ending";
 import { listed } from "../listed";
 
 const json = new JsonCodec();
@@ -186,6 +187,69 @@ export const parkingCases = {
 				claim: "the subscription holds one parked message for the delivery",
 				actual: parked.map(parkedFor),
 				expected: [["order-1", "permanent-failure"]],
+			});
+		},
+
+	"ends a subscription as lost when its park finds the parking deleted outside flume, and parks the delivery it left pending once a recreate makes the parking again":
+		async (fixture: ContractFixture) => {
+			const probe = new FakeProbe();
+			const app = fixture.instance({ probe });
+			const holding = fixture.gate();
+			const declines = fixture.handler(async (event) => {
+				if (event.deliveryCount === 1) await holding.passed;
+				throw new PermanentFailure("the order cannot be charged");
+			});
+			app.topic(fixture.topic);
+			const charge = app.on(fixture.topic, "charge", declines, {
+				leaseMs: MIN_LEASE_MS,
+			});
+			await app.start();
+			await app.emit(fixture.topic, 1, { id: "order-1" });
+			await fixture.until(
+				"the handler holds the delivery",
+				() => declines.events.items.length === 1,
+			);
+			await fixture.deleteParking("charge");
+			holding.open();
+			await fixture.poll(
+				"the park fails and the subscription ends",
+				() =>
+					probe.parkFailedCalls.length > 0 &&
+					charge.state.status === "terminal",
+			);
+			const afterPark = ending(charge.state);
+			await app.stop();
+			const recreating = fixture.instance();
+			recreating.topic(fixture.topic);
+			recreating.on(fixture.topic, "charge", declines, {
+				leaseMs: MIN_LEASE_MS,
+			});
+			await recreating.declare({
+				recreate: [{ topic: fixture.topic, subscription: "charge" }],
+			});
+			const laterProbe = new FakeProbe();
+			const later = fixture.instance({ probe: laterProbe });
+
+			await charging(fixture, later, declines);
+			await fixture.poll(
+				"the recreated subscription parks the delivery",
+				() => laterProbe.parkedCalls.length > 0,
+				{ afterMs: MIN_LEASE_MS + fixture.retryLatenessMs },
+			);
+
+			assertClaim({
+				claim:
+					"the park that found the parking deleted ends the subscription as lost, and the delivery it left pending parks once",
+				actual: {
+					afterPark,
+					parked: (
+						await later.parked(fixture.topic, "charge", { limit: 100 })
+					).map(parkedFor),
+				},
+				expected: {
+					afterPark: { reason: "lost", cause: "TopologyLostError" },
+					parked: [["order-1", "permanent-failure"]],
+				},
 			});
 		},
 };

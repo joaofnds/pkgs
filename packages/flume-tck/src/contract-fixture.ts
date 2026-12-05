@@ -193,6 +193,10 @@ export class ContractFixture {
 		return this.server.deletePosition(this.subscription(name));
 	}
 
+	deleteParking(name: string): Promise<void> {
+		return this.server.deleteParking(this.subscription(name));
+	}
+
 	/** Makes the broker refuse the subscription's parking writes until the returned function, or the fixture's close, lets them through. */
 	async refuseParkingWrites(name: string): Promise<() => Promise<void>> {
 		const allow = await this.server.refuseParkingWrites(

@@ -334,6 +334,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new AcknowledgesRedeliveredParks(healthy),
 			failsOn: "the subscription holds one parked message for the delivery",
 		},
+	"ends a subscription as lost when its park finds the parking deleted outside flume, and parks the delivery it left pending once a recreate makes the parking again":
+		{
+			decorator: () => (healthy) => new AcknowledgesRefusedParks(healthy),
+			failsOn: "the recreated subscription parks the delivery",
+		},
 	"reports a refused park and leaves its delivery pending, then parks it on a later delivery once parking writes succeed":
 		{
 			decorator: () => (healthy) => new AcknowledgesRefusedParks(healthy),

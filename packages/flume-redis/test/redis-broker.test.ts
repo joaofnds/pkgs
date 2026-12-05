@@ -26,6 +26,7 @@ import {
 	InvalidFlumeConfigurationError,
 	MIN_LEASE_MS,
 	ParkingPage,
+	PermanentFailure,
 	PUBLISH_WINDOW_MAX_COUNT,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -39,6 +40,7 @@ import {
 	SystemRandom,
 	Topic,
 	TopicDeclaration,
+	TopologyEntry,
 	TopologyLostError,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
@@ -2560,6 +2562,56 @@ describe("RedisBroker", () => {
 			await secondHandled.promise;
 
 			expect(await connectionsOf(flume.instanceId)).toEqual(before);
+		});
+	});
+
+	describe("when a park finds its subscription's parking stream gone and its entry a tombstone", () => {
+		it("stores nothing and ends the subscription as retired", async () => {
+			const topic = uniqueTopic();
+			const charge = new SubscriptionAddress({
+				topic,
+				namespace: "billing",
+				name: "charge",
+			});
+			const address = { kind: "subscription", subscription: charge } as const;
+			const received = Promise.withResolvers<void>();
+			const retired = Promise.withResolvers<void>();
+			const flume = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url: brokerUrl() }),
+			});
+			flumes.push(flume);
+			flume.topic(topic.name);
+			const subscription = flume.on(topic.name, "charge", {
+				handle: async () => {
+					received.resolve();
+					await retired.promise;
+					throw new PermanentFailure("the order cannot be charged");
+				},
+			});
+			await flume.start();
+			await flume.emit(topic.name, "order-1");
+			await received.promise;
+
+			try {
+				const { topology } = await connectedBroker();
+				const stored = await topology.readEntry(address);
+				if (stored.kind === "absent") throw new Error("charge has no entry");
+				await topology.replaceEntry(
+					address,
+					stored.bytes,
+					TopologyEntry.decode(stored.bytes, address.kind).retire().encode(),
+				);
+				await inspector.del(parkingStreamKey(charge));
+			} finally {
+				retired.resolve();
+			}
+			const outcome = await subscription.terminal;
+
+			expect([
+				outcome.status === "terminal" && outcome.reason,
+				await inspector.exists(parkingStreamKey(charge)),
+			]).toEqual(["retired", 0]);
 		});
 	});
 

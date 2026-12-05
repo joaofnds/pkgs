@@ -3,7 +3,7 @@ import { BrokerProfile } from "@joaofnds/flume-tck";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
 import { READ_BLOCK_MS } from "../src/redis-connection";
-import { groupName, topicStreamKey } from "../src/redis-keys";
+import { groupName, parkingStreamKey, topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
 import { ServerFaults } from "./server-faults";
 
@@ -49,6 +49,9 @@ export const redis: BrokerProfile = {
 					topicStreamKey(subscription.topic),
 					groupName(subscription),
 				);
+			},
+			deleteParking: async (subscription: Subscription) => {
+				await (await connected()).del(parkingStreamKey(subscription));
 			},
 			refuseParkingWrites: async () => {
 				const fault = await new ServerFaults(await connected()).overMaxmemory();

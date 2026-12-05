@@ -84,6 +84,11 @@ const nats: BrokerProfile = {
 					consumerName(subscription),
 				);
 			},
+			deleteParking: async (subscription: Subscription) => {
+				await (
+					await manager()
+				).streams.delete(parkingStreamName(subscription.topic));
+			},
 			refuseParkingWrites: async (subscription: Subscription) => {
 				const streams = (await manager()).streams;
 				const name = parkingStreamName(subscription.topic);
