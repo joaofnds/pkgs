@@ -42,6 +42,7 @@ import {
 	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { advanceInSteps } from "../test-support/clock-steps";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { OrderProbe } from "../test-support/order-probe";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
@@ -59,17 +60,6 @@ import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
 
 const eventId = new EventId({ producer: "fixture", value: "event" });
-
-async function advanceInSteps(
-	clock: FakeClock,
-	steps: number,
-	stepMs: number,
-): Promise<void> {
-	for (let step = 0; step < steps; step += 1) {
-		clock.advance(stepMs);
-		await nextTurn();
-	}
-}
 
 function caught(operation: Promise<unknown>): Promise<unknown> {
 	return operation.then(
