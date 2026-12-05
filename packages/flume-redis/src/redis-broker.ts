@@ -120,7 +120,9 @@ export class RedisBroker implements Broker {
 		const ready = open.filter(({ connection }) => connection.isReady);
 		try {
 			await untilAborted(
-				Promise.all(ready.map(({ connection }) => connection.close())),
+				Promise.all(
+					ready.map(({ connection }) => closeAfterReplies(connection)),
+				),
 				signal,
 			);
 		} catch (cause) {
@@ -197,4 +199,9 @@ export class RedisBroker implements Broker {
 	private connections(): RedisConnection[] {
 		return this.named.map(({ connection }) => connection);
 	}
+}
+
+async function closeAfterReplies(connection: RedisConnection): Promise<void> {
+	await connection.ping().catch(() => {});
+	if (connection.isOpen) connection.destroy();
 }

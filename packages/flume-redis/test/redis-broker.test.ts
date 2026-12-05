@@ -2133,6 +2133,47 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when a connection drops while a close waits for its replies", () => {
+		it("closes without waiting for its signal", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const publishSent = Promise.withResolvers<void>();
+			proxy.filterConnections(() =>
+				holdRedisRepliesAfter((args) => {
+					const publish = args[0] === "XADD" && args.includes("NOMKSTREAM");
+					if (publish) publishSent.resolve();
+					return publish;
+				}),
+			);
+			const broker = await connectedBroker(flumeInstance(), proxy.url);
+			const topic = uniqueTopic();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const publishing = broker
+				.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				)
+				.then(
+					() => "published",
+					() => "rejected",
+				);
+			await publishSent.promise;
+			const closing = broker.close(new AbortController().signal);
+			await pollUntil(
+				"only the publishing connection is still closing",
+				() => proxy.activeConnections === 1,
+				1_000,
+			);
+
+			proxy.sever();
+
+			expect([await closing, await publishing]).toEqual([
+				undefined,
+				"rejected",
+			]);
+		}, 5_000);
+	});
+
 	describe("when a close outlasts its signal", () => {
 		it("ends the connection still closing and rejects naming it", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
