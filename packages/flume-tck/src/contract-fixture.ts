@@ -27,6 +27,7 @@ import { CollectingHandler } from "./collecting-handler";
 import { Collector } from "./collector";
 import { ContractViolationError } from "./contract-violation-error";
 import { Gate } from "./gate";
+import { HolderPause } from "./holder-pause";
 import { BrokerServer } from "./profile";
 import {
 	changedRecordEntry,
@@ -51,6 +52,7 @@ export class ContractFixture {
 	private direct?: Promise<Broker>;
 	private readonly consumers: RunningConsumer[] = [];
 	private readonly gates: Gate[] = [];
+	private readonly pauses: HolderPause[] = [];
 
 	constructor(
 		private readonly server: BrokerServer,
@@ -61,11 +63,19 @@ export class ContractFixture {
 	}
 
 	instance(
-		options: { clock?: Clock; namespace?: string; probe?: FakeProbe } = {},
+		options: {
+			clock?: Clock;
+			namespace?: string;
+			probe?: FakeProbe;
+			pause?: HolderPause;
+		} = {},
 	): Flume {
 		const instance = new Flume({
 			namespace: options.namespace ?? NAMESPACE,
-			broker: (instance) => this.server.broker(instance),
+			broker: (instance) => {
+				const broker = this.server.broker(instance);
+				return options.pause ? options.pause.broker(broker) : broker;
+			},
 			codec: new JsonCodec(),
 			clock: options.clock,
 			random: this.random,
@@ -351,6 +361,13 @@ export class ContractFixture {
 		return consumer;
 	}
 
+	pause(): HolderPause {
+		const pause = new HolderPause(this.collector(), this.collector());
+
+		this.pauses.push(pause);
+		return pause;
+	}
+
 	gate(): Gate {
 		const gate = new Gate();
 
@@ -382,6 +399,7 @@ export class ContractFixture {
 
 	async close(): Promise<void> {
 		for (const gate of this.gates) gate.open();
+		for (const pause of this.pauses) pause.resume();
 
 		const stops = await Promise.allSettled([
 			...this.instances.map((instance) => instance.stop()),

@@ -1,6 +1,7 @@
 export * from "./broker-contract-tests";
 export { declarationCases } from "./cases/declaration-cases";
 export { deliveryCases } from "./cases/delivery-cases";
+export { fenceCases } from "./cases/fence-cases";
 export { leaseCases } from "./cases/lease-cases";
 export { lifecycleCases } from "./cases/lifecycle-cases";
 export { reconcileCases } from "./cases/reconcile-cases";

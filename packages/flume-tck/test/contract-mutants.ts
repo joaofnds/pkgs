@@ -4,6 +4,7 @@ import { ContractCaseName } from "../src";
 import { Deliver } from "../src/broker-decorator";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
+import { AnswersHeldWhenFenced } from "./mutants/answers-held-when-fenced";
 import { ConnectsOnce } from "./mutants/connects-once";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
 import { CreatesNoPositions } from "./mutants/creates-no-positions";
@@ -29,6 +30,7 @@ import { PublishesTwice } from "./mutants/publishes-twice";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
 import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
+import { RefusesAcknowledgementOnceFenced } from "./mutants/refuses-acknowledgement-once-fenced";
 import { RefusesExistingPositions } from "./mutants/refuses-existing-positions";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplacesEntriesBlindly } from "./mutants/replaces-entries-blindly";
@@ -226,6 +228,15 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		decorator: () => (healthy) => new ConnectsOnce(healthy),
 		failsOn:
 			"the declare, the retire and the start each resolve on one instance",
+	},
+	"fences a holder paused past its lease, which then hands nothing back": {
+		decorator: () => (healthy) => new AnswersHeldWhenFenced(healthy),
+		failsOn:
+			"every extension the paused holder makes once it resumes finds the delivery fenced",
+	},
+	"acknowledges what a holder paused past its lease finished": {
+		decorator: () => (healthy) => new RefusesAcknowledgementOnceFenced(healthy),
+		failsOn: "the paused holder's acknowledgement goes through",
 	},
 	"aborts a handler at its deadline and hands its delivery back": {
 		decorator: () => (healthy) => new NackAcknowledges(healthy),
