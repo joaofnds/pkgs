@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	createFlumeInstance,
 	DeliveredMessage,
@@ -35,7 +35,7 @@ import {
 import { NatsConnectionState } from "./nats-connection-state";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { NoopBrokerProbe } from "./noop-broker-probe";
-import { FakeJetStreamDelivery } from "./test-support/fake-jet-stream-delivery";
+import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
 import { StatusFeed } from "./test-support/status-feed";
 
 class EndedPull implements Pull {
@@ -118,17 +118,25 @@ const subscription = new Subscription({
 });
 
 describe(NatsCompetingConsumer, () => {
-	const clock = new FakeClock();
+	let clock: FakeClock;
 	let consumer: NatsCompetingConsumer;
 
 	function consumerOf(
 		pulls: Pull[] | ScriptedPulls,
-		statuses = new StatusFeed(),
+		{
+			statuses = new StatusFeed(),
+			sub = subscription,
+			deliver = async () => {},
+		}: {
+			statuses?: StatusFeed;
+			sub?: Subscription;
+			deliver?: (msg: DeliveredMessage) => Promise<void>;
+		} = {},
 	): NatsCompetingConsumer {
 		consumer = new NatsCompetingConsumer(
-			subscription,
-			{ leaseMs: subscription.leaseMs },
-			async () => {},
+			sub,
+			{ leaseMs: sub.leaseMs },
+			deliver,
 			pulls instanceof ScriptedPulls ? pulls : new ScriptedPulls(pulls),
 			new NatsConnectionState(
 				statuses,
@@ -139,6 +147,10 @@ describe(NatsCompetingConsumer, () => {
 		);
 		return consumer;
 	}
+
+	beforeEach(() => {
+		clock = new FakeClock();
+	});
 
 	afterEach(() => consumer.stop());
 
@@ -167,7 +179,7 @@ describe(NatsCompetingConsumer, () => {
 		const statuses = new StatusFeed();
 		const subject = consumerOf(
 			[new EndedPull(new JetStreamError("heartbeats missed")), new EndedPull()],
-			statuses,
+			{ statuses },
 		);
 		await subject.activate();
 		await pollUntil(
@@ -287,8 +299,8 @@ describe(NatsCompetingConsumer, () => {
 			const arrival = Promise.withResolvers<JetStreamDelivery>();
 			const delivered = Promise.withResolvers<DeliveredMessage>();
 			const pulls = new ScriptedPulls([new ArrivingPull(arrival.promise)]);
-			consumer = new NatsCompetingConsumer(
-				new Subscription({
+			const subject = consumerOf(pulls, {
+				sub: new Subscription({
 					topic: new Topic("orders"),
 					namespace: "shipping",
 					name: "label.print",
@@ -297,21 +309,13 @@ describe(NatsCompetingConsumer, () => {
 					delivery: DeliveryMode.Competing,
 					leaseMs,
 				}),
-				{ leaseMs },
-				async (msg) => delivered.resolve(msg),
-				pulls,
-				new NatsConnectionState(
-					new StatusFeed(),
-					new GuardedBrokerProbe(new NoopBrokerProbe()),
-				),
-				createFlumeInstance({ clock, random: new FakeRandom(0.5) }),
-				async () => {},
-			);
-			await consumer.activate();
+				deliver: async (msg) => delivered.resolve(msg),
+			});
+			await subject.activate();
 			await pollUntil("the pull is sent", () => pulls.fetched === 1, 1_000);
 
 			clock.advance(waitMs);
-			arrival.resolve(new FakeJetStreamDelivery());
+			arrival.resolve(new SpyJetStreamDelivery());
 			return delivered.promise;
 		}
 

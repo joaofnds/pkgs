@@ -1,6 +1,6 @@
 import { JetStreamDelivery } from "../nats-delivered-message";
 
-export class FakeJetStreamDelivery implements JetStreamDelivery {
+export class SpyJetStreamDelivery implements JetStreamDelivery {
 	readonly seq = 7;
 	readonly data = new Uint8Array([1]);
 	readonly info = { deliveryCount: 1 };

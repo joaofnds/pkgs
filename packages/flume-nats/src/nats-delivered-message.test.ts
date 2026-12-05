@@ -7,7 +7,7 @@ import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
 import { NoopBrokerProbe } from "./noop-broker-probe";
-import { FakeJetStreamDelivery } from "./test-support/fake-jet-stream-delivery";
+import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
 import { StatusFeed } from "./test-support/status-feed";
 
 const LEASE_MS = 6_000;
@@ -20,7 +20,7 @@ describe(NatsDeliveredMessage, () => {
 	let statuses: StatusFeed;
 	let connection: NatsConnectionState;
 	let flushes: PromiseWithResolvers<void>[];
-	let delivery: FakeJetStreamDelivery;
+	let delivery: SpyJetStreamDelivery;
 
 	function pulled(): NatsDeliveredMessage {
 		return new NatsDeliveredMessage(
@@ -53,7 +53,7 @@ describe(NatsDeliveredMessage, () => {
 			new GuardedBrokerProbe(new NoopBrokerProbe()),
 		);
 		flushes = [];
-		delivery = new FakeJetStreamDelivery();
+		delivery = new SpyJetStreamDelivery();
 	});
 
 	it("extends a delivery until two thirds of its lease have passed since its pull", async () => {
