@@ -16,10 +16,9 @@ import { NatsConnectionState } from "./nats-connection-state";
 import {
 	JetStreamDelivery,
 	NatsDeliveredMessage,
-	Parking,
 	ParkingPublisher,
 } from "./nats-delivered-message";
-import { pullSubject } from "./nats-names";
+import { pullSubject, StreamOrigin } from "./nats-names";
 import {
 	classifyPullError,
 	PullEnding,
@@ -46,6 +45,27 @@ export interface PullSource {
 	fetch(options: { max_messages: number; expires: number }): Promise<Pull>;
 }
 
+/** What a consumer's info reports waiting for it, not yet delivered and delivered unacknowledged. */
+export interface RedriveWaiting {
+	readonly num_pending: number;
+	readonly num_ack_pending: number;
+}
+
+export interface RedriveSource extends PullSource {
+	info(): Promise<RedriveWaiting>;
+}
+
+/** A stream a competing subscription pulls from, and where its positions come from. */
+export interface Route<Source extends PullSource> {
+	readonly source: Source;
+	readonly origin: StreamOrigin;
+}
+
+export interface Routes {
+	readonly topic: Route<PullSource>;
+	readonly redrive: Route<RedriveSource>;
+}
+
 interface PullFailure {
 	readonly cause: unknown;
 	readonly ending: PullEnding;
@@ -59,6 +79,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 	private readonly inFlight = new Set<Promise<void>>();
 	private readonly stopped = Promise.withResolvers<void>();
 	private pull?: Pull;
+	private redriveHeld = 0;
 	private reading?: Promise<void>;
 	private stopping = false;
 	private unwatch: (() => void)[] = [];
@@ -67,11 +88,11 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		private readonly sub: Subscription,
 		private readonly lease: SubscriptionLease,
 		private readonly deliver: (msg: DeliveredMessage) => Promise<void>,
-		private readonly consumer: PullSource,
+		private readonly routes: Routes,
 		private readonly connection: NatsConnectionState,
 		private readonly instance: FlumeInstance,
 		private readonly flush: () => Promise<void>,
-		private readonly parking: Parking,
+		private readonly parking: ParkingPublisher,
 	) {}
 
 	async activate(): Promise<void> {
@@ -110,7 +131,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 				continue;
 			}
 
-			const outcome = await this.pullOnce(free);
+			const outcome = await this.pullRoutes(free);
 			if (outcome === "completed") {
 				failedPulls = 0;
 				this.progressed();
@@ -155,14 +176,41 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		this.owner.fail(reason, cause);
 	}
 
-	private async pullOnce(free: number): Promise<PullOutcome> {
+	private async pullRoutes(free: number): Promise<PullOutcome> {
+		let waiting: RedriveWaiting;
+		try {
+			waiting = await this.routes.redrive.source.info();
+		} catch (cause) {
+			return { cause, ending: classifyPullError(cause) };
+		}
+
+		const redriven =
+			waiting.num_pending + waiting.num_ack_pending - this.redriveHeld;
+		if (redriven > 0) {
+			const outcome = await this.pullOnce(
+				this.routes.redrive,
+				Math.min(free, redriven),
+			);
+			if (outcome !== "completed") return outcome;
+		}
+
+		const left = this.sub.slots - this.inFlight.size;
+		if (left === 0 || this.stopping) return "completed";
+
+		return this.pullOnce(this.routes.topic, left);
+	}
+
+	private async pullOnce(
+		route: Route<PullSource>,
+		free: number,
+	): Promise<PullOutcome> {
 		let missingResource = Promise.resolve(false);
 		const start: PullStart = {
 			sentAtMs: this.instance.clock.monotonicNow(),
 			drops: this.connection.drops,
 		};
 		try {
-			const pull = await this.consumer.fetch({
+			const pull = await route.source.fetch({
 				max_messages: free,
 				expires: pullExpiryMs(this.lease.leaseMs),
 			});
@@ -177,8 +225,9 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 						this.sub.topic,
 						msg,
 						this.deliveryLease(start),
-						{ origin: this.parking.origin, publisher: this.endingOnLoss },
+						{ origin: route.origin, publisher: this.endingOnLoss },
 					),
+					route === this.routes.redrive,
 				);
 			}
 			return "completed";
@@ -192,7 +241,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 	private readonly endingOnLoss: ParkingPublisher = {
 		publish: async (destination, frame, messageId) => {
 			try {
-				await this.parking.publisher.publish(destination, frame, messageId);
+				await this.parking.publish(destination, frame, messageId);
 			} catch (cause) {
 				if (cause instanceof TopologyLostError) this.end("lost", cause);
 				throw cause;
@@ -210,10 +259,14 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		});
 	}
 
-	private dispatch(msg: NatsDeliveredMessage): void {
+	private dispatch(msg: NatsDeliveredMessage, redriven: boolean): void {
+		if (redriven) this.redriveHeld++;
 		const delivery = this.deliver(msg)
 			.catch(() => {})
-			.finally(() => this.inFlight.delete(delivery));
+			.finally(() => {
+				this.inFlight.delete(delivery);
+				if (redriven) this.redriveHeld--;
+			});
 		this.inFlight.add(delivery);
 	}
 }

@@ -19,6 +19,8 @@ import {
 import { pollUntil } from "@joaofnds/flume-test-support";
 import {
 	ConsumerNotification,
+	JetStreamApiCodes,
+	JetStreamApiError,
 	JetStreamError,
 	JsMsg,
 } from "@nats-io/jetstream";
@@ -31,9 +33,12 @@ import {
 	Pull,
 	PullSource,
 	pullExpiryMs,
+	RedriveSource,
+	RedriveWaiting,
 } from "./nats-competing-consumer";
 import { NatsConnectionState } from "./nats-connection-state";
 import { JetStreamDelivery } from "./nats-delivered-message";
+import { parkMessageId } from "./nats-names";
 import { NoopBrokerProbe } from "./noop-broker-probe";
 import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
@@ -104,13 +109,35 @@ class ArrivingPull implements Pull {
 class ScriptedPulls implements PullSource {
 	fetched = 0;
 
-	constructor(private readonly script: Pull[]) {}
+	constructor(
+		private readonly script: Pull[],
+		private readonly log: string[] = [],
+		private readonly route = "topic",
+	) {}
 
-	async fetch(): Promise<Pull> {
+	async fetch({ max_messages }: { max_messages: number }): Promise<Pull> {
 		this.fetched++;
+		this.log.push(`${this.route} ${max_messages}`);
 		return this.script.shift() ?? new WaitingPull();
 	}
 }
+
+class ScriptedRedrive extends ScriptedPulls implements RedriveSource {
+	constructor(
+		private readonly waiting: RedriveWaiting | Error,
+		script: Pull[] = [],
+		log: string[] = [],
+	) {
+		super(script, log, "redrive");
+	}
+
+	async info(): Promise<RedriveWaiting> {
+		if (this.waiting instanceof Error) throw this.waiting;
+		return this.waiting;
+	}
+}
+
+const NOTHING_WAITING = { num_pending: 0, num_ack_pending: 0 };
 
 const subscription = new Subscription({
 	topic: new Topic("orders"),
@@ -133,29 +160,38 @@ describe(NatsCompetingConsumer, () => {
 			deliver = async () => {},
 			flush = async () => {},
 			parking = new ScriptedParkingPublisher(),
+			redrive = new ScriptedRedrive(NOTHING_WAITING),
 		}: {
 			statuses?: StatusFeed;
 			sub?: Subscription;
 			deliver?: (msg: DeliveredMessage) => Promise<void>;
 			flush?: () => Promise<void>;
 			parking?: ScriptedParkingPublisher;
+			redrive?: ScriptedRedrive;
 		} = {},
 	): NatsCompetingConsumer {
 		consumer = new NatsCompetingConsumer(
 			sub,
 			{ leaseMs: sub.leaseMs },
 			deliver,
-			pulls instanceof ScriptedPulls ? pulls : new ScriptedPulls(pulls),
+			{
+				topic: {
+					source:
+						pulls instanceof ScriptedPulls ? pulls : new ScriptedPulls(pulls),
+					origin: { stream: "flume__orders", createdMs: 1_000 },
+				},
+				redrive: {
+					source: redrive,
+					origin: { stream: "flume__orders__redrive", createdMs: 2_000 },
+				},
+			},
 			new NatsConnectionState(
 				statuses,
 				new GuardedBrokerProbe(new NoopBrokerProbe()),
 			),
 			createFlumeInstance({ clock, random: new FakeRandom(0.5) }),
 			flush,
-			{
-				origin: { stream: "flume__orders", createdMs: 1_000 },
-				publisher: parking,
-			},
+			parking,
 		);
 		return consumer;
 	}
@@ -417,6 +453,114 @@ describe(NatsCompetingConsumer, () => {
 			const subject = await failedPark(new Error("parking refused"));
 
 			expect(subject.lifetime.state.status).toBe("running");
+		});
+	});
+
+	describe("when its redrive route holds messages", () => {
+		it("pulls from it first, for no more than what waits there, then pulls the topic for the slots left", async () => {
+			const log: string[] = [];
+			const redrive = new ScriptedRedrive(
+				{ num_pending: 2, num_ack_pending: 0 },
+				[new EndedPull()],
+				log,
+			);
+			const subject = consumerOf(new ScriptedPulls([], log), { redrive });
+
+			await subject.activate();
+
+			await pollUntil("the topic is pulled", () => log.length === 2, 1_000);
+			expect(log).toEqual(["redrive 2", "topic 4"]);
+		});
+
+		it("does not count the redrive deliveries it holds as waiting", async () => {
+			const log: string[] = [];
+			const redrive = new ScriptedRedrive(
+				{ num_pending: 0, num_ack_pending: 1 },
+				[new ArrivingPull(Promise.resolve(new SpyJetStreamDelivery()))],
+				log,
+			);
+			const handling = Promise.withResolvers<void>();
+			const subject = consumerOf(new ScriptedPulls([new EndedPull()], log), {
+				redrive,
+				deliver: () => handling.promise,
+			});
+
+			await subject.activate();
+
+			await pollUntil(
+				"the topic is pulled twice",
+				() => log.length === 3,
+				1_000,
+			);
+			handling.resolve();
+			expect(log).toEqual(["redrive 1", "topic 3", "topic 3"]);
+		});
+
+		it("counts a redrive delivery as waiting again once its handler finished", async () => {
+			const log: string[] = [];
+			const redrive = new ScriptedRedrive(
+				{ num_pending: 0, num_ack_pending: 1 },
+				[new ArrivingPull(Promise.resolve(new SpyJetStreamDelivery()))],
+				log,
+			);
+			const subject = consumerOf(new ScriptedPulls([new EndedPull()], log), {
+				redrive,
+			});
+
+			await subject.activate();
+
+			await pollUntil("three pulls are sent", () => log.length === 3, 1_000);
+			expect(log[2]).toBe("redrive 1");
+		});
+
+		it("parks a redriven delivery under the redrive stream's position", async () => {
+			const parking = new ScriptedParkingPublisher();
+			const parked = Promise.withResolvers<void>();
+			const redrive = new ScriptedRedrive(
+				{ num_pending: 1, num_ack_pending: 0 },
+				[new ArrivingPull(Promise.resolve(new SpyJetStreamDelivery()))],
+			);
+			const subject = consumerOf([], {
+				redrive,
+				parking,
+				deliver: async (msg) => {
+					void msg.park(subscription.parkingAddress(), new Uint8Array([7]));
+					parked.resolve();
+				},
+			});
+
+			await subject.activate();
+			await parked.promise;
+
+			expect(parking.published.map(({ messageId }) => messageId)).toEqual([
+				parkMessageId(subscription.parkingAddress(), {
+					stream: "flume__orders__redrive",
+					createdMs: 2_000,
+					sequence: 7,
+				}),
+			]);
+		});
+	});
+
+	describe("when its redrive route is gone", () => {
+		it("ends the subscription as lost", async () => {
+			const subject = consumerOf([], {
+				redrive: new ScriptedRedrive(
+					new JetStreamApiError({
+						err_code: JetStreamApiCodes.ConsumerNotFound,
+						code: 404,
+						description: "consumer not found",
+					}),
+				),
+			});
+
+			await subject.activate();
+
+			expect(await subject.lifetime.terminal).toEqual({
+				status: "terminal",
+				reason: "lost",
+				cause: expect.any(TopologyLostError),
+			});
 		});
 	});
 

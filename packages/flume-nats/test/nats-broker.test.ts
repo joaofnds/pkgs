@@ -2115,6 +2115,103 @@ describe("NatsBroker", () => {
 			]).toEqual([20, 0]);
 		});
 
+		describe("when its redrive route holds a message", () => {
+			async function redriven() {
+				const { topic, token } = uniqueTopic();
+				const broker = await connectedBroker();
+				const declared = declaration(topic);
+				await new Declarer(broker.topology).declare(declared);
+				await jetstream(inspector).publish(
+					`flume.r.${token}.shipping.label_print`,
+					new Uint8Array([9]),
+				);
+				return { topic, token, broker, sub: declared.subscriptions[0] };
+			}
+
+			async function redriveAckPending(token: string): Promise<number> {
+				const info = await manager.consumers.info(
+					`flume__${token}__redrive`,
+					"shipping__label_print",
+				);
+				return info.num_ack_pending;
+			}
+
+			it("delivers it as a first attempt and acknowledges it on the redrive stream", async () => {
+				const { token, broker, sub } = await redriven();
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				consumers.push(
+					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+				);
+				const msg = await delivered.promise;
+				const pendingBefore = await redriveAckPending(token);
+
+				await msg.ack();
+
+				expect({
+					deliveryCount: msg.deliveryCount,
+					body: msg.body,
+					pending: [pendingBefore, await redriveAckPending(token)],
+				}).toEqual({
+					deliveryCount: 1,
+					body: new Uint8Array([9]),
+					pending: [1, 0],
+				});
+			});
+
+			it("delivers it before a message the topic stream holds", async () => {
+				const { topic, broker, sub } = await redriven();
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				const delivered: Uint8Array[] = [];
+
+				consumers.push(
+					await broker.consume(sub, async (msg) => {
+						delivered.push(msg.body);
+						await msg.ack();
+					}),
+				);
+				await pollUntil(
+					"both messages are delivered",
+					() => delivered.length === 2,
+					10_000,
+				);
+
+				expect(delivered).toEqual([new Uint8Array([9]), new Uint8Array([1])]);
+			});
+
+			it("parks it under the redrive stream's position and acknowledges it there", async () => {
+				const { token, broker, sub } = await redriven();
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				consumers.push(
+					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+				);
+				const msg = await delivered.promise;
+				const source = `flume__${token}__redrive`;
+				const { created } = await manager.streams.info(source);
+
+				const hold = await msg.park(sub.parkingAddress(), new Uint8Array([7]));
+
+				const parked = await manager.streams.getMessage(
+					`flume__${token}__park`,
+					{
+						last_by_subj: `flume.p.${token}.shipping.label_print`,
+					},
+				);
+				expect({
+					hold,
+					parkId: parked?.header.get("Nats-Msg-Id"),
+					pending: await redriveAckPending(token),
+				}).toEqual({
+					hold: "held",
+					parkId: `park:shipping:label.print:${source}@${Date.parse(created)}:${msg.id}`,
+					pending: 0,
+				});
+			});
+		});
+
 		describe("when it parks a delivery", () => {
 			const FRAME = new Uint8Array([0xff, 0xfe, 7]);
 
@@ -2329,6 +2426,35 @@ describe("NatsBroker", () => {
 					await twoSubscriptions(broker);
 
 				await manager.consumers.delete(refusedStream, "refused__label_print");
+
+				expect([
+					await refusedConsumer.lifetime.terminal,
+					await healthyReceives(),
+				]).toEqual([lost, [new Uint8Array([2]), "running"]]);
+			});
+
+			it("ends only the subscription whose redrive consumer was deleted, as lost", async () => {
+				const broker = await connectedBroker();
+				const { refusedStream, refusedConsumer, healthyReceives } =
+					await twoSubscriptions(broker);
+
+				await manager.consumers.delete(
+					`${refusedStream}__redrive`,
+					"refused__label_print",
+				);
+
+				expect([
+					await refusedConsumer.lifetime.terminal,
+					await healthyReceives(),
+				]).toEqual([lost, [new Uint8Array([2]), "running"]]);
+			});
+
+			it("ends only the subscription whose redrive stream was deleted, as lost", async () => {
+				const broker = await connectedBroker();
+				const { refusedStream, refusedConsumer, healthyReceives } =
+					await twoSubscriptions(broker);
+
+				await manager.streams.delete(`${refusedStream}__redrive`);
 
 				expect([
 					await refusedConsumer.lifetime.terminal,

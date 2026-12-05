@@ -21,6 +21,7 @@ import {
 	untilAborted,
 } from "@joaofnds/flume";
 import {
+	Consumer,
 	JetStreamClient,
 	JetStreamManager,
 	jetstream,
@@ -35,10 +36,15 @@ import {
 	NatsBrokerOptions,
 	validateNatsBrokerOptions,
 } from "./nats-broker-options";
-import { NatsCompetingConsumer } from "./nats-competing-consumer";
+import { NatsCompetingConsumer, Route } from "./nats-competing-consumer";
 import { connectionOptions, isPermanentDialError } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
-import { consumerName, topicStreamName, topicSubject } from "./nats-names";
+import {
+	consumerName,
+	redriveStreamName,
+	topicStreamName,
+	topicSubject,
+} from "./nats-names";
 import { NatsParkingPublisher } from "./nats-parking-publisher";
 import { NatsParkingStore } from "./nats-parking-store";
 import { NatsTopologyStore } from "./nats-topology-store";
@@ -166,31 +172,36 @@ export class NatsBroker implements Broker {
 		signal: AbortSignal = new AbortController().signal,
 	): Promise<PreparedConsumer> {
 		const session = this.open();
-		const stream = topicStreamName(sub.topic);
-		const consumer = await untilAborted(
-			session.client.consumers.get(stream, consumerName(sub)),
-			signal,
-		);
-		const { created } = await untilAborted(
-			session.manager.streams.info(stream),
+		const [topic, redrive] = await untilAborted(
+			Promise.all([
+				this.route(session, topicStreamName(sub.topic), sub),
+				this.route(session, redriveStreamName(sub.topic), sub),
+			]),
 			signal,
 		);
 		return new NatsCompetingConsumer(
 			sub,
 			lease,
 			deliver,
-			consumer,
+			{ topic, redrive },
 			session.state,
 			this.instance,
 			() => session.connection.flush(),
-			{
-				origin: { stream, createdMs: Date.parse(created) },
-				publisher: new NatsParkingPublisher(
-					session.client,
-					session.manager.streams,
-				),
-			},
+			new NatsParkingPublisher(session.client, session.manager.streams),
 		);
+	}
+
+	private async route(
+		session: Session,
+		stream: string,
+		sub: Subscription,
+	): Promise<Route<Consumer>> {
+		const source = await session.client.consumers.get(
+			stream,
+			consumerName(sub),
+		);
+		const { created } = await session.manager.streams.info(stream);
+		return { source, origin: { stream, createdMs: Date.parse(created) } };
 	}
 
 	private async dialUntilConnected(signal: AbortSignal): Promise<void> {
