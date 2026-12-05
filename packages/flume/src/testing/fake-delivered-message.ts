@@ -22,6 +22,8 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	retryDelayMs?: number;
 	parked?: PublishedMessage;
 	private ackError: unknown;
+	private extensionError: unknown;
+	private extensionReply: Promise<void> = Promise.resolve();
 	private claimedElsewhere = false;
 
 	constructor(
@@ -44,6 +46,16 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		await this.binding?.publish(destination, frame);
 		this.parked = new PublishedMessage(destination, frame);
 		return "held";
+	}
+
+	holdExtensionReplies(): () => void {
+		const reply = Promise.withResolvers<void>();
+		this.extensionReply = reply.promise;
+		return () => reply.resolve();
+	}
+
+	failExtensionsWith(error: unknown): void {
+		this.extensionError = error;
 	}
 
 	failAckWith(error: unknown): void {
@@ -74,6 +86,9 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		}
 
 		this.extensions += 1;
+		await this.extensionReply;
+		if (this.extensionError !== undefined) throw this.extensionError;
+
 		this.binding?.extend();
 		return "held";
 	}

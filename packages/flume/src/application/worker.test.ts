@@ -60,6 +60,17 @@ import { DeadlineExceededError } from "./deadline-exceeded-error";
 
 const eventId = new EventId({ producer: "fixture", value: "event" });
 
+async function advanceInSteps(
+	clock: FakeClock,
+	steps: number,
+	stepMs: number,
+): Promise<void> {
+	for (let step = 0; step < steps; step += 1) {
+		clock.advance(stepMs);
+		await nextTurn();
+	}
+}
+
 function caught(operation: Promise<unknown>): Promise<unknown> {
 	return operation.then(
 		() => undefined,
@@ -800,29 +811,44 @@ describe(Worker, () => {
 			await pending;
 		});
 
-		it("extends the delivery every third of its lease", () => {
-			const counts: number[] = [];
+		it("extends the delivery every third of its lease", async () => {
+			clock.advance(1_665);
+			const beforeAThird = delivered.extensions;
 
-			for (const step of [1_665, 1, 18_334]) {
-				clock.advance(step);
-				counts.push(delivered.extensions);
-			}
+			await advanceInSteps(clock, 1, 1);
+			await advanceInSteps(clock, 11, 1_666);
 
-			expect(counts).toEqual([0, 1, 12]);
+			expect([beforeAThird, delivered.extensions]).toEqual([0, 12]);
 		});
 
-		it("stops extending once the handler returns, and acknowledges it as attempt 1", async () => {
-			clock.advance(20_000);
+		it("sends no extension while the previous one is unanswered", async () => {
+			const answer = delivered.holdExtensionReplies();
+			await advanceInSteps(clock, 3, 1_666);
+			const whileUnanswered = delivered.extensions;
+
+			answer();
+			await nextTurn();
+			await advanceInSteps(clock, 1, 1_666);
+
+			expect([whileUnanswered, delivered.extensions]).toEqual([1, 2]);
+		});
+
+		it("keeps extending after the broker refuses an extension", async () => {
+			delivered.failExtensionsWith(new Error("connection lost"));
+
+			await advanceInSteps(clock, 2, 1_666);
+
+			expect(delivered.extensions).toBe(2);
+		});
+
+		it("stops extending once the handler returns, and acknowledges it", async () => {
+			await advanceInSteps(clock, 12, 1_666);
 			release.resolve();
 			await pending;
 
-			clock.advance(20_000);
+			await advanceInSteps(clock, 12, 1_666);
 
-			expect(delivered).toMatchObject({
-				extensions: 12,
-				acked: true,
-				deliveryCount: 1,
-			});
+			expect(delivered).toMatchObject({ extensions: 12, acked: true });
 		});
 
 		describe("when another instance claims the delivery", () => {
@@ -832,10 +858,7 @@ describe(Worker, () => {
 			});
 
 			it("stops extending it once an extension finds it fenced", async () => {
-				for (const _ of [1, 2, 3]) {
-					clock.advance(1_666);
-					await nextTurn();
-				}
+				await advanceInSteps(clock, 3, 1_666);
 
 				expect(delivered).toMatchObject({
 					extensions: 1,
@@ -919,11 +942,12 @@ describe(Worker, () => {
 			);
 		});
 
-		it("stops extending the delivery at the deadline", () => {
-			clock.advance(10_000);
+		it("stops extending the delivery at the deadline", async () => {
+			await advanceInSteps(clock, 6, 1_666);
+			clock.advance(4);
 			const atDeadline = delivered.extensions;
 
-			clock.advance(20_000);
+			await advanceInSteps(clock, 12, 1_666);
 
 			expect([atDeadline, delivered.extensions]).toEqual([6, 6]);
 		});

@@ -8,6 +8,7 @@ export class HandlerRun {
 	private readonly deadline = new AbortController();
 	private readonly cancelDeadline: CancelTimer;
 	private cancelExtension: CancelTimer;
+	private extending = false;
 
 	constructor(
 		private readonly sub: Subscription,
@@ -43,11 +44,17 @@ export class HandlerRun {
 	private scheduleExtension(): CancelTimer {
 		return this.clock.after(Math.floor(this.sub.leaseMs / 3), () => {
 			this.cancelExtension = this.scheduleExtension();
+			if (this.extending) return;
+
+			this.extending = true;
 			this.msg.extend().then(
 				(hold) => {
+					this.extending = false;
 					if (hold === "fenced") this.stopExtending();
 				},
-				() => {},
+				() => {
+					this.extending = false;
+				},
 			);
 		});
 	}
