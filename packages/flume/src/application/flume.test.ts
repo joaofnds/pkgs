@@ -429,6 +429,20 @@ describe(Flume, () => {
 			]);
 		});
 
+		it("retries a redriven delivery whatever its topic's age, since its redrive route has none", async () => {
+			await declaredAndStarted();
+			serverClock.set(new Date(startedAt.getTime() - nearAgeMs));
+			await emittedAndFailed();
+
+			await aged.redrive("orders", "charge", { limit: 10 });
+			await agedBroker.idle();
+
+			expect([agedBroker.deliveries[1].nacked, parkedCauses()]).toEqual([
+				true,
+				[{ cause: "retention-deadline" }],
+			]);
+		});
+
 		it("measures its time left by the server's clock when the instance's clock runs ahead", async () => {
 			serverClock.set(new Date(startedAt.getTime() - nearAgeMs));
 			await declaredAndStarted();

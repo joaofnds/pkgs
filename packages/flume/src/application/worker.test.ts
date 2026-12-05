@@ -329,6 +329,7 @@ describe(Worker, () => {
 				envelopeBytes({}),
 				count,
 				clock.now().getTime(),
+				"topic",
 			);
 
 			await consumer.receive(delivery);
@@ -360,7 +361,7 @@ describe(Worker, () => {
 				await reply.promise;
 				await super.ack();
 			}
-		})(topic, "7", envelopeBytes({}), 1, clock.now().getTime());
+		})(topic, "7", envelopeBytes({}), 1, clock.now().getTime(), "topic");
 		const handled = consumer.receive(delivery);
 
 		const settledBeforeReply = await settlesWithinATurn(handled);

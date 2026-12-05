@@ -481,6 +481,7 @@ export class FakeBroker implements Broker {
 					body: message.body,
 					storedAtMs:
 						message.storedAtMs ?? this.server.nowMs(this.instance.clock),
+					route: "topic",
 				},
 				deliveryCount: message.deliveryCount,
 			},
@@ -510,6 +511,7 @@ export class FakeBroker implements Broker {
 			delivery.entry.body,
 			delivery.deliveryCount,
 			delivery.entry.storedAtMs,
+			delivery.entry.route,
 			instanceId,
 			{
 				...session,

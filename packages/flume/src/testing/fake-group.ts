@@ -1,7 +1,7 @@
 import { Subscription } from "../domain/subscription";
 import { CancelTimer, Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
-import { DeliveredMessage } from "../ports/consumer";
+import { DeliveredMessage, DeliveryRoute } from "../ports/consumer";
 import {
 	DeliverySession,
 	FakeDeliveredMessage,
@@ -29,6 +29,7 @@ export interface GroupEntry {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly storedAtMs: number;
+	readonly route: DeliveryRoute;
 }
 
 export interface ReadyDelivery {

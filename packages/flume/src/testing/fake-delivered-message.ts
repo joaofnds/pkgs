@@ -1,7 +1,7 @@
 import { ParkingAddress } from "../domain/parking-address";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
-import { DeliveredMessage, Hold } from "../ports/consumer";
+import { DeliveredMessage, DeliveryRoute, Hold } from "../ports/consumer";
 import { PublishedMessage } from "./published-message";
 
 export interface DeliverySession {
@@ -34,6 +34,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		readonly body: Bytes,
 		readonly deliveryCount: number,
 		readonly storedAtMs: number,
+		readonly route: DeliveryRoute,
 		readonly instanceId?: string,
 		private readonly binding?: DeliveryBinding,
 	) {}

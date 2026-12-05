@@ -88,7 +88,12 @@ export class FakeServer {
 	append(topic: Topic, body: Bytes, storedAtMs: number): void {
 		this.record(topic, body);
 		this.sequence += 1;
-		const entry = { id: `${this.sequence}`, body, storedAtMs };
+		const entry: GroupEntry = {
+			id: `${this.sequence}`,
+			body,
+			storedAtMs,
+			route: "topic",
+		};
 		this.held.set(topic.name, [...(this.held.get(topic.name) ?? []), entry]);
 
 		for (const group of this.groups.values())
@@ -344,6 +349,7 @@ export class FakeServer {
 				id: `${this.sequence}`,
 				body: choice.envelope,
 				storedAtMs,
+				route: "redrive",
 			});
 			moved += 1;
 		}

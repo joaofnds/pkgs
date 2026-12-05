@@ -13,9 +13,12 @@ export class TopicRetention {
 
 	/**
 	 * The time a message has left on its topic before its age removes it, or
-	 * an unbounded time while the topic's age is unknown.
+	 * an unbounded time while the topic's age is unknown or the message came
+	 * through a redrive route, which has no age.
 	 */
 	remainingMs(msg: DeliveredMessage): number {
+		if (msg.route === "redrive") return Number.POSITIVE_INFINITY;
+
 		const maxAgeMs = this.ages.get(msg.topic.key());
 		if (maxAgeMs === undefined) return Number.POSITIVE_INFINITY;
 

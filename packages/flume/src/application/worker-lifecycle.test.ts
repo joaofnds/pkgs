@@ -986,6 +986,7 @@ describe(Worker, () => {
 				frame.toBytes(),
 				1,
 				frame.dispatchedAt.getTime(),
+				"topic",
 			);
 			const run = worker({
 				async prepare(_sub, _lease, deliver) {

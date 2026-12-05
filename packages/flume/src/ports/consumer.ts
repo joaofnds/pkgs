@@ -14,6 +14,9 @@ import { TopologyStore } from "./topology-store";
  */
 export type Hold = "held" | "fenced";
 
+/** Where a competing subscription read a delivery: its topic, or its redrive route, which only that subscription reads. */
+export type DeliveryRoute = "topic" | "redrive";
+
 export interface DeliveredMessage {
 	readonly provenance?: {
 		readonly position: string;
@@ -23,6 +26,7 @@ export interface DeliveredMessage {
 		readonly cause: Error;
 	};
 	readonly topic: Topic;
+	readonly route: DeliveryRoute;
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
