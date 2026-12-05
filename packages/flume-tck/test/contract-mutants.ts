@@ -227,6 +227,10 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		failsOn:
 			"the declare, the retire and the start each resolve on one instance",
 	},
+	"aborts a handler at its deadline and hands its delivery back": {
+		decorator: () => (healthy) => new NackAcknowledges(healthy),
+		failsOn: "the handed-back delivery runs again",
+	},
 	"redelivers a nacked event with its delivery count raised to 2": {
 		decorator: () => (healthy) => new NackAcknowledges(healthy),
 		failsOn: "the event is redelivered",

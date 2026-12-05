@@ -1,8 +1,21 @@
-import { Event, MIN_LEASE_MS, SystemClock } from "@joaofnds/flume";
+import {
+	DeadlineExceededError,
+	Event,
+	EventHandler,
+	MIN_LEASE_MS,
+	SystemClock,
+} from "@joaofnds/flume";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 
 const HANDLER_RUN_MS = 20_000;
+const HANDLER_DEADLINE_MS = 10_000;
+
+interface Run {
+	readonly deliveryCount: number;
+	readonly abortedAtDeadline: boolean;
+}
 
 export const leaseCases = {
 	"keeps a delivery from redelivery while its handler runs past the lease":
@@ -31,4 +44,62 @@ export const leaseCases = {
 				expected: [1],
 			});
 		},
+
+	"aborts a handler at its deadline and hands its delivery back": async (
+		fixture: ContractFixture,
+	) => {
+		const probe = new FakeProbe();
+		const runs = fixture.collector<Run>();
+		const handler: EventHandler = {
+			async handle(event, { signal }) {
+				if (event.deliveryCount === 1)
+					await new Promise((aborted) =>
+						signal.addEventListener("abort", aborted, { once: true }),
+					);
+				runs.add({
+					deliveryCount: event.deliveryCount,
+					abortedAtDeadline: signal.reason instanceof DeadlineExceededError,
+				});
+			},
+		};
+		const app = fixture.instance({ probe });
+		app.topic(fixture.topic);
+		app.on(fixture.topic, "charge", handler, {
+			leaseMs: MIN_LEASE_MS,
+			handlerDeadlineMs: HANDLER_DEADLINE_MS,
+		});
+		await app.start();
+
+		await app.emit(fixture.topic, 1);
+		await fixture.until(
+			"the handed-back delivery runs again",
+			() => runs.items.length === 2,
+			{ afterMs: HANDLER_DEADLINE_MS },
+		);
+		await fixture.poll(
+			"the first attempt's failure is reported",
+			() => probe.failedCalls.length > 0,
+		);
+
+		assertClaim({
+			claim:
+				"the first run is aborted at its deadline and the delivery runs again as attempt 2",
+			actual: runs.items,
+			expected: [
+				{ deliveryCount: 1, abortedAtDeadline: true },
+				{ deliveryCount: 2, abortedAtDeadline: false },
+			],
+		});
+		assertClaim({
+			claim:
+				"the first attempt is reported failed with the deadline as its cause",
+			actual: probe.failedCalls.map(({ error }) => error),
+			expected: [
+				{
+					name: "DeadlineExceededError",
+					message: `handler did not finish within ${HANDLER_DEADLINE_MS} ms`,
+				},
+			],
+		});
+	},
 };
