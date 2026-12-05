@@ -66,27 +66,15 @@ export class RedisParkingStore implements ParkingStore {
 			throw new TopologyReadRefusedError("disconnected");
 		if (page.after !== undefined) requireStreamId(page.after);
 
-		return this.transactions.run(
-			(connection) =>
-				redriveAttempts(connection, subscription, page, rules, signal),
-			signal,
-		);
-	}
-}
-
-async function redriveAttempts(
-	connection: RedisConnection,
-	subscription: SubscriptionAddress,
-	page: ParkingPage,
-	rules: RedriveRules,
-	signal: AbortSignal,
-): Promise<RedriveOutcome> {
-	for (;;) {
-		signal.throwIfAborted();
-		try {
-			return await redriveOnce(connection, subscription, page, rules);
-		} catch (cause) {
-			if (!(cause instanceof WatchError)) throw cause;
+		for (;;) {
+			try {
+				return await this.transactions.run(
+					(connection) => redriveOnce(connection, subscription, page, rules),
+					signal,
+				);
+			} catch (cause) {
+				if (!(cause instanceof WatchError)) throw cause;
+			}
 		}
 	}
 }

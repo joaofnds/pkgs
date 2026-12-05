@@ -1135,15 +1135,15 @@ describe("RedisBroker", () => {
 		});
 	});
 
-	describe("parking redrive", () => {
-		const frameMover: RedriveRules = {
-			admit: () => {},
-			choose: (entry) =>
-				entry.kind === "frame"
-					? { kind: "move", envelope: entry.frame }
-					: { kind: "skip" },
-		};
+	const frameMover: RedriveRules = {
+		admit: () => {},
+		choose: (entry) =>
+			entry.kind === "frame"
+				? { kind: "move", envelope: entry.frame }
+				: { kind: "skip" },
+	};
 
+	describe("parking redrive", () => {
 		async function parked(
 			subscription: SubscriptionAddress,
 			...ids: string[]
@@ -1957,6 +1957,7 @@ describe("RedisBroker", () => {
 					broker,
 					consumer,
 					msg: await delivered.promise,
+					subscription: sub,
 					destination: sub.parkingAddress(),
 					parking: parkingStreamKey(sub),
 				};
@@ -2179,6 +2180,30 @@ describe("RedisBroker", () => {
 						await parkedFrames(parking),
 						(await pendingEntry(topic, msg.id))?.deliveriesCounter,
 					]).toEqual([new ParkWaitExceededError(DEFAULT_LEASE_MS), [], 1]);
+				});
+
+				it("goes before the retry of a redrive whose transaction a concurrent write voided", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const { broker, msg, subscription, destination, parking } =
+						await held(flumeInstance(), proxy.url);
+					await inspector.xAdd(parking, "*", { [DEAD_LETTER_FIELD]: "first" });
+					const committing = proxy.stallOn("EXEC");
+					const redriving = broker.parking.redrive(
+						subscription,
+						{ limit: 10 },
+						frameMover,
+						new AbortController().signal,
+					);
+					await committing;
+					await inspector.xAdd(parking, "*", { [DEAD_LETTER_FIELD]: "second" });
+					const parked = msg.park(destination, FRAME);
+
+					proxy.resume();
+
+					expect({
+						hold: await parked,
+						moved: (await redriving).moved,
+					}).toEqual({ hold: "held", moved: 3 });
 				});
 			});
 		});
