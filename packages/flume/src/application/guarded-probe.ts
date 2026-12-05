@@ -94,7 +94,7 @@ export class GuardedProbe {
 		sub: Subscription,
 		msg: DeliveredMessage,
 		error: unknown,
-		stage: "park" | "nack",
+		stage: "park" | "nack" | "extend",
 		handlerInvoked: boolean,
 	): void {
 		observeSafely(() =>

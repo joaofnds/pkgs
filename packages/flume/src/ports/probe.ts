@@ -27,6 +27,7 @@ export type DeliveryStage =
 	| "admission"
 	| "park"
 	| "nack"
+	| "extend"
 	| "ack";
 export interface DeliveryObservation {
 	readonly topic: string;

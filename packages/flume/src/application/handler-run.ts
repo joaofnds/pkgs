@@ -4,6 +4,7 @@ import { CancelTimer, Clock } from "../ports/clock";
 import { DeliveredMessage } from "../ports/consumer";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
 import { GoverningLease } from "./governing-lease";
+import { GuardedProbe } from "./guarded-probe";
 
 export class HandlerRun {
 	readonly signal: AbortSignal;
@@ -14,11 +15,12 @@ export class HandlerRun {
 	private extending = false;
 
 	constructor(
-		sub: Subscription,
+		private readonly sub: Subscription,
 		private readonly lease: GoverningLease,
 		private readonly msg: DeliveredMessage,
 		binding: AbortSignal,
 		private readonly clock: Clock,
+		private readonly probe: GuardedProbe,
 	) {
 		this.signal = AbortSignal.any([binding, this.deadline.signal]);
 		this.cancelExtension = this.scheduleExtension(this.extensionPeriodMs());
@@ -69,8 +71,15 @@ export class HandlerRun {
 					this.extending = false;
 					if (hold === "fenced") this.stopExtending();
 				},
-				() => {
+				(error: unknown) => {
 					this.extending = false;
+					this.probe.settlementFailed(
+						this.sub,
+						this.msg,
+						error,
+						"extend",
+						true,
+					);
 				},
 			);
 		});

@@ -589,7 +589,7 @@ and a broker uses `JsonCodec`, `SystemClock`, `SystemRandom` and `LoggingProbe`.
 - **`Probe`** reports publishing through `published` and `publishFailed`,
   processing through `processed`, handler failure through `failed`,
   acknowledgement failure through `ackFailed` and parking through
-  `deadLettered`. Optional `consumerEnded` reports the affected subscription and its reason. Optional `policyFailed` reports a problem applying the host policy. Optional `settlementFailed` reports a failed nack or parking write, `handlerInvoked` each handler call, and `retryFallback` a retry delay hook that returned an invalid value or a promise, or threw, so the default delay applied. Delivery callbacks receive frozen subscription and message
+  `deadLettered`. Optional `consumerEnded` reports the affected subscription and its reason. Optional `policyFailed` reports a problem applying the host policy. Optional `settlementFailed` reports a failed nack, parking write or lease extension, with the stage that failed, `handlerInvoked` each handler call, and `retryFallback` a retry delay hook that returned an invalid value or a promise, or threw, so the default delay applied. Delivery callbacks receive frozen subscription and message
   metadata, including the broker ID and delivery count. Failure callbacks receive
   the error name and message. Flume calls the probe after the broker operation
   and contains both thrown errors and rejected callbacks. `processed` and

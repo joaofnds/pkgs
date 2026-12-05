@@ -94,7 +94,14 @@ export class WorkerAttempt {
 		this.invoked = true;
 		this.probe.handlerInvoked(sub, msg);
 		const start = this.clock.monotonicNow();
-		const run = new HandlerRun(sub, this.lease, msg, this.signal, this.clock);
+		const run = new HandlerRun(
+			sub,
+			this.lease,
+			msg,
+			this.signal,
+			this.clock,
+			this.probe,
+		);
 		try {
 			await sub.handler.handle(event, Object.freeze({ signal: run.signal }));
 		} catch (error) {
