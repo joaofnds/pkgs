@@ -7,6 +7,8 @@ export class ListsFromTheStart extends BrokerDecorator {
 		return {
 			list: (subscription, page, signal) =>
 				inner.list(subscription, { limit: page.limit }, signal),
+			redrive: (subscription, page, rules, signal) =>
+				inner.redrive(subscription, page, rules, signal),
 		};
 	}
 }
