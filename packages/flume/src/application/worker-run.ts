@@ -83,7 +83,10 @@ export class WorkerRun {
 		return binding.observation;
 	}
 
-	async start(plan: StartPlan = { waiting: [], ended: [] }): Promise<void> {
+	async start(
+		plan: StartPlan = { waiting: [], ended: [] },
+		signal: AbortSignal = new AbortController().signal,
+	): Promise<void> {
 		if (this.installation || this.stopping)
 			throw new WorkerAlreadyStartedError();
 
@@ -92,12 +95,12 @@ export class WorkerRun {
 			plan.ended.map((end) => [end.subscription.key(), end.reason]),
 		);
 		this.installation = Promise.resolve().then(() =>
-			this.install(deferred, ended),
+			this.install(deferred, ended, signal),
 		);
 		try {
 			await this.installation;
 		} catch (cause) {
-			if (!this.stopping) {
+			if (!this.stopping && !signal.aborted) {
 				const state = this.installing?.state;
 				const failure: ConsumerFailure =
 					state?.status === "terminal" ? state : bindingFailure(cause);
@@ -120,8 +123,9 @@ export class WorkerRun {
 	private async install(
 		deferred: ReadonlySet<string>,
 		endings: ReadonlyMap<string, TopologyEndReason>,
+		start: AbortSignal,
 	): Promise<void> {
-		const signal = this.shutdown.signal;
+		const signal = AbortSignal.any([this.shutdown.signal, start]);
 		signal.throwIfAborted();
 		const installed: WorkerSubscription[] = [];
 		const ended: [WorkerSubscription, TopologyEndReason][] = [];
@@ -148,7 +152,7 @@ export class WorkerRun {
 		this.activation.resolve();
 		for (const [binding, reason] of ended)
 			binding.reportFailure(topologyFailure(reason));
-		for (const binding of installed) binding.startPulling(signal);
+		for (const binding of installed) binding.startPulling(this.shutdown.signal);
 	}
 
 	async admit(sub: Subscription): Promise<void> {

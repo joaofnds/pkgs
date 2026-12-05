@@ -153,11 +153,15 @@ export class NatsBroker implements Broker {
 	async prepare(
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal: AbortSignal = new AbortController().signal,
 	): Promise<PreparedConsumer> {
 		const session = this.open();
-		const consumer = await session.client.consumers.get(
-			topicStreamName(sub.topic),
-			consumerName(sub),
+		const consumer = await untilAborted(
+			session.client.consumers.get(
+				topicStreamName(sub.topic),
+				consumerName(sub),
+			),
+			signal,
 		);
 		return new NatsCompetingConsumer(
 			sub,

@@ -1407,6 +1407,34 @@ describe("NatsBroker", () => {
 			expect([pendingBefore, await ackPending(token)]).toEqual([1, 0]);
 		});
 
+		describe("when the server holds its reply to the consumer lookup", () => {
+			it("ends the preparation with the signal's reason once it aborts", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, token } = uniqueTopic();
+				const broker = await connectedBroker(new SystemClock(), proxy.url);
+				const declared = declaration(topic);
+				await new Declarer(broker.topology).declare(declared);
+				const held = proxy.stallOn(token);
+				const preparation = new AbortController();
+				const reason = new Error("start deadline");
+				const preparing = broker
+					.prepare(
+						declared.subscriptions[0],
+						async () => {},
+						preparation.signal,
+					)
+					.then(
+						() => undefined,
+						(error: unknown) => error,
+					);
+				await held;
+
+				preparation.abort(reason);
+
+				expect(await preparing).toBe(reason);
+			});
+		});
+
 		describe("when the server refuses one subscription for good", () => {
 			async function twoSubscriptions(broker: Broker) {
 				const refused = uniqueTopic();

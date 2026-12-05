@@ -566,7 +566,7 @@ export class Flume {
 			this.drift.add(drift);
 			for (const { topic } of endedTopics) this.declaredTopics.forget(topic);
 
-			await this.worker.start({ waiting, ended });
+			await this.worker.start({ waiting, ended }, signal);
 			this.declarationWait.start(waiting);
 			this.entryReread.start();
 		} catch (failure) {

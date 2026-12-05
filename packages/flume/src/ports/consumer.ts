@@ -41,6 +41,7 @@ export interface PreparedConsumer extends RunningConsumer {
 }
 
 export interface Consumer {
+	/** Rejects with the signal's reason once it aborts, with nothing left open. */
 	prepare(
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,

@@ -66,6 +66,7 @@ export class FakeBroker implements Broker {
 	private readonly closeHeld = Promise.withResolvers<void>();
 	private connecting?: AbortController;
 	private topologyHold?: AbortController;
+	private prepareHold?: AbortController;
 	private entryReadFailure?: EntryReadFailure;
 
 	constructor(
@@ -138,6 +139,7 @@ export class FakeBroker implements Broker {
 		this.connecting?.abort(new BrokerClosedError());
 		this.connecting = undefined;
 		this.topologyHold?.abort(new BrokerClosedError());
+		this.prepareHold?.abort(new BrokerClosedError());
 		this.isConnected = false;
 		if (!held) return;
 
@@ -171,6 +173,11 @@ export class FakeBroker implements Broker {
 	/** Holds every topology call until the broker closes. */
 	holdTopology(): void {
 		this.topologyHold = new AbortController();
+	}
+
+	/** Holds every consumer preparation until its signal aborts or the broker closes. */
+	holdPrepares(): void {
+		this.prepareHold = new AbortController();
 	}
 
 	holdCloses(): void {
@@ -264,7 +271,17 @@ export class FakeBroker implements Broker {
 	async prepare(
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
+		if (this.prepareHold) {
+			const sources = [this.prepareHold.signal];
+			if (signal) sources.push(signal);
+			await untilAborted(
+				new Promise<never>(() => {}),
+				AbortSignal.any(sources),
+			);
+		}
+
 		const { clock } = this.instance;
 		const key = this.groupKey(sub);
 		const group = this.server.group(key, sub);

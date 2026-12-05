@@ -56,8 +56,8 @@ export class Worker {
 		return this.run.register(sub);
 	}
 
-	start(plan?: StartPlan): Promise<void> {
-		return this.run.start(plan);
+	start(plan?: StartPlan, signal?: AbortSignal): Promise<void> {
+		return this.run.start(plan, signal);
 	}
 
 	admit(sub: Subscription): Promise<void> {

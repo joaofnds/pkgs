@@ -35,6 +35,7 @@ import {
 	RollbackFailedError,
 	StopFailedError,
 	Subscription,
+	type SubscriptionHealth,
 	SystemClock,
 	Topic,
 	TopologyEntry,
@@ -1869,6 +1870,44 @@ describe(Flume, () => {
 						operation: "start",
 						deadlineMs: 30_000,
 					}),
+					false,
+				]);
+			});
+		});
+
+		describe("when the broker holds a subscription's consumer preparation", () => {
+			let charge: SubscriptionHealth;
+
+			beforeEach(() => {
+				flume.topic("orders");
+				charge = flume.on("orders", "charge", new RecordingHandler());
+				broker.holdPrepares();
+			});
+
+			it("rejects at its deadline, leaves the subscription stopped and closes the broker", async () => {
+				const starting = rejectionOf(flume.start({ deadlineMs: 1_000 }));
+				await nextTurn();
+
+				clock.advance(1_000);
+
+				expect([await starting, charge.state, broker.connected]).toEqual([
+					anError(DeadlineExceededError, {
+						operation: "start",
+						deadlineMs: 1_000,
+					}),
+					{ status: "stopped" },
+					false,
+				]);
+			});
+
+			it("ends the start as stopped when stopped, and closes the broker", async () => {
+				const starting = rejectionOf(flume.start());
+				await nextTurn();
+
+				await flume.stop();
+
+				expect([await starting, broker.connected]).toEqual([
+					anError(FlumeStoppedError),
 					false,
 				]);
 			});
