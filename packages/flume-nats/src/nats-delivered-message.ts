@@ -8,7 +8,6 @@ import {
 import { DeliveryLease } from "./delivery-lease";
 import { SettlementNotBuiltError } from "./settlement-not-built-error";
 
-/** The part of a JetStream message a holder reads and settles. */
 export interface JetStreamDelivery {
 	readonly seq: number;
 	readonly data: Uint8Array;

@@ -21,7 +21,6 @@ export class NatsConnectionState {
 		return this.up;
 	}
 
-	/** How many times the connection has dropped since it was dialled. */
 	get drops(): number {
 		return this.dropped;
 	}

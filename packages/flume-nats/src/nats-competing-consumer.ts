@@ -28,7 +28,6 @@ export const MAX_PULL_EXPIRY_MS = 5_000;
 /** The shortest pull expiry the JetStream client accepts. */
 export const MIN_PULL_EXPIRY_MS = 1_000;
 
-/** A delivery arrives within its pull's expiry, which stays under the interval before its first extension. */
 export function pullExpiryMs(leaseMs: number): number {
 	return Math.max(
 		MIN_PULL_EXPIRY_MS,
