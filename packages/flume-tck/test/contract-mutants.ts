@@ -325,11 +325,10 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ParksAsFenced(healthy),
 			failsOn: "the delivery is parked",
 		},
-	"leaves a parked frame cut short in the parking on redrive and lists it as skipped, moving the others":
+	"reads past a parked frame cut short on redrive, leaving it parked and listed as skipped, and moves the message behind it":
 		{
 			decorator: () => (healthy) => new RedrivesUnreadableEntries(healthy),
-			failsOn:
-				"the redrive moves the whole event, lists the cut-short frame as skipped, and leaves it parked",
+			failsOn: "the redriven event is handled",
 		},
 	"parks a delivery its codec refuses with PermanentFailure on its first delivery without running its handler":
 		{

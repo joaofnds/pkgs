@@ -333,10 +333,11 @@ export class FakeServer {
 			topic: this.readEntry({ kind: "topic", topic: subscription.topic }),
 			subscription: this.readEntry({ kind: "subscription", subscription }),
 		});
+		const entries = this.parkedEntries(subscription, page);
 		const skipped: ParkedEntry[] = [];
 		let moved = 0;
 
-		for (const entry of this.parkedEntries(subscription, page)) {
+		for (const entry of entries) {
 			const choice = rules.choose(entry);
 			if (choice.kind === "skip") {
 				skipped.push(entry);
@@ -354,7 +355,7 @@ export class FakeServer {
 			moved += 1;
 		}
 
-		return { moved, skipped };
+		return { moved, skipped, last: entries.at(-1)?.position };
 	}
 
 	private routeRedriven(

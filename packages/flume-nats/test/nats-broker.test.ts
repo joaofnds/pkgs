@@ -2165,6 +2165,11 @@ describe("NatsBroker", () => {
 		it("moves the page's chosen entries oldest first onto the subscription's redrive subject and deletes them from its parking", async () => {
 			const { topic, token, broker } = await declared();
 			await parked(token, "first", "second", "third");
+			const [, second] = await broker.parking.list(
+				labelPrintOf(topic),
+				{ limit: 2 },
+				new AbortController().signal,
+			);
 
 			const outcome = await redriving(broker, topic, { limit: 2 });
 
@@ -2173,7 +2178,7 @@ describe("NatsBroker", () => {
 				redriven: await redriven(token),
 				parked: await stillParked(token),
 			}).toEqual({
-				outcome: { moved: 2, skipped: [] },
+				outcome: { moved: 2, skipped: [], last: second.position },
 				redriven: ["first", "second"],
 				parked: ["third"],
 			});
@@ -2195,6 +2200,11 @@ describe("NatsBroker", () => {
 		it("leaves an entry its rules skip parked and returns it", async () => {
 			const { topic, token, broker } = await declared();
 			await parked(token, "poison", "healthy");
+			const [, healthy] = await broker.parking.list(
+				labelPrintOf(topic),
+				{ limit: 2 },
+				new AbortController().signal,
+			);
 
 			const outcome = await redriving(
 				broker,
@@ -2219,6 +2229,7 @@ describe("NatsBroker", () => {
 							frame: new TextEncoder().encode("poison"),
 						}),
 					],
+					last: healthy.position,
 				},
 				parked: ["poison"],
 			});
@@ -2350,7 +2361,7 @@ describe("NatsBroker", () => {
 				redriven: await redriven(token),
 				parked: await stillParked(token),
 			}).toEqual({
-				outcome: { moved: 0, skipped: [] },
+				outcome: { moved: 0, skipped: [], last: entry.position },
 				redriven: ["first"],
 				parked: [],
 			});

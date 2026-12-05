@@ -22,7 +22,11 @@ import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { Declaration } from "../ports/declaration";
-import { ParkedEntry, ParkingPage } from "../ports/parking-store";
+import {
+	ParkedEntry,
+	ParkingPage,
+	RedriveOutcome,
+} from "../ports/parking-store";
 import { refusedPermission } from "../ports/topology-read-refused-error";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { LoggingProbe } from "../probe/logging-probe";
@@ -416,8 +420,9 @@ export class Flume {
 	}
 
 	/**
-	 * Sends the subscription's oldest parked messages back to it alone, each
-	 * as a first attempt, and leaves parked those that cannot run again.
+	 * Sends up to `limit` of the subscription's oldest parked messages back
+	 * to it alone, each as a first attempt, reading past those that cannot
+	 * run again, which stay parked and come back as skipped.
 	 * Rejects with `ParkingRejectedError` unless the topic and the
 	 * subscription are active and the subscription is competing.
 	 */
@@ -432,12 +437,39 @@ export class Flume {
 			subscription,
 			options,
 			(address, page, bounded) =>
-				this.broker.parking.redrive(address, page, redriveRules, bounded),
+				this.redrivePastSkipped(address, page, bounded),
 		);
 		return {
 			moved: outcome.moved,
 			skipped: outcome.skipped.map(parkedMessage),
 		};
+	}
+
+	/** Redrives page after page, each starting after the last entry the one before it read, until `page.limit` messages moved or the parking has nothing left to read, so entries it skips never hold back the ones behind them. */
+	private async redrivePastSkipped(
+		address: SubscriptionAddress,
+		page: ParkingPage,
+		signal: AbortSignal,
+	): Promise<RedriveOutcome> {
+		let moved = 0;
+		const skipped: ParkedEntry[] = [];
+		let after = page.after;
+		while (moved < page.limit) {
+			const limit = page.limit - moved;
+			const batch = await this.broker.parking.redrive(
+				address,
+				after === undefined ? { limit } : { limit, after },
+				redriveRules,
+				signal,
+			);
+			moved += batch.moved;
+			skipped.push(...batch.skipped);
+			if (batch.last === undefined) break;
+
+			after = batch.last;
+		}
+
+		return { moved, skipped };
 	}
 
 	private async throughParking<T>(

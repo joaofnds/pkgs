@@ -40,6 +40,8 @@ export interface RedriveRules {
 export interface RedriveOutcome {
 	readonly moved: number;
 	readonly skipped: readonly ParkedEntry[];
+	/** The position of the last entry the page read, moved or skipped; absent when it read none. */
+	readonly last?: string;
 }
 
 export interface ParkingStore {

@@ -104,15 +104,17 @@ async function redriveOnce(
 		subscription: await readStoredEntry(connection, subscriptionEntry),
 	});
 
+	const entries = await readPage(connection, subscription, page);
+	const last = entries.at(-1)?.position;
 	const moves: Move[] = [];
 	const skipped: ParkedEntry[] = [];
-	for (const entry of await readPage(connection, subscription, page)) {
+	for (const entry of entries) {
 		const choice = rules.choose(entry);
 		if (choice.kind === "move")
 			moves.push({ position: entry.position, envelope: choice.envelope });
 		else skipped.push(entry);
 	}
-	if (moves.length === 0) return { moved: 0, skipped };
+	if (moves.length === 0) return { moved: 0, skipped, last };
 
 	// MULTI does not roll back: an XADD failing on a key of another type would
 	// still let the XDEL drop the batch from the parking.
@@ -128,7 +130,7 @@ async function redriveOnce(
 		moves.map(({ position }) => position),
 	);
 	await transaction.exec();
-	return { moved: moves.length, skipped };
+	return { moved: moves.length, skipped, last };
 }
 
 async function readPage(

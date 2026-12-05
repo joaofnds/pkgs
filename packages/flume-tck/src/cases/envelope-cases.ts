@@ -104,7 +104,7 @@ export const envelopeCases = {
 	"parks a delivery whose frame is over the frame limit as an invalid envelope, without running its handler":
 		parksWithoutRunning(overTheFrameLimit, "invalid-envelope"),
 
-	"leaves a parked frame cut short in the parking on redrive and lists it as skipped, moving the others":
+	"reads past a parked frame cut short on redrive, leaving it parked and listed as skipped, and moves the message behind it":
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
@@ -117,15 +117,19 @@ export const envelopeCases = {
 			await app.start();
 			const truncated = cutShort();
 			await fixture.publish(truncated);
+			await fixture.poll(
+				"the cut-short delivery is parked",
+				() => probe.parkedCalls.length === 1,
+			);
 			await app.emit(fixture.topic, "whole");
 			await fixture.poll(
-				"both deliveries are parked",
+				"the whole delivery is parked behind it",
 				() => probe.parkedCalls.length === 2,
 			);
 			fixed = true;
 
 			const redriven = await app.redrive(fixture.topic, "charge", {
-				limit: 100,
+				limit: 1,
 			});
 			await fixture.until(
 				"the redriven event is handled",

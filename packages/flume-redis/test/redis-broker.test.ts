@@ -1200,7 +1200,7 @@ describe("RedisBroker", () => {
 				redriven: await redriven(charge),
 				parked: await stillParked(charge),
 			}).toEqual({
-				outcome: { moved: 2, skipped: [] },
+				outcome: { moved: 2, skipped: [], last: "2-0" },
 				redriven: [{ envelope: "frame 1-0" }, { envelope: "frame 2-0" }],
 				parked: ["3-0"],
 			});
@@ -1226,6 +1226,7 @@ describe("RedisBroker", () => {
 							error: new InvalidDeadLetterError("fields"),
 						},
 					],
+					last: "2-0",
 				},
 				parked: ["1-0"],
 			});
@@ -1365,6 +1366,7 @@ describe("RedisBroker", () => {
 			expect(await Promise.race([outcome, retried])).toEqual({
 				moved: 1,
 				skipped: [],
+				last: "1-0",
 			});
 			proxy.resume();
 		});

@@ -83,7 +83,8 @@ export class NatsParkingStore implements ParkingStore {
 			),
 		});
 		const entries = await this.list(subscription, page, signal);
-		if (entries.length === 0) return { moved: 0, skipped: [] };
+		const last = entries.at(-1)?.position;
+		if (last === undefined) return { moved: 0, skipped: [] };
 
 		const parking = await this.parkingOrigin(subscription);
 		let moved = 0;
@@ -103,7 +104,7 @@ export class NatsParkingStore implements ParkingStore {
 				moved++;
 			await deleteParked(manager, parking.stream, sequence);
 		}
-		return { moved, skipped };
+		return { moved, skipped, last };
 	}
 
 	private async parkingOrigin(

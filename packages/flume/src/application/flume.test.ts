@@ -830,6 +830,35 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when messages that cannot run again head the parking", () => {
+			it("reads past them until it moves its limit", async () => {
+				await flume.redrive("orders", "charge", { limit: 100 });
+				const runnable = new DeadLetter({
+					body: broker.published[0].body,
+					details: {
+						source: { cause: "exhausted" },
+						destination: chargeParking(),
+						deliveryCount: 2,
+						parkedAt: startedAt,
+					},
+				}).toBytes();
+				server.record(chargeParking(), new Uint8Array([4]));
+				server.record(chargeParking(), runnable);
+				server.record(chargeParking(), runnable);
+				server.record(chargeParking(), runnable);
+
+				const redriven = await flume.redrive("orders", "charge", {
+					limit: 2,
+				});
+
+				expect([
+					redriven.moved,
+					redriven.skipped.map((message) => message.kind),
+					(await stillParked()).length,
+				]).toEqual([2, ["undecodable"], 2]);
+			});
+		});
+
 		describe("when the subscription's entries leave nothing to redrive", () => {
 			it.each(PARKING_REFUSALS)(
 				"refuses when %s, and moves nothing",
