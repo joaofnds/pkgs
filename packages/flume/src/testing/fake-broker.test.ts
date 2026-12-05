@@ -377,6 +377,29 @@ describe(FakeBroker, () => {
 			]);
 		});
 
+		it("bounds each member by its own subscription's slots", async () => {
+			const callbacks = Promise.withResolvers<void>();
+			const one = await member(
+				subscription("charge", { slots: 1 }),
+				() => callbacks.promise,
+			);
+			await publish(1, 2, 3, 4);
+			await nextTurn();
+			const three = await member(
+				subscription("charge", { slots: 3 }),
+				() => callbacks.promise,
+			);
+			await nextTurn();
+
+			expect(attempts(one.seen)).toEqual([[1, 1]]);
+			expect(attempts(three.seen)).toEqual([
+				[2, 1],
+				[3, 1],
+				[4, 1],
+			]);
+			callbacks.resolve();
+		});
+
 		it("redelivers past its lease to another member a delivery whose callback still fills its holder's slots", async () => {
 			const callback = Promise.withResolvers<void>();
 			const busy = await member(

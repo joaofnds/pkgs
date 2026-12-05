@@ -17,6 +17,7 @@ export interface MemberConnection {
 		session: DeliverySession,
 	) => FakeDeliveredMessage;
 	readonly clock: Clock;
+	readonly slots: number;
 }
 
 export interface GroupMember extends MemberConnection {
@@ -83,7 +84,7 @@ export class FakeGroup {
 
 	private idlest(): GroupMember | undefined {
 		const free = this.members.filter(
-			(member) => member.inFlight < this.sub.slots,
+			(member) => member.inFlight < member.slots,
 		);
 		if (free.length === 0) return undefined;
 

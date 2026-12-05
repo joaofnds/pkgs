@@ -301,6 +301,7 @@ export class FakeBroker implements Broker {
 						return msg;
 					},
 					clock,
+					slots: sub.slots,
 				});
 				this.joined.push({ key, sub, member, lifetime });
 				lifetime.resume();
