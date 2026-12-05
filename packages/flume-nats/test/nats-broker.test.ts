@@ -55,6 +55,7 @@ import {
 	JetStreamApiCodes,
 	JetStreamApiError,
 	JetStreamManager,
+	jetstream,
 	jetstreamManager,
 	RetentionPolicy,
 	StorageType,
@@ -730,6 +731,51 @@ describe("NatsBroker", () => {
 				processed: [2],
 			});
 		}, 30_000);
+	});
+
+	describe("when a hand-back lands after another instance claimed the delivery", () => {
+		it("delivers the message again at once, so the stale hand-back costs a duplicate run and never a loss", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+			const subscription = new Subscription({
+				topic,
+				namespace: "shipping",
+				name: "label.print",
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 3 }),
+				delivery: DeliveryMode.Competing,
+				leaseMs: MIN_LEASE_MS,
+			});
+			await new Declarer(broker.topology).declare({
+				topics: declaration(topic).topics,
+				subscriptions: [subscription],
+			});
+			await broker.publish(
+				topic,
+				new Uint8Array([1]),
+				new EventId({ producer: "billing", value: "e-1" }),
+			);
+			const consumer = await jetstream(inspector).consumers.get(
+				`flume__${token}`,
+				"shipping__label_print",
+			);
+			const first = await consumer.next({ expires: MIN_LEASE_MS });
+			const second = await consumer.next({ expires: 2 * MIN_LEASE_MS });
+
+			first?.nak();
+			const third = await consumer.next({ expires: 1_000 });
+
+			expect(
+				[first, second, third].map((msg) => [
+					msg?.seq,
+					msg?.info.deliveryCount,
+				]),
+			).toEqual([
+				[1, 1],
+				[1, 2],
+				[1, 3],
+			]);
+		}, 20_000);
 	});
 
 	describe("when the server is unreachable for a minute under publish load", () => {
