@@ -26,16 +26,17 @@ import { RedisBroker } from "../src/redis-broker";
 import { RedisConfirmation } from "../src/redis-broker-options";
 import { topicStreamKey } from "../src/redis-keys";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { CONFIRMATION_TIMEOUT_MS } from "../src/write-confirmation";
 import { brokerUrl } from "./broker-url";
 import { monitored } from "./monitored-commands";
 import { rejectionOf } from "./rejection-of";
 
 const REPLICATION_FILE = join(__dirname, "..", "replication.yaml");
 const HOUR_MS = 60 * 60 * 1000;
-/** How long an emit stays unresolved while the replica is paused, well inside the 5 s a confirmation waits. */
-const PAUSE_MS = 1_000;
 /** Outlasts the confirmation's own 5 s wait, so the broker's answer arrives before the dispatcher's deadline. */
 const PUBLISH_DEADLINE_MS = 10_000;
+/** What a `WAIT` that gives up at its timeout takes past it: one round trip and the emit's own work. */
+const CONFIRMATION_SLACK_MS = 1_000;
 
 const random = new SystemRandom();
 
@@ -113,6 +114,36 @@ describe("RedisBroker confirmation", () => {
 		return broker;
 	}
 
+	async function waitingForReplicas(): Promise<void> {
+		await pollUntil(
+			"an emit waits for its replicas",
+			async () =>
+				(await primary.clientList()).some(
+					(client) =>
+						/^flume:.*:publish(:\d+)?$/.test(client.name) &&
+						client.flags.includes("b") &&
+						client.cmd === "wait",
+				),
+			5_000,
+		);
+	}
+
+	async function serverConfig(
+		url: string,
+		settings: Record<string, string>,
+	): Promise<AsyncDisposable> {
+		const server = createClient({ url });
+		await server.connect();
+		const previous = await server.configGet(Object.keys(settings));
+		await server.configSet(settings);
+		return {
+			[Symbol.asyncDispose]: async () => {
+				await server.configSet(previous);
+				server.destroy();
+			},
+		};
+	}
+
 	function settled(emit: Promise<void>): () => boolean {
 		let done = false;
 		emit.then(
@@ -132,7 +163,7 @@ describe("RedisBroker confirmation", () => {
 
 		const emit = flume.emit(topic, { order: 1 });
 		const isSettled = settled(emit);
-		await Bun.sleep(PAUSE_MS);
+		await waitingForReplicas();
 		const settledWhilePaused = isSettled();
 		await replication.resumeReplica();
 
@@ -156,7 +187,7 @@ describe("RedisBroker confirmation", () => {
 
 		const retry = other.emit(topic, { order: 1 }, { id: "order-1" });
 		const isSettled = settled(retry);
-		await Bun.sleep(PAUSE_MS);
+		await waitingForReplicas();
 		const settledWhilePaused = isSettled();
 		await replication.resumeReplica();
 
@@ -180,7 +211,7 @@ describe("RedisBroker confirmation", () => {
 
 		const written = commands.findIndex(({ args }) => args[0] === "XADD");
 		const confirmed = commands.findIndex(
-			(entry) => entry.args.join(" ") === "WAITAOF 1 0 5000",
+			(entry) => entry.args.slice(0, 3).join(" ") === "WAITAOF 1 0",
 		);
 		expect(written).toBeGreaterThanOrEqual(0);
 		expect(confirmed).toBeGreaterThan(written);
@@ -194,7 +225,10 @@ describe("RedisBroker confirmation", () => {
 		const rejection = await rejectionOf(flume.emit(topic, { order: 1 }));
 		const elapsedMs = performance.now() - startedAt;
 
-		expect(elapsedMs).toBeLessThan(PUBLISH_DEADLINE_MS);
+		expect(elapsedMs).toBeGreaterThanOrEqual(CONFIRMATION_TIMEOUT_MS);
+		expect(elapsedMs).toBeLessThan(
+			CONFIRMATION_TIMEOUT_MS + CONFIRMATION_SLACK_MS,
+		);
 		expect(rejection).toEqual(
 			expect.objectContaining({
 				constructor: PublishUnknownError,
@@ -205,6 +239,7 @@ describe("RedisBroker confirmation", () => {
 
 	describe("when it starts", () => {
 		it("refuses to start under confirmation by the disk on a server without an append-only file", async () => {
+			await using _ = await serverConfig(brokerUrl(), { appendonly: "no" });
 			const broker = brokerAt(brokerUrl(), "disk", new RecordingBrokerProbe());
 
 			const refusal = await rejectionOf(
