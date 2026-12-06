@@ -1,4 +1,9 @@
-import { groupsOf, isNoSuchKey, RedisConnection } from "./redis-connection";
+import {
+	groupsOf,
+	isErrorCode,
+	isNoSuchKey,
+	RedisConnection,
+} from "./redis-connection";
 import { StreamId } from "./stream-id";
 
 const TRIM_STEP = 10_000;
@@ -7,7 +12,9 @@ const TRIM_STEP = 10_000;
  * Removes the prefix of `stream` every group of it has acknowledged. A stream
  * no group reads loses everything or nothing, as `withoutGroups` says. The
  * last id is read before the groups, so a group created between the two reads
- * starts at or after that id and loses nothing to the trim.
+ * starts at or after that id and loses nothing to the trim. A group destroyed
+ * between the read of the groups and the read of its pending entries bounds
+ * nothing, and when every group is destroyed so, nothing is trimmed.
  */
 export async function trimAcknowledged(
 	control: RedisConnection,
@@ -42,16 +49,31 @@ async function acknowledgedBound(
 
 	let least: StreamId | undefined;
 	for (const group of groups) {
-		const delivered = StreamId.parse(String(group["last-delivered-id"]));
-		const pending =
-			group.pending > 0
-				? (await control.xPending(stream, String(group.name))).firstId
-				: null;
-		const bound =
-			pending === null ? delivered.next() : StreamId.parse(String(pending));
+		const bound = await groupBound(control, stream, group);
+		if (bound === undefined) continue;
 		if (least === undefined || bound.isBefore(least)) least = bound;
 	}
 	return least;
+}
+
+/** The first id `group` has yet to acknowledge, none once the group is destroyed, since a destroyed group is owed nothing. */
+async function groupBound(
+	control: RedisConnection,
+	stream: string,
+	group: Awaited<ReturnType<typeof groupsOf>>[number],
+): Promise<StreamId | undefined> {
+	const delivered = StreamId.parse(String(group["last-delivered-id"]));
+	if (group.pending === 0) return delivered.next();
+
+	try {
+		const { firstId } = await control.xPending(stream, String(group.name));
+		return firstId === null
+			? delivered.next()
+			: StreamId.parse(String(firstId));
+	} catch (cause) {
+		if (isErrorCode(cause, "NOGROUP")) return undefined;
+		throw cause;
+	}
 }
 
 /** The id of the last entry ever added to `stream`, none once a retire has deleted it. */

@@ -145,6 +145,24 @@ describe("AcknowledgedTrim", () => {
 		expect(await remaining(stream)).toEqual(arrived);
 	});
 
+	it("trims to the groups that remain when a group is destroyed while it reads", async () => {
+		const { topic, stream } = uniqueStream();
+		const ids = await appended(stream, 4);
+		const charged = await groupHolding(stream, "billing:charge", 2);
+		await control.xAck(stream, "billing:charge", charged);
+		await groupHolding(stream, "billing:audit", 1);
+		const connection = afterGroupsRead(control, async () => {
+			await control.xGroupDestroy(stream, "billing:audit");
+		});
+
+		await trimmed(trimOf(topic, stream, "everything", connection));
+
+		expect({ remaining: await remaining(stream), failures }).toEqual({
+			remaining: ids.slice(2),
+			failures: [],
+		});
+	});
+
 	it("leaves a redrive stream no group reads as it is", async () => {
 		const { topic, stream } = uniqueStream();
 		const ids = await appended(stream, 3);
