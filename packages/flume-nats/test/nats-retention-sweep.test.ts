@@ -940,6 +940,28 @@ describe(NatsRetentionSweep, () => {
 			});
 		});
 
+		describe("when the topic's stream was deleted outside flume", () => {
+			it("purges each parked message stored before the parking's cutoff and counts it expired", async () => {
+				const topic = uniqueTopic();
+				await stored(topic);
+				const sequences = await parked(charge(topic));
+				const cutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
+				await manager.streams.delete(topicStreamName(topic));
+
+				await sweepOf(topic, 0, {
+					parkings: [{ subscription: charge(topic), cutoffMs }],
+				});
+
+				expect({
+					parked: await stillParked(charge(topic)),
+					expired: await expiredOf(topic, "charge"),
+				}).toEqual({
+					parked: sequences.slice(3),
+					expired: { expired: 3, unknown: 0 },
+				});
+			});
+		});
+
 		it("keeps the gap totals and the expired parked messages of every sweep", async () => {
 			const topic = uniqueTopic();
 			const topicCutoffMs = await stored(topic);
@@ -1058,6 +1080,44 @@ describe(NatsRetentionSweep, () => {
 					},
 				],
 				expired: [{ subscription: charge(topic), count: 1, bound: "unknown" }],
+			});
+		});
+
+		describe("and the topic's stream was then deleted outside flume", () => {
+			it("completes that parking purge all the same", async () => {
+				const topic = uniqueTopic();
+				await stored(topic);
+				const sequences = await parked(charge(topic));
+				const cutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
+				const died = new NatsRetentionSweep(() => ({
+					manager: purgeRefused(manager),
+					client,
+					state: { connected: true },
+				}));
+				await sweepOf(topic, 0, {
+					by: died,
+					parkings: [{ subscription: charge(topic), cutoffMs }],
+				}).catch(() => {});
+				await manager.streams.delete(topicStreamName(topic));
+				await Bun.sleep(2 * SHORT_PERIOD_MS + 100);
+
+				const outcome = await sweepOf(topic, 0, {
+					periodMs: SHORT_PERIOD_MS,
+					parkings: [{ subscription: charge(topic), cutoffMs }],
+				}).then(
+					() => "swept",
+					(error: unknown) => error,
+				);
+
+				expect({
+					outcome,
+					parked: await stillParked(charge(topic)),
+					expired: await expiredOf(topic, "charge"),
+				}).toEqual({
+					outcome: "swept",
+					parked: sequences.slice(3),
+					expired: { expired: 0, unknown: 1 },
+				});
 			});
 		});
 	});

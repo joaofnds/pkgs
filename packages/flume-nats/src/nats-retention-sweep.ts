@@ -112,20 +112,23 @@ export class NatsRetentionSweep implements RetentionSweep {
 
 		const stored = await this.read(topic);
 		const info = await streamInfo(manager, stream);
-		if (info === undefined) return;
+		const clock = info ?? (await streamInfo(manager, parkingStream));
+		if (clock === undefined) return;
 
+		const nowMs = serverTimeMs(clock);
 		const { totals, parked = {}, intent } = stored.record;
 		if (intent !== undefined) {
-			if (stored.writtenAtMs >= serverTimeMs(info) - 2 * periodMs) return;
+			if (stored.writtenAtMs >= nowMs - 2 * periodMs) return;
 
 			const bounds = await removable(sweep, info, manager);
 			const parkings = within(intent.parkings ?? {}, bounds.parkings);
-			await steps.run(stream, () =>
-				purgedBelow(manager, stream, {
-					first: bounds.first,
-					purgeBelow: Math.min(intent.purgeBelow, bounds.purgeBelow),
-				}),
-			);
+			if (info !== undefined)
+				await steps.run(stream, () =>
+					purgedBelow(manager, stream, {
+						first: bounds.first,
+						purgeBelow: Math.min(intent.purgeBelow, bounds.purgeBelow),
+					}),
+				);
 			if (!steps.permitted(stream)) return;
 
 			await steps.run(parkingStream, () =>
@@ -145,12 +148,12 @@ export class NatsRetentionSweep implements RetentionSweep {
 		const sweptAtMs = stored.record.sweptAtMs ?? stored.writtenAtMs;
 		if (
 			!completedDeadSweep &&
-			sweptAtMs > serverTimeMs(info) - RECENT_FINISH_SHARE * periodMs
+			sweptAtMs > nowMs - RECENT_FINISH_SHARE * periodMs
 		)
 			return;
 
 		const bounds = await removable(sweep, info, manager);
-		const purgesTopic = steps.permitted(stream);
+		const purgesTopic = info !== undefined && steps.permitted(stream);
 		const { first } = bounds;
 		const purgeBelow = purgesTopic ? bounds.purgeBelow : first;
 		const parkings = steps.permitted(parkingStream) ? bounds.parkings : {};
@@ -290,22 +293,22 @@ export class NatsRetentionSweep implements RetentionSweep {
  */
 async function removable(
 	{ topic, cutoffMs, parkings }: TopicSweep,
-	info: StreamInfo,
+	info: StreamInfo | undefined,
 	manager: JetStreamManager,
 ): Promise<{
 	first: number;
 	purgeBelow: number;
 	parkings: Record<string, number>;
 }> {
+	const sequences = await parkingSequences(manager, topic, parkings);
+	if (info === undefined)
+		return { first: 0, purgeBelow: 0, parkings: sequences };
+
 	const first = info.state.first_seq;
 	const below =
 		(await sequenceAt(manager, info.config.name, cutoffMs)) ??
 		info.state.last_seq + 1;
-	return {
-		first,
-		purgeBelow: Math.max(first, below),
-		parkings: await parkingSequences(manager, topic, parkings),
-	};
+	return { first, purgeBelow: Math.max(first, below), parkings: sequences };
 }
 
 /** What purging the stream below `purgeBelow` takes from each subscription that has not read it, and each removal outside flume it has yet to count. */
