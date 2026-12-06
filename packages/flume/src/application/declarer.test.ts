@@ -207,10 +207,13 @@ describe(Declarer, () => {
 				subscriptions: [charge(DeliveryMode.Competing)],
 			});
 
-			const { retentions } = await new Declarer(topology).observe({
-				topics: [aged(refunds, 90_000)],
-				subscriptions: [charge(DeliveryMode.Competing)],
-			});
+			const { retentions } = await new Declarer(topology).observe(
+				{
+					topics: [aged(refunds, 90_000)],
+					subscriptions: [charge(DeliveryMode.Competing)],
+				},
+				[],
+			);
 
 			expect(retentions).toEqual(
 				new Map([
@@ -233,10 +236,13 @@ describe(Declarer, () => {
 				UNGUARDED,
 			);
 
-			const { unread } = await new Declarer(topology).observe({
-				topics: [],
-				subscriptions: [subscription],
-			});
+			const { unread } = await new Declarer(topology).observe(
+				{
+					topics: [],
+					subscriptions: [subscription],
+				},
+				[],
+			);
 
 			expect(unread.map(({ address }) => address)).toContainEqual({
 				kind: "topic",
@@ -270,10 +276,13 @@ describe(Declarer, () => {
 			);
 			const store = new FakeTopologyStore(server, new FakeClock(), UNGUARDED);
 
-			const { drift } = await new Declarer(store).observe({
-				topics: [orders, refunds],
-				subscriptions: [],
-			});
+			const { drift } = await new Declarer(store).observe(
+				{
+					topics: [orders, refunds],
+					subscriptions: [],
+				},
+				[],
+			);
 
 			expect(drift.map(({ topic, field }) => [topic, field])).toEqual([
 				["refunds", "strategy"],

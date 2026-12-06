@@ -65,6 +65,7 @@ describe(EntryReread, () => {
 			serverClock: new ServerClock(store, clock),
 			declarer: new Declarer(store),
 			declaration: () => ({ topics: [], subscriptions: [charge(7)] }),
+			emitted: () => [],
 			read: (observation) => {
 				reads.push(observation);
 			},

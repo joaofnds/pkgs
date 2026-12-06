@@ -286,7 +286,11 @@ export class Declarer {
 		return this.declareSubscription(subscription, declaredAt, false);
 	}
 
-	async observe(declaration: Declaration): Promise<TopologyObservation> {
+	/** Reads the entries of `declaration`, and of each topic it subscribes to or `emitted` names but does not declare for their retention and retirement alone. */
+	async observe(
+		declaration: Declaration,
+		emitted: readonly Topic[],
+	): Promise<TopologyObservation> {
 		const declaredAt = await this.store.serverTime();
 		const entries: ObservedEntry[] = [
 			...declaration.topics.map((topic) => ({
@@ -325,7 +329,7 @@ export class Declarer {
 			}
 		}
 
-		for (const topic of undeclaredTopics(declaration)) {
+		for (const topic of undeclaredTopics(declaration, emitted)) {
 			const address = { kind: "topic", topic } as const;
 			try {
 				const recorded = await this.readTopic(topic);
@@ -760,13 +764,18 @@ function observedTerms(
 	return { leaseMs, maxAttempts: recorded.settings.maxAttempts };
 }
 
-function undeclaredTopics(declaration: Declaration): readonly Topic[] {
+function undeclaredTopics(
+	declaration: Declaration,
+	emitted: readonly Topic[],
+): readonly Topic[] {
 	const declared = new Set(declaration.topics.map(({ topic }) => topic.key()));
-	const subscribed = new Map(
-		declaration.subscriptions.map(({ topic }) => [topic.key(), topic]),
+	const used = new Map(
+		[...declaration.subscriptions.map(({ topic }) => topic), ...emitted].map(
+			(topic) => [topic.key(), topic],
+		),
 	);
 
-	return [...subscribed.values()].filter((topic) => !declared.has(topic.key()));
+	return [...used.values()].filter((topic) => !declared.has(topic.key()));
 }
 
 function observedLeaseMs(

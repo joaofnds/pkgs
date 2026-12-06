@@ -244,6 +244,7 @@ export class Flume {
 			serverClock: this.serverClock,
 			declarer: this.declarer,
 			declaration: () => this.declaration(),
+			emitted: () => this.declaredTopics.topics(),
 			read: (observation) => this.reread(observation),
 			failed: (cause) => this.probe.topologyRereadFailed({}, cause),
 		});

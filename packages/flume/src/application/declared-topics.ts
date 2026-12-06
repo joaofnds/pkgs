@@ -13,7 +13,7 @@ import { TopicCapacity } from "./topic-capacity";
 export type TopicSweeps = Pick<RetentionSweeper, "track" | "govern">;
 
 export class DeclaredTopics {
-	private readonly known = new Set<string>();
+	private readonly known = new Map<string, Topic>();
 	private readonly capacity: TopicCapacity;
 
 	constructor(
@@ -25,7 +25,7 @@ export class DeclaredTopics {
 	}
 
 	add(topic: Topic): void {
-		this.known.add(topic.key());
+		this.known.set(topic.key(), topic);
 		this.sweeper.track(topic);
 	}
 
@@ -35,6 +35,10 @@ export class DeclaredTopics {
 
 	declared(topic: Topic): boolean {
 		return this.known.has(topic.key());
+	}
+
+	topics(): readonly Topic[] {
+		return [...this.known.values()];
 	}
 
 	/** Takes each topic's retention as its record entry holds it. */

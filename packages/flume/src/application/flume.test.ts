@@ -5440,6 +5440,26 @@ describe(Flume, () => {
 
 				expect(await emitted).toBeUndefined();
 			});
+
+			it("takes the maxEntries a reconcile records from the next re-read on an instance that only emits to the topic", async () => {
+				const owner = onUncapped("orders");
+				owner.topic("orders", { retention: limited });
+				await owner.start();
+				await owner.emit("orders", "one");
+				const producer = onUncapped("billing");
+				await producer.start();
+				await producer.emit("orders", "two").catch(() => {});
+				const reconciler = onUncapped("orders");
+				reconciler.topic("orders", {
+					retention: Retention.window({ maxAgeMs: 3_600_000 }),
+				});
+				await reconciler.declare({ reconcile: true });
+				await advanceInSteps(clock, 1, DECLARATION_REREAD_PERIOD_MS);
+
+				const emitted = producer.emit("orders", "three");
+
+				expect(await emitted).toBeUndefined();
+			});
 		});
 	});
 

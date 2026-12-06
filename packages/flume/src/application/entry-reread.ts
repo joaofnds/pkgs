@@ -1,3 +1,4 @@
+import { Topic } from "../domain/topic";
 import { CancelTimer, Clock } from "../ports/clock";
 import { Declaration } from "../ports/declaration";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
@@ -10,6 +11,8 @@ export interface EntryRereadOptions {
 	readonly serverClock: ServerClock;
 	readonly declarer: Declarer;
 	readonly declaration: () => Declaration;
+	/** The topics the instance emits to without declaring them. */
+	readonly emitted: () => readonly Topic[];
 	readonly read: (observation: TopologyObservation) => void;
 	readonly failed: (cause: unknown) => void;
 }
@@ -46,6 +49,9 @@ export class EntryReread {
 	private async observe(): Promise<TopologyObservation> {
 		await this.options.serverClock.sample();
 
-		return this.options.declarer.observe(this.options.declaration());
+		return this.options.declarer.observe(
+			this.options.declaration(),
+			this.options.emitted(),
+		);
 	}
 }
