@@ -37,6 +37,8 @@ import { ServerTimeMissingError } from "./server-time-missing-error";
 
 /** The most messages one purge of a topic stream removes. */
 const PURGE_STEP = 10_000;
+/** A sweep that finished within this share of a period ends a later one, so a topic is swept about once a period however many instances use it. */
+const RECENT_FINISH_SHARE = 0.8;
 
 const NOTHING_EXPIRED: ParkedExpiryTotals = { expired: 0, unknown: 0 };
 
@@ -88,7 +90,10 @@ export class NatsRetentionSweep implements RetentionSweep {
 		}
 	}
 
-	private async purge(sweep: TopicSweep): Promise<void> {
+	private async purge(
+		sweep: TopicSweep,
+		completedDeadSweep = false,
+	): Promise<void> {
 		const { topic, cutoffMs, periodMs, signal, counted, expired } = sweep;
 		const { manager } = this.session();
 		const stream = topicStreamName(topic);
@@ -114,8 +119,13 @@ export class NatsRetentionSweep implements RetentionSweep {
 			});
 			for (const gap of sweptGaps(topic, intent.counts)) counted(gap);
 			for (const expiry of lost) expired(expiry);
-			return this.purge(sweep);
+			return this.purge(sweep, true);
 		}
+		if (
+			!completedDeadSweep &&
+			stored.writtenAtMs > serverTimeMs(info) - RECENT_FINISH_SHARE * periodMs
+		)
+			return;
 
 		const first = info.state.first_seq;
 		const purgeBelow =

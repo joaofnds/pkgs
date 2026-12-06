@@ -47,6 +47,10 @@ const STORED = 5;
 const KEPT_FROM = 4;
 const PERIOD_MS = 60_000;
 const SHORT_PERIOD_MS = 1_000;
+/** Past the 80% of a short period in which a finished sweep ends the next one. */
+const PAST_RECENT_FINISH_MS = 0.8 * SHORT_PERIOD_MS + 100;
+/** Inside the 80% of a short period in which a finished sweep ends the next one. */
+const WITHIN_RECENT_FINISH_MS = 0.8 * SHORT_PERIOD_MS - 100;
 const PUBLISH_BATCH = 1_000;
 const NOTHING: GapTotals = {
 	neverDelivered: { count: 0, bound: "exact" },
@@ -246,6 +250,16 @@ describe(NatsRetentionSweep, () => {
 			expired,
 		};
 		return by.sweep(sweep);
+	}
+
+	/** Sweeps under the short period once 80% of it has passed, so the sweep before it ends no later one. */
+	async function sweepAgain(
+		topic: Topic,
+		cutoffMs: number,
+		options: SweepOptions = {},
+	): Promise<void> {
+		await Bun.sleep(PAST_RECENT_FINISH_MS);
+		await sweepOf(topic, cutoffMs, { ...options, periodMs: SHORT_PERIOD_MS });
 	}
 
 	async function reported(
@@ -452,7 +466,7 @@ describe(NatsRetentionSweep, () => {
 		await consumer(topic, "audit", { read: 0, acknowledged: [] });
 		await sweepOf(topic, cutoffMs);
 
-		await sweepOf(topic, await storedAtMs(topic, STORED));
+		await sweepAgain(topic, await storedAtMs(topic, STORED));
 
 		expect({
 			charge: await totalsOf(topic, "charge"),
@@ -589,6 +603,29 @@ describe(NatsRetentionSweep, () => {
 		});
 	});
 
+	describe("when a sweep of the topic finished less than 80% of a period ago", () => {
+		it("removes nothing", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await sweepOf(topic, await storedAtMs(topic, 2));
+			await Bun.sleep(WITHIN_RECENT_FINISH_MS);
+
+			await sweepOf(topic, cutoffMs, { periodMs: SHORT_PERIOD_MS });
+
+			expect(await remaining(topic)).toEqual([2, 3, 4, 5]);
+		});
+
+		it("removes what the topic stored before the cutoff once 80% of the period has passed", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await sweepOf(topic, await storedAtMs(topic, 2));
+
+			await sweepAgain(topic, cutoffMs);
+
+			expect(await remaining(topic)).toEqual([4, 5]);
+		});
+	});
+
 	describe("when a subscription's parking holds messages past its parking age", () => {
 		it("purges each parked message stored before the parking's cutoff", async () => {
 			const topic = uniqueTopic();
@@ -677,7 +714,7 @@ describe(NatsRetentionSweep, () => {
 				],
 			});
 
-			await sweepOf(topic, topicCutoffMs, {
+			await sweepAgain(topic, topicCutoffMs, {
 				parkings: [
 					{
 						subscription: charge(topic),
@@ -685,7 +722,7 @@ describe(NatsRetentionSweep, () => {
 					},
 				],
 			});
-			await sweepOf(topic, topicCutoffMs);
+			await sweepAgain(topic, topicCutoffMs);
 
 			expect(await retention.gaps(topic)).toEqual([
 				{
