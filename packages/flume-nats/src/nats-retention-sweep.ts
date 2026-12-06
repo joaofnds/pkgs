@@ -33,6 +33,7 @@ import {
 	lossRecordOf,
 	Totals,
 } from "./gap-record";
+import { LossRecordContendedError } from "./loss-record-contended-error";
 import {
 	consumerName,
 	gapRecordSubject,
@@ -51,6 +52,9 @@ import { finishedRecently, intentMayStillRun } from "./sweep-timing";
 
 /** The most messages one purge of a topic stream removes. */
 const PURGE_STEP = 10_000;
+
+/** The most writes one loss makes to a record other instances keep changing; the sweeper makes the loss again at the topic's next turn. */
+const LOSS_RECORD_WRITES = 10;
 
 const NOTHING_EXPIRED: ParkedExpiryTotals = { expired: 0, unknown: 0 };
 
@@ -192,7 +196,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 	): Promise<void> {
 		const subject = lossRecordSubject(subscription.topic);
 		const consumer = consumerName(subscription);
-		for (;;) {
+		for (let attempt = 1; attempt <= LOSS_RECORD_WRITES; attempt += 1) {
 			const stored = await this.latest(subject);
 			const record = stored === undefined ? {} : lossRecordOf(stored);
 			const current = record[consumer] ?? NO_LOSSES;
@@ -212,6 +216,8 @@ export class NatsRetentionSweep implements RetentionSweep {
 					throw cause;
 			}
 		}
+
+		throw new LossRecordContendedError(subject);
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {

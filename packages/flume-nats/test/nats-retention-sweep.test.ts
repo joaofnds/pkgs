@@ -31,9 +31,11 @@ import {
 	RequestError,
 } from "@nats-io/transport-node";
 import { GapRecordInvalidError } from "../src/gap-record-invalid-error";
+import { LossRecordContendedError } from "../src/loss-record-contended-error";
 import {
 	consumerName,
 	gapRecordSubject,
+	lossRecordSubject,
 	parkingStreamName,
 	parkingSubject,
 	parkingSubjects,
@@ -112,6 +114,24 @@ function writtenFirstByAnother(
 					writes += 1;
 					if (writes === 1)
 						await target.publish(subject, JSON.stringify({ totals: {} }));
+					return target.publish(...args);
+				};
+			const value = Reflect.get(target, property, target);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+}
+
+/** Lets another instance write `subject` just before every write through this client, so each write finds the record changed. */
+function alwaysWrittenFirstByAnother(
+	client: JetStreamClient,
+	subject: string,
+): JetStreamClient {
+	return new Proxy(client, {
+		get(target, property) {
+			if (property === "publish")
+				return async (...args: Parameters<JetStreamClient["publish"]>) => {
+					await target.publish(subject, JSON.stringify({}));
 					return target.publish(...args);
 				};
 			const value = Reflect.get(target, property, target);
@@ -1583,6 +1603,27 @@ describe(NatsRetentionSweep, () => {
 				unknown: 1,
 			});
 		});
+
+		it("gives up, counting nothing, when another instance writes the record first every time", async () => {
+			const topic = uniqueTopic();
+			const contended = new NatsRetentionSweep(() => ({
+				manager,
+				client: alwaysWrittenFirstByAnother(client, lossRecordSubject(topic)),
+				state: { connected: true },
+			}));
+
+			const failure = await rejectionOf(
+				contended.lost(charge(topic), "messages"),
+			);
+
+			expect({
+				failure,
+				totals: await totalsOf(topic, "charge"),
+			}).toEqual({
+				failure: new LossRecordContendedError(lossRecordSubject(topic)),
+				totals: undefined,
+			});
+		}, 10_000);
 
 		it("sweeps the topic as if no loss had been recorded", async () => {
 			const topic = uniqueTopic();
