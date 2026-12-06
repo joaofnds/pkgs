@@ -10,6 +10,7 @@ import {
 	TopologyLostError,
 } from "@joaofnds/flume";
 import { WatchError } from "redis";
+import { AcknowledgedTrim } from "./acknowledged-trim";
 import { AcknowledgementBatch } from "./acknowledgement-batch";
 import { ParkAbortedError } from "./park-aborted-error";
 import { ParkWaitExceededError } from "./park-wait-exceeded-error";
@@ -36,6 +37,7 @@ export interface RouteContext {
 	readonly transactions: RedisTransactions;
 	readonly instance: FlumeInstance;
 	readonly lost: (cause: TopologyLostError) => void;
+	readonly sweepFailed: (cause: unknown) => void;
 }
 
 /**
@@ -45,8 +47,10 @@ export interface RouteContext {
 export class RedisRoute {
 	private readonly stream: string;
 	private readonly group: string;
+	private readonly trim?: AcknowledgedTrim;
 	private readonly acknowledgements = new AcknowledgementBatch(async (ids) => {
 		await this.context.control.xAck(this.stream, this.group, [...ids]);
+		this.trim?.acknowledged();
 	});
 
 	constructor(
@@ -58,6 +62,19 @@ export class RedisRoute {
 				? topicStreamKey(context.sub.topic)
 				: redriveStreamKey(context.sub);
 		this.group = groupName(context.sub);
+		if (route === "redrive" || context.lease.removesAcknowledged)
+			this.trim = new AcknowledgedTrim(
+				context.control,
+				context.sub.topic,
+				this.stream,
+				route === "topic" ? "everything" : "nothing",
+				context.instance,
+				context.sweepFailed,
+			);
+	}
+
+	stop(): Promise<void> {
+		return this.trim?.stop() ?? Promise.resolve();
 	}
 
 	async claim(free: number): Promise<RedisDeliveredMessage[]> {
@@ -216,6 +233,7 @@ export class RedisRoute {
 					})
 					.xAck(this.stream, this.group, entry.id)
 					.exec();
+				this.trim?.acknowledged();
 				return "held";
 			} catch (cause) {
 				if (!(cause instanceof WatchError)) throw cause;

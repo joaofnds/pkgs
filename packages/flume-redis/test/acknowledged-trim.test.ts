@@ -1,0 +1,229 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { createFlumeInstance, SystemRandom, Topic } from "@joaofnds/flume";
+import { FakeClock } from "@joaofnds/flume/testing";
+import { pollUntil } from "@joaofnds/flume-test-support";
+import {
+	ACKNOWLEDGED_TRIM_PERIOD_MS,
+	AcknowledgedTrim,
+} from "../src/acknowledged-trim";
+import { createConnection, RedisConnection } from "../src/redis-connection";
+import { acknowledgedTrimKey, topicStreamKey } from "../src/redis-keys";
+import { brokerUrl } from "./broker-url";
+
+const random = new SystemRandom();
+
+describe("AcknowledgedTrim", () => {
+	let control: RedisConnection;
+	let clock: FakeClock;
+	let failures: unknown[];
+	const trims: AcknowledgedTrim[] = [];
+
+	beforeAll(async () => {
+		control = createConnection({
+			url: brokerUrl(),
+			name: "acktrim-test",
+			random,
+		});
+		await control.connect();
+	});
+
+	afterEach(async () => {
+		await Promise.all(trims.splice(0).map((trim) => trim.stop()));
+	});
+
+	afterAll(() => control.destroy());
+
+	function uniqueStream(): { topic: Topic; stream: string } {
+		const topic = new Topic(`orders.${random.id()}`);
+		return { topic, stream: topicStreamKey(topic) };
+	}
+
+	function trimOf(
+		topic: Topic,
+		stream: string,
+		withoutGroups: "everything" | "nothing" = "everything",
+	): AcknowledgedTrim {
+		clock = new FakeClock();
+		failures = [];
+		const trim = new AcknowledgedTrim(
+			control,
+			topic,
+			stream,
+			withoutGroups,
+			createFlumeInstance({ clock, random }),
+			(cause) => failures.push(cause),
+		);
+		trims.push(trim);
+		return trim;
+	}
+
+	async function appended(stream: string, count: number): Promise<string[]> {
+		const ids: string[] = [];
+		for (let index = 0; index < count; index += 1)
+			ids.push(await control.xAdd(stream, "*", { envelope: `${index}` }));
+		return ids;
+	}
+
+	async function groupHolding(
+		stream: string,
+		group: string,
+		read: number,
+	): Promise<string[]> {
+		await control.xGroupCreate(stream, group, "0");
+		if (read === 0) return [];
+
+		const reply = await control.xReadGroup(
+			group,
+			"competing",
+			{ key: stream, id: ">" },
+			{ COUNT: read },
+		);
+		return (reply ?? []).flatMap(({ messages }) =>
+			messages.map(({ id }) => id),
+		);
+	}
+
+	async function remaining(stream: string): Promise<string[]> {
+		const entries = await control.xRange(stream, "-", "+");
+		return (entries ?? []).map(({ id }) => id);
+	}
+
+	async function trimmed(trim: AcknowledgedTrim): Promise<void> {
+		trim.acknowledged();
+		await trim.stop();
+	}
+
+	it("removes what every group acknowledged, up to the first entry one still has pending", async () => {
+		const { topic, stream } = uniqueStream();
+		const ids = await appended(stream, 3);
+		const [first, second] = await groupHolding(stream, "billing:charge", 3);
+		await control.xAck(stream, "billing:charge", [first, second]);
+
+		await trimmed(trimOf(topic, stream));
+
+		expect(await remaining(stream)).toEqual([ids[2]]);
+	});
+
+	it("keeps what one group has yet to read", async () => {
+		const { topic, stream } = uniqueStream();
+		const ids = await appended(stream, 3);
+		const read = await groupHolding(stream, "billing:charge", 3);
+		await control.xAck(stream, "billing:charge", read);
+		await groupHolding(stream, "billing:audit", 1);
+
+		await trimmed(trimOf(topic, stream));
+
+		expect(await remaining(stream)).toEqual(ids);
+	});
+
+	it("removes every entry of a topic stream no group reads", async () => {
+		const { topic, stream } = uniqueStream();
+		await appended(stream, 3);
+
+		await trimmed(trimOf(topic, stream, "everything"));
+
+		expect(await remaining(stream)).toEqual([]);
+	});
+
+	it("leaves a redrive stream no group reads as it is", async () => {
+		const { topic, stream } = uniqueStream();
+		const ids = await appended(stream, 3);
+
+		await trimmed(trimOf(topic, stream, "nothing"));
+
+		expect(await remaining(stream)).toEqual(ids);
+	});
+
+	it("holds the stream's trim key for a second under the instance's id", async () => {
+		const { topic, stream } = uniqueStream();
+		await appended(stream, 1);
+		const trim = trimOf(topic, stream);
+
+		await trimmed(trim);
+		const key = acknowledgedTrimKey(topic, stream);
+
+		expect(await control.pTTL(key)).toBeWithin(
+			1,
+			ACKNOWLEDGED_TRIM_PERIOD_MS + 1,
+		);
+	});
+
+	it("skips its run while another instance holds the stream's trim key", async () => {
+		const { topic, stream } = uniqueStream();
+		const ids = await appended(stream, 3);
+		await control.set(acknowledgedTrimKey(topic, stream), "another", {
+			expiration: { type: "PX", value: 60_000 },
+		});
+
+		await trimmed(trimOf(topic, stream));
+
+		expect(await remaining(stream)).toEqual(ids);
+	});
+
+	describe("when acknowledgements arrive within a second of its last run", () => {
+		it("runs once, at the end of that second", async () => {
+			const { topic, stream } = uniqueStream();
+			const key = acknowledgedTrimKey(topic, stream);
+			const trim = trimOf(topic, stream);
+			await appended(stream, 1);
+			trim.acknowledged();
+			await pollUntil(
+				"the first run empties the stream",
+				async () => (await remaining(stream)).length === 0,
+				5_000,
+			);
+			await control.del(key);
+			await appended(stream, 2);
+
+			trim.acknowledged();
+			trim.acknowledged();
+			await control.ping();
+			await control.ping();
+			const ranWithinTheSecond = (await control.exists(key)) === 1;
+			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
+			await trim.stop();
+
+			expect({
+				ranWithinTheSecond,
+				remaining: await remaining(stream),
+			}).toEqual({ ranWithinTheSecond: false, remaining: [] });
+		});
+
+		it("runs at the end of that second when the clock reads fractions of a millisecond", async () => {
+			const { topic, stream } = uniqueStream();
+			const trim = trimOf(topic, stream);
+			await appended(stream, 1);
+			trim.acknowledged();
+			await pollUntil(
+				"the first run empties the stream",
+				async () => (await remaining(stream)).length === 0,
+				5_000,
+			);
+			await control.del(acknowledgedTrimKey(topic, stream));
+			await appended(stream, 1);
+			clock.advance(0.5);
+
+			trim.acknowledged();
+			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
+			await trim.stop();
+
+			expect(await remaining(stream)).toEqual([]);
+		});
+	});
+
+	describe("when a step of its run fails", () => {
+		it("reports the failure", async () => {
+			const { topic, stream } = uniqueStream();
+			await control.set(stream, "not a stream");
+			const trim = trimOf(topic, stream);
+
+			await trimmed(trim);
+
+			expect(failures).toEqual([
+				expect.objectContaining({
+					message: expect.stringMatching(/^WRONGTYPE /),
+				}),
+			]);
+		});
+	});
+});

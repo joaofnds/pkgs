@@ -48,6 +48,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 			transactions,
 			instance,
 			lost: (cause: TopologyLostError) => this.end("lost", cause),
+			sweepFailed: (cause: unknown) => this.owner.sweepFailed(cause),
 		};
 		this.topic = new RedisRoute("topic", context);
 		this.redrive = new RedisRoute("redrive", context);
@@ -74,6 +75,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 		await this.reading;
 		await Promise.all(this.inFlight);
+		await Promise.all([this.topic.stop(), this.redrive.stop()]);
 		this.owner.stop();
 	}
 
@@ -150,6 +152,8 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 		this.stopping = true;
 		if (this.reader.isOpen) this.reader.destroy();
+		void this.topic.stop();
+		void this.redrive.stop();
 		this.owner.fail(reason, cause);
 	}
 

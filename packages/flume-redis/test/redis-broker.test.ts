@@ -1620,6 +1620,83 @@ describe("RedisBroker", () => {
 			expect(await pending(topic)).toBe(0);
 		});
 
+		describe("when its topic removes what every subscription acknowledged", () => {
+			async function acknowledgedOnce(
+				broker: Broker,
+				topic: Topic,
+				{
+					sweepFailures = [],
+					settle = (msg) => msg.ack(),
+				}: {
+					sweepFailures?: unknown[];
+					settle?: (
+						msg: DeliveredMessage,
+						sub: Subscription,
+					) => Promise<unknown>;
+				} = {},
+			): Promise<void> {
+				const declared = declaration(topic);
+				await new Declarer(broker.topology).declare(declared);
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				const prepared = await broker.prepare(
+					declared.subscriptions[0],
+					{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: true },
+					async (msg) => delivered.resolve(msg),
+				);
+				consumers.push(prepared);
+				prepared.lifetime.observeSweepFailures((cause) =>
+					sweepFailures.push(cause),
+				);
+				await prepared.activate();
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				await settle(await delivered.promise, declared.subscriptions[0]);
+			}
+
+			it("removes an acknowledged entry from the topic stream", async () => {
+				const topic = uniqueTopic();
+
+				await acknowledgedOnce(await connectedBroker(), topic);
+
+				await pollUntil(
+					"the topic stream is empty",
+					async () => (await inspector.xLen(topicStreamKey(topic))) === 0,
+					5_000,
+				);
+			});
+
+			it("removes a parked entry from the topic stream", async () => {
+				const topic = uniqueTopic();
+
+				await acknowledgedOnce(await connectedBroker(), topic, {
+					settle: (msg, sub) =>
+						msg.park(sub.parkingAddress(), new Uint8Array([7])),
+				});
+
+				await pollUntil(
+					"the topic stream is empty",
+					async () => (await inspector.xLen(topicStreamKey(topic))) === 0,
+					5_000,
+				);
+			});
+
+			it("reports a trim the server refused to the consumer's lifetime", async () => {
+				await using user = await aclUser(["~*", "&*", "+@all", "-xtrim"]);
+				const broker = await connectedBroker(flumeInstance(), user.url);
+				const failures: unknown[] = [];
+
+				await acknowledgedOnce(broker, uniqueTopic(), {
+					sweepFailures: failures,
+				});
+				await pollUntil("a trim fails", () => failures.length > 0, 5_000);
+
+				expect(replyCodesOf(failures)).toEqual(["NOPERM"]);
+			});
+		});
+
 		describe("when a delivery has idled past its lease", () => {
 			async function subscribed(topic: Topic, slots?: number) {
 				const broker = await connectedBroker();
@@ -2308,6 +2385,22 @@ describe("RedisBroker", () => {
 					body: new Uint8Array([9]),
 					pending: [1, 0],
 				});
+			});
+
+			it("removes it from the redrive stream once acknowledged", async () => {
+				const { broker, sub, redrive } = await redriven();
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				consumers.push(
+					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+				);
+
+				await (await delivered.promise).ack();
+
+				await pollUntil(
+					"the redrive stream is empty",
+					async () => (await inspector.xLen(redrive)) === 0,
+					5_000,
+				);
 			});
 
 			it("delivers it before an entry the topic stream holds", async () => {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import { SubscriptionAddress, Topic } from "@joaofnds/flume";
-import { groupName, subscriptionOfGroup } from "./redis-keys";
+import {
+	acknowledgedTrimKey,
+	groupName,
+	subscriptionOfGroup,
+	topicStreamKey,
+} from "./redis-keys";
 
 describe(subscriptionOfGroup, () => {
 	it.each([
@@ -28,4 +33,14 @@ describe(subscriptionOfGroup, () => {
 			expect(subscriptionOfGroup(new Topic("orders"), group)).toBeUndefined();
 		},
 	);
+});
+
+describe(acknowledgedTrimKey, () => {
+	it("names the stream it guards within the topic's hash tag", () => {
+		const topic = new Topic("orders");
+
+		expect(acknowledgedTrimKey(topic, topicStreamKey(topic))).toBe(
+			"flume:{orders}:acktrim:flume:{orders}:stream",
+		);
+	});
 });

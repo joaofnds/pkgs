@@ -1,15 +1,21 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
+	createFlumeInstance,
 	Flume,
 	PermanentFailure,
 	Retention,
+	SystemClock,
 	SystemRandom,
+	Topic,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
+import { AcknowledgedTrim } from "../../src/acknowledged-trim";
 import { redisBroker } from "../../src/index";
+import { createConnection } from "../../src/redis-connection";
+import { topicStreamKey } from "../../src/redis-keys";
 import { brokerUrl } from "../broker-url";
 import { ServerFaults } from "../server-faults";
 
@@ -283,6 +289,40 @@ describe("RedisBroker over maxmemory", () => {
 		expect({ refused, stored: await stored(topic) }).toEqual({
 			refused: "memory",
 			stored: before,
+		});
+	});
+
+	it("skips an acknowledged trim whose key the server refuses, and reports nothing", async () => {
+		const topic = new Topic(`orders.${random.id()}`);
+		const stream = topicStreamKey(topic);
+		await inspector.xAdd(stream, "*", { envelope: "1" });
+		const control = createConnection({
+			url: brokerUrl(),
+			name: "acktrim-over-maxmemory",
+			random,
+		});
+		await control.connect();
+		const failures: unknown[] = [];
+		const trim = new AcknowledgedTrim(
+			control,
+			topic,
+			stream,
+			"everything",
+			createFlumeInstance({ clock: new SystemClock(), random }),
+			(cause) => failures.push(cause),
+		);
+
+		try {
+			await using _ = await faults.overMaxmemory();
+			trim.acknowledged();
+			await trim.stop();
+		} finally {
+			control.destroy();
+		}
+
+		expect({ length: await inspector.xLen(stream), failures }).toEqual({
+			length: 1,
+			failures: [],
 		});
 	});
 });
