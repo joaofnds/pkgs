@@ -15,6 +15,7 @@ import {
 	Retention,
 	SystemClock,
 	SystemRandom,
+	Topic,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { pollUntil, RedisReplication } from "@joaofnds/flume-test-support";
@@ -23,6 +24,7 @@ import { AppendOnlyFileRequiredError } from "../src/append-only-file-required-er
 import { redisBroker } from "../src/index";
 import { RedisBroker } from "../src/redis-broker";
 import { RedisConfirmation } from "../src/redis-broker-options";
+import { topicStreamKey } from "../src/redis-keys";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { brokerUrl } from "./broker-url";
 import { monitored } from "./monitored-commands";
@@ -73,14 +75,21 @@ describe("RedisBroker confirmation", () => {
 		]);
 	});
 
-	async function started(confirm: RedisConfirmation): Promise<{
+	async function started(
+		confirm: RedisConfirmation,
+		{ deduplication = false } = {},
+	): Promise<{
 		flume: Flume;
 		topic: string;
 	}> {
 		const topic = `orders.${random.id()}`;
 		const flume = new Flume({
 			namespace: "billing",
-			broker: redisBroker({ url: await replication.url("primary"), confirm }),
+			broker: redisBroker({
+				url: await replication.url("primary"),
+				confirm,
+				deduplication,
+			}),
 			probe: new FakeProbe(),
 			publishDeadlineMs: PUBLISH_DEADLINE_MS,
 		});
@@ -131,6 +140,33 @@ describe("RedisBroker confirmation", () => {
 		expect(settledWhilePaused).toBe(false);
 		expect(await emit).toBeUndefined();
 	});
+
+	it("holds a deduplicated retry under confirmation by one replica until the paused replica resumes", async () => {
+		const { flume, topic } = await started(
+			{ replicas: 1 },
+			{ deduplication: true },
+		);
+		await replication.pauseReplica();
+		const first = await rejectionOf(
+			flume.emit(topic, { order: 1 }, { id: "order-1" }),
+		);
+
+		const retry = flume.emit(topic, { order: 1 }, { id: "order-1" });
+		const isSettled = settled(retry);
+		await Bun.sleep(PAUSE_MS);
+		const settledWhilePaused = isSettled();
+		await replication.resumeReplica();
+
+		expect(first).toEqual(
+			expect.objectContaining({
+				constructor: PublishUnknownError,
+				reason: "deadline",
+			}),
+		);
+		expect(settledWhilePaused).toBe(false);
+		expect(await retry).toBeUndefined();
+		expect(await primary.xLen(topicStreamKey(new Topic(topic)))).toBe(1);
+	}, 20_000);
 
 	it("waits for the append-only file on the connection that wrote an emit under confirmation by the disk", async () => {
 		const { flume, topic } = await started("disk");
