@@ -7,7 +7,10 @@ import {
 } from "@nats-io/transport-node";
 import { NatsBrokerOptions, TLS_PROTOCOL } from "./nats-broker-options";
 
-type ConnectionSettings = Pick<NatsBrokerOptions, "servers" | "authenticator">;
+export type ConnectionSettings = Pick<
+	NatsBrokerOptions,
+	"servers" | "authenticator"
+>;
 
 const PING_INTERVAL_MS = 10_000;
 const MAX_UNANSWERED_PINGS = 2;

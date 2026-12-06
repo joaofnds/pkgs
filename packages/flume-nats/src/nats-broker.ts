@@ -38,7 +38,11 @@ import {
 	NatsBrokerOptions,
 	validateNatsBrokerOptions,
 } from "./nats-broker-options";
-import { connectionOptions, isPermanentDialError } from "./nats-connection";
+import {
+	ConnectionSettings,
+	connectionOptions,
+	isPermanentDialError,
+} from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
 import { NatsConsumer, Routes } from "./nats-consumer";
 import {
@@ -93,13 +97,20 @@ export class NatsBroker implements Broker {
 	private connecting?: Connecting;
 	private readonly lateDials = new Set<Promise<void>>();
 	private readonly probe: GuardedBrokerProbe;
+	private readonly settings: ConnectionSettings;
+	private readonly deduplication: boolean;
 
 	constructor(
 		readonly instance: FlumeInstance,
-		private readonly options: NatsBrokerOptions,
+		options: NatsBrokerOptions,
 		private readonly dialServer: typeof connect = connect,
 	) {
 		validateNatsBrokerOptions(options);
+		this.settings = {
+			servers: [...options.servers],
+			authenticator: options.authenticator,
+		};
+		this.deduplication = options.deduplication === true;
 
 		this.topology = new NatsTopologyStore(
 			() => this.open(),
@@ -148,7 +159,7 @@ export class NatsBroker implements Broker {
 			await untilAborted(Promise.all(this.lateDials), signal);
 		} catch (cause) {
 			throw new CloseIncompleteError({
-				outstanding: this.options.servers,
+				outstanding: this.settings.servers,
 				cause,
 			});
 		}
@@ -160,7 +171,7 @@ export class NatsBroker implements Broker {
 			throw new PublishRefusedError("disconnected", eventId);
 
 		const stream = topicStreamName(topic);
-		const deduplicated = this.options.deduplication
+		const deduplicated = this.deduplication
 			? { msgID: `${eventId.producer}:${eventId.value}` }
 			: {};
 		const startedAt = this.instance.clock.monotonicNow();
@@ -314,7 +325,7 @@ export class NatsBroker implements Broker {
 
 	private async dial(): Promise<Session> {
 		const connection = await this.dialServer(
-			connectionOptions(this.options, this.instance.random),
+			connectionOptions(this.settings, this.instance.random),
 		);
 		const state = new NatsConnectionState(connection.status(), this.probe);
 		try {
