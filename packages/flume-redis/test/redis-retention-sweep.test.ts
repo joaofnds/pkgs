@@ -1880,6 +1880,33 @@ describe(RedisRetentionSweep, () => {
 		});
 	});
 
+	describe("when an instance destroys its broadcast group while another observes the topic", () => {
+		it("observes the positions whose groups remain", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			const stream = topicStreamKey(topic);
+			const [stopping, staying] = ["00000000000000aa", "00000000000000bb"].map(
+				(instanceId) =>
+					instancePositionGroup({ subscription: charge(topic), instanceId }),
+			);
+			for (const group of [stopping, staying])
+				await control.xGroupCreate(stream, group, "0");
+			const observing = new RedisRetentionSweep(
+				beforeFirst(control, "xInfoConsumers", () =>
+					control.xGroupDestroy(stream, stopping),
+				),
+				new RedisTransactions(transaction),
+				INSTANCE_ID,
+			);
+
+			const { positions } = await observing.observePositions(topic);
+
+			expect(positions.map(({ instanceId }) => instanceId)).toEqual([
+				"00000000000000bb",
+			]);
+		});
+	});
+
 	describe("when its connection reconnects", () => {
 		let observing: RedisRetentionSweep;
 
