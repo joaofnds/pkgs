@@ -142,7 +142,6 @@ describe(FakeBroker, () => {
 				topic: sub.topic,
 				namespace: "billing",
 				subscription: "another",
-				delivery: DeliveryMode.Competing,
 			});
 
 			expect(await rejectionOf(fresh.park(foreign, fresh.body))).toEqual(

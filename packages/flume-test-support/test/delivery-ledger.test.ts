@@ -307,12 +307,8 @@ function deliverPublished(
 	return broker.deliverFresh(sub, { id: `record-${options.index ?? 0}`, body });
 }
 
-function parkedPayload(
-	server: FakeServer,
-	sub: Subscription,
-	instance?: string,
-) {
-	const [{ body }] = server.publishedTo(sub.parkingAddress(instance));
+function parkedPayload(server: FakeServer, sub: Subscription) {
+	const [{ body }] = server.publishedTo(sub.parkingAddress());
 
 	return codec.decode(Envelope.parse(DeadLetter.parse(body).body).payload);
 }
@@ -1108,59 +1104,6 @@ describe(DeliveryLedger, () => {
 				ledger.counts(firstCopy, ORDER).deliveries,
 				ledger.counts(secondCopy, ORDER).deliveries,
 			]).toEqual([1, 1]);
-		});
-	});
-
-	describe("when one broadcast instance parks its copy", () => {
-		const sub = route(ORDERS, CHARGE, DeliveryMode.Broadcast);
-		let firstBroker: FakeBroker;
-		let failing: FakeBroker;
-		let second: TestInstance;
-		let firstCopy: LedgerDestination;
-		let secondCopy: LedgerDestination;
-
-		beforeEach(async () => {
-			const first = instance({ on: new FakeServer() });
-			second = instance({ on: new FakeServer() });
-			firstBroker = first.broker;
-			failing = second.broker;
-			const broadcast = {
-				delivery: DeliveryMode.Broadcast,
-				retry: new RetryPolicy({ maxAttempts: 1 }),
-			};
-			firstCopy = first.subscribe(ORDERS, CHARGE, broadcast);
-			secondCopy = second.subscribe(ORDERS, CHARGE, broadcast);
-			await start(first);
-			await start(second);
-			await first.emit(ORDERS, ORDER);
-			const [{ body }] = firstBroker.publishedTo(ORDERS);
-			await firstBroker.idle();
-			ledger.observe(committed(firstCopy));
-			await failing.redeliver(sub, { id: "record-0", body, count: 2 });
-			ledger.observe(parked(secondCopy));
-		});
-
-		it("parks the ledger's synthetic payload at that instance", () => {
-			expect(
-				parkedPayload(failing.server, sub, second.flume.instanceId),
-			).toEqual({
-				ledgerTopic: ORDERS,
-				ledgerKey: ORDER,
-			});
-		});
-
-		it("verifies the handled copy and the parked copy", async () => {
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
-		});
-
-		it("counts the parked record only at the instance that parked it", () => {
-			expect([
-				ledger.counts(firstCopy, ORDER),
-				ledger.counts(secondCopy, ORDER),
-			]).toEqual([
-				{ deliveries: 1, effects: 1, parking: 0 },
-				{ deliveries: 1, effects: 0, parking: 1 },
-			]);
 		});
 	});
 

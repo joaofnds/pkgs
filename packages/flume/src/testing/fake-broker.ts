@@ -635,7 +635,7 @@ export class FakeBroker implements Broker {
 			{
 				...session,
 				publish: async (destination, frame) => {
-					if (!destination.equals(sub.parkingAddress(instanceId)))
+					if (!destination.equals(sub.parkingAddress()))
 						throw new FakeBrokerMisuseError(
 							"foreign-parking-destination",
 							sub.key(),

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
 	DeadLetter,
-	DeliveryMode,
 	Envelope,
 	EventId,
 	FrameTooLargeError,
@@ -23,13 +22,11 @@ const destination = new ParkingAddress({
 	topic: new Topic("orders"),
 	namespace: "billing",
 	subscription: "charge",
-	delivery: DeliveryMode.Competing,
 });
 const storedDestination = {
 	topic: "orders",
 	namespace: "billing",
 	subscription: "charge",
-	delivery: "competing",
 };
 
 function envelopeBytes(payload = Uint8Array.of(1, 2, 3)): Uint8Array {
@@ -91,25 +88,6 @@ describe(DeadLetter, () => {
 			expect(parsed.details).toEqual(written);
 		},
 	);
-
-	it("round-trips a broadcast destination with its instance id", () => {
-		const broadcast = new ParkingAddress({
-			topic: new Topic("orders"),
-			namespace: "billing",
-			subscription: "charge",
-			delivery: DeliveryMode.Broadcast,
-			instanceId: "0123456789abcdef",
-		});
-
-		const parsed = DeadLetter.parse(
-			new DeadLetter({
-				body: envelopeBytes(),
-				details: details({ destination: broadcast }),
-			}).toBytes(),
-		);
-
-		expect(parsed.details.destination).toEqual(broadcast);
-	});
 
 	it.each(["invalid-envelope", "unsupported-envelope-version"] as const)(
 		"round-trips an unreadable frame parked as %s with its broker id and no event id",
@@ -321,13 +299,11 @@ describe(DeadLetter, () => {
 		});
 	});
 
-	describe("with a maximum-sized quarantined record and the longest broadcast destination", () => {
+	describe("with a maximum-sized quarantined record and the longest destination", () => {
 		const member = new ParkingAddress({
 			topic: new Topic("t".repeat(128)),
 			namespace: "n".repeat(64),
 			subscription: "s".repeat(64),
-			delivery: DeliveryMode.Broadcast,
-			instanceId: "f".repeat(16),
 		});
 		const position = String(Number.MAX_SAFE_INTEGER);
 		const body = new Uint8Array(MAX_LIVE_FRAME_BYTES + 512).fill(0xfe);

@@ -1,10 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-	DeliveryMode,
-	ParkingAddress,
-	SubscriptionAddress,
-	Topic,
-} from "@joaofnds/flume";
+import { ParkingAddress, SubscriptionAddress, Topic } from "@joaofnds/flume";
 import {
 	consumerName,
 	parkMessageId,
@@ -120,7 +115,6 @@ describe(parkMessageId, () => {
 			topic: new Topic("orders"),
 			namespace,
 			subscription,
-			delivery: DeliveryMode.Competing,
 		});
 	}
 

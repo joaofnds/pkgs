@@ -191,7 +191,7 @@ export class WorkerAttempt {
 			return this.drop(source.cause);
 
 		const { msg, sub } = this;
-		const destination = sub.parkingAddress(this.instanceId);
+		const destination = sub.parkingAddress();
 		let hold: Hold;
 		try {
 			const frame = new DeadLetter({

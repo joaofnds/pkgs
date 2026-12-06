@@ -1,4 +1,3 @@
-import { validateDeliveryMode } from "./delivery-mode";
 import { Envelope } from "./envelope";
 import { EventId } from "./event-id";
 import {
@@ -121,10 +120,6 @@ function writeMetadata(details: ParkingDetails): Record<string, unknown> {
 			topic: destination.topic.name,
 			namespace: destination.namespace,
 			subscription: destination.subscription,
-			delivery: destination.delivery,
-			...(destination.instanceId !== undefined && {
-				instanceId: destination.instanceId,
-			}),
 		},
 		deliveryCount,
 		parkedAt: parkedAt.getTime(),
@@ -158,22 +153,18 @@ function readSource(metadata: Record<string, unknown>): ParkingSource {
 
 function readDestination(destination: unknown): ParkingAddress {
 	if (!isRecord(destination)) throw new InvalidDeadLetterError("destination");
-	const { topic, namespace, subscription, delivery, instanceId } = destination;
+	const { topic, namespace, subscription } = destination;
 	if (
 		typeof topic !== "string" ||
 		typeof namespace !== "string" ||
-		typeof subscription !== "string" ||
-		(instanceId !== undefined && typeof instanceId !== "string")
+		typeof subscription !== "string"
 	)
 		throw new InvalidDeadLetterError("destination");
 	try {
-		validateDeliveryMode(delivery, "destination.delivery");
 		return new ParkingAddress({
 			topic: new Topic(topic),
 			namespace,
 			subscription,
-			delivery,
-			instanceId,
 		});
 	} catch (cause) {
 		throw new InvalidDeadLetterError("destination", cause);

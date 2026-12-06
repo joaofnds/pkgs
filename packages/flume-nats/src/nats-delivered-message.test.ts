@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import {
-	DeliveryMode,
 	ParkingAddress,
 	SettlementUnconfirmedError,
 	Topic,
@@ -26,7 +25,6 @@ const destination = new ParkingAddress({
 	topic: new Topic("orders"),
 	namespace: "shipping",
 	subscription: "label.print",
-	delivery: DeliveryMode.Competing,
 });
 
 describe(NatsDeliveredMessage, () => {

@@ -113,13 +113,11 @@ export class Subscription {
 		return subscriptionKey(this);
 	}
 
-	parkingAddress(instanceId?: string): ParkingAddress {
+	parkingAddress(): ParkingAddress {
 		return new ParkingAddress({
 			topic: this.topic,
 			namespace: this.namespace,
 			subscription: this.name,
-			delivery: this.delivery,
-			instanceId,
 		});
 	}
 }
