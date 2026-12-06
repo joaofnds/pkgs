@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
 	createFlumeInstance,
+	DeliveryMode,
 	Flume,
 	MIN_LEASE_MS,
 	PermanentFailure,
@@ -252,6 +253,53 @@ describe("RedisBroker over maxmemory", () => {
 			states: app.status().subscriptions.map(({ state }) => state.status),
 			handled: handler.events.map((event) => event.payload),
 		}).toEqual({ states: ["running"], handled: [1] });
+	});
+
+	it("starts with a broadcast subscription whose position the server refuses still starting, runs the others, and creates the position once memory falls", async () => {
+		const topic = `orders.${random.id()}`;
+		const deploy = instance();
+		deploy.topic(topic);
+		deploy.on(topic, "charge", new RecordingHandler());
+		deploy.on(topic, "refresh-cache", new RecordingHandler(), {
+			delivery: DeliveryMode.Broadcast,
+		});
+		await deploy.declare();
+		await using memory = await faults.overMaxmemory();
+		const app = instance();
+		app.topic(topic);
+		const charge = app.on(topic, "charge", new RecordingHandler());
+		const refreshed = new RecordingHandler();
+		const refresh = app.on(topic, "refresh-cache", refreshed, {
+			delivery: DeliveryMode.Broadcast,
+		});
+
+		await app.start();
+		await pollUntil(
+			"the other subscription runs",
+			() => charge.state.status === "running",
+			5_000,
+		);
+		const whileRefused = refresh.state;
+		await memory.end();
+		await pollUntil(
+			"the broadcast subscription runs",
+			() => refresh.state.status === "running",
+			10_000,
+		);
+		await app.emit(topic, 1);
+		await pollUntil(
+			"the broadcast subscription handles the event",
+			() => refreshed.events.length > 0,
+			5_000,
+		);
+
+		expect({
+			whileRefused,
+			handled: refreshed.events.map((event) => event.payload),
+		}).toEqual({
+			whileRefused: { status: "starting" },
+			handled: [1],
+		});
 	});
 
 	it("refuses a first declaration with reason memory and writes nothing", async () => {
