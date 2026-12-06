@@ -136,6 +136,8 @@ export class NatsRetentionSweep implements RetentionSweep {
 		);
 		const counts: Record<string, Totals> = {};
 		for await (const consumer of manager.consumers.list(stream)) {
+			if (subscriptionOfConsumer(topic, consumer.name) === undefined) continue;
+
 			const position = positionOf(consumer);
 			counts[consumer.name] = {
 				...positionGaps(position, { first, purgeBelow }),

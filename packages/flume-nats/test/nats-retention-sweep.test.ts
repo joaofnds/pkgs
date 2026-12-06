@@ -620,6 +620,21 @@ describe(NatsRetentionSweep, () => {
 			});
 		});
 
+		it("purges nothing for a consumer flume did not create", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await manager.consumers.add(topicStreamName(topic), {
+				durable_name: "inspector",
+				ack_policy: AckPolicy.Explicit,
+			});
+			const cutoffMs = await agedOut(topic);
+			const purges: (PurgeOpts | undefined)[] = [];
+
+			await sweepOf(topic, cutoffMs, { by: recordingPurges(purges) });
+
+			expect(purges).toEqual([]);
+		});
+
 		it("counts the gap of unknown size once over the sweeps after it", async () => {
 			const topic = uniqueTopic();
 			await stored(topic);
