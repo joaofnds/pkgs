@@ -1,4 +1,9 @@
-import { InvalidNameError, SubscriptionAddress, Topic } from "@joaofnds/flume";
+import {
+	EventId,
+	InvalidNameError,
+	SubscriptionAddress,
+	Topic,
+} from "@joaofnds/flume";
 
 export const ENVELOPE_FIELD = "envelope";
 export const DEAD_LETTER_FIELD = "dead-letter";
@@ -9,6 +14,11 @@ export function topicStreamKey(topic: Topic): string {
 
 export function topicEntryKey(topic: Topic): string {
 	return `flume:{${topic.name}}:topic`;
+}
+
+/** Held for the topic's deduplication window by the deduplicated emit that stored the event. */
+export function publishMarkerKey(topic: Topic, eventId: EventId): string {
+	return `flume:{${topic.name}}:emit:${eventId.producer}:${eventId.value}`;
 }
 
 export function subscriptionEntryKey(sub: SubscriptionAddress): string {

@@ -1,0 +1,139 @@
+import {
+	EventId,
+	InvalidRecordEntryError,
+	PublishRefusedError,
+	PublishRejectedError,
+	Topic,
+	TopologyEntry,
+	TopologyReadRefusedError,
+	UnsupportedRecordVersionError,
+} from "@joaofnds/flume";
+import { WatchError } from "redis";
+import { readStoredEntry } from "./read-stored-entry";
+import { isErrorCode, RedisConnection } from "./redis-connection";
+import { publishMarkerKey, topicEntryKey, topicStreamKey } from "./redis-keys";
+
+interface Emit {
+	readonly stream: string;
+	readonly entry: string;
+	readonly marker: string;
+	readonly eventId: EventId;
+}
+
+/**
+ * Stores the event once per namespace and event id within the topic's
+ * deduplication window, on a connection no other `WATCH` shares. An emit
+ * whose `EXEC` another write aborted starts again from the `WATCH`.
+ */
+export async function emitDeduplicated(
+	connection: RedisConnection,
+	topic: Topic,
+	fields: Record<string, Buffer>,
+	eventId: EventId,
+): Promise<void> {
+	const emit: Emit = {
+		stream: topicStreamKey(topic),
+		entry: topicEntryKey(topic),
+		marker: publishMarkerKey(topic, eventId),
+		eventId,
+	};
+	try {
+		while (!(await attempt(connection, emit, fields))) {}
+	} catch (cause) {
+		throw rejectionOf(cause, eventId);
+	}
+}
+
+async function attempt(
+	connection: RedisConnection,
+	emit: Emit,
+	fields: Record<string, Buffer>,
+): Promise<boolean> {
+	if (!connection.isReady)
+		throw new PublishRefusedError("disconnected", emit.eventId);
+
+	await connection.watch([emit.marker, emit.entry]);
+	const [streamType, stored, marker] = await Promise.all([
+		connection.type(emit.stream),
+		readStoredEntry(connection, emit.entry),
+		connection.get(emit.marker),
+	]);
+	if (stored.kind === "absent")
+		throw new PublishRejectedError("lost", emit.eventId);
+	const entry = TopologyEntry.decode(stored.bytes, "topic");
+	if (entry.state === "retired")
+		throw new PublishRejectedError("retired", emit.eventId);
+	if (entry.retention === undefined)
+		throw new PublishRejectedError("invalid-record", emit.eventId);
+	if (streamType !== "stream")
+		throw new PublishRejectedError("lost", emit.eventId);
+
+	if (marker !== null) return rewroteMarker(connection, emit);
+
+	return appendedWithMarker(
+		connection,
+		emit,
+		fields,
+		entry.retention.deduplicationWindowMs,
+	);
+}
+
+async function rewroteMarker(
+	connection: RedisConnection,
+	emit: Emit,
+): Promise<boolean> {
+	const rewritten = await connection.set(emit.marker, "1", {
+		condition: "XX",
+		expiration: "KEEPTTL",
+	});
+	await connection.unwatch();
+	return rewritten !== null;
+}
+
+async function appendedWithMarker(
+	connection: RedisConnection,
+	emit: Emit,
+	fields: Record<string, Buffer>,
+	windowMs: number,
+): Promise<boolean> {
+	let id: unknown;
+	try {
+		[id] = await connection
+			.multi()
+			.xAddNoMkStream(emit.stream, "*", fields)
+			.set(emit.marker, "1", { expiration: { type: "PX", value: windowMs } })
+			.exec();
+	} catch (cause) {
+		if (cause instanceof WatchError) return false;
+		throw cause;
+	}
+	if (id !== null) return true;
+
+	await connection.del(emit.marker);
+	throw new PublishRejectedError("lost", emit.eventId);
+}
+
+function rejectionOf(cause: unknown, eventId: EventId): unknown {
+	if (
+		cause instanceof PublishRejectedError ||
+		cause instanceof PublishRefusedError
+	)
+		return cause;
+	if (cause instanceof InvalidRecordEntryError)
+		return new PublishRejectedError("invalid-record", eventId, cause);
+	if (cause instanceof UnsupportedRecordVersionError)
+		return new PublishRejectedError(
+			"unsupported-record-version",
+			eventId,
+			cause,
+		);
+	if (
+		cause instanceof TopologyReadRefusedError &&
+		cause.reason === "permission"
+	)
+		return new PublishRejectedError("permission", eventId, cause.cause);
+	if (isErrorCode(cause, "NOPERM"))
+		return new PublishRejectedError("permission", eventId, cause);
+
+	return cause;
+}

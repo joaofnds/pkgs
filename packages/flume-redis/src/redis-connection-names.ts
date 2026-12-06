@@ -10,6 +10,13 @@ export function connectionName(
 	return `flume:${instance.id}:${role}`;
 }
 
+export function deduplicationConnectionName(
+	instance: FlumeInstance,
+	index: number,
+): string {
+	return `flume:${instance.id}:publish:${index}`;
+}
+
 export function readingConnectionName(
 	instance: FlumeInstance,
 	sub: Subscription,

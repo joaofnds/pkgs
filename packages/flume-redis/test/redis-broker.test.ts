@@ -82,6 +82,7 @@ import {
 	ENVELOPE_FIELD,
 	groupName,
 	parkingStreamKey,
+	publishMarkerKey,
 	redriveStreamKey,
 	topicEntryKey,
 	topicStreamKey,
@@ -1255,6 +1256,232 @@ describe("RedisBroker", () => {
 					eventId,
 				}),
 			);
+		});
+	});
+
+	describe("publish with deduplication on", () => {
+		async function deduplicating(
+			options: { url?: string; deduplicationConnections?: number } = {},
+			instance: FlumeInstance = flumeInstance(),
+		): Promise<Broker> {
+			const broker = redisBroker({
+				url: options.url ?? brokerUrl(),
+				deduplication: true,
+				deduplicationConnections: options.deduplicationConnections,
+			})(instance);
+			brokers.push(broker);
+
+			await broker.connect(new AbortController().signal);
+			return broker;
+		}
+
+		async function declaredWithWindow(
+			broker: Broker,
+			topic: Topic,
+			deduplicationWindowMs?: number,
+		): Promise<void> {
+			await new Declarer(broker.topology).declare({
+				...declaration(topic),
+				topics: [
+					new TopicDeclaration({
+						topic,
+						owner: "billing",
+						retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
+						deduplicationWindowMs,
+					}),
+				],
+			});
+		}
+
+		function published(
+			broker: Broker,
+			topic: Topic,
+			eventId: EventId,
+		): Promise<unknown> {
+			return broker
+				.publish(topic, new TextEncoder().encode(eventId.value), eventId)
+				.then(
+					() => "published",
+					(error: unknown) => error,
+				);
+		}
+
+		it("stores an event published twice once", async () => {
+			const topic = uniqueTopic();
+			const broker = await deduplicating();
+			await declaredWithWindow(broker, topic);
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+
+			expect(await inspector.xLen(topicStreamKey(topic))).toBe(1);
+		});
+
+		it("stores one event id of two namespaces twice", async () => {
+			const topic = uniqueTopic();
+			const broker = await deduplicating();
+			await declaredWithWindow(broker, topic);
+
+			await broker.publish(
+				topic,
+				new Uint8Array([1]),
+				new EventId({ producer: "billing", value: "x" }),
+			);
+			await broker.publish(
+				topic,
+				new Uint8Array([2]),
+				new EventId({ producer: "shipping", value: "x" }),
+			);
+
+			expect(await inspector.xLen(topicStreamKey(topic))).toBe(2);
+		});
+
+		it("stores an event published again once its topic's window has passed", async () => {
+			const topic = uniqueTopic();
+			const broker = await deduplicating();
+			await declaredWithWindow(broker, topic, 1_000);
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+			await pollUntil(
+				"the window of the first publish passes",
+				async () =>
+					(await inspector.exists(publishMarkerKey(topic, eventId))) === 0,
+				5_000,
+			);
+
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+
+			expect(await inspector.xLen(topicStreamKey(topic))).toBe(2);
+		});
+
+		it("stores each of 500 events raced over 16 connections once", async () => {
+			const topic = uniqueTopic();
+			const racers = [
+				await deduplicating({ deduplicationConnections: 8 }),
+				await deduplicating({ deduplicationConnections: 8 }),
+			];
+			await declaredWithWindow(racers[0] as Broker, topic);
+			const ids = Array.from({ length: 500 }, (_, i) => `e-${i}`);
+
+			await Promise.all(
+				ids.flatMap((value) =>
+					racers.map((broker) =>
+						broker.publish(
+							topic,
+							new TextEncoder().encode(value),
+							new EventId({ producer: "billing", value }),
+						),
+					),
+				),
+			);
+
+			const stored = await inspector.xRange(topicStreamKey(topic), "-", "+");
+			expect(
+				(stored ?? []).map(({ message }) => message[ENVELOPE_FIELD]).sort(),
+			).toEqual(ids.sort());
+		});
+
+		it("rejects an event and its retry as lost once its topic stream was deleted, though the first stored it", async () => {
+			const topic = uniqueTopic();
+			const broker = await deduplicating();
+			await declaredWithWindow(broker, topic);
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+			await inspector.del(topicStreamKey(topic));
+
+			const retry = await published(broker, topic, eventId);
+			const fresh = await published(
+				broker,
+				topic,
+				new EventId({ producer: "billing", value: "e-2" }),
+			);
+
+			expect({ retry, fresh }).toEqual({
+				retry: expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "lost",
+					eventId,
+				}),
+				fresh: expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "lost",
+				}),
+			});
+		});
+
+		it("rejects an event as retired once its topic's entry is a tombstone", async () => {
+			const topic = uniqueTopic();
+			const broker = await deduplicating();
+			await declaredWithWindow(broker, topic);
+			const stored = await entry(topicEntryKey(topic));
+			await inspector.set(
+				topicEntryKey(topic),
+				JSON.stringify({ ...stored, state: "retired" }),
+			);
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			const rejection = await published(broker, topic, eventId);
+
+			expect({
+				rejection,
+				stored: await inspector.xLen(topicStreamKey(topic)),
+			}).toEqual({
+				rejection: expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "retired",
+					eventId,
+				}),
+				stored: 0,
+			});
+		});
+
+		it("rejects as permission when its user may not append to the topic, storing nothing and leaving no marker", async () => {
+			const topic = uniqueTopic();
+			await declaredWithWindow(await connectedBroker(), topic);
+			await using user = await aclUser(["~*", "&*", "+@all", "-xadd"]);
+			const broker = await deduplicating({ url: user.url });
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			const rejection = await published(broker, topic, eventId);
+
+			expect({
+				rejection,
+				stored: await inspector.xLen(topicStreamKey(topic)),
+				marker: await inspector.exists(publishMarkerKey(topic, eventId)),
+			}).toEqual({
+				rejection: expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "permission",
+					eventId,
+				}),
+				stored: 0,
+				marker: 0,
+			});
+		});
+
+		it("publishes over its deduplication connections in place of the publishing connection", async () => {
+			const instance = flumeInstance();
+			await deduplicating({ deduplicationConnections: 3 }, instance);
+
+			expect(await connectionNamesOf(instance.id)).toEqual([
+				`flume:${instance.id}:control`,
+				`flume:${instance.id}:publish:1`,
+				`flume:${instance.id}:publish:2`,
+				`flume:${instance.id}:publish:3`,
+				`flume:${instance.id}:transaction`,
+			]);
+		});
+
+		it("opens 16 deduplication connections when the options name no number", async () => {
+			const instance = flumeInstance();
+			await deduplicating({}, instance);
+
+			expect(
+				(await connectionNamesOf(instance.id)).filter((name) =>
+					name.startsWith(`flume:${instance.id}:publish:`),
+				),
+			).toHaveLength(16);
 		});
 	});
 

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { SubscriptionAddress, Topic } from "@joaofnds/flume";
+import { EventId, SubscriptionAddress, Topic } from "@joaofnds/flume";
 import {
 	acknowledgedTrimKey,
 	groupName,
+	publishMarkerKey,
 	subscriptionOfGroup,
 	sweepLockKey,
 	topicStreamKey,
@@ -49,5 +50,16 @@ describe(acknowledgedTrimKey, () => {
 describe(sweepLockKey, () => {
 	it("names the topic's sweep lock within the topic's hash tag", () => {
 		expect(sweepLockKey(new Topic("orders"))).toBe("flume:{orders}:sweep");
+	});
+});
+
+describe(publishMarkerKey, () => {
+	it("names the producing namespace and event id within the topic's hash tag", () => {
+		const key = publishMarkerKey(
+			new Topic("orders"),
+			new EventId({ producer: "billing", value: "order:42" }),
+		);
+
+		expect(key).toBe("flume:{orders}:emit:billing:order:42");
 	});
 });

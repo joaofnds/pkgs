@@ -27,6 +27,18 @@ describe(redisBroker, () => {
 			"a probe that implements every member",
 			{ url: "redis://127.0.0.1:6379", probe: new RecordingBrokerProbe() },
 		],
+		[
+			"publish deduplication",
+			{ url: "redis://127.0.0.1:6379", deduplication: true },
+		],
+		[
+			"publish deduplication over its own number of connections",
+			{
+				url: "redis://127.0.0.1:6379",
+				deduplication: true,
+				deduplicationConnections: 1,
+			},
+		],
 	])("builds a broker for %s", (_, options: RedisBrokerOptions) => {
 		const build = () => redisBroker(options)(instance);
 
@@ -38,6 +50,34 @@ describe(redisBroker, () => {
 		["a URL of another protocol", { url: "http://cache:6379" }, "url"],
 		["a URL whose database is not a number", { url: "redis://cache/x" }, "url"],
 		["a host and port without a protocol", { url: "cache:6379" }, "url"],
+		[
+			"a deduplication switch that is not a boolean",
+			{ url: "redis://cache:6379", deduplication: "yes" as never },
+			"deduplication",
+		],
+		[
+			"no deduplication connection",
+			{
+				url: "redis://cache:6379",
+				deduplication: true,
+				deduplicationConnections: 0,
+			},
+			"deduplicationConnections",
+		],
+		[
+			"a fractional number of deduplication connections",
+			{
+				url: "redis://cache:6379",
+				deduplication: true,
+				deduplicationConnections: 1.5,
+			},
+			"deduplicationConnections",
+		],
+		[
+			"deduplication connections without deduplication",
+			{ url: "redis://cache:6379", deduplicationConnections: 4 },
+			"deduplicationConnections",
+		],
 	])(
 		"refuses %s, naming its field",
 		(_, options: RedisBrokerOptions, field) => {

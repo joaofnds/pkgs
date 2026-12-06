@@ -21,9 +21,11 @@ import {
 	untilAborted,
 } from "@joaofnds/flume";
 import { ErrorReply } from "redis";
+import { emitDeduplicated } from "./deduplicated-emit";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 import {
+	DEFAULT_DEDUPLICATION_CONNECTIONS,
 	RedisBrokerOptions,
 	validateRedisBrokerOptions,
 } from "./redis-broker-options";
@@ -34,12 +36,13 @@ import {
 	RedisConnection,
 } from "./redis-connection";
 import {
-	ConnectionRole,
 	connectionName,
+	deduplicationConnectionName,
 	readingConnectionName,
 } from "./redis-connection-names";
 import { RedisConnectionState } from "./redis-connection-state";
 import { RedisConsumer } from "./redis-consumer";
+import { RedisDeduplicationPool } from "./redis-deduplication-pool";
 import { ENVELOPE_FIELD, topicStreamKey } from "./redis-keys";
 import { RedisParkingStore } from "./redis-parking-store";
 import { RedisRetentionSweep } from "./redis-retention-sweep";
@@ -57,9 +60,13 @@ interface NamedConnection {
 	readonly connection: RedisConnection;
 }
 
+type Publishing =
+	| { readonly deduplicated: false; readonly connection: RedisConnection }
+	| { readonly deduplicated: true; readonly pool: RedisDeduplicationPool };
+
 export class RedisBroker implements Broker {
 	private readonly control: RedisConnection;
-	private readonly publishing: RedisConnection;
+	private readonly publishing: Publishing;
 	private readonly transactions: RedisTransactions;
 	readonly topology: TopologyStore;
 	readonly parking: ParkingStore;
@@ -75,12 +82,14 @@ export class RedisBroker implements Broker {
 	) {
 		validateRedisBrokerOptions(options);
 
-		const control = this.connectionFor("control");
-		const publishing = this.connectionFor("publish");
-		const transaction = this.connectionFor("transaction");
-		this.named = [control, publishing, transaction];
+		const control = this.connectionFor(connectionName(instance, "control"));
+		const publishing = this.publishingConnections();
+		const transaction = this.connectionFor(
+			connectionName(instance, "transaction"),
+		);
+		this.named = [control, ...publishing.named, transaction];
 		this.control = control.connection;
-		this.publishing = publishing.connection;
+		this.publishing = publishing.publishing;
 		this.transactions = new RedisTransactions(transaction.connection);
 		this.topology = new RedisTopologyStore(
 			this.control,
@@ -167,17 +176,24 @@ export class RedisBroker implements Broker {
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		if (!this.publishing.isReady)
+		const fields = {
+			[ENVELOPE_FIELD]: Buffer.from(
+				body.buffer,
+				body.byteOffset,
+				body.byteLength,
+			),
+		};
+		if (this.publishing.deduplicated)
+			return this.publishing.pool.run((connection) =>
+				emitDeduplicated(connection, topic, fields, eventId),
+			);
+
+		const { connection } = this.publishing;
+		if (!connection.isReady)
 			throw new PublishRefusedError("disconnected", eventId);
 
-		const id = await this.publishing
-			.xAddNoMkStream(topicStreamKey(topic), "*", {
-				[ENVELOPE_FIELD]: Buffer.from(
-					body.buffer,
-					body.byteOffset,
-					body.byteLength,
-				),
-			})
+		const id = await connection
+			.xAddNoMkStream(topicStreamKey(topic), "*", fields)
 			.catch((cause: unknown) => {
 				if (isErrorCode(cause, "NOPERM"))
 					throw new PublishRejectedError("permission", eventId, cause);
@@ -220,8 +236,33 @@ export class RedisBroker implements Broker {
 		);
 	}
 
-	private connectionFor(role: ConnectionRole): NamedConnection {
-		const name = connectionName(this.instance, role);
+	private publishingConnections(): {
+		readonly named: readonly NamedConnection[];
+		readonly publishing: Publishing;
+	} {
+		if (!this.options.deduplication) {
+			const plain = this.connectionFor(
+				connectionName(this.instance, "publish"),
+			);
+			return {
+				named: [plain],
+				publishing: { deduplicated: false, connection: plain.connection },
+			};
+		}
+
+		const size =
+			this.options.deduplicationConnections ??
+			DEFAULT_DEDUPLICATION_CONNECTIONS;
+		const pooled = Array.from({ length: size }, (_, index) =>
+			this.connectionFor(deduplicationConnectionName(this.instance, index + 1)),
+		);
+		const pool = new RedisDeduplicationPool(
+			pooled.map(({ connection }) => connection),
+		);
+		return { named: pooled, publishing: { deduplicated: true, pool } };
+	}
+
+	private connectionFor(name: string): NamedConnection {
 		const connection = createConnection({
 			url: this.options.url,
 			name,
