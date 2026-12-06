@@ -21,6 +21,7 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	Envelope,
+	EventHandler,
 	EventId,
 	Flume,
 	FlumeInstance,
@@ -918,6 +919,89 @@ describe("RedisBroker", () => {
 
 			expect(await groupsOf(topic)).toEqual([]);
 		});
+	});
+
+	describe("when the one slot of a live broadcast instance stays busy past its threshold across a reconnect", () => {
+		/** A topic age of a minute sweeps it every 6 s at most, and a gone instance's group is destroyed within the threshold and four sweeps. */
+		const AGE_MS = 60_000;
+		const BUSY_MS = 3 * MIN_LEASE_MS + 4 * 6_000;
+
+		function refreshingCache(
+			topic: Topic,
+			url: string,
+			handler: EventHandler,
+			probe: FakeProbe,
+		): Flume {
+			const flume = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url }),
+				probe,
+			});
+			flumes.push(flume);
+			flume.topic(topic.name, {
+				retention: Retention.window({ maxAgeMs: AGE_MS }),
+			});
+			flume.on(topic.name, "refresh-cache", handler, {
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: MIN_LEASE_MS,
+				slots: 1,
+			});
+			return flume;
+		}
+
+		it("keeps the instance's group, which delivers again once the slot frees", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const topic = uniqueTopic();
+			const handler = new HeldHandler();
+			const probes = [new FakeProbe(), new FakeProbe()];
+			const busy = refreshingCache(topic, proxy.url, handler, probes[0]);
+			const observer = refreshingCache(
+				topic,
+				brokerUrl(),
+				new RecordingHandler(),
+				probes[1],
+			);
+			await Promise.all([busy.start(), observer.start()]);
+			const group = `billing:refresh-cache:b:${busy.instanceId}`;
+			await busy.emit(topic.name, "refresh");
+			await pollUntil("the slot is held", () => handler.running === 1, 5_000);
+
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the busy instance reads disconnected",
+				() => !busy.status().connected,
+				5_000,
+			);
+			await pollUntil(
+				"an extension is refused while disconnected",
+				() => probes[0].settlementFailedCalls.length > 0,
+				5_000,
+			);
+			proxy.acceptNew();
+			await pollUntil(
+				"the busy instance reads connected again",
+				() => busy.status().connected,
+				10_000,
+			);
+			await Bun.sleep(BUSY_MS);
+			const groups = (await inspector.xInfoGroups(topicStreamKey(topic))).map(
+				({ name }) => String(name),
+			);
+			handler.release();
+			await busy.emit(topic.name, "refresh again");
+
+			await pollUntil(
+				"the next message is delivered",
+				() => handler.running === 2,
+				10_000,
+			);
+			await busy.stop();
+			expect({
+				kept: groups.includes(group),
+				gaps: probes.flatMap((probe) => probe.gapCalls),
+			}).toEqual({ kept: true, gaps: [] });
+		}, 90_000);
 	});
 
 	describe("when a record entry key holds another type", () => {
