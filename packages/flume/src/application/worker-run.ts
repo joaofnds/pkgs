@@ -1,5 +1,5 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
-import { Retention } from "../domain/retention";
+import { DEFAULT_RETENTION_AGE_MS, Retention } from "../domain/retention";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topology-entry";
@@ -30,6 +30,12 @@ export type WorkerFailure = ConsumerFailure & FailedSubscription;
 export type WorkerOutcome =
 	| { readonly status: "stopped" }
 	| (WorkerFailure & { readonly cleanupErrors: readonly unknown[] });
+
+/** A worker started with no plan reads no record, so it keeps what it acknowledged, which a topic of either strategy allows. */
+const UNRECORDED_RETENTION = Retention.window({
+	maxAgeMs: DEFAULT_RETENTION_AGE_MS,
+});
+
 export interface StartPlan {
 	readonly waiting: readonly Subscription[];
 	readonly ended: readonly TopologyEnd[];
@@ -274,7 +280,7 @@ export class WorkerRun {
 				]),
 			),
 			retentions: new Map(
-				subscriptions.map((sub) => [sub.topic.key(), Retention.DEFAULT]),
+				subscriptions.map((sub) => [sub.topic.key(), UNRECORDED_RETENTION]),
 			),
 		};
 	}

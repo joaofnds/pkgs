@@ -1523,6 +1523,18 @@ describe(Worker, () => {
 				).toEqual([removesAcknowledged]);
 			},
 		);
+
+		it("tells the consumer its topic keeps acknowledged messages when started with no plan, since no record says otherwise", async () => {
+			const consumer = new TermsRecordingConsumer(broker);
+			const w = worker({ consumer });
+			w.register(subscription());
+
+			await w.start();
+
+			expect(
+				consumer.prepared.map((terms) => terms.removesAcknowledged),
+			).toEqual([false]);
+		});
 	});
 
 	describe("when a delivery fails close to its topic's age", () => {
