@@ -77,18 +77,24 @@ export interface TopologyStore {
 	createTopic(declaration: TopicDeclaration): Promise<void>;
 	/** Changes in place each setting of the topic the broker enforces to the declared one, and leaves a topic whose stream is gone as it is. */
 	reconcileTopic(declaration: TopicDeclaration): Promise<void>;
+	/** Inspects a broadcast subscription's position of this instance alone. */
 	inspectPosition(subscription: Subscription): Promise<PositionResource>;
 	/**
 	 * A position another writer created first counts as created. Rejects with
 	 * TopologyLostError when the topic's stream is gone. A `retained` start
 	 * puts the new position at the oldest message the topic holds, and a `new`
-	 * start at the messages published after it.
+	 * start at the messages published after it. A broadcast subscription gets
+	 * this instance's own position, at the messages published after it
+	 * whatever the start.
 	 */
 	createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<void>;
-	/** A position that is missing, or whose stream is, counts as deleted. */
+	/**
+	 * Deletes every instance's position of a broadcast subscription. A
+	 * position that is missing, or whose stream is, counts as deleted.
+	 */
 	deletePosition(subscription: SubscriptionAddress): Promise<void>;
 	/**
 	 * Lists the subscriptions the topic's index holds. A subscription can be
