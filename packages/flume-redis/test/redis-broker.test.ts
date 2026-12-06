@@ -67,6 +67,7 @@ import {
 	tally,
 } from "@joaofnds/flume-test-support";
 import { createClient, ErrorReply, RESP_TYPES, SimpleError } from "redis";
+import { ACKNOWLEDGED_TRIM_PERIOD_MS } from "../src/acknowledged-trim";
 import {
 	ParkAbortedError,
 	ParkWaitExceededError,
@@ -74,6 +75,7 @@ import {
 } from "../src/index";
 import { createConnection, RedisConnection } from "../src/redis-connection";
 import {
+	acknowledgedTrimKey,
 	DEAD_LETTER_FIELD,
 	ENVELOPE_FIELD,
 	groupName,
@@ -95,11 +97,12 @@ const OUTAGE_SECONDS = 60;
 const random = new SystemRandom();
 
 interface MonitoredCommand {
+	readonly atMs: number;
 	readonly connection: string;
 	readonly args: readonly string[];
 }
 
-const MONITOR_LINE = /^\S+ \[\d+ (\S+)\] (.*)$/;
+const MONITOR_LINE = /^(\d+)\.(\d+) \[\d+ (\S+)\] (.*)$/;
 const MONITOR_ARG = /"((?:[^"\\]|\\.)*)"/g;
 
 function parseMonitorLine(
@@ -109,11 +112,61 @@ function parseMonitorLine(
 	const match = MONITOR_LINE.exec(line);
 	if (match === null) throw new Error(`not a MONITOR line: ${line}`);
 
-	const [, addr = "", rest = ""] = match;
+	const [, seconds = "", micros = "", addr = "", rest = ""] = match;
 	return {
+		atMs: Number(seconds) * 1000 + Number(micros) / 1000,
 		connection: names.get(addr) ?? "",
 		args: [...rest.matchAll(MONITOR_ARG)].map(([, arg = ""]) => arg),
 	};
+}
+
+/** Publishes one event per value, in order, each with the producer billing. */
+async function publishEach(
+	broker: Pick<Broker, "publish">,
+	topic: Topic,
+	values: readonly string[],
+	body: (index: number) => Uint8Array = () => new Uint8Array([1]),
+): Promise<void> {
+	for (const [index, value] of values.entries())
+		await broker.publish(
+			topic,
+			body(index),
+			new EventId({ producer: "billing", value }),
+		);
+}
+
+/** The server expires a key at whole milliseconds, and MONITOR stamps microseconds. */
+const SERVER_EXPIRY_RESOLUTION_MS = 1;
+
+/**
+ * Each claim of the trim key a full trim followed on the same connection,
+ * which is a claim the server granted.
+ */
+function claimsThatTrimmed(
+	commands: readonly MonitoredCommand[],
+	key: string,
+	stream: string,
+): MonitoredCommand[] {
+	const lastClaim = new Map<string, MonitoredCommand>();
+	const granted: MonitoredCommand[] = [];
+	for (const command of commands) {
+		const [name, target] = command.args;
+		if (name === "SET" && target === key)
+			lastClaim.set(command.connection, command);
+		const trims =
+			name === "XTRIM" && target === stream && !command.args.includes("~");
+		const claim = lastClaim.get(command.connection);
+		if (!trims || claim === undefined) continue;
+
+		granted.push(claim);
+		lastClaim.delete(command.connection);
+	}
+	return granted;
+}
+
+function shortestGapMs(commands: readonly MonitoredCommand[]): number {
+	const times = commands.map(({ atMs }) => atMs).sort((a, b) => a - b);
+	return Math.min(...times.slice(1).map((atMs, i) => atMs - (times[i] ?? 0)));
 }
 
 function connectionsRunning(
@@ -262,6 +315,17 @@ describe("RedisBroker", () => {
 			.map(({ name }) => name)
 			.filter((name) => name.startsWith(prefix))
 			.sort();
+	}
+
+	/** Parks a dead letter `frame <id>` at each stream id, written outside flume. */
+	async function parked(
+		subscription: SubscriptionAddress,
+		...ids: string[]
+	): Promise<void> {
+		for (const id of ids)
+			await inspector.xAdd(parkingStreamKey(subscription), id, {
+				[DEAD_LETTER_FIELD]: `frame ${id}`,
+			});
 	}
 
 	async function monitored(
@@ -1068,12 +1132,7 @@ describe("RedisBroker", () => {
 			const topic = uniqueTopic();
 			const broker = await connectedBroker(flumeInstance());
 			await new Declarer(broker.topology).declare(declaration(topic));
-			for (const value of ["e-1", "e-2"])
-				await broker.publish(
-					topic,
-					new Uint8Array([1]),
-					new EventId({ producer: "billing", value }),
-				);
+			await publishEach(broker, topic, ["e-1", "e-2"]);
 
 			const length = await broker.topology.topicLength(topic);
 
@@ -1136,17 +1195,14 @@ describe("RedisBroker", () => {
 
 		it("lists a page of the subscription's entries oldest first after a listed position, each at its stream id", async () => {
 			const charge = chargeOf(uniqueTopic());
-			for (const id of ["1-0", "2-0", "3-0", "4-0"])
-				await inspector.xAdd(parkingStreamKey(charge), id, {
-					[DEAD_LETTER_FIELD]: Buffer.from(id),
-				});
+			await parked(charge, "1-0", "2-0", "3-0", "4-0");
 			const broker = await connectedBroker();
 
 			const page = await listing(broker, charge, { limit: 2, after: "1-0" });
 
 			expect(page).toEqual([
-				{ kind: "frame", position: "2-0", frame: Buffer.from("2-0") },
-				{ kind: "frame", position: "3-0", frame: Buffer.from("3-0") },
+				{ kind: "frame", position: "2-0", frame: Buffer.from("frame 2-0") },
+				{ kind: "frame", position: "3-0", frame: Buffer.from("frame 3-0") },
 			]);
 		});
 
@@ -1292,14 +1348,20 @@ describe("RedisBroker", () => {
 	};
 
 	describe("parking redrive", () => {
-		async function parked(
+		/** Redrives pages of two until a redrive moves nothing. */
+		async function redriveUntilEmpty(
+			broker: Broker,
 			subscription: SubscriptionAddress,
-			...ids: string[]
 		): Promise<void> {
-			for (const id of ids)
-				await inspector.xAdd(parkingStreamKey(subscription), id, {
-					[DEAD_LETTER_FIELD]: `frame ${id}`,
-				});
+			let moved: number;
+			do {
+				({ moved } = await broker.parking.redrive(
+					subscription,
+					{ limit: 2 },
+					frameMover,
+					new AbortController().signal,
+				));
+			} while (moved > 0);
 		}
 
 		async function redriving(
@@ -1468,17 +1530,7 @@ describe("RedisBroker", () => {
 			const brokers = await Promise.all([1, 2, 3].map(() => connectedBroker()));
 
 			await Promise.all(
-				brokers.map(async (broker) => {
-					for (;;) {
-						const outcome = await broker.parking.redrive(
-							charge,
-							{ limit: 2 },
-							frameMover,
-							new AbortController().signal,
-						);
-						if (outcome.moved === 0) return;
-					}
-				}),
+				brokers.map((broker) => redriveUntilEmpty(broker, charge)),
 			);
 
 			expect(await redriven(charge)).toEqual(
@@ -1678,12 +1730,7 @@ describe("RedisBroker", () => {
 					delivered.push(msg);
 				}),
 			);
-			for (const value of ["e-1", "e-2", "e-3", "e-4"])
-				await broker.publish(
-					topic,
-					new Uint8Array([1]),
-					new EventId({ producer: "billing", value }),
-				);
+			await publishEach(broker, topic, ["e-1", "e-2", "e-3", "e-4"]);
 			await pollUntil(
 				"four deliveries are held",
 				() => delivered.length === 4,
@@ -1771,6 +1818,46 @@ describe("RedisBroker", () => {
 				);
 			});
 
+			/** Consumes each subscription on each instance, acknowledging every delivery. */
+			async function acknowledgingOnEach(
+				instances: readonly Broker[],
+				subscriptions: readonly Subscription[],
+			): Promise<void> {
+				for (const broker of instances)
+					for (const subscription of subscriptions) {
+						const prepared = await broker.prepare(
+							subscription,
+							{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: true },
+							async (msg) => {
+								await msg.ack();
+							},
+						);
+						consumers.push(prepared);
+						await prepared.activate();
+					}
+			}
+
+			/** Publishes once from each instance per round, waiting for the round to be trimmed away. */
+			async function publishRoundsTrimmedAway(
+				instances: readonly Broker[],
+				topic: Topic,
+				rounds: number,
+			): Promise<void> {
+				for (let round = 1; round <= rounds; round += 1) {
+					for (const [index, broker] of instances.entries())
+						await broker.publish(
+							topic,
+							new Uint8Array([index]),
+							new EventId({ producer: "billing", value: `${round}-${index}` }),
+						);
+					await pollUntil(
+						`round ${round} is trimmed away`,
+						async () => (await inspector.xLen(topicStreamKey(topic))) === 0,
+						5_000,
+					);
+				}
+			}
+
 			it("runs the trim of a stream at most once a second across every instance", async () => {
 				const topic = uniqueTopic();
 				const stream = topicStreamKey(topic);
@@ -1797,49 +1884,20 @@ describe("RedisBroker", () => {
 					topics: declared.topics,
 					subscriptions,
 				});
-				for (const broker of instances)
-					for (const subscription of subscriptions) {
-						const prepared = await broker.prepare(
-							subscription,
-							{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: true },
-							async (msg) => {
-								await msg.ack();
-							},
-						);
-						consumers.push(prepared);
-						await prepared.activate();
-					}
-				const startedAtMs = performance.now();
-
-				const commands = await monitored(async () => {
-					for (let round = 1; round <= 3; round += 1)
-						for (const [index, broker] of instances.entries()) {
-							await broker.publish(
-								topic,
-								new Uint8Array([index]),
-								new EventId({
-									producer: "billing",
-									value: `${round}-${index}`,
-								}),
-							);
-							await Bun.sleep(100);
-						}
-					await pollUntil(
-						"the topic stream is empty",
-						async () => (await inspector.xLen(stream)) === 0,
-						5_000,
-					);
-				});
-				const elapsedSeconds = Math.floor(
-					(performance.now() - startedAtMs) / 1000,
+				await acknowledgingOnEach(instances, subscriptions);
+				const commands = await monitored(() =>
+					publishRoundsTrimmedAway(instances, topic, 3),
 				);
 
-				const runs = commands.filter(
-					({ args }) =>
-						args[0] === "XTRIM" && args[1] === stream && !args.includes("~"),
-				).length;
-				expect(runs).toBeGreaterThan(0);
-				expect(runs).toBeLessThanOrEqual(elapsedSeconds + 1);
+				const claims = claimsThatTrimmed(
+					commands,
+					acknowledgedTrimKey(topic, stream),
+					stream,
+				);
+				expect(claims.length).toBeGreaterThanOrEqual(2);
+				expect(shortestGapMs(claims)).toBeGreaterThanOrEqual(
+					ACKNOWLEDGED_TRIM_PERIOD_MS - SERVER_EXPIRY_RESOLUTION_MS,
+				);
 			});
 
 			it("reports a trim the server refused for permission to the consumer's lifetime", async () => {
@@ -2019,11 +2077,13 @@ describe("RedisBroker", () => {
 				expect(delivered).toEqual([]);
 			});
 
-			it("keeps one consumer in its group across ten instance restarts", async () => {
-				const topic = uniqueTopic();
-				const { sub } = await subscribed(topic);
-
-				for (let restart = 0; restart < 10; restart++) {
+			/** Starts an instance per restart, has it consume one delivery, and closes it. */
+			async function deliverOnFreshInstances(
+				topic: Topic,
+				sub: Subscription,
+				restarts: number,
+			): Promise<void> {
+				for (let restart = 0; restart < restarts; restart++) {
 					const broker = await connectedBroker();
 					const delivered = Promise.withResolvers<void>();
 					const consumer = await broker.consume(sub, async (msg) => {
@@ -2039,6 +2099,13 @@ describe("RedisBroker", () => {
 					await consumer.stop();
 					await broker.close(new AbortController().signal);
 				}
+			}
+
+			it("keeps one consumer in its group across ten instance restarts", async () => {
+				const topic = uniqueTopic();
+				const { sub } = await subscribed(topic);
+
+				await deliverOnFreshInstances(topic, sub, 10);
 
 				const members = await inspector.xInfoConsumers(
 					topicStreamKey(topic),
@@ -2671,6 +2738,26 @@ describe("RedisBroker", () => {
 				expect([msg.id, msg.deliveryCount]).toEqual([id, 2]);
 			});
 
+			/** Reads the stream's next entry as the competing consumer and marks it idle for a full lease. */
+			async function readAndLeaveIdle(stream: string): Promise<void> {
+				const reply = await inspector.xReadGroup(
+					"shipping:label",
+					"competing",
+					{ key: stream, id: ">" },
+					{ COUNT: 1 },
+				);
+				const read = reply?.[0]?.messages[0]?.id;
+				if (read === undefined) throw new Error(`nothing read on ${stream}`);
+				await inspector.xClaimJustId(
+					stream,
+					"shipping:label",
+					"competing",
+					0,
+					read,
+					{ IDLE: DEFAULT_LEASE_MS },
+				);
+			}
+
 			it("claims it before an entry idle on the topic stream", async () => {
 				const { topic, broker, sub } = await redriven(1);
 				await broker.publish(
@@ -2678,24 +2765,8 @@ describe("RedisBroker", () => {
 					new Uint8Array([1]),
 					new EventId({ producer: "billing", value: "e-1" }),
 				);
-				for (const stream of [redriveStreamKey(sub), topicStreamKey(topic)]) {
-					const reply = await inspector.xReadGroup(
-						"shipping:label",
-						"competing",
-						{ key: stream, id: ">" },
-						{ COUNT: 1 },
-					);
-					const read = reply?.[0]?.messages[0]?.id;
-					if (read === undefined) throw new Error(`nothing read on ${stream}`);
-					await inspector.xClaimJustId(
-						stream,
-						"shipping:label",
-						"competing",
-						0,
-						read,
-						{ IDLE: DEFAULT_LEASE_MS },
-					);
-				}
+				await readAndLeaveIdle(redriveStreamKey(sub));
+				await readAndLeaveIdle(topicStreamKey(topic));
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 
 				consumers.push(
@@ -3484,12 +3555,12 @@ describe("RedisBroker", () => {
 				20_000,
 			);
 
-			for (const value of [1, 2, 3])
-				await broker.publish(
-					healthy.subscriptions[0].topic,
-					new Uint8Array([value]),
-					new EventId({ producer: "billing", value: `e-${value}` }),
-				);
+			await publishEach(
+				broker,
+				healthy.subscriptions[0].topic,
+				["e-1", "e-2", "e-3"],
+				(index) => new Uint8Array([index + 1]),
+			);
 			await pollUntil(
 				"three deliveries settle",
 				() => settled.length === 3,
@@ -3960,6 +4031,22 @@ describe("RedisBroker", () => {
 	});
 
 	describe("when a park finds its subscription's parking stream gone and its entry a tombstone", () => {
+		/** Replaces the subscription's entry with its tombstone and deletes its parking stream, outside flume. */
+		async function retireAndDeleteParking(
+			charge: SubscriptionAddress,
+		): Promise<void> {
+			const address = { kind: "subscription", subscription: charge } as const;
+			const { topology } = await connectedBroker();
+			const stored = await topology.readEntry(address);
+			if (stored.kind === "absent") throw new Error("charge has no entry");
+			await topology.replaceEntry(
+				address,
+				stored.bytes,
+				TopologyEntry.decode(stored.bytes, address.kind).retire().encode(),
+			);
+			await inspector.del(parkingStreamKey(charge));
+		}
+
 		it("stores nothing and ends the subscription as retired", async () => {
 			const topic = uniqueTopic();
 			const charge = new SubscriptionAddress({
@@ -3967,7 +4054,6 @@ describe("RedisBroker", () => {
 				namespace: "billing",
 				name: "charge",
 			});
-			const address = { kind: "subscription", subscription: charge } as const;
 			const received = Promise.withResolvers<void>();
 			const retired = Promise.withResolvers<void>();
 			const flume = new Flume({
@@ -3987,19 +4073,7 @@ describe("RedisBroker", () => {
 			await flume.emit(topic.name, "order-1");
 			await received.promise;
 
-			try {
-				const { topology } = await connectedBroker();
-				const stored = await topology.readEntry(address);
-				if (stored.kind === "absent") throw new Error("charge has no entry");
-				await topology.replaceEntry(
-					address,
-					stored.bytes,
-					TopologyEntry.decode(stored.bytes, address.kind).retire().encode(),
-				);
-				await inspector.del(parkingStreamKey(charge));
-			} finally {
-				retired.resolve();
-			}
+			await retireAndDeleteParking(charge).finally(() => retired.resolve());
 			const outcome = await subscription.terminal;
 
 			expect([
@@ -4196,13 +4270,33 @@ describe("RedisBroker", () => {
 	});
 
 	describe("when the server is unreachable for a minute under publish load", () => {
+		/** A full publish window each second of the outage, each settled before the next second. */
+		async function emitEachSecond(
+			flume: Flume,
+			topic: Topic,
+			clock: FakeClock,
+		): Promise<string[]> {
+			const outcomes: string[] = [];
+			for (let second = 0; second < OUTAGE_SECONDS; second++) {
+				const window = Array.from(
+					{ length: PUBLISH_WINDOW_MAX_COUNT },
+					(_, order) => outcomeOf(flume.emit(topic.name, { second, order })),
+				);
+				outcomes.push(...(await Promise.all(window)));
+				clock.advance(1_000);
+			}
+			return outcomes;
+		}
+
 		it("refuses every emit as disconnected and stores none", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const topic = uniqueTopic();
 			const handler = new HeldHandler();
 			const built: Broker[] = [];
+			const clock = new FakeClock();
 			const flume = new Flume({
 				namespace: "billing",
+				clock,
 				broker: (instance) => {
 					const broker = redisBroker({ url: proxy.url })(instance);
 					built.push(broker);
@@ -4215,8 +4309,11 @@ describe("RedisBroker", () => {
 			flume.on(topic.name, "charge", handler);
 			await flume.start();
 			const slots = 4;
-			for (let order = 0; order < slots; order++)
-				await flume.emit(topic.name, { order });
+			await Promise.all(
+				Array.from({ length: slots }, (_, order) =>
+					flume.emit(topic.name, { order }),
+				),
+			);
 			await pollUntil(
 				"every slot is held",
 				() => handler.running === slots,
@@ -4230,13 +4327,7 @@ describe("RedisBroker", () => {
 				() => !built[0].connected,
 				5_000,
 			);
-			const emits: Promise<string>[] = [];
-			for (let second = 0; second < OUTAGE_SECONDS; second++) {
-				for (let order = 0; order < PUBLISH_WINDOW_MAX_COUNT; order++)
-					emits.push(outcomeOf(flume.emit(topic.name, { second, order })));
-				await new Promise<void>((done) => new SystemClock().after(1_000, done));
-			}
-			const outcomes = await Promise.all(emits);
+			const outcomes = await emitEachSecond(flume, topic, clock);
 			proxy.acceptNew();
 			await pollUntil(
 				"the broker reads connected",
@@ -4253,7 +4344,7 @@ describe("RedisBroker", () => {
 				outcomes: { disconnected: OUTAGE_SECONDS * PUBLISH_WINDOW_MAX_COUNT },
 				storedDuringOutage: 0,
 			});
-		}, 120_000);
+		});
 	});
 
 	describe("connected", () => {

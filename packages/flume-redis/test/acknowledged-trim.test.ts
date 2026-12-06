@@ -154,7 +154,7 @@ describe("AcknowledgedTrim", () => {
 		expect(await remaining(stream)).toEqual(ids);
 	});
 
-	it("holds the stream's trim key for a second under the instance's id", async () => {
+	it("holds the stream's trim key for a second", async () => {
 		const { topic, stream } = uniqueStream();
 		await appended(stream, 1);
 		const trim = trimOf(topic, stream);
@@ -200,13 +200,15 @@ describe("AcknowledgedTrim", () => {
 			await control.ping();
 			await control.ping();
 			const ranWithinTheSecond = (await control.exists(key)) === 1;
+			const scheduled = clock.pendingTimers;
 			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
 			await trim.stop();
 
 			expect({
 				ranWithinTheSecond,
+				scheduled,
 				remaining: await remaining(stream),
-			}).toEqual({ ranWithinTheSecond: false, remaining: [] });
+			}).toEqual({ ranWithinTheSecond: false, scheduled: 1, remaining: [] });
 		});
 
 		it("runs at the end of that second when the clock reads fractions of a millisecond", async () => {

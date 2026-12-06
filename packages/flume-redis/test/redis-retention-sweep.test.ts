@@ -13,6 +13,7 @@ import {
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
+import { pollUntil } from "@joaofnds/flume-test-support";
 import { SimpleError, WatchError } from "redis";
 import { createConnection, RedisConnection } from "../src/redis-connection";
 import {
@@ -395,6 +396,24 @@ describe(RedisRetentionSweep, () => {
 		});
 	}
 
+	/** Waits until the server's time is more than twice the short period past each intent of the topic, when a sweep reads them as dead. */
+	async function intentsOutlived(topic: Topic): Promise<void> {
+		const intents = await control.xRange(sweepIntentKey(topic), "-", "+");
+		const lastAtMs = Math.max(
+			...(intents ?? []).map(({ message }) => Number(message.at)),
+		);
+		await pollUntil(
+			"every intent is older than twice the period",
+			async () => {
+				const [seconds, micros] = await control.time();
+				const nowMs =
+					Number(seconds) * 1000 + Math.floor(Number(micros) / 1000);
+				return nowMs - 2 * SHORT_PERIOD_MS > lastAtMs;
+			},
+			5_000,
+		);
+	}
+
 	/** Releases the topic's sweep lock, as the end of the period it was taken for does. */
 	async function periodPassed(topic: Topic): Promise<void> {
 		await control.del(sweepLockKey(topic));
@@ -698,6 +717,34 @@ describe(RedisRetentionSweep, () => {
 		});
 	});
 
+	it.each(["window", "untilAcknowledged"] as const)(
+		"reads no message of the topic or of its redrive routes while it trims them, under the %s strategy",
+		async (strategy) => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await group(topic, "charge", { read: 2, acknowledged: 1 });
+			const route = await redriven(topic, { group: true, acknowledged: 1 });
+			const commands = await monitored(() => sweepOf(topic, { strategy }));
+
+			const onStreams = commands
+				.filter(
+					(line) =>
+						line.includes(`"${topicStreamKey(topic)}"`) ||
+						line.includes(`"${route}"`),
+				)
+				.map((line) => line.slice(line.indexOf("] ") + 2));
+
+			expect({
+				reads: onStreams.filter((line) =>
+					/^"(XRANGE|XREVRANGE|XREAD|XREADGROUP)"/i.test(line),
+				),
+				trimsRoute: onStreams.some((line) =>
+					line.startsWith(`"XTRIM" "${route}"`),
+				),
+			}).toEqual({ reads: [], trimsRoute: true });
+		},
+	);
+
 	it("ignores a cause it does not know, as a newer version may write one", async () => {
 		const topic = uniqueTopic();
 		await control.hSet(gapsKey(topic), {
@@ -890,24 +937,28 @@ describe(RedisRetentionSweep, () => {
 
 		it("settles that sweep's intent as a gap of unknown size for each subscription with a position once twice the period has passed", async () => {
 			const topic = uniqueTopic();
-			await stored(topic);
+			await stored(topic, NODE_AND_A_HALF_MS);
 			await group(topic, "charge", { read: 0, acknowledged: 0 });
-			await group(topic, "audit", { read: 5, acknowledged: 5 });
+			await group(topic, "audit", { read: 150, acknowledged: 150 });
 			await control.xGroupCreate(topicStreamKey(topic), "inspector", "0");
 			await sweepOf(topic, {
 				by: dying(),
+				cutoffMs: 121,
 				periodMs: SHORT_PERIOD_MS,
 			}).catch(() => {});
-			await Bun.sleep(3 * SHORT_PERIOD_MS);
+			const leftByTheDeadSweep = await control.xLen(topicStreamKey(topic));
+			await intentsOutlived(topic);
 
-			await sweepOf(topic, { periodMs: SHORT_PERIOD_MS });
+			await sweepOf(topic, { cutoffMs: 121, periodMs: SHORT_PERIOD_MS });
 
 			expect({
+				leftByTheDeadSweep,
 				charge: await totalsOf(topic, "charge"),
 				audit: await totalsOf(topic, "audit"),
 				intents: await control.xLen(sweepIntentKey(topic)),
 			}).toEqual({
-				charge: { ...NOTHING, neverDelivered: exact(3), unknown: 1 },
+				leftByTheDeadSweep: 50,
+				charge: { ...NOTHING, neverDelivered: exact(20), unknown: 1 },
 				audit: { ...NOTHING, unknown: 1 },
 				intents: 0,
 			});
@@ -921,7 +972,7 @@ describe(RedisRetentionSweep, () => {
 				by: dying(),
 				periodMs: SHORT_PERIOD_MS,
 			}).catch(() => {});
-			await Bun.sleep(3 * SHORT_PERIOD_MS);
+			await intentsOutlived(topic);
 			const retired = new RedisRetentionSweep(
 				control,
 				new RedisTransactions(
@@ -953,7 +1004,7 @@ describe(RedisRetentionSweep, () => {
 				by: dying(),
 				periodMs: SHORT_PERIOD_MS,
 			}).catch(() => {});
-			await Bun.sleep(3 * SHORT_PERIOD_MS);
+			await intentsOutlived(topic);
 
 			const counted = await reported(topic, { periodMs: SHORT_PERIOD_MS });
 

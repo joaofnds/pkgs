@@ -539,7 +539,7 @@ describe("RedisBroker over maxmemory", () => {
 		await storedLongAgo(stream);
 		await inspector.xGroupCreate(stream, "billing:charge", "0");
 		await using retention = await retentionSweep();
-		const memory = await faults.overMaxmemory();
+		await using memory = await faults.overMaxmemory();
 		await retention.sweep(topic, "window").catch(() => {});
 
 		await memory.end();
