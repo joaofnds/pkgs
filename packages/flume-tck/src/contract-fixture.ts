@@ -485,8 +485,11 @@ export class ContractFixture {
 		return broker.topology.topicLength(new Topic(this.topic));
 	}
 
-	/** Reads the topic's length until it is `length`, within the delivery timeout. */
-	async topicLengthReaching(length: number): Promise<void> {
+	/** Reads the topic's length until it is `length`, within the delivery timeout plus `afterMs`. */
+	async topicLengthReaching(
+		length: number,
+		options?: { afterMs?: number },
+	): Promise<void> {
 		let latest = await this.topicLength();
 		let reading = true;
 		const refreshing = (async () => {
@@ -501,6 +504,7 @@ export class ContractFixture {
 			await this.wait.until(
 				`the topic holds ${length} messages`,
 				() => latest === length,
+				options,
 			);
 		} finally {
 			reading = false;

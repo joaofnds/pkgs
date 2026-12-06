@@ -676,4 +676,16 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			new CreatesTopicsWithStrategy(healthy, "untilAcknowledged"),
 		failsOn: "a window topic keeps a message every subscription acknowledged",
 	},
+	"keeps nothing on an untilAcknowledged topic no subscription reads": {
+		decorator: () => (healthy) =>
+			new CreatesTopicsWithStrategy(healthy, "window"),
+		failsOn: "the topic holds 0 messages",
+	},
+	"keeps every message inside its age on a window topic no subscription reads":
+		{
+			decorator: () => (healthy) =>
+				new CreatesTopicsWithStrategy(healthy, "untilAcknowledged"),
+			failsOn:
+				"a window topic keeps every message inside its age while no subscription reads it",
+		},
 };

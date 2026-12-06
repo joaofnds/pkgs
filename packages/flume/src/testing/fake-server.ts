@@ -109,11 +109,13 @@ export class FakeServer {
 			storedAtMs,
 			route: "topic",
 		};
-		this.held.set(topic.name, [...(this.held.get(topic.name) ?? []), entry]);
-
 		const groups = [...this.groups.values()].filter((group) =>
 			group.sub.topic.equals(topic),
 		);
+		const strategy = this.retentions.get(topic.name)?.strategy;
+		if (groups.length === 0 && strategy === "untilAcknowledged") return;
+
+		this.held.set(topic.name, [...(this.held.get(topic.name) ?? []), entry]);
 		for (const group of groups) group.owe(entry.id);
 		for (const group of groups) group.offer(entry);
 	}
