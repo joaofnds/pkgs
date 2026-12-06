@@ -57,6 +57,7 @@ import { GuardedProbe } from "./guarded-probe";
 import { LossCheckingConsumer } from "./loss-checking-consumer";
 import { ParkedMessage, parkedMessage } from "./parked-message";
 import { admitParking } from "./parking-admission";
+import { PositionRecreatingConsumer } from "./position-recreating-consumer";
 import { redriveRules } from "./redrive-rules";
 import { RegistrationClosedError } from "./registration-closed-error";
 import { RetentionSweeper } from "./retention-sweeper";
@@ -206,11 +207,20 @@ export class Flume {
 		);
 		this.declarer = new Declarer(broker.topology);
 		this.worker = new Worker(
-			new LossCheckingConsumer(
-				broker,
-				(subscription) => this.declarer.endingOf(subscription),
+			new PositionRecreatingConsumer({
+				consumer: new LossCheckingConsumer(
+					broker,
+					(subscription) => this.declarer.endingOf(subscription),
+					clock,
+				),
+				recreate: (subscription) =>
+					broker.topology.createPosition(subscription, "new"),
+				lost: (subscription) => {
+					void this.sweeper.lost(subscription, "messages");
+				},
 				clock,
-			),
+				random,
+			}),
 			codec,
 			clock,
 			this.serverClock,
