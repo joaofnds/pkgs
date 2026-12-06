@@ -838,11 +838,11 @@ describe("RedisBroker", () => {
 		const THRESHOLD_MS = 3 * MIN_LEASE_MS;
 		const GONE_INSTANCE = "00000000deadbeef";
 
-		function refreshingCache(topic: Topic): Flume {
+		function refreshingCache(topic: Topic, probe = new FakeProbe()): Flume {
 			const flume = new Flume({
 				namespace: "billing",
 				broker: redisBroker({ url: brokerUrl() }),
-				probe: new FakeProbe(),
+				probe,
 			});
 			flumes.push(flume);
 			flume.topic(topic.name, {
@@ -862,7 +862,8 @@ describe("RedisBroker", () => {
 
 		it("destroys its position's group once two observations a threshold apart show it idle, and never the group of a live instance blocked in a read", async () => {
 			const topic = uniqueTopic();
-			const live = [refreshingCache(topic), refreshingCache(topic)];
+			const probes = [new FakeProbe(), new FakeProbe()];
+			const live = probes.map((probe) => refreshingCache(topic, probe));
 			await Promise.all(live.map((flume) => flume.start()));
 			const stream = topicStreamKey(topic);
 			const read = `billing:refresh-cache:b:${GONE_INSTANCE}`;
@@ -884,11 +885,13 @@ describe("RedisBroker", () => {
 			expect({
 				waitedAThreshold: performance.now() - gone >= THRESHOLD_MS,
 				groups: await groupsOf(topic),
+				liveGaps: probes.flatMap((probe) => probe.gapCalls),
 			}).toEqual({
 				waitedAThreshold: true,
 				groups: live
 					.map((flume) => `billing:refresh-cache:b:${flume.instanceId}`)
 					.sort(),
+				liveGaps: [],
 			});
 		}, 90_000);
 
