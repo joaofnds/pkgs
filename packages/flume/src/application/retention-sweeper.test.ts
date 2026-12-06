@@ -619,7 +619,7 @@ describe(RetentionSweeper, () => {
 	});
 
 	describe("when the broker refuses a sweep for permission", () => {
-		it("reports the refusal once and sweeps the topic no more", async () => {
+		it("sweeps the topic again next period, so the broker runs the steps it may", async () => {
 			const refused = new SweepRefusedError("permission");
 			store.failWith(refused);
 			const started = sweeper(0);
@@ -628,11 +628,13 @@ describe(RetentionSweeper, () => {
 
 			await elapse(4_800);
 			await elapse(4_800);
-			await elapse(4_800);
 
 			expect({ failures, sweeps: store.sweeps.length }).toEqual({
-				failures: [{ topic: orders, cause: refused }],
-				sweeps: 1,
+				failures: [
+					{ topic: orders, cause: refused },
+					{ topic: orders, cause: refused },
+				],
+				sweeps: 2,
 			});
 		});
 
@@ -669,6 +671,7 @@ describe(RetentionSweeper, () => {
 			expect(store.sweeps.map(({ topic }) => topic.name)).toEqual([
 				"orders",
 				"refunds",
+				"orders",
 				"refunds",
 			]);
 		});

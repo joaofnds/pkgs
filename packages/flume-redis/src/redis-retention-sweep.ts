@@ -4,10 +4,11 @@ import {
 	LostResource,
 	ParkedExpiry,
 	ParkingSweep,
-	RetentionStrategy,
+	PermittedSteps,
 	RetentionSweep,
 	SubscriptionAddress,
 	SubscriptionGaps,
+	SweepPermissions,
 	SweepRefusedError,
 	SweptGap,
 	Topic,
@@ -71,6 +72,8 @@ type Chunk =
 			readonly counts: readonly SweptGap[];
 	  };
 
+type Claim = "claimed" | "held" | "refused";
+
 interface Increment {
 	readonly field: string;
 	readonly count: number;
@@ -85,39 +88,75 @@ interface Increment {
  * cutoff, and counts them into its expired parked messages.
  */
 export class RedisRetentionSweep implements RetentionSweep {
+	private readonly permissions = new SweepPermissions((cause) =>
+		isErrorCode(cause, "NOPERM"),
+	);
+
 	constructor(
 		private readonly control: RedisConnection,
 		private readonly transactions: RedisTransactions,
 		private readonly instanceId: string,
 	) {}
 
-	async sweep({
-		topic,
-		strategy,
-		cutoffMs,
-		periodMs,
-		signal,
-		counted,
-		parkings,
-		expired,
-	}: TopicSweep): Promise<void> {
+	/** An instance that lacks the rights for a step leaves the lock alone, so an instance that holds them sweeps the topic each period. */
+	async sweep(sweep: TopicSweep): Promise<void> {
+		const { topic, periodMs } = sweep;
+		const steps = this.permissions.steps(topic);
+		let claim: Claim | undefined;
 		try {
-			if ((await this.claim(topic, periodMs)) === "held") return;
+			if (!steps.lacksRights)
+				claim = await steps.run(sweepLockKey(topic), () =>
+					this.claim(topic, periodMs),
+				);
 		} catch (cause) {
 			throw refusalOf(cause);
 		}
+		if (claim === "held") return;
 
 		try {
-			await this.trimAcknowledgedStreams(topic, strategy);
-			await this.settleDeadIntents(topic, periodMs, { counted, expired });
-			await this.trimTopic(topic, cutoffMs, { signal, counted });
-
-			for (const parking of parkings)
-				await this.trimParking(parking, { signal, expired });
+			await this.runSteps(steps, sweep);
 		} catch (cause) {
 			await this.release(topic);
 			throw refusalOf(cause);
 		}
+
+		const refusal = steps.refusal();
+		if (refusal === undefined) return;
+
+		await this.release(topic);
+		throw refusal;
+	}
+
+	private async runSteps(
+		steps: PermittedSteps,
+		{
+			topic,
+			strategy,
+			cutoffMs,
+			periodMs,
+			signal,
+			counted,
+			parkings,
+			expired,
+		}: TopicSweep,
+	): Promise<void> {
+		const stream = topicStreamKey(topic);
+		if (strategy === "untilAcknowledged")
+			await steps.run(stream, () => this.trimPresent(stream, "everything"));
+		await steps.run(subscriptionIndexKey(topic), () =>
+			this.trimRedriveStreams(steps, topic),
+		);
+		await steps.run(sweepIntentKey(topic), () =>
+			this.settleDeadIntents(topic, periodMs, { counted, expired }),
+		);
+		await steps.run(stream, () =>
+			this.trimTopic(topic, cutoffMs, { signal, counted }),
+		);
+
+		for (const parking of parkings)
+			await steps.run(parkingStreamKey(parking.subscription), () =>
+				this.trimParking(parking, { signal, expired }),
+			);
 	}
 
 	/** A sweep that failed saves no other instance any work, so it frees the topic for another instance to sweep this period. */
@@ -136,10 +175,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 	}
 
 	/** The lock saves duplicate work alone, since every step is correct without it, so a sweep the server refuses it for memory runs all the same. */
-	private async claim(
-		topic: Topic,
-		periodMs: number,
-	): Promise<"claimed" | "held" | "refused"> {
+	private async claim(topic: Topic, periodMs: number): Promise<Claim> {
 		try {
 			const reply = await this.control.set(
 				sweepLockKey(topic),
@@ -213,18 +249,17 @@ export class RedisRetentionSweep implements RetentionSweep {
 	}
 
 	/** Uses no transaction, so it runs ahead of the steps that need one and frees memory where the server refuses them. */
-	private async trimAcknowledgedStreams(
+	private async trimRedriveStreams(
+		steps: PermittedSteps,
 		topic: Topic,
-		strategy: RetentionStrategy,
 	): Promise<void> {
-		if (strategy === "untilAcknowledged")
-			await this.trimPresent(topicStreamKey(topic), "everything");
-
 		const groups = await this.control.sMembers(subscriptionIndexKey(topic));
 		for (const group of groups) {
 			const subscription = subscriptionOfGroup(topic, group);
-			if (subscription !== undefined)
-				await this.trimPresent(redriveStreamKey(subscription), "nothing");
+			if (subscription === undefined) continue;
+
+			const stream = redriveStreamKey(subscription);
+			await steps.run(stream, () => this.trimPresent(stream, "nothing"));
 		}
 	}
 

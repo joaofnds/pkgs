@@ -113,7 +113,7 @@ export interface Probe {
 	topologyRereadFailed?(failure: TopologyRereadFailureObservation): void;
 	/** A read of the subscription failed without ending it, or the broker refused to end a waiting read as the consumer stopped. */
 	readFailed?(sub: SubscriptionObservation, error: FailureObservation): void;
-	/** A step of the retention sweep on the topic failed, and runs again at its next turn. */
+	/** A step of the retention sweep on the topic failed, and runs again at its next turn, except a step refused for permission, which this instance skips until it restarts. */
 	sweepFailed?(topic: TopicObservation, error: SweepFailureObservation): void;
 	/** A sweep added the count to the subscription's gap totals. The totals `status()` reports are authoritative, and this report is best-effort. */
 	gap?(gap: GapObservation): void;

@@ -1312,38 +1312,55 @@ describe(RedisRetentionSweep, () => {
 		});
 	});
 
-	describe("when its user may not trim the topic", () => {
-		async function sweepAs(
-			rules: readonly string[],
-		): Promise<AsyncDisposable & { readonly by: RedisRetentionSweep }> {
-			const name = `sweep-test-${random.id()}`;
-			await control.aclSetUser(name, ["on", `>${name}`, ...rules]);
-			const url = new URL(brokerUrl());
-			url.username = name;
-			url.password = name;
-			const connections = [`${name}-control`, `${name}-transaction`].map(
-				(connection) =>
-					createConnection({ url: url.toString(), name: connection, random }),
-			);
-			await Promise.all(connections.map((connection) => connection.connect()));
-			const [userControl, userTransaction] = connections as [
-				RedisConnection,
-				RedisConnection,
-			];
+	/** Rules that refuse every trim but those of `stream`. */
+	function trimOnly(stream: string): readonly string[] {
+		return ["~*", "&*", "+@all", "-xtrim", `(~${stream} +xtrim)`];
+	}
 
-			return {
-				by: new RedisRetentionSweep(
-					userControl,
-					new RedisTransactions(userTransaction),
-					INSTANCE_ID,
-				),
-				[Symbol.asyncDispose]: async () => {
-					for (const connection of connections) connection.destroy();
-					await control.aclDelUser(name);
-				},
-			};
+	/** How often the server refused `user` a command on `key`. */
+	async function deniedOn(user: string, key: string): Promise<number> {
+		const entries = await control.aclLog();
+		return entries
+			.filter(({ username, object }) => username === user && object === key)
+			.reduce((total, { count }) => total + Number(count), 0);
+	}
+
+	async function sweepAs(rules: readonly string[]): Promise<
+		AsyncDisposable & {
+			readonly by: RedisRetentionSweep;
+			readonly name: string;
 		}
+	> {
+		const name = `sweep-test-${random.id()}`;
+		await control.aclSetUser(name, ["on", `>${name}`, ...rules]);
+		const url = new URL(brokerUrl());
+		url.username = name;
+		url.password = name;
+		const connections = [`${name}-control`, `${name}-transaction`].map(
+			(connection) =>
+				createConnection({ url: url.toString(), name: connection, random }),
+		);
+		await Promise.all(connections.map((connection) => connection.connect()));
+		const [userControl, userTransaction] = connections as [
+			RedisConnection,
+			RedisConnection,
+		];
 
+		return {
+			by: new RedisRetentionSweep(
+				userControl,
+				new RedisTransactions(userTransaction),
+				INSTANCE_ID,
+			),
+			name,
+			[Symbol.asyncDispose]: async () => {
+				for (const connection of connections) connection.destroy();
+				await control.aclDelUser(name);
+			},
+		};
+	}
+
+	describe("when its user may not trim the topic", () => {
 		it("refuses the sweep for permission, keeping the server's error, and removes and counts nothing", async () => {
 			const topic = uniqueTopic();
 			const ids = await stored(topic);
@@ -1383,6 +1400,98 @@ describe(RedisRetentionSweep, () => {
 			await sweepOf(topic, { by: user.by }).catch(() => {});
 
 			expect(await control.exists(sweepLockKey(topic))).toBe(0);
+		});
+
+		it("expires the parked messages of a parking it may trim all the same", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic);
+			await parked(charge(topic));
+			await using user = await sweepAs(
+				trimOnly(parkingStreamKey(charge(topic))),
+			);
+
+			const refusal = await sweepOf(topic, {
+				by: user.by,
+				parkings: [{ subscription: charge(topic), cutoffMs: CUTOFF_MS }],
+			}).then(
+				() => "swept",
+				(error: unknown) => error,
+			);
+
+			expect({
+				refusal,
+				remaining: await remaining(topic),
+				parked: await expiredOf(topic, "charge"),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "permission",
+				}),
+				remaining: ids,
+				parked: { expired: 3, unknown: 0 },
+			});
+		});
+
+		it("skips the refused trim on its later sweeps and reports no refusal again", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await using user = await sweepAs(
+				trimOnly(parkingStreamKey(charge(topic))),
+			);
+			await sweepOf(topic, { by: user.by }).catch(() => {});
+
+			const later = await sweepOf(topic, { by: user.by }).then(
+				() => "swept",
+				(error: unknown) => error,
+			);
+
+			expect({
+				later,
+				refusedTrims: await deniedOn(user.name, topicStreamKey(topic)),
+			}).toEqual({ later: "swept", refusedTrims: 1 });
+		});
+
+		it("leaves the topic's sweep lock to another instance on its later sweeps", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await using user = await sweepAs(
+				trimOnly(parkingStreamKey(charge(topic))),
+			);
+			await sweepOf(topic, { by: user.by }).catch(() => {});
+
+			await sweepOf(topic, { by: user.by });
+
+			expect(await control.exists(sweepLockKey(topic))).toBe(0);
+		});
+	});
+
+	describe("when its user may not trim a parking", () => {
+		it("trims the topic all the same", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic);
+			const parkedIds = await parked(charge(topic));
+			await using user = await sweepAs(trimOnly(topicStreamKey(topic)));
+
+			const refusal = await sweepOf(topic, {
+				by: user.by,
+				parkings: [{ subscription: charge(topic), cutoffMs: CUTOFF_MS }],
+			}).then(
+				() => "swept",
+				(error: unknown) => error,
+			);
+
+			expect({
+				refusal,
+				remaining: await remaining(topic),
+				parked: await idsOf(parkingStreamKey(charge(topic))),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "permission",
+				}),
+				remaining: ids.slice(3),
+				parked: parkedIds,
+			});
 		});
 	});
 

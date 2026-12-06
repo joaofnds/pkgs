@@ -5,10 +5,11 @@ import {
 	ParkedExpiry,
 	ParkedExpiryTotals,
 	ParkingSweep,
+	PermittedSteps,
 	RetentionSweep,
 	SubscriptionAddress,
 	SubscriptionGaps,
-	SweepRefusedError,
+	SweepPermissions,
 	SweptGap,
 	Topic,
 	TopicSweep,
@@ -77,26 +78,36 @@ const NO_LOSSES: Losses = { unknown: 0, parkedUnknown: 0 };
  * this one, which leaves the topic to that sweep.
  */
 export class NatsRetentionSweep implements RetentionSweep {
+	private readonly permissions = new SweepPermissions(deniedPermission);
+
 	constructor(private readonly session: () => JetStreamSession) {}
 
+	/** A refusal for permission that no purge step holds back refuses the whole sweep of the topic. */
 	async sweep(sweep: TopicSweep): Promise<void> {
+		const steps = this.permissions.steps(sweep.topic);
 		try {
-			await this.purge(sweep);
+			await steps.run(gapRecordSubject(sweep.topic), () =>
+				this.purge(sweep, steps),
+			);
 		} catch (cause) {
 			if (isApiError(cause, JetStreamApiCodes.StreamWrongLastSequence)) return;
-			if (deniedPermission(cause))
-				throw new SweepRefusedError("permission", cause);
 			throw cause;
 		}
+
+		const refusal = steps.refusal();
+		if (refusal !== undefined) throw refusal;
 	}
 
+	/** A dead sweep's intent waits for an instance that may run each purge it names, since its counts hold only once those purges have run. */
 	private async purge(
 		sweep: TopicSweep,
+		steps: PermittedSteps,
 		completedDeadSweep = false,
 	): Promise<void> {
 		const { topic, periodMs, signal, counted, expired } = sweep;
 		const { manager } = this.session();
 		const stream = topicStreamName(topic);
+		const parkingStream = parkingStreamName(topic);
 		if (signal.aborted) return;
 
 		const stored = await this.read(topic);
@@ -109,11 +120,19 @@ export class NatsRetentionSweep implements RetentionSweep {
 
 			const bounds = await removable(sweep, info, manager);
 			const parkings = within(intent.parkings ?? {}, bounds.parkings);
-			await purgedBelow(manager, stream, {
-				first: bounds.first,
-				purgeBelow: Math.min(intent.purgeBelow, bounds.purgeBelow),
-			});
-			await purgedParkings(manager, topic, parkings);
+			await steps.run(stream, () =>
+				purgedBelow(manager, stream, {
+					first: bounds.first,
+					purgeBelow: Math.min(intent.purgeBelow, bounds.purgeBelow),
+				}),
+			);
+			if (!steps.permitted(stream)) return;
+
+			await steps.run(parkingStream, () =>
+				purgedParkings(manager, topic, parkings),
+			);
+			if (!steps.permitted(parkingStream)) return;
+
 			const lost = unknownExpiries(topic, intent.parkings ?? {});
 			await this.write(topic, stored.sequence, {
 				totals: added(totals, intent.counts),
@@ -121,29 +140,23 @@ export class NatsRetentionSweep implements RetentionSweep {
 			});
 			for (const gap of sweptGaps(topic, intent.counts)) counted(gap);
 			for (const expiry of lost) expired(expiry);
-			return this.purge(sweep, true);
+			return this.purge(sweep, steps, true);
 		}
+		const sweptAtMs = stored.record.sweptAtMs ?? stored.writtenAtMs;
 		if (
 			!completedDeadSweep &&
-			stored.writtenAtMs > serverTimeMs(info) - RECENT_FINISH_SHARE * periodMs
+			sweptAtMs > serverTimeMs(info) - RECENT_FINISH_SHARE * periodMs
 		)
 			return;
 
-		const { first, purgeBelow, parkings } = await removable(
-			sweep,
-			info,
-			manager,
-		);
-		const counts: Record<string, Totals> = {};
-		for await (const consumer of manager.consumers.list(stream)) {
-			if (subscriptionOfConsumer(topic, consumer.name) === undefined) continue;
-
-			const position = positionOf(consumer);
-			counts[consumer.name] = {
-				...positionGaps(position, { first, purgeBelow }),
-				unknown: removedOutside(position, first) ? 1 : 0,
-			};
-		}
+		const bounds = await removable(sweep, info, manager);
+		const purgesTopic = steps.permitted(stream);
+		const { first } = bounds;
+		const purgeBelow = purgesTopic ? bounds.purgeBelow : first;
+		const parkings = steps.permitted(parkingStream) ? bounds.parkings : {};
+		const counts = purgesTopic
+			? await gapCounts(manager, topic, { first, purgeBelow })
+			: {};
 		if (
 			purgeBelow === first &&
 			Object.keys(parkings).length === 0 &&
@@ -155,14 +168,23 @@ export class NatsRetentionSweep implements RetentionSweep {
 			...stored.record,
 			intent: { purgeBelow, counts, parkings },
 		});
-		await purgedBelow(manager, stream, { first, purgeBelow });
-		const purged = await purgedParkings(manager, topic, parkings);
+		if (purgesTopic)
+			await steps.run(stream, () =>
+				purgedBelow(manager, stream, { first, purgeBelow }),
+			);
+		const purged =
+			(await steps.run(parkingStream, () =>
+				purgedParkings(manager, topic, parkings),
+			)) ?? [];
 
+		const purgedTopic = purgesTopic && steps.permitted(stream);
+		const landed = purgedTopic ? counts : {};
 		await this.write(topic, intended, {
-			totals: added(totals, counts),
+			totals: added(totals, landed),
 			parked: parkedAdded(parked, purged),
+			...(purgedTopic ? {} : { sweptAtMs }),
 		});
-		for (const gap of sweptGaps(topic, counts)) counted(gap);
+		for (const gap of sweptGaps(topic, landed)) counted(gap);
 		for (const expiry of purged) expired(expiry);
 	}
 
@@ -284,6 +306,25 @@ async function removable(
 		purgeBelow: Math.max(first, below),
 		parkings: await parkingSequences(manager, topic, parkings),
 	};
+}
+
+/** What purging the stream below `purgeBelow` takes from each subscription that has not read it, and each removal outside flume it has yet to count. */
+async function gapCounts(
+	manager: JetStreamManager,
+	topic: Topic,
+	bounds: { first: number; purgeBelow: number },
+): Promise<Record<string, Totals>> {
+	const counts: Record<string, Totals> = {};
+	for await (const consumer of manager.consumers.list(topicStreamName(topic))) {
+		if (subscriptionOfConsumer(topic, consumer.name) === undefined) continue;
+
+		const position = positionOf(consumer);
+		counts[consumer.name] = {
+			...positionGaps(position, bounds),
+			unknown: removedOutside(position, bounds.first) ? 1 : 0,
+		};
+	}
+	return counts;
 }
 
 /** Each parking sequence `recorded` names, lowered to the one `bounds` allows, and none `bounds` lacks. */

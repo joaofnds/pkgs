@@ -12,6 +12,8 @@ export interface GapRecord {
 	readonly totals: Readonly<Record<string, Totals>>;
 	readonly parked?: Readonly<Record<string, ParkedExpiryTotals>>;
 	readonly intent?: Intent;
+	/** Server time of the last sweep that purged the topic, written by a sweep that purged only parkings, since the record's own time then tells when that sweep ran. */
+	readonly sweptAtMs?: number;
 }
 
 /** What a sweep records before it purges, so a sweep that finds it dead can complete it. */
@@ -34,15 +36,16 @@ export function gapRecordOf(message: StoredMsg): GapRecord {
 	const value = jsonOf(message);
 	if (!isObject(value)) throw new GapRecordInvalidError(message.subject);
 
-	const { totals, parked, intent } = value;
+	const { totals, parked, intent, sweptAtMs } = value;
 	if (
 		!recordOf(totals, isTotals) ||
 		(parked !== undefined && !recordOf(parked, isParked)) ||
-		(intent !== undefined && !isIntent(intent))
+		(intent !== undefined && !isIntent(intent)) ||
+		(sweptAtMs !== undefined && !isCount(sweptAtMs))
 	)
 		throw new GapRecordInvalidError(message.subject);
 
-	return { totals, parked, intent };
+	return { totals, parked, intent, sweptAtMs };
 }
 
 export function lossRecordOf(message: StoredMsg): LossRecord {

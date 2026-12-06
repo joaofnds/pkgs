@@ -19,7 +19,6 @@ import {
 	SubscriptionGaps,
 	SweptGap,
 } from "../ports/retention-sweep";
-import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { TopologyStore } from "../ports/topology-store";
 import { ServerClock } from "./server-clock";
 
@@ -52,7 +51,6 @@ export class RetentionSweeper {
 	private readonly retentions = new Map<string, TopicSettings>();
 	private readonly turns = new Map<string, CancelTimer>();
 	private readonly totals = new Map<string, readonly SubscriptionGaps[]>();
-	private readonly refused = new Set<string>();
 	private readonly inFlight = new Set<Promise<void>>();
 	private readonly unrecordedLosses = new Map<string, Loss[]>();
 	private running = false;
@@ -255,8 +253,7 @@ export class RetentionSweeper {
 			if (entry?.state === "retired")
 				await this.deletePosition(topic, subscription);
 
-		if (!this.refused.has(topic.key()))
-			await this.remove(topic, retention, periodMs, signal, listed);
+		await this.remove(topic, retention, periodMs, signal, listed);
 	}
 
 	private async deletePosition(
@@ -270,7 +267,6 @@ export class RetentionSweeper {
 		}
 	}
 
-	/** A refusal for permission holds until a restart, so the instances that hold the rights sweep the topic. */
 	private async remove(
 		topic: Topic,
 		{ strategy, maxAgeMs }: TopicSettings,
@@ -293,8 +289,6 @@ export class RetentionSweeper {
 				expired,
 			});
 		} catch (cause) {
-			if (cause instanceof SweepRefusedError && cause.reason === "permission")
-				this.refused.add(topic.key());
 			this.failed(topic, cause);
 		}
 	}
