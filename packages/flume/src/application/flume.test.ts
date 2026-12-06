@@ -3854,10 +3854,10 @@ describe(Flume, () => {
 					declaredAt: startedAt.getTime(),
 					state: "active",
 					settings: {
-					strategy: "untilAcknowledged",
-					maxAgeMs: 86_400_000,
-					deduplicationWindowMs: 120_000,
-				},
+						strategy: "untilAcknowledged",
+						maxAgeMs: 86_400_000,
+						deduplicationWindowMs: 120_000,
+					},
 				});
 			});
 
@@ -3925,10 +3925,10 @@ describe(Flume, () => {
 
 					expect(server.topicEntry("orders")).toMatchObject({
 						settings: {
-					strategy: "untilAcknowledged",
-					maxAgeMs: 86_400_000,
-					deduplicationWindowMs: 120_000,
-				},
+							strategy: "untilAcknowledged",
+							maxAgeMs: 86_400_000,
+							deduplicationWindowMs: 120_000,
+						},
 					});
 				});
 			});
