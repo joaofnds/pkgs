@@ -167,7 +167,6 @@ export class NatsTopologyStore implements TopologyStore {
 				name: topicStreamName(declaration.topic),
 				subjects: [topicSubject(declaration.topic)],
 				...topicStreamConfig(declaration, this.replicas),
-				allow_direct: true,
 			});
 		} catch (cause) {
 			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
@@ -241,7 +240,6 @@ export class NatsTopologyStore implements TopologyStore {
 				retention: RetentionPolicy.Workqueue,
 				duplicate_window: MOVE_DUPLICATE_WINDOW,
 				num_replicas: this.replicas,
-				allow_direct: true,
 			});
 		} catch (cause) {
 			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
@@ -269,7 +267,6 @@ export class NatsTopologyStore implements TopologyStore {
 				subjects: [parkingSubjects(topic)],
 				duplicate_window: MOVE_DUPLICATE_WINDOW,
 				num_replicas: this.replicas,
-				allow_direct: true,
 			});
 		} catch (cause) {
 			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
@@ -341,7 +338,6 @@ export class NatsTopologyStore implements TopologyStore {
 				max_msgs_per_subject: 1,
 				discard: DiscardPolicy.New,
 				num_replicas: this.replicas,
-				allow_direct: true,
 			});
 		} catch (cause) {
 			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;

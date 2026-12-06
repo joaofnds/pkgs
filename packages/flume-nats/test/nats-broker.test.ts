@@ -1372,7 +1372,6 @@ describe("NatsBroker", () => {
 				expect.objectContaining({
 					subjects: [`flume.p.${token}.>`],
 					duplicate_window: nanos(4 * MAX_LEASE_MS),
-					allow_direct: true,
 				}),
 			);
 		});
@@ -1390,9 +1389,25 @@ describe("NatsBroker", () => {
 					subjects: [`flume.r.${token}.>`],
 					retention: RetentionPolicy.Workqueue,
 					duplicate_window: nanos(4 * MAX_LEASE_MS),
-					allow_direct: true,
 				}),
 			);
+		});
+
+		it.each([
+			["record", () => "flume_topology"],
+			["topic", (token: string) => `flume__${token}`],
+			["parking", (token: string) => `flume__${token}__park`],
+			["redrive", (token: string) => `flume__${token}__redrive`],
+		])("creates the %s stream without direct reads", async (_, streamOf) => {
+			const { topic, token } = uniqueTopic();
+			await deleteRecordStream();
+			const broker = await connectedBroker();
+
+			await new Declarer(broker.topology).declare(declaration(topic));
+
+			expect(
+				(await manager.streams.info(streamOf(token))).config.allow_direct,
+			).toBe(false);
 		});
 
 		it("creates the subscription's redrive consumer on its own redrive subject, from the start", async () => {
@@ -1992,7 +2007,7 @@ describe("NatsBroker", () => {
 			expect(page).toEqual([]);
 		});
 
-		it("rejects with the server's error when the parking stream another writer created serves no direct reads", async () => {
+		it("lists the entries of a parking stream another writer created without direct reads", async () => {
 			const { topic, token } = uniqueTopic();
 			await manager.streams.add({
 				name: `flume__${token}__park`,
@@ -2000,17 +2015,20 @@ describe("NatsBroker", () => {
 				allow_direct: false,
 			});
 			const broker = await connectedBroker();
-
-			const refusal = await listing(broker, labelPrintOf(topic), {
-				limit: 10,
-			});
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: RequestError,
-					message: expect.stringContaining("no responders"),
-				}),
+			const position = await parked(
+				`flume.p.${token}.shipping.label_print`,
+				"parked",
 			);
+
+			const page = await listing(broker, labelPrintOf(topic), { limit: 10 });
+
+			expect(page).toEqual([
+				{
+					kind: "frame",
+					position,
+					frame: new TextEncoder().encode("parked"),
+				},
+			]);
 		});
 
 		it("rejects with its signal's reason once the signal aborts, reading no further", async () => {

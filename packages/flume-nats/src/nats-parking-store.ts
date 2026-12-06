@@ -10,8 +10,14 @@ import {
 	TopologyReadRefusedError,
 	unlistedPosition,
 } from "@joaofnds/flume";
-import { JetStreamManager, StoredMsg } from "@nats-io/jetstream";
-import { RequestError } from "@nats-io/transport-node";
+import {
+	JetStreamApiCodes,
+	JetStreamApiError,
+	JetStreamManager,
+	MsgRequest,
+	NextMsgRequest,
+	StoredMsg,
+} from "@nats-io/jetstream";
 import { deleteParked } from "./delete-parked";
 import {
 	parkingStreamName,
@@ -157,18 +163,15 @@ async function nextStored(
 	subject: string,
 	seq: number,
 ): Promise<StoredMsg | null> {
+	const query: NextMsgRequest = { seq, next_by_subj: subject };
 	try {
-		return await manager.direct.getMessage(stream, {
-			seq,
-			next_by_subj: subject,
-		});
+		return await manager.streams.getMessage(stream, query as MsgRequest);
 	} catch (cause) {
 		if (deniedPermission(cause))
 			throw new TopologyReadRefusedError("permission", cause);
 		if (
-			cause instanceof RequestError &&
-			cause.isNoResponders() &&
-			(await streamIsMissing(manager.streams, stream))
+			cause instanceof JetStreamApiError &&
+			cause.code === JetStreamApiCodes.StreamNotFound
 		)
 			return null;
 
