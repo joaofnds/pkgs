@@ -177,6 +177,20 @@ function uniqueTopic(): TestTopic {
 	return { topic: new Topic(`orders.${id}`), token: `orders_${id}` };
 }
 
+/** Publishes one message per value, in order, holding the value under the event id `e-<value>`. */
+async function publishedEach(
+	broker: Broker,
+	topic: Topic,
+	values: readonly number[],
+): Promise<void> {
+	for (const value of values)
+		await broker.publish(
+			topic,
+			new Uint8Array([value]),
+			new EventId({ producer: "billing", value: `e-${value}` }),
+		);
+}
+
 describe("NatsBroker", () => {
 	let inspector: NatsConnection;
 	let manager: JetStreamManager;
@@ -773,6 +787,20 @@ describe("NatsBroker", () => {
 	});
 
 	describe("when the server is unreachable for a minute under publish load", () => {
+		/** Emits a full publish window in each second of the outage, a second apart on the system clock, and returns the outcome of every emit. */
+		async function emitEachSecond(flume: Flume, topic: Topic): Promise<string[]> {
+			const emits: Promise<string>[] = [];
+			for (let second = 0; second < OUTAGE_SECONDS; second++) {
+				emits.push(
+					...Array.from({ length: PUBLISH_WINDOW_MAX_COUNT }, (_, order) =>
+						outcomeOf(flume.emit(topic.name, { second, order })),
+					),
+				);
+				await new Promise<void>((done) => new SystemClock().after(1_000, done));
+			}
+			return Promise.all(emits);
+		}
+
 		it("refuses every emit as disconnected, stores none and sends at most one acknowledgement and one extension per held slot", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const { topic, token } = uniqueTopic();
@@ -793,8 +821,11 @@ describe("NatsBroker", () => {
 			flume.on(topic.name, "charge", handler);
 			await flume.start();
 			const slots = 4;
-			for (let order = 0; order < slots; order++)
-				await flume.emit(topic.name, { order });
+			await Promise.all(
+				Array.from({ length: slots }, (_, order) =>
+					flume.emit(topic.name, { order }),
+				),
+			);
 			await pollUntil(
 				"every slot is held",
 				() => handler.running === slots,
@@ -805,13 +836,7 @@ describe("NatsBroker", () => {
 			proxy.refuseNew();
 			proxy.sever();
 			const bytesAtDisconnect = await outage.disconnected;
-			const emits: Promise<string>[] = [];
-			for (let second = 0; second < OUTAGE_SECONDS; second++) {
-				for (let order = 0; order < PUBLISH_WINDOW_MAX_COUNT; order++)
-					emits.push(outcomeOf(flume.emit(topic.name, { second, order })));
-				await new Promise<void>((done) => new SystemClock().after(1_000, done));
-			}
-			const outcomes = await Promise.all(emits);
+			const outcomes = await emitEachSecond(flume, topic);
 			proxy.acceptNew();
 			const bytesAtReconnect = await outage.reconnected;
 			const stored = (await manager.streams.info(`flume__${token}`)).state
@@ -901,12 +926,7 @@ describe("NatsBroker", () => {
 			const { topic } = uniqueTopic();
 			const broker = await connectedBroker();
 			await new Declarer(broker.topology).declare(declaration(topic));
-			for (const value of ["e-1", "e-2"])
-				await broker.publish(
-					topic,
-					new Uint8Array([1]),
-					new EventId({ producer: "billing", value }),
-				);
+			await publishedEach(broker, topic, [1, 2]);
 
 			const length = await broker.topology.topicLength(topic);
 
@@ -1833,20 +1853,25 @@ describe("NatsBroker", () => {
 	});
 
 	describe("retire", () => {
-		async function parkedFor(token: string, names: readonly string[]) {
+		/** Stores one message on the subject of each named shipping subscription under the topic's `kind` of stream. */
+		async function storedOn(
+			token: string,
+			kind: "p" | "r",
+			names: readonly string[],
+		) {
 			const js = jetstream(inspector);
-			for (const name of names)
-				await js.publish(
-					`flume.p.${token}.shipping.${name}`,
-					new Uint8Array([1]),
-				);
+			await Promise.all(
+				names.map((name) =>
+					js.publish(`flume.${kind}.${token}.shipping.${name}`, new Uint8Array([1])),
+				),
+			);
 		}
 
 		it("purges a retired subscription's parked messages and keeps its siblings'", async () => {
 			const { topic, token } = uniqueTopic();
 			const declarer = new Declarer((await connectedBroker()).topology);
 			await declarer.declare(declaration(topic));
-			await parkedFor(token, ["label_print", "label_void"]);
+			await storedOn(token, "p", ["label_print", "label_void"]);
 
 			await declarer.retire(
 				new SubscriptionAddress({
@@ -1868,12 +1893,7 @@ describe("NatsBroker", () => {
 			const { topic, token } = uniqueTopic();
 			const declarer = new Declarer((await connectedBroker()).topology);
 			await declarer.declare(declaration(topic));
-			const js = jetstream(inspector);
-			for (const name of ["label_print", "label_void"])
-				await js.publish(
-					`flume.r.${token}.shipping.${name}`,
-					new Uint8Array([1]),
-				);
+			await storedOn(token, "r", ["label_print", "label_void"]);
 
 			await declarer.retire(
 				new SubscriptionAddress({
@@ -2277,6 +2297,21 @@ describe("NatsBroker", () => {
 			);
 		}
 
+		/** Redrives the label printer's parking two entries a page until a page moves and skips nothing, and returns how many entries it moved. */
+		async function movedUntilEmpty(broker: Broker, topic: Topic): Promise<number> {
+			let total = 0;
+			for (;;) {
+				const outcome = await broker.parking.redrive(
+					labelPrintOf(topic),
+					{ limit: 2 },
+					frameMover,
+					new AbortController().signal,
+				);
+				if (outcome.moved === 0 && outcome.skipped.length === 0) return total;
+				total += outcome.moved;
+			}
+		}
+
 		it("moves the page's chosen entries oldest first onto the subscription's redrive subject and deletes them from its parking", async () => {
 			const { topic, token, broker } = await declared();
 			await parked(token, "first", "second", "third");
@@ -2426,20 +2461,7 @@ describe("NatsBroker", () => {
 			const brokers = await Promise.all([1, 2, 3].map(() => connectedBroker()));
 
 			const moved = await Promise.all(
-				brokers.map(async (broker) => {
-					let total = 0;
-					for (;;) {
-						const outcome = await broker.parking.redrive(
-							labelPrintOf(topic),
-							{ limit: 2 },
-							frameMover,
-							new AbortController().signal,
-						);
-						if (outcome.moved === 0 && outcome.skipped.length === 0)
-							return total;
-						total += outcome.moved;
-					}
-				}),
+				brokers.map((broker) => movedUntilEmpty(broker, topic)),
 			);
 
 			expect({
@@ -2848,12 +2870,11 @@ describe("NatsBroker", () => {
 					if (delivered.length === 20) allDelivered.resolve();
 				}),
 			);
-			for (let i = 0; i < 20; i++)
-				await broker.publish(
-					topic,
-					new Uint8Array([i]),
-					new EventId({ producer: "billing", value: `e-${i}` }),
-				);
+			await publishedEach(
+				broker,
+				topic,
+				Array.from({ length: 20 }, (_, i) => i),
+			);
 			await allDelivered.promise;
 
 			const settled = await Promise.allSettled(
@@ -2958,12 +2979,7 @@ describe("NatsBroker", () => {
 					10_000,
 				);
 
-				for (const value of [1, 2])
-					await broker.publish(
-						topic,
-						new Uint8Array([value]),
-						new EventId({ producer: "billing", value: `e-${value}` }),
-					);
+				await publishedEach(broker, topic, [1, 2]);
 
 				await pollUntil(
 					"both topic messages are delivered",
@@ -3487,12 +3503,7 @@ describe("NatsBroker", () => {
 					20_000,
 				);
 
-				for (const value of [1, 2, 3])
-					await broker.publish(
-						healthy.topic,
-						new Uint8Array([value]),
-						new EventId({ producer: "billing", value: `e-${value}` }),
-					);
+				await publishedEach(broker, healthy.topic, [1, 2, 3]);
 				await pollUntil(
 					"three deliveries settle on the server",
 					async () =>
