@@ -11,6 +11,7 @@ import {
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
+import { pollUntil } from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,
 	DeliverPolicy,
@@ -25,6 +26,7 @@ import {
 import {
 	connect,
 	NatsConnection,
+	nanos,
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
@@ -52,6 +54,7 @@ const PAST_RECENT_FINISH_MS = 0.8 * SHORT_PERIOD_MS + 100;
 /** Inside the 80% of a short period in which a finished sweep ends the next one. */
 const WITHIN_RECENT_FINISH_MS = 0.8 * SHORT_PERIOD_MS - 100;
 const PUBLISH_BATCH = 1_000;
+const MAX_AGE_MS = 1_000;
 const NOTHING: GapTotals = {
 	neverDelivered: { count: 0, bound: "exact" },
 	removedWhilePending: { count: 0, bound: "exact" },
@@ -520,6 +523,71 @@ describe(NatsRetentionSweep, () => {
 		await sweepOf(topic, Date.now());
 
 		expect(await retention.gaps(topic)).toEqual([]);
+	});
+
+	describe("when a server limit set outside flume removed messages the subscription had yet to receive", () => {
+		async function limitedTo(topic: Topic, messages: number): Promise<void> {
+			await manager.streams.update(topicStreamName(topic), {
+				subjects: [topicSubject(topic)],
+				max_msgs: messages,
+			});
+		}
+
+		it("counts a gap of unknown size for the subscription along with what the sweep removed", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await consumer(topic, "charge", { read: 1, acknowledged: [1] });
+			await limitedTo(topic, 3);
+
+			await sweepOf(topic, cutoffMs);
+
+			expect(await totalsOf(topic, "charge")).toEqual({
+				...NOTHING,
+				neverDelivered: atMost(1),
+				unknown: 1,
+			});
+		});
+
+		it("counts a gap of unknown size for a subscription a MaxAge left behind", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+			await manager.streams.update(topicStreamName(topic), {
+				subjects: [topicSubject(topic)],
+				max_age: nanos(MAX_AGE_MS),
+				duplicate_window: nanos(MAX_AGE_MS),
+			});
+			await pollUntil(
+				"the MaxAge removes every stored message",
+				async () => (await remaining(topic)).length === 0,
+				10 * MAX_AGE_MS,
+			);
+			await client.publish(topicSubject(topic), "6");
+			await Bun.sleep(2);
+			await client.publish(topicSubject(topic), "7");
+
+			await sweepOf(topic, await storedAtMs(topic, 7));
+
+			expect(await totalsOf(topic, "charge")).toEqual({
+				...NOTHING,
+				neverDelivered: atMost(1),
+				unknown: 1,
+			});
+		});
+
+		it("counts no gap of unknown size for a subscription that had received every removed message", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await consumer(topic, "charge", { read: 2, acknowledged: [1, 2] });
+			await limitedTo(topic, 3);
+
+			await sweepOf(topic, cutoffMs);
+
+			expect(await totalsOf(topic, "charge")).toEqual({
+				...NOTHING,
+				neverDelivered: atMost(1),
+			});
+		});
 	});
 
 	describe("when an earlier sweep died between recording its intent and its purge", () => {

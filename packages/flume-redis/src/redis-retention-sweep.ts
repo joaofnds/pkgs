@@ -54,6 +54,8 @@ type GapField = (typeof GAP_FIELDS)[number];
 interface GroupPosition {
 	readonly name: string;
 	readonly lastDelivered: StreamId;
+	/** Trims leave `lag` defined, so a nil one means an `XDEL` outside flume removed an entry the group has yet to read. */
+	readonly deletedOutside: boolean;
 }
 
 type Chunk =
@@ -315,6 +317,7 @@ async function trimChunk(
 	const pending = pendingReplies as unknown as PendingRangeReply[];
 
 	const removedUntil = firstEntry(after) ?? ageCutoff;
+	const deletedRemoved = lastDeleted(after)?.isBefore(removedUntil) ?? false;
 	const atTrim = groupPositions(groups);
 	const counts = positions.flatMap(({ name }, index): SweptGap[] => {
 		const subscription = subscriptionOfGroup(topic, name);
@@ -347,7 +350,11 @@ async function trimChunk(
 			{
 				subscription,
 				cause: "unknown",
-				count: truncated(listed, removedUntil) ? 1 : 0,
+				count:
+					truncated(listed, removedUntil) ||
+					(deletedRemoved && position.deletedOutside)
+						? 1
+						: 0,
 				bound: "unknown",
 			},
 		];
@@ -614,15 +621,27 @@ function firstEntry(info: {
 		: StreamId.parse(String(entry.id));
 }
 
+/** The last entry an `XDEL` removed, which a trim leaves as it was, so a chunk whose trim passes it removed the place of every such entry. */
+function lastDeleted(info: {
+	readonly "max-deleted-entry-id"?: unknown;
+}): StreamId | undefined {
+	const id = info["max-deleted-entry-id"];
+	return id === undefined || String(id) === "0-0"
+		? undefined
+		: StreamId.parse(String(id));
+}
+
 function groupPositions(
 	groups: readonly {
 		readonly name: unknown;
 		readonly "last-delivered-id": unknown;
+		readonly lag?: unknown;
 	}[],
 ): GroupPosition[] {
 	return groups.map((group) => ({
 		name: String(group.name),
 		lastDelivered: StreamId.parse(String(group["last-delivered-id"])),
+		deletedOutside: group.lag === null,
 	}));
 }
 

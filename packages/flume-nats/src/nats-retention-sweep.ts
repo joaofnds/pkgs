@@ -136,9 +136,10 @@ export class NatsRetentionSweep implements RetentionSweep {
 		const counts: Record<string, Totals> = {};
 		if (purgeBelow > first)
 			for await (const consumer of manager.consumers.list(stream)) {
+				const position = positionOf(consumer);
 				counts[consumer.name] = {
-					...positionGaps(positionOf(consumer), { first, purgeBelow }),
-					unknown: 0,
+					...positionGaps(position, { first, purgeBelow }),
+					unknown: removedOutside(position, first) ? 1 : 0,
 				};
 			}
 
@@ -326,6 +327,14 @@ async function sequenceAt(
 		query as unknown as MsgRequest,
 	);
 	return message?.seq;
+}
+
+/** A purge moves each consumer's delivered sequence past what it removes, and a server limit does not, so a first sequence above the next one to deliver means a limit set outside flume removed messages the consumer had yet to receive. */
+function removedOutside(
+	{ delivered }: { readonly delivered: number },
+	first: number,
+): boolean {
+	return first > delivered + 1;
 }
 
 function positionOf(consumer: ConsumerInfo) {

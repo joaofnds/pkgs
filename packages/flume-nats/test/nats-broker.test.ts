@@ -2546,6 +2546,27 @@ describe("NatsBroker", () => {
 			});
 		});
 
+		it("reports a MaxAge set outside flume on a topic stream it created", async () => {
+			const { topic, token } = uniqueTopic();
+			const { topics } = declaration(topic);
+			const broker = await connectedBroker();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const { config } = await manager.streams.info(`flume__${token}`);
+			await manager.streams.update(`flume__${token}`, {
+				...config,
+				max_age: nanos(HOUR_MS),
+			});
+
+			const resource = await broker.topology.inspectTopic(topics[0]);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: expect.arrayContaining([
+					{ field: "max_age", declared: 0, actual: nanos(HOUR_MS) },
+				]),
+			});
+		});
+
 		it("reports the settings a topic stream created elsewhere holds", async () => {
 			const { topic, token } = uniqueTopic();
 			const { topics } = declaration(topic);

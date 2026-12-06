@@ -1258,6 +1258,68 @@ describe(RedisRetentionSweep, () => {
 		});
 	});
 
+	describe("when an entry the subscription has yet to read was deleted outside flume", () => {
+		it("counts a gap of unknown size for the subscription along with what the sweep removed", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			await control.xDel(topicStreamKey(topic), ids[3]);
+
+			await sweepOf(topic);
+
+			expect(await totalsOf(topic, "charge")).toEqual({
+				...NOTHING,
+				neverDelivered: exact(3),
+				unknown: 1,
+			});
+		});
+
+		it("counts no gap of unknown size for a subscription that read past the deleted entry", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic);
+			await group(topic, "charge", { read: 5, acknowledged: 5 });
+			await control.xDel(topicStreamKey(topic), ids[3]);
+
+			await sweepOf(topic);
+
+			expect(await totalsOf(topic, "charge")).toBeUndefined();
+		});
+
+		it("counts that gap once over the chunks of a sweep", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic, NODE_AND_A_HALF_MS);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			await control.xDel(topicStreamKey(topic), ids[50]);
+
+			await sweepOf(topic, { cutoffMs: 141 });
+
+			expect((await totalsOf(topic, "charge"))?.unknown).toBe(1);
+		});
+
+		it("counts no gap of unknown size before a sweep removes the deleted entry's place", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic, NODE_AND_A_HALF_MS);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			await control.xDel(topicStreamKey(topic), ids[145]);
+
+			await sweepOf(topic, { cutoffMs: 141 });
+
+			expect((await totalsOf(topic, "charge"))?.unknown).toBe(0);
+		});
+
+		it("counts that gap once over sweeps", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			await control.xDel(topicStreamKey(topic), ids[1]);
+			await sweepOf(topic, { cutoffMs: 3_000 });
+
+			await sweepOf(topic, { periodMs: SHORT_PERIOD_MS });
+
+			expect((await totalsOf(topic, "charge"))?.unknown).toBe(1);
+		});
+	});
+
 	describe("when a retire deletes the topic stream after a chunk finds it present", () => {
 		it.each(["xInfoStream", "xInfoGroups", "time"])(
 			"ends the sweep without a failure when the stream goes before %s",
