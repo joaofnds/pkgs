@@ -5,7 +5,9 @@ const TRIM_STEP = 10_000;
 
 /**
  * Removes the prefix of `stream` every group of it has acknowledged. A stream
- * no group reads loses everything or nothing, as `withoutGroups` says.
+ * no group reads loses everything or nothing, as `withoutGroups` says. The
+ * last id is read before the groups, so a group created between the two reads
+ * starts at or after that id and loses nothing to the trim.
  */
 export async function trimAcknowledged(
 	control: RedisConnection,
@@ -30,11 +32,11 @@ async function acknowledgedBound(
 	stream: string,
 	withoutGroups: "everything" | "nothing",
 ): Promise<StreamId | undefined> {
+	const last = await lastGeneratedId(control, stream);
 	const groups = await groupsOf(control, stream);
 	if (groups.length === 0) {
 		if (withoutGroups === "nothing") return undefined;
 
-		const last = await lastGeneratedId(control, stream);
 		return last === undefined ? undefined : last.next();
 	}
 

@@ -42,11 +42,12 @@ describe("AcknowledgedTrim", () => {
 		topic: Topic,
 		stream: string,
 		withoutGroups: "everything" | "nothing" = "everything",
+		connection: RedisConnection = control,
 	): AcknowledgedTrim {
 		clock = new FakeClock();
 		failures = [];
 		const trim = new AcknowledgedTrim(
-			control,
+			connection,
 			topic,
 			stream,
 			withoutGroups,
@@ -123,6 +124,20 @@ describe("AcknowledgedTrim", () => {
 		await trimmed(trimOf(topic, stream, "everything"));
 
 		expect(await remaining(stream)).toEqual([]);
+	});
+
+	it("keeps what a group created while it reads has yet to read", async () => {
+		const { topic, stream } = uniqueStream();
+		await appended(stream, 2);
+		let arrived: string[] = [];
+		const connection = afterGroupsRead(control, async () => {
+			await control.xGroupCreate(stream, "billing:charge", "$");
+			arrived = await appended(stream, 2);
+		});
+
+		await trimmed(trimOf(topic, stream, "everything", connection));
+
+		expect(await remaining(stream)).toEqual(arrived);
 	});
 
 	it("leaves a redrive stream no group reads as it is", async () => {
@@ -283,3 +298,26 @@ describe("AcknowledgedTrim", () => {
 		});
 	});
 });
+
+/** Runs `between` once, after the connection's first read of a stream's groups returns. */
+function afterGroupsRead(
+	connection: RedisConnection,
+	between: () => Promise<void>,
+): RedisConnection {
+	let ran = false;
+	return new Proxy(connection, {
+		get(target, property) {
+			const value = Reflect.get(target, property, target);
+			if (property !== "xInfoGroups" || typeof value !== "function")
+				return typeof value === "function" ? value.bind(target) : value;
+			return async (...args: unknown[]) => {
+				const reply = await value.apply(target, args);
+				if (!ran) {
+					ran = true;
+					await between();
+				}
+				return reply;
+			};
+		},
+	});
+}
