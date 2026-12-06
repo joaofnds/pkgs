@@ -1965,7 +1965,10 @@ describe("NatsBroker", () => {
 			expect(missing).toBeInstanceOf(JetStreamApiError);
 		});
 
-		it("deletes a retired topic's gap record", async () => {
+		it.each([
+			["gap record", gapRecordSubject],
+			["losses", lossRecordSubject],
+		])("deletes a retired topic's %s", async (_, recordSubject) => {
 			const { topic } = uniqueTopic();
 			const declarer = new Declarer((await connectedBroker()).topology);
 			await declarer.declare(declaration(topic));
@@ -1977,7 +1980,7 @@ describe("NatsBroker", () => {
 				}),
 			);
 			await jetstream(inspector).publish(
-				gapRecordSubject(topic),
+				recordSubject(topic),
 				new Uint8Array([1]),
 			);
 
@@ -1985,32 +1988,7 @@ describe("NatsBroker", () => {
 
 			expect(
 				await manager.streams.getMessage(TOPOLOGY_STREAM, {
-					last_by_subj: gapRecordSubject(topic),
-				}),
-			).toBeNull();
-		});
-
-		it("deletes a retired topic's losses", async () => {
-			const { topic } = uniqueTopic();
-			const declarer = new Declarer((await connectedBroker()).topology);
-			await declarer.declare(declaration(topic));
-			await declarer.retire(
-				new SubscriptionAddress({
-					topic,
-					namespace: "shipping",
-					name: "label.print",
-				}),
-			);
-			await jetstream(inspector).publish(
-				lossRecordSubject(topic),
-				new Uint8Array([1]),
-			);
-
-			await declarer.retireTopic(topic, "billing");
-
-			expect(
-				await manager.streams.getMessage(TOPOLOGY_STREAM, {
-					last_by_subj: lossRecordSubject(topic),
+					last_by_subj: recordSubject(topic),
 				}),
 			).toBeNull();
 		});
