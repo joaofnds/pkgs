@@ -324,6 +324,11 @@ export class FakeBroker implements Broker {
 		this.entryReadFailure = new EntryReadFailure(error, entry);
 	}
 
+	/** Lets entry reads that `failEntryReadsWith` failed succeed again. */
+	restoreEntryReads(): void {
+		this.entryReadFailure = undefined;
+	}
+
 	/** Fails each read of a topic's length with `error`, until called with `undefined`. */
 	failLengthReadsWith(error: unknown): void {
 		this.lengthReadFailure = error;

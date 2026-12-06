@@ -4626,6 +4626,40 @@ describe(Flume, () => {
 			);
 		});
 
+		describe("when the first re-read after a broadcast position's deletion fails", () => {
+			it("re-reads again and ends the retired subscription without creating its position", async () => {
+				flume.topic("orders");
+				const notify = flume.on("orders", "notify", new RecordingHandler(), {
+					delivery: DeliveryMode.Broadcast,
+				});
+				await flume.start();
+				retireSubscription(server, "notify");
+				broker.failEntryReadsWith(new Error("connection reset"), {
+					topic: "orders",
+					subscription: "notify",
+				});
+
+				server.deletePosition(
+					billingSubscription("orders", "notify", new RecordingHandler()),
+				);
+				await nextTurn();
+				broker.restoreEntryReads();
+				clock.advance(MAX_RECONNECT_DELAY_MS);
+				await nextTurn();
+
+				expect({
+					state: notify.state,
+					positions: server.instancePositions(new Topic("orders"), 0),
+				}).toEqual({
+					state: expect.objectContaining({
+						status: "terminal",
+						reason: "retired",
+					}),
+					positions: [],
+				});
+			});
+		});
+
 		it("ends the subscriptions of a topic whose stream a retire deleted as retired", async () => {
 			flume.topic("orders");
 			const charge = flume.on("orders", "charge", new RecordingHandler());

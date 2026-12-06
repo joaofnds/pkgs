@@ -211,20 +211,21 @@ export class Flume {
 		);
 		this.declarer = new Declarer(broker.topology);
 		this.worker = new Worker(
-			new PositionRecreatingConsumer({
-				consumer: new LossCheckingConsumer(
-					broker,
-					(subscription) => this.declarer.endingOf(subscription),
+			new LossCheckingConsumer(
+				new PositionRecreatingConsumer({
+					consumer: broker,
+					endingOf: (subscription) => this.declarer.endingOf(subscription),
+					recreate: (subscription) =>
+						broker.topology.createPosition(subscription, "new"),
+					lost: (subscription) => {
+						void this.sweeper.lost(subscription, "messages");
+					},
 					clock,
-				),
-				recreate: (subscription) =>
-					broker.topology.createPosition(subscription, "new"),
-				lost: (subscription) => {
-					void this.sweeper.lost(subscription, "messages");
-				},
+					random,
+				}),
+				(subscription) => this.declarer.endingOf(subscription),
 				clock,
-				random,
-			}),
+			),
 			codec,
 			clock,
 			this.serverClock,

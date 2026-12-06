@@ -17,6 +17,7 @@ import { FakeRandom } from "../testing/fake-random";
 import { FakeServer, instancePositionKey } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { PositionRecreatingConsumer } from "./position-recreating-consumer";
+import { TopologyEndReason } from "./topology-end";
 
 const orders = new Topic("orders");
 const refreshCache = new Subscription({
@@ -44,6 +45,7 @@ describe(PositionRecreatingConsumer, () => {
 	let broker: FakeBroker;
 	let consumer: Consumer;
 	let recreations: Subscription[];
+	let ending: (sub: Subscription) => Promise<TopologyEndReason>;
 	let recreate: (sub: Subscription) => Promise<void>;
 	let lost: Subscription[];
 	let delivered: string[];
@@ -59,6 +61,7 @@ describe(PositionRecreatingConsumer, () => {
 		await broker.connect(new AbortController().signal);
 		consumer = broker;
 		recreations = [];
+		ending = async () => "lost";
 		recreate = async (sub) => {
 			recreations.push(sub);
 		};
@@ -69,6 +72,7 @@ describe(PositionRecreatingConsumer, () => {
 	async function running(sub: Subscription) {
 		const recreating = new PositionRecreatingConsumer({
 			consumer,
+			endingOf: (sub) => ending(sub),
 			recreate: (recreated) => recreate(recreated),
 			lost: (subscription) => lost.push(subscription),
 			clock,
@@ -146,6 +150,21 @@ describe(PositionRecreatingConsumer, () => {
 			},
 			[],
 		]);
+	});
+
+	describe("when its subscription was retired", () => {
+		it("ends as retired without creating the position or recording a loss", async () => {
+			ending = async () => "retired";
+			const handle = await running(refreshCache);
+
+			lose(refreshCache);
+
+			expect([await handle.lifetime.terminal, recreations, lost]).toEqual([
+				{ status: "terminal", reason: "retired" },
+				[],
+				[],
+			]);
+		});
 	});
 
 	describe("when the topic is gone too", () => {
