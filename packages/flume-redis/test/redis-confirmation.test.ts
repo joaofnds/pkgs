@@ -77,12 +77,11 @@ describe("RedisBroker confirmation", () => {
 
 	async function started(
 		confirm: RedisConfirmation,
-		{ deduplication = false } = {},
+		{ deduplication = false, topic = `orders.${random.id()}` } = {},
 	): Promise<{
 		flume: Flume;
 		topic: string;
 	}> {
-		const topic = `orders.${random.id()}`;
 		const flume = new Flume({
 			namespace: "billing",
 			broker: redisBroker({
@@ -141,17 +140,21 @@ describe("RedisBroker confirmation", () => {
 		expect(await emit).toBeUndefined();
 	});
 
-	it("holds a deduplicated retry under confirmation by one replica until the paused replica resumes", async () => {
+	it("holds a deduplicated retry from another instance under confirmation by one replica until the paused replica resumes", async () => {
 		const { flume, topic } = await started(
 			{ replicas: 1 },
 			{ deduplication: true },
+		);
+		const { flume: other } = await started(
+			{ replicas: 1 },
+			{ deduplication: true, topic },
 		);
 		await replication.pauseReplica();
 		const first = await rejectionOf(
 			flume.emit(topic, { order: 1 }, { id: "order-1" }),
 		);
 
-		const retry = flume.emit(topic, { order: 1 }, { id: "order-1" });
+		const retry = other.emit(topic, { order: 1 }, { id: "order-1" });
 		const isSettled = settled(retry);
 		await Bun.sleep(PAUSE_MS);
 		const settledWhilePaused = isSettled();
