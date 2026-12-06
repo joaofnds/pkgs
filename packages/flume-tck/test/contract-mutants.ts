@@ -17,6 +17,7 @@ import { CreatesNoPositions } from "./mutants/creates-no-positions";
 import { CreatesPositionsAtNew } from "./mutants/creates-positions-at-new";
 import { CreatesPositionsOnDeletedTopics } from "./mutants/creates-positions-on-deleted-topics";
 import { CreatesTopicsOnce } from "./mutants/creates-topics-once";
+import { CreatesTopicsWithStrategy } from "./mutants/creates-topics-with-strategy";
 import { CreatesTopicsWithoutLimits } from "./mutants/creates-topics-without-limits";
 import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
 import { DeletesNoPositions } from "./mutants/deletes-no-positions";
@@ -645,5 +646,16 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		decorator: () => (healthy) => new CreatesTopicsWithoutLimits(healthy),
 		failsOn:
 			"an emit that would take the topic past maxBytes is refused as full",
+	},
+	"removes a message from an untilAcknowledged topic once every subscription acknowledged it":
+		{
+			decorator: () => (healthy) =>
+				new CreatesTopicsWithStrategy(healthy, "window"),
+			failsOn: "the topic holds 0 messages",
+		},
+	"keeps an acknowledged message on a window topic": {
+		decorator: () => (healthy) =>
+			new CreatesTopicsWithStrategy(healthy, "untilAcknowledged"),
+		failsOn: "a window topic keeps a message every subscription acknowledged",
 	},
 };

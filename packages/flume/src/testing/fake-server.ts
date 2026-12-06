@@ -109,8 +109,11 @@ export class FakeServer {
 		};
 		this.held.set(topic.name, [...(this.held.get(topic.name) ?? []), entry]);
 
-		for (const group of this.groups.values())
-			if (group.sub.topic.equals(topic)) group.offer(entry);
+		const groups = [...this.groups.values()].filter((group) =>
+			group.sub.topic.equals(topic),
+		);
+		for (const group of groups) group.owe(entry.id);
+		for (const group of groups) group.offer(entry);
 	}
 
 	/** Stores the dead letter of `delivery` once: a park of a delivery the parking already holds stores nothing, as a broker that deduplicates parks by message ID does. */
@@ -358,9 +361,25 @@ export class FakeServer {
 		const existing = this.groups.get(key);
 		if (existing) return existing;
 
-		const group = new FakeGroup(sub);
+		const group = new FakeGroup(sub, (entry) =>
+			this.acknowledged(sub.topic, entry),
+		);
 		this.groups.set(key, group);
 		return group;
+	}
+
+	private acknowledged(topic: Topic, entry: GroupEntry): void {
+		if (entry.route !== "topic") return;
+		if (this.retentions.get(topic.name)?.strategy !== "untilAcknowledged")
+			return;
+		for (const group of this.groups.values())
+			if (group.sub.topic.equals(topic) && group.owes(entry.id)) return;
+
+		const held = this.held.get(topic.name) ?? [];
+		this.held.set(
+			topic.name,
+			held.filter((kept) => kept.id !== entry.id),
+		);
 	}
 
 	destroyGroup(key: string): void {

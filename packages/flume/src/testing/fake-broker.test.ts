@@ -484,6 +484,43 @@ describe(FakeBroker, () => {
 			]);
 		});
 
+		describe("when every subscription settles what a topic holds", () => {
+			const charge = subscription("charge");
+			const audit = subscription("audit");
+
+			function topicRetaining(retention: Retention): void {
+				broker.server.createTopic(orders, retention);
+			}
+
+			async function lengthAfter(
+				settleAudit: (msg: DeliveredMessage) => Promise<void>,
+			): Promise<number> {
+				await member(charge, ack);
+				await member(audit, settleAudit);
+				await publish(1);
+				await broker.idle();
+				return broker.server.topicLength(orders);
+			}
+
+			it("removes the message from an untilAcknowledged topic", async () => {
+				topicRetaining(Retention.untilAcknowledged({ maxAgeMs: 60_000 }));
+
+				expect(await lengthAfter(ack)).toBe(0);
+			});
+
+			it("keeps the message on an untilAcknowledged topic while one subscription holds it", async () => {
+				topicRetaining(Retention.untilAcknowledged({ maxAgeMs: 60_000 }));
+
+				expect(await lengthAfter(hold)).toBe(1);
+			});
+
+			it("keeps the message on a window topic", async () => {
+				topicRetaining(Retention.window({ maxAgeMs: 60_000 }));
+
+				expect(await lengthAfter(ack)).toBe(1);
+			});
+		});
+
 		describe("when a message is nacked with a retry delay", () => {
 			const RETRY_DELAY_MS = 1_000;
 

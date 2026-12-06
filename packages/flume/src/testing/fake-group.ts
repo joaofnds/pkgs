@@ -46,8 +46,17 @@ export class FakeGroup {
 	private readonly members: GroupMember[] = [];
 	private readonly ready: ReadyDelivery[] = [];
 	private readonly held = new Map<FakeDeliveredMessage, HeldDelivery>();
+	private readonly owed = new Set<string>();
 
-	constructor(readonly sub: Subscription) {}
+	constructor(
+		readonly sub: Subscription,
+		private readonly acknowledged: (entry: GroupEntry) => void = () => {},
+	) {}
+
+	/** Whether the group has yet to acknowledge the entry it was offered. */
+	owes(entryId: string): boolean {
+		return this.owed.has(entryId);
+	}
 
 	join(connection: MemberConnection): GroupMember {
 		const member: GroupMember = { ...connection, inFlight: 0, stopped: false };
@@ -77,7 +86,13 @@ export class FakeGroup {
 		this.members.splice(this.members.indexOf(member), 1);
 	}
 
+	/** Owes the entry before it is offered, so a group that settles it first leaves it to the groups still owing it. */
+	owe(entryId: string): void {
+		this.owed.add(entryId);
+	}
+
 	offer(entry: GroupEntry): void {
+		this.owed.add(entry.id);
 		this.ready.push({ entry, deliveryCount: 1 });
 		this.dispatchReady();
 	}
@@ -111,6 +126,8 @@ export class FakeGroup {
 			isCurrent: () => this.held.has(msg),
 			settle: () => {
 				this.release(msg, held);
+				this.owed.delete(held.entry.id);
+				this.acknowledged(held.entry);
 				this.dispatchReady();
 			},
 			handBack: (delayMs) => {

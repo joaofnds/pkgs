@@ -43,6 +43,7 @@ import {
 import { ConditionWait } from "./wait";
 
 const NAMESPACE = "tck";
+const TOPIC_LENGTH_READ_MS = 50;
 
 interface InstanceOptions {
 	readonly clock?: Clock;
@@ -468,6 +469,41 @@ export class ContractFixture {
 			body,
 			new EventId({ producer: NAMESPACE, value: this.random.id() }),
 		);
+	}
+
+	/** Lets `ms` pass, for a case that asserts something stays as it is. */
+	elapse(ms: number): Promise<void> {
+		const elapsed = Promise.withResolvers<void>();
+		new SystemClock().after(ms, () => elapsed.resolve());
+		return elapsed.promise;
+	}
+
+	async topicLength(): Promise<number> {
+		const broker = await this.directBroker();
+		return broker.topology.topicLength(new Topic(this.topic));
+	}
+
+	/** Reads the topic's length until it is `length`, within the delivery timeout. */
+	async topicLengthReaching(length: number): Promise<void> {
+		let latest = await this.topicLength();
+		let reading = true;
+		const refreshing = (async () => {
+			while (reading && latest !== length) {
+				await this.elapse(TOPIC_LENGTH_READ_MS);
+				latest = await this.topicLength();
+				this.wait.changed();
+			}
+		})();
+
+		try {
+			await this.wait.until(
+				`the topic holds ${length} messages`,
+				() => latest === length,
+			);
+		} finally {
+			reading = false;
+			await refreshing;
+		}
 	}
 
 	until(

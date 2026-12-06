@@ -11,6 +11,7 @@ export { reconcileCases } from "./cases/reconcile-cases";
 export { recordEntryCases } from "./cases/record-entry-cases";
 export { redeliveryCases } from "./cases/redelivery-cases";
 export { retentionDeadlineCases } from "./cases/retention-deadline-cases";
+export { retentionStrategyCases } from "./cases/retention-strategy-cases";
 export { retireCases } from "./cases/retire-cases";
 export { retryCases } from "./cases/retry-cases";
 export { routingCases } from "./cases/routing-cases";
