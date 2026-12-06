@@ -1,3 +1,4 @@
+export { ComposeProject } from "./compose-project";
 export { ConditionUnmetError } from "./condition-unmet-error";
 export type {
 	LedgerEmitOptions,

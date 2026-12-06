@@ -1,0 +1,63 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const exec = promisify(execFile);
+const LOOPBACK_PORT = /^127\.0\.0\.1:\d+$/;
+
+/** A Docker Compose project of its own, started from one file and removed with its volumes. */
+export class ComposeProject implements AsyncDisposable {
+	private constructor(
+		private readonly file: string,
+		private readonly name: string,
+	) {}
+
+	static async up(file: string, name: string): Promise<ComposeProject> {
+		const project = new ComposeProject(file, name);
+		try {
+			await project.compose("up", "-d", "--wait", "--wait-timeout", "60");
+		} catch (error) {
+			await project[Symbol.asyncDispose]();
+			throw error;
+		}
+		return project;
+	}
+
+	/** Docker publishes a restarted service on a new port, so read the address after each start. */
+	async address(service: string, port: number): Promise<string> {
+		const address = await this.compose("port", service, String(port));
+		if (!LOOPBACK_PORT.test(address))
+			throw new Error(`${service} publishes no loopback port: ${address}`);
+
+		return address;
+	}
+
+	async pause(service: string): Promise<void> {
+		await this.compose("pause", service);
+	}
+
+	async unpause(service: string): Promise<void> {
+		await this.compose("unpause", service);
+	}
+
+	async stop(service: string): Promise<void> {
+		await this.compose("stop", "--timeout", "1", service);
+	}
+
+	/** Starts a stopped service with the volumes it stopped with, and waits until it reports healthy. */
+	async start(service: string): Promise<void> {
+		await this.compose("up", "-d", "--wait", "--wait-timeout", "60", service);
+	}
+
+	async [Symbol.asyncDispose](): Promise<void> {
+		await this.compose("down", "--volumes", "--timeout", "1");
+	}
+
+	private async compose(...args: string[]): Promise<string> {
+		const { stdout } = await exec(
+			"docker",
+			["compose", "-p", this.name, "-f", this.file, ...args],
+			{ timeout: 120_000 },
+		);
+		return stdout.trim();
+	}
+}

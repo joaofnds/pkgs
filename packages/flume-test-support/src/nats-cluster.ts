@@ -1,9 +1,5 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { Random } from "@joaofnds/flume";
-
-const exec = promisify(execFile);
-const LOOPBACK_PORT = /^127\.0\.0\.1:\d+$/;
+import { ComposeProject } from "./compose-project";
 
 export type NatsClusterServer = "n1" | "n2" | "n3";
 
@@ -11,64 +7,42 @@ export type NatsClusterServer = "n1" | "n2" | "n3";
 export class NatsCluster implements AsyncDisposable {
 	static readonly servers: readonly NatsClusterServer[] = ["n1", "n2", "n3"];
 
-	private constructor(
-		private readonly composeFile: string,
-		private readonly project: string,
-	) {}
+	private constructor(private readonly project: ComposeProject) {}
 
 	static async start(
 		composeFile: string,
 		random: Random,
 	): Promise<NatsCluster> {
-		const cluster = new NatsCluster(
-			composeFile,
-			`pkgs-test-nats-cluster-${random.id()}`,
+		return new NatsCluster(
+			await ComposeProject.up(
+				composeFile,
+				`pkgs-test-nats-cluster-${random.id()}`,
+			),
 		);
-		try {
-			await cluster.compose("up", "-d", "--wait", "--wait-timeout", "60");
-		} catch (error) {
-			await cluster[Symbol.asyncDispose]();
-			throw error;
-		}
-		return cluster;
 	}
 
-	/** Docker publishes a restarted server on a new port, so read the address after each start. */
 	async url(server: NatsClusterServer): Promise<string> {
-		const address = await this.compose("port", server, "4222");
-		if (!LOOPBACK_PORT.test(address))
-			throw new Error(`${server} publishes no loopback port: ${address}`);
-
-		return `nats://${address}`;
+		return `nats://${await this.project.address(server, 4222)}`;
 	}
 
 	async pause(server: NatsClusterServer): Promise<void> {
-		await this.compose("pause", server);
+		await this.project.pause(server);
 	}
 
 	async unpause(server: NatsClusterServer): Promise<void> {
-		await this.compose("unpause", server);
+		await this.project.unpause(server);
 	}
 
 	async stop(server: NatsClusterServer): Promise<void> {
-		await this.compose("stop", "--timeout", "1", server);
+		await this.project.stop(server);
 	}
 
 	/** Starts a stopped server with the store it stopped with, and waits until it reports healthy. */
 	async start(server: NatsClusterServer): Promise<void> {
-		await this.compose("up", "-d", "--wait", "--wait-timeout", "60", server);
+		await this.project.start(server);
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {
-		await this.compose("down", "--volumes", "--timeout", "1");
-	}
-
-	private async compose(...args: string[]): Promise<string> {
-		const { stdout } = await exec(
-			"docker",
-			["compose", "-p", this.project, "-f", this.composeFile, ...args],
-			{ timeout: 120_000 },
-		);
-		return stdout.trim();
+		await this.project[Symbol.asyncDispose]();
 	}
 }
