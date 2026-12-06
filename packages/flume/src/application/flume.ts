@@ -580,6 +580,7 @@ export class Flume {
 			this.entryReread.stop();
 			this.sweeper.stop();
 			const [worker] = await Promise.allSettled([this.worker.stop()]);
+			await this.sweeper.drained(deadline.signal);
 			const [close] = await Promise.allSettled([
 				this.broker.close(deadline.signal),
 			]);

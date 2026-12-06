@@ -80,6 +80,8 @@ export class FakeBroker implements Broker {
 	private entryReadFailure?: EntryReadFailure;
 	private lengthReadFailure?: unknown;
 	private sweepFailure?: unknown;
+	private sweepRelease?: Promise<void>;
+	private sweepsStarted = 0;
 
 	constructor(
 		readonly instance: FlumeInstance,
@@ -88,6 +90,11 @@ export class FakeBroker implements Broker {
 
 	get connected(): boolean {
 		return this.isConnected;
+	}
+
+	/** How many sweeps the broker has started. */
+	get sweeps(): number {
+		return this.sweepsStarted;
 	}
 
 	get dialling(): boolean {
@@ -140,6 +147,10 @@ export class FakeBroker implements Broker {
 	get retention(): RetentionSweep {
 		return {
 			sweep: async ({ topic, cutoffMs, counted, parkings, expired }) => {
+				if (!this.isConnected)
+					throw new TopologyReadRefusedError("disconnected");
+				this.sweepsStarted += 1;
+				await this.sweepRelease;
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");
 				if (this.sweepFailure !== undefined) throw this.sweepFailure;
@@ -327,6 +338,13 @@ export class FakeBroker implements Broker {
 	/** Each park from now on stores its dead letter and then fails with `error`, leaving the delivery pending. */
 	failParkAcknowledgementsWith(error: unknown): void {
 		this.parkAcknowledgementError = error;
+	}
+
+	/** Holds each sweep from now on until the returned function runs. */
+	holdSweeps(): () => void {
+		const released = Promise.withResolvers<void>();
+		this.sweepRelease = released.promise;
+		return () => released.resolve();
 	}
 
 	/** Holds each park from now on until the returned release is called, the way a slow parking write keeps its delivery waiting. */

@@ -18,6 +18,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	private failure?: unknown;
 	private failingTopic?: Topic;
 	private gapsFailure?: unknown;
+	private lossFailure?: unknown;
 	private hold?: Promise<void>;
 	private totals: readonly SubscriptionGaps[] = [];
 	private swept: readonly SweptGap[] = [];
@@ -34,6 +35,11 @@ export class RecordingRetentionSweep implements RetentionSweep {
 
 	failGapsWith(cause: unknown): void {
 		this.gapsFailure = cause;
+	}
+
+	/** Fails each loss record with `cause`, until called with `undefined`. */
+	failLossesWith(cause: unknown): void {
+		this.lossFailure = cause;
 	}
 
 	holdUntil(release: Promise<void>): void {
@@ -78,5 +84,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		resource: LostResource,
 	): Promise<void> {
 		this.losses.push({ subscription, resource });
+		await this.hold;
+		if (this.lossFailure !== undefined) throw this.lossFailure;
 	}
 }

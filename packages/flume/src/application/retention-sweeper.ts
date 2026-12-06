@@ -8,6 +8,7 @@ import {
 	TopologyEntryKind,
 } from "../domain/topology-entry";
 import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
+import { untilAborted } from "../mechanism/until-aborted";
 import { CancelTimer, Clock } from "../ports/clock";
 import { Random } from "../ports/random";
 import {
@@ -40,6 +41,11 @@ export interface RetentionSweeperOptions {
 	readonly expired: (expiry: ParkedExpiry) => void;
 }
 
+interface Loss {
+	readonly subscription: SubscriptionAddress;
+	readonly resource: LostResource;
+}
+
 /** Sweeps each topic the instance uses once a period, drawn per sweep so instances drift apart. */
 export class RetentionSweeper {
 	private readonly topics = new Map<string, Topic>();
@@ -47,6 +53,8 @@ export class RetentionSweeper {
 	private readonly turns = new Map<string, CancelTimer>();
 	private readonly totals = new Map<string, readonly SubscriptionGaps[]>();
 	private readonly refused = new Set<string>();
+	private readonly inFlight = new Set<Promise<void>>();
+	private readonly unrecordedLosses = new Map<string, Loss[]>();
 	private running = false;
 	private readonly stopping = new AbortController();
 
@@ -77,31 +85,89 @@ export class RetentionSweeper {
 		this.turns.clear();
 	}
 
+	/** Waits for the sweeps and loss records in progress to end, so the broker closes under none of them, or until the signal aborts. */
+	async drained(signal: AbortSignal): Promise<void> {
+		try {
+			await untilAborted(Promise.all(this.inFlight), signal);
+		} catch (cause) {
+			if (!signal.aborted) throw cause;
+		}
+	}
+
 	gaps(): readonly SubscriptionGaps[] {
 		return [...this.totals.values()].flat();
 	}
 
-	/** Records what a subscription lost with a resource deleted outside flume as a count of unknown size, and reports it once it lands. */
-	async lost(
+	/** Records what a subscription lost with a resource deleted outside flume as a count of unknown size, and reports it once it lands. A record that fails is made again at the topic's next turn. */
+	lost(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {
-		const { store, counted, expired } = this.options;
+		return this.tracked(this.recordLoss(subscription, resource));
+	}
+
+	private tracked(work: Promise<void>): Promise<void> {
+		const settled = () => this.inFlight.delete(work);
+		this.inFlight.add(work);
+		work.then(settled, settled);
+
+		return work;
+	}
+
+	private async recordLoss(
+		subscription: SubscriptionAddress,
+		resource: LostResource,
+	): Promise<void> {
 		const topic = subscription.topic;
+		const loss = { subscription, resource };
 		try {
-			await store.lost(subscription, resource);
+			await this.options.store.lost(subscription, resource);
 		} catch (cause) {
+			this.pendingLosses(topic).push(loss);
 			this.failed(topic, cause);
 			return;
 		}
 
-		if (resource === "parking")
-			expired({ subscription, count: 1, bound: "unknown" });
-		else
-			counted({ subscription, cause: "unknown", count: 1, bound: "unknown" });
+		this.reportLoss(loss);
+		await this.readTotals(topic);
+	}
 
+	private async recordPendingLosses(topic: Topic): Promise<void> {
+		const pending = this.pendingLosses(topic);
+		for (const loss of [...pending]) {
+			try {
+				await this.options.store.lost(loss.subscription, loss.resource);
+			} catch (cause) {
+				this.failed(topic, cause);
+				return;
+			}
+
+			pending.splice(pending.indexOf(loss), 1);
+			this.reportLoss(loss);
+		}
+	}
+
+	private pendingLosses(topic: Topic): Loss[] {
+		const pending = this.unrecordedLosses.get(topic.key()) ?? [];
+		this.unrecordedLosses.set(topic.key(), pending);
+		return pending;
+	}
+
+	private reportLoss({ subscription, resource }: Loss): void {
+		if (resource === "parking")
+			this.options.expired({ subscription, count: 1, bound: "unknown" });
+		else
+			this.options.counted({
+				subscription,
+				cause: "unknown",
+				count: 1,
+				bound: "unknown",
+			});
+	}
+
+	private async readTotals(topic: Topic): Promise<void> {
 		try {
-			this.totals.set(topic.key(), await store.gaps(topic));
+			this.totals.set(topic.key(), await this.options.store.gaps(topic));
 		} catch (cause) {
 			this.failed(topic, cause);
 		}
@@ -119,7 +185,7 @@ export class RetentionSweeper {
 		this.turns.set(
 			key,
 			this.options.clock.after(delayMs, () => {
-				void this.turn(key);
+				void this.tracked(this.turn(key));
 			}),
 		);
 	}
@@ -153,17 +219,14 @@ export class RetentionSweeper {
 		periodMs: number,
 		signal: AbortSignal,
 	): Promise<void> {
+		await this.recordPendingLosses(topic);
 		try {
 			await this.clean(topic, retention, periodMs, signal);
 		} catch (cause) {
 			this.failed(topic, cause);
 		}
 
-		try {
-			this.totals.set(topic.key(), await this.options.store.gaps(topic));
-		} catch (cause) {
-			this.failed(topic, cause);
-		}
+		await this.readTotals(topic);
 	}
 
 	/** Deletes what a retire left of the topic, or each retired subscription's position, before it removes what retention no longer keeps. A topic whose entry this version cannot read is left whole to an instance that can. */

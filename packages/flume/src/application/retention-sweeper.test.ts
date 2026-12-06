@@ -10,7 +10,7 @@ import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
 import { Bytes } from "../ports/codec";
 import { GapTotals, ParkedExpiry, SweptGap } from "../ports/retention-sweep";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
-import { nextTurn } from "../test-support/event-loop-turn";
+import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { RecordingRetentionSweep } from "../test-support/recording-retention-sweep";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
@@ -695,6 +695,100 @@ describe(RetentionSweeper, () => {
 		});
 	});
 
+	describe("when a subscription lost a resource deleted outside flume", () => {
+		it("records the loss", async () => {
+			await sweeper().lost(charge, "messages");
+
+			expect(store.losses).toEqual([
+				{ subscription: charge, resource: "messages" },
+			]);
+		});
+
+		it("reports lost messages as a gap of unknown size", async () => {
+			await sweeper().lost(charge, "messages");
+
+			expect({ counted, expired }).toEqual({
+				counted: [
+					{
+						subscription: charge,
+						cause: "unknown",
+						count: 1,
+						bound: "unknown",
+					},
+				],
+				expired: [],
+			});
+		});
+
+		it("reports a lost parking as parked messages of unknown number that expired", async () => {
+			await sweeper().lost(charge, "parking");
+
+			expect({ counted, expired }).toEqual({
+				counted: [],
+				expired: [{ subscription: charge, count: 1, bound: "unknown" }],
+			});
+		});
+
+		describe("when recording the loss fails", () => {
+			const refused = new Error("refused");
+
+			it("reports the failure and nothing lost", async () => {
+				store.failLossesWith(refused);
+
+				await sweeper().lost(charge, "messages");
+
+				expect({ failures, counted }).toEqual({
+					failures: [{ topic: orders, cause: refused }],
+					counted: [],
+				});
+			});
+
+			it("records the loss at the topic's next turn and reports it then", async () => {
+				store.failLossesWith(refused);
+				const started = sweeper(0);
+				started.govern(window(MINUTE_MS));
+				started.start();
+				await started.lost(charge, "messages");
+				store.failLossesWith(undefined);
+
+				await elapse(4_800);
+
+				expect({ losses: store.losses.length, counted }).toEqual({
+					losses: 2,
+					counted: [
+						{
+							subscription: charge,
+							cause: "unknown",
+							count: 1,
+							bound: "unknown",
+						},
+					],
+				});
+			});
+
+			it("records it once however many turns it takes", async () => {
+				store.failLossesWith(refused);
+				const started = sweeper(0);
+				started.govern(window(MINUTE_MS));
+				started.start();
+				await started.lost(charge, "messages");
+				await elapse(4_800);
+				store.failLossesWith(undefined);
+
+				await elapse(4_800);
+				await elapse(4_800);
+
+				expect({
+					losses: store.losses.length,
+					counted: counted.length,
+				}).toEqual({
+					losses: 3,
+					counted: 1,
+				});
+			});
+		});
+	});
+
 	describe("when stopped", () => {
 		it("ends the signal of a sweep in progress and reports no failure of it", async () => {
 			const release = Promise.withResolvers<void>();
@@ -713,6 +807,53 @@ describe(RetentionSweeper, () => {
 				aborted: store.sweeps[0]?.signal.aborted,
 				failures,
 			}).toEqual({ aborted: true, failures: [] });
+		});
+
+		it("waits for a sweep in progress to end", async () => {
+			const release = Promise.withResolvers<void>();
+			store.holdUntil(release.promise);
+			const started = sweeper(0);
+			started.govern(window(MINUTE_MS));
+			started.start();
+			await elapse(4_800);
+
+			started.stop();
+			const drained = started.drained(new AbortController().signal);
+			const drainedWhileSweeping = await settlesWithinATurn(drained);
+			release.resolve();
+			await drained;
+
+			expect(drainedWhileSweeping).toBe(false);
+		});
+
+		it("waits for a loss record in progress to end", async () => {
+			const release = Promise.withResolvers<void>();
+			store.holdUntil(release.promise);
+			const started = sweeper(0);
+			const recording = started.lost(charge, "messages");
+
+			started.stop();
+			const drained = started.drained(new AbortController().signal);
+			const drainedWhileRecording = await settlesWithinATurn(drained);
+			release.resolve();
+			await Promise.all([drained, recording]);
+
+			expect(drainedWhileRecording).toBe(false);
+		});
+
+		it("stops waiting once its signal aborts", async () => {
+			store.holdUntil(new Promise<void>(() => {}));
+			const started = sweeper(0);
+			started.govern(window(MINUTE_MS));
+			started.start();
+			await elapse(4_800);
+			const deadline = new AbortController();
+
+			started.stop();
+			const drained = started.drained(deadline.signal);
+			deadline.abort();
+
+			expect(await settlesWithinATurn(drained)).toBe(true);
 		});
 
 		it("leaves no timer behind", async () => {

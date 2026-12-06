@@ -705,13 +705,33 @@ describe(Flume, () => {
 			it("sweeps no more", async () => {
 				flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
 				await flume.start();
-				broker.failSweepsWith(refused);
 
 				await flume.stop();
 				clock.advance(firstSweepMs);
 				await nextTurn();
 
-				expect(sweepFailures()).toEqual([]);
+				expect(broker.sweeps).toBe(0);
+			});
+
+			it("closes the broker only once a sweep in progress ends", async () => {
+				flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
+				await flume.start();
+				const release = broker.holdSweeps();
+				clock.advance(firstSweepMs);
+				await nextTurn();
+
+				const stopped = flume.stop();
+				await nextTurn();
+				const connectedWhileSweeping = broker.connected;
+				release();
+				await stopped;
+
+				expect({ connectedWhileSweeping, connected: broker.connected }).toEqual(
+					{
+						connectedWhileSweeping: true,
+						connected: false,
+					},
+				);
 			});
 		});
 	});
