@@ -89,9 +89,14 @@ import { NatsBroker } from "../src/nats-broker";
 import {
 	consumerName,
 	gapRecordSubject,
+	instancePositionName,
 	lossRecordSubject,
 	TOPOLOGY_STREAM,
 } from "../src/nats-names";
+import {
+	JetStreamSession,
+	NatsTopologyStore,
+} from "../src/nats-topology-store";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
@@ -608,7 +613,7 @@ describe("NatsBroker", () => {
 		/** The held delivery's ack wait, then the threshold, then the server's check, which ran within 12 s of the threshold in probes. */
 		const REMOVED_WITHIN_MS = MIN_LEASE_MS + THRESHOLD_MS + 20_000;
 
-		function refreshingCache(topic: Topic): Flume {
+		function refreshingCache(topic: Topic, probe = new FakeProbe()): Flume {
 			const flume = new Flume({
 				namespace: "billing",
 				broker: natsBroker({
@@ -616,7 +621,7 @@ describe("NatsBroker", () => {
 					replicas: 1,
 					authenticator: asUser("billing"),
 				}),
-				probe: new FakeProbe(),
+				probe,
 			});
 			flumes.push(flume);
 			flume.topic(topic.name, {
@@ -629,17 +634,27 @@ describe("NatsBroker", () => {
 			return flume;
 		}
 
-		/** The consumer a broadcast instance left behind, as it created it. */
-		async function leftBehind(token: string, instanceId: string) {
-			const name = `billing__refresh-cache__b__${instanceId}`;
-			await manager.consumers.add(`flume__${token}`, {
-				durable_name: name,
-				ack_policy: AckPolicy.Explicit,
-				ack_wait: nanos(MIN_LEASE_MS),
-				deliver_policy: DeliverPolicy.New,
-				inactive_threshold: nanos(THRESHOLD_MS),
+		/** The consumer a broadcast instance left behind, created as that instance created it. */
+		async function leftBehind(topic: Topic, instanceId: string) {
+			const session: JetStreamSession = {
+				manager,
+				client: jetstream(inspector),
+				state: { connected: true },
+			};
+			const subscription = new Subscription({
+				topic,
+				namespace: "billing",
+				name: "refresh-cache",
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 3 }),
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: MIN_LEASE_MS,
 			});
-			return name;
+			await new NatsTopologyStore(() => session, 1, instanceId).createPosition(
+				subscription,
+				"new",
+			);
+			return instancePositionName({ subscription, instanceId });
 		}
 
 		async function consumerNames(token: string): Promise<string[]> {
@@ -651,10 +666,11 @@ describe("NatsBroker", () => {
 
 		it("leaves the server to remove the consumer of a gone instance once the threshold passes, after the ack wait of a delivery it held, and keeps the consumers of live quiet instances", async () => {
 			const { topic, token } = uniqueTopic();
-			const live = [refreshingCache(topic), refreshingCache(topic)];
+			const probes = [new FakeProbe(), new FakeProbe()];
+			const live = probes.map((probe) => refreshingCache(topic, probe));
 			await Promise.all(live.map((flume) => flume.start()));
-			const holding = await leftBehind(token, "00000000deadbeef");
-			const holdingNothing = await leftBehind(token, "00000000ceadbeef");
+			const holding = await leftBehind(topic, "00000000deadbeef");
+			const holdingNothing = await leftBehind(topic, "00000000ceadbeef");
 			await live[0].emit(topic.name, "refresh");
 			const held = await (
 				await jetstream(inspector).consumers.get(`flume__${token}`, holding)
@@ -674,12 +690,14 @@ describe("NatsBroker", () => {
 				held: held !== null,
 				waitedAThreshold: performance.now() - gone >= THRESHOLD_MS,
 				consumers: await consumerNames(token),
+				liveGaps: probes.flatMap((probe) => probe.gapCalls),
 			}).toEqual({
 				held: true,
 				waitedAThreshold: true,
 				consumers: live
 					.map((flume) => `billing__refresh-cache__b__${flume.instanceId}`)
 					.sort(),
+				liveGaps: [],
 			});
 		}, 90_000);
 
@@ -687,7 +705,7 @@ describe("NatsBroker", () => {
 			const { topic, token } = uniqueTopic();
 			const live = refreshingCache(topic);
 			await live.start();
-			await leftBehind(token, "00000000deadbeef");
+			await leftBehind(topic, "00000000deadbeef");
 			const retiring = new Flume({
 				namespace: "billing",
 				broker: natsBroker({
