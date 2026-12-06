@@ -87,6 +87,7 @@ import {
 import { NatsBrokerAlreadyConnectedError, natsBroker } from "../src/index";
 import { NatsBroker } from "../src/nats-broker";
 import {
+	consumerName,
 	gapRecordSubject,
 	lossRecordSubject,
 	TOPOLOGY_STREAM,
@@ -3190,6 +3191,33 @@ describe("NatsBroker", () => {
 				preparation.abort(reason);
 
 				expect(await preparing).toBe(reason);
+			});
+		});
+
+		describe("when its topic consumer is deleted before its first pull", () => {
+			it("ends the subscription as lost", async () => {
+				const broker = await connectedBroker();
+				const { topic, token } = uniqueTopic();
+				const declared = declaration(topic);
+				await new Declarer(broker.topology).declare(declared);
+				const sub = declared.subscriptions[0];
+				const prepared = await broker.prepare(
+					sub,
+					{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+					async () => {},
+				);
+				consumers.push(prepared);
+				await manager.consumers.delete(`flume__${token}`, consumerName(sub));
+
+				await prepared.activate();
+
+				expect(await prepared.lifetime.terminal).toEqual(
+					expect.objectContaining({
+						status: "terminal",
+						reason: "lost",
+						cause: expect.any(TopologyLostError),
+					}),
+				);
 			});
 		});
 

@@ -14,11 +14,6 @@ import { ReplyDelivery } from "./reply-delivery";
 const NO_MESSAGES = 404;
 const REQUEST_TIMEOUT = 408;
 
-/** Answers whether the consumer a pull reads still exists, throwing the server's refusal when it does not. */
-export interface ConsumerLookup {
-	info(): Promise<unknown>;
-}
-
 /** The replies to one pull request the server answers at once: the messages ready, then a status or a full batch. */
 export class NoWaitPull implements Pull {
 	private unanswered?: TimeoutError;
@@ -31,7 +26,6 @@ export class NoWaitPull implements Pull {
 			readonly expiresMs: number;
 			readonly clock: Clock;
 			readonly connection: NatsConnection;
-			readonly consumer: ConsumerLookup;
 		},
 	) {
 		this.cancelDeadline = props.clock.after(props.expiresMs, () => {
@@ -48,7 +42,6 @@ export class NoWaitPull implements Pull {
 					const { code, description } = reply.headers;
 					if (code === NO_MESSAGES || code === REQUEST_TIMEOUT) return;
 
-					await this.props.consumer.info();
 					throw new PullStatusError(code, description);
 				}
 

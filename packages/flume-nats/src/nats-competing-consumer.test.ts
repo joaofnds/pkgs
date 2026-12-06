@@ -106,6 +106,7 @@ class ArrivingPull implements Pull {
 
 class ScriptedPulls implements PullSource {
 	fetched = 0;
+	lookupFailure: unknown;
 
 	constructor(
 		private readonly script: Pull[],
@@ -118,6 +119,11 @@ class ScriptedPulls implements PullSource {
 		this.fetched++;
 		this.log.push(`${this.route} ${max_messages}`);
 		return this.script.shift() ?? this.exhausted();
+	}
+
+	async info(): Promise<unknown> {
+		if (this.lookupFailure !== undefined) throw this.lookupFailure;
+		return {};
 	}
 }
 
@@ -487,6 +493,49 @@ describe(NatsCompetingConsumer, () => {
 					sequence: 7,
 				}),
 			]);
+		});
+	});
+
+	describe("when a topic pull fails with no word of why", () => {
+		it("ends the subscription as lost once a lookup finds its consumer gone", async () => {
+			const topic = new ScriptedPulls([
+				new EndedPull(new JetStreamError("no responders")),
+			]);
+			topic.lookupFailure = new JetStreamApiError({
+				err_code: JetStreamApiCodes.ConsumerNotFound,
+				code: 404,
+				description: "consumer not found",
+			});
+			const subject = consumerOf(topic);
+
+			await subject.activate();
+
+			await pollUntil(
+				"the subscription ends",
+				() => subject.lifetime.state.status === "terminal",
+				1_000,
+			);
+			expect(subject.lifetime.state).toEqual({
+				status: "terminal",
+				reason: "lost",
+				cause: expect.any(TopologyLostError),
+			});
+		});
+
+		it("stalls the subscription when its consumer lookup fails for another cause", async () => {
+			const topic = new ScriptedPulls([
+				new EndedPull(new JetStreamError("no responders")),
+			]);
+			topic.lookupFailure = new RequestError("the lookup timed out");
+			const subject = consumerOf(topic);
+
+			await subject.activate();
+
+			await pollUntil(
+				"the subscription reads stalled",
+				() => subject.lifetime.state.status === "stalled",
+				1_000,
+			);
 		});
 	});
 

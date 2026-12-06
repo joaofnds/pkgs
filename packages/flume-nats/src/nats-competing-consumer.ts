@@ -44,6 +44,8 @@ export interface Pull extends AsyncIterable<JetStreamDelivery> {
 
 export interface PullSource {
 	fetch(options: { max_messages: number; expires: number }): Promise<Pull>;
+	/** Rejects with the server's refusal when the consumer the source pulls from is gone. */
+	info(): Promise<unknown>;
 }
 
 /** A stream a competing subscription pulls from, and where its positions come from. */
@@ -215,8 +217,26 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		} catch (cause) {
 			if (await missingResource) return { cause, ending: "lost" };
 
-			return { cause, ending: classifyPullError(cause) };
+			const ending = classifyPullError(cause);
+			if (ending !== "transient") return { cause, ending };
+
+			return this.transientUnlessGone(route, cause);
 		}
+	}
+
+	/** A pull sent after its consumer was deleted fails with no word of why, so the lookup tells a lost consumer from a passing fault. */
+	private async transientUnlessGone(
+		route: Route,
+		cause: unknown,
+	): Promise<PullOutcome> {
+		try {
+			await route.source.info();
+		} catch (lookup) {
+			if (classifyPullError(lookup) === "lost")
+				return { cause: lookup, ending: "lost" };
+		}
+
+		return { cause, ending: "transient" };
 	}
 
 	private readonly endingOnLoss: ParkingPublisher = {
