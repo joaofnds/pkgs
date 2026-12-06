@@ -3278,6 +3278,90 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when the server refuses one of two instances the trim of a topic both use", () => {
+		const ONE_PERIOD_MS = 4_800;
+
+		function instanceOn(url: string, clock: FakeClock, probe: FakeProbe) {
+			const flume = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url }),
+				probe,
+				clock,
+				random: new FakeRandom(0),
+			});
+			flumes.push(flume);
+			return flume;
+		}
+
+		async function storedLongAgo(
+			stream: string,
+			orders: readonly number[],
+		): Promise<void> {
+			for (const order of orders)
+				await inspector.xAdd(stream, `${order}-0`, { envelope: `${order}` });
+		}
+
+		async function deniedTrims(user: string): Promise<number> {
+			const entries = await inspector.aclLog();
+			return entries
+				.filter(
+					({ username, object }) => username === user && object === "xtrim",
+				)
+				.reduce((total, { count }) => total + Number(count), 0);
+		}
+
+		it("reports the refusal once and trims no more, while the other instance sweeps the topic", async () => {
+			await using user = await aclUser(["~*", "&*", "+@all", "-xtrim"]);
+			const topic = uniqueTopic();
+			const retention = Retention.window({ maxAgeMs: 60_000 });
+			const refusedClock = new FakeClock();
+			const refusedProbe = new FakeProbe();
+			const refused = instanceOn(user.url, refusedClock, refusedProbe);
+			refused.topic(topic.name, { retention });
+			await refused.start();
+			const stream = topicStreamKey(topic);
+			await storedLongAgo(stream, [1, 2, 3]);
+			await inspector.xGroupCreate(stream, "billing:charge", "0");
+			refusedClock.advance(ONE_PERIOD_MS);
+			await pollUntil(
+				"the refused instance reports its sweep refused",
+				() => refusedProbe.sweepFailedCalls.length > 0,
+				5_000,
+			);
+
+			const sweepingClock = new FakeClock();
+			const sweeping = instanceOn(brokerUrl(), sweepingClock, new FakeProbe());
+			sweeping.topic(topic.name, { retention });
+			await sweeping.start();
+			sweepingClock.advance(ONE_PERIOD_MS);
+			await pollUntil(
+				"the other instance trims the topic",
+				async () => (await inspector.xLen(stream)) === 0,
+				5_000,
+			);
+			await storedLongAgo(stream, [4, 5, 6]);
+			refusedClock.advance(ONE_PERIOD_MS);
+			await pollUntil(
+				"the refused instance reads the totals the other instance counted",
+				() => refused.status().gaps.length > 0,
+				5_000,
+			);
+
+			expect({
+				failures: refusedProbe.sweepFailedCalls.map(({ error }) => error),
+				deniedTrims: await deniedTrims(user.name),
+			}).toEqual({
+				failures: [
+					{
+						name: "SweepRefusedError",
+						message: expect.stringMatching(/^sweep refused: permission /),
+					},
+				],
+				deniedTrims: 1,
+			});
+		});
+	});
+
 	describe("when the server never answers one subscription's reads", () => {
 		it("keeps delivering and settling the other subscription's messages", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());

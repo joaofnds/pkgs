@@ -7,11 +7,13 @@ import {
 	ParkingSweep,
 	RetentionStrategy,
 	SubscriptionAddress,
+	SweepRefusedError,
 	SweptGap,
 	SystemRandom,
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
+import { SimpleError } from "redis";
 import { createConnection, RedisConnection } from "../src/redis-connection";
 import {
 	gapsKey,
@@ -1011,6 +1013,88 @@ describe(RedisRetentionSweep, () => {
 				expired: [{ subscription: charge(topic), count: 1, bound: "unknown" }],
 				intents: 0,
 			});
+		});
+	});
+
+	describe("when its user may not trim the topic", () => {
+		async function sweepAs(
+			rules: readonly string[],
+		): Promise<AsyncDisposable & { readonly by: RedisRetentionSweep }> {
+			const name = `sweep-test-${random.id()}`;
+			await control.aclSetUser(name, ["on", `>${name}`, ...rules]);
+			const url = new URL(brokerUrl());
+			url.username = name;
+			url.password = name;
+			const connections = [`${name}-control`, `${name}-transaction`].map(
+				(connection) =>
+					createConnection({ url: url.toString(), name: connection, random }),
+			);
+			await Promise.all(connections.map((connection) => connection.connect()));
+			const [userControl, userTransaction] = connections as [
+				RedisConnection,
+				RedisConnection,
+			];
+
+			return {
+				by: new RedisRetentionSweep(
+					userControl,
+					new RedisTransactions(userTransaction),
+				),
+				[Symbol.asyncDispose]: async () => {
+					for (const connection of connections) connection.destroy();
+					await control.aclDelUser(name);
+				},
+			};
+		}
+
+		it("refuses the sweep for permission, keeping the server's error, and removes and counts nothing", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			await using user = await sweepAs(["~*", "&*", "+@all", "-xtrim"]);
+
+			const refusal = await sweepOf(topic, { by: user.by }).then(
+				() => "swept",
+				(error: unknown) => error,
+			);
+
+			expect({
+				refusal,
+				remaining: await remaining(topic),
+				gaps: await retention.gaps(topic),
+				intents: await control.xLen(sweepIntentKey(topic)),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "permission",
+					cause: expect.objectContaining({
+						constructor: SimpleError,
+						message: expect.stringMatching(/^NOPERM /),
+					}),
+				}),
+				remaining: ids,
+				gaps: [],
+				intents: 0,
+			});
+		});
+	});
+
+	describe("when the server fails the sweep for another reason", () => {
+		it("rejects with the server's error as it is", async () => {
+			const topic = uniqueTopic();
+			await control.set(topicStreamKey(topic), "not a stream");
+
+			const failure = await sweepOf(topic).then(
+				() => "swept",
+				(error: unknown) => error,
+			);
+
+			expect(failure).toEqual(
+				expect.objectContaining({
+					constructor: SimpleError,
+					message: expect.stringMatching(/^WRONGTYPE /),
+				}),
+			);
 		});
 	});
 

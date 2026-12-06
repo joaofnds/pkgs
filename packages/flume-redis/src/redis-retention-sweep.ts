@@ -7,12 +7,13 @@ import {
 	RetentionSweep,
 	SubscriptionAddress,
 	SubscriptionGaps,
+	SweepRefusedError,
 	SweptGap,
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
 import { WatchError } from "redis";
-import { RedisConnection } from "./redis-connection";
+import { isErrorCode, RedisConnection } from "./redis-connection";
 import {
 	gapsKey,
 	groupName,
@@ -88,12 +89,20 @@ export class RedisRetentionSweep implements RetentionSweep {
 		parkings,
 		expired,
 	}: TopicSweep): Promise<void> {
-		await this.trimAcknowledgedStreams(topic, strategy);
-		await this.settleDeadIntents(topic, periodMs, { counted, expired });
-		await this.trimTopic(topic, cutoffMs, { signal, counted });
+		try {
+			await this.trimAcknowledgedStreams(topic, strategy);
+			await this.settleDeadIntents(topic, periodMs, { counted, expired });
+			await this.trimTopic(topic, cutoffMs, { signal, counted });
 
-		for (const parking of parkings)
-			await this.trimParking(parking, { signal, expired });
+			for (const parking of parkings)
+				await this.trimParking(parking, { signal, expired });
+		} catch (cause) {
+			if (isErrorCode(cause, "NOPERM"))
+				throw new SweepRefusedError("permission", cause);
+			if (isErrorCode(cause, "OOM"))
+				throw new SweepRefusedError("memory", cause);
+			throw cause;
+		}
 	}
 
 	private async trimTopic(

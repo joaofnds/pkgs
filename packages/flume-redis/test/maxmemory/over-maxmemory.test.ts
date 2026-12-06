@@ -4,6 +4,8 @@ import {
 	Flume,
 	PermanentFailure,
 	Retention,
+	RetentionStrategy,
+	SweepRefusedError,
 	SystemRandom,
 	Topic,
 	TopologyWriteRefusedError,
@@ -14,7 +16,7 @@ import {
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
-import { createClient } from "redis";
+import { createClient, SimpleError } from "redis";
 import { AcknowledgedTrim } from "../../src/acknowledged-trim";
 import { redisBroker } from "../../src/index";
 import { createConnection } from "../../src/redis-connection";
@@ -26,6 +28,7 @@ import { ServerFaults } from "../server-faults";
 
 const random = new SystemRandom();
 const DAY_MS = 24 * 60 * 60 * 1000;
+const LONG_AGO_MS = 1_000;
 
 describe("RedisBroker over maxmemory", () => {
 	let inspector: ReturnType<typeof createClient>;
@@ -110,6 +113,49 @@ describe("RedisBroker over maxmemory", () => {
 		} finally {
 			await worker.stop();
 		}
+	}
+
+	async function storedLongAgo(stream: string): Promise<void> {
+		for (let order = 1; order <= 3; order += 1)
+			await inspector.xAdd(stream, `${order}-0`, { envelope: `${order}` });
+	}
+
+	/** A sweep on connections of its own, whose cutoff falls after every message `storedLongAgo` stores. */
+	async function retentionSweep() {
+		const control = createConnection({
+			url: brokerUrl(),
+			name: "sweep-over-maxmemory",
+			random,
+		});
+		const transaction = createConnection({
+			url: brokerUrl(),
+			name: "sweep-over-maxmemory-transaction",
+			random,
+		});
+		await Promise.all([control.connect(), transaction.connect()]);
+		const retention = new RedisRetentionSweep(
+			control,
+			new RedisTransactions(transaction),
+		);
+
+		return {
+			sweep: (topic: Topic, strategy: RetentionStrategy) =>
+				retention.sweep({
+					topic,
+					strategy,
+					cutoffMs: LONG_AGO_MS,
+					periodMs: 60_000,
+					signal: new AbortController().signal,
+					counted: () => {},
+					parkings: [],
+					expired: () => {},
+				}),
+			gaps: (topic: Topic) => retention.gaps(topic),
+			[Symbol.asyncDispose]: async () => {
+				control.destroy();
+				transaction.destroy();
+			},
+		};
 	}
 
 	function refusal(call: Promise<unknown>): Promise<unknown> {
@@ -344,41 +390,62 @@ describe("RedisBroker over maxmemory", () => {
 			await inspector.xAdd(stream, "*", { envelope: `${order}` });
 		await inspector.xGroupCreate(stream, "billing:charge", "$");
 		await inspector.xAdd(sweepIntentKey(topic), "*", { at: "0" });
-		const control = createConnection({
-			url: brokerUrl(),
-			name: "sweep-over-maxmemory",
-			random,
-		});
-		const transaction = createConnection({
-			url: brokerUrl(),
-			name: "sweep-over-maxmemory-transaction",
-			random,
-		});
-		await Promise.all([control.connect(), transaction.connect()]);
-		const retention = new RedisRetentionSweep(
-			control,
-			new RedisTransactions(transaction),
-		);
+		await using retention = await retentionSweep();
 
-		try {
-			await using _ = await faults.overMaxmemory();
-			await retention
-				.sweep({
-					topic,
-					strategy: "untilAcknowledged",
-					cutoffMs: 0,
-					periodMs: 60_000,
-					signal: new AbortController().signal,
-					counted: () => {},
-					parkings: [],
-					expired: () => {},
-				})
-				.catch(() => {});
-		} finally {
-			control.destroy();
-			transaction.destroy();
-		}
+		await using _ = await faults.overMaxmemory();
+		await retention.sweep(topic, "untilAcknowledged").catch(() => {});
 
 		expect(await inspector.xLen(stream)).toBe(0);
+	});
+
+	it("refuses the age trim of a window topic for memory, keeping the server's error, and removes and counts nothing", async () => {
+		const topic = new Topic(`orders.${random.id()}`);
+		const stream = topicStreamKey(topic);
+		await storedLongAgo(stream);
+		await inspector.xGroupCreate(stream, "billing:charge", "0");
+		await using retention = await retentionSweep();
+
+		await using _ = await faults.overMaxmemory();
+		const refusal = await retention.sweep(topic, "window").then(
+			() => "swept",
+			(error: unknown) => error,
+		);
+
+		expect({
+			refusal,
+			stored: await inspector.xLen(stream),
+			gaps: await retention.gaps(topic),
+			intents: await inspector.xLen(sweepIntentKey(topic)),
+		}).toEqual({
+			refusal: expect.objectContaining({
+				constructor: SweepRefusedError,
+				reason: "memory",
+				cause: expect.objectContaining({
+					constructor: SimpleError,
+					message: expect.stringMatching(/^OOM /),
+				}),
+			}),
+			stored: 3,
+			gaps: [],
+			intents: 0,
+		});
+	});
+
+	it("trims and counts a window topic it was refused for memory once memory falls", async () => {
+		const topic = new Topic(`orders.${random.id()}`);
+		const stream = topicStreamKey(topic);
+		await storedLongAgo(stream);
+		await inspector.xGroupCreate(stream, "billing:charge", "0");
+		await using retention = await retentionSweep();
+		const memory = await faults.overMaxmemory();
+		await retention.sweep(topic, "window").catch(() => {});
+
+		await memory.end();
+		await retention.sweep(topic, "window");
+
+		expect({
+			stored: await inspector.xLen(stream),
+			neverDelivered: (await retention.gaps(topic))[0]?.totals.neverDelivered,
+		}).toEqual({ stored: 0, neverDelivered: { count: 3, bound: "exact" } });
 	});
 });
