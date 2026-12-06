@@ -215,13 +215,19 @@ describe(RetentionSweeper, () => {
 	});
 
 	it.each([
-		["a tenth of a short age", MINUTE_MS, 0, 4_800],
-		["a tenth of a short age", MINUTE_MS, 0.999, 5_999],
-		["a minute for a long age", 60 * MINUTE_MS, 0, 48_000],
-		["a minute for a long age", 60 * MINUTE_MS, 0.999, 59_988],
+		["a tenth of a short age", "at its shortest", MINUTE_MS, 0, 4_800],
+		["a tenth of a short age", "at its longest", MINUTE_MS, 0.999, 5_999],
+		["a minute for a long age", "at its shortest", 60 * MINUTE_MS, 0, 48_000],
+		[
+			"a minute for a long age",
+			"at its longest",
+			60 * MINUTE_MS,
+			0.999,
+			59_988,
+		],
 	])(
-		"draws each period from 80%% to 100%% of %s",
-		async (_, maxAgeMs, fraction, periodMs) => {
+		"draws each period from 80%% to 100%% of %s, here %s",
+		async (_, __, maxAgeMs, fraction, periodMs) => {
 			const started = sweeper(fraction);
 			started.govern(window(maxAgeMs));
 			started.start();
