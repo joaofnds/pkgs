@@ -302,6 +302,31 @@ describe(NatsRetentionSweep, () => {
 		return counted;
 	}
 
+	/** Counts the reads of the topic's streams by the requests a listener on their API subjects receives, direct gets apart from the stream gets only the leader answers. */
+	async function readsOf(topic: Topic) {
+		const listener = await connect({ servers: brokerUrl() });
+		const streams = [topicStreamName(topic), parkingStreamName(topic)];
+		const direct = streams.flatMap((stream) => [
+			listener.subscribe(`$JS.API.DIRECT.GET.${stream}`),
+			listener.subscribe(`$JS.API.DIRECT.GET.${stream}.>`),
+		]);
+		const [topicLeader, parkingLeader] = streams.map((stream) =>
+			listener.subscribe(`$JS.API.STREAM.MSG.GET.${stream}`),
+		);
+		await listener.flush();
+		return {
+			async counted() {
+				await listener.flush();
+				return {
+					direct: direct.reduce((sum, sub) => sum + sub.getReceived(), 0),
+					topicLeader: (topicLeader?.getReceived() ?? 0) > 0,
+					parkingLeader: (parkingLeader?.getReceived() ?? 0) > 0,
+				};
+			},
+			[Symbol.asyncDispose]: () => listener.close(),
+		};
+	}
+
 	function charge(topic: Topic): SubscriptionAddress {
 		return new SubscriptionAddress({
 			topic,
@@ -1211,6 +1236,28 @@ describe(NatsRetentionSweep, () => {
 			await sweepOf(topic, cutoffMs);
 
 			expect(await remaining(topic)).toEqual([4, 5]);
+		});
+	});
+
+	describe("when its streams allow direct reads", () => {
+		it("finds each cutoff through the stream get the stream leader answers, so a lagging replica never answers it", async () => {
+			const topic = uniqueTopic();
+			const keptFromMs = await stored(topic);
+			const sequences = await parked(charge(topic));
+			const cutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
+			for (const stream of [topicStreamName(topic), parkingStreamName(topic)])
+				await manager.streams.update(stream, { allow_direct: true });
+			await using reads = await readsOf(topic);
+
+			await sweepOf(topic, keptFromMs, {
+				parkings: [{ subscription: charge(topic), cutoffMs }],
+			});
+
+			expect(await reads.counted()).toEqual({
+				direct: 0,
+				topicLeader: true,
+				parkingLeader: true,
+			});
 		});
 	});
 });
