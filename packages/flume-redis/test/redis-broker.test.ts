@@ -643,10 +643,12 @@ describe("RedisBroker", () => {
 			).toBe(0);
 		});
 
-		it("deletes the topic stream, its subscription index and its retained start counter", async () => {
+		it("deletes the topic stream, its subscription index, its retained start counter, its gap totals and its sweep intents", async () => {
 			const topic = uniqueTopic();
 			const declarer = await declaredThenRetired(topic);
 			await inspector.incr(`flume:{${topic.name}}:starts`);
+			await inspector.hSet(`flume:{${topic.name}}:gaps`, "shipping:label", "1");
+			await inspector.xAdd(`flume:{${topic.name}}:intent`, "*", { at: "0" });
 
 			await declarer.retireTopic(topic, "billing");
 
@@ -655,6 +657,8 @@ describe("RedisBroker", () => {
 					`flume:{${topic.name}}:stream`,
 					`flume:{${topic.name}}:subs`,
 					`flume:{${topic.name}}:starts`,
+					`flume:{${topic.name}}:gaps`,
+					`flume:{${topic.name}}:intent`,
 				]),
 			).toBe(0);
 		});
