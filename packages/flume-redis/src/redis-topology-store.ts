@@ -139,17 +139,28 @@ export class RedisTopologyStore implements TopologyStore {
 	async reconcileTopic(): Promise<void> {}
 
 	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
-		const stream = topicStreamKey(subscription.topic);
-		if (!(await this.streamPresent(stream))) return ABSENT;
+		const reading = await this.readingPresent(subscription);
+		const parking = await this.streamPresent(parkingStreamKey(subscription));
+		if (!reading)
+			return {
+				kind: "absent",
+				lost: parking ? ["messages"] : ["messages", "parking"],
+			};
+		if (!parking) return { kind: "absent", lost: ["parking"] };
 
-		if (!(await this.groupPresent(stream, subscription))) return ABSENT;
-		if (!(await this.streamPresent(parkingStreamKey(subscription))))
-			return ABSENT;
+		return { kind: "present", settings: [] };
+	}
+
+	/** Whether the subscription's groups on its topic stream and its redrive stream both exist. */
+	private async readingPresent(subscription: Subscription): Promise<boolean> {
+		const stream = topicStreamKey(subscription.topic);
+		if (!(await this.streamPresent(stream))) return false;
+		if (!(await this.groupPresent(stream, subscription))) return false;
 
 		const redrive = redriveStreamKey(subscription);
-		if (!(await this.streamPresent(redrive))) return ABSENT;
+		if (!(await this.streamPresent(redrive))) return false;
 
-		return (await this.groupPresent(redrive, subscription)) ? PRESENT : ABSENT;
+		return this.groupPresent(redrive, subscription);
 	}
 
 	private async groupPresent(

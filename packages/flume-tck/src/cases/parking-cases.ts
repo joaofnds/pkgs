@@ -339,6 +339,53 @@ export const parkingCases = {
 			});
 		},
 
+	"ends as lost and counts an unknown number of expired parked messages, and no gap, for a subscription whose parking was deleted while no instance ran":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic);
+			earlier.on(fixture.topic, "charge", fixture.handler());
+			await earlier.start();
+			await earlier.stop();
+			await fixture.deleteParking("charge");
+			const probe = new FakeProbe();
+			const app = fixture.instance({ probe });
+			app.topic(fixture.topic);
+			const charge = app.on(fixture.topic, "charge", fixture.handler());
+
+			await app.start();
+			await fixture.poll(
+				"the lost parking is counted",
+				() => (app.status().gaps[0]?.parkedUnknown.count ?? 0) > 0,
+			);
+
+			assertClaim({
+				claim:
+					"the start ends the subscription as lost, and status() and the probe carry one unknown count of expired parked messages for it, and no gap",
+				actual: {
+					ending: ending(charge.state),
+					status: app.status().gaps.map((gaps) => ({
+						subscription: gaps.subscription,
+						unknown: gaps.unknown.count,
+						parkedUnknown: gaps.parkedUnknown.count,
+					})),
+					expired: probe.parkedExpiredCalls.map(
+						({ subscription, count, bound }) => ({
+							subscription,
+							count,
+							bound,
+						}),
+					),
+					gaps: probe.gapCalls.length,
+				},
+				expected: {
+					ending: { reason: "lost", cause: "TopologyLostError" },
+					status: [{ subscription: "charge", unknown: 0, parkedUnknown: 1 }],
+					expired: [{ subscription: "charge", count: 1, bound: "unknown" }],
+					gaps: 0,
+				},
+			});
+		},
+
 	"redrives a subscription's parked messages back to it alone as first attempts, each once however many instances redrive at once":
 		async (fixture: ContractFixture) => {
 			const { app, other, charge, refund } =

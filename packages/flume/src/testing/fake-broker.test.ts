@@ -833,6 +833,7 @@ describe(FakeBroker, () => {
 
 			it("reads the position as absent until a create makes the parking again, without what it held", async () => {
 				const charge = subscription("charge");
+				server.createPosition(charge, "new");
 				await member(charge, async (msg) => {
 					await msg.park(charge.parkingAddress(), msg.body);
 				});
@@ -851,7 +852,7 @@ describe(FakeBroker, () => {
 						{ limit: 100 },
 						new AbortController().signal,
 					),
-				]).toEqual([{ kind: "absent" }, "present", []]);
+				]).toEqual([{ kind: "absent", lost: ["parking"] }, "present", []]);
 			});
 		});
 
@@ -1375,10 +1376,13 @@ describe(FakeBroker, () => {
 
 			broker.server.deleteTopic(sub.topic);
 
-			expect([
-				broker.server.inspectTopic(sub.topic),
-				broker.server.inspectPosition(sub),
-			]).toEqual([{ kind: "absent" }, { kind: "absent" }]);
+			expect({
+				topic: broker.server.inspectTopic(sub.topic),
+				position: broker.server.inspectPosition(sub),
+			}).toEqual({
+				topic: { kind: "absent" },
+				position: { kind: "absent", lost: ["messages"] },
+			});
 		});
 
 		it("refuses a position on a deleted topic as lost", async () => {
@@ -1510,7 +1514,10 @@ describe(FakeBroker, () => {
 
 			broker.server.deletePosition(sub);
 
-			expect(broker.server.inspectPosition(sub)).toEqual({ kind: "absent" });
+			expect(broker.server.inspectPosition(sub)).toEqual({
+				kind: "absent",
+				lost: ["messages"],
+			});
 		});
 	});
 

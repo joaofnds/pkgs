@@ -7,6 +7,7 @@ import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
 import {
 	BrokerResource,
+	PositionResource,
 	StoredEntry,
 	TopologyEntryAddress,
 	TopologyStore,
@@ -87,7 +88,7 @@ export class FakeTopologyStore implements TopologyStore {
 		this.server.reconcileTopic(declaration.topic, declaration.retention);
 	}
 
-	async inspectPosition(subscription: Subscription): Promise<BrokerResource> {
+	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
 		await this.guards.everyOtherCall();
 		return this.server.inspectPosition(subscription);
 	}

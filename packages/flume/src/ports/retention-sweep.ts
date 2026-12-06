@@ -102,3 +102,6 @@ export interface RetentionSweep {
 
 /** What a subscription lost with a resource deleted outside flume. */
 export type LostResource = "messages" | "parking";
+
+/** Each thing a subscription lost at once, at least one. */
+export type LostResources = readonly [LostResource, ...LostResource[]];

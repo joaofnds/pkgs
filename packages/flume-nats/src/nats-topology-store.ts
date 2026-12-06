@@ -202,34 +202,42 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
-		try {
-			const { manager } = this.session();
-			const { config } = await manager.consumers.info(
+		const { manager } = this.session();
+		const position = await unlessMissing(() =>
+			manager.consumers.info(
 				topicStreamName(subscription.topic),
 				consumerName(subscription),
-			);
-			await manager.streams.info(parkingStreamName(subscription.topic));
-			const redrive = await manager.consumers.info(
+			),
+		);
+		const parking = await unlessMissing(() =>
+			manager.streams.info(parkingStreamName(subscription.topic)),
+		);
+		const redrive = await unlessMissing(() =>
+			manager.consumers.info(
 				redriveStreamName(subscription.topic),
 				consumerName(subscription),
-			);
-			const settings = [
-				...positionSettings("", subscription, config),
-				...positionSettings("redrive.", subscription, redrive.config),
-			];
-			const ackWaits = [config.ack_wait, redrive.config.ack_wait].filter(
-				(ackWait) => ackWait !== undefined,
-			);
-			if (ackWaits.length === 0) return { kind: "present", settings };
+			),
+		);
+		if (position === undefined || redrive === undefined)
 			return {
-				kind: "present",
-				settings,
-				leaseMs: millis(Math.min(...ackWaits)),
+				kind: "absent",
+				lost: parking === undefined ? ["messages", "parking"] : ["messages"],
 			};
-		} catch (cause) {
-			if (isMissing(cause)) return ABSENT;
-			throw cause;
-		}
+		if (parking === undefined) return { kind: "absent", lost: ["parking"] };
+
+		const settings = [
+			...positionSettings("", subscription, position.config),
+			...positionSettings("redrive.", subscription, redrive.config),
+		];
+		const ackWaits = [position.config.ack_wait, redrive.config.ack_wait].filter(
+			(ackWait) => ackWait !== undefined,
+		);
+		if (ackWaits.length === 0) return { kind: "present", settings };
+		return {
+			kind: "present",
+			settings,
+			leaseMs: millis(Math.min(...ackWaits)),
+		};
 	}
 
 	async createPosition(
@@ -446,6 +454,17 @@ function isMissing(cause: unknown): boolean {
 		isApiError(cause, JetStreamApiCodes.StreamNotFound) ||
 		isApiError(cause, JetStreamApiCodes.ConsumerNotFound)
 	);
+}
+
+async function unlessMissing<T>(
+	read: () => Promise<T>,
+): Promise<T | undefined> {
+	try {
+		return await read();
+	} catch (cause) {
+		if (isMissing(cause)) return undefined;
+		throw cause;
+	}
 }
 
 async function ignoringMissing(remove: () => Promise<unknown>): Promise<void> {

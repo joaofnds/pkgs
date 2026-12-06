@@ -1727,12 +1727,28 @@ describe("NatsBroker", () => {
 			return { store: broker.topology, sub: declared.subscriptions[0] };
 		}
 
-		it("finds the position absent", async () => {
+		it("finds the position absent with its parking lost", async () => {
 			const { store, sub } = await parkingDeleted(uniqueTopic());
 
 			const position = await store.inspectPosition(sub);
 
-			expect(position).toEqual({ kind: "absent" });
+			expect(position).toEqual({ kind: "absent", lost: ["parking"] });
+		});
+
+		it("finds both its messages and its parking lost when its consumer went too", async () => {
+			const test = uniqueTopic();
+			const { store, sub } = await parkingDeleted(test);
+			await manager.consumers.delete(
+				`flume__${test.token}`,
+				"shipping__label_print",
+			);
+
+			const position = await store.inspectPosition(sub);
+
+			expect(position).toEqual({
+				kind: "absent",
+				lost: ["messages", "parking"],
+			});
 		});
 
 		it("creates the parking stream again and keeps what the consumer has to deliver", async () => {
@@ -1777,7 +1793,7 @@ describe("NatsBroker", () => {
 
 			const position = await store.inspectPosition(sub);
 
-			expect(position).toEqual({ kind: "absent" });
+			expect(position).toEqual({ kind: "absent", lost: ["messages"] });
 		});
 
 		it("finds the position absent when its stream was deleted", async () => {
@@ -1787,7 +1803,7 @@ describe("NatsBroker", () => {
 
 			const position = await store.inspectPosition(sub);
 
-			expect(position).toEqual({ kind: "absent" });
+			expect(position).toEqual({ kind: "absent", lost: ["messages"] });
 		});
 
 		it("creates the consumer again with what the route held while it was missing", async () => {

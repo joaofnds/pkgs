@@ -7,13 +7,13 @@ import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerBindingError } from "../ports/consumer-binding-error";
 import { ConsumerFailure } from "../ports/consumer-observation";
 import { ParkingLostError } from "../ports/parking-lost-error";
-import { LostResource } from "../ports/retention-sweep";
+import { LostResource, LostResources } from "../ports/retention-sweep";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
 import { GoverningTerms, SubscriptionTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
-import { TopologyEnd, TopologyEndReason } from "./topology-end";
+import { SubscriptionEnding, TopologyEnd } from "./topology-end";
 import { WorkerAlreadyStartedError } from "./worker-already-started-error";
 import { WorkerEndedError } from "./worker-ended-error";
 import { WorkerRollbackFailedError } from "./worker-rollback-failed-error";
@@ -105,7 +105,7 @@ export class WorkerRun {
 
 		const deferred = new Set(plan.waiting.map((sub) => sub.key()));
 		const ended = new Map(
-			plan.ended.map((end) => [end.subscription.key(), end.reason]),
+			plan.ended.map((end) => [end.subscription.key(), endingOf(end)]),
 		);
 		this.installation = Promise.resolve().then(() =>
 			this.install(deferred, ended, plan, signal),
@@ -135,14 +135,14 @@ export class WorkerRun {
 
 	private async install(
 		deferred: ReadonlySet<string>,
-		endings: ReadonlyMap<string, TopologyEndReason>,
+		endings: ReadonlyMap<string, SubscriptionEnding>,
 		recorded: Pick<StartPlan, "terms" | "retentions">,
 		start: AbortSignal,
 	): Promise<void> {
 		const signal = AbortSignal.any([this.shutdown.signal, start]);
 		signal.throwIfAborted();
 		const installed: WorkerSubscription[] = [];
-		const ended: [WorkerSubscription, TopologyEndReason][] = [];
+		const ended: [WorkerSubscription, SubscriptionEnding][] = [];
 		for (const binding of this.subscriptions.values()) {
 			signal.throwIfAborted();
 			if (deferred.has(binding.sub.key())) {
@@ -150,9 +150,9 @@ export class WorkerRun {
 				continue;
 			}
 
-			const reason = endings.get(binding.sub.key());
-			if (reason) {
-				ended.push([binding, reason]);
+			const ending = endings.get(binding.sub.key());
+			if (ending) {
+				ended.push([binding, ending]);
 				continue;
 			}
 
@@ -170,8 +170,8 @@ export class WorkerRun {
 		this.installing = undefined;
 		this.open = true;
 		this.activation.resolve();
-		for (const [binding, reason] of ended)
-			binding.reportFailure(topologyFailure(reason));
+		for (const [binding, ending] of ended)
+			binding.reportFailure(topologyFailure(ending));
 		for (const binding of installed) binding.startPulling(this.shutdown.signal);
 	}
 
@@ -199,11 +199,11 @@ export class WorkerRun {
 		binding.startPulling(signal);
 	}
 
-	end({ subscription, reason }: TopologyEnd): void {
-		const binding = this.openBinding(subscription);
+	end(end: TopologyEnd): void {
+		const binding = this.openBinding(end.subscription);
 		if (!binding) return;
 
-		binding.reportFailure(topologyFailure(reason));
+		binding.reportFailure(topologyFailure(endingOf(end)));
 	}
 
 	refuse(
@@ -298,10 +298,8 @@ export class WorkerRun {
 		const outcome = this.describe(failure, binding);
 		this.probe.consumerEnded(outcome, binding?.sub);
 		if (binding && outcome.reason === "lost")
-			this.lost(
-				binding.sub,
-				outcome.cause instanceof ParkingLostError ? "parking" : "messages",
-			);
+			for (const resource of lostWith(outcome.cause))
+				this.lost(binding.sub, resource);
 		const action = this.decide(outcome);
 		if (this.open && action !== "stop") {
 			void binding?.close().catch(() => {});
@@ -361,11 +359,33 @@ export class WorkerRun {
 	}
 }
 
-function topologyFailure(reason: TopologyEndReason): ConsumerFailure {
-	if (reason === "lost")
-		return { status: "terminal", reason, cause: new TopologyLostError() };
+function topologyFailure(ending: SubscriptionEnding): ConsumerFailure {
+	if (ending.reason === "lost")
+		return {
+			status: "terminal",
+			reason: ending.reason,
+			cause: lostError(ending.lost),
+		};
 
-	return { status: "terminal", reason };
+	return { status: "terminal", reason: ending.reason };
+}
+
+function lostError(lost: LostResources): TopologyLostError {
+	if (lost.length === 1 && lost[0] === "parking") return new ParkingLostError();
+
+	return new TopologyLostError(undefined, lost);
+}
+
+function lostWith(cause: unknown): LostResources {
+	if (cause instanceof TopologyLostError) return cause.lost;
+
+	return ["messages"];
+}
+
+function endingOf(end: TopologyEnd): SubscriptionEnding {
+	if (end.reason === "lost") return { reason: end.reason, lost: end.lost };
+
+	return { reason: end.reason };
 }
 
 function bindingFailure(cause: unknown): ConsumerFailure {

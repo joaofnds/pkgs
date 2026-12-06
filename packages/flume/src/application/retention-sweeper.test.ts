@@ -360,7 +360,10 @@ describe(RetentionSweeper, () => {
 
 			await elapse(4_800);
 
-			expect(server.inspectPosition(charge)).toEqual({ kind: "absent" });
+			expect(server.inspectPosition(charge)).toEqual({
+				kind: "absent",
+				lost: ["messages"],
+			});
 		});
 
 		it("still sweeps the topic", async () => {
@@ -436,7 +439,7 @@ describe(RetentionSweeper, () => {
 				listed: server.listSubscriptions(orders),
 			}).toEqual({
 				topic: { kind: "absent" },
-				position: { kind: "absent" },
+				position: { kind: "absent", lost: ["messages"] },
 				parked: [],
 				listed: [],
 			});

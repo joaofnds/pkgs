@@ -424,7 +424,7 @@ describe(Worker, () => {
 					retentions: RETENTIONS,
 				});
 
-				run.end({ subscription: waiting, reason: "lost" });
+				run.end({ subscription: waiting, reason: "lost", lost: ["messages"] });
 			});
 
 			it("ends the subscription as lost", () => {
@@ -460,7 +460,7 @@ describe(Worker, () => {
 				});
 				const stopped = run.stop();
 
-				run.end({ subscription: waiting, reason: "lost" });
+				run.end({ subscription: waiting, reason: "lost", lost: ["messages"] });
 				await stopped;
 
 				expect([health.state, probe.consumerEndings]).toEqual([

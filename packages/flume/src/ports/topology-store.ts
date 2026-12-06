@@ -4,6 +4,7 @@ import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { Bytes } from "./codec";
+import { LostResources } from "./retention-sweep";
 
 export type TopologyEntryAddress =
 	| { readonly kind: "topic"; readonly topic: Topic }
@@ -29,7 +30,12 @@ export type BrokerResource =
 	| { readonly kind: "present"; readonly settings: readonly BrokerSetting[] };
 
 export type PositionResource =
-	| BrokerResource
+	| {
+			readonly kind: "absent";
+			/** `messages` when the topic stream, the position or its redrive route is gone, and `parking` when its parking is. */
+			readonly lost: LostResources;
+	  }
+	| { readonly kind: "present"; readonly settings: readonly BrokerSetting[] }
 	| {
 			readonly kind: "present";
 			readonly settings: readonly BrokerSetting[];

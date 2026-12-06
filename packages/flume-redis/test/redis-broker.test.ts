@@ -482,12 +482,28 @@ describe("RedisBroker", () => {
 			return { store: broker.topology, sub: declared.subscriptions[0] };
 		}
 
-		it("finds the position absent", async () => {
+		it("finds the position absent with its parking lost", async () => {
 			const { store, sub } = await parkingDeleted(uniqueTopic());
 
 			const position = await store.inspectPosition(sub);
 
-			expect(position).toEqual({ kind: "absent" });
+			expect(position).toEqual({ kind: "absent", lost: ["parking"] });
+		});
+
+		it("finds both its messages and its parking lost when its group went too", async () => {
+			const topic = uniqueTopic();
+			const { store, sub } = await parkingDeleted(topic);
+			await inspector.xGroupDestroy(
+				`flume:{${topic.name}}:stream`,
+				"shipping:label",
+			);
+
+			const position = await store.inspectPosition(sub);
+
+			expect(position).toEqual({
+				kind: "absent",
+				lost: ["messages", "parking"],
+			});
 		});
 
 		it("creates the parking stream again and keeps what the group has read", async () => {
@@ -559,7 +575,7 @@ describe("RedisBroker", () => {
 					(failure) => failure,
 				);
 
-				expect(position).toEqual({ kind: "absent" });
+				expect(position).toEqual({ kind: "absent", lost: ["messages"] });
 			},
 		);
 	});
@@ -584,7 +600,7 @@ describe("RedisBroker", () => {
 
 			const position = await store.inspectPosition(sub);
 
-			expect(position).toEqual({ kind: "absent" });
+			expect(position).toEqual({ kind: "absent", lost: ["messages"] });
 		});
 
 		it("finds the position absent while the stream is back without its group", async () => {
@@ -593,7 +609,7 @@ describe("RedisBroker", () => {
 
 			const position = await store.inspectPosition(sub);
 
-			expect(position).toEqual({ kind: "absent" });
+			expect(position).toEqual({ kind: "absent", lost: ["messages"] });
 		});
 
 		it("creates the group again at the start of what the stream holds", async () => {

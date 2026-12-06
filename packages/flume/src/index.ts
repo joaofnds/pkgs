@@ -25,6 +25,7 @@ export * from "./application/rollback-failed-error";
 export * from "./application/server-clock";
 export * from "./application/stop-failed-error";
 export type {
+	SubscriptionEnding,
 	TopologyEnd,
 	TopologyEndReason,
 } from "./application/topology-end";

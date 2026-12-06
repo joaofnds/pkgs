@@ -15,6 +15,7 @@ import { UnsupportedRecordVersionError } from "../domain/unsupported-record-vers
 import { Bytes } from "../ports/codec";
 import { Declaration } from "../ports/declaration";
 import { TopologyDriftObservation } from "../ports/probe";
+import { LostResources } from "../ports/retention-sweep";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import {
 	BrokerResource,
@@ -27,7 +28,7 @@ import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome, DeclarationTally } from "./declaration-outcome";
 import { SubscriptionTerms } from "./governing-terms";
 import { RetiredName, RetireRejectedError } from "./retire-rejected-error";
-import { TopologyEndReason } from "./topology-end";
+import { SubscriptionEnding, TopologyEndReason } from "./topology-end";
 import {
 	EntrySource,
 	TopologyObservation,
@@ -42,10 +43,9 @@ interface DeclaredEntry {
 }
 
 type Declared =
-	| { readonly kind: "ended"; readonly reason: TopologyEndReason }
-	| DeclaredEntry;
+	({ readonly kind: "ended" } & SubscriptionEnding) | DeclaredEntry;
 
-const LOST: Declared = Object.freeze({ kind: "ended", reason: "lost" });
+const LOST: Declared = Object.freeze(lostWith(["messages"]));
 const RETIRED: Declared = Object.freeze({ kind: "ended", reason: "retired" });
 const NOT_DECLARED: Declared = Object.freeze({
 	kind: "ended",
@@ -88,7 +88,7 @@ const NO_RECREATION: Recreation = Object.freeze({
 interface ObservedEntry {
 	readonly address: TopologyEntryAddress;
 	readonly own: TopologyEntry;
-	readonly inspect: () => Promise<PositionResource>;
+	readonly inspect: () => Promise<BrokerResource | PositionResource>;
 	readonly subscriptionKey?: string;
 }
 
@@ -151,7 +151,7 @@ export class Declarer {
 			const topic = subscription.topic;
 			const topicEnd = tally.topicEnd(topic);
 			if (topicEnd) {
-				tally.subscription(subscription, { kind: "ended", reason: topicEnd });
+				tally.subscription(subscription, endedWith(topicEnd));
 				continue;
 			}
 
@@ -538,7 +538,7 @@ export class Declarer {
 			inspected.kind === "absent" &&
 			subscription.delivery === DeliveryMode.Competing
 		)
-			return LOST;
+			return lostWith(inspected.lost);
 		const resource =
 			inspected.kind === "absent"
 				? await this.createdPosition(subscription, "new")
@@ -570,9 +570,10 @@ export class Declarer {
 		if (
 			subscription.delivery === DeliveryMode.Competing &&
 			!recreating &&
-			wasDeleted(entry, inspected)
+			entry.kind === "present" &&
+			inspected.kind === "absent"
 		)
-			return LOST;
+			return lostWith(inspected.lost);
 
 		const resource =
 			inspected.kind === "absent"
@@ -719,6 +720,16 @@ function isRetired(
 	);
 }
 
+function lostWith(lost: LostResources): Declared {
+	return { kind: "ended", reason: "lost", lost };
+}
+
+function endedWith(reason: TopologyEndReason): Declared {
+	if (reason === "lost") return LOST;
+
+	return { kind: "ended", reason };
+}
+
 function wasDeleted(entry: StoredEntry, resource: BrokerResource): boolean {
 	return entry.kind === "present" && resource.kind === "absent";
 }
@@ -754,7 +765,7 @@ function governingTerms(
 }
 
 function observedTerms(
-	resource: PositionResource,
+	resource: BrokerResource | PositionResource,
 	recorded: TopologyEntry | undefined,
 ): SubscriptionTerms | undefined {
 	const leaseMs = observedLeaseMs(resource, recorded);
@@ -779,7 +790,7 @@ function undeclaredTopics(
 }
 
 function observedLeaseMs(
-	resource: PositionResource,
+	resource: BrokerResource | PositionResource,
 	recorded: TopologyEntry | undefined,
 ): number | undefined {
 	if ("leaseMs" in resource) return resource.leaseMs;

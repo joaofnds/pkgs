@@ -47,6 +47,7 @@ import {
 	TruncatedDeadLetterError,
 	WorkerStopFailedError,
 } from "../index";
+import { ParkingLostError } from "../ports/parking-lost-error";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { SystemRandom } from "../random/system-random";
 import { anError } from "../test-support/an-error";
@@ -1947,7 +1948,10 @@ describe(Flume, () => {
 
 				await flume.start();
 
-				expect(server.inspectPosition(charge)).toEqual({ kind: "absent" });
+				expect(server.inspectPosition(charge)).toEqual({
+					kind: "absent",
+					lost: ["messages"],
+				});
 			});
 
 			it("reports the lost subscription's end to the probe", async () => {
@@ -2015,6 +2019,59 @@ describe(Flume, () => {
 						bound: "unknown",
 					},
 				]);
+			});
+
+			describe("when the subscription's parking was deleted while no instance ran", () => {
+				let health: SubscriptionHealth;
+
+				beforeEach(async () => {
+					await declaredEarlier(["charge"]);
+					server.deleteParking(
+						billingSubscription("orders", "charge", new RecordingHandler()),
+					);
+					flume.topic("orders");
+					health = flume.on("orders", "charge", new RecordingHandler());
+				});
+
+				it("ends the subscription as its parking lost", async () => {
+					await flume.start();
+
+					expect(health.state).toEqual({
+						status: "terminal",
+						reason: "lost",
+						cause: expect.any(ParkingLostError),
+					});
+				});
+
+				it("adds an unknown count to the subscription's expired parked messages, and no gap", async () => {
+					await flume.start();
+					await nextTurn();
+
+					expect(flume.status().gaps).toEqual([
+						expect.objectContaining({
+							subscription: "charge",
+							unknown: { count: 0, bound: "unknown" },
+							parkedUnknown: { count: 1, bound: "unknown" },
+						}),
+					]);
+				});
+
+				it("adds both a gap and an expired parked count when the position went with it", async () => {
+					server.deletePosition(
+						billingSubscription("orders", "charge", new RecordingHandler()),
+					);
+
+					await flume.start();
+					await nextTurn();
+
+					expect(flume.status().gaps).toEqual([
+						expect.objectContaining({
+							subscription: "charge",
+							unknown: { count: 1, bound: "unknown" },
+							parkedUnknown: { count: 1, bound: "unknown" },
+						}),
+					]);
+				});
 			});
 
 			describe("when a park finds the subscription's parking deleted", () => {
@@ -2196,7 +2253,7 @@ describe(Flume, () => {
 					server.inspectPosition(
 						billingSubscription("orders", "charge", new RecordingHandler()),
 					),
-				).toEqual({ kind: "absent" });
+				).toEqual({ kind: "absent", lost: ["messages"] });
 			});
 
 			it("starts the subscriptions whose entries are active", async () => {
@@ -2597,7 +2654,10 @@ describe(Flume, () => {
 
 					await rejectionOf(flume.start());
 
-					expect(server.inspectPosition(archive)).toEqual({ kind: "absent" });
+					expect(server.inspectPosition(archive)).toEqual({
+						kind: "absent",
+						lost: ["messages"],
+					});
 				});
 
 				it("refuses the start though the instance declares the topic as a window", async () => {
@@ -2834,7 +2894,7 @@ describe(Flume, () => {
 						server.subscriptionEntry("orders", "billing", "charge"),
 					]).toEqual([
 						{ kind: "absent" },
-						{ kind: "absent" },
+						{ kind: "absent", lost: ["messages"] },
 						undefined,
 						undefined,
 					]);
@@ -2908,7 +2968,10 @@ describe(Flume, () => {
 
 					await flume.start({ declare: "verify" });
 
-					expect(server.inspectPosition(charge)).toEqual({ kind: "absent" });
+					expect(server.inspectPosition(charge)).toEqual({
+						kind: "absent",
+						lost: ["messages"],
+					});
 				});
 			});
 
@@ -3926,7 +3989,10 @@ describe(Flume, () => {
 						}),
 					);
 
-					expect(server.inspectPosition(charge)).toEqual({ kind: "absent" });
+					expect(server.inspectPosition(charge)).toEqual({
+						kind: "absent",
+						lost: ["messages"],
+					});
 				});
 			});
 

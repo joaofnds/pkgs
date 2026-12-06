@@ -145,7 +145,7 @@ describe(DeclarationWait, () => {
 
 			expect({ admitted, ended }).toEqual({
 				admitted: [],
-				ended: [{ subscription: charge, reason: "lost" }],
+				ended: [{ subscription: charge, reason: "lost", lost: ["messages"] }],
 			});
 		});
 	});

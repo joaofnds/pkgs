@@ -59,6 +59,7 @@ import { ReplacesEntriesBlindly } from "./mutants/replaces-entries-blindly";
 import { ReplacesUnreadableEntries } from "./mutants/replaces-unreadable-entries";
 import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
 import { ReportsLossAsFailure } from "./mutants/reports-loss-as-failure";
+import { ReportsLostParkingAsLostPosition } from "./mutants/reports-lost-parking-as-lost-position";
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
 import { ReportsParkingLossAsTopologyLoss } from "./mutants/reports-parking-loss-as-topology-loss";
 import { ReportsReplacementsWithoutWriting } from "./mutants/reports-replacements-without-writing";
@@ -430,6 +431,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) =>
 				new ReportsParkingLossAsTopologyLoss(healthy),
 			failsOn: "the park that found the parking deleted is counted",
+		},
+	"ends as lost and counts an unknown number of expired parked messages, and no gap, for a subscription whose parking was deleted while no instance ran":
+		{
+			decorator: () => (healthy) =>
+				new ReportsLostParkingAsLostPosition(healthy),
+			failsOn: "the lost parking is counted",
 		},
 	"reports a refused park and leaves its delivery pending, then parks it on a later delivery once parking writes succeed":
 		{

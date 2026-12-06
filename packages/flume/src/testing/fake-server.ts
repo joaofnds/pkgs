@@ -28,6 +28,7 @@ import { TopologyLostError } from "../ports/topology-lost-error";
 import {
 	BrokerResource,
 	BrokerSetting,
+	PositionResource,
 	StoredEntry,
 	TopologyEntryAddress,
 } from "../ports/topology-store";
@@ -370,13 +371,15 @@ export class FakeServer {
 		return this.lostTopics.has(topic.name);
 	}
 
-	inspectPosition(subscription: Subscription): BrokerResource {
+	inspectPosition(subscription: Subscription): PositionResource {
 		const position = this.positions.get(subscription.key());
-		if (
-			position === undefined ||
-			this.lostParkings.has(subscriptionKey(subscription))
-		)
-			return { kind: "absent" };
+		const parkingLost = this.lostParkings.has(subscriptionKey(subscription));
+		if (position === undefined)
+			return {
+				kind: "absent",
+				lost: parkingLost ? ["messages", "parking"] : ["messages"],
+			};
+		if (parkingLost) return { kind: "absent", lost: ["parking"] };
 
 		return { kind: "present", settings: position.settings };
 	}

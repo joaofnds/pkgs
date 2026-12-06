@@ -3,7 +3,12 @@ import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topology-entry";
 import { TopologyDriftObservation } from "../ports/probe";
 import { SubscriptionTerms } from "./governing-terms";
-import { TopicEnd, TopologyEnd, TopologyEndReason } from "./topology-end";
+import {
+	SubscriptionEnding,
+	TopicEnd,
+	TopologyEnd,
+	TopologyEndReason,
+} from "./topology-end";
 
 export interface DeclarationOutcome {
 	readonly drift: readonly TopologyDriftObservation[];
@@ -21,7 +26,7 @@ type Settlement =
 			readonly terms?: SubscriptionTerms;
 			readonly topicRetention?: TopicSettings;
 	  }
-	| { readonly kind: "ended"; readonly reason: TopologyEndReason }
+	| ({ readonly kind: "ended" } & SubscriptionEnding)
 	| { readonly kind: "waiting" };
 
 export class DeclarationTally {
@@ -47,7 +52,7 @@ export class DeclarationTally {
 				this.terms.set(subscription.key(), settlement.terms);
 			this.recordRetention(subscription.topic, settlement.topicRetention);
 		} else if (settlement.kind === "ended")
-			this.ended.push({ subscription, reason: settlement.reason });
+			this.ended.push(endOf(subscription, settlement));
 		else this.waiting.push(subscription);
 	}
 
@@ -73,4 +78,14 @@ export class DeclarationTally {
 	): void {
 		if (retention !== undefined) this.retentions.set(topic.key(), retention);
 	}
+}
+
+function endOf(
+	subscription: Subscription,
+	ending: SubscriptionEnding,
+): TopologyEnd {
+	if (ending.reason === "lost")
+		return { subscription, reason: ending.reason, lost: ending.lost };
+
+	return { subscription, reason: ending.reason };
 }
