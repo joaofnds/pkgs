@@ -50,9 +50,9 @@ describe("RedisBroker confirmation", () => {
 		primary = createClient({ url: await replication.url("primary") });
 		await primary.connect();
 		await pollUntil(
-			"the replica follows the primary",
+			"the replica finishes its first sync and follows the primary",
 			async () =>
-				(await primary.info("replication")).includes("connected_slaves:1"),
+				/^slave0:.*state=online/m.test(await primary.info("replication")),
 			30_000,
 		);
 	}, 120_000);
