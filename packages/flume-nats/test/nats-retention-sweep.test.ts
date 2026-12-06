@@ -32,6 +32,7 @@ import {
 } from "@nats-io/transport-node";
 import { GapRecordInvalidError } from "../src/gap-record-invalid-error";
 import {
+	consumerName,
 	gapRecordSubject,
 	parkingStreamName,
 	parkingSubject,
@@ -46,16 +47,19 @@ import {
 	NatsTopologyStore,
 } from "../src/nats-topology-store";
 import { brokerUrl } from "./broker-url";
+import { rejectionOf } from "./rejection-of";
 
 const random = new SystemRandom();
 const STORED = 5;
 const KEPT_FROM = 4;
 const PERIOD_MS = 60_000;
-const SHORT_PERIOD_MS = 1_000;
-/** Past the 80% of a short period in which a finished sweep ends the next one. */
-const PAST_RECENT_FINISH_MS = 0.8 * SHORT_PERIOD_MS + 100;
-/** Inside the 80% of a short period in which a finished sweep ends the next one. */
-const WITHIN_RECENT_FINISH_MS = 0.8 * SHORT_PERIOD_MS - 100;
+const SHORT_PERIOD_MS = 200;
+/** The 80% of a short period in which a finished sweep ends the next one. */
+const RECENT_FINISH_MS = 0.8 * SHORT_PERIOD_MS;
+/** The two short periods in which a sweep that wrote an intent may still run. */
+const LIVE_INTENT_MS = 2 * SHORT_PERIOD_MS;
+/** How long the server's clock may take to pass a time these tests wait on. */
+const SERVER_CLOCK_WAIT_MS = 10_000;
 const PUBLISH_BATCH = 1_000;
 const MAX_AGE_MS = 1_000;
 const NOTHING: GapTotals = {
@@ -74,15 +78,18 @@ function atMost(count: number): GapCount {
 	return { count, bound: "atMost" };
 }
 
-/** Writes a sweep's intent, and refuses every later write as a sweep that lost its connection would. */
-function countWriteRefused(client: JetStreamClient): JetStreamClient {
+/** Lets the first `allowed` writes through, and refuses every later one as a sweep that lost its connection would. */
+function writesRefusedAfter(
+	client: JetStreamClient,
+	allowed: number,
+): JetStreamClient {
 	let writes = 0;
 	return new Proxy(client, {
 		get(target, property) {
 			if (property === "publish")
 				return (...args: Parameters<JetStreamClient["publish"]>) => {
 					writes += 1;
-					return writes === 1
+					return writes <= allowed
 						? target.publish(...args)
 						: Promise.reject(new Error("the sweep lost its connection"));
 				};
@@ -113,10 +120,11 @@ function writtenFirstByAnother(
 	});
 }
 
-function purgeRefused(manager: JetStreamManager): JetStreamManager {
-	return purgedBy(manager, () =>
-		Promise.reject(new Error("the sweep stopped")),
-	);
+function purgeRefused(
+	manager: JetStreamManager,
+	failure = new Error("the sweep stopped"),
+): JetStreamManager {
+	return purgedBy(manager, () => Promise.reject(failure));
 }
 
 /** Records the options of each purge, then purges. */
@@ -174,6 +182,7 @@ describe(NatsRetentionSweep, () => {
 			client,
 			state: { connected: true },
 		};
+		// Reading server time creates the topology stream the sweeps write their records to.
 		await new NatsTopologyStore(() => session, 1).serverTime();
 		retention = new NatsRetentionSweep(() => session);
 	});
@@ -191,8 +200,8 @@ describe(NatsRetentionSweep, () => {
 			subjects: [topicSubject(topic)],
 		});
 		for (let message = 1; message <= count; message += 1) {
-			await client.publish(topicSubject(topic), `${message}`);
-			await Bun.sleep(2);
+			const { seq } = await client.publish(topicSubject(topic), `${message}`);
+			await serverPast(await storedAtMs(topic, seq));
 		}
 		return storedAtMs(topic, KEPT_FROM);
 	}
@@ -235,7 +244,9 @@ describe(NatsRetentionSweep, () => {
 		name: string,
 		progress: { read: number; acknowledged: readonly number[] },
 	): Promise<void> {
-		const durable = `billing__${name}`;
+		const durable = consumerName(
+			new SubscriptionAddress({ topic, namespace: "billing", name }),
+		);
 		await manager.consumers.add(topicStreamName(topic), {
 			durable_name: durable,
 			ack_policy: AckPolicy.Explicit,
@@ -279,13 +290,13 @@ describe(NatsRetentionSweep, () => {
 		return by.sweep(sweep);
 	}
 
-	/** Sweeps under the short period once 80% of it has passed, so the sweep before it ends no later one. */
+	/** Sweeps under the short period once 80% of it has passed since the last write of the topic's record, so the sweep before it ends no later one. */
 	async function sweepAgain(
 		topic: Topic,
 		cutoffMs: number,
 		options: SweepOptions = {},
 	): Promise<void> {
-		await Bun.sleep(PAST_RECENT_FINISH_MS);
+		await recordOlderThan(topic, RECENT_FINISH_MS);
 		await sweepOf(topic, cutoffMs, { ...options, periodMs: SHORT_PERIOD_MS });
 	}
 
@@ -359,7 +370,7 @@ describe(NatsRetentionSweep, () => {
 				`${message}`,
 			);
 			sequences.push(seq);
-			await Bun.sleep(2);
+			await serverPast(await parkedAtMs(subscription.topic, seq));
 		}
 		return sequences;
 	}
@@ -395,15 +406,29 @@ describe(NatsRetentionSweep, () => {
 	/** Writes the topic's record and returns once server time has passed the write, so a sweep under a period of zero finds the sweep that wrote its intent dead. */
 	async function recorded(topic: Topic, record: unknown): Promise<void> {
 		await client.publish(gapRecordSubject(topic), JSON.stringify(record));
+		await recordOlderThan(topic, 0);
+	}
+
+	/** Returns once server time is more than `ms` past the last write of the topic's record, as a sweep that reads the record measures it. */
+	async function recordOlderThan(topic: Topic, ms: number): Promise<void> {
 		const written = await manager.streams.getMessage(TOPOLOGY_STREAM, {
 			last_by_subj: gapRecordSubject(topic),
 		});
-		if (!written) throw new Error("the record was not stored");
-		while ((await serverTimeOf(topic)) <= written.time.getTime()) {}
+		if (!written) throw new Error("the topic has no record");
+		await serverPast(written.time.getTime() + ms);
 	}
 
-	async function serverTimeOf(topic: Topic): Promise<number> {
-		const { ts } = await manager.streams.info(topicStreamName(topic));
+	/** Returns once the server's clock, which stamps stored messages and sweeps read, has passed `ms`. */
+	async function serverPast(ms: number): Promise<void> {
+		await pollUntil(
+			`server time passes ${ms}`,
+			async () => (await serverTime()) > ms,
+			SERVER_CLOCK_WAIT_MS,
+		);
+	}
+
+	async function serverTime(): Promise<number> {
+		const { ts } = await manager.streams.info(TOPOLOGY_STREAM);
 		if (ts === undefined) throw new Error("the server sent no time");
 		return Date.parse(ts);
 	}
@@ -562,24 +587,64 @@ describe(NatsRetentionSweep, () => {
 		]);
 	});
 
+	/** A sweep that writes its intent, then loses its connection before it writes its counts. */
+	function disconnectedAfterIntent(): NatsRetentionSweep {
+		return disconnectedAfterWrites(1);
+	}
+
+	function disconnectedAfterWrites(allowed: number): NatsRetentionSweep {
+		const session: JetStreamSession = {
+			manager,
+			client: writesRefusedAfter(client, allowed),
+			state: { connected: true },
+		};
+		return new NatsRetentionSweep(() => session);
+	}
+
 	it("reports nothing when the write of its counts fails", async () => {
 		const topic = uniqueTopic();
 		const cutoffMs = await stored(topic);
 		await consumer(topic, "charge", { read: 0, acknowledged: [] });
-		const session: JetStreamSession = {
-			manager,
-			client: countWriteRefused(client),
-			state: { connected: true },
-		};
-		const disconnected = new NatsRetentionSweep(() => session);
 		const counted: SweptGap[] = [];
 
-		await sweepOf(topic, cutoffMs, {
-			by: disconnected,
-			counted: (gap) => counted.push(gap),
-		}).catch(() => {});
+		const failure = await rejectionOf(
+			sweepOf(topic, cutoffMs, {
+				by: disconnectedAfterIntent(),
+				counted: (gap) => counted.push(gap),
+			}),
+		);
 
-		expect(counted).toEqual([]);
+		expect({ failure, remaining: await remaining(topic), counted }).toEqual({
+			failure: new Error("the sweep lost its connection"),
+			remaining: [4, 5],
+			counted: [],
+		});
+	});
+
+	it("reports no expired parked messages when the write of their count fails", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		const sequences = await parked(charge(topic));
+		const cutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
+		const expired: ParkedExpiry[] = [];
+
+		const failure = await rejectionOf(
+			sweepOf(topic, 0, {
+				by: disconnectedAfterIntent(),
+				parkings: [{ subscription: charge(topic), cutoffMs }],
+				expired: (expiry) => expired.push(expiry),
+			}),
+		);
+
+		expect({
+			failure,
+			parked: await stillParked(charge(topic)),
+			expired,
+		}).toEqual({
+			failure: new Error("the sweep lost its connection"),
+			parked: sequences.slice(3),
+			expired: [],
+		});
 	});
 
 	it("sweeps a topic with no stream without failing", async () => {
@@ -715,22 +780,26 @@ describe(NatsRetentionSweep, () => {
 				state: { connected: true },
 			}));
 
-		it("completes that sweep's purge and count before its own once twice the period has passed", async () => {
+		it("completes that sweep's purge and count once twice the period has passed", async () => {
 			const topic = uniqueTopic();
 			const cutoffMs = await stored(topic);
 			await consumer(topic, "charge", { read: 0, acknowledged: [] });
-			await sweepOf(topic, cutoffMs, { by: died() }).catch(() => {});
-			await Bun.sleep(2 * SHORT_PERIOD_MS + 100);
+			await rejectionOf(sweepOf(topic, cutoffMs, { by: died() }));
+			await recordOlderThan(topic, LIVE_INTENT_MS);
+			const purges: (PurgeOpts | undefined)[] = [];
 
 			await sweepOf(topic, await storedAtMs(topic, STORED), {
 				periodMs: SHORT_PERIOD_MS,
+				by: recordingPurges(purges),
 			});
 
 			expect({
 				remaining: await remaining(topic),
+				purges,
 				gaps: await retention.gaps(topic),
 			}).toEqual({
 				remaining: [5],
+				purges: [{ seq: 4 }, { seq: 5 }],
 				gaps: [
 					{
 						subscription: expect.objectContaining({ name: "charge" }),
@@ -745,8 +814,8 @@ describe(NatsRetentionSweep, () => {
 			const topic = uniqueTopic();
 			const cutoffMs = await stored(topic);
 			await consumer(topic, "charge", { read: 0, acknowledged: [] });
-			await sweepOf(topic, cutoffMs, { by: died() }).catch(() => {});
-			await Bun.sleep(2 * SHORT_PERIOD_MS + 100);
+			await rejectionOf(sweepOf(topic, cutoffMs, { by: died() }));
+			await recordOlderThan(topic, LIVE_INTENT_MS);
 
 			const counted = await reported(topic, await storedAtMs(topic, STORED), {
 				periodMs: SHORT_PERIOD_MS,
@@ -758,31 +827,59 @@ describe(NatsRetentionSweep, () => {
 			]);
 		});
 
+		it("reports none of that sweep's counts when the write that completes them fails", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+			await rejectionOf(sweepOf(topic, cutoffMs, { by: died() }));
+			await recordOlderThan(topic, LIVE_INTENT_MS);
+			const counted: SweptGap[] = [];
+
+			const failure = await rejectionOf(
+				sweepOf(topic, cutoffMs, {
+					periodMs: SHORT_PERIOD_MS,
+					by: disconnectedAfterWrites(0),
+					counted: (gap) => counted.push(gap),
+				}),
+			);
+
+			expect({ failure, remaining: await remaining(topic), counted }).toEqual({
+				failure: new Error("the sweep lost its connection"),
+				remaining: [4, 5],
+				counted: [],
+			});
+		});
+
 		it("completes that sweep's purge in steps of at most 10,000 messages", async () => {
 			const topic = uniqueTopic();
 			const cutoffMs = await backlog(topic, 25_000);
-			await sweepOf(topic, cutoffMs, { by: died() }).catch(() => {});
-			await Bun.sleep(2 * SHORT_PERIOD_MS + 100);
+			await rejectionOf(sweepOf(topic, cutoffMs, { by: died() }));
+			await recordOlderThan(topic, LIVE_INTENT_MS);
+			await client.publish(topicSubject(topic), "25001");
 			const purges: (PurgeOpts | undefined)[] = [];
 
-			await sweepOf(topic, cutoffMs, {
+			await sweepOf(topic, (await storedAtMs(topic, 25_001)) + 1, {
 				periodMs: SHORT_PERIOD_MS,
 				by: recordingPurges(purges),
 			});
 
 			expect({ remaining: await remaining(topic), purges }).toEqual({
 				remaining: [],
-				purges: [{ seq: 10_001 }, { seq: 20_001 }, { seq: 25_001 }],
+				purges: [
+					{ seq: 10_001 },
+					{ seq: 20_001 },
+					{ seq: 25_001 },
+					{ seq: 25_002 },
+				],
 			});
 		});
 
 		it("removes nothing while that sweep may still run", async () => {
 			const topic = uniqueTopic();
 			const cutoffMs = await stored(topic);
-			await sweepOf(topic, cutoffMs, { by: died() }).catch(() => {});
-			await Bun.sleep(1.5 * SHORT_PERIOD_MS);
+			await rejectionOf(sweepOf(topic, cutoffMs, { by: died() }));
 
-			await sweepOf(topic, cutoffMs, { periodMs: SHORT_PERIOD_MS });
+			await sweepOf(topic, cutoffMs, { periodMs: PERIOD_MS });
 
 			expect(await remaining(topic)).toEqual([1, 2, 3, 4, 5]);
 		});
@@ -799,7 +896,7 @@ describe(NatsRetentionSweep, () => {
 				intent: {
 					purgeBelow: Number.MAX_SAFE_INTEGER,
 					counts: {},
-					parkings: { billing__charge: Number.MAX_SAFE_INTEGER },
+					parkings: { [consumerName(charge(topic))]: Number.MAX_SAFE_INTEGER },
 				},
 			});
 
@@ -848,9 +945,8 @@ describe(NatsRetentionSweep, () => {
 			const topic = uniqueTopic();
 			const cutoffMs = await stored(topic);
 			await sweepOf(topic, await storedAtMs(topic, 2));
-			await Bun.sleep(WITHIN_RECENT_FINISH_MS);
 
-			await sweepOf(topic, cutoffMs, { periodMs: SHORT_PERIOD_MS });
+			await sweepOf(topic, cutoffMs, { periodMs: PERIOD_MS });
 
 			expect(await remaining(topic)).toEqual([2, 3, 4, 5]);
 		});
@@ -1053,11 +1149,13 @@ describe(NatsRetentionSweep, () => {
 				client,
 				state: { connected: true },
 			}));
-			await sweepOf(topic, 0, {
-				by: died,
-				parkings: [{ subscription: charge(topic), cutoffMs }],
-			}).catch(() => {});
-			await Bun.sleep(2 * SHORT_PERIOD_MS + 100);
+			await rejectionOf(
+				sweepOf(topic, 0, {
+					by: died,
+					parkings: [{ subscription: charge(topic), cutoffMs }],
+				}),
+			);
+			await recordOlderThan(topic, LIVE_INTENT_MS);
 			const expired: ParkedExpiry[] = [];
 
 			await sweepOf(topic, 0, {
@@ -1083,6 +1181,41 @@ describe(NatsRetentionSweep, () => {
 			});
 		});
 
+		it("reports no expired parked messages when the write that completes that purge fails", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			const sequences = await parked(charge(topic));
+			const cutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
+			const parkings = [{ subscription: charge(topic), cutoffMs }];
+			const died = new NatsRetentionSweep(() => ({
+				manager: purgeRefused(manager),
+				client,
+				state: { connected: true },
+			}));
+			await rejectionOf(sweepOf(topic, 0, { by: died, parkings }));
+			await recordOlderThan(topic, LIVE_INTENT_MS);
+			const expired: ParkedExpiry[] = [];
+
+			const failure = await rejectionOf(
+				sweepOf(topic, 0, {
+					periodMs: SHORT_PERIOD_MS,
+					by: disconnectedAfterWrites(0),
+					parkings,
+					expired: (expiry) => expired.push(expiry),
+				}),
+			);
+
+			expect({
+				failure,
+				parked: await stillParked(charge(topic)),
+				expired,
+			}).toEqual({
+				failure: new Error("the sweep lost its connection"),
+				parked: sequences.slice(3),
+				expired: [],
+			});
+		});
+
 		describe("and the topic's stream was then deleted outside flume", () => {
 			it("completes that parking purge all the same", async () => {
 				const topic = uniqueTopic();
@@ -1094,12 +1227,14 @@ describe(NatsRetentionSweep, () => {
 					client,
 					state: { connected: true },
 				}));
-				await sweepOf(topic, 0, {
-					by: died,
-					parkings: [{ subscription: charge(topic), cutoffMs }],
-				}).catch(() => {});
+				await rejectionOf(
+					sweepOf(topic, 0, {
+						by: died,
+						parkings: [{ subscription: charge(topic), cutoffMs }],
+					}),
+				);
 				await manager.streams.delete(topicStreamName(topic));
-				await Bun.sleep(2 * SHORT_PERIOD_MS + 100);
+				await recordOlderThan(topic, LIVE_INTENT_MS);
 
 				const outcome = await sweepOf(topic, 0, {
 					periodMs: SHORT_PERIOD_MS,
@@ -1142,18 +1277,18 @@ describe(NatsRetentionSweep, () => {
 		it("rejects with the failure as it is", async () => {
 			const topic = uniqueTopic();
 			const cutoffMs = await stored(topic);
+			const stop = new Error("the sweep stopped");
 			const stopped = new NatsRetentionSweep(() => ({
-				manager: purgeRefused(manager),
+				manager: purgeRefused(manager, stop),
 				client,
 				state: { connected: true },
 			}));
 
-			const failure = await sweepOf(topic, cutoffMs, { by: stopped }).then(
-				() => "swept",
-				(error: unknown) => error,
+			const failure = await rejectionOf(
+				sweepOf(topic, cutoffMs, { by: stopped }),
 			);
 
-			expect(failure).toEqual(new Error("the sweep stopped"));
+			expect(failure).toBe(stop);
 		});
 	});
 
@@ -1209,7 +1344,7 @@ describe(NatsRetentionSweep, () => {
 			const topic = uniqueTopic();
 			const cutoffMs = await stored(topic);
 			await consumer(topic, "charge", { read: 0, acknowledged: [] });
-			await sweepOf(topic, cutoffMs, { by: refused }).catch(() => {});
+			await rejectionOf(sweepOf(topic, cutoffMs, { by: refused }));
 
 			await sweepOf(topic, cutoffMs);
 
@@ -1281,10 +1416,12 @@ describe(NatsRetentionSweep, () => {
 			const cutoffMs = await stored(topic);
 			const sequences = await parked(charge(topic));
 			const parkingCutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
-			await sweepOf(topic, cutoffMs, {
-				by: refused,
-				parkings: [{ subscription: charge(topic), cutoffMs: parkingCutoffMs }],
-			}).catch(() => {});
+			await rejectionOf(
+				sweepOf(topic, cutoffMs, {
+					by: refused,
+					parkings: [{ subscription: charge(topic), cutoffMs: parkingCutoffMs }],
+				}),
+			);
 
 			await sweepOf(topic, cutoffMs);
 
@@ -1297,10 +1434,14 @@ describe(NatsRetentionSweep, () => {
 			const sequences = await parked(charge(topic));
 			const parkingCutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
 			await sweepOf(topic, cutoffMs);
-			await sweepOf(topic, cutoffMs, {
-				by: refused,
-				parkings: [{ subscription: charge(topic), cutoffMs: parkingCutoffMs }],
-			}).catch(() => {});
+			await recordOlderThan(topic, 0);
+			await rejectionOf(
+				sweepOf(topic, cutoffMs, {
+					by: refused,
+					periodMs: 0,
+					parkings: [{ subscription: charge(topic), cutoffMs: parkingCutoffMs }],
+				}),
+			);
 
 			await sweepOf(topic, (await storedAtMs(topic, STORED)) + 1);
 
@@ -1310,9 +1451,7 @@ describe(NatsRetentionSweep, () => {
 		it("skips the refused purge on its later sweeps and reports no refusal again", async () => {
 			const topic = new Topic("denied.again");
 			const cutoffMs = await stored(topic);
-			await sweepOf(topic, cutoffMs, { by: refused, periodMs: 0 }).catch(
-				() => {},
-			);
+			await rejectionOf(sweepOf(topic, cutoffMs, { by: refused, periodMs: 0 }));
 
 			const later = await sweepOf(topic, cutoffMs, {
 				by: refused,
@@ -1331,9 +1470,7 @@ describe(NatsRetentionSweep, () => {
 			const intent = { purgeBelow: 4, counts: {} };
 			await recorded(topic, { totals: {}, intent });
 
-			await sweepOf(topic, cutoffMs, { by: refused, periodMs: 0 }).catch(
-				() => {},
-			);
+			await rejectionOf(sweepOf(topic, cutoffMs, { by: refused, periodMs: 0 }));
 
 			const record = await manager.streams.getMessage(TOPOLOGY_STREAM, {
 				last_by_subj: gapRecordSubject(topic),
