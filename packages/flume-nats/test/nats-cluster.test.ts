@@ -52,7 +52,9 @@ describe(NatsCluster, () => {
 
 	it("refuses connections to a stopped server, and serves it again with its streams once it starts", async () => {
 		await using n1 = await connectedTo("n1");
-		await (await jetstreamManager(n1)).streams.add({
+		await (
+			await jetstreamManager(n1)
+		).streams.add({
 			name: "restarted",
 			subjects: ["restarted.>"],
 			num_replicas: 3,
@@ -67,10 +69,9 @@ describe(NatsCluster, () => {
 		await cluster.start("n3");
 
 		await using n3 = await connectedTo("n3");
-		const kept = await (await jetstreamManager(n3)).streams.getMessage(
-			"restarted",
-			{ seq: 1 },
-		);
+		const kept = await (
+			await jetstreamManager(n3)
+		).streams.getMessage("restarted", { seq: 1 });
 		expect({
 			whileStopped,
 			server: n3.info?.server_name,

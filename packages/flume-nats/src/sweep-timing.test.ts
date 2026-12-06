@@ -19,11 +19,14 @@ describe(intentMayStillRun, () => {
 	it.each([
 		["at the same moment", NOW_MS, true],
 		["a moment earlier", NOW_MS - 1, false],
-	])("judges an intent written %s under a period of zero", (_, writtenAtMs, mayStillRun) => {
-		expect(intentMayStillRun(writtenAtMs, { nowMs: NOW_MS, periodMs: 0 })).toBe(
-			mayStillRun,
-		);
-	});
+	])(
+		"judges an intent written %s under a period of zero",
+		(_, writtenAtMs, mayStillRun) => {
+			expect(
+				intentMayStillRun(writtenAtMs, { nowMs: NOW_MS, periodMs: 0 }),
+			).toBe(mayStillRun);
+		},
+	);
 });
 
 describe(finishedRecently, () => {

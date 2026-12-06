@@ -1419,7 +1419,9 @@ describe(NatsRetentionSweep, () => {
 			await rejectionOf(
 				sweepOf(topic, cutoffMs, {
 					by: refused,
-					parkings: [{ subscription: charge(topic), cutoffMs: parkingCutoffMs }],
+					parkings: [
+						{ subscription: charge(topic), cutoffMs: parkingCutoffMs },
+					],
 				}),
 			);
 
@@ -1439,7 +1441,9 @@ describe(NatsRetentionSweep, () => {
 				sweepOf(topic, cutoffMs, {
 					by: refused,
 					periodMs: 0,
-					parkings: [{ subscription: charge(topic), cutoffMs: parkingCutoffMs }],
+					parkings: [
+						{ subscription: charge(topic), cutoffMs: parkingCutoffMs },
+					],
 				}),
 			);
 

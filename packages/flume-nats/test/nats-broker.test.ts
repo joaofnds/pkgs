@@ -788,7 +788,10 @@ describe("NatsBroker", () => {
 
 	describe("when the server is unreachable for a minute under publish load", () => {
 		/** Emits a full publish window in each second of the outage, a second apart on the system clock, and returns the outcome of every emit. */
-		async function emitEachSecond(flume: Flume, topic: Topic): Promise<string[]> {
+		async function emitEachSecond(
+			flume: Flume,
+			topic: Topic,
+		): Promise<string[]> {
 			const emits: Promise<string>[] = [];
 			for (let second = 0; second < OUTAGE_SECONDS; second++) {
 				emits.push(
@@ -1862,7 +1865,10 @@ describe("NatsBroker", () => {
 			const js = jetstream(inspector);
 			await Promise.all(
 				names.map((name) =>
-					js.publish(`flume.${kind}.${token}.shipping.${name}`, new Uint8Array([1])),
+					js.publish(
+						`flume.${kind}.${token}.shipping.${name}`,
+						new Uint8Array([1]),
+					),
 				),
 			);
 		}
@@ -2298,7 +2304,10 @@ describe("NatsBroker", () => {
 		}
 
 		/** Redrives the label printer's parking two entries a page until a page moves and skips nothing, and returns how many entries it moved. */
-		async function movedUntilEmpty(broker: Broker, topic: Topic): Promise<number> {
+		async function movedUntilEmpty(
+			broker: Broker,
+			topic: Topic,
+		): Promise<number> {
 			let total = 0;
 			for (;;) {
 				const outcome = await broker.parking.redrive(
