@@ -91,6 +91,14 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
+	it("logs an unbounded memory at warn", () => {
+		probe.memoryUnbounded();
+
+		expect(logger.lines).toEqual([
+			{ level: "warn", event: "flume.broker.memory_unbounded", fields: {} },
+		]);
+	});
+
 	it("logs a health check failure at warn with the reason", () => {
 		probe.healthCheckFailed(new Error("hb blew up"));
 

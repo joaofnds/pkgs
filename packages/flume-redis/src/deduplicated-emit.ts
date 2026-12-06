@@ -144,6 +144,8 @@ function rejectionOf(cause: unknown, eventId: EventId): unknown {
 		return new PublishRejectedError("permission", eventId, cause.cause);
 	if (isErrorCode(cause, "NOPERM"))
 		return new PublishRejectedError("permission", eventId, cause);
+	if (isErrorCode(cause, "OOM"))
+		return new PublishRefusedError("memory", eventId, cause);
 
 	return cause;
 }

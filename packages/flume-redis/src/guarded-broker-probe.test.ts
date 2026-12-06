@@ -149,6 +149,12 @@ const calls: {
 		expected: [{ replicas: 2, connected: 1 }],
 	},
 	{
+		call: "memoryUnbounded",
+		invoke: (probe) => probe.memoryUnbounded(),
+		recorded: (delegate) => delegate.memoryUnboundedCalls,
+		expected: 1,
+	},
+	{
 		call: "deliveryGap",
 		invoke: (probe) => probe.deliveryGap(deliveryGap),
 		recorded: (delegate) => delegate.deliveryGaps,

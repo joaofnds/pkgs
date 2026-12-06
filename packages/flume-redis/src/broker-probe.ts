@@ -46,6 +46,8 @@ export interface BrokerProbe<Failure = FailureObservation> {
 	nodeSizeUnknown?(cause: Failure): void;
 	/** Fewer replicas are connected at start than `confirm: { replicas }` asks for, so every emit waits out its confirmation until enough connect. */
 	confirmUnreachable?(unreachable: RedisUnreachableConfirmation): void;
+	/** The server has no maxmemory, so nothing refuses emits before the host runs out of memory. */
+	memoryUnbounded?(): void;
 	connected(): void;
 	disconnected(): void;
 	reconnected(): void;

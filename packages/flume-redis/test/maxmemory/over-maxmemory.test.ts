@@ -2,9 +2,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
 	createFlumeInstance,
 	DeliveryMode,
+	EventId,
 	Flume,
 	MIN_LEASE_MS,
 	PermanentFailure,
+	PublishRefusedError,
 	Retention,
 	RetentionStrategy,
 	RetryPolicy,
@@ -286,7 +288,15 @@ describe("RedisBroker over maxmemory", () => {
 			() => refresh.state.status === "running",
 			10_000,
 		);
-		await app.emit(topic, 1);
+		await pollUntil(
+			"an emit is stored once the memory guard reads memory fallen",
+			() =>
+				app.emit(topic, 1).then(
+					() => true,
+					() => false,
+				),
+			5_000,
+		);
 		await pollUntil(
 			"the broadcast subscription handles the event",
 			() => refreshed.events.length > 0,
@@ -299,6 +309,39 @@ describe("RedisBroker over maxmemory", () => {
 		}).toEqual({
 			whileRefused: { status: "starting" },
 			handled: [1],
+		});
+	});
+
+	describe("when the server answers OOM to an emit before the memory guard reads again", () => {
+		it.each([
+			["a plain emit", false],
+			["a deduplicated emit", true],
+		])("refuses %s with reason memory", async (_, deduplication) => {
+			const topic = `orders.${random.id()}`;
+			await declaredEarlier(topic, []);
+			const broker = redisBroker({ url: brokerUrl(), deduplication })(
+				createFlumeInstance({ clock: new FakeClock(), random }),
+			);
+			await broker.connect(new AbortController().signal);
+			await using _broker = {
+				[Symbol.asyncDispose]: () => broker.close(new AbortController().signal),
+			};
+			await using _memory = await faults.overMaxmemory();
+
+			const refused = await rejectionOf(
+				broker.publish(
+					new Topic(topic),
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				),
+			);
+
+			expect(refused).toEqual(
+				expect.objectContaining({
+					constructor: PublishRefusedError,
+					reason: "memory",
+				}),
+			);
 		});
 	});
 

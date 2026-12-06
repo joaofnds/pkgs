@@ -46,6 +46,7 @@ import { RedisConnectionState } from "./redis-connection-state";
 import { RedisConsumer } from "./redis-consumer";
 import { RedisDeduplicationPool } from "./redis-deduplication-pool";
 import { ENVELOPE_FIELD, topicStreamKey } from "./redis-keys";
+import { RedisMemoryGuard } from "./redis-memory-guard";
 import { RedisParkingStore } from "./redis-parking-store";
 import { RedisRetentionSweep } from "./redis-retention-sweep";
 import { requireSupportedServer } from "./redis-server-version";
@@ -81,6 +82,7 @@ export class RedisBroker implements Broker {
 	private readonly named: readonly NamedConnection[];
 	private readonly probe: GuardedBrokerProbe;
 	private readonly state: RedisConnectionState;
+	private readonly memory: RedisMemoryGuard;
 	private readonly confirm: RedisConfirmation;
 	private connecting?: AbortController;
 
@@ -115,6 +117,11 @@ export class RedisBroker implements Broker {
 			options.probe ?? new LoggingBrokerProbe(),
 		);
 		this.state = new RedisConnectionState(this.connections(), this.probe);
+		this.memory = new RedisMemoryGuard(
+			() => this.control.info("memory"),
+			instance.clock,
+			this.probe,
+		);
 	}
 
 	get connected(): boolean {
@@ -125,16 +132,14 @@ export class RedisBroker implements Broker {
 		const connecting = new AbortController();
 		this.connecting = connecting;
 		try {
-			await untilAborted(
-				this.establish(),
-				AbortSignal.any([signal, connecting.signal]),
-			);
+			const establishing = AbortSignal.any([signal, connecting.signal]);
+			await untilAborted(this.establish(establishing), establishing);
 		} finally {
 			if (this.connecting === connecting) this.connecting = undefined;
 		}
 	}
 
-	private async establish(): Promise<void> {
+	private async establish(signal: AbortSignal): Promise<void> {
 		await Promise.all(
 			this.connections().map((connection) => connection.connect()),
 		);
@@ -142,6 +147,7 @@ export class RedisBroker implements Broker {
 		requireSupportedServer(await this.control.info("server"));
 		await this.requireBoundedNodeSize();
 		await checkConfirmation(this.control, this.confirm, this.probe);
+		await this.memory.start(signal);
 		this.state.follow();
 	}
 
@@ -160,6 +166,7 @@ export class RedisBroker implements Broker {
 	async close(signal: AbortSignal): Promise<void> {
 		this.connecting?.abort(new BrokerClosedError());
 		this.state.unfollow();
+		this.memory.stop();
 
 		const open = this.named.filter(({ connection }) => connection.isOpen);
 		for (const { connection } of open)
@@ -193,6 +200,7 @@ export class RedisBroker implements Broker {
 				body.byteLength,
 			),
 		};
+		this.memory.refuse(eventId);
 		if (this.publishing.deduplicated)
 			return this.publishing.pool.run((connection) =>
 				emitDeduplicated(connection, confirmationOf(connection, this.confirm), {
@@ -211,6 +219,8 @@ export class RedisBroker implements Broker {
 			.catch((cause: unknown) => {
 				if (isErrorCode(cause, "NOPERM"))
 					throw new PublishRejectedError("permission", eventId, cause);
+				if (isErrorCode(cause, "OOM"))
+					throw new PublishRefusedError("memory", eventId, cause);
 				throw cause;
 			});
 

@@ -42,6 +42,7 @@ const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
 	policyFailed: "optional",
 	nodeSizeUnknown: "optional",
 	confirmUnreachable: "optional",
+	memoryUnbounded: "optional",
 	deliveryIssue: "optional",
 	deliveryGap: "optional",
 };

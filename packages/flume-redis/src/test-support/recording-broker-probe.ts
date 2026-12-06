@@ -55,6 +55,11 @@ export class RecordingBrokerProbe implements BrokerProbe {
 		this.confirmUnreachableCalls.push(unreachable);
 	}
 
+	memoryUnboundedCalls = 0;
+	memoryUnbounded(): void {
+		this.memoryUnboundedCalls += 1;
+	}
+
 	readonly deliveryIssues: RedisDeliveryIssue[] = [];
 	deliveryIssue(issue: RedisDeliveryIssue): void {
 		this.deliveryIssues.push(issue);
