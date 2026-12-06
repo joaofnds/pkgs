@@ -122,7 +122,7 @@ describe(PositionRecreatingConsumer, () => {
 		expect(lost.map((sub) => sub.key())).toEqual([refreshCache.key()]);
 	});
 
-	it("ends as stopped, without creating the position again, when stopped while it reads", async () => {
+	it("ends as stopped when stopped while it reads", async () => {
 		const handle = await running(refreshCache);
 
 		await handle.stop();
@@ -269,18 +269,24 @@ describe(PositionRecreatingConsumer, () => {
 			]);
 		});
 
-		it("creates it again once the reconnect delay passes", async () => {
+		it("creates it again once the first reconnect delay, 125 ms at a mid-range draw, passes", async () => {
 			const handle = await running(refreshCache);
 			lose(refreshCache);
 			await nextTurn();
 
-			clock.advance(MAX_RECONNECT_DELAY_MS);
+			clock.advance(124);
+			await nextTurn();
+			const early = [handle.lifetime.state, recreations.length];
+			clock.advance(1);
 			await nextTurn();
 
-			expect([handle.lifetime.state, recreations.length]).toEqual([
-				{ status: "running" },
-				1,
-			]);
+			expect({
+				early,
+				late: [handle.lifetime.state, recreations.length],
+			}).toEqual({
+				early: [{ status: "stalled" }, 0],
+				late: [{ status: "running" }, 1],
+			});
 		});
 
 		it("ends as stopped when stopped during the delay", async () => {

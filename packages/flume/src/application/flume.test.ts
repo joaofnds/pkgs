@@ -3228,6 +3228,30 @@ describe(Flume, () => {
 				expect(refresh.state).toEqual({ status: "running" });
 			});
 
+			it("retries at the first reconnect delay, 125 ms at a mid-range draw", async () => {
+				server = new FakeServer();
+				flume = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					clock,
+					random: new FakeRandom(0.5),
+					probe: new FakeProbe(),
+				});
+				const { refresh, memoryFalls } = await startedOverMemory();
+				memoryFalls();
+
+				clock.advance(124);
+				await nextTurn();
+				const early = refresh.state;
+				clock.advance(1);
+				await nextTurn();
+
+				expect([early, refresh.state]).toEqual([
+					{ status: "starting" },
+					{ status: "running" },
+				]);
+			});
+
 			it("keeps the subscription starting while the server refuses", async () => {
 				const { refresh } = await startedOverMemory();
 
