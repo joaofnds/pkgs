@@ -1,6 +1,7 @@
 import {
 	Bytes,
 	ConsumerTerms,
+	DeliveryMode,
 	DeliveryRoute,
 	FlumeInstance,
 	Hold,
@@ -19,19 +20,19 @@ import { RedisConnection, RedisReadingConnection } from "./redis-connection";
 import { HeldEntry, RedisDeliveredMessage } from "./redis-delivered-message";
 import {
 	DEAD_LETTER_FIELD,
-	groupName,
 	parkingStreamKey,
 	redriveStreamKey,
 	topicStreamKey,
 } from "./redis-keys";
+import { RedisPosition } from "./redis-position";
 import { RedisTransactions } from "./redis-transactions";
 
-export const COMPETING_CONSUMER = "competing";
 const PARK_ATTEMPTS = 10;
 
-/** What every route of one competing subscription reads and settles with. */
+/** What every route of one subscription reads and settles with. */
 export interface RouteContext {
 	readonly sub: Subscription;
+	readonly position: RedisPosition;
 	readonly terms: ConsumerTerms;
 	readonly reader: RedisReadingConnection;
 	readonly control: RedisConnection;
@@ -42,12 +43,14 @@ export interface RouteContext {
 }
 
 /**
- * One stream a competing subscription reads through its group, the topic
- * stream or its redrive stream, with the deliveries held on it settled there.
+ * One stream a subscription reads through its group, the topic stream or a
+ * competing subscription's redrive stream, with the deliveries held on it
+ * settled there.
  */
 export class RedisRoute {
 	private readonly stream: string;
 	private readonly group: string;
+	private readonly consumer: string;
 	private readonly trim?: AcknowledgedTrim;
 	private readonly acknowledgements = new AcknowledgementBatch(async (ids) => {
 		await this.context.control.xAck(this.stream, this.group, [...ids]);
@@ -62,7 +65,8 @@ export class RedisRoute {
 			route === "topic"
 				? topicStreamKey(context.sub.topic)
 				: redriveStreamKey(context.sub);
-		this.group = groupName(context.sub);
+		this.group = context.position.group;
+		this.consumer = context.position.consumer;
 		if (route === "redrive" || context.terms.removesAcknowledged)
 			this.trim = new AcknowledgedTrim(
 				context.control,
@@ -76,6 +80,15 @@ export class RedisRoute {
 
 	stop(): Promise<void> {
 		return this.trim?.stop() ?? Promise.resolve();
+	}
+
+	async deletePosition(): Promise<void> {
+		const { control } = this.context;
+		try {
+			await control.xGroupDestroy(this.stream, this.group);
+		} catch (cause) {
+			if ((await control.exists(this.stream)) === 1) throw cause;
+		}
 	}
 
 	async claim(free: number): Promise<RedisDeliveredMessage[]> {
@@ -93,7 +106,7 @@ export class RedisRoute {
 		const claimed = await reader.xClaim(
 			this.stream,
 			this.group,
-			COMPETING_CONSUMER,
+			this.consumer,
 			terms.leaseMs,
 			listed.map(({ id }) => id.toString()),
 		);
@@ -116,7 +129,7 @@ export class RedisRoute {
 	): Promise<RedisDeliveredMessage[]> {
 		const reply = await this.context.reader.xReadGroup(
 			this.group,
-			COMPETING_CONSUMER,
+			this.consumer,
 			{ key: this.stream, id: ">" },
 			{ COUNT: free, ...wait },
 		);
@@ -140,6 +153,10 @@ export class RedisRoute {
 			fields,
 			deliveryCount,
 			settlement: this.settlement,
+			instanceId:
+				this.context.sub.delivery === DeliveryMode.Broadcast
+					? this.context.instance.id
+					: undefined,
 		});
 	}
 
@@ -160,18 +177,20 @@ export class RedisRoute {
 	}
 
 	private async reclaimIfHeld(entry: HeldEntry, idleMs: number): Promise<Hold> {
-		const hold = await this.hold(entry, this.context.control);
-		if (hold === "fenced") return hold;
+		if (this.context.sub.delivery === DeliveryMode.Competing) {
+			const hold = await this.hold(entry, this.context.control);
+			if (hold === "fenced") return hold;
+		}
 
 		await this.context.control.xClaimJustId(
 			this.stream,
 			this.group,
-			COMPETING_CONSUMER,
+			this.consumer,
 			0,
 			entry.id,
 			{ IDLE: idleMs },
 		);
-		return hold;
+		return "held";
 	}
 
 	private async park(

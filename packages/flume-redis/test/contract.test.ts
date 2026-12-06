@@ -1,4 +1,5 @@
 import {
+	broadcastCases,
 	brokerContractTests,
 	byteLimitRefusalCases,
 	declarationCases,
@@ -26,6 +27,7 @@ import { redis } from "./redis-profile";
 
 brokerContractTests(redis, {
 	...skeletonCases,
+	...broadcastCases,
 	...byteLimitRefusalCases,
 	...topicLimitCases,
 	...declarationCases,

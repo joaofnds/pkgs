@@ -3,6 +3,7 @@ import {
 	ConsumerLifetime,
 	ConsumerTerms,
 	DeliveredMessage,
+	DeliveryMode,
 	FlumeInstance,
 	PreparedConsumer,
 	reconnectDelayMs,
@@ -17,14 +18,16 @@ import {
 	RedisReadingConnection,
 } from "./redis-connection";
 import { RedisDeliveredMessage } from "./redis-delivered-message";
+import { positionOf } from "./redis-position";
 import { RedisRoute } from "./redis-route";
 import { RedisTransactions } from "./redis-transactions";
 
-export class RedisCompetingConsumer implements PreparedConsumer {
+export class RedisConsumer implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime("starting");
 	readonly lifetime = this.owner.observation;
 	private readonly topic: RedisRoute;
-	private readonly redrive: RedisRoute;
+	private readonly redrive?: RedisRoute;
+	private readonly routes: readonly RedisRoute[];
 	private readonly inFlight = new Set<Promise<void>>();
 	private readonly stopped = Promise.withResolvers<void>();
 	private reading?: Promise<void>;
@@ -42,6 +45,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	) {
 		const context = {
 			sub,
+			position: positionOf(sub, instance.id),
 			terms,
 			reader,
 			control,
@@ -51,7 +55,9 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 			sweepFailed: (cause: unknown) => this.owner.sweepFailed(cause),
 		};
 		this.topic = new RedisRoute("topic", context);
-		this.redrive = new RedisRoute("redrive", context);
+		if (sub.delivery === DeliveryMode.Competing)
+			this.redrive = new RedisRoute("redrive", context);
+		this.routes = this.redrive ? [this.redrive, this.topic] : [this.topic];
 	}
 
 	async activate(): Promise<void> {
@@ -75,7 +81,9 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 		await this.reading;
 		await Promise.all(this.inFlight);
-		await Promise.all([this.topic.stop(), this.redrive.stop()]);
+		await Promise.all(this.routes.map((route) => route.stop()));
+		if (this.sub.delivery === DeliveryMode.Broadcast)
+			await this.topic.deletePosition();
 		this.owner.stop();
 	}
 
@@ -90,10 +98,10 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 			try {
 				let left = free;
-				for (const route of [this.redrive, this.topic]) {
+				for (const route of this.routes) {
 					if (left > 0) left -= this.dispatchAll(await route.claim(left));
 				}
-				if (left > 0)
+				if (left > 0 && this.redrive)
 					left -= this.dispatchAll(await this.redrive.readNew(left, {}));
 				if (left > 0) this.dispatchAll(await this.readTopic(left));
 				failedReads = 0;
@@ -152,8 +160,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 		this.stopping = true;
 		if (this.reader.isOpen) this.reader.destroy();
-		void this.topic.stop();
-		void this.redrive.stop();
+		for (const route of this.routes) void route.stop();
 		this.owner.fail(reason, cause);
 	}
 

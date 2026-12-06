@@ -27,18 +27,35 @@ interface Settlement {
 }
 
 export class RedisDeliveredMessage implements DeliveredMessage {
+	readonly topic: Topic;
+	readonly route: DeliveryRoute;
+	readonly id: string;
+	readonly deliveryCount: number;
+	readonly body: Bytes;
 	readonly storedAtMs: number;
+	readonly instanceId?: string;
+	readonly invalidFrame?: DeliveredMessage["invalidFrame"];
+	private readonly settlement: Settlement;
 
-	private constructor(
-		readonly topic: Topic,
-		readonly route: DeliveryRoute,
-		readonly id: string,
-		readonly deliveryCount: number,
-		readonly body: Bytes,
-		private readonly settlement: Settlement,
-		readonly invalidFrame?: DeliveredMessage["invalidFrame"],
-	) {
-		this.storedAtMs = Number(id.slice(0, id.indexOf("-")));
+	private constructor(props: {
+		topic: Topic;
+		route: DeliveryRoute;
+		id: string;
+		deliveryCount: number;
+		body: Bytes;
+		settlement: Settlement;
+		instanceId?: string;
+		invalidFrame?: DeliveredMessage["invalidFrame"];
+	}) {
+		this.topic = props.topic;
+		this.route = props.route;
+		this.id = props.id;
+		this.deliveryCount = props.deliveryCount;
+		this.body = props.body;
+		this.settlement = props.settlement;
+		this.instanceId = props.instanceId;
+		this.invalidFrame = props.invalidFrame;
+		this.storedAtMs = Number(props.id.slice(0, props.id.indexOf("-")));
 	}
 
 	static read(entry: {
@@ -48,28 +65,22 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		fields: Record<string, unknown>;
 		deliveryCount: number;
 		settlement: Settlement;
+		instanceId?: string;
 	}): RedisDeliveredMessage {
-		const envelope = entry.fields[ENVELOPE_FIELD];
-		const names = Object.keys(entry.fields);
+		const { fields, ...delivery } = entry;
+		const envelope = fields[ENVELOPE_FIELD];
+		const names = Object.keys(fields);
 		if (envelope instanceof Uint8Array && names.length === 1)
-			return new RedisDeliveredMessage(
-				entry.topic,
-				entry.route,
-				entry.id,
-				entry.deliveryCount,
-				envelope,
-				entry.settlement,
-			);
+			return new RedisDeliveredMessage({ ...delivery, body: envelope });
 
-		return new RedisDeliveredMessage(
-			entry.topic,
-			entry.route,
-			entry.id,
-			entry.deliveryCount,
-			new Uint8Array(),
-			entry.settlement,
-			{ format: "redis-fields", cause: new InvalidRedisEntryError(names) },
-		);
+		return new RedisDeliveredMessage({
+			...delivery,
+			body: new Uint8Array(),
+			invalidFrame: {
+				format: "redis-fields",
+				cause: new InvalidRedisEntryError(names),
+			},
+		});
 	}
 
 	ack(): Promise<void> {

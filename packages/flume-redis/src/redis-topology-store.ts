@@ -1,6 +1,7 @@
 import {
 	BrokerResource,
 	Bytes,
+	DeliveryMode,
 	PositionResource,
 	StoredEntry,
 	Subscription,
@@ -35,6 +36,7 @@ import {
 	topicEntryKey,
 	topicStreamKey,
 } from "./redis-keys";
+import { positionOf } from "./redis-position";
 import { RedisTransactions } from "./redis-transactions";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
 
@@ -49,6 +51,7 @@ export class RedisTopologyStore implements TopologyStore {
 	constructor(
 		private readonly control: RedisConnection,
 		private readonly transactions: RedisTransactions,
+		private readonly instanceId: string,
 	) {}
 
 	async serverTime(): Promise<number> {
@@ -139,6 +142,9 @@ export class RedisTopologyStore implements TopologyStore {
 	async reconcileTopic(): Promise<void> {}
 
 	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
+		if (subscription.delivery === DeliveryMode.Broadcast)
+			return this.inspectBroadcastPosition(subscription);
+
 		const reading = await this.readingPresent(subscription);
 		const parking = await this.streamPresent(parkingStreamKey(subscription));
 		if (!reading)
@@ -151,24 +157,35 @@ export class RedisTopologyStore implements TopologyStore {
 		return { kind: "present", settings: [] };
 	}
 
+	private async inspectBroadcastPosition(
+		subscription: Subscription,
+	): Promise<PositionResource> {
+		const stream = topicStreamKey(subscription.topic);
+		const { group } = positionOf(subscription, this.instanceId);
+		if (
+			(await this.streamPresent(stream)) &&
+			(await this.groupPresent(stream, group))
+		)
+			return { kind: "present", settings: [] };
+
+		return { kind: "absent", lost: ["messages"] };
+	}
+
 	/** Whether the subscription's groups on its topic stream and its redrive stream both exist. */
 	private async readingPresent(subscription: Subscription): Promise<boolean> {
 		const stream = topicStreamKey(subscription.topic);
 		if (!(await this.streamPresent(stream))) return false;
-		if (!(await this.groupPresent(stream, subscription))) return false;
+		if (!(await this.groupPresent(stream, groupName(subscription))))
+			return false;
 
 		const redrive = redriveStreamKey(subscription);
 		if (!(await this.streamPresent(redrive))) return false;
 
-		return this.groupPresent(redrive, subscription);
+		return this.groupPresent(redrive, groupName(subscription));
 	}
 
-	private async groupPresent(
-		stream: string,
-		subscription: SubscriptionAddress,
-	): Promise<boolean> {
+	private async groupPresent(stream: string, name: string): Promise<boolean> {
 		const groups = await groupsOf(this.control, stream);
-		const name = groupName(subscription);
 		return groups.some((group) => group.name === name);
 	}
 
@@ -185,16 +202,30 @@ export class RedisTopologyStore implements TopologyStore {
 	): Promise<void> {
 		const stream = topicStreamKey(subscription.topic);
 		try {
-			if (start === "retained") await this.createRetainedGroup(subscription);
-			else await this.createGroup(stream, groupName(subscription), "$");
-			await this.createStream(parkingStreamKey(subscription));
-			await this.createRedriveRoute(subscription);
+			if (subscription.delivery === DeliveryMode.Broadcast)
+				await this.createGroup(
+					stream,
+					positionOf(subscription, this.instanceId).group,
+					"$",
+				);
+			else await this.createCompetingResources(subscription, stream, start);
 		} catch (cause) {
 			if (!(await this.streamPresent(stream)))
 				throw new TopologyLostError(cause);
 
 			throw cause;
 		}
+	}
+
+	private async createCompetingResources(
+		subscription: Subscription,
+		stream: string,
+		start: SubscriptionStart,
+	): Promise<void> {
+		if (start === "retained") await this.createRetainedGroup(subscription);
+		else await this.createGroup(stream, groupName(subscription), "$");
+		await this.createStream(parkingStreamKey(subscription));
+		await this.createRedriveRoute(subscription);
 	}
 
 	private async createRedriveRoute(subscription: Subscription): Promise<void> {

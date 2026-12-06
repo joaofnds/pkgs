@@ -321,6 +321,7 @@ describe(RedisRetentionSweep, () => {
 		await new RedisTopologyStore(
 			control,
 			new RedisTransactions(transaction),
+			"0123456789abcdef",
 		).createPosition(subscription, "retained");
 	}
 

@@ -627,6 +627,7 @@ describe("RedisBroker", () => {
 				const store = new RedisTopologyStore(
 					deletingBeforeGroupsRead(streamOf(sub)),
 					new RedisTransactions(control),
+					"0123456789abcdef",
 				);
 
 				const position = await store.inspectPosition(sub).then(

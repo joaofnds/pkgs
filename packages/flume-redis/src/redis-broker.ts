@@ -27,7 +27,6 @@ import {
 	RedisBrokerOptions,
 	validateRedisBrokerOptions,
 } from "./redis-broker-options";
-import { RedisCompetingConsumer } from "./redis-competing-consumer";
 import {
 	createConnection,
 	createReadingConnection,
@@ -40,6 +39,7 @@ import {
 	readingConnectionName,
 } from "./redis-connection-names";
 import { RedisConnectionState } from "./redis-connection-state";
+import { RedisConsumer } from "./redis-consumer";
 import { ENVELOPE_FIELD, topicStreamKey } from "./redis-keys";
 import { RedisParkingStore } from "./redis-parking-store";
 import { RedisRetentionSweep } from "./redis-retention-sweep";
@@ -82,7 +82,11 @@ export class RedisBroker implements Broker {
 		this.control = control.connection;
 		this.publishing = publishing.connection;
 		this.transactions = new RedisTransactions(transaction.connection);
-		this.topology = new RedisTopologyStore(this.control, this.transactions);
+		this.topology = new RedisTopologyStore(
+			this.control,
+			this.transactions,
+			instance.id,
+		);
 		this.parking = new RedisParkingStore(this.control, this.transactions);
 		this.retention = new RedisRetentionSweep(
 			this.control,
@@ -201,7 +205,7 @@ export class RedisBroker implements Broker {
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		return new RedisCompetingConsumer(
+		return new RedisConsumer(
 			sub,
 			terms,
 			deliver,
