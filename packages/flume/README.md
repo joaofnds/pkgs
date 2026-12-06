@@ -339,7 +339,9 @@ rejects with one of three errors, each carrying the event ID, generated IDs
 included, as `eventId`, the reason as `reason`, and the broker's own error, when
 there is one, as `cause`. A `PublishRefusedError` was
 not stored, and a retry can succeed once its reason, such as `disconnected` or
-`window-full`, clears. A `PublishRejectedError` was not stored, and a retry
+`window-full`, clears. A broker that answers that it cannot take the write
+right now, such as a Redis server still loading its dataset or a NATS stream
+whose servers are all down, refuses with `unavailable`. A `PublishRejectedError` was not stored, and a retry
 fails the same way until the topology or the message changes. Its reason is
 `retired` for a topic whose record entry is retired, read on the first emit to
 a topic the instance did not declare, at the start for one it did, and again

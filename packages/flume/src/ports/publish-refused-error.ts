@@ -7,7 +7,8 @@ export type PublishRefusedReason =
 	| "window-full"
 	| "full"
 	| "memory"
-	| "eviction-policy";
+	| "eviction-policy"
+	| "unavailable";
 
 export class PublishRefusedError extends Error {
 	constructor(
