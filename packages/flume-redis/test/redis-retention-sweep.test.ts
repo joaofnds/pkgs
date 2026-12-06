@@ -1672,13 +1672,42 @@ describe(RedisRetentionSweep, () => {
 			expect((await totalsOf(topic, "charge"))?.unknown).toBe(1);
 		});
 
-		it("counts no gap of unknown size before a sweep removes the deleted entry's place", async () => {
+		it("counts that gap at the first sweep that sees it, before any sweep removes the deleted entry's place", async () => {
 			const topic = uniqueTopic();
 			const ids = await stored(topic, NODE_AND_A_HALF_MS);
 			await group(topic, "charge", { read: 0, acknowledged: 0 });
 			await control.xDel(topicStreamKey(topic), ids[145]);
 
 			await sweepOf(topic, { cutoffMs: 141 });
+
+			expect((await totalsOf(topic, "charge"))?.unknown).toBe(1);
+		});
+
+		it("counts the gap of two deletions a sweep passes only the first of, though the subscription then reads past both", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic, NODE_AND_A_HALF_MS);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			await control.xDel(topicStreamKey(topic), ids[20]);
+			await control.xDel(topicStreamKey(topic), ids[145]);
+			await sweepOf(topic, { cutoffMs: 141 });
+			await read(topic, "charge", { read: 150, acknowledged: 150 });
+			await periodPassed(topic);
+
+			await sweepOf(topic, { periodMs: SHORT_PERIOD_MS });
+
+			expect((await totalsOf(topic, "charge"))?.unknown).toBe(1);
+		});
+
+		it("counts no gap of unknown size for a subscription whose position reads no lag though nothing was deleted", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic);
+			await control.xGroupCreate(
+				topicStreamKey(topic),
+				groupName(billingSubscription(topic, "charge")),
+				ids[1],
+			);
+
+			await sweepOf(topic);
 
 			expect((await totalsOf(topic, "charge"))?.unknown).toBe(0);
 		});

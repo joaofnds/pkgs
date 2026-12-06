@@ -42,6 +42,10 @@ const CHUNK_ENTRIES = 10_000;
 const PENDING_LISTED = CHUNK_ENTRIES + 1;
 /** A retained start or another sweep's intent aborts a chunk, and the retry reads the groups again. */
 const CHUNK_RETRIES = 10;
+/** The field of a topic's gaps hash holding the deletion mark its sweeps last counted, which no subscription's field can be, as each holds a colon. */
+const COUNTED_DELETION = "counted-deletion";
+/** Redis's `max-deleted-entry-id` of a stream no `XDEL` has touched. */
+const NOTHING_DELETED = "0-0";
 
 const GAP_FIELDS = [
 	"never",
@@ -382,7 +386,8 @@ async function trimChunk(
 	await connection.watch([sweepIntentKey(topic), retainedStartsKey(topic)]);
 	if ((await connection.exists(stream)) === 0) return { kind: "done" };
 
-	const first = firstEntry(await connection.xInfoStream(stream));
+	const info = await connection.xInfoStream(stream);
+	const first = firstEntry(info);
 	if (first === undefined || !first.isBefore(ageCutoff))
 		return { kind: "done" };
 
@@ -390,6 +395,10 @@ async function trimChunk(
 	const cutoff = chunkCutoff(positions, first, ageCutoff);
 	const exact = exactAt === cutoff.toString();
 	const atMs = serverTimeMs(await connection.time());
+	const deleted = deletedMark(info);
+	const deletedUncounted =
+		deleted !== NOTHING_DELETED &&
+		deleted !== (await connection.hGet(gapsKey(topic), COUNTED_DELETION));
 
 	const transaction = connection
 		.multi()
@@ -401,7 +410,8 @@ async function trimChunk(
 			exact ? undefined : { strategyModifier: "~", LIMIT: CHUNK_ENTRIES },
 		)
 		.xInfoStream(stream)
-		.xAdd(sweepIntentKey(topic), "*", { at: `${atMs}` });
+		.xAdd(sweepIntentKey(topic), "*", { at: `${atMs}` })
+		.hSet(gapsKey(topic), COUNTED_DELETION, deleted);
 	for (const { name } of positions)
 		transaction.xPendingRange(
 			stream,
@@ -410,14 +420,13 @@ async function trimChunk(
 			`(${cutoff}`,
 			PENDING_LISTED,
 		);
-	const [groups, removed, after, intent, ...pendingReplies] =
+	const [groups, removed, after, intent, , ...pendingReplies] =
 		await despiteDestroyedGroups(transaction.execTyped());
 	// node-redis types a transaction only by the commands chained in one
 	// expression, so the XPENDING replies added in the loop are untyped.
 	const pending = pendingReplies as unknown as PendingRangeReply[];
 
 	const removedUntil = firstEntry(after) ?? ageCutoff;
-	const deletedRemoved = lastDeleted(after)?.isBefore(removedUntil) ?? false;
 	const atTrim = groupPositions(groups);
 	const counts = positions.flatMap(({ name }, index): SweptGap[] => {
 		const subscription = subscriptionOfGroup(topic, name);
@@ -452,7 +461,7 @@ async function trimChunk(
 				cause: "unknown",
 				count:
 					truncated(listed, removedUntil) ||
-					(deletedRemoved && position.deletedOutside)
+					(deletedUncounted && position.deletedOutside)
 						? 1
 						: 0,
 				bound: "unknown",
@@ -713,14 +722,11 @@ function firstEntry(info: {
 		: StreamId.parse(String(entry.id));
 }
 
-/** The last entry an `XDEL` removed, which a trim leaves as it was, so a chunk whose trim passes it removed the place of every such entry. */
-function lastDeleted(info: {
+/** The highest id an `XDEL` removed from the stream, which only a later `XDEL` changes, so each value marks a deletion to count once. */
+function deletedMark(info: {
 	readonly "max-deleted-entry-id"?: unknown;
-}): StreamId | undefined {
-	const id = info["max-deleted-entry-id"];
-	return id === undefined || String(id) === "0-0"
-		? undefined
-		: StreamId.parse(String(id));
+}): string {
+	return String(info["max-deleted-entry-id"] ?? NOTHING_DELETED);
 }
 
 function groupPositions(
