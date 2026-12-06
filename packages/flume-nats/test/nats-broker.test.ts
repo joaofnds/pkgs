@@ -1738,6 +1738,49 @@ describe("NatsBroker", () => {
 			);
 		});
 
+		it("creates a topic's stream with its deduplication window as the duplicate window", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+
+			await new Declarer(broker.topology).declare({
+				topics: [
+					new TopicDeclaration({
+						topic,
+						owner: "billing",
+						retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
+						deduplicationWindowMs: 300_000,
+					}),
+				],
+				subscriptions: [],
+			});
+
+			expect(
+				(await manager.streams.info(`flume__${token}`)).config.duplicate_window,
+			).toBe(nanos(300_000));
+		});
+
+		it("sets a reconciled deduplication window as the duplicate window of the topic's stream", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+			await new Declarer(broker.topology).declare(declaration(topic));
+
+			await new Declarer(broker.topology).reconcile({
+				topics: [
+					new TopicDeclaration({
+						topic,
+						owner: "billing",
+						retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
+						deduplicationWindowMs: 300_000,
+					}),
+				],
+				subscriptions: [],
+			});
+
+			expect(
+				(await manager.streams.info(`flume__${token}`)).config.duplicate_window,
+			).toBe(nanos(300_000));
+		});
+
 		it("creates the competing consumer at new messages with the lease as its ack wait and no cap on unacknowledged deliveries", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
@@ -2802,6 +2845,11 @@ describe("NatsBroker", () => {
 					{ field: "max_bytes", declared: -1, actual: -1 },
 					{ field: "max_age", declared: 0, actual: 0 },
 					{ field: "num_replicas", declared: 1, actual: 1 },
+					{
+						field: "duplicate_window",
+						declared: nanos(120_000),
+						actual: nanos(120_000),
+					},
 				],
 			});
 		});
@@ -2852,6 +2900,11 @@ describe("NatsBroker", () => {
 					{ field: "max_bytes", declared: -1, actual: 1_000_000 },
 					{ field: "max_age", declared: 0, actual: nanos(HOUR_MS) },
 					{ field: "num_replicas", declared: 1, actual: 1 },
+					{
+						field: "duplicate_window",
+						declared: nanos(120_000),
+						actual: nanos(120_000),
+					},
 				],
 			});
 		});

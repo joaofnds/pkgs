@@ -72,6 +72,7 @@ const TOPIC_STREAM_FIELDS = [
 	"max_bytes",
 	"max_age",
 	"num_replicas",
+	"duplicate_window",
 ] as const;
 
 type TopicStreamSettings = Pick<
@@ -485,6 +486,7 @@ function topicStreamConfig(
 		max_bytes: declaration.retention.maxBytes ?? UNLIMITED,
 		max_age: 0,
 		num_replicas: replicas,
+		duplicate_window: nanos(declaration.deduplicationWindowMs),
 	};
 }
 
