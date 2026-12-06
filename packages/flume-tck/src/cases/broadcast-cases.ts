@@ -1,4 +1,9 @@
-import { DeliveryMode, Flume, Retention } from "@joaofnds/flume";
+import {
+	DeliveryMode,
+	Flume,
+	ParkingRejectedError,
+	Retention,
+} from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
@@ -18,6 +23,25 @@ async function listening(
 	await app.start();
 
 	return { app, handler };
+}
+
+function parkingRefusal(error: unknown): unknown {
+	return error instanceof ParkingRejectedError ? error.reason : error;
+}
+
+async function parkingCalls(
+	app: Flume,
+	topic: string,
+	subscription: string,
+): Promise<{ listed: unknown; redriven: unknown }> {
+	const listed = await app
+		.parked(topic, subscription, { limit: 100 })
+		.then(() => "listed", parkingRefusal);
+	const redriven = await app
+		.redrive(topic, subscription, { limit: 100 })
+		.then(() => "redriven", parkingRefusal);
+
+	return { listed, redriven };
 }
 
 export const broadcastCases = {
@@ -60,5 +84,37 @@ export const broadcastCases = {
 			);
 
 			await fixture.topicLengthReaching(0);
+		},
+
+	"refuses to list or redrive the parked messages of a broadcast subscription, of a retired one and of one never declared, each with its cause":
+		async (fixture: ContractFixture) => {
+			const declaring = fixture.instance();
+			declaring.topic(fixture.topic);
+			declaring.on(fixture.topic, "refresh-cache", fixture.handler(), {
+				delivery: DeliveryMode.Broadcast,
+			});
+			declaring.on(fixture.topic, "charge", fixture.handler());
+			await declaring.declare();
+			await fixture
+				.instance()
+				.retire([{ topic: fixture.topic, subscription: "charge" }]);
+			const caller = fixture.instance();
+			caller.topic(fixture.topic);
+			await caller.start();
+
+			assertClaim({
+				claim:
+					"listing and redriving each refuse with the cause that the subscription is broadcast, retired or not declared",
+				actual: {
+					broadcast: await parkingCalls(caller, fixture.topic, "refresh-cache"),
+					retired: await parkingCalls(caller, fixture.topic, "charge"),
+					undeclared: await parkingCalls(caller, fixture.topic, "audit"),
+				},
+				expected: {
+					broadcast: { listed: "broadcast", redriven: "broadcast" },
+					retired: { listed: "retired", redriven: "retired" },
+					undeclared: { listed: "not-declared", redriven: "not-declared" },
+				},
+			});
 		},
 };

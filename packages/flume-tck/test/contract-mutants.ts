@@ -529,6 +529,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 				new KeepsStoppedBroadcastGroups({ clock: new SystemClock() }),
 			failsOn: "the topic holds 0 messages",
 		},
+	"refuses to list or redrive the parked messages of a broadcast subscription, of a retired one and of one never declared, each with its cause":
+		{
+			decorator: () => (healthy) => new AdmitsEveryRedrive(healthy),
+			failsOn:
+				"listing and redriving each refuse with the cause that the subscription is broadcast, retired or not declared",
+		},
 	"splits the work of one subscription across its competing consumers": {
 		decorator: () => {
 			const first = new Map<string, Deliver>();
