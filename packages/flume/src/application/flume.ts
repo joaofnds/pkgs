@@ -249,6 +249,15 @@ export class Flume {
 		const { retention = Retention.DEFAULT, ...unsupported } = options;
 		refuseUnsupportedOptions(unsupported, "topic", InvalidDeclarationError);
 
+		if (
+			retention.maxBytes !== undefined &&
+			!this.broker.topology.capsTopicBytes
+		)
+			throw new InvalidDeclarationError({
+				field: "retention.maxBytes",
+				requirement: "unset on a broker that cannot cap a topic's bytes",
+			});
+
 		const topic = new Topic(name);
 		if (this.topics.has(topic.key()))
 			throw new InvalidDeclarationError({

@@ -54,6 +54,7 @@ import { NoWaitPullSource } from "./no-wait-pull-source";
 import {
 	deniedPermission,
 	foundNoStream,
+	reachedStreamLimit,
 	streamIsMissing,
 } from "./publish-failure";
 
@@ -149,6 +150,8 @@ export class NatsBroker implements Broker {
 		} catch (cause) {
 			if (deniedPermission(cause))
 				throw new PublishRejectedError("permission", eventId, cause);
+			if (reachedStreamLimit(cause))
+				throw new PublishRefusedError("full", eventId, cause);
 			if (
 				foundNoStream(cause) &&
 				(await streamIsMissing(session.manager.streams, stream))

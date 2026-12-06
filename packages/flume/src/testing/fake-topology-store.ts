@@ -30,6 +30,10 @@ export class FakeTopologyStore implements TopologyStore {
 		private readonly guards: TopologyGuards,
 	) {}
 
+	get capsTopicBytes(): boolean {
+		return this.server.capsTopicBytes;
+	}
+
 	async serverTime(): Promise<number> {
 		await this.guards.everyOtherCall();
 		return this.server.nowMs(this.clock);
@@ -64,7 +68,7 @@ export class FakeTopologyStore implements TopologyStore {
 
 	async createTopic(declaration: TopicDeclaration): Promise<void> {
 		await this.guards.everyOtherCall();
-		this.server.createTopic(declaration.topic);
+		this.server.createTopic(declaration.topic, declaration.retention);
 	}
 
 	async inspectPosition(subscription: Subscription): Promise<BrokerResource> {

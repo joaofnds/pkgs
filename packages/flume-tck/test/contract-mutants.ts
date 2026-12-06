@@ -17,6 +17,7 @@ import { CreatesNoPositions } from "./mutants/creates-no-positions";
 import { CreatesPositionsAtNew } from "./mutants/creates-positions-at-new";
 import { CreatesPositionsOnDeletedTopics } from "./mutants/creates-positions-on-deleted-topics";
 import { CreatesTopicsOnce } from "./mutants/creates-topics-once";
+import { CreatesTopicsWithoutLimits } from "./mutants/creates-topics-without-limits";
 import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
 import { DeletesNoPositions } from "./mutants/deletes-no-positions";
 import { DeletesNoTopics } from "./mutants/deletes-no-topics";
@@ -635,4 +636,14 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			},
 			failsOn: "the subscription runs and the start reports no drift",
 		},
+	"refuses an emit as full once a topic holds maxEntries messages": {
+		decorator: () => (healthy) => new CreatesTopicsWithoutLimits(healthy),
+		failsOn:
+			"an emit to a topic holding maxEntries messages is refused as full",
+	},
+	"refuses an emit as full when it would take a topic past maxBytes": {
+		decorator: () => (healthy) => new CreatesTopicsWithoutLimits(healthy),
+		failsOn:
+			"an emit that would take the topic past maxBytes is refused as full",
+	},
 };

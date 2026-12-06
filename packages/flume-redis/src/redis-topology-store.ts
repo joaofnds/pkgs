@@ -39,6 +39,8 @@ const ABSENT: BrokerResource = { kind: "absent" };
 const PRESENT: BrokerResource = { kind: "present", settings: [] };
 
 export class RedisTopologyStore implements TopologyStore {
+	readonly capsTopicBytes = false;
+
 	constructor(
 		private readonly control: RedisConnection,
 		private readonly transactions: RedisTransactions,

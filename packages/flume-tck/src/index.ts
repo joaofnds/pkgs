@@ -17,6 +17,11 @@ export { routingCases } from "./cases/routing-cases";
 export { skeletonCases } from "./cases/skeleton-cases";
 export { slotCases } from "./cases/slot-cases";
 export { stopCases } from "./cases/stop-cases";
+export {
+	byteLimitCases,
+	byteLimitRefusalCases,
+	topicLimitCases,
+} from "./cases/topic-limit-cases";
 export { topologyLossCases } from "./cases/topology-loss-cases";
 export * from "./condition-timeout-error";
 export * from "./contract-cases";

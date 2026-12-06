@@ -51,6 +51,7 @@ import { ServerTimeMissingError } from "./server-time-missing-error";
 
 const ABSENT: BrokerResource = { kind: "absent" };
 const UNSET = "unset";
+const UNLIMITED = -1;
 /** The server caps a consumer created without this at 1000 unacknowledged deliveries across every instance. */
 const UNLIMITED_ACK_PENDING = -1;
 const STREAM_EXISTS_WITH_OTHER_SETTINGS = 10058;
@@ -89,6 +90,8 @@ export interface JetStreamSession {
 }
 
 export class NatsTopologyStore implements TopologyStore {
+	readonly capsTopicBytes = true;
+
 	constructor(
 		private readonly session: () => JetStreamSession,
 		private readonly replicas: number,
@@ -353,8 +356,8 @@ function topicStreamConfig(
 	return {
 		retention: RETENTION_POLICY[declaration.retention.strategy],
 		discard: DiscardPolicy.New,
-		max_msgs: -1,
-		max_bytes: -1,
+		max_msgs: declaration.retention.maxEntries ?? UNLIMITED,
+		max_bytes: declaration.retention.maxBytes ?? UNLIMITED,
 		max_age: 0,
 		num_replicas: replicas,
 	};

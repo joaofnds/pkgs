@@ -16,6 +16,7 @@ import { routingCases } from "./cases/routing-cases";
 import { skeletonCases } from "./cases/skeleton-cases";
 import { slotCases } from "./cases/slot-cases";
 import { stopCases } from "./cases/stop-cases";
+import { byteLimitCases, topicLimitCases } from "./cases/topic-limit-cases";
 import { topologyLossCases } from "./cases/topology-loss-cases";
 
 export const contractCases = {
@@ -37,6 +38,8 @@ export const contractCases = {
 	...skeletonCases,
 	...slotCases,
 	...stopCases,
+	...topicLimitCases,
+	...byteLimitCases,
 	...topologyLossCases,
 };
 

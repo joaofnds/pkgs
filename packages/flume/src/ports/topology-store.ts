@@ -42,6 +42,8 @@ export type PositionResource =
  * broker refuses the write for a cause that clears by itself.
  */
 export interface TopologyStore {
+	/** Whether the broker can refuse publishes past a topic's `maxBytes`. */
+	readonly capsTopicBytes: boolean;
 	serverTime(): Promise<number>;
 	/**
 	 * Rejects with TopologyReadRefusedError, reason disconnected without

@@ -2,6 +2,7 @@ import { MIN_LEASE_MS, Subscription, Topic } from "@joaofnds/flume";
 import {
 	BrokerProfile,
 	brokerContractTests,
+	byteLimitCases,
 	declarationCases,
 	deliveryCases,
 	envelopeCases,
@@ -19,6 +20,7 @@ import {
 	routingCases,
 	skeletonCases,
 	slotCases,
+	topicLimitCases,
 	topologyLossCases,
 } from "@joaofnds/flume-tck";
 import { dropNatsDeliveries, FaultProxy } from "@joaofnds/flume-test-support";
@@ -167,5 +169,7 @@ brokerContractTests(nats, {
 	...retentionDeadlineCases,
 	...routingCases,
 	...slotCases,
+	...topicLimitCases,
+	...byteLimitCases,
 	...topologyLossCases,
 });

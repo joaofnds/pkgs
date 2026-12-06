@@ -4654,6 +4654,22 @@ describe(Flume, () => {
 				anError(InvalidNameError, { kind: "topic", value: "Orders" }),
 			);
 		});
+
+		describe("when the broker cannot cap a topic's bytes", () => {
+			const retention = Retention.window({ maxAgeMs: 3_600_000, maxBytes: 1 });
+
+			it("refuses a topic declared with maxBytes", () => {
+				const uncapped = new Flume({
+					namespace: "billing",
+					broker: new FakeServer({ capsTopicBytes: false }).connect,
+					probe: new FakeProbe(),
+				});
+
+				expect(() => uncapped.topic("orders", { retention })).toThrow(
+					anError(InvalidDeclarationError, { field: "retention.maxBytes" }),
+				);
+			});
+		});
 	});
 
 	describe("when registering", () => {

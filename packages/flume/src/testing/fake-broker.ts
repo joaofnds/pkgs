@@ -315,6 +315,8 @@ export class FakeBroker implements Broker {
 		if (this.server.isLost(topic))
 			throw new PublishRejectedError("lost", eventId);
 		if (this.holding) await this.hold(new HeldPublish(topic, body));
+		if (this.server.isFull(topic, body))
+			throw new PublishRefusedError("full", eventId);
 
 		this.server.append(topic, body, this.server.nowMs(this.instance.clock));
 	}

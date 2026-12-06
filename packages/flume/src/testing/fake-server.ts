@@ -1,5 +1,6 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { ParkingAddress } from "../domain/parking-address";
+import { Retention } from "../domain/retention";
 import { Subscription } from "../domain/subscription";
 import {
 	SubscriptionAddress,
@@ -40,6 +41,7 @@ export class FakeServer {
 	private readonly brokers = new Map<string, FakeBroker>();
 	private readonly entries = new Map<string, Bytes>();
 	private readonly topics = new Map<string, readonly BrokerSetting[]>();
+	private readonly retentions = new Map<string, Retention>();
 	private readonly positions = new Map<string, Position>();
 	private readonly lostTopics = new Set<string>();
 	private readonly held = new Map<string, GroupEntry[]>();
@@ -59,10 +61,14 @@ export class FakeServer {
 	private readonly redrivenPositions = new Set<number>();
 	private readonly redriveRoutes = new Map<string, GroupEntry[]>();
 	private readonly clock?: Clock;
+	readonly capsTopicBytes: boolean;
 
 	/** A server given a clock keeps its own time; one without answers with the clock of the instance that asks. */
-	constructor(options: { readonly clock?: Clock } = {}) {
+	constructor(
+		options: { readonly clock?: Clock; readonly capsTopicBytes?: boolean } = {},
+	) {
 		this.clock = options.clock;
+		this.capsTopicBytes = options.capsTopicBytes ?? true;
 	}
 
 	readonly connect = (instance: FlumeInstance): FakeBroker => {
@@ -195,13 +201,29 @@ export class FakeServer {
 		return { kind: "present", settings };
 	}
 
-	createTopic(topic: Topic): void {
+	createTopic(topic: Topic, retention: Retention = Retention.DEFAULT): void {
 		this.lostTopics.delete(topic.name);
-		if (!this.topics.has(topic.name)) this.topics.set(topic.name, []);
+		if (this.topics.has(topic.name)) return;
+
+		this.topics.set(topic.name, []);
+		this.retentions.set(topic.name, retention);
+	}
+
+	/** Whether storing `body` would take the topic past its maxEntries or maxBytes, as a server that discards new messages at its limits refuses them. */
+	isFull(topic: Topic, body: Bytes): boolean {
+		const retention = this.retentions.get(topic.name);
+		const held = this.held.get(topic.name) ?? [];
+		const bytes = held.reduce((total, entry) => total + entry.body.length, 0);
+
+		return (
+			held.length >= (retention?.maxEntries ?? Infinity) ||
+			bytes + body.length > (retention?.maxBytes ?? Infinity)
+		);
 	}
 
 	deleteTopic(topic: Topic): void {
 		this.topics.delete(topic.name);
+		this.retentions.delete(topic.name);
 		this.held.delete(topic.name);
 		this.lostTopics.add(topic.name);
 		this.lose((sub) => sub.topic.equals(topic));

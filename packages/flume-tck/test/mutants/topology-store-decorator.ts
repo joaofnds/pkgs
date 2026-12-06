@@ -15,6 +15,10 @@ import {
 export class TopologyStoreDecorator implements TopologyStore {
 	constructor(protected readonly inner: TopologyStore) {}
 
+	get capsTopicBytes(): boolean {
+		return this.inner.capsTopicBytes;
+	}
+
 	serverTime(): Promise<number> {
 		return this.inner.serverTime();
 	}
