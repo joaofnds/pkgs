@@ -32,6 +32,7 @@ import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
 import { HandsNothingBack } from "./mutants/hands-nothing-back";
 import { IgnoresStop } from "./mutants/ignores-stop";
 import { KeepsFirstEntryReads } from "./mutants/keeps-first-entry-reads";
+import { KeepsStoppedBroadcastGroups } from "./mutants/keeps-stopped-broadcast-groups";
 import { ListsFromTheStart } from "./mutants/lists-from-the-start";
 import { ListsNoSubscriptions } from "./mutants/lists-no-subscriptions";
 import { ListsOnlyDeadLetters } from "./mutants/lists-only-dead-letters";
@@ -513,6 +514,21 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		decorator: () => (healthy) => new NackReachesSibling(healthy),
 		failsOn: "the independent subscription handles each event once",
 	},
+	"delivers each broadcast message to every instance running when it was published":
+		{
+			decorator: () => {
+				const first = new Map<string, Deliver>();
+				return (healthy) => new AllToFirstConsumer(healthy, first);
+			},
+			failsOn: "every instance handles the second message",
+		},
+	"deletes an instance's broadcast position when it stops, so the position holds back no later message":
+		{
+			decorator: () => (healthy) => healthy,
+			server: () =>
+				new KeepsStoppedBroadcastGroups({ clock: new SystemClock() }),
+			failsOn: "the topic holds 0 messages",
+		},
 	"splits the work of one subscription across its competing consumers": {
 		decorator: () => {
 			const first = new Map<string, Deliver>();

@@ -1,3 +1,4 @@
+import { broadcastCases } from "./cases/broadcast-cases";
 import { declarationCases } from "./cases/declaration-cases";
 import { deliveryCases } from "./cases/delivery-cases";
 import { envelopeCases } from "./cases/envelope-cases";
@@ -22,6 +23,7 @@ import { byteLimitCases, topicLimitCases } from "./cases/topic-limit-cases";
 import { topologyLossCases } from "./cases/topology-loss-cases";
 
 export const contractCases = {
+	...broadcastCases,
 	...declarationCases,
 	...deliveryCases,
 	...envelopeCases,
