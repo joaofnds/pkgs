@@ -17,6 +17,10 @@
 			"dependsOn": ["^build"],
 			"cache": true
 		},
+		"test:node-size": {
+			"dependsOn": ["^build"],
+			"cache": true
+		},
 		"nx-release-publish": {
 			"dependsOn": ["^build"],
 			"options": {

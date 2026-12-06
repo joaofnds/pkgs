@@ -24,6 +24,8 @@ import { StreamId } from "./stream-id";
 import { trimAcknowledged } from "./trim-acknowledged";
 
 const CHUNK_ENTRIES = 10_000;
+/** One more than a chunk removes approximately, so a full reply shows a removal above any approximate chunk's. */
+const PENDING_LISTED = CHUNK_ENTRIES + 1;
 
 const GAP_FIELDS = {
 	never: "neverDelivered",
@@ -42,6 +44,7 @@ interface ChunkCount {
 	readonly subscription: SubscriptionAddress;
 	readonly never: number;
 	readonly pending: number;
+	readonly unknown: number;
 }
 
 type Chunk =
@@ -200,7 +203,7 @@ async function trimChunk(
 			name,
 			first.toString(),
 			`(${cutoff}`,
-			CHUNK_ENTRIES,
+			PENDING_LISTED,
 		);
 	const [groups, removed, after, intent, ...pendingReplies] =
 		await transaction.execTyped();
@@ -215,8 +218,11 @@ async function trimChunk(
 		const position = atTrim.find((group) => group.name === name);
 		if (subscription === undefined || position === undefined) return [];
 
-		const pendingCount = (pending[index] ?? []).filter(({ id }) =>
-			StreamId.parse(String(id)).isBefore(removedUntil),
+		const listed = (pending[index] ?? []).map(({ id }) =>
+			StreamId.parse(String(id)),
+		);
+		const pendingCount = listed.filter((id) =>
+			id.isBefore(removedUntil),
 		).length;
 		return [
 			{
@@ -225,6 +231,7 @@ async function trimChunk(
 					? removed - pendingCount
 					: 0,
 				pending: pendingCount,
+				unknown: truncated(listed, removedUntil) ? 1 : 0,
 			},
 		];
 	});
@@ -251,7 +258,7 @@ async function recordCounts(
 	if (!(await intentStands(connection, topic, intent))) return;
 
 	const transaction = connection.multi();
-	for (const { subscription, never, pending } of counts) {
+	for (const { subscription, never, pending, unknown } of counts) {
 		if (never > 0)
 			transaction.hIncrBy(gapsKey(topic), field(subscription, "never"), never);
 		if (pending > 0)
@@ -260,9 +267,23 @@ async function recordCounts(
 				field(subscription, "pending"),
 				pending,
 			);
+		if (unknown > 0)
+			transaction.hIncrBy(
+				gapsKey(topic),
+				field(subscription, "unknown"),
+				unknown,
+			);
 	}
 	transaction.xDel(sweepIntentKey(topic), intent);
 	await committedUnlessSettled(transaction);
+}
+
+/** A full reply whose last id the chunk removed may have left out further removed pending entries. */
+function truncated(
+	listed: readonly StreamId[],
+	removedUntil: StreamId,
+): boolean {
+	return listed.at(PENDING_LISTED - 1)?.isBefore(removedUntil) ?? false;
 }
 
 async function settleIntent(
