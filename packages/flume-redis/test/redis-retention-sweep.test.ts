@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "bun:test";
 import {
 	DeliveryMode,
 	GapCount,
@@ -18,7 +26,12 @@ import {
 } from "@joaofnds/flume";
 import { RecordingHandler } from "@joaofnds/flume/testing";
 import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
-import { MultiErrorReply, SimpleError, WatchError } from "redis";
+import {
+	ClientOfflineError,
+	MultiErrorReply,
+	SimpleError,
+	WatchError,
+} from "redis";
 import { createConnection, RedisConnection } from "../src/redis-connection";
 import {
 	gapsKey,
@@ -1864,6 +1877,50 @@ describe(RedisRetentionSweep, () => {
 				expired: 0,
 				unknown: 1,
 			});
+		});
+	});
+
+	describe("when its connection reconnects", () => {
+		let observing: RedisRetentionSweep;
+
+		beforeEach(() => {
+			observing = new RedisRetentionSweep(
+				proxied,
+				new RedisTransactions(transaction),
+				INSTANCE_ID,
+			);
+		});
+
+		afterEach(async () => {
+			proxy.acceptNew();
+			await pollUntil("the connection is ready", () => proxied.isReady, 10_000);
+		});
+
+		async function disconnected(): Promise<void> {
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil("the connection is down", () => !proxied.isReady, 10_000);
+		}
+
+		it("names a different connection in an observation after the reconnect", async () => {
+			const topic = uniqueTopic();
+			const before = await observing.observePositions(topic);
+			await disconnected();
+			proxy.acceptNew();
+			await pollUntil("the connection is ready", () => proxied.isReady, 10_000);
+
+			const after = await observing.observePositions(topic);
+
+			expect(after.connection).not.toBe(before.connection);
+		});
+
+		it("refuses an observation while its connection is down, so no observation reads across a reconnect", async () => {
+			const topic = uniqueTopic();
+			await disconnected();
+
+			const refusal = await rejectionOf(observing.observePositions(topic));
+
+			expect(refusal).toBeInstanceOf(ClientOfflineError);
 		});
 	});
 });
