@@ -1355,6 +1355,24 @@ describe(FakeBroker, () => {
 				]);
 			});
 
+			it("names the same connection on each read while it stays connected", async () => {
+				const first = await second.retention.observePositions(orders);
+
+				const next = await second.retention.observePositions(orders);
+
+				expect(next.connection).toBe(first.connection);
+			});
+
+			it("names another connection once its connection is restored", async () => {
+				const first = await second.retention.observePositions(orders);
+				second.dropConnection();
+				second.restoreConnection();
+
+				const next = await second.retention.observePositions(orders);
+
+				expect(next.connection).not.toBe(first.connection);
+			});
+
 			it("shows no competing position", async () => {
 				await consumeOn(broker, subscription("charge"));
 

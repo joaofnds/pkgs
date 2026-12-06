@@ -70,6 +70,7 @@ export class FakeBroker implements Broker {
 	private consumerStopError: unknown;
 	private readEndRefusal: unknown;
 	private isConnected = false;
+	private connections = 0;
 	private holdingConnects = false;
 	private holdingCloses = false;
 	private readonly closeHeld = Promise.withResolvers<void>();
@@ -112,7 +113,12 @@ export class FakeBroker implements Broker {
 			);
 		}
 
+		this.establish();
+	}
+
+	private establish(): void {
 		this.isConnected = true;
+		this.connections += 1;
 	}
 
 	get topology(): TopologyStore {
@@ -178,7 +184,7 @@ export class FakeBroker implements Broker {
 					throw new TopologyReadRefusedError("disconnected");
 
 				return {
-					connection: this.instance.id,
+					connection: `${this.instance.id}:${this.connections}`,
 					positions: this.server.instancePositions(
 						topic,
 						this.instance.clock.monotonicNow(),
@@ -272,7 +278,7 @@ export class FakeBroker implements Broker {
 	}
 
 	restoreConnection(): void {
-		this.isConnected = true;
+		this.establish();
 	}
 
 	holdConnects(): void {
