@@ -13,12 +13,13 @@ import {
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
-import { SimpleError } from "redis";
+import { SimpleError, WatchError } from "redis";
 import { createConnection, RedisConnection } from "../src/redis-connection";
 import {
 	gapsKey,
 	parkingStreamKey,
 	redriveStreamKey,
+	retainedStartsKey,
 	subscriptionIndexKey,
 	sweepIntentKey,
 	topicStreamKey,
@@ -66,6 +67,24 @@ function readingBeforeChunk(
 				return async () => {
 					chunks += 1;
 					if (chunks === chunk) await read();
+					return target.time();
+				};
+			const value = Reflect.get(target, property, target);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+}
+
+/** Runs `read` between the read of positions and the transaction of every chunk of the sweep. */
+function readingBeforeEveryChunk(
+	connection: RedisConnection,
+	read: () => Promise<void>,
+): RedisConnection {
+	return new Proxy(connection, {
+		get(target, property) {
+			if (property === "time")
+				return async () => {
+					await read();
 					return target.time();
 				};
 			const value = Reflect.get(target, property, target);
@@ -205,6 +224,15 @@ describe(RedisRetentionSweep, () => {
 		);
 		if (progress.acknowledged > 0)
 			await control.xAck(stream, group, read.slice(0, progress.acknowledged));
+	}
+
+	/** Creates the group at the stream's start and raises the retained start counter in one transaction, as a `from: "retained"` declaration does. */
+	async function retainedStart(topic: Topic, name: string): Promise<void> {
+		await control
+			.multi()
+			.xGroupCreate(topicStreamKey(topic), `billing:${name}`, "0")
+			.incr(retainedStartsKey(topic))
+			.exec();
 	}
 
 	async function monitored(work: () => Promise<void>): Promise<string[]> {
@@ -504,6 +532,74 @@ describe(RedisRetentionSweep, () => {
 		await sweepOf(topic, { by: racing, cutoffMs: 121 });
 
 		expect(await totalsOf(topic, "charge")).toBeUndefined();
+	});
+
+	it("counts what a retained subscription declared while a chunk runs had yet to receive as never delivered", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		const racing = new RedisRetentionSweep(
+			control,
+			new RedisTransactions(
+				readingBeforeChunk(transaction, SECOND_CHUNK, () =>
+					retainedStart(topic, "label"),
+				),
+			),
+		);
+
+		await sweepOf(topic, { by: racing });
+
+		expect(await totalsOf(topic, "label")).toEqual({
+			...NOTHING,
+			neverDelivered: exact(3),
+		});
+	});
+
+	it("gives up a sweep whose chunk a retained start aborts more than 10 times", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		let attempts = 0;
+		const racing = new RedisRetentionSweep(
+			control,
+			new RedisTransactions(
+				readingBeforeEveryChunk(transaction, async () => {
+					attempts += 1;
+					await control.incr(retainedStartsKey(topic));
+				}),
+			),
+		);
+
+		const failure = await sweepOf(topic, { by: racing }).then(
+			() => undefined,
+			(error: unknown) => error,
+		);
+
+		expect({ failure, attempts }).toEqual({
+			failure: expect.any(WatchError),
+			attempts: 11,
+		});
+	});
+
+	it("retries no chunk that fails for another reason", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		const broken = new Error("broken");
+		let attempts = 0;
+		const failing = new RedisRetentionSweep(
+			control,
+			new RedisTransactions(
+				readingBeforeEveryChunk(transaction, async () => {
+					attempts += 1;
+					throw broken;
+				}),
+			),
+		);
+
+		const failure = await sweepOf(topic, { by: failing }).then(
+			() => undefined,
+			(error: unknown) => error,
+		);
+
+		expect({ failure, attempts }).toEqual({ failure: broken, attempts: 1 });
 	});
 
 	it("trims in bounded chunks and reads no message of the topic", async () => {

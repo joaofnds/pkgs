@@ -32,6 +32,8 @@ import { trimAcknowledged } from "./trim-acknowledged";
 const CHUNK_ENTRIES = 10_000;
 /** One more than a chunk removes approximately, so a full reply shows a removal above any approximate chunk's. */
 const PENDING_LISTED = CHUNK_ENTRIES + 1;
+/** A retained start or another sweep's intent aborts a chunk, and the retry reads the groups again. */
+const CHUNK_RETRIES = 10;
 
 const GAP_FIELDS = [
 	"never",
@@ -112,11 +114,20 @@ export class RedisRetentionSweep implements RetentionSweep {
 	): Promise<void> {
 		const cutoff = StreamId.parse(`${Math.ceil(cutoffMs)}-0`);
 		let exactAt: string | undefined;
+		let retries = 0;
 
 		while (!signal.aborted) {
-			const chunk = await this.transactions.run((connection) =>
-				trimChunk(connection, topic, cutoff, exactAt),
-			);
+			let chunk: Chunk;
+			try {
+				chunk = await this.transactions.run((connection) =>
+					trimChunk(connection, topic, cutoff, exactAt),
+				);
+			} catch (cause) {
+				if (!(cause instanceof WatchError) || retries === CHUNK_RETRIES)
+					throw cause;
+				retries += 1;
+				continue;
+			}
 			if (chunk.kind === "done") return;
 
 			const recorded = await this.transactions.run((connection) =>
