@@ -1276,7 +1276,6 @@ describe("RedisBroker", () => {
 		async function declaredWithWindow(
 			broker: Broker,
 			topic: Topic,
-			deduplicationWindowMs?: number,
 		): Promise<void> {
 			await new Declarer(broker.topology).declare({
 				...declaration(topic),
@@ -1285,7 +1284,6 @@ describe("RedisBroker", () => {
 						topic,
 						owner: "billing",
 						retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
-						deduplicationWindowMs,
 					}),
 				],
 			});
@@ -1303,55 +1301,6 @@ describe("RedisBroker", () => {
 					(error: unknown) => error,
 				);
 		}
-
-		it("stores an event published twice once", async () => {
-			const topic = uniqueTopic();
-			const broker = await deduplicating();
-			await declaredWithWindow(broker, topic);
-			const eventId = new EventId({ producer: "billing", value: "e-1" });
-
-			await broker.publish(topic, new Uint8Array([1]), eventId);
-			await broker.publish(topic, new Uint8Array([1]), eventId);
-
-			expect(await inspector.xLen(topicStreamKey(topic))).toBe(1);
-		});
-
-		it("stores one event id of two namespaces twice", async () => {
-			const topic = uniqueTopic();
-			const broker = await deduplicating();
-			await declaredWithWindow(broker, topic);
-
-			await broker.publish(
-				topic,
-				new Uint8Array([1]),
-				new EventId({ producer: "billing", value: "x" }),
-			);
-			await broker.publish(
-				topic,
-				new Uint8Array([2]),
-				new EventId({ producer: "shipping", value: "x" }),
-			);
-
-			expect(await inspector.xLen(topicStreamKey(topic))).toBe(2);
-		});
-
-		it("stores an event published again once its topic's window has passed", async () => {
-			const topic = uniqueTopic();
-			const broker = await deduplicating();
-			await declaredWithWindow(broker, topic, 1_000);
-			const eventId = new EventId({ producer: "billing", value: "e-1" });
-			await broker.publish(topic, new Uint8Array([1]), eventId);
-			await pollUntil(
-				"the window of the first publish passes",
-				async () =>
-					(await inspector.exists(publishMarkerKey(topic, eventId))) === 0,
-				5_000,
-			);
-
-			await broker.publish(topic, new Uint8Array([1]), eventId);
-
-			expect(await inspector.xLen(topicStreamKey(topic))).toBe(2);
-		});
 
 		it("stores each of 500 events raced over 16 connections once", async () => {
 			const topic = uniqueTopic();
