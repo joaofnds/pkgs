@@ -580,7 +580,7 @@ describe(NatsRetentionSweep, () => {
 	it("adds what each broadcast instance had yet to receive to its subscription's totals, with no entry of the instance's own", async () => {
 		const topic = uniqueTopic();
 		const cutoffMs = await stored(topic);
-		for (const instanceId of ["instance-a", "instance-b"])
+		for (const instanceId of ["00000000000000aa", "00000000000000bb"])
 			await manager.consumers.add(topicStreamName(topic), {
 				durable_name: instancePositionName({
 					subscription: charge(topic),

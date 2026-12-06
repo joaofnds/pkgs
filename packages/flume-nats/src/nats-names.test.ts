@@ -177,6 +177,7 @@ describe(subscriptionOfPosition, () => {
 		"billing_eu__refresh-cache__x__00000000000000aa",
 		"billing_eu__refresh-cache__b",
 		"billing_eu__refresh-cache__b__00000000000000aa__extra",
+		"billing_eu__refresh-cache__b__instance-a",
 	])("reads nothing from the consumer name %p no position has", (consumer) => {
 		expect(subscriptionOfPosition(orders, consumer)).toBeUndefined();
 	});

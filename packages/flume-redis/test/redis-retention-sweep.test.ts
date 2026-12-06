@@ -579,7 +579,7 @@ describe(RedisRetentionSweep, () => {
 	it("adds what each broadcast instance had yet to receive to its subscription's totals, with no field of the instance's own", async () => {
 		const topic = uniqueTopic();
 		await stored(topic);
-		for (const instanceId of ["instance-a", "instance-b"])
+		for (const instanceId of ["00000000000000aa", "00000000000000bb"])
 			await control.xGroupCreate(
 				topicStreamKey(topic),
 				instancePositionGroup({ subscription: charge(topic), instanceId }),
@@ -971,7 +971,7 @@ describe(RedisRetentionSweep, () => {
 		it("settles that sweep's intent as one gap of unknown size of a broadcast subscription, whatever number of instances it has", async () => {
 			const topic = uniqueTopic();
 			await stored(topic, NODE_AND_A_HALF_MS);
-			for (const instanceId of ["instance-a", "instance-b"])
+			for (const instanceId of ["00000000000000aa", "00000000000000bb"])
 				await control.xGroupCreate(
 					topicStreamKey(topic),
 					instancePositionGroup({ subscription: charge(topic), instanceId }),

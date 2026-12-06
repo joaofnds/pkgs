@@ -81,6 +81,7 @@ describe(instancePositionOfGroup, () => {
 			`billing:refresh-cache:b:${FIRST}:x`,
 		],
 		["a group of another kind", `billing:refresh-cache:x:${FIRST}`],
+		["a group named after no instance", "billing:refresh-cache:b:instance-a"],
 	])("reads no instance position from %s", (_, group) => {
 		expect(instancePositionOfGroup(orders, group)).toBeUndefined();
 	});
@@ -103,9 +104,10 @@ describe(subscriptionOfPosition, () => {
 		expect(subscriptionOfPosition(orders, group)).toEqual(refreshCache);
 	});
 
-	it("reads no subscription from a group of another kind", () => {
-		expect(
-			subscriptionOfPosition(orders, `billing:refresh-cache:x:${FIRST}`),
-		).toBeUndefined();
+	it.each([
+		["a group of another kind", `billing:refresh-cache:x:${FIRST}`],
+		["a group named after no instance", "billing:refresh-cache:b:Instance-A"],
+	])("reads no subscription from %s", (_, group) => {
+		expect(subscriptionOfPosition(orders, group)).toBeUndefined();
 	});
 });

@@ -2,6 +2,7 @@ import {
 	DeliveryMode,
 	InstancePosition,
 	InvalidNameError,
+	isInstanceId,
 	ParkingAddress,
 	Subscription,
 	SubscriptionAddress,
@@ -151,7 +152,8 @@ export function subscriptionOfPosition(
 ): SubscriptionAddress | undefined {
 	const [namespace, name, marker, instanceId, ...rest] = consumer.split("__");
 	if (marker === undefined) return subscriptionOfConsumer(topic, consumer);
-	if (marker !== BROADCAST_MARKER || instanceId === undefined) return undefined;
+	if (marker !== BROADCAST_MARKER || !isInstanceId(instanceId))
+		return undefined;
 	if (rest.length > 0) return undefined;
 
 	return subscriptionOfConsumer(topic, `${namespace}__${name}`);

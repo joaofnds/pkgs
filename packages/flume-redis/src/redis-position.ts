@@ -1,6 +1,7 @@
 import {
 	DeliveryMode,
 	InstancePosition,
+	isInstanceId,
 	Subscription,
 	SubscriptionAddress,
 	Topic,
@@ -43,7 +44,8 @@ export function instancePositionOfGroup(
 	group: string,
 ): InstancePosition | undefined {
 	const [namespace, name, marker, instanceId, ...rest] = group.split(":");
-	if (marker !== BROADCAST_MARKER || instanceId === undefined) return undefined;
+	if (marker !== BROADCAST_MARKER || !isInstanceId(instanceId))
+		return undefined;
 	if (rest.length > 0) return undefined;
 
 	const subscription = subscriptionOfGroup(topic, `${namespace}:${name}`);

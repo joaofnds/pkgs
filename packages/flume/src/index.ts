@@ -66,6 +66,7 @@ export * from "./domain/event-handler";
 export * from "./domain/event-id";
 export * from "./domain/frame-limits";
 export * from "./domain/frame-too-large-error";
+export { isInstanceId } from "./domain/instance-id";
 export * from "./domain/invalid-dead-letter-error";
 export * from "./domain/invalid-declaration-error";
 export * from "./domain/invalid-delivery-error";
