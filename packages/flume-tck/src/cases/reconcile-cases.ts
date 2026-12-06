@@ -1,5 +1,6 @@
 import {
 	DEFAULT_PARKING_AGE_MS,
+	DeclarationIncompleteError,
 	DeliveryMode,
 	Retention,
 	RetryPolicy,
@@ -182,6 +183,92 @@ export const reconcileCases = {
 					"the running instance reports the record's maximum attempts as drift until the reconcile, and none after one re-read period",
 				actual: { before, after: running.status().drift },
 				expected: { before: ["maxAttempts"], after: [] },
+			});
+		},
+
+	"ends a retired topic and its retired subscription on reconcile, leaving their tombstones and creating no stream":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic);
+			earlier.on(fixture.topic, "charge", fixture.handler());
+			await earlier.declare();
+			await earlier.retire([
+				{ topic: fixture.topic, subscription: "charge" },
+				{ topic: fixture.topic },
+			]);
+			const tombstones = await fixture.entries("charge");
+			const later = fixture.instance();
+			later.topic(fixture.topic, {
+				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
+			});
+			later.on(fixture.topic, "charge", fixture.handler(), {
+				retry: new RetryPolicy({ maxAttempts: 8 }),
+			});
+
+			const outcome = await later.declare({ reconcile: true }).then(
+				() => "resolved",
+				(error: unknown) =>
+					error instanceof DeclarationIncompleteError ? error.targets : error,
+			);
+
+			assertClaim({
+				claim:
+					"the reconcile names the topic and the subscription retired, leaves both tombstones as they were, and creates no stream",
+				actual: {
+					outcome,
+					entries: await fixture.entries("charge"),
+					stream: await fixture.topicPresent(),
+				},
+				expected: {
+					outcome: [
+						{ topic: fixture.topic, reason: "retired" },
+						{ topic: fixture.topic, subscription: "charge", reason: "retired" },
+					],
+					entries: tombstones,
+					stream: false,
+				},
+			});
+		},
+
+	"reconciles every entry of a declaration whose topic stream was deleted outside flume":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			earlier.topic(fixture.topic);
+			earlier.on(fixture.topic, "charge", fixture.handler());
+			await earlier.declare();
+			await fixture.deleteTopic();
+			const later = fixture.instance();
+			later.topic(fixture.topic, {
+				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
+			});
+			later.on(fixture.topic, "charge", fixture.handler(), {
+				retry: new RetryPolicy({ maxAttempts: 8 }),
+			});
+
+			const outcome = await later.declare({ reconcile: true }).then(
+				() => "resolved",
+				(error: unknown) => error,
+			);
+
+			const [topic, subscription] = await fixture.entries("charge");
+			assertClaim({
+				claim:
+					"the reconcile resolves, the topic entry holds the declared age and the subscription entry the declared maximum attempts",
+				actual: {
+					outcome,
+					topic: settingsOf(topic),
+					subscription: settingsOf(subscription),
+				},
+				expected: {
+					outcome: "resolved",
+					topic: HOURLY_UNTIL_ACKNOWLEDGED,
+					subscription: {
+						delivery: "competing",
+						leaseMs: 30_000,
+						maxAttempts: 8,
+						parkingAgeMs: DEFAULT_PARKING_AGE_MS,
+					},
+				},
 			});
 		},
 

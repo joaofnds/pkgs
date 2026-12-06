@@ -75,7 +75,7 @@ export interface TopologyStore {
 	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource>;
 	/** A topic another writer created first counts as created. */
 	createTopic(declaration: TopicDeclaration): Promise<void>;
-	/** Changes in place each limit of the topic the broker enforces to the declared one. */
+	/** Changes in place each setting of the topic the broker enforces to the declared one, and leaves a topic whose stream is gone as it is. */
 	reconcileTopic(declaration: TopicDeclaration): Promise<void>;
 	inspectPosition(subscription: Subscription): Promise<PositionResource>;
 	/**

@@ -54,6 +54,7 @@ import { RedrivesUnreadableEntries } from "./mutants/redrives-unreadable-entries
 import { RefusesAcknowledgementOnceFenced } from "./mutants/refuses-acknowledgement-once-fenced";
 import { RefusesEveryAck } from "./mutants/refuses-every-ack";
 import { RefusesExistingPositions } from "./mutants/refuses-existing-positions";
+import { RefusesReconcilingDeletedTopics } from "./mutants/refuses-reconciling-deleted-topics";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplacesEntriesBlindly } from "./mutants/replaces-entries-blindly";
 import { ReplacesUnreadableEntries } from "./mutants/replaces-unreadable-entries";
@@ -212,6 +213,19 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new KeepsFirstEntryReads(healthy),
 			failsOn:
 				"the running instance reports no drift once it re-reads the reconciled entry",
+		},
+	"ends a retired topic and its retired subscription on reconcile, leaving their tombstones and creating no stream":
+		{
+			decorator: () => (healthy) => new DeletesNoTopics(healthy),
+			failsOn:
+				"the reconcile names the topic and the subscription retired, leaves both tombstones as they were, and creates no stream",
+		},
+	"reconciles every entry of a declaration whose topic stream was deleted outside flume":
+		{
+			decorator: () => (healthy) =>
+				new RefusesReconcilingDeletedTopics(healthy),
+			failsOn:
+				"the reconcile resolves, the topic entry holds the declared age and the subscription entry the declared maximum attempts",
 		},
 	"refuses a reconciled delivery change with a topology mismatch, leaving the entry as it was":
 		{

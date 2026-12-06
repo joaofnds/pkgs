@@ -193,10 +193,11 @@ export class NatsTopologyStore implements TopologyStore {
 	async reconcileTopic(declaration: TopicDeclaration): Promise<void> {
 		const { manager } = this.session();
 		const name = topicStreamName(declaration.topic);
-		const { config } = await manager.streams.info(name);
+		const info = await unlessMissing(() => manager.streams.info(name));
+		if (info === undefined) return;
 
 		await manager.streams.update(name, {
-			...config,
+			...info.config,
 			...topicStreamConfig(declaration, this.replicas),
 		});
 	}

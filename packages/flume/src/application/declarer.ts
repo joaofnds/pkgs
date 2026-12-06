@@ -68,6 +68,7 @@ type TopicState = "undeclared" | "active" | "retired";
 
 type Reconciliation =
 	| { readonly kind: "create" }
+	| { readonly kind: "retired" }
 	| { readonly kind: "foreign"; readonly drift: readonly SettingDifference[] }
 	| {
 			readonly kind: "replace";
@@ -262,6 +263,7 @@ export class Declarer {
 
 		for (;;) {
 			if (step.kind === "create") return create();
+			if (step.kind === "retired") return RETIRED;
 			if (step.kind === "foreign")
 				return { kind: "declared", drift: observed(step.drift, source) };
 
@@ -700,6 +702,7 @@ function reconciliation(
 	if (stored.kind === "absent") return { kind: "create" };
 
 	const recorded = TopologyEntry.decode(stored.bytes, kind);
+	if (recorded.state === "retired") return { kind: "retired" };
 	if (recorded.owner !== own.owner)
 		return { kind: "foreign", drift: recorded.differencesFrom(own) };
 
