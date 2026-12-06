@@ -135,7 +135,8 @@ const nats: BrokerProfile = {
 				} catch (cause) {
 					if (
 						!(cause instanceof JetStreamApiError) ||
-						cause.code !== JetStreamApiCodes.ConsumerNotFound
+						(cause.code !== JetStreamApiCodes.ConsumerNotFound &&
+							cause.code !== JetStreamApiCodes.StreamNotFound)
 					)
 						throw cause;
 				}
