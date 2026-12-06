@@ -1365,4 +1365,33 @@ describe(RedisRetentionSweep, () => {
 			expect(await remaining(topic)).toEqual(ids.slice(100));
 		});
 	});
+
+	describe("when another instance destroys a group between a chunk's read of the groups and its transaction", () => {
+		it("counts nothing for the destroyed group and keeps the count of the other", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			await group(topic, "audit", { read: 0, acknowledged: 0 });
+			const destroying = new RedisRetentionSweep(
+				control,
+				new RedisTransactions(
+					readingBeforeChunk(transaction, SECOND_CHUNK, async () => {
+						await control.xGroupDestroy(topicStreamKey(topic), "billing:audit");
+					}),
+				),
+			);
+
+			await sweepOf(topic, { by: destroying });
+
+			expect({
+				charge: await totalsOf(topic, "charge"),
+				audit: await totalsOf(topic, "audit"),
+				remaining: (await remaining(topic)).length,
+			}).toEqual({
+				charge: { ...NOTHING, neverDelivered: exact(3) },
+				audit: undefined,
+				remaining: 2,
+			});
+		});
+	});
 });

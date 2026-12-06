@@ -311,7 +311,7 @@ async function trimChunk(
 			PENDING_LISTED,
 		);
 	const [groups, removed, after, intent, ...pendingReplies] =
-		await transaction.execTyped();
+		await despiteDestroyedGroups(transaction.execTyped());
 	// node-redis types a transaction only by the commands chained in one
 	// expression, so the XPENDING replies added in the loop are untyped.
 	const pending = pendingReplies as unknown as PendingRangeReply[];
@@ -369,6 +369,25 @@ async function trimChunk(
 		intent: String(intent),
 		counts,
 	};
+}
+
+/** A group destroyed after the chunk read the groups fails its `XPENDING` with `NOGROUP` and is missing from the transaction's `XINFO GROUPS`, so the chunk owes it no count, and the transaction's other replies still stand. */
+async function despiteDestroyedGroups<Replies>(
+	exec: Promise<Replies>,
+): Promise<Replies> {
+	try {
+		return await exec;
+	} catch (cause) {
+		if (
+			!(cause instanceof MultiErrorReply) ||
+			![...cause.errors()].every((error) => isErrorCode(error, "NOGROUP"))
+		)
+			throw cause;
+
+		// node-redis types a failed transaction's replies as errors alone,
+		// though every reply but those at its error indexes is the command's own.
+		return cause.replies as unknown as Replies;
+	}
 }
 
 type PendingRangeReply = readonly { readonly id: unknown }[];
