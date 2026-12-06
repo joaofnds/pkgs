@@ -1,7 +1,8 @@
 import {
 	GapCount,
 	GapTotals,
-	ParkedExpiryTotals,
+	ParkedExpiry,
+	ParkingSweep,
 	RetentionStrategy,
 	RetentionSweep,
 	SubscriptionAddress,
@@ -15,6 +16,7 @@ import { RedisConnection } from "./redis-connection";
 import {
 	gapsKey,
 	groupName,
+	parkingStreamKey,
 	redriveStreamKey,
 	retainedStartsKey,
 	subscriptionIndexKey,
@@ -30,9 +32,14 @@ const CHUNK_ENTRIES = 10_000;
 /** One more than a chunk removes approximately, so a full reply shows a removal above any approximate chunk's. */
 const PENDING_LISTED = CHUNK_ENTRIES + 1;
 
-const NOTHING_EXPIRED: ParkedExpiryTotals = { expired: 0, unknown: 0 };
-
-const GAP_FIELDS = ["never", "neverAtMost", "pending", "unknown"] as const;
+const GAP_FIELDS = [
+	"never",
+	"neverAtMost",
+	"pending",
+	"unknown",
+	"parkedExpired",
+	"parkedUnknown",
+] as const;
 
 type GapField = (typeof GAP_FIELDS)[number];
 
@@ -52,11 +59,18 @@ type Chunk =
 			readonly counts: readonly SweptGap[];
 	  };
 
+interface Increment {
+	readonly field: string;
+	readonly count: number;
+}
+
 /**
  * Removes what every subscription acknowledged from an untilAcknowledged
  * topic's stream and from each subscription's redrive stream, then removes the
  * topic's entries stored before the cutoff in chunks, and counts each removed
- * entry a subscription had not acknowledged into its gap totals.
+ * entry a subscription had not acknowledged into its gap totals. Then it
+ * removes each subscription's parked messages stored before its parking's
+ * cutoff, and counts them into its expired parked messages.
  */
 export class RedisRetentionSweep implements RetentionSweep {
 	constructor(
@@ -71,10 +85,22 @@ export class RedisRetentionSweep implements RetentionSweep {
 		periodMs,
 		signal,
 		counted,
+		parkings,
+		expired,
 	}: TopicSweep): Promise<void> {
 		await this.trimAcknowledgedStreams(topic, strategy);
-		await this.settleDeadIntents(topic, periodMs, counted);
+		await this.settleDeadIntents(topic, periodMs, { counted, expired });
+		await this.trimTopic(topic, cutoffMs, { signal, counted });
 
+		for (const parking of parkings)
+			await this.trimParking(parking, { signal, expired });
+	}
+
+	private async trimTopic(
+		topic: Topic,
+		cutoffMs: number,
+		{ signal, counted }: Pick<TopicSweep, "signal" | "counted">,
+	): Promise<void> {
 		const cutoff = StreamId.parse(`${Math.ceil(cutoffMs)}-0`);
 		let exactAt: string | undefined;
 
@@ -93,6 +119,28 @@ export class RedisRetentionSweep implements RetentionSweep {
 				!chunk.exact && chunk.removed === 0
 					? chunk.cutoff.toString()
 					: undefined;
+		}
+	}
+
+	/** Trims approximately until a chunk removes nothing, then once exactly, since an approximate trim keeps a message until its node fills. */
+	private async trimParking(
+		{ subscription, cutoffMs }: ParkingSweep,
+		{ signal, expired }: Pick<TopicSweep, "signal" | "expired">,
+	): Promise<void> {
+		const cutoff = StreamId.parse(`${Math.ceil(cutoffMs)}-0`);
+		let exact = false;
+
+		while (!signal.aborted) {
+			const chunk = await this.transactions.run((connection) =>
+				trimParkingChunk(connection, subscription, cutoff, exact),
+			);
+			const recorded = await this.transactions.run((connection) =>
+				recordExpiry(connection, subscription, chunk),
+			);
+			for (const expiry of recorded) expired(expiry);
+
+			if (exact) return;
+			exact = chunk.removed === 0;
 		}
 	}
 
@@ -125,7 +173,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 	private async settleDeadIntents(
 		topic: Topic,
 		periodMs: number,
-		counted: (gap: SweptGap) => void,
+		{ counted, expired }: Pick<TopicSweep, "counted" | "expired">,
 	): Promise<void> {
 		const deadBeforeMs = serverTimeMs(await this.control.time()) - 2 * periodMs;
 		const intents = await this.control.xRange(sweepIntentKey(topic), "-", "+");
@@ -133,10 +181,18 @@ export class RedisRetentionSweep implements RetentionSweep {
 		for (const { id, message } of intents ?? []) {
 			if (Number(message.at) >= deadBeforeMs) continue;
 
-			const settled = await this.transactions.run((connection) =>
-				settleIntent(connection, topic, id),
-			);
-			for (const gap of settled) counted(gap);
+			const park = message.park;
+			if (park === undefined) {
+				const settled = await this.transactions.run((connection) =>
+					settleTopicIntent(connection, topic, id),
+				);
+				for (const gap of settled) counted(gap);
+			} else {
+				const settled = await this.transactions.run((connection) =>
+					settleParkingIntent(connection, topic, id, String(park)),
+				);
+				for (const expiry of settled) expired(expiry);
+			}
 		}
 	}
 
@@ -155,6 +211,8 @@ export class RedisRetentionSweep implements RetentionSweep {
 				neverAtMost: 0,
 				pending: 0,
 				unknown: 0,
+				parkedExpired: 0,
+				parkedUnknown: 0,
 			};
 			current[cause] = Number(value);
 			counts.set(group, current);
@@ -164,7 +222,16 @@ export class RedisRetentionSweep implements RetentionSweep {
 			const subscription = subscriptionOfGroup(topic, group);
 			return subscription === undefined
 				? []
-				: [{ subscription, totals: totalsOf(count), parked: NOTHING_EXPIRED }];
+				: [
+						{
+							subscription,
+							totals: totalsOf(count),
+							parked: {
+								expired: count.parkedExpired,
+								unknown: count.parkedUnknown,
+							},
+						},
+					];
 		});
 	}
 }
@@ -274,26 +341,91 @@ async function recordCounts(
 	await connection.watch(sweepIntentKey(topic));
 	if (!(await intentStands(connection, topic, intent))) return [];
 
-	return committedCounts(connection, topic, intent, counts);
+	return (await committed(connection, topic, intent, counts.map(gapIncrement)))
+		? counts
+		: [];
 }
 
-/** Adds the counts to the totals and removes the intent in one transaction, and returns the counts it added. */
-async function committedCounts(
+interface ParkingChunk {
+	readonly removed: number;
+	readonly intent: string;
+}
+
+async function trimParkingChunk(
+	connection: RedisConnection,
+	subscription: SubscriptionAddress,
+	cutoff: StreamId,
+	exact: boolean,
+): Promise<ParkingChunk> {
+	const atMs = serverTimeMs(await connection.time());
+	const [removed, intent] = await connection
+		.multi()
+		.xTrim(
+			parkingStreamKey(subscription),
+			"MINID",
+			cutoff.toString(),
+			exact ? undefined : { strategyModifier: "~", LIMIT: CHUNK_ENTRIES },
+		)
+		.xAdd(sweepIntentKey(subscription.topic), "*", {
+			at: `${atMs}`,
+			park: groupName(subscription),
+		})
+		.execTyped();
+	return { removed: Number(removed), intent: String(intent) };
+}
+
+async function recordExpiry(
+	connection: RedisConnection,
+	subscription: SubscriptionAddress,
+	{ removed, intent }: ParkingChunk,
+): Promise<readonly ParkedExpiry[]> {
+	const { topic } = subscription;
+	await connection.watch(sweepIntentKey(topic));
+	if (!(await intentStands(connection, topic, intent))) return [];
+
+	const expiries: ParkedExpiry[] =
+		removed > 0 ? [{ subscription, count: removed, bound: "exact" }] : [];
+	return (await committed(
+		connection,
+		topic,
+		intent,
+		expiries.map(expiryIncrement),
+	))
+		? expiries
+		: [];
+}
+
+/** Adds the increments to the totals and removes the intent in one transaction, unless a write to the intent stream aborted it. */
+async function committed(
 	connection: RedisConnection,
 	topic: Topic,
 	intent: string,
-	counts: readonly SweptGap[],
-): Promise<readonly SweptGap[]> {
+	increments: readonly Increment[],
+): Promise<boolean> {
 	const transaction = connection.multi();
-	for (const gap of counts)
-		transaction.hIncrBy(
-			gapsKey(topic),
-			field(gap.subscription, gapField(gap)),
-			gap.count,
-		);
+	for (const { field, count } of increments)
+		transaction.hIncrBy(gapsKey(topic), field, count);
 	transaction.xDel(sweepIntentKey(topic), intent);
 
-	return (await committedUnlessSettled(transaction)) ? counts : [];
+	return committedUnlessSettled(transaction);
+}
+
+function gapIncrement(gap: SweptGap): Increment {
+	return { field: field(gap.subscription, gapField(gap)), count: gap.count };
+}
+
+function expiryIncrement({
+	subscription,
+	count,
+	bound,
+}: ParkedExpiry): Increment {
+	return {
+		field: field(
+			subscription,
+			bound === "exact" ? "parkedExpired" : "parkedUnknown",
+		),
+		count,
+	};
 }
 
 function gapField({ cause, bound }: SweptGap): GapField {
@@ -355,7 +487,7 @@ function truncated(
 	return listed.at(PENDING_LISTED - 1)?.isBefore(removedUntil) ?? false;
 }
 
-async function settleIntent(
+async function settleTopicIntent(
 	connection: RedisConnection,
 	topic: Topic,
 	intent: string,
@@ -371,7 +503,34 @@ async function settleIntent(
 			: [{ subscription, cause: "unknown", count: 1, bound: "unknown" }];
 	});
 
-	return committedCounts(connection, topic, intent, counts);
+	return (await committed(connection, topic, intent, counts.map(gapIncrement)))
+		? counts
+		: [];
+}
+
+/** A parking intent names its subscription, whose parking lost an unknown number of expired messages. */
+async function settleParkingIntent(
+	connection: RedisConnection,
+	topic: Topic,
+	intent: string,
+	group: string,
+): Promise<readonly ParkedExpiry[]> {
+	await connection.watch(sweepIntentKey(topic));
+	if (!(await intentStands(connection, topic, intent))) return [];
+
+	const subscription = subscriptionOfGroup(topic, group);
+	const expiries: ParkedExpiry[] =
+		subscription === undefined
+			? []
+			: [{ subscription, count: 1, bound: "unknown" }];
+	return (await committed(
+		connection,
+		topic,
+		intent,
+		expiries.map(expiryIncrement),
+	))
+		? expiries
+		: [];
 }
 
 async function intentStands(

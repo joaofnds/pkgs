@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
 	GapCount,
 	GapTotals,
+	ParkedExpiry,
+	ParkedExpiryTotals,
+	ParkingSweep,
 	RetentionStrategy,
 	SubscriptionAddress,
 	SweptGap,
@@ -12,6 +15,7 @@ import {
 import { createConnection, RedisConnection } from "../src/redis-connection";
 import {
 	gapsKey,
+	parkingStreamKey,
 	redriveStreamKey,
 	subscriptionIndexKey,
 	sweepIntentKey,
@@ -43,6 +47,8 @@ interface SweepOptions {
 	readonly signal?: AbortSignal;
 	readonly by?: RedisRetentionSweep;
 	readonly counted?: (gap: SweptGap) => void;
+	readonly parkings?: readonly ParkingSweep[];
+	readonly expired?: (expiry: ParkedExpiry) => void;
 }
 
 /** Runs `read` once, between the read of positions and the transaction of the sweep's chunk numbered `chunk`. */
@@ -232,6 +238,8 @@ describe(RedisRetentionSweep, () => {
 			signal = new AbortController().signal,
 			by = retention,
 			counted = () => {},
+			parkings = [],
+			expired = () => {},
 		}: SweepOptions = {},
 	) {
 		const sweep: TopicSweep = {
@@ -241,8 +249,8 @@ describe(RedisRetentionSweep, () => {
 			periodMs,
 			signal,
 			counted,
-			parkings: [],
-			expired: () => {},
+			parkings,
+			expired,
 		};
 		return by.sweep(sweep);
 	}
@@ -299,6 +307,48 @@ describe(RedisRetentionSweep, () => {
 	async function remaining(topic: Topic): Promise<string[]> {
 		const entries = await control.xRange(topicStreamKey(topic), "-", "+");
 		return (entries ?? []).map(({ id }) => id);
+	}
+
+	function audit(topic: Topic): SubscriptionAddress {
+		return new SubscriptionAddress({
+			topic,
+			namespace: "billing",
+			name: "audit",
+		});
+	}
+
+	/** Puts a parked message on the parking of `subscription` at each millisecond given. */
+	async function parked(
+		subscription: SubscriptionAddress,
+		parkedAtMs: readonly number[] = STORED_AT_MS,
+	): Promise<string[]> {
+		const ids: string[] = [];
+		for (const ms of parkedAtMs)
+			ids.push(
+				await control.xAdd(parkingStreamKey(subscription), `${ms}-0`, {
+					envelope: `${ms}`,
+				}),
+			);
+		return ids;
+	}
+
+	async function expiredOf(
+		topic: Topic,
+		name: string,
+	): Promise<ParkedExpiryTotals | undefined> {
+		const gaps = await retention.gaps(topic);
+		return gaps.find(({ subscription }) => subscription.name === name)?.parked;
+	}
+
+	async function parkingIntentWrittenAgo(
+		subscription: SubscriptionAddress,
+		ageMs: number,
+	): Promise<void> {
+		const [seconds] = await control.time();
+		await control.xAdd(sweepIntentKey(subscription.topic), "*", {
+			at: `${Number(seconds) * 1000 - ageMs}`,
+			park: `${subscription.namespace}:${subscription.name}`,
+		});
 	}
 
 	async function totalsOf(
@@ -752,6 +802,216 @@ describe(RedisRetentionSweep, () => {
 				}).toEqual({ totals: undefined, counted: [] });
 			},
 		);
+
+		it.each([
+			["before this one reads it", "watch", "before"],
+			["after this one reads it", "xRange", "after"],
+		] as const)(
+			"records and reports no expired parked messages of what the other settled %s",
+			async (_, command, when) => {
+				const topic = uniqueTopic();
+				await parked(charge(topic));
+				const settled = new RedisRetentionSweep(
+					control,
+					new RedisTransactions(
+						settlingAround(
+							transaction,
+							() => control.del(sweepIntentKey(topic)),
+							{ command, when },
+						),
+					),
+				);
+				const expired: ParkedExpiry[] = [];
+
+				await sweepOf(topic, {
+					by: settled,
+					parkings: [{ subscription: charge(topic), cutoffMs: CUTOFF_MS }],
+					expired: (expiry) => expired.push(expiry),
+				});
+
+				expect({
+					parked: await expiredOf(topic, "charge"),
+					expired,
+				}).toEqual({ parked: undefined, expired: [] });
+			},
+		);
+	});
+
+	describe("when a subscription's parking holds messages past its parking age", () => {
+		it("removes each parked message stored before the parking's cutoff", async () => {
+			const topic = uniqueTopic();
+			const ids = await parked(charge(topic));
+
+			await sweepOf(topic, {
+				parkings: [{ subscription: charge(topic), cutoffMs: CUTOFF_MS }],
+			});
+
+			expect(await idsOf(parkingStreamKey(charge(topic)))).toEqual(
+				ids.slice(3),
+			);
+		});
+
+		it("adds what it removed to the subscription's expired parked messages and leaves no intent behind", async () => {
+			const topic = uniqueTopic();
+			await parked(charge(topic));
+
+			await sweepOf(topic, {
+				parkings: [{ subscription: charge(topic), cutoffMs: CUTOFF_MS }],
+			});
+
+			expect({
+				gaps: await retention.gaps(topic),
+				intents: await control.xLen(sweepIntentKey(topic)),
+			}).toEqual({
+				gaps: [
+					{
+						subscription: charge(topic),
+						totals: NOTHING,
+						parked: { expired: 3, unknown: 0 },
+					},
+				],
+				intents: 0,
+			});
+		});
+
+		it("reports each count it adds to a subscription's expired parked messages once it lands", async () => {
+			const topic = uniqueTopic();
+			await parked(charge(topic));
+			const expired: ParkedExpiry[] = [];
+
+			await sweepOf(topic, {
+				parkings: [{ subscription: charge(topic), cutoffMs: CUTOFF_MS }],
+				expired: (expiry) => expired.push(expiry),
+			});
+
+			expect(expired).toEqual([
+				{ subscription: charge(topic), count: 3, bound: "exact" },
+			]);
+		});
+
+		it("sweeps each subscription's parking at its own cutoff", async () => {
+			const topic = uniqueTopic();
+			await parked(charge(topic));
+			await parked(audit(topic));
+
+			await sweepOf(topic, {
+				parkings: [
+					{ subscription: charge(topic), cutoffMs: 2_000 },
+					{ subscription: audit(topic), cutoffMs: 5_000 },
+				],
+			});
+
+			expect({
+				charge: await expiredOf(topic, "charge"),
+				audit: await expiredOf(topic, "audit"),
+			}).toEqual({
+				charge: { expired: 1, unknown: 0 },
+				audit: { expired: 4, unknown: 0 },
+			});
+		});
+
+		it("adds each sweep's expired parked messages to the totals", async () => {
+			const topic = uniqueTopic();
+			await parked(charge(topic));
+			await sweepOf(topic, {
+				parkings: [{ subscription: charge(topic), cutoffMs: 2_000 }],
+			});
+
+			await sweepOf(topic, {
+				parkings: [{ subscription: charge(topic), cutoffMs: CUTOFF_MS }],
+			});
+
+			expect(await expiredOf(topic, "charge")).toEqual({
+				expired: 3,
+				unknown: 0,
+			});
+		});
+
+		it("trims the parking in bounded chunks until one removes nothing, then exactly", async () => {
+			const topic = uniqueTopic();
+			await parked(charge(topic), NODE_AND_A_HALF_MS);
+			const commands = await monitored(() =>
+				sweepOf(topic, {
+					parkings: [{ subscription: charge(topic), cutoffMs: 121 }],
+				}),
+			);
+
+			const parking = parkingStreamKey(charge(topic));
+			const trims = commands
+				.map((line) => line.slice(line.indexOf("] ") + 2))
+				.filter((line) => line.startsWith(`"XTRIM" "${parking}"`));
+
+			expect({
+				trims,
+				remaining: (await idsOf(parking)).length,
+				expired: await expiredOf(topic, "charge"),
+			}).toEqual({
+				trims: [
+					`"XTRIM" "${parking}" "MINID" "~" "121-0" "LIMIT" "10000"`,
+					`"XTRIM" "${parking}" "MINID" "~" "121-0" "LIMIT" "10000"`,
+					`"XTRIM" "${parking}" "MINID" "121-0"`,
+				],
+				remaining: 30,
+				expired: { expired: 120, unknown: 0 },
+			});
+		});
+
+		it("sweeps a subscription with no parking without creating one", async () => {
+			const topic = uniqueTopic();
+
+			await sweepOf(topic, {
+				parkings: [{ subscription: charge(topic), cutoffMs: CUTOFF_MS }],
+			});
+
+			expect({
+				parking: await control.exists(parkingStreamKey(charge(topic))),
+				gaps: await retention.gaps(topic),
+			}).toEqual({ parking: 0, gaps: [] });
+		});
+
+		it("removes nothing from the parking when its period has passed before it starts", async () => {
+			const topic = uniqueTopic();
+			const ids = await parked(charge(topic));
+			const ended = new AbortController();
+			ended.abort();
+
+			await sweepOf(topic, {
+				signal: ended.signal,
+				parkings: [{ subscription: charge(topic), cutoffMs: CUTOFF_MS }],
+			});
+
+			expect(await idsOf(parkingStreamKey(charge(topic)))).toEqual(ids);
+		});
+	});
+
+	describe("when an earlier sweep died between a parking trim and its count", () => {
+		it("settles that intent as an unknown number of expired parked messages for the subscription it names alone", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await group(topic, "charge", { read: 5, acknowledged: 5 });
+			await group(topic, "audit", { read: 5, acknowledged: 5 });
+			await parkingIntentWrittenAgo(charge(topic), 3 * SHORT_PERIOD_MS);
+			const expired: ParkedExpiry[] = [];
+
+			const counted = await reported(topic, {
+				periodMs: SHORT_PERIOD_MS,
+				expired: (expiry) => expired.push(expiry),
+			});
+
+			expect({
+				charge: await expiredOf(topic, "charge"),
+				audit: await expiredOf(topic, "audit"),
+				counted,
+				expired,
+				intents: await control.xLen(sweepIntentKey(topic)),
+			}).toEqual({
+				charge: { expired: 0, unknown: 1 },
+				audit: undefined,
+				counted: [],
+				expired: [{ subscription: charge(topic), count: 1, bound: "unknown" }],
+				intents: 0,
+			});
+		});
 	});
 
 	describe("when its period has passed before it starts", () => {
