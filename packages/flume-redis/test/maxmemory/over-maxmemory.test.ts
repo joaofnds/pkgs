@@ -402,7 +402,7 @@ describe("RedisBroker over maxmemory", () => {
 		});
 	});
 
-	it("skips an acknowledged trim whose key the server refuses, reports nothing, and schedules no retry", async () => {
+	it("runs an acknowledged trim whose key the server refuses, so it frees memory, reports nothing, and schedules no retry", async () => {
 		const topic = new Topic(`orders.${random.id()}`);
 		const stream = topicStreamKey(topic);
 		await inspector.xAdd(stream, "*", { envelope: "1" });
@@ -439,7 +439,7 @@ describe("RedisBroker over maxmemory", () => {
 			length: await inspector.xLen(stream),
 			failures,
 			runsAhead,
-		}).toEqual({ length: 1, failures: [], runsAhead: 0 });
+		}).toEqual({ length: 0, failures: [], runsAhead: 0 });
 	});
 
 	it("frees in its sweep what every subscription of a topic acknowledged, ahead of the steps the server refuses", async () => {

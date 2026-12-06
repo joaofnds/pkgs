@@ -42,6 +42,7 @@ import {
 	RunningConsumer,
 	Subscription,
 	SubscriptionAddress,
+	SweepRefusedError,
 	SystemClock,
 	SystemRandom,
 	Topic,
@@ -1841,7 +1842,7 @@ describe("RedisBroker", () => {
 				expect(runs).toBeLessThanOrEqual(elapsedSeconds + 1);
 			});
 
-			it("reports a trim the server refused to the consumer's lifetime", async () => {
+			it("reports a trim the server refused for permission to the consumer's lifetime", async () => {
 				await using user = await aclUser(["~*", "&*", "+@all", "-xtrim"]);
 				const broker = await connectedBroker(flumeInstance(), user.url);
 				const failures: unknown[] = [];
@@ -1851,7 +1852,13 @@ describe("RedisBroker", () => {
 				});
 				await pollUntil("a trim fails", () => failures.length > 0, 5_000);
 
-				expect(replyCodesOf(failures)).toEqual(["NOPERM"]);
+				expect(failures).toEqual([
+					expect.objectContaining({
+						constructor: SweepRefusedError,
+						reason: "permission",
+						cause: errorReply("NOPERM"),
+					}),
+				]);
 			});
 		});
 

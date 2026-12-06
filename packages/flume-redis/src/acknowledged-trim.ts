@@ -1,4 +1,9 @@
-import { CancelTimer, FlumeInstance, Topic } from "@joaofnds/flume";
+import {
+	CancelTimer,
+	FlumeInstance,
+	SweepRefusedError,
+	Topic,
+} from "@joaofnds/flume";
 import { isErrorCode, RedisConnection } from "./redis-connection";
 import { acknowledgedTrimKey } from "./redis-keys";
 import { trimAcknowledged } from "./trim-acknowledged";
@@ -9,13 +14,15 @@ export const ACKNOWLEDGED_TRIM_PERIOD_MS = 1_000;
  * Removes the prefix of a stream every group of it has acknowledged, at most
  * once a second per stream across every instance, and once more at the end
  * of a second in which an acknowledgement arrived after the last run or
- * another instance held the stream's trim key.
+ * another instance held the stream's trim key. A trim the server refuses
+ * for permission is reported once, and the stream is not trimmed again.
  */
 export class AcknowledgedTrim {
 	private lastRunAtMs?: number;
 	private trailing?: CancelTimer;
 	private runs: Promise<void> = Promise.resolve();
 	private stopped = false;
+	private refused = false;
 
 	constructor(
 		private readonly control: RedisConnection,
@@ -27,7 +34,7 @@ export class AcknowledgedTrim {
 	) {}
 
 	acknowledged(): void {
-		if (this.stopped || this.trailing !== undefined) return;
+		if (this.stopped || this.refused || this.trailing !== undefined) return;
 
 		const sinceMs =
 			this.lastRunAtMs === undefined
@@ -58,19 +65,38 @@ export class AcknowledgedTrim {
 		this.lastRunAtMs = this.instance.clock.monotonicNow();
 		this.runs = this.runs
 			.then(() => this.trim())
-			.catch((cause) => this.failed(cause));
+			.catch((cause) => this.runFailed(cause));
 	}
 
-	/** A held key counts as an acknowledgement after the last run, since its holder may have read its bound before this instance's acknowledgements. */
+	/**
+	 * A held key counts as an acknowledgement after the last run, since its
+	 * holder may have read its bound before this instance's acknowledgements.
+	 * At maxmemory the server refuses the key, and the trim runs without it,
+	 * since freeing memory is what the server then needs.
+	 */
 	private async trim(): Promise<void> {
+		if (this.refused) return;
+
 		const claim = await this.claim();
-		if (claim === "held") this.acknowledged();
-		if (claim !== "claimed") return;
+		if (claim === "held") {
+			this.acknowledged();
+			return;
+		}
 
 		await trimAcknowledged(this.control, this.stream, this.withoutGroups);
 	}
 
-	private async claim(): Promise<"claimed" | "held" | "refused"> {
+	private runFailed(cause: unknown): void {
+		if (!isErrorCode(cause, "NOPERM")) {
+			this.failed(cause);
+			return;
+		}
+
+		this.refused = true;
+		this.failed(new SweepRefusedError("permission", cause));
+	}
+
+	private async claim(): Promise<"claimed" | "held" | "unclaimed"> {
 		try {
 			const reply = await this.control.set(
 				acknowledgedTrimKey(this.topic, this.stream),
@@ -82,7 +108,7 @@ export class AcknowledgedTrim {
 			);
 			return reply === null ? "held" : "claimed";
 		} catch (cause) {
-			if (isErrorCode(cause, "OOM")) return "refused";
+			if (isErrorCode(cause, "OOM")) return "unclaimed";
 
 			throw cause;
 		}

@@ -1,5 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { createFlumeInstance, SystemRandom, Topic } from "@joaofnds/flume";
+import {
+	createFlumeInstance,
+	SweepRefusedError,
+	SystemRandom,
+	Topic,
+} from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import {
@@ -297,7 +302,124 @@ describe("AcknowledgedTrim", () => {
 			]);
 		});
 	});
+
+	describe("when its user may not trim the stream", () => {
+		async function connectionDeniedTrim(): Promise<
+			AsyncDisposable & { readonly connection: RedisConnection }
+		> {
+			const name = `flume-${random.id()}`;
+			await control.aclSetUser(name, [
+				"on",
+				`>${name}`,
+				"~*",
+				"&*",
+				"+@all",
+				"-xtrim",
+			]);
+			const url = new URL(brokerUrl());
+			url.username = name;
+			url.password = name;
+			const connection = createConnection({
+				url: url.toString(),
+				name: "acktrim-denied",
+				random,
+			});
+			await connection.connect();
+			return {
+				connection,
+				[Symbol.asyncDispose]: async () => {
+					connection.destroy();
+					await control.aclDelUser(name);
+				},
+			};
+		}
+
+		it("reports the refusal once, for permission, and runs no trim again", async () => {
+			const { topic, stream } = uniqueStream();
+			const key = acknowledgedTrimKey(topic, stream);
+			await appended(stream, 1);
+			await using denied = await connectionDeniedTrim();
+			const trim = trimOf(topic, stream, "everything", denied.connection);
+			trim.acknowledged();
+			await pollUntil("the trim is refused", () => failures.length > 0, 5_000);
+			await control.del(key);
+
+			trim.acknowledged();
+			const scheduled = clock.pendingTimers;
+			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
+			trim.acknowledged();
+			await trim.stop();
+
+			expect({
+				failures,
+				scheduled,
+				ranAgain: (await control.exists(key)) === 1,
+			}).toEqual({
+				failures: [
+					expect.objectContaining({
+						constructor: SweepRefusedError,
+						reason: "permission",
+						cause: expect.objectContaining({
+							message: expect.stringMatching(/^NOPERM /),
+						}),
+					}),
+				],
+				scheduled: 0,
+				ranAgain: false,
+			});
+		});
+
+		it("runs no trim that waited behind the refused one", async () => {
+			const { topic, stream } = uniqueStream();
+			await appended(stream, 1);
+			await using denied = await connectionDeniedTrim();
+			const held = heldAtGroupsRead(denied.connection);
+			const trim = trimOf(topic, stream, "everything", held.connection);
+			trim.acknowledged();
+			await held.reached;
+			trim.acknowledged();
+			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
+			await control.del(acknowledgedTrimKey(topic, stream));
+
+			held.release();
+			await trim.stop();
+
+			expect(failures).toEqual([
+				expect.objectContaining({ constructor: SweepRefusedError }),
+			]);
+		});
+	});
 });
+
+/** Holds the connection's first read of a stream's groups until `release`, and resolves `reached` once that read is held. */
+function heldAtGroupsRead(connection: RedisConnection): {
+	readonly connection: RedisConnection;
+	readonly reached: Promise<void>;
+	readonly release: () => void;
+} {
+	const reached = Promise.withResolvers<void>();
+	const released = Promise.withResolvers<void>();
+	let held = false;
+	return {
+		reached: reached.promise,
+		release: () => released.resolve(),
+		connection: new Proxy(connection, {
+			get(target, property) {
+				const value = Reflect.get(target, property, target);
+				if (property !== "xInfoGroups" || typeof value !== "function")
+					return typeof value === "function" ? value.bind(target) : value;
+				return async (...args: unknown[]) => {
+					if (!held) {
+						held = true;
+						reached.resolve();
+						await released.promise;
+					}
+					return value.apply(target, args);
+				};
+			},
+		}),
+	};
+}
 
 /** Runs `between` once, after the connection's first read of a stream's groups returns. */
 function afterGroupsRead(
