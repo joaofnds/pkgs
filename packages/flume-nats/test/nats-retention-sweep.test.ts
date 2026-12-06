@@ -5,6 +5,7 @@ import {
 	ParkedExpiry,
 	ParkingSweep,
 	SubscriptionAddress,
+	SweepRefusedError,
 	SweptGap,
 	SystemRandom,
 	Topic,
@@ -21,7 +22,12 @@ import {
 	NextMsgRequest,
 	PurgeOpts,
 } from "@nats-io/jetstream";
-import { connect, NatsConnection } from "@nats-io/transport-node";
+import {
+	connect,
+	NatsConnection,
+	PermissionViolationError,
+	RequestError,
+} from "@nats-io/transport-node";
 import {
 	parkingStreamName,
 	parkingSubject,
@@ -754,6 +760,95 @@ describe(NatsRetentionSweep, () => {
 					},
 				],
 				expired: [{ subscription: charge(topic), count: 1, bound: "unknown" }],
+			});
+		});
+	});
+
+	describe("when its purge fails for another reason", () => {
+		it("rejects with the failure as it is", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			const stopped = new NatsRetentionSweep(() => ({
+				manager: purgeRefused(manager),
+				client,
+				state: { connected: true },
+			}));
+
+			const failure = await sweepOf(topic, cutoffMs, { by: stopped }).then(
+				() => "swept",
+				(error: unknown) => error,
+			);
+
+			expect(failure).toEqual(new Error("the sweep stopped"));
+		});
+	});
+
+	describe("when its user may not purge the topic", () => {
+		let refusedConnection: NatsConnection;
+		let refused: NatsRetentionSweep;
+
+		beforeAll(async () => {
+			refusedConnection = await connect({
+				servers: brokerUrl(),
+				user: "nopurge",
+				pass: "nopurge",
+			});
+			const session: JetStreamSession = {
+				manager: await jetstreamManager(refusedConnection),
+				client: jetstream(refusedConnection),
+				state: { connected: true },
+			};
+			refused = new NatsRetentionSweep(() => session);
+		});
+
+		afterAll(() => refusedConnection.close());
+
+		it("refuses the sweep for permission, keeping the server's error, and removes and counts nothing", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+
+			const refusal = await sweepOf(topic, cutoffMs, { by: refused }).then(
+				() => "swept",
+				(error: unknown) => error,
+			);
+
+			expect({
+				refusal,
+				remaining: await remaining(topic),
+				gaps: await retention.gaps(topic),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "permission",
+					cause: expect.objectContaining({
+						constructor: RequestError,
+						cause: expect.any(PermissionViolationError),
+					}),
+				}),
+				remaining: [1, 2, 3, 4, 5],
+				gaps: [],
+			});
+		});
+
+		it("leaves the topic to a sweep that may purge it, once twice the period has passed", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+			await sweepOf(topic, cutoffMs, {
+				by: refused,
+				periodMs: SHORT_PERIOD_MS,
+			}).catch(() => {});
+			await Bun.sleep(2 * SHORT_PERIOD_MS + 100);
+
+			await sweepOf(topic, cutoffMs, { periodMs: SHORT_PERIOD_MS });
+
+			expect({
+				remaining: await remaining(topic),
+				totals: await totalsOf(topic, "charge"),
+			}).toEqual({
+				remaining: [4, 5],
+				totals: { ...NOTHING, neverDelivered: atMost(3) },
 			});
 		});
 	});

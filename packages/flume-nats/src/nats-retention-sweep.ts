@@ -6,6 +6,7 @@ import {
 	ParkingSweep,
 	RetentionSweep,
 	SubscriptionGaps,
+	SweepRefusedError,
 	SweptGap,
 	Topic,
 	TopicSweep,
@@ -31,6 +32,7 @@ import {
 } from "./nats-names";
 import { JetStreamSession } from "./nats-topology-store";
 import { positionGaps } from "./position-gaps";
+import { deniedPermission } from "./publish-failure";
 import { ServerTimeMissingError } from "./server-time-missing-error";
 
 /** The most messages one purge of a topic stream removes. */
@@ -77,6 +79,16 @@ export class NatsRetentionSweep implements RetentionSweep {
 	constructor(private readonly session: () => JetStreamSession) {}
 
 	async sweep(sweep: TopicSweep): Promise<void> {
+		try {
+			await this.purge(sweep);
+		} catch (cause) {
+			if (deniedPermission(cause))
+				throw new SweepRefusedError("permission", cause);
+			throw cause;
+		}
+	}
+
+	private async purge(sweep: TopicSweep): Promise<void> {
 		const { topic, cutoffMs, periodMs, signal, counted, expired } = sweep;
 		const { manager } = this.session();
 		const stream = topicStreamName(topic);
@@ -102,7 +114,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 			});
 			for (const gap of sweptGaps(topic, intent.counts)) counted(gap);
 			for (const expiry of lost) expired(expiry);
-			return this.sweep(sweep);
+			return this.purge(sweep);
 		}
 
 		const first = info.state.first_seq;
