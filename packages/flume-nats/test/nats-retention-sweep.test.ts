@@ -35,6 +35,7 @@ import { LossRecordContendedError } from "../src/loss-record-contended-error";
 import {
 	consumerName,
 	gapRecordSubject,
+	instancePositionName,
 	lossRecordSubject,
 	parkingStreamName,
 	parkingSubject,
@@ -573,6 +574,33 @@ describe(NatsRetentionSweep, () => {
 		}).toEqual({
 			charge: { ...NOTHING, neverDelivered: atMost(1) },
 			audit: { ...NOTHING, neverDelivered: atMost(3) },
+		});
+	});
+
+	it("adds what each broadcast instance had yet to receive to its subscription's totals, with no entry of the instance's own", async () => {
+		const topic = uniqueTopic();
+		const cutoffMs = await stored(topic);
+		for (const instanceId of ["instance-a", "instance-b"])
+			await manager.consumers.add(topicStreamName(topic), {
+				durable_name: instancePositionName({
+					subscription: charge(topic),
+					instanceId,
+				}),
+				ack_policy: AckPolicy.Explicit,
+				deliver_policy: DeliverPolicy.All,
+			});
+
+		await sweepOf(topic, cutoffMs);
+
+		const record = await manager.streams.getMessage(TOPOLOGY_STREAM, {
+			last_by_subj: gapRecordSubject(topic),
+		});
+		expect({
+			recorded: Object.keys(record?.json<{ totals: object }>().totals ?? {}),
+			charge: await totalsOf(topic, "charge"),
+		}).toEqual({
+			recorded: [consumerName(charge(topic))],
+			charge: { ...NOTHING, neverDelivered: atMost(6) },
 		});
 	});
 

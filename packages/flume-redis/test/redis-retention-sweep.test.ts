@@ -31,6 +31,7 @@ import {
 	sweepLockKey,
 	topicStreamKey,
 } from "../src/redis-keys";
+import { instancePositionGroup } from "../src/redis-position";
 import { RedisRetentionSweep } from "../src/redis-retention-sweep";
 import { RedisTopologyStore } from "../src/redis-topology-store";
 import { RedisTransactions } from "../src/redis-transactions";
@@ -575,6 +576,24 @@ describe(RedisRetentionSweep, () => {
 		});
 	});
 
+	it("adds what each broadcast instance had yet to receive to its subscription's totals, with no field of the instance's own", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		for (const instanceId of ["instance-a", "instance-b"])
+			await control.xGroupCreate(
+				topicStreamKey(topic),
+				instancePositionGroup({ subscription: charge(topic), instanceId }),
+				"0",
+			);
+
+		await sweepOf(topic);
+
+		expect(await control.hGetAll(gapsKey(topic))).toEqual({
+			"billing:charge:never": "6",
+			"counted-deletion": "0-0",
+		});
+	});
+
 	it("counts each held message once when it removes them over several chunks", async () => {
 		const topic = uniqueTopic();
 		const held = Array.from({ length: 250 }, (_, index) => index + 1);
@@ -946,6 +965,33 @@ describe(RedisRetentionSweep, () => {
 				charge: { ...NOTHING, neverDelivered: exact(20), unknown: 1 },
 				audit: { ...NOTHING, unknown: 1 },
 				intents: 0,
+			});
+		});
+
+		it("settles that sweep's intent as a gap of unknown size of the subscription for each of its broadcast instances", async () => {
+			const topic = uniqueTopic();
+			await stored(topic, NODE_AND_A_HALF_MS);
+			for (const instanceId of ["instance-a", "instance-b"])
+				await control.xGroupCreate(
+					topicStreamKey(topic),
+					instancePositionGroup({ subscription: charge(topic), instanceId }),
+					"0",
+				);
+			await rejectionOf(
+				sweepOf(topic, {
+					by: dying(),
+					cutoffMs: 121,
+					periodMs: SHORT_PERIOD_MS,
+				}),
+			);
+			await intentsOutlived(topic);
+
+			await sweepOf(topic, { cutoffMs: 121, periodMs: SHORT_PERIOD_MS });
+
+			expect(await totalsOf(topic, "charge")).toEqual({
+				...NOTHING,
+				neverDelivered: exact(40),
+				unknown: 2,
 			});
 		});
 
