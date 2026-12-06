@@ -3256,16 +3256,18 @@ describe(Flume, () => {
 				expect(rejection).toBe(memory);
 			});
 
-			it("rejects a declaration with the refusal", async () => {
+			it("lets a declaration through, since it creates no broadcast position", async () => {
 				await declaredByAnotherNamespace("orders");
 				server.failPositionCreatesWith(memory);
 				flume.on("orders", "refresh-cache", new RecordingHandler(), {
 					delivery: DeliveryMode.Broadcast,
 				});
 
-				const rejection = await rejectionOf(flume.declare());
+				await flume.declare();
 
-				expect(rejection).toBe(memory);
+				expect(
+					server.subscriptionEntry("orders", "billing", "refresh-cache"),
+				).toMatchObject({ state: "active" });
 			});
 		});
 
@@ -3516,6 +3518,37 @@ describe(Flume, () => {
 				},
 			});
 		});
+
+		it.each([
+			["declares", {}],
+			["reconciles", { reconcile: true }],
+		])(
+			"writes a broadcast subscription's entry when it %s, and creates no position for an instance that never reads it",
+			async (_, options) => {
+				const refreshCache = new Subscription({
+					topic: new Topic("orders"),
+					namespace: "billing",
+					name: "refresh-cache",
+					handler: new RecordingHandler(),
+					retry: new RetryPolicy({ maxAttempts: 1 }),
+					delivery: DeliveryMode.Broadcast,
+				});
+				flume.topic("orders");
+				flume.on("orders", "refresh-cache", new RecordingHandler(), {
+					delivery: DeliveryMode.Broadcast,
+				});
+
+				await flume.declare(options);
+
+				expect({
+					entry: server.subscriptionEntry("orders", "billing", "refresh-cache"),
+					position: server.inspectPosition(refreshCache).kind,
+				}).toEqual({
+					entry: expect.objectContaining({ state: "active" }),
+					position: "absent",
+				});
+			},
+		);
 
 		it("closes the broker once declared", async () => {
 			flume.topic("orders");

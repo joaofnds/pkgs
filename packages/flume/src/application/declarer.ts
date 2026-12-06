@@ -87,6 +87,11 @@ export interface Recreation {
 	readonly subscriptions: readonly Subscription[];
 }
 
+const NO_POSITION_READ: PositionResource = Object.freeze({
+	kind: "present",
+	settings: [],
+});
+
 const NO_RECREATION: Recreation = Object.freeze({
 	topics: [],
 	subscriptions: [],
@@ -118,21 +123,28 @@ interface EntryPlan {
 export class Declarer {
 	constructor(private readonly store: TopologyStore) {}
 
+	/** Declares for a deploy step, which reads no subscription: writes the entries and creates the shared resources, and no broadcast position. */
 	declare(
 		declaration: Declaration,
 		recreate: Recreation = NO_RECREATION,
 	): Promise<DeclarationOutcome> {
-		return this.settle(declaration, "create", recreate);
+		return this.settle(declaration, "create", recreate, false);
+	}
+
+	/** Declares for a start: as `declare`, and also creates this instance's broadcast positions, which it goes on to read. */
+	declareToStart(declaration: Declaration): Promise<DeclarationOutcome> {
+		return this.settle(declaration, "create", NO_RECREATION, true);
 	}
 
 	verify(declaration: Declaration): Promise<DeclarationOutcome> {
-		return this.settle(declaration, "verify", NO_RECREATION);
+		return this.settle(declaration, "verify", NO_RECREATION, true);
 	}
 
 	private async settle(
 		declaration: Declaration,
 		mode: DeclarationMode,
 		recreate: Recreation,
+		startsInstance: boolean,
 	): Promise<DeclarationOutcome> {
 		const declaredAt = await this.store.serverTime();
 		for (const topic of recreate.topics)
@@ -168,6 +180,7 @@ export class Declarer {
 					declaredAt,
 					topicDeclared: declaredTopics.has(topic.key()),
 					recreating: recreate.subscriptions.includes(subscription),
+					startsInstance,
 				}),
 			);
 			tally.subscription(subscription, outcome);
@@ -183,9 +196,11 @@ export class Declarer {
 			readonly declaredAt: number;
 			readonly topicDeclared: boolean;
 			readonly recreating: boolean;
+			readonly startsInstance: boolean;
 		},
 	): Promise<Settled> {
-		const { mode, declaredAt, topicDeclared, recreating } = settling;
+		const { mode, declaredAt, topicDeclared, recreating, startsInstance } =
+			settling;
 		let topicRetention: TopicSettings | undefined;
 		if (!topicDeclared) {
 			const recorded = await this.readTopic(subscription.topic);
@@ -199,7 +214,10 @@ export class Declarer {
 		const settled =
 			mode === "verify"
 				? await this.verifySubscription(subscription, declaredAt)
-				: await this.declareSubscription(subscription, declaredAt, recreating);
+				: await this.declareSubscription(subscription, declaredAt, {
+						recreating,
+						startsInstance,
+					});
 		if (settled.kind !== "declared") return settled;
 
 		return { ...settled, topicRetention };
@@ -291,7 +309,10 @@ export class Declarer {
 		if (state === "retired") return RETIRED;
 		if (state === "undeclared") return WAITING;
 
-		return this.declareSubscription(subscription, declaredAt, false);
+		return this.declareSubscription(subscription, declaredAt, {
+			recreating: false,
+			startsInstance: false,
+		});
 	}
 
 	/** Reads the entries of `declaration`, and of each topic it subscribes to or `emitted` names but does not declare for their retention and retirement alone. */
@@ -561,7 +582,10 @@ export class Declarer {
 	private async declareSubscription(
 		subscription: Subscription,
 		declaredAt: number,
-		recreating: boolean,
+		{
+			recreating,
+			startsInstance,
+		}: { readonly recreating: boolean; readonly startsInstance: boolean },
 	): Promise<Declared | PositionRefused> {
 		const address = { kind: "subscription", subscription } as const;
 		const source = sourceOf(address);
@@ -574,6 +598,10 @@ export class Declarer {
 
 		const start = entry.kind === "absent" ? subscription.from : "new";
 		if (start === "retained") await this.requireRetainingTopic(subscription);
+		if (subscription.delivery === DeliveryMode.Broadcast && !startsInstance) {
+			const recorded = await this.writeEntry(address, own);
+			return declaredSubscription(NO_POSITION_READ, recorded, own, source);
+		}
 
 		const inspected = await this.store.inspectPosition(subscription);
 		if (

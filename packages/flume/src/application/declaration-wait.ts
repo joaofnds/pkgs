@@ -78,7 +78,7 @@ export class DeclarationWait {
 	}
 
 	private async admitDeclared(subscription: Subscription): Promise<boolean> {
-		const outcome = await this.options.declarer.declare({
+		const outcome = await this.options.declarer.declareToStart({
 			topics: [],
 			subscriptions: [subscription],
 		});

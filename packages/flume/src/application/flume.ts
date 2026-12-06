@@ -714,9 +714,6 @@ export class Flume {
 			: await this.declarer.declare(this.declaration(), recreate);
 		this.drift.add(outcome.drift);
 
-		const [refusal] = outcome.refusedPositions;
-		if (refusal) throw refusal.cause;
-
 		const undeclared = undeclaredTargets(outcome);
 		if (undeclared.length > 0) throw new DeclarationIncompleteError(undeclared);
 	}
@@ -801,7 +798,7 @@ export class Flume {
 			} = await untilAborted(
 				mode === "verify"
 					? this.declarer.verify(this.declaration())
-					: this.declarer.declare(this.declaration()),
+					: this.declarer.declareToStart(this.declaration()),
 				signal,
 			);
 			this.drift.add(drift);
