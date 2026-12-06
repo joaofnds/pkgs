@@ -12,6 +12,7 @@ export interface NatsBrokerOptions {
 	readonly replicas: number;
 	readonly authenticator?: Authenticator | Authenticator[];
 	readonly probe?: BrokerProbe;
+	readonly deduplication?: boolean;
 }
 
 const MAX_REPLICAS = 5;
@@ -35,7 +36,14 @@ const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
 };
 
 export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
-	const { servers, replicas, authenticator, probe, ...unsupported } = options;
+	const {
+		servers,
+		replicas,
+		authenticator,
+		probe,
+		deduplication,
+		...unsupported
+	} = options;
 	refuseUnsupportedOptions(unsupported);
 	if (!isServerList(servers))
 		throw new InvalidFlumeConfigurationError({
@@ -55,6 +63,11 @@ export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
 		});
 	if (probe !== undefined)
 		validatePort("probe", "BrokerProbe", probe, PROBE_MEMBERS);
+	if (deduplication !== undefined && typeof deduplication !== "boolean")
+		throw new InvalidFlumeConfigurationError({
+			field: "deduplication",
+			requirement: "a boolean",
+		});
 }
 
 function isServerList(servers: unknown): boolean {

@@ -152,9 +152,13 @@ export class NatsBroker implements Broker {
 			throw new PublishRefusedError("disconnected", eventId);
 
 		const stream = topicStreamName(topic);
+		const deduplicated = this.options.deduplication
+			? { msgID: `${eventId.producer}:${eventId.value}` }
+			: {};
 		try {
 			await session.client.publish(topicSubject(topic), body, {
 				expect: { streamName: stream },
+				...deduplicated,
 			});
 		} catch (cause) {
 			if (deniedPermission(cause))

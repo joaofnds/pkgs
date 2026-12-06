@@ -303,6 +303,29 @@ describe("NatsBroker", () => {
 		return broker;
 	}
 
+	async function connectedDeduplicating(): Promise<Broker> {
+		const broker = natsBroker({
+			servers: [brokerUrl()],
+			replicas: 1,
+			deduplication: true,
+		})(createFlumeInstance({ clock: new SystemClock(), random }));
+		brokers.push(broker);
+
+		await broker.connect(new AbortController().signal);
+		return broker;
+	}
+
+	async function messageIds(token: string): Promise<readonly string[]> {
+		const stream = `flume__${token}`;
+		const { messages } = (await manager.streams.info(stream)).state;
+		const ids: string[] = [];
+		for (let seq = 1; seq <= messages; seq++) {
+			const stored = await manager.streams.getMessage(stream, { seq });
+			ids.push(stored?.header?.get("Nats-Msg-Id") ?? "");
+		}
+		return ids;
+	}
+
 	async function serverTimeMs(): Promise<number> {
 		const { ts } = await manager.streams.info("flume_topology");
 		if (ts === undefined) throw new Error("stream info carries no server time");
@@ -1122,6 +1145,30 @@ describe("NatsBroker", () => {
 	});
 
 	describe("publish", () => {
+		it("stores an event published twice once, under the message ID of its namespace and event id, with deduplication on", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedDeduplicating();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+
+			expect(await messageIds(token)).toEqual(["billing:e-1"]);
+		});
+
+		it("stores an event published twice twice, with no message ID, with deduplication off", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+
+			expect(await messageIds(token)).toEqual(["", ""]);
+		});
+
 		it("refuses as disconnected while the server is unreachable, so nothing queues", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const { topic } = uniqueTopic();

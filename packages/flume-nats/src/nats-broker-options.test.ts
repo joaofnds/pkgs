@@ -57,6 +57,14 @@ describe(natsBroker, () => {
 			},
 		],
 		[
+			"publish deduplication",
+			{
+				servers: ["nats://127.0.0.1:4222"],
+				replicas: 1,
+				deduplication: true,
+			},
+		],
+		[
 			"a probe that implements every member",
 			{
 				servers: ["nats://127.0.0.1:4222"],
@@ -103,6 +111,15 @@ describe(natsBroker, () => {
 			"a fractional replica count",
 			{ servers: ["nats://a:4222"], replicas: 1.5 },
 			"replicas",
+		],
+		[
+			"a deduplication switch that is not a boolean",
+			{
+				servers: ["nats://a:4222"],
+				replicas: 1,
+				deduplication: "yes" as never,
+			},
+			"deduplication",
 		],
 	])("refuses %s, naming its field", (_, options: NatsBrokerOptions, field) => {
 		const build = () => natsBroker(options)(instance);
