@@ -1,5 +1,6 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
+import { untilAborted } from "../mechanism/until-aborted";
 import { CancelTimer, Clock } from "../ports/clock";
 import { TopologyDriftObservation } from "../ports/probe";
 import {
@@ -38,6 +39,7 @@ export interface DeclarationWaitOptions {
 
 export class DeclarationWait {
 	private readonly timers = new Set<CancelTimer>();
+	private readonly inFlight = new Set<Promise<void>>();
 	private stopped = false;
 
 	constructor(private readonly options: DeclarationWaitOptions) {}
@@ -53,11 +55,23 @@ export class DeclarationWait {
 		this.timers.clear();
 	}
 
+	/** Waits for the settles in flight at the stop, which can still create a position and admit its subscription, until `signal` aborts. */
+	async drained(signal: AbortSignal): Promise<void> {
+		try {
+			await untilAborted(Promise.all(this.inFlight), signal);
+		} catch (cause) {
+			if (!signal.aborted) throw cause;
+		}
+	}
+
 	private schedule(batch: Batch): void {
 		const delayMs = this.options.delayMs(batch.failedSettles);
 		const cancel = this.options.clock.after(delayMs, () => {
 			this.timers.delete(cancel);
-			void this.reread(batch);
+			const reread = this.reread(batch);
+			const settled = () => this.inFlight.delete(reread);
+			this.inFlight.add(reread);
+			reread.then(settled, settled);
 		});
 		this.timers.add(cancel);
 	}

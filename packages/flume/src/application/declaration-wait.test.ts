@@ -328,5 +328,23 @@ describe(DeclarationWait, () => {
 
 			expect(clock.pendingTimers).toBe(0);
 		});
+
+		it("ends its stop once the re-read in flight has admitted the subscription", async () => {
+			wait.start([charge], "create");
+			await ownerDeclaresTopic();
+			store.hold();
+			clock.advance(60_000);
+
+			wait.stop();
+			const drained = wait.drained(new AbortController().signal);
+			const admittedAtStop = [...admitted];
+			store.release();
+			await drained;
+
+			expect({ admittedAtStop, admitted }).toEqual({
+				admittedAtStop: [],
+				admitted: [charge],
+			});
+		});
 	});
 });

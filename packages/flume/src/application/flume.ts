@@ -588,6 +588,8 @@ export class Flume {
 			this.positionWait.stop();
 			this.entryReread.stop();
 			this.sweeper.stop();
+			await this.declarationWait.drained(deadline.signal);
+			await this.positionWait.drained(deadline.signal);
 			const [worker] = await Promise.allSettled([this.worker.stop()]);
 			await this.sweeper.drained(deadline.signal);
 			const [close] = await Promise.allSettled([

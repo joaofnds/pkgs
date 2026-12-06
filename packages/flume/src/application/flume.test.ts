@@ -5082,6 +5082,36 @@ describe(Flume, () => {
 			expect(clock.pendingTimers).toBe(0);
 		});
 
+		describe("when a settle of a waiting subscription is in flight", () => {
+			let stopping: Promise<unknown>;
+
+			beforeEach(async () => {
+				flume.on("orders", "charge", new RecordingHandler());
+				await flume.start();
+				broker.holdTopology();
+				clock.advance(DECLARATION_REREAD_PERIOD_MS);
+				await nextTurn();
+				stopping = flume.stop();
+			});
+
+			afterEach(async () => {
+				clock.advance(30_000);
+				await stopping;
+			});
+
+			it("waits for the settle", async () => {
+				clock.advance(29_999);
+
+				expect(await settlesWithinATurn(stopping)).toBe(false);
+			});
+
+			it("stops once its deadline passes", async () => {
+				clock.advance(30_000);
+
+				expect(await settlesWithinATurn(stopping)).toBe(true);
+			});
+		});
+
 		describe("when the broker's close outlasts the stop deadline", () => {
 			beforeEach(() => broker.holdCloses());
 
