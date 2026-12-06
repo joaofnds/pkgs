@@ -9,8 +9,9 @@ import {
 	UnsupportedRecordVersionError,
 } from "@joaofnds/flume";
 import { WatchError } from "redis";
+import { publishFailureOf } from "./publish-failure";
 import { readStoredEntry } from "./read-stored-entry";
-import { isErrorCode, RedisConnection } from "./redis-connection";
+import { RedisConnection } from "./redis-connection";
 import { publishMarkerKey, topicEntryKey, topicStreamKey } from "./redis-keys";
 import { WriteConfirmation } from "./write-confirmation";
 
@@ -142,10 +143,6 @@ function rejectionOf(cause: unknown, eventId: EventId): unknown {
 		cause.reason === "permission"
 	)
 		return new PublishRejectedError("permission", eventId, cause.cause);
-	if (isErrorCode(cause, "NOPERM"))
-		return new PublishRejectedError("permission", eventId, cause);
-	if (isErrorCode(cause, "OOM"))
-		return new PublishRefusedError("memory", eventId, cause);
 
-	return cause;
+	return publishFailureOf(cause, eventId);
 }

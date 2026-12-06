@@ -25,6 +25,7 @@ import { checkConfirmation } from "./confirmation-start-check";
 import { emitDeduplicated } from "./deduplicated-emit";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
+import { publishFailureOf } from "./publish-failure";
 import {
 	DEFAULT_DEDUPLICATION_CONNECTIONS,
 	RedisBrokerOptions,
@@ -34,7 +35,6 @@ import {
 import {
 	createConnection,
 	createReadingConnection,
-	isErrorCode,
 	RedisConnection,
 } from "./redis-connection";
 import {
@@ -220,11 +220,7 @@ export class RedisBroker implements Broker {
 		const id = await connection
 			.xAddNoMkStream(topicStreamKey(topic), "*", fields)
 			.catch((cause: unknown) => {
-				if (isErrorCode(cause, "NOPERM"))
-					throw new PublishRejectedError("permission", eventId, cause);
-				if (isErrorCode(cause, "OOM"))
-					throw new PublishRefusedError("memory", eventId, cause);
-				throw cause;
+				throw publishFailureOf(cause, eventId);
 			});
 
 		if (id === null) throw new PublishRejectedError("lost", eventId);

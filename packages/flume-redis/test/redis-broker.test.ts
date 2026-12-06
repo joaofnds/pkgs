@@ -1151,6 +1151,27 @@ describe("RedisBroker", () => {
 			expect(await inspector.exists(`flume:{${topic.name}}:stream`)).toBe(0);
 		});
 
+		it("rejects a publish as lost when a key of another type holds the topic stream's name", async () => {
+			const topic = uniqueTopic();
+			const broker = await connectedBroker();
+			await inspector.set(topicStreamKey(topic), "not a stream");
+
+			const rejection = await broker
+				.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				)
+				.catch((reason: unknown) => reason);
+
+			expect(rejection).toEqual(
+				expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "lost",
+				}),
+			);
+		});
+
 		it("rejects as permission when its user may not append to the topic, keeping the server's error and storing nothing", async () => {
 			const topic = uniqueTopic();
 			await new Declarer((await connectedBroker()).topology).declare(
