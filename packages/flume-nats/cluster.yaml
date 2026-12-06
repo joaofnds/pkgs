@@ -1,0 +1,26 @@
+x-server: &server
+  extends:
+    file: compose.yaml
+    service: nats
+  command: ["-c", "/etc/nats/cluster.conf"]
+  volumes:
+    - ./test/nats-cluster.conf:/etc/nats/cluster.conf:ro
+  healthcheck:
+    test:
+      ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
+  labels:
+    - ${WORKSPACE_TEST_LABEL:-pkgs.test-run=unlabelled}
+
+services:
+  n1:
+    <<: *server
+    environment:
+      SERVER_NAME: n1
+  n2:
+    <<: *server
+    environment:
+      SERVER_NAME: n2
+  n3:
+    <<: *server
+    environment:
+      SERVER_NAME: n3

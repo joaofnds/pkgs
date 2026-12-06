@@ -19,6 +19,8 @@ export type {
 export { LedgerEvidenceError } from "./ledger-evidence-error";
 export { LostEventsError } from "./lost-events-error";
 export { MalformedFrameError } from "./malformed-frame-error";
+export type { NatsClusterServer } from "./nats-cluster";
+export { NatsCluster } from "./nats-cluster";
 export { dropNatsDeliveries } from "./nats-delivery-filter";
 export { dropNatsPublishes } from "./nats-publish-filter";
 export { pollUntil } from "./poll-until";

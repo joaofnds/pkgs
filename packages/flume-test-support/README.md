@@ -7,6 +7,8 @@ Fault support for the flume suites:
   untouched.
 - `DeliveryLedger`, which reconciles confirmed publishes against independently observed
   effects or retained parking for each entitled subscription.
+- `NatsCluster`, three JetStream servers in a Docker Compose project of their own,
+  which a test can pause, stop and start one at a time.
 
 It is a private, source-only, test-time package. It ships TypeScript and is never
 built, and production code never imports it. A consuming package adds it as a
@@ -57,6 +59,31 @@ reconnect budget. Refuse first, so a redial cannot be forwarded if the test
 awaits anything between the two calls. The proxy keeps its listener open while
 refusing, so the client's redials are closed by the proxy rather than refused by
 whatever process binds the freed port next.
+
+## NatsCluster
+
+```ts
+await using cluster = await NatsCluster.start(
+  "/abs/path/flume-nats/cluster.yaml",
+  new SystemRandom(),
+);
+const nc = await connect({ servers: await cluster.url("n2"), noRandomize: true });
+
+await cluster.pause("n2");   // freeze the server, connections and all
+await cluster.unpause("n2");
+await cluster.stop("n3");    // stop the server, keeping its store
+await cluster.start("n3");   // start it again and wait until it is healthy
+```
+
+The compose file is the caller's. `packages/flume-nats/cluster.yaml` runs the
+servers `n1`, `n2` and `n3` from the image and the users of that package's
+single test server. Each start runs a new project with its own name, so suites
+can run clusters side by side, and disposing it removes its containers and
+network.
+
+Docker publishes a started server on a new host port, so read `url(server)` again
+after `start`. A paused server holds every reply until it is unpaused, which is how
+a test makes a replica fall behind and then serve again from what it had.
 
 ## DeliveryLedger
 
