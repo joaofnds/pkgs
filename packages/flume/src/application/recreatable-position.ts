@@ -1,4 +1,5 @@
 import { Subscription } from "../domain/subscription";
+import { activateConsumer } from "../mechanism/activate-consumer";
 import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
 import { reconnectDelayMs } from "../mechanism/reconnect-delay";
 import { Clock } from "../ports/clock";
@@ -7,6 +8,7 @@ import {
 	ConsumerTerms,
 	DeliveredMessage,
 	PreparedConsumer,
+	RunningConsumer,
 } from "../ports/consumer";
 import {
 	ConsumerObservation,
@@ -33,12 +35,14 @@ export class RecreatablePosition implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime();
 	private readonly stopping = new AbortController();
 	private recovery: Promise<void> = Promise.resolve();
+	private current: RunningConsumer;
 	readonly lifetime: ConsumerObservation;
 
 	constructor(
-		private current: PreparedConsumer,
+		private readonly first: PreparedConsumer,
 		private readonly recreation: PositionRecreation,
 	) {
+		this.current = first;
 		const owner = this.owner;
 		const position = this;
 		this.lifetime = Object.freeze({
@@ -55,11 +59,11 @@ export class RecreatablePosition implements PreparedConsumer {
 			observeSweepFailures: (listener: (cause: unknown) => void) =>
 				owner.observeSweepFailures(listener),
 		});
-		this.follow(current);
+		this.follow(first);
 	}
 
 	activate(): Promise<void> {
-		return this.current.activate();
+		return this.first.activate();
 	}
 
 	async stop(): Promise<void> {
@@ -69,7 +73,7 @@ export class RecreatablePosition implements PreparedConsumer {
 		this.owner.stop();
 	}
 
-	private follow(prepared: PreparedConsumer): void {
+	private follow(prepared: RunningConsumer): void {
 		prepared.lifetime.observeReadFailures((cause) =>
 			this.owner.readFailed(cause),
 		);
@@ -114,21 +118,11 @@ export class RecreatablePosition implements PreparedConsumer {
 		this.owner.resume();
 	}
 
-	private async activated(): Promise<PreparedConsumer | undefined> {
+	private async activated(): Promise<RunningConsumer | undefined> {
 		const { consumer, sub, terms, deliver } = this.recreation;
-		const next = await consumer.prepare(
-			sub,
-			terms,
-			deliver,
-			this.stopping.signal,
+		const next = await activateConsumer(
+			await consumer.prepare(sub, terms, deliver, this.stopping.signal),
 		);
-		try {
-			await next.activate();
-		} catch (cause) {
-			await next.stop().catch(() => {});
-			throw cause;
-		}
-
 		if (!this.stopping.signal.aborted) return next;
 
 		await next.stop();

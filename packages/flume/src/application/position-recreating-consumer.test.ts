@@ -1,8 +1,15 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode, RetryPolicy, Subscription, Topic } from "../index";
 import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
-import { DeliveredMessage } from "../ports/consumer";
+import {
+	Consumer,
+	ConsumerTerms,
+	DeliveredMessage,
+	PreparedConsumer,
+} from "../ports/consumer";
+import { ConsumerRollbackFailedError } from "../ports/consumer-rollback-failed-error";
 import { TopologyLostError } from "../ports/topology-lost-error";
+import { anError } from "../test-support/an-error";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -35,6 +42,7 @@ describe(PositionRecreatingConsumer, () => {
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
+	let consumer: Consumer;
 	let recreations: Subscription[];
 	let recreate: (sub: Subscription) => Promise<void>;
 	let lost: Subscription[];
@@ -49,6 +57,7 @@ describe(PositionRecreatingConsumer, () => {
 			random: new FakeRandom(),
 		});
 		await broker.connect(new AbortController().signal);
+		consumer = broker;
 		recreations = [];
 		recreate = async (sub) => {
 			recreations.push(sub);
@@ -58,14 +67,14 @@ describe(PositionRecreatingConsumer, () => {
 	});
 
 	async function running(sub: Subscription) {
-		const consumer = new PositionRecreatingConsumer({
-			consumer: broker,
+		const recreating = new PositionRecreatingConsumer({
+			consumer,
 			recreate: (recreated) => recreate(recreated),
 			lost: (subscription) => lost.push(subscription),
 			clock,
 			random: new FakeRandom(),
 		});
-		const handle = await consumer.prepare(
+		const handle = await recreating.prepare(
 			sub,
 			{ leaseMs: sub.leaseMs, removesAcknowledged: false },
 			async (msg: DeliveredMessage) => {
@@ -206,6 +215,31 @@ describe(PositionRecreatingConsumer, () => {
 		});
 	});
 
+	describe("when the consumer of the new position fails to activate and to stop", () => {
+		const refused = new Error("activation refused");
+		const unclosed = new Error("close failed");
+
+		beforeEach(() => {
+			consumer = new FailingAfterFirst(broker, refused, unclosed);
+		});
+
+		it("reports both failures", async () => {
+			const handle = await running(refreshCache);
+			const failures: unknown[] = [];
+			handle.lifetime.observeReadFailures((cause) => failures.push(cause));
+
+			lose(refreshCache);
+			await nextTurn();
+
+			expect(failures).toEqual([
+				anError(ConsumerRollbackFailedError, {
+					failure: refused,
+					rollback: unclosed,
+				}),
+			]);
+		});
+	});
+
 	describe("when creating the position fails", () => {
 		let refusals: number;
 
@@ -265,3 +299,36 @@ describe(PositionRecreatingConsumer, () => {
 		});
 	});
 });
+
+/** Prepares the first consumer as the broker does, and every later one to fail its activation and then its stop. */
+class FailingAfterFirst implements Consumer {
+	private prepared = 0;
+
+	constructor(
+		private readonly broker: Consumer,
+		private readonly activation: Error,
+		private readonly rollback: Error,
+	) {}
+
+	async prepare(
+		sub: Subscription,
+		terms: ConsumerTerms,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal?: AbortSignal,
+	): Promise<PreparedConsumer> {
+		const prepared = await this.broker.prepare(sub, terms, deliver, signal);
+		this.prepared += 1;
+		if (this.prepared === 1) return prepared;
+
+		return {
+			lifetime: prepared.lifetime,
+			activate: async () => {
+				throw this.activation;
+			},
+			stop: async () => {
+				await prepared.stop();
+				throw this.rollback;
+			},
+		};
+	}
+}
