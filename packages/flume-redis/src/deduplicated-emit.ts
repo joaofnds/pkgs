@@ -12,6 +12,7 @@ import { WatchError } from "redis";
 import { readStoredEntry } from "./read-stored-entry";
 import { isErrorCode, RedisConnection } from "./redis-connection";
 import { publishMarkerKey, topicEntryKey, topicStreamKey } from "./redis-keys";
+import { WriteConfirmation } from "./write-confirmation";
 
 interface Emit {
 	readonly stream: string;
@@ -27,9 +28,16 @@ interface Emit {
  */
 export async function emitDeduplicated(
 	connection: RedisConnection,
-	topic: Topic,
-	fields: Record<string, Buffer>,
-	eventId: EventId,
+	confirmation: WriteConfirmation,
+	{
+		topic,
+		fields,
+		eventId,
+	}: {
+		readonly topic: Topic;
+		readonly fields: Record<string, Buffer>;
+		readonly eventId: EventId;
+	},
 ): Promise<void> {
 	const emit: Emit = {
 		stream: topicStreamKey(topic),
@@ -42,6 +50,8 @@ export async function emitDeduplicated(
 	} catch (cause) {
 		throw rejectionOf(cause, eventId);
 	}
+
+	await confirmation.confirmed(eventId);
 }
 
 async function attempt(

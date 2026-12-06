@@ -1,0 +1,16 @@
+services:
+  primary:
+    extends:
+      file: compose.yaml
+      service: redis
+    command: ["--enable-debug-command", "yes", "--appendonly", "yes"]
+    labels:
+      - ${WORKSPACE_TEST_LABEL:-pkgs.test-run=unlabelled}
+  replica:
+    extends:
+      file: compose.yaml
+      service: redis
+    command: ["--enable-debug-command", "yes", "--replicaof", "primary", "6379"]
+    depends_on: [primary]
+    labels:
+      - ${WORKSPACE_TEST_LABEL:-pkgs.test-run=unlabelled}

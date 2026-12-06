@@ -27,6 +27,7 @@ import { LoggingBrokerProbe } from "./logging-broker-probe";
 import {
 	DEFAULT_DEDUPLICATION_CONNECTIONS,
 	RedisBrokerOptions,
+	RedisConfirmation,
 	validateRedisBrokerOptions,
 } from "./redis-broker-options";
 import {
@@ -50,6 +51,7 @@ import { requireSupportedServer } from "./redis-server-version";
 import { RedisTopologyStore } from "./redis-topology-store";
 import { RedisTransactions } from "./redis-transactions";
 import { NODE_SIZE_SETTINGS, requireBoundedNodeSize } from "./stream-node-size";
+import { confirmationOf, WriteConfirmation } from "./write-confirmation";
 
 export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
 	return (instance) => new RedisBroker(instance, options);
@@ -61,7 +63,11 @@ interface NamedConnection {
 }
 
 type Publishing =
-	| { readonly deduplicated: false; readonly connection: RedisConnection }
+	| {
+			readonly deduplicated: false;
+			readonly connection: RedisConnection;
+			readonly confirmation: WriteConfirmation;
+	  }
 	| { readonly deduplicated: true; readonly pool: RedisDeduplicationPool };
 
 export class RedisBroker implements Broker {
@@ -74,6 +80,7 @@ export class RedisBroker implements Broker {
 	private readonly named: readonly NamedConnection[];
 	private readonly probe: GuardedBrokerProbe;
 	private readonly state: RedisConnectionState;
+	private readonly confirm: RedisConfirmation;
 	private connecting?: AbortController;
 
 	constructor(
@@ -81,6 +88,7 @@ export class RedisBroker implements Broker {
 		private readonly options: RedisBrokerOptions,
 	) {
 		validateRedisBrokerOptions(options);
+		this.confirm = options.confirm ?? "primary";
 
 		const control = this.connectionFor(connectionName(instance, "control"));
 		const publishing = this.publishingConnections();
@@ -185,10 +193,14 @@ export class RedisBroker implements Broker {
 		};
 		if (this.publishing.deduplicated)
 			return this.publishing.pool.run((connection) =>
-				emitDeduplicated(connection, topic, fields, eventId),
+				emitDeduplicated(connection, confirmationOf(connection, this.confirm), {
+					topic,
+					fields,
+					eventId,
+				}),
 			);
 
-		const { connection } = this.publishing;
+		const { connection, confirmation } = this.publishing;
 		if (!connection.isReady)
 			throw new PublishRefusedError("disconnected", eventId);
 
@@ -201,6 +213,8 @@ export class RedisBroker implements Broker {
 			});
 
 		if (id === null) throw new PublishRejectedError("lost", eventId);
+
+		await confirmation.confirmed(eventId);
 	}
 
 	async consume(
@@ -246,7 +260,11 @@ export class RedisBroker implements Broker {
 			);
 			return {
 				named: [plain],
-				publishing: { deduplicated: false, connection: plain.connection },
+				publishing: {
+					deduplicated: false,
+					connection: plain.connection,
+					confirmation: confirmationOf(plain.connection, this.confirm),
+				},
 			};
 		}
 

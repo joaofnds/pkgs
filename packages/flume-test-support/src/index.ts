@@ -26,6 +26,8 @@ export { dropNatsDeliveries } from "./nats-delivery-filter";
 export { dropNatsPublishes } from "./nats-publish-filter";
 export { pollUntil } from "./poll-until";
 export { RecordingProbeLogger } from "./recording-probe-logger";
+export type { RedisReplicationServer } from "./redis-replication";
+export { RedisReplication } from "./redis-replication";
 export {
 	holdRedisRepliesAfter,
 	holdRedisRepliesFrom,

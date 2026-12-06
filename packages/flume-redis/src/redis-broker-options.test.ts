@@ -39,6 +39,18 @@ describe(redisBroker, () => {
 				deduplicationConnections: 1,
 			},
 		],
+		[
+			"confirmation by the primary",
+			{ url: "redis://127.0.0.1:6379", confirm: "primary" as const },
+		],
+		[
+			"confirmation by the disk",
+			{ url: "redis://127.0.0.1:6379", confirm: "disk" as const },
+		],
+		[
+			"confirmation by replicas",
+			{ url: "redis://127.0.0.1:6379", confirm: { replicas: 2 } },
+		],
 	])("builds a broker for %s", (_, options: RedisBrokerOptions) => {
 		const build = () => redisBroker(options)(instance);
 
@@ -77,6 +89,21 @@ describe(redisBroker, () => {
 			"deduplication connections without deduplication",
 			{ url: "redis://cache:6379", deduplicationConnections: 4 },
 			"deduplicationConnections",
+		],
+		[
+			"a confirmation of another name",
+			{ url: "redis://cache:6379", confirm: "replicas" as never },
+			"confirm",
+		],
+		[
+			"confirmation by no replica",
+			{ url: "redis://cache:6379", confirm: { replicas: 0 } },
+			"confirm",
+		],
+		[
+			"confirmation by a fractional number of replicas",
+			{ url: "redis://cache:6379", confirm: { replicas: 1.5 } },
+			"confirm",
 		],
 	])(
 		"refuses %s, naming its field",
