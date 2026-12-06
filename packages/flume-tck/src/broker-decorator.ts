@@ -59,10 +59,10 @@ export class BrokerDecorator implements Broker {
 
 	prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, lease, deliver, signal);
+		return this.inner.prepare(sub, terms, deliver, signal);
 	}
 }

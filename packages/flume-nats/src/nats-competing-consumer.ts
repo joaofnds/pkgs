@@ -79,7 +79,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 
 	constructor(
 		private readonly sub: Subscription,
-		private readonly lease: ConsumerTerms,
+		private readonly terms: ConsumerTerms,
 		private readonly deliver: (msg: DeliveredMessage) => Promise<void>,
 		private readonly routes: Routes,
 		private readonly connection: NatsConnectionState,
@@ -195,7 +195,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		try {
 			const pull = await route.source.fetch({
 				max_messages: free,
-				expires: pullExpiryMs(this.lease.leaseMs),
+				expires: pullExpiryMs(this.terms.leaseMs),
 			});
 			this.pull = pull;
 			missingResource = reportsMissingResource(pull.status());
@@ -253,7 +253,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 	private deliveryLease(pull: PullStart): DeliveryLease {
 		return new DeliveryLease({
 			pull,
-			leaseMs: this.lease.leaseMs,
+			leaseMs: this.terms.leaseMs,
 			clock: this.instance.clock,
 			connection: this.connection,
 			flush: this.flush,

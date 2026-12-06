@@ -10,13 +10,13 @@ import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 export class RefusesAcknowledgementOnceFenced extends BrokerDecorator {
 	override prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(
 			sub,
-			lease,
+			terms,
 			(msg) => {
 				let fenced = false;
 				return deliver(

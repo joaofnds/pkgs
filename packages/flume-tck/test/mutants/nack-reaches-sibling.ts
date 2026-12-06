@@ -7,7 +7,7 @@ export class NackReachesSibling extends BrokerDecorator {
 
 	override prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
@@ -15,7 +15,7 @@ export class NackReachesSibling extends BrokerDecorator {
 
 		return this.inner.prepare(
 			sub,
-			lease,
+			terms,
 			(msg) =>
 				deliver(
 					altered(msg, {

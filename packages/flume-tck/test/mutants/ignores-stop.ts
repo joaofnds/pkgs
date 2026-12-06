@@ -4,11 +4,11 @@ import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 export class IgnoresStop extends BrokerDecorator {
 	override async prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
-		const prepared = await this.inner.prepare(sub, lease, deliver, signal);
+		const prepared = await this.inner.prepare(sub, terms, deliver, signal);
 
 		return {
 			lifetime: prepared.lifetime,

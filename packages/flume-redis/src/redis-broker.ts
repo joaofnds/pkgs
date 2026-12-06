@@ -198,12 +198,12 @@ export class RedisBroker implements Broker {
 
 	async prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		return new RedisCompetingConsumer(
 			sub,
-			lease,
+			terms,
 			deliver,
 			createReadingConnection({
 				url: this.options.url,

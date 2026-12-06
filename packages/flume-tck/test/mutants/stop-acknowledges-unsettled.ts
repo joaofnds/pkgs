@@ -10,7 +10,7 @@ import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 export class StopAcknowledgesUnsettled extends BrokerDecorator {
 	override async prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
@@ -28,7 +28,7 @@ export class StopAcknowledgesUnsettled extends BrokerDecorator {
 			});
 		const prepared = await this.inner.prepare(
 			sub,
-			lease,
+			terms,
 			(msg) => {
 				unsettled.add(msg);
 				return deliver(settling(msg));

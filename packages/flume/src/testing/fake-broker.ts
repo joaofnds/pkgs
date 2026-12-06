@@ -416,7 +416,7 @@ export class FakeBroker implements Broker {
 
 	async prepare(
 		sub: Subscription,
-		_lease: ConsumerTerms,
+		_terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {

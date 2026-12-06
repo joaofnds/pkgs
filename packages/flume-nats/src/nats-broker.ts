@@ -181,7 +181,7 @@ export class NatsBroker implements Broker {
 
 	async prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal = new AbortController().signal,
 	): Promise<PreparedConsumer> {
@@ -195,7 +195,7 @@ export class NatsBroker implements Broker {
 		);
 		return new NatsCompetingConsumer(
 			sub,
-			lease,
+			terms,
 			deliver,
 			{
 				topic: { source: topic.consumer, origin: topic.origin },

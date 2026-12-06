@@ -40,13 +40,13 @@ export class CapsTheFleet extends BrokerDecorator {
 
 	override prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(
 			sub,
-			lease,
+			terms,
 			async (msg) => {
 				await this.seats.take();
 				try {

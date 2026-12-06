@@ -4,13 +4,13 @@ import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 export class RejectionAcknowledges extends BrokerDecorator {
 	override prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(
 			sub,
-			lease,
+			terms,
 			(msg) => deliver(msg).catch(() => msg.ack()),
 			signal,
 		);

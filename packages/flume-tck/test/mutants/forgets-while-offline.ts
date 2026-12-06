@@ -29,11 +29,11 @@ export class ForgetsWhileOffline extends BrokerDecorator {
 
 	override async prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
-		const prepared = await this.inner.prepare(sub, lease, deliver, signal);
+		const prepared = await this.inner.prepare(sub, terms, deliver, signal);
 		const key = sub.topic.key();
 
 		return {

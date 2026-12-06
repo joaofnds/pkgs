@@ -7,13 +7,13 @@ const HOUR_MS = 60 * 60 * 1000;
 export class StampsAnHourLate extends BrokerDecorator {
 	override prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(
 			sub,
-			lease,
+			terms,
 			(msg) => deliver(altered(msg, { storedAtMs: msg.storedAtMs + HOUR_MS })),
 			signal,
 		);

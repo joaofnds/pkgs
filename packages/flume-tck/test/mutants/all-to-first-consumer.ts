@@ -16,16 +16,16 @@ export class AllToFirstConsumer extends BrokerDecorator {
 
 	override prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const first = this.first.get(sub.key());
 		if (first === undefined) {
 			this.first.set(sub.key(), deliver);
-			return this.inner.prepare(sub, lease, deliver, signal);
+			return this.inner.prepare(sub, terms, deliver, signal);
 		}
 
-		return this.inner.prepare(sub, lease, (msg) => first(msg), signal);
+		return this.inner.prepare(sub, terms, (msg) => first(msg), signal);
 	}
 }

@@ -78,10 +78,10 @@ class CapturingConsumer implements Consumer {
 
 	prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, lease, (msg) => {
+		return this.inner.prepare(sub, terms, (msg) => {
 			if (msg instanceof FakeDeliveredMessage) this.delivered.push(msg);
 
 			return deliver(msg);
@@ -110,7 +110,7 @@ class CallbackConsumer implements Consumer {
 
 	async prepare(
 		_sub: Subscription,
-		_lease: ConsumerTerms,
+		_terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		this.deliver = deliver;
@@ -136,10 +136,10 @@ class StopOverridingConsumer implements Consumer {
 
 	async prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		const running = await this.inner.prepare(sub, lease, deliver);
+		const running = await this.inner.prepare(sub, terms, deliver);
 		const stop = this.stops.get(sub.name);
 		if (!stop) return running;
 

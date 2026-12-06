@@ -17,13 +17,13 @@ export class PausedBroker extends BrokerDecorator {
 
 	override prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(
 			sub,
-			lease,
+			terms,
 			(msg) => deliver(this.pause(msg)),
 			signal,
 		);

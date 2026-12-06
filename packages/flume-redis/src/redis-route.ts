@@ -32,7 +32,7 @@ const PARK_ATTEMPTS = 10;
 /** What every route of one competing subscription reads and settles with. */
 export interface RouteContext {
 	readonly sub: Subscription;
-	readonly lease: ConsumerTerms;
+	readonly terms: ConsumerTerms;
 	readonly reader: RedisReadingConnection;
 	readonly control: RedisConnection;
 	readonly transactions: RedisTransactions;
@@ -63,7 +63,7 @@ export class RedisRoute {
 				? topicStreamKey(context.sub.topic)
 				: redriveStreamKey(context.sub);
 		this.group = groupName(context.sub);
-		if (route === "redrive" || context.lease.removesAcknowledged)
+		if (route === "redrive" || context.terms.removesAcknowledged)
 			this.trim = new AcknowledgedTrim(
 				context.control,
 				context.sub.topic,
@@ -79,14 +79,14 @@ export class RedisRoute {
 	}
 
 	async claim(free: number): Promise<RedisDeliveredMessage[]> {
-		const { reader, lease } = this.context;
+		const { reader, terms } = this.context;
 		const listed = await reader.xPendingRange(
 			this.stream,
 			this.group,
 			"-",
 			"+",
 			free,
-			{ IDLE: lease.leaseMs },
+			{ IDLE: terms.leaseMs },
 		);
 		if (listed.length === 0) return [];
 
@@ -94,7 +94,7 @@ export class RedisRoute {
 			this.stream,
 			this.group,
 			COMPETING_CONSUMER,
-			lease.leaseMs,
+			terms.leaseMs,
 			listed.map(({ id }) => id.toString()),
 		);
 		const claimedFields = new Map(
@@ -180,7 +180,7 @@ export class RedisRoute {
 		frame: Bytes,
 	): Promise<Hold> {
 		const { instance, transactions } = this.context;
-		const { leaseMs } = this.context.lease;
+		const { leaseMs } = this.context.terms;
 		const waitLimit = new AbortController();
 		const cancelWaitLimit = instance.clock.after(leaseMs, () =>
 			waitLimit.abort(new ParkWaitExceededError(leaseMs)),
@@ -248,7 +248,7 @@ export class RedisRoute {
 		acknowledge: (id: string) => this.acknowledgements.acknowledge(id),
 		extend: (entry: HeldEntry): Promise<Hold> => this.reclaimIfHeld(entry, 0),
 		handBack: (entry: HeldEntry, delayMs = 0): Promise<Hold> => {
-			const { leaseMs } = this.context.lease;
+			const { leaseMs } = this.context.terms;
 			return this.reclaimIfHeld(entry, leaseMs - Math.min(delayMs, leaseMs));
 		},
 		park: (

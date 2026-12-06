@@ -33,7 +33,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 	constructor(
 		private readonly sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		private readonly deliver: (msg: DeliveredMessage) => Promise<void>,
 		private readonly reader: RedisReadingConnection,
 		private readonly control: RedisConnection,
@@ -42,7 +42,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 	) {
 		const context = {
 			sub,
-			lease,
+			terms,
 			reader,
 			control,
 			transactions,

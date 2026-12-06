@@ -87,10 +87,10 @@ abstract class ForwardingBroker implements Broker {
 
 	prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, lease, deliver);
+		return this.inner.prepare(sub, terms, deliver);
 	}
 
 	consume(
@@ -135,10 +135,10 @@ class AckOnReceiptBroker extends ForwardingBroker {
 
 	override prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, lease, async (message) => {
+		return this.inner.prepare(sub, terms, async (message) => {
 			await message.ack();
 			await deliver(message);
 		});
@@ -209,10 +209,10 @@ class RelabellingBroker extends ForwardingBroker {
 
 	override prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, lease, (message) =>
+		return this.inner.prepare(sub, terms, (message) =>
 			deliver(new RelabelledMessage(message, this.instanceId)),
 		);
 	}

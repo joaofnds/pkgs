@@ -6,7 +6,7 @@ export class FirstSubscriptionOnly extends BrokerDecorator {
 
 	override prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
@@ -16,7 +16,7 @@ export class FirstSubscriptionOnly extends BrokerDecorator {
 
 		return this.inner.prepare(
 			sub,
-			lease,
+			terms,
 			(msg) => (served ? deliver(msg) : msg.ack()),
 			signal,
 		);

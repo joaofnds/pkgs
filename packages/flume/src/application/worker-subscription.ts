@@ -95,13 +95,13 @@ export class WorkerSubscription {
 
 	async prepare(
 		consumer: Consumer,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
 	): Promise<void> {
 		this.preparing = Promise.resolve().then(() => {
 			signal.throwIfAborted();
-			return consumer.prepare(this.sub, lease, deliver, signal);
+			return consumer.prepare(this.sub, terms, deliver, signal);
 		});
 		this.handle = await this.preparing;
 		this.handle.lifetime.observeReadFailures(this.onReadFailure);

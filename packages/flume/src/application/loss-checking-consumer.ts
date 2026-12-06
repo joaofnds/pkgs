@@ -22,11 +22,11 @@ export class LossCheckingConsumer implements Consumer {
 
 	async prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
-		const prepared = await this.consumer.prepare(sub, lease, deliver, signal);
+		const prepared = await this.consumer.prepare(sub, terms, deliver, signal);
 		const lifetime = new LossCheckedObservation(prepared.lifetime, () =>
 			this.boundedEndingOf(sub),
 		);

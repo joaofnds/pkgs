@@ -8,13 +8,13 @@ export class SpendsAttemptsBehindParks extends BrokerDecorator {
 
 	override prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(
 			sub,
-			lease,
+			terms,
 			(msg) => {
 				const spent = this.parkedSinceLastDelivery ? sub.retry.maxAttempts : 0;
 				this.parkedSinceLastDelivery = false;

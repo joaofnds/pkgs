@@ -5,14 +5,14 @@ import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 export class CountsOnlyDeliveriesItReceives extends BrokerDecorator {
 	override prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const received = new Map<string, number>();
 		return this.inner.prepare(
 			sub,
-			lease,
+			terms,
 			(msg) => {
 				const deliveryCount = (received.get(msg.id) ?? 0) + 1;
 				received.set(msg.id, deliveryCount);

@@ -17,11 +17,11 @@ function relabel<T extends ConsumerState | ConsumerOutcome>(state: T): T {
 export class ReportsLossAsFailure extends BrokerDecorator {
 	override async prepare(
 		sub: Subscription,
-		lease: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
-		const prepared = await this.inner.prepare(sub, lease, deliver, signal);
+		const prepared = await this.inner.prepare(sub, terms, deliver, signal);
 		const inner = prepared.lifetime;
 		const lifetime: ConsumerObservation = {
 			get state() {
