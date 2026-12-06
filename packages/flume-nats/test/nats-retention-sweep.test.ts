@@ -36,6 +36,7 @@ import {
 	parkingStreamName,
 	parkingSubject,
 	parkingSubjects,
+	TOPOLOGY_STREAM,
 	topicStreamName,
 	topicSubject,
 } from "../src/nats-names";
@@ -747,8 +748,20 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	describe("when the topic's record names a purge past what the sweep would remove", () => {
+		/** Writes the topic's record and returns once server time has passed the write, so a sweep under a period of zero finds the sweep that wrote its intent dead. */
 		async function recorded(topic: Topic, record: unknown): Promise<void> {
 			await client.publish(gapRecordSubject(topic), JSON.stringify(record));
+			const written = await manager.streams.getMessage(TOPOLOGY_STREAM, {
+				last_by_subj: gapRecordSubject(topic),
+			});
+			if (!written) throw new Error("the record was not stored");
+			while ((await serverTimeOf(topic)) <= written.time.getTime()) {}
+		}
+
+		async function serverTimeOf(topic: Topic): Promise<number> {
+			const { ts } = await manager.streams.info(topicStreamName(topic));
+			if (ts === undefined) throw new Error("the server sent no time");
+			return Date.parse(ts);
 		}
 
 		it("removes nothing the sweep's own cutoffs keep, from the topic or a parking", async () => {
