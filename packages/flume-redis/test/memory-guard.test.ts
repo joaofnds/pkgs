@@ -14,6 +14,7 @@ import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe
 import { UnsupportedEvictionPolicyError } from "../src/unsupported-eviction-policy-error";
 import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
+import { ServerFaults } from "./server-faults";
 
 const random = new SystemRandom();
 /** Where memory sits against maxmemory in these tests: above the guard's 90%, and far enough below maxmemory that the server still takes writes. */
@@ -73,6 +74,10 @@ describe("RedisBroker memory guard", () => {
 		});
 	}
 
+	async function serverLoading(): Promise<boolean> {
+		return /^loading:1\r?$/m.test(await inspector.info("persistence"));
+	}
+
 	function refusal(emit: Promise<void>): Promise<unknown> {
 		return emit.then(
 			() => "stored",
@@ -129,6 +134,30 @@ describe("RedisBroker memory guard", () => {
 		expect(await refusal(restarted.emit(topic, 1))).toBe("memory");
 	});
 
+	it("keeps refusing emits with reason memory while the server reloads its dataset, and once it has", async () => {
+		const topic = `orders.${random.id()}`;
+		const flume = instance(topic);
+		await flume.start();
+		await flume.emit(topic, 1);
+		await using nearMaxmemory = new AsyncDisposableStack();
+		await using reload = await new ServerFaults(inspector).slowReload(
+			async () => {
+				nearMaxmemory.use(await memoryNearMaxmemory());
+				await refusedWithin(flume, topic, "memory");
+			},
+		);
+
+		const whileLoading = new Set<unknown>();
+		while (await serverLoading())
+			whileLoading.add(await refusal(flume.emit(topic, 1)));
+		await reload.end();
+
+		expect({
+			whileLoading,
+			loaded: await refusal(flume.emit(topic, 1)),
+		}).toEqual({ whileLoading: new Set(["memory"]), loaded: "memory" });
+	});
+
 	it("parks a failing delivery while it refuses emits for memory", async () => {
 		const topic = `orders.${random.id()}`;
 		const flumeProbe = new FakeProbe();
@@ -157,14 +186,12 @@ describe("RedisBroker memory guard", () => {
 		);
 	});
 
-	it("warns once at start that memory is unbounded on a server with no maxmemory", async () => {
+	it("warns at start that memory is unbounded on a server with no maxmemory", async () => {
 		await using _ = await serverConfig({ maxmemory: "0" });
 		const topic = `orders.${random.id()}`;
 		const probe = new RecordingBrokerProbe();
-		const flume = instance(topic, probe);
 
-		await flume.start();
-		await Bun.sleep(MEMORY_READ_INTERVAL_MS * 2);
+		await instance(topic, probe).start();
 
 		expect(probe.memoryUnboundedCalls).toBe(1);
 	});

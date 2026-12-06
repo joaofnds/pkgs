@@ -121,7 +121,7 @@ export class RedisBroker implements Broker {
 		);
 		this.state = new RedisConnectionState(this.connections(), this.probe);
 		this.memory = new RedisMemoryGuard(
-			() => this.control.info("memory"),
+			() => this.control.sendCommand(["INFO", "memory", "persistence"]),
 			instance.clock,
 			this.probe,
 		);

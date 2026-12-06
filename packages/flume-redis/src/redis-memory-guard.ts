@@ -7,6 +7,7 @@ import {
 } from "@joaofnds/flume";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { infoField } from "./info-field";
+import { UnreadableMemoryInfoError } from "./unreadable-memory-info-error";
 import { UnsupportedEvictionPolicyError } from "./unsupported-eviction-policy-error";
 
 export const MEMORY_READ_INTERVAL_MS = 1_000;
@@ -16,12 +17,16 @@ interface MemoryReading {
 	readonly usedBytes: number;
 	readonly maxBytes: number;
 	readonly policy: string;
+	readonly loading: boolean;
 }
 
 /**
  * Reads the server's memory once a second, so emits refuse while it holds
- * 90% of maxmemory or more, or runs an `allkeys-*` policy. A failed read
- * keeps the last reading, since the connection's own events report why.
+ * 90% of maxmemory or more, or runs an `allkeys-*` policy. A failed read,
+ * or one whose memory figures do not parse, keeps the last reading, since the
+ * connection's own events report why and the server's own OOM refusal still
+ * stands behind it. So does a read taken while the server loads its dataset,
+ * whose memory climbs from near nothing until the load ends.
  */
 export class RedisMemoryGuard {
 	private refusal?: PublishRefusedReason;
@@ -66,7 +71,8 @@ export class RedisMemoryGuard {
 
 	private async observe(running: object): Promise<void> {
 		try {
-			this.refusal = refusalOf(readingOf(await this.read()));
+			const reading = readingOf(await this.read());
+			if (!reading.loading) this.refusal = refusalOf(reading);
 		} catch {}
 		if (this.running === running) this.schedule(running);
 	}
@@ -74,10 +80,32 @@ export class RedisMemoryGuard {
 
 function readingOf(info: string): MemoryReading {
 	return {
-		usedBytes: Number(infoField(info, "used_memory")),
-		maxBytes: Number(infoField(info, "maxmemory")),
-		policy: infoField(info, "maxmemory_policy") ?? "",
+		usedBytes: byteCount(info, "used_memory"),
+		maxBytes: byteCount(info, "maxmemory"),
+		policy: policyOf(info),
+		loading: loadingOf(info),
 	};
+}
+
+function byteCount(info: string, field: string): number {
+	const value = infoField(info, field);
+	if (value === undefined || !/^\d+$/.test(value))
+		throw new UnreadableMemoryInfoError(field);
+	return Number(value);
+}
+
+function policyOf(info: string): string {
+	const policy = infoField(info, "maxmemory_policy");
+	if (policy === undefined || policy === "")
+		throw new UnreadableMemoryInfoError("maxmemory_policy");
+	return policy;
+}
+
+function loadingOf(info: string): boolean {
+	const loading = infoField(info, "loading");
+	if (loading !== "0" && loading !== "1")
+		throw new UnreadableMemoryInfoError("loading");
+	return loading === "1";
 }
 
 function isEvicting(policy: string): boolean {

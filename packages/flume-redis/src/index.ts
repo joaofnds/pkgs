@@ -11,6 +11,7 @@ export * from "./park-wait-exceeded-error";
 export * from "./redis-broker";
 export * from "./redis-broker-options";
 export * from "./unexpected-redis-type-error";
+export * from "./unreadable-memory-info-error";
 export * from "./unsupported-eviction-policy-error";
 export * from "./unsupported-node-size-error";
 export * from "./unsupported-redis-server-error";

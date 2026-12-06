@@ -39,7 +39,10 @@ export class ServerFaults {
 		});
 	}
 
-	async slowReload(): Promise<ServerFault> {
+	/** `filled` runs once the dataset holds the keys the reload loads slowly, and before the reload starts. */
+	async slowReload(
+		filled: () => Promise<void> = async () => {},
+	): Promise<ServerFault> {
 		const reloading = await this.connectedDuplicate();
 		const filler = Array.from(
 			{ length: FILLER_KEYS },
@@ -48,6 +51,7 @@ export class ServerFaults {
 		await this.inspector.mSet(
 			filler.map((key): [string, string] => [key, "x".repeat(512)]),
 		);
+		await filled();
 		const previous = await this.inspector.configGet([
 			"key-load-delay",
 			"loading-process-events-interval-bytes",
