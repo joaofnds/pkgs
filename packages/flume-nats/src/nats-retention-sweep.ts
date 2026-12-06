@@ -445,6 +445,12 @@ function sweptGaps(
 				count: count.removedWhilePending,
 				bound: "atMost",
 			},
+			{
+				subscription,
+				cause: "unknown",
+				count: count.unknown,
+				bound: "unknown",
+			},
 		];
 		return gaps.filter((gap) => gap.count > 0);
 	});

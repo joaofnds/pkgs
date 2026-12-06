@@ -548,6 +548,22 @@ describe(NatsRetentionSweep, () => {
 			});
 		});
 
+		it("reports the gap of unknown size it counts", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await consumer(topic, "charge", { read: 1, acknowledged: [1] });
+			await limitedTo(topic, 3);
+
+			const counted = await reported(topic, cutoffMs);
+
+			expect(counted).toContainEqual({
+				subscription: charge(topic),
+				cause: "unknown",
+				count: 1,
+				bound: "unknown",
+			});
+		});
+
 		it("counts a gap of unknown size for a subscription a MaxAge left behind", async () => {
 			const topic = uniqueTopic();
 			await stored(topic);
