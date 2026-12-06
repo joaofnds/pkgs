@@ -54,6 +54,7 @@ const PROBE_MEMBERS: PortMembers<Probe> = {
 	readFailed: "optional",
 	sweepFailed: "optional",
 	gap: "optional",
+	parkedExpired: "optional",
 };
 
 export function validateFlumeOptions(options: FlumeOptions): void {

@@ -4,6 +4,7 @@ import {
 	DeliveryObservation,
 	FailureObservation,
 	GapObservation,
+	ParkedExpiryObservation,
 	Probe,
 	PublishFailureObservation,
 	SubscriptionObservation,
@@ -81,6 +82,10 @@ export class LoggingProbe implements Probe {
 
 	gap(gap: GapObservation): void | PromiseLike<void> {
 		return this.logger.error("flume.gap", { ...gap });
+	}
+
+	parkedExpired(expiry: ParkedExpiryObservation): void | PromiseLike<void> {
+		return this.logger.error("flume.parked_expired", { ...expiry });
 	}
 
 	published(topic: TopicObservation): void | PromiseLike<void> {

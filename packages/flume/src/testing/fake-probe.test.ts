@@ -4,6 +4,7 @@ import {
 	type DeliveryObservation,
 	type FailureObservation,
 	type GapObservation,
+	type ParkedExpiryObservation,
 	type Probe,
 	type SubscriptionObservation,
 } from "../index";
@@ -86,6 +87,17 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 		};
 		probe.gap(gap);
 		return { recorded: probe.gapCalls, expected: [gap] };
+	},
+	parkedExpired(probe) {
+		const expiry: ParkedExpiryObservation = {
+			topic: "orders",
+			namespace: "billing",
+			subscription: "charge",
+			count: 2,
+			bound: "exact",
+		};
+		probe.parkedExpired(expiry);
+		return { recorded: probe.parkedExpiredCalls, expected: [expiry] };
 	},
 	published(probe) {
 		probe.published({ name: "orders" });

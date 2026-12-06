@@ -537,6 +537,8 @@ describe(FakeBroker, () => {
 					periodMs: 60_000,
 					signal: new AbortController().signal,
 					counted: () => {},
+					parkings: [],
+					expired: () => {},
 				});
 				held.resolve();
 				await broker.idle();

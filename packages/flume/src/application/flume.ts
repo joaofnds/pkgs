@@ -186,7 +186,9 @@ export class Flume {
 			random,
 			serverClock: this.serverClock,
 			failed: (topic, cause) => this.probe.sweepFailed(topic, cause),
+			topology: broker.topology,
 			counted: (gap) => this.probe.gap(gap),
+			expired: (expiry) => this.probe.parkedExpired(expiry),
 		});
 		this.declaredTopics = new DeclaredTopics(
 			broker.topology,
@@ -774,7 +776,7 @@ export class Flume {
 	}
 }
 
-function observeGaps({ subscription, totals }: SubscriptionGaps) {
+function observeGaps({ subscription, totals, parked }: SubscriptionGaps) {
 	return Object.freeze({
 		topic: subscription.topic.name,
 		namespace: subscription.namespace,
@@ -783,6 +785,14 @@ function observeGaps({ subscription, totals }: SubscriptionGaps) {
 		removedWhilePending: Object.freeze({ ...totals.removedWhilePending }),
 		unknown: Object.freeze({
 			count: totals.unknown,
+			bound: "unknown" as const,
+		}),
+		parkedExpired: Object.freeze({
+			count: parked.expired,
+			bound: "exact" as const,
+		}),
+		parkedUnknown: Object.freeze({
+			count: parked.unknown,
 			bound: "unknown" as const,
 		}),
 	});

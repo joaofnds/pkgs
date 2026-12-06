@@ -95,6 +95,15 @@ describe(GuardedProbe, () => {
 				}),
 			recorded: (delegate) => delegate.gapCalls,
 		},
+		parkedExpired: {
+			call: (target) =>
+				target.parkedExpired({
+					subscription: new SubscriptionAddress(sub),
+					count: 2,
+					bound: "exact",
+				}),
+			recorded: (delegate) => delegate.parkedExpiredCalls,
+		},
 		published: {
 			call: (target) => target.published(topic),
 			recorded: (delegate) => delegate.publishedTopics,

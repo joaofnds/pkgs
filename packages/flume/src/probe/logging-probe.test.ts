@@ -4,6 +4,7 @@ import { Topic } from "../domain/topic";
 import {
 	DeliveryObservation,
 	GapObservation,
+	ParkedExpiryObservation,
 	SubscriptionObservation,
 } from "../ports/probe";
 import { LoggingProbe } from "./logging-probe";
@@ -298,6 +299,22 @@ describe(LoggingProbe, () => {
 
 		expect(logger.lines).toEqual([
 			{ level: "error", event: "flume.gap", fields: { ...gap } },
+		]);
+	});
+
+	it("logs expired parked messages at error with the subscription, count and bound", () => {
+		const expiry: ParkedExpiryObservation = {
+			topic: "orders",
+			namespace: "billing",
+			subscription: "charge",
+			count: 4,
+			bound: "unknown",
+		};
+
+		probe.parkedExpired(expiry);
+
+		expect(logger.lines).toEqual([
+			{ level: "error", event: "flume.parked_expired", fields: { ...expiry } },
 		]);
 	});
 

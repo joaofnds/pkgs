@@ -1,6 +1,7 @@
 import {
 	GapCount,
 	GapTotals,
+	ParkedExpiryTotals,
 	RetentionSweep,
 	SubscriptionGaps,
 	SweptGap,
@@ -29,6 +30,8 @@ import { ServerTimeMissingError } from "./server-time-missing-error";
 
 /** The most messages one purge of a topic stream removes. */
 const PURGE_STEP = 10_000;
+
+const NOTHING_EXPIRED: ParkedExpiryTotals = { expired: 0, unknown: 0 };
 
 interface Totals {
 	readonly neverDelivered: number;
@@ -115,7 +118,13 @@ export class NatsRetentionSweep implements RetentionSweep {
 			const subscription = subscriptionOfConsumer(topic, consumer);
 			return subscription === undefined
 				? []
-				: [{ subscription, totals: upperBounds(totals) }];
+				: [
+						{
+							subscription,
+							totals: upperBounds(totals),
+							parked: NOTHING_EXPIRED,
+						},
+					];
 		});
 	}
 

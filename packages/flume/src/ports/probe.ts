@@ -87,6 +87,14 @@ export interface GapObservation {
 	readonly bound: CountBound | "unknown";
 }
 
+export interface ParkedExpiryObservation {
+	readonly topic: string;
+	readonly namespace: string;
+	readonly subscription: string;
+	readonly count: number;
+	readonly bound: "exact" | "unknown";
+}
+
 export interface Probe {
 	handlerInvoked?(sub: SubscriptionObservation, msg: DeliveryObservation): void;
 	settlementFailed?(
@@ -104,6 +112,8 @@ export interface Probe {
 	sweepFailed?(topic: TopicObservation, error: FailureObservation): void;
 	/** A sweep added the count to the subscription's gap totals. The totals `status()` reports are authoritative, and this report is best-effort. */
 	gap?(gap: GapObservation): void;
+	/** A sweep removed the subscription's parked messages past its parking age and added them to its expired parked totals, which `status()` reports authoritatively. */
+	parkedExpired?(expiry: ParkedExpiryObservation): void;
 	published(topic: TopicObservation): void;
 	publishFailed(
 		topic: TopicObservation,

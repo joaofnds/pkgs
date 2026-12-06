@@ -370,6 +370,8 @@ describe("RedisBroker over maxmemory", () => {
 					periodMs: 60_000,
 					signal: new AbortController().signal,
 					counted: () => {},
+					parkings: [],
+					expired: () => {},
 				})
 				.catch(() => {});
 		} finally {

@@ -566,6 +566,8 @@ describe(Flume, () => {
 					neverDelivered: { count: 1, bound: "exact" },
 					removedWhilePending: { count: 0, bound: "exact" },
 					unknown: { count: 0, bound: "unknown" },
+					parkedExpired: { count: 0, bound: "exact" },
+					parkedUnknown: { count: 0, bound: "unknown" },
 				},
 			]);
 		});
@@ -610,6 +612,74 @@ describe(Flume, () => {
 			await nextTurn();
 
 			expect(sweepFailures()).toEqual(["orders"]);
+		});
+
+		describe("when a parked message passes its subscription's parking age", () => {
+			const parkingAgeMs = 3_600_000;
+
+			beforeEach(async () => {
+				flume.topic("orders");
+				flume.on(
+					"orders",
+					"charge",
+					{
+						handle: async () => {
+							throw new PermanentFailure("the card is declined");
+						},
+					},
+					{ parkingAgeMs },
+				);
+				await flume.start();
+				await flume.emit("orders", "one", { id: "one" });
+				await broker.idle();
+			});
+
+			it("removes it from the subscription's parked messages", async () => {
+				await advanceInSteps(clock, 62, 60_000);
+
+				expect(await flume.parked("orders", "charge", { limit: 100 })).toEqual(
+					[],
+				);
+			});
+
+			it("keeps it until its parking age has passed", async () => {
+				await advanceInSteps(clock, 59, 60_000);
+
+				expect(
+					await flume.parked("orders", "charge", { limit: 100 }),
+				).toHaveLength(1);
+			});
+
+			it("reports it in the subscription's status and through the probe", async () => {
+				await advanceInSteps(clock, 62, 60_000);
+
+				expect({
+					gaps: flume.status().gaps,
+					expired: probe.parkedExpiredCalls,
+				}).toEqual({
+					gaps: [
+						{
+							topic: "orders",
+							namespace: "billing",
+							subscription: "charge",
+							neverDelivered: { count: 0, bound: "exact" },
+							removedWhilePending: { count: 0, bound: "exact" },
+							unknown: { count: 0, bound: "unknown" },
+							parkedExpired: { count: 1, bound: "exact" },
+							parkedUnknown: { count: 0, bound: "unknown" },
+						},
+					],
+					expired: [
+						{
+							topic: "orders",
+							namespace: "billing",
+							subscription: "charge",
+							count: 1,
+							bound: "exact",
+						},
+					],
+				});
+			});
 		});
 
 		describe("when a sweep fails", () => {

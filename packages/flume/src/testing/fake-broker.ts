@@ -139,12 +139,16 @@ export class FakeBroker implements Broker {
 
 	get retention(): RetentionSweep {
 		return {
-			sweep: async ({ topic, cutoffMs, counted }) => {
+			sweep: async ({ topic, cutoffMs, counted, parkings, expired }) => {
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");
 				if (this.sweepFailure !== undefined) throw this.sweepFailure;
 
 				for (const gap of this.server.sweep(topic, cutoffMs)) counted(gap);
+				for (const { subscription, cutoffMs } of parkings) {
+					const count = this.server.expireParked(subscription, cutoffMs);
+					if (count > 0) expired({ subscription, count, bound: "exact" });
+				}
 			},
 			gaps: async (topic) => {
 				if (!this.isConnected)
@@ -611,11 +615,10 @@ export class FakeBroker implements Broker {
 						);
 
 					try {
-						this.server.park(
-							destination,
-							frame,
-							`${delivery.entry.route}:${delivery.entry.id}`,
-						);
+						this.server.park(destination, frame, {
+							delivery: `${delivery.entry.route}:${delivery.entry.id}`,
+							parkedAtMs: this.server.nowMs(this.instance.clock),
+						});
 					} catch (cause) {
 						if (cause instanceof TopologyLostError)
 							this.lose((lost) => lost.key() === sub.key());

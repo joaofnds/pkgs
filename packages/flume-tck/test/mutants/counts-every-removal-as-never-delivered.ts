@@ -16,8 +16,9 @@ class NeverDeliveredGaps implements RetentionSweep {
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		const gaps = await this.inner.gaps(topic);
 
-		return gaps.map(({ subscription, totals }) => ({
+		return gaps.map(({ subscription, totals, parked }) => ({
 			subscription,
+			parked,
 			totals: {
 				neverDelivered: {
 					count: totals.neverDelivered.count + totals.removedWhilePending.count,

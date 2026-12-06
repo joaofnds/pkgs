@@ -28,6 +28,9 @@ export class ThrowingProbe implements Required<Probe> {
 	gap(): void {
 		throw new Error("probe boom");
 	}
+	parkedExpired(): void {
+		throw new Error("probe boom");
+	}
 	published(): void {
 		throw new Error("probe boom");
 	}

@@ -4,6 +4,7 @@ import {
 	DeliveryObservation,
 	FailureObservation,
 	GapObservation,
+	ParkedExpiryObservation,
 	Probe,
 	PublishFailureObservation,
 	SubscriptionObservation,
@@ -75,6 +76,7 @@ export class FakeProbe implements Required<Probe> {
 	readonly readFailedCalls: ReadFailedCall[] = [];
 	readonly sweepFailedCalls: SweepFailedCall[] = [];
 	readonly gapCalls: GapObservation[] = [];
+	readonly parkedExpiredCalls: ParkedExpiryObservation[] = [];
 
 	handlerInvoked(
 		_sub: SubscriptionObservation,
@@ -109,6 +111,9 @@ export class FakeProbe implements Required<Probe> {
 	}
 	gap(gap: GapObservation): void {
 		this.gapCalls.push(gap);
+	}
+	parkedExpired(expiry: ParkedExpiryObservation): void {
+		this.parkedExpiredCalls.push(expiry);
 	}
 	published(topic: TopicObservation): void {
 		this.publishedTopics.push(topic);

@@ -60,6 +60,8 @@ export class FakeServer {
 	private readonly parkedDeliveries = new Map<string, Set<string>>();
 	private readonly parkingStarts = new Map<string, number>();
 	private readonly redrivenPositions = new Set<number>();
+	private readonly parkedAt = new Map<number, number>();
+	private readonly expiredPositions = new Set<number>();
 	private readonly redriveRoutes = new Map<string, GroupEntry[]>();
 	private readonly gapTotals = new Map<string, SubscriptionGaps>();
 	private readonly clock?: Clock;
@@ -121,7 +123,11 @@ export class FakeServer {
 	}
 
 	/** Stores the dead letter of `delivery` once: a park of a delivery the parking already holds stores nothing, as a broker that deduplicates parks by message ID does. */
-	park(destination: ParkingAddress, frame: Bytes, delivery: string): void {
+	park(
+		destination: ParkingAddress,
+		frame: Bytes,
+		{ delivery, parkedAtMs }: { delivery: string; parkedAtMs: number },
+	): void {
 		this.acceptParkingWrite(destination);
 		const key = parkingKey(destination);
 		const parked = this.parkedDeliveries.get(key) ?? new Set<string>();
@@ -129,9 +135,11 @@ export class FakeServer {
 
 		parked.add(delivery);
 		this.parkedDeliveries.set(key, parked);
+		this.parkedAt.set(this.published.length, parkedAtMs);
 		this.published.push(new PublishedMessage(destination, frame));
 	}
 
+	/** Records `body` at the destination. A parking record written here has no parking time, so no parking age removes it. */
 	record(destination: Topic | ParkingAddress, body: Bytes): void {
 		if (destination instanceof ParkingAddress)
 			this.acceptParkingWrite(destination);
@@ -262,6 +270,26 @@ export class FakeServer {
 		return swept;
 	}
 
+	/** Removes the subscription's parked messages parked before the cutoff, adds them to its expired parked totals, and returns how many it removed. */
+	expireParked(subscription: SubscriptionAddress, cutoffMs: number): number {
+		const expired = this.parkedEntries(subscription, {
+			limit: Number.POSITIVE_INFINITY,
+		})
+			.map(({ position }) => Number(position))
+			.filter((index) => (this.parkedAt.get(index) ?? cutoffMs) < cutoffMs);
+		for (const index of expired) this.expiredPositions.add(index);
+
+		const current = this.gapsOf(subscription);
+		this.gapTotals.set(subscriptionKey(subscription), {
+			...current,
+			parked: {
+				...current.parked,
+				expired: current.parked.expired + expired.length,
+			},
+		});
+		return expired.length;
+	}
+
 	gaps(topic: Topic): readonly SubscriptionGaps[] {
 		return [...this.gapTotals.values()].filter(({ subscription }) =>
 			subscription.topic.equals(topic),
@@ -272,14 +300,10 @@ export class FakeServer {
 		subscription: SubscriptionAddress,
 		count: RemovedCount,
 	): void {
-		const key = subscriptionKey(subscription);
-		const totals = this.gapTotals.get(key)?.totals ?? {
-			neverDelivered: { count: 0, bound: "exact" },
-			removedWhilePending: { count: 0, bound: "exact" },
-			unknown: 0,
-		};
-		this.gapTotals.set(key, {
+		const { totals, parked } = this.gapsOf(subscription);
+		this.gapTotals.set(subscriptionKey(subscription), {
 			subscription: new SubscriptionAddress(subscription),
+			parked,
 			totals: {
 				neverDelivered: {
 					count: totals.neverDelivered.count + count.neverDelivered,
@@ -292,6 +316,20 @@ export class FakeServer {
 				unknown: totals.unknown,
 			},
 		});
+	}
+
+	private gapsOf(subscription: SubscriptionAddress): SubscriptionGaps {
+		return (
+			this.gapTotals.get(subscriptionKey(subscription)) ?? {
+				subscription: new SubscriptionAddress(subscription),
+				totals: {
+					neverDelivered: { count: 0, bound: "exact" },
+					removedWhilePending: { count: 0, bound: "exact" },
+					unknown: 0,
+				},
+				parked: { expired: 0, unknown: 0 },
+			}
+		);
 	}
 
 	topicLength(topic: Topic): number {
@@ -508,6 +546,7 @@ export class FakeServer {
 		for (const [index, { destination, body }] of this.published.entries()) {
 			if (index <= after || index < start) continue;
 			if (this.redrivenPositions.has(index)) continue;
+			if (this.expiredPositions.has(index)) continue;
 			if (!parksFor(destination, subscription)) continue;
 
 			entries.push({ kind: "frame", position: String(index), frame: body });

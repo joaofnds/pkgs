@@ -1,12 +1,18 @@
+import { DeliveryMode } from "../domain/delivery-mode";
+import { InvalidRecordEntryError } from "../domain/invalid-record-entry-error";
 import { Topic } from "../domain/topic";
-import { TopicSettings } from "../domain/topology-entry";
+import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
+import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
 import { CancelTimer, Clock } from "../ports/clock";
 import { Random } from "../ports/random";
 import {
+	ParkedExpiry,
+	ParkingSweep,
 	RetentionSweep,
 	SubscriptionGaps,
 	SweptGap,
 } from "../ports/retention-sweep";
+import { TopologyStore } from "../ports/topology-store";
 import { ServerClock } from "./server-clock";
 
 const LONGEST_SWEEP_PERIOD_MS = 60_000;
@@ -18,8 +24,10 @@ export interface RetentionSweeperOptions {
 	readonly clock: Clock;
 	readonly random: Random;
 	readonly serverClock: ServerClock;
+	readonly topology: Pick<TopologyStore, "listSubscriptions" | "readEntry">;
 	readonly failed: (topic: Topic, cause: unknown) => void;
 	readonly counted: (gap: SweptGap) => void;
+	readonly expired: (expiry: ParkedExpiry) => void;
 }
 
 /** Sweeps each topic the instance uses once a period, drawn per sweep so instances drift apart. */
@@ -108,16 +116,19 @@ export class RetentionSweeper {
 		periodMs: number,
 		signal: AbortSignal,
 	): Promise<void> {
-		const { store, serverClock, counted } = this.options;
+		const { store, serverClock, counted, expired } = this.options;
 		try {
 			await serverClock.sample();
+			const nowMs = serverClock.nowMs();
 			await store.sweep({
 				topic,
 				strategy,
-				cutoffMs: serverClock.nowMs() - maxAgeMs,
+				cutoffMs: nowMs - maxAgeMs,
 				periodMs,
 				signal,
 				counted,
+				parkings: await this.parkings(topic, nowMs),
+				expired,
 			});
 		} catch (cause) {
 			this.failed(topic, cause);
@@ -130,6 +141,30 @@ export class RetentionSweeper {
 		}
 	}
 
+	/** Each subscription of the topic whose active entry says it parks, with its recorded parking age before `nowMs`. */
+	private async parkings(
+		topic: Topic,
+		nowMs: number,
+	): Promise<readonly ParkingSweep[]> {
+		const { topology } = this.options;
+		const parkings: ParkingSweep[] = [];
+
+		for (const subscription of await topology.listSubscriptions(topic)) {
+			const stored = await topology.readEntry({
+				kind: "subscription",
+				subscription,
+			});
+			const entry =
+				stored.kind === "present" ? decoded(stored.bytes) : undefined;
+			const parkingAgeMs =
+				entry === undefined ? undefined : parkingAgeOf(entry);
+			if (parkingAgeMs !== undefined)
+				parkings.push({ subscription, cutoffMs: nowMs - parkingAgeMs });
+		}
+
+		return parkings;
+	}
+
 	private failed(topic: Topic, cause: unknown): void {
 		if (!this.stopping.signal.aborted) this.options.failed(topic, cause);
 	}
@@ -139,4 +174,27 @@ function sweepPeriodMs({ maxAgeMs }: TopicSettings): number {
 	return Math.ceil(
 		Math.min(LONGEST_SWEEP_PERIOD_MS, maxAgeMs / SWEEPS_PER_AGE),
 	);
+}
+
+/** An entry this version cannot read is left to an instance that can, so it holds back no other parking's sweep. */
+function decoded(bytes: Uint8Array): TopologyEntry | undefined {
+	try {
+		return TopologyEntry.decode(bytes, "subscription");
+	} catch (cause) {
+		if (
+			cause instanceof InvalidRecordEntryError ||
+			cause instanceof UnsupportedRecordVersionError
+		)
+			return undefined;
+		throw cause;
+	}
+}
+
+function parkingAgeOf(entry: TopologyEntry): number | undefined {
+	const { settings } = entry;
+	if (entry.state === "retired" || !("parkingAgeMs" in settings))
+		return undefined;
+	if (settings.delivery === DeliveryMode.Broadcast) return undefined;
+
+	return settings.parkingAgeMs;
 }

@@ -17,7 +17,7 @@ import { ProcessingTiming } from "../ports/processing-timing";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { PublishUnknownError } from "../ports/publish-unknown-error";
-import { SweptGap } from "../ports/retention-sweep";
+import { ParkedExpiry, SweptGap } from "../ports/retention-sweep";
 
 export type PublishFailure =
 	PublishRefusedError | PublishRejectedError | PublishUnknownError;
@@ -109,6 +109,20 @@ export class GuardedProbe {
 					namespace: subscription.namespace,
 					subscription: subscription.name,
 					cause,
+					count,
+					bound,
+				}),
+			),
+		);
+	}
+
+	parkedExpired({ subscription, count, bound }: ParkedExpiry): void {
+		observeSafely(() =>
+			this.delegate.parkedExpired?.(
+				Object.freeze({
+					topic: subscription.topic.name,
+					namespace: subscription.namespace,
+					subscription: subscription.name,
 					count,
 					bound,
 				}),

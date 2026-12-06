@@ -241,6 +241,8 @@ describe(RedisRetentionSweep, () => {
 			periodMs,
 			signal,
 			counted,
+			parkings: [],
+			expired: () => {},
 		};
 		return by.sweep(sweep);
 	}

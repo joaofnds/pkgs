@@ -1,5 +1,6 @@
 import { Topic } from "../domain/topic";
 import {
+	ParkedExpiry,
 	RetentionSweep,
 	SubscriptionGaps,
 	SweptGap,
@@ -13,6 +14,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	private hold?: Promise<void>;
 	private totals: readonly SubscriptionGaps[] = [];
 	private swept: readonly SweptGap[] = [];
+	private expiries: readonly ParkedExpiry[] = [];
 
 	failWith(cause: unknown): void {
 		this.failure = cause;
@@ -34,10 +36,15 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		this.swept = swept;
 	}
 
+	expireOnSweep(expiries: readonly ParkedExpiry[]): void {
+		this.expiries = expiries;
+	}
+
 	async sweep(sweep: TopicSweep): Promise<void> {
 		this.sweeps.push(sweep);
 		await this.hold;
 		for (const gap of this.swept) sweep.counted(gap);
+		for (const expiry of this.expiries) sweep.expired(expiry);
 		if (this.failure !== undefined) throw this.failure;
 	}
 

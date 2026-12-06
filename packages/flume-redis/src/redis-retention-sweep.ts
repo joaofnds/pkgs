@@ -1,6 +1,7 @@
 import {
 	GapCount,
 	GapTotals,
+	ParkedExpiryTotals,
 	RetentionStrategy,
 	RetentionSweep,
 	SubscriptionAddress,
@@ -28,6 +29,8 @@ import { trimAcknowledged } from "./trim-acknowledged";
 const CHUNK_ENTRIES = 10_000;
 /** One more than a chunk removes approximately, so a full reply shows a removal above any approximate chunk's. */
 const PENDING_LISTED = CHUNK_ENTRIES + 1;
+
+const NOTHING_EXPIRED: ParkedExpiryTotals = { expired: 0, unknown: 0 };
 
 const GAP_FIELDS = ["never", "neverAtMost", "pending", "unknown"] as const;
 
@@ -161,7 +164,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 			const subscription = subscriptionOfGroup(topic, group);
 			return subscription === undefined
 				? []
-				: [{ subscription, totals: totalsOf(count) }];
+				: [{ subscription, totals: totalsOf(count), parked: NOTHING_EXPIRED }];
 		});
 	}
 }

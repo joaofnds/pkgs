@@ -1,16 +1,25 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { DeliveryMode } from "../domain/delivery-mode";
+import { RetryPolicy } from "../domain/retry-policy";
+import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
-import { TopicSettings } from "../domain/topology-entry";
-import { GapTotals, SweptGap } from "../ports/retention-sweep";
+import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
+import { Bytes } from "../ports/codec";
+import { GapTotals, ParkedExpiry, SweptGap } from "../ports/retention-sweep";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { RecordingRetentionSweep } from "../test-support/recording-retention-sweep";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
+import { FakeServer } from "../testing/fake-server";
+import { FakeTopologyStore, UNGUARDED } from "../testing/fake-topology-store";
+import { RecordingHandler } from "../testing/recording-handler";
 import { RetentionSweeper } from "./retention-sweeper";
 import { ServerClock } from "./server-clock";
 
 const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const NONE_EXPIRED = { expired: 0, unknown: 0 };
 const SERVER_AHEAD_MS = 5_000;
 const orders = new Topic("orders");
 const refunds = new Topic("refunds");
@@ -32,14 +41,18 @@ function window(
 describe(RetentionSweeper, () => {
 	let clock: FakeClock;
 	let store: RecordingRetentionSweep;
+	let server: FakeServer;
 	let failures: { topic: Topic; cause: unknown }[];
 	let counted: SweptGap[];
+	let expired: ParkedExpiry[];
 
 	beforeEach(() => {
 		clock = new FakeClock(new Date(1_000_000_000));
 		store = new RecordingRetentionSweep();
+		server = new FakeServer();
 		failures = [];
 		counted = [];
+		expired = [];
 	});
 
 	function sweeper(fraction = 0.5): RetentionSweeper {
@@ -52,8 +65,10 @@ describe(RetentionSweeper, () => {
 			clock,
 			random: new FakeRandom(fraction),
 			serverClock,
+			topology: new FakeTopologyStore(server, clock, UNGUARDED),
 			failed: (topic, cause) => failures.push({ topic, cause }),
 			counted: (gap) => counted.push(gap),
+			expired: (expiry) => expired.push(expiry),
 		});
 		sweeper.track(orders);
 		return sweeper;
@@ -62,6 +77,29 @@ describe(RetentionSweeper, () => {
 	async function elapse(ms: number): Promise<void> {
 		clock.advance(ms);
 		await nextTurn();
+	}
+
+	function declared(
+		name: string,
+		options: { delivery?: DeliveryMode; parkingAgeMs?: number } = {},
+	): Subscription {
+		return new Subscription({
+			topic: orders,
+			namespace: "billing",
+			name,
+			handler: new RecordingHandler(),
+			retry: new RetryPolicy({ maxAttempts: 1 }),
+			delivery: options.delivery ?? DeliveryMode.Competing,
+			parkingAgeMs: options.parkingAgeMs,
+		});
+	}
+
+	function recorded(subscription: SubscriptionAddress, entry: Bytes): void {
+		server.createEntry({ kind: "subscription", subscription }, entry);
+	}
+
+	function address(subscription: Subscription): SubscriptionAddress {
+		return new SubscriptionAddress(subscription);
 	}
 
 	it("sweeps a topic it uses once its period passes, at its age before server time", async () => {
@@ -79,8 +117,92 @@ describe(RetentionSweeper, () => {
 				periodMs: MINUTE_MS,
 				signal: expect.any(AbortSignal),
 				counted: expect.any(Function),
+				parkings: [],
+				expired: expect.any(Function),
 			},
 		]);
+	});
+
+	it("sweeps the parking of each subscription the topic's index lists, at its recorded parking age before server time", async () => {
+		const charge = declared("charge", { parkingAgeMs: HOUR_MS });
+		const refund = declared("refund", { parkingAgeMs: 2 * HOUR_MS });
+		for (const subscription of [charge, refund])
+			recorded(
+				address(subscription),
+				TopologyEntry.forSubscription(subscription, 0).encode(),
+			);
+		const started = sweeper(0);
+		started.govern(window(MINUTE_MS));
+		started.start();
+
+		await elapse(4_800);
+
+		const serverNowMs = clock.now().getTime() + SERVER_AHEAD_MS;
+		expect(store.sweeps.map(({ parkings }) => parkings)).toEqual([
+			[
+				{ subscription: address(charge), cutoffMs: serverNowMs - HOUR_MS },
+				{
+					subscription: address(refund),
+					cutoffMs: serverNowMs - 2 * HOUR_MS,
+				},
+			],
+		]);
+	});
+
+	it.each([
+		[
+			"a broadcast subscription, which parks nothing",
+			(subscription: Subscription) =>
+				TopologyEntry.forSubscription(
+					declared(subscription.name, { delivery: DeliveryMode.Broadcast }),
+					0,
+				).encode(),
+		],
+		[
+			"a retired subscription, whose parking the retire deleted",
+			(subscription: Subscription) =>
+				TopologyEntry.forSubscription(subscription, 0).retire().encode(),
+		],
+		[
+			"a subscription whose entry it cannot read",
+			() => new TextEncoder().encode("{}"),
+		],
+	])("sweeps no parking of %s", async (_, entry) => {
+		const charge = declared("charge");
+		recorded(address(charge), entry(charge));
+		const started = sweeper(0);
+		started.govern(window(MINUTE_MS));
+		started.start();
+
+		await elapse(4_800);
+
+		expect(store.sweeps.map(({ parkings }) => parkings)).toEqual([[]]);
+	});
+
+	it("sweeps no parking of a subscription the index lists with no entry", async () => {
+		server.seedIndexMember(charge);
+		const started = sweeper(0);
+		started.govern(window(MINUTE_MS));
+		started.start();
+
+		await elapse(4_800);
+
+		expect(store.sweeps.map(({ parkings }) => parkings)).toEqual([[]]);
+	});
+
+	it("reports each count of expired parked messages a sweep adds", async () => {
+		const expiries: ParkedExpiry[] = [
+			{ subscription: charge, count: 4, bound: "exact" },
+			{ subscription: charge, count: 1, bound: "unknown" },
+		];
+		store.expireOnSweep(expiries);
+		const started = sweeper(0);
+		started.govern(window(MINUTE_MS));
+		started.start();
+
+		await elapse(4_800);
+
+		expect(expired).toEqual(expiries);
 	});
 
 	it.each([
@@ -123,14 +245,16 @@ describe(RetentionSweeper, () => {
 			removedWhilePending: { count: 1, bound: "exact" },
 			unknown: 0,
 		};
-		store.holdGaps([{ subscription: charge, totals }]);
+		store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
 		const started = sweeper(0);
 		started.govern(window(MINUTE_MS));
 		started.start();
 
 		await elapse(4_800);
 
-		expect(started.gaps()).toEqual([{ subscription: charge, totals }]);
+		expect(started.gaps()).toEqual([
+			{ subscription: charge, totals, parked: NONE_EXPIRED },
+		]);
 	});
 
 	it("reports each count a sweep adds to the gap totals", async () => {
@@ -238,7 +362,7 @@ describe(RetentionSweeper, () => {
 				removedWhilePending: { count: 0, bound: "exact" },
 				unknown: 0,
 			};
-			store.holdGaps([{ subscription: charge, totals }]);
+			store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
 			store.failWith(new Error("refused"));
 			const started = sweeper(0);
 			started.govern(window(MINUTE_MS));
@@ -246,7 +370,9 @@ describe(RetentionSweeper, () => {
 
 			await elapse(4_800);
 
-			expect(started.gaps()).toEqual([{ subscription: charge, totals }]);
+			expect(started.gaps()).toEqual([
+				{ subscription: charge, totals, parked: NONE_EXPIRED },
+			]);
 		});
 
 		it("reports the failure and sweeps again next period", async () => {

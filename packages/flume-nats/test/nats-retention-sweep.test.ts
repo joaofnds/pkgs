@@ -216,6 +216,8 @@ describe(NatsRetentionSweep, () => {
 			periodMs,
 			signal,
 			counted,
+			parkings: [],
+			expired: () => {},
 		};
 		return by.sweep(sweep);
 	}
@@ -451,6 +453,7 @@ describe(NatsRetentionSweep, () => {
 					{
 						subscription: expect.objectContaining({ name: "charge" }),
 						totals: { ...NOTHING, neverDelivered: atMost(4) },
+						parked: { expired: 0, unknown: 0 },
 					},
 				],
 			});

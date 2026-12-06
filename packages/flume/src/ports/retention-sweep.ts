@@ -13,6 +13,30 @@ export interface TopicSweep {
 	readonly signal: AbortSignal;
 	/** Takes each count the sweep adds to a subscription's gap totals, once the write that adds it lands. */
 	readonly counted: (gap: SweptGap) => void;
+	/** The parking of each subscription of the topic that parks, its own service's or another's. */
+	readonly parkings: readonly ParkingSweep[];
+	/** Takes each count the sweep adds to a subscription's expired parked messages, once the write that adds it lands. */
+	readonly expired: (expiry: ParkedExpiry) => void;
+}
+
+export interface ParkingSweep {
+	readonly subscription: SubscriptionAddress;
+	/** Server time, in ms, before which a parked message has passed the subscription's parking age. */
+	readonly cutoffMs: number;
+}
+
+/** Parked messages one sweep removed past their parking age, or, bound unknown, removals no count could size. */
+export interface ParkedExpiry {
+	readonly subscription: SubscriptionAddress;
+	readonly count: number;
+	readonly bound: "exact" | "unknown";
+}
+
+/** The parked messages the broker removed past their parking age since the subscription was created. */
+export interface ParkedExpiryTotals {
+	readonly expired: number;
+	/** How many removals no count could size. */
+	readonly unknown: number;
 }
 
 /** Whether a count is the number removed, or a number the removals did not exceed. */
@@ -51,14 +75,17 @@ export type SweptGap =
 export interface SubscriptionGaps {
 	readonly subscription: SubscriptionAddress;
 	readonly totals: GapTotals;
+	readonly parked: ParkedExpiryTotals;
 }
 
 export interface RetentionSweep {
 	/**
 	 * Removes what the topic holds from before the cutoff, and counts each
 	 * removal a subscription had not confirmed as a gap of that subscription.
+	 * Removes each parking's messages from before its cutoff, and counts them
+	 * as the subscription's expired parked messages.
 	 */
 	sweep(sweep: TopicSweep): Promise<void>;
-	/** The gap totals the broker holds for the subscriptions of the topic. */
+	/** The gap and expired parked totals the broker holds for the subscriptions of the topic. */
 	gaps(topic: Topic): Promise<readonly SubscriptionGaps[]>;
 }
