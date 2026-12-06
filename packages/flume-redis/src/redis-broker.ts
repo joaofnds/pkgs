@@ -70,7 +70,10 @@ type Publishing =
 			readonly connection: RedisConnection;
 			readonly confirmation: WriteConfirmation;
 	  }
-	| { readonly deduplicated: true; readonly pool: RedisDeduplicationPool };
+	| {
+			readonly deduplicated: true;
+			readonly pool: RedisDeduplicationPool<RedisConnection>;
+	  };
 
 export class RedisBroker implements Broker {
 	private readonly control: RedisConnection;
