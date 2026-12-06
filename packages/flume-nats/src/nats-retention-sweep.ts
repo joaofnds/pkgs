@@ -1,7 +1,9 @@
 import {
 	GapCount,
 	GapTotals,
+	ParkedExpiry,
 	ParkedExpiryTotals,
+	ParkingSweep,
 	RetentionSweep,
 	SubscriptionGaps,
 	SweptGap,
@@ -19,7 +21,10 @@ import {
 	StreamInfo,
 } from "@nats-io/jetstream";
 import {
+	consumerName,
 	gapRecordSubject,
+	parkingStreamName,
+	parkingSubject,
 	subscriptionOfConsumer,
 	TOPOLOGY_STREAM,
 	topicStreamName,
@@ -39,11 +44,19 @@ interface Totals {
 	readonly unknown: number;
 }
 
+const NO_GAPS: Totals = {
+	neverDelivered: 0,
+	removedWhilePending: 0,
+	unknown: 0,
+};
+
 interface GapRecord {
 	readonly totals: Readonly<Record<string, Totals>>;
+	readonly parked?: Readonly<Record<string, ParkedExpiryTotals>>;
 	readonly intent?: {
 		readonly purgeBelow: number;
 		readonly counts: Readonly<Record<string, Totals>>;
+		readonly parkings?: Readonly<Record<string, number>>;
 	};
 }
 
@@ -55,14 +68,16 @@ interface StoredRecord {
 
 /**
  * Purges a topic's messages stored before the cutoff, and counts what each
- * subscription lost into the topic's gap record. Every write to the record is
+ * subscription lost into the topic's gap record. Then it purges each
+ * subscription's parked messages stored before its parking's cutoff, and
+ * counts them into its expired parked messages. Every write to the record is
  * a compare-and-set on its last sequence.
  */
 export class NatsRetentionSweep implements RetentionSweep {
 	constructor(private readonly session: () => JetStreamSession) {}
 
 	async sweep(sweep: TopicSweep): Promise<void> {
-		const { topic, cutoffMs, periodMs, signal, counted } = sweep;
+		const { topic, cutoffMs, periodMs, signal, counted, expired } = sweep;
 		const { manager } = this.session();
 		const stream = topicStreamName(topic);
 		if (signal.aborted) return;
@@ -71,7 +86,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 		const info = await streamInfo(manager, stream);
 		if (info === undefined) return;
 
-		const { intent } = stored.record;
+		const { totals, parked = {}, intent } = stored.record;
 		if (intent !== undefined) {
 			if (stored.writtenAtMs >= serverTimeMs(info) - 2 * periodMs) return;
 
@@ -79,50 +94,60 @@ export class NatsRetentionSweep implements RetentionSweep {
 				first: info.state.first_seq,
 				purgeBelow: intent.purgeBelow,
 			});
+			await purgedParkings(manager, topic, intent.parkings ?? {});
+			const lost = unknownExpiries(topic, intent.parkings ?? {});
 			await this.write(topic, stored.sequence, {
-				totals: added(stored.record.totals, intent.counts),
+				totals: added(totals, intent.counts),
+				parked: parkedAdded(parked, lost),
 			});
 			for (const gap of sweptGaps(topic, intent.counts)) counted(gap);
+			for (const expiry of lost) expired(expiry);
 			return this.sweep(sweep);
 		}
 
 		const first = info.state.first_seq;
 		const purgeBelow =
 			(await sequenceAt(manager, stream, cutoffMs)) ?? info.state.last_seq + 1;
-		if (purgeBelow <= first) return;
+		const parkings = await parkingSequences(manager, topic, sweep.parkings);
+		if (purgeBelow <= first && Object.keys(parkings).length === 0) return;
 
 		const counts: Record<string, Totals> = {};
-		for await (const consumer of manager.consumers.list(stream)) {
-			counts[consumer.name] = {
-				...positionGaps(positionOf(consumer), { first, purgeBelow }),
-				unknown: 0,
-			};
-		}
+		if (purgeBelow > first)
+			for await (const consumer of manager.consumers.list(stream)) {
+				counts[consumer.name] = {
+					...positionGaps(positionOf(consumer), { first, purgeBelow }),
+					unknown: 0,
+				};
+			}
 
 		const intended = await this.write(topic, stored.sequence, {
 			...stored.record,
-			intent: { purgeBelow, counts },
+			intent: { purgeBelow, counts, parkings },
 		});
 		await purgedBelow(manager, stream, { first, purgeBelow });
+		const purged = await purgedParkings(manager, topic, parkings);
 
 		await this.write(topic, intended, {
-			totals: added(stored.record.totals, counts),
+			totals: added(totals, counts),
+			parked: parkedAdded(parked, purged),
 		});
 		for (const gap of sweptGaps(topic, counts)) counted(gap);
+		for (const expiry of purged) expired(expiry);
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
-		const { record } = await this.read(topic);
+		const { totals, parked = {} } = (await this.read(topic)).record;
+		const consumers = new Set([...Object.keys(totals), ...Object.keys(parked)]);
 
-		return Object.entries(record.totals).flatMap(([consumer, totals]) => {
+		return [...consumers].flatMap((consumer) => {
 			const subscription = subscriptionOfConsumer(topic, consumer);
 			return subscription === undefined
 				? []
 				: [
 						{
 							subscription,
-							totals: upperBounds(totals),
-							parked: NOTHING_EXPIRED,
+							totals: upperBounds(totals[consumer] ?? NO_GAPS),
+							parked: parked[consumer] ?? NOTHING_EXPIRED,
 						},
 					];
 		});
@@ -187,6 +212,81 @@ async function purgedBelow(
 		below = Math.min(below + PURGE_STEP, purgeBelow);
 		await manager.streams.purge(stream, { seq: below });
 	}
+}
+
+/**
+ * Each subscription's parking sequence, the first the parking stream stored at
+ * or after its cutoff, for each parking that holds anything below it. A purge
+ * filtered to the subscription's subject below that sequence removes exactly
+ * its messages stored before the cutoff.
+ */
+async function parkingSequences(
+	manager: JetStreamManager,
+	topic: Topic,
+	parkings: readonly ParkingSweep[],
+): Promise<Record<string, number>> {
+	const info = await streamInfo(manager, parkingStreamName(topic));
+	if (info === undefined) return {};
+
+	const sequences: Record<string, number> = {};
+	for (const { subscription, cutoffMs } of parkings) {
+		const below =
+			(await sequenceAt(manager, info.config.name, cutoffMs)) ??
+			info.state.last_seq + 1;
+		if (below > info.state.first_seq)
+			sequences[consumerName(subscription)] = below;
+	}
+	return sequences;
+}
+
+/** Purges each subscription's parking subject below its parking sequence, and returns what each purge removed. */
+async function purgedParkings(
+	manager: JetStreamManager,
+	topic: Topic,
+	parkings: Readonly<Record<string, number>>,
+): Promise<ParkedExpiry[]> {
+	const expiries: ParkedExpiry[] = [];
+	for (const [consumer, seq] of Object.entries(parkings)) {
+		const subscription = subscriptionOfConsumer(topic, consumer);
+		if (subscription === undefined) continue;
+
+		const { purged } = await manager.streams.purge(parkingStreamName(topic), {
+			filter: parkingSubject(subscription),
+			seq,
+		});
+		if (purged > 0)
+			expiries.push({ subscription, count: purged, bound: "exact" });
+	}
+	return expiries;
+}
+
+/** A dead sweep's purge replies are gone, so each parking it recorded lost an unknown number of expired messages. */
+function unknownExpiries(
+	topic: Topic,
+	parkings: Readonly<Record<string, number>>,
+): ParkedExpiry[] {
+	return Object.keys(parkings).flatMap((consumer): ParkedExpiry[] => {
+		const subscription = subscriptionOfConsumer(topic, consumer);
+		return subscription === undefined
+			? []
+			: [{ subscription, count: 1, bound: "unknown" }];
+	});
+}
+
+function parkedAdded(
+	parked: Readonly<Record<string, ParkedExpiryTotals>>,
+	expiries: readonly ParkedExpiry[],
+): Record<string, ParkedExpiryTotals> {
+	const sum: Record<string, ParkedExpiryTotals> = { ...parked };
+	for (const { subscription, count, bound } of expiries) {
+		const consumer = consumerName(subscription);
+		const current = sum[consumer] ?? NOTHING_EXPIRED;
+		sum[consumer] =
+			bound === "exact"
+				? { ...current, expired: current.expired + count }
+				: { ...current, unknown: current.unknown + count };
+	}
+	return sum;
 }
 
 async function sequenceAt(

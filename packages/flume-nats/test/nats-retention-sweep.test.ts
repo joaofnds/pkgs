@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
 	GapCount,
 	GapTotals,
+	ParkedExpiry,
+	ParkingSweep,
 	SubscriptionAddress,
 	SweptGap,
 	SystemRandom,
@@ -15,10 +17,18 @@ import {
 	JetStreamManager,
 	jetstream,
 	jetstreamManager,
+	MsgRequest,
+	NextMsgRequest,
 	PurgeOpts,
 } from "@nats-io/jetstream";
 import { connect, NatsConnection } from "@nats-io/transport-node";
-import { topicStreamName, topicSubject } from "../src/nats-names";
+import {
+	parkingStreamName,
+	parkingSubject,
+	parkingSubjects,
+	topicStreamName,
+	topicSubject,
+} from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import {
 	JetStreamSession,
@@ -37,6 +47,12 @@ const NOTHING: GapTotals = {
 	removedWhilePending: { count: 0, bound: "exact" },
 	unknown: 0,
 };
+
+/** The stream get answers `next_by_subj`, though @nats-io/jetstream types its query as `seq` or `last_by_subj`. */
+function nextOn(subject: string, seq: number): MsgRequest {
+	const query: NextMsgRequest = { seq, next_by_subj: subject };
+	return query as unknown as MsgRequest;
+}
 
 function atMost(count: number): GapCount {
 	return { count, bound: "atMost" };
@@ -102,6 +118,8 @@ interface SweepOptions {
 	readonly signal?: AbortSignal;
 	readonly by?: NatsRetentionSweep;
 	readonly counted?: (gap: SweptGap) => void;
+	readonly parkings?: readonly ParkingSweep[];
+	readonly expired?: (expiry: ParkedExpiry) => void;
 }
 
 describe(NatsRetentionSweep, () => {
@@ -207,6 +225,8 @@ describe(NatsRetentionSweep, () => {
 			signal = new AbortController().signal,
 			by = retention,
 			counted = () => {},
+			parkings = [],
+			expired = () => {},
 		}: SweepOptions = {},
 	) {
 		const sweep: TopicSweep = {
@@ -216,8 +236,8 @@ describe(NatsRetentionSweep, () => {
 			periodMs,
 			signal,
 			counted,
-			parkings: [],
-			expired: () => {},
+			parkings,
+			expired,
 		};
 		return by.sweep(sweep);
 	}
@@ -241,6 +261,63 @@ describe(NatsRetentionSweep, () => {
 			namespace: "billing",
 			name: "charge",
 		});
+	}
+
+	function audit(topic: Topic): SubscriptionAddress {
+		return new SubscriptionAddress({
+			topic,
+			namespace: "billing",
+			name: "audit",
+		});
+	}
+
+	/** Parks each message on the parking of `subscription` in a millisecond of its own and returns their sequences. */
+	async function parked(
+		subscription: SubscriptionAddress,
+		count = STORED,
+	): Promise<number[]> {
+		await manager.streams.add({
+			name: parkingStreamName(subscription.topic),
+			subjects: [parkingSubjects(subscription.topic)],
+		});
+		const sequences: number[] = [];
+		for (let message = 1; message <= count; message += 1) {
+			const { seq } = await client.publish(
+				parkingSubject(subscription),
+				`${message}`,
+			);
+			sequences.push(seq);
+			await Bun.sleep(2);
+		}
+		return sequences;
+	}
+
+	async function parkedAtMs(topic: Topic, seq: number): Promise<number> {
+		const message = await manager.streams.getMessage(parkingStreamName(topic), {
+			seq,
+		});
+		if (message === null) throw new Error(`nothing parked at ${seq}`);
+		return message.time.getTime();
+	}
+
+	async function stillParked(
+		subscription: SubscriptionAddress,
+	): Promise<number[]> {
+		const sequences: number[] = [];
+		for (let from = 1; ;) {
+			const message = await manager.streams.getMessage(
+				parkingStreamName(subscription.topic),
+				nextOn(parkingSubject(subscription), from),
+			);
+			if (message === null) return sequences;
+			sequences.push(message.seq);
+			from = message.seq + 1;
+		}
+	}
+
+	async function expiredOf(topic: Topic, name: string) {
+		const gaps = await retention.gaps(topic);
+		return gaps.find(({ subscription }) => subscription.name === name)?.parked;
 	}
 
 	async function remaining(topic: Topic): Promise<number[]> {
@@ -503,6 +580,181 @@ describe(NatsRetentionSweep, () => {
 			await sweepOf(topic, cutoffMs, { periodMs: SHORT_PERIOD_MS });
 
 			expect(await remaining(topic)).toEqual([1, 2, 3, 4, 5]);
+		});
+	});
+
+	describe("when a subscription's parking holds messages past its parking age", () => {
+		it("purges each parked message stored before the parking's cutoff", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			const sequences = await parked(charge(topic));
+			const cutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
+
+			await sweepOf(topic, 0, {
+				parkings: [{ subscription: charge(topic), cutoffMs }],
+			});
+
+			expect(await stillParked(charge(topic))).toEqual(sequences.slice(3));
+		});
+
+		it("adds what it purged to the subscription's expired parked messages and reports it once the write lands", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			const sequences = await parked(charge(topic));
+			const cutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
+			const expired: ParkedExpiry[] = [];
+
+			await sweepOf(topic, 0, {
+				parkings: [{ subscription: charge(topic), cutoffMs }],
+				expired: (expiry) => expired.push(expiry),
+			});
+
+			expect({ gaps: await retention.gaps(topic), expired }).toEqual({
+				gaps: [
+					{
+						subscription: charge(topic),
+						totals: NOTHING,
+						parked: { expired: 3, unknown: 0 },
+					},
+				],
+				expired: [{ subscription: charge(topic), count: 3, bound: "exact" }],
+			});
+		});
+
+		it("purges each subscription's parking at its own cutoff", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			const charged = await parked(charge(topic));
+			const audited = await parked(audit(topic));
+
+			await sweepOf(topic, 0, {
+				parkings: [
+					{
+						subscription: charge(topic),
+						cutoffMs: await parkedAtMs(topic, charged[1] ?? 0),
+					},
+					{
+						subscription: audit(topic),
+						cutoffMs: await parkedAtMs(topic, audited[4] ?? 0),
+					},
+				],
+			});
+
+			expect({
+				charge: await stillParked(charge(topic)),
+				audit: await stillParked(audit(topic)),
+				gaps: {
+					charge: await expiredOf(topic, "charge"),
+					audit: await expiredOf(topic, "audit"),
+				},
+			}).toEqual({
+				charge: charged.slice(1),
+				audit: audited.slice(4),
+				gaps: {
+					charge: { expired: 1, unknown: 0 },
+					audit: { expired: 4, unknown: 0 },
+				},
+			});
+		});
+
+		it("keeps the gap totals and the expired parked messages of every sweep", async () => {
+			const topic = uniqueTopic();
+			const topicCutoffMs = await stored(topic);
+			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+			const sequences = await parked(charge(topic));
+			await sweepOf(topic, 0, {
+				parkings: [
+					{
+						subscription: charge(topic),
+						cutoffMs: await parkedAtMs(topic, sequences[1] ?? 0),
+					},
+				],
+			});
+
+			await sweepOf(topic, topicCutoffMs, {
+				parkings: [
+					{
+						subscription: charge(topic),
+						cutoffMs: await parkedAtMs(topic, sequences[3] ?? 0),
+					},
+				],
+			});
+			await sweepOf(topic, topicCutoffMs);
+
+			expect(await retention.gaps(topic)).toEqual([
+				{
+					subscription: charge(topic),
+					totals: { ...NOTHING, neverDelivered: atMost(3) },
+					parked: { expired: 3, unknown: 0 },
+				},
+			]);
+		});
+
+		it("sweeps a subscription with no parking without failing", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+
+			await sweepOf(topic, 0, {
+				parkings: [{ subscription: charge(topic), cutoffMs: Date.now() }],
+			});
+
+			expect(await retention.gaps(topic)).toEqual([]);
+		});
+
+		it("removes nothing from the parking when its period has passed before it starts", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			const sequences = await parked(charge(topic));
+			const ended = new AbortController();
+			ended.abort();
+
+			await sweepOf(topic, 0, {
+				signal: ended.signal,
+				parkings: [{ subscription: charge(topic), cutoffMs: Date.now() }],
+			});
+
+			expect(await stillParked(charge(topic))).toEqual(sequences);
+		});
+	});
+
+	describe("when an earlier sweep died between recording a parking purge and its count", () => {
+		it("completes that purge and records an unknown number of expired parked messages once twice the period has passed", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			const sequences = await parked(charge(topic));
+			const cutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
+			const died = new NatsRetentionSweep(() => ({
+				manager: purgeRefused(manager),
+				client,
+				state: { connected: true },
+			}));
+			await sweepOf(topic, 0, {
+				by: died,
+				parkings: [{ subscription: charge(topic), cutoffMs }],
+			}).catch(() => {});
+			await Bun.sleep(2 * SHORT_PERIOD_MS + 100);
+			const expired: ParkedExpiry[] = [];
+
+			await sweepOf(topic, 0, {
+				periodMs: SHORT_PERIOD_MS,
+				expired: (expiry) => expired.push(expiry),
+			});
+
+			expect({
+				parked: await stillParked(charge(topic)),
+				gaps: await retention.gaps(topic),
+				expired,
+			}).toEqual({
+				parked: sequences.slice(3),
+				gaps: [
+					{
+						subscription: charge(topic),
+						totals: NOTHING,
+						parked: { expired: 0, unknown: 1 },
+					},
+				],
+				expired: [{ subscription: charge(topic), count: 1, bound: "unknown" }],
+			});
 		});
 	});
 
