@@ -1,7 +1,20 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { GapTotals, SystemRandom, Topic, TopicSweep } from "@joaofnds/flume";
+import {
+	GapTotals,
+	RetentionStrategy,
+	SubscriptionAddress,
+	SystemRandom,
+	Topic,
+	TopicSweep,
+} from "@joaofnds/flume";
 import { createConnection, RedisConnection } from "../src/redis-connection";
-import { gapsKey, sweepIntentKey, topicStreamKey } from "../src/redis-keys";
+import {
+	gapsKey,
+	redriveStreamKey,
+	subscriptionIndexKey,
+	sweepIntentKey,
+	topicStreamKey,
+} from "../src/redis-keys";
 import { RedisRetentionSweep } from "../src/redis-retention-sweep";
 import { RedisTransactions } from "../src/redis-transactions";
 import { brokerUrl } from "./broker-url";
@@ -184,11 +197,13 @@ describe(RedisRetentionSweep, () => {
 	function sweepOf(
 		topic: Topic,
 		{
+			strategy = "window",
 			cutoffMs = CUTOFF_MS,
 			periodMs = PERIOD_MS,
 			signal = new AbortController().signal,
 			by = retention,
 		}: {
+			strategy?: RetentionStrategy;
 			cutoffMs?: number;
 			periodMs?: number;
 			signal?: AbortSignal;
@@ -197,12 +212,47 @@ describe(RedisRetentionSweep, () => {
 	) {
 		const sweep: TopicSweep = {
 			topic,
-			strategy: "window",
+			strategy,
 			cutoffMs,
 			periodMs,
 			signal,
 		};
 		return by.sweep(sweep);
+	}
+
+	/** Puts three redriven messages on the route of `charge`, which its group acknowledges as told. */
+	async function redriven(
+		topic: Topic,
+		route: { group: boolean; acknowledged: number },
+	): Promise<string> {
+		const charge = new SubscriptionAddress({
+			topic,
+			namespace: "billing",
+			name: "charge",
+		});
+		const stream = redriveStreamKey(charge);
+		await control.sAdd(subscriptionIndexKey(topic), "billing:charge");
+		for (const ms of [1_000, 2_000, 3_000])
+			await control.xAdd(stream, `${ms}-0`, { envelope: `${ms}` });
+		if (!route.group) return stream;
+
+		await control.xGroupCreate(stream, "billing:charge", "0");
+		const reply = await control.xReadGroup(
+			"billing:charge",
+			"competing",
+			{ key: stream, id: ">" },
+			{ COUNT: route.acknowledged },
+		);
+		const read = (reply ?? []).flatMap(({ messages }) =>
+			messages.map(({ id }) => id),
+		);
+		await control.xAck(stream, "billing:charge", read);
+		return stream;
+	}
+
+	async function idsOf(stream: string): Promise<string[]> {
+		const entries = await control.xRange(stream, "-", "+");
+		return (entries ?? []).map(({ id }) => id);
 	}
 
 	async function intentWrittenAgo(topic: Topic, ageMs: number): Promise<void> {
@@ -419,6 +469,74 @@ describe(RedisRetentionSweep, () => {
 		await sweepOf(topic);
 
 		expect(await retention.gaps(topic)).toEqual([]);
+	});
+
+	it("keeps what the subscriptions of a window topic acknowledged inside its age", async () => {
+		const topic = uniqueTopic();
+		const ids = await stored(topic);
+		await group(topic, "charge", { read: 5, acknowledged: 5 });
+
+		await sweepOf(topic, { cutoffMs: 0 });
+
+		expect(await remaining(topic)).toEqual(ids);
+	});
+
+	describe("when its topic keeps messages until every subscription acknowledges them", () => {
+		it("removes what every subscription acknowledged, inside its age", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic);
+			await group(topic, "charge", { read: 5, acknowledged: 3 });
+
+			await sweepOf(topic, { strategy: "untilAcknowledged", cutoffMs: 0 });
+
+			expect(await remaining(topic)).toEqual(ids.slice(3));
+		});
+
+		it("removes everything when the topic has no subscription", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+
+			await sweepOf(topic, { strategy: "untilAcknowledged", cutoffMs: 0 });
+
+			expect(await remaining(topic)).toEqual([]);
+		});
+
+		it("sweeps a topic with no stream without failing", async () => {
+			const topic = uniqueTopic();
+
+			await sweepOf(topic, { strategy: "untilAcknowledged" });
+
+			expect(await retention.gaps(topic)).toEqual([]);
+		});
+	});
+
+	describe("when a subscription's redrive route holds messages", () => {
+		it("removes what the route's group acknowledged", async () => {
+			const topic = uniqueTopic();
+			const route = await redriven(topic, { group: true, acknowledged: 2 });
+
+			await sweepOf(topic, { cutoffMs: 0 });
+
+			expect(await idsOf(route)).toEqual(["3000-0"]);
+		});
+
+		it("keeps everything the route holds while its group is missing", async () => {
+			const topic = uniqueTopic();
+			const route = await redriven(topic, { group: false, acknowledged: 0 });
+
+			await sweepOf(topic, { cutoffMs: 0 });
+
+			expect(await idsOf(route)).toEqual(["1000-0", "2000-0", "3000-0"]);
+		});
+
+		it("sweeps a subscription with no route without failing", async () => {
+			const topic = uniqueTopic();
+			await control.sAdd(subscriptionIndexKey(topic), "billing:charge");
+
+			await sweepOf(topic, { cutoffMs: 0 });
+
+			expect(await retention.gaps(topic)).toEqual([]);
+		});
 	});
 
 	describe("when an earlier sweep died between its trim and its count", () => {

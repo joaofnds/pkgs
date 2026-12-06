@@ -18,7 +18,9 @@ import { createClient } from "redis";
 import { AcknowledgedTrim } from "../../src/acknowledged-trim";
 import { redisBroker } from "../../src/index";
 import { createConnection } from "../../src/redis-connection";
-import { topicStreamKey } from "../../src/redis-keys";
+import { sweepIntentKey, topicStreamKey } from "../../src/redis-keys";
+import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
+import { RedisTransactions } from "../../src/redis-transactions";
 import { brokerUrl } from "../broker-url";
 import { ServerFaults } from "../server-faults";
 
@@ -333,5 +335,47 @@ describe("RedisBroker over maxmemory", () => {
 			failures,
 			runsAhead,
 		}).toEqual({ length: 1, failures: [], runsAhead: 0 });
+	});
+
+	it("frees in its sweep what every subscription of a topic acknowledged, ahead of the steps the server refuses", async () => {
+		const topic = new Topic(`orders.${random.id()}`);
+		const stream = topicStreamKey(topic);
+		for (let order = 1; order <= 3; order += 1)
+			await inspector.xAdd(stream, "*", { envelope: `${order}` });
+		await inspector.xGroupCreate(stream, "billing:charge", "$");
+		await inspector.xAdd(sweepIntentKey(topic), "*", { at: "0" });
+		const control = createConnection({
+			url: brokerUrl(),
+			name: "sweep-over-maxmemory",
+			random,
+		});
+		const transaction = createConnection({
+			url: brokerUrl(),
+			name: "sweep-over-maxmemory-transaction",
+			random,
+		});
+		await Promise.all([control.connect(), transaction.connect()]);
+		const retention = new RedisRetentionSweep(
+			control,
+			new RedisTransactions(transaction),
+		);
+
+		try {
+			await using _ = await faults.overMaxmemory();
+			await retention
+				.sweep({
+					topic,
+					strategy: "untilAcknowledged",
+					cutoffMs: 0,
+					periodMs: 60_000,
+					signal: new AbortController().signal,
+				})
+				.catch(() => {});
+		} finally {
+			control.destroy();
+			transaction.destroy();
+		}
+
+		expect(await inspector.xLen(stream)).toBe(0);
 	});
 });

@@ -1,5 +1,6 @@
 import {
 	GapTotals,
+	RetentionStrategy,
 	RetentionSweep,
 	SubscriptionAddress,
 	SubscriptionGaps,
@@ -11,13 +12,16 @@ import { RedisConnection } from "./redis-connection";
 import {
 	gapsKey,
 	groupName,
+	redriveStreamKey,
 	retainedStartsKey,
+	subscriptionIndexKey,
 	subscriptionOfGroup,
 	sweepIntentKey,
 	topicStreamKey,
 } from "./redis-keys";
 import { RedisTransactions } from "./redis-transactions";
 import { StreamId } from "./stream-id";
+import { trimAcknowledged } from "./trim-acknowledged";
 
 const CHUNK_ENTRIES = 10_000;
 
@@ -52,8 +56,10 @@ type Chunk =
 	  };
 
 /**
- * Removes a topic's entries stored before the cutoff in chunks, and counts each
- * removed entry a subscription had not acknowledged into its gap totals.
+ * Removes what every subscription acknowledged from an untilAcknowledged
+ * topic's stream and from each subscription's redrive stream, then removes the
+ * topic's entries stored before the cutoff in chunks, and counts each removed
+ * entry a subscription had not acknowledged into its gap totals.
  */
 export class RedisRetentionSweep implements RetentionSweep {
 	constructor(
@@ -63,10 +69,12 @@ export class RedisRetentionSweep implements RetentionSweep {
 
 	async sweep({
 		topic,
+		strategy,
 		cutoffMs,
 		periodMs,
 		signal,
 	}: TopicSweep): Promise<void> {
+		await this.trimAcknowledgedStreams(topic, strategy);
 		await this.settleDeadIntents(topic, periodMs);
 
 		const cutoff = StreamId.parse(`${Math.ceil(cutoffMs)}-0`);
@@ -86,6 +94,31 @@ export class RedisRetentionSweep implements RetentionSweep {
 					? chunk.cutoff.toString()
 					: undefined;
 		}
+	}
+
+	/** Uses no transaction, so it runs ahead of the steps that need one and frees memory where the server refuses them. */
+	private async trimAcknowledgedStreams(
+		topic: Topic,
+		strategy: RetentionStrategy,
+	): Promise<void> {
+		if (strategy === "untilAcknowledged")
+			await this.trimPresent(topicStreamKey(topic), "everything");
+
+		const groups = await this.control.sMembers(subscriptionIndexKey(topic));
+		for (const group of groups) {
+			const subscription = subscriptionOfGroup(topic, group);
+			if (subscription !== undefined)
+				await this.trimPresent(redriveStreamKey(subscription), "nothing");
+		}
+	}
+
+	private async trimPresent(
+		stream: string,
+		withoutGroups: "everything" | "nothing",
+	): Promise<void> {
+		if ((await this.control.exists(stream)) === 0) return;
+
+		await trimAcknowledged(this.control, stream, withoutGroups);
 	}
 
 	/** An intent older than twice the period belongs to a sweep that died between its trim and its count. */
