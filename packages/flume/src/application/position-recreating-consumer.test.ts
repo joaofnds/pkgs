@@ -7,7 +7,7 @@ import { nextTurn } from "../test-support/event-loop-turn";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
-import { FakeServer } from "../testing/fake-server";
+import { FakeServer, instancePositionKey } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { PositionRecreatingConsumer } from "./position-recreating-consumer";
 
@@ -29,6 +29,8 @@ const charge = new Subscription({
 	delivery: DeliveryMode.Competing,
 });
 
+const INSTANCE_ID = "0000000000000001";
+
 describe(PositionRecreatingConsumer, () => {
 	let server: FakeServer;
 	let clock: FakeClock;
@@ -42,7 +44,7 @@ describe(PositionRecreatingConsumer, () => {
 		server = new FakeServer();
 		clock = new FakeClock();
 		broker = server.connect({
-			id: "0000000000000001",
+			id: INSTANCE_ID,
 			clock,
 			random: new FakeRandom(),
 		});
@@ -154,6 +156,53 @@ describe(PositionRecreatingConsumer, () => {
 				},
 				[],
 			]);
+		});
+	});
+
+	describe("when stopped while it creates the position again", () => {
+		let release: () => void;
+
+		beforeEach(() => {
+			const held = Promise.withResolvers<void>();
+			release = held.resolve;
+			recreate = async (sub) => {
+				await held.promise;
+				server.group(
+					instancePositionKey({ subscription: sub, instanceId: INSTANCE_ID }),
+					sub,
+				);
+			};
+		});
+
+		it("waits for the creation before it ends", async () => {
+			const handle = await running(refreshCache);
+			lose(refreshCache);
+			await nextTurn();
+
+			let stopped = false;
+			void handle.stop().then(() => {
+				stopped = true;
+			});
+			await nextTurn();
+
+			expect(stopped).toBe(false);
+		});
+
+		it("leaves no position and records no loss", async () => {
+			const handle = await running(refreshCache);
+			lose(refreshCache);
+			await nextTurn();
+
+			const stopped = handle.stop();
+			release();
+			await stopped;
+			await nextTurn();
+
+			expect({
+				positions: server.instancePositions(orders, 0),
+				lost,
+				terminal: await handle.lifetime.terminal,
+			}).toEqual({ positions: [], lost: [], terminal: { status: "stopped" } });
 		});
 	});
 

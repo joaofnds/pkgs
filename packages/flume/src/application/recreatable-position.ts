@@ -32,6 +32,7 @@ export interface PositionRecreation {
 export class RecreatablePosition implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime();
 	private readonly stopping = new AbortController();
+	private recovery: Promise<void> = Promise.resolve();
 	readonly lifetime: ConsumerObservation;
 
 	constructor(
@@ -63,6 +64,7 @@ export class RecreatablePosition implements PreparedConsumer {
 
 	async stop(): Promise<void> {
 		this.stopping.abort();
+		await this.recovery;
 		await this.current.stop();
 		this.owner.stop();
 	}
@@ -74,16 +76,20 @@ export class RecreatablePosition implements PreparedConsumer {
 		prepared.lifetime.observeSweepFailures((cause) =>
 			this.owner.sweepFailed(cause),
 		);
-		prepared.lifetime.observeTerminal((outcome) => void this.ended(outcome));
+		prepared.lifetime.observeTerminal((outcome) => this.ended(outcome));
 	}
 
-	private async ended(outcome: ConsumerOutcome): Promise<void> {
+	private ended(outcome: ConsumerOutcome): void {
 		if (this.stopping.signal.aborted || !isLoss(outcome)) {
 			this.settle(outcome);
 			return;
 		}
 
 		this.owner.stall();
+		this.recovery = this.recovered();
+	}
+
+	private async recovered(): Promise<void> {
 		try {
 			await this.recreated();
 		} catch (cause) {
@@ -97,7 +103,7 @@ export class RecreatablePosition implements PreparedConsumer {
 			await this.recreation.recreate(sub);
 			return true;
 		});
-		if (!recreated) return;
+		if (!recreated || this.stopping.signal.aborted) return;
 
 		this.recreation.lost(sub);
 		const next = await this.retrying(() => this.activated());
