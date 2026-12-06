@@ -1,6 +1,6 @@
 import { Retention, TopicDeclaration, TopologyStore } from "@joaofnds/flume";
 import { BrokerDecorator } from "../../src/broker-decorator";
-import { TopologyStoreDecorator } from "./topology-store-decorator";
+import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 class UnlimitedStore extends TopologyStoreDecorator {
 	override createTopic(declaration: TopicDeclaration): Promise<void> {

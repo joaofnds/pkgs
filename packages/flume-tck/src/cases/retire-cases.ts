@@ -1,8 +1,20 @@
-import { PublishRejectedError, RetireRejectedError } from "@joaofnds/flume";
+import {
+	MIN_RETENTION_AGE_MS,
+	PublishRejectedError,
+	Retention,
+	RetireRejectedError,
+} from "@joaofnds/flume";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { ending } from "../ending";
+import { PositionDeleteHold } from "../position-delete-hold";
 import { RecordEntry } from "../record-entry";
+
+/** The shortest age a topic keeps its messages, so a sweep runs every tenth of it. */
+const SWEPT = Retention.window({ maxAgeMs: MIN_RETENTION_AGE_MS });
+/** The longest period a sweep of a topic with the shortest age waits, a tenth of that age. */
+const LONGEST_SWEEP_PERIOD_MS = MIN_RETENTION_AGE_MS / 10;
 
 function stateOf(entry: RecordEntry | undefined): unknown {
 	return entry?.kind === "present" ? entry.state : entry;
@@ -27,6 +39,27 @@ async function declaredCharge(fixture: ContractFixture): Promise<void> {
 	earlier.topic(fixture.topic);
 	earlier.on(fixture.topic, "charge", fixture.handler());
 	await earlier.declare();
+}
+
+/** Starts an instance that declares the topic with the shortest age, so it sweeps the topic every few seconds. */
+async function sweeping(
+	fixture: ContractFixture,
+	positionDeletes?: PositionDeleteHold,
+): Promise<void> {
+	const app = fixture.instance({ positionDeletes });
+	app.topic(fixture.topic, { retention: SWEPT });
+	await app.start();
+}
+
+async function retiredCharge(fixture: ContractFixture): Promise<void> {
+	const declaring = fixture.instance();
+	declaring.topic(fixture.topic, { retention: SWEPT });
+	declaring.on(fixture.topic, "charge", fixture.handler());
+	await declaring.declare();
+
+	await fixture
+		.instance()
+		.retire([{ topic: fixture.topic, subscription: "charge" }]);
 }
 
 export const retireCases = {
@@ -251,4 +284,94 @@ export const retireCases = {
 			expected: { outcome: "retired", stream: false },
 		});
 	},
+
+	"deletes within one sweep period a position a start created after the retire deleted it":
+		async (fixture: ContractFixture) => {
+			await sweeping(fixture);
+			await retiredCharge(fixture);
+
+			await fixture.createResources("charge");
+
+			await fixture.readUntil(
+				"a sweep deletes the position created after the retire",
+				async () => !(await fixture.positionPresent("charge")),
+				{ afterMs: LONGEST_SWEEP_PERIOD_MS },
+			);
+		},
+
+	"ends a subscription recreated between a sweep's read of its retired entry and its delete as lost, and a second recreate restores it":
+		async (fixture: ContractFixture) => {
+			const hold = fixture.positionDeleteHold();
+			await sweeping(fixture, hold);
+			await retiredCharge(fixture);
+			await fixture.until(
+				"a sweep reads the retired entry and reaches its delete",
+				() => hold.held.items.includes("charge"),
+				{ afterMs: LONGEST_SWEEP_PERIOD_MS },
+			);
+			const probe = new FakeProbe();
+			const recreating = fixture.instance({ probe });
+			recreating.topic(fixture.topic, { retention: SWEPT });
+			const charge = recreating.on(fixture.topic, "charge", fixture.handler());
+			await recreating.declare({
+				recreate: [{ topic: fixture.topic, subscription: "charge" }],
+			});
+			await recreating.start();
+
+			hold.release();
+			await fixture.poll(
+				"the recreated subscription ends once the sweep deletes its position",
+				() => charge.state.status === "terminal",
+			);
+			const again = fixture.instance();
+			again.topic(fixture.topic, { retention: SWEPT });
+			again.on(fixture.topic, "charge", fixture.handler());
+			await again.declare({
+				recreate: [{ topic: fixture.topic, subscription: "charge" }],
+			});
+			const later = fixture.instance();
+			later.topic(fixture.topic, { retention: SWEPT });
+			const handled = fixture.handler();
+			later.on(fixture.topic, "charge", handled);
+			await later.start();
+			await later.emit(fixture.topic, "after", { id: "after-1" });
+			await fixture.until(
+				"the subscription recreated a second time handles a new event",
+				() => handled.events.items.length > 0,
+			);
+
+			assertClaim({
+				claim:
+					"the raced recreate ends the subscription as lost and reports it, and the second recreate restores it",
+				actual: {
+					raced: ending(charge.state),
+					reported: probe.consumerEndings.map(({ subscription, reason }) => ({
+						subscription,
+						reason,
+					})),
+					restored: handled.events.items.map((event) => event.id),
+				},
+				expected: {
+					raced: { reason: "lost", cause: "TopologyLostError" },
+					reported: [{ subscription: "charge", reason: "lost" }],
+					restored: ["after-1"],
+				},
+			});
+		},
+
+	"deletes within one sweep period every key of a retired topic a racing declaration created again":
+		async (fixture: ContractFixture) => {
+			await sweeping(fixture);
+			await fixture.instance().retire([{ topic: fixture.topic }]);
+
+			await fixture.createResources("charge");
+
+			await fixture.readUntil(
+				"a sweep deletes the stream and position created after the retire",
+				async () =>
+					!(await fixture.topicPresent()) &&
+					!(await fixture.positionPresent("charge")),
+				{ afterMs: LONGEST_SWEEP_PERIOD_MS },
+			);
+		},
 };

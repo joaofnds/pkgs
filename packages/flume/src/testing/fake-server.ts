@@ -413,12 +413,17 @@ export class FakeServer {
 		if (this.topicDeleteError !== undefined) throw this.topicDeleteError;
 
 		this.indexes.delete(topic.name);
+		for (const [key, { subscription }] of this.gapTotals)
+			if (subscription.topic.equals(topic)) this.gapTotals.delete(key);
 		this.deleteTopic(topic);
 	}
 
 	deletePositionByFlume(subscription: SubscriptionAddress): void {
 		if (this.positionDeleteError !== undefined) throw this.positionDeleteError;
 
+		const key = subscriptionKey(subscription);
+		this.parkedDeliveries.delete(key);
+		this.parkingStarts.set(key, this.published.length);
 		this.deletePosition(subscription);
 	}
 

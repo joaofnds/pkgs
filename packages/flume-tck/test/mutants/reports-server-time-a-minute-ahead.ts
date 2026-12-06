@@ -1,6 +1,6 @@
 import { TopologyStore } from "@joaofnds/flume";
 import { BrokerDecorator } from "../../src/broker-decorator";
-import { TopologyStoreDecorator } from "./topology-store-decorator";
+import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 const MINUTE_MS = 60 * 1000;
 

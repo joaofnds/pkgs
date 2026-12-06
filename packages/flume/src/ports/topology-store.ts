@@ -90,8 +90,9 @@ export interface TopologyStore {
 	 */
 	listSubscriptions(topic: Topic): Promise<readonly SubscriptionAddress[]>;
 	/**
-	 * Deletes the topic's stream, and its subscription index where the index is
-	 * kept apart from the record entries. A missing stream counts as deleted.
+	 * Deletes the topic's stream, its gap totals and sweep intents, and its
+	 * subscription index where the index is kept apart from the record entries.
+	 * A missing stream counts as deleted.
 	 */
 	deleteTopic(topic: Topic): Promise<void>;
 }

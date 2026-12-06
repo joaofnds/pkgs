@@ -1,7 +1,12 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { InvalidRecordEntryError } from "../domain/invalid-record-entry-error";
+import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
-import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
+import {
+	TopicSettings,
+	TopologyEntry,
+	TopologyEntryKind,
+} from "../domain/topology-entry";
 import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
 import { CancelTimer, Clock } from "../ports/clock";
 import { Random } from "../ports/random";
@@ -25,7 +30,10 @@ export interface RetentionSweeperOptions {
 	readonly clock: Clock;
 	readonly random: Random;
 	readonly serverClock: ServerClock;
-	readonly topology: Pick<TopologyStore, "listSubscriptions" | "readEntry">;
+	readonly topology: Pick<
+		TopologyStore,
+		"listSubscriptions" | "readEntry" | "deletePosition" | "deleteTopic"
+	>;
 	readonly failed: (topic: Topic, cause: unknown) => void;
 	readonly counted: (gap: SweptGap) => void;
 	readonly expired: (expiry: ParkedExpiry) => void;
@@ -118,11 +126,61 @@ export class RetentionSweeper {
 		periodMs: number,
 		signal: AbortSignal,
 	): Promise<void> {
-		if (!this.refused.has(topic.key()))
-			await this.remove(topic, retention, periodMs, signal);
+		try {
+			await this.clean(topic, retention, periodMs, signal);
+		} catch (cause) {
+			this.failed(topic, cause);
+		}
 
 		try {
 			this.totals.set(topic.key(), await this.options.store.gaps(topic));
+		} catch (cause) {
+			this.failed(topic, cause);
+		}
+	}
+
+	/** Deletes what a retire left of the topic, or each retired subscription's position, before it removes what retention no longer keeps. */
+	private async clean(
+		topic: Topic,
+		retention: TopicSettings,
+		periodMs: number,
+		signal: AbortSignal,
+	): Promise<void> {
+		const { topology } = this.options;
+		if (await this.topicRetired(topic)) {
+			for (const subscription of await topology.listSubscriptions(topic))
+				await topology.deletePosition(subscription);
+			await topology.deleteTopic(topic);
+			return;
+		}
+
+		const listed = await this.listed(topic);
+		for (const { subscription, entry } of listed)
+			if (entry?.state === "retired")
+				await this.deletePosition(topic, subscription);
+
+		if (!this.refused.has(topic.key()))
+			await this.remove(topic, retention, periodMs, signal, listed);
+	}
+
+	private async topicRetired(topic: Topic): Promise<boolean> {
+		const stored = await this.options.topology.readEntry({
+			kind: "topic",
+			topic,
+		});
+
+		return (
+			stored.kind === "present" &&
+			decoded(stored.bytes, "topic")?.state === "retired"
+		);
+	}
+
+	private async deletePosition(
+		topic: Topic,
+		subscription: SubscriptionAddress,
+	): Promise<void> {
+		try {
+			await this.options.topology.deletePosition(subscription);
 		} catch (cause) {
 			this.failed(topic, cause);
 		}
@@ -134,6 +192,7 @@ export class RetentionSweeper {
 		{ strategy, maxAgeMs }: TopicSettings,
 		periodMs: number,
 		signal: AbortSignal,
+		listed: readonly ListedSubscription[],
 	): Promise<void> {
 		const { store, serverClock, counted, expired } = this.options;
 		try {
@@ -146,7 +205,7 @@ export class RetentionSweeper {
 				periodMs,
 				signal,
 				counted,
-				parkings: await this.parkings(topic, nowMs),
+				parkings: parkings(listed, nowMs),
 				expired,
 			});
 		} catch (cause) {
@@ -156,13 +215,10 @@ export class RetentionSweeper {
 		}
 	}
 
-	/** Each subscription of the topic whose active entry says it parks, with its recorded parking age before `nowMs`. */
-	private async parkings(
-		topic: Topic,
-		nowMs: number,
-	): Promise<readonly ParkingSweep[]> {
+	/** Each subscription the topic's index lists, with its entry where this version can read one. */
+	private async listed(topic: Topic): Promise<readonly ListedSubscription[]> {
 		const { topology } = this.options;
-		const parkings: ParkingSweep[] = [];
+		const listed: ListedSubscription[] = [];
 
 		for (const subscription of await topology.listSubscriptions(topic)) {
 			const stored = await topology.readEntry({
@@ -170,19 +226,23 @@ export class RetentionSweeper {
 				subscription,
 			});
 			const entry =
-				stored.kind === "present" ? decoded(stored.bytes) : undefined;
-			const parkingAgeMs =
-				entry === undefined ? undefined : parkingAgeOf(entry);
-			if (parkingAgeMs !== undefined)
-				parkings.push({ subscription, cutoffMs: nowMs - parkingAgeMs });
+				stored.kind === "present"
+					? decoded(stored.bytes, "subscription")
+					: undefined;
+			listed.push({ subscription, entry });
 		}
 
-		return parkings;
+		return listed;
 	}
 
 	private failed(topic: Topic, cause: unknown): void {
 		if (!this.stopping.signal.aborted) this.options.failed(topic, cause);
 	}
+}
+
+interface ListedSubscription {
+	readonly subscription: SubscriptionAddress;
+	readonly entry?: TopologyEntry;
 }
 
 function sweepPeriodMs({ maxAgeMs }: TopicSettings): number {
@@ -191,10 +251,13 @@ function sweepPeriodMs({ maxAgeMs }: TopicSettings): number {
 	);
 }
 
-/** An entry this version cannot read is left to an instance that can, so it holds back no other parking's sweep. */
-function decoded(bytes: Uint8Array): TopologyEntry | undefined {
+/** An entry this version cannot read is left to an instance that can, so it holds back no other part of the sweep. */
+function decoded(
+	bytes: Uint8Array,
+	kind: TopologyEntryKind,
+): TopologyEntry | undefined {
 	try {
-		return TopologyEntry.decode(bytes, "subscription");
+		return TopologyEntry.decode(bytes, kind);
 	} catch (cause) {
 		if (
 			cause instanceof InvalidRecordEntryError ||
@@ -203,6 +266,22 @@ function decoded(bytes: Uint8Array): TopologyEntry | undefined {
 			return undefined;
 		throw cause;
 	}
+}
+
+/** Each listed subscription whose active entry says it parks, with its recorded parking age before `nowMs`. */
+function parkings(
+	listed: readonly ListedSubscription[],
+	nowMs: number,
+): readonly ParkingSweep[] {
+	const parkings: ParkingSweep[] = [];
+
+	for (const { subscription, entry } of listed) {
+		const parkingAgeMs = entry === undefined ? undefined : parkingAgeOf(entry);
+		if (parkingAgeMs !== undefined)
+			parkings.push({ subscription, cutoffMs: nowMs - parkingAgeMs });
+	}
+
+	return parkings;
 }
 
 function parkingAgeOf(entry: TopologyEntry): number | undefined {

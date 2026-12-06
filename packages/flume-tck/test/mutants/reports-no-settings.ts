@@ -4,7 +4,7 @@ import {
 	TopologyStore,
 } from "@joaofnds/flume";
 import { BrokerDecorator } from "../../src/broker-decorator";
-import { TopologyStoreDecorator } from "./topology-store-decorator";
+import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 class SettinglessStore extends TopologyStoreDecorator {
 	override async inspectTopic(

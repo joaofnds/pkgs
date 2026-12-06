@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode } from "../domain/delivery-mode";
+import { Retention } from "../domain/retention";
 import { RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
+import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
 import { Bytes } from "../ports/codec";
 import { GapTotals, ParkedExpiry, SweptGap } from "../ports/retention-sweep";
@@ -13,7 +15,11 @@ import { RecordingRetentionSweep } from "../test-support/recording-retention-swe
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
-import { FakeTopologyStore, UNGUARDED } from "../testing/fake-topology-store";
+import {
+	FakeTopologyStore,
+	TopologyGuards,
+	UNGUARDED,
+} from "../testing/fake-topology-store";
 import { RecordingHandler } from "../testing/recording-handler";
 import { RetentionSweeper } from "./retention-sweeper";
 import { ServerClock } from "./server-clock";
@@ -46,6 +52,7 @@ describe(RetentionSweeper, () => {
 	let failures: { topic: Topic; cause: unknown }[];
 	let counted: SweptGap[];
 	let expired: ParkedExpiry[];
+	let guards: TopologyGuards;
 
 	beforeEach(() => {
 		clock = new FakeClock(new Date(1_000_000_000));
@@ -54,6 +61,7 @@ describe(RetentionSweeper, () => {
 		failures = [];
 		counted = [];
 		expired = [];
+		guards = UNGUARDED;
 	});
 
 	function sweeper(fraction = 0.5): RetentionSweeper {
@@ -66,7 +74,7 @@ describe(RetentionSweeper, () => {
 			clock,
 			random: new FakeRandom(fraction),
 			serverClock,
-			topology: new FakeTopologyStore(server, clock, UNGUARDED),
+			topology: new FakeTopologyStore(server, clock, guards),
 			failed: (topic, cause) => failures.push({ topic, cause }),
 			counted: (gap) => counted.push(gap),
 			expired: (expiry) => expired.push(expiry),
@@ -330,6 +338,162 @@ describe(RetentionSweeper, () => {
 		await elapse(MINUTE_MS);
 
 		expect(store.sweeps).toEqual([]);
+	});
+
+	describe("when a subscription the topic's index lists is retired", () => {
+		function retiredWithPosition(name: string): Subscription {
+			const subscription = declared(name);
+			server.createTopic(orders);
+			server.createPosition(subscription, "new");
+			recorded(
+				address(subscription),
+				TopologyEntry.forSubscription(subscription, 0).retire().encode(),
+			);
+			return subscription;
+		}
+
+		it("deletes the subscription's position within one period", async () => {
+			const charge = retiredWithPosition("charge");
+			const started = sweeper(0);
+			started.govern(window(MINUTE_MS));
+			started.start();
+
+			await elapse(4_800);
+
+			expect(server.inspectPosition(charge)).toEqual({ kind: "absent" });
+		});
+
+		it("still sweeps the topic", async () => {
+			retiredWithPosition("charge");
+			const started = sweeper(0);
+			started.govern(window(MINUTE_MS));
+			started.start();
+
+			await elapse(4_800);
+
+			expect(store.sweeps.length).toBe(1);
+		});
+
+		describe("when deleting the position fails", () => {
+			it("reports the failure and still sweeps the topic", async () => {
+				const refused = new Error("refused");
+				retiredWithPosition("charge");
+				server.failPositionDeletesWith(refused);
+				const started = sweeper(0);
+				started.govern(window(MINUTE_MS));
+				started.start();
+
+				await elapse(4_800);
+
+				expect({ failures, sweeps: store.sweeps.length }).toEqual({
+					failures: [{ topic: orders, cause: refused }],
+					sweeps: 1,
+				});
+			});
+		});
+	});
+
+	describe("when the topic's entry is retired", () => {
+		function retiredTopic(): void {
+			server.createEntry(
+				{ kind: "topic", topic: orders },
+				TopologyEntry.forTopic(
+					new TopicDeclaration({
+						topic: orders,
+						owner: "billing",
+						retention: Retention.window({ maxAgeMs: MINUTE_MS }),
+					}),
+					0,
+				)
+					.retire()
+					.encode(),
+			);
+		}
+
+		it("deletes the topic and the position and parked messages of each subscription its index lists", async () => {
+			const charge = declared("charge");
+			server.createTopic(orders);
+			server.createPosition(charge, "new");
+			server.park(charge.parkingAddress(), Uint8Array.of(1), {
+				delivery: "1",
+				parkedAtMs: 0,
+			});
+			recorded(
+				address(charge),
+				TopologyEntry.forSubscription(charge, 0).encode(),
+			);
+			retiredTopic();
+			const started = sweeper(0);
+			started.govern(window(MINUTE_MS));
+			started.start();
+
+			await elapse(4_800);
+
+			expect({
+				topic: server.inspectTopic(orders),
+				position: server.inspectPosition(charge),
+				parked: server.parkedEntries(charge, { limit: 100 }),
+				listed: server.listSubscriptions(orders),
+			}).toEqual({
+				topic: { kind: "absent" },
+				position: { kind: "absent" },
+				parked: [],
+				listed: [],
+			});
+		});
+
+		it("sweeps nothing of it", async () => {
+			retiredTopic();
+			const started = sweeper(0);
+			started.govern(window(MINUTE_MS));
+			started.start();
+
+			await elapse(4_800);
+
+			expect(store.sweeps).toEqual([]);
+		});
+
+		describe("when deleting the topic fails", () => {
+			it("reports the failure and deletes again next period", async () => {
+				const refused = new Error("refused");
+				retiredTopic();
+				server.createTopic(orders);
+				server.failTopicDeletesWith(refused);
+				const started = sweeper(0);
+				started.govern(window(MINUTE_MS));
+				started.start();
+
+				await elapse(4_800);
+				await elapse(4_800);
+
+				expect(failures).toEqual([
+					{ topic: orders, cause: refused },
+					{ topic: orders, cause: refused },
+				]);
+			});
+		});
+	});
+
+	describe("when the topic's entry cannot be read", () => {
+		it("reports the failure and sweeps nothing of it", async () => {
+			const refused = new Error("refused");
+			guards = {
+				...UNGUARDED,
+				entryRead: async () => {
+					throw refused;
+				},
+			};
+			const started = sweeper(0);
+			started.govern(window(MINUTE_MS));
+			started.start();
+
+			await elapse(4_800);
+
+			expect({ failures, sweeps: store.sweeps }).toEqual({
+				failures: [{ topic: orders, cause: refused }],
+				sweeps: [],
+			});
+		});
 	});
 
 	describe("when not started", () => {

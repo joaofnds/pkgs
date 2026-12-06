@@ -855,6 +855,27 @@ describe(FakeBroker, () => {
 			});
 		});
 
+		describe("when flume deletes a position", () => {
+			it("deletes the subscription's parked messages", async () => {
+				const charge = subscription("charge");
+				await member(charge, async (msg) => {
+					await msg.park(charge.parkingAddress(), msg.body);
+				});
+				await publish(1);
+				await broker.idle();
+
+				await broker.topology.deletePosition(charge);
+
+				expect(
+					await broker.parking.list(
+						charge,
+						{ limit: 100 },
+						new AbortController().signal,
+					),
+				).toEqual([]);
+			});
+		});
+
 		async function expiredDelivery(): Promise<DeliveredMessage> {
 			const charge = await member(subscription("charge"), hold);
 			await publish(1);
@@ -1293,6 +1314,29 @@ describe(FakeBroker, () => {
 			expect(broker.publishedTo(orders).map((m) => m.body)).toEqual([
 				Uint8Array.of(1),
 			]);
+		});
+	});
+
+	describe("when flume deletes a topic", () => {
+		it("keeps no gap totals of its subscriptions", async () => {
+			const charge = subscription("charge");
+			broker.server.createTopic(orders);
+			broker.server.createPosition(charge, "new");
+			await broker.publish(orders, Uint8Array.of(1), eventId);
+			await broker.retention.sweep({
+				topic: orders,
+				strategy: "window",
+				cutoffMs: clock.now().getTime() + 1,
+				periodMs: 60_000,
+				signal: new AbortController().signal,
+				counted: () => {},
+				parkings: [],
+				expired: () => {},
+			});
+
+			await broker.topology.deleteTopic(orders);
+
+			expect(await broker.retention.gaps(orders)).toEqual([]);
 		});
 	});
 

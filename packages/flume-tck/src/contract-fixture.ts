@@ -32,6 +32,7 @@ import { ContractViolationError } from "./contract-violation-error";
 import { Gate } from "./gate";
 import { HolderPause } from "./holder-pause";
 import { ParkHold } from "./park-hold";
+import { PositionDeleteHold } from "./position-delete-hold";
 import { BrokerServer } from "./profile";
 import {
 	changedRecordEntry,
@@ -44,7 +45,7 @@ import {
 import { ConditionWait } from "./wait";
 
 const NAMESPACE = "tck";
-const TOPIC_LENGTH_READ_MS = 50;
+const READ_AGAIN_MS = 50;
 
 interface InstanceOptions {
 	readonly clock?: Clock;
@@ -53,6 +54,7 @@ interface InstanceOptions {
 	readonly probe?: FakeProbe;
 	readonly pause?: HolderPause;
 	readonly parks?: ParkHold;
+	readonly positionDeletes?: PositionDeleteHold;
 }
 
 interface SubscriptionOptions {
@@ -68,6 +70,7 @@ export class ContractFixture {
 	private readonly gates: Gate[] = [];
 	private readonly pauses: HolderPause[] = [];
 	private readonly parkHolds: ParkHold[] = [];
+	private readonly positionDeleteHolds: PositionDeleteHold[] = [];
 	private readonly refusals: (() => Promise<void>)[] = [];
 
 	constructor(
@@ -116,8 +119,11 @@ export class ContractFixture {
 			broker: (instance) => {
 				const broker = connect(instance);
 				const paused = options.pause ? options.pause.broker(broker) : broker;
+				const parking = options.parks ? options.parks.broker(paused) : paused;
 
-				return options.parks ? options.parks.broker(paused) : paused;
+				return options.positionDeletes
+					? options.positionDeletes.broker(parking)
+					: parking;
 			},
 			codec: options.codec ?? new JsonCodec(),
 			clock: options.clock,
@@ -456,6 +462,13 @@ export class ContractFixture {
 		return hold;
 	}
 
+	positionDeleteHold(): PositionDeleteHold {
+		const hold = new PositionDeleteHold(this.collector());
+
+		this.positionDeleteHolds.push(hold);
+		return hold;
+	}
+
 	gate(): Gate {
 		const gate = new Gate();
 
@@ -486,26 +499,35 @@ export class ContractFixture {
 	}
 
 	/** Reads the topic's length until it is `length`, within the delivery timeout plus `afterMs`. */
-	async topicLengthReaching(
+	topicLengthReaching(
 		length: number,
 		options?: { afterMs?: number },
 	): Promise<void> {
-		let latest = await this.topicLength();
+		return this.readUntil(
+			`the topic holds ${length} messages`,
+			async () => (await this.topicLength()) === length,
+			options,
+		);
+	}
+
+	/** Reads `met` again until it resolves true, within the delivery timeout plus `afterMs`. */
+	async readUntil(
+		condition: string,
+		met: () => Promise<boolean>,
+		options?: { afterMs?: number },
+	): Promise<void> {
+		let latest = await met();
 		let reading = true;
 		const refreshing = (async () => {
-			while (reading && latest !== length) {
-				await this.elapse(TOPIC_LENGTH_READ_MS);
-				latest = await this.topicLength();
+			while (reading && !latest) {
+				await this.elapse(READ_AGAIN_MS);
+				latest = await met();
 				this.wait.changed();
 			}
 		})();
 
 		try {
-			await this.wait.until(
-				`the topic holds ${length} messages`,
-				() => latest === length,
-				options,
-			);
+			await this.wait.until(condition, () => latest, options);
 		} finally {
 			reading = false;
 			await refreshing;
@@ -532,6 +554,7 @@ export class ContractFixture {
 		for (const gate of this.gates) gate.open();
 		for (const pause of this.pauses) pause.resume();
 		for (const hold of this.parkHolds) hold.release();
+		for (const hold of this.positionDeleteHolds) hold.release();
 
 		const allows = await Promise.allSettled(
 			this.refusals.map((allow) => allow()),

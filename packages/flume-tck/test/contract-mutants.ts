@@ -576,6 +576,23 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		failsOn:
 			"the retire is refused naming the owner, and the topic keeps its entry and stream",
 	},
+	"deletes within one sweep period a position a start created after the retire deleted it":
+		{
+			decorator: () => (healthy) => new DeletesNoPositions(healthy),
+			failsOn: "a sweep deletes the position created after the retire",
+		},
+	"ends a subscription recreated between a sweep's read of its retired entry and its delete as lost, and a second recreate restores it":
+		{
+			decorator: () => (healthy) => new StallsOnLostPositions(healthy),
+			failsOn:
+				"the recreated subscription ends once the sweep deletes its position",
+		},
+	"deletes within one sweep period every key of a retired topic a racing declaration created again":
+		{
+			decorator: () => (healthy) => new DeletesNoTopics(healthy),
+			failsOn:
+				"a sweep deletes the stream and position created after the retire",
+		},
 	"rejects an emit to a retired topic as retired and stores nothing": {
 		decorator: () => (healthy) =>
 			new ReportsReplacementsWithoutWriting(healthy),
