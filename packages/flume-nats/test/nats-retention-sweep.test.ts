@@ -31,6 +31,7 @@ import {
 	RequestError,
 } from "@nats-io/transport-node";
 import {
+	gapRecordSubject,
 	parkingStreamName,
 	parkingSubject,
 	parkingSubjects,
@@ -82,6 +83,27 @@ function countWriteRefused(client: JetStreamClient): JetStreamClient {
 					return writes === 1
 						? target.publish(...args)
 						: Promise.reject(new Error("the sweep lost its connection"));
+				};
+			const value = Reflect.get(target, property, target);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+}
+
+/** Lets another sweep write `subject` just before the first write through this client, as an instance sweeping at once would. */
+function writtenFirstByAnother(
+	client: JetStreamClient,
+	subject: string,
+): JetStreamClient {
+	let writes = 0;
+	return new Proxy(client, {
+		get(target, property) {
+			if (property === "publish")
+				return async (...args: Parameters<JetStreamClient["publish"]>) => {
+					writes += 1;
+					if (writes === 1)
+						await target.publish(subject, JSON.stringify({ totals: {} }));
+					return target.publish(...args);
 				};
 			const value = Reflect.get(target, property, target);
 			return typeof value === "function" ? value.bind(target) : value;
@@ -903,6 +925,22 @@ describe(NatsRetentionSweep, () => {
 				],
 				expired: [{ subscription: charge(topic), count: 1, bound: "unknown" }],
 			});
+		});
+	});
+
+	describe("when another sweep writes the topic's record first", () => {
+		it("ends without failing and removes nothing", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			const raced = new NatsRetentionSweep(() => ({
+				manager,
+				client: writtenFirstByAnother(client, gapRecordSubject(topic)),
+				state: { connected: true },
+			}));
+
+			await sweepOf(topic, cutoffMs, { by: raced });
+
+			expect(await remaining(topic)).toEqual([1, 2, 3, 4, 5]);
 		});
 	});
 

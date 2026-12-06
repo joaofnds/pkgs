@@ -89,7 +89,8 @@ type LossRecord = Readonly<Record<string, Losses>>;
  * subscription lost into the topic's gap record. Then it purges each
  * subscription's parked messages stored before its parking's cutoff, and
  * counts them into its expired parked messages. Every write to the record is
- * a compare-and-set on its last sequence.
+ * a compare-and-set on its last sequence, and a write another sweep beat ends
+ * this one, which leaves the topic to that sweep.
  */
 export class NatsRetentionSweep implements RetentionSweep {
 	constructor(private readonly session: () => JetStreamSession) {}
@@ -98,6 +99,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 		try {
 			await this.purge(sweep);
 		} catch (cause) {
+			if (isApiError(cause, JetStreamApiCodes.StreamWrongLastSequence)) return;
 			if (deniedPermission(cause))
 				throw new SweepRefusedError("permission", cause);
 			throw cause;
