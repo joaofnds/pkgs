@@ -2,15 +2,21 @@ import { AppendOnlyFileRequiredError } from "./append-only-file-required-error";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { infoField } from "./info-field";
 import { RedisConfirmation } from "./redis-broker-options";
-import { RedisConnection } from "./redis-connection";
+
+/** What the check reads of the control connection. */
+export interface ServerInfo {
+	info(section: string): Promise<string>;
+}
 
 /**
  * Refuses `"disk"` on a server without an append-only file, where no
- * `WAITAOF` ever confirms, and warns when fewer replicas are connected
- * than `{ replicas }` asks for, where every emit waits out its timeout.
+ * `WAITAOF` ever confirms, and warns when fewer replicas follow the primary
+ * than `{ replicas }` asks for, where every emit waits out its timeout. A
+ * replica still on its first sync is listed as connected, yet `WAIT` does not
+ * count it until it is online.
  */
 export async function checkConfirmation(
-	control: RedisConnection,
+	control: ServerInfo,
 	confirm: RedisConfirmation,
 	probe: GuardedBrokerProbe,
 ): Promise<void> {
@@ -24,7 +30,9 @@ export async function checkConfirmation(
 	}
 
 	const replication = await control.info("replication");
-	const connected = Number(infoField(replication, "connected_slaves") ?? 0);
+	const connected = replication
+		.split(/\r?\n/)
+		.filter((line) => /^slave\d+:.*\bstate=online\b/.test(line)).length;
 	if (connected < confirm.replicas)
 		probe.confirmUnreachable({ replicas: confirm.replicas, connected });
 }
