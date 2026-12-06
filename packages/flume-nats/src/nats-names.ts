@@ -76,6 +76,10 @@ export function topicEntrySubject(topic: Topic): string {
 	return `${TOPOLOGY_STREAM}.topic.${mapped(topic.name)}`;
 }
 
+export function gapRecordSubject(topic: Topic): string {
+	return `${TOPOLOGY_STREAM}.gaps.${mapped(topic.name)}`;
+}
+
 export function subscriptionEntrySubject(sub: SubscriptionAddress): string {
 	return `${TOPOLOGY_STREAM}.sub.${mapped(sub.topic.name)}.${mapped(sub.namespace)}.${mapped(sub.name)}`;
 }
@@ -102,6 +106,25 @@ export function subscriptionOfEntrySubject(
 	if (namespace === undefined || name === undefined || rest.length > 0)
 		return undefined;
 
+	return addressOf(topic, namespace, name);
+}
+
+export function subscriptionOfConsumer(
+	topic: Topic,
+	consumer: string,
+): SubscriptionAddress | undefined {
+	const [namespace, name, ...rest] = consumer.split("__").map(unmapped);
+	if (namespace === undefined || name === undefined || rest.length > 0)
+		return undefined;
+
+	return addressOf(topic, namespace, name);
+}
+
+function addressOf(
+	topic: Topic,
+	namespace: string,
+	name: string,
+): SubscriptionAddress | undefined {
 	try {
 		return new SubscriptionAddress({ topic, namespace, name });
 	} catch (cause) {

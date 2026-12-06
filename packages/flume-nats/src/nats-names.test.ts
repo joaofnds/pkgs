@@ -9,6 +9,7 @@ import {
 	consumerName,
 	parkMessageId,
 	subscriptionEntrySubject,
+	subscriptionOfConsumer,
 	subscriptionOfEntrySubject,
 } from "./nats-names";
 
@@ -77,6 +78,36 @@ describe(consumerName, () => {
 			});
 
 			expect(consumerName(first)).not.toBe(consumerName(second));
+		},
+	);
+});
+
+describe(subscriptionOfConsumer, () => {
+	it.each([
+		["orders", "billing", "charge"],
+		["shop.orders", "billing.eu", "charge.card"],
+		["orders", "bill-ing", "charge-2"],
+	])(
+		"reads the subscription back from the consumer name of %s, %s, %s",
+		(topic, namespace, name) => {
+			const address = new SubscriptionAddress({
+				topic: new Topic(topic),
+				namespace,
+				name,
+			});
+
+			expect(
+				subscriptionOfConsumer(address.topic, consumerName(address)),
+			).toEqual(address);
+		},
+	);
+
+	it.each(["billing", "billing__charge__extra", "Billing__charge", "__charge"])(
+		"reads nothing from the consumer name %p no subscription has",
+		(consumer) => {
+			expect(
+				subscriptionOfConsumer(new Topic("orders"), consumer),
+			).toBeUndefined();
 		},
 	);
 });

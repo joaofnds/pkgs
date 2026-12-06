@@ -1,0 +1,178 @@
+import {
+	GapTotals,
+	RetentionSweep,
+	SubscriptionGaps,
+	Topic,
+	TopicSweep,
+	TopologyReadRefusedError,
+} from "@joaofnds/flume";
+import {
+	ConsumerInfo,
+	JetStreamApiCodes,
+	JetStreamApiError,
+	JetStreamManager,
+	MsgRequest,
+	StartTimeMsgRequest,
+	StreamInfo,
+} from "@nats-io/jetstream";
+import {
+	gapRecordSubject,
+	subscriptionOfConsumer,
+	TOPOLOGY_STREAM,
+	topicStreamName,
+} from "./nats-names";
+import { JetStreamSession } from "./nats-topology-store";
+import { positionGaps } from "./position-gaps";
+
+type Totals = Record<keyof GapTotals, number>;
+
+interface GapRecord {
+	readonly totals: Readonly<Record<string, Totals>>;
+	readonly intent?: {
+		readonly purgeBelow: number;
+		readonly counts: Readonly<Record<string, Totals>>;
+	};
+}
+
+interface StoredRecord {
+	readonly sequence: number;
+	readonly record: GapRecord;
+}
+
+/**
+ * Purges a topic's messages stored before the cutoff, and counts what each
+ * subscription lost into the topic's gap record. Every write to the record is
+ * a compare-and-set on its last sequence.
+ */
+export class NatsRetentionSweep implements RetentionSweep {
+	constructor(private readonly session: () => JetStreamSession) {}
+
+	async sweep({ topic, cutoffMs, signal }: TopicSweep): Promise<void> {
+		const { manager } = this.session();
+		const stream = topicStreamName(topic);
+		if (signal.aborted) return;
+
+		const stored = await this.read(topic);
+		if (stored.record.intent !== undefined) return;
+
+		const info = await streamInfo(manager, stream);
+		if (info === undefined) return;
+
+		const first = info.state.first_seq;
+		const purgeBelow =
+			(await sequenceAt(manager, stream, cutoffMs)) ?? info.state.last_seq + 1;
+		if (purgeBelow <= first) return;
+
+		const counts: Record<string, Totals> = {};
+		for await (const consumer of manager.consumers.list(stream)) {
+			counts[consumer.name] = {
+				...positionGaps(positionOf(consumer), { first, purgeBelow }),
+				unknown: 0,
+			};
+		}
+
+		const intended = await this.write(topic, stored.sequence, {
+			...stored.record,
+			intent: { purgeBelow, counts },
+		});
+		await manager.streams.purge(stream, { seq: purgeBelow });
+
+		await this.write(topic, intended, {
+			totals: added(stored.record.totals, counts),
+		});
+	}
+
+	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
+		const { record } = await this.read(topic);
+
+		return Object.entries(record.totals).flatMap(([consumer, totals]) => {
+			const subscription = subscriptionOfConsumer(topic, consumer);
+			return subscription === undefined ? [] : [{ subscription, totals }];
+		});
+	}
+
+	private async read(topic: Topic): Promise<StoredRecord> {
+		const { manager, state } = this.session();
+		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
+
+		const stored = await manager.streams.getMessage(TOPOLOGY_STREAM, {
+			last_by_subj: gapRecordSubject(topic),
+		});
+		if (stored === null) return { sequence: 0, record: { totals: {} } };
+
+		return { sequence: stored.seq, record: stored.json<GapRecord>() };
+	}
+
+	private async write(
+		topic: Topic,
+		after: number,
+		record: GapRecord,
+	): Promise<number> {
+		const { seq } = await this.session().client.publish(
+			gapRecordSubject(topic),
+			JSON.stringify(record),
+			{ expect: { lastSubjectSequence: after } },
+		);
+		return seq;
+	}
+}
+
+async function streamInfo(
+	manager: JetStreamManager,
+	stream: string,
+): Promise<StreamInfo | undefined> {
+	try {
+		return await manager.streams.info(stream);
+	} catch (cause) {
+		if (isApiError(cause, JetStreamApiCodes.StreamNotFound)) return undefined;
+		throw cause;
+	}
+}
+
+async function sequenceAt(
+	manager: JetStreamManager,
+	stream: string,
+	cutoffMs: number,
+): Promise<number | undefined> {
+	const query: StartTimeMsgRequest = {
+		start_time: new Date(Math.floor(cutoffMs)),
+	};
+	// The stream get, which the stream leader answers, takes `start_time`,
+	// though @nats-io/jetstream types its query as `seq` or `last_by_subj`.
+	const message = await manager.streams.getMessage(
+		stream,
+		query as unknown as MsgRequest,
+	);
+	return message?.seq;
+}
+
+function positionOf(consumer: ConsumerInfo) {
+	return {
+		delivered: consumer.delivered.stream_seq,
+		ackFloor: consumer.ack_floor.stream_seq,
+		pending: consumer.num_ack_pending,
+	};
+}
+
+function added(
+	totals: Readonly<Record<string, Totals>>,
+	counts: Readonly<Record<string, Totals>>,
+): Record<string, Totals> {
+	const sum: Record<string, Totals> = { ...totals };
+	for (const [consumer, count] of Object.entries(counts)) {
+		if (count.neverDelivered + count.removedWhilePending + count.unknown === 0)
+			continue;
+		const current = sum[consumer];
+		sum[consumer] = {
+			neverDelivered: (current?.neverDelivered ?? 0) + count.neverDelivered,
+			removedWhilePending:
+				(current?.removedWhilePending ?? 0) + count.removedWhilePending,
+			unknown: (current?.unknown ?? 0) + count.unknown,
+		};
+	}
+	return sum;
+}
+
+function isApiError(cause: unknown, code: number): boolean {
+	return cause instanceof JetStreamApiError && cause.code === code;
+}

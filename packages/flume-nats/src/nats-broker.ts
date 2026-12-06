@@ -50,6 +50,7 @@ import {
 } from "./nats-names";
 import { NatsParkingPublisher } from "./nats-parking-publisher";
 import { NatsParkingStore } from "./nats-parking-store";
+import { NatsRetentionSweep } from "./nats-retention-sweep";
 import { NatsTopologyStore } from "./nats-topology-store";
 import { NoWaitPullSource } from "./no-wait-pull-source";
 import {
@@ -79,10 +80,7 @@ export class NatsBroker implements Broker {
 	private session?: Session;
 	readonly topology: TopologyStore;
 	readonly parking: ParkingStore;
-	readonly retention: RetentionSweep = {
-		sweep: async () => {},
-		gaps: async () => [],
-	};
+	readonly retention: RetentionSweep;
 	private connecting?: Connecting;
 	private readonly lateDials = new Set<Promise<void>>();
 	private readonly probe: GuardedBrokerProbe;
@@ -96,6 +94,7 @@ export class NatsBroker implements Broker {
 
 		this.topology = new NatsTopologyStore(() => this.open(), options.replicas);
 		this.parking = new NatsParkingStore(() => this.open());
+		this.retention = new NatsRetentionSweep(() => this.open());
 		this.probe = new GuardedBrokerProbe(
 			options.probe ?? new LoggingBrokerProbe(),
 		);

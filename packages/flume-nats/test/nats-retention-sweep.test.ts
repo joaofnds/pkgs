@@ -1,0 +1,288 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { GapTotals, SystemRandom, Topic, TopicSweep } from "@joaofnds/flume";
+import {
+	AckPolicy,
+	DeliverPolicy,
+	JetStreamClient,
+	JetStreamManager,
+	jetstream,
+	jetstreamManager,
+} from "@nats-io/jetstream";
+import { connect, NatsConnection } from "@nats-io/transport-node";
+import { topicStreamName, topicSubject } from "../src/nats-names";
+import { NatsRetentionSweep } from "../src/nats-retention-sweep";
+import {
+	JetStreamSession,
+	NatsTopologyStore,
+} from "../src/nats-topology-store";
+import { brokerUrl } from "./broker-url";
+
+const random = new SystemRandom();
+const STORED = 5;
+const KEPT_FROM = 4;
+const NOTHING: GapTotals = {
+	neverDelivered: 0,
+	removedWhilePending: 0,
+	unknown: 0,
+};
+
+function purgeRefused(manager: JetStreamManager): JetStreamManager {
+	const streams = new Proxy(manager.streams, {
+		get(target, property) {
+			if (property === "purge")
+				return () => Promise.reject(new Error("the sweep stopped"));
+			const value = Reflect.get(target, property, target);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+	return new Proxy(manager, {
+		get(target, property) {
+			if (property === "streams") return streams;
+			const value = Reflect.get(target, property, target);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+}
+
+describe(NatsRetentionSweep, () => {
+	let connection: NatsConnection;
+	let manager: JetStreamManager;
+	let client: JetStreamClient;
+	let retention: NatsRetentionSweep;
+
+	beforeAll(async () => {
+		connection = await connect({ servers: brokerUrl() });
+		manager = await jetstreamManager(connection);
+		client = jetstream(connection);
+		const session: JetStreamSession = {
+			manager,
+			client,
+			state: { connected: true },
+		};
+		await new NatsTopologyStore(() => session, 1).serverTime();
+		retention = new NatsRetentionSweep(() => session);
+	});
+
+	afterAll(() => connection.close());
+
+	function uniqueTopic(): Topic {
+		return new Topic(`orders.${random.id()}`);
+	}
+
+	/** Stores each message in a millisecond of its own and returns when the kept ones begin. */
+	async function stored(topic: Topic, count = STORED): Promise<number> {
+		await manager.streams.add({
+			name: topicStreamName(topic),
+			subjects: [topicSubject(topic)],
+		});
+		for (let message = 1; message <= count; message += 1) {
+			await client.publish(topicSubject(topic), `${message}`);
+			await Bun.sleep(2);
+		}
+		return storedAtMs(topic, KEPT_FROM);
+	}
+
+	async function storedAtMs(topic: Topic, seq: number): Promise<number> {
+		const message = await manager.streams.getMessage(topicStreamName(topic), {
+			seq,
+		});
+		if (message === null) throw new Error(`no message at ${seq}`);
+		return message.time.getTime();
+	}
+
+	async function consumer(
+		topic: Topic,
+		name: string,
+		progress: { read: number; acknowledged: readonly number[] },
+	): Promise<void> {
+		const durable = `billing__${name}`;
+		await manager.consumers.add(topicStreamName(topic), {
+			durable_name: durable,
+			ack_policy: AckPolicy.Explicit,
+			deliver_policy: DeliverPolicy.All,
+		});
+		if (progress.read === 0) return;
+
+		const messages = await (
+			await client.consumers.get(topicStreamName(topic), durable)
+		).fetch({ max_messages: progress.read, expires: 2_000 });
+		let read = 0;
+		for await (const message of messages) {
+			read += 1;
+			if (progress.acknowledged.includes(read)) await message.ackAck();
+			if (read === progress.read) break;
+		}
+	}
+
+	function sweepOf(
+		topic: Topic,
+		cutoffMs: number,
+		signal = new AbortController().signal,
+		by = retention,
+	) {
+		const sweep: TopicSweep = { topic, strategy: "window", cutoffMs, signal };
+		return by.sweep(sweep);
+	}
+
+	async function remaining(topic: Topic): Promise<number[]> {
+		const { state } = await manager.streams.info(topicStreamName(topic));
+		return state.messages === 0
+			? []
+			: Array.from(
+					{ length: state.last_seq - state.first_seq + 1 },
+					(_, index) => state.first_seq + index,
+				);
+	}
+
+	async function totalsOf(
+		topic: Topic,
+		name: string,
+	): Promise<GapTotals | undefined> {
+		const gaps = await retention.gaps(topic);
+		return gaps.find(({ subscription }) => subscription.name === name)?.totals;
+	}
+
+	it("removes what the topic stored before the cutoff", async () => {
+		const topic = uniqueTopic();
+		const cutoffMs = await stored(topic);
+
+		await sweepOf(topic, cutoffMs);
+
+		expect(await remaining(topic)).toEqual([4, 5]);
+	});
+
+	it("counts what a subscription had yet to receive as never delivered", async () => {
+		const topic = uniqueTopic();
+		const cutoffMs = await stored(topic);
+		await consumer(topic, "charge", { read: 0, acknowledged: [] });
+
+		await sweepOf(topic, cutoffMs);
+
+		expect(await totalsOf(topic, "charge")).toEqual({
+			...NOTHING,
+			neverDelivered: 3,
+		});
+	});
+
+	it("counts what a subscription held as removed while pending", async () => {
+		const topic = uniqueTopic();
+		const cutoffMs = await stored(topic);
+		await consumer(topic, "charge", { read: 5, acknowledged: [1] });
+
+		await sweepOf(topic, cutoffMs);
+
+		expect(await totalsOf(topic, "charge")).toEqual({
+			...NOTHING,
+			removedWhilePending: 2,
+		});
+	});
+
+	it("counts only what a subscription held when it acknowledged out of order", async () => {
+		const topic = uniqueTopic();
+		const cutoffMs = await stored(topic);
+		await consumer(topic, "charge", { read: 3, acknowledged: [2] });
+
+		await sweepOf(topic, cutoffMs);
+
+		expect(await totalsOf(topic, "charge")).toEqual({
+			...NOTHING,
+			removedWhilePending: 2,
+		});
+	});
+
+	it("counts nothing for a consumer flume did not create", async () => {
+		const topic = uniqueTopic();
+		const cutoffMs = await stored(topic);
+		await manager.consumers.add(topicStreamName(topic), {
+			durable_name: "inspector",
+			ack_policy: AckPolicy.Explicit,
+		});
+
+		await sweepOf(topic, cutoffMs);
+
+		expect(await retention.gaps(topic)).toEqual([]);
+	});
+
+	it("counts nothing for a subscription that acknowledged what was removed", async () => {
+		const topic = uniqueTopic();
+		const cutoffMs = await stored(topic);
+		await consumer(topic, "charge", { read: 5, acknowledged: [1, 2, 3, 4, 5] });
+
+		await sweepOf(topic, cutoffMs);
+
+		expect(await totalsOf(topic, "charge")).toBeUndefined();
+	});
+
+	it("counts each subscription by its own position", async () => {
+		const topic = uniqueTopic();
+		const cutoffMs = await stored(topic);
+		await consumer(topic, "charge", { read: 2, acknowledged: [1, 2] });
+		await consumer(topic, "audit", { read: 0, acknowledged: [] });
+
+		await sweepOf(topic, cutoffMs);
+
+		expect({
+			charge: await totalsOf(topic, "charge"),
+			audit: await totalsOf(topic, "audit"),
+		}).toEqual({
+			charge: { ...NOTHING, neverDelivered: 1 },
+			audit: { ...NOTHING, neverDelivered: 3 },
+		});
+	});
+
+	it("adds each sweep's counts to the totals", async () => {
+		const topic = uniqueTopic();
+		const cutoffMs = await stored(topic);
+		await consumer(topic, "charge", { read: 4, acknowledged: [1] });
+		await consumer(topic, "audit", { read: 0, acknowledged: [] });
+		await sweepOf(topic, cutoffMs);
+
+		await sweepOf(topic, await storedAtMs(topic, STORED));
+
+		expect({
+			charge: await totalsOf(topic, "charge"),
+			audit: await totalsOf(topic, "audit"),
+		}).toEqual({
+			charge: { ...NOTHING, removedWhilePending: 3 },
+			audit: { ...NOTHING, neverDelivered: 4 },
+		});
+	});
+
+	it("sweeps a topic with no stream without failing", async () => {
+		const topic = uniqueTopic();
+
+		await sweepOf(topic, Date.now());
+
+		expect(await retention.gaps(topic)).toEqual([]);
+	});
+
+	describe("when an earlier sweep stopped between recording its intent and its purge", () => {
+		it("removes nothing while that sweep's intent stands", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			const stopped = new NatsRetentionSweep(() => ({
+				manager: purgeRefused(manager),
+				client,
+				state: { connected: true },
+			}));
+			await sweepOf(topic, cutoffMs, undefined, stopped).catch(() => {});
+
+			await sweepOf(topic, cutoffMs);
+
+			expect(await remaining(topic)).toEqual([1, 2, 3, 4, 5]);
+		});
+	});
+
+	describe("when its period has passed before it starts", () => {
+		it("removes nothing", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			const ended = new AbortController();
+			ended.abort();
+
+			await sweepOf(topic, cutoffMs, ended.signal);
+
+			expect(await remaining(topic)).toEqual([1, 2, 3, 4, 5]);
+		});
+	});
+});
