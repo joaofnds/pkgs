@@ -25,6 +25,13 @@ import {
 	StreamInfo,
 } from "@nats-io/jetstream";
 import {
+	GapRecord,
+	gapRecordOf,
+	Losses,
+	lossRecordOf,
+	Totals,
+} from "./gap-record";
+import {
 	consumerName,
 	gapRecordSubject,
 	lossRecordSubject,
@@ -46,27 +53,11 @@ const RECENT_FINISH_SHARE = 0.8;
 
 const NOTHING_EXPIRED: ParkedExpiryTotals = { expired: 0, unknown: 0 };
 
-interface Totals {
-	readonly neverDelivered: number;
-	readonly removedWhilePending: number;
-	readonly unknown: number;
-}
-
 const NO_GAPS: Totals = {
 	neverDelivered: 0,
 	removedWhilePending: 0,
 	unknown: 0,
 };
-
-interface GapRecord {
-	readonly totals: Readonly<Record<string, Totals>>;
-	readonly parked?: Readonly<Record<string, ParkedExpiryTotals>>;
-	readonly intent?: {
-		readonly purgeBelow: number;
-		readonly counts: Readonly<Record<string, Totals>>;
-		readonly parkings?: Readonly<Record<string, number>>;
-	};
-}
 
 interface StoredRecord {
 	readonly sequence: number;
@@ -74,15 +65,7 @@ interface StoredRecord {
 	readonly writtenAtMs: number;
 }
 
-/** What each subscription lost with a stream, a position or a parking deleted outside flume. */
-interface Losses {
-	readonly unknown: number;
-	readonly parkedUnknown: number;
-}
-
 const NO_LOSSES: Losses = { unknown: 0, parkedUnknown: 0 };
-
-type LossRecord = Readonly<Record<string, Losses>>;
 
 /**
  * Purges a topic's messages stored before the cutoff, and counts what each
@@ -110,7 +93,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 		sweep: TopicSweep,
 		completedDeadSweep = false,
 	): Promise<void> {
-		const { topic, cutoffMs, periodMs, signal, counted, expired } = sweep;
+		const { topic, periodMs, signal, counted, expired } = sweep;
 		const { manager } = this.session();
 		const stream = topicStreamName(topic);
 		if (signal.aborted) return;
@@ -123,11 +106,13 @@ export class NatsRetentionSweep implements RetentionSweep {
 		if (intent !== undefined) {
 			if (stored.writtenAtMs >= serverTimeMs(info) - 2 * periodMs) return;
 
+			const bounds = await removable(sweep, info, manager);
+			const parkings = within(intent.parkings ?? {}, bounds.parkings);
 			await purgedBelow(manager, stream, {
-				first: info.state.first_seq,
-				purgeBelow: intent.purgeBelow,
+				first: bounds.first,
+				purgeBelow: Math.min(intent.purgeBelow, bounds.purgeBelow),
 			});
-			await purgedParkings(manager, topic, intent.parkings ?? {});
+			await purgedParkings(manager, topic, parkings);
 			const lost = unknownExpiries(topic, intent.parkings ?? {});
 			await this.write(topic, stored.sequence, {
 				totals: added(totals, intent.counts),
@@ -143,12 +128,11 @@ export class NatsRetentionSweep implements RetentionSweep {
 		)
 			return;
 
-		const first = info.state.first_seq;
-		const purgeBelow = Math.max(
-			first,
-			(await sequenceAt(manager, stream, cutoffMs)) ?? info.state.last_seq + 1,
+		const { first, purgeBelow, parkings } = await removable(
+			sweep,
+			info,
+			manager,
 		);
-		const parkings = await parkingSequences(manager, topic, sweep.parkings);
 		const counts: Record<string, Totals> = {};
 		for await (const consumer of manager.consumers.list(stream)) {
 			const position = positionOf(consumer);
@@ -187,7 +171,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 		const consumer = consumerName(subscription);
 		for (;;) {
 			const stored = await this.latest(subject);
-			const record = stored?.json<LossRecord>() ?? {};
+			const record = stored === undefined ? {} : lossRecordOf(stored);
 			const current = record[consumer] ?? NO_LOSSES;
 			const next =
 				resource === "parking"
@@ -209,8 +193,8 @@ export class NatsRetentionSweep implements RetentionSweep {
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		const { totals, parked = {} } = (await this.read(topic)).record;
-		const losses =
-			(await this.latest(lossRecordSubject(topic)))?.json<LossRecord>() ?? {};
+		const lossRecord = await this.latest(lossRecordSubject(topic));
+		const losses = lossRecord === undefined ? {} : lossRecordOf(lossRecord);
 		const consumers = new Set([
 			...Object.keys(totals),
 			...Object.keys(parked),
@@ -243,7 +227,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 
 		return {
 			sequence: stored.seq,
-			record: stored.json<GapRecord>(),
+			record: gapRecordOf(stored),
 			writtenAtMs: stored.time.getTime(),
 		};
 	}
@@ -271,6 +255,45 @@ export class NatsRetentionSweep implements RetentionSweep {
 		);
 		return seq;
 	}
+}
+
+/**
+ * The first sequence of the topic stream, the sequence below which the sweep's
+ * cutoff removes its messages, and each parking's sequence below which its
+ * cutoff removes parked messages. No record written to the topic makes a
+ * sweep remove past these.
+ */
+async function removable(
+	{ topic, cutoffMs, parkings }: TopicSweep,
+	info: StreamInfo,
+	manager: JetStreamManager,
+): Promise<{
+	first: number;
+	purgeBelow: number;
+	parkings: Record<string, number>;
+}> {
+	const first = info.state.first_seq;
+	const below =
+		(await sequenceAt(manager, info.config.name, cutoffMs)) ??
+		info.state.last_seq + 1;
+	return {
+		first,
+		purgeBelow: Math.max(first, below),
+		parkings: await parkingSequences(manager, topic, parkings),
+	};
+}
+
+/** Each parking sequence `recorded` names, lowered to the one `bounds` allows, and none `bounds` lacks. */
+function within(
+	recorded: Readonly<Record<string, number>>,
+	bounds: Readonly<Record<string, number>>,
+): Record<string, number> {
+	const kept: Record<string, number> = {};
+	for (const [consumer, seq] of Object.entries(recorded)) {
+		const bound = bounds[consumer];
+		if (bound !== undefined) kept[consumer] = Math.min(seq, bound);
+	}
+	return kept;
 }
 
 async function streamInfo(

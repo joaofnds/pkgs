@@ -1,0 +1,107 @@
+import { ParkedExpiryTotals } from "@joaofnds/flume";
+import { StoredMsg } from "@nats-io/jetstream";
+import { GapRecordInvalidError } from "./gap-record-invalid-error";
+
+export interface Totals {
+	readonly neverDelivered: number;
+	readonly removedWhilePending: number;
+	readonly unknown: number;
+}
+
+export interface GapRecord {
+	readonly totals: Readonly<Record<string, Totals>>;
+	readonly parked?: Readonly<Record<string, ParkedExpiryTotals>>;
+	readonly intent?: Intent;
+}
+
+/** What a sweep records before it purges, so a sweep that finds it dead can complete it. */
+export interface Intent {
+	readonly purgeBelow: number;
+	readonly counts: Readonly<Record<string, Totals>>;
+	readonly parkings?: Readonly<Record<string, number>>;
+}
+
+/** What each subscription lost with a stream, a position or a parking deleted outside flume. */
+export interface Losses {
+	readonly unknown: number;
+	readonly parkedUnknown: number;
+}
+
+export type LossRecord = Readonly<Record<string, Losses>>;
+
+/** Any credential that may run flume may write the record, so the sweep reads it as untrusted and acts on no value outside its shape. */
+export function gapRecordOf(message: StoredMsg): GapRecord {
+	const value = jsonOf(message);
+	if (!isObject(value)) throw new GapRecordInvalidError(message.subject);
+
+	const { totals, parked, intent } = value;
+	if (
+		!recordOf(totals, isTotals) ||
+		(parked !== undefined && !recordOf(parked, isParked)) ||
+		(intent !== undefined && !isIntent(intent))
+	)
+		throw new GapRecordInvalidError(message.subject);
+
+	return { totals, parked, intent };
+}
+
+export function lossRecordOf(message: StoredMsg): LossRecord {
+	const value = jsonOf(message);
+	if (!recordOf(value, isLosses))
+		throw new GapRecordInvalidError(message.subject);
+
+	return value;
+}
+
+function jsonOf(message: StoredMsg): unknown {
+	try {
+		return message.json<unknown>();
+	} catch {
+		throw new GapRecordInvalidError(message.subject);
+	}
+}
+
+function isIntent(value: unknown): value is Intent {
+	if (!isObject(value)) return false;
+
+	const { purgeBelow, counts, parkings } = value;
+	return (
+		isCount(purgeBelow) &&
+		recordOf(counts, isTotals) &&
+		(parkings === undefined || recordOf(parkings, isCount))
+	);
+}
+
+function isTotals(value: unknown): value is Totals {
+	return (
+		isObject(value) &&
+		isCount(value.neverDelivered) &&
+		isCount(value.removedWhilePending) &&
+		isCount(value.unknown)
+	);
+}
+
+function isParked(value: unknown): value is ParkedExpiryTotals {
+	return isObject(value) && isCount(value.expired) && isCount(value.unknown);
+}
+
+function isLosses(value: unknown): value is Losses {
+	return (
+		isObject(value) && isCount(value.unknown) && isCount(value.parkedUnknown)
+	);
+}
+
+function recordOf<T>(
+	value: unknown,
+	isEntry: (entry: unknown) => entry is T,
+): value is Record<string, T> {
+	return isObject(value) && Object.values(value).every(isEntry);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isCount(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}

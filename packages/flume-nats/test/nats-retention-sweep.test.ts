@@ -30,6 +30,7 @@ import {
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
+import { GapRecordInvalidError } from "../src/gap-record-invalid-error";
 import {
 	gapRecordSubject,
 	parkingStreamName,
@@ -730,6 +731,59 @@ describe(NatsRetentionSweep, () => {
 		});
 	});
 
+	describe("when the topic's record names a purge past what the sweep would remove", () => {
+		async function recorded(topic: Topic, record: unknown): Promise<void> {
+			await client.publish(gapRecordSubject(topic), JSON.stringify(record));
+		}
+
+		it("removes nothing the sweep's own cutoffs keep, from the topic or a parking", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			const sequences = await parked(charge(topic));
+			const parkingCutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
+			await recorded(topic, {
+				totals: {},
+				intent: {
+					purgeBelow: Number.MAX_SAFE_INTEGER,
+					counts: {},
+					parkings: { billing__charge: Number.MAX_SAFE_INTEGER },
+				},
+			});
+
+			await sweepOf(topic, cutoffMs, {
+				periodMs: 0,
+				parkings: [{ subscription: charge(topic), cutoffMs: parkingCutoffMs }],
+			});
+
+			expect({
+				remaining: await remaining(topic),
+				parked: await stillParked(charge(topic)),
+			}).toEqual({ remaining: [4, 5], parked: sequences.slice(3) });
+		});
+
+		it("rejects a record it cannot read, and removes nothing", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await recorded(topic, {
+				totals: {},
+				intent: { purgeBelow: "everything", counts: {} },
+			});
+
+			const failure = await sweepOf(topic, cutoffMs, { periodMs: 0 }).then(
+				() => "swept",
+				(error: unknown) => error,
+			);
+
+			expect({
+				failure,
+				remaining: await remaining(topic),
+			}).toEqual({
+				failure: new GapRecordInvalidError(gapRecordSubject(topic)),
+				remaining: [1, 2, 3, 4, 5],
+			});
+		});
+	});
+
 	describe("when a sweep of the topic finished less than 80% of a period ago", () => {
 		it("removes nothing", async () => {
 			const topic = uniqueTopic();
@@ -907,6 +961,7 @@ describe(NatsRetentionSweep, () => {
 
 			await sweepOf(topic, 0, {
 				periodMs: SHORT_PERIOD_MS,
+				parkings: [{ subscription: charge(topic), cutoffMs }],
 				expired: (expiry) => expired.push(expiry),
 			});
 
