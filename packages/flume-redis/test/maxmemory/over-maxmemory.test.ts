@@ -2,9 +2,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
 	createFlumeInstance,
 	Flume,
+	MIN_LEASE_MS,
 	PermanentFailure,
 	Retention,
 	RetentionStrategy,
+	RetryPolicy,
 	SweepRefusedError,
 	SystemRandom,
 	Topic,
@@ -156,6 +158,62 @@ describe("RedisBroker over maxmemory", () => {
 				transaction.destroy();
 			},
 		};
+	}
+
+	/** Order 1 of an untilAcknowledged topic stays pending until `decline` fails it past its one attempt, after every later order was acknowledged. */
+	async function firstOrderHeldWhileLaterOnesAreAcknowledged() {
+		const topic = new Topic(`orders.${random.id()}`);
+		const stream = topicStreamKey(topic);
+		const probe = new FakeProbe();
+		const worker = new Flume({
+			namespace: "billing",
+			broker: redisBroker({ url: brokerUrl() }),
+			probe,
+		});
+		flumes.push(worker);
+		const declining = Promise.withResolvers<void>();
+		worker.topic(topic.name, {
+			retention: Retention.untilAcknowledged({ maxAgeMs: DAY_MS }),
+		});
+		worker.on(
+			topic.name,
+			"charge",
+			{
+				handle: async (event) => {
+					if (event.payload !== 1) return;
+					await declining.promise;
+					throw new Error("charge declined");
+				},
+			},
+			{ leaseMs: MIN_LEASE_MS, retry: new RetryPolicy({ maxAttempts: 1 }) },
+		);
+		await worker.start();
+		for (let order = 1; order <= 3; order += 1)
+			await worker.emit(topic.name, order);
+		await pollUntil(
+			"every order but the first is acknowledged",
+			async () =>
+				(await inspector.xPending(stream, "billing:charge")).pending === 1 &&
+				(await inspector.xInfoGroups(stream))[0]?.lag === 0,
+			5_000,
+		);
+
+		return {
+			topic,
+			stream,
+			probe,
+			pendingId: String(
+				(await inspector.xPending(stream, "billing:charge")).firstId,
+			),
+			decline: () => declining.resolve(),
+		};
+	}
+
+	async function entryIds(stream: string): Promise<string[]> {
+		const entries = await inspector.xRange(stream, "-", "+");
+		return (entries ?? []).flatMap((entry) =>
+			entry === null ? [] : [entry.id],
+		);
 	}
 
 	function refusal(call: Promise<unknown>): Promise<unknown> {
@@ -396,6 +454,49 @@ describe("RedisBroker over maxmemory", () => {
 		await retention.sweep(topic, "untilAcknowledged").catch(() => {});
 
 		expect(await inspector.xLen(stream)).toBe(0);
+	});
+
+	it("frees nothing at or after a delivery past its attempts while the server refuses its park", async () => {
+		const orders = await firstOrderHeldWhileLaterOnesAreAcknowledged();
+		await using retention = await retentionSweep();
+		await using _ = await faults.overMaxmemory();
+		orders.decline();
+		await pollUntil(
+			"the park is refused",
+			() => orders.probe.parkFailedCalls.length > 0,
+			5_000,
+		);
+
+		await retention.sweep(orders.topic, "untilAcknowledged");
+
+		const kept = await entryIds(orders.stream);
+		expect({ first: kept[0], stored: kept.length }).toEqual({
+			first: orders.pendingId,
+			stored: 3,
+		});
+	});
+
+	it("frees a delivery whose park the server refused once it is parked", async () => {
+		const orders = await firstOrderHeldWhileLaterOnesAreAcknowledged();
+		await using retention = await retentionSweep();
+		{
+			await using _ = await faults.overMaxmemory();
+			orders.decline();
+			await pollUntil(
+				"the park is refused",
+				() => orders.probe.parkFailedCalls.length > 0,
+				5_000,
+			);
+		}
+		await pollUntil(
+			"the order is parked",
+			() => orders.probe.parkedCalls.length > 0,
+			MIN_LEASE_MS + 5_000,
+		);
+
+		await retention.sweep(orders.topic, "untilAcknowledged");
+
+		expect(await inspector.xLen(orders.stream)).toBe(0);
 	});
 
 	it("refuses the age trim of a window topic for memory, keeping the server's error, and removes and counts nothing", async () => {
