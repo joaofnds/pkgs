@@ -100,7 +100,7 @@ export * from "./mechanism/activate-consumer";
 export * from "./mechanism/consumer-lifetime";
 export * from "./mechanism/observe-safely";
 export * from "./mechanism/permitted-steps";
-export * from "./mechanism/reconnect-delay";
+export { reconnectDelayMs } from "./mechanism/reconnect-delay";
 export * from "./mechanism/sweep-permissions";
 export * from "./mechanism/until-aborted";
 export * from "./ports/broker-closed-error";
