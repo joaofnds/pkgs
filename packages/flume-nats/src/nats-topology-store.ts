@@ -32,6 +32,7 @@ import {
 import { millis, nanos } from "@nats-io/transport-node";
 import {
 	consumerName,
+	gapRecordSubject,
 	parkingStreamName,
 	parkingSubject,
 	parkingSubjects,
@@ -320,6 +321,11 @@ export class NatsTopologyStore implements TopologyStore {
 		);
 		await ignoringMissing(() =>
 			manager.streams.delete(redriveStreamName(topic)),
+		);
+		await ignoringMissing(() =>
+			manager.streams.purge(TOPOLOGY_STREAM, {
+				filter: gapRecordSubject(topic),
+			}),
 		);
 	}
 
