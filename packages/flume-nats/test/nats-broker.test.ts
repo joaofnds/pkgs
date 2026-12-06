@@ -725,6 +725,53 @@ describe("NatsBroker", () => {
 		});
 	});
 
+	describe("when the one slot of a live broadcast instance stays busy past its threshold", () => {
+		/** The held delivery's ack wait, then the broadcast threshold, then the server's check, which ran within 12 s of the threshold in probes. */
+		const BUSY_MS = MIN_LEASE_MS + 3 * MIN_LEASE_MS + 15_000;
+
+		it("keeps the instance's consumer, which delivers again once the slot frees", async () => {
+			const { topic, token } = uniqueTopic();
+			const handler = new HeldHandler();
+			const probe = new FakeProbe();
+			const flume = new Flume({
+				namespace: "billing",
+				broker: natsBroker({
+					servers: [brokerUrl()],
+					replicas: 1,
+					authenticator: asUser("billing"),
+				}),
+				probe,
+			});
+			flumes.push(flume);
+			flume.topic(topic.name);
+			flume.on(topic.name, "refresh-cache", handler, {
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: MIN_LEASE_MS,
+				slots: 1,
+			});
+			await flume.start();
+			const name = `billing__refresh-cache__b__${flume.instanceId}`;
+			const { created } = await manager.consumers.info(`flume__${token}`, name);
+			await flume.emit(topic.name, "refresh");
+			await pollUntil("the slot is held", () => handler.running === 1, 5_000);
+
+			await Bun.sleep(BUSY_MS);
+			const kept = await manager.consumers.info(`flume__${token}`, name);
+			handler.release();
+			await flume.emit(topic.name, "refresh again");
+
+			await pollUntil(
+				"the next message is delivered",
+				() => handler.running === 2,
+				10_000,
+			);
+			expect({ created: kept.created, gaps: probe.gapCalls }).toEqual({
+				created,
+				gaps: [],
+			});
+		}, 90_000);
+	});
+
 	describe("when the probes throw", () => {
 		it("keeps its connection while it delivers", async () => {
 			const { topic } = uniqueTopic();
