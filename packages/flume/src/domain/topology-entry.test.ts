@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	DEFAULT_PARKING_AGE_MS,
 	DeliveryMode,
 	Retention,
 	RetryPolicy,
@@ -131,7 +132,12 @@ describe(TopologyEntry, () => {
 				owner: "shipping",
 				declaredAt: DECLARED_AT,
 				state: "active",
-				settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 3 },
+				settings: {
+					delivery: "competing",
+					leaseMs: 30_000,
+					maxAttempts: 3,
+					parkingAgeMs: DEFAULT_PARKING_AGE_MS,
+				},
 			});
 		});
 	});
@@ -265,6 +271,7 @@ describe(TopologyEntry, () => {
 				delivery: "competing",
 				leaseMs: 30_000,
 				maxAttempts: 3,
+				parkingAgeMs: 3_600_000,
 			};
 
 			function entry(settings: unknown): Uint8Array {
@@ -369,6 +376,12 @@ describe(TopologyEntry, () => {
 					"subscription",
 					entry({ ...subscriptionSettings, maxAttempts: "1" }),
 				],
+				[
+					"settings",
+					"no parkingAgeMs",
+					"subscription",
+					entry({ ...subscriptionSettings, parkingAgeMs: undefined }),
+				],
 			] as const)(
 				"refuses it as an invalid %s given %s",
 				(field, _, kind, bytes) => {
@@ -391,6 +404,7 @@ describe(TopologyEntry, () => {
 			delivery: DeliveryMode.Competing,
 			leaseMs: 30_000,
 			maxAttempts: 3,
+			parkingAgeMs: 3_600_000,
 		} as const;
 
 		function stored(settings: object, fields: object = {}): Uint8Array {
@@ -430,6 +444,16 @@ describe(TopologyEntry, () => {
 				"a lease of 5 minutes",
 				"subscription",
 				{ ...subscriptionSettings, leaseMs: 300_000 },
+			],
+			[
+				"a parking age of 1 hour",
+				"subscription",
+				{ ...subscriptionSettings, parkingAgeMs: 3_600_000 },
+			],
+			[
+				"a parking age of 365 days",
+				"subscription",
+				{ ...subscriptionSettings, parkingAgeMs: 365 * DAY },
 			],
 		] as const)(
 			"reads an entry holding %s, at the edge of doc-79's bounds",
@@ -576,6 +600,18 @@ describe(TopologyEntry, () => {
 				"a lease just over 5 minutes",
 				"subscription",
 				stored({ ...subscriptionSettings, leaseMs: 300_001 }),
+			],
+			[
+				"settings",
+				"a parking age just under 1 hour",
+				"subscription",
+				stored({ ...subscriptionSettings, parkingAgeMs: 3_599_999 }),
+			],
+			[
+				"settings",
+				"a parking age just over 365 days",
+				"subscription",
+				stored({ ...subscriptionSettings, parkingAgeMs: 365 * DAY + 1 }),
 			],
 			[
 				"owner",

@@ -15,6 +15,7 @@ import {
 	CloseIncompleteError,
 	createFlumeInstance,
 	DEFAULT_LEASE_MS,
+	DEFAULT_PARKING_AGE_MS,
 	DeadlineExceededError,
 	Declarer,
 	DeliveredMessage,
@@ -438,7 +439,12 @@ describe("RedisBroker", () => {
 				owner: "shipping",
 				declaredAt: expect.any(Number),
 				state: "active",
-				settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 3 },
+				settings: {
+					delivery: "competing",
+					leaseMs: 30_000,
+					maxAttempts: 3,
+					parkingAgeMs: DEFAULT_PARKING_AGE_MS,
+				},
 			});
 			expect(topicEntry.declaredAt).toBeWithin(before, after + 1);
 			expect(subscriptionEntry.declaredAt).toBeWithin(before, after + 1);

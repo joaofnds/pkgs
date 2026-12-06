@@ -1,5 +1,6 @@
 import {
 	DEFAULT_MAX_ATTEMPTS,
+	DEFAULT_PARKING_AGE_MS,
 	DeadlineExceededError,
 	Event,
 	EventHandler,
@@ -166,6 +167,7 @@ export const leaseCases = {
 					delivery: "competing",
 					leaseMs: 30_000,
 					maxAttempts: DEFAULT_MAX_ATTEMPTS,
+					parkingAgeMs: DEFAULT_PARKING_AGE_MS,
 				},
 			});
 		},

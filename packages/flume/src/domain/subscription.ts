@@ -19,6 +19,9 @@ export const DEFAULT_SLOTS = 4;
 export const MIN_HANDLER_DEADLINE_MS = 1;
 export const MAX_HANDLER_DEADLINE_MS = 3_600_000;
 export const DEFAULT_HANDLER_DEADLINE_MS = 300_000;
+export const MIN_PARKING_AGE_MS = 3_600_000;
+export const MAX_PARKING_AGE_MS = 365 * 24 * 3_600_000;
+export const DEFAULT_PARKING_AGE_MS = 14 * 24 * 3_600_000;
 
 export class Subscription {
 	readonly topic: Topic;
@@ -30,6 +33,7 @@ export class Subscription {
 	readonly from: SubscriptionStart;
 	readonly leaseMs: number;
 	readonly handlerDeadlineMs: number;
+	readonly parkingAgeMs: number;
 	readonly slots: number;
 
 	constructor(props: {
@@ -43,6 +47,7 @@ export class Subscription {
 		slots?: number;
 		leaseMs?: number;
 		handlerDeadlineMs?: number;
+		parkingAgeMs?: number;
 	}) {
 		const { topic, namespace, name, handler, retry, delivery } = props;
 		validateName(name, "subscription");
@@ -87,6 +92,13 @@ export class Subscription {
 				requirement: `an integer from ${MIN_HANDLER_DEADLINE_MS} through ${MAX_HANDLER_DEADLINE_MS} ms`,
 			});
 		this.handlerDeadlineMs = handlerDeadlineMs;
+		const parkingAgeMs = props.parkingAgeMs ?? DEFAULT_PARKING_AGE_MS;
+		if (!isParkingAgeMs(parkingAgeMs))
+			throw new InvalidDeclarationError({
+				field: "subscription.parkingAgeMs",
+				requirement: `an integer from ${MIN_PARKING_AGE_MS} through ${MAX_PARKING_AGE_MS} ms`,
+			});
+		this.parkingAgeMs = parkingAgeMs;
 		this.topic = topic;
 		this.namespace = namespace;
 		this.name = name;
@@ -126,5 +138,14 @@ function isHandlerDeadlineMs(value: number): boolean {
 		Number.isSafeInteger(value) &&
 		value >= MIN_HANDLER_DEADLINE_MS &&
 		value <= MAX_HANDLER_DEADLINE_MS
+	);
+}
+
+export function isParkingAgeMs(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isSafeInteger(value) &&
+		value >= MIN_PARKING_AGE_MS &&
+		value <= MAX_PARKING_AGE_MS
 	);
 }

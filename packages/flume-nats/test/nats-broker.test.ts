@@ -13,6 +13,7 @@ import {
 	Clock,
 	CloseIncompleteError,
 	createFlumeInstance,
+	DEFAULT_PARKING_AGE_MS,
 	DeadlineExceededError,
 	Declarer,
 	DeliveredMessage,
@@ -1618,7 +1619,12 @@ describe("NatsBroker", () => {
 				owner: "shipping",
 				declaredAt: expect.any(Number),
 				state: "active",
-				settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 3 },
+				settings: {
+					delivery: "competing",
+					leaseMs: 30_000,
+					maxAttempts: 3,
+					parkingAgeMs: DEFAULT_PARKING_AGE_MS,
+				},
 			});
 			expect(topicEntry.value.declaredAt).toBeWithin(before, after + 1);
 			expect(subscriptionEntry.value.declaredAt).toBeWithin(before, after + 1);

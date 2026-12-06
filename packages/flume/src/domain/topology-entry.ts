@@ -8,7 +8,7 @@ import {
 	RetentionStrategy,
 } from "./retention";
 import { isMaxAttempts } from "./retry-policy";
-import { isLeaseMs, Subscription } from "./subscription";
+import { isLeaseMs, isParkingAgeMs, Subscription } from "./subscription";
 import { TopicDeclaration } from "./topic-declaration";
 import { TopologyMismatchError } from "./topology-mismatch-error";
 import { UnsupportedRecordVersionError } from "./unsupported-record-version-error";
@@ -38,6 +38,7 @@ export type TopologyEntrySettings =
 			readonly delivery: DeliveryMode;
 			readonly leaseMs: number;
 			readonly maxAttempts: number;
+			readonly parkingAgeMs: number;
 	  };
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -103,6 +104,7 @@ export class TopologyEntry {
 				delivery: subscription.delivery,
 				leaseMs: subscription.leaseMs,
 				maxAttempts: subscription.retry.maxAttempts,
+				parkingAgeMs: subscription.parkingAgeMs,
 			},
 		});
 	}
@@ -242,7 +244,7 @@ function decodeSettings(
 	kind: TopologyEntryKind,
 ): TopologyEntrySettings {
 	const { strategy, maxAgeMs, maxEntries, maxBytes } = value;
-	const { delivery, leaseMs, maxAttempts } = value;
+	const { delivery, leaseMs, maxAttempts, parkingAgeMs } = value;
 	if (
 		kind === "topic" &&
 		(strategy === "untilAcknowledged" || strategy === "window") &&
@@ -256,9 +258,10 @@ function decodeSettings(
 		(delivery === DeliveryMode.Competing ||
 			delivery === DeliveryMode.Broadcast) &&
 		isLeaseMs(leaseMs) &&
-		isMaxAttempts(maxAttempts)
+		isMaxAttempts(maxAttempts) &&
+		isParkingAgeMs(parkingAgeMs)
 	)
-		return { delivery, leaseMs, maxAttempts };
+		return { delivery, leaseMs, maxAttempts, parkingAgeMs };
 
 	throw new InvalidRecordEntryError("settings");
 }

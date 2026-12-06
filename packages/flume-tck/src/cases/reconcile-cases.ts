@@ -1,4 +1,5 @@
 import {
+	DEFAULT_PARKING_AGE_MS,
 	DeliveryMode,
 	Retention,
 	RetryPolicy,
@@ -137,7 +138,12 @@ export const reconcileCases = {
 				actual: reconciled,
 				expected: {
 					...first,
-					settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 8 },
+					settings: {
+						delivery: "competing",
+						leaseMs: 30_000,
+						maxAttempts: 8,
+						parkingAgeMs: DEFAULT_PARKING_AGE_MS,
+					},
 				},
 			});
 		},
@@ -200,7 +206,12 @@ export const reconcileCases = {
 				actual: { outcome, settings: settingsOf(entry) },
 				expected: {
 					outcome: { refused: "TopologyMismatchError", field: "delivery" },
-					settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 5 },
+					settings: {
+						delivery: "competing",
+						leaseMs: 30_000,
+						maxAttempts: 5,
+						parkingAgeMs: DEFAULT_PARKING_AGE_MS,
+					},
 				},
 			});
 		},

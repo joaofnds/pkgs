@@ -74,6 +74,8 @@ export interface SubscribeOptions {
 	readonly slots?: number;
 	readonly leaseMs?: number;
 	readonly handlerDeadlineMs?: number;
+	/** How long a parked message is kept before the sweep removes it: 1 hour to 365 days, 14 days by default. */
+	readonly parkingAgeMs?: number;
 }
 
 export interface StartOptions {
@@ -302,6 +304,7 @@ export class Flume {
 			slots,
 			leaseMs,
 			handlerDeadlineMs,
+			parkingAgeMs,
 			...unsupported
 		} = options;
 		refuseUnsupportedOptions(unsupported, "subscription");
@@ -317,6 +320,7 @@ export class Flume {
 			slots,
 			leaseMs,
 			handlerDeadlineMs,
+			parkingAgeMs,
 		});
 		const health = this.worker.register(subscription);
 		this.subscriptions.push(subscription);

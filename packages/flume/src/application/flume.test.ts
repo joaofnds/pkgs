@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DeadLetter } from "../domain/dead-letter";
 import {
 	CloseIncompleteError,
+	DEFAULT_PARKING_AGE_MS,
 	DEFAULT_RETENTION_AGE_MS,
 	DeadlineExceededError,
 	DeclarationIncompleteError,
@@ -1174,7 +1175,12 @@ describe(Flume, () => {
 				owner: "billing",
 				declaredAt: startedAt.getTime(),
 				state: "active",
-				settings: { delivery: "competing", leaseMs: 30_000, maxAttempts: 5 },
+				settings: {
+					delivery: "competing",
+					leaseMs: 30_000,
+					maxAttempts: 5,
+					parkingAgeMs: DEFAULT_PARKING_AGE_MS,
+				},
 			});
 		});
 
@@ -1187,6 +1193,19 @@ describe(Flume, () => {
 			expect(
 				server.subscriptionEntry("orders", "billing", "charge"),
 			).toMatchObject({ settings: { leaseMs: 5_000 } });
+		});
+
+		it("writes a subscription's declared parking age to its record entry", async () => {
+			flume.topic("orders");
+			flume.on("orders", "charge", new RecordingHandler(), {
+				parkingAgeMs: 3_600_000,
+			});
+
+			await flume.start();
+
+			expect(
+				server.subscriptionEntry("orders", "billing", "charge"),
+			).toMatchObject({ settings: { parkingAgeMs: 3_600_000 } });
 		});
 
 		it("declares a topic with no retention as untilAcknowledged for 7 days", async () => {
@@ -3423,6 +3442,7 @@ describe(Flume, () => {
 							delivery: "competing",
 							leaseMs: 30_000,
 							maxAttempts: 8,
+							parkingAgeMs: DEFAULT_PARKING_AGE_MS,
 						},
 					},
 				);

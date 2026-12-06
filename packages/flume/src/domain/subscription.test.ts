@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
 	DEFAULT_HANDLER_DEADLINE_MS,
 	DEFAULT_LEASE_MS,
+	DEFAULT_PARKING_AGE_MS,
 	DeliveryMode,
 	InvalidDeclarationError,
 	InvalidFlumeConfigurationError,
@@ -172,6 +173,49 @@ describe(Subscription, () => {
 				anError(InvalidDeclarationError, {
 					field: "subscription.handlerDeadlineMs",
 					requirement: "an integer from 1 through 3600000 ms",
+				}),
+			);
+		});
+	});
+
+	describe("parking age", () => {
+		function parkedFor(parkingAgeMs?: number): Subscription {
+			return new Subscription({
+				topic: new Topic("orders"),
+				namespace: "billing",
+				name: "charge",
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 1 }),
+				delivery: DeliveryMode.Competing,
+				parkingAgeMs,
+			});
+		}
+
+		it("keeps a parked message 14 days by default, doc-79's default", () => {
+			expect(DEFAULT_PARKING_AGE_MS).toBe(14 * 24 * 3_600_000);
+		});
+
+		it("takes the default parking age when none is declared", () => {
+			expect(parkedFor().parkingAgeMs).toBe(DEFAULT_PARKING_AGE_MS);
+		});
+
+		it.each([3_600_000, 365 * 24 * 3_600_000])(
+			"keeps a declared parking age of %p ms",
+			(ms) => {
+				expect(parkedFor(ms).parkingAgeMs).toBe(ms);
+			},
+		);
+
+		it.each([
+			["below 1 hour", 3_599_999],
+			["above 365 days", 365 * 24 * 3_600_000 + 1],
+			["a fraction", 3_600_000.5],
+			["not a number", Number.NaN],
+		])("refuses a parking age %s", (_, ms) => {
+			expect(() => parkedFor(ms)).toThrow(
+				anError(InvalidDeclarationError, {
+					field: "subscription.parkingAgeMs",
+					requirement: "an integer from 3600000 through 31536000000 ms",
 				}),
 			);
 		});
