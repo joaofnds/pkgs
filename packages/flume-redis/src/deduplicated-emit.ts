@@ -92,7 +92,7 @@ async function attempt(
 	if (streamType !== "stream")
 		throw new PublishRejectedError("lost", emit.eventId);
 
-	if (marker !== null) return rewroteMarker(connection, emit);
+	if (marker !== null) return markedAgainForConfirmation(connection, emit);
 
 	return appendedWithMarker(
 		connection,
@@ -102,7 +102,7 @@ async function attempt(
 	);
 }
 
-async function rewroteMarker(
+async function markedAgainForConfirmation(
 	connection: RedisConnection,
 	emit: Emit,
 ): Promise<boolean> {
