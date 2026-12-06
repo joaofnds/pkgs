@@ -3,8 +3,11 @@ import {
 	Envelope,
 	EventId,
 	MAX_LIVE_FRAME_BYTES,
+	MAX_PAYLOAD_BYTES,
 	ParkedMessage,
 	PermanentFailure,
+	PublishRejectedError,
+	Retention,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
@@ -13,6 +16,7 @@ import { ContractFixture } from "../contract-fixture";
 
 const encoder = new TextEncoder();
 const DISPATCHED_AT = new Date("2026-01-01T00:00:00Z");
+const HOUR_MS = 60 * 60 * 1000;
 
 function frame(payload: Uint8Array): Uint8Array {
 	return Envelope.encode(
@@ -41,6 +45,14 @@ function withPayloadNotUtf8(): Uint8Array {
 
 function overTheFrameLimit(): Uint8Array {
 	return new Uint8Array(MAX_LIVE_FRAME_BYTES + 1).fill(1);
+}
+
+function outcomeOf(emit: Promise<void>): Promise<unknown> {
+	return emit.then(
+		() => "stored",
+		(error: unknown) =>
+			error instanceof PublishRejectedError ? error.reason : error,
+	);
 }
 
 function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
@@ -195,6 +207,34 @@ export const envelopeCases = {
 					skipped: [["invalid-envelope", 1, true]],
 					parked: [["invalid-envelope", 1, true]],
 				},
+			});
+		},
+
+	"stores an emit at the payload bound and rejects one a byte over it as too large, storing nothing of it":
+		async (fixture: ContractFixture) => {
+			const app = fixture.instance();
+			app.topic(fixture.topic, {
+				retention: Retention.window({ maxAgeMs: HOUR_MS }),
+			});
+			await app.start();
+
+			const over = await outcomeOf(
+				app.emitEncoded(fixture.topic, new Uint8Array(MAX_PAYLOAD_BYTES + 1)),
+			);
+			assertClaim({
+				claim:
+					"an emit a byte over the payload bound is rejected and not stored",
+				actual: { over, stored: await fixture.topicLength() },
+				expected: { over: "frame-too-large", stored: 0 },
+			});
+
+			const atBound = await outcomeOf(
+				app.emitEncoded(fixture.topic, new Uint8Array(MAX_PAYLOAD_BYTES)),
+			);
+			assertClaim({
+				claim: "an emit at the payload bound is stored",
+				actual: { atBound, stored: await fixture.topicLength() },
+				expected: { atBound: "stored", stored: 1 },
 			});
 		},
 };

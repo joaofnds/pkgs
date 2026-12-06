@@ -59,6 +59,7 @@ import { RedrivesUnreadableEntries } from "./mutants/redrives-unreadable-entries
 import { RefusesAcknowledgementOnceFenced } from "./mutants/refuses-acknowledgement-once-fenced";
 import { RefusesEveryAck } from "./mutants/refuses-every-ack";
 import { RefusesExistingPositions } from "./mutants/refuses-existing-positions";
+import { RefusesLargeFrames } from "./mutants/refuses-large-frames";
 import { RefusesLengthsOfDeletedTopics } from "./mutants/refuses-lengths-of-deleted-topics";
 import { RefusesReconcilingDeletedTopics } from "./mutants/refuses-reconciling-deleted-topics";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
@@ -818,6 +819,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 				return (healthy) => new SizesEntriesAtFirstWrite(healthy, slots);
 			},
 			failsOn: "the subscription runs and the start reports no drift",
+		},
+	"stores an emit at the payload bound and rejects one a byte over it as too large, storing nothing of it":
+		{
+			decorator: () => (healthy) => new RefusesLargeFrames(healthy),
+			failsOn: "an emit at the payload bound is stored",
 		},
 	"stores an event emitted twice inside its topic's window once with deduplication on":
 		{

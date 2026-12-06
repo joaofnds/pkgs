@@ -29,6 +29,7 @@ import {
 	InvalidDeadLetterError,
 	InvalidFlumeConfigurationError,
 	MAX_LIVE_FRAME_BYTES,
+	MAX_PAYLOAD_BYTES,
 	MIN_LEASE_MS,
 	ParkedOptions,
 	ParkingPage,
@@ -1209,6 +1210,28 @@ describe("RedisBroker", () => {
 				}),
 			);
 		});
+	});
+
+	it("sends nothing to the server for an emit a byte over the payload bound", async () => {
+		const topic = uniqueTopic();
+		const flume = new Flume({
+			namespace: "billing",
+			broker: redisBroker({ url: brokerUrl() }),
+			probe: new FakeProbe(),
+		});
+		flumes.push(flume);
+		flume.topic(topic.name, {
+			retention: Retention.window({ maxAgeMs: HOUR_MS }),
+		});
+		await flume.start();
+
+		const commands = await monitored(inspector, async () => {
+			await flume
+				.emitEncoded(topic.name, new Uint8Array(MAX_PAYLOAD_BYTES + 1))
+				.catch(() => {});
+		});
+
+		expect(commands.filter(({ args }) => args[0] === "XADD")).toEqual([]);
 	});
 
 	describe("publish with deduplication on", () => {
