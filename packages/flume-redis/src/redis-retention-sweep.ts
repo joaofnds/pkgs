@@ -6,6 +6,7 @@ import {
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
+import { WatchError } from "redis";
 import { RedisConnection } from "./redis-connection";
 import {
 	gapsKey,
@@ -60,7 +61,14 @@ export class RedisRetentionSweep implements RetentionSweep {
 		private readonly transactions: RedisTransactions,
 	) {}
 
-	async sweep({ topic, cutoffMs, signal }: TopicSweep): Promise<void> {
+	async sweep({
+		topic,
+		cutoffMs,
+		periodMs,
+		signal,
+	}: TopicSweep): Promise<void> {
+		await this.settleDeadIntents(topic, periodMs);
+
 		const cutoff = StreamId.parse(`${Math.ceil(cutoffMs)}-0`);
 		let exactAt: string | undefined;
 
@@ -78,6 +86,21 @@ export class RedisRetentionSweep implements RetentionSweep {
 					? chunk.cutoff.toString()
 					: undefined;
 		}
+	}
+
+	/** An intent older than twice the period belongs to a sweep that died between its trim and its count. */
+	private async settleDeadIntents(
+		topic: Topic,
+		periodMs: number,
+	): Promise<void> {
+		const deadBeforeMs = serverTimeMs(await this.control.time()) - 2 * periodMs;
+		const intents = await this.control.xRange(sweepIntentKey(topic), "-", "+");
+
+		for (const { id, message } of intents ?? [])
+			if (Number(message.at) < deadBeforeMs)
+				await this.transactions.run((connection) =>
+					settleIntent(connection, topic, id),
+				);
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
@@ -125,9 +148,7 @@ async function trimChunk(
 	const positions = groupPositions(await connection.xInfoGroups(stream));
 	const cutoff = chunkCutoff(positions, first, ageCutoff);
 	const exact = exactAt === cutoff.toString();
-	const [seconds, micros] = await connection.time();
-	const serverTimeMs =
-		Number(seconds) * 1000 + Math.floor(Number(micros) / 1000);
+	const atMs = serverTimeMs(await connection.time());
 
 	const transaction = connection
 		.multi()
@@ -139,7 +160,7 @@ async function trimChunk(
 			exact ? undefined : { strategyModifier: "~", LIMIT: CHUNK_ENTRIES },
 		)
 		.xInfoStream(stream)
-		.xAdd(sweepIntentKey(topic), "*", { at: `${serverTimeMs}` });
+		.xAdd(sweepIntentKey(topic), "*", { at: `${atMs}` });
 	for (const { name } of positions)
 		transaction.xPendingRange(
 			stream,
@@ -193,6 +214,9 @@ async function recordCounts(
 	intent: string,
 	counts: readonly ChunkCount[],
 ): Promise<void> {
+	await connection.watch(sweepIntentKey(topic));
+	if (!(await intentStands(connection, topic, intent))) return;
+
 	const transaction = connection.multi();
 	for (const { subscription, never, pending } of counts) {
 		if (never > 0)
@@ -205,7 +229,54 @@ async function recordCounts(
 			);
 	}
 	transaction.xDel(sweepIntentKey(topic), intent);
-	await transaction.exec();
+	await committedUnlessSettled(transaction);
+}
+
+async function settleIntent(
+	connection: RedisConnection,
+	topic: Topic,
+	intent: string,
+): Promise<void> {
+	await connection.watch(sweepIntentKey(topic));
+	if (!(await intentStands(connection, topic, intent))) return;
+
+	const groups = await connection.xInfoGroups(topicStreamKey(topic));
+	const transaction = connection.multi();
+	for (const { name } of groupPositions(groups)) {
+		const subscription = subscriptionOfGroup(topic, name);
+		if (subscription !== undefined)
+			transaction.hIncrBy(gapsKey(topic), field(subscription, "unknown"), 1);
+	}
+	transaction.xDel(sweepIntentKey(topic), intent);
+	await committedUnlessSettled(transaction);
+}
+
+async function intentStands(
+	connection: RedisConnection,
+	topic: Topic,
+	intent: string,
+): Promise<boolean> {
+	const entries = await connection.xRange(
+		sweepIntentKey(topic),
+		intent,
+		intent,
+	);
+	return (entries ?? []).length > 0;
+}
+
+/** A write to the intent stream after the watch aborts the transaction, and a later sweep settles what it left. */
+async function committedUnlessSettled(transaction: {
+	exec(): Promise<unknown>;
+}): Promise<void> {
+	try {
+		await transaction.exec();
+	} catch (cause) {
+		if (!(cause instanceof WatchError)) throw cause;
+	}
+}
+
+function serverTimeMs([seconds, micros]: readonly unknown[]): number {
+	return Number(seconds) * 1000 + Math.floor(Number(micros) / 1000);
 }
 
 function field(subscription: SubscriptionAddress, cause: GapField): string {

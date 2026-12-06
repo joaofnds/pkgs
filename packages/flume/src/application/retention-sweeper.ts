@@ -79,14 +79,14 @@ export class RetentionSweeper {
 		const retention = this.retentions.get(key);
 		if (topic === undefined || retention === undefined) return;
 
+		const periodMs = sweepPeriodMs(retention);
 		const period = new AbortController();
-		const cancel = this.options.clock.after(sweepPeriodMs(retention), () =>
-			period.abort(),
-		);
+		const cancel = this.options.clock.after(periodMs, () => period.abort());
 		try {
 			await this.sweep(
 				topic,
 				retention,
+				periodMs,
 				AbortSignal.any([period.signal, this.stopping.signal]),
 			);
 		} finally {
@@ -100,6 +100,7 @@ export class RetentionSweeper {
 	private async sweep(
 		topic: Topic,
 		{ strategy, maxAgeMs }: TopicSettings,
+		periodMs: number,
 		signal: AbortSignal,
 	): Promise<void> {
 		const { store, serverClock } = this.options;
@@ -109,6 +110,7 @@ export class RetentionSweeper {
 				topic,
 				strategy,
 				cutoffMs: serverClock.nowMs() - maxAgeMs,
+				periodMs,
 				signal,
 			});
 		} catch (cause) {

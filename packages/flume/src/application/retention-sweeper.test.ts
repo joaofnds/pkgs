@@ -72,6 +72,7 @@ describe(RetentionSweeper, () => {
 				topic: orders,
 				strategy: "window",
 				cutoffMs: clock.now().getTime() + SERVER_AHEAD_MS - 10 * MINUTE_MS,
+				periodMs: MINUTE_MS,
 				signal: expect.any(AbortSignal),
 			},
 		]);

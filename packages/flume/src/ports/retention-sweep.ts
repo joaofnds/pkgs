@@ -7,6 +7,8 @@ export interface TopicSweep {
 	readonly strategy: RetentionStrategy;
 	/** Server time, in ms, before which the topic's age has passed. */
 	readonly cutoffMs: number;
+	/** How often the topic is swept: an intent older than twice this belongs to a sweep that died. */
+	readonly periodMs: number;
 	/** Aborts once the sweep's period has passed, and the sweep stops at its next chunk boundary. */
 	readonly signal: AbortSignal;
 }

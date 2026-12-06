@@ -534,6 +534,7 @@ describe(FakeBroker, () => {
 					topic: orders,
 					strategy: "window",
 					cutoffMs: clock.now().getTime() + 1,
+					periodMs: 60_000,
 					signal: new AbortController().signal,
 				});
 				held.resolve();

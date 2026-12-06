@@ -23,6 +23,7 @@ import {
 } from "./nats-names";
 import { JetStreamSession } from "./nats-topology-store";
 import { positionGaps } from "./position-gaps";
+import { ServerTimeMissingError } from "./server-time-missing-error";
 
 type Totals = Record<keyof GapTotals, number>;
 
@@ -37,6 +38,7 @@ interface GapRecord {
 interface StoredRecord {
 	readonly sequence: number;
 	readonly record: GapRecord;
+	readonly writtenAtMs: number;
 }
 
 /**
@@ -47,16 +49,26 @@ interface StoredRecord {
 export class NatsRetentionSweep implements RetentionSweep {
 	constructor(private readonly session: () => JetStreamSession) {}
 
-	async sweep({ topic, cutoffMs, signal }: TopicSweep): Promise<void> {
+	async sweep(sweep: TopicSweep): Promise<void> {
+		const { topic, cutoffMs, periodMs, signal } = sweep;
 		const { manager } = this.session();
 		const stream = topicStreamName(topic);
 		if (signal.aborted) return;
 
 		const stored = await this.read(topic);
-		if (stored.record.intent !== undefined) return;
-
 		const info = await streamInfo(manager, stream);
 		if (info === undefined) return;
+
+		const { intent } = stored.record;
+		if (intent !== undefined) {
+			if (stored.writtenAtMs >= serverTimeMs(info) - 2 * periodMs) return;
+
+			await manager.streams.purge(stream, { seq: intent.purgeBelow });
+			await this.write(topic, stored.sequence, {
+				totals: added(stored.record.totals, intent.counts),
+			});
+			return this.sweep(sweep);
+		}
 
 		const first = info.state.first_seq;
 		const purgeBelow =
@@ -98,9 +110,14 @@ export class NatsRetentionSweep implements RetentionSweep {
 		const stored = await manager.streams.getMessage(TOPOLOGY_STREAM, {
 			last_by_subj: gapRecordSubject(topic),
 		});
-		if (stored === null) return { sequence: 0, record: { totals: {} } };
+		if (stored === null)
+			return { sequence: 0, record: { totals: {} }, writtenAtMs: 0 };
 
-		return { sequence: stored.seq, record: stored.json<GapRecord>() };
+		return {
+			sequence: stored.seq,
+			record: stored.json<GapRecord>(),
+			writtenAtMs: stored.time.getTime(),
+		};
 	}
 
 	private async write(
@@ -127,6 +144,11 @@ async function streamInfo(
 		if (isApiError(cause, JetStreamApiCodes.StreamNotFound)) return undefined;
 		throw cause;
 	}
+}
+
+function serverTimeMs(info: StreamInfo): number {
+	if (info.ts === undefined) throw new ServerTimeMissingError(info.config.name);
+	return Date.parse(info.ts);
 }
 
 async function sequenceAt(

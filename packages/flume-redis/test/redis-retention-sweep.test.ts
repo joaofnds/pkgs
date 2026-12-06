@@ -9,6 +9,8 @@ import { brokerUrl } from "./broker-url";
 const random = new SystemRandom();
 const STORED_AT_MS = [1_000, 2_000, 3_000, 4_000, 5_000];
 const CUTOFF_MS = 4_000;
+const PERIOD_MS = 60_000;
+const SHORT_PERIOD_MS = 5;
 const NOTHING: GapTotals = {
 	neverDelivered: 0,
 	removedWhilePending: 0,
@@ -34,6 +36,49 @@ function readingBeforeTrim(
 				};
 			const value = Reflect.get(target, property, target);
 			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+}
+
+/** Lets the sweep's first transaction run, and fails every later one as a sweep that died would. */
+function diesAfterFirstTrim(
+	transactions: RedisTransactions,
+): RedisTransactions {
+	let runs = 0;
+	return new Proxy(transactions, {
+		get(target, property) {
+			if (property === "run")
+				return (section: Parameters<RedisTransactions["run"]>[0]) => {
+					runs += 1;
+					return runs === 1
+						? target.run(section)
+						: Promise.reject(new Error("the sweep died"));
+				};
+			const value = Reflect.get(target, property, target);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+}
+
+/**
+ * Removes every intent of the topic around one command of each count, as a
+ * sweep that settles them would.
+ */
+function settlingAround(
+	connection: RedisConnection,
+	settle: () => Promise<unknown>,
+	moment: { command: "watch" | "xRange"; when: "before" | "after" },
+): RedisConnection {
+	return new Proxy(connection, {
+		get(target, property) {
+			const value = Reflect.get(target, property, target);
+			if (property !== moment.command) return value.bind(target);
+			return async (...args: unknown[]) => {
+				if (moment.when === "before") await settle();
+				const reply = await value.apply(target, args);
+				if (moment.when === "after") await settle();
+				return reply;
+			};
 		},
 	});
 }
@@ -140,16 +185,31 @@ describe(RedisRetentionSweep, () => {
 		topic: Topic,
 		{
 			cutoffMs = CUTOFF_MS,
+			periodMs = PERIOD_MS,
 			signal = new AbortController().signal,
 			by = retention,
 		}: {
 			cutoffMs?: number;
+			periodMs?: number;
 			signal?: AbortSignal;
 			by?: RedisRetentionSweep;
 		} = {},
 	) {
-		const sweep: TopicSweep = { topic, strategy: "window", cutoffMs, signal };
+		const sweep: TopicSweep = {
+			topic,
+			strategy: "window",
+			cutoffMs,
+			periodMs,
+			signal,
+		};
 		return by.sweep(sweep);
+	}
+
+	async function intentWrittenAgo(topic: Topic, ageMs: number): Promise<void> {
+		const [seconds] = await control.time();
+		await control.xAdd(sweepIntentKey(topic), "*", {
+			at: `${Number(seconds) * 1000 - ageMs}`,
+		});
 	}
 
 	async function remaining(topic: Topic): Promise<string[]> {
@@ -359,6 +419,82 @@ describe(RedisRetentionSweep, () => {
 		await sweepOf(topic);
 
 		expect(await retention.gaps(topic)).toEqual([]);
+	});
+
+	describe("when an earlier sweep died between its trim and its count", () => {
+		const dying = () =>
+			new RedisRetentionSweep(
+				control,
+				diesAfterFirstTrim(new RedisTransactions(transaction)),
+			);
+
+		it("settles that sweep's intent as a gap of unknown size for each subscription with a position once twice the period has passed", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			await group(topic, "audit", { read: 5, acknowledged: 5 });
+			await control.xGroupCreate(topicStreamKey(topic), "inspector", "0");
+			await sweepOf(topic, { by: dying() }).catch(() => {});
+			await Bun.sleep(3 * SHORT_PERIOD_MS);
+
+			await sweepOf(topic, { periodMs: SHORT_PERIOD_MS });
+
+			expect({
+				charge: await totalsOf(topic, "charge"),
+				audit: await totalsOf(topic, "audit"),
+				intents: await control.xLen(sweepIntentKey(topic)),
+			}).toEqual({
+				charge: { ...NOTHING, neverDelivered: 3, unknown: 1 },
+				audit: { ...NOTHING, unknown: 1 },
+				intents: 0,
+			});
+		});
+
+		it("leaves the intent of a sweep that may still run", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			await intentWrittenAgo(topic, 1.5 * PERIOD_MS);
+
+			await sweepOf(topic);
+
+			expect({
+				charge: await totalsOf(topic, "charge"),
+				intents: await control.xLen(sweepIntentKey(topic)),
+			}).toEqual({
+				charge: { ...NOTHING, neverDelivered: 3 },
+				intents: 1,
+			});
+		});
+	});
+
+	describe("when another sweep settles each intent before this one commits it", () => {
+		it.each([
+			["before this one reads it", "watch", "before"],
+			["after this one reads it", "xRange", "after"],
+		] as const)(
+			"records nothing of what the other settled %s",
+			async (_, command, when) => {
+				const topic = uniqueTopic();
+				await stored(topic);
+				await group(topic, "charge", { read: 0, acknowledged: 0 });
+				await intentWrittenAgo(topic, 3 * PERIOD_MS);
+				const settled = new RedisRetentionSweep(
+					control,
+					new RedisTransactions(
+						settlingAround(
+							transaction,
+							() => control.del(sweepIntentKey(topic)),
+							{ command, when },
+						),
+					),
+				);
+
+				await sweepOf(topic, { by: settled });
+
+				expect(await totalsOf(topic, "charge")).toBeUndefined();
+			},
+		);
 	});
 
 	describe("when its period has passed before it starts", () => {

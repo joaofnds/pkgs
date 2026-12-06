@@ -20,6 +20,8 @@ import { brokerUrl } from "./broker-url";
 const random = new SystemRandom();
 const STORED = 5;
 const KEPT_FROM = 4;
+const PERIOD_MS = 60_000;
+const SHORT_PERIOD_MS = 1_000;
 const NOTHING: GapTotals = {
 	neverDelivered: 0,
 	removedWhilePending: 0,
@@ -117,10 +119,23 @@ describe(NatsRetentionSweep, () => {
 	function sweepOf(
 		topic: Topic,
 		cutoffMs: number,
-		signal = new AbortController().signal,
-		by = retention,
+		{
+			periodMs = PERIOD_MS,
+			signal = new AbortController().signal,
+			by = retention,
+		}: {
+			periodMs?: number;
+			signal?: AbortSignal;
+			by?: NatsRetentionSweep;
+		} = {},
 	) {
-		const sweep: TopicSweep = { topic, strategy: "window", cutoffMs, signal };
+		const sweep: TopicSweep = {
+			topic,
+			strategy: "window",
+			cutoffMs,
+			periodMs,
+			signal,
+		};
 		return by.sweep(sweep);
 	}
 
@@ -256,18 +271,46 @@ describe(NatsRetentionSweep, () => {
 		expect(await retention.gaps(topic)).toEqual([]);
 	});
 
-	describe("when an earlier sweep stopped between recording its intent and its purge", () => {
-		it("removes nothing while that sweep's intent stands", async () => {
-			const topic = uniqueTopic();
-			const cutoffMs = await stored(topic);
-			const stopped = new NatsRetentionSweep(() => ({
+	describe("when an earlier sweep died between recording its intent and its purge", () => {
+		const died = () =>
+			new NatsRetentionSweep(() => ({
 				manager: purgeRefused(manager),
 				client,
 				state: { connected: true },
 			}));
-			await sweepOf(topic, cutoffMs, undefined, stopped).catch(() => {});
 
-			await sweepOf(topic, cutoffMs);
+		it("completes that sweep's purge and count before its own once twice the period has passed", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+			await sweepOf(topic, cutoffMs, { by: died() }).catch(() => {});
+			await Bun.sleep(2 * SHORT_PERIOD_MS + 100);
+
+			await sweepOf(topic, await storedAtMs(topic, STORED), {
+				periodMs: SHORT_PERIOD_MS,
+			});
+
+			expect({
+				remaining: await remaining(topic),
+				gaps: await retention.gaps(topic),
+			}).toEqual({
+				remaining: [5],
+				gaps: [
+					{
+						subscription: expect.objectContaining({ name: "charge" }),
+						totals: { ...NOTHING, neverDelivered: 4 },
+					},
+				],
+			});
+		});
+
+		it("removes nothing while that sweep may still run", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await sweepOf(topic, cutoffMs, { by: died() }).catch(() => {});
+			await Bun.sleep(1.5 * SHORT_PERIOD_MS);
+
+			await sweepOf(topic, cutoffMs, { periodMs: SHORT_PERIOD_MS });
 
 			expect(await remaining(topic)).toEqual([1, 2, 3, 4, 5]);
 		});
@@ -280,7 +323,7 @@ describe(NatsRetentionSweep, () => {
 			const ended = new AbortController();
 			ended.abort();
 
-			await sweepOf(topic, cutoffMs, ended.signal);
+			await sweepOf(topic, cutoffMs, { signal: ended.signal });
 
 			expect(await remaining(topic)).toEqual([1, 2, 3, 4, 5]);
 		});
