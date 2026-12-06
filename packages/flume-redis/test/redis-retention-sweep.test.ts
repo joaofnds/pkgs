@@ -24,18 +24,20 @@ const STORED_AT_MS = [1_000, 2_000, 3_000, 4_000, 5_000];
 const CUTOFF_MS = 4_000;
 const PERIOD_MS = 60_000;
 const SHORT_PERIOD_MS = 5;
+/** The first chunk of a sweep over the five stored messages trims nothing, since their one node holds messages inside the age. */
+const SECOND_CHUNK = 2;
+/** A node and a half under the server's default of 100 messages a node, so an approximate trim at 121 leaves the second node whole. */
+const NODE_AND_A_HALF_MS = Array.from({ length: 150 }, (_, index) => index + 1);
 const NOTHING: GapTotals = {
 	neverDelivered: 0,
 	removedWhilePending: 0,
 	unknown: 0,
 };
 
-/**
- * Runs `read` once, between the read of positions and the transaction of the
- * sweep's second chunk, the first one that trims.
- */
-function readingBeforeTrim(
+/** Runs `read` once, between the read of positions and the transaction of the sweep's chunk numbered `chunk`. */
+function readingBeforeChunk(
 	connection: RedisConnection,
+	chunk: number,
 	read: () => Promise<void>,
 ): RedisConnection {
 	let chunks = 0;
@@ -44,7 +46,7 @@ function readingBeforeTrim(
 			if (property === "time")
 				return async () => {
 					chunks += 1;
-					if (chunks === 2) await read();
+					if (chunks === chunk) await read();
 					return target.time();
 				};
 			const value = Reflect.get(target, property, target);
@@ -369,7 +371,7 @@ describe(RedisRetentionSweep, () => {
 		const racing = new RedisRetentionSweep(
 			control,
 			new RedisTransactions(
-				readingBeforeTrim(transaction, () =>
+				readingBeforeChunk(transaction, SECOND_CHUNK, () =>
 					read(topic, "charge", { read: 2, acknowledged: 1 }),
 				),
 			),
@@ -391,13 +393,31 @@ describe(RedisRetentionSweep, () => {
 		const racing = new RedisRetentionSweep(
 			control,
 			new RedisTransactions(
-				readingBeforeTrim(transaction, () =>
+				readingBeforeChunk(transaction, SECOND_CHUNK, () =>
 					read(topic, "charge", { read: 4, acknowledged: 3 }),
 				),
 			),
 		);
 
 		await sweepOf(topic, { by: racing });
+
+		expect(await totalsOf(topic, "charge")).toBeUndefined();
+	});
+
+	it("counts nothing for a subscription that reads past what a chunk leaves while the chunk runs", async () => {
+		const topic = uniqueTopic();
+		await stored(topic, NODE_AND_A_HALF_MS);
+		await group(topic, "charge", { read: 0, acknowledged: 0 });
+		const racing = new RedisRetentionSweep(
+			control,
+			new RedisTransactions(
+				readingBeforeChunk(transaction, 1, () =>
+					read(topic, "charge", { read: 120, acknowledged: 120 }),
+				),
+			),
+		);
+
+		await sweepOf(topic, { by: racing, cutoffMs: 121 });
 
 		expect(await totalsOf(topic, "charge")).toBeUndefined();
 	});

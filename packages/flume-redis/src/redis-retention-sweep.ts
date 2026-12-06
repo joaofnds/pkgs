@@ -227,9 +227,9 @@ async function trimChunk(
 		return [
 			{
 				subscription,
-				never: position.lastDelivered.next().isBefore(cutoff)
-					? removed - pendingCount
-					: 0,
+				never: deliveredAllRemoved(position.lastDelivered, removedUntil, cutoff)
+					? 0
+					: removed - pendingCount,
 				pending: pendingCount,
 				unknown: truncated(listed, removedUntil) ? 1 : 0,
 			},
@@ -276,6 +276,18 @@ async function recordCounts(
 	}
 	transaction.xDel(sweepIntentKey(topic), intent);
 	await committedUnlessSettled(transaction);
+}
+
+/** Every entry the chunk removed lies below `removedUntil` and below `cutoff`, so a group at or past either received them all. */
+function deliveredAllRemoved(
+	lastDelivered: StreamId,
+	removedUntil: StreamId,
+	cutoff: StreamId,
+): boolean {
+	return (
+		!lastDelivered.isBefore(removedUntil) ||
+		!lastDelivered.next().isBefore(cutoff)
+	);
 }
 
 /** A full reply whose last id the chunk removed may have left out further removed pending entries. */
