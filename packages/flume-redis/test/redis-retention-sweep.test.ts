@@ -1,0 +1,376 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { GapTotals, SystemRandom, Topic, TopicSweep } from "@joaofnds/flume";
+import { createConnection, RedisConnection } from "../src/redis-connection";
+import { gapsKey, sweepIntentKey, topicStreamKey } from "../src/redis-keys";
+import { RedisRetentionSweep } from "../src/redis-retention-sweep";
+import { RedisTransactions } from "../src/redis-transactions";
+import { brokerUrl } from "./broker-url";
+
+const random = new SystemRandom();
+const STORED_AT_MS = [1_000, 2_000, 3_000, 4_000, 5_000];
+const CUTOFF_MS = 4_000;
+const NOTHING: GapTotals = {
+	neverDelivered: 0,
+	removedWhilePending: 0,
+	unknown: 0,
+};
+
+/**
+ * Runs `read` once, between the read of positions and the transaction of the
+ * sweep's second chunk, the first one that trims.
+ */
+function readingBeforeTrim(
+	connection: RedisConnection,
+	read: () => Promise<void>,
+): RedisConnection {
+	let chunks = 0;
+	return new Proxy(connection, {
+		get(target, property) {
+			if (property === "time")
+				return async () => {
+					chunks += 1;
+					if (chunks === 2) await read();
+					return target.time();
+				};
+			const value = Reflect.get(target, property, target);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+}
+
+describe(RedisRetentionSweep, () => {
+	let control: RedisConnection;
+	let transaction: RedisConnection;
+	let retention: RedisRetentionSweep;
+
+	beforeAll(async () => {
+		control = createConnection({
+			url: brokerUrl(),
+			name: "sweep-test",
+			random,
+		});
+		transaction = createConnection({
+			url: brokerUrl(),
+			name: "sweep-test-transaction",
+			random,
+		});
+		await Promise.all([control.connect(), transaction.connect()]);
+		retention = new RedisRetentionSweep(
+			control,
+			new RedisTransactions(transaction),
+		);
+	});
+
+	afterAll(() => Promise.all([control.destroy(), transaction.destroy()]));
+
+	function uniqueTopic(): Topic {
+		return new Topic(`orders.${random.id()}`);
+	}
+
+	async function stored(
+		topic: Topic,
+		storedAtMs: readonly number[] = STORED_AT_MS,
+	): Promise<string[]> {
+		const ids: string[] = [];
+		for (const ms of storedAtMs)
+			ids.push(
+				await control.xAdd(topicStreamKey(topic), `${ms}-0`, {
+					envelope: `${ms}`,
+				}),
+			);
+		return ids;
+	}
+
+	async function group(
+		topic: Topic,
+		name: string,
+		progress: { read: number; acknowledged: number },
+	): Promise<void> {
+		await control.xGroupCreate(topicStreamKey(topic), `billing:${name}`, "0");
+		await read(topic, name, progress);
+	}
+
+	async function read(
+		topic: Topic,
+		name: string,
+		progress: { read: number; acknowledged: number },
+	): Promise<void> {
+		const stream = topicStreamKey(topic);
+		const group = `billing:${name}`;
+		if (progress.read === 0) return;
+
+		const reply = await control.xReadGroup(
+			group,
+			"competing",
+			{ key: stream, id: ">" },
+			{ COUNT: progress.read },
+		);
+		const read = (reply ?? []).flatMap(({ messages }) =>
+			messages.map(({ id }) => id),
+		);
+		if (progress.acknowledged > 0)
+			await control.xAck(stream, group, read.slice(0, progress.acknowledged));
+	}
+
+	async function monitored(work: () => Promise<void>): Promise<string[]> {
+		const monitor = createConnection({
+			url: brokerUrl(),
+			name: "sweep-test-monitor",
+			random,
+		});
+		await monitor.connect();
+		const marker = `sweep-test-end-${random.id()}`;
+		const ended = Promise.withResolvers<void>();
+		const commands: string[] = [];
+		await monitor.monitor((line) => {
+			commands.push(line);
+			if (line.includes(marker)) ended.resolve();
+		});
+		try {
+			await work();
+			await control.echo(marker);
+			await ended.promise;
+			return commands;
+		} finally {
+			monitor.destroy();
+		}
+	}
+
+	function sweepOf(
+		topic: Topic,
+		{
+			cutoffMs = CUTOFF_MS,
+			signal = new AbortController().signal,
+			by = retention,
+		}: {
+			cutoffMs?: number;
+			signal?: AbortSignal;
+			by?: RedisRetentionSweep;
+		} = {},
+	) {
+		const sweep: TopicSweep = { topic, strategy: "window", cutoffMs, signal };
+		return by.sweep(sweep);
+	}
+
+	async function remaining(topic: Topic): Promise<string[]> {
+		const entries = await control.xRange(topicStreamKey(topic), "-", "+");
+		return (entries ?? []).map(({ id }) => id);
+	}
+
+	async function totalsOf(
+		topic: Topic,
+		name: string,
+	): Promise<GapTotals | undefined> {
+		const gaps = await retention.gaps(topic);
+		return gaps.find(({ subscription }) => subscription.name === name)?.totals;
+	}
+
+	it("removes what the topic stored before the cutoff", async () => {
+		const topic = uniqueTopic();
+		const ids = await stored(topic);
+
+		await sweepOf(topic);
+
+		expect(await remaining(topic)).toEqual(ids.slice(3));
+	});
+
+	it("removes what the topic stored inside the cutoff's millisecond", async () => {
+		const topic = uniqueTopic();
+		const ids = await stored(topic);
+
+		await sweepOf(topic, { cutoffMs: CUTOFF_MS + 0.5 });
+
+		expect(await remaining(topic)).toEqual(ids.slice(4));
+	});
+
+	it("counts what a subscription had yet to receive as never delivered", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		await group(topic, "charge", { read: 0, acknowledged: 0 });
+
+		await sweepOf(topic);
+
+		expect(await totalsOf(topic, "charge")).toEqual({
+			...NOTHING,
+			neverDelivered: 3,
+		});
+	});
+
+	it("counts what a subscription held as removed while pending", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		await group(topic, "charge", { read: 3, acknowledged: 1 });
+
+		await sweepOf(topic);
+
+		expect(await totalsOf(topic, "charge")).toEqual({
+			...NOTHING,
+			removedWhilePending: 2,
+		});
+	});
+
+	it("counts nothing for a subscription that acknowledged what was removed", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		await group(topic, "charge", { read: 5, acknowledged: 5 });
+
+		await sweepOf(topic);
+
+		expect(await totalsOf(topic, "charge")).toBeUndefined();
+	});
+
+	it("counts each subscription by its own position when one stands inside what was removed", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		await group(topic, "charge", { read: 2, acknowledged: 2 });
+		await group(topic, "audit", { read: 0, acknowledged: 0 });
+
+		await sweepOf(topic);
+
+		expect({
+			charge: await totalsOf(topic, "charge"),
+			audit: await totalsOf(topic, "audit"),
+			remaining: (await remaining(topic)).length,
+		}).toEqual({
+			charge: { ...NOTHING, neverDelivered: 1 },
+			audit: { ...NOTHING, neverDelivered: 3 },
+			remaining: 2,
+		});
+	});
+
+	it("counts each held message once when it removes them over several chunks", async () => {
+		const topic = uniqueTopic();
+		const held = Array.from({ length: 250 }, (_, index) => index + 1);
+		await stored(topic, held);
+		await group(topic, "charge", { read: held.length, acknowledged: 0 });
+
+		await sweepOf(topic, { cutoffMs: held.length + 1 });
+
+		expect(await totalsOf(topic, "charge")).toEqual({
+			...NOTHING,
+			removedWhilePending: held.length,
+		});
+	});
+
+	it("counts at most what a subscription did not hold when it reads into a chunk while the chunk runs", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		await group(topic, "charge", { read: 0, acknowledged: 0 });
+		const racing = new RedisRetentionSweep(
+			control,
+			new RedisTransactions(
+				readingBeforeTrim(transaction, () =>
+					read(topic, "charge", { read: 2, acknowledged: 1 }),
+				),
+			),
+		);
+
+		await sweepOf(topic, { by: racing });
+
+		expect(await totalsOf(topic, "charge")).toEqual({
+			...NOTHING,
+			neverDelivered: 2,
+			removedWhilePending: 1,
+		});
+	});
+
+	it("counts nothing for a subscription that reads past a chunk while the chunk runs", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		await group(topic, "charge", { read: 0, acknowledged: 0 });
+		const racing = new RedisRetentionSweep(
+			control,
+			new RedisTransactions(
+				readingBeforeTrim(transaction, () =>
+					read(topic, "charge", { read: 4, acknowledged: 3 }),
+				),
+			),
+		);
+
+		await sweepOf(topic, { by: racing });
+
+		expect(await totalsOf(topic, "charge")).toBeUndefined();
+	});
+
+	it("trims in bounded chunks and reads no message of the topic", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		await group(topic, "charge", { read: 0, acknowledged: 0 });
+		const commands = await monitored(() => sweepOf(topic));
+
+		const onTopic = commands
+			.filter((line) => line.includes(`"${topicStreamKey(topic)}"`))
+			.map((line) => line.slice(line.indexOf("] ") + 2));
+
+		expect({
+			reads: onTopic.filter((line) =>
+				/^"(XRANGE|XREVRANGE|XREAD|XREADGROUP)"/i.test(line),
+			),
+			trims: onTopic.filter((line) => /^"XTRIM"/i.test(line)),
+		}).toEqual({
+			reads: [],
+			trims: [
+				`"XTRIM" "${topicStreamKey(topic)}" "MINID" "~" "4000-0" "LIMIT" "10000"`,
+				`"XTRIM" "${topicStreamKey(topic)}" "MINID" "4000-0"`,
+			],
+		});
+	});
+
+	it("ignores a cause it does not know, as a newer version may write one", async () => {
+		const topic = uniqueTopic();
+		await control.hSet(gapsKey(topic), {
+			"billing:charge:never": 1,
+			"billing:charge:later": 5,
+		});
+
+		expect(await totalsOf(topic, "charge")).toEqual({
+			...NOTHING,
+			neverDelivered: 1,
+		});
+	});
+
+	it("adds each sweep's counts to the totals", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		await group(topic, "charge", { read: 0, acknowledged: 0 });
+		await sweepOf(topic);
+
+		await sweepOf(topic, { cutoffMs: CUTOFF_MS + 1 });
+
+		expect(await totalsOf(topic, "charge")).toEqual({
+			...NOTHING,
+			neverDelivered: 4,
+		});
+	});
+
+	it("leaves no intent behind once its counts are written", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		await group(topic, "charge", { read: 0, acknowledged: 0 });
+
+		await sweepOf(topic);
+
+		expect(await control.xLen(sweepIntentKey(topic))).toBe(0);
+	});
+
+	it("sweeps a topic with no stream without failing", async () => {
+		const topic = uniqueTopic();
+
+		await sweepOf(topic);
+
+		expect(await retention.gaps(topic)).toEqual([]);
+	});
+
+	describe("when its period has passed before it starts", () => {
+		it("removes nothing", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic);
+			const ended = new AbortController();
+			ended.abort();
+
+			await sweepOf(topic, { signal: ended.signal });
+
+			expect(await remaining(topic)).toEqual(ids);
+		});
+	});
+});

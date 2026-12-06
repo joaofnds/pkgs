@@ -41,6 +41,7 @@ import {
 import { RedisConnectionState } from "./redis-connection-state";
 import { ENVELOPE_FIELD, topicStreamKey } from "./redis-keys";
 import { RedisParkingStore } from "./redis-parking-store";
+import { RedisRetentionSweep } from "./redis-retention-sweep";
 import { requireSupportedServer } from "./redis-server-version";
 import { RedisTopologyStore } from "./redis-topology-store";
 import { RedisTransactions } from "./redis-transactions";
@@ -60,10 +61,7 @@ export class RedisBroker implements Broker {
 	private readonly transactions: RedisTransactions;
 	readonly topology: TopologyStore;
 	readonly parking: ParkingStore;
-	readonly retention: RetentionSweep = {
-		sweep: async () => {},
-		gaps: async () => [],
-	};
+	readonly retention: RetentionSweep;
 	private readonly named: readonly NamedConnection[];
 	private readonly state: RedisConnectionState;
 	private connecting?: AbortController;
@@ -83,6 +81,7 @@ export class RedisBroker implements Broker {
 		this.transactions = new RedisTransactions(transaction.connection);
 		this.topology = new RedisTopologyStore(this.control, this.transactions);
 		this.parking = new RedisParkingStore(this.control, this.transactions);
+		this.retention = new RedisRetentionSweep(this.control, this.transactions);
 		this.state = new RedisConnectionState(
 			this.connections(),
 			new GuardedBrokerProbe(options.probe ?? new LoggingBrokerProbe()),

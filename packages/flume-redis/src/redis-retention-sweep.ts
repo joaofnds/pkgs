@@ -1,0 +1,252 @@
+import {
+	GapTotals,
+	RetentionSweep,
+	SubscriptionAddress,
+	SubscriptionGaps,
+	Topic,
+	TopicSweep,
+} from "@joaofnds/flume";
+import { RedisConnection } from "./redis-connection";
+import {
+	gapsKey,
+	groupName,
+	retainedStartsKey,
+	subscriptionOfGroup,
+	sweepIntentKey,
+	topicStreamKey,
+} from "./redis-keys";
+import { RedisTransactions } from "./redis-transactions";
+import { StreamId } from "./stream-id";
+
+const CHUNK_ENTRIES = 10_000;
+
+const GAP_FIELDS = {
+	never: "neverDelivered",
+	pending: "removedWhilePending",
+	unknown: "unknown",
+} as const satisfies Record<string, keyof GapTotals>;
+
+type GapField = keyof typeof GAP_FIELDS;
+
+interface GroupPosition {
+	readonly name: string;
+	readonly lastDelivered: StreamId;
+}
+
+interface ChunkCount {
+	readonly subscription: SubscriptionAddress;
+	readonly never: number;
+	readonly pending: number;
+}
+
+type Chunk =
+	| { readonly kind: "done" }
+	| {
+			readonly kind: "trimmed";
+			readonly cutoff: StreamId;
+			readonly exact: boolean;
+			readonly removed: number;
+			readonly intent: string;
+			readonly counts: readonly ChunkCount[];
+	  };
+
+/**
+ * Removes a topic's entries stored before the cutoff in chunks, and counts each
+ * removed entry a subscription had not acknowledged into its gap totals.
+ */
+export class RedisRetentionSweep implements RetentionSweep {
+	constructor(
+		private readonly control: RedisConnection,
+		private readonly transactions: RedisTransactions,
+	) {}
+
+	async sweep({ topic, cutoffMs, signal }: TopicSweep): Promise<void> {
+		const cutoff = StreamId.parse(`${Math.ceil(cutoffMs)}-0`);
+		let exactAt: string | undefined;
+
+		while (!signal.aborted) {
+			const chunk = await this.transactions.run((connection) =>
+				trimChunk(connection, topic, cutoff, exactAt),
+			);
+			if (chunk.kind === "done") return;
+
+			await this.transactions.run((connection) =>
+				recordCounts(connection, topic, chunk.intent, chunk.counts),
+			);
+			exactAt =
+				!chunk.exact && chunk.removed === 0
+					? chunk.cutoff.toString()
+					: undefined;
+		}
+	}
+
+	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
+		const fields = await this.control.hGetAll(gapsKey(topic));
+		const totals = new Map<string, Record<keyof GapTotals, number>>();
+
+		for (const [field, value] of Object.entries(fields)) {
+			const separator = field.lastIndexOf(":");
+			const group = field.slice(0, separator);
+			const cause = field.slice(separator + 1);
+			if (!isGapField(cause)) continue;
+
+			const current = totals.get(group) ?? {
+				neverDelivered: 0,
+				removedWhilePending: 0,
+				unknown: 0,
+			};
+			current[GAP_FIELDS[cause]] = Number(value);
+			totals.set(group, current);
+		}
+
+		return [...totals].flatMap(([group, counts]) => {
+			const subscription = subscriptionOfGroup(topic, group);
+			return subscription === undefined
+				? []
+				: [{ subscription, totals: counts }];
+		});
+	}
+}
+
+async function trimChunk(
+	connection: RedisConnection,
+	topic: Topic,
+	ageCutoff: StreamId,
+	exactAt: string | undefined,
+): Promise<Chunk> {
+	const stream = topicStreamKey(topic);
+	await connection.watch([sweepIntentKey(topic), retainedStartsKey(topic)]);
+	if ((await connection.exists(stream)) === 0) return { kind: "done" };
+
+	const first = firstEntry(await connection.xInfoStream(stream));
+	if (first === undefined || !first.isBefore(ageCutoff))
+		return { kind: "done" };
+
+	const positions = groupPositions(await connection.xInfoGroups(stream));
+	const cutoff = chunkCutoff(positions, first, ageCutoff);
+	const exact = exactAt === cutoff.toString();
+	const [seconds, micros] = await connection.time();
+	const serverTimeMs =
+		Number(seconds) * 1000 + Math.floor(Number(micros) / 1000);
+
+	const transaction = connection
+		.multi()
+		.xInfoGroups(stream)
+		.xTrim(
+			stream,
+			"MINID",
+			cutoff.toString(),
+			exact ? undefined : { strategyModifier: "~", LIMIT: CHUNK_ENTRIES },
+		)
+		.xInfoStream(stream)
+		.xAdd(sweepIntentKey(topic), "*", { at: `${serverTimeMs}` });
+	for (const { name } of positions)
+		transaction.xPendingRange(
+			stream,
+			name,
+			first.toString(),
+			`(${cutoff}`,
+			CHUNK_ENTRIES,
+		);
+	const [groups, removed, after, intent, ...pendingReplies] =
+		await transaction.execTyped();
+	// node-redis types a transaction only by the commands chained in one
+	// expression, so the XPENDING replies added in the loop are untyped.
+	const pending = pendingReplies as unknown as PendingRangeReply[];
+
+	const removedUntil = firstEntry(after) ?? ageCutoff;
+	const atTrim = groupPositions(groups);
+	const counts = positions.flatMap(({ name }, index): ChunkCount[] => {
+		const subscription = subscriptionOfGroup(topic, name);
+		const position = atTrim.find((group) => group.name === name);
+		if (subscription === undefined || position === undefined) return [];
+
+		const pendingCount = (pending[index] ?? []).filter(({ id }) =>
+			StreamId.parse(String(id)).isBefore(removedUntil),
+		).length;
+		return [
+			{
+				subscription,
+				never: position.lastDelivered.next().isBefore(cutoff)
+					? removed - pendingCount
+					: 0,
+				pending: pendingCount,
+			},
+		];
+	});
+
+	return {
+		kind: "trimmed",
+		cutoff,
+		exact,
+		removed,
+		intent: String(intent),
+		counts,
+	};
+}
+
+type PendingRangeReply = readonly { readonly id: unknown }[];
+
+async function recordCounts(
+	connection: RedisConnection,
+	topic: Topic,
+	intent: string,
+	counts: readonly ChunkCount[],
+): Promise<void> {
+	const transaction = connection.multi();
+	for (const { subscription, never, pending } of counts) {
+		if (never > 0)
+			transaction.hIncrBy(gapsKey(topic), field(subscription, "never"), never);
+		if (pending > 0)
+			transaction.hIncrBy(
+				gapsKey(topic),
+				field(subscription, "pending"),
+				pending,
+			);
+	}
+	transaction.xDel(sweepIntentKey(topic), intent);
+	await transaction.exec();
+}
+
+function field(subscription: SubscriptionAddress, cause: GapField): string {
+	return `${groupName(subscription)}:${cause}`;
+}
+
+function isGapField(cause: string): cause is GapField {
+	return Object.hasOwn(GAP_FIELDS, cause);
+}
+
+function firstEntry(info: {
+	readonly "first-entry"?: { readonly id: unknown } | null;
+}): StreamId | undefined {
+	const entry = info["first-entry"];
+	return entry === null || entry === undefined
+		? undefined
+		: StreamId.parse(String(entry.id));
+}
+
+function groupPositions(
+	groups: readonly {
+		readonly name: unknown;
+		readonly "last-delivered-id": unknown;
+	}[],
+): GroupPosition[] {
+	return groups.map((group) => ({
+		name: String(group.name),
+		lastDelivered: StreamId.parse(String(group["last-delivered-id"])),
+	}));
+}
+
+function chunkCutoff(
+	positions: readonly GroupPosition[],
+	first: StreamId,
+	ageCutoff: StreamId,
+): StreamId {
+	let cutoff = ageCutoff;
+	for (const { lastDelivered } of positions) {
+		const bound = lastDelivered.next();
+		if (!lastDelivered.isBefore(first) && bound.isBefore(cutoff))
+			cutoff = bound;
+	}
+	return cutoff;
+}

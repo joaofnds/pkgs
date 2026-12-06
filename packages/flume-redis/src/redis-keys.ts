@@ -36,6 +36,14 @@ export function retainedStartsKey(topic: Topic): string {
 	return `flume:{${topic.name}}:starts`;
 }
 
+export function gapsKey(topic: Topic): string {
+	return `flume:{${topic.name}}:gaps`;
+}
+
+export function sweepIntentKey(topic: Topic): string {
+	return `flume:{${topic.name}}:intent`;
+}
+
 export function groupName(sub: SubscriptionAddress): string {
 	return `${sub.namespace}:${sub.name}`;
 }
