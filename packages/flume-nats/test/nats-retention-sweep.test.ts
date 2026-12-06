@@ -564,12 +564,12 @@ describe(NatsRetentionSweep, () => {
 			});
 		});
 
-		it("counts a gap of unknown size for a subscription a MaxAge left behind", async () => {
-			const topic = uniqueTopic();
-			await stored(topic);
-			await consumer(topic, "charge", { read: 0, acknowledged: [] });
-			await manager.streams.update(topicStreamName(topic), {
-				subjects: [topicSubject(topic)],
+		/** Lets a MaxAge remove every stored message, lifts it, and stores one more message, so nothing lies before a cutoff at that message. */
+		async function agedOut(topic: Topic): Promise<number> {
+			const stream = topicStreamName(topic);
+			const config = { subjects: [topicSubject(topic)] };
+			await manager.streams.update(stream, {
+				...config,
 				max_age: nanos(MAX_AGE_MS),
 				duplicate_window: nanos(MAX_AGE_MS),
 			});
@@ -578,15 +578,36 @@ describe(NatsRetentionSweep, () => {
 				async () => (await remaining(topic)).length === 0,
 				10 * MAX_AGE_MS,
 			);
-			await client.publish(topicSubject(topic), "6");
-			await Bun.sleep(2);
-			await client.publish(topicSubject(topic), "7");
+			await manager.streams.update(stream, { ...config, max_age: 0 });
+			await client.publish(topicSubject(topic), `${STORED + 1}`);
+			return storedAtMs(topic, STORED + 1);
+		}
 
-			await sweepOf(topic, await storedAtMs(topic, 7));
+		it("counts a gap of unknown size for a subscription a MaxAge left behind, though nothing lies before the cutoff", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+			const cutoffMs = await agedOut(topic);
+
+			await sweepOf(topic, cutoffMs);
 
 			expect(await totalsOf(topic, "charge")).toEqual({
 				...NOTHING,
-				neverDelivered: atMost(1),
+				unknown: 1,
+			});
+		});
+
+		it("counts the gap of unknown size once over the sweeps after it", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+			const cutoffMs = await agedOut(topic);
+
+			await sweepOf(topic, cutoffMs, { periodMs: 0 });
+			await sweepOf(topic, cutoffMs, { periodMs: 0 });
+
+			expect(await totalsOf(topic, "charge")).toEqual({
+				...NOTHING,
 				unknown: 1,
 			});
 		});

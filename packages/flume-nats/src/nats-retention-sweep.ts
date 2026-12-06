@@ -142,20 +142,25 @@ export class NatsRetentionSweep implements RetentionSweep {
 			return;
 
 		const first = info.state.first_seq;
-		const purgeBelow =
-			(await sequenceAt(manager, stream, cutoffMs)) ?? info.state.last_seq + 1;
+		const purgeBelow = Math.max(
+			first,
+			(await sequenceAt(manager, stream, cutoffMs)) ?? info.state.last_seq + 1,
+		);
 		const parkings = await parkingSequences(manager, topic, sweep.parkings);
-		if (purgeBelow <= first && Object.keys(parkings).length === 0) return;
-
 		const counts: Record<string, Totals> = {};
-		if (purgeBelow > first)
-			for await (const consumer of manager.consumers.list(stream)) {
-				const position = positionOf(consumer);
-				counts[consumer.name] = {
-					...positionGaps(position, { first, purgeBelow }),
-					unknown: removedOutside(position, first) ? 1 : 0,
-				};
-			}
+		for await (const consumer of manager.consumers.list(stream)) {
+			const position = positionOf(consumer);
+			counts[consumer.name] = {
+				...positionGaps(position, { first, purgeBelow }),
+				unknown: removedOutside(position, first) ? 1 : 0,
+			};
+		}
+		if (
+			purgeBelow === first &&
+			Object.keys(parkings).length === 0 &&
+			Object.values(counts).every((count) => count.unknown === 0)
+		)
+			return;
 
 		const intended = await this.write(topic, stored.sequence, {
 			...stored.record,
@@ -283,17 +288,22 @@ function serverTimeMs(info: StreamInfo): number {
 	return Date.parse(info.ts);
 }
 
-/** Purges the stream below `purgeBelow` in steps of at most `PURGE_STEP` messages, from its first sequence. */
+/**
+ * Purges the stream below `purgeBelow` in steps of at most `PURGE_STEP`
+ * messages, from its first sequence. It purges at least once, since a purge
+ * that removes nothing still moves each consumer's delivered sequence up to
+ * the first message, so a removal outside flume is counted once.
+ */
 async function purgedBelow(
 	manager: JetStreamManager,
 	stream: string,
 	{ first, purgeBelow }: { first: number; purgeBelow: number },
 ): Promise<void> {
 	let below = first;
-	while (below < purgeBelow) {
-		below = Math.min(below + PURGE_STEP, purgeBelow);
+	do {
+		below = Math.min(below + PURGE_STEP, Math.max(first, purgeBelow));
 		await manager.streams.purge(stream, { seq: below });
-	}
+	} while (below < purgeBelow);
 }
 
 /**
