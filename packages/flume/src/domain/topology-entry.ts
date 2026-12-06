@@ -1,7 +1,12 @@
 import { DeliveryMode } from "./delivery-mode";
 import { InvalidRecordEntryError } from "./invalid-record-entry-error";
 import { isName } from "./name";
-import { isRetentionAge, RetentionStrategy } from "./retention";
+import {
+	isRetentionAge,
+	isRetentionLimit,
+	Retention,
+	RetentionStrategy,
+} from "./retention";
 import { isMaxAttempts } from "./retry-policy";
 import { isLeaseMs, Subscription } from "./subscription";
 import { TopicDeclaration } from "./topic-declaration";
@@ -20,8 +25,15 @@ export interface SettingDifference {
 	readonly actual: string | number;
 }
 
+export type TopicSettings = {
+	readonly strategy: RetentionStrategy;
+	readonly maxAgeMs: number;
+	readonly maxEntries?: number;
+	readonly maxBytes?: number;
+};
+
 export type TopologyEntrySettings =
-	| { readonly strategy: RetentionStrategy; readonly maxAgeMs: number }
+	| TopicSettings
 	| {
 			readonly delivery: DeliveryMode;
 			readonly leaseMs: number;
@@ -29,6 +41,8 @@ export type TopologyEntrySettings =
 	  };
 
 type Fields = Readonly<Record<string, unknown>>;
+
+type Settings = Readonly<Record<string, string | number | undefined>>;
 
 interface TopologyEntryProps {
 	readonly owner: string;
@@ -40,6 +54,8 @@ interface TopologyEntryProps {
 		readonly settings: Fields;
 	};
 }
+
+const NO_LIMIT = "none";
 
 const NOTHING_UNKNOWN = Object.freeze({ entry: {}, settings: {} });
 
@@ -71,10 +87,7 @@ export class TopologyEntry {
 			owner: declaration.owner,
 			declaredAt,
 			state: "active",
-			settings: {
-				strategy: declaration.retention.strategy,
-				maxAgeMs: declaration.retention.maxAgeMs,
-			},
+			settings: topicSettings(declaration.retention),
 		});
 	}
 
@@ -160,14 +173,16 @@ export class TopologyEntry {
 	}
 
 	differencesFrom(declared: TopologyEntry): readonly SettingDifference[] {
-		const recorded: Readonly<Record<string, string | number>> = this.settings;
+		const recorded: Settings = this.settings;
+		const own: Settings = declared.settings;
+		const fields = new Set([...Object.keys(own), ...Object.keys(recorded)]);
 
-		return Object.entries(declared.settings)
-			.filter(([field, value]) => recorded[field] !== value)
-			.map(([field, value]) => ({
+		return [...fields]
+			.filter((field) => recorded[field] !== own[field])
+			.map((field) => ({
 				field,
-				declared: value,
-				actual: recorded[field],
+				declared: own[field] ?? NO_LIMIT,
+				actual: recorded[field] ?? NO_LIMIT,
 			}));
 	}
 
@@ -221,13 +236,16 @@ function decodeSettings(
 	value: Fields,
 	kind: TopologyEntryKind,
 ): TopologyEntrySettings {
-	const { strategy, maxAgeMs, delivery, leaseMs, maxAttempts } = value;
+	const { strategy, maxAgeMs, maxEntries, maxBytes } = value;
+	const { delivery, leaseMs, maxAttempts } = value;
 	if (
 		kind === "topic" &&
 		(strategy === "untilAcknowledged" || strategy === "window") &&
-		isRetentionAge(maxAgeMs)
+		isRetentionAge(maxAgeMs) &&
+		isAbsentOrLimit(maxEntries) &&
+		isAbsentOrLimit(maxBytes)
 	)
-		return { strategy, maxAgeMs };
+		return withLimits({ strategy, maxAgeMs }, { maxEntries, maxBytes });
 	if (
 		kind === "subscription" &&
 		(delivery === DeliveryMode.Competing ||
@@ -238,4 +256,28 @@ function decodeSettings(
 		return { delivery, leaseMs, maxAttempts };
 
 	throw new InvalidRecordEntryError("settings");
+}
+
+function topicSettings(retention: Retention): TopicSettings {
+	return withLimits(
+		{ strategy: retention.strategy, maxAgeMs: retention.maxAgeMs },
+		retention,
+	);
+}
+
+function withLimits(
+	settings: TopicSettings,
+	limits: { readonly maxEntries?: number; readonly maxBytes?: number },
+): TopicSettings {
+	return {
+		...settings,
+		...(limits.maxEntries === undefined
+			? {}
+			: { maxEntries: limits.maxEntries }),
+		...(limits.maxBytes === undefined ? {} : { maxBytes: limits.maxBytes }),
+	};
+}
+
+function isAbsentOrLimit(value: unknown): value is number | undefined {
+	return value === undefined || isRetentionLimit(value);
 }

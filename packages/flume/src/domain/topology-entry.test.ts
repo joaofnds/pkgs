@@ -36,6 +36,17 @@ function decoded(entry: TopologyEntry): unknown {
 	return JSON.parse(new TextDecoder().decode(entry.encode()));
 }
 
+function limitedTopic(limits: {
+	maxEntries?: number;
+	maxBytes?: number;
+}): TopicDeclaration {
+	return new TopicDeclaration({
+		topic: new Topic("orders.created"),
+		owner: "billing",
+		retention: Retention.window({ maxAgeMs: 3_600_000, ...limits }),
+	});
+}
+
 describe(TopologyEntry, () => {
 	describe("forTopic", () => {
 		it("records the owner, the first-declared server time and the retention", () => {
@@ -55,6 +66,51 @@ describe(TopologyEntry, () => {
 				settings: { strategy: "untilAcknowledged", maxAgeMs: 3_600_000 },
 			});
 		});
+	});
+
+	describe("forTopic with limits", () => {
+		it("records the declared maxEntries and maxBytes with the retention", () => {
+			const declaration = limitedTopic({ maxEntries: 10, maxBytes: 1_024 });
+
+			const entry = TopologyEntry.forTopic(declaration, DECLARED_AT);
+
+			expect(decoded(entry)).toEqual({
+				version: 1,
+				owner: "billing",
+				declaredAt: DECLARED_AT,
+				state: "active",
+				settings: {
+					strategy: "window",
+					maxAgeMs: 3_600_000,
+					maxEntries: 10,
+					maxBytes: 1_024,
+				},
+			});
+		});
+	});
+
+	describe("differencesFrom", () => {
+		it.each([
+			["a different", { maxEntries: 10 }, { maxEntries: 20 }, 20, 10],
+			["a missing", {}, { maxEntries: 20 }, 20, "none"],
+			["an undeclared", { maxEntries: 10 }, {}, "none", 10],
+		] as const)(
+			"reports %s maxEntries in the record",
+			(_, recordedLimits, declaredLimits, declared, actual) => {
+				const recorded = TopologyEntry.forTopic(
+					limitedTopic(recordedLimits),
+					DECLARED_AT,
+				);
+				const own = TopologyEntry.forTopic(
+					limitedTopic(declaredLimits),
+					DECLARED_AT,
+				);
+
+				expect(recorded.differencesFrom(own)).toEqual([
+					{ field: "maxEntries", declared, actual },
+				]);
+			},
+		);
 	});
 
 	describe("forSubscription", () => {
@@ -143,6 +199,14 @@ describe(TopologyEntry, () => {
 						owner: "billing",
 						retention: Retention.window({ maxAgeMs: 3_600_000 }),
 					}),
+					DECLARED_AT,
+				),
+			],
+			[
+				"limited topic",
+				"topic",
+				TopologyEntry.forTopic(
+					limitedTopic({ maxEntries: 10, maxBytes: 1_024 }),
 					DECLARED_AT,
 				),
 			],
@@ -470,6 +534,24 @@ describe(TopologyEntry, () => {
 				"an age that is a fraction",
 				"topic",
 				stored({ ...topicSettings, maxAgeMs: 60_000.5 }),
+			],
+			[
+				"settings",
+				"a maxEntries of 0",
+				"topic",
+				stored({ ...topicSettings, maxEntries: 0 }),
+			],
+			[
+				"settings",
+				"a maxBytes that is a fraction",
+				"topic",
+				stored({ ...topicSettings, maxBytes: 1.5 }),
+			],
+			[
+				"settings",
+				"a maxEntries that is text",
+				"topic",
+				stored({ ...topicSettings, maxEntries: "10" }),
 			],
 			[
 				"settings",

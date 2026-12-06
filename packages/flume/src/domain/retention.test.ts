@@ -27,6 +27,7 @@ describe(Retention, () => {
 			["infinity", Infinity],
 			["not a number", Number.NaN],
 			["a string", "60000" as never],
+			["missing", undefined as never],
 		])(
 			"refuses an age of %s, outside doc-79's bounds of 1 minute to 365 days",
 			(_, maxAgeMs) => {
@@ -35,6 +36,32 @@ describe(Retention, () => {
 				);
 			},
 		);
+
+		it.each(["maxEntries", "maxBytes"] as const)(
+			"keeps a %s of 1, the least doc-79 allows",
+			(limit) => {
+				expect(retention({ maxAgeMs: DAY, [limit]: 1 })).toEqual({
+					strategy,
+					maxAgeMs: DAY,
+					[limit]: 1,
+				});
+			},
+		);
+
+		describe.each(["maxEntries", "maxBytes"] as const)("%s", (limit) => {
+			it.each([
+				["zero", 0],
+				["negative", -1],
+				["a fraction", 1.5],
+				["infinity", Infinity],
+				["not a number", Number.NaN],
+				["a string", "1" as never],
+			])("refuses %s, below doc-79's bound of at least 1", (_, value) => {
+				expect(() => retention({ maxAgeMs: DAY, [limit]: value })).toThrow(
+					anError(InvalidDeclarationError, { field: `retention.${limit}` }),
+				);
+			});
+		});
 	});
 
 	it("defaults to untilAcknowledged with an age of 7 days", () => {

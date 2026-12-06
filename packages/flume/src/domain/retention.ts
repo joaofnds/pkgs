@@ -7,24 +7,39 @@ export const DEFAULT_RETENTION_AGE_MS = 7 * DAY_MS;
 
 export type RetentionStrategy = "untilAcknowledged" | "window";
 
+export interface RetentionOptions {
+	readonly maxAgeMs: number;
+	readonly maxEntries?: number;
+	readonly maxBytes?: number;
+}
+
 export class Retention {
 	static readonly DEFAULT = Retention.untilAcknowledged({
 		maxAgeMs: DEFAULT_RETENTION_AGE_MS,
 	});
 
+	readonly maxAgeMs: number;
+	readonly maxEntries?: number;
+	readonly maxBytes?: number;
+
 	private constructor(
 		readonly strategy: RetentionStrategy,
-		readonly maxAgeMs: number,
+		options: RetentionOptions,
 	) {
+		this.maxAgeMs = validAge(options.maxAgeMs);
+		if (options.maxEntries !== undefined)
+			this.maxEntries = validLimit("maxEntries", options.maxEntries);
+		if (options.maxBytes !== undefined)
+			this.maxBytes = validLimit("maxBytes", options.maxBytes);
 		Object.freeze(this);
 	}
 
-	static untilAcknowledged({ maxAgeMs }: { maxAgeMs: number }): Retention {
-		return new Retention("untilAcknowledged", validAge(maxAgeMs));
+	static untilAcknowledged(options: RetentionOptions): Retention {
+		return new Retention("untilAcknowledged", options);
 	}
 
-	static window({ maxAgeMs }: { maxAgeMs: number }): Retention {
-		return new Retention("window", validAge(maxAgeMs));
+	static window(options: RetentionOptions): Retention {
+		return new Retention("window", options);
 	}
 }
 
@@ -45,4 +60,18 @@ export function isRetentionAge(value: unknown): value is number {
 		value >= MIN_RETENTION_AGE_MS &&
 		value <= MAX_RETENTION_AGE_MS
 	);
+}
+
+function validLimit(limit: "maxEntries" | "maxBytes", value: number): number {
+	if (!isRetentionLimit(value))
+		throw new InvalidDeclarationError({
+			field: `retention.${limit}`,
+			requirement: "an integer of at least 1",
+		});
+
+	return value;
+}
+
+export function isRetentionLimit(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
