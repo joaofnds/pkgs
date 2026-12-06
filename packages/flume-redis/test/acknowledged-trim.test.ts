@@ -14,6 +14,7 @@ import {
 import { createConnection, RedisConnection } from "../src/redis-connection";
 import { acknowledgedTrimKey, topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
+import { intercepting } from "./intercepting";
 
 const random = new SystemRandom();
 
@@ -215,8 +216,7 @@ describe("AcknowledgedTrim", () => {
 
 			trim.acknowledged();
 			trim.acknowledged();
-			await control.ping();
-			await control.ping();
+			await claimAndRunReplied(control);
 			const ranWithinTheSecond = (await control.exists(key)) === 1;
 			const scheduled = clock.pendingTimers;
 			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
@@ -423,21 +423,18 @@ function heldAtGroupsRead(connection: RedisConnection): {
 	return {
 		reached: reached.promise,
 		release: () => released.resolve(),
-		connection: new Proxy(connection, {
-			get(target, property) {
-				const value = Reflect.get(target, property, target);
-				if (property !== "xInfoGroups" || typeof value !== "function")
-					return typeof value === "function" ? value.bind(target) : value;
-				return async (...args: unknown[]) => {
-					if (!held) {
-						held = true;
-						reached.resolve();
-						await released.promise;
-					}
-					return value.apply(target, args);
-				};
+		connection: intercepting(
+			connection,
+			"xInfoGroups",
+			async (original, ...args) => {
+				if (!held) {
+					held = true;
+					reached.resolve();
+					await released.promise;
+				}
+				return original(...args);
 			},
-		}),
+		),
 	};
 }
 
@@ -447,19 +444,25 @@ function afterGroupsRead(
 	between: () => Promise<void>,
 ): RedisConnection {
 	let ran = false;
-	return new Proxy(connection, {
-		get(target, property) {
-			const value = Reflect.get(target, property, target);
-			if (property !== "xInfoGroups" || typeof value !== "function")
-				return typeof value === "function" ? value.bind(target) : value;
-			return async (...args: unknown[]) => {
-				const reply = await value.apply(target, args);
-				if (!ran) {
-					ran = true;
-					await between();
-				}
-				return reply;
-			};
-		},
+	return intercepting(connection, "xInfoGroups", async (original, ...args) => {
+		const reply = await original(...args);
+		if (!ran) {
+			ran = true;
+			await between();
+		}
+		return reply;
 	});
+}
+
+/**
+ * Waits for two round trips on the connection a trim shares with the test.
+ * The server answers one connection in order, so the first reply lands
+ * behind the trim's claim of its key and the second behind the command the
+ * claim's reply sends next.
+ */
+async function claimAndRunReplied(connection: {
+	ping(): Promise<unknown>;
+}): Promise<void> {
+	await connection.ping();
+	await connection.ping();
 }

@@ -26,6 +26,7 @@ import { sweepIntentKey, topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { RedisTransactions } from "../../src/redis-transactions";
 import { brokerUrl } from "../broker-url";
+import { rejectionOf } from "../rejection-of";
 import { ServerFaults } from "../server-faults";
 
 const random = new SystemRandom();
@@ -274,12 +275,7 @@ describe("RedisBroker over maxmemory", () => {
 		const deploy = instance();
 		deploy.topic(topic);
 
-		const failure = await deploy.declare().then(
-			() => "resolved",
-			(error: unknown) => error,
-		);
-
-		expect(failure).toEqual(
+		expect(await rejectionOf(deploy.declare())).toEqual(
 			expect.objectContaining({
 				constructor: TopologyWriteRefusedError,
 				reason: "memory",
@@ -412,6 +408,9 @@ describe("RedisBroker over maxmemory", () => {
 			random,
 		});
 		await control.connect();
+		await using _connection = {
+			[Symbol.asyncDispose]: async () => control.destroy(),
+		};
 		const failures: unknown[] = [];
 		const clock = new FakeClock();
 		const trim = new AcknowledgedTrim(
@@ -422,18 +421,12 @@ describe("RedisBroker over maxmemory", () => {
 			createFlumeInstance({ clock, random }),
 			(cause) => failures.push(cause),
 		);
-		let runsAhead: number;
+		await using _memory = await faults.overMaxmemory();
 
-		try {
-			await using _ = await faults.overMaxmemory();
-			trim.acknowledged();
-			await control.ping();
-			await control.ping();
-			runsAhead = clock.pendingTimers;
-			await trim.stop();
-		} finally {
-			control.destroy();
-		}
+		trim.acknowledged();
+		await claimAndRunReplied(control);
+		const runsAhead = clock.pendingTimers;
+		await trim.stop();
 
 		expect({
 			length: await inspector.xLen(stream),
@@ -452,7 +445,7 @@ describe("RedisBroker over maxmemory", () => {
 		await using retention = await retentionSweep();
 
 		await using _ = await faults.overMaxmemory();
-		await retention.sweep(topic, "untilAcknowledged").catch(() => {});
+		await rejectionOf(retention.sweep(topic, "untilAcknowledged"));
 
 		expect(await inspector.xLen(stream)).toBe(0);
 	});
@@ -540,7 +533,7 @@ describe("RedisBroker over maxmemory", () => {
 		await inspector.xGroupCreate(stream, "billing:charge", "0");
 		await using retention = await retentionSweep();
 		await using memory = await faults.overMaxmemory();
-		await retention.sweep(topic, "window").catch(() => {});
+		await rejectionOf(retention.sweep(topic, "window"));
 
 		await memory.end();
 		await retention.sweep(topic, "window");
@@ -551,3 +544,16 @@ describe("RedisBroker over maxmemory", () => {
 		}).toEqual({ stored: 0, neverDelivered: { count: 3, bound: "exact" } });
 	});
 });
+
+/**
+ * Waits for two round trips on the connection a trim shares with the test.
+ * The server answers one connection in order, so the first reply lands
+ * behind the trim's claim of its key and the second behind the command the
+ * claim's reply sends next.
+ */
+async function claimAndRunReplied(connection: {
+	ping(): Promise<unknown>;
+}): Promise<void> {
+	await connection.ping();
+	await connection.ping();
+}

@@ -22,6 +22,7 @@ import { MultiErrorReply, SimpleError, WatchError } from "redis";
 import { createConnection, RedisConnection } from "../src/redis-connection";
 import {
 	gapsKey,
+	groupName,
 	parkingStreamKey,
 	redriveStreamKey,
 	retainedStartsKey,
@@ -34,6 +35,8 @@ import { RedisRetentionSweep } from "../src/redis-retention-sweep";
 import { RedisTopologyStore } from "../src/redis-topology-store";
 import { RedisTransactions } from "../src/redis-transactions";
 import { brokerUrl } from "./broker-url";
+import { intercepting } from "./intercepting";
+import { rejectionOf } from "./rejection-of";
 
 const random = new SystemRandom();
 const STORED_AT_MS = [1_000, 2_000, 3_000, 4_000, 5_000];
@@ -65,46 +68,25 @@ interface SweepOptions {
 /** Deletes `key` just before the connection's first `command`, as a retire on another instance would. */
 function deletingBefore(
 	connection: RedisConnection,
-	command: string,
+	command: keyof RedisConnection & string,
 	key: string,
 ): RedisConnection {
-	let deleted = false;
-	return new Proxy(connection, {
-		get(target, property) {
-			const value = Reflect.get(target, property, target);
-			if (property !== command || typeof value !== "function")
-				return typeof value === "function" ? value.bind(target) : value;
-			return async (...args: unknown[]) => {
-				if (!deleted) {
-					deleted = true;
-					await target.del(key);
-				}
-				return value.apply(target, args);
-			};
-		},
-	});
+	return beforeFirst(connection, command, () => connection.del(key));
 }
 
 /** Runs `action` once, just before the connection's first `command`. */
 function beforeFirst(
 	connection: RedisConnection,
-	command: string,
+	command: keyof RedisConnection & string,
 	action: () => Promise<unknown>,
 ): RedisConnection {
 	let ran = false;
-	return new Proxy(connection, {
-		get(target, property) {
-			const value = Reflect.get(target, property, target);
-			if (property !== command || typeof value !== "function")
-				return typeof value === "function" ? value.bind(target) : value;
-			return async (...args: unknown[]) => {
-				if (!ran) {
-					ran = true;
-					await action();
-				}
-				return value.apply(target, args);
-			};
-		},
+	return intercepting(connection, command, async (original, ...args) => {
+		if (!ran) {
+			ran = true;
+			await action();
+		}
+		return original(...args);
 	});
 }
 
@@ -113,18 +95,11 @@ function diesAfterFirstTrim(
 	transactions: RedisTransactions,
 ): RedisTransactions {
 	let runs = 0;
-	return new Proxy(transactions, {
-		get(target, property) {
-			if (property === "run")
-				return (section: Parameters<RedisTransactions["run"]>[0]) => {
-					runs += 1;
-					return runs === 1
-						? target.run(section)
-						: Promise.reject(new Error("the sweep died"));
-				};
-			const value = Reflect.get(target, property, target);
-			return typeof value === "function" ? value.bind(target) : value;
-		},
+	return intercepting(transactions, "run", (original, ...args) => {
+		runs += 1;
+		return runs === 1
+			? original(...args)
+			: Promise.reject(new Error("the sweep died"));
 	});
 }
 
@@ -137,17 +112,11 @@ function settlingAround(
 	settle: () => Promise<unknown>,
 	moment: { command: "watch" | "xRange"; when: "before" | "after" },
 ): RedisConnection {
-	return new Proxy(connection, {
-		get(target, property) {
-			const value = Reflect.get(target, property, target);
-			if (property !== moment.command) return value.bind(target);
-			return async (...args: unknown[]) => {
-				if (moment.when === "before") await settle();
-				const reply = await value.apply(target, args);
-				if (moment.when === "after") await settle();
-				return reply;
-			};
-		},
+	return intercepting(connection, moment.command, async (original, ...args) => {
+		if (moment.when === "before") await settle();
+		const reply = await original(...args);
+		if (moment.when === "after") await settle();
+		return reply;
 	});
 }
 
@@ -275,11 +244,14 @@ describe(RedisRetentionSweep, () => {
 	}
 
 	function charge(topic: Topic): SubscriptionAddress {
-		return new SubscriptionAddress({
-			topic,
-			namespace: "billing",
-			name: "charge",
-		});
+		return billingSubscription(topic, "charge");
+	}
+
+	function billingSubscription(
+		topic: Topic,
+		name: string,
+	): SubscriptionAddress {
+		return new SubscriptionAddress({ topic, namespace: "billing", name });
 	}
 
 	function uniqueTopic(): Topic {
@@ -305,7 +277,11 @@ describe(RedisRetentionSweep, () => {
 		name: string,
 		progress: { read: number; acknowledged: number },
 	): Promise<void> {
-		await control.xGroupCreate(topicStreamKey(topic), `billing:${name}`, "0");
+		await control.xGroupCreate(
+			topicStreamKey(topic),
+			groupName(billingSubscription(topic, name)),
+			"0",
+		);
 		await read(topic, name, progress);
 	}
 
@@ -315,7 +291,7 @@ describe(RedisRetentionSweep, () => {
 		progress: { read: number; acknowledged: number },
 	): Promise<void> {
 		const stream = topicStreamKey(topic);
-		const group = `billing:${name}`;
+		const group = groupName(billingSubscription(topic, name));
 		if (progress.read === 0) return;
 
 		const reply = await control.xReadGroup(
@@ -947,11 +923,13 @@ describe(RedisRetentionSweep, () => {
 			await group(topic, "charge", { read: 0, acknowledged: 0 });
 			await group(topic, "audit", { read: 150, acknowledged: 150 });
 			await control.xGroupCreate(topicStreamKey(topic), "inspector", "0");
-			await sweepOf(topic, {
-				by: dying(),
-				cutoffMs: 121,
-				periodMs: SHORT_PERIOD_MS,
-			}).catch(() => {});
+			await rejectionOf(
+				sweepOf(topic, {
+					by: dying(),
+					cutoffMs: 121,
+					periodMs: SHORT_PERIOD_MS,
+				}),
+			);
 			const leftByTheDeadSweep = await control.xLen(topicStreamKey(topic));
 			await intentsOutlived(topic);
 
@@ -974,10 +952,12 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 			await stored(topic);
 			await group(topic, "charge", { read: 0, acknowledged: 0 });
-			await sweepOf(topic, {
-				by: dying(),
-				periodMs: SHORT_PERIOD_MS,
-			}).catch(() => {});
+			await rejectionOf(
+				sweepOf(topic, {
+					by: dying(),
+					periodMs: SHORT_PERIOD_MS,
+				}),
+			);
 			await intentsOutlived(topic);
 			const retired = new RedisRetentionSweep(
 				control,
@@ -1006,10 +986,12 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 			await stored(topic);
 			await group(topic, "charge", { read: 5, acknowledged: 5 });
-			await sweepOf(topic, {
-				by: dying(),
-				periodMs: SHORT_PERIOD_MS,
-			}).catch(() => {});
+			await rejectionOf(
+				sweepOf(topic, {
+					by: dying(),
+					periodMs: SHORT_PERIOD_MS,
+				}),
+			);
 			await intentsOutlived(topic);
 
 			const counted = await reported(topic, { periodMs: SHORT_PERIOD_MS });
@@ -1454,7 +1436,7 @@ describe(RedisRetentionSweep, () => {
 			await stored(topic);
 			await using user = await sweepAs(["~*", "&*", "+@all", "-xtrim"]);
 
-			await sweepOf(topic, { by: user.by }).catch(() => {});
+			await rejectionOf(sweepOf(topic, { by: user.by }));
 
 			expect(await control.exists(sweepLockKey(topic))).toBe(0);
 		});
@@ -1495,7 +1477,7 @@ describe(RedisRetentionSweep, () => {
 			await using user = await sweepAs(
 				trimOnly(parkingStreamKey(charge(topic))),
 			);
-			await sweepOf(topic, { by: user.by }).catch(() => {});
+			await rejectionOf(sweepOf(topic, { by: user.by }));
 
 			const later = await sweepOf(topic, { by: user.by }).then(
 				() => "swept",
@@ -1514,7 +1496,7 @@ describe(RedisRetentionSweep, () => {
 			await using user = await sweepAs(
 				trimOnly(parkingStreamKey(charge(topic))),
 			);
-			await sweepOf(topic, { by: user.by }).catch(() => {});
+			await rejectionOf(sweepOf(topic, { by: user.by }));
 
 			await sweepOf(topic, { by: user.by });
 
@@ -1557,12 +1539,7 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 			await control.set(topicStreamKey(topic), "not a stream");
 
-			const failure = await sweepOf(topic).then(
-				() => "swept",
-				(error: unknown) => error,
-			);
-
-			expect(failure).toEqual(
+			expect(await rejectionOf(sweepOf(topic))).toEqual(
 				expect.objectContaining({
 					constructor: SimpleError,
 					message: expect.stringMatching(/^WRONGTYPE /),
@@ -1573,7 +1550,7 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 			await control.set(topicStreamKey(topic), "not a stream");
 
-			await sweepOf(topic).catch(() => {});
+			await rejectionOf(sweepOf(topic));
 
 			expect(await control.exists(sweepLockKey(topic))).toBe(0);
 		});
@@ -1589,7 +1566,7 @@ describe(RedisRetentionSweep, () => {
 				INSTANCE_ID,
 			);
 
-			await sweepOf(topic, { by: sweep }).catch(() => {});
+			await rejectionOf(sweepOf(topic, { by: sweep }));
 
 			expect(await control.get(sweepLockKey(topic))).toBe("another");
 		});
@@ -1723,7 +1700,10 @@ describe(RedisRetentionSweep, () => {
 					(failure) => failure,
 				);
 
-				expect(ended).toBe("ended");
+				expect({ ended, charge: await totalsOf(topic, "charge") }).toEqual({
+					ended: "ended",
+					charge: undefined,
+				});
 			},
 		);
 	});

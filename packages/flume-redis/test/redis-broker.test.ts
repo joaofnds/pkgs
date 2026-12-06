@@ -89,6 +89,7 @@ import { RedisTransactions } from "../src/redis-transactions";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { UnexpectedRedisTypeError } from "../src/unexpected-redis-type-error";
 import { brokerUrl } from "./broker-url";
+import { intercepting } from "./intercepting";
 import { ServerFaults } from "./server-faults";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -607,16 +608,9 @@ describe("RedisBroker", () => {
 
 		/** Deletes `stream` just before the store reads its groups, as a sweep that deletes it after the store found it present. */
 		function deletingBeforeGroupsRead(stream: string): RedisConnection {
-			return new Proxy(control, {
-				get(target, property) {
-					if (property === "xInfoGroups")
-						return async (key: string) => {
-							if (key === stream) await inspector.del(key);
-							return target.xInfoGroups(key);
-						};
-					const value = Reflect.get(target, property, target);
-					return typeof value === "function" ? value.bind(target) : value;
-				},
+			return intercepting(control, "xInfoGroups", async (original, key) => {
+				if (key === stream) await inspector.del(stream);
+				return original(key);
 			});
 		}
 
@@ -3438,7 +3432,9 @@ describe("RedisBroker", () => {
 	});
 
 	describe("when the server refuses one of two instances the trim of a topic both use", () => {
-		const ONE_PERIOD_MS = 4_800;
+		const MAX_AGE_MS = 60_000;
+		/** The delay of each sweep under `FakeRandom(0)`: the shortest share of the period, 80%, where the period is a tenth of the age. */
+		const ONE_PERIOD_MS = 0.8 * (MAX_AGE_MS / 10);
 
 		function instanceOn(url: string, clock: FakeClock, probe: FakeProbe) {
 			const flume = new Flume({
@@ -3472,7 +3468,7 @@ describe("RedisBroker", () => {
 		it("reports the refusal once and trims no more, while the other instance sweeps the topic", async () => {
 			await using user = await aclUser(["~*", "&*", "+@all", "-xtrim"]);
 			const topic = uniqueTopic();
-			const retention = Retention.window({ maxAgeMs: 60_000 });
+			const retention = Retention.window({ maxAgeMs: MAX_AGE_MS });
 			const refusedClock = new FakeClock();
 			const refusedProbe = new FakeProbe();
 			const refused = instanceOn(user.url, refusedClock, refusedProbe);
