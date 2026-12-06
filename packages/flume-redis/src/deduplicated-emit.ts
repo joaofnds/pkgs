@@ -1,8 +1,11 @@
 import {
+	Clock,
 	EventId,
 	InvalidRecordEntryError,
+	MAX_PUBLISH_DEADLINE_MS,
 	PublishRefusedError,
 	PublishRejectedError,
+	PublishUnknownError,
 	Topic,
 	TopologyEntry,
 	TopologyReadRefusedError,
@@ -25,11 +28,13 @@ interface Emit {
 /**
  * Stores the event once per namespace and event id within the topic's
  * deduplication window, on a connection no other `WATCH` shares. An emit
- * whose `EXEC` another write aborted starts again from the `WATCH`.
+ * whose `EXEC` another write aborted starts again from the `WATCH`, until
+ * the longest publish deadline has passed since its first attempt.
  */
 export async function emitDeduplicated(
 	connection: RedisConnection,
 	confirmation: WriteConfirmation,
+	clock: Clock,
 	{
 		topic,
 		fields,
@@ -46,10 +51,18 @@ export async function emitDeduplicated(
 		marker: publishMarkerKey(topic, eventId),
 		eventId,
 	};
-	try {
-		while (!(await attempt(connection, emit, fields))) {}
-	} catch (cause) {
-		throw rejectionOf(cause, eventId);
+	const startedAt = clock.monotonicNow();
+
+	for (;;) {
+		let stored: boolean;
+		try {
+			stored = await attempt(connection, emit, fields);
+		} catch (cause) {
+			throw rejectionOf(cause, eventId);
+		}
+		if (stored) break;
+		if (clock.monotonicNow() - startedAt >= MAX_PUBLISH_DEADLINE_MS)
+			throw new PublishUnknownError("deadline", eventId);
 	}
 
 	await confirmation.confirmed(eventId);

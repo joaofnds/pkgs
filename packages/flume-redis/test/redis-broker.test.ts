@@ -30,6 +30,7 @@ import {
 	InvalidFlumeConfigurationError,
 	MAX_LIVE_FRAME_BYTES,
 	MAX_PAYLOAD_BYTES,
+	MAX_PUBLISH_DEADLINE_MS,
 	MIN_LEASE_MS,
 	ParkedOptions,
 	ParkingPage,
@@ -37,6 +38,7 @@ import {
 	PUBLISH_WINDOW_MAX_COUNT,
 	PublishRefusedError,
 	PublishRejectedError,
+	PublishUnknownError,
 	RedrivenEntries,
 	RedriveRules,
 	Retention,
@@ -1518,6 +1520,71 @@ describe("RedisBroker", () => {
 					name.startsWith(`flume:${instance.id}:publish:`),
 				),
 			).toHaveLength(16);
+		});
+
+		describe("when writes to its topic's entry abort its transaction", () => {
+			async function entryRewrittenAtExec(
+				proxy: FaultProxy,
+				topic: Topic,
+			): Promise<void> {
+				await proxy.stallOn("EXEC");
+				const moved = `${topicEntryKey(topic)}:moved`;
+				await inspector.rename(topicEntryKey(topic), moved);
+				await inspector.rename(moved, topicEntryKey(topic));
+			}
+
+			it("stores it once on a later attempt", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const topic = uniqueTopic();
+				const broker = await deduplicating({ url: proxy.url });
+				await declaredWithWindow(broker, topic);
+				const rewritten = entryRewrittenAtExec(proxy, topic);
+
+				const publishing = published(
+					broker,
+					topic,
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				await rewritten;
+				proxy.resume();
+
+				expect([
+					await publishing,
+					await inspector.xLen(topicStreamKey(topic)),
+				]).toEqual(["published", 1]);
+			});
+
+			it("rejects it as unknown once its attempts outlast the longest publish deadline, storing nothing", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const clock = new FakeClock();
+				const topic = uniqueTopic();
+				const broker = await deduplicating(
+					{ url: proxy.url },
+					flumeInstance(clock),
+				);
+				await declaredWithWindow(broker, topic);
+				const rewritten = entryRewrittenAtExec(proxy, topic);
+
+				const publishing = published(
+					broker,
+					topic,
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				await rewritten;
+				clock.advance(MAX_PUBLISH_DEADLINE_MS);
+				proxy.resume();
+
+				expect([
+					await publishing,
+					await inspector.xLen(topicStreamKey(topic)),
+				]).toEqual([
+					expect.objectContaining({
+						constructor: PublishUnknownError,
+						reason: "deadline",
+					}),
+					0,
+				]);
+			});
 		});
 	});
 

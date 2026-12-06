@@ -206,11 +206,16 @@ export class RedisBroker implements Broker {
 		this.memory.refuse(eventId);
 		if (this.publishing.deduplicated)
 			return this.publishing.pool.run((connection) =>
-				emitDeduplicated(connection, confirmationOf(connection, this.confirm), {
-					topic,
-					fields,
-					eventId,
-				}),
+				emitDeduplicated(
+					connection,
+					confirmationOf(connection, this.confirm),
+					this.instance.clock,
+					{
+						topic,
+						fields,
+						eventId,
+					},
+				),
 			);
 
 		const { connection, confirmation } = this.publishing;
