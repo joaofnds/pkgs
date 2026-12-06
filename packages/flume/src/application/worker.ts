@@ -6,6 +6,7 @@ import { Codec } from "../ports/codec";
 import { Consumer } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
+import { LostResource } from "../ports/retention-sweep";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { SubscriptionTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
@@ -28,6 +29,7 @@ export class Worker {
 		serverClock: ServerClock,
 		private readonly random: Random,
 		probe: Probe,
+		lost: (sub: Subscription, resource: LostResource) => void,
 		onConsumerEnded?: ConsumerEndPolicy,
 	) {
 		this.probe = new GuardedProbe(probe);
@@ -47,6 +49,7 @@ export class Worker {
 					this.retention,
 				).process(),
 			this.probe,
+			lost,
 			onConsumerEnded,
 		);
 	}

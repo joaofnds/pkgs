@@ -1394,4 +1394,29 @@ describe(RedisRetentionSweep, () => {
 			});
 		});
 	});
+
+	describe("when a subscription loses messages or its parking outside flume", () => {
+		it("adds a gap of unknown size to the subscription's totals for each loss of its messages", async () => {
+			const topic = uniqueTopic();
+
+			await retention.lost(charge(topic), "messages");
+			await retention.lost(charge(topic), "messages");
+
+			expect(await totalsOf(topic, "charge")).toEqual({
+				...NOTHING,
+				unknown: 2,
+			});
+		});
+
+		it("adds an unknown count to the subscription's expired parked messages for each loss of its parking", async () => {
+			const topic = uniqueTopic();
+
+			await retention.lost(charge(topic), "parking");
+
+			expect(await expiredOf(topic, "charge")).toEqual({
+				expired: 0,
+				unknown: 1,
+			});
+		});
+	});
 });

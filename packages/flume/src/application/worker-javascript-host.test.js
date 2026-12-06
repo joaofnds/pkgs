@@ -59,6 +59,7 @@ describe(Worker, () => {
 				new ServerClock({ serverTime: async () => 0 }, clock),
 				new FakeRandom(),
 				probe,
+				() => {},
 				async () => {
 					throw new Error("unexpected async policy");
 				},

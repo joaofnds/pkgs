@@ -88,4 +88,17 @@ export interface RetentionSweep {
 	sweep(sweep: TopicSweep): Promise<void>;
 	/** The gap and expired parked totals the broker holds for the subscriptions of the topic. */
 	gaps(topic: Topic): Promise<readonly SubscriptionGaps[]>;
+	/**
+	 * Adds one gap of unknown size to the subscription's gap totals for
+	 * messages it lost with a stream or position deleted outside flume, or,
+	 * for its parking, one removal no count could size to its expired parked
+	 * messages.
+	 */
+	lost(
+		subscription: SubscriptionAddress,
+		resource: LostResource,
+	): Promise<void>;
 }
+
+/** What a subscription lost with a resource deleted outside flume. */
+export type LostResource = "messages" | "parking";

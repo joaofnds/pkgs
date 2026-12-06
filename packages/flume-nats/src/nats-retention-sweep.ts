@@ -1,10 +1,12 @@
 import {
 	GapCount,
 	GapTotals,
+	LostResource,
 	ParkedExpiry,
 	ParkedExpiryTotals,
 	ParkingSweep,
 	RetentionSweep,
+	SubscriptionAddress,
 	SubscriptionGaps,
 	SweepRefusedError,
 	SweptGap,
@@ -19,11 +21,13 @@ import {
 	JetStreamManager,
 	MsgRequest,
 	StartTimeMsgRequest,
+	StoredMsg,
 	StreamInfo,
 } from "@nats-io/jetstream";
 import {
 	consumerName,
 	gapRecordSubject,
+	lossRecordSubject,
 	parkingStreamName,
 	parkingSubject,
 	subscriptionOfConsumer,
@@ -69,6 +73,16 @@ interface StoredRecord {
 	readonly record: GapRecord;
 	readonly writtenAtMs: number;
 }
+
+/** What each subscription lost with a stream, a position or a parking deleted outside flume. */
+interface Losses {
+	readonly unknown: number;
+	readonly parkedUnknown: number;
+}
+
+const NO_LOSSES: Losses = { unknown: 0, parkedUnknown: 0 };
+
+type LossRecord = Readonly<Record<string, Losses>>;
 
 /**
  * Purges a topic's messages stored before the cutoff, and counts what each
@@ -158,32 +172,66 @@ export class NatsRetentionSweep implements RetentionSweep {
 		for (const expiry of purged) expired(expiry);
 	}
 
+	async lost(
+		subscription: SubscriptionAddress,
+		resource: LostResource,
+	): Promise<void> {
+		const subject = lossRecordSubject(subscription.topic);
+		const consumer = consumerName(subscription);
+		for (;;) {
+			const stored = await this.latest(subject);
+			const record = stored?.json<LossRecord>() ?? {};
+			const current = record[consumer] ?? NO_LOSSES;
+			const next =
+				resource === "parking"
+					? { ...current, parkedUnknown: current.parkedUnknown + 1 }
+					: { ...current, unknown: current.unknown + 1 };
+			try {
+				await this.session().client.publish(
+					subject,
+					JSON.stringify({ ...record, [consumer]: next }),
+					{ expect: { lastSubjectSequence: stored?.seq ?? 0 } },
+				);
+				return;
+			} catch (cause) {
+				if (!isApiError(cause, JetStreamApiCodes.StreamWrongLastSequence))
+					throw cause;
+			}
+		}
+	}
+
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		const { totals, parked = {} } = (await this.read(topic)).record;
-		const consumers = new Set([...Object.keys(totals), ...Object.keys(parked)]);
+		const losses =
+			(await this.latest(lossRecordSubject(topic)))?.json<LossRecord>() ?? {};
+		const consumers = new Set([
+			...Object.keys(totals),
+			...Object.keys(parked),
+			...Object.keys(losses),
+		]);
 
 		return [...consumers].flatMap((consumer) => {
 			const subscription = subscriptionOfConsumer(topic, consumer);
-			return subscription === undefined
-				? []
-				: [
-						{
-							subscription,
-							totals: upperBounds(totals[consumer] ?? NO_GAPS),
-							parked: parked[consumer] ?? NOTHING_EXPIRED,
-						},
-					];
+			if (subscription === undefined) return [];
+
+			const lost = losses[consumer] ?? NO_LOSSES;
+			const expired = parked[consumer] ?? NOTHING_EXPIRED;
+			return [
+				{
+					subscription,
+					totals: upperBounds(totals[consumer] ?? NO_GAPS, lost),
+					parked: {
+						...expired,
+						unknown: expired.unknown + lost.parkedUnknown,
+					},
+				},
+			];
 		});
 	}
 
 	private async read(topic: Topic): Promise<StoredRecord> {
-		const { manager, state } = this.session();
-		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
-
-		const stored = await manager.streams.getMessage(TOPOLOGY_STREAM, {
-			last_by_subj: gapRecordSubject(topic),
-		});
-		if (stored === null)
+		const stored = await this.latest(gapRecordSubject(topic));
+		if (stored === undefined)
 			return { sequence: 0, record: { totals: {} }, writtenAtMs: 0 };
 
 		return {
@@ -191,6 +239,17 @@ export class NatsRetentionSweep implements RetentionSweep {
 			record: stored.json<GapRecord>(),
 			writtenAtMs: stored.time.getTime(),
 		};
+	}
+
+	private async latest(subject: string): Promise<StoredMsg | undefined> {
+		const { manager, state } = this.session();
+		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
+
+		return (
+			(await manager.streams.getMessage(TOPOLOGY_STREAM, {
+				last_by_subj: subject,
+			})) ?? undefined
+		);
 	}
 
 	private async write(
@@ -392,11 +451,11 @@ function sweptGaps(
 }
 
 /** The counts read each consumer's position apart from the purge, so each one is an upper bound. */
-function upperBounds(totals: Totals): GapTotals {
+function upperBounds(totals: Totals, lost: Losses): GapTotals {
 	return {
 		neverDelivered: atMost(totals.neverDelivered),
 		removedWhilePending: atMost(totals.removedWhilePending),
-		unknown: totals.unknown,
+		unknown: totals.unknown + lost.unknown,
 	};
 }
 

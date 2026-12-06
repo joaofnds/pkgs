@@ -221,6 +221,7 @@ describe(Worker, () => {
 			new ServerClock(broker.topology, clock),
 			new FakeRandom(midJitter),
 			props.probe ?? probe,
+			() => {},
 		);
 		workers.push(w);
 		return w;

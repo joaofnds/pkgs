@@ -125,6 +125,7 @@ describe(Worker, () => {
 				new ServerClock({ serverTime: async () => 0 }, clock),
 				new FakeRandom(),
 				probe,
+				() => {},
 				policy,
 			);
 			runs.push(run);

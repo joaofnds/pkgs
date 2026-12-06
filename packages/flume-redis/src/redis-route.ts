@@ -5,6 +5,7 @@ import {
 	FlumeInstance,
 	Hold,
 	ParkingAddress,
+	ParkingLostError,
 	Subscription,
 	SubscriptionAddress,
 	TopologyLostError,
@@ -216,7 +217,7 @@ export class RedisRoute {
 			// dead letter is dropped: NOMKSTREAM skips a missing key, and a key of
 			// another type fails the XADD without aborting the XACK.
 			if ((await connection.type(parking)) !== "stream") {
-				const lost = new TopologyLostError();
+				const lost = new ParkingLostError();
 				this.context.lost(lost);
 				throw lost;
 			}

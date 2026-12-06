@@ -216,6 +216,9 @@ export class Flume {
 			this.serverClock,
 			random,
 			probe,
+			(subscription, resource) => {
+				void this.sweeper.lost(subscription, resource);
+			},
 			props.onConsumerEnded,
 		);
 		this.declarationWait = new DeclarationWait({

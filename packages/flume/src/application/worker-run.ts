@@ -6,6 +6,8 @@ import { TopicSettings } from "../domain/topology-entry";
 import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerBindingError } from "../ports/consumer-binding-error";
 import { ConsumerFailure } from "../ports/consumer-observation";
+import { ParkingLostError } from "../ports/parking-lost-error";
+import { LostResource } from "../ports/retention-sweep";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
@@ -60,6 +62,7 @@ export class WorkerRun {
 			signal: AbortSignal,
 		) => Promise<void>,
 		private readonly probe: GuardedProbe,
+		private readonly lost: (sub: Subscription, resource: LostResource) => void,
 		private readonly policy?: ConsumerEndPolicy,
 	) {}
 
@@ -294,6 +297,11 @@ export class WorkerRun {
 
 		const outcome = this.describe(failure, binding);
 		this.probe.consumerEnded(outcome, binding?.sub);
+		if (binding && outcome.reason === "lost")
+			this.lost(
+				binding.sub,
+				outcome.cause instanceof ParkingLostError ? "parking" : "messages",
+			);
 		const action = this.decide(outcome);
 		if (this.open && action !== "stop") {
 			void binding?.close().catch(() => {});

@@ -293,6 +293,52 @@ export const parkingCases = {
 				},
 			});
 		},
+	"counts an unknown number of expired parked messages for a subscription whose park finds its parking deleted, and no gap":
+		async (fixture: ContractFixture) => {
+			const probe = new FakeProbe();
+			const app = fixture.instance({ probe });
+			const declines = fixture.handler(() => {
+				throw new PermanentFailure("the order cannot be charged");
+			});
+			app.topic(fixture.topic);
+			app.on(fixture.topic, "charge", declines);
+			await app.start();
+			await fixture.deleteParking("charge");
+
+			await app.emit(fixture.topic, 1, { id: "order-1" });
+			await fixture.poll(
+				"the park that found the parking deleted is counted",
+				() =>
+					probe.parkedExpiredCalls.length > 0 &&
+					(app.status().gaps[0]?.parkedUnknown.count ?? 0) > 0,
+			);
+
+			assertClaim({
+				claim:
+					"status() and the probe carry one unknown count of expired parked messages for the subscription, and no gap",
+				actual: {
+					status: app.status().gaps.map((gaps) => ({
+						subscription: gaps.subscription,
+						unknown: gaps.unknown.count,
+						parkedUnknown: gaps.parkedUnknown.count,
+					})),
+					expired: probe.parkedExpiredCalls.map(
+						({ subscription, count, bound }) => ({
+							subscription,
+							count,
+							bound,
+						}),
+					),
+					gaps: probe.gapCalls.length,
+				},
+				expected: {
+					status: [{ subscription: "charge", unknown: 0, parkedUnknown: 1 }],
+					expired: [{ subscription: "charge", count: 1, bound: "unknown" }],
+					gaps: 0,
+				},
+			});
+		},
+
 	"redrives a subscription's parked messages back to it alone as first attempts, each once however many instances redrive at once":
 		async (fixture: ContractFixture) => {
 			const { app, other, charge, refund } =

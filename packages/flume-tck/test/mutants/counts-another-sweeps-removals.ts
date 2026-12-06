@@ -1,6 +1,8 @@
 import {
 	Broker,
+	LostResource,
 	RetentionSweep,
+	SubscriptionAddress,
 	SubscriptionGaps,
 	SweptGap,
 	Topic,
@@ -50,6 +52,13 @@ class RecountingSweep implements RetentionSweep {
 			);
 			sweep.counted(gap);
 		}
+	}
+
+	lost(
+		subscription: SubscriptionAddress,
+		resource: LostResource,
+	): Promise<void> {
+		return this.inner.lost(subscription, resource);
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {

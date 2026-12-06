@@ -112,6 +112,7 @@ export type { Declaration } from "./ports/declaration";
 export * from "./ports/flume-instance";
 export { InvalidTimerDelayError } from "./ports/invalid-timer-delay-error";
 export * from "./ports/observe-failure";
+export * from "./ports/parking-lost-error";
 export * from "./ports/parking-store";
 export * from "./ports/probe";
 export * from "./ports/processing-timing";

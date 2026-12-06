@@ -1969,6 +1969,106 @@ describe(Flume, () => {
 				]);
 			});
 
+			it("adds a gap of unknown size to the status of a subscription whose position is gone", async () => {
+				await declaredEarlier(["charge"]);
+				server.deletePosition(
+					billingSubscription("orders", "charge", new RecordingHandler()),
+				);
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+				await nextTurn();
+
+				expect(flume.status().gaps).toEqual([
+					{
+						topic: "orders",
+						namespace: "billing",
+						subscription: "charge",
+						neverDelivered: { count: 0, bound: "exact" },
+						removedWhilePending: { count: 0, bound: "exact" },
+						unknown: { count: 1, bound: "unknown" },
+						parkedExpired: { count: 0, bound: "exact" },
+						parkedUnknown: { count: 0, bound: "unknown" },
+					},
+				]);
+			});
+
+			it("reports the lost subscription's gap of unknown size to the probe", async () => {
+				await declaredEarlier(["charge"]);
+				server.deletePosition(
+					billingSubscription("orders", "charge", new RecordingHandler()),
+				);
+				flume.topic("orders");
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await flume.start();
+				await nextTurn();
+
+				expect(probe.gapCalls).toEqual([
+					{
+						topic: "orders",
+						namespace: "billing",
+						subscription: "charge",
+						cause: "unknown",
+						count: 1,
+						bound: "unknown",
+					},
+				]);
+			});
+
+			describe("when a park finds the subscription's parking deleted", () => {
+				beforeEach(async () => {
+					flume.topic("orders");
+					flume.on(
+						"orders",
+						"charge",
+						{
+							handle: async () => {
+								throw new PermanentFailure("the order cannot be charged");
+							},
+						},
+						{ retry: new RetryPolicy({ maxAttempts: 1 }) },
+					);
+					await flume.start();
+					server.deleteParking(
+						billingSubscription("orders", "charge", new RecordingHandler()),
+					);
+
+					await flume.emit("orders", "one");
+					await broker.idle();
+					await nextTurn();
+				});
+
+				it("adds an unknown count to the subscription's expired parked messages, and no gap", () => {
+					expect(flume.status().gaps).toEqual([
+						expect.objectContaining({
+							subscription: "charge",
+							unknown: { count: 0, bound: "unknown" },
+							parkedUnknown: { count: 1, bound: "unknown" },
+						}),
+					]);
+				});
+
+				it("reports that count to the probe as expired parked messages of unknown number", () => {
+					expect({
+						gaps: probe.gapCalls,
+						expired: probe.parkedExpiredCalls,
+					}).toEqual({
+						gaps: [],
+						expired: [
+							{
+								topic: "orders",
+								namespace: "billing",
+								subscription: "charge",
+								count: 1,
+								bound: "unknown",
+							},
+						],
+					});
+				});
+			});
+
 			it("starts the subscriptions whose resources survive", async () => {
 				await declaredEarlier(["charge", "audit"]);
 				server.deletePosition(
@@ -2161,6 +2261,21 @@ describe(Flume, () => {
 						retired,
 						{ status: "running" },
 					]);
+				});
+
+				it("adds no gap for the subscription it retires", async () => {
+					flume.topic("orders");
+					flume.on("orders", "charge", new RecordingHandler());
+					await flume.start();
+					retireSubscription(server, "charge");
+
+					clock.advance(60_000);
+					await nextTurn();
+
+					expect({
+						gaps: probe.gapCalls,
+						unknown: flume.status().gaps.map((gaps) => gaps.unknown.count),
+					}).toEqual({ gaps: [], unknown: [] });
 				});
 
 				it("ends every subscription of a retired topic as retired at the next periodic re-read", async () => {

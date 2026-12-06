@@ -148,6 +148,47 @@ export const retireCases = {
 			});
 		},
 
+	"reports no gap for a subscription retired while it runs, as it does for a sibling whose position is then deleted":
+		async (fixture: ContractFixture) => {
+			const probe = new FakeProbe();
+			const app = fixture.instance({ probe });
+			app.topic(fixture.topic);
+			const charge = app.on(fixture.topic, "charge", fixture.handler());
+			app.on(fixture.topic, "audit", fixture.handler());
+			await app.start();
+
+			await fixture
+				.instance()
+				.retire([{ topic: fixture.topic, subscription: "charge" }]);
+			await fixture.poll(
+				"the retired subscription ends",
+				() => charge.state.status === "terminal",
+			);
+			await fixture.deletePosition("audit");
+			await fixture.poll(
+				"the sibling whose position was deleted reports its gap",
+				() => probe.gapCalls.some((gap) => gap.subscription === "audit"),
+			);
+
+			assertClaim({
+				claim:
+					"the retired subscription ends as retired with no gap, and only the lost sibling reports one",
+				actual: {
+					charge: ending(charge.state),
+					gaps: probe.gapCalls.map((gap) => gap.subscription),
+					status: app
+						.status()
+						.gaps.filter((gaps) => gaps.unknown.count > 0)
+						.map((gaps) => gaps.subscription),
+				},
+				expected: {
+					charge: { reason: "retired" },
+					gaps: ["audit"],
+					status: ["audit"],
+				},
+			});
+		},
+
 	"ends a subscription retired while its only slot is busy, between its reads, as retired":
 		async (fixture: ContractFixture) => {
 			const busy = fixture.gate();

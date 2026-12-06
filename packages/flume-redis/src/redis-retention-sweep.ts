@@ -1,6 +1,7 @@
 import {
 	GapCount,
 	GapTotals,
+	LostResource,
 	ParkedExpiry,
 	ParkingSweep,
 	RetentionStrategy,
@@ -222,6 +223,17 @@ export class RedisRetentionSweep implements RetentionSweep {
 				for (const expiry of settled) expired(expiry);
 			}
 		}
+	}
+
+	async lost(
+		subscription: SubscriptionAddress,
+		resource: LostResource,
+	): Promise<void> {
+		await this.control.hIncrBy(
+			gapsKey(subscription.topic),
+			field(subscription, resource === "parking" ? "parkedUnknown" : "unknown"),
+			1,
+		);
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {

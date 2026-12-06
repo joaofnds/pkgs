@@ -970,4 +970,69 @@ describe(NatsRetentionSweep, () => {
 			expect(await remaining(topic)).toEqual([1, 2, 3, 4, 5]);
 		});
 	});
+
+	describe("when a subscription loses messages or its parking outside flume", () => {
+		it("adds a gap of unknown size to the subscription's totals for each loss of its messages", async () => {
+			const topic = uniqueTopic();
+
+			await retention.lost(charge(topic), "messages");
+			await retention.lost(charge(topic), "messages");
+
+			expect(await totalsOf(topic, "charge")).toEqual({
+				...NOTHING,
+				unknown: 2,
+			});
+		});
+
+		it("adds an unknown count to the subscription's expired parked messages for each loss of its parking", async () => {
+			const topic = uniqueTopic();
+
+			await retention.lost(charge(topic), "parking");
+
+			expect(await expiredOf(topic, "charge")).toEqual({
+				expired: 0,
+				unknown: 1,
+			});
+		});
+
+		it("counts every loss when several are recorded at once", async () => {
+			const topic = uniqueTopic();
+
+			await Promise.all(
+				Array.from({ length: 5 }, () =>
+					retention.lost(charge(topic), "messages"),
+				),
+			);
+
+			expect(await totalsOf(topic, "charge")).toEqual({
+				...NOTHING,
+				unknown: 5,
+			});
+		});
+
+		it("keeps the losses beside the counts of a sweep", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+			await sweepOf(topic, cutoffMs);
+
+			await retention.lost(charge(topic), "messages");
+
+			expect(await totalsOf(topic, "charge")).toEqual({
+				...NOTHING,
+				neverDelivered: atMost(3),
+				unknown: 1,
+			});
+		});
+
+		it("sweeps the topic as if no loss had been recorded", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await retention.lost(charge(topic), "messages");
+
+			await sweepOf(topic, cutoffMs);
+
+			expect(await remaining(topic)).toEqual([4, 5]);
+		});
+	});
 });

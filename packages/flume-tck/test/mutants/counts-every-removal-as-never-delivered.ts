@@ -1,5 +1,7 @@
 import {
+	LostResource,
 	RetentionSweep,
+	SubscriptionAddress,
 	SubscriptionGaps,
 	Topic,
 	TopicSweep,
@@ -11,6 +13,13 @@ class NeverDeliveredGaps implements RetentionSweep {
 
 	sweep(sweep: TopicSweep): Promise<void> {
 		return this.inner.sweep(sweep);
+	}
+
+	lost(
+		subscription: SubscriptionAddress,
+		resource: LostResource,
+	): Promise<void> {
+		return this.inner.lost(subscription, resource);
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {

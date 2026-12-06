@@ -28,6 +28,7 @@ export class SweepRendezvous {
 		return new RetentionAlteredBroker(inner, (retention) => ({
 			sweep: (sweep) => this.meet(retention, sweep),
 			gaps: (topic) => retention.gaps(topic),
+			lost: (subscription, resource) => retention.lost(subscription, resource),
 		}));
 	}
 

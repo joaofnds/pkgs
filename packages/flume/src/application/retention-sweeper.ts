@@ -11,6 +11,7 @@ import { UnsupportedRecordVersionError } from "../domain/unsupported-record-vers
 import { CancelTimer, Clock } from "../ports/clock";
 import { Random } from "../ports/random";
 import {
+	LostResource,
 	ParkedExpiry,
 	ParkingSweep,
 	RetentionSweep,
@@ -78,6 +79,32 @@ export class RetentionSweeper {
 
 	gaps(): readonly SubscriptionGaps[] {
 		return [...this.totals.values()].flat();
+	}
+
+	/** Records what a subscription lost with a resource deleted outside flume as a count of unknown size, and reports it once it lands. */
+	async lost(
+		subscription: SubscriptionAddress,
+		resource: LostResource,
+	): Promise<void> {
+		const { store, counted, expired } = this.options;
+		const topic = subscription.topic;
+		try {
+			await store.lost(subscription, resource);
+		} catch (cause) {
+			this.failed(topic, cause);
+			return;
+		}
+
+		if (resource === "parking")
+			expired({ subscription, count: 1, bound: "unknown" });
+		else
+			counted({ subscription, cause: "unknown", count: 1, bound: "unknown" });
+
+		try {
+			this.totals.set(topic.key(), await store.gaps(topic));
+		} catch (cause) {
+			this.failed(topic, cause);
+		}
 	}
 
 	private schedule(key: string): void {

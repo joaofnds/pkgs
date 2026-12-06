@@ -53,6 +53,7 @@ describe("SweepRendezvous", () => {
 				return retention.sweep(sweep);
 			},
 			gaps: (topic) => retention.gaps(topic),
+			lost: (subscription, resource) => retention.lost(subscription, resource),
 		}));
 		return rendezvous.broker(recording);
 	}

@@ -1,8 +1,8 @@
 import {
 	Bytes,
 	ParkingAddress,
+	ParkingLostError,
 	SubscriptionAddress,
-	TopologyLostError,
 } from "@joaofnds/flume";
 import { JetStreamClient } from "@nats-io/jetstream";
 import { ParkingPublisher } from "./nats-delivered-message";
@@ -39,7 +39,7 @@ export class NatsParkingPublisher implements ParkingPublisher {
 			});
 		} catch (cause) {
 			if (foundNoStream(cause) && (await streamIsMissing(this.streams, stream)))
-				throw new TopologyLostError(cause);
+				throw new ParkingLostError(cause);
 
 			throw cause;
 		}

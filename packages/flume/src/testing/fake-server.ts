@@ -11,6 +11,7 @@ import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
 import { FlumeInstance } from "../ports/flume-instance";
+import { ParkingLostError } from "../ports/parking-lost-error";
 import {
 	ParkedEntry,
 	ParkingPage,
@@ -18,7 +19,11 @@ import {
 	RedriveRules,
 	unlistedPosition,
 } from "../ports/parking-store";
-import { SubscriptionGaps, SweptGap } from "../ports/retention-sweep";
+import {
+	LostResource,
+	SubscriptionGaps,
+	SweptGap,
+} from "../ports/retention-sweep";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import {
 	BrokerResource,
@@ -162,7 +167,7 @@ export class FakeServer {
 		};
 	}
 
-	/** Deletes the subscription's parking outside flume, with what it holds: a park fails with `TopologyLostError` and ends its consumer as lost, and the position reads as absent until a create of the position makes the parking again. */
+	/** Deletes the subscription's parking outside flume, with what it holds: a park fails with `ParkingLostError` and ends its consumer as lost, and the position reads as absent until a create of the position makes the parking again. */
 	deleteParking(subscription: SubscriptionAddress): void {
 		const key = subscriptionKey(subscription);
 		this.lostParkings.add(key);
@@ -172,7 +177,7 @@ export class FakeServer {
 
 	private acceptParkingWrite(destination: ParkingAddress): void {
 		const key = parkingKey(destination);
-		if (this.lostParkings.has(key)) throw new TopologyLostError();
+		if (this.lostParkings.has(key)) throw new ParkingLostError();
 
 		const refusal = this.parkingRefusals.get(key);
 		if (refusal) throw refusal.error;
@@ -288,6 +293,23 @@ export class FakeServer {
 			},
 		});
 		return expired.length;
+	}
+
+	/** Adds one count of unknown size to the subscription's gap totals, or, for its parking, to its expired parked totals. */
+	lost(subscription: SubscriptionAddress, resource: LostResource): void {
+		const current = this.gapsOf(subscription);
+		this.gapTotals.set(
+			subscriptionKey(subscription),
+			resource === "parking"
+				? {
+						...current,
+						parked: { ...current.parked, unknown: current.parked.unknown + 1 },
+					}
+				: {
+						...current,
+						totals: { ...current.totals, unknown: current.totals.unknown + 1 },
+					},
+		);
 	}
 
 	gaps(topic: Topic): readonly SubscriptionGaps[] {

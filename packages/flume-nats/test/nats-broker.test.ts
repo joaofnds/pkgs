@@ -86,7 +86,11 @@ import {
 } from "@nats-io/transport-node";
 import { NatsBrokerAlreadyConnectedError, natsBroker } from "../src/index";
 import { NatsBroker } from "../src/nats-broker";
-import { gapRecordSubject, TOPOLOGY_STREAM } from "../src/nats-names";
+import {
+	gapRecordSubject,
+	lossRecordSubject,
+	TOPOLOGY_STREAM,
+} from "../src/nats-names";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
@@ -1939,6 +1943,31 @@ describe("NatsBroker", () => {
 			expect(
 				await manager.streams.getMessage(TOPOLOGY_STREAM, {
 					last_by_subj: gapRecordSubject(topic),
+				}),
+			).toBeNull();
+		});
+
+		it("deletes a retired topic's losses", async () => {
+			const { topic } = uniqueTopic();
+			const declarer = new Declarer((await connectedBroker()).topology);
+			await declarer.declare(declaration(topic));
+			await declarer.retire(
+				new SubscriptionAddress({
+					topic,
+					namespace: "shipping",
+					name: "label.print",
+				}),
+			);
+			await jetstream(inspector).publish(
+				lossRecordSubject(topic),
+				new Uint8Array([1]),
+			);
+
+			await declarer.retireTopic(topic, "billing");
+
+			expect(
+				await manager.streams.getMessage(TOPOLOGY_STREAM, {
+					last_by_subj: lossRecordSubject(topic),
 				}),
 			).toBeNull();
 		});

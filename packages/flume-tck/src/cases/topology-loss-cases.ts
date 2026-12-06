@@ -1,7 +1,9 @@
 import {
 	DeclarationIncompleteError,
+	Flume,
 	PublishRejectedError,
 } from "@joaofnds/flume";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { ending } from "../ending";
@@ -16,6 +18,25 @@ function rejectionReason(error: unknown): unknown {
 function undeclared(error: unknown): unknown {
 	return error instanceof DeclarationIncompleteError ? error.targets : error;
 }
+
+/** The count of the subscription's gaps of unknown size in `status()`. */
+function unknownGapsOf(app: Flume, subscription: string): number {
+	return (
+		app.status().gaps.find((gap) => gap.subscription === subscription)?.unknown
+			.count ?? 0
+	);
+}
+
+function reportedGaps(probe: FakeProbe): unknown[] {
+	return probe.gapCalls.map(({ subscription, cause, count, bound }) => ({
+		subscription,
+		cause,
+		count,
+		bound,
+	}));
+}
+
+const UNKNOWN_GAP = { cause: "unknown", count: 1, bound: "unknown" };
 
 export const topologyLossCases = {
 	"ends a running subscription as lost when its position is deleted and keeps its sibling handling events":
@@ -70,6 +91,78 @@ export const topologyLossCases = {
 					"each subscription of the deleted topic ends as lost with a TopologyLostError",
 				actual: [ending(charge.state), ending(audit.state)],
 				expected: [LOST, LOST],
+			});
+		},
+
+	"reports a gap of unknown size for a running subscription whose position is deleted, and none for its sibling":
+		async (fixture: ContractFixture) => {
+			const probe = new FakeProbe();
+			const app = fixture.instance({ probe });
+			app.topic(fixture.topic);
+			app.on(fixture.topic, "charge", fixture.handler());
+			app.on(fixture.topic, "audit", fixture.handler());
+			await app.start();
+
+			await fixture.deletePosition("charge");
+			await fixture.poll(
+				"the subscription whose position was deleted reports its gap",
+				() => probe.gapCalls.length > 0 && unknownGapsOf(app, "charge") > 0,
+			);
+
+			assertClaim({
+				claim:
+					"status() and the probe carry one gap of unknown size for the subscription whose position was deleted, and none for its sibling",
+				actual: {
+					status: {
+						charge: unknownGapsOf(app, "charge"),
+						audit: unknownGapsOf(app, "audit"),
+					},
+					reported: reportedGaps(probe),
+				},
+				expected: {
+					status: { charge: 1, audit: 0 },
+					reported: [{ subscription: "charge", ...UNKNOWN_GAP }],
+				},
+			});
+		},
+
+	"reports a gap of unknown size for every running subscription of a topic whose stream is deleted":
+		async (fixture: ContractFixture) => {
+			const probe = new FakeProbe();
+			const app = fixture.instance({ probe });
+			app.topic(fixture.topic);
+			app.on(fixture.topic, "charge", fixture.handler());
+			app.on(fixture.topic, "audit", fixture.handler());
+			await app.start();
+
+			await fixture.deleteTopic();
+			await fixture.poll(
+				"both subscriptions of the deleted topic report their gaps",
+				() =>
+					probe.gapCalls.length === 2 &&
+					unknownGapsOf(app, "charge") > 0 &&
+					unknownGapsOf(app, "audit") > 0,
+			);
+
+			assertClaim({
+				claim:
+					"status() and the probe carry one gap of unknown size for each subscription of the deleted topic",
+				actual: {
+					status: {
+						charge: unknownGapsOf(app, "charge"),
+						audit: unknownGapsOf(app, "audit"),
+					},
+					reported: reportedGaps(probe).toSorted((a, b) =>
+						JSON.stringify(a).localeCompare(JSON.stringify(b)),
+					),
+				},
+				expected: {
+					status: { charge: 1, audit: 1 },
+					reported: [
+						{ subscription: "audit", ...UNKNOWN_GAP },
+						{ subscription: "charge", ...UNKNOWN_GAP },
+					],
+				},
 			});
 		},
 

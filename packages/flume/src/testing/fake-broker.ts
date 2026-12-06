@@ -156,6 +156,12 @@ export class FakeBroker implements Broker {
 
 				return this.server.gaps(topic);
 			},
+			lost: async (subscription, resource) => {
+				if (!this.isConnected)
+					throw new TopologyReadRefusedError("disconnected");
+
+				this.server.lost(subscription, resource);
+			},
 		};
 	}
 
@@ -443,12 +449,15 @@ export class FakeBroker implements Broker {
 		};
 	}
 
-	lose(affected: (sub: Subscription) => boolean): void {
+	lose(
+		affected: (sub: Subscription) => boolean,
+		cause: TopologyLostError = new TopologyLostError(),
+	): void {
 		for (const { sub, group, member, lifetime } of this.joined) {
 			if (member.stopped || !affected(sub)) continue;
 
 			group.abandon(member);
-			lifetime.fail("lost", new TopologyLostError());
+			lifetime.fail("lost", cause);
 		}
 	}
 
@@ -621,7 +630,7 @@ export class FakeBroker implements Broker {
 						});
 					} catch (cause) {
 						if (cause instanceof TopologyLostError)
-							this.lose((lost) => lost.key() === sub.key());
+							this.lose((lost) => lost.key() === sub.key(), cause);
 						throw cause;
 					}
 				},

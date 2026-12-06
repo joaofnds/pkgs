@@ -47,6 +47,7 @@ import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
 import { ReadsEveryRouteAsTopic } from "./mutants/reads-every-route-as-topic";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
 import { ReconcilesNoTopics } from "./mutants/reconciles-no-topics";
+import { RecordsNoLosses } from "./mutants/records-no-losses";
 import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
 import { RedrivesToTheTopic } from "./mutants/redrives-to-the-topic";
 import { RedrivesUnreadableEntries } from "./mutants/redrives-unreadable-entries";
@@ -59,6 +60,7 @@ import { ReplacesUnreadableEntries } from "./mutants/replaces-unreadable-entries
 import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
 import { ReportsLossAsFailure } from "./mutants/reports-loss-as-failure";
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
+import { ReportsParkingLossAsTopologyLoss } from "./mutants/reports-parking-loss-as-topology-loss";
 import { ReportsReplacementsWithoutWriting } from "./mutants/reports-replacements-without-writing";
 import { ReportsServerTimeAMinuteAhead } from "./mutants/reports-server-time-a-minute-ahead";
 import { ReportsTheDeclaredLease } from "./mutants/reports-the-declared-lease";
@@ -423,6 +425,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new AcknowledgesRefusedParks(healthy),
 			failsOn: "the recreated subscription parks the delivery",
 		},
+	"counts an unknown number of expired parked messages for a subscription whose park finds its parking deleted, and no gap":
+		{
+			decorator: () => (healthy) =>
+				new ReportsParkingLossAsTopologyLoss(healthy),
+			failsOn: "the park that found the parking deleted is counted",
+		},
 	"reports a refused park and leaves its delivery pending, then parks it on a later delivery once parking writes succeed":
 		{
 			decorator: () => (healthy) => new AcknowledgesRefusedParks(healthy),
@@ -509,6 +517,16 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			failsOn:
 				"each subscription of the deleted topic ends as lost with a TopologyLostError",
 		},
+	"reports a gap of unknown size for a running subscription whose position is deleted, and none for its sibling":
+		{
+			decorator: () => (healthy) => new RecordsNoLosses(healthy),
+			failsOn: "the subscription whose position was deleted reports its gap",
+		},
+	"reports a gap of unknown size for every running subscription of a topic whose stream is deleted":
+		{
+			decorator: () => (healthy) => new RecordsNoLosses(healthy),
+			failsOn: "both subscriptions of the deleted topic report their gaps",
+		},
 	"rejects an emit to a topic whose stream was deleted as lost": {
 		decorator: () => (healthy) => new PublishesToDeletedTopics(healthy),
 		failsOn: "the emit is rejected with reason lost",
@@ -561,6 +579,13 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) =>
 				new ReportsReplacementsWithoutWriting(healthy),
 			failsOn: "the running subscription ends as retired",
+		},
+	"reports no gap for a subscription retired while it runs, as it does for a sibling whose position is then deleted":
+		{
+			decorator: () => (healthy) =>
+				new ReportsReplacementsWithoutWriting(healthy),
+			failsOn:
+				"the retired subscription ends as retired with no gap, and only the lost sibling reports one",
 		},
 	"ends a subscription retired while its only slot is busy, between its reads, as retired":
 		{

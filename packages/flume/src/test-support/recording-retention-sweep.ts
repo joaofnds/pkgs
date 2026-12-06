@@ -1,5 +1,7 @@
+import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import {
+	LostResource,
 	ParkedExpiry,
 	RetentionSweep,
 	SubscriptionGaps,
@@ -9,6 +11,10 @@ import {
 
 export class RecordingRetentionSweep implements RetentionSweep {
 	readonly sweeps: TopicSweep[] = [];
+	readonly losses: {
+		readonly subscription: SubscriptionAddress;
+		readonly resource: LostResource;
+	}[] = [];
 	private failure?: unknown;
 	private failingTopic?: Topic;
 	private gapsFailure?: unknown;
@@ -65,5 +71,12 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		return this.totals.filter(({ subscription }) =>
 			subscription.topic.equals(topic),
 		);
+	}
+
+	async lost(
+		subscription: SubscriptionAddress,
+		resource: LostResource,
+	): Promise<void> {
+		this.losses.push({ subscription, resource });
 	}
 }

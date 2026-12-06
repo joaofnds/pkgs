@@ -80,6 +80,11 @@ export function gapRecordSubject(topic: Topic): string {
 	return `${TOPOLOGY_STREAM}.gaps.${mapped(topic.name)}`;
 }
 
+/** The subject of a topic's losses, kept apart from its gap record so that recording one leaves the time of the record's last write, which a sweep reads, as it was. */
+export function lossRecordSubject(topic: Topic): string {
+	return `${TOPOLOGY_STREAM}.losses.${mapped(topic.name)}`;
+}
+
 export function subscriptionEntrySubject(sub: SubscriptionAddress): string {
 	return `${TOPOLOGY_STREAM}.sub.${mapped(sub.topic.name)}.${mapped(sub.namespace)}.${mapped(sub.name)}`;
 }
