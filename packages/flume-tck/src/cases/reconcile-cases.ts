@@ -1,4 +1,5 @@
 import {
+	DEFAULT_DEDUPLICATION_WINDOW_MS,
 	DEFAULT_PARKING_AGE_MS,
 	DeclarationIncompleteError,
 	DeliveryMode,
@@ -18,6 +19,7 @@ const RACING_WRITERS = 8;
 const HOURLY_UNTIL_ACKNOWLEDGED = {
 	strategy: "untilAcknowledged",
 	maxAgeMs: HOUR_MS,
+	deduplicationWindowMs: DEFAULT_DEDUPLICATION_WINDOW_MS,
 };
 
 function outcomeOf(declared: Promise<void>): Promise<unknown> {
@@ -52,7 +54,11 @@ export const reconcileCases = {
 				actual: await fixture.topicEntry(),
 				expected: {
 					...first,
-					settings: { strategy: "untilAcknowledged", maxAgeMs: DAY_MS },
+					settings: {
+						strategy: "untilAcknowledged",
+						maxAgeMs: DAY_MS,
+						deduplicationWindowMs: DEFAULT_DEDUPLICATION_WINDOW_MS,
+					},
 				},
 			});
 		},

@@ -64,7 +64,11 @@ describe(TopologyEntry, () => {
 				owner: "billing",
 				declaredAt: DECLARED_AT,
 				state: "active",
-				settings: { strategy: "untilAcknowledged", maxAgeMs: 3_600_000 },
+				settings: {
+					strategy: "untilAcknowledged",
+					maxAgeMs: 3_600_000,
+					deduplicationWindowMs: 120_000,
+				},
 			});
 		});
 	});
@@ -83,6 +87,7 @@ describe(TopologyEntry, () => {
 				settings: {
 					strategy: "window",
 					maxAgeMs: 3_600_000,
+					deduplicationWindowMs: 120_000,
 					maxEntries: 10,
 					maxBytes: 1_024,
 				},
@@ -90,7 +95,45 @@ describe(TopologyEntry, () => {
 		});
 	});
 
+	describe("forTopic with a deduplication window", () => {
+		it("records the declared window with the retention", () => {
+			const declaration = new TopicDeclaration({
+				topic: new Topic("orders.created"),
+				owner: "billing",
+				retention: Retention.untilAcknowledged({ maxAgeMs: 3_600_000 }),
+				deduplicationWindowMs: 300_000,
+			});
+
+			const entry = TopologyEntry.forTopic(declaration, DECLARED_AT);
+
+			expect(entry.settings).toEqual({
+				strategy: "untilAcknowledged",
+				maxAgeMs: 3_600_000,
+				deduplicationWindowMs: 300_000,
+			});
+		});
+	});
+
 	describe("differencesFrom", () => {
+		it("reports a different deduplication window in the record", () => {
+			const windowed = (deduplicationWindowMs: number) =>
+				TopologyEntry.forTopic(
+					new TopicDeclaration({
+						topic: new Topic("orders.created"),
+						owner: "billing",
+						retention: Retention.untilAcknowledged({ maxAgeMs: 3_600_000 }),
+						deduplicationWindowMs,
+					}),
+					DECLARED_AT,
+				);
+
+			const differences = windowed(60_000).differencesFrom(windowed(300_000));
+
+			expect(differences).toEqual([
+				{ field: "deduplicationWindowMs", declared: 300_000, actual: 60_000 },
+			]);
+		});
+
 		it.each([
 			["a different", { maxEntries: 10 }, { maxEntries: 20 }, 20, 10],
 			["a missing", {}, { maxEntries: 20 }, 20, "none"],
@@ -160,7 +203,11 @@ describe(TopologyEntry, () => {
 				owner: "billing",
 				declaredAt: DECLARED_AT,
 				state: "retired",
-				settings: { strategy: "untilAcknowledged", maxAgeMs: 3_600_000 },
+				settings: {
+					strategy: "untilAcknowledged",
+					maxAgeMs: 3_600_000,
+					deduplicationWindowMs: 120_000,
+				},
 			});
 		});
 	});
@@ -266,7 +313,11 @@ describe(TopologyEntry, () => {
 		});
 
 		describe("when the bytes are not a record entry", () => {
-			const topicSettings = { strategy: "untilAcknowledged", maxAgeMs: 60_000 };
+			const topicSettings = {
+				strategy: "untilAcknowledged",
+				maxAgeMs: 60_000,
+				deduplicationWindowMs: 60_000,
+			};
 			const subscriptionSettings = {
 				delivery: "competing",
 				leaseMs: 30_000,
@@ -399,6 +450,7 @@ describe(TopologyEntry, () => {
 		const topicSettings = {
 			strategy: "untilAcknowledged",
 			maxAgeMs: 60_000,
+			deduplicationWindowMs: 60_000,
 		} as const;
 		const subscriptionSettings = {
 			delivery: DeliveryMode.Competing,
@@ -424,6 +476,16 @@ describe(TopologyEntry, () => {
 				"an age of 365 days",
 				"topic",
 				{ ...topicSettings, maxAgeMs: 365 * DAY },
+			],
+			[
+				"a deduplication window of 1 second",
+				"topic",
+				{ ...topicSettings, deduplicationWindowMs: 1_000 },
+			],
+			[
+				"a deduplication window of 1 day",
+				"topic",
+				{ ...topicSettings, maxAgeMs: DAY, deduplicationWindowMs: DAY },
 			],
 			[
 				"1 attempt",
@@ -535,7 +597,12 @@ describe(TopologyEntry, () => {
 					declaredAt: 1,
 					state: "active",
 					note: "added by a later release",
-					settings: { ...topicSettings, maxAgeMs: 120_000, hint: 1 },
+					settings: {
+						...topicSettings,
+						maxAgeMs: 120_000,
+						deduplicationWindowMs: 120_000,
+						hint: 1,
+					},
 				});
 			});
 		});
@@ -558,6 +625,40 @@ describe(TopologyEntry, () => {
 				"an age that is a fraction",
 				"topic",
 				stored({ ...topicSettings, maxAgeMs: 60_000.5 }),
+			],
+			[
+				"settings",
+				"no deduplication window",
+				"topic",
+				stored({ ...topicSettings, deduplicationWindowMs: undefined }),
+			],
+			[
+				"settings",
+				"a deduplication window just under 1 second",
+				"topic",
+				stored({ ...topicSettings, deduplicationWindowMs: 999 }),
+			],
+			[
+				"settings",
+				"a deduplication window just over 1 day",
+				"topic",
+				stored({
+					...topicSettings,
+					maxAgeMs: 2 * DAY,
+					deduplicationWindowMs: DAY + 1,
+				}),
+			],
+			[
+				"settings",
+				"a deduplication window just over the topic's age",
+				"topic",
+				stored({ ...topicSettings, deduplicationWindowMs: 60_001 }),
+			],
+			[
+				"settings",
+				"a deduplication window that is a fraction",
+				"topic",
+				stored({ ...topicSettings, deduplicationWindowMs: 1_000.5 }),
 			],
 			[
 				"settings",

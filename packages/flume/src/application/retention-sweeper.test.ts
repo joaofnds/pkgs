@@ -53,7 +53,10 @@ function window(
 	topics: readonly Topic[] = [orders],
 ): ReadonlyMap<string, TopicSettings> {
 	return new Map(
-		topics.map((topic) => [topic.key(), { strategy: "window", maxAgeMs }]),
+		topics.map((topic) => [
+			topic.key(),
+			{ strategy: "window", maxAgeMs, deduplicationWindowMs: 60_000 },
+		]),
 	);
 }
 

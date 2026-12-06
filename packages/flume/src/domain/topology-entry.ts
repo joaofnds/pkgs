@@ -1,10 +1,10 @@
+import { isDeduplicationWindow } from "./deduplication-window";
 import { DeliveryMode } from "./delivery-mode";
 import { InvalidRecordEntryError } from "./invalid-record-entry-error";
 import { isName } from "./name";
 import {
 	isRetentionAge,
 	isRetentionLimit,
-	Retention,
 	RetentionStrategy,
 } from "./retention";
 import { isMaxAttempts } from "./retry-policy";
@@ -28,6 +28,7 @@ export interface SettingDifference {
 export type TopicSettings = {
 	readonly strategy: RetentionStrategy;
 	readonly maxAgeMs: number;
+	readonly deduplicationWindowMs: number;
 	readonly maxEntries?: number;
 	readonly maxBytes?: number;
 };
@@ -88,7 +89,7 @@ export class TopologyEntry {
 			owner: declaration.owner,
 			declaredAt,
 			state: "active",
-			settings: topicSettings(declaration.retention),
+			settings: topicSettings(declaration),
 		});
 	}
 
@@ -243,16 +244,21 @@ function decodeSettings(
 	value: Fields,
 	kind: TopologyEntryKind,
 ): TopologyEntrySettings {
-	const { strategy, maxAgeMs, maxEntries, maxBytes } = value;
+	const { strategy, maxAgeMs, deduplicationWindowMs, maxEntries, maxBytes } =
+		value;
 	const { delivery, leaseMs, maxAttempts, parkingAgeMs } = value;
 	if (
 		kind === "topic" &&
 		(strategy === "untilAcknowledged" || strategy === "window") &&
 		isRetentionAge(maxAgeMs) &&
+		isDeduplicationWindow(deduplicationWindowMs, maxAgeMs) &&
 		isAbsentOrLimit(maxEntries) &&
 		isAbsentOrLimit(maxBytes)
 	)
-		return withLimits({ strategy, maxAgeMs }, { maxEntries, maxBytes });
+		return withLimits(
+			{ strategy, maxAgeMs, deduplicationWindowMs },
+			{ maxEntries, maxBytes },
+		);
 	if (
 		kind === "subscription" &&
 		(delivery === DeliveryMode.Competing ||
@@ -266,9 +272,14 @@ function decodeSettings(
 	throw new InvalidRecordEntryError("settings");
 }
 
-function topicSettings(retention: Retention): TopicSettings {
+function topicSettings(declaration: TopicDeclaration): TopicSettings {
+	const { retention, deduplicationWindowMs } = declaration;
 	return withLimits(
-		{ strategy: retention.strategy, maxAgeMs: retention.maxAgeMs },
+		{
+			strategy: retention.strategy,
+			maxAgeMs: retention.maxAgeMs,
+			deduplicationWindowMs,
+		},
 		retention,
 	);
 }

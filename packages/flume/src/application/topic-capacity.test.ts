@@ -41,7 +41,11 @@ describe("TopicCapacity", () => {
 	}
 
 	function recorded(maxEntries?: number): TopicSettings {
-		const retention = { strategy: "window", maxAgeMs: 3_600_000 } as const;
+		const retention = {
+			strategy: "window",
+			maxAgeMs: 3_600_000,
+			deduplicationWindowMs: 120_000,
+		} as const;
 		return maxEntries === undefined ? retention : { ...retention, maxEntries };
 	}
 

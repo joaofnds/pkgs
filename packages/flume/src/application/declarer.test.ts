@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { defaultDeduplicationWindow } from "../domain/deduplication-window";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Retention } from "../domain/retention";
 import { RetryPolicy } from "../domain/retry-policy";
@@ -152,7 +153,11 @@ describe(Declarer, () => {
 		}
 
 		function recorded(maxAgeMs: number): TopicSettings {
-			return { strategy: "untilAcknowledged", maxAgeMs };
+			return {
+				strategy: "untilAcknowledged",
+				maxAgeMs,
+				deduplicationWindowMs: defaultDeduplicationWindow(maxAgeMs),
+			};
 		}
 
 		it("reports the retention recorded for a topic it declares, over its own", async () => {
@@ -287,6 +292,7 @@ describe(Declarer, () => {
 			expect(drift.map(({ topic, field }) => [topic, field])).toEqual([
 				["refunds", "strategy"],
 				["refunds", "maxAgeMs"],
+				["refunds", "deduplicationWindowMs"],
 			]);
 		});
 	});

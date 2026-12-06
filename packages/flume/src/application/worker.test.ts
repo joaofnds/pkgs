@@ -1743,7 +1743,12 @@ describe(Worker, () => {
 					terms: new Map([
 						[sub.key(), { leaseMs: sub.leaseMs, maxAttempts: 3 }],
 					]),
-					retentions: new Map([[topic.key(), { strategy, maxAgeMs: 60_000 }]]),
+					retentions: new Map([
+						[
+							topic.key(),
+							{ strategy, maxAgeMs: 60_000, deduplicationWindowMs: 60_000 },
+						],
+					]),
 				});
 
 				expect(
@@ -1782,7 +1787,14 @@ describe(Worker, () => {
 					[sub.key(), { leaseMs, maxAttempts: sub.retry.maxAttempts }],
 				]),
 				retentions: new Map([
-					[topic.key(), { strategy: "untilAcknowledged", maxAgeMs }],
+					[
+						topic.key(),
+						{
+							strategy: "untilAcknowledged",
+							maxAgeMs,
+							deduplicationWindowMs: maxAgeMs,
+						},
+					],
 				]),
 			});
 		});

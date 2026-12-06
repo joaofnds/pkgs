@@ -133,6 +133,7 @@ export const DEFAULT_STOP_DEADLINE_MS = 30_000;
 
 export interface TopicOptions {
 	readonly retention?: Retention;
+	readonly deduplicationWindowMs?: number;
 }
 
 export class Flume {
@@ -278,7 +279,11 @@ export class Flume {
 	topic(name: string, options: TopicOptions = {}): void {
 		if (!this.registering) throw new RegistrationClosedError();
 
-		const { retention = Retention.DEFAULT, ...unsupported } = options;
+		const {
+			retention = Retention.DEFAULT,
+			deduplicationWindowMs,
+			...unsupported
+		} = options;
 		refuseUnsupportedOptions(unsupported, "topic", InvalidDeclarationError);
 
 		if (
@@ -299,7 +304,12 @@ export class Flume {
 
 		this.topics.set(
 			topic.key(),
-			new TopicDeclaration({ topic, owner: this.namespace, retention }),
+			new TopicDeclaration({
+				topic,
+				owner: this.namespace,
+				retention,
+				deduplicationWindowMs,
+			}),
 		);
 		this.declaredTopics.add(topic);
 	}

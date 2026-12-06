@@ -13,6 +13,7 @@ import {
 	Clock,
 	CloseIncompleteError,
 	createFlumeInstance,
+	DEFAULT_DEDUPLICATION_WINDOW_MS,
 	DEFAULT_PARKING_AGE_MS,
 	DeadlineExceededError,
 	Declarer,
@@ -1824,7 +1825,11 @@ describe("NatsBroker", () => {
 				owner: "billing",
 				declaredAt: expect.any(Number),
 				state: "active",
-				settings: { strategy: "untilAcknowledged", maxAgeMs: HOUR_MS },
+				settings: {
+					strategy: "untilAcknowledged",
+					maxAgeMs: HOUR_MS,
+					deduplicationWindowMs: DEFAULT_DEDUPLICATION_WINDOW_MS,
+				},
 			});
 			expect(subscriptionEntry.value).toEqual({
 				version: 1,

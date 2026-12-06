@@ -1253,7 +1253,11 @@ describe(Flume, () => {
 				owner: "billing",
 				declaredAt: startedAt.getTime(),
 				state: "active",
-				settings: { strategy: "untilAcknowledged", maxAgeMs: 3_600_000 },
+				settings: {
+					strategy: "untilAcknowledged",
+					maxAgeMs: 3_600_000,
+					deduplicationWindowMs: 120_000,
+				},
 			});
 		});
 
@@ -1307,7 +1311,11 @@ describe(Flume, () => {
 			await flume.start();
 
 			expect(server.topicEntry("orders")).toMatchObject({
-				settings: { strategy: "untilAcknowledged", maxAgeMs: 604_800_000 },
+				settings: {
+					strategy: "untilAcknowledged",
+					maxAgeMs: 604_800_000,
+					deduplicationWindowMs: 120_000,
+				},
 			});
 		});
 
@@ -3560,6 +3568,7 @@ describe(Flume, () => {
 				settings: {
 					strategy: "untilAcknowledged",
 					maxAgeMs: DEFAULT_RETENTION_AGE_MS,
+					deduplicationWindowMs: 120_000,
 				},
 			});
 		});
@@ -3616,7 +3625,7 @@ describe(Flume, () => {
 			flume.topic("orders");
 			await flume.declare();
 			rewritten(server, topicAddress("orders"), {
-				settings: { maxAgeMs: 60_000 },
+				settings: { maxAgeMs: 3_600_000 },
 			});
 
 			await flume.declare({ reconcile: true });
@@ -3777,7 +3786,7 @@ describe(Flume, () => {
 				await declaredEarlier();
 				server.deletePosition(charge);
 				rewritten(server, topicAddress("orders"), {
-					settings: { maxAgeMs: 60_000 },
+					settings: { maxAgeMs: 3_600_000 },
 				});
 				flume.topic("orders");
 				flume.on("orders", "charge", new RecordingHandler());
@@ -3844,7 +3853,11 @@ describe(Flume, () => {
 					owner: "billing",
 					declaredAt: startedAt.getTime(),
 					state: "active",
-					settings: { strategy: "untilAcknowledged", maxAgeMs: 86_400_000 },
+					settings: {
+					strategy: "untilAcknowledged",
+					maxAgeMs: 86_400_000,
+					deduplicationWindowMs: 120_000,
+				},
 				});
 			});
 
@@ -3911,7 +3924,11 @@ describe(Flume, () => {
 					await flume.declare({ reconcile: true });
 
 					expect(server.topicEntry("orders")).toMatchObject({
-						settings: { strategy: "untilAcknowledged", maxAgeMs: 86_400_000 },
+						settings: {
+					strategy: "untilAcknowledged",
+					maxAgeMs: 86_400_000,
+					deduplicationWindowMs: 120_000,
+				},
 					});
 				});
 			});
@@ -5315,6 +5332,28 @@ describe(Flume, () => {
 		it("refuses an ill-formed topic name", () => {
 			expect(() => flume.topic("Orders")).toThrow(
 				anError(InvalidNameError, { kind: "topic", value: "Orders" }),
+			);
+		});
+
+		it("records the deduplication window it declares in the topic's entry", async () => {
+			flume.topic("orders", { deduplicationWindowMs: 300_000 });
+
+			await flume.declare();
+
+			expect(server.topicEntry("orders")).toMatchObject({
+				settings: { deduplicationWindowMs: 300_000 },
+			});
+		});
+
+		it("refuses a deduplication window longer than the topic's age", () => {
+			const declare = () =>
+				flume.topic("orders", {
+					retention: Retention.window({ maxAgeMs: 60_000 }),
+					deduplicationWindowMs: 60_001,
+				});
+
+			expect(declare).toThrow(
+				anError(InvalidDeclarationError, { field: "deduplicationWindowMs" }),
 			);
 		});
 

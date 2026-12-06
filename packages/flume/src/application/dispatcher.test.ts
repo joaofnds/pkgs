@@ -508,7 +508,12 @@ describe(Dispatcher, () => {
 				new Map([
 					[
 						topic.key(),
-						{ strategy: "window", maxAgeMs: 3_600_000, maxEntries: 10 },
+						{
+							strategy: "window",
+							maxAgeMs: 3_600_000,
+							deduplicationWindowMs: 120_000,
+							maxEntries: 10,
+						},
 					],
 				]),
 			);

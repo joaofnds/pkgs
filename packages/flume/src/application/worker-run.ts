@@ -1,5 +1,6 @@
+import { DEFAULT_DEDUPLICATION_WINDOW_MS } from "../domain/deduplication-window";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
-import { DEFAULT_RETENTION_AGE_MS, Retention } from "../domain/retention";
+import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topology-entry";
@@ -32,9 +33,11 @@ export type WorkerOutcome =
 	| (WorkerFailure & { readonly cleanupErrors: readonly unknown[] });
 
 /** A worker started with no plan reads no record, so it keeps what it acknowledged, which a topic of either strategy allows. */
-const UNRECORDED_RETENTION = Retention.window({
+const UNRECORDED_RETENTION: TopicSettings = {
+	strategy: "window",
 	maxAgeMs: DEFAULT_RETENTION_AGE_MS,
-});
+	deduplicationWindowMs: DEFAULT_DEDUPLICATION_WINDOW_MS,
+};
 
 export interface StartPlan {
 	readonly waiting: readonly Subscription[];

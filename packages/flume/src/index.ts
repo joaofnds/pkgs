@@ -58,6 +58,7 @@ export * from "./codec/json-encoding-error";
 export * from "./codec/payload-too-large-error";
 export * from "./domain/broadcast-threshold";
 export * from "./domain/dead-letter";
+export * from "./domain/deduplication-window";
 export * from "./domain/delivery-mode";
 export * from "./domain/envelope";
 export * from "./domain/envelope-error";

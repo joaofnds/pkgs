@@ -51,7 +51,14 @@ function subscription(name: string) {
 }
 
 const RETENTIONS: ReadonlyMap<string, TopicSettings> = new Map([
-	[topic.key(), { strategy: "untilAcknowledged", maxAgeMs: 60_000 }],
+	[
+		topic.key(),
+		{
+			strategy: "untilAcknowledged",
+			maxAgeMs: 60_000,
+			deduplicationWindowMs: 60_000,
+		},
+	],
 ]);
 
 function termsOf(...names: string[]): ReadonlyMap<string, SubscriptionTerms> {

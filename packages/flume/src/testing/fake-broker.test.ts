@@ -1210,7 +1210,11 @@ describe(FakeBroker, () => {
 				owner: "billing",
 				declaredAt: 0,
 				state: "active",
-				settings: { strategy: "untilAcknowledged", maxAgeMs: 60_000 },
+				settings: {
+					strategy: "untilAcknowledged",
+					maxAgeMs: 60_000,
+					deduplicationWindowMs: 60_000,
+				},
 			});
 		});
 

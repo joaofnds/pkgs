@@ -59,6 +59,11 @@ choice.
 - **logical event ID** is the producer namespace and the ID assigned to the
   event. A new broker position can deliver the same logical event after retry or
   replay.
+- **deduplication window** is how long a topic remembers an event's logical
+  event ID after a publish, so that publishing the same event again within it
+  stores nothing new. The topic's owner declares it, from 1 second to 1 day and
+  at most the topic's age. It defaults to 2 minutes, or to the age when that is
+  shorter.
 - **topology generation** is a named set of broker resources with independent
   delivery positions.
 - **retire** ends a topic or subscription for good. A subscription is retired
