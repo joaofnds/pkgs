@@ -1006,6 +1006,23 @@ describe(RedisRetentionSweep, () => {
 			]);
 		});
 
+		it("settles an intent whose time it cannot read as a dead sweep's, so the intent ends", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			await control.xAdd(sweepIntentKey(topic), "*", { at: "soon" });
+
+			await sweepOf(topic);
+
+			expect({
+				charge: await totalsOf(topic, "charge"),
+				intents: await control.xLen(sweepIntentKey(topic)),
+			}).toEqual({
+				charge: { ...NOTHING, neverDelivered: exact(3), unknown: 1 },
+				intents: 0,
+			});
+		});
+
 		it("leaves the intent of a sweep that may still run", async () => {
 			const topic = uniqueTopic();
 			await stored(topic);
