@@ -670,6 +670,29 @@ describe("NatsBroker", () => {
 					.sort(),
 			});
 		}, 90_000);
+
+		it("deletes the consumer of every instance of a retired broadcast subscription, a gone instance's included", async () => {
+			const { topic, token } = uniqueTopic();
+			const live = refreshingCache(topic);
+			await live.start();
+			await leftBehind(token, "00000000deadbeef");
+			const retiring = new Flume({
+				namespace: "billing",
+				broker: natsBroker({
+					servers: [brokerUrl()],
+					replicas: 1,
+					authenticator: asUser("billing"),
+				}),
+				probe: new FakeProbe(),
+			});
+			flumes.push(retiring);
+
+			await retiring.retire([
+				{ topic: topic.name, subscription: "refresh-cache" },
+			]);
+
+			expect(await consumerNames(token)).toEqual([]);
+		});
 	});
 
 	describe("when the probes throw", () => {

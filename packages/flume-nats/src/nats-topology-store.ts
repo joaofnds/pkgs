@@ -46,6 +46,7 @@ import {
 	subscriptionEntriesFilter,
 	subscriptionEntrySubject,
 	subscriptionOfEntrySubject,
+	subscriptionOfPosition,
 	TOPOLOGY_STREAM,
 	topicEntrySubject,
 	topicStreamName,
@@ -393,12 +394,9 @@ export class NatsTopologyStore implements TopologyStore {
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
 		const { manager } = this.session();
-		await ignoringMissing(() =>
-			manager.consumers.delete(
-				topicStreamName(subscription.topic),
-				consumerName(subscription),
-			),
-		);
+		const stream = topicStreamName(subscription.topic);
+		for (const consumer of await this.positionConsumers(subscription))
+			await ignoringMissing(() => manager.consumers.delete(stream, consumer));
 		await ignoringMissing(() =>
 			manager.streams.purge(parkingStreamName(subscription.topic), {
 				filter: parkingSubject(subscription),
@@ -415,6 +413,29 @@ export class NatsTopologyStore implements TopologyStore {
 				filter: redriveSubject(subscription),
 			}),
 		);
+	}
+
+	/** The subscription's competing consumer and the broadcast consumer of each instance that reads it, whether or not that instance still runs. */
+	private async positionConsumers(
+		subscription: SubscriptionAddress,
+	): Promise<string[]> {
+		const shared = consumerName(subscription);
+		const consumers = [shared];
+		try {
+			for await (const { name } of this.session().manager.consumers.list(
+				topicStreamName(subscription.topic),
+			))
+				if (
+					name !== shared &&
+					subscriptionOfPosition(subscription.topic, name)?.key() ===
+						subscription.key()
+				)
+					consumers.push(name);
+		} catch (cause) {
+			if (!isMissing(cause)) throw cause;
+		}
+
+		return consumers;
 	}
 
 	/** Deletes this instance's own position of a broadcast subscription, which no other instance reads. */

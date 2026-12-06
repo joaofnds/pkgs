@@ -36,7 +36,7 @@ import {
 	topicEntryKey,
 	topicStreamKey,
 } from "./redis-keys";
-import { positionOf } from "./redis-position";
+import { instancePositionOfGroup, positionOf } from "./redis-position";
 import { RedisTransactions } from "./redis-transactions";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
 
@@ -236,11 +236,12 @@ export class RedisTopologyStore implements TopologyStore {
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
 		const stream = topicStreamKey(subscription.topic);
-		try {
-			await this.control.xGroupDestroy(stream, groupName(subscription));
-		} catch (cause) {
-			if (await this.streamPresent(stream)) throw cause;
-		}
+		for (const group of await this.positionGroups(subscription))
+			try {
+				await this.control.xGroupDestroy(stream, group);
+			} catch (cause) {
+				if (await this.streamPresent(stream)) throw cause;
+			}
 
 		await this.control.del([
 			parkingStreamKey(subscription),
@@ -317,6 +318,23 @@ export class RedisTopologyStore implements TopologyStore {
 		if ((await this.control.sIsMember(index, member)) === 1) return;
 
 		await this.control.sAdd(index, member);
+	}
+
+	/** The subscription's competing group and the broadcast group of each instance that reads it, whether or not that instance still runs. */
+	private async positionGroups(
+		subscription: SubscriptionAddress,
+	): Promise<string[]> {
+		const { topic } = subscription;
+		const groups = await groupsOf(this.control, topicStreamKey(topic));
+		const instanceGroups = groups
+			.map(({ name }) => String(name))
+			.filter(
+				(group) =>
+					instancePositionOfGroup(topic, group)?.subscription.key() ===
+					subscription.key(),
+			);
+
+		return [groupName(subscription), ...instanceGroups];
 	}
 
 	private async streamPresent(key: string): Promise<boolean> {

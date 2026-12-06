@@ -32,7 +32,7 @@ export interface BrokerServer<B extends Broker = Broker> {
 	deleteTopic(topic: Topic): Promise<void>;
 	/** Deletes a competing subscription's position outside flume. */
 	deletePosition(subscription: Subscription): Promise<void>;
-	/** Deletes one instance's position on a broadcast subscription outside flume, as the instances that observe it dead do. */
+	/** Deletes one instance's position on a broadcast subscription outside flume, as the instances that observe it dead do. Deleting one that is gone succeeds, as a retire may delete it first. */
 	deleteInstancePosition(
 		subscription: Subscription,
 		instanceId: string,

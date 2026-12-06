@@ -29,6 +29,8 @@ import {
 import { dropNatsDeliveries, FaultProxy } from "@joaofnds/flume-test-support";
 import {
 	DiscardPolicy,
+	JetStreamApiCodes,
+	JetStreamApiError,
 	JetStreamManager,
 	jetstream,
 	jetstreamManager,
@@ -123,12 +125,20 @@ const nats: BrokerProfile = {
 				subscription: Subscription,
 				instanceId: string,
 			) => {
-				await (
-					await manager()
-				).consumers.delete(
-					topicStreamName(subscription.topic),
-					positionName(subscription, instanceId),
-				);
+				try {
+					await (
+						await manager()
+					).consumers.delete(
+						topicStreamName(subscription.topic),
+						positionName(subscription, instanceId),
+					);
+				} catch (cause) {
+					if (
+						!(cause instanceof JetStreamApiError) ||
+						cause.code !== JetStreamApiCodes.ConsumerNotFound
+					)
+						throw cause;
+				}
 			},
 			deleteParking: async (subscription: Subscription) => {
 				await (

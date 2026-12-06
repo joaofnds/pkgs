@@ -891,6 +891,30 @@ describe("RedisBroker", () => {
 					.sort(),
 			});
 		}, 90_000);
+
+		it("destroys the group of every instance of a retired broadcast subscription, a gone instance's included", async () => {
+			const topic = uniqueTopic();
+			const live = refreshingCache(topic);
+			await live.start();
+			const stream = topicStreamKey(topic);
+			await inspector.xGroupCreate(
+				stream,
+				`billing:refresh-cache:b:${GONE_INSTANCE}`,
+				"$",
+			);
+			const retiring = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url: brokerUrl() }),
+				probe: new FakeProbe(),
+			});
+			flumes.push(retiring);
+
+			await retiring.retire([
+				{ topic: topic.name, subscription: "refresh-cache" },
+			]);
+
+			expect(await groupsOf(topic)).toEqual([]);
+		});
 	});
 
 	describe("when a record entry key holds another type", () => {
