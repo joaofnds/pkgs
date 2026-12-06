@@ -1,6 +1,7 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { TopicSettings } from "../domain/topology-entry";
 import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerBindingError } from "../ports/consumer-binding-error";
 import { ConsumerFailure } from "../ports/consumer-observation";
@@ -30,7 +31,7 @@ export interface StartPlan {
 	readonly waiting: readonly Subscription[];
 	readonly ended: readonly TopologyEnd[];
 	readonly terms: ReadonlyMap<string, SubscriptionTerms>;
-	readonly ages: ReadonlyMap<string, number>;
+	readonly retentions: ReadonlyMap<string, TopicSettings>;
 }
 export type ConsumerEndPolicy = (
 	failure: WorkerFailure,
@@ -261,7 +262,7 @@ export class WorkerRun {
 					{ leaseMs: sub.leaseMs, maxAttempts: sub.retry.maxAttempts },
 				]),
 			),
-			ages: new Map(),
+			retentions: new Map(),
 		};
 	}
 

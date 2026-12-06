@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
+import { TopicSettings } from "../domain/topology-entry";
 import {
 	type Consumer,
 	ConsumerBindingError,
@@ -49,7 +50,7 @@ function subscription(name: string) {
 	});
 }
 
-const NO_AGES: ReadonlyMap<string, number> = new Map();
+const NO_RETENTIONS: ReadonlyMap<string, TopicSettings> = new Map();
 
 function termsOf(...names: string[]): ReadonlyMap<string, SubscriptionTerms> {
 	return new Map(
@@ -367,11 +368,11 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					terms: termsOf("sibling"),
-					ages: NO_AGES,
+					retentions: NO_RETENTIONS,
 				});
 
 				admission = await caught(
-					run.admit(waiting, termsOf("waiting"), NO_AGES),
+					run.admit(waiting, termsOf("waiting"), NO_RETENTIONS),
 				);
 			});
 
@@ -417,7 +418,7 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					terms: termsOf("sibling"),
-					ages: NO_AGES,
+					retentions: NO_RETENTIONS,
 				});
 
 				run.end({ subscription: waiting, reason: "lost" });
@@ -452,7 +453,7 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					terms: termsOf("sibling"),
-					ages: NO_AGES,
+					retentions: NO_RETENTIONS,
 				});
 				const stopped = run.stop();
 
@@ -476,7 +477,7 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					terms: termsOf("sibling"),
-					ages: NO_AGES,
+					retentions: NO_RETENTIONS,
 				});
 				const stopped = run.stop();
 
@@ -514,9 +515,9 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					terms: termsOf("sibling"),
-					ages: NO_AGES,
+					retentions: NO_RETENTIONS,
 				});
-				const admission = run.admit(waiting, termsOf("waiting"), NO_AGES);
+				const admission = run.admit(waiting, termsOf("waiting"), NO_RETENTIONS);
 				await entered.promise;
 
 				const stopped = run.stop();

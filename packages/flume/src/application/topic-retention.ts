@@ -1,14 +1,16 @@
+import { TopicSettings } from "../domain/topology-entry";
 import { DeliveredMessage } from "../ports/consumer";
 import { ServerClock } from "./server-clock";
 
-/** The ages of the topics an instance consumes, measured against server time. */
+/** The retentions of the topics an instance consumes, measured against server time. */
 export class TopicRetention {
-	private readonly ages = new Map<string, number>();
+	private readonly retentions = new Map<string, TopicSettings>();
 
 	constructor(private readonly serverClock: ServerClock) {}
 
-	govern(ages: ReadonlyMap<string, number>): void {
-		for (const [topicKey, maxAgeMs] of ages) this.ages.set(topicKey, maxAgeMs);
+	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
+		for (const [topicKey, retention] of retentions)
+			this.retentions.set(topicKey, retention);
 	}
 
 	/**
@@ -19,9 +21,9 @@ export class TopicRetention {
 	remainingMs(msg: DeliveredMessage): number {
 		if (msg.route === "redrive") return Number.POSITIVE_INFINITY;
 
-		const maxAgeMs = this.ages.get(msg.topic.key());
-		if (maxAgeMs === undefined) return Number.POSITIVE_INFINITY;
+		const retention = this.retentions.get(msg.topic.key());
+		if (retention === undefined) return Number.POSITIVE_INFINITY;
 
-		return msg.storedAtMs + maxAgeMs - this.serverClock.nowMs();
+		return msg.storedAtMs + retention.maxAgeMs - this.serverClock.nowMs();
 	}
 }

@@ -6,7 +6,11 @@ import { SubscriptionAddress } from "../domain/subscription-address";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { SettingDifference, TopologyEntry } from "../domain/topology-entry";
+import {
+	SettingDifference,
+	TopicSettings,
+	TopologyEntry,
+} from "../domain/topology-entry";
 import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
 import { Bytes } from "../ports/codec";
 import { Declaration } from "../ports/declaration";
@@ -34,7 +38,7 @@ interface DeclaredEntry {
 	readonly kind: "declared";
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly terms?: SubscriptionTerms;
-	readonly topicAgeMs?: number;
+	readonly topicRetention?: TopicSettings;
 }
 
 type Declared =
@@ -92,7 +96,7 @@ interface EntryReading {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly retired: boolean;
 	readonly terms?: SubscriptionTerms;
-	readonly topicAgeMs?: number;
+	readonly topicRetention?: TopicSettings;
 }
 
 interface EntryPlan {
@@ -174,14 +178,14 @@ export class Declarer {
 		},
 	): Promise<Settled> {
 		const { mode, declaredAt, topicDeclared, recreating } = settling;
-		let topicAgeMs: number | undefined;
+		let topicRetention: TopicSettings | undefined;
 		if (!topicDeclared) {
 			const recorded = await this.readTopic(subscription.topic);
 			if (recorded?.state === "retired") return RETIRED;
 			if (recorded === undefined && mode === "verify") return NOT_DECLARED;
 			if (recorded === undefined) return WAITING;
 
-			topicAgeMs = ageOf(recorded);
+			topicRetention = retentionOf(recorded);
 		}
 
 		const settled =
@@ -190,7 +194,7 @@ export class Declarer {
 				: await this.declareSubscription(subscription, declaredAt, recreating);
 		if (settled.kind !== "declared") return settled;
 
-		return { ...settled, topicAgeMs };
+		return { ...settled, topicRetention };
 	}
 
 	async reconcile(declaration: Declaration): Promise<DeclarationOutcome> {
@@ -293,7 +297,7 @@ export class Declarer {
 		const unread: UnreadEntry[] = [];
 		const retired: TopologyEntryAddress[] = [];
 		const terms = new Map<string, SubscriptionTerms>();
-		const ages = new Map<string, number>();
+		const retentions = new Map<string, TopicSettings>();
 		for (const entry of entries) {
 			try {
 				const reading = await this.observeEntry(entry);
@@ -301,8 +305,11 @@ export class Declarer {
 				if (reading.retired) retired.push(entry.address);
 				if (entry.subscriptionKey && reading.terms !== undefined)
 					terms.set(entry.subscriptionKey, reading.terms);
-				if (entry.address.kind === "topic" && reading.topicAgeMs !== undefined)
-					ages.set(entry.address.topic.key(), reading.topicAgeMs);
+				if (
+					entry.address.kind === "topic" &&
+					reading.topicRetention !== undefined
+				)
+					retentions.set(entry.address.topic.key(), reading.topicRetention);
 			} catch (cause) {
 				const { address } = entry;
 				unread.push({ address, source: sourceOf(address), cause });
@@ -313,14 +320,14 @@ export class Declarer {
 			const address = { kind: "topic", topic } as const;
 			try {
 				const recorded = await this.readTopic(topic);
-				const maxAgeMs = recorded && ageOf(recorded);
-				if (maxAgeMs !== undefined) ages.set(topic.key(), maxAgeMs);
+				const retention = recorded && retentionOf(recorded);
+				if (retention !== undefined) retentions.set(topic.key(), retention);
 				if (recorded?.state === "retired") retired.push(address);
 			} catch (cause) {
 				unread.push({ address, source: sourceOf(address), cause });
 			}
 		}
-		return { drift, unread, retired, terms, ages };
+		return { drift, unread, retired, terms, retentions };
 	}
 
 	private async observeEntry({
@@ -340,7 +347,7 @@ export class Declarer {
 			drift: driftFrom(resource, recordDrift, sourceOf(address)),
 			retired: recorded?.state === "retired",
 			terms: observedTerms(resource, recorded),
-			topicAgeMs: recorded && ageOf(recorded),
+			topicRetention: recorded && retentionOf(recorded),
 		};
 	}
 
@@ -478,7 +485,7 @@ export class Declarer {
 		const recorded = await this.writeEntry(address, own);
 		return {
 			...declared(resource, recorded.differencesFrom(own), source),
-			topicAgeMs: ageOf(recorded),
+			topicRetention: retentionOf(recorded),
 		};
 	}
 
@@ -498,7 +505,7 @@ export class Declarer {
 
 		return {
 			...declared(resource, recorded.differencesFrom(own), sourceOf(address)),
-			topicAgeMs: ageOf(recorded),
+			topicRetention: retentionOf(recorded),
 		};
 	}
 
@@ -744,8 +751,8 @@ function observedTerms(
 	return { leaseMs, maxAttempts: recorded.settings.maxAttempts };
 }
 
-function ageOf(recorded: TopologyEntry): number | undefined {
-	if ("maxAgeMs" in recorded.settings) return recorded.settings.maxAgeMs;
+function retentionOf(recorded: TopologyEntry): TopicSettings | undefined {
+	if ("maxAgeMs" in recorded.settings) return recorded.settings;
 
 	return undefined;
 }

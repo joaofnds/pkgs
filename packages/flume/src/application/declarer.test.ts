@@ -5,7 +5,7 @@ import { RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { TopologyEntry } from "../domain/topology-entry";
+import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
 import { RacedTopologyStore } from "../test-support/raced-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
@@ -132,7 +132,7 @@ describe(Declarer, () => {
 		);
 	});
 
-	describe("the topic ages it reports", () => {
+	describe("the topic retentions it reports", () => {
 		const refunds = new Topic("refunds");
 
 		function aged(declared: Topic, maxAgeMs: number): TopicDeclaration {
@@ -151,67 +151,71 @@ describe(Declarer, () => {
 			);
 		}
 
-		it("reports the age recorded for a topic it declares, over its own", async () => {
+		function recorded(maxAgeMs: number): TopicSettings {
+			return { strategy: "untilAcknowledged", maxAgeMs };
+		}
+
+		it("reports the retention recorded for a topic it declares, over its own", async () => {
 			const topology = store();
 			await new Declarer(topology).declare({
 				topics: [aged(topic, 120_000)],
 				subscriptions: [],
 			});
 
-			const { ages } = await new Declarer(topology).declare({
+			const { retentions } = await new Declarer(topology).declare({
 				topics: [aged(topic, 60_000)],
 				subscriptions: [],
 			});
 
-			expect(ages).toEqual(new Map([[topic.key(), 120_000]]));
+			expect(retentions).toEqual(new Map([[topic.key(), recorded(120_000)]]));
 		});
 
-		it("reports the age recorded for the topic of a subscription it declares on another instance's topic", async () => {
+		it("reports the retention recorded for the topic of a subscription it declares on another instance's topic", async () => {
 			const topology = store();
 			await new Declarer(topology).declare({
 				topics: [aged(topic, 120_000)],
 				subscriptions: [],
 			});
 
-			const { ages } = await new Declarer(topology).declare({
+			const { retentions } = await new Declarer(topology).declare({
 				topics: [],
 				subscriptions: [charge(DeliveryMode.Competing)],
 			});
 
-			expect(ages).toEqual(new Map([[topic.key(), 120_000]]));
+			expect(retentions).toEqual(new Map([[topic.key(), recorded(120_000)]]));
 		});
 
-		it("reports the age recorded for the topic of a subscription it verifies", async () => {
+		it("reports the retention recorded for the topic of a subscription it verifies", async () => {
 			const topology = store();
 			await new Declarer(topology).declare({
 				topics: [aged(topic, 120_000)],
 				subscriptions: [charge(DeliveryMode.Competing)],
 			});
 
-			const { ages } = await new Declarer(topology).verify({
+			const { retentions } = await new Declarer(topology).verify({
 				topics: [],
 				subscriptions: [charge(DeliveryMode.Competing)],
 			});
 
-			expect(ages).toEqual(new Map([[topic.key(), 120_000]]));
+			expect(retentions).toEqual(new Map([[topic.key(), recorded(120_000)]]));
 		});
 
-		it("rereads the ages recorded for its topics and for its subscriptions' topics", async () => {
+		it("rereads the retentions recorded for its topics and for its subscriptions' topics", async () => {
 			const topology = store();
 			await new Declarer(topology).declare({
 				topics: [aged(topic, 120_000), aged(refunds, 90_000)],
 				subscriptions: [charge(DeliveryMode.Competing)],
 			});
 
-			const { ages } = await new Declarer(topology).observe({
+			const { retentions } = await new Declarer(topology).observe({
 				topics: [aged(refunds, 90_000)],
 				subscriptions: [charge(DeliveryMode.Competing)],
 			});
 
-			expect(ages).toEqual(
+			expect(retentions).toEqual(
 				new Map([
-					[refunds.key(), 90_000],
-					[topic.key(), 120_000],
+					[refunds.key(), recorded(90_000)],
+					[topic.key(), recorded(120_000)],
 				]),
 			);
 		});

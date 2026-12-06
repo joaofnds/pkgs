@@ -1473,7 +1473,9 @@ describe(Worker, () => {
 				terms: new Map([
 					[sub.key(), { leaseMs, maxAttempts: sub.retry.maxAttempts }],
 				]),
-				ages: new Map([[topic.key(), maxAgeMs]]),
+				retentions: new Map([
+					[topic.key(), { strategy: "untilAcknowledged", maxAgeMs }],
+				]),
 			});
 		});
 

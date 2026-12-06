@@ -1,5 +1,6 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
+import { TopicSettings } from "../domain/topology-entry";
 import { Clock } from "../ports/clock";
 import { Codec } from "../ports/codec";
 import { Consumer } from "../ports/consumer";
@@ -66,12 +67,12 @@ export class Worker {
 		this.run.governTerms(terms);
 	}
 
-	governAges(ages: ReadonlyMap<string, number>): void {
-		this.retention.govern(ages);
+	governRetentions(retentions: ReadonlyMap<string, TopicSettings>): void {
+		this.retention.govern(retentions);
 	}
 
 	start(plan?: StartPlan, signal?: AbortSignal): Promise<void> {
-		if (plan) this.retention.govern(plan.ages);
+		if (plan) this.retention.govern(plan.retentions);
 
 		return this.run.start(plan, signal);
 	}
@@ -79,9 +80,9 @@ export class Worker {
 	admit(
 		sub: Subscription,
 		terms: ReadonlyMap<string, SubscriptionTerms>,
-		ages: ReadonlyMap<string, number>,
+		retentions: ReadonlyMap<string, TopicSettings>,
 	): Promise<void> {
-		this.retention.govern(ages);
+		this.retention.govern(retentions);
 
 		return this.run.admit(sub, terms);
 	}

@@ -1,3 +1,4 @@
+import { TopicSettings } from "../domain/topology-entry";
 import { TopologyDriftObservation } from "../ports/probe";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { SubscriptionTerms } from "./governing-terms";
@@ -19,5 +20,5 @@ export interface TopologyObservation {
 	/** The entries it read as retired. */
 	readonly retired: readonly TopologyEntryAddress[];
 	readonly terms: ReadonlyMap<string, SubscriptionTerms>;
-	readonly ages: ReadonlyMap<string, number>;
+	readonly retentions: ReadonlyMap<string, TopicSettings>;
 }
