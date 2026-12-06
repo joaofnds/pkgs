@@ -1,6 +1,6 @@
 import { Broker, SystemClock } from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
-import { ContractCaseName } from "../src";
+import { byteLimitRefusalCases, ContractCaseName } from "../src";
 import { Deliver } from "../src/broker-decorator";
 import { CONTROL_REMOVED } from "../src/cases/retention-strategy-cases";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
@@ -782,4 +782,17 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			failsOn:
 				"a window topic keeps every message the server's clock holds inside its age, whatever the instance's clock reads",
 		},
+};
+
+/** Mutants of the cases a broker that cannot cap a topic's bytes runs. Each runs its case on a server that can cap them, where no refusal comes. */
+export const refusalMutants: Record<
+	keyof typeof byteLimitRefusalCases,
+	Mutant
+> = {
+	"refuses a topic declared with maxBytes on a broker that cannot cap bytes": {
+		decorator: () => (healthy) => healthy,
+		server: () =>
+			new FakeServer({ clock: new SystemClock(), capsTopicBytes: true }),
+		failsOn: "the declaration is refused naming retention.maxBytes",
+	},
 };
