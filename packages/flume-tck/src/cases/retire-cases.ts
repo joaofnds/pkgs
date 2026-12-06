@@ -331,6 +331,11 @@ export const retireCases = {
 			await retiredCharge(fixture);
 
 			await fixture.createResources("charge");
+			assertClaim({
+				claim: "the start creates the position again after the retire",
+				actual: await fixture.positionPresent("charge"),
+				expected: true,
+			});
 
 			await fixture.readUntil(
 				"a sweep deletes the position created after the retire",
@@ -405,6 +410,15 @@ export const retireCases = {
 			await fixture.instance().retire([{ topic: fixture.topic }]);
 
 			await fixture.createResources("charge");
+			assertClaim({
+				claim:
+					"the racing declaration creates the stream and position again after the retire",
+				actual: {
+					stream: await fixture.topicPresent(),
+					position: await fixture.positionPresent("charge"),
+				},
+				expected: { stream: true, position: true },
+			});
 
 			await fixture.readUntil(
 				"a sweep deletes the stream and position created after the retire",
