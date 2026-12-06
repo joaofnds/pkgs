@@ -8,6 +8,7 @@ import { assertClaim } from "../assert-claim";
 import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
 import { broadcastDropCases } from "./broadcast-drop-cases";
+import { broadcastRecreationCases } from "./broadcast-recreation-cases";
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -120,4 +121,5 @@ export const broadcastCases = {
 		},
 
 	...broadcastDropCases,
+	...broadcastRecreationCases,
 };

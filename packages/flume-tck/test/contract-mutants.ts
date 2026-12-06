@@ -567,6 +567,17 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			failsOn:
 				"the handler runs once, and its acknowledgement goes through though the instance received the message again",
 		},
+	"creates a broadcast position deleted while its instance runs again at new messages, and reports a gap of unknown size":
+		{
+			decorator: () => (healthy) => new StallsOnLostPositions(healthy),
+			failsOn: "the instance reports a gap for its deleted position",
+		},
+	"ends a broadcast subscription retired while its instance runs as retired once its position is deleted, with no gap":
+		{
+			decorator: () => (healthy) => new ReportsLossAsFailure(healthy),
+			failsOn:
+				"the subscription ends as retired, and reports no gap for its deleted position",
+		},
 	"splits the work of one subscription across its competing consumers": {
 		decorator: () => {
 			const first = new Map<string, Deliver>();

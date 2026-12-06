@@ -14,6 +14,7 @@ import {
 	parkingStreamKey,
 	topicStreamKey,
 } from "../src/redis-keys";
+import { positionOf } from "../src/redis-position";
 import { brokerUrl } from "./broker-url";
 import { ServerFaults } from "./server-faults";
 
@@ -77,6 +78,16 @@ export const redis: BrokerProfile = {
 				await client.xGroupDestroy(
 					topicStreamKey(subscription.topic),
 					groupName(subscription),
+				);
+			},
+			deleteInstancePosition: async (
+				subscription: Subscription,
+				instanceId: string,
+			) => {
+				const client = await connected();
+				await client.xGroupDestroy(
+					topicStreamKey(subscription.topic),
+					positionOf(subscription, instanceId).group,
 				);
 			},
 			deleteParking: async (subscription: Subscription) => {

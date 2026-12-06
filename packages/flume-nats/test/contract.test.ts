@@ -45,6 +45,7 @@ import {
 	consumerName,
 	parkingStreamName,
 	parkingSubject,
+	positionName,
 	topicStreamName,
 	topicSubject,
 } from "../src/nats-names";
@@ -116,6 +117,17 @@ const nats: BrokerProfile = {
 				).consumers.delete(
 					topicStreamName(subscription.topic),
 					consumerName(subscription),
+				);
+			},
+			deleteInstancePosition: async (
+				subscription: Subscription,
+				instanceId: string,
+			) => {
+				await (
+					await manager()
+				).consumers.delete(
+					topicStreamName(subscription.topic),
+					positionName(subscription, instanceId),
 				);
 			},
 			deleteParking: async (subscription: Subscription) => {

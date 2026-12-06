@@ -62,6 +62,7 @@ interface InstanceOptions {
 interface SubscriptionOptions {
 	readonly namespace?: string;
 	readonly leaseMs?: number;
+	readonly delivery?: DeliveryMode;
 }
 
 export class ContractFixture {
@@ -181,7 +182,11 @@ export class ContractFixture {
 
 	subscription(
 		name: string,
-		{ namespace = NAMESPACE, leaseMs }: SubscriptionOptions = {},
+		{
+			namespace = NAMESPACE,
+			leaseMs,
+			delivery = DeliveryMode.Competing,
+		}: SubscriptionOptions = {},
 	): Subscription {
 		return new Subscription({
 			topic: new Topic(this.topic),
@@ -189,7 +194,7 @@ export class ContractFixture {
 			name,
 			handler: this.handler(),
 			retry: new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
-			delivery: DeliveryMode.Competing,
+			delivery,
 			leaseMs,
 		});
 	}
@@ -222,6 +227,13 @@ export class ContractFixture {
 
 	deletePosition(name: string): Promise<void> {
 		return this.server.deletePosition(this.subscription(name));
+	}
+
+	deleteInstancePosition(name: string, app: Flume): Promise<void> {
+		return this.server.deleteInstancePosition(
+			this.subscription(name, { delivery: DeliveryMode.Broadcast }),
+			app.instanceId,
+		);
 	}
 
 	deleteParking(name: string): Promise<void> {
