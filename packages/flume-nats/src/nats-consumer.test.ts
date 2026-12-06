@@ -26,7 +26,11 @@ import {
 	JetStreamError,
 	JsMsg,
 } from "@nats-io/jetstream";
-import { ClosedConnectionError, RequestError } from "@nats-io/transport-node";
+import {
+	ClosedConnectionError,
+	PermissionViolationError,
+	RequestError,
+} from "@nats-io/transport-node";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
 import {
@@ -524,6 +528,25 @@ describe(NatsConsumer, () => {
 			);
 			await subject.activate();
 		}
+
+		it("ends as failed once the server denies a pull of the instance's own position", async () => {
+			const statuses = new StatusFeed();
+			const subject = consumerOf([], { sub: broadcast, statuses });
+			await subject.activate();
+			const denial = new PermissionViolationError(
+				"Permissions Violation for Publish",
+				"publish",
+				`$JS.API.CONSUMER.MSG.NEXT.flume__orders.shipping__label_print__b__${instance.id}`,
+			);
+
+			await statuses.push({ type: "error", error: denial });
+
+			expect(await subject.lifetime.terminal).toEqual({
+				status: "terminal",
+				reason: "failed",
+				cause: denial,
+			});
+		});
 
 		it("delivers each message as the instance's own", async () => {
 			const delivered = Promise.withResolvers<DeliveredMessage>();
