@@ -203,7 +203,11 @@ describe(NatsRetentionSweep, () => {
 			state: { connected: true },
 		};
 		// Reading server time creates the topology stream the sweeps write their records to.
-		await new NatsTopologyStore(() => session, 1).serverTime();
+		await new NatsTopologyStore(
+			() => session,
+			1,
+			"0123456789abcdef",
+		).serverTime();
 		retention = new NatsRetentionSweep(() => session);
 	});
 

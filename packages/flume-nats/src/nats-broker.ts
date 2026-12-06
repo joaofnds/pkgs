@@ -7,6 +7,7 @@ import {
 	CloseIncompleteError,
 	ConsumerTerms,
 	DeliveredMessage,
+	DeliveryMode,
 	EventId,
 	FlumeInstance,
 	ParkingStore,
@@ -18,7 +19,6 @@ import {
 	reconnectDelayMs,
 	Subscription,
 	Topic,
-	TopologyStore,
 	untilAborted,
 } from "@joaofnds/flume";
 import {
@@ -37,11 +37,12 @@ import {
 	NatsBrokerOptions,
 	validateNatsBrokerOptions,
 } from "./nats-broker-options";
-import { NatsCompetingConsumer } from "./nats-competing-consumer";
 import { connectionOptions, isPermanentDialError } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
+import { NatsConsumer, Routes } from "./nats-consumer";
 import {
 	consumerName,
+	positionName,
 	pullSubject,
 	redriveStreamName,
 	StreamOrigin,
@@ -78,7 +79,7 @@ interface Session {
 
 export class NatsBroker implements Broker {
 	private session?: Session;
-	readonly topology: TopologyStore;
+	readonly topology: NatsTopologyStore;
 	readonly parking: ParkingStore;
 	readonly retention: RetentionSweep;
 	private connecting?: Connecting;
@@ -92,7 +93,11 @@ export class NatsBroker implements Broker {
 	) {
 		validateNatsBrokerOptions(options);
 
-		this.topology = new NatsTopologyStore(() => this.open(), options.replicas);
+		this.topology = new NatsTopologyStore(
+			() => this.open(),
+			options.replicas,
+			instance.id,
+		);
 		this.parking = new NatsParkingStore(() => this.open());
 		this.retention = new NatsRetentionSweep(() => this.open());
 		this.probe = new GuardedBrokerProbe(
@@ -186,34 +191,42 @@ export class NatsBroker implements Broker {
 		signal: AbortSignal = new AbortController().signal,
 	): Promise<PreparedConsumer> {
 		const session = this.open();
-		const [topic, redrive] = await untilAborted(
-			Promise.all([
-				this.route(session, topicStreamName(sub.topic), sub),
-				this.route(session, redriveStreamName(sub.topic), sub),
-			]),
-			signal,
-		);
-		return new NatsCompetingConsumer(
+		const routes = await untilAborted(this.routes(session, sub), signal);
+		return new NatsConsumer(
 			sub,
 			terms,
 			deliver,
-			{
-				topic: { source: topic.consumer, origin: topic.origin },
-				redrive: {
-					source: new NoWaitPullSource({
-						connection: session.connection,
-						consumer: redrive.consumer,
-						subject: pullSubject(redrive.origin.stream, sub),
-						clock: this.instance.clock,
-					}),
-					origin: redrive.origin,
-				},
-			},
+			routes,
 			session.state,
 			this.instance,
 			() => session.connection.flush(),
 			new NatsParkingPublisher(session.client, session.manager.streams),
+			() => this.topology.deleteInstancePosition(sub),
 		);
+	}
+
+	private async routes(session: Session, sub: Subscription): Promise<Routes> {
+		const topic = await this.route(session, topicStreamName(sub.topic), sub);
+		if (sub.delivery === DeliveryMode.Broadcast)
+			return { topic: { source: topic.consumer, origin: topic.origin } };
+
+		const redrive = await this.route(
+			session,
+			redriveStreamName(sub.topic),
+			sub,
+		);
+		return {
+			topic: { source: topic.consumer, origin: topic.origin },
+			redrive: {
+				source: new NoWaitPullSource({
+					connection: session.connection,
+					consumer: redrive.consumer,
+					subject: pullSubject(redrive.origin.stream, consumerName(sub)),
+					clock: this.instance.clock,
+				}),
+				origin: redrive.origin,
+			},
+		};
 	}
 
 	private async route(
@@ -223,7 +236,7 @@ export class NatsBroker implements Broker {
 	): Promise<{ consumer: Consumer; origin: StreamOrigin }> {
 		const consumer = await session.client.consumers.get(
 			stream,
-			consumerName(sub),
+			positionName(sub, this.instance.id),
 		);
 		const { created } = await session.manager.streams.info(stream);
 		return { consumer, origin: { stream, createdMs: Date.parse(created) } };

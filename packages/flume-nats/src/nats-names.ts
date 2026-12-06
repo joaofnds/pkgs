@@ -1,6 +1,8 @@
 import {
+	DeliveryMode,
 	InvalidNameError,
 	ParkingAddress,
+	Subscription,
 	SubscriptionAddress,
 	Topic,
 } from "@joaofnds/flume";
@@ -72,6 +74,14 @@ export function consumerName(sub: SubscriptionAddress): string {
 	return `${mapped(sub.namespace)}__${mapped(sub.name)}`;
 }
 
+/** The consumer a subscription reads its topic stream through in one instance. */
+export function positionName(sub: Subscription, instanceId: string): string {
+	if (sub.delivery === DeliveryMode.Broadcast)
+		return `${consumerName(sub)}__b__${instanceId}`;
+
+	return consumerName(sub);
+}
+
 export function topicEntrySubject(topic: Topic): string {
 	return `${TOPOLOGY_STREAM}.topic.${mapped(topic.name)}`;
 }
@@ -139,6 +149,6 @@ function addressOf(
 	}
 }
 
-export function pullSubject(stream: string, sub: SubscriptionAddress): string {
-	return `$JS.API.CONSUMER.MSG.NEXT.${stream}.${consumerName(sub)}`;
+export function pullSubject(stream: string, consumer: string): string {
+	return `$JS.API.CONSUMER.MSG.NEXT.${stream}.${consumer}`;
 }

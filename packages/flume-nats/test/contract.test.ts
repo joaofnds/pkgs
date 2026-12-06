@@ -1,6 +1,7 @@
 import { MIN_LEASE_MS, Subscription, Topic } from "@joaofnds/flume";
 import {
 	BrokerProfile,
+	broadcastCases,
 	brokerContractTests,
 	byteLimitCases,
 	declarationCases,
@@ -39,7 +40,7 @@ import {
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
-import { pullExpiryMs } from "../src/nats-competing-consumer";
+import { pullExpiryMs } from "../src/nats-consumer";
 import {
 	consumerName,
 	parkingStreamName,
@@ -156,6 +157,7 @@ const nats: BrokerProfile = {
 
 brokerContractTests(nats, {
 	...skeletonCases,
+	...broadcastCases,
 	...declarationCases,
 	...deliveryCases,
 	...envelopeCases,

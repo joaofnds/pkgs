@@ -7,7 +7,6 @@ import {
 	SettlementUnconfirmedError,
 	Topic,
 } from "@joaofnds/flume";
-import { DeliveryLease } from "./delivery-lease";
 import { parkMessageId, StreamOrigin } from "./nats-names";
 
 const NANOS_PER_MS = 1_000_000n;
@@ -31,6 +30,12 @@ export interface ParkingPublisher {
 	): Promise<void>;
 }
 
+/** How long a delivery's holder may still settle it, and how the holder extends that. */
+export interface Lease {
+	fenced(): boolean;
+	renew(send: () => void): Promise<void>;
+}
+
 export interface Parking {
 	readonly origin: StreamOrigin;
 	readonly publisher: ParkingPublisher;
@@ -46,8 +51,9 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		readonly topic: Topic,
 		readonly route: DeliveryRoute,
 		private readonly msg: JetStreamDelivery,
-		private readonly lease: DeliveryLease,
+		private readonly lease: Lease,
 		private readonly parking: Parking,
+		readonly instanceId?: string,
 	) {
 		this.id = String(msg.seq);
 		this.body = msg.data;

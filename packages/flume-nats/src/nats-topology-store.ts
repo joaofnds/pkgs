@@ -2,6 +2,8 @@ import {
 	BrokerResource,
 	BrokerSetting,
 	Bytes,
+	broadcastThresholdMs,
+	DeliveryMode,
 	MAX_LEASE_MS,
 	PositionResource,
 	RetentionStrategy,
@@ -37,6 +39,7 @@ import {
 	parkingStreamName,
 	parkingSubject,
 	parkingSubjects,
+	positionName,
 	redriveStreamName,
 	redriveSubject,
 	redriveSubjects,
@@ -98,6 +101,7 @@ export class NatsTopologyStore implements TopologyStore {
 	constructor(
 		private readonly session: () => JetStreamSession,
 		private readonly replicas: number,
+		private readonly instanceId: string,
 	) {}
 
 	async serverTime(): Promise<number> {
@@ -203,6 +207,9 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
+		if (subscription.delivery === DeliveryMode.Broadcast)
+			return this.inspectBroadcastPosition(subscription);
+
 		const { manager } = this.session();
 		const position = await unlessMissing(() =>
 			manager.consumers.info(
@@ -241,10 +248,27 @@ export class NatsTopologyStore implements TopologyStore {
 		};
 	}
 
+	private async inspectBroadcastPosition(
+		subscription: Subscription,
+	): Promise<PositionResource> {
+		const position = await unlessMissing(() =>
+			this.session().manager.consumers.info(
+				topicStreamName(subscription.topic),
+				positionName(subscription, this.instanceId),
+			),
+		);
+		if (position === undefined) return { kind: "absent", lost: ["messages"] };
+
+		return { kind: "present", settings: [] };
+	}
+
 	async createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<void> {
+		if (subscription.delivery === DeliveryMode.Broadcast)
+			return this.createBroadcastPosition(subscription);
+
 		try {
 			await this.session().manager.consumers.add(
 				topicStreamName(subscription.topic),
@@ -265,6 +289,29 @@ export class NatsTopologyStore implements TopologyStore {
 
 		await this.createParking(subscription.topic);
 		await this.createRedriveRoute(subscription);
+	}
+
+	private async createBroadcastPosition(
+		subscription: Subscription,
+	): Promise<void> {
+		try {
+			await this.session().manager.consumers.add(
+				topicStreamName(subscription.topic),
+				{
+					durable_name: positionName(subscription, this.instanceId),
+					ack_policy: AckPolicy.Explicit,
+					ack_wait: ackWait(subscription),
+					deliver_policy: DeliverPolicy.New,
+					max_deliver: -1,
+					max_ack_pending: UNLIMITED_ACK_PENDING,
+					inactive_threshold: nanos(broadcastThresholdMs(subscription.leaseMs)),
+				},
+			);
+		} catch (cause) {
+			if (isApiError(cause, JetStreamApiCodes.StreamNotFound))
+				throw new TopologyLostError(cause);
+			if (!isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
+		}
 	}
 
 	private async createRedriveRoute(subscription: Subscription): Promise<void> {
@@ -367,6 +414,16 @@ export class NatsTopologyStore implements TopologyStore {
 			manager.streams.purge(redriveStreamName(subscription.topic), {
 				filter: redriveSubject(subscription),
 			}),
+		);
+	}
+
+	/** Deletes this instance's own position of a broadcast subscription, which no other instance reads. */
+	async deleteInstancePosition(subscription: Subscription): Promise<void> {
+		await ignoringMissing(() =>
+			this.session().manager.consumers.delete(
+				topicStreamName(subscription.topic),
+				positionName(subscription, this.instanceId),
+			),
 		);
 	}
 

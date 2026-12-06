@@ -1,6 +1,6 @@
 import { Clock } from "@joaofnds/flume";
 import { createInbox, NatsConnection } from "@nats-io/transport-node";
-import { Pull, PullSource } from "./nats-competing-consumer";
+import { Pull, PullSource } from "./nats-consumer";
 import { NoWaitPull } from "./no-wait-pull";
 
 /** Answers whether the consumer a pull reads still exists, throwing the server's refusal when it does not. */

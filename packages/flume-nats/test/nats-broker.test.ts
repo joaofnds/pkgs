@@ -1672,7 +1672,7 @@ describe("NatsBroker", () => {
 		});
 
 		describe("when every name is as long as its limit allows", () => {
-			function longestNames() {
+			function longestNames(delivery = DeliveryMode.Competing) {
 				const id = random.id();
 				const topic = new Topic(
 					`${"t".repeat(MAX_TOPIC_NAME_LENGTH - id.length - 1)}.${id}`,
@@ -1688,7 +1688,7 @@ describe("NatsBroker", () => {
 						name,
 						handler: new RecordingHandler(),
 						retry: new RetryPolicy({ maxAttempts: 3 }),
-						delivery: DeliveryMode.Competing,
+						delivery,
 					}),
 					consumer: `${namespace}__${name}`,
 				};
@@ -1714,6 +1714,42 @@ describe("NatsBroker", () => {
 				}).toEqual({
 					stream: [135, StorageType.File],
 					consumer: [130, AckPolicy.Explicit],
+				});
+			});
+
+			it("creates the 151-character broadcast consumer of one instance at new messages on the file store", async () => {
+				const { topic, token, subscription } = longestNames(
+					DeliveryMode.Broadcast,
+				);
+				const broker = await connectedBroker();
+
+				await new Declarer(broker.topology).declare({
+					topics: declaration(topic).topics,
+					subscriptions: [subscription],
+				});
+
+				const consumers = await manager.consumers
+					.list(`flume__${token}`)
+					.next();
+				const redrive = await manager.streams
+					.info(`flume__${token}__redrive`)
+					.catch(() => undefined);
+				expect({
+					consumers: consumers.map((consumer) => ({
+						length: consumer.name.length,
+						deliverPolicy: consumer.config.deliver_policy,
+						inactiveThreshold: consumer.config.inactive_threshold,
+					})),
+					redrive,
+				}).toEqual({
+					consumers: [
+						{
+							length: 151,
+							deliverPolicy: DeliverPolicy.New,
+							inactiveThreshold: nanos(3 * subscription.leaseMs),
+						},
+					],
+					redrive: undefined,
 				});
 			});
 

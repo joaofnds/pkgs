@@ -4,6 +4,7 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	extensionIntervalMs,
+	FlumeInstance,
 	MAX_LEASE_MS,
 	MIN_LEASE_MS,
 	ParkingLostError,
@@ -27,15 +28,15 @@ import {
 } from "@nats-io/jetstream";
 import { ClosedConnectionError, RequestError } from "@nats-io/transport-node";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
+import { NatsConnectionState } from "./nats-connection-state";
 import {
 	MAX_PULL_EXPIRY_MS,
 	MIN_PULL_EXPIRY_MS,
-	NatsCompetingConsumer,
+	NatsConsumer,
 	Pull,
 	PullSource,
 	pullExpiryMs,
-} from "./nats-competing-consumer";
-import { NatsConnectionState } from "./nats-connection-state";
+} from "./nats-consumer";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { parkMessageId } from "./nats-names";
 import { NoopBrokerProbe } from "./noop-broker-probe";
@@ -141,9 +142,10 @@ const subscription = new Subscription({
 	delivery: DeliveryMode.Competing,
 });
 
-describe(NatsCompetingConsumer, () => {
+describe(NatsConsumer, () => {
 	let clock: FakeClock;
-	let consumer: NatsCompetingConsumer;
+	let instance: FlumeInstance;
+	let consumer: NatsConsumer;
 
 	function consumerOf(
 		pulls: Pull[] | ScriptedPulls,
@@ -154,6 +156,7 @@ describe(NatsCompetingConsumer, () => {
 			flush = async () => {},
 			parking = new ScriptedParkingPublisher(),
 			redrive = redriveOf(),
+			deletePosition = async () => {},
 		}: {
 			statuses?: StatusFeed;
 			sub?: Subscription;
@@ -161,36 +164,41 @@ describe(NatsCompetingConsumer, () => {
 			flush?: () => Promise<void>;
 			parking?: ScriptedParkingPublisher;
 			redrive?: ScriptedPulls;
+			deletePosition?: () => Promise<void>;
 		} = {},
-	): NatsCompetingConsumer {
-		consumer = new NatsCompetingConsumer(
+	): NatsConsumer {
+		const topic = {
+			source: pulls instanceof ScriptedPulls ? pulls : new ScriptedPulls(pulls),
+			origin: { stream: "flume__orders", createdMs: 1_000 },
+		};
+		consumer = new NatsConsumer(
 			sub,
 			{ leaseMs: sub.leaseMs, removesAcknowledged: false },
 			deliver,
-			{
-				topic: {
-					source:
-						pulls instanceof ScriptedPulls ? pulls : new ScriptedPulls(pulls),
-					origin: { stream: "flume__orders", createdMs: 1_000 },
-				},
-				redrive: {
-					source: redrive,
-					origin: { stream: "flume__orders__redrive", createdMs: 2_000 },
-				},
-			},
+			sub.delivery === DeliveryMode.Broadcast
+				? { topic }
+				: {
+						topic,
+						redrive: {
+							source: redrive,
+							origin: { stream: "flume__orders__redrive", createdMs: 2_000 },
+						},
+					},
 			new NatsConnectionState(
 				statuses,
 				new GuardedBrokerProbe(new NoopBrokerProbe()),
 			),
-			createFlumeInstance({ clock, random: new FakeRandom(0.5) }),
+			instance,
 			flush,
 			parking,
+			deletePosition,
 		);
 		return consumer;
 	}
 
 	beforeEach(() => {
 		clock = new FakeClock();
+		instance = createFlumeInstance({ clock, random: new FakeRandom(0.5) });
 	});
 
 	afterEach(() => consumer.stop());
@@ -399,9 +407,7 @@ describe(NatsCompetingConsumer, () => {
 	});
 
 	describe("when a park of a delivery fails", () => {
-		async function failedPark(
-			refusal: unknown,
-		): Promise<NatsCompetingConsumer> {
+		async function failedPark(refusal: unknown): Promise<NatsConsumer> {
 			const arrival = Promise.withResolvers<JetStreamDelivery>();
 			const parkStarted = Promise.withResolvers<void>();
 			const parked = Promise.withResolvers<void>();
@@ -494,6 +500,86 @@ describe(NatsCompetingConsumer, () => {
 					sequence: 7,
 				}),
 			]);
+		});
+	});
+
+	describe("when its subscription is broadcast", () => {
+		const broadcast = new Subscription({
+			topic: new Topic("orders"),
+			namespace: "shipping",
+			name: "label.print",
+			handler: new RecordingHandler(),
+			retry: new RetryPolicy({ maxAttempts: 3 }),
+			delivery: DeliveryMode.Broadcast,
+			leaseMs: 6_000,
+		});
+
+		async function deliveredOnce(
+			deliver: (msg: DeliveredMessage) => Promise<void>,
+			deletePosition?: () => Promise<void>,
+		): Promise<void> {
+			const subject = consumerOf(
+				[new ArrivingPull(Promise.resolve(new SpyJetStreamDelivery()))],
+				{ sub: broadcast, deliver, deletePosition },
+			);
+			await subject.activate();
+		}
+
+		it("delivers each message as the instance's own", async () => {
+			const delivered = Promise.withResolvers<DeliveredMessage>();
+
+			await deliveredOnce(async (msg) => delivered.resolve(msg));
+
+			expect((await delivered.promise).instanceId).toBe(instance.id);
+		});
+
+		it("holds a delivery past the point a competing one is fenced", async () => {
+			const delivered = Promise.withResolvers<DeliveredMessage>();
+			await deliveredOnce(async (msg) => delivered.resolve(msg));
+			const msg = await delivered.promise;
+
+			clock.advance(4_001);
+
+			expect(await msg.extend()).toBe("held");
+		});
+
+		it("deletes its position once the handlers in flight have finished", async () => {
+			const log: string[] = [];
+			const handling = Promise.withResolvers<void>();
+			const started = Promise.withResolvers<void>();
+			await deliveredOnce(
+				async () => {
+					started.resolve();
+					await handling.promise;
+					log.push("handled");
+				},
+				async () => {
+					log.push("deleted");
+				},
+			);
+			await started.promise;
+
+			const stopping = consumer.stop();
+			handling.resolve();
+			await stopping;
+
+			expect(log).toEqual(["handled", "deleted"]);
+		});
+	});
+
+	describe("when a competing subscription stops", () => {
+		it("keeps its position for the other instances", async () => {
+			const deleted: string[] = [];
+			const subject = consumerOf([], {
+				deletePosition: async () => {
+					deleted.push("position");
+				},
+			});
+			await subject.activate();
+
+			await subject.stop();
+
+			expect(deleted).toEqual([]);
 		});
 	});
 

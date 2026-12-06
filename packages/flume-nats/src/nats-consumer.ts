@@ -3,6 +3,7 @@ import {
 	ConsumerLifetime,
 	ConsumerTerms,
 	DeliveredMessage,
+	DeliveryMode,
 	DeliveryRoute,
 	extensionIntervalMs,
 	FlumeInstance,
@@ -16,15 +17,17 @@ import { DeliveryLease, PullStart } from "./delivery-lease";
 import { NatsConnectionState } from "./nats-connection-state";
 import {
 	JetStreamDelivery,
+	Lease,
 	NatsDeliveredMessage,
 	ParkingPublisher,
 } from "./nats-delivered-message";
-import { pullSubject, StreamOrigin } from "./nats-names";
+import { positionName, pullSubject, StreamOrigin } from "./nats-names";
 import {
 	classifyPullError,
 	PullEnding,
 	reportsMissingResource,
 } from "./pull-failure";
+import { UnfencedLease } from "./unfenced-lease";
 
 export const MAX_PULL_EXPIRY_MS = 5_000;
 /** The shortest pull expiry the JetStream client accepts. */
@@ -48,7 +51,7 @@ export interface PullSource {
 	info(): Promise<unknown>;
 }
 
-/** A stream a competing subscription pulls from, and where its positions come from. */
+/** A stream a subscription pulls from, and where its positions come from. */
 export interface Route {
 	readonly source: PullSource;
 	readonly origin: StreamOrigin;
@@ -56,8 +59,8 @@ export interface Route {
 
 export interface Routes {
 	readonly topic: Route;
-	/** Pulled first on every cycle, so its source answers with what it holds ready instead of waiting for more. */
-	readonly redrive: Route;
+	/** A competing subscription's, pulled first on every cycle, so its source answers with what it holds ready instead of waiting for more. */
+	readonly redrive?: Route;
 }
 
 interface PullFailure {
@@ -67,7 +70,7 @@ interface PullFailure {
 
 type PullOutcome = "completed" | PullFailure;
 
-export class NatsCompetingConsumer implements PreparedConsumer {
+export class NatsConsumer implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime("starting");
 	readonly lifetime = this.owner.observation;
 	private readonly inFlight = new Set<Promise<void>>();
@@ -86,13 +89,14 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		private readonly instance: FlumeInstance,
 		private readonly flush: () => Promise<void>,
 		private readonly parking: ParkingPublisher,
+		private readonly deletePosition: () => Promise<void>,
 	) {}
 
 	async activate(): Promise<void> {
+		const consumer = positionName(this.sub, this.instance.id);
+		const routes = [this.routes.topic, this.routes.redrive ?? []].flat();
 		const subjects = new Set(
-			[this.routes.topic, this.routes.redrive].map(({ origin }) =>
-				pullSubject(origin.stream, this.sub),
-			),
+			routes.map(({ origin }) => pullSubject(origin.stream, consumer)),
 		);
 		this.unwatch = [
 			this.connection.onDisconnect(() => this.owner.stall()),
@@ -110,6 +114,8 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		await this.reading;
 		await this.dropPullOnServer();
 		await Promise.all(this.inFlight);
+		if (this.sub.delivery === DeliveryMode.Broadcast)
+			await this.deletePosition();
 		this.owner.stop();
 	}
 
@@ -175,6 +181,9 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 	}
 
 	private async pullRoutes(free: number): Promise<PullOutcome> {
+		if (this.routes.redrive === undefined)
+			return this.pullOnce(this.routes.topic, free);
+
 		const redriven = await this.pullOnce(this.routes.redrive, free);
 		if (redriven !== "completed") return redriven;
 
@@ -210,6 +219,9 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 						msg,
 						this.deliveryLease(start),
 						{ origin: route.origin, publisher: this.endingOnLoss },
+						this.sub.delivery === DeliveryMode.Broadcast
+							? this.instance.id
+							: undefined,
 					),
 				);
 			}
@@ -250,7 +262,10 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 		},
 	};
 
-	private deliveryLease(pull: PullStart): DeliveryLease {
+	private deliveryLease(pull: PullStart): Lease {
+		if (this.sub.delivery === DeliveryMode.Broadcast)
+			return new UnfencedLease(this.flush);
+
 		return new DeliveryLease({
 			pull,
 			leaseMs: this.terms.leaseMs,

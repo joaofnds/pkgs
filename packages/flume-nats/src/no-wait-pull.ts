@@ -6,7 +6,7 @@ import {
 	Subscription,
 	TimeoutError,
 } from "@nats-io/transport-node";
-import { Pull } from "./nats-competing-consumer";
+import { Pull } from "./nats-consumer";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { PullStatusError } from "./pull-status-error";
 import { ReplyDelivery } from "./reply-delivery";

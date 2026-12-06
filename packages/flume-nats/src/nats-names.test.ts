@@ -1,8 +1,17 @@
 import { describe, expect, it } from "bun:test";
-import { ParkingAddress, SubscriptionAddress, Topic } from "@joaofnds/flume";
+import {
+	DeliveryMode,
+	ParkingAddress,
+	RetryPolicy,
+	Subscription,
+	SubscriptionAddress,
+	Topic,
+} from "@joaofnds/flume";
+import { RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	consumerName,
 	parkMessageId,
+	positionName,
 	subscriptionEntrySubject,
 	subscriptionOfConsumer,
 	subscriptionOfEntrySubject,
@@ -75,6 +84,40 @@ describe(consumerName, () => {
 			expect(consumerName(first)).not.toBe(consumerName(second));
 		},
 	);
+});
+
+describe(positionName, () => {
+	const FIRST = "00000000000000aa";
+	const SECOND = "00000000000000bb";
+
+	function subscription(delivery: DeliveryMode): Subscription {
+		return new Subscription({
+			topic: new Topic("orders"),
+			namespace: "billing.eu",
+			name: "refresh-cache",
+			handler: new RecordingHandler(),
+			retry: new RetryPolicy({ maxAttempts: 3 }),
+			delivery,
+		});
+	}
+
+	it("names a broadcast subscription's position after the instance reading it", () => {
+		const sub = subscription(DeliveryMode.Broadcast);
+
+		expect([positionName(sub, FIRST), positionName(sub, SECOND)]).toEqual([
+			`billing_eu__refresh-cache__b__${FIRST}`,
+			`billing_eu__refresh-cache__b__${SECOND}`,
+		]);
+	});
+
+	it("names a competing subscription's position the same in every instance", () => {
+		const sub = subscription(DeliveryMode.Competing);
+
+		expect([positionName(sub, FIRST), positionName(sub, SECOND)]).toEqual([
+			"billing_eu__refresh-cache",
+			"billing_eu__refresh-cache",
+		]);
+	});
 });
 
 describe(subscriptionOfConsumer, () => {
