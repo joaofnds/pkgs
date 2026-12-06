@@ -101,6 +101,31 @@ export interface RetentionSweep {
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void>;
+	/** Reads the broadcast positions the topic holds, each instance's own, with the activity the broker shows for each. A broker that removes dead positions itself shows none. */
+	observePositions(topic: Topic): Promise<PositionObservation>;
+	/** Deletes one instance's broadcast position. Deleting one that is gone succeeds. */
+	deleteInstancePosition(position: InstancePosition): Promise<void>;
+}
+
+/** One instance's broadcast position of a subscription. */
+export interface InstancePosition {
+	readonly subscription: SubscriptionAddress;
+	readonly instanceId: string;
+}
+
+export interface ObservedPosition extends InstancePosition {
+	readonly activity: PositionActivity;
+}
+
+/** What the broker shows of a position's reads and extensions: how long it saw none, or a mark that changes with each one. */
+export type PositionActivity =
+	| { readonly kind: "idle"; readonly idleMs: number }
+	| { readonly kind: "marked"; readonly mark: string };
+
+export interface PositionObservation {
+	/** Names the connection that read the observation, and differs once that connection reconnects. */
+	readonly connection: string;
+	readonly positions: readonly ObservedPosition[];
 }
 
 /** What a subscription lost with a resource deleted outside flume. */

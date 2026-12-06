@@ -1,10 +1,14 @@
 import {
 	GapCount,
 	GapTotals,
+	InstancePosition,
 	LostResource,
+	ObservedPosition,
 	ParkedExpiry,
 	ParkingSweep,
 	PermittedSteps,
+	PositionActivity,
+	PositionObservation,
 	RetentionSweep,
 	SubscriptionAddress,
 	SubscriptionGaps,
@@ -33,6 +37,10 @@ import {
 	sweepLockKey,
 	topicStreamKey,
 } from "./redis-keys";
+import {
+	instancePositionGroup,
+	instancePositionOfGroup,
+} from "./redis-position";
 import { RedisTransactions } from "./redis-transactions";
 import { StreamId } from "./stream-id";
 import { trimAcknowledged } from "./trim-acknowledged";
@@ -44,6 +52,8 @@ const PENDING_LISTED = CHUNK_ENTRIES + 1;
 const CHUNK_RETRIES = 10;
 /** The field of a topic's gaps hash holding the deletion mark its sweeps last counted, which no subscription's field can be, as each holds a colon. */
 const COUNTED_DELETION = "counted-deletion";
+/** The mark of a broadcast group with no consumer, which stays the same for as long as no instance reads the group. */
+const NO_READER = "no-reader";
 /** Redis's `max-deleted-entry-id` of a stream no `XDEL` has touched. */
 const NOTHING_DELETED = "0-0";
 
@@ -96,11 +106,65 @@ export class RedisRetentionSweep implements RetentionSweep {
 		isErrorCode(cause, "NOPERM"),
 	);
 
+	/** Counts the control connection's connects, so two observations a reconnect separates read as made on different connections. */
+	private connects = 0;
+
 	constructor(
 		private readonly control: RedisConnection,
 		private readonly transactions: RedisTransactions,
 		private readonly instanceId: string,
-	) {}
+	) {
+		control.on("ready", () => {
+			this.connects += 1;
+		});
+	}
+
+	/** Reads each broadcast group's consumer: its idle time counts from its instance's last read or extension, and a group no instance reads shows no reader. */
+	async observePositions(topic: Topic): Promise<PositionObservation> {
+		const connection = String(this.connects);
+		const stream = topicStreamKey(topic);
+		const positions: ObservedPosition[] = [];
+
+		for (const { name } of await groupsOf(this.control, stream)) {
+			const position = instancePositionOfGroup(topic, name);
+			if (position === undefined) continue;
+
+			const activity = await this.activityOf(stream, name, position.instanceId);
+			if (activity !== undefined) positions.push({ ...position, activity });
+		}
+
+		return { connection, positions };
+	}
+
+	/** Destroying a group another instance destroyed first, or one on a stream a retire deleted, succeeds. */
+	async deleteInstancePosition(position: InstancePosition): Promise<void> {
+		const stream = topicStreamKey(position.subscription.topic);
+		try {
+			await this.control.xGroupDestroy(stream, instancePositionGroup(position));
+		} catch (cause) {
+			if ((await this.control.exists(stream)) === 1) throw cause;
+		}
+	}
+
+	/** A group destroyed since the listing has no activity left to read. */
+	private async activityOf(
+		stream: string,
+		group: string,
+		consumer: string,
+	): Promise<PositionActivity | undefined> {
+		let consumers: Awaited<ReturnType<RedisConnection["xInfoConsumers"]>>;
+		try {
+			consumers = await this.control.xInfoConsumers(stream, group);
+		} catch (cause) {
+			if (isErrorCode(cause, "NOGROUP") || isNoSuchKey(cause)) return undefined;
+			throw cause;
+		}
+
+		const reader = consumers.find(({ name }) => name === consumer);
+		return reader === undefined
+			? { kind: "marked", mark: NO_READER }
+			: { kind: "idle", idleMs: reader.idle };
+	}
 
 	/** An instance that lacks the rights for a step leaves the lock alone, so an instance that holds them sweeps the topic each period. */
 	async sweep(sweep: TopicSweep): Promise<void> {

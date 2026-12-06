@@ -589,6 +589,89 @@ describe("NatsBroker", () => {
 		});
 	});
 
+	describe("when a broadcast instance is gone without stopping", () => {
+		/** A topic age of a minute sweeps it every 6 s at most, and the shortest lease puts the broadcast threshold at 15 s. */
+		const AGE_MS = 60_000;
+		const THRESHOLD_MS = 3 * MIN_LEASE_MS;
+		/** The held delivery's ack wait, then the threshold, then the server's check, which ran within 12 s of the threshold in probes. */
+		const REMOVED_WITHIN_MS = MIN_LEASE_MS + THRESHOLD_MS + 20_000;
+
+		function refreshingCache(topic: Topic): Flume {
+			const flume = new Flume({
+				namespace: "billing",
+				broker: natsBroker({
+					servers: [brokerUrl()],
+					replicas: 1,
+					authenticator: asUser("billing"),
+				}),
+				probe: new FakeProbe(),
+			});
+			flumes.push(flume);
+			flume.topic(topic.name, {
+				retention: Retention.window({ maxAgeMs: AGE_MS }),
+			});
+			flume.on(topic.name, "refresh-cache", new RecordingHandler(), {
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: MIN_LEASE_MS,
+			});
+			return flume;
+		}
+
+		/** The consumer a broadcast instance left behind, as it created it. */
+		async function leftBehind(token: string, instanceId: string) {
+			const name = `billing__refresh-cache__b__${instanceId}`;
+			await manager.consumers.add(`flume__${token}`, {
+				durable_name: name,
+				ack_policy: AckPolicy.Explicit,
+				ack_wait: nanos(MIN_LEASE_MS),
+				deliver_policy: DeliverPolicy.New,
+				inactive_threshold: nanos(THRESHOLD_MS),
+			});
+			return name;
+		}
+
+		async function consumerNames(token: string): Promise<string[]> {
+			const names: string[] = [];
+			for await (const { name } of manager.consumers.list(`flume__${token}`))
+				names.push(name);
+			return names.sort();
+		}
+
+		it("leaves the server to remove the consumer of a gone instance once the threshold passes, after the ack wait of a delivery it held, and keeps the consumers of live quiet instances", async () => {
+			const { topic, token } = uniqueTopic();
+			const live = [refreshingCache(topic), refreshingCache(topic)];
+			await Promise.all(live.map((flume) => flume.start()));
+			const holding = await leftBehind(token, "00000000deadbeef");
+			const holdingNothing = await leftBehind(token, "00000000ceadbeef");
+			await live[0].emit(topic.name, "refresh");
+			const held = await (
+				await jetstream(inspector).consumers.get(`flume__${token}`, holding)
+			).next({ expires: 5_000 });
+			const gone = performance.now();
+
+			await pollUntil(
+				"the consumers of the gone instances are deleted",
+				async () => {
+					const names = await consumerNames(token);
+					return !names.includes(holding) && !names.includes(holdingNothing);
+				},
+				REMOVED_WITHIN_MS,
+			);
+
+			expect({
+				held: held !== null,
+				waitedAThreshold: performance.now() - gone >= THRESHOLD_MS,
+				consumers: await consumerNames(token),
+			}).toEqual({
+				held: true,
+				waitedAThreshold: true,
+				consumers: live
+					.map((flume) => `billing__refresh-cache__b__${flume.instanceId}`)
+					.sort(),
+			});
+		}, 90_000);
+	});
+
 	describe("when the probes throw", () => {
 		it("keeps its connection while it delivers", async () => {
 			const { topic } = uniqueTopic();

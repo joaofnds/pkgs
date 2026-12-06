@@ -1,5 +1,6 @@
 import {
 	DeliveryMode,
+	InstancePosition,
 	InvalidNameError,
 	ParkingAddress,
 	Subscription,
@@ -8,6 +9,7 @@ import {
 } from "@joaofnds/flume";
 
 export const TOPOLOGY_STREAM = "flume_topology";
+const BROADCAST_MARKER = "b";
 
 function mapped(name: string): string {
 	return name.replaceAll(".", "_");
@@ -77,9 +79,16 @@ export function consumerName(sub: SubscriptionAddress): string {
 /** The consumer a subscription reads its topic stream through in one instance. */
 export function positionName(sub: Subscription, instanceId: string): string {
 	if (sub.delivery === DeliveryMode.Broadcast)
-		return `${consumerName(sub)}__b__${instanceId}`;
+		return instancePositionName({ subscription: sub, instanceId });
 
 	return consumerName(sub);
+}
+
+export function instancePositionName({
+	subscription,
+	instanceId,
+}: InstancePosition): string {
+	return `${consumerName(subscription)}__${BROADCAST_MARKER}__${instanceId}`;
 }
 
 export function topicEntrySubject(topic: Topic): string {

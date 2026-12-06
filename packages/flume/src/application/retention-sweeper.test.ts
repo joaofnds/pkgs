@@ -8,7 +8,12 @@ import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
 import { Bytes } from "../ports/codec";
-import { GapTotals, ParkedExpiry, SweptGap } from "../ports/retention-sweep";
+import {
+	GapTotals,
+	ParkedExpiry,
+	PositionActivity,
+	SweptGap,
+} from "../ports/retention-sweep";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { RecordingRetentionSweep } from "../test-support/recording-retention-sweep";
@@ -28,6 +33,11 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const NONE_EXPIRED = { expired: 0, unknown: 0 };
 const SERVER_AHEAD_MS = 5_000;
+const SWEEPING_INSTANCE = "00000000000000aa";
+const GONE_INSTANCE = "00000000000000bb";
+/** A broadcast lease whose threshold, three leases, is 15 s: a period of 4.8 s puts the fourth observation after the first 14.4 s later, and the fifth 19.2 s later. */
+const BROADCAST_LEASE_MS = 5_000;
+const PERIOD_MS = 4_800;
 const orders = new Topic("orders");
 const refunds = new Topic("refunds");
 const charge = new SubscriptionAddress({
@@ -70,6 +80,7 @@ describe(RetentionSweeper, () => {
 			clock,
 		);
 		const sweeper = new RetentionSweeper({
+			instanceId: SWEEPING_INSTANCE,
 			store,
 			clock,
 			random: new FakeRandom(fraction),
@@ -393,6 +404,180 @@ describe(RetentionSweeper, () => {
 				started.start();
 
 				await elapse(4_800);
+
+				expect({ failures, sweeps: store.sweeps.length }).toEqual({
+					failures: [{ topic: orders, cause: refused }],
+					sweeps: 1,
+				});
+			});
+		});
+	});
+
+	describe("observing the broadcast positions of a topic", () => {
+		const refreshCache = new Subscription({
+			topic: orders,
+			namespace: "billing",
+			name: "refresh-cache",
+			handler: new RecordingHandler(),
+			retry: new RetryPolicy({ maxAttempts: 1 }),
+			delivery: DeliveryMode.Broadcast,
+			leaseMs: BROADCAST_LEASE_MS,
+		});
+		const gonePosition = {
+			subscription: new SubscriptionAddress(refreshCache),
+			instanceId: GONE_INSTANCE,
+		};
+
+		function observing({
+			activity,
+			connection = () => "first",
+			instanceId = GONE_INSTANCE,
+			declaredAs = refreshCache,
+		}: {
+			readonly activity: () => PositionActivity;
+			readonly connection?: () => string;
+			readonly instanceId?: string;
+			readonly declaredAs?: Subscription;
+		}): void {
+			recorded(
+				address(refreshCache),
+				TopologyEntry.forSubscription(declaredAs, 0).encode(),
+			);
+			store.showPositions(() => ({
+				connection: connection(),
+				positions: [
+					{
+						subscription: gonePosition.subscription,
+						instanceId,
+						activity: activity(),
+					},
+				],
+			}));
+			const started = sweeper(0);
+			started.govern(window(MINUTE_MS));
+			started.start();
+		}
+
+		async function periods(count: number): Promise<void> {
+			for (let period = 0; period < count; period++) await elapse(PERIOD_MS);
+		}
+
+		it("deletes a position whose mark stays the same across two observations its threshold apart", async () => {
+			observing({
+				activity: () => ({ kind: "marked", mark: "1700000000000" }),
+			});
+
+			await periods(5);
+
+			expect(store.deletedPositions).toEqual([gonePosition]);
+		});
+
+		it("deletes nothing before its threshold passes between two observations", async () => {
+			observing({
+				activity: () => ({ kind: "marked", mark: "1700000000000" }),
+			});
+
+			await periods(4);
+
+			expect(store.deletedPositions).toEqual([]);
+		});
+
+		it("deletes a position idle at the second observation at least as long as since the first", async () => {
+			const firstMs = 1_000;
+			const observedFrom = clock.monotonicNow() + PERIOD_MS;
+			observing({
+				activity: () => ({
+					kind: "idle",
+					idleMs: firstMs + clock.monotonicNow() - observedFrom,
+				}),
+			});
+
+			await periods(5);
+
+			expect(store.deletedPositions).toEqual([gonePosition]);
+		});
+
+		it("keeps a position idle for less than the time since the first observation", async () => {
+			observing({ activity: () => ({ kind: "idle", idleMs: PERIOD_MS - 1 }) });
+
+			await periods(10);
+
+			expect(store.deletedPositions).toEqual([]);
+		});
+
+		it("keeps a position whose mark changes between observations", async () => {
+			let reads = 0;
+			observing({
+				activity: () => {
+					reads += 1;
+					return { kind: "marked", mark: String(reads) };
+				},
+			});
+
+			await periods(10);
+
+			expect(store.deletedPositions).toEqual([]);
+		});
+
+		it("keeps a position across a reconnect of the connection that observes it, judging it again from the first observation after", async () => {
+			let observations = 0;
+			observing({
+				activity: () => ({ kind: "marked", mark: "1700000000000" }),
+				connection: () => {
+					observations += 1;
+					return observations < 3 ? "first" : "second";
+				},
+			});
+
+			await periods(6);
+			const beforeTheThreshold = [...store.deletedPositions];
+			await periods(1);
+
+			expect([beforeTheThreshold, store.deletedPositions]).toEqual([
+				[],
+				[gonePosition],
+			]);
+		});
+
+		it("keeps its own instance's position", async () => {
+			observing({
+				activity: () => ({ kind: "marked", mark: "1700000000000" }),
+				instanceId: SWEEPING_INSTANCE,
+			});
+
+			await periods(10);
+
+			expect(store.deletedPositions).toEqual([]);
+		});
+
+		it("keeps a position of a subscription whose entry is not a broadcast one", async () => {
+			observing({
+				activity: () => ({ kind: "marked", mark: "1700000000000" }),
+				declaredAs: new Subscription({
+					topic: orders,
+					namespace: "billing",
+					name: "refresh-cache",
+					handler: new RecordingHandler(),
+					retry: new RetryPolicy({ maxAttempts: 1 }),
+					delivery: DeliveryMode.Competing,
+					leaseMs: BROADCAST_LEASE_MS,
+				}),
+			});
+
+			await periods(10);
+
+			expect(store.deletedPositions).toEqual([]);
+		});
+
+		describe("when observing fails", () => {
+			it("reports the failure and still sweeps the topic", async () => {
+				const refused = new Error("refused");
+				store.failObservationsWith(refused);
+				observing({
+					activity: () => ({ kind: "marked", mark: "1700000000000" }),
+				});
+
+				await periods(1);
 
 				expect({ failures, sweeps: store.sweeps.length }).toEqual({
 					failures: [{ topic: orders, cause: refused }],

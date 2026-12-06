@@ -1,14 +1,13 @@
 import {
 	Broker,
-	LostResource,
 	RetentionSweep,
-	SubscriptionAddress,
 	SubscriptionGaps,
 	SweptGap,
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
 import { BrokerDecorator } from "../../src/broker-decorator";
+import { RetentionSweepDecorator } from "../../src/retention-sweep-decorator";
 
 interface LastCount {
 	readonly by: Broker;
@@ -16,15 +15,17 @@ interface LastCount {
 }
 
 /** Counts again, on a sweep that removed nothing, what another instance's sweep of the topic counted, as two sweepers that each count the same removal. */
-class RecountingSweep implements RetentionSweep {
+class RecountingSweep extends RetentionSweepDecorator {
 	constructor(
-		private readonly inner: RetentionSweep,
+		inner: RetentionSweep,
 		private readonly by: Broker,
 		private readonly last: Map<string, LastCount>,
 		private readonly recounted: Map<string, number>,
-	) {}
+	) {
+		super(inner);
+	}
 
-	async sweep(sweep: TopicSweep): Promise<void> {
+	override async sweep(sweep: TopicSweep): Promise<void> {
 		const gaps: SweptGap[] = [];
 		await this.inner.sweep({
 			...sweep,
@@ -54,14 +55,7 @@ class RecountingSweep implements RetentionSweep {
 		}
 	}
 
-	lost(
-		subscription: SubscriptionAddress,
-		resource: LostResource,
-	): Promise<void> {
-		return this.inner.lost(subscription, resource);
-	}
-
-	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
+	override async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		const gaps = await this.inner.gaps(topic);
 
 		return gaps.map(({ subscription, totals, parked }) => ({

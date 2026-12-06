@@ -182,6 +182,7 @@ export class Flume {
 		this.stopDeadlineMs = stopDeadlineMs;
 		this.serverClock = new ServerClock(broker.topology, clock);
 		this.sweeper = new RetentionSweeper({
+			instanceId: instance.id,
 			store: broker.retention,
 			clock,
 			random,

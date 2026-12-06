@@ -173,6 +173,16 @@ export class FakeBroker implements Broker {
 
 				this.server.lost(subscription, resource);
 			},
+			observePositions: async () => {
+				if (!this.isConnected)
+					throw new TopologyReadRefusedError("disconnected");
+
+				return { connection: this.instance.id, positions: [] };
+			},
+			deleteInstancePosition: async () => {
+				if (!this.isConnected)
+					throw new TopologyReadRefusedError("disconnected");
+			},
 		};
 	}
 

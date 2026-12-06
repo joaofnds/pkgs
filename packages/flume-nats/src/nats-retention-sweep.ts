@@ -1,11 +1,13 @@
 import {
 	GapCount,
 	GapTotals,
+	InstancePosition,
 	LostResource,
 	ParkedExpiry,
 	ParkedExpiryTotals,
 	ParkingSweep,
 	PermittedSteps,
+	PositionObservation,
 	RetentionSweep,
 	SubscriptionAddress,
 	SubscriptionGaps,
@@ -37,6 +39,7 @@ import { LossRecordContendedError } from "./loss-record-contended-error";
 import {
 	consumerName,
 	gapRecordSubject,
+	instancePositionName,
 	lossRecordSubject,
 	parkingStreamName,
 	parkingSubject,
@@ -80,10 +83,40 @@ const NO_LOSSES: Losses = { unknown: 0, parkedUnknown: 0 };
  * a compare-and-set on its last sequence, and a write another sweep beat ends
  * this one, which leaves the topic to that sweep.
  */
+/** The connection of an observation that reads nothing from the server. */
+const SERVER_JUDGED = "server-judged";
+
 export class NatsRetentionSweep implements RetentionSweep {
 	private readonly permissions = new SweepPermissions(deniedPermission);
 
 	constructor(private readonly session: () => JetStreamSession) {}
+
+	/**
+	 * Observes no position, since the server judges them: each broadcast
+	 * consumer's `inactive_threshold` is the broadcast threshold, and the
+	 * server removes a dead instance's consumer once that threshold passes
+	 * with no pull, after the ack wait of any delivery it still held.
+	 */
+	async observePositions(): Promise<PositionObservation> {
+		return { connection: SERVER_JUDGED, positions: [] };
+	}
+
+	/** Deleting a consumer the server or another instance removed first, or one on a stream a retire deleted, succeeds. */
+	async deleteInstancePosition(position: InstancePosition): Promise<void> {
+		const { manager } = this.session();
+		try {
+			await manager.consumers.delete(
+				topicStreamName(position.subscription.topic),
+				instancePositionName(position),
+			);
+		} catch (cause) {
+			if (
+				!isApiError(cause, JetStreamApiCodes.ConsumerNotFound) &&
+				!isApiError(cause, JetStreamApiCodes.StreamNotFound)
+			)
+				throw cause;
+		}
+	}
 
 	/** A refusal for permission that no purge step holds back refuses the whole sweep of the topic. */
 	async sweep(sweep: TopicSweep): Promise<void> {

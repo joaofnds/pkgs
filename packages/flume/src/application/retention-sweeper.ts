@@ -1,3 +1,4 @@
+import { broadcastThresholdMs } from "../domain/broadcast-threshold";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { InvalidRecordEntryError } from "../domain/invalid-record-entry-error";
 import { SubscriptionAddress } from "../domain/subscription-address";
@@ -20,6 +21,7 @@ import {
 	SweptGap,
 } from "../ports/retention-sweep";
 import { TopologyStore } from "../ports/topology-store";
+import { DeadPositions } from "./dead-positions";
 import { ServerClock } from "./server-clock";
 
 const LONGEST_SWEEP_PERIOD_MS = 60_000;
@@ -27,6 +29,8 @@ const SWEEPS_PER_AGE = 10;
 const SHORTEST_PERIOD_SHARE = 0.8;
 
 export interface RetentionSweeperOptions {
+	/** The instance that sweeps, whose own broadcast positions it never judges. */
+	readonly instanceId: string;
 	readonly store: RetentionSweep;
 	readonly clock: Clock;
 	readonly random: Random;
@@ -53,6 +57,7 @@ export class RetentionSweeper {
 	private readonly totals = new Map<string, readonly SubscriptionGaps[]>();
 	private readonly inFlight = new Set<Promise<void>>();
 	private readonly unrecordedLosses = new Map<string, Loss[]>();
+	private readonly deadPositions = new DeadPositions();
 	private running = false;
 	private readonly stopping = new AbortController();
 
@@ -253,7 +258,33 @@ export class RetentionSweeper {
 			if (entry?.state === "retired")
 				await this.deletePosition(topic, subscription);
 
+		await this.removeDeadPositions(topic, listed);
 		await this.remove(topic, retention, periodMs, signal, listed);
+	}
+
+	/** Observes the topic's broadcast positions, and deletes each one two observations a threshold apart show dead. */
+	private async removeDeadPositions(
+		topic: Topic,
+		listed: readonly ListedSubscription[],
+	): Promise<void> {
+		const { store, clock, instanceId } = this.options;
+		const thresholds = broadcastThresholds(listed);
+		try {
+			const atMs = clock.monotonicNow();
+			const observation = await store.observePositions(topic);
+			const dead = this.deadPositions.judge(
+				topic,
+				observation,
+				atMs,
+				(position) =>
+					position.instanceId === instanceId
+						? undefined
+						: thresholds.get(position.subscription.key()),
+			);
+			for (const position of dead) await store.deleteInstancePosition(position);
+		} catch (cause) {
+			this.failed(topic, cause);
+		}
 	}
 
 	private async deletePosition(
@@ -360,6 +391,25 @@ function parkings(
 	}
 
 	return parkings;
+}
+
+/** The broadcast threshold of each listed subscription whose active entry says it broadcasts, by subscription key. */
+function broadcastThresholds(
+	listed: readonly ListedSubscription[],
+): ReadonlyMap<string, number> {
+	const thresholds = new Map<string, number>();
+
+	for (const { subscription, entry } of listed) {
+		if (entry === undefined || entry.state === "retired") continue;
+		const { settings } = entry;
+		if ("delivery" in settings && settings.delivery === DeliveryMode.Broadcast)
+			thresholds.set(
+				subscription.key(),
+				broadcastThresholdMs(settings.leaseMs),
+			);
+	}
+
+	return thresholds;
 }
 
 function parkingAgeOf(entry: TopologyEntry): number | undefined {

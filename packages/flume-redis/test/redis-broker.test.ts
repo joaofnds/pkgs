@@ -832,6 +832,67 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when a broadcast instance is gone without stopping", () => {
+		/** A topic age of a minute sweeps it every 6 s at most, and the shortest lease puts the broadcast threshold at 15 s. */
+		const AGE_MS = 60_000;
+		const THRESHOLD_MS = 3 * MIN_LEASE_MS;
+		const GONE_INSTANCE = "00000000deadbeef";
+
+		function refreshingCache(topic: Topic): Flume {
+			const flume = new Flume({
+				namespace: "billing",
+				broker: redisBroker({ url: brokerUrl() }),
+				probe: new FakeProbe(),
+			});
+			flumes.push(flume);
+			flume.topic(topic.name, {
+				retention: Retention.window({ maxAgeMs: AGE_MS }),
+			});
+			flume.on(topic.name, "refresh-cache", new RecordingHandler(), {
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: MIN_LEASE_MS,
+			});
+			return flume;
+		}
+
+		async function groupsOf(topic: Topic): Promise<string[]> {
+			const groups = await inspector.xInfoGroups(topicStreamKey(topic));
+			return groups.map(({ name }) => String(name)).sort();
+		}
+
+		it("destroys its position's group once two observations a threshold apart show it idle, and never the group of a live instance blocked in a read", async () => {
+			const topic = uniqueTopic();
+			const live = [refreshingCache(topic), refreshingCache(topic)];
+			await Promise.all(live.map((flume) => flume.start()));
+			const stream = topicStreamKey(topic);
+			const read = `billing:refresh-cache:b:${GONE_INSTANCE}`;
+			const neverRead = `billing:refresh-cache:b:${GONE_INSTANCE.replace("d", "c")}`;
+			await inspector.xGroupCreate(stream, read, "$");
+			await inspector.xReadGroup(read, GONE_INSTANCE, { key: stream, id: ">" });
+			await inspector.xGroupCreate(stream, neverRead, "$");
+			const gone = performance.now();
+
+			await pollUntil(
+				"the groups of the gone instances are destroyed",
+				async () => {
+					const groups = await groupsOf(topic);
+					return !groups.includes(read) && !groups.includes(neverRead);
+				},
+				THRESHOLD_MS + 4 * 6_000,
+			);
+
+			expect({
+				waitedAThreshold: performance.now() - gone >= THRESHOLD_MS,
+				groups: await groupsOf(topic),
+			}).toEqual({
+				waitedAThreshold: true,
+				groups: live
+					.map((flume) => `billing:refresh-cache:b:${flume.instanceId}`)
+					.sort(),
+			});
+		}, 90_000);
+	});
+
 	describe("when a record entry key holds another type", () => {
 		it("ends only that entry's subscription with reason invalid-record and leaves the key", async () => {
 			const topic = uniqueTopic();

@@ -29,6 +29,9 @@ export class SweepRendezvous {
 			sweep: (sweep) => this.meet(retention, sweep),
 			gaps: (topic) => retention.gaps(topic),
 			lost: (subscription, resource) => retention.lost(subscription, resource),
+			observePositions: (topic) => retention.observePositions(topic),
+			deleteInstancePosition: (position) =>
+				retention.deleteInstancePosition(position),
 		}));
 	}
 

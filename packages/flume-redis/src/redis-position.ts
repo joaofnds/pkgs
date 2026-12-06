@@ -1,7 +1,13 @@
-import { DeliveryMode, Subscription } from "@joaofnds/flume";
-import { groupName } from "./redis-keys";
+import {
+	DeliveryMode,
+	InstancePosition,
+	Subscription,
+	Topic,
+} from "@joaofnds/flume";
+import { groupName, subscriptionOfGroup } from "./redis-keys";
 
 const COMPETING_CONSUMER = "competing";
+const BROADCAST_MARKER = "b";
 
 /** The group a subscription reads in this instance and the consumer it reads as. */
 export interface RedisPosition {
@@ -15,9 +21,30 @@ export function positionOf(
 ): RedisPosition {
 	if (sub.delivery === DeliveryMode.Broadcast)
 		return {
-			group: `${groupName(sub)}:b:${instanceId}`,
+			group: instancePositionGroup({ subscription: sub, instanceId }),
 			consumer: instanceId,
 		};
 
 	return { group: groupName(sub), consumer: COMPETING_CONSUMER };
+}
+
+/** The group of one instance's broadcast position, which that instance reads as a consumer named after itself. */
+export function instancePositionGroup({
+	subscription,
+	instanceId,
+}: InstancePosition): string {
+	return `${groupName(subscription)}:${BROADCAST_MARKER}:${instanceId}`;
+}
+
+/** The instance position a broadcast group of the topic's stream names, and undefined for any other group. */
+export function instancePositionOfGroup(
+	topic: Topic,
+	group: string,
+): InstancePosition | undefined {
+	const [namespace, name, marker, instanceId, ...rest] = group.split(":");
+	if (marker !== BROADCAST_MARKER || instanceId === undefined) return undefined;
+	if (rest.length > 0) return undefined;
+
+	const subscription = subscriptionOfGroup(topic, `${namespace}:${name}`);
+	return subscription === undefined ? undefined : { subscription, instanceId };
 }

@@ -1,28 +1,9 @@
-import {
-	LostResource,
-	RetentionSweep,
-	SubscriptionAddress,
-	SubscriptionGaps,
-	Topic,
-	TopicSweep,
-} from "@joaofnds/flume";
+import { RetentionSweep, SubscriptionGaps, Topic } from "@joaofnds/flume";
 import { BrokerDecorator } from "../../src/broker-decorator";
+import { RetentionSweepDecorator } from "../../src/retention-sweep-decorator";
 
-class NeverDeliveredGaps implements RetentionSweep {
-	constructor(private readonly inner: RetentionSweep) {}
-
-	sweep(sweep: TopicSweep): Promise<void> {
-		return this.inner.sweep(sweep);
-	}
-
-	lost(
-		subscription: SubscriptionAddress,
-		resource: LostResource,
-	): Promise<void> {
-		return this.inner.lost(subscription, resource);
-	}
-
-	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
+class NeverDeliveredGaps extends RetentionSweepDecorator {
+	override async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		const gaps = await this.inner.gaps(topic);
 
 		return gaps.map(({ subscription, totals, parked }) => ({

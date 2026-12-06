@@ -54,6 +54,9 @@ describe("SweepRendezvous", () => {
 			},
 			gaps: (topic) => retention.gaps(topic),
 			lost: (subscription, resource) => retention.lost(subscription, resource),
+			observePositions: (topic) => retention.observePositions(topic),
+			deleteInstancePosition: (position) =>
+				retention.deleteInstancePosition(position),
 		}));
 		return rendezvous.broker(recording);
 	}

@@ -1,8 +1,10 @@
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import {
+	InstancePosition,
 	LostResource,
 	ParkedExpiry,
+	PositionObservation,
 	RetentionSweep,
 	SubscriptionGaps,
 	SweptGap,
@@ -23,6 +25,12 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	private totals: readonly SubscriptionGaps[] = [];
 	private swept: readonly SweptGap[] = [];
 	private expiries: readonly ParkedExpiry[] = [];
+	private observation: () => PositionObservation = () => ({
+		connection: "first",
+		positions: [],
+	});
+	private observationFailure?: unknown;
+	readonly deletedPositions: InstancePosition[] = [];
 
 	failWith(cause: unknown): void {
 		this.failure = cause;
@@ -58,6 +66,15 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		this.expiries = expiries;
 	}
 
+	/** Answers each later observation of a topic with the positions of that topic `observation` holds when made. */
+	showPositions(observation: () => PositionObservation): void {
+		this.observation = observation;
+	}
+
+	failObservationsWith(cause: unknown): void {
+		this.observationFailure = cause;
+	}
+
 	async sweep(sweep: TopicSweep): Promise<void> {
 		this.sweeps.push(sweep);
 		await this.hold;
@@ -86,5 +103,21 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		this.losses.push({ subscription, resource });
 		await this.hold;
 		if (this.lossFailure !== undefined) throw this.lossFailure;
+	}
+
+	async observePositions(topic: Topic): Promise<PositionObservation> {
+		if (this.observationFailure !== undefined) throw this.observationFailure;
+
+		const { connection, positions } = this.observation();
+		return {
+			connection,
+			positions: positions.filter(({ subscription }) =>
+				subscription.topic.equals(topic),
+			),
+		};
+	}
+
+	async deleteInstancePosition(position: InstancePosition): Promise<void> {
+		this.deletedPositions.push(position);
 	}
 }

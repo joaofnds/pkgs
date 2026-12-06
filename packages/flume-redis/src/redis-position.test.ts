@@ -3,10 +3,11 @@ import {
 	DeliveryMode,
 	RetryPolicy,
 	Subscription,
+	SubscriptionAddress,
 	Topic,
 } from "@joaofnds/flume";
 import { RecordingHandler } from "@joaofnds/flume/testing";
-import { positionOf } from "./redis-position";
+import { instancePositionOfGroup, positionOf } from "./redis-position";
 
 const FIRST = "00000000000000aa";
 const SECOND = "00000000000000bb";
@@ -50,5 +51,33 @@ describe(positionOf, () => {
 			shared,
 			shared,
 		]);
+	});
+});
+
+describe(instancePositionOfGroup, () => {
+	const orders = new Topic("orders");
+
+	it("reads the subscription and instance of a broadcast group", () => {
+		const { group } = positionOf(subscription(DeliveryMode.Broadcast), FIRST);
+
+		expect(instancePositionOfGroup(orders, group)).toEqual({
+			subscription: new SubscriptionAddress({
+				topic: orders,
+				namespace: "billing",
+				name: "refresh-cache",
+			}),
+			instanceId: FIRST,
+		});
+	});
+
+	it.each([
+		["a competing group", "billing:refresh-cache"],
+		[
+			"a group with a name past the instance",
+			`billing:refresh-cache:b:${FIRST}:x`,
+		],
+		["a group of another kind", `billing:refresh-cache:x:${FIRST}`],
+	])("reads no instance position from %s", (_, group) => {
+		expect(instancePositionOfGroup(orders, group)).toBeUndefined();
 	});
 });

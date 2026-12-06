@@ -2,24 +2,12 @@ import {
 	LostResource,
 	RetentionSweep,
 	SubscriptionAddress,
-	SubscriptionGaps,
-	Topic,
-	TopicSweep,
 } from "@joaofnds/flume";
 import { BrokerDecorator } from "../../src/broker-decorator";
+import { RetentionSweepDecorator } from "../../src/retention-sweep-decorator";
 
-class LossForgettingSweep implements RetentionSweep {
-	constructor(private readonly inner: RetentionSweep) {}
-
-	sweep(sweep: TopicSweep): Promise<void> {
-		return this.inner.sweep(sweep);
-	}
-
-	gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
-		return this.inner.gaps(topic);
-	}
-
-	async lost(
+class LossForgettingSweep extends RetentionSweepDecorator {
+	override async lost(
 		_subscription: SubscriptionAddress,
 		_resource: LostResource,
 	): Promise<void> {}
