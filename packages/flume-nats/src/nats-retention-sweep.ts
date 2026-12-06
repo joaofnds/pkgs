@@ -47,11 +47,10 @@ import { JetStreamSession } from "./nats-topology-store";
 import { positionGaps } from "./position-gaps";
 import { deniedPermission } from "./publish-failure";
 import { ServerTimeMissingError } from "./server-time-missing-error";
+import { finishedRecently, intentMayStillRun } from "./sweep-timing";
 
 /** The most messages one purge of a topic stream removes. */
 const PURGE_STEP = 10_000;
-/** A sweep that finished within this share of a period ends a later one, so a topic is swept about once a period however many instances use it. */
-const RECENT_FINISH_SHARE = 0.8;
 
 const NOTHING_EXPIRED: ParkedExpiryTotals = { expired: 0, unknown: 0 };
 
@@ -115,10 +114,10 @@ export class NatsRetentionSweep implements RetentionSweep {
 		const clock = info ?? (await streamInfo(manager, parkingStream));
 		if (clock === undefined) return;
 
-		const nowMs = serverTimeMs(clock);
+		const now = { nowMs: serverTimeMs(clock), periodMs };
 		const { totals, parked = {}, intent } = stored.record;
 		if (intent !== undefined) {
-			if (stored.writtenAtMs >= nowMs - 2 * periodMs) return;
+			if (intentMayStillRun(stored.writtenAtMs, now)) return;
 
 			const bounds = await removable(sweep, info, manager);
 			const parkings = within(intent.parkings ?? {}, bounds.parkings);
@@ -146,11 +145,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 			return this.purge(sweep, steps, true);
 		}
 		const sweptAtMs = stored.record.sweptAtMs ?? stored.writtenAtMs;
-		if (
-			!completedDeadSweep &&
-			sweptAtMs > nowMs - RECENT_FINISH_SHARE * periodMs
-		)
-			return;
+		if (!completedDeadSweep && finishedRecently(sweptAtMs, now)) return;
 
 		const bounds = await removable(sweep, info, manager);
 		const purgesTopic = info !== undefined && steps.permitted(stream);
