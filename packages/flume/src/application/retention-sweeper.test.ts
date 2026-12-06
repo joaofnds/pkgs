@@ -38,6 +38,8 @@ const GONE_INSTANCE = "00000000000000bb";
 /** A broadcast lease whose threshold, three leases, is 15 s: a period of 4.8 s puts the fourth observation after the first 14.4 s later, and the fifth 19.2 s later. */
 const BROADCAST_LEASE_MS = 5_000;
 const PERIOD_MS = 4_800;
+/** A broadcast lease whose threshold, three leases, is four periods: 19.2 s. */
+const FOUR_PERIOD_THRESHOLD_LEASE_MS = 6_400;
 const orders = new Topic("orders");
 const refunds = new Topic("refunds");
 const charge = new SubscriptionAddress({
@@ -433,11 +435,13 @@ describe(RetentionSweeper, () => {
 			connection = () => "first",
 			instanceId = GONE_INSTANCE,
 			declaredAs = refreshCache,
+			alsoTracking = [],
 		}: {
 			readonly activity: () => PositionActivity;
 			readonly connection?: () => string;
 			readonly instanceId?: string;
 			readonly declaredAs?: Subscription;
+			readonly alsoTracking?: readonly Topic[];
 		}): void {
 			recorded(
 				address(refreshCache),
@@ -454,7 +458,8 @@ describe(RetentionSweeper, () => {
 				],
 			}));
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			for (const topic of alsoTracking) started.track(topic);
+			started.govern(window(MINUTE_MS, [orders, ...alsoTracking]));
 			started.start();
 		}
 
@@ -482,6 +487,36 @@ describe(RetentionSweeper, () => {
 			expect(store.deletedPositions).toEqual([gonePosition]);
 		});
 
+		it("deletes a position at the observation exactly its threshold after the first", async () => {
+			observing({
+				activity: () => ({ kind: "marked", mark: "1700000000000" }),
+				declaredAs: new Subscription({
+					topic: orders,
+					namespace: "billing",
+					name: "refresh-cache",
+					handler: new RecordingHandler(),
+					retry: new RetryPolicy({ maxAttempts: 1 }),
+					delivery: DeliveryMode.Broadcast,
+					leaseMs: FOUR_PERIOD_THRESHOLD_LEASE_MS,
+				}),
+			});
+
+			await periods(5);
+
+			expect(store.deletedPositions).toEqual([gonePosition]);
+		});
+
+		it("judges the positions of each topic it observes apart", async () => {
+			observing({
+				activity: () => ({ kind: "marked", mark: "1700000000000" }),
+				alsoTracking: [refunds],
+			});
+
+			await periods(5);
+
+			expect(store.deletedPositions).toEqual([gonePosition]);
+		});
+
 		it("deletes nothing before its threshold passes between two observations", async () => {
 			observing({
 				activity: () => ({ kind: "marked", mark: "1700000000000" }),
@@ -492,13 +527,12 @@ describe(RetentionSweeper, () => {
 			expect(store.deletedPositions).toEqual([]);
 		});
 
-		it("deletes a position idle at the second observation at least as long as since the first", async () => {
-			const firstMs = 1_000;
+		it("deletes a position idle at the second observation exactly as long as since the first", async () => {
 			const observedFrom = clock.monotonicNow() + PERIOD_MS;
 			observing({
 				activity: () => ({
 					kind: "idle",
-					idleMs: firstMs + clock.monotonicNow() - observedFrom,
+					idleMs: clock.monotonicNow() - observedFrom,
 				}),
 			});
 
@@ -589,9 +623,14 @@ describe(RetentionSweeper, () => {
 
 				await periods(6);
 
-				expect({ failures, deleted: store.deletedPositions }).toEqual({
+				expect({
+					failures,
+					deleted: store.deletedPositions,
+					sweeps: store.sweeps.length,
+				}).toEqual({
 					failures: [{ topic: orders, cause: refused }],
 					deleted: [gonePosition],
+					sweeps: 6,
 				});
 			});
 		});
