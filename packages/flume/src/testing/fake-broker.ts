@@ -352,12 +352,12 @@ export class FakeBroker implements Broker {
 		this.readEndRefusal = cause;
 	}
 
-	/** Counts the next delivery to this broker's consumers without handing it over, as a reply lost in transit would, so it returns only once its lease ends. */
 	/** Stores an event published again with one id inside its topic's deduplication window once, as an adapter with publish deduplication on does. */
 	deduplicatePublishes(): void {
 		this.deduplicating = true;
 	}
 
+	/** Counts the next delivery to this broker's consumers without handing it over, as a reply lost in transit would, so it returns only once its lease ends. */
 	loseNextDelivery(): void {
 		this.deliveriesToLose += 1;
 	}
