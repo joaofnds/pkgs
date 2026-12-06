@@ -1,7 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { GapCount, GapTotals, SystemRandom, Topic } from "@joaofnds/flume";
+import {
+	GapCount,
+	GapTotals,
+	ParkedExpiry,
+	SubscriptionAddress,
+	SystemRandom,
+	Topic,
+} from "@joaofnds/flume";
 import { createConnection, RedisConnection } from "../../src/redis-connection";
-import { topicStreamKey } from "../../src/redis-keys";
+import { parkingStreamKey, topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { RedisTransactions } from "../../src/redis-transactions";
 import { brokerUrl } from "../broker-url";
@@ -58,10 +65,12 @@ describe(RedisRetentionSweep, () => {
 
 	afterAll(() => Promise.all([control.destroy(), transaction.destroy()]));
 
-	/** Stores `count` entries under the node size given, and leaves each one pending in the group. */
-	async function pendingIn(nodeSize: NodeSize, count: number): Promise<Topic> {
-		const topic = new Topic(`orders.${random.id()}`);
-		const stream = topicStreamKey(topic);
+	/** Stores entries at the milliseconds 1 to `count` of `stream` under the node size given. */
+	async function storedIn(
+		nodeSize: NodeSize,
+		stream: string,
+		count: number,
+	): Promise<void> {
 		const previous = await control.configGet(Object.keys(nodeSize));
 		await control.configSet({ ...nodeSize });
 		try {
@@ -72,6 +81,13 @@ describe(RedisRetentionSweep, () => {
 		} finally {
 			await control.configSet(previous);
 		}
+	}
+
+	/** Stores `count` entries under the node size given, and leaves each one pending in the group. */
+	async function pendingIn(nodeSize: NodeSize, count: number): Promise<Topic> {
+		const topic = new Topic(`orders.${random.id()}`);
+		const stream = topicStreamKey(topic);
+		await storedIn(nodeSize, stream, count);
 
 		await control.xGroupCreate(stream, GROUP, "0");
 		await control.xReadGroup(
@@ -129,6 +145,35 @@ describe(RedisRetentionSweep, () => {
 				removedWhilePending: exact(10_001),
 				unknown: 1,
 			});
+		});
+	});
+
+	it("expires and counts every parked entry past its age when one node holds the parking", async () => {
+		const subscription = new SubscriptionAddress({
+			topic: new Topic(`orders.${random.id()}`),
+			namespace: "billing",
+			name: "charge",
+		});
+		await storedIn(ONE_NODE, parkingStreamKey(subscription), 10_050);
+		const expired: ParkedExpiry[] = [];
+
+		await retention.sweep({
+			topic: subscription.topic,
+			strategy: "window",
+			cutoffMs: 1,
+			periodMs: 60_000,
+			signal: new AbortController().signal,
+			counted: () => {},
+			parkings: [{ subscription, cutoffMs: 10_051 }],
+			expired: (expiry) => expired.push(expiry),
+		});
+
+		expect({
+			expired,
+			left: await control.xLen(parkingStreamKey(subscription)),
+		}).toEqual({
+			expired: [{ subscription, count: 10_050, bound: "exact" }],
+			left: 0,
 		});
 	});
 });
