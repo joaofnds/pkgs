@@ -1,9 +1,11 @@
-import { MIN_RETENTION_AGE_MS, Retention } from "@joaofnds/flume";
+import { Clock, MIN_RETENTION_AGE_MS, Retention } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { ShiftedClock } from "../shifted-clock";
 
 const HOUR_MS = 60 * 60 * 1000;
+const TEN_MINUTES_MS = 10 * 60 * 1000;
 /** Longer than a broker that removes acknowledged messages may hold a removal back, a second. */
 const REMOVAL_SETTLES_MS = 1_500;
 const EMITTED = 3;
@@ -14,12 +16,13 @@ interface Acknowledged {
 	readonly release: () => void;
 }
 
-/** Starts an instance that declares the topic with `retention` and no subscription, and emits to it. */
+/** Starts an instance on `clock` that declares the topic with `retention` and no subscription, and emits to it. */
 async function emittedUnread(
 	fixture: ContractFixture,
 	retention: Retention,
+	{ clock }: { clock?: Clock } = {},
 ): Promise<void> {
-	const app = fixture.instance();
+	const app = fixture.instance({ clock });
 	app.topic(fixture.topic, { retention });
 	await app.start();
 
@@ -114,6 +117,24 @@ export const retentionStrategyCases = {
 			assertClaim({
 				claim:
 					"a window topic keeps every message inside its age while no subscription reads it",
+				actual: await fixture.topicLength(),
+				expected: EMITTED,
+			});
+		},
+
+	"keeps every message inside its age by the server's clock while the instance's clock runs ten minutes ahead":
+		async (fixture: ContractFixture) => {
+			await emittedUnread(
+				fixture,
+				Retention.window({ maxAgeMs: MIN_RETENTION_AGE_MS }),
+				{ clock: new ShiftedClock(TEN_MINUTES_MS) },
+			);
+
+			await fixture.elapse(2 * LONGEST_SWEEP_PERIOD_MS);
+
+			assertClaim({
+				claim:
+					"a window topic keeps every message the server's clock holds inside its age, whatever the instance's clock reads",
 				actual: await fixture.topicLength(),
 				expected: EMITTED,
 			});

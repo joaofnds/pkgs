@@ -688,4 +688,10 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			failsOn:
 				"a window topic keeps every message inside its age while no subscription reads it",
 		},
+	"keeps every message inside its age by the server's clock while the instance's clock runs ten minutes ahead":
+		{
+			decorator: () => (healthy) => new ReportsServerTimeAMinuteAhead(healthy),
+			failsOn:
+				"a window topic keeps every message the server's clock holds inside its age, whatever the instance's clock reads",
+		},
 };
