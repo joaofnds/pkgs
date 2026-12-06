@@ -370,6 +370,16 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new ParksAsFenced(healthy),
 			failsOn: "the delivery is parked",
 		},
+	"drops a broadcast delivery whose frame is of an envelope version it does not support as unsupported, without running its handler":
+		{
+			decorator: () => (healthy) => new RefusesEveryAck(healthy),
+			failsOn: "the delivery is dropped",
+		},
+	"drops a broadcast delivery whose frame is cut short as an invalid envelope, without running its handler":
+		{
+			decorator: () => (healthy) => new RefusesEveryAck(healthy),
+			failsOn: "the delivery is dropped",
+		},
 	"reads past a parked frame cut short on redrive, leaving it parked and listed as skipped, and moves the message behind it":
 		{
 			decorator: () => (healthy) => new RedrivesUnreadableEntries(healthy),

@@ -1,4 +1,5 @@
 import {
+	DeliveryMode,
 	Envelope,
 	EventId,
 	MAX_LIVE_FRAME_BYTES,
@@ -91,6 +92,39 @@ function parksWithoutRunning(
 	};
 }
 
+function dropsOnBroadcastWithoutRunning(
+	body: () => Uint8Array,
+	cause: string,
+): ContractCase {
+	return async (fixture) => {
+		const probe = new FakeProbe();
+		const app = fixture.instance({ probe });
+		const handler = fixture.handler();
+		app.topic(fixture.topic);
+		app.on(fixture.topic, "refresh-cache", handler, {
+			delivery: DeliveryMode.Broadcast,
+		});
+		await app.start();
+
+		await fixture.publish(body());
+		await fixture.poll(
+			"the delivery is dropped",
+			() => probe.droppedCalls.length > 0,
+		);
+
+		assertClaim({
+			claim:
+				"the broadcast delivery drops once with its cause and counts in the subscription's status, and its handler never runs",
+			actual: {
+				runs: handler.events.items.length,
+				dropped: probe.droppedCalls.map((call) => call.cause),
+				counted: app.status().subscriptions.map((sub) => sub.dropped),
+			},
+			expected: { runs: 0, dropped: [cause], counted: [1] },
+		});
+	};
+}
+
 export const envelopeCases = {
 	"parks a delivery whose frame is of an envelope version it does not support as unsupported, without running its handler":
 		parksWithoutRunning(ofALaterVersion, "unsupported-envelope-version"),
@@ -103,6 +137,15 @@ export const envelopeCases = {
 
 	"parks a delivery whose frame is over the frame limit as an invalid envelope, without running its handler":
 		parksWithoutRunning(overTheFrameLimit, "invalid-envelope"),
+
+	"drops a broadcast delivery whose frame is of an envelope version it does not support as unsupported, without running its handler":
+		dropsOnBroadcastWithoutRunning(
+			ofALaterVersion,
+			"unsupported-envelope-version",
+		),
+
+	"drops a broadcast delivery whose frame is cut short as an invalid envelope, without running its handler":
+		dropsOnBroadcastWithoutRunning(cutShort, "invalid-envelope"),
 
 	"reads past a parked frame cut short on redrive, leaving it parked and listed as skipped, and moves the message behind it":
 		async (fixture: ContractFixture) => {
