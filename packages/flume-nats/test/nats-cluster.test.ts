@@ -2,8 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { SystemRandom } from "@joaofnds/flume";
 import { NatsCluster, NatsClusterServer } from "@joaofnds/flume-test-support";
-import { jetstreamManager } from "@nats-io/jetstream";
-import { connect, NatsConnection, TimeoutError } from "@nats-io/transport-node";
+import { jetstream, jetstreamManager } from "@nats-io/jetstream";
+import {
+	ConnectionError,
+	connect,
+	NatsConnection,
+	TimeoutError,
+} from "@nats-io/transport-node";
+import { rejectionOf } from "./rejection-of";
 
 const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
 
@@ -44,13 +50,36 @@ describe(NatsCluster, () => {
 		).toEqual(["n1", "n2", "n3"]);
 	});
 
-	it("serves a stopped server again once it starts", async () => {
+	it("refuses connections to a stopped server, and serves it again with its streams once it starts", async () => {
+		await using n1 = await connectedTo("n1");
+		await (await jetstreamManager(n1)).streams.add({
+			name: "restarted",
+			subjects: ["restarted.>"],
+			num_replicas: 3,
+		});
+		await jetstream(n1).publish("restarted.kept", "kept");
+		const stoppedUrl = await cluster.url("n3");
 		await cluster.stop("n3");
+		const whileStopped = await rejectionOf(
+			connect({ servers: stoppedUrl, reconnect: false, timeout: 1_000 }),
+		);
 
 		await cluster.start("n3");
 
-		await using nc = await connectedTo("n3");
-		expect(nc.info?.server_name).toBe("n3");
+		await using n3 = await connectedTo("n3");
+		const kept = await (await jetstreamManager(n3)).streams.getMessage(
+			"restarted",
+			{ seq: 1 },
+		);
+		expect({
+			whileStopped,
+			server: n3.info?.server_name,
+			kept: kept?.string(),
+		}).toEqual({
+			whileStopped: expect.any(ConnectionError),
+			server: "n3",
+			kept: "kept",
+		});
 	});
 
 	it("holds a paused server's replies until it unpauses", async () => {
