@@ -136,8 +136,15 @@ async function publishEach(
 		);
 }
 
-/** The server expires a key at whole milliseconds, and MONITOR stamps microseconds. */
-const SERVER_EXPIRY_RESOLUTION_MS = 1;
+/**
+ * How much earlier than a full period two granted claims' MONITOR stamps may
+ * sit. The server expires a key at whole milliseconds against a time it
+ * reads for the command, which can precede the command's MONITOR stamp by
+ * the work it ran before the command in the same pass of its event loop. A
+ * claim granted early by a real defect, such as a shorter expiry, sits far
+ * more than this below the period.
+ */
+const CLAIM_STAMP_SLACK_MS = 10;
 
 /**
  * Each claim of the trim key a full trim followed on the same connection,
@@ -1891,7 +1898,7 @@ describe("RedisBroker", () => {
 				);
 				expect(claims.length).toBeGreaterThanOrEqual(2);
 				expect(shortestGapMs(claims)).toBeGreaterThanOrEqual(
-					ACKNOWLEDGED_TRIM_PERIOD_MS - SERVER_EXPIRY_RESOLUTION_MS,
+					ACKNOWLEDGED_TRIM_PERIOD_MS - CLAIM_STAMP_SLACK_MS,
 				);
 			});
 
