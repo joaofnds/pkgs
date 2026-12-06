@@ -1,4 +1,5 @@
 import {
+	broadcastThresholdMs,
 	DeliveryMode,
 	EventHandler,
 	Flume,
@@ -18,7 +19,10 @@ import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
 
 /** A broadcast position goes dead after three leases without a read or an extension, and another instance's sweeps, a period apart, must see it so twice. */
 const DEAD_AND_REMOVED_WITHIN_MS =
-	3 * MIN_LEASE_MS + 2 * LONGEST_SWEEP_PERIOD_MS;
+	broadcastThresholdMs(MIN_LEASE_MS) + 2 * LONGEST_SWEEP_PERIOD_MS;
+
+/** A gap is reported once one write to the broker lands after the loss, so a case that expects none waits this long past the subscription's end. */
+const GAP_REPORTED_WITHIN_MS = 1_000;
 
 async function refreshingCache(fixture: ContractFixture, probe: FakeProbe) {
 	const app = fixture.instance({ probe });
@@ -146,6 +150,7 @@ export const broadcastRecreationCases = {
 				"the subscription ends",
 				() => refresh.state.status === "terminal",
 			);
+			await fixture.elapse(GAP_REPORTED_WITHIN_MS);
 
 			assertClaim({
 				claim:
@@ -218,6 +223,7 @@ export const broadcastRecreationCases = {
 				"the resumed subscription ends",
 				() => paused.refresh.state.status === "terminal",
 			);
+			await fixture.elapse(GAP_REPORTED_WITHIN_MS);
 
 			assertClaim({
 				claim:
