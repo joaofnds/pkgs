@@ -442,7 +442,7 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	/** Deletes this instance's own position of a broadcast subscription, which no other instance reads. */
-	async deleteInstancePosition(subscription: Subscription): Promise<void> {
+	async deleteOwnPosition(subscription: Subscription): Promise<void> {
 		await ignoringMissing(() =>
 			this.session().manager.consumers.delete(
 				topicStreamName(subscription.topic),

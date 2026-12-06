@@ -201,7 +201,7 @@ export class NatsBroker implements Broker {
 			this.instance,
 			() => session.connection.flush(),
 			new NatsParkingPublisher(session.client, session.manager.streams),
-			() => this.topology.deleteInstancePosition(sub),
+			() => this.topology.deleteOwnPosition(sub),
 		);
 	}
 

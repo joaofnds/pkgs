@@ -94,7 +94,8 @@ export class NatsConsumer implements PreparedConsumer {
 
 	async activate(): Promise<void> {
 		const consumer = positionName(this.sub, this.instance.id);
-		const routes = [this.routes.topic, this.routes.redrive ?? []].flat();
+		const routes = [this.routes.topic];
+		if (this.routes.redrive !== undefined) routes.push(this.routes.redrive);
 		const subjects = new Set(
 			routes.map(({ origin }) => pullSubject(origin.stream, consumer)),
 		);
