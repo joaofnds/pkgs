@@ -8,6 +8,7 @@ import {
 	Probe,
 	PublishFailureObservation,
 	SubscriptionObservation,
+	SweepFailureObservation,
 	TopicObservation,
 	TopologyDriftObservation,
 	TopologyRereadFailureObservation,
@@ -72,11 +73,12 @@ export class LoggingProbe implements Probe {
 
 	sweepFailed(
 		topic: TopicObservation,
-		error: FailureObservation,
+		error: SweepFailureObservation,
 	): void | PromiseLike<void> {
 		return this.logger.error("flume.sweep_failed", {
 			topic: topic.name,
 			error: error.message,
+			reason: error.reason,
 		});
 	}
 

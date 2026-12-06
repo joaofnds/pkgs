@@ -8,6 +8,7 @@ import {
 	Probe,
 	PublishFailureObservation,
 	SubscriptionObservation,
+	SweepFailureObservation,
 	TopicObservation,
 	TopologyDriftObservation,
 	TopologyRereadFailureObservation,
@@ -56,7 +57,7 @@ export interface ReadFailedCall {
 
 export interface SweepFailedCall {
 	topic: TopicObservation;
-	error: FailureObservation;
+	error: SweepFailureObservation;
 }
 
 export class FakeProbe implements Required<Probe> {
@@ -106,7 +107,7 @@ export class FakeProbe implements Required<Probe> {
 	readFailed(sub: SubscriptionObservation, error: FailureObservation): void {
 		this.readFailedCalls.push({ sub, error });
 	}
-	sweepFailed(topic: TopicObservation, error: FailureObservation): void {
+	sweepFailed(topic: TopicObservation, error: SweepFailureObservation): void {
 		this.sweepFailedCalls.push({ topic, error });
 	}
 	gap(gap: GapObservation): void {

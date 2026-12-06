@@ -285,6 +285,29 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
+	it("logs a refused sweep step at error with the refusal's reason", () => {
+		probe.sweepFailed(
+			{ name: "orders" },
+			{
+				name: "SweepRefusedError",
+				message: "sweep refused: memory",
+				reason: "memory",
+			},
+		);
+
+		expect(logger.lines).toEqual([
+			{
+				level: "error",
+				event: "flume.sweep_failed",
+				fields: {
+					topic: "orders",
+					error: "sweep refused: memory",
+					reason: "memory",
+				},
+			},
+		]);
+	});
+
 	it("logs a gap at error with the subscription, its cause, count and bound", () => {
 		const gap: GapObservation = {
 			topic: "orders",

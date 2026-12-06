@@ -6,6 +6,7 @@ import { PublishRefusedReason } from "./publish-refused-error";
 import { PublishRejectedReason } from "./publish-rejected-error";
 import { PublishUnknownReason } from "./publish-unknown-error";
 import { CountBound, CountedCause } from "./retention-sweep";
+import { SweepRefusedReason } from "./sweep-refused-error";
 import { SettingValue } from "./topology-store";
 
 export interface TopicObservation {
@@ -51,6 +52,10 @@ export interface PublishFailureObservation extends FailureObservation {
 	readonly reason:
 		PublishRefusedReason | PublishRejectedReason | PublishUnknownReason;
 	readonly cause?: FailureObservation;
+}
+
+export interface SweepFailureObservation extends FailureObservation {
+	readonly reason?: SweepRefusedReason;
 }
 
 export interface ConsumerEndObservation {
@@ -109,7 +114,7 @@ export interface Probe {
 	/** A read of the subscription failed without ending it, or the broker refused to end a waiting read as the consumer stopped. */
 	readFailed?(sub: SubscriptionObservation, error: FailureObservation): void;
 	/** A step of the retention sweep on the topic failed, and runs again at its next turn. */
-	sweepFailed?(topic: TopicObservation, error: FailureObservation): void;
+	sweepFailed?(topic: TopicObservation, error: SweepFailureObservation): void;
 	/** A sweep added the count to the subscription's gap totals. The totals `status()` reports are authoritative, and this report is best-effort. */
 	gap?(gap: GapObservation): void;
 	/** A sweep removed the subscription's parked messages past its parking age and added them to its expired parked totals, which `status()` reports authoritatively. */

@@ -10,6 +10,7 @@ import {
 	RetryPolicy,
 	Subscription,
 	SubscriptionAddress,
+	SweepRefusedError,
 	Topic,
 } from "../index";
 import { FakeClock } from "../testing/fake-clock";
@@ -284,6 +285,25 @@ describe(GuardedProbe, () => {
 		probe.failed(sub, delivery, "storage unavailable");
 
 		expect(delegate.failedCalls[0].error.message).toBe("storage unavailable");
+	});
+
+	it("observes a sweep step the broker refused with the refusal's reason", () => {
+		probe.sweepFailed(topic, new SweepRefusedError("permission"));
+
+		expect(delegate.sweepFailedCalls[0].error).toEqual({
+			name: "SweepRefusedError",
+			message: "sweep refused: permission",
+			reason: "permission",
+		});
+	});
+
+	it("observes any other failed sweep step with no reason", () => {
+		probe.sweepFailed(topic, new Error("connection lost"));
+
+		expect(delegate.sweepFailedCalls[0].error).toEqual({
+			name: "Error",
+			message: "connection lost",
+		});
 	});
 
 	it("observes a publish failure as its class, cause and message", () => {

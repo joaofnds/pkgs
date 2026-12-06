@@ -10,6 +10,7 @@ import {
 	DeliveryStage,
 	Probe,
 	SubscriptionObservation,
+	SweepFailureObservation,
 	TopologyDriftObservation,
 	TopologyRereadFailureObservation,
 } from "../ports/probe";
@@ -18,6 +19,7 @@ import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { PublishUnknownError } from "../ports/publish-unknown-error";
 import { ParkedExpiry, SweptGap } from "../ports/retention-sweep";
+import { SweepRefusedError } from "../ports/sweep-refused-error";
 
 export type PublishFailure =
 	PublishRefusedError | PublishRejectedError | PublishUnknownError;
@@ -96,7 +98,7 @@ export class GuardedProbe {
 		observeSafely(() =>
 			this.delegate.sweepFailed?.(
 				Object.freeze({ name: topic.name }),
-				observeFailure(cause),
+				observeSweepFailure(cause),
 			),
 		);
 	}
@@ -230,6 +232,13 @@ export class GuardedProbe {
 			),
 		);
 	}
+}
+
+function observeSweepFailure(cause: unknown): SweepFailureObservation {
+	const failure = observeFailure(cause);
+	if (!(cause instanceof SweepRefusedError)) return failure;
+
+	return Object.freeze({ ...failure, reason: cause.reason });
 }
 
 function observeSubscription(
