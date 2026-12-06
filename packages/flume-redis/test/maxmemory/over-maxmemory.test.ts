@@ -290,11 +290,7 @@ describe("RedisBroker over maxmemory", () => {
 		);
 		await pollUntil(
 			"an emit is stored once the memory guard reads memory fallen",
-			() =>
-				app.emit(topic, 1).then(
-					() => true,
-					() => false,
-				),
+			() => app.emit(topic, 1).then(() => true, refusedForMemory),
 			5_000,
 		);
 		await pollUntil(
@@ -642,6 +638,12 @@ describe("RedisBroker over maxmemory", () => {
  * behind the trim's claim of its key and the second behind the command the
  * claim's reply sends next.
  */
+function refusedForMemory(rejection: unknown): false {
+	if (rejection instanceof PublishRefusedError && rejection.reason === "memory")
+		return false;
+	throw rejection;
+}
+
 async function claimAndRunReplied(connection: {
 	ping(): Promise<unknown>;
 }): Promise<void> {
