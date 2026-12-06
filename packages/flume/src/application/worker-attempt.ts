@@ -62,15 +62,16 @@ export class WorkerAttempt {
 
 		let envelope: Envelope;
 		this.stage = "envelope";
-		if (msg.invalidFrame) return this.parkUnreadable(msg.invalidFrame.cause);
+		if (msg.invalidFrame)
+			return this.parkOrDropUnreadable(msg.invalidFrame.cause);
 		try {
 			envelope = Envelope.parse(msg.body);
 		} catch (error) {
-			return this.parkUnreadable(error);
+			return this.parkOrDropUnreadable(error);
 		}
 
 		if (this.terms.retry.pastLimit(msg.deliveryCount))
-			return this.park({ cause: "delivery-limit" });
+			return this.parkOrDrop({ cause: "delivery-limit" });
 
 		return this.run(envelope);
 	}
@@ -133,18 +134,18 @@ export class WorkerAttempt {
 		error: unknown,
 		envelope: Envelope,
 	): Promise<void> {
-		if (this.stage === "decode") return this.parkUnreadable(error);
+		if (this.stage === "decode") return this.parkOrDropUnreadable(error);
 		if (this.stage === "admission") {
 			this.probe.failed(this.sub, this.msg, error, this.stage, this.invoked);
 			throw error;
 		}
 		if (this.permanent) {
 			this.probe.failed(this.sub, this.msg, error, this.stage, true);
-			return this.park({ cause: "permanent-failure" });
+			return this.parkOrDrop({ cause: "permanent-failure" });
 		}
 		if (this.terms.retry.exhaustedBy(this.attempt)) {
 			this.probe.failed(this.sub, this.msg, error, this.stage, true);
-			return this.park({ cause: "exhausted" });
+			return this.parkOrDrop({ cause: "exhausted" });
 		}
 
 		const delayMs = retryDelayMs({
@@ -160,7 +161,7 @@ export class WorkerAttempt {
 			})
 		) {
 			this.probe.failed(this.sub, this.msg, error, this.stage, true);
-			return this.park({ cause: "retention-deadline" });
+			return this.parkOrDrop({ cause: "retention-deadline" });
 		}
 
 		if (this.sub.delivery === DeliveryMode.Broadcast)
@@ -206,7 +207,7 @@ export class WorkerAttempt {
 		}
 	}
 
-	private async parkUnreadable(error: unknown): Promise<void> {
+	private async parkOrDropUnreadable(error: unknown): Promise<void> {
 		const { msg, sub } = this;
 		this.probe.failed(sub, msg, error, this.stage, this.invoked);
 		const provenance = msg.provenance && {
@@ -214,7 +215,7 @@ export class WorkerAttempt {
 			format: msg.invalidFrame?.format ?? ("native-body" as const),
 		};
 
-		return this.park({
+		return this.parkOrDrop({
 			cause:
 				error instanceof UnsupportedEnvelopeVersionError
 					? "unsupported-envelope-version"
@@ -236,7 +237,7 @@ export class WorkerAttempt {
 			this.probe.failed(sub, msg, error, this.stage, this.invoked);
 		}
 	}
-	private async park(source: ParkingSource): Promise<void> {
+	private async parkOrDrop(source: ParkingSource): Promise<void> {
 		if (this.sub.delivery === DeliveryMode.Broadcast)
 			return this.drop(source.cause);
 
