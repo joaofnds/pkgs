@@ -41,6 +41,7 @@ export class WorkerSubscription {
 	private waiting = false;
 	private closing?: Promise<void>;
 	private pulling?: Promise<void>;
+	private droppedCount = 0;
 	readonly observation: SubscriptionHealth;
 
 	constructor(
@@ -83,6 +84,14 @@ export class WorkerSubscription {
 
 	wait(): void {
 		this.waiting = true;
+	}
+
+	get dropped(): number {
+		return this.droppedCount;
+	}
+
+	countDropped(): void {
+		this.droppedCount++;
 	}
 
 	get acceptsDelivery(): boolean {

@@ -151,6 +151,17 @@ export class LoggingProbe implements Probe {
 		});
 	}
 
+	dropped(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		cause: ParkingCause,
+	): void | PromiseLike<void> {
+		return this.logger.error("flume.dropped", {
+			...this.context(sub, msg),
+			cause,
+		});
+	}
+
 	parkFailed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,

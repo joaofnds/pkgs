@@ -1,4 +1,4 @@
-import { DeadLetter, ParkingSource } from "../domain/dead-letter";
+import { DeadLetter, ParkingCause, ParkingSource } from "../domain/dead-letter";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Envelope } from "../domain/envelope";
 import { Event } from "../domain/event";
@@ -33,6 +33,7 @@ export class WorkerAttempt {
 		private readonly terms: GoverningTerms,
 		private readonly msg: DeliveredMessage,
 		private readonly signal: AbortSignal,
+		private readonly dropped: () => void,
 		private readonly codec: Codec,
 		private readonly clock: Clock,
 		private readonly probe: GuardedProbe,
@@ -186,6 +187,9 @@ export class WorkerAttempt {
 		}
 	}
 	private async park(source: ParkingSource): Promise<void> {
+		if (this.sub.delivery === DeliveryMode.Broadcast)
+			return this.drop(source.cause);
+
 		const { msg, sub } = this;
 		const destination = sub.parkingAddress(this.instanceId);
 		let hold: Hold;
@@ -207,6 +211,12 @@ export class WorkerAttempt {
 		}
 		if (hold === "held")
 			this.probe.parked(sub, msg, source.cause, this.invoked);
+	}
+	private async drop(cause: ParkingCause): Promise<void> {
+		if (!(await this.ack())) return;
+
+		this.dropped();
+		this.probe.dropped(this.sub, this.msg, cause, this.invoked);
 	}
 	private async parkExtended(
 		destination: ParkingAddress,

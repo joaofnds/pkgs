@@ -218,6 +218,21 @@ export class GuardedProbe {
 		);
 	}
 
+	dropped(
+		sub: Subscription,
+		msg: DeliveredMessage,
+		cause: ParkingCause,
+		handlerInvoked?: boolean,
+	): void {
+		observeSafely(() =>
+			this.delegate.dropped?.(
+				observeSubscription(sub),
+				observeDelivery(msg, "drop", handlerInvoked),
+				cause,
+			),
+		);
+	}
+
 	parkFailed(
 		sub: Subscription,
 		msg: DeliveredMessage,

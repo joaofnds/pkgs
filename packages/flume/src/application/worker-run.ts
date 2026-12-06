@@ -66,6 +66,7 @@ export class WorkerRun {
 			terms: GoverningTerms,
 			msg: DeliveredMessage,
 			signal: AbortSignal,
+			dropped: () => void,
 		) => Promise<void>,
 		private readonly probe: GuardedProbe,
 		private readonly lost: (sub: Subscription, resource: LostResource) => void,
@@ -77,6 +78,7 @@ export class WorkerRun {
 			subscriptions: Array.from(this.subscriptions.values(), (binding) => ({
 				...binding.observation.identity,
 				state: binding.state,
+				dropped: binding.dropped,
 			})),
 		};
 	}
@@ -235,7 +237,9 @@ export class WorkerRun {
 		return async (msg) => {
 			if (!this.open) await this.activation.promise;
 			if (this.open && binding.acceptsDelivery)
-				await this.process(binding.sub, governing, msg, binding.signal);
+				await this.process(binding.sub, governing, msg, binding.signal, () =>
+					binding.countDropped(),
+				);
 		};
 	}
 

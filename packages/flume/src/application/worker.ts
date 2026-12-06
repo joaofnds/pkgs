@@ -36,12 +36,13 @@ export class Worker {
 		this.retention = new TopicRetention(serverClock);
 		this.run = new WorkerRun(
 			consumer,
-			(sub, terms, msg, signal) =>
+			(sub, terms, msg, signal, dropped) =>
 				new WorkerAttempt(
 					sub,
 					terms,
 					msg,
 					signal,
+					dropped,
 					this.codec,
 					this.clock,
 					this.probe,

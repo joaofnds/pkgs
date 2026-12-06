@@ -28,6 +28,7 @@ export type DeliveryStage =
 	| "handler"
 	| "admission"
 	| "park"
+	| "drop"
 	| "nack"
 	| "extend"
 	| "ack";
@@ -140,6 +141,12 @@ export interface Probe {
 		error: FailureObservation,
 	): void;
 	parked(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		cause: ParkingCause,
+	): void;
+	/** A broadcast delivery that cannot run again was acknowledged without running further, since broadcast has no parking. `status()` counts it. */
+	dropped?(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
 		cause: ParkingCause,

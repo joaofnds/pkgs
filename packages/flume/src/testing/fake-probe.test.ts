@@ -139,6 +139,13 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 			expected: [{ sub, msg, cause: "exhausted" }],
 		};
 	},
+	dropped(probe) {
+		probe.dropped(sub, msg, "exhausted");
+		return {
+			recorded: probe.droppedCalls,
+			expected: [{ sub, msg, cause: "exhausted" }],
+		};
+	},
 	parkFailed(probe) {
 		probe.parkFailed(sub, msg, error);
 		return { recorded: probe.parkFailedCalls, expected: [{ sub, msg, error }] };

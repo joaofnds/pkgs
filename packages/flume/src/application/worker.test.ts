@@ -8,7 +8,6 @@ import {
 	PRODUCER_LENGTH_OFFSET,
 	VERSION,
 } from "../domain/envelope-format";
-import { MAX_NAME_LENGTH } from "../domain/name";
 import { PermanentFailure } from "../domain/permanent-failure";
 import {
 	type Bytes,
@@ -29,9 +28,7 @@ import {
 	EventId,
 	InvalidDeliveryError,
 	JsonCodec,
-	MAX_EVENT_ID_LENGTH,
 	MAX_LIVE_FRAME_BYTES,
-	MAX_PARKING_FRAME_BYTES,
 	MAX_PAYLOAD_BYTES,
 	type PreparedConsumer,
 	type Probe,
@@ -389,57 +386,79 @@ describe(Worker, () => {
 		expect([settledBeforeReply, delivery.acked]).toEqual([false, true]);
 	});
 
-	describe("when the largest encoded payload and scoped identity exhaust a broadcast delivery", () => {
-		let sub: Subscription;
-		let id: EventId;
-		let body: Bytes;
-		let delivery: FakeDeliveredMessage;
+	describe("when a broadcast delivery cannot run again", () => {
+		const permanent: EventHandler = {
+			handle(): Promise<void> {
+				throw new PermanentFailure("account closed");
+			},
+		};
 
-		beforeEach(async () => {
-			sub = subscription({ maxAttempts: 1, delivery: DeliveryMode.Broadcast });
-			await running(sub);
-			id = new EventId({
-				producer: "a".repeat(MAX_NAME_LENGTH.namespace),
-				value: "~".repeat(MAX_EVENT_ID_LENGTH),
-			});
-			body = new Envelope({
-				id,
-				dispatchedAt: clock.now(),
-				payload: new Uint8Array(MAX_PAYLOAD_BYTES).fill(0xff),
-			}).toBytes();
+		const fresh = (sub: Subscription, body: Bytes) =>
+			broker.deliverFresh(sub, { id: "1", body });
+		const second = (sub: Subscription, body: Bytes) =>
+			broker.redeliver(sub, { id: "1", body, count: 2 });
 
-			delivery = await broker.redeliver(sub, {
-				id: "position",
-				body,
-				count: 2,
-			});
-		});
+		it.each([
+			[
+				"a permanent failure",
+				{ handler: permanent },
+				fresh,
+				() => envelopeBytes({}),
+				"permanent-failure",
+			],
+			[
+				"an exhausting failure",
+				{ maxAttempts: 1 },
+				fresh,
+				() => envelopeBytes({}),
+				"exhausted",
+			],
+			[
+				"a count past its limit",
+				{ maxAttempts: 1 },
+				second,
+				() => envelopeBytes({}),
+				"delivery-limit",
+			],
+			[
+				"a malformed frame",
+				{},
+				fresh,
+				() => Uint8Array.of(3),
+				"invalid-envelope",
+			],
+			[
+				"a frame of an unsupported version",
+				{},
+				fresh,
+				() => Uint8Array.of(2),
+				"unsupported-envelope-version",
+			],
+		] as const)(
+			"drops it after %s, acknowledges it and counts it",
+			async (_, overrides, deliver, frame, cause) => {
+				handler.shouldFail = true;
+				const sub = subscription({
+					...overrides,
+					delivery: DeliveryMode.Broadcast,
+				});
+				const w = await running(sub);
 
-		it("fits the parked record within the parking frame bound", () => {
-			const [parked] = broker.publishedTo(sub.parkingAddress(INSTANCE));
+				const delivery = await deliver(sub, frame());
 
-			expect(parked.body.byteLength).toBeLessThanOrEqual(
-				MAX_PARKING_FRAME_BYTES,
-			);
-		});
-
-		it("parks the original event whole", () => {
-			const [parked] = broker.publishedTo(sub.parkingAddress(INSTANCE));
-			const original = DeadLetter.parse(parked.body);
-
-			expect(original.eventId).toEqual(id);
-			expect(original.body).toEqual(body);
-			expect(original.details).toEqual({
-				source: { cause: "delivery-limit" },
-				destination: sub.parkingAddress(INSTANCE),
-				deliveryCount: 2,
-				parkedAt: clock.now(),
-			});
-		});
-
-		it("settles the delivery through the park alone", () => {
-			expect(settlementOf(delivery)).toEqual(PARKED);
-		});
+				expect({
+					settlement: settlementOf(delivery),
+					parkedRecords: broker.publishedTo(sub.parkingAddress(INSTANCE)),
+					dropped: probe.droppedCalls.map((call) => call.cause),
+					counted: w.status().subscriptions.map((s) => s.dropped),
+				}).toEqual({
+					settlement: { acked: true, nacked: false, parked: false },
+					parkedRecords: [],
+					dropped: [cause],
+					counted: [1],
+				});
+			},
+		);
 	});
 
 	describe("when a malformed frame is redelivered", () => {

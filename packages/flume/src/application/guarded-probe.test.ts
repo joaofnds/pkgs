@@ -133,6 +133,10 @@ describe(GuardedProbe, () => {
 			call: (target, msg) => target.parked(sub, msg, "exhausted"),
 			recorded: (delegate) => delegate.parkedCalls,
 		},
+		dropped: {
+			call: (target, msg) => target.dropped(sub, msg, "exhausted"),
+			recorded: (delegate) => delegate.droppedCalls,
+		},
 		parkFailed: {
 			call: (target, msg) => target.parkFailed(sub, msg, new Error("boom")),
 			recorded: (delegate) => delegate.parkFailedCalls,

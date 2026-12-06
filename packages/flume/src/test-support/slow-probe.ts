@@ -75,6 +75,10 @@ export class SlowProbe implements Required<Probe> {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.parked(...args);
 	}
+	dropped(...args: Parameters<FakeProbe["dropped"]>): void {
+		this.clock.advance(SLOW_PROBE_CALL_MS);
+		this.recorded.dropped(...args);
+	}
 	parkFailed(...args: Parameters<FakeProbe["parkFailed"]>): void {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.parkFailed(...args);

@@ -49,6 +49,9 @@ export class ThrowingProbe implements Required<Probe> {
 	parked(): void {
 		throw new Error("probe boom");
 	}
+	dropped(): void {
+		throw new Error("probe boom");
+	}
 	parkFailed(): void {
 		throw new Error("probe boom");
 	}

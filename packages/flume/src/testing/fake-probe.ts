@@ -44,6 +44,12 @@ export interface ParkedCall {
 	cause: ParkingCause;
 }
 
+export interface DroppedCall {
+	sub: SubscriptionObservation;
+	msg: DeliveryObservation;
+	cause: ParkingCause;
+}
+
 export interface ParkFailedCall {
 	sub: SubscriptionObservation;
 	msg: DeliveryObservation;
@@ -69,6 +75,7 @@ export class FakeProbe implements Required<Probe> {
 	readonly failedCalls: FailedCall[] = [];
 	readonly ackFailedCalls: AckFailedCall[] = [];
 	readonly parkedCalls: ParkedCall[] = [];
+	readonly droppedCalls: DroppedCall[] = [];
 	readonly parkFailedCalls: ParkFailedCall[] = [];
 	readonly consumerEndings: ConsumerEndObservation[] = [];
 	readonly policyFailures: FailureObservation[] = [];
@@ -157,6 +164,14 @@ export class FakeProbe implements Required<Probe> {
 		cause: ParkingCause,
 	): void {
 		this.parkedCalls.push({ sub, msg, cause });
+	}
+
+	dropped(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		cause: ParkingCause,
+	): void {
+		this.droppedCalls.push({ sub, msg, cause });
 	}
 
 	parkFailed(
