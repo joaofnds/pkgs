@@ -235,12 +235,18 @@ export class Flume {
 			},
 			props.onConsumerEnded,
 		);
-		this.declarationWait = this.waitingDeclaration(
-			() => DECLARATION_REREAD_PERIOD_MS,
-		);
-		this.positionWait = this.waitingDeclaration((failedSettles) =>
-			reconnectDelayMs(random, failedSettles),
-		);
+		this.declarationWait = this.waitingDeclaration({
+			keeps: "declaration",
+			handOff: (subscription, mode) =>
+				this.positionWait.start([subscription], mode),
+			delayMs: () => DECLARATION_REREAD_PERIOD_MS,
+		});
+		this.positionWait = this.waitingDeclaration({
+			keeps: "position",
+			handOff: (subscription, mode) =>
+				this.declarationWait.start([subscription], mode),
+			delayMs: (failedSettles) => reconnectDelayMs(random, failedSettles),
+		});
 		this.entryReread = new EntryReread({
 			clock,
 			serverClock: this.serverClock,
@@ -682,9 +688,10 @@ export class Flume {
 	}
 
 	private waitingDeclaration(
-		delayMs: DeclarationWaitOptions["delayMs"],
+		cadence: Pick<DeclarationWaitOptions, "keeps" | "handOff" | "delayMs">,
 	): DeclarationWait {
 		return new DeclarationWait({
+			...cadence,
 			clock: this.clock,
 			declarer: this.declarer,
 			admit: (subscription, { terms, retentions }) =>
@@ -701,7 +708,6 @@ export class Flume {
 					cause,
 				),
 			drifted: (drift) => this.drift.add(drift),
-			delayMs,
 		});
 	}
 
@@ -810,8 +816,8 @@ export class Flume {
 				{ waiting: [...waiting, ...refused], ended, terms, retentions },
 				signal,
 			);
-			this.declarationWait.start(waiting);
-			this.positionWait.start(refused);
+			this.declarationWait.start(waiting, mode);
+			this.positionWait.start(refused, mode);
 			this.entryReread.start();
 			this.sweeper.start();
 		} catch (failure) {

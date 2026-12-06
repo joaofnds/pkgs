@@ -9,12 +9,14 @@ import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopologyDriftObservation } from "../ports/probe";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
+import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { UNGUARDED } from "../testing/fake-topology-store";
 import { RecordingHandler } from "../testing/recording-handler";
+import { DeclarationMode } from "./declaration-mode";
 import { DeclarationWait } from "./declaration-wait";
 import { Declarer } from "./declarer";
 import { TopologyEnd } from "./topology-end";
@@ -30,6 +32,7 @@ describe(DeclarationWait, () => {
 	let refused: { subscription: Subscription; cause: unknown }[];
 	let failed: { subscription: Subscription; cause: unknown }[];
 	let drift: TopologyDriftObservation[];
+	let handedOff: { subscription: Subscription; mode: DeclarationMode }[];
 	let wait: DeclarationWait;
 	let charge: Subscription;
 
@@ -42,6 +45,7 @@ describe(DeclarationWait, () => {
 		refused = [];
 		failed = [];
 		drift = [];
+		handedOff = [];
 		wait = waiting(() => 60_000);
 		charge = billing("charge");
 	});
@@ -49,6 +53,10 @@ describe(DeclarationWait, () => {
 	function waiting(delayMs: (failedSettles: number) => number) {
 		return new DeclarationWait({
 			clock,
+			keeps: "declaration",
+			handOff: (subscription, mode) => {
+				handedOff.push({ subscription, mode });
+			},
 			declarer: new Declarer(store),
 			admit: async (subscription) => {
 				admitted.push(subscription);
@@ -106,7 +114,7 @@ describe(DeclarationWait, () => {
 	}
 
 	it("admits a subscription once its topic is declared and a period passes", async () => {
-		wait.start([charge]);
+		wait.start([charge], "create");
 		await ownerDeclaresTopic();
 
 		await periodPasses();
@@ -116,7 +124,7 @@ describe(DeclarationWait, () => {
 
 	it("waits the delay its failed settles call for before each settle", async () => {
 		wait = waiting((failedSettles) => [1_000, 5_000][failedSettles]);
-		wait.start([charge]);
+		wait.start([charge], "create");
 		clock.advance(1_000);
 		await nextTurn();
 		await ownerDeclaresTopic();
@@ -130,9 +138,44 @@ describe(DeclarationWait, () => {
 		expect({ early, admitted }).toEqual({ early: [], admitted: [charge] });
 	});
 
+	it("settles a verifying start without writing the subscription's entry", async () => {
+		wait.start([charge], "verify");
+		await ownerDeclaresTopic();
+
+		await periodPasses();
+
+		expect({
+			admitted,
+			entry: server.subscriptionEntry("orders", "billing", "charge"),
+		}).toEqual({ admitted: [], entry: undefined });
+	});
+
+	describe("when the server refuses the subscription's position", () => {
+		it("hands the subscription over to the wait for positions", async () => {
+			const refresh = new Subscription({
+				topic,
+				namespace: "billing",
+				name: "refresh-cache",
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 1 }),
+				delivery: DeliveryMode.Broadcast,
+			});
+			wait.start([refresh], "create");
+			await ownerDeclaresTopic();
+			server.failPositionCreatesWith(new TopologyWriteRefusedError("memory"));
+
+			await periodPasses();
+
+			expect({ handedOff, pending: clock.pendingTimers }).toEqual({
+				handedOff: [{ subscription: refresh, mode: "create" }],
+				pending: 0,
+			});
+		});
+	});
+
 	describe("when the entry a re-read finds records other settings", () => {
 		beforeEach(async () => {
-			wait.start([charge]);
+			wait.start([charge], "create");
 			await ownerDeclaresTopic([billing("charge", "new", 3)]);
 
 			await periodPasses();
@@ -160,7 +203,7 @@ describe(DeclarationWait, () => {
 		it("ends it as lost instead of admitting it", async () => {
 			await ownerDeclaresTopic([charge]);
 			server.deletePosition(charge);
-			wait.start([charge]);
+			wait.start([charge], "create");
 
 			await periodPasses();
 
@@ -175,7 +218,7 @@ describe(DeclarationWait, () => {
 		const reset = new Error("connection reset");
 
 		beforeEach(async () => {
-			wait.start([charge]);
+			wait.start([charge], "create");
 			await ownerDeclaresTopic();
 			store.failNextRead(reset);
 
@@ -196,7 +239,7 @@ describe(DeclarationWait, () => {
 	describe("when the broker refuses a re-read for permission", () => {
 		it("refuses the subscription instead of waiting on", async () => {
 			const refusal = new TopologyReadRefusedError("permission");
-			wait.start([charge]);
+			wait.start([charge], "create");
 			store.failNextRead(refusal);
 
 			await periodPasses();
@@ -213,7 +256,7 @@ describe(DeclarationWait, () => {
 	describe("when a re-read refuses the subscription's declaration", () => {
 		it("refuses it instead of admitting it", async () => {
 			const archive = billing("archive", "retained");
-			wait.start([archive]);
+			wait.start([archive], "create");
 			await ownerDeclaresTopic();
 
 			await periodPasses();
@@ -236,7 +279,7 @@ describe(DeclarationWait, () => {
 	describe("when the re-read of one subscription fails", () => {
 		it("admits the others the same period", async () => {
 			const refund = billing("refund");
-			wait.start([charge, refund]);
+			wait.start([charge, refund], "create");
 			await ownerDeclaresTopic();
 			store.failNextRead(new Error("connection reset"));
 
@@ -248,7 +291,24 @@ describe(DeclarationWait, () => {
 
 	describe("when stopped", () => {
 		it("leaves no re-read pending", () => {
-			wait.start([charge]);
+			wait.start([charge], "create");
+
+			wait.stop();
+
+			expect(clock.pendingTimers).toBe(0);
+		});
+
+		it("schedules nothing for a subscription handed over after it stopped", () => {
+			wait.stop();
+
+			wait.start([charge], "create");
+
+			expect(clock.pendingTimers).toBe(0);
+		});
+
+		it("leaves no re-read of an earlier start pending", () => {
+			wait.start([charge], "create");
+			wait.start([billing("refund")], "create");
 
 			wait.stop();
 
@@ -258,7 +318,7 @@ describe(DeclarationWait, () => {
 
 	describe("when stopped during a re-read", () => {
 		it("schedules no further re-read", async () => {
-			wait.start([charge]);
+			wait.start([charge], "create");
 			store.hold();
 			clock.advance(60_000);
 

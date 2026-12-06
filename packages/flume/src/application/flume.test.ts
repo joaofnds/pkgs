@@ -48,6 +48,7 @@ import {
 	TruncatedDeadLetterError,
 	WorkerStopFailedError,
 } from "../index";
+import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
 import { ParkingLostError } from "../ports/parking-lost-error";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { SystemRandom } from "../random/system-random";
@@ -3236,6 +3237,26 @@ describe(Flume, () => {
 				}
 
 				expect(refresh.state).toEqual({ status: "starting" });
+			});
+
+			it("retries at the reconnect delay a position refused once its waiting topic is declared", async () => {
+				const memoryFalls = server.failPositionCreatesWith(memory);
+				const refresh = flume.on(
+					"orders",
+					"refresh-cache",
+					new RecordingHandler(),
+					{ delivery: DeliveryMode.Broadcast },
+				);
+				await flume.start();
+				await declaredByAnotherNamespace("orders");
+				clock.advance(DECLARATION_REREAD_PERIOD_MS);
+				await nextTurn();
+
+				memoryFalls();
+				clock.advance(MAX_RECONNECT_DELAY_MS);
+				await nextTurn();
+
+				expect(refresh.state).toEqual({ status: "running" });
 			});
 
 			it("leaves no retry pending once stopped", async () => {
