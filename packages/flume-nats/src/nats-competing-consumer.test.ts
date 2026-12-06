@@ -6,6 +6,7 @@ import {
 	extensionIntervalMs,
 	MAX_LEASE_MS,
 	MIN_LEASE_MS,
+	ParkingLostError,
 	RetryPolicy,
 	Subscription,
 	Topic,
@@ -430,7 +431,7 @@ describe(NatsCompetingConsumer, () => {
 		}
 
 		it("ends the subscription as lost when its parking stream is gone", async () => {
-			const lost = new TopologyLostError();
+			const lost = new ParkingLostError();
 
 			const subject = await failedPark(lost);
 
