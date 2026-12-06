@@ -175,7 +175,7 @@ export const recordEntryCases = {
 				topic: other,
 				afterMs: MIN_RETENTION_AGE_MS + LONGEST_SWEEP_PERIOD_MS,
 			});
-			await fixture.elapse(LONGEST_SWEEP_PERIOD_MS);
+			await fixture.elapse(2 * LONGEST_SWEEP_PERIOD_MS);
 
 			assertClaim({
 				claim:
