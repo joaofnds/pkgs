@@ -139,7 +139,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 			}
 			if (chunk.kind === "done") return;
 
-			const recorded = await this.transactions.run((connection) =>
+			const recorded = await this.recording((connection) =>
 				recordCounts(connection, topic, chunk.intent, chunk.counts),
 			);
 			for (const gap of recorded) counted(gap);
@@ -163,7 +163,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 			const chunk = await this.transactions.run((connection) =>
 				trimParkingChunk(connection, subscription, cutoff, exact),
 			);
-			const recorded = await this.transactions.run((connection) =>
+			const recorded = await this.recording((connection) =>
 				recordExpiry(connection, subscription, chunk),
 			);
 			for (const expiry of recorded) expired(expiry);
@@ -212,15 +212,29 @@ export class RedisRetentionSweep implements RetentionSweep {
 
 			const park = message.park;
 			if (park === undefined) {
-				const settled = await this.transactions.run((connection) =>
+				const settled = await this.recording((connection) =>
 					settleTopicIntent(connection, topic, id),
 				);
 				for (const gap of settled) counted(gap);
 			} else {
-				const settled = await this.transactions.run((connection) =>
+				const settled = await this.recording((connection) =>
 					settleParkingIntent(connection, topic, id, String(park)),
 				);
 				for (const expiry of settled) expired(expiry);
+			}
+		}
+	}
+
+	/** A write to the intent stream after the watch aborts the section, which then reads the intent again, so another sweep's intent costs no count. */
+	private async recording<T>(
+		section: (connection: RedisConnection) => Promise<T>,
+	): Promise<T> {
+		for (let retries = 0; ; retries += 1) {
+			try {
+				return await this.transactions.run(section);
+			} catch (cause) {
+				if (!(cause instanceof WatchError) || retries === CHUNK_RETRIES)
+					throw cause;
 			}
 		}
 	}
@@ -413,9 +427,8 @@ async function recordCounts(
 	await connection.watch(sweepIntentKey(topic));
 	if (!(await intentStands(connection, topic, intent))) return [];
 
-	return (await committed(connection, topic, intent, counts.map(gapIncrement)))
-		? counts
-		: [];
+	await committed(connection, topic, intent, counts.map(gapIncrement));
+	return counts;
 }
 
 interface ParkingChunk {
@@ -457,29 +470,23 @@ async function recordExpiry(
 
 	const expiries: ParkedExpiry[] =
 		removed > 0 ? [{ subscription, count: removed, bound: "exact" }] : [];
-	return (await committed(
-		connection,
-		topic,
-		intent,
-		expiries.map(expiryIncrement),
-	))
-		? expiries
-		: [];
+	await committed(connection, topic, intent, expiries.map(expiryIncrement));
+	return expiries;
 }
 
-/** Adds the increments to the totals and removes the intent in one transaction, unless a write to the intent stream aborted it. */
+/** Adds the increments to the totals and removes the intent in one transaction, which a write to the intent stream after the watch aborts. */
 async function committed(
 	connection: RedisConnection,
 	topic: Topic,
 	intent: string,
 	increments: readonly Increment[],
-): Promise<boolean> {
+): Promise<void> {
 	const transaction = connection.multi();
 	for (const { field, count } of increments)
 		transaction.hIncrBy(gapsKey(topic), field, count);
 	transaction.xDel(sweepIntentKey(topic), intent);
 
-	return committedUnlessSettled(transaction);
+	await transaction.exec();
 }
 
 function gapIncrement(gap: SweptGap): Increment {
@@ -575,9 +582,8 @@ async function settleTopicIntent(
 			: [{ subscription, cause: "unknown", count: 1, bound: "unknown" }];
 	});
 
-	return (await committed(connection, topic, intent, counts.map(gapIncrement)))
-		? counts
-		: [];
+	await committed(connection, topic, intent, counts.map(gapIncrement));
+	return counts;
 }
 
 /** A parking intent names its subscription, whose parking lost an unknown number of expired messages. */
@@ -595,14 +601,8 @@ async function settleParkingIntent(
 		subscription === undefined
 			? []
 			: [{ subscription, count: 1, bound: "unknown" }];
-	return (await committed(
-		connection,
-		topic,
-		intent,
-		expiries.map(expiryIncrement),
-	))
-		? expiries
-		: [];
+	await committed(connection, topic, intent, expiries.map(expiryIncrement));
+	return expiries;
 }
 
 async function intentStands(
@@ -616,19 +616,6 @@ async function intentStands(
 		intent,
 	);
 	return (entries ?? []).length > 0;
-}
-
-/** A write to the intent stream after the watch aborts the transaction, and a later sweep settles what it left. */
-async function committedUnlessSettled(transaction: {
-	exec(): Promise<unknown>;
-}): Promise<boolean> {
-	try {
-		await transaction.exec();
-		return true;
-	} catch (cause) {
-		if (!(cause instanceof WatchError)) throw cause;
-		return false;
-	}
 }
 
 function serverTimeMs([seconds, micros]: readonly unknown[]): number {

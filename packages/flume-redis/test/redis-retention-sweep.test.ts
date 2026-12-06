@@ -33,7 +33,7 @@ const STORED_AT_MS = [1_000, 2_000, 3_000, 4_000, 5_000];
 const CUTOFF_MS = 4_000;
 const PERIOD_MS = 60_000;
 const SHORT_PERIOD_MS = 5;
-/** The first chunk of a sweep over the five stored messages trims nothing, since their one node holds messages inside the age. */
+/** The first chunk of a sweep over the five stored or parked messages trims nothing, since their one node holds messages inside the age. */
 const SECOND_CHUNK = 2;
 /** A node and a half under the server's default of 100 messages a node, so an approximate trim at 121 leaves the second node whole. */
 const NODE_AND_A_HALF_MS = Array.from({ length: 150 }, (_, index) => index + 1);
@@ -157,6 +157,18 @@ function settlingAround(
 			};
 		},
 	});
+}
+
+/** Runs `action` on the call numbered `call` alone. */
+function onCall(
+	call: number,
+	action: () => Promise<unknown>,
+): () => Promise<unknown> {
+	let calls = 0;
+	return async () => {
+		calls += 1;
+		if (calls === call) await action();
+	};
 }
 
 function exact(count: number): GapCount {
@@ -984,6 +996,85 @@ describe(RedisRetentionSweep, () => {
 				}).toEqual({ parked: undefined, expired: [] });
 			},
 		);
+	});
+
+	describe("when another sweep writes an intent of its own as this one commits its counts", () => {
+		it("records its counts all the same", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			const contended = new RedisRetentionSweep(
+				control,
+				new RedisTransactions(
+					settlingAround(
+						transaction,
+						onCall(SECOND_CHUNK, () => intentWrittenAgo(topic, 0)),
+						{ command: "xRange", when: "after" },
+					),
+				),
+			);
+
+			await sweepOf(topic, { by: contended });
+
+			expect(await totalsOf(topic, "charge")).toEqual({
+				...NOTHING,
+				neverDelivered: exact(3),
+			});
+		});
+
+		it("records its expired parked messages all the same", async () => {
+			const topic = uniqueTopic();
+			await parked(charge(topic));
+			const contended = new RedisRetentionSweep(
+				control,
+				new RedisTransactions(
+					settlingAround(
+						transaction,
+						onCall(SECOND_CHUNK, () => intentWrittenAgo(topic, 0)),
+						{ command: "xRange", when: "after" },
+					),
+				),
+			);
+
+			await sweepOf(topic, {
+				by: contended,
+				parkings: [{ subscription: charge(topic), cutoffMs: CUTOFF_MS }],
+			});
+
+			expect(await expiredOf(topic, "charge")).toEqual({
+				expired: 3,
+				unknown: 0,
+			});
+		});
+
+		it("gives up a sweep whose count write other intents abort more than 10 times", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			let attempts = 0;
+			const contended = new RedisRetentionSweep(
+				control,
+				new RedisTransactions(
+					settlingAround(
+						transaction,
+						async () => {
+							attempts += 1;
+							await intentWrittenAgo(topic, 0);
+						},
+						{ command: "xRange", when: "after" },
+					),
+				),
+			);
+
+			const failure = await sweepOf(topic, { by: contended }).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+			expect({ failure, attempts }).toEqual({
+				failure: expect.any(WatchError),
+				attempts: 11,
+			});
+		});
 	});
 
 	describe("when a subscription's parking holds messages past its parking age", () => {
