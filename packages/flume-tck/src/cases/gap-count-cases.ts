@@ -10,6 +10,7 @@ import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 
 const EMITTED = 3;
+const SWEEPERS = 2;
 /** The longest period a sweep of a topic with the shortest age waits, a tenth of that age. */
 const LONGEST_SWEEP_PERIOD_MS = MIN_RETENTION_AGE_MS / 10;
 /** Long enough for every message to pass its age and for two sweeps to run after that. */
@@ -135,6 +136,53 @@ export const exactGapCountCases = {
 					totals: expected,
 					reported: expected,
 					settlementFailures: 0,
+				},
+			});
+		},
+	"leaves the gap totals of a topic two instances sweep at once equal to what the sweeps removed":
+		async (fixture: ContractFixture) => {
+			const rendezvous = fixture.sweepRendezvous(SWEEPERS);
+			const probes = Array.from({ length: SWEEPERS }, () => new FakeProbe());
+			const sweepers = probes.map((probe) =>
+				fixture.instance({ probe, sweeps: rendezvous }),
+			);
+			for (const app of sweepers)
+				app.topic(fixture.topic, {
+					retention: Retention.window({ maxAgeMs: MIN_RETENTION_AGE_MS }),
+				});
+			await Promise.all(sweepers.map((app) => app.start()));
+			for (let event = 1; event <= EMITTED; event += 1)
+				await sweepers[0].emit(fixture.topic, event);
+			const late = fixture.instance();
+			late.on(fixture.topic, "late", fixture.handler(), { from: "retained" });
+			await late.declare();
+
+			await fixture.poll(
+				"a sweep counts what it removed",
+				() => totalsOf(sweepers[0], "late").neverDelivered.count > 0,
+				{ afterMs: AGE_PASSED_AND_SWEPT_MS },
+			);
+			const counting = rendezvous.rounds;
+			await fixture.until(
+				"both instances sweep again and read the totals that sweep leaves",
+				() => rendezvous.finished.items.some((round) => round > counting + 1),
+				{ afterMs: 2 * LONGEST_SWEEP_PERIOD_MS },
+			);
+
+			const removed = {
+				neverDelivered: counted(EMITTED, fixture.gapCountBound),
+				removedWhilePending: NONE,
+			};
+			assertClaim({
+				claim:
+					"two instances sweeping a topic at once leave each instance's totals and the gap events of both probes counting each removed message once",
+				actual: {
+					totals: sweepers.map((app) => totalsOf(app, "late")),
+					reported: reportedOf(probes, "late"),
+				},
+				expected: {
+					totals: sweepers.map(() => removed),
+					reported: removed,
 				},
 			});
 		},

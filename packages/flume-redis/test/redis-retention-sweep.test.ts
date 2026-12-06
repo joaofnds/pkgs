@@ -1281,4 +1281,26 @@ describe(RedisRetentionSweep, () => {
 			},
 		);
 	});
+
+	describe("when its period passes while a chunk runs", () => {
+		it("finishes that chunk and starts no other", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic, NODE_AND_A_HALF_MS);
+			const ended = new AbortController();
+			const ending = new RedisRetentionSweep(
+				control,
+				new RedisTransactions(
+					readingBeforeChunk(transaction, 1, async () => ended.abort()),
+				),
+			);
+
+			await sweepOf(topic, {
+				by: ending,
+				cutoffMs: 121,
+				signal: ended.signal,
+			});
+
+			expect(await remaining(topic)).toEqual(ids.slice(100));
+		});
+	});
 });

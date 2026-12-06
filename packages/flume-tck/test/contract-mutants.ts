@@ -10,6 +10,7 @@ import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { AnswersHeldWhenFenced } from "./mutants/answers-held-when-fenced";
 import { CapsTheFleet, FleetSeats } from "./mutants/caps-the-fleet";
 import { ConnectsOnce } from "./mutants/connects-once";
+import { CountsAnotherSweepsRemovals } from "./mutants/counts-another-sweeps-removals";
 import { CountsEveryDeliveryAsFirst } from "./mutants/counts-every-delivery-as-first";
 import { CountsEveryRemovalAsNeverDelivered } from "./mutants/counts-every-removal-as-never-delivered";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
@@ -88,6 +89,17 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 				new CountsEveryRemovalAsNeverDelivered(healthy),
 			failsOn:
 				"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, each count under the broker's bound, the probes' gap events add up to the same counts, and the held delivery still settles",
+		},
+	"leaves the gap totals of a topic two instances sweep at once equal to what the sweeps removed":
+		{
+			decorator: () => {
+				const last = new Map();
+				const recounted = new Map<string, number>();
+				return (healthy) =>
+					new CountsAnotherSweepsRemovals(healthy, last, recounted);
+			},
+			failsOn:
+				"two instances sweeping a topic at once leave each instance's totals and the gap events of both probes counting each removed message once",
 		},
 	"writes each entry of a first declaration with its owner and the server time":
 		{
