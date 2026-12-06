@@ -85,10 +85,15 @@ export const redis: BrokerProfile = {
 				instanceId: string,
 			) => {
 				const client = await connected();
-				await client.xGroupDestroy(
-					topicStreamKey(subscription.topic),
-					positionOf(subscription, instanceId).group,
-				);
+				const stream = topicStreamKey(subscription.topic);
+				try {
+					await client.xGroupDestroy(
+						stream,
+						positionOf(subscription, instanceId).group,
+					);
+				} catch (cause) {
+					if ((await client.exists(stream)) === 1) throw cause;
+				}
 			},
 			instancePositionRemoved: async (
 				subscription: Subscription,
