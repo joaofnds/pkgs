@@ -443,6 +443,27 @@ describe(Dispatcher, () => {
 		},
 	);
 
+	it("resolves a publish the broker confirms in the last millisecond of its deadline, and keeps it resolved once the deadline passes", async () => {
+		broker.holdPublishes();
+		const emitted = dispatcher()
+			.dispatch(topic, {})
+			.then(
+				() => "confirmed",
+				(error: unknown) => error,
+			);
+		await broker.publishesHeld(1);
+		clock.advance(5_000 - 1);
+
+		broker.heldPublishes[0].confirm();
+		const outcome = await emitted;
+		clock.advance(1);
+
+		expect({ outcome, unknown: probe.publishFailedCalls }).toEqual({
+			outcome: "confirmed",
+			unknown: [],
+		});
+	});
+
 	describe("when the publish deadline is outside 100 to 10000 ms", () => {
 		it.each([99, 10_001, 1_000.5, Number.NaN])(
 			"refuses %p as its publish deadline",

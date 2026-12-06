@@ -10,6 +10,7 @@ import {
 	DeliveryMode,
 	EventId,
 	FlumeInstance,
+	MAX_PUBLISH_DEADLINE_MS,
 	ParkingStore,
 	PreparedConsumer,
 	PublishRefusedError,
@@ -60,6 +61,9 @@ import {
 	reachedStreamLimit,
 	streamIsMissing,
 } from "./publish-failure";
+
+/** No shorter than the longest publish deadline, so the dispatcher's deadline, not the client's, decides when an emit is unknown. */
+export const PUBLISH_REQUEST_TIMEOUT_MS = MAX_PUBLISH_DEADLINE_MS;
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 	return (instance) => new NatsBroker(instance, options);
@@ -158,6 +162,7 @@ export class NatsBroker implements Broker {
 		try {
 			await session.client.publish(topicSubject(topic), body, {
 				expect: { streamName: stream },
+				timeout: PUBLISH_REQUEST_TIMEOUT_MS,
 				...deduplicated,
 			});
 		} catch (cause) {
@@ -171,6 +176,7 @@ export class NatsBroker implements Broker {
 			)
 				throw new PublishRejectedError("lost", eventId, cause);
 
+			await outboundSettled(session.connection);
 			throw cause;
 		}
 	}
@@ -305,4 +311,15 @@ export class NatsBroker implements Broker {
 		if (!this.session) throw new NatsBrokerNotConnectedError();
 		return this.session;
 	}
+}
+
+/**
+ * Waits until a publish whose outcome is unknown has left the client: a
+ * flush round trip completes once the server has read everything sent
+ * before it, and the client discards its outbound buffer, failing the
+ * flush, when it dials again. A close settles nothing, so it ends the
+ * wait too.
+ */
+async function outboundSettled(connection: NatsConnection): Promise<void> {
+	await Promise.race([connection.flush(), connection.closed()]).catch(() => {});
 }
