@@ -21,6 +21,7 @@ import {
 	refusedForMemory,
 } from "./redis-connection";
 import {
+	gapsKey,
 	groupName,
 	parkingStreamKey,
 	redriveStreamKey,
@@ -28,6 +29,7 @@ import {
 	subscriptionEntryKey,
 	subscriptionIndexKey,
 	subscriptionOfGroup,
+	sweepIntentKey,
 	topicEntryKey,
 	topicStreamKey,
 } from "./redis-keys";
@@ -215,6 +217,8 @@ export class RedisTopologyStore implements TopologyStore {
 			topicStreamKey(topic),
 			subscriptionIndexKey(topic),
 			retainedStartsKey(topic),
+			gapsKey(topic),
+			sweepIntentKey(topic),
 		]);
 	}
 
