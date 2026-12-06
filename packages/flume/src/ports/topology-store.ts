@@ -69,6 +69,8 @@ export interface TopologyStore {
 	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource>;
 	/** A topic another writer created first counts as created. */
 	createTopic(declaration: TopicDeclaration): Promise<void>;
+	/** Changes in place each limit of the topic the broker enforces to the declared one. */
+	reconcileTopic(declaration: TopicDeclaration): Promise<void>;
 	inspectPosition(subscription: Subscription): Promise<PositionResource>;
 	/**
 	 * A position another writer created first counts as created. Rejects with

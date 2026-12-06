@@ -105,6 +105,7 @@ interface EntryPlan {
 	readonly source: EntrySource;
 	readonly step: Reconciliation;
 	readonly create: () => Promise<Settled>;
+	readonly changeInPlace: () => Promise<void>;
 }
 
 export class Declarer {
@@ -202,8 +203,11 @@ export class Declarer {
 		const topicPlans: [TopicDeclaration, EntryPlan][] = [];
 		for (const topic of declaration.topics) {
 			const own = TopologyEntry.forTopic(topic, declaredAt);
-			const plan = await this.plan(topicAddress(topic), own, () =>
-				this.declareTopic(topic, declaredAt, false),
+			const plan = await this.plan(
+				topicAddress(topic),
+				own,
+				() => this.declareTopic(topic, declaredAt, false),
+				() => this.store.reconcileTopic(topic),
 			);
 			topicPlans.push([topic, plan]);
 		}
@@ -214,6 +218,7 @@ export class Declarer {
 				{ kind: "subscription", subscription },
 				own,
 				() => this.createSubscription(subscription, declaredAt),
+				async () => {},
 			);
 			subscriptionPlans.push([subscription, plan]);
 		}
@@ -231,6 +236,7 @@ export class Declarer {
 		address: TopologyEntryAddress,
 		own: TopologyEntry,
 		create: EntryPlan["create"],
+		changeInPlace: EntryPlan["changeInPlace"],
 	): Promise<EntryPlan> {
 		const stored = await this.store.readEntry(address);
 
@@ -240,6 +246,7 @@ export class Declarer {
 			source: sourceOf(address),
 			step: reconciliation(stored, own, address.kind),
 			create,
+			changeInPlace,
 		};
 	}
 
@@ -249,6 +256,7 @@ export class Declarer {
 		source,
 		step: first,
 		create,
+		changeInPlace,
 	}: EntryPlan): Promise<Settled> {
 		let step = first;
 
@@ -257,6 +265,7 @@ export class Declarer {
 			if (step.kind === "foreign")
 				return { kind: "declared", drift: observed(step.drift, source) };
 
+			await changeInPlace();
 			const next = step.next.encode();
 			if (await this.store.replaceEntry(address, step.current, next))
 				return { kind: "declared", drift: [] };

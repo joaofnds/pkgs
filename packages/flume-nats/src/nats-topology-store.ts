@@ -188,6 +188,17 @@ export class NatsTopologyStore implements TopologyStore {
 		}
 	}
 
+	async reconcileTopic(declaration: TopicDeclaration): Promise<void> {
+		const { manager } = this.session();
+		const name = topicStreamName(declaration.topic);
+		const { config } = await manager.streams.info(name);
+
+		await manager.streams.update(name, {
+			...config,
+			...topicStreamConfig(declaration, this.replicas),
+		});
+	}
+
 	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
 		try {
 			const { manager } = this.session();

@@ -132,6 +132,8 @@ export class RedisTopologyStore implements TopologyStore {
 		);
 	}
 
+	async reconcileTopic(): Promise<void> {}
+
 	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
 		const stream = topicStreamKey(subscription.topic);
 		if (!(await this.streamPresent(stream))) return ABSENT;

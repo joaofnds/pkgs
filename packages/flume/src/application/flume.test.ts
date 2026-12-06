@@ -3246,6 +3246,11 @@ describe(Flume, () => {
 		describe("with reconcile", () => {
 			const hourly = Retention.untilAcknowledged({ maxAgeMs: 3_600_000 });
 			const daily = Retention.untilAcknowledged({ maxAgeMs: 86_400_000 });
+			const orders = new Topic("orders");
+
+			function capped(maxEntries: number): Retention {
+				return Retention.window({ maxAgeMs: 3_600_000, maxEntries });
+			}
 
 			async function declaredEarlier(
 				declare: (earlier: Flume) => void,
@@ -3306,6 +3311,18 @@ describe(Flume, () => {
 						},
 					},
 				);
+			});
+
+			it("changes the limits the broker holds for an owned topic in place", async () => {
+				await declaredEarlier((earlier) =>
+					earlier.topic("orders", { retention: capped(1) }),
+				);
+				server.append(orders, new Uint8Array([1]), 0);
+				flume.topic("orders", { retention: capped(2) });
+
+				await flume.declare({ reconcile: true });
+
+				expect(server.isFull(orders, new Uint8Array([2]))).toBe(false);
 			});
 
 			it("declares a registered subscription that has no entry yet", async () => {
@@ -3417,6 +3434,19 @@ describe(Flume, () => {
 					await flume.declare({ reconcile: true });
 
 					expect(server.topicEntry("orders")).toEqual(orders);
+				});
+
+				it("leaves the limits the broker holds for it as they are", async () => {
+					await declaredEarlier(
+						(earlier) => earlier.topic("orders", { retention: capped(1) }),
+						"shipping",
+					);
+					server.append(orders, new Uint8Array([1]), 0);
+					flume.topic("orders", { retention: capped(2) });
+
+					await flume.declare({ reconcile: true });
+
+					expect(server.isFull(orders, new Uint8Array([2]))).toBe(true);
 				});
 
 				it("reports each setting its entry holds differently as drift", async () => {

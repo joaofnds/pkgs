@@ -82,6 +82,11 @@ export class FakeTopologyStore implements TopologyStore {
 		this.server.createTopic(declaration.topic, declaration.retention);
 	}
 
+	async reconcileTopic(declaration: TopicDeclaration): Promise<void> {
+		await this.guards.everyOtherCall();
+		this.server.reconcileTopic(declaration.topic, declaration.retention);
+	}
+
 	async inspectPosition(subscription: Subscription): Promise<BrokerResource> {
 		await this.guards.everyOtherCall();
 		return this.server.inspectPosition(subscription);

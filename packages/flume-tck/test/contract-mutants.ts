@@ -44,6 +44,7 @@ import { PublishesTwice } from "./mutants/publishes-twice";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
 import { ReadsEveryRouteAsTopic } from "./mutants/reads-every-route-as-topic";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
+import { ReconcilesNoTopics } from "./mutants/reconciles-no-topics";
 import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
 import { RedrivesToTheTopic } from "./mutants/redrives-to-the-topic";
 import { RedrivesUnreadableEntries } from "./mutants/redrives-unreadable-entries";
@@ -646,6 +647,15 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		decorator: () => (healthy) => new CreatesTopicsWithoutLimits(healthy),
 		failsOn:
 			"an emit that would take the topic past maxBytes is refused as full",
+	},
+	"admits an emit below the maxEntries a reconcile raised": {
+		decorator: () => (healthy) => new ReconcilesNoTopics(healthy),
+		failsOn:
+			"an emit to a topic below the maxEntries a reconcile raised is stored",
+	},
+	"admits an emit within the maxBytes a reconcile raised": {
+		decorator: () => (healthy) => new ReconcilesNoTopics(healthy),
+		failsOn: "an emit within the maxBytes a reconcile raised is stored",
 	},
 	"removes a message from an untilAcknowledged topic once every subscription acknowledged it":
 		{

@@ -218,6 +218,10 @@ export class FakeServer {
 		this.retentions.set(topic.name, retention);
 	}
 
+	reconcileTopic(topic: Topic, retention: Retention): void {
+		this.retentions.set(topic.name, retention);
+	}
+
 	/** Whether storing `body` would take the topic past the limits it caps, as a server that discards new messages at its limits refuses them. */
 	isFull(topic: Topic, body: Bytes): boolean {
 		const retention = this.retentions.get(topic.name);

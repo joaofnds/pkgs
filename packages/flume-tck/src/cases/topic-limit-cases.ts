@@ -9,6 +9,7 @@ import { ContractFixture } from "../contract-fixture";
 import { outcomeOf } from "../outcome";
 
 const HOUR_MS = 60 * 60 * 1000;
+const RAISED_MAX_BYTES = 1_000_000;
 
 function refusalReason(outcome: unknown): unknown {
 	return outcome instanceof PublishRefusedError ? outcome.reason : outcome;
@@ -22,6 +23,15 @@ async function startedOwner(
 	owner.topic(fixture.topic, { retention });
 	await owner.start();
 	return owner;
+}
+
+async function reconciled(
+	fixture: ContractFixture,
+	retention: Retention,
+): Promise<void> {
+	const reconciler = fixture.instance();
+	reconciler.topic(fixture.topic, { retention });
+	await reconciler.declare({ reconcile: true });
 }
 
 async function startedProducer(fixture: ContractFixture): Promise<Flume> {
@@ -51,6 +61,30 @@ export const topicLimitCases = {
 			expected: "full",
 		});
 	},
+
+	"admits an emit below the maxEntries a reconcile raised": async (
+		fixture: ContractFixture,
+	) => {
+		const owner = await startedOwner(
+			fixture,
+			Retention.window({ maxAgeMs: HOUR_MS, maxEntries: 1 }),
+		);
+		await owner.emit(fixture.topic, 1);
+		await reconciled(
+			fixture,
+			Retention.window({ maxAgeMs: HOUR_MS, maxEntries: 2 }),
+		);
+		const producer = await startedProducer(fixture);
+
+		const outcome = await outcomeOf(producer.emit(fixture.topic, 2));
+
+		assertClaim({
+			claim:
+				"an emit to a topic below the maxEntries a reconcile raised is stored",
+			actual: refusalReason(outcome),
+			expected: "resolved",
+		});
+	},
 };
 
 export const byteLimitCases = {
@@ -69,6 +103,28 @@ export const byteLimitCases = {
 				"an emit that would take the topic past maxBytes is refused as full",
 			actual: refusalReason(outcome),
 			expected: "full",
+		});
+	},
+
+	"admits an emit within the maxBytes a reconcile raised": async (
+		fixture: ContractFixture,
+	) => {
+		await startedOwner(
+			fixture,
+			Retention.window({ maxAgeMs: HOUR_MS, maxBytes: 1 }),
+		);
+		await reconciled(
+			fixture,
+			Retention.window({ maxAgeMs: HOUR_MS, maxBytes: RAISED_MAX_BYTES }),
+		);
+		const producer = await startedProducer(fixture);
+
+		const outcome = await outcomeOf(producer.emit(fixture.topic, 1));
+
+		assertClaim({
+			claim: "an emit within the maxBytes a reconcile raised is stored",
+			actual: refusalReason(outcome),
+			expected: "resolved",
 		});
 	},
 };
