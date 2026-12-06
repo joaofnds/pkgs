@@ -67,6 +67,18 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
+	it("logs an unknown stream node size at warn with the reason", () => {
+		probe.nodeSizeUnknown({ name: "Error", message: "NOPERM config" });
+
+		expect(logger.lines).toEqual([
+			{
+				level: "warn",
+				event: "flume.broker.node_size_unknown",
+				fields: { failure: { name: "Error", message: "NOPERM config" } },
+			},
+		]);
+	});
+
 	it("logs a health check failure at warn with the reason", () => {
 		probe.healthCheckFailed(new Error("hb blew up"));
 

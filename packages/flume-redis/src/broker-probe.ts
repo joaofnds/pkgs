@@ -37,6 +37,8 @@ export interface RedisDeliveryGap {
 export interface BrokerProbe<Failure = FailureObservation> {
 	parkingIncident?(incident: RedisParkingIncident): void;
 	policyFailed?(cause: Failure): void;
+	/** The server refused to report its stream node size, so start could not check that the sweep's trims stay bounded. */
+	nodeSizeUnknown?(cause: Failure): void;
 	connected(): void;
 	disconnected(): void;
 	reconnected(): void;

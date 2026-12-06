@@ -21,6 +21,10 @@ export class GuardedBrokerProbe implements BrokerProbe<unknown> {
 		observeSafely(() => this.delegate.policyFailed?.(observeFailure(cause)));
 	}
 
+	nodeSizeUnknown(cause: unknown): void {
+		observeSafely(() => this.delegate.nodeSizeUnknown?.(observeFailure(cause)));
+	}
+
 	connected(): void {
 		observeSafely(() => this.delegate.connected());
 	}

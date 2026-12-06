@@ -34,6 +34,9 @@ export class ThrowingBrokerProbe implements BrokerProbe {
 	policyFailed(): void {
 		throw new Error("broker probe boom");
 	}
+	nodeSizeUnknown(): void {
+		throw new Error("broker probe boom");
+	}
 	deliveryIssue(): void {
 		throw new Error("broker probe boom");
 	}

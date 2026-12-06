@@ -25,6 +25,10 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		return this.logger.warn("flume.broker.policy_failed", { failure });
 	}
 
+	nodeSizeUnknown(failure: FailureObservation) {
+		return this.logger.warn("flume.broker.node_size_unknown", { failure });
+	}
+
 	connected(): void | PromiseLike<void> {
 		return this.logger.info("flume.broker.connected", {});
 	}

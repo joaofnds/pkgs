@@ -44,6 +44,11 @@ export class RecordingBrokerProbe implements BrokerProbe {
 		this.policyFailures.push(cause);
 	}
 
+	readonly nodeSizeUnknownCauses: unknown[] = [];
+	nodeSizeUnknown(cause: unknown): void {
+		this.nodeSizeUnknownCauses.push(cause);
+	}
+
 	readonly deliveryIssues: RedisDeliveryIssue[] = [];
 	deliveryIssue(issue: RedisDeliveryIssue): void {
 		this.deliveryIssues.push(issue);

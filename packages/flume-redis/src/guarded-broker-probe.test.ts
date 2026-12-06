@@ -137,6 +137,12 @@ const calls: {
 		expected: [deliveryIssue],
 	},
 	{
+		call: "nodeSizeUnknown",
+		invoke: (probe) => probe.nodeSizeUnknown(new Error("NOPERM")),
+		recorded: (delegate) => delegate.nodeSizeUnknownCauses,
+		expected: [{ name: "Error", message: "NOPERM" }],
+	},
+	{
 		call: "deliveryGap",
 		invoke: (probe) => probe.deliveryGap(deliveryGap),
 		recorded: (delegate) => delegate.deliveryGaps,

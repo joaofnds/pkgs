@@ -20,6 +20,7 @@ import {
 	TopologyStore,
 	untilAborted,
 } from "@joaofnds/flume";
+import { ErrorReply } from "redis";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 import {
@@ -45,6 +46,7 @@ import { RedisRetentionSweep } from "./redis-retention-sweep";
 import { requireSupportedServer } from "./redis-server-version";
 import { RedisTopologyStore } from "./redis-topology-store";
 import { RedisTransactions } from "./redis-transactions";
+import { NODE_SIZE_SETTINGS, requireBoundedNodeSize } from "./stream-node-size";
 
 export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
 	return (instance) => new RedisBroker(instance, options);
@@ -63,6 +65,7 @@ export class RedisBroker implements Broker {
 	readonly parking: ParkingStore;
 	readonly retention: RetentionSweep;
 	private readonly named: readonly NamedConnection[];
+	private readonly probe: GuardedBrokerProbe;
 	private readonly state: RedisConnectionState;
 	private connecting?: AbortController;
 
@@ -82,10 +85,10 @@ export class RedisBroker implements Broker {
 		this.topology = new RedisTopologyStore(this.control, this.transactions);
 		this.parking = new RedisParkingStore(this.control, this.transactions);
 		this.retention = new RedisRetentionSweep(this.control, this.transactions);
-		this.state = new RedisConnectionState(
-			this.connections(),
-			new GuardedBrokerProbe(options.probe ?? new LoggingBrokerProbe()),
+		this.probe = new GuardedBrokerProbe(
+			options.probe ?? new LoggingBrokerProbe(),
 		);
+		this.state = new RedisConnectionState(this.connections(), this.probe);
 	}
 
 	get connected(): boolean {
@@ -111,7 +114,20 @@ export class RedisBroker implements Broker {
 		);
 
 		requireSupportedServer(await this.control.info("server"));
+		await this.requireBoundedNodeSize();
 		this.state.follow();
+	}
+
+	/** A server may refuse `CONFIG GET` to these credentials, as managed services do, and then only the sweep's own count bounds what an unchecked node size costs. */
+	private async requireBoundedNodeSize(): Promise<void> {
+		try {
+			requireBoundedNodeSize(
+				await this.control.configGet([...NODE_SIZE_SETTINGS]),
+			);
+		} catch (cause) {
+			if (!(cause instanceof ErrorReply)) throw cause;
+			this.probe.nodeSizeUnknown(cause);
+		}
 	}
 
 	async close(signal: AbortSignal): Promise<void> {
