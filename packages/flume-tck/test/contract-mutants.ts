@@ -27,6 +27,7 @@ import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
 import { DeletesNoPositions } from "./mutants/deletes-no-positions";
 import { DeletesNoTopics } from "./mutants/deletes-no-topics";
 import { DropsPublishes } from "./mutants/drops-publishes";
+import { DropsRepeatedIds } from "./mutants/drops-repeated-ids";
 import { ExtendsNothing } from "./mutants/extends-nothing";
 import { FirstSubscriptionOnly } from "./mutants/first-subscription-only";
 import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
@@ -46,6 +47,7 @@ import { ParksAsFenced } from "./mutants/parks-as-fenced";
 import { ParksWithoutDeduplication } from "./mutants/parks-without-deduplication";
 import { PublishesToDeletedTopics } from "./mutants/publishes-to-deleted-topics";
 import { PublishesTwice } from "./mutants/publishes-twice";
+import { PublishesUnderFreshIds } from "./mutants/publishes-under-fresh-ids";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
 import { ReadsEveryRouteAsTopic } from "./mutants/reads-every-route-as-topic";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
@@ -817,6 +819,44 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			},
 			failsOn: "the subscription runs and the start reports no drift",
 		},
+	"stores an event emitted twice inside its topic's window once with deduplication on":
+		{
+			decorator: () => (healthy) => new PublishesUnderFreshIds(healthy),
+			failsOn:
+				"an event emitted twice with one id inside the window is stored once with deduplication on",
+		},
+	"stores an event emitted twice inside its topic's window twice with deduplication off":
+		{
+			decorator: () => {
+				const seen = new Set<string>();
+				return (healthy) =>
+					new DropsRepeatedIds(healthy, seen, ({ producer, value }) =>
+						[producer, value].join(":"),
+					);
+			},
+			failsOn:
+				"an event emitted twice with one id inside the window is stored twice with deduplication off",
+		},
+	"stores an event emitted again after its topic's window again with deduplication on":
+		{
+			decorator: () => {
+				const seen = new Set<string>();
+				return (healthy) =>
+					new DropsRepeatedIds(healthy, seen, ({ producer, value }) =>
+						[producer, value].join(":"),
+					);
+			},
+			failsOn: "an emit of the same id after the window is stored",
+		},
+	"stores one event id emitted by two namespaces twice with deduplication on": {
+		decorator: () => {
+			const seen = new Set<string>();
+			return (healthy) =>
+				new DropsRepeatedIds(healthy, seen, ({ value }) => value);
+		},
+		failsOn:
+			"one event id emitted by two namespaces is stored for each with deduplication on",
+	},
 	"refuses an emit as full once a topic holds maxEntries messages": {
 		decorator: () => (healthy) => new CreatesTopicsWithoutLimits(healthy),
 		failsOn:

@@ -36,6 +36,7 @@ export const redis: BrokerProfile = {
 
 		return {
 			broker: redisBroker({ url: brokerUrl() }),
+			deduplicating: redisBroker({ url: brokerUrl(), deduplication: true }),
 			refusingAcknowledgements: async () => {
 				const name = `flume-noack-${new SystemRandom().id()}`;
 				await (

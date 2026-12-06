@@ -16,6 +16,8 @@ export interface LosingADelivery<B extends Broker = Broker> {
 
 export interface BrokerServer<B extends Broker = Broker> {
 	broker(instance: FlumeInstance): B;
+	/** Returns brokers with the adapter's publish deduplication on. */
+	deduplicating(instance: FlumeInstance): B;
 	/**
 	 * Returns brokers through which the server refuses every acknowledgement,
 	 * so a park that stores its dead letter before it acknowledges the

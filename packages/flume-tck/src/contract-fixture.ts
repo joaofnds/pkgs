@@ -57,6 +57,7 @@ interface InstanceOptions {
 	readonly parks?: ParkHold;
 	readonly positionDeletes?: PositionDeleteHold;
 	readonly sweeps?: SweepRendezvous;
+	readonly deduplication?: boolean;
 }
 
 interface SubscriptionOptions {
@@ -87,7 +88,13 @@ export class ContractFixture {
 	}
 
 	instance(options: InstanceOptions = {}): Flume {
-		return this.instanceOn((instance) => this.server.broker(instance), options);
+		return this.instanceOn(
+			(instance) =>
+				options.deduplication
+					? this.server.deduplicating(instance)
+					: this.server.broker(instance),
+			options,
+		);
 	}
 
 	/** An instance whose acknowledgements the server refuses, as one that dies before they land. */

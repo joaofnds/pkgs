@@ -20,6 +20,11 @@ export function fakeBrokerServer(
 ): BrokerServer {
 	return {
 		broker: (instance: FlumeInstance) => decorate(server.connect(instance)),
+		deduplicating: (instance: FlumeInstance) => {
+			const healthy = server.connect(instance);
+			healthy.deduplicatePublishes();
+			return decorate(healthy);
+		},
 		refusingAcknowledgements: async () => (instance: FlumeInstance) => {
 			const healthy = server.connect(instance);
 			const refusal = new Error("the server refuses acknowledgements");

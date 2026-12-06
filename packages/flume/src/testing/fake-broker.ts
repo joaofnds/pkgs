@@ -55,6 +55,7 @@ export class FakeBroker implements Broker {
 	private readonly heldCountWaiters: { count: number; reached: () => void }[] =
 		[];
 	private holding = false;
+	private deduplicating = false;
 	private publishFailure?: (eventId: EventId) => Error;
 	readonly deliveries: FakeDeliveredMessage[] = [];
 	private readonly joined: JoinedMember[] = [];
@@ -352,6 +353,11 @@ export class FakeBroker implements Broker {
 	}
 
 	/** Counts the next delivery to this broker's consumers without handing it over, as a reply lost in transit would, so it returns only once its lease ends. */
+	/** Stores an event published again with one id inside its topic's deduplication window once, as an adapter with publish deduplication on does. */
+	deduplicatePublishes(): void {
+		this.deduplicating = true;
+	}
+
 	loseNextDelivery(): void {
 		this.deliveriesToLose += 1;
 	}
@@ -412,7 +418,15 @@ export class FakeBroker implements Broker {
 		if (this.server.isFull(topic, body))
 			throw new PublishRefusedError("full", eventId);
 
-		this.server.append(topic, body, this.server.nowMs(this.instance.clock));
+		const nowMs = this.server.nowMs(this.instance.clock);
+		if (!this.deduplicating) {
+			this.server.append(topic, body, nowMs);
+			return;
+		}
+		if (this.server.storedWithinWindow(topic, eventId, nowMs)) return;
+
+		this.server.append(topic, body, nowMs);
+		this.server.markStored(topic, eventId, nowMs);
 	}
 
 	private hold(held: HeldPublish): Promise<void> {

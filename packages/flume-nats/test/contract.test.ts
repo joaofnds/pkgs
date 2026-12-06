@@ -13,6 +13,7 @@ import {
 	lifecycleCases,
 	parkingCases,
 	parkRefusalCases,
+	publishDeduplicationCases,
 	reconcileCases,
 	recordEntryCases,
 	redeliveryCases,
@@ -70,6 +71,11 @@ const nats: BrokerProfile = {
 
 		return {
 			broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),
+			deduplicating: natsBroker({
+				servers: [brokerUrl()],
+				replicas: 1,
+				deduplication: true,
+			}),
 			refusingAcknowledgements: async () =>
 				natsBroker({
 					servers: [brokerUrl()],
@@ -216,6 +222,7 @@ brokerContractTests(nats, {
 	...retireCases,
 	...parkRefusalCases,
 	...parkingCases,
+	...publishDeduplicationCases,
 	...retryCases,
 	...retentionDeadlineCases,
 	...retentionStrategyCases,

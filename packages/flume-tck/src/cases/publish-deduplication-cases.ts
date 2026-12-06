@@ -1,0 +1,101 @@
+import { Flume, Retention } from "@joaofnds/flume";
+import { assertClaim } from "../assert-claim";
+import { ContractFixture } from "../contract-fixture";
+
+const HOUR_MS = 60 * 60 * 1000;
+const WINDOW_MS = 1_000;
+const EVENT_ID = "x";
+
+async function startedOwner(fixture: ContractFixture): Promise<void> {
+	const owner = fixture.instance();
+	owner.topic(fixture.topic, {
+		retention: Retention.window({ maxAgeMs: HOUR_MS }),
+		deduplicationWindowMs: WINDOW_MS,
+	});
+	await owner.start();
+}
+
+async function startedProducer(
+	fixture: ContractFixture,
+	options: { readonly deduplication: boolean; readonly namespace?: string },
+): Promise<Flume> {
+	const producer = fixture.instance(options);
+	await producer.start();
+	return producer;
+}
+
+export const publishDeduplicationCases = {
+	"stores an event emitted twice inside its topic's window once with deduplication on":
+		async (fixture: ContractFixture) => {
+			await startedOwner(fixture);
+			const producer = await startedProducer(fixture, { deduplication: true });
+
+			await producer.emit(fixture.topic, 1, { id: EVENT_ID });
+			await producer.emit(fixture.topic, 1, { id: EVENT_ID });
+
+			assertClaim({
+				claim:
+					"an event emitted twice with one id inside the window is stored once with deduplication on",
+				actual: await fixture.topicLength(),
+				expected: 1,
+			});
+		},
+
+	"stores an event emitted twice inside its topic's window twice with deduplication off":
+		async (fixture: ContractFixture) => {
+			await startedOwner(fixture);
+			const producer = await startedProducer(fixture, {
+				deduplication: false,
+			});
+
+			await producer.emit(fixture.topic, 1, { id: EVENT_ID });
+			await producer.emit(fixture.topic, 1, { id: EVENT_ID });
+
+			assertClaim({
+				claim:
+					"an event emitted twice with one id inside the window is stored twice with deduplication off",
+				actual: await fixture.topicLength(),
+				expected: 2,
+			});
+		},
+
+	"stores an event emitted again after its topic's window again with deduplication on":
+		async (fixture: ContractFixture) => {
+			await startedOwner(fixture);
+			const producer = await startedProducer(fixture, { deduplication: true });
+			await producer.emit(fixture.topic, 1, { id: EVENT_ID });
+			await fixture.elapse(WINDOW_MS);
+
+			await fixture.readUntil(
+				"an emit of the same id after the window is stored",
+				async () => {
+					await producer.emit(fixture.topic, 1, { id: EVENT_ID });
+					return (await fixture.topicLength()) === 2;
+				},
+				{ afterMs: WINDOW_MS },
+			);
+		},
+
+	"stores one event id emitted by two namespaces twice with deduplication on":
+		async (fixture: ContractFixture) => {
+			await startedOwner(fixture);
+			const a = await startedProducer(fixture, {
+				deduplication: true,
+				namespace: "a",
+			});
+			const b = await startedProducer(fixture, {
+				deduplication: true,
+				namespace: "b",
+			});
+
+			await a.emit(fixture.topic, 1, { id: EVENT_ID });
+			await b.emit(fixture.topic, 2, { id: EVENT_ID });
+
+			assertClaim({
+				claim:
+					"one event id emitted by two namespaces is stored for each with deduplication on",
+				actual: await fixture.topicLength(),
+				expected: 2,
+			});
+		},
+};

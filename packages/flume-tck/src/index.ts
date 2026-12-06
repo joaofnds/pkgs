@@ -9,6 +9,7 @@ export { leaseCases } from "./cases/lease-cases";
 export { lifecycleCases } from "./cases/lifecycle-cases";
 export { parkRefusalCases } from "./cases/park-refusal-cases";
 export { parkingCases } from "./cases/parking-cases";
+export { publishDeduplicationCases } from "./cases/publish-deduplication-cases";
 export { reconcileCases } from "./cases/reconcile-cases";
 export { recordEntryCases } from "./cases/record-entry-cases";
 export { redeliveryCases } from "./cases/redelivery-cases";

@@ -1,4 +1,5 @@
 import { DeliveryMode } from "../domain/delivery-mode";
+import { EventId } from "../domain/event-id";
 import { ParkingAddress } from "../domain/parking-address";
 import { Retention } from "../domain/retention";
 import { Subscription } from "../domain/subscription";
@@ -8,6 +9,7 @@ import {
 } from "../domain/subscription-address";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
+import { TopologyEntry } from "../domain/topology-entry";
 import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
 import { FlumeInstance } from "../ports/flume-instance";
@@ -81,6 +83,7 @@ export class FakeServer {
 	private readonly expiredPositions = new Set<number>();
 	private readonly redriveRoutes = new Map<string, GroupEntry[]>();
 	private readonly gapTotals = new Map<string, SubscriptionGaps>();
+	private readonly emitMarkers = new Map<string, number>();
 	private readonly clock?: Clock;
 	readonly capsTopicBytes: boolean;
 	readonly capsTopicEntries: boolean;
@@ -376,6 +379,25 @@ export class FakeServer {
 		this.held.delete(topic.name);
 		this.lostTopics.add(topic.name);
 		this.lose((sub) => sub.topic.equals(topic));
+	}
+
+	/** Whether a deduplicating publish stored `eventId` on `topic` less than the topic's recorded deduplication window before `nowMs`. */
+	storedWithinWindow(topic: Topic, eventId: EventId, nowMs: number): boolean {
+		const expiresAt = this.emitMarkers.get(emitKey(topic, eventId));
+		return expiresAt !== undefined && nowMs < expiresAt;
+	}
+
+	/** Remembers `eventId` as stored on `topic` for the deduplication window its record entry holds. */
+	markStored(topic: Topic, eventId: EventId, nowMs: number): void {
+		const entry = this.readEntry({ kind: "topic", topic });
+		if (entry.kind === "absent") return;
+
+		const retention = TopologyEntry.decode(entry.bytes, "topic").retention;
+		if (retention !== undefined)
+			this.emitMarkers.set(
+				emitKey(topic, eventId),
+				nowMs + retention.deduplicationWindowMs,
+			);
 	}
 
 	isLost(topic: Topic): boolean {
@@ -728,4 +750,8 @@ function sweptGaps(
 		},
 	];
 	return counts.filter(({ count }) => count > 0);
+}
+
+function emitKey(topic: Topic, eventId: EventId): string {
+	return JSON.stringify([topic.name, eventId.producer, eventId.value]);
 }
