@@ -666,6 +666,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			failsOn:
 				"the subscription on the topic with the invalid entry ends as an invalid record, and the other topic's runs",
 		},
+	"sweeps nothing of a topic whose stored entry turns invalid while it runs, and sweeps every other topic":
+		{
+			decorator: () => (healthy) => new KeepsFirstEntryReads(healthy),
+			failsOn:
+				"the topic whose entry turned invalid keeps every message past its age, while the other topic is swept",
+		},
 	"rejects an emit to a topic whose stored entry holds a setting outside its bound as an invalid record":
 		{
 			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),

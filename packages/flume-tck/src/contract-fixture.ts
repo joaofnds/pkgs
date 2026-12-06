@@ -502,19 +502,23 @@ export class ContractFixture {
 		return elapsed.promise;
 	}
 
-	async topicLength(): Promise<number> {
+	async topicLength(topic = this.topic): Promise<number> {
 		const broker = await this.directBroker();
-		return broker.topology.topicLength(new Topic(this.topic));
+		return broker.topology.topicLength(new Topic(topic));
 	}
 
-	/** Reads the topic's length until it is `length`, within the delivery timeout plus `afterMs`. */
+	/** Reads the length of `topic`, the case's topic by default, until it is `length`, within the delivery timeout plus `afterMs`. */
 	topicLengthReaching(
 		length: number,
-		options?: { afterMs?: number },
+		options?: { afterMs?: number; topic?: string },
 	): Promise<void> {
+		const topic = options?.topic ?? this.topic;
+
 		return this.readUntil(
-			`the topic holds ${length} messages`,
-			async () => (await this.topicLength()) === length,
+			topic === this.topic
+				? `the topic holds ${length} messages`
+				: `the topic ${topic} holds ${length} messages`,
+			async () => (await this.topicLength(topic)) === length,
 			options,
 		);
 	}

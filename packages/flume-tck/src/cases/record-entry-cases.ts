@@ -1,7 +1,9 @@
 import {
+	MIN_RETENTION_AGE_MS,
 	ParkingRejectedError,
 	PermanentFailure,
 	PublishRejectedError,
+	Retention,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
@@ -13,6 +15,9 @@ import { EntryChange } from "../record-entry";
 const OUTSIDE_ATTEMPTS_BOUND = 21;
 const OUTSIDE_RETENTION_BOUND_MS = 1;
 const UNSUPPORTED_VERSION = 2;
+const EMITTED = 3;
+/** The longest period a sweep of a topic with the shortest age waits, a tenth of that age. */
+const LONGEST_SWEEP_PERIOD_MS = MIN_RETENTION_AGE_MS / 10;
 
 function endsOnlyTheSubscriptionOf(
 	change: EntryChange,
@@ -149,6 +154,35 @@ export const recordEntryCases = {
 					"the subscription on the topic with the invalid entry ends as an invalid record, and the other topic's runs",
 				actual: [ending(charge.state), ending(audit.state)],
 				expected: [{ reason: "invalid-record" }, "running"],
+			});
+		},
+
+	"sweeps nothing of a topic whose stored entry turns invalid while it runs, and sweeps every other topic":
+		async (fixture: ContractFixture) => {
+			const other = `${fixture.topic}.other`;
+			const retention = Retention.window({ maxAgeMs: MIN_RETENTION_AGE_MS });
+			const app = fixture.instance();
+			app.topic(fixture.topic, { retention });
+			app.topic(other, { retention });
+			await app.start();
+			for (const topic of [fixture.topic, other])
+				for (let event = 1; event <= EMITTED; event += 1)
+					await app.emit(topic, event);
+
+			await fixture.rewriteTopicEntry({
+				settings: { maxAgeMs: OUTSIDE_RETENTION_BOUND_MS },
+			});
+			await fixture.topicLengthReaching(0, {
+				topic: other,
+				afterMs: MIN_RETENTION_AGE_MS + LONGEST_SWEEP_PERIOD_MS,
+			});
+			await fixture.elapse(LONGEST_SWEEP_PERIOD_MS);
+
+			assertClaim({
+				claim:
+					"the topic whose entry turned invalid keeps every message past its age, while the other topic is swept",
+				actual: await fixture.topicLength(),
+				expected: EMITTED,
 			});
 		},
 

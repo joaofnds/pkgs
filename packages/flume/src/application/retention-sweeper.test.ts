@@ -474,6 +474,55 @@ describe(RetentionSweeper, () => {
 		});
 	});
 
+	describe.each<[string, { version?: number; settings: object }]>([
+		["holds a value outside its bounds", { settings: { maxAgeMs: 0 } }],
+		["is of a version it does not support", { version: 2, settings: {} }],
+	])("when the topic's entry %s", (_, change) => {
+		function unreadableTopicEntry(): void {
+			const entry = TopologyEntry.forTopic(
+				new TopicDeclaration({
+					topic: orders,
+					owner: "billing",
+					retention: Retention.window({ maxAgeMs: MINUTE_MS }),
+				}),
+				0,
+			).encode();
+			const fields = JSON.parse(new TextDecoder().decode(entry));
+			server.createEntry(
+				{ kind: "topic", topic: orders },
+				new TextEncoder().encode(
+					JSON.stringify({
+						...fields,
+						...change,
+						settings: { ...fields.settings, ...change.settings },
+					}),
+				),
+			);
+		}
+
+		it("removes nothing of it, deletes no position its index lists, and sweeps every other topic", async () => {
+			const charge = declared("charge");
+			server.createTopic(orders);
+			server.createPosition(charge, "new");
+			recorded(
+				address(charge),
+				TopologyEntry.forSubscription(charge, 0).retire().encode(),
+			);
+			unreadableTopicEntry();
+			const started = sweeper(0);
+			started.track(refunds);
+			started.govern(window(MINUTE_MS, [orders, refunds]));
+			started.start();
+
+			await elapse(4_800);
+
+			expect({
+				swept: store.sweeps.map((sweep) => sweep.topic.name),
+				position: server.inspectPosition(charge).kind,
+			}).toEqual({ swept: ["refunds"], position: "present" });
+		});
+	});
+
 	describe("when the topic's entry cannot be read", () => {
 		it("reports the failure and sweeps nothing of it", async () => {
 			const refused = new Error("refused");

@@ -166,7 +166,7 @@ export class RetentionSweeper {
 		}
 	}
 
-	/** Deletes what a retire left of the topic, or each retired subscription's position, before it removes what retention no longer keeps. */
+	/** Deletes what a retire left of the topic, or each retired subscription's position, before it removes what retention no longer keeps. A topic whose entry this version cannot read is left whole to an instance that can. */
 	private async clean(
 		topic: Topic,
 		retention: TopicSettings,
@@ -174,11 +174,17 @@ export class RetentionSweeper {
 		signal: AbortSignal,
 	): Promise<void> {
 		const { topology } = this.options;
-		if (await this.topicRetired(topic)) {
-			for (const subscription of await topology.listSubscriptions(topic))
-				await topology.deletePosition(subscription);
-			await topology.deleteTopic(topic);
-			return;
+		const stored = await topology.readEntry({ kind: "topic", topic });
+		if (stored.kind === "present") {
+			const entry = decoded(stored.bytes, "topic");
+			if (entry === undefined) return;
+
+			if (entry.state === "retired") {
+				for (const subscription of await topology.listSubscriptions(topic))
+					await topology.deletePosition(subscription);
+				await topology.deleteTopic(topic);
+				return;
+			}
 		}
 
 		const listed = await this.listed(topic);
@@ -188,18 +194,6 @@ export class RetentionSweeper {
 
 		if (!this.refused.has(topic.key()))
 			await this.remove(topic, retention, periodMs, signal, listed);
-	}
-
-	private async topicRetired(topic: Topic): Promise<boolean> {
-		const stored = await this.options.topology.readEntry({
-			kind: "topic",
-			topic,
-		});
-
-		return (
-			stored.kind === "present" &&
-			decoded(stored.bytes, "topic")?.state === "retired"
-		);
 	}
 
 	private async deletePosition(
