@@ -4,13 +4,8 @@ import {
 	RequestError,
 } from "@nats-io/transport-node";
 
-/** JetStream's "stream store failed", whose description names the store's own error. */
+/** JetStream's "stream store failed", which a stream with discard new answers at its max_msgs and max_bytes. */
 const STREAM_STORE_FAILED = 10077;
-/** The store errors a stream with discard new returns at its max_msgs and max_bytes. */
-const LIMIT_REACHED = new Set([
-	"maximum messages exceeded",
-	"maximum bytes exceeded",
-]);
 
 export interface StreamLookup {
 	info(stream: string): Promise<unknown>;
@@ -26,9 +21,7 @@ export function foundNoStream(cause: unknown): boolean {
 
 export function reachedStreamLimit(cause: unknown): boolean {
 	return (
-		cause instanceof JetStreamApiError &&
-		cause.code === STREAM_STORE_FAILED &&
-		LIMIT_REACHED.has(cause.message)
+		cause instanceof JetStreamApiError && cause.code === STREAM_STORE_FAILED
 	);
 }
 

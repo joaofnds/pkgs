@@ -9,6 +9,7 @@ import {
 import {
 	deniedPermission,
 	foundNoStream,
+	reachedStreamLimit,
 	streamIsMissing,
 } from "./publish-failure";
 
@@ -39,6 +40,37 @@ describe(foundNoStream, () => {
 		{ failure: "an unrecognised error", cause: new Error("unexpected") },
 	])("reads $failure as not having found no stream", ({ cause }) => {
 		expect(foundNoStream(cause)).toBe(false);
+	});
+});
+
+describe(reachedStreamLimit, () => {
+	function storeFailed(description: string): JetStreamApiError {
+		return new JetStreamApiError({
+			err_code: 10077,
+			code: 503,
+			description,
+		});
+	}
+
+	it.each([
+		"maximum messages exceeded",
+		"maximum bytes exceeded",
+		"a description a later server words otherwise",
+	])(
+		"reads the store failure %p as the stream's limit reached",
+		(description) => {
+			expect(reachedStreamLimit(storeFailed(description))).toBe(true);
+		},
+	);
+
+	it("reads another JetStream error as no limit reached", () => {
+		const cause = new JetStreamApiError({
+			err_code: JetStreamApiCodes.StreamNotFound,
+			code: 404,
+			description: "maximum messages exceeded",
+		});
+
+		expect(reachedStreamLimit(cause)).toBe(false);
 	});
 });
 
