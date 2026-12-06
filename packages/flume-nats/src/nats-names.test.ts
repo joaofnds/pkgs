@@ -10,11 +10,13 @@ import {
 import { RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	consumerName,
+	instancePositionName,
 	parkMessageId,
 	positionName,
 	subscriptionEntrySubject,
 	subscriptionOfConsumer,
 	subscriptionOfEntrySubject,
+	subscriptionOfPosition,
 } from "./nats-names";
 
 describe(subscriptionOfEntrySubject, () => {
@@ -148,6 +150,36 @@ describe(subscriptionOfConsumer, () => {
 			).toBeUndefined();
 		},
 	);
+});
+
+describe(subscriptionOfPosition, () => {
+	const orders = new Topic("orders");
+	const address = new SubscriptionAddress({
+		topic: orders,
+		namespace: "billing.eu",
+		name: "refresh-cache",
+	});
+
+	it.each([
+		["a competing consumer", consumerName(address)],
+		[
+			"one instance's broadcast consumer",
+			instancePositionName({
+				subscription: address,
+				instanceId: "00000000000000aa",
+			}),
+		],
+	])("reads the subscription whose position %s is", (_, consumer) => {
+		expect(subscriptionOfPosition(orders, consumer)).toEqual(address);
+	});
+
+	it.each([
+		"billing_eu__refresh-cache__x__00000000000000aa",
+		"billing_eu__refresh-cache__b",
+		"billing_eu__refresh-cache__b__00000000000000aa__extra",
+	])("reads nothing from the consumer name %p no position has", (consumer) => {
+		expect(subscriptionOfPosition(orders, consumer)).toBeUndefined();
+	});
 });
 
 describe(parkMessageId, () => {

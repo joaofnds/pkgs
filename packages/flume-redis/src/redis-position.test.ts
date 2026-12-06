@@ -7,7 +7,11 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { RecordingHandler } from "@joaofnds/flume/testing";
-import { instancePositionOfGroup, positionOf } from "./redis-position";
+import {
+	instancePositionOfGroup,
+	positionOf,
+	subscriptionOfPosition,
+} from "./redis-position";
 
 const FIRST = "00000000000000aa";
 const SECOND = "00000000000000bb";
@@ -79,5 +83,29 @@ describe(instancePositionOfGroup, () => {
 		["a group of another kind", `billing:refresh-cache:x:${FIRST}`],
 	])("reads no instance position from %s", (_, group) => {
 		expect(instancePositionOfGroup(orders, group)).toBeUndefined();
+	});
+});
+
+describe(subscriptionOfPosition, () => {
+	const orders = new Topic("orders");
+	const refreshCache = new SubscriptionAddress({
+		topic: orders,
+		namespace: "billing",
+		name: "refresh-cache",
+	});
+
+	it.each([
+		["a competing group", DeliveryMode.Competing],
+		["one instance's broadcast group", DeliveryMode.Broadcast],
+	])("reads the subscription whose position %s is", (_, delivery) => {
+		const { group } = positionOf(subscription(delivery), FIRST);
+
+		expect(subscriptionOfPosition(orders, group)).toEqual(refreshCache);
+	});
+
+	it("reads no subscription from a group of another kind", () => {
+		expect(
+			subscriptionOfPosition(orders, `billing:refresh-cache:x:${FIRST}`),
+		).toBeUndefined();
 	});
 });

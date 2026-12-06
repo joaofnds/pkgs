@@ -98,6 +98,13 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			failsOn:
 				"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, each count under the broker's bound, the probes' gap events add up to the same counts, and the held delivery still settles",
 		},
+	"counts what the sweep removed before each broadcast instance confirmed it into the subscription's totals":
+		{
+			decorator: () => (healthy) =>
+				new CountsEveryRemovalAsNeverDelivered(healthy),
+			failsOn:
+				"the subscription's one set of totals counts what each broadcast instance had yet to receive and what each held, and the probes' gap events add up to the same counts",
+		},
 	"leaves the gap totals of a topic two instances sweep at once equal to what the sweeps removed":
 		{
 			decorator: () => {

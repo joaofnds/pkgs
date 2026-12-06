@@ -2,6 +2,7 @@ import {
 	DeliveryMode,
 	InstancePosition,
 	Subscription,
+	SubscriptionAddress,
 	Topic,
 } from "@joaofnds/flume";
 import { groupName, subscriptionOfGroup } from "./redis-keys";
@@ -47,4 +48,15 @@ export function instancePositionOfGroup(
 
 	const subscription = subscriptionOfGroup(topic, `${namespace}:${name}`);
 	return subscription === undefined ? undefined : { subscription, instanceId };
+}
+
+/** The subscription a group of the topic's stream is a position of: its one competing group, or one instance's broadcast group. */
+export function subscriptionOfPosition(
+	topic: Topic,
+	group: string,
+): SubscriptionAddress | undefined {
+	return (
+		subscriptionOfGroup(topic, group) ??
+		instancePositionOfGroup(topic, group)?.subscription
+	);
 }

@@ -144,6 +144,19 @@ export function subscriptionOfConsumer(
 	return addressOf(topic, namespace, name);
 }
 
+/** The subscription a consumer of the topic's stream is a position of: its one competing consumer, or one instance's broadcast consumer. */
+export function subscriptionOfPosition(
+	topic: Topic,
+	consumer: string,
+): SubscriptionAddress | undefined {
+	const [namespace, name, marker, instanceId, ...rest] = consumer.split("__");
+	if (marker === undefined) return subscriptionOfConsumer(topic, consumer);
+	if (marker !== BROADCAST_MARKER || instanceId === undefined) return undefined;
+	if (rest.length > 0) return undefined;
+
+	return subscriptionOfConsumer(topic, `${namespace}__${name}`);
+}
+
 function addressOf(
 	topic: Topic,
 	namespace: string,

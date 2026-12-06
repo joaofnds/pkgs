@@ -40,6 +40,7 @@ import {
 import {
 	instancePositionGroup,
 	instancePositionOfGroup,
+	subscriptionOfPosition,
 } from "./redis-position";
 import { RedisTransactions } from "./redis-transactions";
 import { StreamId } from "./stream-id";
@@ -493,7 +494,7 @@ async function trimChunk(
 	const removedUntil = firstEntry(after) ?? ageCutoff;
 	const atTrim = groupPositions(groups);
 	const counts = positions.flatMap(({ name }, index): SweptGap[] => {
-		const subscription = subscriptionOfGroup(topic, name);
+		const subscription = subscriptionOfPosition(topic, name);
 		const position = atTrim.find((group) => group.name === name);
 		if (subscription === undefined || position === undefined) return [];
 
@@ -723,7 +724,7 @@ async function settleTopicIntent(
 
 	const groups = await groupsOf(connection, topicStreamKey(topic));
 	const counts = groupPositions(groups).flatMap(({ name }): SweptGap[] => {
-		const subscription = subscriptionOfGroup(topic, name);
+		const subscription = subscriptionOfPosition(topic, name);
 		return subscription === undefined
 			? []
 			: [{ subscription, cause: "unknown", count: 1, bound: "unknown" }];

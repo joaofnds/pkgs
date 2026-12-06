@@ -1,5 +1,6 @@
 import {
 	CountBound,
+	DeliveryMode,
 	Flume,
 	GapObservation,
 	MIN_RETENTION_AGE_MS,
@@ -12,6 +13,7 @@ import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
 
 const EMITTED = 3;
 const SWEEPERS = 2;
+const BROADCAST_INSTANCES = 2;
 /** Long enough for every message to pass its age and for two sweeps to run after that. */
 const AGE_PASSED_AND_SWEPT_MS =
 	MIN_RETENTION_AGE_MS + 2 * LONGEST_SWEEP_PERIOD_MS;
@@ -136,6 +138,64 @@ export const exactGapCountCases = {
 					reported: expected,
 					settlementFailures: 0,
 				},
+			});
+		},
+	"counts what the sweep removed before each broadcast instance confirmed it into the subscription's totals":
+		async (fixture: ContractFixture) => {
+			const gate = fixture.gate();
+			const instances = Array.from({ length: BROADCAST_INSTANCES }, () => {
+				const probe = new FakeProbe();
+				const app = fixture.instance({ probe });
+				app.topic(fixture.topic, {
+					retention: Retention.window({ maxAgeMs: MIN_RETENTION_AGE_MS }),
+				});
+				const held = fixture.handler(() => gate.passed);
+				app.on(fixture.topic, "refresh-cache", held, {
+					delivery: DeliveryMode.Broadcast,
+					slots: 1,
+				});
+				return { app, probe, held };
+			});
+			await Promise.all(instances.map(({ app }) => app.start()));
+			for (let event = 1; event <= EMITTED; event += 1)
+				await instances[0].app.emit(fixture.topic, event);
+			await fixture.until("each instance receives the first event", () =>
+				instances.every(({ held }) => held.events.items.length === 1),
+			);
+
+			await fixture.poll(
+				"the sweep counts what it removed",
+				() =>
+					totalsOf(instances[0].app, "refresh-cache").neverDelivered.count > 0,
+				{ afterMs: AGE_PASSED_AND_SWEPT_MS },
+			);
+			gate.open();
+
+			const expected = {
+				neverDelivered: counted(
+					BROADCAST_INSTANCES * (EMITTED - 1),
+					fixture.gapCountBound,
+				),
+				removedWhilePending: counted(
+					BROADCAST_INSTANCES,
+					fixture.gapCountBound,
+				),
+			};
+			assertClaim({
+				claim:
+					"the subscription's one set of totals counts what each broadcast instance had yet to receive and what each held, and the probes' gap events add up to the same counts",
+				actual: {
+					entries: instances[0].app
+						.status()
+						.gaps.filter(({ subscription }) => subscription === "refresh-cache")
+						.length,
+					totals: totalsOf(instances[0].app, "refresh-cache"),
+					reported: reportedOf(
+						instances.map(({ probe }) => probe),
+						"refresh-cache",
+					),
+				},
+				expected: { entries: 1, totals: expected, reported: expected },
 			});
 		},
 	"leaves the gap totals of a topic two instances sweep at once equal to what the sweeps removed":

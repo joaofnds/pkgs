@@ -44,6 +44,7 @@ import {
 	parkingStreamName,
 	parkingSubject,
 	subscriptionOfConsumer,
+	subscriptionOfPosition,
 	TOPOLOGY_STREAM,
 	topicStreamName,
 } from "./nats-names";
@@ -345,21 +346,24 @@ async function removable(
 	return { first, purgeBelow: Math.max(first, below), parkings: sequences };
 }
 
-/** What purging the stream below `purgeBelow` takes from each subscription that has not read it, and each removal outside flume it has yet to count. */
+/** What purging the stream below `purgeBelow` takes from each subscription that has not read it, summed over each instance's position of a broadcast subscription, and each removal outside flume it has yet to count. */
 async function gapCounts(
 	manager: JetStreamManager,
 	topic: Topic,
 	bounds: { first: number; purgeBelow: number },
 ): Promise<Record<string, Totals>> {
-	const counts: Record<string, Totals> = {};
+	let counts: Record<string, Totals> = {};
 	for await (const consumer of manager.consumers.list(topicStreamName(topic))) {
-		if (subscriptionOfConsumer(topic, consumer.name) === undefined) continue;
+		const subscription = subscriptionOfPosition(topic, consumer.name);
+		if (subscription === undefined) continue;
 
 		const position = positionOf(consumer);
-		counts[consumer.name] = {
-			...positionGaps(position, bounds),
-			unknown: removedOutside(position, bounds.first) ? 1 : 0,
-		};
+		counts = added(counts, {
+			[consumerName(subscription)]: {
+				...positionGaps(position, bounds),
+				unknown: removedOutside(position, bounds.first) ? 1 : 0,
+			},
+		});
 	}
 	return counts;
 }
