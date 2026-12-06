@@ -42,7 +42,12 @@ describe(DeclarationWait, () => {
 		refused = [];
 		failed = [];
 		drift = [];
-		wait = new DeclarationWait({
+		wait = waiting(() => 60_000);
+		charge = billing("charge");
+	});
+
+	function waiting(delayMs: (failedSettles: number) => number) {
+		return new DeclarationWait({
 			clock,
 			declarer: new Declarer(store),
 			admit: async (subscription) => {
@@ -60,9 +65,9 @@ describe(DeclarationWait, () => {
 			drifted: (observed) => {
 				drift.push(...observed);
 			},
+			delayMs,
 		});
-		charge = billing("charge");
-	});
+	}
 
 	function billing(
 		name: string,
@@ -107,6 +112,22 @@ describe(DeclarationWait, () => {
 		await periodPasses();
 
 		expect(admitted).toEqual([charge]);
+	});
+
+	it("waits the delay its failed settles call for before each settle", async () => {
+		wait = waiting((failedSettles) => [1_000, 5_000][failedSettles]);
+		wait.start([charge]);
+		clock.advance(1_000);
+		await nextTurn();
+		await ownerDeclaresTopic();
+
+		clock.advance(4_999);
+		await nextTurn();
+		const early = [...admitted];
+		clock.advance(1);
+		await nextTurn();
+
+		expect({ early, admitted }).toEqual({ early: [], admitted: [charge] });
 	});
 
 	describe("when the entry a re-read finds records other settings", () => {

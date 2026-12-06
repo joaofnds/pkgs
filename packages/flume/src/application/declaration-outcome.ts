@@ -2,6 +2,7 @@ import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topology-entry";
 import { TopologyDriftObservation } from "../ports/probe";
+import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { SubscriptionTerms } from "./governing-terms";
 import {
 	SubscriptionEnding,
@@ -13,10 +14,17 @@ import {
 export interface DeclarationOutcome {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly waiting: readonly Subscription[];
+	/** Broadcast subscriptions whose instance position the server refused to create. */
+	readonly refusedPositions: readonly PositionRefusal[];
 	readonly ended: readonly TopologyEnd[];
 	readonly endedTopics: readonly TopicEnd[];
 	readonly terms: ReadonlyMap<string, SubscriptionTerms>;
 	readonly retentions: ReadonlyMap<string, TopicSettings>;
+}
+
+export interface PositionRefusal {
+	readonly subscription: Subscription;
+	readonly cause: TopologyWriteRefusedError;
 }
 
 type Settlement =
@@ -27,11 +35,16 @@ type Settlement =
 			readonly topicRetention?: TopicSettings;
 	  }
 	| ({ readonly kind: "ended" } & SubscriptionEnding)
-	| { readonly kind: "waiting" };
+	| { readonly kind: "waiting" }
+	| {
+			readonly kind: "position-refused";
+			readonly cause: TopologyWriteRefusedError;
+	  };
 
 export class DeclarationTally {
 	private readonly drift: TopologyDriftObservation[] = [];
 	private readonly waiting: Subscription[] = [];
+	private readonly refusedPositions: PositionRefusal[] = [];
 	private readonly ended: TopologyEnd[] = [];
 	private readonly endedTopics: TopicEnd[] = [];
 	private readonly terms = new Map<string, SubscriptionTerms>();
@@ -53,6 +66,8 @@ export class DeclarationTally {
 			this.recordRetention(subscription.topic, settlement.topicRetention);
 		} else if (settlement.kind === "ended")
 			this.ended.push(endOf(subscription, settlement));
+		else if (settlement.kind === "position-refused")
+			this.refusedPositions.push({ subscription, cause: settlement.cause });
 		else this.waiting.push(subscription);
 	}
 
@@ -65,6 +80,7 @@ export class DeclarationTally {
 		return {
 			drift: this.drift,
 			waiting: this.waiting,
+			refusedPositions: this.refusedPositions,
 			ended: this.ended,
 			endedTopics: this.endedTopics,
 			terms: this.terms,

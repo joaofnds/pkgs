@@ -24,6 +24,7 @@ import {
 	TopologyEntryAddress,
 	TopologyStore,
 } from "../ports/topology-store";
+import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome, DeclarationTally } from "./declaration-outcome";
 import { SubscriptionTerms } from "./governing-terms";
@@ -60,7 +61,12 @@ const UNSUPPORTED_RECORD_VERSION: Declared = Object.freeze({
 	reason: "unsupported-record-version",
 });
 
-type Settled = Declared | { readonly kind: "waiting" };
+interface PositionRefused {
+	readonly kind: "position-refused";
+	readonly cause: TopologyWriteRefusedError;
+}
+
+type Settled = Declared | PositionRefused | { readonly kind: "waiting" };
 
 const WAITING: Settled = Object.freeze({ kind: "waiting" });
 
@@ -527,7 +533,7 @@ export class Declarer {
 	private async verifySubscription(
 		subscription: Subscription,
 		declaredAt: number,
-	): Promise<Declared> {
+	): Promise<Declared | PositionRefused> {
 		const address = { kind: "subscription", subscription } as const;
 		const entry = await this.store.readEntry(address);
 		if (entry.kind === "absent") return NOT_DECLARED;
@@ -546,6 +552,7 @@ export class Declarer {
 				? await this.createdPosition(subscription, "new")
 				: inspected;
 		if (resource === undefined) return LOST;
+		if (resource.kind === "position-refused") return resource;
 
 		const own = TopologyEntry.forSubscription(subscription, declaredAt);
 		return declaredSubscription(resource, recorded, own, sourceOf(address));
@@ -555,7 +562,7 @@ export class Declarer {
 		subscription: Subscription,
 		declaredAt: number,
 		recreating: boolean,
-	): Promise<Declared> {
+	): Promise<Declared | PositionRefused> {
 		const address = { kind: "subscription", subscription } as const;
 		const source = sourceOf(address);
 		const own = TopologyEntry.forSubscription(subscription, declaredAt);
@@ -582,6 +589,7 @@ export class Declarer {
 				? await this.createdPosition(subscription, start)
 				: inspected;
 		if (resource === undefined) return LOST;
+		if (resource.kind === "position-refused") return resource;
 
 		const recorded = await this.writeEntry(address, own);
 		return declaredSubscription(resource, recorded, own, source);
@@ -625,11 +633,16 @@ export class Declarer {
 	private async createdPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<PositionResource | undefined> {
+	): Promise<PositionResource | PositionRefused | undefined> {
 		try {
 			await this.store.createPosition(subscription, start);
 		} catch (cause) {
 			if (cause instanceof TopologyLostError) return undefined;
+			if (
+				cause instanceof TopologyWriteRefusedError &&
+				subscription.delivery === DeliveryMode.Broadcast
+			)
+				return { kind: "position-refused", cause };
 
 			throw cause;
 		}

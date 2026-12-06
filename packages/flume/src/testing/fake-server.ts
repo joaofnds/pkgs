@@ -395,8 +395,14 @@ export class FakeServer {
 		return { kind: "present", settings: position.settings };
 	}
 
-	failPositionCreatesWith(error: unknown): void {
+	/** Fails every create of a position with `error`, until the returned function lets them through again. */
+	failPositionCreatesWith(error: unknown): () => void {
 		this.positionCreateError = error;
+
+		return () => {
+			if (this.positionCreateError === error)
+				this.positionCreateError = undefined;
+		};
 	}
 
 	createPosition(subscription: Subscription, start: SubscriptionStart): void {

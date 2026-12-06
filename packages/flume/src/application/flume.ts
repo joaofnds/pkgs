@@ -16,6 +16,7 @@ import {
 import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
+import { reconnectDelayMs } from "../mechanism/reconnect-delay";
 import { untilAborted } from "../mechanism/until-aborted";
 import { CancelTimer, Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
@@ -43,7 +44,8 @@ import {
 } from "./declaration-incomplete-error";
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
-import { DeclarationWait } from "./declaration-wait";
+import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
+import { DeclarationWait, DeclarationWaitOptions } from "./declaration-wait";
 import { DeclaredTopics } from "./declared-topics";
 import { Declarer, Recreation } from "./declarer";
 import { Dispatcher, PublishOptions, publishDeadline } from "./dispatcher";
@@ -146,6 +148,7 @@ export class Flume {
 	private readonly serverClock: ServerClock;
 	private readonly declaredTopics: DeclaredTopics;
 	private readonly declarationWait: DeclarationWait;
+	private readonly positionWait: DeclarationWait;
 	private readonly entryReread: EntryReread;
 	private readonly sweeper: RetentionSweeper;
 	private readonly topics = new Map<string, TopicDeclaration>();
@@ -232,24 +235,12 @@ export class Flume {
 			},
 			props.onConsumerEnded,
 		);
-		this.declarationWait = new DeclarationWait({
-			clock,
-			declarer: this.declarer,
-			admit: (subscription, { terms, retentions }) =>
-				this.worker.admit(subscription, terms, retentions),
-			end: (end) => this.worker.end(end),
-			refuse: (subscription, cause) => this.worker.refuse(subscription, cause),
-			failed: (subscription, cause) =>
-				this.probe.topologyRereadFailed(
-					{
-						topic: subscription.topic.name,
-						namespace: subscription.namespace,
-						subscription: subscription.name,
-					},
-					cause,
-				),
-			drifted: (drift) => this.drift.add(drift),
-		});
+		this.declarationWait = this.waitingDeclaration(
+			() => DECLARATION_REREAD_PERIOD_MS,
+		);
+		this.positionWait = this.waitingDeclaration((failedSettles) =>
+			reconnectDelayMs(random, failedSettles),
+		);
 		this.entryReread = new EntryReread({
 			clock,
 			serverClock: this.serverClock,
@@ -588,6 +579,7 @@ export class Flume {
 		try {
 			await this.running?.catch(() => {});
 			this.declarationWait.stop();
+			this.positionWait.stop();
 			this.entryReread.stop();
 			this.sweeper.stop();
 			const [worker] = await Promise.allSettled([this.worker.stop()]);
@@ -689,6 +681,30 @@ export class Flume {
 		return subscription;
 	}
 
+	private waitingDeclaration(
+		delayMs: DeclarationWaitOptions["delayMs"],
+	): DeclarationWait {
+		return new DeclarationWait({
+			clock: this.clock,
+			declarer: this.declarer,
+			admit: (subscription, { terms, retentions }) =>
+				this.worker.admit(subscription, terms, retentions),
+			end: (end) => this.worker.end(end),
+			refuse: (subscription, cause) => this.worker.refuse(subscription, cause),
+			failed: (subscription, cause) =>
+				this.probe.topologyRereadFailed(
+					{
+						topic: subscription.topic.name,
+						namespace: subscription.namespace,
+						subscription: subscription.name,
+					},
+					cause,
+				),
+			drifted: (drift) => this.drift.add(drift),
+			delayMs,
+		});
+	}
+
 	private async declareOnce(
 		reconcile: boolean,
 		recreate: Recreation,
@@ -697,6 +713,9 @@ export class Flume {
 			? await this.declarer.reconcile(this.declaration())
 			: await this.declarer.declare(this.declaration(), recreate);
 		this.drift.add(outcome.drift);
+
+		const [refusal] = outcome.refusedPositions;
+		if (refusal) throw refusal.cause;
 
 		const undeclared = undeclaredTargets(outcome);
 		if (undeclared.length > 0) throw new DeclarationIncompleteError(undeclared);
@@ -771,19 +790,31 @@ export class Flume {
 		try {
 			await this.broker.connect(signal);
 			await untilAborted(this.serverClock.sample(), signal);
-			const { drift, waiting, ended, endedTopics, terms, retentions } =
-				await untilAborted(
-					mode === "verify"
-						? this.declarer.verify(this.declaration())
-						: this.declarer.declare(this.declaration()),
-					signal,
-				);
+			const {
+				drift,
+				waiting,
+				refusedPositions,
+				ended,
+				endedTopics,
+				terms,
+				retentions,
+			} = await untilAborted(
+				mode === "verify"
+					? this.declarer.verify(this.declaration())
+					: this.declarer.declare(this.declaration()),
+				signal,
+			);
 			this.drift.add(drift);
 			for (const { topic } of endedTopics) this.declaredTopics.forget(topic);
 			this.declaredTopics.govern(retentions);
 
-			await this.worker.start({ waiting, ended, terms, retentions }, signal);
+			const refused = refusedPositions.map(({ subscription }) => subscription);
+			await this.worker.start(
+				{ waiting: [...waiting, ...refused], ended, terms, retentions },
+				signal,
+			);
 			this.declarationWait.start(waiting);
+			this.positionWait.start(refused);
 			this.entryReread.start();
 			this.sweeper.start();
 		} catch (failure) {

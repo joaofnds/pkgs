@@ -44,6 +44,7 @@ import {
 	TopologyLostError,
 	TopologyMismatchError,
 	TopologyReadRefusedError,
+	TopologyWriteRefusedError,
 	TruncatedDeadLetterError,
 	WorkerStopFailedError,
 } from "../index";
@@ -3183,6 +3184,88 @@ describe(Flume, () => {
 				await rejectionOf(flume.start());
 
 				expect(broker.connected).toBe(false);
+			});
+		});
+
+		describe("when the server refuses a broadcast position for memory", () => {
+			const memory = new TopologyWriteRefusedError("memory");
+
+			async function startedOverMemory() {
+				await declaredEarlier(["charge"]);
+				const memoryFalls = server.failPositionCreatesWith(memory);
+				const charge = flume.on("orders", "charge", new RecordingHandler());
+				const refresh = flume.on(
+					"orders",
+					"refresh-cache",
+					new RecordingHandler(),
+					{ delivery: DeliveryMode.Broadcast },
+				);
+
+				await flume.start();
+
+				return { charge, refresh, memoryFalls };
+			}
+
+			it("resolves with the broadcast subscription waiting in starting, and runs the others", async () => {
+				const { charge, refresh } = await startedOverMemory();
+
+				expect([charge.state, refresh.state]).toEqual([
+					{ status: "running" },
+					{ status: "starting" },
+				]);
+			});
+
+			it("creates the position and runs the subscription at the first retry after memory falls", async () => {
+				const { refresh, memoryFalls } = await startedOverMemory();
+				clock.advance(0);
+				await nextTurn();
+
+				memoryFalls();
+				clock.advance(0);
+				await nextTurn();
+
+				expect(refresh.state).toEqual({ status: "running" });
+			});
+
+			it("keeps the subscription starting while the server refuses", async () => {
+				const { refresh } = await startedOverMemory();
+
+				for (let retry = 0; retry < 3; retry++) {
+					clock.advance(10_000);
+					await nextTurn();
+				}
+
+				expect(refresh.state).toEqual({ status: "starting" });
+			});
+
+			it("leaves no retry pending once stopped", async () => {
+				await startedOverMemory();
+
+				await flume.stop();
+
+				expect(clock.pendingTimers).toBe(0);
+			});
+
+			it("rejects with the refusal when the refused position is a competing subscription's", async () => {
+				await declaredByAnotherNamespace("orders");
+				server.failPositionCreatesWith(memory);
+				flume.on("orders", "charge", new RecordingHandler());
+
+				const rejection = await rejectionOf(flume.start());
+
+				expect(rejection).toBe(memory);
+			});
+
+			it("rejects a declaration with the refusal", async () => {
+				await declaredByAnotherNamespace("orders");
+				server.failPositionCreatesWith(memory);
+				flume.on("orders", "refresh-cache", new RecordingHandler(), {
+					delivery: DeliveryMode.Broadcast,
+				});
+
+				const rejection = await rejectionOf(flume.declare());
+
+				expect(rejection).toBe(memory);
 			});
 		});
 
