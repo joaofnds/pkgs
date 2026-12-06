@@ -54,6 +54,7 @@ import { RedrivesUnreadableEntries } from "./mutants/redrives-unreadable-entries
 import { RefusesAcknowledgementOnceFenced } from "./mutants/refuses-acknowledgement-once-fenced";
 import { RefusesEveryAck } from "./mutants/refuses-every-ack";
 import { RefusesExistingPositions } from "./mutants/refuses-existing-positions";
+import { RefusesLengthsOfDeletedTopics } from "./mutants/refuses-lengths-of-deleted-topics";
 import { RefusesReconcilingDeletedTopics } from "./mutants/refuses-reconciling-deleted-topics";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplacesEntriesBlindly } from "./mutants/replaces-entries-blindly";
@@ -551,6 +552,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"rejects an emit to a topic whose stream was deleted as lost": {
 		decorator: () => (healthy) => new PublishesToDeletedTopics(healthy),
 		failsOn: "the emit is rejected with reason lost",
+	},
+	"reads the length of a topic whose stream was deleted as zero": {
+		decorator: () => (healthy) => new RefusesLengthsOfDeletedTopics(healthy),
+		failsOn:
+			"the topic holds one message before its stream is deleted and none after",
 	},
 	"ends a subscription whose position was deleted as lost on the next start": {
 		decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),

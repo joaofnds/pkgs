@@ -52,7 +52,7 @@ export interface TopologyStore {
 	readonly capsTopicBytes: boolean;
 	/** Whether the broker refuses publishes past a topic's `maxEntries` itself, so flume need not read the topic's length. */
 	readonly capsTopicEntries: boolean;
-	/** How many messages the topic's stream holds. Rejects with `TopologyReadRefusedError` when the broker refuses the read. */
+	/** How many messages the topic's stream holds, zero when the stream is gone. Rejects with `TopologyReadRefusedError` when the broker refuses the read. */
 	topicLength(topic: Topic): Promise<number>;
 	serverTime(): Promise<number>;
 	/**

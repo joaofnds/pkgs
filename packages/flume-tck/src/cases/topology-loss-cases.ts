@@ -1,7 +1,9 @@
 import {
 	DeclarationIncompleteError,
 	Flume,
+	MIN_RETENTION_AGE_MS,
 	PublishRejectedError,
+	Retention,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
@@ -182,6 +184,28 @@ export const topologyLossCases = {
 			claim: "the emit is rejected with reason lost",
 			actual: outcome,
 			expected: "lost",
+		});
+	},
+
+	"reads the length of a topic whose stream was deleted as zero": async (
+		fixture: ContractFixture,
+	) => {
+		const app = fixture.instance();
+		app.topic(fixture.topic, {
+			retention: Retention.window({ maxAgeMs: MIN_RETENTION_AGE_MS }),
+		});
+		await app.start();
+		await app.emit(fixture.topic, "before");
+		const before = await fixture.topicLength();
+		await fixture.deleteTopic();
+
+		const after = await fixture.topicLength().catch((error: unknown) => error);
+
+		assertClaim({
+			claim:
+				"the topic holds one message before its stream is deleted and none after",
+			actual: { before, after },
+			expected: { before: 1, after: 0 },
 		});
 	},
 

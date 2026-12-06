@@ -120,10 +120,10 @@ export class NatsTopologyStore implements TopologyStore {
 		if (!session.state.connected)
 			throw new TopologyReadRefusedError("disconnected");
 
-		const { state } = await session.manager.streams.info(
-			topicStreamName(topic),
+		const info = await unlessMissing(() =>
+			session.manager.streams.info(topicStreamName(topic)),
 		);
-		return state.messages;
+		return info?.state.messages ?? 0;
 	}
 
 	async createEntry(
