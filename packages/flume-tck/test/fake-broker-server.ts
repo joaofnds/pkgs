@@ -44,6 +44,10 @@ export function fakeBrokerServer(
 			server.deletePosition(subscription),
 		deleteInstancePosition: async (subscription: Subscription) =>
 			server.deletePosition(subscription),
+		instancePositionRemoved: async (
+			subscription: Subscription,
+			instanceId: string,
+		) => server.instancePositionRemoved({ subscription, instanceId }),
 		deleteParking: async (subscription: Subscription) =>
 			server.deleteParking(subscription),
 		refuseParkingWrites: async (subscription: Subscription) => {

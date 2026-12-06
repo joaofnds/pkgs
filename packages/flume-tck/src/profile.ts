@@ -37,6 +37,11 @@ export interface BrokerServer<B extends Broker = Broker> {
 		subscription: Subscription,
 		instanceId: string,
 	): Promise<void>;
+	/** Whether one instance's position on a broadcast subscription was removed, by flume or by the broker, read while the instance cannot create it again, as while it is paused. */
+	instancePositionRemoved(
+		subscription: Subscription,
+		instanceId: string,
+	): Promise<boolean>;
 	/** Deletes the stream that holds a competing subscription's parked messages outside flume, with what it holds. */
 	deleteParking(subscription: Subscription): Promise<void>;
 	/**

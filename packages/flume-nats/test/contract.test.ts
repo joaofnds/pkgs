@@ -140,6 +140,28 @@ const nats: BrokerProfile = {
 						throw cause;
 				}
 			},
+			instancePositionRemoved: async (
+				subscription: Subscription,
+				instanceId: string,
+			) => {
+				try {
+					await (
+						await manager()
+					).consumers.info(
+						topicStreamName(subscription.topic),
+						positionName(subscription, instanceId),
+					);
+					return false;
+				} catch (cause) {
+					if (
+						cause instanceof JetStreamApiError &&
+						(cause.code === JetStreamApiCodes.ConsumerNotFound ||
+							cause.code === JetStreamApiCodes.StreamNotFound)
+					)
+						return true;
+					throw cause;
+				}
+			},
 			deleteParking: async (subscription: Subscription) => {
 				await (
 					await manager()

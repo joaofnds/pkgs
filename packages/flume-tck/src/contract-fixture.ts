@@ -236,6 +236,13 @@ export class ContractFixture {
 		);
 	}
 
+	instancePositionRemoved(name: string, app: Flume): Promise<boolean> {
+		return this.server.instancePositionRemoved(
+			this.subscription(name, { delivery: DeliveryMode.Broadcast }),
+			app.instanceId,
+		);
+	}
+
 	deleteParking(name: string): Promise<void> {
 		return this.server.deleteParking(this.subscription(name));
 	}

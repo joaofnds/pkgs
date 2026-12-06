@@ -585,6 +585,17 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			failsOn:
 				"the subscription ends as retired, and reports no gap for its deleted position",
 		},
+	"creates again at new messages the broadcast position another instance removed while its instance was paused past the threshold, and reports a gap of unknown size":
+		{
+			decorator: () => (healthy) => new StallsOnLostPositions(healthy),
+			failsOn: "the resumed instance reports a gap for its removed position",
+		},
+	"ends a broadcast subscription retired while its instance was paused as retired once it resumes, with no gap":
+		{
+			decorator: () => (healthy) => new ReportsLossAsFailure(healthy),
+			failsOn:
+				"the subscription ends as retired, and reports no gap for its removed position",
+		},
 	"splits the work of one subscription across its competing consumers": {
 		decorator: () => {
 			const first = new Map<string, Deliver>();

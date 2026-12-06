@@ -90,6 +90,18 @@ export const redis: BrokerProfile = {
 					positionOf(subscription, instanceId).group,
 				);
 			},
+			instancePositionRemoved: async (
+				subscription: Subscription,
+				instanceId: string,
+			) => {
+				const client = await connected();
+				const stream = topicStreamKey(subscription.topic);
+				if ((await client.exists(stream)) === 0) return true;
+
+				const { group } = positionOf(subscription, instanceId);
+				const groups = await client.xInfoGroups(stream);
+				return !groups.some(({ name }) => name === group);
+			},
 			deleteParking: async (subscription: Subscription) => {
 				await (await connected()).del(parkingStreamKey(subscription));
 			},
