@@ -254,6 +254,19 @@ describe("AcknowledgedTrim", () => {
 		});
 	});
 
+	describe("when a retire has deleted the stream", () => {
+		it.each(["everything", "nothing"] as const)(
+			"reports no failure when a stream no group reads loses %s",
+			async (withoutGroups) => {
+				const { topic, stream } = uniqueStream();
+
+				await trimmed(trimOf(topic, stream, withoutGroups));
+
+				expect(failures).toEqual([]);
+			},
+		);
+	});
+
 	describe("when a step of its run fails", () => {
 		it("reports the failure", async () => {
 			const { topic, stream } = uniqueStream();

@@ -12,8 +12,13 @@ import {
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
-import { WatchError } from "redis";
-import { isErrorCode, RedisConnection } from "./redis-connection";
+import { MultiErrorReply, WatchError } from "redis";
+import {
+	groupsOf,
+	isErrorCode,
+	isNoSuchKey,
+	RedisConnection,
+} from "./redis-connection";
 import {
 	gapsKey,
 	groupName,
@@ -123,6 +128,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 					trimChunk(connection, topic, cutoff, exactAt),
 				);
 			} catch (cause) {
+				if (streamGone(cause)) return;
 				if (!(cause instanceof WatchError) || retries === CHUNK_RETRIES)
 					throw cause;
 				retries += 1;
@@ -254,6 +260,14 @@ export class RedisRetentionSweep implements RetentionSweep {
 					];
 		});
 	}
+}
+
+/** A retire deleted the topic stream after the chunk found it present, so nothing is left to trim and the sweep that finds the retire deletes what the chunk wrote. */
+function streamGone(error: unknown): boolean {
+	return (
+		isNoSuchKey(error) ||
+		(error instanceof MultiErrorReply && [...error.errors()].some(isNoSuchKey))
+	);
 }
 
 async function trimChunk(
@@ -515,7 +529,7 @@ async function settleTopicIntent(
 	await connection.watch(sweepIntentKey(topic));
 	if (!(await intentStands(connection, topic, intent))) return [];
 
-	const groups = await connection.xInfoGroups(topicStreamKey(topic));
+	const groups = await groupsOf(connection, topicStreamKey(topic));
 	const counts = groupPositions(groups).flatMap(({ name }): SweptGap[] => {
 		const subscription = subscriptionOfGroup(topic, name);
 		return subscription === undefined

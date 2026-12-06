@@ -16,8 +16,8 @@ import {
 import { MultiErrorReply, RESP_TYPES, WatchError } from "redis";
 import { readStoredEntry } from "./read-stored-entry";
 import {
+	groupsOf,
 	isErrorCode,
-	isNoSuchKey,
 	RedisConnection,
 	refusedForMemory,
 } from "./redis-connection";
@@ -155,10 +155,7 @@ export class RedisTopologyStore implements TopologyStore {
 		stream: string,
 		subscription: SubscriptionAddress,
 	): Promise<boolean> {
-		const groups = await this.control.xInfoGroups(stream).catch((cause) => {
-			if (isNoSuchKey(cause)) return [];
-			throw cause;
-		});
+		const groups = await groupsOf(this.control, stream);
 		const name = groupName(subscription);
 		return groups.some((group) => group.name === name);
 	}

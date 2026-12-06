@@ -63,6 +63,19 @@ export function isNoSuchKey(error: unknown): boolean {
 	return error instanceof ErrorReply && error.message === "ERR no such key";
 }
 
+/** The groups of `stream`, none once a retire has deleted it. */
+export async function groupsOf(
+	connection: RedisConnection,
+	stream: string,
+): Promise<Awaited<ReturnType<RedisConnection["xInfoGroups"]>>> {
+	try {
+		return await connection.xInfoGroups(stream);
+	} catch (cause) {
+		if (isNoSuchKey(cause)) return [];
+		throw cause;
+	}
+}
+
 export async function refusedForMemory<T>(write: () => Promise<T>): Promise<T> {
 	try {
 		return await write();

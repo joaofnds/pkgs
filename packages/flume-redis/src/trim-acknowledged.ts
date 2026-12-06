@@ -1,4 +1,4 @@
-import { RedisConnection } from "./redis-connection";
+import { groupsOf, isNoSuchKey, RedisConnection } from "./redis-connection";
 import { StreamId } from "./stream-id";
 
 const TRIM_STEP = 10_000;
@@ -30,12 +30,12 @@ async function acknowledgedBound(
 	stream: string,
 	withoutGroups: "everything" | "nothing",
 ): Promise<StreamId | undefined> {
-	const groups = await control.xInfoGroups(stream);
+	const groups = await groupsOf(control, stream);
 	if (groups.length === 0) {
 		if (withoutGroups === "nothing") return undefined;
 
-		const info = await control.xInfoStream(stream);
-		return StreamId.parse(String(info["last-generated-id"])).next();
+		const last = await lastGeneratedId(control, stream);
+		return last === undefined ? undefined : last.next();
 	}
 
 	let least: StreamId | undefined;
@@ -50,4 +50,18 @@ async function acknowledgedBound(
 		if (least === undefined || bound.isBefore(least)) least = bound;
 	}
 	return least;
+}
+
+/** The id of the last entry ever added to `stream`, none once a retire has deleted it. */
+async function lastGeneratedId(
+	control: RedisConnection,
+	stream: string,
+): Promise<StreamId | undefined> {
+	try {
+		const info = await control.xInfoStream(stream);
+		return StreamId.parse(String(info["last-generated-id"]));
+	} catch (cause) {
+		if (isNoSuchKey(cause)) return undefined;
+		throw cause;
+	}
 }

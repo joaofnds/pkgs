@@ -93,6 +93,29 @@ function readingBeforeEveryChunk(
 	});
 }
 
+/** Deletes `key` just before the connection's first `command`, as a retire on another instance would. */
+function deletingBefore(
+	connection: RedisConnection,
+	command: string,
+	key: string,
+): RedisConnection {
+	let deleted = false;
+	return new Proxy(connection, {
+		get(target, property) {
+			const value = Reflect.get(target, property, target);
+			if (property !== command || typeof value !== "function")
+				return typeof value === "function" ? value.bind(target) : value;
+			return async (...args: unknown[]) => {
+				if (!deleted) {
+					deleted = true;
+					await target.del(key);
+				}
+				return value.apply(target, args);
+			};
+		},
+	});
+}
+
 /** Lets the sweep's first transaction run, and fails every later one as a sweep that died would. */
 function diesAfterFirstTrim(
 	transactions: RedisTransactions,
@@ -833,6 +856,34 @@ describe(RedisRetentionSweep, () => {
 			});
 		});
 
+		it("settles that sweep's intent with no gap when a retire deletes the topic stream as it settles", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			await sweepOf(topic, { by: dying() }).catch(() => {});
+			await Bun.sleep(3 * SHORT_PERIOD_MS);
+			const retired = new RedisRetentionSweep(
+				control,
+				new RedisTransactions(
+					deletingBefore(transaction, "xInfoGroups", topicStreamKey(topic)),
+				),
+			);
+
+			const ended = await sweepOf(topic, {
+				by: retired,
+				periodMs: SHORT_PERIOD_MS,
+			}).then(
+				() => "ended",
+				(failure) => failure,
+			);
+
+			expect({
+				ended,
+				charge: await totalsOf(topic, "charge"),
+				intents: await control.xLen(sweepIntentKey(topic)),
+			}).toEqual({ ended: "ended", charge: undefined, intents: 0 });
+		});
+
 		it("reports the gap of unknown size it settles for each subscription", async () => {
 			const topic = uniqueTopic();
 			await stored(topic);
@@ -1205,5 +1256,29 @@ describe(RedisRetentionSweep, () => {
 
 			expect(await remaining(topic)).toEqual(ids);
 		});
+	});
+
+	describe("when a retire deletes the topic stream after a chunk finds it present", () => {
+		it.each(["xInfoStream", "xInfoGroups", "time"])(
+			"ends the sweep without a failure when the stream goes before %s",
+			async (command) => {
+				const topic = uniqueTopic();
+				await stored(topic);
+				await group(topic, "charge", { read: 0, acknowledged: 0 });
+				const retired = new RedisRetentionSweep(
+					control,
+					new RedisTransactions(
+						deletingBefore(transaction, command, topicStreamKey(topic)),
+					),
+				);
+
+				const ended = await sweepOf(topic, { by: retired }).then(
+					() => "ended",
+					(failure) => failure,
+				);
+
+				expect(ended).toBe("ended");
+			},
+		);
 	});
 });
