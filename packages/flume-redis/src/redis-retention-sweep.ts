@@ -106,6 +106,10 @@ export class RedisRetentionSweep implements RetentionSweep {
 	private readonly permissions = new SweepPermissions((cause) =>
 		isErrorCode(cause, "NOPERM"),
 	);
+	/** Kept apart from the sweep's steps, so an instance refused an observation still takes the topic's sweep lock. */
+	private readonly observations = new SweepPermissions((cause) =>
+		isErrorCode(cause, "NOPERM"),
+	);
 
 	/** Counts the control connection's connects, so two observations a reconnect separates read as made on different connections. */
 	private connects = 0;
@@ -120,9 +124,27 @@ export class RedisRetentionSweep implements RetentionSweep {
 		});
 	}
 
-	/** Reads each broadcast group's consumer: its idle time counts from its instance's last read or extension, and a group no instance reads shows no reader. */
+	/** Reads each broadcast group's consumer: its idle time counts from its instance's last read or extension, and a group no instance reads shows no reader. A refusal for permission is reported once, and later observations of the topic show no position. */
 	async observePositions(topic: Topic): Promise<PositionObservation> {
 		const connection = String(this.connects);
+		const steps = this.observations.steps(topic);
+		const positions = await steps.run("observe", () => this.positionsOf(topic));
+		const refusal = steps.refusal();
+		if (refusal !== undefined) throw refusal;
+
+		return { connection, positions: positions ?? [] };
+	}
+
+	/** Destroying a group another instance destroyed first, or one on a stream a retire deleted, succeeds. A refusal for permission is reported once, and later deletes on the topic are skipped. */
+	async deleteInstancePosition(position: InstancePosition): Promise<void> {
+		const { topic } = position.subscription;
+		const steps = this.observations.steps(topic);
+		await steps.run("destroy", () => this.destroyGroup(position));
+		const refusal = steps.refusal();
+		if (refusal !== undefined) throw refusal;
+	}
+
+	private async positionsOf(topic: Topic): Promise<ObservedPosition[]> {
 		const stream = topicStreamKey(topic);
 		const positions: ObservedPosition[] = [];
 
@@ -134,11 +156,10 @@ export class RedisRetentionSweep implements RetentionSweep {
 			if (activity !== undefined) positions.push({ ...position, activity });
 		}
 
-		return { connection, positions };
+		return positions;
 	}
 
-	/** Destroying a group another instance destroyed first, or one on a stream a retire deleted, succeeds. */
-	async deleteInstancePosition(position: InstancePosition): Promise<void> {
+	private async destroyGroup(position: InstancePosition): Promise<void> {
 		const stream = topicStreamKey(position.subscription.topic);
 		try {
 			await this.control.xGroupDestroy(stream, instancePositionGroup(position));

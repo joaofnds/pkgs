@@ -57,6 +57,7 @@ const STORED_AT_MS = [1_000, 2_000, 3_000, 4_000, 5_000];
 const CUTOFF_MS = 4_000;
 const PERIOD_MS = 60_000;
 const INSTANCE_ID = "sweep-test-instance";
+const ANOTHER_INSTANCE_ID = "00000000000000bb";
 const SHORT_PERIOD_MS = 5;
 /** The first chunk of a sweep over the five stored or parked messages trims nothing, since their one node holds messages inside the age. */
 const SECOND_CHUNK = 2;
@@ -1610,6 +1611,89 @@ describe(RedisRetentionSweep, () => {
 			});
 		});
 	});
+
+	describe("when its user may not read the consumers of a broadcast group", () => {
+		const DENIED = ["~*", "&*", "+@all", "-xinfo|consumers"];
+
+		it("refuses the observation for permission once, then observes nothing", async () => {
+			const topic = uniqueTopic();
+			await broadcastGroupOfAnotherInstance(topic);
+			await using user = await sweepAs(DENIED);
+
+			const refusal = await rejectionOf(user.by.observePositions(topic));
+			const later = await user.by.observePositions(topic);
+
+			expect({ refusal, later: later.positions }).toEqual({
+				refusal: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "permission",
+				}),
+				later: [],
+			});
+		});
+
+		it("still takes the topic's sweep lock", async () => {
+			const topic = uniqueTopic();
+			await broadcastGroupOfAnotherInstance(topic);
+			await using user = await sweepAs(DENIED);
+			await rejectionOf(user.by.observePositions(topic));
+
+			await sweepOf(topic, { by: user.by });
+
+			expect(await control.exists(sweepLockKey(topic))).toBe(1);
+		});
+	});
+
+	describe("when its user may not destroy a broadcast group", () => {
+		it("refuses the delete for permission once, then leaves the group alone", async () => {
+			const topic = uniqueTopic();
+			const group = await broadcastGroupOfAnotherInstance(topic);
+			await using user = await sweepAs([
+				"~*",
+				"&*",
+				"+@all",
+				"-xgroup|destroy",
+			]);
+			const position = {
+				subscription: charge(topic),
+				instanceId: ANOTHER_INSTANCE_ID,
+			};
+
+			const refusal = await rejectionOf(
+				user.by.deleteInstancePosition(position),
+			);
+			const later = await user.by.deleteInstancePosition(position).then(
+				() => "skipped",
+				(error: unknown) => error,
+			);
+
+			expect({ refusal, later, groups: await groupNames(topic) }).toEqual({
+				refusal: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "permission",
+				}),
+				later: "skipped",
+				groups: [group],
+			});
+		});
+	});
+
+	async function broadcastGroupOfAnotherInstance(
+		topic: Topic,
+	): Promise<string> {
+		await stored(topic);
+		const group = instancePositionGroup({
+			subscription: charge(topic),
+			instanceId: ANOTHER_INSTANCE_ID,
+		});
+		await control.xGroupCreate(topicStreamKey(topic), group, "0");
+		return group;
+	}
+
+	async function groupNames(topic: Topic): Promise<string[]> {
+		const groups = await control.xInfoGroups(topicStreamKey(topic));
+		return groups.map(({ name }) => String(name));
+	}
 
 	describe("when the server fails the sweep for another reason", () => {
 		it("rejects with the server's error as it is", async () => {
