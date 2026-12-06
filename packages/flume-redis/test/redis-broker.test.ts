@@ -3609,6 +3609,54 @@ describe("RedisBroker", () => {
 			},
 		);
 
+		it.each([
+			{
+				situation: "a script keeps it busy",
+				start: () => faults.busyScript(),
+				reply: "BUSY",
+			},
+			{
+				situation: "it reloads its dataset",
+				start: () => faults.slowReload(),
+				reply: "LOADING",
+			},
+			{
+				situation: "it is a replica cut off from its primary",
+				start: () => faults.replicaOfMissingPrimary(),
+				reply: "READONLY",
+			},
+		])(
+			"refuses an emit as unavailable while $situation, keeping the server's reply and storing nothing",
+			async ({ start, reply }) => {
+				const topic = uniqueTopic();
+				const broker = await connectedBroker();
+				await new Declarer(broker.topology).declare(declaration(topic));
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+				const fault = await start();
+
+				const refusal = await broker
+					.publish(topic, new Uint8Array([1]), eventId)
+					.then(
+						() => "published",
+						(error: unknown) => error,
+					);
+
+				await fault.end();
+				expect({
+					refusal,
+					stored: await inspector.xLen(topicStreamKey(topic)),
+				}).toEqual({
+					refusal: expect.objectContaining({
+						constructor: PublishRefusedError,
+						reason: "unavailable",
+						eventId,
+						cause: errorReply(reply),
+					}),
+					stored: 0,
+				});
+			},
+		);
+
 		describe("when its connections drop and reconnect into it", () => {
 			it.each([
 				{
