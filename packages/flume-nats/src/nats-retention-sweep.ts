@@ -76,6 +76,9 @@ interface StoredRecord {
 
 const NO_LOSSES: Losses = { unknown: 0, parkedUnknown: 0 };
 
+/** The connection of an observation that reads nothing from the server. */
+const SERVER_JUDGED = "server-judged";
+
 /**
  * Purges a topic's messages stored before the cutoff, and counts what each
  * subscription lost into the topic's gap record. Then it purges each
@@ -84,9 +87,6 @@ const NO_LOSSES: Losses = { unknown: 0, parkedUnknown: 0 };
  * a compare-and-set on its last sequence, and a write another sweep beat ends
  * this one, which leaves the topic to that sweep.
  */
-/** The connection of an observation that reads nothing from the server. */
-const SERVER_JUDGED = "server-judged";
-
 export class NatsRetentionSweep implements RetentionSweep {
 	private readonly permissions = new SweepPermissions(deniedPermission);
 
