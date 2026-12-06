@@ -68,17 +68,27 @@ describe("TopicCapacity", () => {
 		expect(refusal).toEqual(anError(PublishRefusedError, { reason: "full" }));
 	});
 
-	it("admits on the length it read until a second has passed, then reads it again", async () => {
+	it("admits on the length it read until the read period has passed", async () => {
 		holding(server, 1);
 		const capacity = capacityOf(broker, 2);
 		await capacity.admit(topic, eventId);
 		holding(server, 1);
+		clock.advance(LENGTH_READ_PERIOD_MS - 1);
 
-		const withinTheSecond = await capacity.admit(topic, eventId);
+		const admitted = capacity.admit(topic, eventId);
+
+		expect(await admitted).toBeUndefined();
+	});
+
+	it("reads the length again once the read period has passed", async () => {
+		holding(server, 1);
+		const capacity = capacityOf(broker, 2);
+		await capacity.admit(topic, eventId);
+		holding(server, 1);
 		clock.advance(LENGTH_READ_PERIOD_MS);
+
 		const refusal = await rejectionOf(capacity.admit(topic, eventId));
 
-		expect(withinTheSecond).toBeUndefined();
 		expect(refusal).toEqual(anError(PublishRefusedError, { reason: "full" }));
 	});
 

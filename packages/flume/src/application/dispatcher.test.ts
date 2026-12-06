@@ -34,7 +34,7 @@ import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
-import { UNGUARDED } from "../testing/fake-topology-store";
+import { FakeTopologyStore, UNGUARDED } from "../testing/fake-topology-store";
 import { ThrowingProbe } from "../testing/throwing-probe";
 
 class FailingPublisher implements Publisher {
@@ -485,6 +485,48 @@ describe(Dispatcher, () => {
 			clock.advance(publishDeadlineMs);
 			const refusal = await rejectionOf(emitted);
 			store.release();
+			await nextTurn();
+
+			expect(refusal).toEqual(
+				anError(PublishRefusedError, { reason: "record-unavailable" }),
+			);
+			expect(broker.published).toHaveLength(0);
+		});
+	});
+
+	describe("when the topic's length read outlasts the publish deadline", () => {
+		it("refuses the event as record-unavailable and never publishes it", async () => {
+			const lengthRead = Promise.withResolvers<void>();
+			const store = new FakeTopologyStore(
+				new FakeServer({ capsTopicEntries: false }),
+				clock,
+				{ ...UNGUARDED, lengthRead: () => lengthRead.promise },
+			);
+			const topics = new DeclaredTopics(store, clock, UNSWEPT_TOPICS);
+			topics.add(topic);
+			topics.govern(
+				new Map([
+					[
+						topic.key(),
+						{ strategy: "window", maxAgeMs: 3_600_000, maxEntries: 10 },
+					],
+				]),
+			);
+			const emitted = new Dispatcher(
+				broker,
+				topics,
+				codec,
+				clock,
+				random,
+				probe,
+				{
+					producer: "test",
+				},
+			).dispatch(topic, "payload");
+
+			clock.advance(publishDeadlineMs);
+			const refusal = await rejectionOf(emitted);
+			lengthRead.resolve();
 			await nextTurn();
 
 			expect(refusal).toEqual(
