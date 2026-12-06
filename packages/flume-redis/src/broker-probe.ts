@@ -34,11 +34,18 @@ export interface RedisDeliveryGap {
 	readonly missed: number | "unknown";
 }
 
+export interface RedisUnreachableConfirmation {
+	readonly replicas: number;
+	readonly connected: number;
+}
+
 export interface BrokerProbe<Failure = FailureObservation> {
 	parkingIncident?(incident: RedisParkingIncident): void;
 	policyFailed?(cause: Failure): void;
 	/** The server refused to report its stream node size, so start could not check that the sweep's trims stay bounded. */
 	nodeSizeUnknown?(cause: Failure): void;
+	/** Fewer replicas are connected at start than `confirm: { replicas }` asks for, so every emit waits out its confirmation until enough connect. */
+	confirmUnreachable?(unreachable: RedisUnreachableConfirmation): void;
 	connected(): void;
 	disconnected(): void;
 	reconnected(): void;

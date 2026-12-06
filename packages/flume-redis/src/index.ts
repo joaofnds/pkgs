@@ -1,3 +1,4 @@
+export * from "./append-only-file-required-error";
 export * from "./broker-probe";
 export * from "./consumer-stall";
 export * from "./consumer-stop";

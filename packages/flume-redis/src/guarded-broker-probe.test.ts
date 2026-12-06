@@ -143,6 +143,12 @@ const calls: {
 		expected: [{ name: "Error", message: "NOPERM" }],
 	},
 	{
+		call: "confirmUnreachable",
+		invoke: (probe) => probe.confirmUnreachable({ replicas: 2, connected: 1 }),
+		recorded: (delegate) => delegate.confirmUnreachableCalls,
+		expected: [{ replicas: 2, connected: 1 }],
+	},
+	{
 		call: "deliveryGap",
 		invoke: (probe) => probe.deliveryGap(deliveryGap),
 		recorded: (delegate) => delegate.deliveryGaps,

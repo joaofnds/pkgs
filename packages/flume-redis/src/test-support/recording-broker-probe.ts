@@ -3,6 +3,7 @@ import {
 	RedisDeliveryGap,
 	RedisDeliveryIssue,
 	RedisParkingIncident,
+	RedisUnreachableConfirmation,
 } from "../broker-probe";
 import { ConsumerStall } from "../consumer-stall";
 import { ConsumerStop } from "../consumer-stop";
@@ -47,6 +48,11 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	readonly nodeSizeUnknownCauses: unknown[] = [];
 	nodeSizeUnknown(cause: unknown): void {
 		this.nodeSizeUnknownCauses.push(cause);
+	}
+
+	readonly confirmUnreachableCalls: RedisUnreachableConfirmation[] = [];
+	confirmUnreachable(unreachable: RedisUnreachableConfirmation): void {
+		this.confirmUnreachableCalls.push(unreachable);
 	}
 
 	readonly deliveryIssues: RedisDeliveryIssue[] = [];

@@ -4,6 +4,7 @@ import {
 	RedisDeliveryGap,
 	RedisDeliveryIssue,
 	RedisParkingIncident,
+	RedisUnreachableConfirmation,
 } from "./broker-probe";
 import { ConsumerStall } from "./consumer-stall";
 import { ConsumerStop } from "./consumer-stop";
@@ -23,6 +24,12 @@ export class GuardedBrokerProbe implements BrokerProbe<unknown> {
 
 	nodeSizeUnknown(cause: unknown): void {
 		observeSafely(() => this.delegate.nodeSizeUnknown?.(observeFailure(cause)));
+	}
+
+	confirmUnreachable(unreachable: RedisUnreachableConfirmation): void {
+		observeSafely(() =>
+			this.delegate.confirmUnreachable?.(Object.freeze({ ...unreachable })),
+		);
 	}
 
 	connected(): void {

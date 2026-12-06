@@ -8,6 +8,7 @@ import {
 	RedisDeliveryGap,
 	RedisDeliveryIssue,
 	RedisParkingIncident,
+	RedisUnreachableConfirmation,
 } from "./broker-probe";
 import { ConsumerStall } from "./consumer-stall";
 import { ConsumerStop } from "./consumer-stop";
@@ -27,6 +28,12 @@ export class LoggingBrokerProbe implements BrokerProbe {
 
 	nodeSizeUnknown(failure: FailureObservation) {
 		return this.logger.warn("flume.broker.node_size_unknown", { failure });
+	}
+
+	confirmUnreachable(unreachable: RedisUnreachableConfirmation) {
+		return this.logger.warn("flume.broker.confirm_unreachable", {
+			...unreachable,
+		});
 	}
 
 	connected(): void | PromiseLike<void> {

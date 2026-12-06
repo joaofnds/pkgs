@@ -1,3 +1,4 @@
+import { infoField } from "./info-field";
 import { UnsupportedRedisServerError } from "./unsupported-redis-server-error";
 
 const MINIMUM = { major: 7, minor: 2 };
@@ -21,12 +22,6 @@ export function requireSupportedServer(info: string): void {
 			version,
 			problem: "older",
 		});
-}
-
-function infoField(info: string, name: string): string | undefined {
-	const prefix = `${name}:`;
-	const line = info.split(/\r?\n/).find((entry) => entry.startsWith(prefix));
-	return line?.slice(prefix.length);
 }
 
 function isSupported(major: number, minor: number): boolean {

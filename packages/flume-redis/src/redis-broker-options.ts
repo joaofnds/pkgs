@@ -41,6 +41,7 @@ const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
 	parkingIncident: "optional",
 	policyFailed: "optional",
 	nodeSizeUnknown: "optional",
+	confirmUnreachable: "optional",
 	deliveryIssue: "optional",
 	deliveryGap: "optional",
 };

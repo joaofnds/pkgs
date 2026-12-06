@@ -21,6 +21,7 @@ import {
 	untilAborted,
 } from "@joaofnds/flume";
 import { ErrorReply } from "redis";
+import { checkConfirmation } from "./confirmation-start-check";
 import { emitDeduplicated } from "./deduplicated-emit";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
@@ -140,6 +141,7 @@ export class RedisBroker implements Broker {
 
 		requireSupportedServer(await this.control.info("server"));
 		await this.requireBoundedNodeSize();
+		await checkConfirmation(this.control, this.confirm, this.probe);
 		this.state.follow();
 	}
 

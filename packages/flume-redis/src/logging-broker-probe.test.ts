@@ -79,6 +79,18 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
+	it("logs an unreachable confirmation at warn with the replicas asked for and connected", () => {
+		probe.confirmUnreachable({ replicas: 2, connected: 1 });
+
+		expect(logger.lines).toEqual([
+			{
+				level: "warn",
+				event: "flume.broker.confirm_unreachable",
+				fields: { replicas: 2, connected: 1 },
+			},
+		]);
+	});
+
 	it("logs a health check failure at warn with the reason", () => {
 		probe.healthCheckFailed(new Error("hb blew up"));
 

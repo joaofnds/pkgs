@@ -9,16 +9,22 @@ import {
 } from "bun:test";
 import { join } from "node:path";
 import {
+	createFlumeInstance,
 	Flume,
 	PublishUnknownError,
 	Retention,
+	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { pollUntil, RedisReplication } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
+import { AppendOnlyFileRequiredError } from "../src/append-only-file-required-error";
 import { redisBroker } from "../src/index";
+import { RedisBroker } from "../src/redis-broker";
 import { RedisConfirmation } from "../src/redis-broker-options";
+import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { brokerUrl } from "./broker-url";
 import { monitored } from "./monitored-commands";
 import { rejectionOf } from "./rejection-of";
 
@@ -35,6 +41,7 @@ describe("RedisBroker confirmation", () => {
 	let replication: RedisReplication;
 	let primary: ReturnType<typeof createClient>;
 	let flumes: Flume[];
+	let brokers: RedisBroker[];
 
 	beforeAll(async () => {
 		replication = await RedisReplication.start(REPLICATION_FILE, random);
@@ -55,11 +62,15 @@ describe("RedisBroker confirmation", () => {
 
 	beforeEach(() => {
 		flumes = [];
+		brokers = [];
 	});
 
 	afterEach(async () => {
 		await replication.resumeReplica().catch(() => {});
-		await Promise.all(flumes.map((flume) => flume.stop()));
+		await Promise.all([
+			...flumes.map((flume) => flume.stop()),
+			...brokers.map((broker) => broker.close(new AbortController().signal)),
+		]);
 	});
 
 	async function started(confirm: RedisConfirmation): Promise<{
@@ -79,6 +90,19 @@ describe("RedisBroker confirmation", () => {
 		});
 		await flume.start();
 		return { flume, topic };
+	}
+
+	function brokerAt(
+		url: string,
+		confirm: RedisConfirmation,
+		probe: RecordingBrokerProbe,
+	): RedisBroker {
+		const broker = new RedisBroker(
+			createFlumeInstance({ clock: new SystemClock(), random }),
+			{ url, confirm, probe },
+		);
+		brokers.push(broker);
+		return broker;
 	}
 
 	function settled(emit: Promise<void>): () => boolean {
@@ -139,4 +163,48 @@ describe("RedisBroker confirmation", () => {
 			}),
 		);
 	}, 20_000);
+
+	describe("when it starts", () => {
+		it("refuses to start under confirmation by the disk on a server without an append-only file", async () => {
+			const broker = brokerAt(brokerUrl(), "disk", new RecordingBrokerProbe());
+
+			const refusal = await rejectionOf(
+				broker.connect(new AbortController().signal),
+			);
+
+			expect(refusal).toBeInstanceOf(AppendOnlyFileRequiredError);
+		});
+
+		it("warns that confirmation is unreachable when fewer replicas are connected than it asks for", async () => {
+			const probe = new RecordingBrokerProbe();
+			const broker = brokerAt(
+				await replication.url("primary"),
+				{ replicas: 2 },
+				probe,
+			);
+
+			await broker.connect(new AbortController().signal);
+
+			expect({
+				connected: broker.connected,
+				unreachable: probe.confirmUnreachableCalls,
+			}).toEqual({
+				connected: true,
+				unreachable: [{ replicas: 2, connected: 1 }],
+			});
+		});
+
+		it("starts silently when as many replicas are connected as it asks for", async () => {
+			const probe = new RecordingBrokerProbe();
+			const broker = brokerAt(
+				await replication.url("primary"),
+				{ replicas: 1 },
+				probe,
+			);
+
+			await broker.connect(new AbortController().signal);
+
+			expect(probe.confirmUnreachableCalls).toEqual([]);
+		});
+	});
 });
