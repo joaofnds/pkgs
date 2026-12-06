@@ -172,6 +172,18 @@ function declaration(
 	};
 }
 
+function broadcastSubscription(topic: Topic, leaseMs?: number): Subscription {
+	return new Subscription({
+		topic,
+		namespace: "shipping",
+		name: "label.print",
+		handler: new RecordingHandler(),
+		retry: new RetryPolicy({ maxAttempts: 3 }),
+		delivery: DeliveryMode.Broadcast,
+		leaseMs,
+	});
+}
+
 function uniqueTopic(): TestTopic {
 	const id = random.id();
 	return { topic: new Topic(`orders.${id}`), token: `orders_${id}` };
@@ -1823,40 +1835,21 @@ describe("NatsBroker", () => {
 				});
 			});
 
-			it("creates the 151-character broadcast consumer of one instance at new messages on the file store", async () => {
+			it("creates the 151-character broadcast consumer of one instance", async () => {
 				const { topic, token, subscription } = longestNames(
 					DeliveryMode.Broadcast,
 				);
 				const broker = await connectedBroker();
+				await broker.topology.createTopic(declaration(topic).topics[0]);
 
-				await new Declarer(broker.topology).declare({
-					topics: declaration(topic).topics,
-					subscriptions: [subscription],
-				});
+				await broker.topology.createPosition(subscription, "new");
 
 				const consumers = await manager.consumers
 					.list(`flume__${token}`)
 					.next();
-				const redrive = await manager.streams
-					.info(`flume__${token}__redrive`)
-					.catch(() => undefined);
-				expect({
-					consumers: consumers.map((consumer) => ({
-						length: consumer.name.length,
-						deliverPolicy: consumer.config.deliver_policy,
-						inactiveThreshold: consumer.config.inactive_threshold,
-					})),
-					redrive,
-				}).toEqual({
-					consumers: [
-						{
-							length: 151,
-							deliverPolicy: DeliverPolicy.New,
-							inactiveThreshold: nanos(3 * subscription.leaseMs),
-						},
-					],
-					redrive: undefined,
-				});
+				expect(consumers.map((consumer) => consumer.name.length)).toEqual([
+					151,
+				]);
 			});
 
 			it("leaves the file store room for the 144-character redrive stream and its consumer", async () => {
@@ -2895,17 +2888,45 @@ describe("NatsBroker", () => {
 			});
 		});
 
+		it("creates the instance's broadcast consumer at new messages, holding a delivery for a lease and kept for three leases once it stops reading", async () => {
+			const { topic, token } = uniqueTopic();
+			const sub = broadcastSubscription(topic, 12_000);
+			const broker = await connectedBroker();
+			await broker.topology.createTopic(declaration(topic).topics[0]);
+
+			await broker.topology.createPosition(sub, "new");
+
+			const [position] = await manager.consumers.list(`flume__${token}`).next();
+			expect({
+				deliverPolicy: position.config.deliver_policy,
+				ackWait: position.config.ack_wait,
+				inactiveThreshold: position.config.inactive_threshold,
+			}).toEqual({
+				deliverPolicy: DeliverPolicy.New,
+				ackWait: nanos(sub.leaseMs),
+				inactiveThreshold: nanos(3 * sub.leaseMs),
+			});
+		});
+
+		it("creates no redrive route for a broadcast subscription", async () => {
+			const { topic, token } = uniqueTopic();
+			const sub = broadcastSubscription(topic);
+			const broker = await connectedBroker();
+			await broker.topology.createTopic(declaration(topic).topics[0]);
+
+			await broker.topology.createPosition(sub, "new");
+
+			expect(
+				await manager.streams
+					.info(`flume__${token}__redrive`)
+					.catch(() => undefined),
+			).toBeUndefined();
+		});
+
 		it("reports the ack wait the instance's broadcast consumer holds as its setting and its lease", async () => {
 			const { topic, token } = uniqueTopic();
 			const { topics } = declaration(topic);
-			const sub = new Subscription({
-				topic,
-				namespace: "shipping",
-				name: "label.print",
-				handler: new RecordingHandler(),
-				retry: new RetryPolicy({ maxAttempts: 3 }),
-				delivery: DeliveryMode.Broadcast,
-			});
+			const sub = broadcastSubscription(topic);
 			const broker = await connectedBroker();
 			await broker.topology.createTopic(topics[0]);
 			await broker.topology.createPosition(sub, "new");
