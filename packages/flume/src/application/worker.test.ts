@@ -495,7 +495,9 @@ describe(Worker, () => {
 			const sub = broadcast(3);
 			await running(sub);
 			handler.shouldFail = true;
-			void broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
+			void caught(
+				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
+			);
 			await nextTurn();
 
 			await advanceInSteps(clock, 1, FIRST_DELAY_MS - 1);
@@ -512,11 +514,9 @@ describe(Worker, () => {
 			const capture = new CapturingConsumer(broker);
 			await running(sub, { consumer: capture });
 			handler.shouldFail = true;
-			void broker.redeliver(sub, {
-				id: "1",
-				body: envelopeBytes({}),
-				count: 3,
-			});
+			void caught(
+				broker.redeliver(sub, { id: "1", body: envelopeBytes({}), count: 3 }),
+			);
 			await nextTurn();
 
 			await advanceInSteps(clock, 2, 1_100);
