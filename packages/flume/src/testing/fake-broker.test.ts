@@ -1308,6 +1308,84 @@ describe(FakeBroker, () => {
 			expect(restarted).toEqual([]);
 		});
 
+		describe("when observing the broadcast positions of a topic", () => {
+			const SECOND = "0000000000000002";
+			const broadcast = subscription("refresh-cache", {
+				delivery: DeliveryMode.Broadcast,
+				slots: 1,
+			});
+
+			async function observed(on: FakeBroker) {
+				const { positions } = await on.retention.observePositions(orders);
+				return positions.map(({ subscription, instanceId, activity }) => [
+					subscription.key(),
+					instanceId,
+					activity,
+				]);
+			}
+
+			it("shows a position whose deliveries fill its slots idle since its last delivery, and one with a free slot as reading", async () => {
+				await broker.consume(broadcast, () => new Promise<void>(() => {}));
+				await consumeOn(second, broadcast);
+				await broker.publish(orders, Uint8Array.of(1), eventId);
+				await second.idle();
+
+				clock.advance(7_000);
+
+				expect(await observed(second)).toEqual([
+					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 7_000 }],
+					[broadcast.key(), SECOND, { kind: "idle", idleMs: 0 }],
+				]);
+			});
+
+			it("counts a position's idle time from the last extension of a delivery it holds", async () => {
+				const held: DeliveredMessage[] = [];
+				await broker.consume(broadcast, (msg) => {
+					held.push(msg);
+					return new Promise<void>(() => {});
+				});
+				await broker.publish(orders, Uint8Array.of(1), eventId);
+				clock.advance(3_000);
+
+				await held[0].extend();
+				clock.advance(2_000);
+
+				expect(await observed(second)).toEqual([
+					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 2_000 }],
+				]);
+			});
+
+			it("shows no competing position", async () => {
+				await consumeOn(broker, subscription("charge"));
+
+				expect(await observed(second)).toEqual([]);
+			});
+
+			it("ends only the consumer of the instance whose position it deletes as lost", async () => {
+				const first = await broker.consume(broadcast, async () => {});
+				const kept = await second.consume(broadcast, async () => {});
+
+				await second.retention.deleteInstancePosition({
+					subscription: broadcast,
+					instanceId: INSTANCE,
+				});
+
+				expect([
+					first.lifetime.state,
+					kept.lifetime.state,
+					await observed(second),
+				]).toEqual([
+					{
+						status: "terminal",
+						reason: "lost",
+						cause: expect.any(TopologyLostError),
+					},
+					{ status: "running" },
+					[[broadcast.key(), SECOND, { kind: "idle", idleMs: 0 }]],
+				]);
+			});
+		});
+
 		it("records what either instance publishes", async () => {
 			await second.publish(orders, Uint8Array.of(1), eventId);
 

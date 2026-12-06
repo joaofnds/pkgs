@@ -37,7 +37,7 @@ import {
 	FakeDeliveredMessage,
 } from "./fake-delivered-message";
 import { FakeGroup, GroupMember, ReadyDelivery } from "./fake-group";
-import { FakeServer } from "./fake-server";
+import { FakeServer, instancePositionKey } from "./fake-server";
 import { FakeTopologyStore } from "./fake-topology-store";
 import { HeldPublish } from "./held-publish";
 import { PublishedMessage } from "./published-message";
@@ -173,15 +173,23 @@ export class FakeBroker implements Broker {
 
 				this.server.lost(subscription, resource);
 			},
-			observePositions: async () => {
+			observePositions: async (topic) => {
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");
 
-				return { connection: this.instance.id, positions: [] };
+				return {
+					connection: this.instance.id,
+					positions: this.server.instancePositions(
+						topic,
+						this.instance.clock.monotonicNow(),
+					),
+				};
 			},
-			deleteInstancePosition: async () => {
+			deleteInstancePosition: async (position) => {
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");
+
+				this.server.deleteInstancePosition(position);
 			},
 		};
 	}
@@ -502,7 +510,10 @@ export class FakeBroker implements Broker {
 	private groupKey(sub: Subscription): string {
 		if (sub.delivery !== DeliveryMode.Broadcast) return sub.key();
 
-		return JSON.stringify([sub.key(), this.instance.id]);
+		return instancePositionKey({
+			subscription: sub,
+			instanceId: this.instance.id,
+		});
 	}
 
 	private latestMember(sub: Subscription): GroupMember | undefined {

@@ -20,7 +20,9 @@ import {
 	unlistedPosition,
 } from "../ports/parking-store";
 import {
+	InstancePosition,
 	LostResource,
+	ObservedPosition,
 	SubscriptionGaps,
 	SweptGap,
 } from "../ports/retention-sweep";
@@ -36,6 +38,14 @@ import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeGroup, GroupEntry, RemovedCount } from "./fake-group";
 import { PublishedMessage } from "./published-message";
+
+/** The key of the group one instance reads a broadcast subscription through. */
+export function instancePositionKey({
+	subscription,
+	instanceId,
+}: InstancePosition): string {
+	return JSON.stringify([subscription.key(), instanceId]);
+}
 
 interface Position {
 	readonly subscription: Subscription;
@@ -513,6 +523,37 @@ export class FakeServer {
 
 	destroyGroup(key: string): void {
 		this.groups.delete(key);
+	}
+
+	/** Each instance's broadcast position of the topic, idle for as long as its group shows no read or extension. */
+	instancePositions(topic: Topic, nowMs: number): ObservedPosition[] {
+		const positions: ObservedPosition[] = [];
+		for (const [key, group] of this.groups) {
+			const { sub } = group;
+			if (sub.delivery !== DeliveryMode.Broadcast || !sub.topic.equals(topic))
+				continue;
+
+			const instanceId = [...this.brokers.keys()].find(
+				(id) =>
+					instancePositionKey({ subscription: sub, instanceId: id }) === key,
+			);
+			if (instanceId === undefined) continue;
+
+			positions.push({
+				subscription: sub,
+				instanceId,
+				activity: { kind: "idle", idleMs: group.idleMs(nowMs) },
+			});
+		}
+		return positions;
+	}
+
+	/** Deletes one instance's broadcast position, and ends the consumer reading it as lost. */
+	deleteInstancePosition(position: InstancePosition): void {
+		this.groups.delete(instancePositionKey(position));
+		this.brokers
+			.get(position.instanceId)
+			?.lose((sub) => sub.key() === position.subscription.key());
 	}
 
 	/** Moves the page's parked entries that `rules` choose to the subscription's group as new entries, or keeps them on its redrive route until a group exists. */

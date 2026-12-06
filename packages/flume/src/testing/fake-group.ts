@@ -53,11 +53,22 @@ export class FakeGroup {
 	private readonly held = new Map<FakeDeliveredMessage, HeldDelivery>();
 	private readonly owed = new Set<string>();
 	private readonly removed = new Set<string>();
+	private activeAtMs: number | undefined;
 
 	constructor(
 		readonly sub: Subscription,
 		private readonly acknowledged: (entry: GroupEntry) => void = () => {},
 	) {}
+
+	/** How long no member read the group or extended a delivery, where a member with a free slot reads all the time. */
+	idleMs(nowMs: number): number {
+		const reading = this.members.some(
+			(member) => member.inFlight < member.slots,
+		);
+		if (reading || this.activeAtMs === undefined) return 0;
+
+		return nowMs - this.activeAtMs;
+	}
 
 	/** Whether the group has yet to acknowledge the entry it was offered. */
 	owes(entryId: string): boolean {
@@ -92,6 +103,7 @@ export class FakeGroup {
 	join(connection: MemberConnection): GroupMember {
 		const member: GroupMember = { ...connection, inFlight: 0, stopped: false };
 
+		this.activeAtMs = member.clock.monotonicNow();
 		this.members.push(member);
 		this.dispatchReady();
 		return member;
@@ -171,9 +183,11 @@ export class FakeGroup {
 
 				held.cancelLease();
 				held.cancelLease = lease();
+				this.activeAtMs = member.clock.monotonicNow();
 			},
 		});
 
+		this.activeAtMs = member.clock.monotonicNow();
 		member.inFlight += 1;
 		this.held.set(msg, held);
 		void member
