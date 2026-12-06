@@ -1384,6 +1384,50 @@ describe(FakeBroker, () => {
 					[[broadcast.key(), SECOND, { kind: "idle", idleMs: 0 }]],
 				]);
 			});
+
+			it("remembers an instance's position as removed once deleted, though the instance creates it again", async () => {
+				await broker.consume(broadcast, async () => {});
+				await second.retention.deleteInstancePosition({
+					subscription: broadcast,
+					instanceId: INSTANCE,
+				});
+
+				await broker.consume(broadcast, async () => {});
+
+				expect(
+					broker.server.instancePositionRemoved({
+						subscription: broadcast,
+						instanceId: INSTANCE,
+					}),
+				).toBe(true);
+			});
+
+			it("shows a position no one deleted as not removed", async () => {
+				await broker.consume(broadcast, async () => {});
+
+				expect(
+					broker.server.instancePositionRemoved({
+						subscription: broadcast,
+						instanceId: INSTANCE,
+					}),
+				).toBe(false);
+			});
+
+			it("shows each instance's position as removed once flume deletes the subscription's position", async () => {
+				await broker.consume(broadcast, async () => {});
+				await second.consume(broadcast, async () => {});
+
+				await second.topology.deletePosition(broadcast);
+
+				expect(
+					[INSTANCE, SECOND].map((instanceId) =>
+						broker.server.instancePositionRemoved({
+							subscription: broadcast,
+							instanceId,
+						}),
+					),
+				).toEqual([true, true]);
+			});
 		});
 
 		it("records what either instance publishes", async () => {

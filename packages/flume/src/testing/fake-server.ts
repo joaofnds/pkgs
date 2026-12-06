@@ -55,6 +55,7 @@ interface Position {
 export class FakeServer {
 	readonly published: PublishedMessage[] = [];
 	private readonly groups = new Map<string, FakeGroup>();
+	private readonly removedGroups = new Set<string>();
 	private readonly brokers = new Map<string, FakeBroker>();
 	private readonly entries = new Map<string, Bytes>();
 	private readonly topics = new Map<string, readonly BrokerSetting[]>();
@@ -466,7 +467,7 @@ export class FakeServer {
 		for (const [key, position] of this.positions)
 			if (affected(position.subscription)) this.positions.delete(key);
 		for (const [key, group] of this.groups)
-			if (affected(group.sub)) this.groups.delete(key);
+			if (affected(group.sub)) this.removeGroup(key);
 		for (const broker of this.brokers.values()) broker.lose(affected);
 	}
 
@@ -550,10 +551,20 @@ export class FakeServer {
 
 	/** Deletes one instance's broadcast position, and ends the consumer reading it as lost. */
 	deleteInstancePosition(position: InstancePosition): void {
-		this.groups.delete(instancePositionKey(position));
+		this.removeGroup(instancePositionKey(position));
 		this.brokers
 			.get(position.instanceId)
 			?.lose((sub) => sub.key() === position.subscription.key());
+	}
+
+	/** Whether the instance's broadcast position was ever removed, by flume or by another instance that found it dead, though the instance may have created it again since. */
+	instancePositionRemoved(position: InstancePosition): boolean {
+		return this.removedGroups.has(instancePositionKey(position));
+	}
+
+	private removeGroup(key: string): void {
+		this.groups.delete(key);
+		this.removedGroups.add(key);
 	}
 
 	/** Moves the page's parked entries that `rules` choose to the subscription's group as new entries, or keeps them on its redrive route until a group exists. */
