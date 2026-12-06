@@ -28,6 +28,7 @@ export class WorkerAttempt {
 	private invoked = false;
 	private permanent = false;
 	private stage: DeliveryStage = "delivery";
+	private attempt: number;
 	constructor(
 		private readonly sub: Subscription,
 		private readonly terms: GoverningTerms,
@@ -39,7 +40,9 @@ export class WorkerAttempt {
 		private readonly probe: GuardedProbe,
 		private readonly random: Random,
 		private readonly retention: TopicRetention,
-	) {}
+	) {
+		this.attempt = msg.deliveryCount;
+	}
 	async process(): Promise<void> {
 		const { msg, sub } = this;
 		try {
@@ -69,13 +72,17 @@ export class WorkerAttempt {
 		if (this.terms.retry.pastLimit(msg.deliveryCount))
 			return this.park({ cause: "delivery-limit" });
 
+		return this.run(envelope);
+	}
+
+	private async run(envelope: Envelope): Promise<void> {
 		let timing: ProcessingTiming;
 		try {
 			timing = await this.invoke(envelope);
 		} catch (error) {
-			return this.attemptFailed(error);
+			return this.attemptFailed(error, envelope);
 		}
-		if (await this.ack()) this.probe.processed(sub, msg, timing);
+		if (await this.ack()) this.probe.processed(this.sub, this.msg, timing);
 	}
 
 	private async invoke(envelope: Envelope): Promise<ProcessingTiming> {
@@ -88,7 +95,7 @@ export class WorkerAttempt {
 			payload,
 			id: envelope.id.value,
 			producer: envelope.id.producer,
-			deliveryCount: msg.deliveryCount,
+			deliveryCount: this.attempt,
 			dispatchedAt: new Date(envelope.dispatchedAt.getTime()),
 		});
 		this.assertCanInvoke();
@@ -122,7 +129,10 @@ export class WorkerAttempt {
 		};
 	}
 
-	private async attemptFailed(error: unknown): Promise<void> {
+	private async attemptFailed(
+		error: unknown,
+		envelope: Envelope,
+	): Promise<void> {
 		if (this.stage === "decode") return this.parkUnreadable(error);
 		if (this.stage === "admission") {
 			this.probe.failed(this.sub, this.msg, error, this.stage, this.invoked);
@@ -132,13 +142,13 @@ export class WorkerAttempt {
 			this.probe.failed(this.sub, this.msg, error, this.stage, true);
 			return this.park({ cause: "permanent-failure" });
 		}
-		if (this.terms.retry.exhaustedBy(this.msg.deliveryCount)) {
+		if (this.terms.retry.exhaustedBy(this.attempt)) {
 			this.probe.failed(this.sub, this.msg, error, this.stage, true);
 			return this.park({ cause: "exhausted" });
 		}
 
 		const delayMs = retryDelayMs({
-			deliveryCount: this.msg.deliveryCount,
+			deliveryCount: this.attempt,
 			leaseMs: this.terms.leaseMs,
 			jitter: this.random.fraction(),
 		});
@@ -153,7 +163,47 @@ export class WorkerAttempt {
 			return this.park({ cause: "retention-deadline" });
 		}
 
+		if (this.sub.delivery === DeliveryMode.Broadcast)
+			return this.retryInPlace(error, delayMs, envelope);
+
 		return this.fail(error, delayMs);
+	}
+
+	private async retryInPlace(
+		error: unknown,
+		delayMs: number,
+		envelope: Envelope,
+	): Promise<void> {
+		this.probe.failed(this.sub, this.msg, error, this.stage, true);
+		await this.holdFor(delayMs);
+		this.attempt += 1;
+
+		return this.run(envelope);
+	}
+
+	private async holdFor(delayMs: number): Promise<void> {
+		const extension = new LeaseExtender(
+			this.sub,
+			this.terms,
+			this.msg,
+			this.clock,
+			this.probe,
+			true,
+		);
+		try {
+			await new Promise<void>((resolve) => {
+				const wake = () => {
+					cancel();
+					this.signal.removeEventListener("abort", wake);
+					resolve();
+				};
+				const cancel = this.clock.after(delayMs, wake);
+				this.signal.addEventListener("abort", wake, { once: true });
+				if (this.signal.aborted) wake();
+			});
+		} finally {
+			extension.stop();
+		}
 	}
 
 	private async parkUnreadable(error: unknown): Promise<void> {

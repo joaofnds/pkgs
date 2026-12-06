@@ -461,6 +461,116 @@ describe(Worker, () => {
 		);
 	});
 
+	describe("when a broadcast delivery fails", () => {
+		const FIRST_DELAY_MS = 750;
+
+		function broadcast(maxAttempts: number): Subscription {
+			return subscription({ maxAttempts, delivery: DeliveryMode.Broadcast });
+		}
+
+		it("runs it again in place after the retry delay and acknowledges it", async () => {
+			const sub = broadcast(3);
+			await running(sub);
+			handler.shouldFail = true;
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+			});
+			await nextTurn();
+			handler.shouldFail = false;
+
+			await advanceInSteps(clock, 1, FIRST_DELAY_MS);
+			const delivery = await delivering;
+
+			expect({
+				attempts: handler.events.map((event) => event.deliveryCount),
+				settlement: settlementOf(delivery),
+			}).toEqual({
+				attempts: [1, 2],
+				settlement: { acked: true, nacked: false, parked: false },
+			});
+		});
+
+		it("waits the whole retry delay before running it again", async () => {
+			const sub = broadcast(3);
+			await running(sub);
+			handler.shouldFail = true;
+			void broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
+			await nextTurn();
+
+			await advanceInSteps(clock, 1, FIRST_DELAY_MS - 1);
+
+			expect(handler.events).toHaveLength(1);
+		});
+
+		it("extends its lease while it waits out the retry delay", async () => {
+			const sub = subscription({
+				maxAttempts: 5,
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: 6_000,
+			});
+			const capture = new CapturingConsumer(broker);
+			await running(sub, { consumer: capture });
+			handler.shouldFail = true;
+			void broker.redeliver(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+				count: 3,
+			});
+			await nextTurn();
+
+			await advanceInSteps(clock, 2, 1_100);
+
+			expect({
+				attempts: handler.events.length,
+				extensions: capture.delivered.map((msg) => msg.extensions),
+			}).toEqual({ attempts: 1, extensions: [1] });
+		});
+
+		it("runs it no more once the worker stops during the retry delay", async () => {
+			const sub = broadcast(3);
+			const w = await running(sub);
+			handler.shouldFail = true;
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+			});
+			await nextTurn();
+
+			await w.stop();
+			await caught(delivering);
+			await advanceInSteps(clock, 1, FIRST_DELAY_MS);
+
+			expect(handler.events).toHaveLength(1);
+		});
+
+		it("drops it as exhausted once its last attempt in place fails", async () => {
+			const sub = broadcast(2);
+			const w = await running(sub);
+			handler.shouldFail = true;
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+			});
+			await nextTurn();
+
+			await advanceInSteps(clock, 1, FIRST_DELAY_MS);
+			const delivery = await delivering;
+
+			expect({
+				attempts: handler.events.length,
+				settlement: settlementOf(delivery),
+				dropped: probe.droppedCalls.map((call) => call.cause),
+				counted: w.status().subscriptions.map((s) => s.dropped),
+			}).toEqual({
+				attempts: 2,
+				settlement: { acked: true, nacked: false, parked: false },
+				dropped: ["exhausted"],
+				counted: [1],
+			});
+		});
+	});
+
 	describe("when a malformed frame is redelivered", () => {
 		const body = Uint8Array.of(3);
 		let sub: Subscription;
