@@ -2895,6 +2895,37 @@ describe("NatsBroker", () => {
 			});
 		});
 
+		it("reports the ack wait the instance's broadcast consumer holds as its setting and its lease", async () => {
+			const { topic, token } = uniqueTopic();
+			const { topics } = declaration(topic);
+			const sub = new Subscription({
+				topic,
+				namespace: "shipping",
+				name: "label.print",
+				handler: new RecordingHandler(),
+				retry: new RetryPolicy({ maxAttempts: 3 }),
+				delivery: DeliveryMode.Broadcast,
+			});
+			const broker = await connectedBroker();
+			await broker.topology.createTopic(topics[0]);
+			await broker.topology.createPosition(sub, "new");
+			const [position] = await manager.consumers.list(`flume__${token}`).next();
+			await manager.consumers.update(`flume__${token}`, position.name, {
+				ack_wait: nanos(5_000),
+			});
+
+			const resource = await broker.topology.inspectPosition(sub);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: [
+					{ field: "ack_wait", declared: nanos(30_000), actual: nanos(5_000) },
+					{ field: "max_ack_pending", declared: -1, actual: -1 },
+				],
+				leaseMs: 5_000,
+			});
+		});
+
 		it("creates the record stream and each topic stream with its replica count", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();

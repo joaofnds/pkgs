@@ -260,7 +260,10 @@ export class NatsTopologyStore implements TopologyStore {
 		);
 		if (position === undefined) return { kind: "absent", lost: ["messages"] };
 
-		return { kind: "present", settings: [] };
+		const settings = positionSettings("", subscription, position.config);
+		const { ack_wait } = position.config;
+		if (ack_wait === undefined) return { kind: "present", settings };
+		return { kind: "present", settings, leaseMs: millis(ack_wait) };
 	}
 
 	async createPosition(
