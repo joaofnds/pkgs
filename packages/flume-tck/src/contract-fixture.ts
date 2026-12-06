@@ -517,21 +517,31 @@ export class ContractFixture {
 		options?: { afterMs?: number },
 	): Promise<void> {
 		let latest = await met();
+		let failure: { readonly cause: unknown } | undefined;
 		let reading = true;
 		const refreshing = (async () => {
-			while (reading && !latest) {
+			while (reading && !latest && failure === undefined) {
 				await this.elapse(READ_AGAIN_MS);
-				latest = await met();
+				try {
+					latest = await met();
+				} catch (cause) {
+					failure = { cause };
+				}
 				this.wait.changed();
 			}
 		})();
 
 		try {
-			await this.wait.until(condition, () => latest, options);
+			await this.wait.until(
+				condition,
+				() => latest || failure !== undefined,
+				options,
+			);
 		} finally {
 			reading = false;
 			await refreshing;
 		}
+		if (failure !== undefined) throw failure.cause;
 	}
 
 	until(
