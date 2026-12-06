@@ -2,6 +2,7 @@ import { declarationCases } from "./cases/declaration-cases";
 import { deliveryCases } from "./cases/delivery-cases";
 import { envelopeCases } from "./cases/envelope-cases";
 import { fenceCases } from "./cases/fence-cases";
+import { exactGapCountCases } from "./cases/gap-count-cases";
 import { leaseCases } from "./cases/lease-cases";
 import { lifecycleCases } from "./cases/lifecycle-cases";
 import { parkRefusalCases } from "./cases/park-refusal-cases";
@@ -25,6 +26,7 @@ export const contractCases = {
 	...deliveryCases,
 	...envelopeCases,
 	...fenceCases,
+	...exactGapCountCases,
 	...leaseCases,
 	...parkRefusalCases,
 	...parkingCases,

@@ -11,6 +11,7 @@ import { AnswersHeldWhenFenced } from "./mutants/answers-held-when-fenced";
 import { CapsTheFleet, FleetSeats } from "./mutants/caps-the-fleet";
 import { ConnectsOnce } from "./mutants/connects-once";
 import { CountsEveryDeliveryAsFirst } from "./mutants/counts-every-delivery-as-first";
+import { CountsEveryRemovalAsNeverDelivered } from "./mutants/counts-every-removal-as-never-delivered";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
 import { CountsOnlyDeliveriesItReceives } from "./mutants/counts-only-deliveries-it-receives";
 import { CreatesNoPositions } from "./mutants/creates-no-positions";
@@ -81,6 +82,13 @@ export interface Mutant {
 }
 
 export const mutants: Record<ContractCaseName, Mutant> = {
+	"counts each message the sweep removed before a subscription confirmed it, by whether the subscription had received it":
+		{
+			decorator: () => (healthy) =>
+				new CountsEveryRemovalAsNeverDelivered(healthy),
+			failsOn:
+				"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, and the held delivery still settles",
+		},
 	"writes each entry of a first declaration with its owner and the server time":
 		{
 			decorator: () => (healthy) => new WritesNoEntries(healthy),

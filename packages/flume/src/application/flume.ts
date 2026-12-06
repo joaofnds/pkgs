@@ -27,6 +27,7 @@ import {
 	ParkingPage,
 	RedriveOutcome,
 } from "../ports/parking-store";
+import { SubscriptionGaps } from "../ports/retention-sweep";
 import { refusedPermission } from "../ports/topology-read-refused-error";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { LoggingProbe } from "../probe/logging-probe";
@@ -58,6 +59,7 @@ import { ParkedMessage, parkedMessage } from "./parked-message";
 import { admitParking } from "./parking-admission";
 import { redriveRules } from "./redrive-rules";
 import { RegistrationClosedError } from "./registration-closed-error";
+import { RetentionSweeper } from "./retention-sweeper";
 import { RollbackFailedError } from "./rollback-failed-error";
 import { ServerClock } from "./server-clock";
 import { StopFailedError } from "./stop-failed-error";
@@ -142,6 +144,7 @@ export class Flume {
 	private readonly declaredTopics: DeclaredTopics;
 	private readonly declarationWait: DeclarationWait;
 	private readonly entryReread: EntryReread;
+	private readonly sweeper: RetentionSweeper;
 	private readonly topics = new Map<string, TopicDeclaration>();
 	private readonly subscriptions: Subscription[] = [];
 	private readonly drift = new DriftRecord((observation) =>
@@ -174,7 +177,19 @@ export class Flume {
 		this.probe = new GuardedProbe(probe);
 		this.clock = clock;
 		this.stopDeadlineMs = stopDeadlineMs;
-		this.declaredTopics = new DeclaredTopics(broker.topology, clock);
+		this.serverClock = new ServerClock(broker.topology, clock);
+		this.sweeper = new RetentionSweeper({
+			store: broker.retention,
+			clock,
+			random,
+			serverClock: this.serverClock,
+			failed: (topic, cause) => this.probe.sweepFailed(topic, cause),
+		});
+		this.declaredTopics = new DeclaredTopics(
+			broker.topology,
+			clock,
+			this.sweeper,
+		);
 		this.dispatcher = new Dispatcher(
 			broker,
 			this.declaredTopics,
@@ -185,7 +200,6 @@ export class Flume {
 			{ producer: props.namespace, publishDeadlineMs },
 		);
 		this.declarer = new Declarer(broker.topology);
-		this.serverClock = new ServerClock(broker.topology, clock);
 		this.worker = new Worker(
 			new LossCheckingConsumer(
 				broker,
@@ -305,6 +319,7 @@ export class Flume {
 		});
 		const health = this.worker.register(subscription);
 		this.subscriptions.push(subscription);
+		this.sweeper.track(subscription.topic);
 		return health;
 	}
 
@@ -312,6 +327,7 @@ export class Flume {
 		return {
 			connected: this.broker.connected,
 			drift: this.drift.current(),
+			gaps: this.sweeper.gaps().map(observeGaps),
 			...this.worker.status(),
 		};
 	}
@@ -551,6 +567,7 @@ export class Flume {
 			await this.running?.catch(() => {});
 			this.declarationWait.stop();
 			this.entryReread.stop();
+			this.sweeper.stop();
 			const [worker] = await Promise.allSettled([this.worker.stop()]);
 			const [close] = await Promise.allSettled([
 				this.broker.close(deadline.signal),
@@ -745,10 +762,22 @@ export class Flume {
 			await this.worker.start({ waiting, ended, terms, retentions }, signal);
 			this.declarationWait.start(waiting);
 			this.entryReread.start();
+			this.sweeper.start();
 		} catch (failure) {
 			await this.closeAfter(failure, signal);
 		}
 	}
+}
+
+function observeGaps({ subscription, totals }: SubscriptionGaps) {
+	return Object.freeze({
+		topic: subscription.topic.name,
+		namespace: subscription.namespace,
+		subscription: subscription.name,
+		neverDelivered: totals.neverDelivered,
+		removedWhilePending: totals.removedWhilePending,
+		unknown: totals.unknown,
+	});
 }
 
 function undeclaredTargets({

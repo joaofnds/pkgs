@@ -7,6 +7,7 @@ import {
 	EventId,
 	ParkingStore,
 	PreparedConsumer,
+	RetentionSweep,
 	RunningConsumer,
 	Subscription,
 	Topic,
@@ -32,6 +33,10 @@ export class BrokerDecorator implements Broker {
 
 	get parking(): ParkingStore {
 		return this.inner.parking;
+	}
+
+	get retention(): RetentionSweep {
+		return this.inner.retention;
 	}
 
 	close(signal: AbortSignal): Promise<void> {

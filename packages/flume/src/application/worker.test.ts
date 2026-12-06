@@ -49,6 +49,7 @@ import { OrderProbe } from "../test-support/order-probe";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
 import { SlowProbe } from "../test-support/slow-probe";
+import { UNSWEPT_TOPICS } from "../test-support/unswept-topics";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
@@ -299,7 +300,7 @@ describe(Worker, () => {
 		beforeEach(async () => {
 			sub = subscription();
 			await running(sub);
-			const topics = new DeclaredTopics(broker.topology, clock);
+			const topics = new DeclaredTopics(broker.topology, clock, UNSWEPT_TOPICS);
 			topics.add(topic);
 			const dispatcher = new Dispatcher(
 				broker,

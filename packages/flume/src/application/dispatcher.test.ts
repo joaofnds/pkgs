@@ -28,6 +28,7 @@ import { nextTurn } from "../test-support/event-loop-turn";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
+import { UNSWEPT_TOPICS } from "../test-support/unswept-topics";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
@@ -79,7 +80,7 @@ describe(Dispatcher, () => {
 			publishDeadlineMs?: number;
 		} = {},
 	): Dispatcher {
-		const topics = new DeclaredTopics(broker.topology, clock);
+		const topics = new DeclaredTopics(broker.topology, clock, UNSWEPT_TOPICS);
 		topics.add(topic);
 		return new Dispatcher(
 			props.publisher ?? broker,
@@ -473,7 +474,7 @@ describe(Dispatcher, () => {
 			store.hold();
 			const emitted = new Dispatcher(
 				broker,
-				new DeclaredTopics(store, clock),
+				new DeclaredTopics(store, clock, UNSWEPT_TOPICS),
 				codec,
 				clock,
 				random,
@@ -496,7 +497,7 @@ describe(Dispatcher, () => {
 	describe("when the topic's entry read after a lost publish outlasts the publish deadline", () => {
 		it("rejects the event as lost", async () => {
 			const store = new GatedTopologyStore(new FakeServer(), clock, UNGUARDED);
-			const topics = new DeclaredTopics(store, clock);
+			const topics = new DeclaredTopics(store, clock, UNSWEPT_TOPICS);
 			topics.add(topic);
 			broker.rejectPublishes("lost");
 			store.hold();

@@ -529,6 +529,91 @@ describe(Flume, () => {
 		});
 	});
 
+	describe("sweep", () => {
+		const maxAgeMs = 60_000;
+		const firstSweepMs = 4_800;
+		const firstSweepOfDefaultAgeMs = 48_000;
+		const refused = new TopologyReadRefusedError("disconnected");
+
+		function sweepFailures(): string[] {
+			return probe.sweepFailedCalls.map(({ topic }) => topic.name);
+		}
+
+		it("reports in its status what a sweep removed before a subscription received it", async () => {
+			flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
+			await flume.start();
+			await flume.emit("orders", "one");
+			const late = new Flume({
+				namespace: "audit",
+				broker: server.connect,
+				clock,
+				probe: new FakeProbe(),
+			});
+			owners.push(late);
+			late.on("orders", "record", new RecordingHandler(), {
+				from: "retained",
+			});
+			await late.declare();
+
+			await advanceInSteps(clock, 14, firstSweepMs);
+
+			expect(flume.status().gaps).toEqual([
+				{
+					topic: "orders",
+					namespace: "audit",
+					subscription: "record",
+					neverDelivered: 1,
+					removedWhilePending: 0,
+					unknown: 0,
+				},
+			]);
+		});
+
+		it("sweeps the topic of a subscription it only consumes", async () => {
+			flume.on("orders", "charge", new RecordingHandler());
+			await declaredByAnotherNamespace("orders");
+			await flume.start();
+			broker.failSweepsWith(refused);
+
+			clock.advance(firstSweepOfDefaultAgeMs);
+			await nextTurn();
+
+			expect(sweepFailures()).toEqual(["orders"]);
+		});
+
+		describe("when a sweep fails", () => {
+			it("reports the failure for the topic", async () => {
+				flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
+				await flume.start();
+				broker.failSweepsWith(refused);
+
+				clock.advance(firstSweepMs);
+				await nextTurn();
+
+				expect(probe.sweepFailedCalls).toEqual([
+					{
+						topic: { name: "orders" },
+						error: expect.objectContaining({ name: refused.name }),
+					},
+				]);
+			});
+		});
+
+		describe("when stopped", () => {
+			it("sweeps no more", async () => {
+				flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
+				await flume.start();
+				broker.failSweepsWith(refused);
+
+				await flume.stop();
+				clock.advance(firstSweepMs);
+				await nextTurn();
+
+				expect(sweepFailures()).toEqual([]);
+			});
+		});
+	});
+
 	describe("parked", () => {
 		const declines: EventHandler = {
 			handle: async () => {

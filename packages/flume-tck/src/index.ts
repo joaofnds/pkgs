@@ -3,6 +3,7 @@ export { declarationCases } from "./cases/declaration-cases";
 export { deliveryCases } from "./cases/delivery-cases";
 export { envelopeCases } from "./cases/envelope-cases";
 export { fenceCases } from "./cases/fence-cases";
+export { exactGapCountCases } from "./cases/gap-count-cases";
 export { leaseCases } from "./cases/lease-cases";
 export { lifecycleCases } from "./cases/lifecycle-cases";
 export { parkRefusalCases } from "./cases/park-refusal-cases";

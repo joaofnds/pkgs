@@ -13,6 +13,7 @@ import {
 	PreparedConsumer,
 	PublishRefusedError,
 	PublishRejectedError,
+	RetentionSweep,
 	RunningConsumer,
 	reconnectDelayMs,
 	Subscription,
@@ -78,6 +79,10 @@ export class NatsBroker implements Broker {
 	private session?: Session;
 	readonly topology: TopologyStore;
 	readonly parking: ParkingStore;
+	readonly retention: RetentionSweep = {
+		sweep: async () => {},
+		gaps: async () => [],
+	};
 	private connecting?: Connecting;
 	private readonly lateDials = new Set<Promise<void>>();
 	private readonly probe: GuardedBrokerProbe;

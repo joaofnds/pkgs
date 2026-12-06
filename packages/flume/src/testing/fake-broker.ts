@@ -26,6 +26,7 @@ import {
 	PublishRejectedError,
 	PublishRejectedReason,
 } from "../ports/publish-rejected-error";
+import { RetentionSweep } from "../ports/retention-sweep";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyStore } from "../ports/topology-store";
@@ -78,6 +79,7 @@ export class FakeBroker implements Broker {
 	private parkingHold?: AbortController;
 	private entryReadFailure?: EntryReadFailure;
 	private lengthReadFailure?: unknown;
+	private sweepFailure?: unknown;
 
 	constructor(
 		readonly instance: FlumeInstance,
@@ -133,6 +135,24 @@ export class FakeBroker implements Broker {
 				await this.topologyCall();
 			},
 		});
+	}
+
+	get retention(): RetentionSweep {
+		return {
+			sweep: async ({ topic, cutoffMs }) => {
+				if (!this.isConnected)
+					throw new TopologyReadRefusedError("disconnected");
+				if (this.sweepFailure !== undefined) throw this.sweepFailure;
+
+				this.server.sweep(topic, cutoffMs);
+			},
+			gaps: async (topic) => {
+				if (!this.isConnected)
+					throw new TopologyReadRefusedError("disconnected");
+
+				return this.server.gaps(topic);
+			},
+		};
 	}
 
 	get parking(): ParkingStore {
@@ -262,6 +282,10 @@ export class FakeBroker implements Broker {
 	/** Fails each read of a topic's length with `error`, until called with `undefined`. */
 	failLengthReadsWith(error: unknown): void {
 		this.lengthReadFailure = error;
+	}
+
+	failSweepsWith(error: unknown): void {
+		this.sweepFailure = error;
 	}
 
 	failClosesWith(error: unknown): void {

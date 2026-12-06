@@ -21,6 +21,7 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 	PublishUnknownError,
+	RetentionSweep,
 	RetryPolicy,
 	RunningConsumer,
 	Subscription,
@@ -72,6 +73,10 @@ abstract class ForwardingBroker implements Broker {
 
 	get parking(): ParkingStore {
 		return this.inner.parking;
+	}
+
+	get retention(): RetentionSweep {
+		return this.inner.retention;
 	}
 
 	close(signal: AbortSignal): Promise<void> {

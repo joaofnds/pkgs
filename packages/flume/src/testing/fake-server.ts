@@ -18,6 +18,7 @@ import {
 	RedriveRules,
 	unlistedPosition,
 } from "../ports/parking-store";
+import { SubscriptionGaps } from "../ports/retention-sweep";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import {
 	BrokerResource,
@@ -27,7 +28,7 @@ import {
 } from "../ports/topology-store";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
-import { FakeGroup, GroupEntry } from "./fake-group";
+import { FakeGroup, GroupEntry, RemovedCount } from "./fake-group";
 import { PublishedMessage } from "./published-message";
 
 interface Position {
@@ -60,6 +61,7 @@ export class FakeServer {
 	private readonly parkingStarts = new Map<string, number>();
 	private readonly redrivenPositions = new Set<number>();
 	private readonly redriveRoutes = new Map<string, GroupEntry[]>();
+	private readonly gapTotals = new Map<string, SubscriptionGaps>();
 	private readonly clock?: Clock;
 	readonly capsTopicBytes: boolean;
 	readonly capsTopicEntries: boolean;
@@ -235,6 +237,49 @@ export class FakeServer {
 			held.length >= (maxEntries ?? Infinity) ||
 			bytes + body.length > (retention?.maxBytes ?? Infinity)
 		);
+	}
+
+	/** Removes what the topic holds from before the cutoff, and adds each removal a subscription owed to its gap totals. */
+	sweep(topic: Topic, cutoffMs: number): void {
+		const held = this.held.get(topic.name) ?? [];
+		const removed = new Set(
+			held.filter((entry) => entry.storedAtMs < cutoffMs).map(({ id }) => id),
+		);
+		this.held.set(
+			topic.name,
+			held.filter((entry) => !removed.has(entry.id)),
+		);
+
+		for (const group of this.groups.values())
+			if (group.sub.topic.equals(topic))
+				this.countGap(group.sub, group.remove(removed));
+	}
+
+	gaps(topic: Topic): readonly SubscriptionGaps[] {
+		return [...this.gapTotals.values()].filter(({ subscription }) =>
+			subscription.topic.equals(topic),
+		);
+	}
+
+	private countGap(
+		subscription: SubscriptionAddress,
+		count: RemovedCount,
+	): void {
+		const key = subscriptionKey(subscription);
+		const totals = this.gapTotals.get(key)?.totals ?? {
+			neverDelivered: 0,
+			removedWhilePending: 0,
+			unknown: 0,
+		};
+		this.gapTotals.set(key, {
+			subscription: new SubscriptionAddress(subscription),
+			totals: {
+				neverDelivered: totals.neverDelivered + count.neverDelivered,
+				removedWhilePending:
+					totals.removedWhilePending + count.removedWhilePending,
+				unknown: totals.unknown,
+			},
+		});
 	}
 
 	topicLength(topic: Topic): number {

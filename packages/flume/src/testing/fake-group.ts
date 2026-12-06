@@ -37,6 +37,11 @@ export interface ReadyDelivery {
 	readonly deliveryCount: number;
 }
 
+export interface RemovedCount {
+	readonly neverDelivered: number;
+	readonly removedWhilePending: number;
+}
+
 interface HeldDelivery extends ReadyDelivery {
 	readonly member: GroupMember;
 	cancelLease: CancelTimer;
@@ -47,6 +52,7 @@ export class FakeGroup {
 	private readonly ready: ReadyDelivery[] = [];
 	private readonly held = new Map<FakeDeliveredMessage, HeldDelivery>();
 	private readonly owed = new Set<string>();
+	private readonly removed = new Set<string>();
 
 	constructor(
 		readonly sub: Subscription,
@@ -56,6 +62,31 @@ export class FakeGroup {
 	/** Whether the group has yet to acknowledge the entry it was offered. */
 	owes(entryId: string): boolean {
 		return this.owed.has(entryId);
+	}
+
+	/** Drops the entries the topic no longer holds, and counts each the group owed by whether it had received it. A delivery in progress still settles, and is not redelivered. */
+	remove(entryIds: ReadonlySet<string>): RemovedCount {
+		let neverDelivered = 0;
+		let removedWhilePending = 0;
+		for (const id of entryIds) {
+			if (!this.owed.has(id)) continue;
+
+			this.removed.add(id);
+			if (this.unread(id)) neverDelivered += 1;
+			else removedWhilePending += 1;
+			this.owed.delete(id);
+		}
+
+		const kept = this.ready.filter(({ entry }) => !entryIds.has(entry.id));
+		this.ready.splice(0, this.ready.length, ...kept);
+
+		return { neverDelivered, removedWhilePending };
+	}
+
+	private unread(entryId: string): boolean {
+		return this.ready.some(
+			({ entry, deliveryCount }) => entry.id === entryId && deliveryCount === 1,
+		);
 	}
 
 	join(connection: MemberConnection): GroupMember {
@@ -197,6 +228,8 @@ export class FakeGroup {
 	}
 
 	private retry(delivery: ReadyDelivery): void {
+		if (this.removed.has(delivery.entry.id)) return;
+
 		this.ready.push({
 			entry: delivery.entry,
 			deliveryCount: delivery.deliveryCount + 1,

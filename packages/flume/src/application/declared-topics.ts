@@ -7,7 +7,10 @@ import { Clock } from "../ports/clock";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { StoredEntry, TopologyStore } from "../ports/topology-store";
 import { publishFailureOfRead } from "./publish-failure-of-read";
+import { RetentionSweeper } from "./retention-sweeper";
 import { TopicCapacity } from "./topic-capacity";
+
+export type TopicSweeps = Pick<RetentionSweeper, "track" | "govern">;
 
 export class DeclaredTopics {
 	private readonly known = new Set<string>();
@@ -16,12 +19,14 @@ export class DeclaredTopics {
 	constructor(
 		private readonly store: TopologyStore,
 		clock: Clock,
+		private readonly sweeper: TopicSweeps,
 	) {
 		this.capacity = new TopicCapacity(store, clock);
 	}
 
 	add(topic: Topic): void {
 		this.known.add(topic.key());
+		this.sweeper.track(topic);
 	}
 
 	forget(topic: Topic): void {
@@ -35,6 +40,7 @@ export class DeclaredTopics {
 	/** Takes each topic's retention as its record entry holds it. */
 	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
 		this.capacity.govern(retentions);
+		this.sweeper.govern(retentions);
 	}
 
 	async confirm(topic: Topic, eventId: EventId): Promise<void> {

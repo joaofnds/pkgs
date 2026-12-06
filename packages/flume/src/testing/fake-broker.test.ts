@@ -521,6 +521,28 @@ describe(FakeBroker, () => {
 			});
 		});
 
+		describe("when a sweep removes a message a member holds", () => {
+			it("redelivers it no more once the member hands it back", async () => {
+				const charge = await member(subscription("charge"), async (msg) => {
+					await held.promise;
+					if (msg.deliveryCount === 1) await msg.nack();
+					else await msg.ack();
+				});
+				await publish(1);
+
+				await broker.retention.sweep({
+					topic: orders,
+					strategy: "window",
+					cutoffMs: clock.now().getTime() + 1,
+					signal: new AbortController().signal,
+				});
+				held.resolve();
+				await broker.idle();
+
+				expect(attempts(charge.seen)).toEqual([[1, 1]]);
+			});
+		});
+
 		describe("when a message is nacked with a retry delay", () => {
 			const RETRY_DELAY_MS = 1_000;
 

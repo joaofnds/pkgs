@@ -13,6 +13,7 @@ import {
 	PreparedConsumer,
 	PublishRefusedError,
 	PublishRejectedError,
+	RetentionSweep,
 	RunningConsumer,
 	Subscription,
 	Topic,
@@ -59,6 +60,10 @@ export class RedisBroker implements Broker {
 	private readonly transactions: RedisTransactions;
 	readonly topology: TopologyStore;
 	readonly parking: ParkingStore;
+	readonly retention: RetentionSweep = {
+		sweep: async () => {},
+		gaps: async () => [],
+	};
 	private readonly named: readonly NamedConnection[];
 	private readonly state: RedisConnectionState;
 	private connecting?: AbortController;

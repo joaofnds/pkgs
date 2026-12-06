@@ -6,6 +6,7 @@ import {
 	JsonCodec,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { UNSWEPT_TOPICS } from "../test-support/unswept-topics";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
@@ -26,7 +27,7 @@ describe(Dispatcher, () => {
 				const construct = () =>
 					new Dispatcher(
 						publisher,
-						new DeclaredTopics(publisher.topology, clock),
+						new DeclaredTopics(publisher.topology, clock, UNSWEPT_TOPICS),
 						new JsonCodec(),
 						clock,
 						random,

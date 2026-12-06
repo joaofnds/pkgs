@@ -6,6 +6,7 @@ import { ConsumerObservation } from "./consumer-observation";
 import { FlumeInstance } from "./flume-instance";
 import { ParkingStore } from "./parking-store";
 import { Publisher } from "./publisher";
+import { RetentionSweep } from "./retention-sweep";
 import { TopologyStore } from "./topology-store";
 
 /**
@@ -91,6 +92,7 @@ export interface Broker extends Publisher, Consumer {
 	readonly connected: boolean;
 	readonly topology: TopologyStore;
 	readonly parking: ParkingStore;
+	readonly retention: RetentionSweep;
 	/**
 	 * Rejects with the signal's reason once it aborts, and with
 	 * `BrokerClosedError` once a `close()` overtakes it. `close()` releases

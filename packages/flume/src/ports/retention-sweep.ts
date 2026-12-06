@@ -1,0 +1,34 @@
+import { RetentionStrategy } from "../domain/retention";
+import { SubscriptionAddress } from "../domain/subscription-address";
+import { Topic } from "../domain/topic";
+
+export interface TopicSweep {
+	readonly topic: Topic;
+	readonly strategy: RetentionStrategy;
+	/** Server time, in ms, before which the topic's age has passed. */
+	readonly cutoffMs: number;
+	/** Aborts once the sweep's period has passed, and the sweep stops at its next chunk boundary. */
+	readonly signal: AbortSignal;
+}
+
+/** What the broker removed before a subscription confirmed it, counted by cause since the subscription was created. */
+export interface GapTotals {
+	readonly neverDelivered: number;
+	readonly removedWhilePending: number;
+	readonly unknown: number;
+}
+
+export interface SubscriptionGaps {
+	readonly subscription: SubscriptionAddress;
+	readonly totals: GapTotals;
+}
+
+export interface RetentionSweep {
+	/**
+	 * Removes what the topic holds from before the cutoff, and counts each
+	 * removal a subscription had not confirmed as a gap of that subscription.
+	 */
+	sweep(sweep: TopicSweep): Promise<void>;
+	/** The gap totals the broker holds for the subscriptions of the topic. */
+	gaps(topic: Topic): Promise<readonly SubscriptionGaps[]>;
+}

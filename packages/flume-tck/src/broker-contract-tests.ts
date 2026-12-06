@@ -5,8 +5,8 @@ import { contractCases } from "./contract-cases";
 import { BrokerProfile } from "./profile";
 import { runContractCase } from "./run-contract-case";
 
-/** Fits the longest case, a handler held for 20 seconds, with time to set up and tear down. */
-export const CONTRACT_CASE_TIMEOUT_MS = 60_000;
+/** Fits the longest case, which waits out the shortest retention age and two sweeps after it, with time to set up and tear down. */
+export const CONTRACT_CASE_TIMEOUT_MS = 120_000;
 
 export function brokerContractTests<B extends Broker>(
 	profile: BrokerProfile<B>,
