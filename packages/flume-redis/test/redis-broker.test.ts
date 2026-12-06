@@ -93,36 +93,13 @@ import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe
 import { UnexpectedRedisTypeError } from "../src/unexpected-redis-type-error";
 import { brokerUrl } from "./broker-url";
 import { intercepting } from "./intercepting";
+import { MonitoredCommand, monitored } from "./monitored-commands";
 import { ServerFaults } from "./server-faults";
 
 const HOUR_MS = 60 * 60 * 1000;
 const OUTAGE_SECONDS = 60;
 
 const random = new SystemRandom();
-
-interface MonitoredCommand {
-	readonly atMs: number;
-	readonly connection: string;
-	readonly args: readonly string[];
-}
-
-const MONITOR_LINE = /^(\d+)\.(\d+) \[\d+ (\S+)\] (.*)$/;
-const MONITOR_ARG = /"((?:[^"\\]|\\.)*)"/g;
-
-function parseMonitorLine(
-	line: string,
-	names: ReadonlyMap<string, string>,
-): MonitoredCommand {
-	const match = MONITOR_LINE.exec(line);
-	if (match === null) throw new Error(`not a MONITOR line: ${line}`);
-
-	const [, seconds = "", micros = "", addr = "", rest = ""] = match;
-	return {
-		atMs: Number(seconds) * 1000 + Number(micros) / 1000,
-		connection: names.get(addr) ?? "",
-		args: [...rest.matchAll(MONITOR_ARG)].map(([, arg = ""]) => arg),
-	};
-}
 
 /** Publishes one event per value, in order, each with the producer billing. */
 async function publishEach(
@@ -337,31 +314,6 @@ describe("RedisBroker", () => {
 			await inspector.xAdd(parkingStreamKey(subscription), id, {
 				[DEAD_LETTER_FIELD]: `frame ${id}`,
 			});
-	}
-
-	async function monitored(
-		act: () => Promise<void>,
-	): Promise<MonitoredCommand[]> {
-		const monitor = inspector.duplicate();
-		await monitor.connect();
-		const lines: string[] = [];
-		const barrier = `barrier-${random.id()}`;
-		const reachedBarrier = Promise.withResolvers<void>();
-		await monitor.monitor((line) => {
-			lines.push(line);
-			if (line.includes(barrier)) reachedBarrier.resolve();
-		});
-
-		try {
-			await act();
-			await inspector.echo(barrier);
-			await reachedBarrier.promise;
-			const clients = await inspector.clientList();
-			const names = new Map(clients.map(({ addr, name }) => [addr, name]));
-			return lines.map((line) => parseMonitorLine(line, names));
-		} finally {
-			monitor.destroy();
-		}
 	}
 
 	async function connectionsOf(
@@ -2144,7 +2096,7 @@ describe("RedisBroker", () => {
 			);
 			const [first, ...rest] = delivered.map((msg) => msg.id);
 
-			const commands = await monitored(async () => {
+			const commands = await monitored(inspector, async () => {
 				await Promise.all(delivered.map((msg) => msg.ack()));
 			});
 
@@ -2291,7 +2243,7 @@ describe("RedisBroker", () => {
 					subscriptions,
 				});
 				await acknowledgingOnEach(instances, subscriptions);
-				const commands = await monitored(() =>
+				const commands = await monitored(inspector, () =>
 					publishRoundsTrimmedAway(instances, topic, 3),
 				);
 
@@ -2409,7 +2361,7 @@ describe("RedisBroker", () => {
 				await abandoned(broker, topic);
 				const { delivered, deliver } = collecting();
 
-				const commands = await monitored(async () => {
+				const commands = await monitored(inspector, async () => {
 					consumers.push(await broker.consume(sub, deliver));
 					await pollUntil(
 						"a claimed entry is delivered",
@@ -2444,7 +2396,7 @@ describe("RedisBroker", () => {
 				await abandoned(broker, topic);
 				const acknowledged = Promise.withResolvers<void>();
 
-				const commands = await monitored(async () => {
+				const commands = await monitored(inspector, async () => {
 					consumers.push(
 						await broker.consume(declared.subscriptions[0], async (msg) => {
 							await msg.ack();
@@ -3069,7 +3021,7 @@ describe("RedisBroker", () => {
 				const { topic, broker, sub, redrive } = await redriven(4);
 				const delivered = Promise.withResolvers<void>();
 
-				const commands = await monitored(async () => {
+				const commands = await monitored(inspector, async () => {
 					consumers.push(
 						await broker.consume(sub, async () => delivered.resolve()),
 					);
@@ -4876,7 +4828,7 @@ describe("RedisBroker", () => {
 			const declared = declaration(topic);
 			const delivered = Promise.withResolvers<DeliveredMessage>();
 
-			const commands = await monitored(async () => {
+			const commands = await monitored(inspector, async () => {
 				await new Declarer(broker.topology).declare(declared);
 				consumers.push(
 					await broker.consume(declared.subscriptions[0], async (msg) =>
@@ -4914,7 +4866,7 @@ describe("RedisBroker", () => {
 			const declared = declaration(topic);
 			await new Declarer(broker.topology).declare(declared);
 
-			const commands = await monitored(async () => {
+			const commands = await monitored(inspector, async () => {
 				await broker.topology.readEntry({ kind: "topic", topic });
 				await broker.topology.readEntry({
 					kind: "subscription",
