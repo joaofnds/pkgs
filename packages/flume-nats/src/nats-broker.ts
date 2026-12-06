@@ -196,11 +196,11 @@ export class NatsBroker implements Broker {
 			return new PublishRejectedError("permission", eventId, cause);
 		if (reachedStreamLimit(cause))
 			return new PublishRefusedError("full", eventId, cause);
-		if (
-			foundNoStream(cause) &&
-			(await streamIsMissing(session.manager.streams, stream))
-		)
-			return new PublishRejectedError("lost", eventId, cause);
+		if (foundNoStream(cause)) {
+			if (await streamIsMissing(session.manager.streams, stream))
+				return new PublishRejectedError("lost", eventId, cause);
+			return new PublishRefusedError("unavailable", eventId, cause);
+		}
 
 		await outboundSettled(session.connection);
 		return cause;

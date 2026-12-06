@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import {
 	Flume,
+	PublishRefusedError,
 	PublishUnknownError,
 	Retention,
 	SystemRandom,
@@ -189,4 +190,69 @@ describe("NatsBroker on a three-server cluster", () => {
 			stored: 1,
 		});
 	}, 60_000);
+});
+
+describe("NatsBroker on a three-server cluster whose server holding a topic's only replica stops", () => {
+	let cluster: NatsCluster;
+
+	beforeAll(async () => {
+		cluster = await NatsCluster.start(CLUSTER_FILE, random);
+	}, 120_000);
+
+	afterAll(() => cluster[Symbol.asyncDispose]());
+
+	function singleReplicaInstance(servers: string[], topic: string): Flume {
+		const flume = new Flume({
+			namespace: "billing",
+			broker: natsBroker({ servers, replicas: 1 }),
+			probe: new FakeProbe(),
+		});
+		flume.topic(topic, {
+			retention: Retention.window({ maxAgeMs: HOUR_MS }),
+		});
+		return flume;
+	}
+
+	it("refuses an emit as unavailable, and the stream holds nothing once the server is back", async () => {
+		const topic = `orders.${random.id()}`;
+		const urls = await Promise.all(
+			NatsCluster.servers.map((server) => cluster.url(server)),
+		);
+		const declaring = singleReplicaInstance(urls, topic);
+		await declaring.declare();
+		await declaring.stop();
+		await using inspector = await connect({ servers: urls });
+		const manager = await jetstreamManager(inspector);
+		const stream = topicStreamName(new Topic(topic));
+		const { cluster: placement } = await manager.streams.info(stream);
+		const holder = NatsCluster.servers.find(
+			(server) => server === placement?.leader,
+		);
+		const through = NatsCluster.servers.find((server) => server !== holder);
+		if (holder === undefined || through === undefined)
+			throw new Error(`${stream} has no server to publish through`);
+		const publishing = singleReplicaInstance(
+			[await cluster.url(through)],
+			topic,
+		);
+		await publishing.start();
+		await cluster.stop(holder);
+
+		const refusal = await rejectionOf(
+			publishing.emit(topic, 1, { id: "order-1" }),
+		);
+
+		await publishing.stop();
+		await cluster.start(holder);
+		expect({
+			refusal,
+			stored: (await manager.streams.info(stream)).state.messages,
+		}).toEqual({
+			refusal: expect.objectContaining({
+				constructor: PublishRefusedError,
+				reason: "unavailable",
+			}),
+			stored: 0,
+		});
+	}, 120_000);
 });
