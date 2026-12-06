@@ -281,7 +281,10 @@ export class RetentionSweeper {
 						? undefined
 						: thresholds.get(position.subscription.key()),
 			);
-			for (const position of dead) await store.deleteInstancePosition(position);
+			for (const position of dead) {
+				await store.deleteInstancePosition(position);
+				this.deadPositions.deleted(topic, position);
+			}
 		} catch (cause) {
 			this.failed(topic, cause);
 		}

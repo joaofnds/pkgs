@@ -16,7 +16,9 @@ interface Sighting {
  * position is dead once two observations at least its threshold apart, on
  * the monotonic clock and on one connection, show no activity between them,
  * since one reading cannot tell a dead position from a live one the broker
- * restarted or failed over under.
+ * restarted or failed over under. A dead position keeps its first sighting
+ * until it is deleted, so a failed delete is tried again at the next
+ * observation that still shows it quiet.
  */
 export class DeadPositions {
 	private readonly sightings = new Map<string, Map<string, Sighting>>();
@@ -48,16 +50,21 @@ export class DeadPositions {
 				continue;
 			}
 
+			kept.set(key, first);
 			if (atMs - first.atMs >= threshold)
 				dead.push({
 					subscription: position.subscription,
 					instanceId: position.instanceId,
 				});
-			else kept.set(key, first);
 		}
 
 		this.sightings.set(topic.key(), kept);
 		return dead;
+	}
+
+	/** Forgets a position deleted after it was judged dead, so a position created again under its name is judged from its own first sighting. */
+	deleted(topic: Topic, position: InstancePosition): void {
+		this.sightings.get(topic.key())?.delete(keyOf(position));
 	}
 }
 

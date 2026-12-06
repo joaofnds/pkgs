@@ -30,6 +30,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		positions: [],
 	});
 	private observationFailure?: unknown;
+	private deleteFailure?: unknown;
 	readonly deletedPositions: InstancePosition[] = [];
 
 	failWith(cause: unknown): void {
@@ -75,6 +76,11 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		this.observationFailure = cause;
 	}
 
+	/** Fails the next delete of an instance's position with `cause`, and lets later ones succeed. */
+	failNextPositionDeleteWith(cause: unknown): void {
+		this.deleteFailure = cause;
+	}
+
 	async sweep(sweep: TopicSweep): Promise<void> {
 		this.sweeps.push(sweep);
 		await this.hold;
@@ -118,6 +124,10 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	}
 
 	async deleteInstancePosition(position: InstancePosition): Promise<void> {
+		const failure = this.deleteFailure;
+		this.deleteFailure = undefined;
+		if (failure !== undefined) throw failure;
+
 		this.deletedPositions.push(position);
 	}
 }

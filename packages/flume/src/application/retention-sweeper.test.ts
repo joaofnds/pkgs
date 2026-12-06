@@ -472,6 +472,16 @@ describe(RetentionSweeper, () => {
 			expect(store.deletedPositions).toEqual([gonePosition]);
 		});
 
+		it("judges a position shown again after its delete from the first observation after it", async () => {
+			observing({
+				activity: () => ({ kind: "marked", mark: "1700000000000" }),
+			});
+
+			await periods(6);
+
+			expect(store.deletedPositions).toEqual([gonePosition]);
+		});
+
 		it("deletes nothing before its threshold passes between two observations", async () => {
 			observing({
 				activity: () => ({ kind: "marked", mark: "1700000000000" }),
@@ -567,6 +577,23 @@ describe(RetentionSweeper, () => {
 			await periods(10);
 
 			expect(store.deletedPositions).toEqual([]);
+		});
+
+		describe("when deleting a dead position fails", () => {
+			it("reports the failure and deletes the position at the next observation", async () => {
+				const refused = new Error("refused");
+				store.failNextPositionDeleteWith(refused);
+				observing({
+					activity: () => ({ kind: "marked", mark: "1700000000000" }),
+				});
+
+				await periods(6);
+
+				expect({ failures, deleted: store.deletedPositions }).toEqual({
+					failures: [{ topic: orders, cause: refused }],
+					deleted: [gonePosition],
+				});
+			});
 		});
 
 		describe("when observing fails", () => {
