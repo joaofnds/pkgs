@@ -1425,6 +1425,46 @@ describe("RedisBroker", () => {
 			]);
 		});
 
+		it("runs one deduplicated emit at a time on each deduplication connection under 32 concurrent emits", async () => {
+			const topic = uniqueTopic();
+			const instance = flumeInstance();
+			const broker = await deduplicating({}, instance);
+			await declaredWithWindow(broker, topic);
+
+			const commands = await monitored(inspector, async () => {
+				await Promise.all(
+					Array.from({ length: 32 }, (_, order) =>
+						broker.publish(
+							topic,
+							new Uint8Array([order]),
+							new EventId({ producer: "billing", value: `e-${order}` }),
+						),
+					),
+				);
+			});
+
+			const pooled = commands.filter(({ connection }) =>
+				connection.startsWith(`flume:${instance.id}:publish:`),
+			);
+			const overlapping = new Set<string>();
+			const open = new Set<string>();
+			for (const { connection, args } of pooled) {
+				const command = args[0]?.toUpperCase();
+				if (command === "WATCH") {
+					if (open.has(connection)) overlapping.add(connection);
+					open.add(connection);
+				}
+				if (command === "EXEC" || command === "UNWATCH")
+					open.delete(connection);
+			}
+			expect({
+				emits: pooled.filter(({ args }) => args[0]?.toUpperCase() === "XADD")
+					.length,
+				connections: new Set(pooled.map(({ connection }) => connection)).size,
+				overlapping: [...overlapping],
+			}).toEqual({ emits: 32, connections: 16, overlapping: [] });
+		});
+
 		it("opens 16 deduplication connections when the options name no number", async () => {
 			const instance = flumeInstance();
 			await deduplicating({}, instance);
