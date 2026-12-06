@@ -1,11 +1,23 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import { Flume, Retention, SystemRandom } from "@joaofnds/flume";
+import {
+	Flume,
+	PublishUnknownError,
+	Retention,
+	SystemRandom,
+	Topic,
+} from "@joaofnds/flume";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
-import { NatsCluster } from "@joaofnds/flume-test-support";
+import {
+	NatsCluster,
+	NatsClusterServer,
+	outcomeOf,
+} from "@joaofnds/flume-test-support";
+import { jetstreamManager } from "@nats-io/jetstream";
 import { connect, NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
-import { TOPOLOGY_STREAM } from "../src/nats-names";
+import { TOPOLOGY_STREAM, topicStreamName } from "../src/nats-names";
+import { rejectionOf } from "./rejection-of";
 
 const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
 const HOUR_MS = 60 * 60 * 1000;
@@ -47,6 +59,39 @@ describe("NatsBroker on a three-server cluster", () => {
 		});
 		flume.on(topic, "charge", new RecordingHandler());
 		return flume;
+	}
+
+	/** An instance that publishes with deduplication on, through the one server named. */
+	function deduplicatingThrough(
+		server: string,
+		topic: string,
+		publishDeadlineMs: number,
+	): Flume {
+		const flume = new Flume({
+			namespace: "billing",
+			broker: natsBroker({
+				servers: [server],
+				replicas: 3,
+				deduplication: true,
+			}),
+			probe: new FakeProbe(),
+			publishDeadlineMs,
+		});
+		flumes.push(flume);
+		flume.topic(topic, {
+			retention: Retention.window({ maxAgeMs: HOUR_MS }),
+		});
+		return flume;
+	}
+
+	async function connectedTo(
+		server: NatsClusterServer,
+	): Promise<NatsConnection> {
+		return connect({
+			servers: await cluster.url(server),
+			noRandomize: true,
+			ignoreClusterUpdates: true,
+		});
 	}
 
 	async function apiRequestsWhile(
@@ -93,5 +138,55 @@ describe("NatsBroker on a three-server cluster", () => {
 				lastBySubject: true,
 			})),
 		);
+	}, 60_000);
+
+	it("holds a retry of an emit still short of its quorum until the followers resume, and stores the event once", async () => {
+		const topic = `orders.${random.id()}`;
+		await instance(topic).declare();
+		await using inspector = await connectedTo("n1");
+		const manager = await jetstreamManager(inspector);
+		const stream = topicStreamName(new Topic(topic));
+		const { cluster: placement } = await manager.streams.info(stream);
+		const leader = NatsCluster.servers.find(
+			(server) => server === placement?.leader,
+		);
+		if (leader === undefined) throw new Error(`${stream} has no leader`);
+		const followers = NatsCluster.servers.filter((server) => server !== leader);
+		const leaderUrl = await cluster.url(leader);
+		const first = deduplicatingThrough(leaderUrl, topic, 1_000);
+		const retrying = deduplicatingThrough(leaderUrl, topic, 10_000);
+		await Promise.all([first.start(), retrying.start()]);
+		await using watcher = await connect({
+			servers: leaderUrl,
+			noRandomize: true,
+			ignoreClusterUpdates: true,
+		});
+		const inProcess = Promise.withResolvers<void>();
+		watcher.subscribe("_INBOX.>", {
+			callback: (_, reply) => {
+				if (reply.string().includes("duplicate message id is in process"))
+					inProcess.resolve();
+			},
+		});
+		await watcher.flush();
+		await Promise.all(followers.map((server) => cluster.pause(server)));
+
+		const unknown = await rejectionOf(first.emit(topic, 1, { id: "order-1" }));
+		const retry = outcomeOf(retrying.emit(topic, 1, { id: "order-1" }));
+		await inProcess.promise;
+		await Promise.all(followers.map((server) => cluster.unpause(server)));
+
+		expect({
+			unknown,
+			retry: await retry,
+			stored: (await manager.streams.info(stream)).state.messages,
+		}).toEqual({
+			unknown: expect.objectContaining({
+				constructor: PublishUnknownError,
+				reason: "deadline",
+			}),
+			retry: "stored",
+			stored: 1,
+		});
 	}, 60_000);
 });

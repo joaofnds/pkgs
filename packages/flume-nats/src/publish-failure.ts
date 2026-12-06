@@ -11,6 +11,16 @@ export interface StreamLookup {
 	info(stream: string): Promise<unknown>;
 }
 
+/** JetStream's answer to a message id whose first message has not yet reached its stream's quorum. */
+const DUPLICATE_MESSAGE_IN_PROCESS = 10158;
+
+export function duplicateInProcess(cause: unknown): boolean {
+	return (
+		cause instanceof JetStreamApiError &&
+		cause.code === DUPLICATE_MESSAGE_IN_PROCESS
+	);
+}
+
 export function foundNoStream(cause: unknown): boolean {
 	return (
 		cause instanceof Error &&

@@ -57,6 +57,7 @@ import { NatsTopologyStore } from "./nats-topology-store";
 import { NoWaitPullSource } from "./no-wait-pull-source";
 import {
 	deniedPermission,
+	duplicateInProcess,
 	foundNoStream,
 	reachedStreamLimit,
 	streamIsMissing,
@@ -64,6 +65,9 @@ import {
 
 /** No shorter than the longest publish deadline, so the dispatcher's deadline, not the client's, decides when an emit is unknown. */
 export const PUBLISH_REQUEST_TIMEOUT_MS = MAX_PUBLISH_DEADLINE_MS;
+
+/** How long a deduplicated publish waits before it repeats a publish the server answered as a duplicate still in process. */
+export const IN_PROCESS_RETRY_DELAY_MS = 100;
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 	return (instance) => new NatsBroker(instance, options);
@@ -159,26 +163,53 @@ export class NatsBroker implements Broker {
 		const deduplicated = this.options.deduplication
 			? { msgID: `${eventId.producer}:${eventId.value}` }
 			: {};
-		try {
-			await session.client.publish(topicSubject(topic), body, {
-				expect: { streamName: stream },
-				timeout: PUBLISH_REQUEST_TIMEOUT_MS,
-				...deduplicated,
-			});
-		} catch (cause) {
-			if (deniedPermission(cause))
-				throw new PublishRejectedError("permission", eventId, cause);
-			if (reachedStreamLimit(cause))
-				throw new PublishRefusedError("full", eventId, cause);
-			if (
-				foundNoStream(cause) &&
-				(await streamIsMissing(session.manager.streams, stream))
-			)
-				throw new PublishRejectedError("lost", eventId, cause);
+		const startedAt = this.instance.clock.monotonicNow();
+		for (;;) {
+			try {
+				await session.client.publish(topicSubject(topic), body, {
+					expect: { streamName: stream },
+					timeout: PUBLISH_REQUEST_TIMEOUT_MS,
+					...deduplicated,
+				});
+				return;
+			} catch (cause) {
+				const elapsedMs = this.instance.clock.monotonicNow() - startedAt;
+				if (
+					!duplicateInProcess(cause) ||
+					elapsedMs >= PUBLISH_REQUEST_TIMEOUT_MS
+				)
+					throw await this.publishFailure(session, stream, eventId, cause);
+			}
 
-			await outboundSettled(session.connection);
-			throw cause;
+			await this.elapsed(IN_PROCESS_RETRY_DELAY_MS);
 		}
+	}
+
+	/** The error a publish that failed with `cause` rejects with, once what it sent has left the client. */
+	private async publishFailure(
+		session: Session,
+		stream: string,
+		eventId: EventId,
+		cause: unknown,
+	): Promise<unknown> {
+		if (deniedPermission(cause))
+			return new PublishRejectedError("permission", eventId, cause);
+		if (reachedStreamLimit(cause))
+			return new PublishRefusedError("full", eventId, cause);
+		if (
+			foundNoStream(cause) &&
+			(await streamIsMissing(session.manager.streams, stream))
+		)
+			return new PublishRejectedError("lost", eventId, cause);
+
+		await outboundSettled(session.connection);
+		return cause;
+	}
+
+	private elapsed(delayMs: number): Promise<void> {
+		const elapsed = Promise.withResolvers<void>();
+		this.instance.clock.after(delayMs, elapsed.resolve);
+		return elapsed.promise;
 	}
 
 	async consume(
