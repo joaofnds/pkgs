@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
+	GapCount,
 	GapTotals,
 	RetentionStrategy,
 	SubscriptionAddress,
@@ -29,8 +30,8 @@ const SECOND_CHUNK = 2;
 /** A node and a half under the server's default of 100 messages a node, so an approximate trim at 121 leaves the second node whole. */
 const NODE_AND_A_HALF_MS = Array.from({ length: 150 }, (_, index) => index + 1);
 const NOTHING: GapTotals = {
-	neverDelivered: 0,
-	removedWhilePending: 0,
+	neverDelivered: exact(0),
+	removedWhilePending: exact(0),
 	unknown: 0,
 };
 
@@ -96,6 +97,14 @@ function settlingAround(
 			};
 		},
 	});
+}
+
+function exact(count: number): GapCount {
+	return { count, bound: "exact" };
+}
+
+function atMost(count: number): GapCount {
+	return { count, bound: "atMost" };
 }
 
 describe(RedisRetentionSweep, () => {
@@ -304,7 +313,7 @@ describe(RedisRetentionSweep, () => {
 
 		expect(await totalsOf(topic, "charge")).toEqual({
 			...NOTHING,
-			neverDelivered: 3,
+			neverDelivered: exact(3),
 		});
 	});
 
@@ -317,7 +326,7 @@ describe(RedisRetentionSweep, () => {
 
 		expect(await totalsOf(topic, "charge")).toEqual({
 			...NOTHING,
-			removedWhilePending: 2,
+			removedWhilePending: exact(2),
 		});
 	});
 
@@ -344,8 +353,8 @@ describe(RedisRetentionSweep, () => {
 			audit: await totalsOf(topic, "audit"),
 			remaining: (await remaining(topic)).length,
 		}).toEqual({
-			charge: { ...NOTHING, neverDelivered: 1 },
-			audit: { ...NOTHING, neverDelivered: 3 },
+			charge: { ...NOTHING, neverDelivered: exact(1) },
+			audit: { ...NOTHING, neverDelivered: exact(3) },
 			remaining: 2,
 		});
 	});
@@ -360,7 +369,7 @@ describe(RedisRetentionSweep, () => {
 
 		expect(await totalsOf(topic, "charge")).toEqual({
 			...NOTHING,
-			removedWhilePending: held.length,
+			removedWhilePending: exact(held.length),
 		});
 	});
 
@@ -381,8 +390,8 @@ describe(RedisRetentionSweep, () => {
 
 		expect(await totalsOf(topic, "charge")).toEqual({
 			...NOTHING,
-			neverDelivered: 2,
-			removedWhilePending: 1,
+			neverDelivered: atMost(2),
+			removedWhilePending: exact(1),
 		});
 	});
 
@@ -455,7 +464,7 @@ describe(RedisRetentionSweep, () => {
 
 		expect(await totalsOf(topic, "charge")).toEqual({
 			...NOTHING,
-			neverDelivered: 1,
+			neverDelivered: exact(1),
 		});
 	});
 
@@ -469,7 +478,30 @@ describe(RedisRetentionSweep, () => {
 
 		expect(await totalsOf(topic, "charge")).toEqual({
 			...NOTHING,
-			neverDelivered: 4,
+			neverDelivered: exact(4),
+		});
+	});
+
+	it("totals an exact count and an upper bound as at most their sum", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		await group(topic, "charge", { read: 0, acknowledged: 0 });
+		await sweepOf(topic, { cutoffMs: 2_000 });
+		const racing = new RedisRetentionSweep(
+			control,
+			new RedisTransactions(
+				readingBeforeChunk(transaction, SECOND_CHUNK, () =>
+					read(topic, "charge", { read: 2, acknowledged: 1 }),
+				),
+			),
+		);
+
+		await sweepOf(topic, { by: racing });
+
+		expect(await totalsOf(topic, "charge")).toEqual({
+			...NOTHING,
+			neverDelivered: atMost(2),
+			removedWhilePending: exact(1),
 		});
 	});
 
@@ -582,7 +614,7 @@ describe(RedisRetentionSweep, () => {
 				audit: await totalsOf(topic, "audit"),
 				intents: await control.xLen(sweepIntentKey(topic)),
 			}).toEqual({
-				charge: { ...NOTHING, neverDelivered: 3, unknown: 1 },
+				charge: { ...NOTHING, neverDelivered: exact(3), unknown: 1 },
 				audit: { ...NOTHING, unknown: 1 },
 				intents: 0,
 			});
@@ -600,7 +632,7 @@ describe(RedisRetentionSweep, () => {
 				charge: await totalsOf(topic, "charge"),
 				intents: await control.xLen(sweepIntentKey(topic)),
 			}).toEqual({
-				charge: { ...NOTHING, neverDelivered: 3 },
+				charge: { ...NOTHING, neverDelivered: exact(3) },
 				intents: 1,
 			});
 		});

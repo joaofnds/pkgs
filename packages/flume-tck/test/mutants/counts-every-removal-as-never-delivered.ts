@@ -19,8 +19,11 @@ class NeverDeliveredGaps implements RetentionSweep {
 		return gaps.map(({ subscription, totals }) => ({
 			subscription,
 			totals: {
-				neverDelivered: totals.neverDelivered + totals.removedWhilePending,
-				removedWhilePending: 0,
+				neverDelivered: {
+					count: totals.neverDelivered.count + totals.removedWhilePending.count,
+					bound: totals.neverDelivered.bound,
+				},
+				removedWhilePending: { count: 0, bound: "exact" as const },
 				unknown: totals.unknown,
 			},
 		}));

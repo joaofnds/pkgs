@@ -1,4 +1,5 @@
 import {
+	GapCount,
 	GapTotals,
 	RetentionSweep,
 	SubscriptionGaps,
@@ -25,7 +26,11 @@ import { JetStreamSession } from "./nats-topology-store";
 import { positionGaps } from "./position-gaps";
 import { ServerTimeMissingError } from "./server-time-missing-error";
 
-type Totals = Record<keyof GapTotals, number>;
+interface Totals {
+	readonly neverDelivered: number;
+	readonly removedWhilePending: number;
+	readonly unknown: number;
+}
 
 interface GapRecord {
 	readonly totals: Readonly<Record<string, Totals>>;
@@ -99,7 +104,9 @@ export class NatsRetentionSweep implements RetentionSweep {
 
 		return Object.entries(record.totals).flatMap(([consumer, totals]) => {
 			const subscription = subscriptionOfConsumer(topic, consumer);
-			return subscription === undefined ? [] : [{ subscription, totals }];
+			return subscription === undefined
+				? []
+				: [{ subscription, totals: upperBounds(totals) }];
 		});
 	}
 
@@ -193,6 +200,19 @@ function added(
 		};
 	}
 	return sum;
+}
+
+/** The counts read each consumer's position apart from the purge, so each one is an upper bound. */
+function upperBounds(totals: Totals): GapTotals {
+	return {
+		neverDelivered: atMost(totals.neverDelivered),
+		removedWhilePending: atMost(totals.removedWhilePending),
+		unknown: totals.unknown,
+	};
+}
+
+function atMost(count: number): GapCount {
+	return { count, bound: count === 0 ? "exact" : "atMost" };
 }
 
 function isApiError(cause: unknown, code: number): boolean {

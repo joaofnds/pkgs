@@ -1,4 +1,9 @@
-import { Flume, MIN_RETENTION_AGE_MS, Retention } from "@joaofnds/flume";
+import {
+	CountBound,
+	Flume,
+	MIN_RETENTION_AGE_MS,
+	Retention,
+} from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
@@ -10,10 +15,17 @@ const LONGEST_SWEEP_PERIOD_MS = MIN_RETENTION_AGE_MS / 10;
 const AGE_PASSED_AND_SWEPT_MS =
 	MIN_RETENTION_AGE_MS + 2 * LONGEST_SWEEP_PERIOD_MS;
 
-interface Totals {
-	readonly neverDelivered: number;
-	readonly removedWhilePending: number;
+interface Counted {
+	readonly count: number;
+	readonly bound: string;
 }
+
+interface Totals {
+	readonly neverDelivered: Counted;
+	readonly removedWhilePending: Counted;
+}
+
+const NONE: Counted = { count: 0, bound: "exact" };
 
 function totalsOf(app: Flume, subscription: string): Totals {
 	const gaps = app
@@ -21,9 +33,13 @@ function totalsOf(app: Flume, subscription: string): Totals {
 		.gaps.find((gap) => gap.subscription === subscription);
 
 	return {
-		neverDelivered: gaps?.neverDelivered ?? 0,
-		removedWhilePending: gaps?.removedWhilePending ?? 0,
+		neverDelivered: gaps?.neverDelivered ?? NONE,
+		removedWhilePending: gaps?.removedWhilePending ?? NONE,
 	};
+}
+
+function counted(count: number, bound: CountBound): Counted {
+	return { count, bound };
 }
 
 export const exactGapCountCases = {
@@ -51,7 +67,7 @@ export const exactGapCountCases = {
 
 			await fixture.poll(
 				"the sweep counts what it removed",
-				() => totalsOf(app, "late").neverDelivered > 0,
+				() => totalsOf(app, "late").neverDelivered.count > 0,
 				{ afterMs: AGE_PASSED_AND_SWEPT_MS },
 			);
 			gate.open();
@@ -61,7 +77,7 @@ export const exactGapCountCases = {
 
 			assertClaim({
 				claim:
-					"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, and the held delivery still settles",
+					"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, each count under the broker's bound, and the held delivery still settles",
 				actual: {
 					prompt: totalsOf(app, "prompt"),
 					held: totalsOf(app, "held"),
@@ -69,9 +85,15 @@ export const exactGapCountCases = {
 					settlementFailures: probe.settlementFailedCalls.length,
 				},
 				expected: {
-					prompt: { neverDelivered: 0, removedWhilePending: 0 },
-					held: { neverDelivered: EMITTED - 1, removedWhilePending: 1 },
-					late: { neverDelivered: EMITTED, removedWhilePending: 0 },
+					prompt: { neverDelivered: NONE, removedWhilePending: NONE },
+					held: {
+						neverDelivered: counted(EMITTED - 1, fixture.gapCountBound),
+						removedWhilePending: counted(1, fixture.gapCountBound),
+					},
+					late: {
+						neverDelivered: counted(EMITTED, fixture.gapCountBound),
+						removedWhilePending: NONE,
+					},
 					settlementFailures: 0,
 				},
 			});

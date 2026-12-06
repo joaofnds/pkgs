@@ -4,6 +4,7 @@ import {
 	Bytes,
 	Clock,
 	Codec,
+	CountBound,
 	createFlumeInstance,
 	DEFAULT_MAX_ATTEMPTS,
 	DeliveredMessage,
@@ -74,6 +75,7 @@ export class ContractFixture {
 		private readonly wait: ConditionWait,
 		private readonly random: Random,
 		readonly retryLatenessMs: number,
+		readonly gapCountBound: CountBound,
 	) {
 		this.topic = `tck.${random.id()}`;
 	}

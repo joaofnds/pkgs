@@ -1,4 +1,5 @@
 import {
+	GapCount,
 	GapTotals,
 	RetentionStrategy,
 	RetentionSweep,
@@ -27,13 +28,9 @@ const CHUNK_ENTRIES = 10_000;
 /** One more than a chunk removes approximately, so a full reply shows a removal above any approximate chunk's. */
 const PENDING_LISTED = CHUNK_ENTRIES + 1;
 
-const GAP_FIELDS = {
-	never: "neverDelivered",
-	pending: "removedWhilePending",
-	unknown: "unknown",
-} as const satisfies Record<string, keyof GapTotals>;
+const GAP_FIELDS = ["never", "neverAtMost", "pending", "unknown"] as const;
 
-type GapField = keyof typeof GAP_FIELDS;
+type GapField = (typeof GAP_FIELDS)[number];
 
 interface GroupPosition {
 	readonly name: string;
@@ -42,7 +39,7 @@ interface GroupPosition {
 
 interface ChunkCount {
 	readonly subscription: SubscriptionAddress;
-	readonly never: number;
+	readonly never: GapCount;
 	readonly pending: number;
 	readonly unknown: number;
 }
@@ -141,7 +138,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		const fields = await this.control.hGetAll(gapsKey(topic));
-		const totals = new Map<string, Record<keyof GapTotals, number>>();
+		const counts = new Map<string, Record<GapField, number>>();
 
 		for (const [field, value] of Object.entries(fields)) {
 			const separator = field.lastIndexOf(":");
@@ -149,20 +146,21 @@ export class RedisRetentionSweep implements RetentionSweep {
 			const cause = field.slice(separator + 1);
 			if (!isGapField(cause)) continue;
 
-			const current = totals.get(group) ?? {
-				neverDelivered: 0,
-				removedWhilePending: 0,
+			const current = counts.get(group) ?? {
+				never: 0,
+				neverAtMost: 0,
+				pending: 0,
 				unknown: 0,
 			};
-			current[GAP_FIELDS[cause]] = Number(value);
-			totals.set(group, current);
+			current[cause] = Number(value);
+			counts.set(group, current);
 		}
 
-		return [...totals].flatMap(([group, counts]) => {
+		return [...counts].flatMap(([group, count]) => {
 			const subscription = subscriptionOfGroup(topic, group);
 			return subscription === undefined
 				? []
-				: [{ subscription, totals: counts }];
+				: [{ subscription, totals: totalsOf(count) }];
 		});
 	}
 }
@@ -227,9 +225,12 @@ async function trimChunk(
 		return [
 			{
 				subscription,
-				never: deliveredAllRemoved(position.lastDelivered, removedUntil, cutoff)
-					? 0
-					: removed - pendingCount,
+				never: neverDelivered(position.lastDelivered, {
+					first,
+					removedUntil,
+					cutoff,
+					notPending: removed - pendingCount,
+				}),
 				pending: pendingCount,
 				unknown: truncated(listed, removedUntil) ? 1 : 0,
 			},
@@ -259,8 +260,12 @@ async function recordCounts(
 
 	const transaction = connection.multi();
 	for (const { subscription, never, pending, unknown } of counts) {
-		if (never > 0)
-			transaction.hIncrBy(gapsKey(topic), field(subscription, "never"), never);
+		if (never.count > 0)
+			transaction.hIncrBy(
+				gapsKey(topic),
+				field(subscription, never.bound === "exact" ? "never" : "neverAtMost"),
+				never.count,
+			);
 		if (pending > 0)
 			transaction.hIncrBy(
 				gapsKey(topic),
@@ -278,16 +283,49 @@ async function recordCounts(
 	await committedUnlessSettled(transaction);
 }
 
-/** Every entry the chunk removed lies below `removedUntil` and below `cutoff`, so a group at or past either received them all. */
-function deliveredAllRemoved(
+interface RemovedRange {
+	readonly first: StreamId;
+	readonly removedUntil: StreamId;
+	readonly cutoff: StreamId;
+	readonly notPending: number;
+}
+
+/**
+ * Every entry the chunk removed lies at or past `first` and below both
+ * `removedUntil` and `cutoff`. A group below `first` received none of them,
+ * and one at or past either end received them all. A group in between read
+ * into the range after the chunk read positions, so what it did not hold is
+ * at most what it never received.
+ */
+function neverDelivered(
 	lastDelivered: StreamId,
-	removedUntil: StreamId,
-	cutoff: StreamId,
-): boolean {
-	return (
+	{ first, removedUntil, cutoff, notPending }: RemovedRange,
+): GapCount {
+	if (lastDelivered.isBefore(first))
+		return { count: notPending, bound: "exact" };
+	if (
 		!lastDelivered.isBefore(removedUntil) ||
 		!lastDelivered.next().isBefore(cutoff)
-	);
+	)
+		return { count: 0, bound: "exact" };
+
+	return { count: notPending, bound: "atMost" };
+}
+
+function totalsOf({
+	never,
+	neverAtMost,
+	pending,
+	unknown,
+}: Record<GapField, number>): GapTotals {
+	return {
+		neverDelivered: {
+			count: never + neverAtMost,
+			bound: neverAtMost > 0 ? "atMost" : "exact",
+		},
+		removedWhilePending: { count: pending, bound: "exact" },
+		unknown,
+	};
 }
 
 /** A full reply whose last id the chunk removed may have left out further removed pending entries. */
@@ -350,7 +388,7 @@ function field(subscription: SubscriptionAddress, cause: GapField): string {
 }
 
 function isGapField(cause: string): cause is GapField {
-	return Object.hasOwn(GAP_FIELDS, cause);
+	return GAP_FIELDS.some((field) => field === cause);
 }
 
 function firstEntry(info: {

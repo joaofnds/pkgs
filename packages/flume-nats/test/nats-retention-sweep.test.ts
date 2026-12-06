@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { GapTotals, SystemRandom, Topic, TopicSweep } from "@joaofnds/flume";
+import {
+	GapCount,
+	GapTotals,
+	SystemRandom,
+	Topic,
+	TopicSweep,
+} from "@joaofnds/flume";
 import {
 	AckPolicy,
 	DeliverPolicy,
@@ -23,10 +29,14 @@ const KEPT_FROM = 4;
 const PERIOD_MS = 60_000;
 const SHORT_PERIOD_MS = 1_000;
 const NOTHING: GapTotals = {
-	neverDelivered: 0,
-	removedWhilePending: 0,
+	neverDelivered: { count: 0, bound: "exact" },
+	removedWhilePending: { count: 0, bound: "exact" },
 	unknown: 0,
 };
+
+function atMost(count: number): GapCount {
+	return { count, bound: "atMost" };
+}
 
 function purgeRefused(manager: JetStreamManager): JetStreamManager {
 	const streams = new Proxy(manager.streams, {
@@ -175,7 +185,7 @@ describe(NatsRetentionSweep, () => {
 
 		expect(await totalsOf(topic, "charge")).toEqual({
 			...NOTHING,
-			neverDelivered: 3,
+			neverDelivered: atMost(3),
 		});
 	});
 
@@ -188,7 +198,7 @@ describe(NatsRetentionSweep, () => {
 
 		expect(await totalsOf(topic, "charge")).toEqual({
 			...NOTHING,
-			removedWhilePending: 2,
+			removedWhilePending: atMost(2),
 		});
 	});
 
@@ -201,7 +211,7 @@ describe(NatsRetentionSweep, () => {
 
 		expect(await totalsOf(topic, "charge")).toEqual({
 			...NOTHING,
-			removedWhilePending: 2,
+			removedWhilePending: atMost(2),
 		});
 	});
 
@@ -240,8 +250,8 @@ describe(NatsRetentionSweep, () => {
 			charge: await totalsOf(topic, "charge"),
 			audit: await totalsOf(topic, "audit"),
 		}).toEqual({
-			charge: { ...NOTHING, neverDelivered: 1 },
-			audit: { ...NOTHING, neverDelivered: 3 },
+			charge: { ...NOTHING, neverDelivered: atMost(1) },
+			audit: { ...NOTHING, neverDelivered: atMost(3) },
 		});
 	});
 
@@ -258,8 +268,8 @@ describe(NatsRetentionSweep, () => {
 			charge: await totalsOf(topic, "charge"),
 			audit: await totalsOf(topic, "audit"),
 		}).toEqual({
-			charge: { ...NOTHING, removedWhilePending: 3 },
-			audit: { ...NOTHING, neverDelivered: 4 },
+			charge: { ...NOTHING, removedWhilePending: atMost(3) },
+			audit: { ...NOTHING, neverDelivered: atMost(4) },
 		});
 	});
 
@@ -298,7 +308,7 @@ describe(NatsRetentionSweep, () => {
 				gaps: [
 					{
 						subscription: expect.objectContaining({ name: "charge" }),
-						totals: { ...NOTHING, neverDelivered: 4 },
+						totals: { ...NOTHING, neverDelivered: atMost(4) },
 					},
 				],
 			});

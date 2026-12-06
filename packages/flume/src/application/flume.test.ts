@@ -539,7 +539,7 @@ describe(Flume, () => {
 			return probe.sweepFailedCalls.map(({ topic }) => topic.name);
 		}
 
-		it("reports in its status what a sweep removed before a subscription received it", async () => {
+		it("reports in its status what a sweep removed before a subscription received it, by cause and bound", async () => {
 			flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
 			await flume.start();
 			await flume.emit("orders", "one");
@@ -562,9 +562,9 @@ describe(Flume, () => {
 					topic: "orders",
 					namespace: "audit",
 					subscription: "record",
-					neverDelivered: 1,
-					removedWhilePending: 0,
-					unknown: 0,
+					neverDelivered: { count: 1, bound: "exact" },
+					removedWhilePending: { count: 0, bound: "exact" },
+					unknown: { count: 0, bound: "unknown" },
 				},
 			]);
 		});

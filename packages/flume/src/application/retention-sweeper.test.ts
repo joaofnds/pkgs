@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topology-entry";
+import { GapTotals } from "../ports/retention-sweep";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { RecordingRetentionSweep } from "../test-support/recording-retention-sweep";
 import { FakeClock } from "../testing/fake-clock";
@@ -113,7 +114,11 @@ describe(RetentionSweeper, () => {
 	});
 
 	it("reports the gap totals the broker holds once a sweep ends", async () => {
-		const totals = { neverDelivered: 3, removedWhilePending: 1, unknown: 0 };
+		const totals: GapTotals = {
+			neverDelivered: { count: 3, bound: "atMost" },
+			removedWhilePending: { count: 1, bound: "exact" },
+			unknown: 0,
+		};
 		store.holdGaps([{ subscription: charge, totals }]);
 		const started = sweeper(0);
 		started.govern(window(MINUTE_MS));
@@ -204,7 +209,11 @@ describe(RetentionSweeper, () => {
 
 	describe("when a sweep fails", () => {
 		it("still reports the gap totals the broker holds", async () => {
-			const totals = { neverDelivered: 1, removedWhilePending: 0, unknown: 0 };
+			const totals: GapTotals = {
+				neverDelivered: { count: 1, bound: "exact" },
+				removedWhilePending: { count: 0, bound: "exact" },
+				unknown: 0,
+			};
 			store.holdGaps([{ subscription: charge, totals }]);
 			store.failWith(new Error("refused"));
 			const started = sweeper(0);

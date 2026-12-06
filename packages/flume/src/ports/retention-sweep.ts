@@ -13,10 +13,19 @@ export interface TopicSweep {
 	readonly signal: AbortSignal;
 }
 
+/** Whether a count is the number removed, or a number the removals did not exceed. */
+export type CountBound = "exact" | "atMost";
+
+export interface GapCount {
+	readonly count: number;
+	readonly bound: CountBound;
+}
+
 /** What the broker removed before a subscription confirmed it, counted by cause since the subscription was created. */
 export interface GapTotals {
-	readonly neverDelivered: number;
-	readonly removedWhilePending: number;
+	readonly neverDelivered: GapCount;
+	readonly removedWhilePending: GapCount;
+	/** How many gaps no count could size. */
 	readonly unknown: number;
 }
 

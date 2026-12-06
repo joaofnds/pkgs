@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { GapTotals, SystemRandom, Topic } from "@joaofnds/flume";
+import { GapCount, GapTotals, SystemRandom, Topic } from "@joaofnds/flume";
 import { createConnection, RedisConnection } from "../../src/redis-connection";
 import { topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
@@ -9,8 +9,8 @@ import { brokerUrl } from "../broker-url";
 const random = new SystemRandom();
 const GROUP = "billing:charge";
 const NOTHING: GapTotals = {
-	neverDelivered: 0,
-	removedWhilePending: 0,
+	neverDelivered: exact(0),
+	removedWhilePending: exact(0),
 	unknown: 0,
 };
 
@@ -27,6 +27,10 @@ const DEFAULT_NODES: NodeSize = {
 	"stream-node-max-entries": "100",
 	"stream-node-max-bytes": "4096",
 };
+
+function exact(count: number): GapCount {
+	return { count, bound: "exact" };
+}
 
 describe(RedisRetentionSweep, () => {
 	let control: RedisConnection;
@@ -99,7 +103,7 @@ describe(RedisRetentionSweep, () => {
 
 		const totals = await sweptPast(topic, 10_000);
 
-		expect(totals).toEqual({ ...NOTHING, removedWhilePending: 10_000 });
+		expect(totals).toEqual({ ...NOTHING, removedWhilePending: exact(10_000) });
 	});
 
 	it("counts exactly when the reply lists pending entries past what the chunk removed", async () => {
@@ -107,7 +111,7 @@ describe(RedisRetentionSweep, () => {
 
 		const totals = await sweptPast(topic, 10_050);
 
-		expect(totals).toEqual({ ...NOTHING, removedWhilePending: 10_050 });
+		expect(totals).toEqual({ ...NOTHING, removedWhilePending: exact(10_050) });
 	});
 
 	describe("when a chunk removes more pending entries than one reply lists", () => {
@@ -118,7 +122,7 @@ describe(RedisRetentionSweep, () => {
 
 			expect(totals).toEqual({
 				...NOTHING,
-				removedWhilePending: 10_001,
+				removedWhilePending: exact(10_001),
 				unknown: 1,
 			});
 		});

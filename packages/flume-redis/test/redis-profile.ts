@@ -21,6 +21,7 @@ export const redis: BrokerProfile = {
 	name: "Redis",
 	deliveryTimeoutMs: 10_000,
 	retryLatenessMs: READ_BLOCK_MS,
+	gapCountBound: "exact",
 	server: () => {
 		const raw: ReturnType<typeof createClient> = createClient({
 			url: brokerUrl(),

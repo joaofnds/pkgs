@@ -28,6 +28,7 @@ describe("broker contract cases", () => {
 						name: "mutant",
 						deliveryTimeoutMs: 100,
 						retryLatenessMs: 0,
+						gapCountBound: "exact",
 						server: () =>
 							fakeBrokerServer(mutant.decorator(), mutant.server?.()),
 					},

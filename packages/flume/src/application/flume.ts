@@ -774,9 +774,12 @@ function observeGaps({ subscription, totals }: SubscriptionGaps) {
 		topic: subscription.topic.name,
 		namespace: subscription.namespace,
 		subscription: subscription.name,
-		neverDelivered: totals.neverDelivered,
-		removedWhilePending: totals.removedWhilePending,
-		unknown: totals.unknown,
+		neverDelivered: Object.freeze({ ...totals.neverDelivered }),
+		removedWhilePending: Object.freeze({ ...totals.removedWhilePending }),
+		unknown: Object.freeze({
+			count: totals.unknown,
+			bound: "unknown" as const,
+		}),
 	});
 }
 

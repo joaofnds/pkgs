@@ -267,16 +267,21 @@ export class FakeServer {
 	): void {
 		const key = subscriptionKey(subscription);
 		const totals = this.gapTotals.get(key)?.totals ?? {
-			neverDelivered: 0,
-			removedWhilePending: 0,
+			neverDelivered: { count: 0, bound: "exact" },
+			removedWhilePending: { count: 0, bound: "exact" },
 			unknown: 0,
 		};
 		this.gapTotals.set(key, {
 			subscription: new SubscriptionAddress(subscription),
 			totals: {
-				neverDelivered: totals.neverDelivered + count.neverDelivered,
-				removedWhilePending:
-					totals.removedWhilePending + count.removedWhilePending,
+				neverDelivered: {
+					count: totals.neverDelivered.count + count.neverDelivered,
+					bound: "exact",
+				},
+				removedWhilePending: {
+					count: totals.removedWhilePending.count + count.removedWhilePending,
+					bound: "exact",
+				},
 				unknown: totals.unknown,
 			},
 		});

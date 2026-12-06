@@ -1,6 +1,7 @@
 import {
 	Broker,
 	BrokerSetting,
+	CountBound,
 	FlumeInstance,
 	Subscription,
 	Topic,
@@ -52,5 +53,7 @@ export interface BrokerProfile<B extends Broker = Broker> {
 	readonly deliveryTimeoutMs: number;
 	/** How long after its retry delay has passed a retried delivery may start. */
 	readonly retryLatenessMs: number;
+	/** The bound of a sweep's gap counts when no subscription reads the topic while the sweep removes. */
+	readonly gapCountBound: CountBound;
 	server(): BrokerServer<B>;
 }

@@ -5,5 +5,6 @@ brokerContractTests({
 	name: "FakeBroker",
 	deliveryTimeoutMs: 200,
 	retryLatenessMs: 0,
+	gapCountBound: "exact",
 	server: () => fakeBrokerServer(),
 });

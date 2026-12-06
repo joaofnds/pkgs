@@ -53,6 +53,7 @@ const nats: BrokerProfile = {
 	name: "NATS",
 	deliveryTimeoutMs: 10_000,
 	retryLatenessMs: 0,
+	gapCountBound: "atMost",
 	server: () => {
 		let raw: NatsConnection | undefined;
 		const connection = async (): Promise<NatsConnection> => {
