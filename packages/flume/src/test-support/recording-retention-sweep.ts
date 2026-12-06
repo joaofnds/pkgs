@@ -10,6 +10,7 @@ import {
 export class RecordingRetentionSweep implements RetentionSweep {
 	readonly sweeps: TopicSweep[] = [];
 	private failure?: unknown;
+	private failingTopic?: Topic;
 	private gapsFailure?: unknown;
 	private hold?: Promise<void>;
 	private totals: readonly SubscriptionGaps[] = [];
@@ -17,6 +18,11 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	private expiries: readonly ParkedExpiry[] = [];
 
 	failWith(cause: unknown): void {
+		this.failure = cause;
+	}
+
+	failOn(topic: Topic, cause: unknown): void {
+		this.failingTopic = topic;
 		this.failure = cause;
 	}
 
@@ -45,7 +51,12 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		await this.hold;
 		for (const gap of this.swept) sweep.counted(gap);
 		for (const expiry of this.expiries) sweep.expired(expiry);
-		if (this.failure !== undefined) throw this.failure;
+		if (this.failure === undefined) return;
+		if (
+			this.failingTopic === undefined ||
+			this.failingTopic.equals(sweep.topic)
+		)
+			throw this.failure;
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {

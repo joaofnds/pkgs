@@ -12,6 +12,7 @@ import {
 	SubscriptionGaps,
 	SweptGap,
 } from "../ports/retention-sweep";
+import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { TopologyStore } from "../ports/topology-store";
 import { ServerClock } from "./server-clock";
 
@@ -36,6 +37,7 @@ export class RetentionSweeper {
 	private readonly retentions = new Map<string, TopicSettings>();
 	private readonly turns = new Map<string, CancelTimer>();
 	private readonly totals = new Map<string, readonly SubscriptionGaps[]>();
+	private readonly refused = new Set<string>();
 	private running = false;
 	private readonly stopping = new AbortController();
 
@@ -112,6 +114,23 @@ export class RetentionSweeper {
 
 	private async sweep(
 		topic: Topic,
+		retention: TopicSettings,
+		periodMs: number,
+		signal: AbortSignal,
+	): Promise<void> {
+		if (!this.refused.has(topic.key()))
+			await this.remove(topic, retention, periodMs, signal);
+
+		try {
+			this.totals.set(topic.key(), await this.options.store.gaps(topic));
+		} catch (cause) {
+			this.failed(topic, cause);
+		}
+	}
+
+	/** A refusal for permission holds until a restart, so the instances that hold the rights sweep the topic. */
+	private async remove(
+		topic: Topic,
 		{ strategy, maxAgeMs }: TopicSettings,
 		periodMs: number,
 		signal: AbortSignal,
@@ -131,12 +150,8 @@ export class RetentionSweeper {
 				expired,
 			});
 		} catch (cause) {
-			this.failed(topic, cause);
-		}
-
-		try {
-			this.totals.set(topic.key(), await store.gaps(topic));
-		} catch (cause) {
+			if (cause instanceof SweepRefusedError && cause.reason === "permission")
+				this.refused.add(topic.key());
 			this.failed(topic, cause);
 		}
 	}

@@ -7,6 +7,7 @@ import { Topic } from "../domain/topic";
 import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
 import { Bytes } from "../ports/codec";
 import { GapTotals, ParkedExpiry, SweptGap } from "../ports/retention-sweep";
+import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { RecordingRetentionSweep } from "../test-support/recording-retention-sweep";
 import { FakeClock } from "../testing/fake-clock";
@@ -377,6 +378,83 @@ describe(RetentionSweeper, () => {
 
 		it("reports the failure and sweeps again next period", async () => {
 			const refused = new Error("refused");
+			store.failWith(refused);
+			const started = sweeper(0);
+			started.govern(window(MINUTE_MS));
+			started.start();
+
+			await elapse(4_800);
+			await elapse(4_800);
+
+			expect({ failures, sweeps: store.sweeps.length }).toEqual({
+				failures: [
+					{ topic: orders, cause: refused },
+					{ topic: orders, cause: refused },
+				],
+				sweeps: 2,
+			});
+		});
+	});
+
+	describe("when the broker refuses a sweep for permission", () => {
+		it("reports the refusal once and sweeps the topic no more", async () => {
+			const refused = new SweepRefusedError("permission");
+			store.failWith(refused);
+			const started = sweeper(0);
+			started.govern(window(MINUTE_MS));
+			started.start();
+
+			await elapse(4_800);
+			await elapse(4_800);
+			await elapse(4_800);
+
+			expect({ failures, sweeps: store.sweeps.length }).toEqual({
+				failures: [{ topic: orders, cause: refused }],
+				sweeps: 1,
+			});
+		});
+
+		it("still reports the gap totals the broker holds each period", async () => {
+			const totals: GapTotals = {
+				neverDelivered: { count: 1, bound: "exact" },
+				removedWhilePending: { count: 0, bound: "exact" },
+				unknown: 0,
+			};
+			store.failWith(new SweepRefusedError("permission"));
+			const started = sweeper(0);
+			started.govern(window(MINUTE_MS));
+			started.start();
+			await elapse(4_800);
+
+			store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
+			await elapse(4_800);
+
+			expect(started.gaps()).toEqual([
+				{ subscription: charge, totals, parked: NONE_EXPIRED },
+			]);
+		});
+
+		it("keeps sweeping its other topics", async () => {
+			store.failOn(orders, new SweepRefusedError("permission"));
+			const started = sweeper(0);
+			started.track(refunds);
+			started.govern(window(MINUTE_MS, [orders, refunds]));
+			started.start();
+
+			await elapse(4_800);
+			await elapse(4_800);
+
+			expect(store.sweeps.map(({ topic }) => topic.name)).toEqual([
+				"orders",
+				"refunds",
+				"refunds",
+			]);
+		});
+	});
+
+	describe("when the broker refuses a sweep for memory", () => {
+		it("reports the refusal and sweeps again next period", async () => {
+			const refused = new SweepRefusedError("memory");
 			store.failWith(refused);
 			const started = sweeper(0);
 			started.govern(window(MINUTE_MS));

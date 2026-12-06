@@ -122,6 +122,7 @@ export * from "./ports/publisher";
 export type { Random } from "./ports/random";
 export * from "./ports/retention-sweep";
 export * from "./ports/settlement-unconfirmed-error";
+export * from "./ports/sweep-refused-error";
 export * from "./ports/topology-lost-error";
 export * from "./ports/topology-read-refused-error";
 export type * from "./ports/topology-store";
