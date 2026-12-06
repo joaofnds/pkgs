@@ -20,6 +20,7 @@ import {
 	JetStreamApiError,
 	JetStreamManager,
 	MsgRequest,
+	NextMsgRequest,
 	StartTimeMsgRequest,
 	StoredMsg,
 	StreamInfo,
@@ -350,7 +351,13 @@ async function parkingSequences(
 		const below =
 			(await sequenceAt(manager, info.config.name, cutoffMs)) ??
 			info.state.last_seq + 1;
-		if (below > info.state.first_seq)
+		const firstParked = await firstOn(
+			manager,
+			info.config.name,
+			parkingSubject(subscription),
+			info.state.first_seq,
+		);
+		if (firstParked !== undefined && firstParked < below)
 			sequences[consumerName(subscription)] = below;
 	}
 	return sequences;
@@ -404,6 +411,23 @@ function parkedAdded(
 				: { ...current, unknown: current.unknown + count };
 	}
 	return sum;
+}
+
+/** The sequence of the first message on `subject` at or after `from`, which the stream leader answers. */
+async function firstOn(
+	manager: JetStreamManager,
+	stream: string,
+	subject: string,
+	from: number,
+): Promise<number | undefined> {
+	const query: NextMsgRequest = { seq: from, next_by_subj: subject };
+	// The stream get takes `next_by_subj`, though @nats-io/jetstream types its
+	// query as `seq` or `last_by_subj`.
+	const message = await manager.streams.getMessage(
+		stream,
+		query as unknown as MsgRequest,
+	);
+	return message?.seq;
 }
 
 async function sequenceAt(

@@ -914,6 +914,26 @@ describe(NatsRetentionSweep, () => {
 			]);
 		});
 
+		it("purges no parking of a subscription that parked nothing before its cutoff", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			const sequences = await parked(charge(topic));
+			const cutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
+			const purges: (PurgeOpts | undefined)[] = [];
+
+			await sweepOf(topic, 0, {
+				by: recordingPurges(purges),
+				parkings: [
+					{ subscription: charge(topic), cutoffMs },
+					{ subscription: audit(topic), cutoffMs },
+				],
+			});
+
+			expect(purges.flatMap((purge) => purge?.filter ?? [])).toEqual([
+				parkingSubject(charge(topic)),
+			]);
+		});
+
 		it("sweeps a subscription with no parking without failing", async () => {
 			const topic = uniqueTopic();
 			await stored(topic);
