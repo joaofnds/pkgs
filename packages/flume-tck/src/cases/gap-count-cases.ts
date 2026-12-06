@@ -8,11 +8,10 @@ import {
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
 
 const EMITTED = 3;
 const SWEEPERS = 2;
-/** The longest period a sweep of a topic with the shortest age waits, a tenth of that age. */
-const LONGEST_SWEEP_PERIOD_MS = MIN_RETENTION_AGE_MS / 10;
 /** Long enough for every message to pass its age and for two sweeps to run after that. */
 const AGE_PASSED_AND_SWEPT_MS =
 	MIN_RETENTION_AGE_MS + 2 * LONGEST_SWEEP_PERIOD_MS;

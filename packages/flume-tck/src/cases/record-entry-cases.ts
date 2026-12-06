@@ -11,13 +11,12 @@ import { ContractCase } from "../contract-case";
 import { ContractFixture } from "../contract-fixture";
 import { ending } from "../ending";
 import { EntryChange } from "../record-entry";
+import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
 
 const OUTSIDE_ATTEMPTS_BOUND = 21;
 const OUTSIDE_RETENTION_BOUND_MS = 1;
 const UNSUPPORTED_VERSION = 2;
 const EMITTED = 3;
-/** The longest period a sweep of a topic with the shortest age waits, a tenth of that age. */
-const LONGEST_SWEEP_PERIOD_MS = MIN_RETENTION_AGE_MS / 10;
 
 function endsOnlyTheSubscriptionOf(
 	change: EntryChange,

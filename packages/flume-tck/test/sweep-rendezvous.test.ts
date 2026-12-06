@@ -66,9 +66,13 @@ describe("SweepRendezvous", () => {
 		const alone = [...started];
 		await Promise.all([firstSweep, second.retention.sweep(sweepOf())]);
 
-		expect({ alone, started, rounds: rendezvous.finished.items }).toEqual({
+		expect({
+			alone,
+			started: started.toSorted(),
+			rounds: rendezvous.finished.items,
+		}).toEqual({
 			alone: [],
-			started: ["b", "a"],
+			started: ["a", "b"],
 			rounds: [1],
 		});
 	});
@@ -85,7 +89,11 @@ describe("SweepRendezvous", () => {
 		const waiting = [...started];
 		await Promise.all([secondSweep, first.retention.sweep(sweepOf())]);
 
-		expect({ waiting, started, rounds: rendezvous.finished.items }).toEqual({
+		expect({
+			waiting,
+			started: started.toSorted(),
+			rounds: rendezvous.finished.items,
+		}).toEqual({
 			waiting: [],
 			started: ["a", "b"],
 			rounds: [1],

@@ -300,8 +300,10 @@ export const parkingCases = {
 			const declines = fixture.handler(() => {
 				throw new PermanentFailure("the order cannot be charged");
 			});
+			const audit = fixture.handler();
 			app.topic(fixture.topic);
 			app.on(fixture.topic, "charge", declines);
+			app.on(fixture.topic, "audit", audit);
 			await app.start();
 			await fixture.deleteParking("charge");
 
@@ -310,7 +312,13 @@ export const parkingCases = {
 				"the park that found the parking deleted is counted",
 				() =>
 					probe.parkedExpiredCalls.length > 0 &&
-					(app.status().gaps[0]?.parkedUnknown.count ?? 0) > 0,
+					(app.status().gaps.find((gaps) => gaps.subscription === "charge")
+						?.parkedUnknown.count ?? 0) > 0,
+			);
+			await app.emit(fixture.topic, 2, { id: "after-1" });
+			await fixture.until(
+				"a sibling handles an event emitted after the count",
+				() => audit.events.items.some((event) => event.id === "after-1"),
 			);
 
 			assertClaim({

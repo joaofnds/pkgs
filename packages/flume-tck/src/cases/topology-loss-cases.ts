@@ -102,13 +102,19 @@ export const topologyLossCases = {
 			const app = fixture.instance({ probe });
 			app.topic(fixture.topic);
 			app.on(fixture.topic, "charge", fixture.handler());
-			app.on(fixture.topic, "audit", fixture.handler());
+			const auditHandler = fixture.handler();
+			app.on(fixture.topic, "audit", auditHandler);
 			await app.start();
 
 			await fixture.deletePosition("charge");
 			await fixture.poll(
 				"the subscription whose position was deleted reports its gap",
 				() => probe.gapCalls.length > 0 && unknownGapsOf(app, "charge") > 0,
+			);
+			await app.emit(fixture.topic, "after", { id: "after-1" });
+			await fixture.until(
+				"the sibling reads past the loss and handles an event emitted after it",
+				() => auditHandler.events.items.length > 0,
 			);
 
 			assertClaim({

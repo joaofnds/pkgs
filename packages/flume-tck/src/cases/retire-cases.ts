@@ -10,11 +10,10 @@ import { ContractFixture } from "../contract-fixture";
 import { ending } from "../ending";
 import { PositionDeleteHold } from "../position-delete-hold";
 import { RecordEntry } from "../record-entry";
+import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
 
 /** The shortest age a topic keeps its messages, so a sweep runs every tenth of it. */
 const SWEPT = Retention.window({ maxAgeMs: MIN_RETENTION_AGE_MS });
-/** The longest period a sweep of a topic with the shortest age waits, a tenth of that age. */
-const LONGEST_SWEEP_PERIOD_MS = MIN_RETENTION_AGE_MS / 10;
 
 function stateOf(entry: RecordEntry | undefined): unknown {
 	return entry?.kind === "present" ? entry.state : entry;

@@ -2,6 +2,7 @@ import { Broker, SystemClock } from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import { ContractCaseName } from "../src";
 import { Deliver } from "../src/broker-decorator";
+import { CONTROL_REMOVED } from "../src/cases/retention-strategy-cases";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AcknowledgesRedeliveredParks } from "./mutants/acknowledges-redelivered-parks";
 import { AcknowledgesRefusedParks } from "./mutants/acknowledges-refused-parks";
@@ -756,7 +757,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		{
 			decorator: () => (healthy) =>
 				new CreatesTopicsWithStrategy(healthy, "window"),
-			failsOn: "the topic holds 0 messages",
+			failsOn: CONTROL_REMOVED,
 		},
 	"keeps an acknowledged message on a window topic": {
 		decorator: () => (healthy) =>
