@@ -723,12 +723,18 @@ async function settleTopicIntent(
 	if (!(await intentStands(connection, topic, intent))) return [];
 
 	const groups = await groupsOf(connection, topicStreamKey(topic));
-	const counts = groupPositions(groups).flatMap(({ name }): SweptGap[] => {
+	const subscriptions = new Map<string, SubscriptionAddress>();
+	for (const { name } of groupPositions(groups)) {
 		const subscription = subscriptionOfPosition(topic, name);
-		return subscription === undefined
-			? []
-			: [{ subscription, cause: "unknown", count: 1, bound: "unknown" }];
-	});
+		if (subscription !== undefined)
+			subscriptions.set(subscription.key(), subscription);
+	}
+	const counts = [...subscriptions.values()].map((subscription): SweptGap => ({
+		subscription,
+		cause: "unknown",
+		count: 1,
+		bound: "unknown",
+	}));
 
 	await committed(connection, topic, intent, counts.map(gapIncrement));
 	return counts;

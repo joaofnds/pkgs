@@ -968,7 +968,7 @@ describe(RedisRetentionSweep, () => {
 			});
 		});
 
-		it("settles that sweep's intent as a gap of unknown size of the subscription for each of its broadcast instances", async () => {
+		it("settles that sweep's intent as one gap of unknown size of a broadcast subscription, whatever number of instances it has", async () => {
 			const topic = uniqueTopic();
 			await stored(topic, NODE_AND_A_HALF_MS);
 			for (const instanceId of ["instance-a", "instance-b"])
@@ -991,7 +991,7 @@ describe(RedisRetentionSweep, () => {
 			expect(await totalsOf(topic, "charge")).toEqual({
 				...NOTHING,
 				neverDelivered: exact(40),
-				unknown: 2,
+				unknown: 1,
 			});
 		});
 
