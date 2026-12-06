@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Topic } from "../domain/topic";
-import { DeliveryObservation, SubscriptionObservation } from "../ports/probe";
+import {
+	DeliveryObservation,
+	GapObservation,
+	SubscriptionObservation,
+} from "../ports/probe";
 import { LoggingProbe } from "./logging-probe";
 import { ProbeLogger } from "./probe-logger";
 
@@ -277,6 +281,23 @@ describe(LoggingProbe, () => {
 				event: "flume.sweep_failed",
 				fields: { topic: "orders", error: "NOPERM XTRIM" },
 			},
+		]);
+	});
+
+	it("logs a gap at error with the subscription, its cause, count and bound", () => {
+		const gap: GapObservation = {
+			topic: "orders",
+			namespace: "billing",
+			subscription: "charge",
+			cause: "never-delivered",
+			count: 3,
+			bound: "atMost",
+		};
+
+		probe.gap(gap);
+
+		expect(logger.lines).toEqual([
+			{ level: "error", event: "flume.gap", fields: { ...gap } },
 		]);
 	});
 

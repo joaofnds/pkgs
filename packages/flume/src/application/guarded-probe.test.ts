@@ -9,6 +9,7 @@ import {
 	PublishRefusedError,
 	RetryPolicy,
 	Subscription,
+	SubscriptionAddress,
 	Topic,
 } from "../index";
 import { FakeClock } from "../testing/fake-clock";
@@ -83,6 +84,16 @@ describe(GuardedProbe, () => {
 		sweepFailed: {
 			call: (target) => target.sweepFailed(topic, new Error("NOPERM XTRIM")),
 			recorded: (delegate) => delegate.sweepFailedCalls,
+		},
+		gap: {
+			call: (target) =>
+				target.gap({
+					subscription: new SubscriptionAddress(sub),
+					cause: "removed-while-pending",
+					count: 2,
+					bound: "exact",
+				}),
+			recorded: (delegate) => delegate.gapCalls,
 		},
 		published: {
 			call: (target) => target.published(topic),

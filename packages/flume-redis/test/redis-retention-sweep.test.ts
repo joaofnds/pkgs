@@ -4,6 +4,7 @@ import {
 	GapTotals,
 	RetentionStrategy,
 	SubscriptionAddress,
+	SweptGap,
 	SystemRandom,
 	Topic,
 	TopicSweep,
@@ -34,6 +35,15 @@ const NOTHING: GapTotals = {
 	removedWhilePending: exact(0),
 	unknown: 0,
 };
+
+interface SweepOptions {
+	readonly strategy?: RetentionStrategy;
+	readonly cutoffMs?: number;
+	readonly periodMs?: number;
+	readonly signal?: AbortSignal;
+	readonly by?: RedisRetentionSweep;
+	readonly counted?: (gap: SweptGap) => void;
+}
 
 /** Runs `read` once, between the read of positions and the transaction of the sweep's chunk numbered `chunk`. */
 function readingBeforeChunk(
@@ -132,6 +142,14 @@ describe(RedisRetentionSweep, () => {
 
 	afterAll(() => Promise.all([control.destroy(), transaction.destroy()]));
 
+	function charge(topic: Topic): SubscriptionAddress {
+		return new SubscriptionAddress({
+			topic,
+			namespace: "billing",
+			name: "charge",
+		});
+	}
+
 	function uniqueTopic(): Topic {
 		return new Topic(`orders.${random.id()}`);
 	}
@@ -213,13 +231,8 @@ describe(RedisRetentionSweep, () => {
 			periodMs = PERIOD_MS,
 			signal = new AbortController().signal,
 			by = retention,
-		}: {
-			strategy?: RetentionStrategy;
-			cutoffMs?: number;
-			periodMs?: number;
-			signal?: AbortSignal;
-			by?: RedisRetentionSweep;
-		} = {},
+			counted = () => {},
+		}: SweepOptions = {},
 	) {
 		const sweep: TopicSweep = {
 			topic,
@@ -227,8 +240,21 @@ describe(RedisRetentionSweep, () => {
 			cutoffMs,
 			periodMs,
 			signal,
+			counted,
 		};
 		return by.sweep(sweep);
+	}
+
+	async function reported(
+		topic: Topic,
+		options: SweepOptions = {},
+	): Promise<SweptGap[]> {
+		const counted: SweptGap[] = [];
+		await sweepOf(topic, {
+			...options,
+			counted: (gap) => counted.push(gap),
+		});
+		return counted;
 	}
 
 	/** Puts three redriven messages on the route of `charge`, which its group acknowledges as told. */
@@ -236,12 +262,7 @@ describe(RedisRetentionSweep, () => {
 		topic: Topic,
 		route: { group: boolean; acknowledged: number },
 	): Promise<string> {
-		const charge = new SubscriptionAddress({
-			topic,
-			namespace: "billing",
-			name: "charge",
-		});
-		const stream = redriveStreamKey(charge);
+		const stream = redriveStreamKey(charge(topic));
 		await control.sAdd(subscriptionIndexKey(topic), "billing:charge");
 		for (const ms of [1_000, 2_000, 3_000])
 			await control.xAdd(stream, `${ms}-0`, { envelope: `${ms}` });
@@ -505,6 +526,48 @@ describe(RedisRetentionSweep, () => {
 		});
 	});
 
+	it("reports each count it adds to a subscription's totals as the chunk that counted it lands", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		await group(topic, "charge", { read: 1, acknowledged: 0 });
+
+		const counted = await reported(topic);
+
+		expect(counted).toEqual([
+			{
+				subscription: charge(topic),
+				cause: "removed-while-pending",
+				...exact(1),
+			},
+			{ subscription: charge(topic), cause: "never-delivered", ...exact(2) },
+		]);
+	});
+
+	it("reports a count it can only bound as at most that count", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+		await group(topic, "charge", { read: 0, acknowledged: 0 });
+		const racing = new RedisRetentionSweep(
+			control,
+			new RedisTransactions(
+				readingBeforeChunk(transaction, SECOND_CHUNK, () =>
+					read(topic, "charge", { read: 2, acknowledged: 1 }),
+				),
+			),
+		);
+
+		const counted = await reported(topic, { by: racing });
+
+		expect(counted).toEqual([
+			{ subscription: charge(topic), cause: "never-delivered", ...atMost(2) },
+			{
+				subscription: charge(topic),
+				cause: "removed-while-pending",
+				...exact(1),
+			},
+		]);
+	});
+
 	it("leaves no intent behind once its counts are written", async () => {
 		const topic = uniqueTopic();
 		await stored(topic);
@@ -620,6 +683,25 @@ describe(RedisRetentionSweep, () => {
 			});
 		});
 
+		it("reports the gap of unknown size it settles for each subscription", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await group(topic, "charge", { read: 5, acknowledged: 5 });
+			await sweepOf(topic, { by: dying() }).catch(() => {});
+			await Bun.sleep(3 * SHORT_PERIOD_MS);
+
+			const counted = await reported(topic, { periodMs: SHORT_PERIOD_MS });
+
+			expect(counted).toEqual([
+				{
+					subscription: charge(topic),
+					cause: "unknown",
+					count: 1,
+					bound: "unknown",
+				},
+			]);
+		});
+
 		it("leaves the intent of a sweep that may still run", async () => {
 			const topic = uniqueTopic();
 			await stored(topic);
@@ -643,7 +725,7 @@ describe(RedisRetentionSweep, () => {
 			["before this one reads it", "watch", "before"],
 			["after this one reads it", "xRange", "after"],
 		] as const)(
-			"records nothing of what the other settled %s",
+			"records and reports nothing of what the other settled %s",
 			async (_, command, when) => {
 				const topic = uniqueTopic();
 				await stored(topic);
@@ -660,9 +742,12 @@ describe(RedisRetentionSweep, () => {
 					),
 				);
 
-				await sweepOf(topic, { by: settled });
+				const counted = await reported(topic, { by: settled });
 
-				expect(await totalsOf(topic, "charge")).toBeUndefined();
+				expect({
+					totals: await totalsOf(topic, "charge"),
+					counted,
+				}).toEqual({ totals: undefined, counted: [] });
 			},
 		);
 	});

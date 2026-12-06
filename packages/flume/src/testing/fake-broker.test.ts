@@ -536,6 +536,7 @@ describe(FakeBroker, () => {
 					cutoffMs: clock.now().getTime() + 1,
 					periodMs: 60_000,
 					signal: new AbortController().signal,
+					counted: () => {},
 				});
 				held.resolve();
 				await broker.idle();

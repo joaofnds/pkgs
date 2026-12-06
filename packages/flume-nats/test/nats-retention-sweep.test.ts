@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
 	GapCount,
 	GapTotals,
+	SubscriptionAddress,
+	SweptGap,
 	SystemRandom,
 	Topic,
 	TopicSweep,
@@ -38,6 +40,24 @@ function atMost(count: number): GapCount {
 	return { count, bound: "atMost" };
 }
 
+/** Writes a sweep's intent, and refuses every later write as a sweep that lost its connection would. */
+function countWriteRefused(client: JetStreamClient): JetStreamClient {
+	let writes = 0;
+	return new Proxy(client, {
+		get(target, property) {
+			if (property === "publish")
+				return (...args: Parameters<JetStreamClient["publish"]>) => {
+					writes += 1;
+					return writes === 1
+						? target.publish(...args)
+						: Promise.reject(new Error("the sweep lost its connection"));
+				};
+			const value = Reflect.get(target, property, target);
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+}
+
 function purgeRefused(manager: JetStreamManager): JetStreamManager {
 	const streams = new Proxy(manager.streams, {
 		get(target, property) {
@@ -54,6 +74,13 @@ function purgeRefused(manager: JetStreamManager): JetStreamManager {
 			return typeof value === "function" ? value.bind(target) : value;
 		},
 	});
+}
+
+interface SweepOptions {
+	readonly periodMs?: number;
+	readonly signal?: AbortSignal;
+	readonly by?: NatsRetentionSweep;
+	readonly counted?: (gap: SweptGap) => void;
 }
 
 describe(NatsRetentionSweep, () => {
@@ -133,11 +160,8 @@ describe(NatsRetentionSweep, () => {
 			periodMs = PERIOD_MS,
 			signal = new AbortController().signal,
 			by = retention,
-		}: {
-			periodMs?: number;
-			signal?: AbortSignal;
-			by?: NatsRetentionSweep;
-		} = {},
+			counted = () => {},
+		}: SweepOptions = {},
 	) {
 		const sweep: TopicSweep = {
 			topic,
@@ -145,8 +169,30 @@ describe(NatsRetentionSweep, () => {
 			cutoffMs,
 			periodMs,
 			signal,
+			counted,
 		};
 		return by.sweep(sweep);
+	}
+
+	async function reported(
+		topic: Topic,
+		cutoffMs: number,
+		options: SweepOptions = {},
+	): Promise<SweptGap[]> {
+		const counted: SweptGap[] = [];
+		await sweepOf(topic, cutoffMs, {
+			...options,
+			counted: (gap) => counted.push(gap),
+		});
+		return counted;
+	}
+
+	function charge(topic: Topic): SubscriptionAddress {
+		return new SubscriptionAddress({
+			topic,
+			namespace: "billing",
+			name: "charge",
+		});
 	}
 
 	async function remaining(topic: Topic): Promise<number[]> {
@@ -273,6 +319,43 @@ describe(NatsRetentionSweep, () => {
 		});
 	});
 
+	it("reports each count it adds to a subscription's totals once their write lands", async () => {
+		const topic = uniqueTopic();
+		const cutoffMs = await stored(topic);
+		await consumer(topic, "charge", { read: 1, acknowledged: [] });
+
+		const counted = await reported(topic, cutoffMs);
+
+		expect(counted).toEqual([
+			{ subscription: charge(topic), cause: "never-delivered", ...atMost(2) },
+			{
+				subscription: charge(topic),
+				cause: "removed-while-pending",
+				...atMost(1),
+			},
+		]);
+	});
+
+	it("reports nothing when the write of its counts fails", async () => {
+		const topic = uniqueTopic();
+		const cutoffMs = await stored(topic);
+		await consumer(topic, "charge", { read: 0, acknowledged: [] });
+		const session: JetStreamSession = {
+			manager,
+			client: countWriteRefused(client),
+			state: { connected: true },
+		};
+		const disconnected = new NatsRetentionSweep(() => session);
+		const counted: SweptGap[] = [];
+
+		await sweepOf(topic, cutoffMs, {
+			by: disconnected,
+			counted: (gap) => counted.push(gap),
+		}).catch(() => {});
+
+		expect(counted).toEqual([]);
+	});
+
 	it("sweeps a topic with no stream without failing", async () => {
 		const topic = uniqueTopic();
 
@@ -312,6 +395,23 @@ describe(NatsRetentionSweep, () => {
 					},
 				],
 			});
+		});
+
+		it("reports the counts of that sweep once it completes them, then its own", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+			await sweepOf(topic, cutoffMs, { by: died() }).catch(() => {});
+			await Bun.sleep(2 * SHORT_PERIOD_MS + 100);
+
+			const counted = await reported(topic, await storedAtMs(topic, STORED), {
+				periodMs: SHORT_PERIOD_MS,
+			});
+
+			expect(counted).toEqual([
+				{ subscription: charge(topic), cause: "never-delivered", ...atMost(3) },
+				{ subscription: charge(topic), cause: "never-delivered", ...atMost(1) },
+			]);
 		});
 
 		it("removes nothing while that sweep may still run", async () => {

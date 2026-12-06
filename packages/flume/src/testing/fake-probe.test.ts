@@ -3,6 +3,7 @@ import {
 	DeliveryMode,
 	type DeliveryObservation,
 	type FailureObservation,
+	type GapObservation,
 	type Probe,
 	type SubscriptionObservation,
 } from "../index";
@@ -73,6 +74,18 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 			recorded: probe.sweepFailedCalls,
 			expected: [{ topic: { name: "orders" }, error }],
 		};
+	},
+	gap(probe) {
+		const gap: GapObservation = {
+			topic: "orders",
+			namespace: "billing",
+			subscription: "charge",
+			cause: "never-delivered",
+			count: 2,
+			bound: "exact",
+		};
+		probe.gap(gap);
+		return { recorded: probe.gapCalls, expected: [gap] };
 	},
 	published(probe) {
 		probe.published({ name: "orders" });

@@ -369,6 +369,7 @@ describe("RedisBroker over maxmemory", () => {
 					cutoffMs: 0,
 					periodMs: 60_000,
 					signal: new AbortController().signal,
+					counted: () => {},
 				})
 				.catch(() => {});
 		} finally {

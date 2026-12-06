@@ -1,6 +1,7 @@
 import {
 	CountBound,
 	Flume,
+	GapObservation,
 	MIN_RETENTION_AGE_MS,
 	Retention,
 } from "@joaofnds/flume";
@@ -38,6 +39,32 @@ function totalsOf(app: Flume, subscription: string): Totals {
 	};
 }
 
+/** What the probes' gap events add up to for the subscription, as `status()` would total them. */
+function reportedOf(
+	probes: readonly FakeProbe[],
+	subscription: string,
+): Totals {
+	const gaps = probes
+		.flatMap((probe) => probe.gapCalls)
+		.filter((gap) => gap.subscription === subscription);
+
+	return {
+		neverDelivered: summed(
+			gaps.filter(({ cause }) => cause === "never-delivered"),
+		),
+		removedWhilePending: summed(
+			gaps.filter(({ cause }) => cause === "removed-while-pending"),
+		),
+	};
+}
+
+function summed(gaps: readonly GapObservation[]): Counted {
+	return {
+		count: gaps.reduce((sum, { count }) => sum + count, 0),
+		bound: gaps.some(({ bound }) => bound === "atMost") ? "atMost" : "exact",
+	};
+}
+
 function counted(count: number, bound: CountBound): Counted {
 	return { count, bound };
 }
@@ -61,7 +88,8 @@ export const exactGapCountCases = {
 				"the held subscription receives the first event",
 				() => held.events.items.length === 1,
 			);
-			const late = fixture.instance();
+			const lateProbe = new FakeProbe();
+			const late = fixture.instance({ probe: lateProbe });
 			late.on(fixture.topic, "late", fixture.handler(), { from: "retained" });
 			await late.declare();
 
@@ -75,25 +103,37 @@ export const exactGapCountCases = {
 				probe.processedCalls.some(({ sub }) => sub.name === "held"),
 			);
 
+			const probes = [probe, lateProbe];
+			const expected = {
+				prompt: { neverDelivered: NONE, removedWhilePending: NONE },
+				held: {
+					neverDelivered: counted(EMITTED - 1, fixture.gapCountBound),
+					removedWhilePending: counted(1, fixture.gapCountBound),
+				},
+				late: {
+					neverDelivered: counted(EMITTED, fixture.gapCountBound),
+					removedWhilePending: NONE,
+				},
+			};
 			assertClaim({
 				claim:
-					"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, each count under the broker's bound, and the held delivery still settles",
+					"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, each count under the broker's bound, the probes' gap events add up to the same counts, and the held delivery still settles",
 				actual: {
-					prompt: totalsOf(app, "prompt"),
-					held: totalsOf(app, "held"),
-					late: totalsOf(app, "late"),
+					totals: {
+						prompt: totalsOf(app, "prompt"),
+						held: totalsOf(app, "held"),
+						late: totalsOf(app, "late"),
+					},
+					reported: {
+						prompt: reportedOf(probes, "prompt"),
+						held: reportedOf(probes, "held"),
+						late: reportedOf(probes, "late"),
+					},
 					settlementFailures: probe.settlementFailedCalls.length,
 				},
 				expected: {
-					prompt: { neverDelivered: NONE, removedWhilePending: NONE },
-					held: {
-						neverDelivered: counted(EMITTED - 1, fixture.gapCountBound),
-						removedWhilePending: counted(1, fixture.gapCountBound),
-					},
-					late: {
-						neverDelivered: counted(EMITTED, fixture.gapCountBound),
-						removedWhilePending: NONE,
-					},
+					totals: expected,
+					reported: expected,
 					settlementFailures: 0,
 				},
 			});

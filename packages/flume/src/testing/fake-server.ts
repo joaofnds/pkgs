@@ -18,7 +18,7 @@ import {
 	RedriveRules,
 	unlistedPosition,
 } from "../ports/parking-store";
-import { SubscriptionGaps } from "../ports/retention-sweep";
+import { SubscriptionGaps, SweptGap } from "../ports/retention-sweep";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import {
 	BrokerResource,
@@ -240,7 +240,7 @@ export class FakeServer {
 	}
 
 	/** Removes what the topic holds from before the cutoff, and adds each removal a subscription owed to its gap totals. */
-	sweep(topic: Topic, cutoffMs: number): void {
+	sweep(topic: Topic, cutoffMs: number): readonly SweptGap[] {
 		const held = this.held.get(topic.name) ?? [];
 		const removed = new Set(
 			held.filter((entry) => entry.storedAtMs < cutoffMs).map(({ id }) => id),
@@ -250,9 +250,14 @@ export class FakeServer {
 			held.filter((entry) => !removed.has(entry.id)),
 		);
 
+		const swept: SweptGap[] = [];
 		for (const group of this.groups.values())
-			if (group.sub.topic.equals(topic))
-				this.countGap(group.sub, group.remove(removed));
+			if (group.sub.topic.equals(topic)) {
+				const count = group.remove(removed);
+				this.countGap(group.sub, count);
+				swept.push(...sweptGaps(new SubscriptionAddress(group.sub), count));
+			}
+		return swept;
 	}
 
 	gaps(topic: Topic): readonly SubscriptionGaps[] {
@@ -573,4 +578,25 @@ function parkingKey(destination: ParkingAddress): string {
 		namespace: destination.namespace,
 		name: destination.subscription,
 	});
+}
+
+function sweptGaps(
+	subscription: SubscriptionAddress,
+	{ neverDelivered, removedWhilePending }: RemovedCount,
+): SweptGap[] {
+	const counts: SweptGap[] = [
+		{
+			subscription,
+			cause: "never-delivered",
+			count: neverDelivered,
+			bound: "exact",
+		},
+		{
+			subscription,
+			cause: "removed-while-pending",
+			count: removedWhilePending,
+			bound: "exact",
+		},
+	];
+	return counts.filter(({ count }) => count > 0);
 }

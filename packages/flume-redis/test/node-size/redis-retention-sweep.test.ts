@@ -89,6 +89,7 @@ describe(RedisRetentionSweep, () => {
 			cutoffMs: count + 1,
 			periodMs: 60_000,
 			signal: new AbortController().signal,
+			counted: () => {},
 		});
 
 		const gaps = await retention.gaps(topic);

@@ -3,6 +3,7 @@ import {
 	ConsumerEndObservation,
 	DeliveryObservation,
 	FailureObservation,
+	GapObservation,
 	Probe,
 	PublishFailureObservation,
 	SubscriptionObservation,
@@ -76,6 +77,10 @@ export class LoggingProbe implements Probe {
 			topic: topic.name,
 			error: error.message,
 		});
+	}
+
+	gap(gap: GapObservation): void | PromiseLike<void> {
+		return this.logger.error("flume.gap", { ...gap });
 	}
 
 	published(topic: TopicObservation): void | PromiseLike<void> {

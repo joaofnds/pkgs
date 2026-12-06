@@ -11,6 +11,8 @@ export interface TopicSweep {
 	readonly periodMs: number;
 	/** Aborts once the sweep's period has passed, and the sweep stops at its next chunk boundary. */
 	readonly signal: AbortSignal;
+	/** Takes each count the sweep adds to a subscription's gap totals, once the write that adds it lands. */
+	readonly counted: (gap: SweptGap) => void;
 }
 
 /** Whether a count is the number removed, or a number the removals did not exceed. */
@@ -28,6 +30,23 @@ export interface GapTotals {
 	/** How many gaps no count could size. */
 	readonly unknown: number;
 }
+
+export type CountedCause = "never-delivered" | "removed-while-pending";
+
+/** A count one sweep added to a subscription's gap totals. */
+export type SweptGap =
+	| {
+			readonly subscription: SubscriptionAddress;
+			readonly cause: CountedCause;
+			readonly count: number;
+			readonly bound: CountBound;
+	  }
+	| {
+			readonly subscription: SubscriptionAddress;
+			readonly cause: "unknown";
+			readonly count: number;
+			readonly bound: "unknown";
+	  };
 
 export interface SubscriptionGaps {
 	readonly subscription: SubscriptionAddress;

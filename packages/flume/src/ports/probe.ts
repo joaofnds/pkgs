@@ -5,6 +5,7 @@ import { ProcessingTiming } from "./processing-timing";
 import { PublishRefusedReason } from "./publish-refused-error";
 import { PublishRejectedReason } from "./publish-rejected-error";
 import { PublishUnknownReason } from "./publish-unknown-error";
+import { CountBound, CountedCause } from "./retention-sweep";
 import { SettingValue } from "./topology-store";
 
 export interface TopicObservation {
@@ -77,6 +78,15 @@ export interface TopologyRereadFailureObservation {
 	readonly cause: FailureObservation;
 }
 
+export interface GapObservation {
+	readonly topic: string;
+	readonly namespace: string;
+	readonly subscription: string;
+	readonly cause: CountedCause | "unknown";
+	readonly count: number;
+	readonly bound: CountBound | "unknown";
+}
+
 export interface Probe {
 	handlerInvoked?(sub: SubscriptionObservation, msg: DeliveryObservation): void;
 	settlementFailed?(
@@ -92,6 +102,8 @@ export interface Probe {
 	readFailed?(sub: SubscriptionObservation, error: FailureObservation): void;
 	/** A step of the retention sweep on the topic failed, and runs again at its next turn. */
 	sweepFailed?(topic: TopicObservation, error: FailureObservation): void;
+	/** A sweep added the count to the subscription's gap totals. The totals `status()` reports are authoritative, and this report is best-effort. */
+	gap?(gap: GapObservation): void;
 	published(topic: TopicObservation): void;
 	publishFailed(
 		topic: TopicObservation,

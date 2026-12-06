@@ -17,6 +17,7 @@ import { ProcessingTiming } from "../ports/processing-timing";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { PublishUnknownError } from "../ports/publish-unknown-error";
+import { SweptGap } from "../ports/retention-sweep";
 
 export type PublishFailure =
 	PublishRefusedError | PublishRejectedError | PublishUnknownError;
@@ -96,6 +97,21 @@ export class GuardedProbe {
 			this.delegate.sweepFailed?.(
 				Object.freeze({ name: topic.name }),
 				observeFailure(cause),
+			),
+		);
+	}
+
+	gap({ subscription, cause, count, bound }: SweptGap): void {
+		observeSafely(() =>
+			this.delegate.gap?.(
+				Object.freeze({
+					topic: subscription.topic.name,
+					namespace: subscription.namespace,
+					subscription: subscription.name,
+					cause,
+					count,
+					bound,
+				}),
 			),
 		);
 	}

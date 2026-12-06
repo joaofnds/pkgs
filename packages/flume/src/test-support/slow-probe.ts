@@ -39,6 +39,10 @@ export class SlowProbe implements Required<Probe> {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.sweepFailed(...args);
 	}
+	gap(...args: Parameters<FakeProbe["gap"]>): void {
+		this.clock.advance(SLOW_PROBE_CALL_MS);
+		this.recorded.gap(...args);
+	}
 	readFailed(...args: Parameters<FakeProbe["readFailed"]>): void {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.readFailed(...args);

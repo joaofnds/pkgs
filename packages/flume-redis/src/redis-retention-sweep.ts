@@ -5,6 +5,7 @@ import {
 	RetentionSweep,
 	SubscriptionAddress,
 	SubscriptionGaps,
+	SweptGap,
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
@@ -37,13 +38,6 @@ interface GroupPosition {
 	readonly lastDelivered: StreamId;
 }
 
-interface ChunkCount {
-	readonly subscription: SubscriptionAddress;
-	readonly never: GapCount;
-	readonly pending: number;
-	readonly unknown: number;
-}
-
 type Chunk =
 	| { readonly kind: "done" }
 	| {
@@ -52,7 +46,7 @@ type Chunk =
 			readonly exact: boolean;
 			readonly removed: number;
 			readonly intent: string;
-			readonly counts: readonly ChunkCount[];
+			readonly counts: readonly SweptGap[];
 	  };
 
 /**
@@ -73,9 +67,10 @@ export class RedisRetentionSweep implements RetentionSweep {
 		cutoffMs,
 		periodMs,
 		signal,
+		counted,
 	}: TopicSweep): Promise<void> {
 		await this.trimAcknowledgedStreams(topic, strategy);
-		await this.settleDeadIntents(topic, periodMs);
+		await this.settleDeadIntents(topic, periodMs, counted);
 
 		const cutoff = StreamId.parse(`${Math.ceil(cutoffMs)}-0`);
 		let exactAt: string | undefined;
@@ -86,9 +81,11 @@ export class RedisRetentionSweep implements RetentionSweep {
 			);
 			if (chunk.kind === "done") return;
 
-			await this.transactions.run((connection) =>
+			const recorded = await this.transactions.run((connection) =>
 				recordCounts(connection, topic, chunk.intent, chunk.counts),
 			);
+			for (const gap of recorded) counted(gap);
+
 			exactAt =
 				!chunk.exact && chunk.removed === 0
 					? chunk.cutoff.toString()
@@ -125,15 +122,19 @@ export class RedisRetentionSweep implements RetentionSweep {
 	private async settleDeadIntents(
 		topic: Topic,
 		periodMs: number,
+		counted: (gap: SweptGap) => void,
 	): Promise<void> {
 		const deadBeforeMs = serverTimeMs(await this.control.time()) - 2 * periodMs;
 		const intents = await this.control.xRange(sweepIntentKey(topic), "-", "+");
 
-		for (const { id, message } of intents ?? [])
-			if (Number(message.at) < deadBeforeMs)
-				await this.transactions.run((connection) =>
-					settleIntent(connection, topic, id),
-				);
+		for (const { id, message } of intents ?? []) {
+			if (Number(message.at) >= deadBeforeMs) continue;
+
+			const settled = await this.transactions.run((connection) =>
+				settleIntent(connection, topic, id),
+			);
+			for (const gap of settled) counted(gap);
+		}
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
@@ -211,7 +212,7 @@ async function trimChunk(
 
 	const removedUntil = firstEntry(after) ?? ageCutoff;
 	const atTrim = groupPositions(groups);
-	const counts = positions.flatMap(({ name }, index): ChunkCount[] => {
+	const counts = positions.flatMap(({ name }, index): SweptGap[] => {
 		const subscription = subscriptionOfGroup(topic, name);
 		const position = atTrim.find((group) => group.name === name);
 		if (subscription === undefined || position === undefined) return [];
@@ -222,19 +223,31 @@ async function trimChunk(
 		const pendingCount = listed.filter((id) =>
 			id.isBefore(removedUntil),
 		).length;
-		return [
+		const gaps: SweptGap[] = [
 			{
 				subscription,
-				never: neverDelivered(position.lastDelivered, {
+				cause: "never-delivered",
+				...neverDelivered(position.lastDelivered, {
 					first,
 					removedUntil,
 					cutoff,
 					notPending: removed - pendingCount,
 				}),
-				pending: pendingCount,
-				unknown: truncated(listed, removedUntil) ? 1 : 0,
+			},
+			{
+				subscription,
+				cause: "removed-while-pending",
+				count: pendingCount,
+				bound: "exact",
+			},
+			{
+				subscription,
+				cause: "unknown",
+				count: truncated(listed, removedUntil) ? 1 : 0,
+				bound: "unknown",
 			},
 		];
+		return gaps.filter(({ count }) => count > 0);
 	});
 
 	return {
@@ -253,34 +266,37 @@ async function recordCounts(
 	connection: RedisConnection,
 	topic: Topic,
 	intent: string,
-	counts: readonly ChunkCount[],
-): Promise<void> {
+	counts: readonly SweptGap[],
+): Promise<readonly SweptGap[]> {
 	await connection.watch(sweepIntentKey(topic));
-	if (!(await intentStands(connection, topic, intent))) return;
+	if (!(await intentStands(connection, topic, intent))) return [];
 
+	return committedCounts(connection, topic, intent, counts);
+}
+
+/** Adds the counts to the totals and removes the intent in one transaction, and returns the counts it added. */
+async function committedCounts(
+	connection: RedisConnection,
+	topic: Topic,
+	intent: string,
+	counts: readonly SweptGap[],
+): Promise<readonly SweptGap[]> {
 	const transaction = connection.multi();
-	for (const { subscription, never, pending, unknown } of counts) {
-		if (never.count > 0)
-			transaction.hIncrBy(
-				gapsKey(topic),
-				field(subscription, never.bound === "exact" ? "never" : "neverAtMost"),
-				never.count,
-			);
-		if (pending > 0)
-			transaction.hIncrBy(
-				gapsKey(topic),
-				field(subscription, "pending"),
-				pending,
-			);
-		if (unknown > 0)
-			transaction.hIncrBy(
-				gapsKey(topic),
-				field(subscription, "unknown"),
-				unknown,
-			);
-	}
+	for (const gap of counts)
+		transaction.hIncrBy(
+			gapsKey(topic),
+			field(gap.subscription, gapField(gap)),
+			gap.count,
+		);
 	transaction.xDel(sweepIntentKey(topic), intent);
-	await committedUnlessSettled(transaction);
+
+	return (await committedUnlessSettled(transaction)) ? counts : [];
+}
+
+function gapField({ cause, bound }: SweptGap): GapField {
+	if (cause === "removed-while-pending") return "pending";
+	if (cause === "unknown") return "unknown";
+	return bound === "exact" ? "never" : "neverAtMost";
 }
 
 interface RemovedRange {
@@ -340,19 +356,19 @@ async function settleIntent(
 	connection: RedisConnection,
 	topic: Topic,
 	intent: string,
-): Promise<void> {
+): Promise<readonly SweptGap[]> {
 	await connection.watch(sweepIntentKey(topic));
-	if (!(await intentStands(connection, topic, intent))) return;
+	if (!(await intentStands(connection, topic, intent))) return [];
 
 	const groups = await connection.xInfoGroups(topicStreamKey(topic));
-	const transaction = connection.multi();
-	for (const { name } of groupPositions(groups)) {
+	const counts = groupPositions(groups).flatMap(({ name }): SweptGap[] => {
 		const subscription = subscriptionOfGroup(topic, name);
-		if (subscription !== undefined)
-			transaction.hIncrBy(gapsKey(topic), field(subscription, "unknown"), 1);
-	}
-	transaction.xDel(sweepIntentKey(topic), intent);
-	await committedUnlessSettled(transaction);
+		return subscription === undefined
+			? []
+			: [{ subscription, cause: "unknown", count: 1, bound: "unknown" }];
+	});
+
+	return committedCounts(connection, topic, intent, counts);
 }
 
 async function intentStands(
@@ -371,11 +387,13 @@ async function intentStands(
 /** A write to the intent stream after the watch aborts the transaction, and a later sweep settles what it left. */
 async function committedUnlessSettled(transaction: {
 	exec(): Promise<unknown>;
-}): Promise<void> {
+}): Promise<boolean> {
 	try {
 		await transaction.exec();
+		return true;
 	} catch (cause) {
 		if (!(cause instanceof WatchError)) throw cause;
+		return false;
 	}
 }
 

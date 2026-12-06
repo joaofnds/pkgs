@@ -2,7 +2,11 @@ import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topology-entry";
 import { CancelTimer, Clock } from "../ports/clock";
 import { Random } from "../ports/random";
-import { RetentionSweep, SubscriptionGaps } from "../ports/retention-sweep";
+import {
+	RetentionSweep,
+	SubscriptionGaps,
+	SweptGap,
+} from "../ports/retention-sweep";
 import { ServerClock } from "./server-clock";
 
 const LONGEST_SWEEP_PERIOD_MS = 60_000;
@@ -15,6 +19,7 @@ export interface RetentionSweeperOptions {
 	readonly random: Random;
 	readonly serverClock: ServerClock;
 	readonly failed: (topic: Topic, cause: unknown) => void;
+	readonly counted: (gap: SweptGap) => void;
 }
 
 /** Sweeps each topic the instance uses once a period, drawn per sweep so instances drift apart. */
@@ -103,7 +108,7 @@ export class RetentionSweeper {
 		periodMs: number,
 		signal: AbortSignal,
 	): Promise<void> {
-		const { store, serverClock } = this.options;
+		const { store, serverClock, counted } = this.options;
 		try {
 			await serverClock.sample();
 			await store.sweep({
@@ -112,6 +117,7 @@ export class RetentionSweeper {
 				cutoffMs: serverClock.nowMs() - maxAgeMs,
 				periodMs,
 				signal,
+				counted,
 			});
 		} catch (cause) {
 			this.failed(topic, cause);

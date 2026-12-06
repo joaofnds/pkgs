@@ -569,6 +569,36 @@ describe(Flume, () => {
 			]);
 		});
 
+		it("reports each count a sweep adds to a subscription's gap totals through the probe", async () => {
+			flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
+			await flume.start();
+			await flume.emit("orders", "one");
+			const late = new Flume({
+				namespace: "audit",
+				broker: server.connect,
+				clock,
+				probe: new FakeProbe(),
+			});
+			owners.push(late);
+			late.on("orders", "record", new RecordingHandler(), {
+				from: "retained",
+			});
+			await late.declare();
+
+			await advanceInSteps(clock, 14, firstSweepMs);
+
+			expect(probe.gapCalls).toEqual([
+				{
+					topic: "orders",
+					namespace: "audit",
+					subscription: "record",
+					cause: "never-delivered",
+					count: 1,
+					bound: "exact",
+				},
+			]);
+		});
+
 		it("sweeps the topic of a subscription it only consumes", async () => {
 			flume.on("orders", "charge", new RecordingHandler());
 			await declaredByAnotherNamespace("orders");

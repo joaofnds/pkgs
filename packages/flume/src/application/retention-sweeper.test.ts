@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topology-entry";
-import { GapTotals } from "../ports/retention-sweep";
+import { GapTotals, SweptGap } from "../ports/retention-sweep";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { RecordingRetentionSweep } from "../test-support/recording-retention-sweep";
 import { FakeClock } from "../testing/fake-clock";
@@ -33,11 +33,13 @@ describe(RetentionSweeper, () => {
 	let clock: FakeClock;
 	let store: RecordingRetentionSweep;
 	let failures: { topic: Topic; cause: unknown }[];
+	let counted: SweptGap[];
 
 	beforeEach(() => {
 		clock = new FakeClock(new Date(1_000_000_000));
 		store = new RecordingRetentionSweep();
 		failures = [];
+		counted = [];
 	});
 
 	function sweeper(fraction = 0.5): RetentionSweeper {
@@ -51,6 +53,7 @@ describe(RetentionSweeper, () => {
 			random: new FakeRandom(fraction),
 			serverClock,
 			failed: (topic, cause) => failures.push({ topic, cause }),
+			counted: (gap) => counted.push(gap),
 		});
 		sweeper.track(orders);
 		return sweeper;
@@ -75,6 +78,7 @@ describe(RetentionSweeper, () => {
 				cutoffMs: clock.now().getTime() + SERVER_AHEAD_MS - 10 * MINUTE_MS,
 				periodMs: MINUTE_MS,
 				signal: expect.any(AbortSignal),
+				counted: expect.any(Function),
 			},
 		]);
 	});
@@ -127,6 +131,26 @@ describe(RetentionSweeper, () => {
 		await elapse(4_800);
 
 		expect(started.gaps()).toEqual([{ subscription: charge, totals }]);
+	});
+
+	it("reports each count a sweep adds to the gap totals", async () => {
+		const swept: SweptGap[] = [
+			{
+				subscription: charge,
+				cause: "never-delivered",
+				count: 3,
+				bound: "atMost",
+			},
+			{ subscription: charge, cause: "unknown", count: 1, bound: "unknown" },
+		];
+		store.countOnSweep(swept);
+		const started = sweeper(0);
+		started.govern(window(MINUTE_MS));
+		started.start();
+
+		await elapse(4_800);
+
+		expect(counted).toEqual(swept);
 	});
 
 	it("ends a sweep's signal once its period passes", async () => {

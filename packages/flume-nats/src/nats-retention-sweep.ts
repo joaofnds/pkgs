@@ -3,6 +3,7 @@ import {
 	GapTotals,
 	RetentionSweep,
 	SubscriptionGaps,
+	SweptGap,
 	Topic,
 	TopicSweep,
 	TopologyReadRefusedError,
@@ -55,7 +56,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 	constructor(private readonly session: () => JetStreamSession) {}
 
 	async sweep(sweep: TopicSweep): Promise<void> {
-		const { topic, cutoffMs, periodMs, signal } = sweep;
+		const { topic, cutoffMs, periodMs, signal, counted } = sweep;
 		const { manager } = this.session();
 		const stream = topicStreamName(topic);
 		if (signal.aborted) return;
@@ -72,6 +73,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 			await this.write(topic, stored.sequence, {
 				totals: added(stored.record.totals, intent.counts),
 			});
+			for (const gap of sweptGaps(topic, intent.counts)) counted(gap);
 			return this.sweep(sweep);
 		}
 
@@ -97,6 +99,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 		await this.write(topic, intended, {
 			totals: added(stored.record.totals, counts),
 		});
+		for (const gap of sweptGaps(topic, counts)) counted(gap);
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
@@ -200,6 +203,33 @@ function added(
 		};
 	}
 	return sum;
+}
+
+/** What a write of the counts adds to each subscription's totals, each an upper bound as `upperBounds` says. */
+function sweptGaps(
+	topic: Topic,
+	counts: Readonly<Record<string, Totals>>,
+): SweptGap[] {
+	return Object.entries(counts).flatMap(([consumer, count]) => {
+		const subscription = subscriptionOfConsumer(topic, consumer);
+		if (subscription === undefined) return [];
+
+		const gaps: SweptGap[] = [
+			{
+				subscription,
+				cause: "never-delivered",
+				count: count.neverDelivered,
+				bound: "atMost",
+			},
+			{
+				subscription,
+				cause: "removed-while-pending",
+				count: count.removedWhilePending,
+				bound: "atMost",
+			},
+		];
+		return gaps.filter((gap) => gap.count > 0);
+	});
 }
 
 /** The counts read each consumer's position apart from the purge, so each one is an upper bound. */

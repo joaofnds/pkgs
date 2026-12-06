@@ -184,6 +184,7 @@ export class Flume {
 			random,
 			serverClock: this.serverClock,
 			failed: (topic, cause) => this.probe.sweepFailed(topic, cause),
+			counted: (gap) => this.probe.gap(gap),
 		});
 		this.declaredTopics = new DeclaredTopics(
 			broker.topology,

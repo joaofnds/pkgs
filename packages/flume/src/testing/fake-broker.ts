@@ -139,12 +139,12 @@ export class FakeBroker implements Broker {
 
 	get retention(): RetentionSweep {
 		return {
-			sweep: async ({ topic, cutoffMs }) => {
+			sweep: async ({ topic, cutoffMs, counted }) => {
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");
 				if (this.sweepFailure !== undefined) throw this.sweepFailure;
 
-				this.server.sweep(topic, cutoffMs);
+				for (const gap of this.server.sweep(topic, cutoffMs)) counted(gap);
 			},
 			gaps: async (topic) => {
 				if (!this.isConnected)

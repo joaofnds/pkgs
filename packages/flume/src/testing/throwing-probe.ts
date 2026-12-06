@@ -25,6 +25,9 @@ export class ThrowingProbe implements Required<Probe> {
 	sweepFailed(): void {
 		throw new Error("probe boom");
 	}
+	gap(): void {
+		throw new Error("probe boom");
+	}
 	published(): void {
 		throw new Error("probe boom");
 	}

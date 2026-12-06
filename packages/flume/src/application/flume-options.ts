@@ -53,6 +53,7 @@ const PROBE_MEMBERS: PortMembers<Probe> = {
 	topologyRereadFailed: "optional",
 	readFailed: "optional",
 	sweepFailed: "optional",
+	gap: "optional",
 };
 
 export function validateFlumeOptions(options: FlumeOptions): void {

@@ -3,6 +3,7 @@ import {
 	ConsumerEndObservation,
 	DeliveryObservation,
 	FailureObservation,
+	GapObservation,
 	Probe,
 	PublishFailureObservation,
 	SubscriptionObservation,
@@ -73,6 +74,7 @@ export class FakeProbe implements Required<Probe> {
 	readonly topologyRereadFailures: TopologyRereadFailureObservation[] = [];
 	readonly readFailedCalls: ReadFailedCall[] = [];
 	readonly sweepFailedCalls: SweepFailedCall[] = [];
+	readonly gapCalls: GapObservation[] = [];
 
 	handlerInvoked(
 		_sub: SubscriptionObservation,
@@ -104,6 +106,9 @@ export class FakeProbe implements Required<Probe> {
 	}
 	sweepFailed(topic: TopicObservation, error: FailureObservation): void {
 		this.sweepFailedCalls.push({ topic, error });
+	}
+	gap(gap: GapObservation): void {
+		this.gapCalls.push(gap);
 	}
 	published(topic: TopicObservation): void {
 		this.publishedTopics.push(topic);

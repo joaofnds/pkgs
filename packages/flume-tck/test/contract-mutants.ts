@@ -87,7 +87,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) =>
 				new CountsEveryRemovalAsNeverDelivered(healthy),
 			failsOn:
-				"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, each count under the broker's bound, and the held delivery still settles",
+				"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, each count under the broker's bound, the probes' gap events add up to the same counts, and the held delivery still settles",
 		},
 	"writes each entry of a first declaration with its owner and the server time":
 		{
