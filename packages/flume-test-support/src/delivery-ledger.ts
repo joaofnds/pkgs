@@ -300,7 +300,13 @@ export class DeliveryLedger {
 			publish: (topic, body, eventId) => broker.publish(topic, body, eventId),
 			prepare,
 			consume: async (sub, deliver) =>
-				activateConsumer(await prepare(sub, { leaseMs: sub.leaseMs }, deliver)),
+				activateConsumer(
+					await prepare(
+						sub,
+						{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+						deliver,
+					),
+				),
 		};
 	}
 

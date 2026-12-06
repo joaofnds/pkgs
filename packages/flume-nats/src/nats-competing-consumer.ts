@@ -1,6 +1,7 @@
 import {
 	ConsumerFailureReason,
 	ConsumerLifetime,
+	ConsumerTerms,
 	DeliveredMessage,
 	DeliveryRoute,
 	extensionIntervalMs,
@@ -8,7 +9,6 @@ import {
 	PreparedConsumer,
 	reconnectDelayMs,
 	Subscription,
-	SubscriptionLease,
 	TopologyLostError,
 } from "@joaofnds/flume";
 import { ConsumerNotification } from "@nats-io/jetstream";
@@ -77,7 +77,7 @@ export class NatsCompetingConsumer implements PreparedConsumer {
 
 	constructor(
 		private readonly sub: Subscription,
-		private readonly lease: SubscriptionLease,
+		private readonly lease: ConsumerTerms,
 		private readonly deliver: (msg: DeliveredMessage) => Promise<void>,
 		private readonly routes: Routes,
 		private readonly connection: NatsConnectionState,

@@ -2,9 +2,9 @@ import {
 	ConsumerObservation,
 	ConsumerOutcome,
 	ConsumerState,
+	ConsumerTerms,
 	PreparedConsumer,
 	Subscription,
-	SubscriptionLease,
 } from "@joaofnds/flume";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
@@ -15,7 +15,7 @@ function isLoss(state: ConsumerState): boolean {
 export class StallsOnLostPositions extends BrokerDecorator {
 	override async prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
@@ -33,6 +33,7 @@ export class StallsOnLostPositions extends BrokerDecorator {
 					if (!isLoss(outcome)) listener(outcome);
 				}),
 			observeReadFailures: (listener) => inner.observeReadFailures(listener),
+			observeSweepFailures: (listener) => inner.observeSweepFailures(listener),
 		};
 
 		return {

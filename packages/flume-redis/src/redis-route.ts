@@ -1,12 +1,12 @@
 import {
 	Bytes,
+	ConsumerTerms,
 	DeliveryRoute,
 	FlumeInstance,
 	Hold,
 	ParkingAddress,
 	Subscription,
 	SubscriptionAddress,
-	SubscriptionLease,
 	TopologyLostError,
 } from "@joaofnds/flume";
 import { WatchError } from "redis";
@@ -30,7 +30,7 @@ const PARK_ATTEMPTS = 10;
 /** What every route of one competing subscription reads and settles with. */
 export interface RouteContext {
 	readonly sub: Subscription;
-	readonly lease: SubscriptionLease;
+	readonly lease: ConsumerTerms;
 	readonly reader: RedisReadingConnection;
 	readonly control: RedisConnection;
 	readonly transactions: RedisTransactions;

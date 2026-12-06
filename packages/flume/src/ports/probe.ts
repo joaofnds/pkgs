@@ -90,6 +90,8 @@ export interface Probe {
 	topologyRereadFailed?(failure: TopologyRereadFailureObservation): void;
 	/** A read of the subscription failed without ending it, or the broker refused to end a waiting read as the consumer stopped. */
 	readFailed?(sub: SubscriptionObservation, error: FailureObservation): void;
+	/** A step of the retention sweep on the topic failed, and runs again at its next turn. */
+	sweepFailed?(topic: TopicObservation, error: FailureObservation): void;
 	published(topic: TopicObservation): void;
 	publishFailed(
 		topic: TopicObservation,

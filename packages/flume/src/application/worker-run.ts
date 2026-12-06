@@ -1,4 +1,5 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
+import { Retention } from "../domain/retention";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topology-entry";
@@ -86,6 +87,7 @@ export class WorkerRun {
 			sub,
 			(failure, source) => this.failed(failure, source),
 			(cause) => this.probe.readFailed(sub, cause),
+			(cause) => this.probe.sweepFailed(sub.topic, cause),
 		);
 		this.subscriptions.set(sub.key(), binding);
 		return binding.observation;
@@ -103,7 +105,7 @@ export class WorkerRun {
 			plan.ended.map((end) => [end.subscription.key(), end.reason]),
 		);
 		this.installation = Promise.resolve().then(() =>
-			this.install(deferred, ended, plan.terms, signal),
+			this.install(deferred, ended, plan, signal),
 		);
 		try {
 			await this.installation;
@@ -131,7 +133,7 @@ export class WorkerRun {
 	private async install(
 		deferred: ReadonlySet<string>,
 		endings: ReadonlyMap<string, TopologyEndReason>,
-		terms: ReadonlyMap<string, SubscriptionTerms>,
+		recorded: Pick<StartPlan, "terms" | "retentions">,
 		start: AbortSignal,
 	): Promise<void> {
 		const signal = AbortSignal.any([this.shutdown.signal, start]);
@@ -153,7 +155,7 @@ export class WorkerRun {
 
 			installed.push(binding);
 			this.installing = binding;
-			const governing = this.governingTerms(terms, binding.sub);
+			const governing = this.governingTerms(recorded, binding.sub);
 			await binding.prepare(
 				this.consumer,
 				governing,
@@ -172,14 +174,14 @@ export class WorkerRun {
 
 	async admit(
 		sub: Subscription,
-		terms: ReadonlyMap<string, SubscriptionTerms>,
+		recorded: Pick<StartPlan, "terms" | "retentions">,
 	): Promise<void> {
 		const binding = this.openBinding(sub);
 		if (!binding) return;
 
 		const signal = this.shutdown.signal;
 		try {
-			const governing = this.governingTerms(terms, sub);
+			const governing = this.governingTerms(recorded, sub);
 			await binding.prepare(
 				this.consumer,
 				governing,
@@ -234,15 +236,21 @@ export class WorkerRun {
 	}
 
 	private governingTerms(
-		terms: ReadonlyMap<string, SubscriptionTerms>,
+		{ terms, retentions }: Pick<StartPlan, "terms" | "retentions">,
 		sub: Subscription,
 	): GoverningTerms {
 		const recorded = terms.get(sub.key());
 		if (recorded === undefined)
 			throw new Error(`the start plan holds no terms for ${sub.key()}`);
+		const retention = retentions.get(sub.topic.key());
+		if (retention === undefined)
+			throw new Error(
+				`the start plan holds no retention for ${sub.topic.key()}`,
+			);
 
 		const governing =
-			this.governing.get(sub.key()) ?? new GoverningTerms(recorded);
+			this.governing.get(sub.key()) ??
+			new GoverningTerms(recorded, retention.strategy === "untilAcknowledged");
 		governing.govern(recorded);
 		this.governing.set(sub.key(), governing);
 		return governing;
@@ -262,7 +270,9 @@ export class WorkerRun {
 					{ leaseMs: sub.leaseMs, maxAttempts: sub.retry.maxAttempts },
 				]),
 			),
-			retentions: new Map(),
+			retentions: new Map(
+				subscriptions.map((sub) => [sub.topic.key(), Retention.DEFAULT]),
+			),
 		};
 	}
 

@@ -84,7 +84,7 @@ export class Worker {
 	): Promise<void> {
 		this.retention.govern(retentions);
 
-		return this.run.admit(sub, terms);
+		return this.run.admit(sub, { terms, retentions });
 	}
 
 	end(end: TopologyEnd): void {

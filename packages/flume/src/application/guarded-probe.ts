@@ -91,6 +91,15 @@ export class GuardedProbe {
 		);
 	}
 
+	sweepFailed(topic: Topic, cause: unknown): void {
+		observeSafely(() =>
+			this.delegate.sweepFailed?.(
+				Object.freeze({ name: topic.name }),
+				observeFailure(cause),
+			),
+		);
+	}
+
 	handlerInvoked(sub: Subscription, msg: DeliveredMessage): void {
 		observeSafely(() =>
 			this.delegate.handlerInvoked?.(

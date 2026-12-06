@@ -5,6 +5,7 @@ import {
 	BrokerFactory,
 	Bytes,
 	CloseIncompleteError,
+	ConsumerTerms,
 	DeliveredMessage,
 	EventId,
 	FlumeInstance,
@@ -14,7 +15,6 @@ import {
 	PublishRejectedError,
 	RunningConsumer,
 	Subscription,
-	SubscriptionLease,
 	Topic,
 	TopologyStore,
 	untilAborted,
@@ -164,13 +164,17 @@ export class RedisBroker implements Broker {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
 		return activateConsumer(
-			await this.prepare(sub, { leaseMs: sub.leaseMs }, deliver),
+			await this.prepare(
+				sub,
+				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+				deliver,
+			),
 		);
 	}
 
 	async prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		return new RedisCompetingConsumer(

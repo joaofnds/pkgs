@@ -68,6 +68,16 @@ export class LoggingProbe implements Probe {
 		});
 	}
 
+	sweepFailed(
+		topic: TopicObservation,
+		error: FailureObservation,
+	): void | PromiseLike<void> {
+		return this.logger.error("flume.sweep_failed", {
+			topic: topic.name,
+			error: error.message,
+		});
+	}
+
 	published(topic: TopicObservation): void | PromiseLike<void> {
 		return this.logger.info("flume.published", { topic: topic.name });
 	}

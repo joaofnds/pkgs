@@ -158,7 +158,7 @@ describe(NatsCompetingConsumer, () => {
 	): NatsCompetingConsumer {
 		consumer = new NatsCompetingConsumer(
 			sub,
-			{ leaseMs: sub.leaseMs },
+			{ leaseMs: sub.leaseMs, removesAcknowledged: false },
 			deliver,
 			{
 				topic: {

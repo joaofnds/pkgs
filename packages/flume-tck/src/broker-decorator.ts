@@ -2,13 +2,13 @@ import {
 	activateConsumer,
 	Broker,
 	Bytes,
+	ConsumerTerms,
 	DeliveredMessage,
 	EventId,
 	ParkingStore,
 	PreparedConsumer,
 	RunningConsumer,
 	Subscription,
-	SubscriptionLease,
 	Topic,
 	TopologyStore,
 } from "@joaofnds/flume";
@@ -44,13 +44,17 @@ export class BrokerDecorator implements Broker {
 
 	async consume(sub: Subscription, deliver: Deliver): Promise<RunningConsumer> {
 		return activateConsumer(
-			await this.prepare(sub, { leaseMs: sub.leaseMs }, deliver),
+			await this.prepare(
+				sub,
+				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+				deliver,
+			),
 		);
 	}
 
 	prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {

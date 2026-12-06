@@ -50,7 +50,9 @@ function subscription(name: string) {
 	});
 }
 
-const NO_RETENTIONS: ReadonlyMap<string, TopicSettings> = new Map();
+const RETENTIONS: ReadonlyMap<string, TopicSettings> = new Map([
+	[topic.key(), { strategy: "untilAcknowledged", maxAgeMs: 60_000 }],
+]);
 
 function termsOf(...names: string[]): ReadonlyMap<string, SubscriptionTerms> {
 	return new Map(
@@ -368,11 +370,11 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					terms: termsOf("sibling"),
-					retentions: NO_RETENTIONS,
+					retentions: RETENTIONS,
 				});
 
 				admission = await caught(
-					run.admit(waiting, termsOf("waiting"), NO_RETENTIONS),
+					run.admit(waiting, termsOf("waiting"), RETENTIONS),
 				);
 			});
 
@@ -418,7 +420,7 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					terms: termsOf("sibling"),
-					retentions: NO_RETENTIONS,
+					retentions: RETENTIONS,
 				});
 
 				run.end({ subscription: waiting, reason: "lost" });
@@ -453,7 +455,7 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					terms: termsOf("sibling"),
-					retentions: NO_RETENTIONS,
+					retentions: RETENTIONS,
 				});
 				const stopped = run.stop();
 
@@ -477,7 +479,7 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					terms: termsOf("sibling"),
-					retentions: NO_RETENTIONS,
+					retentions: RETENTIONS,
 				});
 				const stopped = run.stop();
 
@@ -515,9 +517,9 @@ describe(Worker, () => {
 					waiting: [waiting],
 					ended: [],
 					terms: termsOf("sibling"),
-					retentions: NO_RETENTIONS,
+					retentions: RETENTIONS,
 				});
-				const admission = run.admit(waiting, termsOf("waiting"), NO_RETENTIONS);
+				const admission = run.admit(waiting, termsOf("waiting"), RETENTIONS);
 				await entered.promise;
 
 				const stopped = run.stop();

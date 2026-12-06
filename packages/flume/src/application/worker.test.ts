@@ -17,6 +17,7 @@ import {
 	type Consumer,
 	ConsumerBindingError,
 	ConsumerLifetime,
+	type ConsumerTerms,
 	DEFAULT_LEASE_MS,
 	DeclaredTopics,
 	type DeliveredMessage,
@@ -36,7 +37,6 @@ import {
 	type Probe,
 	RetryPolicy,
 	Subscription,
-	type SubscriptionLease,
 	Topic,
 	Worker,
 	WorkerAlreadyStartedError,
@@ -77,7 +77,7 @@ class CapturingConsumer implements Consumer {
 
 	prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(sub, lease, (msg) => {
@@ -88,12 +88,28 @@ class CapturingConsumer implements Consumer {
 	}
 }
 
+class TermsRecordingConsumer implements Consumer {
+	readonly prepared: ConsumerTerms[] = [];
+
+	constructor(private readonly inner: Consumer) {}
+
+	prepare(
+		sub: Subscription,
+		terms: ConsumerTerms,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<PreparedConsumer> {
+		this.prepared.push(terms);
+
+		return this.inner.prepare(sub, terms, deliver);
+	}
+}
+
 class CallbackConsumer implements Consumer {
 	private deliver?: (msg: DeliveredMessage) => Promise<void>;
 
 	async prepare(
 		_sub: Subscription,
-		_lease: SubscriptionLease,
+		_lease: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		this.deliver = deliver;
@@ -119,7 +135,7 @@ class StopOverridingConsumer implements Consumer {
 
 	async prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		const running = await this.inner.prepare(sub, lease, deliver);
@@ -1455,6 +1471,56 @@ describe(Worker, () => {
 			topic: { name: "user.created" },
 			payload: { a: 1 },
 		});
+	});
+
+	it("reports a sweep step its subscription's consumer failed", async () => {
+		const lifetime = new ConsumerLifetime();
+		await running(subscription(), {
+			consumer: {
+				prepare: async () => ({
+					lifetime,
+					async activate() {},
+					async stop() {},
+				}),
+			},
+		});
+
+		lifetime.sweepFailed(new Error("NOPERM XTRIM"));
+
+		expect(probe.sweepFailedCalls).toEqual([
+			{
+				topic: { name: "user.created" },
+				error: { name: "Error", message: "NOPERM XTRIM" },
+			},
+		]);
+	});
+
+	describe("when it prepares a subscription", () => {
+		it.each([
+			["untilAcknowledged", true],
+			["window", false],
+		] as const)(
+			"tells the consumer whether a %s topic removes acknowledged messages",
+			async (strategy, removesAcknowledged) => {
+				const consumer = new TermsRecordingConsumer(broker);
+				const sub = subscription();
+				const w = worker({ consumer });
+				w.register(sub);
+
+				await w.start({
+					waiting: [],
+					ended: [],
+					terms: new Map([
+						[sub.key(), { leaseMs: sub.leaseMs, maxAttempts: 3 }],
+					]),
+					retentions: new Map([[topic.key(), { strategy, maxAgeMs: 60_000 }]]),
+				});
+
+				expect(
+					consumer.prepared.map((terms) => terms.removesAcknowledged),
+				).toEqual([removesAcknowledged]);
+			},
+		);
 	});
 
 	describe("when a delivery fails close to its topic's age", () => {

@@ -4,6 +4,7 @@ import {
 	Broker,
 	Bytes,
 	Codec,
+	ConsumerTerms,
 	DEFAULT_LEASE_MS,
 	DeadLetter,
 	DeliveredMessage,
@@ -23,7 +24,6 @@ import {
 	RetryPolicy,
 	RunningConsumer,
 	Subscription,
-	SubscriptionLease,
 	Topic,
 	TopologyStore,
 } from "@joaofnds/flume";
@@ -82,7 +82,7 @@ abstract class ForwardingBroker implements Broker {
 
 	prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(sub, lease, deliver);
@@ -130,7 +130,7 @@ class AckOnReceiptBroker extends ForwardingBroker {
 
 	override prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(sub, lease, async (message) => {
@@ -144,7 +144,11 @@ class AckOnReceiptBroker extends ForwardingBroker {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
 		return activateConsumer(
-			await this.prepare(sub, { leaseMs: sub.leaseMs }, deliver),
+			await this.prepare(
+				sub,
+				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+				deliver,
+			),
 		);
 	}
 }
@@ -200,7 +204,7 @@ class RelabellingBroker extends ForwardingBroker {
 
 	override prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(sub, lease, (message) =>
@@ -213,7 +217,11 @@ class RelabellingBroker extends ForwardingBroker {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
 		return activateConsumer(
-			await this.prepare(sub, { leaseMs: sub.leaseMs }, deliver),
+			await this.prepare(
+				sub,
+				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+				deliver,
+			),
 		);
 	}
 }

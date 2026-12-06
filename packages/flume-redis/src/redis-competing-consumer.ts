@@ -1,12 +1,12 @@
 import {
 	ConsumerFailureReason,
 	ConsumerLifetime,
+	ConsumerTerms,
 	DeliveredMessage,
 	FlumeInstance,
 	PreparedConsumer,
 	reconnectDelayMs,
 	Subscription,
-	SubscriptionLease,
 	TopologyLostError,
 } from "@joaofnds/flume";
 import {
@@ -33,7 +33,7 @@ export class RedisCompetingConsumer implements PreparedConsumer {
 
 	constructor(
 		private readonly sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		private readonly deliver: (msg: DeliveredMessage) => Promise<void>,
 		private readonly reader: RedisReadingConnection,
 		private readonly control: RedisConnection,

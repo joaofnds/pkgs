@@ -67,6 +67,13 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 		probe.readFailed(sub, error);
 		return { recorded: probe.readFailedCalls, expected: [{ sub, error }] };
 	},
+	sweepFailed(probe) {
+		probe.sweepFailed({ name: "orders" }, error);
+		return {
+			recorded: probe.sweepFailedCalls,
+			expected: [{ topic: { name: "orders" }, error }],
+		};
+	},
 	published(probe) {
 		probe.published({ name: "orders" });
 		return { recorded: probe.publishedTopics, expected: [{ name: "orders" }] };

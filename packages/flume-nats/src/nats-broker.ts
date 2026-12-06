@@ -5,6 +5,7 @@ import {
 	BrokerFactory,
 	Bytes,
 	CloseIncompleteError,
+	ConsumerTerms,
 	DeliveredMessage,
 	EventId,
 	FlumeInstance,
@@ -15,7 +16,6 @@ import {
 	RunningConsumer,
 	reconnectDelayMs,
 	Subscription,
-	SubscriptionLease,
 	Topic,
 	TopologyStore,
 	untilAborted,
@@ -167,13 +167,17 @@ export class NatsBroker implements Broker {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
 		return activateConsumer(
-			await this.prepare(sub, { leaseMs: sub.leaseMs }, deliver),
+			await this.prepare(
+				sub,
+				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+				deliver,
+			),
 		);
 	}
 
 	async prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal = new AbortController().signal,
 	): Promise<PreparedConsumer> {

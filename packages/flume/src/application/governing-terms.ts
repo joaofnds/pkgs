@@ -1,5 +1,5 @@
 import { RetryPolicy } from "../domain/retry-policy";
-import { SubscriptionLease } from "../ports/consumer";
+import { ConsumerTerms } from "../ports/consumer";
 
 /** The flume-enforced settings of a subscription, as its record entry holds them. */
 export interface SubscriptionTerms {
@@ -7,12 +7,15 @@ export interface SubscriptionTerms {
 	readonly maxAttempts: number;
 }
 
-export class GoverningTerms implements SubscriptionLease {
+export class GoverningTerms implements ConsumerTerms {
 	private readonly leaseChanges = new Set<() => void>();
 	private lease: number;
 	private policy: RetryPolicy;
 
-	constructor({ leaseMs, maxAttempts }: SubscriptionTerms) {
+	constructor(
+		{ leaseMs, maxAttempts }: SubscriptionTerms,
+		readonly removesAcknowledged: boolean,
+	) {
 		this.lease = leaseMs;
 		this.policy = new RetryPolicy({ maxAttempts });
 	}

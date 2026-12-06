@@ -80,6 +80,10 @@ describe(GuardedProbe, () => {
 			call: (target) => target.readFailed(sub, new Error("LOADING")),
 			recorded: (delegate) => delegate.readFailedCalls,
 		},
+		sweepFailed: {
+			call: (target) => target.sweepFailed(topic, new Error("NOPERM XTRIM")),
+			recorded: (delegate) => delegate.sweepFailedCalls,
+		},
 		published: {
 			call: (target) => target.published(topic),
 			recorded: (delegate) => delegate.publishedTopics,

@@ -52,7 +52,7 @@ describe(LossCheckingConsumer, () => {
 		);
 		const handle = await consumer.prepare(
 			charge,
-			{ leaseMs: charge.leaseMs },
+			{ leaseMs: charge.leaseMs, removesAcknowledged: false },
 			async () => {},
 		);
 		await handle.activate();

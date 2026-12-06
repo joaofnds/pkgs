@@ -3076,7 +3076,10 @@ describe("NatsBroker", () => {
 				const preparing = broker
 					.prepare(
 						declared.subscriptions[0],
-						{ leaseMs: declared.subscriptions[0].leaseMs },
+						{
+							leaseMs: declared.subscriptions[0].leaseMs,
+							removesAcknowledged: false,
+						},
 						async () => {},
 						preparation.signal,
 					)

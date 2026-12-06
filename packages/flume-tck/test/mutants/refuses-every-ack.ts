@@ -1,8 +1,8 @@
 import {
+	ConsumerTerms,
 	PreparedConsumer,
 	SettlementUnconfirmedError,
 	Subscription,
-	SubscriptionLease,
 } from "@joaofnds/flume";
 import { altered } from "../../src/altered";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
@@ -10,7 +10,7 @@ import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 export class RefusesEveryAck extends BrokerDecorator {
 	override prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {

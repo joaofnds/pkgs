@@ -3,9 +3,9 @@ import { Topic } from "../domain/topic";
 import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
 import {
 	Consumer,
+	ConsumerTerms,
 	DeliveredMessage,
 	PreparedConsumer,
-	SubscriptionLease,
 } from "../ports/consumer";
 import {
 	ConsumerFailure,
@@ -50,6 +50,7 @@ export class WorkerSubscription {
 			source: WorkerSubscription,
 		) => void,
 		private readonly onReadFailure: (cause: unknown) => void,
+		private readonly onSweepFailure: (cause: unknown) => void,
 	) {
 		const binding = this;
 		const identity = Object.freeze({
@@ -94,7 +95,7 @@ export class WorkerSubscription {
 
 	async prepare(
 		consumer: Consumer,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
 	): Promise<void> {
@@ -104,6 +105,7 @@ export class WorkerSubscription {
 		});
 		this.handle = await this.preparing;
 		this.handle.lifetime.observeReadFailures(this.onReadFailure);
+		this.handle.lifetime.observeSweepFailures(this.onSweepFailure);
 		this.detach = this.handle.lifetime.observeTerminal((outcome) => {
 			this.shutdown.abort();
 			if (outcome.status === "terminal") {

@@ -11,10 +11,10 @@ import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import {
 	Broker,
+	ConsumerTerms,
 	DeliveredMessage,
 	PreparedConsumer,
 	RunningConsumer,
-	SubscriptionLease,
 } from "../ports/consumer";
 import { FlumeInstance } from "../ports/flume-instance";
 import { ParkingStore } from "../ports/parking-store";
@@ -354,13 +354,17 @@ export class FakeBroker implements Broker {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<RunningConsumer> {
 		return activateConsumer(
-			await this.prepare(sub, { leaseMs: sub.leaseMs }, deliver),
+			await this.prepare(
+				sub,
+				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+				deliver,
+			),
 		);
 	}
 
 	async prepare(
 		sub: Subscription,
-		_lease: SubscriptionLease,
+		_lease: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {

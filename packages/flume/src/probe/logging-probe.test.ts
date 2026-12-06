@@ -265,6 +265,21 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
+	it("logs a failed sweep step at error with the topic and the error's message", () => {
+		probe.sweepFailed(
+			{ name: "orders" },
+			{ name: "Error", message: "NOPERM XTRIM" },
+		);
+
+		expect(logger.lines).toEqual([
+			{
+				level: "error",
+				event: "flume.sweep_failed",
+				fields: { topic: "orders", error: "NOPERM XTRIM" },
+			},
+		]);
+	});
+
 	it("logs a parking at error with its cause", () => {
 		probe.parked(sub, message(4), "exhausted");
 

@@ -48,6 +48,10 @@ export class LossCheckedObservation implements ConsumerObservation {
 		this.observed.observeReadFailures(listener);
 	}
 
+	observeSweepFailures(listener: (cause: unknown) => void): void {
+		this.observed.observeSweepFailures(listener);
+	}
+
 	private check(outcome: ConsumerOutcome): Promise<ConsumerOutcome> {
 		if (!isLoss(outcome)) return Promise.resolve(outcome);
 

@@ -2,9 +2,9 @@ import {
 	ConsumerObservation,
 	ConsumerOutcome,
 	ConsumerState,
+	ConsumerTerms,
 	PreparedConsumer,
 	Subscription,
-	SubscriptionLease,
 } from "@joaofnds/flume";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
@@ -17,7 +17,7 @@ function relabel<T extends ConsumerState | ConsumerOutcome>(state: T): T {
 export class ReportsLossAsFailure extends BrokerDecorator {
 	override async prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
@@ -31,6 +31,7 @@ export class ReportsLossAsFailure extends BrokerDecorator {
 			observeTerminal: (listener) =>
 				inner.observeTerminal((outcome) => listener(relabel(outcome))),
 			observeReadFailures: (listener) => inner.observeReadFailures(listener),
+			observeSweepFailures: (listener) => inner.observeSweepFailures(listener),
 		};
 
 		return {

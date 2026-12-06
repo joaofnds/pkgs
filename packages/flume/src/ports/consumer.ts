@@ -57,14 +57,20 @@ export interface PreparedConsumer extends RunningConsumer {
 	activate(): Promise<void>;
 }
 
-/**
- * The lease that governs a subscription's deliveries: the one the broker
- * enforces on the position where it enforces one, and the record entry's
- * otherwise. A periodic re-read can change it while the consumer runs, so a
- * consumer reads `leaseMs` at each use.
- */
-export interface SubscriptionLease {
+/** The recorded terms a consumer holds a subscription's deliveries under. */
+export interface ConsumerTerms {
+	/**
+	 * The lease the broker enforces on the position where it enforces one, and
+	 * the record entry's otherwise. A periodic re-read can change it while the
+	 * consumer runs, so a consumer reads it at each use.
+	 */
 	readonly leaseMs: number;
+	/**
+	 * Whether the topic's recorded strategy removes a message once every
+	 * subscription acknowledged it, `untilAcknowledged`. A topic's strategy
+	 * never changes, so neither does this.
+	 */
+	readonly removesAcknowledged: boolean;
 }
 
 export interface Consumer {
@@ -75,7 +81,7 @@ export interface Consumer {
 	 */
 	prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer>;

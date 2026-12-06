@@ -28,4 +28,6 @@ export interface ConsumerObservation {
 	observeTerminal(listener: (outcome: ConsumerOutcome) => void): () => void;
 	/** Calls `listener` with each read that fails without ending the consumer. */
 	observeReadFailures(listener: (cause: unknown) => void): void;
+	/** Calls `listener` with each step of the retention sweep the consumer runs that fails, which runs again at its next turn. */
+	observeSweepFailures(listener: (cause: unknown) => void): void;
 }

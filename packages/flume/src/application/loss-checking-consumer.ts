@@ -2,9 +2,9 @@ import { Subscription } from "../domain/subscription";
 import { Clock } from "../ports/clock";
 import {
 	Consumer,
+	ConsumerTerms,
 	DeliveredMessage,
 	PreparedConsumer,
-	SubscriptionLease,
 } from "../ports/consumer";
 import { LossCheckedObservation } from "./loss-checked-observation";
 import { TopologyEndReason } from "./topology-end";
@@ -22,7 +22,7 @@ export class LossCheckingConsumer implements Consumer {
 
 	async prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {

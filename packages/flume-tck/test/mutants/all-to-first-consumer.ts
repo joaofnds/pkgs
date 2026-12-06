@@ -1,8 +1,8 @@
 import {
 	Broker,
+	ConsumerTerms,
 	PreparedConsumer,
 	Subscription,
-	SubscriptionLease,
 } from "@joaofnds/flume";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
@@ -16,7 +16,7 @@ export class AllToFirstConsumer extends BrokerDecorator {
 
 	override prepare(
 		sub: Subscription,
-		lease: SubscriptionLease,
+		lease: ConsumerTerms,
 		deliver: Deliver,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
