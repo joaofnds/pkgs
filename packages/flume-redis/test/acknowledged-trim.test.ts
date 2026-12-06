@@ -211,6 +211,49 @@ describe("AcknowledgedTrim", () => {
 		});
 	});
 
+	describe("when another instance holds the stream's trim key", () => {
+		it("runs again a second later, as that instance's run may have begun before this acknowledgement", async () => {
+			const { topic, stream } = uniqueStream();
+			await appended(stream, 3);
+			const key = acknowledgedTrimKey(topic, stream);
+			await control.set(key, "another", {
+				expiration: { type: "PX", value: 60_000 },
+			});
+			const trim = trimOf(topic, stream);
+			trim.acknowledged();
+			await pollUntil(
+				"the run finds the key held",
+				() => clock.pendingTimers === 1,
+				5_000,
+			);
+			await control.del(key);
+
+			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
+			await pollUntil(
+				"the second run takes the key",
+				async () => (await control.exists(key)) === 1,
+				5_000,
+			);
+			await trim.stop();
+
+			expect(await remaining(stream)).toEqual([]);
+		});
+	});
+
+	describe("when stopped while another instance holds the stream's trim key", () => {
+		it("leaves no run behind", async () => {
+			const { topic, stream } = uniqueStream();
+			await appended(stream, 1);
+			await control.set(acknowledgedTrimKey(topic, stream), "another", {
+				expiration: { type: "PX", value: 60_000 },
+			});
+
+			await trimmed(trimOf(topic, stream));
+
+			expect(clock.pendingTimers).toBe(0);
+		});
+	});
+
 	describe("when a step of its run fails", () => {
 		it("reports the failure", async () => {
 			const { topic, stream } = uniqueStream();

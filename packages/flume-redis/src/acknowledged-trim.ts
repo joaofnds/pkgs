@@ -1,15 +1,15 @@
 import { CancelTimer, FlumeInstance, Topic } from "@joaofnds/flume";
 import { isErrorCode, RedisConnection } from "./redis-connection";
 import { acknowledgedTrimKey } from "./redis-keys";
-import { StreamId } from "./stream-id";
+import { trimAcknowledged } from "./trim-acknowledged";
 
 export const ACKNOWLEDGED_TRIM_PERIOD_MS = 1_000;
-const TRIM_STEP = 10_000;
 
 /**
  * Removes the prefix of a stream every group of it has acknowledged, at most
  * once a second per stream across every instance, and once more at the end
- * of a second in which an acknowledgement arrived after the last run.
+ * of a second in which an acknowledgement arrived after the last run or
+ * another instance held the stream's trim key.
  */
 export class AcknowledgedTrim {
 	private lastRunAtMs?: number;
@@ -61,23 +61,16 @@ export class AcknowledgedTrim {
 			.catch((cause) => this.failed(cause));
 	}
 
+	/** A held key counts as an acknowledgement after the last run, since its holder may have read its bound before this instance's acknowledgements. */
 	private async trim(): Promise<void> {
-		if (!(await this.claimed())) return;
+		const claim = await this.claim();
+		if (claim === "held") this.acknowledged();
+		if (claim !== "claimed") return;
 
-		const bound = await this.bound();
-		if (bound === undefined) return;
-
-		const id = bound.toString();
-		while (
-			(await this.control.xTrim(this.stream, "MINID", id, {
-				strategyModifier: "~",
-				LIMIT: TRIM_STEP,
-			})) > 0
-		);
-		await this.control.xTrim(this.stream, "MINID", id);
+		await trimAcknowledged(this.control, this.stream, this.withoutGroups);
 	}
 
-	private async claimed(): Promise<boolean> {
+	private async claim(): Promise<"claimed" | "held" | "refused"> {
 		try {
 			const reply = await this.control.set(
 				acknowledgedTrimKey(this.topic, this.stream),
@@ -87,35 +80,11 @@ export class AcknowledgedTrim {
 					expiration: { type: "PX", value: ACKNOWLEDGED_TRIM_PERIOD_MS },
 				},
 			);
-			return reply !== null;
+			return reply === null ? "held" : "claimed";
 		} catch (cause) {
-			if (isErrorCode(cause, "OOM")) return false;
+			if (isErrorCode(cause, "OOM")) return "refused";
 
 			throw cause;
 		}
-	}
-
-	private async bound(): Promise<StreamId | undefined> {
-		const groups = await this.control.xInfoGroups(this.stream);
-		if (groups.length === 0) {
-			if (this.withoutGroups === "nothing") return undefined;
-
-			const info = await this.control.xInfoStream(this.stream);
-			return StreamId.parse(String(info["last-generated-id"])).next();
-		}
-
-		let least: StreamId | undefined;
-		for (const group of groups) {
-			const delivered = StreamId.parse(String(group["last-delivered-id"]));
-			const pending =
-				group.pending > 0
-					? (await this.control.xPending(this.stream, String(group.name)))
-							.firstId
-					: null;
-			const bound =
-				pending === null ? delivered.next() : StreamId.parse(String(pending));
-			if (least === undefined || bound.isBefore(least)) least = bound;
-		}
-		return least;
 	}
 }

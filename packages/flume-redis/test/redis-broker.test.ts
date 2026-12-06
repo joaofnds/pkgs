@@ -1683,6 +1683,77 @@ describe("RedisBroker", () => {
 				);
 			});
 
+			it("runs the trim of a stream at most once a second across every instance", async () => {
+				const topic = uniqueTopic();
+				const stream = topicStreamKey(topic);
+				const declared = declaration(topic);
+				const subscriptions = ["label", "invoice"].map(
+					(name) =>
+						new Subscription({
+							topic,
+							namespace: "shipping",
+							name,
+							handler: new RecordingHandler(),
+							retry: new RetryPolicy({ maxAttempts: 3 }),
+							delivery: DeliveryMode.Competing,
+						}),
+				);
+				const first = await connectedBroker();
+				const instances = [
+					first,
+					...(await Promise.all(
+						Array.from({ length: 9 }, () => connectedBroker()),
+					)),
+				];
+				await new Declarer(first.topology).declare({
+					topics: declared.topics,
+					subscriptions,
+				});
+				for (const broker of instances)
+					for (const subscription of subscriptions) {
+						const prepared = await broker.prepare(
+							subscription,
+							{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: true },
+							async (msg) => {
+								await msg.ack();
+							},
+						);
+						consumers.push(prepared);
+						await prepared.activate();
+					}
+				const startedAtMs = performance.now();
+
+				const commands = await monitored(async () => {
+					for (let round = 1; round <= 3; round += 1)
+						for (const [index, broker] of instances.entries()) {
+							await broker.publish(
+								topic,
+								new Uint8Array([index]),
+								new EventId({
+									producer: "billing",
+									value: `${round}-${index}`,
+								}),
+							);
+							await Bun.sleep(100);
+						}
+					await pollUntil(
+						"the topic stream is empty",
+						async () => (await inspector.xLen(stream)) === 0,
+						5_000,
+					);
+				});
+				const elapsedSeconds = Math.floor(
+					(performance.now() - startedAtMs) / 1000,
+				);
+
+				const runs = commands.filter(
+					({ args }) =>
+						args[0] === "XTRIM" && args[1] === stream && !args.includes("~"),
+				).length;
+				expect(runs).toBeGreaterThan(0);
+				expect(runs).toBeLessThanOrEqual(elapsedSeconds + 1);
+			});
+
 			it("reports a trim the server refused to the consumer's lifetime", async () => {
 				await using user = await aclUser(["~*", "&*", "+@all", "-xtrim"]);
 				const broker = await connectedBroker(flumeInstance(), user.url);
