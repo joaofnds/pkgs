@@ -58,6 +58,11 @@ export function isErrorCode(error: unknown, code: string): boolean {
 	return error instanceof ErrorReply && replyCode(error) === code;
 }
 
+/** The reply to a read of a stream's info or groups once the stream is gone, which carries no code of its own. */
+export function isNoSuchKey(error: unknown): boolean {
+	return error instanceof ErrorReply && error.message === "ERR no such key";
+}
+
 export async function refusedForMemory<T>(write: () => Promise<T>): Promise<T> {
 	try {
 		return await write();

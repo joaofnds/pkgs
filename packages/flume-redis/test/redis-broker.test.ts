@@ -71,6 +71,7 @@ import {
 	ParkWaitExceededError,
 	redisBroker,
 } from "../src/index";
+import { createConnection, RedisConnection } from "../src/redis-connection";
 import {
 	DEAD_LETTER_FIELD,
 	ENVELOPE_FIELD,
@@ -80,6 +81,8 @@ import {
 	topicEntryKey,
 	topicStreamKey,
 } from "../src/redis-keys";
+import { RedisTopologyStore } from "../src/redis-topology-store";
+import { RedisTransactions } from "../src/redis-transactions";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { UnexpectedRedisTypeError } from "../src/unexpected-redis-type-error";
 import { brokerUrl } from "./broker-url";
@@ -505,6 +508,60 @@ describe("RedisBroker", () => {
 				[expect.objectContaining({ name: "shipping:label", lag: 1 })],
 			]);
 		});
+	});
+
+	describe("when a sweep deletes a stream between the check that it exists and the read of its groups", () => {
+		let control: RedisConnection;
+
+		beforeAll(async () => {
+			control = createConnection({
+				url: brokerUrl(),
+				name: "inspect-test",
+				random,
+			});
+			await control.connect();
+		});
+
+		afterAll(() => control.destroy());
+
+		/** Deletes `stream` just before the store reads its groups, as a sweep that deletes it after the store found it present. */
+		function deletingBeforeGroupsRead(stream: string): RedisConnection {
+			return new Proxy(control, {
+				get(target, property) {
+					if (property === "xInfoGroups")
+						return async (key: string) => {
+							if (key === stream) await inspector.del(key);
+							return target.xInfoGroups(key);
+						};
+					const value = Reflect.get(target, property, target);
+					return typeof value === "function" ? value.bind(target) : value;
+				},
+			});
+		}
+
+		it.each([
+			["topic", (sub: Subscription) => topicStreamKey(sub.topic)],
+			["redrive", (sub: Subscription) => redriveStreamKey(sub)],
+		])(
+			"finds the position absent when the %s stream goes",
+			async (_, streamOf) => {
+				const broker = await connectedBroker();
+				const declared = declaration(uniqueTopic());
+				await new Declarer(broker.topology).declare(declared);
+				const sub = declared.subscriptions[0];
+				const store = new RedisTopologyStore(
+					deletingBeforeGroupsRead(streamOf(sub)),
+					new RedisTransactions(control),
+				);
+
+				const position = await store.inspectPosition(sub).then(
+					(found) => found,
+					(failure) => failure,
+				);
+
+				expect(position).toEqual({ kind: "absent" });
+			},
+		);
 	});
 
 	describe("when a subscription's redrive stream was deleted outside flume", () => {
