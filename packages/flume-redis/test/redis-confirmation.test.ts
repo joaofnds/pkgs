@@ -171,6 +171,15 @@ describe("RedisBroker confirmation", () => {
 		expect(await emit).toBeUndefined();
 	});
 
+	it("confirms by the number of replicas it started with after the caller changes its options", async () => {
+		const confirm = { replicas: 1 };
+		const { flume, topic } = await started(confirm);
+
+		confirm.replicas = 2;
+
+		expect(await flume.emit(topic, { order: 1 })).toBeUndefined();
+	});
+
 	it("holds a deduplicated retry from another instance under confirmation by one replica until the paused replica resumes", async () => {
 		const { flume, topic } = await started(
 			{ replicas: 1 },

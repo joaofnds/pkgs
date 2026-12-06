@@ -27,6 +27,7 @@ import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 import { publishFailureOf } from "./publish-failure";
 import {
+	confirmationSetting,
 	DEFAULT_DEDUPLICATION_CONNECTIONS,
 	RedisBrokerOptions,
 	RedisConfirmation,
@@ -86,18 +87,20 @@ export class RedisBroker implements Broker {
 	private readonly probe: GuardedBrokerProbe;
 	private readonly state: RedisConnectionState;
 	private readonly memory: RedisMemoryGuard;
+	private readonly url: string;
 	private readonly confirm: RedisConfirmation;
 	private connecting?: AbortController;
 
 	constructor(
 		readonly instance: FlumeInstance,
-		private readonly options: RedisBrokerOptions,
+		options: RedisBrokerOptions,
 	) {
 		validateRedisBrokerOptions(options);
-		this.confirm = options.confirm ?? "primary";
+		this.url = options.url;
+		this.confirm = confirmationSetting(options.confirm);
 
 		const control = this.connectionFor(connectionName(instance, "control"));
-		const publishing = this.publishingConnections();
+		const publishing = this.publishingConnections(options);
 		const transaction = this.connectionFor(
 			connectionName(instance, "transaction"),
 		);
@@ -256,7 +259,7 @@ export class RedisBroker implements Broker {
 			terms,
 			deliver,
 			createReadingConnection({
-				url: this.options.url,
+				url: this.url,
 				name: readingConnectionName(this.instance, sub),
 				random: this.instance.random,
 			}),
@@ -266,11 +269,11 @@ export class RedisBroker implements Broker {
 		);
 	}
 
-	private publishingConnections(): {
+	private publishingConnections(options: RedisBrokerOptions): {
 		readonly named: readonly NamedConnection[];
 		readonly publishing: Publishing;
 	} {
-		if (!this.options.deduplication) {
+		if (!options.deduplication) {
 			const plain = this.connectionFor(
 				connectionName(this.instance, "publish"),
 			);
@@ -285,8 +288,7 @@ export class RedisBroker implements Broker {
 		}
 
 		const size =
-			this.options.deduplicationConnections ??
-			DEFAULT_DEDUPLICATION_CONNECTIONS;
+			options.deduplicationConnections ?? DEFAULT_DEDUPLICATION_CONNECTIONS;
 		const pooled = Array.from({ length: size }, (_, index) =>
 			this.connectionFor(deduplicationConnectionName(this.instance, index + 1)),
 		);
@@ -298,7 +300,7 @@ export class RedisBroker implements Broker {
 
 	private connectionFor(name: string): NamedConnection {
 		const connection = createConnection({
-			url: this.options.url,
+			url: this.url,
 			name,
 			random: this.instance.random,
 		});

@@ -85,12 +85,23 @@ export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
 		});
 }
 
+/** The confirmation a broker keeps, a copy no later change to the caller's options reaches. */
+export function confirmationSetting(
+	confirm: RedisConfirmation | undefined,
+): RedisConfirmation {
+	if (confirm === undefined) return "primary";
+	if (typeof confirm === "string") return confirm;
+
+	return { replicas: confirm.replicas };
+}
+
 function isConfirmation(confirm: unknown): boolean {
 	if (confirm === "primary" || confirm === "disk") return true;
 
 	return (
 		typeof confirm === "object" &&
 		confirm !== null &&
+		Object.keys(confirm).length === 1 &&
 		"replicas" in confirm &&
 		isPositiveInteger(confirm.replicas)
 	);

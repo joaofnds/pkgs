@@ -105,6 +105,14 @@ describe(redisBroker, () => {
 			{ url: "redis://cache:6379", confirm: { replicas: 1.5 } },
 			"confirm",
 		],
+		[
+			"confirmation by replicas with a setting it does not read",
+			{
+				url: "redis://cache:6379",
+				confirm: { replicas: 1, timeoutMs: 1 } as never,
+			},
+			"confirm",
+		],
 	])(
 		"refuses %s, naming its field",
 		(_, options: RedisBrokerOptions, field) => {
