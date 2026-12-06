@@ -97,6 +97,7 @@ import { UnexpectedRedisTypeError } from "../src/unexpected-redis-type-error";
 import { brokerUrl } from "./broker-url";
 import { intercepting } from "./intercepting";
 import { MonitoredCommand, monitored } from "./monitored-commands";
+import { rejectionOf } from "./rejection-of";
 import { ServerFaults } from "./server-faults";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -1248,13 +1249,23 @@ describe("RedisBroker", () => {
 		});
 		await flume.start();
 
+		let rejection: unknown;
 		const commands = await monitored(inspector, async () => {
-			await flume
-				.emitEncoded(topic.name, new Uint8Array(MAX_PAYLOAD_BYTES + 1))
-				.catch(() => {});
+			rejection = await rejectionOf(
+				flume.emitEncoded(topic.name, new Uint8Array(MAX_PAYLOAD_BYTES + 1)),
+			);
 		});
 
-		expect(commands.filter(({ args }) => args[0] === "XADD")).toEqual([]);
+		expect({
+			rejection,
+			appends: commands.filter(({ args }) => args[0] === "XADD"),
+		}).toEqual({
+			rejection: expect.objectContaining({
+				constructor: PublishRejectedError,
+				reason: "frame-too-large",
+			}),
+			appends: [],
+		});
 	});
 
 	describe("publish with deduplication on", () => {
