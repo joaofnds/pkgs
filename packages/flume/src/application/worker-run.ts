@@ -237,8 +237,10 @@ export class WorkerRun {
 		return async (msg) => {
 			if (!this.open) await this.activation.promise;
 			if (this.open && binding.acceptsDelivery)
-				await this.process(binding.sub, governing, msg, binding.signal, () =>
-					binding.countDropped(),
+				await binding.runUnlessRunning(msg, () =>
+					this.process(binding.sub, governing, msg, binding.signal, () =>
+						binding.countDropped(),
+					),
 				);
 		};
 	}

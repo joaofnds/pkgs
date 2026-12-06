@@ -1,3 +1,4 @@
+import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
@@ -42,6 +43,7 @@ export class WorkerSubscription {
 	private closing?: Promise<void>;
 	private pulling?: Promise<void>;
 	private droppedCount = 0;
+	private readonly running = new Set<string>();
 	readonly observation: SubscriptionHealth;
 
 	constructor(
@@ -92,6 +94,21 @@ export class WorkerSubscription {
 
 	countDropped(): void {
 		this.droppedCount++;
+	}
+
+	async runUnlessRunning(
+		msg: DeliveredMessage,
+		run: () => Promise<void>,
+	): Promise<void> {
+		if (this.sub.delivery !== DeliveryMode.Broadcast) return run();
+		if (this.running.has(msg.id)) return;
+
+		this.running.add(msg.id);
+		try {
+			await run();
+		} finally {
+			this.running.delete(msg.id);
+		}
 	}
 
 	get acceptsDelivery(): boolean {

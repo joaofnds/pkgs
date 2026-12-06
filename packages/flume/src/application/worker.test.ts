@@ -571,6 +571,101 @@ describe(Worker, () => {
 		});
 	});
 
+	describe("when a message is redelivered while its handler still runs", () => {
+		let release: PromiseWithResolvers<void>;
+		let entered: PromiseWithResolvers<void>;
+		let runs: number;
+
+		beforeEach(() => {
+			release = Promise.withResolvers<void>();
+			entered = Promise.withResolvers<void>();
+			runs = 0;
+		});
+
+		afterEach(() => {
+			release.resolve();
+		});
+
+		function heldUntilReleased(delivery: DeliveryMode): Subscription {
+			return subscription({
+				delivery,
+				handler: {
+					async handle() {
+						runs++;
+						entered.resolve();
+						await release.promise;
+					},
+				},
+			});
+		}
+
+		it("sets a broadcast redelivery aside and settles the message with the running handler's acknowledgement", async () => {
+			const sub = heldUntilReleased(DeliveryMode.Broadcast);
+			await running(sub);
+			const first = broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+			});
+			await entered.promise;
+
+			const redelivery = await broker.redeliver(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+				count: 2,
+			});
+			release.resolve();
+
+			expect({
+				runs,
+				first: settlementOf(await first),
+				redelivery: settlementOf(redelivery),
+			}).toEqual({
+				runs: 1,
+				first: { acked: true, nacked: false, parked: false },
+				redelivery: { acked: false, nacked: false, parked: false },
+			});
+		});
+
+		it("runs a broadcast redelivery that arrives after the first run settled", async () => {
+			const sub = heldUntilReleased(DeliveryMode.Broadcast);
+			await running(sub);
+			release.resolve();
+			await broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
+
+			const redelivery = await broker.redeliver(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+				count: 2,
+			});
+
+			expect({ runs, redelivery: settlementOf(redelivery) }).toEqual({
+				runs: 2,
+				redelivery: { acked: true, nacked: false, parked: false },
+			});
+		});
+
+		it("runs a competing redelivery while the first run still runs", async () => {
+			const sub = heldUntilReleased(DeliveryMode.Competing);
+			await running(sub);
+			const first = broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+			});
+			await entered.promise;
+
+			const redelivery = broker.redeliver(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+				count: 2,
+			});
+			await nextTurn();
+			release.resolve();
+			await Promise.all([first, redelivery]);
+
+			expect(runs).toBe(2);
+		});
+	});
+
 	describe("when a malformed frame is redelivered", () => {
 		const body = Uint8Array.of(3);
 		let sub: Subscription;
