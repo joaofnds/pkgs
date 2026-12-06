@@ -131,10 +131,29 @@ describe(PositionRecreatingConsumer, () => {
 
 		await handle.stop();
 
-		expect([await handle.lifetime.terminal, recreations]).toEqual([
-			{ status: "stopped" },
-			[],
-		]);
+		expect(await handle.lifetime.terminal).toEqual({ status: "stopped" });
+	});
+
+	describe("when its position is lost while it stops", () => {
+		beforeEach(() => {
+			consumer = new LosingOnStop(broker);
+		});
+
+		it("ends with the loss without creating the position again", async () => {
+			const handle = await running(refreshCache);
+
+			await handle.stop();
+
+			expect([await handle.lifetime.terminal, recreations, lost]).toEqual([
+				{
+					status: "terminal",
+					reason: "lost",
+					cause: anError(TopologyLostError),
+				},
+				[],
+				[],
+			]);
+		});
 	});
 
 	it("leaves a competing consumer's loss to end it", async () => {
@@ -353,6 +372,29 @@ class FailingAfterFirst implements Consumer {
 			stop: async () => {
 				await prepared.stop();
 				throw this.rollback;
+			},
+		};
+	}
+}
+
+/** Prepares consumers as the broker does, except that stopping one first loses its position, as a read in flight sees a broadcast position the stop deletes. */
+class LosingOnStop implements Consumer {
+	constructor(private readonly broker: FakeBroker) {}
+
+	async prepare(
+		sub: Subscription,
+		terms: ConsumerTerms,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal?: AbortSignal,
+	): Promise<PreparedConsumer> {
+		const prepared = await this.broker.prepare(sub, terms, deliver, signal);
+
+		return {
+			lifetime: prepared.lifetime,
+			activate: () => prepared.activate(),
+			stop: async () => {
+				this.broker.lose((lost) => lost.key() === sub.key());
+				await prepared.stop();
 			},
 		};
 	}

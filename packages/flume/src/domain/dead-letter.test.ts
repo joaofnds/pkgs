@@ -425,6 +425,21 @@ describe(DeadLetter, () => {
 		);
 	});
 
+	it("reads a destination parked with the delivery mode and instance its address once carried", () => {
+		const bytes = frame(
+			4,
+			unreadable({
+				destination: {
+					...storedDestination,
+					delivery: "broadcast",
+					instanceId: "0000000000000001",
+				},
+			}),
+		);
+
+		expect(DeadLetter.parse(bytes).details.destination).toEqual(destination);
+	});
+
 	it("refuses a destination whose names break the name rule, with the name error as cause", () => {
 		const bytes = frame(
 			4,

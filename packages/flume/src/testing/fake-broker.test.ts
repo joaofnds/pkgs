@@ -30,6 +30,7 @@ import { FakeServer } from "./fake-server";
 import { RecordingHandler } from "./recording-handler";
 
 const INSTANCE = "0000000000000001";
+const SECOND_INSTANCE = "0000000000000002";
 const orders = new Topic("orders");
 
 function subscription(
@@ -1178,7 +1179,7 @@ describe(FakeBroker, () => {
 
 		beforeEach(async () => {
 			second = broker.server.connect({
-				id: "0000000000000002",
+				id: SECOND_INSTANCE,
 				clock,
 				random: new FakeRandom(),
 			});
@@ -1214,7 +1215,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("finds the broker it built for each instance", () => {
-			expect(broker.server.broker("0000000000000002")).toBe(second);
+			expect(broker.server.broker(SECOND_INSTANCE)).toBe(second);
 		});
 
 		it("refuses a second broker for an instance it already serves", () => {
@@ -1274,7 +1275,7 @@ describe(FakeBroker, () => {
 				[...atFirst, ...atSecond].map((msg) => [msg.body[0], msg.instanceId]),
 			).toEqual([
 				[1, INSTANCE],
-				[1, "0000000000000002"],
+				[1, SECOND_INSTANCE],
 			]);
 		});
 
@@ -1309,7 +1310,6 @@ describe(FakeBroker, () => {
 		});
 
 		describe("when observing the broadcast positions of a topic", () => {
-			const SECOND = "0000000000000002";
 			const broadcast = subscription("refresh-cache", {
 				delivery: DeliveryMode.Broadcast,
 				slots: 1,
@@ -1334,7 +1334,7 @@ describe(FakeBroker, () => {
 
 				expect(await observed(second)).toEqual([
 					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 7_000 }],
-					[broadcast.key(), SECOND, { kind: "idle", idleMs: 0 }],
+					[broadcast.key(), SECOND_INSTANCE, { kind: "idle", idleMs: 0 }],
 				]);
 			});
 
@@ -1399,7 +1399,7 @@ describe(FakeBroker, () => {
 						cause: expect.any(TopologyLostError),
 					},
 					{ status: "running" },
-					[[broadcast.key(), SECOND, { kind: "idle", idleMs: 0 }]],
+					[[broadcast.key(), SECOND_INSTANCE, { kind: "idle", idleMs: 0 }]],
 				]);
 			});
 
@@ -1438,7 +1438,7 @@ describe(FakeBroker, () => {
 				await second.topology.deletePosition(broadcast);
 
 				expect(
-					[INSTANCE, SECOND].map((instanceId) =>
+					[INSTANCE, SECOND_INSTANCE].map((instanceId) =>
 						broker.server.instancePositionRemoved({
 							subscription: broadcast,
 							instanceId,

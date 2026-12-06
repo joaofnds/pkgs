@@ -392,6 +392,11 @@ describe(Worker, () => {
 				throw new PermanentFailure("account closed");
 			},
 		};
+		const failing: EventHandler = {
+			handle(): Promise<void> {
+				throw new Error("charge declined");
+			},
+		};
 
 		const fresh = (sub: Subscription, body: Bytes) =>
 			broker.deliverFresh(sub, { id: "1", body });
@@ -408,7 +413,7 @@ describe(Worker, () => {
 			],
 			[
 				"an exhausting failure",
-				{ maxAttempts: 1 },
+				{ handler: failing, maxAttempts: 1 },
 				fresh,
 				() => envelopeBytes({}),
 				"exhausted",
@@ -437,7 +442,6 @@ describe(Worker, () => {
 		] as const)(
 			"drops it after %s, acknowledges it and counts it",
 			async (_, overrides, deliver, frame, cause) => {
-				handler.shouldFail = true;
 				const sub = subscription({
 					...overrides,
 					delivery: DeliveryMode.Broadcast,
