@@ -3,14 +3,19 @@ import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 
 const HOUR_MS = 60 * 60 * 1000;
-const WINDOW_MS = 1_000;
+/** A window two emits always finish inside. */
+const LONG_WINDOW_MS = HOUR_MS;
+const SHORT_WINDOW_MS = 1_000;
 const EVENT_ID = "x";
 
-async function startedOwner(fixture: ContractFixture): Promise<void> {
+async function startedOwner(
+	fixture: ContractFixture,
+	deduplicationWindowMs: number,
+): Promise<void> {
 	const owner = fixture.instance();
 	owner.topic(fixture.topic, {
 		retention: Retention.window({ maxAgeMs: HOUR_MS }),
-		deduplicationWindowMs: WINDOW_MS,
+		deduplicationWindowMs,
 	});
 	await owner.start();
 }
@@ -27,7 +32,7 @@ async function startedProducer(
 export const publishDeduplicationCases = {
 	"stores an event emitted twice inside its topic's window once with deduplication on":
 		async (fixture: ContractFixture) => {
-			await startedOwner(fixture);
+			await startedOwner(fixture, LONG_WINDOW_MS);
 			const producer = await startedProducer(fixture, { deduplication: true });
 
 			await producer.emit(fixture.topic, 1, { id: EVENT_ID });
@@ -43,7 +48,7 @@ export const publishDeduplicationCases = {
 
 	"stores an event emitted twice inside its topic's window twice with deduplication off":
 		async (fixture: ContractFixture) => {
-			await startedOwner(fixture);
+			await startedOwner(fixture, LONG_WINDOW_MS);
 			const producer = await startedProducer(fixture, {
 				deduplication: false,
 			});
@@ -61,10 +66,10 @@ export const publishDeduplicationCases = {
 
 	"stores an event emitted again after its topic's window again with deduplication on":
 		async (fixture: ContractFixture) => {
-			await startedOwner(fixture);
+			await startedOwner(fixture, SHORT_WINDOW_MS);
 			const producer = await startedProducer(fixture, { deduplication: true });
 			await producer.emit(fixture.topic, 1, { id: EVENT_ID });
-			await fixture.elapse(WINDOW_MS);
+			await fixture.elapse(SHORT_WINDOW_MS);
 
 			await fixture.readUntil(
 				"an emit of the same id after the window is stored",
@@ -72,13 +77,13 @@ export const publishDeduplicationCases = {
 					await producer.emit(fixture.topic, 1, { id: EVENT_ID });
 					return (await fixture.topicLength()) === 2;
 				},
-				{ afterMs: WINDOW_MS },
+				{ afterMs: SHORT_WINDOW_MS },
 			);
 		},
 
 	"stores one event id emitted by two namespaces twice with deduplication on":
 		async (fixture: ContractFixture) => {
-			await startedOwner(fixture);
+			await startedOwner(fixture, LONG_WINDOW_MS);
 			const a = await startedProducer(fixture, {
 				deduplication: true,
 				namespace: "a",
