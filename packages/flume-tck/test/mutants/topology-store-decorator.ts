@@ -19,6 +19,14 @@ export class TopologyStoreDecorator implements TopologyStore {
 		return this.inner.capsTopicBytes;
 	}
 
+	get capsTopicEntries(): boolean {
+		return this.inner.capsTopicEntries;
+	}
+
+	topicLength(topic: Topic): Promise<number> {
+		return this.inner.topicLength(topic);
+	}
+
 	serverTime(): Promise<number> {
 		return this.inner.serverTime();
 	}

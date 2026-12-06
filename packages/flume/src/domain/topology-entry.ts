@@ -137,6 +137,11 @@ export class TopologyEntry {
 		});
 	}
 
+	/** The topic's retention, which a subscription's entry does not hold. */
+	get retention(): TopicSettings | undefined {
+		return "maxAgeMs" in this.settings ? this.settings : undefined;
+	}
+
 	canStartFromRetained(): boolean {
 		return "strategy" in this.settings && this.settings.strategy === "window";
 	}

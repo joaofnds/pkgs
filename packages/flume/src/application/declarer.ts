@@ -185,7 +185,7 @@ export class Declarer {
 			if (recorded === undefined && mode === "verify") return NOT_DECLARED;
 			if (recorded === undefined) return WAITING;
 
-			topicRetention = retentionOf(recorded);
+			topicRetention = recorded.retention;
 		}
 
 		const settled =
@@ -320,7 +320,7 @@ export class Declarer {
 			const address = { kind: "topic", topic } as const;
 			try {
 				const recorded = await this.readTopic(topic);
-				const retention = recorded && retentionOf(recorded);
+				const retention = recorded?.retention;
 				if (retention !== undefined) retentions.set(topic.key(), retention);
 				if (recorded?.state === "retired") retired.push(address);
 			} catch (cause) {
@@ -347,7 +347,7 @@ export class Declarer {
 			drift: driftFrom(resource, recordDrift, sourceOf(address)),
 			retired: recorded?.state === "retired",
 			terms: observedTerms(resource, recorded),
-			topicRetention: recorded && retentionOf(recorded),
+			topicRetention: recorded?.retention,
 		};
 	}
 
@@ -485,7 +485,7 @@ export class Declarer {
 		const recorded = await this.writeEntry(address, own);
 		return {
 			...declared(resource, recorded.differencesFrom(own), source),
-			topicRetention: retentionOf(recorded),
+			topicRetention: recorded.retention,
 		};
 	}
 
@@ -505,7 +505,7 @@ export class Declarer {
 
 		return {
 			...declared(resource, recorded.differencesFrom(own), sourceOf(address)),
-			topicRetention: retentionOf(recorded),
+			topicRetention: recorded.retention,
 		};
 	}
 
@@ -749,12 +749,6 @@ function observedTerms(
 	if (!("maxAttempts" in recorded.settings)) return undefined;
 
 	return { leaseMs, maxAttempts: recorded.settings.maxAttempts };
-}
-
-function retentionOf(recorded: TopologyEntry): TopicSettings | undefined {
-	if ("maxAgeMs" in recorded.settings) return recorded.settings;
-
-	return undefined;
 }
 
 function undeclaredTopics(declaration: Declaration): readonly Topic[] {

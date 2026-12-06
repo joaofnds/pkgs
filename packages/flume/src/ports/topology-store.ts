@@ -44,6 +44,10 @@ export type PositionResource =
 export interface TopologyStore {
 	/** Whether the broker can refuse publishes past a topic's `maxBytes`. */
 	readonly capsTopicBytes: boolean;
+	/** Whether the broker refuses publishes past a topic's `maxEntries` itself, so flume need not read the topic's length. */
+	readonly capsTopicEntries: boolean;
+	/** How many messages the topic's stream holds. Rejects with `TopologyReadRefusedError` when the broker refuses the read. */
+	topicLength(topic: Topic): Promise<number>;
 	serverTime(): Promise<number>;
 	/**
 	 * Rejects with TopologyReadRefusedError, reason disconnected without

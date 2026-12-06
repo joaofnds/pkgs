@@ -58,6 +58,8 @@ import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
+import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
+import { LENGTH_READ_PERIOD_MS } from "./topic-capacity";
 
 const untilStopped: EventHandler = {
 	handle: (_event, { signal }) =>
@@ -5021,6 +5023,72 @@ describe(Flume, () => {
 					anError(PublishRefusedError, { reason: "disconnected" }),
 				);
 				expect(broker.published).toHaveLength(0);
+			});
+		});
+
+		describe("when the broker cannot cap a topic's entries", () => {
+			const limited = Retention.window({ maxAgeMs: 3_600_000, maxEntries: 1 });
+			let uncapped: FakeServer;
+
+			beforeEach(() => {
+				uncapped = new FakeServer({ capsTopicEntries: false });
+			});
+
+			function onUncapped(namespace: string): Flume {
+				const instance = new Flume({
+					namespace,
+					broker: uncapped.connect,
+					clock,
+					probe: new FakeProbe(),
+				});
+				owners.push(instance);
+				return instance;
+			}
+
+			it("refuses an emit as full to its topic holding maxEntries messages", async () => {
+				const owner = onUncapped("billing");
+				owner.topic("orders", { retention: limited });
+				await owner.start();
+				await owner.emit("orders", "one");
+				clock.advance(LENGTH_READ_PERIOD_MS);
+
+				const refusal = await rejectionOf(owner.emit("orders", "two"));
+
+				expect(refusal).toEqual(
+					anError(PublishRefusedError, { reason: "full" }),
+				);
+			});
+
+			it("refuses an emit as full to another namespace's topic holding maxEntries messages", async () => {
+				const owner = onUncapped("orders");
+				owner.topic("orders", { retention: limited });
+				await owner.start();
+				await owner.emit("orders", "one");
+				const producer = onUncapped("billing");
+				await producer.start();
+
+				const refusal = await rejectionOf(producer.emit("orders", "two"));
+
+				expect(refusal).toEqual(
+					anError(PublishRefusedError, { reason: "full" }),
+				);
+			});
+
+			it("takes the maxEntries a reconcile records from the next re-read", async () => {
+				const owner = onUncapped("billing");
+				owner.topic("orders", { retention: limited });
+				await owner.start();
+				await owner.emit("orders", "one");
+				const reconciler = onUncapped("billing");
+				reconciler.topic("orders", {
+					retention: Retention.window({ maxAgeMs: 3_600_000 }),
+				});
+				await reconciler.declare({ reconcile: true });
+				await advanceInSteps(clock, 1, DECLARATION_REREAD_PERIOD_MS);
+
+				const emitted = owner.emit("orders", "two");
+
+				expect(await emitted).toBeUndefined();
 			});
 		});
 	});

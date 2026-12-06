@@ -40,6 +40,7 @@ const PRESENT: BrokerResource = { kind: "present", settings: [] };
 
 export class RedisTopologyStore implements TopologyStore {
 	readonly capsTopicBytes = false;
+	readonly capsTopicEntries = false;
 
 	constructor(
 		private readonly control: RedisConnection,
@@ -56,6 +57,17 @@ export class RedisTopologyStore implements TopologyStore {
 			throw new TopologyReadRefusedError("disconnected");
 
 		return readStoredEntry(this.control, entryKey(address));
+	}
+
+	async topicLength(topic: Topic): Promise<number> {
+		if (!this.control.isReady)
+			throw new TopologyReadRefusedError("disconnected");
+
+		return this.control.xLen(topicStreamKey(topic)).catch((cause: unknown) => {
+			if (isErrorCode(cause, "NOPERM"))
+				throw new TopologyReadRefusedError("permission", cause);
+			throw cause;
+		});
 	}
 
 	async createEntry(

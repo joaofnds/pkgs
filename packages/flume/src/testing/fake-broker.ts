@@ -77,6 +77,7 @@ export class FakeBroker implements Broker {
 	private prepareHold?: AbortController;
 	private parkingHold?: AbortController;
 	private entryReadFailure?: EntryReadFailure;
+	private lengthReadFailure?: unknown;
 
 	constructor(
 		readonly instance: FlumeInstance,
@@ -112,6 +113,13 @@ export class FakeBroker implements Broker {
 					throw new TopologyReadRefusedError("disconnected");
 				if (this.entryReadFailure?.covers(address))
 					throw this.entryReadFailure.error;
+
+				await this.topologyCall();
+			},
+			lengthRead: async () => {
+				if (!this.isConnected)
+					throw new TopologyReadRefusedError("disconnected");
+				if (this.lengthReadFailure !== undefined) throw this.lengthReadFailure;
 
 				await this.topologyCall();
 			},
@@ -249,6 +257,11 @@ export class FakeBroker implements Broker {
 		entry: { readonly topic: string; readonly subscription?: string },
 	): void {
 		this.entryReadFailure = new EntryReadFailure(error, entry);
+	}
+
+	/** Fails each read of a topic's length with `error`, until called with `undefined`. */
+	failLengthReadsWith(error: unknown): void {
+		this.lengthReadFailure = error;
 	}
 
 	failClosesWith(error: unknown): void {

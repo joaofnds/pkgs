@@ -174,7 +174,7 @@ export class Flume {
 		this.probe = new GuardedProbe(probe);
 		this.clock = clock;
 		this.stopDeadlineMs = stopDeadlineMs;
-		this.declaredTopics = new DeclaredTopics(broker.topology);
+		this.declaredTopics = new DeclaredTopics(broker.topology, clock);
 		this.dispatcher = new Dispatcher(
 			broker,
 			this.declaredTopics,
@@ -684,6 +684,7 @@ export class Flume {
 	}: TopologyObservation): void {
 		this.worker.governTerms(terms);
 		this.worker.governRetentions(retentions);
+		this.declaredTopics.govern(retentions);
 		this.drift.replace(
 			drift,
 			unread.map(({ source }) => source),
@@ -739,6 +740,7 @@ export class Flume {
 				);
 			this.drift.add(drift);
 			for (const { topic } of endedTopics) this.declaredTopics.forget(topic);
+			this.declaredTopics.govern(retentions);
 
 			await this.worker.start({ waiting, ended, terms, retentions }, signal);
 			this.declarationWait.start(waiting);

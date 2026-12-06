@@ -26,7 +26,7 @@ describe(Dispatcher, () => {
 				const construct = () =>
 					new Dispatcher(
 						publisher,
-						new DeclaredTopics(publisher.topology),
+						new DeclaredTopics(publisher.topology, clock),
 						new JsonCodec(),
 						clock,
 						random,

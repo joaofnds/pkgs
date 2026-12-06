@@ -1,19 +1,24 @@
 import { EventId } from "../domain/event-id";
 import { InvalidRecordEntryError } from "../domain/invalid-record-entry-error";
 import { Topic } from "../domain/topic";
-import { TopologyEntry, TopologyEntryState } from "../domain/topology-entry";
+import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
 import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
-import { PublishRefusedError } from "../ports/publish-refused-error";
+import { Clock } from "../ports/clock";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
-import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { StoredEntry, TopologyStore } from "../ports/topology-store";
-
-type TopicEntryState = "undeclared" | TopologyEntryState;
+import { publishFailureOfRead } from "./publish-failure-of-read";
+import { TopicCapacity } from "./topic-capacity";
 
 export class DeclaredTopics {
 	private readonly known = new Set<string>();
+	private readonly capacity: TopicCapacity;
 
-	constructor(private readonly store: TopologyStore) {}
+	constructor(
+		private readonly store: TopologyStore,
+		clock: Clock,
+	) {
+		this.capacity = new TopicCapacity(store, clock);
+	}
 
 	add(topic: Topic): void {
 		this.known.add(topic.key());
@@ -27,13 +32,31 @@ export class DeclaredTopics {
 		return this.known.has(topic.key());
 	}
 
-	async confirm(topic: Topic, eventId: EventId): Promise<void> {
-		const state = await this.state(topic, eventId);
-		if (state === "undeclared")
-			throw new PublishRejectedError("not-declared", eventId);
-		if (state === "retired") throw new PublishRejectedError("retired", eventId);
+	/** Takes each topic's retention as its record entry holds it. */
+	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
+		this.capacity.govern(retentions);
+	}
 
+	async confirm(topic: Topic, eventId: EventId): Promise<void> {
+		const entry = await this.entry(topic, eventId);
+		if (entry === undefined)
+			throw new PublishRejectedError("not-declared", eventId);
+		if (entry.state === "retired")
+			throw new PublishRejectedError("retired", eventId);
+
+		if (entry.retention !== undefined)
+			this.govern(new Map([[topic.key(), entry.retention]]));
 		this.add(topic);
+	}
+
+	/** Whether flume, not the broker, refuses an emit past the topic's `maxEntries`. */
+	caps(topic: Topic): boolean {
+		return this.capacity.caps(topic);
+	}
+
+	/** Refuses the emit as `full` while the topic is at its recorded `maxEntries` on a broker that cannot cap it. */
+	admit(topic: Topic, eventId: EventId): Promise<void> {
+		return this.capacity.admit(topic, eventId);
 	}
 
 	async explainLoss(
@@ -41,7 +64,8 @@ export class DeclaredTopics {
 		loss: PublishRejectedError,
 	): Promise<PublishRejectedError> {
 		try {
-			if ((await this.state(topic, loss.eventId)) !== "retired") return loss;
+			if ((await this.entry(topic, loss.eventId))?.state !== "retired")
+				return loss;
 		} catch {
 			return loss;
 		}
@@ -50,15 +74,15 @@ export class DeclaredTopics {
 		return new PublishRejectedError("retired", loss.eventId);
 	}
 
-	private async state(
+	private async entry(
 		topic: Topic,
 		eventId: EventId,
-	): Promise<TopicEntryState> {
+	): Promise<TopologyEntry | undefined> {
 		const entry = await this.read(topic, eventId);
-		if (entry.kind === "absent") return "undeclared";
+		if (entry.kind === "absent") return undefined;
 
 		try {
-			return TopologyEntry.decode(entry.bytes, "topic").state;
+			return TopologyEntry.decode(entry.bytes, "topic");
 		} catch (cause) {
 			if (cause instanceof InvalidRecordEntryError)
 				throw new PublishRejectedError("invalid-record", eventId);
@@ -73,12 +97,7 @@ export class DeclaredTopics {
 		try {
 			return await this.store.readEntry({ kind: "topic", topic });
 		} catch (cause) {
-			if (!(cause instanceof TopologyReadRefusedError))
-				throw new PublishRefusedError("record-unavailable", eventId, cause);
-			if (cause.reason === "permission")
-				throw new PublishRejectedError("permission", eventId, cause.cause);
-
-			throw new PublishRefusedError("disconnected", eventId, cause.cause);
+			throw publishFailureOfRead(cause, eventId);
 		}
 	}
 }

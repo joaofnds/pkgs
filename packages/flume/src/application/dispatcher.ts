@@ -109,6 +109,12 @@ export class Dispatcher {
 					deadline,
 					() => new PublishRefusedError("record-unavailable", id),
 				);
+			if (this.topics.caps(topic))
+				await this.within(
+					this.topics.admit(topic, id),
+					deadline,
+					() => new PublishRefusedError("record-unavailable", id),
+				);
 
 			await this.send(topic, id, frame, deadline).catch((failure: unknown) =>
 				this.explained(topic, failure, deadline),

@@ -15,11 +15,13 @@ import { FakeServer } from "./fake-server";
 
 export interface TopologyGuards {
 	readonly entryRead: (address: TopologyEntryAddress) => Promise<void>;
+	readonly lengthRead: () => Promise<void>;
 	readonly everyOtherCall: () => Promise<void>;
 }
 
 export const UNGUARDED: TopologyGuards = {
 	entryRead: async () => {},
+	lengthRead: async () => {},
 	everyOtherCall: async () => {},
 };
 
@@ -32,6 +34,15 @@ export class FakeTopologyStore implements TopologyStore {
 
 	get capsTopicBytes(): boolean {
 		return this.server.capsTopicBytes;
+	}
+
+	get capsTopicEntries(): boolean {
+		return this.server.capsTopicEntries;
+	}
+
+	async topicLength(topic: Topic): Promise<number> {
+		await this.guards.lengthRead();
+		return this.server.topicLength(topic);
 	}
 
 	async serverTime(): Promise<number> {

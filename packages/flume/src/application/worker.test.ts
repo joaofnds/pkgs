@@ -283,7 +283,7 @@ describe(Worker, () => {
 		beforeEach(async () => {
 			sub = subscription();
 			await running(sub);
-			const topics = new DeclaredTopics(broker.topology);
+			const topics = new DeclaredTopics(broker.topology, clock);
 			topics.add(topic);
 			const dispatcher = new Dispatcher(
 				broker,

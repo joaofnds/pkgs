@@ -889,6 +889,24 @@ describe("NatsBroker", () => {
 		});
 	});
 
+	describe("topic length", () => {
+		it("reads how many messages the topic's stream holds", async () => {
+			const { topic } = uniqueTopic();
+			const broker = await connectedBroker();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			for (const value of ["e-1", "e-2"])
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value }),
+				);
+
+			const length = await broker.topology.topicLength(topic);
+
+			expect(length).toBe(2);
+		});
+	});
+
 	describe("publish", () => {
 		it("refuses as disconnected while the server is unreachable, so nothing queues", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());

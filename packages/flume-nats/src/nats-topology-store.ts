@@ -91,6 +91,7 @@ export interface JetStreamSession {
 
 export class NatsTopologyStore implements TopologyStore {
 	readonly capsTopicBytes = true;
+	readonly capsTopicEntries = true;
 
 	constructor(
 		private readonly session: () => JetStreamSession,
@@ -110,6 +111,17 @@ export class NatsTopologyStore implements TopologyStore {
 			throw new TopologyReadRefusedError("disconnected");
 
 		return readStoredEntry(session.manager, entrySubject(address));
+	}
+
+	async topicLength(topic: Topic): Promise<number> {
+		const session = this.session();
+		if (!session.state.connected)
+			throw new TopologyReadRefusedError("disconnected");
+
+		const { state } = await session.manager.streams.info(
+			topicStreamName(topic),
+		);
+		return state.messages;
 	}
 
 	async createEntry(

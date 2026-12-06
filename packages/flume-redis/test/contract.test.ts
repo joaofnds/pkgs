@@ -17,6 +17,7 @@ import {
 	routingCases,
 	skeletonCases,
 	slotCases,
+	topicLimitCases,
 	topologyLossCases,
 } from "@joaofnds/flume-tck";
 import { redis } from "./redis-profile";
@@ -24,6 +25,7 @@ import { redis } from "./redis-profile";
 brokerContractTests(redis, {
 	...skeletonCases,
 	...byteLimitRefusalCases,
+	...topicLimitCases,
 	...declarationCases,
 	...deliveryCases,
 	...envelopeCases,

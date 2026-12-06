@@ -975,6 +975,66 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("topic length", () => {
+		it("reads how many entries the topic's stream holds", async () => {
+			const topic = uniqueTopic();
+			const broker = await connectedBroker(flumeInstance());
+			await new Declarer(broker.topology).declare(declaration(topic));
+			for (const value of ["e-1", "e-2"])
+				await broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value }),
+				);
+
+			const length = await broker.topology.topicLength(topic);
+
+			expect(length).toBe(2);
+		});
+
+		it("refuses as permission when its user may not read the stream's length, keeping the server's error", async () => {
+			await using user = await aclUser(["~*", "&*", "+@all", "-xlen"]);
+			const broker = await connectedBroker(flumeInstance(), user.url);
+
+			const refusal = await broker.topology.topicLength(uniqueTopic()).then(
+				() => "read",
+				(error: unknown) => error,
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "permission",
+					cause: errorReply("NOPERM"),
+				}),
+			);
+		});
+
+		it("refuses as disconnected while the server is unreachable", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await connectedBroker(flumeInstance(), proxy.url);
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the broker reads disconnected",
+				() => !broker.connected,
+				5_000,
+			);
+
+			const refusal = await broker.topology.topicLength(uniqueTopic()).then(
+				() => "read",
+				(error: unknown) => error,
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				}),
+			);
+		});
+	});
+
 	describe("parking listing", () => {
 		async function listing(
 			broker: Broker,

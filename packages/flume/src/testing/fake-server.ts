@@ -62,13 +62,19 @@ export class FakeServer {
 	private readonly redriveRoutes = new Map<string, GroupEntry[]>();
 	private readonly clock?: Clock;
 	readonly capsTopicBytes: boolean;
+	readonly capsTopicEntries: boolean;
 
 	/** A server given a clock keeps its own time; one without answers with the clock of the instance that asks. */
 	constructor(
-		options: { readonly clock?: Clock; readonly capsTopicBytes?: boolean } = {},
+		options: {
+			readonly clock?: Clock;
+			readonly capsTopicBytes?: boolean;
+			readonly capsTopicEntries?: boolean;
+		} = {},
 	) {
 		this.clock = options.clock;
 		this.capsTopicBytes = options.capsTopicBytes ?? true;
+		this.capsTopicEntries = options.capsTopicEntries ?? true;
 	}
 
 	readonly connect = (instance: FlumeInstance): FakeBroker => {
@@ -209,16 +215,23 @@ export class FakeServer {
 		this.retentions.set(topic.name, retention);
 	}
 
-	/** Whether storing `body` would take the topic past its maxEntries or maxBytes, as a server that discards new messages at its limits refuses them. */
+	/** Whether storing `body` would take the topic past the limits it caps, as a server that discards new messages at its limits refuses them. */
 	isFull(topic: Topic, body: Bytes): boolean {
 		const retention = this.retentions.get(topic.name);
 		const held = this.held.get(topic.name) ?? [];
 		const bytes = held.reduce((total, entry) => total + entry.body.length, 0);
+		const maxEntries = this.capsTopicEntries
+			? retention?.maxEntries
+			: undefined;
 
 		return (
-			held.length >= (retention?.maxEntries ?? Infinity) ||
+			held.length >= (maxEntries ?? Infinity) ||
 			bytes + body.length > (retention?.maxBytes ?? Infinity)
 		);
+	}
+
+	topicLength(topic: Topic): number {
+		return this.held.get(topic.name)?.length ?? 0;
 	}
 
 	deleteTopic(topic: Topic): void {

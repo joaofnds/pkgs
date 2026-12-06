@@ -79,7 +79,7 @@ describe(Dispatcher, () => {
 			publishDeadlineMs?: number;
 		} = {},
 	): Dispatcher {
-		const topics = new DeclaredTopics(broker.topology);
+		const topics = new DeclaredTopics(broker.topology, clock);
 		topics.add(topic);
 		return new Dispatcher(
 			props.publisher ?? broker,
@@ -473,7 +473,7 @@ describe(Dispatcher, () => {
 			store.hold();
 			const emitted = new Dispatcher(
 				broker,
-				new DeclaredTopics(store),
+				new DeclaredTopics(store, clock),
 				codec,
 				clock,
 				random,
@@ -496,7 +496,7 @@ describe(Dispatcher, () => {
 	describe("when the topic's entry read after a lost publish outlasts the publish deadline", () => {
 		it("rejects the event as lost", async () => {
 			const store = new GatedTopologyStore(new FakeServer(), clock, UNGUARDED);
-			const topics = new DeclaredTopics(store);
+			const topics = new DeclaredTopics(store, clock);
 			topics.add(topic);
 			broker.rejectPublishes("lost");
 			store.hold();
