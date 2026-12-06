@@ -6,6 +6,7 @@ import { CONTROL_REMOVED } from "../src/cases/retention-strategy-cases";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AcknowledgesRedeliveredParks } from "./mutants/acknowledges-redelivered-parks";
 import { AcknowledgesRefusedParks } from "./mutants/acknowledges-refused-parks";
+import { AcksOnlyTheLatestDelivery } from "./mutants/acks-only-the-latest-delivery";
 import { AdmitsEveryRedrive } from "./mutants/admits-every-redrive";
 import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { AnswersHeldWhenFenced } from "./mutants/answers-held-when-fenced";
@@ -544,6 +545,27 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => (healthy) => new AdmitsEveryRedrive(healthy),
 			failsOn:
 				"listing and redriving each refuse with the cause that the subscription is broadcast, retired or not declared",
+		},
+	"runs a failing broadcast delivery again in place on each of its attempts, then drops it as exhausted and counts it":
+		{
+			decorator: () => (healthy) => new RefusesEveryAck(healthy),
+			failsOn: "the delivery is dropped",
+		},
+	"drops a broadcast delivery whose handler throws PermanentFailure, without running it again, and counts it":
+		{
+			decorator: () => (healthy) => new RefusesEveryAck(healthy),
+			failsOn: "the delivery is dropped",
+		},
+	"drops a failing broadcast delivery as retention-deadline when its message is too close to its topic's age for a retry, and counts it":
+		{
+			decorator: () => (healthy) => new RefusesEveryAck(healthy),
+			failsOn: "the delivery is dropped",
+		},
+	"sets aside a broadcast message its instance receives again while its handler still runs after a pause past the lease, and the running handler's acknowledgement settles it":
+		{
+			decorator: () => (healthy) => new AcksOnlyTheLatestDelivery(healthy),
+			failsOn:
+				"the handler runs once, and its acknowledgement goes through though the instance received the message again",
 		},
 	"splits the work of one subscription across its competing consumers": {
 		decorator: () => {

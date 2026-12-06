@@ -453,6 +453,7 @@ export class ContractFixture {
 			this.collector(),
 			this.collector(),
 			this.collector(),
+			this.collector(),
 		);
 
 		this.pauses.push(pause);
