@@ -27,6 +27,9 @@ import { JetStreamSession } from "./nats-topology-store";
 import { positionGaps } from "./position-gaps";
 import { ServerTimeMissingError } from "./server-time-missing-error";
 
+/** The most messages one purge of a topic stream removes. */
+const PURGE_STEP = 10_000;
+
 interface Totals {
 	readonly neverDelivered: number;
 	readonly removedWhilePending: number;
@@ -69,7 +72,10 @@ export class NatsRetentionSweep implements RetentionSweep {
 		if (intent !== undefined) {
 			if (stored.writtenAtMs >= serverTimeMs(info) - 2 * periodMs) return;
 
-			await manager.streams.purge(stream, { seq: intent.purgeBelow });
+			await purgedBelow(manager, stream, {
+				first: info.state.first_seq,
+				purgeBelow: intent.purgeBelow,
+			});
 			await this.write(topic, stored.sequence, {
 				totals: added(stored.record.totals, intent.counts),
 			});
@@ -94,7 +100,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 			...stored.record,
 			intent: { purgeBelow, counts },
 		});
-		await manager.streams.purge(stream, { seq: purgeBelow });
+		await purgedBelow(manager, stream, { first, purgeBelow });
 
 		await this.write(topic, intended, {
 			totals: added(stored.record.totals, counts),
@@ -159,6 +165,19 @@ async function streamInfo(
 function serverTimeMs(info: StreamInfo): number {
 	if (info.ts === undefined) throw new ServerTimeMissingError(info.config.name);
 	return Date.parse(info.ts);
+}
+
+/** Purges the stream below `purgeBelow` in steps of at most `PURGE_STEP` messages, from its first sequence. */
+async function purgedBelow(
+	manager: JetStreamManager,
+	stream: string,
+	{ first, purgeBelow }: { first: number; purgeBelow: number },
+): Promise<void> {
+	let below = first;
+	while (below < purgeBelow) {
+		below = Math.min(below + PURGE_STEP, purgeBelow);
+		await manager.streams.purge(stream, { seq: below });
+	}
 }
 
 async function sequenceAt(

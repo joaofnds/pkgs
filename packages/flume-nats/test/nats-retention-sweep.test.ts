@@ -15,6 +15,7 @@ import {
 	JetStreamManager,
 	jetstream,
 	jetstreamManager,
+	PurgeOpts,
 } from "@nats-io/jetstream";
 import { connect, NatsConnection } from "@nats-io/transport-node";
 import { topicStreamName, topicSubject } from "../src/nats-names";
@@ -30,6 +31,7 @@ const STORED = 5;
 const KEPT_FROM = 4;
 const PERIOD_MS = 60_000;
 const SHORT_PERIOD_MS = 1_000;
+const PUBLISH_BATCH = 1_000;
 const NOTHING: GapTotals = {
 	neverDelivered: { count: 0, bound: "exact" },
 	removedWhilePending: { count: 0, bound: "exact" },
@@ -59,10 +61,29 @@ function countWriteRefused(client: JetStreamClient): JetStreamClient {
 }
 
 function purgeRefused(manager: JetStreamManager): JetStreamManager {
+	return purgedBy(manager, () =>
+		Promise.reject(new Error("the sweep stopped")),
+	);
+}
+
+/** Records the options of each purge, then purges. */
+function purgesRecorded(
+	manager: JetStreamManager,
+	purges: (PurgeOpts | undefined)[],
+): JetStreamManager {
+	return purgedBy(manager, (stream, options) => {
+		purges.push(options);
+		return manager.streams.purge(stream, options);
+	});
+}
+
+function purgedBy(
+	manager: JetStreamManager,
+	purge: JetStreamManager["streams"]["purge"],
+): JetStreamManager {
 	const streams = new Proxy(manager.streams, {
 		get(target, property) {
-			if (property === "purge")
-				return () => Promise.reject(new Error("the sweep stopped"));
+			if (property === "purge") return purge;
 			const value = Reflect.get(target, property, target);
 			return typeof value === "function" ? value.bind(target) : value;
 		},
@@ -119,6 +140,31 @@ describe(NatsRetentionSweep, () => {
 			await Bun.sleep(2);
 		}
 		return storedAtMs(topic, KEPT_FROM);
+	}
+
+	/** Stores `count` messages at once and returns a cutoff past the last of them. */
+	async function backlog(topic: Topic, count: number): Promise<number> {
+		await manager.streams.add({
+			name: topicStreamName(topic),
+			subjects: [topicSubject(topic)],
+		});
+		for (let from = 1; from <= count; from += PUBLISH_BATCH) {
+			const batch = Math.min(PUBLISH_BATCH, count - from + 1);
+			await Promise.all(
+				Array.from({ length: batch }, (_, index) =>
+					client.publish(topicSubject(topic), `${from + index}`),
+				),
+			);
+		}
+		return (await storedAtMs(topic, count)) + 1;
+	}
+
+	function recordingPurges(purges: (PurgeOpts | undefined)[]) {
+		return new NatsRetentionSweep(() => ({
+			manager: purgesRecorded(manager, purges),
+			client,
+			state: { connected: true },
+		}));
 	}
 
 	async function storedAtMs(topic: Topic, seq: number): Promise<number> {
@@ -220,6 +266,19 @@ describe(NatsRetentionSweep, () => {
 		await sweepOf(topic, cutoffMs);
 
 		expect(await remaining(topic)).toEqual([4, 5]);
+	});
+
+	it("purges a backlog in steps of at most 10,000 messages until the cutoff", async () => {
+		const topic = uniqueTopic();
+		const cutoffMs = await backlog(topic, 25_000);
+		const purges: (PurgeOpts | undefined)[] = [];
+
+		await sweepOf(topic, cutoffMs, { by: recordingPurges(purges) });
+
+		expect({ remaining: await remaining(topic), purges }).toEqual({
+			remaining: [],
+			purges: [{ seq: 10_001 }, { seq: 20_001 }, { seq: 25_001 }],
+		});
 	});
 
 	it("counts what a subscription had yet to receive as never delivered", async () => {
@@ -412,6 +471,24 @@ describe(NatsRetentionSweep, () => {
 				{ subscription: charge(topic), cause: "never-delivered", ...atMost(3) },
 				{ subscription: charge(topic), cause: "never-delivered", ...atMost(1) },
 			]);
+		});
+
+		it("completes that sweep's purge in steps of at most 10,000 messages", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await backlog(topic, 25_000);
+			await sweepOf(topic, cutoffMs, { by: died() }).catch(() => {});
+			await Bun.sleep(2 * SHORT_PERIOD_MS + 100);
+			const purges: (PurgeOpts | undefined)[] = [];
+
+			await sweepOf(topic, cutoffMs, {
+				periodMs: SHORT_PERIOD_MS,
+				by: recordingPurges(purges),
+			});
+
+			expect({ remaining: await remaining(topic), purges }).toEqual({
+				remaining: [],
+				purges: [{ seq: 10_001 }, { seq: 20_001 }, { seq: 25_001 }],
+			});
 		});
 
 		it("removes nothing while that sweep may still run", async () => {
