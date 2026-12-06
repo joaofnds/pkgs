@@ -22,6 +22,7 @@ import {
 	retainedStartsKey,
 	subscriptionIndexKey,
 	sweepIntentKey,
+	sweepLockKey,
 	topicStreamKey,
 } from "../src/redis-keys";
 import { RedisRetentionSweep } from "../src/redis-retention-sweep";
@@ -32,6 +33,7 @@ const random = new SystemRandom();
 const STORED_AT_MS = [1_000, 2_000, 3_000, 4_000, 5_000];
 const CUTOFF_MS = 4_000;
 const PERIOD_MS = 60_000;
+const INSTANCE_ID = "sweep-test-instance";
 const SHORT_PERIOD_MS = 5;
 /** The first chunk of a sweep over the five stored or parked messages trims nothing, since their one node holds messages inside the age. */
 const SECOND_CHUNK = 2;
@@ -109,6 +111,29 @@ function deletingBefore(
 				if (!deleted) {
 					deleted = true;
 					await target.del(key);
+				}
+				return value.apply(target, args);
+			};
+		},
+	});
+}
+
+/** Runs `action` once, just before the connection's first `command`. */
+function beforeFirst(
+	connection: RedisConnection,
+	command: string,
+	action: () => Promise<unknown>,
+): RedisConnection {
+	let ran = false;
+	return new Proxy(connection, {
+		get(target, property) {
+			const value = Reflect.get(target, property, target);
+			if (property !== command || typeof value !== "function")
+				return typeof value === "function" ? value.bind(target) : value;
+			return async (...args: unknown[]) => {
+				if (!ran) {
+					ran = true;
+					await action();
 				}
 				return value.apply(target, args);
 			};
@@ -199,6 +224,7 @@ describe(RedisRetentionSweep, () => {
 		retention = new RedisRetentionSweep(
 			control,
 			new RedisTransactions(transaction),
+			INSTANCE_ID,
 		);
 	});
 
@@ -369,6 +395,11 @@ describe(RedisRetentionSweep, () => {
 		});
 	}
 
+	/** Releases the topic's sweep lock, as the end of the period it was taken for does. */
+	async function periodPassed(topic: Topic): Promise<void> {
+		await control.del(sweepLockKey(topic));
+	}
+
 	async function remaining(topic: Topic): Promise<string[]> {
 		const entries = await control.xRange(topicStreamKey(topic), "-", "+");
 		return (entries ?? []).map(({ id }) => id);
@@ -522,6 +553,7 @@ describe(RedisRetentionSweep, () => {
 					read(topic, "charge", { read: 2, acknowledged: 1 }),
 				),
 			),
+			INSTANCE_ID,
 		);
 
 		await sweepOf(topic, { by: racing });
@@ -544,6 +576,7 @@ describe(RedisRetentionSweep, () => {
 					read(topic, "charge", { read: 4, acknowledged: 3 }),
 				),
 			),
+			INSTANCE_ID,
 		);
 
 		await sweepOf(topic, { by: racing });
@@ -562,6 +595,7 @@ describe(RedisRetentionSweep, () => {
 					read(topic, "charge", { read: 120, acknowledged: 120 }),
 				),
 			),
+			INSTANCE_ID,
 		);
 
 		await sweepOf(topic, { by: racing, cutoffMs: 121 });
@@ -579,6 +613,7 @@ describe(RedisRetentionSweep, () => {
 					retainedStart(topic, "label"),
 				),
 			),
+			INSTANCE_ID,
 		);
 
 		await sweepOf(topic, { by: racing });
@@ -601,6 +636,7 @@ describe(RedisRetentionSweep, () => {
 					await control.incr(retainedStartsKey(topic));
 				}),
 			),
+			INSTANCE_ID,
 		);
 
 		const failure = await sweepOf(topic, { by: racing }).then(
@@ -627,6 +663,7 @@ describe(RedisRetentionSweep, () => {
 					throw broken;
 				}),
 			),
+			INSTANCE_ID,
 		);
 
 		const failure = await sweepOf(topic, { by: failing }).then(
@@ -679,6 +716,7 @@ describe(RedisRetentionSweep, () => {
 		await stored(topic);
 		await group(topic, "charge", { read: 0, acknowledged: 0 });
 		await sweepOf(topic);
+		await periodPassed(topic);
 
 		await sweepOf(topic, { cutoffMs: CUTOFF_MS + 1 });
 
@@ -693,6 +731,7 @@ describe(RedisRetentionSweep, () => {
 		await stored(topic);
 		await group(topic, "charge", { read: 0, acknowledged: 0 });
 		await sweepOf(topic, { cutoffMs: 2_000 });
+		await periodPassed(topic);
 		const racing = new RedisRetentionSweep(
 			control,
 			new RedisTransactions(
@@ -700,6 +739,7 @@ describe(RedisRetentionSweep, () => {
 					read(topic, "charge", { read: 2, acknowledged: 1 }),
 				),
 			),
+			INSTANCE_ID,
 		);
 
 		await sweepOf(topic, { by: racing });
@@ -739,6 +779,7 @@ describe(RedisRetentionSweep, () => {
 					read(topic, "charge", { read: 2, acknowledged: 1 }),
 				),
 			),
+			INSTANCE_ID,
 		);
 
 		const counted = await reported(topic, { by: racing });
@@ -844,6 +885,7 @@ describe(RedisRetentionSweep, () => {
 			new RedisRetentionSweep(
 				control,
 				diesAfterFirstTrim(new RedisTransactions(transaction)),
+				INSTANCE_ID,
 			);
 
 		it("settles that sweep's intent as a gap of unknown size for each subscription with a position once twice the period has passed", async () => {
@@ -852,7 +894,10 @@ describe(RedisRetentionSweep, () => {
 			await group(topic, "charge", { read: 0, acknowledged: 0 });
 			await group(topic, "audit", { read: 5, acknowledged: 5 });
 			await control.xGroupCreate(topicStreamKey(topic), "inspector", "0");
-			await sweepOf(topic, { by: dying() }).catch(() => {});
+			await sweepOf(topic, {
+				by: dying(),
+				periodMs: SHORT_PERIOD_MS,
+			}).catch(() => {});
 			await Bun.sleep(3 * SHORT_PERIOD_MS);
 
 			await sweepOf(topic, { periodMs: SHORT_PERIOD_MS });
@@ -872,13 +917,17 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 			await stored(topic);
 			await group(topic, "charge", { read: 0, acknowledged: 0 });
-			await sweepOf(topic, { by: dying() }).catch(() => {});
+			await sweepOf(topic, {
+				by: dying(),
+				periodMs: SHORT_PERIOD_MS,
+			}).catch(() => {});
 			await Bun.sleep(3 * SHORT_PERIOD_MS);
 			const retired = new RedisRetentionSweep(
 				control,
 				new RedisTransactions(
 					deletingBefore(transaction, "xInfoGroups", topicStreamKey(topic)),
 				),
+				INSTANCE_ID,
 			);
 
 			const ended = await sweepOf(topic, {
@@ -900,7 +949,10 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 			await stored(topic);
 			await group(topic, "charge", { read: 5, acknowledged: 5 });
-			await sweepOf(topic, { by: dying() }).catch(() => {});
+			await sweepOf(topic, {
+				by: dying(),
+				periodMs: SHORT_PERIOD_MS,
+			}).catch(() => {});
 			await Bun.sleep(3 * SHORT_PERIOD_MS);
 
 			const counted = await reported(topic, { periodMs: SHORT_PERIOD_MS });
@@ -953,6 +1005,7 @@ describe(RedisRetentionSweep, () => {
 							{ command, when },
 						),
 					),
+					INSTANCE_ID,
 				);
 
 				const counted = await reported(topic, { by: settled });
@@ -981,6 +1034,7 @@ describe(RedisRetentionSweep, () => {
 							{ command, when },
 						),
 					),
+					INSTANCE_ID,
 				);
 				const expired: ParkedExpiry[] = [];
 
@@ -1012,6 +1066,7 @@ describe(RedisRetentionSweep, () => {
 						{ command: "xRange", when: "after" },
 					),
 				),
+				INSTANCE_ID,
 			);
 
 			await sweepOf(topic, { by: contended });
@@ -1034,6 +1089,7 @@ describe(RedisRetentionSweep, () => {
 						{ command: "xRange", when: "after" },
 					),
 				),
+				INSTANCE_ID,
 			);
 
 			await sweepOf(topic, {
@@ -1063,6 +1119,7 @@ describe(RedisRetentionSweep, () => {
 						{ command: "xRange", when: "after" },
 					),
 				),
+				INSTANCE_ID,
 			);
 
 			const failure = await sweepOf(topic, { by: contended }).then(
@@ -1156,6 +1213,7 @@ describe(RedisRetentionSweep, () => {
 			await sweepOf(topic, {
 				parkings: [{ subscription: charge(topic), cutoffMs: 2_000 }],
 			});
+			await periodPassed(topic);
 
 			await sweepOf(topic, {
 				parkings: [{ subscription: charge(topic), cutoffMs: CUTOFF_MS }],
@@ -1277,6 +1335,7 @@ describe(RedisRetentionSweep, () => {
 				by: new RedisRetentionSweep(
 					userControl,
 					new RedisTransactions(userTransaction),
+					INSTANCE_ID,
 				),
 				[Symbol.asyncDispose]: async () => {
 					for (const connection of connections) connection.destroy();
@@ -1315,6 +1374,16 @@ describe(RedisRetentionSweep, () => {
 				intents: 0,
 			});
 		});
+
+		it("leaves the topic's sweep lock to another instance", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await using user = await sweepAs(["~*", "&*", "+@all", "-xtrim"]);
+
+			await sweepOf(topic, { by: user.by }).catch(() => {});
+
+			expect(await control.exists(sweepLockKey(topic))).toBe(0);
+		});
 	});
 
 	describe("when the server fails the sweep for another reason", () => {
@@ -1333,6 +1402,62 @@ describe(RedisRetentionSweep, () => {
 					message: expect.stringMatching(/^WRONGTYPE /),
 				}),
 			);
+		});
+		it("leaves the topic's sweep lock to another instance", async () => {
+			const topic = uniqueTopic();
+			await control.set(topicStreamKey(topic), "not a stream");
+
+			await sweepOf(topic).catch(() => {});
+
+			expect(await control.exists(sweepLockKey(topic))).toBe(0);
+		});
+
+		it("keeps the lock another instance took once its own expired", async () => {
+			const topic = uniqueTopic();
+			await control.set(topicStreamKey(topic), "not a stream");
+			const sweep = new RedisRetentionSweep(
+				beforeFirst(control, "sMembers", () =>
+					control.set(sweepLockKey(topic), "another"),
+				),
+				new RedisTransactions(transaction),
+				INSTANCE_ID,
+			);
+
+			await sweepOf(topic, { by: sweep }).catch(() => {});
+
+			expect(await control.get(sweepLockKey(topic))).toBe("another");
+		});
+	});
+
+	it("holds the topic's sweep lock for its period under the instance's id", async () => {
+		const topic = uniqueTopic();
+		await stored(topic);
+
+		await sweepOf(topic);
+		const lock = sweepLockKey(topic);
+
+		expect({
+			holder: await control.get(lock),
+			heldForAtMostPeriod: (await control.pTTL(lock)) <= PERIOD_MS,
+		}).toEqual({ holder: INSTANCE_ID, heldForAtMostPeriod: true });
+	});
+
+	describe("when another instance holds the topic's sweep lock", () => {
+		it("removes and counts nothing", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+			await control.set(sweepLockKey(topic), "another", {
+				expiration: { type: "PX", value: PERIOD_MS },
+			});
+
+			const counted = await reported(topic);
+
+			expect({
+				remaining: await remaining(topic),
+				counted,
+				totals: await totalsOf(topic, "charge"),
+			}).toEqual({ remaining: ids, counted: [], totals: undefined });
 		});
 	});
 
@@ -1404,6 +1529,7 @@ describe(RedisRetentionSweep, () => {
 			await group(topic, "charge", { read: 0, acknowledged: 0 });
 			await control.xDel(topicStreamKey(topic), ids[1]);
 			await sweepOf(topic, { cutoffMs: 3_000 });
+			await periodPassed(topic);
 
 			await sweepOf(topic, { periodMs: SHORT_PERIOD_MS });
 
@@ -1423,6 +1549,7 @@ describe(RedisRetentionSweep, () => {
 					new RedisTransactions(
 						deletingBefore(transaction, command, topicStreamKey(topic)),
 					),
+					INSTANCE_ID,
 				);
 
 				const ended = await sweepOf(topic, { by: retired }).then(
@@ -1445,6 +1572,7 @@ describe(RedisRetentionSweep, () => {
 				new RedisTransactions(
 					readingBeforeChunk(transaction, 1, async () => ended.abort()),
 				),
+				INSTANCE_ID,
 			);
 
 			await sweepOf(topic, {
@@ -1470,6 +1598,7 @@ describe(RedisRetentionSweep, () => {
 						await control.xGroupDestroy(topicStreamKey(topic), "billing:audit");
 					}),
 				),
+				INSTANCE_ID,
 			);
 
 			await sweepOf(topic, { by: destroying });

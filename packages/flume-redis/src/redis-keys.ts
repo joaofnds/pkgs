@@ -40,6 +40,11 @@ export function gapsKey(topic: Topic): string {
 	return `flume:{${topic.name}}:gaps`;
 }
 
+/** Held for a sweep period by the instance sweeping `topic`. */
+export function sweepLockKey(topic: Topic): string {
+	return `flume:{${topic.name}}:sweep`;
+}
+
 export function sweepIntentKey(topic: Topic): string {
 	return `flume:{${topic.name}}:intent`;
 }

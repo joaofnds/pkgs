@@ -138,6 +138,7 @@ describe("RedisBroker over maxmemory", () => {
 		const retention = new RedisRetentionSweep(
 			control,
 			new RedisTransactions(transaction),
+			"sweep-over-maxmemory",
 		);
 
 		return {

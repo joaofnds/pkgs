@@ -52,6 +52,7 @@ describe(RedisRetentionSweep, () => {
 		retention = new RedisRetentionSweep(
 			control,
 			new RedisTransactions(transaction),
+			"sweep-node-size",
 		);
 	});
 

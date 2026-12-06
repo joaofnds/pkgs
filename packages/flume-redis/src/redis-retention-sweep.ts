@@ -29,6 +29,7 @@ import {
 	subscriptionIndexKey,
 	subscriptionOfGroup,
 	sweepIntentKey,
+	sweepLockKey,
 	topicStreamKey,
 } from "./redis-keys";
 import { RedisTransactions } from "./redis-transactions";
@@ -87,6 +88,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 	constructor(
 		private readonly control: RedisConnection,
 		private readonly transactions: RedisTransactions,
+		private readonly instanceId: string,
 	) {}
 
 	async sweep({
@@ -100,6 +102,12 @@ export class RedisRetentionSweep implements RetentionSweep {
 		expired,
 	}: TopicSweep): Promise<void> {
 		try {
+			if ((await this.claim(topic, periodMs)) === "held") return;
+		} catch (cause) {
+			throw refusalOf(cause);
+		}
+
+		try {
 			await this.trimAcknowledgedStreams(topic, strategy);
 			await this.settleDeadIntents(topic, periodMs, { counted, expired });
 			await this.trimTopic(topic, cutoffMs, { signal, counted });
@@ -107,10 +115,41 @@ export class RedisRetentionSweep implements RetentionSweep {
 			for (const parking of parkings)
 				await this.trimParking(parking, { signal, expired });
 		} catch (cause) {
-			if (isErrorCode(cause, "NOPERM"))
-				throw new SweepRefusedError("permission", cause);
-			if (isErrorCode(cause, "OOM"))
-				throw new SweepRefusedError("memory", cause);
+			await this.release(topic);
+			throw refusalOf(cause);
+		}
+	}
+
+	/** A sweep that failed saves no other instance any work, so it frees the topic for another instance to sweep this period. */
+	private async release(topic: Topic): Promise<void> {
+		const lock = sweepLockKey(topic);
+		try {
+			await this.transactions.run(async (connection) => {
+				await connection.watch(lock);
+				if ((await connection.get(lock)) !== this.instanceId) return;
+
+				await connection.multi().del(lock).exec();
+			});
+		} catch {
+			// A failed release must not hide the sweep's failure, and the lock expires within the period.
+		}
+	}
+
+	/** The lock saves duplicate work alone, since every step is correct without it, so a sweep the server refuses it for memory runs all the same. */
+	private async claim(
+		topic: Topic,
+		periodMs: number,
+	): Promise<"claimed" | "held" | "refused"> {
+		try {
+			const reply = await this.control.set(
+				sweepLockKey(topic),
+				this.instanceId,
+				{ condition: "NX", expiration: { type: "PX", value: periodMs } },
+			);
+			return reply === null ? "held" : "claimed";
+		} catch (cause) {
+			if (isErrorCode(cause, "OOM")) return "refused";
+
 			throw cause;
 		}
 	}
@@ -675,4 +714,12 @@ function chunkCutoff(
 			cutoff = bound;
 	}
 	return cutoff;
+}
+
+function refusalOf(cause: unknown): unknown {
+	if (isErrorCode(cause, "NOPERM"))
+		return new SweepRefusedError("permission", cause);
+	if (isErrorCode(cause, "OOM")) return new SweepRefusedError("memory", cause);
+
+	return cause;
 }

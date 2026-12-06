@@ -31,6 +31,7 @@ import {
 	subscriptionIndexKey,
 	subscriptionOfGroup,
 	sweepIntentKey,
+	sweepLockKey,
 	topicEntryKey,
 	topicStreamKey,
 } from "./redis-keys";
@@ -220,6 +221,7 @@ export class RedisTopologyStore implements TopologyStore {
 			retainedStartsKey(topic),
 			gapsKey(topic),
 			sweepIntentKey(topic),
+			sweepLockKey(topic),
 		]);
 	}
 

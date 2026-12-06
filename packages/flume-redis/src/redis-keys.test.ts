@@ -4,6 +4,7 @@ import {
 	acknowledgedTrimKey,
 	groupName,
 	subscriptionOfGroup,
+	sweepLockKey,
 	topicStreamKey,
 } from "./redis-keys";
 
@@ -42,5 +43,11 @@ describe(acknowledgedTrimKey, () => {
 		expect(acknowledgedTrimKey(topic, topicStreamKey(topic))).toBe(
 			"flume:{orders}:acktrim:flume:{orders}:stream",
 		);
+	});
+});
+
+describe(sweepLockKey, () => {
+	it("names the topic's sweep lock within the topic's hash tag", () => {
+		expect(sweepLockKey(new Topic("orders"))).toBe("flume:{orders}:sweep");
 	});
 });

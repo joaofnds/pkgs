@@ -84,7 +84,11 @@ export class RedisBroker implements Broker {
 		this.transactions = new RedisTransactions(transaction.connection);
 		this.topology = new RedisTopologyStore(this.control, this.transactions);
 		this.parking = new RedisParkingStore(this.control, this.transactions);
-		this.retention = new RedisRetentionSweep(this.control, this.transactions);
+		this.retention = new RedisRetentionSweep(
+			this.control,
+			this.transactions,
+			instance.id,
+		);
 		this.probe = new GuardedBrokerProbe(
 			options.probe ?? new LoggingBrokerProbe(),
 		);
