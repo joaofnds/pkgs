@@ -23,7 +23,7 @@ async function unreachableReported(
 	const probe = new RecordingBrokerProbe();
 
 	await checkConfirmation(
-		{ info: async () => info },
+		{ info: async () => info, sendCommand: async () => 0 },
 		{ replicas },
 		new GuardedBrokerProbe(probe),
 	);

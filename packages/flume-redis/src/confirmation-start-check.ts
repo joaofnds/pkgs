@@ -3,9 +3,10 @@ import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { infoField } from "./info-field";
 import { RedisConfirmation } from "./redis-broker-options";
 
-/** What the check reads of the control connection. */
-export interface ServerInfo {
+/** What the check uses of the control connection. */
+export interface ControlConnection {
 	info(section: string): Promise<string>;
+	sendCommand(args: string[]): Promise<unknown>;
 }
 
 /**
@@ -13,10 +14,13 @@ export interface ServerInfo {
  * `WAITAOF` ever confirms, and warns when fewer replicas follow the primary
  * than `{ replicas }` asks for, where every emit waits out its timeout. A
  * replica still on its first sync is listed as connected, yet `WAIT` does not
- * count it until it is online.
+ * count it until it is online. Each mode also runs its confirmation command
+ * once with nothing to wait for, so a server that denies it to these
+ * credentials refuses the start rather than every confirmed emit after its
+ * write is stored.
  */
 export async function checkConfirmation(
-	control: ServerInfo,
+	control: ControlConnection,
 	confirm: RedisConfirmation,
 	probe: GuardedBrokerProbe,
 ): Promise<void> {
@@ -26,6 +30,7 @@ export async function checkConfirmation(
 		const persistence = await control.info("persistence");
 		if (infoField(persistence, "aof_enabled") !== "1")
 			throw new AppendOnlyFileRequiredError();
+		await control.sendCommand(["WAITAOF", "0", "0", "1"]);
 		return;
 	}
 
@@ -35,4 +40,6 @@ export async function checkConfirmation(
 		.filter((line) => /^slave\d+:.*\bstate=online\b/.test(line)).length;
 	if (connected < confirm.replicas)
 		probe.confirmUnreachable({ replicas: confirm.replicas, connected });
+
+	await control.sendCommand(["WAIT", "0", "1"]);
 }

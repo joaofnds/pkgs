@@ -144,6 +144,25 @@ describe("RedisBroker confirmation", () => {
 		};
 	}
 
+	async function aclUser(
+		rules: string[],
+	): Promise<AsyncDisposable & { readonly url: string }> {
+		const name = `flume-${random.id()}`;
+		const server = createClient({ url: brokerUrl() });
+		await server.connect();
+		await server.aclSetUser(name, ["on", `>${name}`, ...rules]);
+		const url = new URL(brokerUrl());
+		url.username = name;
+		url.password = name;
+		return {
+			url: url.toString(),
+			[Symbol.asyncDispose]: async () => {
+				await server.aclDelUser(name);
+				server.destroy();
+			},
+		};
+	}
+
 	function settled(emit: Promise<void>): () => boolean {
 		let done = false;
 		emit.then(
@@ -257,6 +276,28 @@ describe("RedisBroker confirmation", () => {
 
 			expect(refusal).toBeInstanceOf(AppendOnlyFileRequiredError);
 		});
+
+		it.each<[RedisConfirmation, string]>([
+			[{ replicas: 1 }, "wait"],
+			["disk", "waitaof"],
+		])(
+			"refuses to start under confirmation %p when the server denies its credentials %s",
+			async (confirm, command) => {
+				await using _ = await serverConfig(brokerUrl(), { appendonly: "yes" });
+				await using user = await aclUser(["~*", "&*", "+@all", `-${command}`]);
+				const broker = brokerAt(user.url, confirm, new RecordingBrokerProbe());
+
+				const refusal = await rejectionOf(
+					broker.connect(new AbortController().signal),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						message: expect.stringMatching(/^NOPERM /),
+					}),
+				);
+			},
+		);
 
 		it("warns that confirmation is unreachable when fewer replicas are connected than it asks for", async () => {
 			const probe = new RecordingBrokerProbe();
