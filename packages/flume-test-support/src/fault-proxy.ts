@@ -61,8 +61,8 @@ export class FaultProxy implements Disposable {
 	private connectionFilter?: () => ConnectionFilter;
 
 	private readonly scheme: string;
-	private readonly upstreamHost: string;
-	private readonly upstreamPort: number;
+	private upstreamHost: string;
+	private upstreamPort: number;
 
 	private constructor(props: {
 		server: net.Server;
@@ -80,16 +80,13 @@ export class FaultProxy implements Disposable {
 		upstreamUrl: string,
 		onDial?: () => void,
 	): Promise<FaultProxy> {
-		const upstream = new URL(upstreamUrl);
-		if (upstream.port === "") {
-			throw new Error(`fault proxy upstream has no port: ${upstreamUrl}`);
-		}
+		const upstream = upstreamOf(upstreamUrl);
 		const server = net.createServer();
 		const proxy = new FaultProxy({
 			server,
-			scheme: upstream.protocol,
-			upstreamHost: upstream.hostname,
-			upstreamPort: Number(upstream.port),
+			scheme: upstream.scheme,
+			upstreamHost: upstream.host,
+			upstreamPort: upstream.port,
 		});
 		server.on("connection", (client) => {
 			onDial?.();
@@ -148,6 +145,15 @@ export class FaultProxy implements Disposable {
 			pair.upstream.destroy();
 		}
 		this.pairs.clear();
+	}
+
+	// Dials each connection accepted afterwards to `upstreamUrl`, the way a
+	// server that came back on another port is reached again. Live
+	// connections keep their upstream.
+	retarget(upstreamUrl: string): void {
+		const upstream = upstreamOf(upstreamUrl);
+		this.upstreamHost = upstream.host;
+		this.upstreamPort = upstream.port;
 	}
 
 	// Keeps every live connection open but passes nothing either way, the way
@@ -282,4 +288,20 @@ export class FaultProxy implements Disposable {
 			if (!destination.destroyed) destination.write(chunk);
 		});
 	}
+}
+
+function upstreamOf(upstreamUrl: string): {
+	scheme: string;
+	host: string;
+	port: number;
+} {
+	const upstream = new URL(upstreamUrl);
+	if (upstream.port === "") {
+		throw new Error(`fault proxy upstream has no port: ${upstreamUrl}`);
+	}
+	return {
+		scheme: upstream.protocol,
+		host: upstream.hostname,
+		port: Number(upstream.port),
+	};
 }

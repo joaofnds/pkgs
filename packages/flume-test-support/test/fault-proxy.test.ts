@@ -103,6 +103,7 @@ describe(FaultProxy, () => {
 	let upstream: EchoServer;
 	let proxy: FaultProxy;
 	const clients: Client[] = [];
+	const movedUpstreams: EchoServer[] = [];
 
 	async function connect(): Promise<Client> {
 		const client = await Client.connect(proxy.url);
@@ -122,9 +123,10 @@ describe(FaultProxy, () => {
 		proxy = await FaultProxy.start(upstream.url);
 	});
 
-	afterEach(() => {
+	afterEach(async () => {
 		for (const client of clients.splice(0)) client.destroy();
 		proxy.close();
+		await Promise.all(movedUpstreams.splice(0).map((moved) => moved.close()));
 	});
 
 	it("forwards traffic both ways", async () => {
@@ -245,6 +247,19 @@ describe(FaultProxy, () => {
 			const client = await connect();
 
 			expect(await client.echo("ping")).toBe("ping");
+		});
+	});
+
+	describe("retarget", () => {
+		it("forwards a connection dialled afterwards to its new upstream", async () => {
+			const moved = await EchoServer.start();
+			movedUpstreams.push(moved);
+			proxy.retarget(moved.url);
+
+			const client = await connect();
+			await client.echo("ping");
+
+			expect(moved.received()).toBe(4);
 		});
 	});
 
