@@ -512,14 +512,48 @@ async function trimChunk(
 	// expression, so the XPENDING replies added in the loop are untyped.
 	const pending = pendingReplies as unknown as PendingRangeReply[];
 
-	const removedUntil = firstEntry(after) ?? ageCutoff;
-	const atTrim = groupPositions(groups);
-	const counts = positions.flatMap(({ name }, index): SweptGap[] => {
+	const counts = chunkGaps(topic, {
+		positions,
+		atTrim: groupPositions(groups),
+		pending,
+		first,
+		cutoff,
+		removedUntil: firstEntry(after) ?? ageCutoff,
+		removed,
+		deletedUncounted,
+	});
+
+	return {
+		kind: "trimmed",
+		cutoff,
+		exact,
+		removed,
+		intent: String(intent),
+		counts,
+	};
+}
+
+/** What one trim took from each group the chunk read: entries it never delivered, entries it removed while pending, and one gap of unknown size where the pending list came back truncated or a deletion outside flume is still uncounted. */
+function chunkGaps(
+	topic: Topic,
+	trim: {
+		readonly positions: readonly GroupPosition[];
+		readonly atTrim: readonly GroupPosition[];
+		readonly pending: readonly PendingRangeReply[];
+		readonly first: StreamId;
+		readonly cutoff: StreamId;
+		readonly removedUntil: StreamId;
+		readonly removed: number;
+		readonly deletedUncounted: boolean;
+	},
+): SweptGap[] {
+	const { first, cutoff, removedUntil, removed, deletedUncounted } = trim;
+	return trim.positions.flatMap(({ name }, index): SweptGap[] => {
 		const subscription = subscriptionOfPosition(topic, name);
-		const position = atTrim.find((group) => group.name === name);
+		const position = trim.atTrim.find((group) => group.name === name);
 		if (subscription === undefined || position === undefined) return [];
 
-		const listed = (pending[index] ?? []).map(({ id }) =>
+		const listed = (trim.pending[index] ?? []).map(({ id }) =>
 			StreamId.parse(String(id)),
 		);
 		const pendingCount = listed.filter((id) =>
@@ -555,15 +589,6 @@ async function trimChunk(
 		];
 		return gaps.filter(({ count }) => count > 0);
 	});
-
-	return {
-		kind: "trimmed",
-		cutoff,
-		exact,
-		removed,
-		intent: String(intent),
-		counts,
-	};
 }
 
 /** A group destroyed after the chunk read the groups fails its `XPENDING` with `NOGROUP` and is missing from the transaction's `XINFO GROUPS`, so the chunk owes it no count, and the transaction's other replies still stand. */
