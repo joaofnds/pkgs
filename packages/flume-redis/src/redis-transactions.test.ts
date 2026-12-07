@@ -1,15 +1,46 @@
 import { describe, expect, it } from "bun:test";
 import { RedisTransactions } from "./redis-transactions";
 
-class StubConnection {
+class RecordingConnection {
 	readonly isReady = true;
 
-	async unwatch(): Promise<void> {}
+	constructor(private readonly events: string[] = []) {}
+
+	async unwatch(): Promise<void> {
+		this.events.push("unwatched");
+	}
 }
 
 describe(RedisTransactions, () => {
-	it("starts a section queued by run ahead of sweep work queued before it", async () => {
-		const transactions = new RedisTransactions(new StubConnection());
+	it("starts a section only once the one before it ended and its watch was cleared", async () => {
+		const events: string[] = [];
+		const transactions = new RedisTransactions(new RecordingConnection(events));
+		const inProgress = Promise.withResolvers<void>();
+
+		const sections = [
+			transactions.run(async () => {
+				events.push("first started");
+				await inProgress.promise;
+				events.push("first ended");
+			}),
+			transactions.run(async () => {
+				events.push("second started");
+			}),
+		];
+		inProgress.resolve();
+		await Promise.all(sections);
+
+		expect(events).toEqual([
+			"first started",
+			"first ended",
+			"unwatched",
+			"second started",
+			"unwatched",
+		]);
+	});
+
+	it("starts a park or record write ahead of sweep work queued before it", async () => {
+		const transactions = new RedisTransactions(new RecordingConnection());
 		const inProgress = Promise.withResolvers<void>();
 		const started: string[] = [];
 
@@ -33,9 +64,10 @@ describe(RedisTransactions, () => {
 
 	describe("when a wait limit aborts before the section starts", () => {
 		it("rejects with the limit's reason and never runs the section", async () => {
-			const transactions = new RedisTransactions(new StubConnection());
+			const transactions = new RedisTransactions(new RecordingConnection());
 			const inProgress = Promise.withResolvers<void>();
 			const waitLimit = new AbortController();
+			const reason = new Error("waited too long");
 			const started: string[] = [];
 			const first = transactions.run(async () => {
 				started.push("in progress");
@@ -48,21 +80,20 @@ describe(RedisTransactions, () => {
 				started.push("behind");
 			});
 
-			waitLimit.abort(new Error("waited too long"));
+			waitLimit.abort(reason);
 			const rejection = await waiting.catch((cause: unknown) => cause);
 			inProgress.resolve();
 			await Promise.all([first, behind]);
 
-			expect({ rejection, started }).toEqual({
-				rejection: new Error("waited too long"),
-				started: ["in progress", "behind"],
-			});
+			expect(rejection).toBe(reason);
+			expect(started).toEqual(["in progress", "behind"]);
 		});
 
 		it("rejects a section whose limit had aborted when it was queued", async () => {
-			const transactions = new RedisTransactions(new StubConnection());
+			const transactions = new RedisTransactions(new RecordingConnection());
 			const waitLimit = new AbortController();
-			waitLimit.abort(new Error("waited too long"));
+			const reason = new Error("waited too long");
+			waitLimit.abort(reason);
 			let ran = false;
 
 			const rejection = await transactions
@@ -71,25 +102,25 @@ describe(RedisTransactions, () => {
 				}, waitLimit.signal)
 				.catch((cause: unknown) => cause);
 
-			expect({ rejection, ran }).toEqual({
-				rejection: new Error("waited too long"),
-				ran: false,
-			});
+			expect(rejection).toBe(reason);
+			expect(ran).toBe(false);
 		});
 	});
 
-	it("leaves a section's outcome to the section once it started, though its wait limit aborts", async () => {
-		const transactions = new RedisTransactions(new StubConnection());
-		const inProgress = Promise.withResolvers<void>();
-		const waitLimit = new AbortController();
-		const running = transactions.run(async () => {
-			await inProgress.promise;
-			return "parked";
-		}, waitLimit.signal);
+	describe("when a wait limit aborts once the section started", () => {
+		it("leaves the call's outcome to the section", async () => {
+			const transactions = new RedisTransactions(new RecordingConnection());
+			const inProgress = Promise.withResolvers<void>();
+			const waitLimit = new AbortController();
+			const running = transactions.run(async () => {
+				await inProgress.promise;
+				return "parked";
+			}, waitLimit.signal);
 
-		waitLimit.abort(new Error("waited too long"));
-		inProgress.resolve();
+			waitLimit.abort(new Error("waited too long"));
+			inProgress.resolve();
 
-		expect(await running).toBe("parked");
+			expect(await running).toBe("parked");
+		});
 	});
 });
