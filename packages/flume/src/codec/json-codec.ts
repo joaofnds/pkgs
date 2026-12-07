@@ -20,11 +20,6 @@ function stringify(value: unknown): string {
 export class JsonCodec implements Codec {
 	private readonly decoder = new TextDecoder("utf-8", { fatal: true });
 
-	encode(value: unknown): Bytes {
-		const destination = new Uint8Array(MAX_PAYLOAD_BYTES);
-		return destination.slice(0, this.encodeInto(value, destination));
-	}
-
 	encodeInto(value: unknown, destination: Uint8Array): number {
 		const text = stringify(value);
 		const sink = destination.subarray(0, MAX_PAYLOAD_BYTES);

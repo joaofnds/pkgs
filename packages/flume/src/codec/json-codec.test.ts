@@ -11,6 +11,11 @@ import { anError } from "../test-support/an-error";
 
 const utf8 = new TextEncoder();
 
+function encoded(codec: JsonCodec, value: unknown): Uint8Array {
+	const destination = new Uint8Array(MAX_PAYLOAD_BYTES);
+	return destination.slice(0, codec.encodeInto(value, destination));
+}
+
 describe(JsonCodec, () => {
 	const codec = new JsonCodec();
 	const nestingText = `${"[".repeat(MAX_PAYLOAD_BYTES / 2)}${"]".repeat(MAX_PAYLOAD_BYTES / 2)}`;
@@ -18,13 +23,13 @@ describe(JsonCodec, () => {
 	it("round-trips a plain object", () => {
 		const value = { order: { id: "ord-1" }, tags: ["paid", "repeat"] };
 
-		expect(codec.decode(codec.encode(value))).toEqual(value);
+		expect(codec.decode(encoded(codec, value))).toEqual(value);
 	});
 
 	it("round-trips multibyte UTF-8 content", () => {
 		const value = { emoji: "🦴", accents: "áéíõ" };
 
-		expect(codec.decode(codec.encode(value))).toEqual(value);
+		expect(codec.decode(encoded(codec, value))).toEqual(value);
 	});
 
 	it("writes JSON wire bytes into the destination", () => {
@@ -64,7 +69,7 @@ describe(JsonCodec, () => {
 		],
 		["a proxy", new Proxy({ a: 1 }, {})],
 	])("writes what JSON.stringify writes for %s", (_, value) => {
-		expect(codec.encode(value)).toEqual(utf8.encode(JSON.stringify(value)));
+		expect(encoded(codec, value)).toEqual(utf8.encode(JSON.stringify(value)));
 	});
 
 	it("fills the destination at the payload limit", () => {
@@ -80,7 +85,7 @@ describe(JsonCodec, () => {
 	it("encodes an array nested to the full payload bound", () => {
 		const nested = JSON.parse(nestingText);
 
-		expect(codec.encode(nested)).toEqual(utf8.encode(nestingText));
+		expect(encoded(codec, nested)).toEqual(utf8.encode(nestingText));
 	});
 
 	it("decodes an array nested to the full payload bound", () => {
@@ -110,14 +115,6 @@ describe(JsonCodec, () => {
 				anError(PayloadTooLargeError, { maxBytes: MAX_PAYLOAD_BYTES }),
 			);
 		});
-
-		it("rejects an encoded payload beyond the codec limit", () => {
-			const value = "x".repeat(MAX_PAYLOAD_BYTES - 1);
-
-			expect(() => codec.encode(value)).toThrow(
-				anError(PayloadTooLargeError, { maxBytes: MAX_PAYLOAD_BYTES }),
-			);
-		});
 	});
 
 	describe("when the value has no JSON form", () => {
@@ -126,7 +123,7 @@ describe(JsonCodec, () => {
 			["a function", () => 1],
 			["a symbol", Symbol("event")],
 		])("rejects %s", (_, value) => {
-			expect(() => codec.encode(value)).toThrow(
+			expect(() => encoded(codec, value)).toThrow(
 				anError(JsonEncodingError, { cause: undefined }),
 			);
 		});
@@ -135,7 +132,7 @@ describe(JsonCodec, () => {
 			["a cycle", ((cycle: unknown[]) => cycle.push(cycle) && cycle)([])],
 			["a bigint", 1n],
 		])("rejects %s with the error JSON.stringify threw", (_, value) => {
-			expect(() => codec.encode(value)).toThrow(
+			expect(() => encoded(codec, value)).toThrow(
 				anError(JsonEncodingError, { cause: expect.any(TypeError) }),
 			);
 		});

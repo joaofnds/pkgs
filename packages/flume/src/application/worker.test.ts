@@ -60,6 +60,8 @@ import { Dispatcher } from "./dispatcher";
 import { ServerClock } from "./server-clock";
 import { Worker } from "./worker";
 
+const utf8 = new TextEncoder();
+
 const eventId = new EventId({ producer: "fixture", value: "event" });
 
 function caught(operation: Promise<unknown>): Promise<unknown> {
@@ -261,7 +263,7 @@ describe(Worker, () => {
 		return new Envelope({
 			id: eventId,
 			dispatchedAt: new Date(0),
-			payload: codec.encode(payload),
+			payload: utf8.encode(JSON.stringify(payload)),
 		}).toBytes();
 	}
 
@@ -897,7 +899,7 @@ describe(Worker, () => {
 		const body = new Envelope({
 			id: eventId,
 			dispatchedAt: new Date(1000),
-			payload: codec.encode({ x: 1 }),
+			payload: utf8.encode(JSON.stringify({ x: 1 })),
 		}).toBytes();
 
 		await broker.deliverFresh(sub, { id: "1", body });
@@ -1788,7 +1790,7 @@ describe(Worker, () => {
 		const body = new Envelope({
 			id: eventId,
 			dispatchedAt,
-			payload: codec.encode({ a: 1 }),
+			payload: utf8.encode(JSON.stringify({ a: 1 })),
 		}).toBytes();
 
 		await broker.deliverFresh(sub, { id: "42-0", body });

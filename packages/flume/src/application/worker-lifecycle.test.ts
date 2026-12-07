@@ -35,6 +35,8 @@ import { SubscriptionTerms } from "./governing-terms";
 import { ServerClock } from "./server-clock";
 import { Worker } from "./worker";
 
+const utf8 = new TextEncoder();
+
 const topic = new Topic("jobs");
 
 function subscription(name: string) {
@@ -957,7 +959,7 @@ describe(Worker, () => {
 			const frame = new Envelope({
 				id: new EventId({ producer: "fixture", value: "job" }),
 				dispatchedAt: new Date(0),
-				payload: new JsonCodec().encode("invoice"),
+				payload: utf8.encode(JSON.stringify("invoice")),
 			});
 			const message = new FakeDeliveredMessage({
 				topic,
