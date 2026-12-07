@@ -1435,7 +1435,13 @@ describe(RedisRetentionSweep, () => {
 	}
 
 	/** How often the server refused `user` a command on `key`. */
-	async function deniedOn(user: string, key: string): Promise<number> {
+	async function deniedOn({
+		user,
+		key,
+	}: {
+		readonly user: string;
+		readonly key: string;
+	}): Promise<number> {
 		const entries = await control.aclLog();
 		return entries
 			.filter(({ username, object }) => username === user && object === key)
@@ -1564,7 +1570,10 @@ describe(RedisRetentionSweep, () => {
 
 			expect({
 				later,
-				refusedTrims: await deniedOn(user.name, topicStreamKey(topic)),
+				refusedTrims: await deniedOn({
+					user: user.name,
+					key: topicStreamKey(topic),
+				}),
 			}).toEqual({ later: "swept", refusedTrims: 1 });
 		});
 

@@ -88,8 +88,7 @@ describe("RedisBroker memory guard", () => {
 
 	async function refusedWithin(
 		flume: Flume,
-		topic: string,
-		reason: string,
+		{ topic, reason }: { readonly topic: string; readonly reason: string },
 	): Promise<number> {
 		const startedAt = performance.now();
 		await pollUntil(
@@ -107,7 +106,7 @@ describe("RedisBroker memory guard", () => {
 		await flume.emit(topic, 1);
 
 		await using _ = await memoryNearMaxmemory();
-		const elapsedMs = await refusedWithin(flume, topic, "memory");
+		const elapsedMs = await refusedWithin(flume, { topic, reason: "memory" });
 
 		expect(elapsedMs).toBeLessThan(REFUSAL_WITHIN_MS);
 	});
@@ -119,7 +118,10 @@ describe("RedisBroker memory guard", () => {
 		await flume.emit(topic, 1);
 
 		await using _ = await serverConfig({ "maxmemory-policy": "allkeys-lru" });
-		const elapsedMs = await refusedWithin(flume, topic, "eviction-policy");
+		const elapsedMs = await refusedWithin(flume, {
+			topic,
+			reason: "eviction-policy",
+		});
 
 		expect(elapsedMs).toBeLessThan(REFUSAL_WITHIN_MS);
 	});
@@ -143,7 +145,7 @@ describe("RedisBroker memory guard", () => {
 		await using reload = await new ServerFaults(inspector).slowReload(
 			async () => {
 				nearMaxmemory.use(await memoryNearMaxmemory());
-				await refusedWithin(flume, topic, "memory");
+				await refusedWithin(flume, { topic, reason: "memory" });
 			},
 		);
 
@@ -175,7 +177,7 @@ describe("RedisBroker memory guard", () => {
 		await flume.emit(topic, "order-1");
 		await charging.promise;
 		await using _ = await memoryNearMaxmemory();
-		await refusedWithin(flume, topic, "memory");
+		await refusedWithin(flume, { topic, reason: "memory" });
 
 		fails.resolve();
 

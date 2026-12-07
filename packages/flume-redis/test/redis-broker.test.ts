@@ -136,8 +136,7 @@ const CLAIM_STAMP_SLACK_MS = 10;
  */
 function claimsThatTrimmed(
 	commands: readonly MonitoredCommand[],
-	key: string,
-	stream: string,
+	{ key, stream }: { readonly key: string; readonly stream: string },
 ): MonitoredCommand[] {
 	const lastClaim = new Map<string, MonitoredCommand>();
 	const granted: MonitoredCommand[] = [];
@@ -2361,11 +2360,10 @@ describe("RedisBroker", () => {
 					publishRoundsTrimmedAway(instances, topic, 3),
 				);
 
-				const claims = claimsThatTrimmed(
-					commands,
-					acknowledgedTrimKey(topic, stream),
+				const claims = claimsThatTrimmed(commands, {
+					key: acknowledgedTrimKey(topic, stream),
 					stream,
-				);
+				});
 				expect(claims.length).toBeGreaterThanOrEqual(2);
 				expect(shortestGapMs(claims)).toBeGreaterThanOrEqual(
 					ACKNOWLEDGED_TRIM_PERIOD_MS - CLAIM_STAMP_SLACK_MS,
@@ -2612,7 +2610,12 @@ describe("RedisBroker", () => {
 					return delivered[0];
 				}
 
-				function claimElsewhere(stream: string, id: string) {
+				interface PendingEntry {
+					readonly stream: string;
+					readonly id: string;
+				}
+
+				function claimElsewhere({ stream, id }: PendingEntry) {
 					return inspector.xClaim(
 						stream,
 						"shipping:label",
@@ -2623,7 +2626,7 @@ describe("RedisBroker", () => {
 					);
 				}
 
-				function handBackStale(stream: string, id: string) {
+				function handBackStale({ stream, id }: PendingEntry) {
 					return inspector.xClaimJustId(
 						stream,
 						"shipping:label",
@@ -2634,7 +2637,7 @@ describe("RedisBroker", () => {
 					);
 				}
 
-				async function idleMs(stream: string, id: string) {
+				async function idleMs({ stream, id }: PendingEntry) {
 					const [entry] = await inspector.xPendingRange(
 						stream,
 						"shipping:label",
@@ -2657,12 +2660,12 @@ describe("RedisBroker", () => {
 				it("finds a delivery another instance claimed fenced, and leaves that claim in place", async () => {
 					const { id, stream, delivered } = await claimed();
 					const msg = await claimedOnce(delivered);
-					await claimElsewhere(stream, id);
+					await claimElsewhere({ stream, id });
 
 					const holds = [await msg.extend(), await msg.nack()];
 
 					expect(holds).toEqual(["fenced", "fenced"]);
-					const idle = await idleMs(stream, id);
+					const idle = await idleMs({ stream, id });
 					expect(idle).toBeGreaterThanOrEqual(OTHER_CLAIM_IDLE_MS);
 					expect(idle).toBeLessThan(DEFAULT_LEASE_MS);
 				});
@@ -2679,8 +2682,8 @@ describe("RedisBroker", () => {
 					using proxy = await FaultProxy.start(brokerUrl());
 					const { id, stream, delivered, claiming } = await claimed(proxy);
 					await claiming;
-					await claimElsewhere(stream, id);
-					await handBackStale(stream, id);
+					await claimElsewhere({ stream, id });
+					await handBackStale({ stream, id });
 
 					proxy.resume();
 					const msg = await claimedOnce(delivered);
@@ -2693,7 +2696,7 @@ describe("RedisBroker", () => {
 					const { id, stream, delivered } = await claimed();
 					const first = await claimedOnce(delivered);
 
-					await handBackStale(stream, id);
+					await handBackStale({ stream, id });
 					await pollUntil(
 						"the released entry is claimed again",
 						() => delivered.length === 2,

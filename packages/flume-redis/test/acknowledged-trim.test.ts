@@ -71,11 +71,15 @@ describe("AcknowledgedTrim", () => {
 		return ids;
 	}
 
-	async function groupHolding(
-		stream: string,
-		group: string,
-		read: number,
-	): Promise<string[]> {
+	async function groupHolding({
+		stream,
+		group,
+		read,
+	}: {
+		readonly stream: string;
+		readonly group: string;
+		readonly read: number;
+	}): Promise<string[]> {
 		await control.xGroupCreate(stream, group, "0");
 		if (read === 0) return [];
 
@@ -103,7 +107,11 @@ describe("AcknowledgedTrim", () => {
 	it("removes what every group acknowledged, up to the first entry one still has pending", async () => {
 		const { topic, stream } = uniqueStream();
 		const ids = await appended(stream, 3);
-		const [first, second] = await groupHolding(stream, "billing:charge", 3);
+		const [first, second] = await groupHolding({
+			stream,
+			group: "billing:charge",
+			read: 3,
+		});
 		await control.xAck(stream, "billing:charge", [first, second]);
 
 		await trimmed(trimOf(topic, stream));
@@ -114,9 +122,13 @@ describe("AcknowledgedTrim", () => {
 	it("keeps what one group has yet to read", async () => {
 		const { topic, stream } = uniqueStream();
 		const ids = await appended(stream, 3);
-		const read = await groupHolding(stream, "billing:charge", 3);
+		const read = await groupHolding({
+			stream,
+			group: "billing:charge",
+			read: 3,
+		});
 		await control.xAck(stream, "billing:charge", read);
-		await groupHolding(stream, "billing:audit", 1);
+		await groupHolding({ stream, group: "billing:audit", read: 1 });
 
 		await trimmed(trimOf(topic, stream));
 
@@ -149,9 +161,13 @@ describe("AcknowledgedTrim", () => {
 	it("trims to the groups that remain when a group is destroyed while it reads", async () => {
 		const { topic, stream } = uniqueStream();
 		const ids = await appended(stream, 4);
-		const charged = await groupHolding(stream, "billing:charge", 2);
+		const charged = await groupHolding({
+			stream,
+			group: "billing:charge",
+			read: 2,
+		});
 		await control.xAck(stream, "billing:charge", charged);
-		await groupHolding(stream, "billing:audit", 1);
+		await groupHolding({ stream, group: "billing:audit", read: 1 });
 		const connection = afterGroupsRead(control, async () => {
 			await control.xGroupDestroy(stream, "billing:audit");
 		});
