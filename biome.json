@@ -84,6 +84,29 @@
 		},
 		{
 			"includes": [
+				"packages/flume/src/**",
+				"packages/flume-nats/src/**",
+				"packages/flume-redis/src/**",
+				"packages/flume-tck/src/**",
+				"packages/flume-test-support/src/**",
+				"!**/*.test.ts",
+				"!**/*.test.js"
+			],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"noExcessiveLinesPerFunction": {
+							"level": "error",
+							"options": {
+								"maxLines": 70
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
 				"packages/flume/src/clock/system-clock.ts",
 				"packages/flume/src/random/system-random.ts"
 			],
