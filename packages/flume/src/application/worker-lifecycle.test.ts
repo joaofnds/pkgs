@@ -20,7 +20,6 @@ import {
 	WorkerRollbackFailedError,
 	WorkerStopFailedError,
 } from "../index";
-import { ConsumerBindingError } from "../ports/consumer-binding-error";
 import { anError } from "../test-support/an-error";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -359,11 +358,11 @@ describe(Worker, () => {
 			});
 		});
 
-		describe("when an admitted subscription's prepare is refused", () => {
-			const refusal = new ConsumerBindingError("refused", new Error("denied"));
+		describe("when an admitted subscription's prepare fails", () => {
+			const failure = new Error("denied");
 			let probe: FakeProbe;
 			let sibling: SubscriptionHealth;
-			let refused: SubscriptionHealth;
+			let failed: SubscriptionHealth;
 			let admission: unknown;
 
 			beforeEach(async () => {
@@ -373,13 +372,13 @@ describe(Worker, () => {
 					bySubscription({
 						sibling: () => handle(),
 						waiting: () => {
-							throw refusal;
+							throw failure;
 						},
 					}),
 					probe,
 				);
 				sibling = run.register(subscription("sibling"));
-				refused = run.register(waiting);
+				failed = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
 					ended: [],
@@ -396,17 +395,17 @@ describe(Worker, () => {
 				expect(admission).toBeUndefined();
 			});
 
-			it("ends the subscription with the refusal", () => {
-				expect(refused.state).toMatchObject({
+			it("ends the subscription with the failure", () => {
+				expect(failed.state).toMatchObject({
 					status: "terminal",
-					reason: "refused",
-					cause: refusal.cause,
+					reason: "failed",
+					cause: failure,
 				});
 			});
 
 			it("reports the subscription's end", () => {
 				expect(probe.subscriptionEndings).toMatchObject([
-					{ topic: "jobs", subscription: "waiting", reason: "refused" },
+					{ topic: "jobs", subscription: "waiting", reason: "failed" },
 				]);
 			});
 
@@ -791,7 +790,7 @@ describe(Worker, () => {
 			expect(activity).toEqual(["stopped"]);
 		});
 
-		describe("when a binding is refused and the cleanup of another fails", () => {
+		describe("when a binding fails and the cleanup of another fails", () => {
 			const denied = new Error("subscription inspection refused");
 			const cleanup = new Error("close failed");
 			let run: Worker;
@@ -806,7 +805,7 @@ describe(Worker, () => {
 								throw cleanup;
 							}),
 						second: () => {
-							throw new ConsumerBindingError("refused", denied);
+							throw denied;
 						},
 					}),
 				);
@@ -820,13 +819,10 @@ describe(Worker, () => {
 				await start;
 			});
 
-			it("fails the startup naming the refusal and the cleanup failure apart", async () => {
+			it("fails the startup naming the binding failure and the cleanup failure apart", async () => {
 				expect(await start).toEqual(
 					anError(WorkerRollbackFailedError, {
-						failure: anError(ConsumerBindingError, {
-							reason: "refused",
-							cause: denied,
-						}),
+						failure: denied,
 						rollback: anError(WorkerStopFailedError, {
 							errors: [
 								anError(ConsumerStopFailedError, {
@@ -839,17 +835,17 @@ describe(Worker, () => {
 				);
 			});
 
-			it("ends the refused subscription with the refusal", async () => {
+			it("ends the failed subscription with its failure", async () => {
 				expect(await failed.terminal).toMatchObject({
 					name: "second",
-					reason: "refused",
+					reason: "failed",
 					cause: denied,
 				});
 			});
 
-			it("ends the worker with the refusal and the cleanup failure", async () => {
+			it("ends the worker with the binding failure and the cleanup failure", async () => {
 				expect(await run.ended).toMatchObject({
-					reason: "refused",
+					reason: "failed",
 					cleanupErrors: [{ subscription: "first", cause: cleanup }],
 				});
 			});

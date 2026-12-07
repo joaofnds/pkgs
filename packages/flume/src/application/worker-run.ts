@@ -5,7 +5,6 @@ import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topology-entry";
 import { Consumer, DeliveredMessage } from "../ports/consumer";
-import { ConsumerBindingError } from "../ports/consumer-binding-error";
 import { ConsumerFailure } from "../ports/consumer-observation";
 import { ParkingLostError } from "../ports/parking-lost-error";
 import { LostResource, LostResources } from "../ports/retention-sweep";
@@ -379,8 +378,5 @@ function endingOf(end: TopologyEnd): SubscriptionEnding {
 }
 
 function bindingFailure(cause: unknown): ConsumerFailure {
-	if (cause instanceof ConsumerBindingError)
-		return { status: "terminal", reason: cause.reason, cause: cause.cause };
-
 	return { status: "terminal", reason: "failed", cause };
 }

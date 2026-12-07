@@ -37,7 +37,6 @@ import {
 	WorkerAlreadyStartedError,
 	WorkerStopFailedError,
 } from "../index";
-import { ConsumerBindingError } from "../ports/consumer-binding-error";
 import { anError } from "../test-support/an-error";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
@@ -2491,8 +2490,8 @@ describe(Worker, () => {
 			);
 		});
 
-		describe("after a refused start", () => {
-			const refusal = new ConsumerBindingError("refused", new Error("denied"));
+		describe("after a failed start", () => {
+			const failure = new Error("denied");
 			let prepared: PreparedConsumer[];
 			let w: Worker;
 
@@ -2501,7 +2500,7 @@ describe(Worker, () => {
 				w = worker({
 					consumer: {
 						async prepare(binding, lease, deliver) {
-							if (binding.name === "refused") throw refusal;
+							if (binding.name === "failing") throw failure;
 
 							const consumer = await broker.prepare(binding, lease, deliver);
 							prepared.push(consumer);
@@ -2510,7 +2509,7 @@ describe(Worker, () => {
 					},
 				});
 				w.register(subscription({ name: "sibling" }));
-				w.register(subscription({ name: "refused" }));
+				w.register(subscription({ name: "failing" }));
 				await caught(w.start());
 			});
 
@@ -2528,10 +2527,10 @@ describe(Worker, () => {
 				]);
 			});
 
-			it("ends terminal with the refusal", async () => {
+			it("ends terminal with the binding failure", async () => {
 				expect(await w.ended).toMatchObject({
 					status: "terminal",
-					reason: "refused",
+					reason: "failed",
 				});
 			});
 		});
