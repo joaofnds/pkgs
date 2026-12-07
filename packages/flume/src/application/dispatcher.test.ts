@@ -628,7 +628,7 @@ describe(Dispatcher, () => {
 
 		function emitEvenFramesLeavingOne(): Promise<void>[] {
 			return Array.from({ length: PUBLISH_WINDOW_MAX_COUNT - 1 }, (_, index) =>
-				emitFrame({ index: index, frameBytes: evenFrameBytes }),
+				emitFrame({ index, frameBytes: evenFrameBytes }),
 			);
 		}
 

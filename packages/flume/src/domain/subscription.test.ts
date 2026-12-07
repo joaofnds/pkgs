@@ -249,7 +249,7 @@ describe(Subscription, () => {
 			["not a number", Number.NaN],
 		])("refuses %s slots", (_, slots) => {
 			expect(() =>
-				subscription({ topic: "orders", name: "charge", slots: slots }),
+				subscription({ topic: "orders", name: "charge", slots }),
 			).toThrow(
 				anError(InvalidFlumeConfigurationError, {
 					field: "subscription.slots",

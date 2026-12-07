@@ -881,12 +881,12 @@ describe(Worker, () => {
 			expect(msg.nacked).toBe(false);
 		});
 
-		it("reports it processed", () => {
+		it("reports it handled", () => {
 			expect(probe.handledCalls).toHaveLength(1);
 		});
 	});
 
-	it("reports handler duration and end-to-end latency on a processed message", async () => {
+	it("reports handler duration and end-to-end latency on a handled message", async () => {
 		clock.set(new Date(1500));
 		const sub = subscription({
 			handler: {
@@ -1381,7 +1381,7 @@ describe(Worker, () => {
 				expect(delivered.acked).toBe(true);
 			});
 
-			it("reports it processed once the handler succeeds", async () => {
+			it("reports it handled once the handler succeeds", async () => {
 				release.resolve();
 				await pending;
 
@@ -2259,7 +2259,7 @@ describe(Worker, () => {
 			expect([msg.acked, msg.nacked]).toEqual([false, false]);
 		});
 
-		it("reports ackFailed instead of processed or failed", async () => {
+		it("reports ackFailed instead of handled or failed", async () => {
 			const sub = subscription();
 			await running(sub);
 			broker.failAcksWith(ackError);
@@ -2336,7 +2336,7 @@ describe(Worker, () => {
 	});
 
 	describe("when the probe throws", () => {
-		it("still acks a processed message", async () => {
+		it("still acks a handled message", async () => {
 			const sub = subscription();
 			await running(sub, { probe: new ThrowingProbe() });
 
@@ -2418,7 +2418,7 @@ describe(Worker, () => {
 			order = new OrderProbe();
 		});
 
-		it("acks before reporting a processed message", async () => {
+		it("acks before reporting a handled message", async () => {
 			const sub = subscription();
 			await running(sub, { probe: order, consumer: order.observe(broker) });
 

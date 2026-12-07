@@ -5534,12 +5534,10 @@ describe(Flume, () => {
 					const before = signal.aborted;
 					clock.advance(1);
 					await nextTurn();
-
-					expect({ before, at: signal.aborted }).toEqual({
-						before: false,
-						at: true,
-					});
+					const at = signal.aborted;
 					await stopping;
+
+					expect({ before, at }).toEqual({ before: false, at: true });
 				},
 			);
 
@@ -5547,7 +5545,7 @@ describe(Flume, () => {
 				const { signal, stopping } = await stoppingWhileHandling(5_000);
 
 				clock.advance(4_000);
-				await nextTurn();
+				await stopping;
 
 				expect(signal.reason).toEqual(
 					anError(DeadlineExceededError, {
@@ -5555,7 +5553,6 @@ describe(Flume, () => {
 						deadlineMs: 5_000,
 					}),
 				);
-				await stopping;
 			});
 		});
 
