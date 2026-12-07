@@ -177,5 +177,18 @@ describe(EntryReread, () => {
 
 			expect(clock.pendingTimers).toBe(0);
 		});
+
+		it("hands over nothing the re-read finds after the stop", async () => {
+			reread.start();
+			store.hold();
+			clock.advance(60_000);
+			store.failNextRead(new Error("connection closed"));
+
+			reread.stop();
+			store.release();
+			await nextTurn();
+
+			expect(reads).toEqual([]);
+		});
 	});
 });

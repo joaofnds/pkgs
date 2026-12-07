@@ -5587,6 +5587,21 @@ describe(Flume, () => {
 			});
 		});
 
+		it("reports no failure of a topology re-read its close ended", async () => {
+			flume.topic("orders");
+			await flume.start();
+			broker.holdTopology();
+			clock.advance(DECLARATION_REREAD_PERIOD_MS);
+			await nextTurn();
+			const stopping = rejectionOf(flume.stop());
+
+			clock.advance(30_000);
+			await stopping;
+			await nextTurn();
+
+			expect(probe.topologyRereadFailures).toEqual([]);
+		});
+
 		describe("while a handler runs", () => {
 			async function stoppingWhileHandling(stopDeadlineMs: number) {
 				const entered = Promise.withResolvers<AbortSignal>();

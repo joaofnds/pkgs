@@ -39,11 +39,12 @@ export class EntryReread {
 	}
 
 	private async reread(): Promise<void> {
-		await this.observe().then(
-			(observation) => this.options.read(observation),
-			(cause: unknown) => this.options.failed(cause),
-		);
-		if (!this.stopped) this.schedule();
+		const [observed] = await Promise.allSettled([this.observe()]);
+		if (this.stopped) return;
+
+		if (observed.status === "fulfilled") this.options.read(observed.value);
+		else this.options.failed(observed.reason);
+		this.schedule();
 	}
 
 	private async observe(): Promise<TopologyObservation> {
