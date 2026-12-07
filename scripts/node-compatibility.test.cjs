@@ -166,7 +166,7 @@ describe("flume consumer", () => {
 			{ event: "flume.published", topic: "orders" },
 		);
 		assert.deepEqual(lines.map(({ event }) => event).sort(), [
-			"flume.processed",
+			"flume.handled",
 			"flume.published",
 		]);
 	});
