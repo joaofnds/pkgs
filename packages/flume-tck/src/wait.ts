@@ -44,6 +44,23 @@ export class ConditionWait {
 		return waiting.promise;
 	}
 
+	/** Runs `work` with a signal that aborts with `ConditionTimeoutError` once the delivery timeout passes. */
+	async within<T>(
+		condition: string,
+		work: (signal: AbortSignal) => Promise<T>,
+	): Promise<T> {
+		const deadline = new AbortController();
+		const cancel = this.clock.after(this.withinMs, () =>
+			deadline.abort(new ConditionTimeoutError(condition, this.withinMs)),
+		);
+
+		try {
+			return await work(deadline.signal);
+		} finally {
+			cancel();
+		}
+	}
+
 	poll(
 		condition: string,
 		met: () => boolean,

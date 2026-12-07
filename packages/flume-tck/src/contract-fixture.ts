@@ -49,6 +49,14 @@ import { ConditionWait } from "./wait";
 const NAMESPACE = "tck";
 const READ_AGAIN_MS = 50;
 
+function rejections(
+	settled: readonly PromiseSettledResult<unknown>[],
+): unknown[] {
+	return settled.flatMap((result) =>
+		result.status === "rejected" ? [result.reason] : [],
+	);
+}
+
 function readAgainLater(): Promise<void> {
 	const later = Promise.withResolvers<void>();
 	new SystemClock().after(READ_AGAIN_MS, () => later.resolve());
@@ -192,13 +200,24 @@ export class ContractFixture {
 			Array.from({ length: count }, () => this.connectDirect()),
 		);
 
-		try {
-			return await use(brokers);
-		} finally {
-			await Promise.all(
-				brokers.map((broker) => broker.close(new AbortController().signal)),
-			);
-		}
+		const [used] = await Promise.allSettled([use(brokers)]);
+		const failures = rejections([used, ...(await this.closed(brokers))]);
+
+		if (used.status === "rejected" || failures.length > 0)
+			throw new AggregateError(failures, "the direct brokers did not finish");
+		return used.value;
+	}
+
+	private closed(
+		brokers: readonly Broker[],
+	): Promise<PromiseSettledResult<void>[]> {
+		return Promise.allSettled(
+			brokers.map((broker) =>
+				this.wait.within("the direct broker closes", (signal) =>
+					broker.close(signal),
+				),
+			),
+		);
 	}
 
 	handler(
@@ -632,12 +651,15 @@ export class ContractFixture {
 			...this.instances.map((instance) => instance.stop()),
 			...this.consumers.map((consumer) => consumer.stop()),
 		]);
-		const closes = await Promise.allSettled([
-			this.direct?.then((broker) => broker.close(new AbortController().signal)),
-		]);
-		const failures = [...allows, ...stops, ...closes].flatMap((stop) =>
-			stop.status === "rejected" ? [stop.reason] : [],
+		const connects = await Promise.allSettled(
+			this.direct === undefined ? [] : [this.direct],
 		);
+		const closes = await this.closed(
+			connects.flatMap((connect) =>
+				connect.status === "fulfilled" ? [connect.value] : [],
+			),
+		);
+		const failures = rejections([...allows, ...stops, ...connects, ...closes]);
 
 		if (failures.length > 0)
 			throw new AggregateError(failures, "the contract fixture did not stop");
