@@ -26,6 +26,8 @@ import { HandlerRun } from "./handler-run";
 import { LeaseExtender } from "./lease-extender";
 import { TopicRetention } from "./topic-retention";
 
+const CUT = Symbol("cut");
+
 export class WorkerAttempt {
 	private instanceId?: string;
 	private invoked = false;
@@ -149,14 +151,14 @@ export class WorkerAttempt {
 	}
 
 	private async handle(event: Event, signal: AbortSignal): Promise<void> {
-		const cut = Promise.withResolvers<"cut">();
-		const onCut = () => cut.resolve("cut");
+		const cut = Promise.withResolvers<typeof CUT>();
+		const onCut = () => cut.resolve(CUT);
 		this.cutoff.addEventListener("abort", onCut, { once: true });
 		const handling = Promise.try(() =>
 			this.sub.handler.handle(event, Object.freeze({ signal })),
 		);
 		try {
-			if ((await Promise.race([handling, cut.promise])) !== "cut") return;
+			if ((await Promise.race([handling, cut.promise])) !== CUT) return;
 		} finally {
 			this.cutoff.removeEventListener("abort", onCut);
 		}

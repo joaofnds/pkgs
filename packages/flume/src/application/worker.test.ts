@@ -1069,6 +1069,24 @@ describe(Worker, () => {
 		});
 	});
 
+	it("acknowledges a delivery whose handler resolves with any value", async () => {
+		const sub = subscription({
+			handler: { handle: () => Promise.resolve("cut") as Promise<never> },
+		});
+		await running(sub);
+
+		const msg = await broker.deliverFresh(sub, {
+			id: "1",
+			body: envelopeBytes({}),
+		});
+
+		expect(settlementOf(msg)).toEqual({
+			acked: true,
+			nacked: false,
+			parked: false,
+		});
+	});
+
 	describe("when stopped while a handler runs", () => {
 		let finish: PromiseWithResolvers<void>;
 		let signal: AbortSignal;
