@@ -7,7 +7,7 @@ import {
 	TopicSweep,
 } from "@joaofnds/flume";
 import { BrokerDecorator } from "../../src/broker-decorator";
-import { RetentionSweepDecorator } from "../retention-sweep-decorator";
+import { RetentionSweepDecorator } from "../../src/retention-sweep-decorator";
 
 interface LastCount {
 	readonly by: Broker;

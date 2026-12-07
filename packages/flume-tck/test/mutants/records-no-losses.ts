@@ -4,7 +4,7 @@ import {
 	SubscriptionAddress,
 } from "@joaofnds/flume";
 import { BrokerDecorator } from "../../src/broker-decorator";
-import { RetentionSweepDecorator } from "../retention-sweep-decorator";
+import { RetentionSweepDecorator } from "../../src/retention-sweep-decorator";
 
 class LossForgettingSweep extends RetentionSweepDecorator {
 	override async lost(

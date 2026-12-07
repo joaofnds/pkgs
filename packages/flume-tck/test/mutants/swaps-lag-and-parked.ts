@@ -1,6 +1,6 @@
 import { RetentionSweep, SubscriptionBacklog, Topic } from "@joaofnds/flume";
 import { BrokerDecorator } from "../../src/broker-decorator";
-import { RetentionSweepDecorator } from "../retention-sweep-decorator";
+import { RetentionSweepDecorator } from "../../src/retention-sweep-decorator";
 
 class SwappedBacklog extends RetentionSweepDecorator {
 	override async backlog(
