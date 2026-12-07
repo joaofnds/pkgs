@@ -6,6 +6,7 @@ import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import { DEFAULT_PARKING_AGE_MS } from "../domain/subscription";
 import {
 	CloseIncompleteError,
+	ConsumerStopFailedError,
 	DeadlineExceededError,
 	DeclarationIncompleteError,
 	DeliveryMode,
@@ -215,6 +216,25 @@ describe(Flume, () => {
 	afterEach(() =>
 		Promise.all([flume.stop(), ...owners.map((owner) => owner.stop())]),
 	);
+
+	function failingToStartAndToRollBack(): Flume {
+		const failing = new Flume({
+			namespace: "billing",
+			broker: server.connect,
+			clock,
+			probe: new FakeProbe(),
+		});
+		const failingBroker = server.broker(failing.instanceId);
+		failing.topic("orders");
+		failing.on("orders", "charge", new RecordingHandler());
+		failing.on("orders", "refund", new RecordingHandler());
+		failingBroker.failPrepares(
+			(sub) => sub.name === "refund",
+			new Error("NOPERM this user has no permissions to run XGROUP"),
+		);
+		failingBroker.holdConsumerStops();
+		return failing;
+	}
 
 	async function declaredByAnotherNamespace(topic: string): Promise<void> {
 		const owner = new Flume({
@@ -3690,6 +3710,23 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when a failed start's rollback waits on a consumer stop", () => {
+			it("rejects at its deadline", async () => {
+				const failing = failingToStartAndToRollBack();
+				const starting = rejectionOf(failing.start({ deadlineMs: 1_000 }));
+				await nextTurn();
+
+				clock.advance(1_000);
+
+				expect(await starting).toEqual(
+					anError(DeadlineExceededError, {
+						operation: "start",
+						deadlineMs: 1_000,
+					}),
+				);
+			});
+		});
+
 		describe("when the broker holds a subscription's consumer preparation", () => {
 			let charge: SubscriptionHealth;
 
@@ -3713,13 +3750,13 @@ describe(Flume, () => {
 				);
 			});
 
-			it("leaves the subscription stopped at its deadline", async () => {
+			it("leaves the subscription stopped once its deadline closes the broker", async () => {
 				const starting = rejectionOf(flume.start({ deadlineMs: 1_000 }));
 				await nextTurn();
-
 				clock.advance(1_000);
 
 				await starting;
+				await nextTurn();
 
 				expect(charge.state).toEqual({ status: "stopped" });
 			});
@@ -5718,43 +5755,21 @@ describe(Flume, () => {
 			});
 		});
 
-		describe("when a failed start is still rolling back at the stop deadline", () => {
-			let stopping: Promise<unknown>;
-
-			beforeEach(async () => {
-				const failed = new Flume({
-					namespace: "billing",
-					broker: server.connect,
-					clock,
-					probe: new FakeProbe(),
-				});
-				const failedBroker = server.broker(failed.instanceId);
-				failed.topic("orders");
-				failed.on("orders", "charge", new RecordingHandler());
-				failed.on("orders", "refund", new RecordingHandler());
-				failedBroker.failPrepares(
-					(sub) => sub.name === "refund",
-					new Error("NOPERM this user has no permissions to run XGROUP"),
-				);
-				failedBroker.holdConsumerStops();
-				void rejectionOf(failed.start());
+		describe("when a failed start's rollback waits on a consumer stop", () => {
+			it("rejects without waiting for its deadline, naming the consumer the rollback left", async () => {
+				const failing = failingToStartAndToRollBack();
+				void rejectionOf(failing.start());
 				await nextTurn();
-				stopping = rejectionOf(failed.stop());
-				await nextTurn();
-			});
 
-			afterEach(async () => {
-				clock.advance(30_000);
-				await stopping;
-			});
+				const rejection = await rejectionOf(failing.stop());
 
-			it("rejects at the stop deadline", async () => {
-				clock.advance(30_000);
-
-				expect(await stopping).toEqual(
-					anError(DeadlineExceededError, {
-						operation: "stop",
-						deadlineMs: 30_000,
+				expect(rejection).toEqual(
+					anError(WorkerStopFailedError, {
+						errors: [
+							anError(ConsumerStopFailedError, {
+								subscription: "charge",
+							}),
+						],
 					}),
 				);
 			});

@@ -624,10 +624,7 @@ export class Flume {
 		this.stopping.abort(new FlumeStoppedError());
 
 		try {
-			await untilAborted(
-				this.running ?? Promise.resolve(),
-				timers.deadline,
-			).catch(() => {});
+			await this.running?.catch(() => {});
 			const [release] = await Promise.allSettled([this.release(timers)]);
 			const [close] = await Promise.allSettled([
 				this.broker.close(timers.deadline),
@@ -870,8 +867,11 @@ export class Flume {
 			this.declaredTopics.govern(retentions);
 
 			const refused = refusedPositions.map(({ subscription }) => subscription);
-			await this.worker.start(
-				{ waiting: [...waiting, ...refused], ended, terms, retentions },
+			await untilAborted(
+				this.worker.start(
+					{ waiting: [...waiting, ...refused], ended, terms, retentions },
+					signal,
+				),
 				signal,
 			);
 			this.declarationWait.start(waiting, mode);
