@@ -13,24 +13,23 @@ choice.
   broker may already have applied an acknowledgement whose reply was lost.
   The worker reports the failure through `Probe.ackFailed`. A later delivery
   can repeat an effect that already succeeded.
-- **nack** — the message stays pending for later redelivery. In flume-redis a
-  documented no-op: the reclaim loop redelivers after `minIdleTime`.
+- **hand back** returns a delivery to the broker unsettled, counting the
+  attempt, so a reader can take it again once an optional delay passes:
+  `XCLAIM ... IDLE <idle> JUSTID` on Redis, `nak()` on JetStream. Port:
+  `DeliveredMessage.nack()`.
 - **at-least-once** — the delivery guarantee: a message may be delivered and
   processed more than once, never silently dropped. Handlers are expected to be
   idempotent.
 - **fresh delivery** — a first read (`XREADGROUP >`); `deliveryCount` is 1 by
   definition, with no broker round-trip.
-- **redelivery / reclaim** — the adapter re-delivering a pending message
-  (Redis: `XAUTOCLAIM` after `minIdleTime`); the broker supplies the authoritative
-  `deliveryCount`. Retry *policy* is the core's; retry *mechanics* are the adapter's.
+- **redelivery / reclaim** — a delivery returning to a reader once it has been
+  idle for the lease (Redis: a read cycle claims it with `XCLAIM`) or after
+  `ack_wait` (JetStream). The broker supplies the authoritative `deliveryCount`.
+  Retry *policy* is the core's; retry *mechanics* are the adapter's.
 - **retry budget / exhaustion** counts broker deliveries eligible for a handler
   attempt. A broker can increment the count before a handler starts. When the
   delivery count exceeds `maxAttempts`, the worker parks the original without
   invoking the handler on that delivery.
-- **reconnect budget** limits attempts by the broker client to restore an
-  existing connection. When it is exhausted, an enabled managed replacement
-  policy can start a new client for the same topology, subject to its own
-  rate, concurrency and time limits. Message redelivery has a separate budget.
 - **stop request**: the host asking for its subscriptions to end, through `stop()`. A
   subscription that ends without one has ended on its own, and is reported through
   `subscriptionEnded`.
@@ -65,8 +64,6 @@ choice.
   deduplication on, which is off by default. The topic's owner declares it, from 1 second to 1 day and
   at most the topic's age. It defaults to 2 minutes, or to the age when that is
   shorter.
-- **topology generation** is a named set of broker resources with independent
-  delivery positions.
 - **retire** ends a topic or subscription for good. A subscription is retired
   from its namespace once no deploy registers it, and a topic only by its owner
   once each of its subscriptions is retired. The broker resources are deleted
@@ -86,8 +83,9 @@ choice.
   topologyRereadFailed, readFailed, subscriptionEnded, ackFailed and sweepFailed.
   Guarded intrinsically (`GuardedProbe`); best-effort, never load-bearing.
 - **BrokerProbe (adapter)** — each adapter's operational port: its connection
-  events, and the faults of its own that no business event covers. Kept off the
-  core Probe so broker mechanics never leak through the hexagonal port.
+  events and, on Redis, `memoryUnbounded`, `nodeSizeUnknown` and
+  `confirmUnreachable`. It reports no reclaim, health check or stall. Kept off
+  the core Probe so broker mechanics never leak through the hexagonal port.
 - **symptom vs cause** — the log-level rule (`ProbeLogger` TSDoc,
   `.boris/CONTEXT.md`): a member reporting impact is a symptom and logs at
   `error`; a cause flume works around on its own may log at `warn` only when its
