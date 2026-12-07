@@ -12,9 +12,10 @@ type Phase = "plain" | "watched" | "queued";
 interface Connection {
 	name: string;
 	phase: Phase;
-	previous: string;
+	handshaking: boolean;
 }
 
+const HANDSHAKE_OPENERS = new Set(["AUTH", "HELLO", "CLIENT SETNAME"]);
 const KEY_KIND = /^flume:\{[^}]*\}:([a-z]+)/;
 const WITH_SUBCOMMAND = new Set([
 	"CLIENT",
@@ -30,25 +31,36 @@ export class SentCommands {
 
 	read(line: string): SentCommand {
 		const { address, args } = parseMonitorLine(line);
-		const connection = this.connectionAt(address);
 		const command = commandName(args);
+		const connection = this.connectionSending(address, command, args);
 		const signature = signatureOf(connection.phase, command, args);
 
 		if (command === "CLIENT SETNAME") connection.name = args[2] ?? "";
-		else if (isUnnamedHandshake(command, args, connection.previous))
-			connection.name = "";
-		connection.previous = command;
+		if (isLibraryVersion(command, args)) connection.handshaking = false;
 		connection.phase = phaseAfter(connection.phase, command);
 
 		return { connection: connection.name, signature };
 	}
 
-	private connectionAt(address: string): Connection {
+	/** A handshake command on an address whose connection finished its own handshake opens a new connection there, since a closed connection's address may be reused. */
+	private connectionSending(
+		address: string,
+		command: string,
+		args: readonly string[],
+	): Connection {
+		const opensHandshake =
+			HANDSHAKE_OPENERS.has(command) || isLibraryVersion(command, args);
 		const known = this.connections.get(address);
-		if (known !== undefined) return known;
+		if (known !== undefined && (known.handshaking || !opensHandshake))
+			return known;
 
-		const connection: Connection = { name: "", phase: "plain", previous: "" };
+		const connection: Connection = {
+			name: "",
+			phase: "plain",
+			handshaking: opensHandshake,
+		};
 		this.connections.set(address, connection);
+
 		return connection;
 	}
 }
@@ -61,17 +73,9 @@ function commandName(args: readonly string[]): string {
 	return `${command} ${subcommand.toUpperCase()}`;
 }
 
-/** node-redis sends `CLIENT SETINFO LIB-VER` in every handshake, right after the `CLIENT SETNAME` of a named connection, so one without it is a new connection with no name, though it may reuse a closed connection's address. */
-function isUnnamedHandshake(
-	command: string,
-	args: readonly string[],
-	previous: string,
-): boolean {
-	return (
-		command === "CLIENT SETINFO" &&
-		args[2]?.toUpperCase() === "LIB-VER" &&
-		previous !== "CLIENT SETNAME"
-	);
+/** node-redis ends every handshake's setup with `CLIENT SETINFO LIB-VER`, named or not, so it opens the handshake of a connection that sends no name. */
+function isLibraryVersion(command: string, args: readonly string[]): boolean {
+	return command === "CLIENT SETINFO" && args[2]?.toUpperCase() === "LIB-VER";
 }
 
 function phaseAfter(phase: Phase, command: string): Phase {

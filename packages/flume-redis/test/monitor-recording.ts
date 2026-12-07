@@ -31,6 +31,7 @@ export class MonitorRecording {
 
 		const taken = this.lines;
 		this.lines = [];
+
 		return taken;
 	}
 

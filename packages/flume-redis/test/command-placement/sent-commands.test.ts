@@ -126,6 +126,18 @@ describe(SentCommands, () => {
 		expect(command.connection).toBe("");
 	});
 
+	it("names a connection whose handshake sends other commands between its name and its library version", () => {
+		const sent = new SentCommands();
+		const address = "10.0.0.1:5000";
+		sent.read(line(address, "CLIENT", "SETNAME", "flume:a1:control"));
+		sent.read(line(address, "SELECT", "1"));
+		sent.read(line(address, "CLIENT", "SETINFO", "LIB-VER", "6.3.1"));
+
+		const command = sent.read(line(address, "TIME"));
+
+		expect(command.connection).toBe("flume:a1:control");
+	});
+
 	describe("when a connection runs a transaction", () => {
 		it("signs what it sends under a WATCH as watched and what MULTI queues as queued", () => {
 			const sent = new SentCommands();
@@ -166,6 +178,26 @@ describe(SentCommands, () => {
 			const command = sent.read(line(address, "GET", "flume:{orders}:topic"));
 
 			expect(command.signature).toBe("GET topic");
+		});
+
+		it("signs what a new connection on the address of one closed inside a transaction sends as sent outside it", () => {
+			const sent = new SentCommands();
+			const address = "10.0.0.1:5000";
+			for (const shake of handshake(address, "flume:a1:transaction"))
+				sent.read(shake);
+			sent.read(line(address, "WATCH", "flume:{orders}:park:ns:billing"));
+
+			const signatures = [
+				...handshake(address, "flume:b2:control"),
+				line(address, "TIME"),
+			].map((sentLine) => sent.read(sentLine).signature);
+
+			expect(signatures).toEqual([
+				"CLIENT SETNAME",
+				"CLIENT SETINFO",
+				"CLIENT SETINFO",
+				"TIME",
+			]);
 		});
 	});
 });

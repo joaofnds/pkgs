@@ -27,10 +27,10 @@
     "build": "bun --bun tsc --build",
     "typecheck": "bun check --no-script -p tsconfig.test.json",
     "pretest": "bun run typecheck",
-    "test": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 --path-ignore-patterns='test/maxmemory/**' --path-ignore-patterns='test/node-size/**' --path-ignore-patterns='test/command-placement/**'",
+    "test": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 --path-ignore-patterns='test/maxmemory/**' --path-ignore-patterns='test/node-size/**' --path-ignore-patterns='test/command-placement/command-placement.test.ts'",
     "test:maxmemory": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 test/maxmemory",
     "test:node-size": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 test/node-size",
-    "test:command-placement": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 test/command-placement"
+    "test:command-placement": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 ./test/command-placement/command-placement.test.ts"
   },
   "peerDependencies": {
     "@joaofnds/flume": "workspace:*",

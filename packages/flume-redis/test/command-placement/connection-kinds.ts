@@ -1,8 +1,15 @@
 import { SentCommand } from "./sent-commands";
 
-/** The connections doc-79 Connections and reconnection gives each instance. */
-export type ConnectionKind =
-	"reading" | "publishing" | "deduplication" | "control" | "transaction";
+/** The connections doc-79 Connections and reconnection gives each instance, in its order. */
+const CONNECTION_KINDS = [
+	"reading",
+	"publishing",
+	"deduplication",
+	"control",
+	"transaction",
+] as const;
+
+export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
 /** A kind of command doc-79 names, by the signatures of the commands it sends. */
 interface CommandKind {
@@ -11,7 +18,7 @@ interface CommandKind {
 }
 
 export interface MisplacedCommand {
-	readonly connection: ConnectionKind;
+	readonly kind: ConnectionKind;
 	readonly signature: string;
 }
 
@@ -30,7 +37,7 @@ const UPKEEP: CommandKind = {
 
 const CONFIRMATION = ["WAIT", "WAITAOF"];
 
-/** doc-79 Connections and reconnection, Redis: the command kinds each connection runs. `MONITOR` shows no admin command, so a run never checks `CONFIG GET` or `CLIENT UNBLOCK`. */
+/** doc-79 Connections and reconnection, Redis: the command kinds each connection runs. `MONITOR` shows no admin command, so a run never checks `CONFIG GET` or `CLIENT UNBLOCK`. A signature two connections share, such as `TIME`, `MULTI`, `UNWATCH`, `WAIT` or `WAITAOF`, passes on either, so a run cannot tell which kind sent it. */
 const COMMAND_KINDS: Record<ConnectionKind, readonly CommandKind[]> = {
 	reading: [
 		{
@@ -282,8 +289,19 @@ export function misplacedCommands(
 		const kind = connectionKindOf(connection);
 		if (kind === undefined || runs(kind, signature)) continue;
 
-		misplaced.set(`${kind} ${signature}`, { connection: kind, signature });
+		misplaced.set(`${kind} ${signature}`, { kind, signature });
 	}
 
 	return [...misplaced.values()];
+}
+
+/** The kinds of flume connection that sent at least one of the commands, in the order doc-79 lists them. */
+export function connectionKindsSeen(
+	sent: readonly SentCommand[],
+): ConnectionKind[] {
+	const seen = new Set(
+		sent.map(({ connection }) => connectionKindOf(connection)),
+	);
+
+	return CONNECTION_KINDS.filter((kind) => seen.has(kind));
 }

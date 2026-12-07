@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { misplacedCommands } from "./connection-kinds";
+import { connectionKindsSeen, misplacedCommands } from "./connection-kinds";
 
 describe(misplacedCommands, () => {
 	it("finds nothing misplaced when each connection sends only what its kinds send", () => {
@@ -25,8 +25,8 @@ describe(misplacedCommands, () => {
 		];
 
 		expect(misplacedCommands(sent)).toEqual([
-			{ connection: "control", signature: "queued XADD park *" },
-			{ connection: "transaction", signature: "XACK stream" },
+			{ kind: "control", signature: "queued XADD park *" },
+			{ kind: "transaction", signature: "XACK stream" },
 		]);
 	});
 
@@ -37,8 +37,8 @@ describe(misplacedCommands, () => {
 		];
 
 		expect(misplacedCommands(sent)).toEqual([
-			{ connection: "publishing", signature: "queued XADD stream *" },
-			{ connection: "deduplication", signature: "XADD stream *" },
+			{ kind: "publishing", signature: "queued XADD stream *" },
+			{ kind: "deduplication", signature: "XADD stream *" },
 		]);
 	});
 
@@ -57,5 +57,18 @@ describe(misplacedCommands, () => {
 		];
 
 		expect(misplacedCommands(sent)).toEqual([]);
+	});
+});
+
+describe(connectionKindsSeen, () => {
+	it("lists each kind of flume connection that sent a command once", () => {
+		const sent = [
+			{ connection: "flume:a1:control", signature: "TIME" },
+			{ connection: "flume:b2:control", signature: "XACK stream" },
+			{ connection: "flume:a1:publish:1", signature: "WATCH emit" },
+			{ connection: "operator", signature: "GET topic" },
+		];
+
+		expect(connectionKindsSeen(sent)).toEqual(["deduplication", "control"]);
 	});
 });
