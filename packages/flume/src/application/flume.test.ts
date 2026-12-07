@@ -3360,6 +3360,15 @@ describe(Flume, () => {
 			expect(starting).toEqual(anError(FlumeStoppedError));
 		});
 
+		it("refuses every later start after a stop as stopped", async () => {
+			await flume.stop();
+			await rejectionOf(flume.start());
+
+			const starting = await rejectionOf(flume.start());
+
+			expect(starting).toEqual(anError(FlumeStoppedError));
+		});
+
 		it("leaves the broker unconnected when it refuses a start after a stop", async () => {
 			await flume.stop();
 

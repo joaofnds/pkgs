@@ -604,6 +604,7 @@ export class Flume {
 	private refuseUnlessIdle(): void {
 		if (this.started) throw new FlumeAlreadyStartedError();
 		if (this.running) throw new FlumeBusyError();
+		this.stopping.signal.throwIfAborted();
 	}
 
 	private occupy(work: Promise<void>): Promise<void> {
