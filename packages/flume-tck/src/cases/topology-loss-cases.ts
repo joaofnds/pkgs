@@ -1,11 +1,10 @@
 import {
 	DeclarationIncompleteError,
 	Flume,
-	MIN_RETENTION_AGE_MS,
 	PublishRejectedError,
 	Retention,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import { FakeProbe, MIN_RETENTION_AGE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { ending } from "../ending";

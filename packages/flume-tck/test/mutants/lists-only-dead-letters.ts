@@ -1,4 +1,5 @@
-import { DeadLetter, ParkedEntry, ParkingStore } from "@joaofnds/flume";
+import { ParkedEntry, ParkingStore } from "@joaofnds/flume";
+import { DeadLetter } from "@joaofnds/flume/testing";
 import { BrokerDecorator } from "../../src/broker-decorator";
 
 function decodes(entry: ParkedEntry): boolean {

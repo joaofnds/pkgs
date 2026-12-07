@@ -1,15 +1,17 @@
 import {
 	DeliveryMode,
-	Envelope,
 	EventId,
-	MAX_LIVE_FRAME_BYTES,
-	MAX_PAYLOAD_BYTES,
 	ParkedMessage,
 	PermanentFailure,
 	PublishRejectedError,
 	Retention,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import {
+	Envelope,
+	FakeProbe,
+	MAX_LIVE_FRAME_BYTES,
+	MAX_PAYLOAD_BYTES,
+} from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractCase } from "../contract-case";
 import { ContractFixture } from "../contract-fixture";

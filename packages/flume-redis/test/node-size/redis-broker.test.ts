@@ -1,9 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import {
-	createFlumeInstance,
-	SystemClock,
-	SystemRandom,
-} from "@joaofnds/flume";
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
+import { createFlumeInstance } from "@joaofnds/flume/testing";
 import { createClient } from "redis";
 import { RedisBroker } from "../../src/redis-broker";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";

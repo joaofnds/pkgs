@@ -1,10 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
-	createFlumeInstance,
 	DeliveryMode,
 	EventId,
 	Flume,
-	MIN_LEASE_MS,
 	PermanentFailure,
 	PublishRefusedError,
 	Retention,
@@ -16,8 +14,10 @@ import {
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import {
+	createFlumeInstance,
 	FakeClock,
 	FakeProbe,
+	MIN_LEASE_MS,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";

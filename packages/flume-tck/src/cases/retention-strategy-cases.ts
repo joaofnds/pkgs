@@ -1,5 +1,5 @@
-import { Clock, MIN_RETENTION_AGE_MS, Retention } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import { Clock, Retention } from "@joaofnds/flume";
+import { FakeProbe, MIN_RETENTION_AGE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { ShiftedClock } from "../shifted-clock";

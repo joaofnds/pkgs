@@ -1,10 +1,9 @@
+import { Flume, Retention } from "@joaofnds/flume";
 import {
-	Flume,
+	FakeProbe,
 	MIN_LEASE_MS,
 	MIN_RETENTION_AGE_MS,
-	Retention,
-} from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";

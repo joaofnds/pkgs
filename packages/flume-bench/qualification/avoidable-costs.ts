@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import {
-	Envelope,
 	EventId,
 	Flume,
 	JsonCodec,
 	LoggingProbe,
 	SystemClock,
 } from "@joaofnds/flume";
-import { FakeServer } from "@joaofnds/flume/testing";
+import { Envelope, FakeServer } from "@joaofnds/flume/testing";
 import {
 	AckPolicy,
 	type JetStreamClient,

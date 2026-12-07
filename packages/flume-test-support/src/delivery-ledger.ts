@@ -1,13 +1,11 @@
 import {
 	activateConsumer,
-	assertTimerDelay,
 	Broker,
 	BrokerFactory,
 	Clock,
 	Codec,
 	DeliveredMessage,
 	DeliveryMode,
-	Envelope,
 	EventHandler,
 	Flume,
 	Probe,
@@ -17,6 +15,7 @@ import {
 	SubscribeOptions,
 	Subscription,
 } from "@joaofnds/flume";
+import { assertTimerDelay, Envelope } from "@joaofnds/flume/testing";
 import {
 	destinationId,
 	destinationLabel,

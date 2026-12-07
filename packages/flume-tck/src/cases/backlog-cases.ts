@@ -1,9 +1,5 @@
-import {
-	Flume,
-	MIN_RETENTION_AGE_MS,
-	PermanentFailure,
-	Retention,
-} from "@joaofnds/flume";
+import { Flume, PermanentFailure, Retention } from "@joaofnds/flume";
+import { MIN_RETENTION_AGE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";

@@ -3,14 +3,16 @@ import {
 	DeliveryMode,
 	EventHandler,
 	Flume,
-	MIN_LEASE_MS,
-	MIN_RETENTION_AGE_MS,
 	PermanentFailure,
 	Retention,
 	RetryPolicy,
 	SystemClock,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import {
+	FakeProbe,
+	MIN_LEASE_MS,
+	MIN_RETENTION_AGE_MS,
+} from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { HolderPause } from "../holder-pause";

@@ -1,4 +1,5 @@
-import { MIN_LEASE_MS, Subscription, Topic } from "@joaofnds/flume";
+import { Subscription, Topic } from "@joaofnds/flume";
+import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import {
 	BrokerProfile,
 	backlogCases,

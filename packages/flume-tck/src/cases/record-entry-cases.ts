@@ -1,11 +1,10 @@
 import {
-	MIN_RETENTION_AGE_MS,
 	ParkingRejectedError,
 	PermanentFailure,
 	PublishRejectedError,
 	Retention,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import { FakeProbe, MIN_RETENTION_AGE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractCase } from "../contract-case";
 import { ContractFixture } from "../contract-fixture";

@@ -5,8 +5,6 @@ import {
 	Clock,
 	Codec,
 	CountBound,
-	createFlumeInstance,
-	DEFAULT_MAX_ATTEMPTS,
 	DeliveredMessage,
 	DeliveryMode,
 	Event,
@@ -25,7 +23,11 @@ import {
 	TopologyEntry,
 	TopologyEntryAddress,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import {
+	createFlumeInstance,
+	DEFAULT_MAX_ATTEMPTS,
+	FakeProbe,
+} from "@joaofnds/flume/testing";
 import { CollectingHandler } from "./collecting-handler";
 import { Collector } from "./collector";
 import { ContractViolationError } from "./contract-violation-error";

@@ -1,6 +1,4 @@
 import {
-	DEFAULT_MAX_ATTEMPTS,
-	DEFAULT_RETENTION_AGE_MS,
 	DeliveryMode,
 	Flume,
 	InvalidDeclarationError,
@@ -8,7 +6,11 @@ import {
 	Retention,
 	RetryPolicy,
 } from "@joaofnds/flume";
-import { FakeClock } from "@joaofnds/flume/testing";
+import {
+	DEFAULT_MAX_ATTEMPTS,
+	DEFAULT_RETENTION_AGE_MS,
+	FakeClock,
+} from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";

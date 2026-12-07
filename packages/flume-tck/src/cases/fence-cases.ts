@@ -1,10 +1,5 @@
-import {
-	EventHandler,
-	Flume,
-	MIN_LEASE_MS,
-	PermanentFailure,
-} from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import { EventHandler, Flume, PermanentFailure } from "@joaofnds/flume";
+import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";

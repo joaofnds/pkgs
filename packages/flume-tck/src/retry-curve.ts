@@ -1,4 +1,4 @@
-import { MIN_LEASE_MS } from "@joaofnds/flume";
+import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 
 const RETRY_INITIAL_MS = 1_000;
 const RETRY_MULTIPLIER = 2;

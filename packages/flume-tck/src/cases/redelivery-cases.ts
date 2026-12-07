@@ -1,4 +1,5 @@
-import { DeliveredMessage, MIN_LEASE_MS } from "@joaofnds/flume";
+import { DeliveredMessage } from "@joaofnds/flume";
+import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { latestRetryStartMs } from "../retry-curve";

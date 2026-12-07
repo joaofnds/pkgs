@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-	createFlumeInstance,
 	DeliveredMessage,
 	DeliveryMode,
 	extensionIntervalMs,
 	FlumeInstance,
 	MAX_LEASE_MS,
-	MIN_LEASE_MS,
 	ParkingLostError,
 	RetryPolicy,
 	Subscription,
@@ -14,8 +12,10 @@ import {
 	TopologyLostError,
 } from "@joaofnds/flume";
 import {
+	createFlumeInstance,
 	FakeClock,
 	FakeRandom,
+	MIN_LEASE_MS,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";

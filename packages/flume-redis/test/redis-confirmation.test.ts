@@ -9,7 +9,6 @@ import {
 } from "bun:test";
 import { join } from "node:path";
 import {
-	createFlumeInstance,
 	Flume,
 	PublishUnknownError,
 	Retention,
@@ -17,7 +16,7 @@ import {
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import { createFlumeInstance, FakeProbe } from "@joaofnds/flume/testing";
 import { pollUntil, RedisReplication } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { AppendOnlyFileRequiredError } from "../src/append-only-file-required-error";

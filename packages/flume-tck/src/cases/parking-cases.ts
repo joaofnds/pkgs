@@ -3,11 +3,10 @@ import {
 	EventHandler,
 	Flume,
 	JsonCodec,
-	MIN_LEASE_MS,
 	ParkedMessage,
 	PermanentFailure,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";

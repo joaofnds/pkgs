@@ -1,13 +1,15 @@
 import {
-	DEFAULT_DEDUPLICATION_WINDOW_MS,
-	DEFAULT_PARKING_AGE_MS,
 	DeclarationIncompleteError,
 	DeliveryMode,
 	Retention,
 	RetryPolicy,
 	TopologyMismatchError,
 } from "@joaofnds/flume";
-import { FakeClock } from "@joaofnds/flume/testing";
+import {
+	DEFAULT_DEDUPLICATION_WINDOW_MS,
+	DEFAULT_PARKING_AGE_MS,
+	FakeClock,
+} from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";

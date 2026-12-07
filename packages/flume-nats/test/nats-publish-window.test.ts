@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import {
 	Flume,
-	PUBLISH_WINDOW_MAX_COUNT,
 	PublishRefusedError,
 	PublishUnknownError,
 	Retention,
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import { FakeProbe, PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/testing";
 import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
 import { jetstream } from "@nats-io/jetstream";
 import { connect, NatsConnection, TimeoutError } from "@nats-io/transport-node";

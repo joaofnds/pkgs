@@ -5,12 +5,9 @@ import {
 	Bytes,
 	Codec,
 	ConsumerTerms,
-	DEFAULT_LEASE_MS,
-	DeadLetter,
 	DeliveredMessage,
 	DeliveryMode,
 	DeliveryRoute,
-	Envelope,
 	EventId,
 	Flume,
 	Hold,
@@ -29,6 +26,9 @@ import {
 	TopologyStore,
 } from "@joaofnds/flume";
 import {
+	DEFAULT_LEASE_MS,
+	DeadLetter,
+	Envelope,
 	FakeBroker,
 	FakeClock,
 	FakeRandom,

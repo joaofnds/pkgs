@@ -1,4 +1,5 @@
-import { DEFAULT_SLOTS, EventHandler } from "@joaofnds/flume";
+import { EventHandler } from "@joaofnds/flume";
+import { DEFAULT_SLOTS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";

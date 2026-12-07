@@ -1,11 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import {
-	createFlumeInstance,
-	SweepRefusedError,
-	SystemRandom,
-	Topic,
-} from "@joaofnds/flume";
-import { FakeClock } from "@joaofnds/flume/testing";
+import { SweepRefusedError, SystemRandom, Topic } from "@joaofnds/flume";
+import { createFlumeInstance, FakeClock } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import {
 	ACKNOWLEDGED_TRIM_PERIOD_MS,

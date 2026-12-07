@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { createFlumeInstance } from "@joaofnds/flume";
-import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+import {
+	createFlumeInstance,
+	FakeClock,
+	FakeRandom,
+} from "@joaofnds/flume/testing";
 import { ConnectionOptions, NatsConnection } from "@nats-io/transport-node";
 import { NatsBroker } from "./nats-broker";
 

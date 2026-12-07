@@ -1,13 +1,15 @@
 import {
-	DEFAULT_MAX_ATTEMPTS,
-	DEFAULT_PARKING_AGE_MS,
 	DeadlineExceededError,
 	Event,
 	EventHandler,
-	MIN_LEASE_MS,
 	SystemClock,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import {
+	DEFAULT_MAX_ATTEMPTS,
+	DEFAULT_PARKING_AGE_MS,
+	FakeProbe,
+	MIN_LEASE_MS,
+} from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { settingsOf } from "../record-entry";

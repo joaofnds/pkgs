@@ -1,13 +1,15 @@
 import {
 	Clock,
-	DEFAULT_MAX_ATTEMPTS,
 	Flume,
-	MIN_LEASE_MS,
 	PermanentFailure,
 	RetryPolicy,
 	SystemClock,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import {
+	DEFAULT_MAX_ATTEMPTS,
+	FakeProbe,
+	MIN_LEASE_MS,
+} from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { CollectingHandler } from "../collecting-handler";
 import { Collector } from "../collector";
