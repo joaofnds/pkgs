@@ -62,6 +62,12 @@ describe("NatsBroker", () => {
 	let inspector: NatsConnection;
 	let manager: JetStreamManager;
 	const flumes: Flume[] = [];
+	/** One source for every instance a test builds, so each draws its own instance id. */
+	let randomness: FakeRandom;
+
+	beforeEach(() => {
+		randomness = new FakeRandom(0);
+	});
 
 	beforeAll(async () => {
 		inspector = await connect({ servers: brokerUrl() });
@@ -87,7 +93,7 @@ describe("NatsBroker", () => {
 			}),
 			probe,
 			clock,
-			random: new FakeRandom(0),
+			random: randomness,
 		});
 		flumes.push(flume);
 		return flume;

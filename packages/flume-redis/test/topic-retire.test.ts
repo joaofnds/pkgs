@@ -57,6 +57,12 @@ class ParkingHandler implements EventHandler {
 describe("RedisBroker", () => {
 	let inspector: ReturnType<typeof createClient>;
 	const flumes: Flume[] = [];
+	/** One source for every instance a test builds, so each draws its own instance id. */
+	let randomness: FakeRandom;
+
+	beforeEach(() => {
+		randomness = new FakeRandom(0);
+	});
 
 	beforeAll(async () => {
 		inspector = createClient({ url: brokerUrl() });
@@ -78,7 +84,7 @@ describe("RedisBroker", () => {
 			broker: redisBroker({ url: brokerUrl(), deduplication: true }),
 			probe,
 			clock,
-			random: new FakeRandom(0),
+			random: randomness,
 		});
 		flumes.push(flume);
 		return flume;
