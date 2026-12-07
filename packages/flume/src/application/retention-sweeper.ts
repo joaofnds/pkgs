@@ -9,7 +9,7 @@ import {
 	TopologyEntryKind,
 } from "../domain/topology-entry";
 import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
-import { untilAborted } from "../mechanism/until-aborted";
+import { InFlightWork } from "../mechanism/in-flight-work";
 import { CancelTimer, Clock } from "../ports/clock";
 import { Random } from "../ports/random";
 import {
@@ -65,7 +65,7 @@ export class RetentionSweeper {
 	private readonly turns = new Map<string, CancelTimer>();
 	private readonly totals = new Map<string, readonly SubscriptionGaps[]>();
 	private readonly backlogs = new Map<string, readonly SubscriptionBacklog[]>();
-	private readonly inFlight = new Set<Promise<void>>();
+	private readonly inFlight = new InFlightWork();
 	private readonly unrecordedLosses = new Map<string, Loss[]>();
 	private readonly deadPositions = new DeadPositions();
 	private running = false;
@@ -99,10 +99,8 @@ export class RetentionSweeper {
 	}
 
 	/** Waits for the sweeps and loss records in progress to end, so the broker closes under none of them, and rejects with `signal`'s reason when it aborts first. */
-	async drained(signal: AbortSignal): Promise<void> {
-		if (this.inFlight.size === 0) return;
-
-		await untilAborted(Promise.all(this.inFlight), signal);
+	drained(signal: AbortSignal): Promise<void> {
+		return this.inFlight.drained(signal);
 	}
 
 	gaps(): readonly SubscriptionGaps[] {
@@ -118,15 +116,7 @@ export class RetentionSweeper {
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {
-		return this.tracked(this.recordLoss(subscription, resource));
-	}
-
-	private tracked(work: Promise<void>): Promise<void> {
-		const settled = () => this.inFlight.delete(work);
-		this.inFlight.add(work);
-		work.then(settled, settled);
-
-		return work;
+		return this.inFlight.track(this.recordLoss(subscription, resource));
 	}
 
 	private async recordLoss(
@@ -201,7 +191,7 @@ export class RetentionSweeper {
 		this.turns.set(
 			key,
 			this.options.clock.after(delayMs, () => {
-				void this.tracked(this.turn(key));
+				void this.inFlight.track(this.turn(key));
 			}),
 		);
 	}
