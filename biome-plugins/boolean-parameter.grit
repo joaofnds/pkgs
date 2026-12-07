@@ -1,0 +1,6 @@
+language js
+
+JsFormalParameter(type_annotation=TsTypeAnnotation(ty=$type)) as $parameter where {
+	$type <: or { TsBooleanType(), TsUnionType(types=contains TsBooleanType()) },
+	register_diagnostic(span=$parameter, message="Take a named mode or a labeled option instead of a boolean, so the call site says which path it takes.")
+}

@@ -106,6 +106,21 @@
 			}
 		},
 		{
+			"includes": ["packages/flume/**", "packages/flume-*/**"],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"useMaxParams": {
+							"level": "error",
+							"options": {
+								"max": 4
+							}
+						}
+					}
+				}
+			}
+		},
+		{
 			"includes": [
 				"packages/flume/src/clock/system-clock.ts",
 				"packages/flume/src/random/system-random.ts"
@@ -131,6 +146,10 @@
 				"!packages/flume/src/clock/system-clock.ts",
 				"!packages/flume/src/random/system-random.ts"
 			]
+		},
+		{
+			"path": "./biome-plugins/boolean-parameter.grit",
+			"includes": ["packages/flume/**", "packages/flume-*/**"]
 		},
 		{
 			"path": "./biome-plugins/settled-assertions.grit",
