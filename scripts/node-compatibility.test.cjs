@@ -4,7 +4,6 @@ const { readdirSync, readFileSync } = require("node:fs");
 const { createRequire } = require("node:module");
 const { join, resolve } = require("node:path");
 const { describe, test } = require("node:test");
-const { setTimeout } = require("node:timers/promises");
 const { pathToFileURL } = require("node:url");
 const { promisify } = require("node:util");
 
@@ -204,7 +203,10 @@ describe("flume adapter consumers", () => {
 				}),
 			);
 
+			const connected = constructed.connected;
 			await constructed.close(new AbortController().signal);
+
+			assert.equal(connected, false);
 		});
 	}
 });
@@ -225,29 +227,21 @@ describe("state-markov consumer", () => {
 });
 
 describe("throughput consumer", () => {
-	test(
-		"starts and stops the Node timer through its public API",
-		{ timeout: 2000 },
-		async (context) => {
-			const { SetIntervalTicker } = require("../packages/throughput");
-			const ticker = new SetIntervalTicker();
-			const firstTick = Promise.withResolvers();
-			let calls = 0;
-			context.after(() => ticker.stop());
+	test("ticks on the Node interval timer until stopped", (context) => {
+		context.mock.timers.enable({ apis: ["setInterval"] });
+		const { SetIntervalTicker } = require("../packages/throughput");
+		const ticker = new SetIntervalTicker();
+		let calls = 0;
 
-			ticker.start(() => {
-				calls += 1;
-				firstTick.resolve();
-			}, 1);
-			await firstTick.promise;
-			ticker.stop();
-			const callsAtStop = calls;
-			await setTimeout(10);
+		ticker.start(() => {
+			calls += 1;
+		}, 1);
+		context.mock.timers.tick(1);
+		ticker.stop();
+		context.mock.timers.tick(10);
 
-			assert.ok(callsAtStop > 0);
-			assert.equal(calls, callsAtStop);
-		},
-	);
+		assert.equal(calls, 1);
+	});
 });
 
 describe("Nest consumer", () => {
