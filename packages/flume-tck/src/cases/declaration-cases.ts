@@ -411,7 +411,9 @@ export const declarationCases = {
 			await omitted.declare();
 			await billing.declare();
 
-			const [, billingEntry] = await fixture.entries("charge", "billing");
+			const [, billingEntry] = await fixture.entries("charge", {
+				namespace: "billing",
+			});
 			assertClaim({
 				claim:
 					"the declaration omitting the defaults reports no drift and leaves the entries as the stated one wrote them, and the billing subscription's entry is owned by billing",

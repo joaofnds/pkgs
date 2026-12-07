@@ -385,12 +385,12 @@ export class ContractFixture {
 
 	async entries(
 		name: string,
-		namespace = NAMESPACE,
+		{ namespace }: { readonly namespace?: string } = {},
 	): Promise<readonly RecordEntry[]> {
 		const broker = await this.directBroker();
 		const topic = await broker.topology.readEntry(this.topicAddress());
 		const subscription = await broker.topology.readEntry(
-			this.subscriptionAddress(name, namespace),
+			this.subscriptionAddress(name, { namespace }),
 		);
 
 		return [readRecordEntry(topic), readRecordEntry(subscription)];
@@ -485,7 +485,7 @@ export class ContractFixture {
 
 	private subscriptionAddress(
 		name: string,
-		namespace = NAMESPACE,
+		{ namespace }: { readonly namespace?: string } = {},
 	): TopologyEntryAddress {
 		return {
 			kind: "subscription",
