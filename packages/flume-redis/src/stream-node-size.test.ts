@@ -2,7 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { requireBoundedNodeSize } from "./stream-node-size";
 import { UnsupportedNodeSizeError } from "./unsupported-node-size-error";
 
-function settings(entries: string, bytes: string): Record<string, string> {
+function settings({
+	entries,
+	bytes,
+}: {
+	readonly entries: string;
+	readonly bytes: string;
+}): Record<string, string> {
 	return {
 		"stream-node-max-entries": entries,
 		"stream-node-max-bytes": bytes,
@@ -11,44 +17,63 @@ function settings(entries: string, bytes: string): Record<string, string> {
 
 describe(requireBoundedNodeSize, () => {
 	it.each([
-		["the defaults", "100", "4096"],
-		["one entry a node", "1", "4096"],
-		["as many entries a node as a chunk removes", "10000", "4096"],
-		["one byte a node", "100", "1"],
-	])("accepts %s", (_, entries, bytes) => {
-		const check = () => requireBoundedNodeSize(settings(entries, bytes));
+		{ node: "the defaults", entries: "100", bytes: "4096" },
+		{ node: "one entry a node", entries: "1", bytes: "4096" },
+		{
+			node: "as many entries a node as a chunk removes",
+			entries: "10000",
+			bytes: "4096",
+		},
+		{ node: "one byte a node", entries: "100", bytes: "1" },
+	])("accepts $node", ({ entries, bytes }) => {
+		const check = () => requireBoundedNodeSize(settings({ entries, bytes }));
 
 		expect(check).not.toThrow();
 	});
 
 	it.each([
-		["no bound on entries", "0", "4096", "stream-node-max-entries", "0"],
-		[
-			"more entries a node than a chunk removes",
-			"10001",
-			"4096",
-			"stream-node-max-entries",
-			"10001",
-		],
-		["no bound on bytes", "100", "0", "stream-node-max-bytes", "0"],
-		[
-			"an entries setting that is not a number",
-			"many",
-			"4096",
-			"stream-node-max-entries",
-			"many",
-		],
-	])("refuses %s, naming the setting", (_, entries, bytes, setting, value) => {
-		const check = () => requireBoundedNodeSize(settings(entries, bytes));
+		{
+			node: "no bound on entries",
+			entries: "0",
+			bytes: "4096",
+			setting: "stream-node-max-entries",
+			value: "0",
+		},
+		{
+			node: "more entries a node than a chunk removes",
+			entries: "10001",
+			bytes: "4096",
+			setting: "stream-node-max-entries",
+			value: "10001",
+		},
+		{
+			node: "no bound on bytes",
+			entries: "100",
+			bytes: "0",
+			setting: "stream-node-max-bytes",
+			value: "0",
+		},
+		{
+			node: "an entries setting that is not a number",
+			entries: "many",
+			bytes: "4096",
+			setting: "stream-node-max-entries",
+			value: "many",
+		},
+	])(
+		"refuses $node, naming the setting",
+		({ entries, bytes, setting, value }) => {
+			const check = () => requireBoundedNodeSize(settings({ entries, bytes }));
 
-		expect(check).toThrow(
-			expect.objectContaining({
-				constructor: UnsupportedNodeSizeError,
-				setting,
-				value,
-			}),
-		);
-	});
+			expect(check).toThrow(
+				expect.objectContaining({
+					constructor: UnsupportedNodeSizeError,
+					setting,
+					value,
+				}),
+			);
+		},
+	);
 
 	it("refuses a reply that leaves out a setting", () => {
 		const check = () =>

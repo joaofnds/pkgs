@@ -4,10 +4,13 @@ import { RedisDeduplicationPool } from "./redis-deduplication-pool";
 class StubConnection {
 	unwatched = 0;
 
-	constructor(
-		readonly name: string,
-		public isReady: boolean,
-	) {}
+	readonly name: string;
+	isReady: boolean;
+
+	constructor(state: { readonly name: string; readonly isReady: boolean }) {
+		this.name = state.name;
+		this.isReady = state.isReady;
+	}
 
 	async unwatch(): Promise<void> {
 		this.unwatched += 1;
@@ -16,8 +19,11 @@ class StubConnection {
 
 describe(RedisDeduplicationPool, () => {
 	it("lends a ready connection ahead of one that is reconnecting", async () => {
-		const ready = new StubConnection("ready", true);
-		const reconnecting = new StubConnection("reconnecting", false);
+		const ready = new StubConnection({ name: "ready", isReady: true });
+		const reconnecting = new StubConnection({
+			name: "reconnecting",
+			isReady: false,
+		});
 		const pool = new RedisDeduplicationPool([ready, reconnecting]);
 
 		const lent = await pool.run(async (connection) => connection.name);
@@ -27,7 +33,7 @@ describe(RedisDeduplicationPool, () => {
 
 	it("lends a reconnecting connection when no ready one is idle", async () => {
 		const pool = new RedisDeduplicationPool([
-			new StubConnection("reconnecting", false),
+			new StubConnection({ name: "reconnecting", isReady: false }),
 		]);
 
 		const lent = await pool.run(async (connection) => connection.name);
@@ -36,7 +42,7 @@ describe(RedisDeduplicationPool, () => {
 	});
 
 	it("clears the watch of a connection whose section failed", async () => {
-		const connection = new StubConnection("only", true);
+		const connection = new StubConnection({ name: "only", isReady: true });
 		const pool = new RedisDeduplicationPool([connection]);
 
 		await pool
@@ -49,7 +55,7 @@ describe(RedisDeduplicationPool, () => {
 	});
 
 	it("sends no watch clearing after a section that finished", async () => {
-		const connection = new StubConnection("only", true);
+		const connection = new StubConnection({ name: "only", isReady: true });
 		const pool = new RedisDeduplicationPool([connection]);
 
 		await pool.run(async () => "stored");

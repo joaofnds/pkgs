@@ -1,6 +1,6 @@
 import { AppendOnlyFileRequiredError } from "./append-only-file-required-error";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
-import { infoField } from "./info-field";
+import { InfoReply } from "./info-reply";
 import { RedisConfirmation } from "./redis-broker-options";
 
 /** What the check uses of the control connection. */
@@ -28,7 +28,7 @@ export async function checkConfirmation(
 
 	if (confirm === "disk") {
 		const persistence = await control.info("persistence");
-		if (infoField(persistence, "aof_enabled") !== "1")
+		if (new InfoReply(persistence).field("aof_enabled") !== "1")
 			throw new AppendOnlyFileRequiredError();
 		await control.sendCommand(["WAITAOF", "0", "0", "1"]);
 		return;

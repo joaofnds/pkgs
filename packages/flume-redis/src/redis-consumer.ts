@@ -22,6 +22,16 @@ import { positionOf } from "./redis-position";
 import { RedisRoute } from "./redis-route";
 import { RedisTransactions } from "./redis-transactions";
 
+export interface RedisConsumerOptions {
+	readonly sub: Subscription;
+	readonly terms: ConsumerTerms;
+	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
+	readonly reader: RedisReadingConnection;
+	readonly control: RedisConnection;
+	readonly transactions: RedisTransactions;
+	readonly instance: FlumeInstance;
+}
+
 export class RedisConsumer implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime("starting");
 	readonly lifetime = this.owner.observation;
@@ -34,15 +44,19 @@ export class RedisConsumer implements PreparedConsumer {
 	private readerId?: number;
 	private stopping = false;
 
-	constructor(
-		private readonly sub: Subscription,
-		terms: ConsumerTerms,
-		private readonly deliver: (msg: DeliveredMessage) => Promise<void>,
-		private readonly reader: RedisReadingConnection,
-		private readonly control: RedisConnection,
-		transactions: RedisTransactions,
-		private readonly instance: FlumeInstance,
-	) {
+	private readonly sub: Subscription;
+	private readonly deliver: (msg: DeliveredMessage) => Promise<void>;
+	private readonly reader: RedisReadingConnection;
+	private readonly control: RedisConnection;
+	private readonly instance: FlumeInstance;
+
+	constructor(options: RedisConsumerOptions) {
+		const { sub, terms, reader, control, transactions, instance } = options;
+		this.sub = sub;
+		this.deliver = options.deliver;
+		this.reader = reader;
+		this.control = control;
+		this.instance = instance;
 		const context = {
 			sub,
 			position: positionOf(sub, instance.id),

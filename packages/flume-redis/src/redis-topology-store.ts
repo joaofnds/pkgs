@@ -45,6 +45,12 @@ const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 const ABSENT: BrokerResource = { kind: "absent" };
 const PRESENT: BrokerResource = { kind: "present", settings: [] };
 
+/** A consumer group, named by its stream and its own name. */
+interface StreamGroup {
+	readonly stream: string;
+	readonly group: string;
+}
+
 export class RedisTopologyStore implements TopologyStore {
 	readonly capsTopicBytes = false;
 	readonly capsTopicEntries = false;
@@ -163,7 +169,7 @@ export class RedisTopologyStore implements TopologyStore {
 		const { group } = positionOf(subscription, this.instanceId);
 		if (
 			(await this.streamPresent(stream)) &&
-			(await this.groupPresent(stream, group))
+			(await this.groupPresent({ stream, group }))
 		)
 			return { kind: "present", settings: [] };
 
@@ -174,18 +180,21 @@ export class RedisTopologyStore implements TopologyStore {
 	private async readingPresent(subscription: Subscription): Promise<boolean> {
 		const stream = topicStreamKey(subscription.topic);
 		if (!(await this.streamPresent(stream))) return false;
-		if (!(await this.groupPresent(stream, groupName(subscription))))
+		if (!(await this.groupPresent({ stream, group: groupName(subscription) })))
 			return false;
 
 		const redrive = redriveStreamKey(subscription);
 		if (!(await this.streamPresent(redrive))) return false;
 
-		return this.groupPresent(redrive, groupName(subscription));
+		return this.groupPresent({
+			stream: redrive,
+			group: groupName(subscription),
+		});
 	}
 
-	private async groupPresent(stream: string, name: string): Promise<boolean> {
+	private async groupPresent({ stream, group }: StreamGroup): Promise<boolean> {
 		const groups = await groupsOf(this.control, stream);
-		return groups.some((group) => group.name === name);
+		return groups.some(({ name }) => name === group);
 	}
 
 	async createPosition(
@@ -203,8 +212,7 @@ export class RedisTopologyStore implements TopologyStore {
 		try {
 			if (subscription.delivery === DeliveryMode.Broadcast)
 				await this.createGroup(
-					stream,
-					positionOf(subscription, this.instanceId).group,
+					{ stream, group: positionOf(subscription, this.instanceId).group },
 					"$",
 				);
 			else await this.createCompetingResources(subscription, stream, start);
@@ -222,7 +230,8 @@ export class RedisTopologyStore implements TopologyStore {
 		start: SubscriptionStart,
 	): Promise<void> {
 		if (start === "retained") await this.createRetainedGroup(subscription);
-		else await this.createGroup(stream, groupName(subscription), "$");
+		else
+			await this.createGroup({ stream, group: groupName(subscription) }, "$");
 		await this.createStream(parkingStreamKey(subscription));
 		await this.createRedriveRoute(subscription);
 	}
@@ -230,7 +239,10 @@ export class RedisTopologyStore implements TopologyStore {
 	private async createRedriveRoute(subscription: Subscription): Promise<void> {
 		const redrive = redriveStreamKey(subscription);
 		await this.createStream(redrive);
-		await this.createGroup(redrive, groupName(subscription), "0");
+		await this.createGroup(
+			{ stream: redrive, group: groupName(subscription) },
+			"0",
+		);
 	}
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
@@ -279,13 +291,12 @@ export class RedisTopologyStore implements TopologyStore {
 			const type = await this.control.type(key);
 			if (type === "none") throw cause;
 			if (type !== "stream")
-				throw new UnexpectedRedisTypeError(key, type, cause);
+				throw new UnexpectedRedisTypeError({ key, type, cause });
 		}
 	}
 
 	private async createGroup(
-		stream: string,
-		group: string,
+		{ stream, group }: StreamGroup,
 		start: "$" | "0",
 	): Promise<void> {
 		try {
@@ -339,7 +350,7 @@ export class RedisTopologyStore implements TopologyStore {
 	private async streamPresent(key: string): Promise<boolean> {
 		const type = await this.control.type(key);
 		if (type === "none") return false;
-		if (type !== "stream") throw new UnexpectedRedisTypeError(key, type);
+		if (type !== "stream") throw new UnexpectedRedisTypeError({ key, type });
 
 		return true;
 	}

@@ -153,7 +153,11 @@ export class RedisRetentionSweep implements RetentionSweep {
 			const position = instancePositionOfGroup(topic, name);
 			if (position === undefined) continue;
 
-			const activity = await this.activityOf(stream, name, position.instanceId);
+			const activity = await this.activityOf({
+				stream,
+				group: name,
+				consumer: position.instanceId,
+			});
 			if (activity !== undefined) positions.push({ ...position, activity });
 		}
 
@@ -170,11 +174,15 @@ export class RedisRetentionSweep implements RetentionSweep {
 	}
 
 	/** A group destroyed since the listing has no activity left to read. */
-	private async activityOf(
-		stream: string,
-		group: string,
-		consumer: string,
-	): Promise<PositionActivity | undefined> {
+	private async activityOf({
+		stream,
+		group,
+		consumer,
+	}: {
+		readonly stream: string;
+		readonly group: string;
+		readonly consumer: string;
+	}): Promise<PositionActivity | undefined> {
 		let consumers: Awaited<ReturnType<RedisConnection["xInfoConsumers"]>>;
 		try {
 			consumers = await this.control.xInfoConsumers(stream, group);
@@ -323,19 +331,19 @@ export class RedisRetentionSweep implements RetentionSweep {
 		{ signal, expired }: Pick<TopicSweep, "signal" | "expired">,
 	): Promise<void> {
 		const cutoff = StreamId.parse(`${Math.ceil(cutoffMs)}-0`);
-		let exact = false;
+		let trim: ParkingTrim = "approximate";
 
 		while (!signal.aborted) {
 			const chunk = await this.transactions.run((connection) =>
-				trimParkingChunk(connection, subscription, cutoff, exact),
+				trimParkingChunk(connection, subscription, { cutoff, trim }),
 			);
 			const recorded = await this.recording((connection) =>
 				recordExpiry(connection, subscription, chunk),
 			);
 			for (const expiry of recorded) expired(expiry);
 
-			if (exact) return;
-			exact = chunk.removed === 0;
+			if (trim === "exact") return;
+			trim = chunk.removed === 0 ? "exact" : "approximate";
 		}
 	}
 
@@ -383,7 +391,10 @@ export class RedisRetentionSweep implements RetentionSweep {
 				for (const gap of settled) counted(gap);
 			} else {
 				const settled = await this.recording((connection) =>
-					settleParkingIntent(connection, topic, id, String(park)),
+					settleParkingIntent(connection, topic, {
+						intent: id,
+						group: String(park),
+					}),
 				);
 				for (const expiry of settled) expired(expiry);
 			}
@@ -496,7 +507,7 @@ async function trimChunk(
 		return { kind: "done" };
 
 	const positions = groupPositions(await connection.xInfoGroups(stream));
-	const cutoff = chunkCutoff(positions, first, ageCutoff);
+	const cutoff = chunkCutoff(positions, { first, ageCutoff });
 	const exact = exactAt === cutoff.toString();
 	const atMs = serverTimeMs(await connection.time());
 	const deleted = deletedMark(info);
@@ -643,6 +654,8 @@ async function recordCounts(
 	return counts;
 }
 
+type ParkingTrim = "approximate" | "exact";
+
 interface ParkingChunk {
 	readonly removed: number;
 	readonly intent: string;
@@ -651,8 +664,7 @@ interface ParkingChunk {
 async function trimParkingChunk(
 	connection: RedisConnection,
 	subscription: SubscriptionAddress,
-	cutoff: StreamId,
-	exact: boolean,
+	{ cutoff, trim }: { readonly cutoff: StreamId; readonly trim: ParkingTrim },
 ): Promise<ParkingChunk> {
 	const atMs = serverTimeMs(await connection.time());
 	const [removed, intent] = await connection
@@ -661,7 +673,9 @@ async function trimParkingChunk(
 			parkingStreamKey(subscription),
 			"MINID",
 			cutoff.toString(),
-			exact ? undefined : { strategyModifier: "~", LIMIT: CHUNK_ENTRIES },
+			trim === "exact"
+				? undefined
+				: { strategyModifier: "~", LIMIT: CHUNK_ENTRIES },
 		)
 		.xAdd(sweepIntentKey(subscription.topic), "*", {
 			at: `${atMs}`,
@@ -808,8 +822,7 @@ async function settleTopicIntent(
 async function settleParkingIntent(
 	connection: RedisConnection,
 	topic: Topic,
-	intent: string,
-	group: string,
+	{ intent, group }: { readonly intent: string; readonly group: string },
 ): Promise<readonly ParkedExpiry[]> {
 	await connection.watch(sweepIntentKey(topic));
 	if (!(await intentStands(connection, topic, intent))) return [];
@@ -880,8 +893,10 @@ function groupPositions(
 
 function chunkCutoff(
 	positions: readonly GroupPosition[],
-	first: StreamId,
-	ageCutoff: StreamId,
+	{
+		first,
+		ageCutoff,
+	}: { readonly first: StreamId; readonly ageCutoff: StreamId },
 ): StreamId {
 	let cutoff = ageCutoff;
 	for (const { lastDelivered } of positions) {

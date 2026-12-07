@@ -500,14 +500,14 @@ describe("RedisBroker over maxmemory", () => {
 		};
 		const failures: unknown[] = [];
 		const clock = new FakeClock();
-		const trim = new AcknowledgedTrim(
+		const trim = new AcknowledgedTrim({
 			control,
 			topic,
 			stream,
-			"everything",
-			createFlumeInstance({ clock, random }),
-			(cause) => failures.push(cause),
-		);
+			withoutGroups: "everything",
+			instance: createFlumeInstance({ clock, random }),
+			failed: (cause) => failures.push(cause),
+		});
 		await using _memory = await faults.overMaxmemory();
 
 		trim.acknowledged();

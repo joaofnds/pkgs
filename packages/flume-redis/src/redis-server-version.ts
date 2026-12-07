@@ -1,13 +1,19 @@
-import { infoField } from "./info-field";
+import { InfoReply } from "./info-reply";
 import { UnsupportedRedisServerError } from "./unsupported-redis-server-error";
 
-const MINIMUM = { major: 7, minor: 2 };
+interface Release {
+	readonly major: number;
+	readonly minor: number;
+}
+
+const MINIMUM: Release = { major: 7, minor: 2 };
 const RELEASE = /^(\d+)\.(\d+)\.(\d+)$/;
 
 export function requireSupportedServer(info: string): void {
-	const valkey = infoField(info, "valkey_version");
+	const reply = new InfoReply(info);
+	const valkey = reply.field("valkey_version");
 	const server = valkey === undefined ? "redis" : "valkey";
-	const version = valkey ?? infoField(info, "redis_version");
+	const version = valkey ?? reply.field("redis_version");
 
 	const release = version === undefined ? null : RELEASE.exec(version);
 	if (release === null)
@@ -16,7 +22,7 @@ export function requireSupportedServer(info: string): void {
 			version,
 			problem: "unreadable",
 		});
-	if (!isSupported(Number(release[1]), Number(release[2])))
+	if (!isSupported({ major: Number(release[1]), minor: Number(release[2]) }))
 		throw new UnsupportedRedisServerError({
 			server,
 			version,
@@ -24,7 +30,7 @@ export function requireSupportedServer(info: string): void {
 		});
 }
 
-function isSupported(major: number, minor: number): boolean {
+function isSupported({ major, minor }: Release): boolean {
 	return (
 		major > MINIMUM.major || (major === MINIMUM.major && minor >= MINIMUM.minor)
 	);

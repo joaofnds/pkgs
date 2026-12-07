@@ -259,19 +259,19 @@ export class RedisBroker implements Broker {
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
-		return new RedisConsumer(
+		return new RedisConsumer({
 			sub,
 			terms,
 			deliver,
-			createReadingConnection({
+			reader: createReadingConnection({
 				url: this.url,
 				name: readingConnectionName(this.instance, sub),
 				random: this.instance.random,
 			}),
-			this.control,
-			this.transactions,
-			this.instance,
-		);
+			control: this.control,
+			transactions: this.transactions,
+			instance: this.instance,
+		});
 	}
 
 	private publishingConnections(options: RedisBrokerOptions): {

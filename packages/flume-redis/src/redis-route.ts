@@ -68,14 +68,14 @@ export class RedisRoute {
 		this.group = context.position.group;
 		this.consumer = context.position.consumer;
 		if (route === "redrive" || context.terms.removesAcknowledged)
-			this.trim = new AcknowledgedTrim(
-				context.control,
-				context.sub.topic,
-				this.stream,
-				route === "topic" ? "everything" : "nothing",
-				context.instance,
-				context.sweepFailed,
-			);
+			this.trim = new AcknowledgedTrim({
+				control: context.control,
+				topic: context.sub.topic,
+				stream: this.stream,
+				withoutGroups: route === "topic" ? "everything" : "nothing",
+				instance: context.instance,
+				failed: context.sweepFailed,
+			});
 	}
 
 	stop(): Promise<void> {

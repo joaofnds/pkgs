@@ -10,6 +10,15 @@ import { trimAcknowledged } from "./trim-acknowledged";
 
 export const ACKNOWLEDGED_TRIM_PERIOD_MS = 1_000;
 
+export interface AcknowledgedTrimOptions {
+	readonly control: RedisConnection;
+	readonly topic: Topic;
+	readonly stream: string;
+	readonly withoutGroups: "everything" | "nothing";
+	readonly instance: FlumeInstance;
+	readonly failed: (cause: unknown) => void;
+}
+
 /**
  * Removes the prefix of a stream every group of it has acknowledged, at most
  * once a second per stream across every instance, and once more at the end
@@ -24,14 +33,21 @@ export class AcknowledgedTrim {
 	private stopped = false;
 	private refused = false;
 
-	constructor(
-		private readonly control: RedisConnection,
-		private readonly topic: Topic,
-		private readonly stream: string,
-		private readonly withoutGroups: "everything" | "nothing",
-		private readonly instance: FlumeInstance,
-		private readonly failed: (cause: unknown) => void,
-	) {}
+	private readonly control: RedisConnection;
+	private readonly topic: Topic;
+	private readonly stream: string;
+	private readonly withoutGroups: "everything" | "nothing";
+	private readonly instance: FlumeInstance;
+	private readonly failed: (cause: unknown) => void;
+
+	constructor(options: AcknowledgedTrimOptions) {
+		this.control = options.control;
+		this.topic = options.topic;
+		this.stream = options.stream;
+		this.withoutGroups = options.withoutGroups;
+		this.instance = options.instance;
+		this.failed = options.failed;
+	}
 
 	acknowledged(): void {
 		if (this.stopped || this.refused || this.trailing !== undefined) return;

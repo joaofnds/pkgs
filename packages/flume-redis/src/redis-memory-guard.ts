@@ -7,7 +7,7 @@ import {
 	PublishRefusedReason,
 } from "@joaofnds/flume";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
-import { infoField } from "./info-field";
+import { InfoReply } from "./info-reply";
 import { UnreadableMemoryInfoError } from "./unreadable-memory-info-error";
 import { UnsupportedEvictionPolicyError } from "./unsupported-eviction-policy-error";
 
@@ -90,30 +90,31 @@ export class RedisMemoryGuard {
 }
 
 function readingOf(info: string): MemoryReading {
+	const reply = new InfoReply(info);
 	return {
-		usedBytes: byteCount(info, "used_memory"),
-		maxBytes: byteCount(info, "maxmemory"),
-		policy: policyOf(info),
-		loading: loadingOf(info),
+		usedBytes: byteCount(reply, "used_memory"),
+		maxBytes: byteCount(reply, "maxmemory"),
+		policy: policyOf(reply),
+		loading: loadingOf(reply),
 	};
 }
 
-function byteCount(info: string, field: string): number {
-	const value = infoField(info, field);
+function byteCount(reply: InfoReply, field: string): number {
+	const value = reply.field(field);
 	if (value === undefined || !/^\d+$/.test(value))
 		throw new UnreadableMemoryInfoError(field);
 	return Number(value);
 }
 
-function policyOf(info: string): string {
-	const policy = infoField(info, "maxmemory_policy");
+function policyOf(reply: InfoReply): string {
+	const policy = reply.field("maxmemory_policy");
 	if (policy === undefined || policy === "")
 		throw new UnreadableMemoryInfoError("maxmemory_policy");
 	return policy;
 }
 
-function loadingOf(info: string): boolean {
-	const loading = infoField(info, "loading");
+function loadingOf(reply: InfoReply): boolean {
+	const loading = reply.field("loading");
 	if (loading !== "0" && loading !== "1")
 		throw new UnreadableMemoryInfoError("loading");
 	return loading === "1";

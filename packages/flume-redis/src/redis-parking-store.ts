@@ -112,7 +112,9 @@ async function redriveOnce(
 	// still let the XDEL drop the batch from the parking.
 	const type = await connection.type(redrive);
 	if (type !== "stream" && type !== "none")
-		throw new TopologyLostError(new UnexpectedRedisTypeError(redrive, type));
+		throw new TopologyLostError(
+			new UnexpectedRedisTypeError({ key: redrive, type }),
+		);
 
 	const transaction = connection.multi();
 	for (const { envelope } of moves)

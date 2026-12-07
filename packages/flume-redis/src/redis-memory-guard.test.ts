@@ -12,12 +12,17 @@ import { UnsupportedEvictionPolicyError } from "./unsupported-eviction-policy-er
 
 const eventId = new EventId({ producer: "billing", value: "e-1" });
 
-function infoMemory(
-	used: number,
-	max: number,
+function infoMemory({
+	used,
+	max,
 	policy = "noeviction",
 	loading = 0,
-): string {
+}: {
+	readonly used: number;
+	readonly max: number;
+	readonly policy?: string;
+	readonly loading?: number;
+}): string {
 	return [
 		"# Memory",
 		`used_memory:${used}`,
@@ -57,7 +62,7 @@ describe(RedisMemoryGuard, () => {
 	beforeEach(() => {
 		clock = new FakeClock();
 		probe = new RecordingBrokerProbe();
-		reply = infoMemory(100, 1_000);
+		reply = infoMemory({ used: 100, max: 1_000 });
 		reads = 0;
 		guard = new RedisMemoryGuard(
 			async () => {
@@ -76,7 +81,7 @@ describe(RedisMemoryGuard, () => {
 	}
 
 	it("admits emits while memory stays under 90% of maxmemory", async () => {
-		reply = infoMemory(899, 1_000);
+		reply = infoMemory({ used: 899, max: 1_000 });
 
 		await guard.start(new AbortController().signal);
 
@@ -84,7 +89,7 @@ describe(RedisMemoryGuard, () => {
 	});
 
 	it("refuses emits with reason memory from the read at start at 90% of maxmemory", async () => {
-		reply = infoMemory(900, 1_000);
+		reply = infoMemory({ used: 900, max: 1_000 });
 
 		await guard.start(new AbortController().signal);
 
@@ -94,10 +99,10 @@ describe(RedisMemoryGuard, () => {
 	it("refuses emits with reason memory from the first read after memory reaches 90%, and admits them again once it falls", async () => {
 		await guard.start(new AbortController().signal);
 
-		reply = infoMemory(950, 1_000);
+		reply = infoMemory({ used: 950, max: 1_000 });
 		await tick();
 		const high = refusalOf(guard);
-		reply = infoMemory(500, 1_000);
+		reply = infoMemory({ used: 500, max: 1_000 });
 		await tick();
 
 		expect({ high, low: refusalOf(guard) }).toEqual({
@@ -109,7 +114,7 @@ describe(RedisMemoryGuard, () => {
 	it("refuses emits with reason eviction-policy while a read finds an allkeys policy", async () => {
 		await guard.start(new AbortController().signal);
 
-		reply = infoMemory(100, 1_000, "allkeys-lru");
+		reply = infoMemory({ used: 100, max: 1_000, policy: "allkeys-lru" });
 		await tick();
 
 		expect(refusalOf(guard)).toEqual(refused("eviction-policy"));
@@ -118,7 +123,7 @@ describe(RedisMemoryGuard, () => {
 	it.each(["allkeys-lru", "allkeys-lfu", "allkeys-random"])(
 		"refuses to start under the %s policy",
 		async (policy) => {
-			reply = infoMemory(100, 1_000, policy);
+			reply = infoMemory({ used: 100, max: 1_000, policy });
 
 			const refusal = await guard
 				.start(new AbortController().signal)
@@ -136,7 +141,7 @@ describe(RedisMemoryGuard, () => {
 	it.each(["noeviction", "volatile-lru", "volatile-ttl"])(
 		"starts under the %s policy",
 		async (policy) => {
-			reply = infoMemory(100, 1_000, policy);
+			reply = infoMemory({ used: 100, max: 1_000, policy });
 
 			await guard.start(new AbortController().signal);
 
@@ -145,7 +150,7 @@ describe(RedisMemoryGuard, () => {
 	);
 
 	it("warns once at start that memory is unbounded when the server has no maxmemory", async () => {
-		reply = infoMemory(100, 0);
+		reply = infoMemory({ used: 100, max: 0 });
 
 		await guard.start(new AbortController().signal);
 		await tick();
@@ -154,7 +159,7 @@ describe(RedisMemoryGuard, () => {
 	});
 
 	it("admits emits when the server has no maxmemory", async () => {
-		reply = infoMemory(100, 0);
+		reply = infoMemory({ used: 100, max: 0 });
 
 		await guard.start(new AbortController().signal);
 
@@ -185,7 +190,7 @@ describe(RedisMemoryGuard, () => {
 		{
 			report: "gives used_memory as no number",
 			field: "used_memory",
-			info: infoMemory(Number.NaN, 1_000),
+			info: infoMemory({ used: Number.NaN, max: 1_000 }),
 		},
 		{
 			report: "gives maxmemory empty",
@@ -213,30 +218,40 @@ describe(RedisMemoryGuard, () => {
 	it("shows the memory use of its last read", async () => {
 		await guard.start(new AbortController().signal);
 
-		reply = infoMemory(250, 1_000);
+		reply = infoMemory({ used: 250, max: 1_000 });
 		await tick();
 
 		expect(guard.memory).toEqual({ usedBytes: 250, maxBytes: 1_000 });
 	});
 
 	it("keeps showing the memory use of the last reading while the server loads its dataset", async () => {
-		reply = infoMemory(250, 1_000);
+		reply = infoMemory({ used: 250, max: 1_000 });
 		await guard.start(new AbortController().signal);
 
-		reply = infoMemory(10, 1_000, "noeviction", 1);
+		reply = infoMemory({
+			used: 10,
+			max: 1_000,
+			policy: "noeviction",
+			loading: 1,
+		});
 		await tick();
 
 		expect(guard.memory).toEqual({ usedBytes: 250, maxBytes: 1_000 });
 	});
 
 	it("keeps the last reading while the server loads its dataset", async () => {
-		reply = infoMemory(950, 1_000);
+		reply = infoMemory({ used: 950, max: 1_000 });
 		await guard.start(new AbortController().signal);
 
-		reply = infoMemory(100, 1_000, "noeviction", 1);
+		reply = infoMemory({
+			used: 100,
+			max: 1_000,
+			policy: "noeviction",
+			loading: 1,
+		});
 		await tick();
 		const whileLoading = refusalOf(guard);
-		reply = infoMemory(100, 1_000);
+		reply = infoMemory({ used: 100, max: 1_000 });
 		await tick();
 
 		expect({ whileLoading, loaded: refusalOf(guard) }).toEqual({
@@ -246,7 +261,7 @@ describe(RedisMemoryGuard, () => {
 	});
 
 	it("keeps the last reading when a read finds no readable memory figures", async () => {
-		reply = infoMemory(950, 1_000);
+		reply = infoMemory({ used: 950, max: 1_000 });
 		await guard.start(new AbortController().signal);
 
 		reply = "# Memory\r\nmaxmemory_policy:noeviction\r\n";
@@ -256,13 +271,13 @@ describe(RedisMemoryGuard, () => {
 	});
 
 	it("keeps the last reading when a read fails", async () => {
-		reply = infoMemory(950, 1_000);
+		reply = infoMemory({ used: 950, max: 1_000 });
 		await guard.start(new AbortController().signal);
 
 		reply = new Error("connection lost");
 		await tick();
 		const afterFailure = refusalOf(guard);
-		reply = infoMemory(100, 1_000);
+		reply = infoMemory({ used: 100, max: 1_000 });
 		await tick();
 
 		expect({ afterFailure, recovered: refusalOf(guard) }).toEqual({
@@ -292,7 +307,7 @@ describe(RedisMemoryGuard, () => {
 		await tick();
 
 		guard.stop();
-		answer.resolve(infoMemory(100, 1_000));
+		answer.resolve(infoMemory({ used: 100, max: 1_000 }));
 		await tick();
 
 		expect({ reads, pending: clock.pendingTimers }).toEqual({

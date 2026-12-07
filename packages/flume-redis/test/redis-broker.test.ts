@@ -2053,10 +2053,10 @@ describe("RedisBroker", () => {
 			expect({ refusal, parked: await stillParked(charge) }).toEqual({
 				refusal: expect.objectContaining({
 					constructor: TopologyLostError,
-					cause: new UnexpectedRedisTypeError(
-						redriveStreamKey(charge),
-						"string",
-					),
+					cause: new UnexpectedRedisTypeError({
+						key: redriveStreamKey(charge),
+						type: "string",
+					}),
 				}),
 				parked: ["1-0"],
 			});

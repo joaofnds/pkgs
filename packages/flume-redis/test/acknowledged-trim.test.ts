@@ -52,14 +52,14 @@ describe("AcknowledgedTrim", () => {
 	): AcknowledgedTrim {
 		clock = new FakeClock();
 		failures = [];
-		const trim = new AcknowledgedTrim(
-			connection,
+		const trim = new AcknowledgedTrim({
+			control: connection,
 			topic,
 			stream,
 			withoutGroups,
-			createFlumeInstance({ clock, random }),
-			(cause) => failures.push(cause),
-		);
+			instance: createFlumeInstance({ clock, random }),
+			failed: (cause) => failures.push(cause),
+		});
 		trims.push(trim);
 		return trim;
 	}
