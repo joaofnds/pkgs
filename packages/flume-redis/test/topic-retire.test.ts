@@ -29,6 +29,7 @@ import { createClient } from "redis";
 import { redisBroker } from "../src/index";
 import { READ_BLOCK_MS } from "../src/redis-connection";
 import {
+	gapsKey,
 	subscriptionEntryKey,
 	topicEntryKey,
 	topicStreamKey,
@@ -151,6 +152,7 @@ describe("RedisBroker", () => {
 				() => probe.gapCalls.length > 0,
 				SETTLES_WITHIN_MS,
 			);
+			expect(await inspector.exists(gapsKey(topic))).toBe(1);
 		}
 
 		async function parkedRedrivenAndParkedAgain(
@@ -159,13 +161,16 @@ describe("RedisBroker", () => {
 		): Promise<void> {
 			await current.emit(topic.name, { order: 1 }, { id: "order-1" });
 			await current.emit(topic.name, { order: 1 }, { id: "order-1" });
+			expect(await inspector.xLen(topicStreamKey(topic))).toBe(1);
 			await pollUntil(
 				"the charge parks the event",
 				() => probe.parkedCalls.length === 1,
 				SETTLES_WITHIN_MS,
 			);
 
-			await current.redrive(topic.name, "charge", { limit: 10 });
+			expect(
+				await current.redrive(topic.name, "charge", { limit: 10 }),
+			).toEqual({ moved: 1, skipped: [] });
 			await pollUntil(
 				"the charge parks the redriven event again",
 				() => probe.parkedCalls.length === 2,
