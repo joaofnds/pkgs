@@ -49,6 +49,12 @@ import { ConditionWait } from "./wait";
 const NAMESPACE = "tck";
 const READ_AGAIN_MS = 50;
 
+function readAgainLater(): Promise<void> {
+	const later = Promise.withResolvers<void>();
+	new SystemClock().after(READ_AGAIN_MS, () => later.resolve());
+	return later.promise;
+}
+
 interface InstanceOptions {
 	readonly clock?: Clock;
 	readonly codec?: Codec;
@@ -542,13 +548,6 @@ export class ContractFixture {
 		);
 	}
 
-	/** Lets `ms` pass, for a case that asserts something stays as it is. */
-	elapse(ms: number): Promise<void> {
-		const elapsed = Promise.withResolvers<void>();
-		new SystemClock().after(ms, () => elapsed.resolve());
-		return elapsed.promise;
-	}
-
 	async topicLength(topic = this.topic): Promise<number> {
 		const broker = await this.directBroker();
 		return broker.topology.topicLength(new Topic(topic));
@@ -581,7 +580,7 @@ export class ContractFixture {
 		let reading = true;
 		const refreshing = (async () => {
 			while (reading && !latest && failure === undefined) {
-				await this.elapse(READ_AGAIN_MS);
+				await readAgainLater();
 				try {
 					latest = await met();
 				} catch (cause) {
