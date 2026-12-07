@@ -1,9 +1,7 @@
-export * from "./broker-probe";
-export * from "./guarded-broker-probe";
-export * from "./logging-broker-probe";
-export * from "./nats-broker";
-export * from "./nats-broker-already-connected-error";
-export * from "./nats-broker-not-connected-error";
-export * from "./nats-broker-options";
-export * from "./noop-broker-probe";
-export * from "./server-time-missing-error";
+export type { BrokerProbe } from "./broker-probe";
+export { LoggingBrokerProbe } from "./logging-broker-probe";
+export { natsBroker } from "./nats-broker";
+export { NatsBrokerAlreadyConnectedError } from "./nats-broker-already-connected-error";
+export { NatsBrokerNotConnectedError } from "./nats-broker-not-connected-error";
+export type { NatsBrokerOptions } from "./nats-broker-options";
+export { ServerTimeMissingError } from "./server-time-missing-error";

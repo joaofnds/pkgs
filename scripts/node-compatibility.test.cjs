@@ -177,18 +177,16 @@ describe("flume adapter consumers", () => {
 		{
 			library: "flume-redis",
 			factory: "redisBroker",
-			broker: "RedisBroker",
 			options: { url: "redis://127.0.0.1:6379" },
 		},
 		{
 			library: "flume-nats",
 			factory: "natsBroker",
-			broker: "NatsBroker",
 			options: { servers: ["nats://127.0.0.1:4222"], replicas: 1 },
 		},
 	];
 
-	for (const { library, factory, broker, options } of adapters) {
+	for (const { library, factory, options } of adapters) {
 		test(`constructs the ${library} broker from its required options and closes it unconnected`, async () => {
 			const consumerRequire = createRequire(
 				join(packagesRoot, library, "package.json"),
@@ -206,7 +204,6 @@ describe("flume adapter consumers", () => {
 				}),
 			);
 
-			assert.ok(constructed instanceof adapter[broker]);
 			await constructed.close(new AbortController().signal);
 		});
 	}

@@ -1,15 +1,25 @@
-export * from "./append-only-file-required-error";
-export * from "./broker-probe";
-export * from "./guarded-broker-probe";
-export * from "./invalid-redis-entry-error";
-export * from "./logging-broker-probe";
-export * from "./noop-broker-probe";
-export * from "./park-aborted-error";
-export * from "./park-wait-exceeded-error";
-export * from "./redis-broker";
-export * from "./redis-broker-options";
-export * from "./unexpected-redis-type-error";
-export * from "./unreadable-memory-info-error";
-export * from "./unsupported-eviction-policy-error";
-export * from "./unsupported-node-size-error";
-export * from "./unsupported-redis-server-error";
+export { AppendOnlyFileRequiredError } from "./append-only-file-required-error";
+export type { BrokerProbe, RedisUnreachableConfirmation } from "./broker-probe";
+export { InvalidRedisEntryError } from "./invalid-redis-entry-error";
+export { LoggingBrokerProbe } from "./logging-broker-probe";
+export { ParkAbortedError } from "./park-aborted-error";
+export { ParkWaitExceededError } from "./park-wait-exceeded-error";
+export { redisBroker } from "./redis-broker";
+export type {
+	RedisBrokerOptions,
+	RedisConfirmation,
+} from "./redis-broker-options";
+export { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
+export { UnreadableMemoryInfoError } from "./unreadable-memory-info-error";
+export { UnsupportedEvictionPolicyError } from "./unsupported-eviction-policy-error";
+export type {
+	NodeSizeSetting,
+	UnsupportedNodeSize,
+} from "./unsupported-node-size-error";
+export { UnsupportedNodeSizeError } from "./unsupported-node-size-error";
+export type {
+	RedisServer,
+	UnsupportedRedisServer,
+	UnsupportedServerProblem,
+} from "./unsupported-redis-server-error";
+export { UnsupportedRedisServerError } from "./unsupported-redis-server-error";

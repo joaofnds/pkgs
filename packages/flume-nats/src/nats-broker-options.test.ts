@@ -8,7 +8,6 @@ import {
 import { tokenAuthenticator } from "@nats-io/transport-node";
 import { natsBroker } from "./nats-broker";
 import { NatsBrokerOptions } from "./nats-broker-options";
-import { NoopBrokerProbe } from "./noop-broker-probe";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 
 describe(natsBroker, () => {
@@ -54,7 +53,7 @@ describe(natsBroker, () => {
 			{
 				servers: ["nats://127.0.0.1:4222"],
 				replicas: 1,
-				probe: new NoopBrokerProbe(),
+				probe: new RecordingBrokerProbe(),
 			},
 		],
 		[

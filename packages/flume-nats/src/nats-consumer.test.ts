@@ -43,7 +43,7 @@ import {
 } from "./nats-consumer";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { parkMessageId } from "./nats-names";
-import { NoopBrokerProbe } from "./noop-broker-probe";
+import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
 import { StatusFeed } from "./test-support/status-feed";
@@ -191,7 +191,7 @@ describe(NatsConsumer, () => {
 						},
 			connection: new NatsConnectionState(
 				statuses,
-				new GuardedBrokerProbe(new NoopBrokerProbe()),
+				new GuardedBrokerProbe(new RecordingBrokerProbe()),
 			),
 			instance,
 			flush,

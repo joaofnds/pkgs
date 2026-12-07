@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 import { PermissionViolationError, Status } from "@nats-io/transport-node";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
-import { NoopBrokerProbe } from "./noop-broker-probe";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { StatusFeed } from "./test-support/status-feed";
 
@@ -13,7 +12,7 @@ describe(NatsConnectionState, () => {
 	it("reads connected once dialled", () => {
 		const state = new NatsConnectionState(
 			new StatusFeed(),
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
+			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 
 		expect(state.connected).toBe(true);
@@ -23,7 +22,7 @@ describe(NatsConnectionState, () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
+			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 
 		await feed.push(disconnect);
@@ -35,7 +34,7 @@ describe(NatsConnectionState, () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
+			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 		await feed.push(disconnect);
 
@@ -48,7 +47,7 @@ describe(NatsConnectionState, () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
+			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 		await feed.push(disconnect);
 		await feed.push(reconnect);
@@ -73,7 +72,7 @@ describe(NatsConnectionState, () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
+			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 		const heard: string[] = [];
 		state.onReconnect(() => heard.push("first"));
@@ -89,7 +88,7 @@ describe(NatsConnectionState, () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
+			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 		let heard = 0;
 		const unsubscribe = state.onReconnect(() => heard++);
@@ -104,7 +103,7 @@ describe(NatsConnectionState, () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
+			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 		const denied: PermissionViolationError[] = [];
 		state.onPublishDenied((denial) => denied.push(denial));
@@ -123,7 +122,7 @@ describe(NatsConnectionState, () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
+			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 		let heard = 0;
 		state.onPublishDenied(() => heard++);
@@ -144,7 +143,7 @@ describe(NatsConnectionState, () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
+			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 		let heard = 0;
 		const unsubscribe = state.onPublishDenied(() => heard++);
@@ -162,7 +161,7 @@ describe(NatsConnectionState, () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
+			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 
 		await feed.push("end");
@@ -174,7 +173,7 @@ describe(NatsConnectionState, () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
+			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 
 		await feed.push(new Error("status stream failed"));

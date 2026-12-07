@@ -10,7 +10,7 @@ import { DeliveryLease } from "./delivery-lease";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
-import { NoopBrokerProbe } from "./noop-broker-probe";
+import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
 import { StatusFeed } from "./test-support/status-feed";
@@ -68,7 +68,7 @@ describe(NatsDeliveredMessage, () => {
 		statuses = new StatusFeed();
 		connection = new NatsConnectionState(
 			statuses,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
+			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 		flushes = [];
 		delivery = new SpyJetStreamDelivery();

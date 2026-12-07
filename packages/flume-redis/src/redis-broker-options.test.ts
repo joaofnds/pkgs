@@ -5,7 +5,6 @@ import {
 	FakeClock,
 	FakeRandom,
 } from "@joaofnds/flume/testing";
-import { NoopBrokerProbe } from "./noop-broker-probe";
 import { redisBroker } from "./redis-broker";
 import { RedisBrokerOptions } from "./redis-broker-options";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
@@ -22,7 +21,7 @@ describe(redisBroker, () => {
 		["a unix socket URL", { url: "unix:///var/run/redis.sock" }],
 		[
 			"a probe that implements only the required members",
-			{ url: "redis://127.0.0.1:6379", probe: new NoopBrokerProbe() },
+			{ url: "redis://127.0.0.1:6379", probe: new RecordingBrokerProbe() },
 		],
 		[
 			"a probe that implements every member",
