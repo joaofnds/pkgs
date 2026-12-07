@@ -166,6 +166,14 @@ describe(RedisMemoryGuard, () => {
 		expect(refusalOf(guard)).toBe("admitted");
 	});
 
+	it("shows its memory use as unbounded when the server has no maxmemory", async () => {
+		reply = infoMemory({ used: 100, max: 0 });
+
+		await guard.start(new AbortController().signal);
+
+		expect(guard.memory).toEqual({ usedBytes: 100, maxBytes: "unbounded" });
+	});
+
 	it.each([
 		{
 			report: "lacks used_memory",

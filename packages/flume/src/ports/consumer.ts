@@ -84,10 +84,10 @@ export interface Consumer {
 	): Promise<PreparedConsumer>;
 }
 
-/** The memory a broker's server holds and the most it may hold. */
+/** The memory a broker's server holds and the most it may hold, `"unbounded"` when the server sets no most. */
 export interface MemoryUse {
 	readonly usedBytes: number;
-	readonly maxBytes: number;
+	readonly maxBytes: number | "unbounded";
 }
 
 export interface Broker extends Publisher, Consumer {

@@ -16,7 +16,7 @@ const MEMORY_THRESHOLD = 0.9;
 
 interface MemoryReading {
 	readonly usedBytes: number;
-	readonly maxBytes: number;
+	readonly maxBytes: number | "unbounded";
 	readonly policy: string;
 	readonly loading: boolean;
 }
@@ -45,7 +45,7 @@ export class RedisMemoryGuard {
 		const reading = readingOf(await this.read());
 		if (isEvicting(reading.policy))
 			throw new UnsupportedEvictionPolicyError(reading.policy);
-		if (reading.maxBytes === 0) this.probe.memoryUnbounded();
+		if (reading.maxBytes === "unbounded") this.probe.memoryUnbounded();
 		this.settle(reading);
 
 		if (signal.aborted) return;
@@ -93,7 +93,7 @@ function readingOf(info: string): MemoryReading {
 	const reply = new InfoReply(info);
 	return {
 		usedBytes: byteCount(reply, "used_memory"),
-		maxBytes: byteCount(reply, "maxmemory"),
+		maxBytes: maximumOf(reply),
 		policy: policyOf(reply),
 		loading: loadingOf(reply),
 	};
@@ -104,6 +104,12 @@ function byteCount(reply: InfoReply, field: string): number {
 	if (value === undefined || !/^\d+$/.test(value))
 		throw new UnreadableMemoryInfoError(field);
 	return Number(value);
+}
+
+function maximumOf(reply: InfoReply): number | "unbounded" {
+	const maxBytes = byteCount(reply, "maxmemory");
+	if (maxBytes === 0) return "unbounded";
+	return maxBytes;
 }
 
 function policyOf(reply: InfoReply): string {
@@ -127,7 +133,7 @@ function isEvicting(policy: string): boolean {
 function refusalOf(reading: MemoryReading): PublishRefusedReason | undefined {
 	if (isEvicting(reading.policy)) return "eviction-policy";
 	if (
-		reading.maxBytes > 0 &&
+		reading.maxBytes !== "unbounded" &&
 		reading.usedBytes >= reading.maxBytes * MEMORY_THRESHOLD
 	)
 		return "memory";
