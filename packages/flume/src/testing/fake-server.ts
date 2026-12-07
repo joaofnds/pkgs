@@ -56,6 +56,13 @@ interface Position {
 	readonly settings: readonly BrokerSetting[];
 }
 
+/** A subscription as the names its record entry is stored under. */
+export interface SubscriptionNames {
+	readonly topic: string;
+	readonly namespace: string;
+	readonly name: string;
+}
+
 export class FakeServer {
 	readonly published: PublishedMessage[] = [];
 	private readonly groups = new Map<string, FakeGroup>();
@@ -529,8 +536,8 @@ export class FakeServer {
 		return this.decodedEntry(topicEntryKey(topic));
 	}
 
-	subscriptionEntry(topic: string, namespace: string, name: string): unknown {
-		return this.decodedEntry(subscriptionEntryKey(topic, namespace, name));
+	subscriptionEntry(names: SubscriptionNames): unknown {
+		return this.decodedEntry(subscriptionEntryKey(names));
 	}
 
 	private decodedEntry(key: string): unknown {
@@ -695,22 +702,22 @@ function entryKey(address: TopologyEntryAddress): string {
 	if (address.kind === "topic") return topicEntryKey(address.topic.name);
 
 	const { subscription } = address;
-	return subscriptionEntryKey(
-		subscription.topic.name,
-		subscription.namespace,
-		subscription.name,
-	);
+	return subscriptionEntryKey({
+		topic: subscription.topic.name,
+		namespace: subscription.namespace,
+		name: subscription.name,
+	});
 }
 
 function topicEntryKey(topic: string): string {
 	return JSON.stringify(["topic", topic]);
 }
 
-function subscriptionEntryKey(
-	topic: string,
-	namespace: string,
-	name: string,
-): string {
+function subscriptionEntryKey({
+	topic,
+	namespace,
+	name,
+}: SubscriptionNames): string {
 	return JSON.stringify(["subscription", topic, namespace, name]);
 }
 

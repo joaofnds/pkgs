@@ -135,12 +135,30 @@ describe(TopologyEntry, () => {
 		});
 
 		it.each([
-			["a different", { maxEntries: 10 }, { maxEntries: 20 }, 20, 10],
-			["a missing", {}, { maxEntries: 20 }, 20, "none"],
-			["an undeclared", { maxEntries: 10 }, {}, "none", 10],
+			{
+				difference: "a different",
+				recordedLimits: { maxEntries: 10 },
+				declaredLimits: { maxEntries: 20 },
+				declared: 20,
+				actual: 10,
+			},
+			{
+				difference: "a missing",
+				recordedLimits: {},
+				declaredLimits: { maxEntries: 20 },
+				declared: 20,
+				actual: "none",
+			},
+			{
+				difference: "an undeclared",
+				recordedLimits: { maxEntries: 10 },
+				declaredLimits: {},
+				declared: "none",
+				actual: 10,
+			},
 		] as const)(
-			"reports %s maxEntries in the record",
-			(_, recordedLimits, declaredLimits, declared, actual) => {
+			"reports $difference maxEntries in the record",
+			({ recordedLimits, declaredLimits, declared, actual }) => {
 				const recorded = TopologyEntry.forTopic(
 					limitedTopic(recordedLimits),
 					DECLARED_AT,
@@ -459,13 +477,15 @@ describe(TopologyEntry, () => {
 			parkingAgeMs: 3_600_000,
 		} as const;
 
-		function stored(settings: object, fields: object = {}): Uint8Array {
+		function stored(fields: {
+			readonly settings: object;
+			readonly [field: string]: unknown;
+		}): Uint8Array {
 			return json({
 				version: 1,
 				owner: "billing",
 				declaredAt: 1,
 				state: "active",
-				settings,
 				...fields,
 			});
 		}
@@ -520,9 +540,9 @@ describe(TopologyEntry, () => {
 		] as const)(
 			"reads an entry holding %s, at the edge of doc-79's bounds",
 			(_, kind, settings) => {
-				expect(TopologyEntry.decode(stored(settings), kind).settings).toEqual(
-					settings,
-				);
+				expect(
+					TopologyEntry.decode(stored({ settings }), kind).settings,
+				).toEqual(settings);
 			},
 		);
 
@@ -551,7 +571,9 @@ describe(TopologyEntry, () => {
 				settings,
 			});
 			expect(known(read)).toEqual(
-				known(TopologyEntry.decode(stored(topicSettings), "topic")),
+				known(
+					TopologyEntry.decode(stored({ settings: topicSettings }), "topic"),
+				),
 			);
 		});
 
@@ -612,139 +634,156 @@ describe(TopologyEntry, () => {
 				"settings",
 				"an age just under 1 minute",
 				"topic",
-				stored({ ...topicSettings, maxAgeMs: 59_999 }),
+				stored({ settings: { ...topicSettings, maxAgeMs: 59_999 } }),
 			],
 			[
 				"settings",
 				"an age just over 365 days",
 				"topic",
-				stored({ ...topicSettings, maxAgeMs: 365 * DAY + 1 }),
+				stored({ settings: { ...topicSettings, maxAgeMs: 365 * DAY + 1 } }),
 			],
 			[
 				"settings",
 				"an age that is a fraction",
 				"topic",
-				stored({ ...topicSettings, maxAgeMs: 60_000.5 }),
+				stored({ settings: { ...topicSettings, maxAgeMs: 60_000.5 } }),
 			],
 			[
 				"settings",
 				"no deduplication window",
 				"topic",
-				stored({ ...topicSettings, deduplicationWindowMs: undefined }),
+				stored({
+					settings: { ...topicSettings, deduplicationWindowMs: undefined },
+				}),
 			],
 			[
 				"settings",
 				"a deduplication window just under 1 second",
 				"topic",
-				stored({ ...topicSettings, deduplicationWindowMs: 999 }),
+				stored({ settings: { ...topicSettings, deduplicationWindowMs: 999 } }),
 			],
 			[
 				"settings",
 				"a deduplication window just over 1 day",
 				"topic",
 				stored({
-					...topicSettings,
-					maxAgeMs: 2 * DAY,
-					deduplicationWindowMs: DAY + 1,
+					settings: {
+						...topicSettings,
+						maxAgeMs: 2 * DAY,
+						deduplicationWindowMs: DAY + 1,
+					},
 				}),
 			],
 			[
 				"settings",
 				"a deduplication window just over the topic's age",
 				"topic",
-				stored({ ...topicSettings, deduplicationWindowMs: 60_001 }),
+				stored({
+					settings: { ...topicSettings, deduplicationWindowMs: 60_001 },
+				}),
 			],
 			[
 				"settings",
 				"a deduplication window that is a fraction",
 				"topic",
-				stored({ ...topicSettings, deduplicationWindowMs: 1_000.5 }),
+				stored({
+					settings: { ...topicSettings, deduplicationWindowMs: 1_000.5 },
+				}),
 			],
 			[
 				"settings",
 				"a maxEntries of 0",
 				"topic",
-				stored({ ...topicSettings, maxEntries: 0 }),
+				stored({ settings: { ...topicSettings, maxEntries: 0 } }),
 			],
 			[
 				"settings",
 				"a maxBytes that is a fraction",
 				"topic",
-				stored({ ...topicSettings, maxBytes: 1.5 }),
+				stored({ settings: { ...topicSettings, maxBytes: 1.5 } }),
 			],
 			[
 				"settings",
 				"a maxEntries that is text",
 				"topic",
-				stored({ ...topicSettings, maxEntries: "10" }),
+				stored({ settings: { ...topicSettings, maxEntries: "10" } }),
 			],
 			[
 				"settings",
 				"0 attempts",
 				"subscription",
-				stored({ ...subscriptionSettings, maxAttempts: 0 }),
+				stored({ settings: { ...subscriptionSettings, maxAttempts: 0 } }),
 			],
 			[
 				"settings",
 				"21 attempts",
 				"subscription",
-				stored({ ...subscriptionSettings, maxAttempts: 21 }),
+				stored({ settings: { ...subscriptionSettings, maxAttempts: 21 } }),
 			],
 			[
 				"settings",
 				"a lease just under 5 seconds",
 				"subscription",
-				stored({ ...subscriptionSettings, leaseMs: 4_999 }),
+				stored({ settings: { ...subscriptionSettings, leaseMs: 4_999 } }),
 			],
 			[
 				"settings",
 				"a lease just over 5 minutes",
 				"subscription",
-				stored({ ...subscriptionSettings, leaseMs: 300_001 }),
+				stored({ settings: { ...subscriptionSettings, leaseMs: 300_001 } }),
 			],
 			[
 				"settings",
 				"a parking age just under 1 hour",
 				"subscription",
-				stored({ ...subscriptionSettings, parkingAgeMs: 3_599_999 }),
+				stored({
+					settings: { ...subscriptionSettings, parkingAgeMs: 3_599_999 },
+				}),
 			],
 			[
 				"settings",
 				"a parking age just over 365 days",
 				"subscription",
-				stored({ ...subscriptionSettings, parkingAgeMs: 365 * DAY + 1 }),
+				stored({
+					settings: { ...subscriptionSettings, parkingAgeMs: 365 * DAY + 1 },
+				}),
 			],
 			[
 				"owner",
 				"an owner that is not a namespace name",
 				"topic",
-				stored(topicSettings, { owner: "Billing" }),
+				stored({ settings: topicSettings, owner: "Billing" }),
 			],
 			[
 				"declaredAt",
 				"a negative declaredAt",
 				"topic",
-				stored(topicSettings, { declaredAt: -1 }),
+				stored({ settings: topicSettings, declaredAt: -1 }),
 			],
 			[
 				"declaredAt",
 				"a declaredAt that is a fraction",
 				"topic",
-				stored(topicSettings, { declaredAt: 1.5 }),
+				stored({ settings: topicSettings, declaredAt: 1.5 }),
 			],
 			[
 				"version",
 				"no version",
 				"topic",
-				stored(topicSettings, { version: undefined }),
+				stored({ settings: topicSettings, version: undefined }),
 			],
 			[
 				"version",
 				"a version that is text",
 				"topic",
-				stored(topicSettings, { version: "1" }),
+				stored({ settings: topicSettings, version: "1" }),
 			],
-			["version", "version 0", "topic", stored(topicSettings, { version: 0 })],
+			[
+				"version",
+				"version 0",
+				"topic",
+				stored({ settings: topicSettings, version: 0 }),
+			],
 		] as const)(
 			"refuses it as an invalid %s given %s",
 			(field, _, kind, bytes) => {

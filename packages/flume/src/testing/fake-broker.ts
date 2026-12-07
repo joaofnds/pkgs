@@ -678,15 +678,15 @@ export class FakeBroker implements Broker {
 	): FakeDeliveredMessage {
 		const instanceId =
 			sub.delivery === DeliveryMode.Broadcast ? this.instance.id : undefined;
-		const delivered = new FakeDeliveredMessage(
+		const delivered = new FakeDeliveredMessage({
 			topic,
-			delivery.entry.id,
-			delivery.entry.body,
-			delivery.deliveryCount,
-			delivery.entry.storedAtMs,
-			delivery.entry.route,
+			id: delivery.entry.id,
+			body: delivery.entry.body,
+			deliveryCount: delivery.deliveryCount,
+			storedAtMs: delivery.entry.storedAtMs,
+			route: delivery.entry.route,
 			instanceId,
-			{
+			binding: {
 				...session,
 				publish: async (destination, frame) => {
 					if (!destination.equals(sub.parkingAddress()))
@@ -707,7 +707,7 @@ export class FakeBroker implements Broker {
 					}
 				},
 			},
-		);
+		});
 		if (this.ackError !== undefined) delivered.failAckWith(this.ackError);
 		if (this.parkError !== undefined) delivered.failParkWith(this.parkError);
 		if (this.parkRelease !== undefined)

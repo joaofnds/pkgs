@@ -45,7 +45,7 @@ export class DeadPositions {
 				connection: observation.connection,
 				activity: position.activity,
 			};
-			if (first === undefined || !quietSince(first, now)) {
+			if (first === undefined || !quietSince({ first, now })) {
 				kept.set(key, now);
 				continue;
 			}
@@ -72,7 +72,13 @@ function keyOf({ subscription, instanceId }: InstancePosition): string {
 	return JSON.stringify([subscription.key(), instanceId]);
 }
 
-function quietSince(first: Sighting, now: Sighting): boolean {
+function quietSince({
+	first,
+	now,
+}: {
+	readonly first: Sighting;
+	readonly now: Sighting;
+}): boolean {
 	if (first.connection !== now.connection) return false;
 
 	const { activity } = now;

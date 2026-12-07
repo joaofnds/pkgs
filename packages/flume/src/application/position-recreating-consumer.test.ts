@@ -258,7 +258,10 @@ describe(PositionRecreatingConsumer, () => {
 		const unclosed = new Error("close failed");
 
 		beforeEach(() => {
-			consumer = new FailingAfterFirst(broker, refused, unclosed);
+			consumer = new FailingAfterFirst(broker, {
+				activation: refused,
+				rollback: unclosed,
+			});
 		});
 
 		it("reports both failures", async () => {
@@ -348,11 +351,16 @@ describe(PositionRecreatingConsumer, () => {
 class FailingAfterFirst implements Consumer {
 	private prepared = 0;
 
+	private readonly activation: Error;
+	private readonly rollback: Error;
+
 	constructor(
 		private readonly broker: Consumer,
-		private readonly activation: Error,
-		private readonly rollback: Error,
-	) {}
+		failures: { readonly activation: Error; readonly rollback: Error },
+	) {
+		this.activation = failures.activation;
+		this.rollback = failures.rollback;
+	}
 
 	async prepare(
 		sub: Subscription,

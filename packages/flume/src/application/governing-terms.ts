@@ -1,4 +1,5 @@
 import { RetryPolicy } from "../domain/retry-policy";
+import { TopicSettings } from "../domain/topology-entry";
 import { ConsumerTerms } from "../ports/consumer";
 
 /** The flume-enforced settings of a subscription, as its record entry holds them. */
@@ -11,11 +12,13 @@ export class GoverningTerms implements ConsumerTerms {
 	private readonly leaseChanges = new Set<() => void>();
 	private lease: number;
 	private policy: RetryPolicy;
+	readonly removesAcknowledged: boolean;
 
 	constructor(
 		{ leaseMs, maxAttempts }: SubscriptionTerms,
-		readonly removesAcknowledged: boolean,
+		retention: TopicSettings,
 	) {
+		this.removesAcknowledged = retention.strategy === "untilAcknowledged";
 		this.lease = leaseMs;
 		this.policy = new RetryPolicy({ maxAttempts });
 	}

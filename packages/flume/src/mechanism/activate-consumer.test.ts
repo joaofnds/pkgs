@@ -10,10 +10,15 @@ class ScriptedConsumer implements PreparedConsumer {
 	readonly lifetime = new ConsumerLifetime("starting");
 	stopped = false;
 
+	private readonly activation?: Error;
+	private readonly rollback?: Error;
+
 	constructor(
-		private readonly activation?: Error,
-		private readonly rollback?: Error,
-	) {}
+		failures: { readonly activation?: Error; readonly rollback?: Error } = {},
+	) {
+		this.activation = failures.activation;
+		this.rollback = failures.rollback;
+	}
 
 	async activate(): Promise<void> {
 		if (this.activation) throw this.activation;
@@ -45,7 +50,7 @@ describe(activateConsumer, () => {
 	describe("when activation fails", () => {
 		it("rejects with the activation failure", async () => {
 			const refused = new Error("activation refused");
-			const prepared = new ScriptedConsumer(refused);
+			const prepared = new ScriptedConsumer({ activation: refused });
 
 			const failure = await rejectionOf(activateConsumer(prepared));
 
@@ -53,7 +58,9 @@ describe(activateConsumer, () => {
 		});
 
 		it("stops the consumer", async () => {
-			const prepared = new ScriptedConsumer(new Error("activation refused"));
+			const prepared = new ScriptedConsumer({
+				activation: new Error("activation refused"),
+			});
 
 			await rejectionOf(activateConsumer(prepared));
 
@@ -63,7 +70,10 @@ describe(activateConsumer, () => {
 		it("names the activation failure and the rollback failure when the stop fails too", async () => {
 			const refused = new Error("activation refused");
 			const unclosed = new Error("close failed");
-			const prepared = new ScriptedConsumer(refused, unclosed);
+			const prepared = new ScriptedConsumer({
+				activation: refused,
+				rollback: unclosed,
+			});
 
 			const failure = await rejectionOf(activateConsumer(prepared));
 

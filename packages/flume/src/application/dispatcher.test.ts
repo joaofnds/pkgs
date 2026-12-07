@@ -82,18 +82,16 @@ describe(Dispatcher, () => {
 	): Dispatcher {
 		const topics = new DeclaredTopics(broker.topology, clock, UNSWEPT_TOPICS);
 		topics.add(topic);
-		return new Dispatcher(
-			props.publisher ?? broker,
+		return new Dispatcher({
+			publisher: props.publisher ?? broker,
 			topics,
-			props.codec ?? codec,
+			codec: props.codec ?? codec,
 			clock,
 			random,
-			props.probe ?? probe,
-			{
-				producer: props.producer ?? "test",
-				publishDeadlineMs: props.publishDeadlineMs,
-			},
-		);
+			probe: props.probe ?? probe,
+			producer: props.producer ?? "test",
+			publishDeadlineMs: props.publishDeadlineMs,
+		});
 	}
 
 	function publishedEnvelope(index = 0): Envelope {
@@ -492,15 +490,15 @@ describe(Dispatcher, () => {
 				subscriptions: [],
 			});
 			store.hold();
-			const emitted = new Dispatcher(
-				broker,
-				new DeclaredTopics(store, clock, UNSWEPT_TOPICS),
+			const emitted = new Dispatcher({
+				publisher: broker,
+				topics: new DeclaredTopics(store, clock, UNSWEPT_TOPICS),
 				codec,
 				clock,
 				random,
 				probe,
-				{ producer: "test" },
-			).dispatch(topic, "payload");
+				producer: "test",
+			}).dispatch(topic, "payload");
 
 			clock.advance(publishDeadlineMs);
 			const refusal = await rejectionOf(emitted);
@@ -537,17 +535,15 @@ describe(Dispatcher, () => {
 					],
 				]),
 			);
-			const emitted = new Dispatcher(
-				broker,
+			const emitted = new Dispatcher({
+				publisher: broker,
 				topics,
 				codec,
 				clock,
 				random,
 				probe,
-				{
-					producer: "test",
-				},
-			).dispatch(topic, "payload");
+				producer: "test",
+			}).dispatch(topic, "payload");
 
 			clock.advance(publishDeadlineMs);
 			const refusal = await rejectionOf(emitted);
@@ -569,7 +565,13 @@ describe(Dispatcher, () => {
 			broker.rejectPublishes("lost");
 			store.hold();
 			const rejected = rejectionOf(
-				new Dispatcher(broker, topics, codec, clock, random, probe, {
+				new Dispatcher({
+					publisher: broker,
+					topics,
+					codec,
+					clock,
+					random,
+					probe,
 					producer: "test",
 				}).dispatch(topic, "payload"),
 			);
@@ -606,7 +608,13 @@ describe(Dispatcher, () => {
 			return emit;
 		}
 
-		function emitFrame(index: number, frameBytes: number): Promise<void> {
+		function emitFrame({
+			index,
+			frameBytes,
+		}: {
+			readonly index: number;
+			readonly frameBytes: number;
+		}): Promise<void> {
 			return rejectionAllowed(
 				windowed.dispatchEncoded(
 					topic,
@@ -618,11 +626,17 @@ describe(Dispatcher, () => {
 
 		function emitEvenFramesLeavingOne(): Promise<void>[] {
 			return Array.from({ length: PUBLISH_WINDOW_MAX_COUNT - 1 }, (_, index) =>
-				emitFrame(index, evenFrameBytes),
+				emitFrame({ index: index, frameBytes: evenFrameBytes }),
 			);
 		}
 
-		function emitPayloads(count: number, payloadBytes: number) {
+		function emitPayloads({
+			count,
+			payloadBytes,
+		}: {
+			readonly count: number;
+			readonly payloadBytes: number;
+		}) {
 			return Array.from({ length: count }, (_, index) =>
 				rejectionAllowed(
 					windowed.dispatchEncoded(topic, new Uint8Array(payloadBytes), {
@@ -652,7 +666,7 @@ describe(Dispatcher, () => {
 		});
 
 		it("sends the 65th publish once a held publish settles", async () => {
-			emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+			emitPayloads({ count: PUBLISH_WINDOW_MAX_COUNT + 1, payloadBytes: 1024 });
 			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 			broker.heldPublishes[0].confirm();
@@ -663,7 +677,10 @@ describe(Dispatcher, () => {
 
 		it("sends 65 1 KiB publishes and two 10-byte ones as held publishes settle, refusing none", async () => {
 			const emits = [
-				...emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024),
+				...emitPayloads({
+					count: PUBLISH_WINDOW_MAX_COUNT + 1,
+					payloadBytes: 1024,
+				}),
 				windowed.dispatchEncoded(topic, new Uint8Array(10), { id: "small-1" }),
 				windowed.dispatchEncoded(topic, new Uint8Array(10), { id: "small-2" }),
 			];
@@ -679,7 +696,10 @@ describe(Dispatcher, () => {
 		});
 
 		it("sends the 65th publish once a held publish fails", async () => {
-			const emits = emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+			const emits = emitPayloads({
+				count: PUBLISH_WINDOW_MAX_COUNT + 1,
+				payloadBytes: 1024,
+			});
 			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 			broker.heldPublishes[0].fail(new Error("broker down"));
@@ -690,7 +710,7 @@ describe(Dispatcher, () => {
 		});
 
 		it("sends a waiting publish that gets room 1 ms before the publish deadline", async () => {
-			emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+			emitPayloads({ count: PUBLISH_WINDOW_MAX_COUNT + 1, payloadBytes: 1024 });
 			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 			clock.advance(publishDeadlineMs - 1);
@@ -703,7 +723,10 @@ describe(Dispatcher, () => {
 		it("sends a frame that exactly fills the remaining bytes", async () => {
 			emitEvenFramesLeavingOne();
 
-			emitFrame(PUBLISH_WINDOW_MAX_COUNT - 1, evenFrameBytes);
+			emitFrame({
+				index: PUBLISH_WINDOW_MAX_COUNT - 1,
+				frameBytes: evenFrameBytes,
+			});
 			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 			expect(heldIds().at(-1)).toBe(`e-${PUBLISH_WINDOW_MAX_COUNT - 1}`);
@@ -712,8 +735,11 @@ describe(Dispatcher, () => {
 		it("sends a smaller later publish only after an earlier waiting one", async () => {
 			emitEvenFramesLeavingOne();
 			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT - 1);
-			emitFrame(PUBLISH_WINDOW_MAX_COUNT - 1, evenFrameBytes + 1);
-			emitFrame(PUBLISH_WINDOW_MAX_COUNT, frameOverhead);
+			emitFrame({
+				index: PUBLISH_WINDOW_MAX_COUNT - 1,
+				frameBytes: evenFrameBytes + 1,
+			});
+			emitFrame({ index: PUBLISH_WINDOW_MAX_COUNT, frameBytes: frameOverhead });
 
 			broker.heldPublishes[0].confirm();
 			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT + 1);
@@ -726,7 +752,7 @@ describe(Dispatcher, () => {
 
 		describe("when a sent publish is unconfirmed at the publish deadline", () => {
 			it("rejects as unknown with reason deadline and the event id", async () => {
-				const emitted = emitFrame(0, evenFrameBytes);
+				const emitted = emitFrame({ index: 0, frameBytes: evenFrameBytes });
 				await broker.publishesHeld(1);
 
 				clock.advance(publishDeadlineMs);
@@ -740,7 +766,7 @@ describe(Dispatcher, () => {
 			});
 
 			it("reports it as unknown with reason deadline", async () => {
-				const emitted = emitFrame(0, evenFrameBytes);
+				const emitted = emitFrame({ index: 0, frameBytes: evenFrameBytes });
 				await broker.publishesHeld(1);
 
 				clock.advance(publishDeadlineMs);
@@ -756,12 +782,18 @@ describe(Dispatcher, () => {
 			});
 
 			it("keeps the publish's window slot charged until the broker settles it", async () => {
-				const sent = emitPayloads(PUBLISH_WINDOW_MAX_COUNT, 1024);
+				const sent = emitPayloads({
+					count: PUBLISH_WINDOW_MAX_COUNT,
+					payloadBytes: 1024,
+				});
 				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 				clock.advance(publishDeadlineMs);
 				await Promise.allSettled(sent);
 
-				const late = emitFrame(PUBLISH_WINDOW_MAX_COUNT, evenFrameBytes);
+				const late = emitFrame({
+					index: PUBLISH_WINDOW_MAX_COUNT,
+					frameBytes: evenFrameBytes,
+				});
 				clock.advance(publishDeadlineMs);
 
 				expect(await rejectionOf(late)).toMatchObject({
@@ -780,7 +812,7 @@ describe(Dispatcher, () => {
 						}
 					})(),
 				});
-				emitPayloads(PUBLISH_WINDOW_MAX_COUNT, 1024);
+				emitPayloads({ count: PUBLISH_WINDOW_MAX_COUNT, payloadBytes: 1024 });
 				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 				const late = rejectionAllowed(windowed.dispatch(topic, "late"));
@@ -792,7 +824,10 @@ describe(Dispatcher, () => {
 			});
 
 			it("rejects at the deadline a publish admitted late and left unconfirmed", async () => {
-				const emits = emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+				const emits = emitPayloads({
+					count: PUBLISH_WINDOW_MAX_COUNT + 1,
+					payloadBytes: 1024,
+				});
 				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 				clock.advance(0.5);
@@ -808,7 +843,10 @@ describe(Dispatcher, () => {
 
 		describe("when no publish settles before the publish deadline", () => {
 			it("refuses the 65th publish as window-full without sending it", async () => {
-				const emits = emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+				const emits = emitPayloads({
+					count: PUBLISH_WINDOW_MAX_COUNT + 1,
+					payloadBytes: 1024,
+				});
 				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 				clock.advance(publishDeadlineMs);
@@ -826,7 +864,10 @@ describe(Dispatcher, () => {
 			});
 
 			it("reports the window-full refusal with its class and cause", async () => {
-				const emits = emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+				const emits = emitPayloads({
+					count: PUBLISH_WINDOW_MAX_COUNT + 1,
+					payloadBytes: 1024,
+				});
 				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 				clock.advance(publishDeadlineMs);
@@ -846,10 +887,10 @@ describe(Dispatcher, () => {
 				emitEvenFramesLeavingOne();
 				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT - 1);
 
-				const over = emitFrame(
-					PUBLISH_WINDOW_MAX_COUNT - 1,
-					evenFrameBytes + 1,
-				);
+				const over = emitFrame({
+					index: PUBLISH_WINDOW_MAX_COUNT - 1,
+					frameBytes: evenFrameBytes + 1,
+				});
 				clock.advance(publishDeadlineMs);
 
 				expect(await rejectionOf(over)).toMatchObject({
@@ -861,7 +902,10 @@ describe(Dispatcher, () => {
 				"refuses at a configured deadline of %d ms",
 				async (deadlineMs) => {
 					windowed = dispatcher({ publishDeadlineMs: deadlineMs });
-					const emits = emitPayloads(PUBLISH_WINDOW_MAX_COUNT + 1, 1024);
+					const emits = emitPayloads({
+						count: PUBLISH_WINDOW_MAX_COUNT + 1,
+						payloadBytes: 1024,
+					});
 					await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 					clock.advance(deadlineMs);

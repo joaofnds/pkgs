@@ -950,14 +950,14 @@ describe(Worker, () => {
 				dispatchedAt: new Date(0),
 				payload: new JsonCodec().encode("invoice"),
 			});
-			const message = new FakeDeliveredMessage(
+			const message = new FakeDeliveredMessage({
 				topic,
-				"1",
-				frame.toBytes(),
-				1,
-				frame.dispatchedAt.getTime(),
-				"topic",
-			);
+				id: "1",
+				body: frame.toBytes(),
+				deliveryCount: 1,
+				storedAtMs: frame.dispatchedAt.getTime(),
+				route: "topic",
+			});
 			const run = worker({
 				async prepare(_sub, _lease, deliver) {
 					const reader = handle();

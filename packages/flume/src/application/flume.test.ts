@@ -72,18 +72,21 @@ const untilStopped: EventHandler = {
 		),
 };
 
-function billingSubscription(
-	topic: string,
-	name: string,
-	handler: EventHandler,
-	retry = new RetryPolicy({ maxAttempts: 1 }),
-): Subscription {
+function billingSubscription({
+	topic,
+	name,
+	handler,
+}: {
+	readonly topic: string;
+	readonly name: string;
+	readonly handler: EventHandler;
+}): Subscription {
 	return new Subscription({
 		topic: new Topic(topic),
 		namespace: "billing",
 		name,
 		handler,
-		retry,
+		retry: new RetryPolicy({ maxAttempts: 1 }),
 		delivery: DeliveryMode.Competing,
 	});
 }
@@ -106,7 +109,11 @@ function retireTopic(server: FakeServer, topic: string): void {
 function retireSubscription(server: FakeServer, name: string): void {
 	retired(server, {
 		kind: "subscription",
-		subscription: billingSubscription("orders", name, new RecordingHandler()),
+		subscription: billingSubscription({
+			topic: "orders",
+			name,
+			handler: new RecordingHandler(),
+		}),
 	});
 }
 
@@ -176,7 +183,11 @@ function topicAddress(topic: string): TopologyEntryAddress {
 function subscriptionAddress(name: string): TopologyEntryAddress {
 	return {
 		kind: "subscription",
-		subscription: billingSubscription("orders", name, new RecordingHandler()),
+		subscription: billingSubscription({
+			topic: "orders",
+			name,
+			handler: new RecordingHandler(),
+		}),
 	};
 }
 
@@ -271,7 +282,11 @@ describe(Flume, () => {
 
 		expect(
 			broker.isConsuming(
-				billingSubscription("user.created", "send-welcome", handler),
+				billingSubscription({
+					topic: "user.created",
+					name: "send-welcome",
+					handler,
+				}),
 			),
 		).toBe(true);
 	});
@@ -286,7 +301,11 @@ describe(Flume, () => {
 
 		expect(
 			broker.isConsuming(
-				billingSubscription("user.created", "send-welcome", handler),
+				billingSubscription({
+					topic: "user.created",
+					name: "send-welcome",
+					handler,
+				}),
 			),
 		).toBe(false);
 	});
@@ -369,7 +388,11 @@ describe(Flume, () => {
 
 		expect(
 			broker.isConsuming(
-				billingSubscription("user.deleted", "send-welcome", handler),
+				billingSubscription({
+					topic: "user.deleted",
+					name: "send-welcome",
+					handler,
+				}),
 			),
 		).toBe(true);
 	});
@@ -401,7 +424,11 @@ describe(Flume, () => {
 
 		it("parks the fifth delivery as exhausted", () => {
 			const parked = broker.publishedTo(
-				billingSubscription("orders", "charge", handler).parkingAddress(),
+				billingSubscription({
+					topic: "orders",
+					name: "charge",
+					handler,
+				}).parkingAddress(),
 			);
 
 			expect(
@@ -452,7 +479,11 @@ describe(Flume, () => {
 		function parkedCauses(): unknown[] {
 			return agedBroker
 				.publishedTo(
-					billingSubscription("orders", "charge", handler).parkingAddress(),
+					billingSubscription({
+						topic: "orders",
+						name: "charge",
+						handler,
+					}).parkingAddress(),
 				)
 				.map((record) => DeadLetter.parse(record.body).details.source);
 		}
@@ -562,7 +593,7 @@ describe(Flume, () => {
 			});
 			await late.declare();
 
-			await advanceInSteps(clock, 14, firstSweepMs);
+			await advanceInSteps(clock, { steps: 14, stepMs: firstSweepMs });
 
 			expect(flume.status().gaps).toEqual([
 				{
@@ -593,7 +624,7 @@ describe(Flume, () => {
 			await flume.emit("orders", "one");
 			await flume.emit("orders", "two");
 
-			await advanceInSteps(clock, 2, firstSweepMs);
+			await advanceInSteps(clock, { steps: 2, stepMs: firstSweepMs });
 
 			expect(flume.status().backlog).toEqual([
 				{
@@ -622,7 +653,7 @@ describe(Flume, () => {
 			});
 			await late.declare();
 
-			await advanceInSteps(clock, 14, firstSweepMs);
+			await advanceInSteps(clock, { steps: 14, stepMs: firstSweepMs });
 
 			expect(probe.gapCalls).toEqual([
 				{
@@ -669,7 +700,7 @@ describe(Flume, () => {
 			});
 
 			it("removes it from the subscription's parked messages", async () => {
-				await advanceInSteps(clock, 62, 60_000);
+				await advanceInSteps(clock, { steps: 62, stepMs: 60_000 });
 
 				expect(await flume.parked("orders", "charge", { limit: 100 })).toEqual(
 					[],
@@ -677,7 +708,7 @@ describe(Flume, () => {
 			});
 
 			it("keeps it until its parking age has passed", async () => {
-				await advanceInSteps(clock, 59, 60_000);
+				await advanceInSteps(clock, { steps: 59, stepMs: 60_000 });
 
 				expect(
 					await flume.parked("orders", "charge", { limit: 100 }),
@@ -685,7 +716,7 @@ describe(Flume, () => {
 			});
 
 			it("counts it as parked in the subscription's backlog while it keeps it", async () => {
-				await advanceInSteps(clock, 59, 60_000);
+				await advanceInSteps(clock, { steps: 59, stepMs: 60_000 });
 
 				expect(flume.status().backlog).toEqual([
 					{
@@ -699,7 +730,7 @@ describe(Flume, () => {
 			});
 
 			it("no longer counts it as parked once its parking age has passed", async () => {
-				await advanceInSteps(clock, 62, 60_000);
+				await advanceInSteps(clock, { steps: 62, stepMs: 60_000 });
 
 				expect(flume.status().backlog).toEqual([
 					expect.objectContaining({ subscription: "charge", parked: 0 }),
@@ -707,7 +738,7 @@ describe(Flume, () => {
 			});
 
 			it("reports it in the subscription's status and through the probe", async () => {
-				await advanceInSteps(clock, 62, 60_000);
+				await advanceInSteps(clock, { steps: 62, stepMs: 60_000 });
 
 				expect({
 					gaps: flume.status().gaps,
@@ -859,7 +890,11 @@ describe(Flume, () => {
 		describe("when a parked record does not decode", () => {
 			it("lists it with the error that stopped its decoding", async () => {
 				server.record(
-					billingSubscription("orders", "charge", declines).parkingAddress(),
+					billingSubscription({
+						topic: "orders",
+						name: "charge",
+						handler: declines,
+					}).parkingAddress(),
 					new Uint8Array([4]),
 				);
 				const listed = await flume.parked("orders", "charge", { limit: 100 });
@@ -873,7 +908,11 @@ describe(Flume, () => {
 
 			it("lists one past the parking frame limit with the frame's size", async () => {
 				server.record(
-					billingSubscription("orders", "charge", declines).parkingAddress(),
+					billingSubscription({
+						topic: "orders",
+						name: "charge",
+						handler: declines,
+					}).parkingAddress(),
 					new Uint8Array(MAX_PARKING_FRAME_BYTES + 1),
 				);
 				const listed = await flume.parked("orders", "charge", { limit: 100 });
@@ -1039,12 +1078,20 @@ describe(Flume, () => {
 		});
 
 		function chargeParking(): ParkingAddress {
-			return billingSubscription("orders", "charge", charge).parkingAddress();
+			return billingSubscription({
+				topic: "orders",
+				name: "charge",
+				handler: charge,
+			}).parkingAddress();
 		}
 
 		async function parkedInTheBroker(): Promise<number> {
 			const entries = await broker.parking.list(
-				billingSubscription("orders", "charge", charge),
+				billingSubscription({
+					topic: "orders",
+					name: "charge",
+					handler: charge,
+				}),
 				{ limit: 100 },
 				new AbortController().signal,
 			);
@@ -1320,7 +1367,13 @@ describe(Flume, () => {
 
 			await flume.start();
 
-			expect(server.subscriptionEntry("orders", "billing", "charge")).toEqual({
+			expect(
+				server.subscriptionEntry({
+					topic: "orders",
+					namespace: "billing",
+					name: "charge",
+				}),
+			).toEqual({
 				version: 1,
 				owner: "billing",
 				declaredAt: startedAt.getTime(),
@@ -1341,7 +1394,11 @@ describe(Flume, () => {
 			await flume.start();
 
 			expect(
-				server.subscriptionEntry("orders", "billing", "charge"),
+				server.subscriptionEntry({
+					topic: "orders",
+					namespace: "billing",
+					name: "charge",
+				}),
 			).toMatchObject({ settings: { leaseMs: 5_000 } });
 		});
 
@@ -1354,7 +1411,11 @@ describe(Flume, () => {
 			await flume.start();
 
 			expect(
-				server.subscriptionEntry("orders", "billing", "charge"),
+				server.subscriptionEntry({
+					topic: "orders",
+					namespace: "billing",
+					name: "charge",
+				}),
 			).toMatchObject({ settings: { parkingAgeMs: 3_600_000 } });
 		});
 
@@ -1373,11 +1434,11 @@ describe(Flume, () => {
 		});
 
 		describe("when the broker already holds the declared resources", () => {
-			const charge = billingSubscription(
-				"orders",
-				"charge",
-				new RecordingHandler(),
-			);
+			const charge = billingSubscription({
+				topic: "orders",
+				name: "charge",
+				handler: new RecordingHandler(),
+			});
 
 			beforeEach(() => {
 				server.seedTopic(new Topic("orders"), [
@@ -1397,7 +1458,11 @@ describe(Flume, () => {
 
 				expect([
 					server.topicEntry("orders"),
-					server.subscriptionEntry("orders", "billing", "charge"),
+					server.subscriptionEntry({
+						topic: "orders",
+						namespace: "billing",
+						name: "charge",
+					}),
 				]).toEqual([
 					expect.objectContaining({ owner: "billing", state: "active" }),
 					expect.objectContaining({ owner: "billing", state: "active" }),
@@ -1488,7 +1553,7 @@ describe(Flume, () => {
 				await flume.emit("orders", 1);
 				await nextTurn();
 
-				await advanceInSteps(clock, 3, 2_000);
+				await advanceInSteps(clock, { steps: 3, stepMs: 2_000 });
 
 				expect(broker.deliveries.map((msg) => msg.extensions)).toEqual([3]);
 			});
@@ -1510,11 +1575,11 @@ describe(Flume, () => {
 					leaseMs: 6_000,
 				});
 				await reconciler.declare({ reconcile: true });
-				await advanceInSteps(clock, 6, 10_000);
+				await advanceInSteps(clock, { steps: 6, stepMs: 10_000 });
 				const [held] = broker.deliveries;
 				const extendedBeforeReread = held.extensions;
 
-				await advanceInSteps(clock, 3, 2_000);
+				await advanceInSteps(clock, { steps: 3, stepMs: 2_000 });
 
 				expect(held.extensions).toBe(extendedBeforeReread + 3);
 			});
@@ -1539,7 +1604,7 @@ describe(Flume, () => {
 				});
 				await reconciler.declare({ reconcile: true });
 
-				await advanceInSteps(clock, 7, 10_000);
+				await advanceInSteps(clock, { steps: 7, stepMs: 10_000 });
 
 				expect(
 					broker.deliveries.map(({ extensions, fencedExtensions }) => ({
@@ -1639,7 +1704,13 @@ describe(Flume, () => {
 					retry: new RetryPolicy({ maxAttempts }),
 				});
 
-				async function startedWith(recorded: number, declared: number) {
+				async function startedWith({
+					recorded,
+					declared,
+				}: {
+					readonly recorded: number;
+					readonly declared: number;
+				}) {
 					await declaredEarlier((earlier) => {
 						earlier.topic("orders");
 						earlier.on(
@@ -1676,7 +1747,13 @@ describe(Flume, () => {
 					await reconciler.declare({ reconcile: true });
 				}
 
-				const maxAttemptsDrift = (declared: number, actual: number) => ({
+				const maxAttemptsDrift = ({
+					declared,
+					actual,
+				}: {
+					readonly declared: number;
+					readonly actual: number;
+				}) => ({
 					topic: "orders",
 					namespace: "billing",
 					subscription: "charge",
@@ -1686,7 +1763,7 @@ describe(Flume, () => {
 				});
 
 				it("reports no drift once a period passes after the record matches its declaration", async () => {
-					await startedWith(3, 7);
+					await startedWith({ recorded: 3, declared: 7 });
 					await reconciledTo(7);
 
 					clock.advance(60_000);
@@ -1722,28 +1799,32 @@ describe(Flume, () => {
 				});
 
 				it("keeps the drift it read until a full period has passed", async () => {
-					await startedWith(3, 7);
+					await startedWith({ recorded: 3, declared: 7 });
 					await reconciledTo(7);
 
 					clock.advance(59_999);
 					await nextTurn();
 
-					expect(flume.status().drift).toEqual([maxAttemptsDrift(7, 3)]);
+					expect(flume.status().drift).toEqual([
+						maxAttemptsDrift({ declared: 7, actual: 3 }),
+					]);
 				});
 
 				it("reports drift that appears while it runs once a period passes", async () => {
-					await startedWith(7, 7);
+					await startedWith({ recorded: 7, declared: 7 });
 					await reconciledTo(3);
 
 					clock.advance(60_000);
 					await nextTurn();
 
-					expect(flume.status().drift).toEqual([maxAttemptsDrift(7, 3)]);
+					expect(flume.status().drift).toEqual([
+						maxAttemptsDrift({ declared: 7, actual: 3 }),
+					]);
 				});
 
 				describe("when a periodic re-read cannot read one entry", () => {
 					it("reports the entry and the broker's error", async () => {
-						await startedWith(3, 7);
+						await startedWith({ recorded: 3, declared: 7 });
 						broker.failEntryReadsWith(new Error("connection reset"), {
 							topic: "orders",
 							subscription: "charge",
@@ -1763,7 +1844,7 @@ describe(Flume, () => {
 					});
 
 					it("keeps the drift it read for the entry", async () => {
-						await startedWith(3, 7);
+						await startedWith({ recorded: 3, declared: 7 });
 						broker.failEntryReadsWith(new Error("connection reset"), {
 							topic: "orders",
 							subscription: "charge",
@@ -1772,11 +1853,13 @@ describe(Flume, () => {
 						clock.advance(60_000);
 						await nextTurn();
 
-						expect(flume.status().drift).toEqual([maxAttemptsDrift(7, 3)]);
+						expect(flume.status().drift).toEqual([
+							maxAttemptsDrift({ declared: 7, actual: 3 }),
+						]);
 					});
 
 					it("keeps the entry's subscription running", async () => {
-						const health = await startedWith(3, 7);
+						const health = await startedWith({ recorded: 3, declared: 7 });
 						broker.failEntryReadsWith(new Error("connection reset"), {
 							topic: "orders",
 							subscription: "charge",
@@ -1789,7 +1872,7 @@ describe(Flume, () => {
 					});
 
 					it("reports the topic's entry and the broker's error", async () => {
-						await startedWith(3, 7);
+						await startedWith({ recorded: 3, declared: 7 });
 						await reconciledTo(7);
 						broker.failEntryReadsWith(new Error("connection reset"), {
 							topic: "orders",
@@ -1807,7 +1890,7 @@ describe(Flume, () => {
 					});
 
 					it("reads the other entries", async () => {
-						await startedWith(3, 7);
+						await startedWith({ recorded: 3, declared: 7 });
 						await reconciledTo(7);
 						broker.failEntryReadsWith(new Error("connection reset"), {
 							topic: "orders",
@@ -1866,7 +1949,9 @@ describe(Flume, () => {
 						clock.advance(60_000);
 						await nextTurn();
 
-						expect(flume.status().drift).toEqual([maxAttemptsDrift(7, 3)]);
+						expect(flume.status().drift).toEqual([
+							maxAttemptsDrift({ declared: 7, actual: 3 }),
+						]);
 					});
 				});
 
@@ -1945,7 +2030,7 @@ describe(Flume, () => {
 
 				describe("when a periodic re-read fails before it reads any entry", () => {
 					it("reports the broker's error", async () => {
-						await startedWith(3, 7);
+						await startedWith({ recorded: 3, declared: 7 });
 						broker.failDeclaresWith(new Error("connection reset"));
 
 						clock.advance(60_000);
@@ -1957,18 +2042,20 @@ describe(Flume, () => {
 					});
 
 					it("keeps the drift it read", async () => {
-						await startedWith(3, 7);
+						await startedWith({ recorded: 3, declared: 7 });
 						broker.failDeclaresWith(new Error("connection reset"));
 
 						clock.advance(60_000);
 						await nextTurn();
 
-						expect(flume.status().drift).toEqual([maxAttemptsDrift(7, 3)]);
+						expect(flume.status().drift).toEqual([
+							maxAttemptsDrift({ declared: 7, actual: 3 }),
+						]);
 					});
 				});
 
 				it("tells the probe of each drift once while it lasts", async () => {
-					await startedWith(7, 7);
+					await startedWith({ recorded: 7, declared: 7 });
 					await reconciledTo(3);
 
 					clock.advance(60_000);
@@ -1976,7 +2063,9 @@ describe(Flume, () => {
 					clock.advance(60_000);
 					await nextTurn();
 
-					expect(probe.topologyDrifts).toEqual([maxAttemptsDrift(7, 3)]);
+					expect(probe.topologyDrifts).toEqual([
+						maxAttemptsDrift({ declared: 7, actual: 3 }),
+					]);
 				});
 			});
 		});
@@ -2008,7 +2097,11 @@ describe(Flume, () => {
 			it("ends a subscription whose position is gone as lost", async () => {
 				await declaredEarlier(["charge"]);
 				server.deletePosition(
-					billingSubscription("orders", "charge", new RecordingHandler()),
+					billingSubscription({
+						topic: "orders",
+						name: "charge",
+						handler: new RecordingHandler(),
+					}),
 				);
 				flume.topic("orders");
 				const health = flume.on("orders", "charge", new RecordingHandler());
@@ -2020,11 +2113,11 @@ describe(Flume, () => {
 
 			it("leaves a lost position deleted", async () => {
 				await declaredEarlier(["charge"]);
-				const charge = billingSubscription(
-					"orders",
-					"charge",
-					new RecordingHandler(),
-				);
+				const charge = billingSubscription({
+					topic: "orders",
+					name: "charge",
+					handler: new RecordingHandler(),
+				});
 				server.deletePosition(charge);
 				flume.topic("orders");
 				flume.on("orders", "charge", new RecordingHandler());
@@ -2040,7 +2133,11 @@ describe(Flume, () => {
 			it("reports the lost subscription's end to the probe", async () => {
 				await declaredEarlier(["charge"]);
 				server.deletePosition(
-					billingSubscription("orders", "charge", new RecordingHandler()),
+					billingSubscription({
+						topic: "orders",
+						name: "charge",
+						handler: new RecordingHandler(),
+					}),
 				);
 				flume.topic("orders");
 				flume.on("orders", "charge", new RecordingHandler());
@@ -2059,7 +2156,11 @@ describe(Flume, () => {
 			it("adds a gap of unknown size to the status of a subscription whose position is gone", async () => {
 				await declaredEarlier(["charge"]);
 				server.deletePosition(
-					billingSubscription("orders", "charge", new RecordingHandler()),
+					billingSubscription({
+						topic: "orders",
+						name: "charge",
+						handler: new RecordingHandler(),
+					}),
 				);
 				flume.topic("orders");
 				flume.on("orders", "charge", new RecordingHandler());
@@ -2084,7 +2185,11 @@ describe(Flume, () => {
 			it("reports the lost subscription's gap of unknown size to the probe", async () => {
 				await declaredEarlier(["charge"]);
 				server.deletePosition(
-					billingSubscription("orders", "charge", new RecordingHandler()),
+					billingSubscription({
+						topic: "orders",
+						name: "charge",
+						handler: new RecordingHandler(),
+					}),
 				);
 				flume.topic("orders");
 				flume.on("orders", "charge", new RecordingHandler());
@@ -2110,7 +2215,11 @@ describe(Flume, () => {
 				beforeEach(async () => {
 					await declaredEarlier(["charge"]);
 					server.deleteParking(
-						billingSubscription("orders", "charge", new RecordingHandler()),
+						billingSubscription({
+							topic: "orders",
+							name: "charge",
+							handler: new RecordingHandler(),
+						}),
 					);
 					flume.topic("orders");
 					health = flume.on("orders", "charge", new RecordingHandler());
@@ -2141,7 +2250,11 @@ describe(Flume, () => {
 
 				it("adds both a gap and an expired parked count when the position went with it", async () => {
 					server.deletePosition(
-						billingSubscription("orders", "charge", new RecordingHandler()),
+						billingSubscription({
+							topic: "orders",
+							name: "charge",
+							handler: new RecordingHandler(),
+						}),
 					);
 
 					await flume.start();
@@ -2172,7 +2285,11 @@ describe(Flume, () => {
 					);
 					await flume.start();
 					server.deleteParking(
-						billingSubscription("orders", "charge", new RecordingHandler()),
+						billingSubscription({
+							topic: "orders",
+							name: "charge",
+							handler: new RecordingHandler(),
+						}),
 					);
 
 					await flume.emit("orders", "one");
@@ -2212,7 +2329,11 @@ describe(Flume, () => {
 			it("starts the subscriptions whose resources survive", async () => {
 				await declaredEarlier(["charge", "audit"]);
 				server.deletePosition(
-					billingSubscription("orders", "charge", new RecordingHandler()),
+					billingSubscription({
+						topic: "orders",
+						name: "charge",
+						handler: new RecordingHandler(),
+					}),
 				);
 				flume.topic("orders");
 				flume.on("orders", "charge", new RecordingHandler());
@@ -2325,7 +2446,11 @@ describe(Flume, () => {
 				await declaredEarlier(["charge"]);
 				retireSubscription(server, "charge");
 				server.deletePosition(
-					billingSubscription("orders", "charge", new RecordingHandler()),
+					billingSubscription({
+						topic: "orders",
+						name: "charge",
+						handler: new RecordingHandler(),
+					}),
 				);
 				flume.topic("orders");
 				flume.on("orders", "charge", new RecordingHandler());
@@ -2334,7 +2459,11 @@ describe(Flume, () => {
 
 				expect(
 					server.inspectPosition(
-						billingSubscription("orders", "charge", new RecordingHandler()),
+						billingSubscription({
+							topic: "orders",
+							name: "charge",
+							handler: new RecordingHandler(),
+						}),
 					),
 				).toEqual({ kind: "absent", lost: ["messages"] });
 			});
@@ -2549,8 +2678,14 @@ describe(Flume, () => {
 				await flume.start();
 
 				expect([
-					broker.isConsuming(billingSubscription("orders", "charge", handler)),
-					server.subscriptionEntry("orders", "billing", "charge"),
+					broker.isConsuming(
+						billingSubscription({ topic: "orders", name: "charge", handler }),
+					),
+					server.subscriptionEntry({
+						topic: "orders",
+						namespace: "billing",
+						name: "charge",
+					}),
 				]).toEqual([false, undefined]);
 			});
 
@@ -2565,7 +2700,9 @@ describe(Flume, () => {
 
 				expect([
 					health.state,
-					broker.isConsuming(billingSubscription("orders", "charge", handler)),
+					broker.isConsuming(
+						billingSubscription({ topic: "orders", name: "charge", handler }),
+					),
 				]).toEqual([{ status: "running" }, true]);
 			});
 
@@ -2676,18 +2813,20 @@ describe(Flume, () => {
 				await flume.start();
 
 				expect(
-					broker.isConsuming(billingSubscription("orders", "charge", handler)),
+					broker.isConsuming(
+						billingSubscription({ topic: "orders", name: "charge", handler }),
+					),
 				).toBe(true);
 			});
 		});
 
 		describe("when a subscription starts from what its topic retains", () => {
 			const window = Retention.window({ maxAgeMs: 3_600_000 });
-			const archive = billingSubscription(
-				"audit",
-				"archive",
-				new RecordingHandler(),
-			);
+			const archive = billingSubscription({
+				topic: "audit",
+				name: "archive",
+				handler: new RecordingHandler(),
+			});
 
 			async function auditOwner(
 				retention: Retention,
@@ -2846,11 +2985,11 @@ describe(Flume, () => {
 				status: "terminal",
 				reason: "not-declared",
 			} as const;
-			const charge = billingSubscription(
-				"orders",
-				"charge",
-				new RecordingHandler(),
-			);
+			const charge = billingSubscription({
+				topic: "orders",
+				name: "charge",
+				handler: new RecordingHandler(),
+			});
 
 			async function declaredByDeployStep(
 				declare: (deploy: Flume) => void,
@@ -2910,7 +3049,11 @@ describe(Flume, () => {
 
 				it("leaves it as it was stored", () => {
 					expect(
-						server.subscriptionEntry("orders", "billing", "charge"),
+						server.subscriptionEntry({
+							topic: "orders",
+							namespace: "billing",
+							name: "charge",
+						}),
 					).toEqual(
 						expect.objectContaining({
 							settings: expect.objectContaining({ maxAttempts: 3 }),
@@ -2974,7 +3117,11 @@ describe(Flume, () => {
 						server.inspectTopic(new Topic("orders")),
 						server.inspectPosition(charge),
 						server.topicEntry("orders"),
-						server.subscriptionEntry("orders", "billing", "charge"),
+						server.subscriptionEntry({
+							topic: "orders",
+							namespace: "billing",
+							name: "charge",
+						}),
 					]).toEqual([
 						{ kind: "absent" },
 						{ kind: "absent", lost: ["messages"] },
@@ -3372,7 +3519,11 @@ describe(Flume, () => {
 				await flume.declare();
 
 				expect(
-					server.subscriptionEntry("orders", "billing", "refresh-cache"),
+					server.subscriptionEntry({
+						topic: "orders",
+						namespace: "billing",
+						name: "refresh-cache",
+					}),
 				).toMatchObject({ state: "active" });
 			});
 		});
@@ -3648,7 +3799,11 @@ describe(Flume, () => {
 				await flume.declare(options);
 
 				expect({
-					entry: server.subscriptionEntry("orders", "billing", "refresh-cache"),
+					entry: server.subscriptionEntry({
+						topic: "orders",
+						namespace: "billing",
+						name: "refresh-cache",
+					}),
 					position: server.inspectPosition(refreshCache).kind,
 				}).toEqual({
 					entry: expect.objectContaining({ state: "active" }),
@@ -3739,11 +3894,11 @@ describe(Flume, () => {
 		});
 
 		describe("when a target cannot be declared", () => {
-			const charge = billingSubscription(
-				"orders",
-				"charge",
-				new RecordingHandler(),
-			);
+			const charge = billingSubscription({
+				topic: "orders",
+				name: "charge",
+				handler: new RecordingHandler(),
+			});
 
 			async function declaredEarlier(): Promise<void> {
 				const earlier = new Flume({
@@ -3783,7 +3938,11 @@ describe(Flume, () => {
 
 				expect(
 					server.inspectPosition(
-						billingSubscription("orders", "refund", new RecordingHandler()),
+						billingSubscription({
+							topic: "orders",
+							name: "refund",
+							handler: new RecordingHandler(),
+						}),
 					).kind,
 				).toBe("present");
 			});
@@ -3927,20 +4086,24 @@ describe(Flume, () => {
 
 				await flume.declare({ reconcile: true });
 
-				expect(server.subscriptionEntry("orders", "billing", "charge")).toEqual(
-					{
-						version: 1,
-						owner: "billing",
-						declaredAt: startedAt.getTime(),
-						state: "active",
-						settings: {
-							delivery: "competing",
-							leaseMs: 30_000,
-							maxAttempts: 8,
-							parkingAgeMs: DEFAULT_PARKING_AGE_MS,
-						},
+				expect(
+					server.subscriptionEntry({
+						topic: "orders",
+						namespace: "billing",
+						name: "charge",
+					}),
+				).toEqual({
+					version: 1,
+					owner: "billing",
+					declaredAt: startedAt.getTime(),
+					state: "active",
+					settings: {
+						delivery: "competing",
+						leaseMs: 30_000,
+						maxAttempts: 8,
+						parkingAgeMs: DEFAULT_PARKING_AGE_MS,
 					},
-				);
+				});
 			});
 
 			it("changes the limits the broker holds for an owned topic in place", async () => {
@@ -3962,7 +4125,11 @@ describe(Flume, () => {
 				await flume.declare({ reconcile: true });
 
 				expect(
-					server.subscriptionEntry("orders", "billing", "charge"),
+					server.subscriptionEntry({
+						topic: "orders",
+						namespace: "billing",
+						name: "charge",
+					}),
 				).toMatchObject({ settings: { maxAttempts: 5 } });
 			});
 
@@ -4039,7 +4206,11 @@ describe(Flume, () => {
 						earlier.on("orders", "audit", new RecordingHandler());
 						earlier.on("orders", "charge", new RecordingHandler());
 					});
-					const audit = server.subscriptionEntry("orders", "billing", "audit");
+					const audit = server.subscriptionEntry({
+						topic: "orders",
+						namespace: "billing",
+						name: "audit",
+					});
 					flume.topic("orders");
 					flume.on("orders", "audit", new RecordingHandler(), {
 						retry: new RetryPolicy({ maxAttempts: 8 }),
@@ -4051,7 +4222,11 @@ describe(Flume, () => {
 					await rejectionOf(flume.declare({ reconcile: true }));
 
 					expect(
-						server.subscriptionEntry("orders", "billing", "audit"),
+						server.subscriptionEntry({
+							topic: "orders",
+							namespace: "billing",
+							name: "audit",
+						}),
 					).toEqual(audit);
 				});
 			});
@@ -4105,11 +4280,11 @@ describe(Flume, () => {
 		});
 
 		describe("with recreate", () => {
-			const charge = billingSubscription(
-				"orders",
-				"charge",
-				new RecordingHandler(),
-			);
+			const charge = billingSubscription({
+				topic: "orders",
+				name: "charge",
+				handler: new RecordingHandler(),
+			});
 
 			async function declaredEarlier(): Promise<void> {
 				const earlier = new Flume({
@@ -4171,7 +4346,13 @@ describe(Flume, () => {
 					recreate: [{ topic: "orders", subscription: "charge" }],
 				});
 
-				expect(server.subscriptionEntry("orders", "billing", "charge")).toEqual(
+				expect(
+					server.subscriptionEntry({
+						topic: "orders",
+						namespace: "billing",
+						name: "charge",
+					}),
+				).toEqual(
 					expect.objectContaining({
 						declaredAt: startedAt.getTime(),
 						state: "active",
@@ -4681,7 +4862,11 @@ describe(Flume, () => {
 			await flume.start();
 
 			server.deletePosition(
-				billingSubscription("orders", "charge", new RecordingHandler()),
+				billingSubscription({
+					topic: "orders",
+					name: "charge",
+					handler: new RecordingHandler(),
+				}),
 			);
 
 			expect(await charge.terminal).toEqual(
@@ -4699,7 +4884,11 @@ describe(Flume, () => {
 
 			retireSubscription(server, "charge");
 			server.deletePosition(
-				billingSubscription("orders", "charge", new RecordingHandler()),
+				billingSubscription({
+					topic: "orders",
+					name: "charge",
+					handler: new RecordingHandler(),
+				}),
 			);
 
 			expect(await charge.terminal).toEqual(
@@ -4721,7 +4910,11 @@ describe(Flume, () => {
 				});
 
 				server.deletePosition(
-					billingSubscription("orders", "notify", new RecordingHandler()),
+					billingSubscription({
+						topic: "orders",
+						name: "notify",
+						handler: new RecordingHandler(),
+					}),
 				);
 				await nextTurn();
 				broker.restoreEntryReads();
@@ -4771,11 +4964,19 @@ describe(Flume, () => {
 		}
 
 		function chargeSubscription(): Subscription {
-			return billingSubscription("orders", "charge", new RecordingHandler());
+			return billingSubscription({
+				topic: "orders",
+				name: "charge",
+				handler: new RecordingHandler(),
+			});
 		}
 
 		function entryState(): unknown {
-			const entry = server.subscriptionEntry("orders", "billing", "charge");
+			const entry = server.subscriptionEntry({
+				topic: "orders",
+				namespace: "billing",
+				name: "charge",
+			});
 			return entry === undefined ? entry : Object(entry).state;
 		}
 
@@ -4792,11 +4993,21 @@ describe(Flume, () => {
 
 		it("keeps the entry's settings, owner and first declaration time", async () => {
 			await declaredEarlier();
-			const first = server.subscriptionEntry("orders", "billing", "charge");
+			const first = server.subscriptionEntry({
+				topic: "orders",
+				namespace: "billing",
+				name: "charge",
+			});
 
 			await flume.retire([charge]);
 
-			expect(server.subscriptionEntry("orders", "billing", "charge")).toEqual({
+			expect(
+				server.subscriptionEntry({
+					topic: "orders",
+					namespace: "billing",
+					name: "charge",
+				}),
+			).toEqual({
 				...Object(first),
 				state: "retired",
 			});
@@ -4919,7 +5130,11 @@ describe(Flume, () => {
 			it("skips a subscription the index lists with no entry", async () => {
 				await declaredEarlier();
 				server.seedIndexMember(
-					billingSubscription("orders", "refund", new RecordingHandler()),
+					billingSubscription({
+						topic: "orders",
+						name: "refund",
+						handler: new RecordingHandler(),
+					}),
 				);
 
 				await flume.retire([charge, orders]);
@@ -5041,7 +5256,11 @@ describe(Flume, () => {
 		describe("when the subscription has no entry", () => {
 			it("rejects as not declared and deletes nothing", async () => {
 				server.seedPosition(
-					billingSubscription("orders", "charge", new RecordingHandler()),
+					billingSubscription({
+						topic: "orders",
+						name: "charge",
+						handler: new RecordingHandler(),
+					}),
 					[],
 				);
 
@@ -5847,7 +6066,10 @@ describe(Flume, () => {
 					retention: Retention.window({ maxAgeMs: 3_600_000 }),
 				});
 				await reconciler.declare({ reconcile: true });
-				await advanceInSteps(clock, 1, DECLARATION_REREAD_PERIOD_MS);
+				await advanceInSteps(clock, {
+					steps: 1,
+					stepMs: DECLARATION_REREAD_PERIOD_MS,
+				});
 
 				const emitted = owner.emit("orders", "two");
 
@@ -5867,7 +6089,10 @@ describe(Flume, () => {
 					retention: Retention.window({ maxAgeMs: 3_600_000 }),
 				});
 				await reconciler.declare({ reconcile: true });
-				await advanceInSteps(clock, 1, DECLARATION_REREAD_PERIOD_MS);
+				await advanceInSteps(clock, {
+					steps: 1,
+					stepMs: DECLARATION_REREAD_PERIOD_MS,
+				});
 
 				const emitted = producer.emit("orders", "three");
 

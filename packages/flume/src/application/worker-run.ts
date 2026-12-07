@@ -87,12 +87,11 @@ export class WorkerRun {
 				subscription: sub.name,
 			});
 
-		const binding = new WorkerSubscription(
-			sub,
-			(failure, source) => this.failed(failure, source),
-			(cause) => this.probe.readFailed(sub, cause),
-			(cause) => this.probe.sweepFailed(sub.topic, cause),
-		);
+		const binding = new WorkerSubscription(sub, {
+			failed: (failure, source) => this.failed(failure, source),
+			readFailed: (cause) => this.probe.readFailed(sub, cause),
+			sweepFailed: (cause) => this.probe.sweepFailed(sub.topic, cause),
+		});
 		this.subscriptions.set(sub.key(), binding);
 		return binding.observation;
 	}
@@ -258,8 +257,7 @@ export class WorkerRun {
 			);
 
 		const governing =
-			this.governing.get(sub.key()) ??
-			new GoverningTerms(recorded, retention.strategy === "untilAcknowledged");
+			this.governing.get(sub.key()) ?? new GoverningTerms(recorded, retention);
 		governing.govern(recorded);
 		this.governing.set(sub.key(), governing);
 		return governing;

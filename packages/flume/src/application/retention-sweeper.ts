@@ -50,6 +50,14 @@ interface Loss {
 	readonly resource: LostResource;
 }
 
+/** One scheduled sweep of a topic, bounded by its period. */
+interface SweepTurn {
+	readonly topic: Topic;
+	readonly retention: TopicSettings;
+	readonly periodMs: number;
+	readonly signal: AbortSignal;
+}
+
 /** Sweeps each topic the instance uses once a period, drawn per sweep so instances drift apart. */
 export class RetentionSweeper {
 	private readonly topics = new Map<string, Topic>();
@@ -209,12 +217,12 @@ export class RetentionSweeper {
 		const period = new AbortController();
 		const cancel = this.options.clock.after(periodMs, () => period.abort());
 		try {
-			await this.sweep(
+			await this.sweep({
 				topic,
 				retention,
 				periodMs,
-				AbortSignal.any([period.signal, this.stopping.signal]),
-			);
+				signal: AbortSignal.any([period.signal, this.stopping.signal]),
+			});
 		} finally {
 			cancel();
 		}
@@ -223,15 +231,11 @@ export class RetentionSweeper {
 		this.schedule(key);
 	}
 
-	private async sweep(
-		topic: Topic,
-		retention: TopicSettings,
-		periodMs: number,
-		signal: AbortSignal,
-	): Promise<void> {
+	private async sweep(turn: SweepTurn): Promise<void> {
+		const { topic } = turn;
 		await this.recordPendingLosses(topic);
 		try {
-			await this.clean(topic, retention, periodMs, signal);
+			await this.clean(turn);
 		} catch (cause) {
 			this.failed(topic, cause);
 		}
@@ -240,12 +244,8 @@ export class RetentionSweeper {
 	}
 
 	/** Deletes what a retire left of the topic, or each retired subscription's position, before it removes what retention no longer keeps. A topic whose entry this version cannot read is left whole to an instance that can. */
-	private async clean(
-		topic: Topic,
-		retention: TopicSettings,
-		periodMs: number,
-		signal: AbortSignal,
-	): Promise<void> {
+	private async clean(turn: SweepTurn): Promise<void> {
+		const { topic } = turn;
 		const { topology } = this.options;
 		const stored = await topology.readEntry({ kind: "topic", topic });
 		if (stored.kind === "present") {
@@ -266,7 +266,7 @@ export class RetentionSweeper {
 				await this.deletePosition(topic, subscription);
 
 		await this.removeDeadPositions(topic, listed);
-		await this.remove(topic, retention, periodMs, signal, listed);
+		await this.remove(turn, listed);
 	}
 
 	/** Observes the topic's broadcast positions, and deletes each one two observations a threshold apart show dead. */
@@ -309,10 +309,7 @@ export class RetentionSweeper {
 	}
 
 	private async remove(
-		topic: Topic,
-		{ strategy, maxAgeMs }: TopicSettings,
-		periodMs: number,
-		signal: AbortSignal,
+		{ topic, retention: { strategy, maxAgeMs }, periodMs, signal }: SweepTurn,
 		listed: readonly ListedSubscription[],
 	): Promise<void> {
 		const { store, serverClock, counted, expired } = this.options;

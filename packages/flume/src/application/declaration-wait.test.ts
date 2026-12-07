@@ -146,7 +146,11 @@ describe(DeclarationWait, () => {
 
 		expect({
 			admitted,
-			entry: server.subscriptionEntry("orders", "billing", "charge"),
+			entry: server.subscriptionEntry({
+				topic: "orders",
+				namespace: "billing",
+				name: "charge",
+			}),
 		}).toEqual({ admitted: [], entry: undefined });
 	});
 

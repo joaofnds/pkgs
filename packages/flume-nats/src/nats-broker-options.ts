@@ -1,6 +1,6 @@
 import {
 	InvalidFlumeConfigurationError,
-	PortMembers,
+	PortContract,
 	refuseUnsupportedOptions,
 	validatePort,
 } from "@joaofnds/flume";
@@ -20,12 +20,15 @@ const MAX_REPLICAS = 5;
 /** The protocol of servers the connection requires TLS of. */
 export const TLS_PROTOCOL = "tls:";
 
-const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
-	connected: "required",
-	disconnected: "required",
-	reconnected: "required",
-	statusWatchFailed: "required",
-	abandonedConnectionFailed: "required",
+const PROBE_PORT: PortContract<BrokerProbe> = {
+	name: "BrokerProbe",
+	members: {
+		connected: "required",
+		disconnected: "required",
+		reconnected: "required",
+		statusWatchFailed: "required",
+		abandonedConnectionFailed: "required",
+	},
 };
 
 export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
@@ -54,8 +57,7 @@ export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
 			field: "authenticator",
 			requirement: "a function or a list of functions",
 		});
-	if (probe !== undefined)
-		validatePort("probe", "BrokerProbe", probe, PROBE_MEMBERS);
+	if (probe !== undefined) validatePort("probe", probe, PROBE_PORT);
 	if (deduplication !== undefined && typeof deduplication !== "boolean")
 		throw new InvalidFlumeConfigurationError({
 			field: "deduplication",

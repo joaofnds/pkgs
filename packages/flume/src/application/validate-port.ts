@@ -2,11 +2,16 @@ import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configur
 
 export type PortMembers<Port> = Record<keyof Port, "required" | "optional">;
 
+/** A port as configuration validation names it, with the presence of each of its members. */
+export interface PortContract<Port> {
+	readonly name: string;
+	readonly members: PortMembers<Port>;
+}
+
 export function validatePort<Port>(
 	field: string,
-	port: string,
 	implementation: unknown,
-	members: PortMembers<Port>,
+	{ name: port, members }: PortContract<Port>,
 ): void {
 	if (typeof implementation !== "object" || implementation === null)
 		throw new InvalidFlumeConfigurationError({

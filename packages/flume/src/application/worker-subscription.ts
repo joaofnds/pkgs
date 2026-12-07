@@ -31,6 +31,15 @@ export interface SubscriptionHealth {
 	observeTerminal(listener: (outcome: SubscriptionOutcome) => void): () => void;
 }
 
+export interface SubscriptionReports {
+	readonly failed: (
+		failure: ConsumerFailure,
+		source: WorkerSubscription,
+	) => void;
+	readonly readFailed: (cause: unknown) => void;
+	readonly sweepFailed: (cause: unknown) => void;
+}
+
 export class WorkerSubscription {
 	private readonly shutdown = new AbortController();
 	readonly signal: AbortSignal = this.shutdown.signal;
@@ -47,12 +56,7 @@ export class WorkerSubscription {
 
 	constructor(
 		readonly sub: Subscription,
-		private readonly onFailure: (
-			failure: ConsumerFailure,
-			source: WorkerSubscription,
-		) => void,
-		private readonly onReadFailure: (cause: unknown) => void,
-		private readonly onSweepFailure: (cause: unknown) => void,
+		private readonly reports: SubscriptionReports,
 	) {
 		const binding = this;
 		const identity = Object.freeze({
@@ -121,8 +125,8 @@ export class WorkerSubscription {
 			return consumer.prepare(this.sub, terms, deliver, signal);
 		});
 		this.handle = await this.preparing;
-		this.handle.lifetime.observeReadFailures(this.onReadFailure);
-		this.handle.lifetime.observeSweepFailures(this.onSweepFailure);
+		this.handle.lifetime.observeReadFailures(this.reports.readFailed);
+		this.handle.lifetime.observeSweepFailures(this.reports.sweepFailed);
 		this.detach = this.handle.lifetime.observeTerminal((outcome) => {
 			this.shutdown.abort();
 			if (outcome.status === "terminal") {
@@ -160,7 +164,7 @@ export class WorkerSubscription {
 	}
 
 	reportFailure(failure: ConsumerFailure): void {
-		this.onFailure(failure, this);
+		this.reports.failed(failure, this);
 		this.end(failure);
 	}
 

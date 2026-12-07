@@ -22,7 +22,13 @@ import {
 describe(Envelope, () => {
 	const id = new EventId({ producer: "billing", value: "evt" });
 
-	function frameWithIdentity(producer: string, value: string): Uint8Array {
+	function frameWithIdentity({
+		producer,
+		value,
+	}: {
+		readonly producer: string;
+		readonly value: string;
+	}): Uint8Array {
 		const encoder = new TextEncoder();
 		const producerBytes = encoder.encode(producer);
 		const valueBytes = encoder.encode(value);
@@ -215,7 +221,7 @@ describe(Envelope, () => {
 	])(
 		"refuses a frame carrying %s, naming its identity",
 		(_, producer, value, cause) => {
-			const frame = frameWithIdentity(producer, value);
+			const frame = frameWithIdentity({ producer, value });
 
 			expect(() => Envelope.parse(frame)).toThrow(
 				anError(InvalidEnvelopeError, {

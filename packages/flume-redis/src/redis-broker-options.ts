@@ -1,6 +1,6 @@
 import {
 	InvalidFlumeConfigurationError,
-	PortMembers,
+	PortContract,
 	refuseUnsupportedOptions,
 	validatePort,
 } from "@joaofnds/flume";
@@ -28,13 +28,16 @@ export type RedisConfirmation =
 
 export const DEFAULT_DEDUPLICATION_CONNECTIONS = 16;
 
-const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
-	connected: "required",
-	disconnected: "required",
-	reconnected: "required",
-	nodeSizeUnknown: "optional",
-	confirmUnreachable: "optional",
-	memoryUnbounded: "optional",
+const PROBE_PORT: PortContract<BrokerProbe> = {
+	name: "BrokerProbe",
+	members: {
+		connected: "required",
+		disconnected: "required",
+		reconnected: "required",
+		nodeSizeUnknown: "optional",
+		confirmUnreachable: "optional",
+		memoryUnbounded: "optional",
+	},
 };
 
 export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
@@ -52,8 +55,7 @@ export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
 			field: "url",
 			requirement: "a redis:, rediss: or unix: URL",
 		});
-	if (probe !== undefined)
-		validatePort("probe", "BrokerProbe", probe, PROBE_MEMBERS);
+	if (probe !== undefined) validatePort("probe", probe, PROBE_PORT);
 	if (deduplication !== undefined && typeof deduplication !== "boolean")
 		throw new InvalidFlumeConfigurationError({
 			field: "deduplication",

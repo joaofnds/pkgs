@@ -102,6 +102,13 @@ export interface RetireTarget {
 	readonly subscription?: string;
 }
 
+interface ParkingRequest {
+	readonly operation: "parked" | "redrive";
+	readonly topic: string;
+	readonly subscription: string;
+	readonly options: ParkedOptions;
+}
+
 export interface DeclareOptions {
 	readonly signal?: AbortSignal;
 	readonly deadlineMs?: number;
@@ -206,15 +213,16 @@ export class Flume {
 			clock,
 			this.sweeper,
 		);
-		this.dispatcher = new Dispatcher(
-			broker,
-			this.declaredTopics,
+		this.dispatcher = new Dispatcher({
+			publisher: broker,
+			topics: this.declaredTopics,
 			codec,
 			clock,
 			random,
 			probe,
-			{ producer: props.namespace, publishDeadlineMs },
-		);
+			producer: props.namespace,
+			publishDeadlineMs,
+		});
 		this.declarer = new Declarer(broker.topology);
 		this.worker = this.consumingWorker({
 			codec,
@@ -429,12 +437,13 @@ export class Flume {
 				requirement: "a declaration of its own, apart from a reconcile",
 			});
 		const recreated = this.recreation(recreate);
+		const declaring = reconcile
+			? () => this.declarer.reconcile(this.declaration())
+			: () => this.declarer.declare(this.declaration(), recreated);
 
 		return this.occupy(
 			this.within("declare", deadlineMs, signal, (bounded) =>
-				this.whileConnected(bounded, () =>
-					this.declareOnce(reconcile, recreated),
-				),
+				this.whileConnected(bounded, () => this.declareOnce(declaring)),
 			),
 		);
 	}
@@ -472,10 +481,7 @@ export class Flume {
 		options: ParkedOptions,
 	): Promise<readonly ParkedMessage[]> {
 		const entries = await this.throughParking(
-			"parked",
-			topic,
-			subscription,
-			options,
+			{ operation: "parked", topic, subscription, options },
 			(address, page, bounded) => this.listParked(address, page, bounded),
 		);
 		return entries.map(parkedMessage);
@@ -511,10 +517,7 @@ export class Flume {
 		options: ParkedOptions,
 	): Promise<RedriveResult> {
 		const outcome = await this.throughParking(
-			"redrive",
-			topic,
-			subscription,
-			options,
+			{ operation: "redrive", topic, subscription, options },
 			(address, page, bounded) =>
 				this.redrivePastSkipped(address, page, bounded),
 		);
@@ -552,10 +555,7 @@ export class Flume {
 	}
 
 	private async throughParking<T>(
-		operation: "parked" | "redrive",
-		topic: string,
-		subscription: string,
-		options: ParkedOptions,
+		{ operation, topic, subscription, options }: ParkingRequest,
 		call: (
 			address: SubscriptionAddress,
 			page: ParkingPage,
@@ -691,7 +691,7 @@ export class Flume {
 		const subscriptions: Subscription[] = [];
 		for (const { topic, subscription } of targets) {
 			if (subscription === undefined) topics.push(this.declaredTopic(topic));
-			else subscriptions.push(this.registered(topic, subscription));
+			else subscriptions.push(this.registered({ topic, subscription }));
 		}
 
 		return { topics, subscriptions };
@@ -710,15 +710,16 @@ export class Flume {
 		return declaration;
 	}
 
-	private registered(topicName: string, name: string): Subscription {
+	private registered(target: Required<RecreateTarget>): Subscription {
 		const subscription = this.subscriptions.find(
 			(registered) =>
-				registered.topic.name === topicName && registered.name === name,
+				registered.topic.name === target.topic &&
+				registered.name === target.subscription,
 		);
 		if (subscription === undefined)
 			throw new InvalidDeclarationError({
 				field: "recreate",
-				requirement: `subscriptions this instance registered, and ${topicName} ${name} is not one`,
+				requirement: `subscriptions this instance registered, and ${target.topic} ${target.subscription} is not one`,
 			});
 
 		return subscription;
@@ -749,12 +750,9 @@ export class Flume {
 	}
 
 	private async declareOnce(
-		reconcile: boolean,
-		recreate: Recreation,
+		declaring: () => Promise<DeclarationOutcome>,
 	): Promise<void> {
-		const outcome = reconcile
-			? await this.declarer.reconcile(this.declaration())
-			: await this.declarer.declare(this.declaration(), recreate);
+		const outcome = await declaring();
 		this.drift.add(outcome.drift);
 
 		const undeclared = undeclaredTargets(outcome);

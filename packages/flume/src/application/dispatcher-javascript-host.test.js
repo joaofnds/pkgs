@@ -25,15 +25,20 @@ describe(Dispatcher, () => {
 					random,
 				});
 				const construct = () =>
-					new Dispatcher(
+					new Dispatcher({
 						publisher,
-						new DeclaredTopics(publisher.topology, clock, UNSWEPT_TOPICS),
-						new JsonCodec(),
+						topics: new DeclaredTopics(
+							publisher.topology,
+							clock,
+							UNSWEPT_TOPICS,
+						),
+						codec: new JsonCodec(),
 						clock,
 						random,
-						new FakeProbe(),
-						{ producer: "billing", publishDeadlineMs },
-					);
+						probe: new FakeProbe(),
+						producer: "billing",
+						publishDeadlineMs,
+					});
 
 				expect(construct).toThrow(
 					anError(InvalidFlumeConfigurationError, {

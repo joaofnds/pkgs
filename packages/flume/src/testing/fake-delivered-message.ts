@@ -15,7 +15,26 @@ export interface DeliveryBinding extends DeliverySession {
 	publish(destination: ParkingAddress, frame: Bytes): Promise<void>;
 }
 
+export interface FakeDelivery {
+	readonly topic: Topic;
+	readonly id: string;
+	readonly body: Bytes;
+	readonly deliveryCount: number;
+	readonly storedAtMs: number;
+	readonly route: DeliveryRoute;
+	readonly instanceId?: string;
+	readonly binding?: DeliveryBinding;
+}
+
 export class FakeDeliveredMessage implements DeliveredMessage {
+	readonly topic: Topic;
+	readonly id: string;
+	readonly body: Bytes;
+	readonly deliveryCount: number;
+	readonly storedAtMs: number;
+	readonly route: DeliveryRoute;
+	readonly instanceId?: string;
+	private readonly binding?: DeliveryBinding;
 	acked = false;
 	nacked = false;
 	extensions = 0;
@@ -30,16 +49,16 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	private parkRelease: Promise<void> = Promise.resolve();
 	private claimedElsewhere = false;
 
-	constructor(
-		readonly topic: Topic,
-		readonly id: string,
-		readonly body: Bytes,
-		readonly deliveryCount: number,
-		readonly storedAtMs: number,
-		readonly route: DeliveryRoute,
-		readonly instanceId?: string,
-		private readonly binding?: DeliveryBinding,
-	) {}
+	constructor(delivery: FakeDelivery) {
+		this.topic = delivery.topic;
+		this.id = delivery.id;
+		this.body = delivery.body;
+		this.deliveryCount = delivery.deliveryCount;
+		this.storedAtMs = delivery.storedAtMs;
+		this.route = delivery.route;
+		this.instanceId = delivery.instanceId;
+		this.binding = delivery.binding;
+	}
 
 	fence(): void {
 		this.claimedElsewhere = true;

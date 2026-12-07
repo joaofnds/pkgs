@@ -5,7 +5,7 @@ import { Codec } from "../ports/codec";
 import { BrokerFactory } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
-import { PortMembers, validatePort } from "./validate-port";
+import { PortContract, validatePort } from "./validate-port";
 
 export interface FlumeOptions {
 	readonly namespace: string;
@@ -18,39 +18,51 @@ export interface FlumeOptions {
 	readonly stopDeadlineMs?: number;
 }
 
-const CODEC_MEMBERS: PortMembers<Codec> = {
-	decode: "required",
-	encodeInto: "optional",
+const CODEC_PORT: PortContract<Codec> = {
+	name: "Codec",
+	members: {
+		decode: "required",
+		encodeInto: "optional",
+	},
 };
 
-const CLOCK_MEMBERS: PortMembers<Clock> = {
-	now: "required",
-	monotonicNow: "required",
-	after: "required",
+const CLOCK_PORT: PortContract<Clock> = {
+	name: "Clock",
+	members: {
+		now: "required",
+		monotonicNow: "required",
+		after: "required",
+	},
 };
 
-const RANDOM_MEMBERS: PortMembers<Random> = {
-	fraction: "required",
-	id: "required",
-	bytes: "required",
+const RANDOM_PORT: PortContract<Random> = {
+	name: "Random",
+	members: {
+		fraction: "required",
+		id: "required",
+		bytes: "required",
+	},
 };
 
-const PROBE_MEMBERS: PortMembers<Probe> = {
-	published: "required",
-	publishFailed: "required",
-	handled: "required",
-	failed: "required",
-	ackFailed: "required",
-	parked: "required",
-	parkFailed: "required",
-	subscriptionEnded: "optional",
-	topologyDrift: "optional",
-	topologyRereadFailed: "optional",
-	readFailed: "optional",
-	sweepFailed: "optional",
-	gap: "optional",
-	parkedExpired: "optional",
-	dropped: "optional",
+const PROBE_PORT: PortContract<Probe> = {
+	name: "Probe",
+	members: {
+		published: "required",
+		publishFailed: "required",
+		handled: "required",
+		failed: "required",
+		ackFailed: "required",
+		parked: "required",
+		parkFailed: "required",
+		subscriptionEnded: "optional",
+		topologyDrift: "optional",
+		topologyRereadFailed: "optional",
+		readFailed: "optional",
+		sweepFailed: "optional",
+		gap: "optional",
+		parkedExpired: "optional",
+		dropped: "optional",
+	},
 };
 
 export function validateFlumeOptions(options: FlumeOptions): void {
@@ -71,9 +83,8 @@ export function validateFlumeOptions(options: FlumeOptions): void {
 			field: "broker",
 			requirement: "a function that builds the broker for an instance",
 		});
-	if (codec !== undefined) validatePort("codec", "Codec", codec, CODEC_MEMBERS);
-	if (clock !== undefined) validatePort("clock", "Clock", clock, CLOCK_MEMBERS);
-	if (random !== undefined)
-		validatePort("random", "Random", random, RANDOM_MEMBERS);
-	if (probe !== undefined) validatePort("probe", "Probe", probe, PROBE_MEMBERS);
+	if (codec !== undefined) validatePort("codec", codec, CODEC_PORT);
+	if (clock !== undefined) validatePort("clock", clock, CLOCK_PORT);
+	if (random !== undefined) validatePort("random", random, RANDOM_PORT);
+	if (probe !== undefined) validatePort("probe", probe, PROBE_PORT);
 }

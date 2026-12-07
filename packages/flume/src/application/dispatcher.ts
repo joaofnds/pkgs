@@ -28,7 +28,22 @@ export const DEFAULT_PUBLISH_DEADLINE_MS = 5_000;
 export const MIN_PUBLISH_DEADLINE_MS = 100;
 export const MAX_PUBLISH_DEADLINE_MS = 10_000;
 
+export interface DispatcherOptions {
+	readonly publisher: Publisher;
+	readonly topics: DeclaredTopics;
+	readonly codec: Codec;
+	readonly clock: Clock;
+	readonly random: Random;
+	readonly probe: Probe;
+	readonly producer: string;
+	readonly publishDeadlineMs?: number;
+}
+
 export class Dispatcher {
+	private readonly publisher: Publisher;
+	private readonly topics: DeclaredTopics;
+	private readonly clock: Clock;
+	private readonly random: Random;
 	private readonly probe: GuardedProbe;
 	private readonly producer: string;
 	private readonly encodePayload?: Codec["encodeInto"];
@@ -36,24 +51,17 @@ export class Dispatcher {
 	private readonly window: PublishWindow;
 	private readonly payloadBuffer = new Uint8Array(MAX_PAYLOAD_BYTES);
 
-	constructor(
-		private readonly publisher: Publisher,
-		private readonly topics: DeclaredTopics,
-		codec: Codec,
-		private readonly clock: Clock,
-		private readonly random: Random,
-		probe: Probe,
-		options: {
-			producer: string;
-			publishDeadlineMs?: number;
-		},
-	) {
-		validateName(options.producer, "namespace");
-		this.producer = options.producer;
-		this.publishDeadlineMs = publishDeadline(options.publishDeadlineMs);
-		this.encodePayload = codec.encodeInto?.bind(codec);
+	constructor(props: DispatcherOptions) {
+		validateName(props.producer, "namespace");
+		this.publisher = props.publisher;
+		this.topics = props.topics;
+		this.clock = props.clock;
+		this.random = props.random;
+		this.producer = props.producer;
+		this.publishDeadlineMs = publishDeadline(props.publishDeadlineMs);
+		this.encodePayload = props.codec.encodeInto?.bind(props.codec);
 		this.window = new PublishWindow();
-		this.probe = new GuardedProbe(probe);
+		this.probe = new GuardedProbe(props.probe);
 	}
 
 	async dispatch(

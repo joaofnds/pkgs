@@ -17,13 +17,17 @@ import { anError } from "../test-support/an-error";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Subscription, () => {
-	function subscription(
-		topicName: string,
-		name: string,
-		slots?: number,
-	): Subscription {
+	function subscription({
+		topic,
+		name,
+		slots,
+	}: {
+		readonly topic: string;
+		readonly name: string;
+		readonly slots?: number;
+	}): Subscription {
 		return new Subscription({
-			topic: new Topic(topicName),
+			topic: new Topic(topic),
 			namespace: "billing",
 			name,
 			handler: new RecordingHandler(),
@@ -35,24 +39,26 @@ describe(Subscription, () => {
 
 	describe("key", () => {
 		it("matches another subscription with the same topic and name", () => {
-			expect(subscription("t", "n").key()).toBe(subscription("t", "n").key());
+			expect(subscription({ topic: "t", name: "n" }).key()).toBe(
+				subscription({ topic: "t", name: "n" }).key(),
+			);
 		});
 
 		it("differs when the name differs", () => {
-			expect(subscription("t", "a").key()).not.toBe(
-				subscription("t", "b").key(),
+			expect(subscription({ topic: "t", name: "a" }).key()).not.toBe(
+				subscription({ topic: "t", name: "b" }).key(),
 			);
 		});
 
 		it("differs when the topic differs", () => {
-			expect(subscription("a", "n").key()).not.toBe(
-				subscription("b", "n").key(),
+			expect(subscription({ topic: "a", name: "n" }).key()).not.toBe(
+				subscription({ topic: "b", name: "n" }).key(),
 			);
 		});
 
 		it("does not collide across a separator-ambiguous boundary", () => {
-			expect(subscription("a", "b.c").key()).not.toBe(
-				subscription("a.b", "c").key(),
+			expect(subscription({ topic: "a", name: "b.c" }).key()).not.toBe(
+				subscription({ topic: "a.b", name: "c" }).key(),
 			);
 		});
 	});
@@ -87,7 +93,9 @@ describe(Subscription, () => {
 		}
 
 		it("starts at new events when no start is given", () => {
-			expect(subscription("audit", "archive").from).toBe("new");
+			expect(subscription({ topic: "audit", name: "archive" }).from).toBe(
+				"new",
+			);
 		});
 
 		it("keeps a retained start", () => {
@@ -223,11 +231,13 @@ describe(Subscription, () => {
 
 	describe("slots", () => {
 		it("runs 4 handlers at once when none are given, doc-79's default", () => {
-			expect(subscription("orders", "charge").slots).toBe(4);
+			expect(subscription({ topic: "orders", name: "charge" }).slots).toBe(4);
 		});
 
 		it("keeps a single slot", () => {
-			expect(subscription("orders", "charge", 1).slots).toBe(1);
+			expect(
+				subscription({ topic: "orders", name: "charge", slots: 1 }).slots,
+			).toBe(1);
 		});
 
 		it.each([
@@ -236,7 +246,9 @@ describe(Subscription, () => {
 			["infinity", Infinity],
 			["not a number", Number.NaN],
 		])("refuses %s slots", (_, slots) => {
-			expect(() => subscription("orders", "charge", slots)).toThrow(
+			expect(() =>
+				subscription({ topic: "orders", name: "charge", slots: slots }),
+			).toThrow(
 				anError(InvalidFlumeConfigurationError, {
 					field: "subscription.slots",
 				}),

@@ -300,15 +300,15 @@ describe(Worker, () => {
 			await running(sub);
 			const topics = new DeclaredTopics(broker.topology, clock, UNSWEPT_TOPICS);
 			topics.add(topic);
-			const dispatcher = new Dispatcher(
-				broker,
+			const dispatcher = new Dispatcher({
+				publisher: broker,
 				topics,
 				codec,
-				new FakeClock(),
-				new FakeRandom(),
+				clock: new FakeClock(),
+				random: new FakeRandom(),
 				probe,
-				{ producer: "fixture" },
-			);
+				producer: "fixture",
+			});
 			await dispatcher.dispatch(topic, { foo: "bar" });
 			await dispatcher.dispatch(topic, { bar: "baz" });
 		});
@@ -338,14 +338,14 @@ describe(Worker, () => {
 		beforeEach(async () => {
 			const consumer = new CallbackConsumer();
 			await running(subscription(), { consumer });
-			delivery = new FakeDeliveredMessage(
+			delivery = new FakeDeliveredMessage({
 				topic,
-				"7",
-				envelopeBytes({}),
-				count,
-				clock.now().getTime(),
-				"topic",
-			);
+				id: "7",
+				body: envelopeBytes({}),
+				deliveryCount: count,
+				storedAtMs: clock.now().getTime(),
+				route: "topic",
+			});
 
 			await consumer.receive(delivery);
 		});
@@ -376,7 +376,14 @@ describe(Worker, () => {
 				await reply.promise;
 				await super.ack();
 			}
-		})(topic, "7", envelopeBytes({}), 1, clock.now().getTime(), "topic");
+		})({
+			topic,
+			id: "7",
+			body: envelopeBytes({}),
+			deliveryCount: 1,
+			storedAtMs: clock.now().getTime(),
+			route: "topic",
+		});
 		const handled = consumer.receive(delivery);
 
 		const settledBeforeReply = await settlesWithinATurn(handled);
@@ -404,44 +411,44 @@ describe(Worker, () => {
 			broker.redeliver(sub, { id: "1", body, count: 2 });
 
 		it.each([
-			[
-				"a permanent failure",
-				{ handler: permanent },
-				fresh,
-				() => envelopeBytes({}),
-				"permanent-failure",
-			],
-			[
-				"an exhausting failure",
-				{ handler: failing, maxAttempts: 1 },
-				fresh,
-				() => envelopeBytes({}),
-				"exhausted",
-			],
-			[
-				"a count past its limit",
-				{ maxAttempts: 1 },
-				second,
-				() => envelopeBytes({}),
-				"delivery-limit",
-			],
-			[
-				"a malformed frame",
-				{},
-				fresh,
-				() => Uint8Array.of(3),
-				"invalid-envelope",
-			],
-			[
-				"a frame of an unsupported version",
-				{},
-				fresh,
-				() => Uint8Array.of(2),
-				"unsupported-envelope-version",
-			],
+			{
+				failure: "a permanent failure",
+				overrides: { handler: permanent },
+				deliver: fresh,
+				frame: () => envelopeBytes({}),
+				cause: "permanent-failure",
+			},
+			{
+				failure: "an exhausting failure",
+				overrides: { handler: failing, maxAttempts: 1 },
+				deliver: fresh,
+				frame: () => envelopeBytes({}),
+				cause: "exhausted",
+			},
+			{
+				failure: "a count past its limit",
+				overrides: { maxAttempts: 1 },
+				deliver: second,
+				frame: () => envelopeBytes({}),
+				cause: "delivery-limit",
+			},
+			{
+				failure: "a malformed frame",
+				overrides: {},
+				deliver: fresh,
+				frame: () => Uint8Array.of(3),
+				cause: "invalid-envelope",
+			},
+			{
+				failure: "a frame of an unsupported version",
+				overrides: {},
+				deliver: fresh,
+				frame: () => Uint8Array.of(2),
+				cause: "unsupported-envelope-version",
+			},
 		] as const)(
-			"drops it after %s, acknowledges it and counts it",
-			async (_, overrides, deliver, frame, cause) => {
+			"drops it after $failure, acknowledges it and counts it",
+			async ({ overrides, deliver, frame, cause }) => {
 				const sub = subscription({
 					...overrides,
 					delivery: DeliveryMode.Broadcast,
@@ -483,7 +490,7 @@ describe(Worker, () => {
 			await nextTurn();
 			handler.shouldFail = false;
 
-			await advanceInSteps(clock, 1, FIRST_DELAY_MS);
+			await advanceInSteps(clock, { steps: 1, stepMs: FIRST_DELAY_MS });
 			const delivery = await delivering;
 
 			expect({
@@ -504,7 +511,7 @@ describe(Worker, () => {
 			);
 			await nextTurn();
 
-			await advanceInSteps(clock, 1, FIRST_DELAY_MS - 1);
+			await advanceInSteps(clock, { steps: 1, stepMs: FIRST_DELAY_MS - 1 });
 
 			expect(handler.events).toHaveLength(1);
 		});
@@ -523,7 +530,7 @@ describe(Worker, () => {
 			);
 			await nextTurn();
 
-			await advanceInSteps(clock, 2, 1_100);
+			await advanceInSteps(clock, { steps: 2, stepMs: 1_100 });
 
 			expect({
 				attempts: handler.events.length,
@@ -543,7 +550,7 @@ describe(Worker, () => {
 
 			await w.stop();
 			await caught(delivering);
-			await advanceInSteps(clock, 1, FIRST_DELAY_MS);
+			await advanceInSteps(clock, { steps: 1, stepMs: FIRST_DELAY_MS });
 
 			expect(handler.events).toHaveLength(1);
 		});
@@ -558,7 +565,7 @@ describe(Worker, () => {
 			});
 			await nextTurn();
 
-			await advanceInSteps(clock, 1, FIRST_DELAY_MS);
+			await advanceInSteps(clock, { steps: 1, stepMs: FIRST_DELAY_MS });
 			const delivery = await delivering;
 
 			expect({
@@ -1140,20 +1147,20 @@ describe(Worker, () => {
 			clock.advance(1_665);
 			const beforeAThird = delivered.extensions;
 
-			await advanceInSteps(clock, 1, 1);
-			await advanceInSteps(clock, 11, 1_666);
+			await advanceInSteps(clock, { steps: 1, stepMs: 1 });
+			await advanceInSteps(clock, { steps: 11, stepMs: 1_666 });
 
 			expect([beforeAThird, delivered.extensions]).toEqual([0, 12]);
 		});
 
 		it("sends no extension while the previous one is unanswered", async () => {
 			const answer = delivered.holdExtensionReplies();
-			await advanceInSteps(clock, 3, 1_666);
+			await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
 			const whileUnanswered = delivered.extensions;
 
 			answer();
 			await nextTurn();
-			await advanceInSteps(clock, 1, 1_666);
+			await advanceInSteps(clock, { steps: 1, stepMs: 1_666 });
 
 			expect([whileUnanswered, delivered.extensions]).toEqual([1, 2]);
 		});
@@ -1161,7 +1168,7 @@ describe(Worker, () => {
 		it("keeps extending after the broker refuses an extension", async () => {
 			delivered.failExtensionsWith(new Error("connection lost"));
 
-			await advanceInSteps(clock, 2, 1_666);
+			await advanceInSteps(clock, { steps: 2, stepMs: 1_666 });
 
 			expect(delivered.extensions).toBe(2);
 		});
@@ -1169,7 +1176,7 @@ describe(Worker, () => {
 		it("reports each refused extension as a failed settlement", async () => {
 			delivered.failExtensionsWith(new Error("connection lost"));
 
-			await advanceInSteps(clock, 2, 1_666);
+			await advanceInSteps(clock, { steps: 2, stepMs: 1_666 });
 
 			expect(
 				probe.ackFailedCalls.map(({ msg, error }) => ({
@@ -1192,11 +1199,11 @@ describe(Worker, () => {
 		});
 
 		it("stops extending once the handler returns", async () => {
-			await advanceInSteps(clock, 12, 1_666);
+			await advanceInSteps(clock, { steps: 12, stepMs: 1_666 });
 			release.resolve();
 			await pending;
 
-			await advanceInSteps(clock, 12, 1_666);
+			await advanceInSteps(clock, { steps: 12, stepMs: 1_666 });
 
 			expect(delivered.extensions).toBe(12);
 		});
@@ -1208,7 +1215,7 @@ describe(Worker, () => {
 			});
 
 			it("stops extending it once an extension finds it fenced", async () => {
-				await advanceInSteps(clock, 3, 1_666);
+				await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
 
 				expect(delivered).toMatchObject({
 					extensions: 1,
@@ -1298,7 +1305,7 @@ describe(Worker, () => {
 		});
 
 		it("extends the delivery every third of its lease", async () => {
-			await advanceInSteps(clock, 3, 1_666);
+			await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
 
 			expect(delivered.extensions).toBe(3);
 		});
@@ -1306,7 +1313,7 @@ describe(Worker, () => {
 		it("reports each refused extension as a failed settlement", async () => {
 			delivered.failExtensionsWith(new Error("connection lost"));
 
-			await advanceInSteps(clock, 2, 1_666);
+			await advanceInSteps(clock, { steps: 2, stepMs: 1_666 });
 
 			expect(
 				probe.ackFailedCalls.map(({ msg, error }) => ({
@@ -1329,11 +1336,11 @@ describe(Worker, () => {
 		});
 
 		it("stops extending once the park ends", async () => {
-			await advanceInSteps(clock, 3, 1_666);
+			await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
 			releasePark();
 			await pending;
 
-			await advanceInSteps(clock, 3, 1_666);
+			await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
 
 			expect(delivered.extensions).toBe(3);
 		});
@@ -1386,11 +1393,11 @@ describe(Worker, () => {
 		});
 
 		it("stops extending the delivery at the deadline", async () => {
-			await advanceInSteps(clock, 6, 1_666);
+			await advanceInSteps(clock, { steps: 6, stepMs: 1_666 });
 			clock.advance(4);
 			const atDeadline = delivered.extensions;
 
-			await advanceInSteps(clock, 12, 1_666);
+			await advanceInSteps(clock, { steps: 12, stepMs: 1_666 });
 
 			expect([atDeadline, delivered.extensions]).toEqual([6, 6]);
 		});

@@ -104,6 +104,12 @@ interface ObservedEntry {
 	readonly subscriptionKey?: string;
 }
 
+/** The entry the store holds beside the one this instance would write. */
+interface EntryPair {
+	readonly recorded: TopologyEntry;
+	readonly own: TopologyEntry;
+}
+
 interface EntryReading {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly retired: boolean;
@@ -128,23 +134,41 @@ export class Declarer {
 		declaration: Declaration,
 		recreate: Recreation = NO_RECREATION,
 	): Promise<DeclarationOutcome> {
-		return this.settle(declaration, "create", recreate, false);
+		return this.settle(declaration, {
+			mode: "create",
+			recreate,
+			startsInstance: false,
+		});
 	}
 
 	/** Declares for a start: as `declare`, and also creates this instance's broadcast positions, which it goes on to read. */
 	declareToStart(declaration: Declaration): Promise<DeclarationOutcome> {
-		return this.settle(declaration, "create", NO_RECREATION, true);
+		return this.settle(declaration, {
+			mode: "create",
+			recreate: NO_RECREATION,
+			startsInstance: true,
+		});
 	}
 
 	verify(declaration: Declaration): Promise<DeclarationOutcome> {
-		return this.settle(declaration, "verify", NO_RECREATION, true);
+		return this.settle(declaration, {
+			mode: "verify",
+			recreate: NO_RECREATION,
+			startsInstance: true,
+		});
 	}
 
 	private async settle(
 		declaration: Declaration,
-		mode: DeclarationMode,
-		recreate: Recreation,
-		startsInstance: boolean,
+		{
+			mode,
+			recreate,
+			startsInstance,
+		}: {
+			readonly mode: DeclarationMode;
+			readonly recreate: Recreation;
+			readonly startsInstance: boolean;
+		},
 	): Promise<DeclarationOutcome> {
 		const declaredAt = await this.store.serverTime();
 		for (const topic of recreate.topics)
@@ -158,11 +182,9 @@ export class Declarer {
 			const outcome = await readable(() =>
 				mode === "verify"
 					? this.verifyTopic(topic, declaredAt)
-					: this.declareTopic(
-							topic,
-							declaredAt,
-							recreate.topics.includes(topic),
-						),
+					: this.declareTopic(topic, declaredAt, {
+							recreating: recreate.topics.includes(topic),
+						}),
 			);
 			tally.topic(topic.topic, outcome);
 		}
@@ -231,7 +253,7 @@ export class Declarer {
 			const plan = await this.plan(
 				topicAddress(topic),
 				own,
-				() => this.declareTopic(topic, declaredAt, false),
+				() => this.declareTopic(topic, declaredAt, { recreating: false }),
 				() => this.store.reconcileTopic(topic),
 			);
 			topicPlans.push([topic, plan]);
@@ -513,7 +535,7 @@ export class Declarer {
 	private async declareTopic(
 		declaration: TopicDeclaration,
 		declaredAt: number,
-		recreating: boolean,
+		{ recreating }: { readonly recreating: boolean },
 	): Promise<Declared> {
 		const address = topicAddress(declaration);
 		const source = sourceOf(address);
@@ -583,7 +605,7 @@ export class Declarer {
 		if (resource.kind === "position-refused") return resource;
 
 		const own = TopologyEntry.forSubscription(subscription, declaredAt);
-		return declaredSubscription(resource, recorded, own, sourceOf(address));
+		return declaredSubscription(resource, { recorded, own }, sourceOf(address));
 	}
 
 	private async declareSubscription(
@@ -607,7 +629,7 @@ export class Declarer {
 		if (start === "retained") await this.requireRetainingTopic(subscription);
 		if (subscription.delivery === DeliveryMode.Broadcast && !startsInstance) {
 			const recorded = await this.writeEntry(address, own);
-			return declaredSubscription(NO_POSITION_READ, recorded, own, source);
+			return declaredSubscription(NO_POSITION_READ, { recorded, own }, source);
 		}
 
 		const inspected = await this.store.inspectPosition(subscription);
@@ -627,7 +649,7 @@ export class Declarer {
 		if (resource.kind === "position-refused") return resource;
 
 		const recorded = await this.writeEntry(address, own);
-		return declaredSubscription(resource, recorded, own, source);
+		return declaredSubscription(resource, { recorded, own }, source);
 	}
 
 	private async reactivated(
@@ -798,8 +820,7 @@ function declared(
 
 function declaredSubscription(
 	resource: PositionResource,
-	recorded: TopologyEntry,
-	own: TopologyEntry,
+	{ recorded, own }: EntryPair,
 	source: EntrySource,
 ): Declared {
 	return {
