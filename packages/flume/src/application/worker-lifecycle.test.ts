@@ -85,7 +85,7 @@ function handle(
 	return {
 		lifetime,
 		async activate() {
-			lifetime.resume();
+			lifetime.run();
 		},
 		stop,
 	};
@@ -713,46 +713,27 @@ describe(Worker, () => {
 
 				expect(sibling.state.status).toBe("running");
 			});
-
-			it("reports a stalled sibling", () => {
-				b.lifetime.stall();
-
-				expect(sibling.state.status).toBe("stalled");
-			});
-
-			it("reports a sibling recovered from a stall as running", () => {
-				b.lifetime.stall();
-
-				b.lifetime.resume();
-
-				expect(sibling.state.status).toBe("running");
-			});
 		});
 
 		it("lists each subscription's state with its cause in its status", async () => {
-			const stalledReader = handle();
 			const refusedReader = handle();
 			const refusal = new Error("group deleted");
 			const run = worker(
 				bySubscription({
 					running: () => handle(),
-					stalled: () => stalledReader,
 					refused: () => refusedReader,
 				}),
 			);
 			run.register(subscription("running"));
-			run.register(subscription("stalled"));
 			const refused = run.register(subscription("refused"));
 			await run.start();
 
-			stalledReader.lifetime.stall();
 			refusedReader.lifetime.fail("refused", refusal);
 			await refused.terminal;
 
 			expect(run.status()).toMatchObject({
 				subscriptions: [
 					{ name: "running", state: { status: "running" } },
-					{ name: "stalled", state: { status: "stalled" } },
 					{
 						name: "refused",
 						state: {

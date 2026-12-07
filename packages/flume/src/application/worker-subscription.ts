@@ -107,10 +107,7 @@ export class WorkerSubscription {
 
 	get acceptsDelivery(): boolean {
 		const { status } = this.state;
-		return (
-			this.active &&
-			(status === "starting" || status === "running" || status === "stalled")
-		);
+		return this.active && (status === "starting" || status === "running");
 	}
 
 	async prepare(

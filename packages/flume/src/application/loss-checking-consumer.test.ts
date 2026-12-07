@@ -88,12 +88,12 @@ describe(LossCheckingConsumer, () => {
 		});
 	});
 
-	it("reports the subscription stalled while it reads the record", async () => {
+	it("shows the subscription running while it reads the record", async () => {
 		const handle = await running();
 
 		lose();
 
-		expect(handle.lifetime.state).toEqual({ status: "stalled" });
+		expect(handle.lifetime.state).toEqual({ status: "running" });
 	});
 
 	it("tells each terminal observer the checked ending", async () => {

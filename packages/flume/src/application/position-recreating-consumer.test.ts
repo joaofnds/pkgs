@@ -292,7 +292,7 @@ describe(PositionRecreatingConsumer, () => {
 			};
 		});
 
-		it("reports the failure and stays stalled until the reconnect delay passes", async () => {
+		it("reports the failure and keeps the subscription running until the reconnect delay passes", async () => {
 			const handle = await running(refreshCache);
 			const failures: unknown[] = [];
 			handle.lifetime.observeReadFailures((cause) => failures.push(cause));
@@ -301,7 +301,7 @@ describe(PositionRecreatingConsumer, () => {
 			await nextTurn();
 
 			expect([handle.lifetime.state, failures, recreations]).toEqual([
-				{ status: "stalled" },
+				{ status: "running" },
 				[new Error("connection reset")],
 				[],
 			]);
@@ -322,7 +322,7 @@ describe(PositionRecreatingConsumer, () => {
 				early,
 				late: [handle.lifetime.state, recreations.length],
 			}).toEqual({
-				early: [{ status: "stalled" }, 0],
+				early: [{ status: "running" }, 0],
 				late: [{ status: "running" }, 1],
 			});
 		});

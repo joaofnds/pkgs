@@ -61,13 +61,8 @@ export class ConsumerLifetime implements ConsumerObservation {
 			observeSafely(() => listener(cause));
 	}
 
-	stall(): void {
-		if (this.current.status === "running")
-			this.current = Object.freeze({ status: "stalled" });
-	}
-
-	resume(): void {
-		if (this.current.status === "stalled" || this.current.status === "starting")
+	run(): void {
+		if (this.current.status === "starting")
 			this.current = Object.freeze({ status: "running" });
 	}
 

@@ -200,6 +200,12 @@ describe(NatsConsumer, () => {
 		return consumer;
 	}
 
+	function readFailuresOf(subject: NatsConsumer): unknown[] {
+		const failures: unknown[] = [];
+		subject.lifetime.observeReadFailures((cause) => failures.push(cause));
+		return failures;
+	}
+
 	beforeEach(() => {
 		clock = new FakeClock();
 		instance = createFlumeInstance({ clock, random: new FakeRandom(0.5) });
@@ -207,46 +213,37 @@ describe(NatsConsumer, () => {
 
 	afterEach(() => consumer.stop());
 
-	it("stalls after a pull the server turned away and runs again once a later pull completes", async () => {
-		const subject = consumerOf([
-			new EndedPull(new JetStreamError("exceeded maxwaiting")),
-			new EndedPull(),
-		]);
+	it("reports a pull the server turned away as a failed read and keeps the subscription running", async () => {
+		const turnedAway = new JetStreamError("exceeded maxwaiting");
+		const subject = consumerOf([new EndedPull(turnedAway), new EndedPull()]);
+		const failures = readFailuresOf(subject);
+
 		await subject.activate();
-		await pollUntil(
-			"the subscription reads stalled",
-			() => subject.lifetime.state.status === "stalled",
-			1_000,
-		);
 
-		clock.advance(125);
-
-		await pollUntil(
-			"the subscription reads running",
-			() => subject.lifetime.state.status === "running",
-			1_000,
-		);
+		await pollUntil("the pull fails", () => failures.length === 1, 1_000);
+		expect([failures, subject.lifetime.state.status]).toEqual([
+			[turnedAway],
+			"running",
+		]);
 	});
 
 	it("pulls again as soon as the connection is back instead of waiting out its pause", async () => {
 		const statuses = new StatusFeed();
-		const subject = consumerOf(
-			[new EndedPull(new JetStreamError("heartbeats missed")), new EndedPull()],
-			{ statuses },
-		);
+		const pulls = new ScriptedPulls([
+			new EndedPull(new JetStreamError("heartbeats missed")),
+			new EndedPull(),
+		]);
+		const subject = consumerOf(pulls, { statuses });
+		const failures = readFailuresOf(subject);
 		await subject.activate();
-		await pollUntil(
-			"the subscription reads stalled",
-			() => subject.lifetime.state.status === "stalled",
-			1_000,
-		);
+		await pollUntil("the pull fails", () => failures.length === 1, 1_000);
 		await statuses.push({ type: "disconnect", server: "127.0.0.1:4222" });
 
 		await statuses.push({ type: "reconnect", server: "127.0.0.1:4222" });
 
 		await pollUntil(
-			"the subscription reads running",
-			() => subject.lifetime.state.status === "running",
+			"the second pull is fetched",
+			() => pulls.fetched >= 2,
 			1_000,
 		);
 	});
@@ -255,12 +252,9 @@ describe(NatsConsumer, () => {
 		const subject = consumerOf([
 			new EndedPull(new JetStreamError("exceeded maxwaiting")),
 		]);
+		const failures = readFailuresOf(subject);
 		await subject.activate();
-		await pollUntil(
-			"the subscription reads stalled",
-			() => subject.lifetime.state.status === "stalled",
-			1_000,
-		);
+		await pollUntil("the pull fails", () => failures.length === 1, 1_000);
 
 		await subject.stop();
 
@@ -278,12 +272,9 @@ describe(NatsConsumer, () => {
 			new EndedPull(),
 		]);
 		const subject = consumerOf(pulls);
+		const failures = readFailuresOf(subject);
 		await subject.activate();
-		await pollUntil(
-			"the subscription reads stalled",
-			() => subject.lifetime.state.status === "stalled",
-			1_000,
-		);
+		await pollUntil("the first pull fails", () => failures.length === 1, 1_000);
 		clock.advance(125);
 		await pollUntil(
 			"the second pull is fetched",
@@ -632,20 +623,21 @@ describe(NatsConsumer, () => {
 			});
 		});
 
-		it("stalls the subscription when its consumer lookup fails for another cause", async () => {
+		it("reports a failed read and keeps the subscription running when its consumer lookup fails for another cause", async () => {
 			const topic = new ScriptedPulls([
 				new EndedPull(new JetStreamError("no responders")),
 			]);
 			topic.lookupFailure = new RequestError("the lookup timed out");
 			const subject = consumerOf(topic);
+			const failures = readFailuresOf(subject);
 
 			await subject.activate();
 
-			await pollUntil(
-				"the subscription reads stalled",
-				() => subject.lifetime.state.status === "stalled",
-				1_000,
-			);
+			await pollUntil("the pull fails", () => failures.length === 1, 1_000);
+			expect([failures, subject.lifetime.state.status]).toEqual([
+				[expect.any(JetStreamError)],
+				"running",
+			]);
 		});
 	});
 

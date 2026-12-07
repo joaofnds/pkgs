@@ -50,8 +50,11 @@ export class RecreatablePosition implements PreparedConsumer {
 		const position = this;
 		this.lifetime = Object.freeze({
 			get state() {
-				return owner.state.status === "running"
-					? position.current.lifetime.state
+				const current = position.current.lifetime.state;
+				const recovering =
+					current.status === "stopped" || current.status === "terminal";
+				return owner.state.status === "running" && !recovering
+					? current
 					: owner.state;
 			},
 			terminal: owner.terminal,
@@ -92,7 +95,6 @@ export class RecreatablePosition implements PreparedConsumer {
 			return;
 		}
 
-		this.owner.stall();
 		this.recovery = this.recovered();
 	}
 
@@ -126,7 +128,6 @@ export class RecreatablePosition implements PreparedConsumer {
 
 		this.current = next;
 		this.follow(next);
-		this.owner.resume();
 	}
 
 	private async activated(): Promise<RunningConsumer | undefined> {

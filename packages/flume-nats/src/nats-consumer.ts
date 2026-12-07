@@ -100,12 +100,11 @@ export class NatsConsumer implements PreparedConsumer {
 			routes.map(({ origin }) => pullSubject(origin.stream, consumer)),
 		);
 		this.unwatch = [
-			this.connection.onDisconnect(() => this.owner.stall()),
 			this.connection.onPublishDenied((denial) => {
 				if (subjects.has(denial.subject)) this.end("failed", denial);
 			}),
 		];
-		this.owner.resume();
+		this.owner.run();
 		this.reading = this.read();
 	}
 
@@ -138,21 +137,15 @@ export class NatsConsumer implements PreparedConsumer {
 			const outcome = await this.pullRoutes(free);
 			if (outcome === "completed") {
 				failedPulls = 0;
-				this.progressed();
 			} else if (outcome.ending === "lost") {
 				this.end("lost", new TopologyLostError(outcome.cause));
 			} else if (outcome.ending === "failed") {
 				this.end("failed", outcome.cause);
 			} else {
-				this.owner.stall();
 				this.owner.readFailed(outcome.cause);
 				await this.pause(reconnectDelayMs(this.instance.random, failedPulls++));
 			}
 		}
-	}
-
-	private progressed(): void {
-		if (this.connection.connected) this.owner.resume();
 	}
 
 	private async pause(delayMs: number): Promise<void> {
@@ -212,7 +205,6 @@ export class NatsConsumer implements PreparedConsumer {
 			if (this.stopping) pull.stop();
 
 			for await (const msg of pull) {
-				this.progressed();
 				this.dispatch(
 					new NatsDeliveredMessage(
 						this.sub.topic,

@@ -3871,7 +3871,7 @@ describe("NatsBroker", () => {
 						constructor: JetStreamError,
 						message: "heartbeats missed",
 					}),
-					"stalled",
+					"running",
 					[new Uint8Array([1])],
 					"running",
 				]);
@@ -3926,7 +3926,7 @@ describe("NatsBroker", () => {
 					consumer.lifetime.state.status,
 				]).toEqual([
 					expect.any(TimeoutError),
-					"stalled",
+					"running",
 					[new Uint8Array([1])],
 					"running",
 				]);
@@ -3950,6 +3950,10 @@ describe("NatsBroker", () => {
 					heldDeclaration.subscriptions[0],
 					async () => {},
 				);
+				const heldFailures: unknown[] = [];
+				heldConsumer.lifetime.observeReadFailures((cause) =>
+					heldFailures.push(cause),
+				);
 				const settled: Uint8Array[] = [];
 				const healthyConsumer = await broker.consume(
 					healthyDeclaration.subscriptions[0],
@@ -3960,8 +3964,8 @@ describe("NatsBroker", () => {
 				);
 				consumers.push(heldConsumer, healthyConsumer);
 				await pollUntil(
-					"the held subscription reads stalled",
-					() => heldConsumer.lifetime.state.status === "stalled",
+					"a failed pull of the held subscription is reported",
+					() => heldFailures.length > 0,
 					20_000,
 				);
 
@@ -3980,7 +3984,7 @@ describe("NatsBroker", () => {
 				]).toEqual([
 					[new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])],
 					"running",
-					"stalled",
+					"running",
 				]);
 			}, 30_000);
 		});
@@ -3988,7 +3992,12 @@ describe("NatsBroker", () => {
 		describe("when the connection fails", () => {
 			async function subscribedThrough(proxy: FaultProxy) {
 				const { topic } = uniqueTopic();
-				const broker = await connectedBroker(new SystemClock(), proxy.url);
+				const probe = new RecordingBrokerProbe();
+				const broker = natsBroker({ servers: [proxy.url], replicas: 1, probe })(
+					createFlumeInstance({ clock: new SystemClock(), random }),
+				);
+				brokers.push(broker);
+				await broker.connect(new AbortController().signal);
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
 				const delivered = Promise.withResolvers<DeliveredMessage>();
@@ -4002,6 +4011,7 @@ describe("NatsBroker", () => {
 
 				return {
 					consumer,
+					disconnected: () => probe.connectionEvents.includes("disconnected"),
 					async publishAndReceive() {
 						await publisher.publish(
 							topic,
@@ -4013,35 +4023,30 @@ describe("NatsBroker", () => {
 				};
 			}
 
-			it("stalls the subscription while the server is unreachable and delivers again once it returns", async () => {
+			it("keeps the subscription running while the server is unreachable and delivers again once it returns", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { consumer, publishAndReceive } = await subscribedThrough(proxy);
+				const { consumer, disconnected, publishAndReceive } =
+					await subscribedThrough(proxy);
 				proxy.refuseNew();
 				proxy.sever();
-				await pollUntil(
-					"the subscription reads stalled",
-					() => consumer.lifetime.state.status === "stalled",
-					5_000,
-				);
+				await pollUntil("the broker reports a disconnect", disconnected, 5_000);
+				const whileUnreachable = consumer.lifetime.state.status;
 
 				proxy.acceptNew();
 
 				expect([
+					whileUnreachable,
 					await publishAndReceive(),
 					consumer.lifetime.state.status,
-				]).toEqual([new Uint8Array([2]), "running"]);
+				]).toEqual(["running", new Uint8Array([2]), "running"]);
 			});
 
-			it("stops a subscription stalled on the unreachable server", async () => {
+			it("stops a subscription while the server is unreachable", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { consumer } = await subscribedThrough(proxy);
+				const { consumer, disconnected } = await subscribedThrough(proxy);
 				proxy.refuseNew();
 				proxy.sever();
-				await pollUntil(
-					"the subscription reads stalled",
-					() => consumer.lifetime.state.status === "stalled",
-					5_000,
-				);
+				await pollUntil("the broker reports a disconnect", disconnected, 5_000);
 
 				await consumer.stop();
 
@@ -4066,14 +4071,11 @@ describe("NatsBroker", () => {
 
 			it("delivers again after the connection drops once", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { consumer, publishAndReceive } = await subscribedThrough(proxy);
+				const { consumer, disconnected, publishAndReceive } =
+					await subscribedThrough(proxy);
 
 				proxy.sever();
-				await pollUntil(
-					"the subscription reads stalled",
-					() => consumer.lifetime.state.status === "stalled",
-					5_000,
-				);
+				await pollUntil("the broker reports a disconnect", disconnected, 5_000);
 
 				expect([
 					await publishAndReceive(),
@@ -4083,12 +4085,13 @@ describe("NatsBroker", () => {
 
 			it("delivers again after the connection stops answering", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { consumer, publishAndReceive } = await subscribedThrough(proxy);
+				const { consumer, disconnected, publishAndReceive } =
+					await subscribedThrough(proxy);
 
 				proxy.silence();
 				await pollUntil(
-					"the subscription reads stalled",
-					() => consumer.lifetime.state.status === "stalled",
+					"the broker reports a disconnect",
+					disconnected,
 					40_000,
 				);
 

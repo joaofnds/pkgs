@@ -5,7 +5,7 @@ import {
 } from "../ports/consumer-observation";
 import { TopologyEndReason } from "./topology-end";
 
-const STALLED: ConsumerState = Object.freeze({ status: "stalled" });
+const RUNNING: ConsumerState = Object.freeze({ status: "running" });
 const RETIRED: ConsumerOutcome = Object.freeze({
 	status: "terminal",
 	reason: "retired",
@@ -27,7 +27,7 @@ export class LossCheckedObservation implements ConsumerObservation {
 		const state = this.observed.state;
 		if (!isLoss(state)) return state;
 
-		return this.settled ?? STALLED;
+		return this.settled ?? RUNNING;
 	}
 
 	observeTerminal(listener: (outcome: ConsumerOutcome) => void): () => void {

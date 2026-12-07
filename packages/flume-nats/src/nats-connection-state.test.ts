@@ -69,21 +69,6 @@ describe(NatsConnectionState, () => {
 		expect(probe.connectionEvents).toEqual(["disconnected", "reconnected"]);
 	});
 
-	it("tells each disconnect listener when the driver reports a disconnect", async () => {
-		const feed = new StatusFeed();
-		const state = new NatsConnectionState(
-			feed,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
-		);
-		const heard: string[] = [];
-		state.onDisconnect(() => heard.push("first"));
-		state.onDisconnect(() => heard.push("second"));
-
-		await feed.push(disconnect);
-
-		expect(heard).toEqual(["first", "second"]);
-	});
-
 	it("tells each reconnect listener when the driver reports a reconnect", async () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
@@ -111,21 +96,6 @@ describe(NatsConnectionState, () => {
 
 		unsubscribe();
 		await feed.push(reconnect);
-
-		expect(heard).toBe(0);
-	});
-
-	it("stops telling a listener that unsubscribed", async () => {
-		const feed = new StatusFeed();
-		const state = new NatsConnectionState(
-			feed,
-			new GuardedBrokerProbe(new NoopBrokerProbe()),
-		);
-		let heard = 0;
-		const unsubscribe = state.onDisconnect(() => heard++);
-
-		unsubscribe();
-		await feed.push(disconnect);
 
 		expect(heard).toBe(0);
 	});

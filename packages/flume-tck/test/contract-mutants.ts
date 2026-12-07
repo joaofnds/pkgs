@@ -32,6 +32,7 @@ import { ExtendsNothing } from "./mutants/extends-nothing";
 import { FirstSubscriptionOnly } from "./mutants/first-subscription-only";
 import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
 import { HandsNothingBack } from "./mutants/hands-nothing-back";
+import { IgnoresLostPositions } from "./mutants/ignores-lost-positions";
 import { IgnoresStop } from "./mutants/ignores-stop";
 import { KeepsFirstEntryReads } from "./mutants/keeps-first-entry-reads";
 import { KeepsStoppedBroadcastGroups } from "./mutants/keeps-stopped-broadcast-groups";
@@ -77,7 +78,6 @@ import { RetriesAtOnce } from "./mutants/retries-at-once";
 import { RunsPastItsSlots } from "./mutants/runs-past-its-slots";
 import { SizesEntriesAtFirstWrite } from "./mutants/sizes-entries-at-first-write";
 import { SpendsAttemptsBehindParks } from "./mutants/spends-attempts-behind-parks";
-import { StallsOnLostPositions } from "./mutants/stalls-on-lost-positions";
 import { StampsAnHourLate } from "./mutants/stamps-an-hour-late";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 import { StoresAnotherLease } from "./mutants/stores-another-lease";
@@ -579,7 +579,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"creates a broadcast position deleted while its instance runs again at new messages, and reports a gap of unknown size":
 		{
-			decorator: () => (healthy) => new StallsOnLostPositions(healthy),
+			decorator: () => (healthy) => new IgnoresLostPositions(healthy),
 			failsOn: "the instance reports a gap for its deleted position",
 		},
 	"ends a broadcast subscription retired while its instance runs as retired once its position is deleted, with no gap":
@@ -590,7 +590,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"creates again at new messages the broadcast position another instance removed while its instance was paused past the threshold, and reports a gap of unknown size":
 		{
-			decorator: () => (healthy) => new StallsOnLostPositions(healthy),
+			decorator: () => (healthy) => new IgnoresLostPositions(healthy),
 			failsOn: "the resumed instance reports a gap for its removed position",
 		},
 	"ends a broadcast subscription retired while its instance was paused as retired once it resumes, with no gap":
@@ -703,7 +703,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"ends a subscription retired while its only slot is busy, between its reads, as retired":
 		{
-			decorator: () => (healthy) => new StallsOnLostPositions(healthy),
+			decorator: () => (healthy) => new IgnoresLostPositions(healthy),
 			failsOn: "the retired subscription ends",
 		},
 	"retires a topic whose subscriptions are all retired by writing its entry as a tombstone and deleting its stream":
@@ -734,7 +734,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"ends a subscription recreated between a sweep's read of its retired entry and its delete as lost, and a second recreate restores it":
 		{
-			decorator: () => (healthy) => new StallsOnLostPositions(healthy),
+			decorator: () => (healthy) => new IgnoresLostPositions(healthy),
 			failsOn:
 				"the recreated subscription ends once the sweep deletes its position",
 		},

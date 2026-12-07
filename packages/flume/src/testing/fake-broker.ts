@@ -494,7 +494,7 @@ export class FakeBroker implements Broker {
 					slots: sub.slots,
 				});
 				this.joined.push({ key, sub, group, member, lifetime });
-				lifetime.resume();
+				lifetime.run();
 			},
 			stop: async () => {
 				if (this.readEndRefusal !== undefined)
@@ -522,12 +522,11 @@ export class FakeBroker implements Broker {
 		}
 	}
 
-	/** Stalls each running consumer `affected` selects, reporting `cause` as a read that failed. */
+	/** Reports `cause` as a read that failed for each running consumer `affected` selects. */
 	failReads(affected: (sub: Subscription) => boolean, cause: unknown): void {
 		for (const { sub, member, lifetime } of this.joined) {
 			if (member.stopped || !affected(sub)) continue;
 
-			lifetime.stall();
 			lifetime.readFailed(cause);
 		}
 	}

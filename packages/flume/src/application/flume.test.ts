@@ -4569,7 +4569,7 @@ describe(Flume, () => {
 	});
 
 	describe("while running", () => {
-		it("reports a read of a subscription that fails, and leaves the subscription stalled rather than ended", async () => {
+		it("reports a read of a subscription that fails, and leaves the subscription running", async () => {
 			flume.topic("orders");
 			const charge = flume.on("orders", "charge", new RecordingHandler());
 			await flume.start();
@@ -4594,7 +4594,7 @@ describe(Flume, () => {
 						},
 					},
 				],
-				{ status: "stalled" },
+				{ status: "running" },
 			]);
 		});
 

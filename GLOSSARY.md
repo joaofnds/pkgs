@@ -31,11 +31,11 @@ choice.
   existing connection. When it is exhausted, an enabled managed replacement
   policy can start a new client for the same topology, subject to its own
   rate, concurrency and time limits. Message redelivery has a separate budget.
-- **stop request**: the host asking for a consumer to end, through `RunningConsumer.stop()`
-  or the broker's `close()`. A consumer that ends without one has died, and is reported
-  through `consumerStopped`.
-- **terminal state**: what the host can observe and act on when a consumer has ended
-  without a stop request (PKGS-17, doc-43 W2).
+- **stop request**: the host asking for its subscriptions to end, through `stop()`. A
+  subscription that ends without one has ended on its own, and is reported through
+  `subscriptionEnded`.
+- **terminal state**: what the host can observe and act on when a subscription has
+  ended without a stop request: `status()` shows it terminal with its cause.
 - **dead-letter (DLQ)** means storing an exhausted message in the subscription's
   parking destination before settling the original. Broadcast parking is scoped
   to the instance that exhausted its attempts.
@@ -81,20 +81,22 @@ choice.
 
 ## Observability
 
-- **Probe (core)** — the business-event port: dispatched, dispatchFailed,
-  processed (with timing), failed, ackFailed, deadLettered. Guarded intrinsically
-  (`GuardedProbe`); best-effort, never load-bearing.
-- **BrokerProbe (adapter)** — each adapter's operational port (connection
-  lifecycle, reclaim, health checks and stalls). Kept off the core Probe so broker
-  mechanics never leak through the hexagonal port.
+- **Probe (core)** — the business-event port: published, publishFailed, handled,
+  failed, parked, parkFailed, parkedExpired, dropped, gap, topologyDrift,
+  topologyRereadFailed, readFailed, subscriptionEnded, ackFailed and sweepFailed.
+  Guarded intrinsically (`GuardedProbe`); best-effort, never load-bearing.
+- **BrokerProbe (adapter)** — each adapter's operational port: its connection
+  events, and the faults of its own that no business event covers. Kept off the
+  core Probe so broker mechanics never leak through the hexagonal port.
 - **symptom vs cause** — the log-level rule (`ProbeLogger` TSDoc,
   `.boris/CONTEXT.md`): a member reporting impact is a symptom and logs at
   `error`; a cause flume works around on its own may log at `warn` only when its
   impact reaches an error-level symptom event on a path nameable in the source.
-- **stopped / stalled / degraded** — the consumer-health events
-  (`.boris/CONTEXT.md`): the delivery loop ended and nothing restarts it; the loop
-  runs but messages aren't arriving and retries aren't clearing it; the loop runs
-  and messages arrive at a cost. flume-redis emits stopped and stalled only.
+- **subscription state** — what `status()` shows for a subscription: starting
+  from its registration until it reads; running while it reads, including while
+  its reads fail or its connection is down; stopping while a stop request ends
+  it; stopped once a stop request has ended it; terminal once it has ended on its
+  own, with its cause.
 - **delivery gap** means events that left a subscription's stream before the
   subscription received them, while it held none of them pending. A report
   gives a window of stream positions and how many events in it were lost, or

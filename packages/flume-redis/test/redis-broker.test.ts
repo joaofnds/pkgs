@@ -3383,7 +3383,10 @@ describe("RedisBroker", () => {
 		describe("when the connection fails", () => {
 			async function subscribedThrough(proxy: FaultProxy) {
 				const topic = uniqueTopic();
-				const broker = await connectedBroker(flumeInstance(), proxy.url);
+				const probe = new RecordingBrokerProbe();
+				const broker = redisBroker({ url: proxy.url, probe })(flumeInstance());
+				brokers.push(broker);
+				await broker.connect(new AbortController().signal);
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
 				const delivered = Promise.withResolvers<DeliveredMessage>();
@@ -3395,6 +3398,7 @@ describe("RedisBroker", () => {
 
 				return {
 					consumer,
+					disconnected: () => probe.connectionEvents.includes("disconnected"),
 					async publishOnceConnected() {
 						await pollUntil(
 							"the broker reconnects",
@@ -3411,36 +3415,30 @@ describe("RedisBroker", () => {
 				};
 			}
 
-			it("stalls the subscription while the server is unreachable and delivers again once it returns", async () => {
+			it("keeps the subscription running while the server is unreachable and delivers again once it returns", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { consumer, publishOnceConnected } =
+				const { consumer, disconnected, publishOnceConnected } =
 					await subscribedThrough(proxy);
 				proxy.refuseNew();
 				proxy.sever();
-				await pollUntil(
-					"the subscription reads stalled",
-					() => consumer.lifetime.state.status === "stalled",
-					5_000,
-				);
+				await pollUntil("the broker reports a disconnect", disconnected, 5_000);
+				const whileUnreachable = consumer.lifetime.state.status;
 
 				proxy.acceptNew();
 
 				expect([
+					whileUnreachable,
 					await publishOnceConnected(),
 					consumer.lifetime.state.status,
-				]).toEqual([new Uint8Array([2]), "running"]);
+				]).toEqual(["running", new Uint8Array([2]), "running"]);
 			});
 
-			it("stops a subscription stalled on the unreachable server", async () => {
+			it("stops a subscription while the server is unreachable", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { consumer } = await subscribedThrough(proxy);
+				const { consumer, disconnected } = await subscribedThrough(proxy);
 				proxy.refuseNew();
 				proxy.sever();
-				await pollUntil(
-					"the subscription reads stalled",
-					() => consumer.lifetime.state.status === "stalled",
-					5_000,
-				);
+				await pollUntil("the broker reports a disconnect", disconnected, 5_000);
 
 				await consumer.stop();
 
@@ -3449,15 +3447,11 @@ describe("RedisBroker", () => {
 
 			it("delivers again after the connection drops once", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { consumer, publishOnceConnected } =
+				const { consumer, disconnected, publishOnceConnected } =
 					await subscribedThrough(proxy);
 
 				proxy.sever();
-				await pollUntil(
-					"the subscription reads stalled",
-					() => consumer.lifetime.state.status === "stalled",
-					5_000,
-				);
+				await pollUntil("the broker reports a disconnect", disconnected, 5_000);
 
 				expect([
 					await publishOnceConnected(),
@@ -3467,13 +3461,13 @@ describe("RedisBroker", () => {
 
 			it("delivers again after the connection stops answering", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { consumer, publishOnceConnected } =
+				const { consumer, disconnected, publishOnceConnected } =
 					await subscribedThrough(proxy);
 
 				proxy.silence();
 				await pollUntil(
-					"the subscription reads stalled",
-					() => consumer.lifetime.state.status === "stalled",
+					"the broker reports a disconnect",
+					disconnected,
 					20_000,
 				);
 
@@ -3503,7 +3497,7 @@ describe("RedisBroker", () => {
 				reply: "MASTERDOWN",
 			},
 		])(
-			"stalls the subscription while $situation, reports each failed read with the server's reply, and delivers again on the same connections once it can",
+			"keeps the subscription running while $situation, reports each failed read with the server's reply, and delivers again on the same connections once it can",
 			async ({ start, reply }) => {
 				const topic = uniqueTopic();
 				const instance = createFlumeInstance({
@@ -3539,10 +3533,11 @@ describe("RedisBroker", () => {
 				await using fault = await start();
 				release.resolve();
 				await pollUntil(
-					"the subscription reads stalled",
-					() => consumer.lifetime.state.status === "stalled",
+					"a failed read is reported",
+					() => failures.length > 0,
 					5_000,
 				);
+				const whileFailing = consumer.lifetime.state.status;
 
 				await fault.end();
 				await broker.publish(
@@ -3557,11 +3552,13 @@ describe("RedisBroker", () => {
 				);
 
 				expect([
+					whileFailing,
 					received,
 					consumer.lifetime.state.status,
 					await connectionsOf(instance.id),
 					replyCodesOf(failures),
 				]).toEqual([
+					"running",
 					[new Uint8Array([1]), new Uint8Array([2])],
 					"running",
 					before,
@@ -3633,12 +3630,15 @@ describe("RedisBroker", () => {
 					start: () => faults.replicaOfMissingPrimary(),
 				},
 			])(
-				"stalls the subscription while $situation and delivers again on connections of the same names once it can",
+				"keeps the subscription running while $situation and delivers again on connections of the same names once it can",
 				async ({ start }) => {
 					using proxy = await FaultProxy.start(brokerUrl());
 					const topic = uniqueTopic();
 					const instance = flumeInstance();
-					const broker = await connectedBroker(instance, proxy.url);
+					const probe = new RecordingBrokerProbe();
+					const broker = redisBroker({ url: proxy.url, probe })(instance);
+					brokers.push(broker);
+					await broker.connect(new AbortController().signal);
 					const declared = declaration(topic);
 					await new Declarer(broker.topology).declare(declared);
 					const delivered = Promise.withResolvers<DeliveredMessage>();
@@ -3651,8 +3651,8 @@ describe("RedisBroker", () => {
 					await using fault = await start();
 					proxy.sever();
 					await pollUntil(
-						"the subscription reads stalled",
-						() => consumer.lifetime.state.status === "stalled",
+						"the broker reports a disconnect",
+						() => probe.connectionEvents.includes("disconnected"),
 						5_000,
 					);
 
@@ -3740,13 +3740,17 @@ describe("RedisBroker", () => {
 					"the first delivery arrives",
 					() => subscription.received.length === 1,
 				);
+				const failures: unknown[] = [];
+				subscription.consumer.lifetime.observeReadFailures((cause) =>
+					failures.push(cause),
+				);
 				const fault = await faults.busyScript();
 				subscription.release();
 				await subscription.until(
-					"the subscription reads stalled",
-					() => subscription.consumer.lifetime.state.status === "stalled",
+					"a failed read is reported",
+					() => failures.length > 0,
 				);
-				return { ...subscription, fault };
+				return { ...subscription, failures, fault };
 			}
 
 			it("stops while it pauses", async () => {
@@ -3760,7 +3764,7 @@ describe("RedisBroker", () => {
 
 			it("pauses for the first delay again after a successful read ends a run of failures", async () => {
 				const subscription = await pausedOnBusyServer();
-				const { clock, consumer, received } = subscription;
+				const { clock, failures, received } = subscription;
 				clock.advance(125);
 				await subscription.until(
 					"the second failed read pauses",
@@ -3773,11 +3777,12 @@ describe("RedisBroker", () => {
 					"the second delivery arrives",
 					() => received.length === 2,
 				);
+				const failedBefore = failures.length;
 				await using _ = await faults.busyScript();
 				subscription.release();
 				await subscription.until(
-					"the subscription reads stalled again",
-					() => consumer.lifetime.state.status === "stalled",
+					"a failed read is reported again",
+					() => failures.length > failedBefore,
 				);
 				await _.end();
 				await subscription.publish(3);
@@ -4069,11 +4074,6 @@ describe("RedisBroker", () => {
 				},
 			);
 			consumers.push(heldConsumer, healthyConsumer);
-			await pollUntil(
-				"the held subscription reads stalled",
-				() => heldConsumer.lifetime.state.status === "stalled",
-				20_000,
-			);
 
 			await publishEach(
 				broker,
@@ -4096,7 +4096,7 @@ describe("RedisBroker", () => {
 				[new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])],
 				0,
 				"running",
-				"stalled",
+				"running",
 			]);
 		}, 30_000);
 	});

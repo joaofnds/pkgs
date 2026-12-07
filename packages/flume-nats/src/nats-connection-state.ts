@@ -4,7 +4,6 @@ import { GuardedBrokerProbe } from "./guarded-broker-probe";
 export class NatsConnectionState {
 	private up = true;
 	private dropped = 0;
-	private readonly disconnectListeners = new Set<() => void>();
 	private readonly reconnectListeners = new Set<() => void>();
 	private readonly denialListeners = new Set<
 		(denial: PermissionViolationError) => void
@@ -23,11 +22,6 @@ export class NatsConnectionState {
 
 	get drops(): number {
 		return this.dropped;
-	}
-
-	onDisconnect(listener: () => void): () => void {
-		this.disconnectListeners.add(listener);
-		return () => this.disconnectListeners.delete(listener);
 	}
 
 	onReconnect(listener: () => void): () => void {
@@ -61,7 +55,6 @@ export class NatsConnectionState {
 		if (status.type === "disconnect") {
 			this.drop();
 			this.probe.disconnected();
-			for (const listener of this.disconnectListeners) listener();
 		} else if (status.type === "reconnect") {
 			this.up = true;
 			this.probe.reconnected();

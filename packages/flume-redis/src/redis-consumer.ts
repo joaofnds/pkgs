@@ -66,7 +66,7 @@ export class RedisConsumer implements PreparedConsumer {
 		});
 		await this.reader.connect();
 
-		this.owner.resume();
+		this.owner.run();
 		this.reading = this.read();
 	}
 
@@ -105,20 +105,17 @@ export class RedisConsumer implements PreparedConsumer {
 					left -= this.dispatchAll(await this.redrive.readNew(left, {}));
 				if (left > 0) this.dispatchAll(await this.readTopic(left));
 				failedReads = 0;
-				this.owner.resume();
 			} catch (cause) {
 				if (isErrorCode(cause, "NOGROUP")) {
 					this.end("lost", new TopologyLostError(cause));
 				} else if (isPermanentReply(cause)) {
 					this.end("failed", cause);
 				} else if (this.reader.isReady) {
-					this.owner.stall();
 					this.owner.readFailed(cause);
 					await this.pause(
 						reconnectDelayMs(this.instance.random, failedReads++),
 					);
 				} else {
-					this.owner.stall();
 					await this.reconnected();
 				}
 			}

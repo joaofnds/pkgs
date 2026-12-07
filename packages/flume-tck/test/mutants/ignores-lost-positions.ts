@@ -12,7 +12,7 @@ function isLoss(state: ConsumerState): boolean {
 	return state.status === "terminal" && state.reason === "lost";
 }
 
-export class StallsOnLostPositions extends BrokerDecorator {
+export class IgnoresLostPositions extends BrokerDecorator {
 	override async prepare(
 		sub: Subscription,
 		terms: ConsumerTerms,
@@ -23,7 +23,7 @@ export class StallsOnLostPositions extends BrokerDecorator {
 		const inner = prepared.lifetime;
 		const lifetime: ConsumerObservation = {
 			get state(): ConsumerState {
-				return isLoss(inner.state) ? { status: "stalled" } : inner.state;
+				return isLoss(inner.state) ? { status: "running" } : inner.state;
 			},
 			terminal: inner.terminal.then((outcome) =>
 				isLoss(outcome) ? new Promise<ConsumerOutcome>(() => {}) : outcome,
