@@ -1,24 +1,33 @@
 import { CancelTimer, Clock } from "../ports/clock";
-import { DeadlineExceededError } from "./deadline-exceeded-error";
+import {
+	DeadlineExceededError,
+	DeadlineOperation,
+} from "./deadline-exceeded-error";
 
-const RELEASE_RESERVE_MS = 1_000;
+const RESERVE_MS = 1_000;
 
-export interface StopTimers {
+export interface DeadlineTimer {
 	readonly deadline: AbortSignal;
-	readonly cutoff: AbortSignal;
 	readonly cancel: CancelTimer;
 }
 
-/** The deadline a stop ends by, and the earlier cutoff at which it stops waiting on handlers, keeping the time between to release their deliveries and close. */
-export class StopDeadline {
+export interface ReservedTimers extends DeadlineTimer {
+	readonly cutoff: AbortSignal;
+}
+
+/** The deadline an operation ends by, and the earlier cutoff at which it stops its work, keeping the time between, its reserve, to undo or release what that work holds and to close. */
+export class ReservedDeadline {
 	private readonly cutoffMs: number;
 
-	constructor(private readonly deadlineMs: number) {
+	constructor(
+		private readonly operation: DeadlineOperation,
+		private readonly deadlineMs: number,
+	) {
 		this.cutoffMs =
-			deadlineMs - Math.min(RELEASE_RESERVE_MS, Math.floor(deadlineMs / 2));
+			deadlineMs - Math.min(RESERVE_MS, Math.floor(deadlineMs / 2));
 	}
 
-	start(clock: Clock): StopTimers {
+	start(clock: Clock): ReservedTimers {
 		const deadline = new AbortController();
 		const cutoff = new AbortController();
 		const cancelDeadline = clock.after(this.deadlineMs, () =>
@@ -40,7 +49,7 @@ export class StopDeadline {
 
 	private exceeded(): DeadlineExceededError {
 		return new DeadlineExceededError({
-			operation: "stop",
+			operation: this.operation,
 			deadlineMs: this.deadlineMs,
 		});
 	}

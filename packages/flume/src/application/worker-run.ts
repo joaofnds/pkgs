@@ -4,6 +4,7 @@ import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topology-entry";
+import { untilAborted } from "../mechanism/until-aborted";
 import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerFailure } from "../ports/consumer-observation";
 import { ParkingLostError } from "../ports/parking-lost-error";
@@ -44,6 +45,12 @@ export interface StartPlan {
 	readonly ended: readonly TopologyEnd[];
 	readonly terms: ReadonlyMap<string, SubscriptionTerms>;
 	readonly retentions: ReadonlyMap<string, TopicSettings>;
+}
+
+/** When a start stops preparing consumers, and when it stops waiting on the rollback that stops the ones it prepared. */
+export interface StartSignals {
+	readonly cutoff: AbortSignal;
+	readonly deadline: AbortSignal;
 }
 export class WorkerRun {
 	private readonly subscriptions = new Map<string, WorkerSubscription>();
@@ -98,7 +105,7 @@ export class WorkerRun {
 
 	async start(
 		plan: StartPlan = this.ownPlan(),
-		signal: AbortSignal = new AbortController().signal,
+		{ cutoff, deadline }: StartSignals = unbounded(),
 	): Promise<void> {
 		if (this.installation || this.stopping)
 			throw new WorkerAlreadyStartedError();
@@ -108,12 +115,12 @@ export class WorkerRun {
 			plan.ended.map((end) => [end.subscription.key(), endingOf(end)]),
 		);
 		this.installation = Promise.resolve().then(() =>
-			this.install(deferred, ended, plan, signal),
+			this.install(deferred, ended, plan, cutoff),
 		);
 		try {
 			await this.installation;
 		} catch (cause) {
-			if (!this.stopping && !signal.aborted) {
+			if (!this.stopping && !cutoff.aborted) {
 				const state = this.installing?.state;
 				const failure: ConsumerFailure =
 					state?.status === "terminal" ? state : bindingFailure(cause);
@@ -122,7 +129,7 @@ export class WorkerRun {
 				this.probe.subscriptionEnded(failure, this.installing?.sub);
 			}
 			try {
-				await this.stop(AbortSignal.abort());
+				await untilAborted(this.stop(AbortSignal.abort()), deadline);
 			} catch (cleanup) {
 				throw new WorkerRollbackFailedError({
 					failure: cause,
@@ -346,6 +353,13 @@ export class WorkerRun {
 		this.completion.resolve(Object.freeze(outcome));
 		if (failures.length) throw new WorkerStopFailedError(failures);
 	}
+}
+
+function unbounded(): StartSignals {
+	return {
+		cutoff: new AbortController().signal,
+		deadline: new AbortController().signal,
+	};
 }
 
 function topologyFailure(ending: SubscriptionEnding): ConsumerFailure {

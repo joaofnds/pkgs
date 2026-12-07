@@ -1158,6 +1158,39 @@ describe(FakeBroker, () => {
 		});
 	});
 
+	describe("when holding the consumer preparations a predicate selects", () => {
+		const terms = { leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: false };
+		let held: FakeBroker;
+
+		beforeEach(async () => {
+			held = new FakeServer().connect({
+				id: INSTANCE,
+				clock,
+				random: new FakeRandom(),
+			});
+			await held.connect(new AbortController().signal);
+			held.holdPrepares((prepared) => prepared.name === sub.name);
+		});
+
+		afterEach(() => held.close(new AbortController().signal));
+
+		it("keeps a selected preparation pending", async () => {
+			const preparing = rejectionOf(held.prepare(sub, terms, async () => {}));
+
+			expect(await settlesWithinATurn(preparing)).toBe(false);
+		});
+
+		it("prepares a consumer the predicate leaves out", async () => {
+			const preparing = held.prepare(
+				subscription("audit"),
+				terms,
+				async () => {},
+			);
+
+			expect(await settlesWithinATurn(preparing)).toBe(true);
+		});
+	});
+
 	describe("when a broadcast consumer stops after the broker closed", () => {
 		const broadcast = subscription("refresh-cache", {
 			delivery: DeliveryMode.Broadcast,

@@ -15,7 +15,7 @@ import { ServerClock } from "./server-clock";
 import { TopicRetention } from "./topic-retention";
 import { TopologyEnd } from "./topology-end";
 import { WorkerAttempt } from "./worker-attempt";
-import { StartPlan, WorkerRun } from "./worker-run";
+import { StartPlan, StartSignals, WorkerRun } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
 export interface WorkerOptions {
@@ -79,10 +79,10 @@ export class Worker {
 		this.retention.govern(retentions);
 	}
 
-	start(plan?: StartPlan, signal?: AbortSignal): Promise<void> {
+	start(plan?: StartPlan, signals?: StartSignals): Promise<void> {
 		if (plan) this.retention.govern(plan.retentions);
 
-		return this.run.start(plan, signal);
+		return this.run.start(plan, signals);
 	}
 
 	admit(

@@ -43,6 +43,11 @@ import { FakeTopologyStore } from "./fake-topology-store";
 import { HeldPublish } from "./held-publish";
 import { PublishedMessage } from "./published-message";
 
+interface PrepareHold {
+	readonly affected: (sub: Subscription) => boolean;
+	readonly release: AbortController;
+}
+
 interface PrepareFailure {
 	readonly affected: (sub: Subscription) => boolean;
 	readonly cause: unknown;
@@ -84,7 +89,7 @@ export class FakeBroker implements Broker {
 	private readonly closeHeld = Promise.withResolvers<void>();
 	private connecting?: AbortController;
 	private topologyHold?: AbortController;
-	private prepareHold?: AbortController;
+	private prepareHold?: PrepareHold;
 	private parkingHold?: AbortController;
 	private consumerStopHold?: AbortController;
 	private prepareFailure?: PrepareFailure;
@@ -272,7 +277,7 @@ export class FakeBroker implements Broker {
 		this.connecting?.abort(new BrokerClosedError());
 		this.connecting = undefined;
 		this.topologyHold?.abort(new BrokerClosedError());
-		this.prepareHold?.abort(new BrokerClosedError());
+		this.prepareHold?.release.abort(new BrokerClosedError());
 		this.parkingHold?.abort(new BrokerClosedError());
 		this.consumerStopHold?.abort(new BrokerClosedError());
 		this.isConnected = false;
@@ -311,9 +316,9 @@ export class FakeBroker implements Broker {
 		this.topologyHold = new AbortController();
 	}
 
-	/** Holds every consumer preparation until its signal aborts or the broker closes. */
-	holdPrepares(): void {
-		this.prepareHold = new AbortController();
+	/** Holds each consumer preparation from now on that `affected` selects until its signal aborts or the broker closes. */
+	holdPrepares(affected: (sub: Subscription) => boolean): void {
+		this.prepareHold = { affected, release: new AbortController() };
 	}
 
 	/** Holds every parking listing and redrive until the broker closes. */
@@ -493,8 +498,8 @@ export class FakeBroker implements Broker {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
-		if (this.prepareHold) {
-			const sources = [this.prepareHold.signal];
+		if (this.prepareHold?.affected(sub)) {
+			const sources = [this.prepareHold.release.signal];
 			if (signal) sources.push(signal);
 			await untilAborted(
 				new Promise<never>(() => {}),

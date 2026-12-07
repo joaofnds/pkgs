@@ -18,7 +18,7 @@ import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { reconnectDelayMs } from "../mechanism/reconnect-delay";
 import { untilAborted } from "../mechanism/until-aborted";
-import { CancelTimer, Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
+import { Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes, Codec } from "../ports/codec";
 import { Broker, MemoryUse } from "../ports/consumer";
@@ -67,10 +67,14 @@ import { admitParking } from "./parking-admission";
 import { PositionRecreatingConsumer } from "./position-recreating-consumer";
 import { redriveRules } from "./redrive-rules";
 import { RegistrationClosedError } from "./registration-closed-error";
+import {
+	DeadlineTimer,
+	ReservedDeadline,
+	ReservedTimers,
+} from "./reserved-deadline";
 import { RetentionSweeper } from "./retention-sweeper";
 import { RollbackFailedError } from "./rollback-failed-error";
 import { ServerClock } from "./server-clock";
-import { StopDeadline, StopTimers } from "./stop-deadline";
 import { StopFailedError } from "./stop-failed-error";
 import { TopologyObservation } from "./topology-observation";
 import { Worker } from "./worker";
@@ -155,7 +159,7 @@ export class Flume {
 	private readonly broker: Broker;
 	private readonly probe: GuardedProbe;
 	private readonly clock: Clock;
-	private readonly stopDeadline: StopDeadline;
+	private readonly stopDeadline: ReservedDeadline;
 	private readonly dispatcher: Dispatcher;
 	private readonly worker: Worker;
 	private readonly declarer: Declarer;
@@ -196,7 +200,7 @@ export class Flume {
 		this.broker = broker;
 		this.probe = new GuardedProbe(probe);
 		this.clock = clock;
-		this.stopDeadline = new StopDeadline(stopDeadlineMs);
+		this.stopDeadline = new ReservedDeadline("stop", stopDeadlineMs);
 		this.serverClock = new ServerClock(broker.topology, clock);
 		this.sweeper = new RetentionSweeper({
 			instanceId: instance.id,
@@ -417,9 +421,10 @@ export class Flume {
 		requireDeclarationMode(declare);
 
 		this.started = true;
+		const timers = new ReservedDeadline("start", deadlineMs).start(this.clock);
 		return this.occupy(
-			this.within("start", deadlineMs, signal, (bounded) =>
-				this.run(declare, bounded),
+			this.within(timers, signal, (bounded) =>
+				this.run(declare, bounded, timers),
 			),
 		);
 	}
@@ -448,7 +453,7 @@ export class Flume {
 					this.declarer.declare(this.declaration(), { recreate: recreated });
 
 		return this.occupy(
-			this.within("declare", deadlineMs, signal, (bounded) =>
+			this.within(this.deadline("declare", deadlineMs), signal, (bounded) =>
 				this.whileConnected(bounded, () => this.declareOnce(declaring)),
 			),
 		);
@@ -470,7 +475,7 @@ export class Flume {
 		const retirements = targets.map((target) => this.retirement(target));
 
 		return this.occupy(
-			this.within("retire", deadlineMs, signal, (bounded) =>
+			this.within(this.deadline("retire", deadlineMs), signal, (bounded) =>
 				this.whileConnected(bounded, () => this.retireOnce(retirements)),
 			),
 		);
@@ -586,10 +591,14 @@ export class Flume {
 		const page: ParkingPage =
 			after === undefined ? { limit } : { limit, after };
 
-		return this.within(operation, deadlineMs, signal, async (bounded) => {
-			bounded.throwIfAborted();
-			return untilAborted(call(address, page, bounded), bounded);
-		});
+		return this.within(
+			this.deadline(operation, deadlineMs),
+			signal,
+			async (bounded) => {
+				bounded.throwIfAborted();
+				return untilAborted(call(address, page, bounded), bounded);
+			},
+		);
 	}
 
 	private refuseUnlessIdle(): void {
@@ -645,7 +654,9 @@ export class Flume {
 		}
 	}
 
-	private windDown(timers: StopTimers): Promise<PromiseSettledResult<void>[]> {
+	private windDown(
+		timers: ReservedTimers,
+	): Promise<PromiseSettledResult<void>[]> {
 		const worker = untilAborted(
 			this.worker.stop(timers.cutoff),
 			timers.deadline,
@@ -664,20 +675,18 @@ export class Flume {
 	}
 
 	private async within<T>(
-		operation: DeadlineOperation,
-		deadlineMs: number,
+		timer: DeadlineTimer,
 		caller: AbortSignal | undefined,
 		work: (signal: AbortSignal) => Promise<T>,
 	): Promise<T> {
-		const deadline = this.deadline(operation, deadlineMs);
-		const sources = [deadline.signal, this.stopping.signal];
+		const sources = [timer.deadline, this.stopping.signal];
 		if (caller) sources.push(caller);
 		const signal = AbortSignal.any(sources);
 
 		try {
 			return await work(signal);
 		} finally {
-			deadline.cancel();
+			timer.cancel();
 		}
 	}
 
@@ -836,15 +845,19 @@ export class Flume {
 	private deadline(
 		operation: DeadlineOperation,
 		deadlineMs: number,
-	): { signal: AbortSignal; cancel: CancelTimer } {
+	): DeadlineTimer {
 		const deadline = new AbortController();
 		const cancel = this.clock.after(deadlineMs, () =>
 			deadline.abort(new DeadlineExceededError({ operation, deadlineMs })),
 		);
-		return { signal: deadline.signal, cancel };
+		return { deadline: deadline.signal, cancel };
 	}
 
-	private async run(mode: DeclarationMode, signal: AbortSignal): Promise<void> {
+	private async run(
+		mode: DeclarationMode,
+		signal: AbortSignal,
+		timers: ReservedTimers,
+	): Promise<void> {
 		try {
 			await this.broker.connect(signal);
 			await untilAborted(this.serverClock.sample(), signal);
@@ -869,13 +882,18 @@ export class Flume {
 			const refused = refusedPositions.map(({ subscription }) => subscription);
 			await this.worker.start(
 				{ waiting: [...waiting, ...refused], ended, terms, retentions },
-				signal,
+				{
+					cutoff: AbortSignal.any([signal, timers.cutoff]),
+					deadline: timers.deadline,
+				},
 			);
 			this.declarationWait.start(waiting, mode);
 			this.positionWait.start(refused, mode);
 			this.entryReread.start();
 			this.sweeper.start();
 		} catch (failure) {
+			if (this.stopping.signal.aborted) throw failure;
+
 			await this.closeAfter(failure, signal);
 		}
 	}
