@@ -10,7 +10,7 @@ describe(GuardedBrokerProbe, () => {
 	beforeEach(() => {
 		delegate = new RecordingBrokerProbe();
 		probe = new GuardedBrokerProbe(delegate);
-	}, 30_000);
+	});
 
 	it("forwards every call to the delegate", () => {
 		probe.connected();

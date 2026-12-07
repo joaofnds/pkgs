@@ -228,7 +228,7 @@ describe("RedisBroker confirmation", () => {
 		expect(settledWhilePaused).toBe(false);
 		expect(await retry).toBeUndefined();
 		expect(await primary.xLen(topicStreamKey(new Topic(topic)))).toBe(1);
-	}, 20_000);
+	});
 
 	it("waits for the append-only file on the connection that wrote an emit under confirmation by the disk", async () => {
 		const { flume, topic } = await started("disk");
@@ -263,7 +263,7 @@ describe("RedisBroker confirmation", () => {
 				reason: "deadline",
 			}),
 		);
-	}, 20_000);
+	});
 
 	describe("when it starts", () => {
 		it("refuses to start under confirmation by the disk on a server without an append-only file", async () => {

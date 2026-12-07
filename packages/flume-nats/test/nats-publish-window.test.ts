@@ -112,7 +112,7 @@ describe("NatsBroker publish window", () => {
 			underTheDefault: expect.any(TimeoutError),
 			emit: "stored",
 		});
-	}, 20_000);
+	});
 
 	it("holds the window slots of emits that went unknown until a flush round trip completes after their requests time out", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());

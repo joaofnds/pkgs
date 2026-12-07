@@ -9,7 +9,7 @@ describe(LoggingBrokerProbe, () => {
 	beforeEach(() => {
 		logger = new RecordingProbeLogger();
 		probe = new LoggingBrokerProbe(logger);
-	}, 30_000);
+	});
 
 	it("logs a connection at info", () => {
 		probe.connected();

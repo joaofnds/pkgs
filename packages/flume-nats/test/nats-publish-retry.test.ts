@@ -77,5 +77,5 @@ describe("NatsBroker retry after an unknown emit", () => {
 			storedBeforeRetry: 1,
 			stored: 1,
 		});
-	}, 20_000);
+	});
 });

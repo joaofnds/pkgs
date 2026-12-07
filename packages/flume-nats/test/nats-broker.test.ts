@@ -1005,7 +1005,7 @@ describe("NatsBroker", () => {
 				[1, 2],
 				[1, 3],
 			]);
-		}, 20_000);
+		});
 	});
 
 	describe("when the server is unreachable for a minute under publish load", () => {
@@ -1246,7 +1246,7 @@ describe("NatsBroker", () => {
 				requests: 2,
 			});
 			expect(waitedMs).toBeLessThan(1_000);
-		}, 20_000);
+		});
 
 		it("refuses a publish still in process as disconnected once its connection drops, so its repeat does not queue", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
@@ -1284,7 +1284,7 @@ describe("NatsBroker", () => {
 					eventId,
 				}),
 			);
-		}, 20_000);
+		});
 
 		it("refuses as disconnected while the server is unreachable, so nothing queues", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
