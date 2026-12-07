@@ -16,16 +16,4 @@ export class ThrowingBrokerProbe implements BrokerProbe {
 	abandonedConnectionFailed(): void {
 		throw new Error("broker probe boom");
 	}
-	deliveryFailed(): void {
-		throw new Error("broker probe boom");
-	}
-	consumerStopped(): void {
-		throw new Error("broker probe boom");
-	}
-	consumerStalled(): void {
-		throw new Error("broker probe boom");
-	}
-	consumerDegraded(): void {
-		throw new Error("broker probe boom");
-	}
 }

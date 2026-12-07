@@ -46,14 +46,9 @@ describe(natsBroker, () => {
 				{
 					servers,
 					replicas,
-					probe: probeWith({ consumerStopped: undefined }),
+					probe: probeWith({ statusWatchFailed: undefined }),
 				},
-				"probe.consumerStopped",
-			],
-			[
-				"a probe whose optional member is not a function",
-				{ servers, replicas, probe: probeWith({ deliveryGap: 1 }) },
-				"probe.deliveryGap",
+				"probe.statusWatchFailed",
 			],
 			[
 				"an option the adapter does not have",
@@ -81,10 +76,6 @@ function probeWith(members) {
 		reconnected: ignore,
 		statusWatchFailed: ignore,
 		abandonedConnectionFailed: ignore,
-		deliveryFailed: ignore,
-		consumerStopped: ignore,
-		consumerStalled: ignore,
-		consumerDegraded: ignore,
 		...members,
 	};
 }

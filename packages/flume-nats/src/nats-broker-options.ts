@@ -26,13 +26,6 @@ const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
 	reconnected: "required",
 	statusWatchFailed: "required",
 	abandonedConnectionFailed: "required",
-	deliveryFailed: "required",
-	consumerStopped: "required",
-	consumerStalled: "required",
-	consumerDegraded: "required",
-	parkingStalled: "optional",
-	deliveryGap: "optional",
-	policyFailed: "optional",
 };
 
 export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
