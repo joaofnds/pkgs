@@ -143,7 +143,7 @@ describe("NatsBroker on a three-server cluster", () => {
 				lastBySubject: true,
 			})),
 		);
-	}, 60_000);
+	});
 
 	it("holds a retry of an emit still short of its quorum until the followers resume, and stores the event once", async () => {
 		const topic = `orders.${random.id()}`;
@@ -201,7 +201,7 @@ describe("NatsBroker on a three-server cluster", () => {
 			retry: "stored",
 			stored: 1,
 		});
-	}, 60_000);
+	});
 });
 
 describe("NatsBroker on a three-server cluster whose server holding a topic's only replica stops", () => {

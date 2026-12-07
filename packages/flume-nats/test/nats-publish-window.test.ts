@@ -140,7 +140,7 @@ describe("NatsBroker publish window", () => {
 			pastTheRequests: expect.any(TimeoutError),
 			whileStalled: "window-full",
 		});
-	}, 30_000);
+	});
 
 	it("releases the window slots of emits that went unknown once the client dials again", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());

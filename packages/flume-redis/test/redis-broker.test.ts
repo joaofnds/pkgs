@@ -4119,7 +4119,7 @@ describe("RedisBroker", () => {
 				"running",
 				"running",
 			]);
-		}, 30_000);
+		});
 	});
 
 	describe("when the server ends a waiting read with an error", () => {

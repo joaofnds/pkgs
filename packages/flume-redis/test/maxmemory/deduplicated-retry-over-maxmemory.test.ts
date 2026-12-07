@@ -98,5 +98,5 @@ describe("RedisBroker deduplicated retry over maxmemory", () => {
 			}),
 			stored: 1,
 		});
-	}, 30_000);
+	});
 });
