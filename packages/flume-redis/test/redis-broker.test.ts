@@ -343,6 +343,11 @@ describe("RedisBroker", () => {
 		return reader.id;
 	}
 
+	async function groupsOf(topic: Topic): Promise<string[]> {
+		const groups = await inspector.xInfoGroups(topicStreamKey(topic));
+		return groups.map(({ name }) => String(name)).sort();
+	}
+
 	async function entry(key: string): Promise<StoredEntry> {
 		const stored = await inspector.get(key);
 		if (stored === null) throw new Error(`no record entry at ${key}`);
@@ -817,11 +822,6 @@ describe("RedisBroker", () => {
 			return flume;
 		}
 
-		async function groupsOf(topic: Topic): Promise<string[]> {
-			const groups = await inspector.xInfoGroups(topicStreamKey(topic));
-			return groups.map(({ name }) => String(name)).sort();
-		}
-
 		it("destroys its position's group once two observations a threshold apart show it idle, and never the group of a live instance blocked in a read", async () => {
 			const topic = uniqueTopic();
 			const probes = [new FakeProbe(), new FakeProbe()];
@@ -885,7 +885,7 @@ describe("RedisBroker", () => {
 	describe("when the one slot of a live broadcast instance stays busy past its threshold across a reconnect", () => {
 		/** A topic age of a minute sweeps it every 6 s at most, and a gone instance's group is destroyed within the threshold and four sweeps. */
 		const AGE_MS = 60_000;
-		const BUSY_MS = 3 * MIN_LEASE_MS + 4 * 6_000;
+		const REMOVED_WITHIN_MS = 3 * MIN_LEASE_MS + 4 * 6_000;
 
 		function refreshingCache(
 			topic: Topic,
@@ -910,7 +910,7 @@ describe("RedisBroker", () => {
 			return flume;
 		}
 
-		it("keeps the instance's group, which delivers again once the slot frees", async () => {
+		it("keeps the instance's group until a gone instance's group is destroyed, and it delivers again once the slot frees", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const topic = uniqueTopic();
 			const handler = new HeldHandler();
@@ -946,10 +946,20 @@ describe("RedisBroker", () => {
 				() => busy.status().connected,
 				10_000,
 			);
-			await Bun.sleep(BUSY_MS);
-			const groups = (await inspector.xInfoGroups(topicStreamKey(topic))).map(
-				({ name }) => String(name),
+			const stream = topicStreamKey(topic);
+			const gone = "billing:refresh-cache:b:00000000deadbeef";
+			await inspector.xGroupCreate(stream, gone, "$");
+			await inspector.xReadGroup(gone, "00000000deadbeef", {
+				key: stream,
+				id: ">",
+			});
+
+			await pollUntil(
+				"the group of the gone instance is destroyed",
+				async () => !(await groupsOf(topic)).includes(gone),
+				REMOVED_WITHIN_MS,
 			);
+			const groups = await groupsOf(topic);
 			handler.release();
 			await busy.emit(topic.name, "refresh again");
 
