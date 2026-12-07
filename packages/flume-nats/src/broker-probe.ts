@@ -1,6 +1,6 @@
 import { FailureObservation } from "@joaofnds/flume";
 
-/** The connection events doc-79 Observability names for the JetStream adapter. */
+/** The connection events of the JetStream adapter. */
 export interface BrokerProbe {
 	connected(): void;
 	disconnected(): void;
