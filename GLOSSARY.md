@@ -61,7 +61,8 @@ choice.
   replay.
 - **deduplication window** is how long a topic remembers an event's logical
   event ID after a publish, so that publishing the same event again within it
-  stores nothing new. The topic's owner declares it, from 1 second to 1 day and
+  stores nothing new. It applies only where the producer turns publish
+  deduplication on, which is off by default. The topic's owner declares it, from 1 second to 1 day and
   at most the topic's age. It defaults to 2 minutes, or to the age when that is
   shorter.
 - **topology generation** is a named set of broker resources with independent
