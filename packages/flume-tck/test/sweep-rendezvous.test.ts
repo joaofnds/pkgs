@@ -9,7 +9,7 @@ import { ConditionWait } from "../src/wait";
 const orders = new Topic("orders");
 
 function nextTurn(): Promise<void> {
-	return new Promise((resolve) => setTimeout(resolve, 0));
+	return new Promise((resolve) => setImmediate(resolve));
 }
 
 function sweepOf(signal = new AbortController().signal): TopicSweep {
