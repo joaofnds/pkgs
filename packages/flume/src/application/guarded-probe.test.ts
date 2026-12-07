@@ -147,19 +147,6 @@ describe(GuardedProbe, () => {
 		return broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
 	}
 
-	it("reports the native position a settlement failure had when it was observed", async () => {
-		const msg = Object.assign(await message(), {
-			provenance: { position: "1" },
-		});
-
-		probe.ackFailed(sub, msg, new Error("reply lost"), true);
-		msg.provenance.position = "changed";
-
-		expect(delegate.ackFailedCalls[0].msg.provenance).toEqual({
-			position: "1",
-		});
-	});
-
 	it.each(["nack", "extend"] as const)(
 		"reports a failed %s as a failed settlement at that stage",
 		async (stage) => {

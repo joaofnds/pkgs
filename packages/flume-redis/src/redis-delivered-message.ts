@@ -77,7 +77,6 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 			...delivery,
 			body: new Uint8Array(),
 			invalidFrame: {
-				format: "redis-fields",
 				cause: new InvalidRedisEntryError(names),
 			},
 		});

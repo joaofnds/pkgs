@@ -104,22 +104,6 @@ describe(DeadLetter, () => {
 		},
 	);
 
-	it("round-trips the quarantine provenance of an unreadable frame", () => {
-		const written = details({
-			source: {
-				cause: "invalid-envelope",
-				brokerId: "7",
-				provenance: { position: "619", format: "redis-fields" },
-			},
-		});
-
-		const parsed = DeadLetter.parse(
-			new DeadLetter({ body: Uint8Array.of(2), details: written }).toBytes(),
-		);
-
-		expect(parsed.details).toEqual(written);
-	});
-
 	it("stores the destination as its names, not as an in-memory key", () => {
 		const bytes = new DeadLetter({
 			body: envelopeBytes(),
@@ -184,39 +168,6 @@ describe(DeadLetter, () => {
 			"broker id",
 		],
 		[
-			"an empty quarantine position",
-			{
-				source: {
-					cause: "invalid-envelope",
-					brokerId: "7",
-					provenance: { position: "", format: "native-body" },
-				},
-			},
-			"quarantine provenance",
-		],
-		[
-			"an ill-formed quarantine position",
-			{
-				source: {
-					cause: "invalid-envelope",
-					brokerId: "7",
-					provenance: { position: "\ud800", format: "redis-fields" },
-				},
-			},
-			"quarantine provenance",
-		],
-		[
-			"an unknown quarantine format",
-			{
-				source: {
-					cause: "invalid-envelope",
-					brokerId: "7",
-					provenance: { position: "7", format: "kafka-record" },
-				},
-			},
-			"quarantine provenance",
-		],
-		[
 			"a destination that is not a parking address",
 			{ destination: "orders parking" },
 			"destination",
@@ -270,7 +221,7 @@ describe(DeadLetter, () => {
 		expect(DeadLetter.parse(parked.toBytes()).body).toEqual(body);
 	});
 
-	describe("with quarantine provenance", () => {
+	describe("for an unreadable record", () => {
 		function quarantined(body: Uint8Array): DeadLetter {
 			return new DeadLetter({
 				body,
@@ -278,7 +229,6 @@ describe(DeadLetter, () => {
 					source: {
 						cause: "invalid-envelope",
 						brokerId: "7",
-						provenance: { position: "7", format: "native-body" },
 					},
 				}),
 			});
@@ -311,7 +261,6 @@ describe(DeadLetter, () => {
 			source: {
 				cause: "invalid-envelope",
 				brokerId: position,
-				provenance: { position, format: "native-body" },
 			},
 			destination: member,
 			deliveryCount: 1,
@@ -383,27 +332,9 @@ describe(DeadLetter, () => {
 			"source",
 		],
 		[
-			"a provenance on a readable record",
-			frame(
-				4,
-				{
-					...(unreadable({ cause: "permanent-failure" }) as object),
-					brokerId: undefined,
-					provenance: { position: "7", format: "native-body" },
-				},
-				envelopeBytes(),
-			),
-			"source",
-		],
-		[
 			"a broker id that is not text",
 			frame(4, unreadable({ brokerId: 7 })),
 			"metadata",
-		],
-		[
-			"a provenance that is not an object",
-			frame(4, unreadable({ provenance: ["7", "native-body"] })),
-			"quarantine provenance",
 		],
 		[
 			"a destination that is not an object",

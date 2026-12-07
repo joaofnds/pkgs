@@ -37,9 +37,6 @@ export interface DeliveryObservation {
 	readonly id: string;
 	readonly deliveryCount: number;
 	readonly stage?: DeliveryStage;
-	readonly provenance?: {
-		readonly position: string;
-	};
 	readonly handlerInvoked?: boolean;
 	readonly instanceId?: string;
 }

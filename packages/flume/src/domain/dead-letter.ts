@@ -26,19 +26,12 @@ const UNREADABLE_CAUSES = [
 	"invalid-envelope",
 	"unsupported-envelope-version",
 ] as const;
-const QUARANTINE_FORMATS = ["native-body", "redis-fields"] as const;
-
-export interface QuarantineProvenance {
-	readonly position: string;
-	readonly format: (typeof QUARANTINE_FORMATS)[number];
-}
 export interface ReadableSource {
 	readonly cause: (typeof READABLE_CAUSES)[number];
 }
 export interface UnreadableSource {
 	readonly cause: (typeof UNREADABLE_CAUSES)[number];
 	readonly brokerId: string;
-	readonly provenance?: QuarantineProvenance;
 }
 export type ParkingSource = ReadableSource | UnreadableSource;
 export type ParkingCause = ParkingSource["cause"];
@@ -75,14 +68,6 @@ function validateSource(source: unknown): asserts source is ParkingSource {
 		throw new InvalidDeadLetterError("source");
 	if (!validText(source.brokerId))
 		throw new InvalidDeadLetterError("broker id");
-	const provenance = source.provenance;
-	if (
-		provenance !== undefined &&
-		(!isRecord(provenance) ||
-			!validText(provenance.position) ||
-			!isOneOf(QUARANTINE_FORMATS, provenance.format))
-	)
-		throw new InvalidDeadLetterError("quarantine provenance");
 }
 
 function validateDetails(details: ParkingDetails): void {
@@ -110,12 +95,7 @@ function writeMetadata(details: ParkingDetails): Record<string, unknown> {
 	const { source, destination, deliveryCount, parkedAt } = details;
 	return {
 		cause: source.cause,
-		...(readable(source)
-			? {}
-			: {
-					brokerId: source.brokerId,
-					...(source.provenance && { provenance: source.provenance }),
-				}),
+		...(readable(source) ? {} : { brokerId: source.brokerId }),
 		destination: {
 			topic: destination.topic.name,
 			namespace: destination.namespace,
@@ -127,28 +107,16 @@ function writeMetadata(details: ParkingDetails): Record<string, unknown> {
 }
 
 function readSource(metadata: Record<string, unknown>): ParkingSource {
-	const { cause, brokerId, provenance } = metadata;
+	const { cause, brokerId } = metadata;
 	if (isOneOf(READABLE_CAUSES, cause)) {
-		if (brokerId !== undefined || provenance !== undefined)
-			throw new InvalidDeadLetterError("source");
+		if (brokerId !== undefined) throw new InvalidDeadLetterError("source");
 		return { cause };
 	}
 	if (!isOneOf(UNREADABLE_CAUSES, cause))
 		throw new InvalidDeadLetterError("source");
 	if (typeof brokerId !== "string")
 		throw new InvalidDeadLetterError("metadata");
-	if (provenance === undefined) return { cause, brokerId };
-	if (
-		!isRecord(provenance) ||
-		typeof provenance.position !== "string" ||
-		!isOneOf(QUARANTINE_FORMATS, provenance.format)
-	)
-		throw new InvalidDeadLetterError("quarantine provenance");
-	return {
-		cause,
-		brokerId,
-		provenance: { position: provenance.position, format: provenance.format },
-	};
+	return { cause, brokerId };
 }
 
 function readDestination(destination: unknown): ParkingAddress {

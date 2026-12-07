@@ -19,11 +19,7 @@ export type Hold = "held" | "fenced";
 export type DeliveryRoute = "topic" | "redrive";
 
 export interface DeliveredMessage {
-	readonly provenance?: {
-		readonly position: string;
-	};
 	readonly invalidFrame?: {
-		readonly format: "redis-fields" | "native-body";
 		readonly cause: Error;
 	};
 	readonly topic: Topic;

@@ -266,9 +266,6 @@ function observeDelivery(
 	return Object.freeze({
 		topic: msg.topic.name,
 		id: msg.id,
-		...(msg.provenance && {
-			provenance: Object.freeze({ position: msg.provenance.position }),
-		}),
 		deliveryCount: msg.deliveryCount,
 		...(stage && { stage }),
 		...(handlerInvoked === undefined ? {} : { handlerInvoked }),

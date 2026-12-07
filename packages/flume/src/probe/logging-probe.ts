@@ -168,7 +168,6 @@ export class LoggingProbe implements Probe {
 			namespace: sub.namespace,
 			topic: msg.topic,
 			id: msg.id,
-			...(msg.provenance && { position: msg.provenance.position }),
 			...(msg.instanceId === undefined ? {} : { instanceId: msg.instanceId }),
 			deliveryCount: msg.deliveryCount,
 			...(msg.stage && { stage: msg.stage }),

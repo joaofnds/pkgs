@@ -12,7 +12,6 @@ export function altered(
 		deliveryCount: msg.deliveryCount,
 		storedAtMs: msg.storedAtMs,
 		instanceId: msg.instanceId,
-		provenance: msg.provenance,
 		invalidFrame: msg.invalidFrame,
 		park: (destination, frame) => msg.park(destination, frame),
 		ack: () => msg.ack(),

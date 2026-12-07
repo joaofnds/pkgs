@@ -703,7 +703,6 @@ describe(Worker, () => {
 	});
 
 	describe("when the adapter marks a native record invalid", () => {
-		const provenance = { position: "619" };
 		let sub: Subscription;
 		let body: Bytes;
 		let delivery: FakeDeliveredMessage;
@@ -711,13 +710,12 @@ describe(Worker, () => {
 		beforeEach(async () => {
 			sub = subscription();
 			const invalidFrame: DeliveredMessage["invalidFrame"] = {
-				format: "native-body",
 				cause: new Error("native message exceeds live frame limit"),
 			};
 			const consumer: Consumer = {
 				prepare: (binding, lease, deliver) =>
 					broker.prepare(binding, lease, (msg) =>
-						deliver(Object.assign(msg, { provenance, invalidFrame })),
+						deliver(Object.assign(msg, { invalidFrame })),
 					),
 			};
 			await running(sub, { consumer });
@@ -726,7 +724,7 @@ describe(Worker, () => {
 			delivery = await broker.deliverFresh(sub, { id: "619", body });
 		});
 
-		it("quarantines its native bytes with member and position", () => {
+		it("parks its native bytes under its broker id", () => {
 			const parked = parkedRecord(sub);
 
 			expect(parked.body).toEqual(body);
@@ -735,7 +733,6 @@ describe(Worker, () => {
 				source: {
 					cause: "invalid-envelope",
 					brokerId: "619",
-					provenance: { ...provenance, format: "native-body" },
 				},
 				destination: sub.parkingAddress(),
 				deliveryCount: 1,

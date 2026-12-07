@@ -209,18 +209,12 @@ export class WorkerAttempt {
 	private async parkOrDropUnreadable(error: unknown): Promise<void> {
 		const { msg, sub } = this;
 		this.probe.failed(sub, msg, error, this.stage, this.invoked);
-		const provenance = msg.provenance && {
-			...msg.provenance,
-			format: msg.invalidFrame?.format ?? ("native-body" as const),
-		};
-
 		return this.parkOrDrop({
 			cause:
 				error instanceof UnsupportedEnvelopeVersionError
 					? "unsupported-envelope-version"
 					: "invalid-envelope",
 			brokerId: msg.id,
-			...(provenance && { provenance }),
 		});
 	}
 

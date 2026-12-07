@@ -145,16 +145,6 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	it("logs the native position of a delivery that carries one", () => {
-		probe.failed(
-			sub,
-			{ ...message(), provenance: { position: "42" } },
-			new Error("handler blew up"),
-		);
-
-		expect(logger.lines[0].fields.position).toBe("42");
-	});
-
 	it("logs the stage of a failure the handler never reached", () => {
 		probe.failed(
 			sub,
