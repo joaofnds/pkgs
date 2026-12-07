@@ -1,11 +1,14 @@
+export type { ComposeProjectOptions } from "./compose-project";
 export { ComposeProject } from "./compose-project";
 export { ConditionUnmetError } from "./condition-unmet-error";
 export type {
+	LedgerEmission,
 	LedgerEmitOptions,
 	LedgerInstance,
 	LedgerObservation,
 	LedgerPublishOutcome,
 	LedgerSubscribeOptions,
+	LedgerSubscription,
 } from "./delivery-ledger";
 export { DeliveryLedger } from "./delivery-ledger";
 export { outcomeOf, tally } from "./emit-outcomes";

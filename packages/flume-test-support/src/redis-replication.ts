@@ -12,10 +12,10 @@ export class RedisReplication implements AsyncDisposable {
 		random: Random,
 	): Promise<RedisReplication> {
 		return new RedisReplication(
-			await ComposeProject.up(
-				composeFile,
-				`pkgs-test-redis-replication-${random.id()}`,
-			),
+			await ComposeProject.up({
+				file: composeFile,
+				name: `pkgs-test-redis-replication-${random.id()}`,
+			}),
 		);
 	}
 

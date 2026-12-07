@@ -14,10 +14,10 @@ export class NatsCluster implements AsyncDisposable {
 		random: Random,
 	): Promise<NatsCluster> {
 		return new NatsCluster(
-			await ComposeProject.up(
-				composeFile,
-				`pkgs-test-nats-cluster-${random.id()}`,
-			),
+			await ComposeProject.up({
+				file: composeFile,
+				name: `pkgs-test-nats-cluster-${random.id()}`,
+			}),
 		);
 	}
 

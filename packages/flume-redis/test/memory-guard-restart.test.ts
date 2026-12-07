@@ -28,10 +28,10 @@ describe("RedisBroker memory guard across a restart of the server", () => {
 	let server: ComposeProject;
 
 	beforeAll(async () => {
-		server = await ComposeProject.up(
-			RESTART_FILE,
-			`pkgs-test-redis-restart-${random.id()}`,
-		);
+		server = await ComposeProject.up({
+			file: RESTART_FILE,
+			name: `pkgs-test-redis-restart-${random.id()}`,
+		});
 	}, 120_000);
 
 	afterAll(async () => {

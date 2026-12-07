@@ -378,12 +378,12 @@ describe(DeliveryLedger, () => {
 	describe("emit", () => {
 		it("refuses a key another concurrent emit has reserved", async () => {
 			const app = instance();
-			app.subscribe(ORDERS, CHARGE);
+			app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
 
 			const [, second] = await Promise.allSettled([
-				app.emit(ORDERS, ORDER),
-				app.emit(ORDERS, ORDER),
+				app.emit({ topic: ORDERS, key: ORDER }),
+				app.emit({ topic: ORDERS, key: ORDER }),
 			]);
 
 			expect(second).toEqual({
@@ -394,12 +394,12 @@ describe(DeliveryLedger, () => {
 
 		it("publishes a concurrently emitted key once", async () => {
 			const app = instance();
-			app.subscribe(ORDERS, CHARGE);
+			app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
 
 			await Promise.allSettled([
-				app.emit(ORDERS, ORDER),
-				app.emit(ORDERS, ORDER),
+				app.emit({ topic: ORDERS, key: ORDER }),
+				app.emit({ topic: ORDERS, key: ORDER }),
 			]);
 
 			expect(server.publishedTo(ORDERS)).toHaveLength(1);
@@ -407,11 +407,11 @@ describe(DeliveryLedger, () => {
 
 		it("refuses a reused topic key after confirmation", async () => {
 			const app = instance();
-			app.subscribe(ORDERS, CHARGE);
+			app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			await app.emit(ORDERS, ORDER);
+			await app.emit({ topic: ORDERS, key: ORDER });
 
-			const reused = app.emit(ORDERS, ORDER);
+			const reused = app.emit({ topic: ORDERS, key: ORDER });
 
 			expect(await rejectionOf(reused)).toEqual(
 				anError(ReusedKeyError, { topic: ORDERS, key: ORDER }),
@@ -420,10 +420,10 @@ describe(DeliveryLedger, () => {
 
 		it("refuses an unwatched topic before publication", async () => {
 			const app = instance();
-			app.subscribe(ORDERS, CHARGE);
+			app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
 
-			const unwatched = app.emit(REFUNDS, ORDER);
+			const unwatched = app.emit({ topic: REFUNDS, key: ORDER });
 
 			expect(await rejectionOf(unwatched)).toEqual(
 				anError(UnwatchedTopicError, { topic: REFUNDS }),
@@ -433,11 +433,14 @@ describe(DeliveryLedger, () => {
 
 		it("accepts the synthetic evidence fields in a caller codec's input representation", async () => {
 			const app = instance({ codec: ledgerRecordCodec() });
-			const charge = app.subscribe(ORDERS, CHARGE);
+			const charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			await app.emit(ORDERS, ORDER, {
-				payload: { ledgerTopic: ORDERS, ledgerKey: ORDER },
-			});
+			await app.emit(
+				{ topic: ORDERS, key: ORDER },
+				{
+					payload: { ledgerTopic: ORDERS, ledgerKey: ORDER },
+				},
+			);
 			await app.broker.idle();
 
 			ledger.observe(committed(charge));
@@ -471,9 +474,9 @@ describe(DeliveryLedger, () => {
 				const app = instance({
 					wrap: (inner) => new RefusingBroker(inner, failure),
 				});
-				app.subscribe(ORDERS, CHARGE);
+				app.subscribe({ topic: ORDERS, name: CHARGE });
 				await start(app);
-				emitted = app.emit(ORDERS, ORDER);
+				emitted = app.emit({ topic: ORDERS, key: ORDER });
 				await Promise.allSettled([emitted]);
 			});
 
@@ -482,7 +485,7 @@ describe(DeliveryLedger, () => {
 			});
 
 			it("records the outcome", () => {
-				expect(ledger.outcome(ORDERS, ORDER)).toBe(outcome);
+				expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe(outcome);
 			});
 
 			it("expects no evidence for the event", async () => {
@@ -506,19 +509,22 @@ describe(DeliveryLedger, () => {
 							new PublishUnknownError("unclassified", eventId, cause),
 					),
 			});
-			app.subscribe(ORDERS, CHARGE);
+			app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			emitted = app.emit(ORDERS, ORDER, {
-				classifyFailure(error) {
-					classified.push(error);
-					return "refused";
+			emitted = app.emit(
+				{ topic: ORDERS, key: ORDER },
+				{
+					classifyFailure(error) {
+						classified.push(error);
+						return "refused";
+					},
 				},
-			});
+			);
 			await Promise.allSettled([emitted]);
 		});
 
 		it("records the caller's classification", () => {
-			expect(ledger.outcome(ORDERS, ORDER)).toBe("refused");
+			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("refused");
 		});
 
 		it("rethrows the exact publish failure", async () => {
@@ -552,19 +558,22 @@ describe(DeliveryLedger, () => {
 						(eventId) => new PublishRejectedError("not-declared", eventId),
 					),
 			});
-			app.subscribe(ORDERS, CHARGE);
+			app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			emitted = app.emit(ORDERS, ORDER, {
-				classifyFailure(error) {
-					classified.push(error);
-					throw classification;
+			emitted = app.emit(
+				{ topic: ORDERS, key: ORDER },
+				{
+					classifyFailure(error) {
+						classified.push(error);
+						throw classification;
+					},
 				},
-			});
+			);
 			await Promise.allSettled([emitted]);
 		});
 
 		it("records the outcome as unknown", () => {
-			expect(ledger.outcome(ORDERS, ORDER)).toBe("unknown");
+			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("unknown");
 		});
 
 		it("hands the classifier the publish failure", () => {
@@ -593,9 +602,9 @@ describe(DeliveryLedger, () => {
 					return held;
 				},
 			});
-			app.subscribe(ORDERS, CHARGE);
+			app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			publishing = app.emit(ORDERS, ORDER);
+			publishing = app.emit({ topic: ORDERS, key: ORDER });
 		});
 
 		afterEach(async () => {
@@ -604,7 +613,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("reports the publish as pending", () => {
-			expect(ledger.outcome(ORDERS, ORDER)).toBe("pending");
+			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("pending");
 		});
 
 		it("counts the pending event as lost", async () => {
@@ -616,7 +625,7 @@ describe(DeliveryLedger, () => {
 		it("refuses a tail enrollment the publish could still cross", () => {
 			const late = instance();
 
-			const enroll = () => late.subscribe(ORDERS, "new");
+			const enroll = () => late.subscribe({ topic: ORDERS, name: "new" });
 
 			expect(enroll).toThrow(
 				anError(UnresolvedEnrollmentError, {
@@ -630,7 +639,7 @@ describe(DeliveryLedger, () => {
 
 			await publishing;
 
-			expect(ledger.outcome(ORDERS, ORDER)).toBe("confirmed");
+			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("confirmed");
 		});
 	});
 
@@ -643,10 +652,10 @@ describe(DeliveryLedger, () => {
 			const app = instance({
 				wrap: (inner) => new ReplyLosingBroker(inner, lostReply),
 			});
-			const charge = app.subscribe(ORDERS, CHARGE);
-			audit = app.subscribe(ORDERS, "audit");
+			const charge = app.subscribe({ topic: ORDERS, name: CHARGE });
+			audit = app.subscribe({ topic: ORDERS, name: "audit" });
 			await start(app);
-			emitted = app.emit(ORDERS, ORDER);
+			emitted = app.emit({ topic: ORDERS, key: ORDER });
 			await Promise.allSettled([emitted]);
 			await app.broker.idle();
 			ledger.observe(committed(charge));
@@ -675,7 +684,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("keeps the publish outcome unknown", () => {
-			expect(ledger.outcome(ORDERS, ORDER)).toBe("unknown");
+			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("unknown");
 		});
 	});
 
@@ -684,9 +693,9 @@ describe(DeliveryLedger, () => {
 
 		beforeEach(async () => {
 			const app = instance();
-			charge = app.subscribe(ORDERS, CHARGE);
+			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			await app.emit(ORDERS, ORDER);
+			await app.emit({ topic: ORDERS, key: ORDER });
 			await app.broker.idle();
 		});
 
@@ -721,20 +730,23 @@ describe(DeliveryLedger, () => {
 			payloads = [];
 			const receipts: LedgerObservation[] = [];
 			const first = instance();
-			charge = first.subscribe(ORDERS, CHARGE, {
-				handler: {
-					async handle(event) {
-						payloads.push(event.payload);
-						receipts.push(committed(charge));
+			charge = first.subscribe(
+				{ topic: ORDERS, name: CHARGE },
+				{
+					handler: {
+						async handle(event) {
+							payloads.push(event.payload);
+							receipts.push(committed(charge));
+						},
 					},
 				},
-			});
+			);
 			await start(first);
-			await first.emit(ORDERS, ORDER);
+			await first.emit({ topic: ORDERS, key: ORDER });
 			await first.broker.idle();
 			await first.flume.stop();
 			const successor = instance();
-			successor.subscribe(ORDERS, CHARGE);
+			successor.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(successor);
 			ledger.observe(receipts[0]);
 			ledger.observe(receipts[0]);
@@ -762,29 +774,38 @@ describe(DeliveryLedger, () => {
 			release = Promise.withResolvers<void>();
 			const entered = Promise.withResolvers<void>();
 			first = instance();
-			first.subscribe(ORDERS, CHARGE, {
-				handler: {
-					async handle() {
-						entered.resolve();
-						await release.promise;
-						throw new Error("interrupted");
+			first.subscribe(
+				{ topic: ORDERS, name: CHARGE },
+				{
+					handler: {
+						async handle() {
+							entered.resolve();
+							await release.promise;
+							throw new Error("interrupted");
+						},
 					},
 				},
-			});
+			);
 			await start(first);
-			await first.emit(ORDERS, ORDER, { allowRedelivery: true });
+			await first.emit(
+				{ topic: ORDERS, key: ORDER },
+				{ allowRedelivery: true },
+			);
 			await entered.promise;
 			await first.flume.stop();
 			const successor = instance();
 			const observed = Promise.withResolvers<void>();
-			charge = successor.subscribe(ORDERS, CHARGE, {
-				handler: {
-					async handle() {
-						ledger.observe(committed(charge));
-						observed.resolve();
+			charge = successor.subscribe(
+				{ topic: ORDERS, name: CHARGE },
+				{
+					handler: {
+						async handle() {
+							ledger.observe(committed(charge));
+							observed.resolve();
+						},
 					},
 				},
-			});
+			);
 			await start(successor);
 			await observed.promise;
 		});
@@ -812,12 +833,15 @@ describe(DeliveryLedger, () => {
 
 		beforeEach(async () => {
 			const app = instance();
-			charge = app.subscribe(ORDERS, CHARGE, {
-				retry: new RetryPolicy({ maxAttempts: 1 }),
-			});
+			charge = app.subscribe(
+				{ topic: ORDERS, name: CHARGE },
+				{
+					retry: new RetryPolicy({ maxAttempts: 1 }),
+				},
+			);
 			await start(app);
 			app.broker.failAcksWith(new Error("acknowledgement lost"));
-			await app.emit(ORDERS, ORDER, { allowRedelivery: true });
+			await app.emit({ topic: ORDERS, key: ORDER }, { allowRedelivery: true });
 			await app.broker.idle();
 			clock.advance(DEFAULT_LEASE_MS);
 			await app.broker.idle();
@@ -875,11 +899,11 @@ describe(DeliveryLedger, () => {
 
 	it("reports delivery to the wrong topic even when the key exists there", async () => {
 		const app = instance();
-		app.subscribe(ORDERS, CHARGE);
-		const notify = app.subscribe(REFUNDS, "notify");
+		app.subscribe({ topic: ORDERS, name: CHARGE });
+		const notify = app.subscribe({ topic: REFUNDS, name: "notify" });
 		await start(app);
-		await app.emit(ORDERS, ORDER);
-		await app.emit(REFUNDS, ORDER);
+		await app.emit({ topic: ORDERS, key: ORDER });
+		await app.emit({ topic: REFUNDS, key: ORDER });
 
 		await deliverPublished(app.broker, {
 			sub: route(REFUNDS, "notify"),
@@ -897,11 +921,11 @@ describe(DeliveryLedger, () => {
 
 	it("limits a new subscription's entitlement to events after enrollment", async () => {
 		const app = instance();
-		const charge = app.subscribe(ORDERS, CHARGE);
+		const charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 		await start(app);
-		await app.emit(ORDERS, ORDER);
-		const audit = instance().subscribe(ORDERS, "audit");
-		await app.emit(ORDERS, SECOND_ORDER);
+		await app.emit({ topic: ORDERS, key: ORDER });
+		const audit = instance().subscribe({ topic: ORDERS, name: "audit" });
+		await app.emit({ topic: ORDERS, key: SECOND_ORDER });
 
 		ledger.observe(committed(charge));
 		ledger.observe(committed(charge, SECOND_ORDER));
@@ -914,11 +938,17 @@ describe(DeliveryLedger, () => {
 		const app = instance();
 		const { instanceId } = app.flume;
 		app.flume.topic(`orders.at.instance.${instanceId}`);
-		app.subscribe(`orders.at.instance.${instanceId}`, "audit");
-		app.subscribe(ORDERS, "audit", { delivery: DeliveryMode.Broadcast });
+		app.subscribe({ topic: `orders.at.instance.${instanceId}`, name: "audit" });
+		app.subscribe(
+			{ topic: ORDERS, name: "audit" },
+			{ delivery: DeliveryMode.Broadcast },
+		);
 		await start(app);
-		await app.emit(`orders.at.instance.${instanceId}`, "competing-lost");
-		await app.emit(ORDERS, "broadcast-lost");
+		await app.emit({
+			topic: `orders.at.instance.${instanceId}`,
+			key: "competing-lost",
+		});
+		await app.emit({ topic: ORDERS, key: "broadcast-lost" });
 
 		const verifying = ledger.verify({ within: 0 });
 
@@ -947,9 +977,9 @@ describe(DeliveryLedger, () => {
 						(eventId) => new PublishRefusedError("disconnected", eventId),
 					),
 			});
-			const charge = app.subscribe(ORDERS, CHARGE);
+			const charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			await rejectionOf(app.emit(ORDERS, ORDER));
+			await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
 
 			ledger.observe(committed(charge));
 
@@ -964,9 +994,9 @@ describe(DeliveryLedger, () => {
 
 		it("reports an effect and a parked record outside a declared fault", async () => {
 			const app = instance();
-			const charge = app.subscribe(ORDERS, CHARGE);
+			const charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			await app.emit(ORDERS, ORDER);
+			await app.emit({ topic: ORDERS, key: ORDER });
 
 			ledger.observe(committed(charge));
 			ledger.observe(parked(charge));
@@ -982,9 +1012,9 @@ describe(DeliveryLedger, () => {
 
 		it("reports two parked records outside a declared fault", async () => {
 			const app = instance();
-			const charge = app.subscribe(ORDERS, CHARGE);
+			const charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			await app.emit(ORDERS, ORDER);
+			await app.emit({ topic: ORDERS, key: ORDER });
 
 			ledger.observe(parked(charge));
 			ledger.observe(parked(charge, "parked-2"));
@@ -1000,7 +1030,7 @@ describe(DeliveryLedger, () => {
 
 		it("reports evidence at a destination the key was never published to", async () => {
 			const app = instance();
-			const charge = app.subscribe(ORDERS, CHARGE);
+			const charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 
 			ledger.observe(committed(charge));
 
@@ -1015,7 +1045,7 @@ describe(DeliveryLedger, () => {
 
 		it("reports a delivery it cannot read, by its record id", async () => {
 			const app = instance();
-			const charge = app.subscribe(ORDERS, CHARGE);
+			const charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
 
 			await app.broker.deliverFresh(route(), {
@@ -1036,11 +1066,14 @@ describe(DeliveryLedger, () => {
 			const app = instance({
 				wrap: (inner) => new RelabellingBroker(inner, "0123456789abcdef"),
 			});
-			const audit = app.subscribe(ORDERS, "audit", {
-				delivery: DeliveryMode.Broadcast,
-			});
+			const audit = app.subscribe(
+				{ topic: ORDERS, name: "audit" },
+				{
+					delivery: DeliveryMode.Broadcast,
+				},
+			);
 			await start(app);
-			await app.emit(ORDERS, ORDER);
+			await app.emit({ topic: ORDERS, key: ORDER });
 
 			await deliverPublished(app.broker, {
 				sub: route(ORDERS, "audit", DeliveryMode.Broadcast),
@@ -1070,12 +1103,15 @@ describe(DeliveryLedger, () => {
 			firstBroker = first.broker;
 			secondBroker = second.broker;
 			const broadcast = { delivery: DeliveryMode.Broadcast };
-			const charge = first.subscribe(ORDERS, CHARGE);
-			firstCopy = first.subscribe(ORDERS, "audit", broadcast);
-			secondCopy = second.subscribe(ORDERS, "audit", broadcast);
+			const charge = first.subscribe({ topic: ORDERS, name: CHARGE });
+			firstCopy = first.subscribe({ topic: ORDERS, name: "audit" }, broadcast);
+			secondCopy = second.subscribe(
+				{ topic: ORDERS, name: "audit" },
+				broadcast,
+			);
 			await start(first);
 			await start(second);
-			await first.emit(ORDERS, ORDER);
+			await first.emit({ topic: ORDERS, key: ORDER });
 			await firstBroker.idle();
 			ledger.observe(committed(charge));
 			ledger.observe(committed(firstCopy));
@@ -1138,9 +1174,9 @@ describe(DeliveryLedger, () => {
 
 			beforeEach(async () => {
 				app = instance();
-				charge = app.subscribe(ORDERS, CHARGE);
+				charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 				await start(app);
-				await app.emit(ORDERS, ORDER);
+				await app.emit({ topic: ORDERS, key: ORDER });
 				await app.broker.idle();
 			});
 
@@ -1189,9 +1225,9 @@ describe(DeliveryLedger, () => {
 
 			beforeEach(async () => {
 				app = instance();
-				charge = app.subscribe(ORDERS, CHARGE);
+				charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 				await start(app);
-				await app.emit(ORDERS, ORDER);
+				await app.emit({ topic: ORDERS, key: ORDER });
 				await app.broker.idle();
 				ledger.observe(committed(charge));
 			});
@@ -1207,7 +1243,7 @@ describe(DeliveryLedger, () => {
 			it("restarts the quiet window when a new emission arrives", async () => {
 				const verifying = ledger.verify({ within: 60, quietFor: 40 });
 				clock.advance(30);
-				await app.emit(ORDERS, SECOND_ORDER);
+				await app.emit({ topic: ORDERS, key: SECOND_ORDER });
 				await app.broker.idle();
 				ledger.observe(committed(charge, SECOND_ORDER));
 
@@ -1243,16 +1279,19 @@ describe(DeliveryLedger, () => {
 			entered = Promise.withResolvers<void>();
 			held = Promise.withResolvers<void>();
 			first = instance({ wrap: (inner) => new AckOnReceiptBroker(inner) });
-			charge = first.subscribe(ORDERS, CHARGE, {
-				handler: {
-					async handle() {
-						entered.resolve();
-						await held.promise;
+			charge = first.subscribe(
+				{ topic: ORDERS, name: CHARGE },
+				{
+					handler: {
+						async handle() {
+							entered.resolve();
+							await held.promise;
+						},
 					},
 				},
-			});
+			);
 			await start(first);
-			await first.emit(ORDERS, ORDER);
+			await first.emit({ topic: ORDERS, key: ORDER });
 		});
 
 		afterEach(() => {
@@ -1264,7 +1303,7 @@ describe(DeliveryLedger, () => {
 				await entered.promise;
 				await first.flume.stop();
 				const successor = instance();
-				successor.subscribe(ORDERS, CHARGE);
+				successor.subscribe({ topic: ORDERS, name: CHARGE });
 				await start(successor);
 			});
 

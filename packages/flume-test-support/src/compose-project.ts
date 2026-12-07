@@ -4,15 +4,23 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const LOOPBACK_PORT = /^127\.0\.0\.1:\d+$/;
 
+export interface ComposeProjectOptions {
+	readonly file: string;
+	readonly name: string;
+}
+
 /** A Docker Compose project of its own, started from one file and removed with its volumes. */
 export class ComposeProject implements AsyncDisposable {
-	private constructor(
-		private readonly file: string,
-		private readonly name: string,
-	) {}
+	private readonly file: string;
+	private readonly name: string;
 
-	static async up(file: string, name: string): Promise<ComposeProject> {
-		const project = new ComposeProject(file, name);
+	private constructor(options: ComposeProjectOptions) {
+		this.file = options.file;
+		this.name = options.name;
+	}
+
+	static async up(options: ComposeProjectOptions): Promise<ComposeProject> {
+		const project = new ComposeProject(options);
 		try {
 			await project.compose("up", "-d", "--wait", "--wait-timeout", "60");
 		} catch (error) {

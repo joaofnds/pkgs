@@ -52,6 +52,17 @@ export interface LedgerEmitOptions {
 	) => "refused" | "rejected" | "unknown";
 }
 
+/** One emission's identity, the topic it went to and the key that names it there. */
+export interface LedgerEmission {
+	readonly topic: string;
+	readonly key: string;
+}
+
+export interface LedgerSubscription {
+	readonly topic: string;
+	readonly name: string;
+}
+
 export interface LedgerSubscribeOptions extends SubscribeOptions {
 	readonly handler?: EventHandler;
 }
@@ -59,16 +70,13 @@ export interface LedgerSubscribeOptions extends SubscribeOptions {
 export interface LedgerInstance {
 	readonly flume: Flume;
 	subscribe(
-		topic: string,
-		name: string,
+		subscription: LedgerSubscription,
 		options?: LedgerSubscribeOptions,
 	): LedgerDestination;
-	emit(topic: string, key: string, options?: LedgerEmitOptions): Promise<void>;
+	emit(emission: LedgerEmission, options?: LedgerEmitOptions): Promise<void>;
 }
 
-interface Emission {
-	readonly topic: string;
-	readonly key: string;
+interface Emission extends LedgerEmission {
 	readonly order: number;
 	readonly allowRedelivery: boolean;
 	outcome: LedgerPublishOutcome;
@@ -127,14 +135,14 @@ export class DeliveryLedger {
 
 		return {
 			flume,
-			subscribe: (topic, name, options = {}) =>
-				this.subscribe(flume, topic, name, options),
-			emit: (topic, key, options = {}) => this.emit(flume, topic, key, options),
+			subscribe: (subscription, options = {}) =>
+				this.subscribe(flume, subscription, options),
+			emit: (emission, options = {}) => this.emit(flume, emission, options),
 		};
 	}
 
-	outcome(topic: string, key: string): LedgerPublishOutcome | undefined {
-		return this.emissions.get(emissionId(topic, key))?.outcome;
+	outcome(emission: LedgerEmission): LedgerPublishOutcome | undefined {
+		return this.emissions.get(emissionId(emission))?.outcome;
 	}
 
 	observe({ destination, key, kind, recordId }: LedgerObservation): void {
@@ -188,8 +196,7 @@ export class DeliveryLedger {
 
 	private subscribe(
 		flume: Flume,
-		topic: string,
-		name: string,
+		{ topic, name }: LedgerSubscription,
 		options: LedgerSubscribeOptions,
 	): LedgerDestination {
 		const { handler = NOOP_HANDLER, ...subscription } = options;
@@ -228,8 +235,7 @@ export class DeliveryLedger {
 
 	private async emit(
 		flume: Flume,
-		topic: string,
-		key: string,
+		{ topic, key }: LedgerEmission,
 		options: LedgerEmitOptions,
 	): Promise<void> {
 		const watched = [...this.watches.values()].some(
@@ -237,7 +243,7 @@ export class DeliveryLedger {
 		);
 		if (!watched) throw new UnwatchedTopicError(topic);
 
-		const id = emissionId(topic, key);
+		const id = emissionId({ topic, key });
 		if (this.emissions.has(id)) throw new ReusedKeyError({ topic, key });
 
 		const emission: Emission = {
@@ -363,7 +369,9 @@ export class DeliveryLedger {
 		key: string,
 	): Evidence | undefined {
 		const watch = this.watches.get(destinationId(destination));
-		const emission = this.emissions.get(emissionId(destination.topic, key));
+		const emission = this.emissions.get(
+			emissionId({ topic: destination.topic, key }),
+		);
 		if (!watch || !emission || emission.order < watch.since) {
 			this.fail({ destination, key, problem: "no-entitlement" });
 			return undefined;
@@ -387,7 +395,7 @@ export class DeliveryLedger {
 		const observed = new Set<string>();
 		for (const watch of this.watches.values()) {
 			for (const key of watch.evidence.keys()) {
-				observed.add(emissionId(watch.destination.topic, key));
+				observed.add(emissionId({ topic: watch.destination.topic, key }));
 			}
 		}
 
@@ -416,7 +424,7 @@ export class DeliveryLedger {
 				const admitted =
 					emission.outcome === "confirmed" ||
 					(emission.outcome === "unknown" &&
-						observed.has(emissionId(emission.topic, emission.key)));
+						observed.has(emissionId(emission)));
 				if (
 					emission.outcome === "pending" ||
 					(admitted && !completed(evidence))
@@ -487,7 +495,7 @@ function completed(evidence: Evidence | undefined): boolean {
 	);
 }
 
-function emissionId(topic: string, key: string): string {
+function emissionId({ topic, key }: LedgerEmission): string {
 	return JSON.stringify([topic, key]);
 }
 
