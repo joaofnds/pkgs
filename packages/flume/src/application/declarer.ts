@@ -132,7 +132,7 @@ export class Declarer {
 	/** Declares for a deploy step, which reads no subscription: writes the entries and creates the shared resources, and no broadcast position. */
 	declare(
 		declaration: Declaration,
-		recreate: Recreation = NO_RECREATION,
+		{ recreate = NO_RECREATION }: { readonly recreate?: Recreation } = {},
 	): Promise<DeclarationOutcome> {
 		return this.settle(declaration, {
 			mode: "create",

@@ -439,7 +439,8 @@ export class Flume {
 		const recreated = this.recreation(recreate);
 		const declaring = reconcile
 			? () => this.declarer.reconcile(this.declaration())
-			: () => this.declarer.declare(this.declaration(), recreated);
+			: () =>
+					this.declarer.declare(this.declaration(), { recreate: recreated });
 
 		return this.occupy(
 			this.within("declare", deadlineMs, signal, (bounded) =>
