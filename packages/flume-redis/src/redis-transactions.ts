@@ -1,10 +1,5 @@
 import { RedisConnection } from "./redis-connection";
-
-/** What the queue reads of the connection its sections run on. */
-export interface WatchingConnection {
-	readonly isReady: boolean;
-	unwatch(): Promise<unknown>;
-}
+import { WatchingConnection } from "./watching-connection";
 
 type Start = () => Promise<void>;
 
@@ -16,7 +11,7 @@ type Start = () => Promise<void>;
  * for the section in progress.
  */
 export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
-	private readonly queued: Start[] = [];
+	private readonly queuedAheadOfSweepWork: Start[] = [];
 	private readonly queuedSweepWork: Start[] = [];
 	private draining = false;
 
@@ -35,7 +30,7 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 		section: (connection: C) => Promise<T>,
 		waitLimit?: AbortSignal,
 	): Promise<T> {
-		return this.enqueue(this.queued, section, waitLimit);
+		return this.enqueue(this.queuedAheadOfSweepWork, section, waitLimit);
 	}
 
 	/** Runs a section of the retention sweep after every section `run` queued, whenever it was queued. */
@@ -67,6 +62,7 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 		waitLimit?.addEventListener("abort", abandon, { once: true });
 		queue.push(start);
 		void this.drain();
+
 		return outcome.promise;
 	}
 
@@ -80,7 +76,7 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 	}
 
 	private next(): Start | undefined {
-		return this.queued.shift() ?? this.queuedSweepWork.shift();
+		return this.queuedAheadOfSweepWork.shift() ?? this.queuedSweepWork.shift();
 	}
 
 	private async isolated<T>(

@@ -1,8 +1,4 @@
-/** What the pool reads of a connection it lends. */
-export interface PooledConnection {
-	readonly isReady: boolean;
-	unwatch(): Promise<unknown>;
-}
+import { WatchingConnection } from "./watching-connection";
 
 /**
  * Lends each deduplicated emit a connection of its own, in the order the
@@ -11,7 +7,7 @@ export interface PooledConnection {
  * ahead of one that is reconnecting, so one dropped socket does not refuse
  * every emit while the others are idle.
  */
-export class RedisDeduplicationPool<C extends PooledConnection> {
+export class RedisDeduplicationPool<C extends WatchingConnection> {
 	private readonly idle: C[];
 	private readonly waiting: ((connection: C) => void)[] = [];
 

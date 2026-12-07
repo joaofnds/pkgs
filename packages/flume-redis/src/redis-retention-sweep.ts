@@ -43,9 +43,15 @@ import {
 	instancePositionOfGroup,
 	subscriptionOfPosition,
 } from "./redis-position";
-import { RedisTransactions } from "./redis-transactions";
 import { StreamId } from "./stream-id";
 import { trimAcknowledged } from "./trim-acknowledged";
+
+/** The transaction queue as the sweep reads it: each section runs behind every park and record write queued before it starts. */
+export interface SweepTransactions {
+	runSweepWork<T>(
+		section: (connection: RedisConnection) => Promise<T>,
+	): Promise<T>;
+}
 
 const CHUNK_ENTRIES = 10_000;
 /** One more than a chunk removes approximately, so a full reply shows a removal above any approximate chunk's. */
@@ -117,7 +123,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 
 	constructor(
 		private readonly control: RedisConnection,
-		private readonly transactions: RedisTransactions,
+		private readonly transactions: SweepTransactions,
 		private readonly instanceId: string,
 	) {
 		control.on("ready", () => {
