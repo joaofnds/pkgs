@@ -1197,13 +1197,31 @@ describe(Worker, () => {
 					]);
 				});
 			});
+
+			describe("when the handler fails after the hand-back", () => {
+				beforeEach(async () => {
+					await pending;
+					finish.reject(new Error("the order cannot be charged"));
+					await nextTurn();
+				});
+
+				it("reports the attempt failed once, by the cutoff", () => {
+					expect(probe.failedCalls.map(({ error }) => error.name)).toEqual([
+						"DeadlineExceededError",
+					]);
+				});
+			});
 		});
 	});
 
 	describe("when the cutoff passes while a broadcast handler runs", () => {
-		it("drops the delivery as stopped, acknowledges it and counts it", async () => {
+		let finish: PromiseWithResolvers<void>;
+		let w: Worker;
+		let delivery: FakeDeliveredMessage;
+
+		beforeEach(async () => {
 			const entered = Promise.withResolvers<void>();
-			const finish = Promise.withResolvers<void>();
+			finish = Promise.withResolvers<void>();
 			const sub = subscription({
 				delivery: DeliveryMode.Broadcast,
 				handler: {
@@ -1213,18 +1231,20 @@ describe(Worker, () => {
 					},
 				},
 			});
-			const w = await running(sub);
+			w = await running(sub);
 			const pending = broker.deliverFresh(sub, {
 				id: "1",
 				body: envelopeBytes({}),
 			});
 			await entered.promise;
-
 			const stopping = w.stop(AbortSignal.abort());
-			const delivery = await pending;
+			delivery = await pending;
 			await stopping;
-			finish.resolve();
+		});
 
+		afterEach(() => finish.resolve());
+
+		it("drops the delivery as stopped, acknowledges it and counts it", () => {
 			expect({
 				settlement: settlementOf(delivery),
 				dropped: probe.droppedCalls.map((call) => call.cause),
@@ -1234,6 +1254,14 @@ describe(Worker, () => {
 				dropped: ["stopped"],
 				counted: [1],
 			});
+		});
+
+		it("reports nothing unconfirmed when the handler finishes after the drop", async () => {
+			finish.resolve();
+
+			await nextTurn();
+
+			expect(probe.ackFailedCalls).toEqual([]);
 		});
 	});
 

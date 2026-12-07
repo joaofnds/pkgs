@@ -164,18 +164,19 @@ export class WorkerAttempt {
 		}
 
 		this.cut = true;
-		this.reportLateEnd(handling);
+		if (this.sub.delivery === DeliveryMode.Competing)
+			this.reportLateSuccess(handling);
 		throw this.cutoff.reason;
 	}
 
-	private reportLateEnd(handling: Promise<void>): void {
+	private reportLateSuccess(handling: Promise<void>): void {
 		handling.then(
 			() =>
 				this.probe.ackFailed(
 					this.report,
 					new SettlementUnconfirmedError(this.cutoff.reason),
 				),
-			(error: unknown) => this.probe.failed(this.report, error, "handler"),
+			() => {},
 		);
 	}
 
