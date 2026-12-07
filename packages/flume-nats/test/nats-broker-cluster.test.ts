@@ -63,11 +63,15 @@ describe("NatsBroker on a three-server cluster", () => {
 	}
 
 	/** An instance that publishes with deduplication on, through the one server named. */
-	function deduplicatingThrough(
-		server: string,
-		topic: string,
-		publishDeadlineMs: number,
-	): Flume {
+	function deduplicatingThrough({
+		server,
+		topic,
+		publishDeadlineMs,
+	}: {
+		readonly server: string;
+		readonly topic: string;
+		readonly publishDeadlineMs: number;
+	}): Flume {
 		const flume = new Flume({
 			namespace: "billing",
 			broker: natsBroker({
@@ -154,8 +158,16 @@ describe("NatsBroker on a three-server cluster", () => {
 		if (leader === undefined) throw new Error(`${stream} has no leader`);
 		const followers = NatsCluster.servers.filter((server) => server !== leader);
 		const leaderUrl = await cluster.url(leader);
-		const first = deduplicatingThrough(leaderUrl, topic, 1_000);
-		const retrying = deduplicatingThrough(leaderUrl, topic, 10_000);
+		const first = deduplicatingThrough({
+			server: leaderUrl,
+			topic,
+			publishDeadlineMs: 1_000,
+		});
+		const retrying = deduplicatingThrough({
+			server: leaderUrl,
+			topic,
+			publishDeadlineMs: 10_000,
+		});
 		await Promise.all([first.start(), retrying.start()]);
 		await using watcher = await connect({
 			servers: leaderUrl,

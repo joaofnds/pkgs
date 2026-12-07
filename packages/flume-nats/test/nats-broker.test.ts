@@ -2466,7 +2466,13 @@ describe("NatsBroker", () => {
 				.catch((error: unknown) => error);
 		}
 
-		async function parked(subject: string, frame: string): Promise<string> {
+		async function parked({
+			subject,
+			frame,
+		}: {
+			readonly subject: string;
+			readonly frame: string;
+		}): Promise<string> {
 			const ack = await jetstream(inspector).publish(subject, frame);
 			return String(ack.seq);
 		}
@@ -2477,12 +2483,12 @@ describe("NatsBroker", () => {
 			await new Declarer(broker.topology).declare(declaration(topic));
 			const own = `flume.p.${token}.shipping.label_print`;
 			const sibling = `flume.p.${token}.shipping.label_void`;
-			const first = await parked(own, "first");
-			await parked(sibling, "sibling");
-			const second = await parked(own, "second");
-			await parked(sibling, "sibling");
-			const third = await parked(own, "third");
-			await parked(own, "fourth");
+			const first = await parked({ subject: own, frame: "first" });
+			await parked({ subject: sibling, frame: "sibling" });
+			const second = await parked({ subject: own, frame: "second" });
+			await parked({ subject: sibling, frame: "sibling" });
+			const third = await parked({ subject: own, frame: "third" });
+			await parked({ subject: own, frame: "fourth" });
 
 			const page = await listing(broker, labelPrintOf(topic), {
 				limit: 2,
@@ -2521,10 +2527,10 @@ describe("NatsBroker", () => {
 				allow_direct: false,
 			});
 			const broker = await connectedBroker();
-			const position = await parked(
-				`flume.p.${token}.shipping.label_print`,
-				"parked",
-			);
+			const position = await parked({
+				subject: `flume.p.${token}.shipping.label_print`,
+				frame: "parked",
+			});
 
 			const page = await listing(broker, labelPrintOf(topic), { limit: 10 });
 
@@ -2658,10 +2664,13 @@ describe("NatsBroker", () => {
 				.catch((error: unknown) => error);
 		}
 
-		async function onSubject(
-			stream: string,
-			subject: string,
-		): Promise<string[]> {
+		async function onSubject({
+			stream,
+			subject,
+		}: {
+			readonly stream: string;
+			readonly subject: string;
+		}): Promise<string[]> {
 			const { state } = await manager.streams.info(stream);
 			if (state.messages === 0) return [];
 
@@ -2674,17 +2683,17 @@ describe("NatsBroker", () => {
 		}
 
 		function stillParked(token: string, name = "label_print") {
-			return onSubject(
-				`flume__${token}__park`,
-				`flume.p.${token}.shipping.${name}`,
-			);
+			return onSubject({
+				stream: `flume__${token}__park`,
+				subject: `flume.p.${token}.shipping.${name}`,
+			});
 		}
 
 		function redriven(token: string) {
-			return onSubject(
-				`flume__${token}__redrive`,
-				`flume.r.${token}.shipping.label_print`,
-			);
+			return onSubject({
+				stream: `flume__${token}__redrive`,
+				subject: `flume.r.${token}.shipping.label_print`,
+			});
 		}
 
 		/** Redrives the label printer's parking two entries a page until a page moves and skips nothing, and returns how many entries it moved. */

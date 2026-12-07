@@ -131,7 +131,7 @@ export function subscriptionOfEntrySubject(
 	if (namespace === undefined || name === undefined || rest.length > 0)
 		return undefined;
 
-	return addressOf(topic, namespace, name);
+	return addressOf({ topic, namespace, name });
 }
 
 export function subscriptionOfConsumer(
@@ -142,7 +142,7 @@ export function subscriptionOfConsumer(
 	if (namespace === undefined || name === undefined || rest.length > 0)
 		return undefined;
 
-	return addressOf(topic, namespace, name);
+	return addressOf({ topic, namespace, name });
 }
 
 /** The subscription a consumer of the topic's stream is a position of: its one competing consumer, or one instance's broadcast consumer. */
@@ -159,13 +159,13 @@ export function subscriptionOfPosition(
 	return subscriptionOfConsumer(topic, `${namespace}__${name}`);
 }
 
-function addressOf(
-	topic: Topic,
-	namespace: string,
-	name: string,
-): SubscriptionAddress | undefined {
+function addressOf(names: {
+	readonly topic: Topic;
+	readonly namespace: string;
+	readonly name: string;
+}): SubscriptionAddress | undefined {
 	try {
-		return new SubscriptionAddress({ topic, namespace, name });
+		return new SubscriptionAddress(names);
 	} catch (cause) {
 		if (cause instanceof InvalidNameError) return undefined;
 
@@ -173,6 +173,12 @@ function addressOf(
 	}
 }
 
-export function pullSubject(stream: string, consumer: string): string {
+export function pullSubject({
+	stream,
+	consumer,
+}: {
+	readonly stream: string;
+	readonly consumer: string;
+}): string {
 	return `$JS.API.CONSUMER.MSG.NEXT.${stream}.${consumer}`;
 }

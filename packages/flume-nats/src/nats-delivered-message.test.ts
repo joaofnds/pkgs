@@ -36,11 +36,11 @@ describe(NatsDeliveredMessage, () => {
 	let parking: ScriptedParkingPublisher;
 
 	function pulled(): NatsDeliveredMessage {
-		return new NatsDeliveredMessage(
-			new Topic("orders"),
-			"topic",
-			delivery,
-			new DeliveryLease({
+		return new NatsDeliveredMessage({
+			topic: new Topic("orders"),
+			route: "topic",
+			msg: delivery,
+			lease: new DeliveryLease({
 				pull: { sentAtMs: clock.monotonicNow(), drops: connection.drops },
 				leaseMs: LEASE_MS,
 				clock,
@@ -51,11 +51,11 @@ describe(NatsDeliveredMessage, () => {
 					return flush.promise;
 				},
 			}),
-			{
+			parking: {
 				origin: { stream: "flume__orders", createdMs: SOURCE_CREATED_MS },
 				publisher: parking,
 			},
-		);
+		});
 	}
 
 	async function confirmed(extension: Promise<unknown>): Promise<void> {

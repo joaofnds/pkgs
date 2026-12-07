@@ -41,20 +41,36 @@ export interface Parking {
 	readonly publisher: ParkingPublisher;
 }
 
+export interface NatsDelivery {
+	readonly topic: Topic;
+	readonly route: DeliveryRoute;
+	readonly msg: JetStreamDelivery;
+	readonly lease: Lease;
+	readonly parking: Parking;
+	readonly instanceId?: string;
+}
+
 export class NatsDeliveredMessage implements DeliveredMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
 	readonly storedAtMs: number;
 
-	constructor(
-		readonly topic: Topic,
-		readonly route: DeliveryRoute,
-		private readonly msg: JetStreamDelivery,
-		private readonly lease: Lease,
-		private readonly parking: Parking,
-		readonly instanceId?: string,
-	) {
+	readonly topic: Topic;
+	readonly route: DeliveryRoute;
+	readonly instanceId?: string;
+	private readonly msg: JetStreamDelivery;
+	private readonly lease: Lease;
+	private readonly parking: Parking;
+
+	constructor(delivery: NatsDelivery) {
+		const { msg } = delivery;
+		this.topic = delivery.topic;
+		this.route = delivery.route;
+		this.instanceId = delivery.instanceId;
+		this.msg = msg;
+		this.lease = delivery.lease;
+		this.parking = delivery.parking;
 		this.id = String(msg.seq);
 		this.body = msg.data;
 		this.deliveryCount = msg.info.deliveryCount;

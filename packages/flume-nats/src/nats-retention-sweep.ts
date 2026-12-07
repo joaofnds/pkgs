@@ -199,7 +199,10 @@ export class NatsRetentionSweep implements RetentionSweep {
 		const stream = topicStreamName(topic);
 		const parkingStream = parkingStreamName(topic);
 		const bounds = await removable(sweep, info, manager);
-		const parkings = within(intent.parkings ?? {}, bounds.parkings);
+		const parkings = within({
+			recorded: intent.parkings ?? {},
+			bounds: bounds.parkings,
+		});
 		if (info !== undefined)
 			await steps.run(stream, () =>
 				purgedBelow(manager, stream, {
@@ -217,7 +220,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 		const { totals, parked = {} } = stored.record;
 		const lost = unknownExpiries(topic, intent.parkings ?? {});
 		await this.write(topic, stored.sequence, {
-			totals: added(totals, intent.counts),
+			totals: added({ totals, counts: intent.counts }),
 			parked: parkedAdded(parked, lost),
 		});
 		for (const gap of sweptGaps(topic, intent.counts)) counted(gap);
@@ -269,7 +272,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 		const purgedTopic = purgesTopic && steps.permitted(stream);
 		const landed = purgedTopic ? counts : {};
 		await this.write(topic, intended, {
-			totals: added(totals, landed),
+			totals: added({ totals, counts: landed }),
 			parked: parkedAdded(parked, purged),
 			...(purgedTopic ? {} : { sweptAtMs }),
 		});
@@ -435,10 +438,13 @@ async function gapCounts(
 		if (subscription === undefined) continue;
 
 		const position = positionOf(consumer);
-		counts = added(counts, {
-			[consumerName(subscription)]: {
-				...positionGaps(position, bounds),
-				unknown: removedOutside(position, bounds.first) ? 1 : 0,
+		counts = added({
+			totals: counts,
+			counts: {
+				[consumerName(subscription)]: {
+					...positionGaps(position, bounds),
+					unknown: removedOutside(position, bounds.first) ? 1 : 0,
+				},
 			},
 		});
 	}
@@ -446,10 +452,13 @@ async function gapCounts(
 }
 
 /** Each parking sequence `recorded` names, lowered to the one `bounds` allows, and none `bounds` lacks. */
-function within(
-	recorded: Readonly<Record<string, number>>,
-	bounds: Readonly<Record<string, number>>,
-): Record<string, number> {
+function within({
+	recorded,
+	bounds,
+}: {
+	readonly recorded: Readonly<Record<string, number>>;
+	readonly bounds: Readonly<Record<string, number>>;
+}): Record<string, number> {
 	const kept: Record<string, number> = {};
 	for (const [consumer, seq] of Object.entries(recorded)) {
 		const bound = bounds[consumer];
@@ -528,12 +537,11 @@ async function parkingSequences(
 		const below =
 			(await sequenceAt(manager, info.config.name, cutoffMs)) ??
 			info.state.last_seq + 1;
-		const firstParked = await firstOn(
-			manager,
-			info.config.name,
-			parkingSubject(subscription),
-			info.state.first_seq,
-		);
+		const firstParked = await firstOn(manager, {
+			stream: info.config.name,
+			subject: parkingSubject(subscription),
+			from: info.state.first_seq,
+		});
 		if (firstParked !== undefined && firstParked < below)
 			sequences[consumerName(subscription)] = below;
 	}
@@ -593,9 +601,15 @@ function parkedAdded(
 /** The sequence of the first message on `subject` at or after `from`, which the stream leader answers. */
 async function firstOn(
 	manager: JetStreamManager,
-	stream: string,
-	subject: string,
-	from: number,
+	{
+		stream,
+		subject,
+		from,
+	}: {
+		readonly stream: string;
+		readonly subject: string;
+		readonly from: number;
+	},
 ): Promise<number | undefined> {
 	const query: NextMsgRequest = { seq: from, next_by_subj: subject };
 	// The stream get takes `next_by_subj`, though @nats-io/jetstream types its
@@ -640,10 +654,13 @@ function positionOf(consumer: ConsumerInfo) {
 	};
 }
 
-function added(
-	totals: Readonly<Record<string, Totals>>,
-	counts: Readonly<Record<string, Totals>>,
-): Record<string, Totals> {
+function added({
+	totals,
+	counts,
+}: {
+	readonly totals: Readonly<Record<string, Totals>>;
+	readonly counts: Readonly<Record<string, Totals>>;
+}): Record<string, Totals> {
 	const sum: Record<string, Totals> = { ...totals };
 	for (const [consumer, count] of Object.entries(counts)) {
 		if (count.neverDelivered + count.removedWhilePending + count.unknown === 0)

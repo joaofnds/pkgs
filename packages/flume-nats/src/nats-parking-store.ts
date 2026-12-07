@@ -56,7 +56,7 @@ export class NatsParkingStore implements ParkingStore {
 		const entries: ParkedEntry[] = [];
 		while (entries.length < page.limit) {
 			signal.throwIfAborted();
-			const stored = await nextStored(manager, stream, subject, next);
+			const stored = await nextStored(manager, { stream, subject, seq: next });
 			if (stored === null) break;
 
 			entries.push({
@@ -159,9 +159,15 @@ function sequenceAfter(position: string): number {
 
 async function nextStored(
 	manager: JetStreamManager,
-	stream: string,
-	subject: string,
-	seq: number,
+	{
+		stream,
+		subject,
+		seq,
+	}: {
+		readonly stream: string;
+		readonly subject: string;
+		readonly seq: number;
+	},
 ): Promise<StoredMsg | null> {
 	const query: NextMsgRequest = { seq, next_by_subj: subject };
 	try {

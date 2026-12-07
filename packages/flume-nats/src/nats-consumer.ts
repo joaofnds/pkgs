@@ -70,6 +70,18 @@ interface PullFailure {
 
 type PullOutcome = "completed" | PullFailure;
 
+export interface NatsConsumerOptions {
+	readonly sub: Subscription;
+	readonly terms: ConsumerTerms;
+	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
+	readonly routes: Routes;
+	readonly connection: NatsConnectionState;
+	readonly instance: FlumeInstance;
+	readonly flush: () => Promise<void>;
+	readonly parking: ParkingPublisher;
+	readonly deletePosition: () => Promise<void>;
+}
+
 export class NatsConsumer implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime("starting");
 	readonly lifetime = this.owner.observation;
@@ -80,24 +92,36 @@ export class NatsConsumer implements PreparedConsumer {
 	private stopping = false;
 	private unwatch: (() => void)[] = [];
 
-	constructor(
-		private readonly sub: Subscription,
-		private readonly terms: ConsumerTerms,
-		private readonly deliver: (msg: DeliveredMessage) => Promise<void>,
-		private readonly routes: Routes,
-		private readonly connection: NatsConnectionState,
-		private readonly instance: FlumeInstance,
-		private readonly flush: () => Promise<void>,
-		private readonly parking: ParkingPublisher,
-		private readonly deletePosition: () => Promise<void>,
-	) {}
+	private readonly sub: Subscription;
+	private readonly terms: ConsumerTerms;
+	private readonly deliver: (msg: DeliveredMessage) => Promise<void>;
+	private readonly routes: Routes;
+	private readonly connection: NatsConnectionState;
+	private readonly instance: FlumeInstance;
+	private readonly flush: () => Promise<void>;
+	private readonly parking: ParkingPublisher;
+	private readonly deletePosition: () => Promise<void>;
+
+	constructor(options: NatsConsumerOptions) {
+		this.sub = options.sub;
+		this.terms = options.terms;
+		this.deliver = options.deliver;
+		this.routes = options.routes;
+		this.connection = options.connection;
+		this.instance = options.instance;
+		this.flush = options.flush;
+		this.parking = options.parking;
+		this.deletePosition = options.deletePosition;
+	}
 
 	async activate(): Promise<void> {
 		const consumer = positionName(this.sub, this.instance.id);
 		const routes = [this.routes.topic];
 		if (this.routes.redrive !== undefined) routes.push(this.routes.redrive);
 		const subjects = new Set(
-			routes.map(({ origin }) => pullSubject(origin.stream, consumer)),
+			routes.map(({ origin }) =>
+				pullSubject({ stream: origin.stream, consumer }),
+			),
 		);
 		this.unwatch = [
 			this.connection.onPublishDenied((denial) => {
@@ -206,16 +230,17 @@ export class NatsConsumer implements PreparedConsumer {
 
 			for await (const msg of pull) {
 				this.dispatch(
-					new NatsDeliveredMessage(
-						this.sub.topic,
-						name,
+					new NatsDeliveredMessage({
+						topic: this.sub.topic,
+						route: name,
 						msg,
-						this.deliveryLease(start),
-						{ origin: route.origin, publisher: this.endingOnLoss },
-						this.sub.delivery === DeliveryMode.Broadcast
-							? this.instance.id
-							: undefined,
-					),
+						lease: this.deliveryLease(start),
+						parking: { origin: route.origin, publisher: this.endingOnLoss },
+						instanceId:
+							this.sub.delivery === DeliveryMode.Broadcast
+								? this.instance.id
+								: undefined,
+					}),
 				);
 			}
 			return "completed";

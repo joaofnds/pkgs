@@ -175,20 +175,21 @@ describe(NatsConsumer, () => {
 			source: pulls instanceof ScriptedPulls ? pulls : new ScriptedPulls(pulls),
 			origin: { stream: "flume__orders", createdMs: 1_000 },
 		};
-		consumer = new NatsConsumer(
+		consumer = new NatsConsumer({
 			sub,
-			{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+			terms: { leaseMs: sub.leaseMs, removesAcknowledged: false },
 			deliver,
-			sub.delivery === DeliveryMode.Broadcast
-				? { topic }
-				: {
-						topic,
-						redrive: {
-							source: redrive,
-							origin: { stream: "flume__orders__redrive", createdMs: 2_000 },
+			routes:
+				sub.delivery === DeliveryMode.Broadcast
+					? { topic }
+					: {
+							topic,
+							redrive: {
+								source: redrive,
+								origin: { stream: "flume__orders__redrive", createdMs: 2_000 },
+							},
 						},
-					},
-			new NatsConnectionState(
+			connection: new NatsConnectionState(
 				statuses,
 				new GuardedBrokerProbe(new NoopBrokerProbe()),
 			),
@@ -196,7 +197,7 @@ describe(NatsConsumer, () => {
 			flush,
 			parking,
 			deletePosition,
-		);
+		});
 		return consumer;
 	}
 
@@ -666,10 +667,13 @@ describe(NatsConsumer, () => {
 	});
 
 	describe("when a delivery arrives late in its pull", () => {
-		async function arrivedAfter(
-			leaseMs: number,
-			waitMs: number,
-		): Promise<DeliveredMessage> {
+		async function arrivedAfter({
+			leaseMs,
+			waitMs,
+		}: {
+			readonly leaseMs: number;
+			readonly waitMs: number;
+		}): Promise<DeliveredMessage> {
 			const arrival = Promise.withResolvers<JetStreamDelivery>();
 			const delivered = Promise.withResolvers<DeliveredMessage>();
 			const pulls = new ScriptedPulls([new ArrivingPull(arrival.promise)]);
@@ -694,7 +698,7 @@ describe(NatsConsumer, () => {
 		}
 
 		it("counts its lease from when the pull was sent", async () => {
-			const msg = await arrivedAfter(6_000, 4_001);
+			const msg = await arrivedAfter({ leaseMs: 6_000, waitMs: 4_001 });
 
 			expect(await msg.extend()).toBe("fenced");
 		});
@@ -702,7 +706,10 @@ describe(NatsConsumer, () => {
 		it.each([MIN_LEASE_MS, 6_000, 60_000, MAX_LEASE_MS])(
 			"extends a delivery that arrived as its pull expired, a third of a %p ms lease after it arrived",
 			async (leaseMs) => {
-				const msg = await arrivedAfter(leaseMs, pullExpiryMs(leaseMs));
+				const msg = await arrivedAfter({
+					leaseMs,
+					waitMs: pullExpiryMs(leaseMs),
+				});
 				clock.advance(extensionIntervalMs(leaseMs));
 
 				expect(await msg.extend()).toBe("held");

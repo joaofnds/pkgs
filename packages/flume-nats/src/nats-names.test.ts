@@ -186,11 +186,14 @@ describe(subscriptionOfPosition, () => {
 describe(parkMessageId, () => {
 	const source = { stream: "flume__orders", createdMs: 1_000, sequence: 7 };
 
-	function parkingOf(namespace: string, subscription: string) {
+	function parkingOf(names: {
+		readonly namespace: string;
+		readonly subscription: string;
+	}) {
 		return new ParkingAddress({
 			topic: new Topic("orders"),
-			namespace,
-			subscription,
+			namespace: names.namespace,
+			subscription: names.subscription,
 		});
 	}
 
@@ -206,8 +209,14 @@ describe(parkMessageId, () => {
 	])(
 		"gives a park by namespace and subscription %p an id apart from one by %p",
 		([firstNamespace, firstName], [secondNamespace, secondName]) => {
-			const first = parkingOf(firstNamespace, firstName);
-			const second = parkingOf(secondNamespace, secondName);
+			const first = parkingOf({
+				namespace: firstNamespace,
+				subscription: firstName,
+			});
+			const second = parkingOf({
+				namespace: secondNamespace,
+				subscription: secondName,
+			});
 
 			expect(parkMessageId(first, source)).not.toBe(
 				parkMessageId(second, source),
@@ -220,7 +229,10 @@ describe(parkMessageId, () => {
 		["source stream incarnation", { ...source, createdMs: 2_000 }],
 		["position", { ...source, sequence: 8 }],
 	])("gives a park from another %s another id", (_, other) => {
-		const parking = parkingOf("shipping", "label.print");
+		const parking = parkingOf({
+			namespace: "shipping",
+			subscription: "label.print",
+		});
 
 		expect(parkMessageId(parking, source)).not.toBe(
 			parkMessageId(parking, other),

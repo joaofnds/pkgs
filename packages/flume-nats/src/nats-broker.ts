@@ -248,17 +248,20 @@ export class NatsBroker implements Broker {
 	): Promise<PreparedConsumer> {
 		const session = this.open();
 		const routes = await untilAborted(this.routes(session, sub), signal);
-		return new NatsConsumer(
+		return new NatsConsumer({
 			sub,
 			terms,
 			deliver,
 			routes,
-			session.state,
-			this.instance,
-			() => session.connection.flush(),
-			new NatsParkingPublisher(session.client, session.manager.streams),
-			() => this.topology.deleteOwnPosition(sub),
-		);
+			connection: session.state,
+			instance: this.instance,
+			flush: () => session.connection.flush(),
+			parking: new NatsParkingPublisher(
+				session.client,
+				session.manager.streams,
+			),
+			deletePosition: () => this.topology.deleteOwnPosition(sub),
+		});
 	}
 
 	private async routes(session: Session, sub: Subscription): Promise<Routes> {
@@ -277,7 +280,10 @@ export class NatsBroker implements Broker {
 				source: new NoWaitPullSource({
 					connection: session.connection,
 					consumer: redrive.consumer,
-					subject: pullSubject(redrive.origin.stream, consumerName(sub)),
+					subject: pullSubject({
+						stream: redrive.origin.stream,
+						consumer: consumerName(sub),
+					}),
 					clock: this.instance.clock,
 				}),
 				origin: redrive.origin,
