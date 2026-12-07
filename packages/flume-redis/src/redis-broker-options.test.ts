@@ -21,7 +21,10 @@ describe(redisBroker, () => {
 		["a unix socket URL", { url: "unix:///var/run/redis.sock" }],
 		[
 			"a probe that implements only the required members",
-			{ url: "redis://127.0.0.1:6379", probe: new RecordingBrokerProbe() },
+			{
+				url: "redis://127.0.0.1:6379",
+				probe: { connected() {}, disconnected() {}, reconnected() {} },
+			},
 		],
 		[
 			"a probe that implements every member",
