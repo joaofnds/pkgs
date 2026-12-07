@@ -1188,6 +1188,7 @@ describe(FakeBroker, () => {
 			);
 
 			expect(await settlesWithinATurn(preparing)).toBe(true);
+			expect(await preparing).toBeDefined();
 		});
 	});
 
