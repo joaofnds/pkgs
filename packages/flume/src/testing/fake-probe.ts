@@ -1,12 +1,12 @@
 import { ParkingCause } from "../domain/dead-letter";
 import {
-	ConsumerEndObservation,
 	DeliveryObservation,
 	FailureObservation,
 	GapObservation,
 	ParkedExpiryObservation,
 	Probe,
 	PublishFailureObservation,
+	SubscriptionEndObservation,
 	SubscriptionObservation,
 	SweepFailureObservation,
 	TopicObservation,
@@ -15,7 +15,7 @@ import {
 } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 
-export interface ProcessedCall {
+export interface HandledCall {
 	sub: SubscriptionObservation;
 	msg: DeliveryObservation;
 	timing: ProcessingTiming;
@@ -67,18 +67,15 @@ export interface SweepFailedCall {
 }
 
 export class FakeProbe implements Required<Probe> {
-	readonly handlerInvocations: DeliveryObservation[] = [];
-	readonly settlementFailedCalls: FailedCall[] = [];
 	readonly publishedTopics: TopicObservation[] = [];
 	readonly publishFailedCalls: PublishFailedCall[] = [];
-	readonly processedCalls: ProcessedCall[] = [];
+	readonly handledCalls: HandledCall[] = [];
 	readonly failedCalls: FailedCall[] = [];
 	readonly ackFailedCalls: AckFailedCall[] = [];
 	readonly parkedCalls: ParkedCall[] = [];
 	readonly droppedCalls: DroppedCall[] = [];
 	readonly parkFailedCalls: ParkFailedCall[] = [];
-	readonly consumerEndings: ConsumerEndObservation[] = [];
-	readonly policyFailures: FailureObservation[] = [];
+	readonly subscriptionEndings: SubscriptionEndObservation[] = [];
 	readonly topologyDrifts: TopologyDriftObservation[] = [];
 	readonly topologyRereadFailures: TopologyRereadFailureObservation[] = [];
 	readonly readFailedCalls: ReadFailedCall[] = [];
@@ -86,24 +83,8 @@ export class FakeProbe implements Required<Probe> {
 	readonly gapCalls: GapObservation[] = [];
 	readonly parkedExpiredCalls: ParkedExpiryObservation[] = [];
 
-	handlerInvoked(
-		_sub: SubscriptionObservation,
-		msg: DeliveryObservation,
-	): void {
-		this.handlerInvocations.push(msg);
-	}
-	settlementFailed(
-		sub: SubscriptionObservation,
-		msg: DeliveryObservation,
-		error: FailureObservation,
-	): void {
-		this.settlementFailedCalls.push({ sub, msg, error });
-	}
-	consumerEnded(event: ConsumerEndObservation): void {
-		this.consumerEndings.push(event);
-	}
-	policyFailed(cause: FailureObservation): void {
-		this.policyFailures.push(cause);
+	subscriptionEnded(event: SubscriptionEndObservation): void {
+		this.subscriptionEndings.push(event);
 	}
 	topologyDrift(drift: TopologyDriftObservation): void {
 		this.topologyDrifts.push(drift);
@@ -134,12 +115,12 @@ export class FakeProbe implements Required<Probe> {
 		this.publishFailedCalls.push({ topic, failure });
 	}
 
-	processed(
+	handled(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
 		timing: ProcessingTiming,
 	): void {
-		this.processedCalls.push({ sub, msg, timing });
+		this.handledCalls.push({ sub, msg, timing });
 	}
 
 	failed(

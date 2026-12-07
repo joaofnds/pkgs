@@ -43,7 +43,7 @@ async function agedSubscription(
 function settledOrRetried({ probe, handler }: AgedSubscription): boolean {
 	return (
 		probe.parkedCalls.length > 0 ||
-		probe.processedCalls.length > 0 ||
+		probe.handledCalls.length > 0 ||
 		probe.ackFailedCalls.length > 0 ||
 		handler.events.items.length > 1
 	);
@@ -52,7 +52,7 @@ function settledOrRetried({ probe, handler }: AgedSubscription): boolean {
 function outcomeOf({ probe, handler }: AgedSubscription) {
 	return {
 		runs: handler.events.items.map((event) => event.deliveryCount),
-		processed: probe.processedCalls.length,
+		handled: probe.handledCalls.length,
 		parked: probe.parkedCalls.map((call) => call.cause),
 	};
 }
@@ -78,7 +78,7 @@ export const retentionDeadlineCases = {
 				claim:
 					"the handler runs once, then the delivery parks as retention-deadline",
 				actual: outcomeOf(aged),
-				expected: { runs: [1], processed: 0, parked: ["retention-deadline"] },
+				expected: { runs: [1], handled: 0, parked: ["retention-deadline"] },
 			});
 		},
 
@@ -101,7 +101,7 @@ export const retentionDeadlineCases = {
 			assertClaim({
 				claim: "the handler runs once and its delivery is acknowledged",
 				actual: outcomeOf(aged),
-				expected: { runs: [1], processed: 1, parked: [] },
+				expected: { runs: [1], handled: 1, parked: [] },
 			});
 		},
 
@@ -117,7 +117,7 @@ export const retentionDeadlineCases = {
 				"the delivery is parked or its retry acknowledged",
 				() =>
 					aged.probe.parkedCalls.length > 0 ||
-					aged.probe.processedCalls.length > 0,
+					aged.probe.handledCalls.length > 0,
 				{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
 			);
 
@@ -125,7 +125,7 @@ export const retentionDeadlineCases = {
 				claim:
 					"the failed delivery is retried and its retry acknowledged, not parked",
 				actual: outcomeOf(aged),
-				expected: { runs: [1, 2], processed: 1, parked: [] },
+				expected: { runs: [1, 2], handled: 1, parked: [] },
 			});
 		},
 	"retries a failing redriven delivery whatever its topic's age, since its redrive route has none":
@@ -147,7 +147,7 @@ export const retentionDeadlineCases = {
 				"the redriven delivery is parked or its retry acknowledged",
 				() =>
 					aged.probe.parkedCalls.length > 1 ||
-					aged.probe.processedCalls.length > 0,
+					aged.probe.handledCalls.length > 0,
 				{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
 			);
 
@@ -157,7 +157,7 @@ export const retentionDeadlineCases = {
 				actual: outcomeOf(aged),
 				expected: {
 					runs: [1, 1, 2],
-					processed: 1,
+					handled: 1,
 					parked: ["retention-deadline"],
 				},
 			});

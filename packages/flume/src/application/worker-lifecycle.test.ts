@@ -392,7 +392,7 @@ describe(Worker, () => {
 			});
 
 			it("reports the subscription's end", () => {
-				expect(probe.consumerEndings).toMatchObject([
+				expect(probe.subscriptionEndings).toMatchObject([
 					{ topic: "jobs", subscription: "waiting", reason: "refused" },
 				]);
 			});
@@ -432,7 +432,7 @@ describe(Worker, () => {
 			});
 
 			it("reports the subscription's end", () => {
-				expect(probe.consumerEndings).toMatchObject([
+				expect(probe.subscriptionEndings).toMatchObject([
 					{ topic: "jobs", subscription: "waiting", reason: "lost" },
 				]);
 			});
@@ -459,7 +459,7 @@ describe(Worker, () => {
 				run.end({ subscription: waiting, reason: "lost", lost: ["messages"] });
 				await stopped;
 
-				expect([health.state, probe.consumerEndings]).toEqual([
+				expect([health.state, probe.subscriptionEndings]).toEqual([
 					{ status: "stopped" },
 					[],
 				]);
@@ -486,7 +486,7 @@ describe(Worker, () => {
 				);
 				await stopped;
 
-				expect([health.state, probe.consumerEndings]).toEqual([
+				expect([health.state, probe.subscriptionEndings]).toEqual([
 					{ status: "stopped" },
 					[],
 				]);
@@ -522,7 +522,7 @@ describe(Worker, () => {
 				preparing.reject(new Error("aborted"));
 				await Promise.all([admission, stopped]);
 
-				expect([health.state, probe.consumerEndings]).toEqual([
+				expect([health.state, probe.subscriptionEndings]).toEqual([
 					{ status: "stopped" },
 					[],
 				]);

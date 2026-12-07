@@ -170,7 +170,7 @@ export const broadcastDropCases = {
 			await fixture.poll(
 				"the running handler's acknowledgement is answered",
 				() =>
-					subject.probe.processedCalls.length +
+					subject.probe.handledCalls.length +
 						subject.probe.ackFailedCalls.length >
 					0,
 			);
@@ -180,10 +180,10 @@ export const broadcastDropCases = {
 					"the handler runs once, and its acknowledgement goes through though the instance received the message again",
 				actual: {
 					runs: subject.runs,
-					processed: subject.probe.processedCalls.length,
+					handled: subject.probe.handledCalls.length,
 					ackFailures: subject.probe.ackFailedCalls.map(({ error }) => error),
 				},
-				expected: { runs: [1], processed: 1, ackFailures: [] },
+				expected: { runs: [1], handled: 1, ackFailures: [] },
 			});
 			await fixture.topicLengthReaching(0);
 		},

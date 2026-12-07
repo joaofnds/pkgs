@@ -55,7 +55,7 @@ describe(LoggingProbe, () => {
 
 	it("attributes unconfirmed broadcast settlement to the affected member", () => {
 		const settlementFailed = (instanceId: string) =>
-			probe.settlementFailed(
+			probe.ackFailed(
 				{ ...sub, delivery: DeliveryMode.Broadcast },
 				{ ...message(), instanceId, stage: "nack" },
 				{ name: "TimeoutError", message: "reply lost" },
@@ -103,8 +103,8 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	it("logs a processed message at info with subscription, delivery, and timing context", () => {
-		probe.processed(sub, message(2), {
+	it("logs a handled message at info with subscription, delivery, and timing context", () => {
+		probe.handled(sub, message(2), {
 			handlerDurationMs: 8,
 			endToEndLatencyMs: 42,
 		});
@@ -112,7 +112,7 @@ describe(LoggingProbe, () => {
 		expect(logger.lines).toEqual([
 			{
 				level: "info",
-				event: "flume.processed",
+				event: "flume.handled",
 				fields: {
 					subscription: "send-email",
 					namespace: "svc",

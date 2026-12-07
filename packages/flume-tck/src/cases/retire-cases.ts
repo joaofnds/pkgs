@@ -390,10 +390,12 @@ export const retireCases = {
 					"the raced recreate ends the subscription as lost and reports it, and the second recreate restores it",
 				actual: {
 					raced: ending(charge.state),
-					reported: probe.consumerEndings.map(({ subscription, reason }) => ({
-						subscription,
-						reason,
-					})),
+					reported: probe.subscriptionEndings.map(
+						({ subscription, reason }) => ({
+							subscription,
+							reason,
+						}),
+					),
 					restored: handled.events.items.map((event) => event.id),
 				},
 				expected: {

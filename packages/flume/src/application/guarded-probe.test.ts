@@ -43,22 +43,9 @@ describe(GuardedProbe, () => {
 		reason: "failed",
 	};
 	const members: Record<keyof Probe, Member> = {
-		handlerInvoked: {
-			call: (target, msg) => target.handlerInvoked(sub, msg),
-			recorded: (delegate) => delegate.handlerInvocations,
-		},
-		settlementFailed: {
-			call: (target, msg) =>
-				target.settlementFailed(sub, msg, new Error("boom"), "nack", true),
-			recorded: (delegate) => delegate.settlementFailedCalls,
-		},
-		consumerEnded: {
-			call: (target) => target.consumerEnded(failure, sub),
-			recorded: (delegate) => delegate.consumerEndings,
-		},
-		policyFailed: {
-			call: (target) => target.policyFailed(new Error("boom")),
-			recorded: (delegate) => delegate.policyFailures,
+		subscriptionEnded: {
+			call: (target) => target.subscriptionEnded(failure, sub),
+			recorded: (delegate) => delegate.subscriptionEndings,
 		},
 		topologyDrift: {
 			call: (target) =>
@@ -117,9 +104,9 @@ describe(GuardedProbe, () => {
 				),
 			recorded: (delegate) => delegate.publishFailedCalls,
 		},
-		processed: {
-			call: (target, msg) => target.processed(sub, msg, timing),
-			recorded: (delegate) => delegate.processedCalls,
+		handled: {
+			call: (target, msg) => target.handled(sub, msg, timing),
+			recorded: (delegate) => delegate.handledCalls,
 		},
 		failed: {
 			call: (target, msg) => target.failed(sub, msg, new Error("boom")),
@@ -173,6 +160,22 @@ describe(GuardedProbe, () => {
 		});
 	});
 
+	it.each(["nack", "extend"] as const)(
+		"reports a failed %s as a failed settlement at that stage",
+		async (stage) => {
+			const msg = await message();
+
+			probe.settlementFailed(sub, msg, new Error("reply lost"), stage, true);
+
+			expect(
+				delegate.ackFailedCalls.map((call) => ({
+					stage: call.msg.stage,
+					error: call.error.message,
+				})),
+			).toEqual([{ stage, error: "reply lost" }]);
+		},
+	);
+
 	it.each(Object.entries(members))(
 		"forwards %s to the delegate",
 		async (_, { call, recorded }) => {
@@ -194,13 +197,12 @@ describe(GuardedProbe, () => {
 			reason: "refused",
 		};
 
-		probe.consumerEnded(failure, sub);
-		probe.consumerEnded(failure, broadcast);
+		probe.subscriptionEnded(failure, sub);
+		probe.subscriptionEnded(failure, broadcast);
 
-		expect(delegate.consumerEndings.map((event) => event.delivery)).toEqual([
-			DeliveryMode.Competing,
-			DeliveryMode.Broadcast,
-		]);
+		expect(delegate.subscriptionEndings.map((event) => event.delivery)).toEqual(
+			[DeliveryMode.Competing, DeliveryMode.Broadcast],
+		);
 	});
 
 	it.each(Object.entries(members))(
@@ -216,9 +218,9 @@ describe(GuardedProbe, () => {
 	it("reports metadata without handing the probe authority over delivery", async () => {
 		const delivery = await message();
 
-		probe.processed(sub, delivery, timing);
+		probe.handled(sub, delivery, timing);
 
-		const observation = delegate.processedCalls[0];
+		const observation = delegate.handledCalls[0];
 		expect(observation.msg).not.toHaveProperty("ack");
 		expect(observation.msg).not.toHaveProperty("nack");
 		expect(observation.msg).not.toHaveProperty("body");
@@ -228,9 +230,9 @@ describe(GuardedProbe, () => {
 	it("reports immutable metadata", async () => {
 		const delivery = await message();
 
-		probe.processed(sub, delivery, timing);
+		probe.handled(sub, delivery, timing);
 
-		const observation = delegate.processedCalls[0];
+		const observation = delegate.handledCalls[0];
 		expect(Object.isFrozen(observation.msg)).toBe(true);
 		expect(Object.isFrozen(observation.sub)).toBe(true);
 		expect(Object.isFrozen(observation.timing)).toBe(true);

@@ -1,16 +1,7 @@
 import { Probe } from "../ports/probe";
 
 export class ThrowingProbe implements Required<Probe> {
-	handlerInvoked(): void {
-		throw new Error("probe boom");
-	}
-	settlementFailed(): void {
-		throw new Error("probe boom");
-	}
-	consumerEnded(): void {
-		throw new Error("probe boom");
-	}
-	policyFailed(): void {
+	subscriptionEnded(): void {
 		throw new Error("probe boom");
 	}
 	topologyDrift(): void {
@@ -37,7 +28,7 @@ export class ThrowingProbe implements Required<Probe> {
 	publishFailed(): void {
 		throw new Error("probe boom");
 	}
-	processed(): void {
+	handled(): void {
 		throw new Error("probe boom");
 	}
 	failed(): void {

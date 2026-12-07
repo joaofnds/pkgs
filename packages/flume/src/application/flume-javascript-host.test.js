@@ -111,8 +111,8 @@ describe(Flume, () => {
 			["a probe without published", { probe: {} }, "probe.published"],
 			[
 				"a probe whose optional member is not a function",
-				{ probe: Object.assign(new FakeProbe(), { consumerEnded: "log" }) },
-				"probe.consumerEnded",
+				{ probe: Object.assign(new FakeProbe(), { subscriptionEnded: "log" }) },
+				"probe.subscriptionEnded",
 			],
 			[
 				"a consumer end policy, which it no longer takes",

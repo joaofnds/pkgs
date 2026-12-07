@@ -83,7 +83,7 @@ export class WorkerAttempt {
 		} catch (error) {
 			return this.attemptFailed(error, envelope);
 		}
-		if (await this.ack()) this.probe.processed(this.sub, this.msg, timing);
+		if (await this.ack()) this.probe.handled(this.sub, this.msg, timing);
 	}
 
 	private async invoke(envelope: Envelope): Promise<ProcessingTiming> {
@@ -102,7 +102,6 @@ export class WorkerAttempt {
 		this.assertCanInvoke();
 		this.stage = "handler";
 		this.invoked = true;
-		this.probe.handlerInvoked(sub, msg);
 		const start = this.clock.monotonicNow();
 		const run = new HandlerRun(
 			sub,

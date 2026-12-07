@@ -9,21 +9,9 @@ export class SlowProbe implements Required<Probe> {
 
 	constructor(private readonly clock: FakeClock) {}
 
-	handlerInvoked(...args: Parameters<FakeProbe["handlerInvoked"]>): void {
+	subscriptionEnded(...args: Parameters<FakeProbe["subscriptionEnded"]>): void {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
-		this.recorded.handlerInvoked(...args);
-	}
-	settlementFailed(...args: Parameters<FakeProbe["settlementFailed"]>): void {
-		this.clock.advance(SLOW_PROBE_CALL_MS);
-		this.recorded.settlementFailed(...args);
-	}
-	consumerEnded(...args: Parameters<FakeProbe["consumerEnded"]>): void {
-		this.clock.advance(SLOW_PROBE_CALL_MS);
-		this.recorded.consumerEnded(...args);
-	}
-	policyFailed(...args: Parameters<FakeProbe["policyFailed"]>): void {
-		this.clock.advance(SLOW_PROBE_CALL_MS);
-		this.recorded.policyFailed(...args);
+		this.recorded.subscriptionEnded(...args);
 	}
 	topologyDrift(...args: Parameters<FakeProbe["topologyDrift"]>): void {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
@@ -59,9 +47,9 @@ export class SlowProbe implements Required<Probe> {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.publishFailed(...args);
 	}
-	processed(...args: Parameters<FakeProbe["processed"]>): void {
+	handled(...args: Parameters<FakeProbe["handled"]>): void {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
-		this.recorded.processed(...args);
+		this.recorded.handled(...args);
 	}
 	failed(...args: Parameters<FakeProbe["failed"]>): void {
 		this.clock.advance(SLOW_PROBE_CALL_MS);

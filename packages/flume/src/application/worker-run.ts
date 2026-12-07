@@ -125,7 +125,7 @@ export class WorkerRun {
 					state?.status === "terminal" ? state : bindingFailure(cause);
 				this.installing?.end(failure);
 				this.failure = this.describe(failure, this.installing);
-				this.probe.consumerEnded(failure, this.installing?.sub);
+				this.probe.subscriptionEnded(failure, this.installing?.sub);
 			}
 			try {
 				await this.stop();
@@ -306,7 +306,7 @@ export class WorkerRun {
 		if (this.stopping || this.failure) return;
 
 		const outcome = this.describe(failure, binding);
-		this.probe.consumerEnded(outcome, binding?.sub);
+		this.probe.subscriptionEnded(outcome, binding?.sub);
 		if (binding && outcome.reason === "lost")
 			for (const resource of lostWith(outcome.cause))
 				this.lost(binding.sub, resource);

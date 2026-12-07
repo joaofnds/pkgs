@@ -41,9 +41,10 @@ function reportedGaps(probe: FakeProbe): unknown[] {
 const UNKNOWN_GAP = { cause: "unknown", count: 1, bound: "unknown" };
 
 export const topologyLossCases = {
-	"ends a running subscription as lost when its position is deleted and keeps its sibling handling events":
+	"shows a subscription that ends on its own as terminal with its cause in status(), reports it as subscriptionEnded, and keeps its sibling handling events":
 		async (fixture: ContractFixture) => {
-			const app = fixture.instance();
+			const probe = new FakeProbe();
+			const app = fixture.instance({ probe });
 			app.topic(fixture.topic);
 			const charge = app.on(fixture.topic, "charge", fixture.handler());
 			const auditHandler = fixture.handler();
@@ -57,18 +58,41 @@ export const topologyLossCases = {
 			);
 			await app.emit(fixture.topic, "after", { id: "after-1" });
 			await fixture.until(
-				"the sibling handles an event emitted after the loss",
+				"the sibling handles an event emitted after the end",
 				() => auditHandler.events.items.length > 0,
 			);
 
 			assertClaim({
 				claim:
-					"the subscription ends as lost with a TopologyLostError and its sibling handles the next event",
+					"status() shows the ended subscription terminal with its cause and its sibling running, the probe reports the end once, and the sibling handles the next event",
 				actual: {
-					charge: ending(charge.state),
+					status: app.status().subscriptions.map(({ name, state }) => ({
+						name,
+						state: ending(state),
+					})),
+					reported: probe.subscriptionEndings.map(
+						({ subscription, reason, cause }) => ({
+							subscription,
+							reason,
+							cause: cause.name,
+						}),
+					),
 					audit: auditHandler.events.items.map((event) => event.id),
 				},
-				expected: { charge: LOST, audit: ["after-1"] },
+				expected: {
+					status: [
+						{ name: "charge", state: LOST },
+						{ name: "audit", state: "running" },
+					],
+					reported: [
+						{
+							subscription: "charge",
+							reason: "lost",
+							cause: "TopologyLostError",
+						},
+					],
+					audit: ["after-1"],
+				},
 			});
 		},
 

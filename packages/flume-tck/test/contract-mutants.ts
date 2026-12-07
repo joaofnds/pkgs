@@ -614,11 +614,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		decorator: () => (healthy) => new StoresWhileDisconnected(healthy),
 		failsOn: "an emit outside a run is refused as disconnected",
 	},
-	"ends a running subscription as lost when its position is deleted and keeps its sibling handling events":
+	"shows a subscription that ends on its own as terminal with its cause in status(), reports it as subscriptionEnded, and keeps its sibling handling events":
 		{
 			decorator: () => (healthy) => new ReportsLossAsFailure(healthy),
 			failsOn:
-				"the subscription ends as lost with a TopologyLostError and its sibling handles the next event",
+				"status() shows the ended subscription terminal with its cause and its sibling running, the probe reports the end once, and the sibling handles the next event",
 		},
 	"ends every running subscription of a topic as lost when its stream is deleted":
 		{

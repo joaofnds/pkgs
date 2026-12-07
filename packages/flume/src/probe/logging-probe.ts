@@ -1,12 +1,12 @@
 import { ParkingCause } from "../domain/dead-letter";
 import {
-	ConsumerEndObservation,
 	DeliveryObservation,
 	FailureObservation,
 	GapObservation,
 	ParkedExpiryObservation,
 	Probe,
 	PublishFailureObservation,
+	SubscriptionEndObservation,
 	SubscriptionObservation,
 	SweepFailureObservation,
 	TopicObservation,
@@ -22,26 +22,12 @@ export class LoggingProbe implements Probe {
 		private readonly logger: ProbeLogger = new ConsoleProbeLogger(),
 	) {}
 
-	settlementFailed(
-		sub: SubscriptionObservation,
-		msg: DeliveryObservation,
-		error: FailureObservation,
+	subscriptionEnded(
+		event: SubscriptionEndObservation,
 	): void | PromiseLike<void> {
-		return this.logger.warn("flume.settlement_failed", {
-			...this.context(sub, msg),
-			error: error.message,
-		});
-	}
-	consumerEnded(event: ConsumerEndObservation): void | PromiseLike<void> {
-		return this.logger.error("flume.consumer_ended", {
+		return this.logger.error("flume.subscription_ended", {
 			...event,
 			cause: event.cause.message,
-		});
-	}
-
-	policyFailed(cause: FailureObservation): void | PromiseLike<void> {
-		return this.logger.error("flume.consumer_policy_failed", {
-			error: cause.message,
 		});
 	}
 
@@ -106,12 +92,12 @@ export class LoggingProbe implements Probe {
 		});
 	}
 
-	processed(
+	handled(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
 		timing: ProcessingTiming,
 	): void | PromiseLike<void> {
-		return this.logger.info("flume.processed", {
+		return this.logger.info("flume.handled", {
 			...this.context(sub, msg),
 			handlerDurationMs: timing.handlerDurationMs,
 			endToEndLatencyMs: timing.endToEndLatencyMs,

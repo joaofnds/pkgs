@@ -25,30 +25,15 @@ interface Recording {
 }
 
 const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
-	handlerInvoked(probe) {
-		probe.handlerInvoked(sub, msg);
-		return { recorded: probe.handlerInvocations, expected: [msg] };
-	},
-	settlementFailed(probe) {
-		probe.settlementFailed(sub, msg, error);
-		return {
-			recorded: probe.settlementFailedCalls,
-			expected: [{ sub, msg, error }],
-		};
-	},
-	consumerEnded(probe) {
-		probe.consumerEnded({
+	subscriptionEnded(probe) {
+		probe.subscriptionEnded({
 			reason: "failed",
 			cause: error,
 		});
 		return {
-			recorded: probe.consumerEndings,
+			recorded: probe.subscriptionEndings,
 			expected: [{ reason: "failed", cause: error }],
 		};
-	},
-	policyFailed(probe) {
-		probe.policyFailed(error);
-		return { recorded: probe.policyFailures, expected: [error] };
 	},
 	topologyDrift(probe) {
 		const drift = {
@@ -115,10 +100,10 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 			],
 		};
 	},
-	processed(probe) {
-		probe.processed(sub, msg, { handlerDurationMs: 1, endToEndLatencyMs: 2 });
+	handled(probe) {
+		probe.handled(sub, msg, { handlerDurationMs: 1, endToEndLatencyMs: 2 });
 		return {
-			recorded: probe.processedCalls,
+			recorded: probe.handledCalls,
 			expected: [
 				{ sub, msg, timing: { handlerDurationMs: 1, endToEndLatencyMs: 2 } },
 			],

@@ -59,7 +59,7 @@ export interface SweepFailureObservation extends FailureObservation {
 	readonly reason?: SweepRefusedReason;
 }
 
-export interface ConsumerEndObservation {
+export interface SubscriptionEndObservation {
 	readonly reason: ConsumerFailure["reason"];
 	readonly topic?: string;
 	readonly subscription?: string;
@@ -102,14 +102,8 @@ export interface ParkedExpiryObservation {
 }
 
 export interface Probe {
-	handlerInvoked?(sub: SubscriptionObservation, msg: DeliveryObservation): void;
-	settlementFailed?(
-		sub: SubscriptionObservation,
-		msg: DeliveryObservation,
-		error: FailureObservation,
-	): void;
-	consumerEnded?(event: ConsumerEndObservation): void;
-	policyFailed?(cause: FailureObservation): void;
+	/** The subscription ended without a stop request, and the others keep running. `status()` shows it ended with the same cause. */
+	subscriptionEnded?(event: SubscriptionEndObservation): void;
 	topologyDrift?(drift: TopologyDriftObservation): void;
 	topologyRereadFailed?(failure: TopologyRereadFailureObservation): void;
 	/** A read of the subscription failed without ending it, or the broker refused to end a waiting read as the consumer stopped. */
@@ -125,7 +119,7 @@ export interface Probe {
 		topic: TopicObservation,
 		failure: PublishFailureObservation,
 	): void;
-	processed(
+	handled(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
 		timing: ProcessingTiming,
@@ -135,6 +129,7 @@ export interface Probe {
 		msg: DeliveryObservation,
 		error: FailureObservation,
 	): void;
+	/** A settlement of the delivery failed: its acknowledgement, its hand-back (`stage: "nack"`) or the extension of its lease (`stage: "extend"`). */
 	ackFailed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,

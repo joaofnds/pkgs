@@ -49,9 +49,9 @@ export class GuardedProbe {
 		);
 	}
 
-	consumerEnded(failure: ConsumerFailure, sub?: Subscription): void {
+	subscriptionEnded(failure: ConsumerFailure, sub?: Subscription): void {
 		observeSafely(() =>
-			this.delegate.consumerEnded?.(
+			this.delegate.subscriptionEnded?.(
 				Object.freeze({
 					reason: failure.reason,
 					topic: sub?.topic.name,
@@ -62,10 +62,6 @@ export class GuardedProbe {
 				}),
 			),
 		);
-	}
-
-	policyFailed(cause: unknown): void {
-		observeSafely(() => this.delegate.policyFailed?.(observeFailure(cause)));
 	}
 
 	topologyDrift(drift: TopologyDriftObservation): void {
@@ -132,14 +128,6 @@ export class GuardedProbe {
 		);
 	}
 
-	handlerInvoked(sub: Subscription, msg: DeliveredMessage): void {
-		observeSafely(() =>
-			this.delegate.handlerInvoked?.(
-				observeSubscription(sub),
-				observeDelivery(msg, "handler", true),
-			),
-		);
-	}
 	settlementFailed(
 		sub: Subscription,
 		msg: DeliveredMessage,
@@ -148,20 +136,21 @@ export class GuardedProbe {
 		handlerInvoked: boolean,
 	): void {
 		observeSafely(() =>
-			this.delegate.settlementFailed?.(
+			this.delegate.ackFailed(
 				observeSubscription(sub),
 				observeDelivery(msg, stage, handlerInvoked),
 				observeFailure(error),
 			),
 		);
 	}
-	processed(
+
+	handled(
 		sub: Subscription,
 		msg: DeliveredMessage,
 		timing: ProcessingTiming,
 	): void {
 		observeSafely(() =>
-			this.delegate.processed(
+			this.delegate.handled(
 				observeSubscription(sub),
 				observeDelivery(msg, "ack", true),
 				Object.freeze({

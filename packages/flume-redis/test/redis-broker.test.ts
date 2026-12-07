@@ -937,7 +937,8 @@ describe("RedisBroker", () => {
 			);
 			await pollUntil(
 				"an extension is refused while disconnected",
-				() => probes[0].settlementFailedCalls.length > 0,
+				() =>
+					probes[0].ackFailedCalls.some(({ msg }) => msg.stage === "extend"),
 				5_000,
 			);
 			proxy.acceptNew();
@@ -4756,7 +4757,8 @@ describe("RedisBroker", () => {
 			});
 			flumes.push(flume);
 			flume.topic(topic.name);
-			flume.on(topic.name, "charge", new RecordingHandler(), {
+			const handler = new RecordingHandler();
+			flume.on(topic.name, "charge", handler, {
 				leaseMs: MIN_LEASE_MS,
 			});
 			await flume.start();
@@ -4768,7 +4770,7 @@ describe("RedisBroker", () => {
 			proxy.resume();
 			await pollUntil(
 				"the delivery is handled again and acknowledged",
-				() => probe.processedCalls.length === 1,
+				() => probe.handledCalls.length === 1,
 				4 * MIN_LEASE_MS,
 			);
 
@@ -4778,8 +4780,8 @@ describe("RedisBroker", () => {
 					sub.name,
 					msg.deliveryCount,
 				]),
-				runs: probe.handlerInvocations.map((msg) => msg.deliveryCount),
-				processed: probe.processedCalls.map(({ msg }) => msg.deliveryCount),
+				runs: handler.events.map((event) => event.deliveryCount),
+				processed: probe.handledCalls.map(({ msg }) => msg.deliveryCount),
 			}).toEqual({
 				ackFailed: [["billing", "charge", 1]],
 				runs: [1, 2],

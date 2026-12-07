@@ -89,7 +89,7 @@ interface Watch {
 const NOOP_PROBE: Probe = {
 	published() {},
 	publishFailed() {},
-	processed() {},
+	handled() {},
 	failed() {},
 	ackFailed() {},
 	parked() {},

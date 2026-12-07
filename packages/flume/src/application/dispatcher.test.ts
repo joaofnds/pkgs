@@ -153,7 +153,7 @@ describe(Dispatcher, () => {
 				publishedWhenProbed = broker.published.length;
 			},
 			publishFailed: () => {},
-			processed: () => {},
+			handled: () => {},
 			failed: () => {},
 			ackFailed: () => {},
 			parked: () => {},

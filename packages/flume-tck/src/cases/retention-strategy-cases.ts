@@ -61,7 +61,7 @@ async function acknowledgedByOne(
 
 	await app.emit(fixture.topic, 1);
 	await fixture.poll("the prompt subscription acknowledges the event", () =>
-		probe.processedCalls.some(
+		probe.handledCalls.some(
 			({ sub }) => sub.topic === fixture.topic && sub.name === "prompt",
 		),
 	);

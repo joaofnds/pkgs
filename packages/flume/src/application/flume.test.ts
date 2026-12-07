@@ -1994,7 +1994,7 @@ describe(Flume, () => {
 
 				await flume.start();
 
-				expect(probe.consumerEndings).toEqual([
+				expect(probe.subscriptionEndings).toEqual([
 					expect.objectContaining({
 						topic: "orders",
 						subscription: "charge",
@@ -2935,7 +2935,7 @@ describe(Flume, () => {
 
 					await flume.start({ declare: "verify" });
 
-					expect(probe.consumerEndings).toEqual([
+					expect(probe.subscriptionEndings).toEqual([
 						expect.objectContaining({
 							topic: "orders",
 							subscription: "charge",

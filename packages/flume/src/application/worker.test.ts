@@ -747,7 +747,6 @@ describe(Worker, () => {
 		});
 
 		it("never runs the handler", () => {
-			expect(probe.handlerInvocations).toHaveLength(0);
 			expect(handler.events).toHaveLength(0);
 		});
 	});
@@ -797,11 +796,11 @@ describe(Worker, () => {
 				msg: { stage: "handler", handlerInvoked: true },
 				error: { message: "retryable failure" },
 			});
-			expect(probe.settlementFailedCalls[0]).toMatchObject({
+			expect(probe.ackFailedCalls[0]).toMatchObject({
 				msg: { stage: "nack", handlerInvoked: true },
 				error: { message: "nack unconfirmed" },
 			});
-			expect(probe.processedCalls).toHaveLength(0);
+			expect(probe.handledCalls).toHaveLength(0);
 		});
 	});
 
@@ -850,7 +849,7 @@ describe(Worker, () => {
 		});
 
 		it("reports it processed", () => {
-			expect(probe.processedCalls).toHaveLength(1);
+			expect(probe.handledCalls).toHaveLength(1);
 		});
 	});
 
@@ -872,7 +871,7 @@ describe(Worker, () => {
 
 		await broker.deliverFresh(sub, { id: "1", body });
 
-		expect(probe.processedCalls[0].timing).toEqual({
+		expect(probe.handledCalls[0].timing).toEqual({
 			handlerDurationMs: 30,
 			endToEndLatencyMs: 530,
 		});
@@ -891,7 +890,7 @@ describe(Worker, () => {
 
 		await broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
 
-		expect(probe.processedCalls[0].timing).toEqual({
+		expect(probe.handledCalls[0].timing).toEqual({
 			handlerDurationMs: 17,
 			endToEndLatencyMs: -300,
 		});
@@ -910,7 +909,7 @@ describe(Worker, () => {
 
 		await broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
 
-		expect(probe.processedCalls[0].timing.endToEndLatencyMs).toBe(1000);
+		expect(probe.handledCalls[0].timing.endToEndLatencyMs).toBe(1000);
 	});
 
 	describe("when decoding synchronously stops the worker", () => {
@@ -965,8 +964,7 @@ describe(Worker, () => {
 			await w.ended;
 
 			expect(handler.events).toHaveLength(0);
-			expect(probe.handlerInvocations).toHaveLength(0);
-			expect(probe.processedCalls).toHaveLength(0);
+			expect(probe.handledCalls).toHaveLength(0);
 		});
 
 		it("reports an admission failure", async () => {
@@ -1105,7 +1103,6 @@ describe(Worker, () => {
 
 			await pending;
 
-			expect(probe.handlerInvocations).toHaveLength(1);
 			expect(probe.ackFailedCalls[0].msg).toMatchObject({
 				stage: "ack",
 				handlerInvoked: true,
@@ -1178,7 +1175,7 @@ describe(Worker, () => {
 			await advanceInSteps(clock, 2, 1_666);
 
 			expect(
-				probe.settlementFailedCalls.map(({ msg, error }) => ({
+				probe.ackFailedCalls.map(({ msg, error }) => ({
 					stage: msg.stage,
 					handlerInvoked: msg.handlerInvoked,
 					error,
@@ -1233,7 +1230,7 @@ describe(Worker, () => {
 				release.resolve();
 				await pending;
 
-				expect(probe.processedCalls).toHaveLength(1);
+				expect(probe.handledCalls).toHaveLength(1);
 			});
 
 			describe("when the handler fails", () => {
@@ -1253,7 +1250,7 @@ describe(Worker, () => {
 				});
 
 				it("reports no failed settlement", () => {
-					expect(probe.settlementFailedCalls).toEqual([]);
+					expect(probe.ackFailedCalls).toEqual([]);
 				});
 			});
 
@@ -1270,7 +1267,7 @@ describe(Worker, () => {
 				it("reports neither a parking nor a failed settlement", () => {
 					expect(probe.parkedCalls).toEqual([]);
 					expect(probe.parkFailedCalls).toEqual([]);
-					expect(probe.settlementFailedCalls).toEqual([]);
+					expect(probe.ackFailedCalls).toEqual([]);
 				});
 			});
 		});
@@ -1315,7 +1312,7 @@ describe(Worker, () => {
 			await advanceInSteps(clock, 2, 1_666);
 
 			expect(
-				probe.settlementFailedCalls.map(({ msg, error }) => ({
+				probe.ackFailedCalls.map(({ msg, error }) => ({
 					stage: msg.stage,
 					handlerInvoked: msg.handlerInvoked,
 					error,
@@ -1493,8 +1490,7 @@ describe(Worker, () => {
 
 		await broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
 
-		expect(slow.recorded.handlerInvocations).toHaveLength(1);
-		expect(slow.recorded.processedCalls[0].timing.handlerDurationMs).toBe(250);
+		expect(slow.recorded.handledCalls[0].timing.handlerDurationMs).toBe(250);
 	});
 
 	it("reports the handler's own duration when every probe call takes a second and the handler waits", async () => {
@@ -1520,7 +1516,7 @@ describe(Worker, () => {
 		release.resolve();
 		await delivered;
 
-		expect(slow.recorded.processedCalls[0].timing.handlerDurationMs).toBe(250);
+		expect(slow.recorded.handledCalls[0].timing.handlerDurationMs).toBe(250);
 	});
 
 	describe.each([
@@ -1554,7 +1550,6 @@ describe(Worker, () => {
 			expect(probe.failedCalls).toMatchObject([
 				{ msg: { stage: "decode", handlerInvoked: false } },
 			]);
-			expect(probe.handlerInvocations).toHaveLength(0);
 			expect(handler.events).toHaveLength(0);
 		});
 
@@ -1608,7 +1603,6 @@ describe(Worker, () => {
 			expect(probe.failedCalls).toMatchObject([
 				{ msg: { stage: "envelope", handlerInvoked: false } },
 			]);
-			expect(probe.handlerInvocations).toHaveLength(0);
 		});
 
 		it("parks a fresh delivery at once with its cause and broker id", async () => {
@@ -1665,7 +1659,6 @@ describe(Worker, () => {
 		});
 
 		it("never runs the handler", () => {
-			expect(probe.handlerInvocations).toHaveLength(0);
 			expect(handler.events).toHaveLength(0);
 		});
 
@@ -1879,7 +1872,7 @@ describe(Worker, () => {
 
 		it("reports a failure instead of a processing", () => {
 			expect(probe.failedCalls).toHaveLength(1);
-			expect(probe.processedCalls).toHaveLength(0);
+			expect(probe.handledCalls).toHaveLength(0);
 		});
 	});
 
@@ -2126,7 +2119,7 @@ describe(Worker, () => {
 				{ error: { name: ackError.name, message: ackError.message } },
 			]);
 			expect(probe.failedCalls).toHaveLength(0);
-			expect(probe.processedCalls).toHaveLength(0);
+			expect(probe.handledCalls).toHaveLength(0);
 		});
 
 		it("leaves the delivery unacknowledged when the probe throws too", async () => {
@@ -2280,7 +2273,7 @@ describe(Worker, () => {
 			});
 
 			expect(order.calls).toEqual([
-				{ call: "processed", acked: true, nacked: false },
+				{ call: "handled", acked: true, nacked: false },
 			]);
 		});
 

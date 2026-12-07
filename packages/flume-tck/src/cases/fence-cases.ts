@@ -149,18 +149,17 @@ export const fenceCases = {
 		await fixture.poll(
 			"the paused holder's acknowledgement is answered",
 			() =>
-				holder.probe.processedCalls.length +
-					holder.probe.ackFailedCalls.length >
+				holder.probe.handledCalls.length + holder.probe.ackFailedCalls.length >
 				0,
 		);
 
 		assertClaim({
 			claim: "the paused holder's acknowledgement goes through",
 			actual: {
-				processed: holder.probe.processedCalls.length,
+				handled: holder.probe.handledCalls.length,
 				ackFailures: holder.probe.ackFailedCalls.map(({ error }) => error),
 			},
-			expected: { processed: 1, ackFailures: [] },
+			expected: { handled: 1, ackFailures: [] },
 		});
 	},
 
