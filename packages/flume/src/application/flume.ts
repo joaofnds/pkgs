@@ -21,7 +21,7 @@ import { untilAborted } from "../mechanism/until-aborted";
 import { CancelTimer, Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes, Codec } from "../ports/codec";
-import { Broker } from "../ports/consumer";
+import { Broker, MemoryUse } from "../ports/consumer";
 import { Declaration } from "../ports/declaration";
 import {
 	ParkedEntry,
@@ -387,7 +387,7 @@ export class Flume {
 	status() {
 		return {
 			connected: this.broker.connected,
-			memory: this.broker.memory,
+			memory: observeMemory(this.broker.memory),
 			drift: this.drift.current(),
 			gaps: this.sweeper.gaps().map(observeGaps),
 			backlog: this.sweeper.backlog().map(observeBacklog),
@@ -886,6 +886,13 @@ function observeGaps({ subscription, totals, parked }: SubscriptionGaps) {
 			bound: "unknown" as const,
 		}),
 	});
+}
+
+function observeMemory(memory: MemoryUse | undefined) {
+	if (memory === undefined) return undefined;
+
+	const { usedBytes, maxBytes } = memory;
+	return Object.freeze({ usedBytes, maxBytes });
 }
 
 function observeBacklog({ subscription, lag, parked }: SubscriptionBacklog) {

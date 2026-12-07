@@ -4818,6 +4818,14 @@ describe(Flume, () => {
 			});
 		});
 
+		it("shows the memory use as a value the host cannot change", async () => {
+			broker.memory = { usedBytes: 250, maxBytes: 1_000 };
+
+			await flume.start();
+
+			expect(Object.isFrozen(flume.status().memory)).toBe(true);
+		});
+
 		it("reports a read of a subscription that fails, and leaves the subscription running", async () => {
 			flume.topic("orders");
 			const charge = flume.on("orders", "charge", new RecordingHandler());
