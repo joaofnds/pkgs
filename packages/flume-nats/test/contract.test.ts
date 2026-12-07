@@ -25,6 +25,7 @@ import {
 	routingCases,
 	skeletonCases,
 	slotCases,
+	stopCases,
 	topicLimitCases,
 	topologyLossCases,
 } from "@joaofnds/flume-tck";
@@ -230,6 +231,7 @@ brokerContractTests(nats, {
 	...retentionStrategyCases,
 	...routingCases,
 	...slotCases,
+	...stopCases,
 	...topicLimitCases,
 	...byteLimitCases,
 	...topologyLossCases,

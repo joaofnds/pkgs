@@ -75,10 +75,15 @@ byte, a stopped consumer receives nothing more, what is published while a
 subscription has no consumer waits for the next one, and an event is handled
 exactly once.
 
-Redelivery: a nacked event comes back with count 2, a message a stopped consumer
-left unsettled goes to a surviving consumer with count 2, a message whose delivery
+Redelivery: a nacked event comes back with count 2, a message whose delivery
 callback rejected is redelivered, and a failing handler leaves an independent
 subscription on the same topic untouched.
+
+Stopping: a handler that finishes while its instance stops is acknowledged and runs
+nowhere again, a competing delivery whose handler still runs at the stop cutoff goes
+to a surviving instance as its next attempt, a handler that finishes after its
+instance stopped settles nothing and is reported while its event runs again, and a
+broadcast delivery still running at the cutoff is dropped and reported as stopped.
 
 Declaration: a first declaration writes each record entry with its owner and the
 server time, a start adopts a topic and position that have no entries, a topic

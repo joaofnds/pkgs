@@ -58,6 +58,7 @@ import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
 import { RedrivesToTheTopic } from "./mutants/redrives-to-the-topic";
 import { RedrivesUnreadableEntries } from "./mutants/redrives-unreadable-entries";
 import { RefusesAcknowledgementOnceFenced } from "./mutants/refuses-acknowledgement-once-fenced";
+import { RefusesAcksOnceStopping } from "./mutants/refuses-acks-once-stopping";
 import { RefusesEveryAck } from "./mutants/refuses-every-ack";
 import { RefusesExistingPositions } from "./mutants/refuses-existing-positions";
 import { RefusesLargeFrames } from "./mutants/refuses-large-frames";
@@ -79,7 +80,6 @@ import { RunsPastItsSlots } from "./mutants/runs-past-its-slots";
 import { SizesEntriesAtFirstWrite } from "./mutants/sizes-entries-at-first-write";
 import { SpendsAttemptsBehindParks } from "./mutants/spends-attempts-behind-parks";
 import { StampsAnHourLate } from "./mutants/stamps-an-hour-late";
-import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 import { StoresAnotherLease } from "./mutants/stores-another-lease";
 import { StoresWhileDisconnected } from "./mutants/stores-while-disconnected";
 import { SwapsLagAndParked } from "./mutants/swaps-lag-and-parked";
@@ -530,10 +530,27 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		decorator: () => (healthy) => new NackAcknowledges(healthy),
 		failsOn: "the event is redelivered",
 	},
-	"redelivers what a stopped consumer left unsettled to a surviving consumer": {
-		decorator: () => (healthy) => new StopAcknowledgesUnsettled(healthy),
-		failsOn: "the survivor receives the message",
-	},
+	"acknowledges a handler that finishes while its instance stops, so no instance runs its event again":
+		{
+			decorator: () => (healthy) => new RefusesAcksOnceStopping(healthy),
+			failsOn:
+				"the stopping instance reports the event it finished handled, and the survivor handles only the later one",
+		},
+	"hands a competing delivery whose handler still runs at the stop cutoff to a surviving instance as its next attempt":
+		{
+			decorator: () => (healthy) => new NackAcknowledges(healthy),
+			failsOn: "the survivor receives the event",
+		},
+	"settles nothing for a handler that finishes after its instance stopped, reports it, and delivers its event again":
+		{
+			decorator: () => (healthy) => new NackAcknowledges(healthy),
+			failsOn: "the survivor receives the event",
+		},
+	"drops a broadcast delivery whose handler still runs at the stop cutoff, and reports it dropped as stopped":
+		{
+			decorator: () => (healthy) => new RefusesAcksOnceStopping(healthy),
+			failsOn: "the stop drops the running broadcast delivery as stopped",
+		},
 	"redelivers a message whose delivery callback rejected": {
 		decorator: () => (healthy) => new RejectionAcknowledges(healthy),
 		failsOn: "the message is redelivered",

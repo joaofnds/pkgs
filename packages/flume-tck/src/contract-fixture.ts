@@ -74,6 +74,7 @@ interface InstanceOptions {
 	readonly sweeps?: SweepRendezvous;
 	readonly turns?: SweepTurns;
 	readonly deduplication?: boolean;
+	readonly stopDeadlineMs?: number;
 }
 
 export interface ContractFixtureOptions {
@@ -173,6 +174,7 @@ export class ContractFixture {
 			clock: options.clock,
 			random: this.random,
 			probe: options.probe ?? new FakeProbe(),
+			stopDeadlineMs: options.stopDeadlineMs,
 		});
 
 		this.instances.push(instance);
