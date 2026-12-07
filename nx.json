@@ -21,6 +21,10 @@
 			"dependsOn": ["^build"],
 			"cache": true
 		},
+		"test:command-placement": {
+			"dependsOn": ["^build"],
+			"cache": true
+		},
 		"nx-release-publish": {
 			"dependsOn": ["^build"],
 			"options": {
