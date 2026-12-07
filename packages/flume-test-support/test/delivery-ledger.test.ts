@@ -49,6 +49,7 @@ import { UnwatchedTopicError } from "../src/unwatched-topic-error";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
 
+const STOP_CUTOFF_MS = 29_000;
 const ORDERS = "orders";
 const REFUNDS = "refunds";
 const CHARGE = "charge";
@@ -792,7 +793,9 @@ describe(DeliveryLedger, () => {
 				{ allowRedelivery: true },
 			);
 			await entered.promise;
-			await first.flume.stop();
+			const stopping = first.flume.stop();
+			clock.advance(STOP_CUTOFF_MS);
+			await stopping;
 			const successor = instance();
 			const observed = Promise.withResolvers<void>();
 			charge = successor.subscribe(
@@ -1301,7 +1304,9 @@ describe(DeliveryLedger, () => {
 		describe("when the consumer stops holding a delivery", () => {
 			beforeEach(async () => {
 				await entered.promise;
-				await first.flume.stop();
+				const stopping = first.flume.stop();
+				clock.advance(STOP_CUTOFF_MS);
+				await stopping;
 				const successor = instance();
 				successor.subscribe({ topic: ORDERS, name: CHARGE });
 				await start(successor);
