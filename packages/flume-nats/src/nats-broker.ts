@@ -67,7 +67,7 @@ import {
 	streamIsMissing,
 } from "./publish-failure";
 
-/** No shorter than the longest publish deadline, so the dispatcher's deadline, not the client's, decides when an emit is unknown. */
+/** How long a publish and its repeats may take in all. No shorter than the longest publish deadline, so the dispatcher's deadline, not the client's, decides when an emit is unknown. */
 export const PUBLISH_REQUEST_TIMEOUT_MS = MAX_PUBLISH_DEADLINE_MS;
 
 /** How long a deduplicated publish waits before it repeats a publish the server answered as a duplicate still in process. */
@@ -175,24 +175,28 @@ export class NatsBroker implements Broker {
 			? { msgID: `${eventId.producer}:${eventId.value}` }
 			: {};
 		const startedAt = this.instance.clock.monotonicNow();
+		let timeoutMs = PUBLISH_REQUEST_TIMEOUT_MS;
 		for (;;) {
 			try {
 				await session.client.publish(topicSubject(topic), body, {
 					expect: { streamName: stream },
-					timeout: PUBLISH_REQUEST_TIMEOUT_MS,
+					timeout: timeoutMs,
 					...deduplicated,
 				});
 				return;
 			} catch (cause) {
-				const elapsedMs = this.instance.clock.monotonicNow() - startedAt;
-				if (
-					!duplicateInProcess(cause) ||
-					elapsedMs >= PUBLISH_REQUEST_TIMEOUT_MS
-				)
+				if (!duplicateInProcess(cause))
 					throw await this.publishFailure(session, stream, eventId, cause);
-			}
 
-			await this.elapsed(IN_PROCESS_RETRY_DELAY_MS);
+				await this.elapsed(IN_PROCESS_RETRY_DELAY_MS);
+				timeoutMs =
+					PUBLISH_REQUEST_TIMEOUT_MS -
+					(this.instance.clock.monotonicNow() - startedAt);
+				if (timeoutMs <= 0)
+					throw await this.publishFailure(session, stream, eventId, cause);
+				if (!session.state.connected)
+					throw new PublishRefusedError("disconnected", eventId);
+			}
 		}
 	}
 

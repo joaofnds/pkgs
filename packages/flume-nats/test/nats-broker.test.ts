@@ -86,13 +86,18 @@ import {
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { NatsBrokerAlreadyConnectedError, natsBroker } from "../src/index";
-import { NatsBroker } from "../src/nats-broker";
+import {
+	IN_PROCESS_RETRY_DELAY_MS,
+	NatsBroker,
+	PUBLISH_REQUEST_TIMEOUT_MS,
+} from "../src/nats-broker";
 import {
 	consumerName,
 	gapRecordSubject,
 	instancePositionName,
 	lossRecordSubject,
 	TOPOLOGY_STREAM,
+	topicSubject,
 } from "../src/nats-names";
 import {
 	JetStreamSession,
@@ -303,12 +308,15 @@ describe("NatsBroker", () => {
 		return broker;
 	}
 
-	async function connectedDeduplicating(): Promise<Broker> {
+	async function connectedDeduplicating(
+		clock: Clock = new SystemClock(),
+		server = brokerUrl(),
+	): Promise<Broker> {
 		const broker = natsBroker({
-			servers: [brokerUrl()],
+			servers: [server],
 			replicas: 1,
 			deduplication: true,
-		})(createFlumeInstance({ clock: new SystemClock(), random }));
+		})(createFlumeInstance({ clock, random }));
 		brokers.push(broker);
 
 		await broker.connect(new AbortController().signal);
@@ -1145,6 +1153,38 @@ describe("NatsBroker", () => {
 	});
 
 	describe("publish", () => {
+		/** Answers each publish to the topic as JetStream answers a message id whose first message has not reached its quorum, until silenced. */
+		async function inProcessAnswers(topic: Topic) {
+			const connection = await connect({ servers: brokerUrl() });
+			let answering = true;
+			let requests = 0;
+			connection.subscribe(topicSubject(topic), {
+				callback: (_, request) => {
+					requests++;
+					if (!answering) return;
+					request.respond(
+						JSON.stringify({
+							error: {
+								code: 503,
+								err_code: 10158,
+								description: "duplicate message id is in process",
+							},
+						}),
+					);
+				},
+			});
+			await connection.flush();
+			return {
+				get requests() {
+					return requests;
+				},
+				silence() {
+					answering = false;
+				},
+				[Symbol.asyncDispose]: () => connection.close(),
+			};
+		}
+
 		it("stores an event published twice once, under the message ID of its namespace and event id, with deduplication on", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedDeduplicating();
@@ -1168,6 +1208,76 @@ describe("NatsBroker", () => {
 
 			expect(await messageIds(token)).toEqual(["", ""]);
 		});
+
+		it("gives up a publish still in process once 10 s have passed since its first attempt, cutting short the wait of its last request", async () => {
+			const { topic } = uniqueTopic();
+			const clock = new FakeClock();
+			const broker = await connectedDeduplicating(clock);
+			await using responder = await inProcessAnswers(topic);
+			const idle = clock.pendingTimers;
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+			const publishing = broker
+				.publish(topic, new Uint8Array([1]), eventId)
+				.then(
+					() => "published",
+					(error: unknown) => error,
+				);
+			await pollUntil(
+				"the broker waits to repeat the publish",
+				() => clock.pendingTimers > idle,
+				5_000,
+			);
+			responder.silence();
+
+			clock.advance(PUBLISH_REQUEST_TIMEOUT_MS - IN_PROCESS_RETRY_DELAY_MS / 2);
+			const silencedAt = performance.now();
+			const failure = await publishing;
+			const waitedMs = performance.now() - silencedAt;
+
+			expect({ failure, requests: responder.requests }).toEqual({
+				failure: expect.any(TimeoutError),
+				requests: 2,
+			});
+			expect(waitedMs).toBeLessThan(1_000);
+		}, 20_000);
+
+		it("refuses a publish still in process as disconnected once its connection drops, so its repeat does not queue", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const { topic } = uniqueTopic();
+			const clock = new FakeClock();
+			const broker = await connectedDeduplicating(clock, proxy.url);
+			await using _ = await inProcessAnswers(topic);
+			const idle = clock.pendingTimers;
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+			const publishing = broker
+				.publish(topic, new Uint8Array([1]), eventId)
+				.then(
+					() => "published",
+					(error: unknown) => error,
+				);
+			await pollUntil(
+				"the broker waits to repeat the publish",
+				() => clock.pendingTimers > idle,
+				5_000,
+			);
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the broker reads disconnected",
+				() => !broker.connected,
+				5_000,
+			);
+
+			clock.advance(IN_PROCESS_RETRY_DELAY_MS);
+
+			expect(await publishing).toEqual(
+				expect.objectContaining({
+					constructor: PublishRefusedError,
+					reason: "disconnected",
+					eventId,
+				}),
+			);
+		}, 20_000);
 
 		it("refuses as disconnected while the server is unreachable, so nothing queues", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
