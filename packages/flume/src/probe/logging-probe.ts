@@ -26,9 +26,10 @@ export class LoggingProbe implements Probe {
 	subscriptionEnded(
 		event: SubscriptionEndObservation,
 	): void | PromiseLike<void> {
+		const { cause, ...ended } = event;
 		return this.logger.error("flume.subscription_ended", {
-			...event,
-			cause: event.cause.message,
+			...ended,
+			...(cause === undefined ? {} : { cause: cause.message }),
 		});
 	}
 

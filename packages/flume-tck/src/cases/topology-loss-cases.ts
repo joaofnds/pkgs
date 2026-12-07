@@ -73,7 +73,7 @@ export const topologyLossCases = {
 						({ subscription, reason, cause }) => ({
 							subscription,
 							reason,
-							cause: cause.name,
+							cause: cause?.name,
 						}),
 					),
 					audit: auditHandler.events.items.map((event) => event.id),

@@ -195,6 +195,24 @@ describe(GuardedProbe, () => {
 		);
 	});
 
+	it("reports an ended subscription's cause", () => {
+		probe.subscriptionEnded(
+			{ status: "terminal", reason: "failed", cause: new Error("reset") },
+			sub,
+		);
+
+		expect(delegate.subscriptionEndings[0].cause).toEqual({
+			name: "Error",
+			message: "reset",
+		});
+	});
+
+	it("reports no cause for a subscription that ended without one", () => {
+		probe.subscriptionEnded({ status: "terminal", reason: "retired" }, sub);
+
+		expect(delegate.subscriptionEndings[0]).not.toHaveProperty("cause");
+	});
+
 	it.each(Object.entries(members))(
 		"swallows an error the delegate throws from %s",
 		async (_, { call }) => {

@@ -211,6 +211,44 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
+	it("logs an ended subscription at error with its reason and the cause's message", () => {
+		probe.subscriptionEnded({
+			reason: "failed",
+			topic: "orders",
+			subscription: "charge",
+			cause: { name: "Error", message: "connection reset" },
+		});
+
+		expect(logger.lines).toEqual([
+			{
+				level: "error",
+				event: "flume.subscription_ended",
+				fields: {
+					reason: "failed",
+					topic: "orders",
+					subscription: "charge",
+					cause: "connection reset",
+				},
+			},
+		]);
+	});
+
+	it("logs an ended subscription without a cause when it ended without one", () => {
+		probe.subscriptionEnded({
+			reason: "retired",
+			topic: "orders",
+			subscription: "charge",
+		});
+
+		expect(logger.lines).toEqual([
+			{
+				level: "error",
+				event: "flume.subscription_ended",
+				fields: { reason: "retired", topic: "orders", subscription: "charge" },
+			},
+		]);
+	});
+
 	it("logs a failed topology re-read at error with the entry and the cause's message", () => {
 		probe.topologyRereadFailed({
 			topic: "orders",

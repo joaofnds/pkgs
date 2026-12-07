@@ -63,7 +63,7 @@ export interface SubscriptionEndObservation {
 	readonly subscription?: string;
 	readonly namespace?: string;
 	readonly delivery?: DeliveryMode;
-	readonly cause: FailureObservation;
+	readonly cause?: FailureObservation;
 }
 
 export interface TopologyDriftObservation {
@@ -100,7 +100,7 @@ export interface ParkedExpiryObservation {
 }
 
 export interface Probe {
-	/** The subscription ended without a stop request, and the others keep running. `status()` shows it ended with the same cause. */
+	/** The subscription ended without a stop request. Once the instance has started, the others keep running; an end during `start()` fails the start, which stops the others. The event carries a cause when the end had one, and `status()` shows it ended with the same cause. */
 	subscriptionEnded?(event: SubscriptionEndObservation): void;
 	topologyDrift?(drift: TopologyDriftObservation): void;
 	topologyRereadFailed?(failure: TopologyRereadFailureObservation): void;

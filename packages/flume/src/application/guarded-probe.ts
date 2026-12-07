@@ -65,7 +65,9 @@ export class GuardedProbe {
 					subscription: sub?.name,
 					namespace: sub?.namespace,
 					delivery: sub?.delivery,
-					cause: observeFailure(failure.cause),
+					...(failure.cause === undefined
+						? {}
+						: { cause: observeFailure(failure.cause) }),
 				}),
 			),
 		);
