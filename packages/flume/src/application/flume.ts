@@ -254,13 +254,17 @@ export class Flume {
 		});
 	}
 
-	private consumingWorker(options: {
-		codec: Codec;
-		clock: Clock;
-		random: Random;
-		probe: Probe;
+	private consumingWorker({
+		codec,
+		clock,
+		random,
+		probe,
+	}: {
+		readonly codec: Codec;
+		readonly clock: Clock;
+		readonly random: Random;
+		readonly probe: Probe;
 	}): Worker {
-		const { codec, clock, random, probe } = options;
 		const endingOf = (subscription: Subscription) =>
 			this.declarer.endingOf(subscription);
 
