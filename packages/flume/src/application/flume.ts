@@ -40,10 +40,6 @@ import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
 import { createFlumeInstance } from "./create-flume-instance";
 import {
-	DeadlineExceededError,
-	DeadlineOperation,
-} from "./deadline-exceeded-error";
-import {
 	DeclarationIncompleteError,
 	UndeclaredTarget,
 } from "./declaration-incomplete-error";
@@ -71,6 +67,7 @@ import {
 	DeadlineTimer,
 	ReservedDeadline,
 	ReservedTimers,
+	startDeadline,
 } from "./reserved-deadline";
 import { RetentionSweeper } from "./retention-sweeper";
 import { RollbackFailedError } from "./rollback-failed-error";
@@ -422,6 +419,7 @@ export class Flume {
 
 		this.started = true;
 		const timers = new ReservedDeadline("start", deadlineMs).start(this.clock);
+
 		return this.occupy(
 			this.within(timers, signal, (bounded) =>
 				this.run(declare, bounded, timers),
@@ -453,8 +451,11 @@ export class Flume {
 					this.declarer.declare(this.declaration(), { recreate: recreated });
 
 		return this.occupy(
-			this.within(this.deadline("declare", deadlineMs), signal, (bounded) =>
-				this.whileConnected(bounded, () => this.declareOnce(declaring)),
+			this.within(
+				startDeadline(this.clock, "declare", deadlineMs),
+				signal,
+				(bounded) =>
+					this.whileConnected(bounded, () => this.declareOnce(declaring)),
 			),
 		);
 	}
@@ -475,8 +476,11 @@ export class Flume {
 		const retirements = targets.map((target) => this.retirement(target));
 
 		return this.occupy(
-			this.within(this.deadline("retire", deadlineMs), signal, (bounded) =>
-				this.whileConnected(bounded, () => this.retireOnce(retirements)),
+			this.within(
+				startDeadline(this.clock, "retire", deadlineMs),
+				signal,
+				(bounded) =>
+					this.whileConnected(bounded, () => this.retireOnce(retirements)),
 			),
 		);
 	}
@@ -592,7 +596,7 @@ export class Flume {
 			after === undefined ? { limit } : { limit, after };
 
 		return this.within(
-			this.deadline(operation, deadlineMs),
+			startDeadline(this.clock, operation, deadlineMs),
 			signal,
 			async (bounded) => {
 				bounded.throwIfAborted();
@@ -841,17 +845,6 @@ export class Flume {
 		return this.subscriptions.filter(
 			(subscription) => subscription.key() === key,
 		);
-	}
-
-	private deadline(
-		operation: DeadlineOperation,
-		deadlineMs: number,
-	): DeadlineTimer {
-		const deadline = new AbortController();
-		const cancel = this.clock.after(deadlineMs, () =>
-			deadline.abort(new DeadlineExceededError({ operation, deadlineMs })),
-		);
-		return { deadline: deadline.signal, cancel };
 	}
 
 	private async run(
