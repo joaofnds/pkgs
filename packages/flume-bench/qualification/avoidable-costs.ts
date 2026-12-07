@@ -43,8 +43,7 @@ function spread(samples: ReturnType<typeof latencySummary>[]) {
 }
 
 async function awaitedMicros(
-	warmup: number,
-	count: number,
+	{ warmup, count }: { readonly warmup: number; readonly count: number },
 	operation: () => Promise<unknown>,
 ) {
 	for (let i = 0; i < warmup; i++) await operation();
@@ -117,7 +116,7 @@ async function corePath(size: number) {
 	const payload = "x".repeat(size - 2);
 
 	try {
-		return await awaitedMicros(2000, 5000, async () => {
+		return await awaitedMicros({ warmup: 2000, count: 5000 }, async () => {
 			await flume.emit("costs", payload);
 			await broker.idle();
 			server.published.splice(0);
@@ -145,9 +144,12 @@ async function redisCosts() {
 
 		for (const size of sizes) {
 			const body = Buffer.alloc(size, 120);
-			xadd[size] = await awaitedMicros(200, 1000, async () => {
-				await client.xAdd("costs:rtt", "*", { payload: body });
-			});
+			xadd[size] = await awaitedMicros(
+				{ warmup: 200, count: 1000 },
+				async () => {
+					await client.xAdd("costs:rtt", "*", { payload: body });
+				},
+			);
 			await client.del("costs:rtt");
 		}
 
@@ -174,12 +176,12 @@ async function pendingPage(client: ReturnType<typeof redisClient>) {
 	assert.equal(pending.length, 4, "a page of four pending entries");
 
 	return {
-		pendingPageById: await awaitedMicros(500, 2000, () =>
+		pendingPageById: await awaitedMicros({ warmup: 500, count: 2000 }, () =>
 			Promise.all(
 				ids.map((id) => client.xPendingRange(stream, "g", id, id, 1)),
 			),
 		),
-		pendingPageByRange: await awaitedMicros(500, 2000, () =>
+		pendingPageByRange: await awaitedMicros({ warmup: 500, count: 2000 }, () =>
 			client.xPendingRange(stream, "g", ids[0], ids[3], 4),
 		),
 	};
@@ -210,7 +212,7 @@ async function natsCosts() {
 		const publish: Record<number, ReturnType<typeof spread>> = {};
 		for (const size of sizes) {
 			const body = Buffer.alloc(size, 120);
-			publish[size] = await awaitedMicros(200, 1000, () =>
+			publish[size] = await awaitedMicros({ warmup: 200, count: 1000 }, () =>
 				js.publish("costs.rtt", body),
 			);
 			await manager.streams.purge("COSTS");
@@ -242,7 +244,7 @@ async function fetchOne(
 	);
 	const consumer = await js.consumers.get("COSTS_PULL", "puller");
 
-	return awaitedMicros(500, 1000, async () => {
+	return awaitedMicros({ warmup: 500, count: 1000 }, async () => {
 		const messages = await consumer.fetch({ max_messages: 1, expires: 2000 });
 
 		let received = 0;

@@ -68,10 +68,12 @@ function loaded() {
 	return {
 		"@joaofnds/flume": packageRoot("@joaofnds/flume"),
 		redis,
-		"@redis/client": packageRoot("@redis/client", redis),
+		"@redis/client": packageRoot("@redis/client", { from: redis }),
 		"@nats-io/jetstream": packageRoot("@nats-io/jetstream"),
 		"@nats-io/transport-node": transport,
-		"@nats-io/nats-core": packageRoot("@nats-io/nats-core", transport),
+		"@nats-io/nats-core": packageRoot("@nats-io/nats-core", {
+			from: transport,
+		}),
 	};
 }
 export function environment() {

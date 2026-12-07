@@ -21,7 +21,10 @@ function nameAt(directory: string): unknown {
 
 // `from` resolves a transitive package as its dependent loads it, so the
 // recorded copy is the one that ran.
-export function packageRoot(name: string, from?: string): string {
+export function packageRoot(
+	name: string,
+	{ from }: { readonly from?: string } = {},
+): string {
 	let current = dirname(
 		require.resolve(name, from ? { paths: [from] } : undefined),
 	);

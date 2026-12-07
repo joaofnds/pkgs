@@ -24,7 +24,7 @@ async function provenance(lab: LocalBrokerLab) {
 		[
 			packageRoot("@nats-io/jetstream"),
 			transport,
-			packageRoot("@nats-io/nats-core", transport),
+			packageRoot("@nats-io/nats-core", { from: transport }),
 		].map((root) => {
 			const { name, version } = packageManifest(root);
 			return [name, version];
