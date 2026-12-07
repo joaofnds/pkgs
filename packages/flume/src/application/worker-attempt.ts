@@ -315,6 +315,7 @@ export class WorkerAttempt {
 		this.dropped();
 		this.probe.dropped(this.report, cause);
 	}
+
 	private async parkExtended(
 		destination: ParkingAddress,
 		frame: Bytes,
