@@ -4707,7 +4707,7 @@ describe("RedisBroker", () => {
 				undefined,
 				"rejected",
 			]);
-		}, 5_000);
+		});
 	});
 
 	describe("when a close outlasts its signal", () => {

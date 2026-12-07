@@ -1701,7 +1701,7 @@ describe(NatsRetentionSweep, () => {
 				failure: new LossRecordContendedError(lossRecordSubject(topic)),
 				totals: undefined,
 			});
-		}, 10_000);
+		});
 
 		it("sweeps the topic as if no loss had been recorded", async () => {
 			const topic = uniqueTopic();
