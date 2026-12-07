@@ -115,8 +115,8 @@ describe(Flume, () => {
 				"probe.consumerEnded",
 			],
 			[
-				"a consumer end policy that is not a function",
-				{ onConsumerEnded: "stop" },
+				"a consumer end policy, which it no longer takes",
+				{ onConsumerEnded: () => "stop" },
 				"onConsumerEnded",
 			],
 		])("refuses %s, naming it", (_, options, field) => {

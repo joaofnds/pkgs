@@ -6,7 +6,6 @@ import { BrokerFactory } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
 import { PortMembers, validatePort } from "./validate-port";
-import { ConsumerEndPolicy } from "./worker-run";
 
 export interface FlumeOptions {
 	readonly namespace: string;
@@ -17,7 +16,6 @@ export interface FlumeOptions {
 	readonly probe?: Probe;
 	readonly publishDeadlineMs?: number;
 	readonly stopDeadlineMs?: number;
-	readonly onConsumerEnded?: ConsumerEndPolicy;
 }
 
 const CODEC_MEMBERS: PortMembers<Codec> = {
@@ -68,7 +66,6 @@ export function validateFlumeOptions(options: FlumeOptions): void {
 		probe,
 		publishDeadlineMs,
 		stopDeadlineMs,
-		onConsumerEnded,
 		...unsupported
 	} = options;
 	refuseUnsupportedOptions(unsupported);
@@ -82,9 +79,4 @@ export function validateFlumeOptions(options: FlumeOptions): void {
 	if (random !== undefined)
 		validatePort("random", "Random", random, RANDOM_MEMBERS);
 	if (probe !== undefined) validatePort("probe", "Probe", probe, PROBE_MEMBERS);
-	if (onConsumerEnded !== undefined && typeof onConsumerEnded !== "function")
-		throw new InvalidFlumeConfigurationError({
-			field: "onConsumerEnded",
-			requirement: "a function that picks how an ended consumer is handled",
-		});
 }

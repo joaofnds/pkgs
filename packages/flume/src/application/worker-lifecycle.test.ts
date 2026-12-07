@@ -4,7 +4,6 @@ import { TopicSettings } from "../domain/topology-entry";
 import {
 	type Consumer,
 	ConsumerBindingError,
-	type ConsumerEndPolicy,
 	ConsumerLifetime,
 	DeliveryMode,
 	Envelope,
@@ -119,11 +118,7 @@ describe(Worker, () => {
 	describe("lifetime", () => {
 		let runs: Worker[];
 
-		function worker(
-			consumer: Consumer,
-			policy?: ConsumerEndPolicy,
-			probe: Probe = new FakeProbe(),
-		) {
+		function worker(consumer: Consumer, probe: Probe = new FakeProbe()) {
 			const clock = new FakeClock();
 			const run = new Worker(
 				consumer,
@@ -133,7 +128,6 @@ describe(Worker, () => {
 				new FakeRandom(),
 				probe,
 				() => {},
-				policy,
 			);
 			runs.push(run);
 			return run;
@@ -369,7 +363,6 @@ describe(Worker, () => {
 							throw refusal;
 						},
 					}),
-					undefined,
 					probe,
 				);
 				sibling = run.register(subscription("sibling"));
@@ -417,11 +410,7 @@ describe(Worker, () => {
 			beforeEach(async () => {
 				probe = new FakeProbe();
 				const waiting = subscription("waiting");
-				const run = worker(
-					bySubscription({ sibling: () => handle() }),
-					undefined,
-					probe,
-				);
+				const run = worker(bySubscription({ sibling: () => handle() }), probe);
 				sibling = run.register(subscription("sibling"));
 				lost = run.register(waiting);
 				await run.start({
@@ -457,7 +446,7 @@ describe(Worker, () => {
 			it("leaves it stopped without reporting an end", async () => {
 				const probe = new FakeProbe();
 				const waiting = subscription("waiting");
-				const run = worker(bySubscription({}), undefined, probe);
+				const run = worker(bySubscription({}), probe);
 				const health = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
@@ -481,7 +470,7 @@ describe(Worker, () => {
 			it("leaves it stopped without reporting an end", async () => {
 				const probe = new FakeProbe();
 				const waiting = subscription("waiting");
-				const run = worker(bySubscription({}), undefined, probe);
+				const run = worker(bySubscription({}), probe);
 				const health = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
@@ -517,7 +506,6 @@ describe(Worker, () => {
 							return preparing.promise;
 						},
 					}),
-					undefined,
 					probe,
 				);
 				const health = run.register(waiting);
@@ -766,28 +754,6 @@ describe(Worker, () => {
 						},
 					},
 				],
-			});
-		});
-
-		it("applies a host stop decision to a local end", async () => {
-			const local = handle();
-			const run = worker(
-				{
-					async prepare() {
-						return local;
-					},
-				},
-				() => "stop",
-			);
-			run.register(subscription("affected"));
-			await run.start();
-
-			local.lifetime.fail("lost");
-
-			expect(await run.ended).toMatchObject({
-				status: "terminal",
-				reason: "lost",
-				subscription: "affected",
 			});
 		});
 
@@ -1071,61 +1037,6 @@ describe(Worker, () => {
 			});
 		});
 
-		describe("when the host policy throws", () => {
-			const cause = new Error("missing durable");
-			let probe: FakeProbe;
-			let binding: ReturnType<typeof handle>;
-			let sub: SubscriptionHealth;
-			let run: Worker;
-
-			beforeEach(async () => {
-				probe = new FakeProbe();
-				binding = handle();
-				run = worker(
-					{
-						async prepare() {
-							return binding;
-						},
-					},
-					() => {
-						throw new Error("policy broke");
-					},
-					probe,
-				);
-				sub = run.register(subscription("affected"));
-				await run.start();
-			});
-
-			it("isolates the failed subscription", async () => {
-				binding.lifetime.fail("lost", cause);
-
-				expect(await sub.terminal).toMatchObject({
-					name: "affected",
-					reason: "lost",
-					cause,
-				});
-			});
-
-			it("reports the policy failure", async () => {
-				binding.lifetime.fail("lost", cause);
-
-				await sub.terminal;
-
-				expect(probe.policyFailures).toEqual([
-					{ name: "Error", message: "policy broke" },
-				]);
-			});
-
-			it("keeps the worker running until it is stopped", async () => {
-				binding.lifetime.fail("lost", cause);
-				await sub.terminal;
-
-				await run.stop();
-
-				expect(await run.ended).toMatchObject({ status: "stopped" });
-			});
-		});
-
 		describe("when a subscription observer stops the worker after an activation failure", () => {
 			const fault = new Error("cannot pull");
 			let notifications: unknown[];
@@ -1134,19 +1045,16 @@ describe(Worker, () => {
 
 			beforeEach(() => {
 				notifications = [];
-				run = worker(
-					{
-						async prepare() {
-							return {
-								...handle(),
-								async activate() {
-									throw fault;
-								},
-							};
-						},
+				run = worker({
+					async prepare() {
+						return {
+							...handle(),
+							async activate() {
+								throw fault;
+							},
+						};
 					},
-					() => "stop",
-				);
+				});
 				sub = run.register(subscription("billing"));
 				sub.observeTerminal((outcome) => {
 					notifications.push(outcome);
@@ -1154,13 +1062,15 @@ describe(Worker, () => {
 				});
 			});
 
-			it("ends terminal with the activation failure", async () => {
+			it("ends the subscription with the activation failure and the worker stopped, since the observer asked for the stop", async () => {
 				await run.start();
 
-				expect(await run.ended).toMatchObject({
-					status: "terminal",
-					cause: fault,
-					subscription: "billing",
+				expect({
+					subscription: await sub.terminal,
+					worker: await run.ended,
+				}).toMatchObject({
+					subscription: { status: "terminal", cause: fault, name: "billing" },
+					worker: { status: "stopped" },
 				});
 			});
 
@@ -1173,44 +1083,24 @@ describe(Worker, () => {
 
 		describe("when a reentrant subscription observer stops the worker after a local failure", () => {
 			let local: ReturnType<typeof handle>;
-			let decisions: string[];
 			let run: Worker;
 
 			beforeEach(async () => {
 				local = handle();
-				decisions = [];
-				run = worker(
-					{
-						async prepare() {
-							return local;
-						},
+				run = worker({
+					async prepare() {
+						return local;
 					},
-					(failure) => {
-						decisions.push(failure.reason);
-						return "stop";
-					},
-				);
+				});
 				const sub = run.register(subscription("billing"));
 				sub.observeTerminal(() => run.stop());
 				await run.start();
 			});
 
-			it("ends terminal with the local failure", async () => {
+			it("ends stopped, since the observer asked for the stop", async () => {
 				local.lifetime.fail("refused");
 
-				expect(await run.ended).toMatchObject({
-					status: "terminal",
-					reason: "refused",
-					subscription: "billing",
-				});
-			});
-
-			it("consults the end policy once", async () => {
-				local.lifetime.fail("refused");
-
-				await run.ended;
-
-				expect(decisions).toEqual(["refused"]);
+				expect(await run.ended).toEqual({ status: "stopped" });
 			});
 		});
 

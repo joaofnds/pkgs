@@ -14,7 +14,7 @@ import { ServerClock } from "./server-clock";
 import { TopicRetention } from "./topic-retention";
 import { TopologyEnd } from "./topology-end";
 import { WorkerAttempt } from "./worker-attempt";
-import { ConsumerEndPolicy, StartPlan, WorkerRun } from "./worker-run";
+import { StartPlan, WorkerRun } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
 export class Worker {
@@ -30,7 +30,6 @@ export class Worker {
 		private readonly random: Random,
 		probe: Probe,
 		lost: (sub: Subscription, resource: LostResource) => void,
-		onConsumerEnded?: ConsumerEndPolicy,
 	) {
 		this.probe = new GuardedProbe(probe);
 		this.retention = new TopicRetention(serverClock);
@@ -51,7 +50,6 @@ export class Worker {
 				).process(),
 			this.probe,
 			lost,
-			onConsumerEnded,
 		);
 	}
 

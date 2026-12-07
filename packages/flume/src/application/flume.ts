@@ -70,7 +70,6 @@ import { ServerClock } from "./server-clock";
 import { StopFailedError } from "./stop-failed-error";
 import { TopologyObservation } from "./topology-observation";
 import { Worker } from "./worker";
-import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
 export interface SubscribeOptions {
@@ -219,7 +218,6 @@ export class Flume {
 			clock,
 			random,
 			probe,
-			onConsumerEnded: props.onConsumerEnded,
 		});
 		this.declarationWait = this.waitingDeclaration({
 			keeps: "declaration",
@@ -249,7 +247,6 @@ export class Flume {
 		clock: Clock;
 		random: Random;
 		probe: Probe;
-		onConsumerEnded?: ConsumerEndPolicy;
 	}): Worker {
 		const { codec, clock, random, probe } = options;
 		const endingOf = (subscription: Subscription) =>
@@ -279,7 +276,6 @@ export class Flume {
 			(subscription, resource) => {
 				void this.sweeper.lost(subscription, resource);
 			},
-			options.onConsumerEnded,
 		);
 	}
 

@@ -45,10 +45,6 @@ export interface StartPlan {
 	readonly terms: ReadonlyMap<string, SubscriptionTerms>;
 	readonly retentions: ReadonlyMap<string, TopicSettings>;
 }
-export type ConsumerEndPolicy = (
-	failure: WorkerFailure,
-) => "stop" | "isolate" | undefined;
-
 export class WorkerRun {
 	private readonly subscriptions = new Map<string, WorkerSubscription>();
 	private readonly governing = new Map<string, GoverningTerms>();
@@ -73,7 +69,6 @@ export class WorkerRun {
 		) => Promise<void>,
 		private readonly probe: GuardedProbe,
 		private readonly lost: (sub: Subscription, resource: LostResource) => void,
-		private readonly policy?: ConsumerEndPolicy,
 	) {}
 
 	status() {
@@ -315,31 +310,13 @@ export class WorkerRun {
 		if (binding && outcome.reason === "lost")
 			for (const resource of lostWith(outcome.cause))
 				this.lost(binding.sub, resource);
-		const action = this.decide(outcome);
-		if (this.open && action !== "stop") {
+		if (this.open) {
 			void binding?.close().catch(() => {});
 			return;
 		}
 
 		this.failure ??= outcome;
 		void this.stop().catch(() => {});
-	}
-
-	private decide(outcome: WorkerFailure): ReturnType<ConsumerEndPolicy> {
-		try {
-			const action: unknown = this.policy?.(outcome);
-			if (action === "stop" || action === "isolate" || action === undefined)
-				return action;
-
-			this.probe.policyFailed(
-				new TypeError(
-					'onConsumerEnded must return "stop", "isolate" or nothing, synchronously',
-				),
-			);
-			void Promise.resolve(action).catch(() => {});
-		} catch (cause) {
-			this.probe.policyFailed(cause);
-		}
 	}
 
 	stop(): Promise<void> {
