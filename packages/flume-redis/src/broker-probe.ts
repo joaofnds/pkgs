@@ -1,47 +1,12 @@
 import { FailureObservation } from "@joaofnds/flume";
-import { ConsumerStall } from "./consumer-stall";
-import { ConsumerStop } from "./consumer-stop";
-
-export interface RedisParkingIncident {
-	readonly id: string;
-	readonly level: "error";
-	readonly sink: string;
-	readonly status: "open" | "resolved";
-	readonly openedAt: number;
-	readonly resolvedAt?: number;
-	readonly operation: string;
-	readonly issue: string;
-}
-
-export interface RedisDeliveryIssue {
-	readonly stream: string;
-	readonly group: string;
-	readonly id: string;
-	readonly reason:
-		| "trimmed-pending"
-		| "missing-pending"
-		| "changed-owner"
-		| "invalid-count"
-		| "oversized"
-		| "dispatch-failed";
-}
-
-export interface RedisDeliveryGap {
-	readonly stream: string;
-	readonly group: string;
-	readonly after: string;
-	readonly through: string;
-	readonly missed: number | "unknown";
-}
 
 export interface RedisUnreachableConfirmation {
 	readonly replicas: number;
 	readonly connected: number;
 }
 
+/** The connection events doc-79 Observability names, and the three reports of a start that found the server unable to keep a guarantee. */
 export interface BrokerProbe<Failure = FailureObservation> {
-	parkingIncident?(incident: RedisParkingIncident): void;
-	policyFailed?(cause: Failure): void;
 	/** The server refused to report its stream node size, so start could not check that the sweep's trims stay bounded. */
 	nodeSizeUnknown?(cause: Failure): void;
 	/** Fewer replicas are connected at start than `confirm: { replicas }` asks for, so every emit waits out its confirmation until enough connect. */
@@ -51,12 +16,4 @@ export interface BrokerProbe<Failure = FailureObservation> {
 	connected(): void;
 	disconnected(): void;
 	reconnected(): void;
-	connectionAbandoned(error: Failure): void;
-	deliveryIssue?(issue: RedisDeliveryIssue): void;
-	deliveryGap?(gap: RedisDeliveryGap): void;
-	reclaimed(count: number): void;
-	reclaimFailed(error: Failure): void;
-	healthCheckFailed(error: Failure): void;
-	consumerStalled(stall: ConsumerStall<Failure>): void;
-	consumerStopped(stop: ConsumerStop<Failure>): void;
 }

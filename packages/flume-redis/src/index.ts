@@ -1,7 +1,5 @@
 export * from "./append-only-file-required-error";
 export * from "./broker-probe";
-export * from "./consumer-stall";
-export * from "./consumer-stop";
 export * from "./guarded-broker-probe";
 export * from "./invalid-redis-entry-error";
 export * from "./logging-broker-probe";

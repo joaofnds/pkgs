@@ -32,19 +32,9 @@ const PROBE_MEMBERS: PortMembers<BrokerProbe> = {
 	connected: "required",
 	disconnected: "required",
 	reconnected: "required",
-	connectionAbandoned: "required",
-	reclaimed: "required",
-	reclaimFailed: "required",
-	healthCheckFailed: "required",
-	consumerStalled: "required",
-	consumerStopped: "required",
-	parkingIncident: "optional",
-	policyFailed: "optional",
 	nodeSizeUnknown: "optional",
 	confirmUnreachable: "optional",
 	memoryUnbounded: "optional",
-	deliveryIssue: "optional",
-	deliveryGap: "optional",
 };
 
 export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {

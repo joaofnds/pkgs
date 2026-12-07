@@ -21,13 +21,13 @@ describe(redisBroker, () => {
 			["a null probe", { url, probe: null }, "probe"],
 			[
 				"a probe missing a required member",
-				{ url, probe: probeWith({ consumerStopped: undefined }) },
-				"probe.consumerStopped",
+				{ url, probe: probeWith({ reconnected: undefined }) },
+				"probe.reconnected",
 			],
 			[
 				"a probe whose optional member is not a function",
-				{ url, probe: probeWith({ deliveryGap: 1 }) },
-				"probe.deliveryGap",
+				{ url, probe: probeWith({ memoryUnbounded: 1 }) },
+				"probe.memoryUnbounded",
 			],
 			[
 				"an option the adapter does not have",
@@ -53,12 +53,6 @@ function probeWith(members) {
 		connected: ignore,
 		disconnected: ignore,
 		reconnected: ignore,
-		connectionAbandoned: ignore,
-		reclaimed: ignore,
-		reclaimFailed: ignore,
-		healthCheckFailed: ignore,
-		consumerStalled: ignore,
-		consumerStopped: ignore,
 		...members,
 	};
 }

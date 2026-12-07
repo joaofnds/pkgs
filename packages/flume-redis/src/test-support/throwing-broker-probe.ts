@@ -10,30 +10,6 @@ export class ThrowingBrokerProbe implements BrokerProbe {
 	reconnected(): void {
 		throw new Error("broker probe boom");
 	}
-	connectionAbandoned(): void {
-		throw new Error("broker probe boom");
-	}
-	reclaimed(): void {
-		throw new Error("broker probe boom");
-	}
-	reclaimFailed(): void {
-		throw new Error("broker probe boom");
-	}
-	healthCheckFailed(): void {
-		throw new Error("broker probe boom");
-	}
-	consumerStalled(): void {
-		throw new Error("broker probe boom");
-	}
-	consumerStopped(): void {
-		throw new Error("broker probe boom");
-	}
-	parkingIncident(): void {
-		throw new Error("broker probe boom");
-	}
-	policyFailed(): void {
-		throw new Error("broker probe boom");
-	}
 	nodeSizeUnknown(): void {
 		throw new Error("broker probe boom");
 	}
@@ -41,12 +17,6 @@ export class ThrowingBrokerProbe implements BrokerProbe {
 		throw new Error("broker probe boom");
 	}
 	memoryUnbounded(): void {
-		throw new Error("broker probe boom");
-	}
-	deliveryIssue(): void {
-		throw new Error("broker probe boom");
-	}
-	deliveryGap(): void {
 		throw new Error("broker probe boom");
 	}
 }
