@@ -210,9 +210,9 @@ export class ContractFixture {
 		const [used] = await Promise.allSettled([use(brokers)]);
 		const failures = rejections([used, ...(await this.closed(brokers))]);
 
-		if (used.status === "rejected" || failures.length > 0)
-			throw new AggregateError(failures, "the direct brokers did not finish");
-		return used.value;
+		if (failures.length === 0 && used.status === "fulfilled") return used.value;
+		if (failures.length === 1 && used.status === "rejected") throw used.reason;
+		throw new AggregateError(failures, "the direct brokers did not finish");
 	}
 
 	private closed(
