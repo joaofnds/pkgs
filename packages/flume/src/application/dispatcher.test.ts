@@ -1,21 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { Envelope } from "../domain/envelope";
+import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import {
 	type Bytes,
 	type Codec,
-	DeclaredTopics,
-	Declarer,
-	Dispatcher,
-	Envelope,
 	EventId,
 	InvalidEnvelopeError,
 	InvalidFlumeConfigurationError,
 	InvalidNameError,
 	JsonCodec,
-	MAX_PAYLOAD_BYTES,
 	type Probe,
-	PUBLISH_WINDOW_MAX_BYTES,
-	PUBLISH_WINDOW_MAX_COUNT,
 	type Publisher,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -36,6 +31,13 @@ import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { FakeTopologyStore, UNGUARDED } from "../testing/fake-topology-store";
 import { ThrowingProbe } from "../testing/throwing-probe";
+import { DeclaredTopics } from "./declared-topics";
+import { Declarer } from "./declarer";
+import { Dispatcher } from "./dispatcher";
+import {
+	PUBLISH_WINDOW_MAX_BYTES,
+	PUBLISH_WINDOW_MAX_COUNT,
+} from "./publish-window";
 
 class FailingPublisher implements Publisher {
 	constructor(private readonly error: Error) {}

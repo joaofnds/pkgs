@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { Envelope } from "../domain/envelope";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { TopicSettings } from "../domain/topology-entry";
 import {
 	type Consumer,
-	ConsumerBindingError,
 	ConsumerLifetime,
 	DeliveryMode,
-	Envelope,
 	EventId,
 	JsonCodec,
 	type PreparedConsumer,
@@ -16,12 +15,12 @@ import {
 	type SubscriptionHealth,
 	Topic,
 	TopologyLostError,
-	Worker,
 	WorkerAlreadyStartedError,
 	WorkerEndedError,
 	WorkerRollbackFailedError,
 	WorkerStopFailedError,
 } from "../index";
+import { ConsumerBindingError } from "../ports/consumer-binding-error";
 import { anError } from "../test-support/an-error";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -35,6 +34,7 @@ import {
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 import { SubscriptionTerms } from "./governing-terms";
 import { ServerClock } from "./server-clock";
+import { Worker } from "./worker";
 
 const topic = new Topic("jobs");
 

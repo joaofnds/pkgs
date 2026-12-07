@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DeadLetter } from "../domain/dead-letter";
+import { Envelope } from "../domain/envelope";
 import {
 	FIXED_HEADER_BYTES,
 	HEADER_LENGTH_OFFSET,
@@ -8,37 +9,35 @@ import {
 	PRODUCER_LENGTH_OFFSET,
 	VERSION,
 } from "../domain/envelope-format";
+import {
+	MAX_LIVE_FRAME_BYTES,
+	MAX_PAYLOAD_BYTES,
+} from "../domain/frame-limits";
 import { PermanentFailure } from "../domain/permanent-failure";
+import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import {
 	type Bytes,
 	type Clock,
 	type Codec,
 	type Consumer,
-	ConsumerBindingError,
 	ConsumerLifetime,
 	type ConsumerTerms,
-	DEFAULT_LEASE_MS,
-	DeclaredTopics,
 	type DeliveredMessage,
 	DeliveryMode,
-	Dispatcher,
 	DuplicateSubscriptionError,
-	Envelope,
 	type EventHandler,
 	EventId,
 	InvalidDeliveryError,
 	JsonCodec,
-	MAX_LIVE_FRAME_BYTES,
-	MAX_PAYLOAD_BYTES,
 	type PreparedConsumer,
 	type Probe,
 	RetryPolicy,
 	Subscription,
 	Topic,
-	Worker,
 	WorkerAlreadyStartedError,
 	WorkerStopFailedError,
 } from "../index";
+import { ConsumerBindingError } from "../ports/consumer-binding-error";
 import { anError } from "../test-support/an-error";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
@@ -57,7 +56,10 @@ import { RecordingHandler } from "../testing/recording-handler";
 import { ThrowingProbe } from "../testing/throwing-probe";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
+import { DeclaredTopics } from "./declared-topics";
+import { Dispatcher } from "./dispatcher";
 import { ServerClock } from "./server-clock";
+import { Worker } from "./worker";
 
 const eventId = new EventId({ producer: "fixture", value: "event" });
 

@@ -3,7 +3,7 @@ import {
 	MAX_LIVE_FRAME_BYTES,
 	MAX_PARKING_FRAME_BYTES,
 	MAX_PAYLOAD_BYTES,
-} from "../index";
+} from "./frame-limits";
 
 describe("frame limits", () => {
 	it("sizes a payload, a live frame and a parking frame at doc-55's 60 KiB, 64 KiB and 80 KiB", () => {

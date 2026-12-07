@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import {
-	DEFAULT_PARKING_AGE_MS,
 	DeliveryMode,
 	Retention,
 	RetryPolicy,
@@ -12,6 +11,7 @@ import {
 import { anError } from "../test-support/an-error";
 import { RecordingHandler } from "../testing/recording-handler";
 import { InvalidRecordEntryError } from "./invalid-record-entry-error";
+import { DEFAULT_PARKING_AGE_MS } from "./subscription";
 import { UnsupportedRecordVersionError } from "./unsupported-record-version-error";
 
 const DECLARED_AT = 1_780_000_000_000;

@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { Declarer } from "../application/declarer";
+import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import {
 	BrokerClosedError,
 	CloseIncompleteError,
-	DEFAULT_LEASE_MS,
-	type Declaration,
-	Declarer,
 	type DeliveredMessage,
 	DeliveryMode,
 	EventId,
@@ -18,6 +17,7 @@ import {
 	TopicDeclaration,
 	TopologyLostError,
 } from "../index";
+import { type Declaration } from "../ports/declaration";
 import { anError } from "../test-support/an-error";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";

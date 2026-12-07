@@ -1,8 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import {
-	DEFAULT_HANDLER_DEADLINE_MS,
-	DEFAULT_LEASE_MS,
-	DEFAULT_PARKING_AGE_MS,
 	DeliveryMode,
 	InvalidDeclarationError,
 	InvalidFlumeConfigurationError,
@@ -15,6 +12,11 @@ import {
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { RecordingHandler } from "../testing/recording-handler";
+import {
+	DEFAULT_HANDLER_DEADLINE_MS,
+	DEFAULT_LEASE_MS,
+	DEFAULT_PARKING_AGE_MS,
+} from "./subscription";
 
 describe(Subscription, () => {
 	function subscription({

@@ -1,15 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import {
-	Envelope,
 	EventId,
 	FrameTooLargeError,
 	InvalidEnvelopeError,
 	InvalidEventIdError,
 	InvalidNameError,
-	MAX_LIVE_FRAME_BYTES,
 	UnsupportedEnvelopeVersionError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { Envelope } from "./envelope";
 import {
 	FIXED_HEADER_BYTES,
 	HEADER_LENGTH_OFFSET,
@@ -18,6 +17,7 @@ import {
 	TIMESTAMP_OFFSET,
 	VERSION,
 } from "./envelope-format";
+import { MAX_LIVE_FRAME_BYTES } from "./frame-limits";
 
 describe(Envelope, () => {
 	const id = new EventId({ producer: "billing", value: "evt" });

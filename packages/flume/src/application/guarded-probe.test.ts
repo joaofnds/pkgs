@@ -4,7 +4,6 @@ import {
 	type ConsumerFailure,
 	DeliveryMode,
 	EventId,
-	GuardedProbe,
 	type Probe,
 	PublishRefusedError,
 	RetryPolicy,
@@ -19,7 +18,7 @@ import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { ThrowingProbe } from "../testing/throwing-probe";
-import { AttemptReport } from "./guarded-probe";
+import { AttemptReport, GuardedProbe } from "./guarded-probe";
 
 interface Member {
 	call(target: GuardedProbe, attempt: AttemptReport): void;

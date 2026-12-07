@@ -1,21 +1,18 @@
 import { describe, expect, it } from "bun:test";
 import {
-	DeadLetter,
-	Envelope,
 	EventId,
 	FrameTooLargeError,
 	InvalidDeadLetterError,
 	InvalidEnvelopeError,
 	InvalidNameError,
-	MAX_LIVE_FRAME_BYTES,
-	MAX_PARKING_FRAME_BYTES,
 	ParkingAddress,
-	ParkingDetails,
 	Topic,
 	TruncatedDeadLetterError,
 } from "../index";
 import { anError } from "../test-support/an-error";
-import { MAX_METADATA_BYTES } from "./dead-letter";
+import { DeadLetter, MAX_METADATA_BYTES, ParkingDetails } from "./dead-letter";
+import { Envelope } from "./envelope";
+import { MAX_LIVE_FRAME_BYTES, MAX_PARKING_FRAME_BYTES } from "./frame-limits";
 
 const eventId = new EventId({ producer: "billing", value: "order-42" });
 const destination = new ParkingAddress({

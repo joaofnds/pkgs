@@ -80,7 +80,7 @@ versions and settings each release is tested against.
 | Import | Contents |
 | --- | --- |
 | `@joaofnds/flume/operator` | Persistent deployment journal, broadcast grant issuance and generation cutover |
-| `@joaofnds/flume` | core — `Flume`, `Dispatcher`, `Worker`, domain types, `JsonCodec`, `SystemClock`, `SystemRandom`, `LoggingProbe` |
+| `@joaofnds/flume` | core — `Flume`, domain types, `JsonCodec`, `SystemClock`, `SystemRandom`, `LoggingProbe` |
 | `@joaofnds/flume/testing` | `FakeBroker`, `FakeClock`, `FakeRandom`, `FakeProbe`, `RecordingHandler` for unit tests with no broker |
 | [`@joaofnds/flume-redis`](../flume-redis) | `RedisStreamsBroker` and its options/errors — a separate package |
 | [`@joaofnds/flume-nats`](../flume-nats) | `NatsStreamsBroker` over NATS JetStream — a separate package |
@@ -625,11 +625,9 @@ as a page.
 
 ## Producer / consumer split
 
-`Flume` bundles a producer and a consumer for convenience. To run them as separate
-tiers — an API that only emits, a worker pool that only processes — use `Dispatcher`
-(publish only) and `Worker` (consume + publish for dead-letter) directly. Both take
-plain dependencies, so there is no DI framework in the way. A `Flume` with no
-registered handler is also a publish-only process. It publishes once its broker
+To run producing and consuming as separate tiers, such as an API that only emits
+and a worker pool that only processes, give each tier its own `Flume`. A `Flume`
+with no registered handler is a publish-only process. It publishes once its broker
 is connected and never needs `start()`.
 
 ## Release qualification

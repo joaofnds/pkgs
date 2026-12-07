@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
+import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import {
 	FrameTooLargeError,
 	JsonCodec,
 	JsonDecodingError,
 	JsonEncodingError,
-	MAX_PAYLOAD_BYTES,
 	PayloadTooLargeError,
 } from "../index";
 import { anError } from "../test-support/an-error";

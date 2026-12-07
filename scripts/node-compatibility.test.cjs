@@ -84,9 +84,9 @@ describe("flume consumer", () => {
 		const consumerRequire = createRequire(
 			join(packagesRoot, "flume/package.json"),
 		);
-		const { Flume, JsonCodec, Topic, Envelope } =
-			consumerRequire("@joaofnds/flume");
+		const { Flume, JsonCodec, Topic } = consumerRequire("@joaofnds/flume");
 		const {
+			Envelope,
 			FakeBroker,
 			FakeClock,
 			FakeServer,
@@ -170,15 +170,6 @@ describe("flume consumer", () => {
 			"flume.published",
 		]);
 	});
-
-	test("exposes the error class thrown by its public parser", () => {
-		const { Envelope, TruncatedEnvelopeError } = require("../packages/flume");
-
-		assert.throws(
-			() => Envelope.parse(new Uint8Array()),
-			TruncatedEnvelopeError,
-		);
-	});
 });
 
 describe("flume adapter consumers", () => {
@@ -203,8 +194,10 @@ describe("flume adapter consumers", () => {
 				join(packagesRoot, library, "package.json"),
 			);
 			const adapter = consumerRequire(`@joaofnds/${library}`);
-			const { createFlumeInstance, SystemClock, SystemRandom } =
-				consumerRequire("@joaofnds/flume");
+			const { SystemClock, SystemRandom } = consumerRequire("@joaofnds/flume");
+			const { createFlumeInstance } = consumerRequire(
+				"@joaofnds/flume/testing",
+			);
 
 			const constructed = adapter[factory](options)(
 				createFlumeInstance({

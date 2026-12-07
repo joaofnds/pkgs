@@ -1,139 +1,219 @@
-export * from "./application/consumer-stop-failed-error";
-export * from "./application/create-flume-instance";
-export * from "./application/deadline-exceeded-error";
-export * from "./application/declaration-incomplete-error";
+export { ConsumerStopFailedError } from "./application/consumer-stop-failed-error";
+export type { DeadlineOperation } from "./application/deadline-exceeded-error";
+export { DeadlineExceededError } from "./application/deadline-exceeded-error";
+export type { UndeclaredTarget } from "./application/declaration-incomplete-error";
+export { DeclarationIncompleteError } from "./application/declaration-incomplete-error";
 export type { DeclarationMode } from "./application/declaration-mode";
-export type { DeclarationOutcome } from "./application/declaration-outcome";
-export * from "./application/declared-topics";
-export * from "./application/declarer";
-export * from "./application/dispatcher";
-export * from "./application/duplicate-subscription-error";
-export * from "./application/flume";
-export * from "./application/flume-already-started-error";
-export * from "./application/flume-busy-error";
-export * from "./application/flume-stopped-error";
-export * from "./application/guarded-probe";
-export type * from "./application/parked-message";
-export * from "./application/parking-rejected-error";
-export {
-	PUBLISH_WINDOW_MAX_BYTES,
-	PUBLISH_WINDOW_MAX_COUNT,
-} from "./application/publish-window";
-export * from "./application/registration-closed-error";
-export * from "./application/retire-rejected-error";
-export * from "./application/rollback-failed-error";
-export * from "./application/server-clock";
-export * from "./application/stop-failed-error";
+export type { PublishOptions } from "./application/dispatcher";
+export { MAX_PUBLISH_DEADLINE_MS } from "./application/dispatcher";
+export { DuplicateSubscriptionError } from "./application/duplicate-subscription-error";
 export type {
-	SubscriptionEnding,
-	TopologyEnd,
-	TopologyEndReason,
-} from "./application/topology-end";
+	DeclareOptions,
+	ParkedOptions,
+	RecreateTarget,
+	RedriveResult,
+	RetireOptions,
+	RetireTarget,
+	StartOptions,
+	SubscribeOptions,
+	TopicOptions,
+} from "./application/flume";
+export { Flume } from "./application/flume";
+export { FlumeAlreadyStartedError } from "./application/flume-already-started-error";
+export { FlumeBusyError } from "./application/flume-busy-error";
+export { FlumeStoppedError } from "./application/flume-stopped-error";
 export type {
-	EntrySource,
-	TopologyObservation,
-	UnreadEntry,
-} from "./application/topology-observation";
-export * from "./application/validate-port";
-export * from "./application/worker";
-export * from "./application/worker-already-started-error";
-export * from "./application/worker-ended-error";
-export * from "./application/worker-rollback-failed-error";
+	ParkedDeadLetter,
+	ParkedMessage,
+	UndecodableParkedRecord,
+} from "./application/parked-message";
+export type { ParkingRejectedReason } from "./application/parking-rejected-error";
+export { ParkingRejectedError } from "./application/parking-rejected-error";
+export { RegistrationClosedError } from "./application/registration-closed-error";
 export type {
-	StartPlan,
-	WorkerFailure,
-	WorkerOutcome,
-} from "./application/worker-run";
-export * from "./application/worker-stop-failed-error";
+	RetiredName,
+	RetireRejectedReason,
+} from "./application/retire-rejected-error";
+export { RetireRejectedError } from "./application/retire-rejected-error";
+export { RollbackFailedError } from "./application/rollback-failed-error";
+export { StopFailedError } from "./application/stop-failed-error";
+export type { TopologyEndReason } from "./application/topology-end";
+export type { PortContract, PortMembers } from "./application/validate-port";
+export { validatePort } from "./application/validate-port";
+export { WorkerAlreadyStartedError } from "./application/worker-already-started-error";
+export { WorkerEndedError } from "./application/worker-ended-error";
+export { WorkerRollbackFailedError } from "./application/worker-rollback-failed-error";
+export type { WorkerFailure, WorkerOutcome } from "./application/worker-run";
+export { WorkerStopFailedError } from "./application/worker-stop-failed-error";
 export type {
 	SubscriptionHealth,
 	SubscriptionIdentity,
 } from "./application/worker-subscription";
-export * from "./clock/system-clock";
-export { assertTimerDelay } from "./clock/timer-delay";
-export * from "./codec/json-codec";
-export * from "./codec/json-decoding-error";
-export * from "./codec/json-encoding-error";
-export * from "./codec/payload-too-large-error";
-export * from "./domain/broadcast-threshold";
-export * from "./domain/dead-letter";
-export * from "./domain/deduplication-window";
-export * from "./domain/delivery-mode";
-export * from "./domain/envelope";
-export * from "./domain/envelope-error";
-export * from "./domain/event";
-export * from "./domain/event-handler";
-export * from "./domain/event-id";
-export * from "./domain/frame-limits";
-export * from "./domain/frame-too-large-error";
-export { isInstanceId } from "./domain/instance-id";
-export * from "./domain/invalid-dead-letter-error";
-export * from "./domain/invalid-declaration-error";
-export * from "./domain/invalid-delivery-error";
-export * from "./domain/invalid-envelope-error";
-export * from "./domain/invalid-event-id-error";
-export * from "./domain/invalid-flume-configuration-error";
-export * from "./domain/invalid-name-error";
-export * from "./domain/invalid-record-entry-error";
-export * from "./domain/lease-extension";
-export type { NameKind } from "./domain/name";
-export * from "./domain/parking-address";
-export * from "./domain/permanent-failure";
-export * from "./domain/refuse-unsupported-options";
-export * from "./domain/retention";
+export { SystemClock } from "./clock/system-clock";
+export { JsonCodec } from "./codec/json-codec";
+export { JsonDecodingError } from "./codec/json-decoding-error";
+export { JsonEncodingError } from "./codec/json-encoding-error";
+export { PayloadTooLargeError } from "./codec/payload-too-large-error";
+export { broadcastThresholdMs } from "./domain/broadcast-threshold";
+export type {
+	ParkingCause,
+	ParkingSource,
+	ReadableSource,
+	UnreadableSource,
+} from "./domain/dead-letter";
+export { DeliveryMode } from "./domain/delivery-mode";
+export { EnvelopeError } from "./domain/envelope-error";
+export { Event } from "./domain/event";
+export type { EventHandler, HandlerContext } from "./domain/event-handler";
+export { EventId } from "./domain/event-id";
 export {
-	DEFAULT_MAX_ATTEMPTS,
-	MAX_MAX_ATTEMPTS,
-	MIN_MAX_ATTEMPTS,
-	RetryPolicy,
-} from "./domain/retry-policy";
-export * from "./domain/subscription";
+	MAX_LIVE_FRAME_BYTES,
+	MAX_PARKING_FRAME_BYTES,
+} from "./domain/frame-limits";
+export { FrameTooLargeError } from "./domain/frame-too-large-error";
+export { isInstanceId } from "./domain/instance-id";
+export { InvalidDeadLetterError } from "./domain/invalid-dead-letter-error";
+export { InvalidDeclarationError } from "./domain/invalid-declaration-error";
+export { InvalidDeliveryError } from "./domain/invalid-delivery-error";
+export { InvalidEnvelopeError } from "./domain/invalid-envelope-error";
+export { InvalidEventIdError } from "./domain/invalid-event-id-error";
+export { InvalidFlumeConfigurationError } from "./domain/invalid-flume-configuration-error";
+export { InvalidNameError } from "./domain/invalid-name-error";
+export { InvalidRecordEntryError } from "./domain/invalid-record-entry-error";
+export { extensionIntervalMs } from "./domain/lease-extension";
+export type { NameKind } from "./domain/name";
+export { ParkingAddress } from "./domain/parking-address";
+export { PermanentFailure } from "./domain/permanent-failure";
+export { refuseUnsupportedOptions } from "./domain/refuse-unsupported-options";
+export type { RetentionOptions, RetentionStrategy } from "./domain/retention";
+export { Retention } from "./domain/retention";
+export { RetryPolicy } from "./domain/retry-policy";
+export { MAX_LEASE_MS, Subscription } from "./domain/subscription";
 export { SubscriptionAddress } from "./domain/subscription-address";
 export type { SubscriptionStart } from "./domain/subscription-start";
-export * from "./domain/topic";
-export * from "./domain/topic-declaration";
-export * from "./domain/topology-entry";
-export * from "./domain/topology-mismatch-error";
-export * from "./domain/truncated-dead-letter-error";
-export * from "./domain/unsupported-envelope-version-error";
-export * from "./domain/unsupported-record-version-error";
-export * from "./mechanism/activate-consumer";
-export * from "./mechanism/consumer-lifetime";
-export * from "./mechanism/observe-safely";
-export * from "./mechanism/permitted-steps";
+export { Topic } from "./domain/topic";
+export { TopicDeclaration } from "./domain/topic-declaration";
+export type {
+	SettingDifference,
+	TopicSettings,
+	TopologyEntryKind,
+	TopologyEntrySettings,
+	TopologyEntryState,
+} from "./domain/topology-entry";
+export { TopologyEntry } from "./domain/topology-entry";
+export { TopologyMismatchError } from "./domain/topology-mismatch-error";
+export { TruncatedDeadLetterError } from "./domain/truncated-dead-letter-error";
+export { UnsupportedEnvelopeVersionError } from "./domain/unsupported-envelope-version-error";
+export { UnsupportedRecordVersionError } from "./domain/unsupported-record-version-error";
+export { activateConsumer } from "./mechanism/activate-consumer";
+export { ConsumerLifetime } from "./mechanism/consumer-lifetime";
+export { observeSafely } from "./mechanism/observe-safely";
+export { PermittedSteps } from "./mechanism/permitted-steps";
 export { reconnectDelayMs } from "./mechanism/reconnect-delay";
-export * from "./mechanism/sweep-permissions";
-export * from "./mechanism/until-aborted";
-export * from "./ports/broker-closed-error";
+export { SweepPermissions } from "./mechanism/sweep-permissions";
+export { untilAborted } from "./mechanism/until-aborted";
+export { BrokerClosedError } from "./ports/broker-closed-error";
 export type { CancelTimer, Clock } from "./ports/clock";
-export { MAX_TIMER_DELAY_MS } from "./ports/clock";
-export * from "./ports/close-incomplete-error";
-export * from "./ports/codec";
-export * from "./ports/consumer";
-export * from "./ports/consumer-binding-error";
-export * from "./ports/consumer-observation";
-export * from "./ports/consumer-rollback-failed-error";
-export type { Declaration } from "./ports/declaration";
-export * from "./ports/flume-instance";
+export { CloseIncompleteError } from "./ports/close-incomplete-error";
+export type { Bytes, Codec } from "./ports/codec";
+export type {
+	Broker,
+	BrokerFactory,
+	Consumer,
+	ConsumerTerms,
+	DeliveredMessage,
+	DeliveryRoute,
+	Hold,
+	MemoryUse,
+	PreparedConsumer,
+	RunningConsumer,
+} from "./ports/consumer";
+export type {
+	ConsumerFailure,
+	ConsumerFailureReason,
+	ConsumerObservation,
+	ConsumerOutcome,
+	ConsumerState,
+} from "./ports/consumer-observation";
+export { ConsumerRollbackFailedError } from "./ports/consumer-rollback-failed-error";
+export type { FlumeInstance } from "./ports/flume-instance";
 export { InvalidTimerDelayError } from "./ports/invalid-timer-delay-error";
-export * from "./ports/observe-failure";
-export * from "./ports/parking-lost-error";
-export * from "./ports/parking-store";
-export * from "./ports/probe";
-export * from "./ports/processing-timing";
-export * from "./ports/publish-refused-error";
-export * from "./ports/publish-rejected-error";
-export * from "./ports/publish-unknown-error";
-export * from "./ports/publisher";
+export { observeFailure } from "./ports/observe-failure";
+export { ParkingLostError } from "./ports/parking-lost-error";
+export type {
+	ParkedEntry,
+	ParkingPage,
+	ParkingStore,
+	RedriveChoice,
+	RedrivenEntries,
+	RedriveOutcome,
+	RedriveRules,
+} from "./ports/parking-store";
+export { unlistedPosition } from "./ports/parking-store";
+export type {
+	DeliveryObservation,
+	DeliveryStage,
+	FailureObservation,
+	GapObservation,
+	ParkedExpiryObservation,
+	Probe,
+	PublishFailureObservation,
+	SubscriptionEndObservation,
+	SubscriptionObservation,
+	SweepFailureObservation,
+	TopicObservation,
+	TopologyDriftObservation,
+	TopologyRereadFailureObservation,
+} from "./ports/probe";
+export type { ProcessingTiming } from "./ports/processing-timing";
+export type { PublishRefusedReason } from "./ports/publish-refused-error";
+export { PublishRefusedError } from "./ports/publish-refused-error";
+export type { PublishRejectedReason } from "./ports/publish-rejected-error";
+export { PublishRejectedError } from "./ports/publish-rejected-error";
+export type { PublishUnknownReason } from "./ports/publish-unknown-error";
+export { PublishUnknownError } from "./ports/publish-unknown-error";
+export type { Publisher } from "./ports/publisher";
 export type { Random } from "./ports/random";
-export * from "./ports/retention-sweep";
-export * from "./ports/settlement-unconfirmed-error";
-export * from "./ports/sweep-refused-error";
-export * from "./ports/topology-lost-error";
-export * from "./ports/topology-read-refused-error";
-export type * from "./ports/topology-store";
-export * from "./ports/topology-write-refused-error";
-export * from "./probe/console-probe-logger";
-export * from "./probe/logging-probe";
-export * from "./probe/probe-logger";
-export * from "./random/system-random";
+export type {
+	CountBound,
+	CountedCause,
+	GapCount,
+	GapTotals,
+	InstancePosition,
+	LostResource,
+	LostResources,
+	ObservedPosition,
+	ParkedExpiry,
+	ParkedExpiryTotals,
+	ParkingSweep,
+	PositionActivity,
+	PositionObservation,
+	RetentionSweep,
+	SubscriptionBacklog,
+	SubscriptionGaps,
+	SweptGap,
+	TopicSweep,
+} from "./ports/retention-sweep";
+export { SettlementUnconfirmedError } from "./ports/settlement-unconfirmed-error";
+export type { SweepRefusedReason } from "./ports/sweep-refused-error";
+export { SweepRefusedError } from "./ports/sweep-refused-error";
+export { TopologyLostError } from "./ports/topology-lost-error";
+export type { TopologyReadRefusedReason } from "./ports/topology-read-refused-error";
+export { TopologyReadRefusedError } from "./ports/topology-read-refused-error";
+export type {
+	BrokerResource,
+	BrokerSetting,
+	EntryReplacement,
+	PositionResource,
+	SettingValue,
+	StoredEntry,
+	TopologyEntryAddress,
+	TopologyStore,
+} from "./ports/topology-store";
+export type { TopologyWriteRefusedReason } from "./ports/topology-write-refused-error";
+export { TopologyWriteRefusedError } from "./ports/topology-write-refused-error";
+export type { ConsoleSink } from "./probe/console-probe-logger";
+export { ConsoleProbeLogger } from "./probe/console-probe-logger";
+export { LoggingProbe } from "./probe/logging-probe";
+export type { ProbeLogger } from "./probe/probe-logger";
+export { SystemRandom } from "./random/system-random";

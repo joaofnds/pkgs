@@ -57,6 +57,28 @@ describe(Flume, () => {
 			);
 		});
 
+		it.each([null, false, "5000"])(
+			"refuses %p as its publish deadline",
+			(publishDeadlineMs) => {
+				const construct = () =>
+					new Flume({
+						namespace: "billing",
+						broker: new FakeServer().connect,
+						codec: new JsonCodec(),
+						clock: new FakeClock(),
+						random: new FakeRandom(),
+						probe: new FakeProbe(),
+						publishDeadlineMs,
+					});
+
+				expect(construct).toThrow(
+					anError(InvalidFlumeConfigurationError, {
+						field: "publishDeadlineMs",
+					}),
+				);
+			},
+		);
+
 		it("refuses a start option it does not support, naming it", async () => {
 			const started = flume.start({ retries: 3 });
 
