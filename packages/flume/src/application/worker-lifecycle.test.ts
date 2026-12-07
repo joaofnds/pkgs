@@ -120,15 +120,15 @@ describe(Worker, () => {
 
 		function worker(consumer: Consumer, probe: Probe = new FakeProbe()) {
 			const clock = new FakeClock();
-			const run = new Worker(
+			const run = new Worker({
 				consumer,
-				new JsonCodec(),
+				codec: new JsonCodec(),
 				clock,
-				new ServerClock({ serverTime: async () => 0 }, clock),
-				new FakeRandom(),
+				serverClock: new ServerClock({ serverTime: async () => 0 }, clock),
+				random: new FakeRandom(),
 				probe,
-				() => {},
-			);
+				lost: () => {},
+			});
 			runs.push(run);
 			return run;
 		}

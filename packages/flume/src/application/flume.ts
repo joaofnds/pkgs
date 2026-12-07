@@ -255,8 +255,8 @@ export class Flume {
 		const endingOf = (subscription: Subscription) =>
 			this.declarer.endingOf(subscription);
 
-		return new Worker(
-			new LossCheckingConsumer(
+		return new Worker({
+			consumer: new LossCheckingConsumer(
 				new PositionRecreatingConsumer({
 					consumer: this.broker,
 					endingOf,
@@ -273,13 +273,13 @@ export class Flume {
 			),
 			codec,
 			clock,
-			this.serverClock,
+			serverClock: this.serverClock,
 			random,
 			probe,
-			(subscription, resource) => {
+			lost: (subscription, resource) => {
 				void this.sweeper.lost(subscription, resource);
 			},
-		);
+		});
 	}
 
 	async emit(

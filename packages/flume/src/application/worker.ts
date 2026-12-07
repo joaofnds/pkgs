@@ -8,6 +8,7 @@ import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
 import { LostResource } from "../ports/retention-sweep";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
+import { AttemptServices } from "./attempt-services";
 import { SubscriptionTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
 import { ServerClock } from "./server-clock";
@@ -17,37 +18,42 @@ import { WorkerAttempt } from "./worker-attempt";
 import { StartPlan, WorkerRun } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
+export interface WorkerOptions {
+	readonly consumer: Consumer;
+	readonly codec: Codec;
+	readonly clock: Clock;
+	readonly serverClock: ServerClock;
+	readonly random: Random;
+	readonly probe: Probe;
+	readonly lost: (sub: Subscription, resource: LostResource) => void;
+}
+
 export class Worker {
 	private readonly probe: GuardedProbe;
 	private readonly run: WorkerRun;
 	private readonly retention: TopicRetention;
 
-	constructor(
-		consumer: Consumer,
-		private readonly codec: Codec,
-		private readonly clock: Clock,
-		serverClock: ServerClock,
-		private readonly random: Random,
-		probe: Probe,
-		lost: (sub: Subscription, resource: LostResource) => void,
-	) {
+	constructor({
+		consumer,
+		codec,
+		clock,
+		serverClock,
+		random,
+		probe,
+		lost,
+	}: WorkerOptions) {
 		this.probe = new GuardedProbe(probe);
 		this.retention = new TopicRetention(serverClock);
+		const services: AttemptServices = {
+			codec,
+			clock,
+			probe: this.probe,
+			random,
+			retention: this.retention,
+		};
 		this.run = new WorkerRun(
 			consumer,
-			(sub, terms, msg, signal, dropped) =>
-				new WorkerAttempt(
-					sub,
-					terms,
-					msg,
-					signal,
-					dropped,
-					this.codec,
-					this.clock,
-					this.probe,
-					this.random,
-					this.retention,
-				).process(),
+			(delivery) => new WorkerAttempt(delivery, services).process(),
 			this.probe,
 			lost,
 		);

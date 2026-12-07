@@ -1,9 +1,7 @@
-import { Subscription } from "../domain/subscription";
-import { CancelTimer, Clock } from "../ports/clock";
-import { DeliveredMessage } from "../ports/consumer";
+import { CancelTimer } from "../ports/clock";
+import { AttemptDelivery } from "./attempt-delivery";
+import { AttemptServices } from "./attempt-services";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
-import { GoverningTerms } from "./governing-terms";
-import { GuardedProbe } from "./guarded-probe";
 import { LeaseExtender } from "./lease-extender";
 
 export class HandlerRun {
@@ -13,16 +11,16 @@ export class HandlerRun {
 	private readonly extension: LeaseExtender;
 
 	constructor(
-		sub: Subscription,
-		lease: GoverningTerms,
-		msg: DeliveredMessage,
-		binding: AbortSignal,
-		clock: Clock,
-		probe: GuardedProbe,
+		{ sub, terms, msg, signal }: AttemptDelivery,
+		services: AttemptServices,
 	) {
-		this.signal = AbortSignal.any([binding, this.deadline.signal]);
-		this.extension = new LeaseExtender(sub, lease, msg, clock, probe, true);
-		this.cancelDeadline = clock.after(sub.handlerDeadlineMs, () =>
+		this.signal = AbortSignal.any([signal, this.deadline.signal]);
+		this.extension = new LeaseExtender(
+			{ sub, msg, handlerInvoked: true },
+			terms,
+			services,
+		);
+		this.cancelDeadline = services.clock.after(sub.handlerDeadlineMs, () =>
 			this.deadline.abort(
 				new DeadlineExceededError({
 					operation: "handler",

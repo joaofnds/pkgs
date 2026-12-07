@@ -11,6 +11,7 @@ import { ParkingLostError } from "../ports/parking-lost-error";
 import { LostResource, LostResources } from "../ports/retention-sweep";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
+import { AttemptDelivery } from "./attempt-delivery";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
 import { GoverningTerms, SubscriptionTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
@@ -60,13 +61,7 @@ export class WorkerRun {
 
 	constructor(
 		private readonly consumer: Consumer,
-		private readonly process: (
-			sub: Subscription,
-			terms: GoverningTerms,
-			msg: DeliveredMessage,
-			signal: AbortSignal,
-			dropped: () => void,
-		) => Promise<void>,
+		private readonly process: (delivery: AttemptDelivery) => Promise<void>,
 		private readonly probe: GuardedProbe,
 		private readonly lost: (sub: Subscription, resource: LostResource) => void,
 	) {}
@@ -233,9 +228,13 @@ export class WorkerRun {
 			if (!this.open) await this.activation.promise;
 			if (this.open && binding.acceptsDelivery)
 				await binding.runUnlessRunning(msg, () =>
-					this.process(binding.sub, governing, msg, binding.signal, () =>
-						binding.countDropped(),
-					),
+					this.process({
+						sub: binding.sub,
+						terms: governing,
+						msg,
+						signal: binding.signal,
+						dropped: () => binding.countDropped(),
+					}),
 				);
 		};
 	}

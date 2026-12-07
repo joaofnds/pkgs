@@ -17,8 +17,10 @@ import { DeliveryStage } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { Random } from "../ports/random";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
+import { AttemptDelivery } from "./attempt-delivery";
+import { AttemptServices } from "./attempt-services";
 import { GoverningTerms } from "./governing-terms";
-import { GuardedProbe } from "./guarded-probe";
+import { AttemptReport, GuardedProbe } from "./guarded-probe";
 import { HandlerRun } from "./handler-run";
 import { LeaseExtender } from "./lease-extender";
 import { TopicRetention } from "./topic-retention";
@@ -29,27 +31,45 @@ export class WorkerAttempt {
 	private permanent = false;
 	private stage: DeliveryStage = "delivery";
 	private attempt: number;
+	private readonly sub: Subscription;
+	private readonly terms: GoverningTerms;
+	private readonly msg: DeliveredMessage;
+	private readonly signal: AbortSignal;
+	private readonly dropped: () => void;
+	private readonly codec: Codec;
+	private readonly clock: Clock;
+	private readonly probe: GuardedProbe;
+	private readonly random: Random;
+	private readonly retention: TopicRetention;
+
 	constructor(
-		private readonly sub: Subscription,
-		private readonly terms: GoverningTerms,
-		private readonly msg: DeliveredMessage,
-		private readonly signal: AbortSignal,
-		private readonly dropped: () => void,
-		private readonly codec: Codec,
-		private readonly clock: Clock,
-		private readonly probe: GuardedProbe,
-		private readonly random: Random,
-		private readonly retention: TopicRetention,
+		private readonly delivery: AttemptDelivery,
+		private readonly services: AttemptServices,
 	) {
-		this.attempt = msg.deliveryCount;
+		this.sub = delivery.sub;
+		this.terms = delivery.terms;
+		this.msg = delivery.msg;
+		this.signal = delivery.signal;
+		this.dropped = delivery.dropped;
+		this.codec = services.codec;
+		this.clock = services.clock;
+		this.probe = services.probe;
+		this.random = services.random;
+		this.retention = services.retention;
+		this.attempt = delivery.msg.deliveryCount;
 	}
+
+	private get report(): AttemptReport {
+		return { sub: this.sub, msg: this.msg, handlerInvoked: this.invoked };
+	}
+
 	async process(): Promise<void> {
-		const { msg, sub } = this;
+		const { msg } = this;
 		try {
 			this.instanceId = msg.instanceId;
 			this.validateRoute();
 		} catch (error) {
-			this.probe.failed(sub, msg, error, "delivery", false);
+			this.probe.failed(this.report, error, "delivery");
 			throw error;
 		}
 		if (!Number.isSafeInteger(msg.deliveryCount) || msg.deliveryCount < 1)
@@ -83,7 +103,7 @@ export class WorkerAttempt {
 		} catch (error) {
 			return this.attemptFailed(error, envelope);
 		}
-		if (await this.ack()) this.probe.handled(this.sub, this.msg, timing);
+		if (await this.ack()) this.probe.handled(this.report, timing);
 	}
 
 	private async invoke(envelope: Envelope): Promise<ProcessingTiming> {
@@ -103,14 +123,7 @@ export class WorkerAttempt {
 		this.stage = "handler";
 		this.invoked = true;
 		const start = this.clock.monotonicNow();
-		const run = new HandlerRun(
-			sub,
-			this.terms,
-			msg,
-			this.signal,
-			this.clock,
-			this.probe,
-		);
+		const run = new HandlerRun(this.delivery, this.services);
 		try {
 			await sub.handler.handle(event, Object.freeze({ signal: run.signal }));
 		} catch (error) {
@@ -135,15 +148,15 @@ export class WorkerAttempt {
 	): Promise<void> {
 		if (this.stage === "decode") return this.parkOrDropUnreadable(error);
 		if (this.stage === "admission") {
-			this.probe.failed(this.sub, this.msg, error, this.stage, this.invoked);
+			this.probe.failed(this.report, error, this.stage);
 			throw error;
 		}
 		if (this.permanent) {
-			this.probe.failed(this.sub, this.msg, error, this.stage, true);
+			this.probe.failed(this.report, error, this.stage);
 			return this.parkOrDrop({ cause: "permanent-failure" });
 		}
 		if (this.terms.retry.exhaustedBy(this.attempt)) {
-			this.probe.failed(this.sub, this.msg, error, this.stage, true);
+			this.probe.failed(this.report, error, this.stage);
 			return this.parkOrDrop({ cause: "exhausted" });
 		}
 
@@ -159,7 +172,7 @@ export class WorkerAttempt {
 				leaseMs: this.terms.leaseMs,
 			})
 		) {
-			this.probe.failed(this.sub, this.msg, error, this.stage, true);
+			this.probe.failed(this.report, error, this.stage);
 			return this.parkOrDrop({ cause: "retention-deadline" });
 		}
 
@@ -174,7 +187,7 @@ export class WorkerAttempt {
 		delayMs: number,
 		envelope: Envelope,
 	): Promise<void> {
-		this.probe.failed(this.sub, this.msg, error, this.stage, true);
+		this.probe.failed(this.report, error, this.stage);
 		await this.holdFor(delayMs);
 		this.attempt += 1;
 
@@ -182,14 +195,7 @@ export class WorkerAttempt {
 	}
 
 	private async holdFor(delayMs: number): Promise<void> {
-		const extension = new LeaseExtender(
-			this.sub,
-			this.terms,
-			this.msg,
-			this.clock,
-			this.probe,
-			true,
-		);
+		const extension = new LeaseExtender(this.report, this.terms, this.services);
 		try {
 			await new Promise<void>((resolve) => {
 				const wake = () => {
@@ -207,8 +213,8 @@ export class WorkerAttempt {
 	}
 
 	private async parkOrDropUnreadable(error: unknown): Promise<void> {
-		const { msg, sub } = this;
-		this.probe.failed(sub, msg, error, this.stage, this.invoked);
+		const { msg } = this;
+		this.probe.failed(this.report, error, this.stage);
 		return this.parkOrDrop({
 			cause:
 				error instanceof UnsupportedEnvelopeVersionError
@@ -219,15 +225,15 @@ export class WorkerAttempt {
 	}
 
 	private async fail(error: unknown, delayMs?: number): Promise<void> {
-		const { msg, sub } = this;
+		const { msg } = this;
 		try {
 			this.assertCanSettle();
 			await msg.nack(delayMs);
 		} catch (cause) {
-			this.probe.settlementFailed(sub, msg, cause, "nack", this.invoked);
+			this.probe.settlementFailed(this.report, cause, "nack");
 			throw cause;
 		} finally {
-			this.probe.failed(sub, msg, error, this.stage, this.invoked);
+			this.probe.failed(this.report, error, this.stage);
 		}
 	}
 	private async parkOrDrop(source: ParkingSource): Promise<void> {
@@ -250,30 +256,22 @@ export class WorkerAttempt {
 			this.assertCanSettle();
 			hold = await this.parkExtended(destination, frame);
 		} catch (error) {
-			this.probe.parkFailed(sub, msg, error, this.invoked);
+			this.probe.parkFailed(this.report, error);
 			throw error;
 		}
-		if (hold === "held")
-			this.probe.parked(sub, msg, source.cause, this.invoked);
+		if (hold === "held") this.probe.parked(this.report, source.cause);
 	}
 	private async drop(cause: ParkingCause): Promise<void> {
 		if (!(await this.ack())) return;
 
 		this.dropped();
-		this.probe.dropped(this.sub, this.msg, cause, this.invoked);
+		this.probe.dropped(this.report, cause);
 	}
 	private async parkExtended(
 		destination: ParkingAddress,
 		frame: Bytes,
 	): Promise<Hold> {
-		const extension = new LeaseExtender(
-			this.sub,
-			this.terms,
-			this.msg,
-			this.clock,
-			this.probe,
-			this.invoked,
-		);
+		const extension = new LeaseExtender(this.report, this.terms, this.services);
 		try {
 			return await this.msg.park(destination, frame);
 		} finally {
@@ -286,7 +284,7 @@ export class WorkerAttempt {
 			await this.msg.ack();
 			return true;
 		} catch (error) {
-			this.probe.ackFailed(this.sub, this.msg, error, this.invoked);
+			this.probe.ackFailed(this.report, error);
 			return false;
 		}
 	}

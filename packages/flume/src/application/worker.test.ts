@@ -211,15 +211,15 @@ describe(Worker, () => {
 			clock?: Clock;
 		} = {},
 	): Worker {
-		const w = new Worker(
-			props.consumer ?? broker,
-			props.codec ?? codec,
-			props.clock ?? clock,
-			new ServerClock(broker.topology, clock),
-			new FakeRandom(midJitter),
-			props.probe ?? probe,
-			() => {},
-		);
+		const w = new Worker({
+			consumer: props.consumer ?? broker,
+			codec: props.codec ?? codec,
+			clock: props.clock ?? clock,
+			serverClock: new ServerClock(broker.topology, clock),
+			random: new FakeRandom(midJitter),
+			probe: props.probe ?? probe,
+			lost: () => {},
+		});
 		workers.push(w);
 		return w;
 	}

@@ -1,9 +1,8 @@
 import { extensionIntervalMs } from "../domain/lease-extension";
-import { Subscription } from "../domain/subscription";
 import { CancelTimer, Clock } from "../ports/clock";
-import { DeliveredMessage } from "../ports/consumer";
+import { AttemptServices } from "./attempt-services";
 import { GoverningTerms } from "./governing-terms";
-import { GuardedProbe } from "./guarded-probe";
+import { AttemptReport, GuardedProbe } from "./guarded-probe";
 
 /**
  * Extends a held delivery's lease every third of the governing lease, one
@@ -14,15 +13,16 @@ export class LeaseExtender {
 	private cancelExtension: CancelTimer;
 	private readonly unwatchLease: () => void;
 	private extending = false;
+	private readonly clock: Clock;
+	private readonly probe: GuardedProbe;
 
 	constructor(
-		private readonly sub: Subscription,
+		private readonly attempt: AttemptReport,
 		private readonly lease: GoverningTerms,
-		private readonly msg: DeliveredMessage,
-		private readonly clock: Clock,
-		private readonly probe: GuardedProbe,
-		private readonly handlerInvoked: boolean,
+		{ clock, probe }: AttemptServices,
 	) {
+		this.clock = clock;
+		this.probe = probe;
 		this.cancelExtension = this.scheduleExtension(this.extensionPeriodMs());
 		this.unwatchLease = lease.onLeaseChange(this.leaseChanged);
 	}
@@ -47,20 +47,14 @@ export class LeaseExtender {
 			if (this.extending) return;
 
 			this.extending = true;
-			this.msg.extend().then(
+			this.attempt.msg.extend().then(
 				(hold) => {
 					this.extending = false;
 					if (hold === "fenced") this.stop();
 				},
 				(error: unknown) => {
 					this.extending = false;
-					this.probe.settlementFailed(
-						this.sub,
-						this.msg,
-						error,
-						"extend",
-						this.handlerInvoked,
-					);
+					this.probe.settlementFailed(this.attempt, error, "extend");
 				},
 			);
 		});

@@ -21,6 +21,12 @@ import { PublishUnknownError } from "../ports/publish-unknown-error";
 import { ParkedExpiry, SweptGap } from "../ports/retention-sweep";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
 
+export interface AttemptReport {
+	readonly sub: Subscription;
+	readonly msg: DeliveredMessage;
+	readonly handlerInvoked: boolean;
+}
+
 export type PublishFailure =
 	PublishRefusedError | PublishRejectedError | PublishUnknownError;
 
@@ -129,30 +135,24 @@ export class GuardedProbe {
 	}
 
 	settlementFailed(
-		sub: Subscription,
-		msg: DeliveredMessage,
+		attempt: AttemptReport,
 		error: unknown,
 		stage: "nack" | "extend",
-		handlerInvoked: boolean,
 	): void {
 		observeSafely(() =>
 			this.delegate.ackFailed(
-				observeSubscription(sub),
-				observeDelivery(msg, stage, handlerInvoked),
+				observeSubscription(attempt.sub),
+				observeDelivery(attempt, stage),
 				observeFailure(error),
 			),
 		);
 	}
 
-	handled(
-		sub: Subscription,
-		msg: DeliveredMessage,
-		timing: ProcessingTiming,
-	): void {
+	handled(attempt: AttemptReport, timing: ProcessingTiming): void {
 		observeSafely(() =>
 			this.delegate.handled(
-				observeSubscription(sub),
-				observeDelivery(msg, "ack", true),
+				observeSubscription(attempt.sub),
+				observeDelivery(attempt, "ack"),
 				Object.freeze({
 					handlerDurationMs: timing.handlerDurationMs,
 					endToEndLatencyMs: timing.endToEndLatencyMs,
@@ -161,77 +161,51 @@ export class GuardedProbe {
 		);
 	}
 
-	failed(
-		sub: Subscription,
-		msg: DeliveredMessage,
-		error: unknown,
-		stage?: DeliveryStage,
-		handlerInvoked?: boolean,
-	): void {
+	failed(attempt: AttemptReport, error: unknown, stage?: DeliveryStage): void {
 		observeSafely(() =>
 			this.delegate.failed(
-				observeSubscription(sub),
-				observeDelivery(msg, stage, handlerInvoked),
+				observeSubscription(attempt.sub),
+				observeDelivery(attempt, stage),
 				observeFailure(error),
 			),
 		);
 	}
 
-	ackFailed(
-		sub: Subscription,
-		msg: DeliveredMessage,
-		error: unknown,
-		handlerInvoked?: boolean,
-	): void {
+	ackFailed(attempt: AttemptReport, error: unknown): void {
 		observeSafely(() =>
 			this.delegate.ackFailed(
-				observeSubscription(sub),
-				observeDelivery(msg, "ack", handlerInvoked),
+				observeSubscription(attempt.sub),
+				observeDelivery(attempt, "ack"),
 				observeFailure(error),
 			),
 		);
 	}
 
-	parked(
-		sub: Subscription,
-		msg: DeliveredMessage,
-		cause: ParkingCause,
-		handlerInvoked?: boolean,
-	): void {
+	parked(attempt: AttemptReport, cause: ParkingCause): void {
 		observeSafely(() =>
 			this.delegate.parked(
-				observeSubscription(sub),
-				observeDelivery(msg, "park", handlerInvoked),
+				observeSubscription(attempt.sub),
+				observeDelivery(attempt, "park"),
 				cause,
 			),
 		);
 	}
 
-	dropped(
-		sub: Subscription,
-		msg: DeliveredMessage,
-		cause: ParkingCause,
-		handlerInvoked?: boolean,
-	): void {
+	dropped(attempt: AttemptReport, cause: ParkingCause): void {
 		observeSafely(() =>
 			this.delegate.dropped?.(
-				observeSubscription(sub),
-				observeDelivery(msg, "drop", handlerInvoked),
+				observeSubscription(attempt.sub),
+				observeDelivery(attempt, "drop"),
 				cause,
 			),
 		);
 	}
 
-	parkFailed(
-		sub: Subscription,
-		msg: DeliveredMessage,
-		error: unknown,
-		handlerInvoked?: boolean,
-	): void {
+	parkFailed(attempt: AttemptReport, error: unknown): void {
 		observeSafely(() =>
 			this.delegate.parkFailed(
-				observeSubscription(sub),
-				observeDelivery(msg, "park", handlerInvoked),
+				observeSubscription(attempt.sub),
+				observeDelivery(attempt, "park"),
 				observeFailure(error),
 			),
 		);
@@ -259,16 +233,15 @@ function observeSubscription(
 }
 
 function observeDelivery(
-	msg: DeliveredMessage,
+	{ msg, handlerInvoked }: AttemptReport,
 	stage?: DeliveryStage,
-	handlerInvoked?: boolean,
 ): DeliveryObservation {
 	return Object.freeze({
 		topic: msg.topic.name,
 		id: msg.id,
 		deliveryCount: msg.deliveryCount,
 		...(stage && { stage }),
-		...(handlerInvoked === undefined ? {} : { handlerInvoked }),
+		handlerInvoked,
 		instanceId: msg.instanceId,
 	});
 }
