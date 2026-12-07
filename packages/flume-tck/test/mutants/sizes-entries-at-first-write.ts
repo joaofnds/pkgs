@@ -1,6 +1,7 @@
 import {
 	Broker,
 	Bytes,
+	EntryReplacement,
 	TopologyEntryAddress,
 	TopologyStore,
 } from "@joaofnds/flume";
@@ -29,12 +30,14 @@ class FixedSlotStore extends TopologyStoreDecorator {
 
 	override replaceEntry(
 		address: TopologyEntryAddress,
-		current: Bytes,
-		next: Bytes,
+		{ current, next }: EntryReplacement,
 	): Promise<boolean> {
 		const slot = this.slots.get(key(address)) ?? next.byteLength;
 
-		return this.inner.replaceEntry(address, current, next.subarray(0, slot));
+		return this.inner.replaceEntry(address, {
+			current,
+			next: next.subarray(0, slot),
+		});
 	}
 }
 

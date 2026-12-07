@@ -93,7 +93,10 @@ function retired(server: FakeServer, address: TopologyEntryAddress): void {
 	if (stored.kind === "absent") throw new Error("no entry to retire");
 
 	const tombstone = TopologyEntry.decode(stored.bytes, address.kind).retire();
-	server.replaceEntry(address, stored.bytes, tombstone.encode());
+	server.replaceEntry(address, {
+		current: stored.bytes,
+		next: tombstone.encode(),
+	});
 }
 
 function retireTopic(server: FakeServer, topic: string): void {
@@ -123,7 +126,7 @@ function rewritten(
 			settings: { ...entry.settings, ...change.settings },
 		}),
 	);
-	server.replaceEntry(address, stored.bytes, bytes);
+	server.replaceEntry(address, { current: stored.bytes, next: bytes });
 	return bytes;
 }
 
@@ -5673,11 +5676,10 @@ describe(Flume, () => {
 				const address = { kind: "topic", topic: new Topic("orders") } as const;
 				const stored = server.readEntry(address);
 				if (stored.kind === "absent") throw new Error("no entry to corrupt");
-				server.replaceEntry(
-					address,
-					stored.bytes,
-					new TextEncoder().encode("{"),
-				);
+				server.replaceEntry(address, {
+					current: stored.bytes,
+					next: new TextEncoder().encode("{"),
+				});
 				await flume.start();
 
 				const emitted = flume.emit("orders", "one");

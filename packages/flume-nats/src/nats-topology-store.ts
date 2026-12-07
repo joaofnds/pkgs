@@ -4,6 +4,7 @@ import {
 	Bytes,
 	broadcastThresholdMs,
 	DeliveryMode,
+	EntryReplacement,
 	MAX_LEASE_MS,
 	PositionResource,
 	RetentionStrategy,
@@ -147,8 +148,7 @@ export class NatsTopologyStore implements TopologyStore {
 
 	async replaceEntry(
 		address: TopologyEntryAddress,
-		current: Bytes,
-		next: Bytes,
+		{ current, next }: EntryReplacement,
 	): Promise<boolean> {
 		const subject = entrySubject(address);
 		const stored = await this.session().manager.streams.getMessage(

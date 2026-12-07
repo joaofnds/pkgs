@@ -25,7 +25,10 @@ class UnreadableReplacingStore extends TopologyStoreDecorator {
 	): Promise<void> {
 		const stored = await this.inner.readEntry(address);
 		if (stored.kind === "present" && !readable(stored.bytes, address)) {
-			await this.inner.replaceEntry(address, stored.bytes, entry);
+			await this.inner.replaceEntry(address, {
+				current: stored.bytes,
+				next: entry,
+			});
 			return;
 		}
 

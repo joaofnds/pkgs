@@ -7,6 +7,7 @@ import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
 import {
 	BrokerResource,
+	EntryReplacement,
 	PositionResource,
 	StoredEntry,
 	TopologyEntryAddress,
@@ -66,11 +67,10 @@ export class FakeTopologyStore implements TopologyStore {
 
 	async replaceEntry(
 		address: TopologyEntryAddress,
-		current: Bytes,
-		next: Bytes,
+		{ current, next }: EntryReplacement,
 	): Promise<boolean> {
 		await this.guards.everyOtherCall();
-		return this.server.replaceEntry(address, current, next);
+		return this.server.replaceEntry(address, { current, next });
 	}
 
 	async inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {

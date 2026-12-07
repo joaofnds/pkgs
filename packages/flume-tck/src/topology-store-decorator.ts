@@ -1,6 +1,7 @@
 import {
 	BrokerResource,
 	Bytes,
+	EntryReplacement,
 	PositionResource,
 	StoredEntry,
 	Subscription,
@@ -41,10 +42,9 @@ export class TopologyStoreDecorator implements TopologyStore {
 
 	replaceEntry(
 		address: TopologyEntryAddress,
-		current: Bytes,
-		next: Bytes,
+		{ current, next }: EntryReplacement,
 	): Promise<boolean> {
-		return this.inner.replaceEntry(address, current, next);
+		return this.inner.replaceEntry(address, { current, next });
 	}
 
 	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {

@@ -6,6 +6,11 @@ import { TopicDeclaration } from "../domain/topic-declaration";
 import { Bytes } from "./codec";
 import { LostResources } from "./retention-sweep";
 
+export interface EntryReplacement {
+	readonly current: Bytes;
+	readonly next: Bytes;
+}
+
 export type TopologyEntryAddress =
 	| { readonly kind: "topic"; readonly topic: Topic }
 	| {
@@ -69,8 +74,7 @@ export interface TopologyStore {
 	 */
 	replaceEntry(
 		address: TopologyEntryAddress,
-		current: Bytes,
-		next: Bytes,
+		replacement: EntryReplacement,
 	): Promise<boolean>;
 	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource>;
 	/** A topic another writer created first counts as created. */

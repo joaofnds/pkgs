@@ -1098,8 +1098,8 @@ describe("RedisBroker", () => {
 			await broker.topology.createEntry(entry, current);
 
 			const replaced = await Promise.all([
-				broker.topology.replaceEntry(entry, current, first),
-				broker.topology.replaceEntry(entry, current, second),
+				broker.topology.replaceEntry(entry, { current, next: first }),
+				broker.topology.replaceEntry(entry, { current, next: second }),
 			]);
 
 			expect(replaced.filter(Boolean)).toHaveLength(1);
@@ -1116,7 +1116,10 @@ describe("RedisBroker", () => {
 			);
 			await inspector.hSet(`flume:{${unreadable.name}}:topic`, "f", "v");
 			const failed = await broker.topology
-				.replaceEntry({ kind: "topic", topic: unreadable }, one, two)
+				.replaceEntry(
+					{ kind: "topic", topic: unreadable },
+					{ current: one, next: two },
+				)
 				.then(
 					() => "resolved",
 					() => "rejected",
@@ -1126,8 +1129,7 @@ describe("RedisBroker", () => {
 
 			const replaced = await broker.topology.replaceEntry(
 				{ kind: "topic", topic: other },
-				one,
-				two,
+				{ current: one, next: two },
 			);
 
 			expect({ failed, replaced }).toEqual({
@@ -3004,7 +3006,10 @@ describe("RedisBroker", () => {
 					);
 					const occupied = { kind: "topic", topic: uniqueTopic() } as const;
 					const occupying = proxy.stallOn(topicEntryKey(occupied.topic));
-					const released = broker.topology.replaceEntry(occupied, FRAME, FRAME);
+					const released = broker.topology.replaceEntry(occupied, {
+						current: FRAME,
+						next: FRAME,
+					});
 					await occupying;
 					const parked = msg.park(destination, FRAME).catch((e) => e);
 
@@ -3012,7 +3017,10 @@ describe("RedisBroker", () => {
 					const outcome = await parked;
 					proxy.resume();
 					await released;
-					await broker.topology.replaceEntry(occupied, FRAME, FRAME);
+					await broker.topology.replaceEntry(occupied, {
+						current: FRAME,
+						next: FRAME,
+					});
 
 					expect([
 						outcome,
@@ -4559,11 +4567,12 @@ describe("RedisBroker", () => {
 			const { topology } = await connectedBroker();
 			const stored = await topology.readEntry(address);
 			if (stored.kind === "absent") throw new Error("charge has no entry");
-			await topology.replaceEntry(
-				address,
-				stored.bytes,
-				TopologyEntry.decode(stored.bytes, address.kind).retire().encode(),
-			);
+			await topology.replaceEntry(address, {
+				current: stored.bytes,
+				next: TopologyEntry.decode(stored.bytes, address.kind)
+					.retire()
+					.encode(),
+			});
 			await inspector.del(parkingStreamKey(charge));
 		}
 

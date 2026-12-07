@@ -293,7 +293,9 @@ export class Declarer {
 
 			await changeInPlace();
 			const next = step.next.encode();
-			if (await this.store.replaceEntry(address, step.current, next))
+			if (
+				await this.store.replaceEntry(address, { current: step.current, next })
+			)
 				return { kind: "declared", drift: [] };
 
 			const stored = await this.store.readEntry(address);
@@ -446,7 +448,12 @@ export class Declarer {
 			if (entry.state === "retired") return;
 
 			const tombstone = entry.retire().encode();
-			if (await this.store.replaceEntry(address, stored.bytes, tombstone))
+			if (
+				await this.store.replaceEntry(address, {
+					current: stored.bytes,
+					next: tombstone,
+				})
+			)
 				return;
 
 			stored = await this.store.readEntry(address);
@@ -628,7 +635,10 @@ export class Declarer {
 		retired: Bytes,
 		own: TopologyEntry,
 	): Promise<boolean> {
-		await this.store.replaceEntry(address, retired, own.encode());
+		await this.store.replaceEntry(address, {
+			current: retired,
+			next: own.encode(),
+		});
 
 		return !isRetired(await this.store.readEntry(address), address.kind);
 	}

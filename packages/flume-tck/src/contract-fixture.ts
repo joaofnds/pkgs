@@ -321,11 +321,10 @@ export class ContractFixture {
 		const tombstone = TopologyEntry.decode(stored.bytes, address.kind)
 			.retire()
 			.encode();
-		const replaced = await broker.topology.replaceEntry(
-			address,
-			stored.bytes,
-			tombstone,
-		);
+		const replaced = await broker.topology.replaceEntry(address, {
+			current: stored.bytes,
+			next: tombstone,
+		});
 		if (!replaced)
 			throw new ContractViolationError({
 				claim: "a tombstone written over the entry just read replaces it",
@@ -373,11 +372,10 @@ export class ContractFixture {
 		const broker = await this.directBroker();
 		const stored = await this.presentEntryBytes(address);
 
-		const replaced = await broker.topology.replaceEntry(
-			address,
-			stored,
-			changedRecordEntry(stored, change),
-		);
+		const replaced = await broker.topology.replaceEntry(address, {
+			current: stored,
+			next: changedRecordEntry(stored, change),
+		});
 		if (!replaced)
 			throw new ContractViolationError({
 				claim: "an entry written over the entry just read replaces it",
@@ -406,11 +404,10 @@ export class ContractFixture {
 		const replaced = await this.withDirectBrokers(writers, (brokers) =>
 			Promise.all(
 				brokers.map((writer, index) =>
-					writer.topology.replaceEntry(
-						this.topicAddress(),
-						read,
-						new TextEncoder().encode(`writer-${index}`),
-					),
+					writer.topology.replaceEntry(this.topicAddress(), {
+						current: read,
+						next: new TextEncoder().encode(`writer-${index}`),
+					}),
 				),
 			),
 		);

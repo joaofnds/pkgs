@@ -33,6 +33,7 @@ import { TopologyLostError } from "../ports/topology-lost-error";
 import {
 	BrokerResource,
 	BrokerSetting,
+	EntryReplacement,
 	PositionResource,
 	StoredEntry,
 	TopologyEntryAddress,
@@ -216,8 +217,7 @@ export class FakeServer {
 
 	replaceEntry(
 		address: TopologyEntryAddress,
-		current: Bytes,
-		next: Bytes,
+		{ current, next }: EntryReplacement,
 	): boolean {
 		if (this.replacementsToLose > 0) {
 			this.replacementsToLose -= 1;

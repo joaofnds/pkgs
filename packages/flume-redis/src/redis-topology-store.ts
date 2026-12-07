@@ -2,6 +2,7 @@ import {
 	BrokerResource,
 	Bytes,
 	DeliveryMode,
+	EntryReplacement,
 	PositionResource,
 	StoredEntry,
 	Subscription,
@@ -100,16 +101,14 @@ export class RedisTopologyStore implements TopologyStore {
 
 	replaceEntry(
 		address: TopologyEntryAddress,
-		current: Bytes,
-		next: Bytes,
+		{ current, next }: EntryReplacement,
 	): Promise<boolean> {
-		return refusedForMemory(() => this.swapEntry(address, current, next));
+		return refusedForMemory(() => this.swapEntry(address, { current, next }));
 	}
 
 	private swapEntry(
 		address: TopologyEntryAddress,
-		current: Bytes,
-		next: Bytes,
+		{ current, next }: EntryReplacement,
 	): Promise<boolean> {
 		const key = entryKey(address);
 
