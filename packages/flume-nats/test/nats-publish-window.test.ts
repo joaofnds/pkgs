@@ -10,6 +10,8 @@ import {
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import { jetstream } from "@nats-io/jetstream";
+import { connect, NatsConnection, TimeoutError } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import { PUBLISH_REQUEST_TIMEOUT_MS } from "../src/nats-broker";
 import { topicSubject } from "../src/nats-names";
@@ -17,16 +19,38 @@ import { brokerUrl } from "./broker-url";
 
 const random = new SystemRandom();
 const HOUR_MS = 60 * 60 * 1000;
-/** The JetStream client's own request timeout, which an adapter that passes none publishes under. */
-const DRIVER_DEFAULT_TIMEOUT_MS = 5_000;
 
 describe("NatsBroker publish window", () => {
 	let flumes: Flume[] = [];
+	let witnesses: NatsConnection[] = [];
 
 	afterEach(async () => {
 		await Promise.all(flumes.map((flume) => flume.stop()));
+		await Promise.all(witnesses.map((witness) => witness.close()));
 		flumes = [];
+		witnesses = [];
 	});
+
+	/** A second client through the proxy, connected before it stalls, whose requests the stall holds as it holds the adapter's. */
+	async function witnessThrough(proxy: FaultProxy): Promise<NatsConnection> {
+		const witness = await connect({ servers: proxy.url });
+		witnesses.push(witness);
+		return witness;
+	}
+
+	/** Publishes through the stalled proxy and settles once the publish times out, under `timeout` or, without one, under the client's own default. */
+	function timedOut(
+		witness: NatsConnection,
+		topic: string,
+		options: { readonly timeout?: number } = {},
+	): Promise<unknown> {
+		return jetstream(witness)
+			.publish(topicSubject(new Topic(topic)), "witness", options)
+			.then(
+				() => "answered",
+				(error: unknown) => error,
+			);
+	}
 
 	async function started(
 		url: string,
@@ -76,21 +100,28 @@ describe("NatsBroker publish window", () => {
 	it("resolves an emit whose acknowledgement arrives past the client's default request timeout but inside the publish deadline", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 		const { flume, topic } = await started(proxy.url, 10_000);
+		const witness = await witnessThrough(proxy);
 		const stalled = proxy.stallOn(topicSubject(new Topic(topic)));
 
 		const emit = outcome(flume.emit(topic, 1));
 		await stalled;
-		await Bun.sleep(DRIVER_DEFAULT_TIMEOUT_MS + 1_000);
+		const underTheDefault = await timedOut(witness, topic);
 		proxy.resume();
 
-		expect(await emit).toBe("stored");
+		expect({ underTheDefault, emit: await emit }).toEqual({
+			underTheDefault: expect.any(TimeoutError),
+			emit: "stored",
+		});
 	}, 20_000);
 
 	it("holds the window slots of emits that went unknown until a flush round trip completes after their requests time out", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 		const { flume, topic } = await started(proxy.url, 1_000);
+		const witness = await witnessThrough(proxy);
 		const unknown = await windowHeldPastTheDeadline(proxy, flume, topic);
-		await Bun.sleep(PUBLISH_REQUEST_TIMEOUT_MS);
+		const pastTheRequests = await timedOut(witness, topic, {
+			timeout: PUBLISH_REQUEST_TIMEOUT_MS,
+		});
 
 		const whileStalled = await outcome(flume.emit(topic, "late"));
 		proxy.resume();
@@ -100,8 +131,13 @@ describe("NatsBroker publish window", () => {
 			5_000,
 		);
 
-		expect({ unknown: new Set(unknown), whileStalled }).toEqual({
+		expect({
+			unknown: new Set(unknown),
+			pastTheRequests,
+			whileStalled,
+		}).toEqual({
 			unknown: new Set(["unknown deadline"]),
+			pastTheRequests: expect.any(TimeoutError),
 			whileStalled: "window-full",
 		});
 	}, 30_000);
@@ -109,8 +145,11 @@ describe("NatsBroker publish window", () => {
 	it("releases the window slots of emits that went unknown once the client dials again", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 		const { flume, topic } = await started(proxy.url, 1_000);
+		const witness = await witnessThrough(proxy);
 		await windowHeldPastTheDeadline(proxy, flume, topic);
-		await Bun.sleep(PUBLISH_REQUEST_TIMEOUT_MS);
+		const pastTheRequests = await timedOut(witness, topic, {
+			timeout: PUBLISH_REQUEST_TIMEOUT_MS,
+		});
 		const whileStalled = await outcome(flume.emit(topic, "late"));
 
 		proxy.sever();
@@ -121,6 +160,9 @@ describe("NatsBroker publish window", () => {
 			10_000,
 		);
 
-		expect(whileStalled).toBe("window-full");
+		expect({ pastTheRequests, whileStalled }).toEqual({
+			pastTheRequests: expect.any(TimeoutError),
+			whileStalled: "window-full",
+		});
 	}, 30_000);
 });
