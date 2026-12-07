@@ -1,4 +1,5 @@
 import { Broker, RetentionSweep, TopicSweep } from "@joaofnds/flume";
+import { AlteredSweep } from "./altered-sweep";
 import { Collector } from "./collector";
 import { RetentionAlteredBroker } from "./retention-altered-broker";
 
@@ -25,15 +26,13 @@ export class SweepRendezvous {
 	}
 
 	broker(inner: Broker): Broker {
-		return new RetentionAlteredBroker(inner, (retention) => ({
-			sweep: (sweep) => this.meet(retention, sweep),
-			gaps: (topic) => retention.gaps(topic),
-			backlog: (topic) => retention.backlog(topic),
-			lost: (subscription, resource) => retention.lost(subscription, resource),
-			observePositions: (topic) => retention.observePositions(topic),
-			deleteInstancePosition: (position) =>
-				retention.deleteInstancePosition(position),
-		}));
+		return new RetentionAlteredBroker(
+			inner,
+			(retention) =>
+				new AlteredSweep(retention, (wrapped, sweep) =>
+					this.meet(wrapped, sweep),
+				),
+		);
 	}
 
 	private async meet(

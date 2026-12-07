@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { Broker, SystemClock, Topic, TopicSweep } from "@joaofnds/flume";
 import { FakeRandom, FakeServer } from "@joaofnds/flume/testing";
+import { AlteredSweep } from "../src/altered-sweep";
 import { Collector } from "../src/collector";
 import { RetentionAlteredBroker } from "../src/retention-altered-broker";
 import { SweepRendezvous } from "../src/sweep-rendezvous";
@@ -47,18 +48,14 @@ describe("SweepRendezvous", () => {
 			random: new FakeRandom(),
 		});
 		await fake.connect(new AbortController().signal);
-		const recording = new RetentionAlteredBroker(fake, (retention) => ({
-			sweep: (sweep) => {
-				started.push(id);
-				return retention.sweep(sweep);
-			},
-			gaps: (topic) => retention.gaps(topic),
-			backlog: (topic) => retention.backlog(topic),
-			lost: (subscription, resource) => retention.lost(subscription, resource),
-			observePositions: (topic) => retention.observePositions(topic),
-			deleteInstancePosition: (position) =>
-				retention.deleteInstancePosition(position),
-		}));
+		const recording = new RetentionAlteredBroker(
+			fake,
+			(retention) =>
+				new AlteredSweep(retention, (wrapped, sweep) => {
+					started.push(id);
+					return wrapped.sweep(sweep);
+				}),
+		);
 		return rendezvous.broker(recording);
 	}
 
