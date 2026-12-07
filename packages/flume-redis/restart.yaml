@@ -1,0 +1,12 @@
+services:
+  redis:
+    extends:
+      file: compose.yaml
+      service: redis
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        [ -f /data/flume.conf ] || printf 'enable-debug-command yes\n' > /data/flume.conf;
+        exec $$(command -v valkey-server || command -v redis-server) /data/flume.conf
+    labels:
+      - ${WORKSPACE_TEST_LABEL:-pkgs.test-run=unlabelled}
