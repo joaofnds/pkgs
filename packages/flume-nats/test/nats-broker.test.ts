@@ -591,21 +591,24 @@ describe("NatsBroker", () => {
 		});
 
 		it("never connects in the clear when given tls: servers", async () => {
+			let dials = 0;
+			using proxy = await FaultProxy.start(brokerUrl(), () => dials++);
 			const broker = natsBroker({
-				servers: [brokerUrl().replace("nats:", "tls:")],
+				servers: [proxy.url.replace("nats:", "tls:")],
 				replicas: 1,
 			})(createFlumeInstance({ clock: new SystemClock(), random }));
 			brokers.push(broker);
 			const deadline = new AbortController();
 			const reason = new Error("gave up");
-			setTimeout(() => deadline.abort(reason), 1_000);
 
-			const failure = await broker.connect(deadline.signal).then(
+			const failure = broker.connect(deadline.signal).then(
 				() => undefined,
 				(error: unknown) => error,
 			);
+			await pollUntil("the broker dials twice", () => dials >= 2, 5_000);
+			deadline.abort(reason);
 
-			expect([failure, broker.connected]).toEqual([reason, false]);
+			expect([await failure, broker.connected]).toEqual([reason, false]);
 		});
 
 		it("rejects at once when the server refuses its credentials", async () => {
@@ -755,13 +758,8 @@ describe("NatsBroker", () => {
 
 			expect(await consumerNames(token)).toEqual([]);
 		});
-	});
 
-	describe("when the one slot of a live broadcast instance stays busy past its threshold", () => {
-		/** The held delivery's ack wait, then the broadcast threshold, then the server's check, which ran within 12 s of the threshold in probes. */
-		const BUSY_MS = MIN_LEASE_MS + 3 * MIN_LEASE_MS + 15_000;
-
-		it("keeps the instance's consumer, which delivers again once the slot frees", async () => {
+		it("keeps the consumer of a live instance whose one slot stays busy until the gone instance's is deleted, and it delivers again once the slot frees", async () => {
 			const { topic, token } = uniqueTopic();
 			const handler = new HeldHandler();
 			const probe = new FakeProbe();
@@ -782,13 +780,21 @@ describe("NatsBroker", () => {
 				slots: 1,
 			});
 			await flume.start();
-			const name = `billing__refresh-cache__b__${flume.instanceId}`;
-			const { created } = await manager.consumers.info(`flume__${token}`, name);
+			const busy = `billing__refresh-cache__b__${flume.instanceId}`;
+			const { created } = await manager.consumers.info(`flume__${token}`, busy);
+			const gone = await leftBehind(topic, "00000000deadbeef");
 			await flume.emit(topic.name, "refresh");
 			await pollUntil("the slot is held", () => handler.running === 1, 5_000);
+			await (
+				await jetstream(inspector).consumers.get(`flume__${token}`, gone)
+			).next({ expires: 5_000 });
 
-			await Bun.sleep(BUSY_MS);
-			const kept = await manager.consumers.info(`flume__${token}`, name);
+			await pollUntil(
+				"the consumer of the gone instance is deleted",
+				async () => !(await consumerNames(token)).includes(gone),
+				REMOVED_WITHIN_MS,
+			);
+			const kept = await manager.consumers.info(`flume__${token}`, busy);
 			handler.release();
 			await flume.emit(topic.name, "refresh again");
 
