@@ -5445,9 +5445,13 @@ describe(Flume, () => {
 		});
 
 		describe("when a settle of a waiting subscription is in flight", () => {
+			let notified: RecordingHandler;
 			let stopping: Promise<unknown>;
 
 			beforeEach(async () => {
+				notified = new RecordingHandler();
+				flume.topic("payments");
+				flume.on("payments", "notify", notified);
 				flume.on("orders", "charge", new RecordingHandler());
 				await flume.start();
 				broker.holdTopology();
@@ -5471,6 +5475,14 @@ describe(Flume, () => {
 				clock.advance(30_000);
 
 				expect(await settlesWithinATurn(stopping)).toBe(true);
+			});
+
+			it("stops delivering to its running subscriptions at once", async () => {
+				await flume.emit("payments", "one");
+
+				await broker.idle();
+
+				expect(notified.events).toEqual([]);
 			});
 		});
 
@@ -5545,6 +5557,7 @@ describe(Flume, () => {
 			it("rejects at its default deadline of 30 s, doc-79's default, naming what the close left", async () => {
 				await flume.start();
 				const stopping = rejectionOf(flume.stop());
+				await broker.untilCloseHeld();
 
 				clock.advance(30_000);
 
@@ -5556,6 +5569,7 @@ describe(Flume, () => {
 			it("ends the close with the stop deadline as its cause", async () => {
 				await flume.start();
 				const stopping = rejectionOf(flume.stop());
+				await broker.untilCloseHeld();
 
 				clock.advance(30_000);
 
@@ -5575,6 +5589,7 @@ describe(Flume, () => {
 				beforeEach(async () => {
 					await flume.start();
 					stopping = rejectionOf(flume.stop());
+					await broker.untilCloseHeld();
 				});
 
 				afterEach(async () => {
@@ -5600,6 +5615,7 @@ describe(Flume, () => {
 				server.broker(bounded.instanceId).holdCloses();
 				await bounded.start();
 				const stopping = rejectionOf(bounded.stop());
+				await server.broker(bounded.instanceId).untilCloseHeld();
 
 				clock.advance(5_000);
 
@@ -5608,6 +5624,51 @@ describe(Flume, () => {
 						cause: anError(DeadlineExceededError, { deadlineMs: 5_000 }),
 					}),
 				);
+			});
+		});
+
+		describe("when a consumer's stop outlasts the stop deadline", () => {
+			let heldBroker: FakeBroker;
+			let stopping: Promise<unknown>;
+
+			beforeEach(async () => {
+				const held = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					clock,
+					probe: new FakeProbe(),
+				});
+				heldBroker = server.broker(held.instanceId);
+				held.topic("orders");
+				held.on("orders", "charge", new RecordingHandler());
+				await held.start();
+				heldBroker.holdConsumerStops();
+				stopping = rejectionOf(held.stop());
+				await nextTurn();
+			});
+
+			afterEach(async () => {
+				clock.advance(30_000);
+				await stopping;
+			});
+
+			it("rejects at the stop deadline", async () => {
+				clock.advance(30_000);
+
+				expect(await stopping).toEqual(
+					anError(DeadlineExceededError, {
+						operation: "stop",
+						deadlineMs: 30_000,
+					}),
+				);
+			});
+
+			it("closes the broker", async () => {
+				clock.advance(30_000);
+
+				await stopping;
+
+				expect(heldBroker.connected).toBe(false);
 			});
 		});
 

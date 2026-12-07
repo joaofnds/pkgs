@@ -621,15 +621,16 @@ export class Flume {
 
 		try {
 			await this.running?.catch(() => {});
+			const stopped = Promise.allSettled([
+				untilAborted(this.worker.stop(timers.cutoff), timers.deadline),
+			]);
 			this.declarationWait.stop();
 			this.positionWait.stop();
 			this.entryReread.stop();
 			this.sweeper.stop();
 			await this.declarationWait.drained(timers.deadline);
 			await this.positionWait.drained(timers.deadline);
-			const [worker] = await Promise.allSettled([
-				this.worker.stop(timers.cutoff),
-			]);
+			const [worker] = await stopped;
 			await this.sweeper.drained(timers.deadline);
 			const [close] = await Promise.allSettled([
 				this.broker.close(timers.deadline),

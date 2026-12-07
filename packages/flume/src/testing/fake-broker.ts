@@ -80,6 +80,7 @@ export class FakeBroker implements Broker {
 	private topologyHold?: AbortController;
 	private prepareHold?: AbortController;
 	private parkingHold?: AbortController;
+	private consumerStopHold?: AbortController;
 	private entryReadFailure?: EntryReadFailure;
 	private lengthReadFailure?: unknown;
 	private sweepFailure?: unknown;
@@ -252,7 +253,7 @@ export class FakeBroker implements Broker {
 	}
 
 	async close(signal: AbortSignal): Promise<void> {
-		if (this.joined.some(({ member }) => !member.stopped))
+		if (this.joined.some(({ member }) => !member.stopping))
 			throw new FakeBrokerMisuseError(
 				"closed-with-running-consumers",
 				this.instance.id,
@@ -265,6 +266,7 @@ export class FakeBroker implements Broker {
 		this.topologyHold?.abort(new BrokerClosedError());
 		this.prepareHold?.abort(new BrokerClosedError());
 		this.parkingHold?.abort(new BrokerClosedError());
+		this.consumerStopHold?.abort(new BrokerClosedError());
 		this.isConnected = false;
 		if (!held) return;
 
@@ -308,6 +310,11 @@ export class FakeBroker implements Broker {
 	/** Holds every parking listing and redrive until the broker closes. */
 	holdParking(): void {
 		this.parkingHold = new AbortController();
+	}
+
+	/** Holds every consumer stop until the broker closes, as a stop waiting on a server that never answers does. */
+	holdConsumerStops(): void {
+		this.consumerStopHold = new AbortController();
 	}
 
 	holdCloses(): void {
@@ -519,14 +526,26 @@ export class FakeBroker implements Broker {
 				if (this.readEndRefusal !== undefined)
 					lifetime.readFailed(this.readEndRefusal);
 
-				if (member) group.leave(member);
-				if (sub.delivery === DeliveryMode.Broadcast)
-					this.server.destroyGroup(key);
+				try {
+					await this.consumerStopAnswered();
+				} finally {
+					if (member) group.leave(member);
+					if (sub.delivery === DeliveryMode.Broadcast)
+						this.server.destroyGroup(key);
 
-				lifetime.stop();
+					lifetime.stop();
+				}
 				if (this.consumerStopError !== undefined) throw this.consumerStopError;
 			},
 		};
+	}
+
+	private async consumerStopAnswered(): Promise<void> {
+		if (this.consumerStopHold)
+			await untilAborted(
+				new Promise<never>(() => {}),
+				this.consumerStopHold.signal,
+			);
 	}
 
 	lose(

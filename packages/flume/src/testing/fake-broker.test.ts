@@ -1116,6 +1116,48 @@ describe(FakeBroker, () => {
 		});
 	});
 
+	it("refuses a close while a consumer it was never asked to stop runs", async () => {
+		expect(
+			await rejectionOf(broker.close(new AbortController().signal)),
+		).toEqual(
+			anError(FakeBrokerMisuseError, {
+				misuse: "closed-with-running-consumers",
+			}),
+		);
+	});
+
+	describe("when holding consumer stops", () => {
+		let held: FakeBroker;
+		let stopping: Promise<unknown>;
+
+		beforeEach(async () => {
+			held = new FakeServer().connect({
+				id: INSTANCE,
+				clock,
+				random: new FakeRandom(),
+			});
+			await held.connect(new AbortController().signal);
+			const consumer = await held.consume(sub, async () => {});
+			held.holdConsumerStops();
+			stopping = rejectionOf(consumer.stop());
+		});
+
+		afterEach(async () => {
+			await held.close(new AbortController().signal);
+			await stopping;
+		});
+
+		it("keeps a consumer's stop pending", async () => {
+			expect(await settlesWithinATurn(stopping)).toBe(false);
+		});
+
+		it("rejects a held consumer stop once it closes", async () => {
+			await held.close(new AbortController().signal);
+
+			expect(await stopping).toEqual(anError(BrokerClosedError));
+		});
+	});
+
 	describe("when holding connects", () => {
 		let held: FakeBroker;
 
