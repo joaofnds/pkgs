@@ -10,14 +10,23 @@ import { PausedBroker } from "./paused-broker";
  * to each extension, hand-back and park.
  */
 export class HolderPause {
+	readonly extensions: Collector<Hold>;
+	readonly handBacks: Collector<Hold>;
+	readonly parks: Collector<Hold>;
+	readonly deliveries: Collector<number>;
 	private readonly resumed = Promise.withResolvers<void>();
 
-	constructor(
-		readonly extensions: Collector<Hold>,
-		readonly handBacks: Collector<Hold>,
-		readonly parks: Collector<Hold>,
-		readonly deliveries: Collector<number>,
-	) {}
+	constructor(records: {
+		readonly extensions: Collector<Hold>;
+		readonly handBacks: Collector<Hold>;
+		readonly parks: Collector<Hold>;
+		readonly deliveries: Collector<number>;
+	}) {
+		this.extensions = records.extensions;
+		this.handBacks = records.handBacks;
+		this.parks = records.parks;
+		this.deliveries = records.deliveries;
+	}
 
 	resume(): void {
 		this.resumed.resolve();

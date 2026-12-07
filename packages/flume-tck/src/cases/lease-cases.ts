@@ -125,7 +125,11 @@ export const leaseCases = {
 			() => runs.items.length === 2,
 			{
 				afterMs:
-					HANDLER_DEADLINE_MS + latestRetryStartMs(1, fixture.retryLatenessMs),
+					HANDLER_DEADLINE_MS +
+					latestRetryStartMs({
+						failedAttempt: 1,
+						retryLatenessMs: fixture.retryLatenessMs,
+					}),
 			},
 		);
 		await fixture.poll(

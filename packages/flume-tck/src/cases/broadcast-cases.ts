@@ -33,8 +33,10 @@ function parkingRefusal(error: unknown): unknown {
 
 async function parkingCalls(
 	app: Flume,
-	topic: string,
-	subscription: string,
+	{
+		topic,
+		subscription,
+	}: { readonly topic: string; readonly subscription: string },
 ): Promise<{ listed: unknown; redriven: unknown }> {
 	const listed = await app
 		.parked(topic, subscription, { limit: 100 })
@@ -108,9 +110,18 @@ export const broadcastCases = {
 				claim:
 					"listing and redriving each refuse with the cause that the subscription is broadcast, retired or not declared",
 				actual: {
-					broadcast: await parkingCalls(caller, fixture.topic, "refresh-cache"),
-					retired: await parkingCalls(caller, fixture.topic, "charge"),
-					undeclared: await parkingCalls(caller, fixture.topic, "audit"),
+					broadcast: await parkingCalls(caller, {
+						topic: fixture.topic,
+						subscription: "refresh-cache",
+					}),
+					retired: await parkingCalls(caller, {
+						topic: fixture.topic,
+						subscription: "charge",
+					}),
+					undeclared: await parkingCalls(caller, {
+						topic: fixture.topic,
+						subscription: "audit",
+					}),
 				},
 				expected: {
 					broadcast: { listed: "broadcast", redriven: "broadcast" },

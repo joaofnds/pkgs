@@ -87,8 +87,14 @@ export const broadcastDropCases = {
 			await untilDropped(
 				fixture,
 				subject,
-				latestRetryStartMs(1, fixture.retryLatenessMs) +
-					latestRetryStartMs(2, fixture.retryLatenessMs),
+				latestRetryStartMs({
+					failedAttempt: 1,
+					retryLatenessMs: fixture.retryLatenessMs,
+				}) +
+					latestRetryStartMs({
+						failedAttempt: 2,
+						retryLatenessMs: fixture.retryLatenessMs,
+					}),
 			);
 
 			assertClaim({

@@ -71,7 +71,12 @@ async function twoInstancesParkingEveryCharge(
 	await fixture.poll(
 		"every charge parks after its retry",
 		() => probe.parkedCalls.length === 3,
-		{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
+		{
+			afterMs: latestRetryStartMs({
+				failedAttempt: 1,
+				retryLatenessMs: fixture.retryLatenessMs,
+			}),
+		},
 	);
 	fixed = true;
 

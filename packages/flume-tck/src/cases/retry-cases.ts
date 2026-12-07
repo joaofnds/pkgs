@@ -54,7 +54,7 @@ function retryStarts(
 			afterMs: run.startedAtMs - runs[index].startedAtMs,
 			earliestMs: earliestRetryStartMs(failedAttempt),
 			latestMs:
-				latestRetryStartMs(failedAttempt, retryLatenessMs) +
+				latestRetryStartMs({ failedAttempt, retryLatenessMs }) +
 				MEASUREMENT_MARGIN_MS,
 		};
 	});
@@ -88,15 +88,26 @@ async function failingEveryRun(
 	await fixture.until(
 		"the handler runs on every attempt",
 		() => runs.items.length === DEFAULT_MAX_ATTEMPTS,
-		{ afterMs: retryBudgetMs(DEFAULT_MAX_ATTEMPTS, fixture.retryLatenessMs) },
+		{
+			afterMs: retryBudgetMs({
+				attempts: DEFAULT_MAX_ATTEMPTS,
+				retryLatenessMs: fixture.retryLatenessMs,
+			}),
+		},
 	);
 	return { runs, probe };
 }
 
-function retryBudgetMs(attempts: number, retryLatenessMs: number): number {
+function retryBudgetMs({
+	attempts,
+	retryLatenessMs,
+}: {
+	readonly attempts: number;
+	readonly retryLatenessMs: number;
+}): number {
 	let budgetMs = 0;
-	for (let attempt = 1; attempt < attempts; attempt++)
-		budgetMs += latestRetryStartMs(attempt, retryLatenessMs);
+	for (let failedAttempt = 1; failedAttempt < attempts; failedAttempt++)
+		budgetMs += latestRetryStartMs({ failedAttempt, retryLatenessMs });
 
 	return budgetMs;
 }
@@ -245,7 +256,10 @@ export const retryCases = {
 				"the delivery is parked",
 				() => probe.parkedCalls.length > 0,
 				{
-					afterMs: retryBudgetMs(RECORDED_ATTEMPTS, fixture.retryLatenessMs),
+					afterMs: retryBudgetMs({
+						attempts: RECORDED_ATTEMPTS,
+						retryLatenessMs: fixture.retryLatenessMs,
+					}),
 				},
 			);
 
@@ -303,7 +317,12 @@ export const retryCases = {
 			await fixture.poll(
 				"both events are parked",
 				() => probe.parkedCalls.length === 2,
-				{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
+				{
+					afterMs: latestRetryStartMs({
+						failedAttempt: 1,
+						retryLatenessMs: fixture.retryLatenessMs,
+					}),
+				},
 			);
 			const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
 

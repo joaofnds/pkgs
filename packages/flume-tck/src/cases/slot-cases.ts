@@ -22,12 +22,16 @@ function holding(
 	};
 }
 
+interface SlotHolder {
+	readonly holder: Holder;
+	readonly slots?: number;
+	readonly runs: Collector<Holder>;
+	readonly released: Gate;
+}
+
 async function started(
 	fixture: ContractFixture,
-	holder: Holder,
-	slots: number | undefined,
-	runs: Collector<Holder>,
-	released: Gate,
+	{ holder, slots, runs, released }: SlotHolder,
 ) {
 	const app = fixture.instance();
 	app.topic(fixture.topic);
@@ -41,7 +45,12 @@ export const slotCases = {
 		async (fixture: ContractFixture) => {
 			const runs = fixture.collector<Holder>();
 			const released = fixture.gate();
-			const twoSlots = await started(fixture, "two slots", 2, runs, released);
+			const twoSlots = await started(fixture, {
+				holder: "two slots",
+				slots: 2,
+				runs,
+				released,
+			});
 
 			for (let event = 1; event <= 7; event++)
 				await twoSlots.emit(fixture.topic, event);
@@ -49,12 +58,12 @@ export const slotCases = {
 				"the instance with two slots runs two events",
 				() => runs.items.length >= 2,
 			);
-			await started(fixture, "default slots", undefined, runs, released);
+			await started(fixture, { holder: "default slots", runs, released });
 			await fixture.until(
 				"the instance with default slots runs four more",
 				() => runs.items.length >= 6,
 			);
-			await started(fixture, "one slot", 1, runs, released);
+			await started(fixture, { holder: "one slot", slots: 1, runs, released });
 			await fixture.until(
 				"the instance with one slot runs the last",
 				() => runs.items.length >= 7,

@@ -9,13 +9,13 @@ export async function runContractCase<B extends Broker>(
 	contractCase: ContractCase,
 ): Promise<void> {
 	const server = profile.server();
-	const fixture = new ContractFixture(
+	const fixture = new ContractFixture({
 		server,
-		new ConditionWait(new SystemClock(), profile.deliveryTimeoutMs),
-		new SystemRandom(),
-		profile.retryLatenessMs,
-		profile.gapCountBound,
-	);
+		wait: new ConditionWait(new SystemClock(), profile.deliveryTimeoutMs),
+		random: new SystemRandom(),
+		retryLatenessMs: profile.retryLatenessMs,
+		gapCountBound: profile.gapCountBound,
+	});
 	const failures: unknown[] = [];
 
 	await contractCase(fixture).catch((failure) => failures.push(failure));

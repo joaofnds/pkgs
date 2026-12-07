@@ -19,7 +19,12 @@ export const redeliveryCases = {
 		await fixture.until(
 			"the event is redelivered",
 			() => handler.events.items.length === 2,
-			{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
+			{
+				afterMs: latestRetryStartMs({
+					failedAttempt: 1,
+					retryLatenessMs: fixture.retryLatenessMs,
+				}),
+			},
 		);
 
 		assertClaim({
@@ -74,7 +79,12 @@ export const redeliveryCases = {
 		await fixture.until(
 			"the failing handler sees the event again",
 			() => failing.events.items.length >= 2,
-			{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
+			{
+				afterMs: latestRetryStartMs({
+					failedAttempt: 1,
+					retryLatenessMs: fixture.retryLatenessMs,
+				}),
+			},
 		);
 
 		await app.emit(fixture.topic, 2);

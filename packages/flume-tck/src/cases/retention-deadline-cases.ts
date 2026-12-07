@@ -71,7 +71,12 @@ export const retentionDeadlineCases = {
 			await fixture.poll(
 				"the delivery settles or is retried",
 				() => settledOrRetried(aged),
-				{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
+				{
+					afterMs: latestRetryStartMs({
+						failedAttempt: 1,
+						retryLatenessMs: fixture.retryLatenessMs,
+					}),
+				},
 			);
 
 			assertClaim({
@@ -95,7 +100,12 @@ export const retentionDeadlineCases = {
 			await fixture.poll(
 				"the delivery settles or is retried",
 				() => settledOrRetried(aged),
-				{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
+				{
+					afterMs: latestRetryStartMs({
+						failedAttempt: 1,
+						retryLatenessMs: fixture.retryLatenessMs,
+					}),
+				},
 			);
 
 			assertClaim({
@@ -118,7 +128,12 @@ export const retentionDeadlineCases = {
 				() =>
 					aged.probe.parkedCalls.length > 0 ||
 					aged.probe.handledCalls.length > 0,
-				{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
+				{
+					afterMs: latestRetryStartMs({
+						failedAttempt: 1,
+						retryLatenessMs: fixture.retryLatenessMs,
+					}),
+				},
 			);
 
 			assertClaim({
@@ -148,7 +163,12 @@ export const retentionDeadlineCases = {
 				() =>
 					aged.probe.parkedCalls.length > 1 ||
 					aged.probe.handledCalls.length > 0,
-				{ afterMs: latestRetryStartMs(1, fixture.retryLatenessMs) },
+				{
+					afterMs: latestRetryStartMs({
+						failedAttempt: 1,
+						retryLatenessMs: fixture.retryLatenessMs,
+					}),
+				},
 			);
 
 			assertClaim({

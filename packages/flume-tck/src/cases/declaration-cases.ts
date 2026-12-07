@@ -18,13 +18,17 @@ import { RecordEntry } from "../record-entry";
 
 const HOUR_MS = 3_600_000;
 
-function ownership(entry: RecordEntry, from: number, to: number) {
+function ownership(
+	entry: RecordEntry,
+	start: { readonly from: number; readonly to: number },
+) {
 	if (entry.kind === "absent") return entry;
 
 	return {
 		owner: entry.owner,
 		state: entry.state,
-		declaredDuringStart: entry.declaredAt >= from && entry.declaredAt <= to,
+		declaredDuringStart:
+			entry.declaredAt >= start.from && entry.declaredAt <= start.to,
 	};
 }
 
@@ -43,7 +47,7 @@ export const declarationCases = {
 			assertClaim({
 				claim:
 					"each entry names its owner and a first-declared time read during the start",
-				actual: entries.map((entry) => ownership(entry, from, to)),
+				actual: entries.map((entry) => ownership(entry, { from, to })),
 				expected: [
 					{ owner: "tck", state: "active", declaredDuringStart: true },
 					{ owner: "tck", state: "active", declaredDuringStart: true },

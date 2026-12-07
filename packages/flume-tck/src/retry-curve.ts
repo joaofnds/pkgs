@@ -18,9 +18,12 @@ export function earliestRetryStartMs(failedAttempt: number): number {
 }
 
 /** The latest a retry may start after the attempt it follows failed, on an adapter as late as `retryLatenessMs`. */
-export function latestRetryStartMs(
-	failedAttempt: number,
-	retryLatenessMs: number,
-): number {
+export function latestRetryStartMs({
+	failedAttempt,
+	retryLatenessMs,
+}: {
+	readonly failedAttempt: number;
+	readonly retryLatenessMs: number;
+}): number {
 	return nominalRetryDelayMs(failedAttempt) + retryLatenessMs;
 }

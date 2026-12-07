@@ -60,6 +60,14 @@ interface InstanceOptions {
 	readonly deduplication?: boolean;
 }
 
+export interface ContractFixtureOptions {
+	readonly server: BrokerServer;
+	readonly wait: ConditionWait;
+	readonly random: Random;
+	readonly retryLatenessMs: number;
+	readonly gapCountBound: CountBound;
+}
+
 interface SubscriptionOptions {
 	readonly namespace?: string;
 	readonly leaseMs?: number;
@@ -68,6 +76,11 @@ interface SubscriptionOptions {
 
 export class ContractFixture {
 	readonly topic: string;
+	readonly retryLatenessMs: number;
+	readonly gapCountBound: CountBound;
+	private readonly server: BrokerServer;
+	private readonly wait: ConditionWait;
+	private readonly random: Random;
 	private readonly instances: Flume[] = [];
 	private direct?: Promise<Broker>;
 	private readonly consumers: RunningConsumer[] = [];
@@ -77,14 +90,13 @@ export class ContractFixture {
 	private readonly positionDeleteHolds: PositionDeleteHold[] = [];
 	private readonly refusals: (() => Promise<void>)[] = [];
 
-	constructor(
-		private readonly server: BrokerServer,
-		private readonly wait: ConditionWait,
-		private readonly random: Random,
-		readonly retryLatenessMs: number,
-		readonly gapCountBound: CountBound,
-	) {
-		this.topic = `tck.${random.id()}`;
+	constructor(options: ContractFixtureOptions) {
+		this.server = options.server;
+		this.wait = options.wait;
+		this.random = options.random;
+		this.retryLatenessMs = options.retryLatenessMs;
+		this.gapCountBound = options.gapCountBound;
+		this.topic = `tck.${options.random.id()}`;
 	}
 
 	instance(options: InstanceOptions = {}): Flume {
@@ -472,12 +484,12 @@ export class ContractFixture {
 	}
 
 	pause(): HolderPause {
-		const pause = new HolderPause(
-			this.collector(),
-			this.collector(),
-			this.collector(),
-			this.collector(),
-		);
+		const pause = new HolderPause({
+			extensions: this.collector(),
+			handBacks: this.collector(),
+			parks: this.collector(),
+			deliveries: this.collector(),
+		});
 
 		this.pauses.push(pause);
 		return pause;
