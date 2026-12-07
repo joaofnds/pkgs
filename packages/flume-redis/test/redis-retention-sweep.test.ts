@@ -110,7 +110,7 @@ function diesAfterFirstTrim(
 	transactions: RedisTransactions,
 ): RedisTransactions {
 	let runs = 0;
-	return intercepting(transactions, "run", (original, ...args) => {
+	return intercepting(transactions, "runSweepWork", (original, ...args) => {
 		runs += 1;
 		return runs === 1
 			? original(...args)

@@ -262,7 +262,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 	private async release(topic: Topic): Promise<void> {
 		const lock = sweepLockKey(topic);
 		try {
-			await this.transactions.run(async (connection) => {
+			await this.transactions.runSweepWork(async (connection) => {
 				await connection.watch(lock);
 				if ((await connection.get(lock)) !== this.instanceId) return;
 
@@ -301,7 +301,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 		while (!signal.aborted) {
 			let chunk: Chunk;
 			try {
-				chunk = await this.transactions.run((connection) =>
+				chunk = await this.transactions.runSweepWork((connection) =>
 					trimChunk(connection, topic, cutoff, exactAt),
 				);
 			} catch (cause) {
@@ -334,7 +334,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 		let trim: ParkingTrim = "approximate";
 
 		while (!signal.aborted) {
-			const chunk = await this.transactions.run((connection) =>
+			const chunk = await this.transactions.runSweepWork((connection) =>
 				trimParkingChunk(connection, subscription, { cutoff, trim }),
 			);
 			const recorded = await this.recording((connection) =>
@@ -407,7 +407,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 	): Promise<T> {
 		for (let retries = 0; ; retries += 1) {
 			try {
-				return await this.transactions.run(section);
+				return await this.transactions.runSweepWork(section);
 			} catch (cause) {
 				if (!(cause instanceof WatchError) || retries === CHUNK_RETRIES)
 					throw cause;
