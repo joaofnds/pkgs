@@ -5,7 +5,10 @@ function line(address: string, ...args: string[]): string {
 	return `1796648251.579503 [0 ${address}] ${args.map((arg) => `"${arg}"`).join(" ")}`;
 }
 
-function handshake(address: string, name?: string): string[] {
+function handshake(
+	address: string,
+	{ name }: { readonly name?: string } = {},
+): string[] {
 	const named =
 		name === undefined ? [] : [line(address, "CLIENT", "SETNAME", name)];
 	return [
@@ -18,7 +21,9 @@ function handshake(address: string, name?: string): string[] {
 describe(SentCommands, () => {
 	it("names each command by the connection its handshake named", () => {
 		const sent = new SentCommands();
-		for (const shake of handshake("10.0.0.1:5000", "flume:a1:control"))
+		for (const shake of handshake("10.0.0.1:5000", {
+			name: "flume:a1:control",
+		}))
 			sent.read(shake);
 
 		const command = sent.read(line("10.0.0.1:5000", "TIME"));
@@ -117,7 +122,9 @@ describe(SentCommands, () => {
 
 	it("leaves a command unnamed when a connection whose handshake named none reuses the address", () => {
 		const sent = new SentCommands();
-		for (const shake of handshake("10.0.0.1:5000", "flume:a1:control"))
+		for (const shake of handshake("10.0.0.1:5000", {
+			name: "flume:a1:control",
+		}))
 			sent.read(shake);
 		for (const shake of handshake("10.0.0.1:5000")) sent.read(shake);
 
@@ -183,12 +190,12 @@ describe(SentCommands, () => {
 		it("signs what a new connection on the address of one closed inside a transaction sends as sent outside it", () => {
 			const sent = new SentCommands();
 			const address = "10.0.0.1:5000";
-			for (const shake of handshake(address, "flume:a1:transaction"))
+			for (const shake of handshake(address, { name: "flume:a1:transaction" }))
 				sent.read(shake);
 			sent.read(line(address, "WATCH", "flume:{orders}:park:ns:billing"));
 
 			const signatures = [
-				...handshake(address, "flume:b2:control"),
+				...handshake(address, { name: "flume:b2:control" }),
 				line(address, "TIME"),
 			].map((sentLine) => sent.read(sentLine).signature);
 

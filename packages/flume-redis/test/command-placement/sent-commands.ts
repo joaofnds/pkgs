@@ -32,7 +32,7 @@ export class SentCommands {
 	read(line: string): SentCommand {
 		const { address, args } = parseMonitorLine(line);
 		const command = commandName(args);
-		const connection = this.connectionSending(address, command, args);
+		const connection = this.connectionSending({ address, command, args });
 		const signature = signatureOf(connection.phase, command, args);
 
 		if (command === "CLIENT SETNAME") connection.name = args[2] ?? "";
@@ -43,11 +43,15 @@ export class SentCommands {
 	}
 
 	/** A handshake command on an address whose connection finished its own handshake opens a new connection there, since a closed connection's address may be reused. */
-	private connectionSending(
-		address: string,
-		command: string,
-		args: readonly string[],
-	): Connection {
+	private connectionSending({
+		address,
+		command,
+		args,
+	}: {
+		readonly address: string;
+		readonly command: string;
+		readonly args: readonly string[];
+	}): Connection {
 		const opensHandshake =
 			HANDSHAKE_OPENERS.has(command) || isLibraryVersion(command, args);
 		const known = this.connections.get(address);
