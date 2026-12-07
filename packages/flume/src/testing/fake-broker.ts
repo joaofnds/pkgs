@@ -77,6 +77,7 @@ export class FakeBroker implements Broker {
 	private consumerStopError: unknown;
 	private readEndRefusal: unknown;
 	private isConnected = false;
+	private isClosed = false;
 	private connections = 0;
 	private holdingConnects = false;
 	private holdingCloses = false;
@@ -129,6 +130,7 @@ export class FakeBroker implements Broker {
 
 	private establish(): void {
 		this.isConnected = true;
+		this.isClosed = false;
 		this.connections += 1;
 	}
 
@@ -274,6 +276,7 @@ export class FakeBroker implements Broker {
 		this.parkingHold?.abort(new BrokerClosedError());
 		this.consumerStopHold?.abort(new BrokerClosedError());
 		this.isConnected = false;
+		this.isClosed = true;
 		if (!held) return;
 
 		this.closeHeld.resolve();
@@ -540,11 +543,12 @@ export class FakeBroker implements Broker {
 
 				try {
 					await this.consumerStopAnswered();
-				} finally {
-					if (member) group.leave(member);
+					if (this.isClosed) throw new BrokerClosedError();
+
 					if (sub.delivery === DeliveryMode.Broadcast)
 						this.server.destroyGroup(key);
-
+				} finally {
+					if (member) group.leave(member);
 					lifetime.stop();
 				}
 				if (this.consumerStopError !== undefined) throw this.consumerStopError;

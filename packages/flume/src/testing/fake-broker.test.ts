@@ -1158,6 +1158,67 @@ describe(FakeBroker, () => {
 		});
 	});
 
+	describe("when a broadcast consumer stops after the broker closed", () => {
+		const broadcast = subscription("refresh-cache", {
+			delivery: DeliveryMode.Broadcast,
+		});
+		let closed: FakeServer;
+		let stopping: Promise<unknown>;
+
+		beforeEach(async () => {
+			closed = new FakeServer();
+			const closing = closed.connect({
+				id: INSTANCE,
+				clock,
+				random: new FakeRandom(),
+			});
+			await closing.connect(new AbortController().signal);
+			const consumer = await closing.prepare(
+				broadcast,
+				{ leaseMs: broadcast.leaseMs, removesAcknowledged: false },
+				async () => {},
+			);
+			await closing.close(new AbortController().signal);
+
+			stopping = rejectionOf(consumer.stop());
+		});
+
+		it("rejects the stop", async () => {
+			expect(await stopping).toEqual(anError(BrokerClosedError));
+		});
+
+		it("leaves the position on the server", async () => {
+			await stopping;
+
+			expect(closed.instancePositions(broadcast.topic, 0)).toHaveLength(1);
+		});
+	});
+
+	describe("when a broadcast consumer stops while its connection is dropped", () => {
+		it("deletes the position", async () => {
+			const broadcast = subscription("refresh-cache", {
+				delivery: DeliveryMode.Broadcast,
+			});
+			const dropped = new FakeServer();
+			const dropping = dropped.connect({
+				id: INSTANCE,
+				clock,
+				random: new FakeRandom(),
+			});
+			await dropping.connect(new AbortController().signal);
+			const consumer = await dropping.prepare(
+				broadcast,
+				{ leaseMs: broadcast.leaseMs, removesAcknowledged: false },
+				async () => {},
+			);
+			dropping.dropConnection();
+
+			await consumer.stop();
+
+			expect(dropped.instancePositions(broadcast.topic, 0)).toEqual([]);
+		});
+	});
+
 	describe("when holding connects", () => {
 		let held: FakeBroker;
 
