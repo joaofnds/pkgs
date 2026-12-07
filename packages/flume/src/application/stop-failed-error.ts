@@ -1,15 +1,15 @@
 export class StopFailedError extends AggregateError {
-	readonly worker: unknown;
+	readonly release: unknown;
 	readonly close: unknown;
 
-	constructor(props: { worker: unknown; close: unknown }) {
+	constructor(props: { release: unknown; close: unknown }) {
 		super(
-			[props.worker, props.close],
-			"stopping the consumers failed and closing the broker failed too",
-			{ cause: props.worker },
+			[props.release, props.close],
+			"releasing the consumers, start attempts and sweeps failed and closing the broker failed too",
+			{ cause: props.release },
 		);
 		this.name = "StopFailedError";
-		this.worker = props.worker;
+		this.release = props.release;
 		this.close = props.close;
 	}
 }

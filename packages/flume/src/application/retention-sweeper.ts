@@ -98,13 +98,11 @@ export class RetentionSweeper {
 		this.turns.clear();
 	}
 
-	/** Waits for the sweeps and loss records in progress to end, so the broker closes under none of them, or until the signal aborts. */
+	/** Waits for the sweeps and loss records in progress to end, so the broker closes under none of them, and rejects with `signal`'s reason when it aborts first. */
 	async drained(signal: AbortSignal): Promise<void> {
-		try {
-			await untilAborted(Promise.all(this.inFlight), signal);
-		} catch (cause) {
-			if (!signal.aborted) throw cause;
-		}
+		if (this.inFlight.size === 0) return;
+
+		await untilAborted(Promise.all(this.inFlight), signal);
 	}
 
 	gaps(): readonly SubscriptionGaps[] {

@@ -55,13 +55,11 @@ export class DeclarationWait {
 		this.timers.clear();
 	}
 
-	/** Waits for the settles in flight at the stop, which can still create a position and admit its subscription, until `signal` aborts. */
+	/** Waits for the settles in flight at the stop, which can still create a position and admit its subscription, and rejects with `signal`'s reason when it aborts first. */
 	async drained(signal: AbortSignal): Promise<void> {
-		try {
-			await untilAborted(Promise.all(this.inFlight), signal);
-		} catch (cause) {
-			if (!signal.aborted) throw cause;
-		}
+		if (this.inFlight.size === 0) return;
+
+		await untilAborted(Promise.all(this.inFlight), signal);
 	}
 
 	private schedule(batch: Batch): void {

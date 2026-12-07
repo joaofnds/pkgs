@@ -12,6 +12,7 @@ import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
+import { rejectionOf } from "../test-support/rejection-of";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { UNGUARDED } from "../testing/fake-topology-store";
@@ -318,6 +319,14 @@ describe(DeclarationWait, () => {
 
 			expect(clock.pendingTimers).toBe(0);
 		});
+
+		it("ends at once under an aborted signal when no re-read is in flight", async () => {
+			wait.stop();
+
+			expect(
+				await wait.drained(AbortSignal.abort(new Error("stop deadline"))),
+			).toBeUndefined();
+		});
 	});
 
 	describe("when stopped during a re-read", () => {
@@ -349,6 +358,21 @@ describe(DeclarationWait, () => {
 				admittedAtStop: [],
 				admitted: [charge],
 			});
+		});
+
+		it("rejects with its signal's reason once the signal aborts while the re-read is in flight", async () => {
+			wait.start([charge], "create");
+			await ownerDeclaresTopic();
+			store.hold();
+			clock.advance(60_000);
+			const deadline = new AbortController();
+			const exceeded = new Error("stop deadline");
+
+			wait.stop();
+			const drained = rejectionOf(wait.drained(deadline.signal));
+			deadline.abort(exceeded);
+
+			expect(await drained).toBe(exceeded);
 		});
 	});
 });

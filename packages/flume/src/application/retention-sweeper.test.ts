@@ -18,6 +18,7 @@ import {
 import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { RecordingRetentionSweep } from "../test-support/recording-retention-sweep";
+import { rejectionOf } from "../test-support/rejection-of";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
@@ -1131,19 +1132,30 @@ describe(RetentionSweeper, () => {
 			expect(drainedWhileRecording).toBe(false);
 		});
 
-		it("stops waiting once its signal aborts", async () => {
+		it("rejects with its signal's reason once the signal aborts while a sweep is in progress", async () => {
 			store.holdUntil(new Promise<void>(() => {}));
 			const started = sweeper(0);
 			started.govern(window(MINUTE_MS));
 			started.start();
 			await elapse(4_800);
 			const deadline = new AbortController();
+			const exceeded = new Error("stop deadline");
 
 			started.stop();
-			const drained = started.drained(deadline.signal);
-			deadline.abort();
+			const drained = rejectionOf(started.drained(deadline.signal));
+			deadline.abort(exceeded);
 
-			expect(await settlesWithinATurn(drained)).toBe(true);
+			expect(await drained).toBe(exceeded);
+		});
+
+		it("ends at once under an aborted signal when no sweep is in progress", async () => {
+			const started = sweeper(0);
+
+			started.stop();
+
+			expect(
+				await started.drained(AbortSignal.abort(new Error("stop deadline"))),
+			).toBeUndefined();
 		});
 
 		it("leaves no timer behind", async () => {

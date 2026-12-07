@@ -815,6 +815,42 @@ describe(Flume, () => {
 					},
 				);
 			});
+
+			describe("when a sweep is still in progress at the stop deadline", () => {
+				let stopping: Promise<unknown>;
+				let release: () => void;
+
+				beforeEach(async () => {
+					flume.topic("orders", {
+						retention: Retention.window({ maxAgeMs }),
+					});
+					await flume.start();
+					release = broker.holdSweeps();
+					clock.advance(firstSweepMs);
+					await nextTurn();
+
+					stopping = rejectionOf(flume.stop());
+					await nextTurn();
+					clock.advance(30_000);
+				});
+
+				afterEach(() => release());
+
+				it("rejects at the deadline, leaving the sweep", async () => {
+					expect(await stopping).toEqual(
+						anError(DeadlineExceededError, {
+							operation: "stop",
+							deadlineMs: 30_000,
+						}),
+					);
+				});
+
+				it("closes the broker", async () => {
+					await stopping;
+
+					expect(broker.connected).toBe(false);
+				});
+			});
 		});
 	});
 
@@ -5465,7 +5501,7 @@ describe(Flume, () => {
 				broker.holdTopology();
 				clock.advance(DECLARATION_REREAD_PERIOD_MS);
 				await nextTurn();
-				stopping = flume.stop();
+				stopping = rejectionOf(flume.stop());
 			});
 
 			afterEach(async () => {
@@ -5479,10 +5515,15 @@ describe(Flume, () => {
 				expect(await settlesWithinATurn(stopping)).toBe(false);
 			});
 
-			it("stops once its deadline passes", async () => {
+			it("rejects at its deadline, leaving the settle", async () => {
 				clock.advance(30_000);
 
-				expect(await settlesWithinATurn(stopping)).toBe(true);
+				expect(await stopping).toEqual(
+					anError(DeadlineExceededError, {
+						operation: "stop",
+						deadlineMs: 30_000,
+					}),
+				);
 			});
 
 			it("stops delivering to its running subscriptions at once", async () => {
@@ -5772,7 +5813,7 @@ describe(Flume, () => {
 
 				expect(rejection).toEqual(
 					anError(StopFailedError, {
-						worker: anError(WorkerStopFailedError),
+						release: anError(WorkerStopFailedError),
 						close: closing,
 					}),
 				);

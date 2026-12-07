@@ -70,7 +70,7 @@ import { RegistrationClosedError } from "./registration-closed-error";
 import { RetentionSweeper } from "./retention-sweeper";
 import { RollbackFailedError } from "./rollback-failed-error";
 import { ServerClock } from "./server-clock";
-import { StopDeadline } from "./stop-deadline";
+import { StopDeadline, StopTimers } from "./stop-deadline";
 import { StopFailedError } from "./stop-failed-error";
 import { TopologyObservation } from "./topology-observation";
 import { Worker } from "./worker";
@@ -628,31 +628,42 @@ export class Flume {
 				this.running ?? Promise.resolve(),
 				timers.deadline,
 			).catch(() => {});
-			const stopped = Promise.allSettled([
-				untilAborted(this.worker.stop(timers.cutoff), timers.deadline),
-			]);
-			this.declarationWait.stop();
-			this.positionWait.stop();
-			this.entryReread.stop();
-			this.sweeper.stop();
-			await this.declarationWait.drained(timers.deadline);
-			await this.positionWait.drained(timers.deadline);
-			const [worker] = await stopped;
-			await this.sweeper.drained(timers.deadline);
+			const [release] = await Promise.allSettled([this.release(timers)]);
 			const [close] = await Promise.allSettled([
 				this.broker.close(timers.deadline),
 			]);
 
-			if (worker.status === "rejected" && close.status === "rejected")
+			if (release.status === "rejected" && close.status === "rejected")
 				throw new StopFailedError({
-					worker: worker.reason,
+					release: release.reason,
 					close: close.reason,
 				});
-			if (worker.status === "rejected") throw worker.reason;
+			if (release.status === "rejected") throw release.reason;
 			if (close.status === "rejected") throw close.reason;
 		} finally {
 			timers.cancel();
 		}
+	}
+
+	private async release(timers: StopTimers): Promise<void> {
+		const worker = untilAborted(
+			this.worker.stop(timers.cutoff),
+			timers.deadline,
+		);
+		this.declarationWait.stop();
+		this.positionWait.stop();
+		this.entryReread.stop();
+		this.sweeper.stop();
+
+		const results = await Promise.allSettled([
+			worker,
+			this.declarationWait.drained(timers.deadline),
+			this.positionWait.drained(timers.deadline),
+			this.sweeper.drained(timers.deadline),
+		]);
+
+		for (const result of results)
+			if (result.status === "rejected") throw result.reason;
 	}
 
 	private async within<T>(
