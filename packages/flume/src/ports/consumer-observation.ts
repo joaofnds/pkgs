@@ -17,8 +17,7 @@ export type ConsumerOutcome = { readonly status: "stopped" } | ConsumerFailure;
 
 export type ConsumerState =
 	| {
-			readonly status:
-				"registered" | "starting" | "running" | "stalled" | "draining";
+			readonly status: "starting" | "running" | "stalled" | "stopping";
 	  }
 	| ConsumerOutcome;
 

@@ -34,12 +34,11 @@ export interface SubscriptionHealth {
 export class WorkerSubscription {
 	private readonly shutdown = new AbortController();
 	readonly signal: AbortSignal = this.shutdown.signal;
-	private readonly lifetime = new ConsumerLifetime("registered");
+	private readonly lifetime = new ConsumerLifetime("starting");
 	private preparing?: Promise<PreparedConsumer>;
 	private handle?: PreparedConsumer;
 	private detach?: () => void;
 	private active = false;
-	private waiting = false;
 	private closing?: Promise<void>;
 	private pulling?: Promise<void>;
 	private droppedCount = 0;
@@ -77,15 +76,10 @@ export class WorkerSubscription {
 
 	get state(): ConsumerState {
 		const state = this.lifetime.state;
-		if (state.status !== "registered") return state;
+		if (state.status === "starting" && this.active && this.handle)
+			return this.handle.lifetime.state;
 
-		if (this.active && this.handle) return this.handle.lifetime.state;
-
-		return this.preparing || this.waiting ? { status: "starting" } : state;
-	}
-
-	wait(): void {
-		this.waiting = true;
+		return state;
 	}
 
 	get dropped(): number {

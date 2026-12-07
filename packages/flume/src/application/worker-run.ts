@@ -151,10 +151,7 @@ export class WorkerRun {
 		const ended: [WorkerSubscription, SubscriptionEnding][] = [];
 		for (const binding of this.subscriptions.values()) {
 			signal.throwIfAborted();
-			if (deferred.has(binding.sub.key())) {
-				binding.wait();
-				continue;
-			}
+			if (deferred.has(binding.sub.key())) continue;
 
 			const ending = endings.get(binding.sub.key());
 			if (ending) {

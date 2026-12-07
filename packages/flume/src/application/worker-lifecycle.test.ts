@@ -141,6 +141,14 @@ describe(Worker, () => {
 			await Promise.allSettled(runs.map((run) => run.stop()));
 		});
 
+		it("shows a subscription registered before the start as starting", () => {
+			const run = worker(bySubscription({}));
+
+			const health = run.register(subscription("first"));
+
+			expect(health.state).toEqual({ status: "starting" });
+		});
+
 		describe("when stopped while a binding is being prepared", () => {
 			let acquired: PromiseWithResolvers<PreparedConsumer>;
 			let late: LateCleanup;
@@ -181,19 +189,19 @@ describe(Worker, () => {
 				expect(again).toBe(stop);
 			});
 
-			it("drains the subscription whose binding is being prepared", () => {
+			it("shows the subscription whose binding is being prepared as stopping", () => {
 				run.stop();
 
-				expect(first.state.status).toBe("draining");
+				expect(first.state.status).toBe("stopping");
 			});
 
-			it("keeps the subscription draining until the late binding's cleanup finishes", async () => {
+			it("keeps the subscription stopping until the late binding's cleanup finishes", async () => {
 				run.stop();
 
 				acquired.resolve(late.handle());
 				await nextTurn();
 
-				expect(first.state.status).toBe("draining");
+				expect(first.state.status).toBe("stopping");
 			});
 
 			it("keeps the stop pending until the late binding's cleanup finishes", async () => {

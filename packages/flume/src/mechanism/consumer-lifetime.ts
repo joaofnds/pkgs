@@ -15,7 +15,7 @@ export class ConsumerLifetime implements ConsumerObservation {
 	readonly terminal = this.completion.promise;
 	readonly observation: ConsumerObservation;
 
-	constructor(initial: "registered" | "starting" | "running" = "running") {
+	constructor(initial: "starting" | "running" = "running") {
 		this.current = Object.freeze({ status: initial });
 		const owner = this;
 		this.observation = Object.freeze({
@@ -73,7 +73,7 @@ export class ConsumerLifetime implements ConsumerObservation {
 
 	drain(): void {
 		if (this.current.status !== "terminal" && this.current.status !== "stopped")
-			this.current = Object.freeze({ status: "draining" });
+			this.current = Object.freeze({ status: "stopping" });
 	}
 
 	stop(): void {
