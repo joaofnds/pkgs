@@ -70,6 +70,11 @@ export class FakeGroup {
 		return nowMs - this.activeAtMs;
 	}
 
+	/** How many entries the group holds that no member has received yet. */
+	get undelivered(): number {
+		return this.ready.filter(({ deliveryCount }) => deliveryCount === 1).length;
+	}
+
 	/** Whether the group has yet to acknowledge the entry it was offered. */
 	owes(entryId: string): boolean {
 		return this.owed.has(entryId);

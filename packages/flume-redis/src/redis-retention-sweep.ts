@@ -11,6 +11,7 @@ import {
 	PositionObservation,
 	RetentionSweep,
 	SubscriptionAddress,
+	SubscriptionBacklog,
 	SubscriptionGaps,
 	SweepPermissions,
 	SweepRefusedError,
@@ -411,6 +412,23 @@ export class RedisRetentionSweep implements RetentionSweep {
 			gapsKey(subscription.topic),
 			field(subscription, resource === "parking" ? "parkedUnknown" : "unknown"),
 			1,
+		);
+	}
+
+	async backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
+		const groups = await groupsOf(this.control, topicStreamKey(topic));
+		const subscriptions = groups.flatMap(({ name, lag }) => {
+			const subscription = subscriptionOfGroup(topic, String(name));
+			return subscription === undefined ? [] : [{ subscription, lag }];
+		});
+
+		return Promise.all(
+			subscriptions.map(async ({ subscription, lag }) => {
+				const parked = await this.control.xLen(parkingStreamKey(subscription));
+				return typeof lag === "number"
+					? { subscription, lag, parked }
+					: { subscription, parked };
+			}),
 		);
 	}
 

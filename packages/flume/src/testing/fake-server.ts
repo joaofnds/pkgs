@@ -25,6 +25,7 @@ import {
 	InstancePosition,
 	LostResource,
 	ObservedPosition,
+	SubscriptionBacklog,
 	SubscriptionGaps,
 	SweptGap,
 } from "../ports/retention-sweep";
@@ -331,6 +332,20 @@ export class FakeServer {
 		return [...this.gapTotals.values()].filter(({ subscription }) =>
 			subscription.topic.equals(topic),
 		);
+	}
+
+	/** Each competing subscription's messages its group has not yet delivered, and what its parking holds. */
+	backlog(topic: Topic): readonly SubscriptionBacklog[] {
+		return [...this.groups.values()]
+			.filter(
+				({ sub }) =>
+					sub.delivery === DeliveryMode.Competing && sub.topic.equals(topic),
+			)
+			.map((group) => ({
+				subscription: new SubscriptionAddress(group.sub),
+				lag: group.undelivered,
+				parked: this.parkedEntries(group.sub, { limit: Infinity }).length,
+			}));
 	}
 
 	private countGap(

@@ -1,4 +1,5 @@
 export * from "./broker-contract-tests";
+export { backlogCases } from "./cases/backlog-cases";
 export { broadcastCases } from "./cases/broadcast-cases";
 export { declarationCases } from "./cases/declaration-cases";
 export { deliveryCases } from "./cases/delivery-cases";

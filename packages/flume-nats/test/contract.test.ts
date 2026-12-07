@@ -1,6 +1,7 @@
 import { MIN_LEASE_MS, Subscription, Topic } from "@joaofnds/flume";
 import {
 	BrokerProfile,
+	backlogCases,
 	broadcastCases,
 	brokerContractTests,
 	byteLimitCases,
@@ -207,6 +208,7 @@ const nats: BrokerProfile = {
 };
 
 brokerContractTests(nats, {
+	...backlogCases,
 	...skeletonCases,
 	...broadcastCases,
 	...declarationCases,

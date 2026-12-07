@@ -17,6 +17,7 @@ import {
 	ParkedExpiry,
 	ParkingSweep,
 	RetentionSweep,
+	SubscriptionBacklog,
 	SubscriptionGaps,
 	SweptGap,
 } from "../ports/retention-sweep";
@@ -55,6 +56,7 @@ export class RetentionSweeper {
 	private readonly retentions = new Map<string, TopicSettings>();
 	private readonly turns = new Map<string, CancelTimer>();
 	private readonly totals = new Map<string, readonly SubscriptionGaps[]>();
+	private readonly backlogs = new Map<string, readonly SubscriptionBacklog[]>();
 	private readonly inFlight = new Set<Promise<void>>();
 	private readonly unrecordedLosses = new Map<string, Loss[]>();
 	private readonly deadPositions = new DeadPositions();
@@ -99,6 +101,10 @@ export class RetentionSweeper {
 
 	gaps(): readonly SubscriptionGaps[] {
 		return [...this.totals.values()].flat();
+	}
+
+	backlog(): readonly SubscriptionBacklog[] {
+		return [...this.backlogs.values()].flat();
 	}
 
 	/** Records what a subscription lost with a resource deleted outside flume as a count of unknown size, and reports it once it lands. A record that fails is made again at the topic's next turn. */
@@ -171,6 +177,7 @@ export class RetentionSweeper {
 	private async readTotals(topic: Topic): Promise<void> {
 		try {
 			this.totals.set(topic.key(), await this.options.store.gaps(topic));
+			this.backlogs.set(topic.key(), await this.options.store.backlog(topic));
 		} catch (cause) {
 			this.failed(topic, cause);
 		}

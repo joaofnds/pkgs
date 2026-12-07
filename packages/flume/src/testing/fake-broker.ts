@@ -177,6 +177,12 @@ export class FakeBroker implements Broker {
 
 				return this.server.gaps(topic);
 			},
+			backlog: async (topic) => {
+				if (!this.isConnected)
+					throw new TopologyReadRefusedError("disconnected");
+
+				return this.server.backlog(topic);
+			},
 			lost: async (subscription, resource) => {
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");

@@ -78,6 +78,15 @@ export interface SubscriptionGaps {
 	readonly parked: ParkedExpiryTotals;
 }
 
+/** What the broker holds for a subscription that it has not finished with. */
+export interface SubscriptionBacklog {
+	readonly subscription: SubscriptionAddress;
+	/** How many messages the broker holds that it has not yet delivered to the subscription, on a broker that can say. */
+	readonly lag?: number;
+	/** How many messages the subscription's parking holds. */
+	readonly parked: number;
+}
+
 export interface RetentionSweep {
 	/**
 	 * Removes what the topic holds from before the cutoff, and counts each
@@ -91,6 +100,8 @@ export interface RetentionSweep {
 	sweep(sweep: TopicSweep): Promise<void>;
 	/** The gap and expired parked totals the broker holds for the subscriptions of the topic. */
 	gaps(topic: Topic): Promise<readonly SubscriptionGaps[]>;
+	/** The backlog the broker holds for each competing subscription of the topic. */
+	backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]>;
 	/**
 	 * Adds one gap of unknown size to the subscription's gap totals for
 	 * messages it lost with a stream or position deleted outside flume, or,

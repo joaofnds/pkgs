@@ -707,6 +707,52 @@ describe(NatsRetentionSweep, () => {
 		expect(await retention.gaps(topic)).toEqual([]);
 	});
 
+	describe("backlog", () => {
+		it("reads what each competing subscription has yet to receive as its lag, and what its parking holds", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await consumer(topic, "charge", { read: 2, acknowledged: [1] });
+			await parked(charge(topic), 2);
+
+			const backlog = await retention.backlog(topic);
+
+			expect(backlog).toEqual([
+				{ subscription: charge(topic), lag: 3, parked: 2 },
+			]);
+		});
+
+		it("reads no parked messages for a subscription with no parking", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+
+			const backlog = await retention.backlog(topic);
+
+			expect(backlog).toEqual([
+				{ subscription: charge(topic), lag: 5, parked: 0 },
+			]);
+		});
+
+		it("reads no backlog for a topic with no stream", async () => {
+			expect(await retention.backlog(uniqueTopic())).toEqual([]);
+		});
+
+		it("leaves out the consumer of each broadcast instance", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await manager.consumers.add(topicStreamName(topic), {
+				durable_name: instancePositionName({
+					subscription: charge(topic),
+					instanceId: "00000000000000aa",
+				}),
+				ack_policy: AckPolicy.Explicit,
+				deliver_policy: DeliverPolicy.All,
+			});
+
+			expect(await retention.backlog(topic)).toEqual([]);
+		});
+	});
+
 	describe("when a server limit set outside flume removed messages the subscription had yet to receive", () => {
 		async function limitedTo(topic: Topic, messages: number): Promise<void> {
 			await manager.streams.update(topicStreamName(topic), {

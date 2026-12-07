@@ -12,6 +12,7 @@ import {
 	GapTotals,
 	ParkedExpiry,
 	PositionActivity,
+	SubscriptionBacklog,
 	SweptGap,
 } from "../ports/retention-sweep";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
@@ -286,6 +287,20 @@ describe(RetentionSweeper, () => {
 		expect(started.gaps()).toEqual([
 			{ subscription: charge, totals, parked: NONE_EXPIRED },
 		]);
+	});
+
+	it("reports the backlog the broker holds once a sweep ends", async () => {
+		const backlog: SubscriptionBacklog[] = [
+			{ subscription: charge, lag: 4, parked: 2 },
+		];
+		store.holdBacklog(backlog);
+		const started = sweeper(0);
+		started.govern(window(MINUTE_MS));
+		started.start();
+
+		await elapse(4_800);
+
+		expect(started.backlog()).toEqual(backlog);
 	});
 
 	it("reports each count a sweep adds to the gap totals", async () => {

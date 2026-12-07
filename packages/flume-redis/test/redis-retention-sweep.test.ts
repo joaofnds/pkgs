@@ -1695,6 +1695,43 @@ describe(RedisRetentionSweep, () => {
 		return groups.map(({ name }) => String(name));
 	}
 
+	describe("backlog", () => {
+		it("reads what each competing subscription has yet to receive as its lag, and what its parking holds", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await group(topic, "charge", { read: 2, acknowledged: 1 });
+			await parked(charge(topic), [1_000, 2_000]);
+
+			const backlog = await retention.backlog(topic);
+
+			expect(backlog).toEqual([
+				{ subscription: charge(topic), lag: 3, parked: 2 },
+			]);
+		});
+
+		it("reads no backlog for a topic with no stream", async () => {
+			expect(await retention.backlog(uniqueTopic())).toEqual([]);
+		});
+
+		it("leaves out the group of each broadcast instance", async () => {
+			const topic = uniqueTopic();
+			await broadcastGroupOfAnotherInstance(topic);
+
+			expect(await retention.backlog(topic)).toEqual([]);
+		});
+
+		it("shows no lag for a subscription whose lag the server cannot count", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic);
+			await group(topic, "charge", { read: 1, acknowledged: 0 });
+			await control.xDel(topicStreamKey(topic), ids[3] ?? "");
+
+			const backlog = await retention.backlog(topic);
+
+			expect(backlog).toEqual([{ subscription: charge(topic), parked: 0 }]);
+		});
+	});
+
 	describe("when the server fails the sweep for another reason", () => {
 		it("rejects with the server's error as it is", async () => {
 			const topic = uniqueTopic();

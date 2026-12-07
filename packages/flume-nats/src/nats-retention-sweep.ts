@@ -10,6 +10,7 @@ import {
 	PositionObservation,
 	RetentionSweep,
 	SubscriptionAddress,
+	SubscriptionBacklog,
 	SubscriptionGaps,
 	SweepPermissions,
 	SweptGap,
@@ -44,6 +45,7 @@ import {
 	lossRecordSubject,
 	parkingStreamName,
 	parkingSubject,
+	parkingSubjects,
 	subscriptionOfConsumer,
 	subscriptionOfPosition,
 	TOPOLOGY_STREAM,
@@ -305,6 +307,30 @@ export class NatsRetentionSweep implements RetentionSweep {
 		throw new LossRecordContendedError(subject);
 	}
 
+	async backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
+		const { manager } = this.session();
+		const parked = await parkedBySubject(manager, topic);
+		const backlog: SubscriptionBacklog[] = [];
+		try {
+			for await (const consumer of manager.consumers.list(
+				topicStreamName(topic),
+			)) {
+				const subscription = subscriptionOfConsumer(topic, consumer.name);
+				if (subscription === undefined) continue;
+
+				backlog.push({
+					subscription,
+					lag: consumer.num_pending,
+					parked: parked[parkingSubject(subscription)] ?? 0,
+				});
+			}
+		} catch (cause) {
+			if (isApiError(cause, JetStreamApiCodes.StreamNotFound)) return [];
+			throw cause;
+		}
+		return backlog;
+	}
+
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		const { totals, parked = {} } = (await this.read(topic)).record;
 		const lossRecord = await this.latest(lossRecordSubject(topic));
@@ -430,6 +456,22 @@ function within(
 		if (bound !== undefined) kept[consumer] = Math.min(seq, bound);
 	}
 	return kept;
+}
+
+/** How many messages the topic's parking holds on each subscription's subject, none while it has no parking. */
+async function parkedBySubject(
+	manager: JetStreamManager,
+	topic: Topic,
+): Promise<Readonly<Record<string, number>>> {
+	try {
+		const { state } = await manager.streams.info(parkingStreamName(topic), {
+			subjects_filter: parkingSubjects(topic),
+		});
+		return state.subjects ?? {};
+	} catch (cause) {
+		if (isApiError(cause, JetStreamApiCodes.StreamNotFound)) return {};
+		throw cause;
+	}
 }
 
 async function streamInfo(

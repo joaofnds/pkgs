@@ -30,7 +30,10 @@ import {
 } from "../ports/parking-store";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
-import { SubscriptionGaps } from "../ports/retention-sweep";
+import {
+	SubscriptionBacklog,
+	SubscriptionGaps,
+} from "../ports/retention-sweep";
 import { refusedPermission } from "../ports/topology-read-refused-error";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { LoggingProbe } from "../probe/logging-probe";
@@ -378,6 +381,7 @@ export class Flume {
 			memory: this.broker.memory,
 			drift: this.drift.current(),
 			gaps: this.sweeper.gaps().map(observeGaps),
+			backlog: this.sweeper.backlog().map(observeBacklog),
 			...this.worker.status(),
 		};
 	}
@@ -878,6 +882,16 @@ function observeGaps({ subscription, totals, parked }: SubscriptionGaps) {
 			count: parked.unknown,
 			bound: "unknown" as const,
 		}),
+	});
+}
+
+function observeBacklog({ subscription, lag, parked }: SubscriptionBacklog) {
+	return Object.freeze({
+		topic: subscription.topic.name,
+		namespace: subscription.namespace,
+		subscription: subscription.name,
+		lag,
+		parked,
 	});
 }
 

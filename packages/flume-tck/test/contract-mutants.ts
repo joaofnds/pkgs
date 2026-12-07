@@ -82,6 +82,7 @@ import { StampsAnHourLate } from "./mutants/stamps-an-hour-late";
 import { StopAcknowledgesUnsettled } from "./mutants/stop-acknowledges-unsettled";
 import { StoresAnotherLease } from "./mutants/stores-another-lease";
 import { StoresWhileDisconnected } from "./mutants/stores-while-disconnected";
+import { SwapsLagAndParked } from "./mutants/swaps-lag-and-parked";
 import { WritesEntriesOnlyForCreatedResources } from "./mutants/writes-entries-only-for-created-resources";
 import { WritesNoEntries } from "./mutants/writes-no-entries";
 
@@ -94,6 +95,12 @@ export interface Mutant {
 }
 
 export const mutants: Record<ContractCaseName, Mutant> = {
+	"shows in status() what each subscription has yet to receive as its lag and what its parking holds":
+		{
+			decorator: () => (healthy) => new SwapsLagAndParked(healthy),
+			failsOn:
+				"status() shows a subscription that parked every event with no lag and every event parked, and a subscription with no running instance with every event as its lag and none parked",
+		},
 	"counts each message the sweep removed before a subscription confirmed it, by whether the subscription had received it":
 		{
 			decorator: () => (healthy) =>

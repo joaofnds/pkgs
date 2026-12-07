@@ -4,6 +4,7 @@ import {
 	PositionObservation,
 	RetentionSweep,
 	SubscriptionAddress,
+	SubscriptionBacklog,
 	SubscriptionGaps,
 	Topic,
 	TopicSweep,
@@ -19,6 +20,10 @@ export class RetentionSweepDecorator implements RetentionSweep {
 
 	gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		return this.inner.gaps(topic);
+	}
+
+	backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
+		return this.inner.backlog(topic);
 	}
 
 	lost(

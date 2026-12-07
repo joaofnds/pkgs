@@ -6,6 +6,7 @@ import {
 	ParkedExpiry,
 	PositionObservation,
 	RetentionSweep,
+	SubscriptionBacklog,
 	SubscriptionGaps,
 	SweptGap,
 	TopicSweep,
@@ -23,6 +24,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	private lossFailure?: unknown;
 	private hold?: Promise<void>;
 	private totals: readonly SubscriptionGaps[] = [];
+	private held: readonly SubscriptionBacklog[] = [];
 	private swept: readonly SweptGap[] = [];
 	private expiries: readonly ParkedExpiry[] = [];
 	private observation: () => PositionObservation = () => ({
@@ -57,6 +59,10 @@ export class RecordingRetentionSweep implements RetentionSweep {
 
 	holdGaps(totals: readonly SubscriptionGaps[]): void {
 		this.totals = totals;
+	}
+
+	holdBacklog(backlog: readonly SubscriptionBacklog[]): void {
+		this.held = backlog;
 	}
 
 	countOnSweep(swept: readonly SweptGap[]): void {
@@ -98,6 +104,12 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		if (this.gapsFailure !== undefined) throw this.gapsFailure;
 
 		return this.totals.filter(({ subscription }) =>
+			subscription.topic.equals(topic),
+		);
+	}
+
+	async backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
+		return this.held.filter(({ subscription }) =>
 			subscription.topic.equals(topic),
 		);
 	}

@@ -575,6 +575,34 @@ describe(Flume, () => {
 			]);
 		});
 
+		it("reports in its status the backlog the broker last read for each subscription", async () => {
+			flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
+			await flume.start();
+			const idle = new Flume({
+				namespace: "audit",
+				broker: server.connect,
+				clock,
+				probe: new FakeProbe(),
+			});
+			owners.push(idle);
+			idle.on("orders", "record", new RecordingHandler());
+			await idle.declare();
+			await flume.emit("orders", "one");
+			await flume.emit("orders", "two");
+
+			await advanceInSteps(clock, 2, firstSweepMs);
+
+			expect(flume.status().backlog).toEqual([
+				{
+					topic: "orders",
+					namespace: "audit",
+					subscription: "record",
+					lag: 2,
+					parked: 0,
+				},
+			]);
+		});
+
 		it("reports each count a sweep adds to a subscription's gap totals through the probe", async () => {
 			flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
 			await flume.start();
@@ -651,6 +679,28 @@ describe(Flume, () => {
 				expect(
 					await flume.parked("orders", "charge", { limit: 100 }),
 				).toHaveLength(1);
+			});
+
+			it("counts it as parked in the subscription's backlog while it keeps it", async () => {
+				await advanceInSteps(clock, 59, 60_000);
+
+				expect(flume.status().backlog).toEqual([
+					{
+						topic: "orders",
+						namespace: "billing",
+						subscription: "charge",
+						lag: 0,
+						parked: 1,
+					},
+				]);
+			});
+
+			it("no longer counts it as parked once its parking age has passed", async () => {
+				await advanceInSteps(clock, 62, 60_000);
+
+				expect(flume.status().backlog).toEqual([
+					expect.objectContaining({ subscription: "charge", parked: 0 }),
+				]);
 			});
 
 			it("reports it in the subscription's status and through the probe", async () => {

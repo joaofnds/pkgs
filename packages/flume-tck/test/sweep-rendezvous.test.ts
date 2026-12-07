@@ -53,6 +53,7 @@ describe("SweepRendezvous", () => {
 				return retention.sweep(sweep);
 			},
 			gaps: (topic) => retention.gaps(topic),
+			backlog: (topic) => retention.backlog(topic),
 			lost: (subscription, resource) => retention.lost(subscription, resource),
 			observePositions: (topic) => retention.observePositions(topic),
 			deleteInstancePosition: (position) =>
