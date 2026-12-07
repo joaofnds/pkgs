@@ -628,24 +628,24 @@ export class Flume {
 				this.running ?? Promise.resolve(),
 				timers.deadline,
 			).catch(() => {});
-			const [release] = await Promise.allSettled([this.release(timers)]);
-			const [close] = await Promise.allSettled([
+			const windingDown = await this.windDown(timers);
+			const closing = await Promise.allSettled([
 				this.broker.close(timers.deadline),
 			]);
 
-			if (release.status === "rejected" && close.status === "rejected")
-				throw new StopFailedError({
-					release: release.reason,
-					close: close.reason,
-				});
-			if (release.status === "rejected") throw release.reason;
-			if (close.status === "rejected") throw close.reason;
+			const rejections = new Set<unknown>();
+			for (const result of [...windingDown, ...closing])
+				if (result.status === "rejected") rejections.add(result.reason);
+			const failures = [...rejections];
+
+			if (failures.length > 1) throw new StopFailedError(failures);
+			if (failures.length === 1) throw failures[0];
 		} finally {
 			timers.cancel();
 		}
 	}
 
-	private async release(timers: StopTimers): Promise<void> {
+	private windDown(timers: StopTimers): Promise<PromiseSettledResult<void>[]> {
 		const worker = untilAborted(
 			this.worker.stop(timers.cutoff),
 			timers.deadline,
@@ -655,15 +655,12 @@ export class Flume {
 		this.entryReread.stop();
 		this.sweeper.stop();
 
-		const results = await Promise.allSettled([
+		return Promise.allSettled([
 			worker,
 			this.declarationWait.drained(timers.deadline),
 			this.positionWait.drained(timers.deadline),
 			this.sweeper.drained(timers.deadline),
 		]);
-
-		for (const result of results)
-			if (result.status === "rejected") throw result.reason;
 	}
 
 	private async within<T>(

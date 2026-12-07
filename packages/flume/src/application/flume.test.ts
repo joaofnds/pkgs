@@ -816,7 +816,7 @@ describe(Flume, () => {
 				);
 			});
 
-			describe("when a sweep is still in progress at the stop deadline", () => {
+			describe("when a sweep is in flight at the stop", () => {
 				let stopping: Promise<unknown>;
 				let release: () => void;
 
@@ -831,12 +831,23 @@ describe(Flume, () => {
 
 					stopping = rejectionOf(flume.stop());
 					await nextTurn();
-					clock.advance(30_000);
 				});
 
-				afterEach(() => release());
+				afterEach(async () => {
+					clock.advance(30_000);
+					await stopping;
+					release();
+				});
+
+				it("waits for the sweep", async () => {
+					clock.advance(29_999);
+
+					expect(await settlesWithinATurn(stopping)).toBe(false);
+				});
 
 				it("rejects at the deadline, leaving the sweep", async () => {
+					clock.advance(30_000);
+
 					expect(await stopping).toEqual(
 						anError(DeadlineExceededError, {
 							operation: "stop",
@@ -846,6 +857,8 @@ describe(Flume, () => {
 				});
 
 				it("closes the broker", async () => {
+					clock.advance(30_000);
+
 					await stopping;
 
 					expect(broker.connected).toBe(false);
@@ -5535,6 +5548,45 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when a settle of a subscription waiting for its position is in flight", () => {
+			let stopping: Promise<unknown>;
+
+			beforeEach(async () => {
+				server.failPositionCreatesWith(new TopologyWriteRefusedError("memory"));
+				flume.topic("orders");
+				flume.on("orders", "refresh-cache", new RecordingHandler(), {
+					delivery: DeliveryMode.Broadcast,
+				});
+				await flume.start();
+				broker.holdTopology();
+				clock.advance(0);
+				await nextTurn();
+				stopping = rejectionOf(flume.stop());
+			});
+
+			afterEach(async () => {
+				clock.advance(30_000);
+				await stopping;
+			});
+
+			it("waits for the settle", async () => {
+				clock.advance(29_999);
+
+				expect(await settlesWithinATurn(stopping)).toBe(false);
+			});
+
+			it("rejects at its deadline, leaving the settle", async () => {
+				clock.advance(30_000);
+
+				expect(await stopping).toEqual(
+					anError(DeadlineExceededError, {
+						operation: "stop",
+						deadlineMs: 30_000,
+					}),
+				);
+			});
+		});
+
 		describe("while a handler runs", () => {
 			async function stoppingWhileHandling(stopDeadlineMs: number) {
 				const entered = Promise.withResolvers<AbortSignal>();
@@ -5813,8 +5865,44 @@ describe(Flume, () => {
 
 				expect(rejection).toEqual(
 					anError(StopFailedError, {
-						release: anError(WorkerStopFailedError),
-						close: closing,
+						errors: [anError(WorkerStopFailedError), closing],
+					}),
+				);
+			});
+
+			it("rejects with both failures when a sweep is still in progress at its deadline", async () => {
+				const failingServer = new FakeServer();
+				const failing = new Flume({
+					namespace: "billing",
+					broker: failingServer.connect,
+					clock,
+					random: new FakeRandom(lowestJitter),
+					probe: new FakeProbe(),
+				});
+				const failingBroker = failingServer.broker(failing.instanceId);
+				failing.topic("orders", {
+					retention: Retention.window({ maxAgeMs: 60_000 }),
+				});
+				failing.on("orders", "charge", new RecordingHandler());
+				await failing.start();
+				failingBroker.holdSweeps();
+				clock.advance(4_800);
+				await nextTurn();
+				failingBroker.failConsumerStopsWith(new Error("consumer stop failed"));
+				const stopping = rejectionOf(failing.stop());
+				await nextTurn();
+
+				clock.advance(30_000);
+
+				expect(await stopping).toEqual(
+					anError(StopFailedError, {
+						errors: [
+							anError(WorkerStopFailedError),
+							anError(DeadlineExceededError, {
+								operation: "stop",
+								deadlineMs: 30_000,
+							}),
+						],
 					}),
 				);
 			});
