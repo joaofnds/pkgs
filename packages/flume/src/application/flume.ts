@@ -20,7 +20,7 @@ import { reconnectDelayMs } from "../mechanism/reconnect-delay";
 import { untilAborted } from "../mechanism/until-aborted";
 import { CancelTimer, Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
-import { Bytes } from "../ports/codec";
+import { Bytes, Codec } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { Declaration } from "../ports/declaration";
 import {
@@ -28,6 +28,8 @@ import {
 	ParkingPage,
 	RedriveOutcome,
 } from "../ports/parking-store";
+import { Probe } from "../ports/probe";
+import { Random } from "../ports/random";
 import { SubscriptionGaps } from "../ports/retention-sweep";
 import { refusedPermission } from "../ports/topology-read-refused-error";
 import { TopologyEntryAddress } from "../ports/topology-store";
@@ -68,6 +70,7 @@ import { ServerClock } from "./server-clock";
 import { StopFailedError } from "./stop-failed-error";
 import { TopologyObservation } from "./topology-observation";
 import { Worker } from "./worker";
+import { ConsumerEndPolicy } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
 export interface SubscribeOptions {
@@ -211,32 +214,13 @@ export class Flume {
 			{ producer: props.namespace, publishDeadlineMs },
 		);
 		this.declarer = new Declarer(broker.topology);
-		this.worker = new Worker(
-			new LossCheckingConsumer(
-				new PositionRecreatingConsumer({
-					consumer: broker,
-					endingOf: (subscription) => this.declarer.endingOf(subscription),
-					recreate: (subscription) =>
-						broker.topology.createPosition(subscription, "new"),
-					lost: (subscription) => {
-						void this.sweeper.lost(subscription, "messages");
-					},
-					clock,
-					random,
-				}),
-				(subscription) => this.declarer.endingOf(subscription),
-				clock,
-			),
+		this.worker = this.consumingWorker({
 			codec,
 			clock,
-			this.serverClock,
 			random,
 			probe,
-			(subscription, resource) => {
-				void this.sweeper.lost(subscription, resource);
-			},
-			props.onConsumerEnded,
-		);
+			onConsumerEnded: props.onConsumerEnded,
+		});
 		this.declarationWait = this.waitingDeclaration({
 			keeps: "declaration",
 			handOff: (subscription, mode) =>
@@ -258,6 +242,45 @@ export class Flume {
 			read: (observation) => this.reread(observation),
 			failed: (cause) => this.probe.topologyRereadFailed({}, cause),
 		});
+	}
+
+	private consumingWorker(options: {
+		codec: Codec;
+		clock: Clock;
+		random: Random;
+		probe: Probe;
+		onConsumerEnded?: ConsumerEndPolicy;
+	}): Worker {
+		const { codec, clock, random, probe } = options;
+		const endingOf = (subscription: Subscription) =>
+			this.declarer.endingOf(subscription);
+
+		return new Worker(
+			new LossCheckingConsumer(
+				new PositionRecreatingConsumer({
+					consumer: this.broker,
+					endingOf,
+					recreate: (subscription) =>
+						this.broker.topology.createPosition(subscription, "new"),
+					lost: (subscription) => {
+						void this.sweeper.lost(subscription, "messages");
+					},
+					clock,
+					random,
+				}),
+				endingOf,
+				clock,
+			),
+			codec,
+			clock,
+			this.serverClock,
+			random,
+			probe,
+			(subscription, resource) => {
+				void this.sweeper.lost(subscription, resource);
+			},
+			options.onConsumerEnded,
+		);
 	}
 
 	async emit(
