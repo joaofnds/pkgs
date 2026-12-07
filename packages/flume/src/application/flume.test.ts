@@ -3934,6 +3934,18 @@ describe(Flume, () => {
 				expect(overtaken.connected).toBe(true);
 			});
 
+			it("keeps the broker open until the stop's deadline", async () => {
+				clock.advance(5_000);
+				await starting;
+
+				clock.advance(4_999);
+
+				expect([
+					await settlesWithinATurn(stopping),
+					overtaken.connected,
+				]).toEqual([false, true]);
+			});
+
 			it("closes the broker at the stop's deadline", async () => {
 				clock.advance(5_000);
 				await starting;
