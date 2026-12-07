@@ -2,6 +2,7 @@ import {
 	CancelTimer,
 	Clock,
 	EventId,
+	MemoryUse,
 	PublishRefusedError,
 	PublishRefusedReason,
 } from "@joaofnds/flume";
@@ -30,6 +31,7 @@ interface MemoryReading {
  */
 export class RedisMemoryGuard {
 	private refusal?: PublishRefusedReason;
+	private use?: MemoryUse;
 	private running?: object;
 	private cancelRead?: CancelTimer;
 
@@ -44,7 +46,7 @@ export class RedisMemoryGuard {
 		if (isEvicting(reading.policy))
 			throw new UnsupportedEvictionPolicyError(reading.policy);
 		if (reading.maxBytes === 0) this.probe.memoryUnbounded();
-		this.refusal = refusalOf(reading);
+		this.settle(reading);
 
 		if (signal.aborted) return;
 		const running = {};
@@ -58,9 +60,18 @@ export class RedisMemoryGuard {
 		this.cancelRead = undefined;
 	}
 
+	get memory(): MemoryUse | undefined {
+		return this.use;
+	}
+
 	refuse(eventId: EventId): void {
 		if (this.refusal !== undefined)
 			throw new PublishRefusedError(this.refusal, eventId);
+	}
+
+	private settle(reading: MemoryReading): void {
+		this.refusal = refusalOf(reading);
+		this.use = { usedBytes: reading.usedBytes, maxBytes: reading.maxBytes };
 	}
 
 	private schedule(running: object): void {
@@ -72,7 +83,7 @@ export class RedisMemoryGuard {
 	private async observe(running: object): Promise<void> {
 		try {
 			const reading = readingOf(await this.read());
-			if (!reading.loading) this.refusal = refusalOf(reading);
+			if (!reading.loading) this.settle(reading);
 		} catch {}
 		if (this.running === running) this.schedule(running);
 	}

@@ -5,6 +5,7 @@ import {
 	ConsumerTerms,
 	DeliveredMessage,
 	EventId,
+	MemoryUse,
 	ParkingStore,
 	PreparedConsumer,
 	RetentionSweep,
@@ -21,6 +22,10 @@ export class BrokerDecorator implements Broker {
 
 	get connected(): boolean {
 		return this.inner.connected;
+	}
+
+	get memory(): MemoryUse | undefined {
+		return this.inner.memory;
 	}
 
 	connect(signal: AbortSignal): Promise<void> {

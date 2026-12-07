@@ -367,6 +367,14 @@ describe(DeliveryLedger, () => {
 		await app.flume.start();
 	}
 
+	it("shows the memory use the broker reports in an instance's status", async () => {
+		const app = instance();
+		app.broker.memory = { usedBytes: 10, maxBytes: 100 };
+		await start(app);
+
+		expect(app.flume.status().memory).toEqual({ usedBytes: 10, maxBytes: 100 });
+	});
+
 	describe("emit", () => {
 		it("refuses a key another concurrent emit has reserved", async () => {
 			const app = instance();

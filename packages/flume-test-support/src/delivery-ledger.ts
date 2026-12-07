@@ -293,6 +293,9 @@ export class DeliveryLedger {
 			get connected() {
 				return broker.connected;
 			},
+			get memory() {
+				return broker.memory;
+			},
 			connect: (signal) => broker.connect(signal),
 			topology: broker.topology,
 			parking: broker.parking,

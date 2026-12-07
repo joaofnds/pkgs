@@ -206,6 +206,18 @@ describe("RedisBroker memory guard", () => {
 		expect(probe.memoryUnboundedCalls).toBe(0);
 	});
 
+	it("shows the server's memory use and its maxmemory in status() once started", async () => {
+		await using _ = await serverConfig({ maxmemory: "1gb" });
+		const flume = instance(`orders.${random.id()}`);
+
+		await flume.start();
+
+		expect(flume.status().memory).toEqual({
+			usedBytes: expect.any(Number),
+			maxBytes: 1024 ** 3,
+		});
+	});
+
 	it("refuses to start under the allkeys-lru policy", async () => {
 		await using _ = await serverConfig({ "maxmemory-policy": "allkeys-lru" });
 		const topic = `orders.${random.id()}`;

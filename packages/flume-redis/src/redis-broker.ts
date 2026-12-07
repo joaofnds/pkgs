@@ -9,6 +9,7 @@ import {
 	DeliveredMessage,
 	EventId,
 	FlumeInstance,
+	MemoryUse,
 	ParkingStore,
 	PreparedConsumer,
 	PublishRefusedError,
@@ -86,7 +87,7 @@ export class RedisBroker implements Broker {
 	private readonly named: readonly NamedConnection[];
 	private readonly probe: GuardedBrokerProbe;
 	private readonly state: RedisConnectionState;
-	private readonly memory: RedisMemoryGuard;
+	private readonly memoryGuard: RedisMemoryGuard;
 	private readonly url: string;
 	private readonly confirm: RedisConfirmation;
 	private connecting?: AbortController;
@@ -123,7 +124,7 @@ export class RedisBroker implements Broker {
 			options.probe ?? new LoggingBrokerProbe(),
 		);
 		this.state = new RedisConnectionState(this.connections(), this.probe);
-		this.memory = new RedisMemoryGuard(
+		this.memoryGuard = new RedisMemoryGuard(
 			() => this.control.sendCommand(["INFO", "memory", "persistence"]),
 			instance.clock,
 			this.probe,
@@ -132,6 +133,10 @@ export class RedisBroker implements Broker {
 
 	get connected(): boolean {
 		return this.state.connected;
+	}
+
+	get memory(): MemoryUse | undefined {
+		return this.memoryGuard.memory;
 	}
 
 	async connect(signal: AbortSignal): Promise<void> {
@@ -153,7 +158,7 @@ export class RedisBroker implements Broker {
 		requireSupportedServer(await this.control.info("server"));
 		await this.requireBoundedNodeSize();
 		await checkConfirmation(this.control, this.confirm, this.probe);
-		await this.memory.start(signal);
+		await this.memoryGuard.start(signal);
 		this.state.follow();
 	}
 
@@ -172,7 +177,7 @@ export class RedisBroker implements Broker {
 	async close(signal: AbortSignal): Promise<void> {
 		this.connecting?.abort(new BrokerClosedError());
 		this.state.unfollow();
-		this.memory.stop();
+		this.memoryGuard.stop();
 
 		const open = this.named.filter(({ connection }) => connection.isOpen);
 		for (const { connection } of open)
@@ -206,7 +211,7 @@ export class RedisBroker implements Broker {
 				body.byteLength,
 			),
 		};
-		this.memory.refuse(eventId);
+		this.memoryGuard.refuse(eventId);
 		if (this.publishing.deduplicated)
 			return this.publishing.pool.run((connection) =>
 				emitDeduplicated(

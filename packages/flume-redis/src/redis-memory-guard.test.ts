@@ -210,6 +210,25 @@ describe(RedisMemoryGuard, () => {
 		},
 	);
 
+	it("shows the memory use of its last read", async () => {
+		await guard.start(new AbortController().signal);
+
+		reply = infoMemory(250, 1_000);
+		await tick();
+
+		expect(guard.memory).toEqual({ usedBytes: 250, maxBytes: 1_000 });
+	});
+
+	it("keeps showing the memory use of the last reading while the server loads its dataset", async () => {
+		reply = infoMemory(250, 1_000);
+		await guard.start(new AbortController().signal);
+
+		reply = infoMemory(10, 1_000, "noeviction", 1);
+		await tick();
+
+		expect(guard.memory).toEqual({ usedBytes: 250, maxBytes: 1_000 });
+	});
+
 	it("keeps the last reading while the server loads its dataset", async () => {
 		reply = infoMemory(950, 1_000);
 		await guard.start(new AbortController().signal);

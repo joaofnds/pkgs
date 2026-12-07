@@ -13,6 +13,7 @@ import {
 	Broker,
 	ConsumerTerms,
 	DeliveredMessage,
+	MemoryUse,
 	PreparedConsumer,
 	RunningConsumer,
 } from "../ports/consumer";
@@ -84,6 +85,8 @@ export class FakeBroker implements Broker {
 	private sweepFailure?: unknown;
 	private sweepRelease?: Promise<void>;
 	private sweepsStarted = 0;
+	/** The memory use the fake reports as last read; unset, it reports none. */
+	memory?: MemoryUse;
 
 	constructor(
 		readonly instance: FlumeInstance,

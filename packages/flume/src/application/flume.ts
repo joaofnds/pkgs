@@ -375,6 +375,7 @@ export class Flume {
 	status() {
 		return {
 			connected: this.broker.connected,
+			memory: this.broker.memory,
 			drift: this.drift.current(),
 			gaps: this.sweeper.gaps().map(observeGaps),
 			...this.worker.status(),

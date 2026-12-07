@@ -88,8 +88,16 @@ export interface Consumer {
 	): Promise<PreparedConsumer>;
 }
 
+/** The memory a broker's server holds and the most it may hold. */
+export interface MemoryUse {
+	readonly usedBytes: number;
+	readonly maxBytes: number;
+}
+
 export interface Broker extends Publisher, Consumer {
 	readonly connected: boolean;
+	/** The memory use the broker last read, on a broker whose server reports it. */
+	readonly memory?: MemoryUse;
 	readonly topology: TopologyStore;
 	readonly parking: ParkingStore;
 	readonly retention: RetentionSweep;

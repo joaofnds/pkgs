@@ -4569,6 +4569,17 @@ describe(Flume, () => {
 	});
 
 	describe("while running", () => {
+		it("shows the memory use the broker last read in its status", async () => {
+			broker.memory = { usedBytes: 250, maxBytes: 1_000 };
+
+			await flume.start();
+
+			expect(flume.status().memory).toEqual({
+				usedBytes: 250,
+				maxBytes: 1_000,
+			});
+		});
+
 		it("reports a read of a subscription that fails, and leaves the subscription running", async () => {
 			flume.topic("orders");
 			const charge = flume.on("orders", "charge", new RecordingHandler());
