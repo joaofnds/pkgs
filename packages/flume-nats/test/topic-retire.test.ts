@@ -33,6 +33,7 @@ import { connect, NatsConnection, nanos } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import { MAX_PULL_EXPIRY_MS } from "../src/nats-consumer";
 import {
+	gapRecordSubject,
 	TOPOLOGY_STREAM,
 	topicStreamName,
 	topicSubject,
@@ -153,6 +154,7 @@ describe("NatsBroker", () => {
 				() => probe.gapCalls.length > 0,
 				SETTLES_WITHIN_MS,
 			);
+			expect(await recordOf()).toContain(gapRecordSubject(topic));
 		}
 
 		async function parkedRedrivenAndParkedAgain(
@@ -161,13 +163,17 @@ describe("NatsBroker", () => {
 		): Promise<void> {
 			await current.emit(topic.name, { order: 1 }, { id: "order-1" });
 			await current.emit(topic.name, { order: 1 }, { id: "order-1" });
+			const { state } = await manager.streams.info(topicStreamName(topic));
+			expect(state.messages).toBe(1);
 			await pollUntil(
 				"the charge parks the event",
 				() => probe.parkedCalls.length === 1,
 				SETTLES_WITHIN_MS,
 			);
 
-			await current.redrive(topic.name, "charge", { limit: 10 });
+			expect(
+				await current.redrive(topic.name, "charge", { limit: 10 }),
+			).toEqual({ moved: 1, skipped: [] });
 			await pollUntil(
 				"the charge parks the redriven event again",
 				() => probe.parkedCalls.length === 2,
