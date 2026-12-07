@@ -167,6 +167,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 
 				return this.purgeBelowCutoff(sweep, steps, state);
 			}
+
 			if (intentMayStillRun(stored.writtenAtMs, now)) return;
 			if (!(await this.completeDeadSweep(sweep, steps, state, intent))) return;
 
@@ -204,6 +205,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 			recorded: intent.parkings ?? {},
 			bounds: bounds.parkings,
 		});
+
 		if (info !== undefined)
 			await steps.run(stream, () =>
 				purgedBelow(manager, stream, {
