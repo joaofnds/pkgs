@@ -192,6 +192,7 @@ describe(NatsRetentionSweep, () => {
 	let connection: NatsConnection;
 	let manager: JetStreamManager;
 	let client: JetStreamClient;
+	let topology: NatsTopologyStore;
 	let retention: NatsRetentionSweep;
 
 	beforeAll(async () => {
@@ -203,12 +204,9 @@ describe(NatsRetentionSweep, () => {
 			client,
 			state: { connected: true },
 		};
+		topology = new NatsTopologyStore(() => session, 1, "0123456789abcdef");
 		// Reading server time creates the topology stream the sweeps write their records to.
-		await new NatsTopologyStore(
-			() => session,
-			1,
-			"0123456789abcdef",
-		).serverTime();
+		await topology.serverTime();
 		retention = new NatsRetentionSweep(() => session);
 	});
 
@@ -358,6 +356,22 @@ describe(NatsRetentionSweep, () => {
 					topicLeader: (topicLeader?.getReceived() ?? 0) > 0,
 					parkingLeader: (parkingLeader?.getReceived() ?? 0) > 0,
 				};
+			},
+			[Symbol.asyncDispose]: () => listener.close(),
+		};
+	}
+
+	/** Counts the listings of the topic stream's consumers by the requests a listener on their API subject receives. */
+	async function consumerListingsOf(topic: Topic) {
+		const listener = await connect({ servers: brokerUrl() });
+		const listings = listener.subscribe(
+			`$JS.API.CONSUMER.LIST.${topicStreamName(topic)}`,
+		);
+		await listener.flush();
+		return {
+			async counted() {
+				await listener.flush();
+				return listings.getReceived();
 			},
 			[Symbol.asyncDispose]: () => listener.close(),
 		};
@@ -708,10 +722,22 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	describe("backlog", () => {
+		/** Declares the subscription's entry, as its namespace's start does, and creates its competing consumer. */
+		async function subscribed(
+			subscription: SubscriptionAddress,
+			progress: { read: number; acknowledged: readonly number[] },
+		): Promise<void> {
+			await topology.createEntry(
+				{ kind: "subscription", subscription },
+				new TextEncoder().encode("declared"),
+			);
+			await consumer(subscription.topic, subscription.name, progress);
+		}
+
 		it("reads what each competing subscription has yet to receive as its lag, and what its parking holds", async () => {
 			const topic = uniqueTopic();
 			await stored(topic);
-			await consumer(topic, "charge", { read: 2, acknowledged: [1] });
+			await subscribed(charge(topic), { read: 2, acknowledged: [1] });
 			await parked(charge(topic), 2);
 
 			const backlog = await retention.backlog(topic);
@@ -721,10 +747,30 @@ describe(NatsRetentionSweep, () => {
 			]);
 		});
 
+		it("reads each subscription's lag and parked messages apart from another's on the topic", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await subscribed(charge(topic), { read: 2, acknowledged: [1] });
+			await subscribed(audit(topic), { read: 0, acknowledged: [] });
+			await parked(charge(topic), 2);
+			await parked(audit(topic), 1);
+
+			const backlog = await retention.backlog(topic);
+
+			expect(
+				[...backlog].sort((a, b) =>
+					a.subscription.name.localeCompare(b.subscription.name),
+				),
+			).toEqual([
+				{ subscription: audit(topic), lag: 5, parked: 1 },
+				{ subscription: charge(topic), lag: 3, parked: 2 },
+			]);
+		});
+
 		it("reads no parked messages for a subscription with no parking", async () => {
 			const topic = uniqueTopic();
 			await stored(topic);
-			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+			await subscribed(charge(topic), { read: 0, acknowledged: [] });
 
 			const backlog = await retention.backlog(topic);
 
@@ -740,6 +786,10 @@ describe(NatsRetentionSweep, () => {
 		it("leaves out the consumer of each broadcast instance", async () => {
 			const topic = uniqueTopic();
 			await stored(topic);
+			await topology.createEntry(
+				{ kind: "subscription", subscription: charge(topic) },
+				new TextEncoder().encode("declared"),
+			);
 			await manager.consumers.add(topicStreamName(topic), {
 				durable_name: instancePositionName({
 					subscription: charge(topic),
@@ -750,6 +800,17 @@ describe(NatsRetentionSweep, () => {
 			});
 
 			expect(await retention.backlog(topic)).toEqual([]);
+		});
+
+		it("reads the backlog without listing the topic's consumers, which only the instance that sweeps the topic does", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await subscribed(charge(topic), { read: 0, acknowledged: [] });
+			await using listings = await consumerListingsOf(topic);
+
+			await retention.backlog(topic);
+
+			expect(await listings.counted()).toBe(0);
 		});
 	});
 

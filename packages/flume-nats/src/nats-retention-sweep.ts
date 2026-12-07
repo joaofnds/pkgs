@@ -29,6 +29,7 @@ import {
 	StoredMsg,
 	StreamInfo,
 } from "@nats-io/jetstream";
+import { declaredSubscriptions } from "./declared-subscriptions";
 import {
 	GapRecord,
 	gapRecordOf,
@@ -310,28 +311,27 @@ export class NatsRetentionSweep implements RetentionSweep {
 		throw new LossRecordContendedError(subject);
 	}
 
+	/** Looks up each declared subscription's competing consumer by name, so the backlog lists none of the topic's broadcast consumers. */
 	async backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
 		const { manager } = this.session();
 		const parked = await parkedBySubject(manager, topic);
-		const backlog: SubscriptionBacklog[] = [];
-		try {
-			for await (const consumer of manager.consumers.list(
-				topicStreamName(topic),
-			)) {
-				const subscription = subscriptionOfConsumer(topic, consumer.name);
-				if (subscription === undefined) continue;
+		const backlogs = await Promise.all(
+			(await declaredSubscriptions(manager, topic)).map(
+				async (subscription) => {
+					const consumer = await competingConsumer(manager, subscription);
+					if (consumer === undefined) return [];
 
-				backlog.push({
-					subscription,
-					lag: consumer.num_pending,
-					parked: parked[parkingSubject(subscription)] ?? 0,
-				});
-			}
-		} catch (cause) {
-			if (isApiError(cause, JetStreamApiCodes.StreamNotFound)) return [];
-			throw cause;
-		}
-		return backlog;
+					return [
+						{
+							subscription,
+							lag: consumer.num_pending,
+							parked: parked[parkingSubject(subscription)] ?? 0,
+						},
+					];
+				},
+			),
+		);
+		return backlogs.flat();
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
@@ -465,6 +465,26 @@ function within({
 		if (bound !== undefined) kept[consumer] = Math.min(seq, bound);
 	}
 	return kept;
+}
+
+/** The subscription's competing consumer, none when the subscription is broadcast or its consumer or stream is gone. */
+async function competingConsumer(
+	manager: JetStreamManager,
+	subscription: SubscriptionAddress,
+): Promise<ConsumerInfo | undefined> {
+	try {
+		return await manager.consumers.info(
+			topicStreamName(subscription.topic),
+			consumerName(subscription),
+		);
+	} catch (cause) {
+		if (
+			isApiError(cause, JetStreamApiCodes.ConsumerNotFound) ||
+			isApiError(cause, JetStreamApiCodes.StreamNotFound)
+		)
+			return undefined;
+		throw cause;
+	}
 }
 
 /** How many messages the topic's parking holds on each subscription's subject, none while it has no parking. */

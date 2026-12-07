@@ -33,6 +33,7 @@ import {
 	StreamInfo,
 } from "@nats-io/jetstream";
 import { millis, nanos } from "@nats-io/transport-node";
+import { declaredSubscriptions } from "./declared-subscriptions";
 import {
 	consumerName,
 	gapRecordSubject,
@@ -44,9 +45,7 @@ import {
 	redriveStreamName,
 	redriveSubject,
 	redriveSubjects,
-	subscriptionEntriesFilter,
 	subscriptionEntrySubject,
-	subscriptionOfEntrySubject,
 	subscriptionOfPosition,
 	TOPOLOGY_STREAM,
 	topicEntrySubject,
@@ -365,14 +364,7 @@ export class NatsTopologyStore implements TopologyStore {
 	async listSubscriptions(
 		topic: Topic,
 	): Promise<readonly SubscriptionAddress[]> {
-		const { state } = await this.session().manager.streams.info(
-			TOPOLOGY_STREAM,
-			{ subjects_filter: subscriptionEntriesFilter(topic) },
-		);
-
-		return Object.keys(state.subjects ?? {}).flatMap(
-			(subject) => subscriptionOfEntrySubject(topic, subject) ?? [],
-		);
+		return declaredSubscriptions(this.session().manager, topic);
 	}
 
 	async deleteTopic(topic: Topic): Promise<void> {
