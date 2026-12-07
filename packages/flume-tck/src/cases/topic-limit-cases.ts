@@ -11,8 +11,11 @@ import { outcomeOf } from "../outcome";
 const HOUR_MS = 60 * 60 * 1000;
 const RAISED_MAX_BYTES = 1_000_000;
 
-function refusalReason(outcome: unknown): unknown {
-	return outcome instanceof PublishRefusedError ? outcome.reason : outcome;
+function refusalOf(outcome: unknown): unknown {
+	if (outcome instanceof PublishRefusedError) return outcome.reason;
+	if (outcome instanceof InvalidDeclarationError) return outcome.field;
+
+	return outcome;
 }
 
 async function startedOwner(
@@ -57,7 +60,7 @@ export const topicLimitCases = {
 		assertClaim({
 			claim:
 				"an emit to a topic holding maxEntries messages is refused as full",
-			actual: refusalReason(outcome),
+			actual: refusalOf(outcome),
 			expected: "full",
 		});
 	},
@@ -81,77 +84,60 @@ export const topicLimitCases = {
 		assertClaim({
 			claim:
 				"an emit to a topic below the maxEntries a reconcile raised is stored",
-			actual: refusalReason(outcome),
+			actual: refusalOf(outcome),
 			expected: "resolved",
 		});
 	},
-};
 
-export const byteLimitCases = {
 	"refuses an emit as full when it would take a topic past maxBytes": async (
 		fixture: ContractFixture,
 	) => {
-		const owner = await startedOwner(
-			fixture,
-			Retention.window({ maxAgeMs: HOUR_MS, maxBytes: 1 }),
-		);
+		const emitPastMaxBytes = async () => {
+			const owner = await startedOwner(
+				fixture,
+				Retention.window({ maxAgeMs: HOUR_MS, maxBytes: 1 }),
+			);
+			await owner.emit(fixture.topic, 1);
+		};
 
-		const outcome = await outcomeOf(owner.emit(fixture.topic, 1));
+		const outcome = await outcomeOf(emitPastMaxBytes());
 
 		assertClaim({
 			claim:
-				"an emit that would take the topic past maxBytes is refused as full",
-			actual: refusalReason(outcome),
-			expected: "full",
+				"an emit that would take the topic past maxBytes is refused as full, or the topic is refused naming retention.maxBytes by a broker that cannot cap bytes",
+			actual: refusalOf(outcome),
+			expected: byteCapped(fixture, "full"),
 		});
 	},
 
 	"admits an emit within the maxBytes a reconcile raised": async (
 		fixture: ContractFixture,
 	) => {
-		await startedOwner(
-			fixture,
-			Retention.window({ maxAgeMs: HOUR_MS, maxBytes: 1 }),
-		);
-		await reconciled(
-			fixture,
-			Retention.window({ maxAgeMs: HOUR_MS, maxBytes: RAISED_MAX_BYTES }),
-		);
-		const producer = await startedProducer(fixture);
+		const emitWithinRaisedMaxBytes = async () => {
+			await startedOwner(
+				fixture,
+				Retention.window({ maxAgeMs: HOUR_MS, maxBytes: 1 }),
+			);
+			await reconciled(
+				fixture,
+				Retention.window({ maxAgeMs: HOUR_MS, maxBytes: RAISED_MAX_BYTES }),
+			);
+			const producer = await startedProducer(fixture);
+			await producer.emit(fixture.topic, 1);
+		};
 
-		const outcome = await outcomeOf(producer.emit(fixture.topic, 1));
+		const outcome = await outcomeOf(emitWithinRaisedMaxBytes());
 
 		assertClaim({
-			claim: "an emit within the maxBytes a reconcile raised is stored",
-			actual: refusalReason(outcome),
-			expected: "resolved",
+			claim:
+				"an emit within the maxBytes a reconcile raised is stored, or the topic is refused naming retention.maxBytes by a broker that cannot cap bytes",
+			actual: refusalOf(outcome),
+			expected: byteCapped(fixture, "resolved"),
 		});
 	},
 };
 
-export const byteLimitRefusalCases = {
-	"refuses a topic declared with maxBytes on a broker that cannot cap bytes":
-		async (fixture: ContractFixture) => {
-			const owner = fixture.instance();
-
-			const declaring = () =>
-				owner.topic(fixture.topic, {
-					retention: Retention.window({ maxAgeMs: HOUR_MS, maxBytes: 1 }),
-				});
-
-			assertClaim({
-				claim: "the declaration is refused naming retention.maxBytes",
-				actual: declarationRefusal(declaring),
-				expected: "retention.maxBytes",
-			});
-		},
-};
-
-function declarationRefusal(declare: () => void): unknown {
-	try {
-		declare();
-		return "declared";
-	} catch (error) {
-		return error instanceof InvalidDeclarationError ? error.field : error;
-	}
+/** What a byte-limit case observes: `capped` on a broker that caps a topic's bytes, and the refused declaration's field on one that cannot. */
+function byteCapped(fixture: ContractFixture, capped: string): string {
+	return fixture.capsTopicBytes ? capped : "retention.maxBytes";
 }

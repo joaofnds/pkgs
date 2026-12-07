@@ -8,9 +8,16 @@ import { runContractCase } from "./run-contract-case";
 /** Fits the longest case, which waits out the shortest retention age and two sweeps after it, with time to set up and tear down. */
 export const CONTRACT_CASE_TIMEOUT_MS = 120_000;
 
+/** Runs every contract case on the profile's broker, so each broker runs the same cases and differs only where its profile says. */
 export function brokerContractTests<B extends Broker>(
 	profile: BrokerProfile<B>,
-	cases: Record<string, ContractCase> = contractCases,
+): void {
+	contractCaseTests(profile, contractCases);
+}
+
+export function contractCaseTests<B extends Broker>(
+	profile: BrokerProfile<B>,
+	cases: Record<string, ContractCase>,
 ): void {
 	describe(`${profile.name} broker contract`, () => {
 		it.each(Object.entries(cases))(

@@ -1,6 +1,8 @@
 import { SystemClock } from "@joaofnds/flume";
 import { FakeServer } from "@joaofnds/flume/testing";
-import { brokerContractTests, byteLimitRefusalCases } from "../src";
+import { brokerContractTests } from "../src";
+import { contractCaseTests } from "../src/broker-contract-tests";
+import { topicLimitCases } from "../src/cases/topic-limit-cases";
 import { fakeBrokerServer } from "./fake-broker-server";
 
 const KIT = {
@@ -12,18 +14,20 @@ const KIT = {
 brokerContractTests({
 	name: "FakeBroker",
 	...KIT,
+	capsTopicBytes: true,
 	server: () => fakeBrokerServer(),
 });
 
-brokerContractTests(
+contractCaseTests(
 	{
 		name: "FakeBroker that cannot cap a topic's bytes",
 		...KIT,
+		capsTopicBytes: false,
 		server: () =>
 			fakeBrokerServer(
 				undefined,
 				new FakeServer({ clock: new SystemClock(), capsTopicBytes: false }),
 			),
 	},
-	byteLimitRefusalCases,
+	topicLimitCases,
 );

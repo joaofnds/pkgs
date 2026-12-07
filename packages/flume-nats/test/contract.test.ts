@@ -1,35 +1,6 @@
 import { Subscription, Topic } from "@joaofnds/flume";
 import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
-import {
-	BrokerProfile,
-	backlogCases,
-	broadcastCases,
-	brokerContractTests,
-	byteLimitCases,
-	declarationCases,
-	deliveryCases,
-	envelopeCases,
-	exactGapCountCases,
-	fenceCases,
-	leaseCases,
-	lifecycleCases,
-	parkingCases,
-	parkRefusalCases,
-	publishDeduplicationCases,
-	reconcileCases,
-	recordEntryCases,
-	redeliveryCases,
-	retentionDeadlineCases,
-	retentionStrategyCases,
-	retireCases,
-	retryCases,
-	routingCases,
-	skeletonCases,
-	slotCases,
-	stopCases,
-	topicLimitCases,
-	topologyLossCases,
-} from "@joaofnds/flume-tck";
+import { BrokerProfile, brokerContractTests } from "@joaofnds/flume-tck";
 import { dropNatsDeliveries, FaultProxy } from "@joaofnds/flume-test-support";
 import {
 	DiscardPolicy,
@@ -62,6 +33,7 @@ const nats: BrokerProfile = {
 	deliveryTimeoutMs: 10_000,
 	retryLatenessMs: 0,
 	gapCountBound: "atMost",
+	capsTopicBytes: true,
 	server: () => {
 		let raw: NatsConnection | undefined;
 		const connection = async (): Promise<NatsConnection> => {
@@ -209,31 +181,4 @@ const nats: BrokerProfile = {
 	},
 };
 
-brokerContractTests(nats, {
-	...backlogCases,
-	...skeletonCases,
-	...broadcastCases,
-	...declarationCases,
-	...deliveryCases,
-	...envelopeCases,
-	...exactGapCountCases,
-	...fenceCases,
-	...leaseCases,
-	...lifecycleCases,
-	...reconcileCases,
-	...recordEntryCases,
-	...redeliveryCases,
-	...retireCases,
-	...parkRefusalCases,
-	...parkingCases,
-	...publishDeduplicationCases,
-	...retryCases,
-	...retentionDeadlineCases,
-	...retentionStrategyCases,
-	...routingCases,
-	...slotCases,
-	...stopCases,
-	...topicLimitCases,
-	...byteLimitCases,
-	...topologyLossCases,
-});
+brokerContractTests(nats);

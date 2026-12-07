@@ -85,6 +85,7 @@ export interface ContractFixtureOptions {
 	readonly random: Random;
 	readonly retryLatenessMs: number;
 	readonly gapCountBound: CountBound;
+	readonly capsTopicBytes: boolean;
 }
 
 interface SubscriptionOptions {
@@ -97,6 +98,7 @@ export class ContractFixture {
 	readonly topic: string;
 	readonly retryLatenessMs: number;
 	readonly gapCountBound: CountBound;
+	readonly capsTopicBytes: boolean;
 	private readonly server: BrokerServer;
 	private readonly wait: ConditionWait;
 	private readonly random: Random;
@@ -115,6 +117,7 @@ export class ContractFixture {
 		this.random = options.random;
 		this.retryLatenessMs = options.retryLatenessMs;
 		this.gapCountBound = options.gapCountBound;
+		this.capsTopicBytes = options.capsTopicBytes;
 		this.topic = `tck.${options.random.id()}`;
 	}
 

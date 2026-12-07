@@ -32,6 +32,7 @@ function fixtureOn(clock: FakeClock, ...setUps: SetUp[]): ContractFixture {
 		random: new SystemRandom(),
 		retryLatenessMs: 0,
 		gapCountBound: "exact",
+		capsTopicBytes: true,
 	});
 }
 

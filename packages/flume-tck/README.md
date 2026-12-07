@@ -68,6 +68,13 @@ time. A wait that runs out rejects with a `ConditionTimeoutError` naming what di
 not happen. A case that shows something did not happen, such as a second delivery,
 waits for a later event to arrive and then asserts on what arrived before it.
 
+Every adapter runs every case, and `brokerContractTests` takes no list of cases.
+Where adapters may differ, the profile states the difference and the case asserts
+through it. `retryLatenessMs` is how long after its delay a retry may start,
+`gapCountBound` is whether a sweep's gap counts are exact or bounds the removals
+did not exceed, and `capsTopicBytes` is whether the broker caps a topic's bytes. A
+broker that cannot cap them must refuse a declaration with `maxBytes`.
+
 ## What it covers
 
 Delivery: a fresh delivery has count 1, a body that is not UTF-8 arrives byte for

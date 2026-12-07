@@ -67,5 +67,7 @@ export interface BrokerProfile<B extends Broker = Broker> {
 	readonly retryLatenessMs: number;
 	/** The bound of a sweep's gap counts when no subscription reads the topic while the sweep removes. */
 	readonly gapCountBound: CountBound;
+	/** Whether the broker caps a topic's bytes. One that cannot refuses a declaration with `maxBytes`, as doc-79 states for Redis. */
+	readonly capsTopicBytes: boolean;
 	server(): BrokerServer<B>;
 }

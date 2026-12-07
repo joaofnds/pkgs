@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { ContractViolationError } from "../src";
 import { assertClaim } from "../src/assert-claim";
+import { ContractViolationError } from "../src/contract-violation-error";
 
 describe(assertClaim, () => {
 	it("holds when the observed value equals the expected one", () => {
