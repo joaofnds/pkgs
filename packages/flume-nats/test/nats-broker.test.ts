@@ -85,12 +85,13 @@ import {
 	TimeoutError,
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
-import { NatsBrokerAlreadyConnectedError, natsBroker } from "../src/index";
+import { natsBroker } from "../src/index";
 import {
 	IN_PROCESS_RETRY_DELAY_MS,
 	NatsBroker,
 	PUBLISH_REQUEST_TIMEOUT_MS,
 } from "../src/nats-broker";
+import { NatsBrokerAlreadyConnectedError } from "../src/nats-broker-already-connected-error";
 import {
 	consumerName,
 	gapRecordSubject,
