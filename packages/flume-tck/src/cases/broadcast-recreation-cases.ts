@@ -21,9 +21,6 @@ import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
 const DEAD_AND_REMOVED_WITHIN_MS =
 	broadcastThresholdMs(MIN_LEASE_MS) + 2 * LONGEST_SWEEP_PERIOD_MS;
 
-/** A gap is reported once one write to the broker lands after the loss, so a case that expects none waits this long past the subscription's end. */
-const GAP_REPORTED_WITHIN_MS = 1_000;
-
 async function refreshingCache(fixture: ContractFixture, probe: FakeProbe) {
 	const app = fixture.instance({ probe });
 	const handler = fixture.handler();
@@ -150,7 +147,8 @@ export const broadcastRecreationCases = {
 				"the subscription ends",
 				() => refresh.state.status === "terminal",
 			);
-			await fixture.elapse(GAP_REPORTED_WITHIN_MS);
+			// Stopping waits for every loss record in progress, so a gap whose write lands after the end still counts.
+			await app.stop();
 
 			assertClaim({
 				claim:
@@ -223,7 +221,8 @@ export const broadcastRecreationCases = {
 				"the resumed subscription ends",
 				() => paused.refresh.state.status === "terminal",
 			);
-			await fixture.elapse(GAP_REPORTED_WITHIN_MS);
+			// Stopping waits for every loss record in progress, so a gap whose write lands after the end still counts.
+			await paused.app.stop();
 
 			assertClaim({
 				claim:
