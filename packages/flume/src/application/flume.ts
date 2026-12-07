@@ -624,7 +624,10 @@ export class Flume {
 		this.stopping.abort(new FlumeStoppedError());
 
 		try {
-			await this.running?.catch(() => {});
+			await untilAborted(
+				this.running ?? Promise.resolve(),
+				timers.deadline,
+			).catch(() => {});
 			const stopped = Promise.allSettled([
 				untilAborted(this.worker.stop(timers.cutoff), timers.deadline),
 			]);

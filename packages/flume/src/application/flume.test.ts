@@ -5677,6 +5677,48 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when a failed start is still rolling back at the stop deadline", () => {
+			let stopping: Promise<unknown>;
+
+			beforeEach(async () => {
+				const failed = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					clock,
+					probe: new FakeProbe(),
+				});
+				const failedBroker = server.broker(failed.instanceId);
+				failed.topic("orders");
+				failed.on("orders", "charge", new RecordingHandler());
+				failed.on("orders", "refund", new RecordingHandler());
+				failedBroker.failPrepares(
+					(sub) => sub.name === "refund",
+					new Error("NOPERM this user has no permissions to run XGROUP"),
+				);
+				failedBroker.holdConsumerStops();
+				void rejectionOf(failed.start());
+				await nextTurn();
+				stopping = rejectionOf(failed.stop());
+				await nextTurn();
+			});
+
+			afterEach(async () => {
+				clock.advance(30_000);
+				await stopping;
+			});
+
+			it("rejects at the stop deadline", async () => {
+				clock.advance(30_000);
+
+				expect(await stopping).toEqual(
+					anError(DeadlineExceededError, {
+						operation: "stop",
+						deadlineMs: 30_000,
+					}),
+				);
+			});
+		});
+
 		describe("when a consumer fails to stop", () => {
 			it("rejects naming the stop failure", async () => {
 				const failing = new Flume({

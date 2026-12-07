@@ -43,6 +43,11 @@ import { FakeTopologyStore } from "./fake-topology-store";
 import { HeldPublish } from "./held-publish";
 import { PublishedMessage } from "./published-message";
 
+interface PrepareFailure {
+	readonly affected: (sub: Subscription) => boolean;
+	readonly cause: unknown;
+}
+
 interface JoinedMember {
 	readonly key: string;
 	readonly sub: Subscription;
@@ -81,6 +86,7 @@ export class FakeBroker implements Broker {
 	private prepareHold?: AbortController;
 	private parkingHold?: AbortController;
 	private consumerStopHold?: AbortController;
+	private prepareFailure?: PrepareFailure;
 	private entryReadFailure?: EntryReadFailure;
 	private lengthReadFailure?: unknown;
 	private sweepFailure?: unknown;
@@ -359,6 +365,11 @@ export class FakeBroker implements Broker {
 		this.closeError = error;
 	}
 
+	/** Fails each consumer preparation from now on that `affected` selects with `cause`. */
+	failPrepares(affected: (sub: Subscription) => boolean, cause: unknown): void {
+		this.prepareFailure = { affected, cause };
+	}
+
 	failConsumerStopsWith(error: unknown): void {
 		this.consumerStopError = error;
 	}
@@ -487,6 +498,7 @@ export class FakeBroker implements Broker {
 				AbortSignal.any(sources),
 			);
 		}
+		if (this.prepareFailure?.affected(sub)) throw this.prepareFailure.cause;
 
 		const { clock } = this.instance;
 		const key = this.groupKey(sub);
