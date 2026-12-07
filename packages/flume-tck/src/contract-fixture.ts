@@ -43,6 +43,7 @@ import {
 	readRecordEntry,
 } from "./record-entry";
 import { SweepRendezvous } from "./sweep-rendezvous";
+import { SweepTurns } from "./sweep-turns";
 import { ConditionWait } from "./wait";
 
 const NAMESPACE = "tck";
@@ -57,6 +58,7 @@ interface InstanceOptions {
 	readonly parks?: ParkHold;
 	readonly positionDeletes?: PositionDeleteHold;
 	readonly sweeps?: SweepRendezvous;
+	readonly turns?: SweepTurns;
 	readonly deduplication?: boolean;
 }
 
@@ -147,7 +149,11 @@ export class ContractFixture {
 					? options.positionDeletes.broker(parking)
 					: parking;
 
-				return options.sweeps ? options.sweeps.broker(deletes) : deletes;
+				const sweeps = options.sweeps
+					? options.sweeps.broker(deletes)
+					: deletes;
+
+				return options.turns ? options.turns.broker(sweeps) : sweeps;
 			},
 			codec: options.codec ?? new JsonCodec(),
 			clock: options.clock,
@@ -512,6 +518,11 @@ export class ContractFixture {
 	/** Lets the sweeps of `parties` instances run only together, a round at a time. */
 	sweepRendezvous(parties: number): SweepRendezvous {
 		return new SweepRendezvous(parties, this.collector());
+	}
+
+	/** Records each sweep turn the instances given it end. */
+	sweepTurns(): SweepTurns {
+		return new SweepTurns(this.collector());
 	}
 
 	gate(): Gate {

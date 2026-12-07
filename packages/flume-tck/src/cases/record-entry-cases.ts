@@ -160,7 +160,8 @@ export const recordEntryCases = {
 		async (fixture: ContractFixture) => {
 			const other = `${fixture.topic}.other`;
 			const retention = Retention.window({ maxAgeMs: MIN_RETENTION_AGE_MS });
-			const app = fixture.instance();
+			const turns = fixture.sweepTurns();
+			const app = fixture.instance({ turns });
 			app.topic(fixture.topic, { retention });
 			app.topic(other, { retention });
 			await app.start();
@@ -175,7 +176,12 @@ export const recordEntryCases = {
 				topic: other,
 				afterMs: MIN_RETENTION_AGE_MS + LONGEST_SWEEP_PERIOD_MS,
 			});
-			await fixture.elapse(2 * LONGEST_SWEEP_PERIOD_MS);
+			const endedBefore = turns.of(fixture.topic);
+			await fixture.until(
+				"two more sweeps of the topic whose entry turned invalid end",
+				() => turns.of(fixture.topic) >= endedBefore + 2,
+				{ afterMs: 2 * LONGEST_SWEEP_PERIOD_MS },
+			);
 
 			assertClaim({
 				claim:
