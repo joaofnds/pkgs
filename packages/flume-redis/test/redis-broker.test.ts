@@ -78,7 +78,12 @@ import {
 	ParkWaitExceededError,
 	redisBroker,
 } from "../src/index";
-import { createConnection, RedisConnection } from "../src/redis-connection";
+import {
+	createConnection,
+	READ_SOCKET_TIMEOUT_MS,
+	RedisConnection,
+} from "../src/redis-connection";
+import { readingConnectionName } from "../src/redis-connection-names";
 import {
 	acknowledgedTrimKey,
 	DEAD_LETTER_FIELD,
@@ -331,6 +336,11 @@ describe("RedisBroker", () => {
 
 	async function connectionNamesOf(instanceId: string): Promise<string[]> {
 		return (await connectionsOf(instanceId)).map(({ name }) => name);
+	}
+
+	async function connectionIdsNamed(name: string): Promise<number[]> {
+		const clients = await inspector.clientList();
+		return clients.filter((client) => client.name === name).map(({ id }) => id);
 	}
 
 	async function readingConnectionId(instance: FlumeInstance): Promise<number> {
@@ -4079,7 +4089,8 @@ describe("RedisBroker", () => {
 					(args) => args[0] === "XREADGROUP" && args.includes(heldKey),
 				),
 			);
-			const broker = await connectedBroker(flumeInstance(), proxy.url);
+			const instance = flumeInstance();
+			const broker = await connectedBroker(instance, proxy.url);
 			await new Declarer(broker.topology).declare(held);
 			await new Declarer(broker.topology).declare(healthy);
 			const heldConsumer = await broker.consume(
@@ -4095,6 +4106,21 @@ describe("RedisBroker", () => {
 				},
 			);
 			consumers.push(heldConsumer, healthyConsumer);
+			const heldReader = readingConnectionName(instance, held.subscriptions[0]);
+			await pollUntil(
+				"the held subscription's reader connects",
+				async () => (await connectionIdsNamed(heldReader)).length > 0,
+				5_000,
+			);
+			const [firstReader] = await connectionIdsNamed(heldReader);
+			await pollUntil(
+				"the held subscription's reader times out and connects again",
+				async () =>
+					(await connectionIdsNamed(heldReader)).some(
+						(id) => id !== firstReader,
+					),
+				READ_SOCKET_TIMEOUT_MS + 5_000,
+			);
 
 			await publishEach(
 				broker,
@@ -4119,7 +4145,7 @@ describe("RedisBroker", () => {
 				"running",
 				"running",
 			]);
-		});
+		}, 30_000);
 	});
 
 	describe("when the server ends a waiting read with an error", () => {
