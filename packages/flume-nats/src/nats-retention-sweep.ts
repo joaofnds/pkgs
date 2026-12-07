@@ -31,6 +31,7 @@ import {
 import {
 	GapRecord,
 	gapRecordOf,
+	Intent,
 	Losses,
 	lossRecordOf,
 	Totals,
@@ -52,7 +53,11 @@ import { JetStreamSession } from "./nats-topology-store";
 import { positionGaps } from "./position-gaps";
 import { deniedPermission } from "./publish-failure";
 import { ServerTimeMissingError } from "./server-time-missing-error";
-import { finishedRecently, intentMayStillRun } from "./sweep-timing";
+import {
+	finishedRecently,
+	intentMayStillRun,
+	SweepClock,
+} from "./sweep-timing";
 
 /** The most messages one purge of a topic stream removes. */
 const PURGE_STEP = 10_000;
@@ -72,6 +77,13 @@ interface StoredRecord {
 	readonly sequence: number;
 	readonly record: GapRecord;
 	readonly writtenAtMs: number;
+}
+
+/** What a sweep reads of the topic before it decides what to purge. */
+interface SweepState {
+	readonly stored: StoredRecord;
+	readonly info: StreamInfo | undefined;
+	readonly now: SweepClock;
 }
 
 const NO_LOSSES: Losses = { unknown: 0, parkedUnknown: 0 };
@@ -136,54 +148,93 @@ export class NatsRetentionSweep implements RetentionSweep {
 	}
 
 	/** A dead sweep's intent waits for an instance that may run each purge it names, since its counts hold only once those purges have run. */
-	private async purge(
+	private async purge(sweep: TopicSweep, steps: PermittedSteps): Promise<void> {
+		let completedDeadSweep = false;
+		for (;;) {
+			if (sweep.signal.aborted) return;
+
+			const state = await this.sweepState(sweep);
+			if (state === undefined) return;
+
+			const { stored, now } = state;
+			const { intent } = stored.record;
+			if (intent === undefined) {
+				const sweptAtMs = stored.record.sweptAtMs ?? stored.writtenAtMs;
+				if (!completedDeadSweep && finishedRecently(sweptAtMs, now)) return;
+
+				return this.purgeBelowCutoff(sweep, steps, state);
+			}
+			if (intentMayStillRun(stored.writtenAtMs, now)) return;
+			if (!(await this.completeDeadSweep(sweep, steps, state, intent))) return;
+
+			completedDeadSweep = true;
+		}
+	}
+
+	/** The topic's record, the topic stream's info while the stream exists, and the server's time, from the topic stream or else its parking stream; none while neither stream exists. */
+	private async sweepState({
+		topic,
+		periodMs,
+	}: TopicSweep): Promise<SweepState | undefined> {
+		const { manager } = this.session();
+		const stored = await this.read(topic);
+		const info = await streamInfo(manager, topicStreamName(topic));
+		const clock = info ?? (await streamInfo(manager, parkingStreamName(topic)));
+		if (clock === undefined) return undefined;
+
+		return { stored, info, now: { nowMs: serverTimeMs(clock), periodMs } };
+	}
+
+	/** Runs the purges a dead sweep's intent names and adds its counts, unless a purge it needs is not permitted, which leaves the intent in place. */
+	private async completeDeadSweep(
 		sweep: TopicSweep,
 		steps: PermittedSteps,
-		completedDeadSweep = false,
-	): Promise<void> {
-		const { topic, periodMs, signal, counted, expired } = sweep;
+		{ stored, info }: SweepState,
+		intent: Intent,
+	): Promise<boolean> {
+		const { topic, counted, expired } = sweep;
 		const { manager } = this.session();
 		const stream = topicStreamName(topic);
 		const parkingStream = parkingStreamName(topic);
-		if (signal.aborted) return;
-
-		const stored = await this.read(topic);
-		const info = await streamInfo(manager, stream);
-		const clock = info ?? (await streamInfo(manager, parkingStream));
-		if (clock === undefined) return;
-
-		const now = { nowMs: serverTimeMs(clock), periodMs };
-		const { totals, parked = {}, intent } = stored.record;
-		if (intent !== undefined) {
-			if (intentMayStillRun(stored.writtenAtMs, now)) return;
-
-			const bounds = await removable(sweep, info, manager);
-			const parkings = within(intent.parkings ?? {}, bounds.parkings);
-			if (info !== undefined)
-				await steps.run(stream, () =>
-					purgedBelow(manager, stream, {
-						first: bounds.first,
-						purgeBelow: Math.min(intent.purgeBelow, bounds.purgeBelow),
-					}),
-				);
-			if (!steps.permitted(stream)) return;
-
-			await steps.run(parkingStream, () =>
-				purgedParkings(manager, topic, parkings),
+		const bounds = await removable(sweep, info, manager);
+		const parkings = within(intent.parkings ?? {}, bounds.parkings);
+		if (info !== undefined)
+			await steps.run(stream, () =>
+				purgedBelow(manager, stream, {
+					first: bounds.first,
+					purgeBelow: Math.min(intent.purgeBelow, bounds.purgeBelow),
+				}),
 			);
-			if (!steps.permitted(parkingStream)) return;
+		if (!steps.permitted(stream)) return false;
 
-			const lost = unknownExpiries(topic, intent.parkings ?? {});
-			await this.write(topic, stored.sequence, {
-				totals: added(totals, intent.counts),
-				parked: parkedAdded(parked, lost),
-			});
-			for (const gap of sweptGaps(topic, intent.counts)) counted(gap);
-			for (const expiry of lost) expired(expiry);
-			return this.purge(sweep, steps, true);
-		}
+		await steps.run(parkingStream, () =>
+			purgedParkings(manager, topic, parkings),
+		);
+		if (!steps.permitted(parkingStream)) return false;
+
+		const { totals, parked = {} } = stored.record;
+		const lost = unknownExpiries(topic, intent.parkings ?? {});
+		await this.write(topic, stored.sequence, {
+			totals: added(totals, intent.counts),
+			parked: parkedAdded(parked, lost),
+		});
+		for (const gap of sweptGaps(topic, intent.counts)) counted(gap);
+		for (const expiry of lost) expired(expiry);
+		return true;
+	}
+
+	/** Records an intent, purges what the cutoffs allow and the permissions let run, then adds what the purges took to the record. */
+	private async purgeBelowCutoff(
+		sweep: TopicSweep,
+		steps: PermittedSteps,
+		{ stored, info }: SweepState,
+	): Promise<void> {
+		const { topic, counted, expired } = sweep;
+		const { manager } = this.session();
+		const stream = topicStreamName(topic);
+		const parkingStream = parkingStreamName(topic);
+		const { totals, parked = {} } = stored.record;
 		const sweptAtMs = stored.record.sweptAtMs ?? stored.writtenAtMs;
-		if (!completedDeadSweep && finishedRecently(sweptAtMs, now)) return;
 
 		const bounds = await removable(sweep, info, manager);
 		const purgesTopic = info !== undefined && steps.permitted(stream);
