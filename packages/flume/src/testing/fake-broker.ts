@@ -486,6 +486,7 @@ export class FakeBroker implements Broker {
 		const group = this.server.group(key, sub);
 		const lifetime = new ConsumerLifetime("starting");
 		let member: GroupMember | undefined;
+		const inFlight = new Set<Promise<void>>();
 		return {
 			lifetime,
 			activate: async () => {
@@ -493,7 +494,14 @@ export class FakeBroker implements Broker {
 					throw new Error("consumer cannot activate");
 
 				member = group.join({
-					deliver: (msg, finished) => this.track(deliver, msg, finished),
+					deliver: (msg, finished) => {
+						const delivery = this.track(deliver, msg, finished);
+						inFlight.add(delivery);
+						void delivery
+							.catch(() => {})
+							.finally(() => inFlight.delete(delivery));
+						return delivery;
+					},
 					message: (delivery, session) => {
 						const msg = this.message(sub, delivery, session);
 						this.deliveries.push(msg);
@@ -506,6 +514,8 @@ export class FakeBroker implements Broker {
 				lifetime.run();
 			},
 			stop: async () => {
+				if (member) group.quiesce(member);
+				await Promise.allSettled(inFlight);
 				if (this.readEndRefusal !== undefined)
 					lifetime.readFailed(this.readEndRefusal);
 
@@ -552,7 +562,7 @@ export class FakeBroker implements Broker {
 	private latestMember(sub: Subscription): GroupMember | undefined {
 		const key = this.groupKey(sub);
 		return this.joined.findLast(
-			(joined) => joined.key === key && !joined.member.stopped,
+			(joined) => joined.key === key && !joined.member.stopping,
 		)?.member;
 	}
 

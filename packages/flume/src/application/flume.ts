@@ -70,6 +70,7 @@ import { RegistrationClosedError } from "./registration-closed-error";
 import { RetentionSweeper } from "./retention-sweeper";
 import { RollbackFailedError } from "./rollback-failed-error";
 import { ServerClock } from "./server-clock";
+import { StopDeadline } from "./stop-deadline";
 import { StopFailedError } from "./stop-failed-error";
 import { TopologyObservation } from "./topology-observation";
 import { Worker } from "./worker";
@@ -154,7 +155,7 @@ export class Flume {
 	private readonly broker: Broker;
 	private readonly probe: GuardedProbe;
 	private readonly clock: Clock;
-	private readonly stopDeadlineMs: number;
+	private readonly stopDeadline: StopDeadline;
 	private readonly dispatcher: Dispatcher;
 	private readonly worker: Worker;
 	private readonly declarer: Declarer;
@@ -195,7 +196,7 @@ export class Flume {
 		this.broker = broker;
 		this.probe = new GuardedProbe(probe);
 		this.clock = clock;
-		this.stopDeadlineMs = stopDeadlineMs;
+		this.stopDeadline = new StopDeadline(stopDeadlineMs);
 		this.serverClock = new ServerClock(broker.topology, clock);
 		this.sweeper = new RetentionSweeper({
 			instanceId: instance.id,
@@ -615,7 +616,7 @@ export class Flume {
 	}
 
 	async stop(): Promise<void> {
-		const deadline = this.deadline("stop", this.stopDeadlineMs);
+		const timers = this.stopDeadline.start(this.clock);
 		this.stopping.abort(new FlumeStoppedError());
 
 		try {
@@ -624,12 +625,14 @@ export class Flume {
 			this.positionWait.stop();
 			this.entryReread.stop();
 			this.sweeper.stop();
-			await this.declarationWait.drained(deadline.signal);
-			await this.positionWait.drained(deadline.signal);
-			const [worker] = await Promise.allSettled([this.worker.stop()]);
-			await this.sweeper.drained(deadline.signal);
+			await this.declarationWait.drained(timers.deadline);
+			await this.positionWait.drained(timers.deadline);
+			const [worker] = await Promise.allSettled([
+				this.worker.stop(timers.cutoff),
+			]);
+			await this.sweeper.drained(timers.deadline);
 			const [close] = await Promise.allSettled([
-				this.broker.close(deadline.signal),
+				this.broker.close(timers.deadline),
 			]);
 
 			if (worker.status === "rejected" && close.status === "rejected")
@@ -640,7 +643,7 @@ export class Flume {
 			if (worker.status === "rejected") throw worker.reason;
 			if (close.status === "rejected") throw close.reason;
 		} finally {
-			deadline.cancel();
+			timers.cancel();
 		}
 	}
 

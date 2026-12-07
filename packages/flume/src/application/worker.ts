@@ -106,7 +106,7 @@ export class Worker {
 		this.run.refuse(sub, cause);
 	}
 
-	stop(): Promise<void> {
-		return this.run.stop();
+	stop(cutoff: AbortSignal): Promise<void> {
+		return this.run.stop(cutoff);
 	}
 }

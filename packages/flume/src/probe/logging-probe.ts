@@ -1,4 +1,5 @@
 import { ParkingCause } from "../domain/dead-letter";
+import { DropCause } from "../domain/drop-cause";
 import {
 	DeliveryObservation,
 	FailureObservation,
@@ -140,7 +141,7 @@ export class LoggingProbe implements Probe {
 	dropped(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
-		cause: ParkingCause,
+		cause: DropCause,
 	): void | PromiseLike<void> {
 		return this.logger.error("flume.dropped", {
 			...this.context(sub, msg),

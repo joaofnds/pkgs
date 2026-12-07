@@ -1,4 +1,5 @@
 import { ParkingCause } from "../domain/dead-letter";
+import { DropCause } from "../domain/drop-cause";
 import {
 	DeliveryObservation,
 	FailureObservation,
@@ -47,7 +48,7 @@ export interface ParkedCall {
 export interface DroppedCall {
 	sub: SubscriptionObservation;
 	msg: DeliveryObservation;
-	cause: ParkingCause;
+	cause: DropCause;
 }
 
 export interface ParkFailedCall {
@@ -150,7 +151,7 @@ export class FakeProbe implements Required<Probe> {
 	dropped(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
-		cause: ParkingCause,
+		cause: DropCause,
 	): void {
 		this.droppedCalls.push({ sub, msg, cause });
 	}

@@ -22,7 +22,9 @@ export const stopCases = {
 				await msg.ack();
 			});
 
-			await stopping.stop();
+			const stopped = stopping.stop();
+			holding.open();
+			await stopped;
 			await fixture.until(
 				"the survivor receives the message",
 				() => received.items.length === 1,

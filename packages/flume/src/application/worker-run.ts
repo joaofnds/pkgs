@@ -30,7 +30,7 @@ interface FailedSubscription {
 export type WorkerFailure = ConsumerFailure & FailedSubscription;
 
 export type WorkerOutcome =
-	| { readonly status: "stopped" }
+	| { readonly status: "stopped"; readonly cleanupErrors: readonly unknown[] }
 	| (WorkerFailure & { readonly cleanupErrors: readonly unknown[] });
 
 /** A worker started with no plan reads no record, so it keeps what it acknowledged, which a topic of either strategy allows. */
@@ -50,6 +50,7 @@ export class WorkerRun {
 	private readonly subscriptions = new Map<string, WorkerSubscription>();
 	private readonly governing = new Map<string, GoverningTerms>();
 	private readonly shutdown = new AbortController();
+	private readonly cut = new AbortController();
 	private readonly activation = Promise.withResolvers<void>();
 	private readonly completion = Promise.withResolvers<WorkerOutcome>();
 	readonly ended = this.completion.promise;
@@ -122,7 +123,7 @@ export class WorkerRun {
 				this.probe.subscriptionEnded(failure, this.installing?.sub);
 			}
 			try {
-				await this.stop();
+				await this.stop(AbortSignal.abort());
 			} catch (cleanup) {
 				throw new WorkerRollbackFailedError({
 					failure: cause,
@@ -232,6 +233,7 @@ export class WorkerRun {
 						terms: governing,
 						msg,
 						signal: binding.signal,
+						cutoff: this.cut.signal,
 						dropped: () => binding.countDropped(),
 					}),
 				);
@@ -310,15 +312,20 @@ export class WorkerRun {
 		}
 
 		this.failure ??= outcome;
-		void this.stop().catch(() => {});
+		void this.stop(AbortSignal.abort()).catch(() => {});
 	}
 
-	stop(): Promise<void> {
+	stop(cutoff: AbortSignal): Promise<void> {
 		if (this.stopping) return this.stopping;
 
 		const barrier = Promise.withResolvers<void>();
 		this.stopping = barrier.promise;
 		this.open = false;
+		if (cutoff.aborted) this.cut.abort(cutoff.reason);
+		else
+			cutoff.addEventListener("abort", () => this.cut.abort(cutoff.reason), {
+				once: true,
+			});
 		this.shutdown.abort(this.failure && new WorkerEndedError(this.failure));
 		this.activation.resolve();
 		void this.close().then(barrier.resolve, barrier.reject);
@@ -333,14 +340,11 @@ export class WorkerRun {
 		const failures = results.flatMap((r) =>
 			r.status === "rejected" ? [r.reason] : [],
 		);
-		this.completion.resolve(
-			this.failure
-				? Object.freeze({
-						...this.failure,
-						cleanupErrors: Object.freeze(failures),
-					})
-				: { status: "stopped" },
-		);
+		const cleanupErrors = Object.freeze(failures);
+		const outcome: WorkerOutcome = this.failure
+			? { ...this.failure, cleanupErrors }
+			: { status: "stopped", cleanupErrors };
+		this.completion.resolve(Object.freeze(outcome));
 		if (failures.length) throw new WorkerStopFailedError(failures);
 	}
 }

@@ -200,7 +200,7 @@ describe(Worker, () => {
 	});
 
 	afterEach(async () => {
-		await Promise.allSettled(workers.map((w) => w.stop()));
+		await Promise.allSettled(workers.map((w) => w.stop(AbortSignal.abort())));
 	});
 
 	function worker(
@@ -548,11 +548,37 @@ describe(Worker, () => {
 			});
 			await nextTurn();
 
-			await w.stop();
+			await w.stop(AbortSignal.abort());
 			await caught(delivering);
 			await advanceInSteps(clock, { steps: 1, stepMs: FIRST_DELAY_MS });
 
 			expect(handler.events).toHaveLength(1);
+		});
+
+		it("drops it as stopped once the cutoff passes during the retry delay", async () => {
+			const sub = broadcast(3);
+			const w = await running(sub);
+			handler.shouldFail = true;
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+			});
+			await nextTurn();
+
+			await w.stop(AbortSignal.abort());
+			const delivery = await delivering;
+
+			expect({
+				attempts: handler.events.length,
+				settlement: settlementOf(delivery),
+				dropped: probe.droppedCalls.map((call) => call.cause),
+				counted: w.status().subscriptions.map((s) => s.dropped),
+			}).toEqual({
+				attempts: 1,
+				settlement: { acked: true, nacked: false, parked: false },
+				dropped: ["stopped"],
+				counted: [1],
+			});
 		});
 
 		it("drops it as exhausted once its last attempt in place fails", async () => {
@@ -928,7 +954,7 @@ describe(Worker, () => {
 				consumer,
 				codec: {
 					decode() {
-						void w.stop();
+						void w.stop(AbortSignal.abort());
 						return "decoded";
 					},
 				},
@@ -1041,19 +1067,20 @@ describe(Worker, () => {
 	});
 
 	describe("when stopped while a handler runs", () => {
-		let release: PromiseWithResolvers<void>;
+		let finish: PromiseWithResolvers<void>;
 		let signal: AbortSignal;
 		let pending: Promise<FakeDeliveredMessage>;
+		let cutoff: AbortController;
 		let stopping: Promise<void>;
 
 		beforeEach(async () => {
 			const entered = Promise.withResolvers<AbortSignal>();
-			release = Promise.withResolvers<void>();
+			finish = Promise.withResolvers<void>();
 			const sub = subscription({
 				handler: {
 					async handle(_event, context) {
 						entered.resolve(context.signal);
-						await release.promise;
+						await finish.promise;
 					},
 				},
 			});
@@ -1063,53 +1090,128 @@ describe(Worker, () => {
 				body: envelopeBytes({}),
 			});
 			signal = await entered.promise;
-			stopping = w.stop();
+			cutoff = new AbortController();
+			stopping = w.stop(cutoff.signal);
 		});
 
 		afterEach(async () => {
-			release.resolve();
+			finish.resolve();
+			cutoff.abort();
 			await pending;
 			await stopping;
 		});
 
-		it("aborts the handler's signal", () => {
-			expect(signal.aborted).toBe(true);
+		it("leaves the handler's signal live until the cutoff", () => {
+			expect(signal.aborted).toBe(false);
 		});
 
-		it("stops extending the delivery", async () => {
-			clock.advance(DEFAULT_LEASE_MS);
-			release.resolve();
+		it("acknowledges a handler that finishes before the cutoff", async () => {
+			finish.resolve();
 
-			expect(await pending).toMatchObject({
-				extensions: 0,
-				fencedExtensions: 0,
+			expect(settlementOf(await pending)).toEqual({
+				acked: true,
+				nacked: false,
+				parked: false,
 			});
 		});
 
-		it("refuses the late acknowledgement as unconfirmed", async () => {
-			release.resolve();
+		describe("when the cutoff passes before the handler finishes", () => {
+			const stopDeadline = new DeadlineExceededError({
+				operation: "stop",
+				deadlineMs: 1_000,
+			});
 
-			await pending;
+			beforeEach(() => {
+				cutoff.abort(stopDeadline);
+			});
 
-			expect(probe.ackFailedCalls[0].error.name).toBe(
-				"SettlementUnconfirmedError",
-			);
+			it("aborts the handler's signal with the cutoff's reason", () => {
+				expect(signal.reason).toBe(stopDeadline);
+			});
+
+			it("hands the delivery back at once", async () => {
+				expect(await pending).toMatchObject({
+					acked: false,
+					nacked: true,
+					retryDelayMs: undefined,
+				});
+			});
+
+			it("ends the stop without waiting on the handler", async () => {
+				expect(await settlesWithinATurn(stopping)).toBe(true);
+			});
+
+			it("reports the attempt failed by the cutoff", async () => {
+				await pending;
+
+				expect(probe.failedCalls.map(({ error }) => error.name)).toEqual([
+					"DeadlineExceededError",
+				]);
+			});
+
+			it("stops extending the delivery", async () => {
+				clock.advance(DEFAULT_LEASE_MS);
+
+				expect(await pending).toMatchObject({ extensions: 0 });
+			});
+
+			describe("when the handler finishes after the hand-back", () => {
+				beforeEach(async () => {
+					await pending;
+					finish.resolve();
+					await nextTurn();
+				});
+
+				it("settles nothing more", async () => {
+					expect(settlementOf(await pending)).toEqual({
+						acked: false,
+						nacked: true,
+						parked: false,
+					});
+				});
+
+				it("reports the acknowledgement it could not make as unconfirmed", () => {
+					expect(probe.ackFailedCalls.map(({ error }) => error.name)).toEqual([
+						"SettlementUnconfirmedError",
+					]);
+				});
+			});
 		});
+	});
 
-		it("leaves the late delivery unacknowledged", async () => {
-			release.resolve();
+	describe("when the cutoff passes while a broadcast handler runs", () => {
+		it("drops the delivery as stopped, acknowledges it and counts it", async () => {
+			const entered = Promise.withResolvers<void>();
+			const finish = Promise.withResolvers<void>();
+			const sub = subscription({
+				delivery: DeliveryMode.Broadcast,
+				handler: {
+					async handle() {
+						entered.resolve();
+						await finish.promise;
+					},
+				},
+			});
+			const w = await running(sub);
+			const pending = broker.deliverFresh(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+			});
+			await entered.promise;
 
-			expect(await pending).toMatchObject({ acked: false, nacked: false });
-		});
+			const stopping = w.stop(AbortSignal.abort());
+			const delivery = await pending;
+			await stopping;
+			finish.resolve();
 
-		it("reports the refused acknowledgement after the handler ran", async () => {
-			release.resolve();
-
-			await pending;
-
-			expect(probe.ackFailedCalls[0].msg).toMatchObject({
-				stage: "ack",
-				handlerInvoked: true,
+			expect({
+				settlement: settlementOf(delivery),
+				dropped: probe.droppedCalls.map((call) => call.cause),
+				counted: w.status().subscriptions.map((s) => s.dropped),
+			}).toEqual({
+				settlement: { acked: true, nacked: false, parked: false },
+				dropped: ["stopped"],
+				counted: [1],
 			});
 		});
 	});
@@ -2339,7 +2441,7 @@ describe(Worker, () => {
 
 		it("rejects a restart after a resolved stop", async () => {
 			const w = await running(subscription());
-			await w.stop();
+			await w.stop(AbortSignal.abort());
 
 			const restart = w.start();
 
@@ -2351,7 +2453,7 @@ describe(Worker, () => {
 		it("leaves no consumer reading after a refused restart", async () => {
 			const sub = subscription();
 			const w = await running(sub);
-			await w.stop();
+			await w.stop(AbortSignal.abort());
 
 			await caught(w.start());
 
@@ -2361,7 +2463,7 @@ describe(Worker, () => {
 		it("rejects a start after a stop that came before any start", async () => {
 			const w = worker();
 			w.register(subscription());
-			await w.stop();
+			await w.stop(AbortSignal.abort());
 
 			const start = w.start();
 
@@ -2372,7 +2474,7 @@ describe(Worker, () => {
 
 		it("rejects registration after stop", async () => {
 			const w = worker();
-			await w.stop();
+			await w.stop(AbortSignal.abort());
 
 			expect(() => w.register(subscription())).toThrow(
 				anError(WorkerAlreadyStartedError),
@@ -2453,7 +2555,7 @@ describe(Worker, () => {
 		const sub = subscription();
 		const w = await running(sub);
 
-		await w.stop();
+		await w.stop(AbortSignal.abort());
 
 		expect(broker.isConsuming(sub)).toBe(false);
 	});
@@ -2501,7 +2603,7 @@ describe(Worker, () => {
 			});
 
 			it("rejects with every cause", async () => {
-				const stopping = w.stop();
+				const stopping = w.stop(AbortSignal.abort());
 
 				expect(await rejectionOf(stopping)).toEqual(
 					anError(WorkerStopFailedError, {
@@ -2511,7 +2613,7 @@ describe(Worker, () => {
 			});
 
 			it("still stops every other consumer", async () => {
-				await caught(w.stop());
+				await caught(w.stop(AbortSignal.abort()));
 
 				expect(broker.isConsuming(second)).toBe(false);
 			});
@@ -2524,7 +2626,7 @@ describe(Worker, () => {
 			);
 			const w = await running(subscription({ name: "first" }), { consumer });
 
-			const stopping = w.stop();
+			const stopping = w.stop(AbortSignal.abort());
 
 			expect(await rejectionOf(stopping)).toMatchObject({
 				errors: [stopFailure("first", first)],
@@ -2542,7 +2644,7 @@ describe(Worker, () => {
 			w.register(second);
 			await w.start();
 
-			void w.stop();
+			void w.stop(AbortSignal.abort());
 
 			expect(broker.isConsuming(second)).toBe(false);
 		});

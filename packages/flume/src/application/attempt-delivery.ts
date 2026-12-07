@@ -7,5 +7,6 @@ export interface AttemptDelivery {
 	readonly terms: GoverningTerms;
 	readonly msg: DeliveredMessage;
 	readonly signal: AbortSignal;
+	readonly cutoff: AbortSignal;
 	readonly dropped: () => void;
 }

@@ -1,4 +1,5 @@
 import { ParkingCause } from "../domain/dead-letter";
+import { DropCause } from "../domain/drop-cause";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { observeSafely } from "../mechanism/observe-safely";
@@ -191,7 +192,7 @@ export class GuardedProbe {
 		);
 	}
 
-	dropped(attempt: AttemptReport, cause: ParkingCause): void {
+	dropped(attempt: AttemptReport, cause: DropCause): void {
 		observeSafely(() =>
 			this.delegate.dropped?.(
 				observeSubscription(attempt.sub),

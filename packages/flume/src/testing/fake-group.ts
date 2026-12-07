@@ -22,6 +22,7 @@ export interface MemberConnection {
 
 export interface GroupMember extends MemberConnection {
 	inFlight: number;
+	stopping: boolean;
 	stopped: boolean;
 }
 
@@ -106,7 +107,12 @@ export class FakeGroup {
 	}
 
 	join(connection: MemberConnection): GroupMember {
-		const member: GroupMember = { ...connection, inFlight: 0, stopped: false };
+		const member: GroupMember = {
+			...connection,
+			inFlight: 0,
+			stopping: false,
+			stopped: false,
+		};
 
 		this.activeAtMs = member.clock.monotonicNow();
 		this.members.push(member);
@@ -114,11 +120,18 @@ export class FakeGroup {
 		return member;
 	}
 
+	/** Hands the member nothing more, and leaves what it holds with it until it leaves. */
+	quiesce(member: GroupMember): void {
+		member.stopping = true;
+		const at = this.members.indexOf(member);
+		if (at >= 0) this.members.splice(at, 1);
+	}
+
 	leave(member: GroupMember): void {
 		if (member.stopped) return;
 
 		member.stopped = true;
-		this.members.splice(this.members.indexOf(member), 1);
+		this.quiesce(member);
 		for (const [msg, delivery] of this.held)
 			if (delivery.member === member && this.release(msg, delivery))
 				this.retry(delivery);
@@ -131,7 +144,7 @@ export class FakeGroup {
 		if (member.stopped) return;
 
 		member.stopped = true;
-		this.members.splice(this.members.indexOf(member), 1);
+		this.quiesce(member);
 	}
 
 	/** Owes the entry before it is offered, so a group that settles it first leaves it to the groups still owing it. */

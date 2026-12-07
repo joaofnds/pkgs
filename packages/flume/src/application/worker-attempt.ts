@@ -1,5 +1,6 @@
-import { DeadLetter, ParkingCause, ParkingSource } from "../domain/dead-letter";
+import { DeadLetter, ParkingSource } from "../domain/dead-letter";
 import { DeliveryMode } from "../domain/delivery-mode";
+import { DropCause } from "../domain/drop-cause";
 import { Envelope } from "../domain/envelope";
 import { Event } from "../domain/event";
 import { INSTANCE_ID_FORM, isInstanceId } from "../domain/instance-id";
@@ -29,12 +30,14 @@ export class WorkerAttempt {
 	private instanceId?: string;
 	private invoked = false;
 	private permanent = false;
+	private cut = false;
 	private stage: DeliveryStage = "delivery";
 	private attempt: number;
 	private readonly sub: Subscription;
 	private readonly terms: GoverningTerms;
 	private readonly msg: DeliveredMessage;
 	private readonly signal: AbortSignal;
+	private readonly cutoff: AbortSignal;
 	private readonly dropped: () => void;
 	private readonly codec: Codec;
 	private readonly clock: Clock;
@@ -50,6 +53,7 @@ export class WorkerAttempt {
 		this.terms = delivery.terms;
 		this.msg = delivery.msg;
 		this.signal = delivery.signal;
+		this.cutoff = delivery.cutoff;
 		this.dropped = delivery.dropped;
 		this.codec = services.codec;
 		this.clock = services.clock;
@@ -107,7 +111,7 @@ export class WorkerAttempt {
 	}
 
 	private async invoke(envelope: Envelope): Promise<ProcessingTiming> {
-		const { sub, msg } = this;
+		const { msg } = this;
 		this.assertCanInvoke();
 		this.stage = "decode";
 		const payload = this.codec.decode(envelope.payload);
@@ -125,8 +129,10 @@ export class WorkerAttempt {
 		const start = this.clock.monotonicNow();
 		const run = new HandlerRun(this.delivery, this.services);
 		try {
-			await sub.handler.handle(event, Object.freeze({ signal: run.signal }));
+			await this.handle(event, run.signal);
 		} catch (error) {
+			if (this.cut) throw error;
+
 			run.throwIfPastDeadline();
 			this.permanent = error instanceof PermanentFailure;
 			throw error;
@@ -142,10 +148,40 @@ export class WorkerAttempt {
 		};
 	}
 
+	private async handle(event: Event, signal: AbortSignal): Promise<void> {
+		const cut = Promise.withResolvers<"cut">();
+		const onCut = () => cut.resolve("cut");
+		this.cutoff.addEventListener("abort", onCut, { once: true });
+		const handling = Promise.try(() =>
+			this.sub.handler.handle(event, Object.freeze({ signal })),
+		);
+		try {
+			if ((await Promise.race([handling, cut.promise])) !== "cut") return;
+		} finally {
+			this.cutoff.removeEventListener("abort", onCut);
+		}
+
+		this.cut = true;
+		this.reportLateEnd(handling);
+		throw this.cutoff.reason;
+	}
+
+	private reportLateEnd(handling: Promise<void>): void {
+		handling.then(
+			() =>
+				this.probe.ackFailed(
+					this.report,
+					new SettlementUnconfirmedError(this.cutoff.reason),
+				),
+			(error: unknown) => this.probe.failed(this.report, error, "handler"),
+		);
+	}
+
 	private async attemptFailed(
 		error: unknown,
 		envelope: Envelope,
 	): Promise<void> {
+		if (this.cut) return this.release(error);
 		if (this.stage === "decode") return this.parkOrDropUnreadable(error);
 		if (this.stage === "admission") {
 			this.probe.failed(this.report, error, this.stage);
@@ -182,6 +218,15 @@ export class WorkerAttempt {
 		return this.fail(error, delayMs);
 	}
 
+	private async release(cause: unknown): Promise<void> {
+		if (this.sub.delivery === DeliveryMode.Broadcast) {
+			this.probe.failed(this.report, cause, this.stage);
+			return this.drop("stopped");
+		}
+
+		return this.fail(cause);
+	}
+
 	private async retryInPlace(
 		error: unknown,
 		delayMs: number,
@@ -189,6 +234,8 @@ export class WorkerAttempt {
 	): Promise<void> {
 		this.probe.failed(this.report, error, this.stage);
 		await this.holdFor(delayMs);
+		if (this.cutoff.aborted) return this.drop("stopped");
+
 		this.attempt += 1;
 
 		return this.run(envelope);
@@ -198,14 +245,15 @@ export class WorkerAttempt {
 		const extension = new LeaseExtender(this.report, this.terms, this.services);
 		try {
 			await new Promise<void>((resolve) => {
+				const ended = AbortSignal.any([this.signal, this.cutoff]);
 				const wake = () => {
 					cancel();
-					this.signal.removeEventListener("abort", wake);
+					ended.removeEventListener("abort", wake);
 					resolve();
 				};
 				const cancel = this.clock.after(delayMs, wake);
-				this.signal.addEventListener("abort", wake, { once: true });
-				if (this.signal.aborted) wake();
+				ended.addEventListener("abort", wake, { once: true });
+				if (ended.aborted) wake();
 			});
 		} finally {
 			extension.stop();
@@ -261,7 +309,7 @@ export class WorkerAttempt {
 		}
 		if (hold === "held") this.probe.parked(this.report, source.cause);
 	}
-	private async drop(cause: ParkingCause): Promise<void> {
+	private async drop(cause: DropCause): Promise<void> {
 		if (!(await this.ack())) return;
 
 		this.dropped();
@@ -291,6 +339,7 @@ export class WorkerAttempt {
 	private assertCanInvoke(): void {
 		this.stage = "admission";
 		this.signal.throwIfAborted();
+		this.cutoff.throwIfAborted();
 	}
 	private assertCanSettle(): void {
 		try {

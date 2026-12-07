@@ -138,7 +138,9 @@ describe(Worker, () => {
 		});
 
 		afterEach(async () => {
-			await Promise.allSettled(runs.map((run) => run.stop()));
+			await Promise.allSettled(
+				runs.map((run) => run.stop(AbortSignal.abort())),
+			);
 		});
 
 		it("shows a subscription registered before the start as starting", () => {
@@ -182,21 +184,21 @@ describe(Worker, () => {
 			});
 
 			it("hands every stop caller the same promise", () => {
-				const stop = run.stop();
+				const stop = run.stop(AbortSignal.abort());
 
-				const again = run.stop();
+				const again = run.stop(AbortSignal.abort());
 
 				expect(again).toBe(stop);
 			});
 
 			it("shows the subscription whose binding is being prepared as stopping", () => {
-				run.stop();
+				run.stop(AbortSignal.abort());
 
 				expect(first.state.status).toBe("stopping");
 			});
 
 			it("keeps the subscription stopping until the late binding's cleanup finishes", async () => {
-				run.stop();
+				run.stop(AbortSignal.abort());
 
 				acquired.resolve(late.handle());
 				await nextTurn();
@@ -205,7 +207,7 @@ describe(Worker, () => {
 			});
 
 			it("keeps the stop pending until the late binding's cleanup finishes", async () => {
-				const stop = run.stop();
+				const stop = run.stop(AbortSignal.abort());
 
 				acquired.resolve(late.handle());
 
@@ -213,7 +215,7 @@ describe(Worker, () => {
 			});
 
 			it("disposes a binding acquired after shutdown", async () => {
-				run.stop();
+				run.stop(AbortSignal.abort());
 
 				acquired.resolve(late.handle());
 
@@ -221,7 +223,7 @@ describe(Worker, () => {
 			});
 
 			it("refuses a start while stopping", async () => {
-				run.stop();
+				run.stop(AbortSignal.abort());
 
 				const restart = run.start();
 
@@ -231,7 +233,7 @@ describe(Worker, () => {
 			});
 
 			it("aborts the pending start", async () => {
-				const stop = run.stop();
+				const stop = run.stop(AbortSignal.abort());
 
 				acquired.resolve(handle());
 				await stop;
@@ -242,7 +244,7 @@ describe(Worker, () => {
 			});
 
 			it("never prepares a later subscription", async () => {
-				const stop = run.stop();
+				const stop = run.stop(AbortSignal.abort());
 
 				acquired.resolve(handle());
 				await stop;
@@ -251,7 +253,7 @@ describe(Worker, () => {
 			});
 
 			it("stops every subscription", async () => {
-				const stop = run.stop();
+				const stop = run.stop(AbortSignal.abort());
 
 				acquired.resolve(handle());
 				await stop;
@@ -261,12 +263,15 @@ describe(Worker, () => {
 			});
 
 			it("ends stopped", async () => {
-				const stop = run.stop();
+				const stop = run.stop(AbortSignal.abort());
 
 				acquired.resolve(handle());
 				await stop;
 
-				expect(await run.ended).toEqual({ status: "stopped" });
+				expect(await run.ended).toEqual({
+					status: "stopped",
+					cleanupErrors: [],
+				});
 			});
 		});
 
@@ -462,7 +467,7 @@ describe(Worker, () => {
 					terms: termsOf("sibling"),
 					retentions: RETENTIONS,
 				});
-				const stopped = run.stop();
+				const stopped = run.stop(AbortSignal.abort());
 
 				run.end({ subscription: waiting, reason: "lost", lost: ["messages"] });
 				await stopped;
@@ -486,7 +491,7 @@ describe(Worker, () => {
 					terms: termsOf("sibling"),
 					retentions: RETENTIONS,
 				});
-				const stopped = run.stop();
+				const stopped = run.stop(AbortSignal.abort());
 
 				run.refuse(
 					waiting,
@@ -526,7 +531,7 @@ describe(Worker, () => {
 				const admission = run.admit(waiting, termsOf("waiting"), RETENTIONS);
 				await entered.promise;
 
-				const stopped = run.stop();
+				const stopped = run.stop(AbortSignal.abort());
 				preparing.reject(new Error("aborted"));
 				await Promise.all([admission, stopped]);
 
@@ -639,13 +644,13 @@ describe(Worker, () => {
 			});
 
 			it("waits for every other cleanup before rejecting", async () => {
-				const stop = run.stop();
+				const stop = run.stop(AbortSignal.abort());
 
 				expect(await settlesWithinATurn(stop)).toBe(false);
 			});
 
 			it("rejects with the throw attributed to its subscription", async () => {
-				const stop = run.stop();
+				const stop = run.stop(AbortSignal.abort());
 
 				held.finish();
 
@@ -662,22 +667,30 @@ describe(Worker, () => {
 			});
 
 			it("hands every stop caller the same rejection", async () => {
-				const stop = run.stop();
+				const stop = run.stop(AbortSignal.abort());
 
-				const other = run.stop();
+				const other = run.stop(AbortSignal.abort());
 				held.finish();
 				await caught(stop);
 
 				expect(other).toBe(stop);
 			});
 
-			it("ends stopped", async () => {
-				const stop = run.stop();
+			it("ends stopped, naming the stop failure among its cleanup errors", async () => {
+				const stop = run.stop(AbortSignal.abort());
 
 				held.finish();
 				await caught(stop);
 
-				expect(await run.ended).toMatchObject({ status: "stopped" });
+				expect(await run.ended).toEqual({
+					status: "stopped",
+					cleanupErrors: [
+						anError(ConsumerStopFailedError, {
+							subscription: "first",
+							cause: thrown,
+						}),
+					],
+				});
 			});
 		});
 
@@ -773,7 +786,7 @@ describe(Worker, () => {
 
 			await run.start();
 			await isolated.terminal;
-			await run.stop();
+			await run.stop(AbortSignal.abort());
 
 			expect(activity).toEqual(["stopped"]);
 		});
@@ -1010,13 +1023,13 @@ describe(Worker, () => {
 			});
 
 			it("waits for the activation before the stop settles", async () => {
-				const stopping = run.stop();
+				const stopping = run.stop(AbortSignal.abort());
 
 				expect(await settlesWithinATurn(stopping)).toBe(false);
 			});
 
 			it("rejects the stop with the consumer's fault", async () => {
-				const stopping = run.stop();
+				const stopping = run.stop(AbortSignal.abort());
 
 				release.resolve();
 
@@ -1047,7 +1060,7 @@ describe(Worker, () => {
 				sub = run.register(subscription("billing"));
 				sub.observeTerminal((outcome) => {
 					notifications.push(outcome);
-					void run.stop();
+					void run.stop(AbortSignal.abort());
 				});
 			});
 
@@ -1082,14 +1095,17 @@ describe(Worker, () => {
 					},
 				});
 				const sub = run.register(subscription("billing"));
-				sub.observeTerminal(() => run.stop());
+				sub.observeTerminal(() => run.stop(AbortSignal.abort()));
 				await run.start();
 			});
 
 			it("ends stopped, since the observer asked for the stop", async () => {
 				local.lifetime.fail("refused");
 
-				expect(await run.ended).toEqual({ status: "stopped" });
+				expect(await run.ended).toEqual({
+					status: "stopped",
+					cleanupErrors: [],
+				});
 			});
 		});
 
@@ -1122,7 +1138,7 @@ describe(Worker, () => {
 			});
 
 			it("rejects the stop with every unsubscribe fault", async () => {
-				const stopping = run.stop();
+				const stopping = run.stop(AbortSignal.abort());
 
 				expect(await rejectionOf(stopping)).toMatchObject({
 					errors: [
@@ -1133,15 +1149,27 @@ describe(Worker, () => {
 			});
 
 			it("disposes every native handle", async () => {
-				await caught(run.stop());
+				await caught(run.stop(AbortSignal.abort()));
 
 				expect(released).toEqual(["a", "b"]);
 			});
 
-			it("ends stopped", async () => {
-				await caught(run.stop());
+			it("ends stopped, naming every unsubscribe fault among its cleanup errors", async () => {
+				await caught(run.stop(AbortSignal.abort()));
 
-				expect(await run.ended).toEqual({ status: "stopped" });
+				expect(await run.ended).toEqual({
+					status: "stopped",
+					cleanupErrors: [
+						anError(ConsumerStopFailedError, {
+							subscription: "a",
+							cause: fault,
+						}),
+						anError(ConsumerStopFailedError, {
+							subscription: "b",
+							cause: fault,
+						}),
+					],
+				});
 			});
 		});
 	});

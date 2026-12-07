@@ -169,6 +169,7 @@ export class WorkerSubscription {
 	}
 
 	end(failure: ConsumerFailure): void {
+		this.shutdown.abort();
 		this.lifetime.fail(failure.reason, failure.cause);
 	}
 
@@ -177,7 +178,6 @@ export class WorkerSubscription {
 
 		const barrier = Promise.withResolvers<void>();
 		this.closing = barrier.promise;
-		this.shutdown.abort();
 		this.lifetime.drain();
 		void this.dispose().then(barrier.resolve, barrier.reject);
 		return this.closing;

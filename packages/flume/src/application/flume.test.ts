@@ -65,13 +65,6 @@ import { RecordingHandler } from "../testing/recording-handler";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { LENGTH_READ_PERIOD_MS } from "./topic-capacity";
 
-const untilStopped: EventHandler = {
-	handle: (_event, { signal }) =>
-		new Promise<void>((stopped) =>
-			signal.addEventListener("abort", () => stopped(), { once: true }),
-		),
-};
-
 function billingSubscription({
 	topic,
 	name,
@@ -336,6 +329,7 @@ describe(Flume, () => {
 	});
 
 	describe("when a handler runs past the deadline its subscription declares", () => {
+		const HANDLER_DEADLINE_MS = 1_000;
 		let first: AbortSignal;
 
 		beforeEach(async () => {
@@ -356,17 +350,19 @@ describe(Flume, () => {
 						);
 					},
 				},
-				{ handlerDeadlineMs: 1_000 },
+				{ handlerDeadlineMs: HANDLER_DEADLINE_MS },
 			);
 			await flume.start();
 			await flume.emit("orders", "one");
 			first = await runs[0].promise;
 
-			clock.advance(1_000);
+			clock.advance(HANDLER_DEADLINE_MS);
 			await broker.idle();
 			clock.advance(lowestFirstRetryDelayMs);
 			await runs[1].promise;
 		});
+
+		afterEach(() => clock.advance(HANDLER_DEADLINE_MS));
 
 		it("aborts the handler", () => {
 			expect(first.aborted).toBe(true);
@@ -1502,6 +1498,14 @@ describe(Flume, () => {
 		describe("when an earlier instance declared different settings", () => {
 			const hourly = Retention.untilAcknowledged({ maxAgeMs: 3_600_000 });
 			const daily = Retention.untilAcknowledged({ maxAgeMs: 86_400_000 });
+			let released: PromiseWithResolvers<void>;
+			const untilReleased: EventHandler = { handle: () => released.promise };
+
+			beforeEach(() => {
+				released = Promise.withResolvers<void>();
+			});
+
+			afterEach(() => released.resolve());
 
 			async function declaredEarlier(
 				declare: (earlier: Flume) => void,
@@ -1548,7 +1552,7 @@ describe(Flume, () => {
 				});
 				await earlier.declare();
 				flume.topic("orders");
-				flume.on("orders", "charge", untilStopped, { leaseMs: 60_000 });
+				flume.on("orders", "charge", untilReleased, { leaseMs: 60_000 });
 				await flume.start();
 				await flume.emit("orders", 1);
 				await nextTurn();
@@ -1560,7 +1564,7 @@ describe(Flume, () => {
 
 			it("extends a delivery it holds every third of the lease a reconcile records, from the next re-read", async () => {
 				flume.topic("orders");
-				flume.on("orders", "charge", untilStopped, { leaseMs: 60_000 });
+				flume.on("orders", "charge", untilReleased, { leaseMs: 60_000 });
 				await flume.start();
 				await flume.emit("orders", 1);
 				await nextTurn();
@@ -5467,6 +5471,71 @@ describe(Flume, () => {
 				clock.advance(30_000);
 
 				expect(await settlesWithinATurn(stopping)).toBe(true);
+			});
+		});
+
+		describe("while a handler runs", () => {
+			async function stoppingWhileHandling(stopDeadlineMs: number) {
+				const entered = Promise.withResolvers<AbortSignal>();
+				const stopped = new Flume({
+					namespace: "billing",
+					broker: server.connect,
+					clock,
+					probe: new FakeProbe(),
+					stopDeadlineMs,
+				});
+				stopped.topic("orders");
+				stopped.on("orders", "charge", {
+					async handle(_event, context) {
+						entered.resolve(context.signal);
+						await new Promise((resolve) =>
+							context.signal.addEventListener("abort", resolve),
+						);
+					},
+				});
+				await stopped.start();
+				await stopped.emit("orders", "one");
+				const signal = await entered.promise;
+
+				return { signal, stopping: stopped.stop() };
+			}
+
+			it.each([
+				{ stopDeadlineMs: 5_000, cutoffMs: 4_000 },
+				{ stopDeadlineMs: 1_000, cutoffMs: 500 },
+			])(
+				"cuts the handler off at $cutoffMs ms of a $stopDeadlineMs ms stop deadline, keeping the rest to release its delivery",
+				async ({ stopDeadlineMs, cutoffMs }) => {
+					const { signal, stopping } =
+						await stoppingWhileHandling(stopDeadlineMs);
+
+					clock.advance(cutoffMs - 1);
+					await nextTurn();
+					const before = signal.aborted;
+					clock.advance(1);
+					await nextTurn();
+
+					expect({ before, at: signal.aborted }).toEqual({
+						before: false,
+						at: true,
+					});
+					await stopping;
+				},
+			);
+
+			it("cuts the handler off with the stop deadline as its reason", async () => {
+				const { signal, stopping } = await stoppingWhileHandling(5_000);
+
+				clock.advance(4_000);
+				await nextTurn();
+
+				expect(signal.reason).toEqual(
+					anError(DeadlineExceededError, {
+						operation: "stop",
+						deadlineMs: 5_000,
+					}),
+				);
+				await stopping;
 			});
 		});
 

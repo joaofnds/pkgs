@@ -11,10 +11,10 @@ export class HandlerRun {
 	private readonly extension: LeaseExtender;
 
 	constructor(
-		{ sub, terms, msg, signal }: AttemptDelivery,
+		{ sub, terms, msg, signal, cutoff }: AttemptDelivery,
 		services: AttemptServices,
 	) {
-		this.signal = AbortSignal.any([signal, this.deadline.signal]);
+		this.signal = AbortSignal.any([signal, cutoff, this.deadline.signal]);
 		this.extension = new LeaseExtender(
 			{ sub, msg, handlerInvoked: true },
 			terms,

@@ -1,5 +1,6 @@
 import { ParkingCause } from "../domain/dead-letter";
 import { DeliveryMode } from "../domain/delivery-mode";
+import { DropCause } from "../domain/drop-cause";
 import { ConsumerFailure } from "./consumer-observation";
 import { ProcessingTiming } from "./processing-timing";
 import { PublishRefusedReason } from "./publish-refused-error";
@@ -141,7 +142,7 @@ export interface Probe {
 	dropped?(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
-		cause: ParkingCause,
+		cause: DropCause,
 	): void;
 	/** The delivery stays pending, and a later delivery of it parks it. */
 	parkFailed(

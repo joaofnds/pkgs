@@ -943,6 +943,26 @@ describe(FakeBroker, () => {
 			]);
 		});
 
+		it("ends a member's stop only once the deliveries it holds return", async () => {
+			const holding = await member(subscription("charge"), () => held.promise);
+			await publish(1);
+
+			const stopping = holding.running.stop();
+
+			expect(await settlesWithinATurn(stopping)).toBe(false);
+		});
+
+		it("hands a stopping member nothing more", async () => {
+			const holding = await member(subscription("charge"), () => held.promise);
+			await publish(1);
+			void holding.running.stop();
+
+			await publish(2);
+			await nextTurn();
+
+			expect(attempts(holding.seen)).toEqual([[1, 1]]);
+		});
+
 		it("hands a stopped member's unsettled delivery to another member as the next attempt", async () => {
 			const holding = await member(subscription("charge"), hold);
 			await publish(1);
