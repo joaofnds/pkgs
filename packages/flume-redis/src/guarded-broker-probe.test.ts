@@ -28,7 +28,6 @@ const calls: {
 		recorded: (delegate) => delegate.connectionEvents,
 		expected: ["reconnected"],
 	},
-
 	{
 		call: "nodeSizeUnknown",
 		invoke: (probe) => probe.nodeSizeUnknown(new Error("NOPERM")),
@@ -90,18 +89,26 @@ describe(GuardedBrokerProbe, () => {
 		expect(Object.isFrozen(delegate.confirmUnreachableCalls[0])).toBe(true);
 	});
 
-	it("returns to the broker while containing a logger rejection", () => {
-		const logging = new LoggingBrokerProbe({
-			async info() {
-				throw new Error("logger unavailable");
-			},
-			warn() {},
-			error() {},
+	describe("when the delegate's logger rejects", () => {
+		const rejecting = new GuardedBrokerProbe(
+			new LoggingBrokerProbe({
+				async info() {
+					throw new Error("logger unavailable");
+				},
+				async warn() {
+					throw new Error("logger unavailable");
+				},
+				async error() {
+					throw new Error("logger unavailable");
+				},
+			}),
+		);
+
+		it.each(calls)("contains the rejection of $call", ({ invoke }) => {
+			const returned = invoke(rejecting);
+
+			expect(returned).toBeUndefined();
 		});
-
-		const returned = new GuardedBrokerProbe(logging).connected();
-
-		expect(returned).toBeUndefined();
 	});
 
 	describe("when the delegate throws", () => {
