@@ -50,7 +50,7 @@ export function deliveryCountIn(
 		});
 }
 
-/** Reads the id of each entry the destination's group was delivered and holds no longer pending. */
+/** Reads the id of each entry up to the destination's group's last-delivered id that the group no longer holds pending. That includes entries stored before the group was created, since the server keeps no record of which entries a group was delivered. */
 export function settledIn(
 	read: RedisRead,
 ): (destination: LedgerDestination) => Promise<readonly string[]> {
