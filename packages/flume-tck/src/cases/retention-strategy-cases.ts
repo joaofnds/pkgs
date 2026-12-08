@@ -71,7 +71,7 @@ async function acknowledgedByOne(
 			() => held.events.items.length === 1,
 		);
 	await app.emit(control, 1);
-	await fixture.readUntil(
+	await fixture.poll(
 		CONTROL_REMOVED,
 		async () => (await fixture.topicLength(control)) === 0,
 	);

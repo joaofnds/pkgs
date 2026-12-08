@@ -70,7 +70,7 @@ export const publishDeduplicationCases = {
 			const producer = await startedProducer(fixture, { deduplication: true });
 			await producer.emit(fixture.topic, 1, { id: EVENT_ID });
 
-			await fixture.readUntil(
+			await fixture.poll(
 				"an emit of the same id after the window is stored",
 				async () => {
 					await producer.emit(fixture.topic, 1, { id: EVENT_ID });

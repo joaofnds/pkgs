@@ -336,7 +336,7 @@ export const retireCases = {
 				expected: true,
 			});
 
-			await fixture.readUntil(
+			await fixture.poll(
 				"a sweep deletes the position created after the retire",
 				async () => !(await fixture.positionPresent("charge")),
 				{ afterMs: LONGEST_SWEEP_PERIOD_MS },
@@ -421,7 +421,7 @@ export const retireCases = {
 				expected: { stream: true, position: true },
 			});
 
-			await fixture.readUntil(
+			await fixture.poll(
 				"a sweep deletes the stream and position created after the retire",
 				async () =>
 					!(await fixture.topicPresent()) &&

@@ -49,7 +49,6 @@ import { SweepTurns } from "./sweep-turns";
 import { ConditionWait } from "./wait";
 
 const NAMESPACE = "tck";
-const READ_AGAIN_MS = 50;
 
 function rejections(
 	settled: readonly PromiseSettledResult<unknown>[],
@@ -57,12 +56,6 @@ function rejections(
 	return settled.flatMap((result) =>
 		result.status === "rejected" ? [result.reason] : [],
 	);
-}
-
-function readAgainLater(): Promise<void> {
-	const later = Promise.withResolvers<void>();
-	new SystemClock().after(READ_AGAIN_MS, () => later.resolve());
-	return later.promise;
 }
 
 interface InstanceOptions {
@@ -586,47 +579,13 @@ export class ContractFixture {
 	): Promise<void> {
 		const topic = options?.topic ?? this.topic;
 
-		return this.readUntil(
+		return this.poll(
 			topic === this.topic
 				? `the topic holds ${length} messages`
 				: `the topic ${topic} holds ${length} messages`,
 			async () => (await this.topicLength(topic)) === length,
 			options,
 		);
-	}
-
-	/** Reads `met` again until it resolves true, within the delivery timeout plus `afterMs`. */
-	async readUntil(
-		condition: string,
-		met: () => Promise<boolean>,
-		options?: { afterMs?: number },
-	): Promise<void> {
-		let latest = await met();
-		let failure: { readonly cause: unknown } | undefined;
-		let reading = true;
-		const refreshing = (async () => {
-			while (reading && !latest && failure === undefined) {
-				await readAgainLater();
-				try {
-					latest = await met();
-				} catch (cause) {
-					failure = { cause };
-				}
-				this.wait.changed();
-			}
-		})();
-
-		try {
-			await this.wait.until(
-				condition,
-				() => latest || failure !== undefined,
-				options,
-			);
-		} finally {
-			reading = false;
-			await refreshing;
-		}
-		if (failure !== undefined) throw failure.cause;
 	}
 
 	until(
@@ -637,9 +596,10 @@ export class ContractFixture {
 		return this.wait.until(condition, met, options);
 	}
 
+	/** Checks `met` again until it holds, within the delivery timeout plus `afterMs`. */
 	poll(
 		condition: string,
-		met: () => boolean,
+		met: () => boolean | Promise<boolean>,
 		options?: { afterMs?: number },
 	): Promise<void> {
 		return this.wait.poll(condition, met, options);

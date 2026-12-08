@@ -9,7 +9,7 @@ import {
 	TopologyStore,
 } from "@joaofnds/flume";
 import { FakeBroker, FakeClock, FakeServer } from "@joaofnds/flume/testing";
-import { ConditionTimeoutError } from "../src/condition-timeout-error";
+import { ConditionUnmetError } from "@joaofnds/flume-test-support";
 import { ContractFixture } from "../src/contract-fixture";
 import { TopologyAlteredBroker } from "../src/topology-altered-broker";
 import { TopologyStoreDecorator } from "../src/topology-store-decorator";
@@ -87,28 +87,32 @@ const closeEndedByTheDeliveryTimeout: CloseIncompleteError =
 	expect.objectContaining({
 		constructor: CloseIncompleteError,
 		outstanding: ["fake connection"],
-		cause: new ConditionTimeoutError(
-			"the direct broker closes",
-			DELIVERY_TIMEOUT_MS,
-		),
+		cause: expect.objectContaining({
+			constructor: ConditionUnmetError,
+			condition: "the direct broker closes",
+			withinMs: DELIVERY_TIMEOUT_MS,
+		}),
 	});
 
 describe("ContractFixture", () => {
 	describe("when a read it repeats until a condition holds fails", () => {
 		it("ends the wait with that failure, before the wait's time runs out", async () => {
-			const fixture = fixtureOn(new FakeClock());
+			const clock = new FakeClock();
+			const fixture = fixtureOn(clock);
 			const failure = new Error("the stream is gone");
 			let reads = 0;
 
-			const ended = await rejectionOf(
-				fixture.readUntil("the read holds", async () => {
+			const ending = rejectionOf(
+				fixture.poll("the read holds", async () => {
 					reads += 1;
 					if (reads > 1) throw failure;
 					return false;
 				}),
 			);
+			await nextTurn();
+			clock.advance(10);
 
-			expect(ended).toBe(failure);
+			expect(await ending).toBe(failure);
 		});
 	});
 
@@ -191,3 +195,7 @@ describe("ContractFixture", () => {
 		});
 	});
 });
+
+function nextTurn(): Promise<void> {
+	return new Promise((resolve) => setImmediate(resolve));
+}

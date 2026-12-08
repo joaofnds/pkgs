@@ -173,7 +173,7 @@ export const broadcastRecreationCases = {
 			refreshingOnAShortWindow(fixture, live, fixture.handler());
 			await live.start();
 			await holdingFirstMessage(fixture, paused);
-			await fixture.readUntil(
+			await fixture.poll(
 				"another instance removes the paused instance's position",
 				() => fixture.instancePositionRemoved("refresh-cache", paused.app),
 				{ afterMs: DEAD_AND_REMOVED_WITHIN_MS },
@@ -213,7 +213,7 @@ export const broadcastRecreationCases = {
 			await fixture
 				.instance()
 				.retire([{ topic: fixture.topic, subscription: "refresh-cache" }]);
-			await fixture.readUntil(
+			await fixture.poll(
 				"the retire removes the paused instance's position",
 				() => fixture.instancePositionRemoved("refresh-cache", paused.app),
 			);

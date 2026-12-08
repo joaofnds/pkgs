@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { ConditionUnmetError } from "@joaofnds/flume-test-support";
 import { CONTRACT_CASE_TIMEOUT_MS } from "../src/broker-contract-tests";
-import { ConditionTimeoutError } from "../src/condition-timeout-error";
 import { ContractCase } from "../src/contract-case";
 import { contractCases } from "../src/contract-cases";
 import { ContractViolationError } from "../src/contract-violation-error";
@@ -10,7 +10,7 @@ import { fakeBrokerServer } from "./fake-broker-server";
 import { rejectionOf } from "./rejection-of";
 
 function failedOn(failure: unknown): unknown {
-	if (failure instanceof ConditionTimeoutError) return failure.condition;
+	if (failure instanceof ConditionUnmetError) return failure.condition;
 	if (failure instanceof ContractViolationError) return failure.claim;
 
 	return failure;

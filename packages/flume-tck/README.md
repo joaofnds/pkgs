@@ -64,9 +64,10 @@ server, which closes every broker it made.
 
 `deliveryTimeoutMs` bounds every wait for something the case expects, including
 a redelivery, so it must exceed the adapter's lease. A case never sleeps a fixed
-time. A wait that runs out rejects with a `ConditionTimeoutError` naming what did
-not happen. A case that shows something did not happen, such as a second delivery,
-waits for a later event to arrive and then asserts on what arrived before it.
+time. A wait that runs out rejects with flume-test-support's
+`ConditionUnmetError` naming what did not happen. A case that shows something did
+not happen, such as a second delivery, waits for a later event to arrive and then
+asserts on what arrived before it.
 
 Every adapter runs every case, and `brokerContractTests` takes no list of cases.
 Where adapters may differ, the profile states the difference and the case asserts

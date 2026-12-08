@@ -17,7 +17,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@joaofnds/flume": "workspace:^"
+    "@joaofnds/flume": "workspace:^",
+    "@joaofnds/flume-test-support": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

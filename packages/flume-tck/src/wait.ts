@@ -1,7 +1,5 @@
-import { CancelTimer, Clock } from "@joaofnds/flume";
-import { ConditionTimeoutError } from "./condition-timeout-error";
-
-const POLL_MS = 10;
+import { Clock } from "@joaofnds/flume";
+import { pollUntil, withinDeadline } from "@joaofnds/flume-test-support";
 
 export class ConditionWait {
 	private readonly rechecks = new Set<() => void>();
@@ -23,56 +21,47 @@ export class ConditionWait {
 	): Promise<void> {
 		if (met()) return Promise.resolve();
 
-		const withinMs = this.withinMs + afterMs;
-		const waiting = Promise.withResolvers<void>();
-		const recheck = () => {
-			if (!met()) return;
+		return withinDeadline(
+			condition,
+			(signal) => {
+				const waiting = Promise.withResolvers<void>();
+				const recheck = () => {
+					if (!met()) return;
 
-			finish();
-			waiting.resolve();
-		};
-		const cancel = this.clock.after(withinMs, () => {
-			finish();
-			waiting.reject(new ConditionTimeoutError(condition, withinMs));
-		});
-		const finish = () => {
-			cancel();
-			this.rechecks.delete(recheck);
-		};
+					this.rechecks.delete(recheck);
+					waiting.resolve();
+				};
+				signal.addEventListener(
+					"abort",
+					() => {
+						this.rechecks.delete(recheck);
+						waiting.reject(signal.reason);
+					},
+					{ once: true },
+				);
 
-		this.rechecks.add(recheck);
-		return waiting.promise;
+				this.rechecks.add(recheck);
+				return waiting.promise;
+			},
+			this.withinMs + afterMs,
+			this.clock,
+		);
 	}
 
-	/** Runs `work` with a signal that aborts with `ConditionTimeoutError` once the delivery timeout passes. */
-	async within<T>(
+	/** Runs `work` with a signal that aborts with `ConditionUnmetError` once the delivery timeout passes. */
+	within<T>(
 		condition: string,
 		work: (signal: AbortSignal) => Promise<T>,
 	): Promise<T> {
-		const deadline = new AbortController();
-		const cancel = this.clock.after(this.withinMs, () =>
-			deadline.abort(new ConditionTimeoutError(condition, this.withinMs)),
-		);
-
-		try {
-			return await work(deadline.signal);
-		} finally {
-			cancel();
-		}
+		return withinDeadline(condition, work, this.withinMs, this.clock);
 	}
 
+	/** Checks `met` every 10 ms, within the delivery timeout plus `afterMs`. */
 	poll(
 		condition: string,
-		met: () => boolean,
-		options?: { afterMs?: number },
+		met: () => boolean | Promise<boolean>,
+		{ afterMs = 0 }: { afterMs?: number } = {},
 	): Promise<void> {
-		let cancel: CancelTimer = () => {};
-		const tick = () => {
-			this.changed();
-			cancel = this.clock.after(POLL_MS, tick);
-		};
-		cancel = this.clock.after(POLL_MS, tick);
-
-		return this.until(condition, met, options).finally(() => cancel());
+		return pollUntil(condition, met, this.withinMs + afterMs, this.clock);
 	}
 }
