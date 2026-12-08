@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { PublishUnknownError, SystemClock, Topic } from "@joaofnds/flume";
+import {
+	EventId,
+	PublishRefusedError,
+	PublishUnknownError,
+	SystemClock,
+	Topic,
+} from "@joaofnds/flume";
 import { FakeDeliveredMessage, FakeServer } from "@joaofnds/flume/testing";
 import { FailoverControls, failoverScenario } from "../src/failover-scenario";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
@@ -52,6 +58,31 @@ function controlsOn(server: FakeServer): FailoverControls {
 			for (const release of releases.splice(0)) release();
 		},
 		failover: async () => {
+			failedOver = true;
+		},
+	};
+}
+
+/** The controls with each emit published once the failover is over going through `publish`, which gets a call to the broker's own publish. */
+function publishingAfterFailover(
+	controls: FailoverControls,
+	publish: (stored: () => Promise<void>, eventId: EventId) => Promise<void>,
+): FailoverControls {
+	let failedOver = false;
+
+	return {
+		...controls,
+		broker: (role) => (instance) => {
+			const broker = controls.broker(role)(instance);
+			const own = broker.publish.bind(broker);
+			broker.publish = async (topic, body, eventId) => {
+				const stored = () => own(topic, body, eventId);
+				return failedOver ? publish(stored, eventId) : stored();
+			};
+			return broker;
+		},
+		failover: async () => {
+			await controls.failover();
 			failedOver = true;
 		},
 	};
@@ -142,6 +173,34 @@ describe(failoverScenario, () => {
 			RUN_ON_MS,
 		);
 	}, 30_000);
+
+	it("counts an emit a read found stored after the failover", async () => {
+		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+
+		const evidence = await failoverScenario({
+			...publishingAfterFailover(controls, async (stored, eventId) => {
+				await stored();
+				throw new PublishUnknownError("deadline", eventId);
+			}),
+			storedEvents: { has: async () => true },
+		});
+
+		expect(evidence.storedAfterFailover).toBeGreaterThan(0);
+	}, 20_000);
+
+	describe("when the broker refuses every emit after the failover", () => {
+		it("reports none stored after it", async () => {
+			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+
+			const evidence = await failoverScenario(
+				publishingAfterFailover(controls, async (_stored, eventId) => {
+					throw new PublishRefusedError("unavailable", eventId);
+				}),
+			);
+
+			expect(evidence.storedAfterFailover).toBe(0);
+		}, 20_000);
+	});
 
 	describe("when its settle bound does not exceed the lease", () => {
 		it("refuses to run", async () => {
