@@ -2,9 +2,12 @@ import { describe, expect, it } from "bun:test";
 import { SystemClock } from "@joaofnds/flume";
 import { FakeServer } from "@joaofnds/flume/testing";
 import {
+	EffectJournal,
 	HungConnectionControls,
 	hungConnectionScenario,
 } from "../src/hung-connection-scenario";
+import { LedgerEvidenceError } from "../src/ledger-evidence-error";
+import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
 
 const LEASE_MS = 5_000;
@@ -22,6 +25,19 @@ function controlsOn(
 		storedEvents: { has: async () => false },
 		hang,
 	};
+}
+
+/** Writes two records for every commit, as a handler whose effect is not idempotent would. */
+class DoublingJournal implements EffectJournal {
+	private readonly written = new Map<string, string[]>();
+
+	commit(key: string): void {
+		this.written.set(key, [`${key}-first`, `${key}-second`]);
+	}
+
+	records(key: string): readonly string[] {
+		return this.written.get(key) ?? [];
+	}
 }
 
 describe(hungConnectionScenario, () => {
@@ -59,6 +75,24 @@ describe(hungConnectionScenario, () => {
 				confirmedAfterHang > 0,
 				effects,
 			]).toEqual([1, true, true, confirmedBeforeHang + confirmedAfterHang]);
+		});
+	});
+
+	describe("when an emit takes effect twice", () => {
+		it("fails the run with that duplicate", async () => {
+			const failure = await rejectionOf(
+				hungConnectionScenario({
+					...controlsOn(
+						new FakeServer({ clock: new SystemClock() }),
+						async () => {},
+					),
+					journal: new DoublingJournal(),
+				}),
+			);
+
+			expect(failure).toEqual(
+				anError(LedgerEvidenceError, { problem: "multiple-effects" }),
+			);
 		});
 	});
 });

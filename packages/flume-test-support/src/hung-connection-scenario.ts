@@ -22,8 +22,18 @@ export interface HungConnectionControls {
 	readonly confirmAgainWithinMs: number;
 	readonly broker: BrokerFactory;
 	readonly storedEvents: StoredEvents;
+	/** Where the handler writes its effects. An in-memory journal by default. */
+	readonly journal?: EffectJournal;
 	/** Cuts the broker's connections so its reconnects reach a peer that never answers, and lets them through again before it resolves. */
 	hang(): Promise<void>;
+}
+
+/** The records the handler writes, kept apart from it so the run checks what was written rather than what the handler says it did. */
+export interface EffectJournal {
+	/** Writes the effect for `key` unless one is already written, as an idempotent handler does. */
+	commit(key: string): void;
+	/** The id of each record written for `key`. */
+	records(key: string): readonly string[];
 }
 
 export interface HungConnectionEvidence {
@@ -58,7 +68,7 @@ export async function hungConnectionScenario(
 		broker: controls.broker,
 		codec: new JsonCodec(),
 	});
-	const journal = new EffectJournal();
+	const journal = controls.journal ?? new MemoryEffectJournal();
 	app.flume.topic(controls.topic);
 	const destination: LedgerDestination = app.subscribe(
 		{ topic: controls.topic, name: "receipt" },
@@ -96,12 +106,18 @@ export async function hungConnectionScenario(
 			controls.confirmAgainWithinMs,
 		);
 		await producer.stop();
-		await ledger.verify({ within: controls.deliverWithinMs, quietFor: QUIET_MS });
+		await ledger.verify({
+			within: controls.deliverWithinMs,
+			quietFor: QUIET_MS,
+		});
 
 		return {
 			confirmedBeforeHang: confirmed(producer.keys.slice(0, hangStart)),
 			confirmedAfterHang: confirmed(producer.keys.slice(hangStart)),
-			effects: journal.size,
+			effects: producer.keys.reduce(
+				(effects, key) => effects + journal.records(key).length,
+				0,
+			),
 		};
 	} finally {
 		await producer.stop();
@@ -109,14 +125,10 @@ export async function hungConnectionScenario(
 	}
 }
 
-/** The records an idempotent handler writes: one per key, each with an id of its own. */
-class EffectJournal {
+/** One record per key, each with an id of its own. */
+class MemoryEffectJournal implements EffectJournal {
 	private readonly written = new Map<string, string[]>();
 	private writes = 0;
-
-	get size(): number {
-		return this.writes;
-	}
 
 	commit(key: string): void {
 		if (this.written.has(key)) return;
@@ -154,7 +166,10 @@ class Producer {
 					: [],
 		);
 		if (failures.length > 0)
-			throw new AggregateError(failures, "emits failed for a reason other than the publish");
+			throw new AggregateError(
+				failures,
+				"emits failed for a reason other than the publish",
+			);
 	}
 
 	private async produce(): Promise<void> {
