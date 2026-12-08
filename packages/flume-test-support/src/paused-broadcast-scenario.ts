@@ -1,5 +1,6 @@
 import {
 	BrokerFactory,
+	broadcastThresholdMs,
 	DeliveryMode,
 	InstancePosition,
 	JsonCodec,
@@ -29,7 +30,7 @@ export type PausedBroadcastRole = "paused" | "other";
 export interface PausedBroadcastControls {
 	readonly topic: string;
 	readonly leaseMs: number;
-	/** How long the paused instance's position may take to be removed. A broker removes it only once it shows no activity for the broadcast threshold, three leases. */
+	/** How long the paused instance's position may take to be removed, at least the broadcast threshold, since a broker removes it only once it shows no activity for that long. */
 	readonly removedWithinMs: number;
 	/** How long each other step may take. */
 	readonly settleWithinMs: number;
@@ -69,6 +70,11 @@ const TOPIC_AGE_MS = 60_000;
 export async function pausedBroadcastScenario(
 	controls: PausedBroadcastControls,
 ): Promise<PausedBroadcastEvidence> {
+	if (controls.removedWithinMs < broadcastThresholdMs(controls.leaseMs))
+		throw new RangeError(
+			"the removal bound must allow for the broadcast threshold, since a broker removes a position only once it shows no activity for that long",
+		);
+
 	return new PausedBroadcastRun(controls).result();
 }
 

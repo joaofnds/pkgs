@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { InstancePosition, SystemClock } from "@joaofnds/flume";
+import {
+	broadcastThresholdMs,
+	InstancePosition,
+	SystemClock,
+} from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import {
@@ -19,7 +23,7 @@ function controlsOn(server: FakeServer): PausedBroadcastControls {
 	return {
 		topic: "orders",
 		leaseMs: LEASE_MS,
-		removedWithinMs: 1_000,
+		removedWithinMs: broadcastThresholdMs(LEASE_MS),
 		settleWithinMs: 5_000,
 		storedEvents: { has: async () => false },
 		positions: serverBroadcastPositions(server),
@@ -80,5 +84,23 @@ describe(pausedBroadcastScenario, () => {
 				anError(LostBroadcastPositionError, { position: live }),
 			);
 		}, 20_000);
+	});
+
+	describe("when its removal bound is shorter than the broadcast threshold", () => {
+		it("refuses to run", async () => {
+			let pauses = 0;
+
+			const refusal = await rejectionOf(
+				pausedBroadcastScenario({
+					...controlsOn(new FakeServer()),
+					removedWithinMs: broadcastThresholdMs(LEASE_MS) - 1,
+					pause: async () => {
+						pauses += 1;
+					},
+				}),
+			);
+
+			expect([refusal, pauses]).toEqual([expect.any(RangeError), 0]);
+		});
 	});
 });
