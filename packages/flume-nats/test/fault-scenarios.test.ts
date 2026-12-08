@@ -5,6 +5,7 @@ import {
 	deliveryEvidenceScenario,
 	FaultProxy,
 	faultUnderLoadScenario,
+	pausedBroadcastScenario,
 	pausedHolderScenario,
 	pollUntil,
 	StoredEvents,
@@ -12,7 +13,7 @@ import {
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import { connect, NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
-import { topicStreamName } from "../src/nats-names";
+import { instancePositionName, topicStreamName } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
 
 const random = new SystemRandom();
@@ -26,6 +27,8 @@ const OUTAGE_LEASE_MS = 15_000;
 const HALF_OPEN_CLOSED_WITHIN_MS = 30_000;
 /** The longest the client takes to dial again once it closes the connection, the first reconnect delay included. */
 const REDIAL_MS = 1_000;
+/** The server removes a paused instance's broadcast position after the threshold, three leases, at its next inactivity check, which ran within 12 s of the threshold in probes. */
+const POSITION_REMOVED_WITHIN_MS = 3 * LEASE_MS + 20_000;
 
 function elapsed(ms: number): Promise<void> {
 	const done = Promise.withResolvers<void>();
@@ -204,4 +207,43 @@ describe("NatsBroker under the fault scenarios", () => {
 			acknowledgements: 1,
 		});
 	}, 90_000);
+
+	it("recreates a broadcast position removed while its instance was paused, reports the gap, and delivers to it again", async () => {
+		using proxy = await FaultProxy.start(brokerUrl());
+
+		const evidence = await pausedBroadcastScenario({
+			topic: `orders.${random.id()}`,
+			leaseMs: LEASE_MS,
+			removedWithinMs: POSITION_REMOVED_WITHIN_MS,
+			settleWithinMs: 15_000,
+			storedEvents,
+			positions: {
+				has: async (position) => {
+					const stream = topicStreamName(position.subscription.topic);
+					for await (const { name } of manager.consumers.list(stream))
+						if (name === instancePositionName(position)) return true;
+					return false;
+				},
+			},
+			broker: (role) =>
+				natsBroker({
+					servers: [role === "paused" ? proxy.url : brokerUrl()],
+					replicas: 1,
+				}),
+			pause: async () => proxy.stall(),
+			resume: async () => proxy.resume(),
+		});
+
+		expect(evidence).toEqual({
+			unknownGaps: 1,
+			before: {
+				paused: { deliveries: 1, effects: 1, parking: 0 },
+				other: { deliveries: 1, effects: 1, parking: 0 },
+			},
+			after: {
+				paused: { deliveries: 1, effects: 1, parking: 0 },
+				other: { deliveries: 1, effects: 1, parking: 0 },
+			},
+		});
+	}, 120_000);
 });
