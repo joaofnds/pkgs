@@ -41,6 +41,12 @@ export interface LedgerObservation {
 	readonly recordId: string;
 }
 
+export interface LedgerCounts {
+	readonly deliveries: number;
+	readonly effects: number;
+	readonly parking: number;
+}
+
 export type LedgerPublishOutcome =
 	"pending" | "confirmed" | "stored" | "refused" | "rejected" | "unknown";
 
@@ -157,7 +163,7 @@ export class DeliveryLedger {
 		this.changed();
 	}
 
-	counts(destination: LedgerDestination, key: string) {
+	counts(destination: LedgerDestination, key: string): LedgerCounts {
 		const evidence = this.watches
 			.get(destinationId(destination))
 			?.evidence.get(key);
