@@ -1,5 +1,4 @@
 import {
-	activateConsumer,
 	Broker,
 	BrokerFactory,
 	Clock,
@@ -31,6 +30,7 @@ import { LedgerVerification } from "./ledger-verification";
 import { LostEventsError } from "./lost-events-error";
 import { ReusedKeyError } from "./reused-key-error";
 import { StoredEvents } from "./stored-events";
+import { tappedBroker } from "./tapped-broker";
 import { UnresolvedEnrollmentError } from "./unresolved-enrollment-error";
 import { UnwatchedTopicError } from "./unwatched-topic-error";
 
@@ -305,39 +305,10 @@ export class DeliveryLedger {
 		instance: string,
 		codec: Codec,
 	): Broker {
-		const prepare: Broker["prepare"] = (sub, lease, deliver, signal) =>
-			broker.prepare(
-				sub,
-				lease,
-				(message) => {
-					this.delivered(sub, instance, codec, message);
-					return deliver(message);
-				},
-				signal,
-			);
-		return {
-			get connected() {
-				return broker.connected;
-			},
-			get memory() {
-				return broker.memory;
-			},
-			connect: (signal) => broker.connect(signal),
-			topology: broker.topology,
-			parking: broker.parking,
-			retention: broker.retention,
-			close: (signal) => broker.close(signal),
-			publish: (topic, body, eventId) => broker.publish(topic, body, eventId),
-			prepare,
-			consume: async (sub, deliver) =>
-				activateConsumer(
-					await prepare(
-						sub,
-						{ leaseMs: sub.leaseMs, removesAcknowledged: false },
-						deliver,
-					),
-				),
-		};
+		return tappedBroker(broker, (sub, message) => {
+			this.delivered(sub, instance, codec, message);
+			return message;
+		});
 	}
 
 	private delivered(
