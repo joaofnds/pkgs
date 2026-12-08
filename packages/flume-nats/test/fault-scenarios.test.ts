@@ -8,13 +8,20 @@ import {
 	pausedBroadcastScenario,
 	pausedHolderScenario,
 	pollUntil,
+	revokedSubscriptionScenario,
 	StoredEvents,
 } from "@joaofnds/flume-test-support";
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
-import { connect, NatsConnection } from "@nats-io/transport-node";
+import {
+	connect,
+	NatsConnection,
+	PermissionViolationError,
+	usernamePasswordAuthenticator,
+} from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import { instancePositionName, topicStreamName } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
+import { ReloadableNats } from "./support/reloadable-nats";
 
 const random = new SystemRandom();
 const LEASE_MS = 5_000;
@@ -29,6 +36,22 @@ const HALF_OPEN_CLOSED_WITHIN_MS = 30_000;
 const REDIAL_MS = 1_000;
 /** The server removes a paused instance's broadcast position after the threshold, three leases, at its next inactivity check, which ran within 12 s of the threshold in probes. */
 const POSITION_REMOVED_WITHIN_MS = 3 * LEASE_MS + 20_000;
+
+/** Reads a topic's stream apart from flume. */
+function storedEventsIn(manager: () => JetStreamManager): StoredEvents {
+	return {
+		has: async ({ topic, eventId }) => {
+			const stream = topicStreamName(new Topic(topic));
+			const { state } = await manager().streams.info(stream);
+			for (let seq = state.first_seq; seq <= state.last_seq; seq++) {
+				const stored = await manager().streams.getMessage(stream, { seq });
+				if (stored && Envelope.parse(stored.data).id.value === eventId)
+					return true;
+			}
+			return false;
+		},
+	};
+}
 
 function elapsed(ms: number): Promise<void> {
 	const done = Promise.withResolvers<void>();
@@ -47,19 +70,7 @@ describe("NatsBroker under the fault scenarios", () => {
 
 	afterAll(() => inspector.close());
 
-	/** Reads the topic's stream apart from flume. */
-	const storedEvents: StoredEvents = {
-		has: async ({ topic, eventId }) => {
-			const stream = topicStreamName(new Topic(topic));
-			const { state } = await manager.streams.info(stream);
-			for (let seq = state.first_seq; seq <= state.last_seq; seq++) {
-				const stored = await manager.streams.getMessage(stream, { seq });
-				if (stored && Envelope.parse(stored.data).id.value === eventId)
-					return true;
-			}
-			return false;
-		},
-	};
+	const storedEvents = storedEventsIn(() => manager);
 
 	it.each([
 		{ interruptBeforeAck: false, interrupted: 0 },
@@ -246,4 +257,57 @@ describe("NatsBroker under the fault scenarios", () => {
 			},
 		});
 	}, 120_000);
+
+	it("ends only the subscription the server stops letting pull, with the server's refusal, and the other keeps taking events", async () => {
+		await using server = await ReloadableNats.start();
+		const reader = await connect({
+			servers: server.url,
+			user: ReloadableNats.sharedUser,
+			pass: ReloadableNats.sharedUser,
+		});
+		const readerManager = await jetstreamManager(reader);
+		const topics = {
+			revoked: `orders.${random.id()}`,
+			kept: `invoices.${random.id()}`,
+		};
+
+		try {
+			const evidence = await revokedSubscriptionScenario({
+				topics,
+				settleWithinMs: 15_000,
+				storedEvents: storedEventsIn(() => readerManager),
+				broker: natsBroker({
+					servers: [server.url],
+					replicas: 1,
+					authenticator: usernamePasswordAuthenticator(
+						ReloadableNats.runtimeUser,
+						ReloadableNats.runtimeUser,
+					),
+				}),
+				revoke: () =>
+					server.deny(
+						`$JS.API.CONSUMER.MSG.NEXT.${topicStreamName(new Topic(topics.revoked))}.>`,
+						"publish",
+					),
+			});
+
+			expect(evidence).toEqual({
+				revoked: {
+					state: {
+						status: "terminal",
+						reason: "failed",
+						cause: expect.any(PermissionViolationError),
+					},
+					before: { deliveries: 1, effects: 1, parking: 0 },
+				},
+				kept: {
+					state: { status: "running" },
+					before: { deliveries: 1, effects: 1, parking: 0 },
+					after: { deliveries: 1, effects: 1, parking: 0 },
+				},
+			});
+		} finally {
+			await reader.close();
+		}
+	}, 60_000);
 });
