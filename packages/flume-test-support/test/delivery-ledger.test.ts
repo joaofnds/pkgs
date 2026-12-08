@@ -43,6 +43,7 @@ import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostEventsError } from "../src/lost-events-error";
 import { ReusedKeyError } from "../src/reused-key-error";
+import { StoredEvent, StoredEvents } from "../src/stored-events";
 import { UnquietLedgerError } from "../src/unquiet-ledger-error";
 import { UnresolvedEnrollmentError } from "../src/unresolved-enrollment-error";
 import { UnwatchedTopicError } from "../src/unwatched-topic-error";
@@ -126,6 +127,39 @@ class ReplyLosingBroker extends ForwardingBroker {
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
 		await this.inner.publish(topic, body, eventId);
 		throw this.lostReply;
+	}
+}
+
+class StoringReplyLosingBroker extends ForwardingBroker {
+	constructor(
+		inner: FakeBroker,
+		private readonly server: FakeServer,
+		private readonly lostReply: Error,
+	) {
+		super(inner);
+	}
+
+	async publish(topic: Topic, body: Bytes): Promise<void> {
+		this.server.record(topic, body);
+		throw this.lostReply;
+	}
+}
+
+class ServerStoredEvents implements StoredEvents {
+	constructor(private readonly server: FakeServer) {}
+
+	async has({ topic, eventId }: StoredEvent): Promise<boolean> {
+		return this.server
+			.publishedTo(topic)
+			.some(({ body }) => Envelope.parse(body).id.value === eventId);
+	}
+}
+
+class FailingStoredEvents implements StoredEvents {
+	constructor(private readonly failure: Error) {}
+
+	has(): Promise<boolean> {
+		return Promise.reject(this.failure);
 	}
 }
 
@@ -336,8 +370,12 @@ describe(DeliveryLedger, () => {
 
 	beforeEach(() => {
 		clock = new FakeClock();
-		ledger = new DeliveryLedger({ clock, random: new FakeRandom() });
 		server = new FakeServer();
+		ledger = new DeliveryLedger({
+			clock,
+			random: new FakeRandom(),
+			storedEvents: new ServerStoredEvents(server),
+		});
 		running = [];
 	});
 
@@ -592,6 +630,44 @@ describe(DeliveryLedger, () => {
 		});
 	});
 
+	describe("when the broker read of an unknown publish fails", () => {
+		const unread = new Error("broker unreachable");
+		let emitted: Promise<void>;
+
+		beforeEach(async () => {
+			ledger = new DeliveryLedger({
+				clock,
+				random: new FakeRandom(),
+				storedEvents: new FailingStoredEvents(unread),
+			});
+			const app = instance({
+				wrap: (inner) =>
+					new RefusingBroker(
+						inner,
+						(eventId) => new PublishUnknownError("deadline", eventId),
+					),
+			});
+			app.subscribe({ topic: ORDERS, name: CHARGE });
+			await start(app);
+			emitted = app.emit({ topic: ORDERS, key: ORDER });
+			await Promise.allSettled([emitted]);
+		});
+
+		it("records the outcome as unknown", () => {
+			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("unknown");
+		});
+
+		it("rejects with the publish failure and the read's", async () => {
+			const failure = await rejectionOf(emitted);
+
+			expect(failure).toBeInstanceOf(AggregateError);
+			expect(failure).toMatchObject({
+				cause: anError(PublishUnknownError, { reason: "deadline" }),
+				errors: [anError(PublishUnknownError, { reason: "deadline" }), unread],
+			});
+		});
+	});
+
 	describe("while a publish is pending", () => {
 		let held: HeldBroker;
 		let publishing: Promise<void>;
@@ -684,8 +760,36 @@ describe(DeliveryLedger, () => {
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 
-		it("keeps the publish outcome unknown", () => {
-			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("unknown");
+		it("records the publish as stored once a broker read finds its event", () => {
+			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("stored");
+		});
+	});
+
+	describe("when an unknown publish is stored and then lost", () => {
+		beforeEach(async () => {
+			const app = instance({
+				wrap: (inner) =>
+					new StoringReplyLosingBroker(
+						inner,
+						server,
+						new Error("lost publish reply"),
+					),
+			});
+			app.subscribe({ topic: ORDERS, name: CHARGE });
+			app.subscribe({ topic: ORDERS, name: "audit" });
+			await start(app);
+			await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
+		});
+
+		it("names every subscriber the stored event never reached", async () => {
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				anError(LostEventsError, {
+					missing: new Map([
+						[CHARGE_LABEL, [ORDER]],
+						[AUDIT_LABEL, [ORDER]],
+					]),
+				}),
+			);
 		});
 	});
 

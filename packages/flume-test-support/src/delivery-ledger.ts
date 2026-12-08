@@ -30,6 +30,7 @@ import {
 import { LedgerVerification } from "./ledger-verification";
 import { LostEventsError } from "./lost-events-error";
 import { ReusedKeyError } from "./reused-key-error";
+import { StoredEvents } from "./stored-events";
 import { UnresolvedEnrollmentError } from "./unresolved-enrollment-error";
 import { UnwatchedTopicError } from "./unwatched-topic-error";
 
@@ -41,7 +42,7 @@ export interface LedgerObservation {
 }
 
 export type LedgerPublishOutcome =
-	"pending" | "confirmed" | "refused" | "rejected" | "unknown";
+	"pending" | "confirmed" | "stored" | "refused" | "rejected" | "unknown";
 
 export interface LedgerEmitOptions {
 	readonly allowRedelivery?: boolean;
@@ -76,6 +77,7 @@ export interface LedgerInstance {
 }
 
 interface Emission extends LedgerEmission {
+	readonly eventId: string;
 	readonly order: number;
 	readonly allowRedelivery: boolean;
 	outcome: LedgerPublishOutcome;
@@ -110,11 +112,17 @@ export class DeliveryLedger {
 	private readonly verifications = new Set<LedgerVerification>();
 	private readonly clock: Clock;
 	private readonly random: Random;
+	private readonly storedEvents: StoredEvents;
 	private violation?: LedgerEvidenceError;
 
-	constructor(props: { clock: Clock; random: Random }) {
+	constructor(props: {
+		clock: Clock;
+		random: Random;
+		storedEvents: StoredEvents;
+	}) {
 		this.clock = props.clock;
 		this.random = props.random;
+		this.storedEvents = props.storedEvents;
 	}
 
 	instance(props: {
@@ -248,6 +256,7 @@ export class DeliveryLedger {
 		const emission: Emission = {
 			topic,
 			key,
+			eventId: this.random.id(),
 			order: this.emissions.size,
 			outcome: "pending",
 			allowRedelivery: options.allowRedelivery ?? false,
@@ -259,6 +268,7 @@ export class DeliveryLedger {
 			await flume.emit(
 				topic,
 				options.payload ?? { ledgerTopic: topic, ledgerKey: key },
+				{ id: emission.eventId },
 			);
 			emission.outcome = "confirmed";
 		} catch (error) {
@@ -266,10 +276,15 @@ export class DeliveryLedger {
 			try {
 				emission.outcome =
 					options.classifyFailure?.(error) ?? publishOutcome(error);
-			} catch (classificationError) {
+				if (
+					emission.outcome === "unknown" &&
+					(await this.storedEvents.has({ topic, eventId: emission.eventId }))
+				)
+					emission.outcome = "stored";
+			} catch (resolutionError) {
 				throw new AggregateError(
-					[error, classificationError],
-					"publish failure could not be classified",
+					[error, resolutionError],
+					"publish outcome could not be resolved",
 					{ cause: error },
 				);
 			}
@@ -422,6 +437,7 @@ export class DeliveryLedger {
 
 				const admitted =
 					emission.outcome === "confirmed" ||
+					emission.outcome === "stored" ||
 					(emission.outcome === "unknown" &&
 						observed.has(emissionId(emission)));
 				if (

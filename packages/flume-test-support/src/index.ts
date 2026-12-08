@@ -36,6 +36,7 @@ export {
 	holdRedisRepliesFrom,
 } from "./redis-reply-hold";
 export { ReusedKeyError } from "./reused-key-error";
+export type { StoredEvent, StoredEvents } from "./stored-events";
 export { UnquietLedgerError } from "./unquiet-ledger-error";
 export { UnresolvedEnrollmentError } from "./unresolved-enrollment-error";
 export { UnwatchedTopicError } from "./unwatched-topic-error";
