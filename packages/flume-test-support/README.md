@@ -88,13 +88,16 @@ a test makes a replica fall behind and then serve again from what it had.
 ## DeliveryLedger
 
 ```ts
-const ledger = new DeliveryLedger({ clock, random });
+const ledger = new DeliveryLedger({ clock, random, storedEvents });
 const app = ledger.instance({ namespace: "ns", broker: brokerFor, codec });
-const destination = app.subscribe("orders", "charge", { handler: chargeHandler });
+const destination = app.subscribe(
+  { topic: "orders", name: "charge" },
+  { handler: chargeHandler },
+);
 await app.flume.start();
 
 try {
-  await app.emit("orders", "order-1");
+  await app.emit({ topic: "orders", key: "order-1" });
   const receipt = await readCommittedCharge("order-1");
   ledger.observe({
     destination,
@@ -114,7 +117,7 @@ key for each operation. A successful publish is `confirmed`. A
 `rejected`. Every other failure, a `PublishUnknownError` among them, is
 `unknown`. The fixture may
 supply `classifyFailure` on an emit when it has independent evidence for a
-classification. `outcome(topic, key)` exposes the result.
+classification. `outcome({ topic, key })` exposes the result.
 
 `broker` is the broker factory a `Flume` takes, and the ledger observes the
 deliveries of every broker it builds. Every instance the ledger builds runs on the ledger's clock and random source.
@@ -144,3 +147,64 @@ unchecked. `quietFor` must leave time before the deadline to observe completion 
 delivery. `allowRedelivery` on a specific faulted emit allows repeat delivery or
 parking records under that operation. Distinct committed receipts for the same
 effect still fail. `counts(destination, key)` reports each category.
+
+`storedEvents` reads the broker apart from flume. When a publish fails with an
+unknown outcome, the ledger asks it whether the event was stored, and counts a
+stored event as one that must reach its effect.
+
+## Fault scenarios
+
+`deliveryEvidenceScenario` and `hungConnectionScenario` run a whole fault
+against an adapter and check it with a `DeliveryLedger`. The adapter supplies
+the broker and the fault, so each adapter's suite names the variants it runs and
+every runtime runs the same ones.
+
+```ts
+const evidence = await deliveryEvidenceScenario({
+  topic,
+  leaseMs: 5_000,
+  settleWithinMs: 15_000,
+  interruptBeforeAck: true,
+  storedEvents,
+  broker: (phase) => redisBroker({ url: phase === "initial" ? proxy.url : url }),
+  cut: async () => {
+    proxy.refuseNew();
+    proxy.sever();
+  },
+});
+// evidence.interrupted: { deliveries: 2, effects: 1, parking: 0 }
+```
+
+The evidence scenario settles a normal and a poisoned event, cuts the first
+instance off, and starts another on the restart broker. With
+`interruptBeforeAck` the cut lands while a third event's handler runs, so that
+event must come again and take effect once. `settleWithinMs` must then exceed
+the lease, since the event comes again only once its lease ends.
+
+```ts
+const evidence = await hungConnectionScenario({
+  topic,
+  leaseMs: 5_000,
+  deliverWithinMs: 20_000,
+  confirmAgainWithinMs: 15_000,
+  broker: redisBroker({ url: proxy.url }),
+  storedEvents,
+  hang: async () => {
+    proxy.holdNew();
+    proxy.sever();
+    await pollUntil("the broker dials", () => proxy.connectionsHeld > 0, 10_000);
+    proxy.acceptNew();
+  },
+});
+```
+
+The hung-connection scenario emits every few milliseconds, runs `hang`, and
+requires an emit confirmed after it within `confirmAgainWithinMs` and every
+confirmed emit taking effect once within `deliverWithinMs`, which must exceed
+the lease. Its handler writes to an `EffectJournal`, one record per key with an
+id of its own, so a journal that writes twice fails the run with
+`multiple-effects`.
+
+Both return what they saw, so the test asserts outside any `finally`. When the
+run fails and stopping it fails too, both reject together in an
+`AggregateError`.
