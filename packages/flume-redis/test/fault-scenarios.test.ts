@@ -9,9 +9,10 @@ import {
 	pausedBroadcastScenario,
 	pausedHolderScenario,
 	pollUntil,
+	revokedSubscriptionScenario,
 	StoredEvents,
 } from "@joaofnds/flume-test-support";
-import { createClient, RESP_TYPES } from "redis";
+import { createClient, RESP_TYPES, SimpleError } from "redis";
 import { redisBroker } from "../src/index";
 import {
 	PING_INTERVAL_MS,
@@ -279,4 +280,53 @@ describe("RedisBroker under the fault scenarios", () => {
 			},
 		});
 	}, 120_000);
+
+	it("ends only the subscription whose topic's keys its user lost the rights to, with the server's refusal, and the other keeps taking events", async () => {
+		const user = `flume-${random.id()}`;
+		const topics = {
+			revoked: `orders.${random.id()}`,
+			kept: `invoices.${random.id()}`,
+		};
+		await inspector.aclSetUser(user, ["on", `>${user}`, "~*", "&*", "+@all"]);
+		const url = new URL(brokerUrl());
+		url.username = user;
+		url.password = user;
+
+		try {
+			const evidence = await revokedSubscriptionScenario({
+				topics,
+				settleWithinMs: 15_000,
+				storedEvents,
+				broker: redisBroker({ url: url.toString() }),
+				/** Every key of a topic carries its name in braces, so this pattern keeps the kept topic's keys and no other. */
+				revoke: async () => {
+					await inspector.aclSetUser(user, [
+						"resetkeys",
+						`~flume:{${topics.kept}}:*`,
+					]);
+				},
+			});
+
+			expect(evidence).toEqual({
+				revoked: {
+					state: {
+						status: "terminal",
+						reason: "failed",
+						cause: expect.objectContaining({
+							constructor: SimpleError,
+							message: expect.stringMatching(/^NOPERM /),
+						}),
+					},
+					before: { deliveries: 1, effects: 1, parking: 0 },
+				},
+				kept: {
+					state: { status: "running" },
+					before: { deliveries: 1, effects: 1, parking: 0 },
+					after: { deliveries: 1, effects: 1, parking: 0 },
+				},
+			});
+		} finally {
+			await inspector.aclDelUser(user);
+		}
+	}, 60_000);
 });
