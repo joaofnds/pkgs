@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
-	SystemClock,
+	broadcastThresholdMs,
 	SystemRandom,
 	Topic,
 	TopologyLostError,
@@ -8,6 +8,7 @@ import {
 import {
 	deletedTopologyScenario,
 	deliveryEvidenceScenario,
+	elapsed,
 	FaultProxy,
 	faultUnderLoadScenario,
 	HalfOpenRedisConnections,
@@ -35,13 +36,7 @@ const SOCKET_TIMEOUT_MS = READ_SOCKET_TIMEOUT_MS - READ_BLOCK_MS;
 /** The longest the client takes to dial again once its socket timeout fires, the first reconnect delay included. */
 const REDIAL_MS = 1_000;
 /** A gone instance's broadcast position is removed within the threshold, three leases, and four sweeps of a topic that keeps a minute of messages. */
-const POSITION_REMOVED_WITHIN_MS = 3 * LEASE_MS + 4 * 6_000;
-
-function elapsed(ms: number): Promise<void> {
-	const done = Promise.withResolvers<void>();
-	new SystemClock().after(ms, done.resolve);
-	return done.promise;
-}
+const POSITION_REMOVED_WITHIN_MS = broadcastThresholdMs(LEASE_MS) + 4 * 6_000;
 
 describe("RedisBroker under the fault scenarios", () => {
 	let inspector: ReturnType<typeof createClient>;

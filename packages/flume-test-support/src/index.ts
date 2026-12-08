@@ -26,6 +26,7 @@ export type {
 export { DeliveryLedger } from "./delivery-ledger";
 export type { EffectJournal } from "./effect-journal";
 export { MemoryEffectJournal } from "./effect-journal";
+export { elapsed } from "./elapsed";
 export { outcomeOf, tally } from "./emit-outcomes";
 export type { ConnectionFilter } from "./fault-proxy";
 export { FaultProxy } from "./fault-proxy";

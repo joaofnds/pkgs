@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
-	SystemClock,
+	broadcastThresholdMs,
 	SystemRandom,
 	Topic,
 	TopologyLostError,
@@ -8,6 +8,7 @@ import {
 import {
 	deletedTopologyScenario,
 	deliveryEvidenceScenario,
+	elapsed,
 	FaultProxy,
 	faultUnderLoadScenario,
 	pausedBroadcastScenario,
@@ -40,13 +41,7 @@ const HALF_OPEN_CLOSED_WITHIN_MS = 30_000;
 /** The longest the client takes to dial again once it closes the connection, the first reconnect delay included. */
 const REDIAL_MS = 1_000;
 /** The server removes a paused instance's broadcast position after the threshold, three leases, at its next inactivity check, which ran within 12 s of the threshold in probes. */
-const POSITION_REMOVED_WITHIN_MS = 3 * LEASE_MS + 20_000;
-
-function elapsed(ms: number): Promise<void> {
-	const done = Promise.withResolvers<void>();
-	new SystemClock().after(ms, done.resolve);
-	return done.promise;
-}
+const POSITION_REMOVED_WITHIN_MS = broadcastThresholdMs(LEASE_MS) + 20_000;
 
 describe("NatsBroker under the fault scenarios", () => {
 	let inspector: NatsConnection;
