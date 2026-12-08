@@ -6,6 +6,7 @@ import {
 	FaultProxy,
 	faultUnderLoadScenario,
 	HalfOpenRedisConnections,
+	pausedHolderScenario,
 	pollUntil,
 	StoredEvents,
 } from "@joaofnds/flume-test-support";
@@ -214,5 +215,26 @@ describe("RedisBroker under the fault scenarios", () => {
 		expect(evidence.effects).toBeGreaterThanOrEqual(
 			evidence.confirmedBeforeFault + evidence.confirmedAfterFault,
 		);
+	}, 90_000);
+
+	it("hands a delivery its holder kept while paused past the lease to another instance, and the holder finds it fenced", async () => {
+		using proxy = await FaultProxy.start(brokerUrl());
+
+		const evidence = await pausedHolderScenario({
+			topic: `orders.${random.id()}`,
+			leaseMs: LEASE_MS,
+			settleWithinMs: LEASE_MS + 15_000,
+			storedEvents,
+			broker: (role) =>
+				redisBroker({ url: role === "paused" ? proxy.url : brokerUrl() }),
+			pause: async () => proxy.stall(),
+			resume: async () => proxy.resume(),
+		});
+
+		expect(evidence).toEqual({
+			held: { deliveries: 2, effects: 1, parking: 0 },
+			extensions: expect.arrayContaining(["fenced"]),
+			acknowledgements: 1,
+		});
 	}, 90_000);
 });
