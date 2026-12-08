@@ -103,7 +103,10 @@ class LongOutageRun {
 		const cache = this.subscribeBroadcast();
 		await this.app.flume.start();
 		for (let order = 0; order < SLOTS; order++)
-			await this.app.emit({ topic, key: `before-${order}` });
+			await this.app.emit(
+				{ topic, key: `before-${order}` },
+				{ allowRedelivery: true },
+			);
 		await pollUntil(
 			"a handler holds every slot",
 			() => this.held === SLOTS,
@@ -160,14 +163,17 @@ class LongOutageRun {
 		return { heapSamples, outcomes };
 	}
 
+	/** Emits around the ledger, which keeps a record of every emit and would grow the heap the run samples. A stored emit still fails the run, since its delivery carries a key the ledger never recorded. */
 	private emitWindow(second: number): Promise<string[]> {
+		const { topic } = this.controls;
+
 		return Promise.all(
 			Array.from({ length: PUBLISH_WINDOW_MAX_COUNT }, (_, order) =>
 				outcomeOf(
-					this.app.emit(
-						{ topic: this.controls.topic, key: `outage-${second}-${order}` },
-						{ allowRedelivery: true },
-					),
+					this.app.flume.emit(topic, {
+						ledgerTopic: topic,
+						ledgerKey: `outage-${second}-${order}`,
+					}),
 				),
 			),
 		);
