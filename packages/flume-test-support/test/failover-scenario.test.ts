@@ -14,6 +14,7 @@ import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { FailoverControls, failoverScenario } from "../src/failover-scenario";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { LostConfirmedEmitsError } from "../src/lost-confirmed-emits-error";
+import { LostEventsError } from "../src/lost-events-error";
 import { tappedBroker } from "../src/tapped-broker";
 import { UnreplicatedDeliveryError } from "../src/unreplicated-delivery-error";
 import { anError } from "./an-error";
@@ -63,8 +64,13 @@ function withLostAcknowledgement(
 	});
 }
 
-/** Runs the scenario on a fake server standing for the old primary and the replica both. The stall holds every extension the holder asks for until it resumes, so its lease ends as a stalled process's does, and the failover fails each held one, since the primary it went to never answers. The claimant's acknowledgement of a delivery it claimed before the failover is lost, and the server hands that delivery back shortly after the failover, as a new primary holding it idle past its lease does at the claimant's next read cycle. The replica holds each delivery at the count the holder saw until the failover, after which it holds none pending. */
-function controlsOn(server: FakeServer): FailoverControls {
+/** Runs the scenario on a fake server standing for the old primary and the replica both. The stall holds every extension the holder asks for until it resumes, so its lease ends as a stalled process's does, and the failover fails each held one, since the primary it went to never answers. The claimant's acknowledgement of a delivery it claimed before the failover is lost, and the server hands that delivery back `handBackAfterMs` after the failover, shortly by default, as a new primary holding it idle past its lease does at the claimant's next read cycle. The replica holds each delivery at the count the holder saw until the failover, after which it holds none pending. */
+function controlsOn(
+	server: FakeServer,
+	{
+		handBackAfterMs = RECLAIM_AFTER_FAILOVER_MS,
+	}: { readonly handBackAfterMs?: number } = {},
+): FailoverControls {
 	const held: FakeDeliveredMessage[] = [];
 	const releases: (() => void)[] = [];
 	const holderCounts = new Map<string, number>();
@@ -112,10 +118,7 @@ function controlsOn(server: FakeServer): FailoverControls {
 			failedOver = true;
 			for (const message of held)
 				message.failExtensionsWith(new SettlementUnconfirmedError());
-			const handedBack = lost.splice(0);
-			new SystemClock().after(RECLAIM_AFTER_FAILOVER_MS, () => {
-				for (const message of handedBack) void message.nack(0);
-			});
+			for (const message of lost.splice(0)) void message.nack(handBackAfterMs);
 		},
 	};
 }
@@ -364,6 +367,34 @@ describe.concurrent(failoverScenario, () => {
 
 		expect(evidence.storedAfterFailover).toBeGreaterThan(0);
 	}, 20_000);
+
+	describe("when the new primary delivers the held event again only after a lease", () => {
+		it("fails the run", async () => {
+			const failure = await rejectionOf(
+				failoverScenario(
+					controlsOn(new FakeServer({ clock: new SystemClock() }), {
+						handBackAfterMs: LEASE_MS + 500,
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(ConditionUnmetError, { withinMs: LEASE_MS }),
+			);
+		}, 20_000);
+	});
+
+	describe("when an emit after the failover is confirmed but never stored", () => {
+		it("fails the run with the events never handled", async () => {
+			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+
+			const failure = await rejectionOf(
+				failoverScenario(publishingAfterFailover(controls, async () => {})),
+			);
+
+			expect(failure).toEqual(anError(LostEventsError));
+		}, 20_000);
+	});
 
 	describe("when the broker refuses every emit after the failover", () => {
 		it("reports none stored after it", async () => {
