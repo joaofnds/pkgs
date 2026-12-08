@@ -27,7 +27,8 @@
     "build": "bun --bun tsc --build",
     "typecheck": "bun check --no-script -p tsconfig.test.json",
     "pretest": "bun run typecheck",
-    "test": "bun ../../scripts/with-services.ts --isolated nats bun test --timeout=20000"
+    "test": "bun ../../scripts/with-services.ts --isolated nats bun test --timeout=20000 --path-ignore-patterns='test/parking-expiry/**'",
+    "test:parking-expiry": "bun ../../scripts/with-services.ts --isolated nats bun test --timeout=20000 test/parking-expiry"
   },
   "nx": {
     "targets": {
