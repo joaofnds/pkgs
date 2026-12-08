@@ -1,11 +1,7 @@
 import {
 	BrokerFactory,
-	Clock,
 	DeliveryMode,
 	JsonCodec,
-	PublishRefusedError,
-	PublishRejectedError,
-	PublishUnknownError,
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
@@ -19,6 +15,7 @@ import { LedgerDestination } from "./ledger-destination";
 import { pollUntil } from "./poll-until";
 import { ReportedGapError } from "./reported-gap-error";
 import { runThenCleanUp } from "./run-then-clean-up";
+import { SteadyProducer } from "./steady-producer";
 import { StoredEvents } from "./stored-events";
 
 export interface FaultUnderLoadControls {
@@ -48,7 +45,6 @@ export interface FaultUnderLoadEvidence {
 	readonly connectedStates: readonly boolean[];
 }
 
-const EMIT_INTERVAL_MS = 20;
 const QUIET_MS = 1_000;
 
 /** Emits steadily through a broker whose connections fail, then recover. A competing and a broadcast subscription take every emit, neither may report a gap, and the broker must still hold the broadcast position. Every emit must settle, the broker must confirm emits again and the instance report itself connected within `confirmAgainWithinMs`, and every confirmed emit must take effect once within `deliverWithinMs`. */
@@ -107,7 +103,11 @@ class FaultUnderLoadRun {
 			() => this.app.flume.status().connected,
 			this.clock,
 		);
-		const producer = new Producer(this.app, this.controls.topic, this.clock);
+		const producer = new SteadyProducer(
+			this.app,
+			this.controls.topic,
+			this.clock,
+		);
 
 		return runThenCleanUp(
 			() => this.run(watch, producer, cache),
@@ -148,7 +148,7 @@ class FaultUnderLoadRun {
 
 	private async run(
 		watch: ConnectedWatch,
-		producer: Producer,
+		producer: SteadyProducer,
 		cache: LedgerDestination,
 	): Promise<FaultUnderLoadEvidence> {
 		await pollUntil(
@@ -215,65 +215,4 @@ class FaultUnderLoadRun {
 				"confirmed",
 		).length;
 	}
-}
-
-/** Emits a new key every few milliseconds until stopped, and settles every emit it started. */
-class Producer {
-	readonly keys: string[] = [];
-	/** Each emit's failure that came from something other than the publish, handled as the emit starts so a refusal never goes unhandled. */
-	private readonly failures: Promise<readonly unknown[]>[] = [];
-	private readonly stopped = Promise.withResolvers<void>();
-	private readonly running: Promise<void>;
-	private stopping?: Promise<readonly unknown[]>;
-
-	constructor(
-		private readonly app: LedgerInstance,
-		private readonly topic: string,
-		private readonly clock: Clock,
-	) {
-		this.running = this.produce();
-	}
-
-	/** Stops producing, settles every emit, and returns each emit's failure that came from something other than the publish. */
-	stop(): Promise<readonly unknown[]> {
-		this.stopping ??= this.settle();
-		return this.stopping;
-	}
-
-	private async settle(): Promise<readonly unknown[]> {
-		this.stopped.resolve();
-		await this.running;
-		return (await Promise.all(this.failures)).flat();
-	}
-
-	private async produce(): Promise<void> {
-		let producing = true;
-		void this.stopped.promise.then(() => {
-			producing = false;
-		});
-		while (producing) {
-			const key = `e${this.keys.length}`;
-			this.keys.push(key);
-			this.failures.push(
-				this.app
-					.emit({ topic: this.topic, key }, { allowRedelivery: true })
-					.then(
-						() => [],
-						(error: unknown) => (isPublishFailure(error) ? [] : [error]),
-					),
-			);
-			const interval = Promise.withResolvers<void>();
-			const cancel = this.clock.after(EMIT_INTERVAL_MS, interval.resolve);
-			await Promise.race([this.stopped.promise, interval.promise]);
-			cancel();
-		}
-	}
-}
-
-function isPublishFailure(error: unknown): boolean {
-	return (
-		error instanceof PublishRefusedError ||
-		error instanceof PublishRejectedError ||
-		error instanceof PublishUnknownError
-	);
 }
