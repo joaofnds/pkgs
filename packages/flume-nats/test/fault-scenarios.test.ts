@@ -131,7 +131,7 @@ describe("NatsBroker under the fault scenarios", () => {
 		});
 	}, 60_000);
 
-	it("dials a half-open connection again within two missed pings and takes every confirmed emit to its effect once", async () => {
+	it("closes a half-open connection and dials again within two missed pings and takes every confirmed emit to its effect once", async () => {
 		let dials = 0;
 		using proxy = await FaultProxy.start(brokerUrl(), () => {
 			dials += 1;
@@ -147,10 +147,13 @@ describe("NatsBroker under the fault scenarios", () => {
 			positions,
 			fault: async () => {
 				const dialsBefore = dials;
+				const connectionsBefore = proxy.activeConnections;
 				proxy.silence();
 				await pollUntil(
-					"the broker dials again",
-					() => dials > dialsBefore,
+					"the broker closes its half-open connection and dials again",
+					() =>
+						dials > dialsBefore &&
+						proxy.activeConnections === connectionsBefore,
 					HALF_OPEN_CLOSED_WITHIN_MS + REDIAL_MS,
 				);
 			},

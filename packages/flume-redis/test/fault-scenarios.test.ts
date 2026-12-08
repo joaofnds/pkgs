@@ -152,7 +152,7 @@ describe("RedisBroker under the fault scenarios", () => {
 			socketTimeoutMs: SOCKET_TIMEOUT_MS,
 		},
 	])(
-		"dials a half-open $role connection again within its socket timeout and takes every confirmed emit to its effect once",
+		"closes a half-open $role connection and dials again within its socket timeout and takes every confirmed emit to its effect once",
 		async ({ named, socketTimeoutMs }) => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const halfOpen = new HalfOpenRedisConnections();
@@ -170,11 +170,13 @@ describe("RedisBroker under the fault scenarios", () => {
 					const name = halfOpen.silence(named);
 					const silenced = await connectionIdsNamed(name);
 					await pollUntil(
-						`${name} is dialled again`,
-						async () =>
-							(await connectionIdsNamed(name)).some(
-								(id) => !silenced.includes(id),
-							),
+						`${name} is closed and dialled again`,
+						async () => {
+							const ids = await connectionIdsNamed(name);
+							return (
+								ids.length > 0 && ids.every((id) => !silenced.includes(id))
+							);
+						},
 						socketTimeoutMs + PING_INTERVAL_MS + REDIAL_MS,
 					);
 				},
