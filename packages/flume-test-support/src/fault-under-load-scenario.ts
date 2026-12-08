@@ -12,8 +12,7 @@ import {
 import { ConnectedWatch } from "./connected-watch";
 import { DeliveryLedger, LedgerInstance } from "./delivery-ledger";
 import { EffectJournal, MemoryEffectJournal } from "./effect-journal";
-import { LedgerDestination } from "./ledger-destination";
-import { ledgerKeyOf } from "./ledger-key";
+import { subscribeEffects } from "./effect-subscription";
 import { pollUntil } from "./poll-until";
 import { ReportedGapError } from "./reported-gap-error";
 import { runThenCleanUp } from "./run-then-clean-up";
@@ -133,26 +132,13 @@ class FaultUnderLoadRun {
 		delivery: DeliveryMode;
 		journal: EffectJournal;
 	}): void {
-		const destination: LedgerDestination = this.app.subscribe(
-			{ topic: this.controls.topic, name },
-			{
-				delivery,
-				leaseMs: this.controls.leaseMs,
-				handler: {
-					handle: async (event) => {
-						const key = ledgerKeyOf(event.payload);
-						journal.commit(key);
-						for (const recordId of journal.records(key))
-							this.ledger.observe({
-								destination,
-								key,
-								kind: "effect",
-								recordId,
-							});
-					},
-				},
-			},
-		);
+		subscribeEffects({
+			ledger: this.ledger,
+			app: this.app,
+			subscription: { topic: this.controls.topic, name },
+			journal,
+			options: { delivery, leaseMs: this.controls.leaseMs },
+		});
 	}
 
 	private async run(

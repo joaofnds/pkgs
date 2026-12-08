@@ -13,6 +13,7 @@ import {
 	LedgerInstance,
 } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
+import { subscribeEffects } from "./effect-subscription";
 import { LedgerDestination } from "./ledger-destination";
 import { ledgerKeyOf } from "./ledger-key";
 import { pollUntil } from "./poll-until";
@@ -152,31 +153,23 @@ class DeliveryEvidenceRun {
 			codec: this.codec,
 		});
 		app.flume.topic(this.controls.topic);
-		const destination: LedgerDestination = app.subscribe(
-			{ topic: this.controls.topic, name: SUBSCRIPTION },
-			{
-				leaseMs: this.controls.leaseMs,
-				handler: {
-					handle: async (event) => {
-						const key = ledgerKeyOf(event.payload);
-						await this.handle(phase, key);
-						for (const recordId of this.journal.records(key))
-							this.ledger.observe({
-								destination,
-								key,
-								kind: "effect",
-								recordId,
-							});
-					},
-				},
-			},
-		);
+		const destination = subscribeEffects({
+			ledger: this.ledger,
+			app,
+			subscription: { topic: this.controls.topic, name: SUBSCRIPTION },
+			journal: this.journal,
+			options: { leaseMs: this.controls.leaseMs },
+			beforeEffect: (key) => this.beforeEffect(phase, key),
+		});
 		await app.flume.start();
 		this.running.push(app);
 		return { app, destination };
 	}
 
-	private async handle(phase: DeliveryEvidencePhase, key: string) {
+	private async beforeEffect(
+		phase: DeliveryEvidencePhase,
+		key: string,
+	): Promise<void> {
 		if (key === PARKED)
 			throw new PermanentFailure("the handler refuses this event");
 		if (key === INTERRUPTED && phase === "initial") {
@@ -184,8 +177,6 @@ class DeliveryEvidenceRun {
 			await this.cut.promise;
 			throw new Error("the cut ended the handler before it finished");
 		}
-
-		this.journal.commit(key);
 	}
 
 	private parked(app: LedgerInstance) {

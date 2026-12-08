@@ -16,8 +16,8 @@ import {
 	LedgerInstance,
 } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
+import { subscribeEffects } from "./effect-subscription";
 import { LedgerDestination } from "./ledger-destination";
-import { ledgerKeyOf } from "./ledger-key";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
@@ -184,26 +184,16 @@ class PausedBroadcastRun {
 		app.flume.topic(this.controls.topic, {
 			retention: Retention.window({ maxAgeMs: TOPIC_AGE_MS }),
 		});
-		const destination: LedgerDestination = app.subscribe(
-			{ topic: this.controls.topic, name: SUBSCRIPTION },
-			{
+		const destination = subscribeEffects({
+			ledger: this.ledger,
+			app,
+			subscription: { topic: this.controls.topic, name: SUBSCRIPTION },
+			journal,
+			options: {
 				delivery: DeliveryMode.Broadcast,
 				leaseMs: this.controls.leaseMs,
-				handler: {
-					handle: async (event) => {
-						const key = ledgerKeyOf(event.payload);
-						journal.commit(key);
-						for (const recordId of journal.records(key))
-							this.ledger.observe({
-								destination,
-								key,
-								kind: "effect",
-								recordId,
-							});
-					},
-				},
 			},
-		);
+		});
 		await app.flume.start();
 		this.running.push(app);
 		return { app, destination, journal };

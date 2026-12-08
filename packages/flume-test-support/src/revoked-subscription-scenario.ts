@@ -11,8 +11,8 @@ import {
 	LedgerInstance,
 } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
+import { subscribeEffects } from "./effect-subscription";
 import { LedgerDestination } from "./ledger-destination";
-import { ledgerKeyOf } from "./ledger-key";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
@@ -145,24 +145,12 @@ class RevokedSubscriptionRun {
 	private subscribe(app: LedgerInstance, topic: string): Subscribed {
 		const journal = new MemoryEffectJournal();
 		app.flume.topic(topic);
-		const destination: LedgerDestination = app.subscribe(
-			{ topic, name: SUBSCRIPTION },
-			{
-				handler: {
-					handle: async (event) => {
-						const key = ledgerKeyOf(event.payload);
-						journal.commit(key);
-						for (const recordId of journal.records(key))
-							this.ledger.observe({
-								destination,
-								key,
-								kind: "effect",
-								recordId,
-							});
-					},
-				},
-			},
-		);
+		const destination = subscribeEffects({
+			ledger: this.ledger,
+			app,
+			subscription: { topic, name: SUBSCRIPTION },
+			journal,
+		});
 		return { topic, destination, journal };
 	}
 }
