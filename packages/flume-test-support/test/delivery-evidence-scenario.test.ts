@@ -5,6 +5,7 @@ import {
 	DeliveryEvidenceControls,
 	deliveryEvidenceScenario,
 } from "../src/delivery-evidence-scenario";
+import { rejectionOf } from "./rejection-of";
 
 const LEASE_MS = 5_000;
 
@@ -58,6 +59,25 @@ describe(deliveryEvidenceScenario, () => {
 				parked: { deliveries: 1, effects: 0, parking: 1 },
 				interrupted: { deliveries: 2, effects: 1, parking: 0 },
 			});
+		});
+	});
+
+	describe("when it interrupts a handler and its settle bound does not exceed the lease", () => {
+		it("refuses to run", async () => {
+			let cuts = 0;
+
+			const refusal = await rejectionOf(
+				deliveryEvidenceScenario({
+					...controlsOn(new FakeServer()),
+					interruptBeforeAck: true,
+					settleWithinMs: LEASE_MS,
+					cut: async () => {
+						cuts += 1;
+					},
+				}),
+			);
+
+			expect([refusal, cuts]).toEqual([expect.any(RangeError), 0]);
 		});
 	});
 });

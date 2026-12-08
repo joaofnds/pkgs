@@ -53,9 +53,17 @@ const QUIET_MS = 1_000;
 const PARKED_LIMIT = 10;
 
 /** Settles a normal and a poisoned event, cuts the broker, optionally while a third event's handler runs, and starts the instance again. Every event must take effect or be parked once, and the interrupted one must come again and take effect once. */
-export function deliveryEvidenceScenario(
+export async function deliveryEvidenceScenario(
 	controls: DeliveryEvidenceControls,
 ): Promise<DeliveryEvidence> {
+	if (
+		controls.interruptBeforeAck &&
+		controls.settleWithinMs <= controls.leaseMs
+	)
+		throw new RangeError(
+			"the settle bound must exceed the lease, since the interrupted event comes again only once its lease ends",
+		);
+
 	return new DeliveryEvidenceRun(controls).result();
 }
 
