@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { SystemRandom, Topic } from "@joaofnds/flume";
+import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import { Envelope } from "@joaofnds/flume/testing";
 import {
 	deliveryEvidenceScenario,
@@ -18,6 +18,15 @@ const random = new SystemRandom();
 const LEASE_MS = 5_000;
 /** The client gives up a dial that never answers after its default 20 s connect timeout, and only then dials again. */
 const CONFIRM_AGAIN_WITHIN_MS = 30_000;
+const BLIP_MS = 2_000;
+/** Keeps the broadcast threshold, three leases, past a hang that lasts the client's connect timeout, so the live instance's broadcast position stays. */
+const HANG_LEASE_MS = 15_000;
+
+function elapsed(ms: number): Promise<void> {
+	const done = Promise.withResolvers<void>();
+	new SystemClock().after(ms, done.resolve);
+	return done.promise;
+}
 
 describe("NatsBroker under the fault scenarios", () => {
 	let inspector: NatsConnection;
@@ -82,13 +91,42 @@ describe("NatsBroker under the fault scenarios", () => {
 		60_000,
 	);
 
-	it("takes every confirmed emit to its effect once after its connections hang", async () => {
+	it("takes every confirmed emit to its effect once across a blip, reporting the broker disconnected and back", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 
 		const evidence = await faultUnderLoadScenario({
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			deliverWithinMs: LEASE_MS + 15_000,
+			confirmAgainWithinMs: 15_000,
+			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
+			storedEvents,
+			fault: async () => {
+				proxy.refuseNew();
+				proxy.sever();
+				await elapsed(BLIP_MS);
+				proxy.acceptNew();
+			},
+		});
+
+		expect({
+			connectedStates: evidence.connectedStates,
+			everyConfirmedEmitTookEffect:
+				evidence.effects >=
+				evidence.confirmedBeforeFault + evidence.confirmedAfterFault,
+		}).toEqual({
+			connectedStates: [true, false, true],
+			everyConfirmedEmitTookEffect: true,
+		});
+	}, 60_000);
+
+	it("takes every confirmed emit to its effect once after its connections hang", async () => {
+		using proxy = await FaultProxy.start(brokerUrl());
+
+		const evidence = await faultUnderLoadScenario({
+			topic: `orders.${random.id()}`,
+			leaseMs: HANG_LEASE_MS,
+			deliverWithinMs: HANG_LEASE_MS + 15_000,
 			confirmAgainWithinMs: CONFIRM_AGAIN_WITHIN_MS,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,
@@ -107,5 +145,5 @@ describe("NatsBroker under the fault scenarios", () => {
 		expect(evidence.effects).toBeGreaterThanOrEqual(
 			evidence.confirmedBeforeFault + evidence.confirmedAfterFault,
 		);
-	}, 90_000);
+	}, 120_000);
 });
