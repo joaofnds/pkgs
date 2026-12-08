@@ -184,23 +184,28 @@ describe("RedisBroker under the fault scenarios", () => {
 		90_000,
 	);
 
-	it("takes every confirmed emit to its effect once after its connections hang", async () => {
-		using proxy = await FaultProxy.start(brokerUrl());
+	it("dials again on every socket timeout while its handshakes go unanswered, then takes every confirmed emit to its effect once", async () => {
+		let dials = 0;
+		using proxy = await FaultProxy.start(brokerUrl(), () => {
+			dials += 1;
+		});
 
 		const evidence = await faultUnderLoadScenario({
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
-			deliverWithinMs: LEASE_MS + 15_000,
-			confirmAgainWithinMs: 15_000,
+			deliverWithinMs: LEASE_MS + 20_000,
+			confirmAgainWithinMs: READ_SOCKET_TIMEOUT_MS + 5_000,
 			broker: redisBroker({ url: proxy.url }),
 			storedEvents,
 			fault: async () => {
+				const connections = proxy.activeConnections;
+				const dialsBefore = dials;
 				proxy.holdNew();
 				proxy.sever();
 				await pollUntil(
-					"the broker dials the peer that never answers",
-					() => proxy.connectionsHeld > 0,
-					10_000,
+					"every connection dials again after its socket timeout",
+					() => dials - dialsBefore >= 2 * connections,
+					READ_SOCKET_TIMEOUT_MS + 2 * REDIAL_MS,
 				);
 				proxy.acceptNew();
 			},
@@ -209,5 +214,5 @@ describe("RedisBroker under the fault scenarios", () => {
 		expect(evidence.effects).toBeGreaterThanOrEqual(
 			evidence.confirmedBeforeFault + evidence.confirmedAfterFault,
 		);
-	}, 60_000);
+	}, 90_000);
 });
