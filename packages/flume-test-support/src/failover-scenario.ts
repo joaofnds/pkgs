@@ -117,6 +117,7 @@ class FailoverRun {
 	private readonly running: LedgerInstance[] = [];
 	private heldMessage?: DeliveredMessage;
 	private producer?: SteadyProducer;
+	private holderStalled = false;
 
 	constructor(private readonly controls: FailoverControls) {
 		this.ledger = new DeliveryLedger({
@@ -137,6 +138,9 @@ class FailoverRun {
 			[
 				async () => this.handler.release(),
 				async () => this.failedOver.resolve(),
+				async () => {
+					if (this.holderStalled) await this.controls.resumeHolder();
+				},
 				async () => {
 					const failures = (await this.producer?.stop()) ?? [];
 					if (failures.length > 0)
@@ -171,6 +175,7 @@ class FailoverRun {
 		]);
 
 		await this.controls.stallHolder();
+		this.holderStalled = true;
 		await pollUntil(
 			"the claimant takes the held event to its effect",
 			() => this.journal.records(HELD).length > 0,
@@ -246,6 +251,7 @@ class FailoverRun {
 	private async resumeHolder(): Promise<number> {
 		const answeredBefore = this.settlements.extensionsAnswered;
 		await this.controls.resumeHolder();
+		this.holderStalled = false;
 		await pollUntil(
 			"the broker answers an extension of the resumed holder",
 			() => this.settlements.extensionsAnsweredAfter(answeredBefore).length > 0,

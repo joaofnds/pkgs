@@ -505,6 +505,29 @@ describe.concurrent(failoverScenario, () => {
 		}, 20_000);
 	});
 
+	describe("when the failover fails while the holder is stalled", () => {
+		it("resumes the holder before stopping it", async () => {
+			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+			const refused = new Error("the replica refused the promotion");
+			let resumes = 0;
+
+			const failure = await rejectionOf(
+				failoverScenario({
+					...controls,
+					failover: async () => {
+						throw refused;
+					},
+					resumeHolder: async () => {
+						resumes += 1;
+						await controls.resumeHolder();
+					},
+				}),
+			);
+
+			expect([failure, resumes]).toEqual([refused, 1]);
+		}, 20_000);
+	});
+
 	describe("when the broker no longer holds the claimant's broadcast position", () => {
 		it("fails the run with that position", async () => {
 			const failure = await rejectionOf(
