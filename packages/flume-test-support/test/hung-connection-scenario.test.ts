@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { SystemClock } from "@joaofnds/flume";
 import { FakeServer } from "@joaofnds/flume/testing";
+import { EffectJournal } from "../src/effect-journal";
 import {
-	EffectJournal,
 	HungConnectionControls,
 	hungConnectionScenario,
 } from "../src/hung-connection-scenario";

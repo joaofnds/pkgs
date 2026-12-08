@@ -1,7 +1,6 @@
 import {
 	BrokerFactory,
 	Clock,
-	Event,
 	JsonCodec,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -10,8 +9,11 @@ import {
 	SystemRandom,
 } from "@joaofnds/flume";
 import { DeliveryLedger, LedgerInstance } from "./delivery-ledger";
+import { EffectJournal, MemoryEffectJournal } from "./effect-journal";
 import { LedgerDestination } from "./ledger-destination";
+import { ledgerKeyOf } from "./ledger-key";
 import { pollUntil } from "./poll-until";
+import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
 
 export interface HungConnectionControls {
@@ -26,14 +28,6 @@ export interface HungConnectionControls {
 	readonly journal?: EffectJournal;
 	/** Cuts the broker's connections so its reconnects reach a peer that never answers, and lets them through again before it resolves. */
 	hang(): Promise<void>;
-}
-
-/** The records the handler writes, kept apart from it so the run checks what was written rather than what the handler says it did. */
-export interface EffectJournal {
-	/** Writes the effect for `key` unless one is already written, as an idempotent handler does. */
-	commit(key: string): void;
-	/** The id of each record written for `key`. */
-	records(key: string): readonly string[];
 }
 
 export interface HungConnectionEvidence {
@@ -76,7 +70,7 @@ export async function hungConnectionScenario(
 			leaseMs: controls.leaseMs,
 			handler: {
 				handle: async (event) => {
-					const key = ledgerKeyOf(event);
+					const key = ledgerKeyOf(event.payload);
 					journal.commit(key);
 					for (const recordId of journal.records(key))
 						ledger.observe({ destination, key, kind: "effect", recordId });
@@ -120,34 +114,17 @@ export async function hungConnectionScenario(
 		};
 	};
 
-	const outcome = await settle(run);
-	const failures = [
-		...(outcome.status === "rejected" ? [outcome.reason] : []),
-		...(await producer.stop()),
-		...(await failureOf(() => app.flume.stop())),
-	];
-	if (outcome.status === "fulfilled" && failures.length === 0)
-		return outcome.value;
-
-	throw failures.length === 1
-		? failures[0]
-		: new AggregateError(failures, "the hung-connection run failed");
-}
-
-/** One record per key, each with an id of its own. */
-class MemoryEffectJournal implements EffectJournal {
-	private readonly written = new Map<string, string[]>();
-	private writes = 0;
-
-	commit(key: string): void {
-		if (this.written.has(key)) return;
-		this.writes += 1;
-		this.written.set(key, [`effect-${this.writes}`]);
-	}
-
-	records(key: string): readonly string[] {
-		return this.written.get(key) ?? [];
-	}
+	return runThenCleanUp(run, [
+		async () => {
+			const failures = await producer.stop();
+			if (failures.length > 0)
+				throw new AggregateError(
+					failures,
+					"emits failed for a reason other than the publish",
+				);
+		},
+		() => app.flume.stop(),
+	]);
 }
 
 /** Emits a new key every few milliseconds until stopped, and settles every emit it started. */
@@ -201,37 +178,10 @@ class Producer {
 	}
 }
 
-async function settle<T>(
-	work: () => Promise<T>,
-): Promise<PromiseSettledResult<T>> {
-	try {
-		return { status: "fulfilled", value: await work() };
-	} catch (reason) {
-		return { status: "rejected", reason };
-	}
-}
-
-async function failureOf(work: () => Promise<void>): Promise<unknown[]> {
-	const settled = await settle(work);
-	return settled.status === "rejected" ? [settled.reason] : [];
-}
-
 function isPublishFailure(error: unknown): boolean {
 	return (
 		error instanceof PublishRefusedError ||
 		error instanceof PublishRejectedError ||
 		error instanceof PublishUnknownError
 	);
-}
-
-function ledgerKeyOf({ payload }: Event): string {
-	if (
-		typeof payload === "object" &&
-		payload !== null &&
-		"ledgerKey" in payload &&
-		typeof payload.ledgerKey === "string"
-	)
-		return payload.ledgerKey;
-
-	throw new Error("the event carries no ledger key");
 }
