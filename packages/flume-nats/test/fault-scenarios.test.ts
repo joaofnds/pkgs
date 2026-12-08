@@ -19,8 +19,12 @@ const LEASE_MS = 5_000;
 /** The client gives up a dial that never answers after its default 20 s connect timeout, and only then dials again. */
 const CONFIRM_AGAIN_WITHIN_MS = 30_000;
 const BLIP_MS = 2_000;
-/** Keeps the broadcast threshold, three leases, past a hang that lasts the client's connect timeout, so the live instance's broadcast position stays. */
-const HANG_LEASE_MS = 15_000;
+/** Keeps the broadcast threshold, three leases, past an outage as long as the client's connect timeout or its half-open bound, so the live instance's broadcast position stays. */
+const OUTAGE_LEASE_MS = 15_000;
+/** A ping every 10 s with two left unanswered closes a half-open connection within about 30 s (doc-79 Connections and reconnection). */
+const HALF_OPEN_CLOSED_WITHIN_MS = 30_000;
+/** The longest the client takes to dial again once it closes the connection, the first reconnect delay included. */
+const REDIAL_MS = 1_000;
 
 function elapsed(ms: number): Promise<void> {
 	const done = Promise.withResolvers<void>();
@@ -120,13 +124,42 @@ describe("NatsBroker under the fault scenarios", () => {
 		});
 	}, 60_000);
 
+	it("dials a half-open connection again within two missed pings and takes every confirmed emit to its effect once", async () => {
+		let dials = 0;
+		using proxy = await FaultProxy.start(brokerUrl(), () => {
+			dials += 1;
+		});
+
+		const evidence = await faultUnderLoadScenario({
+			topic: `orders.${random.id()}`,
+			leaseMs: OUTAGE_LEASE_MS,
+			deliverWithinMs: OUTAGE_LEASE_MS + 15_000,
+			confirmAgainWithinMs: HALF_OPEN_CLOSED_WITHIN_MS + 10_000,
+			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
+			storedEvents,
+			fault: async () => {
+				const dialsBefore = dials;
+				proxy.silence();
+				await pollUntil(
+					"the broker dials again",
+					() => dials > dialsBefore,
+					HALF_OPEN_CLOSED_WITHIN_MS + REDIAL_MS,
+				);
+			},
+		});
+
+		expect(evidence.effects).toBeGreaterThanOrEqual(
+			evidence.confirmedBeforeFault + evidence.confirmedAfterFault,
+		);
+	}, 120_000);
+
 	it("takes every confirmed emit to its effect once after its connections hang", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 
 		const evidence = await faultUnderLoadScenario({
 			topic: `orders.${random.id()}`,
-			leaseMs: HANG_LEASE_MS,
-			deliverWithinMs: HANG_LEASE_MS + 15_000,
+			leaseMs: OUTAGE_LEASE_MS,
+			deliverWithinMs: OUTAGE_LEASE_MS + 15_000,
 			confirmAgainWithinMs: CONFIRM_AGAIN_WITHIN_MS,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,
