@@ -80,12 +80,13 @@ choice.
 
 - **failover** is the promotion of a replica in place of a primary that stopped
   serving. On Redis the adapter supports one only behind a fixed endpoint
-  (doc-79, Redis deployment). node-redis's Sentinel client is not supported.
+  (doc-79, Redis deployment). Finding the new primary through Sentinel is not
+  supported.
 - **fixed endpoint** is the address the adapter connects to across a failover.
   Before the replica is promoted it closes every connection it carries to the
   old primary and refuses new ones, then it forwards new connections to the new
   primary, so the adapter reaches the new primary by reconnecting. The endpoint
-  and its fence belong to the deployment, not to flume.
+  and its connection cut belong to the deployment, not to flume.
 
 ## Observability
 
