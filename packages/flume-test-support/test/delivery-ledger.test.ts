@@ -818,8 +818,8 @@ describe(DeliveryLedger, () => {
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 
-		it("records the publish as stored once a broker read finds its event", () => {
-			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("stored");
+		it("records the publish as found once a broker read finds its event", () => {
+			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
 		});
 	});
 

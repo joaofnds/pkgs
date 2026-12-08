@@ -116,7 +116,9 @@ The ledger reserves each `(topic, key)` before publishing. Use a distinct fixtur
 key for each operation. A successful publish is `confirmed`. A
 `PublishRefusedError` is recorded as `refused` and a `PublishRejectedError` as
 `rejected`. Every other failure, a `PublishUnknownError` among them, is
-`unknown`. The fixture may
+`unknown`, and an `unknown` publish whose event the broker read in
+`storedEvents` finds is `found`. Until the publish and that read settle, it is
+`pending`. The fixture may
 supply `classifyFailure` on an emit when it has independent evidence for a
 classification. `outcome({ topic, key })` exposes the result.
 

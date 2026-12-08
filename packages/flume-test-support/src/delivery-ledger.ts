@@ -48,7 +48,7 @@ export interface LedgerCounts {
 }
 
 export type LedgerPublishOutcome =
-	"pending" | "confirmed" | "stored" | "refused" | "rejected" | "unknown";
+	"pending" | "confirmed" | "found" | "refused" | "rejected" | "unknown";
 
 export interface LedgerEmitOptions {
 	readonly allowRedelivery?: boolean;
@@ -284,7 +284,7 @@ export class DeliveryLedger {
 				emission.outcome =
 					outcome === "unknown" &&
 					(await this.storedEvents.has({ topic, eventId: emission.eventId }))
-						? "stored"
+						? "found"
 						: outcome;
 			} catch (resolutionError) {
 				emission.outcome = "unknown";
@@ -414,7 +414,7 @@ export class DeliveryLedger {
 
 				const admitted =
 					emission.outcome === "confirmed" ||
-					emission.outcome === "stored" ||
+					emission.outcome === "found" ||
 					(emission.outcome === "unknown" &&
 						observed.has(emissionId(emission)));
 				if (
