@@ -27,6 +27,7 @@ import { runThenCleanUp } from "./run-then-clean-up";
 import { SteadyProducer } from "./steady-producer";
 import { StoredEvents } from "./stored-events";
 import { tappedBroker } from "./tapped-broker";
+import { UnreplicatedDeliveryError } from "./unreplicated-delivery-error";
 
 export type FailoverRole = "holder" | "claimant";
 
@@ -243,7 +244,15 @@ class FailoverRun {
 	): Promise<PendingDelivery> {
 		const held = this.requireHeldMessage();
 		const delivery = { destination: receipt, messageId: held.id };
-		await this.requireReplicaHolds(delivery, held.deliveryCount);
+
+		const onReplica = await this.controls.deliveryCountOnReplica(delivery);
+		if (onReplica !== held.deliveryCount)
+			throw new UnreplicatedDeliveryError(
+				held.id,
+				held.deliveryCount,
+				onReplica,
+			);
+
 		return delivery;
 	}
 
@@ -252,17 +261,6 @@ class FailoverRun {
 			throw new Error("the holder recorded no delivery of the held event");
 
 		return this.heldMessage;
-	}
-
-	private async requireReplicaHolds(
-		delivery: PendingDelivery,
-		deliveryCount: number,
-	): Promise<void> {
-		const onReplica = await this.controls.deliveryCountOnReplica(delivery);
-		if (onReplica !== deliveryCount)
-			throw new Error(
-				`the replica holds the held event at count ${onReplica}, not the holder's ${deliveryCount}`,
-			);
 	}
 
 	private repeated(

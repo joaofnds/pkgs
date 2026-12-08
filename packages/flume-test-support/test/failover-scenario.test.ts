@@ -3,6 +3,8 @@ import { SystemClock, Topic } from "@joaofnds/flume";
 import { FakeDeliveredMessage, FakeServer } from "@joaofnds/flume/testing";
 import { FailoverControls, failoverScenario } from "../src/failover-scenario";
 import { tappedBroker } from "../src/tapped-broker";
+import { UnreplicatedDeliveryError } from "../src/unreplicated-delivery-error";
+import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 
@@ -85,5 +87,26 @@ describe(failoverScenario, () => {
 
 			expect([refusal, stops]).toEqual([expect.any(RangeError), 0]);
 		});
+	});
+
+	describe("when the replica does not hold the held event at the holder's count", () => {
+		it("fails the run before the failover", async () => {
+			let failovers = 0;
+
+			const failure = await rejectionOf(
+				failoverScenario({
+					...controlsOn(new FakeServer({ clock: new SystemClock() })),
+					deliveryCountOnReplica: async () => 0,
+					failover: async () => {
+						failovers += 1;
+					},
+				}),
+			);
+
+			expect([failure, failovers]).toEqual([
+				anError(UnreplicatedDeliveryError, { deliveryCount: 1, onReplica: 0 }),
+				0,
+			]);
+		}, 20_000);
 	});
 });
