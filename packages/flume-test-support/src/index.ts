@@ -42,6 +42,12 @@ export type { NatsClusterServer } from "./nats-cluster";
 export { NatsCluster } from "./nats-cluster";
 export { dropNatsDeliveries } from "./nats-delivery-filter";
 export { dropNatsPublishes } from "./nats-publish-filter";
+export type {
+	PausedHolderControls,
+	PausedHolderEvidence,
+	PausedHolderRole,
+} from "./paused-holder-scenario";
+export { pausedHolderScenario } from "./paused-holder-scenario";
 export { pollUntil } from "./poll-until";
 export { RecordingProbeLogger } from "./recording-probe-logger";
 export type { RedisReplicationServer } from "./redis-replication";

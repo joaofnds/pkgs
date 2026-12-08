@@ -155,7 +155,8 @@ stored event as one that must reach its effect.
 
 ## Fault scenarios
 
-`deliveryEvidenceScenario` and `faultUnderLoadScenario` run a whole fault
+`deliveryEvidenceScenario`, `faultUnderLoadScenario` and `pausedHolderScenario`
+run a whole fault
 against an adapter and check it with a `DeliveryLedger`. The adapter supplies
 the broker and the fault, so each adapter's suite names the variants it runs and
 every runtime runs the same ones.
@@ -217,6 +218,26 @@ to keep the threshold past the fault. `evidence.connectedStates` lists each
 value `status()` gave for `connected`, in the order it changed, so a blip reads
 `[true, false, true]`.
 
-Both return what they saw, so the test asserts outside any `finally`. When the
+```ts
+const evidence = await pausedHolderScenario({
+  topic,
+  leaseMs: 5_000,
+  settleWithinMs: 15_000,
+  storedEvents,
+  broker: (role) => redisBroker({ url: role === "paused" ? proxy.url : url }),
+  pause: async () => proxy.stall(),
+  resume: async () => proxy.resume(),
+});
+// evidence.held: { deliveries: 2, effects: 1, parking: 0 }
+```
+
+The paused-holder scenario pauses an instance past its lease while its handler
+holds an event, waits for another instance to take the event to its effect, and
+resumes the paused one. The paused instance must find the delivery fenced and
+acknowledge it once its handler succeeds. `evidence.extensions` lists what each
+of its extensions found, and `evidence.acknowledgements` counts its
+acknowledgements. `settleWithinMs` bounds each step and must exceed the lease.
+
+Each returns what they saw, so the test asserts outside any `finally`. When the
 run fails and stopping it fails too, both reject together in an
 `AggregateError`.

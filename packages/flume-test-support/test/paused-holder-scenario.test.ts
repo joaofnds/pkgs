@@ -1,0 +1,71 @@
+import { describe, expect, it } from "bun:test";
+import { SystemClock } from "@joaofnds/flume";
+import { FakeDeliveredMessage, FakeServer } from "@joaofnds/flume/testing";
+import {
+	PausedHolderControls,
+	pausedHolderScenario,
+} from "../src/paused-holder-scenario";
+import { tappedBroker } from "../src/tapped-broker";
+import { rejectionOf } from "./rejection-of";
+
+const LEASE_MS = 5_000;
+
+/** Runs the scenario on a fake server, where the pause holds every extension the paused instance asks for until it resumes, so its lease ends as a paused process's does. */
+function controlsOn(server: FakeServer): PausedHolderControls {
+	const held: FakeDeliveredMessage[] = [];
+	const releases: (() => void)[] = [];
+
+	return {
+		topic: "orders",
+		leaseMs: LEASE_MS,
+		settleWithinMs: LEASE_MS + 2_000,
+		storedEvents: { has: async () => false },
+		broker: (role) => (instance) => {
+			const broker = server.connect(instance);
+			if (role === "other") return broker;
+
+			return tappedBroker(broker, (_sub, message) => {
+				if (message instanceof FakeDeliveredMessage) held.push(message);
+				return message;
+			});
+		},
+		pause: async () => {
+			for (const message of held) releases.push(message.holdExtensionReplies());
+		},
+		resume: async () => {
+			for (const release of releases.splice(0)) release();
+		},
+	};
+}
+
+describe(pausedHolderScenario, () => {
+	it("reports the delivery taken by the other instance, the paused one fenced, and its acknowledgement once its handler succeeds", async () => {
+		const evidence = await pausedHolderScenario(
+			controlsOn(new FakeServer({ clock: new SystemClock() })),
+		);
+
+		expect(evidence).toEqual({
+			held: { deliveries: 2, effects: 1, parking: 0 },
+			extensions: expect.arrayContaining(["fenced"]),
+			acknowledgements: 1,
+		});
+	}, 20_000);
+
+	describe("when its settle bound does not exceed the lease", () => {
+		it("refuses to run", async () => {
+			let pauses = 0;
+
+			const refusal = await rejectionOf(
+				pausedHolderScenario({
+					...controlsOn(new FakeServer()),
+					settleWithinMs: LEASE_MS,
+					pause: async () => {
+						pauses += 1;
+					},
+				}),
+			);
+
+			expect([refusal, pauses]).toEqual([expect.any(RangeError), 0]);
+		});
+	});
+});
