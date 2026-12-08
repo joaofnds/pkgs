@@ -1,0 +1,39 @@
+import { describe, expect, it } from "bun:test";
+import { MalformedFrameError } from "../src/malformed-frame-error";
+import { commandAt } from "../src/redis-command";
+
+describe(commandAt, () => {
+	it("reads a command's arguments and its length", () => {
+		const bytes = Buffer.from("*2\r\n$3\r\nGET\r\n$1\r\nk\r\nrest");
+
+		expect(commandAt(bytes)).toEqual({ length: 20, args: ["GET", "k"] });
+	});
+
+	it("reads nothing while the command is incomplete", () => {
+		expect(commandAt(Buffer.from("*2\r\n$3\r\nGET\r\n$1\r\n"))).toBeUndefined();
+	});
+
+	it.each(["*x", "*-1", "*1.5"])(
+		"refuses a command whose argument count is %s",
+		(header) => {
+			expect(() => commandAt(Buffer.from(`${header}\r\n`))).toThrow(
+				expect.objectContaining({
+					constructor: MalformedFrameError,
+					line: header,
+				}),
+			);
+		},
+	);
+
+	it.each(["$x", "$-1", "$1.5"])(
+		"refuses an argument whose size is %s",
+		(size) => {
+			expect(() => commandAt(Buffer.from(`*1\r\n${size}\r\nk\r\n`))).toThrow(
+				expect.objectContaining({
+					constructor: MalformedFrameError,
+					line: size,
+				}),
+			);
+		},
+	);
+});
