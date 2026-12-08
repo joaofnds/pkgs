@@ -29,7 +29,7 @@ export interface FaultUnderLoadControls {
 	readonly storedEvents: StoredEvents;
 	/** Where the handler writes its effects. An in-memory journal by default. */
 	readonly journal?: EffectJournal;
-	/** Breaks the broker's connections and lets them through again before it resolves. */
+	/** Breaks the broker's connections, or the broker itself, and resolves once the broker serves again. */
 	fault(): Promise<void>;
 }
 
@@ -64,12 +64,19 @@ class FaultUnderLoadRun {
 	private readonly ledger: DeliveryLedger;
 	private readonly app: LedgerInstance;
 	private readonly journal: EffectJournal;
+	/** Settles once the fault resolves. Until then the broker may serve no reads, so the ledger reads it apart from flume only afterwards. */
+	private faultOver: Promise<void> = Promise.resolve();
 
 	constructor(private readonly controls: FaultUnderLoadControls) {
 		this.ledger = new DeliveryLedger({
 			clock: this.clock,
 			random: new SystemRandom(),
-			storedEvents: controls.storedEvents,
+			storedEvents: {
+				has: async (query) => {
+					await this.faultOver;
+					return controls.storedEvents.has(query);
+				},
+			},
 		});
 		this.app = this.ledger.instance({
 			namespace: "fault-under-load",
@@ -158,7 +165,8 @@ class FaultUnderLoadRun {
 			this.controls.confirmAgainWithinMs,
 		);
 		const faultStart = producer.keys.length;
-		await this.controls.fault();
+		this.faultOver = this.controls.fault();
+		await this.faultOver;
 		await pollUntil(
 			"an emit is confirmed after the fault",
 			() => this.confirmed(producer.keys.slice(faultStart)) > 0,

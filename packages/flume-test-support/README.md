@@ -203,7 +203,10 @@ requires an emit confirmed after it within `confirmAgainWithinMs` and every
 confirmed emit taking effect once within `deliverWithinMs`, which must exceed
 the lease. Its competing subscription's handler writes to an `EffectJournal`,
 one record per key with an id of its own, so a journal that writes twice fails
-the run with `multiple-effects`. A broadcast subscription runs beside it, and
+the run with `multiple-effects`. The fault resolves once the broker serves
+again, and only then does the ledger ask `storedEvents` about a publish whose
+outcome came back unknown, since a stopped server or a stream with no leader
+serves no reads. A broadcast subscription runs beside it, and
 the run fails with `ReportedGapError` when `status().gaps` counts any message
 for either, which is how a broadcast position removed while its instance lived
 shows: flume recreates the position, so no confirmed emit goes missing. A fault

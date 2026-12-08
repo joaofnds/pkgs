@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { Clock, SystemClock, Topic } from "@joaofnds/flume";
+import {
+	Clock,
+	PublishUnknownError,
+	SystemClock,
+	Topic,
+} from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import { EffectJournal } from "../src/effect-journal";
 import {
@@ -157,6 +162,44 @@ describe(faultUnderLoadScenario, () => {
 
 			expect(connectedStates).toEqual([true, false, true]);
 		}, 15_000);
+	});
+
+	describe("when the broker's publishes come back unknown during the fault", () => {
+		it("reads the broker apart from flume only once the fault is over", async () => {
+			const clock = new SystemClock();
+			const server = new FakeServer({ clock });
+			let faulting = false;
+			const unknown = Promise.withResolvers<void>();
+			const reads: ("during the fault" | "after it")[] = [];
+
+			await faultUnderLoadScenario({
+				...controlsOn(server, async () => {
+					faulting = true;
+					await unknown.promise;
+					await delay(clock, OUTAGE_MS);
+					faulting = false;
+				}),
+				broker: (instance) => {
+					const broker = server.connect(instance);
+					const publish = broker.publish.bind(broker);
+					broker.publish = async (topic, body, eventId) => {
+						if (!faulting) return publish(topic, body, eventId);
+						unknown.resolve();
+						throw new PublishUnknownError("deadline", eventId);
+					};
+					return broker;
+				},
+				storedEvents: {
+					has: async () => {
+						reads.push(faulting ? "during the fault" : "after it");
+						return false;
+					},
+				},
+			});
+
+			expect(reads).toEqual(expect.arrayContaining(["after it"]));
+			expect(reads).not.toContain("during the fault");
+		});
 	});
 
 	describe("when the fault ends the subscription", () => {

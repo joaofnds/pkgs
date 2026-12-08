@@ -18,8 +18,6 @@ const LEASE_MS = 5_000;
 
 describe("RedisBroker across a restart of its server with its data", () => {
 	let server: ComposeProject;
-	/** Settles once the server serves again after a restart, since a stopped server cannot be read. */
-	let serving: Promise<void> = Promise.resolve();
 
 	beforeAll(async () => {
 		server = await ComposeProject.up({
@@ -46,7 +44,6 @@ describe("RedisBroker across a restart of its server with its data", () => {
 	/** Reads the topic's stream apart from flume, on the server as it is now. */
 	const storedEvents: StoredEvents = {
 		has: async ({ topic, eventId }) => {
-			await serving;
 			const inspector = await connectedInspector();
 			try {
 				const entries = await inspector
@@ -73,8 +70,8 @@ describe("RedisBroker across a restart of its server with its data", () => {
 			broker: redisBroker({ url: proxy.url }),
 			storedEvents,
 			fault: async () => {
-				serving = server.stop("redis").then(() => server.start("redis"));
-				await serving;
+				await server.stop("redis");
+				await server.start("redis");
 				proxy.retarget(await serverUrl());
 			},
 		});

@@ -19,8 +19,6 @@ const LEASE_MS = 5_000;
 
 describe("NatsBroker across a restart of its server with its data", () => {
 	let server: ComposeProject;
-	/** Settles once the server serves again after a restart, since a stopped server cannot be read. */
-	let serving: Promise<void> = Promise.resolve();
 
 	beforeAll(async () => {
 		server = await ComposeProject.up({
@@ -41,7 +39,6 @@ describe("NatsBroker across a restart of its server with its data", () => {
 	/** Reads the topic's stream apart from flume, on the server as it is now. */
 	const storedEvents: StoredEvents = {
 		has: async ({ topic, eventId }) => {
-			await serving;
 			const inspector = await connect({ servers: await serverUrl() });
 			try {
 				const manager = await jetstreamManager(inspector);
@@ -70,8 +67,8 @@ describe("NatsBroker across a restart of its server with its data", () => {
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,
 			fault: async () => {
-				serving = server.stop("nats").then(() => server.start("nats"));
-				await serving;
+				await server.stop("nats");
+				await server.start("nats");
 				proxy.retarget(await serverUrl());
 			},
 		});
