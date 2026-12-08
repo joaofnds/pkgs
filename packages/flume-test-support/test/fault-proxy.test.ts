@@ -174,22 +174,24 @@ describe(FaultProxy, () => {
 				expect(await client.echoBytes(prefix)).toEqual(prefix);
 				const before = upstream.received();
 				const reply = client.echoBytes(suffix);
-				try {
-					const observed = await Promise.race([
-						stalled.then(() => "held"),
-						reply.then(() => "escaped"),
-					]);
-					expect(observed).toBe("held");
-					// An independent client talks directly to the same upstream. Its
-					// round trip gives any mistakenly forwarded bytes time to arrive.
-					expect(await control.echo("barrier")).toBe("barrier");
-					expect(upstream.received() - before).toBe(
-						Buffer.byteLength("barrier"),
-					);
-				} finally {
-					proxy.resume();
-					expect(await reply).toEqual(suffix);
-				}
+
+				const observed = await Promise.race([
+					stalled.then(() => "held"),
+					reply.then(() => "escaped"),
+				]);
+				// An independent client talks directly to the same upstream. Its
+				// round trip gives any mistakenly forwarded bytes time to arrive.
+				const barrier = await control.echo("barrier");
+				const forwarded = upstream.received() - before;
+				proxy.resume();
+				const resumed = await reply;
+
+				expect([observed, barrier, forwarded, resumed]).toEqual([
+					"held",
+					"barrier",
+					Buffer.byteLength("barrier"),
+					suffix,
+				]);
 			},
 		);
 	});
@@ -202,16 +204,15 @@ describe(FaultProxy, () => {
 		const tail = Buffer.from([0xa9]);
 		expect(await first.echoBytes(lead)).toEqual(lead);
 		const reply = second.echoBytes(tail);
-		try {
-			const shared = await Promise.race([
-				reply.then(() => false),
-				stalled.then(() => true),
-			]);
-			expect(shared).toBe(false);
-		} finally {
-			proxy.resume();
-			await reply;
-		}
+
+		const shared = await Promise.race([
+			reply.then(() => false),
+			stalled.then(() => true),
+		]);
+		proxy.resume();
+		await reply;
+
+		expect(shared).toBe(false);
 	});
 
 	describe("dropRepliesAfter", () => {
