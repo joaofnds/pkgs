@@ -71,6 +71,22 @@ describe(failoverScenario, () => {
 		});
 	}, 20_000);
 
+	it("reports a key delivered again that the replica held settled", async () => {
+		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+		const settled: string[] = [];
+
+		const evidence = await failoverScenario({
+			...controls,
+			deliveryCountOnReplica: async (delivery) => {
+				settled.push(delivery.messageId);
+				return controls.deliveryCountOnReplica(delivery);
+			},
+			settledOnReplica: async () => settled,
+		});
+
+		expect(evidence.repeatedAfterSettling).toEqual(["held"]);
+	}, 20_000);
+
 	describe("when its settle bound does not exceed the lease", () => {
 		it("refuses to run", async () => {
 			let stops = 0;
