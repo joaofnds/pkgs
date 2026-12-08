@@ -15,11 +15,14 @@ class EchoServer {
 	private constructor(
 		private readonly server: net.Server,
 		readonly received: () => number,
+		readonly accepted: () => number,
 	) {}
 
 	static async start(): Promise<EchoServer> {
 		let bytes = 0;
+		let connections = 0;
 		const server = net.createServer((socket) => {
+			connections += 1;
 			socket.on("data", (chunk) => {
 				bytes += chunk.length;
 			});
@@ -29,7 +32,11 @@ class EchoServer {
 		await new Promise<void>((resolve) =>
 			server.listen(0, "127.0.0.1", resolve),
 		);
-		return new EchoServer(server, () => bytes);
+		return new EchoServer(
+			server,
+			() => bytes,
+			() => connections,
+		);
 	}
 
 	get url(): string {
@@ -197,7 +204,7 @@ describe(FaultProxy, () => {
 	});
 
 	describe("stall", () => {
-		it("holds what every connection sends until resume, then forwards it", async () => {
+		it("holds what every connection sends until resume, then forwards it, a connection opened while stalled included", async () => {
 			const first = await connect();
 			const second = await connect();
 			const control = await Client.connect(upstream.url);
@@ -205,7 +212,18 @@ describe(FaultProxy, () => {
 			const before = upstream.received();
 
 			proxy.stall();
-			const replies = Promise.all([first.echo("one"), second.echo("two")]);
+			const accepted = upstream.accepted();
+			const later = await connect();
+			await pollUntil(
+				"the proxy dials upstream for the connection opened while stalled",
+				() => upstream.accepted() > accepted,
+				1_000,
+			);
+			const replies = Promise.all([
+				first.echo("one"),
+				second.echo("two"),
+				later.echo("three"),
+			]);
 			// An independent client talks directly to the same upstream. Its
 			// round trip gives any mistakenly forwarded bytes time to arrive.
 			await control.echo("barrier");
@@ -214,7 +232,7 @@ describe(FaultProxy, () => {
 
 			expect([forwarded, await replies]).toEqual([
 				Buffer.byteLength("barrier"),
-				["one", "two"],
+				["one", "two", "three"],
 			]);
 		});
 	});
