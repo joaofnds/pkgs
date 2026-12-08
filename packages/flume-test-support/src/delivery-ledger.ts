@@ -278,16 +278,16 @@ export class DeliveryLedger {
 			);
 			emission.outcome = "confirmed";
 		} catch (error) {
-			emission.outcome = "unknown";
 			try {
-				emission.outcome =
+				const outcome =
 					options.classifyFailure?.(error) ?? publishOutcome(error);
-				if (
-					emission.outcome === "unknown" &&
+				emission.outcome =
+					outcome === "unknown" &&
 					(await this.storedEvents.has({ topic, eventId: emission.eventId }))
-				)
-					emission.outcome = "stored";
+						? "stored"
+						: outcome;
 			} catch (resolutionError) {
+				emission.outcome = "unknown";
 				throw new AggregateError(
 					[error, resolutionError],
 					"publish outcome could not be resolved",

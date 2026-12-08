@@ -163,6 +163,27 @@ class FailingStoredEvents implements StoredEvents {
 	}
 }
 
+class HeldStoredEvents implements StoredEvents {
+	private readonly gate = Promise.withResolvers<void>();
+	private readonly started = Promise.withResolvers<void>();
+
+	constructor(private readonly inner: StoredEvents) {}
+
+	async has(event: StoredEvent): Promise<boolean> {
+		this.started.resolve();
+		await this.gate.promise;
+		return this.inner.has(event);
+	}
+
+	reading(): Promise<void> {
+		return this.started.promise;
+	}
+
+	release(): void {
+		this.gate.resolve();
+	}
+}
+
 class AckOnReceiptBroker extends ForwardingBroker {
 	publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
 		return this.inner.publish(topic, body, eventId);
@@ -665,6 +686,43 @@ describe(DeliveryLedger, () => {
 				cause: anError(PublishUnknownError, { reason: "deadline" }),
 				errors: [anError(PublishUnknownError, { reason: "deadline" }), unread],
 			});
+		});
+	});
+
+	describe("while the broker read of an unknown publish is in flight", () => {
+		let read: HeldStoredEvents;
+		let emitted: Promise<void>;
+
+		beforeEach(async () => {
+			read = new HeldStoredEvents(new ServerStoredEvents(server));
+			ledger = new DeliveryLedger({
+				clock,
+				random: new FakeRandom(),
+				storedEvents: read,
+			});
+			const app = instance({
+				wrap: (inner) =>
+					new StoringReplyLosingBroker(
+						inner,
+						server,
+						new Error("lost publish reply"),
+					),
+			});
+			app.subscribe({ topic: ORDERS, name: CHARGE });
+			await start(app);
+			emitted = app.emit({ topic: ORDERS, key: ORDER });
+			await read.reading();
+		});
+
+		afterEach(async () => {
+			read.release();
+			await Promise.allSettled([emitted]);
+		});
+
+		it("counts the event as lost", async () => {
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				missingAt(CHARGE_LABEL, [ORDER]),
+			);
 		});
 	});
 
