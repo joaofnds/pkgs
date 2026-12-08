@@ -40,3 +40,4 @@ export type { StoredEvent, StoredEvents } from "./stored-events";
 export { UnquietLedgerError } from "./unquiet-ledger-error";
 export { UnresolvedEnrollmentError } from "./unresolved-enrollment-error";
 export { UnwatchedTopicError } from "./unwatched-topic-error";
+export { withinDeadline } from "./within-deadline";

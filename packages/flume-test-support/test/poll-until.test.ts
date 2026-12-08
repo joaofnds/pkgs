@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { SystemClock } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { ConditionUnmetError, pollUntil } from "../src/index";
+import { rejectionOf } from "./rejection-of";
 
 describe(pollUntil, () => {
 	it("resolves once the condition holds", async () => {
@@ -45,6 +46,23 @@ describe(pollUntil, () => {
 				withinMs: 30,
 			}),
 		]);
+	});
+
+	it("rejects with a check's failure", async () => {
+		const failure = new Error("the stream is gone");
+
+		const rejection = await rejectionOf(
+			pollUntil(
+				"the read holds",
+				async () => {
+					throw failure;
+				},
+				1_000,
+				new FakeClock(),
+			),
+		);
+
+		expect(rejection).toBe(failure);
 	});
 });
 
