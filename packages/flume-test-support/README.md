@@ -154,7 +154,7 @@ stored event as one that must reach its effect.
 
 ## Fault scenarios
 
-`deliveryEvidenceScenario` and `hungConnectionScenario` run a whole fault
+`deliveryEvidenceScenario` and `faultUnderLoadScenario` run a whole fault
 against an adapter and check it with a `DeliveryLedger`. The adapter supplies
 the broker and the fault, so each adapter's suite names the variants it runs and
 every runtime runs the same ones.
@@ -182,14 +182,14 @@ event must come again and take effect once. `settleWithinMs` must then exceed
 the lease, since the event comes again only once its lease ends.
 
 ```ts
-const evidence = await hungConnectionScenario({
+const evidence = await faultUnderLoadScenario({
   topic,
   leaseMs: 5_000,
   deliverWithinMs: 20_000,
   confirmAgainWithinMs: 15_000,
   broker: redisBroker({ url: proxy.url }),
   storedEvents,
-  hang: async () => {
+  fault: async () => {
     proxy.holdNew();
     proxy.sever();
     await pollUntil("the broker dials", () => proxy.connectionsHeld > 0, 10_000);
@@ -198,7 +198,7 @@ const evidence = await hungConnectionScenario({
 });
 ```
 
-The hung-connection scenario emits every few milliseconds, runs `hang`, and
+The fault-under-load scenario emits every few milliseconds, runs `fault`, and
 requires an emit confirmed after it within `confirmAgainWithinMs` and every
 confirmed emit taking effect once within `deliverWithinMs`, which must exceed
 the lease. Its handler writes to an `EffectJournal`, one record per key with an

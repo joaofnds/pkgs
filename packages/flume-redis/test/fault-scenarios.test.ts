@@ -4,7 +4,7 @@ import { Envelope } from "@joaofnds/flume/testing";
 import {
 	deliveryEvidenceScenario,
 	FaultProxy,
-	hungConnectionScenario,
+	faultUnderLoadScenario,
 	pollUntil,
 	StoredEvents,
 } from "@joaofnds/flume-test-support";
@@ -79,14 +79,14 @@ describe("RedisBroker under the fault scenarios", () => {
 	it("takes every confirmed emit to its effect once after its connections hang", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 
-		const evidence = await hungConnectionScenario({
+		const evidence = await faultUnderLoadScenario({
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			deliverWithinMs: LEASE_MS + 15_000,
 			confirmAgainWithinMs: 15_000,
 			broker: redisBroker({ url: proxy.url }),
 			storedEvents,
-			hang: async () => {
+			fault: async () => {
 				proxy.holdNew();
 				proxy.sever();
 				await pollUntil(
@@ -99,7 +99,7 @@ describe("RedisBroker under the fault scenarios", () => {
 		});
 
 		expect(evidence.effects).toBeGreaterThanOrEqual(
-			evidence.confirmedBeforeHang + evidence.confirmedAfterHang,
+			evidence.confirmedBeforeFault + evidence.confirmedAfterFault,
 		);
 	}, 60_000);
 });

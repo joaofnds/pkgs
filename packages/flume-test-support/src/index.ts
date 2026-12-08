@@ -23,12 +23,12 @@ export { MemoryEffectJournal } from "./effect-journal";
 export { outcomeOf, tally } from "./emit-outcomes";
 export type { ConnectionFilter } from "./fault-proxy";
 export { FaultProxy } from "./fault-proxy";
-export { HeldHandler } from "./held-handler";
 export type {
-	HungConnectionControls,
-	HungConnectionEvidence,
-} from "./hung-connection-scenario";
-export { hungConnectionScenario } from "./hung-connection-scenario";
+	FaultUnderLoadControls,
+	FaultUnderLoadEvidence,
+} from "./fault-under-load-scenario";
+export { faultUnderLoadScenario } from "./fault-under-load-scenario";
+export { HeldHandler } from "./held-handler";
 export type { LedgerDestination } from "./ledger-destination";
 export type {
 	LedgerEvidenceFailure,

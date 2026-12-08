@@ -16,25 +16,25 @@ import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
 
-export interface HungConnectionControls {
+export interface FaultUnderLoadControls {
 	readonly topic: string;
 	readonly leaseMs: number;
-	/** How long a confirmed emit may take to reach its effect. It must exceed the lease, since a delivery in flight at the hang comes again only once its lease ends. */
+	/** How long a confirmed emit may take to reach its effect. It must exceed the lease, since a delivery in flight at the fault comes again only once its lease ends. */
 	readonly deliverWithinMs: number;
 	readonly confirmAgainWithinMs: number;
 	readonly broker: BrokerFactory;
 	readonly storedEvents: StoredEvents;
 	/** Where the handler writes its effects. An in-memory journal by default. */
 	readonly journal?: EffectJournal;
-	/** Cuts the broker's connections so its reconnects reach a peer that never answers, and lets them through again before it resolves. */
-	hang(): Promise<void>;
+	/** Breaks the broker's connections and lets them through again before it resolves. */
+	fault(): Promise<void>;
 }
 
-export interface HungConnectionEvidence {
-	/** Emits started before the hang that the broker confirmed. */
-	readonly confirmedBeforeHang: number;
-	/** Emits started once the hang began that the broker confirmed. */
-	readonly confirmedAfterHang: number;
+export interface FaultUnderLoadEvidence {
+	/** Emits started before the fault that the broker confirmed. */
+	readonly confirmedBeforeFault: number;
+	/** Emits started once the fault began that the broker confirmed. */
+	readonly confirmedAfterFault: number;
 	/** Effect records the handler wrote, for every emit that reached it. */
 	readonly effects: number;
 }
@@ -42,13 +42,13 @@ export interface HungConnectionEvidence {
 const EMIT_INTERVAL_MS = 20;
 const QUIET_MS = 1_000;
 
-/** Emits steadily through a broker whose connection hangs, then recovers. Every emit must settle, the broker must confirm emits again within `confirmAgainWithinMs`, and every confirmed emit must take effect once within `deliverWithinMs`. */
-export async function hungConnectionScenario(
-	controls: HungConnectionControls,
-): Promise<HungConnectionEvidence> {
+/** Emits steadily through a broker whose connections fail, then recover. Every emit must settle, the broker must confirm emits again within `confirmAgainWithinMs`, and every confirmed emit must take effect once within `deliverWithinMs`. */
+export async function faultUnderLoadScenario(
+	controls: FaultUnderLoadControls,
+): Promise<FaultUnderLoadEvidence> {
 	if (controls.deliverWithinMs <= controls.leaseMs)
 		throw new RangeError(
-			"the delivery bound must exceed the lease, since a delivery in flight at the hang comes again only once its lease ends",
+			"the delivery bound must exceed the lease, since a delivery in flight at the fault comes again only once its lease ends",
 		);
 
 	const clock = new SystemClock();
@@ -58,7 +58,7 @@ export async function hungConnectionScenario(
 		storedEvents: controls.storedEvents,
 	});
 	const app = ledger.instance({
-		namespace: "hung-connection",
+		namespace: "fault-under-load",
 		broker: controls.broker,
 		codec: new JsonCodec(),
 	});
@@ -85,17 +85,17 @@ export async function hungConnectionScenario(
 		keys.filter(
 			(key) => ledger.outcome({ topic: controls.topic, key }) === "confirmed",
 		).length;
-	const run = async (): Promise<HungConnectionEvidence> => {
+	const run = async (): Promise<FaultUnderLoadEvidence> => {
 		await pollUntil(
-			"an emit is confirmed before the hang",
+			"an emit is confirmed before the fault",
 			() => confirmed(producer.keys) > 0,
 			controls.confirmAgainWithinMs,
 		);
-		const hangStart = producer.keys.length;
-		await controls.hang();
+		const faultStart = producer.keys.length;
+		await controls.fault();
 		await pollUntil(
-			"an emit is confirmed after the hang",
-			() => confirmed(producer.keys.slice(hangStart)) > 0,
+			"an emit is confirmed after the fault",
+			() => confirmed(producer.keys.slice(faultStart)) > 0,
 			controls.confirmAgainWithinMs,
 		);
 		await producer.stop();
@@ -105,8 +105,8 @@ export async function hungConnectionScenario(
 		});
 
 		return {
-			confirmedBeforeHang: confirmed(producer.keys.slice(0, hangStart)),
-			confirmedAfterHang: confirmed(producer.keys.slice(hangStart)),
+			confirmedBeforeFault: confirmed(producer.keys.slice(0, faultStart)),
+			confirmedAfterFault: confirmed(producer.keys.slice(faultStart)),
 			effects: producer.keys.reduce(
 				(effects, key) => effects + journal.records(key).length,
 				0,

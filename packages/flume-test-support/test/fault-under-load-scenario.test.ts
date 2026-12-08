@@ -3,9 +3,9 @@ import { SystemClock } from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import { EffectJournal } from "../src/effect-journal";
 import {
-	HungConnectionControls,
-	hungConnectionScenario,
-} from "../src/hung-connection-scenario";
+	FaultUnderLoadControls,
+	faultUnderLoadScenario,
+} from "../src/fault-under-load-scenario";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
@@ -14,8 +14,8 @@ const LEASE_MS = 5_000;
 
 function controlsOn(
 	server: FakeServer,
-	hang: () => Promise<void>,
-): HungConnectionControls {
+	fault: () => Promise<void>,
+): FaultUnderLoadControls {
 	return {
 		topic: "orders",
 		leaseMs: LEASE_MS,
@@ -23,7 +23,7 @@ function controlsOn(
 		confirmAgainWithinMs: 1_000,
 		broker: (instance) => server.connect(instance),
 		storedEvents: { has: async () => false },
-		hang,
+		fault,
 	};
 }
 
@@ -32,7 +32,7 @@ function refusalsObserved(
 	server: FakeServer,
 	refused: PromiseWithResolvers<void>,
 	connected: FakeBroker[],
-): HungConnectionControls["broker"] {
+): FaultUnderLoadControls["broker"] {
 	return (instance) => {
 		const broker = server.connect(instance);
 		const publish = broker.publish.bind(broker);
@@ -59,48 +59,48 @@ class DoublingJournal implements EffectJournal {
 	}
 }
 
-describe(hungConnectionScenario, () => {
+describe(faultUnderLoadScenario, () => {
 	describe("when its delivery bound does not exceed the lease", () => {
 		it("refuses to run", async () => {
-			let hangs = 0;
+			let faults = 0;
 
 			const refusal = await rejectionOf(
-				hungConnectionScenario({
+				faultUnderLoadScenario({
 					...controlsOn(new FakeServer(), async () => {
-						hangs += 1;
+						faults += 1;
 					}),
 					deliverWithinMs: LEASE_MS,
 				}),
 			);
 
-			expect([refusal, hangs]).toEqual([expect.any(RangeError), 0]);
+			expect([refusal, faults]).toEqual([expect.any(RangeError), 0]);
 		});
 	});
 
-	describe("when the broker confirms emits on both sides of the hang", () => {
+	describe("when the broker confirms emits on both sides of the fault", () => {
 		it("reports each confirmed emit taking effect once", async () => {
-			let hangs = 0;
+			let faults = 0;
 
-			const { confirmedBeforeHang, confirmedAfterHang, effects } =
-				await hungConnectionScenario(
+			const { confirmedBeforeFault, confirmedAfterFault, effects } =
+				await faultUnderLoadScenario(
 					controlsOn(new FakeServer({ clock: new SystemClock() }), async () => {
-						hangs += 1;
+						faults += 1;
 					}),
 				);
 
 			expect([
-				hangs,
-				confirmedBeforeHang > 0,
-				confirmedAfterHang > 0,
+				faults,
+				confirmedBeforeFault > 0,
+				confirmedAfterFault > 0,
 				effects,
-			]).toEqual([1, true, true, confirmedBeforeHang + confirmedAfterHang]);
+			]).toEqual([1, true, true, confirmedBeforeFault + confirmedAfterFault]);
 		});
 	});
 
 	describe("when an emit takes effect twice", () => {
 		it("fails the run with that duplicate", async () => {
 			const failure = await rejectionOf(
-				hungConnectionScenario({
+				faultUnderLoadScenario({
 					...controlsOn(
 						new FakeServer({ clock: new SystemClock() }),
 						async () => {},
@@ -121,7 +121,7 @@ describe(hungConnectionScenario, () => {
 			const refusal = new Error("the connection refuses to close");
 
 			const failure = await rejectionOf(
-				hungConnectionScenario({
+				faultUnderLoadScenario({
 					...controlsOn(server, async () => {}),
 					broker: (instance) => {
 						const broker = server.connect(instance);
@@ -143,14 +143,14 @@ describe(hungConnectionScenario, () => {
 		});
 	});
 
-	describe("when the broker refuses emits during the hang", () => {
+	describe("when the broker refuses emits during the fault", () => {
 		it("reports each confirmed emit taking effect once", async () => {
 			const server = new FakeServer({ clock: new SystemClock() });
 			const refused = Promise.withResolvers<void>();
 			const connected: FakeBroker[] = [];
 
-			const { confirmedBeforeHang, confirmedAfterHang, effects } =
-				await hungConnectionScenario({
+			const { confirmedBeforeFault, confirmedAfterFault, effects } =
+				await faultUnderLoadScenario({
 					...controlsOn(server, async () => {
 						for (const broker of connected) broker.dropConnection();
 						await refused.promise;
@@ -159,7 +159,7 @@ describe(hungConnectionScenario, () => {
 					broker: refusalsObserved(server, refused, connected),
 				});
 
-			expect(effects).toBe(confirmedBeforeHang + confirmedAfterHang);
+			expect(effects).toBe(confirmedBeforeFault + confirmedAfterFault);
 		});
 	});
 });

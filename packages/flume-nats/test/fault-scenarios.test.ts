@@ -4,7 +4,7 @@ import { Envelope } from "@joaofnds/flume/testing";
 import {
 	deliveryEvidenceScenario,
 	FaultProxy,
-	hungConnectionScenario,
+	faultUnderLoadScenario,
 	pollUntil,
 	StoredEvents,
 } from "@joaofnds/flume-test-support";
@@ -85,14 +85,14 @@ describe("NatsBroker under the fault scenarios", () => {
 	it("takes every confirmed emit to its effect once after its connections hang", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 
-		const evidence = await hungConnectionScenario({
+		const evidence = await faultUnderLoadScenario({
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			deliverWithinMs: LEASE_MS + 15_000,
 			confirmAgainWithinMs: CONFIRM_AGAIN_WITHIN_MS,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,
-			hang: async () => {
+			fault: async () => {
 				proxy.holdNew();
 				proxy.sever();
 				await pollUntil(
@@ -105,7 +105,7 @@ describe("NatsBroker under the fault scenarios", () => {
 		});
 
 		expect(evidence.effects).toBeGreaterThanOrEqual(
-			evidence.confirmedBeforeHang + evidence.confirmedAfterHang,
+			evidence.confirmedBeforeFault + evidence.confirmedAfterFault,
 		);
 	}, 90_000);
 });
