@@ -6,6 +6,7 @@ import {
 	FaultProxy,
 	faultUnderLoadScenario,
 	HalfOpenRedisConnections,
+	pausedBroadcastScenario,
 	pausedHolderScenario,
 	pollUntil,
 	StoredEvents,
@@ -18,6 +19,7 @@ import {
 	READ_SOCKET_TIMEOUT_MS,
 } from "../src/redis-connection";
 import { ENVELOPE_FIELD, topicStreamKey } from "../src/redis-keys";
+import { instancePositionGroup } from "../src/redis-position";
 import { brokerUrl } from "./broker-url";
 
 const random = new SystemRandom();
@@ -27,6 +29,8 @@ const BLIP_MS = 2_000;
 const SOCKET_TIMEOUT_MS = READ_SOCKET_TIMEOUT_MS - READ_BLOCK_MS;
 /** The longest the client takes to dial again once its socket timeout fires, the first reconnect delay included. */
 const REDIAL_MS = 1_000;
+/** A gone instance's broadcast position is removed within the threshold, three leases, and four sweeps of a topic that keeps a minute of messages. */
+const POSITION_REMOVED_WITHIN_MS = 3 * LEASE_MS + 4 * 6_000;
 
 function elapsed(ms: number): Promise<void> {
 	const done = Promise.withResolvers<void>();
@@ -237,4 +241,42 @@ describe("RedisBroker under the fault scenarios", () => {
 			acknowledgements: 1,
 		});
 	}, 90_000);
+
+	it("recreates a broadcast position removed while its instance was paused, reports the gap, and delivers to it again", async () => {
+		using proxy = await FaultProxy.start(brokerUrl());
+
+		const evidence = await pausedBroadcastScenario({
+			topic: `orders.${random.id()}`,
+			leaseMs: LEASE_MS,
+			removedWithinMs: POSITION_REMOVED_WITHIN_MS,
+			settleWithinMs: 15_000,
+			storedEvents,
+			positions: {
+				has: async (position) => {
+					const groups = await inspector.xInfoGroups(
+						topicStreamKey(position.subscription.topic),
+					);
+					return groups.some(
+						({ name }) => String(name) === instancePositionGroup(position),
+					);
+				},
+			},
+			broker: (role) =>
+				redisBroker({ url: role === "paused" ? proxy.url : brokerUrl() }),
+			pause: async () => proxy.stall(),
+			resume: async () => proxy.resume(),
+		});
+
+		expect(evidence).toEqual({
+			unknownGaps: 1,
+			before: {
+				paused: { deliveries: 1, effects: 1, parking: 0 },
+				other: { deliveries: 1, effects: 1, parking: 0 },
+			},
+			after: {
+				paused: { deliveries: 1, effects: 1, parking: 0 },
+				other: { deliveries: 1, effects: 1, parking: 0 },
+			},
+		});
+	}, 120_000);
 });
