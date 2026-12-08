@@ -196,6 +196,29 @@ describe(FaultProxy, () => {
 		);
 	});
 
+	describe("stall", () => {
+		it("holds what every connection sends until resume, then forwards it", async () => {
+			const first = await connect();
+			const second = await connect();
+			const control = await Client.connect(upstream.url);
+			clients.push(control);
+			const before = upstream.received();
+
+			proxy.stall();
+			const replies = Promise.all([first.echo("one"), second.echo("two")]);
+			// An independent client talks directly to the same upstream. Its
+			// round trip gives any mistakenly forwarded bytes time to arrive.
+			await control.echo("barrier");
+			const forwarded = upstream.received() - before;
+			proxy.resume();
+
+			expect([forwarded, await replies]).toEqual([
+				Buffer.byteLength("barrier"),
+				["one", "two"],
+			]);
+		});
+	});
+
 	it("keeps partial marker bytes separately for every connection", async () => {
 		const first = await connect();
 		const second = await connect();

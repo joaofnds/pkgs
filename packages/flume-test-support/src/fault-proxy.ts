@@ -46,7 +46,7 @@ export class FaultProxy implements Disposable {
 	private readonly pairs = new Set<Pair>();
 	private readonly silenced = new WeakSet<Pair>();
 	private readonly buffered: Array<() => void> = [];
-	private stall?: { marker: RequestMarker; held(): void };
+	private stallTrigger?: { marker: RequestMarker; held(): void };
 	private replyFault?: {
 		readonly marker: RequestMarker;
 		readonly dropped: () => void;
@@ -116,9 +116,18 @@ export class FaultProxy implements Disposable {
 
 	stallOn(pattern: string): Promise<void> {
 		const held = Promise.withResolvers<void>();
-		this.stall = { marker: new RequestMarker(pattern), held: held.resolve };
+		this.stallTrigger = {
+			marker: new RequestMarker(pattern),
+			held: held.resolve,
+		};
 		this.stalled = false;
 		return held.promise;
+	}
+
+	// Holds traffic both ways on every current and later connection until
+	// resume(), the way the connections of a paused process look to the server.
+	stall(): void {
+		this.stalled = true;
 	}
 
 	dropRepliesAfter(pattern: string): Promise<void> {
@@ -132,7 +141,7 @@ export class FaultProxy implements Disposable {
 
 	resume(): void {
 		this.replyFault = undefined;
-		this.stall = undefined;
+		this.stallTrigger = undefined;
 		this.stalled = false;
 		const pending = this.buffered.splice(0);
 		for (const flush of pending) flush();
@@ -199,7 +208,7 @@ export class FaultProxy implements Disposable {
 	}
 
 	close(): void {
-		this.stall = undefined;
+		this.stallTrigger = undefined;
 		this.stalled = false;
 		this.buffered.length = 0;
 		this.sever();
@@ -259,9 +268,9 @@ export class FaultProxy implements Disposable {
 			const fault = this.replyFault;
 			if (fault && !fault.connection && fault.marker.matches(pair, chunk))
 				fault.connection = pair;
-			if (!this.stalled && this.stall?.marker.matches(pair, chunk)) {
+			if (!this.stalled && this.stallTrigger?.marker.matches(pair, chunk)) {
 				this.stalled = true;
-				this.stall.held();
+				this.stallTrigger.held();
 			}
 			const request = filter ? filter.request(Buffer.from(chunk)) : chunk;
 			if (request.length > 0) this.forward(request, upstream);

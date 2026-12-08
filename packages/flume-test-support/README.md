@@ -31,6 +31,7 @@ const broker = new RedisStreamsBroker({
 });
 
 proxy.stallOn("XREADGROUP"); // stop forwarding once a client sends this
+proxy.stall();               // stop forwarding now, as a paused process's connections look
 proxy.resume();              // flush what was held and forward again
 proxy.sever();               // close every live connection
 proxy.refuseNew();           // keep the port, close each new connection
