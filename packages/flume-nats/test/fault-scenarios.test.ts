@@ -5,9 +5,7 @@ import {
 	Topic,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { Envelope } from "@joaofnds/flume/testing";
 import {
-	BroadcastPositions,
 	deletedTopologyScenario,
 	deliveryEvidenceScenario,
 	FaultProxy,
@@ -16,7 +14,6 @@ import {
 	pausedHolderScenario,
 	pollUntil,
 	revokedSubscriptionScenario,
-	StoredEvents,
 } from "@joaofnds/flume-test-support";
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import {
@@ -26,8 +23,9 @@ import {
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
-import { instancePositionName, topicStreamName } from "../src/nats-names";
+import { topicStreamName } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
+import { positionsIn, storedEventsIn } from "./support/jetstream-reads";
 import { ReloadableNats } from "./support/reloadable-nats";
 
 const random = new SystemRandom();
@@ -43,34 +41,6 @@ const HALF_OPEN_CLOSED_WITHIN_MS = 30_000;
 const REDIAL_MS = 1_000;
 /** The server removes a paused instance's broadcast position after the threshold, three leases, at its next inactivity check, which ran within 12 s of the threshold in probes. */
 const POSITION_REMOVED_WITHIN_MS = 3 * LEASE_MS + 20_000;
-
-/** Reads a topic's stream apart from flume. */
-function storedEventsIn(manager: () => JetStreamManager): StoredEvents {
-	return {
-		has: async ({ topic, eventId }) => {
-			const stream = topicStreamName(new Topic(topic));
-			const { state } = await manager().streams.info(stream);
-			for (let seq = state.first_seq; seq <= state.last_seq; seq++) {
-				const stored = await manager().streams.getMessage(stream, { seq });
-				if (stored && Envelope.parse(stored.data).id.value === eventId)
-					return true;
-			}
-			return false;
-		},
-	};
-}
-
-/** Reads the topic's stream's consumers apart from flume. */
-function positionsIn(manager: () => JetStreamManager): BroadcastPositions {
-	return {
-		has: async (position) => {
-			const stream = topicStreamName(position.subscription.topic);
-			for await (const { name } of manager().consumers.list(stream))
-				if (name === instancePositionName(position)) return true;
-			return false;
-		},
-	};
-}
 
 function elapsed(ms: number): Promise<void> {
 	const done = Promise.withResolvers<void>();
@@ -89,8 +59,8 @@ describe("NatsBroker under the fault scenarios", () => {
 
 	afterAll(() => inspector.close());
 
-	const storedEvents = storedEventsIn(() => manager);
-	const positions = positionsIn(() => manager);
+	const storedEvents = storedEventsIn((read) => read(manager));
+	const positions = positionsIn((read) => read(manager));
 
 	it.each([
 		{ interruptBeforeAck: false, interrupted: 0 },
@@ -141,6 +111,7 @@ describe("NatsBroker under the fault scenarios", () => {
 			confirmAgainWithinMs: 15_000,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,
+			positions,
 			fault: async () => {
 				proxy.refuseNew();
 				proxy.sever();
@@ -173,6 +144,7 @@ describe("NatsBroker under the fault scenarios", () => {
 			confirmAgainWithinMs: HALF_OPEN_CLOSED_WITHIN_MS + 10_000,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,
+			positions,
 			fault: async () => {
 				const dialsBefore = dials;
 				proxy.silence();
@@ -199,6 +171,7 @@ describe("NatsBroker under the fault scenarios", () => {
 			confirmAgainWithinMs: CONFIRM_AGAIN_WITHIN_MS,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,
+			positions,
 			fault: async () => {
 				proxy.holdNew();
 				proxy.sever();
@@ -290,8 +263,8 @@ describe("NatsBroker under the fault scenarios", () => {
 			const evidence = await revokedSubscriptionScenario({
 				topics,
 				settleWithinMs: 15_000,
-				storedEvents: storedEventsIn(() => readerManager),
-				positions: positionsIn(() => readerManager),
+				storedEvents: storedEventsIn((read) => read(readerManager)),
+				positions: positionsIn((read) => read(readerManager)),
 				broker: natsBroker({
 					servers: [server.url],
 					replicas: 1,

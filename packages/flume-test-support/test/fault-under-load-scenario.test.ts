@@ -12,10 +12,12 @@ import {
 	faultUnderLoadScenario,
 } from "../src/fault-under-load-scenario";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
+import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { LostEventsError } from "../src/lost-events-error";
 import { ReportedGapError } from "../src/reported-gap-error";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
+import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const LEASE_MS = 5_000;
 const OUTAGE_MS = 100;
@@ -40,6 +42,7 @@ function controlsOn(
 		confirmAgainWithinMs: 1_000,
 		broker: (instance) => server.connect(instance),
 		storedEvents: { has: async () => false },
+		positions: serverBroadcastPositions(server),
 		fault,
 	};
 }
@@ -235,6 +238,21 @@ describe(faultUnderLoadScenario, () => {
 			expect(failure).toEqual(
 				anError(ReportedGapError, { subscriptions: ["cache"] }),
 			);
+		});
+	});
+
+	describe("when the broker no longer holds the live instance's broadcast position", () => {
+		it("fails the run with that position", async () => {
+			const server = new FakeServer({ clock: new SystemClock() });
+
+			const failure = await rejectionOf(
+				faultUnderLoadScenario({
+					...controlsOn(server, async () => {}),
+					positions: { has: async () => false },
+				}),
+			);
+
+			expect(failure).toEqual(anError(LostBroadcastPositionError));
 		});
 	});
 

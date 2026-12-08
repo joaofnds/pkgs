@@ -5,9 +5,7 @@ import {
 	Topic,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { Envelope } from "@joaofnds/flume/testing";
 import {
-	BroadcastPositions,
 	deletedTopologyScenario,
 	deliveryEvidenceScenario,
 	FaultProxy,
@@ -17,18 +15,17 @@ import {
 	pausedHolderScenario,
 	pollUntil,
 	revokedSubscriptionScenario,
-	StoredEvents,
 } from "@joaofnds/flume-test-support";
-import { createClient, RESP_TYPES, SimpleError } from "redis";
+import { createClient, SimpleError } from "redis";
 import { redisBroker } from "../src/index";
 import {
 	PING_INTERVAL_MS,
 	READ_BLOCK_MS,
 	READ_SOCKET_TIMEOUT_MS,
 } from "../src/redis-connection";
-import { ENVELOPE_FIELD, topicStreamKey } from "../src/redis-keys";
-import { instancePositionGroup } from "../src/redis-position";
+import { topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
+import { positionsIn, storedEventsIn } from "./support/redis-reads";
 
 const random = new SystemRandom();
 const LEASE_MS = 5_000;
@@ -61,30 +58,8 @@ describe("RedisBroker under the fault scenarios", () => {
 		return clients.filter((client) => client.name === name).map(({ id }) => id);
 	}
 
-	/** Reads the topic's stream apart from flume. */
-	const storedEvents: StoredEvents = {
-		has: async ({ topic, eventId }) => {
-			const entries = await inspector
-				.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer })
-				.xRange(topicStreamKey(new Topic(topic)), "-", "+");
-			return (entries ?? []).some(
-				({ message }) =>
-					Envelope.parse(message[ENVELOPE_FIELD]).id.value === eventId,
-			);
-		},
-	};
-
-	/** Reads the topic's stream's groups apart from flume. */
-	const positions: BroadcastPositions = {
-		has: async (position) => {
-			const groups = await inspector.xInfoGroups(
-				topicStreamKey(position.subscription.topic),
-			);
-			return groups.some(
-				({ name }) => String(name) === instancePositionGroup(position),
-			);
-		},
-	};
+	const storedEvents = storedEventsIn((read) => read(inspector));
+	const positions = positionsIn((read) => read(inspector));
 
 	it.each([
 		{ interruptBeforeAck: false, interrupted: 0 },
@@ -134,6 +109,7 @@ describe("RedisBroker under the fault scenarios", () => {
 			confirmAgainWithinMs: 15_000,
 			broker: redisBroker({ url: proxy.url }),
 			storedEvents,
+			positions,
 			fault: async () => {
 				proxy.refuseNew();
 				proxy.sever();
@@ -189,6 +165,7 @@ describe("RedisBroker under the fault scenarios", () => {
 				confirmAgainWithinMs: READ_SOCKET_TIMEOUT_MS + 10_000,
 				broker: redisBroker({ url: proxy.url }),
 				storedEvents,
+				positions,
 				fault: async () => {
 					const name = halfOpen.silence(named);
 					const silenced = await connectionIdsNamed(name);
@@ -223,6 +200,7 @@ describe("RedisBroker under the fault scenarios", () => {
 			confirmAgainWithinMs: READ_SOCKET_TIMEOUT_MS + 5_000,
 			broker: redisBroker({ url: proxy.url }),
 			storedEvents,
+			positions,
 			fault: async () => {
 				const connections = proxy.activeConnections;
 				const dialsBefore = dials;

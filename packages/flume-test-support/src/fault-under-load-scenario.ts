@@ -9,10 +9,13 @@ import {
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
+import { BroadcastPositions } from "./broadcast-positions";
 import { ConnectedWatch } from "./connected-watch";
 import { DeliveryLedger, LedgerInstance } from "./delivery-ledger";
 import { EffectJournal, MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
+import { requireBroadcastPositionKept } from "./kept-broadcast-position";
+import { LedgerDestination } from "./ledger-destination";
 import { pollUntil } from "./poll-until";
 import { ReportedGapError } from "./reported-gap-error";
 import { runThenCleanUp } from "./run-then-clean-up";
@@ -26,6 +29,7 @@ export interface FaultUnderLoadControls {
 	readonly confirmAgainWithinMs: number;
 	readonly broker: BrokerFactory;
 	readonly storedEvents: StoredEvents;
+	readonly positions: BroadcastPositions;
 	/** Where the handler writes its effects. An in-memory journal by default. */
 	readonly journal?: EffectJournal;
 	/** Breaks the broker's connections, or the broker itself, and resolves once the broker serves again. */
@@ -46,7 +50,7 @@ export interface FaultUnderLoadEvidence {
 const EMIT_INTERVAL_MS = 20;
 const QUIET_MS = 1_000;
 
-/** Emits steadily through a broker whose connections fail, then recover. A competing and a broadcast subscription take every emit, and neither may report a gap. Every emit must settle, the broker must confirm emits again and the instance report itself connected within `confirmAgainWithinMs`, and every confirmed emit must take effect once within `deliverWithinMs`. */
+/** Emits steadily through a broker whose connections fail, then recover. A competing and a broadcast subscription take every emit, neither may report a gap, and the broker must still hold the broadcast position. Every emit must settle, the broker must confirm emits again and the instance report itself connected within `confirmAgainWithinMs`, and every confirmed emit must take effect once within `deliverWithinMs`. */
 export async function faultUnderLoadScenario(
 	controls: FaultUnderLoadControls,
 ): Promise<FaultUnderLoadEvidence> {
@@ -92,7 +96,7 @@ class FaultUnderLoadRun {
 			delivery: DeliveryMode.Competing,
 			journal: this.journal,
 		});
-		this.subscribe({
+		const cache = this.subscribe({
 			name: "cache",
 			delivery: DeliveryMode.Broadcast,
 			journal: new MemoryEffectJournal(),
@@ -105,7 +109,7 @@ class FaultUnderLoadRun {
 		const producer = new Producer(this.app, this.controls.topic, this.clock);
 
 		return runThenCleanUp(
-			() => this.run(watch, producer),
+			() => this.run(watch, producer, cache),
 			[
 				async () => {
 					watch.stop();
@@ -131,8 +135,8 @@ class FaultUnderLoadRun {
 		name: string;
 		delivery: DeliveryMode;
 		journal: EffectJournal;
-	}): void {
-		subscribeEffects({
+	}): LedgerDestination {
+		return subscribeEffects({
 			ledger: this.ledger,
 			app: this.app,
 			subscription: { topic: this.controls.topic, name },
@@ -144,6 +148,7 @@ class FaultUnderLoadRun {
 	private async run(
 		watch: ConnectedWatch,
 		producer: Producer,
+		cache: LedgerDestination,
 	): Promise<FaultUnderLoadEvidence> {
 		await pollUntil(
 			"an emit is confirmed before the fault",
@@ -170,6 +175,11 @@ class FaultUnderLoadRun {
 		});
 		const gapped = this.gappedSubscriptions();
 		if (gapped.length > 0) throw new ReportedGapError(gapped);
+		await requireBroadcastPositionKept(
+			this.controls.positions,
+			this.app,
+			cache,
+		);
 
 		return {
 			confirmedBeforeFault: this.confirmed(producer.keys.slice(0, faultStart)),

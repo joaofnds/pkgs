@@ -1,16 +1,19 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import { SystemRandom, Topic } from "@joaofnds/flume";
-import { Envelope } from "@joaofnds/flume/testing";
+import { SystemRandom } from "@joaofnds/flume";
 import {
 	ComposeProject,
 	FaultProxy,
 	faultUnderLoadScenario,
-	StoredEvents,
 } from "@joaofnds/flume-test-support";
-import { createClient, RESP_TYPES } from "redis";
+import { createClient } from "redis";
 import { redisBroker } from "../src/index";
-import { ENVELOPE_FIELD, topicStreamKey } from "../src/redis-keys";
+import {
+	positionsIn,
+	RedisClient,
+	RedisRead,
+	storedEventsIn,
+} from "./support/redis-reads";
 
 const RESTART_FILE = join(__dirname, "..", "restart.yaml");
 const random = new SystemRandom();
@@ -35,29 +38,18 @@ describe("RedisBroker across a restart of its server with its data", () => {
 		return `redis://${await server.address("redis", 6379)}`;
 	}
 
-	async function connectedInspector() {
-		const inspector = createClient({ url: await serverUrl() });
+	/** Reads the server as it is now, on a connection of its own. */
+	const readNow: RedisRead = async (read) => {
+		const inspector: RedisClient = createClient({ url: await serverUrl() });
 		await inspector.connect();
-		return inspector;
-	}
-
-	/** Reads the topic's stream apart from flume, on the server as it is now. */
-	const storedEvents: StoredEvents = {
-		has: async ({ topic, eventId }) => {
-			const inspector = await connectedInspector();
-			try {
-				const entries = await inspector
-					.withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer })
-					.xRange(topicStreamKey(new Topic(topic)), "-", "+");
-				return (entries ?? []).some(
-					({ message }) =>
-						Envelope.parse(message[ENVELOPE_FIELD]).id.value === eventId,
-				);
-			} finally {
-				inspector.destroy();
-			}
-		},
+		try {
+			return await read(inspector);
+		} finally {
+			inspector.destroy();
+		}
 	};
+	const storedEvents = storedEventsIn(readNow);
+	const positions = positionsIn(readNow);
 
 	it("resumes consuming and takes every confirmed emit to its effect once, keeping the live instance's broadcast position", async () => {
 		using proxy = await FaultProxy.start(await serverUrl());
@@ -69,6 +61,7 @@ describe("RedisBroker across a restart of its server with its data", () => {
 			confirmAgainWithinMs: 30_000,
 			broker: redisBroker({ url: proxy.url }),
 			storedEvents,
+			positions,
 			fault: async () => {
 				await server.stop("redis");
 				await server.start("redis");

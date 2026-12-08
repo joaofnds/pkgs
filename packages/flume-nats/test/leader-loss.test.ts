@@ -1,18 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
 import { SystemRandom, Topic } from "@joaofnds/flume";
-import { Envelope, MIN_LEASE_MS } from "@joaofnds/flume/testing";
+import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import {
 	faultUnderLoadScenario,
 	NatsCluster,
 	NatsClusterServer,
 	pollUntil,
-	StoredEvents,
 } from "@joaofnds/flume-test-support";
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import { connect, NatsConnection, TimeoutError } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import { topicStreamName } from "../src/nats-names";
+import { positionsIn, storedEventsIn } from "./support/jetstream-reads";
 
 const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
 const random = new SystemRandom();
@@ -81,19 +81,8 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 		expect(reply).toEqual(expect.objectContaining({ success: true }));
 	}
 
-	/** Reads the topic's stream apart from flume. */
-	const storedEvents: StoredEvents = {
-		has: async ({ topic, eventId }) => {
-			const stream = topicStreamName(new Topic(topic));
-			const { state } = await manager.streams.info(stream);
-			for (let seq = state.first_seq; seq <= state.last_seq; seq++) {
-				const stored = await manager.streams.getMessage(stream, { seq });
-				if (stored && Envelope.parse(stored.data).id.value === eventId)
-					return true;
-			}
-			return false;
-		},
-	};
+	const storedEvents = storedEventsIn((read) => read(manager));
+	const positions = positionsIn((read) => read(manager));
 
 	it("resumes consuming and takes every confirmed emit to its effect once, keeping the live instance's broadcast position", async () => {
 		const topic = `orders.${random.id()}`;
@@ -106,6 +95,7 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 			confirmAgainWithinMs: 30_000,
 			broker: natsBroker({ servers: urls, replicas: 3 }),
 			storedEvents,
+			positions,
 			fault: async () => {
 				const stream = topicStreamName(new Topic(topic));
 				const [leader] = await leadersOf(stream);

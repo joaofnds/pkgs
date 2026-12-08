@@ -1,17 +1,19 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import { SystemRandom, Topic } from "@joaofnds/flume";
-import { Envelope } from "@joaofnds/flume/testing";
+import { SystemRandom } from "@joaofnds/flume";
 import {
 	ComposeProject,
 	FaultProxy,
 	faultUnderLoadScenario,
-	StoredEvents,
 } from "@joaofnds/flume-test-support";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
-import { topicStreamName } from "../src/nats-names";
+import {
+	JetStreamRead,
+	positionsIn,
+	storedEventsIn,
+} from "./support/jetstream-reads";
 
 const RESTART_FILE = join(__dirname, "restart.yaml");
 const random = new SystemRandom();
@@ -36,25 +38,17 @@ describe("NatsBroker across a restart of its server with its data", () => {
 		return `nats://${await server.address("nats", 4222)}`;
 	}
 
-	/** Reads the topic's stream apart from flume, on the server as it is now. */
-	const storedEvents: StoredEvents = {
-		has: async ({ topic, eventId }) => {
-			const inspector = await connect({ servers: await serverUrl() });
-			try {
-				const manager = await jetstreamManager(inspector);
-				const stream = topicStreamName(new Topic(topic));
-				const { state } = await manager.streams.info(stream);
-				for (let seq = state.first_seq; seq <= state.last_seq; seq++) {
-					const stored = await manager.streams.getMessage(stream, { seq });
-					if (stored && Envelope.parse(stored.data).id.value === eventId)
-						return true;
-				}
-				return false;
-			} finally {
-				await inspector.close();
-			}
-		},
+	/** Reads the server as it is now, on a connection of its own. */
+	const readNow: JetStreamRead = async (read) => {
+		const inspector = await connect({ servers: await serverUrl() });
+		try {
+			return await read(await jetstreamManager(inspector));
+		} finally {
+			await inspector.close();
+		}
 	};
+	const storedEvents = storedEventsIn(readNow);
+	const positions = positionsIn(readNow);
 
 	it("resumes consuming and takes every confirmed emit to its effect once, keeping the live instance's broadcast position", async () => {
 		using proxy = await FaultProxy.start(await serverUrl());
@@ -66,6 +60,7 @@ describe("NatsBroker across a restart of its server with its data", () => {
 			confirmAgainWithinMs: 30_000,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,
+			positions,
 			fault: async () => {
 				await server.stop("nats");
 				await server.start("nats");
