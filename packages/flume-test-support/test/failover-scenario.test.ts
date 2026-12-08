@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { PublishUnknownError, SystemClock, Topic } from "@joaofnds/flume";
 import { FakeDeliveredMessage, FakeServer } from "@joaofnds/flume/testing";
 import { FailoverControls, failoverScenario } from "../src/failover-scenario";
+import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { tappedBroker } from "../src/tapped-broker";
 import { UnreplicatedDeliveryError } from "../src/unreplicated-delivery-error";
 import { anError } from "./an-error";
@@ -178,6 +179,25 @@ describe(failoverScenario, () => {
 				anError(UnreplicatedDeliveryError, { deliveryCount: 1, onReplica: 0 }),
 				0,
 			]);
+		}, 20_000);
+	});
+
+	describe("when the broker no longer holds the claimant's broadcast position", () => {
+		it("fails the run with that position", async () => {
+			const failure = await rejectionOf(
+				failoverScenario({
+					...controlsOn(new FakeServer({ clock: new SystemClock() })),
+					positions: { has: async () => false },
+				}),
+			);
+
+			expect(failure).toEqual(
+				anError(LostBroadcastPositionError, {
+					position: expect.objectContaining({
+						subscription: expect.objectContaining({ name: "cache" }),
+					}),
+				}),
+			);
 		}, 20_000);
 	});
 });
