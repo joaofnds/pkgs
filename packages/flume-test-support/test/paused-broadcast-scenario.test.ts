@@ -1,10 +1,13 @@
 import { describe, expect, it } from "bun:test";
-import { SystemClock } from "@joaofnds/flume";
+import { InstancePosition, SystemClock } from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
+import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import {
 	PausedBroadcastControls,
 	pausedBroadcastScenario,
 } from "../src/paused-broadcast-scenario";
+import { anError } from "./an-error";
+import { rejectionOf } from "./rejection-of";
 
 const LEASE_MS = 5_000;
 
@@ -57,4 +60,29 @@ describe(pausedBroadcastScenario, () => {
 			},
 		});
 	}, 20_000);
+
+	describe("when the pause also removes the live instance's position", () => {
+		it("rejects with the live instance's position", async () => {
+			const server = new FakeServer({ clock: new SystemClock() });
+			const controls = controlsOn(server);
+			let live: InstancePosition | undefined;
+
+			const run = pausedBroadcastScenario({
+				...controls,
+				pause: async (position) => {
+					await controls.pause(position);
+					const [other] = server.instancePositions(
+						position.subscription.topic,
+						0,
+					);
+					live = { ...position, instanceId: other.instanceId };
+					server.deleteInstancePosition(live);
+				},
+			});
+
+			expect(await rejectionOf(run)).toEqual(
+				anError(LostBroadcastPositionError, { position: live }),
+			);
+		}, 20_000);
+	});
 });

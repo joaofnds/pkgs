@@ -4,10 +4,8 @@ import {
 	InstancePosition,
 	JsonCodec,
 	Retention,
-	SubscriptionAddress,
 	SystemClock,
 	SystemRandom,
-	Topic,
 } from "@joaofnds/flume";
 import { BroadcastPositions } from "./broadcast-positions";
 import {
@@ -17,6 +15,10 @@ import {
 } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
+import {
+	positionOf,
+	requireBroadcastPositionKept,
+} from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
@@ -63,7 +65,7 @@ const QUIET_MS = 1_000;
 /** A topic this young is swept every 6 s, so the live instance observes the paused one's position often enough to remove it soon after the threshold. */
 const TOPIC_AGE_MS = 60_000;
 
-/** Pauses a broadcast instance until its position is removed, and resumes it. It must recreate the position, report a gap of unknown size, and take an event emitted afterwards along with the live instance. */
+/** Pauses a broadcast instance until its position is removed, and resumes it. It must recreate the position, report a gap of unknown size, and take an event emitted afterwards along with the live instance, which must keep its own position. */
 export async function pausedBroadcastScenario(
 	controls: PausedBroadcastControls,
 ): Promise<PausedBroadcastEvidence> {
@@ -108,7 +110,7 @@ class PausedBroadcastRun {
 		const { removedWithinMs, settleWithinMs, positions } = this.controls;
 		const other = await this.open("other");
 		const paused = await this.open("paused");
-		const position = positionOf(paused);
+		const position = positionOf(paused.app, paused.destination);
 		await this.takenByBoth(other, paused, BEFORE);
 
 		await this.controls.pause(position);
@@ -132,6 +134,7 @@ class PausedBroadcastRun {
 		);
 		await this.takenByBoth(other, paused, AFTER);
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
+		await requireBroadcastPositionKept(positions, other.app, other.destination);
 
 		return {
 			unknownGaps: this.unknownGaps(paused.app),
@@ -198,15 +201,4 @@ class PausedBroadcastRun {
 		this.running.push(app);
 		return { app, destination, journal };
 	}
-}
-
-function positionOf({ app, destination }: Opened): InstancePosition {
-	return {
-		subscription: new SubscriptionAddress({
-			topic: new Topic(destination.topic),
-			namespace: destination.namespace,
-			name: destination.subscription,
-		}),
-		instanceId: app.flume.instanceId,
-	};
 }
