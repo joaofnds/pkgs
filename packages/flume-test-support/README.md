@@ -155,8 +155,8 @@ stored event as one that must reach its effect.
 
 ## Fault scenarios
 
-`deliveryEvidenceScenario`, `faultUnderLoadScenario`, `pausedHolderScenario` and
-`pausedBroadcastScenario` run a whole fault
+`deliveryEvidenceScenario`, `faultUnderLoadScenario`, `pausedHolderScenario`,
+`pausedBroadcastScenario` and `revokedSubscriptionScenario` run a whole fault
 against an adapter and check it with a `DeliveryLedger`. The adapter supplies
 the broker and the fault, so each adapter's suite names the variants it runs and
 every runtime runs the same ones.
@@ -245,6 +245,12 @@ the subscription must report a gap of unknown size, and an event emitted
 afterwards must take effect at both instances. `removedWithinMs` must allow for
 the broadcast threshold, three leases, and the topic keeps a minute of messages
 so the live instance sweeps it every 6 s.
+
+The revoked-subscription scenario runs one instance with a subscription on each
+of `topics.revoked` and `topics.kept`, and `revoke` takes away the instance's
+rights to the first topic's resources while it runs. The revoked subscription
+must end, and `evidence.revoked.state` carries the cause it ended with. The
+kept one must stay running and take an event emitted afterwards.
 
 Each returns what it saw, so the test asserts outside any `finally`. When the
 run fails and stopping it fails too, both reject together in an

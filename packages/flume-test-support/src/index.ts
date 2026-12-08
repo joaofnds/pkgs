@@ -66,6 +66,11 @@ export {
 } from "./redis-reply-hold";
 export { ReportedGapError } from "./reported-gap-error";
 export { ReusedKeyError } from "./reused-key-error";
+export type {
+	RevokedSubscriptionControls,
+	RevokedSubscriptionEvidence,
+} from "./revoked-subscription-scenario";
+export { revokedSubscriptionScenario } from "./revoked-subscription-scenario";
 export type { StoredEvent, StoredEvents } from "./stored-events";
 export { UnnamedConnectionError } from "./unnamed-connection-error";
 export { UnquietLedgerError } from "./unquiet-ledger-error";
