@@ -65,7 +65,7 @@ describe(failoverScenario, () => {
 
 		expect(evidence).toEqual({
 			held: { deliveries: 2, effects: 1, parking: 0 },
-			extensionsAfterFailover: expect.arrayContaining(["fenced"]),
+			extensionsAfterFailover: ["fenced"],
 			holderAcknowledgements: 1,
 			heldPendingAfterAcknowledgement: 0,
 			repeatedAfterSettling: [],
