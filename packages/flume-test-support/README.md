@@ -201,9 +201,17 @@ const evidence = await faultUnderLoadScenario({
 The fault-under-load scenario emits every few milliseconds, runs `fault`, and
 requires an emit confirmed after it within `confirmAgainWithinMs` and every
 confirmed emit taking effect once within `deliverWithinMs`, which must exceed
-the lease. Its handler writes to an `EffectJournal`, one record per key with an
-id of its own, so a journal that writes twice fails the run with
-`multiple-effects`.
+the lease. Its competing subscription's handler writes to an `EffectJournal`,
+one record per key with an id of its own, so a journal that writes twice fails
+the run with `multiple-effects`. A broadcast subscription runs beside it, and
+the run fails with `ReportedGapError` when `status().gaps` counts any message
+for either, which is how a broadcast position removed while its instance lived
+shows: flume recreates the position, so no confirmed emit goes missing. A fault
+that keeps the instance off the broker past the broadcast threshold, three
+leases, removes the position by design, so such a test sets a lease long enough
+to keep the threshold past the fault. `evidence.connectedStates` lists each
+value `status()` gave for `connected`, in the order it changed, so a blip reads
+`[true, false, true]`.
 
 Both return what they saw, so the test asserts outside any `finally`. When the
 run fails and stopping it fails too, both reject together in an
