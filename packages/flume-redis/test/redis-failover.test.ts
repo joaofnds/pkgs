@@ -195,6 +195,7 @@ describe("RedisBroker across a failover", () => {
 			held: { deliveries: 3, effects: 1, parking: 0 },
 			extensionsAfterFailover: ["fenced"],
 			holderAcknowledgements: 1,
+			holderHandBacks: 0,
 			repeatedAfterSettling: [],
 			storedAfterFailover: true,
 		});

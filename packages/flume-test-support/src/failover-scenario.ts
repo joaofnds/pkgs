@@ -73,6 +73,8 @@ export interface FailoverEvidence {
 	readonly extensionsAfterFailover: readonly Hold[];
 	/** How many of the holder's acknowledgements of the held event the broker took. */
 	readonly holderAcknowledgements: number;
+	/** How many times the holder handed the held event back. */
+	readonly holderHandBacks: number;
 	/** Keys delivered again although the replica held their delivery settled when it stopped replicating. */
 	readonly repeatedAfterSettling: readonly string[];
 	/** Emits started once the failover was over that the broker stored. */
@@ -220,6 +222,7 @@ class FailoverRun {
 			extensionsAfterFailover:
 				this.settlements.extensionsAnsweredAfter(answeredBefore),
 			holderAcknowledgements: this.settlements.acknowledgements,
+			holderHandBacks: this.settlements.handBacks,
 			repeatedAfterSettling: this.repeated(settled),
 			storedAfterFailover: this.stored(producer.keys.slice(failoverEnd)),
 		};

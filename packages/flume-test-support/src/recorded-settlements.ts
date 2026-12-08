@@ -1,9 +1,10 @@
 import { DeliveredMessage, Hold } from "@joaofnds/flume";
 
-/** What a holder's extensions of its deliveries found, and how many of its acknowledgements the broker took. */
+/** What a holder's extensions of its deliveries found, how many of its acknowledgements the broker took, and how many times it handed a delivery back. */
 export class RecordedSettlements {
 	private readonly answers: Hold[] = [];
 	private acks = 0;
+	private nacks = 0;
 
 	/** What each extension found, in the order the broker answered them. */
 	get extensions(): readonly Hold[] {
@@ -25,6 +26,11 @@ export class RecordedSettlements {
 		return this.acks;
 	}
 
+	/** How many times the holder handed a delivery back, whatever the broker answered. */
+	get handBacks(): number {
+		return this.nacks;
+	}
+
 	/** `message`, recorded here as its holder settles it. */
 	record(message: DeliveredMessage): DeliveredMessage {
 		return {
@@ -37,7 +43,10 @@ export class RecordedSettlements {
 			storedAtMs: message.storedAtMs,
 			instanceId: message.instanceId,
 			park: (destination, frame) => message.park(destination, frame),
-			nack: (delayMs) => message.nack(delayMs),
+			nack: (delayMs) => {
+				this.nacks += 1;
+				return message.nack(delayMs);
+			},
 			extend: async () => {
 				const hold = await message.extend();
 				this.answers.push(hold);

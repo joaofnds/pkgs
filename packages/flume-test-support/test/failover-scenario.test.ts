@@ -221,7 +221,7 @@ function answeringStalledExtensionsFenced(
 }
 
 describe.concurrent(failoverScenario, () => {
-	it("reports the held delivery run by both holders, what the holder's extensions found after the failover, and its acknowledgement", async () => {
+	it("reports the held delivery run by both holders, what the holder's extensions found after the failover, its acknowledgement and its hand-backs", async () => {
 		const evidence = await failoverScenario(
 			controlsOn(new FakeServer({ clock: new SystemClock() })),
 		);
@@ -230,6 +230,7 @@ describe.concurrent(failoverScenario, () => {
 			held: { deliveries: 3, effects: 1, parking: 0 },
 			extensionsAfterFailover: ["fenced"],
 			holderAcknowledgements: 1,
+			holderHandBacks: 0,
 			repeatedAfterSettling: [],
 			storedAfterFailover: expect.any(Number),
 		});
