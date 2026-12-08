@@ -19,6 +19,7 @@ import { LedgerDestination } from "./ledger-destination";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
+import { unknownGapsOf } from "./unknown-gaps";
 
 export interface DeletedTopologyControls {
 	/** The topic whose stream and group the run deletes, and a topic it leaves in place. */
@@ -100,7 +101,7 @@ class DeletedTopologyRun {
 		);
 		await pollUntil(
 			"the subscription reports a gap of unknown size",
-			() => this.unknownGaps(app) > 0,
+			() => unknownGapsOf(app, destination) > 0,
 			settleWithinMs,
 		);
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
@@ -108,7 +109,7 @@ class DeletedTopologyRun {
 
 		return {
 			state: this.stateOf(app),
-			unknownGaps: this.unknownGaps(app),
+			unknownGaps: unknownGapsOf(app, destination),
 			before: this.ledger.counts(destination, BEFORE),
 		};
 	}
@@ -119,13 +120,6 @@ class DeletedTopologyRun {
 			.subscriptions.find(({ name }) => name === SUBSCRIPTION);
 		if (!found) throw new Error(`no subscription named ${SUBSCRIPTION}`);
 		return found.state;
-	}
-
-	private unknownGaps(app: LedgerInstance): number {
-		return app.flume
-			.status()
-			.gaps.filter(({ subscription }) => subscription === SUBSCRIPTION)
-			.reduce((total, gap) => total + gap.unknown.count, 0);
 	}
 
 	private subscribeKept(app: LedgerInstance): LedgerDestination {

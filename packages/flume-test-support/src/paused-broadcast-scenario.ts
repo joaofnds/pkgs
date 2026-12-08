@@ -24,6 +24,7 @@ import { LedgerDestination } from "./ledger-destination";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
+import { unknownGapsOf } from "./unknown-gaps";
 
 export type PausedBroadcastRole = "paused" | "other";
 
@@ -135,7 +136,7 @@ class PausedBroadcastRun {
 		);
 		await pollUntil(
 			"the subscription reports a gap of unknown size",
-			() => this.unknownGaps(paused.app) > 0,
+			() => unknownGapsOf(paused.app, paused.destination) > 0,
 			settleWithinMs,
 		);
 		await this.takenByBoth(other, paused, AFTER);
@@ -143,7 +144,7 @@ class PausedBroadcastRun {
 		await requireBroadcastPositionKept(positions, other.app, other.destination);
 
 		return {
-			unknownGaps: this.unknownGaps(paused.app),
+			unknownGaps: unknownGapsOf(paused.app, paused.destination),
 			before: this.counts(other, paused, BEFORE),
 			after: this.counts(other, paused, AFTER),
 		};
@@ -169,13 +170,6 @@ class PausedBroadcastRun {
 			paused: this.ledger.counts(paused.destination, key),
 			other: this.ledger.counts(other.destination, key),
 		};
-	}
-
-	private unknownGaps(app: LedgerInstance): number {
-		return app.flume
-			.status()
-			.gaps.filter(({ subscription }) => subscription === SUBSCRIPTION)
-			.reduce((total, gap) => total + gap.unknown.count, 0);
 	}
 
 	private async resume(): Promise<void> {

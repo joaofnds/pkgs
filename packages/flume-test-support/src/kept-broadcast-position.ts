@@ -3,6 +3,7 @@ import { BroadcastPositions } from "./broadcast-positions";
 import { LedgerInstance } from "./delivery-ledger";
 import { LedgerDestination } from "./ledger-destination";
 import { LostBroadcastPositionError } from "./lost-broadcast-position-error";
+import { unknownGapsOf } from "./unknown-gaps";
 
 /** The broadcast position the instance reads the destination's events from. */
 export function positionOf(
@@ -26,16 +27,6 @@ export async function requireBroadcastPositionKept(
 	destination: LedgerDestination,
 ): Promise<void> {
 	const position = positionOf(app, destination);
-	const recreated = app.flume
-		.status()
-		.gaps.some(
-			(gap) =>
-				gap.topic === destination.topic &&
-				gap.namespace === destination.namespace &&
-				gap.subscription === destination.subscription &&
-				gap.unknown.count > 0,
-		);
-
-	if (recreated || !(await positions.has(position)))
+	if (unknownGapsOf(app, destination) > 0 || !(await positions.has(position)))
 		throw new LostBroadcastPositionError(position);
 }
