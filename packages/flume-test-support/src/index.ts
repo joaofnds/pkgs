@@ -2,6 +2,13 @@ export type { ComposeProjectOptions } from "./compose-project";
 export { ComposeProject } from "./compose-project";
 export { ConditionUnmetError } from "./condition-unmet-error";
 export type {
+	DeliveryEvidence,
+	DeliveryEvidenceControls,
+	DeliveryEvidencePhase,
+} from "./delivery-evidence-scenario";
+export { deliveryEvidenceScenario } from "./delivery-evidence-scenario";
+export type {
+	LedgerCounts,
 	LedgerEmission,
 	LedgerEmitOptions,
 	LedgerInstance,
@@ -11,10 +18,17 @@ export type {
 	LedgerSubscription,
 } from "./delivery-ledger";
 export { DeliveryLedger } from "./delivery-ledger";
+export type { EffectJournal } from "./effect-journal";
+export { MemoryEffectJournal } from "./effect-journal";
 export { outcomeOf, tally } from "./emit-outcomes";
 export type { ConnectionFilter } from "./fault-proxy";
 export { FaultProxy } from "./fault-proxy";
 export { HeldHandler } from "./held-handler";
+export type {
+	HungConnectionControls,
+	HungConnectionEvidence,
+} from "./hung-connection-scenario";
+export { hungConnectionScenario } from "./hung-connection-scenario";
 export type { LedgerDestination } from "./ledger-destination";
 export type {
 	LedgerEvidenceFailure,
