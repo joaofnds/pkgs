@@ -130,7 +130,8 @@ export async function hungConnectionScenario(
 /** Emits a new key every few milliseconds until stopped, and settles every emit it started. */
 class Producer {
 	readonly keys: string[] = [];
-	private readonly emits: Promise<void>[] = [];
+	/** Each emit's failure that came from something other than the publish, handled as the emit starts so a refusal never goes unhandled. */
+	private readonly failures: Promise<readonly unknown[]>[] = [];
 	private readonly stopped = Promise.withResolvers<void>();
 	private readonly running: Promise<void>;
 	private stopping?: Promise<readonly unknown[]>;
@@ -152,11 +153,7 @@ class Producer {
 	private async settle(): Promise<readonly unknown[]> {
 		this.stopped.resolve();
 		await this.running;
-		return (await Promise.allSettled(this.emits)).flatMap((settled) =>
-			settled.status === "rejected" && !isPublishFailure(settled.reason)
-				? [settled.reason]
-				: [],
-		);
+		return (await Promise.all(this.failures)).flat();
 	}
 
 	private async produce(): Promise<void> {
@@ -167,8 +164,13 @@ class Producer {
 		while (producing) {
 			const key = `e${this.keys.length}`;
 			this.keys.push(key);
-			this.emits.push(
-				this.app.emit({ topic: this.topic, key }, { allowRedelivery: true }),
+			this.failures.push(
+				this.app
+					.emit({ topic: this.topic, key }, { allowRedelivery: true })
+					.then(
+						() => [],
+						(error: unknown) => (isPublishFailure(error) ? [] : [error]),
+					),
 			);
 			const interval = Promise.withResolvers<void>();
 			const cancel = this.clock.after(EMIT_INTERVAL_MS, interval.resolve);

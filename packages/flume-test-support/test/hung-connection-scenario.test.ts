@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { SystemClock } from "@joaofnds/flume";
-import { FakeServer } from "@joaofnds/flume/testing";
+import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import { EffectJournal } from "../src/effect-journal";
 import {
 	HungConnectionControls,
@@ -24,6 +24,25 @@ function controlsOn(
 		broker: (instance) => server.connect(instance),
 		storedEvents: { has: async () => false },
 		hang,
+	};
+}
+
+/** Connects to `server`, and resolves `refused` once the broker refuses a publish. */
+function refusalsObserved(
+	server: FakeServer,
+	refused: PromiseWithResolvers<void>,
+	connected: FakeBroker[],
+): HungConnectionControls["broker"] {
+	return (instance) => {
+		const broker = server.connect(instance);
+		const publish = broker.publish.bind(broker);
+		broker.publish = (...args) =>
+			publish(...args).catch((error: unknown) => {
+				refused.resolve();
+				throw error;
+			});
+		connected.push(broker);
+		return broker;
 	};
 }
 
@@ -121,6 +140,26 @@ describe(hungConnectionScenario, () => {
 					],
 				}),
 			);
+		});
+	});
+
+	describe("when the broker refuses emits during the hang", () => {
+		it("reports each confirmed emit taking effect once", async () => {
+			const server = new FakeServer({ clock: new SystemClock() });
+			const refused = Promise.withResolvers<void>();
+			const connected: FakeBroker[] = [];
+
+			const { confirmedBeforeHang, confirmedAfterHang, effects } =
+				await hungConnectionScenario({
+					...controlsOn(server, async () => {
+						for (const broker of connected) broker.dropConnection();
+						await refused.promise;
+						for (const broker of connected) broker.restoreConnection();
+					}),
+					broker: refusalsObserved(server, refused, connected),
+				});
+
+			expect(effects).toBe(confirmedBeforeHang + confirmedAfterHang);
 		});
 	});
 });
