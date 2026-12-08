@@ -83,6 +83,39 @@ describe(NatsCluster, () => {
 		});
 	});
 
+	it("refuses connections to a killed server, and serves it again with its streams once it starts", async () => {
+		await using n1 = await connectedTo("n1");
+		await (
+			await jetstreamManager(n1)
+		).streams.add({
+			name: "killed",
+			subjects: ["killed.>"],
+			num_replicas: 3,
+		});
+		await jetstream(n1).publish("killed.kept", "kept");
+		const killedUrl = await cluster.url("n2");
+		await cluster.kill("n2");
+		const whileKilled = await rejectionOf(
+			connect({ servers: killedUrl, reconnect: false, timeout: 1_000 }),
+		);
+
+		await cluster.start("n2");
+
+		await using n2 = await connectedTo("n2");
+		const kept = await (
+			await jetstreamManager(n2)
+		).streams.getMessage("killed", { seq: 1 });
+		expect({
+			whileKilled,
+			server: n2.info?.server_name,
+			kept: kept?.string(),
+		}).toEqual({
+			whileKilled: expect.any(ConnectionError),
+			server: "n2",
+			kept: "kept",
+		});
+	});
+
 	it("holds a paused server's replies until it unpauses", async () => {
 		await using nc = await connectedTo("n2");
 		await cluster.pause("n2");
