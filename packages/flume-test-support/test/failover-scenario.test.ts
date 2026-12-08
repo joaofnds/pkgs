@@ -88,7 +88,7 @@ function publishingAfterFailover(
 	};
 }
 
-describe(failoverScenario, () => {
+describe.concurrent(failoverScenario, () => {
 	it("reports the held delivery run by both holders, what the holder's extensions found after the failover, and its acknowledgement", async () => {
 		const evidence = await failoverScenario(
 			controlsOn(new FakeServer({ clock: new SystemClock() })),
