@@ -3,6 +3,11 @@ export type { ComposeProjectOptions } from "./compose-project";
 export { ComposeProject } from "./compose-project";
 export { ConditionUnmetError } from "./condition-unmet-error";
 export type {
+	DeletedTopologyControls,
+	DeletedTopologyEvidence,
+} from "./deleted-topology-scenario";
+export { deletedTopologyScenario } from "./deleted-topology-scenario";
+export type {
 	DeliveryEvidence,
 	DeliveryEvidenceControls,
 	DeliveryEvidencePhase,
