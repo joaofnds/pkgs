@@ -1,0 +1,70 @@
+import { describe, expect, it } from "bun:test";
+import { SystemClock, Topic } from "@joaofnds/flume";
+import { FakeDeliveredMessage, FakeServer } from "@joaofnds/flume/testing";
+import { FailoverControls, failoverScenario } from "../src/failover-scenario";
+import { tappedBroker } from "../src/tapped-broker";
+import { serverBroadcastPositions } from "./server-broadcast-positions";
+
+const LEASE_MS = 5_000;
+const TOPIC = new Topic("orders");
+
+/** Runs the scenario on a fake server standing for the old primary and the replica both. The stall holds every extension the holder asks for until it resumes, so its lease ends as a stalled process's does, and the replica holds each delivery at the count the holder saw until the failover, after which it holds none pending. */
+function controlsOn(server: FakeServer): FailoverControls {
+	const held: FakeDeliveredMessage[] = [];
+	const releases: (() => void)[] = [];
+	const holderCounts = new Map<string, number>();
+	let failedOver = false;
+
+	return {
+		topic: TOPIC.name,
+		leaseMs: LEASE_MS,
+		settleWithinMs: LEASE_MS + 2_000,
+		runOnForMs: 100,
+		storedEvents: { has: async () => false },
+		positions: serverBroadcastPositions(server),
+		broker: (role) => (instance) => {
+			const broker = server.connect(instance);
+			if (role === "claimant") return broker;
+
+			return tappedBroker(broker, {
+				delivered: (_sub, message) => {
+					if (message instanceof FakeDeliveredMessage) {
+						held.push(message);
+						holderCounts.set(message.id, message.deliveryCount);
+					}
+					return message;
+				},
+			});
+		},
+		stopReplication: async () => {},
+		deliveryCountOnReplica: async ({ messageId }) =>
+			failedOver ? 0 : (holderCounts.get(messageId) ?? 0),
+		settledOnReplica: async () => [],
+		stallHolder: async () => {
+			for (const message of held) releases.push(message.holdExtensionReplies());
+		},
+		resumeHolder: async () => {
+			for (const release of releases.splice(0)) release();
+		},
+		failover: async () => {
+			failedOver = true;
+		},
+	};
+}
+
+describe(failoverScenario, () => {
+	it("reports the held delivery run by both holders, what the holder's extensions found after the failover, and its acknowledgement", async () => {
+		const evidence = await failoverScenario(
+			controlsOn(new FakeServer({ clock: new SystemClock() })),
+		);
+
+		expect(evidence).toEqual({
+			held: { deliveries: 2, effects: 1, parking: 0 },
+			extensionsAfterFailover: expect.arrayContaining(["fenced"]),
+			holderAcknowledgements: 1,
+			heldPendingAfterAcknowledgement: 0,
+			repeatedAfterSettling: [],
+			storedAfterFailover: expect.any(Number),
+		});
+	}, 20_000);
+});

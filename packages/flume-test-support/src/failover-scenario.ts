@@ -1,0 +1,352 @@
+import {
+	BrokerFactory,
+	DeliveredMessage,
+	DeliveryMode,
+	Hold,
+	JsonCodec,
+	SystemClock,
+	SystemRandom,
+} from "@joaofnds/flume";
+import { Envelope } from "@joaofnds/flume/testing";
+import { BroadcastPositions } from "./broadcast-positions";
+import {
+	DeliveryLedger,
+	LedgerCounts,
+	LedgerInstance,
+} from "./delivery-ledger";
+import { MemoryEffectJournal } from "./effect-journal";
+import { subscribeEffects } from "./effect-subscription";
+import { elapsed } from "./elapsed";
+import { HeldHandler } from "./held-handler";
+import { requireBroadcastPositionKept } from "./kept-broadcast-position";
+import { LedgerDestination } from "./ledger-destination";
+import { ledgerKeyOf } from "./ledger-key";
+import { pollUntil } from "./poll-until";
+import { RecordedSettlements } from "./recorded-settlements";
+import { runThenCleanUp } from "./run-then-clean-up";
+import { SteadyProducer } from "./steady-producer";
+import { StoredEvents } from "./stored-events";
+import { tappedBroker } from "./tapped-broker";
+
+export type FailoverRole = "holder" | "claimant";
+
+/** One delivery a subscription holds pending. */
+export interface PendingDelivery {
+	readonly destination: LedgerDestination;
+	readonly messageId: string;
+}
+
+export interface FailoverControls {
+	readonly topic: string;
+	readonly leaseMs: number;
+	/** How long each step may take. It must exceed the lease, since the claimant takes the held event only once the holder's lease ends. */
+	readonly settleWithinMs: number;
+	/** How long the run goes on once the failover is over, before it checks every emit. */
+	readonly runOnForMs: number;
+	/** Reads the new primary, which the run does only once the failover is over. */
+	readonly storedEvents: StoredEvents;
+	readonly positions: BroadcastPositions;
+	/** The broker each instance reaches through its own endpoint: the holder, stalled while its handler holds an event, and the claimant, which takes the event over and emits the load. */
+	broker(role: FailoverRole): BrokerFactory;
+	/** Stops the replica replicating, so it keeps what it held at that moment. */
+	stopReplication(): Promise<void>;
+	/** The delivery count the replica holds for a pending delivery, and 0 when it holds it settled or not at all. */
+	deliveryCountOnReplica(delivery: PendingDelivery): Promise<number>;
+	/** The id of each message the replica holds as delivered to the destination and settled. */
+	settledOnReplica(destination: LedgerDestination): Promise<readonly string[]>;
+	/** Stops the holder's traffic both ways, as a process its host pauses sends and reads nothing. */
+	stallHolder(): Promise<void>;
+	/** Lets the holder's traffic through its endpoint again. */
+	resumeHolder(): Promise<void>;
+	/** Promotes the replica in place of a primary that stopped answering, and resolves once every endpoint forwards to it. */
+	failover(): Promise<void>;
+}
+
+export interface FailoverEvidence {
+	/** What the ledger saw for the event the holder held. */
+	readonly held: LedgerCounts;
+	/** What each extension the holder asked for found once the failover was over. */
+	readonly extensionsAfterFailover: readonly Hold[];
+	/** How often the holder acknowledged the held event. */
+	readonly holderAcknowledgements: number;
+	/** The delivery count the new primary holds for the held event once the holder acknowledged it, 0 when the acknowledgement took. */
+	readonly heldPendingAfterAcknowledgement: number;
+	/** Keys delivered again although the replica held their delivery settled when it stopped replicating. */
+	readonly repeatedAfterSettling: readonly string[];
+	/** Emits started once the failover was over that the broker stored. */
+	readonly storedAfterFailover: number;
+}
+
+const HELD = "held";
+const SUBSCRIPTION = "receipt";
+const BROADCAST = "cache";
+const NAMESPACE = "failover";
+const QUIET_MS = 1_000;
+
+/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The run fails unless the replica holds it so, and reports what the holder found on the new primary, and each delivery repeated that the replica held settled. Every emit must settle, every stored one take effect, and the claimant keep its broadcast position. */
+export async function failoverScenario(
+	controls: FailoverControls,
+): Promise<FailoverEvidence> {
+	if (controls.settleWithinMs <= controls.leaseMs)
+		throw new RangeError(
+			"the settle bound must exceed the lease, since the claimant takes the held event only once the holder's lease ends",
+		);
+
+	return new FailoverRun(controls).result();
+}
+
+class FailoverRun {
+	private readonly clock = new SystemClock();
+	private readonly codec = new JsonCodec();
+	private readonly journal = new MemoryEffectJournal();
+	private readonly handler = new HeldHandler();
+	private readonly settlements = new RecordedSettlements();
+	private readonly ledger: DeliveryLedger;
+	private readonly keysById = new Map<string, string>();
+	private readonly failedOver = Promise.withResolvers<void>();
+	private readonly running: LedgerInstance[] = [];
+	private heldMessage?: DeliveredMessage;
+	private producer?: SteadyProducer;
+
+	constructor(private readonly controls: FailoverControls) {
+		this.ledger = new DeliveryLedger({
+			clock: this.clock,
+			random: new SystemRandom(),
+			storedEvents: {
+				has: async (query) => {
+					await this.failedOver.promise;
+					return controls.storedEvents.has(query);
+				},
+			},
+		});
+	}
+
+	result(): Promise<FailoverEvidence> {
+		return runThenCleanUp(
+			() => this.run(),
+			[
+				async () => this.handler.release(),
+				async () => this.failedOver.resolve(),
+				async () => {
+					await this.producer?.stop();
+				},
+				async () => {
+					for (const app of this.running.splice(0)) await app.flume.stop();
+				},
+			],
+		);
+	}
+
+	private async run(): Promise<FailoverEvidence> {
+		const holder = this.open("holder");
+		const receipt = this.subscribeReceipt(holder, "holder");
+		await this.start(holder);
+		await this.holdEvent(holder);
+
+		const claimant = this.open("claimant");
+		this.subscribeReceipt(claimant, "claimant");
+		const cache = this.subscribeBroadcast(claimant);
+		await this.start(claimant);
+		const producer = await this.loadFrom(claimant);
+
+		await this.controls.stopReplication();
+		const heldDelivery = await this.requireReplicaHoldsHeld(receipt);
+		const settled = [
+			...(await this.controls.settledOnReplica(receipt)),
+			...(await this.controls.settledOnReplica(cache)),
+		];
+
+		await this.controls.stallHolder();
+		await pollUntil(
+			"the claimant takes the held event to its effect",
+			() => this.journal.records(HELD).length > 0,
+			this.controls.settleWithinMs,
+		);
+
+		await this.controls.failover();
+		this.failedOver.resolve();
+		const failoverEnd = producer.keys.length;
+		const askedBefore = await this.resumeHolder();
+		const heldPendingAfterAcknowledgement =
+			await this.controls.deliveryCountOnReplica(heldDelivery);
+
+		await elapsed(this.controls.runOnForMs, this.clock);
+		await producer.stop();
+		await this.ledger.verify({
+			within: this.controls.settleWithinMs,
+			quietFor: QUIET_MS,
+		});
+		await requireBroadcastPositionKept(
+			this.controls.positions,
+			claimant,
+			cache,
+		);
+
+		return {
+			held: this.ledger.counts(receipt, HELD),
+			extensionsAfterFailover:
+				this.settlements.extensionsAskedAfter(askedBefore),
+			holderAcknowledgements: this.settlements.acknowledgements,
+			heldPendingAfterAcknowledgement,
+			repeatedAfterSettling: this.repeated(settled, [receipt, cache]),
+			storedAfterFailover: this.stored(producer.keys.slice(failoverEnd)),
+		};
+	}
+
+	private async holdEvent(holder: LedgerInstance): Promise<void> {
+		await holder.emit(
+			{ topic: this.controls.topic, key: HELD },
+			{ allowRedelivery: true },
+		);
+		await pollUntil(
+			"the holder's handler runs",
+			() => this.handler.running > 0,
+			this.controls.settleWithinMs,
+		);
+	}
+
+	private async loadFrom(claimant: LedgerInstance): Promise<SteadyProducer> {
+		const producer = new SteadyProducer(
+			claimant,
+			this.controls.topic,
+			this.clock,
+		);
+		this.producer = producer;
+		await pollUntil(
+			"an emit is confirmed before the replica stops replicating",
+			() => this.stored(producer.keys) > 0,
+			this.controls.settleWithinMs,
+		);
+		return producer;
+	}
+
+	/** Resumes the holder, waits for an extension it asks for afterwards to be answered, then lets its handler finish and waits for its acknowledgement. Returns how many extensions it had asked for before it resumed. */
+	private async resumeHolder(): Promise<number> {
+		const askedBefore = this.settlements.extensionsAsked;
+		await this.controls.resumeHolder();
+		await pollUntil(
+			"an extension the holder asks for after the failover is answered",
+			() => this.settlements.extensionsAskedAfter(askedBefore).length > 0,
+			this.controls.settleWithinMs,
+		);
+		this.handler.release();
+		await pollUntil(
+			"the holder acknowledges the held event",
+			() => this.settlements.acknowledgements > 0,
+			this.controls.settleWithinMs,
+		);
+		return askedBefore;
+	}
+
+	private async requireReplicaHoldsHeld(
+		receipt: LedgerDestination,
+	): Promise<PendingDelivery> {
+		const held = this.requireHeldMessage();
+		const delivery = { destination: receipt, messageId: held.id };
+		await this.requireReplicaHolds(delivery, held.deliveryCount);
+		return delivery;
+	}
+
+	private requireHeldMessage(): DeliveredMessage {
+		if (this.heldMessage === undefined)
+			throw new Error("the holder recorded no delivery of the held event");
+
+		return this.heldMessage;
+	}
+
+	private async requireReplicaHolds(
+		delivery: PendingDelivery,
+		deliveryCount: number,
+	): Promise<void> {
+		const onReplica = await this.controls.deliveryCountOnReplica(delivery);
+		if (onReplica !== deliveryCount)
+			throw new Error(
+				`the replica holds the held event at count ${onReplica}, not the holder's ${deliveryCount}`,
+			);
+	}
+
+	private repeated(
+		settledIds: readonly string[],
+		destinations: readonly LedgerDestination[],
+	): string[] {
+		const repeated = new Set<string>();
+		for (const id of settledIds) {
+			const key = this.keysById.get(id);
+			if (key === undefined) continue;
+
+			for (const destination of destinations)
+				if (this.ledger.counts(destination, key).deliveries > 1)
+					repeated.add(key);
+		}
+		return [...repeated];
+	}
+
+	private stored(keys: readonly string[]): number {
+		return keys.filter((key) => {
+			const outcome = this.ledger.outcome({ topic: this.controls.topic, key });
+			return outcome === "confirmed" || outcome === "found";
+		}).length;
+	}
+
+	private open(role: FailoverRole): LedgerInstance {
+		const broker = this.controls.broker(role);
+		const app = this.ledger.instance({
+			namespace: NAMESPACE,
+			broker: (instance) =>
+				tappedBroker(broker(instance), {
+					delivered: (_sub, message) => this.delivered(role, message),
+				}),
+			codec: this.codec,
+		});
+		app.flume.topic(this.controls.topic);
+		return app;
+	}
+
+	private delivered(
+		role: FailoverRole,
+		message: DeliveredMessage,
+	): DeliveredMessage {
+		const key = ledgerKeyOf(
+			this.codec.decode(Envelope.parse(message.body).payload),
+		);
+		this.keysById.set(message.id, key);
+		if (role !== "holder" || key !== HELD) return message;
+
+		this.heldMessage ??= message;
+		return this.settlements.record(message);
+	}
+
+	private subscribeReceipt(
+		app: LedgerInstance,
+		role: FailoverRole,
+	): LedgerDestination {
+		return subscribeEffects({
+			ledger: this.ledger,
+			app,
+			subscription: { topic: this.controls.topic, name: SUBSCRIPTION },
+			journal: this.journal,
+			options: { leaseMs: this.controls.leaseMs },
+			beforeEffect: async (key) => {
+				if (role === "holder" && key === HELD) await this.handler.handle();
+			},
+		});
+	}
+
+	private subscribeBroadcast(app: LedgerInstance): LedgerDestination {
+		return subscribeEffects({
+			ledger: this.ledger,
+			app,
+			subscription: { topic: this.controls.topic, name: BROADCAST },
+			journal: new MemoryEffectJournal(),
+			options: {
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: this.controls.leaseMs,
+			},
+		});
+	}
+
+	private async start(app: LedgerInstance): Promise<void> {
+		await app.flume.start();
+		this.running.push(app);
+	}
+}
