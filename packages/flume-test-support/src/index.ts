@@ -43,6 +43,11 @@ export type {
 	LedgerEvidenceProblem,
 } from "./ledger-evidence-error";
 export { LedgerEvidenceError } from "./ledger-evidence-error";
+export type {
+	LongOutageControls,
+	LongOutageEvidence,
+} from "./long-outage-scenario";
+export { longOutageScenario } from "./long-outage-scenario";
 export { LostEventsError } from "./lost-events-error";
 export { MalformedFrameError } from "./malformed-frame-error";
 export type { NatsClusterServer } from "./nats-cluster";
