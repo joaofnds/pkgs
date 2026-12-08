@@ -29,9 +29,11 @@ function controlsOn(server: FakeServer): PausedHolderControls {
 			const broker = server.connect(instance);
 			if (role === "other") return broker;
 
-			return tappedBroker(broker, (_sub, message) => {
-				if (message instanceof FakeDeliveredMessage) held.push(message);
-				return message;
+			return tappedBroker(broker, {
+				delivered: (_sub, message) => {
+					if (message instanceof FakeDeliveredMessage) held.push(message);
+					return message;
+				},
 			});
 		},
 		pause: async () => {

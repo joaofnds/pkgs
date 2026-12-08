@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	DeliveryMode,
 	JsonCodec,
-	SystemClock,
+	Retention,
 	SystemRandom,
 } from "@joaofnds/flume";
-import { FakeServer } from "@joaofnds/flume/testing";
+import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { DeliveryLedger, LedgerInstance } from "../src/delivery-ledger";
 import {
 	positionOf,
@@ -19,16 +19,22 @@ import { rejectionOf } from "./rejection-of";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const TOPIC = "orders";
+/** A topic this young is swept every 6 s, and each sweep reads the gaps every instance of the topic's subscriptions recorded. */
+const TOPIC_AGE_MS = 60_000;
+const SWEEP_PERIOD_MS = 6_000;
 
 describe(requireBroadcastPositionKept, () => {
+	let clock: FakeClock;
 	let server: FakeServer;
+	let ledger: DeliveryLedger;
 	let app: LedgerInstance;
 	let destination: LedgerDestination;
 
 	beforeEach(async () => {
-		server = new FakeServer({ clock: new SystemClock() });
-		const ledger = new DeliveryLedger({
-			clock: new SystemClock(),
+		clock = new FakeClock();
+		server = new FakeServer({ clock });
+		ledger = new DeliveryLedger({
+			clock,
 			random: new SystemRandom(),
 			storedEvents: { has: async () => false },
 		});
@@ -37,7 +43,9 @@ describe(requireBroadcastPositionKept, () => {
 			broker: (instance) => server.connect(instance),
 			codec: new JsonCodec(),
 		});
-		app.flume.topic(TOPIC);
+		app.flume.topic(TOPIC, {
+			retention: Retention.window({ maxAgeMs: TOPIC_AGE_MS }),
+		});
 		destination = app.subscribe(
 			{ topic: TOPIC, name: "cache" },
 			{ delivery: DeliveryMode.Broadcast },
@@ -97,6 +105,47 @@ describe(requireBroadcastPositionKept, () => {
 					position: positionOf(app, destination),
 				}),
 			);
+		});
+	});
+
+	describe("when another instance of the subscription recreated its own position", () => {
+		let other: LedgerInstance;
+
+		beforeEach(async () => {
+			other = ledger.instance({
+				namespace: "ns",
+				broker: (instance) => server.connect(instance),
+				codec: new JsonCodec(),
+			});
+			other.flume.topic(TOPIC, {
+				retention: Retention.window({ maxAgeMs: TOPIC_AGE_MS }),
+			});
+			const otherDestination = other.subscribe(
+				{ topic: TOPIC, name: "cache" },
+				{ delivery: DeliveryMode.Broadcast },
+			);
+			await other.flume.start();
+			server.deleteInstancePosition(positionOf(other, otherDestination));
+			clock.advance(SWEEP_PERIOD_MS);
+			await pollUntil(
+				"the instance reads the other instance's gap",
+				() => app.flume.status().gaps.some((gap) => gap.unknown.count > 0),
+				5_000,
+			);
+		});
+
+		afterEach(async () => {
+			await other.flume.stop();
+		});
+
+		it("accepts the instance's own position", async () => {
+			const kept = requireBroadcastPositionKept(
+				serverBroadcastPositions(server),
+				app,
+				destination,
+			);
+
+			expect(await kept).toBeUndefined();
 		});
 	});
 });

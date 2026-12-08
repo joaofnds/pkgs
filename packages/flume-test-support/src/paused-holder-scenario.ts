@@ -163,9 +163,9 @@ class PausedHolderRun {
 			broker:
 				role === "paused"
 					? (instance) =>
-							tappedBroker(broker(instance), (_sub, message) =>
-								this.settlements.record(message),
-							)
+							tappedBroker(broker(instance), {
+								delivered: (_sub, message) => this.settlements.record(message),
+							})
 					: broker,
 			codec: this.codec,
 		});
