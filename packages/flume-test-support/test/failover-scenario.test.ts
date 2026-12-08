@@ -120,6 +120,23 @@ describe.concurrent(failoverScenario, () => {
 		expect(evidence.repeatedAfterSettling).toEqual(["held"]);
 	}, 20_000);
 
+	it("reports no key delivered again only to a destination other than the one that held it settled", async () => {
+		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+		const settled: string[] = [];
+
+		const evidence = await failoverScenario({
+			...controls,
+			deliveryCountOnReplica: async (delivery) => {
+				settled.push(delivery.messageId);
+				return controls.deliveryCountOnReplica(delivery);
+			},
+			settledOnReplica: async (destination) =>
+				destination.subscription === "cache" ? settled : [],
+		});
+
+		expect(evidence.repeatedAfterSettling).toEqual([]);
+	}, 20_000);
+
 	it("reads stored events only once the failover is over", async () => {
 		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
 		const reads: string[] = [];

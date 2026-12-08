@@ -152,10 +152,10 @@ class FailoverRun {
 
 		await this.controls.stopReplication();
 		const heldDelivery = await this.requireReplicaHoldsHeld(receipt);
-		const settled = [
-			...(await this.controls.settledOnReplica(receipt)),
-			...(await this.controls.settledOnReplica(cache)),
-		];
+		const settled = new Map([
+			[receipt, await this.controls.settledOnReplica(receipt)],
+			[cache, await this.controls.settledOnReplica(cache)],
+		]);
 
 		await this.controls.stallHolder();
 		await pollUntil(
@@ -189,7 +189,7 @@ class FailoverRun {
 				this.settlements.extensionsAskedAfter(askedBefore),
 			holderAcknowledgements: this.settlements.acknowledgements,
 			heldPendingAfterAcknowledgement,
-			repeatedAfterSettling: this.repeated(settled, [receipt, cache]),
+			repeatedAfterSettling: this.repeated(settled),
 			storedAfterFailover: this.stored(producer.keys.slice(failoverEnd)),
 		};
 	}
@@ -264,18 +264,17 @@ class FailoverRun {
 	}
 
 	private repeated(
-		settledIds: readonly string[],
-		destinations: readonly LedgerDestination[],
+		settled: ReadonlyMap<LedgerDestination, readonly string[]>,
 	): string[] {
 		const repeated = new Set<string>();
-		for (const id of settledIds) {
-			const key = this.keysById.get(id);
-			if (key === undefined) continue;
+		for (const [destination, ids] of settled)
+			for (const id of ids) {
+				const key = this.keysById.get(id);
+				if (key === undefined) continue;
 
-			for (const destination of destinations)
 				if (this.ledger.counts(destination, key).deliveries > 1)
 					repeated.add(key);
-		}
+			}
 		return [...repeated];
 	}
 
