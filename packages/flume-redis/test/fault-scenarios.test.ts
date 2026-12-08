@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { SystemRandom, Topic } from "@joaofnds/flume";
+import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import { Envelope } from "@joaofnds/flume/testing";
 import {
 	deliveryEvidenceScenario,
@@ -15,6 +15,13 @@ import { brokerUrl } from "./broker-url";
 
 const random = new SystemRandom();
 const LEASE_MS = 5_000;
+const BLIP_MS = 2_000;
+
+function elapsed(ms: number): Promise<void> {
+	const done = Promise.withResolvers<void>();
+	new SystemClock().after(ms, done.resolve);
+	return done.promise;
+}
 
 describe("RedisBroker under the fault scenarios", () => {
 	let inspector: ReturnType<typeof createClient>;
@@ -75,6 +82,35 @@ describe("RedisBroker under the fault scenarios", () => {
 		},
 		60_000,
 	);
+
+	it("takes every confirmed emit to its effect once across a blip, reporting the broker disconnected and back", async () => {
+		using proxy = await FaultProxy.start(brokerUrl());
+
+		const evidence = await faultUnderLoadScenario({
+			topic: `orders.${random.id()}`,
+			leaseMs: LEASE_MS,
+			deliverWithinMs: LEASE_MS + 15_000,
+			confirmAgainWithinMs: 15_000,
+			broker: redisBroker({ url: proxy.url }),
+			storedEvents,
+			fault: async () => {
+				proxy.refuseNew();
+				proxy.sever();
+				await elapsed(BLIP_MS);
+				proxy.acceptNew();
+			},
+		});
+
+		expect({
+			connectedStates: evidence.connectedStates,
+			everyConfirmedEmitTookEffect:
+				evidence.effects >=
+				evidence.confirmedBeforeFault + evidence.confirmedAfterFault,
+		}).toEqual({
+			connectedStates: [true, false, true],
+			everyConfirmedEmitTookEffect: true,
+		});
+	}, 60_000);
 
 	it("takes every confirmed emit to its effect once after its connections hang", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
