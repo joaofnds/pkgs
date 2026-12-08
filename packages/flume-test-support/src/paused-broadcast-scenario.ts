@@ -89,7 +89,7 @@ class PausedBroadcastRun {
 	private readonly codec = new JsonCodec();
 	private readonly running: LedgerInstance[] = [];
 	private readonly ledger: DeliveryLedger;
-	private paused = false;
+	private awaitingResume = false;
 
 	constructor(private readonly controls: PausedBroadcastControls) {
 		this.ledger = new DeliveryLedger({
@@ -104,7 +104,7 @@ class PausedBroadcastRun {
 			() => this.run(),
 			[
 				async () => {
-					if (this.paused) await this.resume();
+					if (this.awaitingResume) await this.resume();
 				},
 				async () => {
 					for (const app of this.running.splice(0)) await app.flume.stop();
@@ -121,7 +121,7 @@ class PausedBroadcastRun {
 		await this.takenByBoth(other, paused, BEFORE);
 
 		await this.controls.pause(position);
-		this.paused = true;
+		this.awaitingResume = true;
 		await pollUntil(
 			"the paused instance's position is removed",
 			async () => !(await positions.has(position)),
@@ -174,7 +174,7 @@ class PausedBroadcastRun {
 
 	private async resume(): Promise<void> {
 		await this.controls.resume();
-		this.paused = false;
+		this.awaitingResume = false;
 	}
 
 	private async open(role: PausedBroadcastRole): Promise<Opened> {

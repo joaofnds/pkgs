@@ -78,7 +78,7 @@ class PausedHolderRun {
 	private readonly settlements = new RecordedSettlements();
 	private readonly running: LedgerInstance[] = [];
 	private readonly ledger: DeliveryLedger;
-	private paused = false;
+	private awaitingResume = false;
 
 	constructor(private readonly controls: PausedHolderControls) {
 		this.ledger = new DeliveryLedger({
@@ -94,7 +94,7 @@ class PausedHolderRun {
 			[
 				async () => this.handler.release(),
 				async () => {
-					if (this.paused) await this.resume();
+					if (this.awaitingResume) await this.resume();
 				},
 				async () => {
 					for (const app of this.running.splice(0)) await app.flume.stop();
@@ -115,7 +115,7 @@ class PausedHolderRun {
 		);
 
 		await this.controls.pause();
-		this.paused = true;
+		this.awaitingResume = true;
 		const other = this.open("other");
 		const cache = this.subscribeBroadcast(other.app);
 		await this.start(other.app);
@@ -153,7 +153,7 @@ class PausedHolderRun {
 
 	private async resume(): Promise<void> {
 		await this.controls.resume();
-		this.paused = false;
+		this.awaitingResume = false;
 	}
 
 	private open(role: PausedHolderRole): Opened {
