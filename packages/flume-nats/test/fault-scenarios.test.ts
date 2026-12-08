@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
+import {
+	SystemClock,
+	SystemRandom,
+	Topic,
+	TopologyLostError,
+} from "@joaofnds/flume";
 import { Envelope } from "@joaofnds/flume/testing";
 import {
+	deletedTopologyScenario,
 	deliveryEvidenceScenario,
 	FaultProxy,
 	faultUnderLoadScenario,
@@ -309,5 +315,28 @@ describe("NatsBroker under the fault scenarios", () => {
 		} finally {
 			await reader.close();
 		}
+	}, 60_000);
+
+	it("ends the subscription as lost with a gap of unknown size once its topic's stream and consumer are deleted outside flume", async () => {
+		const evidence = await deletedTopologyScenario({
+			topic: `orders.${random.id()}`,
+			settleWithinMs: 15_000,
+			storedEvents,
+			broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),
+			/** A stream's consumers live in it, so deleting the stream deletes the consumer too. */
+			deleteTopology: async (topic) => {
+				await manager.streams.delete(topicStreamName(new Topic(topic)));
+			},
+		});
+
+		expect(evidence).toEqual({
+			state: {
+				status: "terminal",
+				reason: "lost",
+				cause: expect.any(TopologyLostError),
+			},
+			unknownGaps: 1,
+			before: { deliveries: 1, effects: 1, parking: 0 },
+		});
 	}, 60_000);
 });
