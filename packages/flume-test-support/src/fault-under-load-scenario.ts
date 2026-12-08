@@ -1,6 +1,7 @@
 import {
 	BrokerFactory,
 	Clock,
+	DeliveryMode,
 	JsonCodec,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -14,6 +15,7 @@ import { EffectJournal, MemoryEffectJournal } from "./effect-journal";
 import { LedgerDestination } from "./ledger-destination";
 import { ledgerKeyOf } from "./ledger-key";
 import { pollUntil } from "./poll-until";
+import { ReportedGapError } from "./reported-gap-error";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
 
@@ -36,7 +38,7 @@ export interface FaultUnderLoadEvidence {
 	readonly confirmedBeforeFault: number;
 	/** Emits started once the fault began that the broker confirmed. */
 	readonly confirmedAfterFault: number;
-	/** Effect records the handler wrote, for every emit that reached it. */
+	/** Effect records the competing subscription's handler wrote, for every emit that reached it. */
 	readonly effects: number;
 	/** Each value `status()` reported for `connected`, in the order it changed. */
 	readonly connectedStates: readonly boolean[];
@@ -45,7 +47,7 @@ export interface FaultUnderLoadEvidence {
 const EMIT_INTERVAL_MS = 20;
 const QUIET_MS = 1_000;
 
-/** Emits steadily through a broker whose connections fail, then recover. Every emit must settle, the broker must confirm emits again within `confirmAgainWithinMs`, and every confirmed emit must take effect once within `deliverWithinMs`. */
+/** Emits steadily through a broker whose connections fail, then recover. A competing and a broadcast subscription take every emit, and neither may report a gap. Every emit must settle, the broker must confirm emits again within `confirmAgainWithinMs`, and every confirmed emit must take effect once within `deliverWithinMs`. */
 export async function faultUnderLoadScenario(
 	controls: FaultUnderLoadControls,
 ): Promise<FaultUnderLoadEvidence> {
@@ -79,7 +81,16 @@ class FaultUnderLoadRun {
 
 	async result(): Promise<FaultUnderLoadEvidence> {
 		this.app.flume.topic(this.controls.topic);
-		this.subscribe();
+		this.subscribe({
+			name: "receipt",
+			delivery: DeliveryMode.Competing,
+			journal: this.journal,
+		});
+		this.subscribe({
+			name: "cache",
+			delivery: DeliveryMode.Broadcast,
+			journal: new MemoryEffectJournal(),
+		});
 		await this.app.flume.start();
 		const watch = new ConnectedWatch(
 			() => this.app.flume.status().connected,
@@ -106,16 +117,25 @@ class FaultUnderLoadRun {
 		);
 	}
 
-	private subscribe(): void {
+	private subscribe({
+		name,
+		delivery,
+		journal,
+	}: {
+		name: string;
+		delivery: DeliveryMode;
+		journal: EffectJournal;
+	}): void {
 		const destination: LedgerDestination = this.app.subscribe(
-			{ topic: this.controls.topic, name: "receipt" },
+			{ topic: this.controls.topic, name },
 			{
+				delivery,
 				leaseMs: this.controls.leaseMs,
 				handler: {
 					handle: async (event) => {
 						const key = ledgerKeyOf(event.payload);
-						this.journal.commit(key);
-						for (const recordId of this.journal.records(key))
+						journal.commit(key);
+						for (const recordId of journal.records(key))
 							this.ledger.observe({
 								destination,
 								key,
@@ -149,6 +169,8 @@ class FaultUnderLoadRun {
 			within: this.controls.deliverWithinMs,
 			quietFor: QUIET_MS,
 		});
+		const gapped = this.gappedSubscriptions();
+		if (gapped.length > 0) throw new ReportedGapError(gapped);
 
 		return {
 			confirmedBeforeFault: this.confirmed(producer.keys.slice(0, faultStart)),
@@ -159,6 +181,21 @@ class FaultUnderLoadRun {
 			),
 			connectedStates: watch.stop(),
 		};
+	}
+
+	private gappedSubscriptions(): readonly string[] {
+		return this.app.flume
+			.status()
+			.gaps.filter(
+				(gap) =>
+					gap.neverDelivered.count +
+						gap.removedWhilePending.count +
+						gap.unknown.count +
+						gap.parkedExpired.count +
+						gap.parkedUnknown.count >
+					0,
+			)
+			.map(({ subscription }) => subscription);
 	}
 
 	private confirmed(keys: readonly string[]): number {

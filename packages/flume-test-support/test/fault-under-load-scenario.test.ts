@@ -8,6 +8,7 @@ import {
 } from "../src/fault-under-load-scenario";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostEventsError } from "../src/lost-events-error";
+import { ReportedGapError } from "../src/reported-gap-error";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
 
@@ -144,6 +145,25 @@ describe(faultUnderLoadScenario, () => {
 
 			expect(failure).toBeInstanceOf(LostEventsError);
 		}, 15_000);
+	});
+
+	describe("when the fault removes the broadcast position of a live instance", () => {
+		it("fails the run naming the subscription that reported a gap", async () => {
+			const server = new FakeServer({ clock: new SystemClock() });
+
+			const failure = await rejectionOf(
+				faultUnderLoadScenario(
+					controlsOn(server, async () => {
+						for (const position of server.instancePositions(TOPIC, 0))
+							server.deleteInstancePosition(position);
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(ReportedGapError, { subscriptions: ["cache"] }),
+			);
+		});
 	});
 
 	describe("when an emit takes effect twice", () => {

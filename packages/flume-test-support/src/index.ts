@@ -49,6 +49,7 @@ export {
 	holdRedisRepliesAfter,
 	holdRedisRepliesFrom,
 } from "./redis-reply-hold";
+export { ReportedGapError } from "./reported-gap-error";
 export { ReusedKeyError } from "./reused-key-error";
 export type { StoredEvent, StoredEvents } from "./stored-events";
 export { UnquietLedgerError } from "./unquiet-ledger-error";
