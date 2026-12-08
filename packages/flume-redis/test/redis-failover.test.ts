@@ -1,15 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import {
-	broadcastThresholdMs,
-	Flume,
-	PermanentFailure,
-	SystemRandom,
-	Topic,
-} from "@joaofnds/flume";
+import { Flume, PermanentFailure, SystemRandom, Topic } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
+	failoverRunOnMs,
 	failoverScenario,
 	pollUntil,
 	RedisReplication,
@@ -25,8 +20,6 @@ import { deliveryCountIn, settledIn } from "./support/replica-reads";
 
 const REPLICATION_FILE = join(__dirname, "..", "replication.yaml");
 const LEASE_MS = 5_000;
-/** How often the retention sweep observes broadcast positions on a topic that keeps a minute of messages. */
-const OBSERVATION_PERIOD_MS = 6_000;
 /** Where memory sits against maxmemory on both servers: above the guard's 90%, and below maxmemory, so each still takes writes. */
 const NEAR_MAXMEMORY = 0.95;
 /** The guard's threshold, as a share of maxmemory. */
@@ -171,7 +164,7 @@ describe("RedisBroker across a failover", () => {
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			settleWithinMs: LEASE_MS + 15_000,
-			runOnForMs: broadcastThresholdMs(LEASE_MS) + 2 * OBSERVATION_PERIOD_MS,
+			runOnForMs: failoverRunOnMs(LEASE_MS),
 			storedEvents: storedEventsIn((read) => read(replica)),
 			positions: positionsIn((read) => read(replica)),
 			broker: (role) =>

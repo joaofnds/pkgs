@@ -1,9 +1,11 @@
 import {
 	BrokerFactory,
+	broadcastThresholdMs,
 	DeliveredMessage,
 	DeliveryMode,
 	Hold,
 	JsonCodec,
+	Retention,
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
@@ -83,6 +85,15 @@ const SUBSCRIPTION = "receipt";
 const BROADCAST = "cache";
 const NAMESPACE = "failover";
 const QUIET_MS = 1_000;
+/** A topic this young is swept every 6 s, so the claimant observes its broadcast position several times while the run goes on after the failover. */
+const TOPIC_AGE_MS = 60_000;
+/** How often the claimant's sweep observes broadcast positions on a topic of `TOPIC_AGE_MS`. */
+const OBSERVATION_PERIOD_MS = 6_000;
+
+/** How long a run on `leaseMs` goes on once the failover is over for the claimant to observe its broadcast position past the dead-position threshold, and for two observation periods after it. */
+export function failoverRunOnMs(leaseMs: number): number {
+	return broadcastThresholdMs(leaseMs) + 2 * OBSERVATION_PERIOD_MS;
+}
 
 /** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica holds the event at the holder's count, and reports what the extensions the new primary answered once the holder resumed found, and each delivery repeated that the replica held settled. Every emit must settle, every stored one take effect, and the claimant keep its broadcast position. */
 export async function failoverScenario(
@@ -310,7 +321,9 @@ class FailoverRun {
 				}),
 			codec: this.codec,
 		});
-		app.flume.topic(this.controls.topic);
+		app.flume.topic(this.controls.topic, {
+			retention: Retention.window({ maxAgeMs: TOPIC_AGE_MS }),
+		});
 		return app;
 	}
 

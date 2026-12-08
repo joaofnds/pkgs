@@ -319,6 +319,36 @@ describe.concurrent(failoverScenario, () => {
 		);
 	}, 30_000);
 
+	it("observes the claimant's broadcast positions while it goes on after the failover", async () => {
+		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+		let failedOver = false;
+		let observedAfterFailover = 0;
+
+		await failoverScenario({
+			...controls,
+			runOnForMs: RUN_ON_MS,
+			broker: (role) => (instance) => {
+				const broker = tappedBroker(controls.broker(role)(instance), {
+					delivered: (_sub, message) => message,
+				});
+				const observe = broker.retention.observePositions.bind(
+					broker.retention,
+				);
+				broker.retention.observePositions = async (topic) => {
+					if (failedOver && role === "claimant") observedAfterFailover += 1;
+					return observe(topic);
+				};
+				return broker;
+			},
+			failover: async () => {
+				await controls.failover();
+				failedOver = true;
+			},
+		});
+
+		expect(observedAfterFailover).toBeGreaterThan(0);
+	}, 30_000);
+
 	it("counts an emit a read found stored after the failover", async () => {
 		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
 

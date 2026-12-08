@@ -34,7 +34,7 @@ export type {
 	FailoverRole,
 	PendingDelivery,
 } from "./failover-scenario";
-export { failoverScenario } from "./failover-scenario";
+export { failoverRunOnMs, failoverScenario } from "./failover-scenario";
 export type { ConnectionFilter } from "./fault-proxy";
 export { FaultProxy } from "./fault-proxy";
 export type {
