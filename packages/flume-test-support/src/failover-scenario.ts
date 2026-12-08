@@ -129,7 +129,12 @@ class FailoverRun {
 				async () => this.handler.release(),
 				async () => this.failedOver.resolve(),
 				async () => {
-					await this.producer?.stop();
+					const failures = (await this.producer?.stop()) ?? [];
+					if (failures.length > 0)
+						throw new AggregateError(
+							failures,
+							"emits failed for a reason other than the publish",
+						);
 				},
 				async () => {
 					for (const app of this.running.splice(0)) await app.flume.stop();

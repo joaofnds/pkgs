@@ -347,6 +347,36 @@ describe.concurrent(failoverScenario, () => {
 		}, 20_000);
 	});
 
+	describe("when the read that settles an unknown emit fails", () => {
+		it("fails the run with that failure", async () => {
+			const unread = new Error("the new primary did not answer the read");
+			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+
+			const failure = await rejectionOf(
+				failoverScenario({
+					...publishingAfterFailover(controls, async (_stored, eventId) => {
+						throw new PublishUnknownError("deadline", eventId);
+					}),
+					storedEvents: {
+						has: async () => {
+							throw unread;
+						},
+					},
+				}),
+			);
+
+			expect(failure).toEqual(
+				anError(AggregateError, {
+					errors: expect.arrayContaining([
+						anError(AggregateError, {
+							errors: expect.arrayContaining([unread]),
+						}),
+					]),
+				}),
+			);
+		}, 20_000);
+	});
+
 	describe("when its settle bound does not exceed the lease", () => {
 		it("refuses to run", async () => {
 			let stops = 0;
