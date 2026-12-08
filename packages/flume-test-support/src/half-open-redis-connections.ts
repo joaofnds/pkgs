@@ -39,7 +39,7 @@ export class HalfOpenRedisConnections {
 		};
 	}
 
-	/** Silences the latest connection whose name `matches`, and returns that name. */
+	/** Silences the connection that holds the first name, in the order names were taken, that `matches` accepts, and returns that name. */
 	silence(matches: (name: string) => boolean): string {
 		for (const [name, connection] of this.named) {
 			if (!matches(name)) continue;
