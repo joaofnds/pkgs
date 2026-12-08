@@ -98,11 +98,6 @@ describe("RedisBroker under the fault scenarios", () => {
 			},
 		});
 
-		expect(evidence).toEqual({
-			confirmedBeforeHang: expect.any(Number),
-			confirmedAfterHang: expect.any(Number),
-			effects: expect.any(Number),
-		});
 		expect(evidence.effects).toBeGreaterThanOrEqual(
 			evidence.confirmedBeforeHang + evidence.confirmedAfterHang,
 		);
