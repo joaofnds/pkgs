@@ -1,11 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import {
-	Flume,
-	PublishRefusedError,
-	SystemRandom,
-	Topic,
-} from "@joaofnds/flume";
+import { Flume, SystemRandom, Topic } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import {
 	ComposeProject,
@@ -16,6 +11,7 @@ import { createClient } from "redis";
 import { redisBroker } from "../src/index";
 import { topicStreamKey } from "../src/redis-keys";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { refusal } from "./support/emit-refusal";
 
 const RESTART_FILE = join(__dirname, "..", "restart.yaml");
 const random = new SystemRandom();
@@ -79,14 +75,6 @@ describe("RedisBroker memory guard across a restart of the server", () => {
 		} finally {
 			inspector.destroy();
 		}
-	}
-
-	function refusal(emit: Promise<void>): Promise<unknown> {
-		return emit.then(
-			() => "stored",
-			(error: unknown) =>
-				error instanceof PublishRefusedError ? error.reason : error,
-		);
 	}
 
 	it("refuses every emit with reason memory while the server restarts and once the broker has reconnected to it", async () => {

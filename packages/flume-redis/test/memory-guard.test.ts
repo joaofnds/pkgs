@@ -1,10 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import {
-	Flume,
-	PermanentFailure,
-	PublishRefusedError,
-	SystemRandom,
-} from "@joaofnds/flume";
+import { Flume, PermanentFailure, SystemRandom } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
@@ -15,6 +10,7 @@ import { UnsupportedEvictionPolicyError } from "../src/unsupported-eviction-poli
 import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
 import { ServerFaults } from "./server-faults";
+import { refusal, refusedWithin } from "./support/emit-refusal";
 
 const random = new SystemRandom();
 /** Where memory sits against maxmemory in these tests: above the guard's 90%, and far enough below maxmemory that the server still takes writes. */
@@ -76,27 +72,6 @@ describe("RedisBroker memory guard", () => {
 
 	async function serverLoading(): Promise<boolean> {
 		return /^loading:1\r?$/m.test(await inspector.info("persistence"));
-	}
-
-	function refusal(emit: Promise<void>): Promise<unknown> {
-		return emit.then(
-			() => "stored",
-			(error: unknown) =>
-				error instanceof PublishRefusedError ? error.reason : error,
-		);
-	}
-
-	async function refusedWithin(
-		flume: Flume,
-		{ topic, reason }: { readonly topic: string; readonly reason: string },
-	): Promise<number> {
-		const startedAt = performance.now();
-		await pollUntil(
-			`an emit refuses with reason ${reason}`,
-			async () => (await refusal(flume.emit(topic, 1))) === reason,
-			5_000,
-		);
-		return performance.now() - startedAt;
 	}
 
 	it("refuses an emit with reason memory within a second of memory passing 90% of maxmemory", async () => {
