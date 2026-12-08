@@ -10,6 +10,7 @@ import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const LEASE_MS = 5_000;
 const TOPIC = new Topic("orders");
+const RUN_ON_MS = 6_000;
 
 /** Runs the scenario on a fake server standing for the old primary and the replica both. The stall holds every extension the holder asks for until it resumes, so its lease ends as a stalled process's does, and the replica holds each delivery at the count the holder saw until the failover, after which it holds none pending. */
 function controlsOn(server: FakeServer): FailoverControls {
@@ -121,6 +122,25 @@ describe(failoverScenario, () => {
 
 		expect(new Set(reads)).toEqual(new Set(["after it"]));
 	}, 20_000);
+
+	it("goes on for the given time once the failover is over", async () => {
+		const clock = new SystemClock();
+		const controls = controlsOn(new FakeServer({ clock }));
+		let failedOverAt = 0;
+
+		await failoverScenario({
+			...controls,
+			runOnForMs: RUN_ON_MS,
+			failover: async () => {
+				await controls.failover();
+				failedOverAt = clock.monotonicNow();
+			},
+		});
+
+		expect(clock.monotonicNow() - failedOverAt).toBeGreaterThanOrEqual(
+			RUN_ON_MS,
+		);
+	}, 30_000);
 
 	describe("when its settle bound does not exceed the lease", () => {
 		it("refuses to run", async () => {
