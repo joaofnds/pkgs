@@ -27,10 +27,11 @@
     "build": "bun --bun tsc --build",
     "typecheck": "bun check --no-script -p tsconfig.test.json",
     "pretest": "bun run typecheck",
-    "test": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 --path-ignore-patterns='test/maxmemory/**' --path-ignore-patterns='test/node-size/**' --path-ignore-patterns='test/command-placement/command-placement.test.ts'",
+    "test": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 --path-ignore-patterns='test/maxmemory/**' --path-ignore-patterns='test/node-size/**' --path-ignore-patterns='test/command-placement/command-placement.test.ts' --path-ignore-patterns='test/long-outage/**'",
     "test:maxmemory": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 test/maxmemory",
     "test:node-size": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 test/node-size",
-    "test:command-placement": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 ./test/command-placement/command-placement.test.ts"
+    "test:command-placement": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 ./test/command-placement/command-placement.test.ts",
+    "test:long-outage": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 test/long-outage"
   },
   "peerDependencies": {
     "@joaofnds/flume": "workspace:*",
@@ -74,6 +75,15 @@
         ]
       },
       "test:command-placement": {
+        "inputs": [
+          "default",
+          "^default",
+          {
+            "env": "FLUME_REDIS_IMAGE"
+          }
+        ]
+      },
+      "test:long-outage": {
         "inputs": [
           "default",
           "^default",
