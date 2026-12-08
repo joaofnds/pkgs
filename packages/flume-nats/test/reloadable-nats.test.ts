@@ -97,6 +97,33 @@ describe(ReloadableNats, () => {
 		});
 	});
 
+	describe("when its container is gone before it disposes", () => {
+		let scratch: string;
+
+		beforeEach(async () => {
+			scratch = await mkdtemp(join(tmpdir(), "reloadable-nats-test-"));
+		});
+
+		afterEach(async () => {
+			await rm(scratch, { recursive: true, force: true });
+		});
+
+		it("rejects and keeps its configuration, since it never saw the container exit", async () => {
+			const server = await ReloadableNats.start({
+				...process.env,
+				TMPDIR: scratch,
+			});
+			await docker("rm", "--force", server.container);
+
+			const refusal = await rejectionOf(server[Symbol.asyncDispose]());
+
+			expect([refusal, (await readdir(scratch)).length]).toEqual([
+				expect.any(Error),
+				1,
+			]);
+		});
+	});
+
 	describe("when docker refuses the container", () => {
 		let scratch: string;
 
