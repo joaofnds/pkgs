@@ -95,4 +95,32 @@ describe(hungConnectionScenario, () => {
 			);
 		});
 	});
+
+	describe("when a failing run's stop also fails", () => {
+		it("reports both failures", async () => {
+			const server = new FakeServer({ clock: new SystemClock() });
+			const refusal = new Error("the connection refuses to close");
+
+			const failure = await rejectionOf(
+				hungConnectionScenario({
+					...controlsOn(server, async () => {}),
+					broker: (instance) => {
+						const broker = server.connect(instance);
+						broker.failClosesWith(refusal);
+						return broker;
+					},
+					journal: new DoublingJournal(),
+				}),
+			);
+
+			expect(failure).toEqual(
+				anError(AggregateError, {
+					errors: [
+						anError(LedgerEvidenceError, { problem: "multiple-effects" }),
+						expect.anything(),
+					],
+				}),
+			);
+		});
+	});
 });

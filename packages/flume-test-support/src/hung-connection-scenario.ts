@@ -87,12 +87,11 @@ export async function hungConnectionScenario(
 
 	await app.flume.start();
 	const producer = new Producer(app, controls.topic, clock);
-	try {
-		const confirmed = (keys: readonly string[]) =>
-			keys.filter(
-				(key) => ledger.outcome({ topic: controls.topic, key }) === "confirmed",
-			).length;
-
+	const confirmed = (keys: readonly string[]) =>
+		keys.filter(
+			(key) => ledger.outcome({ topic: controls.topic, key }) === "confirmed",
+		).length;
+	const run = async (): Promise<HungConnectionEvidence> => {
 		await pollUntil(
 			"an emit is confirmed before the hang",
 			() => confirmed(producer.keys) > 0,
@@ -119,10 +118,20 @@ export async function hungConnectionScenario(
 				0,
 			),
 		};
-	} finally {
-		await producer.stop();
-		await app.flume.stop();
-	}
+	};
+
+	const outcome = await settle(run);
+	const failures = [
+		...(outcome.status === "rejected" ? [outcome.reason] : []),
+		...(await producer.stop()),
+		...(await failureOf(() => app.flume.stop())),
+	];
+	if (outcome.status === "fulfilled" && failures.length === 0)
+		return outcome.value;
+
+	throw failures.length === 1
+		? failures[0]
+		: new AggregateError(failures, "the hung-connection run failed");
 }
 
 /** One record per key, each with an id of its own. */
@@ -147,6 +156,7 @@ class Producer {
 	private readonly emits: Promise<void>[] = [];
 	private readonly stopped = Promise.withResolvers<void>();
 	private readonly running: Promise<void>;
+	private stopping?: Promise<readonly unknown[]>;
 
 	constructor(
 		private readonly app: LedgerInstance,
@@ -156,20 +166,20 @@ class Producer {
 		this.running = this.produce();
 	}
 
-	async stop(): Promise<void> {
+	/** Stops producing, settles every emit, and returns each emit's failure that came from something other than the publish. */
+	stop(): Promise<readonly unknown[]> {
+		this.stopping ??= this.settle();
+		return this.stopping;
+	}
+
+	private async settle(): Promise<readonly unknown[]> {
 		this.stopped.resolve();
 		await this.running;
-		const failures = (await Promise.allSettled(this.emits)).flatMap(
-			(settled) =>
-				settled.status === "rejected" && !isPublishFailure(settled.reason)
-					? [settled.reason]
-					: [],
+		return (await Promise.allSettled(this.emits)).flatMap((settled) =>
+			settled.status === "rejected" && !isPublishFailure(settled.reason)
+				? [settled.reason]
+				: [],
 		);
-		if (failures.length > 0)
-			throw new AggregateError(
-				failures,
-				"emits failed for a reason other than the publish",
-			);
 	}
 
 	private async produce(): Promise<void> {
@@ -183,14 +193,27 @@ class Producer {
 			this.emits.push(
 				this.app.emit({ topic: this.topic, key }, { allowRedelivery: true }),
 			);
-			await Promise.race([
-				this.stopped.promise,
-				new Promise<void>((resolve) =>
-					this.clock.after(EMIT_INTERVAL_MS, resolve),
-				),
-			]);
+			const interval = Promise.withResolvers<void>();
+			const cancel = this.clock.after(EMIT_INTERVAL_MS, interval.resolve);
+			await Promise.race([this.stopped.promise, interval.promise]);
+			cancel();
 		}
 	}
+}
+
+async function settle<T>(
+	work: () => Promise<T>,
+): Promise<PromiseSettledResult<T>> {
+	try {
+		return { status: "fulfilled", value: await work() };
+	} catch (reason) {
+		return { status: "rejected", reason };
+	}
+}
+
+async function failureOf(work: () => Promise<void>): Promise<unknown[]> {
+	const settled = await settle(work);
+	return settled.status === "rejected" ? [settled.reason] : [];
 }
 
 function isPublishFailure(error: unknown): boolean {
