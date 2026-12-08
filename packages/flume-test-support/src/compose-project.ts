@@ -52,6 +52,21 @@ export class ComposeProject implements AsyncDisposable {
 		await this.compose("kill", service);
 	}
 
+	/** The code the service's container last exited with. */
+	async exitCode(service: string): Promise<number> {
+		const code = await this.compose(
+			"ps",
+			"--all",
+			"--format",
+			"{{.ExitCode}}",
+			service,
+		);
+		if (!/^\d+$/.test(code))
+			throw new Error(`${service} reports no exit code: ${code}`);
+
+		return Number(code);
+	}
+
 	async stop(service: string): Promise<void> {
 		await this.compose("stop", "--timeout", "1", service);
 	}

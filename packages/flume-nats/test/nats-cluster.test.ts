@@ -12,6 +12,8 @@ import {
 import { rejectionOf } from "./rejection-of";
 
 const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
+/** The exit code of a process SIGKILL ended, 128 plus the signal's number, 9. */
+const SIGKILL_EXIT_CODE = 137;
 
 describe(NatsCluster, () => {
 	let cluster: NatsCluster;
@@ -98,6 +100,7 @@ describe(NatsCluster, () => {
 		const whileKilled = await rejectionOf(
 			connect({ servers: killedUrl, reconnect: false, timeout: 1_000 }),
 		);
+		const exitCode = await cluster.exitCode("n2");
 
 		await cluster.start("n2");
 
@@ -107,10 +110,12 @@ describe(NatsCluster, () => {
 		).streams.getMessage("killed", { seq: 1 });
 		expect({
 			whileKilled,
+			exitCode,
 			server: n2.info?.server_name,
 			kept: kept?.string(),
 		}).toEqual({
 			whileKilled: expect.any(ConnectionError),
+			exitCode: SIGKILL_EXIT_CODE,
 			server: "n2",
 			kept: "kept",
 		});

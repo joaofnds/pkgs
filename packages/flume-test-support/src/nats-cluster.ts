@@ -38,6 +38,11 @@ export class NatsCluster implements AsyncDisposable {
 		await this.project.kill(server);
 	}
 
+	/** The code a server that no longer runs exited with: 137 once killed. */
+	async exitCode(server: NatsClusterServer): Promise<number> {
+		return this.project.exitCode(server);
+	}
+
 	async stop(server: NatsClusterServer): Promise<void> {
 		await this.project.stop(server);
 	}
