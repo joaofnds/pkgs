@@ -2,26 +2,22 @@ import { DeliveredMessage, Hold } from "@joaofnds/flume";
 
 /** What a holder's extensions of its deliveries found, and how often it acknowledged them. */
 export class RecordedSettlements {
-	private readonly answers: { readonly asked: number; readonly hold: Hold }[] =
-		[];
-	private asks = 0;
+	private readonly answers: Hold[] = [];
 	private acks = 0;
 
 	/** What each extension found, in the order the broker answered them. */
 	get extensions(): readonly Hold[] {
-		return this.answers.map(({ hold }) => hold);
+		return this.answers;
 	}
 
-	/** How many extensions the holder has asked for. */
-	get extensionsAsked(): number {
-		return this.asks;
+	/** How many extensions the broker has answered. */
+	get extensionsAnswered(): number {
+		return this.answers.length;
 	}
 
-	/** What each extension asked for after the first `asked` found, in the order the broker answered them. */
-	extensionsAskedAfter(asked: number): readonly Hold[] {
-		return this.answers
-			.filter((answer) => answer.asked >= asked)
-			.map(({ hold }) => hold);
+	/** What each extension answered after the first `answered` found, in the order the broker answered them. */
+	extensionsAnsweredAfter(answered: number): readonly Hold[] {
+		return this.answers.slice(answered);
 	}
 
 	get acknowledgements(): number {
@@ -42,10 +38,8 @@ export class RecordedSettlements {
 			park: (destination, frame) => message.park(destination, frame),
 			nack: (delayMs) => message.nack(delayMs),
 			extend: async () => {
-				const asked = this.asks;
-				this.asks += 1;
 				const hold = await message.extend();
-				this.answers.push({ asked, hold });
+				this.answers.push(hold);
 				return hold;
 			},
 			ack: () => {

@@ -2,8 +2,10 @@ import { describe, expect, it } from "bun:test";
 import {
 	DeliveredMessage,
 	EventId,
+	Hold,
 	PublishRefusedError,
 	PublishUnknownError,
+	SettlementUnconfirmedError,
 	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
@@ -22,10 +24,13 @@ const RUN_ON_MS = 6_000;
 /** How long after the failover the new primary hands back a lost claim, as its claimant's next read cycle does once it reconnects. */
 const RECLAIM_AFTER_FAILOVER_MS = 100;
 
-/** `message`, whose acknowledgement never reaches the server and is kept in `lost` instead, as a claim's is on a primary whose replica never saw the claim. */
-function withLostAcknowledgement(
+/** `message`, with the settlements `overrides` names replaced. */
+function overriding(
 	message: DeliveredMessage,
-	lost: DeliveredMessage[],
+	overrides: {
+		readonly ack?: () => Promise<void>;
+		readonly extend?: () => Promise<Hold>;
+	},
 ): DeliveredMessage {
 	return {
 		invalidFrame: message.invalidFrame,
@@ -38,14 +43,24 @@ function withLostAcknowledgement(
 		instanceId: message.instanceId,
 		park: (destination, frame) => message.park(destination, frame),
 		nack: (delayMs) => message.nack(delayMs),
-		extend: () => message.extend(),
-		ack: async () => {
-			lost.push(message);
-		},
+		extend: overrides.extend ?? (() => message.extend()),
+		ack: overrides.ack ?? (() => message.ack()),
 	};
 }
 
-/** Runs the scenario on a fake server standing for the old primary and the replica both. The stall holds every extension the holder asks for until it resumes, so its lease ends as a stalled process's does. The claimant's acknowledgement of a delivery it claimed before the failover is lost, and the server hands that delivery back shortly after the failover, as a new primary holding it idle past its lease does at the claimant's next read cycle. The replica holds each delivery at the count the holder saw until the failover, after which it holds none pending. */
+/** `message`, whose acknowledgement never reaches the server and is kept in `lost` instead, as a claim's is on a primary whose replica never saw the claim. */
+function withLostAcknowledgement(
+	message: DeliveredMessage,
+	lost: DeliveredMessage[],
+): DeliveredMessage {
+	return overriding(message, {
+		ack: async () => {
+			lost.push(message);
+		},
+	});
+}
+
+/** Runs the scenario on a fake server standing for the old primary and the replica both. The stall holds every extension the holder asks for until it resumes, so its lease ends as a stalled process's does, and the failover fails each held one, since the primary it went to never answers. The claimant's acknowledgement of a delivery it claimed before the failover is lost, and the server hands that delivery back shortly after the failover, as a new primary holding it idle past its lease does at the claimant's next read cycle. The replica holds each delivery at the count the holder saw until the failover, after which it holds none pending. */
 function controlsOn(server: FakeServer): FailoverControls {
 	const held: FakeDeliveredMessage[] = [];
 	const releases: (() => void)[] = [];
@@ -92,6 +107,8 @@ function controlsOn(server: FakeServer): FailoverControls {
 		},
 		failover: async () => {
 			failedOver = true;
+			for (const message of held)
+				message.failExtensionsWith(new SettlementUnconfirmedError());
 			const handedBack = lost.splice(0);
 			new SystemClock().after(RECLAIM_AFTER_FAILOVER_MS, () => {
 				for (const message of handedBack) void message.nack(0);
@@ -121,6 +138,42 @@ function publishingAfterFailover(
 		failover: async () => {
 			await controls.failover();
 			failedOver = true;
+		},
+	};
+}
+
+/** The controls with each extension the holder asks for while stalled answered "fenced" once it resumes, as a primary that took the delivery over answers a command the stall held. */
+function answeringStalledExtensionsFenced(
+	controls: FailoverControls,
+): FailoverControls {
+	const resumed = Promise.withResolvers<void>();
+	let stalled = false;
+
+	return {
+		...controls,
+		broker: (role) => (instance) => {
+			const broker = controls.broker(role)(instance);
+			if (role === "claimant") return broker;
+
+			return tappedBroker(broker, {
+				delivered: (_sub, message) =>
+					overriding(message, {
+						extend: async () => {
+							if (!stalled) return message.extend();
+
+							await resumed.promise;
+							return "fenced";
+						},
+					}),
+			});
+		},
+		stallHolder: async () => {
+			stalled = true;
+			await controls.stallHolder();
+		},
+		resumeHolder: async () => {
+			await controls.resumeHolder();
+			resumed.resolve();
 		},
 	};
 }
@@ -167,6 +220,16 @@ describe.concurrent(failoverScenario, () => {
 		});
 
 		expect(deliveredAgainBeforeResume).toBe(1);
+	}, 20_000);
+
+	it("reports an extension the holder asked for while stalled once it is answered after the resume", async () => {
+		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+
+		const evidence = await failoverScenario(
+			answeringStalledExtensionsFenced(controls),
+		);
+
+		expect(evidence.extensionsAfterFailover).toEqual(["fenced"]);
 	}, 20_000);
 
 	it("reports a key delivered again that the replica held settled", async () => {

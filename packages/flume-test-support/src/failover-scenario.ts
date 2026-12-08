@@ -66,7 +66,7 @@ export interface FailoverControls {
 export interface FailoverEvidence {
 	/** What the ledger saw for the event the holder held. */
 	readonly held: LedgerCounts;
-	/** What each extension the holder asked for found once the failover was over. */
+	/** What the broker answered to each of the holder's extensions once it resumed. */
 	readonly extensionsAfterFailover: readonly Hold[];
 	/** How often the holder acknowledged the held event. */
 	readonly holderAcknowledgements: number;
@@ -84,7 +84,7 @@ const BROADCAST = "cache";
 const NAMESPACE = "failover";
 const QUIET_MS = 1_000;
 
-/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica holds the event at the holder's count, and reports what the holder found on the new primary, and each delivery repeated that the replica held settled. Every emit must settle, every stored one take effect, and the claimant keep its broadcast position. */
+/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica holds the event at the holder's count, and reports what the extensions the new primary answered once the holder resumed found, and each delivery repeated that the replica held settled. Every emit must settle, every stored one take effect, and the claimant keep its broadcast position. */
 export async function failoverScenario(
 	controls: FailoverControls,
 ): Promise<FailoverEvidence> {
@@ -177,7 +177,7 @@ class FailoverRun {
 				this.ledger.counts(receipt, HELD).deliveries > deliveredBeforeFailover,
 			this.controls.leaseMs,
 		);
-		const askedBefore = await this.resumeHolder();
+		const answeredBefore = await this.resumeHolder();
 		const heldPendingAfterAcknowledgement =
 			await this.controls.deliveryCountOnReplica(heldDelivery);
 
@@ -196,7 +196,7 @@ class FailoverRun {
 		return {
 			held: this.ledger.counts(receipt, HELD),
 			extensionsAfterFailover:
-				this.settlements.extensionsAskedAfter(askedBefore),
+				this.settlements.extensionsAnsweredAfter(answeredBefore),
 			holderAcknowledgements: this.settlements.acknowledgements,
 			heldPendingAfterAcknowledgement,
 			repeatedAfterSettling: this.repeated(settled),
@@ -231,13 +231,13 @@ class FailoverRun {
 		return producer;
 	}
 
-	/** Resumes the holder, waits for an extension it asks for afterwards to be answered, then lets its handler finish and waits for its acknowledgement. Returns how many extensions it had asked for before it resumed. */
+	/** Resumes the holder, waits for the broker to answer one of its extensions, then lets its handler finish and waits for its acknowledgement. Returns how many of its extensions the broker had answered before it resumed. */
 	private async resumeHolder(): Promise<number> {
-		const askedBefore = this.settlements.extensionsAsked;
+		const answeredBefore = this.settlements.extensionsAnswered;
 		await this.controls.resumeHolder();
 		await pollUntil(
-			"an extension the holder asks for after the failover is answered",
-			() => this.settlements.extensionsAskedAfter(askedBefore).length > 0,
+			"the broker answers an extension of the resumed holder",
+			() => this.settlements.extensionsAnsweredAfter(answeredBefore).length > 0,
 			this.controls.settleWithinMs,
 		);
 		this.handler.release();
@@ -246,7 +246,7 @@ class FailoverRun {
 			() => this.settlements.acknowledgements > 0,
 			this.controls.settleWithinMs,
 		);
-		return askedBefore;
+		return answeredBefore;
 	}
 
 	private async requireReplicaHoldsHeld(
