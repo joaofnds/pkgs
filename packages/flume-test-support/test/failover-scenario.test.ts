@@ -473,6 +473,38 @@ describe.concurrent(failoverScenario, () => {
 		}, 20_000);
 	});
 
+	describe("when the replica takes the claimant's claim of the held event", () => {
+		it("fails the run before the failover", async () => {
+			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+			let claimed = false;
+			let failovers = 0;
+
+			const failure = await rejectionOf(
+				failoverScenario({
+					...controls,
+					broker: (role) => (instance) =>
+						tappedBroker(controls.broker(role)(instance), {
+							delivered: (_sub, message) => {
+								if (role === "claimant" && message.deliveryCount > 1)
+									claimed = true;
+								return message;
+							},
+						}),
+					deliveryCountOnReplica: async (delivery) =>
+						claimed ? 2 : controls.deliveryCountOnReplica(delivery),
+					failover: async () => {
+						failovers += 1;
+					},
+				}),
+			);
+
+			expect([failure, failovers]).toEqual([
+				anError(UnreplicatedDeliveryError, { deliveryCount: 1, onReplica: 2 }),
+				0,
+			]);
+		}, 20_000);
+	});
+
 	describe("when the broker no longer holds the claimant's broadcast position", () => {
 		it("fails the run with that position", async () => {
 			const failure = await rejectionOf(

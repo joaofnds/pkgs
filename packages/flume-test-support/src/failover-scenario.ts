@@ -93,7 +93,7 @@ export function failoverRunOnMs(leaseMs: number): number {
 	return broadcastThresholdMs(leaseMs) + 2 * OBSERVATION_PERIOD_MS;
 }
 
-/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica holds the event at the holder's count, and reports what the extensions the new primary answered once the holder resumed found, and each delivery repeated that the replica held settled. Every emit must settle, every stored one take effect, and the claimant keep its broadcast position. */
+/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica still holds the event at the holder's count once the claimant has taken it over, and reports what the extensions the new primary answered once the holder resumed found, and each delivery repeated that the replica held settled. Every emit must settle, every stored one take effect, and the claimant keep its broadcast position. */
 export async function failoverScenario(
 	controls: FailoverControls,
 ): Promise<FailoverEvidence> {
@@ -165,7 +165,6 @@ class FailoverRun {
 		const producer = await this.loadFrom(claimant);
 
 		await this.controls.stopReplication();
-		await this.requireReplicaHoldsHeld(receipt);
 		const settled = new Map([
 			[receipt, await this.controls.settledOnReplica(receipt)],
 			[cache, await this.controls.settledOnReplica(cache)],
@@ -177,6 +176,7 @@ class FailoverRun {
 			() => this.journal.records(HELD).length > 0,
 			this.controls.settleWithinMs,
 		);
+		await this.requireReplicaHoldsHeld(receipt);
 
 		const deliveredBeforeFailover = this.ledger.counts(
 			receipt,
