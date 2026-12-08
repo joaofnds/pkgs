@@ -1,10 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import { SystemClock, TopologyLostError } from "@joaofnds/flume";
+import { SystemClock, Topic, TopologyLostError } from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
+import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import {
 	RevokedSubscriptionControls,
 	revokedSubscriptionScenario,
 } from "../src/revoked-subscription-scenario";
+import { anError } from "./an-error";
+import { rejectionOf } from "./rejection-of";
+import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const REVOKED = "orders";
 const KEPT = "invoices";
@@ -17,6 +21,7 @@ function controlsOn(server: FakeServer): RevokedSubscriptionControls {
 		topics: { revoked: REVOKED, kept: KEPT },
 		settleWithinMs: 5_000,
 		storedEvents: { has: async () => false },
+		positions: serverBroadcastPositions(server),
 		broker: (instance) => {
 			const broker = server.connect(instance);
 			brokers.push(broker);
@@ -51,4 +56,31 @@ describe(revokedSubscriptionScenario, () => {
 			},
 		});
 	}, 20_000);
+
+	describe("when the revoke also removes the kept topic's broadcast position", () => {
+		it("rejects with that position", async () => {
+			const server = new FakeServer({ clock: new SystemClock() });
+			const controls = controlsOn(server);
+			let liveInstance: string | undefined;
+
+			const run = revokedSubscriptionScenario({
+				...controls,
+				revoke: async () => {
+					await controls.revoke();
+					const [{ subscription, instanceId }] = server.instancePositions(
+						new Topic(KEPT),
+						0,
+					);
+					liveInstance = instanceId;
+					server.deleteInstancePosition({ subscription, instanceId });
+				},
+			});
+
+			expect(await rejectionOf(run)).toEqual(
+				anError(LostBroadcastPositionError, {
+					position: expect.objectContaining({ instanceId: liveInstance }),
+				}),
+			);
+		}, 20_000);
+	});
 });

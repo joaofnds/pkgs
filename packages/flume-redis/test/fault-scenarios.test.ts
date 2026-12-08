@@ -7,6 +7,7 @@ import {
 } from "@joaofnds/flume";
 import { Envelope } from "@joaofnds/flume/testing";
 import {
+	BroadcastPositions,
 	deletedTopologyScenario,
 	deliveryEvidenceScenario,
 	FaultProxy,
@@ -69,6 +70,18 @@ describe("RedisBroker under the fault scenarios", () => {
 			return (entries ?? []).some(
 				({ message }) =>
 					Envelope.parse(message[ENVELOPE_FIELD]).id.value === eventId,
+			);
+		},
+	};
+
+	/** Reads the topic's stream's groups apart from flume. */
+	const positions: BroadcastPositions = {
+		has: async (position) => {
+			const groups = await inspector.xInfoGroups(
+				topicStreamKey(position.subscription.topic),
+			);
+			return groups.some(
+				({ name }) => String(name) === instancePositionGroup(position),
 			);
 		},
 	};
@@ -258,16 +271,7 @@ describe("RedisBroker under the fault scenarios", () => {
 			removedWithinMs: POSITION_REMOVED_WITHIN_MS,
 			settleWithinMs: 15_000,
 			storedEvents,
-			positions: {
-				has: async (position) => {
-					const groups = await inspector.xInfoGroups(
-						topicStreamKey(position.subscription.topic),
-					);
-					return groups.some(
-						({ name }) => String(name) === instancePositionGroup(position),
-					);
-				},
-			},
+			positions,
 			broker: (role) =>
 				redisBroker({ url: role === "paused" ? proxy.url : brokerUrl() }),
 			pause: async () => proxy.stall(),
@@ -303,6 +307,7 @@ describe("RedisBroker under the fault scenarios", () => {
 				topics,
 				settleWithinMs: 15_000,
 				storedEvents,
+				positions,
 				broker: redisBroker({ url: url.toString() }),
 				/** Every key of a topic carries its name in braces, so this pattern keeps the kept topic's keys and no other. */
 				revoke: async () => {

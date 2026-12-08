@@ -1,10 +1,12 @@
 import {
 	BrokerFactory,
 	ConsumerState,
+	DeliveryMode,
 	JsonCodec,
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
+import { BroadcastPositions } from "./broadcast-positions";
 import {
 	DeliveryLedger,
 	LedgerCounts,
@@ -12,6 +14,7 @@ import {
 } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
+import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
@@ -23,6 +26,7 @@ export interface RevokedSubscriptionControls {
 	/** How long each step may take. */
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
+	readonly positions: BroadcastPositions;
 	readonly broker: BrokerFactory;
 	/** Takes away the running instance's rights to the revoked topic's resources, and leaves its rights to the kept topic's. */
 	revoke(): Promise<void>;
@@ -47,9 +51,10 @@ export interface RevokedSubscriptionEvidence {
 const BEFORE = "before";
 const AFTER = "after";
 const SUBSCRIPTION = "receipt";
+const BROADCAST = "cache";
 const QUIET_MS = 1_000;
 
-/** Runs one instance with a subscription on each of two topics, revokes its rights to one topic's resources, and requires that subscription to end with the cause while the other keeps taking events. */
+/** Runs one instance with a subscription on each of two topics, and a broadcast one on the kept topic, revokes its rights to one topic's resources, and requires that subscription to end with the cause while the others keep taking events and the broadcast one keeps its position. */
 export async function revokedSubscriptionScenario(
 	controls: RevokedSubscriptionControls,
 ): Promise<RevokedSubscriptionEvidence> {
@@ -90,6 +95,13 @@ class RevokedSubscriptionRun {
 		});
 		const revoked = this.subscribe(app, topics.revoked);
 		const kept = this.subscribe(app, topics.kept);
+		const cache = subscribeEffects({
+			ledger: this.ledger,
+			app,
+			subscription: { topic: topics.kept, name: BROADCAST },
+			journal: new MemoryEffectJournal(),
+			options: { delivery: DeliveryMode.Broadcast },
+		});
 		await app.flume.start();
 		this.app = app;
 		await this.taken(app, revoked, BEFORE);
@@ -103,6 +115,7 @@ class RevokedSubscriptionRun {
 		);
 		await this.taken(app, kept, AFTER);
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
+		await requireBroadcastPositionKept(this.controls.positions, app, cache);
 
 		return {
 			revoked: {

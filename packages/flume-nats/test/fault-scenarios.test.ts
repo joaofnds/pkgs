@@ -7,6 +7,7 @@ import {
 } from "@joaofnds/flume";
 import { Envelope } from "@joaofnds/flume/testing";
 import {
+	BroadcastPositions,
 	deletedTopologyScenario,
 	deliveryEvidenceScenario,
 	FaultProxy,
@@ -59,6 +60,18 @@ function storedEventsIn(manager: () => JetStreamManager): StoredEvents {
 	};
 }
 
+/** Reads the topic's stream's consumers apart from flume. */
+function positionsIn(manager: () => JetStreamManager): BroadcastPositions {
+	return {
+		has: async (position) => {
+			const stream = topicStreamName(position.subscription.topic);
+			for await (const { name } of manager().consumers.list(stream))
+				if (name === instancePositionName(position)) return true;
+			return false;
+		},
+	};
+}
+
 function elapsed(ms: number): Promise<void> {
 	const done = Promise.withResolvers<void>();
 	new SystemClock().after(ms, done.resolve);
@@ -77,6 +90,7 @@ describe("NatsBroker under the fault scenarios", () => {
 	afterAll(() => inspector.close());
 
 	const storedEvents = storedEventsIn(() => manager);
+	const positions = positionsIn(() => manager);
 
 	it.each([
 		{ interruptBeforeAck: false, interrupted: 0 },
@@ -234,14 +248,7 @@ describe("NatsBroker under the fault scenarios", () => {
 			removedWithinMs: POSITION_REMOVED_WITHIN_MS,
 			settleWithinMs: 15_000,
 			storedEvents,
-			positions: {
-				has: async (position) => {
-					const stream = topicStreamName(position.subscription.topic);
-					for await (const { name } of manager.consumers.list(stream))
-						if (name === instancePositionName(position)) return true;
-					return false;
-				},
-			},
+			positions,
 			broker: (role) =>
 				natsBroker({
 					servers: [role === "paused" ? proxy.url : brokerUrl()],
@@ -282,6 +289,7 @@ describe("NatsBroker under the fault scenarios", () => {
 				topics,
 				settleWithinMs: 15_000,
 				storedEvents: storedEventsIn(() => readerManager),
+				positions: positionsIn(() => readerManager),
 				broker: natsBroker({
 					servers: [server.url],
 					replicas: 1,
