@@ -10,6 +10,7 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { FakeDeliveredMessage, FakeServer } from "@joaofnds/flume/testing";
+import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { FailoverControls, failoverScenario } from "../src/failover-scenario";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { tappedBroker } from "../src/tapped-broker";
@@ -188,7 +189,6 @@ describe.concurrent(failoverScenario, () => {
 			held: { deliveries: 3, effects: 1, parking: 0 },
 			extensionsAfterFailover: ["fenced"],
 			holderAcknowledgements: 1,
-			heldPendingAfterAcknowledgement: 0,
 			repeatedAfterSettling: [],
 			storedAfterFailover: expect.any(Number),
 		});
@@ -404,6 +404,33 @@ describe.concurrent(failoverScenario, () => {
 					]),
 				}),
 			);
+		}, 20_000);
+	});
+
+	describe("when the holder's acknowledgement fails", () => {
+		it("fails the run without counting it", async () => {
+			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+
+			const failure = await rejectionOf(
+				failoverScenario({
+					...controls,
+					broker: (role) => (instance) => {
+						const broker = controls.broker(role)(instance);
+						if (role === "claimant") return broker;
+
+						return tappedBroker(broker, {
+							delivered: (_sub, message) =>
+								overriding(message, {
+									ack: async () => {
+										throw new SettlementUnconfirmedError();
+									},
+								}),
+						});
+					},
+				}),
+			);
+
+			expect(failure).toEqual(anError(ConditionUnmetError));
 		}, 20_000);
 	});
 

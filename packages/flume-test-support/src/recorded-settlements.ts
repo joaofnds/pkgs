@@ -1,6 +1,6 @@
 import { DeliveredMessage, Hold } from "@joaofnds/flume";
 
-/** What a holder's extensions of its deliveries found, and how often it acknowledged them. */
+/** What a holder's extensions of its deliveries found, and how many of its acknowledgements the broker took. */
 export class RecordedSettlements {
 	private readonly answers: Hold[] = [];
 	private acks = 0;
@@ -20,6 +20,7 @@ export class RecordedSettlements {
 		return this.answers.slice(answered);
 	}
 
+	/** How many of the holder's acknowledgements resolved. */
 	get acknowledgements(): number {
 		return this.acks;
 	}
@@ -42,9 +43,9 @@ export class RecordedSettlements {
 				this.answers.push(hold);
 				return hold;
 			},
-			ack: () => {
+			ack: async () => {
+				await message.ack();
 				this.acks += 1;
-				return message.ack();
 			},
 		};
 	}

@@ -70,10 +70,8 @@ export interface FailoverEvidence {
 	readonly held: LedgerCounts;
 	/** What the broker answered to each of the holder's extensions once it resumed. */
 	readonly extensionsAfterFailover: readonly Hold[];
-	/** How often the holder acknowledged the held event. */
+	/** How many of the holder's acknowledgements of the held event the broker took. */
 	readonly holderAcknowledgements: number;
-	/** The delivery count the new primary holds for the held event once the holder acknowledged it, 0 when the acknowledgement took. */
-	readonly heldPendingAfterAcknowledgement: number;
 	/** Keys delivered again although the replica held their delivery settled when it stopped replicating. */
 	readonly repeatedAfterSettling: readonly string[];
 	/** Emits started once the failover was over that the broker stored. */
@@ -167,7 +165,7 @@ class FailoverRun {
 		const producer = await this.loadFrom(claimant);
 
 		await this.controls.stopReplication();
-		const heldDelivery = await this.requireReplicaHoldsHeld(receipt);
+		await this.requireReplicaHoldsHeld(receipt);
 		const settled = new Map([
 			[receipt, await this.controls.settledOnReplica(receipt)],
 			[cache, await this.controls.settledOnReplica(cache)],
@@ -194,8 +192,6 @@ class FailoverRun {
 			this.controls.leaseMs,
 		);
 		const answeredBefore = await this.resumeHolder();
-		const heldPendingAfterAcknowledgement =
-			await this.controls.deliveryCountOnReplica(heldDelivery);
 
 		await elapsed(this.controls.runOnForMs, this.clock);
 		await producer.stop();
@@ -214,7 +210,6 @@ class FailoverRun {
 			extensionsAfterFailover:
 				this.settlements.extensionsAnsweredAfter(answeredBefore),
 			holderAcknowledgements: this.settlements.acknowledgements,
-			heldPendingAfterAcknowledgement,
 			repeatedAfterSettling: this.repeated(settled),
 			storedAfterFailover: this.stored(producer.keys.slice(failoverEnd)),
 		};
@@ -267,19 +262,19 @@ class FailoverRun {
 
 	private async requireReplicaHoldsHeld(
 		receipt: LedgerDestination,
-	): Promise<PendingDelivery> {
+	): Promise<void> {
 		const held = this.requireHeldMessage();
-		const delivery = { destination: receipt, messageId: held.id };
 
-		const onReplica = await this.controls.deliveryCountOnReplica(delivery);
+		const onReplica = await this.controls.deliveryCountOnReplica({
+			destination: receipt,
+			messageId: held.id,
+		});
 		if (onReplica !== held.deliveryCount)
 			throw new UnreplicatedDeliveryError(
 				held.id,
 				held.deliveryCount,
 				onReplica,
 			);
-
-		return delivery;
 	}
 
 	private requireHeldMessage(): DeliveredMessage {
