@@ -49,6 +49,7 @@ import { UnresolvedEnrollmentError } from "../src/unresolved-enrollment-error";
 import { UnwatchedTopicError } from "../src/unwatched-topic-error";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
+import { ServerStoredEvents } from "./server-stored-events";
 
 const STOP_CUTOFF_MS = 29_000;
 const ORDERS = "orders";
@@ -142,16 +143,6 @@ class StoringReplyLosingBroker extends ForwardingBroker {
 	async publish(topic: Topic, body: Bytes): Promise<void> {
 		this.server.record(topic, body);
 		throw this.lostReply;
-	}
-}
-
-class ServerStoredEvents implements StoredEvents {
-	constructor(private readonly server: FakeServer) {}
-
-	async has({ topic, eventId }: StoredEvent): Promise<boolean> {
-		return this.server
-			.publishedTo(topic)
-			.some(({ body }) => Envelope.parse(body).id.value === eventId);
 	}
 }
 

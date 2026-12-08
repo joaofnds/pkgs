@@ -23,6 +23,7 @@ import { HeldHandler } from "./held-handler";
 import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
 import { ledgerKeyOf } from "./ledger-key";
+import { LostConfirmedEmitsError } from "./lost-confirmed-emits-error";
 import { pollUntil } from "./poll-until";
 import { RecordedSettlements } from "./recorded-settlements";
 import { runThenCleanUp } from "./run-then-clean-up";
@@ -197,6 +198,7 @@ class FailoverRun {
 			this.controls.leaseMs,
 		);
 		const answeredBefore = await this.resumeHolder();
+		await this.requireConfirmedStored(producer.keys.slice(0, failoverEnd));
 
 		await elapsed(this.controls.runOnForMs, this.clock);
 		await producer.stop();
@@ -281,6 +283,18 @@ class FailoverRun {
 				held.deliveryCount,
 				onReplica,
 			);
+	}
+
+	/** Fails the run unless the new primary stores every one of `keys` the broker confirmed. */
+	private async requireConfirmedStored(keys: readonly string[]): Promise<void> {
+		const confirmed = this.ledger.confirmedEvents(
+			keys.map((key) => ({ topic: this.controls.topic, key })),
+		);
+
+		const lost: string[] = [];
+		for (const [key, event] of confirmed)
+			if (!(await this.controls.storedEvents.has(event))) lost.push(key);
+		if (lost.length > 0) throw new LostConfirmedEmitsError(lost);
 	}
 
 	private requireHeldMessage(): DeliveredMessage {

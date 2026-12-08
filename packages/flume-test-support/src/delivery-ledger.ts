@@ -29,7 +29,7 @@ import {
 import { LedgerVerification } from "./ledger-verification";
 import { LostEventsError } from "./lost-events-error";
 import { ReusedKeyError } from "./reused-key-error";
-import { StoredEvents } from "./stored-events";
+import { StoredEvent, StoredEvents } from "./stored-events";
 import { tappedBroker } from "./tapped-broker";
 import { UnresolvedEnrollmentError } from "./unresolved-enrollment-error";
 import { UnwatchedTopicError } from "./unwatched-topic-error";
@@ -163,6 +163,23 @@ export class DeliveryLedger {
 
 	outcome(emission: LedgerEmission): LedgerPublishOutcome | undefined {
 		return this.emissions.get(emissionId(emission))?.outcome;
+	}
+
+	/** The event each of `emissions` the broker confirmed stores, by the emission's key. */
+	confirmedEvents(
+		emissions: readonly LedgerEmission[],
+	): ReadonlyMap<string, StoredEvent> {
+		const events = new Map<string, StoredEvent>();
+		for (const emission of emissions) {
+			const recorded = this.emissions.get(emissionId(emission));
+			if (recorded?.outcome !== "confirmed") continue;
+
+			events.set(recorded.key, {
+				topic: recorded.topic,
+				eventId: recorded.eventId,
+			});
+		}
+		return events;
 	}
 
 	observe({ destination, key, kind, recordId }: LedgerObservation): void {

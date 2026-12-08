@@ -13,11 +13,13 @@ import { FakeDeliveredMessage, FakeServer } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { FailoverControls, failoverScenario } from "../src/failover-scenario";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
+import { LostConfirmedEmitsError } from "../src/lost-confirmed-emits-error";
 import { tappedBroker } from "../src/tapped-broker";
 import { UnreplicatedDeliveryError } from "../src/unreplicated-delivery-error";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
+import { ServerStoredEvents } from "./server-stored-events";
 
 const LEASE_MS = 5_000;
 const TOPIC = new Topic("orders");
@@ -74,7 +76,7 @@ function controlsOn(server: FakeServer): FailoverControls {
 		leaseMs: LEASE_MS,
 		settleWithinMs: LEASE_MS + 2_000,
 		runOnForMs: 100,
-		storedEvents: { has: async () => false },
+		storedEvents: new ServerStoredEvents(server),
 		positions: serverBroadcastPositions(server),
 		broker: (role) => (instance) => {
 			const broker = server.connect(instance);
@@ -282,9 +284,9 @@ describe.concurrent(failoverScenario, () => {
 				return broker;
 			},
 			storedEvents: {
-				has: async () => {
+				has: async (event) => {
 					reads.push(cut ? "before the failover" : "after it");
-					return false;
+					return controls.storedEvents.has(event);
 				},
 			},
 			stallHolder: async () => {
@@ -379,7 +381,9 @@ describe.concurrent(failoverScenario, () => {
 
 	describe("when the read that settles an unknown emit fails", () => {
 		it("fails the run with that failure", async () => {
-			const unread = new Error("the new primary did not answer the read");
+			const unread = new Error(
+				"the new primary did not answer the read of an event it lacks",
+			);
 			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
 
 			const failure = await rejectionOf(
@@ -388,7 +392,9 @@ describe.concurrent(failoverScenario, () => {
 						throw new PublishUnknownError("deadline", eventId);
 					}),
 					storedEvents: {
-						has: async () => {
+						has: async (event) => {
+							if (await controls.storedEvents.has(event)) return true;
+
 							throw unread;
 						},
 					},
@@ -525,6 +531,23 @@ describe.concurrent(failoverScenario, () => {
 			);
 
 			expect([failure, resumes]).toEqual([refused, 1]);
+		}, 20_000);
+	});
+
+	describe("when the new primary lacks an emit confirmed before the failover", () => {
+		it("fails the run with that emit", async () => {
+			const failure = await rejectionOf(
+				failoverScenario({
+					...controlsOn(new FakeServer({ clock: new SystemClock() })),
+					storedEvents: { has: async () => false },
+				}),
+			);
+
+			expect(failure).toEqual(
+				anError(LostConfirmedEmitsError, {
+					keys: expect.arrayContaining(["e0"]),
+				}),
+			);
 		}, 20_000);
 	});
 
