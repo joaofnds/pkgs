@@ -34,12 +34,12 @@ const random = new SystemRandom();
 
 type RedisClient = ReturnType<typeof createClient>;
 
-function usedMemoryIn(info: string): number {
-	return Number(/^used_memory:(\d+)\r?$/m.exec(info)?.[1]);
-}
+/** The number INFO reports for `field`. */
+function infoNumber(info: string, field: string): number {
+	const value = new RegExp(`^${field}:(\\d+)\\r?$`, "m").exec(info)?.[1];
+	if (value === undefined) throw new Error(`INFO reports no ${field}`);
 
-function maxmemoryIn(info: string): number {
-	return Number(/^maxmemory:(\d+)\r?$/m.exec(info)?.[1]);
+	return Number(value);
 }
 
 describe("RedisBroker across a failover", () => {
@@ -65,12 +65,18 @@ describe("RedisBroker across a failover", () => {
 	}, 120_000);
 
 	afterEach(async () => {
-		await Promise.all(flumes.map((flume) => flume.stop()));
+		const stops = await Promise.allSettled(flumes.map((flume) => flume.stop()));
 		flumes = [];
 		for (const endpoint of endpoints) endpoint[Symbol.dispose]();
 		endpoints = [];
 		replica.destroy();
 		await replication[Symbol.asyncDispose]();
+
+		const failures = stops.flatMap((stop) =>
+			stop.status === "rejected" ? [stop.reason] : [],
+		);
+		if (failures.length > 0)
+			throw new AggregateError(failures, "an instance failed to stop");
 	});
 
 	/** An endpoint forwarding to the primary, closed once the test's instances have stopped. */
@@ -128,8 +134,8 @@ describe("RedisBroker across a failover", () => {
 				10_000,
 			);
 			const used = [
-				usedMemoryIn(await primary.info("memory")),
-				usedMemoryIn(await replica.info("memory")),
+				infoNumber(await primary.info("memory"), "used_memory"),
+				infoNumber(await replica.info("memory"), "used_memory"),
 			];
 			const maxmemory = Math.ceil(Math.max(...used) / NEAR_MAXMEMORY);
 			const settings = {
@@ -140,8 +146,8 @@ describe("RedisBroker across a failover", () => {
 			await replica.configSet(settings);
 
 			const onReplica = await replica.info("memory");
-			const replicaMaxmemory = maxmemoryIn(onReplica);
-			const share = usedMemoryIn(onReplica) / maxmemory;
+			const replicaMaxmemory = infoNumber(onReplica, "maxmemory");
+			const share = infoNumber(onReplica, "used_memory") / maxmemory;
 			if (replicaMaxmemory !== maxmemory || share < GUARD_THRESHOLD)
 				throw new Error(
 					`the replica holds ${share} of a maxmemory of ${maxmemory} and has a maxmemory of ${replicaMaxmemory}, so it is not above the guard's threshold of the same maxmemory`,
@@ -194,7 +200,7 @@ describe("RedisBroker across a failover", () => {
 		});
 	}, 180_000);
 
-	it("refuses every emit for memory across the failover, and accepts emits within a second of memory on the promoted replica falling below the threshold", async () => {
+	it("refuses every emit for memory across the failover, and accepts emits within a guard read of memory on the promoted replica falling below the threshold", async () => {
 		const endpoint = await endpointToPrimary();
 		const topic = `orders.${random.id()}`;
 		const probe = new RecordingBrokerProbe();
@@ -233,7 +239,7 @@ describe("RedisBroker across a failover", () => {
 		);
 		const reconnectedAt = performance.now();
 		await pollUntil(
-			"the guard reads the promoted replica",
+			"a guard read interval and an emit pass since the reconnect",
 			async () => {
 				await emitted();
 				return performance.now() - reconnectedAt > REFUSAL_WITHIN_MS;
@@ -250,15 +256,11 @@ describe("RedisBroker across a failover", () => {
 		);
 		const acceptedAfterMs = performance.now() - loweredAt;
 
-		expect({
-			outcomes,
-			storedWhileRefused,
-			acceptedWithinASecond: acceptedAfterMs < REFUSAL_WITHIN_MS,
-		}).toEqual({
+		expect({ outcomes, storedWhileRefused }).toEqual({
 			outcomes: new Set(["memory"]),
 			storedWhileRefused: 0,
-			acceptedWithinASecond: true,
 		});
+		expect(acceptedAfterMs).toBeLessThan(REFUSAL_WITHIN_MS);
 	}, 120_000);
 
 	it("parks a failing delivery on the promoted replica while it refuses emits for memory", async () => {
