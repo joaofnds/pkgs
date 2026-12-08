@@ -188,9 +188,11 @@ class FailoverRun {
 			receipt,
 			HELD,
 		).deliveries;
+
 		await this.controls.failover();
 		this.failedOver.resolve();
 		const failoverEnd = producer.keys.length;
+
 		await pollUntil(
 			"the new primary delivers the held event again",
 			() =>
@@ -198,6 +200,7 @@ class FailoverRun {
 			this.controls.leaseMs,
 		);
 		const answeredBefore = await this.resumeHolder();
+
 		await this.requireConfirmedStored(producer.keys.slice(0, failoverEnd));
 
 		await elapsed(this.controls.runOnForMs, this.clock);
