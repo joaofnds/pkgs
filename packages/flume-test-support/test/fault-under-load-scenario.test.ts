@@ -277,7 +277,7 @@ describe(faultUnderLoadScenario, () => {
 				anError(AggregateError, {
 					errors: [
 						anError(LedgerEvidenceError, { problem: "multiple-effects" }),
-						expect.anything(),
+						refusal,
 					],
 				}),
 			);
