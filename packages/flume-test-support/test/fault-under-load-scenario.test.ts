@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { SystemClock } from "@joaofnds/flume";
+import { Clock, SystemClock } from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import { EffectJournal } from "../src/effect-journal";
 import {
@@ -11,6 +11,13 @@ import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
 
 const LEASE_MS = 5_000;
+const OUTAGE_MS = 100;
+
+function delay(clock: Clock, ms: number): Promise<void> {
+	const elapsed = Promise.withResolvers<void>();
+	clock.after(ms, elapsed.resolve);
+	return elapsed.promise;
+}
 
 function controlsOn(
 	server: FakeServer,
@@ -94,6 +101,29 @@ describe(faultUnderLoadScenario, () => {
 				confirmedAfterFault > 0,
 				effects,
 			]).toEqual([1, true, true, confirmedBeforeFault + confirmedAfterFault]);
+		});
+	});
+
+	describe("when the broker's connection drops and comes back", () => {
+		it("reports the broker disconnected, then connected again", async () => {
+			const clock = new SystemClock();
+			const server = new FakeServer({ clock });
+			const connected: FakeBroker[] = [];
+
+			const { connectedStates } = await faultUnderLoadScenario({
+				...controlsOn(server, async () => {
+					for (const broker of connected) broker.dropConnection();
+					await delay(clock, OUTAGE_MS);
+					for (const broker of connected) broker.restoreConnection();
+				}),
+				broker: (instance) => {
+					const broker = server.connect(instance);
+					connected.push(broker);
+					return broker;
+				},
+			});
+
+			expect(connectedStates).toEqual([true, false, true]);
 		});
 	});
 

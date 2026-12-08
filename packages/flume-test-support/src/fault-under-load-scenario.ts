@@ -8,6 +8,7 @@ import {
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
+import { ConnectedWatch } from "./connected-watch";
 import { DeliveryLedger, LedgerInstance } from "./delivery-ledger";
 import { EffectJournal, MemoryEffectJournal } from "./effect-journal";
 import { LedgerDestination } from "./ledger-destination";
@@ -37,6 +38,8 @@ export interface FaultUnderLoadEvidence {
 	readonly confirmedAfterFault: number;
 	/** Effect records the handler wrote, for every emit that reached it. */
 	readonly effects: number;
+	/** Each value `status()` reported for `connected`, in the order it changed. */
+	readonly connectedStates: readonly boolean[];
 }
 
 const EMIT_INTERVAL_MS = 20;
@@ -51,80 +54,120 @@ export async function faultUnderLoadScenario(
 			"the delivery bound must exceed the lease, since a delivery in flight at the fault comes again only once its lease ends",
 		);
 
-	const clock = new SystemClock();
-	const ledger = new DeliveryLedger({
-		clock,
-		random: new SystemRandom(),
-		storedEvents: controls.storedEvents,
-	});
-	const app = ledger.instance({
-		namespace: "fault-under-load",
-		broker: controls.broker,
-		codec: new JsonCodec(),
-	});
-	const journal = controls.journal ?? new MemoryEffectJournal();
-	app.flume.topic(controls.topic);
-	const destination: LedgerDestination = app.subscribe(
-		{ topic: controls.topic, name: "receipt" },
-		{
-			leaseMs: controls.leaseMs,
-			handler: {
-				handle: async (event) => {
-					const key = ledgerKeyOf(event.payload);
-					journal.commit(key);
-					for (const recordId of journal.records(key))
-						ledger.observe({ destination, key, kind: "effect", recordId });
+	return new FaultUnderLoadRun(controls).result();
+}
+
+class FaultUnderLoadRun {
+	private readonly clock = new SystemClock();
+	private readonly ledger: DeliveryLedger;
+	private readonly app: LedgerInstance;
+	private readonly journal: EffectJournal;
+
+	constructor(private readonly controls: FaultUnderLoadControls) {
+		this.ledger = new DeliveryLedger({
+			clock: this.clock,
+			random: new SystemRandom(),
+			storedEvents: controls.storedEvents,
+		});
+		this.app = this.ledger.instance({
+			namespace: "fault-under-load",
+			broker: controls.broker,
+			codec: new JsonCodec(),
+		});
+		this.journal = controls.journal ?? new MemoryEffectJournal();
+	}
+
+	async result(): Promise<FaultUnderLoadEvidence> {
+		this.app.flume.topic(this.controls.topic);
+		this.subscribe();
+		await this.app.flume.start();
+		const watch = new ConnectedWatch(
+			() => this.app.flume.status().connected,
+			this.clock,
+		);
+		const producer = new Producer(this.app, this.controls.topic, this.clock);
+
+		return runThenCleanUp(
+			() => this.run(watch, producer),
+			[
+				async () => {
+					watch.stop();
+				},
+				async () => {
+					const failures = await producer.stop();
+					if (failures.length > 0)
+						throw new AggregateError(
+							failures,
+							"emits failed for a reason other than the publish",
+						);
+				},
+				() => this.app.flume.stop(),
+			],
+		);
+	}
+
+	private subscribe(): void {
+		const destination: LedgerDestination = this.app.subscribe(
+			{ topic: this.controls.topic, name: "receipt" },
+			{
+				leaseMs: this.controls.leaseMs,
+				handler: {
+					handle: async (event) => {
+						const key = ledgerKeyOf(event.payload);
+						this.journal.commit(key);
+						for (const recordId of this.journal.records(key))
+							this.ledger.observe({
+								destination,
+								key,
+								kind: "effect",
+								recordId,
+							});
+					},
 				},
 			},
-		},
-	);
+		);
+	}
 
-	await app.flume.start();
-	const producer = new Producer(app, controls.topic, clock);
-	const confirmed = (keys: readonly string[]) =>
-		keys.filter(
-			(key) => ledger.outcome({ topic: controls.topic, key }) === "confirmed",
-		).length;
-	const run = async (): Promise<FaultUnderLoadEvidence> => {
+	private async run(
+		watch: ConnectedWatch,
+		producer: Producer,
+	): Promise<FaultUnderLoadEvidence> {
 		await pollUntil(
 			"an emit is confirmed before the fault",
-			() => confirmed(producer.keys) > 0,
-			controls.confirmAgainWithinMs,
+			() => this.confirmed(producer.keys) > 0,
+			this.controls.confirmAgainWithinMs,
 		);
 		const faultStart = producer.keys.length;
-		await controls.fault();
+		await this.controls.fault();
 		await pollUntil(
 			"an emit is confirmed after the fault",
-			() => confirmed(producer.keys.slice(faultStart)) > 0,
-			controls.confirmAgainWithinMs,
+			() => this.confirmed(producer.keys.slice(faultStart)) > 0,
+			this.controls.confirmAgainWithinMs,
 		);
 		await producer.stop();
-		await ledger.verify({
-			within: controls.deliverWithinMs,
+		await this.ledger.verify({
+			within: this.controls.deliverWithinMs,
 			quietFor: QUIET_MS,
 		});
 
 		return {
-			confirmedBeforeFault: confirmed(producer.keys.slice(0, faultStart)),
-			confirmedAfterFault: confirmed(producer.keys.slice(faultStart)),
+			confirmedBeforeFault: this.confirmed(producer.keys.slice(0, faultStart)),
+			confirmedAfterFault: this.confirmed(producer.keys.slice(faultStart)),
 			effects: producer.keys.reduce(
-				(effects, key) => effects + journal.records(key).length,
+				(effects, key) => effects + this.journal.records(key).length,
 				0,
 			),
+			connectedStates: watch.stop(),
 		};
-	};
+	}
 
-	return runThenCleanUp(run, [
-		async () => {
-			const failures = await producer.stop();
-			if (failures.length > 0)
-				throw new AggregateError(
-					failures,
-					"emits failed for a reason other than the publish",
-				);
-		},
-		() => app.flume.stop(),
-	]);
+	private confirmed(keys: readonly string[]): number {
+		return keys.filter(
+			(key) =>
+				this.ledger.outcome({ topic: this.controls.topic, key }) ===
+				"confirmed",
+		).length;
+	}
 }
 
 /** Emits a new key every few milliseconds until stopped, and settles every emit it started. */
