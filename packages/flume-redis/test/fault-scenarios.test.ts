@@ -5,17 +5,27 @@ import {
 	deliveryEvidenceScenario,
 	FaultProxy,
 	faultUnderLoadScenario,
+	HalfOpenRedisConnections,
 	pollUntil,
 	StoredEvents,
 } from "@joaofnds/flume-test-support";
 import { createClient, RESP_TYPES } from "redis";
 import { redisBroker } from "../src/index";
+import {
+	PING_INTERVAL_MS,
+	READ_BLOCK_MS,
+	READ_SOCKET_TIMEOUT_MS,
+} from "../src/redis-connection";
 import { ENVELOPE_FIELD, topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
 
 const random = new SystemRandom();
 const LEASE_MS = 5_000;
 const BLIP_MS = 2_000;
+/** The socket timeout of every connection but a reading one, whose timeout adds the read's block time. */
+const SOCKET_TIMEOUT_MS = READ_SOCKET_TIMEOUT_MS - READ_BLOCK_MS;
+/** The longest the client takes to dial again once its socket timeout fires, the first reconnect delay included. */
+const REDIAL_MS = 1_000;
 
 function elapsed(ms: number): Promise<void> {
 	const done = Promise.withResolvers<void>();
@@ -32,6 +42,11 @@ describe("RedisBroker under the fault scenarios", () => {
 	});
 
 	afterAll(() => inspector.destroy());
+
+	async function connectionIdsNamed(name: string): Promise<number[]> {
+		const clients = await inspector.clientList();
+		return clients.filter((client) => client.name === name).map(({ id }) => id);
+	}
 
 	/** Reads the topic's stream apart from flume. */
 	const storedEvents: StoredEvents = {
@@ -111,6 +126,63 @@ describe("RedisBroker under the fault scenarios", () => {
 			everyConfirmedEmitTookEffect: true,
 		});
 	}, 60_000);
+
+	it.each([
+		{
+			role: "reading",
+			named: (name: string) =>
+				name.includes(":read:") && name.endsWith(":receipt"),
+			socketTimeoutMs: READ_SOCKET_TIMEOUT_MS,
+		},
+		{
+			role: "publishing",
+			named: (name: string) => name.endsWith(":publish"),
+			socketTimeoutMs: SOCKET_TIMEOUT_MS,
+		},
+		{
+			role: "control",
+			named: (name: string) => name.endsWith(":control"),
+			socketTimeoutMs: SOCKET_TIMEOUT_MS,
+		},
+		{
+			role: "transaction",
+			named: (name: string) => name.endsWith(":transaction"),
+			socketTimeoutMs: SOCKET_TIMEOUT_MS,
+		},
+	])(
+		"dials a half-open $role connection again within its socket timeout and takes every confirmed emit to its effect once",
+		async ({ named, socketTimeoutMs }) => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const halfOpen = new HalfOpenRedisConnections();
+			proxy.filterConnections(() => halfOpen.filter());
+
+			const evidence = await faultUnderLoadScenario({
+				topic: `orders.${random.id()}`,
+				leaseMs: LEASE_MS,
+				deliverWithinMs: LEASE_MS + 15_000,
+				confirmAgainWithinMs: READ_SOCKET_TIMEOUT_MS + 10_000,
+				broker: redisBroker({ url: proxy.url }),
+				storedEvents,
+				fault: async () => {
+					const name = halfOpen.silence(named);
+					const silenced = await connectionIdsNamed(name);
+					await pollUntil(
+						`${name} is dialled again`,
+						async () =>
+							(await connectionIdsNamed(name)).some(
+								(id) => !silenced.includes(id),
+							),
+						socketTimeoutMs + PING_INTERVAL_MS + REDIAL_MS,
+					);
+				},
+			});
+
+			expect(evidence.effects).toBeGreaterThanOrEqual(
+				evidence.confirmedBeforeFault + evidence.confirmedAfterFault,
+			);
+		},
+		90_000,
+	);
 
 	it("takes every confirmed emit to its effect once after its connections hang", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
