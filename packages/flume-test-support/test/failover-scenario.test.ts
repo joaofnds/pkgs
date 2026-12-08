@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { SystemClock, Topic } from "@joaofnds/flume";
+import { PublishUnknownError, SystemClock, Topic } from "@joaofnds/flume";
 import { FakeDeliveredMessage, FakeServer } from "@joaofnds/flume/testing";
 import { FailoverControls, failoverScenario } from "../src/failover-scenario";
 import { tappedBroker } from "../src/tapped-broker";
@@ -85,6 +85,41 @@ describe(failoverScenario, () => {
 		});
 
 		expect(evidence.repeatedAfterSettling).toEqual(["held"]);
+	}, 20_000);
+
+	it("reads stored events only once the failover is over", async () => {
+		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+		const reads: string[] = [];
+		let cut = false;
+
+		await failoverScenario({
+			...controls,
+			broker: (role) => (instance) => {
+				const broker = controls.broker(role)(instance);
+				const publish = broker.publish.bind(broker);
+				broker.publish = async (topic, body, eventId) => {
+					if (!cut) return publish(topic, body, eventId);
+					throw new PublishUnknownError("deadline", eventId);
+				};
+				return broker;
+			},
+			storedEvents: {
+				has: async () => {
+					reads.push(cut ? "before the failover" : "after it");
+					return false;
+				},
+			},
+			stallHolder: async () => {
+				cut = true;
+				await controls.stallHolder();
+			},
+			failover: async () => {
+				await controls.failover();
+				cut = false;
+			},
+		});
+
+		expect(new Set(reads)).toEqual(new Set(["after it"]));
 	}, 20_000);
 
 	describe("when its settle bound does not exceed the lease", () => {
