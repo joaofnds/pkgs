@@ -84,7 +84,7 @@ const BROADCAST = "cache";
 const NAMESPACE = "failover";
 const QUIET_MS = 1_000;
 
-/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The run fails unless the replica holds it so, and reports what the holder found on the new primary, and each delivery repeated that the replica held settled. Every emit must settle, every stored one take effect, and the claimant keep its broadcast position. */
+/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica holds the event at the holder's count, and reports what the holder found on the new primary, and each delivery repeated that the replica held settled. Every emit must settle, every stored one take effect, and the claimant keep its broadcast position. */
 export async function failoverScenario(
 	controls: FailoverControls,
 ): Promise<FailoverEvidence> {
@@ -164,9 +164,19 @@ class FailoverRun {
 			this.controls.settleWithinMs,
 		);
 
+		const deliveredBeforeFailover = this.ledger.counts(
+			receipt,
+			HELD,
+		).deliveries;
 		await this.controls.failover();
 		this.failedOver.resolve();
 		const failoverEnd = producer.keys.length;
+		await pollUntil(
+			"the new primary delivers the held event again",
+			() =>
+				this.ledger.counts(receipt, HELD).deliveries > deliveredBeforeFailover,
+			this.controls.leaseMs,
+		);
 		const askedBefore = await this.resumeHolder();
 		const heldPendingAfterAcknowledgement =
 			await this.controls.deliveryCountOnReplica(heldDelivery);

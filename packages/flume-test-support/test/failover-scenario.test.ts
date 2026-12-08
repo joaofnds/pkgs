@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	DeliveredMessage,
 	EventId,
 	PublishRefusedError,
 	PublishUnknownError,
@@ -18,12 +19,38 @@ import { serverBroadcastPositions } from "./server-broadcast-positions";
 const LEASE_MS = 5_000;
 const TOPIC = new Topic("orders");
 const RUN_ON_MS = 6_000;
+/** How long after the failover the new primary hands back a lost claim, as its claimant's next read cycle does once it reconnects. */
+const RECLAIM_AFTER_FAILOVER_MS = 100;
 
-/** Runs the scenario on a fake server standing for the old primary and the replica both. The stall holds every extension the holder asks for until it resumes, so its lease ends as a stalled process's does, and the replica holds each delivery at the count the holder saw until the failover, after which it holds none pending. */
+/** `message`, whose acknowledgement never reaches the server and is kept in `lost` instead, as a claim's is on a primary whose replica never saw the claim. */
+function withLostAcknowledgement(
+	message: DeliveredMessage,
+	lost: DeliveredMessage[],
+): DeliveredMessage {
+	return {
+		invalidFrame: message.invalidFrame,
+		topic: message.topic,
+		route: message.route,
+		id: message.id,
+		body: message.body,
+		deliveryCount: message.deliveryCount,
+		storedAtMs: message.storedAtMs,
+		instanceId: message.instanceId,
+		park: (destination, frame) => message.park(destination, frame),
+		nack: (delayMs) => message.nack(delayMs),
+		extend: () => message.extend(),
+		ack: async () => {
+			lost.push(message);
+		},
+	};
+}
+
+/** Runs the scenario on a fake server standing for the old primary and the replica both. The stall holds every extension the holder asks for until it resumes, so its lease ends as a stalled process's does. The claimant's acknowledgement of a delivery it claimed before the failover is lost, and the server hands that delivery back shortly after the failover, as a new primary holding it idle past its lease does at the claimant's next read cycle. The replica holds each delivery at the count the holder saw until the failover, after which it holds none pending. */
 function controlsOn(server: FakeServer): FailoverControls {
 	const held: FakeDeliveredMessage[] = [];
 	const releases: (() => void)[] = [];
 	const holderCounts = new Map<string, number>();
+	const lost: DeliveredMessage[] = [];
 	let failedOver = false;
 
 	return {
@@ -35,7 +62,13 @@ function controlsOn(server: FakeServer): FailoverControls {
 		positions: serverBroadcastPositions(server),
 		broker: (role) => (instance) => {
 			const broker = server.connect(instance);
-			if (role === "claimant") return broker;
+			if (role === "claimant")
+				return tappedBroker(broker, {
+					delivered: (_sub, message) =>
+						!failedOver && message.deliveryCount > 1
+							? withLostAcknowledgement(message, lost)
+							: message,
+				});
 
 			return tappedBroker(broker, {
 				delivered: (_sub, message) => {
@@ -59,6 +92,10 @@ function controlsOn(server: FakeServer): FailoverControls {
 		},
 		failover: async () => {
 			failedOver = true;
+			const handedBack = lost.splice(0);
+			new SystemClock().after(RECLAIM_AFTER_FAILOVER_MS, () => {
+				for (const message of handedBack) void message.nack(0);
+			});
 		},
 	};
 }
@@ -95,13 +132,41 @@ describe.concurrent(failoverScenario, () => {
 		);
 
 		expect(evidence).toEqual({
-			held: { deliveries: 2, effects: 1, parking: 0 },
+			held: { deliveries: 3, effects: 1, parking: 0 },
 			extensionsAfterFailover: ["fenced"],
 			holderAcknowledgements: 1,
 			heldPendingAfterAcknowledgement: 0,
 			repeatedAfterSettling: [],
 			storedAfterFailover: expect.any(Number),
 		});
+	}, 20_000);
+
+	it("resumes the holder only once the broker delivers the held event again after the failover", async () => {
+		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+		let failedOver = false;
+		let deliveredAgain = 0;
+		let deliveredAgainBeforeResume = 0;
+
+		await failoverScenario({
+			...controls,
+			broker: (role) => (instance) =>
+				tappedBroker(controls.broker(role)(instance), {
+					delivered: (_sub, message) => {
+						if (failedOver && message.deliveryCount > 1) deliveredAgain += 1;
+						return message;
+					},
+				}),
+			failover: async () => {
+				await controls.failover();
+				failedOver = true;
+			},
+			resumeHolder: async () => {
+				deliveredAgainBeforeResume = deliveredAgain;
+				await controls.resumeHolder();
+			},
+		});
+
+		expect(deliveredAgainBeforeResume).toBe(1);
 	}, 20_000);
 
 	it("reports a key delivered again that the replica held settled", async () => {
