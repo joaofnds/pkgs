@@ -1,3 +1,7 @@
+export type {
+	BroadcastPosition,
+	BroadcastPositions,
+} from "./broadcast-positions";
 export type { ComposeProjectOptions } from "./compose-project";
 export { ComposeProject } from "./compose-project";
 export { ConditionUnmetError } from "./condition-unmet-error";
@@ -42,6 +46,13 @@ export type { NatsClusterServer } from "./nats-cluster";
 export { NatsCluster } from "./nats-cluster";
 export { dropNatsDeliveries } from "./nats-delivery-filter";
 export { dropNatsPublishes } from "./nats-publish-filter";
+export type {
+	BroadcastCounts,
+	PausedBroadcastControls,
+	PausedBroadcastEvidence,
+	PausedBroadcastRole,
+} from "./paused-broadcast-scenario";
+export { pausedBroadcastScenario } from "./paused-broadcast-scenario";
 export type {
 	PausedHolderControls,
 	PausedHolderEvidence,

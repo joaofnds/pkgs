@@ -155,8 +155,8 @@ stored event as one that must reach its effect.
 
 ## Fault scenarios
 
-`deliveryEvidenceScenario`, `faultUnderLoadScenario` and `pausedHolderScenario`
-run a whole fault
+`deliveryEvidenceScenario`, `faultUnderLoadScenario`, `pausedHolderScenario` and
+`pausedBroadcastScenario` run a whole fault
 against an adapter and check it with a `DeliveryLedger`. The adapter supplies
 the broker and the fault, so each adapter's suite names the variants it runs and
 every runtime runs the same ones.
@@ -238,6 +238,14 @@ acknowledge it once its handler succeeds. `evidence.extensions` lists what each
 of its extensions found, and `evidence.acknowledgements` counts its
 acknowledgements. `settleWithinMs` bounds each step and must exceed the lease.
 
-Each returns what they saw, so the test asserts outside any `finally`. When the
+The paused-broadcast scenario runs a live and a paused instance on one
+broadcast subscription, pauses the second until `positions` no longer shows its
+position, and resumes it. The paused instance must create its position again,
+the subscription must report a gap of unknown size, and an event emitted
+afterwards must take effect at both instances. `removedWithinMs` must allow for
+the broadcast threshold, three leases, and the topic keeps a minute of messages
+so the live instance sweeps it every 6 s.
+
+Each returns what it saw, so the test asserts outside any `finally`. When the
 run fails and stopping it fails too, both reject together in an
 `AggregateError`.
