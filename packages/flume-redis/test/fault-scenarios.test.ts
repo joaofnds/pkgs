@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
+import {
+	SystemClock,
+	SystemRandom,
+	Topic,
+	TopologyLostError,
+} from "@joaofnds/flume";
 import { Envelope } from "@joaofnds/flume/testing";
 import {
+	deletedTopologyScenario,
 	deliveryEvidenceScenario,
 	FaultProxy,
 	faultUnderLoadScenario,
@@ -328,5 +334,28 @@ describe("RedisBroker under the fault scenarios", () => {
 		} finally {
 			await inspector.aclDelUser(user);
 		}
+	}, 60_000);
+
+	it("ends the subscription as lost with a gap of unknown size once its topic's stream and group are deleted outside flume", async () => {
+		const evidence = await deletedTopologyScenario({
+			topic: `orders.${random.id()}`,
+			settleWithinMs: 15_000,
+			storedEvents,
+			broker: redisBroker({ url: brokerUrl() }),
+			/** A stream's groups live in it, so deleting the stream deletes the group too. */
+			deleteTopology: async (topic) => {
+				await inspector.del(topicStreamKey(new Topic(topic)));
+			},
+		});
+
+		expect(evidence).toEqual({
+			state: {
+				status: "terminal",
+				reason: "lost",
+				cause: expect.any(TopologyLostError),
+			},
+			unknownGaps: 1,
+			before: { deliveries: 1, effects: 1, parking: 0 },
+		});
 	}, 60_000);
 });
