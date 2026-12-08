@@ -45,4 +45,19 @@ describe(deliveryEvidenceScenario, () => {
 			});
 		});
 	});
+
+	describe("when the broker is cut while a handler runs, before its event is acknowledged", () => {
+		it("reports that event delivered again and taking effect once", async () => {
+			const evidence = await deliveryEvidenceScenario({
+				...controlsOn(new FakeServer({ clock: new SystemClock() })),
+				interruptBeforeAck: true,
+			});
+
+			expect(evidence).toEqual({
+				normal: { deliveries: 1, effects: 1, parking: 0 },
+				parked: { deliveries: 1, effects: 0, parking: 1 },
+				interrupted: { deliveries: 2, effects: 1, parking: 0 },
+			});
+		});
+	});
 });
