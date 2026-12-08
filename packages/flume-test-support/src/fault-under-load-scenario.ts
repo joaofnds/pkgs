@@ -47,7 +47,7 @@ export interface FaultUnderLoadEvidence {
 const EMIT_INTERVAL_MS = 20;
 const QUIET_MS = 1_000;
 
-/** Emits steadily through a broker whose connections fail, then recover. A competing and a broadcast subscription take every emit, and neither may report a gap. Every emit must settle, the broker must confirm emits again within `confirmAgainWithinMs`, and every confirmed emit must take effect once within `deliverWithinMs`. */
+/** Emits steadily through a broker whose connections fail, then recover. A competing and a broadcast subscription take every emit, and neither may report a gap. Every emit must settle, the broker must confirm emits again and the instance report itself connected within `confirmAgainWithinMs`, and every confirmed emit must take effect once within `deliverWithinMs`. */
 export async function faultUnderLoadScenario(
 	controls: FaultUnderLoadControls,
 ): Promise<FaultUnderLoadEvidence> {
@@ -162,6 +162,11 @@ class FaultUnderLoadRun {
 		await pollUntil(
 			"an emit is confirmed after the fault",
 			() => this.confirmed(producer.keys.slice(faultStart)) > 0,
+			this.controls.confirmAgainWithinMs,
+		);
+		await pollUntil(
+			"the instance reports itself connected after the fault",
+			() => this.app.flume.status().connected,
 			this.controls.confirmAgainWithinMs,
 		);
 		await producer.stop();

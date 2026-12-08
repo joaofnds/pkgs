@@ -14,6 +14,8 @@ import { rejectionOf } from "./rejection-of";
 
 const LEASE_MS = 5_000;
 const OUTAGE_MS = 100;
+/** Longer than a run whose emits are confirmed again at once takes to verify its effects. */
+const RECONNECT_REPORTED_AFTER_MS = 3_000;
 const TOPIC = new Topic("orders");
 
 function delay(clock: Clock, ms: number): Promise<void> {
@@ -128,6 +130,33 @@ describe(faultUnderLoadScenario, () => {
 
 			expect(connectedStates).toEqual([true, false, true]);
 		});
+	});
+
+	describe("when the broker reports itself connected only after it confirms emits again", () => {
+		it("reports the broker connected again before the run ends", async () => {
+			const clock = new SystemClock();
+			const server = new FakeServer({ clock });
+			let reportsConnected = true;
+
+			const { connectedStates } = await faultUnderLoadScenario({
+				...controlsOn(server, async () => {
+					reportsConnected = false;
+					clock.after(RECONNECT_REPORTED_AFTER_MS, () => {
+						reportsConnected = true;
+					});
+				}),
+				confirmAgainWithinMs: RECONNECT_REPORTED_AFTER_MS + 2_000,
+				broker: (instance) => {
+					const broker = server.connect(instance);
+					Object.defineProperty(broker, "connected", {
+						get: () => reportsConnected,
+					});
+					return broker;
+				},
+			});
+
+			expect(connectedStates).toEqual([true, false, true]);
+		}, 15_000);
 	});
 
 	describe("when the fault ends the subscription", () => {
