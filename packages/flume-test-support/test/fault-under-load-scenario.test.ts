@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { Clock, SystemClock } from "@joaofnds/flume";
+import { Clock, SystemClock, Topic } from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import { EffectJournal } from "../src/effect-journal";
 import {
@@ -7,11 +7,13 @@ import {
 	faultUnderLoadScenario,
 } from "../src/fault-under-load-scenario";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
+import { LostEventsError } from "../src/lost-events-error";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
 
 const LEASE_MS = 5_000;
 const OUTAGE_MS = 100;
+const TOPIC = new Topic("orders");
 
 function delay(clock: Clock, ms: number): Promise<void> {
 	const elapsed = Promise.withResolvers<void>();
@@ -24,7 +26,7 @@ function controlsOn(
 	fault: () => Promise<void>,
 ): FaultUnderLoadControls {
 	return {
-		topic: "orders",
+		topic: TOPIC.name,
 		leaseMs: LEASE_MS,
 		deliverWithinMs: LEASE_MS + 1_000,
 		confirmAgainWithinMs: 1_000,
@@ -125,6 +127,23 @@ describe(faultUnderLoadScenario, () => {
 
 			expect(connectedStates).toEqual([true, false, true]);
 		});
+	});
+
+	describe("when the fault ends the subscription", () => {
+		it("fails the run with the events it never handled", async () => {
+			const server = new FakeServer({ clock: new SystemClock() });
+
+			const failure = await rejectionOf(
+				faultUnderLoadScenario(
+					controlsOn(server, async () => {
+						for (const position of server.listSubscriptions(TOPIC))
+							server.deletePosition(position);
+					}),
+				),
+			);
+
+			expect(failure).toBeInstanceOf(LostEventsError);
+		}, 15_000);
 	});
 
 	describe("when an emit takes effect twice", () => {
