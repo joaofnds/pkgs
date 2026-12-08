@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { SubscriptionAddress, SystemClock, Topic } from "@joaofnds/flume";
+import { SystemClock } from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
-import { BroadcastPosition } from "../src/broadcast-positions";
 import {
 	PausedBroadcastControls,
 	pausedBroadcastScenario,
@@ -22,7 +21,7 @@ function controlsOn(server: FakeServer): PausedBroadcastControls {
 		positions: {
 			has: async (position) =>
 				server
-					.instancePositions(new Topic(position.topic), 0)
+					.instancePositions(position.subscription.topic, 0)
 					.some(({ instanceId }) => instanceId === position.instanceId),
 		},
 		broker: (role) => (instance) => {
@@ -32,27 +31,11 @@ function controlsOn(server: FakeServer): PausedBroadcastControls {
 		},
 		pause: async (position) => {
 			for (const broker of paused) broker.dropConnection();
-			server.deleteInstancePosition(instancePosition(position));
+			server.deleteInstancePosition(position);
 		},
 		resume: async () => {
 			for (const broker of paused) broker.restoreConnection();
 		},
-	};
-}
-
-function instancePosition({
-	topic,
-	namespace,
-	subscription,
-	instanceId,
-}: BroadcastPosition) {
-	return {
-		subscription: new SubscriptionAddress({
-			topic: new Topic(topic),
-			namespace,
-			name: subscription,
-		}),
-		instanceId,
 	};
 }
 

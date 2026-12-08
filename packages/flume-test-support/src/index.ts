@@ -1,7 +1,4 @@
-export type {
-	BroadcastPosition,
-	BroadcastPositions,
-} from "./broadcast-positions";
+export type { BroadcastPositions } from "./broadcast-positions";
 export type { ComposeProjectOptions } from "./compose-project";
 export { ComposeProject } from "./compose-project";
 export { ConditionUnmetError } from "./condition-unmet-error";

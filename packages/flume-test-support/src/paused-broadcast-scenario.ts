@@ -1,12 +1,15 @@
 import {
 	BrokerFactory,
 	DeliveryMode,
+	InstancePosition,
 	JsonCodec,
 	Retention,
+	SubscriptionAddress,
 	SystemClock,
 	SystemRandom,
+	Topic,
 } from "@joaofnds/flume";
-import { BroadcastPosition, BroadcastPositions } from "./broadcast-positions";
+import { BroadcastPositions } from "./broadcast-positions";
 import {
 	DeliveryLedger,
 	LedgerCounts,
@@ -33,7 +36,7 @@ export interface PausedBroadcastControls {
 	/** The broker each instance runs on: the one paused past the threshold, and the one that stays live. */
 	broker(role: PausedBroadcastRole): BrokerFactory;
 	/** Stops the paused instance's traffic with the broker both ways, as a process its host pauses sends and reads nothing. */
-	pause(position: BroadcastPosition): Promise<void>;
+	pause(position: InstancePosition): Promise<void>;
 	/** Lets the paused instance's traffic through again. */
 	resume(): Promise<void>;
 }
@@ -105,10 +108,7 @@ class PausedBroadcastRun {
 		const { removedWithinMs, settleWithinMs, positions } = this.controls;
 		const other = await this.open("other");
 		const paused = await this.open("paused");
-		const position = {
-			...paused.destination,
-			instanceId: paused.app.flume.instanceId,
-		};
+		const position = positionOf(paused);
 		await this.takenByBoth(other, paused, BEFORE);
 
 		await this.controls.pause(position);
@@ -208,4 +208,15 @@ class PausedBroadcastRun {
 		this.running.push(app);
 		return { app, destination, journal };
 	}
+}
+
+function positionOf({ app, destination }: Opened): InstancePosition {
+	return {
+		subscription: new SubscriptionAddress({
+			topic: new Topic(destination.topic),
+			namespace: destination.namespace,
+			name: destination.subscription,
+		}),
+		instanceId: app.flume.instanceId,
+	};
 }
