@@ -6,7 +6,6 @@ import {
 	SystemRandom,
 } from "@joaofnds/flume";
 import { FakeServer } from "@joaofnds/flume/testing";
-import { BroadcastPositions } from "../src/broadcast-positions";
 import { DeliveryLedger, LedgerInstance } from "../src/delivery-ledger";
 import {
 	positionOf,
@@ -17,17 +16,9 @@ import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error
 import { pollUntil } from "../src/poll-until";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
+import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const TOPIC = "orders";
-
-function positionsOn(server: FakeServer): BroadcastPositions {
-	return {
-		has: async (position) =>
-			server
-				.instancePositions(position.subscription.topic, 0)
-				.some(({ instanceId }) => instanceId === position.instanceId),
-	};
-}
 
 describe(requireBroadcastPositionKept, () => {
 	let server: FakeServer;
@@ -60,7 +51,7 @@ describe(requireBroadcastPositionKept, () => {
 
 	it("accepts a position the broker holds and the instance never recreated", async () => {
 		const kept = requireBroadcastPositionKept(
-			positionsOn(server),
+			serverBroadcastPositions(server),
 			app,
 			destination,
 		);
@@ -96,7 +87,7 @@ describe(requireBroadcastPositionKept, () => {
 
 		it("rejects with the position", async () => {
 			const kept = requireBroadcastPositionKept(
-				positionsOn(server),
+				serverBroadcastPositions(server),
 				app,
 				destination,
 			);

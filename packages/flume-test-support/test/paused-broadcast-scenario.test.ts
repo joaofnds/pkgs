@@ -8,6 +8,7 @@ import {
 } from "../src/paused-broadcast-scenario";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
+import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const LEASE_MS = 5_000;
 
@@ -21,12 +22,7 @@ function controlsOn(server: FakeServer): PausedBroadcastControls {
 		removedWithinMs: 1_000,
 		settleWithinMs: 5_000,
 		storedEvents: { has: async () => false },
-		positions: {
-			has: async (position) =>
-				server
-					.instancePositions(position.subscription.topic, 0)
-					.some(({ instanceId }) => instanceId === position.instanceId),
-		},
+		positions: serverBroadcastPositions(server),
 		broker: (role) => (instance) => {
 			const broker = server.connect(instance);
 			if (role === "paused") paused.push(broker);
