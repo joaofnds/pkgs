@@ -1,0 +1,111 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { SystemRandom, Topic } from "@joaofnds/flume";
+import { Envelope } from "@joaofnds/flume/testing";
+import {
+	deliveryEvidenceScenario,
+	FaultProxy,
+	hungConnectionScenario,
+	pollUntil,
+	StoredEvents,
+} from "@joaofnds/flume-test-support";
+import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
+import { connect, NatsConnection } from "@nats-io/transport-node";
+import { natsBroker } from "../src/index";
+import { topicStreamName } from "../src/nats-names";
+import { brokerUrl } from "./broker-url";
+
+const random = new SystemRandom();
+const LEASE_MS = 5_000;
+/** The client gives up a dial that never answers after its default 20 s connect timeout, and only then dials again. */
+const CONFIRM_AGAIN_WITHIN_MS = 30_000;
+
+describe("NatsBroker under the fault scenarios", () => {
+	let inspector: NatsConnection;
+	let manager: JetStreamManager;
+
+	beforeAll(async () => {
+		inspector = await connect({ servers: brokerUrl() });
+		manager = await jetstreamManager(inspector);
+	});
+
+	afterAll(() => inspector.close());
+
+	/** Reads the topic's stream apart from flume. */
+	const storedEvents: StoredEvents = {
+		has: async ({ topic, eventId }) => {
+			const stream = topicStreamName(new Topic(topic));
+			const { state } = await manager.streams.info(stream);
+			for (let seq = state.first_seq; seq <= state.last_seq; seq++) {
+				const stored = await manager.streams.getMessage(stream, { seq });
+				if (stored && Envelope.parse(stored.data).id.value === eventId)
+					return true;
+			}
+			return false;
+		},
+	};
+
+	it.each([
+		{ interruptBeforeAck: false, interrupted: 0 },
+		{ interruptBeforeAck: true, interrupted: 1 },
+	])(
+		"reports each event settled once across a cut and a restart, interrupting a handler: $interruptBeforeAck",
+		async ({ interruptBeforeAck, interrupted }) => {
+			using proxy = await FaultProxy.start(brokerUrl());
+
+			const evidence = await deliveryEvidenceScenario({
+				topic: `orders.${random.id()}`,
+				leaseMs: LEASE_MS,
+				settleWithinMs: LEASE_MS + 10_000,
+				interruptBeforeAck,
+				storedEvents,
+				broker: (phase) =>
+					natsBroker({
+						servers: [phase === "initial" ? proxy.url : brokerUrl()],
+						replicas: 1,
+					}),
+				cut: async () => {
+					proxy.refuseNew();
+					proxy.sever();
+				},
+			});
+
+			expect(evidence).toEqual({
+				normal: { deliveries: 1, effects: 1, parking: 0 },
+				parked: { deliveries: 1, effects: 0, parking: 1 },
+				interrupted: {
+					deliveries: 2 * interrupted,
+					effects: interrupted,
+					parking: 0,
+				},
+			});
+		},
+		60_000,
+	);
+
+	it("takes every confirmed emit to its effect once after its connections hang", async () => {
+		using proxy = await FaultProxy.start(brokerUrl());
+
+		const evidence = await hungConnectionScenario({
+			topic: `orders.${random.id()}`,
+			leaseMs: LEASE_MS,
+			deliverWithinMs: LEASE_MS + 15_000,
+			confirmAgainWithinMs: CONFIRM_AGAIN_WITHIN_MS,
+			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
+			storedEvents,
+			hang: async () => {
+				proxy.holdNew();
+				proxy.sever();
+				await pollUntil(
+					"the broker dials the peer that never answers",
+					() => proxy.connectionsHeld > 0,
+					10_000,
+				);
+				proxy.acceptNew();
+			},
+		});
+
+		expect(evidence.effects).toBeGreaterThanOrEqual(
+			evidence.confirmedBeforeHang + evidence.confirmedAfterHang,
+		);
+	}, 90_000);
+});
