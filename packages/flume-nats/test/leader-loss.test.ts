@@ -81,12 +81,21 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 		expect(reply).toEqual(expect.objectContaining({ success: true }));
 	}
 
+	/** The cluster server `leader` names, refused when the stream has no leader to name. */
+	function leadingServer(leader: string | undefined): NatsClusterServer {
+		const server = NatsCluster.servers.find((name) => name === leader);
+		if (server === undefined)
+			throw new Error(
+				`the stream's leader is ${leader}, not one of ${NatsCluster.servers.join(", ")}`,
+			);
+		return server;
+	}
+
 	const storedEvents = storedEventsIn((read) => read(manager));
 	const positions = positionsIn((read) => read(manager));
 
 	it("resumes consuming and takes every confirmed emit to its effect once, keeping the live instance's broadcast position", async () => {
 		const topic = `orders.${random.id()}`;
-		let killed: string | undefined;
 
 		const evidence = await faultUnderLoadScenario({
 			topic,
@@ -99,17 +108,17 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 			fault: async () => {
 				const stream = topicStreamName(new Topic(topic));
 				const [leader] = await leadersOf(stream);
-				killed = leader;
+				const killed = leadingServer(leader);
 				for (const consumer of await manager.consumers.list(stream).next())
 					if (consumer.cluster?.leader !== killed)
-						await leadConsumerFrom(stream, consumer.name, leader as string);
+						await leadConsumerFrom(stream, consumer.name, killed);
 				await pollUntil(
 					"the stream's leader leads each of its consumers",
 					async () =>
 						(await leadersOf(stream)).every((server) => server === killed),
 					ELECTED_WITHIN_MS,
 				);
-				await cluster.kill(killed as NatsClusterServer);
+				await cluster.kill(killed);
 				await pollUntil(
 					"the stream and its consumers elect new leaders",
 					async () =>
@@ -121,11 +130,8 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 			},
 		});
 
-		expect({
-			killed: NatsCluster.servers.includes(killed as NatsClusterServer),
-			everyConfirmedEmitTookEffect:
-				evidence.effects >=
-				evidence.confirmedBeforeFault + evidence.confirmedAfterFault,
-		}).toEqual({ killed: true, everyConfirmedEmitTookEffect: true });
+		expect(evidence.effects).toBeGreaterThanOrEqual(
+			evidence.confirmedBeforeFault + evidence.confirmedAfterFault,
+		);
 	}, 120_000);
 });
