@@ -3,6 +3,7 @@ import { SystemClock, Topic } from "@joaofnds/flume";
 import { FakeDeliveredMessage, FakeServer } from "@joaofnds/flume/testing";
 import { FailoverControls, failoverScenario } from "../src/failover-scenario";
 import { tappedBroker } from "../src/tapped-broker";
+import { rejectionOf } from "./rejection-of";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const LEASE_MS = 5_000;
@@ -67,4 +68,22 @@ describe(failoverScenario, () => {
 			storedAfterFailover: expect.any(Number),
 		});
 	}, 20_000);
+
+	describe("when its settle bound does not exceed the lease", () => {
+		it("refuses to run", async () => {
+			let stops = 0;
+
+			const refusal = await rejectionOf(
+				failoverScenario({
+					...controlsOn(new FakeServer({ clock: new SystemClock() })),
+					settleWithinMs: LEASE_MS,
+					stopReplication: async () => {
+						stops += 1;
+					},
+				}),
+			);
+
+			expect([refusal, stops]).toEqual([expect.any(RangeError), 0]);
+		});
+	});
 });
