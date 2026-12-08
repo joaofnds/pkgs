@@ -1,10 +1,12 @@
 import {
 	BrokerFactory,
+	DeliveryMode,
 	Hold,
 	JsonCodec,
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
+import { BroadcastPositions } from "./broadcast-positions";
 import {
 	DeliveryLedger,
 	LedgerCounts,
@@ -13,6 +15,7 @@ import {
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import { HeldHandler } from "./held-handler";
+import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
 import { pollUntil } from "./poll-until";
 import { RecordedSettlements } from "./recorded-settlements";
@@ -28,6 +31,7 @@ export interface PausedHolderControls {
 	/** How long each step may take. It must exceed the lease, since the other instance takes the event only once the paused one's lease ends. */
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
+	readonly positions: BroadcastPositions;
 	/** The broker each instance runs on: the one paused while it holds the event, and the one that takes it over. */
 	broker(role: PausedHolderRole): BrokerFactory;
 	/** Stops the paused instance's traffic with the broker both ways, as a process its host pauses sends and reads nothing. */
@@ -47,9 +51,10 @@ export interface PausedHolderEvidence {
 
 const HELD = "held";
 const SUBSCRIPTION = "receipt";
+const BROADCAST = "cache";
 const QUIET_MS = 1_000;
 
-/** Pauses an instance past its lease while its handler holds an event, and resumes it once another instance took the event to its effect. The paused instance must find the delivery fenced and acknowledge it once its handler succeeds, and the event must take effect once. */
+/** Pauses an instance past its lease while its handler holds an event, and resumes it once another instance took the event to its effect. The paused instance must find the delivery fenced and acknowledge it once its handler succeeds, the event must take effect once, and the other instance must keep its broadcast position. */
 export async function pausedHolderScenario(
 	controls: PausedHolderControls,
 ): Promise<PausedHolderEvidence> {
@@ -100,7 +105,8 @@ class PausedHolderRun {
 
 	private async run(): Promise<PausedHolderEvidence> {
 		const { topic, settleWithinMs } = this.controls;
-		const holder = await this.open("paused");
+		const holder = this.open("paused");
+		await this.start(holder.app);
 		await holder.app.emit({ topic, key: HELD }, { allowRedelivery: true });
 		await pollUntil(
 			"the paused instance's handler runs",
@@ -110,7 +116,9 @@ class PausedHolderRun {
 
 		await this.controls.pause();
 		this.paused = true;
-		const other = await this.open("other");
+		const other = this.open("other");
+		const cache = this.subscribeBroadcast(other.app);
+		await this.start(other.app);
 		await pollUntil(
 			"the other instance takes the event to its effect",
 			() => this.journal.records(HELD).length > 0,
@@ -130,6 +138,11 @@ class PausedHolderRun {
 			settleWithinMs,
 		);
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
+		await requireBroadcastPositionKept(
+			this.controls.positions,
+			other.app,
+			cache,
+		);
 
 		return {
 			held: this.ledger.counts(other.destination, HELD),
@@ -143,7 +156,7 @@ class PausedHolderRun {
 		this.paused = false;
 	}
 
-	private async open(role: PausedHolderRole): Promise<Opened> {
+	private open(role: PausedHolderRole): Opened {
 		const broker = this.controls.broker(role);
 		const app = this.ledger.instance({
 			namespace: "paused-holder",
@@ -167,8 +180,21 @@ class PausedHolderRun {
 				if (role === "paused") await this.handler.handle();
 			},
 		});
+		return { app, destination };
+	}
+
+	private subscribeBroadcast(app: LedgerInstance): LedgerDestination {
+		return subscribeEffects({
+			ledger: this.ledger,
+			app,
+			subscription: { topic: this.controls.topic, name: BROADCAST },
+			journal: new MemoryEffectJournal(),
+			options: { delivery: DeliveryMode.Broadcast },
+		});
+	}
+
+	private async start(app: LedgerInstance): Promise<void> {
 		await app.flume.start();
 		this.running.push(app);
-		return { app, destination };
 	}
 }

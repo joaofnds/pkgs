@@ -1,14 +1,18 @@
 import { describe, expect, it } from "bun:test";
-import { SystemClock } from "@joaofnds/flume";
+import { SystemClock, Topic } from "@joaofnds/flume";
 import { FakeDeliveredMessage, FakeServer } from "@joaofnds/flume/testing";
+import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import {
 	PausedHolderControls,
 	pausedHolderScenario,
 } from "../src/paused-holder-scenario";
 import { tappedBroker } from "../src/tapped-broker";
+import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
+import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const LEASE_MS = 5_000;
+const TOPIC = "orders";
 
 /** Runs the scenario on a fake server, where the pause holds every extension the paused instance asks for until it resumes, so its lease ends as a paused process's does. */
 function controlsOn(server: FakeServer): PausedHolderControls {
@@ -16,10 +20,11 @@ function controlsOn(server: FakeServer): PausedHolderControls {
 	const releases: (() => void)[] = [];
 
 	return {
-		topic: "orders",
+		topic: TOPIC,
 		leaseMs: LEASE_MS,
 		settleWithinMs: LEASE_MS + 2_000,
 		storedEvents: { has: async () => false },
+		positions: serverBroadcastPositions(server),
 		broker: (role) => (instance) => {
 			const broker = server.connect(instance);
 			if (role === "other") return broker;
@@ -50,6 +55,33 @@ describe(pausedHolderScenario, () => {
 			acknowledgements: 1,
 		});
 	}, 20_000);
+
+	describe("when the resume removes the other instance's broadcast position", () => {
+		it("rejects with that position", async () => {
+			const server = new FakeServer({ clock: new SystemClock() });
+			const controls = controlsOn(server);
+			let liveInstance: string | undefined;
+
+			const run = pausedHolderScenario({
+				...controls,
+				resume: async () => {
+					await controls.resume();
+					const [{ subscription, instanceId }] = server.instancePositions(
+						new Topic(TOPIC),
+						0,
+					);
+					liveInstance = instanceId;
+					server.deleteInstancePosition({ subscription, instanceId });
+				},
+			});
+
+			expect(await rejectionOf(run)).toEqual(
+				anError(LostBroadcastPositionError, {
+					position: expect.objectContaining({ instanceId: liveInstance }),
+				}),
+			);
+		}, 20_000);
+	});
 
 	describe("when its settle bound does not exceed the lease", () => {
 		it("refuses to run", async () => {

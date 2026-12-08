@@ -223,6 +223,7 @@ describe("NatsBroker under the fault scenarios", () => {
 			leaseMs: LEASE_MS,
 			settleWithinMs: LEASE_MS + 15_000,
 			storedEvents,
+			positions,
 			broker: (role) =>
 				natsBroker({
 					servers: [role === "paused" ? proxy.url : brokerUrl()],

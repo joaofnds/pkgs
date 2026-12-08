@@ -249,6 +249,7 @@ describe("RedisBroker under the fault scenarios", () => {
 			leaseMs: LEASE_MS,
 			settleWithinMs: LEASE_MS + 15_000,
 			storedEvents,
+			positions,
 			broker: (role) =>
 				redisBroker({ url: role === "paused" ? proxy.url : brokerUrl() }),
 			pause: async () => proxy.stall(),
