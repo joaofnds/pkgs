@@ -327,9 +327,13 @@ describe("NatsBroker under the fault scenarios", () => {
 
 	it("ends the subscription as lost with a gap of unknown size once its topic's stream and consumer are deleted outside flume", async () => {
 		const evidence = await deletedTopologyScenario({
-			topic: `orders.${random.id()}`,
+			topics: {
+				deleted: `orders.${random.id()}`,
+				kept: `invoices.${random.id()}`,
+			},
 			settleWithinMs: 15_000,
 			storedEvents,
+			positions,
 			broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),
 			/** A stream's consumers live in it, so deleting the stream deletes the consumer too. */
 			deleteTopology: async (topic) => {

@@ -1,10 +1,12 @@
 import {
 	BrokerFactory,
 	ConsumerState,
+	DeliveryMode,
 	JsonCodec,
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
+import { BroadcastPositions } from "./broadcast-positions";
 import {
 	DeliveryLedger,
 	LedgerCounts,
@@ -12,16 +14,19 @@ import {
 } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
+import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
 
 export interface DeletedTopologyControls {
-	readonly topic: string;
+	/** The topic whose stream and group the run deletes, and a topic it leaves in place. */
+	readonly topics: { readonly deleted: string; readonly kept: string };
 	/** How long each step may take. */
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
+	readonly positions: BroadcastPositions;
 	readonly broker: BrokerFactory;
 	/** Deletes the topic's stream and its subscription's group on the broker, apart from flume. */
 	deleteTopology(topic: string): Promise<void>;
@@ -38,9 +43,10 @@ export interface DeletedTopologyEvidence {
 
 const BEFORE = "before";
 const SUBSCRIPTION = "receipt";
+const BROADCAST = "cache";
 const QUIET_MS = 1_000;
 
-/** Deletes a running subscription's stream and group outside flume, and requires the subscription to end as lost and report a gap of unknown size. */
+/** Deletes a running subscription's stream and group outside flume, and requires the subscription to end as lost and report a gap of unknown size, while a broadcast subscription on another topic keeps its position. */
 export async function deletedTopologyScenario(
 	controls: DeletedTopologyControls,
 ): Promise<DeletedTopologyEvidence> {
@@ -68,13 +74,15 @@ class DeletedTopologyRun {
 	}
 
 	private async run(): Promise<DeletedTopologyEvidence> {
-		const { topic, settleWithinMs } = this.controls;
+		const { settleWithinMs } = this.controls;
+		const topic = this.controls.topics.deleted;
 		const app = this.ledger.instance({
 			namespace: "deleted-topology",
 			broker: this.controls.broker,
 			codec: new JsonCodec(),
 		});
 		const destination = this.subscribe(app);
+		const cache = this.subscribeKept(app);
 		await app.flume.start();
 		this.app = app;
 		await app.emit({ topic, key: BEFORE });
@@ -96,6 +104,7 @@ class DeletedTopologyRun {
 			settleWithinMs,
 		);
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
+		await requireBroadcastPositionKept(this.controls.positions, app, cache);
 
 		return {
 			state: this.stateOf(app),
@@ -119,8 +128,20 @@ class DeletedTopologyRun {
 			.reduce((total, gap) => total + gap.unknown.count, 0);
 	}
 
+	private subscribeKept(app: LedgerInstance): LedgerDestination {
+		const topic = this.controls.topics.kept;
+		app.flume.topic(topic);
+		return subscribeEffects({
+			ledger: this.ledger,
+			app,
+			subscription: { topic, name: BROADCAST },
+			journal: new MemoryEffectJournal(),
+			options: { delivery: DeliveryMode.Broadcast },
+		});
+	}
+
 	private subscribe(app: LedgerInstance): LedgerDestination {
-		const { topic } = this.controls;
+		const topic = this.controls.topics.deleted;
 		app.flume.topic(topic);
 		return subscribeEffects({
 			ledger: this.ledger,

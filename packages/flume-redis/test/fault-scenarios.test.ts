@@ -343,9 +343,13 @@ describe("RedisBroker under the fault scenarios", () => {
 
 	it("ends the subscription as lost with a gap of unknown size once its topic's stream and group are deleted outside flume", async () => {
 		const evidence = await deletedTopologyScenario({
-			topic: `orders.${random.id()}`,
+			topics: {
+				deleted: `orders.${random.id()}`,
+				kept: `invoices.${random.id()}`,
+			},
 			settleWithinMs: 15_000,
 			storedEvents,
+			positions,
 			broker: redisBroker({ url: brokerUrl() }),
 			/** A stream's groups live in it, so deleting the stream deletes the group too. */
 			deleteTopology: async (topic) => {
