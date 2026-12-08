@@ -32,6 +32,11 @@ export class RedisReplication implements AsyncDisposable {
 		await this.project.unpause("replica");
 	}
 
+	/** Freezes the primary, so it answers nothing until it is disposed. */
+	async pausePrimary(): Promise<void> {
+		await this.project.pause("primary");
+	}
+
 	async [Symbol.asyncDispose](): Promise<void> {
 		await this.project[Symbol.asyncDispose]();
 	}

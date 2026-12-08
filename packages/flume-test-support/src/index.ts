@@ -28,6 +28,13 @@ export type { EffectJournal } from "./effect-journal";
 export { MemoryEffectJournal } from "./effect-journal";
 export { elapsed } from "./elapsed";
 export { outcomeOf, tally } from "./emit-outcomes";
+export type {
+	FailoverControls,
+	FailoverEvidence,
+	FailoverRole,
+	PendingDelivery,
+} from "./failover-scenario";
+export { failoverScenario } from "./failover-scenario";
 export type { ConnectionFilter } from "./fault-proxy";
 export { FaultProxy } from "./fault-proxy";
 export type {
@@ -85,6 +92,7 @@ export { revokedSubscriptionScenario } from "./revoked-subscription-scenario";
 export type { StoredEvent, StoredEvents } from "./stored-events";
 export { UnnamedConnectionError } from "./unnamed-connection-error";
 export { UnquietLedgerError } from "./unquiet-ledger-error";
+export { UnreplicatedDeliveryError } from "./unreplicated-delivery-error";
 export { UnresolvedEnrollmentError } from "./unresolved-enrollment-error";
 export { UnwatchedTopicError } from "./unwatched-topic-error";
 export { withinDeadline } from "./within-deadline";
