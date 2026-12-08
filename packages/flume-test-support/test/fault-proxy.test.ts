@@ -415,13 +415,22 @@ describe(FaultProxy, () => {
 			]).toEqual(["barrier", Buffer.byteLength("barrier"), 0]);
 		});
 
-		it("forwards new connections again after acceptNew", async () => {
+		it("forwards the next dial after acceptNew while the held one stays held", async () => {
 			proxy.holdNew();
-			proxy.acceptNew();
+			await connect();
+			await pollUntil(
+				"the dial is held",
+				() => proxy.connectionsHeld === 1,
+				1_000,
+			);
 
+			proxy.acceptNew();
 			const client = await connect();
 
-			expect(await client.echo("ping")).toBe("ping");
+			expect([await client.echo("ping"), proxy.connectionsHeld]).toEqual([
+				"ping",
+				1,
+			]);
 		});
 	});
 });
