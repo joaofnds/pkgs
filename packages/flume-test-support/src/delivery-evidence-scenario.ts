@@ -1,12 +1,14 @@
 import {
 	BrokerFactory,
 	Codec,
+	DeliveryMode,
 	JsonCodec,
 	PermanentFailure,
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
 import { Envelope } from "@joaofnds/flume/testing";
+import { BroadcastPositions } from "./broadcast-positions";
 import {
 	DeliveryLedger,
 	LedgerCounts,
@@ -14,6 +16,7 @@ import {
 } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
+import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
 import { ledgerKeyOf } from "./ledger-key";
 import { pollUntil } from "./poll-until";
@@ -30,6 +33,7 @@ export interface DeliveryEvidenceControls {
 	/** Whether the cut lands while a handler runs, before its event is acknowledged, rather than once every event is settled. */
 	readonly interruptBeforeAck: boolean;
 	readonly storedEvents: StoredEvents;
+	readonly positions: BroadcastPositions;
 	/** The broker each instance runs on: the first, and the one started again after the cut. */
 	broker(phase: DeliveryEvidencePhase): BrokerFactory;
 	/** Cuts the first instance off from the broker, as a process that dies does. */
@@ -50,10 +54,11 @@ const NORMAL = "normal";
 const PARKED = "parked";
 const INTERRUPTED = "interrupted";
 const SUBSCRIPTION = "receipt";
+const BROADCAST = "cache";
 const QUIET_MS = 1_000;
 const PARKED_LIMIT = 10;
 
-/** Settles a normal and a poisoned event, cuts the broker, optionally while a third event's handler runs, and starts the instance again. Every event must take effect or be parked once, and the interrupted one must come again and take effect once. */
+/** Settles a normal and a poisoned event, cuts the broker, optionally while a third event's handler runs, and starts the instance again. Every event must take effect or be parked once, the interrupted one must come again and take effect once, and the restarted instance must keep its broadcast position. */
 export async function deliveryEvidenceScenario(
 	controls: DeliveryEvidenceControls,
 ): Promise<DeliveryEvidence> {
@@ -102,14 +107,23 @@ class DeliveryEvidenceRun {
 	}
 
 	private async run(): Promise<DeliveryEvidence> {
-		const initial = await this.open("initial");
+		const initial = this.open("initial");
+		await this.start(initial.app);
 		await this.settleBeforeTheCut(initial.app);
 		await this.controls.cut();
 		this.cut.resolve();
 		this.running.splice(this.running.indexOf(initial.app), 1);
 		await initial.app.flume.stop();
 
-		const restart = await this.open("restart");
+		const restart = this.open("restart");
+		const cache = subscribeEffects({
+			ledger: this.ledger,
+			app: restart.app,
+			subscription: { topic: this.controls.topic, name: BROADCAST },
+			journal: new MemoryEffectJournal(),
+			options: { delivery: DeliveryMode.Broadcast },
+		});
+		await this.start(restart.app);
 		await this.observeParking(restart);
 		await this.ledger.verify({
 			within: this.controls.settleWithinMs,
@@ -117,6 +131,11 @@ class DeliveryEvidenceRun {
 		});
 		await this.observeParking(restart);
 		await this.ledger.verify({ within: 0 });
+		await requireBroadcastPositionKept(
+			this.controls.positions,
+			restart.app,
+			cache,
+		);
 
 		return {
 			normal: this.ledger.counts(restart.destination, NORMAL),
@@ -146,7 +165,7 @@ class DeliveryEvidenceRun {
 		);
 	}
 
-	private async open(phase: DeliveryEvidencePhase): Promise<Opened> {
+	private open(phase: DeliveryEvidencePhase): Opened {
 		const app = this.ledger.instance({
 			namespace: "delivery-evidence",
 			broker: this.controls.broker(phase),
@@ -161,9 +180,12 @@ class DeliveryEvidenceRun {
 			options: { leaseMs: this.controls.leaseMs },
 			beforeEffect: (key) => this.beforeEffect(phase, key),
 		});
+		return { app, destination };
+	}
+
+	private async start(app: LedgerInstance): Promise<void> {
 		await app.flume.start();
 		this.running.push(app);
-		return { app, destination };
 	}
 
 	private async beforeEffect(

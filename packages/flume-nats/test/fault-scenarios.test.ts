@@ -106,6 +106,7 @@ describe("NatsBroker under the fault scenarios", () => {
 				settleWithinMs: LEASE_MS + 10_000,
 				interruptBeforeAck,
 				storedEvents,
+				positions,
 				broker: (phase) =>
 					natsBroker({
 						servers: [phase === "initial" ? proxy.url : brokerUrl()],

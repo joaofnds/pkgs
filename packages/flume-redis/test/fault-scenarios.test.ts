@@ -100,6 +100,7 @@ describe("RedisBroker under the fault scenarios", () => {
 				settleWithinMs: LEASE_MS + 10_000,
 				interruptBeforeAck,
 				storedEvents,
+				positions,
 				broker: (phase) =>
 					redisBroker({
 						url: phase === "initial" ? proxy.url : brokerUrl(),
