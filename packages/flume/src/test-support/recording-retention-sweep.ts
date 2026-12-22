@@ -18,6 +18,8 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		readonly subscription: SubscriptionAddress;
 		readonly resource: LostResource;
 	}[] = [];
+	/** How many times the gap totals of a topic were read. */
+	totalReads = 0;
 	private failure?: unknown;
 	private failingTopic?: Topic;
 	private gapsFailure?: unknown;
@@ -101,6 +103,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
+		this.totalReads += 1;
 		if (this.gapsFailure !== undefined) throw this.gapsFailure;
 
 		return this.totals.filter(({ subscription }) =>

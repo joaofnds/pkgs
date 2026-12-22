@@ -74,20 +74,20 @@ export class RetentionSweeper {
 
 	track(topic: Topic): void {
 		this.topics.set(topic.key(), topic);
-		this.schedule(topic.key());
+		this.begin(topic.key());
 	}
 
 	/** Takes each topic's retention as its record entry holds it. */
 	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
 		for (const [key, retention] of retentions) {
 			this.retentions.set(key, retention);
-			this.schedule(key);
+			this.begin(key);
 		}
 	}
 
 	start(): void {
 		this.running = true;
-		for (const key of this.topics.keys()) this.schedule(key);
+		for (const key of this.topics.keys()) this.begin(key);
 	}
 
 	stop(): void {
@@ -178,10 +178,19 @@ export class RetentionSweeper {
 		}
 	}
 
+	/** Starts a topic's turns once the sweeper runs and knows both the topic and its retention, and reads the totals the broker already holds rather than show none until the first turn. */
+	private begin(key: string): void {
+		const topic = this.topics.get(key);
+		if (!this.running || this.turns.has(key)) return;
+		if (topic === undefined || !this.retentions.has(key)) return;
+
+		this.schedule(key);
+		void this.inFlight.track(this.readTotals(topic));
+	}
+
 	private schedule(key: string): void {
 		const retention = this.retentions.get(key);
-		if (!this.running || this.turns.has(key) || !this.topics.has(key)) return;
-		if (retention === undefined) return;
+		if (!this.running || retention === undefined) return;
 
 		const share =
 			SHORTEST_PERIOD_SHARE +

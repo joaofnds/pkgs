@@ -34,6 +34,11 @@ import { ServerClock } from "./server-clock";
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const NONE_EXPIRED = { expired: 0, unknown: 0 };
+const NONE_LOST: GapTotals = {
+	neverDelivered: { count: 0, bound: "exact" },
+	removedWhilePending: { count: 0, bound: "exact" },
+	unknown: 0,
+};
 const SERVER_AHEAD_MS = 5_000;
 const SWEEPING_INSTANCE = "00000000000000aa";
 const GONE_INSTANCE = "00000000000000bb";
@@ -296,10 +301,11 @@ describe(RetentionSweeper, () => {
 			removedWhilePending: { count: 1, bound: "exact" },
 			unknown: 0,
 		};
-		store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
 		const started = sweeper(0);
 		started.govern(window(MINUTE_MS));
 		started.start();
+		await nextTurn();
+		store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
 
 		await elapse(4_800);
 
@@ -312,14 +318,64 @@ describe(RetentionSweeper, () => {
 		const backlog: SubscriptionBacklog[] = [
 			{ subscription: charge, lag: 4, parked: 2 },
 		];
-		store.holdBacklog(backlog);
 		const started = sweeper(0);
 		started.govern(window(MINUTE_MS));
 		started.start();
+		await nextTurn();
+		store.holdBacklog(backlog);
 
 		await elapse(4_800);
 
 		expect(started.backlog()).toEqual(backlog);
+	});
+
+	it("reports what the broker already holds for the topics it knows once it starts", async () => {
+		const gaps = [
+			{ subscription: charge, totals: NONE_LOST, parked: NONE_EXPIRED },
+		];
+		const backlog = [{ subscription: charge, lag: 3, parked: 1 }];
+		store.holdGaps(gaps);
+		store.holdBacklog(backlog);
+		const topics = sweeper();
+		topics.govern(window(HOUR_MS));
+
+		topics.start();
+		await nextTurn();
+
+		expect({ gaps: topics.gaps(), backlog: topics.backlog() }).toEqual({
+			gaps,
+			backlog,
+		});
+	});
+
+	it("reports what the broker already holds for a topic it starts using while running", async () => {
+		const backlog = [
+			{
+				subscription: new SubscriptionAddress({ ...charge, topic: refunds }),
+				parked: 2,
+			},
+		];
+		store.holdBacklog(backlog);
+		const topics = sweeper();
+		topics.start();
+		topics.govern(window(HOUR_MS, [refunds]));
+
+		topics.track(refunds);
+		await nextTurn();
+
+		expect(topics.backlog()).toEqual(backlog);
+	});
+
+	it("reads what the broker holds for a topic once however often it reads its retention", async () => {
+		const topics = sweeper();
+		topics.start();
+		topics.govern(window(HOUR_MS));
+		await nextTurn();
+
+		topics.govern(window(HOUR_MS));
+		await nextTurn();
+
+		expect(store.totalReads).toBe(1);
 	});
 
 	it("reports each count a sweep adds to the gap totals", async () => {
@@ -850,15 +906,24 @@ describe(RetentionSweeper, () => {
 
 			expect(store.sweeps).toEqual([]);
 		});
+
+		it("reads nothing", async () => {
+			sweeper(0).govern(window(MINUTE_MS));
+
+			await nextTurn();
+
+			expect(store.totalReads).toBe(0);
+		});
 	});
 
 	describe("when reading the gap totals fails", () => {
 		it("reports the failure", async () => {
 			const refused = new Error("refused");
-			store.failGapsWith(refused);
 			const started = sweeper(0);
 			started.govern(window(MINUTE_MS));
 			started.start();
+			await nextTurn();
+			store.failGapsWith(refused);
 
 			await elapse(4_800);
 
@@ -873,11 +938,12 @@ describe(RetentionSweeper, () => {
 				removedWhilePending: { count: 0, bound: "exact" },
 				unknown: 0,
 			};
-			store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
 			store.failWith(new Error("refused"));
 			const started = sweeper(0);
 			started.govern(window(MINUTE_MS));
 			started.start();
+			await nextTurn();
+			store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
 
 			await elapse(4_800);
 
@@ -1165,6 +1231,21 @@ describe(RetentionSweeper, () => {
 			await elapse(4_800);
 
 			started.stop();
+
+			expect(clock.pendingTimers).toBe(0);
+		});
+
+		it("leaves no timer behind once a sweep in progress ends", async () => {
+			const release = Promise.withResolvers<void>();
+			store.holdUntil(release.promise);
+			const started = sweeper(0);
+			started.govern(window(MINUTE_MS));
+			started.start();
+			await elapse(4_800);
+
+			started.stop();
+			release.resolve();
+			await started.drained(new AbortController().signal);
 
 			expect(clock.pendingTimers).toBe(0);
 		});
