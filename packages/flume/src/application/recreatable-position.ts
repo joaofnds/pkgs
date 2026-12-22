@@ -130,15 +130,12 @@ export class RecreatablePosition implements PreparedConsumer {
 		this.follow(next);
 	}
 
-	private async activated(): Promise<RunningConsumer | undefined> {
+	private async activated(): Promise<RunningConsumer> {
 		const { consumer, sub, terms, deliver } = this.recreation;
-		const next = await activateConsumer(
+
+		return activateConsumer(
 			await consumer.prepare(sub, terms, deliver, this.stopping.signal),
 		);
-		if (!this.stopping.signal.aborted) return next;
-
-		await next.stop();
-		return undefined;
 	}
 
 	private async retrying<T>(step: () => Promise<T>): Promise<T | undefined> {

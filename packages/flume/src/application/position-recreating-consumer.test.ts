@@ -1,16 +1,14 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode, RetryPolicy, Subscription, Topic } from "../index";
 import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
-import {
-	Consumer,
-	ConsumerTerms,
-	DeliveredMessage,
-	PreparedConsumer,
-} from "../ports/consumer";
+import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerRollbackFailedError } from "../ports/consumer-rollback-failed-error";
 import { TopologyLostError } from "../ports/topology-lost-error";
+import { AlteringLaterConsumers } from "../test-support/altering-later-consumers";
 import { anError } from "../test-support/an-error";
 import { nextTurn } from "../test-support/event-loop-turn";
+import { LosingOnStop } from "../test-support/losing-on-stop";
+import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
@@ -253,15 +251,49 @@ describe(PositionRecreatingConsumer, () => {
 		});
 	});
 
+	describe("when stopped while the consumer of the new position activates", () => {
+		const unclosed = new Error("close failed");
+		let activated: PromiseWithResolvers<void>;
+
+		beforeEach(() => {
+			activated = Promise.withResolvers();
+			consumer = new AlteringLaterConsumers(broker, (prepared) => ({
+				lifetime: prepared.lifetime,
+				activate: () => activated.promise,
+				stop: async () => {
+					await prepared.stop();
+					throw unclosed;
+				},
+			}));
+		});
+
+		it("rejects the stop with the error that consumer stops with", async () => {
+			const handle = await running(refreshCache);
+			lose(refreshCache);
+			await nextTurn();
+
+			const stopped = handle.stop();
+			activated.resolve();
+
+			expect(await rejectionOf(stopped)).toBe(unclosed);
+		});
+	});
+
 	describe("when the consumer of the new position fails to activate and to stop", () => {
 		const refused = new Error("activation refused");
 		const unclosed = new Error("close failed");
 
 		beforeEach(() => {
-			consumer = new FailingAfterFirst(broker, {
-				activation: refused,
-				rollback: unclosed,
-			});
+			consumer = new AlteringLaterConsumers(broker, (prepared) => ({
+				lifetime: prepared.lifetime,
+				activate: async () => {
+					throw refused;
+				},
+				stop: async () => {
+					await prepared.stop();
+					throw unclosed;
+				},
+			}));
 		});
 
 		it("reports both failures", async () => {
@@ -346,64 +378,3 @@ describe(PositionRecreatingConsumer, () => {
 		});
 	});
 });
-
-/** Prepares the first consumer as the broker does, and every later one to fail its activation and then its stop. */
-class FailingAfterFirst implements Consumer {
-	private prepared = 0;
-
-	private readonly activation: Error;
-	private readonly rollback: Error;
-
-	constructor(
-		private readonly broker: Consumer,
-		failures: { readonly activation: Error; readonly rollback: Error },
-	) {
-		this.activation = failures.activation;
-		this.rollback = failures.rollback;
-	}
-
-	async prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-		signal?: AbortSignal,
-	): Promise<PreparedConsumer> {
-		const prepared = await this.broker.prepare(sub, terms, deliver, signal);
-		this.prepared += 1;
-		if (this.prepared === 1) return prepared;
-
-		return {
-			lifetime: prepared.lifetime,
-			activate: async () => {
-				throw this.activation;
-			},
-			stop: async () => {
-				await prepared.stop();
-				throw this.rollback;
-			},
-		};
-	}
-}
-
-/** Prepares consumers as the broker does, except that stopping one first loses its position, as a read in flight sees a broadcast position the stop deletes. */
-class LosingOnStop implements Consumer {
-	constructor(private readonly broker: FakeBroker) {}
-
-	async prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-		signal?: AbortSignal,
-	): Promise<PreparedConsumer> {
-		const prepared = await this.broker.prepare(sub, terms, deliver, signal);
-
-		return {
-			lifetime: prepared.lifetime,
-			activate: () => prepared.activate(),
-			stop: async () => {
-				this.broker.lose((lost) => lost.key() === sub.key());
-				await prepared.stop();
-			},
-		};
-	}
-}
