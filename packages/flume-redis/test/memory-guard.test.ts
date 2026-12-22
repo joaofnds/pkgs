@@ -80,7 +80,7 @@ describe("RedisBroker memory guard", () => {
 		return /^loading:1\r?$/m.test(await inspector.info("persistence"));
 	}
 
-	it("refuses an emit with reason memory within a second of memory passing 90% of maxmemory", async () => {
+	it("refuses an emit with reason memory within a guard read of memory passing 90% of maxmemory", async () => {
 		const topic = `orders.${random.id()}`;
 		const flume = instance(topic);
 		await flume.start();
@@ -96,7 +96,7 @@ describe("RedisBroker memory guard", () => {
 		expect(elapsedMs).toBeLessThan(REFUSAL_WITHIN_MS);
 	});
 
-	it("refuses an emit with reason eviction-policy within a second of an allkeys policy set at runtime", async () => {
+	it("refuses an emit with reason eviction-policy within a guard read of an allkeys policy set at runtime", async () => {
 		const topic = `orders.${random.id()}`;
 		const flume = instance(topic);
 		await flume.start();
