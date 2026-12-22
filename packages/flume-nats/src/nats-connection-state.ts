@@ -1,10 +1,11 @@
 import { PermissionViolationError, Status } from "@nats-io/transport-node";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 
+type ConnectionStatus = "connected" | "reconnecting" | "closed";
+
 export class NatsConnectionState {
-	private up = true;
-	private dropped = 0;
-	private readonly reconnectListeners = new Set<() => void>();
+	private status: ConnectionStatus = "connected";
+	private readonly changeListeners = new Set<() => void>();
 	private readonly denialListeners = new Set<
 		(denial: PermissionViolationError) => void
 	>();
@@ -17,16 +18,18 @@ export class NatsConnectionState {
 	}
 
 	get connected(): boolean {
-		return this.up;
+		return this.status === "connected";
 	}
 
-	get drops(): number {
-		return this.dropped;
+	/** Whether the driver is dialling again, which a closed connection never does. */
+	get reconnecting(): boolean {
+		return this.status === "reconnecting";
 	}
 
-	onReconnect(listener: () => void): () => void {
-		this.reconnectListeners.add(listener);
-		return () => this.reconnectListeners.delete(listener);
+	/** Calls `listener` after the connection drops, comes back or closes. */
+	onChange(listener: () => void): () => void {
+		this.changeListeners.add(listener);
+		return () => this.changeListeners.delete(listener);
 	}
 
 	onPublishDenied(
@@ -39,26 +42,24 @@ export class NatsConnectionState {
 	private async follow(statuses: AsyncIterable<Status>): Promise<void> {
 		try {
 			for await (const status of statuses) this.observe(status);
-			this.drop();
 		} catch (cause) {
-			this.drop();
 			this.probe.statusWatchFailed(cause);
 		}
+		this.change("closed");
 	}
 
-	private drop(): void {
-		this.up = false;
-		this.dropped += 1;
+	private change(status: ConnectionStatus): void {
+		this.status = status;
+		for (const listener of this.changeListeners) listener();
 	}
 
 	private observe(status: Status): void {
 		if (status.type === "disconnect") {
-			this.drop();
+			this.change("reconnecting");
 			this.probe.disconnected();
 		} else if (status.type === "reconnect") {
-			this.up = true;
+			this.change("connected");
 			this.probe.reconnected();
-			for (const listener of this.reconnectListeners) listener();
 		} else if (
 			status.type === "error" &&
 			status.error instanceof PermissionViolationError &&

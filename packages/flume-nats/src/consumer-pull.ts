@@ -1,5 +1,4 @@
 import { CancelTimer, Clock } from "@joaofnds/flume";
-import { ConsumerNotification } from "@nats-io/jetstream";
 import {
 	Msg,
 	NatsConnection,
@@ -12,23 +11,23 @@ import { PullStatusError } from "./pull-status-error";
 import { ReplyDelivery } from "./reply-delivery";
 
 const NO_MESSAGES = 404;
-const REQUEST_TIMEOUT = 408;
+const PULL_EXPIRED = 408;
 
-/** The replies to one pull request the server answers at once: the messages ready, then a status or a full batch. */
-export class NoWaitPull implements Pull {
+/** The replies to one pull request: up to its batch of messages, or fewer and then the status the server ended it with. */
+export class ConsumerPull implements Pull {
 	private unanswered?: TimeoutError;
 	private readonly cancelDeadline: CancelTimer;
 
 	constructor(
 		private readonly replies: Subscription,
 		private readonly props: {
-			readonly maxMessages: number;
-			readonly expiresMs: number;
+			readonly batch: number;
+			readonly answeredWithinMs: number;
 			readonly clock: Clock;
 			readonly connection: NatsConnection;
 		},
 	) {
-		this.cancelDeadline = props.clock.after(props.expiresMs, () => {
+		this.cancelDeadline = props.clock.after(props.answeredWithinMs, () => {
 			this.unanswered = new TimeoutError();
 			this.stop();
 		});
@@ -40,22 +39,20 @@ export class NoWaitPull implements Pull {
 			for await (const reply of this.replies) {
 				if (isStatus(reply)) {
 					const { code, description } = reply.headers;
-					if (code === NO_MESSAGES || code === REQUEST_TIMEOUT) return;
+					if (code === NO_MESSAGES || code === PULL_EXPIRED) return;
 
 					throw new PullStatusError(code, description);
 				}
 
 				yield new ReplyDelivery(reply, this.props.connection);
 				delivered++;
-				if (delivered === this.props.maxMessages) return;
+				if (delivered === this.props.batch) return;
 			}
 			if (this.unanswered) throw this.unanswered;
 		} finally {
 			this.stop();
 		}
 	}
-
-	async *status(): AsyncIterable<ConsumerNotification> {}
 
 	stop(): void {
 		this.cancelDeadline();

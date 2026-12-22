@@ -43,18 +43,23 @@ describe(NatsConnectionState, () => {
 		expect(state.connected).toBe(true);
 	});
 
-	it("counts each drop of the connection, the end of its status stream included", async () => {
+	it("is reconnecting from a drop until the driver is back, and never once closed", async () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
 			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
+		const readings = [state.reconnecting];
+
 		await feed.push(disconnect);
+		readings.push(state.reconnecting);
 		await feed.push(reconnect);
-
+		readings.push(state.reconnecting);
+		await feed.push(disconnect);
 		await feed.push("end");
+		readings.push(state.reconnecting);
 
-		expect(state.drops).toBe(2);
+		expect(readings).toEqual([false, true, false, false]);
 	});
 
 	it("reports a disconnect and the reconnect after it to the broker probe", async () => {
@@ -68,30 +73,38 @@ describe(NatsConnectionState, () => {
 		expect(probe.connectionEvents).toEqual(["disconnected", "reconnected"]);
 	});
 
-	it("tells each reconnect listener when the driver reports a reconnect", async () => {
+	it("tells each change listener of a drop, a reconnect and the close, once each reads", async () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
 			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 		const heard: string[] = [];
-		state.onReconnect(() => heard.push("first"));
-		state.onReconnect(() => heard.push("second"));
+		state.onChange(() => heard.push(`first ${state.connected}`));
+		state.onChange(() => heard.push(`second ${state.connected}`));
+
 		await feed.push(disconnect);
-
 		await feed.push(reconnect);
+		await feed.push("end");
 
-		expect(heard).toEqual(["first", "second"]);
+		expect(heard).toEqual([
+			"first false",
+			"second false",
+			"first true",
+			"second true",
+			"first false",
+			"second false",
+		]);
 	});
 
-	it("stops telling a reconnect listener that unsubscribed", async () => {
+	it("stops telling a change listener that unsubscribed", async () => {
 		const feed = new StatusFeed();
 		const state = new NatsConnectionState(
 			feed,
 			new GuardedBrokerProbe(new RecordingBrokerProbe()),
 		);
 		let heard = 0;
-		const unsubscribe = state.onReconnect(() => heard++);
+		const unsubscribe = state.onChange(() => heard++);
 
 		unsubscribe();
 		await feed.push(reconnect);

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { SystemClock } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
+import { pollUntil } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import {
 	NoRespondersError,
@@ -24,6 +26,16 @@ function apiError(code: number): JetStreamApiError {
 		err_code: code,
 		description: "refused",
 	});
+}
+
+/** Resolves once a request waits on the clock to be sent again. */
+function sendingAgainOn(clock: FakeClock): Promise<void> {
+	return pollUntil(
+		"the request waits to be sent again",
+		() => clock.pendingTimers === 1,
+		1_000,
+		new SystemClock(),
+	);
 }
 
 describe(untilAnswered, () => {
@@ -64,7 +76,7 @@ describe(untilAnswered, () => {
 			const requests = new UnansweredRequests({ clock, failure, failures: 1 });
 
 			const answer = untilAnswered(requests.send, clock);
-			await Promise.resolve();
+			await sendingAgainOn(clock);
 			clock.advance(LEADERLESS_DELAY_MS);
 
 			expect({ answer: await answer, sentAt: requests.sentAt }).toEqual({

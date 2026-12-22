@@ -20,17 +20,13 @@ import {
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
-import {
-	ConsumerNotification,
-	JetStreamApiCodes,
-	JetStreamApiError,
-	JetStreamError,
-	JsMsg,
-} from "@nats-io/jetstream";
+import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import {
 	ClosedConnectionError,
 	PermissionViolationError,
 	RequestError,
+	Status,
+	TimeoutError,
 } from "@nats-io/transport-node";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
@@ -39,35 +35,34 @@ import {
 	MIN_PULL_EXPIRY_MS,
 	NatsConsumer,
 	Pull,
+	PullRequest,
 	PullSource,
 	pullExpiryMs,
 } from "./nats-consumer";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { parkMessageId } from "./nats-names";
+import { PullStatusError } from "./pull-status-error";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
 import { StatusFeed } from "./test-support/status-feed";
 
 const systemClock = new SystemClock();
+const DISCONNECT: Status = { type: "disconnect", server: "127.0.0.1:4222" };
+const RECONNECT: Status = { type: "reconnect", server: "127.0.0.1:4222" };
+/** The longest pause after a failed pull. */
+const MAX_RECONNECT_DELAY_MS = 10_000;
 
 class EndedPull implements Pull {
-	constructor(
-		private readonly failure?: unknown,
-		private readonly notices: readonly ConsumerNotification[] = [],
-	) {}
+	constructor(private readonly failure?: unknown) {}
 
-	[Symbol.asyncIterator](): AsyncIterator<JsMsg> {
+	[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {
 		return {
 			next: async () => {
 				if (this.failure !== undefined) throw this.failure;
 				return { done: true, value: undefined };
 			},
 		};
-	}
-
-	async *status(): AsyncIterable<ConsumerNotification> {
-		yield* this.notices;
 	}
 
 	stop(): void {}
@@ -78,15 +73,7 @@ class WaitingPull implements Pull {
 
 	constructor(private readonly onStop: () => void = () => {}) {}
 
-	[Symbol.asyncIterator](): AsyncIterator<JsMsg> {
-		return this.endOnStop();
-	}
-
-	status(): AsyncIterable<ConsumerNotification> {
-		return { [Symbol.asyncIterator]: () => this.endOnStop() };
-	}
-
-	private endOnStop<T>(): AsyncIterator<T> {
+	[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {
 		return {
 			next: async () => {
 				await this.stopped.promise;
@@ -108,13 +95,11 @@ class ArrivingPull implements Pull {
 		yield await this.arrival;
 	}
 
-	async *status(): AsyncIterable<ConsumerNotification> {}
-
 	stop(): void {}
 }
 
 class ScriptedPulls implements PullSource {
-	fetched = 0;
+	sent = 0;
 	lookupFailure: unknown;
 
 	constructor(
@@ -124,13 +109,13 @@ class ScriptedPulls implements PullSource {
 		private readonly exhausted: () => Pull = () => new WaitingPull(),
 	) {}
 
-	async fetch({ max_messages }: { max_messages: number }): Promise<Pull> {
-		this.fetched++;
-		this.log.push(`${this.route} ${max_messages}`);
+	pull({ batch }: PullRequest): Pull {
+		this.sent++;
+		this.log.push(`${this.route} ${batch}`);
 		return this.script.shift() ?? this.exhausted();
 	}
 
-	async info(): Promise<unknown> {
+	async lookup(): Promise<unknown> {
 		if (this.lookupFailure !== undefined) throw this.lookupFailure;
 		return {};
 	}
@@ -218,7 +203,7 @@ describe(NatsConsumer, () => {
 	afterEach(() => consumer.stop());
 
 	it("reports a pull the server turned away as a failed read and keeps the subscription running", async () => {
-		const turnedAway = new JetStreamError("exceeded maxwaiting");
+		const turnedAway = new PullStatusError(409, "Exceeded MaxWaiting");
 		const subject = consumerOf([new EndedPull(turnedAway), new EndedPull()]);
 		const failures = readFailuresOf(subject);
 
@@ -239,7 +224,7 @@ describe(NatsConsumer, () => {
 	it("pulls again as soon as the connection is back instead of waiting out its pause", async () => {
 		const statuses = new StatusFeed();
 		const pulls = new ScriptedPulls([
-			new EndedPull(new JetStreamError("heartbeats missed")),
+			new EndedPull(new TimeoutError()),
 			new EndedPull(),
 		]);
 		const subject = consumerOf(pulls, { statuses });
@@ -251,13 +236,13 @@ describe(NatsConsumer, () => {
 			1_000,
 			systemClock,
 		);
-		await statuses.push({ type: "disconnect", server: "127.0.0.1:4222" });
+		await statuses.push(DISCONNECT);
 
-		await statuses.push({ type: "reconnect", server: "127.0.0.1:4222" });
+		await statuses.push(RECONNECT);
 
 		await pollUntil(
 			"the second pull is fetched",
-			() => pulls.fetched >= 2,
+			() => pulls.sent >= 2,
 			1_000,
 			systemClock,
 		);
@@ -265,7 +250,7 @@ describe(NatsConsumer, () => {
 
 	it("stops while it pauses after a failed pull", async () => {
 		const subject = consumerOf([
-			new EndedPull(new JetStreamError("exceeded maxwaiting")),
+			new EndedPull(new PullStatusError(409, "Exceeded MaxWaiting")),
 		]);
 		const failures = readFailuresOf(subject);
 		await subject.activate();
@@ -283,7 +268,7 @@ describe(NatsConsumer, () => {
 
 	it("pauses for the first delay again after a completed pull ends a run of failures", async () => {
 		const failed = () =>
-			new EndedPull(new JetStreamError("exceeded maxwaiting"));
+			new EndedPull(new PullStatusError(409, "Exceeded MaxWaiting"));
 		const pulls = new ScriptedPulls([
 			failed(),
 			failed(),
@@ -303,14 +288,14 @@ describe(NatsConsumer, () => {
 		clock.advance(125);
 		await pollUntil(
 			"the second pull is fetched",
-			() => pulls.fetched === 2,
+			() => pulls.sent === 2,
 			1_000,
 			systemClock,
 		);
 		clock.advance(250);
 		await pollUntil(
 			"the fourth pull is fetched",
-			() => pulls.fetched === 4,
+			() => pulls.sent === 4,
 			1_000,
 			systemClock,
 		);
@@ -319,49 +304,121 @@ describe(NatsConsumer, () => {
 
 		await pollUntil(
 			"the fifth pull is fetched",
-			() => pulls.fetched >= 5,
+			() => pulls.sent >= 5,
 			1_000,
 			systemClock,
 		);
 	});
 
+	it("ends the subscription as failed when the connection closed", async () => {
+		const subject = consumerOf([new EndedPull(new ClosedConnectionError())]);
+
+		await subject.activate();
+
+		expect(await subject.lifetime.terminal).toEqual({
+			status: "terminal",
+			reason: "failed",
+			cause: expect.any(ClosedConnectionError),
+		});
+	});
+
+	describe("when the connection drops while a pull waits", () => {
+		it("ends the pull, and sends no other until the connection is back", async () => {
+			const statuses = new StatusFeed();
+			const log: string[] = [];
+			const pulls = new ScriptedPulls(
+				[new WaitingPull(() => log.push("stopped"))],
+				log,
+			);
+			await consumerOf(pulls, { statuses }).activate();
+			await pollUntil(
+				"the pull is sent",
+				() => pulls.sent === 1,
+				1_000,
+				systemClock,
+			);
+
+			await statuses.push(DISCONNECT);
+			clock.advance(MAX_RECONNECT_DELAY_MS);
+			log.push("back");
+			await statuses.push(RECONNECT);
+			await pollUntil(
+				"the next pull is sent",
+				() => pulls.sent === 2,
+				1_000,
+				systemClock,
+			);
+
+			expect(log).toEqual(["topic 4", "stopped", "back", "topic 4"]);
+		});
+
+		it("reports no failed read for a pull that fails with it", async () => {
+			const statuses = new StatusFeed();
+			const arrival = Promise.withResolvers<JetStreamDelivery>();
+			const pulls = new ScriptedPulls([new ArrivingPull(arrival.promise)]);
+			const subject = consumerOf(pulls, { statuses });
+			const failures = readFailuresOf(subject);
+			await subject.activate();
+			await pollUntil(
+				"the pull is sent",
+				() => pulls.sent === 1,
+				1_000,
+				systemClock,
+			);
+			await statuses.push(DISCONNECT);
+
+			arrival.reject(new TimeoutError());
+			await statuses.push(RECONNECT);
+			await pollUntil(
+				"the next pull is sent",
+				() => pulls.sent === 2,
+				1_000,
+				systemClock,
+			);
+
+			expect(failures).toEqual([]);
+		});
+	});
+
 	it.each([
-		{
-			failure: "a pull reporting its consumer deleted",
-			cause: new JetStreamError("consumer deleted"),
-			notices: [
-				{
-					type: "consumer_deleted",
-					code: 409,
-					description: "consumer deleted",
-				} satisfies ConsumerNotification,
-			],
-			ending: {
-				status: "terminal",
-				reason: "lost",
-				cause: expect.any(TopologyLostError),
-			},
-		},
-		{
-			failure: "a closed connection",
-			cause: new ClosedConnectionError(),
-			notices: [],
-			ending: {
+		"$JS.API.CONSUMER.MSG.NEXT.flume__orders.shipping__label_print",
+		"$JS.API.CONSUMER.MSG.NEXT.flume__orders__redrive.shipping__label_print",
+		"$JS.ACK.flume__orders.shipping__label_print.1.7.1.1700000000000000000.0",
+		"$JS.ACK.flume__orders__redrive.shipping__label_print.1.7.1.1700000000000000000.0",
+	])(
+		"ends the subscription as failed once the server denies a publish to %s",
+		async (denied) => {
+			const statuses = new StatusFeed();
+			const subject = consumerOf([], { statuses });
+			await subject.activate();
+			const denial = new PermissionViolationError("denied", "publish", denied);
+
+			await statuses.push({ type: "error", error: denial });
+
+			expect(await subject.lifetime.terminal).toEqual({
 				status: "terminal",
 				reason: "failed",
-				cause: expect.any(ClosedConnectionError),
-			},
-		},
-	])(
-		"ends the subscription after $failure as $ending.reason",
-		async ({ cause, notices, ending }) => {
-			const subject = consumerOf([new EndedPull(cause, notices)]);
-
-			await subject.activate();
-
-			expect(await subject.lifetime.terminal).toEqual(ending);
+				cause: denial,
+			});
 		},
 	);
+
+	it("keeps the subscription running when the server denies another subscription's publish", async () => {
+		const statuses = new StatusFeed();
+		const subject = consumerOf([], { statuses });
+		await subject.activate();
+
+		await statuses.push({
+			type: "error",
+			error: new PermissionViolationError(
+				"denied",
+				"publish",
+				"$JS.ACK.flume__orders.billing__charge.1.7.1.1700000000000000000.0",
+			),
+		});
+
+		expect(subject.lifetime.state.status).toBe("running");
+	});
 
 	describe("when stopped", () => {
 		it("resolves once the server has dropped its pull", async () => {
@@ -380,7 +437,7 @@ describe(NatsConsumer, () => {
 			await subject.activate();
 			await pollUntil(
 				"the pull is sent",
-				() => pulls.fetched === 1,
+				() => pulls.sent === 1,
 				1_000,
 				systemClock,
 			);
@@ -414,7 +471,7 @@ describe(NatsConsumer, () => {
 				},
 			});
 			await subject.activate();
-			await statuses.push({ type: "disconnect", server: "127.0.0.1:4222" });
+			await statuses.push(DISCONNECT);
 
 			await subject.stop();
 
@@ -530,8 +587,8 @@ describe(NatsConsumer, () => {
 			expect(parking.published.map(({ messageId }) => messageId)).toEqual([
 				parkMessageId(subscription.parkingAddress(), {
 					stream: "flume__orders__redrive",
-					storedAtMs: 1_700_000_000_123,
 					sequence: 7,
+					storedAtMs: 1_700_000_000_123,
 				}),
 			]);
 		});
@@ -639,7 +696,7 @@ describe(NatsConsumer, () => {
 	describe("when a topic pull fails with no word of why", () => {
 		it("ends the subscription as lost once a lookup finds its consumer gone", async () => {
 			const topic = new ScriptedPulls([
-				new EndedPull(new JetStreamError("no responders")),
+				new EndedPull(new PullStatusError(503, "")),
 			]);
 			topic.lookupFailure = new JetStreamApiError({
 				err_code: JetStreamApiCodes.ConsumerNotFound,
@@ -665,7 +722,7 @@ describe(NatsConsumer, () => {
 
 		it("reports a failed read and keeps the subscription running when its consumer lookup fails for another cause", async () => {
 			const topic = new ScriptedPulls([
-				new EndedPull(new JetStreamError("no responders")),
+				new EndedPull(new PullStatusError(503, "")),
 			]);
 			topic.lookupFailure = new RequestError("the lookup timed out");
 			const subject = consumerOf(topic);
@@ -680,7 +737,7 @@ describe(NatsConsumer, () => {
 				systemClock,
 			);
 			expect([failures, subject.lifetime.state.status]).toEqual([
-				[expect.any(JetStreamError)],
+				[expect.any(PullStatusError)],
 				"running",
 			]);
 		});
@@ -736,7 +793,7 @@ describe(NatsConsumer, () => {
 			await subject.activate();
 			await pollUntil(
 				"the pull is sent",
-				() => pulls.fetched === 1,
+				() => pulls.sent === 1,
 				1_000,
 				systemClock,
 			);

@@ -4,7 +4,6 @@ import {
 	ConsumerTerms,
 	DeliveredMessage,
 	DeliveryMode,
-	DeliveryRoute,
 	extensionIntervalMs,
 	FlumeInstance,
 	PreparedConsumer,
@@ -12,25 +11,20 @@ import {
 	Subscription,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { ConsumerNotification } from "@nats-io/jetstream";
-import { DeliveryLease, PullStart } from "./delivery-lease";
+import { DeliveryLease } from "./delivery-lease";
 import { NatsConnectionState } from "./nats-connection-state";
 import {
 	JetStreamDelivery,
-	Lease,
 	NatsDeliveredMessage,
 	ParkingPublisher,
 } from "./nats-delivered-message";
 import { positionName, pullSubject } from "./nats-names";
-import {
-	classifyPullError,
-	PullEnding,
-	reportsMissingResource,
-} from "./pull-failure";
+import { classifyPullError, PullEnding } from "./pull-failure";
+import { settlesDeliveryOf } from "./reply-delivery";
 import { UnfencedLease } from "./unfenced-lease";
 
 export const MAX_PULL_EXPIRY_MS = 5_000;
-/** The shortest pull expiry the JetStream client accepts. */
+/** Short enough that a delivery reaches its holder before the shortest lease's first extension is due. */
 export const MIN_PULL_EXPIRY_MS = 1_000;
 
 export function pullExpiryMs(leaseMs: number): number {
@@ -41,17 +35,22 @@ export function pullExpiryMs(leaseMs: number): number {
 }
 
 export interface Pull extends AsyncIterable<JetStreamDelivery> {
-	status(): AsyncIterable<ConsumerNotification>;
 	stop(): void;
 }
 
-export interface PullSource {
-	fetch(options: { max_messages: number; expires: number }): Promise<Pull>;
-	/** Rejects with the server's refusal when the consumer the source pulls from is gone. */
-	info(): Promise<unknown>;
+export interface PullRequest {
+	/** The most messages the pull brings. */
+	readonly batch: number;
+	readonly expiresMs: number;
 }
 
-/** A stream a subscription pulls from, and where its positions come from. */
+export interface PullSource {
+	pull(request: PullRequest): Pull;
+	/** Rejects with the server's refusal when the consumer the source pulls from is gone. */
+	lookup(): Promise<unknown>;
+}
+
+/** A stream a subscription pulls from. */
 export interface Route {
 	readonly source: PullSource;
 	readonly stream: string;
@@ -86,7 +85,7 @@ export class NatsConsumer implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime("starting");
 	readonly lifetime = this.owner.observation;
 	private readonly inFlight = new Set<Promise<void>>();
-	private readonly stopped = Promise.withResolvers<void>();
+	private wake = () => {};
 	private pull?: Pull;
 	private reading?: Promise<void>;
 	private stopping = false;
@@ -115,17 +114,12 @@ export class NatsConsumer implements PreparedConsumer {
 	}
 
 	async activate(): Promise<void> {
-		const consumer = positionName(this.sub, this.instance.id);
-		const routes = [this.routes.topic];
-		if (this.routes.redrive !== undefined) routes.push(this.routes.redrive);
-		const subjects = new Set(
-			routes.map(({ stream }) =>
-				pullSubject({ stream, consumer }),
-			),
-		);
 		this.unwatch = [
 			this.connection.onPublishDenied((denial) => {
-				if (subjects.has(denial.subject)) this.end("failed", denial);
+				if (this.needs(denial.subject)) this.end("failed", denial);
+			}),
+			this.connection.onChange(() => {
+				if (!this.connection.connected) this.pull?.stop();
 			}),
 		];
 		this.owner.run();
@@ -143,6 +137,18 @@ export class NatsConsumer implements PreparedConsumer {
 		this.owner.stop();
 	}
 
+	/** Whether the subscription pulls or settles its deliveries by publishing to `subject`. */
+	private needs(subject: string): boolean {
+		const consumer = positionName(this.sub, this.instance.id);
+		const { topic, redrive } = this.routes;
+
+		return [topic, ...(redrive ? [redrive] : [])].some(
+			({ stream }) =>
+				subject === pullSubject({ stream, consumer }) ||
+				settlesDeliveryOf({ stream, consumer }, subject),
+		);
+	}
+
 	private async dropPullOnServer(): Promise<void> {
 		if (!this.connection.connected) return;
 
@@ -152,6 +158,11 @@ export class NatsConsumer implements PreparedConsumer {
 	private async read(): Promise<void> {
 		let failedPulls = 0;
 		while (!this.stopping) {
+			if (this.connection.reconnecting) {
+				await this.pause();
+				continue;
+			}
+
 			const free = this.sub.slots - this.inFlight.size;
 			if (free === 0) {
 				await Promise.race(this.inFlight);
@@ -172,21 +183,23 @@ export class NatsConsumer implements PreparedConsumer {
 		}
 	}
 
-	private async pause(delayMs: number): Promise<void> {
+	/** Waits for the connection to change or the subscription to stop, and no longer than `delayMs` when given one. */
+	private async pause(delayMs?: number): Promise<void> {
 		const woken = Promise.withResolvers<void>();
-		const cancel = this.instance.clock.after(delayMs, woken.resolve);
-		const unwatch = this.connection.onReconnect(woken.resolve);
-		try {
-			await Promise.race([woken.promise, this.stopped.promise]);
-		} finally {
-			cancel();
-			unwatch();
-		}
+		this.wake = woken.resolve;
+		const unwatch = this.connection.onChange(woken.resolve);
+		const cancel =
+			delayMs === undefined
+				? () => {}
+				: this.instance.clock.after(delayMs, woken.resolve);
+		await woken.promise;
+		cancel();
+		unwatch();
 	}
 
 	private halt(): void {
 		this.stopping = true;
-		this.stopped.resolve();
+		this.wake();
 		for (const unwatch of this.unwatch) unwatch();
 		this.pull?.stop();
 	}
@@ -211,41 +224,19 @@ export class NatsConsumer implements PreparedConsumer {
 		return this.pullOnce(this.routes.topic, left);
 	}
 
-	private async pullOnce(route: Route, free: number): Promise<PullOutcome> {
-		const name: DeliveryRoute =
-			route === this.routes.redrive ? "redrive" : "topic";
-		let missingResource = Promise.resolve(false);
-		const start: PullStart = {
-			sentAtMs: this.instance.clock.monotonicNow(),
-			drops: this.connection.drops,
-		};
+	/** Sends one pull and dispatches what it brings. One the connection drops under ends there, since the server forgets it with the connection. */
+	private async pullOnce(route: Route, batch: number): Promise<PullOutcome> {
+		const pulledAtMs = this.instance.clock.monotonicNow();
 		try {
-			const pull = await route.source.fetch({
-				max_messages: free,
-				expires: pullExpiryMs(this.terms.leaseMs),
+			this.pull = route.source.pull({
+				batch,
+				expiresMs: pullExpiryMs(this.terms.leaseMs),
 			});
-			this.pull = pull;
-			missingResource = reportsMissingResource(pull.status());
-			if (this.stopping) pull.stop();
-
-			for await (const msg of pull) {
-				this.dispatch(
-					new NatsDeliveredMessage({
-						topic: this.sub.topic,
-						route: name,
-						msg,
-						lease: this.deliveryLease(start),
-						parking: { source: route.stream, publisher: this.endingOnLoss },
-						instanceId:
-							this.sub.delivery === DeliveryMode.Broadcast
-								? this.instance.id
-								: undefined,
-					}),
-				);
-			}
+			for await (const msg of this.pull)
+				this.dispatch(this.delivered(route, msg, pulledAtMs));
 			return "completed";
 		} catch (cause) {
-			if (await missingResource) return { cause, ending: "lost" };
+			if (this.connection.reconnecting) return "completed";
 
 			const ending = classifyPullError(cause);
 			if (ending !== "transient") return { cause, ending };
@@ -254,13 +245,36 @@ export class NatsConsumer implements PreparedConsumer {
 		}
 	}
 
+	private delivered(
+		route: Route,
+		msg: JetStreamDelivery,
+		pulledAtMs: number,
+	): NatsDeliveredMessage {
+		const broadcast = this.sub.delivery === DeliveryMode.Broadcast;
+		const lease = new DeliveryLease({
+			pulledAtMs,
+			leaseMs: this.terms.leaseMs,
+			clock: this.instance.clock,
+			connection: this.connection,
+		});
+
+		return new NatsDeliveredMessage({
+			topic: this.sub.topic,
+			route: route === this.routes.redrive ? "redrive" : "topic",
+			msg,
+			lease: broadcast ? new UnfencedLease(lease) : lease,
+			parking: { source: route.stream, publisher: this.endingOnLoss },
+			instanceId: broadcast ? this.instance.id : undefined,
+		});
+	}
+
 	/** A pull sent after its consumer was deleted fails with no word of why, so the lookup tells a lost consumer from a passing fault. */
 	private async transientUnlessGone(
 		route: Route,
 		cause: unknown,
 	): Promise<PullOutcome> {
 		try {
-			await route.source.info();
+			await route.source.lookup();
 		} catch (lookup) {
 			if (classifyPullError(lookup) === "lost")
 				return { cause: lookup, ending: "lost" };
@@ -279,19 +293,6 @@ export class NatsConsumer implements PreparedConsumer {
 			}
 		},
 	};
-
-	private deliveryLease(pull: PullStart): Lease {
-		if (this.sub.delivery === DeliveryMode.Broadcast)
-			return new UnfencedLease(this.flush);
-
-		return new DeliveryLease({
-			pull,
-			leaseMs: this.terms.leaseMs,
-			clock: this.instance.clock,
-			connection: this.connection,
-			flush: this.flush,
-		});
-	}
 
 	private dispatch(msg: NatsDeliveredMessage): void {
 		const delivery = this.deliver(msg)

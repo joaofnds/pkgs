@@ -1,6 +1,6 @@
 import { Clock } from "@joaofnds/flume";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
-import { TimeoutError } from "@nats-io/transport-node";
+import { RequestError, TimeoutError } from "@nats-io/transport-node";
 import { elapsed } from "./elapsed";
 import { foundNoStream } from "./publish-failure";
 
@@ -28,10 +28,9 @@ export async function untilAnswered<T>(
 		try {
 			return await request();
 		} catch (cause) {
-			const leaderless = foundNoLeader(cause);
-			if (!leaderless && !(cause instanceof TimeoutError)) throw cause;
+			if (!wentUnanswered(cause)) throw cause;
 			if (clock.monotonicNow() - firstSentAt >= UNANSWERED_FOR_MS) throw cause;
-			if (leaderless) await elapsed(LEADERLESS_DELAY_MS, clock);
+			if (foundNoLeader(cause)) await elapsed(LEADERLESS_DELAY_MS, clock);
 		}
 	}
 }
@@ -62,10 +61,17 @@ export function isLostWrite(cause: unknown): boolean {
 	);
 }
 
+/** Whether the server never took a request, so the same one may succeed when it is sent again. */
+export function wentUnanswered(cause: unknown): boolean {
+	return cause instanceof TimeoutError || foundNoLeader(cause);
+}
+
 /** Whether a request met a stream, a consumer or a cluster with no leader, which one that takes over answers. */
 export function foundNoLeader(cause: unknown): boolean {
 	return (
-		isApiError(cause, SYSTEM_TEMPORARILY_UNAVAILABLE) || foundNoStream(cause)
+		isApiError(cause, SYSTEM_TEMPORARILY_UNAVAILABLE) ||
+		foundNoStream(cause) ||
+		(cause instanceof RequestError && cause.isNoResponders())
 	);
 }
 

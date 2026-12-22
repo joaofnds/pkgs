@@ -23,13 +23,13 @@ import {
 	untilAborted,
 } from "@joaofnds/flume";
 import {
-	Consumer,
 	JetStreamClient,
 	JetStreamManager,
 	jetstream,
 	jetstreamManager,
 } from "@nats-io/jetstream";
 import { connect, NatsConnection } from "@nats-io/transport-node";
+import { ConsumerPulls, PullKind } from "./consumer-pulls";
 import { elapsed } from "./elapsed";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { untilAnswered } from "./jetstream-answers";
@@ -46,9 +46,8 @@ import {
 	isPermanentDialError,
 } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
-import { NatsConsumer, Routes } from "./nats-consumer";
+import { NatsConsumer, Route, Routes } from "./nats-consumer";
 import {
-	consumerName,
 	positionName,
 	pullSubject,
 	redriveStreamName,
@@ -59,7 +58,6 @@ import { NatsParkingPublisher } from "./nats-parking-publisher";
 import { NatsParkingStore } from "./nats-parking-store";
 import { NatsRetentionSweep } from "./nats-retention-sweep";
 import { NatsTopologyStore } from "./nats-topology-store";
-import { NoWaitPullSource } from "./no-wait-pull-source";
 import {
 	deniedPermission,
 	duplicateInProcess,
@@ -260,40 +258,41 @@ export class NatsBroker implements Broker {
 	}
 
 	private async routes(session: Session, sub: Subscription): Promise<Routes> {
-		const topic = await this.route(session, topicStreamName(sub.topic), sub);
-		if (sub.delivery === DeliveryMode.Broadcast)
-			return { topic };
+		const topic = await this.route(session, sub, {
+			stream: topicStreamName(sub.topic),
+			kind: "waiting",
+		});
+		if (sub.delivery === DeliveryMode.Broadcast) return { topic };
 
-		const stream = redriveStreamName(sub.topic);
-		const redrive = await this.route(session, stream, sub);
 		return {
 			topic,
-			redrive: {
-				source: new NoWaitPullSource({
-					connection: session.connection,
-					consumer: redrive.source,
-					subject: pullSubject({ stream, consumer: consumerName(sub) }),
-					clock: this.instance.clock,
-				}),
-				stream,
-			},
+			redrive: await this.route(session, sub, {
+				stream: redriveStreamName(sub.topic),
+				kind: "ready",
+			}),
 		};
 	}
 
 	private async route(
 		session: Session,
-		stream: string,
 		sub: Subscription,
-	): Promise<{ source: Consumer; stream: string }> {
-		const source = await untilAnswered(
-			() =>
-				session.client.consumers.get(
-					stream,
-					positionName(sub, this.instance.id),
-				),
-			this.instance.clock,
-		);
-		return { source, stream };
+		{ stream, kind }: { readonly stream: string; readonly kind: PullKind },
+	): Promise<Route> {
+		const { clock, id } = this.instance;
+		const consumer = positionName(sub, id);
+		const lookup = () => session.manager.consumers.info(stream, consumer);
+		await untilAnswered(lookup, clock);
+
+		return {
+			stream,
+			source: new ConsumerPulls({
+				connection: session.connection,
+				subject: pullSubject({ stream, consumer }),
+				kind,
+				clock,
+				lookup,
+			}),
+		};
 	}
 
 	private async dialUntilConnected(signal: AbortSignal): Promise<void> {

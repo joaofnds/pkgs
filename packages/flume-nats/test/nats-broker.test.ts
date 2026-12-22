@@ -67,7 +67,6 @@ import {
 	DiscardPolicy,
 	JetStreamApiCodes,
 	JetStreamApiError,
-	JetStreamError,
 	JetStreamManager,
 	jetstream,
 	jetstreamManager,
@@ -111,7 +110,6 @@ import { storedAtMs } from "./support/stored-at-ms";
 
 const HOUR_MS = 60 * 60 * 1000;
 const OUTAGE_SECONDS = 60;
-const SETTLEMENT_PAYLOAD_BYTES = "+ACK".length + "+WPI".length;
 
 class RecordedDials {
 	readonly connections: NatsConnection[] = [];
@@ -1090,7 +1088,7 @@ describe("NatsBroker", () => {
 			return Promise.all(emits);
 		}
 
-		it("refuses every emit as disconnected, stores none and sends at most one acknowledgement and one extension per held slot", async () => {
+		it("refuses every emit as disconnected, stores none and sends at most one extension per held slot", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const { topic, token } = uniqueTopic();
 			const dials = new RecordedDials();
@@ -1141,7 +1139,7 @@ describe("NatsBroker", () => {
 				storedDuringOutage: 0,
 			});
 			expect(bytesAtReconnect - bytesAtDisconnect).toBeLessThanOrEqual(
-				slots * SETTLEMENT_PAYLOAD_BYTES,
+				slots * "+WPI".length,
 			);
 		}, 120_000);
 	});
@@ -4002,10 +4000,7 @@ describe("NatsBroker", () => {
 					received,
 					consumer.lifetime.state.status,
 				]).toEqual([
-					expect.objectContaining({
-						constructor: JetStreamError,
-						message: "heartbeats missed",
-					}),
+					expect.any(TimeoutError),
 					"running",
 					[new Uint8Array([1])],
 					"running",

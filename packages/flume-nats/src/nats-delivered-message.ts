@@ -4,7 +4,6 @@ import {
 	DeliveryRoute,
 	Hold,
 	ParkingAddress,
-	SettlementUnconfirmedError,
 	Topic,
 } from "@joaofnds/flume";
 import { parkMessageId } from "./nats-names";
@@ -16,9 +15,10 @@ export interface JetStreamDelivery {
 	readonly data: Uint8Array;
 	readonly info: { readonly deliveryCount: number };
 	readonly timestampNanos: bigint;
-	working(): void;
-	nak(millis?: number): void;
-	ackAck(): Promise<boolean>;
+	/** Each settlement resolves once the server confirmed it, and rejects with `SettlementUnconfirmedError` when it never did. */
+	extend(): Promise<void>;
+	handBack(delayMs?: number): Promise<void>;
+	acknowledge(): Promise<void>;
 }
 
 /** Stores a dead letter on its parking subject and resolves once the server confirmed it stored. */
@@ -33,7 +33,7 @@ export interface ParkingPublisher {
 /** How long a delivery's holder may still settle it, and how the holder extends that. */
 export interface Lease {
 	fenced(): boolean;
-	renew(send: () => void): Promise<void>;
+	renew(extend: () => Promise<void>): Promise<void>;
 }
 
 export interface Parking {
@@ -79,20 +79,20 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 	}
 
 	async ack(): Promise<void> {
-		if (!(await this.msg.ackAck())) throw new SettlementUnconfirmedError();
+		await this.msg.acknowledge();
 	}
 
 	async extend(): Promise<Hold> {
 		if (this.lease.fenced()) return "fenced";
 
-		await this.lease.renew(() => this.msg.working());
+		await this.lease.renew(() => this.msg.extend());
 		return "held";
 	}
 
 	async nack(delayMs?: number): Promise<Hold> {
 		if (this.lease.fenced()) return "fenced";
 
-		this.msg.nak(delayMs);
+		await this.msg.handBack(delayMs);
 		return "held";
 	}
 

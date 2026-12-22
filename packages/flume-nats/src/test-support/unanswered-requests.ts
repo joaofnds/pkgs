@@ -28,4 +28,8 @@ export class UnansweredRequests {
 		this.clock.advance(this.takesMs);
 		throw this.failure;
 	};
+
+	readonly confirm = async (): Promise<void> => {
+		await this.send();
+	};
 }
