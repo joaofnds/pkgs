@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import {
-	DeliveryMode,
-	JsonCodec,
-	Retention,
-	SystemRandom,
-} from "@joaofnds/flume";
-import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
+import { DeliveryMode, JsonCodec, Retention } from "@joaofnds/flume";
+import { FakeClock, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
 import { DeliveryLedger, LedgerInstance } from "../src/delivery-ledger";
 import {
 	positionOf,
@@ -16,6 +11,7 @@ import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error
 import { pollUntil } from "../src/poll-until";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
+import { runOnClock } from "./run-on-clock";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const TOPIC = "orders";
@@ -35,7 +31,7 @@ describe(requireBroadcastPositionKept, () => {
 		server = new FakeServer({ clock });
 		ledger = new DeliveryLedger({
 			clock,
-			random: new SystemRandom(),
+			random: new FakeRandom(),
 			storedEvents: { has: async () => false },
 		});
 		app = ledger.instance({
@@ -86,10 +82,14 @@ describe(requireBroadcastPositionKept, () => {
 	describe("when the instance recreated the position", () => {
 		beforeEach(async () => {
 			server.deleteInstancePosition(positionOf(app, destination));
-			await pollUntil(
-				"the instance reports a gap of unknown size",
-				() => app.flume.status().gaps.some((gap) => gap.unknown.count > 0),
-				5_000,
+			await runOnClock(
+				clock,
+				pollUntil(
+					"the instance reports a gap of unknown size",
+					() => app.flume.status().gaps.some((gap) => gap.unknown.count > 0),
+					5_000,
+					clock,
+				),
 			);
 		});
 
@@ -126,11 +126,14 @@ describe(requireBroadcastPositionKept, () => {
 			);
 			await other.flume.start();
 			server.deleteInstancePosition(positionOf(other, otherDestination));
-			clock.advance(SWEEP_PERIOD_MS);
-			await pollUntil(
-				"the instance reads the other instance's gap",
-				() => app.flume.status().gaps.some((gap) => gap.unknown.count > 0),
-				5_000,
+			await runOnClock(
+				clock,
+				pollUntil(
+					"the instance reads the other instance's gap",
+					() => app.flume.status().gaps.some((gap) => gap.unknown.count > 0),
+					2 * SWEEP_PERIOD_MS,
+					clock,
+				),
 			);
 		});
 

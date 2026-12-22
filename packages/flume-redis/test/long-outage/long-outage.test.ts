@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { SystemRandom } from "@joaofnds/flume";
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	PUBLISH_WINDOW_MAX_BYTES,
 	PUBLISH_WINDOW_MAX_COUNT,
@@ -11,6 +11,7 @@ import { brokerUrl } from "../broker-url";
 import { heapAfterCollection } from "../support/heap-after-collection";
 import { positionsIn, storedEventsIn } from "../support/redis-reads";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 const OUTAGE_MS = 10 * 60_000;
 const SAMPLE_EVERY_MS = 60_000;
@@ -35,6 +36,8 @@ describe("RedisBroker across a long outage", () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 
 			const evidence = await longOutageScenario({
+				clock: systemClock,
+				random,
 				topic: `orders.${random.id()}`,
 				leaseMs: LEASE_MS,
 				outageMs: OUTAGE_MS,

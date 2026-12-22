@@ -3,6 +3,7 @@ import {
 	Flume,
 	PublishUnknownError,
 	Retention,
+	SystemClock,
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
@@ -14,6 +15,7 @@ import { topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -60,6 +62,7 @@ describe("RedisBroker retry after an unknown emit", () => {
 			async () =>
 				(await outcomeOf(flume.emit(topic, 1, { id: "order-1" }))) === "stored",
 			10_000,
+			systemClock,
 		);
 
 		expect({

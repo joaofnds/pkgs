@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
 	broadcastThresholdMs,
+	SystemClock,
 	SystemRandom,
 	Topic,
 	TopologyLostError,
@@ -29,6 +30,7 @@ import { brokerUrl } from "./broker-url";
 import { positionsIn, storedEventsIn } from "./support/jetstream-reads";
 import { ReloadableNats } from "./support/reloadable-nats";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 const LEASE_MS = 5_000;
 /** The client gives up a dial that never answers after its default 20 s connect timeout, and only then dials again. */
@@ -66,6 +68,8 @@ describe("NatsBroker under the fault scenarios", () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 
 			const evidence = await deliveryEvidenceScenario({
+				clock: systemClock,
+				random,
 				topic: `orders.${random.id()}`,
 				leaseMs: LEASE_MS,
 				settleWithinMs: LEASE_MS + 10_000,
@@ -100,6 +104,8 @@ describe("NatsBroker under the fault scenarios", () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 
 		const evidence = await faultUnderLoadScenario({
+			clock: systemClock,
+			random,
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			deliverWithinMs: LEASE_MS + 15_000,
@@ -110,7 +116,7 @@ describe("NatsBroker under the fault scenarios", () => {
 			fault: async () => {
 				proxy.refuseNew();
 				proxy.sever();
-				await elapsed(BLIP_MS);
+				await elapsed(BLIP_MS, systemClock);
 				proxy.acceptNew();
 			},
 		});
@@ -133,6 +139,8 @@ describe("NatsBroker under the fault scenarios", () => {
 		});
 
 		const evidence = await faultUnderLoadScenario({
+			clock: systemClock,
+			random,
 			topic: `orders.${random.id()}`,
 			leaseMs: OUTAGE_LEASE_MS,
 			deliverWithinMs: OUTAGE_LEASE_MS + 15_000,
@@ -150,6 +158,7 @@ describe("NatsBroker under the fault scenarios", () => {
 						dials > dialsBefore &&
 						proxy.activeConnections === connectionsBefore,
 					HALF_OPEN_CLOSED_WITHIN_MS + REDIAL_MS,
+					systemClock,
 				);
 			},
 		});
@@ -163,6 +172,8 @@ describe("NatsBroker under the fault scenarios", () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 
 		const evidence = await faultUnderLoadScenario({
+			clock: systemClock,
+			random,
 			topic: `orders.${random.id()}`,
 			leaseMs: OUTAGE_LEASE_MS,
 			deliverWithinMs: OUTAGE_LEASE_MS + 15_000,
@@ -177,6 +188,7 @@ describe("NatsBroker under the fault scenarios", () => {
 					"the broker dials the peer that never answers",
 					() => proxy.connectionsHeld > 0,
 					10_000,
+					systemClock,
 				);
 				proxy.acceptNew();
 			},
@@ -191,6 +203,8 @@ describe("NatsBroker under the fault scenarios", () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 
 		const evidence = await pausedHolderScenario({
+			clock: systemClock,
+			random,
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			settleWithinMs: LEASE_MS + 15_000,
@@ -216,6 +230,8 @@ describe("NatsBroker under the fault scenarios", () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 
 		const evidence = await pausedBroadcastScenario({
+			clock: systemClock,
+			random,
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			removedWithinMs: POSITION_REMOVED_WITHIN_MS,
@@ -245,7 +261,7 @@ describe("NatsBroker under the fault scenarios", () => {
 	}, 120_000);
 
 	it("ends only the subscription the server stops letting pull, with the server's refusal, and the other keeps taking events", async () => {
-		await using server = await ReloadableNats.start();
+		await using server = await ReloadableNats.start(systemClock);
 		const reader = await connect({
 			servers: server.url,
 			user: ReloadableNats.sharedUser,
@@ -259,6 +275,8 @@ describe("NatsBroker under the fault scenarios", () => {
 
 		try {
 			const evidence = await revokedSubscriptionScenario({
+				clock: systemClock,
+				random,
 				topics,
 				settleWithinMs: 15_000,
 				storedEvents: storedEventsIn((read) => read(readerManager)),
@@ -300,6 +318,8 @@ describe("NatsBroker under the fault scenarios", () => {
 
 	it("ends the subscription as lost with a gap of unknown size once its topic's stream and consumer are deleted outside flume", async () => {
 		const evidence = await deletedTopologyScenario({
+			clock: systemClock,
+			random,
 			topics: {
 				deleted: `orders.${random.id()}`,
 				kept: `invoices.${random.id()}`,

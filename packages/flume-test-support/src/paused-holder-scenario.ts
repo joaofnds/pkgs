@@ -1,10 +1,10 @@
 import {
 	BrokerFactory,
+	Clock,
 	DeliveryMode,
 	Hold,
 	JsonCodec,
-	SystemClock,
-	SystemRandom,
+	Random,
 } from "@joaofnds/flume";
 import { BroadcastPositions } from "./broadcast-positions";
 import {
@@ -26,6 +26,8 @@ import { tappedBroker } from "./tapped-broker";
 export type PausedHolderRole = "paused" | "other";
 
 export interface PausedHolderControls {
+	readonly clock: Clock;
+	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
 	/** How long each step may take. It must exceed the lease, since the other instance takes the event only once the paused one's lease ends. */
@@ -82,8 +84,8 @@ class PausedHolderRun {
 
 	constructor(private readonly controls: PausedHolderControls) {
 		this.ledger = new DeliveryLedger({
-			clock: new SystemClock(),
-			random: new SystemRandom(),
+			clock: controls.clock,
+			random: controls.random,
 			storedEvents: controls.storedEvents,
 		});
 	}
@@ -112,6 +114,7 @@ class PausedHolderRun {
 			"the paused instance's handler runs",
 			() => this.handler.running > 0,
 			settleWithinMs,
+			this.controls.clock,
 		);
 
 		await this.controls.pause();
@@ -123,6 +126,7 @@ class PausedHolderRun {
 			"the other instance takes the event to its effect",
 			() => this.journal.records(HELD).length > 0,
 			settleWithinMs,
+			this.controls.clock,
 		);
 
 		await this.resume();
@@ -130,12 +134,14 @@ class PausedHolderRun {
 			"the paused instance finds the delivery fenced",
 			() => this.settlements.extensions.includes("fenced"),
 			settleWithinMs,
+			this.controls.clock,
 		);
 		this.handler.release();
 		await pollUntil(
 			"the paused instance acknowledges the event",
 			() => this.settlements.acknowledgements > 0,
 			settleWithinMs,
+			this.controls.clock,
 		);
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
 		await requireBroadcastPositionKept(

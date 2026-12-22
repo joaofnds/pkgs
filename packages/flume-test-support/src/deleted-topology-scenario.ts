@@ -1,10 +1,10 @@
 import {
 	BrokerFactory,
+	Clock,
 	ConsumerState,
 	DeliveryMode,
 	JsonCodec,
-	SystemClock,
-	SystemRandom,
+	Random,
 } from "@joaofnds/flume";
 import { BroadcastPositions } from "./broadcast-positions";
 import {
@@ -22,6 +22,8 @@ import { StoredEvents } from "./stored-events";
 import { unknownGapsOf } from "./unknown-gaps";
 
 export interface DeletedTopologyControls {
+	readonly clock: Clock;
+	readonly random: Random;
 	/** The topic whose stream and group the run deletes, and a topic it leaves in place. */
 	readonly topics: { readonly deleted: string; readonly kept: string };
 	/** How long each step may take. */
@@ -61,8 +63,8 @@ class DeletedTopologyRun {
 
 	constructor(private readonly controls: DeletedTopologyControls) {
 		this.ledger = new DeliveryLedger({
-			clock: new SystemClock(),
-			random: new SystemRandom(),
+			clock: controls.clock,
+			random: controls.random,
 			storedEvents: controls.storedEvents,
 		});
 	}
@@ -91,6 +93,7 @@ class DeletedTopologyRun {
 			`the subscription takes the ${BEFORE} event to its effect`,
 			() => this.journal.records(BEFORE).length > 0,
 			settleWithinMs,
+			this.controls.clock,
 		);
 
 		await this.controls.deleteTopology(topic);
@@ -98,11 +101,13 @@ class DeletedTopologyRun {
 			"the subscription ends",
 			() => this.stateOf(app).status === "terminal",
 			settleWithinMs,
+			this.controls.clock,
 		);
 		await pollUntil(
 			"the subscription reports a gap of unknown size",
 			() => unknownGapsOf(app, destination) > 0,
 			settleWithinMs,
+			this.controls.clock,
 		);
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
 		await requireBroadcastPositionKept(this.controls.positions, app, cache);

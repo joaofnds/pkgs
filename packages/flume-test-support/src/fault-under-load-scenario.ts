@@ -1,9 +1,9 @@
 import {
 	BrokerFactory,
+	Clock,
 	DeliveryMode,
 	JsonCodec,
-	SystemClock,
-	SystemRandom,
+	Random,
 } from "@joaofnds/flume";
 import { BroadcastPositions } from "./broadcast-positions";
 import { ConnectedWatch } from "./connected-watch";
@@ -19,6 +19,8 @@ import { SteadyProducer } from "./steady-producer";
 import { StoredEvents } from "./stored-events";
 
 export interface FaultUnderLoadControls {
+	readonly clock: Clock;
+	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
 	/** How long a confirmed emit may take to reach its effect. It must exceed the lease, since a delivery in flight at the fault comes again only once its lease ends. */
@@ -60,7 +62,6 @@ export async function faultUnderLoadScenario(
 }
 
 class FaultUnderLoadRun {
-	private readonly clock = new SystemClock();
 	private readonly ledger: DeliveryLedger;
 	private readonly app: LedgerInstance;
 	private readonly journal: EffectJournal;
@@ -69,8 +70,8 @@ class FaultUnderLoadRun {
 
 	constructor(private readonly controls: FaultUnderLoadControls) {
 		this.ledger = new DeliveryLedger({
-			clock: this.clock,
-			random: new SystemRandom(),
+			clock: controls.clock,
+			random: controls.random,
 			storedEvents: {
 				has: async (query) => {
 					await this.faultOver;
@@ -101,12 +102,12 @@ class FaultUnderLoadRun {
 		await this.app.flume.start();
 		const watch = new ConnectedWatch(
 			() => this.app.flume.status().connected,
-			this.clock,
+			this.controls.clock,
 		);
 		const producer = new SteadyProducer(
 			this.app,
 			this.controls.topic,
-			this.clock,
+			this.controls.clock,
 		);
 
 		return runThenCleanUp(
@@ -155,6 +156,7 @@ class FaultUnderLoadRun {
 			"an emit is confirmed before the fault",
 			() => this.confirmed(producer.keys) > 0,
 			this.controls.confirmAgainWithinMs,
+			this.controls.clock,
 		);
 		const faultStart = producer.keys.length;
 		this.faultOver = this.controls.fault();
@@ -163,11 +165,13 @@ class FaultUnderLoadRun {
 			"an emit is confirmed after the fault",
 			() => this.confirmed(producer.keys.slice(faultStart)) > 0,
 			this.controls.confirmAgainWithinMs,
+			this.controls.clock,
 		);
 		await pollUntil(
 			"the instance reports itself connected after the fault",
 			() => this.app.flume.status().connected,
 			this.controls.confirmAgainWithinMs,
+			this.controls.clock,
 		);
 		await producer.stop();
 		await this.ledger.verify({

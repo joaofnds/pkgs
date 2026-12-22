@@ -3,6 +3,7 @@ import {
 	Flume,
 	PublishUnknownError,
 	Retention,
+	SystemClock,
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
@@ -15,6 +16,7 @@ import { topicStreamName, topicSubject } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -67,6 +69,7 @@ describe("NatsBroker retry after an unknown emit", () => {
 			async () =>
 				(await outcomeOf(flume.emit(topic, 1, { id: "order-1" }))) === "stored",
 			10_000,
+			systemClock,
 		);
 
 		expect({ first, storedBeforeRetry, stored: await stored(topic) }).toEqual({

@@ -148,6 +148,7 @@ function outBytesAcrossOutage(connection: NatsConnection): OutageBytes {
 const REPLICAS_NOT_SUPPORTED = 10074;
 const MAX_TOPIC_NAME_LENGTH = 128;
 const MAX_PART_NAME_LENGTH = 64;
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 interface StoredEntry {
@@ -402,6 +403,7 @@ describe("NatsBroker", () => {
 					(await connectionsSince(mark, "nojs", "closed")) === 1 &&
 					(await connectionsSince(mark, "nojs")) === 0,
 				5_000,
+				systemClock,
 			);
 		});
 
@@ -463,6 +465,7 @@ describe("NatsBroker", () => {
 				"the broker dials",
 				() => proxy.connectionsHeld > 0,
 				1_000,
+				systemClock,
 			);
 
 			dial.abort(reason);
@@ -514,6 +517,7 @@ describe("NatsBroker", () => {
 					(await connectionsSince(mark, "billing", "closed")) === 1 &&
 					(await connectionsSince(mark, "billing")) === 0,
 				5_000,
+				systemClock,
 			);
 		});
 
@@ -534,6 +538,7 @@ describe("NatsBroker", () => {
 				"the broker dials",
 				() => proxy.connectionsHeld > 0,
 				1_000,
+				systemClock,
 			);
 			dial.abort();
 			await connecting;
@@ -544,6 +549,7 @@ describe("NatsBroker", () => {
 				"the broker probe hears of the failed connection",
 				() => probe.abandonedConnectionFailures.length === 1,
 				5_000,
+				systemClock,
 			);
 		});
 
@@ -571,6 +577,7 @@ describe("NatsBroker", () => {
 					(await connectionsSince(mark, "billing", "closed")) === 1 &&
 					(await connectionsSince(mark, "billing")) === 0,
 				5_000,
+				systemClock,
 			);
 		});
 
@@ -583,7 +590,12 @@ describe("NatsBroker", () => {
 			);
 			brokers.push(broker);
 			const connecting = broker.connect(new AbortController().signal);
-			await pollUntil("the broker dials twice", () => dials >= 2, 5_000);
+			await pollUntil(
+				"the broker dials twice",
+				() => dials >= 2,
+				5_000,
+				systemClock,
+			);
 
 			proxy.acceptNew();
 
@@ -606,7 +618,12 @@ describe("NatsBroker", () => {
 				() => undefined,
 				(error: unknown) => error,
 			);
-			await pollUntil("the broker dials twice", () => dials >= 2, 5_000);
+			await pollUntil(
+				"the broker dials twice",
+				() => dials >= 2,
+				5_000,
+				systemClock,
+			);
 			deadline.abort(reason);
 
 			expect([await failure, broker.connected]).toEqual([reason, false]);
@@ -720,6 +737,7 @@ describe("NatsBroker", () => {
 					return !names.includes(holding) && !names.includes(holdingNothing);
 				},
 				REMOVED_WITHIN_MS,
+				systemClock,
 			);
 
 			expect({
@@ -785,7 +803,12 @@ describe("NatsBroker", () => {
 			const { created } = await manager.consumers.info(`flume__${token}`, busy);
 			const gone = await leftBehind(topic, "00000000deadbeef");
 			await flume.emit(topic.name, "refresh");
-			await pollUntil("the slot is held", () => handler.running === 1, 5_000);
+			await pollUntil(
+				"the slot is held",
+				() => handler.running === 1,
+				5_000,
+				systemClock,
+			);
 			await (
 				await jetstream(inspector).consumers.get(`flume__${token}`, gone)
 			).next({ expires: 5_000 });
@@ -794,6 +817,7 @@ describe("NatsBroker", () => {
 				"the consumer of the gone instance is deleted",
 				async () => !(await consumerNames(token)).includes(gone),
 				REMOVED_WITHIN_MS,
+				systemClock,
 			);
 			const kept = await manager.consumers.info(`flume__${token}`, busy);
 			handler.release();
@@ -803,6 +827,7 @@ describe("NatsBroker", () => {
 				"the next message is delivered",
 				() => handler.running === 2,
 				10_000,
+				systemClock,
 			);
 			expect({ created: kept.created, gaps: probe.gapCalls }).toEqual({
 				created,
@@ -869,6 +894,7 @@ describe("NatsBroker", () => {
 				"the broker dials",
 				() => proxy.connectionsHeld > 0,
 				1_000,
+				systemClock,
 			);
 			const deadline = new AbortController();
 			const reason = new Error("close deadline");
@@ -911,7 +937,7 @@ describe("NatsBroker", () => {
 				closed = true;
 			});
 
-			await pollUntil("the close resolves", () => closed, 1_000);
+			await pollUntil("the close resolves", () => closed, 1_000, systemClock);
 			expect([await publishing, proxy.activeConnections]).toEqual([
 				"rejected",
 				0,
@@ -946,6 +972,7 @@ describe("NatsBroker", () => {
 				"the delivery is handled again and acknowledged",
 				() => probe.handledCalls.length === 1,
 				4 * MIN_LEASE_MS,
+				systemClock,
 			);
 
 			expect({
@@ -1056,6 +1083,7 @@ describe("NatsBroker", () => {
 				"every slot is held",
 				() => handler.running === slots,
 				5_000,
+				systemClock,
 			);
 			const outage = outBytesAcrossOutage(dials.connections[0]);
 
@@ -1135,6 +1163,7 @@ describe("NatsBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 
 			proxy.acceptNew();
@@ -1143,6 +1172,7 @@ describe("NatsBroker", () => {
 				"the broker reads connected",
 				() => broker.connected,
 				15_000,
+				systemClock,
 			);
 		});
 	});
@@ -1234,6 +1264,7 @@ describe("NatsBroker", () => {
 				"the broker waits to repeat the publish",
 				() => clock.pendingTimers > idle,
 				5_000,
+				systemClock,
 			);
 			responder.silence();
 
@@ -1267,6 +1298,7 @@ describe("NatsBroker", () => {
 				"the broker waits to repeat the publish",
 				() => clock.pendingTimers > idle,
 				5_000,
+				systemClock,
 			);
 			proxy.refuseNew();
 			proxy.sever();
@@ -1274,6 +1306,7 @@ describe("NatsBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 
 			clock.advance(IN_PROCESS_RETRY_DELAY_MS);
@@ -1298,6 +1331,7 @@ describe("NatsBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
 
@@ -1392,6 +1426,7 @@ describe("NatsBroker", () => {
 				"four redials arrive",
 				() => dialledAt.length >= 5,
 				10_000,
+				systemClock,
 			);
 
 			const redials = dialledAt.slice(1, 5);
@@ -1457,6 +1492,7 @@ describe("NatsBroker", () => {
 					"every connection it opened closes",
 					() => proxy.activeConnections === 0,
 					1_000,
+					systemClock,
 				);
 			},
 		);
@@ -1483,6 +1519,7 @@ describe("NatsBroker", () => {
 					"every connection it opened closes",
 					() => proxy.activeConnections === 0,
 					1_000,
+					systemClock,
 				);
 			},
 		);
@@ -1509,6 +1546,7 @@ describe("NatsBroker", () => {
 				"every connection it opened closes",
 				() => proxy.activeConnections === 0,
 				1_000,
+				systemClock,
 			);
 		});
 	});
@@ -1576,6 +1614,7 @@ describe("NatsBroker", () => {
 				"every order is parked",
 				() => probe.parkedCalls.length === orders.length,
 				5_000,
+				systemClock,
 			);
 			await worker.stop();
 		}
@@ -1686,12 +1725,14 @@ describe("NatsBroker", () => {
 				"the operator reads disconnected",
 				() => !operator.status().connected,
 				5_000,
+				systemClock,
 			);
 			proxy.acceptNew();
 			await pollUntil(
 				"the operator reconnects",
 				() => operator.status().connected,
 				10_000,
+				systemClock,
 			);
 			await operator.redrive(topic.name, "charge", { limit: 2 });
 
@@ -2436,6 +2477,7 @@ describe("NatsBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 
 			const refusal = await broker.topology
@@ -2613,6 +2655,7 @@ describe("NatsBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 
 			const refusal = await listing(broker, labelPrintOf(uniqueTopic().topic), {
@@ -2986,6 +3029,7 @@ describe("NatsBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 
 			const refusal = await redriving(broker, uniqueTopic().topic, {
@@ -3427,6 +3471,7 @@ describe("NatsBroker", () => {
 					"both messages are delivered",
 					() => delivered.length === 2,
 					10_000,
+					systemClock,
 				);
 
 				expect(delivered).toEqual([new Uint8Array([9]), new Uint8Array([1])]);
@@ -3455,6 +3500,7 @@ describe("NatsBroker", () => {
 					"the redriven message is delivered",
 					() => delivered.length === 1,
 					10_000,
+					systemClock,
 				);
 
 				await publishedEach(broker, topic, [1, 2]);
@@ -3463,6 +3509,7 @@ describe("NatsBroker", () => {
 					"both topic messages are delivered",
 					() => delivered.length === 3,
 					3_000,
+					systemClock,
 				);
 			});
 
@@ -3862,6 +3909,7 @@ describe("NatsBroker", () => {
 					"a failed pull is reported",
 					() => failures.length > 0,
 					20_000,
+					systemClock,
 				);
 				const whileUnanswered = consumer.lifetime.state.status;
 
@@ -3875,6 +3923,7 @@ describe("NatsBroker", () => {
 					"the delivery arrives",
 					() => received.length === 1,
 					20_000,
+					systemClock,
 				);
 
 				expect([
@@ -3920,6 +3969,7 @@ describe("NatsBroker", () => {
 					"a failed pull is reported",
 					() => failures.length > 0,
 					20_000,
+					systemClock,
 				);
 				const whileUnanswered = consumer.lifetime.state.status;
 
@@ -3933,6 +3983,7 @@ describe("NatsBroker", () => {
 					"the delivery arrives",
 					() => received.length === 1,
 					20_000,
+					systemClock,
 				);
 
 				expect([
@@ -3983,6 +4034,7 @@ describe("NatsBroker", () => {
 					"a failed pull of the held subscription is reported",
 					() => heldFailures.length > 0,
 					20_000,
+					systemClock,
 				);
 
 				await publishedEach(broker, healthy.topic, [1, 2, 3]);
@@ -3991,6 +4043,7 @@ describe("NatsBroker", () => {
 					async () =>
 						settled.length === 3 && (await ackPending(healthy.token)) === 0,
 					5_000,
+					systemClock,
 				);
 
 				expect([
@@ -4045,7 +4098,12 @@ describe("NatsBroker", () => {
 					await subscribedThrough(proxy);
 				proxy.refuseNew();
 				proxy.sever();
-				await pollUntil("the broker reports a disconnect", disconnected, 5_000);
+				await pollUntil(
+					"the broker reports a disconnect",
+					disconnected,
+					5_000,
+					systemClock,
+				);
 				const whileUnreachable = consumer.lifetime.state.status;
 
 				proxy.acceptNew();
@@ -4062,7 +4120,12 @@ describe("NatsBroker", () => {
 				const { consumer, disconnected } = await subscribedThrough(proxy);
 				proxy.refuseNew();
 				proxy.sever();
-				await pollUntil("the broker reports a disconnect", disconnected, 5_000);
+				await pollUntil(
+					"the broker reports a disconnect",
+					disconnected,
+					5_000,
+					systemClock,
+				);
 
 				await consumer.stop();
 
@@ -4091,7 +4154,12 @@ describe("NatsBroker", () => {
 					await subscribedThrough(proxy);
 
 				proxy.sever();
-				await pollUntil("the broker reports a disconnect", disconnected, 5_000);
+				await pollUntil(
+					"the broker reports a disconnect",
+					disconnected,
+					5_000,
+					systemClock,
+				);
 
 				expect([
 					await publishAndReceive(),
@@ -4109,6 +4177,7 @@ describe("NatsBroker", () => {
 					"the broker reports a disconnect",
 					disconnected,
 					40_000,
+					systemClock,
 				);
 
 				expect([

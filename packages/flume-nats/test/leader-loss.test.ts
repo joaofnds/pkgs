@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import { SystemRandom, Topic } from "@joaofnds/flume";
+import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import {
 	faultUnderLoadScenario,
@@ -15,6 +15,7 @@ import { topicStreamName } from "../src/nats-names";
 import { positionsIn, storedEventsIn } from "./support/jetstream-reads";
 
 const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 const LEASE_MS = MIN_LEASE_MS;
 /** How long a cluster missing a server may take to elect new leaders. An election took 5 to 10 s on this cluster when measured. */
@@ -98,6 +99,8 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 		const topic = `orders.${random.id()}`;
 
 		const evidence = await faultUnderLoadScenario({
+			clock: systemClock,
+			random,
 			topic,
 			leaseMs: LEASE_MS,
 			deliverWithinMs: LEASE_MS + 15_000,
@@ -117,6 +120,7 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 					async () =>
 						(await leadersOf(stream)).every((server) => server === killed),
 					ELECTED_WITHIN_MS,
+					systemClock,
 				);
 				await cluster.kill(killed);
 				await pollUntil(
@@ -126,6 +130,7 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 							(server) => server !== undefined && server !== killed,
 						),
 					ELECTED_WITHIN_MS,
+					systemClock,
 				);
 			},
 		});

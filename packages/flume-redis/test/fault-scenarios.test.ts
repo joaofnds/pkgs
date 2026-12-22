@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
 	broadcastThresholdMs,
+	SystemClock,
 	SystemRandom,
 	Topic,
 	TopologyLostError,
@@ -28,6 +29,7 @@ import { topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
 import { positionsIn, storedEventsIn } from "./support/redis-reads";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 const LEASE_MS = 5_000;
 const BLIP_MS = 2_000;
@@ -65,6 +67,8 @@ describe("RedisBroker under the fault scenarios", () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 
 			const evidence = await deliveryEvidenceScenario({
+				clock: systemClock,
+				random,
 				topic: `orders.${random.id()}`,
 				leaseMs: LEASE_MS,
 				settleWithinMs: LEASE_MS + 10_000,
@@ -98,6 +102,8 @@ describe("RedisBroker under the fault scenarios", () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 
 		const evidence = await faultUnderLoadScenario({
+			clock: systemClock,
+			random,
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			deliverWithinMs: LEASE_MS + 15_000,
@@ -108,7 +114,7 @@ describe("RedisBroker under the fault scenarios", () => {
 			fault: async () => {
 				proxy.refuseNew();
 				proxy.sever();
-				await elapsed(BLIP_MS);
+				await elapsed(BLIP_MS, systemClock);
 				proxy.acceptNew();
 			},
 		});
@@ -154,6 +160,8 @@ describe("RedisBroker under the fault scenarios", () => {
 			proxy.filterConnections(() => halfOpen.filter());
 
 			const evidence = await faultUnderLoadScenario({
+				clock: systemClock,
+				random,
 				topic: `orders.${random.id()}`,
 				leaseMs: LEASE_MS,
 				deliverWithinMs: LEASE_MS + 15_000,
@@ -173,6 +181,7 @@ describe("RedisBroker under the fault scenarios", () => {
 							);
 						},
 						socketTimeoutMs + PING_INTERVAL_MS + REDIAL_MS,
+						systemClock,
 					);
 				},
 			});
@@ -191,6 +200,8 @@ describe("RedisBroker under the fault scenarios", () => {
 		});
 
 		const evidence = await faultUnderLoadScenario({
+			clock: systemClock,
+			random,
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			deliverWithinMs: LEASE_MS + 20_000,
@@ -207,6 +218,7 @@ describe("RedisBroker under the fault scenarios", () => {
 					"every connection dials again after its socket timeout",
 					() => dials - dialsBefore >= 2 * connections,
 					READ_SOCKET_TIMEOUT_MS + 2 * REDIAL_MS,
+					systemClock,
 				);
 				proxy.acceptNew();
 			},
@@ -221,6 +233,8 @@ describe("RedisBroker under the fault scenarios", () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 
 		const evidence = await pausedHolderScenario({
+			clock: systemClock,
+			random,
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			settleWithinMs: LEASE_MS + 15_000,
@@ -243,6 +257,8 @@ describe("RedisBroker under the fault scenarios", () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 
 		const evidence = await pausedBroadcastScenario({
+			clock: systemClock,
+			random,
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			removedWithinMs: POSITION_REMOVED_WITHIN_MS,
@@ -281,6 +297,8 @@ describe("RedisBroker under the fault scenarios", () => {
 
 		try {
 			const evidence = await revokedSubscriptionScenario({
+				clock: systemClock,
+				random,
 				topics,
 				settleWithinMs: 15_000,
 				storedEvents,
@@ -320,6 +338,8 @@ describe("RedisBroker under the fault scenarios", () => {
 
 	it("ends the subscription as lost with a gap of unknown size once its topic's stream and group are deleted outside flume", async () => {
 		const evidence = await deletedTopologyScenario({
+			clock: systemClock,
+			random,
 			topics: {
 				deleted: `orders.${random.id()}`,
 				kept: `invoices.${random.id()}`,

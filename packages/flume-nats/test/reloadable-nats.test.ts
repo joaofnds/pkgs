@@ -5,6 +5,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { SystemClock } from "@joaofnds/flume";
 import { ConditionUnmetError } from "@joaofnds/flume-test-support";
 import {
 	connect,
@@ -14,6 +15,8 @@ import {
 import { rejectionOf } from "./rejection-of";
 import { ReloadableNats } from "./support/reloadable-nats";
 import { UnlabelledContainerError } from "./support/unlabelled-container-error";
+
+const systemClock = new SystemClock();
 
 const run = promisify(execFile);
 
@@ -37,7 +40,7 @@ describe(ReloadableNats, () => {
 		let runtime: NatsConnection;
 
 		beforeEach(async () => {
-			server = await ReloadableNats.start();
+			server = await ReloadableNats.start(systemClock);
 			runtime = await connect({
 				servers: server.url,
 				user: ReloadableNats.runtimeUser,
@@ -74,7 +77,7 @@ describe(ReloadableNats, () => {
 
 	describe("asyncDispose", () => {
 		it("removes its container and then its configuration", async () => {
-			const server = await ReloadableNats.start();
+			const server = await ReloadableNats.start(systemClock);
 			const configuration = await docker(
 				"inspect",
 				"--format",
@@ -109,7 +112,7 @@ describe(ReloadableNats, () => {
 		});
 
 		it("rejects and keeps its configuration, since it never saw the container exit", async () => {
-			const server = await ReloadableNats.start({
+			const server = await ReloadableNats.start(systemClock, {
 				...process.env,
 				TMPDIR: scratch,
 			});
@@ -137,7 +140,7 @@ describe(ReloadableNats, () => {
 
 		it("removes the configuration it wrote", async () => {
 			await rejectionOf(
-				ReloadableNats.start({
+				ReloadableNats.start(systemClock, {
 					WORKSPACE_TEST_LABEL: "=invalid",
 					TMPDIR: scratch,
 				}),
@@ -149,7 +152,7 @@ describe(ReloadableNats, () => {
 
 	describe("when the workspace test label is unset", () => {
 		it("refuses to start a container", async () => {
-			const refusal = await rejectionOf(ReloadableNats.start({}));
+			const refusal = await rejectionOf(ReloadableNats.start(systemClock, {}));
 
 			expect(refusal).toBeInstanceOf(UnlabelledContainerError);
 		});

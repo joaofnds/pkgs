@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import { Flume, SystemRandom, Topic } from "@joaofnds/flume";
+import { Flume, SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import {
 	ComposeProject,
@@ -14,6 +14,7 @@ import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe
 import { refusal } from "./support/emit-refusal";
 
 const RESTART_FILE = join(__dirname, "..", "restart.yaml");
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 /** Where memory sits against maxmemory: above the guard's 90%, with room for what a reload allocates differently. */
 const NEAR_MAXMEMORY = 0.95;
@@ -93,6 +94,7 @@ describe("RedisBroker memory guard across a restart of the server", () => {
 			"an emit refuses with reason memory",
 			async () => (await refusal(flume.emit(topic, 1))) === "memory",
 			5_000,
+			systemClock,
 		);
 		const storedBefore = await storedIn(topic);
 		const outcomes = new Set<unknown>();
@@ -108,6 +110,7 @@ describe("RedisBroker memory guard across a restart of the server", () => {
 				return probe.connectionEvents.includes("disconnected");
 			},
 			5_000,
+			systemClock,
 		);
 		await server.start("redis");
 		proxy.retarget(await serverUrl());
@@ -118,6 +121,7 @@ describe("RedisBroker memory guard across a restart of the server", () => {
 				return probe.connectionEvents.includes("reconnected");
 			},
 			15_000,
+			systemClock,
 		);
 		await emitted();
 		await flume.stop();

@@ -1,6 +1,11 @@
-import { describe, expect, it } from "bun:test";
-import { SystemClock, Topic } from "@joaofnds/flume";
-import { FakeDeliveredMessage, FakeServer } from "@joaofnds/flume/testing";
+import { beforeEach, describe, expect, it } from "bun:test";
+import { Topic } from "@joaofnds/flume";
+import {
+	FakeClock,
+	FakeDeliveredMessage,
+	FakeRandom,
+	FakeServer,
+} from "@joaofnds/flume/testing";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import {
 	PausedHolderControls,
@@ -9,17 +14,23 @@ import {
 import { tappedBroker } from "../src/tapped-broker";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
+import { runOnClock } from "./run-on-clock";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const LEASE_MS = 5_000;
 const TOPIC = "orders";
 
 /** Runs the scenario on a fake server, where the pause holds every extension the paused instance asks for until it resumes, so its lease ends as a paused process's does. */
-function controlsOn(server: FakeServer): PausedHolderControls {
+function controlsOn(
+	server: FakeServer,
+	clock: FakeClock,
+): PausedHolderControls {
 	const held: FakeDeliveredMessage[] = [];
 	const releases: (() => void)[] = [];
 
 	return {
+		clock,
+		random: new FakeRandom(),
 		topic: TOPIC,
 		leaseMs: LEASE_MS,
 		settleWithinMs: LEASE_MS + 2_000,
@@ -46,9 +57,18 @@ function controlsOn(server: FakeServer): PausedHolderControls {
 }
 
 describe(pausedHolderScenario, () => {
+	let clock: FakeClock;
+	let server: FakeServer;
+
+	beforeEach(() => {
+		clock = new FakeClock();
+		server = new FakeServer({ clock });
+	});
+
 	it("reports the delivery taken by the other instance, the paused one fenced, and its acknowledgement once its handler succeeds", async () => {
-		const evidence = await pausedHolderScenario(
-			controlsOn(new FakeServer({ clock: new SystemClock() })),
+		const evidence = await runOnClock(
+			clock,
+			pausedHolderScenario(controlsOn(server, clock)),
 		);
 
 		expect(evidence).toEqual({
@@ -56,33 +76,35 @@ describe(pausedHolderScenario, () => {
 			extensions: expect.arrayContaining(["fenced"]),
 			acknowledgements: 1,
 		});
-	}, 20_000);
+	});
 
 	describe("when the resume removes the other instance's broadcast position", () => {
 		it("rejects with that position", async () => {
-			const server = new FakeServer({ clock: new SystemClock() });
-			const controls = controlsOn(server);
+			const controls = controlsOn(server, clock);
 			let liveInstance: string | undefined;
 
-			const run = pausedHolderScenario({
-				...controls,
-				resume: async () => {
-					await controls.resume();
-					const [{ subscription, instanceId }] = server.instancePositions(
-						new Topic(TOPIC),
-						0,
-					);
-					liveInstance = instanceId;
-					server.deleteInstancePosition({ subscription, instanceId });
-				},
-			});
+			const run = runOnClock(
+				clock,
+				pausedHolderScenario({
+					...controls,
+					resume: async () => {
+						await controls.resume();
+						const [{ subscription, instanceId }] = server.instancePositions(
+							new Topic(TOPIC),
+							0,
+						);
+						liveInstance = instanceId;
+						server.deleteInstancePosition({ subscription, instanceId });
+					},
+				}),
+			);
 
 			expect(await rejectionOf(run)).toEqual(
 				anError(LostBroadcastPositionError, {
 					position: expect.objectContaining({ instanceId: liveInstance }),
 				}),
 			);
-		}, 20_000);
+		});
 	});
 
 	describe("when its settle bound does not exceed the lease", () => {
@@ -90,13 +112,16 @@ describe(pausedHolderScenario, () => {
 			let pauses = 0;
 
 			const refusal = await rejectionOf(
-				pausedHolderScenario({
-					...controlsOn(new FakeServer()),
-					settleWithinMs: LEASE_MS,
-					pause: async () => {
-						pauses += 1;
-					},
-				}),
+				runOnClock(
+					clock,
+					pausedHolderScenario({
+						...controlsOn(server, clock),
+						settleWithinMs: LEASE_MS,
+						pause: async () => {
+							pauses += 1;
+						},
+					}),
+				),
 			);
 
 			expect([refusal, pauses]).toEqual([expect.any(RangeError), 0]);

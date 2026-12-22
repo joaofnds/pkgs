@@ -4,6 +4,7 @@ import {
 	PublishRefusedError,
 	PublishUnknownError,
 	Retention,
+	SystemClock,
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
@@ -16,6 +17,7 @@ import { PUBLISH_REQUEST_TIMEOUT_MS } from "../src/nats-broker";
 import { topicSubject } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -128,6 +130,7 @@ describe("NatsBroker publish window", () => {
 			"an emit is admitted once the flush round trip completes",
 			async () => (await outcome(flume.emit(topic, "after"))) === "stored",
 			5_000,
+			systemClock,
 		);
 
 		expect({
@@ -157,6 +160,7 @@ describe("NatsBroker publish window", () => {
 			"an emit is admitted once the client dials again",
 			async () => (await outcome(flume.emit(topic, "after"))) === "stored",
 			10_000,
+			systemClock,
 		);
 
 		expect({ pastTheRequests, whileStalled }).toEqual({

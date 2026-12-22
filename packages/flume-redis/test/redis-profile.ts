@@ -1,4 +1,9 @@
-import { Subscription, SystemRandom, Topic } from "@joaofnds/flume";
+import {
+	Subscription,
+	SystemClock,
+	SystemRandom,
+	Topic,
+} from "@joaofnds/flume";
 import { BrokerProfile } from "@joaofnds/flume-tck";
 import { FaultProxy, holdRedisRepliesFrom } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
@@ -113,7 +118,10 @@ export const redis: BrokerProfile = {
 				await (await connected()).del(parkingStreamKey(subscription));
 			},
 			refuseParkingWrites: async () => {
-				const fault = await new ServerFaults(await connected()).overMaxmemory();
+				const fault = await new ServerFaults(
+					await connected(),
+					new SystemClock(),
+				).overMaxmemory();
 				return () => fault.end();
 			},
 			storeParkedRecord: async (

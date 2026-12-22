@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { Flume, PermanentFailure, SystemRandom } from "@joaofnds/flume";
+import {
+	Flume,
+	PermanentFailure,
+	SystemClock,
+	SystemRandom,
+} from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { natsBroker } from "../../src/index";
 import { brokerUrl } from "../broker-url";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 /** The shortest parking age a subscription may declare. */
 const PARKING_AGE_MS = 3_600_000;
@@ -52,12 +58,14 @@ describe("NatsBroker parking expiry", () => {
 				async () =>
 					(await flume.parked(topic, SUBSCRIPTION, { limit: 1 })).length === 1,
 				10_000,
+				systemClock,
 			);
 
 			await pollUntil(
 				"the sweep counts the parked message as expired",
 				() => parkedExpired(flume) > 0,
 				OBSERVED_FOR_MS,
+				systemClock,
 			);
 
 			const expiredAfterMs = performance.now() - emittedAt;

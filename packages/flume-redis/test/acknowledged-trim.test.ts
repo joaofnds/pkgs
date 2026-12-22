@@ -1,5 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { SweepRefusedError, SystemRandom, Topic } from "@joaofnds/flume";
+import {
+	SweepRefusedError,
+	SystemClock,
+	SystemRandom,
+	Topic,
+} from "@joaofnds/flume";
 import { createFlumeInstance, FakeClock } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import {
@@ -11,6 +16,7 @@ import { acknowledgedTrimKey, topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
 import { intercepting } from "./intercepting";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 describe("AcknowledgedTrim", () => {
@@ -221,6 +227,7 @@ describe("AcknowledgedTrim", () => {
 				"the first run empties the stream",
 				async () => (await remaining(stream)).length === 0,
 				5_000,
+				systemClock,
 			);
 			await control.del(key);
 			await appended(stream, 2);
@@ -249,6 +256,7 @@ describe("AcknowledgedTrim", () => {
 				"the first run empties the stream",
 				async () => (await remaining(stream)).length === 0,
 				5_000,
+				systemClock,
 			);
 			await control.del(acknowledgedTrimKey(topic, stream));
 			await appended(stream, 1);
@@ -276,6 +284,7 @@ describe("AcknowledgedTrim", () => {
 				"the run finds the key held",
 				() => clock.pendingTimers === 1,
 				5_000,
+				systemClock,
 			);
 			await control.del(key);
 
@@ -284,6 +293,7 @@ describe("AcknowledgedTrim", () => {
 				"the second run takes the key",
 				async () => (await control.exists(key)) === 1,
 				5_000,
+				systemClock,
 			);
 			await trim.stop();
 
@@ -372,7 +382,12 @@ describe("AcknowledgedTrim", () => {
 			await using denied = await connectionDeniedTrim();
 			const trim = trimOf(topic, stream, "everything", denied.connection);
 			trim.acknowledged();
-			await pollUntil("the trim is refused", () => failures.length > 0, 5_000);
+			await pollUntil(
+				"the trim is refused",
+				() => failures.length > 0,
+				5_000,
+				systemClock,
+			);
 			await control.del(key);
 
 			trim.acknowledged();

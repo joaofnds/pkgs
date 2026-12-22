@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { Clock } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { connect } from "@nats-io/transport-node";
 import { UnlabelledContainerError } from "./unlabelled-container-error";
@@ -25,9 +26,11 @@ export class ReloadableNats implements AsyncDisposable {
 		readonly url: string,
 		readonly container: string,
 		private readonly directory: string,
+		private readonly clock: Clock,
 	) {}
 
 	static async start(
+		clock: Clock,
 		environment: Record<string, string | undefined> = process.env,
 	): Promise<ReloadableNats> {
 		const label = environment.WORKSPACE_TEST_LABEL;
@@ -57,11 +60,13 @@ export class ReloadableNats implements AsyncDisposable {
 				`nats://${await docker("port", container, "4222/tcp")}`,
 				container,
 				directory,
+				clock,
 			);
 			await pollUntil(
 				"the reloadable NATS server accepts a client",
 				() => server.accepts(),
 				READY_WITHIN_MS,
+				clock,
 			);
 
 			return server;
@@ -81,6 +86,7 @@ export class ReloadableNats implements AsyncDisposable {
 			"the NATS server reloads its configuration",
 			async () => (await this.reloads()) > before,
 			RELOADED_WITHIN_MS,
+			this.clock,
 		);
 	}
 

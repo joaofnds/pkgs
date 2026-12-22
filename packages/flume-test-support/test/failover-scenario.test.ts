@@ -1,5 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it } from "bun:test";
 import {
+	broadcastThresholdMs,
 	DeliveredMessage,
 	EventId,
 	Hold,
@@ -7,12 +8,13 @@ import {
 	PublishRefusedError,
 	PublishUnknownError,
 	SettlementUnconfirmedError,
-	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
 import {
 	Envelope,
+	FakeClock,
 	FakeDeliveredMessage,
+	FakeRandom,
 	FakeServer,
 } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
@@ -25,12 +27,12 @@ import { tappedBroker } from "../src/tapped-broker";
 import { UnreplicatedDeliveryError } from "../src/unreplicated-delivery-error";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
+import { runOnClock } from "./run-on-clock";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 import { ServerStoredEvents } from "./server-stored-events";
 
 const LEASE_MS = 5_000;
 const TOPIC = new Topic("orders");
-const RUN_ON_MS = 6_000;
 /** How long after the failover the new primary hands back a lost claim, as its claimant's next read cycle does once it reconnects. */
 const RECLAIM_AFTER_FAILOVER_MS = 100;
 
@@ -80,6 +82,7 @@ function withLostAcknowledgement(
 /** Runs the scenario on a fake server standing for the old primary and the replica both. The stall holds every extension the holder asks for until it resumes, so its lease ends as a stalled process's does, and the failover fails each held one, since the primary it went to never answers. The claimant's acknowledgement of the held event, which it claims before the failover, is lost, and the server hands that delivery back `handBackAfterMs` after the failover, shortly by default, as a new primary holding it idle past its lease does at the claimant's next read cycle. The replica holds each delivery at the count the holder saw until the failover, after which it holds none pending. */
 function controlsOn(
 	server: FakeServer,
+	clock: FakeClock,
 	{
 		handBackAfterMs = RECLAIM_AFTER_FAILOVER_MS,
 	}: { readonly handBackAfterMs?: number } = {},
@@ -91,10 +94,11 @@ function controlsOn(
 	let failedOver = false;
 
 	return {
+		clock,
+		random: new FakeRandom(),
 		topic: TOPIC.name,
 		leaseMs: LEASE_MS,
 		settleWithinMs: LEASE_MS + 2_000,
-		runOnForMs: 100,
 		storedEvents: new ServerStoredEvents(server),
 		positions: serverBroadcastPositions(server),
 		broker: (role) => (instance) => {
@@ -220,10 +224,19 @@ function answeringStalledExtensionsFenced(
 	};
 }
 
-describe.concurrent(failoverScenario, () => {
+describe(failoverScenario, () => {
+	let clock: FakeClock;
+	let server: FakeServer;
+
+	beforeEach(() => {
+		clock = new FakeClock();
+		server = new FakeServer({ clock });
+	});
+
 	it("reports the held delivery run by both holders, what the holder's extensions found after the failover, its acknowledgement and its hand-backs", async () => {
-		const evidence = await failoverScenario(
-			controlsOn(new FakeServer({ clock: new SystemClock() })),
+		const evidence = await runOnClock(
+			clock,
+			failoverScenario(controlsOn(server, clock)),
 		);
 
 		expect(evidence).toEqual({
@@ -234,248 +247,266 @@ describe.concurrent(failoverScenario, () => {
 			repeatedAfterSettling: [],
 			storedAfterFailover: expect.any(Number),
 		});
-	}, 20_000);
+	});
 
 	it("resumes the holder only once the broker delivers the held event again after the failover", async () => {
-		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+		const controls = controlsOn(server, clock);
 		let failedOver = false;
 		let deliveredAgain = 0;
 		let deliveredAgainBeforeResume = 0;
 
-		await failoverScenario({
-			...controls,
-			broker: (role) => (instance) =>
-				tappedBroker(controls.broker(role)(instance), {
-					delivered: (_sub, message) => {
-						if (failedOver && message.deliveryCount > 1) deliveredAgain += 1;
-						return message;
-					},
-				}),
-			failover: async () => {
-				await controls.failover();
-				failedOver = true;
-			},
-			resumeHolder: async () => {
-				deliveredAgainBeforeResume = deliveredAgain;
-				await controls.resumeHolder();
-			},
-		});
+		await runOnClock(
+			clock,
+			failoverScenario({
+				...controls,
+				broker: (role) => (instance) =>
+					tappedBroker(controls.broker(role)(instance), {
+						delivered: (_sub, message) => {
+							if (failedOver && message.deliveryCount > 1) deliveredAgain += 1;
+							return message;
+						},
+					}),
+				failover: async () => {
+					await controls.failover();
+					failedOver = true;
+				},
+				resumeHolder: async () => {
+					deliveredAgainBeforeResume = deliveredAgain;
+					await controls.resumeHolder();
+				},
+			}),
+		);
 
 		expect(deliveredAgainBeforeResume).toBe(1);
-	}, 20_000);
+	});
 
 	it("reports an extension the holder asked for while stalled once it is answered after the resume", async () => {
-		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+		const controls = controlsOn(server, clock);
 
-		const evidence = await failoverScenario(
-			answeringStalledExtensionsFenced(controls),
+		const evidence = await runOnClock(
+			clock,
+			failoverScenario(answeringStalledExtensionsFenced(controls)),
 		);
 
 		expect(evidence.extensionsAfterFailover).toEqual(["fenced"]);
-	}, 20_000);
+	});
 
 	it("reports a key delivered again that the replica held settled", async () => {
-		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+		const controls = controlsOn(server, clock);
 		const delivered: string[] = [];
 
-		const evidence = await failoverScenario({
-			...keepingHolderDeliveries(controls, delivered),
-			settledOnReplica: async () => [...delivered],
-		});
+		const evidence = await runOnClock(
+			clock,
+			failoverScenario({
+				...keepingHolderDeliveries(controls, delivered),
+				settledOnReplica: async () => [...delivered],
+			}),
+		);
 
 		expect(evidence.repeatedAfterSettling).toEqual(["held"]);
-	}, 20_000);
+	});
 
 	it("reports a key delivered twice that the replica held settled", async () => {
-		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+		const controls = controlsOn(server, clock);
 		const handedBack = Promise.withResolvers<DeliveredMessage>();
 
-		const evidence = await failoverScenario({
-			...controls,
-			broker: (role) => (instance) => {
-				const broker = controls.broker(role)(instance);
-				if (role === "holder") return broker;
+		const evidence = await runOnClock(
+			clock,
+			failoverScenario({
+				...controls,
+				broker: (role) => (instance) => {
+					const broker = controls.broker(role)(instance);
+					if (role === "holder") return broker;
 
-				return tappedBroker(broker, {
-					delivered: (sub, message) => {
-						if (sub.name !== "receipt" || keyOf(message) !== "e0")
-							return message;
-						if (message.deliveryCount > 1) return message;
+					return tappedBroker(broker, {
+						delivered: (sub, message) => {
+							if (sub.name !== "receipt" || keyOf(message) !== "e0")
+								return message;
+							if (message.deliveryCount > 1) return message;
 
-						handedBack.resolve(message);
-						return overriding(message, {
-							ack: async () => {
-								await message.nack(0);
-							},
-						});
-					},
-				});
-			},
-			settledOnReplica: async (destination) =>
-				destination.subscription === "receipt"
-					? [(await handedBack.promise).id]
-					: [],
-		});
+							handedBack.resolve(message);
+							return overriding(message, {
+								ack: async () => {
+									await message.nack(0);
+								},
+							});
+						},
+					});
+				},
+				settledOnReplica: async (destination) =>
+					destination.subscription === "receipt"
+						? [(await handedBack.promise).id]
+						: [],
+			}),
+		);
 
 		expect(evidence.repeatedAfterSettling).toEqual(["e0"]);
-	}, 20_000);
+	});
 
 	it("reports no key delivered again only to a destination other than the one that held it settled", async () => {
-		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+		const controls = controlsOn(server, clock);
 		const delivered: string[] = [];
 
-		const evidence = await failoverScenario({
-			...keepingHolderDeliveries(controls, delivered),
-			settledOnReplica: async (destination) =>
-				destination.subscription === "cache" ? [...delivered] : [],
-		});
+		const evidence = await runOnClock(
+			clock,
+			failoverScenario({
+				...keepingHolderDeliveries(controls, delivered),
+				settledOnReplica: async (destination) =>
+					destination.subscription === "cache" ? [...delivered] : [],
+			}),
+		);
 
 		expect(evidence.repeatedAfterSettling).toEqual([]);
-	}, 20_000);
+	});
 
 	it("reads stored events only once the failover is over", async () => {
-		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+		const controls = controlsOn(server, clock);
 		const reads: string[] = [];
 		let cut = false;
 
-		await failoverScenario({
-			...controls,
-			broker: (role) => (instance) => {
-				const broker = controls.broker(role)(instance);
-				const publish = broker.publish.bind(broker);
-				broker.publish = async (topic, body, eventId) => {
-					if (!cut) return publish(topic, body, eventId);
-					throw new PublishUnknownError("deadline", eventId);
-				};
-				return broker;
-			},
-			storedEvents: {
-				has: async (event) => {
-					reads.push(cut ? "before the failover" : "after it");
-					return controls.storedEvents.has(event);
+		await runOnClock(
+			clock,
+			failoverScenario({
+				...controls,
+				broker: (role) => (instance) => {
+					const broker = controls.broker(role)(instance);
+					const publish = broker.publish.bind(broker);
+					broker.publish = async (topic, body, eventId) => {
+						if (!cut) return publish(topic, body, eventId);
+						throw new PublishUnknownError("deadline", eventId);
+					};
+					return broker;
 				},
-			},
-			stallHolder: async () => {
-				cut = true;
-				await controls.stallHolder();
-			},
-			failover: async () => {
-				await controls.failover();
-				cut = false;
-			},
-		});
+				storedEvents: {
+					has: async (event) => {
+						reads.push(cut ? "before the failover" : "after it");
+						return controls.storedEvents.has(event);
+					},
+				},
+				stallHolder: async () => {
+					cut = true;
+					await controls.stallHolder();
+				},
+				failover: async () => {
+					await controls.failover();
+					cut = false;
+				},
+			}),
+		);
 
 		expect(new Set(reads)).toEqual(new Set(["after it"]));
-	}, 20_000);
+	});
 
-	it("checks the claimant's broadcast position only once it has gone on for the given time after the failover", async () => {
-		const clock = new SystemClock();
-		const controls = controlsOn(new FakeServer({ clock }));
-		let failedOverAt = 0;
-		let checkedAt = 0;
-
-		await failoverScenario({
-			...controls,
-			runOnForMs: RUN_ON_MS,
-			positions: {
-				has: async (position) => {
-					checkedAt = clock.monotonicNow();
-					return controls.positions.has(position);
-				},
-			},
-			failover: async () => {
-				await controls.failover();
-				failedOverAt = clock.monotonicNow();
-			},
-		});
-
-		expect(checkedAt - failedOverAt).toBeGreaterThanOrEqual(RUN_ON_MS);
-	}, 30_000);
-
-	it("observes the claimant's broadcast positions while it goes on after the failover", async () => {
-		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+	it("checks the claimant's broadcast position only once the holder has observed it twice after the failover, the dead-position threshold apart", async () => {
+		const controls = controlsOn(server, clock);
+		const longestPeriods = new FakeRandom(0.999);
+		const observedAt: number[] = [];
 		let failedOver = false;
-		let observedAfterFailover = 0;
+		let observedForMs = 0;
 
-		await failoverScenario({
-			...controls,
-			runOnForMs: RUN_ON_MS,
-			broker: (role) => (instance) => {
-				const broker = tappedBroker(controls.broker(role)(instance), {
-					delivered: (_sub, message) => message,
-				});
-				const observe = broker.retention.observePositions.bind(
-					broker.retention,
-				);
-				broker.retention.observePositions = async (topic) => {
-					if (failedOver && role === "claimant") observedAfterFailover += 1;
-					return observe(topic);
-				};
-				return broker;
-			},
-			failover: async () => {
-				await controls.failover();
-				failedOver = true;
-			},
-		});
+		await runOnClock(
+			clock,
+			failoverScenario({
+				...controls,
+				random: longestPeriods,
+				broker: (role) => (instance) => {
+					const broker = tappedBroker(controls.broker(role)(instance), {
+						delivered: (_sub, message) => message,
+					});
+					const observe = broker.retention.observePositions.bind(
+						broker.retention,
+					);
+					broker.retention.observePositions = async (topic) => {
+						if (failedOver && role === "holder")
+							observedAt.push(clock.monotonicNow());
+						return observe(topic);
+					};
+					return broker;
+				},
+				positions: {
+					has: async (position) => {
+						observedForMs = Math.max(...observedAt) - Math.min(...observedAt);
+						return controls.positions.has(position);
+					},
+				},
+				failover: async () => {
+					await controls.failover();
+					failedOver = true;
+				},
+			}),
+		);
 
-		expect(observedAfterFailover).toBeGreaterThan(0);
-	}, 30_000);
+		expect(observedForMs).toBeGreaterThanOrEqual(
+			broadcastThresholdMs(LEASE_MS),
+		);
+	});
 
 	it("counts an emit a read found stored after the failover", async () => {
-		const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+		const controls = controlsOn(server, clock);
 
-		const evidence = await failoverScenario({
-			...publishingAfterFailover(controls, async (stored, eventId) => {
-				await stored();
-				throw new PublishUnknownError("deadline", eventId);
+		const evidence = await runOnClock(
+			clock,
+			failoverScenario({
+				...publishingAfterFailover(controls, async (stored, eventId) => {
+					await stored();
+					throw new PublishUnknownError("deadline", eventId);
+				}),
+				storedEvents: { has: async () => true },
 			}),
-			storedEvents: { has: async () => true },
-		});
+		);
 
 		expect(evidence.storedAfterFailover).toBeGreaterThan(0);
-	}, 20_000);
+	});
 
 	describe("when the new primary delivers the held event again only after a lease", () => {
 		it("fails the run", async () => {
 			const failure = await rejectionOf(
-				failoverScenario(
-					controlsOn(new FakeServer({ clock: new SystemClock() }), {
-						handBackAfterMs: LEASE_MS + 500,
-					}),
+				runOnClock(
+					clock,
+					failoverScenario(
+						controlsOn(server, clock, {
+							handBackAfterMs: LEASE_MS + 500,
+						}),
+					),
 				),
 			);
 
 			expect(failure).toEqual(
 				anError(ConditionUnmetError, { withinMs: LEASE_MS }),
 			);
-		}, 20_000);
+		});
 	});
 
 	describe("when an emit after the failover is confirmed but never stored", () => {
 		it("fails the run with the events never handled", async () => {
-			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+			const controls = controlsOn(server, clock);
 
 			const failure = await rejectionOf(
-				failoverScenario(publishingAfterFailover(controls, async () => {})),
+				runOnClock(
+					clock,
+					failoverScenario(publishingAfterFailover(controls, async () => {})),
+				),
 			);
 
 			expect(failure).toEqual(anError(LostEventsError));
-		}, 20_000);
+		});
 	});
 
 	describe("when the broker refuses every emit after the failover", () => {
 		it("reports none stored after it", async () => {
-			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+			const controls = controlsOn(server, clock);
 
-			const evidence = await failoverScenario(
-				publishingAfterFailover(controls, async (_stored, eventId) => {
-					throw new PublishRefusedError("unavailable", eventId);
-				}),
+			const evidence = await runOnClock(
+				clock,
+				failoverScenario(
+					publishingAfterFailover(controls, async (_stored, eventId) => {
+						throw new PublishRefusedError("unavailable", eventId);
+					}),
+				),
 			);
 
 			expect(evidence.storedAfterFailover).toBe(0);
-		}, 20_000);
+		});
 	});
 
 	describe("when the read that settles an unknown emit fails", () => {
@@ -483,21 +514,24 @@ describe.concurrent(failoverScenario, () => {
 			const unread = new Error(
 				"the new primary did not answer the read of an event it lacks",
 			);
-			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+			const controls = controlsOn(server, clock);
 
 			const failure = await rejectionOf(
-				failoverScenario({
-					...publishingAfterFailover(controls, async (_stored, eventId) => {
-						throw new PublishUnknownError("deadline", eventId);
-					}),
-					storedEvents: {
-						has: async (event) => {
-							if (await controls.storedEvents.has(event)) return true;
+				runOnClock(
+					clock,
+					failoverScenario({
+						...publishingAfterFailover(controls, async (_stored, eventId) => {
+							throw new PublishUnknownError("deadline", eventId);
+						}),
+						storedEvents: {
+							has: async (event) => {
+								if (await controls.storedEvents.has(event)) return true;
 
-							throw unread;
+								throw unread;
+							},
 						},
-					},
-				}),
+					}),
+				),
 			);
 
 			expect(failure).toEqual(
@@ -509,34 +543,37 @@ describe.concurrent(failoverScenario, () => {
 					]),
 				}),
 			);
-		}, 20_000);
+		});
 	});
 
 	describe("when the holder's acknowledgement fails", () => {
 		it("fails the run without counting it", async () => {
-			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+			const controls = controlsOn(server, clock);
 
 			const failure = await rejectionOf(
-				failoverScenario({
-					...controls,
-					broker: (role) => (instance) => {
-						const broker = controls.broker(role)(instance);
-						if (role === "claimant") return broker;
+				runOnClock(
+					clock,
+					failoverScenario({
+						...controls,
+						broker: (role) => (instance) => {
+							const broker = controls.broker(role)(instance);
+							if (role === "claimant") return broker;
 
-						return tappedBroker(broker, {
-							delivered: (_sub, message) =>
-								overriding(message, {
-									ack: async () => {
-										throw new SettlementUnconfirmedError();
-									},
-								}),
-						});
-					},
-				}),
+							return tappedBroker(broker, {
+								delivered: (_sub, message) =>
+									overriding(message, {
+										ack: async () => {
+											throw new SettlementUnconfirmedError();
+										},
+									}),
+							});
+						},
+					}),
+				),
 			);
 
 			expect(failure).toEqual(anError(ConditionUnmetError));
-		}, 20_000);
+		});
 	});
 
 	describe("when its settle bound does not exceed the lease", () => {
@@ -544,13 +581,16 @@ describe.concurrent(failoverScenario, () => {
 			let stops = 0;
 
 			const refusal = await rejectionOf(
-				failoverScenario({
-					...controlsOn(new FakeServer({ clock: new SystemClock() })),
-					settleWithinMs: LEASE_MS,
-					stopReplication: async () => {
-						stops += 1;
-					},
-				}),
+				runOnClock(
+					clock,
+					failoverScenario({
+						...controlsOn(server, clock),
+						settleWithinMs: LEASE_MS,
+						stopReplication: async () => {
+							stops += 1;
+						},
+					}),
+				),
 			);
 
 			expect([refusal, stops]).toEqual([expect.any(RangeError), 0]);
@@ -562,84 +602,96 @@ describe.concurrent(failoverScenario, () => {
 			let failovers = 0;
 
 			const failure = await rejectionOf(
-				failoverScenario({
-					...controlsOn(new FakeServer({ clock: new SystemClock() })),
-					deliveryCountOnReplica: async () => 0,
-					failover: async () => {
-						failovers += 1;
-					},
-				}),
+				runOnClock(
+					clock,
+					failoverScenario({
+						...controlsOn(server, clock),
+						deliveryCountOnReplica: async () => 0,
+						failover: async () => {
+							failovers += 1;
+						},
+					}),
+				),
 			);
 
 			expect([failure, failovers]).toEqual([
 				anError(UnreplicatedDeliveryError, { deliveryCount: 1, onReplica: 0 }),
 				0,
 			]);
-		}, 20_000);
+		});
 	});
 
 	describe("when the replica takes the claimant's claim of the held event", () => {
 		it("fails the run before the failover", async () => {
-			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+			const controls = controlsOn(server, clock);
 			let claimed = false;
 			let failovers = 0;
 
 			const failure = await rejectionOf(
-				failoverScenario({
-					...controls,
-					broker: (role) => (instance) =>
-						tappedBroker(controls.broker(role)(instance), {
-							delivered: (_sub, message) => {
-								if (role === "claimant" && message.deliveryCount > 1)
-									claimed = true;
-								return message;
-							},
-						}),
-					deliveryCountOnReplica: async (delivery) =>
-						claimed ? 2 : controls.deliveryCountOnReplica(delivery),
-					failover: async () => {
-						failovers += 1;
-					},
-				}),
+				runOnClock(
+					clock,
+					failoverScenario({
+						...controls,
+						broker: (role) => (instance) =>
+							tappedBroker(controls.broker(role)(instance), {
+								delivered: (_sub, message) => {
+									if (role === "claimant" && message.deliveryCount > 1)
+										claimed = true;
+									return message;
+								},
+							}),
+						deliveryCountOnReplica: async (delivery) =>
+							claimed ? 2 : controls.deliveryCountOnReplica(delivery),
+						failover: async () => {
+							failovers += 1;
+						},
+					}),
+				),
 			);
 
 			expect([failure, failovers]).toEqual([
 				anError(UnreplicatedDeliveryError, { deliveryCount: 1, onReplica: 2 }),
 				0,
 			]);
-		}, 20_000);
+		});
 	});
 
 	describe("when the failover fails while the holder is stalled", () => {
 		it("resumes the holder before stopping it", async () => {
-			const controls = controlsOn(new FakeServer({ clock: new SystemClock() }));
+			const controls = controlsOn(server, clock);
 			const refused = new Error("the replica refused the promotion");
 			let resumes = 0;
 
 			const failure = await rejectionOf(
-				failoverScenario({
-					...controls,
-					failover: async () => {
-						throw refused;
-					},
-					resumeHolder: async () => {
-						resumes += 1;
-						await controls.resumeHolder();
-					},
-				}),
+				runOnClock(
+					clock,
+					failoverScenario({
+						...controls,
+						failover: async () => {
+							throw refused;
+						},
+						resumeHolder: async () => {
+							resumes += 1;
+							await controls.resumeHolder();
+						},
+					}),
+				),
 			);
 
 			expect([failure, resumes]).toEqual([refused, 1]);
-		}, 20_000);
+		});
 	});
 
 	describe("when the new primary lacks an emit confirmed before the failover", () => {
 		it("fails the run with that emit", async () => {
 			const failure = await rejectionOf(
-				failoverScenario({
-					...controlsOn(new FakeServer({ clock: new SystemClock() })),
-					storedEvents: { has: async () => false },
-				}),
+				runOnClock(
+					clock,
+					failoverScenario({
+						...controlsOn(server, clock),
+						storedEvents: { has: async () => false },
+					}),
+				),
 			);
 
 			expect(failure).toEqual(
@@ -647,16 +699,19 @@ describe.concurrent(failoverScenario, () => {
 					keys: expect.arrayContaining(["e0"]),
 				}),
 			);
-		}, 20_000);
+		});
 	});
 
 	describe("when the broker no longer holds the claimant's broadcast position", () => {
 		it("fails the run with that position", async () => {
 			const failure = await rejectionOf(
-				failoverScenario({
-					...controlsOn(new FakeServer({ clock: new SystemClock() })),
-					positions: { has: async () => false },
-				}),
+				runOnClock(
+					clock,
+					failoverScenario({
+						...controlsOn(server, clock),
+						positions: { has: async () => false },
+					}),
+				),
 			);
 
 			expect(failure).toEqual(
@@ -666,6 +721,6 @@ describe.concurrent(failoverScenario, () => {
 					}),
 				}),
 			);
-		}, 20_000);
+		});
 	});
 });

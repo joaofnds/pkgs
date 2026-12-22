@@ -1,6 +1,11 @@
-import { describe, expect, it } from "bun:test";
-import { SystemClock, Topic } from "@joaofnds/flume";
-import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
+import { beforeEach, describe, expect, it } from "bun:test";
+import { Topic } from "@joaofnds/flume";
+import {
+	FakeBroker,
+	FakeClock,
+	FakeRandom,
+	FakeServer,
+} from "@joaofnds/flume/testing";
 import {
 	LongOutageControls,
 	longOutageScenario,
@@ -8,15 +13,18 @@ import {
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
+import { runOnClock } from "./run-on-clock";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const TOPIC = new Topic("orders");
 const SAMPLE_EVERY_MS = 1_000;
 const PUBLISH_WINDOW = 64;
 
-function controlsOn(server: FakeServer): LongOutageControls {
+function controlsOn(server: FakeServer, clock: FakeClock): LongOutageControls {
 	const connected: FakeBroker[] = [];
 	return {
+		clock,
+		random: new FakeRandom(),
 		topic: TOPIC.name,
 		leaseMs: 5_000,
 		outageMs: 2 * SAMPLE_EVERY_MS,
@@ -40,32 +48,45 @@ function controlsOn(server: FakeServer): LongOutageControls {
 }
 
 describe(longOutageScenario, () => {
+	let clock: FakeClock;
+	let server: FakeServer;
+
+	beforeEach(() => {
+		clock = new FakeClock();
+		server = new FakeServer({ clock });
+	});
+
 	it("samples the heap after a collection once per sample period of the outage", async () => {
 		let samples = 0;
 
-		const { heapSamples } = await longOutageScenario({
-			...controlsOn(new FakeServer({ clock: new SystemClock() })),
-			outageMs: 3 * SAMPLE_EVERY_MS,
-			heapAfterCollection: () => {
-				samples += 1;
-				return samples;
-			},
-		});
+		const { heapSamples } = await runOnClock(
+			clock,
+			longOutageScenario({
+				...controlsOn(server, clock),
+				outageMs: 3 * SAMPLE_EVERY_MS,
+				heapAfterCollection: () => {
+					samples += 1;
+					return samples;
+				},
+			}),
+		);
 
 		expect(heapSamples).toEqual([1, 2, 3]);
 	});
 
 	it("emits a publish window each second of the outage and has every emit refused as disconnected", async () => {
-		const { outageOutcomes } = await longOutageScenario(
-			controlsOn(new FakeServer({ clock: new SystemClock() })),
+		const { outageOutcomes } = await runOnClock(
+			clock,
+			longOutageScenario(controlsOn(server, clock)),
 		);
 
 		expect(outageOutcomes).toEqual({ disconnected: 2 * PUBLISH_WINDOW });
 	});
 
 	it("holds every slot through the outage with an emit confirmed before it", async () => {
-		const { confirmedBeforeOutage, heldSlots } = await longOutageScenario(
-			controlsOn(new FakeServer({ clock: new SystemClock() })),
+		const { confirmedBeforeOutage, heldSlots } = await runOnClock(
+			clock,
+			longOutageScenario(controlsOn(server, clock)),
 		);
 
 		expect({ confirmedBeforeOutage, heldSlots }).toEqual({
@@ -77,10 +98,13 @@ describe(longOutageScenario, () => {
 	describe("when the outage is shorter than two sample periods", () => {
 		it("refuses to run", async () => {
 			const refusal = await rejectionOf(
-				longOutageScenario({
-					...controlsOn(new FakeServer({ clock: new SystemClock() })),
-					outageMs: SAMPLE_EVERY_MS,
-				}),
+				runOnClock(
+					clock,
+					longOutageScenario({
+						...controlsOn(server, clock),
+						outageMs: SAMPLE_EVERY_MS,
+					}),
+				),
 			);
 
 			expect(refusal).toEqual(expect.any(RangeError));
@@ -90,10 +114,13 @@ describe(longOutageScenario, () => {
 	describe("when the outage is not a whole number of sample periods", () => {
 		it("refuses to run", async () => {
 			const refusal = await rejectionOf(
-				longOutageScenario({
-					...controlsOn(new FakeServer({ clock: new SystemClock() })),
-					outageMs: 2.5 * SAMPLE_EVERY_MS,
-				}),
+				runOnClock(
+					clock,
+					longOutageScenario({
+						...controlsOn(server, clock),
+						outageMs: 2.5 * SAMPLE_EVERY_MS,
+					}),
+				),
 			);
 
 			expect(refusal).toEqual(expect.any(RangeError));
@@ -103,10 +130,13 @@ describe(longOutageScenario, () => {
 	describe("when the broker no longer holds the live instance's broadcast position", () => {
 		it("fails the run with that position", async () => {
 			const failure = await rejectionOf(
-				longOutageScenario({
-					...controlsOn(new FakeServer({ clock: new SystemClock() })),
-					positions: { has: async () => false },
-				}),
+				runOnClock(
+					clock,
+					longOutageScenario({
+						...controlsOn(server, clock),
+						positions: { has: async () => false },
+					}),
+				),
 			);
 
 			expect(failure).toEqual(anError(LostBroadcastPositionError));

@@ -8,6 +8,7 @@ import {
 	ParkingLostError,
 	RetryPolicy,
 	Subscription,
+	SystemClock,
 	Topic,
 	TopologyLostError,
 } from "@joaofnds/flume";
@@ -47,6 +48,8 @@ import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
 import { StatusFeed } from "./test-support/status-feed";
+
+const systemClock = new SystemClock();
 
 class EndedPull implements Pull {
 	constructor(
@@ -221,7 +224,12 @@ describe(NatsConsumer, () => {
 
 		await subject.activate();
 
-		await pollUntil("the pull fails", () => failures.length === 1, 1_000);
+		await pollUntil(
+			"the pull fails",
+			() => failures.length === 1,
+			1_000,
+			systemClock,
+		);
 		expect([failures, subject.lifetime.state.status]).toEqual([
 			[turnedAway],
 			"running",
@@ -237,7 +245,12 @@ describe(NatsConsumer, () => {
 		const subject = consumerOf(pulls, { statuses });
 		const failures = readFailuresOf(subject);
 		await subject.activate();
-		await pollUntil("the pull fails", () => failures.length === 1, 1_000);
+		await pollUntil(
+			"the pull fails",
+			() => failures.length === 1,
+			1_000,
+			systemClock,
+		);
 		await statuses.push({ type: "disconnect", server: "127.0.0.1:4222" });
 
 		await statuses.push({ type: "reconnect", server: "127.0.0.1:4222" });
@@ -246,6 +259,7 @@ describe(NatsConsumer, () => {
 			"the second pull is fetched",
 			() => pulls.fetched >= 2,
 			1_000,
+			systemClock,
 		);
 	});
 
@@ -255,7 +269,12 @@ describe(NatsConsumer, () => {
 		]);
 		const failures = readFailuresOf(subject);
 		await subject.activate();
-		await pollUntil("the pull fails", () => failures.length === 1, 1_000);
+		await pollUntil(
+			"the pull fails",
+			() => failures.length === 1,
+			1_000,
+			systemClock,
+		);
 
 		await subject.stop();
 
@@ -275,18 +294,25 @@ describe(NatsConsumer, () => {
 		const subject = consumerOf(pulls);
 		const failures = readFailuresOf(subject);
 		await subject.activate();
-		await pollUntil("the first pull fails", () => failures.length === 1, 1_000);
+		await pollUntil(
+			"the first pull fails",
+			() => failures.length === 1,
+			1_000,
+			systemClock,
+		);
 		clock.advance(125);
 		await pollUntil(
 			"the second pull is fetched",
 			() => pulls.fetched === 2,
 			1_000,
+			systemClock,
 		);
 		clock.advance(250);
 		await pollUntil(
 			"the fourth pull is fetched",
 			() => pulls.fetched === 4,
 			1_000,
+			systemClock,
 		);
 
 		clock.advance(125);
@@ -295,6 +321,7 @@ describe(NatsConsumer, () => {
 			"the fifth pull is fetched",
 			() => pulls.fetched >= 5,
 			1_000,
+			systemClock,
 		);
 	});
 
@@ -351,13 +378,19 @@ describe(NatsConsumer, () => {
 				},
 			});
 			await subject.activate();
-			await pollUntil("the pull is sent", () => pulls.fetched === 1, 1_000);
+			await pollUntil(
+				"the pull is sent",
+				() => pulls.fetched === 1,
+				1_000,
+				systemClock,
+			);
 
 			const stopping = subject.stop().then(() => events.push("stopped"));
 			await pollUntil(
 				"the flush is sent",
 				() => events.includes("flush sent"),
 				1_000,
+				systemClock,
 			);
 			confirmed.resolve();
 			await stopping;
@@ -466,7 +499,12 @@ describe(NatsConsumer, () => {
 
 			await subject.activate();
 
-			await pollUntil("the topic is pulled", () => log.length === 2, 1_000);
+			await pollUntil(
+				"the topic is pulled",
+				() => log.length === 2,
+				1_000,
+				systemClock,
+			);
 			handling.resolve();
 			expect(log).toEqual(["redrive 4", "topic 3"]);
 		});
@@ -616,6 +654,7 @@ describe(NatsConsumer, () => {
 				"the subscription ends",
 				() => subject.lifetime.state.status === "terminal",
 				1_000,
+				systemClock,
 			);
 			expect(subject.lifetime.state).toEqual({
 				status: "terminal",
@@ -634,7 +673,12 @@ describe(NatsConsumer, () => {
 
 			await subject.activate();
 
-			await pollUntil("the pull fails", () => failures.length === 1, 1_000);
+			await pollUntil(
+				"the pull fails",
+				() => failures.length === 1,
+				1_000,
+				systemClock,
+			);
 			expect([failures, subject.lifetime.state.status]).toEqual([
 				[expect.any(JetStreamError)],
 				"running",
@@ -690,7 +734,12 @@ describe(NatsConsumer, () => {
 				deliver: async (msg) => delivered.resolve(msg),
 			});
 			await subject.activate();
-			await pollUntil("the pull is sent", () => pulls.fetched === 1, 1_000);
+			await pollUntil(
+				"the pull is sent",
+				() => pulls.fetched === 1,
+				1_000,
+				systemClock,
+			);
 
 			clock.advance(waitMs);
 			arrival.resolve(new SpyJetStreamDelivery());

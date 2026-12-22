@@ -1,9 +1,9 @@
 import {
 	BrokerFactory,
+	Clock,
 	DeliveryMode,
 	JsonCodec,
-	SystemClock,
-	SystemRandom,
+	Random,
 } from "@joaofnds/flume";
 import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/testing";
 import { BroadcastPositions } from "./broadcast-positions";
@@ -19,6 +19,8 @@ import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
 
 export interface LongOutageControls {
+	readonly clock: Clock;
+	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
 	/** How long the broker stays unreachable, a whole number of sample periods. */
@@ -70,7 +72,6 @@ export async function longOutageScenario(
 }
 
 class LongOutageRun {
-	private readonly clock = new SystemClock();
 	private readonly ledger: DeliveryLedger;
 	private readonly app: LedgerInstance;
 	private readonly released = Promise.withResolvers<void>();
@@ -78,8 +79,8 @@ class LongOutageRun {
 
 	constructor(private readonly controls: LongOutageControls) {
 		this.ledger = new DeliveryLedger({
-			clock: this.clock,
-			random: new SystemRandom(),
+			clock: controls.clock,
+			random: controls.random,
 			storedEvents: controls.storedEvents,
 		});
 		this.app = this.ledger.instance({
@@ -111,12 +112,14 @@ class LongOutageRun {
 			"a handler holds every slot",
 			() => this.held === SLOTS,
 			settleWithinMs,
+			this.controls.clock,
 		);
 		this.controls.cut();
 		await pollUntil(
 			"the instance reads disconnected",
 			() => !this.app.flume.status().connected,
 			settleWithinMs,
+			this.controls.clock,
 		);
 		const { heapSamples, outcomes } = await this.outage();
 		const heldSlots = this.held;
@@ -125,6 +128,7 @@ class LongOutageRun {
 			"the instance reads connected",
 			() => this.app.flume.status().connected,
 			settleWithinMs,
+			this.controls.clock,
 		);
 		this.released.resolve();
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
@@ -149,13 +153,16 @@ class LongOutageRun {
 		const { outageMs, sampleEveryMs } = this.controls;
 		const heapSamples: number[] = [];
 		const outcomes: string[] = [];
-		const startMs = this.clock.monotonicNow();
+		const startMs = this.controls.clock.monotonicNow();
 
 		for (let second = 1; second * SECOND_MS <= outageMs; second++) {
 			outcomes.push(...(await this.emitWindow(second)));
 			const untilSecondEndsMs =
-				startMs + second * SECOND_MS - this.clock.monotonicNow();
-			await elapsed(Math.max(0, Math.ceil(untilSecondEndsMs)), this.clock);
+				startMs + second * SECOND_MS - this.controls.clock.monotonicNow();
+			await elapsed(
+				Math.max(0, Math.ceil(untilSecondEndsMs)),
+				this.controls.clock,
+			);
 			if ((second * SECOND_MS) % sampleEveryMs === 0)
 				heapSamples.push(this.controls.heapAfterCollection());
 		}

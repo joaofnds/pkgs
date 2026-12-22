@@ -5,6 +5,7 @@ import {
 	PublishRefusedError,
 	PublishUnknownError,
 	Retention,
+	SystemClock,
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
@@ -20,6 +21,7 @@ const REPLICATION_FILE = join(__dirname, "..", "..", "replication.yaml");
 const HOUR_MS = 60 * 60 * 1000;
 /** Outlasts the confirmation's own 5 s wait, so the broker's answer arrives before the dispatcher's deadline. */
 const PUBLISH_DEADLINE_MS = 10_000;
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 describe("RedisBroker deduplicated retry over maxmemory", () => {
@@ -36,6 +38,7 @@ describe("RedisBroker deduplicated retry over maxmemory", () => {
 			async () =>
 				/^slave0:.*state=online/m.test(await primary.info("replication")),
 			30_000,
+			systemClock,
 		);
 	}, 120_000);
 
@@ -77,7 +80,10 @@ describe("RedisBroker deduplicated retry over maxmemory", () => {
 		const first = await rejectionOf(
 			flume.emit(topic, { order: 1 }, { id: "order-1" }),
 		);
-		await using _memory = await new ServerFaults(primary).overMaxmemory();
+		await using _memory = await new ServerFaults(
+			primary,
+			systemClock,
+		).overMaxmemory();
 
 		const retry = await rejectionOf(
 			other.emit(topic, { order: 1 }, { id: "order-1" }),

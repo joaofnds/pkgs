@@ -1,12 +1,12 @@
 import {
 	BrokerFactory,
 	broadcastThresholdMs,
+	Clock,
 	DeliveryMode,
 	InstancePosition,
 	JsonCodec,
+	Random,
 	Retention,
-	SystemClock,
-	SystemRandom,
 } from "@joaofnds/flume";
 import { BroadcastPositions } from "./broadcast-positions";
 import {
@@ -29,6 +29,8 @@ import { unknownGapsOf } from "./unknown-gaps";
 export type PausedBroadcastRole = "paused" | "other";
 
 export interface PausedBroadcastControls {
+	readonly clock: Clock;
+	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
 	/** How long the paused instance's position may take to be removed, at least the broadcast threshold, since a broker removes it only once it shows no activity for that long. */
@@ -93,8 +95,8 @@ class PausedBroadcastRun {
 
 	constructor(private readonly controls: PausedBroadcastControls) {
 		this.ledger = new DeliveryLedger({
-			clock: new SystemClock(),
-			random: new SystemRandom(),
+			clock: controls.clock,
+			random: controls.random,
 			storedEvents: controls.storedEvents,
 		});
 	}
@@ -126,6 +128,7 @@ class PausedBroadcastRun {
 			"the paused instance's position is removed",
 			async () => !(await positions.has(position)),
 			removedWithinMs,
+			this.controls.clock,
 		);
 
 		await this.resume();
@@ -133,11 +136,13 @@ class PausedBroadcastRun {
 			"the paused instance recreates its position",
 			() => positions.has(position),
 			settleWithinMs,
+			this.controls.clock,
 		);
 		await pollUntil(
 			"the subscription reports a gap of unknown size",
 			() => unknownGapsOf(paused.app, paused.destination) > 0,
 			settleWithinMs,
+			this.controls.clock,
 		);
 		await this.takenByBoth(other, paused, AFTER);
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
@@ -162,6 +167,7 @@ class PausedBroadcastRun {
 				other.journal.records(key).length > 0 &&
 				paused.journal.records(key).length > 0,
 			this.controls.settleWithinMs,
+			this.controls.clock,
 		);
 	}
 

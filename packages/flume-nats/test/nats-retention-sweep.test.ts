@@ -7,6 +7,7 @@ import {
 	SubscriptionAddress,
 	SweepRefusedError,
 	SweptGap,
+	SystemClock,
 	SystemRandom,
 	Topic,
 	TopicSweep,
@@ -52,6 +53,7 @@ import {
 import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 const STORED = 5;
 const KEPT_FROM = 4;
@@ -463,6 +465,7 @@ describe(NatsRetentionSweep, () => {
 			`server time passes ${ms}`,
 			async () => (await serverTime()) > ms,
 			SERVER_CLOCK_WAIT_MS,
+			systemClock,
 		);
 	}
 
@@ -866,6 +869,7 @@ describe(NatsRetentionSweep, () => {
 				"the MaxAge removes every stored message",
 				async () => (await remaining(topic)).length === 0,
 				10 * MAX_AGE_MS,
+				systemClock,
 			);
 			await manager.streams.update(stream, { ...config, max_age: 0 });
 			await client.publish(topicSubject(topic), `${STORED + 1}`);

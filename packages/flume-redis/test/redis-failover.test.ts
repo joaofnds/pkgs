@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import { Flume, PermanentFailure, SystemRandom, Topic } from "@joaofnds/flume";
+import {
+	Flume,
+	PermanentFailure,
+	SystemClock,
+	SystemRandom,
+	Topic,
+} from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
-	failoverRunOnMs,
 	failoverScenario,
 	pollUntil,
 	RedisReplication,
@@ -30,6 +35,7 @@ const FILLER_KEY = "flume-test-filler";
 /** A read once a second, plus what one read and one emit take. */
 const REFUSAL_WITHIN_MS = MEMORY_READ_INTERVAL_MS + 500;
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 type RedisClient = ReturnType<typeof createClient>;
@@ -61,6 +67,7 @@ describe("RedisBroker across a failover", () => {
 			async () =>
 				/^master_link_status:up/m.test(await replica.info("replication")),
 			30_000,
+			systemClock,
 		);
 	}, 120_000);
 
@@ -132,6 +139,7 @@ describe("RedisBroker across a failover", () => {
 				"the replica holds the filler",
 				async () => (await replica.strLen(FILLER_KEY)) > FILLER_BYTES,
 				10_000,
+				systemClock,
 			);
 			const used = [
 				infoNumber(await primary.info("memory"), "used_memory"),
@@ -167,10 +175,11 @@ describe("RedisBroker across a failover", () => {
 		const claimantEndpoint = await endpointToPrimary();
 
 		const evidence = await failoverScenario({
+			clock: systemClock,
+			random,
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			settleWithinMs: LEASE_MS + 15_000,
-			runOnForMs: failoverRunOnMs(LEASE_MS),
 			storedEvents: storedEventsIn((read) => read(replica)),
 			positions: positionsIn((read) => read(replica)),
 			broker: (role) =>
@@ -209,7 +218,7 @@ describe("RedisBroker across a failover", () => {
 		await flume.start();
 		await flume.emit(topic, 1);
 		const maxmemory = await memoryNearMaxmemoryOnBoth();
-		await refusedWithin(flume, { topic, reason: "memory" });
+		await refusedWithin(flume, { topic, reason: "memory" }, systemClock);
 		const storedBefore = await storedOnReplica(topic);
 		const outcomes = new Set<unknown>();
 		async function emitted(): Promise<void> {
@@ -228,6 +237,7 @@ describe("RedisBroker across a failover", () => {
 					return failedOver;
 				},
 				30_000,
+				systemClock,
 			),
 		]);
 		await pollUntil(
@@ -237,6 +247,7 @@ describe("RedisBroker across a failover", () => {
 				return probe.connectionEvents.includes("reconnected");
 			},
 			15_000,
+			systemClock,
 		);
 		const reconnectedAt = performance.now();
 		await pollUntil(
@@ -246,6 +257,7 @@ describe("RedisBroker across a failover", () => {
 				return performance.now() - reconnectedAt > REFUSAL_WITHIN_MS;
 			},
 			REFUSAL_WITHIN_MS + 1_000,
+			systemClock,
 		);
 		const storedWhileRefused = (await storedOnReplica(topic)) - storedBefore;
 		await replica.configSet({ maxmemory: String(2 * maxmemory) });
@@ -254,6 +266,7 @@ describe("RedisBroker across a failover", () => {
 			"an emit is stored",
 			async () => (await refusal(flume.emit(topic, 1))) === "stored",
 			5_000,
+			systemClock,
 		);
 		const acceptedAfterMs = performance.now() - loweredAt;
 
@@ -288,8 +301,9 @@ describe("RedisBroker across a failover", () => {
 			"the broker reconnects to the promoted replica",
 			() => probe.connectionEvents.includes("reconnected"),
 			15_000,
+			systemClock,
 		);
-		await refusedWithin(flume, { topic, reason: "memory" });
+		await refusedWithin(flume, { topic, reason: "memory" }, systemClock);
 
 		fails.resolve();
 
@@ -297,6 +311,7 @@ describe("RedisBroker across a failover", () => {
 			"the order is parked",
 			() => flumeProbe.parkedCalls.length > 0,
 			10_000,
+			systemClock,
 		);
 	}, 120_000);
 });

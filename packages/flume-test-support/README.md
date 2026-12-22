@@ -168,8 +168,15 @@ against an adapter and check it with a `DeliveryLedger`. The adapter supplies
 the broker and the fault, so each adapter's suite names the variants it runs and
 every runtime runs the same ones.
 
+Each scenario runs its ledger, its instances and every wait on the `clock` and
+`random` it is given. An adapter's suite passes the system clock. A test on the fake
+broker passes a `FakeClock` and advances it, so a run of minutes ends in
+milliseconds.
+
 ```ts
 const evidence = await deliveryEvidenceScenario({
+  clock,
+  random,
   topic,
   leaseMs: 5_000,
   settleWithinMs: 15_000,
@@ -192,6 +199,8 @@ the lease, since the event comes again only once its lease ends.
 
 ```ts
 const evidence = await faultUnderLoadScenario({
+  clock,
+  random,
   topic,
   leaseMs: 5_000,
   deliverWithinMs: 20_000,
@@ -201,7 +210,12 @@ const evidence = await faultUnderLoadScenario({
   fault: async () => {
     proxy.holdNew();
     proxy.sever();
-    await pollUntil("the broker dials", () => proxy.connectionsHeld > 0, 10_000);
+    await pollUntil(
+      "the broker dials",
+      () => proxy.connectionsHeld > 0,
+      10_000,
+      clock,
+    );
     proxy.acceptNew();
   },
 });
@@ -227,6 +241,8 @@ value `status()` gave for `connected`, in the order it changed, so a blip reads
 
 ```ts
 const evidence = await pausedHolderScenario({
+  clock,
+  random,
   topic,
   leaseMs: 5_000,
   settleWithinMs: 15_000,

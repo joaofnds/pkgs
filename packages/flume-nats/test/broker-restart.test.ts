@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { join } from "node:path";
-import { SystemRandom } from "@joaofnds/flume";
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	ComposeProject,
 	FaultProxy,
@@ -16,6 +16,7 @@ import {
 } from "./support/jetstream-reads";
 
 const RESTART_FILE = join(__dirname, "restart.yaml");
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 const LEASE_MS = 5_000;
 
@@ -54,6 +55,8 @@ describe("NatsBroker across a restart of its server with its data", () => {
 		using proxy = await FaultProxy.start(await serverUrl());
 
 		const evidence = await faultUnderLoadScenario({
+			clock: systemClock,
+			random,
 			topic: `orders.${random.id()}`,
 			leaseMs: LEASE_MS,
 			deliverWithinMs: LEASE_MS + 15_000,

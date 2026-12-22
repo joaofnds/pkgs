@@ -1,3 +1,4 @@
+import { Clock } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { isErrorCode } from "../src/redis-connection";
@@ -20,7 +21,10 @@ function fault(end: () => Promise<void>): ServerFault {
 }
 
 export class ServerFaults {
-	constructor(private readonly inspector: Client) {}
+	constructor(
+		private readonly inspector: Client,
+		private readonly clock: Clock,
+	) {}
 
 	async busyScript(): Promise<ServerFault> {
 		const scripting = await this.connectedDuplicate();
@@ -100,6 +104,7 @@ export class ServerFaults {
 					(error) => isErrorCode(error, "OOM"),
 				),
 			5_000,
+			this.clock,
 		);
 
 		return fault(async () => {
@@ -123,6 +128,7 @@ export class ServerFaults {
 					(error) => isErrorCode(error, code),
 				),
 			5_000,
+			this.clock,
 		);
 	}
 }

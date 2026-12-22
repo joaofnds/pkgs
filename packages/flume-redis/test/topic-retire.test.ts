@@ -15,6 +15,7 @@ import {
 	Retention,
 	SubscriptionAddress,
 	SubscriptionHealth,
+	SystemClock,
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
@@ -46,6 +47,7 @@ const SETTLES_WITHIN_MS = 5_000;
 /** A consumer reads its redrive route after its topic read, which blocks for up to `READ_BLOCK_MS` when the topic holds nothing new. */
 const REDRIVEN_WITHIN_MS = READ_BLOCK_MS + SETTLES_WITHIN_MS;
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 class ParkingHandler implements EventHandler {
@@ -157,6 +159,7 @@ describe("RedisBroker", () => {
 				"the sweep counts the removed entries as a gap",
 				() => probe.gapCalls.length > 0,
 				SETTLES_WITHIN_MS,
+				systemClock,
 			);
 			expect(await inspector.exists(gapsKey(topic))).toBe(1);
 		}
@@ -172,6 +175,7 @@ describe("RedisBroker", () => {
 				"the charge parks the event",
 				() => probe.parkedCalls.length === 1,
 				SETTLES_WITHIN_MS,
+				systemClock,
 			);
 
 			expect(
@@ -181,6 +185,7 @@ describe("RedisBroker", () => {
 				"the charge parks the redriven event again",
 				() => probe.parkedCalls.length === 2,
 				REDRIVEN_WITHIN_MS,
+				systemClock,
 			);
 		}
 
@@ -222,6 +227,7 @@ describe("RedisBroker", () => {
 				"the publish markers and acknowledged trim throttles expire",
 				async () => (await keysOf(topic)).length === entries.length,
 				SETTLES_WITHIN_MS,
+				systemClock,
 			);
 		}
 

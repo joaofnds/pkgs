@@ -1,5 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { Flume, PermanentFailure, SystemRandom } from "@joaofnds/flume";
+import {
+	Flume,
+	PermanentFailure,
+	SystemClock,
+	SystemRandom,
+} from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
@@ -12,6 +17,7 @@ import { rejectionOf } from "./rejection-of";
 import { ServerFaults } from "./server-faults";
 import { refusal, refusedWithin } from "./support/emit-refusal";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 /** Where memory sits against maxmemory in these tests: above the guard's 90%, and far enough below maxmemory that the server still takes writes. */
 const NEAR_MAXMEMORY = 0.95;
@@ -81,7 +87,11 @@ describe("RedisBroker memory guard", () => {
 		await flume.emit(topic, 1);
 
 		await using _ = await memoryNearMaxmemory();
-		const elapsedMs = await refusedWithin(flume, { topic, reason: "memory" });
+		const elapsedMs = await refusedWithin(
+			flume,
+			{ topic, reason: "memory" },
+			systemClock,
+		);
 
 		expect(elapsedMs).toBeLessThan(REFUSAL_WITHIN_MS);
 	});
@@ -93,10 +103,14 @@ describe("RedisBroker memory guard", () => {
 		await flume.emit(topic, 1);
 
 		await using _ = await serverConfig({ "maxmemory-policy": "allkeys-lru" });
-		const elapsedMs = await refusedWithin(flume, {
-			topic,
-			reason: "eviction-policy",
-		});
+		const elapsedMs = await refusedWithin(
+			flume,
+			{
+				topic,
+				reason: "eviction-policy",
+			},
+			systemClock,
+		);
 
 		expect(elapsedMs).toBeLessThan(REFUSAL_WITHIN_MS);
 	});
@@ -117,12 +131,13 @@ describe("RedisBroker memory guard", () => {
 		await flume.start();
 		await flume.emit(topic, 1);
 		await using nearMaxmemory = new AsyncDisposableStack();
-		await using reload = await new ServerFaults(inspector).slowReload(
-			async () => {
-				nearMaxmemory.use(await memoryNearMaxmemory());
-				await refusedWithin(flume, { topic, reason: "memory" });
-			},
-		);
+		await using reload = await new ServerFaults(
+			inspector,
+			systemClock,
+		).slowReload(async () => {
+			nearMaxmemory.use(await memoryNearMaxmemory());
+			await refusedWithin(flume, { topic, reason: "memory" }, systemClock);
+		});
 
 		const whileLoading = new Set<unknown>();
 		while (await serverLoading())
@@ -152,7 +167,7 @@ describe("RedisBroker memory guard", () => {
 		await flume.emit(topic, "order-1");
 		await charging.promise;
 		await using _ = await memoryNearMaxmemory();
-		await refusedWithin(flume, { topic, reason: "memory" });
+		await refusedWithin(flume, { topic, reason: "memory" }, systemClock);
 
 		fails.resolve();
 
@@ -160,6 +175,7 @@ describe("RedisBroker memory guard", () => {
 			"the order is parked",
 			() => flumeProbe.parkedCalls.length > 0,
 			10_000,
+			systemClock,
 		);
 	});
 

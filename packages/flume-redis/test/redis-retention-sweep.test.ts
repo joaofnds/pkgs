@@ -20,6 +20,7 @@ import {
 	SubscriptionAddress,
 	SweepRefusedError,
 	SweptGap,
+	SystemClock,
 	SystemRandom,
 	Topic,
 	TopicSweep,
@@ -52,6 +53,7 @@ import { brokerUrl } from "./broker-url";
 import { intercepting } from "./intercepting";
 import { rejectionOf } from "./rejection-of";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 const STORED_AT_MS = [1_000, 2_000, 3_000, 4_000, 5_000];
 const CUTOFF_MS = 4_000;
@@ -454,6 +456,7 @@ describe(RedisRetentionSweep, () => {
 				return nowMs - 2 * SHORT_PERIOD_MS > lastAtMs;
 			},
 			5_000,
+			systemClock,
 		);
 	}
 
@@ -2050,13 +2053,23 @@ describe(RedisRetentionSweep, () => {
 
 		afterEach(async () => {
 			proxy.acceptNew();
-			await pollUntil("the connection is ready", () => proxied.isReady, 10_000);
+			await pollUntil(
+				"the connection is ready",
+				() => proxied.isReady,
+				10_000,
+				systemClock,
+			);
 		});
 
 		async function disconnected(): Promise<void> {
 			proxy.refuseNew();
 			proxy.sever();
-			await pollUntil("the connection is down", () => !proxied.isReady, 10_000);
+			await pollUntil(
+				"the connection is down",
+				() => !proxied.isReady,
+				10_000,
+				systemClock,
+			);
 		}
 
 		it("names a different connection in an observation after the reconnect", async () => {
@@ -2064,7 +2077,12 @@ describe(RedisRetentionSweep, () => {
 			const before = await observing.observePositions(topic);
 			await disconnected();
 			proxy.acceptNew();
-			await pollUntil("the connection is ready", () => proxied.isReady, 10_000);
+			await pollUntil(
+				"the connection is ready",
+				() => proxied.isReady,
+				10_000,
+				systemClock,
+			);
 
 			const after = await observing.observePositions(topic);
 

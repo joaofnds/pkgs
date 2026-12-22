@@ -14,6 +14,7 @@ import {
 	PermanentFailure,
 	Retention,
 	SubscriptionHealth,
+	SystemClock,
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
@@ -50,6 +51,7 @@ const SETTLES_WITHIN_MS = 5_000;
 /** A consumer pulls its redrive route after its topic pull, which waits up to `MAX_PULL_EXPIRY_MS` when the topic holds nothing new. */
 const REDRIVEN_WITHIN_MS = MAX_PULL_EXPIRY_MS + SETTLES_WITHIN_MS;
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 class ParkingHandler implements EventHandler {
@@ -142,6 +144,7 @@ describe("NatsBroker", () => {
 				"the MaxAge removes every message",
 				async () => (await manager.streams.info(stream)).state.messages === 0,
 				SETTLES_WITHIN_MS,
+				systemClock,
 			);
 			await manager.streams.update(stream, { ...config, max_age: 0 });
 		}
@@ -159,6 +162,7 @@ describe("NatsBroker", () => {
 				"the sweep counts the messages the MaxAge removed as a gap",
 				() => probe.gapCalls.length > 0,
 				SETTLES_WITHIN_MS,
+				systemClock,
 			);
 			expect(await recordOf()).toContain(gapRecordSubject(topic));
 		}
@@ -175,6 +179,7 @@ describe("NatsBroker", () => {
 				"the charge parks the event",
 				() => probe.parkedCalls.length === 1,
 				SETTLES_WITHIN_MS,
+				systemClock,
 			);
 
 			expect(
@@ -184,6 +189,7 @@ describe("NatsBroker", () => {
 				"the charge parks the redriven event again",
 				() => probe.parkedCalls.length === 2,
 				REDRIVEN_WITHIN_MS,
+				systemClock,
 			);
 		}
 

@@ -1,11 +1,11 @@
 import {
 	BrokerFactory,
+	Clock,
 	Codec,
 	DeliveryMode,
 	JsonCodec,
 	PermanentFailure,
-	SystemClock,
-	SystemRandom,
+	Random,
 } from "@joaofnds/flume";
 import { Envelope } from "@joaofnds/flume/testing";
 import { BroadcastPositions } from "./broadcast-positions";
@@ -26,6 +26,8 @@ import { StoredEvents } from "./stored-events";
 export type DeliveryEvidencePhase = "initial" | "restart";
 
 export interface DeliveryEvidenceControls {
+	readonly clock: Clock;
+	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
 	/** How long an event may take to take effect or be parked. When the run interrupts a handler, it must exceed the lease, since the interrupted event comes again only once its lease ends. */
@@ -88,8 +90,8 @@ class DeliveryEvidenceRun {
 
 	constructor(private readonly controls: DeliveryEvidenceControls) {
 		this.ledger = new DeliveryLedger({
-			clock: new SystemClock(),
-			random: new SystemRandom(),
+			clock: controls.clock,
+			random: controls.random,
 			storedEvents: controls.storedEvents,
 		});
 	}
@@ -154,6 +156,7 @@ class DeliveryEvidenceRun {
 				this.journal.records(NORMAL).length > 0 &&
 				(await this.parked(app)).length > 0,
 			this.controls.settleWithinMs,
+			this.controls.clock,
 		);
 		if (!this.controls.interruptBeforeAck) return;
 
@@ -162,6 +165,7 @@ class DeliveryEvidenceRun {
 			"the interrupted event's handler runs",
 			() => this.interruptedRunning,
 			this.controls.settleWithinMs,
+			this.controls.clock,
 		);
 	}
 

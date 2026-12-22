@@ -37,6 +37,7 @@ const PUBLISH_DEADLINE_MS = 10_000;
 /** What a `WAIT` that gives up at its timeout takes past it: one round trip and the emit's own work. */
 const CONFIRMATION_SLACK_MS = 1_000;
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 describe("RedisBroker confirmation", () => {
@@ -54,6 +55,7 @@ describe("RedisBroker confirmation", () => {
 			async () =>
 				/^slave0:.*state=online/m.test(await primary.info("replication")),
 			30_000,
+			systemClock,
 		);
 	}, 120_000);
 
@@ -124,6 +126,7 @@ describe("RedisBroker confirmation", () => {
 						client.cmd === "wait",
 				),
 			5_000,
+			systemClock,
 		);
 	}
 

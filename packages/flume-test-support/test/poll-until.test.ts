@@ -1,14 +1,24 @@
-import { describe, expect, it } from "bun:test";
-import { SystemClock } from "@joaofnds/flume";
+import { beforeEach, describe, expect, it } from "bun:test";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { ConditionUnmetError, pollUntil } from "../src/index";
+import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
+import { runOnClock } from "./run-on-clock";
 
 describe(pollUntil, () => {
+	let clock: FakeClock;
+
+	beforeEach(() => {
+		clock = new FakeClock();
+	});
+
 	it("resolves once the condition holds", async () => {
 		let checks = 0;
 
-		await pollUntil("the third check", () => ++checks === 3, 1_000);
+		await runOnClock(
+			clock,
+			pollUntil("the third check", () => ++checks === 3, 1_000, clock),
+		);
 
 		expect(checks).toBe(3);
 	});
@@ -16,35 +26,28 @@ describe(pollUntil, () => {
 	it("waits on an asynchronous condition", async () => {
 		let checks = 0;
 
-		await pollUntil("the second check", async () => ++checks === 2, 1_000);
+		await runOnClock(
+			clock,
+			pollUntil("the second check", async () => ++checks === 2, 1_000, clock),
+		);
 
 		expect(checks).toBe(2);
 	});
 
 	it("checks until its time is up, then rejects naming the condition", async () => {
-		const clock = new FakeClock();
-		let checks = 0;
-		let outcome: unknown = "pending";
-		pollUntil("never", () => ++checks < 0, 30, clock).catch((error) => {
-			outcome = error;
-		});
+		const checkedAt: number[] = [];
+		const never = () => {
+			checkedAt.push(clock.monotonicNow());
+			return false;
+		};
 
-		const pendingAt = [];
-		for (let elapsedMs = 0; elapsedMs < 30; elapsedMs += 10) {
-			await nextTurn();
-			pendingAt.push(outcome);
-			clock.advance(10);
-		}
-		await nextTurn();
+		const rejection = await rejectionOf(
+			runOnClock(clock, pollUntil("never", never, 30, clock)),
+		);
 
-		expect([pendingAt, checks, outcome]).toEqual([
-			["pending", "pending", "pending"],
-			4,
-			expect.objectContaining({
-				constructor: ConditionUnmetError,
-				condition: "never",
-				withinMs: 30,
-			}),
+		expect([checkedAt, rejection]).toEqual([
+			[0, 10, 20, 30],
+			anError(ConditionUnmetError, { condition: "never", withinMs: 30 }),
 		]);
 	});
 
@@ -58,14 +61,10 @@ describe(pollUntil, () => {
 					throw failure;
 				},
 				1_000,
-				new FakeClock(),
+				clock,
 			),
 		);
 
 		expect(rejection).toBe(failure);
 	});
 });
-
-function nextTurn(): Promise<void> {
-	return new Promise((resolve) => new SystemClock().after(0, resolve));
-}

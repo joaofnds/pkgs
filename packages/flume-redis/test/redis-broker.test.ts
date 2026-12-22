@@ -108,6 +108,7 @@ import { ServerFaults } from "./server-faults";
 const HOUR_MS = 60 * 60 * 1000;
 const OUTAGE_SECONDS = 60;
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 /** Publishes one event per value, in order, each with the producer billing. */
@@ -232,7 +233,7 @@ describe("RedisBroker", () => {
 	beforeAll(async () => {
 		inspector = createClient({ url: brokerUrl() });
 		await inspector.connect();
-		faults = new ServerFaults(inspector);
+		faults = new ServerFaults(inspector, systemClock);
 	});
 
 	afterAll(() => inspector.destroy());
@@ -852,6 +853,7 @@ describe("RedisBroker", () => {
 					return !groups.includes(read) && !groups.includes(neverRead);
 				},
 				THRESHOLD_MS + 4 * 6_000,
+				systemClock,
 			);
 
 			expect({
@@ -935,7 +937,12 @@ describe("RedisBroker", () => {
 			await Promise.all([busy.start(), observer.start()]);
 			const group = `billing:refresh-cache:b:${busy.instanceId}`;
 			await busy.emit(topic.name, "refresh");
-			await pollUntil("the slot is held", () => handler.running === 1, 5_000);
+			await pollUntil(
+				"the slot is held",
+				() => handler.running === 1,
+				5_000,
+				systemClock,
+			);
 
 			proxy.refuseNew();
 			proxy.sever();
@@ -943,18 +950,21 @@ describe("RedisBroker", () => {
 				"the busy instance reads disconnected",
 				() => !busy.status().connected,
 				5_000,
+				systemClock,
 			);
 			await pollUntil(
 				"an extension is refused while disconnected",
 				() =>
 					probes[0].ackFailedCalls.some(({ msg }) => msg.stage === "extend"),
 				5_000,
+				systemClock,
 			);
 			proxy.acceptNew();
 			await pollUntil(
 				"the busy instance reads connected again",
 				() => busy.status().connected,
 				10_000,
+				systemClock,
 			);
 			const stream = topicStreamKey(topic);
 			const gone = "billing:refresh-cache:b:00000000deadbeef";
@@ -968,6 +978,7 @@ describe("RedisBroker", () => {
 				"the group of the gone instance is destroyed",
 				async () => !(await groupsOf(topic)).includes(gone),
 				REMOVED_WITHIN_MS,
+				systemClock,
 			);
 			const groups = await groupsOf(topic);
 			handler.release();
@@ -977,6 +988,7 @@ describe("RedisBroker", () => {
 				"the next message is delivered",
 				() => handler.running === 2,
 				10_000,
+				systemClock,
 			);
 			await busy.stop();
 			expect({
@@ -1013,6 +1025,7 @@ describe("RedisBroker", () => {
 								name === "refund" && state.status === "running",
 						),
 				5_000,
+				systemClock,
 			);
 			expect({
 				states: flume
@@ -1085,6 +1098,7 @@ describe("RedisBroker", () => {
 					"the entry is parked",
 					() => probe.parkedCalls.length > 0,
 					5_000,
+					systemClock,
 				);
 
 				expect({
@@ -1238,6 +1252,7 @@ describe("RedisBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
 
@@ -1600,6 +1615,7 @@ describe("RedisBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 
 			const refusal = await broker.topology
@@ -1657,6 +1673,7 @@ describe("RedisBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 
 			const refusal = await broker.topology.topicLength(uniqueTopic()).then(
@@ -1815,6 +1832,7 @@ describe("RedisBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 
 			const refusal = await listing(broker, chargeOf(uniqueTopic()), {
@@ -2138,6 +2156,7 @@ describe("RedisBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 
 			const refusal = await redriving(broker, chargeOf(uniqueTopic()), {
@@ -2170,6 +2189,7 @@ describe("RedisBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 
 			const refusal = await redriving(broker, chargeOf(uniqueTopic()), {
@@ -2226,6 +2246,7 @@ describe("RedisBroker", () => {
 				"four deliveries are held",
 				() => delivered.length === 4,
 				10_000,
+				systemClock,
 			);
 			const [first, ...rest] = delivered.map((msg) => msg.id);
 
@@ -2291,6 +2312,7 @@ describe("RedisBroker", () => {
 					"the topic stream is empty",
 					async () => (await inspector.xLen(topicStreamKey(topic))) === 0,
 					5_000,
+					systemClock,
 				);
 			});
 
@@ -2306,6 +2328,7 @@ describe("RedisBroker", () => {
 					"the topic stream is empty",
 					async () => (await inspector.xLen(topicStreamKey(topic))) === 0,
 					5_000,
+					systemClock,
 				);
 			});
 
@@ -2345,6 +2368,7 @@ describe("RedisBroker", () => {
 						`round ${round} is trimmed away`,
 						async () => (await inspector.xLen(topicStreamKey(topic))) === 0,
 						5_000,
+						systemClock,
 					);
 				}
 			}
@@ -2398,7 +2422,12 @@ describe("RedisBroker", () => {
 				await acknowledgedOnce(broker, uniqueTopic(), {
 					sweepFailures: failures,
 				});
-				await pollUntil("a trim fails", () => failures.length > 0, 5_000);
+				await pollUntil(
+					"a trim fails",
+					() => failures.length > 0,
+					5_000,
+					systemClock,
+				);
 
 				expect(failures).toEqual([
 					expect.objectContaining({
@@ -2476,6 +2505,7 @@ describe("RedisBroker", () => {
 					"both entries are delivered",
 					() => delivered.length === 2,
 					10_000,
+					systemClock,
 				);
 
 				expect(
@@ -2499,6 +2529,7 @@ describe("RedisBroker", () => {
 						"a claimed entry is delivered",
 						() => delivered.length > 0,
 						10_000,
+						systemClock,
 					);
 				});
 
@@ -2562,6 +2593,7 @@ describe("RedisBroker", () => {
 					"the pending list empties",
 					async () => (await pending(topic)) === 0,
 					10_000,
+					systemClock,
 				);
 
 				expect(delivered).toEqual([]);
@@ -2626,6 +2658,7 @@ describe("RedisBroker", () => {
 						"the entry is claimed",
 						() => delivered.length === 1,
 						10_000,
+						systemClock,
 					);
 					return delivered[0];
 				}
@@ -2721,6 +2754,7 @@ describe("RedisBroker", () => {
 						"the released entry is claimed again",
 						() => delivered.length === 2,
 						10_000,
+						systemClock,
 					);
 
 					expect(delivered.map(({ deliveryCount }) => deliveryCount)).toEqual([
@@ -3133,6 +3167,7 @@ describe("RedisBroker", () => {
 					"the redrive stream is empty",
 					async () => (await inspector.xLen(redrive)) === 0,
 					5_000,
+					systemClock,
 				);
 			});
 
@@ -3155,6 +3190,7 @@ describe("RedisBroker", () => {
 					"both entries are delivered",
 					() => delivered.length === 2,
 					10_000,
+					systemClock,
 				);
 
 				expect(delivered).toEqual([new Uint8Array([9]), new Uint8Array([1])]);
@@ -3177,6 +3213,7 @@ describe("RedisBroker", () => {
 									name.includes(`:read:${topic.name}:`) && flags.includes("b"),
 							),
 						10_000,
+						systemClock,
 					);
 				});
 
@@ -3360,6 +3397,7 @@ describe("RedisBroker", () => {
 							(id) => !apartFrom.includes(id),
 						),
 					15_000,
+					systemClock,
 				);
 			}
 
@@ -3435,6 +3473,7 @@ describe("RedisBroker", () => {
 							"the broker reconnects",
 							() => broker.connected,
 							15_000,
+							systemClock,
 						);
 						await broker.publish(
 							topic,
@@ -3452,7 +3491,12 @@ describe("RedisBroker", () => {
 					await subscribedThrough(proxy);
 				proxy.refuseNew();
 				proxy.sever();
-				await pollUntil("the broker reports a disconnect", disconnected, 5_000);
+				await pollUntil(
+					"the broker reports a disconnect",
+					disconnected,
+					5_000,
+					systemClock,
+				);
 				const whileUnreachable = consumer.lifetime.state.status;
 
 				proxy.acceptNew();
@@ -3469,7 +3513,12 @@ describe("RedisBroker", () => {
 				const { consumer, disconnected } = await subscribedThrough(proxy);
 				proxy.refuseNew();
 				proxy.sever();
-				await pollUntil("the broker reports a disconnect", disconnected, 5_000);
+				await pollUntil(
+					"the broker reports a disconnect",
+					disconnected,
+					5_000,
+					systemClock,
+				);
 
 				await consumer.stop();
 
@@ -3482,7 +3531,12 @@ describe("RedisBroker", () => {
 					await subscribedThrough(proxy);
 
 				proxy.sever();
-				await pollUntil("the broker reports a disconnect", disconnected, 5_000);
+				await pollUntil(
+					"the broker reports a disconnect",
+					disconnected,
+					5_000,
+					systemClock,
+				);
 
 				expect([
 					await publishOnceConnected(),
@@ -3500,6 +3554,7 @@ describe("RedisBroker", () => {
 					"the broker reports a disconnect",
 					disconnected,
 					20_000,
+					systemClock,
 				);
 
 				expect([
@@ -3559,6 +3614,7 @@ describe("RedisBroker", () => {
 					"the first delivery arrives",
 					() => received.length === 1,
 					5_000,
+					systemClock,
 				);
 				const before = await connectionsOf(instance.id);
 				await using fault = await start();
@@ -3567,6 +3623,7 @@ describe("RedisBroker", () => {
 					"a failed read is reported",
 					() => failures.length > 0,
 					5_000,
+					systemClock,
 				);
 				const whileFailing = consumer.lifetime.state.status;
 
@@ -3580,6 +3637,7 @@ describe("RedisBroker", () => {
 					"the second delivery arrives",
 					() => received.length === 2,
 					10_000,
+					systemClock,
 				);
 
 				expect([
@@ -3685,6 +3743,7 @@ describe("RedisBroker", () => {
 						"the broker reports a disconnect",
 						() => probe.connectionEvents.includes("disconnected"),
 						5_000,
+						systemClock,
 					);
 
 					await fault.end();
@@ -3692,6 +3751,7 @@ describe("RedisBroker", () => {
 						"the broker reconnects",
 						() => broker.connected,
 						15_000,
+						systemClock,
 					);
 					await broker.publish(
 						topic,
@@ -3759,7 +3819,7 @@ describe("RedisBroker", () => {
 						held.resolve();
 					},
 					async until(condition: string, met: () => boolean) {
-						await pollUntil(condition, met, 5_000);
+						await pollUntil(condition, met, 5_000, systemClock);
 					},
 				};
 			}
@@ -4042,6 +4102,7 @@ describe("RedisBroker", () => {
 				"the refused instance reports its sweep refused",
 				() => refusedProbe.sweepFailedCalls.length > 0,
 				5_000,
+				systemClock,
 			);
 
 			const sweepingClock = new FakeClock();
@@ -4053,6 +4114,7 @@ describe("RedisBroker", () => {
 				"the other instance trims the topic",
 				async () => (await inspector.xLen(stream)) === 0,
 				5_000,
+				systemClock,
 			);
 			await storedLongAgo(stream, [4, 5, 6]);
 			refusedClock.advance(ONE_PERIOD_MS);
@@ -4060,6 +4122,7 @@ describe("RedisBroker", () => {
 				"the refused instance reads the totals the other instance counted",
 				() => refused.status().gaps.length > 0,
 				5_000,
+				systemClock,
 			);
 
 			expect({
@@ -4111,6 +4174,7 @@ describe("RedisBroker", () => {
 				"the held subscription's reader connects",
 				async () => (await connectionIdsNamed(heldReader)).length > 0,
 				5_000,
+				systemClock,
 			);
 			const [firstReader] = await connectionIdsNamed(heldReader);
 			await pollUntil(
@@ -4120,6 +4184,7 @@ describe("RedisBroker", () => {
 						(id) => id !== firstReader,
 					),
 				READ_SOCKET_TIMEOUT_MS + 5_000,
+				systemClock,
 			);
 
 			await publishEach(
@@ -4132,6 +4197,7 @@ describe("RedisBroker", () => {
 				"three deliveries settle",
 				() => settled.length === 3,
 				5_000,
+				systemClock,
 			);
 
 			expect([
@@ -4166,6 +4232,7 @@ describe("RedisBroker", () => {
 				"the waiting read is unblocked",
 				async () => (await inspector.clientUnblock(reader, "ERROR")) === 1,
 				5_000,
+				systemClock,
 			);
 
 			await broker.publish(
@@ -4199,6 +4266,7 @@ describe("RedisBroker", () => {
 				"the broker dials",
 				() => proxy.connectionsHeld > 0,
 				1_000,
+				systemClock,
 			);
 
 			expect(await starting).toEqual(
@@ -4211,6 +4279,7 @@ describe("RedisBroker", () => {
 				"every dialled connection closes",
 				() => proxy.connectionsHeld === 0,
 				1_000,
+				systemClock,
 			);
 		});
 	});
@@ -4269,6 +4338,7 @@ describe("RedisBroker", () => {
 					"every connection it opened closes",
 					() => proxy.activeConnections === 0,
 					1_000,
+					systemClock,
 				);
 			},
 		);
@@ -4295,6 +4365,7 @@ describe("RedisBroker", () => {
 					"every connection it opened closes",
 					() => proxy.activeConnections === 0,
 					1_000,
+					systemClock,
 				);
 			},
 		);
@@ -4321,6 +4392,7 @@ describe("RedisBroker", () => {
 				"every connection it opened closes",
 				() => proxy.activeConnections === 0,
 				1_000,
+				systemClock,
 			);
 		});
 	});
@@ -4388,6 +4460,7 @@ describe("RedisBroker", () => {
 				"every order is parked",
 				() => probe.parkedCalls.length === orders.length,
 				5_000,
+				systemClock,
 			);
 			await worker.stop();
 		}
@@ -4495,12 +4568,14 @@ describe("RedisBroker", () => {
 				"the operator reads disconnected",
 				() => !operator.status().connected,
 				5_000,
+				systemClock,
 			);
 			proxy.acceptNew();
 			await pollUntil(
 				"the operator reconnects",
 				() => operator.status().connected,
 				10_000,
+				systemClock,
 			);
 			await operator.redrive(topic.name, "charge", { limit: 2 });
 
@@ -4548,6 +4623,7 @@ describe("RedisBroker", () => {
 				"the subscription's reading connection opens",
 				async () => (await connectionsOf(flume.instanceId)).length === 4,
 				1_000,
+				systemClock,
 			);
 			const before = await connectionsOf(flume.instanceId);
 
@@ -4586,6 +4662,7 @@ describe("RedisBroker", () => {
 				"the subscription's reading connection opens",
 				async () => (await connectionsOf(flume.instanceId)).length === 4,
 				1_000,
+				systemClock,
 			);
 			const before = await connectionsOf(flume.instanceId);
 
@@ -4679,6 +4756,7 @@ describe("RedisBroker", () => {
 				"the broker dials",
 				() => proxy.connectionsHeld > 0,
 				1_000,
+				systemClock,
 			);
 
 			await broker.close(new AbortController().signal);
@@ -4691,6 +4769,7 @@ describe("RedisBroker", () => {
 				"every dialled connection closes",
 				() => proxy.connectionsHeld === 0,
 				1_000,
+				systemClock,
 			);
 		});
 	});
@@ -4725,6 +4804,7 @@ describe("RedisBroker", () => {
 				"only the publishing connection is still closing",
 				() => proxy.activeConnections === 1,
 				1_000,
+				systemClock,
 			);
 
 			proxy.sever();
@@ -4773,6 +4853,7 @@ describe("RedisBroker", () => {
 				"only the publishing connection is still closing",
 				() => proxy.activeConnections === 1,
 				1_000,
+				systemClock,
 			);
 			deadline.abort(reason);
 			const closed = await closing;
@@ -4780,6 +4861,7 @@ describe("RedisBroker", () => {
 				"every connection closes",
 				() => proxy.activeConnections === 0,
 				1_000,
+				systemClock,
 			);
 
 			expect([closed, await publishing]).toEqual([
@@ -4820,6 +4902,7 @@ describe("RedisBroker", () => {
 				"the delivery is handled again and acknowledged",
 				() => probe.handledCalls.length === 1,
 				4 * MIN_LEASE_MS,
+				systemClock,
 			);
 
 			expect({
@@ -4887,6 +4970,7 @@ describe("RedisBroker", () => {
 				"every slot is held",
 				() => handler.running === slots,
 				5_000,
+				systemClock,
 			);
 
 			proxy.refuseNew();
@@ -4895,6 +4979,7 @@ describe("RedisBroker", () => {
 				"the broker reads disconnected",
 				() => !built[0].connected,
 				5_000,
+				systemClock,
 			);
 			const outcomes = await emitEachSecond(flume, topic, clock);
 			proxy.acceptNew();
@@ -4902,6 +4987,7 @@ describe("RedisBroker", () => {
 				"the broker reads connected",
 				() => built[0].connected,
 				10_000,
+				systemClock,
 			);
 			const stored = await inspector.xLen(topicStreamKey(topic));
 			handler.release();
@@ -4946,6 +5032,7 @@ describe("RedisBroker", () => {
 				"the broker reads disconnected",
 				() => !broker.connected,
 				5_000,
+				systemClock,
 			);
 
 			proxy.acceptNew();
@@ -4954,6 +5041,7 @@ describe("RedisBroker", () => {
 				"the broker reads connected",
 				() => broker.connected,
 				15_000,
+				systemClock,
 			);
 		});
 	});
@@ -4971,6 +5059,7 @@ describe("RedisBroker", () => {
 				"the probe hears of the disconnect",
 				() => !broker.connected && probe.connectionEvents.length === 2,
 				5_000,
+				systemClock,
 			);
 
 			proxy.acceptNew();
@@ -4979,6 +5068,7 @@ describe("RedisBroker", () => {
 				"the broker reads connected",
 				() => broker.connected,
 				15_000,
+				systemClock,
 			);
 			expect(probe.connectionEvents).toEqual([
 				"connected",

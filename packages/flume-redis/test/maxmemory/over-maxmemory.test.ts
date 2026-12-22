@@ -9,6 +9,7 @@ import {
 	RetentionStrategy,
 	RetryPolicy,
 	SweepRefusedError,
+	SystemClock,
 	SystemRandom,
 	Topic,
 	TopologyWriteRefusedError,
@@ -32,6 +33,7 @@ import { brokerUrl } from "../broker-url";
 import { rejectionOf } from "../rejection-of";
 import { ServerFaults } from "../server-faults";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LONG_AGO_MS = 1_000;
@@ -44,7 +46,7 @@ describe("RedisBroker over maxmemory", () => {
 	beforeAll(async () => {
 		inspector = createClient({ url: brokerUrl() });
 		await inspector.connect();
-		faults = new ServerFaults(inspector);
+		faults = new ServerFaults(inspector, systemClock);
 	});
 
 	afterAll(() => inspector.destroy());
@@ -115,6 +117,7 @@ describe("RedisBroker over maxmemory", () => {
 				"the order is parked",
 				() => probe.parkedCalls.length === 1,
 				5_000,
+				systemClock,
 			);
 		} finally {
 			await worker.stop();
@@ -201,6 +204,7 @@ describe("RedisBroker over maxmemory", () => {
 				(await inspector.xPending(stream, "billing:charge")).pending === 1 &&
 				(await inspector.xInfoGroups(stream))[0]?.lag === 0,
 			5_000,
+			systemClock,
 		);
 
 		return {
@@ -250,6 +254,7 @@ describe("RedisBroker over maxmemory", () => {
 			"the subscription handles the event",
 			() => handler.events.length > 0,
 			5_000,
+			systemClock,
 		);
 		expect({
 			states: app.status().subscriptions.map(({ state }) => state.status),
@@ -280,6 +285,7 @@ describe("RedisBroker over maxmemory", () => {
 			"the other subscription runs",
 			() => charge.state.status === "running",
 			5_000,
+			systemClock,
 		);
 		const whileRefused = refresh.state;
 		await memory.end();
@@ -287,16 +293,19 @@ describe("RedisBroker over maxmemory", () => {
 			"the broadcast subscription runs",
 			() => refresh.state.status === "running",
 			10_000,
+			systemClock,
 		);
 		await pollUntil(
 			"an emit is stored once the memory guard reads memory fallen",
 			() => app.emit(topic, 1).then(() => true, refusedForMemory),
 			5_000,
+			systemClock,
 		);
 		await pollUntil(
 			"the broadcast subscription handles the event",
 			() => refreshed.events.length > 0,
 			5_000,
+			systemClock,
 		);
 
 		expect({
@@ -546,6 +555,7 @@ describe("RedisBroker over maxmemory", () => {
 			"the park is refused",
 			() => orders.probe.parkFailedCalls.length > 0,
 			5_000,
+			systemClock,
 		);
 
 		await retention.sweep(orders.topic, "untilAcknowledged");
@@ -567,12 +577,14 @@ describe("RedisBroker over maxmemory", () => {
 				"the park is refused",
 				() => orders.probe.parkFailedCalls.length > 0,
 				5_000,
+				systemClock,
 			);
 		}
 		await pollUntil(
 			"the order is parked",
 			() => orders.probe.parkedCalls.length > 0,
 			MIN_LEASE_MS + 5_000,
+			systemClock,
 		);
 
 		await retention.sweep(orders.topic, "untilAcknowledged");

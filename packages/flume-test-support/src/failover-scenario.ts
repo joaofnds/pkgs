@@ -1,13 +1,13 @@
 import {
 	BrokerFactory,
 	broadcastThresholdMs,
+	Clock,
 	DeliveredMessage,
 	DeliveryMode,
 	Hold,
 	JsonCodec,
+	Random,
 	Retention,
-	SystemClock,
-	SystemRandom,
 } from "@joaofnds/flume";
 import { Envelope } from "@joaofnds/flume/testing";
 import { BroadcastPositions } from "./broadcast-positions";
@@ -41,12 +41,12 @@ export interface PendingDelivery {
 }
 
 export interface FailoverControls {
+	readonly clock: Clock;
+	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
 	/** How long each step may take. It must exceed the lease, since the claimant takes the held event only once the holder's lease ends. */
 	readonly settleWithinMs: number;
-	/** How long the run goes on once the failover is over, before it checks every emit. */
-	readonly runOnForMs: number;
 	/** Reads the new primary, which the run does only once the failover is over. */
 	readonly storedEvents: StoredEvents;
 	readonly positions: BroadcastPositions;
@@ -86,17 +86,11 @@ const SUBSCRIPTION = "receipt";
 const BROADCAST = "cache";
 const NAMESPACE = "failover";
 const QUIET_MS = 1_000;
-/** A topic this young is swept every 6 s, so the claimant observes its broadcast position several times while the run goes on after the failover. */
 const TOPIC_AGE_MS = 60_000;
-/** How often the claimant's sweep observes broadcast positions on a topic of `TOPIC_AGE_MS`. */
+/** The longest an instance waits between two sweeps of a topic of `TOPIC_AGE_MS`, each of which observes its broadcast positions. */
 const OBSERVATION_PERIOD_MS = 6_000;
 
-/** How long a run on `leaseMs` goes on once the failover is over for the claimant to observe its broadcast position past the dead-position threshold, and for two observation periods after it. */
-export function failoverRunOnMs(leaseMs: number): number {
-	return broadcastThresholdMs(leaseMs) + 2 * OBSERVATION_PERIOD_MS;
-}
-
-/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica still holds the event at the holder's count once the claimant has taken it over, and reports what the extensions the new primary answered once the holder resumed found, and each delivery repeated that the replica held settled. Every emit must settle, every stored one take effect, and the claimant keep its broadcast position. */
+/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica still holds the event at the holder's count once the claimant has taken it over, and reports what the extensions the new primary answered once the holder resumed found, and each delivery repeated that the replica held settled. The run then goes on until the holder has observed the claimant's broadcast position on the new primary twice, the dead-position threshold apart, which is what it takes to delete a dead one. Every emit must settle, every stored one take effect, and the claimant keep that position. */
 export async function failoverScenario(
 	controls: FailoverControls,
 ): Promise<FailoverEvidence> {
@@ -109,7 +103,6 @@ export async function failoverScenario(
 }
 
 class FailoverRun {
-	private readonly clock = new SystemClock();
 	private readonly codec = new JsonCodec();
 	private readonly journal = new MemoryEffectJournal();
 	private readonly handler = new HeldHandler();
@@ -124,8 +117,8 @@ class FailoverRun {
 
 	constructor(private readonly controls: FailoverControls) {
 		this.ledger = new DeliveryLedger({
-			clock: this.clock,
-			random: new SystemRandom(),
+			clock: controls.clock,
+			random: controls.random,
 			storedEvents: {
 				has: async (query) => {
 					await this.failedOver.promise;
@@ -183,6 +176,7 @@ class FailoverRun {
 			"the claimant takes the held event to its effect",
 			() => this.journal.records(HELD).length > 0,
 			this.controls.settleWithinMs,
+			this.controls.clock,
 		);
 		await this.requireReplicaHoldsHeld(receipt);
 
@@ -200,12 +194,16 @@ class FailoverRun {
 			() =>
 				this.ledger.counts(receipt, HELD).deliveries > deliveredBeforeFailover,
 			this.controls.leaseMs,
+			this.controls.clock,
 		);
 		const answeredBefore = await this.resumeHolder();
 
 		await this.requireConfirmedStored(producer.keys.slice(0, failoverEnd));
 
-		await elapsed(this.controls.runOnForMs, this.clock);
+		await elapsed(
+			broadcastThresholdMs(this.controls.leaseMs) + 2 * OBSERVATION_PERIOD_MS,
+			this.controls.clock,
+		);
 		await producer.stop();
 		await this.ledger.verify({
 			within: this.controls.settleWithinMs,
@@ -237,6 +235,7 @@ class FailoverRun {
 			"the holder's handler runs",
 			() => this.handler.running > 0,
 			this.controls.settleWithinMs,
+			this.controls.clock,
 		);
 	}
 
@@ -244,13 +243,14 @@ class FailoverRun {
 		const producer = new SteadyProducer(
 			claimant,
 			this.controls.topic,
-			this.clock,
+			this.controls.clock,
 		);
 		this.producer = producer;
 		await pollUntil(
 			"an emit is confirmed before the replica stops replicating",
 			() => this.stored(producer.keys) > 0,
 			this.controls.settleWithinMs,
+			this.controls.clock,
 		);
 		return producer;
 	}
@@ -264,12 +264,14 @@ class FailoverRun {
 			"the broker answers an extension of the resumed holder",
 			() => this.settlements.extensionsAnsweredAfter(answeredBefore).length > 0,
 			this.controls.settleWithinMs,
+			this.controls.clock,
 		);
 		this.handler.release();
 		await pollUntil(
 			"the holder acknowledges the held event",
 			() => this.settlements.acknowledgements > 0,
 			this.controls.settleWithinMs,
+			this.controls.clock,
 		);
 		return answeredBefore;
 	}

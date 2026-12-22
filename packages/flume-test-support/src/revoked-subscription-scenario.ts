@@ -1,10 +1,10 @@
 import {
 	BrokerFactory,
+	Clock,
 	ConsumerState,
 	DeliveryMode,
 	JsonCodec,
-	SystemClock,
-	SystemRandom,
+	Random,
 } from "@joaofnds/flume";
 import { BroadcastPositions } from "./broadcast-positions";
 import {
@@ -21,6 +21,8 @@ import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
 
 export interface RevokedSubscriptionControls {
+	readonly clock: Clock;
+	readonly random: Random;
 	/** The topic of the subscription whose rights the revoke takes away, and the topic of the one that keeps them. */
 	readonly topics: { readonly revoked: string; readonly kept: string };
 	/** How long each step may take. */
@@ -73,8 +75,8 @@ class RevokedSubscriptionRun {
 
 	constructor(private readonly controls: RevokedSubscriptionControls) {
 		this.ledger = new DeliveryLedger({
-			clock: new SystemClock(),
-			random: new SystemRandom(),
+			clock: controls.clock,
+			random: controls.random,
 			storedEvents: controls.storedEvents,
 		});
 	}
@@ -112,6 +114,7 @@ class RevokedSubscriptionRun {
 			"the revoked subscription ends",
 			() => this.stateOf(app, revoked).status === "terminal",
 			settleWithinMs,
+			this.controls.clock,
 		);
 		await this.taken(app, kept, AFTER);
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
@@ -140,6 +143,7 @@ class RevokedSubscriptionRun {
 			`${subscribed.topic} takes the ${key} event to its effect`,
 			() => subscribed.journal.records(key).length > 0,
 			this.controls.settleWithinMs,
+			this.controls.clock,
 		);
 	}
 

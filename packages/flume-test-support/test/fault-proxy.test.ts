@@ -8,8 +8,11 @@ import {
 	it,
 } from "bun:test";
 import net from "node:net";
+import { SystemClock } from "@joaofnds/flume";
 import { FaultProxy } from "../src/fault-proxy";
 import { pollUntil } from "../src/poll-until";
+
+const clock = new SystemClock();
 
 class EchoServer {
 	private constructor(
@@ -218,6 +221,7 @@ describe(FaultProxy, () => {
 				"the proxy dials upstream for the connection opened while stalled",
 				() => upstream.accepted() > accepted,
 				1_000,
+				clock,
 			);
 			const replies = Promise.all([
 				first.echo("one"),
@@ -420,6 +424,7 @@ describe(FaultProxy, () => {
 				"the dial is held",
 				() => proxy.connectionsHeld === 1,
 				1_000,
+				clock,
 			);
 
 			client.destroy();
@@ -428,6 +433,7 @@ describe(FaultProxy, () => {
 				"the held dial is released",
 				() => proxy.connectionsHeld === 0,
 				1_000,
+				clock,
 			);
 		});
 
@@ -440,6 +446,7 @@ describe(FaultProxy, () => {
 				"the dial is held",
 				() => proxy.connectionsHeld === 1,
 				1_000,
+				clock,
 			);
 			const before = upstream.received();
 
@@ -448,6 +455,7 @@ describe(FaultProxy, () => {
 				"the proxy reads the held connection to its end",
 				() => proxy.connectionsHeld === 0,
 				1_000,
+				clock,
 			);
 
 			expect([
@@ -464,6 +472,7 @@ describe(FaultProxy, () => {
 				"the dial is held",
 				() => proxy.connectionsHeld === 1,
 				1_000,
+				clock,
 			);
 
 			proxy.acceptNew();
