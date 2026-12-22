@@ -26,10 +26,18 @@ describe(GuardedBrokerProbe, () => {
 			"reconnected",
 		]);
 		expect(delegate.statusWatchFailures).toEqual([
-			{ name: "TypeError", message: "status stream failed" },
+			{
+				name: "TypeError",
+				message: "status stream failed",
+				stack: expect.any(String),
+			},
 		]);
 		expect(delegate.abandonedConnectionFailures).toEqual([
-			{ name: "RangeError", message: "dial refused" },
+			{
+				name: "RangeError",
+				message: "dial refused",
+				stack: expect.any(String),
+			},
 		]);
 	});
 

@@ -32,7 +32,7 @@ const calls: {
 		call: "nodeSizeUnknown",
 		invoke: (probe) => probe.nodeSizeUnknown(new Error("NOPERM")),
 		recorded: (delegate) => delegate.nodeSizeUnknownCauses,
-		expected: [{ name: "Error", message: "NOPERM" }],
+		expected: [{ name: "Error", message: "NOPERM", stack: expect.any(String) }],
 	},
 	{
 		call: "confirmUnreachable",
@@ -75,7 +75,7 @@ describe(GuardedBrokerProbe, () => {
 		probe.nodeSizeUnknown(fault);
 
 		expect(delegate.nodeSizeUnknownCauses).toEqual([
-			{ name: "Error", message: "NOPERM" },
+			{ name: "Error", message: "NOPERM", stack: expect.any(String) },
 		]);
 		expect(Object.isFrozen(delegate.nodeSizeUnknownCauses[0])).toBe(true);
 	});

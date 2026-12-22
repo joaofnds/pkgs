@@ -1499,12 +1499,20 @@ describe(Worker, () => {
 				{
 					stage: "extend",
 					handlerInvoked: true,
-					error: { name: "Error", message: "connection lost" },
+					error: {
+						name: "Error",
+						message: "connection lost",
+						stack: expect.any(String),
+					},
 				},
 				{
 					stage: "extend",
 					handlerInvoked: true,
-					error: { name: "Error", message: "connection lost" },
+					error: {
+						name: "Error",
+						message: "connection lost",
+						stack: expect.any(String),
+					},
 				},
 			]);
 		});
@@ -1560,7 +1568,11 @@ describe(Worker, () => {
 
 				it("reports the handler's failure", () => {
 					expect(probe.failedCalls.map(({ error }) => error)).toEqual([
-						{ name: "Error", message: "charge declined" },
+						{
+							name: "Error",
+							message: "charge declined",
+							stack: expect.any(String),
+						},
 					]);
 				});
 
@@ -1636,12 +1648,20 @@ describe(Worker, () => {
 				{
 					stage: "extend",
 					handlerInvoked: true,
-					error: { name: "Error", message: "connection lost" },
+					error: {
+						name: "Error",
+						message: "connection lost",
+						stack: expect.any(String),
+					},
 				},
 				{
 					stage: "extend",
 					handlerInvoked: true,
-					error: { name: "Error", message: "connection lost" },
+					error: {
+						name: "Error",
+						message: "connection lost",
+						stack: expect.any(String),
+					},
 				},
 			]);
 		});
@@ -2028,7 +2048,11 @@ describe(Worker, () => {
 		expect(probe.sweepFailedCalls).toEqual([
 			{
 				topic: { name: "user.created" },
-				error: { name: "Error", message: "NOPERM XTRIM" },
+				error: {
+					name: "Error",
+					message: "NOPERM XTRIM",
+					stack: expect.any(String),
+				},
 			},
 		]);
 	});

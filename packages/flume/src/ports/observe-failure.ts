@@ -9,9 +9,11 @@ export function observeFailure(error: unknown): FailureObservation {
 
 function observeError(error: Error): FailureObservation {
 	try {
+		const { stack } = error;
 		return Object.freeze({
 			name: String(error.name),
 			message: String(error.message),
+			...(typeof stack === "string" ? { stack } : {}),
 		});
 	} catch {
 		return thrownValue("Unreadable Error thrown");

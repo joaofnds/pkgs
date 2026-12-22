@@ -371,7 +371,11 @@ describe(Dispatcher, () => {
 						reason: "unclassified",
 						message:
 							"publish outcome unknown: unclassified (TypeError: socket closed)",
-						cause: { name: "TypeError", message: "socket closed" },
+						cause: {
+							name: "TypeError",
+							message: "socket closed",
+							stack: expect.any(String),
+						},
 					},
 				},
 			]);

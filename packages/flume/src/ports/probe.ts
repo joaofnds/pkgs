@@ -45,6 +45,7 @@ export interface DeliveryObservation {
 export interface FailureObservation {
 	readonly name: string;
 	readonly message: string;
+	readonly stack?: string;
 }
 
 export interface PublishFailureObservation extends FailureObservation {

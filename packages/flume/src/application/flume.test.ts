@@ -1913,7 +1913,11 @@ describe(Flume, () => {
 								topic: "orders",
 								namespace: "billing",
 								subscription: "charge",
-								cause: { name: "Error", message: "connection reset" },
+								cause: {
+									name: "Error",
+									message: "connection reset",
+									stack: expect.any(String),
+								},
 							},
 						]);
 					});
@@ -1959,7 +1963,11 @@ describe(Flume, () => {
 						expect(probe.topologyRereadFailures).toEqual([
 							{
 								topic: "orders",
-								cause: { name: "Error", message: "connection reset" },
+								cause: {
+									name: "Error",
+									message: "connection reset",
+									stack: expect.any(String),
+								},
 							},
 						]);
 					});
@@ -2153,7 +2161,13 @@ describe(Flume, () => {
 						await nextTurn();
 
 						expect(probe.topologyRereadFailures).toEqual([
-							{ cause: { name: "Error", message: "connection reset" } },
+							{
+								cause: {
+									name: "Error",
+									message: "connection reset",
+									stack: expect.any(String),
+								},
+							},
 						]);
 					});
 
@@ -2886,11 +2900,19 @@ describe(Flume, () => {
 							topic: "orders",
 							namespace: "billing",
 							subscription: "charge",
-							cause: { name: "Error", message: "connection reset" },
+							cause: {
+								name: "Error",
+								message: "connection reset",
+								stack: expect.any(String),
+							},
 						},
 						{
 							topic: "orders",
-							cause: { name: "Error", message: "connection reset" },
+							cause: {
+								name: "Error",
+								message: "connection reset",
+								stack: expect.any(String),
+							},
 						},
 					]);
 				});
@@ -5357,6 +5379,7 @@ describe(Flume, () => {
 						error: {
 							name: "Error",
 							message: "LOADING the dataset is loading",
+							stack: expect.any(String),
 						},
 					},
 				],
@@ -5373,7 +5396,11 @@ describe(Flume, () => {
 			await flume.stop();
 
 			expect(probe.readFailedCalls.map((call) => call.error)).toEqual([
-				{ name: "Error", message: "NOPERM CLIENT UNBLOCK" },
+				{
+					name: "Error",
+					message: "NOPERM CLIENT UNBLOCK",
+					stack: expect.any(String),
+				},
 			]);
 		});
 

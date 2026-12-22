@@ -114,6 +114,7 @@ export class LoggingProbe implements Probe {
 		return this.logger.warn("flume.failed", {
 			...this.context(sub, msg),
 			error: error.message,
+			stack: error.stack,
 		});
 	}
 

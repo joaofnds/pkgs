@@ -3,8 +3,21 @@ import { runInNewContext } from "node:vm";
 import { observeFailure } from "./observe-failure";
 
 describe(observeFailure, () => {
-	it("observes an error's name and message", () => {
-		expect(observeFailure(new TypeError("socket closed"))).toEqual({
+	it("observes an error's name, message and stack", () => {
+		const error = new TypeError("socket closed");
+
+		expect(observeFailure(error)).toEqual({
+			name: "TypeError",
+			message: "socket closed",
+			stack: error.stack,
+		});
+	});
+
+	it("observes an error that has no stack", () => {
+		const error = new TypeError("socket closed");
+		error.stack = undefined;
+
+		expect(observeFailure(error)).toStrictEqual({
 			name: "TypeError",
 			message: "socket closed",
 		});
@@ -13,7 +26,7 @@ describe(observeFailure, () => {
 	it("observes an error from another realm", () => {
 		const foreign = runInNewContext("new RangeError('out of range')");
 
-		expect(observeFailure(foreign)).toEqual({
+		expect(observeFailure(foreign)).toMatchObject({
 			name: "RangeError",
 			message: "out of range",
 		});

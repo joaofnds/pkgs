@@ -206,6 +206,7 @@ describe(GuardedProbe, () => {
 		expect(delegate.subscriptionEndings[0].cause).toEqual({
 			name: "Error",
 			message: "reset",
+			stack: expect.any(String),
 		});
 	});
 
@@ -307,6 +308,7 @@ describe(GuardedProbe, () => {
 		expect(delegate.sweepFailedCalls[0].error).toEqual({
 			name: "SweepRefusedError",
 			message: "sweep refused: permission",
+			stack: expect.any(String),
 			reason: "permission",
 		});
 	});
@@ -317,6 +319,7 @@ describe(GuardedProbe, () => {
 		expect(delegate.sweepFailedCalls[0].error).toEqual({
 			name: "Error",
 			message: "connection lost",
+			stack: expect.any(String),
 		});
 	});
 

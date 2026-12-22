@@ -202,7 +202,11 @@ describe(NatsConnectionState, () => {
 		await feed.push(new TypeError("status stream failed"));
 
 		expect(probe.statusWatchFailures).toEqual([
-			{ name: "TypeError", message: "status stream failed" },
+			{
+				name: "TypeError",
+				message: "status stream failed",
+				stack: expect.any(String),
+			},
 		]);
 	});
 });

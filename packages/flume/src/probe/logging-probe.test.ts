@@ -126,8 +126,12 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	it("logs a failure at warn with the error message", () => {
-		probe.failed(sub, message(), new Error("handler blew up"));
+	it("logs a failure at warn with the error message and where it was thrown", () => {
+		probe.failed(sub, message(), {
+			name: "TypeError",
+			message: "handler blew up",
+			stack: "TypeError: handler blew up\n    at charge (charge.ts:12:9)",
+		});
 
 		expect(logger.lines).toEqual([
 			{
@@ -140,6 +144,7 @@ describe(LoggingProbe, () => {
 					id: "1718-0",
 					deliveryCount: 1,
 					error: "handler blew up",
+					stack: "TypeError: handler blew up\n    at charge (charge.ts:12:9)",
 				},
 			},
 		]);
@@ -149,7 +154,7 @@ describe(LoggingProbe, () => {
 		probe.failed(
 			sub,
 			{ ...message(), stage: "envelope", handlerInvoked: false },
-			new Error("malformed frame"),
+			{ name: "InvalidEnvelopeError", message: "malformed frame" },
 		);
 
 		expect(logger.lines).toEqual([
