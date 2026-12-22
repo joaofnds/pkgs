@@ -144,6 +144,15 @@ const nats: BrokerProfile = {
 					throw cause;
 				}
 			},
+			pendingDeliveries: async (subscription: Subscription) => {
+				const { num_ack_pending } = await (
+					await manager()
+				).consumers.info(
+					topicStreamName(subscription.topic),
+					consumerName(subscription),
+				);
+				return num_ack_pending;
+			},
 			deleteParking: async (subscription: Subscription) => {
 				await (
 					await manager()

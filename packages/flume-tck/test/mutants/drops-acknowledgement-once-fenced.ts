@@ -1,13 +1,8 @@
-import {
-	ConsumerTerms,
-	PreparedConsumer,
-	SettlementUnconfirmedError,
-	Subscription,
-} from "@joaofnds/flume";
+import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
 import { altered } from "../../src/altered";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
-export class RefusesAcknowledgementOnceFenced extends BrokerDecorator {
+export class DropsAcknowledgementOnceFenced extends BrokerDecorator {
 	override prepare(
 		sub: Subscription,
 		terms: ConsumerTerms,
@@ -27,8 +22,7 @@ export class RefusesAcknowledgementOnceFenced extends BrokerDecorator {
 							return hold;
 						},
 						ack: async () => {
-							if (fenced) throw new SettlementUnconfirmedError();
-							await msg.ack();
+							if (!fenced) await msg.ack();
 						},
 					}),
 				);

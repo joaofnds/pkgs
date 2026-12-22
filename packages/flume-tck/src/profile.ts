@@ -44,6 +44,8 @@ export interface BrokerServer<B extends Broker = Broker> {
 		subscription: Subscription,
 		instanceId: string,
 	): Promise<boolean>;
+	/** How many deliveries of a competing subscription the broker holds unacknowledged. */
+	pendingDeliveries(subscription: Subscription): Promise<number>;
 	/** Deletes the stream that holds a competing subscription's parked messages outside flume, with what it holds. */
 	deleteParking(subscription: Subscription): Promise<void>;
 	/**
@@ -67,7 +69,7 @@ export interface BrokerProfile<B extends Broker = Broker> {
 	readonly retryLatenessMs: number;
 	/** The bound of a sweep's gap counts when no subscription reads the topic while the sweep removes. */
 	readonly gapCountBound: CountBound;
-	/** Whether the broker caps a topic's bytes. One that cannot refuses a declaration with `maxBytes`, as doc-79 states for Redis. */
+	/** Whether the broker caps a topic's bytes. One that cannot refuses a declaration with `maxBytes`. */
 	readonly capsTopicBytes: boolean;
 	server(): BrokerServer<B>;
 }

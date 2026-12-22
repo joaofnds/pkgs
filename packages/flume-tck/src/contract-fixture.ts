@@ -294,6 +294,15 @@ export class ContractFixture {
 		);
 	}
 
+	/** Resolves once the broker holds none of the competing subscription's deliveries unacknowledged, which an instance's own report of an acknowledgement cannot show. */
+	nothingPending(name: string): Promise<void> {
+		return this.poll(
+			`the broker holds no delivery of ${name} pending`,
+			async () =>
+				(await this.server.pendingDeliveries(this.subscription(name))) === 0,
+		);
+	}
+
 	deleteParking(name: string): Promise<void> {
 		return this.server.deleteParking(this.subscription(name));
 	}

@@ -62,6 +62,7 @@ export const stopCases = {
 			);
 			running.open();
 			await stopping;
+			await fixture.nothingPending("charge");
 			await live.emit(fixture.topic, 2);
 			await fixture.until(
 				"the survivor handles the later event",

@@ -111,6 +111,12 @@ export const redis: BrokerProfile = {
 				const groups = await client.xInfoGroups(stream);
 				return !groups.some(({ name }) => name === group);
 			},
+			pendingDeliveries: async (subscription: Subscription) => {
+				const { pending } = await (
+					await connected()
+				).xPending(topicStreamKey(subscription.topic), groupName(subscription));
+				return pending;
+			},
 			deleteParking: async (subscription: Subscription) => {
 				await (await connected()).del(parkingStreamKey(subscription));
 			},

@@ -147,6 +147,7 @@ export const fenceCases = {
 				holder.probe.handledCalls.length + holder.probe.ackFailedCalls.length >
 				0,
 		);
+		await fixture.nothingPending("charge");
 
 		assertClaim({
 			claim: "the paused holder's acknowledgement goes through",

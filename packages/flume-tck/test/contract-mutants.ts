@@ -26,10 +26,13 @@ import { CreatesTopicsWithoutLimits } from "./mutants/creates-topics-without-lim
 import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
 import { DeletesNoPositions } from "./mutants/deletes-no-positions";
 import { DeletesNoTopics } from "./mutants/deletes-no-topics";
+import { DropsAcknowledgementOnceFenced } from "./mutants/drops-acknowledgement-once-fenced";
+import { DropsAcksOnceStopping } from "./mutants/drops-acks-once-stopping";
 import { DropsPublishes } from "./mutants/drops-publishes";
 import { DropsRepeatedIds } from "./mutants/drops-repeated-ids";
 import { ExtendsNothing } from "./mutants/extends-nothing";
 import { FirstSubscriptionOnly } from "./mutants/first-subscription-only";
+import { ForgetsIdsAfterASecond } from "./mutants/forgets-ids-after-a-second";
 import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
 import { HandsNothingBack } from "./mutants/hands-nothing-back";
 import { IgnoresLostPositions } from "./mutants/ignores-lost-positions";
@@ -57,7 +60,6 @@ import { RecordsNoLosses } from "./mutants/records-no-losses";
 import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
 import { RedrivesToTheTopic } from "./mutants/redrives-to-the-topic";
 import { RedrivesUnreadableEntries } from "./mutants/redrives-unreadable-entries";
-import { RefusesAcknowledgementOnceFenced } from "./mutants/refuses-acknowledgement-once-fenced";
 import { RefusesAcksOnceStopping } from "./mutants/refuses-acks-once-stopping";
 import { RefusesEveryAck } from "./mutants/refuses-every-ack";
 import { RefusesExistingPositions } from "./mutants/refuses-existing-positions";
@@ -350,8 +352,8 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			"every extension the paused holder makes once it resumes finds the delivery fenced",
 	},
 	"acknowledges what a holder paused past its lease finished": {
-		decorator: () => (healthy) => new RefusesAcknowledgementOnceFenced(healthy),
-		failsOn: "the paused holder's acknowledgement goes through",
+		decorator: () => (healthy) => new DropsAcknowledgementOnceFenced(healthy),
+		failsOn: "the broker holds no delivery of charge pending",
 	},
 	"aborts a handler at its deadline and hands its delivery back": {
 		decorator: () => (healthy) => new HandsNothingBack(healthy),
@@ -531,9 +533,8 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	},
 	"acknowledges a handler that finishes while its instance stops, so no instance runs its event again":
 		{
-			decorator: () => (healthy) => new RefusesAcksOnceStopping(healthy),
-			failsOn:
-				"the stopping instance reports the event it finished handled, and the survivor handles only the later one",
+			decorator: () => (healthy) => new DropsAcksOnceStopping(healthy),
+			failsOn: "the broker holds no delivery of charge pending",
 		},
 	"hands a competing delivery whose handler still runs at the stop cutoff to a surviving instance as its next attempt":
 		{
@@ -876,6 +877,13 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 					);
 			},
 			failsOn: "an emit of the same id after the window is stored",
+		},
+	"stores an event emitted again inside its topic's window once after a shorter window has ended":
+		{
+			decorator: () => (healthy) => healthy,
+			server: () => new ForgetsIdsAfterASecond({ clock: new SystemClock() }),
+			failsOn:
+				"an event emitted again once a shorter window on another topic has ended is still stored once",
 		},
 	"stores one event id emitted by two namespaces twice with deduplication on": {
 		decorator: () => {

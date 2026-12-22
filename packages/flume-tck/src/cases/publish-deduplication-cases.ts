@@ -11,9 +11,10 @@ const EVENT_ID = "x";
 async function startedOwner(
 	fixture: ContractFixture,
 	deduplicationWindowMs: number,
+	topic = fixture.topic,
 ): Promise<void> {
 	const owner = fixture.instance();
-	owner.topic(fixture.topic, {
+	owner.topic(topic, {
 		retention: Retention.window({ maxAgeMs: HOUR_MS }),
 		deduplicationWindowMs,
 	});
@@ -78,6 +79,33 @@ export const publishDeduplicationCases = {
 				},
 				{ afterMs: SHORT_WINDOW_MS },
 			);
+		},
+
+	"stores an event emitted again inside its topic's window once after a shorter window has ended":
+		async (fixture: ContractFixture) => {
+			const shorter = `${fixture.topic}.shorter`;
+			await startedOwner(fixture, LONG_WINDOW_MS);
+			await startedOwner(fixture, SHORT_WINDOW_MS, shorter);
+			const producer = await startedProducer(fixture, { deduplication: true });
+			await producer.emit(fixture.topic, 1, { id: EVENT_ID });
+			await producer.emit(shorter, 1, { id: EVENT_ID });
+
+			await fixture.poll(
+				"the shorter window ends",
+				async () => {
+					await producer.emit(shorter, 1, { id: EVENT_ID });
+					return (await fixture.topicLength(shorter)) === 2;
+				},
+				{ afterMs: SHORT_WINDOW_MS },
+			);
+			await producer.emit(fixture.topic, 1, { id: EVENT_ID });
+
+			assertClaim({
+				claim:
+					"an event emitted again once a shorter window on another topic has ended is still stored once",
+				actual: await fixture.topicLength(),
+				expected: 1,
+			});
 		},
 
 	"stores one event id emitted by two namespaces twice with deduplication on":
