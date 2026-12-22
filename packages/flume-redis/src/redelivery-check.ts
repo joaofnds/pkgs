@@ -12,10 +12,10 @@ export class RedeliveryCheck {
 
 	constructor(private readonly clock: Clock) {}
 
-	get due(): boolean {
-		return (
-			this.clock.monotonicNow() - this.lastAtMs >= REDELIVERY_CHECK_PERIOD_MS
-		);
+	/** How long until it asks again, in whole milliseconds, and 0 once it is due. */
+	get dueInMs(): number {
+		const elapsedMs = this.clock.monotonicNow() - this.lastAtMs;
+		return Math.max(0, Math.ceil(REDELIVERY_CHECK_PERIOD_MS - elapsedMs));
 	}
 
 	checked(): void {

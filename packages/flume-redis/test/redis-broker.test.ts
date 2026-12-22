@@ -86,6 +86,7 @@ import { ACKNOWLEDGED_TRIM_PERIOD_MS } from "../src/acknowledged-trim";
 import { ParkWaitExceededError, redisBroker } from "../src/index";
 import { REDELIVERY_CHECK_PERIOD_MS } from "../src/redelivery-check";
 import {
+	READ_BLOCK_MS,
 	READ_SOCKET_TIMEOUT_MS,
 	RedisConnection,
 } from "../src/redis-connection";
@@ -2690,6 +2691,37 @@ describe("RedisBroker", () => {
 					"every entry is delivered",
 					() => delivered.length === 3,
 					10_000,
+					systemClock,
+				);
+
+				expect(delivered[1]).toBe(claimable);
+			});
+
+			it("claims it within a second or so when its topic holds no new entry", async () => {
+				const topic = uniqueTopic();
+				const { broker, sub } = await subscribed(topic, 1);
+				await publishEach(broker, topic, ["held"]);
+				const delivered: string[] = [];
+				const release = Promise.withResolvers<void>();
+				consumers.push(
+					await consume(broker, sub, async (msg) => {
+						delivered.push(msg.id);
+						await release.promise;
+					}),
+				);
+				await pollUntil(
+					"the first entry is held",
+					() => delivered.length === 1,
+					10_000,
+					systemClock,
+				);
+				const claimable = await abandoned(broker, topic);
+
+				release.resolve();
+				await pollUntil(
+					"it is claimed well before a blocking read ends",
+					() => delivered.length === 2,
+					READ_BLOCK_MS - 1_000,
 					systemClock,
 				);
 

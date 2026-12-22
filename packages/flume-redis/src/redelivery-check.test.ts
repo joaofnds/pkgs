@@ -9,19 +9,27 @@ describe(RedeliveryCheck, () => {
 	it("is due before the first check", () => {
 		const check = new RedeliveryCheck(new FakeClock());
 
-		expect(check.due).toBe(true);
+		expect(check.dueInMs).toBe(0);
 	});
 
-	it("is not due again until a period after the last check", () => {
+	it("is due again a period after the last check", () => {
 		const clock = new FakeClock();
 		const check = new RedeliveryCheck(clock);
 		clock.advance(REDELIVERY_CHECK_PERIOD_MS);
 		check.checked();
 
-		clock.advance(REDELIVERY_CHECK_PERIOD_MS - 1);
-		const justBefore = check.due;
-		clock.advance(1);
+		clock.advance(REDELIVERY_CHECK_PERIOD_MS);
 
-		expect([justBefore, check.due]).toEqual([false, true]);
+		expect(check.dueInMs).toBe(0);
+	});
+
+	it("rounds what is left of a period up to a whole millisecond", () => {
+		const clock = new FakeClock();
+		const check = new RedeliveryCheck(clock);
+		check.checked();
+
+		clock.advance(REDELIVERY_CHECK_PERIOD_MS - 0.5);
+
+		expect(check.dueInMs).toBe(1);
 	});
 });

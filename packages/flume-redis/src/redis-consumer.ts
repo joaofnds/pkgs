@@ -121,10 +121,7 @@ export class RedisConsumer implements PreparedConsumer {
 			}
 
 			try {
-				const left = this.redeliveries.due
-					? await this.takeRedeliveries(free)
-					: free;
-				if (left > 0) this.dispatchAll(await this.readTopic(left));
+				await this.readOnce(free);
 				failedReads = 0;
 			} catch (cause) {
 				if (isErrorCode(cause, "NOGROUP")) {
@@ -141,6 +138,18 @@ export class RedisConsumer implements PreparedConsumer {
 				}
 			}
 		}
+	}
+
+	/** A read that skips the check waits only until the check is due, since a longer one would put it off. */
+	private async readOnce(free: number): Promise<void> {
+		const { dueInMs } = this.redeliveries;
+		if (dueInMs > 0) {
+			await this.readTopic(free, dueInMs);
+			return;
+		}
+
+		const left = await this.takeRedeliveries(free);
+		if (left > 0) await this.readTopic(left, READ_BLOCK_MS);
 	}
 
 	/** Resolves the slots left free. With none left more may wait, so the check stays due. */
@@ -195,9 +204,9 @@ export class RedisConsumer implements PreparedConsumer {
 		this.owner.fail(reason, cause);
 	}
 
-	private async readTopic(free: number): Promise<RedisDeliveredMessage[]> {
+	private async readTopic(free: number, blockMs: number): Promise<void> {
 		this.readerId ??= await this.reader.clientId();
-		return this.topic.readNew(free, { BLOCK: READ_BLOCK_MS });
+		this.dispatchAll(await this.topic.readNew(free, { BLOCK: blockMs }));
 	}
 
 	private dispatchAll(batch: readonly RedisDeliveredMessage[]): number {
