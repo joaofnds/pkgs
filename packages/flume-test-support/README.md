@@ -162,9 +162,9 @@ fails, `verify` fails with the problem `unsettled-outcome`.
 ## Fault scenarios
 
 `deliveryEvidenceScenario`, `faultUnderLoadScenario`, `pausedHolderScenario`,
-`pausedBroadcastScenario`, `revokedSubscriptionScenario` and
-`deletedTopologyScenario` run a whole fault
-against an adapter and check it with a `DeliveryLedger`. The adapter supplies
+`pausedBroadcastScenario`, `revokedSubscriptionScenario`,
+`deletedTopologyScenario`, `failoverScenario` and `longOutageScenario` run a
+whole fault against an adapter and check it with a `DeliveryLedger`. The adapter supplies
 the broker and the fault, so each adapter's suite names the variants it runs and
 every runtime runs the same ones.
 
@@ -278,6 +278,29 @@ kept one must stay running and take an event emitted afterwards.
 The deleted-topology scenario runs a subscription until it takes an event, and
 `deleteTopology` deletes the topic's stream and the subscription's group apart
 from flume. The subscription must end as lost and report a gap of unknown size.
+
+The failover scenario checks what survives when a broker loses its primary and a
+replica that had stopped replicating takes over. A holder and a claimant run one
+subscription, each through its own endpoint, while the claimant emits all the
+time. The run stops replication while the holder's handler holds an event, stalls
+the holder until the claimant has taken the event to its effect, and calls
+`failover`. The replica still shows the event as the holder's, so the new primary
+must deliver it again within a lease. The run fails when the new primary lacks an
+emit the old one confirmed, or removes the claimant's broadcast position.
+`evidence.extensionsAfterFailover` lists what the holder's extensions found once
+it resumed, and `evidence.repeatedAfterSettling` names each event delivered again
+although the replica held it settled. The broker must confirm an emit only once
+the replica has it, as `redisBroker({ confirm: { replicas: 1 } })` does.
+`settleWithinMs` bounds each step and must exceed the lease.
+
+The long outage scenario checks that an instance's memory stays bounded while its
+broker is unreachable. It fills every slot of a subscription, calls `cut`, and
+emits a full publish window each second for `outageMs`.
+`evidence.heapSamples` holds what `heapAfterCollection` returned at the end of
+each `sampleEveryMs`, for the test to compare, and `evidence.outageOutcomes`
+counts how those emits settled. After `restore`, every emit confirmed before the
+outage must take effect and the broker must still hold the broadcast position, so
+the lease must keep the broadcast threshold, three leases, past the outage.
 
 Each returns what it saw, so the test asserts outside any `finally`. When the
 run fails and stopping it fails too, both reject together in an
