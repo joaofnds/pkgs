@@ -39,6 +39,7 @@ import {
 	WorkerAlreadyStartedError,
 	WorkerStopFailedError,
 } from "../index";
+import { Random } from "../ports/random";
 import { anError } from "../test-support/an-error";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
@@ -218,6 +219,7 @@ describe(Worker, () => {
 			consumer?: Consumer;
 			codec?: Codec;
 			clock?: Clock;
+			random?: Random;
 		} = {},
 	): Worker {
 		const w = new Worker({
@@ -225,7 +227,7 @@ describe(Worker, () => {
 			codec: props.codec ?? codec,
 			clock: props.clock ?? clock,
 			serverClock: new ServerClock(broker.topology, clock),
-			random: new FakeRandom(midJitter),
+			random: props.random ?? new FakeRandom(midJitter),
 			probe: props.probe ?? probe,
 			lost: () => {},
 		});
@@ -704,7 +706,7 @@ describe(Worker, () => {
 			});
 		}
 
-		it("sets a broadcast redelivery aside and settles the message with the running handler's acknowledgement", async () => {
+		it("sets a broadcast redelivery aside and acknowledges it once the running handler succeeds", async () => {
 			const sub = heldUntilReleased(DeliveryMode.Broadcast);
 			await running(sub);
 			const first = broker.deliverFresh(sub, {
@@ -726,8 +728,8 @@ describe(Worker, () => {
 				redelivery: settlementOf(redelivery),
 			}).toEqual({
 				runs: 1,
-				first: { acked: true, nacked: false, parked: false },
-				redelivery: { acked: false, nacked: false, parked: false },
+				first: { acked: false, nacked: false, parked: false },
+				redelivery: { acked: true, nacked: false, parked: false },
 			});
 		});
 
@@ -2427,31 +2429,132 @@ describe(Worker, () => {
 		expect(msgTwo.acked).toBe(false);
 	});
 
-	describe("when the ack fails after a successful handler", () => {
+	describe("when the broker does not confirm the ack after a successful handler", () => {
 		const ackError = new Error("ack rejected");
+		const LONGEST_RETRY_DELAY_MS = 500;
+		let sub: Subscription;
+		let w: Worker;
+		let pending: Promise<FakeDeliveredMessage>;
+		let msg: FakeDeliveredMessage;
 
-		it("leaves the delivery unacknowledged for the broker to deliver again", async () => {
-			const sub = subscription();
-			await running(sub);
+		async function unconfirmed({
+			delivery = DeliveryMode.Competing,
+			...props
+		}: Parameters<typeof worker>[0] & { delivery?: DeliveryMode } = {}) {
+			const consumer = new CapturingConsumer(broker);
+			sub = subscription({ delivery });
+			w = await running(sub, { ...props, consumer });
 			broker.failAcksWith(ackError);
-
-			const msg = await broker.deliverFresh(sub, {
+			pending = broker.deliverFresh(sub, {
 				id: "1",
 				body: envelopeBytes({ x: 1 }),
 			});
+			await nextTurn();
+			msg = consumer.delivered[0];
+		}
 
-			expect([msg.acked, msg.nacked]).toEqual([false, false]);
+		async function leasePasses(): Promise<void> {
+			await advanceInSteps(clock, {
+				steps: DEFAULT_LEASE_MS / LONGEST_RETRY_DELAY_MS,
+				stepMs: LONGEST_RETRY_DELAY_MS,
+			});
+		}
+
+		it("sends the acknowledgement again until the broker confirms it, and runs the handler once", async () => {
+			await unconfirmed();
+			clock.advance(LONGEST_RETRY_DELAY_MS);
+			await nextTurn();
+			msg.failAckWith(undefined);
+
+			clock.advance(LONGEST_RETRY_DELAY_MS);
+			await pending;
+
+			expect({
+				settlement: settlementOf(msg),
+				runs: handler.events.length,
+				handled: probe.handledCalls.length,
+				ackFailed: probe.ackFailedCalls,
+			}).toEqual({
+				settlement: { acked: true, nacked: false, parked: false },
+				runs: 1,
+				handled: 1,
+				ackFailed: [],
+			});
 		});
 
-		it("reports ackFailed instead of handled or failed", async () => {
-			const sub = subscription();
-			await running(sub);
-			broker.failAcksWith(ackError);
+		it.each([
+			{ fraction: 0, delayMs: 250 },
+			{ fraction: 0.5, delayMs: 375 },
+		])(
+			"waits $delayMs ms before it sends the acknowledgement again when chance picks $fraction",
+			async ({ fraction, delayMs }) => {
+				await unconfirmed({ random: new FakeRandom(fraction) });
+				msg.failAckWith(undefined);
 
-			await broker.deliverFresh(sub, {
+				clock.advance(delayMs - 1);
+				await nextTurn();
+				const early = msg.acked;
+				clock.advance(1);
+				await pending;
+
+				expect({ early, due: msg.acked }).toEqual({ early: false, due: true });
+			},
+		);
+
+		it("sets a broadcast redelivery aside while it sends the acknowledgement again", async () => {
+			await unconfirmed({ delivery: DeliveryMode.Broadcast });
+
+			await broker.redeliver(sub, {
 				id: "1",
 				body: envelopeBytes({ x: 1 }),
+				count: 2,
 			});
+
+			expect(handler.events).toHaveLength(1);
+		});
+
+		it("acknowledges the broadcast redelivery it set aside once a lease has passed", async () => {
+			await unconfirmed({ delivery: DeliveryMode.Broadcast });
+			broker.failAcksWith(undefined);
+			const redelivery = await broker.redeliver(sub, {
+				id: "1",
+				body: envelopeBytes({ x: 1 }),
+				count: 2,
+			});
+
+			await leasePasses();
+			await pending;
+
+			expect({
+				runs: handler.events.length,
+				redelivery: settlementOf(redelivery),
+				handled: probe.handledCalls.length,
+				ackFailed: probe.ackFailedCalls,
+			}).toEqual({
+				runs: 1,
+				redelivery: { acked: true, nacked: false, parked: false },
+				handled: 1,
+				ackFailed: [],
+			});
+		});
+
+		it("leaves the delivery unacknowledged for the broker to deliver again once a lease has passed", async () => {
+			await unconfirmed();
+
+			await leasePasses();
+
+			expect(settlementOf(await pending)).toEqual({
+				acked: false,
+				nacked: false,
+				parked: false,
+			});
+		});
+
+		it("reports ackFailed once a lease has passed, instead of handled or failed", async () => {
+			await unconfirmed();
+
+			await leasePasses();
+			await pending;
 
 			expect(handler.events).toHaveLength(1);
 			expect(probe.ackFailedCalls).toMatchObject([
@@ -2461,17 +2564,29 @@ describe(Worker, () => {
 			expect(probe.handledCalls).toHaveLength(0);
 		});
 
+		it("gives up at the stop cutoff", async () => {
+			await unconfirmed();
+
+			await w.stop(AbortSignal.abort());
+
+			expect(probe.ackFailedCalls).toHaveLength(1);
+		});
+
+		it("gives up once the subscription has ended", async () => {
+			await unconfirmed();
+
+			w.refuse(sub, new TopologyReadRefusedError("permission"));
+			await pending;
+
+			expect(probe.ackFailedCalls).toHaveLength(1);
+		});
+
 		it("leaves the delivery unacknowledged when the probe throws too", async () => {
-			const sub = subscription();
-			await running(sub, { probe: new ThrowingProbe() });
-			broker.failAcksWith(ackError);
+			await unconfirmed({ probe: new ThrowingProbe() });
 
-			const msg = await broker.deliverFresh(sub, {
-				id: "1",
-				body: envelopeBytes({ x: 1 }),
-			});
+			await leasePasses();
 
-			expect(msg.acked).toBe(false);
+			expect((await pending).acked).toBe(false);
 		});
 	});
 
@@ -2636,10 +2751,12 @@ describe(Worker, () => {
 			await running(sub, { probe: order, consumer: order.observe(broker) });
 			broker.failAcksWith(new Error("ack rejected"));
 
-			await broker.deliverFresh(sub, {
+			const pending = broker.deliverFresh(sub, {
 				id: "1",
 				body: envelopeBytes({ x: 1 }),
 			});
+			await advanceInSteps(clock, { steps: 2, stepMs: DEFAULT_LEASE_MS });
+			await pending;
 
 			expect(order.calls).toEqual([
 				{ call: "ackFailed", acked: false, nacked: false },

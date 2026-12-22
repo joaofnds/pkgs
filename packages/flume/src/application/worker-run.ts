@@ -244,11 +244,12 @@ export class WorkerRun {
 			if (!this.open) await this.activation.promise;
 			if (!binding.acceptsDelivery) return this.handBackUnrun(binding.sub, msg);
 
-			await binding.runUnlessRunning(msg, () =>
+			await binding.runUnlessRunning(msg, (lastCopy) =>
 				this.process({
 					sub: binding.sub,
 					terms: governing,
 					msg,
+					lastCopy,
 					signal: binding.signal,
 					cutoff: this.cut.signal,
 					dropped: () => binding.countDropped(),

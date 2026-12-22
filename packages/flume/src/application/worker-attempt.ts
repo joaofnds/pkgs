@@ -11,6 +11,7 @@ import { meetsRetentionDeadline } from "../domain/retention-deadline";
 import { retryDelayMs } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { UnsupportedEnvelopeVersionError } from "../domain/unsupported-envelope-version-error";
+import { pause } from "../mechanism/pause";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
 import { DeliveredMessage, Hold } from "../ports/consumer";
@@ -18,6 +19,7 @@ import { DeliveryStage } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
 import { Random } from "../ports/random";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
+import { acknowledge } from "./acknowledge";
 import { AttemptDelivery } from "./attempt-delivery";
 import { AttemptServices } from "./attempt-services";
 import { GoverningTerms } from "./governing-terms";
@@ -40,6 +42,7 @@ export class WorkerAttempt {
 	private readonly msg: DeliveredMessage;
 	private readonly signal: AbortSignal;
 	private readonly cutoff: AbortSignal;
+	private readonly lastCopy: () => DeliveredMessage;
 	private readonly dropped: () => void;
 	private readonly codec: Codec;
 	private readonly clock: Clock;
@@ -57,6 +60,7 @@ export class WorkerAttempt {
 		this.msg = delivery.msg;
 		this.signal = delivery.signal;
 		this.cutoff = delivery.cutoff;
+		this.lastCopy = delivery.lastCopy;
 		this.dropped = delivery.dropped;
 		this.codec = services.codec;
 		this.clock = services.clock;
@@ -255,16 +259,9 @@ export class WorkerAttempt {
 	private async holdFor(delayMs: number): Promise<void> {
 		this.extension.hold();
 		try {
-			await new Promise<void>((resolve) => {
-				const ended = AbortSignal.any([this.signal, this.cutoff]);
-				const wake = () => {
-					cancel();
-					ended.removeEventListener("abort", wake);
-					resolve();
-				};
-				const cancel = this.clock.after(delayMs, wake);
-				ended.addEventListener("abort", wake, { once: true });
-				if (ended.aborted) wake();
+			await pause(delayMs, {
+				clock: this.clock,
+				signals: [this.signal, this.cutoff],
 			});
 		} finally {
 			this.extension.release();
@@ -344,7 +341,12 @@ export class WorkerAttempt {
 	private async ack(): Promise<boolean> {
 		try {
 			this.assertCanSettle();
-			await this.msg.ack();
+			await acknowledge(this.lastCopy, {
+				leaseMs: this.terms.leaseMs,
+				clock: this.clock,
+				random: this.random,
+				signals: [this.signal, this.cutoff],
+			});
 			return true;
 		} catch (error) {
 			this.probe.ackFailed(this.report, error);

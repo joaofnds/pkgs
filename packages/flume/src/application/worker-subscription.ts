@@ -52,7 +52,8 @@ export class WorkerSubscription {
 	private closing?: Promise<void>;
 	private pulling?: Promise<void>;
 	private droppedCount = 0;
-	private readonly running = new Set<string>();
+	/** The last copy the broker gave out of each broadcast message whose handler runs, by message id. */
+	private readonly running = new Map<string, DeliveredMessage>();
 	private readonly deliveries = new InFlightWork();
 	readonly observation: SubscriptionHealth;
 
@@ -98,14 +99,16 @@ export class WorkerSubscription {
 
 	async runUnlessRunning(
 		msg: DeliveredMessage,
-		run: () => Promise<void>,
+		run: (lastCopy: () => DeliveredMessage) => Promise<void>,
 	): Promise<void> {
-		if (this.sub.delivery !== DeliveryMode.Broadcast) return run();
-		if (this.running.has(msg.id)) return;
+		if (this.sub.delivery !== DeliveryMode.Broadcast) return run(() => msg);
 
-		this.running.add(msg.id);
+		const repeated = this.running.has(msg.id);
+		this.running.set(msg.id, msg);
+		if (repeated) return;
+
 		try {
-			await run();
+			await run(() => this.running.get(msg.id) ?? msg);
 		} finally {
 			this.running.delete(msg.id);
 		}
