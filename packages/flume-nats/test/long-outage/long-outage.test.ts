@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import {
-	PUBLISH_WINDOW_MAX_BYTES,
-	PUBLISH_WINDOW_MAX_COUNT,
-} from "@joaofnds/flume/testing";
+import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/testing";
 import { FaultProxy, longOutageScenario } from "@joaofnds/flume-test-support";
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import { connect, NatsConnection } from "@nats-io/transport-node";
@@ -24,6 +21,8 @@ const SAMPLE_EVERY_MS = 60_000;
 const LEASE_MS = 240_000;
 /** The client dials again within its longest reconnect delay, 10 s, once the server answers, and the instance's consumers resume. */
 const SETTLE_WITHIN_MS = 30_000;
+/** An event id has 36 characters, so a client that kept the id of each emit it refused would keep more than this for each. */
+const EVENT_ID_BYTES = 36;
 
 describe("NatsBroker across a long outage", () => {
 	let inspector: NatsConnection;
@@ -37,7 +36,7 @@ describe("NatsBroker across a long outage", () => {
 	afterAll(() => inspector.close());
 
 	it(
-		"keeps the heap within one publish window over ten minutes unreachable under publish load and loses no confirmed message",
+		"keeps nothing of the emits it refuses over ten minutes unreachable, and delivers what waited and what comes after",
 		async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 
@@ -61,25 +60,14 @@ describe("NatsBroker across a long outage", () => {
 				restore: () => proxy.acceptNew(),
 			});
 
-			console.log(
-				`heap after collection at the end of each minute of the outage, in bytes: ${evidence.heapSamples.join(", ")}`,
-			);
-			const [, second] = evidence.heapSamples;
-			const last = evidence.heapSamples.at(-1);
-			expect({
-				heapGrowthWithinOneWindow:
-					last !== undefined &&
-					second !== undefined &&
-					last - second <= PUBLISH_WINDOW_MAX_BYTES,
-				outageOutcomes: evidence.outageOutcomes,
-				heldSlots: evidence.heldSlots,
-			}).toEqual({
-				heapGrowthWithinOneWindow: true,
+			expect(evidence).toEqual({
+				keptPerRefusedEmitBytes: expect.any(Number),
 				outageOutcomes: {
 					disconnected: (OUTAGE_MS / 1_000) * PUBLISH_WINDOW_MAX_COUNT,
 				},
 				heldSlots: 4,
 			});
+			expect(evidence.keptPerRefusedEmitBytes).toBeLessThan(EVENT_ID_BYTES);
 		},
 		OUTAGE_MS + 3 * 60_000,
 	);

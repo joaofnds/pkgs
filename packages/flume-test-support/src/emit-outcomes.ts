@@ -8,8 +8,12 @@ export function outcomeOf(emit: Promise<void>): Promise<string> {
 	);
 }
 
-export function tally(outcomes: readonly string[]): Record<string, number> {
-	const counts: Record<string, number> = {};
+/** How often each outcome came, added to what `counted` holds. */
+export function tally(
+	outcomes: readonly string[],
+	counted: Readonly<Record<string, number>> = {},
+): Record<string, number> {
+	const counts = { ...counted };
 	for (const outcome of outcomes) counts[outcome] = (counts[outcome] ?? 0) + 1;
 	return counts;
 }

@@ -8,7 +8,7 @@ import { LongOutageControls } from "../src/long-outage-scenario";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 import { serverPendingDeliveries } from "./server-pending-deliveries";
 
-/** Runs the scenario on a fake server through an outage of two sample periods, where the cut drops every connection. */
+/** Runs the scenario on a fake server through an outage of three sample periods, where the cut drops every connection. */
 export function serverLongOutageControls(
 	server: FakeServer,
 	clock: FakeClock,
@@ -19,7 +19,7 @@ export function serverLongOutageControls(
 		random: new FakeRandom(),
 		topic: "orders",
 		leaseMs: 5_000,
-		outageMs: 2_000,
+		outageMs: 3_000,
 		sampleEveryMs: 1_000,
 		settleWithinMs: 2_000,
 		broker: (instance) => {

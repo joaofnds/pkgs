@@ -326,15 +326,18 @@ confirm an emit only once the replica has it, as
 `redisBroker({ confirm: { replicas: 1 } })` does. `settleWithinMs` bounds every
 other wait for a step and must exceed the lease.
 
-The long outage scenario checks that an instance's memory stays bounded while its
-broker is unreachable. It fills every slot of a subscription, calls `cut`, and
-emits a full publish window each second for `outageMs`, which must be a whole
-number of sample periods and at least two. `evidence.heapSamples` holds what
-`heapAfterCollection` returned at the end of each `sampleEveryMs`, a whole number
-of seconds, for the test to compare. `evidence.outageOutcomes` counts how those
-emits settled, and one that was stored fails the run. After `restore`, every emit confirmed before the
-outage must take effect and the broker must still hold the broadcast position, so
-the lease must keep the broadcast threshold, three leases, past the outage.
+The long outage scenario checks that an instance keeps nothing of the emits it
+refuses while its broker is unreachable, and goes on consuming afterwards. It fills
+every slot of a subscription, leaves as many events waiting at the broker, calls
+`cut`, and emits a full publish window each second for `outageMs`, which must be a
+whole number of sample periods and at least three. The run reads
+`heapAfterCollection` at the end of each `sampleEveryMs`, a whole number of seconds,
+and `evidence.keptPerRefusedEmitBytes` holds how much the heap grew for each emit
+between the second reading and the last. `evidence.outageOutcomes` counts how those
+emits settled, and one that was stored fails the run. After `restore`, the broker
+must confirm an emit, that event and every one confirmed before the outage must take
+effect, and the broker must still hold the broadcast position, so the lease must keep
+the broadcast threshold, three leases, past the outage.
 
 Each returns what it saw, so the test asserts outside any `finally`. When the
 run fails and stopping it fails too, both reject together in an

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
+import { elapsed } from "../src/elapsed";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { longOutageScenario } from "../src/long-outage-scenario";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
+import { LostEventsError } from "../src/lost-events-error";
 import { overridingSettlements } from "../src/overriding-settlements";
 import { tappedBroker } from "../src/tapped-broker";
 import { anError } from "./an-error";
@@ -13,10 +15,16 @@ import { repeatingDeliveries } from "./repeating-deliveries";
 import { runOnClock } from "./run-on-clock";
 import { serverLongOutageControls } from "./server-long-outage-controls";
 import { SettledRepeat } from "./settled-repeat";
+import { withholdingDeliveries } from "./withholding-deliveries";
 
 const PUBLISH_WINDOW = 64;
-/** The ids the server gives the first two events it stores. */
-const FIRST_ID = "1";
+/** The slots of the competing subscription, as many as the events the run emits first. */
+const SLOTS = 4;
+/** Longer than the run takes to see every slot held. */
+const ACKNOWLEDGED_AFTER_MS = 500;
+/** The id the controls' random gives the only instance. */
+const FIRST_INSTANCE_ID = "0001020304050607";
+/** The id the server gives the second event it stores. */
 const SECOND_ID = "2";
 
 describe(longOutageScenario, () => {
@@ -28,23 +36,20 @@ describe(longOutageScenario, () => {
 		server = new FakeServer({ clock });
 	});
 
-	it("samples the heap after a collection once per sample period of the outage", async () => {
+	it("reports what the heap kept for each emit refused between the second sample and the last", async () => {
 		const controls = serverLongOutageControls(server, clock);
-		let samples = 0;
+		const samples = [0, 1_000, 5_000, 1_000 + 2 * PUBLISH_WINDOW * 7];
 
-		const { heapSamples } = await runOnClock(
+		const { keptPerRefusedEmitBytes } = await runOnClock(
 			clock,
 			longOutageScenario({
 				...controls,
-				outageMs: 3 * controls.sampleEveryMs,
-				heapAfterCollection: () => {
-					samples += 1;
-					return samples;
-				},
+				outageMs: samples.length * controls.sampleEveryMs,
+				heapAfterCollection: () => samples.shift() ?? Number.NaN,
 			}),
 		);
 
-		expect(heapSamples).toEqual([1, 2, 3]);
+		expect(keptPerRefusedEmitBytes).toBe(7);
 	});
 
 	it("emits a publish window each second of the outage and has every emit refused as disconnected", async () => {
@@ -53,19 +58,16 @@ describe(longOutageScenario, () => {
 			longOutageScenario(serverLongOutageControls(server, clock)),
 		);
 
-		expect(outageOutcomes).toEqual({ disconnected: 2 * PUBLISH_WINDOW });
+		expect(outageOutcomes).toEqual({ disconnected: 3 * PUBLISH_WINDOW });
 	});
 
-	it("holds every slot through the outage with an emit confirmed before it", async () => {
-		const { confirmedBeforeOutage, heldSlots } = await runOnClock(
+	it("holds every slot through the outage", async () => {
+		const { heldSlots } = await runOnClock(
 			clock,
 			longOutageScenario(serverLongOutageControls(server, clock)),
 		);
 
-		expect({ confirmedBeforeOutage, heldSlots }).toEqual({
-			confirmedBeforeOutage: 4,
-			heldSlots: 4,
-		});
+		expect(heldSlots).toBe(SLOTS);
 	});
 
 	it("lets the broker deliver again what its handlers hold past the lease", async () => {
@@ -83,7 +85,7 @@ describe(longOutageScenario, () => {
 							if (sub.name !== "receipt") return message;
 							if (message.deliveryCount > 1)
 								firstRedelivered.resolve(message.id);
-							if (message.id === FIRST_ID) return message;
+							if (message.id !== SECOND_ID) return message;
 
 							return overridingSettlements(message, {
 								ack: async () => {
@@ -99,7 +101,7 @@ describe(longOutageScenario, () => {
 		expect(await firstRedelivered.promise).toBe(SECOND_ID);
 	});
 
-	describe("when the outage is shorter than two sample periods", () => {
+	describe("when the outage is shorter than three sample periods", () => {
 		it("refuses to run", async () => {
 			const controls = serverLongOutageControls(server, clock);
 
@@ -108,7 +110,7 @@ describe(longOutageScenario, () => {
 					clock,
 					longOutageScenario({
 						...controls,
-						outageMs: controls.sampleEveryMs,
+						outageMs: 2 * controls.sampleEveryMs,
 					}),
 				),
 			);
@@ -126,7 +128,7 @@ describe(longOutageScenario, () => {
 					clock,
 					longOutageScenario({
 						...controls,
-						outageMs: 2.5 * controls.sampleEveryMs,
+						outageMs: 3.5 * controls.sampleEveryMs,
 					}),
 				),
 			);
@@ -163,6 +165,110 @@ describe(longOutageScenario, () => {
 		);
 	});
 
+	describe("when the broker takes an acknowledgement only some time after its event took effect", () => {
+		it("cuts the broker once it holds nothing of the broadcast subscription's pending", async () => {
+			const controls = serverLongOutageControls(server, clock);
+			let pendingAtCut: Promise<number> | undefined;
+
+			await runOnClock(
+				clock,
+				longOutageScenario({
+					...controls,
+					broker: (instance) =>
+						tappedBroker(controls.broker(instance), {
+							delivered: (_sub, message) =>
+								overridingSettlements(message, {
+									ack: async () => {
+										await elapsed(ACKNOWLEDGED_AFTER_MS, clock);
+										await message.ack();
+									},
+								}),
+						}),
+					cut: () => {
+						pendingAtCut = controls.pending.count({
+							topic: controls.topic,
+							namespace: "long-outage",
+							subscription: "cache",
+							instanceId: FIRST_INSTANCE_ID,
+						});
+						controls.cut();
+					},
+				}),
+			);
+
+			expect(await pendingAtCut).toBe(0);
+		});
+	});
+
+	describe("when the broadcast subscription is delivered only the first events before the outage", () => {
+		it("fails the run before it cuts the broker", async () => {
+			const controls = serverLongOutageControls(server, clock);
+			let delivered = 0;
+			let cuts = 0;
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					longOutageScenario({
+						...controls,
+						broker: withholdingDeliveries(
+							controls.broker,
+							({ name }) => name === "cache" && ++delivered > SLOTS,
+						),
+						pending: { count: async () => 0 },
+						cut: () => {
+							cuts += 1;
+							controls.cut();
+						},
+					}),
+				),
+			);
+
+			expect([failure, cuts]).toEqual([
+				anError(ConditionUnmetError, {
+					condition:
+						"the broadcast subscription takes every event to its effect",
+				}),
+				0,
+			]);
+		});
+	});
+
+	describe("when a subscription is delivered nothing once the broker returns", () => {
+		it("fails the run with the events that waited at the broker and the one emitted since", async () => {
+			const controls = serverLongOutageControls(server, clock);
+			let returned = false;
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					longOutageScenario({
+						...controls,
+						broker: withholdingDeliveries(
+							controls.broker,
+							({ name }) => returned && name === "receipt",
+						),
+						restore: () => {
+							returned = true;
+							controls.restore();
+						},
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(LostEventsError, {
+					missing: new Map([
+						[
+							'"receipt" on "orders" in "long-outage"',
+							["waiting-0", "waiting-1", "waiting-2", "waiting-3", "after"],
+						],
+					]),
+				}),
+			);
+		});
+	});
+
 	describe("when an event settled before the outage comes again as the broker returns", () => {
 		it("fails the run with that repeat", async () => {
 			const controls = serverLongOutageControls(server, clock);
@@ -191,13 +297,18 @@ describe(longOutageScenario, () => {
 	describe("when an event settled after the outage comes again", () => {
 		it("fails the run with that repeat", async () => {
 			const controls = serverLongOutageControls(server, clock);
+			let returned = false;
 
 			const failure = await rejectionOf(
 				runOnClock(
 					clock,
 					longOutageScenario({
 						...controls,
-						broker: repeatingDeliveries(controls.broker, () => true),
+						broker: repeatingDeliveries(controls.broker, () => returned),
+						restore: () => {
+							returned = true;
+							controls.restore();
+						},
 					}),
 				),
 			);
