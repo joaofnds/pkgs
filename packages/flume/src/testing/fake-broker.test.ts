@@ -183,6 +183,21 @@ describe(FakeBroker, () => {
 		);
 	});
 
+	it("refuses to deliver while its connection is dropped", async () => {
+		broker.dropConnection();
+
+		const refusal = await rejectionOf(
+			broker.deliverFresh(sub, { id: "1", body: new Uint8Array() }),
+		);
+
+		expect(refusal).toEqual(
+			anError(FakeBrokerMisuseError, {
+				misuse: "delivered-while-disconnected",
+				subject: sub.key(),
+			}),
+		);
+	});
+
 	it("refuses to deliver to a stopped consumer", async () => {
 		const audit = subscription("audit");
 		const running = await broker.consume(audit, async () => {});

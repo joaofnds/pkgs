@@ -142,6 +142,7 @@ describe(GuardedProbe, () => {
 			clock: new FakeClock(),
 			random: new FakeRandom(),
 		});
+		await broker.connect(new AbortController().signal);
 		await broker.consume(sub, async () => {});
 		const msg = await broker.deliverFresh(sub, {
 			id: "1",

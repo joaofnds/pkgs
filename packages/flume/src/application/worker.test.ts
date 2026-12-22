@@ -845,6 +845,7 @@ describe(Worker, () => {
 				clock,
 				random: new FakeRandom(),
 			});
+			await receiver.connect(new AbortController().signal);
 			const sub = subscription({
 				maxAttempts: 1,
 				delivery: DeliveryMode.Broadcast,

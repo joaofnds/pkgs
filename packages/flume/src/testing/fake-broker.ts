@@ -713,6 +713,11 @@ export class FakeBroker implements Broker {
 
 		const member = this.latestMember(sub);
 		if (!member) throw new FakeBrokerMisuseError("stopped-consumer", sub.key());
+		if (!member.connected)
+			throw new FakeBrokerMisuseError(
+				"delivered-while-disconnected",
+				sub.key(),
+			);
 
 		const delivered = this.message(
 			sub,
