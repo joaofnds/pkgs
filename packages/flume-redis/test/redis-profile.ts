@@ -8,17 +8,14 @@ import { BrokerProfile } from "@joaofnds/flume-tck";
 import { FaultProxy, holdRedisRepliesFrom } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
-import {
-	PING_INTERVAL_MS,
-	READ_BLOCK_MS,
-	READ_SOCKET_TIMEOUT_MS,
-} from "../src/redis-connection";
+import { READ_BLOCK_MS, READ_SOCKET_TIMEOUT_MS } from "../src/redis-connection";
 import {
 	DEAD_LETTER_FIELD,
 	groupName,
 	parkingStreamKey,
 	topicStreamKey,
 } from "../src/redis-keys";
+import { PING_INTERVAL_MS } from "../src/redis-liveness";
 import { positionOf } from "../src/redis-position";
 import { brokerUrl } from "./broker-url";
 import { ServerFaults } from "./server-faults";

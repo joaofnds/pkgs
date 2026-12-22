@@ -28,17 +28,14 @@ describe(createConnection, () => {
 		expect(connection.options?.name).toBe(name);
 	});
 
-	it("fails commands at once while disconnected and pings every 3 seconds", () => {
+	it("fails commands at once while disconnected", () => {
 		const connection = createConnection({
 			url,
 			name,
 			random: new FakeRandom(),
 		});
 
-		expect(connection.options).toMatchObject({
-			disableOfflineQueue: true,
-			pingInterval: 3_000,
-		});
+		expect(connection.options?.disableOfflineQueue).toBe(true);
 	});
 
 	it("times out a socket silent for 10 seconds", () => {
@@ -74,7 +71,11 @@ describe(createConnection, () => {
 		"redials $delayMs ms after retry $retries failed with $failure",
 		({ cause, retries, delayMs }) => {
 			const strategy = reconnectStrategyOf(
-				createConnection({ url, name, random: new FakeRandom(0.5) }),
+				createConnection({
+					url,
+					name,
+					random: new FakeRandom(0.5),
+				}),
 			);
 
 			expect(strategy(retries, cause)).toBe(delayMs);
@@ -103,17 +104,14 @@ describe(createReadingConnection, () => {
 		expect(connection.options?.name).toBe(name);
 	});
 
-	it("keeps the settings every connection dials with", () => {
+	it("fails commands at once while disconnected", () => {
 		const connection = createReadingConnection({
 			url,
 			name,
 			random: new FakeRandom(),
 		});
 
-		expect(connection.options).toMatchObject({
-			disableOfflineQueue: true,
-			pingInterval: 3_000,
-		});
+		expect(connection.options?.disableOfflineQueue).toBe(true);
 	});
 });
 

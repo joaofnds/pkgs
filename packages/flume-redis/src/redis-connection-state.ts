@@ -12,6 +12,7 @@ export class RedisConnectionState {
 		for (const connection of connections) {
 			connection.on("ready", () => this.observe());
 			connection.on("error", () => this.observe());
+			connection.on("end", () => this.observe());
 		}
 	}
 

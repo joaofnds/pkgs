@@ -1,13 +1,14 @@
 import {
 	Random,
 	reconnectDelayMs,
+	SystemClock,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { createClient, ErrorReply, RESP_TYPES, RedisClientType } from "redis";
+import { RedisLiveness } from "./redis-liveness";
 
 export const READ_BLOCK_MS = 5_000;
 const SOCKET_TIMEOUT_MS = 10_000;
-export const PING_INTERVAL_MS = 3_000;
 export const READ_SOCKET_TIMEOUT_MS = READ_BLOCK_MS + SOCKET_TIMEOUT_MS;
 
 const READING_TYPE_MAPPING = { [RESP_TYPES.BLOB_STRING]: Buffer };
@@ -103,7 +104,6 @@ function configuredClient(
 		name,
 		RESP: 2,
 		disableOfflineQueue: true,
-		pingInterval: PING_INTERVAL_MS,
 		socket: {
 			socketTimeout,
 			reconnectStrategy: (retries) => reconnectDelayMs(random, retries),
@@ -111,5 +111,11 @@ function configuredClient(
 	});
 	// Without a listener, a socket fault is an uncaught 'error' that ends the host process.
 	connection.on("error", () => {});
+	new RedisLiveness({
+		connection,
+		clock: new SystemClock(),
+		answerWithinMs: socketTimeout,
+	}).watch();
+
 	return connection;
 }

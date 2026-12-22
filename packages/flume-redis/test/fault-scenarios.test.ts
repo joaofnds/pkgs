@@ -22,15 +22,14 @@ import {
 } from "@joaofnds/flume-test-support";
 import { createClient, SimpleError } from "redis";
 import { redisBroker } from "../src/index";
-import {
-	PING_INTERVAL_MS,
-	READ_BLOCK_MS,
-	READ_SOCKET_TIMEOUT_MS,
-} from "../src/redis-connection";
+import { READ_BLOCK_MS, READ_SOCKET_TIMEOUT_MS } from "../src/redis-connection";
 import { topicStreamKey } from "../src/redis-keys";
+import { PING_INTERVAL_MS } from "../src/redis-liveness";
+import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { brokerUrl } from "./broker-url";
 import { connectionIdsNamed } from "./support/connection-ids-named";
 import { positionsIn, storedEventsIn } from "./support/redis-reads";
+import { SlowEmits } from "./support/slow-emits";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -191,6 +190,51 @@ describe("RedisBroker under the fault scenarios", () => {
 			);
 		},
 		90_000,
+	);
+
+	it.each([
+		{ role: "publishing", suffix: ":publish", maxEntries: undefined },
+		{ role: "control", suffix: ":control", maxEntries: 1_000_000 },
+	])(
+		"dials a half-open $role connection again within its socket timeout while emits keep writing to it, reporting the broker disconnected and back",
+		async ({ suffix, maxEntries }) => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const halfOpen = new HalfOpenRedisConnections();
+			proxy.filterConnections(() => halfOpen.filter());
+			const probe = new RecordingBrokerProbe();
+			const topic = `orders.${random.id()}`;
+			await using emits = await SlowEmits.start({
+				clock: systemClock,
+				topic,
+				maxEntries,
+				broker: redisBroker({ url: proxy.url, probe }),
+			});
+			const name = halfOpen.silence((named) => named.endsWith(suffix));
+			const silenced = await connectionIdsNamed(inspector, name);
+
+			await pollUntil(
+				`${name} is dialled again`,
+				async () => {
+					const ids = await connectionIdsNamed(inspector, name);
+					return ids.length > 0 && ids.every((id) => !silenced.includes(id));
+				},
+				SOCKET_TIMEOUT_MS + PING_INTERVAL_MS + REDIAL_MS,
+				systemClock,
+			);
+			await pollUntil(
+				"an emit is confirmed again",
+				() => emits.confirmedLast,
+				REDIAL_MS,
+				systemClock,
+			);
+
+			expect(probe.connectionEvents).toEqual([
+				"connected",
+				"disconnected",
+				"reconnected",
+			]);
+		},
+		60_000,
 	);
 
 	it("dials again on every socket timeout while its handshakes go unanswered, then takes every confirmed emit to its effect once", async () => {
