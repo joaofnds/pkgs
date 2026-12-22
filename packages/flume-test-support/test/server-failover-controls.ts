@@ -9,6 +9,7 @@ import { FailoverControls } from "../src/failover-scenario";
 import { tappedBroker } from "../src/tapped-broker";
 import { keyOfMessage } from "./key-of-message";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
+import { serverPendingDeliveries } from "./server-pending-deliveries";
 import { ServerStoredEvents } from "./server-stored-events";
 import { withLostAcknowledgement } from "./with-lost-acknowledgement";
 
@@ -37,6 +38,7 @@ export function serverFailoverControls(
 		leaseMs: LEASE_MS,
 		settleWithinMs: LEASE_MS + 2_000,
 		storedEvents: new ServerStoredEvents(server),
+		pending: serverPendingDeliveries(server),
 		positions: serverBroadcastPositions(server),
 		broker: (role) => (instance) => {
 			const broker = server.connect(instance);

@@ -14,8 +14,10 @@ import { elapsed } from "./elapsed";
 import { outcomeOf, tally } from "./emit-outcomes";
 import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
+import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
+import { everythingSettled } from "./settled-deliveries";
 import { StoredEvents } from "./stored-events";
 
 export interface LongOutageControls {
@@ -31,6 +33,7 @@ export interface LongOutageControls {
 	readonly settleWithinMs: number;
 	readonly broker: BrokerFactory;
 	readonly storedEvents: StoredEvents;
+	readonly pending: PendingDeliveries;
 	readonly positions: BroadcastPositions;
 	/** The bytes the heap holds after a forced collection. */
 	heapAfterCollection(): number;
@@ -53,7 +56,6 @@ export interface LongOutageEvidence {
 
 const SLOTS = 4;
 const SECOND_MS = 1_000;
-const QUIET_MS = 1_000;
 
 /** Holds every slot of a subscription, then keeps the broker unreachable while emitting a publish window each second and reading the heap after a collection each sample period. Every emit confirmed before the outage must take effect once the broker returns, and the broker must still hold the broadcast position. */
 export async function longOutageScenario(
@@ -69,6 +71,12 @@ export async function longOutageScenario(
 		);
 
 	return new LongOutageRun(controls).result();
+}
+
+interface Outage {
+	readonly heapSamples: readonly number[];
+	readonly outcomes: readonly string[];
+	readonly heldSlots: number;
 }
 
 class LongOutageRun {
@@ -100,38 +108,29 @@ class LongOutageRun {
 	private async run(): Promise<LongOutageEvidence> {
 		const { topic, settleWithinMs } = this.controls;
 		this.app.flume.topic(topic);
-		this.subscribeHeld();
+		const receipt = this.subscribeHeld();
 		const cache = this.subscribeBroadcast();
 		await this.app.flume.start();
 		for (let order = 0; order < SLOTS; order++)
-			await this.app.emit(
-				{ topic, key: `before-${order}` },
-				{ allowRedelivery: true },
-			);
+			await this.app.emit({ topic, key: `before-${order}` });
 		await pollUntil(
 			"a handler holds every slot",
 			() => this.held === SLOTS,
 			settleWithinMs,
 			this.controls.clock,
 		);
-		this.controls.cut();
-		await pollUntil(
-			"the instance reads disconnected",
-			() => !this.app.flume.status().connected,
-			settleWithinMs,
-			this.controls.clock,
-		);
-		const { heapSamples, outcomes } = await this.outage();
-		const heldSlots = this.held;
-		this.controls.restore();
-		await pollUntil(
-			"the instance reads connected",
-			() => this.app.flume.status().connected,
-			settleWithinMs,
-			this.controls.clock,
+		const { heapSamples, outcomes, heldSlots } = await this.ledger.duringFault(
+			{},
+			() => this.outage(),
 		);
 		this.released.resolve();
-		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
+		await everythingSettled({
+			ledger: this.ledger,
+			pending: this.controls.pending,
+			destinations: [receipt, cache],
+			withinMs: settleWithinMs,
+			clock: this.controls.clock,
+		});
 		await requireBroadcastPositionKept(
 			this.controls.positions,
 			this.app,
@@ -146,10 +145,31 @@ class LongOutageRun {
 		};
 	}
 
-	private async outage(): Promise<{
-		heapSamples: number[];
-		outcomes: string[];
-	}> {
+	/** Cuts the broker off for the outage, and resolves once the instance reads connected again. */
+	private async outage(): Promise<Outage> {
+		this.controls.cut();
+		await pollUntil(
+			"the instance reads disconnected",
+			() => !this.app.flume.status().connected,
+			this.controls.settleWithinMs,
+			this.controls.clock,
+		);
+
+		const sampled = await this.emitWhileCut();
+		const heldSlots = this.held;
+
+		this.controls.restore();
+		await pollUntil(
+			"the instance reads connected",
+			() => this.app.flume.status().connected,
+			this.controls.settleWithinMs,
+			this.controls.clock,
+		);
+
+		return { ...sampled, heldSlots };
+	}
+
+	private async emitWhileCut(): Promise<Omit<Outage, "heldSlots">> {
 		const { outageMs, sampleEveryMs } = this.controls;
 		const heapSamples: number[] = [];
 		const outcomes: string[] = [];

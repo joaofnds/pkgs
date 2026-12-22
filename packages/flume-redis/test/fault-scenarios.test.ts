@@ -28,7 +28,7 @@ import { PING_INTERVAL_MS } from "../src/redis-liveness";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { brokerUrl } from "./broker-url";
 import { connectionIdsNamed } from "./support/connection-ids-named";
-import { positionsIn, storedEventsIn } from "./support/redis-reads";
+import { pendingIn, positionsIn, storedEventsIn } from "./support/redis-reads";
 import { SlowEmits } from "./support/slow-emits";
 
 const systemClock = new SystemClock();
@@ -55,6 +55,7 @@ describe("RedisBroker under the fault scenarios", () => {
 	afterAll(() => inspector.destroy());
 
 	const storedEvents = storedEventsIn((read) => read(inspector));
+	const pending = pendingIn((read) => read(inspector));
 	const positions = positionsIn((read) => read(inspector));
 
 	it.each([
@@ -73,6 +74,7 @@ describe("RedisBroker under the fault scenarios", () => {
 				settleWithinMs: LEASE_MS + 10_000,
 				interruptBeforeAck,
 				storedEvents,
+				pending,
 				positions,
 				broker: (phase) =>
 					redisBroker({
@@ -109,6 +111,7 @@ describe("RedisBroker under the fault scenarios", () => {
 			confirmAgainWithinMs: 15_000,
 			broker: redisBroker({ url: proxy.url }),
 			storedEvents,
+			pending,
 			positions,
 			fault: async () => {
 				proxy.refuseNew();
@@ -167,6 +170,7 @@ describe("RedisBroker under the fault scenarios", () => {
 				confirmAgainWithinMs: READ_SOCKET_TIMEOUT_MS + 10_000,
 				broker: redisBroker({ url: proxy.url }),
 				storedEvents,
+				pending,
 				positions,
 				fault: async () => {
 					const name = halfOpen.silence(named);
@@ -252,6 +256,7 @@ describe("RedisBroker under the fault scenarios", () => {
 			confirmAgainWithinMs: READ_SOCKET_TIMEOUT_MS + 5_000,
 			broker: redisBroker({ url: proxy.url }),
 			storedEvents,
+			pending,
 			positions,
 			fault: async () => {
 				const connections = proxy.activeConnections;
@@ -283,6 +288,7 @@ describe("RedisBroker under the fault scenarios", () => {
 			leaseMs: LEASE_MS,
 			settleWithinMs: LEASE_MS + 15_000,
 			storedEvents,
+			pending,
 			positions,
 			broker: (role) =>
 				redisBroker({ url: role === "paused" ? proxy.url : brokerUrl() }),
@@ -346,6 +352,7 @@ describe("RedisBroker under the fault scenarios", () => {
 				topics,
 				settleWithinMs: 15_000,
 				storedEvents,
+				pending,
 				positions,
 				broker: redisBroker({ url: url.toString() }),
 				/** Every key of a topic carries its name in braces, so this pattern keeps the kept topic's keys and no other. */

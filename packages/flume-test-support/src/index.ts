@@ -51,6 +51,7 @@ export type {
 	LedgerEvidenceProblem,
 } from "./ledger-evidence-error";
 export { LedgerEvidenceError } from "./ledger-evidence-error";
+export type { LedgerFault } from "./ledger-fault";
 export type {
 	LongOutageControls,
 	LongOutageEvidence,
@@ -78,6 +79,7 @@ export type {
 	PausedHolderRole,
 } from "./paused-holder-scenario";
 export { pausedHolderScenario } from "./paused-holder-scenario";
+export type { PendingDeliveries } from "./pending-deliveries";
 export { pollUntil } from "./poll-until";
 export { RecordingProbeLogger } from "./recording-probe-logger";
 export type { RedisReplicationServer } from "./redis-replication";

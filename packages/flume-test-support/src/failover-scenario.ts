@@ -21,12 +21,14 @@ import { subscribeEffects } from "./effect-subscription";
 import { elapsed } from "./elapsed";
 import { HeldHandler } from "./held-handler";
 import { requireBroadcastPositionKept } from "./kept-broadcast-position";
-import { LedgerDestination } from "./ledger-destination";
+import { destinationId, LedgerDestination } from "./ledger-destination";
 import { ledgerKeyIn } from "./ledger-key";
 import { LostConfirmedEmitsError } from "./lost-confirmed-emits-error";
+import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { RecordedSettlements } from "./recorded-settlements";
 import { runThenCleanUp } from "./run-then-clean-up";
+import { everythingSettled } from "./settled-deliveries";
 import { SteadyProducer } from "./steady-producer";
 import { StoredEvents } from "./stored-events";
 import { tappedBroker } from "./tapped-broker";
@@ -49,6 +51,8 @@ export interface FailoverControls {
 	readonly settleWithinMs: number;
 	/** Reads the new primary, which the run does only once the failover is over. */
 	readonly storedEvents: StoredEvents;
+	/** Reads the new primary, which the run does only once the failover is over. */
+	readonly pending: PendingDeliveries;
 	readonly positions: BroadcastPositions;
 	/** The broker each instance reaches through its own endpoint: the holder, stalled while its handler holds an event, and the claimant, which takes the event over and emits the load. */
 	broker(role: FailoverRole): BrokerFactory;
@@ -75,8 +79,6 @@ export interface FailoverEvidence {
 	readonly holderAcknowledgements: number;
 	/** How many times the holder handed the held event back. */
 	readonly holderHandBacks: number;
-	/** Keys delivered again although the replica held their delivery settled when it stopped replicating. */
-	readonly repeatedAfterSettling: readonly string[];
 	/** Emits started once the failover was over that the broker stored. */
 	readonly storedAfterFailover: number;
 }
@@ -85,10 +87,9 @@ const HELD = "held";
 const SUBSCRIPTION = "receipt";
 const BROADCAST = "cache";
 const NAMESPACE = "failover";
-const QUIET_MS = 1_000;
 const TOPIC_AGE_MS = 60_000;
 
-/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica still holds the event at the holder's count once the claimant has taken it over, and reports what the extensions the new primary answered once the holder resumed found, and each delivery repeated that the replica held settled. The run then goes on until the holder has observed the claimant's broadcast position on the new primary twice, the dead-position threshold apart, which is what it takes to delete a dead one. Every emit must settle, every stored one take effect, and the claimant keep that position. */
+/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica still holds the event at the holder's count once the claimant has taken it over, or when an event the replica held settled, or one settled on the new primary, is delivered again. It reports what the extensions the new primary answered once the holder resumed found. The run then goes on until the holder has observed the claimant's broadcast position on the new primary twice, the dead-position threshold apart, which is what it takes to delete a dead one. Every emit must settle, every stored one take effect, and the claimant keep that position. */
 export async function failoverScenario(
 	controls: FailoverControls,
 ): Promise<FailoverEvidence> {
@@ -164,26 +165,17 @@ class FailoverRun {
 
 		await this.controls.stopReplication();
 		const settled = new Map([
-			[receipt, await this.controls.settledOnReplica(receipt)],
-			[cache, await this.controls.settledOnReplica(cache)],
+			[destinationId(receipt), await this.keysSettledOnReplica(receipt)],
+			[destinationId(cache), await this.keysSettledOnReplica(cache)],
 		]);
-
-		await this.controls.stallHolder();
-		this.holderStalled = true;
-		await pollUntil(
-			"the claimant takes the held event to its effect",
-			() => this.journal.records(HELD).length > 0,
-			this.controls.settleWithinMs,
-			this.controls.clock,
+		const deliveredBeforeFailover = await this.ledger.duringFault(
+			{
+				losesUnconfirmed: true,
+				holdsSettled: (destination, key) =>
+					settled.get(destinationId(destination))?.has(key) ?? false,
+			},
+			() => this.failOverPastLease(receipt),
 		);
-		await this.requireReplicaHoldsHeld(receipt);
-
-		const deliveredBeforeFailover = this.ledger.counts(
-			receipt,
-			HELD,
-		).deliveries;
-
-		await this.controls.failover();
 		this.failedOver.resolve();
 		const failoverEnd = producer.keys.length;
 
@@ -204,9 +196,12 @@ class FailoverRun {
 			this.controls.clock,
 		);
 		await producer.stop();
-		await this.ledger.verify({
-			within: this.controls.settleWithinMs,
-			quietFor: QUIET_MS,
+		await everythingSettled({
+			ledger: this.ledger,
+			pending: this.controls.pending,
+			destinations: [receipt, cache],
+			withinMs: this.controls.settleWithinMs,
+			clock: this.controls.clock,
 		});
 		await requireBroadcastPositionKept(
 			this.controls.positions,
@@ -220,16 +215,12 @@ class FailoverRun {
 				this.settlements.extensionsAnsweredAfter(answeredBefore),
 			holderAcknowledgements: this.settlements.acknowledgements,
 			holderHandBacks: this.settlements.handBacks,
-			repeatedAfterSettling: this.repeated(settled),
 			storedAfterFailover: this.stored(producer.keys.slice(failoverEnd)),
 		};
 	}
 
 	private async holdEvent(holder: LedgerInstance): Promise<void> {
-		await holder.emit(
-			{ topic: this.controls.topic, key: HELD },
-			{ allowRedelivery: true },
-		);
+		await holder.emit({ topic: this.controls.topic, key: HELD });
 		await pollUntil(
 			"the holder's handler runs",
 			() => this.handler.running > 0,
@@ -241,7 +232,7 @@ class FailoverRun {
 	private async loadFrom(claimant: LedgerInstance): Promise<SteadyProducer> {
 		const producer = new SteadyProducer(
 			claimant,
-			{ topic: this.controls.topic, allowLoss: true },
+			this.controls.topic,
 			this.controls.clock,
 		);
 		this.producer = producer;
@@ -252,6 +243,30 @@ class FailoverRun {
 			this.controls.clock,
 		);
 		return producer;
+	}
+
+	/** Stalls the holder until the claimant has taken the held event over, then fails over. Returns how often the event had been delivered by then. */
+	private async failOverPastLease(receipt: LedgerDestination): Promise<number> {
+		await this.controls.stallHolder();
+		this.holderStalled = true;
+		await pollUntil(
+			"the claimant takes the held event to its effect",
+			() => this.journal.records(HELD).length > 0,
+			this.controls.settleWithinMs,
+			this.controls.clock,
+		);
+		await this.requireReplicaHoldsHeld(receipt);
+		const { deliveries } = this.ledger.counts(receipt, HELD);
+		await this.controls.failover();
+
+		return deliveries;
+	}
+
+	private async keysSettledOnReplica(
+		destination: LedgerDestination,
+	): Promise<ReadonlySet<string | undefined>> {
+		const ids = await this.controls.settledOnReplica(destination);
+		return new Set(ids.map((id) => this.keysById.get(id)));
 	}
 
 	/** Resumes the holder, waits for the broker to answer one of its extensions, then lets its handler finish and waits for its acknowledgement. Returns how many of its extensions the broker had answered before it resumed. */
@@ -309,21 +324,6 @@ class FailoverRun {
 			throw new Error("the holder recorded no delivery of the held event");
 
 		return this.heldMessage;
-	}
-
-	private repeated(
-		settled: ReadonlyMap<LedgerDestination, readonly string[]>,
-	): string[] {
-		const repeated = new Set<string>();
-		for (const [destination, ids] of settled)
-			for (const id of ids) {
-				const key = this.keysById.get(id);
-				if (key === undefined) continue;
-
-				if (this.ledger.counts(destination, key).deliveries > 1)
-					repeated.add(key);
-			}
-		return [...repeated];
 	}
 
 	private stored(keys: readonly string[]): number {

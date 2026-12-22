@@ -10,7 +10,11 @@ import { connect, NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../../src/index";
 import { brokerUrl } from "../broker-url";
 import { heapAfterCollection } from "../support/heap-after-collection";
-import { positionsIn, storedEventsIn } from "../support/jetstream-reads";
+import {
+	pendingIn,
+	positionsIn,
+	storedEventsIn,
+} from "../support/jetstream-reads";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -47,6 +51,7 @@ describe("NatsBroker across a long outage", () => {
 				settleWithinMs: SETTLE_WITHIN_MS,
 				broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 				storedEvents: storedEventsIn((read) => read(manager)),
+				pending: pendingIn((read) => read(manager)),
 				positions: positionsIn((read) => read(manager)),
 				heapAfterCollection,
 				cut: () => {

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { Topic, TopologyLostError } from "@joaofnds/flume";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
+import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { revokedSubscriptionScenario } from "../src/revoked-subscription-scenario";
 import { anError } from "./an-error";
+import { droppingAcknowledgements } from "./dropping-acknowledgements";
 import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
 import { serverRevokedSubscriptionControls } from "./server-revoked-subscription-controls";
@@ -39,6 +41,28 @@ describe(revokedSubscriptionScenario, () => {
 				before: { deliveries: 1, effects: 1, parking: 0 },
 				after: { deliveries: 1, effects: 1, parking: 0 },
 			},
+		});
+	});
+
+	describe("when the broker confirms acknowledgements it does not take", () => {
+		it("fails the run, since deliveries stay pending", async () => {
+			const controls = serverRevokedSubscriptionControls(server, clock);
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					revokedSubscriptionScenario({
+						...controls,
+						broker: droppingAcknowledgements(controls.broker, () => true),
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(ConditionUnmetError, {
+					condition: "the broker holds no delivery pending",
+				}),
+			);
 		});
 	});
 

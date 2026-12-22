@@ -1,29 +1,32 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import {
 	broadcastThresholdMs,
-	DeliveredMessage,
 	PublishRefusedError,
 	PublishUnknownError,
 	SettlementUnconfirmedError,
 } from "@joaofnds/flume";
 import { FakeClock, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
+import { elapsed } from "../src/elapsed";
 import { failoverScenario } from "../src/failover-scenario";
+import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { LostConfirmedEmitsError } from "../src/lost-confirmed-emits-error";
 import { LostEventsError } from "../src/lost-events-error";
+import { overridingSettlements } from "../src/overriding-settlements";
 import { tappedBroker } from "../src/tapped-broker";
 import { UnreplicatedDeliveryError } from "../src/unreplicated-delivery-error";
 import { anError } from "./an-error";
 import { answeringStalledExtensionsFenced } from "./answering-stalled-extensions-fenced";
+import { droppingAcknowledgements } from "./dropping-acknowledgements";
 import { keepingHolderDeliveries } from "./keeping-holder-deliveries";
-import { keyOfMessage } from "./key-of-message";
 import { losingOnePublish } from "./losing-one-publish";
-import { overridingSettlements } from "./overriding-settlements";
 import { publishingAfterFailover } from "./publishing-after-failover";
 import { rejectionOf } from "./rejection-of";
+import { repeatingDeliveries } from "./repeating-deliveries";
 import { runOnClock } from "./run-on-clock";
 import { serverFailoverControls } from "./server-failover-controls";
+import { SettledRepeat } from "./settled-repeat";
 
 describe(failoverScenario, () => {
 	let clock: FakeClock;
@@ -45,7 +48,6 @@ describe(failoverScenario, () => {
 			extensionsAfterFailover: ["fenced"],
 			holderAcknowledgements: 1,
 			holderHandBacks: 0,
-			repeatedAfterSettling: [],
 			storedAfterFailover: expect.any(Number),
 		});
 	});
@@ -92,7 +94,7 @@ describe(failoverScenario, () => {
 		expect(evidence.extensionsAfterFailover).toEqual(["fenced"]);
 	});
 
-	it("reports a key delivered again that the replica held settled", async () => {
+	it("accepts the held event delivered again when the replica held it settled at another destination only", async () => {
 		const controls = serverFailoverControls(server, clock);
 		const delivered: string[] = [];
 
@@ -100,64 +102,12 @@ describe(failoverScenario, () => {
 			clock,
 			failoverScenario({
 				...keepingHolderDeliveries(controls, delivered),
-				settledOnReplica: async () => [...delivered],
+				settledOnReplica: async ({ subscription }) =>
+					subscription === "cache" ? [...delivered] : [],
 			}),
 		);
 
-		expect(evidence.repeatedAfterSettling).toEqual(["held"]);
-	});
-
-	it("reports a key delivered twice that the replica held settled", async () => {
-		const controls = serverFailoverControls(server, clock);
-		const handedBack = Promise.withResolvers<DeliveredMessage>();
-
-		const evidence = await runOnClock(
-			clock,
-			failoverScenario({
-				...controls,
-				broker: (role) => (instance) => {
-					const broker = controls.broker(role)(instance);
-					if (role === "holder") return broker;
-
-					return tappedBroker(broker, {
-						delivered: (sub, message) => {
-							if (sub.name !== "receipt" || keyOfMessage(message) !== "e0")
-								return message;
-							if (message.deliveryCount > 1) return message;
-
-							handedBack.resolve(message);
-							return overridingSettlements(message, {
-								ack: async () => {
-									await message.nack(0);
-								},
-							});
-						},
-					});
-				},
-				settledOnReplica: async (destination) =>
-					destination.subscription === "receipt"
-						? [(await handedBack.promise).id]
-						: [],
-			}),
-		);
-
-		expect(evidence.repeatedAfterSettling).toEqual(["e0"]);
-	});
-
-	it("reports no key delivered again only to a destination other than the one that held it settled", async () => {
-		const controls = serverFailoverControls(server, clock);
-		const delivered: string[] = [];
-
-		const evidence = await runOnClock(
-			clock,
-			failoverScenario({
-				...keepingHolderDeliveries(controls, delivered),
-				settledOnReplica: async (destination) =>
-					destination.subscription === "cache" ? [...delivered] : [],
-			}),
-		);
-
-		expect(evidence.repeatedAfterSettling).toEqual([]);
+		expect(evidence.held.deliveries).toBe(3);
 	});
 
 	it("reads stored events only once the failover is over", async () => {
@@ -259,6 +209,120 @@ describe(failoverScenario, () => {
 		expect(evidence.storedAfterFailover).toBeGreaterThan(0);
 	});
 
+	describe("when the replica held the held event settled and the new primary delivers it again", () => {
+		it("fails the run with that repeat", async () => {
+			const controls = serverFailoverControls(server, clock);
+			const delivered: string[] = [];
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					failoverScenario({
+						...keepingHolderDeliveries(controls, delivered),
+						settledOnReplica: async () => [...delivered],
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(LedgerEvidenceError, {
+					key: "held",
+					problem: "repeated-delivery",
+				}),
+			);
+		});
+	});
+
+	describe("when the new primary repeats an event the replica held settled before the failover returns", () => {
+		it("fails the run with that repeat", async () => {
+			const controls = serverFailoverControls(server, clock, {
+				handBackAfterMs: 0,
+			});
+			const delivered: string[] = [];
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					failoverScenario({
+						...keepingHolderDeliveries(controls, delivered),
+						settledOnReplica: async () => [...delivered],
+						failover: async () => {
+							await controls.failover();
+							await elapsed(1, clock);
+						},
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(LedgerEvidenceError, {
+					key: "held",
+					problem: "repeated-delivery",
+				}),
+			);
+		});
+	});
+
+	describe("when the new primary repeats an event of the load that the replica held settled", () => {
+		it.each(["receipt", "cache"])(
+			"fails the run with that repeat at the %s subscription",
+			async (subscription) => {
+				const controls = serverFailoverControls(server, clock);
+				const settled = new SettledRepeat(server);
+
+				const failure = await rejectionOf(
+					runOnClock(
+						clock,
+						failoverScenario({
+							...controls,
+							broker: (role) =>
+								settled.watching(controls.broker(role), subscription),
+							settledOnReplica: async (destination) =>
+								destination.subscription === subscription ? [settled.id] : [],
+							failover: async () => {
+								await controls.failover();
+								await settled.repeat();
+							},
+						}),
+					),
+				);
+
+				expect(failure).toEqual(
+					anError(LedgerEvidenceError, {
+						destination: expect.objectContaining({ subscription }),
+						problem: "repeated-delivery",
+					}),
+				);
+			},
+		);
+	});
+
+	describe("when events settled on the new primary come again", () => {
+		it("fails the run with that repeat", async () => {
+			const controls = serverFailoverControls(server, clock);
+			let failedOver = false;
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					failoverScenario({
+						...controls,
+						broker: (role) =>
+							repeatingDeliveries(controls.broker(role), () => failedOver),
+						failover: async () => {
+							await controls.failover();
+							failedOver = true;
+						},
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
+			);
+		});
+	});
+
 	describe("when the new primary delivers the held event again only after a lease", () => {
 		it("fails the run", async () => {
 			const leaseMs = 6_000;
@@ -300,6 +364,53 @@ describe(failoverScenario, () => {
 
 			expect(evidence.held.effects).toBe(1);
 		});
+	});
+
+	describe("when the broker confirms acknowledgements it does not take", () => {
+		it("fails the run with the repeats that follow", async () => {
+			const controls = serverFailoverControls(server, clock);
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					failoverScenario({
+						...controls,
+						broker: (role) =>
+							droppingAcknowledgements(controls.broker(role), () => true),
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
+			);
+		});
+	});
+
+	describe("when the new primary still holds a delivery pending once every event took effect", () => {
+		it.each(["receipt", "cache"])(
+			"fails the run, since the %s subscription is not settled",
+			async (unsettled) => {
+				const failure = await rejectionOf(
+					runOnClock(
+						clock,
+						failoverScenario({
+							...serverFailoverControls(server, clock),
+							pending: {
+								count: async ({ subscription }) =>
+									Number(subscription === unsettled),
+							},
+						}),
+					),
+				);
+
+				expect(failure).toEqual(
+					anError(ConditionUnmetError, {
+						condition: "the broker holds no delivery pending",
+					}),
+				);
+			},
+		);
 	});
 
 	describe("when an emit after the failover is confirmed but never stored", () => {

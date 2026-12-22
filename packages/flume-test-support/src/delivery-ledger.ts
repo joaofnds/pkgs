@@ -15,6 +15,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume";
 import { assertTimerDelay, Envelope } from "@joaofnds/flume/testing";
+import { LedgerDeliveries } from "./ledger-deliveries";
 import {
 	destinationId,
 	destinationLabel,
@@ -25,7 +26,7 @@ import {
 	LedgerEvidenceFailure,
 	LedgerEvidenceProblem,
 } from "./ledger-evidence-error";
-
+import { LedgerFault } from "./ledger-fault";
 import { LedgerVerification } from "./ledger-verification";
 import { LostEventsError } from "./lost-events-error";
 import { ReusedKeyError } from "./reused-key-error";
@@ -51,9 +52,6 @@ export type LedgerPublishOutcome =
 	"pending" | "confirmed" | "found" | "refused" | "rejected" | "unknown";
 
 export interface LedgerEmitOptions {
-	readonly allowRedelivery?: boolean;
-	/** Lets the broker lose the event while its outcome is unknown, as a primary that dies before its replica holds the event does. An event the broker holds no longer is then owed to no subscription, even after one handled it, so its topic must keep what its subscriptions acknowledged. */
-	readonly allowLoss?: boolean;
 	readonly payload?: unknown;
 	readonly classifyFailure?: (
 		error: unknown,
@@ -89,14 +87,13 @@ export interface LedgerInstance {
 interface Emission extends LedgerEmission {
 	readonly eventId: string;
 	readonly order: number;
-	readonly allowRedelivery: boolean;
-	readonly allowLoss: boolean;
+	mayBeLost: boolean;
 	outcome: LedgerPublishOutcome;
 	deliveries: number;
 }
 
 interface Evidence {
-	deliveries: number;
+	readonly deliveries: LedgerDeliveries;
 	readonly effect: Set<string>;
 	readonly parking: Set<string>;
 }
@@ -126,6 +123,7 @@ export class DeliveryLedger {
 	private readonly clock: Clock;
 	private readonly random: Random;
 	private readonly storedEvents: StoredEvents;
+	private fault?: LedgerFault;
 	private violation?: LedgerEvidenceError;
 
 	constructor(props: {
@@ -186,6 +184,21 @@ export class DeliveryLedger {
 		return events;
 	}
 
+	/** Runs `run` while `fault` is under way. An event the broker holds unsettled at any moment of it may be delivered again, and once more after it. */
+	async duringFault<T>(fault: LedgerFault, run: () => Promise<T>): Promise<T> {
+		this.fault = fault;
+		this.interruptEveryUnsettled(fault);
+		if (fault.losesUnconfirmed)
+			for (const emission of this.emissions.values()) emission.mayBeLost = true;
+
+		try {
+			return await run();
+		} finally {
+			this.interruptEveryUnsettled(fault);
+			this.fault = undefined;
+		}
+	}
+
 	observe({ destination, key, kind, recordId }: LedgerObservation): void {
 		this.evidenceAt(destination, key)?.[kind].add(recordId);
 		this.changed();
@@ -196,7 +209,7 @@ export class DeliveryLedger {
 			.get(destinationId(destination))
 			?.evidence.get(key);
 		return {
-			deliveries: evidence?.deliveries ?? 0,
+			deliveries: evidence?.deliveries.count ?? 0,
 			effects: evidence?.effect.size ?? 0,
 			parking: evidence?.parking.size ?? 0,
 		};
@@ -233,6 +246,12 @@ export class DeliveryLedger {
 		} finally {
 			this.verifications.delete(verification);
 		}
+	}
+
+	private interruptEveryUnsettled(fault: LedgerFault): void {
+		for (const { destination, evidence } of this.watches.values())
+			for (const [key, { deliveries }] of evidence)
+				interruptUnsettled(fault, { destination, key, deliveries });
 	}
 
 	private subscribe(
@@ -294,8 +313,7 @@ export class DeliveryLedger {
 			order: this.emissions.size,
 			outcome: "pending",
 			deliveries: 0,
-			allowRedelivery: options.allowRedelivery ?? false,
-			allowLoss: options.allowLoss ?? false,
+			mayBeLost: this.fault?.losesUnconfirmed ?? false,
 		};
 		this.emissions.set(id, emission);
 		this.changed();
@@ -329,12 +347,12 @@ export class DeliveryLedger {
 
 	/** Settles an emit whose publish came back unknown by whether the broker stored its event. A delivery shows that it did, and settles the emit unless the broker may have lost the event since. The write may still land after a read that finds nothing, so such a read stands only when no delivery came while it ran. */
 	private async settleUnknown(emission: Emission): Promise<void> {
-		const { topic, eventId, allowLoss } = emission;
+		const { topic, eventId } = emission;
 		let deliveries: number;
 		do {
 			deliveries = emission.deliveries;
 			if (
-				(deliveries > 0 && !allowLoss) ||
+				(deliveries > 0 && !emission.mayBeLost) ||
 				(await this.storedEvents.has({ topic, eventId }))
 			) {
 				emission.outcome = "found";
@@ -369,10 +387,8 @@ export class DeliveryLedger {
 		codec: Codec,
 	): Broker {
 		return tappedBroker(broker, {
-			delivered: (sub, message) => {
-				this.delivered(sub, instance, codec, message);
-				return message;
-			},
+			delivered: (sub, message) =>
+				this.delivered(sub, instance, codec, message),
 			lost: (subscription, resource) => {
 				if (resource !== "messages") return;
 
@@ -392,7 +408,7 @@ export class DeliveryLedger {
 		instance: string,
 		codec: Codec,
 		message: DeliveredMessage,
-	): void {
+	): DeliveredMessage {
 		const destination = destinationFor({
 			topic: sub.topic.name,
 			namespace: sub.namespace,
@@ -408,7 +424,7 @@ export class DeliveryLedger {
 				!message.topic.equals(sub.topic)
 			) {
 				this.fail({ destination, key: ledgerKey, problem: "misrouted" });
-				return;
+				return message;
 			}
 			if (message.instanceId !== destination.instanceId) {
 				this.fail({
@@ -416,31 +432,47 @@ export class DeliveryLedger {
 					key: ledgerKey,
 					problem: "foreign-instance",
 				});
-				return;
+				return message;
 			}
 
-			this.countDelivery(destination, ledgerKey);
+			return this.counted(destination, ledgerKey, message);
 		} catch (error) {
 			this.fail(
 				{ destination, key: message.id, problem: "unreadable-delivery" },
 				{ cause: error },
 			);
+			return message;
 		} finally {
 			this.changed();
 		}
 	}
 
-	private countDelivery(destination: LedgerDestination, key: string): void {
+	/** Counts a delivery, and returns `message` recording that the broker took its settlement. */
+	private counted(
+		destination: LedgerDestination,
+		key: string,
+		message: DeliveredMessage,
+	): DeliveredMessage {
 		const evidence = this.evidenceAt(destination, key);
 		const emission = this.emissions.get(
 			emissionId({ topic: destination.topic, key }),
 		);
-		if (!evidence || !emission) return;
+		if (!evidence || !emission) return message;
 
-		evidence.deliveries += 1;
+		if (this.fault)
+			interruptUnsettled(this.fault, {
+				destination,
+				key,
+				deliveries: evidence.deliveries,
+			});
+		if (!evidence.deliveries.mayRepeat)
+			this.fail({ destination, key, problem: "repeated-delivery" });
+
 		emission.deliveries += 1;
 		if (emission.outcome === "unknown")
 			void this.settleDelivered(emission, destination);
+
+		return evidence.deliveries.add(message);
 	}
 
 	private evidenceAt(
@@ -460,7 +492,7 @@ export class DeliveryLedger {
 		if (existing) return existing;
 
 		const created: Evidence = {
-			deliveries: 0,
+			deliveries: new LedgerDeliveries(),
 			effect: new Set(),
 			parking: new Set(),
 		};
@@ -519,6 +551,23 @@ export class DeliveryLedger {
 	}
 }
 
+/** Interrupts every delivery so far of an event the broker holds unsettled while `fault` is under way. */
+function interruptUnsettled(
+	{ holdsSettled }: LedgerFault,
+	{
+		destination,
+		key,
+		deliveries,
+	}: {
+		readonly destination: LedgerDestination;
+		readonly key: string;
+		readonly deliveries: LedgerDeliveries;
+	},
+): void {
+	const settled = holdsSettled?.(destination, key) ?? deliveries.settled;
+	if (!settled) deliveries.interrupt();
+}
+
 function destinationFor({
 	topic,
 	namespace,
@@ -547,8 +596,7 @@ function evidenceProblem(
 	}
 
 	if (evidence.effect.size > 1) return "multiple-effects";
-	if (!emission.allowRedelivery) {
-		if (evidence.deliveries > 1) return "repeated-delivery";
+	if (!evidence.deliveries.interrupted) {
 		if (evidence.parking.size > 1) return "multiple-parked-records";
 		if (evidence.effect.size > 0 && evidence.parking.size > 0) {
 			return "effect-and-parking";

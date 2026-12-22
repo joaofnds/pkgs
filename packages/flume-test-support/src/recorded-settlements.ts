@@ -1,4 +1,5 @@
 import { DeliveredMessage, Hold } from "@joaofnds/flume";
+import { overridingSettlements } from "./overriding-settlements";
 
 /** What a holder's extensions of its deliveries found, how many of its acknowledgements the broker took, and how many times it handed a delivery back. */
 export class RecordedSettlements {
@@ -33,16 +34,7 @@ export class RecordedSettlements {
 
 	/** `message`, recorded here as its holder settles it. */
 	record(message: DeliveredMessage): DeliveredMessage {
-		return {
-			invalidFrame: message.invalidFrame,
-			topic: message.topic,
-			route: message.route,
-			id: message.id,
-			body: message.body,
-			deliveryCount: message.deliveryCount,
-			storedAtMs: message.storedAtMs,
-			instanceId: message.instanceId,
-			park: (destination, frame) => message.park(destination, frame),
+		return overridingSettlements(message, {
 			nack: (delayMs) => {
 				this.nacks += 1;
 				return message.nack(delayMs);
@@ -56,6 +48,6 @@ export class RecordedSettlements {
 				await message.ack();
 				this.acks += 1;
 			},
-		};
+		});
 	}
 }

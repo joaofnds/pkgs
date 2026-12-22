@@ -12,9 +12,11 @@ import { EffectJournal, MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
+import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { ReportedGapError } from "./reported-gap-error";
 import { runThenCleanUp } from "./run-then-clean-up";
+import { everythingSettled } from "./settled-deliveries";
 import { SteadyProducer } from "./steady-producer";
 import { StoredEvents } from "./stored-events";
 
@@ -29,6 +31,7 @@ export interface FaultUnderLoadControls {
 	readonly confirmAgainWithinMs: number;
 	readonly broker: BrokerFactory;
 	readonly storedEvents: StoredEvents;
+	readonly pending: PendingDeliveries;
 	readonly positions: BroadcastPositions;
 	/** Where the handler writes its effects. An in-memory journal by default. */
 	readonly journal?: EffectJournal;
@@ -47,8 +50,6 @@ export interface FaultUnderLoadEvidence {
 	readonly connectedStates: readonly boolean[];
 }
 
-const QUIET_MS = 1_000;
-
 /** Emits steadily through a broker whose connections fail, then recover. A competing and a broadcast subscription take every emit, neither may report a gap, and the broker must still hold the broadcast position. Every emit must settle, the broker must confirm emits again and the instance report itself connected within `confirmAgainWithinMs`, and every confirmed emit must take effect once within `deliverWithinMs`. */
 export async function faultUnderLoadScenario(
 	controls: FaultUnderLoadControls,
@@ -59,6 +60,11 @@ export async function faultUnderLoadScenario(
 		);
 
 	return new FaultUnderLoadRun(controls).result();
+}
+
+interface Destinations {
+	readonly receipt: LedgerDestination;
+	readonly cache: LedgerDestination;
 }
 
 class FaultUnderLoadRun {
@@ -89,7 +95,7 @@ class FaultUnderLoadRun {
 
 	async result(): Promise<FaultUnderLoadEvidence> {
 		this.app.flume.topic(this.controls.topic);
-		this.subscribe({
+		const receipt = this.subscribe({
 			name: "receipt",
 			delivery: DeliveryMode.Competing,
 			journal: this.journal,
@@ -106,12 +112,12 @@ class FaultUnderLoadRun {
 		);
 		const producer = new SteadyProducer(
 			this.app,
-			{ topic: this.controls.topic, allowLoss: false },
+			this.controls.topic,
 			this.controls.clock,
 		);
 
 		return runThenCleanUp(
-			() => this.run(watch, producer, cache),
+			() => this.run(watch, producer, { receipt, cache }),
 			[
 				async () => {
 					watch.stop();
@@ -150,33 +156,22 @@ class FaultUnderLoadRun {
 	private async run(
 		watch: ConnectedWatch,
 		producer: SteadyProducer,
-		cache: LedgerDestination,
+		{ receipt, cache }: Destinations,
 	): Promise<FaultUnderLoadEvidence> {
-		await pollUntil(
-			"an emit is confirmed before the fault",
-			() => this.confirmed(producer.keys) > 0,
-			this.controls.confirmAgainWithinMs,
-			this.controls.clock,
-		);
+		await this.emitConfirmed("an emit is confirmed before the fault", producer);
 		const faultStart = producer.keys.length;
-		this.faultOver = this.controls.fault();
-		await this.faultOver;
-		await pollUntil(
-			"an emit is confirmed after the fault",
-			() => this.confirmed(producer.keys.slice(faultStart)) > 0,
-			this.controls.confirmAgainWithinMs,
-			this.controls.clock,
-		);
-		await pollUntil(
-			"the instance reports itself connected after the fault",
-			() => this.app.flume.status().connected,
-			this.controls.confirmAgainWithinMs,
-			this.controls.clock,
+		await this.ledger.duringFault({}, () => this.recover(producer));
+		await this.emitConfirmed(
+			"an emit started after the recovery is confirmed",
+			producer,
 		);
 		await producer.stop();
-		await this.ledger.verify({
-			within: this.controls.deliverWithinMs,
-			quietFor: QUIET_MS,
+		await everythingSettled({
+			ledger: this.ledger,
+			pending: this.controls.pending,
+			destinations: [receipt, cache],
+			withinMs: this.controls.deliverWithinMs,
+			clock: this.controls.clock,
 		});
 		const gapped = this.gappedSubscriptions();
 		if (gapped.length > 0) throw new ReportedGapError(gapped);
@@ -195,6 +190,34 @@ class FaultUnderLoadRun {
 			),
 			connectedStates: watch.stop(),
 		};
+	}
+
+	/** Breaks the broker, and resolves once it serves again, confirms an emit started since, and the instance reports itself connected. */
+	private async recover(producer: SteadyProducer): Promise<void> {
+		this.faultOver = this.controls.fault();
+		await this.faultOver;
+		await this.emitConfirmed("an emit is confirmed after the fault", producer);
+		await pollUntil(
+			"the instance reports itself connected after the fault",
+			() => this.app.flume.status().connected,
+			this.controls.confirmAgainWithinMs,
+			this.controls.clock,
+		);
+	}
+
+	/** Resolves once the broker confirms an emit the producer starts from now on. */
+	private emitConfirmed(
+		condition: string,
+		producer: SteadyProducer,
+	): Promise<void> {
+		const from = producer.keys.length;
+
+		return pollUntil(
+			condition,
+			() => this.confirmed(producer.keys.slice(from)) > 0,
+			this.controls.confirmAgainWithinMs,
+			this.controls.clock,
+		);
 	}
 
 	private gappedSubscriptions(): readonly string[] {

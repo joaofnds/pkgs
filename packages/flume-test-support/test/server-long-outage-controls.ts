@@ -6,6 +6,7 @@ import {
 } from "@joaofnds/flume/testing";
 import { LongOutageControls } from "../src/long-outage-scenario";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
+import { serverPendingDeliveries } from "./server-pending-deliveries";
 
 /** Runs the scenario on a fake server through an outage of two sample periods, where the cut drops every connection. */
 export function serverLongOutageControls(
@@ -27,6 +28,7 @@ export function serverLongOutageControls(
 			return broker;
 		},
 		storedEvents: { has: async () => false },
+		pending: serverPendingDeliveries(server),
 		positions: serverBroadcastPositions(server),
 		heapAfterCollection: () => 0,
 		cut: () => {

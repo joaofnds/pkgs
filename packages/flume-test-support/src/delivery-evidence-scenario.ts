@@ -17,8 +17,14 @@ import { subscribeEffects } from "./effect-subscription";
 import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
 import { ledgerKeyIn } from "./ledger-key";
+import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
+import {
+	everythingSettled,
+	nothingPending,
+	SettlementWait,
+} from "./settled-deliveries";
 import { StoredEvents } from "./stored-events";
 
 export type DeliveryEvidencePhase = "initial" | "restart";
@@ -33,6 +39,7 @@ export interface DeliveryEvidenceControls {
 	/** Whether the cut lands while a handler runs, before its event is acknowledged, rather than once every event is settled. */
 	readonly interruptBeforeAck: boolean;
 	readonly storedEvents: StoredEvents;
+	readonly pending: PendingDeliveries;
 	readonly positions: BroadcastPositions;
 	/** The broker each instance runs on: the first, and the one started again after the cut. */
 	broker(phase: DeliveryEvidencePhase): BrokerFactory;
@@ -55,7 +62,6 @@ const PARKED = "parked";
 const INTERRUPTED = "interrupted";
 const SUBSCRIPTION = "receipt";
 const BROADCAST = "cache";
-const QUIET_MS = 1_000;
 const PARKED_LIMIT = 10;
 
 /** Settles a normal and a poisoned event, cuts the broker, optionally while a third event's handler runs, and starts the instance again. Every event must take effect or be parked once, the interrupted one must come again and take effect once, and the restarted instance must keep its broadcast position. */
@@ -109,11 +115,13 @@ class DeliveryEvidenceRun {
 	private async run(): Promise<DeliveryEvidence> {
 		const initial = this.open("initial");
 		await this.start(initial.app);
-		await this.settleBeforeTheCut(initial.app);
-		await this.controls.cut();
-		this.cut.resolve();
-		this.running.splice(this.running.indexOf(initial.app), 1);
-		await initial.app.flume.stop();
+		await this.settleBeforeTheCut(initial);
+		await this.ledger.duringFault({}, async () => {
+			await this.controls.cut();
+			this.cut.resolve();
+			this.running.splice(this.running.indexOf(initial.app), 1);
+			await initial.app.flume.stop();
+		});
 
 		const restart = this.open("restart");
 		const cache = subscribeEffects({
@@ -125,9 +133,9 @@ class DeliveryEvidenceRun {
 		});
 		await this.start(restart.app);
 		await this.observeParking(restart);
-		await this.ledger.verify({
-			within: this.controls.settleWithinMs,
-			quietFor: QUIET_MS,
+		await everythingSettled({
+			ledger: this.ledger,
+			...this.settlementOf(restart),
 		});
 		await this.observeParking(restart);
 		await this.ledger.verify({ within: 0 });
@@ -144,7 +152,17 @@ class DeliveryEvidenceRun {
 		};
 	}
 
-	private async settleBeforeTheCut(app: LedgerInstance): Promise<void> {
+	private settlementOf({ destination }: Opened): SettlementWait {
+		return {
+			pending: this.controls.pending,
+			destinations: [destination],
+			withinMs: this.controls.settleWithinMs,
+			clock: this.controls.clock,
+		};
+	}
+
+	private async settleBeforeTheCut(initial: Opened): Promise<void> {
+		const { app } = initial;
 		const topic = this.controls.topic;
 		await app.emit({ topic, key: NORMAL });
 		await app.emit({ topic, key: PARKED });
@@ -156,9 +174,10 @@ class DeliveryEvidenceRun {
 			this.controls.settleWithinMs,
 			this.controls.clock,
 		);
+		await nothingPending(this.settlementOf(initial));
 		if (!this.controls.interruptBeforeAck) return;
 
-		await app.emit({ topic, key: INTERRUPTED }, { allowRedelivery: true });
+		await app.emit({ topic, key: INTERRUPTED });
 		await pollUntil(
 			"the interrupted event's handler runs",
 			() => this.interruptedRunning,

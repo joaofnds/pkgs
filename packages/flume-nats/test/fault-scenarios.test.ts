@@ -27,7 +27,11 @@ import {
 import { natsBroker } from "../src/index";
 import { topicStreamName } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
-import { positionsIn, storedEventsIn } from "./support/jetstream-reads";
+import {
+	pendingIn,
+	positionsIn,
+	storedEventsIn,
+} from "./support/jetstream-reads";
 import { ReloadableNats } from "./support/reloadable-nats";
 
 const systemClock = new SystemClock();
@@ -57,6 +61,7 @@ describe("NatsBroker under the fault scenarios", () => {
 	afterAll(() => inspector.close());
 
 	const storedEvents = storedEventsIn((read) => read(manager));
+	const pending = pendingIn((read) => read(manager));
 	const positions = positionsIn((read) => read(manager));
 
 	it.each([
@@ -75,6 +80,7 @@ describe("NatsBroker under the fault scenarios", () => {
 				settleWithinMs: LEASE_MS + 10_000,
 				interruptBeforeAck,
 				storedEvents,
+				pending,
 				positions,
 				broker: (phase) =>
 					natsBroker({
@@ -112,6 +118,7 @@ describe("NatsBroker under the fault scenarios", () => {
 			confirmAgainWithinMs: 15_000,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,
+			pending,
 			positions,
 			fault: async () => {
 				proxy.refuseNew();
@@ -147,6 +154,7 @@ describe("NatsBroker under the fault scenarios", () => {
 			confirmAgainWithinMs: HALF_OPEN_CLOSED_WITHIN_MS + 10_000,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,
+			pending,
 			positions,
 			fault: async () => {
 				const dialsBefore = dials;
@@ -180,6 +188,7 @@ describe("NatsBroker under the fault scenarios", () => {
 			confirmAgainWithinMs: CONFIRM_AGAIN_WITHIN_MS,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,
+			pending,
 			positions,
 			fault: async () => {
 				proxy.holdNew();
@@ -209,6 +218,7 @@ describe("NatsBroker under the fault scenarios", () => {
 			leaseMs: LEASE_MS,
 			settleWithinMs: LEASE_MS + 15_000,
 			storedEvents,
+			pending,
 			positions,
 			broker: (role) =>
 				natsBroker({
@@ -280,6 +290,7 @@ describe("NatsBroker under the fault scenarios", () => {
 				topics,
 				settleWithinMs: 15_000,
 				storedEvents: storedEventsIn((read) => read(readerManager)),
+				pending: pendingIn((read) => read(readerManager)),
 				positions: positionsIn((read) => read(readerManager)),
 				broker: natsBroker({
 					servers: [server.url],

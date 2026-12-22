@@ -1,19 +1,25 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { PublishUnknownError, Topic } from "@joaofnds/flume";
 import { FakeBroker, FakeClock, FakeServer } from "@joaofnds/flume/testing";
+import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { elapsed } from "../src/elapsed";
 import { faultUnderLoadScenario } from "../src/fault-under-load-scenario";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { LostEventsError } from "../src/lost-events-error";
 import { ReportedGapError } from "../src/reported-gap-error";
+import { tappedBroker } from "../src/tapped-broker";
 import { anError } from "./an-error";
 import { DoublingJournal } from "./doubling-journal";
+import { droppingAcknowledgements } from "./dropping-acknowledgements";
+import { losingAcknowledgements } from "./losing-acknowledgements";
 import { losingOnePublish } from "./losing-one-publish";
 import { refusalsObserved } from "./refusals-observed";
 import { rejectionOf } from "./rejection-of";
+import { repeatingDeliveries } from "./repeating-deliveries";
 import { runOnClock } from "./run-on-clock";
 import { serverFaultUnderLoadControls } from "./server-fault-under-load-controls";
+import { SettledRepeat } from "./settled-repeat";
 
 const OUTAGE_MS = 100;
 /** Longer than a run whose emits are confirmed again at once takes to verify its effects. */
@@ -241,6 +247,136 @@ describe(faultUnderLoadScenario, () => {
 
 			expect(failure).toEqual(anError(LostBroadcastPositionError));
 		});
+	});
+
+	describe("when an event comes again before the fault", () => {
+		it("fails the run with that repeat", async () => {
+			let faulted = false;
+			const controls = serverFaultUnderLoadControls(server, clock, async () => {
+				faulted = true;
+			});
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					faultUnderLoadScenario({
+						...controls,
+						broker: repeatingDeliveries(controls.broker, () => !faulted),
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
+			);
+		});
+	});
+
+	describe("when the fault loses acknowledgements", () => {
+		it("accepts the events delivered again once their leases end", async () => {
+			let lost = false;
+			let repeats = 0;
+			const controls = serverFaultUnderLoadControls(server, clock, async () => {
+				lost = true;
+				await elapsed(OUTAGE_MS, clock);
+				lost = false;
+			});
+			const losing = losingAcknowledgements(controls.broker, () => lost);
+
+			await runOnClock(
+				clock,
+				faultUnderLoadScenario({
+					...controls,
+					broker: (instance) =>
+						tappedBroker(losing(instance), {
+							delivered: (_sub, message) => {
+								repeats += Number(message.deliveryCount > 1);
+								return message;
+							},
+						}),
+				}),
+			);
+
+			expect(repeats).toBeGreaterThan(0);
+		});
+	});
+
+	describe("when an event settled before the fault comes again during it", () => {
+		it("fails the run with that repeat", async () => {
+			const settled = new SettledRepeat(server);
+			const controls = serverFaultUnderLoadControls(server, clock, () =>
+				settled.repeat(),
+			);
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					faultUnderLoadScenario({
+						...controls,
+						broker: settled.watching(controls.broker, "receipt"),
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
+			);
+		});
+	});
+
+	describe("when a settled event comes again after the fault", () => {
+		it("fails the run with that repeat", async () => {
+			let faulted = false;
+			const controls = serverFaultUnderLoadControls(server, clock, async () => {
+				faulted = true;
+			});
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					faultUnderLoadScenario({
+						...controls,
+						broker: repeatingDeliveries(controls.broker, () => faulted),
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
+			);
+		});
+	});
+
+	describe("when the broker confirms acknowledgements it does not take", () => {
+		it.each(["receipt", "cache"])(
+			"fails the run, since the %s subscription's deliveries stay pending",
+			async (subscription) => {
+				const controls = serverFaultUnderLoadControls(
+					server,
+					clock,
+					async () => {},
+				);
+
+				const failure = await rejectionOf(
+					runOnClock(
+						clock,
+						faultUnderLoadScenario({
+							...controls,
+							broker: droppingAcknowledgements(
+								controls.broker,
+								({ name }) => name === subscription,
+							),
+						}),
+					),
+				);
+
+				expect(failure).toEqual(
+					anError(ConditionUnmetError, {
+						condition: "the broker holds no delivery pending",
+					}),
+				);
+			},
+		);
 	});
 
 	describe("when an emit takes effect twice", () => {

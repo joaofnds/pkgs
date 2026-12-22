@@ -1,13 +1,18 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
+import { ConditionUnmetError } from "../src/condition-unmet-error";
+import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { longOutageScenario } from "../src/long-outage-scenario";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
+import { overridingSettlements } from "../src/overriding-settlements";
 import { tappedBroker } from "../src/tapped-broker";
 import { anError } from "./an-error";
-import { overridingSettlements } from "./overriding-settlements";
+import { droppingAcknowledgements } from "./dropping-acknowledgements";
 import { rejectionOf } from "./rejection-of";
+import { repeatingDeliveries } from "./repeating-deliveries";
 import { runOnClock } from "./run-on-clock";
 import { serverLongOutageControls } from "./server-long-outage-controls";
+import { SettledRepeat } from "./settled-repeat";
 
 const PUBLISH_WINDOW = 64;
 /** The ids the server gives the first two events it stores. */
@@ -127,6 +132,79 @@ describe(longOutageScenario, () => {
 			);
 
 			expect(refusal).toEqual(expect.any(RangeError));
+		});
+	});
+
+	describe("when the broker confirms acknowledgements it does not take", () => {
+		it.each(["receipt", "cache"])(
+			"fails the run, since the %s subscription's deliveries stay pending",
+			async (subscription) => {
+				const controls = serverLongOutageControls(server, clock);
+
+				const failure = await rejectionOf(
+					runOnClock(
+						clock,
+						longOutageScenario({
+							...controls,
+							broker: droppingAcknowledgements(
+								controls.broker,
+								({ name }) => name === subscription,
+							),
+						}),
+					),
+				);
+
+				expect(failure).toEqual(
+					anError(ConditionUnmetError, {
+						condition: "the broker holds no delivery pending",
+					}),
+				);
+			},
+		);
+	});
+
+	describe("when an event settled before the outage comes again as the broker returns", () => {
+		it("fails the run with that repeat", async () => {
+			const controls = serverLongOutageControls(server, clock);
+			const settled = new SettledRepeat(server);
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					longOutageScenario({
+						...controls,
+						broker: settled.watching(controls.broker, "cache"),
+						restore: () => {
+							controls.restore();
+							void settled.repeat();
+						},
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
+			);
+		});
+	});
+
+	describe("when an event settled after the outage comes again", () => {
+		it("fails the run with that repeat", async () => {
+			const controls = serverLongOutageControls(server, clock);
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					longOutageScenario({
+						...controls,
+						broker: repeatingDeliveries(controls.broker, () => true),
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
+			);
 		});
 	});
 

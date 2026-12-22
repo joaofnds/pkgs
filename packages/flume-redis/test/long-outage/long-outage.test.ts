@@ -9,7 +9,7 @@ import { createClient } from "redis";
 import { redisBroker } from "../../src/index";
 import { brokerUrl } from "../broker-url";
 import { heapAfterCollection } from "../support/heap-after-collection";
-import { positionsIn, storedEventsIn } from "../support/redis-reads";
+import { pendingIn, positionsIn, storedEventsIn } from "../support/redis-reads";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -45,6 +45,7 @@ describe("RedisBroker across a long outage", () => {
 				settleWithinMs: SETTLE_WITHIN_MS,
 				broker: redisBroker({ url: proxy.url }),
 				storedEvents: storedEventsIn((read) => read(inspector)),
+				pending: pendingIn((read) => read(inspector)),
 				positions: positionsIn((read) => read(inspector)),
 				heapAfterCollection,
 				cut: () => {

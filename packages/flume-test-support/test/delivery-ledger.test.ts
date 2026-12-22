@@ -6,6 +6,7 @@ import {
 	EventId,
 	Flume,
 	JsonCodec,
+	PermanentFailure,
 	PublishRefusedError,
 	PublishRejectedError,
 	PublishUnknownError,
@@ -30,7 +31,9 @@ import {
 import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostEventsError } from "../src/lost-events-error";
+import { overridingSettlements } from "../src/overriding-settlements";
 import { ReusedKeyError } from "../src/reused-key-error";
+import { tappedBroker } from "../src/tapped-broker";
 import { UnquietLedgerError } from "../src/unquiet-ledger-error";
 import { UnresolvedEnrollmentError } from "../src/unresolved-enrollment-error";
 import { UnwatchedTopicError } from "../src/unwatched-topic-error";
@@ -624,21 +627,68 @@ describe(DeliveryLedger, () => {
 			);
 		});
 
-		it("expects no evidence from the other subscriber of an emit that allows the loss", async () => {
-			await rejectionOf(
-				app.emit({ topic: ORDERS, key: ORDER }, { allowLoss: true }),
-			);
+		it("expects no evidence from the other subscriber when a fault could lose the event", async () => {
+			await ledger.duringFault({ losesUnconfirmed: true }, async () => {
+				await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
+			});
 			await app.broker.idle();
 			ledger.observe(committed(charge));
 
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
+
+		it("expects no evidence from the other subscriber when a fault that began before the emit settled could lose the event", async () => {
+			const emitting = app.emit({ topic: ORDERS, key: ORDER });
+			await ledger.duringFault({ losesUnconfirmed: true }, async () => {
+				await rejectionOf(emitting);
+			});
+			await app.broker.idle();
+			ledger.observe(committed(charge));
+
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+		});
+
+		it("names the subscriber whose effect is unobserved when the fault that began before the emit settled loses nothing", async () => {
+			const emitting = app.emit({ topic: ORDERS, key: ORDER });
+			await ledger.duringFault({}, async () => {
+				await rejectionOf(emitting);
+			});
+			await app.broker.idle();
+			ledger.observe(committed(charge));
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				missingAt(AUDIT_LABEL, [ORDER]),
+			);
+		});
+
+		it("names the subscriber whose effect is unobserved when the emit started in a fault that loses nothing", async () => {
+			await ledger.duringFault({}, async () => {
+				await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
+			});
+			await app.broker.idle();
+			ledger.observe(committed(charge));
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				missingAt(AUDIT_LABEL, [ORDER]),
+			);
+		});
+
+		it("names the subscriber whose effect is unobserved when the emit started after the fault that could lose it", async () => {
+			await ledger.duringFault({ losesUnconfirmed: true }, async () => {});
+			await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
+			await app.broker.idle();
+			ledger.observe(committed(charge));
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				missingAt(AUDIT_LABEL, [ORDER]),
+			);
+		});
 	});
 
 	describe("when an unknown publish lands while the broker read runs", () => {
-		it.each([{ allowLoss: false }, { allowLoss: true }])(
-			"records the publish as found, with %o",
-			async (options) => {
+		it.each([{ losesUnconfirmed: false }, { losesUnconfirmed: true }])(
+			"records the publish as found, under a fault with %o",
+			async (fault) => {
 				const storedEvents = new HeldStoredEvents(
 					new ServerStoredEvents(server),
 				);
@@ -651,11 +701,8 @@ describe(DeliveryLedger, () => {
 				const app = instance();
 				app.subscribe({ topic: ORDERS, name: CHARGE });
 				await start(app);
-				const emitted = await emitPastDeadline(
-					app,
-					{ topic: ORDERS, key: ORDER },
-					clock,
-					options,
+				const emitted = await ledger.duringFault(fault, () =>
+					emitPastDeadline(app, { topic: ORDERS, key: ORDER }, clock),
 				);
 				await read.reading;
 				await landHeldPublish(app.broker);
@@ -732,7 +779,7 @@ describe(DeliveryLedger, () => {
 		});
 	});
 
-	describe("when an unknown publish that allows its loss lands after a broker read that found nothing", () => {
+	describe("when an unknown publish a fault could lose lands after a broker read that found nothing", () => {
 		let storedEvents: HeldStoredEvents;
 		let app: TestInstance;
 		let charge: LedgerDestination;
@@ -747,11 +794,8 @@ describe(DeliveryLedger, () => {
 			app = instance();
 			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			const emitted = await emitPastDeadline(
-				app,
-				{ topic: ORDERS, key: ORDER },
-				clock,
-				{ allowLoss: true },
+			const emitted = await ledger.duringFault({ losesUnconfirmed: true }, () =>
+				emitPastDeadline(app, { topic: ORDERS, key: ORDER }, clock),
 			);
 			await rejectionOf(emitted.settled);
 		});
@@ -785,7 +829,7 @@ describe(DeliveryLedger, () => {
 		});
 	});
 
-	describe("when the broker read after an unknown publish that allows its loss landed fails", () => {
+	describe("when the broker read after an unknown publish a fault could lose landed fails", () => {
 		it("fails the verification with the read's failure", async () => {
 			const unread = new Error("broker unreachable");
 			const storedEvents = new StubStoredEvents();
@@ -797,11 +841,8 @@ describe(DeliveryLedger, () => {
 			const app = instance();
 			app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			const emitted = await emitPastDeadline(
-				app,
-				{ topic: ORDERS, key: ORDER },
-				clock,
-				{ allowLoss: true },
+			const emitted = await ledger.duringFault({ losesUnconfirmed: true }, () =>
+				emitPastDeadline(app, { topic: ORDERS, key: ORDER }, clock),
 			);
 			await rejectionOf(emitted.settled);
 			storedEvents.failReadsWith(unread);
@@ -917,14 +958,13 @@ describe(DeliveryLedger, () => {
 				},
 			);
 			await start(first);
-			await first.emit(
-				{ topic: ORDERS, key: ORDER },
-				{ allowRedelivery: true },
-			);
+			await first.emit({ topic: ORDERS, key: ORDER });
 			await entered.promise;
-			const stopping = first.flume.stop();
-			clock.advance(STOP_CUTOFF_MS);
-			await stopping;
+			await ledger.duringFault({}, async () => {
+				const stopping = first.flume.stop();
+				clock.advance(STOP_CUTOFF_MS);
+				await stopping;
+			});
 			const successor = instance();
 			const observed = Promise.withResolvers<void>();
 			charge = successor.subscribe(
@@ -977,8 +1017,10 @@ describe(DeliveryLedger, () => {
 			);
 			await start(app);
 			app.broker.failAcksWith(new Error("acknowledgement lost"));
-			await app.emit({ topic: ORDERS, key: ORDER }, { allowRedelivery: true });
-			await app.broker.idle();
+			await ledger.duringFault({}, async () => {
+				await app.emit({ topic: ORDERS, key: ORDER });
+				await app.broker.idle();
+			});
 			clock.advance(DEFAULT_LEASE_MS);
 			await app.broker.idle();
 			clock.advance(DEFAULT_LEASE_MS);
@@ -1029,6 +1071,234 @@ describe(DeliveryLedger, () => {
 					key: ORDER,
 					problem: "multiple-effects",
 				}),
+			);
+		});
+	});
+
+	describe("when an event comes again", () => {
+		let app: TestInstance;
+		let charge: LedgerDestination;
+
+		beforeEach(async () => {
+			app = instance();
+			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
+			await start(app);
+		});
+
+		async function emitted(): Promise<void> {
+			await app.emit({ topic: ORDERS, key: ORDER });
+			await app.broker.idle();
+			ledger.observe(committed(charge));
+		}
+
+		function repeated() {
+			return anError(LedgerEvidenceError, {
+				destination: charge,
+				key: ORDER,
+				problem: "repeated-delivery",
+			});
+		}
+
+		it("reports a repeat of a delivery the broker settled before the fault", async () => {
+			await emitted();
+			await ledger.duringFault({}, async () => {});
+
+			await deliverPublished(app.broker);
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				repeated(),
+			);
+		});
+
+		it("accepts a repeat of an event whose settlement at that destination the broker lost in the fault", async () => {
+			await emitted();
+			await ledger.duringFault(
+				{
+					holdsSettled: ({ subscription }, key) =>
+						subscription !== CHARGE || key !== ORDER,
+				},
+				async () => {},
+			);
+
+			await deliverPublished(app.broker);
+
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+		});
+
+		it("reports a repeat of a delivery parked before the fault", async () => {
+			await app.flume.stop();
+			const parking = instance();
+			charge = parking.subscribe(
+				{ topic: ORDERS, name: CHARGE },
+				{
+					handler: {
+						async handle() {
+							throw new PermanentFailure("no such card");
+						},
+					},
+				},
+			);
+			await start(parking);
+			await parking.emit({ topic: ORDERS, key: ORDER });
+			await parking.broker.idle();
+			await ledger.duringFault({}, async () => {});
+
+			await deliverPublished(parking.broker);
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				repeated(),
+			);
+		});
+
+		it("accepts one repeat of a delivery unsettled as the fault began", async () => {
+			app.broker.failAcksWith(new Error("acknowledgement lost"));
+			await emitted();
+			await ledger.duringFault({}, async () => {});
+
+			await deliverPublished(app.broker);
+
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+		});
+
+		it("accepts one repeat of a delivery unsettled as the fault began that the broker settled while it ran", async () => {
+			await app.flume.stop();
+			const entered = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			const holding = instance();
+			charge = holding.subscribe(
+				{ topic: ORDERS, name: CHARGE },
+				{
+					handler: {
+						async handle() {
+							entered.resolve();
+							await release.promise;
+						},
+					},
+				},
+			);
+			await start(holding);
+			await holding.emit({ topic: ORDERS, key: ORDER });
+			await entered.promise;
+			await ledger.duringFault({}, async () => {
+				release.resolve();
+				await holding.broker.idle();
+			});
+			ledger.observe(committed(charge));
+
+			await deliverPublished(holding.broker);
+
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+		});
+
+		it("accepts one repeat of a delivery whose park found it fenced", async () => {
+			await app.flume.stop();
+			const fenced = instance({
+				wrap: (inner) =>
+					tappedBroker(inner, {
+						delivered: (_sub, message) =>
+							overridingSettlements(message, { park: async () => "fenced" }),
+					}),
+			});
+			charge = fenced.subscribe(
+				{ topic: ORDERS, name: CHARGE },
+				{
+					handler: {
+						async handle() {
+							throw new PermanentFailure("no such card");
+						},
+					},
+				},
+			);
+			await start(fenced);
+			await fenced.emit({ topic: ORDERS, key: ORDER });
+			await fenced.broker.idle();
+			await ledger.duringFault({}, async () => {});
+			ledger.observe(parked(charge));
+
+			await deliverPublished(fenced.broker);
+
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+		});
+
+		it("reports a repeat of a delivery whose settlement went unconfirmed when the broker holds the event settled", async () => {
+			app.broker.failAcksWith(new Error("acknowledgement lost"));
+			await emitted();
+			await ledger.duringFault({ holdsSettled: () => true }, async () => {});
+
+			await deliverPublished(app.broker);
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				repeated(),
+			);
+		});
+
+		it("accepts one repeat after each of two faults that lost its settlement", async () => {
+			await emitted();
+			await ledger.duringFault({ holdsSettled: () => false }, async () => {});
+			app.broker.failAcksWith(new Error("acknowledgement lost"));
+			await deliverPublished(app.broker);
+			await ledger.duringFault({}, async () => {});
+
+			await deliverPublished(app.broker);
+
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+		});
+
+		it("reports a repeat of a delivery made and settled while the fault ran", async () => {
+			await ledger.duringFault({}, emitted);
+
+			await deliverPublished(app.broker);
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				repeated(),
+			);
+		});
+
+		it("accepts each repeat made while the fault runs of a delivery left unsettled", async () => {
+			app.broker.failAcksWith(new Error("acknowledgement lost"));
+
+			await ledger.duringFault({}, async () => {
+				await emitted();
+				await deliverPublished(app.broker);
+				await deliverPublished(app.broker);
+			});
+
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+		});
+
+		it("accepts one repeat of a delivery left unsettled as the fault ended", async () => {
+			app.broker.failAcksWith(new Error("acknowledgement lost"));
+			await ledger.duringFault({}, emitted);
+
+			await deliverPublished(app.broker);
+
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+		});
+
+		it("reports a second repeat once the fault is over, though none was settled", async () => {
+			app.broker.failAcksWith(new Error("acknowledgement lost"));
+			await ledger.duringFault({}, emitted);
+			await deliverPublished(app.broker);
+
+			await deliverPublished(app.broker);
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				repeated(),
+			);
+		});
+
+		it("reports it once the fault has failed the run it covers", async () => {
+			await rejectionOf(
+				ledger.duringFault({}, async () => {
+					throw new Error("the server never came back");
+				}),
+			);
+			await emitted();
+
+			await deliverPublished(app.broker);
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				repeated(),
 			);
 		});
 	});

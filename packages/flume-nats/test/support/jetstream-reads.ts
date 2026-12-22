@@ -1,8 +1,17 @@
-import { Topic } from "@joaofnds/flume";
+import { SubscriptionAddress, Topic } from "@joaofnds/flume";
 import { Envelope } from "@joaofnds/flume/testing";
-import { BroadcastPositions, StoredEvents } from "@joaofnds/flume-test-support";
+import {
+	BroadcastPositions,
+	LedgerDestination,
+	PendingDeliveries,
+	StoredEvents,
+} from "@joaofnds/flume-test-support";
 import { JetStreamManager } from "@nats-io/jetstream";
-import { instancePositionName, topicStreamName } from "../../src/nats-names";
+import {
+	consumerName,
+	instancePositionName,
+	topicStreamName,
+} from "../../src/nats-names";
 
 /** Runs one read against the server's JetStream, apart from flume. */
 export type JetStreamRead = <T>(
@@ -37,4 +46,33 @@ export function positionsIn(read: JetStreamRead): BroadcastPositions {
 				return false;
 			}),
 	};
+}
+
+/** Reads how many deliveries the destination's consumer holds pending. */
+export function pendingIn(read: JetStreamRead): PendingDeliveries {
+	return {
+		count: (destination) =>
+			read(async (manager) => {
+				const { num_ack_pending } = await manager.consumers.info(
+					topicStreamName(new Topic(destination.topic)),
+					consumerOf(destination),
+				);
+				return num_ack_pending;
+			}),
+	};
+}
+
+/** The consumer a destination reads its topic through, which for a broadcast destination is its own instance's. */
+function consumerOf(destination: LedgerDestination): string {
+	const subscription = new SubscriptionAddress({
+		topic: new Topic(destination.topic),
+		namespace: destination.namespace,
+		name: destination.subscription,
+	});
+	if (destination.instanceId === undefined) return consumerName(subscription);
+
+	return instancePositionName({
+		subscription,
+		instanceId: destination.instanceId,
+	});
 }

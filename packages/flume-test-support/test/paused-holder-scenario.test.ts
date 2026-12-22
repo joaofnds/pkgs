@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { Topic } from "@joaofnds/flume";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
+import { ConditionUnmetError } from "../src/condition-unmet-error";
+import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { pausedHolderScenario } from "../src/paused-holder-scenario";
 import { anError } from "./an-error";
+import { droppingAcknowledgements } from "./dropping-acknowledgements";
 import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
 import { serverPausedHolderControls } from "./server-paused-holder-controls";
+import { SettledRepeat } from "./settled-repeat";
 
 describe(pausedHolderScenario, () => {
 	let clock: FakeClock;
@@ -27,6 +31,55 @@ describe(pausedHolderScenario, () => {
 			held: { deliveries: 2, effects: 1, parking: 0 },
 			extensions: expect.arrayContaining(["fenced"]),
 			acknowledgements: 1,
+		});
+	});
+
+	describe("when the broker confirms acknowledgements it does not take", () => {
+		it("fails the run, since deliveries stay pending", async () => {
+			const controls = serverPausedHolderControls(server, clock);
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					pausedHolderScenario({
+						...controls,
+						broker: (role) =>
+							droppingAcknowledgements(controls.broker(role), () => true),
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(ConditionUnmetError, {
+					condition: "the broker holds no delivery pending",
+				}),
+			);
+		});
+	});
+
+	describe("when the event the other instance settled comes again as the paused one resumes", () => {
+		it("fails the run with that repeat", async () => {
+			const controls = serverPausedHolderControls(server, clock);
+			const settled = new SettledRepeat(server);
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					pausedHolderScenario({
+						...controls,
+						broker: (role) =>
+							settled.watching(controls.broker(role), "receipt"),
+						resume: async () => {
+							await controls.resume();
+							await settled.repeat();
+						},
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
+			);
 		});
 	});
 

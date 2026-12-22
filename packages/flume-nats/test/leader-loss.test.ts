@@ -11,7 +11,11 @@ import { NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import { topicStreamName } from "../src/nats-names";
 import { clusterObserver } from "./support/cluster-observer";
-import { positionsIn, storedEventsIn } from "./support/jetstream-reads";
+import {
+	pendingIn,
+	positionsIn,
+	storedEventsIn,
+} from "./support/jetstream-reads";
 import { StreamLeaders } from "./support/stream-leaders";
 
 const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
@@ -40,6 +44,7 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 	});
 
 	const storedEvents = storedEventsIn((read) => read(manager));
+	const pending = pendingIn((read) => read(manager));
 	const positions = positionsIn((read) => read(manager));
 
 	it("resumes consuming and takes every confirmed emit to its effect once, keeping the live instance's broadcast position", async () => {
@@ -54,6 +59,7 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 			confirmAgainWithinMs: 30_000,
 			broker: natsBroker({ servers: urls, replicas: 3 }),
 			storedEvents,
+			pending,
 			positions,
 			fault: async () => {
 				const leaders = new StreamLeaders({

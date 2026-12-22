@@ -1,9 +1,14 @@
 import { Topic } from "@joaofnds/flume";
 import { Envelope } from "@joaofnds/flume/testing";
-import { BroadcastPositions, StoredEvents } from "@joaofnds/flume-test-support";
+import {
+	BroadcastPositions,
+	PendingDeliveries,
+	StoredEvents,
+} from "@joaofnds/flume-test-support";
 import { createClient, RESP_TYPES } from "redis";
 import { ENVELOPE_FIELD, topicStreamKey } from "../../src/redis-keys";
 import { instancePositionGroup } from "../../src/redis-position";
+import { groupOf } from "./group-of";
 
 export type RedisClient = ReturnType<typeof createClient>;
 
@@ -39,6 +44,18 @@ export function positionsIn(read: RedisRead): BroadcastPositions {
 				return groups.some(
 					({ name }) => String(name) === instancePositionGroup(position),
 				);
+			}),
+	};
+}
+
+/** Reads how many deliveries the destination's group holds pending. */
+export function pendingIn(read: RedisRead): PendingDeliveries {
+	return {
+		count: (destination) =>
+			read(async (client) => {
+				const { stream, group } = groupOf(destination);
+				const { pending } = await client.xPending(stream, group);
+				return pending;
 			}),
 	};
 }

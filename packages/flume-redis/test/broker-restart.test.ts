@@ -5,7 +5,7 @@ import {
 	faultUnderLoadScenario,
 } from "@joaofnds/flume-test-support";
 import { redisBroker } from "../src/index";
-import { positionsIn, storedEventsIn } from "./support/redis-reads";
+import { pendingIn, positionsIn, storedEventsIn } from "./support/redis-reads";
 import { RestartableRedis } from "./support/restartable-redis";
 
 const systemClock = new SystemClock();
@@ -35,6 +35,7 @@ describe("RedisBroker across a restart of its server with its data", () => {
 			confirmAgainWithinMs: 30_000,
 			broker: redisBroker({ url: proxy.url }),
 			storedEvents: storedEventsIn((read) => server.withClient(read)),
+			pending: pendingIn((read) => server.withClient(read)),
 			positions: positionsIn((read) => server.withClient(read)),
 			fault: async () => {
 				await server.stop();

@@ -16,8 +16,10 @@ import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
+import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
+import { everythingSettled } from "./settled-deliveries";
 import { StoredEvents } from "./stored-events";
 
 export interface RevokedSubscriptionControls {
@@ -28,6 +30,7 @@ export interface RevokedSubscriptionControls {
 	/** How long each step may take. */
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
+	readonly pending: PendingDeliveries;
 	readonly positions: BroadcastPositions;
 	readonly broker: BrokerFactory;
 	/** Takes away the running instance's rights to the revoked topic's resources, and leaves its rights to the kept topic's. */
@@ -54,7 +57,6 @@ const BEFORE = "before";
 const AFTER = "after";
 const SUBSCRIPTION = "receipt";
 const BROADCAST = "cache";
-const QUIET_MS = 1_000;
 
 /** Runs one instance with a subscription on each of two topics, and a broadcast one on the kept topic, revokes its rights to one topic's resources, and requires that subscription to end with the cause while the others keep taking events and the broadcast one keeps its position. */
 export async function revokedSubscriptionScenario(
@@ -117,7 +119,13 @@ class RevokedSubscriptionRun {
 			this.controls.clock,
 		);
 		await this.taken(app, kept, AFTER);
-		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
+		await everythingSettled({
+			ledger: this.ledger,
+			pending: this.controls.pending,
+			destinations: [kept.destination, cache],
+			withinMs: settleWithinMs,
+			clock: this.controls.clock,
+		});
 		await requireBroadcastPositionKept(this.controls.positions, app, cache);
 
 		return {

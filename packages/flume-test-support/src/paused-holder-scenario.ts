@@ -17,9 +17,15 @@ import { subscribeEffects } from "./effect-subscription";
 import { HeldHandler } from "./held-handler";
 import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
+import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { RecordedSettlements } from "./recorded-settlements";
 import { runThenCleanUp } from "./run-then-clean-up";
+import {
+	everythingSettled,
+	nothingPending,
+	SettlementWait,
+} from "./settled-deliveries";
 import { StoredEvents } from "./stored-events";
 import { tappedBroker } from "./tapped-broker";
 
@@ -33,6 +39,7 @@ export interface PausedHolderControls {
 	/** How long each step may take. It must exceed the lease, since the other instance takes the event only once the paused one's lease ends. */
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
+	readonly pending: PendingDeliveries;
 	readonly positions: BroadcastPositions;
 	/** The broker each instance runs on: the one paused while it holds the event, and the one that takes it over. */
 	broker(role: PausedHolderRole): BrokerFactory;
@@ -54,7 +61,6 @@ export interface PausedHolderEvidence {
 const HELD = "held";
 const SUBSCRIPTION = "receipt";
 const BROADCAST = "cache";
-const QUIET_MS = 1_000;
 
 /** Pauses an instance past its lease while its handler holds an event, and resumes it once another instance took the event to its effect. The paused instance must find the delivery fenced and acknowledge it once its handler succeeds, the event must take effect once, and the other instance must keep its broadcast position. */
 export async function pausedHolderScenario(
@@ -109,7 +115,7 @@ class PausedHolderRun {
 		const { topic, settleWithinMs } = this.controls;
 		const holder = this.open("paused");
 		await this.start(holder.app);
-		await holder.app.emit({ topic, key: HELD }, { allowRedelivery: true });
+		await holder.app.emit({ topic, key: HELD });
 		await pollUntil(
 			"the paused instance's handler runs",
 			() => this.handler.running > 0,
@@ -117,19 +123,9 @@ class PausedHolderRun {
 			this.controls.clock,
 		);
 
-		await this.controls.pause();
-		this.awaitingResume = true;
-		const other = this.open("other");
-		const cache = this.subscribeBroadcast(other.app);
-		await this.start(other.app);
-		await pollUntil(
-			"the other instance takes the event to its effect",
-			() => this.journal.records(HELD).length > 0,
-			settleWithinMs,
-			this.controls.clock,
+		const { other, cache } = await this.ledger.duringFault({}, () =>
+			this.takeOverWhilePaused(),
 		);
-
-		await this.resume();
 		await pollUntil(
 			"the paused instance finds the delivery fenced",
 			() => this.settlements.extensions.includes("fenced"),
@@ -143,7 +139,10 @@ class PausedHolderRun {
 			settleWithinMs,
 			this.controls.clock,
 		);
-		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
+		await everythingSettled({
+			ledger: this.ledger,
+			...this.settlementOf(other),
+		});
 		await requireBroadcastPositionKept(
 			this.controls.positions,
 			other.app,
@@ -155,6 +154,37 @@ class PausedHolderRun {
 			extensions: this.settlements.extensions,
 			acknowledgements: this.settlements.acknowledgements,
 		};
+	}
+
+	private settlementOf({ destination }: Opened): SettlementWait {
+		return {
+			pending: this.controls.pending,
+			destinations: [destination],
+			withinMs: this.controls.settleWithinMs,
+			clock: this.controls.clock,
+		};
+	}
+
+	/** Pauses the holder until the other instance has settled the event the holder's handler still holds. */
+	private async takeOverWhilePaused(): Promise<{
+		readonly other: Opened;
+		readonly cache: LedgerDestination;
+	}> {
+		await this.controls.pause();
+		this.awaitingResume = true;
+		const other = this.open("other");
+		const cache = this.subscribeBroadcast(other.app);
+		await this.start(other.app);
+		await pollUntil(
+			"the other instance takes the event to its effect",
+			() => this.journal.records(HELD).length > 0,
+			this.controls.settleWithinMs,
+			this.controls.clock,
+		);
+		await nothingPending(this.settlementOf(other));
+		await this.resume();
+
+		return { other, cache };
 	}
 
 	private async resume(): Promise<void> {

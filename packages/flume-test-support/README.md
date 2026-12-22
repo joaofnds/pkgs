@@ -147,10 +147,26 @@ Use an independent reader to call `observe` with a committed effect receipt or a
 retained parking record. Stable record IDs let the same record be reread after a
 restart. The ledger tracks broker deliveries independently of that evidence.
 A handler return, an acknowledgement, or a probe event alone leaves the effect
-unchecked. `quietFor` must leave time before the deadline to observe completion and cover the fixture's possible delayed duplicate
-delivery. `allowRedelivery` on a specific faulted emit allows repeat delivery or
-parking records under that operation. Distinct committed receipts for the same
-effect still fail. `counts(destination, key)` reports each category.
+unchecked. `quietFor` must leave time before the deadline to observe completion and
+cover the fixture's possible delayed duplicate delivery. `counts(destination, key)`
+reports each category.
+
+A repeated delivery fails the run unless a fault explains it. Run the fault through
+the ledger, and end it once the broker serves again:
+
+```ts
+await ledger.duringFault({}, async () => {
+  await server.stop();
+  await server.start();
+});
+```
+
+An event the broker held unsettled at some moment of the fault may come again, and
+once more after it. One it settled before the fault may not, and neither may one it
+both delivered and settled while the fault ran, because it confirmed that settlement.
+A fault that costs confirmed settlements, such as a failover to a replica that lags,
+says which ones survived through `holdsSettled(destination, key)`. Distinct committed
+receipts for one event fail the run whatever the fault.
 
 `storedEvents` reads the broker apart from flume. When a publish fails with an
 unknown outcome, the ledger asks it whether the event was stored, and counts a
@@ -159,8 +175,9 @@ stored as well, even when the broker holds it no longer, since a topic may delet
 every subscription acknowledged.
 
 A broker that loses an event it never confirmed breaks no promise. Where the fault can
-do that, as a primary that dies before its replica holds the event does, emit with
-`allowLoss`. An event the broker does not hold is then owed to no subscription, even
+do that, as a primary that dies before its replica holds the event does, run it with
+`losesUnconfirmed: true`. An emit not yet confirmed when the fault began, or started
+while it ran, may then be lost. One the broker does not hold is owed to no subscription, even
 after one of them handled it, and the ledger reads the broker again after each delivery
 to tell. The topic must keep acknowledged events for that read to mean anything. When
 that read fails, `verify` fails with the problem `unsettled-outcome`.
@@ -173,6 +190,11 @@ that read fails, `verify` fails with the problem `unsettled-outcome`.
 whole fault against an adapter and check it with a `DeliveryLedger`. The adapter supplies
 the broker and the fault, so each adapter's suite names the variants it runs and
 every runtime runs the same ones.
+
+A client can report an acknowledgement the broker never took, and the ledger, which
+sees only the client, would believe it. So all but the paused-broadcast and
+deleted-topology scenarios also take `pending`, which reads the broker apart from
+flume, and end only once it counts no delivery pending.
 
 Each scenario runs its ledger, its instances and every wait on the `clock` and
 `random` it is given. An adapter's suite passes the system clock. A test on the fake
@@ -188,6 +210,7 @@ const evidence = await deliveryEvidenceScenario({
   settleWithinMs: 15_000,
   interruptBeforeAck: true,
   storedEvents,
+  pending,
   broker: (phase) => redisBroker({ url: phase === "initial" ? proxy.url : url }),
   cut: async () => {
     proxy.refuseNew();
@@ -213,6 +236,7 @@ const evidence = await faultUnderLoadScenario({
   confirmAgainWithinMs: 15_000,
   broker: redisBroker({ url: proxy.url }),
   storedEvents,
+  pending,
   fault: async () => {
     proxy.holdNew();
     proxy.sever();
@@ -253,6 +277,7 @@ const evidence = await pausedHolderScenario({
   leaseMs: 5_000,
   settleWithinMs: 15_000,
   storedEvents,
+  pending,
   broker: (role) => redisBroker({ url: role === "paused" ? proxy.url : url }),
   pause: async () => proxy.stall(),
   resume: async () => proxy.resume(),
@@ -293,10 +318,10 @@ the holder, waits for the claimant to take the event to its effect, and calls
 `failover`. The replica must still show the event as the holder's by then, or the
 run fails. The new primary must deliver the event again within a lease, and only
 then does the holder resume, so the new primary answers its extensions.
-`evidence.extensionsAfterFailover` lists what they found, and
-`evidence.repeatedAfterSettling` names each event delivered again although the
-replica held it settled. The run also fails when the new primary lacks an emit the
-old one confirmed, or removes the claimant's broadcast position. The broker must
+`evidence.extensionsAfterFailover` lists what they found. `settledOnReplica` reads
+which events the replica held settled when it stopped replicating, and the run fails
+when one of them is delivered again. It also fails when the new primary lacks an emit
+the old one confirmed, or removes the claimant's broadcast position. The broker must
 confirm an emit only once the replica has it, as
 `redisBroker({ confirm: { replicas: 1 } })` does. `settleWithinMs` bounds every
 other wait for a step and must exceed the lease.

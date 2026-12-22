@@ -5,7 +5,11 @@ import {
 	faultUnderLoadScenario,
 } from "@joaofnds/flume-test-support";
 import { natsBroker } from "../src/index";
-import { positionsIn, storedEventsIn } from "./support/jetstream-reads";
+import {
+	pendingIn,
+	positionsIn,
+	storedEventsIn,
+} from "./support/jetstream-reads";
 import { RestartableNats } from "./support/restartable-nats";
 
 const systemClock = new SystemClock();
@@ -35,6 +39,7 @@ describe("NatsBroker across a restart of its server with its data", () => {
 			confirmAgainWithinMs: 30_000,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents: storedEventsIn((read) => server.withManager(read)),
+			pending: pendingIn((read) => server.withManager(read)),
 			positions: positionsIn((read) => server.withManager(read)),
 			fault: async () => {
 				await server.stop();

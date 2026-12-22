@@ -8,12 +8,6 @@ import { LedgerInstance } from "./delivery-ledger";
 
 const EMIT_INTERVAL_MS = 20;
 
-export interface SteadyLoad {
-	readonly topic: string;
-	/** Whether the broker may lose an emit it never confirmed. */
-	readonly allowLoss: boolean;
-}
-
 /** Emits a new key every few milliseconds until stopped, and settles every emit it started. */
 export class SteadyProducer {
 	readonly keys: string[] = [];
@@ -25,7 +19,7 @@ export class SteadyProducer {
 
 	constructor(
 		private readonly app: LedgerInstance,
-		private readonly load: SteadyLoad,
+		private readonly topic: string,
 		private readonly clock: Clock,
 	) {
 		this.running = this.produce();
@@ -44,7 +38,6 @@ export class SteadyProducer {
 	}
 
 	private async produce(): Promise<void> {
-		const { topic, allowLoss } = this.load;
 		let producing = true;
 		void this.stopped.promise.then(() => {
 			producing = false;
@@ -53,12 +46,10 @@ export class SteadyProducer {
 			const key = `e${this.keys.length}`;
 			this.keys.push(key);
 			this.failures.push(
-				this.app
-					.emit({ topic, key }, { allowRedelivery: true, allowLoss })
-					.then(
-						() => [],
-						(error: unknown) => (isPublishFailure(error) ? [] : [error]),
-					),
+				this.app.emit({ topic: this.topic, key }).then(
+					() => [],
+					(error: unknown) => (isPublishFailure(error) ? [] : [error]),
+				),
 			);
 			const interval = Promise.withResolvers<void>();
 			const cancel = this.clock.after(EMIT_INTERVAL_MS, interval.resolve);

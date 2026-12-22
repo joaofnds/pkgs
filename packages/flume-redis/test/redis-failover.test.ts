@@ -12,7 +12,7 @@ import { MEMORY_READ_INTERVAL_MS } from "../src/redis-memory-guard";
 import { billingInstance } from "./support/billing-instance";
 import { refusal, refusedWithin } from "./support/emit-refusal";
 import { FailoverServers } from "./support/failover-servers";
-import { positionsIn, storedEventsIn } from "./support/redis-reads";
+import { pendingIn, positionsIn, storedEventsIn } from "./support/redis-reads";
 import { deliveryCountIn, settledIn } from "./support/replica-reads";
 
 const LEASE_MS = 5_000;
@@ -57,6 +57,7 @@ describe("RedisBroker across a failover", () => {
 			leaseMs: LEASE_MS,
 			settleWithinMs: LEASE_MS + 15_000,
 			storedEvents: storedEventsIn((read) => read(servers.replica)),
+			pending: pendingIn((read) => read(servers.replica)),
 			positions: positionsIn((read) => read(servers.replica)),
 			broker: (role) =>
 				redisBroker({
@@ -81,7 +82,6 @@ describe("RedisBroker across a failover", () => {
 			extensionsAfterFailover: ["fenced"],
 			holderAcknowledgements: 1,
 			holderHandBacks: 0,
-			repeatedAfterSettling: [],
 			storedAfterFailover: true,
 		});
 	}, 180_000);
