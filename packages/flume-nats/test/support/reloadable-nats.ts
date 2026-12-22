@@ -32,14 +32,19 @@ export class ReloadableNats implements AsyncDisposable {
 		const label = environment.WORKSPACE_TEST_LABEL;
 		if (!label) throw new UnlabelledContainerError();
 
-		const image = await outputOf("compose", "config", "--images", "nats");
+		const { stdout: image } = await docker(
+			"compose",
+			"config",
+			"--images",
+			"nats",
+		);
 		const directory = await mkdtemp(
 			join(environment.TMPDIR ?? tmpdir(), "flume-nats-reloadable-"),
 		);
 		let container: string | undefined;
 		try {
 			await configure(directory, { subject: [], operation: "subscribe" });
-			container = await outputOf(
+			const started = await docker(
 				"run",
 				"--detach",
 				"--label",
@@ -52,8 +57,10 @@ export class ReloadableNats implements AsyncDisposable {
 				"-c",
 				"/test-config/nats.json",
 			);
+			container = started.stdout;
+			const { stdout: address } = await docker("port", container, "4222/tcp");
 			const server = new ReloadableNats(
-				`nats://${await outputOf("port", container, "4222/tcp")}`,
+				`nats://${address}`,
 				container,
 				directory,
 				clock,
@@ -110,12 +117,6 @@ export class ReloadableNats implements AsyncDisposable {
 
 		return stderr.split(RELOADED).length - 1;
 	}
-}
-
-/** The one value a docker command prints. */
-async function outputOf(...args: string[]): Promise<string> {
-	const { stdout } = await docker(...args);
-	return stdout.trim();
 }
 
 async function remove(container: string, directory: string): Promise<void> {

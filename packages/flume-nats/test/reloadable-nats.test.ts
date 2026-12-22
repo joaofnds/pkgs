@@ -62,13 +62,12 @@ describe(ReloadableNats, () => {
 	describe("asyncDispose", () => {
 		it("removes its container and then its configuration", async () => {
 			const server = await ReloadableNats.start(systemClock);
-			const { stdout } = await docker(
+			const { stdout: configuration } = await docker(
 				"inspect",
 				"--format",
 				"{{range .Mounts}}{{.Source}}{{end}}",
 				server.container,
 			);
-			const configuration = stdout.trim();
 
 			await server[Symbol.asyncDispose]();
 
