@@ -4076,13 +4076,16 @@ describe("RedisBroker", () => {
 			const refusedConsumer = await consume(
 				broker,
 				refused.subscriptions[0],
-				async () => {},
+				(msg) => msg.ack(),
 			);
 			const delivered = Promise.withResolvers<DeliveredMessage>();
 			const healthyConsumer = await consume(
 				broker,
 				healthy.subscriptions[0],
-				async (msg) => delivered.resolve(msg),
+				async (msg) => {
+					await msg.ack();
+					delivered.resolve(msg);
+				},
 			);
 			consumers.push(refusedConsumer, healthyConsumer);
 
@@ -4092,6 +4095,12 @@ describe("RedisBroker", () => {
 					sub: refused.subscriptions[0],
 					key: topicStreamKey(refused.subscriptions[0].topic),
 					consumer: refusedConsumer,
+					publish: () =>
+						broker.publish(
+							refused.subscriptions[0].topic,
+							new Uint8Array([1]),
+							new EventId({ producer: "billing", value: "e-1" }),
+						),
 				},
 				healthyKeys: [
 					topicStreamKey(healthy.subscriptions[0].topic),
@@ -4197,6 +4206,24 @@ describe("RedisBroker", () => {
 				"resetkeys",
 				...healthyKeys.map((key) => `~${key}`),
 			]);
+
+			expect([
+				await refused.consumer.lifetime.terminal,
+				await healthyReceives(),
+			]).toEqual([endedWith("NOPERM"), [new Uint8Array([2]), "running"]]);
+		});
+
+		it("ends only the subscription that may no longer acknowledge", async () => {
+			await using user = await aclUser(["~*", "&*", "+@all"]);
+			const { refused, healthyKeys, healthyReceives } = await twoSubscriptions(
+				user.url,
+			);
+			await inspector.aclSetUser(user.name, [
+				"-xack",
+				`(+xack ${healthyKeys.map((key) => `~${key}`).join(" ")})`,
+			]);
+
+			await refused.publish();
 
 			expect([
 				await refused.consumer.lifetime.terminal,

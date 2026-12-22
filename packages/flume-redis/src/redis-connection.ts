@@ -59,7 +59,6 @@ const PERMANENT_REPLIES: ReadonlySet<string> = new Set([
 	"NOPERM",
 	"NOGROUP",
 	"WRONGTYPE",
-	"OOM",
 ]);
 
 /** The replies to a handshake whose user or password the server does not accept. */

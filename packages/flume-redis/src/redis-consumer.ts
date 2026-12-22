@@ -70,6 +70,7 @@ export class RedisConsumer implements PreparedConsumer {
 			transactions,
 			instance,
 			lost: (cause: TopologyLostError) => this.end("lost", cause),
+			refused: (cause: unknown) => this.end("failed", cause),
 			sweepFailed: (cause: unknown) => this.owner.sweepFailed(cause),
 		};
 		this.topic = new RedisRoute("topic", context);

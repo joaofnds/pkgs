@@ -15,7 +15,11 @@ import { WatchError } from "redis";
 import { AcknowledgedTrim } from "./acknowledged-trim";
 import { AcknowledgementBatch } from "./acknowledgement-batch";
 import { ParkWaitExceededError } from "./park-wait-exceeded-error";
-import { RedisConnection, RedisReadingConnection } from "./redis-connection";
+import {
+	isPermanentReply,
+	RedisConnection,
+	RedisReadingConnection,
+} from "./redis-connection";
 import { HeldEntry, RedisDeliveredMessage } from "./redis-delivered-message";
 import {
 	DEAD_LETTER_FIELD,
@@ -38,6 +42,7 @@ export interface RouteContext {
 	readonly transactions: RedisTransactions;
 	readonly instance: FlumeInstance;
 	readonly lost: (cause: TopologyLostError) => void;
+	readonly refused: (cause: unknown) => void;
 	readonly sweepFailed: (cause: unknown) => void;
 }
 
@@ -51,10 +56,9 @@ export class RedisRoute {
 	private readonly group: string;
 	private readonly consumer: string;
 	private readonly trim?: AcknowledgedTrim;
-	private readonly acknowledgements = new AcknowledgementBatch(async (ids) => {
-		await this.context.control.xAck(this.stream, this.group, [...ids]);
-		this.trim?.acknowledged();
-	});
+	private readonly acknowledgements = new AcknowledgementBatch((ids) =>
+		this.acknowledge(ids),
+	);
 
 	constructor(
 		private readonly route: DeliveryRoute,
@@ -138,6 +142,17 @@ export class RedisRoute {
 				this.message(id.toString(), message, 1),
 			),
 		);
+	}
+
+	private async acknowledge(ids: readonly string[]): Promise<void> {
+		try {
+			await this.context.control.xAck(this.stream, this.group, [...ids]);
+		} catch (cause) {
+			if (isPermanentReply(cause)) this.context.refused(cause);
+			throw cause;
+		}
+
+		this.trim?.acknowledged();
 	}
 
 	private message(

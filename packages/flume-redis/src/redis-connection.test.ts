@@ -7,7 +7,6 @@ describe(isPermanentReply, () => {
 		"NOPERM this user has no permissions to access the key",
 		"NOGROUP No such key or consumer group",
 		"WRONGTYPE Operation against a key holding the wrong kind of value",
-		"OOM command not allowed when used memory > 'maxmemory'.",
 	])("reads %s as a reply reconnecting cannot fix", (message) => {
 		expect(isPermanentReply(new ErrorReply(message))).toBe(true);
 	});
@@ -17,6 +16,7 @@ describe(isPermanentReply, () => {
 		"MISCONF Redis is configured to save RDB snapshots",
 		"TRYAGAIN Multiple keys request during rehashing of slot",
 		"CLUSTERDOWN The cluster is down",
+		"OOM command not allowed when used memory > 'maxmemory'.",
 		"LOADING Redis is loading the dataset in memory",
 		"ERR an error no code names",
 	])("reads %s as a reply the server may stop giving", (message) => {
