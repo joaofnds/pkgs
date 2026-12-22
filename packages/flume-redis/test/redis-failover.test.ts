@@ -105,10 +105,11 @@ describe("RedisBroker across a failover", () => {
 		await Promise.all([
 			servers.failOver({ outageMs: OUTAGE_MS }),
 			pollUntil(
-				"the guard reads the promoted replica's memory",
+				"the instance reconnects and its guard reads the promoted replica's memory",
 				async () => {
 					outcomes.add(await refusal(flume.emit(topic, 1)));
-					return flume.status().memory?.maxBytes === promotedMaxmemory;
+					const { connected, memory } = flume.status();
+					return connected && memory?.maxBytes === promotedMaxmemory;
 				},
 				GUARD_READS_PROMOTED_WITHIN_MS,
 				systemClock,
