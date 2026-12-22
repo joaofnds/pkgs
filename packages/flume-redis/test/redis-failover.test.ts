@@ -9,6 +9,7 @@ import {
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import {
+	elapsed,
 	FaultProxy,
 	failoverScenario,
 	pollUntil,
@@ -34,6 +35,10 @@ const FILLER_BYTES = 32 * 1024 * 1024;
 const FILLER_KEY = "flume-test-filler";
 /** A read once a second, plus what one read and one emit take. */
 const REFUSAL_WITHIN_MS = MEMORY_READ_INTERVAL_MS + 500;
+/** Long enough that the guard reads while no server answers. */
+const OUTAGE_MS = 2 * MEMORY_READ_INTERVAL_MS;
+/** What the failover, the broker's reconnect and the guard's next read may take together. */
+const GUARD_READS_PROMOTED_WITHIN_MS = 30_000;
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -97,31 +102,34 @@ describe("RedisBroker across a failover", () => {
 	function instance(
 		topic: string,
 		endpoint: FaultProxy,
-		{
-			probe,
-			flumeProbe = new FakeProbe(),
-		}: {
-			readonly probe: RecordingBrokerProbe;
-			readonly flumeProbe?: FakeProbe;
-		},
+		probe: FakeProbe = new FakeProbe(),
 	): Flume {
 		const flume = new Flume({
 			namespace: "billing",
-			broker: redisBroker({ url: endpoint.url, probe }),
-			probe: flumeProbe,
+			broker: redisBroker({
+				url: endpoint.url,
+				probe: new RecordingBrokerProbe(),
+			}),
+			probe,
 		});
 		flumes.push(flume);
 		flume.topic(topic);
 		return flume;
 	}
 
-	/** Pauses the primary, as one that stopped answering, cuts every endpoint's connections, promotes the replica and points every endpoint at it. */
-	async function failOver(forwarding: readonly FaultProxy[]): Promise<void> {
+	/** Pauses the primary, as one that stopped answering, and cuts every endpoint's connections. */
+	async function losePrimary(forwarding: readonly FaultProxy[]): Promise<void> {
 		await replication.pausePrimary();
 		for (const endpoint of forwarding) {
 			endpoint.refuseNew();
 			endpoint.sever();
 		}
+	}
+
+	/** Promotes the replica and points every endpoint at it. */
+	async function promoteReplica(
+		forwarding: readonly FaultProxy[],
+	): Promise<void> {
 		await replica.sendCommand(["REPLICAOF", "NO", "ONE"]);
 		for (const endpoint of forwarding) {
 			endpoint.retarget(replicaUrl);
@@ -129,7 +137,7 @@ describe("RedisBroker across a failover", () => {
 		}
 	}
 
-	/** Fills memory on the primary, which the replica replicates, and sets one maxmemory on both servers that puts each above the guard's threshold. Fails the run unless the replica's memory is above it. Returns that maxmemory. */
+	/** Fills memory on the primary, which the replica replicates, and sets a maxmemory on each server that puts it above the guard's threshold. Fails the run unless the replica's memory is above it. Returns the replica's maxmemory, one byte more than the primary's, so the figure a guard shows says which server it read. */
 	async function memoryNearMaxmemoryOnBoth(): Promise<number> {
 		const primary = createClient({ url: primaryUrl });
 		await primary.connect();
@@ -145,22 +153,24 @@ describe("RedisBroker across a failover", () => {
 				infoNumber(await primary.info("memory"), "used_memory"),
 				infoNumber(await replica.info("memory"), "used_memory"),
 			];
-			const maxmemory = Math.ceil(Math.max(...used) / NEAR_MAXMEMORY);
-			const settings = {
-				maxmemory: String(maxmemory),
+			const primaryMaxmemory = Math.ceil(Math.max(...used) / NEAR_MAXMEMORY);
+			const replicaMaxmemory = primaryMaxmemory + 1;
+			await primary.configSet({
+				maxmemory: String(primaryMaxmemory),
 				"maxmemory-policy": "noeviction",
-			};
-			await primary.configSet(settings);
-			await replica.configSet(settings);
+			});
+			await replica.configSet({
+				maxmemory: String(replicaMaxmemory),
+				"maxmemory-policy": "noeviction",
+			});
 
-			const onReplica = await replica.info("memory");
-			const replicaMaxmemory = infoNumber(onReplica, "maxmemory");
-			const share = infoNumber(onReplica, "used_memory") / maxmemory;
-			if (replicaMaxmemory !== maxmemory || share < GUARD_THRESHOLD)
+			const held = infoNumber(await replica.info("memory"), "used_memory");
+			if (held < replicaMaxmemory * GUARD_THRESHOLD)
 				throw new Error(
-					`the replica holds ${share} of a maxmemory of ${maxmemory} and has a maxmemory of ${replicaMaxmemory}, so it is not above the guard's threshold of the same maxmemory`,
+					`the replica holds ${held} of a maxmemory of ${replicaMaxmemory}, below the guard's threshold`,
 				);
-			return maxmemory;
+
+			return replicaMaxmemory;
 		} finally {
 			primary.destroy();
 		}
@@ -194,7 +204,10 @@ describe("RedisBroker across a failover", () => {
 			settledOnReplica: settledIn((read) => read(replica)),
 			stallHolder: async () => holderEndpoint.stall(),
 			resumeHolder: async () => holderEndpoint.resume(),
-			failover: () => failOver([holderEndpoint, claimantEndpoint]),
+			failover: async () => {
+				await losePrimary([holderEndpoint, claimantEndpoint]);
+				await promoteReplica([holderEndpoint, claimantEndpoint]);
+			},
 		});
 
 		expect({
@@ -213,11 +226,10 @@ describe("RedisBroker across a failover", () => {
 	it("refuses every emit for memory across the failover, and accepts emits within a guard read of memory on the promoted replica falling below the threshold", async () => {
 		const endpoint = await endpointToPrimary();
 		const topic = `orders.${random.id()}`;
-		const probe = new RecordingBrokerProbe();
-		const flume = instance(topic, endpoint, { probe });
+		const flume = instance(topic, endpoint);
 		await flume.start();
 		await flume.emit(topic, 1);
-		const maxmemory = await memoryNearMaxmemoryOnBoth();
+		const promotedMaxmemory = await memoryNearMaxmemoryOnBoth();
 		await refusedWithin(flume, { topic, reason: "memory" }, systemClock);
 		const storedBefore = await storedOnReplica(topic);
 		const outcomes = new Set<unknown>();
@@ -225,64 +237,45 @@ describe("RedisBroker across a failover", () => {
 			outcomes.add(await refusal(flume.emit(topic, 1)));
 		}
 
-		let failedOver = false;
+		async function failOver(): Promise<void> {
+			await losePrimary([endpoint]);
+			await elapsed(OUTAGE_MS, systemClock);
+			await promoteReplica([endpoint]);
+		}
+
 		await Promise.all([
-			failOver([endpoint]).then(() => {
-				failedOver = true;
-			}),
+			failOver(),
 			pollUntil(
-				"the failover ends",
+				"the guard reads the promoted replica's memory",
 				async () => {
 					await emitted();
-					return failedOver;
+					return flume.status().memory?.maxBytes === promotedMaxmemory;
 				},
-				30_000,
+				GUARD_READS_PROMOTED_WITHIN_MS,
 				systemClock,
 			),
 		]);
-		await pollUntil(
-			"the broker reconnects to the promoted replica",
-			async () => {
-				await emitted();
-				return probe.connectionEvents.includes("reconnected");
-			},
-			15_000,
-			systemClock,
-		);
-		const reconnectedAt = performance.now();
-		await pollUntil(
-			"a guard read interval and an emit pass since the reconnect",
-			async () => {
-				await emitted();
-				return performance.now() - reconnectedAt > REFUSAL_WITHIN_MS;
-			},
-			REFUSAL_WITHIN_MS + 1_000,
-			systemClock,
-		);
+		await emitted();
 		const storedWhileRefused = (await storedOnReplica(topic)) - storedBefore;
-		await replica.configSet({ maxmemory: String(2 * maxmemory) });
-		const loweredAt = performance.now();
+		await replica.del(FILLER_KEY);
 		await pollUntil(
 			"an emit is stored",
 			async () => (await refusal(flume.emit(topic, 1))) === "stored",
-			5_000,
+			REFUSAL_WITHIN_MS,
 			systemClock,
 		);
-		const acceptedAfterMs = performance.now() - loweredAt;
 
 		expect({ outcomes, storedWhileRefused }).toEqual({
 			outcomes: new Set(["memory"]),
 			storedWhileRefused: 0,
 		});
-		expect(acceptedAfterMs).toBeLessThan(REFUSAL_WITHIN_MS);
 	}, 120_000);
 
 	it("parks a failing delivery on the promoted replica while it refuses emits for memory", async () => {
 		const endpoint = await endpointToPrimary();
 		const topic = `orders.${random.id()}`;
-		const probe = new RecordingBrokerProbe();
 		const flumeProbe = new FakeProbe();
-		const flume = instance(topic, endpoint, { probe, flumeProbe });
+		const flume = instance(topic, endpoint, flumeProbe);
 		const charging = Promise.withResolvers<void>();
 		const fails = Promise.withResolvers<void>();
 		flume.on(topic, "charge", {
@@ -295,12 +288,13 @@ describe("RedisBroker across a failover", () => {
 		await flume.start();
 		await flume.emit(topic, "order-1");
 		await charging.promise;
-		await memoryNearMaxmemoryOnBoth();
-		await failOver([endpoint]);
+		const promotedMaxmemory = await memoryNearMaxmemoryOnBoth();
+		await losePrimary([endpoint]);
+		await promoteReplica([endpoint]);
 		await pollUntil(
-			"the broker reconnects to the promoted replica",
-			() => probe.connectionEvents.includes("reconnected"),
-			15_000,
+			"the guard reads the promoted replica's memory",
+			() => flume.status().memory?.maxBytes === promotedMaxmemory,
+			GUARD_READS_PROMOTED_WITHIN_MS,
 			systemClock,
 		);
 		await refusedWithin(flume, { topic, reason: "memory" }, systemClock);
