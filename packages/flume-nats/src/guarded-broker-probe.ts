@@ -16,6 +16,10 @@ export class GuardedBrokerProbe implements BrokerProbe {
 		observeSafely(() => this.delegate.reconnected());
 	}
 
+	dialFailed(cause: unknown): void {
+		observeSafely(() => this.delegate.dialFailed(observeFailure(cause)));
+	}
+
 	statusWatchFailed(cause: unknown): void {
 		observeSafely(() => this.delegate.statusWatchFailed(observeFailure(cause)));
 	}

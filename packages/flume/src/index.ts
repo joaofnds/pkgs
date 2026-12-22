@@ -114,6 +114,10 @@ export { TruncatedDeadLetterError } from "./domain/truncated-dead-letter-error";
 export { UnsupportedEnvelopeVersionError } from "./domain/unsupported-envelope-version-error";
 export { UnsupportedRecordVersionError } from "./domain/unsupported-record-version-error";
 export { ConsumerLifetime } from "./mechanism/consumer-lifetime";
+export {
+	type Dialling,
+	dialUntilConnected,
+} from "./mechanism/dial-until-connected";
 export { observeSafely } from "./mechanism/observe-safely";
 export { PermittedSteps } from "./mechanism/permitted-steps";
 export { reconnectDelayMs } from "./mechanism/reconnect-delay";

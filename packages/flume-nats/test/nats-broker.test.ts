@@ -107,6 +107,7 @@ import {
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
+import { rejectionOf } from "./rejection-of";
 import { storedAtMs } from "./support/stored-at-ms";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -634,6 +635,31 @@ describe("NatsBroker", () => {
 
 			await connecting;
 			expect(broker.connected).toBe(true);
+		});
+
+		it("reports why each dial before the first connection failed", async () => {
+			const probe = new RecordingBrokerProbe();
+			const broker = natsBroker({
+				servers: ["nats://127.0.0.1:1"],
+				replicas: 1,
+				probe,
+			})(createFlumeInstance({ clock: new SystemClock(), random }));
+			const giveUp = new AbortController();
+			const connecting = rejectionOf(broker.connect(giveUp.signal));
+
+			await pollUntil(
+				"two failed dials are reported",
+				() => probe.dialFailures.length === 2,
+				5_000,
+				systemClock,
+			);
+			giveUp.abort();
+			await connecting;
+
+			expect(probe.dialFailures.map(({ name }) => name)).toEqual([
+				"ConnectionError",
+				"ConnectionError",
+			]);
 		});
 
 		it("never connects in the clear when given tls: servers", async () => {

@@ -7,6 +7,7 @@ import {
 	ConsumerTerms,
 	DeliveredMessage,
 	DeliveryMode,
+	dialUntilConnected,
 	EventId,
 	FlumeInstance,
 	MAX_PUBLISH_DEADLINE_MS,
@@ -15,7 +16,6 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 	RetentionSweep,
-	reconnectDelayMs,
 	Subscription,
 	Topic,
 	untilAborted,
@@ -131,7 +131,7 @@ export class NatsBroker implements Broker {
 			throw new NatsBrokerAlreadyConnectedError();
 
 		const controller = new AbortController();
-		const attempt = this.dialUntilConnected(
+		const attempt = this.establish(
 			AbortSignal.any([signal, controller.signal]),
 		);
 		this.connecting = { controller, attempt: attempt.catch(() => {}) };
@@ -281,32 +281,25 @@ export class NatsBroker implements Broker {
 		};
 	}
 
-	private async dialUntilConnected(signal: AbortSignal): Promise<void> {
-		for (let failures = 0; ; failures++) {
-			signal.throwIfAborted();
-			const dialled = this.dial();
-			try {
-				this.session = await untilAborted(dialled, signal);
-				this.probe.connected();
-				return;
-			} catch (cause) {
-				if (signal.aborted) {
-					this.closeOnArrival(dialled);
-					throw signal.reason;
-				}
-				if (isPermanentDialError(cause)) throw cause;
-			}
-			await this.wait(reconnectDelayMs(this.instance.random, failures), signal);
-		}
+	private async establish(signal: AbortSignal): Promise<void> {
+		this.session = await dialUntilConnected({
+			dial: () => this.dialUnlessAborted(signal),
+			isPermanent: isPermanentDialError,
+			failed: (cause) => this.probe.dialFailed(cause),
+			clock: this.instance.clock,
+			random: this.instance.random,
+			signal,
+		});
+		this.probe.connected();
 	}
 
-	private async wait(delayMs: number, signal: AbortSignal): Promise<void> {
-		const elapsed = Promise.withResolvers<void>();
-		const cancel = this.instance.clock.after(delayMs, elapsed.resolve);
+	private async dialUnlessAborted(signal: AbortSignal): Promise<Session> {
+		const dialled = this.dial();
 		try {
-			await untilAborted(elapsed.promise, signal);
-		} finally {
-			cancel();
+			return await untilAborted(dialled, signal);
+		} catch (cause) {
+			if (signal.aborted) this.closeOnArrival(dialled);
+			throw cause;
 		}
 	}
 

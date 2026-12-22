@@ -35,10 +35,29 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
+	it("logs a failed dial at warn with the failure", () => {
+		probe.dialFailed({
+			name: "Error",
+			message: "connection refused",
+			stack: "Error: connection refused\n    at dial (driver.js:1:1)",
+		});
+
+		expect(logger.lines).toEqual([
+			{
+				level: "warn",
+				event: "flume.broker.dial_failed",
+				fields: {
+					failure: { name: "Error", message: "connection refused" },
+				},
+			},
+		]);
+	});
+
 	it("logs a status watch failure at error with the failure", () => {
 		probe.statusWatchFailed({
 			name: "TypeError",
 			message: "status stream failed",
+			stack: "TypeError: status stream failed\n    at read (driver.js:1:1)",
 		});
 
 		expect(logger.lines).toEqual([
@@ -56,6 +75,7 @@ describe(LoggingBrokerProbe, () => {
 		probe.abandonedConnectionFailed({
 			name: "ConnectionError",
 			message: "dial refused",
+			stack: "ConnectionError: dial refused\n    at dial (driver.js:1:1)",
 		});
 
 		expect(logger.lines).toEqual([

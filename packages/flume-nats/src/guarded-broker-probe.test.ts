@@ -17,6 +17,7 @@ describe(GuardedBrokerProbe, () => {
 		probe.connected();
 		probe.disconnected();
 		probe.reconnected();
+		probe.dialFailed(new Error("connection refused"));
 		probe.statusWatchFailed(new TypeError("status stream failed"));
 		probe.abandonedConnectionFailed(new RangeError("dial refused"));
 
@@ -24,6 +25,13 @@ describe(GuardedBrokerProbe, () => {
 			"connected",
 			"disconnected",
 			"reconnected",
+		]);
+		expect(delegate.dialFailures).toEqual([
+			{
+				name: "Error",
+				message: "connection refused",
+				stack: expect.any(String),
+			},
 		]);
 		expect(delegate.statusWatchFailures).toEqual([
 			{
@@ -47,6 +55,7 @@ describe(GuardedBrokerProbe, () => {
 		expect(() => throwing.connected()).not.toThrow();
 		expect(() => throwing.disconnected()).not.toThrow();
 		expect(() => throwing.reconnected()).not.toThrow();
+		expect(() => throwing.dialFailed(new Error("x"))).not.toThrow();
 		expect(() => throwing.statusWatchFailed(new Error("x"))).not.toThrow();
 		expect(() =>
 			throwing.abandonedConnectionFailed(new Error("x")),
@@ -72,6 +81,10 @@ describe(GuardedBrokerProbe, () => {
 			{ call: "connected", invoke: () => rejecting.connected() },
 			{ call: "disconnected", invoke: () => rejecting.disconnected() },
 			{ call: "reconnected", invoke: () => rejecting.reconnected() },
+			{
+				call: "dialFailed",
+				invoke: () => rejecting.dialFailed(new Error("x")),
+			},
 			{
 				call: "statusWatchFailed",
 				invoke: () => rejecting.statusWatchFailed(new Error("x")),

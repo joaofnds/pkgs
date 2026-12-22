@@ -5,6 +5,7 @@ type ConnectionEvent = "connected" | "disconnected" | "reconnected";
 
 export class RecordingBrokerProbe implements BrokerProbe {
 	readonly connectionEvents: ConnectionEvent[] = [];
+	readonly dialFailures: FailureObservation[] = [];
 	readonly statusWatchFailures: FailureObservation[] = [];
 	readonly abandonedConnectionFailures: FailureObservation[] = [];
 
@@ -18,6 +19,10 @@ export class RecordingBrokerProbe implements BrokerProbe {
 
 	reconnected(): void {
 		this.connectionEvents.push("reconnected");
+	}
+
+	dialFailed(cause: FailureObservation): void {
+		this.dialFailures.push(cause);
 	}
 
 	statusWatchFailed(cause: FailureObservation): void {
