@@ -119,7 +119,11 @@ describe(RedisBroker, () => {
 			}).toEqual({
 				connected: true,
 				unknown: [
-					{ name: "Error", message: expect.stringMatching(/^NOPERM /) },
+					{
+						name: "Error",
+						message: expect.stringMatching(/^NOPERM /),
+						stack: expect.any(String),
+					},
 				],
 			});
 		});
