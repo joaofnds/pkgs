@@ -156,6 +156,7 @@ describe(Worker, () => {
 			let acquired: PromiseWithResolvers<PreparedConsumer>;
 			let late: LateCleanup;
 			let opened: string[];
+			let probe: FakeProbe;
 			let run: Worker;
 			let first: SubscriptionHealth;
 			let second: SubscriptionHealth;
@@ -163,16 +164,20 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				const entered = Promise.withResolvers<void>();
+				probe = new FakeProbe();
 				acquired = Promise.withResolvers<PreparedConsumer>();
 				late = new LateCleanup();
 				opened = [];
-				run = worker({
-					async prepare(sub) {
-						opened.push(sub.name);
-						entered.resolve();
-						return acquired.promise;
+				run = worker(
+					{
+						async prepare(sub) {
+							opened.push(sub.name);
+							entered.resolve();
+							return acquired.promise;
+						},
 					},
-				});
+					probe,
+				);
 				first = run.register(subscription("first"));
 				second = run.register(subscription("second"));
 				started = caught(run.start());
@@ -269,6 +274,21 @@ describe(Worker, () => {
 				acquired.resolve(handle());
 				await stop;
 
+				expect(await run.ended).toEqual({
+					status: "stopped",
+					cleanupErrors: [],
+				});
+			});
+
+			it("reports no end of a subscription whose late binding was already lost", async () => {
+				const stop = run.stop(AbortSignal.abort());
+				const lost = handle();
+				lost.lifetime.fail("lost", new TopologyLostError());
+
+				acquired.resolve(lost);
+				await stop;
+
+				expect(probe.subscriptionEndings).toEqual([]);
 				expect(await run.ended).toEqual({
 					status: "stopped",
 					cleanupErrors: [],

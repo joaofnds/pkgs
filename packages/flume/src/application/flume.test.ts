@@ -57,6 +57,7 @@ import { anError } from "../test-support/an-error";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
+import { StoppingProbe } from "../test-support/stopping-probe";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
@@ -5960,14 +5961,31 @@ describe(Flume, () => {
 			expect(clock.pendingTimers).toBe(0);
 		});
 
+		it("leaves no timer behind when its probe stops it as its start ends a subscription", async () => {
+			const earlier = chargingAndRefunding().instance;
+			await earlier.declare();
+			retireSubscription(server, "charge");
+			const stoppingProbe = new StoppingProbe();
+			const stoppedByProbe = new Flume({
+				namespace: "billing",
+				broker: server.connect,
+				clock,
+				probe: stoppingProbe,
+			});
+			stoppedByProbe.topic("orders");
+			stoppedByProbe.on("orders", "charge", new RecordingHandler());
+			stoppingProbe.stopWhenEnded(stoppedByProbe);
+
+			await stoppedByProbe.start();
+			await stoppingProbe.stopped;
+
+			expect(clock.pendingTimers).toBe(0);
+		});
+
 		describe("when a settle of a waiting subscription is in flight", () => {
-			let notified: RecordingHandler;
 			let stopping: Promise<unknown>;
 
 			beforeEach(async () => {
-				notified = new RecordingHandler();
-				flume.topic("payments");
-				flume.on("payments", "notify", notified);
 				flume.on("orders", "charge", new RecordingHandler());
 				await flume.start();
 				broker.holdTopology();
@@ -5997,14 +6015,26 @@ describe(Flume, () => {
 					}),
 				);
 			});
+		});
 
-			it("stops delivering to its running subscriptions at once", async () => {
-				await flume.emit("payments", "one");
+		it("stops delivering to its running subscriptions at once while a settle is in flight", async () => {
+			const notified = new RecordingHandler();
+			flume.topic("payments");
+			flume.on("payments", "notify", notified);
+			flume.on("orders", "charge", new RecordingHandler());
+			await flume.start();
+			broker.holdTopology();
+			clock.advance(DECLARATION_REREAD_PERIOD_MS);
+			await nextTurn();
 
-				await broker.idle();
+			const stopping = rejectionOf(flume.stop());
+			await nextTurn();
+			await flume.emit("payments", "one");
+			await broker.idle();
+			clock.advance(30_000);
+			await stopping;
 
-				expect(notified.events).toEqual([]);
-			});
+			expect(notified.events).toEqual([]);
 		});
 
 		describe("when a settle of a subscription waiting for its position is in flight", () => {

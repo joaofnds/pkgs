@@ -634,6 +634,21 @@ describe(Worker, () => {
 			});
 		});
 
+		it("lets go of it at once when its subscription ends during the retry delay", async () => {
+			const sub = broadcast(3);
+			const w = await running(sub);
+			handler.shouldFail = true;
+			const delivering = caught(
+				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
+			);
+			await nextTurn();
+
+			w.refuse(sub, new TopologyReadRefusedError("permission"));
+
+			expect(await settlesWithinATurn(delivering)).toBe(true);
+			expect(handler.events).toHaveLength(1);
+		});
+
 		it("drops it as exhausted once its last attempt in place fails", async () => {
 			const sub = broadcast(2);
 			const w = await running(sub);
