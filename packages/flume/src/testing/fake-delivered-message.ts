@@ -110,16 +110,16 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		if (this.ackError !== undefined) {
 			throw this.ackError;
 		}
-		this.acked = true;
 		this.binding?.settle("acked");
+		this.acked = true;
 	}
 
 	async nack(delayMs?: number): Promise<Hold> {
 		if (this.fenced()) return "fenced";
 
+		this.binding?.handBack(delayMs ?? 0);
 		this.nacked = true;
 		this.retryDelayMs = delayMs;
-		this.binding?.handBack(delayMs ?? 0);
 		return "held";
 	}
 

@@ -28,6 +28,7 @@ import {
 	PublishRejectedReason,
 } from "../ports/publish-rejected-error";
 import { RetentionSweep } from "../ports/retention-sweep";
+import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyStore } from "../ports/topology-store";
@@ -737,8 +738,21 @@ export class FakeBroker implements Broker {
 			route: delivery.entry.route,
 			instanceId,
 			binding: {
-				...session,
+				isCurrent: () => session.isCurrent(),
+				settle: (outcome) => {
+					this.requireConnected();
+					session.settle(outcome);
+				},
+				handBack: (delayMs) => {
+					this.requireConnected();
+					session.handBack(delayMs);
+				},
+				extend: () => {
+					this.requireConnected();
+					session.extend();
+				},
 				publish: async (destination, frame) => {
+					this.requireConnected();
 					if (!destination.equals(sub.parkingAddress()))
 						throw new FakeBrokerMisuseError(
 							"foreign-parking-destination",
@@ -766,5 +780,9 @@ export class FakeBroker implements Broker {
 			delivered.failParkAcknowledgementWith(this.parkAcknowledgementError);
 
 		return delivered;
+	}
+
+	private requireConnected(): void {
+		if (!this.isConnected) throw new SettlementUnconfirmedError();
 	}
 }

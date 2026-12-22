@@ -12,6 +12,7 @@ import {
 	PublishRejectedError,
 	Retention,
 	RetryPolicy,
+	SettlementUnconfirmedError,
 	Subscription,
 	Topic,
 	TopicDeclaration,
@@ -922,6 +923,56 @@ describe(FakeBroker, () => {
 				nacked: false,
 				parked: undefined,
 			});
+		});
+
+		describe("when a holder settles while its broker is disconnected", () => {
+			const asked = [["ack", ack], ...settlements] as const;
+			let charge: Awaited<ReturnType<typeof member>>;
+
+			beforeEach(async () => {
+				charge = await member(subscription("charge"), hold);
+				await publish(1);
+				await broker.idle();
+				clock.advance(DEFAULT_LEASE_MS - 1);
+				broker.dropConnection();
+			});
+
+			it.each(asked)(
+				"fails the %s as unconfirmed and records no settlement",
+				async (_, settle) => {
+					const [delivery] = charge.seen;
+
+					const failure = await rejectionOf(settle(delivery));
+
+					expect(failure).toEqual(anError(SettlementUnconfirmedError));
+					expect(delivery).toMatchObject({
+						acked: false,
+						nacked: false,
+						parked: undefined,
+					});
+				},
+			);
+
+			it.each(asked)(
+				"leaves the delivery the lease it had after a failed %s",
+				async (_, settle) => {
+					await Promise.allSettled([settle(charge.seen[0])]);
+					broker.restoreConnection();
+					await broker.idle();
+					const held = attempts(charge.seen);
+
+					clock.advance(1);
+					await broker.idle();
+
+					expect({ held, after: attempts(charge.seen) }).toEqual({
+						held: [[1, 1]],
+						after: [
+							[1, 1],
+							[1, 2],
+						],
+					});
+				},
+			);
 		});
 
 		it("settles the message for every holder when a fenced holder acknowledges it", async () => {
