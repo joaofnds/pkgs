@@ -4,10 +4,8 @@ import { wentUnanswered } from "./jetstream-answers";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { NotAJetStreamDeliveryError } from "./not-a-jetstream-delivery-error";
 
-/** How long an acknowledgement may wait for the server to confirm it. */
-const ACK_TIMEOUT_MS = 5_000;
-/** How long an extension or a hand-back may, short enough that a lost extension is sent again within its lease. */
-const HOLD_TIMEOUT_MS = 1_000;
+/** How long a settlement may wait for the server to confirm it, short enough that one lost with its connection is sent again within the lease. */
+const CONFIRMATION_TIMEOUT_MS = 1_000;
 const ACK_PREFIX = "$JS.ACK.";
 
 /** A delivery read from a pull's raw reply, settled on the reply's own subject. */
@@ -33,24 +31,26 @@ export class ReplyDelivery implements JetStreamDelivery {
 	}
 
 	extend(): Promise<void> {
-		return this.confirmed("+WPI", HOLD_TIMEOUT_MS);
+		return this.confirmed("+WPI");
 	}
 
 	handBack(delayMs?: number): Promise<void> {
 		const payload = delayMs
 			? `-NAK ${JSON.stringify({ delay: nanos(delayMs) })}`
 			: "-NAK";
-		return this.confirmed(payload, HOLD_TIMEOUT_MS);
+		return this.confirmed(payload);
 	}
 
 	acknowledge(): Promise<void> {
-		return this.confirmed("+ACK", ACK_TIMEOUT_MS);
+		return this.confirmed("+ACK");
 	}
 
 	/** Sends the settlement as a request, which the consumer's leader answers once it has taken it. */
-	private async confirmed(payload: string, timeout: number): Promise<void> {
+	private async confirmed(payload: string): Promise<void> {
 		try {
-			await this.connection.request(this.reply, payload, { timeout });
+			await this.connection.request(this.reply, payload, {
+				timeout: CONFIRMATION_TIMEOUT_MS,
+			});
 		} catch (cause) {
 			if (wentUnanswered(cause)) throw new SettlementUnconfirmedError(cause);
 

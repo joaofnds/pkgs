@@ -93,35 +93,31 @@ describe(ReplyDelivery, () => {
 			settlement: "an acknowledgement",
 			settle: (delivery: ReplyDelivery) => delivery.acknowledge(),
 			payload: "+ACK",
-			timeout: 5_000,
 		},
 		{
 			settlement: "an extension",
 			settle: (delivery: ReplyDelivery) => delivery.extend(),
 			payload: "+WPI",
-			timeout: 1_000,
 		},
 		{
 			settlement: "a hand-back",
 			settle: (delivery: ReplyDelivery) => delivery.handBack(),
 			payload: "-NAK",
-			timeout: 1_000,
 		},
 		{
 			settlement: "a hand-back after a delay",
 			settle: (delivery: ReplyDelivery) => delivery.handBack(1_500),
 			payload: '-NAK {"delay":1500000000}',
-			timeout: 1_000,
 		},
 	])(
-		"asks the server to confirm $settlement",
-		async ({ settle, payload, timeout }) => {
+		"waits up to a second for the server to confirm $settlement",
+		async ({ settle, payload }) => {
 			const requests = new SpyRequests();
 
 			await settle(new ReplyDelivery(new ReplyMsg(ACK_SUBJECT), requests));
 
 			expect(requests.sent).toEqual([
-				{ subject: ACK_SUBJECT, payload, timeout },
+				{ subject: ACK_SUBJECT, payload, timeout: 1_000 },
 			]);
 		},
 	);
