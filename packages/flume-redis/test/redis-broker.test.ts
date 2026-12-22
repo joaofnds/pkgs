@@ -75,7 +75,13 @@ import {
 	pollUntil,
 	tally,
 } from "@joaofnds/flume-test-support";
-import { createClient, ErrorReply, RESP_TYPES, SimpleError } from "redis";
+import {
+	ClientOfflineError,
+	createClient,
+	ErrorReply,
+	RESP_TYPES,
+	SimpleError,
+} from "redis";
 import { ACKNOWLEDGED_TRIM_PERIOD_MS } from "../src/acknowledged-trim";
 import { ParkWaitExceededError, redisBroker } from "../src/index";
 import {
@@ -3616,6 +3622,7 @@ describe("RedisBroker", () => {
 
 				return {
 					consumer,
+					delivered: delivered.promise,
 					disconnected: () => probe.connectionEvents.includes("disconnected"),
 					async publishOnceConnected() {
 						await pollUntil(
@@ -3672,6 +3679,26 @@ describe("RedisBroker", () => {
 				await consumer.stop();
 
 				expect(consumer.lifetime.state.status).toBe("stopped");
+			});
+
+			it("rejects an acknowledgement at once while its connection dials, so nothing queues", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { delivered, publishOnceConnected } =
+					await subscribedThrough(proxy);
+				await publishOnceConnected();
+				const connections = proxy.activeConnections;
+				proxy.holdNew();
+				proxy.sever();
+				await pollUntil(
+					"every connection dials",
+					() => proxy.connectionsHeld === connections,
+					5_000,
+					systemClock,
+				);
+
+				const rejection = await rejectionOf((await delivered).ack());
+
+				expect(rejection).toEqual(new ClientOfflineError());
 			});
 
 			it("delivers again after the connection drops once", async () => {
