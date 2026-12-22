@@ -90,7 +90,7 @@ export {
 } from "./redis-reply-hold";
 export { ReportedGapError } from "./reported-gap-error";
 export type { RequestsInFlight } from "./requests-in-flight";
-export { REQUESTS_CAUGHT, untilInFlight } from "./requests-in-flight";
+export { untilInFlight } from "./requests-in-flight";
 export { ReusedKeyError } from "./reused-key-error";
 export type {
 	RevokedSubscriptionControls,

@@ -81,13 +81,22 @@ export class StreamLeaders {
 		return leader;
 	}
 
+	/** Returns once the stream and each of its consumers have a leader. */
+	elected(): Promise<void> {
+		return this.ledBy(() => true);
+	}
+
 	/** Returns once the stream and each of its consumers are led by a server other than `lost`. */
-	async electedWithout(lost: NatsClusterServer): Promise<void> {
-		await pollUntil(
+	electedWithout(lost: NatsClusterServer): Promise<void> {
+		return this.ledBy((server) => server !== lost);
+	}
+
+	private ledBy(eligible: (server: string) => boolean): Promise<void> {
+		return pollUntil(
 			"the stream and its consumers elect new leaders",
 			async () =>
 				(await this.current()).every(
-					(server) => server !== undefined && server !== lost,
+					(server) => server !== undefined && eligible(server),
 				),
 			ELECTED_WITHIN_MS,
 			this.clock,

@@ -1,12 +1,27 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "bun:test";
 import { join } from "node:path";
-import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
+import {
+	broadcastThresholdMs,
+	SystemClock,
+	SystemRandom,
+	Topic,
+} from "@joaofnds/flume";
 import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import {
+	elapsed,
+	FaultUnderLoadEvidence,
 	faultUnderLoadScenario,
 	NatsCluster,
-	pollUntil,
-	REQUESTS_CAUGHT,
+	RequestsInFlight,
+	untilInFlight,
 } from "@joaofnds/flume-test-support";
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/transport-node";
@@ -24,8 +39,6 @@ const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 const LEASE_MS = MIN_LEASE_MS;
-/** How long emits may take to pile up while the stream has no leader. No acknowledgement waits then, since the server refuses one at once while its consumer has no leader. */
-const EMITS_CAUGHT_WITHIN_MS = 10_000;
 
 describe("NatsBroker on a three-server cluster that loses the server leading a topic's stream and consumers", () => {
 	let cluster: NatsCluster;
@@ -35,15 +48,24 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 
 	beforeAll(async () => {
 		cluster = await NatsCluster.start(CLUSTER_FILE, random);
+	}, 120_000);
+
+	beforeEach(async () => {
+		await Promise.all(
+			NatsCluster.servers.map((server) => cluster.start(server)),
+		);
 		urls = await Promise.all(
 			NatsCluster.servers.map((server) => cluster.url(server)),
 		);
 		inspector = await clusterObserver(urls);
 		manager = await jetstreamManager(inspector);
-	}, 120_000);
+	}, 60_000);
+
+	afterEach(async () => {
+		await inspector.close();
+	});
 
 	afterAll(async () => {
-		await inspector.close();
 		await cluster[Symbol.asyncDispose]();
 	});
 
@@ -51,10 +73,21 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 	const pending = pendingIn((read) => read(manager));
 	const positions = positionsIn((read) => read(manager));
 
-	it("resumes consuming and takes every confirmed emit to its effect once, keeping the live instance's broadcast position", async () => {
+	async function underLoad(
+		fault: (
+			leaders: StreamLeaders,
+			requests: RequestsInFlight,
+		) => Promise<void>,
+	): Promise<FaultUnderLoadEvidence> {
 		const topic = `orders.${random.id()}`;
+		const leaders = new StreamLeaders({
+			connection: inspector,
+			manager,
+			stream: topicStreamName(new Topic(topic)),
+			clock: systemClock,
+		});
 
-		const evidence = await faultUnderLoadScenario({
+		return faultUnderLoadScenario({
 			clock: systemClock,
 			random,
 			topic,
@@ -65,23 +98,32 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 			storedEvents,
 			pending,
 			positions,
-			fault: async (requests) => {
-				const leaders = new StreamLeaders({
-					connection: inspector,
-					manager,
-					stream: topicStreamName(new Topic(topic)),
-					clock: systemClock,
-				});
-				const killed = await leaders.gather();
-				await cluster.kill(killed);
-				await pollUntil(
-					"emits wait for a new leader",
-					() => requests.emits >= REQUESTS_CAUGHT,
-					EMITS_CAUGHT_WITHIN_MS,
-					systemClock,
-				);
-				await leaders.electedWithout(killed);
-			},
+			fault: (requests) => fault(leaders, requests),
+		});
+	}
+
+	it("resumes consuming and takes every confirmed emit to its effect once, keeping the live instance's broadcast position", async () => {
+		const evidence = await underLoad(async (leaders, requests) => {
+			const killed = await leaders.gather();
+			await cluster.pause(killed);
+			await untilInFlight(requests, systemClock);
+			await cluster.kill(killed);
+			await leaders.electedWithout(killed);
+		});
+
+		expect(evidence.effects).toBeGreaterThanOrEqual(
+			evidence.confirmedBeforeFault + evidence.confirmedAfterFault,
+		);
+	}, 120_000);
+
+	it("keeps the live instance's broadcast position while no leader can be elected for longer than an idle position is kept", async () => {
+		const evidence = await underLoad(async (leaders) => {
+			const leader = await leaders.gather();
+			const [peer] = NatsCluster.servers.filter((name) => name !== leader);
+			await Promise.all([cluster.kill(leader), cluster.kill(peer)]);
+			await elapsed(broadcastThresholdMs(LEASE_MS) + 1_000, systemClock);
+			await Promise.all([cluster.start(leader), cluster.start(peer)]);
+			await leaders.elected();
 		});
 
 		expect(evidence.effects).toBeGreaterThanOrEqual(
