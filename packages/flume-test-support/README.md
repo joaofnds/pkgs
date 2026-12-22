@@ -289,22 +289,25 @@ The failover scenario checks what survives when a broker loses its primary and a
 replica that had stopped replicating takes over. A holder and a claimant run one
 subscription, each through its own endpoint, while the claimant emits all the
 time. The run stops replication while the holder's handler holds an event, stalls
-the holder until the claimant has taken the event to its effect, and calls
-`failover`. The replica still shows the event as the holder's, so the new primary
-must deliver it again within a lease. The run fails when the new primary lacks an
-emit the old one confirmed, or removes the claimant's broadcast position.
-`evidence.extensionsAfterFailover` lists what the holder's extensions found once
-it resumed, and `evidence.repeatedAfterSettling` names each event delivered again
-although the replica held it settled. The broker must confirm an emit only once
-the replica has it, as `redisBroker({ confirm: { replicas: 1 } })` does.
-`settleWithinMs` bounds each step and must exceed the lease.
+the holder, waits for the claimant to take the event to its effect, and calls
+`failover`. The replica must still show the event as the holder's by then, or the
+run fails. The new primary must deliver the event again within a lease, and only
+then does the holder resume, so the new primary answers its extensions.
+`evidence.extensionsAfterFailover` lists what they found, and
+`evidence.repeatedAfterSettling` names each event delivered again although the
+replica held it settled. The run also fails when the new primary lacks an emit the
+old one confirmed, or removes the claimant's broadcast position. The broker must
+confirm an emit only once the replica has it, as
+`redisBroker({ confirm: { replicas: 1 } })` does. `settleWithinMs` bounds every
+other wait for a step and must exceed the lease.
 
 The long outage scenario checks that an instance's memory stays bounded while its
 broker is unreachable. It fills every slot of a subscription, calls `cut`, and
-emits a full publish window each second for `outageMs`.
-`evidence.heapSamples` holds what `heapAfterCollection` returned at the end of
-each `sampleEveryMs`, for the test to compare, and `evidence.outageOutcomes`
-counts how those emits settled. After `restore`, every emit confirmed before the
+emits a full publish window each second for `outageMs`, which must be a whole
+number of sample periods and at least two. `evidence.heapSamples` holds what
+`heapAfterCollection` returned at the end of each `sampleEveryMs`, a whole number
+of seconds, for the test to compare. `evidence.outageOutcomes` counts how those
+emits settled, and one that was stored fails the run. After `restore`, every emit confirmed before the
 outage must take effect and the broker must still hold the broadcast position, so
 the lease must keep the broadcast threshold, three leases, past the outage.
 
