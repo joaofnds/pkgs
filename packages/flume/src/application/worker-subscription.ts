@@ -2,6 +2,7 @@ import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
+import { InFlightWork } from "../mechanism/in-flight-work";
 import {
 	Consumer,
 	ConsumerTerms,
@@ -52,6 +53,7 @@ export class WorkerSubscription {
 	private pulling?: Promise<void>;
 	private droppedCount = 0;
 	private readonly running = new Set<string>();
+	private readonly deliveries = new InFlightWork();
 	readonly observation: SubscriptionHealth;
 
 	constructor(
@@ -122,7 +124,12 @@ export class WorkerSubscription {
 	): Promise<void> {
 		this.preparing = Promise.resolve().then(() => {
 			signal.throwIfAborted();
-			return consumer.prepare(this.sub, terms, deliver, signal);
+			return consumer.prepare(
+				this.sub,
+				terms,
+				(msg) => this.deliveries.track(deliver(msg)),
+				signal,
+			);
 		});
 		this.handle = await this.preparing;
 		this.handle.lifetime.observeReadFailures(this.reports.readFailed);
@@ -192,6 +199,7 @@ export class WorkerSubscription {
 				Promise.try(() => handle?.stop()),
 				this.pulling,
 			]);
+			await this.deliveries.settled();
 			const errors = results.flatMap((r) =>
 				r.status === "rejected" ? [r.reason] : [],
 			);

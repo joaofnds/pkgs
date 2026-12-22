@@ -2754,6 +2754,35 @@ describe(Worker, () => {
 		expect(broker.isConsuming(sub)).toBe(false);
 	});
 
+	it("waits at its stop for a handler its consumer no longer waits for", async () => {
+		const consumer = new CallbackConsumer();
+		const finish = Promise.withResolvers<void>();
+		const w = await running(
+			subscription({ handler: { handle: () => finish.promise } }),
+			{ consumer },
+		);
+		const handled = consumer.receive(
+			new FakeDeliveredMessage({
+				topic,
+				id: "7",
+				body: envelopeBytes({}),
+				deliveryCount: 1,
+				storedAtMs: clock.now().getTime(),
+				route: "topic",
+			}),
+		);
+
+		const stopped = w.stop(new AbortController().signal);
+		const stoppedWhileHandling = await settlesWithinATurn(stopped);
+		finish.resolve();
+		await handled;
+
+		expect([stoppedWhileHandling, await settlesWithinATurn(stopped)]).toEqual([
+			false,
+			true,
+		]);
+	});
+
 	describe("when consumers fail to stop", () => {
 		const first = new Error("first stop failed");
 		const third = new Error("third stop failed");
