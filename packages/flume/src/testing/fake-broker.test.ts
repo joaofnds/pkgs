@@ -1514,6 +1514,25 @@ describe(FakeBroker, () => {
 				expect(whileDropped).toBe(0);
 				expect(atFirst.map((msg) => msg.body[0])).toEqual([1]);
 			});
+
+			it("ends its consumer of a deleted position as lost only once the connection is restored", async () => {
+				const charge = subscription("charge");
+				const { lifetime } = await broker.consume(charge, async () => {});
+				broker.dropConnection();
+				second.server.deletePosition(charge);
+				const whileDropped = lifetime.state;
+
+				broker.restoreConnection();
+
+				expect([whileDropped, lifetime.state]).toEqual([
+					{ status: "running" },
+					{
+						status: "terminal",
+						reason: "lost",
+						cause: expect.any(TopologyLostError),
+					},
+				]);
+			});
 		});
 
 		it("delivers every message of a broadcast subscription to each instance under its id", async () => {

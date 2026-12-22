@@ -60,6 +60,7 @@ interface JoinedMember {
 	readonly group: FakeGroup;
 	readonly member: GroupMember;
 	readonly lifetime: ConsumerLifetime;
+	lost?: TopologyLostError;
 }
 
 export class FakeBroker implements Broker {
@@ -138,6 +139,7 @@ export class FakeBroker implements Broker {
 		this.isConnected = true;
 		this.isClosed = false;
 		this.connections += 1;
+		this.endLost();
 		for (const { group, member } of this.running()) group.reconnect(member);
 	}
 
@@ -577,15 +579,23 @@ export class FakeBroker implements Broker {
 			);
 	}
 
+	/** Ends each consumer `affected` selects as lost, which one on a dropped connection learns only once it is restored. */
 	lose(
 		affected: (sub: Subscription) => boolean,
 		cause: TopologyLostError = new TopologyLostError(),
 	): void {
-		for (const { sub, group, member, lifetime } of this.joined) {
-			if (member.stopped || !affected(sub)) continue;
+		for (const joined of this.joined)
+			if (affected(joined.sub)) joined.lost = cause;
+
+		if (this.isConnected) this.endLost();
+	}
+
+	private endLost(): void {
+		for (const { group, member, lifetime, lost } of this.joined) {
+			if (lost === undefined) continue;
 
 			group.leave(member);
-			lifetime.fail("lost", cause);
+			lifetime.fail("lost", lost);
 		}
 	}
 
