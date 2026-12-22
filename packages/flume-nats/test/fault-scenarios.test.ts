@@ -207,7 +207,7 @@ describe("NatsBroker under the fault scenarios", () => {
 		);
 	}, 120_000);
 
-	it("hands a delivery its holder kept while paused past the lease to another instance, and the holder finds it fenced", async () => {
+	it("hands a delivery its holder kept while paused past the lease to another instance, and the holder finds it fenced, extends it no more and acknowledges it", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 
 		const evidence = await pausedHolderScenario({
@@ -229,8 +229,9 @@ describe("NatsBroker under the fault scenarios", () => {
 
 		expect(evidence).toEqual({
 			held: { deliveries: 2, effects: 1, parking: 0 },
-			extensions: expect.arrayContaining(["fenced"]),
+			extensionsOnceFenced: ["fenced"],
 			acknowledgements: 1,
+			handBacks: 0,
 		});
 	}, 90_000);
 

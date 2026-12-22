@@ -27,8 +27,9 @@ describe(pausedHolderScenario, () => {
 
 		expect(evidence).toEqual({
 			held: { deliveries: 2, effects: 1, parking: 0 },
-			extensions: expect.arrayContaining(["fenced"]),
+			extensionsOnceFenced: ["fenced"],
 			acknowledgements: 1,
+			handBacks: 0,
 		});
 	});
 

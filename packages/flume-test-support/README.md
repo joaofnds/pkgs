@@ -283,14 +283,17 @@ const evidence = await pausedHolderScenario({
   resume: async () => proxy.resume(),
 });
 // evidence.held: { deliveries: 2, effects: 1, parking: 0 }
+// evidence.extensionsOnceFenced: ["fenced"]
 ```
 
 The paused-holder scenario pauses an instance past its lease while its handler
 holds an event, waits for another instance to take the event to its effect, and
 resumes the paused one. The paused instance must find the delivery fenced and
-acknowledge it once its handler succeeds. `evidence.extensions` lists what each
-of its extensions found, and `evidence.acknowledgements` counts its
-acknowledgements. `settleWithinMs` bounds each step and must exceed the lease.
+acknowledge it once its handler succeeds. That handler runs for two extension
+intervals more, so `evidence.extensionsOnceFenced` also shows whether a fenced
+holder goes on extending. `evidence.acknowledgements` and `evidence.handBacks` count
+how often the paused instance settled the event each way. `settleWithinMs` bounds
+each step and must exceed the lease.
 
 The paused-broadcast scenario runs a live and a paused instance on one
 broadcast subscription, pauses the second until `positions` no longer shows its
@@ -318,9 +321,10 @@ the holder, waits for the claimant to take the event to its effect, and calls
 `failover`. The replica must still show the event as the holder's by then, or the
 run fails. The new primary must deliver the event again within a lease, and only
 then does the holder resume, so the new primary answers its extensions.
-`evidence.extensionsAfterFailover` lists what they found. `settledOnReplica` reads
-which events the replica held settled when it stopped replicating, and the run fails
-when one of them is delivered again. It also fails when the new primary lacks an emit
+`evidence.extensionsAfterFailover` lists what they found while its handler ran for
+two extension intervals more. `settledOnReplica` reads which events the replica held
+settled when it stopped replicating, and the run fails when one of them is delivered
+again. It also fails when the new primary lacks an emit
 the old one confirmed, or removes the claimant's broadcast position. The broker must
 confirm an emit only once the replica has it, as
 `redisBroker({ confirm: { replicas: 1 } })` does. `settleWithinMs` bounds every

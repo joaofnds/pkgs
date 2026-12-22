@@ -1,4 +1,11 @@
-import { BrokerFactory, Clock, Hold, JsonCodec, Random } from "@joaofnds/flume";
+import {
+	BrokerFactory,
+	Clock,
+	extensionIntervalMs,
+	Hold,
+	JsonCodec,
+	Random,
+} from "@joaofnds/flume";
 import {
 	DeliveryLedger,
 	LedgerCounts,
@@ -6,6 +13,7 @@ import {
 } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
+import { elapsed } from "./elapsed";
 import { HeldHandler } from "./held-handler";
 import { LedgerDestination } from "./ledger-destination";
 import { PendingDeliveries } from "./pending-deliveries";
@@ -42,10 +50,12 @@ export interface PausedHolderControls {
 export interface PausedHolderEvidence {
 	/** What the ledger saw for the event the paused instance held. */
 	readonly held: LedgerCounts;
-	/** What each extension the paused instance asked for found. */
-	readonly extensions: readonly Hold[];
+	/** What the first extension of the paused instance to find the delivery fenced found, and each one after it, while its handler ran for two extension intervals more. */
+	readonly extensionsOnceFenced: readonly Hold[];
 	/** How often the paused instance acknowledged the event. */
 	readonly acknowledgements: number;
+	/** How often the paused instance handed the event back. */
+	readonly handBacks: number;
 }
 
 const HELD = "held";
@@ -117,8 +127,12 @@ class PausedHolderRun {
 		);
 		await pollUntil(
 			"the paused instance finds the delivery fenced",
-			() => this.settlements.extensions.includes("fenced"),
+			() => this.extensionsOnceFenced().length > 0,
 			settleWithinMs,
+			this.controls.clock,
+		);
+		await elapsed(
+			2 * extensionIntervalMs(this.controls.leaseMs),
 			this.controls.clock,
 		);
 		this.handler.release();
@@ -135,8 +149,9 @@ class PausedHolderRun {
 
 		return {
 			held: this.ledger.counts(other.destination, HELD),
-			extensions: this.settlements.extensions,
+			extensionsOnceFenced: this.extensionsOnceFenced(),
 			acknowledgements: this.settlements.acknowledgements,
+			handBacks: this.settlements.handBacks,
 		};
 	}
 
@@ -165,6 +180,13 @@ class PausedHolderRun {
 		await this.resume();
 
 		return other;
+	}
+
+	private extensionsOnceFenced(): readonly Hold[] {
+		const { extensions } = this.settlements;
+		const fenced = extensions.indexOf("fenced");
+
+		return fenced === -1 ? [] : extensions.slice(fenced);
 	}
 
 	private async resume(): Promise<void> {

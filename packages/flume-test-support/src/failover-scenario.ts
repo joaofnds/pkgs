@@ -4,6 +4,7 @@ import {
 	Clock,
 	DeliveredMessage,
 	DeliveryMode,
+	extensionIntervalMs,
 	Hold,
 	JsonCodec,
 	Random,
@@ -73,7 +74,7 @@ export interface FailoverControls {
 export interface FailoverEvidence {
 	/** What the ledger saw for the event the holder held. */
 	readonly held: LedgerCounts;
-	/** What the broker answered to each of the holder's extensions once it resumed. */
+	/** What the broker answered to each of the holder's extensions once it resumed, while its handler ran for two extension intervals past the first answer. */
 	readonly extensionsAfterFailover: readonly Hold[];
 	/** How many of the holder's acknowledgements of the held event the broker took. */
 	readonly holderAcknowledgements: number;
@@ -269,7 +270,7 @@ class FailoverRun {
 		return new Set(ids.map((id) => this.keysById.get(id)));
 	}
 
-	/** Resumes the holder, waits for the broker to answer one of its extensions, then lets its handler finish and waits for its acknowledgement. Returns how many of its extensions the broker had answered before it resumed. */
+	/** Resumes the holder, waits for the broker to answer one of its extensions and for two more to come due, then lets its handler finish and waits for its acknowledgement. Returns how many of its extensions the broker had answered before it resumed. */
 	private async resumeHolder(): Promise<number> {
 		const answeredBefore = this.settlements.extensionsAnswered;
 		await this.controls.resumeHolder();
@@ -278,6 +279,10 @@ class FailoverRun {
 			"the broker answers an extension of the resumed holder",
 			() => this.settlements.extensionsAnsweredAfter(answeredBefore).length > 0,
 			this.controls.settleWithinMs,
+			this.controls.clock,
+		);
+		await elapsed(
+			2 * extensionIntervalMs(this.controls.leaseMs),
 			this.controls.clock,
 		);
 		this.handler.release();
