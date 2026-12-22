@@ -261,16 +261,17 @@ describe(failoverScenario, () => {
 
 	describe("when the new primary delivers the held event again only after a lease", () => {
 		it("fails the run", async () => {
-			const { leaseMs } = serverFailoverControls(server, clock);
+			const leaseMs = 6_000;
 
 			const failure = await rejectionOf(
 				runOnClock(
 					clock,
-					failoverScenario(
-						serverFailoverControls(server, clock, {
+					failoverScenario({
+						...serverFailoverControls(server, clock, {
 							handBackAfterMs: leaseMs + 500,
 						}),
-					),
+						leaseMs,
+					}),
 				),
 			);
 
