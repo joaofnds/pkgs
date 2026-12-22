@@ -112,16 +112,18 @@ try {
 }
 ```
 
-The ledger reserves each `(topic, key)` before publishing. Use a distinct fixture
-key for each operation. A successful publish is `confirmed`. A
+The ledger reserves each `(topic, key)` before publishing. Use a distinct
+fixture key for each operation. A successful publish is `confirmed`. A
 `PublishRefusedError` is recorded as `refused` and a `PublishRejectedError` as
 `rejected`. Every other failure, a `PublishUnknownError` among them, is
 `unknown`, and an `unknown` publish whose event the broker read in
-`storedEvents` finds is `found`. The write can still land after a read that found
-nothing, so a later delivery of its event makes it `found` too. Until the
-publish and that read settle, it is `pending`. The fixture may
-supply `classifyFailure` on an emit when it has independent evidence for a
-classification. `outcome({ topic, key })` exposes the result.
+`storedEvents` finds is `found`. The write can still land after a read that
+found nothing, so a later delivery of its event makes it `found` too, and
+`verify` reads the broker about it again. With `within: 0` it judges the
+evidence as it stands and reads nothing. Until the publish and that read settle,
+it is `pending`. The fixture may supply `classifyFailure` on an emit when it has
+independent evidence for a classification. `outcome({ topic, key })` exposes the
+result.
 
 `broker` is the broker factory a `Flume` takes, and the ledger observes the
 deliveries of every broker it builds. Every instance the ledger builds runs on the ledger's clock and random source.

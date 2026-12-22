@@ -40,6 +40,7 @@ import { UnwatchedTopicError } from "../src/unwatched-topic-error";
 import { AckOnReceiptBroker } from "./ack-on-receipt-broker";
 import { anError } from "./an-error";
 import { emitPastDeadline } from "./emit-past-deadline";
+import { ForgettingBroker } from "./forgetting-broker";
 import { HeldBroker } from "./held-broker";
 import { HeldStoredEvents, StoredEventsHold } from "./held-stored-events";
 import { landHeldPublish } from "./land-held-publish";
@@ -778,6 +779,84 @@ describe(DeliveryLedger, () => {
 
 		it("records the publish as found", () => {
 			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
+		});
+	});
+
+	describe("when the broker lost a confirmed publish no subscription received", () => {
+		it("still counts the event as lost at the deadline", async () => {
+			const app = instance({ wrap: (inner) => new ForgettingBroker(inner) });
+			app.subscribe({ topic: ORDERS, name: CHARGE });
+			await start(app);
+			await app.emit({ topic: ORDERS, key: ORDER });
+			const verifying = ledger.verify({ within: 50 });
+			await microtasksDrained();
+
+			clock.advance(50);
+
+			expect(await rejectionOf(verifying)).toEqual(
+				missingAt(CHARGE_LABEL, [ORDER]),
+			);
+		});
+	});
+
+	describe("when a broker read found nothing of an unknown publish no subscription received", () => {
+		let storedEvents: StubStoredEvents;
+		let charge: LedgerDestination;
+
+		beforeEach(async () => {
+			storedEvents = new StubStoredEvents();
+			ledger = new DeliveryLedger({
+				clock,
+				random: new FakeRandom(),
+				storedEvents,
+			});
+			const app = instance({
+				wrap: (inner) =>
+					new RefusingBroker(
+						inner,
+						(eventId) => new PublishUnknownError("deadline", eventId),
+					),
+			});
+			app.subscribe({ topic: REFUNDS, name: "refund" });
+			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
+			app.subscribe({ topic: ORDERS, name: "audit" });
+			await start(app);
+			await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
+		});
+
+		it("names every subscriber the event never reached once the verification finds it stored", async () => {
+			storedEvents.findEveryEvent();
+			const verifying = ledger.verify({ within: 50 });
+			await microtasksDrained();
+
+			clock.advance(50);
+
+			expect(await rejectionOf(verifying)).toEqual(
+				anError(LostEventsError, {
+					missing: new Map([
+						[CHARGE_LABEL, [ORDER]],
+						[AUDIT_LABEL, [ORDER]],
+					]),
+				}),
+			);
+		});
+
+		it("expects no evidence for the event when the verification finds nothing either", async () => {
+			expect(await ledger.verify({ within: 50 })).toBeUndefined();
+		});
+
+		it("fails the verification when it cannot read the broker again", async () => {
+			const unread = new Error("broker unreachable");
+			storedEvents.failReadsWith(unread);
+
+			expect(await rejectionOf(ledger.verify({ within: 50 }))).toEqual(
+				anError(LedgerEvidenceError, {
+					destination: charge,
+					key: ORDER,
+					problem: "unsettled-outcome",
+					cause: unread,
+				}),
+			);
 		});
 	});
 

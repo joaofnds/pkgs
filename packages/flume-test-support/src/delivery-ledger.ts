@@ -215,6 +215,7 @@ export class DeliveryLedger {
 		};
 	}
 
+	/** Resolves once every stored event is complete at each destination owed it, within `within` ms. It first reads the broker again about each emit still unknown, except with `within` 0, which judges the evidence as it stands. */
 	async verify(options: {
 		readonly within: number;
 		readonly quietFor?: number;
@@ -235,6 +236,7 @@ export class DeliveryLedger {
 			return;
 		}
 
+		this.settleUnknownAgain();
 		const verification = new LedgerVerification(
 			this.clock,
 			() => this.missing(),
@@ -363,8 +365,8 @@ export class DeliveryLedger {
 		emission.outcome = "unknown";
 	}
 
-	/** Settles again an emit an earlier read did not find, since its delivery shows that the write has landed. */
-	private async settleDelivered(
+	/** Settles again an emit an earlier read did not find, since its write may have landed after that read. A read that fails counts against `destination`, which the event is owed to. */
+	private async settleAgain(
 		emission: Emission,
 		destination: LedgerDestination,
 	): Promise<void> {
@@ -379,6 +381,13 @@ export class DeliveryLedger {
 		} finally {
 			this.changed();
 		}
+	}
+
+	private settleUnknownAgain(): void {
+		for (const watch of this.watches.values())
+			for (const emission of this.emissions.values())
+				if (emission.outcome === "unknown" && entitled(watch, emission))
+					void this.settleAgain(emission, watch.destination);
 	}
 
 	private observeBroker(
@@ -470,7 +479,7 @@ export class DeliveryLedger {
 
 		emission.deliveries += 1;
 		if (emission.outcome === "unknown")
-			void this.settleDelivered(emission, destination);
+			void this.settleAgain(emission, destination);
 
 		return evidence.deliveries.add(message);
 	}
@@ -507,12 +516,7 @@ export class DeliveryLedger {
 		for (const watch of this.watches.values()) {
 			const lost: string[] = [];
 			for (const emission of this.emissions.values()) {
-				if (
-					emission.topic !== watch.destination.topic ||
-					emission.order < watch.since
-				) {
-					continue;
-				}
+				if (!entitled(watch, emission)) continue;
 
 				const evidence = watch.evidence.get(emission.key);
 				if (evidence) {
@@ -549,6 +553,14 @@ export class DeliveryLedger {
 	private changed(): void {
 		for (const verification of this.verifications) verification.check();
 	}
+}
+
+/** Whether `watch`'s destination is owed `emission`'s event once the broker stores it. */
+function entitled(
+	{ destination, since }: Watch,
+	{ topic, order }: Emission,
+): boolean {
+	return topic === destination.topic && order >= since;
 }
 
 /** Interrupts every delivery so far of an event the broker holds unsettled while `fault` is under way. */
