@@ -19,6 +19,7 @@ import { connect, NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import { TOPOLOGY_STREAM, topicStreamName } from "../src/nats-names";
 import { rejectionOf } from "./rejection-of";
+import { clusterObserver } from "./support/cluster-observer";
 
 const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
 const HOUR_MS = 60 * 60 * 1000;
@@ -102,7 +103,7 @@ describe("NatsBroker on a three-server cluster", () => {
 	async function apiRequestsWhile(
 		act: () => Promise<void>,
 	): Promise<ApiRequest[]> {
-		const inspector: NatsConnection = await connect({ servers: urls });
+		const inspector = await clusterObserver(urls);
 		const requests: ApiRequest[] = [];
 		const subscription = inspector.subscribe("$JS.API.>", {
 			callback: (_, message) => {
@@ -233,7 +234,7 @@ describe("NatsBroker on a three-server cluster whose server holding a topic's on
 		const declaring = singleReplicaInstance(urls, topic);
 		await declaring.declare();
 		await declaring.stop();
-		await using inspector = await connect({ servers: urls });
+		await using inspector = await clusterObserver(urls);
 		const manager = await jetstreamManager(inspector);
 		const stream = topicStreamName(new Topic(topic));
 		const { cluster: placement } = await manager.streams.info(stream);

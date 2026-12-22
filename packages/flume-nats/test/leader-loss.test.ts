@@ -7,9 +7,10 @@ import {
 	NatsCluster,
 } from "@joaofnds/flume-test-support";
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
-import { connect, NatsConnection } from "@nats-io/transport-node";
+import { NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import { topicStreamName } from "../src/nats-names";
+import { clusterObserver } from "./support/cluster-observer";
 import { positionsIn, storedEventsIn } from "./support/jetstream-reads";
 import { StreamLeaders } from "./support/stream-leaders";
 
@@ -29,8 +30,7 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 		urls = await Promise.all(
 			NatsCluster.servers.map((server) => cluster.url(server)),
 		);
-		/** The cluster also advertises its containers' own addresses, and a dial to one the host cannot reach takes the driver 20 s. */
-		inspector = await connect({ servers: urls, ignoreClusterUpdates: true });
+		inspector = await clusterObserver(urls);
 		manager = await jetstreamManager(inspector);
 	}, 120_000);
 
