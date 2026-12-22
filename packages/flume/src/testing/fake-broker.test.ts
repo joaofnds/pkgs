@@ -969,6 +969,17 @@ describe(FakeBroker, () => {
 			);
 
 			it.each(asked)(
+				"fails the %s as unconfirmed, though the delivery's lease ended since",
+				async (_, settle) => {
+					clock.advance(1);
+
+					const failure = await rejectionOf(settle(charge.seen[0]));
+
+					expect(failure).toEqual(anError(SettlementUnconfirmedError));
+				},
+			);
+
+			it.each(asked)(
 				"leaves the delivery the lease it had after a failed %s",
 				async (_, settle) => {
 					await Promise.allSettled([settle(charge.seen[0])]);
@@ -988,6 +999,37 @@ describe(FakeBroker, () => {
 					});
 				},
 			);
+		});
+
+		it("fails an extend whose connection drops before the reply as unconfirmed", async () => {
+			await member(subscription("charge"), hold);
+			await publish(1);
+			await broker.idle();
+			const [delivery] = broker.deliveries;
+			const reply = delivery.holdExtensionReplies();
+			const extending = rejectionOf(delivery.extend());
+
+			broker.dropConnection();
+			reply();
+
+			expect(await extending).toEqual(anError(SettlementUnconfirmedError));
+		});
+
+		it("stores no dead letter for a park whose connection drops before the write", async () => {
+			const charge = subscription("charge");
+			const write = broker.holdParks();
+			const holding = await member(charge, hold);
+			await publish(1);
+			await broker.idle();
+			const parking = rejectionOf(
+				holding.seen[0].park(charge.parkingAddress(), new Uint8Array()),
+			);
+
+			broker.dropConnection();
+			write();
+
+			expect(await parking).toEqual(anError(SettlementUnconfirmedError));
+			expect(broker.publishedTo(charge.parkingAddress())).toEqual([]);
 		});
 
 		it("settles the message for every holder when a fenced holder acknowledges it", async () => {

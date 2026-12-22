@@ -760,15 +760,15 @@ export class FakeBroker implements Broker {
 			route: delivery.entry.route,
 			instanceId,
 			binding: {
-				isCurrent: () => session.isCurrent(),
+				isCurrent: () => {
+					this.requireConnected();
+					return session.isCurrent();
+				},
 				settle: (outcome) => {
 					this.requireConnected();
 					session.settle(outcome);
 				},
-				handBack: (delayMs) => {
-					this.requireConnected();
-					session.handBack(delayMs);
-				},
+				handBack: (delayMs) => session.handBack(delayMs),
 				extend: () => {
 					this.requireConnected();
 					session.extend();

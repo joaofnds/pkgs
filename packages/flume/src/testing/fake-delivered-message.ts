@@ -73,8 +73,8 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		if (this.parkAcknowledgementError !== undefined)
 			throw this.parkAcknowledgementError;
 
-		this.parked = new PublishedMessage(destination, frame);
 		this.binding?.settle("parked");
+		this.parked = new PublishedMessage(destination, frame);
 		return "held";
 	}
 
