@@ -10,6 +10,7 @@ import {
 	TimeoutError,
 } from "@nats-io/transport-node";
 import { rejectionOf } from "./rejection-of";
+import { clusterObserver } from "./support/cluster-observer";
 
 const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
 /** The exit code of a process SIGKILL ended, 128 plus the signal's number, 9. */
@@ -27,11 +28,7 @@ describe(NatsCluster, () => {
 	async function connectedTo(
 		server: NatsClusterServer,
 	): Promise<NatsConnection> {
-		return connect({
-			servers: await cluster.url(server),
-			noRandomize: true,
-			ignoreClusterUpdates: true,
-		});
+		return clusterObserver([await cluster.url(server)]);
 	}
 
 	it("replicates a stream of three replicas on its three servers", async () => {

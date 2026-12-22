@@ -9,13 +9,8 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
-import {
-	NatsCluster,
-	NatsClusterServer,
-	outcomeOf,
-} from "@joaofnds/flume-test-support";
+import { NatsCluster, outcomeOf } from "@joaofnds/flume-test-support";
 import { jetstreamManager } from "@nats-io/jetstream";
-import { connect, NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import { TOPOLOGY_STREAM, topicStreamName } from "../src/nats-names";
 import { rejectionOf } from "./rejection-of";
@@ -90,16 +85,6 @@ describe("NatsBroker on a three-server cluster", () => {
 		return flume;
 	}
 
-	async function connectedTo(
-		server: NatsClusterServer,
-	): Promise<NatsConnection> {
-		return connect({
-			servers: await cluster.url(server),
-			noRandomize: true,
-			ignoreClusterUpdates: true,
-		});
-	}
-
 	async function apiRequestsWhile(
 		act: () => Promise<void>,
 	): Promise<ApiRequest[]> {
@@ -149,7 +134,7 @@ describe("NatsBroker on a three-server cluster", () => {
 	it("holds a retry of an emit still short of its quorum until the followers resume, and stores the event once", async () => {
 		const topic = `orders.${random.id()}`;
 		await instance(topic).declare();
-		await using inspector = await connectedTo("n1");
+		await using inspector = await clusterObserver([await cluster.url("n1")]);
 		const manager = await jetstreamManager(inspector);
 		const stream = topicStreamName(new Topic(topic));
 		const { cluster: placement } = await manager.streams.info(stream);
@@ -170,11 +155,7 @@ describe("NatsBroker on a three-server cluster", () => {
 			publishDeadlineMs: 10_000,
 		});
 		await Promise.all([first.start(), retrying.start()]);
-		await using watcher = await connect({
-			servers: leaderUrl,
-			noRandomize: true,
-			ignoreClusterUpdates: true,
-		});
+		await using watcher = await clusterObserver([leaderUrl]);
 		const inProcess = Promise.withResolvers<void>();
 		watcher.subscribe("_INBOX.>", {
 			callback: (_, reply) => {
