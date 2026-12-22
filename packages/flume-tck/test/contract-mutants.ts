@@ -289,7 +289,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	},
 	"delivers nothing to a consumer once it is stopped": {
 		decorator: () => (healthy) => new IgnoresStop(healthy),
-		failsOn: "the survivor handles both events",
+		failsOn: "the survivor receives both events",
 	},
 	"starts a new subscription at messages published after it": {
 		decorator: () => (healthy) => new ReplaysHistoryToNewSubscription(healthy),

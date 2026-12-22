@@ -78,28 +78,28 @@ export const deliveryCases = {
 	"delivers nothing to a consumer once it is stopped": async (
 		fixture: ContractFixture,
 	) => {
-		const stopped = fixture.instance();
-		const stoppedHandler = fixture.handler();
-		stopped.topic(fixture.topic);
-		stopped.on(fixture.topic, "charge", stoppedHandler);
-		const survivor = fixture.instance();
-		const survivorHandler = fixture.handler();
-		survivor.topic(fixture.topic);
-		survivor.on(fixture.topic, "charge", survivorHandler);
-		await stopped.start();
-		await survivor.start();
+		const afterStop = fixture.collector<DeliveredMessage>();
+		const survived = fixture.collector<DeliveredMessage>();
+		const stopped = await fixture.consume("charge", async (msg) => {
+			afterStop.add(msg);
+			await msg.ack();
+		});
 		await stopped.stop();
 
-		await survivor.emit(fixture.topic, 1);
-		await survivor.emit(fixture.topic, 2);
+		await fixture.publish(new Uint8Array([1]));
+		await fixture.publish(new Uint8Array([2]));
+		await fixture.consume("charge", async (msg) => {
+			survived.add(msg);
+			await msg.ack();
+		});
 		await fixture.until(
-			"the survivor handles both events",
-			() => survivorHandler.events.items.length === 2,
+			"the survivor receives both events",
+			() => survived.items.length === 2,
 		);
 
 		assertClaim({
-			claim: "the stopped consumer handles nothing",
-			actual: stoppedHandler.events.items,
+			claim: "the stopped consumer receives nothing",
+			actual: afterStop.items.map((msg) => [...msg.body]),
 			expected: [],
 		});
 	},
