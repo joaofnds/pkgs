@@ -223,6 +223,30 @@ describe("NatsBroker on a three-server cluster", () => {
 		);
 	}, 60_000);
 
+	it.each(NatsCluster.servers.map((server) => ({ server })))(
+		"declares new topics while the cluster takes $server back, after the others elected leaders without it",
+		async ({ server }) => {
+			await instance(`orders.${random.id()}`).declare();
+			const declaring = Array.from({ length: 6 }, () =>
+				instance(`orders.${random.id()}`),
+			);
+			await using running = await clusterObserver(await urlsWithout(server));
+			const leaders = await leadersOf(TOPOLOGY_STREAM, running);
+			await cluster.pause(server);
+			await leaders.electedWithout(server);
+			await cluster.unpause(server);
+
+			const declarations = await Promise.allSettled(
+				declaring.map((flume) => flume.declare()),
+			);
+
+			expect(declarations).toEqual(
+				declaring.map(() => ({ status: "fulfilled", value: undefined })),
+			);
+		},
+		60_000,
+	);
+
 	it("raises the replicas of every stream a reconcile finds short of them, each reported as drift until then", async () => {
 		const topic = `orders.${random.id()}`;
 		await instance(topic).declare();

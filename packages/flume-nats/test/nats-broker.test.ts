@@ -737,10 +737,11 @@ describe("NatsBroker", () => {
 				delivery: DeliveryMode.Broadcast,
 				leaseMs: MIN_LEASE_MS,
 			});
-			await new NatsTopologyStore(() => session, 1, instanceId).createPosition(
-				subscription,
-				"new",
-			);
+			await new NatsTopologyStore({
+				session: () => session,
+				replicas: 1,
+				instance: { id: instanceId, clock: systemClock },
+			}).createPosition(subscription, "new");
 			return instancePositionName({ subscription, instanceId });
 		}
 

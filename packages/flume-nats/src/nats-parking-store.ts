@@ -1,5 +1,6 @@
 import {
 	Bytes,
+	Clock,
 	ParkedEntry,
 	ParkingPage,
 	ParkingStore,
@@ -17,7 +18,7 @@ import {
 	StoredMsg,
 } from "@nats-io/jetstream";
 import { deleteParked } from "./delete-parked";
-import { isMissing } from "./jetstream-answers";
+import { isMissing, untilAnswered } from "./jetstream-answers";
 import {
 	parkingStreamName,
 	parkingSubject,
@@ -39,7 +40,10 @@ import { readStoredEntry } from "./read-stored-entry";
 const SEQUENCE = /^[1-9][0-9]*$/;
 
 export class NatsParkingStore implements ParkingStore {
-	constructor(private readonly session: () => JetStreamSession) {}
+	constructor(
+		private readonly session: () => JetStreamSession,
+		private readonly clock: Clock,
+	) {}
 
 	async list(
 		subscription: SubscriptionAddress,
@@ -79,13 +83,13 @@ export class NatsParkingStore implements ParkingStore {
 		if (page.after !== undefined) sequenceAfter(page.after);
 
 		rules.admit({
-			topic: await readStoredEntry(
-				manager,
-				topicEntrySubject(subscription.topic),
+			topic: await untilAnswered(
+				() => readStoredEntry(manager, topicEntrySubject(subscription.topic)),
+				this.clock,
 			),
-			subscription: await readStoredEntry(
-				manager,
-				subscriptionEntrySubject(subscription),
+			subscription: await untilAnswered(
+				() => readStoredEntry(manager, subscriptionEntrySubject(subscription)),
+				this.clock,
 			),
 		});
 		const entries = await this.list(subscription, page, signal);

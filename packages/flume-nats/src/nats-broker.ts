@@ -30,7 +30,9 @@ import {
 	jetstreamManager,
 } from "@nats-io/jetstream";
 import { connect, NatsConnection } from "@nats-io/transport-node";
+import { elapsed } from "./elapsed";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
+import { untilAnswered } from "./jetstream-answers";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 import { NatsBrokerAlreadyConnectedError } from "./nats-broker-already-connected-error";
 import { NatsBrokerNotConnectedError } from "./nats-broker-not-connected-error";
@@ -112,12 +114,12 @@ export class NatsBroker implements Broker {
 		};
 		this.deduplication = options.deduplication === true;
 
-		this.topology = new NatsTopologyStore(
-			() => this.open(),
-			options.replicas,
-			instance.id,
-		);
-		this.parking = new NatsParkingStore(() => this.open());
+		this.topology = new NatsTopologyStore({
+			session: () => this.open(),
+			replicas: options.replicas,
+			instance,
+		});
+		this.parking = new NatsParkingStore(() => this.open(), instance.clock);
 		this.retention = new NatsRetentionSweep(() => this.open());
 		this.probe = new GuardedBrokerProbe(
 			options.probe ?? new LoggingBrokerProbe(),
@@ -188,7 +190,7 @@ export class NatsBroker implements Broker {
 				if (!duplicateInProcess(cause))
 					throw await this.publishFailure(session, stream, eventId, cause);
 
-				await this.elapsed(IN_PROCESS_RETRY_DELAY_MS);
+				await elapsed(IN_PROCESS_RETRY_DELAY_MS, this.instance.clock);
 				timeoutMs =
 					PUBLISH_REQUEST_TIMEOUT_MS -
 					(this.instance.clock.monotonicNow() - startedAt);
@@ -219,12 +221,6 @@ export class NatsBroker implements Broker {
 
 		await outboundSettled(session.connection);
 		return cause;
-	}
-
-	private elapsed(delayMs: number): Promise<void> {
-		const elapsed = Promise.withResolvers<void>();
-		this.instance.clock.after(delayMs, elapsed.resolve);
-		return elapsed.promise;
 	}
 
 	async consume(
@@ -296,11 +292,18 @@ export class NatsBroker implements Broker {
 		stream: string,
 		sub: Subscription,
 	): Promise<{ consumer: Consumer; origin: StreamOrigin }> {
-		const consumer = await session.client.consumers.get(
-			stream,
-			positionName(sub, this.instance.id),
+		const consumer = await untilAnswered(
+			() =>
+				session.client.consumers.get(
+					stream,
+					positionName(sub, this.instance.id),
+				),
+			this.instance.clock,
 		);
-		const { created } = await session.manager.streams.info(stream);
+		const { created } = await untilAnswered(
+			() => session.manager.streams.info(stream),
+			this.instance.clock,
+		);
 		return { consumer, origin: { stream, createdMs: Date.parse(created) } };
 	}
 

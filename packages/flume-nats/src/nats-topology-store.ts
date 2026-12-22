@@ -5,6 +5,7 @@ import {
 	broadcastThresholdMs,
 	DeliveryMode,
 	EntryReplacement,
+	FlumeInstance,
 	MAX_LEASE_MS,
 	PositionResource,
 	RetentionStrategy,
@@ -36,7 +37,6 @@ import { declaredSubscriptions } from "./declared-subscriptions";
 import {
 	isApiError,
 	isLostWrite,
-	isMissing,
 	unlessMissing,
 	untilAnswered,
 } from "./jetstream-answers";
@@ -108,11 +108,19 @@ export class NatsTopologyStore implements TopologyStore {
 	readonly capsTopicBytes = true;
 	readonly capsTopicEntries = true;
 
-	constructor(
-		private readonly session: () => JetStreamSession,
-		private readonly replicas: number,
-		private readonly instanceId: string,
-	) {}
+	private readonly session: () => JetStreamSession;
+	private readonly replicas: number;
+	private readonly instance: Pick<FlumeInstance, "id" | "clock">;
+
+	constructor(props: {
+		readonly session: () => JetStreamSession;
+		readonly replicas: number;
+		readonly instance: Pick<FlumeInstance, "id" | "clock">;
+	}) {
+		this.session = props.session;
+		this.replicas = props.replicas;
+		this.instance = props.instance;
+	}
 
 	async serverTime(): Promise<number> {
 		const info = await this.recordStream();
@@ -126,7 +134,9 @@ export class NatsTopologyStore implements TopologyStore {
 		if (!session.state.connected)
 			throw new TopologyReadRefusedError("disconnected");
 
-		return readStoredEntry(session.manager, entrySubject(address));
+		return this.answered(() =>
+			readStoredEntry(session.manager, entrySubject(address)),
+		);
 	}
 
 	async topicLength(topic: Topic): Promise<number> {
@@ -134,7 +144,7 @@ export class NatsTopologyStore implements TopologyStore {
 		if (!session.state.connected)
 			throw new TopologyReadRefusedError("disconnected");
 
-		const info = await unlessMissing(() =>
+		const info = await this.unlessMissing(() =>
 			session.manager.streams.info(topicStreamName(topic)),
 		);
 		return info?.state.messages ?? 0;
@@ -145,7 +155,7 @@ export class NatsTopologyStore implements TopologyStore {
 		entry: Bytes,
 	): Promise<void> {
 		try {
-			await untilAnswered(() =>
+			await this.answered(() =>
 				this.session().client.publish(entrySubject(address), entry, {
 					expect: { lastSubjectSequence: 0 },
 				}),
@@ -161,14 +171,14 @@ export class NatsTopologyStore implements TopologyStore {
 	): Promise<boolean> {
 		const subject = entrySubject(address);
 		const { manager, client } = this.session();
-		const stored = await untilAnswered(() =>
+		const stored = await this.answered(() =>
 			manager.streams.getMessage(TOPOLOGY_STREAM, { last_by_subj: subject }),
 		);
 		if (stored === null || Buffer.compare(stored.data, current) !== 0)
 			return false;
 
 		try {
-			await untilAnswered(() =>
+			await this.answered(() =>
 				client.publish(subject, next, {
 					expect: { lastSubjectSequence: stored.seq },
 				}),
@@ -182,7 +192,7 @@ export class NatsTopologyStore implements TopologyStore {
 
 	async inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
 		const { manager } = this.session();
-		const info = await unlessMissing(() =>
+		const info = await this.unlessMissing(() =>
 			manager.streams.info(topicStreamName(declaration.topic)),
 		);
 		if (info === undefined) return ABSENT;
@@ -197,7 +207,7 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	async createTopic(declaration: TopicDeclaration): Promise<void> {
-		await ensured(() =>
+		await this.ensure(() =>
 			this.session().manager.streams.add({
 				name: topicStreamName(declaration.topic),
 				subjects: [topicSubject(declaration.topic)],
@@ -209,13 +219,15 @@ export class NatsTopologyStore implements TopologyStore {
 	async reconcileTopic(declaration: TopicDeclaration): Promise<void> {
 		const { manager } = this.session();
 		const name = topicStreamName(declaration.topic);
-		const info = await unlessMissing(() => manager.streams.info(name));
+		const info = await this.unlessMissing(() => manager.streams.info(name));
 		if (info === undefined) return;
 
-		await manager.streams.update(name, {
-			...info.config,
-			...topicStreamConfig(declaration, this.replicas),
-		});
+		await this.answered(() =>
+			manager.streams.update(name, {
+				...info.config,
+				...topicStreamConfig(declaration, this.replicas),
+			}),
+		);
 		await this.raiseReplicas(TOPOLOGY_STREAM);
 	}
 
@@ -224,7 +236,7 @@ export class NatsTopologyStore implements TopologyStore {
 
 		const { topic } = subscription;
 		for (const stream of [topicStreamName(topic), redriveStreamName(topic)])
-			await unlessMissing(() =>
+			await this.unlessMissing(() =>
 				this.session().manager.consumers.update(
 					stream,
 					consumerName(subscription),
@@ -241,13 +253,15 @@ export class NatsTopologyStore implements TopologyStore {
 	/** Services with other replica counts share the stream, so a reconcile raises its count and never lowers it. */
 	private async raiseReplicas(stream: string): Promise<void> {
 		const { manager } = this.session();
-		const info = await unlessMissing(() => manager.streams.info(stream));
+		const info = await this.unlessMissing(() => manager.streams.info(stream));
 		if (info === undefined || info.config.num_replicas >= this.replicas) return;
 
-		await manager.streams.update(stream, {
-			...info.config,
-			num_replicas: this.replicas,
-		});
+		await this.answered(() =>
+			manager.streams.update(stream, {
+				...info.config,
+				num_replicas: this.replicas,
+			}),
+		);
 	}
 
 	/** The replicas a stream several services share is short of, as a setting that drifted. A stream with more is no drift. */
@@ -271,22 +285,22 @@ export class NatsTopologyStore implements TopologyStore {
 			return this.inspectBroadcastPosition(subscription);
 
 		const { manager } = this.session();
-		const position = await unlessMissing(() =>
+		const position = await this.unlessMissing(() =>
 			manager.consumers.info(
 				topicStreamName(subscription.topic),
 				consumerName(subscription),
 			),
 		);
-		const parking = await unlessMissing(() =>
+		const parking = await this.unlessMissing(() =>
 			manager.streams.info(parkingStreamName(subscription.topic)),
 		);
-		const redrive = await unlessMissing(() =>
+		const redrive = await this.unlessMissing(() =>
 			manager.consumers.info(
 				redriveStreamName(subscription.topic),
 				consumerName(subscription),
 			),
 		);
-		const redriveStream = await unlessMissing(() =>
+		const redriveStream = await this.unlessMissing(() =>
 			manager.streams.info(redriveStreamName(subscription.topic)),
 		);
 		if (
@@ -320,10 +334,10 @@ export class NatsTopologyStore implements TopologyStore {
 	private async inspectBroadcastPosition(
 		subscription: Subscription,
 	): Promise<PositionResource> {
-		const position = await unlessMissing(() =>
+		const position = await this.unlessMissing(() =>
 			this.session().manager.consumers.info(
 				topicStreamName(subscription.topic),
-				positionName(subscription, this.instanceId),
+				positionName(subscription, this.instance.id),
 			),
 		);
 		if (position === undefined) return { kind: "absent", lost: ["messages"] };
@@ -356,7 +370,7 @@ export class NatsTopologyStore implements TopologyStore {
 
 	private createBroadcastPosition(subscription: Subscription): Promise<void> {
 		return this.ensureTopicConsumer(subscription.topic, {
-			durable_name: positionName(subscription, this.instanceId),
+			durable_name: positionName(subscription, this.instance.id),
 			ack_policy: AckPolicy.Explicit,
 			ack_wait: ackWait(subscription),
 			deliver_policy: DeliverPolicy.New,
@@ -371,7 +385,7 @@ export class NatsTopologyStore implements TopologyStore {
 		config: Partial<ConsumerConfig>,
 	): Promise<void> {
 		try {
-			await ensured(() =>
+			await this.ensure(() =>
 				this.session().manager.consumers.add(topicStreamName(topic), config),
 			);
 		} catch (cause) {
@@ -384,7 +398,7 @@ export class NatsTopologyStore implements TopologyStore {
 	private async createRedriveRoute(subscription: Subscription): Promise<void> {
 		const { manager } = this.session();
 		const stream = redriveStreamName(subscription.topic);
-		await ensured(() =>
+		await this.ensure(() =>
 			manager.streams.add({
 				name: stream,
 				subjects: [redriveSubjects(subscription.topic)],
@@ -393,7 +407,7 @@ export class NatsTopologyStore implements TopologyStore {
 				num_replicas: this.replicas,
 			}),
 		);
-		await ensured(() =>
+		await this.ensure(() =>
 			manager.consumers.add(stream, {
 				durable_name: consumerName(subscription),
 				filter_subject: redriveSubject(subscription),
@@ -407,7 +421,7 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	private async createParking(topic: Topic): Promise<void> {
-		await ensured(() =>
+		await this.ensure(() =>
 			this.session().manager.streams.add({
 				name: parkingStreamName(topic),
 				subjects: [parkingSubjects(topic)],
@@ -420,24 +434,27 @@ export class NatsTopologyStore implements TopologyStore {
 	async listSubscriptions(
 		topic: Topic,
 	): Promise<readonly SubscriptionAddress[]> {
-		return declaredSubscriptions(this.session().manager, topic);
+		const { manager } = this.session();
+		return this.answered(() => declaredSubscriptions(manager, topic));
 	}
 
 	async deleteTopic(topic: Topic): Promise<void> {
 		const { manager } = this.session();
-		await ignoringMissing(() => manager.streams.delete(topicStreamName(topic)));
-		await ignoringMissing(() =>
+		await this.unlessMissing(() =>
+			manager.streams.delete(topicStreamName(topic)),
+		);
+		await this.unlessMissing(() =>
 			manager.streams.delete(parkingStreamName(topic)),
 		);
-		await ignoringMissing(() =>
+		await this.unlessMissing(() =>
 			manager.streams.delete(redriveStreamName(topic)),
 		);
-		await ignoringMissing(() =>
+		await this.unlessMissing(() =>
 			manager.streams.purge(TOPOLOGY_STREAM, {
 				filter: gapRecordSubject(topic),
 			}),
 		);
-		await ignoringMissing(() =>
+		await this.unlessMissing(() =>
 			manager.streams.purge(TOPOLOGY_STREAM, {
 				filter: lossRecordSubject(topic),
 			}),
@@ -448,19 +465,21 @@ export class NatsTopologyStore implements TopologyStore {
 		const { manager } = this.session();
 		const stream = topicStreamName(subscription.topic);
 		for (const consumer of await this.positionConsumers(subscription))
-			await ignoringMissing(() => manager.consumers.delete(stream, consumer));
-		await ignoringMissing(() =>
+			await this.unlessMissing(() =>
+				manager.consumers.delete(stream, consumer),
+			);
+		await this.unlessMissing(() =>
 			manager.streams.purge(parkingStreamName(subscription.topic), {
 				filter: parkingSubject(subscription),
 			}),
 		);
-		await ignoringMissing(() =>
+		await this.unlessMissing(() =>
 			manager.consumers.delete(
 				redriveStreamName(subscription.topic),
 				consumerName(subscription),
 			),
 		);
-		await ignoringMissing(() =>
+		await this.unlessMissing(() =>
 			manager.streams.purge(redriveStreamName(subscription.topic), {
 				filter: redriveSubject(subscription),
 			}),
@@ -472,7 +491,7 @@ export class NatsTopologyStore implements TopologyStore {
 		subscription: SubscriptionAddress,
 	): Promise<ReadonlySet<string>> {
 		const { connection } = this.session();
-		const listed = await unlessMissing(() =>
+		const listed = await this.unlessMissing(() =>
 			listedConsumers(connection, topicStreamName(subscription.topic)),
 		);
 
@@ -488,22 +507,44 @@ export class NatsTopologyStore implements TopologyStore {
 
 	/** Deletes this instance's own position of a broadcast subscription, which no other instance reads. */
 	async deleteOwnPosition(subscription: Subscription): Promise<void> {
-		await ignoringMissing(() =>
+		await unlessMissing(() =>
 			this.session().manager.consumers.delete(
 				topicStreamName(subscription.topic),
-				positionName(subscription, this.instanceId),
+				positionName(subscription, this.instance.id),
 			),
 		);
 	}
 
+	/** Creates a stream or a consumer. One that is there already counts as created, whatever its settings. */
+	private async ensure(create: () => Promise<unknown>): Promise<void> {
+		try {
+			await this.answered(create);
+		} catch (cause) {
+			if (
+				!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS) &&
+				!isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)
+			)
+				throw cause;
+		}
+	}
+
+	/** What the request answers, none when it names a stream or a consumer that is gone. */
+	private unlessMissing<T>(request: () => Promise<T>): Promise<T | undefined> {
+		return unlessMissing(() => this.answered(request));
+	}
+
+	private answered<T>(request: () => Promise<T>): Promise<T> {
+		return untilAnswered(request, this.instance.clock);
+	}
+
 	private async recordStream(): Promise<StreamInfo> {
 		const { manager } = this.session();
-		const existing = await unlessMissing(() =>
+		const existing = await this.unlessMissing(() =>
 			manager.streams.info(TOPOLOGY_STREAM),
 		);
 		if (existing !== undefined) return existing;
 
-		await ensured(() =>
+		await this.ensure(() =>
 			manager.streams.add({
 				name: TOPOLOGY_STREAM,
 				subjects: [`${TOPOLOGY_STREAM}.>`],
@@ -512,7 +553,7 @@ export class NatsTopologyStore implements TopologyStore {
 				num_replicas: this.replicas,
 			}),
 		);
-		return untilAnswered(() => manager.streams.info(TOPOLOGY_STREAM));
+		return this.answered(() => manager.streams.info(TOPOLOGY_STREAM));
 	}
 }
 
@@ -572,25 +613,4 @@ function entrySubject(address: TopologyEntryAddress): string {
 	if (address.kind === "topic") return topicEntrySubject(address.topic);
 
 	return subscriptionEntrySubject(address.subscription);
-}
-
-/** Creates a stream or a consumer. One that is there already counts as created, whatever its settings. */
-async function ensured(create: () => Promise<unknown>): Promise<void> {
-	try {
-		await untilAnswered(create);
-	} catch (cause) {
-		if (
-			!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS) &&
-			!isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)
-		)
-			throw cause;
-	}
-}
-
-async function ignoringMissing(remove: () => Promise<unknown>): Promise<void> {
-	try {
-		await remove();
-	} catch (cause) {
-		if (!isMissing(cause)) throw cause;
-	}
 }

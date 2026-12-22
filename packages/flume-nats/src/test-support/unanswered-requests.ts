@@ -1,18 +1,31 @@
-import { TimeoutError } from "@nats-io/transport-node";
+import { FakeClock } from "@joaofnds/flume/testing";
 
-/** A request to a server that fails its first `failures` sends, by default as one left unanswered does, and answers every later one. */
+/** A request to a cluster that fails its first `failures` sends with `failure`, each after `takesMs`, and answers every later one. */
 export class UnansweredRequests {
-	sent = 0;
+	private readonly clock: FakeClock;
+	private readonly failure: Error;
+	private readonly takesMs: number;
+	private readonly failures: number;
+	/** When each send began, in ms on the clock. */
+	readonly sentAt: number[] = [];
 
-	constructor(
-		private readonly failures: number,
-		private readonly failure: Error = new TimeoutError(),
-	) {}
+	constructor(props: {
+		readonly clock: FakeClock;
+		readonly failure: Error;
+		readonly takesMs?: number;
+		readonly failures?: number;
+	}) {
+		this.clock = props.clock;
+		this.failure = props.failure;
+		this.takesMs = props.takesMs ?? 0;
+		this.failures = props.failures ?? Number.POSITIVE_INFINITY;
+	}
 
 	readonly send = async (): Promise<string> => {
-		this.sent += 1;
-		if (this.sent <= this.failures) throw this.failure;
+		this.sentAt.push(this.clock.monotonicNow());
+		if (this.sentAt.length > this.failures) return "answer";
 
-		return "answer";
+		this.clock.advance(this.takesMs);
+		throw this.failure;
 	};
 }
