@@ -1,16 +1,12 @@
-import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { Clock } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { connect } from "@nats-io/transport-node";
+import { docker } from "./docker";
 import { UnlabelledContainerError } from "./unlabelled-container-error";
 
-const run = promisify(execFile);
-const PACKAGE_ROOT = join(__dirname, "../..");
-const DOCKER_DEADLINE_MS = 30_000;
 const READY_WITHIN_MS = 10_000;
 const RELOADED_WITHIN_MS = 2_000;
 const RELOADED = "Reloaded server configuration";
@@ -36,14 +32,14 @@ export class ReloadableNats implements AsyncDisposable {
 		const label = environment.WORKSPACE_TEST_LABEL;
 		if (!label) throw new UnlabelledContainerError();
 
-		const image = await docker("compose", "config", "--images", "nats");
+		const image = await outputOf("compose", "config", "--images", "nats");
 		const directory = await mkdtemp(
 			join(environment.TMPDIR ?? tmpdir(), "flume-nats-reloadable-"),
 		);
 		let container: string | undefined;
 		try {
 			await configure(directory, { subject: [], operation: "subscribe" });
-			container = await docker(
+			container = await outputOf(
 				"run",
 				"--detach",
 				"--label",
@@ -57,7 +53,7 @@ export class ReloadableNats implements AsyncDisposable {
 				"/test-config/nats.json",
 			);
 			const server = new ReloadableNats(
-				`nats://${await docker("port", container, "4222/tcp")}`,
+				`nats://${await outputOf("port", container, "4222/tcp")}`,
 				container,
 				directory,
 				clock,
@@ -110,20 +106,15 @@ export class ReloadableNats implements AsyncDisposable {
 	}
 
 	private async reloads(): Promise<number> {
-		const { stderr } = await run("docker", ["logs", this.container], {
-			timeout: DOCKER_DEADLINE_MS,
-		});
+		const { stderr } = await docker("logs", this.container);
 
 		return stderr.split(RELOADED).length - 1;
 	}
 }
 
-async function docker(...args: string[]): Promise<string> {
-	const { stdout } = await run("docker", args, {
-		cwd: PACKAGE_ROOT,
-		timeout: DOCKER_DEADLINE_MS,
-	});
-
+/** The one value a docker command prints. */
+async function outputOf(...args: string[]): Promise<string> {
+	const { stdout } = await docker(...args);
 	return stdout.trim();
 }
 

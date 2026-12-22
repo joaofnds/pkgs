@@ -8,6 +8,7 @@ import {
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { natsBroker } from "../../src/index";
 import { brokerUrl } from "../broker-url";
+import { parkedExpired } from "../support/parked-expired";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -22,13 +23,6 @@ describe("NatsBroker parking expiry", () => {
 	afterEach(async () => {
 		await Promise.all(flumes.splice(0).map((flume) => flume.stop()));
 	});
-
-	function parkedExpired(flume: Flume): number {
-		return flume
-			.status()
-			.gaps.filter(({ subscription }) => subscription === SUBSCRIPTION)
-			.reduce((count, gap) => count + gap.parkedExpired.count, 0);
-	}
 
 	it(
 		"purges a parked message once its parking age passes and counts it as expired",
@@ -51,7 +45,7 @@ describe("NatsBroker parking expiry", () => {
 				{ parkingAgeMs: PARKING_AGE_MS },
 			);
 			await flume.start();
-			const emittedAt = performance.now();
+			const emittedAt = systemClock.monotonicNow();
 			await flume.emit(topic, { order: 1 });
 			await pollUntil(
 				"the event is parked",
@@ -63,18 +57,18 @@ describe("NatsBroker parking expiry", () => {
 
 			await pollUntil(
 				"the sweep counts the parked message as expired",
-				() => parkedExpired(flume) > 0,
+				() => parkedExpired(flume, SUBSCRIPTION) > 0,
 				OBSERVED_FOR_MS,
 				systemClock,
 			);
 
-			const expiredAfterMs = performance.now() - emittedAt;
+			const expiredAfterMs = systemClock.monotonicNow() - emittedAt;
 			console.log(
 				`parked message counted as expired ${Math.round(expiredAfterMs / 1_000)} s after its emit`,
 			);
 			expect({
 				expiredAfterItsAge: expiredAfterMs >= PARKING_AGE_MS,
-				parkedExpired: parkedExpired(flume),
+				parkedExpired: parkedExpired(flume, SUBSCRIPTION),
 				parked: await flume.parked(topic, SUBSCRIPTION, { limit: 1 }),
 			}).toEqual({ expiredAfterItsAge: true, parkedExpired: 1, parked: [] });
 		},

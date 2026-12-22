@@ -5,26 +5,18 @@ import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import {
 	faultUnderLoadScenario,
 	NatsCluster,
-	NatsClusterServer,
-	pollUntil,
 } from "@joaofnds/flume-test-support";
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
-import { connect, NatsConnection, TimeoutError } from "@nats-io/transport-node";
+import { connect, NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import { topicStreamName } from "../src/nats-names";
 import { positionsIn, storedEventsIn } from "./support/jetstream-reads";
+import { StreamLeaders } from "./support/stream-leaders";
 
 const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 const LEASE_MS = MIN_LEASE_MS;
-/** How long a cluster missing a server may take to elect new leaders. An election took 5 to 10 s on this cluster when measured. */
-const ELECTED_WITHIN_MS = 20_000;
-
-interface StepDownReply {
-	readonly success?: boolean;
-	readonly error?: { readonly description: string };
-}
 
 describe("NatsBroker on a three-server cluster that loses the server leading a topic's stream and consumers", () => {
 	let cluster: NatsCluster;
@@ -46,52 +38,6 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 		await cluster[Symbol.asyncDispose]();
 	});
 
-	/** `undefined` while the cluster has no leader to answer for the resource. */
-	async function answered<T>(read: () => Promise<T>): Promise<T | undefined> {
-		try {
-			return await read();
-		} catch (error) {
-			if (error instanceof TimeoutError) return undefined;
-			throw error;
-		}
-	}
-
-	/** The server leading the stream, then each server leading one of its consumers. */
-	async function leadersOf(stream: string): Promise<(string | undefined)[]> {
-		const info = await answered(() => manager.streams.info(stream));
-		const consumers =
-			(await answered(() => manager.consumers.list(stream).next())) ?? [];
-		return [
-			info?.cluster?.leader,
-			...consumers.map((consumer) => consumer.cluster?.leader),
-		];
-	}
-
-	/** Asks the consumer's group to hand its leadership to `server`, as an operator's preferred step-down does. */
-	async function leadConsumerFrom(
-		stream: string,
-		consumer: string,
-		server: string,
-	): Promise<void> {
-		const reply = (
-			await inspector.request(
-				`$JS.API.CONSUMER.LEADER.STEPDOWN.${stream}.${consumer}`,
-				JSON.stringify({ placement: { preferred: server } }),
-			)
-		).json<StepDownReply>();
-		expect(reply).toEqual(expect.objectContaining({ success: true }));
-	}
-
-	/** The cluster server `leader` names, refused when the stream has no leader to name. */
-	function leadingServer(leader: string | undefined): NatsClusterServer {
-		const server = NatsCluster.servers.find((name) => name === leader);
-		if (server === undefined)
-			throw new Error(
-				`the stream's leader is ${leader}, not one of ${NatsCluster.servers.join(", ")}`,
-			);
-		return server;
-	}
-
 	const storedEvents = storedEventsIn((read) => read(manager));
 	const positions = positionsIn((read) => read(manager));
 
@@ -109,29 +55,15 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 			storedEvents,
 			positions,
 			fault: async () => {
-				const stream = topicStreamName(new Topic(topic));
-				const [leader] = await leadersOf(stream);
-				const killed = leadingServer(leader);
-				for (const consumer of await manager.consumers.list(stream).next())
-					if (consumer.cluster?.leader !== killed)
-						await leadConsumerFrom(stream, consumer.name, killed);
-				await pollUntil(
-					"the stream's leader leads each of its consumers",
-					async () =>
-						(await leadersOf(stream)).every((server) => server === killed),
-					ELECTED_WITHIN_MS,
-					systemClock,
-				);
+				const leaders = new StreamLeaders({
+					connection: inspector,
+					manager,
+					stream: topicStreamName(new Topic(topic)),
+					clock: systemClock,
+				});
+				const killed = await leaders.gather();
 				await cluster.kill(killed);
-				await pollUntil(
-					"the stream and its consumers elect new leaders",
-					async () =>
-						(await leadersOf(stream)).every(
-							(server) => server !== undefined && server !== killed,
-						),
-					ELECTED_WITHIN_MS,
-					systemClock,
-				);
+				await leaders.electedWithout(killed);
 			},
 		});
 

@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { SystemClock } from "@joaofnds/flume";
 import { ConditionUnmetError } from "@joaofnds/flume-test-support";
 import {
@@ -13,26 +11,12 @@ import {
 	PermissionViolationError,
 } from "@nats-io/transport-node";
 import { rejectionOf } from "./rejection-of";
+import { docker } from "./support/docker";
 import { ReloadableNats } from "./support/reloadable-nats";
+import { subscriptionOutcome } from "./support/subscription-outcome";
 import { UnlabelledContainerError } from "./support/unlabelled-container-error";
 
 const systemClock = new SystemClock();
-
-const run = promisify(execFile);
-
-async function docker(...args: string[]): Promise<string> {
-	const { stdout } = await run("docker", args, { timeout: 30_000 });
-	return stdout.trim();
-}
-
-async function subscriptionOutcome(
-	client: NatsConnection,
-	subject: string,
-): Promise<unknown> {
-	const subscription = client.subscribe(subject);
-	await client.flush();
-	return subscription.isClosed() ? await subscription.closed : "open";
-}
 
 describe(ReloadableNats, () => {
 	describe("deny", () => {
@@ -78,25 +62,24 @@ describe(ReloadableNats, () => {
 	describe("asyncDispose", () => {
 		it("removes its container and then its configuration", async () => {
 			const server = await ReloadableNats.start(systemClock);
-			const configuration = await docker(
+			const { stdout } = await docker(
 				"inspect",
 				"--format",
 				"{{range .Mounts}}{{.Source}}{{end}}",
 				server.container,
 			);
+			const configuration = stdout.trim();
 
 			await server[Symbol.asyncDispose]();
 
-			expect([
-				await docker(
-					"ps",
-					"--all",
-					"--quiet",
-					"--filter",
-					`id=${server.container}`,
-				),
-				existsSync(configuration),
-			]).toEqual(["", false]);
+			const left = await docker(
+				"ps",
+				"--all",
+				"--quiet",
+				"--filter",
+				`id=${server.container}`,
+			);
+			expect([left.stdout, existsSync(configuration)]).toEqual(["", false]);
 		});
 	});
 
