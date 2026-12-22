@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { nextTurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
 import { untilAborted } from "./until-aborted";
 
@@ -31,6 +32,19 @@ describe(untilAborted, () => {
 				untilAborted(Promise.resolve("done"), AbortSignal.abort(reason)),
 			),
 		).toBe(reason);
+	});
+
+	it("leaves no rejection unhandled when the work fails after a signal already aborted", async () => {
+		const work = Promise.withResolvers<void>();
+		const reason = new Error("gave up");
+		const waiting = rejectionOf(
+			untilAborted(work.promise, AbortSignal.abort(reason)),
+		);
+
+		work.reject(new Error("refused"));
+		await nextTurn();
+
+		expect(await waiting).toBe(reason);
 	});
 
 	it("rejects with the work's own failure", async () => {
