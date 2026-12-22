@@ -51,6 +51,48 @@ describe(pollUntil, () => {
 		]);
 	});
 
+	it("rejects naming the condition when a check goes unanswered for as long as the condition may take", async () => {
+		const unanswered = () => new Promise<boolean>(() => {});
+		let endedAt = 0;
+		const polling = pollUntil("the read holds", unanswered, 30, clock).finally(
+			() => {
+				endedAt = clock.monotonicNow();
+			},
+		);
+
+		const rejection = await rejectionOf(runOnClock(clock, polling));
+
+		expect([endedAt, rejection]).toEqual([
+			30,
+			anError(ConditionUnmetError, {
+				condition: "the read holds",
+				withinMs: 30,
+			}),
+		]);
+	});
+
+	it("takes the answer of the check it makes as its time runs out", async () => {
+		const checkedAt: number[] = [];
+		const heldAtTheEnd = async () => {
+			checkedAt.push(clock.monotonicNow());
+			await new Promise<void>((resolve) => clock.after(20, resolve));
+			return clock.monotonicNow() >= 50;
+		};
+
+		await runOnClock(
+			clock,
+			pollUntil("the read holds", heldAtTheEnd, 30, clock),
+		);
+
+		expect(checkedAt).toEqual([0, 30]);
+	});
+
+	it("leaves no timer on the clock once the condition holds", async () => {
+		await pollUntil("the first check", async () => true, 30, clock);
+
+		expect(clock.pendingTimers).toBe(0);
+	});
+
 	it("rejects with a check's failure", async () => {
 		const failure = new Error("the stream is gone");
 
