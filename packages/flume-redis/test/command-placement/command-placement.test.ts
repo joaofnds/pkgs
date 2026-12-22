@@ -11,7 +11,7 @@ import {
 } from "./connection-kinds";
 import { SentCommand, SentCommands } from "./sent-commands";
 
-/** The profile's cases, each of which also fails when a command it made flume send ran on a connection doc-79 does not give that command's kind. */
+/** The profile's cases, each of which also fails when a command it made flume send ran on a connection that does not run that command's kind. */
 function checkingCommandPlacement(
 	profile: BrokerProfile,
 	recording: MonitorRecording,

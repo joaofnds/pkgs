@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { Probe } from "./probe";
 
 describe("Probe", () => {
-	it("has the business events doc-79 lists as its only members", () => {
+	it("has the business events as its only members", () => {
 		const members: Record<keyof Probe, true> = {
 			published: true,
 			publishFailed: true,

@@ -3714,7 +3714,7 @@ describe(Flume, () => {
 		describe("when the broker never connects", () => {
 			beforeEach(() => broker.holdConnects());
 
-			it("rejects at its default deadline of 30 s, doc-79's default", async () => {
+			it("rejects at its default deadline of 30 s", async () => {
 				const starting = rejectionOf(flume.start());
 
 				clock.advance(30_000);
@@ -5222,7 +5222,7 @@ describe(Flume, () => {
 				broker.holdTopology();
 			});
 
-			it("rejects at its default deadline of 30 s, doc-79's default", async () => {
+			it("rejects at its default deadline of 30 s", async () => {
 				const declaring = rejectionOf(flume.declare());
 				await nextTurn();
 
@@ -5830,7 +5830,7 @@ describe(Flume, () => {
 				broker.holdTopology();
 			});
 
-			it("rejects at its default deadline of 30 s, doc-79's default", async () => {
+			it("rejects at its default deadline of 30 s", async () => {
 				const retiring = rejectionOf(flume.retire([charge]));
 				await nextTurn();
 
@@ -6183,7 +6183,7 @@ describe(Flume, () => {
 		describe("when the broker's close outlasts the stop deadline", () => {
 			beforeEach(() => broker.holdCloses());
 
-			it("rejects at its default deadline of 30 s, doc-79's default, naming what the close left", async () => {
+			it("rejects at its default deadline of 30 s, naming what the close left", async () => {
 				await flume.start();
 				const stopping = rejectionOf(flume.stop());
 				await broker.untilCloseHeld();

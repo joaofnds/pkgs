@@ -42,7 +42,7 @@ describe(TopicDeclaration, () => {
 			["1 day", DAY, DAY],
 			["the topic's age", 90 * SECOND, 90 * SECOND],
 		])(
-			"keeps a declared window of %s, at the edge of doc-79's bounds",
+			"keeps a declared window of %s, at the edge of its bounds",
 			(_, deduplicationWindowMs, maxAgeMs) => {
 				expect(
 					declaration({ maxAgeMs, deduplicationWindowMs })
@@ -60,7 +60,7 @@ describe(TopicDeclaration, () => {
 			["not a number", Number.NaN, DAY],
 			["a string", "2000" as never, DAY],
 		])(
-			"refuses a window of %s, outside doc-79's bounds of 1 second to 1 day and at most the age",
+			"refuses a window of %s, outside its bounds of 1 second to 1 day and at most the age",
 			(_, deduplicationWindowMs, maxAgeMs) => {
 				expect(() => declaration({ maxAgeMs, deduplicationWindowMs })).toThrow(
 					anError(InvalidDeclarationError, { field: "deduplicationWindowMs" }),

@@ -538,7 +538,7 @@ describe(TopologyEntry, () => {
 				{ ...subscriptionSettings, parkingAgeMs: 365 * DAY },
 			],
 		] as const)(
-			"reads an entry holding %s, at the edge of doc-79's bounds",
+			"reads an entry holding %s, at the edge of its bounds",
 			(_, kind, settings) => {
 				expect(
 					TopologyEntry.decode(stored({ settings }), kind).settings,

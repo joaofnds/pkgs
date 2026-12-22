@@ -44,7 +44,7 @@ const CONFIRM_AGAIN_WITHIN_MS = 15_000;
 const BLIP_MS = 2_000;
 /** Keeps the broadcast threshold, three leases, past an outage as long as the client's connect timeout or its half-open bound, so the live instance's broadcast position stays. */
 const OUTAGE_LEASE_MS = 15_000;
-/** A ping every 10 s with two left unanswered closes a half-open connection within about 30 s (doc-79 Connections and reconnection). */
+/** A ping every 10 s with two left unanswered closes a half-open connection within about 30 s. */
 const HALF_OPEN_CLOSED_WITHIN_MS = 30_000;
 /** The longest the client takes to dial again once it closes the connection, the first reconnect delay included. */
 const REDIAL_MS = 1_000;

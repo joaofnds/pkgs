@@ -13,12 +13,9 @@ describe(Retention, () => {
 		it.each([
 			["1 minute", MINUTE],
 			["365 days", 365 * DAY],
-		])(
-			"accepts an age of %s, at the edge of doc-79's bounds",
-			(_, maxAgeMs) => {
-				expect(retention({ maxAgeMs })).toEqual({ strategy, maxAgeMs });
-			},
-		);
+		])("accepts an age of %s, at the edge of its bounds", (_, maxAgeMs) => {
+			expect(retention({ maxAgeMs })).toEqual({ strategy, maxAgeMs });
+		});
 
 		it.each([
 			["just under 1 minute", MINUTE - 1],
@@ -29,7 +26,7 @@ describe(Retention, () => {
 			["a string", "60000" as never],
 			["missing", undefined as never],
 		])(
-			"refuses an age of %s, outside doc-79's bounds of 1 minute to 365 days",
+			"refuses an age of %s, outside its bounds of 1 minute to 365 days",
 			(_, maxAgeMs) => {
 				expect(() => retention({ maxAgeMs })).toThrow(
 					anError(InvalidDeclarationError, { field: "retention.maxAgeMs" }),
@@ -38,7 +35,7 @@ describe(Retention, () => {
 		);
 
 		it.each(["maxEntries", "maxBytes"] as const)(
-			"keeps a %s of 1, the least doc-79 allows",
+			"keeps a %s of 1, the least it may be",
 			(limit) => {
 				expect(retention({ maxAgeMs: DAY, [limit]: 1 })).toEqual({
 					strategy,
@@ -56,7 +53,7 @@ describe(Retention, () => {
 				["infinity", Infinity],
 				["not a number", Number.NaN],
 				["a string", "1" as never],
-			])("refuses %s, below doc-79's bound of at least 1", (_, value) => {
+			])("refuses %s, below the least of 1", (_, value) => {
 				expect(() => retention({ maxAgeMs: DAY, [limit]: value })).toThrow(
 					anError(InvalidDeclarationError, { field: `retention.${limit}` }),
 				);

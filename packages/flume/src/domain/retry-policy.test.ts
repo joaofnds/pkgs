@@ -38,7 +38,7 @@ describe(RetryPolicy, () => {
 	});
 
 	it.each([1, 20])(
-		"accepts %p attempts, at the edge of doc-79's range of 1 to 20",
+		"accepts %p attempts, at the edge of the range of 1 to 20",
 		(maxAttempts) => {
 			expect(new RetryPolicy({ maxAttempts }).maxAttempts).toBe(maxAttempts);
 		},
@@ -51,16 +51,13 @@ describe(RetryPolicy, () => {
 		["infinity", Infinity],
 		["not a number", Number.NaN],
 		["a symbol", Symbol("invalid") as never],
-	])(
-		"refuses %s attempts, outside doc-79's range of 1 to 20",
-		(_, maxAttempts) => {
-			expect(() => new RetryPolicy({ maxAttempts })).toThrow(
-				anError(InvalidDeclarationError, {
-					field: "subscription.maxAttempts",
-				}),
-			);
-		},
-	);
+	])("refuses %s attempts, outside the range of 1 to 20", (_, maxAttempts) => {
+		expect(() => new RetryPolicy({ maxAttempts })).toThrow(
+			anError(InvalidDeclarationError, {
+				field: "subscription.maxAttempts",
+			}),
+		);
+	});
 
 	describe(retryDelayMs, () => {
 		it.each([

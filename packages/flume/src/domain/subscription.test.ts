@@ -118,7 +118,7 @@ describe(Subscription, () => {
 			});
 		}
 
-		it("holds a delivery for 30 seconds by default, doc-79's default", () => {
+		it("holds a delivery for 30 seconds by default", () => {
 			expect(DEFAULT_LEASE_MS).toBe(30_000);
 		});
 
@@ -158,7 +158,7 @@ describe(Subscription, () => {
 			});
 		}
 
-		it("ends a handler at 5 minutes by default, doc-79's default", () => {
+		it("ends a handler at 5 minutes by default", () => {
 			expect(DEFAULT_HANDLER_DEADLINE_MS).toBe(300_000);
 		});
 
@@ -167,7 +167,7 @@ describe(Subscription, () => {
 		});
 
 		it.each([1, 3_600_000])(
-			"keeps a declared deadline of %p ms, doc-79 allowing at most 1 hour",
+			"keeps a declared deadline of %p ms, up to the most of 1 hour",
 			(ms) => {
 				expect(bounded(ms).handlerDeadlineMs).toBe(ms);
 			},
@@ -201,7 +201,7 @@ describe(Subscription, () => {
 			});
 		}
 
-		it("keeps a parked message 14 days by default, doc-79's default", () => {
+		it("keeps a parked message 14 days by default", () => {
 			expect(DEFAULT_PARKING_AGE_MS).toBe(14 * 24 * 3_600_000);
 		});
 
@@ -232,7 +232,7 @@ describe(Subscription, () => {
 	});
 
 	describe("slots", () => {
-		it("runs 4 handlers at once when none are given, doc-79's default", () => {
+		it("runs 4 handlers at once when none are given", () => {
 			expect(subscription({ topic: "orders", name: "charge" }).slots).toBe(4);
 		});
 

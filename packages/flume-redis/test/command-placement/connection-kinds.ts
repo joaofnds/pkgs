@@ -1,6 +1,5 @@
 import { SentCommand } from "./sent-commands";
 
-/** The connections doc-79 Connections and reconnection gives each instance, in its order. */
 const CONNECTION_KINDS = [
 	"reading",
 	"publishing",
@@ -11,7 +10,7 @@ const CONNECTION_KINDS = [
 
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
-/** A kind of command doc-79 names, by the signatures of the commands it sends. */
+/** What a group of commands is for, and the signatures of the commands in it. */
 interface CommandKind {
 	readonly name: string;
 	readonly commands: readonly string[];
@@ -37,7 +36,7 @@ const UPKEEP: CommandKind = {
 
 const CONFIRMATION = ["WAIT", "WAITAOF"];
 
-/** doc-79 Connections and reconnection, Redis: the command kinds each connection runs. `MONITOR` shows no admin command, so a run never checks `CONFIG GET` or `CLIENT UNBLOCK`. A signature two connections share, such as `TIME`, `MULTI`, `UNWATCH`, `WAIT` or `WAITAOF`, passes on either, so a run cannot tell which kind sent it. */
+/** The command kinds each connection runs. `MONITOR` shows no admin command, so a run never checks `CONFIG GET` or `CLIENT UNBLOCK`. A signature two connections share, such as `TIME`, `MULTI`, `UNWATCH`, `WAIT` or `WAITAOF`, passes on either, so a run cannot tell which kind sent it. */
 const COMMAND_KINDS: Record<ConnectionKind, readonly CommandKind[]> = {
 	reading: [
 		{
@@ -284,7 +283,7 @@ function runs(kind: ConnectionKind, signature: string): boolean {
 	);
 }
 
-/** Each signature some flume connection sent although doc-79 gives that connection no kind that sends it, once per connection kind. */
+/** Each signature some flume connection sent although none of that connection's kinds sends it, once per connection kind. */
 export function misplacedCommands(
 	sent: readonly SentCommand[],
 ): MisplacedCommand[] {
@@ -299,7 +298,7 @@ export function misplacedCommands(
 	return [...misplaced.values()];
 }
 
-/** The kinds of flume connection that sent at least one of the commands, in the order doc-79 lists them. */
+/** The kinds of flume connection that sent at least one of the commands, in the order of `CONNECTION_KINDS`. */
 export function connectionKindsSeen(
 	sent: readonly SentCommand[],
 ): ConnectionKind[] {
