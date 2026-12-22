@@ -1843,6 +1843,25 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when the signal of a parking listing aborts before the server answers", () => {
+		it("rejects with the signal's reason", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const charge = chargeOf(uniqueTopic());
+			const broker = await connectedBroker(flumeInstance(), proxy.url);
+			const deadline = new AbortController();
+			const reading = proxy.stallOn("XRANGE");
+			const listed = rejectionOf(
+				broker.parking.list(charge, { limit: 1 }, deadline.signal),
+			);
+			await reading;
+
+			deadline.abort(new Error("the listing ran out of time"));
+
+			expect(await listed).toEqual(new Error("the listing ran out of time"));
+			proxy.resume();
+		});
+	});
+
 	const frameMover: RedriveRules = {
 		admit: () => {},
 		choose: (entry) =>

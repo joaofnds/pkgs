@@ -10,6 +10,7 @@ import {
 	TopologyLostError,
 	TopologyReadRefusedError,
 	unlistedPosition,
+	untilAborted,
 } from "@joaofnds/flume";
 import { RESP_TYPES, WatchError } from "redis";
 import { readStoredEntry } from "./read-stored-entry";
@@ -50,12 +51,13 @@ export class RedisParkingStore implements ParkingStore {
 	async list(
 		subscription: SubscriptionAddress,
 		page: ParkingPage,
+		signal: AbortSignal,
 	): Promise<readonly ParkedEntry[]> {
 		if (!this.control.isReady)
 			throw new TopologyReadRefusedError("disconnected");
 		if (page.after !== undefined) requireStreamId(page.after);
 
-		return readPage(this.control, subscription, page);
+		return untilAborted(readPage(this.control, subscription, page), signal);
 	}
 
 	async redrive(
