@@ -106,11 +106,11 @@ describe(SentCommands, () => {
 		[["INFO", "memory", "persistence"], "INFO MEMORY"],
 		[
 			[
-				"DEL",
+				"UNLINK",
 				"flume:{orders}:park:ns:billing",
 				"flume:{orders}:redrive:ns:billing",
 			],
-			"DEL park",
+			"UNLINK park",
 		],
 	])("signs %p as %p", (args, signature) => {
 		const sent = new SentCommands();

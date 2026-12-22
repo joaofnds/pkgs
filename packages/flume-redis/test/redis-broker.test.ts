@@ -762,7 +762,9 @@ describe("RedisBroker", () => {
 			const declarer = await declaredThenRetired(topic);
 			await inspector.incr(`flume:{${topic.name}}:starts`);
 			await inspector.hSet(`flume:{${topic.name}}:gaps`, "shipping:label", "1");
-			await inspector.xAdd(`flume:{${topic.name}}:intent`, "*", { at: "0" });
+			await inspector.xAdd(`flume:{${topic.name}}:intent`, "*", {
+				trimmed: "topic",
+			});
 			await inspector.set(`flume:{${topic.name}}:sweep`, "another", {
 				expiration: { type: "PX", value: 60_000 },
 			});

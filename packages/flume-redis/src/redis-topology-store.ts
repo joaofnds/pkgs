@@ -256,7 +256,7 @@ export class RedisTopologyStore implements TopologyStore {
 				if (await this.streamPresent(stream)) throw cause;
 			}
 
-		await this.control.del([
+		await this.control.unlink([
 			parkingStreamKey(subscription),
 			redriveStreamKey(subscription),
 		]);
@@ -271,7 +271,7 @@ export class RedisTopologyStore implements TopologyStore {
 	}
 
 	async deleteTopic(topic: Topic): Promise<void> {
-		await this.control.del([
+		await this.control.unlink([
 			topicStreamKey(topic),
 			subscriptionIndexKey(topic),
 			retainedStartsKey(topic),
