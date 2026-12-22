@@ -251,9 +251,9 @@ describe("RedisBroker confirmation", () => {
 	it("rejects an emit as unknown when fewer replicas than it asks for confirm it within 5 s", async () => {
 		const { flume, topic } = await started({ replicas: 2 });
 
-		const startedAt = performance.now();
+		const startedAt = systemClock.monotonicNow();
 		const rejection = await rejectionOf(flume.emit(topic, { order: 1 }));
-		const elapsedMs = performance.now() - startedAt;
+		const elapsedMs = systemClock.monotonicNow() - startedAt;
 
 		expect(elapsedMs).toBeGreaterThanOrEqual(CONFIRMATION_TIMEOUT_MS);
 		expect(elapsedMs).toBeLessThan(

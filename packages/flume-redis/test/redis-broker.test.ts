@@ -840,7 +840,7 @@ describe("RedisBroker", () => {
 			await inspector.xGroupCreate(stream, read, "$");
 			await inspector.xReadGroup(read, GONE_INSTANCE, { key: stream, id: ">" });
 			await inspector.xGroupCreate(stream, neverRead, "$");
-			const gone = performance.now();
+			const gone = systemClock.monotonicNow();
 
 			await pollUntil(
 				"the groups of the gone instances are destroyed",
@@ -853,7 +853,7 @@ describe("RedisBroker", () => {
 			);
 
 			expect({
-				waitedAThreshold: performance.now() - gone >= THRESHOLD_MS,
+				waitedAThreshold: systemClock.monotonicNow() - gone >= THRESHOLD_MS,
 				groups: await groupsOf(topic),
 				liveGaps: probes.flatMap((probe) => probe.gapCalls),
 			}).toEqual({

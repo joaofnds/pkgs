@@ -761,7 +761,7 @@ describe("NatsBroker", () => {
 			const held = await (
 				await jetstream(inspector).consumers.get(`flume__${token}`, holding)
 			).next({ expires: 5_000 });
-			const gone = performance.now();
+			const gone = systemClock.monotonicNow();
 
 			await pollUntil(
 				"the consumers of the gone instances are deleted",
@@ -775,7 +775,7 @@ describe("NatsBroker", () => {
 
 			expect({
 				held: held !== null,
-				waitedAThreshold: performance.now() - gone >= THRESHOLD_MS,
+				waitedAThreshold: systemClock.monotonicNow() - gone >= THRESHOLD_MS,
 				consumers: await consumerNames(token),
 				liveGaps: probes.flatMap((probe) => probe.gapCalls),
 			}).toEqual({
@@ -1302,9 +1302,9 @@ describe("NatsBroker", () => {
 			responder.silence();
 
 			clock.advance(PUBLISH_REQUEST_TIMEOUT_MS - IN_PROCESS_RETRY_DELAY_MS / 2);
-			const silencedAt = performance.now();
+			const silencedAt = systemClock.monotonicNow();
 			const failure = await publishing;
-			const waitedMs = performance.now() - silencedAt;
+			const waitedMs = systemClock.monotonicNow() - silencedAt;
 
 			expect({ failure, requests: responder.requests }).toEqual({
 				failure: expect.any(TimeoutError),
@@ -1442,7 +1442,7 @@ describe("NatsBroker", () => {
 		it("waits on the reconnect delay curve before each redial", async () => {
 			const dialledAt: number[] = [];
 			using proxy = await FaultProxy.start(brokerUrl(), () =>
-				dialledAt.push(performance.now()),
+				dialledAt.push(systemClock.monotonicNow()),
 			);
 			const broker = natsBroker({ servers: [proxy.url], replicas: 1 })(
 				createFlumeInstance({
