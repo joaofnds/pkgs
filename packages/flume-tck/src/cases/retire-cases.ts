@@ -1,4 +1,5 @@
 import {
+	Flume,
 	PublishRejectedError,
 	Retention,
 	RetireRejectedError,
@@ -58,6 +59,14 @@ async function retiredCharge(fixture: ContractFixture): Promise<void> {
 	await fixture
 		.instance()
 		.retire([{ topic: fixture.topic, subscription: "charge" }]);
+}
+
+/** The subscriptions whose gaps the instance's status counts, which it reads back from the server after it reports one. */
+function subscriptionsWithAGap(app: Flume): string[] {
+	return app
+		.status()
+		.gaps.filter((gaps) => gaps.unknown.count > 0)
+		.map((gaps) => gaps.subscription);
 }
 
 export const retireCases = {
@@ -165,7 +174,9 @@ export const retireCases = {
 			await fixture.deletePosition("audit");
 			await fixture.poll(
 				"the sibling whose position was deleted reports its gap",
-				() => probe.gapCalls.some((gap) => gap.subscription === "audit"),
+				() =>
+					probe.gapCalls.some((gap) => gap.subscription === "audit") &&
+					subscriptionsWithAGap(app).includes("audit"),
 			);
 
 			assertClaim({
@@ -174,10 +185,7 @@ export const retireCases = {
 				actual: {
 					charge: ending(charge.state),
 					gaps: probe.gapCalls.map((gap) => gap.subscription),
-					status: app
-						.status()
-						.gaps.filter((gaps) => gaps.unknown.count > 0)
-						.map((gaps) => gaps.subscription),
+					status: subscriptionsWithAGap(app),
 				},
 				expected: {
 					charge: { reason: "retired" },
