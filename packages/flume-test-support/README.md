@@ -324,8 +324,11 @@ then does the holder resume, so the new primary answers its extensions.
 `evidence.extensionsAfterFailover` lists what they found while its handler ran for
 two extension intervals more. `settledOnReplica` reads which events the replica held
 settled when it stopped replicating, and the run fails when one of them is delivered
-again. It also fails when the new primary lacks an emit
-the old one confirmed, or removes the claimant's broadcast position. The broker must
+again. It also fails when the new primary lacks an emit the old one confirmed, and
+when the claimant's broadcast position is gone by the end. The run waits for that end
+until the holder has had what it takes to delete the position by mistake: two
+observations of it on the new primary, the dead-position threshold apart, and the time
+to act on them. The broker must
 confirm an emit only once the replica has it, as
 `redisBroker({ confirm: { replicas: 1 } })` does. `settleWithinMs` bounds every
 other wait for a step and must exceed the lease.

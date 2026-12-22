@@ -7,6 +7,7 @@ import {
 	extensionIntervalMs,
 	Hold,
 	JsonCodec,
+	PositionObservation,
 	Random,
 	Retention,
 } from "@joaofnds/flume";
@@ -21,12 +22,16 @@ import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import { elapsed } from "./elapsed";
 import { HeldHandler } from "./held-handler";
-import { requireBroadcastPositionKept } from "./kept-broadcast-position";
+import {
+	positionOf,
+	requireBroadcastPositionKept,
+} from "./kept-broadcast-position";
 import { destinationId, LedgerDestination } from "./ledger-destination";
 import { ledgerKeyIn } from "./ledger-key";
 import { LostConfirmedEmitsError } from "./lost-confirmed-emits-error";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
+import { PositionWatch } from "./position-watch";
 import { RecordedSettlements } from "./recorded-settlements";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { everythingSettled } from "./settled-deliveries";
@@ -90,7 +95,7 @@ const BROADCAST = "cache";
 const NAMESPACE = "failover";
 const TOPIC_AGE_MS = 60_000;
 
-/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica still holds the event at the holder's count once the claimant has taken it over, or when an event the replica held settled, or one settled on the new primary, is delivered again. It reports what the extensions the new primary answered once the holder resumed found. The run then goes on until the holder has observed the claimant's broadcast position on the new primary twice, the dead-position threshold apart, which is what it takes to delete a dead one. Every emit must settle, every stored one take effect, and the claimant keep that position. */
+/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica still holds the event at the holder's count once the claimant has taken it over, or when an event the replica held settled, or one settled on the new primary, is delivered again. It reports what the extensions the new primary answered once the holder resumed found. The run then goes on until the holder has observed the claimant's broadcast position on the new primary twice, the dead-position threshold apart, and begun another observation, by when a holder that judged it dead has deleted it. It fails when the holder does not get that far. Every emit must settle, every stored one take effect, and the claimant keep that position. */
 export async function failoverScenario(
 	controls: FailoverControls,
 ): Promise<FailoverEvidence> {
@@ -113,6 +118,7 @@ class FailoverRun {
 	private readonly running: LedgerInstance[] = [];
 	private heldMessage?: DeliveredMessage;
 	private producer?: SteadyProducer;
+	private positionWatch?: PositionWatch;
 	private holderStalled = false;
 
 	constructor(private readonly controls: FailoverControls) {
@@ -179,6 +185,12 @@ class FailoverRun {
 		);
 		this.failedOver.resolve();
 		const failoverEnd = producer.keys.length;
+		const watch = new PositionWatch({
+			position: positionOf(claimant, cache),
+			thresholdMs: broadcastThresholdMs(this.controls.leaseMs),
+			clock: this.controls.clock,
+		});
+		this.positionWatch = watch;
 
 		await pollUntil(
 			"the new primary delivers the held event again",
@@ -191,9 +203,12 @@ class FailoverRun {
 
 		await this.requireConfirmedStored(producer.keys.slice(0, failoverEnd));
 
-		await elapsed(
+		await pollUntil(
+			"the holder has had what it takes to delete the claimant's broadcast position",
+			() => watch.judged,
 			broadcastThresholdMs(this.controls.leaseMs) +
-				2 * sweepPeriodMs(TOPIC_AGE_MS),
+				3 * sweepPeriodMs(TOPIC_AGE_MS) +
+				this.controls.settleWithinMs,
 			this.controls.clock,
 		);
 		await producer.stop();
@@ -345,6 +360,7 @@ class FailoverRun {
 			broker: (instance) =>
 				tappedBroker(broker(instance), {
 					delivered: (_sub, message) => this.delivered(role, message),
+					observe: (read) => this.observed(role, read),
 				}),
 			codec: this.codec,
 		});
@@ -364,6 +380,15 @@ class FailoverRun {
 
 		this.heldMessage ??= message;
 		return this.settlements.record(message);
+	}
+
+	private observed(
+		role: FailoverRole,
+		read: () => Promise<PositionObservation>,
+	): Promise<PositionObservation> {
+		if (role !== "holder" || this.positionWatch === undefined) return read();
+
+		return this.positionWatch.observe(read);
 	}
 
 	private subscribeReceipt(

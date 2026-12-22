@@ -4,6 +4,7 @@ import {
 	PublishRefusedError,
 	PublishUnknownError,
 	SettlementUnconfirmedError,
+	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import { FakeClock, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
@@ -160,20 +161,15 @@ describe(failoverScenario, () => {
 			failoverScenario({
 				...controls,
 				random: longestPeriods,
-				broker: (role) => (instance) => {
-					const broker = tappedBroker(controls.broker(role)(instance), {
+				broker: (role) => (instance) =>
+					tappedBroker(controls.broker(role)(instance), {
 						delivered: (_sub, message) => message,
-					});
-					const observe = broker.retention.observePositions.bind(
-						broker.retention,
-					);
-					broker.retention.observePositions = async (topic) => {
-						if (failedOver && role === "holder")
-							observedAt.push(clock.monotonicNow());
-						return observe(topic);
-					};
-					return broker;
-				},
+						observe: async (read) => {
+							if (failedOver && role === "holder")
+								observedAt.push(clock.monotonicNow());
+							return read();
+						},
+					}),
 				positions: {
 					has: async (position) => {
 						observedForMs = Math.max(...observedAt) - Math.min(...observedAt);
@@ -636,6 +632,37 @@ describe(failoverScenario, () => {
 					keys: expect.arrayContaining(["e0"]),
 				}),
 			);
+		});
+	});
+
+	describe("when the holder cannot observe the claimant's broadcast position after the failover", () => {
+		it("fails the run, since nothing there could have deleted it", async () => {
+			const controls = serverFailoverControls(server, clock);
+			let failedOver = false;
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					failoverScenario({
+						...controls,
+						broker: (role) => (instance) =>
+							tappedBroker(controls.broker(role)(instance), {
+								delivered: (_sub, message) => message,
+								observe: async (read) => {
+									if (failedOver && role === "holder")
+										throw new TopologyReadRefusedError("disconnected");
+									return read();
+								},
+							}),
+						failover: async () => {
+							await controls.failover();
+							failedOver = true;
+						},
+					}),
+				),
+			);
+
+			expect(failure).toEqual(anError(ConditionUnmetError));
 		});
 	});
 

@@ -2,6 +2,7 @@ import {
 	Broker,
 	DeliveredMessage,
 	LostResource,
+	PositionObservation,
 	Subscription,
 	SubscriptionAddress,
 } from "@joaofnds/flume";
@@ -11,6 +12,10 @@ export interface BrokerTaps {
 	delivered(sub: Subscription, message: DeliveredMessage): DeliveredMessage;
 	/** Takes each loss the instance recorded on the broker, once the broker holds it. */
 	lost?(subscription: SubscriptionAddress, resource: LostResource): void;
+	/** Takes each read the instance asks for of a topic's broadcast positions, and returns the observation it judges them by. */
+	observe?(
+		read: () => Promise<PositionObservation>,
+	): Promise<PositionObservation>;
 }
 
 /** `broker`, with each delivery and each recorded loss passed through `taps`. */
@@ -41,7 +46,10 @@ export function tappedBroker(broker: Broker, taps: BrokerTaps): Broker {
 				await retention.lost(subscription, resource);
 				taps.lost?.(subscription, resource);
 			},
-			observePositions: (topic) => retention.observePositions(topic),
+			observePositions: (topic) => {
+				const read = () => retention.observePositions(topic);
+				return taps.observe?.(read) ?? read();
+			},
 			deleteInstancePosition: (position) =>
 				retention.deleteInstancePosition(position),
 		},
