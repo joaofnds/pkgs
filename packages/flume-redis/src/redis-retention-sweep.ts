@@ -29,6 +29,7 @@ import {
 import {
 	gapsKey,
 	groupName,
+	MARK_TTL_MS,
 	parkingStreamKey,
 	redriveStreamKey,
 	retainedStartsKey,
@@ -37,6 +38,7 @@ import {
 	sweepIntentKey,
 	sweepLockKey,
 	topicStreamKey,
+	unparkMarkKey,
 } from "./redis-keys";
 import {
 	instancePositionGroup,
@@ -687,6 +689,7 @@ async function trimParkingChunk(
 			at: `${atMs}`,
 			park: groupName(subscription),
 		})
+		.set(unparkMarkKey(subscription), "", { PX: MARK_TTL_MS })
 		.execTyped();
 	return { removed: Number(removed), intent: String(intent) };
 }

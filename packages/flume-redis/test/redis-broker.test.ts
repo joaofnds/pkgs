@@ -23,7 +23,9 @@ import {
 	InvalidDeadLetterError,
 	InvalidFlumeConfigurationError,
 	MAX_PUBLISH_DEADLINE_MS,
+	ParkedExpiry,
 	ParkedOptions,
+	ParkingLostError,
 	ParkingPage,
 	PermanentFailure,
 	PublishRefusedError,
@@ -75,11 +77,7 @@ import {
 } from "@joaofnds/flume-test-support";
 import { createClient, ErrorReply, RESP_TYPES, SimpleError } from "redis";
 import { ACKNOWLEDGED_TRIM_PERIOD_MS } from "../src/acknowledged-trim";
-import {
-	ParkAbortedError,
-	ParkWaitExceededError,
-	redisBroker,
-} from "../src/index";
+import { ParkWaitExceededError, redisBroker } from "../src/index";
 import {
 	READ_SOCKET_TIMEOUT_MS,
 	RedisConnection,
@@ -2076,6 +2074,62 @@ describe("RedisBroker", () => {
 			proxy.resume();
 		});
 
+		it("moves the page in one attempt while its subscription parks deliveries", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const charge = chargeOf(uniqueTopic());
+			await parked(charge, "1-0");
+			const broker = await connectedBroker(flumeInstance(), proxy.url);
+			const committing = proxy.stallOn("EXEC");
+			const outcome = redriving(broker, charge, { limit: 1 });
+			await committing;
+			await parked(charge, "2-0");
+
+			proxy.resume();
+			const retried = proxy.stallOn("EXEC").then(() => "retried");
+
+			expect(await Promise.race([outcome, retried])).toEqual({
+				moved: 1,
+				skipped: [],
+				last: "1-0",
+			});
+			proxy.resume();
+		});
+
+		it("moves no message the retention sweep expired while its transaction waited", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const charge = chargeOf(uniqueTopic());
+			await parked(charge, "1-0");
+			const broker = await connectedBroker(flumeInstance(), proxy.url);
+			const committing = proxy.stallOn("EXEC");
+			const outcome = redriving(broker, charge, { limit: 1 });
+			await committing;
+			const expired: ParkedExpiry[] = [];
+			await (
+				await connectedBroker()
+			).retention.sweep({
+				topic: charge.topic,
+				strategy: "window",
+				cutoffMs: 0,
+				periodMs: 60_000,
+				signal: new AbortController().signal,
+				counted: () => {},
+				parkings: [{ subscription: charge, cutoffMs: 2 }],
+				expired: (expiry) => expired.push(expiry),
+			});
+
+			proxy.resume();
+
+			expect({
+				outcome: await outcome,
+				redriven: await redriven(charge),
+				expired,
+			}).toEqual({
+				outcome: { moved: 0, skipped: [], last: undefined },
+				redriven: [],
+				expired: [expect.objectContaining({ count: 1 })],
+			});
+		});
+
 		it("rejects as lost when the redrive key holds another type, leaving the page parked", async () => {
 			const charge = chargeOf(uniqueTopic());
 			await parked(charge, "1-0");
@@ -2965,66 +3019,104 @@ describe("RedisBroker", () => {
 				});
 			});
 
-			describe("when writes to its parking stream abort its transaction", () => {
-				async function abortEachTransaction(
-					proxy: FaultProxy,
-					parking: string,
-					times: number,
-				): Promise<void> {
-					let stalled = proxy.stallOn("EXEC");
-					for (let aborted = 0; aborted < times; aborted++) {
-						await stalled;
-						await inspector.xAdd(parking, "*", { other: "writer" });
-						proxy.resume();
-						stalled = proxy.stallOn("EXEC");
-					}
-				}
+			async function heldElsewhere(sub: Subscription) {
+				const delivered = Promise.withResolvers<DeliveredMessage>();
+				consumers.push(
+					await consume(await connectedBroker(), sub, async (msg) =>
+						delivered.resolve(msg),
+					),
+				);
+				return delivered.promise;
+			}
 
-				it("parks it on a later attempt", async () => {
+			describe.each([
+				{
+					other: "another delivery of its stream",
+					key: (sub: Subscription) => topicStreamKey(sub.topic),
+					id: () => "*",
+				},
+				{
+					other: "a delivery with its id on the redrive stream",
+					key: redriveStreamKey,
+					id: (msg: DeliveredMessage) => msg.id,
+				},
+			])("when $other is parked while its transaction waits", ({ key, id }) => {
+				it("parks it in that one transaction", async () => {
 					using proxy = await FaultProxy.start(brokerUrl());
-					const { topic, msg, destination, parking } = await held(
+					const { consumer, msg, subscription, destination } = await held(
 						flumeInstance(),
 						proxy.url,
 					);
-					const aborting = abortEachTransaction(proxy, parking, 9);
-
+					await consumer.stop();
+					await inspector.xAdd(key(subscription), id(msg), {
+						[ENVELOPE_FIELD]: Buffer.from([9]),
+					});
+					const other = await heldElsewhere(subscription);
+					const committing = proxy.stallOn("EXEC");
 					const parked = msg.park(destination, FRAME);
-					await aborting;
+					await committing;
+					await other.park(destination, FRAME);
+
+					proxy.resume();
+					const retried = proxy.stallOn("EXEC").then(() => "retried");
+
+					expect(await Promise.race([parked, retried])).toBe("held");
+					proxy.resume();
+				});
+			});
+
+			describe("when another holder parks it while its transaction waits", () => {
+				it("reports it fenced and stores one dead letter", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const { topic, msg, subscription, destination, parking } = await held(
+						flumeInstance(),
+						proxy.url,
+					);
+					const committing = proxy.stallOn("EXEC");
+					const parked = msg.park(destination, FRAME);
+					await committing;
+					await inspector.xClaim(
+						topicStreamKey(topic),
+						"shipping:label",
+						"paused",
+						0,
+						[msg.id],
+						{ IDLE: DEFAULT_LEASE_MS },
+					);
+					const claimed = await heldElsewhere(subscription);
+					await claimed.park(destination, new Uint8Array([1, 2, 3]));
+
 					proxy.resume();
 
-					expect([
-						await parked,
-						(await parkedFrames(parking)).at(-1),
-						await pendingEntry(topic, msg.id),
-					]).toEqual([
-						"held",
-						{ "dead-letter": Buffer.from(FRAME) },
-						undefined,
+					expect([await parked, await parkedFrames(parking)]).toEqual([
+						"fenced",
+						[{ "dead-letter": Buffer.from([1, 2, 3]) }],
 					]);
 				});
+			});
 
-				it("fails after its tenth attempt and leaves it pending", async () => {
+			describe("when its parking stream is deleted while its transaction waits", () => {
+				it("rejects as lost and ends the subscription", async () => {
 					using proxy = await FaultProxy.start(brokerUrl());
-					const { topic, msg, destination, parking } = await held(
+					const { consumer, msg, destination, parking } = await held(
 						flumeInstance(),
 						proxy.url,
 					);
-					const aborting = abortEachTransaction(proxy, parking, 10);
+					const committing = proxy.stallOn("EXEC");
+					const parked = rejectionOf(msg.park(destination, FRAME));
+					await committing;
+					await inspector.del(parking);
 
-					const parked = msg.park(destination, FRAME).catch((e) => e);
-					await aborting;
 					proxy.resume();
 
 					expect([
 						await parked,
-						await parkedFrames(parking),
-						(await pendingEntry(topic, msg.id))?.deliveriesCounter,
+						await inspector.exists(parking),
+						await consumer.lifetime.terminal,
 					]).toEqual([
-						new ParkAbortedError(10),
-						Array.from({ length: 10 }, () => ({
-							other: Buffer.from("writer"),
-						})),
-						1,
+						expect.any(ParkingLostError),
+						0,
+						expect.objectContaining({ status: "terminal", reason: "lost" }),
 					]);
 				});
 			});
@@ -3084,7 +3176,7 @@ describe("RedisBroker", () => {
 					]).toEqual([new ParkWaitExceededError(DEFAULT_LEASE_MS), [], 1]);
 				});
 
-				it("goes before the retry of a redrive whose transaction a concurrent write voided", async () => {
+				it("goes before the retry of a redrive whose transaction another redrive voided", async () => {
 					using proxy = await FaultProxy.start(brokerUrl());
 					const { broker, msg, subscription, destination, parking } =
 						await held(flumeInstance(), proxy.url);
@@ -3098,6 +3190,14 @@ describe("RedisBroker", () => {
 					);
 					await committing;
 					await inspector.xAdd(parking, "*", { [DEAD_LETTER_FIELD]: "second" });
+					await (
+						await connectedBroker()
+					).parking.redrive(
+						subscription,
+						{ limit: 1 },
+						frameMover,
+						new AbortController().signal,
+					);
 					const parked = msg.park(destination, FRAME);
 
 					proxy.resume();
@@ -3105,7 +3205,7 @@ describe("RedisBroker", () => {
 					expect({
 						hold: await parked,
 						moved: (await redriving).moved,
-					}).toEqual({ hold: "held", moved: 3 });
+					}).toEqual({ hold: "held", moved: 2 });
 				});
 			});
 		});

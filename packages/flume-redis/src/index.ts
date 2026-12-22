@@ -2,7 +2,6 @@ export { AppendOnlyFileRequiredError } from "./append-only-file-required-error";
 export type { BrokerProbe, RedisUnreachableConfirmation } from "./broker-probe";
 export { InvalidRedisEntryError } from "./invalid-redis-entry-error";
 export { LoggingBrokerProbe } from "./logging-broker-probe";
-export { ParkAbortedError } from "./park-aborted-error";
 export { ParkWaitExceededError } from "./park-wait-exceeded-error";
 export { redisBroker } from "./redis-broker";
 export type {

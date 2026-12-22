@@ -14,20 +14,19 @@ import {
 import { WatchError } from "redis";
 import { AcknowledgedTrim } from "./acknowledged-trim";
 import { AcknowledgementBatch } from "./acknowledgement-batch";
-import { ParkAbortedError } from "./park-aborted-error";
 import { ParkWaitExceededError } from "./park-wait-exceeded-error";
 import { RedisConnection, RedisReadingConnection } from "./redis-connection";
 import { HeldEntry, RedisDeliveredMessage } from "./redis-delivered-message";
 import {
 	DEAD_LETTER_FIELD,
+	MARK_TTL_MS,
 	parkingStreamKey,
+	parkMarkKey,
 	redriveStreamKey,
 	topicStreamKey,
 } from "./redis-keys";
 import { RedisPosition } from "./redis-position";
 import { RedisTransactions } from "./redis-transactions";
-
-const PARK_ATTEMPTS = 10;
 
 /** What every route of one subscription reads and settles with. */
 export interface RouteContext {
@@ -204,17 +203,15 @@ export class RedisRoute {
 		const cancelWaitLimit = instance.clock.after(leaseMs, () =>
 			waitLimit.abort(new ParkWaitExceededError(leaseMs)),
 		);
-		const parking = parkingStreamKey(
-			new SubscriptionAddress({
-				topic: destination.topic,
-				namespace: destination.namespace,
-				name: destination.subscription,
-			}),
-		);
+		const subscription = new SubscriptionAddress({
+			topic: destination.topic,
+			namespace: destination.namespace,
+			name: destination.subscription,
+		});
 
 		try {
 			return await transactions.run(
-				(connection) => this.parkAttempts(connection, entry, parking, frame),
+				(connection) => this.parkHeld(connection, entry, subscription, frame),
 				waitLimit.signal,
 			);
 		} finally {
@@ -222,45 +219,49 @@ export class RedisRoute {
 		}
 	}
 
-	private async parkAttempts(
+	private async parkHeld(
 		connection: RedisConnection,
 		entry: HeldEntry,
-		parking: string,
+		subscription: SubscriptionAddress,
 		frame: Bytes,
 	): Promise<Hold> {
-		for (let attempt = 1; attempt <= PARK_ATTEMPTS; attempt++) {
-			await connection.watch(parking);
-			if ((await this.hold(entry, connection)) === "fenced") return "fenced";
+		const parking = parkingStreamKey(subscription);
+		const mark = parkMarkKey(subscription, this.stream, entry.id);
+		await connection.watch(mark);
+		if ((await this.hold(entry, connection)) === "fenced") return "fenced";
 
-			// A park without its stream would acknowledge the delivery while its
-			// dead letter is dropped: NOMKSTREAM skips a missing key, and a key of
-			// another type fails the XADD without aborting the XACK.
-			if ((await connection.type(parking)) !== "stream") {
-				const lost = new ParkingLostError();
-				this.context.lost(lost);
-				throw lost;
-			}
+		// A park without its stream would acknowledge the delivery while its
+		// dead letter is dropped: NOMKSTREAM skips a missing key, and a key of
+		// another type fails the XADD without aborting the XACK.
+		if ((await connection.type(parking)) !== "stream") throw this.lostParking();
 
-			try {
-				await connection
-					.multi()
-					.xAddNoMkStream(parking, "*", {
-						[DEAD_LETTER_FIELD]: Buffer.from(
-							frame.buffer,
-							frame.byteOffset,
-							frame.byteLength,
-						),
-					})
-					.xAck(this.stream, this.group, entry.id)
-					.exec();
-				this.trim?.acknowledged();
-				return "held";
-			} catch (cause) {
-				if (!(cause instanceof WatchError)) throw cause;
-			}
-		}
+		const committed = await connection
+			.multi()
+			.xAddNoMkStream(parking, "*", {
+				[DEAD_LETTER_FIELD]: Buffer.from(
+					frame.buffer,
+					frame.byteOffset,
+					frame.byteLength,
+				),
+			})
+			.xAck(this.stream, this.group, entry.id)
+			.set(mark, "", { PX: MARK_TTL_MS })
+			.exec()
+			.catch(unlessAborted);
+		// Only another park of this delivery writes the mark, and it settled the delivery.
+		if (committed === undefined) return "fenced";
 
-		throw new ParkAbortedError(PARK_ATTEMPTS);
+		this.trim?.acknowledged();
+		const [stored] = committed;
+		if (stored === null) throw this.lostParking();
+
+		return "held";
+	}
+
+	private lostParking(): ParkingLostError {
+		const lost = new ParkingLostError();
+		this.context.lost(lost);
+		return lost;
 	}
 
 	private readonly settlement = {
@@ -276,4 +277,9 @@ export class RedisRoute {
 			frame: Bytes,
 		): Promise<Hold> => this.park(entry, destination, frame),
 	};
+}
+
+function unlessAborted(cause: unknown): undefined {
+	if (cause instanceof WatchError) return undefined;
+	throw cause;
 }

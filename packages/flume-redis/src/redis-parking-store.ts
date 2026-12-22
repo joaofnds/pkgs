@@ -21,10 +21,12 @@ import {
 import {
 	DEAD_LETTER_FIELD,
 	ENVELOPE_FIELD,
+	MARK_TTL_MS,
 	parkingStreamKey,
 	redriveStreamKey,
 	subscriptionEntryKey,
 	topicEntryKey,
+	unparkMarkKey,
 } from "./redis-keys";
 import { RedisTransactions } from "./redis-transactions";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
@@ -66,6 +68,8 @@ export class RedisParkingStore implements ParkingStore {
 			throw new TopologyReadRefusedError("disconnected");
 		if (page.after !== undefined) requireStreamId(page.after);
 
+		// Only another removal from the parking or a write to a record entry
+		// aborts an attempt, so each retry follows work that committed.
 		for (;;) {
 			try {
 				return await this.transactions.run(
@@ -89,7 +93,8 @@ async function redriveOnce(
 	const redrive = redriveStreamKey(subscription);
 	const topicEntry = topicEntryKey(subscription.topic);
 	const subscriptionEntry = subscriptionEntryKey(subscription);
-	await connection.watch([parking, topicEntry, subscriptionEntry]);
+	const mark = unparkMarkKey(subscription);
+	await connection.watch([mark, topicEntry, subscriptionEntry]);
 
 	rules.admit({
 		topic: await readStoredEntry(connection, topicEntry),
@@ -123,6 +128,7 @@ async function redriveOnce(
 		parking,
 		moves.map(({ position }) => position),
 	);
+	transaction.set(mark, "", { PX: MARK_TTL_MS });
 	await refusedForMemory(() => transaction.exec());
 	return { moved: moves.length, skipped, last };
 }
