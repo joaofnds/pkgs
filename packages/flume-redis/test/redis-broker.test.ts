@@ -4167,6 +4167,7 @@ describe("RedisBroker", () => {
 						name: "SweepRefusedError",
 						message: expect.stringMatching(/^sweep refused: permission /),
 						reason: "permission",
+						stack: expect.any(String),
 					},
 				],
 				deniedTrims: 1,

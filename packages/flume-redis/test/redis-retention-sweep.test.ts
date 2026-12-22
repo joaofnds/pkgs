@@ -28,7 +28,7 @@ import {
 import { RecordingHandler } from "@joaofnds/flume/testing";
 import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
 import {
-	ClientOfflineError,
+	ClientClosedError,
 	MultiErrorReply,
 	SimpleError,
 	WatchError,
@@ -2065,7 +2065,7 @@ describe(RedisRetentionSweep, () => {
 
 			const refusal = await rejectionOf(observing.observePositions(topic));
 
-			expect(refusal).toBeInstanceOf(ClientOfflineError);
+			expect(refusal).toBeInstanceOf(ClientClosedError);
 		});
 	});
 });
