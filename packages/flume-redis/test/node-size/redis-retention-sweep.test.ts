@@ -7,11 +7,11 @@ import {
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
-import { createConnection, RedisConnection } from "../../src/redis-connection";
+import { RedisConnection } from "../../src/redis-connection";
 import { parkingStreamKey, topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { RedisTransactions } from "../../src/redis-transactions";
-import { brokerUrl } from "../broker-url";
+import { OpenedConnections } from "../support/opened-connections";
 
 const random = new SystemRandom();
 const GROUP = "billing:charge";
@@ -40,30 +40,22 @@ function exact(count: number): GapCount {
 }
 
 describe(RedisRetentionSweep, () => {
+	const connections = new OpenedConnections();
 	let control: RedisConnection;
-	let transaction: RedisConnection;
 	let retention: RedisRetentionSweep;
 
 	beforeAll(async () => {
-		control = createConnection({
-			url: brokerUrl(),
-			name: "node-size-sweep-test",
-			random,
-		});
-		transaction = createConnection({
-			url: brokerUrl(),
-			name: "node-size-sweep-test-transaction",
-			random,
-		});
-		await Promise.all([control.connect(), transaction.connect()]);
+		control = await connections.open("node-size-sweep-test");
 		retention = new RedisRetentionSweep(
 			control,
-			new RedisTransactions(transaction),
+			new RedisTransactions(
+				await connections.open("node-size-sweep-test-transaction"),
+			),
 			"sweep-node-size",
 		);
 	});
 
-	afterAll(() => Promise.all([control.destroy(), transaction.destroy()]));
+	afterAll(() => connections.close());
 
 	/** Stores entries at the milliseconds 1 to `count` of `stream` under the node size given. */
 	async function storedIn(

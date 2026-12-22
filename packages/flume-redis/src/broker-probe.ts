@@ -14,6 +14,9 @@ export interface BrokerProbe<Failure = FailureObservation> {
 	/** The server has no maxmemory, so nothing refuses emits before the host runs out of memory. */
 	memoryUnbounded?(): void;
 	connected(): void;
-	disconnected(): void;
+	/** A connection was lost, and the broker dials it again until it closes. */
+	disconnected(cause: Failure): void;
 	reconnected(): void;
+	/** A dial failed, and another follows. Reports each message once until a connection opens, since every connection meets the same outage. */
+	dialFailed(cause: Failure): void;
 }

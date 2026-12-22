@@ -1,23 +1,27 @@
+import { observeFailure } from "@joaofnds/flume";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
-import { RedisConnection } from "./redis-connection";
+import { RedisLink } from "./redis-link";
 
 export class RedisConnectionState {
+	private readonly dialFailuresReported = new Set<string>();
 	private following = false;
 	private up = false;
 
 	constructor(
-		private readonly connections: readonly RedisConnection[],
+		private readonly links: readonly RedisLink[],
 		private readonly probe: GuardedBrokerProbe,
 	) {
-		for (const connection of connections) {
-			connection.on("ready", () => this.observe());
-			connection.on("error", () => this.observe());
-			connection.on("end", () => this.observe());
+		for (const link of links) {
+			link.observe({
+				ready: () => this.opened(),
+				lost: (cause) => this.lost(cause),
+			});
+			this.reportDials(link);
 		}
 	}
 
 	get connected(): boolean {
-		return this.connections.every((connection) => connection.isReady);
+		return this.links.every(({ connection }) => connection.isReady);
 	}
 
 	follow(): void {
@@ -30,11 +34,31 @@ export class RedisConnectionState {
 		this.following = false;
 	}
 
-	private observe(): void {
-		if (!this.following || this.connected === this.up) return;
+	/** Reports each message once until a connection opens, since every connection meets the same outage and dials on its own. */
+	reportDials(link: RedisLink): void {
+		link.observe({
+			ready: () => this.dialFailuresReported.clear(),
+			dialFailed: (cause) => {
+				const { message } = observeFailure(cause);
+				if (this.dialFailuresReported.has(message)) return;
 
-		this.up = this.connected;
-		if (this.up) this.probe.reconnected();
-		else this.probe.disconnected();
+				this.dialFailuresReported.add(message);
+				this.probe.dialFailed(cause);
+			},
+		});
+	}
+
+	private opened(): void {
+		if (!this.following || !this.connected) return;
+
+		this.up = true;
+		this.probe.reconnected();
+	}
+
+	private lost(cause: unknown): void {
+		if (!this.following || !this.up) return;
+
+		this.up = false;
+		this.probe.disconnected(cause);
 	}
 }

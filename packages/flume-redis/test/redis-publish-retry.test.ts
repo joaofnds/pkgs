@@ -12,8 +12,8 @@ import { FaultProxy, outcomeOf, pollUntil } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
 import { topicStreamKey } from "../src/redis-keys";
+import { rejectionOf } from "../src/test-support/rejection-of";
 import { brokerUrl } from "./broker-url";
-import { rejectionOf } from "./rejection-of";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();

@@ -33,7 +33,7 @@ import {
 	SimpleError,
 	WatchError,
 } from "redis";
-import { createConnection, RedisConnection } from "../src/redis-connection";
+import { RedisConnection } from "../src/redis-connection";
 import {
 	gapsKey,
 	groupName,
@@ -49,9 +49,10 @@ import { instancePositionGroup } from "../src/redis-position";
 import { RedisRetentionSweep } from "../src/redis-retention-sweep";
 import { RedisTopologyStore } from "../src/redis-topology-store";
 import { RedisTransactions } from "../src/redis-transactions";
+import { rejectionOf } from "../src/test-support/rejection-of";
 import { brokerUrl } from "./broker-url";
 import { intercepting } from "./intercepting";
-import { rejectionOf } from "./rejection-of";
+import { OpenedConnections } from "./support/opened-connections";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -158,6 +159,7 @@ function atMost(count: number): GapCount {
 }
 
 describe(RedisRetentionSweep, () => {
+	const connections = new OpenedConnections();
 	let control: RedisConnection;
 	let transaction: RedisConnection;
 	let retention: RedisRetentionSweep;
@@ -166,26 +168,11 @@ describe(RedisRetentionSweep, () => {
 	let held: RedisRetentionSweep;
 
 	beforeAll(async () => {
-		control = createConnection({
-			url: brokerUrl(),
-			name: "sweep-test",
-			random,
-		});
-		transaction = createConnection({
-			url: brokerUrl(),
-			name: "sweep-test-transaction",
-			random,
-		});
 		proxy = await FaultProxy.start(brokerUrl());
-		proxied = createConnection({
-			url: proxy.url,
-			name: "sweep-test-held",
-			random,
-		});
-		await Promise.all([
-			control.connect(),
-			transaction.connect(),
-			proxied.connect(),
+		[control, transaction, proxied] = await Promise.all([
+			connections.open("sweep-test"),
+			connections.open("sweep-test-transaction"),
+			connections.open("sweep-test-held", proxy.url),
 		]);
 		retention = new RedisRetentionSweep(
 			control,
@@ -200,11 +187,7 @@ describe(RedisRetentionSweep, () => {
 	});
 
 	afterAll(async () => {
-		await Promise.all([
-			control.destroy(),
-			transaction.destroy(),
-			proxied.destroy(),
-		]);
+		await connections.close();
 		proxy.close();
 	});
 
@@ -343,12 +326,8 @@ describe(RedisRetentionSweep, () => {
 	}
 
 	async function monitored(work: () => Promise<void>): Promise<string[]> {
-		const monitor = createConnection({
-			url: brokerUrl(),
-			name: "sweep-test-monitor",
-			random,
-		});
-		await monitor.connect();
+		await using monitoring = new OpenedConnections();
+		const monitor = await monitoring.open("sweep-test-monitor");
 		const marker = `sweep-test-end-${random.id()}`;
 		const ended = Promise.withResolvers<void>();
 		const commands: string[] = [];
@@ -356,14 +335,12 @@ describe(RedisRetentionSweep, () => {
 			commands.push(line);
 			if (line.includes(marker)) ended.resolve();
 		});
-		try {
-			await work();
-			await control.echo(marker);
-			await ended.promise;
-			return commands;
-		} finally {
-			monitor.destroy();
-		}
+
+		await work();
+		await control.echo(marker);
+		await ended.promise;
+
+		return commands;
 	}
 
 	function sweepOf(
@@ -1462,25 +1439,18 @@ describe(RedisRetentionSweep, () => {
 		const url = new URL(brokerUrl());
 		url.username = name;
 		url.password = name;
-		const connections = [`${name}-control`, `${name}-transaction`].map(
-			(connection) =>
-				createConnection({ url: url.toString(), name: connection, random }),
-		);
-		await Promise.all(connections.map((connection) => connection.connect()));
-		const [userControl, userTransaction] = connections as [
-			RedisConnection,
-			RedisConnection,
-		];
-
+		const own = new OpenedConnections();
 		return {
 			by: new RedisRetentionSweep(
-				userControl,
-				new RedisTransactions(userTransaction),
+				await own.open(`${name}-control`, url.toString()),
+				new RedisTransactions(
+					await own.open(`${name}-transaction`, url.toString()),
+				),
 				INSTANCE_ID,
 			),
 			name,
 			[Symbol.asyncDispose]: async () => {
-				for (const connection of connections) connection.destroy();
+				await own.close();
 				await control.aclDelUser(name);
 			},
 		};

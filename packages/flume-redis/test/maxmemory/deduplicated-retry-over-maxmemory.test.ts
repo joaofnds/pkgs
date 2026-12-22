@@ -14,7 +14,7 @@ import { pollUntil, RedisReplication } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { redisBroker } from "../../src/index";
 import { topicStreamKey } from "../../src/redis-keys";
-import { rejectionOf } from "../rejection-of";
+import { rejectionOf } from "../../src/test-support/rejection-of";
 import { ServerFaults } from "../server-faults";
 
 const REPLICATION_FILE = join(__dirname, "..", "..", "replication.yaml");

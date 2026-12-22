@@ -11,9 +11,9 @@ import { createClient } from "redis";
 import { redisBroker } from "../src/index";
 import { MEMORY_READ_INTERVAL_MS } from "../src/redis-memory-guard";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { rejectionOf } from "../src/test-support/rejection-of";
 import { UnsupportedEvictionPolicyError } from "../src/unsupported-eviction-policy-error";
 import { brokerUrl } from "./broker-url";
-import { rejectionOf } from "./rejection-of";
 import { ServerFaults } from "./server-faults";
 import { refusal, refusedWithin } from "./support/emit-refusal";
 

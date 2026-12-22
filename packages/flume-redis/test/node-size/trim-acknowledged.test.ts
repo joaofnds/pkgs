@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SystemRandom } from "@joaofnds/flume";
-import { createConnection, RedisConnection } from "../../src/redis-connection";
+import { RedisConnection } from "../../src/redis-connection";
 import { trimAcknowledged } from "../../src/trim-acknowledged";
-import { brokerUrl } from "../broker-url";
+import { OpenedConnections } from "../support/opened-connections";
 
 const random = new SystemRandom();
 
@@ -13,18 +13,14 @@ const ONE_NODE = {
 };
 
 describe(trimAcknowledged, () => {
+	const connections = new OpenedConnections();
 	let control: RedisConnection;
 
 	beforeAll(async () => {
-		control = createConnection({
-			url: brokerUrl(),
-			name: "node-size-trim-test",
-			random,
-		});
-		await control.connect();
+		control = await connections.open("node-size-trim-test");
 	});
 
-	afterAll(() => control.destroy());
+	afterAll(() => connections.close());
 
 	/** Stores entries at the milliseconds 1 to `count` of a new stream in one node. */
 	async function oneNodeOf(count: number): Promise<string> {

@@ -25,10 +25,10 @@ import { RedisBroker } from "../src/redis-broker";
 import { RedisConfirmation } from "../src/redis-broker-options";
 import { topicStreamKey } from "../src/redis-keys";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { rejectionOf } from "../src/test-support/rejection-of";
 import { CONFIRMATION_TIMEOUT_MS } from "../src/write-confirmation";
 import { brokerUrl } from "./broker-url";
 import { monitored } from "./monitored-commands";
-import { rejectionOf } from "./rejection-of";
 
 const REPLICATION_FILE = join(__dirname, "..", "replication.yaml");
 const HOUR_MS = 60 * 60 * 1000;

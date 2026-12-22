@@ -34,6 +34,7 @@ const PROBE_PORT: PortContract<BrokerProbe> = {
 		connected: "required",
 		disconnected: "required",
 		reconnected: "required",
+		dialFailed: "required",
 		nodeSizeUnknown: "optional",
 		confirmUnreachable: "optional",
 		memoryUnbounded: "optional",

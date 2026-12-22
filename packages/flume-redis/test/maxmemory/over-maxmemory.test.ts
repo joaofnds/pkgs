@@ -25,13 +25,13 @@ import { pollUntil } from "@joaofnds/flume-test-support";
 import { createClient, SimpleError } from "redis";
 import { AcknowledgedTrim } from "../../src/acknowledged-trim";
 import { redisBroker } from "../../src/index";
-import { createConnection } from "../../src/redis-connection";
 import { sweepIntentKey, topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { RedisTransactions } from "../../src/redis-transactions";
+import { rejectionOf } from "../../src/test-support/rejection-of";
 import { brokerUrl } from "../broker-url";
-import { rejectionOf } from "../rejection-of";
 import { ServerFaults } from "../server-faults";
+import { OpenedConnections } from "../support/opened-connections";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -131,20 +131,12 @@ describe("RedisBroker over maxmemory", () => {
 
 	/** A sweep on connections of its own, whose cutoff falls after every message `storedLongAgo` stores. */
 	async function retentionSweep() {
-		const control = createConnection({
-			url: brokerUrl(),
-			name: "sweep-over-maxmemory",
-			random,
-		});
-		const transaction = createConnection({
-			url: brokerUrl(),
-			name: "sweep-over-maxmemory-transaction",
-			random,
-		});
-		await Promise.all([control.connect(), transaction.connect()]);
+		const connections = new OpenedConnections();
 		const retention = new RedisRetentionSweep(
-			control,
-			new RedisTransactions(transaction),
+			await connections.open("sweep-over-maxmemory"),
+			new RedisTransactions(
+				await connections.open("sweep-over-maxmemory-transaction"),
+			),
 			"sweep-over-maxmemory",
 		);
 
@@ -161,10 +153,7 @@ describe("RedisBroker over maxmemory", () => {
 					expired: () => {},
 				}),
 			gaps: (topic: Topic) => retention.gaps(topic),
-			[Symbol.asyncDispose]: async () => {
-				control.destroy();
-				transaction.destroy();
-			},
+			[Symbol.asyncDispose]: () => connections.close(),
 		};
 	}
 
@@ -498,15 +487,8 @@ describe("RedisBroker over maxmemory", () => {
 		const topic = new Topic(`orders.${random.id()}`);
 		const stream = topicStreamKey(topic);
 		await inspector.xAdd(stream, "*", { envelope: "1" });
-		const control = createConnection({
-			url: brokerUrl(),
-			name: "acktrim-over-maxmemory",
-			random,
-		});
-		await control.connect();
-		await using _connection = {
-			[Symbol.asyncDispose]: async () => control.destroy(),
-		};
+		await using connections = new OpenedConnections();
+		const control = await connections.open("acktrim-over-maxmemory");
 		const failures: unknown[] = [];
 		const clock = new FakeClock();
 		const trim = new AcknowledgedTrim({

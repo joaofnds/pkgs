@@ -3,58 +3,57 @@ import { ErrorReply } from "redis";
 
 export const PING_INTERVAL_MS = 3_000;
 
-export interface WatchedConnection {
-	readonly isReady: boolean;
+export interface PingedConnection {
 	ping(): Promise<unknown>;
-	destroy(): void;
-	connect(): Promise<unknown>;
-	on(event: "ready" | "end", listener: () => void): unknown;
 }
 
 export interface RedisLivenessOptions {
-	readonly connection: WatchedConnection;
+	readonly connection: PingedConnection;
 	readonly clock: Clock;
 	/** How long the server may leave a ping unanswered. */
 	readonly answerWithinMs: number;
+	readonly unanswered: () => void;
 }
 
 /**
- * Dials a connection again once its server stops answering. The driver's own
+ * Tells when the server of a connection stops answering. The driver's own
  * socket timeout counts each write as life, so on its own it never closes a
  * dead connection the service keeps writing to.
  */
 export class RedisLiveness {
-	private readonly connection: WatchedConnection;
+	private readonly connection: PingedConnection;
 	private readonly clock: Clock;
 	private readonly answerWithinMs: number;
+	private readonly unanswered: () => void;
+	private watching = false;
 	private cancelTimer?: CancelTimer;
 
 	constructor(options: RedisLivenessOptions) {
 		this.connection = options.connection;
 		this.clock = options.clock;
 		this.answerWithinMs = options.answerWithinMs;
+		this.unanswered = options.unanswered;
 	}
 
-	watch(): void {
-		this.connection.on("ready", () => this.rest());
-		this.connection.on("end", () => this.cancelTimer?.());
+	start(): void {
+		this.watching = true;
+		this.rest();
+	}
+
+	stop(): void {
+		this.watching = false;
+		this.cancelTimer?.();
 	}
 
 	private rest(): void {
-		this.cancelTimer?.();
-		this.cancelTimer = this.clock.after(PING_INTERVAL_MS, () => {
-			if (this.connection.isReady) void this.ask();
-		});
+		this.wait(PING_INTERVAL_MS, () => void this.ask());
 	}
 
 	private async ask(): Promise<void> {
-		const cancelLimit = this.clock.after(this.answerWithinMs, () =>
-			this.redial(),
-		);
+		this.wait(this.answerWithinMs, this.unanswered);
 		const answered = await this.answered();
-		cancelLimit();
 
-		if (answered) this.rest();
+		if (answered && this.watching) this.rest();
 	}
 
 	/** An error reply is an answer too, and only a broken connection gives none. */
@@ -67,8 +66,8 @@ export class RedisLiveness {
 		}
 	}
 
-	private redial(): void {
-		this.connection.destroy();
-		this.connection.connect().catch(() => {});
+	private wait(ms: number, then: () => void): void {
+		this.cancelTimer?.();
+		this.cancelTimer = this.clock.after(ms, then);
 	}
 }

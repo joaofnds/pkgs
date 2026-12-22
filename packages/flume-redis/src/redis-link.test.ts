@@ -1,0 +1,330 @@
+import { beforeEach, describe, expect, it } from "bun:test";
+import { BrokerClosedError, SystemClock } from "@joaofnds/flume";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+import { elapsed } from "@joaofnds/flume-test-support";
+import { RedisLink } from "./redis-link";
+import { PING_INTERVAL_MS } from "./redis-liveness";
+import { ServerUnresponsiveError } from "./server-unresponsive-error";
+import { FakeRedisClient } from "./test-support/fake-redis-client";
+import { RecordingLinkObserver } from "./test-support/recording-link-observer";
+import { rejectionOf } from "./test-support/rejection-of";
+
+const systemClock = new SystemClock();
+const ANSWER_WITHIN_MS = 10_000;
+const FIRST_DELAY_MS = 125;
+
+describe(RedisLink, () => {
+	const refused = new Error("connect ECONNREFUSED");
+	const reset = new Error("read ECONNRESET");
+	const wrongPassword = new Error("WRONGPASS");
+	const middleJitter = 0.5;
+	let clock: FakeClock;
+	let client: FakeRedisClient;
+	let observer: RecordingLinkObserver;
+	let link: RedisLink;
+
+	beforeEach(() => {
+		clock = new FakeClock();
+		client = new FakeRedisClient();
+		observer = new RecordingLinkObserver();
+		link = new RedisLink({
+			connection: client,
+			name: "flume:control",
+			clock,
+			random: new FakeRandom(middleJitter),
+			answerWithinMs: ANSWER_WITHIN_MS,
+			isPermanent: (cause) => cause === wrongPassword,
+		});
+		link.observe(observer);
+	});
+
+	/** Runs what is ready to run, with no time passing on the link's clock. */
+	function turn(): Promise<void> {
+		return elapsed(0, systemClock);
+	}
+
+	async function pass(ms: number): Promise<void> {
+		clock.advance(ms);
+		await turn();
+	}
+
+	describe("connect", () => {
+		it("resolves once the server answers", async () => {
+			await link.connect();
+
+			expect(client.isReady).toBe(true);
+		});
+
+		it("dials again after each failed dial, and reports the failure", async () => {
+			client.refuseDials(refused);
+			const connected = link.connect();
+			await turn();
+
+			await pass(FIRST_DELAY_MS);
+			await connected;
+
+			expect(observer.events).toEqual([["dialFailed", refused], ["ready"]]);
+		});
+
+		it("rejects with a permanent failure and leaves nothing running", async () => {
+			client.refuseDials(wrongPassword);
+
+			const rejection = await rejectionOf(link.connect());
+
+			expect([rejection, client.dials, clock.pendingTimers]).toEqual([
+				wrongPassword,
+				1,
+				0,
+			]);
+		});
+	});
+
+	describe("when the connection breaks", () => {
+		beforeEach(() => link.connect());
+
+		it("dials again at once, and reports the cause and the return", async () => {
+			client.drop(reset);
+
+			await turn();
+
+			expect(observer.events).toEqual([["ready"], ["lost", reset], ["ready"]]);
+		});
+
+		it("keeps dialling a server that refuses its credentials", async () => {
+			client.refuseDials(wrongPassword);
+			client.drop(reset);
+			await turn();
+
+			await pass(FIRST_DELAY_MS);
+
+			expect(observer.events).toEqual([
+				["ready"],
+				["lost", reset],
+				["dialFailed", wrongPassword],
+				["ready"],
+			]);
+		});
+
+		it("sends no ping until the connection is ready again", async () => {
+			client.holdDial();
+			client.drop(reset);
+
+			await pass(PING_INTERVAL_MS);
+
+			expect(client.pings).toBe(0);
+		});
+
+		it("dials again after every later break", async () => {
+			client.drop(reset);
+			await turn();
+			client.drop(reset);
+
+			await turn();
+
+			expect([client.isReady, client.dials]).toEqual([true, 3]);
+		});
+	});
+
+	describe("when the driver reports an error of a connection still ready", () => {
+		it("keeps the connection and reports no loss", async () => {
+			await link.connect();
+
+			client.emit("error", new Error("unreadable push"));
+			await turn();
+
+			expect([client.dials, observer.events]).toEqual([1, [["ready"]]]);
+		});
+	});
+
+	describe("when the server stops answering", () => {
+		beforeEach(async () => {
+			await link.connect();
+			client.fallSilent();
+			await pass(PING_INTERVAL_MS);
+		});
+
+		it("dials again, and reports what the server left unanswered", async () => {
+			await pass(ANSWER_WITHIN_MS);
+
+			expect(observer.events).toEqual([
+				["ready"],
+				["lost", new ServerUnresponsiveError(ANSWER_WITHIN_MS)],
+				["ready"],
+			]);
+		});
+
+		it("watches the connection it dialled again", async () => {
+			await pass(ANSWER_WITHIN_MS);
+
+			await pass(PING_INTERVAL_MS);
+			await pass(ANSWER_WITHIN_MS);
+
+			expect(client.dials).toBe(3);
+		});
+
+		it("leaves a connection that breaks first to its own redial", async () => {
+			client.drop(reset);
+			await turn();
+			client.answerAgain();
+
+			await pass(ANSWER_WITHIN_MS);
+
+			expect(client.dials).toBe(2);
+		});
+	});
+
+	describe("end", () => {
+		it("closes the connection and leaves nothing running", async () => {
+			await link.connect();
+
+			await link.end();
+
+			expect([client.socketOpen, clock.pendingTimers]).toEqual([false, 0]);
+		});
+
+		it("reports no loss", async () => {
+			await link.connect();
+
+			await link.end();
+
+			expect(observer.events).toEqual([["ready"]]);
+		});
+
+		describe("while the link waits to dial again", () => {
+			it("rejects the connect and leaves nothing running", async () => {
+				client.refuseDials(refused);
+				const rejection = rejectionOf(link.connect());
+				await turn();
+
+				await link.end();
+
+				expect(await rejection).toBeInstanceOf(BrokerClosedError);
+				expect([client.dials, clock.pendingTimers]).toEqual([1, 0]);
+			});
+		});
+
+		describe("while a dial is in flight", () => {
+			it("resolves only once that dial has closed", async () => {
+				const dial = client.holdDial();
+				const rejection = rejectionOf(link.connect());
+				await turn();
+				let ended = false;
+				const ending = link.end().then(() => {
+					ended = true;
+				});
+				await turn();
+				const endedDuringDial = ended;
+
+				dial.resolve();
+				await ending;
+
+				expect(await rejection).toBeInstanceOf(BrokerClosedError);
+				expect({
+					endedDuringDial,
+					socketOpen: client.socketOpen,
+					isReady: client.isReady,
+				}).toEqual({
+					endedDuringDial: false,
+					socketOpen: false,
+					isReady: false,
+				});
+			});
+		});
+	});
+
+	describe("close", () => {
+		beforeEach(() => link.connect());
+
+		it("waits for the server to answer what was sent before", async () => {
+			client.fallSilent();
+			const closing = link.close();
+			await turn();
+			const openWhileWaiting = client.socketOpen;
+
+			client.answerAgain();
+			await closing;
+
+			expect([openWhileWaiting, client.socketOpen]).toEqual([true, false]);
+		});
+
+		it("resolves once the connection breaks, and never dials again", async () => {
+			client.fallSilent();
+			const closing = link.close();
+			await turn();
+
+			client.drop(reset);
+			await closing;
+			await turn();
+
+			expect([client.dials, clock.pendingTimers]).toEqual([1, 0]);
+		});
+
+		it("closes a connection already ended", async () => {
+			await link.end();
+
+			await link.close();
+
+			expect(client.pings).toBe(0);
+		});
+	});
+
+	describe("a connect after an end", () => {
+		it("opens the connection again", async () => {
+			await link.connect();
+			await link.end();
+
+			await link.connect();
+
+			expect([client.isReady, client.dials]).toEqual([true, 2]);
+		});
+
+		it("reports a failed dial as one, never as a loss", async () => {
+			await link.connect();
+			await link.end();
+			client.refuseDials(refused);
+			const connected = link.connect();
+			await turn();
+
+			await pass(FIRST_DELAY_MS);
+			await connected;
+
+			expect(observer.events).toEqual([
+				["ready"],
+				["dialFailed", refused],
+				["ready"],
+			]);
+		});
+
+		it("stays open when the end cut a close short", async () => {
+			await link.connect();
+			client.fallSilent();
+			const closing = link.close();
+			await turn();
+			void link.end();
+
+			await link.connect();
+			await closing;
+
+			expect(client.isReady).toBe(true);
+		});
+
+		it("dials only once the dial it was ended in has closed", async () => {
+			const dial = client.holdDial();
+			void rejectionOf(link.connect());
+			await turn();
+			void link.end();
+			const connected = link.connect();
+			await turn();
+			const dialsWhileHeld = client.dials;
+
+			dial.resolve();
+			await connected;
+
+			expect([dialsWhileHeld, client.dials, client.isReady]).toEqual([
+				1,
+				2,
+				true,
+			]);
+		});
+	});
+});

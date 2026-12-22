@@ -1,11 +1,10 @@
 import {
 	Random,
-	reconnectDelayMs,
 	SystemClock,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { createClient, ErrorReply, RESP_TYPES, RedisClientType } from "redis";
-import { RedisLiveness } from "./redis-liveness";
+import { LinkedConnection, RedisLink } from "./redis-link";
 
 export const READ_BLOCK_MS = 5_000;
 const SOCKET_TIMEOUT_MS = 10_000;
@@ -34,17 +33,25 @@ export interface ConnectionSettings {
 	readonly random: Random;
 }
 
-export function createConnection(
+export function createLink(
 	settings: ConnectionSettings,
-): RedisConnection {
-	return configuredClient(settings, SOCKET_TIMEOUT_MS);
+): RedisLink<RedisConnection> {
+	return linkOf(
+		configuredClient(settings, SOCKET_TIMEOUT_MS),
+		settings,
+		SOCKET_TIMEOUT_MS,
+	);
 }
 
-export function createReadingConnection(
+export function createReadingLink(
 	settings: ConnectionSettings,
-): RedisReadingConnection {
-	return configuredClient(settings, READ_SOCKET_TIMEOUT_MS).withTypeMapping(
-		READING_TYPE_MAPPING,
+): RedisLink<RedisReadingConnection> {
+	return linkOf(
+		configuredClient(settings, READ_SOCKET_TIMEOUT_MS).withTypeMapping(
+			READING_TYPE_MAPPING,
+		),
+		settings,
+		READ_SOCKET_TIMEOUT_MS,
 	);
 }
 
@@ -53,6 +60,13 @@ const PERMANENT_REPLIES: ReadonlySet<string> = new Set([
 	"NOGROUP",
 	"WRONGTYPE",
 	"OOM",
+]);
+
+/** The replies to a handshake whose user or password the server does not accept. */
+const REFUSED_CREDENTIALS: ReadonlySet<string> = new Set([
+	"WRONGPASS",
+	"NOAUTH",
+	"NOPERM",
 ]);
 
 export function isErrorCode(error: unknown, code: string): boolean {
@@ -91,31 +105,40 @@ export function isPermanentReply(error: unknown): boolean {
 	return error instanceof ErrorReply && PERMANENT_REPLIES.has(replyCode(error));
 }
 
+function isCredentialRefusal(error: unknown): boolean {
+	return (
+		error instanceof ErrorReply && REFUSED_CREDENTIALS.has(replyCode(error))
+	);
+}
+
 function replyCode(error: ErrorReply): string {
 	return error.message.split(" ", 1)[0] ?? "";
 }
 
 function configuredClient(
-	{ url, name, random }: ConnectionSettings,
+	{ url, name }: ConnectionSettings,
 	socketTimeout: number,
 ): RedisConnection {
-	const connection = createClient({
+	return createClient({
 		url,
 		name,
 		RESP: 2,
 		disableOfflineQueue: true,
-		socket: {
-			socketTimeout,
-			reconnectStrategy: (retries) => reconnectDelayMs(random, retries),
-		},
+		socket: { socketTimeout, reconnectStrategy: false },
 	});
-	// Without a listener, a socket fault is an uncaught 'error' that ends the host process.
-	connection.on("error", () => {});
-	new RedisLiveness({
-		connection,
-		clock: new SystemClock(),
-		answerWithinMs: socketTimeout,
-	}).watch();
+}
 
-	return connection;
+function linkOf<Connection extends LinkedConnection>(
+	connection: Connection,
+	{ name, random }: ConnectionSettings,
+	answerWithinMs: number,
+): RedisLink<Connection> {
+	return new RedisLink({
+		connection,
+		name,
+		clock: new SystemClock(),
+		random,
+		answerWithinMs,
+		isPermanent: isCredentialRefusal,
+	});
 }

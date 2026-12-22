@@ -28,11 +28,27 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		return this.logger.info("flume.broker.connected", {});
 	}
 
-	disconnected(): void | PromiseLike<void> {
-		return this.logger.error("flume.broker.disconnected", {});
+	disconnected(failure: FailureObservation): void | PromiseLike<void> {
+		return this.logger.error("flume.broker.disconnected", {
+			failure: summaryOf(failure),
+		});
 	}
 
 	reconnected(): void | PromiseLike<void> {
 		return this.logger.info("flume.broker.reconnected", {});
 	}
+
+	dialFailed(failure: FailureObservation): void | PromiseLike<void> {
+		return this.logger.warn("flume.broker.dial_failed", {
+			failure: summaryOf(failure),
+		});
+	}
+}
+
+/** The driver throws these, so their stacks name nothing in the service. */
+function summaryOf({
+	name,
+	message,
+}: FailureObservation): Omit<FailureObservation, "stack"> {
+	return { name, message };
 }

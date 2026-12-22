@@ -33,8 +33,8 @@ import {
 	validateRedisBrokerOptions,
 } from "./redis-broker-options";
 import {
-	createConnection,
-	createReadingConnection,
+	createLink,
+	createReadingLink,
 	RedisConnection,
 } from "./redis-connection";
 import {
@@ -46,6 +46,7 @@ import { RedisConnectionState } from "./redis-connection-state";
 import { RedisConsumer } from "./redis-consumer";
 import { RedisDeduplicationPool } from "./redis-deduplication-pool";
 import { ENVELOPE_FIELD, topicStreamKey } from "./redis-keys";
+import { RedisLink } from "./redis-link";
 import { RedisMemoryGuard } from "./redis-memory-guard";
 import { RedisParkingStore } from "./redis-parking-store";
 import { RedisRetentionSweep } from "./redis-retention-sweep";
@@ -57,11 +58,6 @@ import { confirmationOf, WriteConfirmation } from "./write-confirmation";
 
 export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
 	return (instance) => new RedisBroker(instance, options);
-}
-
-interface NamedConnection {
-	readonly name: string;
-	readonly connection: RedisConnection;
 }
 
 type Publishing =
@@ -82,7 +78,7 @@ export class RedisBroker implements Broker {
 	readonly topology: TopologyStore;
 	readonly parking: ParkingStore;
 	readonly retention: RetentionSweep;
-	private readonly named: readonly NamedConnection[];
+	private readonly links: readonly RedisLink<RedisConnection>[];
 	private readonly probe: GuardedBrokerProbe;
 	private readonly state: RedisConnectionState;
 	private readonly memoryGuard: RedisMemoryGuard;
@@ -98,12 +94,10 @@ export class RedisBroker implements Broker {
 		this.url = options.url;
 		this.confirm = confirmationSetting(options.confirm);
 
-		const control = this.connectionFor(connectionName(instance, "control"));
-		const publishing = this.publishingConnections(options);
-		const transaction = this.connectionFor(
-			connectionName(instance, "transaction"),
-		);
-		this.named = [control, ...publishing.named, transaction];
+		const control = this.linkNamed(connectionName(instance, "control"));
+		const publishing = this.publishingLinks(options);
+		const transaction = this.linkNamed(connectionName(instance, "transaction"));
+		this.links = [control, ...publishing.links, transaction];
 		this.control = control.connection;
 		this.publishing = publishing.publishing;
 		this.transactions = new RedisTransactions(transaction.connection);
@@ -121,7 +115,7 @@ export class RedisBroker implements Broker {
 		this.probe = new GuardedBrokerProbe(
 			options.probe ?? new LoggingBrokerProbe(),
 		);
-		this.state = new RedisConnectionState(this.connections(), this.probe);
+		this.state = new RedisConnectionState(this.links, this.probe);
 		this.memoryGuard = new RedisMemoryGuard(
 			() => this.control.sendCommand(["INFO", "memory", "persistence"]),
 			instance.clock,
@@ -149,9 +143,7 @@ export class RedisBroker implements Broker {
 	}
 
 	private async establish(signal: AbortSignal): Promise<void> {
-		await Promise.all(
-			this.connections().map((connection) => connection.connect()),
-		);
+		await Promise.all(this.links.map((link) => link.connect()));
 
 		requireSupportedServer(await this.control.info("server"));
 		await this.requireBoundedNodeSize();
@@ -177,27 +169,23 @@ export class RedisBroker implements Broker {
 		this.state.unfollow();
 		this.memoryGuard.stop();
 
-		const open = this.named.filter(({ connection }) => connection.isOpen);
-		for (const { connection } of open)
-			if (!connection.isReady) connection.destroy();
-
-		const ready = open.filter(({ connection }) => connection.isReady);
+		const outstanding = new Set(this.links);
+		const closed = this.links.map(async (link) => {
+			await link.close();
+			outstanding.delete(link);
+		});
 		try {
-			await untilAborted(
-				Promise.all(
-					ready.map(({ connection }) => closeAfterReplies(connection)),
-				),
-				signal,
-			);
+			await untilAborted(Promise.all(closed), signal);
 		} catch (cause) {
 			if (!signal.aborted) throw cause;
-			const draining = ready.filter(({ connection }) => connection.isReady);
-			for (const { connection } of draining) connection.destroy();
-			if (draining.length > 0)
-				throw new CloseIncompleteError({
-					outstanding: draining.map(({ name }) => name),
-					cause,
-				});
+
+			if (outstanding.size === 0) return;
+
+			for (const link of outstanding) void link.end();
+			throw new CloseIncompleteError({
+				outstanding: Array.from(outstanding, ({ name }) => name),
+				cause,
+			});
 		}
 	}
 
@@ -244,31 +232,32 @@ export class RedisBroker implements Broker {
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
+		const reading = createReadingLink({
+			url: this.url,
+			name: readingConnectionName(this.instance, sub),
+			random: this.instance.random,
+		});
+		this.state.reportDials(reading);
+
 		return new RedisConsumer({
 			sub,
 			terms,
 			deliver,
-			reader: createReadingConnection({
-				url: this.url,
-				name: readingConnectionName(this.instance, sub),
-				random: this.instance.random,
-			}),
+			reading,
 			control: this.control,
 			transactions: this.transactions,
 			instance: this.instance,
 		});
 	}
 
-	private publishingConnections(options: RedisBrokerOptions): {
-		readonly named: readonly NamedConnection[];
+	private publishingLinks(options: RedisBrokerOptions): {
+		readonly links: readonly RedisLink<RedisConnection>[];
 		readonly publishing: Publishing;
 	} {
 		if (!options.deduplication) {
-			const plain = this.connectionFor(
-				connectionName(this.instance, "publish"),
-			);
+			const plain = this.linkNamed(connectionName(this.instance, "publish"));
 			return {
-				named: [plain],
+				links: [plain],
 				publishing: {
 					deduplicated: false,
 					connection: plain.connection,
@@ -280,29 +269,19 @@ export class RedisBroker implements Broker {
 		const size =
 			options.deduplicationConnections ?? DEFAULT_DEDUPLICATION_CONNECTIONS;
 		const pooled = Array.from({ length: size }, (_, index) =>
-			this.connectionFor(deduplicationConnectionName(this.instance, index + 1)),
+			this.linkNamed(deduplicationConnectionName(this.instance, index + 1)),
 		);
 		const pool = new RedisDeduplicationPool(
 			pooled.map(({ connection }) => connection),
 		);
-		return { named: pooled, publishing: { deduplicated: true, pool } };
+		return { links: pooled, publishing: { deduplicated: true, pool } };
 	}
 
-	private connectionFor(name: string): NamedConnection {
-		const connection = createConnection({
+	private linkNamed(name: string): RedisLink<RedisConnection> {
+		return createLink({
 			url: this.url,
 			name,
 			random: this.instance.random,
 		});
-		return { name, connection };
 	}
-
-	private connections(): RedisConnection[] {
-		return this.named.map(({ connection }) => connection);
-	}
-}
-
-async function closeAfterReplies(connection: RedisConnection): Promise<void> {
-	await connection.ping().catch(() => {});
-	if (connection.isOpen) connection.destroy();
 }

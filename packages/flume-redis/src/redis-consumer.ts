@@ -18,6 +18,7 @@ import {
 	RedisReadingConnection,
 } from "./redis-connection";
 import { RedisDeliveredMessage } from "./redis-delivered-message";
+import { RedisLink } from "./redis-link";
 import { positionOf } from "./redis-position";
 import { RedisRoute } from "./redis-route";
 import { RedisTransactions } from "./redis-transactions";
@@ -26,7 +27,7 @@ export interface RedisConsumerOptions {
 	readonly sub: Subscription;
 	readonly terms: ConsumerTerms;
 	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
-	readonly reader: RedisReadingConnection;
+	readonly reading: RedisLink<RedisReadingConnection>;
 	readonly control: RedisConnection;
 	readonly transactions: RedisTransactions;
 	readonly instance: FlumeInstance;
@@ -40,20 +41,23 @@ export class RedisConsumer implements PreparedConsumer {
 	private readonly routes: readonly RedisRoute[];
 	private readonly inFlight = new Set<Promise<void>>();
 	private readonly stopped = Promise.withResolvers<void>();
-	private reading?: Promise<void>;
+	private reads?: Promise<void>;
 	private readerId?: number;
 	private stopping = false;
 
 	private readonly sub: Subscription;
 	private readonly deliver: (msg: DeliveredMessage) => Promise<void>;
+	private readonly reading: RedisLink<RedisReadingConnection>;
 	private readonly reader: RedisReadingConnection;
 	private readonly control: RedisConnection;
 	private readonly instance: FlumeInstance;
 
 	constructor(options: RedisConsumerOptions) {
-		const { sub, terms, reader, control, transactions, instance } = options;
+		const { sub, terms, reading, control, transactions, instance } = options;
+		const reader = reading.connection;
 		this.sub = sub;
 		this.deliver = options.deliver;
+		this.reading = reading;
 		this.reader = reader;
 		this.control = control;
 		this.instance = instance;
@@ -75,25 +79,27 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	async activate(): Promise<void> {
-		this.reader.on("ready", () => {
-			this.readerId = undefined;
+		this.reading.observe({
+			lost: () => {
+				this.readerId = undefined;
+			},
 		});
-		await this.reader.connect();
+		await this.reading.connect();
 
 		this.owner.run();
-		this.reading = this.read();
+		this.reads = this.read();
 	}
 
 	async stop(): Promise<void> {
 		this.stopping = true;
 		this.stopped.resolve();
-		// Destroying the socket alone leaves the read waiting on the server
+		// Closing the socket alone leaves the read waiting on the server
 		// until it sees the close, and an entry added meanwhile is handed to
 		// this departed reader and waits out the lease.
 		await this.unblockReader();
-		if (this.reader.isOpen) this.reader.destroy();
+		await this.reading.end();
 
-		await this.reading;
+		await this.reads;
 		await Promise.all(this.inFlight);
 		await Promise.all(this.routes.map((route) => route.stop()));
 		if (this.sub.delivery === DeliveryMode.Broadcast)
@@ -170,7 +176,7 @@ export class RedisConsumer implements PreparedConsumer {
 		if (this.stopping) return;
 
 		this.stopping = true;
-		if (this.reader.isOpen) this.reader.destroy();
+		void this.reading.end();
 		for (const route of this.routes) void route.stop();
 		this.owner.fail(reason, cause);
 	}

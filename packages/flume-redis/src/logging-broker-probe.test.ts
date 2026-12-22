@@ -19,11 +19,35 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
-	it("logs a disconnection at error", () => {
-		probe.disconnected();
+	it("logs a disconnection at error with its cause, without the driver's stack", () => {
+		probe.disconnected({
+			name: "Error",
+			message: "read ECONNRESET",
+			stack: "Error: read ECONNRESET\n    at TCP.onStreamRead",
+		});
 
 		expect(logger.lines).toEqual([
-			{ level: "error", event: "flume.broker.disconnected", fields: {} },
+			{
+				level: "error",
+				event: "flume.broker.disconnected",
+				fields: { failure: { name: "Error", message: "read ECONNRESET" } },
+			},
+		]);
+	});
+
+	it("logs a failed dial at warn with its cause, without the driver's stack", () => {
+		probe.dialFailed({
+			name: "Error",
+			message: "connect ECONNREFUSED",
+			stack: "Error: connect ECONNREFUSED\n    at TCPConnectWrap",
+		});
+
+		expect(logger.lines).toEqual([
+			{
+				level: "warn",
+				event: "flume.broker.dial_failed",
+				fields: { failure: { name: "Error", message: "connect ECONNREFUSED" } },
+			},
 		]);
 	});
 

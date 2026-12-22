@@ -11,34 +11,31 @@ import {
 	ACKNOWLEDGED_TRIM_PERIOD_MS,
 	AcknowledgedTrim,
 } from "../src/acknowledged-trim";
-import { createConnection, RedisConnection } from "../src/redis-connection";
+import { RedisConnection } from "../src/redis-connection";
 import { acknowledgedTrimKey, topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
 import { intercepting } from "./intercepting";
+import { OpenedConnections } from "./support/opened-connections";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 describe("AcknowledgedTrim", () => {
+	const connections = new OpenedConnections();
 	let control: RedisConnection;
 	let clock: FakeClock;
 	let failures: unknown[];
 	const trims: AcknowledgedTrim[] = [];
 
 	beforeAll(async () => {
-		control = createConnection({
-			url: brokerUrl(),
-			name: "acktrim-test",
-			random,
-		});
-		await control.connect();
+		control = await connections.open("acktrim-test");
 	});
 
 	afterEach(async () => {
 		await Promise.all(trims.splice(0).map((trim) => trim.stop()));
 	});
 
-	afterAll(() => control.destroy());
+	afterAll(() => connections.close());
 
 	function uniqueStream(): { topic: Topic; stream: string } {
 		const topic = new Topic(`orders.${random.id()}`);
@@ -360,16 +357,11 @@ describe("AcknowledgedTrim", () => {
 			const url = new URL(brokerUrl());
 			url.username = name;
 			url.password = name;
-			const connection = createConnection({
-				url: url.toString(),
-				name: "acktrim-denied",
-				random,
-			});
-			await connection.connect();
+			const denied = new OpenedConnections();
 			return {
-				connection,
+				connection: await denied.open("acktrim-denied", url.toString()),
 				[Symbol.asyncDispose]: async () => {
-					connection.destroy();
+					await denied.close();
 					await control.aclDelUser(name);
 				},
 			};

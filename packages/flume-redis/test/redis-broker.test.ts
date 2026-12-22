@@ -81,7 +81,6 @@ import {
 	redisBroker,
 } from "../src/index";
 import {
-	createConnection,
 	READ_SOCKET_TIMEOUT_MS,
 	RedisConnection,
 } from "../src/redis-connection";
@@ -100,13 +99,14 @@ import {
 import { RedisTopologyStore } from "../src/redis-topology-store";
 import { RedisTransactions } from "../src/redis-transactions";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { rejectionOf } from "../src/test-support/rejection-of";
 import { UnexpectedRedisTypeError } from "../src/unexpected-redis-type-error";
 import { brokerUrl } from "./broker-url";
 import { intercepting } from "./intercepting";
 import { MonitoredCommand, monitored } from "./monitored-commands";
-import { rejectionOf } from "./rejection-of";
 import { ServerFaults } from "./server-faults";
 import { connectionIdsNamed } from "./support/connection-ids-named";
+import { OpenedConnections } from "./support/opened-connections";
 
 const HOUR_MS = 60 * 60 * 1000;
 const OUTAGE_SECONDS = 60;
@@ -270,6 +270,13 @@ describe("RedisBroker", () => {
 		return broker;
 	}
 
+	function asUser(name: string, server: string): string {
+		const url = new URL(server);
+		url.username = name;
+		url.password = name;
+		return url.toString();
+	}
+
 	async function aclUser(
 		rules: string[],
 	): Promise<
@@ -277,12 +284,9 @@ describe("RedisBroker", () => {
 	> {
 		const name = `flume-${random.id()}`;
 		await inspector.aclSetUser(name, ["on", `>${name}`, ...rules]);
-		const url = new URL(brokerUrl());
-		url.username = name;
-		url.password = name;
 		return {
 			name,
-			url: url.toString(),
+			url: asUser(name, brokerUrl()),
 			[Symbol.asyncDispose]: async () => {
 				await inspector.aclDelUser(name);
 			},
@@ -576,18 +580,14 @@ describe("RedisBroker", () => {
 	});
 
 	describe("when a sweep deletes a stream between the check that it exists and the read of its groups", () => {
+		const connections = new OpenedConnections();
 		let control: RedisConnection;
 
 		beforeAll(async () => {
-			control = createConnection({
-				url: brokerUrl(),
-				name: "inspect-test",
-				random,
-			});
-			await control.connect();
+			control = await connections.open("inspect-test");
 		});
 
-		afterAll(() => control.destroy());
+		afterAll(() => connections.close());
 
 		/** Deletes `stream` just before the store reads its groups, as a sweep that deletes it after the store found it present. */
 		function deletingBeforeGroupsRead(stream: string): RedisConnection {
@@ -3433,6 +3433,34 @@ describe("RedisBroker", () => {
 				expect(failures).toEqual([errorReply("NOPERM")]);
 			});
 
+			it("asks the server to end no read once its reading connection is lost", async () => {
+				await using user = await aclUser([
+					"~*",
+					"&*",
+					"+@all",
+					"-client|unblock",
+				]);
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { instance, consumer } = await waitingThrough(
+					asUser(user.name, proxy.url),
+				);
+				const refusals: unknown[] = [];
+				consumer.lifetime.observeReadFailures((cause) => refusals.push(cause));
+				const [reader = 0] = await waitingReaders(instance);
+				proxy.holdNew();
+				await inspector.clientKill({ filter: "ID", id: reader });
+				await pollUntil(
+					"the reading connection is dialled again",
+					() => proxy.connectionsHeld > 0,
+					5_000,
+					systemClock,
+				);
+
+				await consumer.stop();
+
+				expect(refusals).toEqual([]);
+			});
+
 			it("ends the read of a connection it reopened", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const { topic, instance, consumer } = await waitingThrough(proxy.url);
@@ -4752,6 +4780,36 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when the server refuses its credentials", () => {
+		it("refuses to connect at once, with the server's reply", async () => {
+			const url = new URL(brokerUrl());
+			url.username = "flume";
+			url.password = "wrong";
+			const broker = redisBroker({ url: url.toString() })(flumeInstance());
+			brokers.push(broker);
+
+			const refusal = await rejectionOf(
+				broker.connect(new AbortController().signal),
+			);
+
+			expect(refusal).toEqual(errorReply("WRONGPASS"));
+		});
+
+		it("refuses at once a subscription whose reading connection it refuses", async () => {
+			await using user = await aclUser(["~*", "&*", "+@all"]);
+			const broker = await connectedBroker(flumeInstance(), user.url);
+			const declared = declaration(uniqueTopic());
+			await new Declarer(broker.topology).declare(declared);
+			await inspector.aclSetUser(user.name, ["resetpass", ">rotated"]);
+
+			const refusal = await rejectionOf(
+				consume(broker, declared.subscriptions[0], async () => {}),
+			);
+
+			expect(refusal).toEqual(errorReply("WRONGPASS"));
+		});
+	});
+
 	describe("when it closes while a connect is still dialling", () => {
 		it("rejects the connect and leaves no connection open", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
@@ -5083,6 +5141,31 @@ describe("RedisBroker", () => {
 				"connected",
 				"disconnected",
 				"reconnected",
+			]);
+		});
+
+		it("reports why it lost its connection and why its dials fail", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const probe = new RecordingBrokerProbe();
+			const broker = redisBroker({ url: proxy.url, probe })(flumeInstance());
+			brokers.push(broker);
+			await broker.connect(new AbortController().signal);
+			const closedByPeer = expect.stringMatching(
+				/^(Socket closed unexpectedly|read ECONNRESET)$/,
+			);
+			proxy.refuseNew();
+
+			proxy.sever();
+
+			await pollUntil(
+				"a failed dial is reported",
+				() => probe.dialFailedCauses.length > 0,
+				5_000,
+				systemClock,
+			);
+			expect([probe.disconnectedCauses, probe.dialFailedCauses]).toEqual([
+				[expect.objectContaining({ message: closedByPeer })],
+				[expect.objectContaining({ message: closedByPeer })],
 			]);
 		});
 

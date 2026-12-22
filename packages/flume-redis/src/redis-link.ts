@@ -1,0 +1,156 @@
+import {
+	BrokerClosedError,
+	Clock,
+	dialUntilConnected,
+	Random,
+} from "@joaofnds/flume";
+import { RedisLiveness } from "./redis-liveness";
+import { ServerUnresponsiveError } from "./server-unresponsive-error";
+
+export interface LinkedConnection {
+	readonly isReady: boolean;
+	connect(): Promise<unknown>;
+	destroy(): void;
+	ping(): Promise<unknown>;
+	on(
+		event: "connect" | "ready" | "error",
+		listener: (cause: unknown) => void,
+	): unknown;
+	off(event: "connect", listener: () => void): unknown;
+}
+
+export interface LinkObserver {
+	ready?(): void;
+	lost?(cause: unknown): void;
+	dialFailed?(cause: unknown): void;
+}
+
+export interface RedisLinkOptions<Connection> {
+	/** A client of the driver that never dials again on its own. */
+	readonly connection: Connection;
+	readonly name: string;
+	readonly clock: Clock;
+	readonly random: Random;
+	/** How long the server may leave a ping unanswered. */
+	readonly answerWithinMs: number;
+	/** Whether another dial cannot fix the failure of a `connect`, such as a refused password. */
+	readonly isPermanent: (cause: unknown) => boolean;
+}
+
+/**
+ * One connection to the server, dialled again each time it is lost until the
+ * link ends. The driver's own redial loop can neither be ended nor awaited: a
+ * client destroyed while it dials connects all the same.
+ */
+export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
+	readonly name: string;
+	readonly connection: Connection;
+	private readonly clock: Clock;
+	private readonly random: Random;
+	private readonly isPermanent: (cause: unknown) => boolean;
+	private readonly liveness: RedisLiveness;
+	private readonly observers: LinkObserver[] = [];
+	private closing = new AbortController();
+	private dialling: Promise<unknown> = Promise.resolve();
+	private established = false;
+
+	constructor(options: RedisLinkOptions<Connection>) {
+		this.name = options.name;
+		this.connection = options.connection;
+		this.clock = options.clock;
+		this.random = options.random;
+		this.isPermanent = options.isPermanent;
+		this.liveness = new RedisLiveness({
+			connection: options.connection,
+			clock: options.clock,
+			answerWithinMs: options.answerWithinMs,
+			unanswered: () => {
+				this.connection.destroy();
+				this.lose(new ServerUnresponsiveError(options.answerWithinMs));
+			},
+		});
+
+		this.connection.on("ready", () => this.establish());
+		this.connection.on("error", (cause) => this.lose(cause));
+	}
+
+	observe(observer: LinkObserver): void {
+		this.observers.push(observer);
+	}
+
+	/** Rejects with a permanent failure, and with `BrokerClosedError` once the link ends. */
+	connect(): Promise<void> {
+		this.closing = new AbortController();
+		return this.dialUntilReady(this.isPermanent);
+	}
+
+	/** Ends the link once the server has answered everything sent before. */
+	async close(): Promise<void> {
+		const { closing } = this;
+		closing.abort(new BrokerClosedError());
+		if (this.connection.isReady) await this.connection.ping().catch(() => {});
+
+		const openedAgain = this.closing !== closing;
+		if (!openedAgain) await this.end();
+	}
+
+	/** Closes the connection at once, and resolves when a dial in flight has closed too. */
+	async end(): Promise<void> {
+		this.closing.abort(new BrokerClosedError());
+		this.established = false;
+		this.liveness.stop();
+		this.connection.destroy();
+		await this.dialling;
+	}
+
+	private establish(): void {
+		this.established = true;
+		this.liveness.start();
+		for (const observer of this.observers) observer.ready?.();
+	}
+
+	/** The driver reports a failed dial and an error of a ready connection as the same event, and neither is a loss. */
+	private lose(cause: unknown): void {
+		if (!this.established || this.connection.isReady) return;
+
+		this.established = false;
+		this.liveness.stop();
+		for (const observer of this.observers) observer.lost?.(cause);
+		void this.dialUntilReady(() => false);
+	}
+
+	private dialUntilReady(
+		isPermanent: (cause: unknown) => boolean,
+	): Promise<void> {
+		const { signal } = this.closing;
+		const earlier = this.dialling;
+		const connected = dialUntilConnected({
+			dial: async () => {
+				await earlier;
+				await this.dial(signal);
+			},
+			isPermanent,
+			failed: (cause) => {
+				for (const observer of this.observers) observer.dialFailed?.(cause);
+			},
+			clock: this.clock,
+			random: this.random,
+			signal,
+		});
+		this.dialling = Promise.allSettled([connected]);
+		return connected;
+	}
+
+	/** `destroy()` does nothing to a dial whose socket is not open yet, so the dial closes its own once it opens. */
+	private async dial(ended: AbortSignal): Promise<void> {
+		const closeIfEnded = () => {
+			if (ended.aborted) this.connection.destroy();
+		};
+		this.connection.on("connect", closeIfEnded);
+		try {
+			await this.connection.connect();
+		} finally {
+			this.connection.off("connect", closeIfEnded);
+		}
+	}
+}

@@ -18,15 +18,33 @@ const calls: {
 	},
 	{
 		call: "disconnected",
-		invoke: (probe) => probe.disconnected(),
-		recorded: (delegate) => delegate.connectionEvents,
-		expected: ["disconnected"],
+		invoke: (probe) => probe.disconnected(new Error("read ECONNRESET")),
+		recorded: (delegate) => delegate.disconnectedCauses,
+		expected: [
+			{
+				name: "Error",
+				message: "read ECONNRESET",
+				stack: expect.any(String),
+			},
+		],
 	},
 	{
 		call: "reconnected",
 		invoke: (probe) => probe.reconnected(),
 		recorded: (delegate) => delegate.connectionEvents,
 		expected: ["reconnected"],
+	},
+	{
+		call: "dialFailed",
+		invoke: (probe) => probe.dialFailed(new Error("connect ECONNREFUSED")),
+		recorded: (delegate) => delegate.dialFailedCauses,
+		expected: [
+			{
+				name: "Error",
+				message: "connect ECONNREFUSED",
+				stack: expect.any(String),
+			},
+		],
 	},
 	{
 		call: "nodeSizeUnknown",

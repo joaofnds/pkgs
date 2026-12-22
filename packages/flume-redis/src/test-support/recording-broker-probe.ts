@@ -1,9 +1,12 @@
+import { FailureObservation } from "@joaofnds/flume";
 import { BrokerProbe, RedisUnreachableConfirmation } from "../broker-probe";
 
 type ConnectionEvent = "connected" | "disconnected" | "reconnected";
 
 export class RecordingBrokerProbe implements BrokerProbe {
 	readonly connectionEvents: ConnectionEvent[] = [];
+	readonly disconnectedCauses: FailureObservation[] = [];
+	readonly dialFailedCauses: FailureObservation[] = [];
 	readonly nodeSizeUnknownCauses: unknown[] = [];
 	readonly confirmUnreachableCalls: RedisUnreachableConfirmation[] = [];
 	memoryUnboundedCalls = 0;
@@ -12,12 +15,17 @@ export class RecordingBrokerProbe implements BrokerProbe {
 		this.connectionEvents.push("connected");
 	}
 
-	disconnected(): void {
+	disconnected(cause: FailureObservation): void {
 		this.connectionEvents.push("disconnected");
+		this.disconnectedCauses.push(cause);
 	}
 
 	reconnected(): void {
 		this.connectionEvents.push("reconnected");
+	}
+
+	dialFailed(cause: FailureObservation): void {
+		this.dialFailedCauses.push(cause);
 	}
 
 	nodeSizeUnknown(cause: unknown): void {
