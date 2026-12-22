@@ -12,6 +12,7 @@ import {
 	Flume,
 	Hold,
 	JsonCodec,
+	MAX_PUBLISH_DEADLINE_MS,
 	ParkingAddress,
 	ParkingStore,
 	PreparedConsumer,
@@ -43,13 +44,14 @@ import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostEventsError } from "../src/lost-events-error";
 import { ReusedKeyError } from "../src/reused-key-error";
-import { StoredEvent, StoredEvents } from "../src/stored-events";
 import { UnquietLedgerError } from "../src/unquiet-ledger-error";
 import { UnresolvedEnrollmentError } from "../src/unresolved-enrollment-error";
 import { UnwatchedTopicError } from "../src/unwatched-topic-error";
 import { anError } from "./an-error";
+import { HeldStoredEvents, StoredEventsHold } from "./held-stored-events";
 import { rejectionOf } from "./rejection-of";
 import { ServerStoredEvents } from "./server-stored-events";
+import { StubStoredEvents } from "./stub-stored-events";
 
 const STOP_CUTOFF_MS = 29_000;
 const ORDERS = "orders";
@@ -143,35 +145,6 @@ class StoringReplyLosingBroker extends ForwardingBroker {
 	async publish(topic: Topic, body: Bytes): Promise<void> {
 		this.server.record(topic, body);
 		throw this.lostReply;
-	}
-}
-
-class FailingStoredEvents implements StoredEvents {
-	constructor(private readonly failure: Error) {}
-
-	has(): Promise<boolean> {
-		return Promise.reject(this.failure);
-	}
-}
-
-class HeldStoredEvents implements StoredEvents {
-	private readonly gate = Promise.withResolvers<void>();
-	private readonly started = Promise.withResolvers<void>();
-
-	constructor(private readonly inner: StoredEvents) {}
-
-	async has(event: StoredEvent): Promise<boolean> {
-		this.started.resolve();
-		await this.gate.promise;
-		return this.inner.has(event);
-	}
-
-	reading(): Promise<void> {
-		return this.started.promise;
-	}
-
-	release(): void {
-		this.gate.resolve();
 	}
 }
 
@@ -418,6 +391,25 @@ describe(DeliveryLedger, () => {
 		await app.flume.start();
 	}
 
+	/** Emits the order, holds its publish at the broker past the deadline, and returns once the emit has failed for it. */
+	async function emitPastDeadline(
+		app: TestInstance,
+	): Promise<{ readonly settled: Promise<void> }> {
+		app.broker.holdPublishes();
+		const settled = app.emit({ topic: ORDERS, key: ORDER });
+		settled.catch(() => {});
+		await app.broker.publishesHeld(1);
+		clock.advance(MAX_PUBLISH_DEADLINE_MS);
+		return { settled };
+	}
+
+	/** Lets the held publish reach the broker, and returns once each subscriber took it. */
+	async function land(app: TestInstance): Promise<void> {
+		app.broker.heldPublishes[0].confirm();
+		await app.broker.heldPublishes[0].settled;
+		await app.broker.idle();
+	}
+
 	it("shows the memory use the broker reports in an instance's status", async () => {
 		const app = instance();
 		app.broker.memory = { usedBytes: 10, maxBytes: 100 };
@@ -647,10 +639,12 @@ describe(DeliveryLedger, () => {
 		let emitted: Promise<void>;
 
 		beforeEach(async () => {
+			const storedEvents = new StubStoredEvents();
+			storedEvents.failReadsWith(unread);
 			ledger = new DeliveryLedger({
 				clock,
 				random: new FakeRandom(),
-				storedEvents: new FailingStoredEvents(unread),
+				storedEvents,
 			});
 			const app = instance({
 				wrap: (inner) =>
@@ -681,15 +675,16 @@ describe(DeliveryLedger, () => {
 	});
 
 	describe("while the broker read of an unknown publish is in flight", () => {
-		let read: HeldStoredEvents;
+		let read: StoredEventsHold;
 		let emitted: Promise<void>;
 
 		beforeEach(async () => {
-			read = new HeldStoredEvents(new ServerStoredEvents(server));
+			const storedEvents = new HeldStoredEvents(new ServerStoredEvents(server));
+			read = storedEvents.hold();
 			ledger = new DeliveryLedger({
 				clock,
 				random: new FakeRandom(),
-				storedEvents: read,
+				storedEvents,
 			});
 			const app = instance({
 				wrap: (inner) =>
@@ -702,7 +697,7 @@ describe(DeliveryLedger, () => {
 			app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
 			emitted = app.emit({ topic: ORDERS, key: ORDER });
-			await read.reading();
+			await read.reading;
 		});
 
 		afterEach(async () => {
@@ -842,6 +837,146 @@ describe(DeliveryLedger, () => {
 		});
 	});
 
+	describe("when an unknown publish reaches one subscriber and the broker then loses it", () => {
+		beforeEach(async () => {
+			ledger = new DeliveryLedger({
+				clock,
+				random: new FakeRandom(),
+				storedEvents: new StubStoredEvents(),
+			});
+			const app = instance({
+				wrap: (inner) =>
+					new ReplyLosingBroker(inner, new Error("lost publish reply")),
+			});
+			const charge = app.subscribe({ topic: ORDERS, name: CHARGE });
+			app.subscribe({ topic: ORDERS, name: "audit" });
+			await start(app);
+			await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
+			await app.broker.idle();
+			ledger.observe(committed(charge));
+		});
+
+		it("records the outcome as unknown", () => {
+			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("unknown");
+		});
+
+		it("expects no evidence from the other subscriber", async () => {
+			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+		});
+	});
+
+	describe("when an unknown publish lands while the broker read runs", () => {
+		it("records the publish as found", async () => {
+			const storedEvents = new HeldStoredEvents(new ServerStoredEvents(server));
+			const read = storedEvents.hold();
+			ledger = new DeliveryLedger({
+				clock,
+				random: new FakeRandom(),
+				storedEvents,
+			});
+			const app = instance();
+			app.subscribe({ topic: ORDERS, name: CHARGE });
+			await start(app);
+			const emitted = await emitPastDeadline(app);
+			await read.reading;
+			await land(app);
+			read.release();
+
+			await rejectionOf(emitted.settled);
+
+			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
+		});
+	});
+
+	describe("when an unknown publish lands after a broker read that found nothing", () => {
+		let storedEvents: HeldStoredEvents;
+		let app: TestInstance;
+		let charge: LedgerDestination;
+		let audit: LedgerDestination;
+
+		beforeEach(async () => {
+			storedEvents = new HeldStoredEvents(new ServerStoredEvents(server));
+			ledger = new DeliveryLedger({
+				clock,
+				random: new FakeRandom(),
+				storedEvents,
+			});
+			app = instance();
+			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
+			audit = app.subscribe({ topic: ORDERS, name: "audit" });
+			await start(app);
+			const emitted = await emitPastDeadline(app);
+			await rejectionOf(emitted.settled);
+		});
+
+		it("counts the event as lost until the broker is read again", async () => {
+			const read = storedEvents.hold();
+			await land(app);
+			ledger.observe(committed(charge));
+			ledger.observe(committed(audit));
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				anError(LostEventsError),
+			);
+			read.release();
+		});
+
+		it("ends a waiting verification once the broker is read again", async () => {
+			const read = storedEvents.hold();
+			await land(app);
+			ledger.observe(committed(charge));
+			ledger.observe(committed(audit));
+			const verified = ledger.verify({ within: 1_000 });
+
+			read.release();
+
+			expect(await verified).toBeUndefined();
+		});
+
+		it("names the subscriber whose effect is unobserved", async () => {
+			await land(app);
+			ledger.observe(committed(charge));
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				missingAt(AUDIT_LABEL, [ORDER]),
+			);
+		});
+
+		it("records the publish as found", async () => {
+			await land(app);
+
+			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
+		});
+	});
+
+	describe("when the broker read after an unknown publish landed fails", () => {
+		it("fails the verification with the read's failure", async () => {
+			const unread = new Error("broker unreachable");
+			const storedEvents = new StubStoredEvents();
+			ledger = new DeliveryLedger({
+				clock,
+				random: new FakeRandom(),
+				storedEvents,
+			});
+			const app = instance();
+			app.subscribe({ topic: ORDERS, name: CHARGE });
+			await start(app);
+			const emitted = await emitPastDeadline(app);
+			await rejectionOf(emitted.settled);
+			storedEvents.failReadsWith(unread);
+
+			await land(app);
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				anError(LedgerEvidenceError, {
+					key: ORDER,
+					problem: "unsettled-outcome",
+					cause: unread,
+				}),
+			);
+		});
+	});
+
 	describe("after a delivery is acknowledged", () => {
 		let charge: LedgerDestination;
 
@@ -969,6 +1104,10 @@ describe(DeliveryLedger, () => {
 		afterEach(async () => {
 			release.resolve();
 			await first.broker.idle();
+		});
+
+		it("keeps the publish confirmed when the event is delivered again", () => {
+			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("confirmed");
 		});
 
 		it("verifies the successor's receipt", async () => {

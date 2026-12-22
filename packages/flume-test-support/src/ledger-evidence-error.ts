@@ -9,6 +9,7 @@ export type LedgerEvidenceProblem =
 	| "misrouted"
 	| "foreign-instance"
 	| "unreadable-delivery"
+	| "unsettled-outcome"
 	| "no-entitlement";
 
 export interface LedgerEvidenceFailure {

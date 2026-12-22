@@ -117,8 +117,9 @@ key for each operation. A successful publish is `confirmed`. A
 `PublishRefusedError` is recorded as `refused` and a `PublishRejectedError` as
 `rejected`. Every other failure, a `PublishUnknownError` among them, is
 `unknown`, and an `unknown` publish whose event the broker read in
-`storedEvents` finds is `found`. Until the publish and that read settle, it is
-`pending`. The fixture may
+`storedEvents` finds is `found`. The write can still land after a read that found
+nothing, so the ledger reads the broker again once such an event is delivered.
+Until the publish and those reads settle, it is `pending`. The fixture may
 supply `classifyFailure` on an emit when it has independent evidence for a
 classification. `outcome({ topic, key })` exposes the result.
 
@@ -153,7 +154,10 @@ effect still fail. `counts(destination, key)` reports each category.
 
 `storedEvents` reads the broker apart from flume. When a publish fails with an
 unknown outcome, the ledger asks it whether the event was stored, and counts a
-stored event as one that must reach its effect.
+stored event as one that must reach its effect. An event the broker does not hold is
+owed to no subscription, even after one of them handled it, since a broker that loses
+an event it never confirmed breaks no promise. When the read that follows a delivery
+fails, `verify` fails with the problem `unsettled-outcome`.
 
 ## Fault scenarios
 

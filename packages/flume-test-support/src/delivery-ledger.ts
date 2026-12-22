@@ -89,6 +89,7 @@ interface Emission extends LedgerEmission {
 	readonly order: number;
 	readonly allowRedelivery: boolean;
 	outcome: LedgerPublishOutcome;
+	deliveries: number;
 }
 
 interface Evidence {
@@ -289,6 +290,7 @@ export class DeliveryLedger {
 			eventId: this.random.id(),
 			order: this.emissions.size,
 			outcome: "pending",
+			deliveries: 0,
 			allowRedelivery: options.allowRedelivery ?? false,
 		};
 		this.emissions.set(id, emission);
@@ -306,10 +308,7 @@ export class DeliveryLedger {
 				const outcome =
 					options.classifyFailure?.(error) ?? publishOutcome(error);
 				emission.outcome =
-					outcome === "unknown" &&
-					(await this.storedEvents.has({ topic, eventId: emission.eventId }))
-						? "found"
-						: outcome;
+					outcome === "unknown" ? await this.readStored(emission) : outcome;
 			} catch (resolutionError) {
 				emission.outcome = "unknown";
 				throw new AggregateError(
@@ -319,6 +318,36 @@ export class DeliveryLedger {
 				);
 			}
 			throw error;
+		} finally {
+			this.changed();
+		}
+	}
+
+	/** Whether the broker stores an emit whose publish came back unknown. The write may still land after a read that finds nothing, so such a read stands only when no delivery came while it ran. */
+	private async readStored(emission: Emission): Promise<"found" | "unknown"> {
+		const { topic, eventId } = emission;
+		let deliveries: number;
+		do {
+			deliveries = emission.deliveries;
+			if (await this.storedEvents.has({ topic, eventId })) return "found";
+		} while (emission.deliveries > deliveries);
+
+		return "unknown";
+	}
+
+	/** Reads the broker again for an emit an earlier read did not find, since its delivery shows that the write has landed. */
+	private async settleDelivered(
+		emission: Emission,
+		destination: LedgerDestination,
+	): Promise<void> {
+		emission.outcome = "pending";
+		try {
+			emission.outcome = await this.readStored(emission);
+		} catch (error) {
+			this.fail(
+				{ destination, key: emission.key, problem: "unsettled-outcome" },
+				{ cause: error },
+			);
 		} finally {
 			this.changed();
 		}
@@ -380,8 +409,7 @@ export class DeliveryLedger {
 				return;
 			}
 
-			const evidence = this.evidenceAt(destination, ledgerKey);
-			if (evidence) evidence.deliveries += 1;
+			this.countDelivery(destination, ledgerKey);
 		} catch (error) {
 			this.fail(
 				{ destination, key: message.id, problem: "unreadable-delivery" },
@@ -390,6 +418,19 @@ export class DeliveryLedger {
 		} finally {
 			this.changed();
 		}
+	}
+
+	private countDelivery(destination: LedgerDestination, key: string): void {
+		const evidence = this.evidenceAt(destination, key);
+		const emission = this.emissions.get(
+			emissionId({ topic: destination.topic, key }),
+		);
+		if (!evidence || !emission) return;
+
+		evidence.deliveries += 1;
+		emission.deliveries += 1;
+		if (emission.outcome === "unknown")
+			void this.settleDelivered(emission, destination);
 	}
 
 	private evidenceAt(
@@ -420,13 +461,6 @@ export class DeliveryLedger {
 	private missing(): Map<string, string[]> {
 		if (this.violation) throw this.violation;
 
-		const observed = new Set<string>();
-		for (const watch of this.watches.values()) {
-			for (const key of watch.evidence.keys()) {
-				observed.add(emissionId({ topic: watch.destination.topic, key }));
-			}
-		}
-
 		const missing = new Map<string, string[]>();
 		for (const watch of this.watches.values()) {
 			const lost: string[] = [];
@@ -449,14 +483,11 @@ export class DeliveryLedger {
 						});
 				}
 
-				const admitted =
-					emission.outcome === "confirmed" ||
-					emission.outcome === "found" ||
-					(emission.outcome === "unknown" &&
-						observed.has(emissionId(emission)));
+				const stored =
+					emission.outcome === "confirmed" || emission.outcome === "found";
 				if (
 					emission.outcome === "pending" ||
-					(admitted && !completed(evidence))
+					(stored && !completed(evidence))
 				) {
 					lost.push(emission.key);
 				}

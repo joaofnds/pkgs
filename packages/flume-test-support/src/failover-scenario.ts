@@ -371,10 +371,7 @@ class FailoverRun {
 			app,
 			subscription: { topic: this.controls.topic, name: SUBSCRIPTION },
 			journal: this.journal,
-			options: {
-				leaseMs: this.controls.leaseMs,
-				slots: role === "holder" ? 1 : undefined,
-			},
+			options: { leaseMs: this.controls.leaseMs },
 			beforeEffect: async (key) => {
 				if (role === "holder" && key === HELD) await this.handler.handle();
 			},
