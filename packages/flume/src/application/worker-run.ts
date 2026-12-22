@@ -334,7 +334,7 @@ export class WorkerRun {
 	}
 
 	private failed(failure: ConsumerFailure, binding?: WorkerSubscription): void {
-		if (this.stopping || this.failure) return;
+		if (this.stopping) return;
 
 		const outcome = this.describe(failure, binding);
 		this.probe.subscriptionEnded(outcome, binding?.sub);
@@ -346,7 +346,7 @@ export class WorkerRun {
 			return;
 		}
 
-		this.failure ??= outcome;
+		this.failure = outcome;
 		void this.stop(AbortSignal.abort()).catch(() => {});
 	}
 
