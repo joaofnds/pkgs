@@ -76,6 +76,12 @@ describe(connectionOptions, () => {
 		expect(options).toMatchObject({ pingInterval: 10_000, maxPingOut: 2 });
 	});
 
+	it("gives a server 5 seconds to answer a dial", () => {
+		const options = connectionOptions({ servers }, new FakeRandom());
+
+		expect(options.timeout).toBe(5_000);
+	});
+
 	it.each([
 		{ reconnects: 0, delay: 125 },
 		{ reconnects: 3, delay: 1_000 },

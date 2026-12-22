@@ -473,6 +473,39 @@ describe("NatsBroker", () => {
 			expect(await connecting).toBe(reason);
 		});
 
+		it("dials again once a dial has gone unanswered for 5 seconds", async () => {
+			let dials = 0;
+			using proxy = await FaultProxy.start(brokerUrl(), () => {
+				dials += 1;
+			});
+			proxy.holdNew();
+			const broker = natsBroker({ servers: [proxy.url], replicas: 1 })(
+				createFlumeInstance({ clock: new SystemClock(), random }),
+			);
+			brokers.push(broker);
+			const connecting = broker.connect(new AbortController().signal);
+			await pollUntil(
+				"the broker dials",
+				() => proxy.connectionsHeld > 0,
+				1_000,
+				systemClock,
+			);
+
+			proxy.acceptNew();
+
+			await Promise.all([
+				connecting,
+				pollUntil(
+					"the broker connects",
+					() => broker.connected,
+					6_000,
+					systemClock,
+				),
+			]);
+
+			expect(dials).toBe(2);
+		});
+
 		it("dials nothing when its signal has already aborted", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			proxy.holdNew();

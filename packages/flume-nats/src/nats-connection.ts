@@ -12,6 +12,8 @@ export type ConnectionSettings = Pick<
 	"servers" | "authenticator"
 >;
 
+/** The driver's own limit is 20 s, spent again on each address of a cluster that no longer answers. */
+const DIAL_TIMEOUT_MS = 5_000;
 const PING_INTERVAL_MS = 10_000;
 const MAX_UNANSWERED_PINGS = 2;
 
@@ -23,6 +25,7 @@ export function connectionOptions(
 		servers: [...options.servers],
 		tls: requiresTls(options) ? {} : undefined,
 		authenticator: options.authenticator,
+		timeout: DIAL_TIMEOUT_MS,
 		maxReconnectAttempts: -1,
 		ignoreAuthErrorAbort: true,
 		reconnectDelayHandler: () => 0,
