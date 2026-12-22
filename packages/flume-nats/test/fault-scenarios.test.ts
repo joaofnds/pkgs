@@ -33,8 +33,8 @@ import { ReloadableNats } from "./support/reloadable-nats";
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 const LEASE_MS = 5_000;
-/** The client gives up a dial that never answers after its default 20 s connect timeout, and only then dials again. */
-const CONFIRM_AGAIN_WITHIN_MS = 30_000;
+/** The client gives up a dial that never answers after 5 s, and only then dials again. */
+const CONFIRM_AGAIN_WITHIN_MS = 15_000;
 const BLIP_MS = 2_000;
 /** Keeps the broadcast threshold, three leases, past an outage as long as the client's connect timeout or its half-open bound, so the live instance's broadcast position stays. */
 const OUTAGE_LEASE_MS = 15_000;
