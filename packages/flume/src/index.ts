@@ -19,9 +19,16 @@ export type {
 	SubscribeOptions,
 	TopicOptions,
 } from "./application/flume";
-export { Flume } from "./application/flume";
+export { Flume, MAX_PARKED_LIMIT } from "./application/flume";
 export { FlumeAlreadyStartedError } from "./application/flume-already-started-error";
 export { FlumeBusyError } from "./application/flume-busy-error";
+export type {
+	FlumeStatus,
+	SubscriptionBacklogStatus,
+	SubscriptionGapStatus,
+	SubscriptionStatus,
+	UnknownCount,
+} from "./application/flume-status";
 export { FlumeStoppedError } from "./application/flume-stopped-error";
 export type {
 	ParkedDeadLetter,

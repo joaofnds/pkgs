@@ -21,7 +21,7 @@ import { untilAborted } from "../mechanism/until-aborted";
 import { Clock, MAX_TIMER_DELAY_MS } from "../ports/clock";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes, Codec } from "../ports/codec";
-import { Broker, MemoryUse } from "../ports/consumer";
+import { Broker } from "../ports/consumer";
 import { Declaration } from "../ports/declaration";
 import {
 	ParkedEntry,
@@ -30,10 +30,6 @@ import {
 } from "../ports/parking-store";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
-import {
-	SubscriptionBacklog,
-	SubscriptionGaps,
-} from "../ports/retention-sweep";
 import { refusedPermission } from "../ports/topology-read-refused-error";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { LoggingProbe } from "../probe/logging-probe";
@@ -55,6 +51,12 @@ import { EntryReread } from "./entry-reread";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
 import { FlumeBusyError } from "./flume-busy-error";
 import { FlumeOptions, validateFlumeOptions } from "./flume-options";
+import {
+	backlogStatus,
+	FlumeStatus,
+	gapStatus,
+	memoryStatus,
+} from "./flume-status";
 import { FlumeStoppedError } from "./flume-stopped-error";
 import { GuardedProbe } from "./guarded-probe";
 import { LossCheckingConsumer } from "./loss-checking-consumer";
@@ -394,13 +396,13 @@ export class Flume {
 		return health;
 	}
 
-	status() {
+	status(): FlumeStatus {
 		return {
 			connected: this.broker.connected,
-			memory: observeMemory(this.broker.memory),
+			memory: memoryStatus(this.broker.memory),
 			drift: this.drift.current(),
-			gaps: this.sweeper.gaps().map(observeGaps),
-			backlog: this.sweeper.backlog().map(observeBacklog),
+			gaps: this.sweeper.gaps().map(gapStatus),
+			backlog: this.sweeper.backlog().map(backlogStatus),
 			...this.worker.status(),
 		};
 	}
@@ -897,45 +899,6 @@ export class Flume {
 			await this.closeAfter(failure, signal);
 		}
 	}
-}
-
-function observeGaps({ subscription, totals, parked }: SubscriptionGaps) {
-	return Object.freeze({
-		topic: subscription.topic.name,
-		namespace: subscription.namespace,
-		subscription: subscription.name,
-		neverDelivered: Object.freeze({ ...totals.neverDelivered }),
-		removedWhilePending: Object.freeze({ ...totals.removedWhilePending }),
-		unknown: Object.freeze({
-			count: totals.unknown,
-			bound: "unknown" as const,
-		}),
-		parkedExpired: Object.freeze({
-			count: parked.expired,
-			bound: "exact" as const,
-		}),
-		parkedUnknown: Object.freeze({
-			count: parked.unknown,
-			bound: "unknown" as const,
-		}),
-	});
-}
-
-function observeMemory(memory: MemoryUse | undefined) {
-	if (memory === undefined) return undefined;
-
-	const { usedBytes, maxBytes } = memory;
-	return Object.freeze({ usedBytes, maxBytes });
-}
-
-function observeBacklog({ subscription, lag, parked }: SubscriptionBacklog) {
-	return Object.freeze({
-		topic: subscription.topic.name,
-		namespace: subscription.namespace,
-		subscription: subscription.name,
-		lag,
-		parked,
-	});
 }
 
 function undeclaredTargets({
