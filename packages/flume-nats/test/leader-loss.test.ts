@@ -29,7 +29,8 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 		urls = await Promise.all(
 			NatsCluster.servers.map((server) => cluster.url(server)),
 		);
-		inspector = await connect({ servers: urls });
+		/** The cluster also advertises its containers' own addresses, and a dial to one the host cannot reach takes the driver 20 s. */
+		inspector = await connect({ servers: urls, ignoreClusterUpdates: true });
 		manager = await jetstreamManager(inspector);
 	}, 120_000);
 
