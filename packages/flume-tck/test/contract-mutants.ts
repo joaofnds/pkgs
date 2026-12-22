@@ -63,11 +63,11 @@ import { RefusesEveryAck } from "./mutants/refuses-every-ack";
 import { RefusesExistingPositions } from "./mutants/refuses-existing-positions";
 import { RefusesLargeFrames } from "./mutants/refuses-large-frames";
 import { RefusesLengthsOfDeletedTopics } from "./mutants/refuses-lengths-of-deleted-topics";
-import { RefusesReconcilingDeletedTopics } from "./mutants/refuses-reconciling-deleted-topics";
 import { RejectionAcknowledges } from "./mutants/rejection-acknowledges";
 import { ReplacesEntriesBlindly } from "./mutants/replaces-entries-blindly";
 import { ReplacesUnreadableEntries } from "./mutants/replaces-unreadable-entries";
 import { ReplaysHistoryToNewSubscription } from "./mutants/replays-history-to-new-subscription";
+import { ReportsDeletedTopicsAsPresent } from "./mutants/reports-deleted-topics-as-present";
 import { ReportsLossAsFailure } from "./mutants/reports-loss-as-failure";
 import { ReportsLostParkingAsLostPosition } from "./mutants/reports-lost-parking-as-lost-position";
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
@@ -241,12 +241,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			failsOn:
 				"the reconcile names the topic and the subscription retired, leaves both tombstones as they were, and creates no stream",
 		},
-	"reconciles every entry of a declaration whose topic stream was deleted outside flume":
+	"names a topic whose stream was deleted outside flume as lost on reconcile, with its subscription, and reconciles the other topics":
 		{
-			decorator: () => (healthy) =>
-				new RefusesReconcilingDeletedTopics(healthy),
+			decorator: () => (healthy) => new ReportsDeletedTopicsAsPresent(healthy),
 			failsOn:
-				"the reconcile resolves, the topic entry holds the declared age and the subscription entry the declared maximum attempts",
+				"the reconcile names the topic and the subscription lost, leaves both their entries as they were, and brings the other topic in line",
 		},
 	"refuses a reconciled delivery change with a topology mismatch, leaving the entry as it was":
 		{

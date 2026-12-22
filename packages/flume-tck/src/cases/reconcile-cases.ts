@@ -238,44 +238,48 @@ export const reconcileCases = {
 			});
 		},
 
-	"reconciles every entry of a declaration whose topic stream was deleted outside flume":
+	"names a topic whose stream was deleted outside flume as lost on reconcile, with its subscription, and reconciles the other topics":
 		async (fixture: ContractFixture) => {
+			const kept = `${fixture.topic}.kept`;
+			const retention = Retention.untilAcknowledged({ maxAgeMs: HOUR_MS });
 			const earlier = fixture.instance();
 			earlier.topic(fixture.topic);
 			earlier.on(fixture.topic, "charge", fixture.handler());
+			earlier.topic(kept);
 			await earlier.declare();
 			await fixture.deleteTopic();
+			const recorded = await fixture.entries("charge");
 			const later = fixture.instance();
-			later.topic(fixture.topic, {
-				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
-			});
+			later.topic(fixture.topic, { retention });
 			later.on(fixture.topic, "charge", fixture.handler(), {
 				retry: new RetryPolicy({ maxAttempts: 8 }),
 			});
+			later.topic(kept, { retention });
 
 			const outcome = await later.declare({ reconcile: true }).then(
 				() => "resolved",
-				(error: unknown) => error,
+				(error: unknown) =>
+					error instanceof DeclarationIncompleteError ? error.targets : error,
 			);
 
-			const [topic, subscription] = await fixture.entries("charge");
+			const reading = fixture.instance();
+			reading.topic(kept, { retention });
+			await reading.start();
 			assertClaim({
 				claim:
-					"the reconcile resolves, the topic entry holds the declared age and the subscription entry the declared maximum attempts",
+					"the reconcile names the topic and the subscription lost, leaves both their entries as they were, and brings the other topic in line",
 				actual: {
 					outcome,
-					topic: settingsOf(topic),
-					subscription: settingsOf(subscription),
+					entries: await fixture.entries("charge"),
+					keptDrift: reading.status().drift,
 				},
 				expected: {
-					outcome: "resolved",
-					topic: HOURLY_UNTIL_ACKNOWLEDGED,
-					subscription: {
-						delivery: "competing",
-						leaseMs: 30_000,
-						maxAttempts: 8,
-						parkingAgeMs: DEFAULT_PARKING_AGE_MS,
-					},
+					outcome: [
+						{ topic: fixture.topic, reason: "lost" },
+						{ topic: fixture.topic, subscription: "charge", reason: "lost" },
+					],
+					entries: recorded,
+					keptDrift: [],
 				},
 			});
 		},
