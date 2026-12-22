@@ -73,9 +73,12 @@ export function isErrorCode(error: unknown, code: string): boolean {
 	return error instanceof ErrorReply && replyCode(error) === code;
 }
 
-/** The reply to a read of a stream's info or groups once the stream is gone, which carries no code of its own. */
-export function isNoSuchKey(error: unknown): boolean {
-	return error instanceof ErrorReply && error.message === "ERR no such key";
+/** Tells a read of a deleted stream from one that failed, since the server's reply to it carries no code of its own. */
+export async function streamDeleted(
+	connection: RedisConnection,
+	stream: string,
+): Promise<boolean> {
+	return (await connection.exists(stream)) === 0;
 }
 
 /** The groups of `stream`, none once a retire has deleted it. */
@@ -86,7 +89,7 @@ export async function groupsOf(
 	try {
 		return await connection.xInfoGroups(stream);
 	} catch (cause) {
-		if (isNoSuchKey(cause)) return [];
+		if (await streamDeleted(connection, stream)) return [];
 		throw cause;
 	}
 }

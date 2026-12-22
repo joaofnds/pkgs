@@ -519,7 +519,9 @@ describe("RedisBroker over maxmemory", () => {
 		for (let order = 1; order <= 3; order += 1)
 			await inspector.xAdd(stream, "*", { envelope: `${order}` });
 		await inspector.xGroupCreate(stream, "billing:charge", "$");
-		await inspector.xAdd(sweepIntentKey(topic), "*", { at: "0" });
+		await inspector.xAdd(sweepIntentKey(topic), "1-0", {
+			trimmed: "topic",
+		});
 		await using retention = await retentionSweep();
 
 		await using _ = await faults.overMaxmemory();

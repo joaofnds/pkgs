@@ -1,8 +1,8 @@
 import {
 	groupsOf,
 	isErrorCode,
-	isNoSuchKey,
 	RedisConnection,
+	streamDeleted,
 } from "./redis-connection";
 import { StreamId } from "./stream-id";
 
@@ -14,24 +14,29 @@ const TRIM_STEP = 10_000;
  * last id is read before the groups, so a group created between the two reads
  * starts at or after that id and loses nothing to the trim. A group destroyed
  * between the read of the groups and the read of its pending entries bounds
- * nothing, and when every group is destroyed so, nothing is trimmed.
+ * nothing, and when every group is destroyed so, nothing is trimmed. Once a
+ * signal aborts it starts no further step, and a later run removes the rest.
  */
 export async function trimAcknowledged(
 	control: RedisConnection,
 	stream: string,
 	withoutGroups: "everything" | "nothing",
+	signal?: AbortSignal,
 ): Promise<void> {
 	const bound = await acknowledgedBound(control, stream, withoutGroups);
 	if (bound === undefined) return;
 
 	const id = bound.toString();
-	while (
-		(await control.xTrim(stream, "MINID", id, {
+	while (!signal?.aborted) {
+		const removed = await control.xTrim(stream, "MINID", id, {
 			strategyModifier: "~",
 			LIMIT: TRIM_STEP,
-		})) > 0
-	);
-	await control.xTrim(stream, "MINID", id);
+		});
+		if (removed > 0) continue;
+
+		await control.xTrim(stream, "MINID", id);
+		return;
+	}
 }
 
 async function acknowledgedBound(
@@ -85,7 +90,7 @@ async function lastGeneratedId(
 		const info = await control.xInfoStream(stream);
 		return StreamId.parse(String(info["last-generated-id"]));
 	} catch (cause) {
-		if (isNoSuchKey(cause)) return undefined;
+		if (await streamDeleted(control, stream)) return undefined;
 		throw cause;
 	}
 }

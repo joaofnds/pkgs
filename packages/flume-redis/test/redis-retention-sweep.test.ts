@@ -411,18 +411,24 @@ describe(RedisRetentionSweep, () => {
 		return (entries ?? []).map(({ id }) => id);
 	}
 
+	async function intentWritten(topic: Topic): Promise<void> {
+		await control.xAdd(sweepIntentKey(topic), "*", { trimmed: "topic" });
+	}
+
 	async function intentWrittenAgo(topic: Topic, ageMs: number): Promise<void> {
 		const [seconds] = await control.time();
-		await control.xAdd(sweepIntentKey(topic), "*", {
-			at: `${Number(seconds) * 1000 - ageMs}`,
-		});
+		await control.xAdd(
+			sweepIntentKey(topic),
+			`${Number(seconds) * 1000 - ageMs}-*`,
+			{ trimmed: "topic" },
+		);
 	}
 
 	/** Waits until the server's time is more than twice the short period past each intent of the topic, when a sweep reads them as dead. */
 	async function intentsOutlived(topic: Topic): Promise<void> {
 		const intents = await control.xRange(sweepIntentKey(topic), "-", "+");
 		const lastAtMs = Math.max(
-			...(intents ?? []).map(({ message }) => Number(message.at)),
+			...(intents ?? []).map(({ id }) => Number.parseInt(id, 10)),
 		);
 		await pollUntil(
 			"every intent is older than twice the period",
@@ -483,10 +489,11 @@ describe(RedisRetentionSweep, () => {
 		ageMs: number,
 	): Promise<void> {
 		const [seconds] = await control.time();
-		await control.xAdd(sweepIntentKey(subscription.topic), "*", {
-			at: `${Number(seconds) * 1000 - ageMs}`,
-			park: `${subscription.namespace}:${subscription.name}`,
-		});
+		await control.xAdd(
+			sweepIntentKey(subscription.topic),
+			`${Number(seconds) * 1000 - ageMs}-*`,
+			{ park: `${subscription.namespace}:${subscription.name}` },
+		);
 	}
 
 	async function totalsOf(
@@ -876,6 +883,20 @@ describe(RedisRetentionSweep, () => {
 			expect(await remaining(topic)).toEqual(ids.slice(3));
 		});
 
+		it("removes nothing once its period has passed", async () => {
+			const topic = uniqueTopic();
+			const ids = await stored(topic);
+			await group(topic, "charge", { read: 5, acknowledged: 3 });
+
+			await sweepOf(topic, {
+				strategy: "untilAcknowledged",
+				cutoffMs: 0,
+				signal: AbortSignal.abort(),
+			});
+
+			expect(await remaining(topic)).toEqual(ids);
+		});
+
 		it("removes everything when the topic has no subscription", async () => {
 			const topic = uniqueTopic();
 			await stored(topic);
@@ -902,6 +923,15 @@ describe(RedisRetentionSweep, () => {
 			await sweepOf(topic, { cutoffMs: 0 });
 
 			expect(await idsOf(route)).toEqual(["3000-0"]);
+		});
+
+		it("removes nothing from the route once its period has passed", async () => {
+			const topic = uniqueTopic();
+			const route = await redriven(topic, { group: true, acknowledged: 2 });
+
+			await sweepOf(topic, { cutoffMs: 0, signal: AbortSignal.abort() });
+
+			expect(await idsOf(route)).toEqual(["1000-0", "2000-0", "3000-0"]);
 		});
 
 		it("keeps everything the route holds while its group is missing", async () => {
@@ -1047,21 +1077,28 @@ describe(RedisRetentionSweep, () => {
 			]);
 		});
 
-		it("settles an intent whose time it cannot read as a dead sweep's, so the intent ends", async () => {
+		it("settles every intent it left, however many", async () => {
 			const topic = uniqueTopic();
 			await stored(topic);
-			await group(topic, "charge", { read: 0, acknowledged: 0 });
-			await control.xAdd(sweepIntentKey(topic), "*", { at: "soon" });
+			await group(topic, "charge", { read: 5, acknowledged: 5 });
+			for (let intent = 0; intent < 250; intent += 1)
+				await intentWrittenAgo(topic, 3 * PERIOD_MS);
 
 			await sweepOf(topic);
 
 			expect({
 				charge: await totalsOf(topic, "charge"),
 				intents: await control.xLen(sweepIntentKey(topic)),
-			}).toEqual({
-				charge: { ...NOTHING, neverDelivered: exact(3), unknown: 1 },
-				intents: 0,
-			});
+			}).toEqual({ charge: { ...NOTHING, unknown: 250 }, intents: 0 });
+		});
+
+		it("leaves its intents to a later sweep once its own period has passed", async () => {
+			const topic = uniqueTopic();
+			await intentWrittenAgo(topic, 3 * PERIOD_MS);
+
+			await sweepOf(topic, { signal: AbortSignal.abort() });
+
+			expect(await control.xLen(sweepIntentKey(topic))).toBe(1);
 		});
 
 		it("leaves the intent of a sweep that may still run", async () => {
@@ -1159,7 +1196,7 @@ describe(RedisRetentionSweep, () => {
 				new RedisTransactions(
 					settlingAround(
 						transaction,
-						onCall(SECOND_CHUNK, () => intentWrittenAgo(topic, 0)),
+						onCall(SECOND_CHUNK, () => intentWritten(topic)),
 						{ command: "xRange", when: "after" },
 					),
 				),
@@ -1182,7 +1219,7 @@ describe(RedisRetentionSweep, () => {
 				new RedisTransactions(
 					settlingAround(
 						transaction,
-						onCall(SECOND_CHUNK, () => intentWrittenAgo(topic, 0)),
+						onCall(SECOND_CHUNK, () => intentWritten(topic)),
 						{ command: "xRange", when: "after" },
 					),
 				),
@@ -1211,7 +1248,7 @@ describe(RedisRetentionSweep, () => {
 						transaction,
 						async () => {
 							attempts += 1;
-							await intentWrittenAgo(topic, 0);
+							await intentWritten(topic);
 						},
 						{ command: "xRange", when: "after" },
 					),
@@ -1890,7 +1927,7 @@ describe(RedisRetentionSweep, () => {
 	});
 
 	describe("when a retire deletes the topic stream after a chunk finds it present", () => {
-		it.each(["xInfoStream", "xInfoGroups", "time"])(
+		it.each(["xInfoStream", "xInfoGroups"])(
 			"ends the sweep without a failure when the stream goes before %s",
 			async (command) => {
 				const topic = uniqueTopic();
@@ -1915,6 +1952,22 @@ describe(RedisRetentionSweep, () => {
 				});
 			},
 		);
+	});
+
+	describe("when a retire deletes the topic stream while a chunk's transaction waits", () => {
+		it("ends the sweep without a failure and counts nothing", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			await group(topic, "charge", { read: 0, acknowledged: 0 });
+
+			await whileChunkHeld(
+				1,
+				() => control.del(topicStreamKey(topic)),
+				() => sweepOf(topic, { by: held }),
+			);
+
+			expect(await totalsOf(topic, "charge")).toBeUndefined();
+		});
 	});
 
 	describe("when its period passes while a chunk runs", () => {
@@ -2007,6 +2060,31 @@ describe(RedisRetentionSweep, () => {
 			expect(positions.map(({ instanceId }) => instanceId)).toEqual([
 				"00000000000000bb",
 			]);
+		});
+	});
+
+	describe("when a retire deletes the topic stream while it observes the topic", () => {
+		it("observes no position", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			const stream = topicStreamKey(topic);
+			await control.xGroupCreate(
+				stream,
+				instancePositionGroup({
+					subscription: charge(topic),
+					instanceId: ANOTHER_INSTANCE_ID,
+				}),
+				"0",
+			);
+			const observing = new RedisRetentionSweep(
+				deletingBefore(control, "xInfoConsumers", stream),
+				new RedisTransactions(transaction),
+				INSTANCE_ID,
+			);
+
+			const { positions } = await observing.observePositions(topic);
+
+			expect(positions).toEqual([]);
 		});
 	});
 

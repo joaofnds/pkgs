@@ -23,8 +23,8 @@ import { MultiErrorReply, WatchError } from "redis";
 import {
 	groupsOf,
 	isErrorCode,
-	isNoSuchKey,
 	RedisConnection,
+	streamDeleted,
 } from "./redis-connection";
 import {
 	gapsKey,
@@ -60,6 +60,8 @@ const CHUNK_ENTRIES = 10_000;
 const PENDING_LISTED = CHUNK_ENTRIES + 1;
 /** A retained start or another sweep's intent aborts a chunk, and the retry reads the groups again. */
 const CHUNK_RETRIES = 10;
+/** The dead intents one read returns and settles before the sweep checks its period again. */
+const INTENTS_SETTLED = 100;
 /** The field of a topic's gaps hash holding the deletion mark its sweeps last counted, which no subscription's field can be, as each holds a colon. */
 const COUNTED_DELETION = "counted-deletion";
 /** The mark of a broadcast group with no consumer, which stays the same for as long as no instance reads the group. */
@@ -177,7 +179,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 		try {
 			await this.control.xGroupDestroy(stream, instancePositionGroup(position));
 		} catch (cause) {
-			if ((await this.control.exists(stream)) === 1) throw cause;
+			if (!(await streamDeleted(this.control, stream))) throw cause;
 		}
 	}
 
@@ -195,7 +197,8 @@ export class RedisRetentionSweep implements RetentionSweep {
 		try {
 			consumers = await this.control.xInfoConsumers(stream, group);
 		} catch (cause) {
-			if (isErrorCode(cause, "NOGROUP") || isNoSuchKey(cause)) return undefined;
+			if (isErrorCode(cause, "NOGROUP")) return undefined;
+			if (await streamDeleted(this.control, stream)) return undefined;
 			throw cause;
 		}
 
@@ -249,12 +252,14 @@ export class RedisRetentionSweep implements RetentionSweep {
 	): Promise<void> {
 		const stream = topicStreamKey(topic);
 		if (strategy === "untilAcknowledged")
-			await steps.run(stream, () => this.trimPresent(stream, "everything"));
+			await steps.run(stream, () =>
+				this.trimPresent(stream, "everything", signal),
+			);
 		await steps.run(subscriptionIndexKey(topic), () =>
-			this.trimRedriveStreams(steps, topic),
+			this.trimRedriveStreams(steps, topic, signal),
 		);
 		await steps.run(sweepIntentKey(topic), () =>
-			this.settleDeadIntents(topic, periodMs, { counted, expired }),
+			this.settleDeadIntents(topic, periodMs, { signal, counted, expired }),
 		);
 		await steps.run(stream, () =>
 			this.trimTopic(topic, cutoffMs, { signal, counted }),
@@ -297,6 +302,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 		}
 	}
 
+	/** A retire may delete the stream after a chunk finds it present. Nothing is left to trim then, and the sweep that finds the retire deletes what the chunk wrote. */
 	private async trimTopic(
 		topic: Topic,
 		cutoffMs: number,
@@ -313,7 +319,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 					trimChunk(connection, topic, cutoff, exactAt),
 				);
 			} catch (cause) {
-				if (streamGone(cause)) return;
+				if (await streamDeleted(this.control, topicStreamKey(topic))) return;
 				if (!(cause instanceof WatchError) || retries === CHUNK_RETRIES)
 					throw cause;
 				retries += 1;
@@ -359,6 +365,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 	private async trimRedriveStreams(
 		steps: PermittedSteps,
 		topic: Topic,
+		signal: AbortSignal,
 	): Promise<void> {
 		const groups = await this.control.sMembers(subscriptionIndexKey(topic));
 		for (const group of groups) {
@@ -366,47 +373,62 @@ export class RedisRetentionSweep implements RetentionSweep {
 			if (subscription === undefined) continue;
 
 			const stream = redriveStreamKey(subscription);
-			await steps.run(stream, () => this.trimPresent(stream, "nothing"));
+			await steps.run(stream, () =>
+				this.trimPresent(stream, "nothing", signal),
+			);
 		}
 	}
 
 	private async trimPresent(
 		stream: string,
 		withoutGroups: "everything" | "nothing",
+		signal: AbortSignal,
 	): Promise<void> {
-		if ((await this.control.exists(stream)) === 0) return;
+		if (await streamDeleted(this.control, stream)) return;
 
-		await trimAcknowledged(this.control, stream, withoutGroups);
+		await trimAcknowledged(this.control, stream, withoutGroups, signal);
 	}
 
-	/** An intent older than twice the period belongs to a sweep that died between its trim and its count. */
+	/** An intent older than twice the period belongs to a sweep that died between its trim and its count. Its id carries the server time it was written at. */
 	private async settleDeadIntents(
 		topic: Topic,
 		periodMs: number,
+		sweep: Pick<TopicSweep, "signal" | "counted" | "expired">,
+	): Promise<void> {
+		const now = serverTimeMs(await this.control.time());
+		const deadBefore = `(${now - 2 * periodMs}-0`;
+
+		while (!sweep.signal.aborted) {
+			const intents = await this.control.xRange(
+				sweepIntentKey(topic),
+				"-",
+				deadBefore,
+				{ COUNT: INTENTS_SETTLED },
+			);
+			for (const intent of intents ?? [])
+				await this.settleIntent(topic, intent, sweep);
+			if ((intents ?? []).length < INTENTS_SETTLED) return;
+		}
+	}
+
+	private async settleIntent(
+		topic: Topic,
+		{ id, message }: SweepIntent,
 		{ counted, expired }: Pick<TopicSweep, "counted" | "expired">,
 	): Promise<void> {
-		const deadBeforeMs = serverTimeMs(await this.control.time()) - 2 * periodMs;
-		const intents = await this.control.xRange(sweepIntentKey(topic), "-", "+");
-
-		for (const { id, message } of intents ?? []) {
-			if (Number(message.at) >= deadBeforeMs) continue;
-
-			const park = message.park;
-			if (park === undefined) {
-				const settled = await this.recording((connection) =>
-					settleTopicIntent(connection, topic, id),
-				);
-				for (const gap of settled) counted(gap);
-			} else {
-				const settled = await this.recording((connection) =>
-					settleParkingIntent(connection, topic, {
-						intent: id,
-						group: String(park),
-					}),
-				);
-				for (const expiry of settled) expired(expiry);
-			}
+		const { park } = message;
+		if (park === undefined) {
+			const settled = await this.recording((connection) =>
+				settleTopicIntent(connection, topic, id),
+			);
+			for (const gap of settled) counted(gap);
+			return;
 		}
+
+		const settled = await this.recording((connection) =>
+			settleParkingIntent(connection, topic, { intent: id, group: park }),
+		);
+		for (const expiry of settled) expired(expiry);
 	}
 
 	/** A write to the intent stream after the watch aborts the section, which then reads the intent again, so another sweep's intent costs no count. */
@@ -491,14 +513,6 @@ export class RedisRetentionSweep implements RetentionSweep {
 	}
 }
 
-/** A retire deleted the topic stream after the chunk found it present, so nothing is left to trim and the sweep that finds the retire deletes what the chunk wrote. */
-function streamGone(error: unknown): boolean {
-	return (
-		isNoSuchKey(error) ||
-		(error instanceof MultiErrorReply && [...error.errors()].some(isNoSuchKey))
-	);
-}
-
 async function trimChunk(
 	connection: RedisConnection,
 	topic: Topic,
@@ -507,7 +521,7 @@ async function trimChunk(
 ): Promise<Chunk> {
 	const stream = topicStreamKey(topic);
 	await connection.watch([sweepIntentKey(topic), retainedStartsKey(topic)]);
-	if ((await connection.exists(stream)) === 0) return { kind: "done" };
+	if (await streamDeleted(connection, stream)) return { kind: "done" };
 
 	const info = await connection.xInfoStream(stream);
 	const first = firstEntry(info);
@@ -517,7 +531,6 @@ async function trimChunk(
 	const positions = groupPositions(await connection.xInfoGroups(stream));
 	const cutoff = chunkCutoff(positions, { first, ageCutoff });
 	const exact = exactAt === cutoff.toString();
-	const atMs = serverTimeMs(await connection.time());
 	const deleted = deletedMark(info);
 	const deletedUncounted =
 		deleted !== NOTHING_DELETED &&
@@ -533,7 +546,7 @@ async function trimChunk(
 			exact ? undefined : { strategyModifier: "~", LIMIT: CHUNK_ENTRIES },
 		)
 		.xInfoStream(stream)
-		.xAdd(sweepIntentKey(topic), "*", { at: `${atMs}` })
+		.xAdd(sweepIntentKey(topic), "*", { trimmed: "topic" })
 		.hSet(gapsKey(topic), COUNTED_DELETION, deleted);
 	for (const { name } of positions)
 		transaction.xPendingRange(
@@ -662,6 +675,12 @@ async function recordCounts(
 	return counts;
 }
 
+/** What a sweep writes with each trim and deletes with its count: the group whose parking it trimmed, or none for the topic itself. */
+interface SweepIntent {
+	readonly id: string;
+	readonly message: { readonly park?: string };
+}
+
 type ParkingTrim = "approximate" | "exact";
 
 interface ParkingChunk {
@@ -674,7 +693,6 @@ async function trimParkingChunk(
 	subscription: SubscriptionAddress,
 	{ cutoff, trim }: { readonly cutoff: StreamId; readonly trim: ParkingTrim },
 ): Promise<ParkingChunk> {
-	const atMs = serverTimeMs(await connection.time());
 	const [removed, intent] = await connection
 		.multi()
 		.xTrim(
@@ -686,7 +704,6 @@ async function trimParkingChunk(
 				: { strategyModifier: "~", LIMIT: CHUNK_ENTRIES },
 		)
 		.xAdd(sweepIntentKey(subscription.topic), "*", {
-			at: `${atMs}`,
 			park: groupName(subscription),
 		})
 		.set(unparkMarkKey(subscription), "", { PX: MARK_TTL_MS })
