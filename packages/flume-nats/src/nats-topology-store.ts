@@ -25,7 +25,6 @@ import {
 	DeliverPolicy,
 	DiscardPolicy,
 	JetStreamApiCodes,
-	JetStreamApiError,
 	JetStreamClient,
 	JetStreamManager,
 	RetentionPolicy,
@@ -34,6 +33,13 @@ import {
 } from "@nats-io/jetstream";
 import { millis, nanos } from "@nats-io/transport-node";
 import { declaredSubscriptions } from "./declared-subscriptions";
+import {
+	isApiError,
+	isLostWrite,
+	isMissing,
+	unlessMissing,
+	untilAnswered,
+} from "./jetstream-answers";
 import {
 	consumerName,
 	gapRecordSubject,
@@ -137,9 +143,11 @@ export class NatsTopologyStore implements TopologyStore {
 		entry: Bytes,
 	): Promise<void> {
 		try {
-			await this.session().client.publish(entrySubject(address), entry, {
-				expect: { lastSubjectSequence: 0 },
-			});
+			await untilAnswered(() =>
+				this.session().client.publish(entrySubject(address), entry, {
+					expect: { lastSubjectSequence: 0 },
+				}),
+			);
 		} catch (cause) {
 			if (!isLostWrite(cause)) throw cause;
 		}
@@ -150,17 +158,19 @@ export class NatsTopologyStore implements TopologyStore {
 		{ current, next }: EntryReplacement,
 	): Promise<boolean> {
 		const subject = entrySubject(address);
-		const stored = await this.session().manager.streams.getMessage(
-			TOPOLOGY_STREAM,
-			{ last_by_subj: subject },
+		const { manager, client } = this.session();
+		const stored = await untilAnswered(() =>
+			manager.streams.getMessage(TOPOLOGY_STREAM, { last_by_subj: subject }),
 		);
 		if (stored === null || Buffer.compare(stored.data, current) !== 0)
 			return false;
 
 		try {
-			await this.session().client.publish(subject, next, {
-				expect: { lastSubjectSequence: stored.seq },
-			});
+			await untilAnswered(() =>
+				client.publish(subject, next, {
+					expect: { lastSubjectSequence: stored.seq },
+				}),
+			);
 			return true;
 		} catch (cause) {
 			if (isLostWrite(cause)) return false;
@@ -169,30 +179,26 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	async inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
-		try {
-			const { config } = await this.session().manager.streams.info(
-				topicStreamName(declaration.topic),
-			);
-			return {
-				kind: "present",
-				settings: topicStreamSettings(declaration, this.replicas, config),
-			};
-		} catch (cause) {
-			if (isMissing(cause)) return ABSENT;
-			throw cause;
-		}
+		const { manager } = this.session();
+		const info = await unlessMissing(() =>
+			manager.streams.info(topicStreamName(declaration.topic)),
+		);
+		if (info === undefined) return ABSENT;
+
+		return {
+			kind: "present",
+			settings: topicStreamSettings(declaration, this.replicas, info.config),
+		};
 	}
 
 	async createTopic(declaration: TopicDeclaration): Promise<void> {
-		try {
-			await this.session().manager.streams.add({
+		await ensured(() =>
+			this.session().manager.streams.add({
 				name: topicStreamName(declaration.topic),
 				subjects: [topicSubject(declaration.topic)],
 				...topicStreamConfig(declaration, this.replicas),
-			});
-		} catch (cause) {
-			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
-		}
+			}),
+		);
 	}
 
 	async reconcileTopic(declaration: TopicDeclaration): Promise<void> {
@@ -227,7 +233,14 @@ export class NatsTopologyStore implements TopologyStore {
 				consumerName(subscription),
 			),
 		);
-		if (position === undefined || redrive === undefined)
+		const redriveStream = await unlessMissing(() =>
+			manager.streams.info(redriveStreamName(subscription.topic)),
+		);
+		if (
+			position === undefined ||
+			redrive === undefined ||
+			redriveStream === undefined
+		)
 			return {
 				kind: "absent",
 				lost: parking === undefined ? ["messages", "parking"] : ["messages"],
@@ -273,68 +286,60 @@ export class NatsTopologyStore implements TopologyStore {
 		if (subscription.delivery === DeliveryMode.Broadcast)
 			return this.createBroadcastPosition(subscription);
 
-		try {
-			await this.session().manager.consumers.add(
-				topicStreamName(subscription.topic),
-				{
-					durable_name: consumerName(subscription),
-					ack_policy: AckPolicy.Explicit,
-					ack_wait: ackWait(subscription),
-					deliver_policy: DELIVER_POLICY[start],
-					max_deliver: -1,
-					max_ack_pending: UNLIMITED_ACK_PENDING,
-				},
-			);
-		} catch (cause) {
-			if (isApiError(cause, JetStreamApiCodes.StreamNotFound))
-				throw new TopologyLostError(cause);
-			if (!isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
-		}
+		await this.ensureTopicConsumer(subscription.topic, {
+			durable_name: consumerName(subscription),
+			ack_policy: AckPolicy.Explicit,
+			ack_wait: ackWait(subscription),
+			deliver_policy: DELIVER_POLICY[start],
+			max_deliver: -1,
+			max_ack_pending: UNLIMITED_ACK_PENDING,
+		});
 
 		await this.createParking(subscription.topic);
 		await this.createRedriveRoute(subscription);
 	}
 
-	private async createBroadcastPosition(
-		subscription: Subscription,
+	private createBroadcastPosition(subscription: Subscription): Promise<void> {
+		return this.ensureTopicConsumer(subscription.topic, {
+			durable_name: positionName(subscription, this.instanceId),
+			ack_policy: AckPolicy.Explicit,
+			ack_wait: ackWait(subscription),
+			deliver_policy: DeliverPolicy.New,
+			max_deliver: -1,
+			max_ack_pending: UNLIMITED_ACK_PENDING,
+			inactive_threshold: nanos(broadcastThresholdMs(subscription.leaseMs)),
+		});
+	}
+
+	private async ensureTopicConsumer(
+		topic: Topic,
+		config: Partial<ConsumerConfig>,
 	): Promise<void> {
 		try {
-			await this.session().manager.consumers.add(
-				topicStreamName(subscription.topic),
-				{
-					durable_name: positionName(subscription, this.instanceId),
-					ack_policy: AckPolicy.Explicit,
-					ack_wait: ackWait(subscription),
-					deliver_policy: DeliverPolicy.New,
-					max_deliver: -1,
-					max_ack_pending: UNLIMITED_ACK_PENDING,
-					inactive_threshold: nanos(broadcastThresholdMs(subscription.leaseMs)),
-				},
+			await ensured(() =>
+				this.session().manager.consumers.add(topicStreamName(topic), config),
 			);
 		} catch (cause) {
 			if (isApiError(cause, JetStreamApiCodes.StreamNotFound))
 				throw new TopologyLostError(cause);
-			if (!isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
+			throw cause;
 		}
 	}
 
 	private async createRedriveRoute(subscription: Subscription): Promise<void> {
 		const { manager } = this.session();
 		const stream = redriveStreamName(subscription.topic);
-		try {
-			await manager.streams.add({
+		await ensured(() =>
+			manager.streams.add({
 				name: stream,
 				subjects: [redriveSubjects(subscription.topic)],
 				retention: RetentionPolicy.Workqueue,
 				duplicate_window: MOVE_DUPLICATE_WINDOW,
 				num_replicas: this.replicas,
-			});
-		} catch (cause) {
-			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
-		}
-
-		try {
-			await manager.consumers.add(stream, {
+			}),
+		);
+		await ensured(() =>
+			manager.consumers.add(stream, {
 				durable_name: consumerName(subscription),
 				filter_subject: redriveSubject(subscription),
 				ack_policy: AckPolicy.Explicit,
@@ -342,23 +347,19 @@ export class NatsTopologyStore implements TopologyStore {
 				deliver_policy: DeliverPolicy.All,
 				max_deliver: -1,
 				max_ack_pending: UNLIMITED_ACK_PENDING,
-			});
-		} catch (cause) {
-			if (!isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
-		}
+			}),
+		);
 	}
 
 	private async createParking(topic: Topic): Promise<void> {
-		try {
-			await this.session().manager.streams.add({
+		await ensured(() =>
+			this.session().manager.streams.add({
 				name: parkingStreamName(topic),
 				subjects: [parkingSubjects(topic)],
 				duplicate_window: MOVE_DUPLICATE_WINDOW,
 				num_replicas: this.replicas,
-			});
-		} catch (cause) {
-			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
-		}
+			}),
+		);
 	}
 
 	async listSubscriptions(
@@ -446,24 +447,21 @@ export class NatsTopologyStore implements TopologyStore {
 
 	private async recordStream(): Promise<StreamInfo> {
 		const { manager } = this.session();
-		try {
-			return await manager.streams.info(TOPOLOGY_STREAM);
-		} catch (cause) {
-			if (!isMissing(cause)) throw cause;
-		}
+		const existing = await unlessMissing(() =>
+			manager.streams.info(TOPOLOGY_STREAM),
+		);
+		if (existing !== undefined) return existing;
 
-		try {
-			return await manager.streams.add({
+		await ensured(() =>
+			manager.streams.add({
 				name: TOPOLOGY_STREAM,
 				subjects: [`${TOPOLOGY_STREAM}.>`],
 				max_msgs_per_subject: 1,
 				discard: DiscardPolicy.New,
 				num_replicas: this.replicas,
-			});
-		} catch (cause) {
-			if (!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS)) throw cause;
-			return manager.streams.info(TOPOLOGY_STREAM);
-		}
+			}),
+		);
+		return untilAnswered(() => manager.streams.info(TOPOLOGY_STREAM));
 	}
 }
 
@@ -525,21 +523,16 @@ function entrySubject(address: TopologyEntryAddress): string {
 	return subscriptionEntrySubject(address.subscription);
 }
 
-function isMissing(cause: unknown): boolean {
-	return (
-		isApiError(cause, JetStreamApiCodes.StreamNotFound) ||
-		isApiError(cause, JetStreamApiCodes.ConsumerNotFound)
-	);
-}
-
-async function unlessMissing<T>(
-	read: () => Promise<T>,
-): Promise<T | undefined> {
+/** Creates a stream or a consumer. One that is there already counts as created, whatever its settings. */
+async function ensured(create: () => Promise<unknown>): Promise<void> {
 	try {
-		return await read();
+		await untilAnswered(create);
 	} catch (cause) {
-		if (isMissing(cause)) return undefined;
-		throw cause;
+		if (
+			!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS) &&
+			!isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)
+		)
+			throw cause;
 	}
 }
 
@@ -549,12 +542,4 @@ async function ignoringMissing(remove: () => Promise<unknown>): Promise<void> {
 	} catch (cause) {
 		if (!isMissing(cause)) throw cause;
 	}
-}
-
-function isLostWrite(cause: unknown): boolean {
-	return isApiError(cause, JetStreamApiCodes.StreamWrongLastSequence);
-}
-
-function isApiError(cause: unknown, code: number): boolean {
-	return cause instanceof JetStreamApiError && cause.code === code;
 }

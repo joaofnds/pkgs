@@ -20,8 +20,6 @@ import {
 } from "@joaofnds/flume";
 import {
 	ConsumerInfo,
-	JetStreamApiCodes,
-	JetStreamApiError,
 	JetStreamManager,
 	MsgRequest,
 	NextMsgRequest,
@@ -38,6 +36,7 @@ import {
 	lossRecordOf,
 	Totals,
 } from "./gap-record";
+import { isLostWrite, isMissing, unlessMissing } from "./jetstream-answers";
 import { LossRecordContendedError } from "./loss-record-contended-error";
 import {
 	consumerName,
@@ -126,11 +125,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 				instancePositionName(position),
 			);
 		} catch (cause) {
-			if (
-				!isApiError(cause, JetStreamApiCodes.ConsumerNotFound) &&
-				!isApiError(cause, JetStreamApiCodes.StreamNotFound)
-			)
-				throw cause;
+			if (!isMissing(cause)) throw cause;
 		}
 	}
 
@@ -142,7 +137,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 				this.purge(sweep, steps),
 			);
 		} catch (cause) {
-			if (isApiError(cause, JetStreamApiCodes.StreamWrongLastSequence)) return;
+			if (isLostWrite(cause)) return;
 			throw cause;
 		}
 
@@ -305,8 +300,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 				);
 				return;
 			} catch (cause) {
-				if (!isApiError(cause, JetStreamApiCodes.StreamWrongLastSequence))
-					throw cause;
+				if (!isLostWrite(cause)) throw cause;
 			}
 		}
 
@@ -470,23 +464,16 @@ function within({
 }
 
 /** The subscription's competing consumer, none when the subscription is broadcast or its consumer or stream is gone. */
-async function competingConsumer(
+function competingConsumer(
 	manager: JetStreamManager,
 	subscription: SubscriptionAddress,
 ): Promise<ConsumerInfo | undefined> {
-	try {
-		return await manager.consumers.info(
+	return unlessMissing(() =>
+		manager.consumers.info(
 			topicStreamName(subscription.topic),
 			consumerName(subscription),
-		);
-	} catch (cause) {
-		if (
-			isApiError(cause, JetStreamApiCodes.ConsumerNotFound) ||
-			isApiError(cause, JetStreamApiCodes.StreamNotFound)
-		)
-			return undefined;
-		throw cause;
-	}
+		),
+	);
 }
 
 /** How many messages the topic's parking holds on each subscription's subject, none while it has no parking. */
@@ -494,27 +481,19 @@ async function parkedBySubject(
 	manager: JetStreamManager,
 	topic: Topic,
 ): Promise<Readonly<Record<string, number>>> {
-	try {
-		const { state } = await manager.streams.info(parkingStreamName(topic), {
+	const parking = await unlessMissing(() =>
+		manager.streams.info(parkingStreamName(topic), {
 			subjects_filter: parkingSubjects(topic),
-		});
-		return state.subjects ?? {};
-	} catch (cause) {
-		if (isApiError(cause, JetStreamApiCodes.StreamNotFound)) return {};
-		throw cause;
-	}
+		}),
+	);
+	return parking?.state.subjects ?? {};
 }
 
-async function streamInfo(
+function streamInfo(
 	manager: JetStreamManager,
 	stream: string,
 ): Promise<StreamInfo | undefined> {
-	try {
-		return await manager.streams.info(stream);
-	} catch (cause) {
-		if (isApiError(cause, JetStreamApiCodes.StreamNotFound)) return undefined;
-		throw cause;
-	}
+	return unlessMissing(() => manager.streams.info(stream));
 }
 
 function serverTimeMs(info: StreamInfo): number {
@@ -742,8 +721,4 @@ function upperBounds(totals: Totals, lost: Losses): GapTotals {
 
 function atMost(count: number): GapCount {
 	return { count, bound: count === 0 ? "exact" : "atMost" };
-}
-
-function isApiError(cause: unknown, code: number): boolean {
-	return cause instanceof JetStreamApiError && cause.code === code;
 }

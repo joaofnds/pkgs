@@ -131,6 +131,24 @@ describe("NatsBroker on a three-server cluster", () => {
 		);
 	});
 
+	it("starts every instance that declares the same new topics at once", async () => {
+		const topics = Array.from({ length: 12 }, () => `orders.${random.id()}`);
+		const instances = topics.flatMap((topic) => [
+			instance(topic),
+			instance(topic),
+			instance(topic),
+			instance(topic),
+		]);
+
+		const starts = await Promise.allSettled(
+			instances.map((flume) => flume.start()),
+		);
+
+		expect(starts).toEqual(
+			instances.map(() => ({ status: "fulfilled", value: undefined })),
+		);
+	}, 60_000);
+
 	it("holds a retry of an emit still short of its quorum until the followers resume, and stores the event once", async () => {
 		const topic = `orders.${random.id()}`;
 		await instance(topic).declare();

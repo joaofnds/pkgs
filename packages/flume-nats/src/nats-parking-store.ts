@@ -11,14 +11,13 @@ import {
 	unlistedPosition,
 } from "@joaofnds/flume";
 import {
-	JetStreamApiCodes,
-	JetStreamApiError,
 	JetStreamManager,
 	MsgRequest,
 	NextMsgRequest,
 	StoredMsg,
 } from "@nats-io/jetstream";
 import { deleteParked } from "./delete-parked";
+import { isMissing } from "./jetstream-answers";
 import {
 	parkingStreamName,
 	parkingSubject,
@@ -175,11 +174,7 @@ async function nextStored(
 	} catch (cause) {
 		if (deniedPermission(cause))
 			throw new TopologyReadRefusedError("permission", cause);
-		if (
-			cause instanceof JetStreamApiError &&
-			cause.code === JetStreamApiCodes.StreamNotFound
-		)
-			return null;
+		if (isMissing(cause)) return null;
 
 		throw cause;
 	}
