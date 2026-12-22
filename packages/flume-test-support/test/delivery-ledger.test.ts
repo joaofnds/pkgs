@@ -1,30 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-	activateConsumer,
 	Broker,
-	Bytes,
 	Codec,
-	ConsumerTerms,
-	DeliveredMessage,
 	DeliveryMode,
-	DeliveryRoute,
 	EventId,
 	Flume,
-	Hold,
 	JsonCodec,
-	MAX_PUBLISH_DEADLINE_MS,
-	ParkingAddress,
-	ParkingStore,
-	PreparedConsumer,
 	PublishRefusedError,
 	PublishRejectedError,
 	PublishUnknownError,
-	RetentionSweep,
 	RetryPolicy,
-	RunningConsumer,
 	Subscription,
 	Topic,
-	TopologyStore,
 } from "@joaofnds/flume";
 import {
 	DEFAULT_LEASE_MS,
@@ -47,10 +34,19 @@ import { ReusedKeyError } from "../src/reused-key-error";
 import { UnquietLedgerError } from "../src/unquiet-ledger-error";
 import { UnresolvedEnrollmentError } from "../src/unresolved-enrollment-error";
 import { UnwatchedTopicError } from "../src/unwatched-topic-error";
+import { AckOnReceiptBroker } from "./ack-on-receipt-broker";
 import { anError } from "./an-error";
+import { emitPastDeadline } from "./emit-past-deadline";
+import { HeldBroker } from "./held-broker";
 import { HeldStoredEvents, StoredEventsHold } from "./held-stored-events";
+import { landHeldPublish } from "./land-held-publish";
+import { ledgerRecordCodec } from "./ledger-record-codec";
+import { RefusingBroker } from "./refusing-broker";
 import { rejectionOf } from "./rejection-of";
+import { RelabellingBroker } from "./relabelling-broker";
+import { ReplyLosingBroker } from "./reply-losing-broker";
 import { ServerStoredEvents } from "./server-stored-events";
+import { StoringReplyLosingBroker } from "./storing-reply-losing-broker";
 import { StubStoredEvents } from "./stub-stored-events";
 
 const STOP_CUTOFF_MS = 29_000;
@@ -60,226 +56,6 @@ const CHARGE = "charge";
 const ORDER = "order-1";
 const SECOND_ORDER = "order-2";
 const codec = new JsonCodec();
-
-abstract class ForwardingBroker implements Broker {
-	constructor(protected readonly inner: FakeBroker) {}
-
-	get connected(): boolean {
-		return this.inner.connected;
-	}
-
-	connect(signal: AbortSignal): Promise<void> {
-		return this.inner.connect(signal);
-	}
-
-	get topology(): TopologyStore {
-		return this.inner.topology;
-	}
-
-	get parking(): ParkingStore {
-		return this.inner.parking;
-	}
-
-	get retention(): RetentionSweep {
-		return this.inner.retention;
-	}
-
-	close(signal: AbortSignal): Promise<void> {
-		return this.inner.close(signal);
-	}
-
-	abstract publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void>;
-
-	prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, terms, deliver);
-	}
-
-	consume(
-		sub: Subscription,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<RunningConsumer> {
-		return this.inner.consume(sub, deliver);
-	}
-}
-
-class RefusingBroker extends ForwardingBroker {
-	constructor(
-		inner: FakeBroker,
-		private readonly failure: (eventId: EventId) => Error,
-	) {
-		super(inner);
-	}
-
-	publish(_topic: Topic, _body: Bytes, eventId: EventId): Promise<void> {
-		return Promise.reject(this.failure(eventId));
-	}
-}
-
-class ReplyLosingBroker extends ForwardingBroker {
-	constructor(
-		inner: FakeBroker,
-		private readonly lostReply: Error,
-	) {
-		super(inner);
-	}
-
-	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		await this.inner.publish(topic, body, eventId);
-		throw this.lostReply;
-	}
-}
-
-class StoringReplyLosingBroker extends ForwardingBroker {
-	constructor(
-		inner: FakeBroker,
-		private readonly server: FakeServer,
-		private readonly lostReply: Error,
-	) {
-		super(inner);
-	}
-
-	async publish(topic: Topic, body: Bytes): Promise<void> {
-		this.server.record(topic, body);
-		throw this.lostReply;
-	}
-}
-
-class AckOnReceiptBroker extends ForwardingBroker {
-	publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		return this.inner.publish(topic, body, eventId);
-	}
-
-	override prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, terms, async (message) => {
-			await message.ack();
-			await deliver(message);
-		});
-	}
-
-	override async consume(
-		sub: Subscription,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<RunningConsumer> {
-		return activateConsumer(
-			await this.prepare(
-				sub,
-				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
-				deliver,
-			),
-		);
-	}
-}
-
-class RelabelledMessage implements DeliveredMessage {
-	readonly topic: Topic;
-	readonly route: DeliveryRoute;
-	readonly id: string;
-	readonly body: Bytes;
-	readonly deliveryCount: number;
-	readonly storedAtMs: number;
-
-	constructor(
-		private readonly inner: DeliveredMessage,
-		readonly instanceId: string,
-	) {
-		this.topic = inner.topic;
-		this.route = inner.route;
-		this.id = inner.id;
-		this.body = inner.body;
-		this.deliveryCount = inner.deliveryCount;
-		this.storedAtMs = inner.storedAtMs;
-	}
-
-	park(destination: ParkingAddress, frame: Bytes): Promise<Hold> {
-		return this.inner.park(destination, frame);
-	}
-
-	ack(): Promise<void> {
-		return this.inner.ack();
-	}
-
-	nack(delayMs?: number): Promise<Hold> {
-		return this.inner.nack(delayMs);
-	}
-
-	extend(): Promise<Hold> {
-		return this.inner.extend();
-	}
-}
-
-class RelabellingBroker extends ForwardingBroker {
-	constructor(
-		inner: FakeBroker,
-		private readonly instanceId: string,
-	) {
-		super(inner);
-	}
-
-	publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		return this.inner.publish(topic, body, eventId);
-	}
-
-	override prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, terms, (message) =>
-			deliver(new RelabelledMessage(message, this.instanceId)),
-		);
-	}
-
-	override async consume(
-		sub: Subscription,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<RunningConsumer> {
-		return activateConsumer(
-			await this.prepare(
-				sub,
-				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
-				deliver,
-			),
-		);
-	}
-}
-
-class HeldBroker extends ForwardingBroker {
-	private readonly gate = Promise.withResolvers<void>();
-
-	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		await this.gate.promise;
-		await this.inner.publish(topic, body, eventId);
-	}
-
-	release(): void {
-		this.gate.resolve();
-	}
-}
-
-function ledgerRecordCodec(): Codec {
-	const records = new JsonCodec();
-	return {
-		decode: (bytes) => records.decode(bytes),
-		encodeInto(value, destination) {
-			if (
-				value === null ||
-				typeof value !== "object" ||
-				!("ledgerKey" in value)
-			)
-				throw new TypeError("Expected a ledger record");
-
-			return records.encodeInto(value, destination);
-		},
-	};
-}
 
 function route(
 	topic = ORDERS,
@@ -389,25 +165,6 @@ describe(DeliveryLedger, () => {
 	async function start(app: LedgerInstance): Promise<void> {
 		running.push(app.flume);
 		await app.flume.start();
-	}
-
-	/** Emits the order, holds its publish at the broker past the deadline, and returns once the emit has failed for it. */
-	async function emitPastDeadline(
-		app: TestInstance,
-	): Promise<{ readonly settled: Promise<void> }> {
-		app.broker.holdPublishes();
-		const settled = app.emit({ topic: ORDERS, key: ORDER });
-		settled.catch(() => {});
-		await app.broker.publishesHeld(1);
-		clock.advance(MAX_PUBLISH_DEADLINE_MS);
-		return { settled };
-	}
-
-	/** Lets the held publish reach the broker, and returns once each subscriber took it. */
-	async function land(app: TestInstance): Promise<void> {
-		app.broker.heldPublishes[0].confirm();
-		await app.broker.heldPublishes[0].settled;
-		await app.broker.idle();
 	}
 
 	it("shows the memory use the broker reports in an instance's status", async () => {
@@ -877,9 +634,13 @@ describe(DeliveryLedger, () => {
 			const app = instance();
 			app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			const emitted = await emitPastDeadline(app);
+			const emitted = await emitPastDeadline(
+				app,
+				{ topic: ORDERS, key: ORDER },
+				clock,
+			);
 			await read.reading;
-			await land(app);
+			await landHeldPublish(app.broker);
 			read.release();
 
 			await rejectionOf(emitted.settled);
@@ -905,13 +666,17 @@ describe(DeliveryLedger, () => {
 			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 			audit = app.subscribe({ topic: ORDERS, name: "audit" });
 			await start(app);
-			const emitted = await emitPastDeadline(app);
+			const emitted = await emitPastDeadline(
+				app,
+				{ topic: ORDERS, key: ORDER },
+				clock,
+			);
 			await rejectionOf(emitted.settled);
 		});
 
 		it("counts the event as lost until the broker is read again", async () => {
 			const read = storedEvents.hold();
-			await land(app);
+			await landHeldPublish(app.broker);
 			ledger.observe(committed(charge));
 			ledger.observe(committed(audit));
 
@@ -923,7 +688,7 @@ describe(DeliveryLedger, () => {
 
 		it("ends a waiting verification once the broker is read again", async () => {
 			const read = storedEvents.hold();
-			await land(app);
+			await landHeldPublish(app.broker);
 			ledger.observe(committed(charge));
 			ledger.observe(committed(audit));
 			const verified = ledger.verify({ within: 1_000 });
@@ -934,7 +699,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("names the subscriber whose effect is unobserved", async () => {
-			await land(app);
+			await landHeldPublish(app.broker);
 			ledger.observe(committed(charge));
 
 			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
@@ -943,7 +708,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("records the publish as found", async () => {
-			await land(app);
+			await landHeldPublish(app.broker);
 
 			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
 		});
@@ -961,11 +726,15 @@ describe(DeliveryLedger, () => {
 			const app = instance();
 			app.subscribe({ topic: ORDERS, name: CHARGE });
 			await start(app);
-			const emitted = await emitPastDeadline(app);
+			const emitted = await emitPastDeadline(
+				app,
+				{ topic: ORDERS, key: ORDER },
+				clock,
+			);
 			await rejectionOf(emitted.settled);
 			storedEvents.failReadsWith(unread);
 
-			await land(app);
+			await landHeldPublish(app.broker);
 
 			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
 				anError(LedgerEvidenceError, {
