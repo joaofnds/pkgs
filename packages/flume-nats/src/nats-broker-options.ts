@@ -45,7 +45,7 @@ export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
 		throw new InvalidFlumeConfigurationError({
 			field: "servers",
 			requirement:
-				"a non-empty list of URLs of one protocol, nats: or tls:, each naming a host",
+				"a non-empty list of URLs of one protocol, nats: or tls:, each naming a host and no credentials, which the authenticator option takes",
 		});
 	if (!isReplicaCount(replicas))
 		throw new InvalidFlumeConfigurationError({
@@ -78,8 +78,10 @@ function isServerList(servers: unknown): boolean {
 function protocolOf(server: unknown): string | undefined {
 	if (typeof server !== "string" || !URL.canParse(server)) return undefined;
 
-	const url = new URL(server);
-	return url.hostname === "" ? undefined : url.protocol;
+	const { protocol, hostname, username, password } = new URL(server);
+	if (hostname === "" || username !== "" || password !== "") return undefined;
+
+	return protocol;
 }
 
 function isReplicaCount(replicas: unknown): boolean {

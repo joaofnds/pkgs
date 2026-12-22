@@ -101,6 +101,16 @@ describe(natsBroker, () => {
 			"servers",
 		],
 		["an empty server", { servers: [""], replicas: 1 }, "servers"],
+		[
+			"a server that names a user",
+			{ servers: ["nats://billing@a:4222"], replicas: 1 },
+			"servers",
+		],
+		[
+			"a server that holds a password",
+			{ servers: ["nats://:secret@a:4222"], replicas: 1 },
+			"servers",
+		],
 		["no replica", { servers: ["nats://a:4222"], replicas: 0 }, "replicas"],
 		[
 			"more replicas than JetStream keeps",
