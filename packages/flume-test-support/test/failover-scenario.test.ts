@@ -3,7 +3,6 @@ import {
 	broadcastThresholdMs,
 	DeliveredMessage,
 	EventId,
-	Hold,
 	JsonCodec,
 	PublishRefusedError,
 	PublishUnknownError,
@@ -26,6 +25,7 @@ import { LostEventsError } from "../src/lost-events-error";
 import { tappedBroker } from "../src/tapped-broker";
 import { UnreplicatedDeliveryError } from "../src/unreplicated-delivery-error";
 import { anError } from "./an-error";
+import { overridingSettlements } from "./overriding-settlements";
 import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
@@ -43,36 +43,12 @@ function keyOf(message: DeliveredMessage): string {
 	return ledgerKeyOf(codec.decode(Envelope.parse(message.body).payload));
 }
 
-/** `message`, with the settlements `overrides` names replaced. */
-function overriding(
-	message: DeliveredMessage,
-	overrides: {
-		readonly ack?: () => Promise<void>;
-		readonly extend?: () => Promise<Hold>;
-	},
-): DeliveredMessage {
-	return {
-		invalidFrame: message.invalidFrame,
-		topic: message.topic,
-		route: message.route,
-		id: message.id,
-		body: message.body,
-		deliveryCount: message.deliveryCount,
-		storedAtMs: message.storedAtMs,
-		instanceId: message.instanceId,
-		park: (destination, frame) => message.park(destination, frame),
-		nack: (delayMs) => message.nack(delayMs),
-		extend: overrides.extend ?? (() => message.extend()),
-		ack: overrides.ack ?? (() => message.ack()),
-	};
-}
-
 /** `message`, whose acknowledgement never reaches the server and is kept in `lost` instead, as a claim's is on a primary whose replica never saw the claim. */
 function withLostAcknowledgement(
 	message: DeliveredMessage,
 	lost: DeliveredMessage[],
 ): DeliveredMessage {
-	return overriding(message, {
+	return overridingSettlements(message, {
 		ack: async () => {
 			lost.push(message);
 		},
@@ -203,7 +179,7 @@ function answeringStalledExtensionsFenced(
 
 			return tappedBroker(broker, {
 				delivered: (_sub, message) =>
-					overriding(message, {
+					overridingSettlements(message, {
 						extend: async () => {
 							if (!stalled) return message.extend();
 
@@ -325,7 +301,7 @@ describe(failoverScenario, () => {
 							if (message.deliveryCount > 1) return message;
 
 							handedBack.resolve(message);
-							return overriding(message, {
+							return overridingSettlements(message, {
 								ack: async () => {
 									await message.nack(0);
 								},
@@ -561,7 +537,7 @@ describe(failoverScenario, () => {
 
 							return tappedBroker(broker, {
 								delivered: (_sub, message) =>
-									overriding(message, {
+									overridingSettlements(message, {
 										ack: async () => {
 											throw new SettlementUnconfirmedError();
 										},
