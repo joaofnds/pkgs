@@ -611,6 +611,18 @@ export class FakeServer {
 		return positions;
 	}
 
+	/** How many of the subscription's deliveries the server holds pending, or of the given instance's for a broadcast one. */
+	pendingDeliveries(
+		subscription: SubscriptionAddress,
+		instanceId?: string,
+	): number {
+		const key =
+			instanceId === undefined
+				? subscription.key()
+				: instancePositionKey({ subscription, instanceId });
+		return this.groups.get(key)?.pending ?? 0;
+	}
+
 	/** Deletes one instance's broadcast position, and ends the consumer reading it as lost. */
 	deleteInstancePosition(position: InstancePosition): void {
 		this.removeGroup(instancePositionKey(position));

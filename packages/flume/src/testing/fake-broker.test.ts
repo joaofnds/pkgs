@@ -1674,6 +1674,60 @@ describe(FakeBroker, () => {
 			expect(restarted).toEqual([]);
 		});
 
+		describe("when counting the deliveries the server holds pending", () => {
+			const competing = subscription("charge", { slots: 1 });
+			const broadcast = subscription("refresh-cache", {
+				delivery: DeliveryMode.Broadcast,
+			});
+
+			async function heldOn(on: FakeBroker, to: Subscription) {
+				const held: DeliveredMessage[] = [];
+				await consume(on, to, (msg) => {
+					held.push(msg);
+					return new Promise<void>(() => {});
+				});
+				return held;
+			}
+
+			it("counts what a subscription was delivered and not what waits for a slot", async () => {
+				await heldOn(broker, competing);
+				await broker.publish(orders, Uint8Array.of(1), eventId);
+				await broker.publish(orders, Uint8Array.of(2), eventId);
+
+				expect(server.pendingDeliveries(competing)).toBe(1);
+			});
+
+			it("stops counting an acknowledged delivery", async () => {
+				const held = await heldOn(broker, competing);
+				await broker.publish(orders, Uint8Array.of(1), eventId);
+
+				await held[0].ack();
+
+				expect(server.pendingDeliveries(competing)).toBe(0);
+			});
+
+			it("counts a delivery handed back that waits to come again", async () => {
+				const held = await heldOn(broker, competing);
+				await broker.publish(orders, Uint8Array.of(1), eventId);
+
+				await held[0].nack(1_000);
+
+				expect(server.pendingDeliveries(competing)).toBe(1);
+			});
+
+			it("counts each instance's broadcast deliveries apart", async () => {
+				await heldOn(broker, broadcast);
+				await consumeOn(second, broadcast);
+				await broker.publish(orders, Uint8Array.of(1), eventId);
+				await second.idle();
+
+				expect([
+					server.pendingDeliveries(broadcast, INSTANCE),
+					server.pendingDeliveries(broadcast, SECOND_INSTANCE),
+				]).toEqual([1, 0]);
+			});
+		});
+
 		describe("when observing the broadcast positions of a topic", () => {
 			const broadcast = subscription("refresh-cache", {
 				delivery: DeliveryMode.Broadcast,

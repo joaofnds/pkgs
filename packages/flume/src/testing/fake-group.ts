@@ -75,6 +75,11 @@ export class FakeGroup {
 		return this.ready.filter(({ deliveryCount }) => deliveryCount === 1).length;
 	}
 
+	/** How many entries the group handed to a member and has not settled, those waiting to be handed out again included. */
+	get pending(): number {
+		return this.owed.size - this.undelivered;
+	}
+
 	/** Whether the group has yet to acknowledge the entry it was offered. */
 	owes(entryId: string): boolean {
 		return this.owed.has(entryId);
