@@ -5,29 +5,72 @@ import {
 	PublishRefusedError,
 	PublishUnknownError,
 	Retention,
+	SystemClock,
 	SystemRandom,
 	Topic,
+	TopicSweep,
 } from "@joaofnds/flume";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
-import { NatsCluster, outcomeOf } from "@joaofnds/flume-test-support";
-import { jetstreamManager } from "@nats-io/jetstream";
+import {
+	NatsCluster,
+	NatsClusterServer,
+	outcomeOf,
+} from "@joaofnds/flume-test-support";
+import {
+	JetStreamManager,
+	jetstream,
+	jetstreamManager,
+} from "@nats-io/jetstream";
+import { NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import {
 	parkingStreamName,
 	redriveStreamName,
 	TOPOLOGY_STREAM,
 	topicStreamName,
+	topicSubject,
 } from "../src/nats-names";
+import { NatsRetentionSweep } from "../src/nats-retention-sweep";
+import { JetStreamSession } from "../src/nats-topology-store";
 import { rejectionOf } from "./rejection-of";
 import { clusterObserver } from "./support/cluster-observer";
+import { StreamLeaders } from "./support/stream-leaders";
 
 const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
 const HOUR_MS = 60 * 60 * 1000;
+const SWEEP_PERIOD_MS = 60_000;
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 interface ApiRequest {
 	readonly subject: string;
 	readonly body: string;
+}
+
+function sessionThrough(
+	connection: NatsConnection,
+	manager: JetStreamManager,
+): JetStreamSession {
+	return {
+		connection,
+		manager,
+		client: jetstream(connection),
+		state: { connected: true },
+	};
+}
+
+/** A sweep of the topic that takes every message it holds. */
+function everythingOn(topic: Topic): TopicSweep {
+	return {
+		topic,
+		strategy: "window",
+		cutoffMs: systemClock.now().getTime() + HOUR_MS,
+		periodMs: SWEEP_PERIOD_MS,
+		signal: new AbortController().signal,
+		counted: () => {},
+		parkings: [],
+		expired: () => {},
+	};
 }
 
 describe("NatsBroker on a three-server cluster", () => {
@@ -88,6 +131,32 @@ describe("NatsBroker on a three-server cluster", () => {
 			retention: Retention.window({ maxAgeMs: HOUR_MS }),
 		});
 		return flume;
+	}
+
+	async function leadersOf(
+		stream: string,
+		connection: NatsConnection,
+	): Promise<StreamLeaders> {
+		return new StreamLeaders({
+			connection,
+			manager: await jetstreamManager(connection),
+			stream,
+			clock: systemClock,
+		});
+	}
+
+	function urlsWithout(excluded: NatsClusterServer): Promise<string[]> {
+		return Promise.all(
+			NatsCluster.servers
+				.filter((server) => server !== excluded)
+				.map((server) => cluster.url(server)),
+		);
+	}
+
+	/** Pauses the server until the returned value is disposed. */
+	async function pausing(server: NatsClusterServer): Promise<AsyncDisposable> {
+		await cluster.pause(server);
+		return { [Symbol.asyncDispose]: () => cluster.unpause(server) };
 	}
 
 	async function apiRequestsWhile(
@@ -189,6 +258,47 @@ describe("NatsBroker on a three-server cluster", () => {
 			replicas: [3, 3, 3, 3],
 		});
 	}, 60_000);
+
+	it.each([
+		{ which: "first", index: 0 },
+		{ which: "second", index: 1 },
+	])(
+		"sweeps nothing from a topic while its stream's $which follower leads one of its consumers and does not answer, and counts that consumer's loss once another leads it",
+		async ({ index }) => {
+			const topic = new Topic(`orders.${random.id()}`);
+			const stream = topicStreamName(topic);
+			await instance(topic.name).declare();
+			await using inspector = await clusterObserver(urls);
+			await jetstream(inspector).publish(topicSubject(topic), "");
+			const placement = await leadersOf(stream, inspector);
+			const leader = await placement.streamLeader();
+			const [paused] = NatsCluster.servers
+				.filter((server) => server !== leader)
+				.slice(index);
+			await placement.moveConsumer("billing__charge", paused);
+			for (const read of [parkingStreamName(topic), TOPOLOGY_STREAM])
+				await (await leadersOf(read, inspector)).moveStream(leader);
+			await using running = await clusterObserver(await urlsWithout(paused));
+			const leaders = await leadersOf(stream, running);
+			const manager = await jetstreamManager(running);
+			const session = sessionThrough(running, manager);
+			const retention = new NatsRetentionSweep(() => session);
+			await using _ = await pausing(paused);
+
+			const failure = await rejectionOf(retention.sweep(everythingOn(topic)));
+
+			const { state } = await manager.streams.info(stream);
+			await leaders.electedWithout(paused);
+			await retention.sweep(everythingOn(topic));
+			const [gap] = await retention.gaps(topic);
+			expect({
+				failure,
+				kept: state.messages,
+				neverDelivered: gap?.totals.neverDelivered.count,
+			}).toEqual({ failure: expect.any(Error), kept: 1, neverDelivered: 1 });
+		},
+		120_000,
+	);
 
 	it("holds a retry of an emit still short of its quorum until the followers resume, and stores the event once", async () => {
 		const topic = `orders.${random.id()}`;

@@ -6,9 +6,15 @@ import {
 } from "@joaofnds/flume-test-support";
 import { JetStreamManager } from "@nats-io/jetstream";
 import { NatsConnection, TimeoutError } from "@nats-io/transport-node";
+import { ConsumerListIncompleteError } from "../../src/consumer-list-incomplete-error";
+import { isApiError } from "../../src/jetstream-answers";
+import { listedConsumers } from "../../src/listed-consumers";
 
 /** How long the cluster may take to elect new leaders, one of its servers missing. An election took 5 to 13 s on this cluster when measured. */
 const ELECTED_WITHIN_MS = 20_000;
+
+/** The answer of a server that knows no leader for what the request names. */
+const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
 
 interface StepDownReply {
 	readonly success?: boolean;
@@ -34,23 +40,44 @@ export class StreamLeaders {
 		this.clock = props.clock;
 	}
 
+	async streamLeader(): Promise<NatsClusterServer> {
+		const info = await this.manager.streams.info(this.stream);
+		return clusterServer(info.cluster?.leader);
+	}
+
+	/** Has `server` lead the stream. */
+	async moveStream(server: NatsClusterServer): Promise<void> {
+		await this.move({
+			api: `STREAM.LEADER.STEPDOWN.${this.stream}`,
+			server,
+			leader: async () => {
+				const info = await this.manager.streams.info(this.stream);
+				return info.cluster?.leader;
+			},
+		});
+	}
+
+	/** Has `server` lead the consumer. */
+	async moveConsumer(
+		consumer: string,
+		server: NatsClusterServer,
+	): Promise<void> {
+		await this.move({
+			api: `CONSUMER.LEADER.STEPDOWN.${this.stream}.${consumer}`,
+			server,
+			leader: async () => {
+				const info = await this.manager.consumers.info(this.stream, consumer);
+				return info.cluster?.leader;
+			},
+		});
+	}
+
 	/** Has the stream's leader lead every consumer of the stream too, and returns that server. */
 	async gather(): Promise<NatsClusterServer> {
-		const info = await this.manager.streams.info(this.stream);
-		const leader = clusterServer(info.cluster?.leader);
+		const leader = await this.streamLeader();
+		for (const { name } of await listedConsumers(this.connection, this.stream))
+			await this.moveConsumer(name, leader);
 
-		for (const consumer of await this.manager.consumers
-			.list(this.stream)
-			.next())
-			if (consumer.cluster?.leader !== leader)
-				await this.stepDown(consumer.name, leader);
-
-		await pollUntil(
-			"the stream's leader leads each of its consumers",
-			async () => (await this.current()).every((server) => server === leader),
-			ELECTED_WITHIN_MS,
-			this.clock,
-		);
 		return leader;
 	}
 
@@ -70,30 +97,44 @@ export class StreamLeaders {
 	/** The server leading the stream, then each server leading one of its consumers. */
 	private async current(): Promise<(string | undefined)[]> {
 		const info = await answered(() => this.manager.streams.info(this.stream));
-		const consumers =
-			(await answered(() => this.manager.consumers.list(this.stream).next())) ??
-			[];
+		const consumers = await answered(() =>
+			listedConsumers(this.connection, this.stream),
+		);
+		if (consumers === undefined) return [undefined];
+
 		return [
 			info?.cluster?.leader,
 			...consumers.map((consumer) => consumer.cluster?.leader),
 		];
 	}
 
-	/** Asks the consumer's leader to hand its leadership to `preferred`, as an operator's step-down does. */
-	private async stepDown(
-		consumer: string,
-		preferred: NatsClusterServer,
-	): Promise<void> {
+	/** Asks the leader `leader` reads to hand its leadership to `server`, as an operator's step-down does, and returns once it has. */
+	private async move({
+		api,
+		server,
+		leader,
+	}: {
+		readonly api: string;
+		readonly server: NatsClusterServer;
+		readonly leader: () => Promise<string | undefined>;
+	}): Promise<void> {
+		if ((await leader()) === server) return;
+
 		const reply = (
 			await this.connection.request(
-				`$JS.API.CONSUMER.LEADER.STEPDOWN.${this.stream}.${consumer}`,
-				JSON.stringify({ placement: { preferred } }),
+				`$JS.API.${api}`,
+				JSON.stringify({ placement: { preferred: server } }),
 			)
 		).json<StepDownReply>();
 		if (reply.success !== true)
-			throw new Error(
-				`${consumer} did not step down: ${reply.error?.description}`,
-			);
+			throw new Error(`${api} was refused: ${reply.error?.description}`);
+
+		await pollUntil(
+			`${server} leads after ${api}`,
+			async () => (await answered(leader)) === server,
+			ELECTED_WITHIN_MS,
+			this.clock,
+		);
 	}
 }
 
@@ -108,12 +149,17 @@ function clusterServer(leader: string | undefined): NatsClusterServer {
 	return server;
 }
 
-/** What `read` returns, or `undefined` while the cluster has no leader to answer it. */
+/** What `read` returns, or `undefined` while a stream or a consumer it reads has no leader to answer it. */
 async function answered<T>(read: () => Promise<T>): Promise<T | undefined> {
 	try {
 		return await read();
 	} catch (error) {
-		if (error instanceof TimeoutError) return undefined;
+		if (
+			error instanceof TimeoutError ||
+			error instanceof ConsumerListIncompleteError ||
+			isApiError(error, SYSTEM_TEMPORARILY_UNAVAILABLE)
+		)
+			return undefined;
 		throw error;
 	}
 }
