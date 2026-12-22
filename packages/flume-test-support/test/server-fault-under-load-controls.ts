@@ -9,7 +9,7 @@ const LEASE_MS = 5_000;
 export function serverFaultUnderLoadControls(
 	server: FakeServer,
 	clock: FakeClock,
-	fault: () => Promise<void>,
+	fault: FaultUnderLoadControls["fault"],
 ): FaultUnderLoadControls {
 	return {
 		clock,

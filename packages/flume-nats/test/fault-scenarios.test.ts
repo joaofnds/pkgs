@@ -16,6 +16,8 @@ import {
 	pausedHolderScenario,
 	pollUntil,
 	revokedSubscriptionScenario,
+	severInFlight,
+	untilInFlight,
 } from "@joaofnds/flume-test-support";
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import {
@@ -119,9 +121,9 @@ describe("NatsBroker under the fault scenarios", () => {
 			storedEvents,
 			pending,
 			positions,
-			fault: async () => {
+			fault: async (requests) => {
 				proxy.refuseNew();
-				proxy.sever();
+				await severInFlight({ proxy, requests, clock: systemClock });
 				await elapsed(BLIP_MS, systemClock);
 				proxy.acceptNew();
 			},
@@ -155,10 +157,11 @@ describe("NatsBroker under the fault scenarios", () => {
 			storedEvents,
 			pending,
 			positions,
-			fault: async () => {
+			fault: async (requests) => {
 				const dialsBefore = dials;
 				const connectionsBefore = proxy.activeConnections;
 				proxy.silence();
+				await untilInFlight(requests, systemClock);
 				await pollUntil(
 					"the broker closes its half-open connection and dials again",
 					() =>
@@ -189,9 +192,9 @@ describe("NatsBroker under the fault scenarios", () => {
 			storedEvents,
 			pending,
 			positions,
-			fault: async () => {
+			fault: async (requests) => {
 				proxy.holdNew();
-				proxy.sever();
+				await severInFlight({ proxy, requests, clock: systemClock });
 				await pollUntil(
 					"the broker dials the peer that never answers",
 					() => proxy.connectionsHeld > 0,

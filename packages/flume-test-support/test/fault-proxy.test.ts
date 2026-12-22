@@ -7,116 +7,22 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import net from "node:net";
 import { SystemClock } from "@joaofnds/flume";
 import { FaultProxy } from "../src/fault-proxy";
 import { pollUntil } from "../src/poll-until";
+import { EchoClient } from "./echo-client";
+import { EchoServer } from "./echo-server";
 
 const clock = new SystemClock();
-
-class EchoServer {
-	private constructor(
-		private readonly server: net.Server,
-		readonly received: () => number,
-		readonly accepted: () => number,
-	) {}
-
-	static async start(): Promise<EchoServer> {
-		let bytes = 0;
-		let connections = 0;
-		const server = net.createServer((socket) => {
-			connections += 1;
-			socket.on("data", (chunk) => {
-				bytes += chunk.length;
-			});
-			socket.on("error", () => {});
-			socket.pipe(socket);
-		});
-		await new Promise<void>((resolve) =>
-			server.listen(0, "127.0.0.1", resolve),
-		);
-		return new EchoServer(
-			server,
-			() => bytes,
-			() => connections,
-		);
-	}
-
-	get url(): string {
-		const address = this.server.address();
-		if (address === null || typeof address === "string") {
-			throw new Error("echo server is not listening");
-		}
-		return `echo://127.0.0.1:${address.port}`;
-	}
-
-	async close(): Promise<void> {
-		await new Promise<void>((resolve) => this.server.close(() => resolve()));
-	}
-}
-
-class Client {
-	readonly closed: Promise<void>;
-	private didConnect = false;
-
-	private constructor(private readonly socket: net.Socket) {
-		socket.on("error", () => {});
-		socket.on("connect", () => {
-			this.didConnect = true;
-		});
-		this.closed = new Promise((resolve) => socket.on("close", () => resolve()));
-	}
-
-	static async connect(url: string): Promise<Client> {
-		const { hostname, port } = new URL(url);
-		const client = new Client(net.connect(Number(port), hostname));
-		await Promise.race([
-			new Promise((resolve) => client.socket.once("connect", resolve)),
-			client.closed,
-		]);
-		return client;
-	}
-
-	get connected(): boolean {
-		return this.didConnect;
-	}
-
-	async echo(text: string): Promise<string> {
-		return (await this.echoBytes(Buffer.from(text))).toString();
-	}
-
-	async echoBytes(bytes: Buffer): Promise<Buffer> {
-		const reply = new Promise<Buffer>((resolve) =>
-			this.socket.once("data", resolve),
-		);
-		const closed = this.closed.then(() => {
-			throw new Error("connection closed before the echo");
-		});
-		this.socket.write(bytes);
-		return Promise.race([reply, closed]);
-	}
-
-	send(text: string): void {
-		this.socket.write(text);
-	}
-
-	sendLast(text: string): void {
-		this.socket.end(text);
-	}
-
-	destroy(): void {
-		this.socket.destroy();
-	}
-}
 
 describe(FaultProxy, () => {
 	let upstream: EchoServer;
 	let proxy: FaultProxy;
-	const clients: Client[] = [];
+	const clients: EchoClient[] = [];
 	const movedUpstreams: EchoServer[] = [];
 
-	async function connect(): Promise<Client> {
-		const client = await Client.connect(proxy.url);
+	async function connect(): Promise<EchoClient> {
+		const client = await EchoClient.connect(proxy.url);
 		clients.push(client);
 		return client;
 	}
@@ -178,7 +84,7 @@ describe(FaultProxy, () => {
 			"holds a marker across reads ($name) until the upstream receives it on resume",
 			async ({ marker, prefix, suffix }) => {
 				const client = await connect();
-				const control = await Client.connect(upstream.url);
+				const control = await EchoClient.connect(upstream.url);
 				clients.push(control);
 				const stalled = proxy.stallOn(marker);
 				expect(await client.echoBytes(prefix)).toEqual(prefix);
@@ -210,7 +116,7 @@ describe(FaultProxy, () => {
 		it("holds what every connection sends until resume, then forwards it, a connection opened while stalled included", async () => {
 			const first = await connect();
 			const second = await connect();
-			const control = await Client.connect(upstream.url);
+			const control = await EchoClient.connect(upstream.url);
 			clients.push(control);
 			const before = upstream.received();
 
@@ -343,9 +249,9 @@ describe(FaultProxy, () => {
 			});
 			observed.refuseNew();
 
-			const first = await Client.connect(observed.url);
+			const first = await EchoClient.connect(observed.url);
 			await first.closed;
-			const second = await Client.connect(observed.url);
+			const second = await EchoClient.connect(observed.url);
 			await second.closed;
 
 			expect(dials).toBe(2);
@@ -440,7 +346,7 @@ describe(FaultProxy, () => {
 		it("forwards nothing a held connection sends", async () => {
 			proxy.holdNew();
 			const client = await connect();
-			const control = await Client.connect(upstream.url);
+			const control = await EchoClient.connect(upstream.url);
 			clients.push(control);
 			await pollUntil(
 				"the dial is held",

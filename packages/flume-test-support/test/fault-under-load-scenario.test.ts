@@ -8,10 +8,12 @@ import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { LostEventsError } from "../src/lost-events-error";
 import { ReportedGapError } from "../src/reported-gap-error";
+import { untilInFlight } from "../src/requests-in-flight";
 import { tappedBroker } from "../src/tapped-broker";
 import { anError } from "./an-error";
 import { DoublingJournal } from "./doubling-journal";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
+import { LateDeliveries } from "./late-deliveries";
 import { losingAcknowledgements } from "./losing-acknowledgements";
 import { losingOnePublish } from "./losing-one-publish";
 import { refusalsObserved } from "./refusals-observed";
@@ -20,6 +22,7 @@ import { repeatingDeliveries } from "./repeating-deliveries";
 import { runOnClock } from "./run-on-clock";
 import { serverFaultUnderLoadControls } from "./server-fault-under-load-controls";
 import { SettledRepeat } from "./settled-repeat";
+import { withholdingAnswers } from "./withholding-answers";
 
 const OUTAGE_MS = 100;
 /** Longer than a run whose emits are confirmed again at once takes to verify its effects. */
@@ -75,6 +78,70 @@ describe(faultUnderLoadScenario, () => {
 				confirmedAfterFault > 0,
 				effects,
 			]).toEqual([1, true, true, confirmedBeforeFault + confirmedAfterFault]);
+		});
+	});
+
+	describe("when only one event is delivered at first", () => {
+		it("starts the fault once several handlers run", async () => {
+			let running = 0;
+			const controls = serverFaultUnderLoadControls(server, clock, async () => {
+				running = deliveries.running;
+			});
+			const deliveries = new LateDeliveries(controls.broker, clock);
+
+			await runOnClock(
+				clock,
+				faultUnderLoadScenario({ ...controls, broker: deliveries.broker }),
+			);
+
+			expect(running).toBeGreaterThanOrEqual(3);
+		});
+	});
+
+	describe("when the broker stops answering during the fault", () => {
+		it("shows the fault the emits and acknowledgements that wait on an answer", async () => {
+			const answers = Promise.withResolvers<void>();
+			let withheld: Promise<void> | undefined;
+			let waited: readonly number[] = [];
+			const controls = serverFaultUnderLoadControls(
+				server,
+				clock,
+				async (requests) => {
+					withheld = answers.promise;
+					await untilInFlight(requests, clock);
+					waited = [requests.emits, requests.acknowledgements];
+					withheld = undefined;
+					answers.resolve();
+				},
+			);
+
+			await runOnClock(
+				clock,
+				faultUnderLoadScenario({
+					...controls,
+					broker: withholdingAnswers(controls.broker, () => withheld),
+				}),
+			);
+
+			expect(Math.min(...waited)).toBeGreaterThanOrEqual(3);
+		});
+	});
+
+	describe("when the broker answers during the fault", () => {
+		it("shows the fault no request in flight", async () => {
+			let waited: readonly number[] = [];
+			const controls = serverFaultUnderLoadControls(
+				server,
+				clock,
+				async (requests) => {
+					await elapsed(1, clock);
+					waited = [requests.emits, requests.acknowledgements];
+				},
+			);
+
+			await runOnClock(clock, faultUnderLoadScenario(controls));
+
+			expect(waited).toEqual([0, 0]);
 		});
 	});
 
@@ -202,6 +269,7 @@ describe(faultUnderLoadScenario, () => {
 	describe("when the fault ends the subscription", () => {
 		it("fails the run with the events it never handled", async () => {
 			const controls = serverFaultUnderLoadControls(server, clock, async () => {
+				await elapsed(1, clock);
 				const topic = new Topic(controls.topic);
 				for (const position of server.listSubscriptions(topic))
 					server.deletePosition(position);
@@ -272,13 +340,13 @@ describe(faultUnderLoadScenario, () => {
 		});
 	});
 
-	describe("when the fault loses acknowledgements", () => {
+	describe("when the fault loses acknowledgements for longer than a lease", () => {
 		it("accepts the events delivered again once their leases end", async () => {
 			let lost = false;
 			let repeats = 0;
 			const controls = serverFaultUnderLoadControls(server, clock, async () => {
 				lost = true;
-				await elapsed(OUTAGE_MS, clock);
+				await elapsed(controls.leaseMs + OUTAGE_MS, clock);
 				lost = false;
 			});
 			const losing = losingAcknowledgements(controls.broker, () => lost);

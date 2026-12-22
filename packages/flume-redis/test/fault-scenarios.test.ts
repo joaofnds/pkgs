@@ -19,6 +19,7 @@ import {
 	pausedHolderScenario,
 	pollUntil,
 	revokedSubscriptionScenario,
+	severInFlight,
 } from "@joaofnds/flume-test-support";
 import { createClient, SimpleError } from "redis";
 import { redisBroker } from "../src/index";
@@ -112,9 +113,9 @@ describe("RedisBroker under the fault scenarios", () => {
 			storedEvents,
 			pending,
 			positions,
-			fault: async () => {
+			fault: async (requests) => {
 				proxy.refuseNew();
-				proxy.sever();
+				await severInFlight({ proxy, requests, clock: systemClock });
 				await elapsed(BLIP_MS, systemClock);
 				proxy.acceptNew();
 			},
@@ -257,11 +258,11 @@ describe("RedisBroker under the fault scenarios", () => {
 			storedEvents,
 			pending,
 			positions,
-			fault: async () => {
+			fault: async (requests) => {
 				const connections = proxy.activeConnections;
 				const dialsBefore = dials;
 				proxy.holdNew();
-				proxy.sever();
+				await severInFlight({ proxy, requests, clock: systemClock });
 				await pollUntil(
 					"every connection dials again after its socket timeout",
 					() => dials - dialsBefore >= 2 * connections,

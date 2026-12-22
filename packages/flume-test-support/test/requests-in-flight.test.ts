@@ -1,0 +1,40 @@
+import { beforeEach, describe, expect, it } from "bun:test";
+import { FakeClock } from "@joaofnds/flume/testing";
+import { ConditionUnmetError } from "../src/condition-unmet-error";
+import { untilInFlight } from "../src/requests-in-flight";
+import { anError } from "./an-error";
+import { rejectionOf } from "./rejection-of";
+import { runOnClock } from "./run-on-clock";
+
+describe(untilInFlight, () => {
+	let clock: FakeClock;
+
+	beforeEach(() => {
+		clock = new FakeClock();
+	});
+
+	it("resolves once three emits and three acknowledgements wait on an answer", async () => {
+		const requests = { emits: 3, acknowledgements: 0 };
+		clock.after(1_000, () => {
+			requests.acknowledgements = 3;
+		});
+
+		await runOnClock(clock, untilInFlight(requests, clock));
+
+		expect(clock.monotonicNow()).toBeGreaterThanOrEqual(1_000);
+	});
+
+	it.each([
+		["emits", { emits: 2, acknowledgements: 3 }],
+		["acknowledgements", { emits: 3, acknowledgements: 2 }],
+	])(
+		"rejects when too few %s ever wait on an answer",
+		async (_kind, requests) => {
+			const failure = await rejectionOf(
+				runOnClock(clock, untilInFlight(requests, clock)),
+			);
+
+			expect(failure).toEqual(anError(ConditionUnmetError));
+		},
+	);
+});

@@ -12,6 +12,8 @@ export interface BrokerTaps {
 	delivered(sub: Subscription, message: DeliveredMessage): DeliveredMessage;
 	/** Takes each loss the instance recorded on the broker, once the broker holds it. */
 	lost?(subscription: SubscriptionAddress, resource: LostResource): void;
+	/** Takes each publish the instance asks for, and settles as the instance is to see it settle. */
+	publish?(send: () => Promise<void>): Promise<void>;
 	/** Takes each read the instance asks for of a topic's broadcast positions, and returns the observation it judges them by. */
 	observe?(
 		read: () => Promise<PositionObservation>,
@@ -54,7 +56,10 @@ export function tappedBroker(broker: Broker, taps: BrokerTaps): Broker {
 				retention.deleteInstancePosition(position),
 		},
 		close: (signal) => broker.close(signal),
-		publish: (topic, body, eventId) => broker.publish(topic, body, eventId),
+		publish: (topic, body, eventId) => {
+			const send = () => broker.publish(topic, body, eventId);
+			return taps.publish?.(send) ?? send();
+		},
 		prepare,
 	};
 }

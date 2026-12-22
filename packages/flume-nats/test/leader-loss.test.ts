@@ -5,6 +5,8 @@ import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import {
 	faultUnderLoadScenario,
 	NatsCluster,
+	pollUntil,
+	REQUESTS_CAUGHT,
 } from "@joaofnds/flume-test-support";
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/transport-node";
@@ -22,6 +24,8 @@ const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 const LEASE_MS = MIN_LEASE_MS;
+/** How long emits may take to pile up while the stream has no leader. No acknowledgement waits then, since the server refuses one at once while its consumer has no leader. */
+const EMITS_CAUGHT_WITHIN_MS = 10_000;
 
 describe("NatsBroker on a three-server cluster that loses the server leading a topic's stream and consumers", () => {
 	let cluster: NatsCluster;
@@ -61,7 +65,7 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 			storedEvents,
 			pending,
 			positions,
-			fault: async () => {
+			fault: async (requests) => {
 				const leaders = new StreamLeaders({
 					connection: inspector,
 					manager,
@@ -70,6 +74,12 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 				});
 				const killed = await leaders.gather();
 				await cluster.kill(killed);
+				await pollUntil(
+					"emits wait for a new leader",
+					() => requests.emits >= REQUESTS_CAUGHT,
+					EMITS_CAUGHT_WITHIN_MS,
+					systemClock,
+				);
 				await leaders.electedWithout(killed);
 			},
 		});

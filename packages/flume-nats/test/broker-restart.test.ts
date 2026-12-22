@@ -3,6 +3,7 @@ import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	FaultProxy,
 	faultUnderLoadScenario,
+	untilInFlight,
 } from "@joaofnds/flume-test-support";
 import { natsBroker } from "../src/index";
 import {
@@ -41,8 +42,11 @@ describe("NatsBroker across a restart of its server with its data", () => {
 			storedEvents: storedEventsIn((read) => server.withManager(read)),
 			pending: pendingIn((read) => server.withManager(read)),
 			positions: positionsIn((read) => server.withManager(read)),
-			fault: async () => {
+			fault: async (requests) => {
+				proxy.stall();
+				await untilInFlight(requests, systemClock);
 				await server.stop();
+				proxy.resume();
 				await server.start();
 				proxy.retarget(await server.url());
 			},

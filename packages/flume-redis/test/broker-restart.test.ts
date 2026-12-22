@@ -3,6 +3,7 @@ import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	FaultProxy,
 	faultUnderLoadScenario,
+	untilInFlight,
 } from "@joaofnds/flume-test-support";
 import { redisBroker } from "../src/index";
 import { pendingIn, positionsIn, storedEventsIn } from "./support/redis-reads";
@@ -37,8 +38,11 @@ describe("RedisBroker across a restart of its server with its data", () => {
 			storedEvents: storedEventsIn((read) => server.withClient(read)),
 			pending: pendingIn((read) => server.withClient(read)),
 			positions: positionsIn((read) => server.withClient(read)),
-			fault: async () => {
+			fault: async (requests) => {
+				proxy.stall();
+				await untilInFlight(requests, systemClock);
 				await server.stop();
+				proxy.resume();
 				await server.start();
 				proxy.retarget(await server.url());
 			},

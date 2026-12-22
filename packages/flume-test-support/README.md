@@ -237,31 +237,32 @@ const evidence = await faultUnderLoadScenario({
   broker: redisBroker({ url: proxy.url }),
   storedEvents,
   pending,
-  fault: async () => {
-    proxy.holdNew();
-    proxy.sever();
-    await pollUntil(
-      "the broker dials",
-      () => proxy.connectionsHeld > 0,
-      10_000,
-      clock,
-    );
+  positions,
+  fault: async (requests) => {
+    proxy.refuseNew();
+    await severInFlight({ proxy, requests, clock });
+    await elapsed(2_000, clock);
     proxy.acceptNew();
   },
 });
 ```
 
-The fault-under-load scenario emits every few milliseconds, runs `fault`, and
-requires an emit confirmed after it within `confirmAgainWithinMs` and every
-confirmed emit taking effect once within `deliverWithinMs`, which must exceed
-the lease. Its competing subscription's handler writes to an `EffectJournal`,
-one record per key with an id of its own, so a journal that writes twice fails
-the run with `multiple-effects`. The fault resolves once the broker serves
-again, and only then does the ledger ask `storedEvents` about a publish whose
-outcome came back unknown, since a stopped server or a stream with no leader
-serves no reads. A broadcast subscription runs beside it, and
-the run fails with `ReportedGapError` when `status().gaps` counts any message
-for either, which is how a broadcast position removed while its instance lived
+The fault-under-load scenario emits every few milliseconds, runs `fault` once
+several handlers run, and requires an emit confirmed after it within
+`confirmAgainWithinMs` and every confirmed emit taking effect once within
+`deliverWithinMs`, which must exceed the lease. A connection cut between two
+requests loses nothing, so the scenario hands the fault `requests`, the emits
+and the acknowledgements waiting on an answer. `severInFlight` stops the proxy's
+traffic, waits until several of both wait, and closes the connections. A fault
+that breaks the broker itself stalls the proxy first and calls `untilInFlight`.
+The scenario's competing subscription has a handler that writes to an
+`EffectJournal`, one record per key with an id of its own, so a journal that
+writes twice fails the run with `multiple-effects`. The fault resolves once the
+broker serves again, and only then does the ledger ask `storedEvents` about a
+publish whose outcome came back unknown, since a stopped server or a stream with
+no leader serves no reads. A broadcast subscription runs beside it, and the run
+fails with `ReportedGapError` when `status().gaps` counts any message for
+either, which is how a broadcast position removed while its instance lived
 shows: flume recreates the position, so no confirmed emit goes missing. A fault
 that keeps the instance off the broker past the broadcast threshold, three
 leases, removes the position by design, so such a test sets a lease long enough

@@ -44,11 +44,13 @@ import { HeldBroker } from "./held-broker";
 import { HeldStoredEvents, StoredEventsHold } from "./held-stored-events";
 import { landHeldPublish } from "./land-held-publish";
 import { ledgerRecordCodec } from "./ledger-record-codec";
+import { microtasksDrained } from "./microtasks-drained";
 import { microtasksPassed } from "./microtasks-passed";
 import { RefusingBroker } from "./refusing-broker";
 import { rejectionOf } from "./rejection-of";
 import { RelabellingBroker } from "./relabelling-broker";
 import { ReplyLosingBroker } from "./reply-losing-broker";
+import { runOnClock } from "./run-on-clock";
 import { ServerStoredEvents } from "./server-stored-events";
 import { StoringReplyLosingBroker } from "./storing-reply-losing-broker";
 import { StubStoredEvents } from "./stub-stored-events";
@@ -145,7 +147,7 @@ describe(DeliveryLedger, () => {
 	});
 
 	afterEach(async () => {
-		await Promise.all(running.map((flume) => flume.stop()));
+		await runOnClock(clock, Promise.all(running.map((flume) => flume.stop())));
 	});
 
 	function instance(
@@ -1019,12 +1021,12 @@ describe(DeliveryLedger, () => {
 			app.broker.failAcksWith(new Error("acknowledgement lost"));
 			await ledger.duringFault({}, async () => {
 				await app.emit({ topic: ORDERS, key: ORDER });
-				await app.broker.idle();
+				await microtasksDrained();
 			});
 			clock.advance(DEFAULT_LEASE_MS);
-			await app.broker.idle();
+			await microtasksDrained();
 			clock.advance(DEFAULT_LEASE_MS);
-			await app.broker.idle();
+			await microtasksDrained();
 		});
 
 		it("parks the ledger's synthetic payload", () => {
@@ -1087,8 +1089,13 @@ describe(DeliveryLedger, () => {
 
 		async function emitted(): Promise<void> {
 			await app.emit({ topic: ORDERS, key: ORDER });
-			await app.broker.idle();
+			await microtasksDrained();
 			ledger.observe(committed(charge));
+		}
+
+		async function deliveredAgain(): Promise<void> {
+			void deliverPublished(app.broker);
+			await microtasksDrained();
 		}
 
 		function repeated() {
@@ -1103,7 +1110,7 @@ describe(DeliveryLedger, () => {
 			await emitted();
 			await ledger.duringFault({}, async () => {});
 
-			await deliverPublished(app.broker);
+			await deliveredAgain();
 
 			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
 				repeated(),
@@ -1120,7 +1127,7 @@ describe(DeliveryLedger, () => {
 				async () => {},
 			);
 
-			await deliverPublished(app.broker);
+			await deliveredAgain();
 
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
@@ -1155,7 +1162,7 @@ describe(DeliveryLedger, () => {
 			await emitted();
 			await ledger.duringFault({}, async () => {});
 
-			await deliverPublished(app.broker);
+			await deliveredAgain();
 
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
@@ -1225,7 +1232,7 @@ describe(DeliveryLedger, () => {
 			await emitted();
 			await ledger.duringFault({ holdsSettled: () => true }, async () => {});
 
-			await deliverPublished(app.broker);
+			await deliveredAgain();
 
 			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
 				repeated(),
@@ -1236,10 +1243,10 @@ describe(DeliveryLedger, () => {
 			await emitted();
 			await ledger.duringFault({ holdsSettled: () => false }, async () => {});
 			app.broker.failAcksWith(new Error("acknowledgement lost"));
-			await deliverPublished(app.broker);
+			await deliveredAgain();
 			await ledger.duringFault({}, async () => {});
 
-			await deliverPublished(app.broker);
+			await deliveredAgain();
 
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
@@ -1247,7 +1254,7 @@ describe(DeliveryLedger, () => {
 		it("reports a repeat of a delivery made and settled while the fault ran", async () => {
 			await ledger.duringFault({}, emitted);
 
-			await deliverPublished(app.broker);
+			await deliveredAgain();
 
 			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
 				repeated(),
@@ -1259,8 +1266,8 @@ describe(DeliveryLedger, () => {
 
 			await ledger.duringFault({}, async () => {
 				await emitted();
-				await deliverPublished(app.broker);
-				await deliverPublished(app.broker);
+				await deliveredAgain();
+				await deliveredAgain();
 			});
 
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
@@ -1270,7 +1277,7 @@ describe(DeliveryLedger, () => {
 			app.broker.failAcksWith(new Error("acknowledgement lost"));
 			await ledger.duringFault({}, emitted);
 
-			await deliverPublished(app.broker);
+			await deliveredAgain();
 
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
@@ -1278,9 +1285,9 @@ describe(DeliveryLedger, () => {
 		it("reports a second repeat once the fault is over, though none was settled", async () => {
 			app.broker.failAcksWith(new Error("acknowledgement lost"));
 			await ledger.duringFault({}, emitted);
-			await deliverPublished(app.broker);
+			await deliveredAgain();
 
-			await deliverPublished(app.broker);
+			await deliveredAgain();
 
 			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
 				repeated(),
@@ -1295,7 +1302,7 @@ describe(DeliveryLedger, () => {
 			);
 			await emitted();
 
-			await deliverPublished(app.broker);
+			await deliveredAgain();
 
 			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
 				repeated(),

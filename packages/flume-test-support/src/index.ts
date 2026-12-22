@@ -89,12 +89,15 @@ export {
 	holdRedisRepliesFrom,
 } from "./redis-reply-hold";
 export { ReportedGapError } from "./reported-gap-error";
+export type { RequestsInFlight } from "./requests-in-flight";
+export { REQUESTS_CAUGHT, untilInFlight } from "./requests-in-flight";
 export { ReusedKeyError } from "./reused-key-error";
 export type {
 	RevokedSubscriptionControls,
 	RevokedSubscriptionEvidence,
 } from "./revoked-subscription-scenario";
 export { revokedSubscriptionScenario } from "./revoked-subscription-scenario";
+export { severInFlight } from "./sever-in-flight";
 export type { StoredEvent, StoredEvents } from "./stored-events";
 export { UnnamedConnectionError } from "./unnamed-connection-error";
 export { UnquietLedgerError } from "./unquiet-ledger-error";
