@@ -309,7 +309,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	},
 	"settles each delivery across successive consumer lifetimes on one broker": {
 		decorator: () => (healthy) => new AckSettlesNothing(healthy),
-		failsOn: "each lifetime handles only its own event",
+		failsOn: "the last consumer receives nothing an earlier one settled",
 	},
 	"keeps a delivery from redelivery while its handler runs past the lease": {
 		decorator: () => (healthy) => new ExtendsNothing(healthy),

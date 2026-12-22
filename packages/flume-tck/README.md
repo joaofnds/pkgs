@@ -119,8 +119,9 @@ next start, and a subscription new to a topic whose stream was deleted ends as
 `lost` at its first start.
 
 Routing and lifetimes: competing consumers of one subscription split its work,
-each independent subscription receives every event, and successive consumer
-lifetimes on one broker each settle their own deliveries.
+each independent subscription receives every event, and a delivery settled in one of
+several successive consumer lifetimes on one broker never returns, even once its
+lease would have ended.
 
 Adapter-specific behavior, such as Redis pending entries or JetStream
 acknowledgement floors, is tested in the adapter's own package.
