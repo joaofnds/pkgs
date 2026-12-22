@@ -106,7 +106,7 @@ class FaultUnderLoadRun {
 		);
 		const producer = new SteadyProducer(
 			this.app,
-			this.controls.topic,
+			{ topic: this.controls.topic, allowLoss: false },
 			this.controls.clock,
 		);
 

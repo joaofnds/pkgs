@@ -18,6 +18,7 @@ import { anError } from "./an-error";
 import { answeringStalledExtensionsFenced } from "./answering-stalled-extensions-fenced";
 import { keepingHolderDeliveries } from "./keeping-holder-deliveries";
 import { keyOfMessage } from "./key-of-message";
+import { losingOnePublish } from "./losing-one-publish";
 import { overridingSettlements } from "./overriding-settlements";
 import { publishingAfterFailover } from "./publishing-after-failover";
 import { rejectionOf } from "./rejection-of";
@@ -276,6 +277,27 @@ describe(failoverScenario, () => {
 			expect(failure).toEqual(
 				anError(ConditionUnmetError, { withinMs: leaseMs }),
 			);
+		});
+	});
+
+	describe("when an emit that was never confirmed reaches one subscription and dies with the old primary", () => {
+		it("owes it to no subscription", async () => {
+			const controls = serverFailoverControls(server, clock);
+			let replicating = true;
+
+			const evidence = await runOnClock(
+				clock,
+				failoverScenario({
+					...controls,
+					broker: (role) =>
+						losingOnePublish(controls.broker(role), server, () => !replicating),
+					stopReplication: async () => {
+						replicating = false;
+					},
+				}),
+			);
+
+			expect(evidence.held.effects).toBe(1);
 		});
 	});
 

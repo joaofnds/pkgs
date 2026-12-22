@@ -9,6 +9,7 @@ import { LostEventsError } from "../src/lost-events-error";
 import { ReportedGapError } from "../src/reported-gap-error";
 import { anError } from "./an-error";
 import { DoublingJournal } from "./doubling-journal";
+import { losingOnePublish } from "./losing-one-publish";
 import { refusalsObserved } from "./refusals-observed";
 import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
@@ -159,6 +160,36 @@ describe(faultUnderLoadScenario, () => {
 
 			expect(reads).toEqual(expect.arrayContaining(["after it"]));
 			expect(reads).not.toContain("during the fault");
+		});
+	});
+
+	describe("when an emit that came back unknown reaches one subscription and the broker then lacks it", () => {
+		it("fails the run with the subscription it never reached", async () => {
+			let faulted = false;
+			const controls = serverFaultUnderLoadControls(server, clock, async () => {
+				faulted = true;
+			});
+
+			const failure = await rejectionOf(
+				runOnClock(
+					clock,
+					faultUnderLoadScenario({
+						...controls,
+						broker: losingOnePublish(controls.broker, server, () => faulted),
+					}),
+				),
+			);
+
+			expect(failure).toEqual(
+				anError(LostEventsError, {
+					missing: new Map([
+						[
+							'"receipt" on "orders" in "fault-under-load"',
+							[expect.any(String)],
+						],
+					]),
+				}),
+			);
 		});
 	});
 

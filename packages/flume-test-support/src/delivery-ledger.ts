@@ -52,6 +52,8 @@ export type LedgerPublishOutcome =
 
 export interface LedgerEmitOptions {
 	readonly allowRedelivery?: boolean;
+	/** Lets the broker lose the event while its outcome is unknown, as a primary that dies before its replica holds the event does. An event the broker holds no longer is then owed to no subscription, even after one handled it, so its topic must keep what its subscriptions acknowledged. */
+	readonly allowLoss?: boolean;
 	readonly payload?: unknown;
 	readonly classifyFailure?: (
 		error: unknown,
@@ -88,6 +90,7 @@ interface Emission extends LedgerEmission {
 	readonly eventId: string;
 	readonly order: number;
 	readonly allowRedelivery: boolean;
+	readonly allowLoss: boolean;
 	outcome: LedgerPublishOutcome;
 	deliveries: number;
 }
@@ -292,6 +295,7 @@ export class DeliveryLedger {
 			outcome: "pending",
 			deliveries: 0,
 			allowRedelivery: options.allowRedelivery ?? false,
+			allowLoss: options.allowLoss ?? false,
 		};
 		this.emissions.set(id, emission);
 		this.changed();
@@ -307,8 +311,8 @@ export class DeliveryLedger {
 			try {
 				const outcome =
 					options.classifyFailure?.(error) ?? publishOutcome(error);
-				emission.outcome =
-					outcome === "unknown" ? await this.readStored(emission) : outcome;
+				if (outcome === "unknown") await this.settleUnknown(emission);
+				else emission.outcome = outcome;
 			} catch (resolutionError) {
 				emission.outcome = "unknown";
 				throw new AggregateError(
@@ -323,26 +327,32 @@ export class DeliveryLedger {
 		}
 	}
 
-	/** Whether the broker stores an emit whose publish came back unknown. The write may still land after a read that finds nothing, so such a read stands only when no delivery came while it ran. */
-	private async readStored(emission: Emission): Promise<"found" | "unknown"> {
-		const { topic, eventId } = emission;
+	/** Settles an emit whose publish came back unknown by whether the broker stored its event. A delivery shows that it did, and settles the emit unless the broker may have lost the event since. The write may still land after a read that finds nothing, so such a read stands only when no delivery came while it ran. */
+	private async settleUnknown(emission: Emission): Promise<void> {
+		const { topic, eventId, allowLoss } = emission;
 		let deliveries: number;
 		do {
 			deliveries = emission.deliveries;
-			if (await this.storedEvents.has({ topic, eventId })) return "found";
+			if (
+				(deliveries > 0 && !allowLoss) ||
+				(await this.storedEvents.has({ topic, eventId }))
+			) {
+				emission.outcome = "found";
+				return;
+			}
 		} while (emission.deliveries > deliveries);
 
-		return "unknown";
+		emission.outcome = "unknown";
 	}
 
-	/** Reads the broker again for an emit an earlier read did not find, since its delivery shows that the write has landed. */
+	/** Settles again an emit an earlier read did not find, since its delivery shows that the write has landed. */
 	private async settleDelivered(
 		emission: Emission,
 		destination: LedgerDestination,
 	): Promise<void> {
 		emission.outcome = "pending";
 		try {
-			emission.outcome = await this.readStored(emission);
+			await this.settleUnknown(emission);
 		} catch (error) {
 			this.fail(
 				{ destination, key: emission.key, problem: "unsettled-outcome" },

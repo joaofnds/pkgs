@@ -41,6 +41,7 @@ import { HeldBroker } from "./held-broker";
 import { HeldStoredEvents, StoredEventsHold } from "./held-stored-events";
 import { landHeldPublish } from "./land-held-publish";
 import { ledgerRecordCodec } from "./ledger-record-codec";
+import { microtasksPassed } from "./microtasks-passed";
 import { RefusingBroker } from "./refusing-broker";
 import { rejectionOf } from "./rejection-of";
 import { RelabellingBroker } from "./relabelling-broker";
@@ -594,66 +595,147 @@ describe(DeliveryLedger, () => {
 		});
 	});
 
-	describe("when an unknown publish reaches one subscriber and the broker then loses it", () => {
+	describe("when an unknown publish reached its subscribers and the broker holds it no longer", () => {
+		let app: TestInstance;
+		let charge: LedgerDestination;
+
 		beforeEach(async () => {
 			ledger = new DeliveryLedger({
 				clock,
 				random: new FakeRandom(),
 				storedEvents: new StubStoredEvents(),
 			});
-			const app = instance({
+			app = instance({
 				wrap: (inner) =>
 					new ReplyLosingBroker(inner, new Error("lost publish reply")),
 			});
-			const charge = app.subscribe({ topic: ORDERS, name: CHARGE });
+			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 			app.subscribe({ topic: ORDERS, name: "audit" });
 			await start(app);
+		});
+
+		it("names the subscriber whose effect is unobserved", async () => {
 			await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
 			await app.broker.idle();
 			ledger.observe(committed(charge));
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				missingAt(AUDIT_LABEL, [ORDER]),
+			);
 		});
 
-		it("records the outcome as unknown", () => {
-			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("unknown");
-		});
+		it("expects no evidence from the other subscriber of an emit that allows the loss", async () => {
+			await rejectionOf(
+				app.emit({ topic: ORDERS, key: ORDER }, { allowLoss: true }),
+			);
+			await app.broker.idle();
+			ledger.observe(committed(charge));
 
-		it("expects no evidence from the other subscriber", async () => {
 			expect(await ledger.verify({ within: 0 })).toBeUndefined();
 		});
 	});
 
 	describe("when an unknown publish lands while the broker read runs", () => {
-		it("records the publish as found", async () => {
-			const storedEvents = new HeldStoredEvents(new ServerStoredEvents(server));
-			const read = storedEvents.hold();
-			ledger = new DeliveryLedger({
-				clock,
-				random: new FakeRandom(),
-				storedEvents,
-			});
-			const app = instance();
-			app.subscribe({ topic: ORDERS, name: CHARGE });
+		it.each([{ allowLoss: false }, { allowLoss: true }])(
+			"records the publish as found, with %o",
+			async (options) => {
+				const storedEvents = new HeldStoredEvents(
+					new ServerStoredEvents(server),
+				);
+				const read = storedEvents.hold();
+				ledger = new DeliveryLedger({
+					clock,
+					random: new FakeRandom(),
+					storedEvents,
+				});
+				const app = instance();
+				app.subscribe({ topic: ORDERS, name: CHARGE });
+				await start(app);
+				const emitted = await emitPastDeadline(
+					app,
+					{ topic: ORDERS, key: ORDER },
+					clock,
+					options,
+				);
+				await read.reading;
+				await landHeldPublish(app.broker);
+				read.release();
+
+				await rejectionOf(emitted.settled);
+
+				expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
+			},
+		);
+	});
+
+	describe("when an unknown publish lands as a broker read answers that it found nothing", () => {
+		it.each([0, 1, 2, 3, 4, 5, 6])(
+			"records the publish as found, %i microtasks after the answer",
+			async (microtasks) => {
+				const storedEvents = new HeldStoredEvents(
+					new ServerStoredEvents(server),
+				);
+				const read = storedEvents.hold();
+				ledger = new DeliveryLedger({
+					clock,
+					random: new FakeRandom(),
+					storedEvents,
+				});
+				const app = instance();
+				app.subscribe({ topic: ORDERS, name: CHARGE });
+				await start(app);
+				const emitted = await emitPastDeadline(
+					app,
+					{ topic: ORDERS, key: ORDER },
+					clock,
+				);
+				await read.reading;
+
+				read.release();
+				await microtasksPassed(microtasks);
+				await landHeldPublish(app.broker);
+				await rejectionOf(emitted.settled);
+
+				expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
+			},
+		);
+	});
+
+	describe("when an unknown publish lands after a broker read that found nothing", () => {
+		let app: TestInstance;
+		let charge: LedgerDestination;
+
+		beforeEach(async () => {
+			app = instance();
+			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
+			app.subscribe({ topic: ORDERS, name: "audit" });
 			await start(app);
 			const emitted = await emitPastDeadline(
 				app,
 				{ topic: ORDERS, key: ORDER },
 				clock,
 			);
-			await read.reading;
-			await landHeldPublish(app.broker);
-			read.release();
-
 			await rejectionOf(emitted.settled);
+			await landHeldPublish(app.broker);
+		});
 
+		it("names the subscriber whose effect is unobserved", async () => {
+			ledger.observe(committed(charge));
+
+			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+				missingAt(AUDIT_LABEL, [ORDER]),
+			);
+		});
+
+		it("records the publish as found", () => {
 			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
 		});
 	});
 
-	describe("when an unknown publish lands after a broker read that found nothing", () => {
+	describe("when an unknown publish that allows its loss lands after a broker read that found nothing", () => {
 		let storedEvents: HeldStoredEvents;
 		let app: TestInstance;
 		let charge: LedgerDestination;
-		let audit: LedgerDestination;
 
 		beforeEach(async () => {
 			storedEvents = new HeldStoredEvents(new ServerStoredEvents(server));
@@ -664,12 +746,12 @@ describe(DeliveryLedger, () => {
 			});
 			app = instance();
 			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
-			audit = app.subscribe({ topic: ORDERS, name: "audit" });
 			await start(app);
 			const emitted = await emitPastDeadline(
 				app,
 				{ topic: ORDERS, key: ORDER },
 				clock,
+				{ allowLoss: true },
 			);
 			await rejectionOf(emitted.settled);
 		});
@@ -678,10 +760,9 @@ describe(DeliveryLedger, () => {
 			const read = storedEvents.hold();
 			await landHeldPublish(app.broker);
 			ledger.observe(committed(charge));
-			ledger.observe(committed(audit));
 
 			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
-				anError(LostEventsError),
+				missingAt(CHARGE_LABEL, [ORDER]),
 			);
 			read.release();
 		});
@@ -690,21 +771,11 @@ describe(DeliveryLedger, () => {
 			const read = storedEvents.hold();
 			await landHeldPublish(app.broker);
 			ledger.observe(committed(charge));
-			ledger.observe(committed(audit));
 			const verified = ledger.verify({ within: 1_000 });
 
 			read.release();
 
 			expect(await verified).toBeUndefined();
-		});
-
-		it("names the subscriber whose effect is unobserved", async () => {
-			await landHeldPublish(app.broker);
-			ledger.observe(committed(charge));
-
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
-				missingAt(AUDIT_LABEL, [ORDER]),
-			);
 		});
 
 		it("records the publish as found", async () => {
@@ -714,7 +785,7 @@ describe(DeliveryLedger, () => {
 		});
 	});
 
-	describe("when the broker read after an unknown publish landed fails", () => {
+	describe("when the broker read after an unknown publish that allows its loss landed fails", () => {
 		it("fails the verification with the read's failure", async () => {
 			const unread = new Error("broker unreachable");
 			const storedEvents = new StubStoredEvents();
@@ -730,6 +801,7 @@ describe(DeliveryLedger, () => {
 				app,
 				{ topic: ORDERS, key: ORDER },
 				clock,
+				{ allowLoss: true },
 			);
 			await rejectionOf(emitted.settled);
 			storedEvents.failReadsWith(unread);

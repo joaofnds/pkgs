@@ -118,8 +118,8 @@ key for each operation. A successful publish is `confirmed`. A
 `rejected`. Every other failure, a `PublishUnknownError` among them, is
 `unknown`, and an `unknown` publish whose event the broker read in
 `storedEvents` finds is `found`. The write can still land after a read that found
-nothing, so the ledger reads the broker again once such an event is delivered.
-Until the publish and those reads settle, it is `pending`. The fixture may
+nothing, so a later delivery of its event makes it `found` too. Until the
+publish and that read settle, it is `pending`. The fixture may
 supply `classifyFailure` on an emit when it has independent evidence for a
 classification. `outcome({ topic, key })` exposes the result.
 
@@ -154,10 +154,16 @@ effect still fail. `counts(destination, key)` reports each category.
 
 `storedEvents` reads the broker apart from flume. When a publish fails with an
 unknown outcome, the ledger asks it whether the event was stored, and counts a
-stored event as one that must reach its effect. An event the broker does not hold is
-owed to no subscription, even after one of them handled it, since a broker that loses
-an event it never confirmed breaks no promise. When the read that follows a delivery
-fails, `verify` fails with the problem `unsettled-outcome`.
+stored event as one that must reach its effect. A delivery shows that the event was
+stored as well, even when the broker holds it no longer, since a topic may delete what
+every subscription acknowledged.
+
+A broker that loses an event it never confirmed breaks no promise. Where the fault can
+do that, as a primary that dies before its replica holds the event does, emit with
+`allowLoss`. An event the broker does not hold is then owed to no subscription, even
+after one of them handled it, and the ledger reads the broker again after each delivery
+to tell. The topic must keep acknowledged events for that read to mean anything. When
+that read fails, `verify` fails with the problem `unsettled-outcome`.
 
 ## Fault scenarios
 

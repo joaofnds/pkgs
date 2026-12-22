@@ -241,7 +241,7 @@ class FailoverRun {
 	private async loadFrom(claimant: LedgerInstance): Promise<SteadyProducer> {
 		const producer = new SteadyProducer(
 			claimant,
-			this.controls.topic,
+			{ topic: this.controls.topic, allowLoss: true },
 			this.controls.clock,
 		);
 		this.producer = producer;
