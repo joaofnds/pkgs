@@ -84,6 +84,7 @@ import {
 } from "redis";
 import { ACKNOWLEDGED_TRIM_PERIOD_MS } from "../src/acknowledged-trim";
 import { ParkWaitExceededError, redisBroker } from "../src/index";
+import { REDELIVERY_CHECK_PERIOD_MS } from "../src/redelivery-check";
 import {
 	READ_SOCKET_TIMEOUT_MS,
 	RedisConnection,
@@ -2345,6 +2346,44 @@ describe("RedisBroker", () => {
 			expect(await pending(topic)).toBe(0);
 		});
 
+		it("asks for claims and redrives once a second while its topic holds a backlog, and otherwise only for new entries", async () => {
+			const topic = uniqueTopic();
+			const broker = await connectedBroker(flumeInstance(new FakeClock()));
+			const declared = declaration(topic, 1);
+			await new Declarer(broker.topology).declare(declared);
+			const [sub] = declared.subscriptions;
+			await publishEach(broker, topic, ["e-1", "e-2", "e-3", "e-4"]);
+			let acknowledged = 0;
+
+			const commands = await monitored(inspector, async () => {
+				consumers.push(
+					await consume(broker, sub, async (msg) => {
+						await msg.ack();
+						acknowledged++;
+					}),
+				);
+				await pollUntil(
+					"the backlog is acknowledged",
+					() => acknowledged === 4,
+					10_000,
+					systemClock,
+				);
+			});
+
+			const redrive = redriveStreamKey(sub);
+			expect(
+				commands
+					.filter(
+						({ args }) => args[0] === "XPENDING" || args.includes(redrive),
+					)
+					.map(({ args }) => [args[0], args.includes(redrive)]),
+			).toEqual([
+				["XPENDING", true],
+				["XPENDING", false],
+				["XREADGROUP", true],
+			]);
+		});
+
 		describe("when its topic removes what every subscription acknowledged", () => {
 			async function acknowledgedOnce(
 				broker: Broker,
@@ -2518,8 +2557,12 @@ describe("RedisBroker", () => {
 		});
 
 		describe("when a delivery has idled past its lease", () => {
-			async function subscribed(topic: Topic, slots?: number) {
-				const broker = await connectedBroker();
+			async function subscribed(
+				topic: Topic,
+				slots?: number,
+				clock: Clock = systemClock,
+			) {
+				const broker = await connectedBroker(flumeInstance(clock));
 				const declared = declaration(topic, slots);
 				await new Declarer(broker.topology).declare(declared);
 				return { broker, sub: declared.subscriptions[0] };
@@ -2592,6 +2635,65 @@ describe("RedisBroker", () => {
 					{ id, deliveryCount: 2 },
 					{ id: expect.not.stringMatching(id), deliveryCount: 1 },
 				]);
+			});
+
+			it("claims every such delivery before it reads a new entry, however few its slots", async () => {
+				const topic = uniqueTopic();
+				const { broker, sub } = await subscribed(topic, 1, new FakeClock());
+				const claimable = [
+					await abandoned(broker, topic),
+					await abandoned(broker, topic),
+				];
+				await publishEach(broker, topic, ["fresh-1", "fresh-2"]);
+				const delivered: string[] = [];
+
+				consumers.push(
+					await consume(broker, sub, async (msg) => {
+						delivered.push(msg.id);
+					}),
+				);
+				await pollUntil(
+					"every entry is delivered",
+					() => delivered.length === 4,
+					10_000,
+					systemClock,
+				);
+
+				expect(delivered.slice(0, 2)).toEqual(claimable);
+			});
+
+			it("claims it ahead of a backlog once a second has passed since it last asked", async () => {
+				const topic = uniqueTopic();
+				const clock = new FakeClock();
+				const { broker, sub } = await subscribed(topic, 1, clock);
+				await publishEach(broker, topic, ["held"]);
+				const delivered: string[] = [];
+				const release = Promise.withResolvers<void>();
+				consumers.push(
+					await consume(broker, sub, async (msg) => {
+						delivered.push(msg.id);
+						await release.promise;
+					}),
+				);
+				await pollUntil(
+					"the first entry is held",
+					() => delivered.length === 1,
+					10_000,
+					systemClock,
+				);
+				const claimable = await abandoned(broker, topic);
+				await publishEach(broker, topic, ["fresh"]);
+
+				clock.advance(REDELIVERY_CHECK_PERIOD_MS);
+				release.resolve();
+				await pollUntil(
+					"every entry is delivered",
+					() => delivered.length === 3,
+					10_000,
+					systemClock,
+				);
+
+				expect(delivered[1]).toBe(claimable);
 			});
 
 			it("lists only entries idle past the lease, no more than its free slots", async () => {

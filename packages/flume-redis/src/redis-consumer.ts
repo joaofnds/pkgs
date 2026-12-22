@@ -10,6 +10,7 @@ import {
 	Subscription,
 	TopologyLostError,
 } from "@joaofnds/flume";
+import { RedeliveryCheck } from "./redelivery-check";
 import {
 	isErrorCode,
 	isPermanentReply,
@@ -51,6 +52,7 @@ export class RedisConsumer implements PreparedConsumer {
 	private readonly reader: RedisReadingConnection;
 	private readonly control: RedisConnection;
 	private readonly instance: FlumeInstance;
+	private readonly redeliveries: RedeliveryCheck;
 
 	constructor(options: RedisConsumerOptions) {
 		const { sub, terms, reading, control, transactions, instance } = options;
@@ -61,6 +63,7 @@ export class RedisConsumer implements PreparedConsumer {
 		this.reader = reader;
 		this.control = control;
 		this.instance = instance;
+		this.redeliveries = new RedeliveryCheck(instance.clock);
 		const context = {
 			sub,
 			position: positionOf(sub, instance.id),
@@ -118,12 +121,9 @@ export class RedisConsumer implements PreparedConsumer {
 			}
 
 			try {
-				let left = free;
-				for (const route of this.routes) {
-					if (left > 0) left -= this.dispatchAll(await route.claim(left));
-				}
-				if (left > 0 && this.redrive)
-					left -= this.dispatchAll(await this.redrive.readNew(left, {}));
+				const left = this.redeliveries.due
+					? await this.takeRedeliveries(free)
+					: free;
 				if (left > 0) this.dispatchAll(await this.readTopic(left));
 				failedReads = 0;
 			} catch (cause) {
@@ -141,6 +141,19 @@ export class RedisConsumer implements PreparedConsumer {
 				}
 			}
 		}
+	}
+
+	/** Resolves the slots left free. With none left more may wait, so the check stays due. */
+	private async takeRedeliveries(free: number): Promise<number> {
+		let left = free;
+		for (const route of this.routes) {
+			if (left > 0) left -= this.dispatchAll(await route.claim(left));
+		}
+		if (left > 0 && this.redrive)
+			left -= this.dispatchAll(await this.redrive.readNew(left, {}));
+		if (left > 0) this.redeliveries.checked();
+
+		return left;
 	}
 
 	private async unblockReader(): Promise<void> {
