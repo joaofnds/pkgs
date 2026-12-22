@@ -54,6 +54,7 @@ import {
 import { replyOf } from "../src/test-support/paged-consumer-list";
 import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
+import { storedAtMs } from "./support/stored-at-ms";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -233,9 +234,9 @@ describe(NatsRetentionSweep, () => {
 		});
 		for (let message = 1; message <= count; message += 1) {
 			const { seq } = await client.publish(topicSubject(topic), `${message}`);
-			await serverPast(await storedAtMs(topic, seq));
+			await serverPast(await storedAt(topic, seq));
 		}
-		return storedAtMs(topic, KEPT_FROM);
+		return storedAt(topic, KEPT_FROM);
 	}
 
 	/** Stores `count` messages at once and returns a cutoff past the last of them. */
@@ -252,7 +253,7 @@ describe(NatsRetentionSweep, () => {
 				),
 			);
 		}
-		return (await storedAtMs(topic, count)) + 1;
+		return (await storedAt(topic, count)) + 1;
 	}
 
 	function recordingPurges(purges: (PurgeOpts | undefined)[]) {
@@ -264,12 +265,8 @@ describe(NatsRetentionSweep, () => {
 		}));
 	}
 
-	async function storedAtMs(topic: Topic, seq: number): Promise<number> {
-		const message = await manager.streams.getMessage(topicStreamName(topic), {
-			seq,
-		});
-		if (message === null) throw new Error(`no message at ${seq}`);
-		return message.time.getTime();
+	function storedAt(topic: Topic, seq: number): Promise<number> {
+		return storedAtMs(manager, topicStreamName(topic), seq);
 	}
 
 	async function consumer(
@@ -720,7 +717,7 @@ describe(NatsRetentionSweep, () => {
 		await consumer(topic, "audit", { read: 0, acknowledged: [] });
 		await sweepOf(topic, cutoffMs);
 
-		await sweepAgain(topic, await storedAtMs(topic, STORED));
+		await sweepAgain(topic, await storedAt(topic, STORED));
 
 		expect({
 			charge: await totalsOf(topic, "charge"),
@@ -966,7 +963,7 @@ describe(NatsRetentionSweep, () => {
 			);
 			await manager.streams.update(stream, { ...config, max_age: 0 });
 			await client.publish(topicSubject(topic), `${STORED + 1}`);
-			return storedAtMs(topic, STORED + 1);
+			return storedAt(topic, STORED + 1);
 		}
 
 		it("counts a gap of unknown size for a subscription a MaxAge left behind, though nothing lies before the cutoff", async () => {
@@ -1045,7 +1042,7 @@ describe(NatsRetentionSweep, () => {
 			await recordOlderThan(topic, LIVE_INTENT_MS);
 			const purges: (PurgeOpts | undefined)[] = [];
 
-			await sweepOf(topic, await storedAtMs(topic, STORED), {
+			await sweepOf(topic, await storedAt(topic, STORED), {
 				periodMs: SHORT_PERIOD_MS,
 				by: recordingPurges(purges),
 			});
@@ -1074,7 +1071,7 @@ describe(NatsRetentionSweep, () => {
 			await rejectionOf(sweepOf(topic, cutoffMs, { by: died() }));
 			await recordOlderThan(topic, LIVE_INTENT_MS);
 
-			const counted = await reported(topic, await storedAtMs(topic, STORED), {
+			const counted = await reported(topic, await storedAt(topic, STORED), {
 				periodMs: SHORT_PERIOD_MS,
 			});
 
@@ -1115,7 +1112,7 @@ describe(NatsRetentionSweep, () => {
 			await client.publish(topicSubject(topic), "25001");
 			const purges: (PurgeOpts | undefined)[] = [];
 
-			await sweepOf(topic, (await storedAtMs(topic, 25_001)) + 1, {
+			await sweepOf(topic, (await storedAt(topic, 25_001)) + 1, {
 				periodMs: SHORT_PERIOD_MS,
 				by: recordingPurges(purges),
 			});
@@ -1225,7 +1222,7 @@ describe(NatsRetentionSweep, () => {
 		it("removes nothing", async () => {
 			const topic = uniqueTopic();
 			const cutoffMs = await stored(topic);
-			await sweepOf(topic, await storedAtMs(topic, 2));
+			await sweepOf(topic, await storedAt(topic, 2));
 
 			await sweepOf(topic, cutoffMs, { periodMs: PERIOD_MS });
 
@@ -1235,7 +1232,7 @@ describe(NatsRetentionSweep, () => {
 		it("removes what the topic stored before the cutoff once 80% of the period has passed", async () => {
 			const topic = uniqueTopic();
 			const cutoffMs = await stored(topic);
-			await sweepOf(topic, await storedAtMs(topic, 2));
+			await sweepOf(topic, await storedAt(topic, 2));
 
 			await sweepAgain(topic, cutoffMs);
 
@@ -1735,7 +1732,7 @@ describe(NatsRetentionSweep, () => {
 				}),
 			);
 
-			await sweepOf(topic, (await storedAtMs(topic, STORED)) + 1);
+			await sweepOf(topic, (await storedAt(topic, STORED)) + 1);
 
 			expect(await remaining(topic)).toEqual([4, 5]);
 		});

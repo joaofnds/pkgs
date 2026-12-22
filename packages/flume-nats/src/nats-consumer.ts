@@ -21,7 +21,7 @@ import {
 	NatsDeliveredMessage,
 	ParkingPublisher,
 } from "./nats-delivered-message";
-import { positionName, pullSubject, StreamOrigin } from "./nats-names";
+import { positionName, pullSubject } from "./nats-names";
 import {
 	classifyPullError,
 	PullEnding,
@@ -54,7 +54,7 @@ export interface PullSource {
 /** A stream a subscription pulls from, and where its positions come from. */
 export interface Route {
 	readonly source: PullSource;
-	readonly origin: StreamOrigin;
+	readonly stream: string;
 }
 
 export interface Routes {
@@ -119,8 +119,8 @@ export class NatsConsumer implements PreparedConsumer {
 		const routes = [this.routes.topic];
 		if (this.routes.redrive !== undefined) routes.push(this.routes.redrive);
 		const subjects = new Set(
-			routes.map(({ origin }) =>
-				pullSubject({ stream: origin.stream, consumer }),
+			routes.map(({ stream }) =>
+				pullSubject({ stream, consumer }),
 			),
 		);
 		this.unwatch = [
@@ -235,7 +235,7 @@ export class NatsConsumer implements PreparedConsumer {
 						route: name,
 						msg,
 						lease: this.deliveryLease(start),
-						parking: { origin: route.origin, publisher: this.endingOnLoss },
+						parking: { source: route.stream, publisher: this.endingOnLoss },
 						instanceId:
 							this.sub.delivery === DeliveryMode.Broadcast
 								? this.instance.id

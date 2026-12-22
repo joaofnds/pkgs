@@ -52,25 +52,22 @@ export function redriveSubject(sub: SubscriptionAddress): string {
 	return `flume.r.${mapped(sub.topic.name)}.${mapped(sub.namespace)}.${mapped(sub.name)}`;
 }
 
-/** A stream as one incarnation: a stream deleted and created again under its name restarts its sequences at 1. */
-export interface StreamOrigin {
+/** One stored message. A stream deleted and created again under its name restarts its sequences at 1, so the time tells two apart. */
+export interface StoredPosition {
 	readonly stream: string;
-	readonly createdMs: number;
-}
-
-export interface StreamPosition extends StreamOrigin {
 	readonly sequence: number;
+	readonly storedAtMs: number;
 }
 
 export function parkMessageId(
 	destination: ParkingAddress,
-	source: StreamPosition,
+	source: StoredPosition,
 ): string {
-	return `park:${destination.namespace}:${destination.subscription}:${source.stream}@${source.createdMs}:${source.sequence}`;
+	return `park:${destination.namespace}:${destination.subscription}:${source.stream}@${source.storedAtMs}:${source.sequence}`;
 }
 
-export function redriveMessageId(source: StreamPosition): string {
-	return `redrive:${source.stream}@${source.createdMs}:${source.sequence}`;
+export function redriveMessageId(source: StoredPosition): string {
+	return `redrive:${source.stream}@${source.storedAtMs}:${source.sequence}`;
 }
 
 export function consumerName(sub: SubscriptionAddress): string {

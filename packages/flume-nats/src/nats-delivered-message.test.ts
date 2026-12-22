@@ -19,7 +19,7 @@ const LEASE_MS = 6_000;
 const TWO_THIRDS_MS = 4_000;
 const disconnect: Status = { type: "disconnect", server: "127.0.0.1:4222" };
 const reconnect: Status = { type: "reconnect", server: "127.0.0.1:4222" };
-const SOURCE_CREATED_MS = 1_767_225_600_000;
+const STORED_AT_MS = 1_700_000_000_123;
 const FRAME = new Uint8Array([0xff, 0xfe, 7]);
 const destination = new ParkingAddress({
 	topic: new Topic("orders"),
@@ -52,7 +52,7 @@ describe(NatsDeliveredMessage, () => {
 				},
 			}),
 			parking: {
-				origin: { stream: "flume__orders", createdMs: SOURCE_CREATED_MS },
+				source: "flume__orders",
 				publisher: parking,
 			},
 		});
@@ -128,7 +128,7 @@ describe(NatsDeliveredMessage, () => {
 			{
 				destination,
 				frame: FRAME,
-				messageId: `park:shipping:label.print:flume__orders@${SOURCE_CREATED_MS}:7`,
+				messageId: `park:shipping:label.print:flume__orders@${STORED_AT_MS}:7`,
 			},
 		]);
 	});

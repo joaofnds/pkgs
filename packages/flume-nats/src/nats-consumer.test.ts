@@ -176,7 +176,7 @@ describe(NatsConsumer, () => {
 	): NatsConsumer {
 		const topic = {
 			source: pulls instanceof ScriptedPulls ? pulls : new ScriptedPulls(pulls),
-			origin: { stream: "flume__orders", createdMs: 1_000 },
+			stream: "flume__orders",
 		};
 		consumer = new NatsConsumer({
 			sub,
@@ -189,7 +189,7 @@ describe(NatsConsumer, () => {
 							topic,
 							redrive: {
 								source: redrive,
-								origin: { stream: "flume__orders__redrive", createdMs: 2_000 },
+								stream: "flume__orders__redrive",
 							},
 						},
 			connection: new NatsConnectionState(
@@ -530,7 +530,7 @@ describe(NatsConsumer, () => {
 			expect(parking.published.map(({ messageId }) => messageId)).toEqual([
 				parkMessageId(subscription.parkingAddress(), {
 					stream: "flume__orders__redrive",
-					createdMs: 2_000,
+					storedAtMs: 1_700_000_000_123,
 					sequence: 7,
 				}),
 			]);

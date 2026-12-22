@@ -184,7 +184,7 @@ describe(subscriptionOfPosition, () => {
 });
 
 describe(parkMessageId, () => {
-	const source = { stream: "flume__orders", createdMs: 1_000, sequence: 7 };
+	const source = { stream: "flume__orders", sequence: 7, storedAtMs: 1_000 };
 
 	function parkingOf(names: {
 		readonly namespace: string;
@@ -226,7 +226,7 @@ describe(parkMessageId, () => {
 
 	it.each([
 		["source stream", { ...source, stream: "flume__orders__redrive" }],
-		["source stream incarnation", { ...source, createdMs: 2_000 }],
+		["message of a stream created again", { ...source, storedAtMs: 2_000 }],
 		["position", { ...source, sequence: 8 }],
 	])("gives a park from another %s another id", (_, other) => {
 		const parking = parkingOf({

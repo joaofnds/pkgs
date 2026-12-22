@@ -107,6 +107,7 @@ import {
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
+import { storedAtMs } from "./support/stored-at-ms";
 
 const HOUR_MS = 60 * 60 * 1000;
 const OUTAGE_SECONDS = 60;
@@ -3000,16 +3001,16 @@ describe("NatsBroker", () => {
 			const { topic, token, broker } = await declared();
 			await parked(token, "first");
 			const park = `flume__${token}__park`;
-			const { created } = await manager.streams.info(park);
 			const [entry] = await broker.parking.list(
 				labelPrintOf(topic),
 				{ limit: 1 },
 				new AbortController().signal,
 			);
+			const parkedAt = await storedAtMs(manager, park, Number(entry.position));
 			await jetstream(inspector).publish(
 				`flume.r.${token}.shipping.label_print`,
 				"first",
-				{ msgID: `redrive:${park}@${Date.parse(created)}:${entry.position}` },
+				{ msgID: `redrive:${park}@${parkedAt}:${entry.position}` },
 			);
 
 			const outcome = await redriving(broker, topic, { limit: 10 });
@@ -3590,7 +3591,7 @@ describe("NatsBroker", () => {
 				);
 				const msg = await delivered.promise;
 				const source = `flume__${token}__redrive`;
-				const { created } = await manager.streams.info(source);
+				const storedAt = await storedAtMs(manager, source, Number(msg.id));
 
 				const hold = await msg.park(sub.parkingAddress(), new Uint8Array([7]));
 
@@ -3606,7 +3607,7 @@ describe("NatsBroker", () => {
 					pending: await redriveAckPending(token),
 				}).toEqual({
 					hold: "held",
-					parkId: `park:shipping:label.print:${source}@${Date.parse(created)}:${msg.id}`,
+					parkId: `park:shipping:label.print:${source}@${storedAt}:${msg.id}`,
 					pending: 0,
 				});
 			});
@@ -3633,13 +3634,13 @@ describe("NatsBroker", () => {
 				);
 				const msg = await delivered.promise;
 				const source = `flume__${token}`;
-				const { created } = await manager.streams.info(source);
+				const storedAt = await storedAtMs(manager, source, Number(msg.id));
 				return {
 					token,
 					consumer,
 					msg,
 					destination: sub.parkingAddress(),
-					parkId: `park:shipping:label.print:${source}@${Date.parse(created)}:${msg.id}`,
+					parkId: `park:shipping:label.print:${source}@${storedAt}:${msg.id}`,
 				};
 			}
 

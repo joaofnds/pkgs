@@ -7,7 +7,7 @@ import {
 	SettlementUnconfirmedError,
 	Topic,
 } from "@joaofnds/flume";
-import { parkMessageId, StreamOrigin } from "./nats-names";
+import { parkMessageId } from "./nats-names";
 
 const NANOS_PER_MS = 1_000_000n;
 
@@ -37,7 +37,8 @@ export interface Lease {
 }
 
 export interface Parking {
-	readonly origin: StreamOrigin;
+	/** The stream the delivery came from, a topic's or a redrive route's. */
+	readonly source: string;
 	readonly publisher: ParkingPublisher;
 }
 
@@ -98,11 +99,15 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 	async park(destination: ParkingAddress, frame: Bytes): Promise<Hold> {
 		if (this.lease.fenced()) return "fenced";
 
-		const { origin, publisher } = this.parking;
+		const { source, publisher } = this.parking;
 		await publisher.publish(
 			destination,
 			frame,
-			parkMessageId(destination, { ...origin, sequence: this.msg.seq }),
+			parkMessageId(destination, {
+				stream: source,
+				sequence: this.msg.seq,
+				storedAtMs: this.storedAtMs,
+			}),
 		);
 		await this.ack();
 		return "held";

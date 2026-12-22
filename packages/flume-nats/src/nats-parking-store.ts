@@ -25,7 +25,7 @@ import {
 	redriveMessageId,
 	redriveStreamName,
 	redriveSubject,
-	StreamOrigin,
+	StoredPosition,
 	subscriptionEntrySubject,
 	topicEntrySubject,
 } from "./nats-names";
@@ -50,26 +50,30 @@ export class NatsParkingStore implements ParkingStore {
 		page: ParkingPage,
 		signal: AbortSignal,
 	): Promise<readonly ParkedEntry[]> {
+		return (await this.stored(subscription, page, signal)).map(parkedEntry);
+	}
+
+	private async stored(
+		subscription: SubscriptionAddress,
+		page: ParkingPage,
+		signal: AbortSignal,
+	): Promise<readonly StoredMsg[]> {
 		const { manager, state } = this.session();
 		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
 		const stream = parkingStreamName(subscription.topic);
 		const subject = parkingSubject(subscription);
 		let next = page.after === undefined ? 1 : sequenceAfter(page.after);
 
-		const entries: ParkedEntry[] = [];
-		while (entries.length < page.limit) {
+		const messages: StoredMsg[] = [];
+		while (messages.length < page.limit) {
 			signal.throwIfAborted();
 			const stored = await nextStored(manager, { stream, subject, seq: next });
 			if (stored === null) break;
 
-			entries.push({
-				kind: "frame",
-				position: String(stored.seq),
-				frame: stored.data,
-			});
+			messages.push(stored);
 			next = stored.seq + 1;
 		}
-		return entries;
+		return messages;
 	}
 
 	async redrive(
@@ -92,45 +96,36 @@ export class NatsParkingStore implements ParkingStore {
 				this.clock,
 			),
 		});
-		const entries = await this.list(subscription, page, signal);
-		const last = entries.at(-1)?.position;
-		if (last === undefined) return { moved: 0, skipped: [] };
-
-		const parking = await this.parkingOrigin(subscription);
+		const messages = await this.stored(subscription, page, signal);
+		const stream = parkingStreamName(subscription.topic);
 		let moved = 0;
 		const skipped: ParkedEntry[] = [];
-		for (const entry of entries) {
+		for (const message of messages) {
 			signal.throwIfAborted();
+			const entry = parkedEntry(message);
 			const choice = rules.choose(entry);
 			if (choice.kind === "skip") {
 				skipped.push(entry);
 				continue;
 			}
 
-			const sequence = Number(entry.position);
-			if (
-				await this.send(subscription, choice.envelope, { ...parking, sequence })
-			)
-				moved++;
-			await deleteParked(manager.streams, parking.stream, sequence);
+			const stored = await this.send(subscription, choice.envelope, {
+				stream,
+				sequence: message.seq,
+				storedAtMs: message.time.getTime(),
+			});
+			if (stored) moved++;
+			await deleteParked(manager.streams, stream, message.seq);
 		}
-		return { moved, skipped, last };
-	}
-
-	private async parkingOrigin(
-		subscription: SubscriptionAddress,
-	): Promise<StreamOrigin> {
-		const stream = parkingStreamName(subscription.topic);
-		const { created } = await this.session().manager.streams.info(stream);
-
-		return { stream, createdMs: Date.parse(created) };
+		const last = messages.at(-1);
+		return { moved, skipped, last: last && String(last.seq) };
 	}
 
 	/** Resolves whether this publish stored the envelope, rather than finding it stored under its message ID. */
 	private async send(
 		subscription: SubscriptionAddress,
 		envelope: Bytes,
-		source: StreamOrigin & { readonly sequence: number },
+		source: StoredPosition,
 	): Promise<boolean> {
 		const { client, manager } = this.session();
 		const stream = redriveStreamName(subscription.topic);
@@ -150,6 +145,13 @@ export class NatsParkingStore implements ParkingStore {
 			throw cause;
 		}
 	}
+}
+
+function parkedEntry({
+	seq,
+	data,
+}: Pick<StoredMsg, "seq" | "data">): ParkedEntry {
+	return { kind: "frame", position: String(seq), frame: data };
 }
 
 function sequenceAfter(position: string): number {

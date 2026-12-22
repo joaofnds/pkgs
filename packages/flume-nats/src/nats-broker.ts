@@ -52,7 +52,6 @@ import {
 	positionName,
 	pullSubject,
 	redriveStreamName,
-	StreamOrigin,
 	topicStreamName,
 	topicSubject,
 } from "./nats-names";
@@ -263,26 +262,20 @@ export class NatsBroker implements Broker {
 	private async routes(session: Session, sub: Subscription): Promise<Routes> {
 		const topic = await this.route(session, topicStreamName(sub.topic), sub);
 		if (sub.delivery === DeliveryMode.Broadcast)
-			return { topic: { source: topic.consumer, origin: topic.origin } };
+			return { topic };
 
-		const redrive = await this.route(
-			session,
-			redriveStreamName(sub.topic),
-			sub,
-		);
+		const stream = redriveStreamName(sub.topic);
+		const redrive = await this.route(session, stream, sub);
 		return {
-			topic: { source: topic.consumer, origin: topic.origin },
+			topic,
 			redrive: {
 				source: new NoWaitPullSource({
 					connection: session.connection,
-					consumer: redrive.consumer,
-					subject: pullSubject({
-						stream: redrive.origin.stream,
-						consumer: consumerName(sub),
-					}),
+					consumer: redrive.source,
+					subject: pullSubject({ stream, consumer: consumerName(sub) }),
 					clock: this.instance.clock,
 				}),
-				origin: redrive.origin,
+				stream,
 			},
 		};
 	}
@@ -291,8 +284,8 @@ export class NatsBroker implements Broker {
 		session: Session,
 		stream: string,
 		sub: Subscription,
-	): Promise<{ consumer: Consumer; origin: StreamOrigin }> {
-		const consumer = await untilAnswered(
+	): Promise<{ source: Consumer; stream: string }> {
+		const source = await untilAnswered(
 			() =>
 				session.client.consumers.get(
 					stream,
@@ -300,11 +293,7 @@ export class NatsBroker implements Broker {
 				),
 			this.instance.clock,
 		);
-		const { created } = await untilAnswered(
-			() => session.manager.streams.info(stream),
-			this.instance.clock,
-		);
-		return { consumer, origin: { stream, createdMs: Date.parse(created) } };
+		return { source, stream };
 	}
 
 	private async dialUntilConnected(signal: AbortSignal): Promise<void> {
