@@ -1,11 +1,9 @@
 import {
-	activateConsumer,
 	Bytes,
 	ConsumerTerms,
 	DeliveredMessage,
 	EventId,
 	PreparedConsumer,
-	RunningConsumer,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
@@ -25,18 +23,5 @@ export class AckOnReceiptBroker extends ForwardingBroker {
 			await message.ack();
 			await deliver(message);
 		});
-	}
-
-	override async consume(
-		sub: Subscription,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<RunningConsumer> {
-		return activateConsumer(
-			await this.prepare(
-				sub,
-				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
-				deliver,
-			),
-		);
 	}
 }

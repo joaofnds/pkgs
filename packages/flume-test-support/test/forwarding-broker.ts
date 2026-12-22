@@ -7,7 +7,6 @@ import {
 	ParkingStore,
 	PreparedConsumer,
 	RetentionSweep,
-	RunningConsumer,
 	Subscription,
 	Topic,
 	TopologyStore,
@@ -49,12 +48,5 @@ export abstract class ForwardingBroker implements Broker {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(sub, terms, deliver);
-	}
-
-	consume(
-		sub: Subscription,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<RunningConsumer> {
-		return this.inner.consume(sub, deliver);
 	}
 }

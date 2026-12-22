@@ -12,6 +12,7 @@ import {
 	SweepRefusedError,
 	Topic,
 } from "../index";
+import { consume } from "../testing/consume";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
@@ -143,7 +144,7 @@ describe(GuardedProbe, () => {
 			random: new FakeRandom(),
 		});
 		await broker.connect(new AbortController().signal);
-		await broker.consume(sub, async () => {});
+		await consume(broker, sub, async () => {});
 		const msg = await broker.deliverFresh(sub, {
 			id: "1",
 			body: new Uint8Array(),

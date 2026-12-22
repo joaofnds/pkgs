@@ -22,6 +22,7 @@ import { type Declaration } from "../ports/declaration";
 import { anError } from "../test-support/an-error";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
+import { consume } from "./consume";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeClock } from "./fake-clock";
@@ -82,7 +83,7 @@ describe(FakeBroker, () => {
 		});
 		await broker.connect(new AbortController().signal);
 		delivered = [];
-		await broker.consume(sub, async (msg) => {
+		await consume(broker, sub, async (msg) => {
 			delivered.push(msg);
 		});
 	});
@@ -105,7 +106,7 @@ describe(FakeBroker, () => {
 
 	it("reports a stopped consumer as no longer consuming", async () => {
 		const audit = subscription("audit");
-		const running = await broker.consume(audit, async () => {});
+		const running = await consume(broker, audit, async () => {});
 
 		await running.stop();
 
@@ -118,7 +119,7 @@ describe(FakeBroker, () => {
 		let fresh: FakeDeliveredMessage;
 
 		beforeEach(async () => {
-			const member = await broker.consume(sub, async () => {});
+			const member = await consume(broker, sub, async () => {});
 			old = await broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
 			await member.stop();
 			fresh = await broker.redeliver(sub, {
@@ -200,7 +201,7 @@ describe(FakeBroker, () => {
 
 	it("refuses to deliver to a stopped consumer", async () => {
 		const audit = subscription("audit");
-		const running = await broker.consume(audit, async () => {});
+		const running = await consume(broker, audit, async () => {});
 		await running.stop();
 
 		expect(
@@ -302,7 +303,7 @@ describe(FakeBroker, () => {
 			settle: (msg: DeliveredMessage) => Promise<void>,
 		) {
 			const seen: DeliveredMessage[] = [];
-			const running = await broker.consume(to, async (msg) => {
+			const running = await consume(broker, to, async (msg) => {
 				seen.push(msg);
 				await settle(msg);
 			});
@@ -823,7 +824,7 @@ describe(FakeBroker, () => {
 			it("fails a park with TopologyLostError, ends its consumer as lost and redelivers the delivery once its lease ends", async () => {
 				const charge = subscription("charge");
 				const parks: unknown[] = [];
-				const parking = await broker.consume(charge, async (msg) => {
+				const parking = await consume(broker, charge, async (msg) => {
 					parks.push(
 						await msg.park(charge.parkingAddress(), msg.body).catch((e) => e),
 					);
@@ -1151,7 +1152,7 @@ describe(FakeBroker, () => {
 				delivery: DeliveryMode.Broadcast,
 			});
 			const seen: DeliveredMessage[] = [];
-			await broker.consume(fanout, async (msg) => {
+			await consume(broker, fanout, async (msg) => {
 				seen.push(msg);
 			});
 
@@ -1239,7 +1240,7 @@ describe(FakeBroker, () => {
 				random: new FakeRandom(),
 			});
 			await held.connect(new AbortController().signal);
-			const consumer = await held.consume(sub, async () => {});
+			const consumer = await consume(held, sub, async () => {});
 			held.holdConsumerStops();
 			stopping = rejectionOf(consumer.stop());
 		});
@@ -1447,7 +1448,7 @@ describe(FakeBroker, () => {
 
 		async function consumeOn(on: FakeBroker, to: Subscription) {
 			const seen: DeliveredMessage[] = [];
-			await on.consume(to, async (msg) => {
+			await consume(on, to, async (msg) => {
 				seen.push(msg);
 				await msg.ack();
 			});
@@ -1574,7 +1575,7 @@ describe(FakeBroker, () => {
 
 			it("ends its consumer of a deleted position as lost only once the connection is restored", async () => {
 				const charge = subscription("charge");
-				const { lifetime } = await broker.consume(charge, async () => {});
+				const { lifetime } = await consume(broker, charge, async () => {});
 				broker.dropConnection();
 				second.server.deletePosition(charge);
 				const whileDropped = lifetime.state;
@@ -1614,7 +1615,7 @@ describe(FakeBroker, () => {
 			const broadcast = subscription("charge", {
 				delivery: DeliveryMode.Broadcast,
 			});
-			const first = await broker.consume(broadcast, (msg) => msg.ack());
+			const first = await consume(broker, broadcast, (msg) => msg.ack());
 			await first.stop();
 			await broker.publish(orders, Uint8Array.of(1), eventId);
 
@@ -1629,7 +1630,7 @@ describe(FakeBroker, () => {
 			const broadcast = subscription("charge", {
 				delivery: DeliveryMode.Broadcast,
 			});
-			const first = await broker.consume(broadcast, async () => {});
+			const first = await consume(broker, broadcast, async () => {});
 			await broker.publish(orders, Uint8Array.of(1), eventId);
 			await first.stop();
 
@@ -1656,7 +1657,7 @@ describe(FakeBroker, () => {
 			}
 
 			it("shows a position whose deliveries fill its slots idle since its last delivery, and one with a free slot as reading", async () => {
-				await broker.consume(broadcast, () => new Promise<void>(() => {}));
+				await consume(broker, broadcast, () => new Promise<void>(() => {}));
 				await consumeOn(second, broadcast);
 				await broker.publish(orders, Uint8Array.of(1), eventId);
 				await second.idle();
@@ -1671,7 +1672,7 @@ describe(FakeBroker, () => {
 
 			it("counts a position's idle time from the last extension of a delivery it holds", async () => {
 				const held: DeliveredMessage[] = [];
-				await broker.consume(broadcast, (msg) => {
+				await consume(broker, broadcast, (msg) => {
 					held.push(msg);
 					return new Promise<void>(() => {});
 				});
@@ -1699,7 +1700,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("counts the idle time of a position whose deliveries fill its slots from its last delivery, though its connection is dropped since", async () => {
-				await broker.consume(broadcast, () => new Promise<void>(() => {}));
+				await consume(broker, broadcast, () => new Promise<void>(() => {}));
 				await broker.publish(orders, Uint8Array.of(1), eventId);
 				clock.advance(3_000);
 
@@ -1748,8 +1749,8 @@ describe(FakeBroker, () => {
 			});
 
 			it("ends only the consumer of the instance whose position it deletes as lost", async () => {
-				const first = await broker.consume(broadcast, async () => {});
-				const kept = await second.consume(broadcast, async () => {});
+				const first = await consume(broker, broadcast, async () => {});
+				const kept = await consume(second, broadcast, async () => {});
 
 				await second.retention.deleteInstancePosition({
 					subscription: broadcast,
@@ -1772,13 +1773,13 @@ describe(FakeBroker, () => {
 			});
 
 			it("remembers an instance's position as removed once deleted, though the instance creates it again", async () => {
-				await broker.consume(broadcast, async () => {});
+				await consume(broker, broadcast, async () => {});
 				await second.retention.deleteInstancePosition({
 					subscription: broadcast,
 					instanceId: INSTANCE,
 				});
 
-				await broker.consume(broadcast, async () => {});
+				await consume(broker, broadcast, async () => {});
 
 				expect(
 					broker.server.instancePositionRemoved({
@@ -1789,7 +1790,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("shows a position no one deleted as not removed", async () => {
-				await broker.consume(broadcast, async () => {});
+				await consume(broker, broadcast, async () => {});
 
 				expect(
 					broker.server.instancePositionRemoved({
@@ -1800,8 +1801,8 @@ describe(FakeBroker, () => {
 			});
 
 			it("shows each instance's position as removed once flume deletes the subscription's position", async () => {
-				await broker.consume(broadcast, async () => {});
-				await second.consume(broadcast, async () => {});
+				await consume(broker, broadcast, async () => {});
+				await consume(second, broadcast, async () => {});
 
 				await second.topology.deletePosition(broadcast);
 
@@ -1856,7 +1857,8 @@ describe(FakeBroker, () => {
 		} as const;
 
 		it("ends each consumer of a deleted topic as lost", async () => {
-			const sibling = await broker.consume(
+			const sibling = await consume(
+				broker,
 				subscription("audit", { topic: sub.topic }),
 				async () => {},
 			);
@@ -1867,7 +1869,8 @@ describe(FakeBroker, () => {
 		});
 
 		it("leaves the consumers of another topic running", async () => {
-			const other = await broker.consume(
+			const other = await consume(
+				broker,
 				subscription("charge"),
 				async () => {},
 			);
@@ -1937,7 +1940,8 @@ describe(FakeBroker, () => {
 		});
 
 		it("ends the consumers of a deleted position as lost", async () => {
-			const lostConsumer = await broker.consume(
+			const lostConsumer = await consume(
+				broker,
 				subscription("charge", { topic: sub.topic }),
 				async () => {},
 			);
@@ -1950,11 +1954,13 @@ describe(FakeBroker, () => {
 		});
 
 		it("leaves the consumers of a deleted position's siblings running", async () => {
-			const sibling = await broker.consume(
+			const sibling = await consume(
+				broker,
 				subscription("audit", { topic: sub.topic }),
 				async () => {},
 			);
-			await broker.consume(
+			await consume(
+				broker,
 				subscription("charge", { topic: sub.topic }),
 				async () => {},
 			);
@@ -1974,13 +1980,13 @@ describe(FakeBroker, () => {
 
 		it("starts a recreated position without what the deleted one held", async () => {
 			const charge = subscription("charge", { topic: sub.topic });
-			const first = await broker.consume(charge, async () => {});
+			const first = await consume(broker, charge, async () => {});
 			await first.stop();
 			await broker.publish(sub.topic, Uint8Array.of(1), eventId);
 			broker.server.deletePosition(charge);
 			const seen: DeliveredMessage[] = [];
 
-			await broker.consume(charge, async (msg) => {
+			await consume(broker, charge, async (msg) => {
 				seen.push(msg);
 			});
 
@@ -1993,7 +1999,7 @@ describe(FakeBroker, () => {
 			async function bodiesSeenByRetainedStart(): Promise<number[][]> {
 				broker.server.createPosition(charge(), "retained");
 				const seen: number[][] = [];
-				await broker.consume(charge(), async (msg) => {
+				await consume(broker, charge(), async (msg) => {
 					seen.push([...msg.body]);
 				});
 				return seen;

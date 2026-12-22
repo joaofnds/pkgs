@@ -1,5 +1,4 @@
 import {
-	activateConsumer,
 	Broker,
 	BrokerClosedError,
 	BrokerFactory,
@@ -16,7 +15,6 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 	RetentionSweep,
-	RunningConsumer,
 	reconnectDelayMs,
 	Subscription,
 	Topic,
@@ -218,19 +216,6 @@ export class NatsBroker implements Broker {
 
 		await outboundSettled(session.connection);
 		return cause;
-	}
-
-	async consume(
-		sub: Subscription,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<RunningConsumer> {
-		return activateConsumer(
-			await this.prepare(
-				sub,
-				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
-				deliver,
-			),
-		);
 	}
 
 	async prepare(

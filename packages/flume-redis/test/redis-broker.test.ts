@@ -47,6 +47,7 @@ import {
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import {
+	consume,
 	createFlumeInstance,
 	DEFAULT_DEDUPLICATION_WINDOW_MS,
 	DEFAULT_LEASE_MS,
@@ -2209,7 +2210,7 @@ describe("RedisBroker", () => {
 			await new Declarer(broker.topology).declare(declared);
 			const delivered = Promise.withResolvers<DeliveredMessage>();
 			consumers.push(
-				await broker.consume(declared.subscriptions[0], async (msg) =>
+				await consume(broker, declared.subscriptions[0], async (msg) =>
 					delivered.resolve(msg),
 				),
 			);
@@ -2233,7 +2234,7 @@ describe("RedisBroker", () => {
 			await new Declarer(broker.topology).declare(declared);
 			const delivered: DeliveredMessage[] = [];
 			consumers.push(
-				await broker.consume(declared.subscriptions[0], async (msg) => {
+				await consume(broker, declared.subscriptions[0], async (msg) => {
 					delivered.push(msg);
 				}),
 			);
@@ -2496,7 +2497,7 @@ describe("RedisBroker", () => {
 				);
 				const { delivered, deliver } = collecting();
 
-				consumers.push(await broker.consume(sub, deliver));
+				consumers.push(await consume(broker, sub, deliver));
 				await pollUntil(
 					"both entries are delivered",
 					() => delivered.length === 2,
@@ -2520,7 +2521,7 @@ describe("RedisBroker", () => {
 				const { delivered, deliver } = collecting();
 
 				const commands = await monitored(inspector, async () => {
-					consumers.push(await broker.consume(sub, deliver));
+					consumers.push(await consume(broker, sub, deliver));
 					await pollUntil(
 						"a claimed entry is delivered",
 						() => delivered.length > 0,
@@ -2557,7 +2558,7 @@ describe("RedisBroker", () => {
 
 				const commands = await monitored(inspector, async () => {
 					consumers.push(
-						await broker.consume(declared.subscriptions[0], async (msg) => {
+						await consume(broker, declared.subscriptions[0], async (msg) => {
 							await msg.ack();
 							acknowledged.resolve();
 						}),
@@ -2584,7 +2585,7 @@ describe("RedisBroker", () => {
 				await inspector.xDel(topicStreamKey(topic), id);
 				const { delivered, deliver } = collecting();
 
-				consumers.push(await broker.consume(sub, deliver));
+				consumers.push(await consume(broker, sub, deliver));
 				await pollUntil(
 					"the pending list empties",
 					async () => (await pending(topic)) === 0,
@@ -2604,7 +2605,7 @@ describe("RedisBroker", () => {
 				for (let restart = 0; restart < restarts; restart++) {
 					const broker = await connectedBroker();
 					const delivered = Promise.withResolvers<void>();
-					const consumer = await broker.consume(sub, async (msg) => {
+					const consumer = await consume(broker, sub, async (msg) => {
 						await msg.ack();
 						delivered.resolve();
 					});
@@ -2644,7 +2645,7 @@ describe("RedisBroker", () => {
 					const { delivered, deliver } = collecting();
 					const claiming = through?.stallOn("XCLAIM");
 					consumers.push(
-						await broker.consume(declared.subscriptions[0], deliver),
+						await consume(broker, declared.subscriptions[0], deliver),
 					);
 					return { id, stream: topicStreamKey(topic), delivered, claiming };
 				}
@@ -2768,7 +2769,8 @@ describe("RedisBroker", () => {
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
 				const delivered = Promise.withResolvers<DeliveredMessage>();
-				const consumer = await broker.consume(
+				const consumer = await consume(
+					broker,
 					declared.subscriptions[0],
 					async (msg) => delivered.resolve(msg),
 				);
@@ -2837,7 +2839,7 @@ describe("RedisBroker", () => {
 				await new Declarer(broker.topology).declare(declared);
 				const sub = declared.subscriptions[0];
 				const delivered = Promise.withResolvers<DeliveredMessage>();
-				const consumer = await broker.consume(sub, async (msg) =>
+				const consumer = await consume(broker, sub, async (msg) =>
 					delivered.resolve(msg),
 				);
 				consumers.push(consumer);
@@ -3130,7 +3132,7 @@ describe("RedisBroker", () => {
 				const { broker, sub, redrive, id } = await redriven();
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 				consumers.push(
-					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+					await consume(broker, sub, async (msg) => delivered.resolve(msg)),
 				);
 				const msg = await delivered.promise;
 				const pendingBefore = await redrivePending(redrive);
@@ -3154,7 +3156,7 @@ describe("RedisBroker", () => {
 				const { broker, sub, redrive } = await redriven();
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 				consumers.push(
-					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+					await consume(broker, sub, async (msg) => delivered.resolve(msg)),
 				);
 
 				await (await delivered.promise).ack();
@@ -3177,7 +3179,7 @@ describe("RedisBroker", () => {
 				const delivered: Bytes[] = [];
 
 				consumers.push(
-					await broker.consume(sub, async (msg) => {
+					await consume(broker, sub, async (msg) => {
 						delivered.push(msg.body);
 						await msg.ack();
 					}),
@@ -3198,7 +3200,7 @@ describe("RedisBroker", () => {
 
 				const commands = await monitored(inspector, async () => {
 					consumers.push(
-						await broker.consume(sub, async () => delivered.resolve()),
+						await consume(broker, sub, async () => delivered.resolve()),
 					);
 					await delivered.promise;
 					await pollUntil(
@@ -3265,7 +3267,7 @@ describe("RedisBroker", () => {
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 
 				consumers.push(
-					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+					await consume(broker, sub, async (msg) => delivered.resolve(msg)),
 				);
 				const msg = await delivered.promise;
 
@@ -3304,7 +3306,7 @@ describe("RedisBroker", () => {
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 
 				consumers.push(
-					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+					await consume(broker, sub, async (msg) => delivered.resolve(msg)),
 				);
 
 				expect((await delivered.promise).body).toEqual(new Uint8Array([9]));
@@ -3313,7 +3315,7 @@ describe("RedisBroker", () => {
 			it("hands it back on the redrive stream with its count kept", async () => {
 				const { broker, sub, redrive, id } = await redriven();
 				const delivered = Promise.withResolvers<DeliveredMessage>();
-				const consumer = await broker.consume(sub, async (msg) =>
+				const consumer = await consume(broker, sub, async (msg) =>
 					delivered.resolve(msg),
 				);
 				const msg = await delivered.promise;
@@ -3338,7 +3340,7 @@ describe("RedisBroker", () => {
 				const { broker, sub, redrive } = await redriven();
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 				consumers.push(
-					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+					await consume(broker, sub, async (msg) => delivered.resolve(msg)),
 				);
 				const msg = await delivered.promise;
 
@@ -3359,7 +3361,8 @@ describe("RedisBroker", () => {
 				const broker = await connectedBroker(instance, url);
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
-				const consumer = await broker.consume(
+				const consumer = await consume(
+					broker,
 					declared.subscriptions[0],
 					async () => {},
 				);
@@ -3455,7 +3458,8 @@ describe("RedisBroker", () => {
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
 				const delivered = Promise.withResolvers<DeliveredMessage>();
-				const consumer = await broker.consume(
+				const consumer = await consume(
+					broker,
 					declared.subscriptions[0],
 					async (msg) => delivered.resolve(msg),
 				);
@@ -3591,7 +3595,8 @@ describe("RedisBroker", () => {
 				await new Declarer(broker.topology).declare(declared);
 				const received: Uint8Array[] = [];
 				const release = Promise.withResolvers<void>();
-				const consumer = await broker.consume(
+				const consumer = await consume(
+					broker,
 					declared.subscriptions[0],
 					async (msg) => {
 						received.push(msg.body);
@@ -3727,7 +3732,8 @@ describe("RedisBroker", () => {
 					const declared = declaration(topic);
 					await new Declarer(broker.topology).declare(declared);
 					const delivered = Promise.withResolvers<DeliveredMessage>();
-					const consumer = await broker.consume(
+					const consumer = await consume(
+						broker,
 						declared.subscriptions[0],
 						async (msg) => delivered.resolve(msg),
 					);
@@ -3784,7 +3790,8 @@ describe("RedisBroker", () => {
 				const received: number[] = [];
 				let hold = Promise.withResolvers<void>();
 				let opened = false;
-				const consumer = await broker.consume(
+				const consumer = await consume(
+					broker,
 					declared.subscriptions[0],
 					async (msg) => {
 						received.push(msg.body[0]);
@@ -3917,12 +3924,14 @@ describe("RedisBroker", () => {
 			const healthy = declaration(uniqueTopic());
 			await new Declarer(broker.topology).declare(refused);
 			await new Declarer(broker.topology).declare(healthy);
-			const refusedConsumer = await broker.consume(
+			const refusedConsumer = await consume(
+				broker,
 				refused.subscriptions[0],
 				async () => {},
 			);
 			const delivered = Promise.withResolvers<DeliveredMessage>();
-			const healthyConsumer = await broker.consume(
+			const healthyConsumer = await consume(
+				broker,
 				healthy.subscriptions[0],
 				async (msg) => delivered.resolve(msg),
 			);
@@ -4152,12 +4161,14 @@ describe("RedisBroker", () => {
 			const broker = await connectedBroker(instance, proxy.url);
 			await new Declarer(broker.topology).declare(held);
 			await new Declarer(broker.topology).declare(healthy);
-			const heldConsumer = await broker.consume(
+			const heldConsumer = await consume(
+				broker,
 				held.subscriptions[0],
 				async () => {},
 			);
 			const settled: Uint8Array[] = [];
-			const healthyConsumer = await broker.consume(
+			const healthyConsumer = await consume(
+				broker,
 				healthy.subscriptions[0],
 				async (msg) => {
 					await msg.ack();
@@ -4219,7 +4230,8 @@ describe("RedisBroker", () => {
 			const declared = declaration(topic);
 			await new Declarer(broker.topology).declare(declared);
 			const delivered = Promise.withResolvers<DeliveredMessage>();
-			const consumer = await broker.consume(
+			const consumer = await consume(
+				broker,
 				declared.subscriptions[0],
 				async (msg) => delivered.resolve(msg),
 			);
@@ -5106,7 +5118,7 @@ describe("RedisBroker", () => {
 			await new Declarer(broker.topology).declare(declared);
 
 			consumers.push(
-				await broker.consume(declared.subscriptions[0], async () => {}),
+				await consume(broker, declared.subscriptions[0], async () => {}),
 			);
 
 			expect(await namedConnections(`flume:${instance.id}:`)).toEqual([
@@ -5127,7 +5139,7 @@ describe("RedisBroker", () => {
 			const commands = await monitored(inspector, async () => {
 				await new Declarer(broker.topology).declare(declared);
 				consumers.push(
-					await broker.consume(declared.subscriptions[0], async (msg) =>
+					await consume(broker, declared.subscriptions[0], async (msg) =>
 						delivered.resolve(msg),
 					),
 				);

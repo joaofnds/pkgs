@@ -1,5 +1,4 @@
 import {
-	activateConsumer,
 	Broker,
 	BrokerClosedError,
 	BrokerFactory,
@@ -15,7 +14,6 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 	RetentionSweep,
-	RunningConsumer,
 	Subscription,
 	Topic,
 	TopologyStore,
@@ -239,19 +237,6 @@ export class RedisBroker implements Broker {
 		if (id === null) throw new PublishRejectedError("lost", eventId);
 
 		await confirmation.confirmed(eventId);
-	}
-
-	async consume(
-		sub: Subscription,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<RunningConsumer> {
-		return activateConsumer(
-			await this.prepare(
-				sub,
-				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
-				deliver,
-			),
-		);
 	}
 
 	async prepare(

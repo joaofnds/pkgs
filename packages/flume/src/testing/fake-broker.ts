@@ -3,7 +3,6 @@ import { EventId } from "../domain/event-id";
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
-import { activateConsumer } from "../mechanism/activate-consumer";
 import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
 import { untilAborted } from "../mechanism/until-aborted";
 import { BrokerClosedError } from "../ports/broker-closed-error";
@@ -15,7 +14,6 @@ import {
 	DeliveredMessage,
 	MemoryUse,
 	PreparedConsumer,
-	RunningConsumer,
 } from "../ports/consumer";
 import { FlumeInstance } from "../ports/flume-instance";
 import { ParkingStore } from "../ports/parking-store";
@@ -486,19 +484,6 @@ export class FakeBroker implements Broker {
 			this.heldCountWaiters.splice(this.heldCountWaiters.indexOf(waiter), 1);
 			waiter.reached();
 		}
-	}
-
-	async consume(
-		sub: Subscription,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<RunningConsumer> {
-		return activateConsumer(
-			await this.prepare(
-				sub,
-				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
-				deliver,
-			),
-		);
 	}
 
 	async prepare(

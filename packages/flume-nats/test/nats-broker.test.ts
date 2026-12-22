@@ -40,6 +40,7 @@ import {
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import {
+	consume,
 	createFlumeInstance,
 	DEFAULT_DEDUPLICATION_WINDOW_MS,
 	DEFAULT_PARKING_AGE_MS,
@@ -3418,7 +3419,7 @@ describe("NatsBroker", () => {
 			await new Declarer(broker.topology).declare(declared);
 			const delivered = Promise.withResolvers<DeliveredMessage>();
 			consumers.push(
-				await broker.consume(declared.subscriptions[0], async (msg) =>
+				await consume(broker, declared.subscriptions[0], async (msg) =>
 					delivered.resolve(msg),
 				),
 			);
@@ -3455,7 +3456,7 @@ describe("NatsBroker", () => {
 			const delivered: DeliveredMessage[] = [];
 			const allDelivered = Promise.withResolvers<void>();
 			consumers.push(
-				await broker.consume(subscription, async (msg) => {
+				await consume(broker, subscription, async (msg) => {
 					delivered.push(msg);
 					if (delivered.length === 20) allDelivered.resolve();
 				}),
@@ -3502,7 +3503,7 @@ describe("NatsBroker", () => {
 				const { token, broker, sub } = await redriven();
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 				consumers.push(
-					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+					await consume(broker, sub, async (msg) => delivered.resolve(msg)),
 				);
 				const msg = await delivered.promise;
 				const pendingBefore = await redriveAckPending(token);
@@ -3530,7 +3531,7 @@ describe("NatsBroker", () => {
 				const delivered: Uint8Array[] = [];
 
 				consumers.push(
-					await broker.consume(sub, async (msg) => {
+					await consume(broker, sub, async (msg) => {
 						delivered.push(msg.body);
 						await msg.ack();
 					}),
@@ -3558,7 +3559,7 @@ describe("NatsBroker", () => {
 				});
 				const delivered: Uint8Array[] = [];
 				consumers.push(
-					await broker.consume(single, async (msg) => {
+					await consume(broker, single, async (msg) => {
 						delivered.push(msg.body);
 						if (msg.route === "redrive") await msg.nack(HOUR_MS);
 						else await msg.ack();
@@ -3585,7 +3586,7 @@ describe("NatsBroker", () => {
 				const { token, broker, sub } = await redriven();
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 				consumers.push(
-					await broker.consume(sub, async (msg) => delivered.resolve(msg)),
+					await consume(broker, sub, async (msg) => delivered.resolve(msg)),
 				);
 				const msg = await delivered.promise;
 				const source = `flume__${token}__redrive`;
@@ -3621,7 +3622,7 @@ describe("NatsBroker", () => {
 				await new Declarer(broker.topology).declare(declared);
 				const sub = declared.subscriptions[0];
 				const delivered = Promise.withResolvers<DeliveredMessage>();
-				const consumer = await broker.consume(sub, async (msg) =>
+				const consumer = await consume(broker, sub, async (msg) =>
 					delivered.resolve(msg),
 				);
 				consumers.push(consumer);
@@ -3837,12 +3838,14 @@ describe("NatsBroker", () => {
 				const refusedDeclaration = declaration(refused.topic, "refused");
 				await new Declarer(broker.topology).declare(refusedDeclaration);
 				await new Declarer(broker.topology).declare(healthy);
-				const refusedConsumer = await broker.consume(
+				const refusedConsumer = await consume(
+					broker,
 					refusedDeclaration.subscriptions[0],
 					async () => {},
 				);
 				const delivered = Promise.withResolvers<DeliveredMessage>();
-				const healthyConsumer = await broker.consume(
+				const healthyConsumer = await consume(
+					broker,
 					healthy.subscriptions[0],
 					async (msg) => delivered.resolve(msg),
 				);
@@ -3964,7 +3967,8 @@ describe("NatsBroker", () => {
 				const declared = declaration(held.topic, "held");
 				await new Declarer(broker.topology).declare(declared);
 				const received: Uint8Array[] = [];
-				const consumer = await broker.consume(
+				const consumer = await consume(
+					broker,
 					declared.subscriptions[0],
 					async (msg) => {
 						received.push(msg.body);
@@ -4021,7 +4025,8 @@ describe("NatsBroker", () => {
 				const declared = declaration(held.topic, "held");
 				await new Declarer(broker.topology).declare(declared);
 				const received: Uint8Array[] = [];
-				const consumer = await broker.consume(
+				const consumer = await consume(
+					broker,
 					declared.subscriptions[0],
 					async (msg) => {
 						received.push(msg.body);
@@ -4078,7 +4083,8 @@ describe("NatsBroker", () => {
 				const healthyDeclaration = declaration(healthy.topic);
 				await new Declarer(broker.topology).declare(heldDeclaration);
 				await new Declarer(broker.topology).declare(healthyDeclaration);
-				const heldConsumer = await broker.consume(
+				const heldConsumer = await consume(
+					broker,
 					heldDeclaration.subscriptions[0],
 					async () => {},
 				);
@@ -4087,7 +4093,8 @@ describe("NatsBroker", () => {
 					heldFailures.push(cause),
 				);
 				const settled: Uint8Array[] = [];
-				const healthyConsumer = await broker.consume(
+				const healthyConsumer = await consume(
+					broker,
 					healthyDeclaration.subscriptions[0],
 					async (msg) => {
 						await msg.ack();
@@ -4135,7 +4142,8 @@ describe("NatsBroker", () => {
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
 				const delivered = Promise.withResolvers<DeliveredMessage>();
-				const consumer = await broker.consume(
+				const consumer = await consume(
+					broker,
 					declared.subscriptions[0],
 					async (msg) => delivered.resolve(msg),
 				);

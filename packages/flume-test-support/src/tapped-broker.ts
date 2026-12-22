@@ -1,5 +1,4 @@
 import {
-	activateConsumer,
 	Broker,
 	DeliveredMessage,
 	LostResource,
@@ -49,13 +48,5 @@ export function tappedBroker(broker: Broker, taps: BrokerTaps): Broker {
 		close: (signal) => broker.close(signal),
 		publish: (topic, body, eventId) => broker.publish(topic, body, eventId),
 		prepare,
-		consume: async (sub, deliver) =>
-			activateConsumer(
-				await prepare(
-					sub,
-					{ leaseMs: sub.leaseMs, removesAcknowledged: false },
-					deliver,
-				),
-			),
 	};
 }

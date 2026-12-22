@@ -110,15 +110,6 @@ export interface Broker extends Publisher, Consumer {
 	 * `CloseIncompleteError` naming it, with the signal's reason as the cause.
 	 */
 	close(signal: AbortSignal): Promise<void>;
-	/**
-	 * Holds each delivery for the subscription's own lease. A delivery whose
-	 * `deliver` rejects stays unsettled, so the broker delivers it again once
-	 * its lease ends, and the consumer keeps reading.
-	 */
-	consume(
-		sub: Subscription,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<RunningConsumer>;
 }
 
 /** Called once, by the Flume's constructor, for the broker that serves it. */

@@ -106,7 +106,6 @@ export { TopologyMismatchError } from "./domain/topology-mismatch-error";
 export { TruncatedDeadLetterError } from "./domain/truncated-dead-letter-error";
 export { UnsupportedEnvelopeVersionError } from "./domain/unsupported-envelope-version-error";
 export { UnsupportedRecordVersionError } from "./domain/unsupported-record-version-error";
-export { activateConsumer } from "./mechanism/activate-consumer";
 export { ConsumerLifetime } from "./mechanism/consumer-lifetime";
 export { observeSafely } from "./mechanism/observe-safely";
 export { PermittedSteps } from "./mechanism/permitted-steps";

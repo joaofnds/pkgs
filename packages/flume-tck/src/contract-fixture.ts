@@ -24,6 +24,7 @@ import {
 	TopologyEntryAddress,
 } from "@joaofnds/flume";
 import {
+	consume,
 	createFlumeInstance,
 	DEFAULT_MAX_ATTEMPTS,
 	FakeProbe,
@@ -505,7 +506,8 @@ export class ContractFixture {
 	): Promise<RunningConsumer> {
 		await this.createResources(name, options);
 		const broker = await this.directBroker();
-		const consumer = await broker.consume(
+		const consumer = await consume(
+			broker,
 			this.subscription(name, options),
 			deliver,
 		);

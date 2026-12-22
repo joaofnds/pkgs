@@ -1,5 +1,4 @@
 import {
-	activateConsumer,
 	Broker,
 	Bytes,
 	ConsumerTerms,
@@ -9,7 +8,6 @@ import {
 	ParkingStore,
 	PreparedConsumer,
 	RetentionSweep,
-	RunningConsumer,
 	Subscription,
 	Topic,
 	TopologyStore,
@@ -50,16 +48,6 @@ export class BrokerDecorator implements Broker {
 
 	publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
 		return this.inner.publish(topic, body, eventId);
-	}
-
-	async consume(sub: Subscription, deliver: Deliver): Promise<RunningConsumer> {
-		return activateConsumer(
-			await this.prepare(
-				sub,
-				{ leaseMs: sub.leaseMs, removesAcknowledged: false },
-				deliver,
-			),
-		);
 	}
 
 	prepare(

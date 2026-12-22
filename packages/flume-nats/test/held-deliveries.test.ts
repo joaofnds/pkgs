@@ -22,6 +22,7 @@ import {
 	TopicDeclaration,
 } from "@joaofnds/flume";
 import {
+	consume,
 	createFlumeInstance,
 	Declarer,
 	RecordingHandler,
@@ -129,7 +130,7 @@ describe("NatsBroker holding deliveries", () => {
 	async function consumeThrough(broker: Broker): Promise<void> {
 		consuming = broker;
 		await consuming.connect(new AbortController().signal);
-		consumer = await consuming.consume(sub, deliveries.hold);
+		consumer = await consume(consuming, sub, deliveries.hold);
 	}
 
 	function position(): Promise<ConsumerInfo> {
