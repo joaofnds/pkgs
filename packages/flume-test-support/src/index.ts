@@ -1,3 +1,4 @@
+export { allocateGarbage } from "./allocate-garbage";
 export type { BroadcastPositions } from "./broadcast-positions";
 export type { ComposeProjectOptions } from "./compose-project";
 export { ComposeProject } from "./compose-project";
