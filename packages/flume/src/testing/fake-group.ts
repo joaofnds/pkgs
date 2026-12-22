@@ -132,29 +132,15 @@ export class FakeGroup {
 		this.dispatchReady();
 	}
 
-	/** Hands the member nothing more, and leaves what it holds with it until it leaves. */
+	/** Hands the member nothing more, while it still settles what it holds. */
 	quiesce(member: GroupMember): void {
 		member.stopping = true;
 		const at = this.members.indexOf(member);
 		if (at >= 0) this.members.splice(at, 1);
 	}
 
+	/** Ends a member, whose unsettled deliveries return only as their leases end. */
 	leave(member: GroupMember): void {
-		if (member.stopped) return;
-
-		member.stopped = true;
-		this.quiesce(member);
-		for (const [msg, delivery] of this.held)
-			if (delivery.member === member && this.release(msg, delivery))
-				this.retry(delivery);
-
-		this.dispatchReady();
-	}
-
-	/** Removes a member that ended without handing back what it holds, so its deliveries return only as their leases end. */
-	abandon(member: GroupMember): void {
-		if (member.stopped) return;
-
 		member.stopped = true;
 		this.quiesce(member);
 	}

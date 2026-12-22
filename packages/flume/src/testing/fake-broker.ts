@@ -584,7 +584,7 @@ export class FakeBroker implements Broker {
 		for (const { sub, group, member, lifetime } of this.joined) {
 			if (member.stopped || !affected(sub)) continue;
 
-			group.abandon(member);
+			group.leave(member);
 			lifetime.fail("lost", cause);
 		}
 	}

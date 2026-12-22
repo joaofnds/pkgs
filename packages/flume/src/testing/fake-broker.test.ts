@@ -1014,15 +1014,22 @@ describe(FakeBroker, () => {
 			expect(attempts(holding.seen)).toEqual([[1, 1]]);
 		});
 
-		it("hands a stopped member's unsettled delivery to another member as the next attempt", async () => {
+		it("hands a stopped member's unsettled delivery to another member once its lease ends", async () => {
 			const holding = await member(subscription("charge"), hold);
 			await publish(1);
 			const surviving = await member(subscription("charge"), ack);
-
 			await holding.running.stop();
+
+			clock.advance(DEFAULT_LEASE_MS - 1);
+			await broker.idle();
+			const leased = attempts(surviving.seen);
+			clock.advance(1);
 			await broker.idle();
 
-			expect(attempts(surviving.seen)).toEqual([[1, 2]]);
+			expect({ leased, returned: attempts(surviving.seen) }).toEqual({
+				leased: [],
+				returned: [[1, 2]],
+			});
 		});
 
 		it("delivers no more a message its stopped holder acknowledged before another member joined", async () => {
@@ -1035,19 +1042,6 @@ describe(FakeBroker, () => {
 			await broker.idle();
 
 			expect(attempts(joining.seen)).toEqual([]);
-		});
-
-		it("hands a stopped member's unsettled delivery on only once", async () => {
-			const holding = await member(subscription("charge"), hold);
-			await publish(1);
-			const surviving = await member(subscription("charge"), ack);
-			await holding.running.stop();
-			await broker.idle();
-
-			clock.advance(DEFAULT_LEASE_MS);
-			await broker.idle();
-
-			expect(attempts(surviving.seen)).toEqual([[1, 2]]);
 		});
 
 		it("finds an acknowledged delivery fenced", async () => {
