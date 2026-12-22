@@ -1,72 +1,13 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { Topic } from "@joaofnds/flume";
-import {
-	FakeBroker,
-	FakeClock,
-	FakeRandom,
-	FakeServer,
-} from "@joaofnds/flume/testing";
-import {
-	DeliveryEvidenceControls,
-	deliveryEvidenceScenario,
-} from "../src/delivery-evidence-scenario";
+import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
+import { deliveryEvidenceScenario } from "../src/delivery-evidence-scenario";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
-import { pollUntil } from "../src/poll-until";
 import { anError } from "./an-error";
 import { rejectionOf } from "./rejection-of";
+import { removeOnceCreated } from "./remove-once-created";
 import { runOnClock } from "./run-on-clock";
-import { serverBroadcastPositions } from "./server-broadcast-positions";
-
-const LEASE_MS = 5_000;
-const TOPIC = new Topic("orders");
-
-/** Runs the scenario on a fake server, where the cut drops every connection the first instance opened. */
-function controlsOn(
-	server: FakeServer,
-	clock: FakeClock,
-): Omit<DeliveryEvidenceControls, "interruptBeforeAck"> {
-	const initial: FakeBroker[] = [];
-
-	return {
-		clock,
-		random: new FakeRandom(),
-		topic: TOPIC.name,
-		leaseMs: LEASE_MS,
-		settleWithinMs: LEASE_MS + 1_000,
-		storedEvents: { has: async () => false },
-		positions: serverBroadcastPositions(server),
-		broker: (phase) => (instance) => {
-			const broker = server.connect(instance);
-			if (phase === "initial") initial.push(broker);
-			return broker;
-		},
-		cut: async () => {
-			for (const broker of initial) broker.dropConnection();
-		},
-	};
-}
-
-/** Removes the instance's broadcast position as soon as it creates one, as a broker removing a live instance's position would. */
-async function removeOnceCreated(
-	server: FakeServer,
-	clock: FakeClock,
-	instanceId: string,
-): Promise<void> {
-	const created = () =>
-		server
-			.instancePositions(TOPIC, 0)
-			.filter((position) => position.instanceId === instanceId);
-
-	await pollUntil(
-		"the instance creates its broadcast position",
-		() => created().length > 0,
-		5_000,
-		clock,
-	);
-
-	for (const { subscription } of created())
-		server.deleteInstancePosition({ subscription, instanceId });
-}
+import { serverDeliveryEvidenceControls } from "./server-delivery-evidence-controls";
 
 describe(deliveryEvidenceScenario, () => {
 	let clock: FakeClock;
@@ -82,7 +23,7 @@ describe(deliveryEvidenceScenario, () => {
 			const evidence = await runOnClock(
 				clock,
 				deliveryEvidenceScenario({
-					...controlsOn(server, clock),
+					...serverDeliveryEvidenceControls(server, clock),
 					interruptBeforeAck: false,
 				}),
 			);
@@ -100,7 +41,7 @@ describe(deliveryEvidenceScenario, () => {
 			const evidence = await runOnClock(
 				clock,
 				deliveryEvidenceScenario({
-					...controlsOn(server, clock),
+					...serverDeliveryEvidenceControls(server, clock),
 					interruptBeforeAck: true,
 				}),
 			);
@@ -115,7 +56,7 @@ describe(deliveryEvidenceScenario, () => {
 
 	describe("when the restarted instance's broadcast position is removed", () => {
 		it("rejects with that position", async () => {
-			const controls = controlsOn(server, clock);
+			const controls = serverDeliveryEvidenceControls(server, clock);
 			let restarted: string | undefined;
 			let removal: Promise<void> | undefined;
 
@@ -127,7 +68,10 @@ describe(deliveryEvidenceScenario, () => {
 					broker: (phase) => (instance) => {
 						if (phase === "restart") {
 							restarted = instance.id;
-							removal = removeOnceCreated(server, clock, instance.id);
+							removal = removeOnceCreated(server, clock, {
+								topic: new Topic(controls.topic),
+								instanceId: instance.id,
+							});
 						}
 						return controls.broker(phase)(instance);
 					},
@@ -145,15 +89,16 @@ describe(deliveryEvidenceScenario, () => {
 
 	describe("when it interrupts a handler and its settle bound does not exceed the lease", () => {
 		it("refuses to run", async () => {
+			const controls = serverDeliveryEvidenceControls(server, clock);
 			let cuts = 0;
 
 			const refusal = await rejectionOf(
 				runOnClock(
 					clock,
 					deliveryEvidenceScenario({
-						...controlsOn(server, clock),
+						...controls,
 						interruptBeforeAck: true,
-						settleWithinMs: LEASE_MS,
+						settleWithinMs: controls.leaseMs,
 						cut: async () => {
 							cuts += 1;
 						},

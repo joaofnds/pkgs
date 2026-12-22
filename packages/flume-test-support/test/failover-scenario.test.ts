@@ -2,203 +2,27 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import {
 	broadcastThresholdMs,
 	DeliveredMessage,
-	EventId,
-	JsonCodec,
 	PublishRefusedError,
 	PublishUnknownError,
 	SettlementUnconfirmedError,
-	Topic,
 } from "@joaofnds/flume";
-import {
-	Envelope,
-	FakeClock,
-	FakeDeliveredMessage,
-	FakeRandom,
-	FakeServer,
-} from "@joaofnds/flume/testing";
+import { FakeClock, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
-import { FailoverControls, failoverScenario } from "../src/failover-scenario";
-import { ledgerKeyOf } from "../src/ledger-key";
+import { failoverScenario } from "../src/failover-scenario";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { LostConfirmedEmitsError } from "../src/lost-confirmed-emits-error";
 import { LostEventsError } from "../src/lost-events-error";
 import { tappedBroker } from "../src/tapped-broker";
 import { UnreplicatedDeliveryError } from "../src/unreplicated-delivery-error";
 import { anError } from "./an-error";
+import { answeringStalledExtensionsFenced } from "./answering-stalled-extensions-fenced";
+import { keepingHolderDeliveries } from "./keeping-holder-deliveries";
+import { keyOfMessage } from "./key-of-message";
 import { overridingSettlements } from "./overriding-settlements";
+import { publishingAfterFailover } from "./publishing-after-failover";
 import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
-import { serverBroadcastPositions } from "./server-broadcast-positions";
-import { ServerStoredEvents } from "./server-stored-events";
-
-const LEASE_MS = 5_000;
-const TOPIC = new Topic("orders");
-/** How long after the failover the new primary hands back a lost claim, as its claimant's next read cycle does once it reconnects. */
-const RECLAIM_AFTER_FAILOVER_MS = 100;
-
-const codec = new JsonCodec();
-
-/** The ledger key `message` carries. */
-function keyOf(message: DeliveredMessage): string {
-	return ledgerKeyOf(codec.decode(Envelope.parse(message.body).payload));
-}
-
-/** `message`, whose acknowledgement never reaches the server and is kept in `lost` instead, as a claim's is on a primary whose replica never saw the claim. */
-function withLostAcknowledgement(
-	message: DeliveredMessage,
-	lost: DeliveredMessage[],
-): DeliveredMessage {
-	return overridingSettlements(message, {
-		ack: async () => {
-			lost.push(message);
-		},
-	});
-}
-
-/** Runs the scenario on a fake server standing for the old primary and the replica both. The stall holds every extension the holder asks for until it resumes, so its lease ends as a stalled process's does, and the failover fails each held one, since the primary it went to never answers. The claimant's acknowledgement of the held event, which it claims before the failover, is lost, and the server hands that delivery back `handBackAfterMs` after the failover, shortly by default, as a new primary holding it idle past its lease does at the claimant's next read cycle. The replica holds each delivery at the count the holder saw until the failover, after which it holds none pending. */
-function controlsOn(
-	server: FakeServer,
-	clock: FakeClock,
-	{
-		handBackAfterMs = RECLAIM_AFTER_FAILOVER_MS,
-	}: { readonly handBackAfterMs?: number } = {},
-): FailoverControls {
-	const held: FakeDeliveredMessage[] = [];
-	const releases: (() => void)[] = [];
-	const holderCounts = new Map<string, number>();
-	const lost: DeliveredMessage[] = [];
-	let failedOver = false;
-
-	return {
-		clock,
-		random: new FakeRandom(),
-		topic: TOPIC.name,
-		leaseMs: LEASE_MS,
-		settleWithinMs: LEASE_MS + 2_000,
-		storedEvents: new ServerStoredEvents(server),
-		positions: serverBroadcastPositions(server),
-		broker: (role) => (instance) => {
-			const broker = server.connect(instance);
-			if (role === "claimant")
-				return tappedBroker(broker, {
-					delivered: (_sub, message) =>
-						!failedOver &&
-						message.deliveryCount > 1 &&
-						keyOf(message) === "held"
-							? withLostAcknowledgement(message, lost)
-							: message,
-				});
-
-			return tappedBroker(broker, {
-				delivered: (_sub, message) => {
-					if (message instanceof FakeDeliveredMessage) {
-						held.push(message);
-						holderCounts.set(message.id, message.deliveryCount);
-					}
-					return message;
-				},
-			});
-		},
-		stopReplication: async () => {},
-		deliveryCountOnReplica: async ({ messageId }) =>
-			failedOver ? 0 : (holderCounts.get(messageId) ?? 0),
-		settledOnReplica: async () => [],
-		stallHolder: async () => {
-			for (const message of held) releases.push(message.holdExtensionReplies());
-		},
-		resumeHolder: async () => {
-			for (const release of releases.splice(0)) release();
-		},
-		failover: async () => {
-			failedOver = true;
-			for (const message of held)
-				message.failExtensionsWith(new SettlementUnconfirmedError());
-			for (const message of lost.splice(0)) void message.nack(handBackAfterMs);
-		},
-	};
-}
-
-/** The controls with the id of each message delivered to the holder kept in `ids`. */
-function keepingHolderDeliveries(
-	controls: FailoverControls,
-	ids: string[],
-): FailoverControls {
-	return {
-		...controls,
-		broker: (role) => (instance) => {
-			const broker = controls.broker(role)(instance);
-			if (role === "claimant") return broker;
-
-			return tappedBroker(broker, {
-				delivered: (_sub, message) => {
-					ids.push(message.id);
-					return message;
-				},
-			});
-		},
-	};
-}
-
-/** The controls with each emit published once the failover is over going through `publish`, which gets a call to the broker's own publish. */
-function publishingAfterFailover(
-	controls: FailoverControls,
-	publish: (stored: () => Promise<void>, eventId: EventId) => Promise<void>,
-): FailoverControls {
-	let failedOver = false;
-
-	return {
-		...controls,
-		broker: (role) => (instance) => {
-			const broker = controls.broker(role)(instance);
-			const own = broker.publish.bind(broker);
-			broker.publish = async (topic, body, eventId) => {
-				const stored = () => own(topic, body, eventId);
-				return failedOver ? publish(stored, eventId) : stored();
-			};
-			return broker;
-		},
-		failover: async () => {
-			await controls.failover();
-			failedOver = true;
-		},
-	};
-}
-
-/** The controls with each extension the holder asks for while stalled answered "fenced" once it resumes, as a primary that took the delivery over answers a command the stall held. */
-function answeringStalledExtensionsFenced(
-	controls: FailoverControls,
-): FailoverControls {
-	const resumed = Promise.withResolvers<void>();
-	let stalled = false;
-
-	return {
-		...controls,
-		broker: (role) => (instance) => {
-			const broker = controls.broker(role)(instance);
-			if (role === "claimant") return broker;
-
-			return tappedBroker(broker, {
-				delivered: (_sub, message) =>
-					overridingSettlements(message, {
-						extend: async () => {
-							if (!stalled) return message.extend();
-
-							await resumed.promise;
-							return "fenced";
-						},
-					}),
-			});
-		},
-		stallHolder: async () => {
-			stalled = true;
-			await controls.stallHolder();
-		},
-		resumeHolder: async () => {
-			await controls.resumeHolder();
-			resumed.resolve();
-		},
-	};
-}
+import { serverFailoverControls } from "./server-failover-controls";
 
 describe(failoverScenario, () => {
 	let clock: FakeClock;
@@ -212,7 +36,7 @@ describe(failoverScenario, () => {
 	it("reports the held delivery run by both holders, what the holder's extensions found after the failover, its acknowledgement and its hand-backs", async () => {
 		const evidence = await runOnClock(
 			clock,
-			failoverScenario(controlsOn(server, clock)),
+			failoverScenario(serverFailoverControls(server, clock)),
 		);
 
 		expect(evidence).toEqual({
@@ -226,7 +50,7 @@ describe(failoverScenario, () => {
 	});
 
 	it("resumes the holder only once the broker delivers the held event again after the failover", async () => {
-		const controls = controlsOn(server, clock);
+		const controls = serverFailoverControls(server, clock);
 		let failedOver = false;
 		let deliveredAgain = 0;
 		let deliveredAgainBeforeResume = 0;
@@ -257,7 +81,7 @@ describe(failoverScenario, () => {
 	});
 
 	it("reports an extension the holder asked for while stalled once it is answered after the resume", async () => {
-		const controls = controlsOn(server, clock);
+		const controls = serverFailoverControls(server, clock);
 
 		const evidence = await runOnClock(
 			clock,
@@ -268,7 +92,7 @@ describe(failoverScenario, () => {
 	});
 
 	it("reports a key delivered again that the replica held settled", async () => {
-		const controls = controlsOn(server, clock);
+		const controls = serverFailoverControls(server, clock);
 		const delivered: string[] = [];
 
 		const evidence = await runOnClock(
@@ -283,7 +107,7 @@ describe(failoverScenario, () => {
 	});
 
 	it("reports a key delivered twice that the replica held settled", async () => {
-		const controls = controlsOn(server, clock);
+		const controls = serverFailoverControls(server, clock);
 		const handedBack = Promise.withResolvers<DeliveredMessage>();
 
 		const evidence = await runOnClock(
@@ -296,7 +120,7 @@ describe(failoverScenario, () => {
 
 					return tappedBroker(broker, {
 						delivered: (sub, message) => {
-							if (sub.name !== "receipt" || keyOf(message) !== "e0")
+							if (sub.name !== "receipt" || keyOfMessage(message) !== "e0")
 								return message;
 							if (message.deliveryCount > 1) return message;
 
@@ -320,7 +144,7 @@ describe(failoverScenario, () => {
 	});
 
 	it("reports no key delivered again only to a destination other than the one that held it settled", async () => {
-		const controls = controlsOn(server, clock);
+		const controls = serverFailoverControls(server, clock);
 		const delivered: string[] = [];
 
 		const evidence = await runOnClock(
@@ -336,7 +160,7 @@ describe(failoverScenario, () => {
 	});
 
 	it("reads stored events only once the failover is over", async () => {
-		const controls = controlsOn(server, clock);
+		const controls = serverFailoverControls(server, clock);
 		const reads: string[] = [];
 		let cut = false;
 
@@ -374,7 +198,7 @@ describe(failoverScenario, () => {
 	});
 
 	it("checks the claimant's broadcast position only once the holder has observed it twice after the failover, the dead-position threshold apart", async () => {
-		const controls = controlsOn(server, clock);
+		const controls = serverFailoverControls(server, clock);
 		const longestPeriods = new FakeRandom(0.999);
 		const observedAt: number[] = [];
 		let failedOver = false;
@@ -413,12 +237,12 @@ describe(failoverScenario, () => {
 		);
 
 		expect(observedForMs).toBeGreaterThanOrEqual(
-			broadcastThresholdMs(LEASE_MS),
+			broadcastThresholdMs(controls.leaseMs),
 		);
 	});
 
 	it("counts an emit a read found stored after the failover", async () => {
-		const controls = controlsOn(server, clock);
+		const controls = serverFailoverControls(server, clock);
 
 		const evidence = await runOnClock(
 			clock,
@@ -436,26 +260,28 @@ describe(failoverScenario, () => {
 
 	describe("when the new primary delivers the held event again only after a lease", () => {
 		it("fails the run", async () => {
+			const { leaseMs } = serverFailoverControls(server, clock);
+
 			const failure = await rejectionOf(
 				runOnClock(
 					clock,
 					failoverScenario(
-						controlsOn(server, clock, {
-							handBackAfterMs: LEASE_MS + 500,
+						serverFailoverControls(server, clock, {
+							handBackAfterMs: leaseMs + 500,
 						}),
 					),
 				),
 			);
 
 			expect(failure).toEqual(
-				anError(ConditionUnmetError, { withinMs: LEASE_MS }),
+				anError(ConditionUnmetError, { withinMs: leaseMs }),
 			);
 		});
 	});
 
 	describe("when an emit after the failover is confirmed but never stored", () => {
 		it("fails the run with the events never handled", async () => {
-			const controls = controlsOn(server, clock);
+			const controls = serverFailoverControls(server, clock);
 
 			const failure = await rejectionOf(
 				runOnClock(
@@ -470,7 +296,7 @@ describe(failoverScenario, () => {
 
 	describe("when the broker refuses every emit after the failover", () => {
 		it("reports none stored after it", async () => {
-			const controls = controlsOn(server, clock);
+			const controls = serverFailoverControls(server, clock);
 
 			const evidence = await runOnClock(
 				clock,
@@ -490,7 +316,7 @@ describe(failoverScenario, () => {
 			const unread = new Error(
 				"the new primary did not answer the read of an event it lacks",
 			);
-			const controls = controlsOn(server, clock);
+			const controls = serverFailoverControls(server, clock);
 
 			const failure = await rejectionOf(
 				runOnClock(
@@ -524,7 +350,7 @@ describe(failoverScenario, () => {
 
 	describe("when the holder's acknowledgement fails", () => {
 		it("fails the run without counting it", async () => {
-			const controls = controlsOn(server, clock);
+			const controls = serverFailoverControls(server, clock);
 
 			const failure = await rejectionOf(
 				runOnClock(
@@ -554,14 +380,15 @@ describe(failoverScenario, () => {
 
 	describe("when its settle bound does not exceed the lease", () => {
 		it("refuses to run", async () => {
+			const controls = serverFailoverControls(server, clock);
 			let stops = 0;
 
 			const refusal = await rejectionOf(
 				runOnClock(
 					clock,
 					failoverScenario({
-						...controlsOn(server, clock),
-						settleWithinMs: LEASE_MS,
+						...controls,
+						settleWithinMs: controls.leaseMs,
 						stopReplication: async () => {
 							stops += 1;
 						},
@@ -581,7 +408,7 @@ describe(failoverScenario, () => {
 				runOnClock(
 					clock,
 					failoverScenario({
-						...controlsOn(server, clock),
+						...serverFailoverControls(server, clock),
 						deliveryCountOnReplica: async () => 0,
 						failover: async () => {
 							failovers += 1;
@@ -599,7 +426,7 @@ describe(failoverScenario, () => {
 
 	describe("when the replica takes the claimant's claim of the held event", () => {
 		it("fails the run before the failover", async () => {
-			const controls = controlsOn(server, clock);
+			const controls = serverFailoverControls(server, clock);
 			let claimed = false;
 			let failovers = 0;
 
@@ -634,7 +461,7 @@ describe(failoverScenario, () => {
 
 	describe("when the failover fails while the holder is stalled", () => {
 		it("resumes the holder before stopping it", async () => {
-			const controls = controlsOn(server, clock);
+			const controls = serverFailoverControls(server, clock);
 			const refused = new Error("the replica refused the promotion");
 			let resumes = 0;
 
@@ -664,7 +491,7 @@ describe(failoverScenario, () => {
 				runOnClock(
 					clock,
 					failoverScenario({
-						...controlsOn(server, clock),
+						...serverFailoverControls(server, clock),
 						storedEvents: { has: async () => false },
 					}),
 				),
@@ -684,7 +511,7 @@ describe(failoverScenario, () => {
 				runOnClock(
 					clock,
 					failoverScenario({
-						...controlsOn(server, clock),
+						...serverFailoverControls(server, clock),
 						positions: { has: async () => false },
 					}),
 				),

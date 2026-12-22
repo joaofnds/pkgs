@@ -1,82 +1,22 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { PublishUnknownError, Topic } from "@joaofnds/flume";
-import {
-	FakeBroker,
-	FakeClock,
-	FakeRandom,
-	FakeServer,
-} from "@joaofnds/flume/testing";
-import { EffectJournal } from "../src/effect-journal";
+import { FakeBroker, FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { elapsed } from "../src/elapsed";
-import {
-	FaultUnderLoadControls,
-	faultUnderLoadScenario,
-} from "../src/fault-under-load-scenario";
+import { faultUnderLoadScenario } from "../src/fault-under-load-scenario";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { LostEventsError } from "../src/lost-events-error";
 import { ReportedGapError } from "../src/reported-gap-error";
 import { anError } from "./an-error";
+import { DoublingJournal } from "./doubling-journal";
+import { refusalsObserved } from "./refusals-observed";
 import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
-import { serverBroadcastPositions } from "./server-broadcast-positions";
+import { serverFaultUnderLoadControls } from "./server-fault-under-load-controls";
 
-const LEASE_MS = 5_000;
 const OUTAGE_MS = 100;
 /** Longer than a run whose emits are confirmed again at once takes to verify its effects. */
 const RECONNECT_REPORTED_AFTER_MS = 3_000;
-const TOPIC = new Topic("orders");
-
-function controlsOn(
-	server: FakeServer,
-	clock: FakeClock,
-	fault: () => Promise<void>,
-): FaultUnderLoadControls {
-	return {
-		clock,
-		random: new FakeRandom(),
-		topic: TOPIC.name,
-		leaseMs: LEASE_MS,
-		deliverWithinMs: LEASE_MS + 1_000,
-		confirmAgainWithinMs: 1_000,
-		broker: (instance) => server.connect(instance),
-		storedEvents: { has: async () => false },
-		positions: serverBroadcastPositions(server),
-		fault,
-	};
-}
-
-/** Connects to `server`, and resolves `refused` once the broker refuses a publish. */
-function refusalsObserved(
-	server: FakeServer,
-	refused: PromiseWithResolvers<void>,
-	connected: FakeBroker[],
-): FaultUnderLoadControls["broker"] {
-	return (instance) => {
-		const broker = server.connect(instance);
-		const publish = broker.publish.bind(broker);
-		broker.publish = (...args) =>
-			publish(...args).catch((error: unknown) => {
-				refused.resolve();
-				throw error;
-			});
-		connected.push(broker);
-		return broker;
-	};
-}
-
-/** Writes two records for every commit, as a handler whose effect is not idempotent would. */
-class DoublingJournal implements EffectJournal {
-	private readonly written = new Map<string, string[]>();
-
-	commit(key: string): void {
-		this.written.set(key, [`${key}-first`, `${key}-second`]);
-	}
-
-	records(key: string): readonly string[] {
-		return this.written.get(key) ?? [];
-	}
-}
 
 describe(faultUnderLoadScenario, () => {
 	let clock: FakeClock;
@@ -90,15 +30,16 @@ describe(faultUnderLoadScenario, () => {
 	describe("when its delivery bound does not exceed the lease", () => {
 		it("refuses to run", async () => {
 			let faults = 0;
+			const controls = serverFaultUnderLoadControls(server, clock, async () => {
+				faults += 1;
+			});
 
 			const refusal = await rejectionOf(
 				runOnClock(
 					clock,
 					faultUnderLoadScenario({
-						...controlsOn(server, clock, async () => {
-							faults += 1;
-						}),
-						deliverWithinMs: LEASE_MS,
+						...controls,
+						deliverWithinMs: controls.leaseMs,
 					}),
 				),
 			);
@@ -115,7 +56,7 @@ describe(faultUnderLoadScenario, () => {
 				await runOnClock(
 					clock,
 					faultUnderLoadScenario(
-						controlsOn(server, clock, async () => {
+						serverFaultUnderLoadControls(server, clock, async () => {
 							faults += 1;
 						}),
 					),
@@ -137,7 +78,7 @@ describe(faultUnderLoadScenario, () => {
 			const { connectedStates } = await runOnClock(
 				clock,
 				faultUnderLoadScenario({
-					...controlsOn(server, clock, async () => {
+					...serverFaultUnderLoadControls(server, clock, async () => {
 						for (const broker of connected) broker.dropConnection();
 						await elapsed(OUTAGE_MS, clock);
 						for (const broker of connected) broker.restoreConnection();
@@ -161,7 +102,7 @@ describe(faultUnderLoadScenario, () => {
 			const { connectedStates } = await runOnClock(
 				clock,
 				faultUnderLoadScenario({
-					...controlsOn(server, clock, async () => {
+					...serverFaultUnderLoadControls(server, clock, async () => {
 						reportsConnected = false;
 						clock.after(RECONNECT_REPORTED_AFTER_MS, () => {
 							reportsConnected = true;
@@ -191,7 +132,7 @@ describe(faultUnderLoadScenario, () => {
 			await runOnClock(
 				clock,
 				faultUnderLoadScenario({
-					...controlsOn(server, clock, async () => {
+					...serverFaultUnderLoadControls(server, clock, async () => {
 						faulting = true;
 						await unknown.promise;
 						await elapsed(OUTAGE_MS, clock);
@@ -223,16 +164,14 @@ describe(faultUnderLoadScenario, () => {
 
 	describe("when the fault ends the subscription", () => {
 		it("fails the run with the events it never handled", async () => {
+			const controls = serverFaultUnderLoadControls(server, clock, async () => {
+				const topic = new Topic(controls.topic);
+				for (const position of server.listSubscriptions(topic))
+					server.deletePosition(position);
+			});
+
 			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					faultUnderLoadScenario(
-						controlsOn(server, clock, async () => {
-							for (const position of server.listSubscriptions(TOPIC))
-								server.deletePosition(position);
-						}),
-					),
-				),
+				runOnClock(clock, faultUnderLoadScenario(controls)),
 			);
 
 			expect(failure).toBeInstanceOf(LostEventsError);
@@ -241,16 +180,14 @@ describe(faultUnderLoadScenario, () => {
 
 	describe("when the fault removes the broadcast position of a live instance", () => {
 		it("fails the run naming the subscription that reported a gap", async () => {
+			const controls = serverFaultUnderLoadControls(server, clock, async () => {
+				const topic = new Topic(controls.topic);
+				for (const position of server.instancePositions(topic, 0))
+					server.deleteInstancePosition(position);
+			});
+
 			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					faultUnderLoadScenario(
-						controlsOn(server, clock, async () => {
-							for (const position of server.instancePositions(TOPIC, 0))
-								server.deleteInstancePosition(position);
-						}),
-					),
-				),
+				runOnClock(clock, faultUnderLoadScenario(controls)),
 			);
 
 			expect(failure).toEqual(
@@ -265,7 +202,7 @@ describe(faultUnderLoadScenario, () => {
 				runOnClock(
 					clock,
 					faultUnderLoadScenario({
-						...controlsOn(server, clock, async () => {}),
+						...serverFaultUnderLoadControls(server, clock, async () => {}),
 						positions: { has: async () => false },
 					}),
 				),
@@ -281,7 +218,7 @@ describe(faultUnderLoadScenario, () => {
 				runOnClock(
 					clock,
 					faultUnderLoadScenario({
-						...controlsOn(server, clock, async () => {}),
+						...serverFaultUnderLoadControls(server, clock, async () => {}),
 						journal: new DoublingJournal(),
 					}),
 				),
@@ -301,7 +238,7 @@ describe(faultUnderLoadScenario, () => {
 				runOnClock(
 					clock,
 					faultUnderLoadScenario({
-						...controlsOn(server, clock, async () => {}),
+						...serverFaultUnderLoadControls(server, clock, async () => {}),
 						broker: (instance) => {
 							const broker = server.connect(instance);
 							broker.failClosesWith(refusal);
@@ -332,7 +269,7 @@ describe(faultUnderLoadScenario, () => {
 				await runOnClock(
 					clock,
 					faultUnderLoadScenario({
-						...controlsOn(server, clock, async () => {
+						...serverFaultUnderLoadControls(server, clock, async () => {
 							for (const broker of connected) broker.dropConnection();
 							await refused.promise;
 							for (const broker of connected) broker.restoreConnection();

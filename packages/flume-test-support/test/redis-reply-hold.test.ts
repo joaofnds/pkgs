@@ -3,13 +3,16 @@ import {
 	holdRedisRepliesAfter,
 	holdRedisRepliesFrom,
 } from "../src/redis-reply-hold";
+import { redisRequest } from "./redis-request";
 
-function command(...args: string[]): Buffer {
-	const bulks = args.map((arg) => `$${Buffer.byteLength(arg)}\r\n${arg}\r\n`);
-	return Buffer.from(`*${args.length}\r\n${bulks.join("")}`);
-}
-
-const READ_HELD = command("XREADGROUP", "GROUP", "g", "c", "STREAMS", "held");
+const READ_HELD = redisRequest(
+	"XREADGROUP",
+	"GROUP",
+	"g",
+	"c",
+	"STREAMS",
+	"held",
+);
 const REPLY = Buffer.from("+OK\r\n");
 
 function heldReads() {
@@ -26,19 +29,28 @@ function repliesAfter(...requests: Buffer[]): string {
 
 describe(holdRedisRepliesAfter, () => {
 	it("forwards every command it is sent", () => {
-		const requests = Buffer.concat([command("PING"), READ_HELD]);
+		const requests = Buffer.concat([redisRequest("PING"), READ_HELD]);
 
 		expect(heldReads().request(requests)).toEqual(requests);
 	});
 
 	it("forwards replies until a matching command", () => {
-		const other = command("XREADGROUP", "GROUP", "g", "c", "STREAMS", "other");
+		const other = redisRequest(
+			"XREADGROUP",
+			"GROUP",
+			"g",
+			"c",
+			"STREAMS",
+			"other",
+		);
 
-		expect(repliesAfter(command("PING"), other)).toBe("+OK\r\n");
+		expect(repliesAfter(redisRequest("PING"), other)).toBe("+OK\r\n");
 	});
 
 	it("holds every reply after a matching command", () => {
-		expect(repliesAfter(command("PING"), READ_HELD, command("PING"))).toBe("");
+		expect(
+			repliesAfter(redisRequest("PING"), READ_HELD, redisRequest("PING")),
+		).toBe("");
 	});
 
 	it("finds a matching command split across chunks", () => {
@@ -48,7 +60,7 @@ describe(holdRedisRepliesAfter, () => {
 	});
 
 	it("reads an argument by its size, line breaks included", () => {
-		const set = command("SET", "k", READ_HELD.toString());
+		const set = redisRequest("SET", "k", READ_HELD.toString());
 
 		expect(repliesAfter(set)).toBe("+OK\r\n");
 	});
