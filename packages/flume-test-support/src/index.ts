@@ -67,7 +67,10 @@ export type {
 	PausedBroadcastEvidence,
 	PausedBroadcastRole,
 } from "./paused-broadcast-scenario";
-export { pausedBroadcastScenario } from "./paused-broadcast-scenario";
+export {
+	PAUSED_BROADCAST_TOPIC_AGE_MS,
+	pausedBroadcastScenario,
+} from "./paused-broadcast-scenario";
 export type {
 	PausedHolderControls,
 	PausedHolderEvidence,

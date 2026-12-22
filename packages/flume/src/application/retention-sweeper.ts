@@ -2,6 +2,7 @@ import { broadcastThresholdMs } from "../domain/broadcast-threshold";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { InvalidRecordEntryError } from "../domain/invalid-record-entry-error";
 import { SubscriptionAddress } from "../domain/subscription-address";
+import { sweepPeriodMs } from "../domain/sweep-period";
 import { Topic } from "../domain/topic";
 import {
 	TopicSettings,
@@ -25,8 +26,6 @@ import { TopologyStore } from "../ports/topology-store";
 import { DeadPositions } from "./dead-positions";
 import { ServerClock } from "./server-clock";
 
-const LONGEST_SWEEP_PERIOD_MS = 60_000;
-const SWEEPS_PER_AGE = 10;
 const SHORTEST_PERIOD_SHARE = 0.8;
 
 export interface RetentionSweeperOptions {
@@ -187,7 +186,7 @@ export class RetentionSweeper {
 		const share =
 			SHORTEST_PERIOD_SHARE +
 			(1 - SHORTEST_PERIOD_SHARE) * this.options.random.fraction();
-		const delayMs = Math.ceil(sweepPeriodMs(retention) * share);
+		const delayMs = Math.ceil(sweepPeriodMs(retention.maxAgeMs) * share);
 		this.turns.set(
 			key,
 			this.options.clock.after(delayMs, () => {
@@ -201,7 +200,7 @@ export class RetentionSweeper {
 		const retention = this.retentions.get(key);
 		if (topic === undefined || retention === undefined) return;
 
-		const periodMs = sweepPeriodMs(retention);
+		const periodMs = sweepPeriodMs(retention.maxAgeMs);
 		const period = new AbortController();
 		const cancel = this.options.clock.after(periodMs, () => period.abort());
 		try {
@@ -347,12 +346,6 @@ export class RetentionSweeper {
 interface ListedSubscription {
 	readonly subscription: SubscriptionAddress;
 	readonly entry?: TopologyEntry;
-}
-
-function sweepPeriodMs({ maxAgeMs }: TopicSettings): number {
-	return Math.ceil(
-		Math.min(LONGEST_SWEEP_PERIOD_MS, maxAgeMs / SWEEPS_PER_AGE),
-	);
 }
 
 /** An entry this version cannot read is left to an instance that can, so it holds back no other part of the sweep. */

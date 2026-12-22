@@ -9,7 +9,7 @@ import {
 	Random,
 	Retention,
 } from "@joaofnds/flume";
-import { Envelope } from "@joaofnds/flume/testing";
+import { Envelope, sweepPeriodMs } from "@joaofnds/flume/testing";
 import { BroadcastPositions } from "./broadcast-positions";
 import {
 	DeliveryLedger,
@@ -87,8 +87,6 @@ const BROADCAST = "cache";
 const NAMESPACE = "failover";
 const QUIET_MS = 1_000;
 const TOPIC_AGE_MS = 60_000;
-/** The longest an instance waits between two sweeps of a topic of `TOPIC_AGE_MS`, each of which observes its broadcast positions. */
-const OBSERVATION_PERIOD_MS = 6_000;
 
 /** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica still holds the event at the holder's count once the claimant has taken it over, and reports what the extensions the new primary answered once the holder resumed found, and each delivery repeated that the replica held settled. The run then goes on until the holder has observed the claimant's broadcast position on the new primary twice, the dead-position threshold apart, which is what it takes to delete a dead one. Every emit must settle, every stored one take effect, and the claimant keep that position. */
 export async function failoverScenario(
@@ -201,7 +199,8 @@ class FailoverRun {
 		await this.requireConfirmedStored(producer.keys.slice(0, failoverEnd));
 
 		await elapsed(
-			broadcastThresholdMs(this.controls.leaseMs) + 2 * OBSERVATION_PERIOD_MS,
+			broadcastThresholdMs(this.controls.leaseMs) +
+				2 * sweepPeriodMs(TOPIC_AGE_MS),
 			this.controls.clock,
 		);
 		await producer.stop();

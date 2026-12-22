@@ -61,6 +61,7 @@ import {
 	MIN_LEASE_MS,
 	PUBLISH_WINDOW_MAX_COUNT,
 	RecordingHandler,
+	sweepPeriodMs,
 	ThrowingProbe,
 } from "@joaofnds/flume/testing";
 import {
@@ -811,7 +812,6 @@ describe("RedisBroker", () => {
 	});
 
 	describe("when a broadcast instance is gone without stopping", () => {
-		/** A topic age of a minute sweeps it every 6 s at most, and the shortest lease puts the broadcast threshold at 15 s. */
 		const AGE_MS = 60_000;
 		const THRESHOLD_MS = 3 * MIN_LEASE_MS;
 		const GONE_INSTANCE = "00000000deadbeef";
@@ -852,7 +852,7 @@ describe("RedisBroker", () => {
 					const groups = await groupsOf(topic);
 					return !groups.includes(read) && !groups.includes(neverRead);
 				},
-				THRESHOLD_MS + 4 * 6_000,
+				THRESHOLD_MS + 4 * sweepPeriodMs(AGE_MS),
 				systemClock,
 			);
 
@@ -895,9 +895,9 @@ describe("RedisBroker", () => {
 	});
 
 	describe("when the one slot of a live broadcast instance stays busy past its threshold across a reconnect", () => {
-		/** A topic age of a minute sweeps it every 6 s at most, and a gone instance's group is destroyed within the threshold and four sweeps. */
 		const AGE_MS = 60_000;
-		const REMOVED_WITHIN_MS = 3 * MIN_LEASE_MS + 4 * 6_000;
+		/** A gone instance's group is destroyed within the threshold and four sweeps. */
+		const REMOVED_WITHIN_MS = 3 * MIN_LEASE_MS + 4 * sweepPeriodMs(AGE_MS);
 
 		function refreshingCache(
 			topic: Topic,

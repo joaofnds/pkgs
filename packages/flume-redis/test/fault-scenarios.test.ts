@@ -6,6 +6,7 @@ import {
 	Topic,
 	TopologyLostError,
 } from "@joaofnds/flume";
+import { sweepPeriodMs } from "@joaofnds/flume/testing";
 import {
 	deletedTopologyScenario,
 	deliveryEvidenceScenario,
@@ -13,6 +14,7 @@ import {
 	FaultProxy,
 	faultUnderLoadScenario,
 	HalfOpenRedisConnections,
+	PAUSED_BROADCAST_TOPIC_AGE_MS,
 	pausedBroadcastScenario,
 	pausedHolderScenario,
 	pollUntil,
@@ -37,8 +39,10 @@ const BLIP_MS = 2_000;
 const SOCKET_TIMEOUT_MS = READ_SOCKET_TIMEOUT_MS - READ_BLOCK_MS;
 /** The longest the client takes to dial again once its socket timeout fires, the first reconnect delay included. */
 const REDIAL_MS = 1_000;
-/** A gone instance's broadcast position is removed within the threshold, three leases, and four sweeps of a topic that keeps a minute of messages. */
-const POSITION_REMOVED_WITHIN_MS = broadcastThresholdMs(LEASE_MS) + 4 * 6_000;
+/** A gone instance's broadcast position is removed within the threshold, three leases, and four sweeps of the scenario's topic. */
+const POSITION_REMOVED_WITHIN_MS =
+	broadcastThresholdMs(LEASE_MS) +
+	4 * sweepPeriodMs(PAUSED_BROADCAST_TOPIC_AGE_MS);
 
 describe("RedisBroker under the fault scenarios", () => {
 	let inspector: ReturnType<typeof createClient>;

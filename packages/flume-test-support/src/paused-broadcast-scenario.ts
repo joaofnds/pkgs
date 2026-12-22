@@ -66,8 +66,8 @@ const BEFORE = "before";
 const AFTER = "after";
 const SUBSCRIPTION = "cache";
 const QUIET_MS = 1_000;
-/** A topic this young is swept every 6 s, so the live instance observes the paused one's position often enough to remove it soon after the threshold. */
-const TOPIC_AGE_MS = 60_000;
+/** A topic this young is swept often enough for the live instance to remove the paused one's position soon after the threshold. */
+export const PAUSED_BROADCAST_TOPIC_AGE_MS = 60_000;
 
 /** Pauses a broadcast instance until its position is removed, and resumes it. It must recreate the position, report a gap of unknown size, and take an event emitted afterwards along with the live instance, which must keep its own position. */
 export async function pausedBroadcastScenario(
@@ -191,7 +191,7 @@ class PausedBroadcastRun {
 			codec: this.codec,
 		});
 		app.flume.topic(this.controls.topic, {
-			retention: Retention.window({ maxAgeMs: TOPIC_AGE_MS }),
+			retention: Retention.window({ maxAgeMs: PAUSED_BROADCAST_TOPIC_AGE_MS }),
 		});
 		const destination = subscribeEffects({
 			ledger: this.ledger,

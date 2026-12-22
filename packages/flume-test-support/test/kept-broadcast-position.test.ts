@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode, JsonCodec, Retention } from "@joaofnds/flume";
-import { FakeClock, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
+import {
+	FakeClock,
+	FakeRandom,
+	FakeServer,
+	sweepPeriodMs,
+} from "@joaofnds/flume/testing";
 import { DeliveryLedger, LedgerInstance } from "../src/delivery-ledger";
 import {
 	positionOf,
@@ -15,9 +20,7 @@ import { runOnClock } from "./run-on-clock";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const TOPIC = "orders";
-/** A topic this young is swept every 6 s, and each sweep reads the gaps every instance of the topic's subscriptions recorded. */
 const TOPIC_AGE_MS = 60_000;
-const SWEEP_PERIOD_MS = 6_000;
 
 describe(requireBroadcastPositionKept, () => {
 	let clock: FakeClock;
@@ -131,7 +134,7 @@ describe(requireBroadcastPositionKept, () => {
 				pollUntil(
 					"the instance reads the other instance's gap",
 					() => app.flume.status().gaps.some((gap) => gap.unknown.count > 0),
-					2 * SWEEP_PERIOD_MS,
+					2 * sweepPeriodMs(TOPIC_AGE_MS),
 					clock,
 				),
 			);
