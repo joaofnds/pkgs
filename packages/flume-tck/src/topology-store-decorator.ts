@@ -59,6 +59,10 @@ export class TopologyStoreDecorator implements TopologyStore {
 		return this.inner.reconcileTopic(declaration);
 	}
 
+	reconcilePosition(subscription: Subscription): Promise<void> {
+		return this.inner.reconcilePosition(subscription);
+	}
+
 	inspectPosition(subscription: Subscription): Promise<PositionResource> {
 		return this.inner.inspectPosition(subscription);
 	}

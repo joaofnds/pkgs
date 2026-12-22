@@ -72,10 +72,10 @@ const WAITING: Settled = Object.freeze({ kind: "waiting" });
 
 type TopicState = "undeclared" | "active" | "retired";
 
-type Reconciliation =
+/** What a reconcile does next for one entry, or how the entry settled already. */
+type ReconcileStep =
+	| Declared
 	| { readonly kind: "create" }
-	| { readonly kind: "retired" }
-	| { readonly kind: "foreign"; readonly drift: readonly SettingDifference[] }
 	| {
 			readonly kind: "replace";
 			readonly current: Bytes;
@@ -117,13 +117,17 @@ interface EntryReading {
 	readonly topicRetention?: TopicSettings;
 }
 
-interface EntryPlan {
+interface ReconcileTarget {
 	readonly address: TopologyEntryAddress;
 	readonly own: TopologyEntry;
-	readonly source: EntrySource;
-	readonly step: Reconciliation;
+	readonly inspect: () => Promise<PositionResource>;
 	readonly create: () => Promise<Settled>;
 	readonly changeInPlace: () => Promise<void>;
+}
+
+interface EntryPlan {
+	readonly target: ReconcileTarget;
+	readonly step: ReconcileStep;
 }
 
 export class Declarer {
@@ -248,80 +252,120 @@ export class Declarer {
 	async reconcile(declaration: Declaration): Promise<DeclarationOutcome> {
 		const declaredAt = await this.store.serverTime();
 		const topicPlans: [TopicDeclaration, EntryPlan][] = [];
-		for (const topic of declaration.topics) {
-			const own = TopologyEntry.forTopic(topic, declaredAt);
-			const plan = await this.plan(
-				topicAddress(topic),
-				own,
-				() => this.declareTopic(topic, declaredAt, { recreating: false }),
-				() => this.store.reconcileTopic(topic),
-			);
-			topicPlans.push([topic, plan]);
-		}
+		for (const topic of declaration.topics)
+			topicPlans.push([
+				topic,
+				await this.plan(this.topicTarget(topic, declaredAt)),
+			]);
 		const subscriptionPlans: [Subscription, EntryPlan][] = [];
-		for (const subscription of declaration.subscriptions) {
-			const own = TopologyEntry.forSubscription(subscription, declaredAt);
-			const plan = await this.plan(
-				{ kind: "subscription", subscription },
-				own,
-				() => this.createSubscription(subscription, declaredAt),
-				async () => {},
-			);
-			subscriptionPlans.push([subscription, plan]);
-		}
+		for (const subscription of declaration.subscriptions)
+			subscriptionPlans.push([
+				subscription,
+				await this.plan(this.subscriptionTarget(subscription, declaredAt)),
+			]);
 
 		const tally = new DeclarationTally();
 		for (const [topic, plan] of topicPlans)
 			tally.topic(topic.topic, await this.reconcileEntry(plan));
-		for (const [subscription, plan] of subscriptionPlans)
-			tally.subscription(subscription, await this.reconcileEntry(plan));
+		for (const [subscription, plan] of subscriptionPlans) {
+			const topicEnd = tally.topicEnd(subscription.topic);
+			tally.subscription(
+				subscription,
+				topicEnd ? endedWith(topicEnd) : await this.reconcileEntry(plan),
+			);
+		}
 
 		return tally.outcome();
 	}
 
-	private async plan(
-		address: TopologyEntryAddress,
-		own: TopologyEntry,
-		create: EntryPlan["create"],
-		changeInPlace: EntryPlan["changeInPlace"],
-	): Promise<EntryPlan> {
-		const stored = await this.store.readEntry(address);
-
+	private topicTarget(
+		topic: TopicDeclaration,
+		declaredAt: number,
+	): ReconcileTarget {
 		return {
-			address,
-			own,
-			source: sourceOf(address),
-			step: reconciliation(stored, own, address.kind),
-			create,
-			changeInPlace,
+			address: topicAddress(topic),
+			own: TopologyEntry.forTopic(topic, declaredAt),
+			inspect: async () => {
+				const resource = await this.store.inspectTopic(topic);
+				if (resource.kind === "absent")
+					return { kind: "absent", lost: ["messages"] };
+
+				return resource;
+			},
+			create: () => this.declareTopic(topic, declaredAt, { recreating: false }),
+			changeInPlace: () => this.store.reconcileTopic(topic),
 		};
 	}
 
-	private async reconcileEntry({
+	private subscriptionTarget(
+		subscription: Subscription,
+		declaredAt: number,
+	): ReconcileTarget {
+		return {
+			address: { kind: "subscription", subscription },
+			own: TopologyEntry.forSubscription(subscription, declaredAt),
+			inspect: async () =>
+				subscription.delivery === DeliveryMode.Competing
+					? this.store.inspectPosition(subscription)
+					: NO_POSITION_READ,
+			create: () => this.createSubscription(subscription, declaredAt),
+			changeInPlace: () => this.store.reconcilePosition(subscription),
+		};
+	}
+
+	private async plan(target: ReconcileTarget): Promise<EntryPlan> {
+		return { target, step: await readable(() => this.nextStep(target)) };
+	}
+
+	private async nextStep({
 		address,
 		own,
-		source,
-		step: first,
-		create,
-		changeInPlace,
-	}: EntryPlan): Promise<Settled> {
+		inspect,
+	}: ReconcileTarget): Promise<ReconcileStep> {
+		const stored = await this.store.readEntry(address);
+		if (stored.kind === "absent") return { kind: "create" };
+
+		const recorded = TopologyEntry.decode(stored.bytes, address.kind);
+		if (recorded.state === "retired") return RETIRED;
+
+		const owned = recorded.owner === own.owner;
+		const next = owned ? recorded.reconciledTo(own) : undefined;
+		const resource = await inspect();
+		if (resource.kind === "absent") return lostWith(resource.lost);
+		if (!next)
+			return declared(
+				resource,
+				recorded.differencesFrom(own),
+				sourceOf(address),
+			);
+
+		return { kind: "replace", current: stored.bytes, next };
+	}
+
+	private reconcileEntry({ target, step }: EntryPlan): Promise<Settled> {
+		return readable(() => this.settleFrom(step, target));
+	}
+
+	private async settleFrom(
+		first: ReconcileStep,
+		target: ReconcileTarget,
+	): Promise<Settled> {
 		let step = first;
 
 		for (;;) {
-			if (step.kind === "create") return create();
-			if (step.kind === "retired") return RETIRED;
-			if (step.kind === "foreign")
-				return { kind: "declared", drift: observed(step.drift, source) };
+			if (step.kind === "create") return target.create();
+			if (step.kind !== "replace") return step;
 
-			await changeInPlace();
-			const next = step.next.encode();
+			await target.changeInPlace();
 			if (
-				await this.store.replaceEntry(address, { current: step.current, next })
+				await this.store.replaceEntry(target.address, {
+					current: step.current,
+					next: step.next.encode(),
+				})
 			)
 				return { kind: "declared", drift: [] };
 
-			const stored = await this.store.readEntry(address);
-			step = reconciliation(stored, own, address.kind);
+			step = await this.nextStep(target);
 		}
 	}
 
@@ -721,9 +765,7 @@ export class Declarer {
 	}
 }
 
-async function readable<T extends Settled>(
-	settle: () => Promise<T>,
-): Promise<T | Declared> {
+async function readable<T>(settle: () => Promise<T>): Promise<T | Declared> {
 	try {
 		return await settle();
 	} catch (cause) {
@@ -764,25 +806,6 @@ function sourceOf(address: TopologyEntryAddress): EntrySource {
 		topic: subscription.topic.name,
 		namespace: subscription.namespace,
 		subscription: subscription.name,
-	};
-}
-
-function reconciliation(
-	stored: StoredEntry,
-	own: TopologyEntry,
-	kind: TopologyEntryAddress["kind"],
-): Reconciliation {
-	if (stored.kind === "absent") return { kind: "create" };
-
-	const recorded = TopologyEntry.decode(stored.bytes, kind);
-	if (recorded.state === "retired") return { kind: "retired" };
-	if (recorded.owner !== own.owner)
-		return { kind: "foreign", drift: recorded.differencesFrom(own) };
-
-	return {
-		kind: "replace",
-		current: stored.bytes,
-		next: recorded.reconciledTo(own),
 	};
 }
 

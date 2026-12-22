@@ -81,6 +81,8 @@ export interface TopologyStore {
 	createTopic(declaration: TopicDeclaration): Promise<void>;
 	/** Changes in place each setting of the topic the broker enforces to the declared one, and leaves a topic whose stream is gone as it is. */
 	reconcileTopic(declaration: TopicDeclaration): Promise<void>;
+	/** Changes in place each setting of the subscription's position the broker enforces to the declared one, and leaves a position that is gone, or that this instance never had, as it is. */
+	reconcilePosition(subscription: Subscription): Promise<void>;
 	/** Inspects a broadcast subscription's position of this instance alone. */
 	inspectPosition(subscription: Subscription): Promise<PositionResource>;
 	/**

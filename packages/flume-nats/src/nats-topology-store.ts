@@ -189,7 +189,10 @@ export class NatsTopologyStore implements TopologyStore {
 
 		return {
 			kind: "present",
-			settings: topicStreamSettings(declaration, this.replicas, info.config),
+			settings: [
+				...topicStreamSettings(declaration, this.replicas, info.config),
+				...this.missingReplicas("record.", await this.recordStream()),
+			],
 		};
 	}
 
@@ -213,6 +216,54 @@ export class NatsTopologyStore implements TopologyStore {
 			...info.config,
 			...topicStreamConfig(declaration, this.replicas),
 		});
+		await this.raiseReplicas(TOPOLOGY_STREAM);
+	}
+
+	async reconcilePosition(subscription: Subscription): Promise<void> {
+		if (subscription.delivery === DeliveryMode.Broadcast) return;
+
+		const { topic } = subscription;
+		for (const stream of [topicStreamName(topic), redriveStreamName(topic)])
+			await unlessMissing(() =>
+				this.session().manager.consumers.update(
+					stream,
+					consumerName(subscription),
+					{
+						ack_wait: ackWait(subscription),
+						max_ack_pending: UNLIMITED_ACK_PENDING,
+					},
+				),
+			);
+		await this.raiseReplicas(parkingStreamName(topic));
+		await this.raiseReplicas(redriveStreamName(topic));
+	}
+
+	/** Services with other replica counts share the stream, so a reconcile raises its count and never lowers it. */
+	private async raiseReplicas(stream: string): Promise<void> {
+		const { manager } = this.session();
+		const info = await unlessMissing(() => manager.streams.info(stream));
+		if (info === undefined || info.config.num_replicas >= this.replicas) return;
+
+		await manager.streams.update(stream, {
+			...info.config,
+			num_replicas: this.replicas,
+		});
+	}
+
+	/** The replicas a stream several services share is short of, as a setting that drifted. A stream with more is no drift. */
+	private missingReplicas(
+		stream: "record." | "parking." | "redrive.",
+		{ config }: StreamInfo,
+	): readonly BrokerSetting[] {
+		if (config.num_replicas >= this.replicas) return [];
+
+		return [
+			{
+				field: `${stream}num_replicas`,
+				declared: this.replicas,
+				actual: config.num_replicas,
+			},
+		];
 	}
 
 	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
@@ -252,6 +303,8 @@ export class NatsTopologyStore implements TopologyStore {
 		const settings = [
 			...positionSettings("", subscription, position.config),
 			...positionSettings("redrive.", subscription, redrive.config),
+			...this.missingReplicas("parking.", parking),
+			...this.missingReplicas("redrive.", redriveStream),
 		];
 		const ackWaits = [position.config.ack_wait, redrive.config.ack_wait].filter(
 			(ackWait) => ackWait !== undefined,

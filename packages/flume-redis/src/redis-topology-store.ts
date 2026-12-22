@@ -146,6 +146,8 @@ export class RedisTopologyStore implements TopologyStore {
 
 	async reconcileTopic(): Promise<void> {}
 
+	async reconcilePosition(): Promise<void> {}
+
 	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
 		if (subscription.delivery === DeliveryMode.Broadcast)
 			return this.inspectBroadcastPosition(subscription);

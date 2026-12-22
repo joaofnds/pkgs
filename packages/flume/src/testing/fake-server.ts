@@ -426,6 +426,18 @@ export class FakeServer {
 		return this.lostTopics.has(topic.name);
 	}
 
+	reconcilePosition(subscription: Subscription): void {
+		const position = this.positions.get(subscription.key());
+		if (position)
+			this.seedPosition(
+				position.subscription,
+				position.settings.map((setting) => ({
+					...setting,
+					actual: setting.declared,
+				})),
+			);
+	}
+
 	inspectPosition(subscription: Subscription): PositionResource {
 		const position = this.positions.get(subscription.key());
 		const parkingLost = this.lostParkings.has(subscriptionKey(subscription));

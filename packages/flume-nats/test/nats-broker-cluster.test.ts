@@ -12,7 +12,12 @@ import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { NatsCluster, outcomeOf } from "@joaofnds/flume-test-support";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { natsBroker } from "../src/index";
-import { TOPOLOGY_STREAM, topicStreamName } from "../src/nats-names";
+import {
+	parkingStreamName,
+	redriveStreamName,
+	TOPOLOGY_STREAM,
+	topicStreamName,
+} from "../src/nats-names";
 import { rejectionOf } from "./rejection-of";
 import { clusterObserver } from "./support/cluster-observer";
 
@@ -147,6 +152,42 @@ describe("NatsBroker on a three-server cluster", () => {
 		expect(starts).toEqual(
 			instances.map(() => ({ status: "fulfilled", value: undefined })),
 		);
+	}, 60_000);
+
+	it("raises the replicas of every stream a reconcile finds short of them, each reported as drift until then", async () => {
+		const topic = `orders.${random.id()}`;
+		await instance(topic).declare();
+		await using inspector = await clusterObserver(urls);
+		const manager = await jetstreamManager(inspector);
+		const named = new Topic(topic);
+		const streams = [
+			topicStreamName(named),
+			parkingStreamName(named),
+			redriveStreamName(named),
+			TOPOLOGY_STREAM,
+		];
+		for (const stream of streams)
+			await manager.streams.update(stream, { num_replicas: 1 });
+		const short = instance(topic);
+		await short.start();
+
+		await instance(topic).declare({ reconcile: true });
+
+		const infos = await Promise.all(
+			streams.map((stream) => manager.streams.info(stream)),
+		);
+		expect({
+			drift: short.status().drift.map(({ field }) => field),
+			replicas: infos.map(({ config }) => config.num_replicas),
+		}).toEqual({
+			drift: [
+				"num_replicas",
+				"record.num_replicas",
+				"parking.num_replicas",
+				"redrive.num_replicas",
+			],
+			replicas: [3, 3, 3, 3],
+		});
 	}, 60_000);
 
 	it("holds a retry of an emit still short of its quorum until the followers resume, and stores the event once", async () => {

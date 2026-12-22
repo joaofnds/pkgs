@@ -2021,6 +2021,40 @@ describe("NatsBroker", () => {
 			).toBe(nanos(300_000));
 		});
 
+		it("sets a reconciled lease as the ack wait of the subscription's consumers on the topic's and the redrive stream", async () => {
+			const { topic, token } = uniqueTopic();
+			const broker = await connectedBroker();
+			const declared = declaration(topic);
+			await new Declarer(broker.topology).declare(declared);
+			const [{ namespace, name, handler, retry, delivery }] =
+				declared.subscriptions;
+
+			await new Declarer(broker.topology).reconcile({
+				topics: declared.topics,
+				subscriptions: [
+					new Subscription({
+						topic,
+						namespace,
+						name,
+						handler,
+						retry,
+						delivery,
+						leaseMs: 60_000,
+					}),
+				],
+			});
+
+			const consumers = await Promise.all(
+				[`flume__${token}`, `flume__${token}__redrive`].map((stream) =>
+					manager.consumers.info(stream, "shipping__label_print"),
+				),
+			);
+			expect(consumers.map(({ config }) => config.ack_wait)).toEqual([
+				nanos(60_000),
+				nanos(60_000),
+			]);
+		});
+
 		it("creates the competing consumer at new messages with the lease as its ack wait and no cap on unacknowledged deliveries", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedBroker();
