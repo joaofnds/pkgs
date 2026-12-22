@@ -24,6 +24,8 @@ export interface DeclarationWaitOptions {
 	/** How long to wait before the declaration's next settle, after `failedSettles` settles that left a subscription waiting. */
 	readonly delayMs: (failedSettles: number) => number;
 	readonly declarer: Declarer;
+	/** Whether the subscription still waits, which one that ended for another cause no longer does. */
+	readonly waits: (subscription: Subscription) => boolean;
 	readonly admit: (
 		subscription: Subscription,
 		recorded: Pick<DeclarationOutcome, "terms" | "retentions">,
@@ -71,9 +73,12 @@ export class DeclarationWait {
 
 	private async reread({ waiting, mode, failedSettles }: Batch): Promise<void> {
 		const remaining: Subscription[] = [];
-		for (const subscription of waiting)
+		for (const subscription of waiting) {
+			if (this.stopped) return;
+			if (!this.options.waits(subscription)) continue;
 			if (await this.stillWaiting(subscription, mode))
 				remaining.push(subscription);
+		}
 
 		if (!this.stopped && remaining.length > 0)
 			this.schedule({
@@ -103,7 +108,7 @@ export class DeclarationWait {
 				return false;
 			}
 
-			this.options.failed(subscription, cause);
+			if (!this.stopped) this.options.failed(subscription, cause);
 			return true;
 		}
 	}

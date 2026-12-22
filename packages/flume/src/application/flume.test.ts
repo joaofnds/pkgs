@@ -69,11 +69,11 @@ import { LENGTH_READ_PERIOD_MS } from "./topic-capacity";
 function billingSubscription({
 	topic,
 	name,
-	handler,
+	handler = new RecordingHandler(),
 }: {
 	readonly topic: string;
 	readonly name: string;
-	readonly handler: EventHandler;
+	readonly handler?: EventHandler;
 }): Subscription {
 	return new Subscription({
 		topic: new Topic(topic),
@@ -2066,6 +2066,47 @@ describe(Flume, () => {
 					it("reports no re-read failure for the refusal", () => {
 						expect(probe.topologyRereadFailures).toEqual([]);
 					});
+
+					it("reports the end once, however many re-reads are refused after it", async () => {
+						clock.advance(60_000);
+						await nextTurn();
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect(probe.subscriptionEndings).toHaveLength(1);
+					});
+
+					it("stops the consumer of the subscription it ends", () => {
+						expect(
+							broker.isConsuming(
+								billingSubscription({ topic: "orders", name: "charge" }),
+							),
+						).toBe(false);
+					});
+				});
+
+				describe("when the broker refuses a re-read of the entry of a subscription that waits for its topic", () => {
+					it("creates no position for it once its topic is declared", async () => {
+						flume.on("orders", "charge", new RecordingHandler());
+						await flume.start();
+						broker.failEntryReadsWith(
+							new TopologyReadRefusedError("permission"),
+							{ topic: "orders", subscription: "charge" },
+						);
+						clock.advance(60_000);
+						await nextTurn();
+						broker.restoreEntryReads();
+						await declaredByAnotherNamespace("orders");
+
+						clock.advance(60_000);
+						await nextTurn();
+
+						expect(
+							server.inspectPosition(
+								billingSubscription({ topic: "orders", name: "charge" }),
+							).kind,
+						).toBe("absent");
+					});
 				});
 
 				describe("when the broker refuses a periodic re-read of a topic's entry for permission", () => {
@@ -2604,6 +2645,20 @@ describe(Flume, () => {
 						retired,
 						{ status: "running" },
 					]);
+				});
+
+				it("reports the end once, however many re-reads follow", async () => {
+					flume.topic("orders");
+					flume.on("orders", "charge", new RecordingHandler());
+					await flume.start();
+					retireSubscription(server, "charge");
+					clock.advance(60_000);
+					await nextTurn();
+
+					clock.advance(60_000);
+					await nextTurn();
+
+					expect(probe.subscriptionEndings).toHaveLength(1);
 				});
 
 				it("adds no gap for the subscription it retires", async () => {

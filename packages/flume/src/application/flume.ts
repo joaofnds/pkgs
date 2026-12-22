@@ -766,6 +766,7 @@ export class Flume {
 			...cadence,
 			clock: this.clock,
 			declarer: this.declarer,
+			waits: (subscription) => this.worker.waits(subscription),
 			admit: (subscription, { terms, retentions }) =>
 				this.worker.admit(subscription, terms, retentions),
 			end: (end) => this.worker.end(end),

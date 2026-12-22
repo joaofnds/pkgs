@@ -95,6 +95,10 @@ export class Worker {
 		return this.run.admit(sub, { terms, retentions });
 	}
 
+	waits(sub: Subscription): boolean {
+		return this.run.waits(sub);
+	}
+
 	end(end: TopologyEnd): void {
 		this.run.end(end);
 	}

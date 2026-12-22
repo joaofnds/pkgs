@@ -34,6 +34,7 @@ describe(DeclarationWait, () => {
 	let failed: { subscription: Subscription; cause: unknown }[];
 	let drift: TopologyDriftObservation[];
 	let handedOff: { subscription: Subscription; mode: DeclarationMode }[];
+	let endedElsewhere: Set<Subscription>;
 	let wait: DeclarationWait;
 	let charge: Subscription;
 
@@ -47,6 +48,7 @@ describe(DeclarationWait, () => {
 		failed = [];
 		drift = [];
 		handedOff = [];
+		endedElsewhere = new Set();
 		wait = waiting(() => 60_000);
 		charge = billing("charge");
 	});
@@ -55,6 +57,7 @@ describe(DeclarationWait, () => {
 		return new DeclarationWait({
 			clock,
 			keeps: "declaration",
+			waits: (subscription) => !endedElsewhere.has(subscription),
 			handOff: (subscription, mode) => {
 				handedOff.push({ subscription, mode });
 			},
@@ -294,6 +297,22 @@ describe(DeclarationWait, () => {
 		});
 	});
 
+	describe("when a waiting subscription ended for another cause", () => {
+		it("drops it without settling it again", async () => {
+			wait.start([charge], "create");
+			await ownerDeclaresTopic();
+			endedElsewhere.add(charge);
+
+			await periodPasses();
+
+			expect({
+				admitted,
+				position: server.inspectPosition(charge).kind,
+				pending: clock.pendingTimers,
+			}).toEqual({ admitted: [], position: "absent", pending: 0 });
+		});
+	});
+
 	describe("when stopped", () => {
 		it("leaves no re-read pending", () => {
 			wait.start([charge], "create");
@@ -340,6 +359,36 @@ describe(DeclarationWait, () => {
 			await nextTurn();
 
 			expect(clock.pendingTimers).toBe(0);
+		});
+
+		it("settles none of the batch it had not reached", async () => {
+			const refund = billing("refund");
+			wait.start([charge, refund], "create");
+			await ownerDeclaresTopic();
+			store.hold();
+			clock.advance(60_000);
+
+			wait.stop();
+			store.release();
+			await nextTurn();
+
+			expect({
+				charge: server.inspectPosition(charge).kind,
+				refund: server.inspectPosition(refund).kind,
+			}).toEqual({ charge: "present", refund: "absent" });
+		});
+
+		it("reports no failure of the re-read its stop left behind", async () => {
+			wait.start([charge], "create");
+			store.hold();
+			clock.advance(60_000);
+			store.failNextRead(new Error("connection closed"));
+
+			wait.stop();
+			store.release();
+			await nextTurn();
+
+			expect(failed).toEqual([]);
 		});
 
 		it("ends its stop once the re-read in flight has admitted the subscription", async () => {

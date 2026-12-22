@@ -183,7 +183,7 @@ export class WorkerRun {
 		sub: Subscription,
 		recorded: Pick<StartPlan, "terms" | "retentions">,
 	): Promise<void> {
-		const binding = this.openBinding(sub);
+		const binding = this.liveBinding(sub);
 		if (!binding) return;
 
 		const signal = this.shutdown.signal;
@@ -204,7 +204,7 @@ export class WorkerRun {
 	}
 
 	end(end: TopologyEnd): void {
-		const binding = this.openBinding(end.subscription);
+		const binding = this.liveBinding(end.subscription);
 		if (!binding) return;
 
 		binding.reportFailure(topologyFailure(endingOf(end)));
@@ -214,16 +214,24 @@ export class WorkerRun {
 		sub: Subscription,
 		cause: InvalidDeclarationError | TopologyReadRefusedError,
 	): void {
-		const binding = this.openBinding(sub);
+		const binding = this.liveBinding(sub);
 		if (!binding) return;
 
 		binding.reportFailure({ status: "terminal", reason: "refused", cause });
 	}
 
-	private openBinding(sub: Subscription): WorkerSubscription | undefined {
+	/** Whether the subscription waits to be admitted, which one that ended meanwhile no longer does. */
+	waits(sub: Subscription): boolean {
+		return this.liveBinding(sub)?.state.status === "starting";
+	}
+
+	private liveBinding(sub: Subscription): WorkerSubscription | undefined {
 		if (!this.open) return undefined;
 
-		return this.subscriptions.get(sub.key());
+		const binding = this.subscriptions.get(sub.key());
+		if (binding?.state.status === "terminal") return undefined;
+
+		return binding;
 	}
 
 	private deliverTo(
