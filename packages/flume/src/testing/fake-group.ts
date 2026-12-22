@@ -55,7 +55,6 @@ export class FakeGroup {
 	private readonly ready: ReadyDelivery[] = [];
 	private readonly held = new Map<FakeDeliveredMessage, HeldDelivery>();
 	private readonly owed = new Set<string>();
-	private readonly removed = new Set<string>();
 	private activeAtMs: number | undefined;
 
 	constructor(
@@ -88,7 +87,6 @@ export class FakeGroup {
 		for (const id of entryIds) {
 			if (!this.owed.has(id)) continue;
 
-			this.removed.add(id);
 			if (this.unread(id)) neverDelivered += 1;
 			else removedWhilePending += 1;
 			this.owed.delete(id);
@@ -260,7 +258,7 @@ export class FakeGroup {
 	}
 
 	private retry(delivery: ReadyDelivery): void {
-		if (this.removed.has(delivery.entry.id)) return;
+		if (!this.owed.has(delivery.entry.id)) return;
 
 		this.ready.push({
 			entry: delivery.entry,

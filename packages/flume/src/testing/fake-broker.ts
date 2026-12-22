@@ -87,6 +87,7 @@ export class FakeBroker implements Broker {
 	private holdingConnects = false;
 	private holdingCloses = false;
 	private readonly closeHeld = Promise.withResolvers<void>();
+	private closingConnection?: PromiseWithResolvers<void>;
 	private connecting?: AbortController;
 	private topologyHold?: AbortController;
 	private prepareHold?: PrepareHold;
@@ -279,7 +280,8 @@ export class FakeBroker implements Broker {
 			);
 		if (this.closeError !== undefined) throw this.closeError;
 
-		const held = this.holdingCloses && this.isConnected;
+		if (this.holdingCloses && this.isConnected)
+			this.closingConnection = Promise.withResolvers<void>();
 		this.connecting?.abort(new BrokerClosedError());
 		this.connecting = undefined;
 		this.topologyHold?.abort(new BrokerClosedError());
@@ -288,12 +290,15 @@ export class FakeBroker implements Broker {
 		this.consumerStopHold?.abort(new BrokerClosedError());
 		this.isConnected = false;
 		this.isClosed = true;
-		if (!held) return;
+		const closing = this.closingConnection;
+		if (!closing) return;
 
 		this.closeHeld.resolve();
 		try {
-			await untilAborted(new Promise<never>(() => {}), signal);
+			await untilAborted(closing.promise, signal);
 		} catch (cause) {
+			closing.resolve();
+			this.closingConnection = undefined;
 			throw new CloseIncompleteError({
 				outstanding: ["fake connection"],
 				cause,

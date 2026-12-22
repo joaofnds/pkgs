@@ -586,6 +586,25 @@ describe(FakeBroker, () => {
 				expect(attempts(charge.seen)).toEqual([[1, 1]]);
 			});
 
+			it("redelivers it no more once a fenced holder acknowledges it before its delay passes", async () => {
+				const charge = await member(subscription("charge"), async (msg) => {
+					if (msg.deliveryCount === 2) await msg.nack(RETRY_DELAY_MS);
+				});
+				await publish(1);
+				await broker.idle();
+				clock.advance(DEFAULT_LEASE_MS);
+				await broker.idle();
+
+				await charge.seen[0].ack();
+				clock.advance(RETRY_DELAY_MS);
+				await broker.idle();
+
+				expect(attempts(charge.seen)).toEqual([
+					[1, 1],
+					[1, 2],
+				]);
+			});
+
 			it("redelivers the message as the next attempt once its delay passes", async () => {
 				const charge = await nackedOnce();
 
@@ -1206,6 +1225,20 @@ describe(FakeBroker, () => {
 
 			it("reads disconnected", () => {
 				expect(held.connected).toBe(false);
+			});
+
+			it("holds a second close open with the first", async () => {
+				const second = held.close(new AbortController().signal);
+
+				expect(await settlesWithinATurn(second)).toBe(false);
+			});
+
+			it("ends a second close once the first gives up", async () => {
+				const second = held.close(new AbortController().signal);
+
+				release.abort();
+
+				expect(await settlesWithinATurn(second)).toBe(true);
 			});
 		});
 
