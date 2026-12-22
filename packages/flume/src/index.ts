@@ -14,6 +14,7 @@ export type {
 	RedriveResult,
 	RetireOptions,
 	RetireTarget,
+	RetryOptions,
 	StartOptions,
 	SubscribeOptions,
 	TopicOptions,

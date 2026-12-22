@@ -61,7 +61,7 @@ const codec = new JsonCodec();
 function route(
 	topic = ORDERS,
 	name = CHARGE,
-	delivery = DeliveryMode.Competing,
+	delivery: DeliveryMode = DeliveryMode.Competing,
 ): Subscription {
 	return new Subscription({
 		topic: new Topic(topic),

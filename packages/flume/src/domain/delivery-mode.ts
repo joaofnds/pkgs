@@ -1,9 +1,11 @@
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
 
-export enum DeliveryMode {
-	Competing = "competing",
-	Broadcast = "broadcast",
-}
+export const DeliveryMode = {
+	Competing: "competing",
+	Broadcast: "broadcast",
+} as const;
+
+export type DeliveryMode = (typeof DeliveryMode)[keyof typeof DeliveryMode];
 
 export function validateDeliveryMode(
 	mode: unknown,

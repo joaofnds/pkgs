@@ -2187,7 +2187,7 @@ describe(Flume, () => {
 
 		async function declaredEarlier(
 			subscriptions: readonly string[],
-			delivery = DeliveryMode.Competing,
+			delivery: DeliveryMode = DeliveryMode.Competing,
 		): Promise<void> {
 			const earlier = new Flume({
 				namespace: "billing",
@@ -6413,6 +6413,36 @@ describe(Flume, () => {
 	});
 
 	describe("when registering", () => {
+		it("takes its delivery mode and its attempts as plain values", async () => {
+			const handler = new RecordingHandler();
+			handler.shouldFail = true;
+			flume.topic("orders");
+			flume.on("orders", "charge", handler, {
+				delivery: "competing",
+				retry: { maxAttempts: 1 },
+			});
+			await flume.start();
+
+			await flume.emit("orders", { orderId: "o-1" });
+			await broker.idle();
+
+			expect(probe.parkedCalls.map((call) => call.cause)).toEqual([
+				"exhausted",
+			]);
+		});
+
+		it("refuses a retry option it does not know", () => {
+			const retry = { maxAttempts: 5, delayMs: 100 };
+
+			expect(() =>
+				flume.on("orders", "charge", new RecordingHandler(), { retry }),
+			).toThrow(
+				anError(InvalidFlumeConfigurationError, {
+					field: "subscription.retry.delayMs",
+				}),
+			);
+		});
+
 		it("rejects a second subscription with the same identity, naming it", () => {
 			flume.on("user.created", "send-welcome", new RecordingHandler());
 

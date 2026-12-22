@@ -2177,7 +2177,7 @@ describe("NatsBroker", () => {
 		});
 
 		describe("when every name is as long as its limit allows", () => {
-			function longestNames(delivery = DeliveryMode.Competing) {
+			function longestNames(delivery: DeliveryMode = DeliveryMode.Competing) {
 				const id = random.id();
 				const topic = new Topic(
 					`${"t".repeat(MAX_TOPIC_NAME_LENGTH - id.length - 1)}.${id}`,

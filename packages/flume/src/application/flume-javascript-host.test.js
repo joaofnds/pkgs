@@ -31,12 +31,8 @@ describe(Flume, () => {
 		afterEach(() => flume.stop());
 
 		it.each([
-			["a null retry policy", { retry: null }, "subscription.retry"],
-			[
-				"a retry policy that is plain data",
-				{ retry: { maxAttempts: 3 } },
-				"subscription.retry",
-			],
+			["null retry options", { retry: null }, "subscription.retry"],
+			["retry options that are a number", { retry: 3 }, "subscription.retry"],
 			["a null delivery mode", { delivery: null }, "subscription.delivery"],
 			[
 				"a start that is neither new nor retained",

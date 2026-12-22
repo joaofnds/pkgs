@@ -77,8 +77,13 @@ import { TopologyObservation } from "./topology-observation";
 import { Worker } from "./worker";
 import { SubscriptionHealth } from "./worker-subscription";
 
+export interface RetryOptions {
+	/** How many times a message is run before it is parked or dropped: 1 to 20, 5 by default. */
+	readonly maxAttempts?: number;
+}
+
 export interface SubscribeOptions {
-	readonly retry?: RetryPolicy;
+	readonly retry?: RetryOptions;
 	readonly delivery?: DeliveryMode;
 	readonly from?: SubscriptionStart;
 	readonly slots?: number;
@@ -359,7 +364,7 @@ export class Flume {
 		if (!this.registering) throw new RegistrationClosedError();
 
 		const {
-			retry = new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
+			retry = {},
 			delivery = DeliveryMode.Competing,
 			from,
 			slots,
@@ -375,7 +380,7 @@ export class Flume {
 			namespace: this.namespace,
 			name,
 			handler,
-			retry,
+			retry: retryPolicy(retry),
 			delivery,
 			from,
 			slots,
@@ -975,4 +980,17 @@ function requireTimerDelay(field: string, ms: number): void {
 			field,
 			requirement: `an integer from 1 through ${MAX_TIMER_DELAY_MS} ms`,
 		});
+}
+
+function retryPolicy(retry: RetryOptions): RetryPolicy {
+	if (typeof retry !== "object" || retry === null)
+		throw new InvalidFlumeConfigurationError({
+			field: "subscription.retry",
+			requirement: "an object of retry options",
+		});
+
+	const { maxAttempts = DEFAULT_MAX_ATTEMPTS, ...unsupported } = retry;
+	refuseUnsupportedOptions(unsupported, "subscription.retry");
+
+	return new RetryPolicy({ maxAttempts });
 }
