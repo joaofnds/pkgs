@@ -5,7 +5,6 @@ import {
 	FakeServer,
 } from "@joaofnds/flume/testing";
 import { DeliveryEvidenceControls } from "../src/delivery-evidence-scenario";
-import { serverBroadcastPositions } from "./server-broadcast-positions";
 import { serverPendingDeliveries } from "./server-pending-deliveries";
 
 const LEASE_MS = 5_000;
@@ -25,7 +24,6 @@ export function serverDeliveryEvidenceControls(
 		settleWithinMs: LEASE_MS + 1_000,
 		storedEvents: { has: async () => false },
 		pending: serverPendingDeliveries(server),
-		positions: serverBroadcastPositions(server),
 		broker: (phase) => (instance) => {
 			const broker = server.connect(instance);
 			if (phase === "initial") initial.push(broker);

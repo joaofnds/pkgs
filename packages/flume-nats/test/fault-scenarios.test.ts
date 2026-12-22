@@ -81,7 +81,6 @@ describe("NatsBroker under the fault scenarios", () => {
 				interruptBeforeAck,
 				storedEvents,
 				pending,
-				positions,
 				broker: (phase) =>
 					natsBroker({
 						servers: [phase === "initial" ? proxy.url : brokerUrl()],
@@ -219,7 +218,6 @@ describe("NatsBroker under the fault scenarios", () => {
 			settleWithinMs: LEASE_MS + 15_000,
 			storedEvents,
 			pending,
-			positions,
 			broker: (role) =>
 				natsBroker({
 					servers: [role === "paused" ? proxy.url : brokerUrl()],
@@ -291,7 +289,6 @@ describe("NatsBroker under the fault scenarios", () => {
 				settleWithinMs: 15_000,
 				storedEvents: storedEventsIn((read) => read(readerManager)),
 				pending: pendingIn((read) => read(readerManager)),
-				positions: positionsIn((read) => read(readerManager)),
 				broker: natsBroker({
 					servers: [server.url],
 					replicas: 1,
@@ -328,19 +325,17 @@ describe("NatsBroker under the fault scenarios", () => {
 	}, 60_000);
 
 	it("ends the subscription as lost with a gap of unknown size once its topic's stream and consumer are deleted outside flume", async () => {
+		const topic = `orders.${random.id()}`;
+
 		const evidence = await deletedTopologyScenario({
 			clock: systemClock,
 			random,
-			topics: {
-				deleted: `orders.${random.id()}`,
-				kept: `invoices.${random.id()}`,
-			},
+			topic,
 			settleWithinMs: 15_000,
 			storedEvents,
-			positions,
 			broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),
 			/** A stream's consumers live in it, so deleting the stream deletes the consumer too. */
-			deleteTopology: async (topic) => {
+			deleteTopology: async () => {
 				await manager.streams.delete(topicStreamName(new Topic(topic)));
 			},
 		});

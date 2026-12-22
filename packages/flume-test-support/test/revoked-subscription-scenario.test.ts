@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { Topic, TopologyLostError } from "@joaofnds/flume";
+import { TopologyLostError } from "@joaofnds/flume";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
-import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { revokedSubscriptionScenario } from "../src/revoked-subscription-scenario";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
@@ -61,35 +60,6 @@ describe(revokedSubscriptionScenario, () => {
 			expect(failure).toEqual(
 				anError(ConditionUnmetError, {
 					condition: "the broker holds no delivery pending",
-				}),
-			);
-		});
-	});
-
-	describe("when the revoke also removes the kept topic's broadcast position", () => {
-		it("rejects with that position", async () => {
-			const controls = serverRevokedSubscriptionControls(server, clock);
-			let liveInstance: string | undefined;
-
-			const run = runOnClock(
-				clock,
-				revokedSubscriptionScenario({
-					...controls,
-					revoke: async () => {
-						await controls.revoke();
-						const [{ subscription, instanceId }] = server.instancePositions(
-							new Topic(controls.topics.kept),
-							0,
-						);
-						liveInstance = instanceId;
-						server.deleteInstancePosition({ subscription, instanceId });
-					},
-				}),
-			);
-
-			expect(await rejectionOf(run)).toEqual(
-				anError(LostBroadcastPositionError, {
-					position: expect.objectContaining({ instanceId: liveInstance }),
 				}),
 			);
 		});

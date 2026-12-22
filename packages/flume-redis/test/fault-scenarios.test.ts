@@ -75,7 +75,6 @@ describe("RedisBroker under the fault scenarios", () => {
 				interruptBeforeAck,
 				storedEvents,
 				pending,
-				positions,
 				broker: (phase) =>
 					redisBroker({
 						url: phase === "initial" ? proxy.url : brokerUrl(),
@@ -289,7 +288,6 @@ describe("RedisBroker under the fault scenarios", () => {
 			settleWithinMs: LEASE_MS + 15_000,
 			storedEvents,
 			pending,
-			positions,
 			broker: (role) =>
 				redisBroker({ url: role === "paused" ? proxy.url : brokerUrl() }),
 			pause: async () => proxy.stall(),
@@ -353,7 +351,6 @@ describe("RedisBroker under the fault scenarios", () => {
 				settleWithinMs: 15_000,
 				storedEvents,
 				pending,
-				positions,
 				broker: redisBroker({ url: url.toString() }),
 				/** Every key of a topic carries its name in braces, so this pattern keeps the kept topic's keys and no other. */
 				revoke: async () => {
@@ -388,19 +385,17 @@ describe("RedisBroker under the fault scenarios", () => {
 	}, 60_000);
 
 	it("ends the subscription as lost with a gap of unknown size once its topic's stream and group are deleted outside flume", async () => {
+		const topic = `orders.${random.id()}`;
+
 		const evidence = await deletedTopologyScenario({
 			clock: systemClock,
 			random,
-			topics: {
-				deleted: `orders.${random.id()}`,
-				kept: `invoices.${random.id()}`,
-			},
+			topic,
 			settleWithinMs: 15_000,
 			storedEvents,
-			positions,
 			broker: redisBroker({ url: brokerUrl() }),
 			/** A stream's groups live in it, so deleting the stream deletes the group too. */
-			deleteTopology: async (topic) => {
+			deleteTopology: async () => {
 				await inspector.del(topicStreamKey(new Topic(topic)));
 			},
 		});

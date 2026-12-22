@@ -6,7 +6,6 @@ import {
 } from "@joaofnds/flume/testing";
 import { PausedHolderControls } from "../src/paused-holder-scenario";
 import { tappedBroker } from "../src/tapped-broker";
-import { serverBroadcastPositions } from "./server-broadcast-positions";
 import { serverPendingDeliveries } from "./server-pending-deliveries";
 
 const LEASE_MS = 5_000;
@@ -27,7 +26,6 @@ export function serverPausedHolderControls(
 		settleWithinMs: LEASE_MS + 2_000,
 		storedEvents: { has: async () => false },
 		pending: serverPendingDeliveries(server),
-		positions: serverBroadcastPositions(server),
 		broker: (role) => (instance) => {
 			const broker = server.connect(instance);
 			if (role === "other") return broker;

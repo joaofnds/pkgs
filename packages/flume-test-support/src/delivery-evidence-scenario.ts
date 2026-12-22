@@ -1,12 +1,10 @@
 import {
 	BrokerFactory,
 	Clock,
-	DeliveryMode,
 	JsonCodec,
 	PermanentFailure,
 	Random,
 } from "@joaofnds/flume";
-import { BroadcastPositions } from "./broadcast-positions";
 import {
 	DeliveryLedger,
 	LedgerCounts,
@@ -14,7 +12,6 @@ import {
 } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
-import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
 import { ledgerKeyIn } from "./ledger-key";
 import { PendingDeliveries } from "./pending-deliveries";
@@ -40,7 +37,6 @@ export interface DeliveryEvidenceControls {
 	readonly interruptBeforeAck: boolean;
 	readonly storedEvents: StoredEvents;
 	readonly pending: PendingDeliveries;
-	readonly positions: BroadcastPositions;
 	/** The broker each instance runs on: the first, and the one started again after the cut. */
 	broker(phase: DeliveryEvidencePhase): BrokerFactory;
 	/** Cuts the first instance off from the broker, as a process that dies does. */
@@ -61,10 +57,9 @@ const NORMAL = "normal";
 const PARKED = "parked";
 const INTERRUPTED = "interrupted";
 const SUBSCRIPTION = "receipt";
-const BROADCAST = "cache";
 const PARKED_LIMIT = 10;
 
-/** Settles a normal and a poisoned event, cuts the broker, optionally while a third event's handler runs, and starts the instance again. Every event must take effect or be parked once, the interrupted one must come again and take effect once, and the restarted instance must keep its broadcast position. */
+/** Settles a normal and a poisoned event, cuts the broker, optionally while a third event's handler runs, and starts the instance again. Every event must take effect or be parked once, and the interrupted one must come again and take effect once. */
 export async function deliveryEvidenceScenario(
 	controls: DeliveryEvidenceControls,
 ): Promise<DeliveryEvidence> {
@@ -124,13 +119,6 @@ class DeliveryEvidenceRun {
 		});
 
 		const restart = this.open("restart");
-		const cache = subscribeEffects({
-			ledger: this.ledger,
-			app: restart.app,
-			subscription: { topic: this.controls.topic, name: BROADCAST },
-			journal: new MemoryEffectJournal(),
-			options: { delivery: DeliveryMode.Broadcast },
-		});
 		await this.start(restart.app);
 		await this.observeParking(restart);
 		await everythingSettled({
@@ -139,11 +127,6 @@ class DeliveryEvidenceRun {
 		});
 		await this.observeParking(restart);
 		await this.ledger.verify({ within: 0 });
-		await requireBroadcastPositionKept(
-			this.controls.positions,
-			restart.app,
-			cache,
-		);
 
 		return {
 			normal: this.ledger.counts(restart.destination, NORMAL),

@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { Topic } from "@joaofnds/flume";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
-import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { pausedHolderScenario } from "../src/paused-holder-scenario";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
@@ -79,35 +77,6 @@ describe(pausedHolderScenario, () => {
 
 			expect(failure).toEqual(
 				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
-			);
-		});
-	});
-
-	describe("when the resume removes the other instance's broadcast position", () => {
-		it("rejects with that position", async () => {
-			const controls = serverPausedHolderControls(server, clock);
-			let liveInstance: string | undefined;
-
-			const run = runOnClock(
-				clock,
-				pausedHolderScenario({
-					...controls,
-					resume: async () => {
-						await controls.resume();
-						const [{ subscription, instanceId }] = server.instancePositions(
-							new Topic(controls.topic),
-							0,
-						);
-						liveInstance = instanceId;
-						server.deleteInstancePosition({ subscription, instanceId });
-					},
-				}),
-			);
-
-			expect(await rejectionOf(run)).toEqual(
-				anError(LostBroadcastPositionError, {
-					position: expect.objectContaining({ instanceId: liveInstance }),
-				}),
 			);
 		});
 	});

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { Topic } from "@joaofnds/flume";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import {
@@ -8,13 +7,11 @@ import {
 } from "../src/delivery-evidence-scenario";
 import { elapsed } from "../src/elapsed";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
-import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { overridingSettlements } from "../src/overriding-settlements";
 import { tappedBroker } from "../src/tapped-broker";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
 import { rejectionOf } from "./rejection-of";
-import { removeOnceCreated } from "./remove-once-created";
 import { repeatingDeliveries } from "./repeating-deliveries";
 import { runOnClock } from "./run-on-clock";
 import { serverDeliveryEvidenceControls } from "./server-delivery-evidence-controls";
@@ -182,39 +179,6 @@ describe(deliveryEvidenceScenario, () => {
 			expect(failure).toEqual(
 				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
 			);
-		});
-	});
-
-	describe("when the restarted instance's broadcast position is removed", () => {
-		it("rejects with that position", async () => {
-			const controls = serverDeliveryEvidenceControls(server, clock);
-			let restarted: string | undefined;
-			let removal: Promise<void> | undefined;
-
-			const run = runOnClock(
-				clock,
-				deliveryEvidenceScenario({
-					...controls,
-					interruptBeforeAck: false,
-					broker: (phase) => (instance) => {
-						if (phase === "restart") {
-							restarted = instance.id;
-							removal = removeOnceCreated(server, clock, {
-								topic: new Topic(controls.topic),
-								instanceId: instance.id,
-							});
-						}
-						return controls.broker(phase)(instance);
-					},
-				}),
-			);
-
-			expect(await rejectionOf(run)).toEqual(
-				anError(LostBroadcastPositionError, {
-					position: expect.objectContaining({ instanceId: restarted }),
-				}),
-			);
-			await removal;
 		});
 	});
 

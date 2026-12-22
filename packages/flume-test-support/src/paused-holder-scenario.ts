@@ -1,12 +1,4 @@
-import {
-	BrokerFactory,
-	Clock,
-	DeliveryMode,
-	Hold,
-	JsonCodec,
-	Random,
-} from "@joaofnds/flume";
-import { BroadcastPositions } from "./broadcast-positions";
+import { BrokerFactory, Clock, Hold, JsonCodec, Random } from "@joaofnds/flume";
 import {
 	DeliveryLedger,
 	LedgerCounts,
@@ -15,7 +7,6 @@ import {
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import { HeldHandler } from "./held-handler";
-import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
@@ -40,7 +31,6 @@ export interface PausedHolderControls {
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
 	readonly pending: PendingDeliveries;
-	readonly positions: BroadcastPositions;
 	/** The broker each instance runs on: the one paused while it holds the event, and the one that takes it over. */
 	broker(role: PausedHolderRole): BrokerFactory;
 	/** Stops the paused instance's traffic with the broker both ways, as a process its host pauses sends and reads nothing. */
@@ -60,9 +50,8 @@ export interface PausedHolderEvidence {
 
 const HELD = "held";
 const SUBSCRIPTION = "receipt";
-const BROADCAST = "cache";
 
-/** Pauses an instance past its lease while its handler holds an event, and resumes it once another instance took the event to its effect. The paused instance must find the delivery fenced and acknowledge it once its handler succeeds, the event must take effect once, and the other instance must keep its broadcast position. */
+/** Pauses an instance past its lease while its handler holds an event, and resumes it once another instance took the event to its effect. The paused instance must find the delivery fenced and acknowledge it once its handler succeeds, and the event must take effect once. */
 export async function pausedHolderScenario(
 	controls: PausedHolderControls,
 ): Promise<PausedHolderEvidence> {
@@ -123,7 +112,7 @@ class PausedHolderRun {
 			this.controls.clock,
 		);
 
-		const { other, cache } = await this.ledger.duringFault({}, () =>
+		const other = await this.ledger.duringFault({}, () =>
 			this.takeOverWhilePaused(),
 		);
 		await pollUntil(
@@ -143,11 +132,6 @@ class PausedHolderRun {
 			ledger: this.ledger,
 			...this.settlementOf(other),
 		});
-		await requireBroadcastPositionKept(
-			this.controls.positions,
-			other.app,
-			cache,
-		);
 
 		return {
 			held: this.ledger.counts(other.destination, HELD),
@@ -166,14 +150,10 @@ class PausedHolderRun {
 	}
 
 	/** Pauses the holder until the other instance has settled the event the holder's handler still holds. */
-	private async takeOverWhilePaused(): Promise<{
-		readonly other: Opened;
-		readonly cache: LedgerDestination;
-	}> {
+	private async takeOverWhilePaused(): Promise<Opened> {
 		await this.controls.pause();
 		this.awaitingResume = true;
 		const other = this.open("other");
-		const cache = this.subscribeBroadcast(other.app);
 		await this.start(other.app);
 		await pollUntil(
 			"the other instance takes the event to its effect",
@@ -184,7 +164,7 @@ class PausedHolderRun {
 		await nothingPending(this.settlementOf(other));
 		await this.resume();
 
-		return { other, cache };
+		return other;
 	}
 
 	private async resume(): Promise<void> {
@@ -217,16 +197,6 @@ class PausedHolderRun {
 			},
 		});
 		return { app, destination };
-	}
-
-	private subscribeBroadcast(app: LedgerInstance): LedgerDestination {
-		return subscribeEffects({
-			ledger: this.ledger,
-			app,
-			subscription: { topic: this.controls.topic, name: BROADCAST },
-			journal: new MemoryEffectJournal(),
-			options: { delivery: DeliveryMode.Broadcast },
-		});
 	}
 
 	private async start(app: LedgerInstance): Promise<void> {

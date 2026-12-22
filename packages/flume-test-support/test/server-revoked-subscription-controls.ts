@@ -5,7 +5,6 @@ import {
 	FakeServer,
 } from "@joaofnds/flume/testing";
 import { RevokedSubscriptionControls } from "../src/revoked-subscription-scenario";
-import { serverBroadcastPositions } from "./server-broadcast-positions";
 import { serverPendingDeliveries } from "./server-pending-deliveries";
 
 const REVOKED = "orders";
@@ -24,7 +23,6 @@ export function serverRevokedSubscriptionControls(
 		settleWithinMs: 5_000,
 		storedEvents: { has: async () => false },
 		pending: serverPendingDeliveries(server),
-		positions: serverBroadcastPositions(server),
 		broker: (instance) => {
 			const broker = server.connect(instance);
 			brokers.push(broker);
