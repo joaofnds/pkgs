@@ -18,9 +18,11 @@ export interface MemberConnection {
 	) => FakeDeliveredMessage;
 	readonly clock: Clock;
 	readonly slots: number;
+	readonly connected: boolean;
 }
 
 export interface GroupMember extends MemberConnection {
+	connected: boolean;
 	inFlight: number;
 	stopping: boolean;
 	stopped: boolean;
@@ -61,11 +63,9 @@ export class FakeGroup {
 		private readonly acknowledged: (entry: GroupEntry) => void = () => {},
 	) {}
 
-	/** How long no member read the group or extended a delivery, where a member with a free slot reads all the time. */
+	/** How long no member read the group or extended a delivery, where a connected member with a free slot reads all the time. */
 	idleMs(nowMs: number): number {
-		const reading = this.members.some(
-			(member) => member.inFlight < member.slots,
-		);
+		const reading = this.members.some((member) => this.reads(member));
 		if (reading || this.activeAtMs === undefined) return 0;
 
 		return nowMs - this.activeAtMs;
@@ -120,6 +120,18 @@ export class FakeGroup {
 		return member;
 	}
 
+	/** Hands the member nothing until it reconnects, and leaves what it holds with it. */
+	disconnect(member: GroupMember): void {
+		if (this.reads(member)) this.activeAtMs = member.clock.monotonicNow();
+
+		member.connected = false;
+	}
+
+	reconnect(member: GroupMember): void {
+		member.connected = true;
+		this.dispatchReady();
+	}
+
 	/** Hands the member nothing more, and leaves what it holds with it until it leaves. */
 	quiesce(member: GroupMember): void {
 		member.stopping = true;
@@ -169,14 +181,16 @@ export class FakeGroup {
 	}
 
 	private idlest(): GroupMember | undefined {
-		const free = this.members.filter(
-			(member) => member.inFlight < member.slots,
-		);
+		const free = this.members.filter((member) => this.reads(member));
 		if (free.length === 0) return undefined;
 
 		return free.reduce((idlest, member) =>
 			member.inFlight < idlest.inFlight ? member : idlest,
 		);
+	}
+
+	private reads(member: GroupMember): boolean {
+		return member.connected && member.inFlight < member.slots;
 	}
 
 	private dispatch(member: GroupMember, delivery: ReadyDelivery): void {

@@ -1473,6 +1473,55 @@ describe(FakeBroker, () => {
 			).toEqual([1, 2]);
 		});
 
+		describe("when an instance's connection is dropped", () => {
+			it("hands the messages of a competing subscription to the instance still connected", async () => {
+				const charge = subscription("charge");
+				const atFirst = await consumeOn(broker, charge);
+				const atSecond = await consumeOn(second, charge);
+				broker.dropConnection();
+
+				await second.publish(orders, Uint8Array.of(1), eventId);
+				await second.publish(orders, Uint8Array.of(2), eventId);
+				await Promise.all([broker.idle(), second.idle()]);
+
+				expect(atFirst).toEqual([]);
+				expect(atSecond.map((msg) => msg.body[0])).toEqual([1, 2]);
+			});
+
+			it("keeps a broadcast message for the instance until its connection is restored", async () => {
+				const atFirst = await consumeOn(
+					broker,
+					subscription("charge", { delivery: DeliveryMode.Broadcast }),
+				);
+				broker.dropConnection();
+				await second.publish(orders, Uint8Array.of(1), eventId);
+				await broker.idle();
+				const whileDropped = atFirst.length;
+
+				broker.restoreConnection();
+				await broker.idle();
+
+				expect(whileDropped).toBe(0);
+				expect(atFirst.map((msg) => [msg.body[0], msg.deliveryCount])).toEqual([
+					[1, 1],
+				]);
+			});
+
+			it("hands a consumer started since nothing until the connection is restored", async () => {
+				broker.dropConnection();
+				const atFirst = await consumeOn(broker, subscription("charge"));
+				await second.publish(orders, Uint8Array.of(1), eventId);
+				await broker.idle();
+				const whileDropped = atFirst.length;
+
+				broker.restoreConnection();
+				await broker.idle();
+
+				expect(whileDropped).toBe(0);
+				expect(atFirst.map((msg) => msg.body[0])).toEqual([1]);
+			});
+		});
+
 		it("delivers every message of a broadcast subscription to each instance under its id", async () => {
 			const broadcast = subscription("charge", {
 				delivery: DeliveryMode.Broadcast,
@@ -1564,6 +1613,43 @@ describe(FakeBroker, () => {
 
 				expect(await observed(second)).toEqual([
 					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 2_000 }],
+				]);
+			});
+
+			it("counts the idle time of a position with a free slot from when its connection is dropped", async () => {
+				await consumeOn(broker, broadcast);
+				clock.advance(3_000);
+
+				broker.dropConnection();
+				clock.advance(2_000);
+
+				expect(await observed(second)).toEqual([
+					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 2_000 }],
+				]);
+			});
+
+			it("counts the idle time of a position whose deliveries fill its slots from its last delivery, though its connection is dropped since", async () => {
+				await broker.consume(broadcast, () => new Promise<void>(() => {}));
+				await broker.publish(orders, Uint8Array.of(1), eventId);
+				clock.advance(3_000);
+
+				broker.dropConnection();
+				clock.advance(2_000);
+
+				expect(await observed(second)).toEqual([
+					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 5_000 }],
+				]);
+			});
+
+			it("shows a position with a free slot as reading once its connection is restored", async () => {
+				await consumeOn(broker, broadcast);
+				broker.dropConnection();
+				clock.advance(2_000);
+
+				broker.restoreConnection();
+
+				expect(await observed(second)).toEqual([
+					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 0 }],
 				]);
 			});
 

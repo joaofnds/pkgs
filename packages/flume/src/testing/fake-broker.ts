@@ -138,6 +138,11 @@ export class FakeBroker implements Broker {
 		this.isConnected = true;
 		this.isClosed = false;
 		this.connections += 1;
+		for (const { group, member } of this.running()) group.reconnect(member);
+	}
+
+	private running(): JoinedMember[] {
+		return this.joined.filter(({ member }) => !member.stopping);
 	}
 
 	get topology(): TopologyStore {
@@ -267,7 +272,7 @@ export class FakeBroker implements Broker {
 	}
 
 	async close(signal: AbortSignal): Promise<void> {
-		if (this.joined.some(({ member }) => !member.stopping))
+		if (this.running().length > 0)
 			throw new FakeBrokerMisuseError(
 				"closed-with-running-consumers",
 				this.instance.id,
@@ -302,6 +307,7 @@ export class FakeBroker implements Broker {
 
 	dropConnection(): void {
 		this.isConnected = false;
+		for (const { group, member } of this.running()) group.disconnect(member);
 	}
 
 	restoreConnection(): void {
@@ -537,6 +543,7 @@ export class FakeBroker implements Broker {
 					},
 					clock,
 					slots: sub.slots,
+					connected: this.isConnected,
 				});
 				this.joined.push({ key, sub, group, member, lifetime });
 				lifetime.run();
