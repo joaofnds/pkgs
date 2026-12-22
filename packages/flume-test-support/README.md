@@ -22,20 +22,17 @@ published from a dependency-free, runtime-neutral core, while the proxy needs
 
 ```ts
 const proxy = await FaultProxy.start("redis://localhost:6381");
-// The operator has already provisioned the fixture's manifest.
-const { registration } = await loadDeploymentConfiguration();
-const broker = new RedisStreamsBroker({
-  manifest,
-  registration,
-  redis: { url: proxy.url, username: runtimeUser, password: runtimePassword },
-});
+const broker = redisBroker({ url: proxy.url });
 
 proxy.stallOn("XREADGROUP"); // stop forwarding once a client sends this
 proxy.stall();               // stop forwarding now, as a paused process's connections look
 proxy.resume();              // flush what was held and forward again
+proxy.silence();             // pass nothing on today's connections, as a dead network path does
 proxy.sever();               // close every live connection
 proxy.refuseNew();           // keep the port, close each new connection
+proxy.holdNew();             // accept each new connection and never answer it
 proxy.acceptNew();
+proxy.retarget(url);         // dial new connections to a server that moved to another port
 proxy.close();
 ```
 
@@ -135,15 +132,15 @@ The default fixture emits a plain object containing `ledgerTopic` and
 `app.emit`. Decode that payload to an object with the same topic and key so the
 ledger can correlate it with observations.
 
-Competing members share their entitlement. Broadcast members each require an explicit
-fixture identity. To observe the same member across a restart, pass the same
-fixture `instanceId`. On real adapters, provision this stable member and supply
-the fresh runtime grant and credentials issued for the restarted process.
-The first registration defines its enrollment boundary. Use `startFrom:
-"beginning"` for retained history. Start newly enrolled instances before sending
-traffic to them. An unresolved or unknown publication prevents a new tail
-enrollment on that topic because the fixture cannot prove which side of the
-membership boundary contains the write.
+Competing instances share one entitlement. Each broadcast instance has one of
+its own, named by its `instanceId`, so an instance started in place of another
+is owed only what is emitted after it registers. The first registration of a
+subscription sets where its entitlement begins, and a delivery of an event
+emitted before it fails the run with `no-entitlement`, so the ledger cannot
+check a subscription that starts `from: "retained"`. Start every instance before
+sending traffic to it. While an emit on a topic is pending or unknown,
+`subscribe` refuses a new subscription there, because nobody can tell which side
+of its beginning the event is on.
 
 Use an independent reader to call `observe` with a committed effect receipt or a
 retained parking record. Stable record IDs let the same record be reread after a
@@ -197,6 +194,11 @@ A client can report an acknowledgement the broker never took, and the ledger, wh
 sees only the client, would believe it. So all but the paused-broadcast and
 deleted-topology scenarios also take `pending`, which reads the broker apart from
 flume, and end only once it counts no delivery pending.
+
+The fault-under-load, paused-broadcast, failover and long outage scenarios also
+run a broadcast subscription and take `positions`, which reads whether the
+broker holds an instance's broadcast position. flume creates a removed position
+again, so only the broker can tell that a live instance kept its own.
 
 Each scenario runs its ledger, its instances and every wait on the `clock` and
 `random` it is given. An adapter's suite passes the system clock. A test on the fake

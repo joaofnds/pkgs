@@ -225,7 +225,7 @@ export class FaultProxy implements Disposable {
 
 	private connect(client: net.Socket): void {
 		// Without these listeners a write onto a destroyed socket is an uncaught
-		// exception that kills the vitest worker.
+		// exception that ends the test process.
 		client.on("error", () => {});
 		if (this.refusing) {
 			client.destroy();
