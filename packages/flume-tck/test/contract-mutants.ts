@@ -6,7 +6,6 @@ import { ContractCaseName } from "../src/contract-cases";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AcknowledgesRedeliveredParks } from "./mutants/acknowledges-redelivered-parks";
 import { AcknowledgesRefusedParks } from "./mutants/acknowledges-refused-parks";
-import { AcksOnlyTheLatestDelivery } from "./mutants/acks-only-the-latest-delivery";
 import { AdmitsEveryRedrive } from "./mutants/admits-every-redrive";
 import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { AnswersHeldWhenFenced } from "./mutants/answers-held-when-fenced";
@@ -27,6 +26,7 @@ import { DecodesBodiesAsText } from "./mutants/decodes-bodies-as-text";
 import { DeletesNoPositions } from "./mutants/deletes-no-positions";
 import { DeletesNoTopics } from "./mutants/deletes-no-topics";
 import { DropsAcknowledgementOnceFenced } from "./mutants/drops-acknowledgement-once-fenced";
+import { DropsAcksOfRedeliveries } from "./mutants/drops-acks-of-redeliveries";
 import { DropsAcksOnceStopping } from "./mutants/drops-acks-once-stopping";
 import { DropsPublishes } from "./mutants/drops-publishes";
 import { DropsRepeatedIds } from "./mutants/drops-repeated-ids";
@@ -418,7 +418,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"acknowledges a delivery whose handler succeeds when its message is close to its topic's age":
 		{
 			decorator: () => (healthy) => new RefusesEveryAck(healthy),
-			failsOn: "the handler runs once and its delivery is acknowledged",
+			failsOn: "the delivery settles or is retried",
 		},
 	"retries a failing delivery its topic's age leaves time for, measured on the server's clock while the instance's clock runs ahead":
 		{
@@ -597,9 +597,8 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"sets aside a broadcast message its instance receives again while its handler still runs after a pause past the lease, and the running handler's acknowledgement settles it":
 		{
-			decorator: () => (healthy) => new AcksOnlyTheLatestDelivery(healthy),
-			failsOn:
-				"the handler runs once, and its acknowledgement goes through though the instance received the message again",
+			decorator: () => (healthy) => new DropsAcksOfRedeliveries(healthy),
+			failsOn: "the topic holds 0 messages",
 		},
 	"creates a broadcast position deleted while its instance runs again at new messages, and reports a gap of unknown size":
 		{
