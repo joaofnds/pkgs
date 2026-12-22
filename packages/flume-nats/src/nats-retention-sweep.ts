@@ -37,6 +37,7 @@ import {
 	Totals,
 } from "./gap-record";
 import { isLostWrite, isMissing, unlessMissing } from "./jetstream-answers";
+import { listedConsumers } from "./listed-consumers";
 import { LossRecordContendedError } from "./loss-record-contended-error";
 import {
 	consumerName,
@@ -201,13 +202,16 @@ export class NatsRetentionSweep implements RetentionSweep {
 			bounds: bounds.parkings,
 		});
 
-		if (info !== undefined)
-			await steps.run(stream, () =>
+		if (info !== undefined) {
+			const purged = await steps.run(stream, () =>
 				purgedBelow(manager, stream, {
 					first: bounds.first,
 					purgeBelow: Math.min(intent.purgeBelow, bounds.purgeBelow),
+					signal: sweep.signal,
 				}),
 			);
+			if (purged !== "finished") return false;
+		}
 		if (!steps.permitted(stream)) return false;
 
 		await steps.run(parkingStream, () =>
@@ -226,14 +230,14 @@ export class NatsRetentionSweep implements RetentionSweep {
 		return true;
 	}
 
-	/** Records an intent, purges what the cutoffs allow and the permissions let run, then adds what the purges took to the record. */
+	/** Records an intent, purges what the cutoffs allow and the permissions let run, then adds what the purges took to the record. A sweep cut short leaves its intent, so a later one finishes its purge and counts it. */
 	private async purgeBelowCutoff(
 		sweep: TopicSweep,
 		steps: PermittedSteps,
 		{ stored, info }: SweepState,
 	): Promise<void> {
 		const { topic, counted, expired } = sweep;
-		const { manager } = this.session();
+		const { connection, manager } = this.session();
 		const stream = topicStreamName(topic);
 		const parkingStream = parkingStreamName(topic);
 		const { totals, parked = {} } = stored.record;
@@ -245,34 +249,44 @@ export class NatsRetentionSweep implements RetentionSweep {
 		const purgeBelow = purgesTopic ? bounds.purgeBelow : first;
 		const parkings = steps.permitted(parkingStream) ? bounds.parkings : {};
 		const counts = purgesTopic
-			? await gapCounts(manager, topic, { first, purgeBelow })
+			? await gapCounts(connection, topic, { first, purgeBelow })
 			: {};
 		if (
 			purgeBelow === first &&
 			Object.keys(parkings).length === 0 &&
 			Object.values(counts).every((count) => count.unknown === 0)
-		)
+		) {
+			if (purgesTopic)
+				await this.write(topic, stored.sequence, { totals, parked });
 			return;
+		}
 
 		const intended = await this.write(topic, stored.sequence, {
 			...stored.record,
 			intent: { purgeBelow, counts, parkings },
 		});
-		if (purgesTopic)
-			await steps.run(stream, () =>
-				purgedBelow(manager, stream, { first, purgeBelow }),
-			);
+		const topicPurge = purgesTopic
+			? await steps.run(stream, () =>
+					purgedBelow(manager, stream, {
+						first,
+						purgeBelow,
+						signal: sweep.signal,
+					}),
+				)
+			: undefined;
 		const purged =
 			(await steps.run(parkingStream, () =>
 				purgedParkings(manager, topic, parkings),
 			)) ?? [];
 
-		const purgedTopic = purgesTopic && steps.permitted(stream);
-		const landed = purgedTopic ? counts : {};
+		const landed = topicPurge === "finished" ? counts : {};
 		await this.write(topic, intended, {
 			totals: added({ totals, counts: landed }),
 			parked: parkedAdded(parked, purged),
-			...(purgedTopic ? {} : { sweptAtMs }),
+			...(topicPurge === "finished" ? {} : { sweptAtMs }),
+			...(topicPurge === "stopped"
+				? { intent: { purgeBelow, counts, parkings: {} } }
+				: {}),
 		});
 		for (const gap of sweptGaps(topic, landed)) counted(gap);
 		for (const expiry of purged) expired(expiry);
@@ -424,12 +438,15 @@ async function removable(
 
 /** What purging the stream below `purgeBelow` takes from each subscription that has not read it, summed over each instance's position of a broadcast subscription, and each removal outside flume it has yet to count. */
 async function gapCounts(
-	manager: JetStreamManager,
+	connection: JetStreamSession["connection"],
 	topic: Topic,
 	bounds: { first: number; purgeBelow: number },
 ): Promise<Record<string, Totals>> {
 	let counts: Record<string, Totals> = {};
-	for await (const consumer of manager.consumers.list(topicStreamName(topic))) {
+	for (const consumer of await listedConsumers(
+		connection,
+		topicStreamName(topic),
+	)) {
 		const subscription = subscriptionOfPosition(topic, consumer.name);
 		if (subscription === undefined) continue;
 
@@ -505,18 +522,26 @@ function serverTimeMs(info: StreamInfo): number {
  * Purges the stream below `purgeBelow` in steps of at most `PURGE_STEP`
  * messages, from its first sequence. It purges at least once, since a purge
  * that removes nothing still moves each consumer's delivered sequence up to
- * the first message, so a removal outside flume is counted once.
+ * the first message, so a removal outside flume is counted once. Stops
+ * before the next step once the signal aborts.
  */
 async function purgedBelow(
 	manager: JetStreamManager,
 	stream: string,
-	{ first, purgeBelow }: { first: number; purgeBelow: number },
-): Promise<void> {
+	{
+		first,
+		purgeBelow,
+		signal,
+	}: { first: number; purgeBelow: number; signal: AbortSignal },
+): Promise<"finished" | "stopped"> {
 	let below = first;
 	do {
+		if (signal.aborted) return "stopped";
+
 		below = Math.min(below + PURGE_STEP, Math.max(first, purgeBelow));
 		await manager.streams.purge(stream, { seq: below });
 	} while (below < purgeBelow);
+	return "finished";
 }
 
 /**

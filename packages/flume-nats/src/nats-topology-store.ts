@@ -31,7 +31,7 @@ import {
 	StreamConfig,
 	StreamInfo,
 } from "@nats-io/jetstream";
-import { millis, nanos } from "@nats-io/transport-node";
+import { millis, NatsConnection, nanos } from "@nats-io/transport-node";
 import { declaredSubscriptions } from "./declared-subscriptions";
 import {
 	isApiError,
@@ -40,6 +40,7 @@ import {
 	unlessMissing,
 	untilAnswered,
 } from "./jetstream-answers";
+import { listedConsumers } from "./listed-consumers";
 import {
 	consumerName,
 	gapRecordSubject,
@@ -97,6 +98,7 @@ const RETENTION_POLICY: Readonly<Record<RetentionStrategy, RetentionPolicy>> = {
 };
 
 export interface JetStreamSession {
+	readonly connection: Pick<NatsConnection, "request">;
 	readonly manager: JetStreamManager;
 	readonly client: JetStreamClient;
 	readonly state: { readonly connected: boolean };
@@ -415,23 +417,19 @@ export class NatsTopologyStore implements TopologyStore {
 	/** The subscription's competing consumer and the broadcast consumer of each instance that reads it, whether or not that instance still runs. */
 	private async positionConsumers(
 		subscription: SubscriptionAddress,
-	): Promise<string[]> {
-		const shared = consumerName(subscription);
-		const consumers = [shared];
-		try {
-			for await (const { name } of this.session().manager.consumers.list(
-				topicStreamName(subscription.topic),
-			))
-				if (
-					name !== shared &&
-					subscriptionOfPosition(subscription.topic, name)?.key() ===
-						subscription.key()
-				)
-					consumers.push(name);
-		} catch (cause) {
-			if (!isMissing(cause)) throw cause;
-		}
+	): Promise<ReadonlySet<string>> {
+		const { connection } = this.session();
+		const listed = await unlessMissing(() =>
+			listedConsumers(connection, topicStreamName(subscription.topic)),
+		);
 
+		const consumers = new Set([consumerName(subscription)]);
+		for (const { name } of listed ?? [])
+			if (
+				subscriptionOfPosition(subscription.topic, name)?.key() ===
+				subscription.key()
+			)
+				consumers.add(name);
 		return consumers;
 	}
 

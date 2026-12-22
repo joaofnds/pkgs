@@ -723,6 +723,7 @@ describe("NatsBroker", () => {
 		/** The consumer a broadcast instance left behind, created as that instance created it. */
 		async function leftBehind(topic: Topic, instanceId: string) {
 			const session: JetStreamSession = {
+				connection: inspector,
 				manager,
 				client: jetstream(inspector),
 				state: { connected: true },
