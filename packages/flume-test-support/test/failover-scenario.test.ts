@@ -468,11 +468,19 @@ describe(failoverScenario, () => {
 
 			expect(failure).toEqual(
 				anError(AggregateError, {
-					errors: expect.arrayContaining([
-						anError(AggregateError, {
-							errors: expect.arrayContaining([unread]),
+					errors: [
+						anError(LedgerEvidenceError, {
+							problem: "unsettled-outcome",
+							cause: unread,
 						}),
-					]),
+						anError(AggregateError, {
+							errors: expect.arrayContaining([
+								anError(AggregateError, {
+									errors: expect.arrayContaining([unread]),
+								}),
+							]),
+						}),
+					],
 				}),
 			);
 		});
