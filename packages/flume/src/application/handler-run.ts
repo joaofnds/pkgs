@@ -8,19 +8,14 @@ export class HandlerRun {
 	readonly signal: AbortSignal;
 	private readonly deadline = new AbortController();
 	private readonly cancelDeadline: CancelTimer;
-	private readonly extension: LeaseExtender;
 
 	constructor(
-		{ sub, terms, msg, signal, cutoff }: AttemptDelivery,
-		services: AttemptServices,
+		{ sub, signal, cutoff }: AttemptDelivery,
+		{ clock }: AttemptServices,
+		private readonly extension: LeaseExtender,
 	) {
 		this.signal = AbortSignal.any([signal, cutoff, this.deadline.signal]);
-		this.extension = new LeaseExtender(
-			{ sub, msg, handlerInvoked: true },
-			terms,
-			services,
-		);
-		this.cancelDeadline = services.clock.after(sub.handlerDeadlineMs, () =>
+		this.cancelDeadline = clock.after(sub.handlerDeadlineMs, () =>
 			this.deadline.abort(
 				new DeadlineExceededError({
 					operation: "handler",
@@ -28,13 +23,14 @@ export class HandlerRun {
 				}),
 			),
 		);
-		this.signal.addEventListener("abort", this.extension.stop, { once: true });
+		extension.hold();
+		this.signal.addEventListener("abort", extension.release, { once: true });
 	}
 
 	end(): void {
-		this.extension.stop();
+		this.extension.release();
 		this.cancelDeadline();
-		this.signal.removeEventListener("abort", this.extension.stop);
+		this.signal.removeEventListener("abort", this.extension.release);
 	}
 
 	throwIfPastDeadline(): void {

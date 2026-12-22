@@ -541,6 +541,50 @@ describe(Worker, () => {
 			}).toEqual({ attempts: 1, extensions: [1] });
 		});
 
+		it("extends its lease every third of it across short runs and retry delays", async () => {
+			const sub = subscription({
+				maxAttempts: 5,
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: 6_000,
+			});
+			const capture = new CapturingConsumer(broker);
+			await running(sub, { consumer: capture });
+			handler.shouldFail = true;
+			void caught(
+				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
+			);
+			await nextTurn();
+
+			await advanceInSteps(clock, { steps: 9, stepMs: 250 });
+
+			expect({
+				attempts: handler.events.length,
+				extensions: capture.delivered.map((msg) => msg.extensions),
+			}).toEqual({ attempts: 3, extensions: [1] });
+		});
+
+		it("extends its lease at once when its handler overran the deadline and a third of the lease", async () => {
+			const overran = Promise.withResolvers<void>();
+			const sub = subscription({
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: 6_000,
+				handlerDeadlineMs: 1_000,
+				handler: { handle: () => overran.promise },
+			});
+			const capture = new CapturingConsumer(broker);
+			await running(sub, { consumer: capture });
+			void caught(
+				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
+			);
+			await advanceInSteps(clock, { steps: 5, stepMs: 1_000 });
+
+			overran.resolve();
+			await nextTurn();
+			await advanceInSteps(clock, { steps: 1, stepMs: 0 });
+
+			expect(capture.delivered.map((msg) => msg.extensions)).toEqual([1]);
+		});
+
 		it("runs it no more once the worker stops during the retry delay", async () => {
 			const sub = broadcast(3);
 			const w = await running(sub);

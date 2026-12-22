@@ -46,6 +46,7 @@ export class WorkerAttempt {
 	private readonly probe: GuardedProbe;
 	private readonly random: Random;
 	private readonly retention: TopicRetention;
+	private readonly extension: LeaseExtender;
 
 	constructor(
 		private readonly delivery: AttemptDelivery,
@@ -63,6 +64,13 @@ export class WorkerAttempt {
 		this.random = services.random;
 		this.retention = services.retention;
 		this.attempt = delivery.msg.deliveryCount;
+		this.extension = new LeaseExtender({
+			msg: this.msg,
+			lease: this.terms,
+			clock: this.clock,
+			refused: (error) =>
+				this.probe.settlementFailed(this.report, error, "extend"),
+		});
 	}
 
 	private get report(): AttemptReport {
@@ -129,7 +137,7 @@ export class WorkerAttempt {
 		this.stage = "handler";
 		this.invoked = true;
 		const start = this.clock.monotonicNow();
-		const run = new HandlerRun(this.delivery, this.services);
+		const run = new HandlerRun(this.delivery, this.services, this.extension);
 		try {
 			await this.handle(event, run.signal);
 		} catch (error) {
@@ -245,7 +253,7 @@ export class WorkerAttempt {
 	}
 
 	private async holdFor(delayMs: number): Promise<void> {
-		const extension = new LeaseExtender(this.report, this.terms, this.services);
+		this.extension.hold();
 		try {
 			await new Promise<void>((resolve) => {
 				const ended = AbortSignal.any([this.signal, this.cutoff]);
@@ -259,7 +267,7 @@ export class WorkerAttempt {
 				if (ended.aborted) wake();
 			});
 		} finally {
-			extension.stop();
+			this.extension.release();
 		}
 	}
 
@@ -287,6 +295,7 @@ export class WorkerAttempt {
 			this.probe.failed(this.report, error, this.stage);
 		}
 	}
+
 	private async parkOrDrop(source: ParkingSource): Promise<void> {
 		if (this.sub.delivery === DeliveryMode.Broadcast)
 			return this.drop(source.cause);
@@ -312,6 +321,7 @@ export class WorkerAttempt {
 		}
 		if (hold === "held") this.probe.parked(this.report, source.cause);
 	}
+
 	private async drop(cause: DropCause): Promise<void> {
 		if (!(await this.ack())) return;
 
@@ -323,13 +333,14 @@ export class WorkerAttempt {
 		destination: ParkingAddress,
 		frame: Bytes,
 	): Promise<Hold> {
-		const extension = new LeaseExtender(this.report, this.terms, this.services);
+		this.extension.hold();
 		try {
 			return await this.msg.park(destination, frame);
 		} finally {
-			extension.stop();
+			this.extension.release();
 		}
 	}
+
 	private async ack(): Promise<boolean> {
 		try {
 			this.assertCanSettle();
@@ -340,11 +351,13 @@ export class WorkerAttempt {
 			return false;
 		}
 	}
+
 	private assertCanInvoke(): void {
 		this.stage = "admission";
 		this.signal.throwIfAborted();
 		this.cutoff.throwIfAborted();
 	}
+
 	private assertCanSettle(): void {
 		try {
 			this.signal.throwIfAborted();
@@ -352,6 +365,7 @@ export class WorkerAttempt {
 			throw new SettlementUnconfirmedError(cause);
 		}
 	}
+
 	private validateRoute(): void {
 		const { sub, msg, instanceId } = this;
 		if (!sub.topic.equals(msg.topic)) {
