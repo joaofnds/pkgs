@@ -9,50 +9,27 @@ under the adapter's Bun test runner, and production code never imports it.
 
 ## Usage
 
-Call `brokerContractTests` from a test file with a profile of the adapter:
+Call `brokerContractTests` from a test file with a `BrokerProfile` of the adapter.
+[`src/profile.ts`](src/profile.ts) states what each member must do:
 
 ```ts
 import { brokerContractTests } from "@joaofnds/flume-tck";
 
 brokerContractTests({
 	name: "Redis",
-	deliveryTimeoutMs: 20_000,
-	server: () => {
-		const brokers: RedisBroker[] = [];
-		return {
-			broker: (instance) => {
-				const broker = new RedisBroker(url, instance);
-				brokers.push(broker);
-				return broker;
-			},
-			refusingAcknowledgements: async () => {
-				const user = await createUserDeniedAcknowledgements();
-				return (instance) => new RedisBroker(urlFor(user), instance);
-			},
-			createDriftedTopic: async (topic) => createTopicElsewhere(topic),
-			deleteTopic: async (topic) => deleteStream(topic),
-			deletePosition: async (subscription) => destroyGroup(subscription),
-			deleteParking: async (subscription) => deleteParkingStream(subscription),
-			refuseParkingWrites: async (subscription) => refuseWrites(subscription),
-			close: async () => {
-				await Promise.all(brokers.map((broker) => broker.close()));
-			},
-		};
-	},
+	deliveryTimeoutMs: 10_000,
+	retryLatenessMs: 5_000,
+	gapCountBound: "exact",
+	capsTopicBytes: false,
+	server: () => redisServer(url),
 });
 ```
 
-The server also acts on the backend the way an operator outside flume would.
-`createDriftedTopic` creates a topic with every broker-enforced setting the
-backend lets differ from flume's declaration and returns those settings.
-`deleteTopic` deletes a topic's stream, `deletePosition` deletes a competing
-subscription's position, and `deleteParking` deletes the stream that holds a
-competing subscription's parked messages. `refuseParkingWrites` makes the backend refuse writes to
-a subscription's parking stream while the stream stays, as a full server would,
-and returns a function that lets them through again. The kit lets them through
-when the case ends. `refusingAcknowledgements` returns brokers through which the
-backend refuses every acknowledgement, which is how a case builds an instance
-that dies after its park is stored and before the original is acknowledged.
+`server` returns a `BrokerServer`, which makes the adapter's brokers and acts on the
+backend apart from flume. It deletes topics and positions the way an operator would,
+refuses writes and acknowledgements the way a failing backend would, and reads what
+the backend holds. A case that takes an adapter's word for what the backend did would
+pass an adapter that is wrong about it.
 
 The kit asks the profile for a server for each case and runs the case on a topic
 no other case uses. Every Flume instance the case builds gets its own broker from
@@ -60,7 +37,7 @@ that server, since a broker serves the one instance it was built for. The kit
 also builds one broker of its own, for an instance id it draws, to publish and
 consume without a Flume. After the
 case the kit stops every instance and consumer it started and then closes the
-server, which closes every broker it made.
+server, whose `close` closes every broker it made.
 
 `deliveryTimeoutMs` bounds every wait for something the case expects, including
 a redelivery, so it must exceed the adapter's lease. A case never sleeps a fixed
@@ -86,6 +63,9 @@ exactly once.
 Redelivery: a nacked event comes back with count 2, a message whose delivery
 callback rejected is redelivered, and a failing handler leaves an independent
 subscription on the same topic untouched.
+
+Deduplication: with it on, an event emitted again within its topic's window is stored
+once, and again once the window has ended.
 
 Stopping: a handler that finishes while its instance stops is acknowledged and runs
 nowhere again, a competing delivery whose handler still runs at the stop cutoff goes
