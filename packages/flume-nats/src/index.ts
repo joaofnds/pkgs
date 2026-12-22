@@ -1,5 +1,6 @@
 export type { BrokerProbe } from "./broker-probe";
 export { LoggingBrokerProbe } from "./logging-broker-probe";
+export { MaxPayloadTooSmallError } from "./max-payload-too-small-error";
 export { natsBroker } from "./nats-broker";
 export { NatsBrokerNotConnectedError } from "./nats-broker-not-connected-error";
 export type { NatsBrokerOptions } from "./nats-broker-options";

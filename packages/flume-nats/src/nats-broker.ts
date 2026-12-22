@@ -42,6 +42,7 @@ import {
 	ConnectionSettings,
 	connectionOptions,
 	isPermanentDialError,
+	requireMaxPayload,
 } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
 import { NatsConsumer, Route, Routes } from "./nats-consumer";
@@ -315,6 +316,7 @@ export class NatsBroker implements Broker {
 		);
 		const state = new NatsConnectionState(connection.status(), this.probe);
 		try {
+			requireMaxPayload(connection.info);
 			return {
 				connection,
 				state,

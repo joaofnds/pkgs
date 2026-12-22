@@ -13,10 +13,25 @@ const RELOADED = "Reloaded server configuration";
 
 export type NatsOperation = "publish" | "subscribe";
 
-/** A NATS server in a container of its own, whose `runtime` user loses rights on a configuration reload. Every user's password is its name. */
+interface ServerSettings {
+	readonly denied: {
+		readonly subject: readonly string[];
+		readonly operation: NatsOperation;
+	};
+	readonly maxPayload: number;
+}
+
+const INITIAL_SETTINGS: ServerSettings = {
+	denied: { subject: [], operation: "subscribe" },
+	maxPayload: 1024 * 1024,
+};
+
+/** A NATS server in a container of its own, whose configuration reload takes rights from its `runtime` user or lowers the largest message it accepts. Every user's password is its name. */
 export class ReloadableNats implements AsyncDisposable {
 	static readonly sharedUser = "shared";
 	static readonly runtimeUser = "runtime";
+
+	private settings = INITIAL_SETTINGS;
 
 	private constructor(
 		readonly url: string,
@@ -43,7 +58,7 @@ export class ReloadableNats implements AsyncDisposable {
 		);
 		let container: string | undefined;
 		try {
-			await configure(directory, { subject: [], operation: "subscribe" });
+			await configure(directory, INITIAL_SETTINGS);
 			const started = await docker(
 				"run",
 				"--detach",
@@ -79,10 +94,23 @@ export class ReloadableNats implements AsyncDisposable {
 	}
 
 	/** Replaces the runtime user's denied subjects with `subject` and resolves once the server has reloaded. */
-	async deny(subject: string, operation: NatsOperation): Promise<void> {
+	deny(subject: string, operation: NatsOperation): Promise<void> {
+		return this.reload({
+			...this.settings,
+			denied: { subject: [subject], operation },
+		});
+	}
+
+	/** Refuses every message whose headers and body together pass `bytes`, and resolves once the server has reloaded. */
+	limitPayload(bytes: number): Promise<void> {
+		return this.reload({ ...this.settings, maxPayload: bytes });
+	}
+
+	private async reload(settings: ServerSettings): Promise<void> {
 		const before = await this.reloads();
 
-		await configure(this.directory, { subject: [subject], operation });
+		this.settings = settings;
+		await configure(this.directory, settings);
 		await docker("kill", "--signal=HUP", this.container);
 
 		await pollUntil(
@@ -146,10 +174,11 @@ async function undoStart(
 
 async function configure(
 	directory: string,
-	denied: { subject: string[]; operation: NatsOperation },
+	{ denied, maxPayload }: ServerSettings,
 ): Promise<void> {
 	const config = {
 		port: 4222,
+		max_payload: maxPayload,
 		jetstream: { store_dir: "/tmp/jetstream" },
 		authorization: {
 			users: [

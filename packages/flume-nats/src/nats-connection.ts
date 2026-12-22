@@ -3,8 +3,13 @@ import {
 	AuthorizationError,
 	NodeConnectionOptions,
 	PermissionViolationError,
+	ServerInfo,
 	UserAuthenticationExpiredError,
 } from "@nats-io/transport-node";
+import {
+	MaxPayloadTooSmallError,
+	MIN_MAX_PAYLOAD_BYTES,
+} from "./max-payload-too-small-error";
 import { NatsBrokerOptions, TLS_PROTOCOL } from "./nats-broker-options";
 
 export type ConnectionSettings = Pick<
@@ -49,9 +54,15 @@ function requiresTls(options: ConnectionSettings): boolean {
 	);
 }
 
+export function requireMaxPayload(server: ServerInfo | undefined): void {
+	if (server !== undefined && server.max_payload < MIN_MAX_PAYLOAD_BYTES)
+		throw new MaxPayloadTooSmallError(server.max_payload);
+}
+
 /**
  * Whether a first connection failed for a reason another dial cannot fix: the
- * server refused the credentials, or denied the JetStream check that follows.
+ * server refused the credentials, denied the JetStream check that follows, or
+ * accepts no message as large as flume's largest.
  */
 export function isPermanentDialError(cause: unknown): boolean {
 	const failure =
@@ -59,6 +70,7 @@ export function isPermanentDialError(cause: unknown): boolean {
 			? cause.cause
 			: cause;
 	return (
+		failure instanceof MaxPayloadTooSmallError ||
 		failure instanceof AuthorizationError ||
 		failure instanceof UserAuthenticationExpiredError ||
 		failure instanceof PermissionViolationError
