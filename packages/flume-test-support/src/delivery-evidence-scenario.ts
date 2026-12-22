@@ -1,13 +1,11 @@
 import {
 	BrokerFactory,
 	Clock,
-	Codec,
 	DeliveryMode,
 	JsonCodec,
 	PermanentFailure,
 	Random,
 } from "@joaofnds/flume";
-import { Envelope } from "@joaofnds/flume/testing";
 import { BroadcastPositions } from "./broadcast-positions";
 import {
 	DeliveryLedger,
@@ -18,7 +16,7 @@ import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
-import { ledgerKeyOf } from "./ledger-key";
+import { ledgerKeyIn } from "./ledger-key";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
@@ -219,14 +217,10 @@ class DeliveryEvidenceRun {
 				});
 			this.ledger.observe({
 				destination,
-				key: keyOfParked(this.codec, parked.body),
+				key: ledgerKeyIn(parked.body, this.codec),
 				kind: "parking",
 				recordId: parked.position,
 			});
 		}
 	}
-}
-
-function keyOfParked(codec: Codec, body: Uint8Array): string {
-	return ledgerKeyOf(codec.decode(Envelope.parse(body).payload));
 }

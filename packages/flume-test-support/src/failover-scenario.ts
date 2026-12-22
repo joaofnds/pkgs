@@ -9,7 +9,7 @@ import {
 	Random,
 	Retention,
 } from "@joaofnds/flume";
-import { Envelope, sweepPeriodMs } from "@joaofnds/flume/testing";
+import { sweepPeriodMs } from "@joaofnds/flume/testing";
 import { BroadcastPositions } from "./broadcast-positions";
 import {
 	DeliveryLedger,
@@ -22,7 +22,7 @@ import { elapsed } from "./elapsed";
 import { HeldHandler } from "./held-handler";
 import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
-import { ledgerKeyOf } from "./ledger-key";
+import { ledgerKeyIn } from "./ledger-key";
 import { LostConfirmedEmitsError } from "./lost-confirmed-emits-error";
 import { pollUntil } from "./poll-until";
 import { RecordedSettlements } from "./recorded-settlements";
@@ -353,9 +353,7 @@ class FailoverRun {
 		role: FailoverRole,
 		message: DeliveredMessage,
 	): DeliveredMessage {
-		const key = ledgerKeyOf(
-			this.codec.decode(Envelope.parse(message.body).payload),
-		);
+		const key = ledgerKeyIn(message.body, this.codec);
 		this.keysById.set(message.id, key);
 		if (role !== "holder" || key !== HELD) return message;
 
