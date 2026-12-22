@@ -105,6 +105,7 @@ import { intercepting } from "./intercepting";
 import { MonitoredCommand, monitored } from "./monitored-commands";
 import { rejectionOf } from "./rejection-of";
 import { ServerFaults } from "./server-faults";
+import { connectionIdsNamed } from "./support/connection-ids-named";
 
 const HOUR_MS = 60 * 60 * 1000;
 const OUTAGE_SECONDS = 60;
@@ -338,11 +339,6 @@ describe("RedisBroker", () => {
 
 	async function connectionNamesOf(instanceId: string): Promise<string[]> {
 		return (await connectionsOf(instanceId)).map(({ name }) => name);
-	}
-
-	async function connectionIdsNamed(name: string): Promise<number[]> {
-		const clients = await inspector.clientList();
-		return clients.filter((client) => client.name === name).map(({ id }) => id);
 	}
 
 	async function readingConnectionId(instance: FlumeInstance): Promise<number> {
@@ -4172,15 +4168,16 @@ describe("RedisBroker", () => {
 			const heldReader = readingConnectionName(instance, held.subscriptions[0]);
 			await pollUntil(
 				"the held subscription's reader connects",
-				async () => (await connectionIdsNamed(heldReader)).length > 0,
+				async () =>
+					(await connectionIdsNamed(inspector, heldReader)).length > 0,
 				5_000,
 				systemClock,
 			);
-			const [firstReader] = await connectionIdsNamed(heldReader);
+			const [firstReader] = await connectionIdsNamed(inspector, heldReader);
 			await pollUntil(
 				"the held subscription's reader times out and connects again",
 				async () =>
-					(await connectionIdsNamed(heldReader)).some(
+					(await connectionIdsNamed(inspector, heldReader)).some(
 						(id) => id !== firstReader,
 					),
 				READ_SOCKET_TIMEOUT_MS + 5_000,

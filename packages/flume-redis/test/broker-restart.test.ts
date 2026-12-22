@@ -1,59 +1,30 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { join } from "node:path";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
-	ComposeProject,
 	FaultProxy,
 	faultUnderLoadScenario,
 } from "@joaofnds/flume-test-support";
-import { createClient } from "redis";
 import { redisBroker } from "../src/index";
-import {
-	positionsIn,
-	RedisClient,
-	RedisRead,
-	storedEventsIn,
-} from "./support/redis-reads";
+import { positionsIn, storedEventsIn } from "./support/redis-reads";
+import { RestartableRedis } from "./support/restartable-redis";
 
-const RESTART_FILE = join(__dirname, "..", "restart.yaml");
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 const LEASE_MS = 5_000;
 
 describe("RedisBroker across a restart of its server with its data", () => {
-	let server: ComposeProject;
+	let server: RestartableRedis;
 
 	beforeAll(async () => {
-		server = await ComposeProject.up({
-			file: RESTART_FILE,
-			name: `pkgs-test-redis-restart-${random.id()}`,
-		});
+		server = await RestartableRedis.up(random);
 	}, 120_000);
 
 	afterAll(async () => {
 		await server[Symbol.asyncDispose]();
 	});
 
-	/** Docker publishes the restarted server on a new port, so each call reads it again. */
-	async function serverUrl(): Promise<string> {
-		return `redis://${await server.address("redis", 6379)}`;
-	}
-
-	/** Reads the server as it is now, on a connection of its own. */
-	const readNow: RedisRead = async (read) => {
-		const inspector: RedisClient = createClient({ url: await serverUrl() });
-		await inspector.connect();
-		try {
-			return await read(inspector);
-		} finally {
-			inspector.destroy();
-		}
-	};
-	const storedEvents = storedEventsIn(readNow);
-	const positions = positionsIn(readNow);
-
 	it("resumes consuming and takes every confirmed emit to its effect once, keeping the live instance's broadcast position", async () => {
-		using proxy = await FaultProxy.start(await serverUrl());
+		using proxy = await FaultProxy.start(await server.url());
 
 		const evidence = await faultUnderLoadScenario({
 			clock: systemClock,
@@ -63,12 +34,12 @@ describe("RedisBroker across a restart of its server with its data", () => {
 			deliverWithinMs: LEASE_MS + 15_000,
 			confirmAgainWithinMs: 30_000,
 			broker: redisBroker({ url: proxy.url }),
-			storedEvents,
-			positions,
+			storedEvents: storedEventsIn((read) => server.withClient(read)),
+			positions: positionsIn((read) => server.withClient(read)),
 			fault: async () => {
-				await server.stop("redis");
-				await server.start("redis");
-				proxy.retarget(await serverUrl());
+				await server.stop();
+				await server.start();
+				proxy.retarget(await server.url());
 			},
 		});
 

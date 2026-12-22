@@ -29,6 +29,7 @@ import {
 } from "../src/redis-connection";
 import { topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
+import { connectionIdsNamed } from "./support/connection-ids-named";
 import { positionsIn, storedEventsIn } from "./support/redis-reads";
 
 const systemClock = new SystemClock();
@@ -53,11 +54,6 @@ describe("RedisBroker under the fault scenarios", () => {
 	});
 
 	afterAll(() => inspector.destroy());
-
-	async function connectionIdsNamed(name: string): Promise<number[]> {
-		const clients = await inspector.clientList();
-		return clients.filter((client) => client.name === name).map(({ id }) => id);
-	}
 
 	const storedEvents = storedEventsIn((read) => read(inspector));
 	const positions = positionsIn((read) => read(inspector));
@@ -175,11 +171,11 @@ describe("RedisBroker under the fault scenarios", () => {
 				positions,
 				fault: async () => {
 					const name = halfOpen.silence(named);
-					const silenced = await connectionIdsNamed(name);
+					const silenced = await connectionIdsNamed(inspector, name);
 					await pollUntil(
 						`${name} is closed and dialled again`,
 						async () => {
-							const ids = await connectionIdsNamed(name);
+							const ids = await connectionIdsNamed(inspector, name);
 							return (
 								ids.length > 0 && ids.every((id) => !silenced.includes(id))
 							);

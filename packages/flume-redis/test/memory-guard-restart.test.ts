@@ -1,19 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { join } from "node:path";
 import { Flume, SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
-import {
-	ComposeProject,
-	FaultProxy,
-	pollUntil,
-} from "@joaofnds/flume-test-support";
-import { createClient } from "redis";
+import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
 import { redisBroker } from "../src/index";
 import { topicStreamKey } from "../src/redis-keys";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { refusal } from "./support/emit-refusal";
+import { RestartableRedis } from "./support/restartable-redis";
+import { usedMemory } from "./support/used-memory";
 
-const RESTART_FILE = join(__dirname, "..", "restart.yaml");
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 /** Where memory sits against maxmemory: above the guard's 90%, with room for what a reload allocates differently. */
@@ -22,65 +17,46 @@ const NEAR_MAXMEMORY = 0.95;
 const FILLER_KEYS = 50_000;
 
 describe("RedisBroker memory guard across a restart of the server", () => {
-	let server: ComposeProject;
+	let server: RestartableRedis;
 
 	beforeAll(async () => {
-		server = await ComposeProject.up({
-			file: RESTART_FILE,
-			name: `pkgs-test-redis-restart-${random.id()}`,
-		});
+		server = await RestartableRedis.up(random);
 	}, 120_000);
 
 	afterAll(async () => {
 		await server[Symbol.asyncDispose]();
 	});
 
-	async function serverUrl(): Promise<string> {
-		return `redis://${await server.address("redis", 6379)}`;
-	}
-
-	async function connectedInspector() {
-		const inspector = createClient({ url: await serverUrl() });
-		await inspector.connect();
-		return inspector;
-	}
-
 	async function storedIn(topic: string): Promise<number> {
-		const inspector = await connectedInspector();
-		try {
-			return await inspector.xLen(topicStreamKey(new Topic(topic)));
-		} finally {
-			inspector.destroy();
-		}
+		return server.withClient((client) =>
+			client.xLen(topicStreamKey(new Topic(topic))),
+		);
 	}
 
 	/** Fills memory to 95% of a maxmemory the server keeps in its configuration file and dataset across a restart. */
 	async function memoryNearMaxmemoryAcrossRestarts(): Promise<void> {
-		const inspector = await connectedInspector();
-		try {
-			await inspector.sendCommand([
+		await server.withClient(async (client) => {
+			await client.sendCommand([
 				"DEBUG",
 				"POPULATE",
 				String(FILLER_KEYS),
 				"flume-test-filler",
 				"100",
 			]);
-			const info = await inspector.info("memory");
-			const used = Number(/^used_memory:(\d+)\r?$/m.exec(info)?.[1]);
-			await inspector.configSet({
-				maxmemory: String(Math.ceil(used / NEAR_MAXMEMORY)),
+			await client.configSet({
+				maxmemory: String(
+					Math.ceil((await usedMemory(client)) / NEAR_MAXMEMORY),
+				),
 				"maxmemory-policy": "noeviction",
 			});
-			await inspector.configRewrite();
-			await inspector.sendCommand(["SAVE"]);
-		} finally {
-			inspector.destroy();
-		}
+			await client.configRewrite();
+			await client.sendCommand(["SAVE"]);
+		});
 	}
 
 	it("refuses every emit with reason memory while the server restarts and once the broker has reconnected to it", async () => {
 		const topic = `orders.${random.id()}`;
-		using proxy = await FaultProxy.start(await serverUrl());
+		using proxy = await FaultProxy.start(await server.url());
 		const probe = new RecordingBrokerProbe();
 		const flume = new Flume({
 			namespace: "billing",
@@ -102,7 +78,7 @@ describe("RedisBroker memory guard across a restart of the server", () => {
 			outcomes.add(await refusal(flume.emit(topic, 1)));
 		}
 
-		await server.stop("redis");
+		await server.stop();
 		await pollUntil(
 			"the broker reports its connection lost",
 			async () => {
@@ -112,8 +88,8 @@ describe("RedisBroker memory guard across a restart of the server", () => {
 			5_000,
 			systemClock,
 		);
-		await server.start("redis");
-		proxy.retarget(await serverUrl());
+		await server.start();
+		proxy.retarget(await server.url());
 		await pollUntil(
 			"the broker reconnects",
 			async () => {
