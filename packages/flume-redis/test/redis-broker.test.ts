@@ -4881,6 +4881,30 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe.each(["multi", "exec"])(
+		"when the server denies its credentials the %s command",
+		(denied) => {
+			it("refuses to connect", async () => {
+				await using user = await aclUser(["~*", "&*", "+@all", `-${denied}`]);
+				const broker = redisBroker({ url: user.url })(flumeInstance());
+				brokers.push(broker);
+
+				const refusal = await rejectionOf(
+					broker.connect(new AbortController().signal),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: SimpleError,
+						message: expect.stringContaining(
+							`no permissions to run the '${denied}' command`,
+						),
+					}),
+				);
+			});
+		},
+	);
+
 	describe("when the server refuses its credentials", () => {
 		it("refuses to connect at once, with the server's reply", async () => {
 			const url = new URL(brokerUrl());

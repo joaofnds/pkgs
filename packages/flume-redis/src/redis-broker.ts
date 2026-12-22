@@ -146,10 +146,16 @@ export class RedisBroker implements Broker {
 		await Promise.all(this.links.map((link) => link.connect()));
 
 		requireSupportedServer(await this.control.info("server"));
+		await this.requireTransactions();
 		await this.requireBoundedNodeSize();
 		await checkConfirmation(this.control, this.confirm, this.probe);
 		await this.memoryGuard.start(signal);
 		this.state.follow();
+	}
+
+	/** The driver sends `MULTI`, the writes and `EXEC` together, so a server that denies these credentials `MULTI` alone would run each write on its own. */
+	private async requireTransactions(): Promise<void> {
+		await this.control.multi().exec();
 	}
 
 	/** A server may refuse `CONFIG GET` to these credentials, as managed services do, and then only the sweep's own count bounds what an unchecked node size costs. */
