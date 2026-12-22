@@ -32,8 +32,10 @@ import {
 	type PreparedConsumer,
 	type Probe,
 	RetryPolicy,
+	SettlementUnconfirmedError,
 	Subscription,
 	Topic,
+	TopologyReadRefusedError,
 	WorkerAlreadyStartedError,
 	WorkerStopFailedError,
 } from "../index";
@@ -44,10 +46,14 @@ import { OrderProbe } from "../test-support/order-probe";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
 import { SlowProbe } from "../test-support/slow-probe";
+import { unsettlingBinding } from "../test-support/unsettling-binding";
 import { UNSWEPT_TOPICS } from "../test-support/unswept-topics";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
+import {
+	FakeDeliveredMessage,
+	type FakeDelivery,
+} from "../testing/fake-delivered-message";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
@@ -1128,6 +1134,100 @@ describe(Worker, () => {
 		expect(settlementOf(msg)).toEqual({
 			acked: true,
 			nacked: false,
+			parked: false,
+		});
+	});
+
+	describe("when a delivery arrives as the stop begins", () => {
+		async function arrivingAtStop(
+			sub: Subscription,
+			arrival: Partial<FakeDelivery> = {},
+		) {
+			const consumer = new CallbackConsumer();
+			const w = await running(sub, { consumer });
+			const delivery = new FakeDeliveredMessage({
+				topic,
+				id: "7",
+				body: envelopeBytes({}),
+				deliveryCount: 1,
+				storedAtMs: clock.now().getTime(),
+				route: "topic",
+				...arrival,
+			});
+			void w.stop(new AbortController().signal);
+			return { consumer, delivery };
+		}
+
+		it("hands a competing delivery back at once", async () => {
+			const { consumer, delivery } = await arrivingAtStop(subscription());
+
+			await consumer.receive(delivery);
+
+			expect(delivery).toMatchObject({
+				acked: false,
+				nacked: true,
+				retryDelayMs: undefined,
+			});
+		});
+
+		it("never runs the handler", async () => {
+			const { consumer, delivery } = await arrivingAtStop(subscription());
+
+			await consumer.receive(delivery);
+
+			expect(handler.events).toEqual([]);
+		});
+
+		it("leaves a broadcast delivery, which only this instance reads", async () => {
+			const { consumer, delivery } = await arrivingAtStop(
+				subscription({ delivery: DeliveryMode.Broadcast }),
+				{ instanceId: INSTANCE },
+			);
+
+			await consumer.receive(delivery);
+
+			expect(settlementOf(delivery)).toEqual({
+				acked: false,
+				nacked: false,
+				parked: false,
+			});
+		});
+
+		it("reports a hand-back the broker refuses", async () => {
+			const { consumer, delivery } = await arrivingAtStop(subscription(), {
+				binding: unsettlingBinding,
+			});
+
+			await consumer.receive(delivery);
+
+			expect(probe.ackFailedCalls).toMatchObject([
+				{
+					msg: { stage: "nack", handlerInvoked: false },
+					error: { name: SettlementUnconfirmedError.name },
+				},
+			]);
+		});
+	});
+
+	it("hands back a delivery that arrives once its subscription was refused", async () => {
+		const consumer = new CallbackConsumer();
+		const sub = subscription();
+		const w = await running(sub, { consumer });
+		const delivery = new FakeDeliveredMessage({
+			topic,
+			id: "7",
+			body: envelopeBytes({}),
+			deliveryCount: 1,
+			storedAtMs: clock.now().getTime(),
+			route: "topic",
+		});
+		w.refuse(sub, new TopologyReadRefusedError("permission"));
+
+		await consumer.receive(delivery);
+
+		expect(settlementOf(delivery)).toEqual({
+			acked: false,
+			nacked: true,
 			parked: false,
 		});
 	});

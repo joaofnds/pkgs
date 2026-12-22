@@ -1,4 +1,5 @@
 import { defaultDeduplicationWindow } from "../domain/deduplication-window";
+import { DeliveryMode } from "../domain/delivery-mode";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import { Subscription } from "../domain/subscription";
@@ -52,6 +53,7 @@ export interface StartSignals {
 	readonly cutoff: AbortSignal;
 	readonly deadline: AbortSignal;
 }
+
 export class WorkerRun {
 	private readonly subscriptions = new Map<string, WorkerSubscription>();
 	private readonly governing = new Map<string, GoverningTerms>();
@@ -240,18 +242,37 @@ export class WorkerRun {
 	): (msg: DeliveredMessage) => Promise<void> {
 		return async (msg) => {
 			if (!this.open) await this.activation.promise;
-			if (this.open && binding.acceptsDelivery)
-				await binding.runUnlessRunning(msg, () =>
-					this.process({
-						sub: binding.sub,
-						terms: governing,
-						msg,
-						signal: binding.signal,
-						cutoff: this.cut.signal,
-						dropped: () => binding.countDropped(),
-					}),
-				);
+			if (!binding.acceptsDelivery) return this.handBackUnrun(binding.sub, msg);
+
+			await binding.runUnlessRunning(msg, () =>
+				this.process({
+					sub: binding.sub,
+					terms: governing,
+					msg,
+					signal: binding.signal,
+					cutoff: this.cut.signal,
+					dropped: () => binding.countDropped(),
+				}),
+			);
 		};
+	}
+
+	/** Releases a delivery that arrives once the subscription takes no more to the instances still running, which would otherwise wait out its lease. No other instance reads a broadcast delivery. */
+	private async handBackUnrun(
+		sub: Subscription,
+		msg: DeliveredMessage,
+	): Promise<void> {
+		if (sub.delivery === DeliveryMode.Broadcast) return;
+
+		try {
+			await msg.nack();
+		} catch (cause) {
+			this.probe.settlementFailed(
+				{ sub, msg, handlerInvoked: false },
+				cause,
+				"nack",
+			);
+		}
 	}
 
 	governTerms(terms: ReadonlyMap<string, SubscriptionTerms>): void {
