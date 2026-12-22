@@ -642,6 +642,7 @@ export class Flume {
 
 	async stop(): Promise<void> {
 		const timers = this.stopDeadline.start(this.clock);
+		this.registering = false;
 		this.stopping.abort(new FlumeStoppedError());
 
 		try {

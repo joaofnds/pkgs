@@ -3448,6 +3448,22 @@ describe(Flume, () => {
 			).toThrow(RegistrationClosedError);
 		});
 
+		it.each([
+			["topic", (flume: Flume) => flume.topic("order.shipped")],
+			[
+				"subscription",
+				(flume: Flume) =>
+					flume.on("order.shipped", "notify", new RecordingHandler()),
+			],
+		])(
+			"refuses a %s registered after a stop with no start",
+			async (_, register) => {
+				await flume.stop();
+
+				expect(() => register(flume)).toThrow(RegistrationClosedError);
+			},
+		);
+
 		describe("when the declaration fails", () => {
 			const refused = new Error("declaration refused");
 
