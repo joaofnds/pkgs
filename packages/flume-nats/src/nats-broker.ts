@@ -208,10 +208,8 @@ export class NatsBroker implements Broker {
 		signal: AbortSignal = new AbortController().signal,
 	): Promise<PreparedConsumer> {
 		const session = this.open();
-		const routes = await untilAborted(
-			this.routes(session, sub, signal),
-			signal,
-		);
+		const routes = await this.routes(session, sub, signal);
+
 		return new NatsConsumer({
 			sub,
 			terms,

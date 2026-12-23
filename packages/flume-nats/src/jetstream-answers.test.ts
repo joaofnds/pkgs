@@ -169,6 +169,22 @@ describe(untilAnswered, () => {
 		}).toEqual({ rejection: reason, sentAt: [0], pendingTimers: 0 });
 	});
 
+	it("rejects with its signal's reason once the signal aborts while the server still owes an answer", async () => {
+		const caller = new AbortController();
+		const reason = new Error("the caller gave up");
+		const rejection = rejectionOf(
+			untilAnswered(() => new Promise(() => {}), {
+				clock: new FakeClock(),
+				random,
+				signal: caller.signal,
+			}),
+		);
+
+		caller.abort(reason);
+
+		expect(await rejection).toBe(reason);
+	});
+
 	it("sends nothing for a signal that has already aborted", async () => {
 		const clock = new FakeClock();
 		const requests = new UnansweredRequests({

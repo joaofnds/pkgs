@@ -1,4 +1,4 @@
-import { Clock, pause, Random } from "@joaofnds/flume";
+import { Clock, pause, Random, untilAborted } from "@joaofnds/flume";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import { RequestError, TimeoutError } from "@nats-io/transport-node";
 import { jittered } from "./jittered";
@@ -22,7 +22,8 @@ const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
  * start together on a new topic each lose some, and refuses at once while it
  * elects a leader or has yet to decide on another write of the same subject.
  * Each request given here must be one that may run twice.
- * Rejects with the signal's reason once it aborts, sending the request no more.
+ * Rejects with the signal's reason as soon as it aborts, and sends the request
+ * no more.
  */
 export async function untilAnswered<T>(
 	request: () => Promise<T>,
@@ -40,7 +41,7 @@ export async function untilAnswered<T>(
 	for (let resends = 0; ; resends += 1) {
 		signal?.throwIfAborted();
 		try {
-			return await request();
+			return await (signal ? untilAborted(request(), signal) : request());
 		} catch (cause) {
 			if (!wentUnanswered(cause)) throw cause;
 			if (clock.monotonicNow() - firstSentAt >= UNANSWERED_FOR_MS) throw cause;
