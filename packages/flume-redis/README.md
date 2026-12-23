@@ -52,7 +52,9 @@ A resolved `emit` survives a crash only as far as the server's settings make it.
 - `{ replicas: n }` waits until `n` replicas have received the event. While fewer are
   connected, every emit ends as unknown.
 
-Either wait ends after 5 seconds, or at the emit's deadline when that comes first.
+The emits that arrive during one wait share the next, and each wait ends after 5
+seconds, so an emit waits 10 seconds at most, or until its deadline when that comes
+first.
 
 Flume needs a server that keeps its data. Nothing can report what a server lost when
 it restarted empty.
