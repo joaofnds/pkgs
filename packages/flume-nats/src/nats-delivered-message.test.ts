@@ -30,6 +30,7 @@ describe(NatsDeliveredMessage, () => {
 	let delivery: SpyJetStreamDelivery;
 	let parking: ScriptedParkingPublisher;
 	let unsettled: number;
+	let connection: { reconnecting: boolean };
 
 	function pulled(): NatsDeliveredMessage {
 		return new NatsDeliveredMessage({
@@ -37,7 +38,7 @@ describe(NatsDeliveredMessage, () => {
 			route: "topic",
 			msg: delivery,
 			lease: new DeliveryLease({
-				connection: { reconnecting: false },
+				connection,
 				pulledAtMs: clock.monotonicNow(),
 				terms: { leaseMs: LEASE_MS },
 				clock,
@@ -65,6 +66,7 @@ describe(NatsDeliveredMessage, () => {
 		delivery = new SpyJetStreamDelivery();
 		parking = new ScriptedParkingPublisher();
 		unsettled = 0;
+		connection = { reconnecting: false };
 	});
 
 	it("extends a delivery until two thirds of its lease have passed since its pull", async () => {
@@ -95,6 +97,27 @@ describe(NatsDeliveredMessage, () => {
 		delivery.answer = () => Promise.reject(failure);
 
 		expect(await rejectionOf(pulled().nack())).toBe(failure);
+	});
+
+	it("hands nothing back while the connection is down, since a hand-back that lands later can take the delivery from another holder", async () => {
+		const msg = pulled();
+		connection.reconnecting = true;
+
+		const rejection = await rejectionOf(msg.nack());
+
+		expect({ rejection, handBacks: delivery.handBacks }).toEqual({
+			rejection: expect.any(SettlementUnconfirmedError),
+			handBacks: [],
+		});
+	});
+
+	it("extends a delivery no more once it has handed it back, since an extension that lands later takes it again", async () => {
+		const msg = pulled();
+		await msg.nack();
+
+		await msg.extend();
+
+		expect(delivery.extensions).toBe(0);
 	});
 
 	it("measures two thirds of the lease again from an extension the server confirmed", async () => {

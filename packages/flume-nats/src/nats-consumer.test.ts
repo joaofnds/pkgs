@@ -886,6 +886,27 @@ describe(NatsConsumer, () => {
 			);
 		});
 
+		it("ends the subscription as lost when a redriven delivery's is the consumer that is gone", async () => {
+			const delivery = new SpyJetStreamDelivery();
+			delivery.answer = async () => {
+				throw new SettlementUnconfirmedError();
+			};
+			const redrive = redriveOf([new ArrivingPull(Promise.resolve(delivery))]);
+			redrive.lookupFailure = consumerNotFound;
+			const subject = consumerOf([], {
+				redrive,
+				deliver: async (msg) => {
+					await rejectionOf(msg.ack());
+				},
+			});
+
+			await subject.activate();
+
+			expect(await subject.lifetime.terminal).toEqual(
+				expect.objectContaining({ reason: "lost" }),
+			);
+		});
+
 		it("looks nothing up while the connection is down", async () => {
 			const topic = new ScriptedPulls();
 			const statuses = new StatusFeed();
