@@ -1,31 +1,24 @@
+import { once } from "node:events";
 import net from "node:net";
 
-export class EchoClient {
+export class EchoClient implements Disposable {
 	readonly closed: Promise<void>;
-	private didConnect = false;
+	private failure?: Error;
 
 	private constructor(private readonly socket: net.Socket) {
-		socket.on("error", () => {});
-		socket.on("connect", () => {
-			this.didConnect = true;
+		socket.on("error", (failure) => {
+			this.failure = failure;
 		});
 		this.closed = new Promise((resolve) => socket.on("close", () => resolve()));
 	}
 
 	static async connect(url: string): Promise<EchoClient> {
 		const { hostname, port } = new URL(url);
-		const client = new EchoClient(net.connect(Number(port), hostname));
+		const socket = net.connect(Number(port), hostname);
 
-		await Promise.race([
-			new Promise((resolve) => client.socket.once("connect", resolve)),
-			client.closed,
-		]);
+		await once(socket, "connect");
 
-		return client;
-	}
-
-	get connected(): boolean {
-		return this.didConnect;
+		return new EchoClient(socket);
 	}
 
 	async echo(text: string): Promise<string> {
@@ -37,7 +30,9 @@ export class EchoClient {
 			this.socket.once("data", resolve),
 		);
 		const closed = this.closed.then(() => {
-			throw new Error("connection closed before the echo");
+			throw new Error("connection closed before the echo", {
+				cause: this.failure,
+			});
 		});
 
 		this.socket.write(bytes);
@@ -55,5 +50,9 @@ export class EchoClient {
 
 	destroy(): void {
 		this.socket.destroy();
+	}
+
+	[Symbol.dispose](): void {
+		this.destroy();
 	}
 }

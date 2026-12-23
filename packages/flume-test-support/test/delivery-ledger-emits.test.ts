@@ -187,19 +187,13 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("rethrows the exact publish failure", async () => {
-			expect(await rejectionOf(emitted)).toEqual(
-				expect.objectContaining({
-					constructor: PublishUnknownError,
-					reason: "unclassified",
-					cause,
-				}),
-			);
+			expect(await rejectionOf(emitted)).toBe(classifier.classified[0]);
 		});
 
-		it("hands the classifier the publish failure", async () => {
-			const failure = await rejectionOf(emitted);
-
-			expect(classifier.classified).toEqual([failure]);
+		it("hands the classifier the publish failure", () => {
+			expect(classifier.classified).toEqual([
+				anError(PublishUnknownError, { reason: "unclassified", cause }),
+			]);
 		});
 	});
 

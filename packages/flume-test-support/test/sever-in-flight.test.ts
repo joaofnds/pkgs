@@ -7,6 +7,7 @@ import { FaultProxy } from "../src/fault-proxy";
 import { rejectionOf } from "../src/rejection-of";
 import { CAUGHT_WITHIN_MS } from "../src/requests-in-flight";
 import { severInFlight } from "../src/sever-in-flight";
+import { anError } from "./an-error";
 import { EchoClient } from "./echo-client";
 import { EchoServer } from "./echo-server";
 
@@ -50,11 +51,9 @@ describe(severInFlight, () => {
 			clock,
 		});
 
-		const later = await EchoClient.connect(proxy.url);
+		using later = await EchoClient.connect(proxy.url);
 
 		expect(await later.echo("ping")).toBe("ping");
-
-		later.destroy();
 	});
 
 	describe("when too few requests wait on an answer in time", () => {
@@ -76,7 +75,11 @@ describe(severInFlight, () => {
 		});
 
 		it("rejects naming the wait it gave up", () => {
-			expect(failure).toBeInstanceOf(ConditionUnmetError);
+			expect(failure).toEqual(
+				anError(ConditionUnmetError, {
+					condition: "emits and acknowledgements wait on the broker's answer",
+				}),
+			);
 		});
 
 		it("holds the traffic no longer", async () => {

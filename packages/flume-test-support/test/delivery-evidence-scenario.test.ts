@@ -1,23 +1,19 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
-import { altered } from "../src/altered";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import {
 	DeliveryEvidencePhase,
 	deliveryEvidenceScenario,
 } from "../src/delivery-evidence-scenario";
-import { elapsed } from "../src/elapsed";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { rejectionOf } from "../src/rejection-of";
 import { runOnClock } from "../src/run-on-clock";
-import { TappedBroker } from "../src/tapped-broker";
+import { acknowledgingAfter } from "./acknowledging-after";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
 import { repeatingDeliveries } from "./repeating-deliveries";
 import { serverDeliveryEvidenceControls } from "./server-delivery-evidence-controls";
 import { SettledRepeat } from "./settled-repeat";
-
-const ACKNOWLEDGED_AFTER_MS = 500;
 
 describe(deliveryEvidenceScenario, () => {
 	let clock: FakeClock;
@@ -104,16 +100,8 @@ describe(deliveryEvidenceScenario, () => {
 				deliveryEvidenceScenario({
 					...controls,
 					interruptBeforeAck: false,
-					broker: (phase) => (instance) =>
-						new TappedBroker(controls.broker(phase)(instance), {
-							delivered: (_sub, message) =>
-								altered(message, {
-									ack: async () => {
-										await elapsed(ACKNOWLEDGED_AFTER_MS, clock);
-										await message.ack();
-									},
-								}),
-						}),
+					broker: (phase) =>
+						acknowledgingAfter(500, controls.broker(phase), clock),
 					cut: async () => {
 						pendingAtCut = await controls.pending.count({
 							topic: controls.topic,

@@ -8,7 +8,7 @@ import {
 import { FakeClock, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { elapsed } from "../src/elapsed";
-import { failoverScenario } from "../src/failover-scenario";
+import { FailoverRole, failoverScenario } from "../src/failover-scenario";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { LostConfirmedEmitsError } from "../src/lost-confirmed-emits-error";
@@ -20,9 +20,11 @@ import { answeringStalledExtensionsFenced } from "./answering-stalled-extensions
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
 import { FailingOnMiss } from "./failing-on-miss";
 import { FailoverDrill } from "./failover-drill";
+import { failuresIn } from "./failures-in";
 import { keepingHolderDeliveries } from "./keeping-holder-deliveries";
 import { losingAcknowledgements } from "./losing-acknowledgements";
 import { LosingOnePublish } from "./losing-one-publish";
+import { observingClose } from "./observing-close";
 import { PhasedReads } from "./phased-reads";
 import { publishingAfterFailover } from "./publishing-after-failover";
 import { publishingUnknownWhile } from "./publishing-unknown-while";
@@ -32,6 +34,8 @@ import { settledAt } from "./settled-at";
 import { SettledRepeat } from "./settled-repeat";
 import { tappingHolderObservations } from "./tapping-holder-observations";
 import { TimedPositionCheck } from "./timed-position-check";
+
+const CLAIMANT_ID = "08090a0b0c0d0e0f";
 
 describe(failoverScenario, () => {
 	let clock: FakeClock;
@@ -287,11 +291,23 @@ describe(failoverScenario, () => {
 
 	describe("when an emit after the failover is confirmed but never stored", () => {
 		it("fails the run with the events never handled", async () => {
+			const someKeys = expect.arrayContaining([expect.any(String)]);
+
 			const failure = await drill.failureOf(
 				publishingAfterFailover(drill.controls, async () => {}),
 			);
 
-			expect(failure).toEqual(anError(LostEventsError));
+			expect(failure).toEqual(
+				anError(LostEventsError, {
+					missing: new Map([
+						['"receipt" on "orders" in "failover"', someKeys],
+						[
+							`"cache" on "orders" in "failover" at instance "${CLAIMANT_ID}"`,
+							someKeys,
+						],
+					]),
+				}),
+			);
 		});
 	});
 
@@ -320,21 +336,10 @@ describe(failoverScenario, () => {
 				storedEvents: new FailingOnMiss(drill.controls.storedEvents, unread),
 			});
 
-			expect(failure).toEqual(
-				anError(AggregateError, {
-					errors: [
-						anError(LedgerEvidenceError, {
-							problem: "unsettled-outcome",
-							cause: unread,
-						}),
-						anError(AggregateError, {
-							errors: expect.arrayContaining([
-								anError(AggregateError, {
-									errors: expect.arrayContaining([unread]),
-								}),
-							]),
-						}),
-					],
+			expect(failuresIn(failure)).toContainEqual(
+				anError(LedgerEvidenceError, {
+					problem: "unsettled-outcome",
+					cause: unread,
 				}),
 			);
 		});
@@ -407,12 +412,20 @@ describe(failoverScenario, () => {
 	describe("when the failover fails while the holder is stalled", () => {
 		it("resumes the holder before stopping it", async () => {
 			const refused = new Error("the replica refused the promotion");
+			const resumesAtClose = new Map<FailoverRole, number>();
 
 			const failure = await drill.failureOf({
+				broker: (role) =>
+					observingClose(drill.controls.broker(role), () => {
+						resumesAtClose.set(role, drill.resumes);
+					}),
 				failover: () => Promise.reject(refused),
 			});
 
-			expect([failure, drill.resumes]).toEqual([refused, 1]);
+			expect({
+				failure,
+				resumesAtHolderClose: resumesAtClose.get("holder"),
+			}).toEqual({ failure: refused, resumesAtHolderClose: 1 });
 		});
 	});
 

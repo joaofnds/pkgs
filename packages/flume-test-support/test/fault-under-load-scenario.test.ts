@@ -58,12 +58,17 @@ describe(faultUnderLoadScenario, () => {
 			const { confirmedBeforeFault, confirmedAfterFault, effects } =
 				await drill.run();
 
-			expect([
-				drill.faults,
-				confirmedBeforeFault > 0,
-				confirmedAfterFault > 0,
+			expect({
+				faults: drill.faults,
+				confirmedBefore: confirmedBeforeFault > 0,
+				confirmedAfter: confirmedAfterFault > 0,
 				effects,
-			]).toEqual([1, true, true, confirmedBeforeFault + confirmedAfterFault]);
+			}).toEqual({
+				faults: 1,
+				confirmedBefore: true,
+				confirmedAfter: true,
+				effects: confirmedBeforeFault + confirmedAfterFault,
+			});
 		});
 	});
 
@@ -87,35 +92,43 @@ describe(faultUnderLoadScenario, () => {
 		it("shows the fault the emits and acknowledgements that wait on an answer", async () => {
 			const answers = Promise.withResolvers<void>();
 			let withheld: Promise<void> | undefined;
-			let waited: readonly number[] = [];
+			let waited = { emits: 0, acknowledgements: 0 };
 
 			await drill.run({
 				broker: withholdingAnswers(drill.controls.broker, () => withheld),
 				fault: async (requests) => {
 					withheld = answers.promise;
 					await untilInFlight(requests, clock);
-					waited = [requests.emits, requests.acknowledgements];
+					waited = {
+						emits: requests.emits,
+						acknowledgements: requests.acknowledgements,
+					};
 					withheld = undefined;
 					answers.resolve();
 				},
 			});
 
-			expect(Math.min(...waited)).toBeGreaterThanOrEqual(3);
+			expect(
+				Math.min(waited.emits, waited.acknowledgements),
+			).toBeGreaterThanOrEqual(3);
 		});
 	});
 
 	describe("when the broker answers during the fault", () => {
 		it("shows the fault no request in flight", async () => {
-			let waited: readonly number[] = [];
+			let waited = { emits: Number.NaN, acknowledgements: Number.NaN };
 
 			await drill.run({
 				fault: async (requests) => {
 					await elapsed(1, clock);
-					waited = [requests.emits, requests.acknowledgements];
+					waited = {
+						emits: requests.emits,
+						acknowledgements: requests.acknowledgements,
+					};
 				},
 			});
 
-			expect(waited).toEqual([0, 0]);
+			expect(waited).toEqual({ emits: 0, acknowledgements: 0 });
 		});
 	});
 
@@ -217,7 +230,13 @@ describe(faultUnderLoadScenario, () => {
 				},
 			});
 
-			expect(failure).toBeInstanceOf(LostEventsError);
+			expect(failure).toEqual(
+				anError(LostEventsError, {
+					missing: new Map([
+						['"receipt" on "orders" in "fault-under-load"', ["e4", "e5"]],
+					]),
+				}),
+			);
 		});
 	});
 
@@ -241,7 +260,13 @@ describe(faultUnderLoadScenario, () => {
 				positions: { has: async () => false },
 			});
 
-			expect(failure).toEqual(anError(LostBroadcastPositionError));
+			expect(failure).toEqual(
+				anError(LostBroadcastPositionError, {
+					position: expect.objectContaining({
+						subscription: expect.objectContaining({ name: "cache" }),
+					}),
+				}),
+			);
 		});
 	});
 

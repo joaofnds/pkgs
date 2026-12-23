@@ -264,9 +264,8 @@ describe(FaultProxy, () => {
 			proxy.refuseNew();
 
 			const client = await clients.connect(proxy.url);
-			await client.closed;
 
-			expect(client.connected).toBe(true);
+			expect(await client.closed).toBeUndefined();
 		});
 
 		it("leaves a live connection forwarding", async () => {

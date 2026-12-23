@@ -1,15 +1,13 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
-import { altered } from "../src/altered";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
-import { elapsed } from "../src/elapsed";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { longOutageScenario } from "../src/long-outage-scenario";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { LostEventsError } from "../src/lost-events-error";
 import { rejectionOf } from "../src/rejection-of";
 import { runOnClock } from "../src/run-on-clock";
-import { TappedBroker } from "../src/tapped-broker";
+import { acknowledgingAfter } from "./acknowledging-after";
 import { acknowledgingOnceRedelivered } from "./acknowledging-once-redelivered";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
@@ -20,7 +18,6 @@ import { withholdingDeliveries } from "./withholding-deliveries";
 
 const PUBLISH_WINDOW = 1_024;
 const SLOTS = 4;
-const ACKNOWLEDGED_AFTER_MS = 500;
 const FIRST_INSTANCE_ID = "0001020304050607";
 const SECOND_ID = "2";
 
@@ -90,29 +87,33 @@ describe(longOutageScenario, () => {
 	describe("when the run fails during the outage", () => {
 		it("gives the broker back", async () => {
 			const controls = serverLongOutageControls(server, clock);
-			let cut = false;
+			const unread = new Error("the heap cannot be read");
+			const calls: string[] = [];
 
-			await rejectionOf(
+			const failure = await rejectionOf(
 				runOnClock(
 					clock,
 					longOutageScenario({
 						...controls,
 						cut: () => {
-							cut = true;
+							calls.push("cut");
 							controls.cut();
 						},
 						restore: () => {
-							cut = false;
+							calls.push("restore");
 							controls.restore();
 						},
 						heapAfterCollection: () => {
-							throw new Error("the heap cannot be read");
+							throw unread;
 						},
 					}),
 				),
 			);
 
-			expect(cut).toBe(false);
+			expect({ failure, calls }).toEqual({
+				failure: unread,
+				calls: ["cut", "restore"],
+			});
 		});
 	});
 
@@ -189,16 +190,7 @@ describe(longOutageScenario, () => {
 				clock,
 				longOutageScenario({
 					...controls,
-					broker: (instance) =>
-						new TappedBroker(controls.broker(instance), {
-							delivered: (_sub, message) =>
-								altered(message, {
-									ack: async () => {
-										await elapsed(ACKNOWLEDGED_AFTER_MS, clock);
-										await message.ack();
-									},
-								}),
-						}),
+					broker: acknowledgingAfter(500, controls.broker, clock),
 					cut: () => {
 						pendingAtCut = controls.pending.count({
 							topic: controls.topic,
@@ -346,7 +338,13 @@ describe(longOutageScenario, () => {
 				),
 			);
 
-			expect(failure).toEqual(anError(LostBroadcastPositionError));
+			expect(failure).toEqual(
+				anError(LostBroadcastPositionError, {
+					position: expect.objectContaining({
+						subscription: expect.objectContaining({ name: "cache" }),
+					}),
+				}),
+			);
 		});
 	});
 });
