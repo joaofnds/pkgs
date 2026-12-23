@@ -1,53 +1,21 @@
-import { broadcastThresholdMs } from "../domain/broadcast-threshold";
-import { DeliveryMode } from "../domain/delivery-mode";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { sweepPeriodMs } from "../domain/sweep-period";
 import { Topic } from "../domain/topic";
-import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
+import { TopicSettings } from "../domain/topology-entry";
 import { InFlightWork } from "../mechanism/in-flight-work";
-import { CancelTimer, Clock } from "../ports/clock";
+import { CancelTimer } from "../ports/clock";
 import { Random } from "../ports/random";
 import {
 	LostResource,
-	ParkedExpiry,
-	ParkingSweep,
-	RetentionSweep,
 	SHORTEST_SWEEP_SHARE,
 	SubscriptionBacklog,
 	SubscriptionGaps,
-	SweptGap,
 } from "../ports/retention-sweep";
-import { TopologyStore } from "../ports/topology-store";
-import { DeadPositions } from "./dead-positions";
-import { readableEntry } from "./readable-entry";
-import { ServerClock } from "./server-clock";
+import { Loss, LossRecorder } from "./loss-recorder";
+import { SweepTurn, TopicCleanup, TopicCleanupOptions } from "./topic-cleanup";
 
-export interface RetentionSweeperOptions {
-	/** The instance that sweeps, whose own broadcast positions it never judges. */
-	readonly instanceId: string;
-	readonly store: RetentionSweep;
-	readonly clock: Clock;
+export interface RetentionSweeperOptions extends TopicCleanupOptions {
 	readonly random: Random;
-	readonly serverClock: ServerClock;
-	readonly topology: Pick<
-		TopologyStore,
-		"listSubscriptions" | "readEntry" | "deletePosition" | "deleteTopic"
-	>;
-	readonly failed: (topic: Topic, cause: unknown) => void;
-	readonly counted: (gap: SweptGap) => void;
-	readonly expired: (expiry: ParkedExpiry) => void;
-}
-
-interface Loss {
-	readonly subscription: SubscriptionAddress;
-	readonly resource: LostResource;
-}
-
-interface SweepTurn {
-	readonly topic: Topic;
-	readonly retention: TopicSettings;
-	readonly periodMs: number;
-	readonly signal: AbortSignal;
 }
 
 /** Sweeps each topic the instance uses once a period, drawn per sweep so instances drift apart. */
@@ -58,12 +26,20 @@ export class RetentionSweeper {
 	private readonly totals = new Map<string, readonly SubscriptionGaps[]>();
 	private readonly backlogs = new Map<string, readonly SubscriptionBacklog[]>();
 	private readonly inFlight = new InFlightWork();
-	private readonly unrecordedLosses = new Map<string, Loss[]>();
-	private readonly deadPositions = new DeadPositions();
-	private running = false;
 	private readonly stopping = new AbortController();
+	private readonly losses: LossRecorder;
+	private readonly cleanup: TopicCleanup;
+	private running = false;
 
-	constructor(private readonly options: RetentionSweeperOptions) {}
+	constructor(private readonly options: RetentionSweeperOptions) {
+		const reporting = {
+			...options,
+			failed: (topic: Topic, cause: unknown) => this.failed(topic, cause),
+		};
+
+		this.losses = new LossRecorder(reporting);
+		this.cleanup = new TopicCleanup(reporting);
+	}
 
 	track(topic: Topic): void {
 		this.topics.set(topic.key(), topic);
@@ -107,62 +83,13 @@ export class RetentionSweeper {
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {
-		return this.inFlight.track(this.recordLoss(subscription, resource));
+		return this.inFlight.track(this.recordLoss({ subscription, resource }));
 	}
 
-	private async recordLoss(
-		subscription: SubscriptionAddress,
-		resource: LostResource,
-	): Promise<void> {
-		const topic = subscription.topic;
-		const loss = { subscription, resource };
+	private async recordLoss(loss: Loss): Promise<void> {
+		const landed = await this.losses.record(loss);
 
-		try {
-			await this.options.store.lost(subscription, resource);
-		} catch (cause) {
-			this.pendingLosses(topic).push(loss);
-			this.failed(topic, cause);
-
-			return;
-		}
-
-		this.reportLoss(loss);
-		await this.readTotals(topic);
-	}
-
-	private async recordPendingLosses(topic: Topic): Promise<void> {
-		const pending = this.pendingLosses(topic);
-		for (const loss of [...pending]) {
-			try {
-				await this.options.store.lost(loss.subscription, loss.resource);
-			} catch (cause) {
-				this.failed(topic, cause);
-				return;
-			}
-
-			pending.splice(pending.indexOf(loss), 1);
-			this.reportLoss(loss);
-		}
-	}
-
-	private pendingLosses(topic: Topic): Loss[] {
-		const pending = this.unrecordedLosses.get(topic.key()) ?? [];
-
-		this.unrecordedLosses.set(topic.key(), pending);
-
-		return pending;
-	}
-
-	private reportLoss({ subscription, resource }: Loss): void {
-		if (resource === "parking")
-			this.options.expired({ subscription, count: 1, bound: "unknown" });
-		else
-			this.options.counted({
-				subscription,
-				cause: "unknown",
-				count: 1,
-				bound: "unknown",
-			});
+		if (landed) await this.readTotals(loss.subscription.topic);
 	}
 
 	private async readTotals(topic: Topic): Promise<void> {
@@ -230,9 +157,9 @@ export class RetentionSweeper {
 	private async sweep(turn: SweepTurn): Promise<void> {
 		const { topic } = turn;
 
-		await this.recordPendingLosses(topic);
+		await this.losses.recordPending(topic);
 		try {
-			await this.clean(turn);
+			await this.cleanup.clean(turn);
 		} catch (cause) {
 			this.failed(topic, cause);
 		}
@@ -240,172 +167,7 @@ export class RetentionSweeper {
 		await this.readTotals(topic);
 	}
 
-	/** Deletes what a retire left of the topic, or each retired subscription's position, before it removes what retention no longer keeps. A topic whose entry this version cannot read is left whole to an instance that can. */
-	private async clean(turn: SweepTurn): Promise<void> {
-		const { topic } = turn;
-		const { topology } = this.options;
-		const stored = await topology.readEntry({ kind: "topic", topic });
-		if (stored.kind === "present") {
-			const entry = readableEntry(stored.bytes, "topic");
-			if (entry === undefined) return;
-
-			if (entry.state === "retired") {
-				for (const subscription of await topology.listSubscriptions(topic))
-					await topology.deletePosition(subscription);
-				await topology.deleteTopic(topic);
-
-				return;
-			}
-		}
-
-		const listed = await this.listed(topic);
-
-		for (const { subscription, entry } of listed)
-			if (entry?.state === "retired")
-				await this.deletePosition(topic, subscription);
-
-		await this.removeDeadPositions(topic, listed);
-		await this.remove(turn, listed);
-	}
-
-	/** Observes the topic's broadcast positions, and deletes each one two observations a threshold apart show dead. */
-	private async removeDeadPositions(
-		topic: Topic,
-		listed: readonly ListedSubscription[],
-	): Promise<void> {
-		const { store, clock, instanceId } = this.options;
-		const thresholds = broadcastThresholds(listed);
-
-		try {
-			const atMs = clock.monotonicNow();
-			const observation = await store.observePositions(topic);
-			const dead = this.deadPositions.judge(
-				topic,
-				observation,
-				atMs,
-				(position) =>
-					position.instanceId === instanceId
-						? undefined
-						: thresholds.get(position.subscription.key()),
-			);
-
-			for (const position of dead) {
-				await store.deleteInstancePosition(position);
-				this.deadPositions.deleted(topic, position);
-			}
-		} catch (cause) {
-			this.failed(topic, cause);
-		}
-	}
-
-	private async deletePosition(
-		topic: Topic,
-		subscription: SubscriptionAddress,
-	): Promise<void> {
-		try {
-			await this.options.topology.deletePosition(subscription);
-		} catch (cause) {
-			this.failed(topic, cause);
-		}
-	}
-
-	private async remove(
-		{ topic, retention: { strategy, maxAgeMs }, periodMs, signal }: SweepTurn,
-		listed: readonly ListedSubscription[],
-	): Promise<void> {
-		const { store, serverClock, counted, expired } = this.options;
-		try {
-			await serverClock.sample();
-			const nowMs = serverClock.nowMs();
-
-			await store.sweep({
-				topic,
-				strategy,
-				cutoffMs: nowMs - maxAgeMs,
-				periodMs,
-				signal,
-				counted,
-				parkings: parkings(listed, nowMs),
-				expired,
-			});
-		} catch (cause) {
-			this.failed(topic, cause);
-		}
-	}
-
-	/** Each subscription the topic's index lists, with its entry where this version can read one. */
-	private async listed(topic: Topic): Promise<readonly ListedSubscription[]> {
-		const { topology } = this.options;
-		const listed: ListedSubscription[] = [];
-
-		for (const subscription of await topology.listSubscriptions(topic)) {
-			const stored = await topology.readEntry({
-				kind: "subscription",
-				subscription,
-			});
-			const entry =
-				stored.kind === "present"
-					? readableEntry(stored.bytes, "subscription")
-					: undefined;
-
-			listed.push({ subscription, entry });
-		}
-
-		return listed;
-	}
-
 	private failed(topic: Topic, cause: unknown): void {
 		if (!this.stopping.signal.aborted) this.options.failed(topic, cause);
 	}
-}
-
-interface ListedSubscription {
-	readonly subscription: SubscriptionAddress;
-	readonly entry?: TopologyEntry;
-}
-
-/** Each listed subscription whose active entry says it parks, with its recorded parking age before `nowMs`. */
-function parkings(
-	listed: readonly ListedSubscription[],
-	nowMs: number,
-): readonly ParkingSweep[] {
-	const parkings: ParkingSweep[] = [];
-
-	for (const { subscription, entry } of listed) {
-		const parkingAgeMs = entry === undefined ? undefined : parkingAgeOf(entry);
-		if (parkingAgeMs !== undefined)
-			parkings.push({ subscription, cutoffMs: nowMs - parkingAgeMs });
-	}
-
-	return parkings;
-}
-
-/** The broadcast threshold of each listed subscription whose active entry says it broadcasts, by subscription key. */
-function broadcastThresholds(
-	listed: readonly ListedSubscription[],
-): ReadonlyMap<string, number> {
-	const thresholds = new Map<string, number>();
-
-	for (const { subscription, entry } of listed) {
-		if (entry === undefined || entry.state === "retired") continue;
-
-		const { settings } = entry;
-		if ("delivery" in settings && settings.delivery === DeliveryMode.Broadcast)
-			thresholds.set(
-				subscription.key(),
-				broadcastThresholdMs(settings.leaseMs),
-			);
-	}
-
-	return thresholds;
-}
-
-function parkingAgeOf(entry: TopologyEntry): number | undefined {
-	const { settings } = entry;
-	if (entry.state === "retired" || !("parkingAgeMs" in settings))
-		return undefined;
-
-	if (settings.delivery === DeliveryMode.Broadcast) return undefined;
-
-	return settings.parkingAgeMs;
 }
