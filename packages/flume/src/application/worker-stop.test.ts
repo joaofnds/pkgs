@@ -1,0 +1,630 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_LEASE_MS } from "../domain/subscription";
+import {
+	DeliveryMode,
+	SettlementUnconfirmedError,
+	Subscription,
+	TopologyReadRefusedError,
+	WorkerAlreadyStartedError,
+	WorkerStopFailedError,
+} from "../index";
+import { anError } from "../test-support/an-error";
+import { CallbackConsumer } from "../test-support/callback-consumer";
+import { CapturingConsumer } from "../test-support/capturing-consumer";
+import { caught } from "../test-support/caught";
+import { connectedBroker } from "../test-support/connected-broker";
+import { consumerStopFailure } from "../test-support/consumer-stop-failure";
+import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
+import { HeldHandler } from "../test-support/held-handler";
+import { jsonEnvelope } from "../test-support/json-envelope";
+import { LifetimeOverridingConsumer } from "../test-support/lifetime-overriding-consumer";
+import { RefusingConsumer } from "../test-support/refusing-consumer";
+import { rejectionOf } from "../test-support/rejection-of";
+import { RunningWorkers } from "../test-support/running-workers";
+import { sendEmail } from "../test-support/send-email";
+import { settlementOf } from "../test-support/settlement-of";
+import { StopOverridingConsumer } from "../test-support/stop-overriding-consumer";
+import { unsettlingBinding } from "../test-support/unsettling-binding";
+import { userCreatedDelivery } from "../test-support/user-created-delivery";
+import { FakeBroker } from "../testing/fake-broker";
+import { FakeClock } from "../testing/fake-clock";
+import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
+import { FakeProbe } from "../testing/fake-probe";
+import { FakeServer } from "../testing/fake-server";
+import { RecordingHandler } from "../testing/recording-handler";
+import { DeadlineExceededError } from "./deadline-exceeded-error";
+import { Worker } from "./worker";
+
+const INSTANCE = "0000000000000001";
+
+describe(Worker, () => {
+	let broker: FakeBroker;
+	let clock: FakeClock;
+	let probe: FakeProbe;
+	let handler: RecordingHandler;
+	let workers: RunningWorkers;
+
+	beforeEach(async () => {
+		clock = new FakeClock();
+		broker = await connectedBroker(new FakeServer(), { clock });
+		probe = new FakeProbe();
+		handler = new RecordingHandler();
+		workers = RunningWorkers.over(broker, { clock, probe });
+	});
+
+	afterEach(() => workers.stop());
+
+	describe("when decoding synchronously stops the worker", () => {
+		let sub: Subscription;
+		let consumer: CapturingConsumer;
+		let w: Worker;
+
+		beforeEach(async () => {
+			sub = sendEmail({ handler });
+			consumer = new CapturingConsumer(broker);
+			w = workers.create({
+				consumer,
+				codec: {
+					decode: () => {
+						void w.stop(AbortSignal.abort());
+						return "decoded";
+					},
+				},
+			});
+			w.register(sub);
+			await w.start();
+		});
+
+		it("rejects the delivery with an abort", async () => {
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+
+			expect(await rejectionOf(delivering)).toEqual(
+				anError(DOMException, { name: "AbortError" }),
+			);
+		});
+
+		it("keeps the original pending", async () => {
+			await caught(
+				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+			);
+
+			await w.ended;
+
+			expect(consumer.delivered).toMatchObject([
+				{ acked: false, nacked: false, parked: undefined },
+			]);
+		});
+
+		it("never invokes the handler", async () => {
+			await caught(
+				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+			);
+
+			await w.ended;
+
+			expect(handler.events).toHaveLength(0);
+			expect(probe.handledCalls).toHaveLength(0);
+		});
+
+		it("reports an admission failure", async () => {
+			await caught(
+				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+			);
+
+			await w.ended;
+
+			expect(probe.failedCalls[0].msg).toMatchObject({
+				stage: "admission",
+				handlerInvoked: false,
+				deliveryCount: 1,
+			});
+		});
+	});
+
+	describe("when the prepared consumer ends during decode", () => {
+		let sub: Subscription;
+
+		beforeEach(async () => {
+			sub = sendEmail({ handler });
+			const consumer = new LifetimeOverridingConsumer(broker);
+
+			await workers.running(sub, {
+				consumer,
+				codec: {
+					decode: () => {
+						consumer.lifetime.stop();
+						return "decoded";
+					},
+				},
+			});
+		});
+
+		it("rejects the delivery with an abort", async () => {
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+
+			expect(await rejectionOf(delivering)).toEqual(
+				anError(DOMException, { name: "AbortError" }),
+			);
+		});
+
+		it("refuses handler entry", async () => {
+			await caught(
+				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+			);
+
+			expect(handler.events).toHaveLength(0);
+		});
+
+		it("reports an admission failure", async () => {
+			await caught(
+				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+			);
+
+			expect(probe.failedCalls[0].msg).toMatchObject({
+				stage: "admission",
+				handlerInvoked: false,
+			});
+		});
+	});
+
+	describe("when a delivery arrives as the stop begins", () => {
+		let consumer: CallbackConsumer;
+
+		beforeEach(() => {
+			consumer = new CallbackConsumer();
+		});
+
+		it("hands a competing delivery back at once", async () => {
+			const delivery = userCreatedDelivery(clock);
+			await workers.stopping(sendEmail({ handler }), { consumer });
+
+			await consumer.receive(delivery);
+
+			expect(delivery).toMatchObject({
+				acked: false,
+				nacked: true,
+				retryDelayMs: undefined,
+			});
+		});
+
+		it("never runs the handler", async () => {
+			const delivery = userCreatedDelivery(clock);
+			await workers.stopping(sendEmail({ handler }), { consumer });
+
+			await consumer.receive(delivery);
+
+			expect(handler.events).toEqual([]);
+		});
+
+		it("leaves a broadcast delivery, which only this instance reads", async () => {
+			const delivery = userCreatedDelivery(clock, { instanceId: INSTANCE });
+			await workers.stopping(
+				sendEmail({ handler, delivery: DeliveryMode.Broadcast }),
+				{ consumer },
+			);
+
+			await consumer.receive(delivery);
+
+			expect(settlementOf(delivery)).toEqual({
+				acked: false,
+				nacked: false,
+				parked: false,
+			});
+		});
+
+		it("reports a hand-back the broker refuses", async () => {
+			const delivery = userCreatedDelivery(clock, {
+				binding: unsettlingBinding,
+			});
+			await workers.stopping(sendEmail({ handler }), { consumer });
+
+			await consumer.receive(delivery);
+
+			expect(probe.ackFailedCalls).toMatchObject([
+				{
+					msg: { stage: "nack", handlerInvoked: false },
+					error: { name: SettlementUnconfirmedError.name },
+				},
+			]);
+		});
+	});
+
+	it("hands back a delivery that arrives once its subscription was refused", async () => {
+		const consumer = new CallbackConsumer();
+		const sub = sendEmail({ handler });
+		const w = await workers.running(sub, { consumer });
+		const delivery = userCreatedDelivery(clock);
+		w.refuse(sub, new TopologyReadRefusedError("permission"));
+
+		await consumer.receive(delivery);
+
+		expect(settlementOf(delivery)).toEqual({
+			acked: false,
+			nacked: true,
+			parked: false,
+		});
+	});
+
+	describe("when stopped while a handler runs", () => {
+		let held: HeldHandler;
+		let signal: AbortSignal;
+		let pending: Promise<FakeDeliveredMessage>;
+		let cutoff: AbortController;
+		let stopping: Promise<void>;
+
+		beforeEach(async () => {
+			held = new HeldHandler();
+			const sub = sendEmail({
+				handler: held,
+			});
+			const w = await workers.running(sub);
+
+			pending = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+			signal = await held.entered;
+			cutoff = new AbortController();
+			stopping = w.stop(cutoff.signal);
+		});
+
+		afterEach(async () => {
+			held.release();
+			cutoff.abort();
+			await pending;
+			await stopping;
+		});
+
+		it("leaves the handler's signal live until the cutoff", () => {
+			expect(signal.aborted).toBe(false);
+		});
+
+		it("acknowledges a handler that finishes before the cutoff", async () => {
+			held.release();
+
+			expect(settlementOf(await pending)).toEqual({
+				acked: true,
+				nacked: false,
+				parked: false,
+			});
+		});
+
+		describe("when the cutoff passes before the handler finishes", () => {
+			const stopDeadline = new DeadlineExceededError({
+				operation: "stop",
+				deadlineMs: 1_000,
+			});
+
+			beforeEach(() => {
+				cutoff.abort(stopDeadline);
+			});
+
+			it("aborts the handler's signal with the cutoff's reason", () => {
+				expect(signal.reason).toBe(stopDeadline);
+			});
+
+			it("hands the delivery back at once", async () => {
+				expect(await pending).toMatchObject({
+					acked: false,
+					nacked: true,
+					retryDelayMs: undefined,
+				});
+			});
+
+			it("ends the stop without waiting on the handler", async () => {
+				expect(await settlesWithinATurn(stopping)).toBe(true);
+			});
+
+			it("reports the attempt failed by the cutoff", async () => {
+				await pending;
+
+				expect(probe.failedCalls.map(({ error }) => error.name)).toEqual([
+					"DeadlineExceededError",
+				]);
+			});
+
+			it("stops extending the delivery", async () => {
+				clock.advance(DEFAULT_LEASE_MS);
+
+				expect(await pending).toMatchObject({ extensions: 0 });
+			});
+
+			describe("when the handler finishes after the hand-back", () => {
+				beforeEach(async () => {
+					await pending;
+					held.release();
+					await nextTurn();
+				});
+
+				it("settles nothing more", async () => {
+					expect(settlementOf(await pending)).toEqual({
+						acked: false,
+						nacked: true,
+						parked: false,
+					});
+				});
+
+				it("reports the acknowledgement it could not make as unconfirmed", () => {
+					expect(probe.ackFailedCalls.map(({ error }) => error.name)).toEqual([
+						"SettlementUnconfirmedError",
+					]);
+				});
+			});
+
+			describe("when the handler fails after the hand-back", () => {
+				beforeEach(async () => {
+					await pending;
+					held.fail(new Error("the order cannot be charged"));
+					await nextTurn();
+				});
+
+				it("reports the attempt failed once, by the cutoff", () => {
+					expect(probe.failedCalls.map(({ error }) => error.name)).toEqual([
+						"DeadlineExceededError",
+					]);
+				});
+			});
+		});
+	});
+
+	describe("when the cutoff passes while a broadcast handler runs", () => {
+		let held: HeldHandler;
+		let w: Worker;
+		let delivery: FakeDeliveredMessage;
+
+		beforeEach(async () => {
+			held = new HeldHandler();
+			const sub = sendEmail({
+				delivery: DeliveryMode.Broadcast,
+				handler: held,
+			});
+
+			w = await workers.running(sub);
+			const pending = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+
+			await held.entered;
+			const stopping = w.stop(AbortSignal.abort());
+
+			delivery = await pending;
+			await stopping;
+		});
+
+		afterEach(() => held.release());
+
+		it("drops the delivery as stopped, acknowledges it and counts it", () => {
+			expect({
+				settlement: settlementOf(delivery),
+				dropped: probe.droppedCalls.map((call) => call.cause),
+				counted: w.status().subscriptions.map((s) => s.dropped),
+			}).toEqual({
+				settlement: { acked: true, nacked: false, parked: false },
+				dropped: ["stopped"],
+				counted: [1],
+			});
+		});
+
+		it("reports nothing unconfirmed when the handler finishes after the drop", async () => {
+			held.release();
+
+			await nextTurn();
+
+			expect(probe.ackFailedCalls).toEqual([]);
+		});
+	});
+
+	describe("start", () => {
+		it("rejects a second start", async () => {
+			const w = await workers.running(sendEmail({ handler }));
+
+			const again = w.start();
+
+			expect(await rejectionOf(again)).toEqual(
+				anError(WorkerAlreadyStartedError),
+			);
+		});
+
+		it("rejects a restart after a resolved stop", async () => {
+			const w = await workers.running(sendEmail({ handler }));
+			await w.stop(AbortSignal.abort());
+
+			const restart = w.start();
+
+			expect(await rejectionOf(restart)).toEqual(
+				anError(WorkerAlreadyStartedError),
+			);
+		});
+
+		it("leaves no consumer reading after a refused restart", async () => {
+			const sub = sendEmail({ handler });
+			const w = await workers.running(sub);
+			await w.stop(AbortSignal.abort());
+
+			await caught(w.start());
+
+			expect(broker.isConsuming(sub)).toBe(false);
+		});
+
+		it("rejects a start after a stop that came before any start", async () => {
+			const w = workers.create();
+			w.register(sendEmail({ handler }));
+			await w.stop(AbortSignal.abort());
+
+			const start = w.start();
+
+			expect(await rejectionOf(start)).toEqual(
+				anError(WorkerAlreadyStartedError),
+			);
+		});
+
+		it("rejects registration after stop", async () => {
+			const w = workers.create();
+			await w.stop(AbortSignal.abort());
+
+			expect(() => w.register(sendEmail({ handler }))).toThrow(
+				anError(WorkerAlreadyStartedError),
+			);
+		});
+
+		it("rejects registration after start", async () => {
+			const w = await workers.running(sendEmail({ handler, name: "one" }));
+
+			expect(() => w.register(sendEmail({ handler, name: "two" }))).toThrow(
+				anError(WorkerAlreadyStartedError),
+			);
+		});
+
+		describe("after a failed start", () => {
+			const failure = new Error("denied");
+			let consumer: RefusingConsumer;
+			let w: Worker;
+
+			beforeEach(async () => {
+				consumer = new RefusingConsumer(broker, { failing: failure });
+				w = workers.create({ consumer });
+				w.register(sendEmail({ handler, name: "sibling" }));
+				w.register(sendEmail({ handler, name: "failing" }));
+				await caught(w.start());
+			});
+
+			it("rejects a retry", async () => {
+				const retry = w.start();
+
+				expect(await rejectionOf(retry)).toEqual(
+					anError(WorkerAlreadyStartedError),
+				);
+			});
+
+			it("stops the sibling's prepared consumer", () => {
+				expect(consumer.prepared).toMatchObject([
+					{ lifetime: { state: { status: "stopped" } } },
+				]);
+			});
+
+			it("ends terminal with the binding failure", async () => {
+				expect(await w.ended).toMatchObject({
+					status: "terminal",
+					reason: "failed",
+				});
+			});
+		});
+	});
+
+	it("stops delivering after stop", async () => {
+		const sub = sendEmail({ handler });
+		const w = await workers.running(sub);
+
+		await w.stop(AbortSignal.abort());
+
+		expect(broker.isConsuming(sub)).toBe(false);
+	});
+
+	it("waits at its stop for a handler its consumer no longer waits for", async () => {
+		const consumer = new CallbackConsumer();
+		const finish = Promise.withResolvers<void>();
+		const w = await workers.running(
+			sendEmail({ handler: { handle: () => finish.promise } }),
+			{ consumer },
+		);
+		const handled = consumer.receive(userCreatedDelivery(clock));
+
+		const stopped = w.stop(new AbortController().signal);
+		const stoppedWhileHandling = await settlesWithinATurn(stopped);
+		finish.resolve();
+		await handled;
+
+		expect([stoppedWhileHandling, await settlesWithinATurn(stopped)]).toEqual([
+			false,
+			true,
+		]);
+	});
+
+	describe("when consumers fail to stop", () => {
+		const first = new Error("first stop failed");
+		const third = new Error("third stop failed");
+		describe("with three consumers where the first and third fail", () => {
+			let second: Subscription;
+			let w: Worker;
+
+			beforeEach(async () => {
+				const consumer = new StopOverridingConsumer(
+					broker,
+					new Map([
+						["first", () => Promise.reject(first)],
+						["third", () => Promise.reject(third)],
+					]),
+				);
+
+				second = sendEmail({ handler, name: "second" });
+				w = workers.create({ consumer });
+				w.register(sendEmail({ handler, name: "first" }));
+				w.register(second);
+				w.register(sendEmail({ handler, name: "third" }));
+				await w.start();
+			});
+
+			it("rejects with every cause", async () => {
+				const stopping = w.stop(AbortSignal.abort());
+
+				expect(await rejectionOf(stopping)).toEqual(
+					anError(WorkerStopFailedError, {
+						errors: [
+							consumerStopFailure("first", first),
+							consumerStopFailure("third", third),
+						],
+					}),
+				);
+			});
+
+			it("still stops every other consumer", async () => {
+				await caught(w.stop(AbortSignal.abort()));
+
+				expect(broker.isConsuming(second)).toBe(false);
+			});
+		});
+
+		it("rejects when a single consumer fails to stop", async () => {
+			const consumer = new StopOverridingConsumer(
+				broker,
+				new Map([["first", () => Promise.reject(first)]]),
+			);
+			const w = await workers.running(sendEmail({ handler, name: "first" }), {
+				consumer,
+			});
+
+			const stopping = w.stop(AbortSignal.abort());
+
+			expect(await rejectionOf(stopping)).toMatchObject({
+				errors: [consumerStopFailure("first", first)],
+			});
+		});
+
+		it("stops the other consumers while one stop is still pending", async () => {
+			const held = Promise.withResolvers<void>();
+			const second = sendEmail({ handler, name: "second" });
+			const consumer = new StopOverridingConsumer(
+				broker,
+				new Map([["first", () => held.promise]]),
+			);
+			const w = workers.create({ consumer });
+			w.register(sendEmail({ handler, name: "first" }));
+			w.register(second);
+			await w.start();
+
+			const stopping = w.stop(AbortSignal.abort());
+			const secondConsumes = broker.isConsuming(second);
+			held.resolve();
+			await stopping;
+
+			expect(secondConsumes).toBe(false);
+		});
+	});
+});

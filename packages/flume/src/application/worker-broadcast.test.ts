@@ -1,0 +1,502 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { PermanentFailure } from "../domain/permanent-failure";
+import {
+	DeliveryMode,
+	InvalidDeliveryError,
+	Subscription,
+	TopologyReadRefusedError,
+} from "../index";
+import { anError } from "../test-support/an-error";
+import { CapturingConsumer } from "../test-support/capturing-consumer";
+import { caught } from "../test-support/caught";
+import { advanceInSteps } from "../test-support/clock-steps";
+import { connectedBroker } from "../test-support/connected-broker";
+import { elapse } from "../test-support/elapse";
+import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
+import { HeldHandler } from "../test-support/held-handler";
+import { jsonEnvelope } from "../test-support/json-envelope";
+import { rejectionOf } from "../test-support/rejection-of";
+import { RunningWorkers } from "../test-support/running-workers";
+import { sendEmail } from "../test-support/send-email";
+import { settlementOf } from "../test-support/settlement-of";
+import { ThrowingHandler } from "../test-support/throwing-handler";
+import { FakeBroker } from "../testing/fake-broker";
+import { FakeClock } from "../testing/fake-clock";
+import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
+import { FakeProbe } from "../testing/fake-probe";
+import { FakeServer } from "../testing/fake-server";
+import { RecordingHandler } from "../testing/recording-handler";
+import { Worker } from "./worker";
+
+describe(Worker, () => {
+	let broker: FakeBroker;
+	let clock: FakeClock;
+	let probe: FakeProbe;
+	let handler: RecordingHandler;
+	let workers: RunningWorkers;
+
+	beforeEach(async () => {
+		clock = new FakeClock();
+		broker = await connectedBroker(new FakeServer(), { clock });
+		probe = new FakeProbe();
+		handler = new RecordingHandler();
+		workers = RunningWorkers.over(broker, { clock, probe });
+	});
+
+	afterEach(() => workers.stop());
+
+	describe("when a broadcast delivery cannot run again", () => {
+		it.each([
+			{
+				failure: "a permanent failure",
+				terms: {
+					handler: new ThrowingHandler(new PermanentFailure("account closed")),
+				},
+				deliver: (broker: FakeBroker, sub: Subscription) =>
+					broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+				cause: "permanent-failure",
+			},
+			{
+				failure: "an exhausting failure",
+				terms: {
+					handler: new ThrowingHandler(new Error("charge declined")),
+					maxAttempts: 1,
+				},
+				deliver: (broker: FakeBroker, sub: Subscription) =>
+					broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+				cause: "exhausted",
+			},
+			{
+				failure: "a count past its limit",
+				terms: { maxAttempts: 1 },
+				deliver: (broker: FakeBroker, sub: Subscription) =>
+					broker.redeliver(sub, {
+						id: "1",
+						body: jsonEnvelope({}),
+						count: 2,
+					}),
+				cause: "delivery-limit",
+			},
+			{
+				failure: "a malformed frame",
+				terms: {},
+				deliver: (broker: FakeBroker, sub: Subscription) =>
+					broker.deliverFresh(sub, { id: "1", body: Uint8Array.of(3) }),
+				cause: "invalid-envelope",
+			},
+			{
+				failure: "a frame of an unsupported version",
+				terms: {},
+				deliver: (broker: FakeBroker, sub: Subscription) =>
+					broker.deliverFresh(sub, { id: "1", body: Uint8Array.of(2) }),
+				cause: "unsupported-envelope-version",
+			},
+		] as const)(
+			"drops it after $failure, acknowledges it and counts it",
+			async ({ terms, deliver, cause }) => {
+				const sub = sendEmail({
+					handler,
+					...terms,
+					delivery: DeliveryMode.Broadcast,
+				});
+				const w = await workers.running(sub);
+
+				const delivery = await deliver(broker, sub);
+
+				expect({
+					settlement: settlementOf(delivery),
+					parkedRecords: broker.publishedTo(sub.parkingAddress()),
+					dropped: probe.droppedCalls.map((call) => call.cause),
+					counted: w.status().subscriptions.map((s) => s.dropped),
+				}).toEqual({
+					settlement: { acked: true, nacked: false, parked: false },
+					parkedRecords: [],
+					dropped: [cause],
+					counted: [1],
+				});
+			},
+		);
+	});
+
+	describe("when a broadcast delivery fails", () => {
+		const FIRST_DELAY_MS = 750;
+
+		it("runs it again in place after the retry delay and acknowledges it", async () => {
+			const sub = sendEmail({
+				handler,
+				maxAttempts: 3,
+				delivery: DeliveryMode.Broadcast,
+			});
+			await workers.running(sub);
+			handler.shouldFail = true;
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+			await nextTurn();
+			handler.shouldFail = false;
+
+			await elapse(clock, FIRST_DELAY_MS);
+			const delivery = await delivering;
+
+			expect({
+				attempts: handler.events.map((event) => event.deliveryCount),
+				settlement: settlementOf(delivery),
+			}).toEqual({
+				attempts: [1, 2],
+				settlement: { acked: true, nacked: false, parked: false },
+			});
+		});
+
+		it("waits the whole retry delay before running it again", async () => {
+			const sub = sendEmail({
+				handler,
+				maxAttempts: 3,
+				delivery: DeliveryMode.Broadcast,
+			});
+			await workers.running(sub);
+			handler.shouldFail = true;
+			void caught(
+				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+			);
+			await nextTurn();
+
+			await elapse(clock, FIRST_DELAY_MS - 1);
+
+			expect(handler.events).toHaveLength(1);
+		});
+
+		it("extends its lease while it waits out the retry delay", async () => {
+			const sub = sendEmail({
+				handler,
+				maxAttempts: 5,
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: 6_000,
+			});
+			const capture = new CapturingConsumer(broker);
+			await workers.running(sub, { consumer: capture });
+			handler.shouldFail = true;
+			void caught(
+				broker.redeliver(sub, { id: "1", body: jsonEnvelope({}), count: 3 }),
+			);
+			await nextTurn();
+
+			await advanceInSteps(clock, { steps: 2, stepMs: 1_100 });
+
+			expect({
+				attempts: handler.events.length,
+				extensions: capture.delivered.map((msg) => msg.extensions),
+			}).toEqual({ attempts: 1, extensions: [1] });
+		});
+
+		it("extends its lease every third of it across short runs and retry delays", async () => {
+			const sub = sendEmail({
+				handler,
+				maxAttempts: 5,
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: 6_000,
+			});
+			const capture = new CapturingConsumer(broker);
+			await workers.running(sub, { consumer: capture });
+			handler.shouldFail = true;
+			void caught(
+				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+			);
+			await nextTurn();
+
+			await advanceInSteps(clock, { steps: 9, stepMs: 250 });
+
+			expect({
+				attempts: handler.events.length,
+				extensions: capture.delivered.map((msg) => msg.extensions),
+			}).toEqual({ attempts: 3, extensions: [1] });
+		});
+
+		it("extends its lease at once when its handler overran the deadline and a third of the lease", async () => {
+			const overran = Promise.withResolvers<void>();
+			const sub = sendEmail({
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: 6_000,
+				handlerDeadlineMs: 1_000,
+				handler: { handle: () => overran.promise },
+			});
+			const capture = new CapturingConsumer(broker);
+			await workers.running(sub, { consumer: capture });
+			void caught(
+				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+			);
+			await advanceInSteps(clock, { steps: 5, stepMs: 1_000 });
+
+			overran.resolve();
+			await nextTurn();
+			await elapse(clock, 0);
+
+			expect(capture.delivered.map((msg) => msg.extensions)).toEqual([1]);
+		});
+
+		it("runs it no more once the worker stops during the retry delay", async () => {
+			const sub = sendEmail({
+				handler,
+				maxAttempts: 3,
+				delivery: DeliveryMode.Broadcast,
+			});
+			const w = await workers.running(sub);
+			handler.shouldFail = true;
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+			await nextTurn();
+
+			await w.stop(AbortSignal.abort());
+			await caught(delivering);
+			await elapse(clock, FIRST_DELAY_MS);
+
+			expect(handler.events).toHaveLength(1);
+		});
+
+		it("drops it as stopped once the cutoff passes during the retry delay", async () => {
+			const sub = sendEmail({
+				handler,
+				maxAttempts: 3,
+				delivery: DeliveryMode.Broadcast,
+			});
+			const w = await workers.running(sub);
+			handler.shouldFail = true;
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+			await nextTurn();
+
+			await w.stop(AbortSignal.abort());
+			const delivery = await delivering;
+
+			expect({
+				attempts: handler.events.length,
+				settlement: settlementOf(delivery),
+				dropped: probe.droppedCalls.map((call) => call.cause),
+				counted: w.status().subscriptions.map((s) => s.dropped),
+			}).toEqual({
+				attempts: 1,
+				settlement: { acked: true, nacked: false, parked: false },
+				dropped: ["stopped"],
+				counted: [1],
+			});
+		});
+
+		it("lets go of it at once when its subscription ends during the retry delay", async () => {
+			const sub = sendEmail({
+				handler,
+				maxAttempts: 3,
+				delivery: DeliveryMode.Broadcast,
+			});
+			const w = await workers.running(sub);
+			handler.shouldFail = true;
+			const delivering = caught(
+				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+			);
+			await nextTurn();
+
+			w.refuse(sub, new TopologyReadRefusedError("permission"));
+
+			expect(await settlesWithinATurn(delivering)).toBe(true);
+			expect(handler.events).toHaveLength(1);
+		});
+
+		it("drops it as exhausted once its last attempt in place fails", async () => {
+			const sub = sendEmail({
+				handler,
+				maxAttempts: 2,
+				delivery: DeliveryMode.Broadcast,
+			});
+			const w = await workers.running(sub);
+			handler.shouldFail = true;
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+			await nextTurn();
+
+			await elapse(clock, FIRST_DELAY_MS);
+			const delivery = await delivering;
+
+			expect({
+				attempts: handler.events.length,
+				settlement: settlementOf(delivery),
+				dropped: probe.droppedCalls.map((call) => call.cause),
+				counted: w.status().subscriptions.map((s) => s.dropped),
+			}).toEqual({
+				attempts: 2,
+				settlement: { acked: true, nacked: false, parked: false },
+				dropped: ["exhausted"],
+				counted: [1],
+			});
+		});
+	});
+
+	describe("when a message is redelivered while its handler still runs", () => {
+		let held: HeldHandler;
+
+		beforeEach(() => {
+			held = new HeldHandler();
+		});
+
+		afterEach(() => held.release());
+
+		it("sets a broadcast redelivery aside and acknowledges it once the running handler succeeds", async () => {
+			const sub = sendEmail({
+				handler: held,
+				delivery: DeliveryMode.Broadcast,
+			});
+			await workers.running(sub);
+			const first = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+			await held.entered;
+
+			const redelivery = await broker.redeliver(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+				count: 2,
+			});
+			held.release();
+
+			expect({
+				runs: held.runs,
+				first: settlementOf(await first),
+				redelivery: settlementOf(redelivery),
+			}).toEqual({
+				runs: 1,
+				first: { acked: false, nacked: false, parked: false },
+				redelivery: { acked: true, nacked: false, parked: false },
+			});
+		});
+
+		it("runs a broadcast redelivery that arrives after the first run settled", async () => {
+			const sub = sendEmail({
+				handler: held,
+				delivery: DeliveryMode.Broadcast,
+			});
+			await workers.running(sub);
+			held.release();
+			await broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
+
+			const redelivery = await broker.redeliver(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+				count: 2,
+			});
+
+			expect({ runs: held.runs, redelivery: settlementOf(redelivery) }).toEqual(
+				{
+					runs: 2,
+					redelivery: { acked: true, nacked: false, parked: false },
+				},
+			);
+		});
+
+		it("runs a competing redelivery while the first run still runs", async () => {
+			const sub = sendEmail({
+				handler: held,
+				delivery: DeliveryMode.Competing,
+			});
+			await workers.running(sub);
+			const first = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+			await held.entered;
+
+			const redelivery = broker.redeliver(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+				count: 2,
+			});
+			await nextTurn();
+			held.release();
+			await Promise.all([first, redelivery]);
+
+			expect(held.runs).toBe(2);
+		});
+	});
+
+	it.each(["", "fake-instance", "0123456789ABCDEF", "0123456789abcdef0"])(
+		"rejects a broadcast delivery with the instance id %p",
+		async (instanceId) => {
+			const receiver = await connectedBroker(new FakeServer(), {
+				clock,
+				id: instanceId,
+			});
+			const sub = sendEmail({
+				handler,
+				maxAttempts: 1,
+				delivery: DeliveryMode.Broadcast,
+			});
+			await workers.running(sub, { consumer: receiver });
+
+			const delivering = receiver.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+
+			expect(await rejectionOf(delivering)).toEqual(
+				anError(InvalidDeliveryError, { field: "instanceId" }),
+			);
+			expect(handler.events).toHaveLength(0);
+		},
+	);
+
+	describe("when a broadcast delivery outlives its lease while its handler runs", () => {
+		let held: HeldHandler;
+		let sub: Subscription;
+		let pending: Promise<FakeDeliveredMessage>;
+		let delivered: FakeDeliveredMessage;
+
+		beforeEach(async () => {
+			held = new HeldHandler();
+			sub = sendEmail({
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: 5_000,
+				handler: held,
+			});
+			const consumer = new CapturingConsumer(broker);
+
+			await workers.running(sub, { consumer });
+			pending = broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
+			await held.entered;
+			delivered = consumer.delivered[0];
+			delivered.fence();
+		});
+
+		afterEach(async () => {
+			held.release();
+			await advanceInSteps(clock, { steps: 12, stepMs: 1_666 });
+			await pending;
+		});
+
+		it("extends the copy the broker gave out last", async () => {
+			const redelivered = await broker.redeliver(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+				count: 2,
+			});
+
+			await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
+
+			expect([delivered.fencedExtensions, redelivered.extensions]).toEqual([
+				0, 3,
+			]);
+		});
+
+		it("extends a copy found fenced no more when the handler runs again", async () => {
+			await elapse(clock, 1_666);
+			held.fail(new Error("cache unavailable"));
+
+			await advanceInSteps(clock, { steps: 6, stepMs: 1_666 });
+
+			expect(delivered.fencedExtensions).toBe(1);
+		});
+	});
+});

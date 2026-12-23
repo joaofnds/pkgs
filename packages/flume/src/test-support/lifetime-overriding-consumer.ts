@@ -1,0 +1,23 @@
+import {
+	type Consumer,
+	ConsumerLifetime,
+	type ConsumerTerms,
+	type DeliveredMessage,
+	type PreparedConsumer,
+	Subscription,
+} from "../index";
+
+export class LifetimeOverridingConsumer implements Consumer {
+	readonly lifetime = new ConsumerLifetime();
+
+	constructor(private readonly inner: Consumer) {}
+
+	async prepare(
+		sub: Subscription,
+		terms: ConsumerTerms,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<PreparedConsumer> {
+		const prepared = await this.inner.prepare(sub, terms, deliver);
+		return { ...prepared, lifetime: this.lifetime };
+	}
+}

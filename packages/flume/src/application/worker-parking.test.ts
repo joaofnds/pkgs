@@ -1,0 +1,448 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { PermanentFailure } from "../domain/permanent-failure";
+import {
+	type Bytes,
+	type EventHandler,
+	SettlementUnconfirmedError,
+	Subscription,
+	Topic,
+	TopologyReadRefusedError,
+} from "../index";
+import { AlteringDeliveries } from "../test-support/altering-deliveries";
+import { connectedBroker } from "../test-support/connected-broker";
+import { envelopeBytes } from "../test-support/envelope-bytes";
+import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
+import { FailingHandler } from "../test-support/failing-handler";
+import { JSON_EVENT_ID, jsonEnvelope } from "../test-support/json-envelope";
+import { oversizedFrame } from "../test-support/oversized-frame";
+import { parkedRecord } from "../test-support/parked-record";
+import { rejectionOf } from "../test-support/rejection-of";
+import { RunningWorkers } from "../test-support/running-workers";
+import { sendEmail } from "../test-support/send-email";
+import { settlementOf } from "../test-support/settlement-of";
+import { ThrowingHandler } from "../test-support/throwing-handler";
+import { FakeBroker } from "../testing/fake-broker";
+import { FakeClock } from "../testing/fake-clock";
+import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
+import { FakeProbe } from "../testing/fake-probe";
+import { FakeServer } from "../testing/fake-server";
+import { RecordingHandler } from "../testing/recording-handler";
+import { Worker } from "./worker";
+
+const PARKED = { acked: false, nacked: false, parked: true };
+const PENDING = { acked: false, nacked: false, parked: false };
+
+describe(Worker, () => {
+	const topic = new Topic("user.created");
+	let broker: FakeBroker;
+	let clock: FakeClock;
+	let probe: FakeProbe;
+	let handler: RecordingHandler;
+	let workers: RunningWorkers;
+
+	beforeEach(async () => {
+		clock = new FakeClock();
+		broker = await connectedBroker(new FakeServer(), { clock });
+		probe = new FakeProbe();
+		handler = new RecordingHandler();
+		workers = RunningWorkers.over(broker, { clock, probe });
+	});
+
+	afterEach(() => workers.stop());
+
+	describe("when a malformed frame is redelivered", () => {
+		const body = Uint8Array.of(3);
+		let sub: Subscription;
+		let redelivered: FakeDeliveredMessage;
+
+		beforeEach(async () => {
+			sub = sendEmail({ handler, maxAttempts: 1 });
+			await workers.running(sub);
+
+			redelivered = await broker.redeliver(sub, { id: "7", body, count: 2 });
+		});
+
+		it("parks it with its broker id and no logical ID", () => {
+			const parked = parkedRecord(broker, sub);
+
+			expect(parked.eventId).toBeUndefined();
+			expect(parked.details.source).toEqual({
+				cause: "invalid-envelope",
+				brokerId: "7",
+			});
+			expect(parked.body).toEqual(body);
+		});
+
+		it("settles it through the park alone", () => {
+			expect(settlementOf(redelivered)).toEqual(PARKED);
+		});
+
+		it("never runs the handler", () => {
+			expect(handler.events).toHaveLength(0);
+		});
+	});
+
+	describe("when the adapter marks a native record invalid", () => {
+		let sub: Subscription;
+		let body: Bytes;
+		let delivery: FakeDeliveredMessage;
+
+		beforeEach(async () => {
+			sub = sendEmail({ handler });
+			const consumer = new AlteringDeliveries(broker, {
+				invalidFrame: {
+					cause: new Error("native message exceeds live frame limit"),
+				},
+			});
+
+			await workers.running(sub, { consumer });
+			body = jsonEnvelope({ x: 1 });
+
+			delivery = await broker.deliverFresh(sub, { id: "619", body });
+		});
+
+		it("parks its native bytes under its broker id", () => {
+			const parked = parkedRecord(broker, sub);
+
+			expect(parked.body).toEqual(body);
+			expect(parked.eventId).toBeUndefined();
+			expect(parked.details).toMatchObject({
+				source: {
+					cause: "invalid-envelope",
+					brokerId: "619",
+				},
+				destination: sub.parkingAddress(),
+				deliveryCount: 1,
+			});
+		});
+
+		it("settles it through the park alone", () => {
+			expect(settlementOf(delivery)).toEqual(PARKED);
+		});
+
+		it("never runs the handler", () => {
+			expect(handler.events).toHaveLength(0);
+		});
+	});
+
+	describe.each([
+		["a payload that is not UTF-8", undefined, Uint8Array.of(0x22, 0xff, 0x22)],
+		[
+			"a decoder throwing PermanentFailure",
+			{
+				decode: () => {
+					throw new PermanentFailure("codec failed");
+				},
+			},
+			Uint8Array.of(0x7b, 0x7d),
+		],
+	])("with %s", (_, decoder, payload) => {
+		let sub: Subscription;
+		let body: Bytes;
+
+		beforeEach(async () => {
+			sub = sendEmail({ handler });
+			body = envelopeBytes(JSON_EVENT_ID, payload);
+			await workers.running(sub, decoder && { codec: decoder });
+		});
+
+		it("attributes the failure to decoding before the handler", async () => {
+			await broker.deliverFresh(sub, { id: "1", body });
+
+			expect(probe.failedCalls).toMatchObject([
+				{ msg: { stage: "decode", handlerInvoked: false } },
+			]);
+			expect(handler.events).toHaveLength(0);
+		});
+
+		it("parks a fresh delivery at once as an invalid envelope", async () => {
+			const delivery = await broker.deliverFresh(sub, { id: "1", body });
+
+			expect(settlementOf(delivery)).toEqual(PARKED);
+			expect(parkedRecord(broker, sub).details).toEqual({
+				source: { cause: "invalid-envelope", brokerId: "1" },
+				destination: sub.parkingAddress(),
+				deliveryCount: 1,
+				parkedAt: clock.now(),
+			});
+			expect(parkedRecord(broker, sub).body).toEqual(body);
+		});
+	});
+
+	describe.each([
+		["a malformed frame", Uint8Array.of(3), "invalid-envelope"],
+		["a frame past the live frame bound", oversizedFrame(), "invalid-envelope"],
+		[
+			"a frame of an unsupported version",
+			Uint8Array.of(2),
+			"unsupported-envelope-version",
+		],
+	] as const)("with %s", (_, body, cause) => {
+		let sub: Subscription;
+
+		beforeEach(async () => {
+			sub = sendEmail({ handler });
+			await workers.running(sub);
+		});
+
+		it("attributes the failure to the envelope stage rather than the handler", async () => {
+			await broker.deliverFresh(sub, { id: "1", body });
+
+			expect(probe.failedCalls).toMatchObject([
+				{ msg: { stage: "envelope", handlerInvoked: false } },
+			]);
+		});
+
+		it("parks a fresh delivery at once with its cause and broker id", async () => {
+			const delivery = await broker.deliverFresh(sub, { id: "1", body });
+
+			expect(settlementOf(delivery)).toEqual(PARKED);
+			expect(parkedRecord(broker, sub).details).toEqual({
+				source: { cause, brokerId: "1" },
+				destination: sub.parkingAddress(),
+				deliveryCount: 1,
+				parkedAt: clock.now(),
+			});
+			expect(parkedRecord(broker, sub).body).toEqual(body);
+		});
+	});
+
+	it("parks a delivery whose handler fails at its last attempt, with cause exhausted", async () => {
+		handler.shouldFail = true;
+		const sub = sendEmail({ handler, maxAttempts: 5 });
+		await workers.running(sub);
+
+		const msg = await broker.redeliver(sub, {
+			id: "1",
+			body: jsonEnvelope({}),
+			count: 5,
+		});
+
+		expect(parkedRecord(broker, sub).details).toMatchObject({
+			source: { cause: "exhausted" },
+			deliveryCount: 5,
+		});
+		expect([handler.events.length, settlementOf(msg)]).toEqual([1, PARKED]);
+	});
+
+	describe("when a sixth delivery arrives past its five attempts", () => {
+		let sub: Subscription;
+
+		beforeEach(async () => {
+			sub = sendEmail({ handler });
+			await workers.running(sub);
+
+			await broker.redeliver(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+				count: 6,
+			});
+		});
+
+		it("parks it with cause delivery-limit", () => {
+			expect(parkedRecord(broker, sub).details).toMatchObject({
+				source: { cause: "delivery-limit" },
+				deliveryCount: 6,
+			});
+		});
+
+		it("never runs the handler", () => {
+			expect(handler.events).toHaveLength(0);
+		});
+
+		it("reports the parking's cause as delivery-limit", () => {
+			expect(probe.parkedCalls[0].cause).toBe("delivery-limit");
+		});
+
+		it("reports it parked without the handler having run", () => {
+			expect(probe.parkedCalls[0].msg).toMatchObject({
+				deliveryCount: 6,
+				handlerInvoked: false,
+			});
+		});
+	});
+
+	describe("when a delivery fails close to its topic's age", () => {
+		const maxAgeMs = 60_000;
+		const leaseMs = 5_000;
+		let sub: Subscription;
+
+		beforeEach(async () => {
+			handler.shouldFail = true;
+			sub = sendEmail({ handler, leaseMs });
+			const w = workers.create();
+
+			w.register(sub);
+			await w.start({
+				waiting: [],
+				ended: [],
+				terms: new Map([
+					[sub.key(), { leaseMs, maxAttempts: sub.retry.maxAttempts }],
+				]),
+				retentions: new Map([
+					[
+						topic.key(),
+						{
+							strategy: "untilAcknowledged",
+							maxAgeMs,
+							deduplicationWindowMs: maxAgeMs,
+						},
+					],
+				]),
+			});
+		});
+
+		it("parks it with cause retention-deadline once its handler ran", async () => {
+			const msg = await broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+				storedAtMs: clock.now().getTime() - 55_000,
+			});
+
+			expect(parkedRecord(broker, sub).details).toMatchObject({
+				source: { cause: "retention-deadline" },
+				deliveryCount: 1,
+			});
+			expect([handler.events.length, settlementOf(msg)]).toEqual([1, PARKED]);
+		});
+
+		it("retries it while its message outlasts the next retry and lease", async () => {
+			const msg = await broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+				storedAtMs: clock.now().getTime() - 50_000,
+			});
+
+			expect(settlementOf(msg)).toEqual({
+				acked: false,
+				nacked: true,
+				parked: false,
+			});
+		});
+
+		it("acknowledges it when its handler succeeds", async () => {
+			handler.shouldFail = false;
+
+			const msg = await broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+				storedAtMs: clock.now().getTime() - 55_000,
+			});
+
+			expect(settlementOf(msg)).toEqual({
+				acked: true,
+				nacked: false,
+				parked: false,
+			});
+		});
+	});
+
+	it.each<[string, EventHandler]>([
+		["rejected", new FailingHandler(new PermanentFailure("account closed"))],
+		[
+			"thrown before the handler returns",
+			new ThrowingHandler(new PermanentFailure("account closed")),
+		],
+	])(
+		"parks a permanent handler failure %s on its first invocation with the event's original bytes and identity",
+		async (_, permanent) => {
+			const sub = sendEmail({ handler: permanent });
+			await workers.running(sub);
+			const body = jsonEnvelope({ order: 42 });
+
+			const delivery = await broker.deliverFresh(sub, { id: "native-9", body });
+
+			expect(settlementOf(delivery)).toEqual(PARKED);
+
+			const record = parkedRecord(broker, sub);
+
+			expect(record.eventId).toEqual(JSON_EVENT_ID);
+			expect(record.body).toEqual(body);
+			expect(record.details.source).toEqual({ cause: "permanent-failure" });
+			expect(record.details.deliveryCount).toBe(1);
+		},
+	);
+
+	describe("when the broker does not confirm the acknowledgement of a parked delivery", () => {
+		let sub: Subscription;
+		let w: Worker;
+		let parking: Promise<unknown>;
+
+		beforeEach(async () => {
+			sub = sendEmail({
+				handler: new FailingHandler(new PermanentFailure("account closed")),
+			});
+			w = await workers.running(sub);
+			broker.loseParkAcknowledgements();
+			parking = rejectionOf(
+				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+			);
+			await nextTurn();
+		});
+
+		it("gives up at the stop cutoff", async () => {
+			const cutoff = new AbortController();
+			const stopping = w.stop(cutoff.signal);
+			await nextTurn();
+			const beforeCutoff = probe.parkFailedCalls.length;
+
+			cutoff.abort();
+			const stopped = await settlesWithinATurn(stopping);
+
+			expect({
+				stopped,
+				failures: [beforeCutoff, probe.parkFailedCalls.length],
+			}).toEqual({ stopped: true, failures: [0, 1] });
+		});
+
+		it("gives up once the subscription has ended", async () => {
+			w.refuse(sub, new TopologyReadRefusedError("permission"));
+
+			expect(await parking).toBeInstanceOf(SettlementUnconfirmedError);
+		});
+	});
+
+	describe("when the park fails", () => {
+		const parkError = new Error("parking refused");
+		let dead: FakeDeliveredMessage;
+		let sub: Subscription;
+
+		beforeEach(async () => {
+			handler.shouldFail = true;
+			sub = sendEmail({ handler, maxAttempts: 1 });
+			await workers.running(sub);
+			broker.failParksWith(parkError);
+
+			await broker.publish(sub.topic, jsonEnvelope({ x: 1 }), JSON_EVENT_ID);
+			await broker.idle();
+			dead = broker.deliveries[0];
+		});
+
+		it("propagates the park's refusal to the consumer", async () => {
+			const delivering = broker.deliverFresh(sub, {
+				id: "2",
+				body: jsonEnvelope({ x: 2 }),
+			});
+
+			expect(await rejectionOf(delivering)).toBe(parkError);
+		});
+
+		it("leaves the delivery pending for a later delivery to park", () => {
+			expect(settlementOf(dead)).toEqual(PENDING);
+		});
+
+		it("stores no dead letter", () => {
+			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(0);
+		});
+
+		it("reports parkFailed with the park's error", () => {
+			expect(probe.parkFailedCalls).toMatchObject([
+				{ error: { name: parkError.name, message: parkError.message } },
+			]);
+		});
+
+		it("reports no parking", () => {
+			expect(probe.parkedCalls).toEqual([]);
+		});
+	});
+});
