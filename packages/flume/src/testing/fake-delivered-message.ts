@@ -1,9 +1,9 @@
 import { ParkingAddress } from "../domain/parking-address";
 import { Topic } from "../domain/topic";
-import { untilAborted } from "../mechanism/until-aborted";
 import { Bytes } from "../ports/codec";
 import { DeliveredMessage, DeliveryRoute, Hold } from "../ports/consumer";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
+import { pendingUntil } from "./pending-until";
 import { PublishedMessage } from "./published-message";
 
 export interface DeliverySession {
@@ -124,9 +124,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	}
 
 	async ack(): Promise<void> {
-		if (this.ackError !== undefined) {
-			throw this.ackError;
-		}
+		if (this.ackError !== undefined) throw this.ackError;
 
 		this.binding?.settle("acked");
 		this.acked = true;
@@ -145,6 +143,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	async extend(): Promise<Hold> {
 		if (this.fenced()) {
 			this.fencedExtensions += 1;
+
 			return "fenced";
 		}
 
@@ -164,7 +163,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 async function acknowledgedUnheardUntil(signal: AbortSignal): Promise<void> {
 	try {
-		await untilAborted(Promise.withResolvers<void>().promise, signal);
+		await pendingUntil(signal);
 	} catch (cause) {
 		throw new SettlementUnconfirmedError(cause);
 	}

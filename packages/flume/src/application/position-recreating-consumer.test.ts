@@ -17,7 +17,7 @@ import { rejectionOf } from "../test-support/rejection-of";
 import { utf8Bytes } from "../test-support/utf8-bytes";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeServer, instancePositionKey } from "../testing/fake-server";
+import { FakeServer } from "../testing/fake-server";
 import { PositionRecreatingConsumer } from "./position-recreating-consumer";
 
 const orders = new Topic("orders");
@@ -164,10 +164,7 @@ describe(PositionRecreatingConsumer, () => {
 			release = held.resolve;
 			positions.recreate = async (sub) => {
 				await held.promise;
-				server.group(
-					instancePositionKey({ subscription: sub, instanceId: INSTANCE_ID }),
-					sub,
-				);
+				server.group(sub, INSTANCE_ID);
 			};
 		});
 

@@ -40,6 +40,13 @@ export interface ReadyDelivery {
 	readonly deliveryCount: number;
 }
 
+export interface FakeGroupOptions {
+	readonly sub: Subscription;
+	/** The one instance that reads through the group, for a broadcast. */
+	readonly instanceId?: string;
+	readonly acknowledged: (entry: GroupEntry) => void;
+}
+
 export interface RemovedCount {
 	readonly neverDelivered: number;
 	readonly removedWhilePending: number;
@@ -55,13 +62,16 @@ export class FakeGroup {
 	private readonly ready: ReadyDelivery[] = [];
 	private readonly held = new Map<FakeDeliveredMessage, HeldDelivery>();
 	private readonly owed = new Set<string>();
-	private activeAtMs: number | undefined;
+	private readonly acknowledged: (entry: GroupEntry) => void;
+	readonly sub: Subscription;
+	readonly instanceId?: string;
+	private activeAtMs?: number;
 	private leaseMs: number;
 
-	constructor(
-		readonly sub: Subscription,
-		private readonly acknowledged: (entry: GroupEntry) => void = () => {},
-	) {
+	constructor({ sub, instanceId, acknowledged }: FakeGroupOptions) {
+		this.sub = sub;
+		this.instanceId = instanceId;
+		this.acknowledged = acknowledged;
 		this.leaseMs = sub.leaseMs;
 	}
 

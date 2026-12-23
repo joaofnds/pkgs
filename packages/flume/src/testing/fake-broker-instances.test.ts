@@ -51,7 +51,7 @@ describe(FakeBroker, () => {
 		let second: FakeBroker;
 
 		beforeEach(async () => {
-			second = await connectedBroker(broker.server, {
+			second = await connectedBroker(server, {
 				clock,
 				id: SECOND_INSTANCE,
 			});
@@ -81,12 +81,12 @@ describe(FakeBroker, () => {
 		});
 
 		it("finds the broker it built for each instance", () => {
-			expect(broker.server.broker(SECOND_INSTANCE)).toBe(second);
+			expect(server.broker(SECOND_INSTANCE)).toBe(second);
 		});
 
 		it("refuses a second broker for an instance it already serves", () => {
 			expect(() =>
-				broker.server.connect({
+				server.connect({
 					id: INSTANCE,
 					clock,
 					random: new FakeRandom(),
@@ -100,7 +100,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("refuses to find a broker for an instance it never served", () => {
-			expect(() => broker.server.broker("0000000000000003")).toThrow(
+			expect(() => server.broker("0000000000000003")).toThrow(
 				anError(FakeBrokerMisuseError, {
 					misuse: "instance-not-connected",
 					subject: "0000000000000003",

@@ -1,12 +1,7 @@
-import { DeliveryMode } from "../domain/delivery-mode";
 import { EventId } from "../domain/event-id";
 import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
-import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
-import { untilAborted } from "../mechanism/until-aborted";
-import { BrokerClosedError } from "../ports/broker-closed-error";
-import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import {
 	Broker,
@@ -26,25 +21,37 @@ import {
 	PublishRejectedReason,
 } from "../ports/publish-rejected-error";
 import { RetentionSweep } from "../ports/retention-sweep";
-import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { TopologyLostError } from "../ports/topology-lost-error";
-import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyStore } from "../ports/topology-store";
 import { EntryReadFailure } from "./entry-read-failure";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
-import {
-	DeliverySession,
-	FakeDeliveredMessage,
-} from "./fake-delivered-message";
-import { FakeGroup, GroupMember, ReadyDelivery } from "./fake-group";
-import { FakeServer, instancePositionKey } from "./fake-server";
+import { FakeConnection } from "./fake-connection";
+import { FakeConsumer } from "./fake-consumer";
+import { FakeConsumers } from "./fake-consumers";
+import { FakeDeliveredMessage } from "./fake-delivered-message";
+import { FakeDeliveries } from "./fake-deliveries";
+import { FakeParkingStore } from "./fake-parking-store";
+import { FakeRetentionSweep } from "./fake-retention-sweep";
+import { FakeServerState } from "./fake-server-state";
 import { FakeTopologyStore } from "./fake-topology-store";
 import { HeldPublish } from "./held-publish";
+import { HeldPublishes } from "./held-publishes";
+import { pendingUntil } from "./pending-until";
 import { PublishedMessage } from "./published-message";
+import { SettlementFaults } from "./settlement-faults";
+import { StopFaults } from "./stop-faults";
+import { TopologyFaults } from "./topology-faults";
 
-interface PrepareHold {
-	readonly affected: (sub: Subscription) => boolean;
-	readonly release: AbortController;
+/** A message handed straight to a consumer, past its group. */
+export interface FreshMessage {
+	readonly id: string;
+	readonly body: Bytes;
+	readonly topic?: Topic;
+	readonly storedAtMs?: number;
+}
+
+export interface RepeatedMessage extends FreshMessage {
+	readonly count: number;
 }
 
 interface PrepareFailure {
@@ -52,408 +59,197 @@ interface PrepareFailure {
 	readonly cause: unknown;
 }
 
-interface JoinedMember {
-	readonly key: string;
-	readonly sub: Subscription;
-	readonly group: FakeGroup;
-	readonly member: GroupMember;
-	readonly lifetime: ConsumerLifetime;
-	lost?: TopologyLostError;
-}
-
+/** One instance's broker on a fake server, whose every failure and delay a test decides. */
 export class FakeBroker implements Broker {
-	readonly heldPublishes: HeldPublish[] = [];
-	private readonly heldCountWaiters: { count: number; reached: () => void }[] =
-		[];
-	private holding = false;
-	private deduplicating = false;
-	private publishFailure?: (eventId: EventId) => Error;
 	readonly deliveries: FakeDeliveredMessage[] = [];
-	private readonly joined: JoinedMember[] = [];
-	private readonly idleWaiters: (() => void)[] = [];
-	private callbacksRunning = 0;
-	private deliveriesToLose = 0;
-	private ackError: unknown;
-	private parkError: unknown;
-	private parkAcknowledgementError: unknown;
-	private losesParkAcknowledgements = false;
-	private parkRelease?: Promise<void>;
-	private declareError: unknown;
-	private closeError: unknown;
-	private consumerStopError: unknown;
-	private readEndRefusal: unknown;
-	private isConnected = false;
-	private isClosed = false;
-	private connections = 0;
-	private holdingConnects = false;
-	private holdingCloses = false;
-	private readonly closeHeld = Promise.withResolvers<void>();
-	private closingConnection?: PromiseWithResolvers<void>;
-	private connecting?: AbortController;
-	private topologyHold?: AbortController;
-	private prepareHold?: PrepareHold;
-	private parkingHold?: AbortController;
-	private consumerStopHold?: AbortController;
-	private prepareFailure?: PrepareFailure;
-	private entryReadFailure?: EntryReadFailure;
-	private lengthReadFailure?: unknown;
-	private sweepFailure?: unknown;
-	private sweepRelease?: Promise<void>;
-	private sweepsStarted = 0;
+	readonly topology: TopologyStore;
 	/** The memory use the fake reports as last read; unset, it reports none. */
 	memory?: MemoryUse;
+	private readonly connection: FakeConnection;
+	private readonly topologyFaults: TopologyFaults;
+	private readonly parkingStore: FakeParkingStore;
+	private readonly retentionSweep: FakeRetentionSweep;
+	private readonly settlements = new SettlementFaults();
+	private readonly stops: StopFaults;
+	private readonly consumers: FakeConsumers;
+	private readonly line: FakeDeliveries;
+	private readonly held = new HeldPublishes();
+	private holdingPublishes = false;
+	private deduplicating = false;
+	private publishFailure?: (eventId: EventId) => Error;
+	private prepareHold?: (sub: Subscription) => boolean;
+	private prepareFailure?: PrepareFailure;
 
 	constructor(
 		readonly instance: FlumeInstance,
-		readonly server: FakeServer,
-	) {}
+		readonly server: FakeServerState,
+	) {
+		const { id, clock } = instance;
+
+		this.connection = new FakeConnection(id);
+		this.topologyFaults = new TopologyFaults(id, this.connection);
+		this.topology = new FakeTopologyStore(server, clock, this.topologyFaults);
+		this.parkingStore = new FakeParkingStore(server, this.connection, clock);
+		this.retentionSweep = new FakeRetentionSweep(
+			server,
+			this.connection,
+			clock,
+		);
+		this.stops = new StopFaults(this.connection);
+		this.consumers = new FakeConsumers(this.connection);
+		this.line = new FakeDeliveries({
+			instance,
+			server,
+			connection: this.connection,
+			settlements: this.settlements,
+			lost: (sub, cause) =>
+				this.lose((lost) => lost.key() === sub.key(), cause),
+		});
+		server.observeLosses(({ affects, instanceId }) => {
+			if (instanceId === undefined || instanceId === id) this.lose(affects);
+		});
+	}
 
 	get connected(): boolean {
-		return this.isConnected;
+		return this.connection.connected;
+	}
+
+	get dialling(): boolean {
+		return this.connection.dialling;
+	}
+
+	get parking(): ParkingStore {
+		return this.parkingStore;
+	}
+
+	get retention(): RetentionSweep {
+		return this.retentionSweep;
 	}
 
 	/** How many sweeps the broker has started. */
 	get sweeps(): number {
-		return this.sweepsStarted;
+		return this.retentionSweep.sweeps;
 	}
 
-	get dialling(): boolean {
-		return this.connecting !== undefined;
-	}
-
-	async connect(signal: AbortSignal): Promise<void> {
-		signal.throwIfAborted();
-
-		if (this.holdingConnects) {
-			const connecting = new AbortController();
-
-			this.connecting = connecting;
-			await untilAborted(
-				new Promise<never>(() => {}),
-				AbortSignal.any([signal, connecting.signal]),
-			);
-		}
-
-		this.establish();
-	}
-
-	private establish(): void {
-		this.isConnected = true;
-		this.isClosed = false;
-		this.connections += 1;
-		this.endLost();
-		for (const { group, member } of this.running()) group.reconnect(member);
-	}
-
-	private running(): JoinedMember[] {
-		return this.joined.filter(({ member }) => !member.stopping);
-	}
-
-	get topology(): TopologyStore {
-		return new FakeTopologyStore(this.server, this.instance.clock, {
-			entryRead: async (address) => {
-				if (!this.isConnected)
-					throw new TopologyReadRefusedError("disconnected");
-
-				if (this.entryReadFailure?.covers(address))
-					throw this.entryReadFailure.error;
-
-				await this.topologyCall();
-			},
-			lengthRead: async () => {
-				if (!this.isConnected)
-					throw new TopologyReadRefusedError("disconnected");
-
-				if (this.lengthReadFailure !== undefined) throw this.lengthReadFailure;
-
-				await this.topologyCall();
-			},
-			everyOtherCall: async () => {
-				if (!this.isConnected)
-					throw new FakeBrokerMisuseError(
-						"declared-while-disconnected",
-						this.instance.id,
-					);
-
-				await this.topologyCall();
-			},
-		});
-	}
-
-	get retention(): RetentionSweep {
-		return {
-			sweep: async ({ topic, cutoffMs, counted, parkings, expired }) => {
-				if (!this.isConnected)
-					throw new TopologyReadRefusedError("disconnected");
-
-				this.sweepsStarted += 1;
-				await this.sweepRelease;
-				if (!this.isConnected)
-					throw new TopologyReadRefusedError("disconnected");
-
-				if (this.sweepFailure !== undefined) throw this.sweepFailure;
-
-				for (const gap of this.server.sweep(topic, cutoffMs)) counted(gap);
-				for (const { subscription, cutoffMs } of parkings) {
-					const count = this.server.expireParked(subscription, cutoffMs);
-					if (count > 0) expired({ subscription, count, bound: "exact" });
-				}
-			},
-			gaps: async (topic) => {
-				if (!this.isConnected)
-					throw new TopologyReadRefusedError("disconnected");
-
-				return this.server.gaps(topic);
-			},
-			backlog: async (topic) => {
-				if (!this.isConnected)
-					throw new TopologyReadRefusedError("disconnected");
-
-				return this.server.backlog(topic);
-			},
-			lost: async (subscription, resource) => {
-				if (!this.isConnected)
-					throw new TopologyReadRefusedError("disconnected");
-
-				this.server.lost(subscription, resource);
-			},
-			observePositions: async (topic) => {
-				if (!this.isConnected)
-					throw new TopologyReadRefusedError("disconnected");
-
-				return {
-					connection: `${this.instance.id}:${this.connections}`,
-					positions: this.server.instancePositions(
-						topic,
-						this.instance.clock.monotonicNow(),
-					),
-				};
-			},
-			deleteInstancePosition: async (position) => {
-				if (!this.isConnected)
-					throw new TopologyReadRefusedError("disconnected");
-
-				this.server.deleteInstancePosition(position);
-			},
-		};
-	}
-
-	get parking(): ParkingStore {
-		return {
-			list: async (subscription, page) => {
-				if (!this.isConnected)
-					throw new TopologyReadRefusedError("disconnected");
-
-				if (this.parkingHold)
-					await untilAborted(
-						new Promise<never>(() => {}),
-						this.parkingHold.signal,
-					);
-
-				return this.server.parkedEntries(subscription, page);
-			},
-			redrive: async (subscription, page, rules) => {
-				if (!this.isConnected)
-					throw new TopologyReadRefusedError("disconnected");
-
-				if (this.parkingHold)
-					await untilAborted(
-						new Promise<never>(() => {}),
-						this.parkingHold.signal,
-					);
-
-				return this.server.redrive(
-					subscription,
-					page,
-					rules,
-					this.server.nowMs(this.instance.clock),
-				);
-			},
-		};
-	}
-
-	private async topologyCall(): Promise<void> {
-		if (this.declareError !== undefined) throw this.declareError;
-
-		if (this.topologyHold)
-			await untilAborted(
-				new Promise<never>(() => {}),
-				this.topologyHold.signal,
-			);
-	}
-
-	async close(signal: AbortSignal): Promise<void> {
-		if (this.running().length > 0)
-			throw new FakeBrokerMisuseError(
-				"closed-with-running-consumers",
-				this.instance.id,
-			);
-
-		if (this.closeError !== undefined) throw this.closeError;
-
-		if (this.holdingCloses && this.isConnected)
-			this.closingConnection = Promise.withResolvers<void>();
-		this.connecting?.abort(new BrokerClosedError());
-		this.connecting = undefined;
-		this.topologyHold?.abort(new BrokerClosedError());
-		this.prepareHold?.release.abort(new BrokerClosedError());
-		this.parkingHold?.abort(new BrokerClosedError());
-		this.consumerStopHold?.abort(new BrokerClosedError());
-		this.isConnected = false;
-		this.isClosed = true;
-		const closing = this.closingConnection;
-		if (!closing) return;
-
-		this.closeHeld.resolve();
-		try {
-			await untilAborted(closing.promise, signal);
-		} catch (cause) {
-			closing.resolve();
-			this.closingConnection = undefined;
-			throw new CloseIncompleteError({
-				outstanding: ["fake connection"],
-				cause,
-			});
-		}
+	get heldPublishes(): readonly HeldPublish[] {
+		return this.held.all;
 	}
 
 	get published(): readonly PublishedMessage[] {
 		return this.server.published;
 	}
 
+	publishedTo(
+		destination: Topic | ParkingAddress | string,
+	): readonly PublishedMessage[] {
+		return this.server.publishedTo(destination);
+	}
+
+	async connect(signal: AbortSignal): Promise<void> {
+		await this.connection.dialled(signal);
+
+		this.restoreConnection();
+	}
+
+	async close(signal: AbortSignal): Promise<void> {
+		if (this.consumers.running)
+			throw new FakeBrokerMisuseError(
+				"closed-with-running-consumers",
+				this.instance.id,
+			);
+
+		await this.connection.close(signal);
+	}
+
 	dropConnection(): void {
-		this.isConnected = false;
-		for (const { group, member } of this.running()) group.disconnect(member);
+		this.connection.drop();
+		this.consumers.disconnect();
 	}
 
 	restoreConnection(): void {
-		this.establish();
+		this.connection.establish();
+		this.consumers.reconnect();
 	}
 
 	holdConnects(): void {
-		this.holdingConnects = true;
-	}
-
-	/** Holds every topology call until the broker closes. */
-	holdTopology(): void {
-		this.topologyHold = new AbortController();
-	}
-
-	/** Holds each consumer preparation from now on that `affected` selects until its signal aborts or the broker closes. */
-	holdPrepares(affected: (sub: Subscription) => boolean): void {
-		this.prepareHold = { affected, release: new AbortController() };
-	}
-
-	/** Holds every parking listing and redrive until the broker closes. */
-	holdParking(): void {
-		this.parkingHold = new AbortController();
-	}
-
-	/** Holds every consumer stop until the broker closes, as a stop waiting on a server that never answers does. */
-	holdConsumerStops(): void {
-		this.consumerStopHold = new AbortController();
+		this.connection.holdDials();
 	}
 
 	holdCloses(): void {
-		this.holdingCloses = true;
+		this.connection.holdCloses();
 	}
 
 	/** Resolves once a close is held open, waiting on its signal. */
 	untilCloseHeld(): Promise<void> {
-		return this.closeHeld.promise;
+		return this.connection.untilCloseHeld();
+	}
+
+	failClosesWith(error: unknown): void {
+		this.connection.failClosesWith(error);
+	}
+
+	/** Holds every topology call until the broker closes. */
+	holdTopology(): void {
+		this.topologyFaults.hold();
 	}
 
 	failDeclaresWith(error: unknown): void {
-		this.declareError = error;
+		this.topologyFaults.failCallsWith(error);
 	}
 
-	/**
-	 * Fails each read of the topic's entry, or of the subscription's entry when
-	 * one is named.
-	 */
+	/** Fails each read of the topic's entry, or of the subscription's entry when one is named. */
 	failEntryReadsWith(
 		error: unknown,
 		entry: { readonly topic: string; readonly subscription?: string },
 	): void {
-		this.entryReadFailure = new EntryReadFailure(error, entry);
+		this.topologyFaults.failEntryReads(new EntryReadFailure(error, entry));
 	}
 
 	/** Lets entry reads that `failEntryReadsWith` failed succeed again. */
 	restoreEntryReads(): void {
-		this.entryReadFailure = undefined;
+		this.topologyFaults.restoreEntryReads();
 	}
 
 	/** Fails each read of a topic's length with `error`, until called with `undefined`. */
 	failLengthReadsWith(error: unknown): void {
-		this.lengthReadFailure = error;
+		this.topologyFaults.failLengthReadsWith(error);
 	}
 
-	failSweepsWith(error: unknown): void {
-		this.sweepFailure = error;
-	}
-
-	failClosesWith(error: unknown): void {
-		this.closeError = error;
-	}
-
-	/** Fails each consumer preparation from now on that `affected` selects with `cause`. */
-	failPrepares(affected: (sub: Subscription) => boolean, cause: unknown): void {
-		this.prepareFailure = { affected, cause };
-	}
-
-	failConsumerStopsWith(error: unknown): void {
-		this.consumerStopError = error;
-	}
-
-	/** Each consumer stop from now on reports `cause` as a read whose end the broker refused. */
-	refuseReadEndsWith(cause: unknown): void {
-		this.readEndRefusal = cause;
-	}
-
-	/** Stores an event published again with one id inside its topic's deduplication window once, as an adapter with publish deduplication on does. */
-	deduplicatePublishes(): void {
-		this.deduplicating = true;
-	}
-
-	/** Counts the next delivery to this broker's consumers without handing it over, as a reply lost in transit would, so it returns only once its lease ends. */
-	loseNextDelivery(): void {
-		this.deliveriesToLose += 1;
-	}
-
-	failAcksWith(error: unknown): void {
-		this.ackError = error;
-	}
-
-	failParksWith(error: unknown): void {
-		this.parkError = error;
-	}
-
-	/** Each park from now on stores its dead letter and then fails with `error`, leaving the delivery pending. */
-	failParkAcknowledgementsWith(error: unknown): void {
-		this.parkAcknowledgementError = error;
-	}
-
-	/** Each park from now on stores its dead letter and then acknowledges its delivery over and over, unconfirmed, until the park's signal aborts. */
-	loseParkAcknowledgements(): void {
-		this.losesParkAcknowledgements = true;
+	/** Holds every parking listing and redrive until the broker closes. */
+	holdParking(): void {
+		this.parkingStore.hold();
 	}
 
 	/** Holds each sweep from now on until the returned function runs. */
 	holdSweeps(): () => void {
-		const released = Promise.withResolvers<void>();
+		return this.retentionSweep.holdSweeps();
+	}
 
-		this.sweepRelease = released.promise;
+	failSweepsWith(error: unknown): void {
+		this.retentionSweep.failSweepsWith(error);
+	}
 
-		return () => released.resolve();
+	failAcksWith(error: unknown): void {
+		this.settlements.failAcksWith(error);
+	}
+
+	failParksWith(error: unknown): void {
+		this.settlements.failParksWith(error);
+	}
+
+	/** Each park from now on stores its dead letter and then fails with `error`, leaving the delivery pending. */
+	failParkAcknowledgementsWith(error: unknown): void {
+		this.settlements.failParkAcknowledgementsWith(error);
+	}
+
+	/** Each park from now on stores its dead letter and then acknowledges its delivery over and over, unconfirmed, until the park's signal aborts. */
+	loseParkAcknowledgements(): void {
+		this.settlements.loseParkAcknowledgements();
 	}
 
 	/** Holds each park from now on until the returned release is called, the way a slow parking write keeps its delivery waiting. */
 	holdParks(): () => void {
-		const released = Promise.withResolvers<void>();
-
-		this.parkRelease = released.promise;
-
-		return () => released.resolve();
+		return this.settlements.holdParks();
 	}
 
 	refusePublishes(cause: PublishRefusedReason): void {
@@ -465,35 +261,36 @@ export class FakeBroker implements Broker {
 	}
 
 	holdPublishes(): void {
-		this.holding = true;
+		this.holdingPublishes = true;
 	}
 
 	publishesHeld(count: number): Promise<void> {
-		const reached = Promise.withResolvers<void>();
+		return this.held.reached(count);
+	}
 
-		this.heldCountWaiters.push({ count, reached: reached.resolve });
-		this.wakeHeldCountWaiters();
-
-		return reached.promise;
+	/** Stores an event published again with one id inside its topic's deduplication window once, as an adapter with publish deduplication on does. */
+	deduplicatePublishes(): void {
+		this.deduplicating = true;
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		if (!this.isConnected)
-			throw new PublishRefusedError("disconnected", eventId);
+		if (!this.connected) throw new PublishRefusedError("disconnected", eventId);
 
 		if (this.publishFailure) throw this.publishFailure(eventId);
 
 		if (this.server.isLost(topic))
 			throw new PublishRejectedError("lost", eventId);
 
-		if (this.holding) await this.hold(new HeldPublish(topic, body));
+		if (this.holdingPublishes)
+			await this.held.hold(new HeldPublish(topic, body));
+
 		if (this.server.isFull(topic, body))
 			throw new PublishRefusedError("full", eventId);
 
 		const nowMs = this.server.nowMs(this.instance.clock);
-
 		if (!this.deduplicating) {
 			this.server.append(topic, body, nowMs);
+
 			return;
 		}
 
@@ -503,20 +300,28 @@ export class FakeBroker implements Broker {
 		this.server.markStored(topic, eventId, nowMs);
 	}
 
-	private hold(held: HeldPublish): Promise<void> {
-		this.heldPublishes.push(held);
-		this.wakeHeldCountWaiters();
-
-		return held.settled;
+	/** Holds each consumer preparation from now on that `affected` selects until its signal aborts or the broker closes. */
+	holdPrepares(affected: (sub: Subscription) => boolean): void {
+		this.prepareHold = affected;
 	}
 
-	private wakeHeldCountWaiters(): void {
-		for (const waiter of [...this.heldCountWaiters]) {
-			if (this.heldPublishes.length < waiter.count) continue;
+	/** Fails each consumer preparation from now on that `affected` selects with `cause`. */
+	failPrepares(affected: (sub: Subscription) => boolean, cause: unknown): void {
+		this.prepareFailure = { affected, cause };
+	}
 
-			this.heldCountWaiters.splice(this.heldCountWaiters.indexOf(waiter), 1);
-			waiter.reached();
-		}
+	/** Holds every consumer stop until the broker closes, as a stop waiting on a server that never answers does. */
+	holdConsumerStops(): void {
+		this.stops.hold();
+	}
+
+	failConsumerStopsWith(error: unknown): void {
+		this.stops.failWith(error);
+	}
+
+	/** Each consumer stop from now on reports `cause` as a read whose end the broker refused. */
+	refuseReadEndsWith(cause: unknown): void {
+		this.stops.refuseReadEndsWith(cause);
 	}
 
 	async prepare(
@@ -525,88 +330,21 @@ export class FakeBroker implements Broker {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
-		if (this.prepareHold?.affected(sub)) {
-			const sources = [this.prepareHold.release.signal];
+		if (this.prepareHold?.(sub)) await this.closedOrAborted(signal);
 
-			if (signal) sources.push(signal);
-			await untilAborted(
-				new Promise<never>(() => {}),
-				AbortSignal.any(sources),
-			);
-		}
 		if (this.prepareFailure?.affected(sub)) throw this.prepareFailure.cause;
 
-		const { clock } = this.instance;
-		const key = this.groupKey(sub);
-		const group = this.server.group(key, sub);
-		const lifetime = new ConsumerLifetime("starting");
-		let member: GroupMember | undefined;
-		const inFlight = new Set<Promise<void>>();
-
-		return {
-			lifetime,
-			activate: async () => {
-				if (lifetime.state.status !== "starting")
-					throw new Error("consumer cannot activate");
-
-				member = group.join({
-					deliver: (msg, finished) => {
-						const delivery = this.track(deliver, msg, finished);
-
-						inFlight.add(delivery);
-						void delivery
-							.catch(() => {})
-							.finally(() => inFlight.delete(delivery));
-
-						return delivery;
-					},
-					message: (delivery, session) => {
-						const msg = this.message(sub, delivery, session);
-
-						this.deliveries.push(msg);
-
-						return msg;
-					},
-					clock,
-					slots: sub.slots,
-					connected: this.isConnected,
-				});
-				this.joined.push({ key, sub, group, member, lifetime });
-				lifetime.run();
-			},
-			stop: async () => {
-				if (member) group.quiesce(member);
-				await Promise.allSettled(inFlight);
-				if (this.readEndRefusal !== undefined)
-					lifetime.readFailed(this.readEndRefusal);
-
-				try {
-					await this.consumerStopAnswered();
-					if (this.isClosed) throw new BrokerClosedError();
-
-					if (sub.delivery === DeliveryMode.Broadcast) this.deletePosition(key);
-				} finally {
-					if (member) group.leave(member);
-					lifetime.stop();
-				}
-				if (this.consumerStopError !== undefined) throw this.consumerStopError;
-			},
-		};
-	}
-
-	private deletePosition(key: string): void {
-		if (!this.isConnected)
-			throw new Error("the connection is down, so the position remains");
-
-		this.server.destroyGroup(key);
-	}
-
-	private async consumerStopAnswered(): Promise<void> {
-		if (this.consumerStopHold)
-			await untilAborted(
-				new Promise<never>(() => {}),
-				this.consumerStopHold.signal,
-			);
+		return new FakeConsumer({
+			sub,
+			deliver,
+			instance: this.instance,
+			server: this.server,
+			connection: this.connection,
+			deliveries: this.line,
+			stops: this.stops,
+			joined: (consumer) => this.consumers.add(consumer),
+			delivered: (msg) => this.deliveries.push(msg),
+		});
 	}
 
 	/** Ends each consumer `affected` selects as lost, which one on a dropped connection learns only once it is restored. */
@@ -614,156 +352,60 @@ export class FakeBroker implements Broker {
 		affected: (sub: Subscription) => boolean,
 		cause: TopologyLostError = new TopologyLostError(),
 	): void {
-		for (const joined of this.joined)
-			if (affected(joined.sub)) joined.lost = cause;
-
-		if (this.isConnected) this.endLost();
-	}
-
-	private endLost(): void {
-		for (const { group, member, lifetime, lost } of this.joined) {
-			if (lost === undefined) continue;
-
-			group.leave(member);
-			lifetime.fail("lost", lost);
-		}
+		this.consumers.lose(affected, cause);
 	}
 
 	/** Reports `cause` as a read that failed for each running consumer `affected` selects. */
 	failReads(affected: (sub: Subscription) => boolean, cause: unknown): void {
-		for (const { sub, member, lifetime } of this.joined) {
-			if (member.stopped || !affected(sub)) continue;
-
-			lifetime.readFailed(cause);
-		}
-	}
-
-	private groupKey(sub: Subscription): string {
-		if (sub.delivery !== DeliveryMode.Broadcast) return sub.key();
-
-		return instancePositionKey({
-			subscription: sub,
-			instanceId: this.instance.id,
-		});
-	}
-
-	private latestMember(sub: Subscription): GroupMember | undefined {
-		const key = this.groupKey(sub);
-		return this.joined.findLast(
-			(joined) => joined.key === key && !joined.member.stopping,
-		)?.member;
-	}
-
-	idle(): Promise<void> {
-		const idle = Promise.withResolvers<void>();
-
-		this.idleWaiters.push(idle.resolve);
-		this.wakeIdleWaiters();
-
-		return idle.promise;
-	}
-
-	private async track(
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-		msg: DeliveredMessage,
-		finished: () => void,
-	): Promise<void> {
-		if (this.deliveriesToLose > 0) {
-			this.deliveriesToLose -= 1;
-			finished();
-
-			return;
-		}
-
-		this.callbacksRunning += 1;
-		try {
-			await deliver(msg);
-		} finally {
-			finished();
-			this.callbacksRunning -= 1;
-			this.wakeIdleWaiters();
-		}
-	}
-
-	private wakeIdleWaiters(): void {
-		if (this.callbacksRunning > 0) return;
-
-		for (const wake of this.idleWaiters.splice(0)) wake();
+		this.consumers.failReads(affected, cause);
 	}
 
 	isConsuming(sub: Subscription): boolean {
-		return this.latestMember(sub) !== undefined;
+		return this.consumers.isReading(sub);
 	}
 
-	publishedTo(
-		destination: Topic | ParkingAddress | string,
-	): PublishedMessage[] {
-		return this.server.publishedTo(destination);
+	/** Counts the next delivery to this broker's consumers without handing it over, as a reply lost in transit would, so it returns only once its lease ends. */
+	loseNextDelivery(): void {
+		this.line.loseNext();
 	}
 
-	async deliverFresh(
+	/** Resolves once no handler of this broker's consumers runs. */
+	idle(): Promise<void> {
+		return this.line.idle();
+	}
+
+	deliverFresh(
 		sub: Subscription,
-		message: { id: string; body: Bytes; topic?: Topic; storedAtMs?: number },
+		message: FreshMessage,
 	): Promise<FakeDeliveredMessage> {
-		return this.deliver(sub, { ...message, deliveryCount: 1 });
+		return this.deliver(sub, { ...message, count: 1 });
 	}
 
 	async redeliver(
 		sub: Subscription,
-		message: {
-			id: string;
-			body: Bytes;
-			count: number;
-			topic?: Topic;
-			storedAtMs?: number;
-		},
+		message: RepeatedMessage,
 	): Promise<FakeDeliveredMessage> {
 		if (message.count <= 1)
 			throw new FakeBrokerMisuseError("fresh-redelivery-count", sub.key());
 
-		return this.deliver(sub, {
-			id: message.id,
-			body: message.body,
-			topic: message.topic,
-			deliveryCount: message.count,
-			storedAtMs: message.storedAtMs,
-		});
+		return this.deliver(sub, message);
 	}
 
 	private async deliver(
 		sub: Subscription,
-		message: {
-			id: string;
-			body: Bytes;
-			deliveryCount: number;
-			topic?: Topic;
-			storedAtMs?: number;
-		},
+		{ id, body, count, topic, storedAtMs }: RepeatedMessage,
 	): Promise<FakeDeliveredMessage> {
-		const key = this.groupKey(sub);
-		if (!this.joined.some((joined) => joined.key === key))
-			throw new FakeBrokerMisuseError("unregistered-consumer", sub.key());
-
-		const member = this.latestMember(sub);
-		if (!member) throw new FakeBrokerMisuseError("stopped-consumer", sub.key());
-
-		if (!member.connected)
-			throw new FakeBrokerMisuseError(
-				"delivered-while-disconnected",
-				sub.key(),
-			);
-
-		const delivered = this.message(
+		const member = this.consumers.receiving(sub);
+		const delivered = this.line.message(
 			sub,
 			{
 				entry: {
-					id: message.id,
-					body: message.body,
-					storedAtMs:
-						message.storedAtMs ?? this.server.nowMs(this.instance.clock),
+					id,
+					body,
+					storedAtMs: storedAtMs ?? this.server.nowMs(this.instance.clock),
 					route: "topic",
 				},
-				deliveryCount: message.deliveryCount,
+				deliveryCount: count,
 			},
 			{
 				isCurrent: () => !member.stopped,
@@ -771,7 +413,7 @@ export class FakeBroker implements Broker {
 				handBack: () => {},
 				extend: () => {},
 			},
-			message.topic,
+			topic,
 		);
 
 		await member.deliver(delivered, () => {});
@@ -779,70 +421,11 @@ export class FakeBroker implements Broker {
 		return delivered;
 	}
 
-	private message(
-		sub: Subscription,
-		delivery: ReadyDelivery,
-		session: DeliverySession,
-		topic = sub.topic,
-	): FakeDeliveredMessage {
-		const instanceId =
-			sub.delivery === DeliveryMode.Broadcast ? this.instance.id : undefined;
-		const delivered = new FakeDeliveredMessage({
-			topic,
-			id: delivery.entry.id,
-			body: delivery.entry.body,
-			deliveryCount: delivery.deliveryCount,
-			storedAtMs: delivery.entry.storedAtMs,
-			route: delivery.entry.route,
-			instanceId,
-			binding: {
-				isCurrent: () => {
-					this.requireConnected();
-					return session.isCurrent();
-				},
-				settle: (outcome) => {
-					this.requireConnected();
-					session.settle(outcome);
-				},
-				handBack: (delayMs) => session.handBack(delayMs),
-				extend: () => {
-					this.requireConnected();
-					session.extend();
-				},
-				publish: async (destination, frame) => {
-					this.requireConnected();
-					if (!destination.equals(sub.parkingAddress()))
-						throw new FakeBrokerMisuseError(
-							"foreign-parking-destination",
-							sub.key(),
-						);
+	private closedOrAborted(signal?: AbortSignal): Promise<never> {
+		const { untilClosed } = this.connection;
 
-					try {
-						this.server.park(destination, frame, {
-							delivery: `${delivery.entry.route}:${delivery.entry.id}`,
-							parkedAtMs: this.server.nowMs(this.instance.clock),
-						});
-					} catch (cause) {
-						if (cause instanceof TopologyLostError)
-							this.lose((lost) => lost.key() === sub.key(), cause);
-						throw cause;
-					}
-				},
-			},
-		});
-
-		if (this.ackError !== undefined) delivered.failAckWith(this.ackError);
-		if (this.parkError !== undefined) delivered.failParkWith(this.parkError);
-		if (this.parkRelease !== undefined)
-			delivered.holdParksUntil(this.parkRelease);
-		if (this.parkAcknowledgementError !== undefined)
-			delivered.failParkAcknowledgementWith(this.parkAcknowledgementError);
-		if (this.losesParkAcknowledgements) delivered.loseParkAcknowledgements();
-
-		return delivered;
-	}
-
-	private requireConnected(): void {
-		if (!this.isConnected) throw new SettlementUnconfirmedError();
+		return pendingUntil(
+			signal ? AbortSignal.any([untilClosed, signal]) : untilClosed,
+		);
 	}
 }

@@ -13,7 +13,7 @@ import {
 	TopologyEntryAddress,
 	TopologyStore,
 } from "../ports/topology-store";
-import { FakeServer } from "./fake-server";
+import { FakeServerState } from "./fake-server-state";
 
 export interface TopologyGuards {
 	readonly entryRead: (address: TopologyEntryAddress) => Promise<void>;
@@ -29,7 +29,7 @@ export const UNGUARDED: TopologyGuards = {
 
 export class FakeTopologyStore implements TopologyStore {
 	constructor(
-		private readonly server: FakeServer,
+		private readonly server: FakeServerState,
 		private readonly clock: Clock,
 		private readonly guards: TopologyGuards,
 	) {}

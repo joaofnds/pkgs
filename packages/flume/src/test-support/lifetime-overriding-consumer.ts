@@ -18,6 +18,11 @@ export class LifetimeOverridingConsumer implements Consumer {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		const prepared = await this.inner.prepare(sub, terms, deliver);
-		return { ...prepared, lifetime: this.lifetime };
+
+		return {
+			lifetime: this.lifetime,
+			activate: () => prepared.activate(),
+			stop: () => prepared.stop(),
+		};
 	}
 }

@@ -5,7 +5,7 @@ import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 export class CreatesPositionsOnDeletedTopics extends TopologyStoreDecorator {
 	constructor(
 		inner: TopologyStore,
-		private readonly server: FakeServer,
+		private readonly server: Pick<FakeServer, "seedPosition">,
 	) {
 		super(inner);
 	}
