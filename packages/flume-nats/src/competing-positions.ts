@@ -29,9 +29,8 @@ import {
 	positionConfig,
 	positionSettings,
 	presentPosition,
-	reconciledConfig,
 } from "./position-config";
-import { StreamReplicas } from "./stream-replicas";
+import { SharedStreams } from "./shared-streams";
 import { TopicConsumers } from "./topic-consumers";
 
 /** Four of the longest lease, so a park or a redrive repeated after a crash within four leases of any subscription is dropped. */
@@ -47,11 +46,12 @@ export class CompetingPositions {
 		private readonly session: () => JetStreamSession,
 		private readonly requests: AnsweredRequests,
 		private readonly consumers: TopicConsumers,
-		private readonly replicas: StreamReplicas,
+		private readonly shared: SharedStreams,
 	) {}
 
 	async inspect(subscription: Subscription): Promise<PositionResource> {
 		const { topic } = subscription;
+
 		const position = await this.consumers.find(
 			topic,
 			consumerName(subscription),
@@ -75,8 +75,8 @@ export class CompetingPositions {
 			[
 				...positionSettings(subscription, position, "position"),
 				...positionSettings(subscription, redrive, "redrive"),
-				...this.replicas.missing("parking", parking),
-				...this.replicas.missing("redrive", redriveStream),
+				...this.shared.drift("parking", parking),
+				...this.shared.drift("redrive", redriveStream),
 			],
 			[position, redrive],
 		);
@@ -104,12 +104,12 @@ export class CompetingPositions {
 				consumers.update(
 					stream,
 					consumerName(subscription),
-					reconciledConfig(subscription),
+					positionConfig(subscription),
 				),
 			);
 
-		await this.replicas.raise(parkingStreamName(topic));
-		await this.replicas.raise(redriveStreamName(topic));
+		await this.shared.reconcile(parkingStreamName(topic));
+		await this.shared.reconcile(redriveStreamName(topic));
 	}
 
 	/** The subscription's siblings share the parking and redrive streams, so neither stream is deleted. */
@@ -150,10 +150,10 @@ export class CompetingPositions {
 	private createParking(topic: Topic): Promise<void> {
 		return this.requests.ensure(() =>
 			this.session().manager.streams.add({
+				...this.shared.created,
 				name: parkingStreamName(topic),
 				subjects: [parkingSubjects(topic)],
 				duplicate_window: MOVE_DUPLICATE_WINDOW,
-				num_replicas: this.replicas.declared,
 			}),
 		);
 	}
@@ -164,11 +164,11 @@ export class CompetingPositions {
 
 		await this.requests.ensure(() =>
 			streams.add({
+				...this.shared.created,
 				name: stream,
 				subjects: [redriveSubjects(subscription.topic)],
 				retention: RetentionPolicy.Workqueue,
 				duplicate_window: MOVE_DUPLICATE_WINDOW,
-				num_replicas: this.replicas.declared,
 			}),
 		);
 		await this.requests.ensure(() =>

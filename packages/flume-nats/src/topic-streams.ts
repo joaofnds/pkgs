@@ -25,11 +25,12 @@ import {
 	topicSubject,
 } from "./nats-names";
 import { RecordStream } from "./record-stream";
-import { StreamReplicas } from "./stream-replicas";
+import { SharedStreams } from "./shared-streams";
 
 const UNLIMITED = -1;
 
 const TOPIC_STREAM_FIELDS = [
+	"storage",
 	"retention",
 	"discard",
 	"max_msgs",
@@ -53,7 +54,7 @@ export class TopicStreams {
 	constructor(
 		private readonly session: () => JetStreamSession,
 		private readonly requests: AnsweredRequests,
-		private readonly replicas: StreamReplicas,
+		private readonly shared: SharedStreams,
 		private readonly record: RecordStream,
 	) {}
 
@@ -78,7 +79,7 @@ export class TopicStreams {
 
 		return {
 			kind: "present",
-			settings: [...settings, ...this.replicas.missing("record", record)],
+			settings: [...settings, ...this.shared.drift("record", record)],
 		};
 	}
 
@@ -101,7 +102,7 @@ export class TopicStreams {
 		await this.requests.send(() =>
 			streams.update(name, { ...info.config, ...this.config(declaration) }),
 		);
-		await this.replicas.raise(TOPOLOGY_STREAM);
+		await this.shared.reconcile(TOPOLOGY_STREAM);
 	}
 
 	subscriptions(topic: Topic): Promise<readonly SubscriptionAddress[]> {
@@ -144,12 +145,12 @@ export class TopicStreams {
 		deduplicationWindowMs,
 	}: TopicDeclaration): TopicStreamSettings {
 		return {
+			...this.shared.created,
 			retention: RETENTION_POLICY[retention.strategy],
 			discard: DiscardPolicy.New,
 			max_msgs: retention.maxEntries ?? UNLIMITED,
 			max_bytes: retention.maxBytes ?? UNLIMITED,
 			max_age: 0,
-			num_replicas: this.replicas.declared,
 			duplicate_window: nanos(deduplicationWindowMs),
 		};
 	}

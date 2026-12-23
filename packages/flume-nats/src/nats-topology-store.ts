@@ -20,7 +20,7 @@ import { BroadcastPositions } from "./broadcast-positions";
 import { CompetingPositions } from "./competing-positions";
 import { JetStreamSession } from "./jetstream-session";
 import { RecordStream } from "./record-stream";
-import { StreamReplicas } from "./stream-replicas";
+import { SharedStreams } from "./shared-streams";
 import { TopicConsumers } from "./topic-consumers";
 import { TopicStreams } from "./topic-streams";
 import { topologyRead, topologyWrite } from "./topology-refusal";
@@ -46,10 +46,10 @@ export class NatsTopologyStore implements TopologyStore {
 		readonly instance: Pick<FlumeInstance, "id" | "clock" | "random">;
 	}) {
 		const requests = new AnsweredRequests(instance);
-		const shared = new StreamReplicas(session, requests, replicas);
+		const shared = new SharedStreams(session, requests, replicas);
 
 		this.session = session;
-		this.record = new RecordStream(session, requests, replicas);
+		this.record = new RecordStream(session, requests, shared);
 		this.topics = new TopicStreams(session, requests, shared, this.record);
 		this.consumers = new TopicConsumers(session, requests);
 		this.competing = new CompetingPositions(

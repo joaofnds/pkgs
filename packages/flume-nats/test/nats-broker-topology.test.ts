@@ -22,6 +22,7 @@ import {
 	DiscardPolicy,
 	JetStreamApiError,
 	RetentionPolicy,
+	StorageType,
 } from "@nats-io/jetstream";
 import { nanos } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
@@ -235,6 +236,7 @@ describe(NatsBroker, () => {
 			expect(resource).toEqual({
 				kind: "present",
 				settings: [
+					{ field: "storage", declared: "file", actual: "file" },
 					{ field: "retention", declared: "interest", actual: "interest" },
 					{ field: "discard", declared: "new", actual: "new" },
 					{ field: "max_msgs", declared: -1, actual: -1 },
@@ -277,6 +279,7 @@ describe(NatsBroker, () => {
 			await inspector.manager.streams.add({
 				name: `flume__${token}`,
 				subjects: [`flume.t.${token}`],
+				storage: StorageType.Memory,
 				retention: RetentionPolicy.Limits,
 				discard: DiscardPolicy.Old,
 				max_msgs: 10,
@@ -289,6 +292,7 @@ describe(NatsBroker, () => {
 			expect(resource).toEqual({
 				kind: "present",
 				settings: [
+					{ field: "storage", declared: "file", actual: "memory" },
 					{ field: "retention", declared: "interest", actual: "limits" },
 					{ field: "discard", declared: "new", actual: "old" },
 					{ field: "max_msgs", declared: -1, actual: 10 },
@@ -325,7 +329,7 @@ describe(NatsBroker, () => {
 			});
 		});
 
-		it("reports the ack wait a consumer created elsewhere holds as its setting and its lease", async () => {
+		it("reports the settings a consumer created elsewhere holds, and its ack wait as its lease", async () => {
 			const { topic, token } = uniqueTestTopic();
 			const { subscriptions } = declaration(topic);
 			const broker = await brokers.connect();
@@ -336,8 +340,9 @@ describe(NatsBroker, () => {
 			});
 			await inspector.manager.consumers.add(`flume__${token}`, {
 				durable_name: "shipping__label_print",
-				ack_policy: AckPolicy.Explicit,
+				ack_policy: AckPolicy.All,
 				ack_wait: nanos(5_000),
+				max_deliver: 3,
 			});
 			await inspector.manager.streams.add({
 				name: `flume__${token}__park`,
@@ -359,8 +364,16 @@ describe(NatsBroker, () => {
 			expect(resource).toEqual({
 				kind: "present",
 				settings: [
+					{ field: "ack_policy", declared: "explicit", actual: "all" },
+					{ field: "max_deliver", declared: -1, actual: 3 },
 					{ field: "ack_wait", declared: nanos(30_000), actual: nanos(5_000) },
 					{ field: "max_ack_pending", declared: -1, actual: 1_000 },
+					{
+						field: "redrive.ack_policy",
+						declared: "explicit",
+						actual: "explicit",
+					},
+					{ field: "redrive.max_deliver", declared: -1, actual: -1 },
 					{
 						field: "redrive.ack_wait",
 						declared: nanos(30_000),
@@ -369,6 +382,36 @@ describe(NatsBroker, () => {
 					{ field: "redrive.max_ack_pending", declared: -1, actual: 1_000 },
 				],
 				leaseMs: 5_000,
+			});
+		});
+
+		it("reports the streams that hold a subscription's parked events and redrives in memory", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const { topics, subscriptions } = declaration(topic);
+			const broker = await brokers.connect();
+			await broker.topology.createTopic(topics[0]);
+			await inspector.manager.streams.add({
+				name: `flume__${token}__park`,
+				subjects: [`flume.p.${token}.>`],
+				storage: StorageType.Memory,
+			});
+			await inspector.manager.streams.add({
+				name: `flume__${token}__redrive`,
+				subjects: [`flume.r.${token}.>`],
+				storage: StorageType.Memory,
+				retention: RetentionPolicy.Workqueue,
+			});
+			await broker.topology.createPosition(subscriptions[0], "new");
+
+			const resource = await broker.topology.inspectPosition(subscriptions[0]);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: expect.arrayContaining([
+					{ field: "parking.storage", declared: "file", actual: "memory" },
+					{ field: "redrive.storage", declared: "file", actual: "memory" },
+				]),
+				leaseMs: 30_000,
 			});
 		});
 
@@ -473,6 +516,8 @@ describe(NatsBroker, () => {
 			expect(resource).toEqual({
 				kind: "present",
 				settings: [
+					{ field: "ack_policy", declared: "explicit", actual: "explicit" },
+					{ field: "max_deliver", declared: -1, actual: -1 },
 					{ field: "ack_wait", declared: nanos(30_000), actual: nanos(5_000) },
 					{ field: "max_ack_pending", declared: -1, actual: -1 },
 				],

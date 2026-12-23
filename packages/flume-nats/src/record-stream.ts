@@ -17,13 +17,14 @@ import {
 } from "./nats-names";
 import { readStoredEntry } from "./read-stored-entry";
 import { serverTimeMs } from "./server-time";
+import { SharedStreams } from "./shared-streams";
 import { lastOnSubject } from "./stream-lookups";
 
 export class RecordStream {
 	constructor(
 		private readonly session: () => JetStreamSession,
 		private readonly requests: AnsweredRequests,
-		private readonly replicas: number,
+		private readonly shared: SharedStreams,
 	) {}
 
 	info(): Promise<StreamInfo | undefined> {
@@ -84,11 +85,11 @@ export class RecordStream {
 
 		await this.requests.ensure(() =>
 			streams.add({
+				...this.shared.created,
 				name: TOPOLOGY_STREAM,
 				subjects: [`${TOPOLOGY_STREAM}.>`],
 				max_msgs_per_subject: 1,
 				discard: DiscardPolicy.New,
-				num_replicas: this.replicas,
 			}),
 		);
 

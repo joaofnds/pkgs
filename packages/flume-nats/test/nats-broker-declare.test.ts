@@ -22,6 +22,7 @@ import {
 	FakeClock,
 	Reconciler,
 } from "@joaofnds/flume/testing";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,
 	DeliverPolicy,
@@ -40,6 +41,7 @@ import { RecordStream } from "./support/record-stream";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 
 const HOUR_MS = 60 * 60 * 1000;
+const STREAM_CONFIG_REFUSED = 10052;
 
 describe(NatsBroker, () => {
 	const brokers = new OpenedBrokers();
@@ -278,6 +280,46 @@ describe(NatsBroker, () => {
 				nanos(60_000),
 				nanos(60_000),
 			]);
+		});
+
+		it("lifts a redelivery limit set outside flume when it reconciles the subscription", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const broker = await brokers.connect();
+			const { topics, subscriptions } = declaration(topic);
+			await new Declarer(broker.topology).declare({ topics, subscriptions });
+			const consumer = {
+				stream: `flume__${token}`,
+				consumer: "shipping__label_print",
+			};
+			await inspector.manager.consumers.update(
+				consumer.stream,
+				consumer.consumer,
+				{ max_deliver: 3 },
+			);
+
+			await broker.topology.reconcilePosition(subscriptions[0]);
+
+			expect((await inspector.consumerConfig(consumer)).max_deliver).toBe(-1);
+		});
+
+		it("refuses to reconcile a subscription whose parked events are held in memory, since the server cannot move them to disk", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const broker = await brokers.connect();
+			const { topics, subscriptions } = declaration(topic);
+			await inspector.manager.streams.add({
+				name: `flume__${token}__park`,
+				subjects: [`flume.p.${token}.>`],
+				storage: StorageType.Memory,
+			});
+			await new Declarer(broker.topology).declare({ topics, subscriptions });
+
+			const refusal = await rejectionOf(
+				broker.topology.reconcilePosition(subscriptions[0]),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({ code: STREAM_CONFIG_REFUSED }),
+			);
 		});
 
 		it("creates the competing consumer at new messages with the lease as its ack wait and no cap on unacknowledged deliveries", async () => {

@@ -3,26 +3,26 @@ import { AckPolicy, ConsumerConfig, ConsumerInfo } from "@nats-io/jetstream";
 import { millis, nanos } from "@nats-io/transport-node";
 
 const UNSET = "unset";
+const UNLIMITED = -1;
 
-/** The server caps a consumer created without this at 1000 unacknowledged deliveries across every instance. */
-const UNLIMITED_ACK_PENDING = -1;
+const POSITION_FIELDS = [
+	"ack_policy",
+	"max_deliver",
+	"ack_wait",
+	"max_ack_pending",
+] as const;
 
-interface ReconciledConfig {
-	readonly ack_wait: number;
-	readonly max_ack_pending: number;
-}
+type PositionConfig = Required<
+	Pick<ConsumerConfig, (typeof POSITION_FIELDS)[number]>
+>;
 
-export function reconciledConfig({ leaseMs }: Subscription): ReconciledConfig {
-	return { ack_wait: nanos(leaseMs), max_ack_pending: UNLIMITED_ACK_PENDING };
-}
-
-export function positionConfig(
-	subscription: Subscription,
-): Partial<ConsumerConfig> {
+export function positionConfig({ leaseMs }: Subscription): PositionConfig {
 	return {
-		...reconciledConfig(subscription),
 		ack_policy: AckPolicy.Explicit,
-		max_deliver: -1,
+		max_deliver: UNLIMITED,
+		ack_wait: nanos(leaseMs),
+		/** The server caps a consumer created without this at 1000 unacknowledged deliveries across every instance. */
+		max_ack_pending: UNLIMITED,
 	};
 }
 
@@ -31,21 +31,14 @@ export function positionSettings(
 	{ config }: ConsumerInfo,
 	consumer: "position" | "redrive",
 ): readonly BrokerSetting[] {
-	const declared = reconciledConfig(subscription);
+	const declared = positionConfig(subscription);
 	const prefix = consumer === "redrive" ? "redrive." : "";
 
-	return [
-		{
-			field: `${prefix}ack_wait`,
-			declared: declared.ack_wait,
-			actual: config.ack_wait ?? UNSET,
-		},
-		{
-			field: `${prefix}max_ack_pending`,
-			declared: declared.max_ack_pending,
-			actual: config.max_ack_pending ?? UNSET,
-		},
-	];
+	return POSITION_FIELDS.map((field) => ({
+		field: `${prefix}${field}`,
+		declared: declared[field],
+		actual: config[field] ?? UNSET,
+	}));
 }
 
 export function presentPosition(
