@@ -36,7 +36,9 @@ errors. This one covers what is different about NATS.
 | `probe` | logs to the console | hears connection events |
 
 `replicas` applies when a topic is created. To change it later, set it on the instance
-that runs `declare({ reconcile: true })`.
+that runs `declare({ reconcile: true })`. That raises and lowers the topic's own stream.
+The streams that hold parked and redriven events serve every service on the topic, so
+their replicas only go up.
 
 ## Durability
 
@@ -94,6 +96,7 @@ To handle `order.placed` as the subscription `charge-card` of `billing`, add the
 "flume.p.order_placed.billing.*"
 "flume.r.order_placed.billing.*"
 "$JS.API.STREAM.MSG.DELETE.flume__order_placed__park"
+"flume_topology.losses.order_placed"
 ```
 
 A broadcast subscription creates one consumer for each instance, so it needs these on
@@ -103,6 +106,7 @@ its topic, here `price.changed`.
 "$JS.API.CONSUMER.*.flume__price_changed.*"
 "$JS.API.CONSUMER.MSG.NEXT.flume__price_changed.*"
 "$JS.ACK.flume__price_changed.>"
+"flume_topology.losses.price_changed"
 ```
 
 At least one running service must also remove a topic's old events, and that service
@@ -110,16 +114,18 @@ needs these.
 
 ```
 "$JS.API.STREAM.PURGE.flume__order_placed"
-"$JS.API.STREAM.PURGE.flume__order_placed__redrive"
 "$JS.API.STREAM.PURGE.flume__order_placed__park"
 "flume_topology.gaps.order_placed"
-"flume_topology.losses.order_placed"
 ```
 
 A service without them reports `sweep_failed` once for each topic, with reason
 `permission`, and leaves the removal to the others. It asks again every five minutes, so
 rights added later need no restart. If no service has them, nothing is removed at its age
 and the streams keep growing.
+
+An old instance that declares late can bring back what a deploy step retired. Every
+running service deletes it again if it has the deploy step's rights. One that lacks them
+reports `sweep_failed` once here too, which changes nothing for its events.
 
 ## What it creates
 
@@ -150,7 +156,8 @@ count here is `atMost`.
 
 ## Connection events
 
-The default probe logs these to the console. To use your own logger, pass
+The default probe logs these to the console, each name after `flume.broker.`, as in
+`flume.broker.disconnected`. To use your own logger, pass
 `new LoggingBrokerProbe(logger)`.
 
 | Level | Events |
