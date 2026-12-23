@@ -550,8 +550,7 @@ export class FakeBroker implements Broker {
 					await this.consumerStopAnswered();
 					if (this.isClosed) throw new BrokerClosedError();
 
-					if (sub.delivery === DeliveryMode.Broadcast)
-						this.server.destroyGroup(key);
+					if (sub.delivery === DeliveryMode.Broadcast) this.deletePosition(key);
 				} finally {
 					if (member) group.leave(member);
 					lifetime.stop();
@@ -559,6 +558,13 @@ export class FakeBroker implements Broker {
 				if (this.consumerStopError !== undefined) throw this.consumerStopError;
 			},
 		};
+	}
+
+	private deletePosition(key: string): void {
+		if (!this.isConnected)
+			throw new Error("the connection is down, so the position remains");
+
+		this.server.destroyGroup(key);
 	}
 
 	private async consumerStopAnswered(): Promise<void> {

@@ -1364,31 +1364,6 @@ describe(FakeBroker, () => {
 		});
 	});
 
-	describe("when a broadcast consumer stops while its connection is dropped", () => {
-		it("deletes the position", async () => {
-			const broadcast = subscription("refresh-cache", {
-				delivery: DeliveryMode.Broadcast,
-			});
-			const dropped = new FakeServer();
-			const dropping = dropped.connect({
-				id: INSTANCE,
-				clock,
-				random: new FakeRandom(),
-			});
-			await dropping.connect(new AbortController().signal);
-			const consumer = await dropping.prepare(
-				broadcast,
-				{ leaseMs: broadcast.leaseMs, removesAcknowledged: false },
-				async () => {},
-			);
-			dropping.dropConnection();
-
-			await consumer.stop();
-
-			expect(dropped.instancePositions(broadcast.topic, 0)).toEqual([]);
-		});
-	});
-
 	describe("when holding connects", () => {
 		let held: FakeBroker;
 
@@ -1589,6 +1564,24 @@ describe(FakeBroker, () => {
 				expect(whileDropped).toBe(0);
 				expect(atFirst.map((msg) => [msg.body[0], msg.deliveryCount])).toEqual([
 					[1, 1],
+				]);
+			});
+
+			it("keeps the broadcast position of a consumer stopped since, and fails the stop", async () => {
+				const cache = subscription("cache", {
+					delivery: DeliveryMode.Broadcast,
+				});
+				const consumer = await consume(broker, cache, async () => {});
+				broker.dropConnection();
+
+				const rejection = await rejectionOf(consumer.stop());
+
+				expect([
+					rejection,
+					second.server.instancePositions(orders, 0),
+				]).toMatchObject([
+					new Error("the connection is down, so the position remains"),
+					[{ subscription: { name: "cache" } }],
 				]);
 			});
 

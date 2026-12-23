@@ -35,7 +35,11 @@ export interface DeliveredMessage {
 	 * when it did neither, and the delivery then stays pending.
 	 */
 	park(destination: ParkingAddress, frame: Bytes): Promise<Hold>;
-	/** Settles the delivery even when it is fenced. */
+	/**
+	 * Settles the delivery even when it is fenced. Rejects when the broker did
+	 * not confirm it within a bound of the adapter's own, and flume then calls
+	 * it again, so a call that never settles holds the subscription's slot.
+	 */
 	ack(): Promise<void>;
 	nack(delayMs?: number): Promise<Hold>;
 	/**
