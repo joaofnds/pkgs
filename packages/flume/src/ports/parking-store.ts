@@ -63,9 +63,9 @@ export interface ParkingStore {
 	 * with what `rules.admit` throws, moving nothing, with
 	 * `TopologyLostError` when the redrive route is gone or either stream
 	 * holds something else, with `TopologyWriteRefusedError` when the broker
-	 * refuses the move for a cause that clears by itself, and otherwise as
-	 * `list` does. A move already sent when the signal aborts still runs to
-	 * its end.
+	 * refuses the move for a cause that clears by itself or leaves it
+	 * unanswered, and otherwise as `list` does. A move already sent when the
+	 * signal aborts still runs to its end.
 	 */
 	redrive(
 		subscription: SubscriptionAddress,

@@ -5,6 +5,9 @@ import { duplicateInProcess } from "./publish-failure";
 /** How long a publish and its repeats may take in all. No shorter than the longest publish deadline, so the dispatcher's deadline, not the client's, decides when an emit is unknown. */
 export const PUBLISH_REQUEST_TIMEOUT_MS = MAX_PUBLISH_DEADLINE_MS;
 
+/** The client refuses to send a request with less time than this. */
+const SHORTEST_REQUEST_TIMEOUT_MS = 1;
+
 /** The shortest wait before a publish the server answered as a duplicate still in process is repeated. */
 export const IN_PROCESS_RETRY_DELAY_MS = 100;
 
@@ -31,7 +34,7 @@ export async function repeatedWhileInProcess<T>(
 			});
 			timeoutMs =
 				PUBLISH_REQUEST_TIMEOUT_MS - (clock.monotonicNow() - startedAt);
-			if (timeoutMs <= 0) throw cause;
+			if (timeoutMs < SHORTEST_REQUEST_TIMEOUT_MS) throw cause;
 		}
 	}
 }

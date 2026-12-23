@@ -19,7 +19,7 @@ import {
 	StoredMsg,
 } from "@nats-io/jetstream";
 import { deleteParked } from "./delete-parked";
-import { foundNoLeader, isMissing, untilAnswered } from "./jetstream-answers";
+import { isMissing, untilAnswered, wentUnanswered } from "./jetstream-answers";
 import {
 	parkingStreamName,
 	parkingSubject,
@@ -150,7 +150,7 @@ export class NatsParkingStore implements ParkingStore {
 				(await streamIsMissing(manager.streams, stream))
 			)
 				throw new TopologyLostError(cause);
-			if (foundNoLeader(cause) || duplicateInProcess(cause))
+			if (wentUnanswered(cause) || duplicateInProcess(cause))
 				throw new TopologyWriteRefusedError("unavailable", cause);
 
 			throw cause;

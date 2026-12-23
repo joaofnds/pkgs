@@ -3115,6 +3115,38 @@ describe("NatsBroker", () => {
 			});
 		});
 
+		it("refuses an entry whose repeated send the server never answers, leaving it parked", async () => {
+			const clock = new FakeClock();
+			const { topic, token, broker } = await declared(clock);
+			await parked(token, "first");
+			await manager.streams.delete(`flume__${token}__redrive`);
+			await using answers = await inProcessAnswers(
+				`flume.r.${token}.shipping.label_print`,
+			);
+			const idle = clock.pendingTimers;
+			const refusal = redriving(broker, topic, { limit: 10 });
+			await pollUntil(
+				"the broker waits to repeat the send",
+				() => clock.pendingTimers > idle,
+				5_000,
+				systemClock,
+			);
+
+			answers.silence();
+			clock.advance(PUBLISH_REQUEST_TIMEOUT_MS - 200);
+
+			expect({
+				refusal: await refusal,
+				parked: await stillParked(token),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
+				}),
+				parked: ["first"],
+			});
+		});
+
 		it("refuses an entry while no server answers for the redrive stream, leaving it parked", async () => {
 			const { topic, token, broker } = await declared();
 			await parked(token, "first");

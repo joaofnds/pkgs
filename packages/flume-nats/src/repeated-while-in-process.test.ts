@@ -100,25 +100,28 @@ describe(repeatedWhileInProcess, () => {
 		]);
 	});
 
-	it("rejects with the server's answer once no time is left for a repeat", async () => {
-		const clock = new FakeClock();
-		const publishes = new UnansweredRequests({
-			clock,
-			failure: inProcess,
-			takesMs: PUBLISH_REQUEST_TIMEOUT_MS - delayMs,
-		});
+	it.each([0, 0.5])(
+		"rejects with the server's answer when %p ms are left for a repeat, which the client would refuse to send",
+		async (leftMs) => {
+			const clock = new FakeClock();
+			const publishes = new UnansweredRequests({
+				clock,
+				failure: inProcess,
+				takesMs: PUBLISH_REQUEST_TIMEOUT_MS - delayMs - leftMs,
+			});
 
-		const rejection = rejectionOf(
-			repeatedWhileInProcess(publishes.send, { clock, random }),
-		);
-		await repeatingOn(clock);
-		clock.advance(delayMs);
+			const rejection = rejectionOf(
+				repeatedWhileInProcess(publishes.send, { clock, random }),
+			);
+			await repeatingOn(clock);
+			clock.advance(delayMs);
 
-		expect({
-			rejection: await rejection,
-			sentAt: publishes.sentAt,
-		}).toEqual({ rejection: inProcess, sentAt: [0] });
-	});
+			expect({
+				rejection: await rejection,
+				sentAt: publishes.sentAt,
+			}).toEqual({ rejection: inProcess, sentAt: [0] });
+		},
+	);
 
 	it("rejects with any other failure without a repeat", async () => {
 		const clock = new FakeClock();
