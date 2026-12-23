@@ -36,6 +36,7 @@ import {
 import { instancePositionOfGroup, positionOf } from "./redis-position";
 import { RedisTransactions } from "./redis-transactions";
 import { isErrorCode, refusedForMemory } from "./reply-codes";
+import { serverTimeMs } from "./server-time";
 import { groupsOf } from "./stream-groups";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
 
@@ -58,9 +59,8 @@ export class RedisTopologyStore implements TopologyStore {
 		private readonly instanceId: string,
 	) {}
 
-	async serverTime(): Promise<number> {
-		const [seconds, micros] = await this.control.time();
-		return Number(seconds) * 1000 + Math.floor(Number(micros) / 1000);
+	serverTime(): Promise<number> {
+		return serverTimeMs(this.control);
 	}
 
 	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
