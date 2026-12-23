@@ -73,7 +73,8 @@ export interface TopologyStore {
 	createEntry(address: TopologyEntryAddress, entryAt: EntryAt): Promise<Bytes>;
 	/**
 	 * Replaces the entry only while it still holds `current`. Resolves false
-	 * when another writer changed or removed it first.
+	 * when another writer changed or removed it first, and may resolve false for
+	 * its own write when the broker's answer to it was lost.
 	 */
 	replaceEntry(
 		address: TopologyEntryAddress,
