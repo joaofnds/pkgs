@@ -1,6 +1,7 @@
 import { DeliveryMode, isDeliveryMode } from "./delivery-mode";
 import { EventHandler } from "./event-handler";
 import { InvalidDeclarationError } from "./invalid-declaration-error";
+import { isIntegerWithin } from "./is-integer-within";
 import { validateName } from "./name";
 import { RetryPolicy } from "./retry-policy";
 import { subscriptionKey } from "./subscription-address";
@@ -135,19 +136,16 @@ function validLease(leaseMs: number): number {
 }
 
 export function isLeaseMs(value: unknown): value is number {
-	return (
-		typeof value === "number" &&
-		Number.isSafeInteger(value) &&
-		value >= MIN_LEASE_MS &&
-		value <= MAX_LEASE_MS
-	);
+	return isIntegerWithin(value, MIN_LEASE_MS, MAX_LEASE_MS);
 }
 
 function validHandlerDeadline(handlerDeadlineMs: number): number {
 	if (
-		!Number.isSafeInteger(handlerDeadlineMs) ||
-		handlerDeadlineMs < MIN_HANDLER_DEADLINE_MS ||
-		handlerDeadlineMs > MAX_HANDLER_DEADLINE_MS
+		!isIntegerWithin(
+			handlerDeadlineMs,
+			MIN_HANDLER_DEADLINE_MS,
+			MAX_HANDLER_DEADLINE_MS,
+		)
 	)
 		throw new InvalidDeclarationError({
 			field: "subscription.handlerDeadlineMs",
@@ -168,10 +166,5 @@ function validParkingAge(parkingAgeMs: number): number {
 }
 
 export function isParkingAgeMs(value: unknown): value is number {
-	return (
-		typeof value === "number" &&
-		Number.isSafeInteger(value) &&
-		value >= MIN_PARKING_AGE_MS &&
-		value <= MAX_PARKING_AGE_MS
-	);
+	return isIntegerWithin(value, MIN_PARKING_AGE_MS, MAX_PARKING_AGE_MS);
 }

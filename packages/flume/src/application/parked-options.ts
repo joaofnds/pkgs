@@ -1,4 +1,5 @@
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { isIntegerWithin } from "../domain/is-integer-within";
 import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
 import { CallBounds, parseCallBounds } from "./call-bounds";
 
@@ -24,7 +25,7 @@ export function parseParkedOptions(
 }
 
 function requireParkedLimit(field: string, limit: number): void {
-	if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PARKED_LIMIT)
+	if (!isIntegerWithin(limit, 1, MAX_PARKED_LIMIT))
 		throw new InvalidFlumeConfigurationError({
 			field,
 			requirement: `an integer from 1 through ${MAX_PARKED_LIMIT}`,

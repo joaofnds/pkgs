@@ -1,4 +1,5 @@
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { isIntegerWithin } from "../domain/is-integer-within";
 
 const DEFAULT_PUBLISH_DEADLINE_MS = 5_000;
 const MIN_PUBLISH_DEADLINE_MS = 100;
@@ -8,9 +9,7 @@ export function publishDeadline(
 	inputMs: number = DEFAULT_PUBLISH_DEADLINE_MS,
 ): number {
 	if (
-		!Number.isSafeInteger(inputMs) ||
-		inputMs < MIN_PUBLISH_DEADLINE_MS ||
-		inputMs > MAX_PUBLISH_DEADLINE_MS
+		!isIntegerWithin(inputMs, MIN_PUBLISH_DEADLINE_MS, MAX_PUBLISH_DEADLINE_MS)
 	)
 		throw new InvalidFlumeConfigurationError({
 			field: "publishDeadlineMs",

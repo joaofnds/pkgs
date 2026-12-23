@@ -3,6 +3,7 @@ import { EventId } from "../domain/event-id";
 import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import { FrameTooLargeError } from "../domain/frame-too-large-error";
 import { InvalidEnvelopeError } from "../domain/invalid-envelope-error";
+import { isIntegerWithin } from "../domain/is-integer-within";
 import { Topic } from "../domain/topic";
 import { Deadline } from "../mechanism/deadline";
 import { Clock } from "../ports/clock";
@@ -70,11 +71,7 @@ export class Dispatcher {
 	): Promise<void> {
 		return this.publish(topic, options, () => {
 			const written = this.codec.encodeInto(payload, this.payloadBuffer);
-			if (
-				!Number.isSafeInteger(written) ||
-				written < 0 ||
-				written > this.payloadBuffer.byteLength
-			)
+			if (!isIntegerWithin(written, 0, this.payloadBuffer.byteLength))
 				throw new InvalidEnvelopeError("payload length");
 
 			return this.payloadBuffer.subarray(0, written);

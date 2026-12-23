@@ -1,4 +1,5 @@
 import { InvalidDeclarationError } from "./invalid-declaration-error";
+import { isIntegerWithin } from "./is-integer-within";
 
 const MIN_MAX_ATTEMPTS = 1;
 const MAX_MAX_ATTEMPTS = 20;
@@ -31,12 +32,7 @@ export class RetryPolicy {
 }
 
 export function isMaxAttempts(value: unknown): value is number {
-	return (
-		typeof value === "number" &&
-		Number.isSafeInteger(value) &&
-		value >= MIN_MAX_ATTEMPTS &&
-		value <= MAX_MAX_ATTEMPTS
-	);
+	return isIntegerWithin(value, MIN_MAX_ATTEMPTS, MAX_MAX_ATTEMPTS);
 }
 
 export function retryDelayMs({

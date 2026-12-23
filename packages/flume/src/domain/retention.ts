@@ -1,4 +1,5 @@
 import { InvalidDeclarationError } from "./invalid-declaration-error";
+import { isIntegerWithin } from "./is-integer-within";
 import { refuseUnsupportedOptions } from "./refuse-unsupported-options";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -63,12 +64,7 @@ function validAge(maxAgeMs: number): number {
 }
 
 export function isRetentionAge(value: unknown): value is number {
-	return (
-		typeof value === "number" &&
-		Number.isSafeInteger(value) &&
-		value >= MIN_RETENTION_AGE_MS &&
-		value <= MAX_RETENTION_AGE_MS
-	);
+	return isIntegerWithin(value, MIN_RETENTION_AGE_MS, MAX_RETENTION_AGE_MS);
 }
 
 function validLimit(limit: "maxEntries" | "maxBytes", value: number): number {
