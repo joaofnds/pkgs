@@ -110,12 +110,12 @@ export class NatsTopologyStore implements TopologyStore {
 
 	private readonly session: () => JetStreamSession;
 	private readonly replicas: number;
-	private readonly instance: Pick<FlumeInstance, "id" | "clock">;
+	private readonly instance: Pick<FlumeInstance, "id" | "clock" | "random">;
 
 	constructor(props: {
 		readonly session: () => JetStreamSession;
 		readonly replicas: number;
-		readonly instance: Pick<FlumeInstance, "id" | "clock">;
+		readonly instance: Pick<FlumeInstance, "id" | "clock" | "random">;
 	}) {
 		this.session = props.session;
 		this.replicas = props.replicas;
@@ -534,7 +534,7 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	private answered<T>(request: () => Promise<T>): Promise<T> {
-		return untilAnswered(request, this.instance.clock);
+		return untilAnswered(request, this.instance);
 	}
 
 	private async recordStream(): Promise<StreamInfo> {

@@ -766,7 +766,7 @@ describe("NatsBroker", () => {
 			await new NatsTopologyStore({
 				session: () => session,
 				replicas: 1,
-				instance: { id: instanceId, clock: systemClock },
+				instance: { id: instanceId, clock: systemClock, random },
 			}).createPosition(subscription, "new");
 			return instancePositionName({ subscription, instanceId });
 		}
@@ -3114,6 +3114,34 @@ describe("NatsBroker", () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await connectedBroker(new SystemClock(), proxy.url);
 			proxy.refuseNew();
+		it("asks for the record entries no more once its signal aborts, when the server left the last read unanswered", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const { topic } = await declared();
+			const clock = new FakeClock();
+			const broker = await connectedBroker(clock, proxy.url);
+			const idle = clock.pendingTimers;
+			const caller = new AbortController();
+			const reason = new Error("the operator cancelled the redrive");
+			const reading = proxy.stallOn(TOPOLOGY_STREAM);
+			const refusal = broker.parking
+				.redrive(labelPrintOf(topic), { limit: 10 }, frameMover, caller.signal)
+				.catch((error: unknown) => error);
+			await reading;
+			await pollUntil(
+				"the broker waits to repeat the read",
+				() => clock.pendingTimers > idle,
+				10_000,
+				systemClock,
+			);
+
+			caller.abort(reason);
+
+			expect({
+				refusal: await refusal,
+				waiting: clock.pendingTimers - idle,
+			}).toEqual({ refusal: reason, waiting: 0 });
+		});
+
 			proxy.sever();
 			await pollUntil(
 				"the broker reads disconnected",

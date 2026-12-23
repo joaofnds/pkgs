@@ -213,7 +213,7 @@ describe(NatsRetentionSweep, () => {
 		topology = new NatsTopologyStore({
 			session: () => session,
 			replicas: 1,
-			instance: { id: "0123456789abcdef", clock: systemClock },
+			instance: { id: "0123456789abcdef", clock: systemClock, random },
 		});
 		// Reading server time creates the topology stream the sweeps write their records to.
 		await topology.serverTime();

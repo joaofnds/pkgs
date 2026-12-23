@@ -115,7 +115,7 @@ export class NatsBroker implements Broker {
 			replicas: options.replicas,
 			instance,
 		});
-		this.parking = new NatsParkingStore(() => this.open(), instance.clock);
+		this.parking = new NatsParkingStore(() => this.open(), instance);
 		this.retention = new NatsRetentionSweep(() => this.open());
 		this.probe = new GuardedBrokerProbe(
 			options.probe ?? new LoggingBrokerProbe(),
@@ -226,7 +226,10 @@ export class NatsBroker implements Broker {
 		signal: AbortSignal = new AbortController().signal,
 	): Promise<PreparedConsumer> {
 		const session = this.open();
-		const routes = await untilAborted(this.routes(session, sub), signal);
+		const routes = await untilAborted(
+			this.routes(session, sub, signal),
+			signal,
+		);
 		return new NatsConsumer({
 			sub,
 			terms,
@@ -243,19 +246,27 @@ export class NatsBroker implements Broker {
 		});
 	}
 
-	private async routes(session: Session, sub: Subscription): Promise<Routes> {
-		const topic = await this.route(session, sub, {
-			stream: topicStreamName(sub.topic),
-			kind: "waiting",
-		});
+	private async routes(
+		session: Session,
+		sub: Subscription,
+		signal: AbortSignal,
+	): Promise<Routes> {
+		const topic = await this.route(
+			session,
+			sub,
+			{ stream: topicStreamName(sub.topic), kind: "waiting" },
+			signal,
+		);
 		if (sub.delivery === DeliveryMode.Broadcast) return { topic };
 
 		return {
 			topic,
-			redrive: await this.route(session, sub, {
-				stream: redriveStreamName(sub.topic),
-				kind: "ready",
-			}),
+			redrive: await this.route(
+				session,
+				sub,
+				{ stream: redriveStreamName(sub.topic), kind: "ready" },
+				signal,
+			),
 		};
 	}
 
@@ -263,11 +274,12 @@ export class NatsBroker implements Broker {
 		session: Session,
 		sub: Subscription,
 		{ stream, kind }: { readonly stream: string; readonly kind: PullKind },
+		signal: AbortSignal,
 	): Promise<Route> {
-		const { clock, id } = this.instance;
+		const { clock, random, id } = this.instance;
 		const consumer = positionName(sub, id);
 		const lookup = () => session.manager.consumers.info(stream, consumer);
-		await untilAnswered(lookup, clock);
+		await untilAnswered(lookup, { clock, random, signal });
 
 		return {
 			stream,

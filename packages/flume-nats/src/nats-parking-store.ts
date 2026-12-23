@@ -1,6 +1,6 @@
 import {
 	Bytes,
-	Clock,
+	FlumeInstance,
 	ParkedEntry,
 	ParkingPage,
 	ParkingStore,
@@ -42,7 +42,7 @@ const SEQUENCE = /^[1-9][0-9]*$/;
 export class NatsParkingStore implements ParkingStore {
 	constructor(
 		private readonly session: () => JetStreamSession,
-		private readonly clock: Clock,
+		private readonly instance: Pick<FlumeInstance, "clock" | "random">,
 	) {}
 
 	async list(
@@ -86,15 +86,16 @@ export class NatsParkingStore implements ParkingStore {
 		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
 		if (page.after !== undefined) sequenceAfter(page.after);
 
+		const { clock, random } = this.instance;
+		const entryAt = (subject: string) =>
+			untilAnswered(() => readStoredEntry(manager, subject), {
+				clock,
+				random,
+				signal,
+			});
 		rules.admit({
-			topic: await untilAnswered(
-				() => readStoredEntry(manager, topicEntrySubject(subscription.topic)),
-				this.clock,
-			),
-			subscription: await untilAnswered(
-				() => readStoredEntry(manager, subscriptionEntrySubject(subscription)),
-				this.clock,
-			),
+			topic: await entryAt(topicEntrySubject(subscription.topic)),
+			subscription: await entryAt(subscriptionEntrySubject(subscription)),
 		});
 		const messages = await this.stored(subscription, page, signal);
 		const stream = parkingStreamName(subscription.topic);

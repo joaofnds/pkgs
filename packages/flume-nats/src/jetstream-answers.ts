@@ -1,14 +1,14 @@
-import { Clock } from "@joaofnds/flume";
+import { Clock, pause, Random } from "@joaofnds/flume";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import { RequestError, TimeoutError } from "@nats-io/transport-node";
-import { elapsed } from "./elapsed";
+import { jittered } from "./jittered";
 import { foundNoStream } from "./publish-failure";
 
 /** How long a request the cluster does not answer is sent again, as long as a start's default deadline. */
 export const UNANSWERED_FOR_MS = 30_000;
 
-/** How long to wait before a request no leader took is sent again. */
-export const LEADERLESS_DELAY_MS = 250;
+/** The shortest wait before a request the cluster did not answer is sent again. */
+export const RESEND_DELAY_MS = 250;
 
 /** JetStream's "system temporarily unavailable", from a server that knows no leader for what the request names. */
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
@@ -18,20 +18,33 @@ const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
  * answers none about a stream it is still creating, so the instances that
  * start together on a new topic each lose some, and refuses at once while it
  * elects a leader. Each request given here must be one that may run twice.
+ * Rejects with the signal's reason once it aborts, sending the request no more.
  */
 export async function untilAnswered<T>(
 	request: () => Promise<T>,
-	clock: Clock,
+	{
+		clock,
+		random,
+		signal,
+	}: {
+		readonly clock: Clock;
+		readonly random: Random;
+		readonly signal?: AbortSignal;
+	},
 ): Promise<T> {
 	const firstSentAt = clock.monotonicNow();
 	for (;;) {
+		signal?.throwIfAborted();
 		try {
 			return await request();
 		} catch (cause) {
 			if (!wentUnanswered(cause)) throw cause;
 			if (clock.monotonicNow() - firstSentAt >= UNANSWERED_FOR_MS) throw cause;
-			if (foundNoLeader(cause)) await elapsed(LEADERLESS_DELAY_MS, clock);
 		}
+		await pause(jittered(RESEND_DELAY_MS, random), {
+			clock,
+			signals: signal ? [signal] : [],
+		});
 	}
 }
 

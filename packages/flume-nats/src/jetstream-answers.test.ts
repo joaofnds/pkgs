@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { SystemClock } from "@joaofnds/flume";
-import { FakeClock } from "@joaofnds/flume/testing";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import {
@@ -9,9 +9,10 @@ import {
 	TimeoutError,
 } from "@nats-io/transport-node";
 import { rejectionOf } from "../test/rejection-of";
+import { elapsed } from "./elapsed";
 import {
 	isLostWrite,
-	LEADERLESS_DELAY_MS,
+	RESEND_DELAY_MS,
 	UNANSWERED_FOR_MS,
 	unlessMissing,
 	untilAnswered,
@@ -19,6 +20,7 @@ import {
 import { UnansweredRequests } from "./test-support/unanswered-requests";
 
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
+const systemClock = new SystemClock();
 
 function apiError(code: number): JetStreamApiError {
 	return new JetStreamApiError({
@@ -34,35 +36,22 @@ function sendingAgainOn(clock: FakeClock): Promise<void> {
 		"the request waits to be sent again",
 		() => clock.pendingTimers === 1,
 		1_000,
-		new SystemClock(),
+		systemClock,
 	);
 }
 
 describe(untilAnswered, () => {
-	it("sends a request the server left unanswered again at once", async () => {
-		const clock = new FakeClock();
-		const requests = new UnansweredRequests({
-			clock,
-			failure: new TimeoutError(),
-			takesMs: 5_000,
-			failures: 2,
-		});
-
-		const answer = await untilAnswered(requests.send, clock);
-
-		expect({ answer, sentAt: requests.sentAt }).toEqual({
-			answer: "answer",
-			sentAt: [0, 5_000, 10_000],
-		});
-	});
+	const random = new FakeRandom(0.5);
+	const delayMs = RESEND_DELAY_MS * 1.5;
 
 	it.each([
+		{ failed: "that got no answer", failure: new TimeoutError() },
 		{
-			refused: "by a server that knows no leader",
+			failed: "refused by a server that knows no leader",
 			failure: apiError(SYSTEM_TEMPORARILY_UNAVAILABLE),
 		},
 		{
-			refused: "for want of a server that leads its stream",
+			failed: "refused for want of a server that leads its stream",
 			failure: new Error("jetstream is not enabled", {
 				cause: new RequestError("request failed", {
 					cause: new NoRespondersError("flume_topology.topic.orders"),
@@ -70,19 +59,23 @@ describe(untilAnswered, () => {
 			}),
 		},
 	])(
-		"waits before it sends a request refused $refused again",
+		"waits a random share longer than the shortest delay before it sends a request $failed again",
 		async ({ failure }) => {
 			const clock = new FakeClock();
 			const requests = new UnansweredRequests({ clock, failure, failures: 1 });
 
-			const answer = untilAnswered(requests.send, clock);
+			const answer = untilAnswered(requests.send, { clock, random });
 			await sendingAgainOn(clock);
-			clock.advance(LEADERLESS_DELAY_MS);
+			clock.advance(delayMs - 1);
+			await elapsed(0, systemClock);
+			const sentEarly = requests.sentAt.length - 1;
+			clock.advance(1);
 
-			expect({ answer: await answer, sentAt: requests.sentAt }).toEqual({
-				answer: "answer",
-				sentAt: [0, LEADERLESS_DELAY_MS],
-			});
+			expect({
+				answer: await answer,
+				sentEarly,
+				sentAt: requests.sentAt,
+			}).toEqual({ answer: "answer", sentEarly: 0, sentAt: [0, delayMs] });
 		},
 	);
 
@@ -95,11 +88,18 @@ describe(untilAnswered, () => {
 			takesMs: UNANSWERED_FOR_MS / 2,
 		});
 
-		const rejection = await rejectionOf(untilAnswered(requests.send, clock));
+		const rejection = rejectionOf(
+			untilAnswered(requests.send, { clock, random }),
+		);
+		await sendingAgainOn(clock);
+		clock.advance(delayMs);
 
-		expect({ rejection, sentAt: requests.sentAt }).toEqual({
+		expect({
+			rejection: await rejection,
+			sentAt: requests.sentAt,
+		}).toEqual({
 			rejection: failure,
-			sentAt: [0, UNANSWERED_FOR_MS / 2],
+			sentAt: [0, UNANSWERED_FOR_MS / 2 + delayMs],
 		});
 	});
 
@@ -108,11 +108,57 @@ describe(untilAnswered, () => {
 		const failure = apiError(JetStreamApiCodes.StreamNotFound);
 		const requests = new UnansweredRequests({ clock, failure });
 
-		const rejection = await rejectionOf(untilAnswered(requests.send, clock));
+		const rejection = await rejectionOf(
+			untilAnswered(requests.send, { clock, random }),
+		);
 
 		expect({ rejection, sentAt: requests.sentAt }).toEqual({
 			rejection: failure,
 			sentAt: [0],
+		});
+	});
+
+	it("rejects with its signal's reason once the signal aborts, sending the request no more", async () => {
+		const clock = new FakeClock();
+		const requests = new UnansweredRequests({
+			clock,
+			failure: new TimeoutError(),
+		});
+		const caller = new AbortController();
+		const reason = new Error("the caller gave up");
+		const rejection = rejectionOf(
+			untilAnswered(requests.send, { clock, random, signal: caller.signal }),
+		);
+		await sendingAgainOn(clock);
+
+		caller.abort(reason);
+
+		expect({
+			rejection: await rejection,
+			sentAt: requests.sentAt,
+			pendingTimers: clock.pendingTimers,
+		}).toEqual({ rejection: reason, sentAt: [0], pendingTimers: 0 });
+	});
+
+	it("sends nothing for a signal that has already aborted", async () => {
+		const clock = new FakeClock();
+		const requests = new UnansweredRequests({
+			clock,
+			failure: new TimeoutError(),
+		});
+		const reason = new Error("the caller gave up");
+
+		const rejection = await rejectionOf(
+			untilAnswered(requests.send, {
+				clock,
+				random,
+				signal: AbortSignal.abort(reason),
+			}),
+		);
+
+		expect({ rejection, sentAt: requests.sentAt }).toEqual({
+			rejection: reason,
+			sentAt: [],
 		});
 	});
 });
