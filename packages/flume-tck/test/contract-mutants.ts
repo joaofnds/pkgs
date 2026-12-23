@@ -55,6 +55,7 @@ import { PublishesUnderFreshIds } from "./mutants/publishes-under-fresh-ids";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
 import { ReadsEveryRouteAsTopic } from "./mutants/reads-every-route-as-topic";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
+import { ReconcilesNoPositions } from "./mutants/reconciles-no-positions";
 import { ReconcilesNoTopics } from "./mutants/reconciles-no-topics";
 import { RecordsNoLosses } from "./mutants/records-no-losses";
 import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
@@ -351,6 +352,11 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		failsOn:
 			"every extension the paused holder makes once it resumes finds the delivery fenced",
 	},
+	"hands a paused holder's delivery over once the lease a reconcile shortened ends":
+		{
+			decorator: () => (healthy) => new ReconcilesNoPositions(healthy),
+			failsOn: "another instance claims the delivery once its lease ends",
+		},
 	"acknowledges what a holder paused past its lease finished": {
 		decorator: () => (healthy) => new DropsAcknowledgementOnceFenced(healthy),
 		failsOn: "the broker holds no delivery of charge pending",

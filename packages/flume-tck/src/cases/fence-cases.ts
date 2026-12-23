@@ -7,6 +7,8 @@ import { Gate } from "../gate";
 import { HolderPause } from "../holder-pause";
 import { listed } from "../listed";
 
+const LONG_LEASE_MS = 60_000;
+
 type Outcome = "succeeds" | "fails" | "parks";
 
 interface Run {
@@ -52,13 +54,24 @@ class GatedHolder {
 	}
 }
 
+function registered(
+	fixture: ContractFixture,
+	app: Flume,
+	{
+		handler,
+		leaseMs,
+	}: { readonly handler: EventHandler; readonly leaseMs: number },
+): void {
+	app.topic(fixture.topic);
+	app.on(fixture.topic, "charge", handler, { leaseMs, slots: 1 });
+}
+
 async function started(
 	fixture: ContractFixture,
 	app: Flume,
 	handler: EventHandler,
 ): Promise<void> {
-	app.topic(fixture.topic);
-	app.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS, slots: 1 });
+	registered(fixture, app, { handler, leaseMs: MIN_LEASE_MS });
 	await app.start();
 }
 
@@ -132,6 +145,34 @@ export const fenceCases = {
 				claim: "the paused holder's hand-back finds the delivery fenced",
 				actual: holder.pause.handBacks.items,
 				expected: ["fenced"],
+			});
+		},
+
+	"hands a paused holder's delivery over once the lease a reconcile shortened ends":
+		async (fixture: ContractFixture) => {
+			const earlier = fixture.instance();
+			registered(fixture, earlier, {
+				handler: fixture.handler(),
+				leaseMs: LONG_LEASE_MS,
+			});
+			await earlier.declare();
+			const reconciling = fixture.instance();
+			registered(fixture, reconciling, {
+				handler: fixture.handler(),
+				leaseMs: MIN_LEASE_MS,
+			});
+			await reconciling.declare({ reconcile: true });
+
+			const holder = await pausedWhileAnotherInstanceClaims(fixture);
+
+			assertClaim({
+				claim:
+					"the claiming instance runs the delivery as attempt 2 once the reconciled lease has passed",
+				actual: holder.runs.items,
+				expected: [
+					{ holder: "paused", deliveryCount: 1 },
+					{ holder: "claiming", deliveryCount: 2 },
+				],
 			});
 		},
 
