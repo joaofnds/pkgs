@@ -10,14 +10,14 @@ export async function trimAcknowledged(
 	control: RedisConnection,
 	stream: string,
 	withoutGroups: "everything" | "nothing",
-	signal?: AbortSignal,
+	signal: AbortSignal,
 ): Promise<void> {
 	const bound = await acknowledgedBound(control, stream, withoutGroups);
 	if (bound === undefined) return;
 
 	const id = bound.toString();
 
-	while (!signal?.aborted) {
+	do {
 		const removed = await control.xTrim(stream, "MINID", id, {
 			strategyModifier: "~",
 			LIMIT: TRIM_STEP,
@@ -27,7 +27,7 @@ export async function trimAcknowledged(
 		await control.xTrim(stream, "MINID", id);
 
 		return;
-	}
+	} while (!signal.aborted);
 }
 
 async function acknowledgedBound(

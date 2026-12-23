@@ -7,6 +7,7 @@ import {
 } from "../src/acknowledged-trim";
 import { RedisConnection } from "../src/redis-connection";
 import { acknowledgedTrimKey, topicStreamKey } from "../src/redis-keys";
+import { CHUNK_ENTRIES } from "../src/sweep-chunk";
 import { afterGroupsRead } from "./support/after-groups-read";
 import { billingSubscription } from "./support/billing-subscription";
 import { chargeOf } from "./support/charge-of";
@@ -16,6 +17,7 @@ import { heldAtGroupsRead } from "./support/held-at-groups-read";
 import { InspectedServer } from "./support/inspected-server";
 import { OpenedConnections } from "./support/opened-connections";
 import { OpenedTrims } from "./support/opened-trims";
+import { DEFAULT_NODES, storeInNodes } from "./support/store-in-nodes";
 import { uniqueTopic } from "./support/unique-topic";
 
 const FIVE_MINUTES_MS = 5 * 60_000;
@@ -258,6 +260,27 @@ describe(AcknowledgedTrim, () => {
 			const { clock } = await trims.run({ control, topic, stream });
 
 			expect(clock.pendingTimers).toBe(0);
+		});
+	});
+
+	describe("when stopped while it removes a backlog", () => {
+		it("removes no chunk after the one it is at", async () => {
+			const topic = uniqueTopic();
+			const stream = topicStreamKey(topic);
+			await storeInNodes(server.client, DEFAULT_NODES, {
+				stream,
+				count: CHUNK_ENTRIES + 200,
+			});
+			const held = heldAtGroupsRead(control);
+			const { trim } = trims.open({ control: held.connection, topic, stream });
+			trim.acknowledged();
+			await held.reached;
+
+			const stopped = trim.stop();
+			held.release();
+			await stopped;
+
+			expect(await control.xLen(stream)).toBe(200);
 		});
 	});
 

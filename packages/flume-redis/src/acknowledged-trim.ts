@@ -25,7 +25,7 @@ export class AcknowledgedTrim {
 	private lastRunAtMs?: number;
 	private trailing?: CancelTimer;
 	private runs: Promise<void> = Promise.resolve();
-	private stopped = false;
+	private readonly stopping = new AbortController();
 	private readonly permissions: SweepPermissions;
 
 	private readonly control: RedisConnection;
@@ -46,7 +46,7 @@ export class AcknowledgedTrim {
 	}
 
 	acknowledged(): void {
-		if (this.stopped || this.trailing !== undefined) return;
+		if (this.stopping.signal.aborted || this.trailing !== undefined) return;
 
 		const sinceMs =
 			this.lastRunAtMs === undefined
@@ -68,7 +68,7 @@ export class AcknowledgedTrim {
 	}
 
 	async stop(): Promise<void> {
-		this.stopped = true;
+		this.stopping.abort();
 		this.trailing?.();
 		this.trailing = undefined;
 		await this.runs;
@@ -103,7 +103,12 @@ export class AcknowledgedTrim {
 			return;
 		}
 
-		await trimAcknowledged(this.control, this.stream, this.withoutGroups);
+		await trimAcknowledged(
+			this.control,
+			this.stream,
+			this.withoutGroups,
+			this.stopping.signal,
+		);
 	}
 
 	private async claim(): Promise<"claimed" | "held" | "unclaimed"> {

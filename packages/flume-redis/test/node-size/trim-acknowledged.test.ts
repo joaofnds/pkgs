@@ -7,6 +7,7 @@ import { OpenedConnections } from "../support/opened-connections";
 import { ONE_NODE, storeInNodes } from "../support/store-in-nodes";
 
 const random = new SystemRandom();
+const unlimited = new AbortController().signal;
 
 describe(trimAcknowledged, () => {
 	const connections = new OpenedConnections();
@@ -28,7 +29,7 @@ describe(trimAcknowledged, () => {
 		await storeInNodes(server.client, ONE_NODE, { stream, count: 10_100 });
 		await server.client.xGroupCreate(stream, "billing:charge", "10050-0");
 
-		await trimAcknowledged(control, stream, "nothing");
+		await trimAcknowledged(control, stream, "nothing", unlimited);
 
 		const [first] = await server.streams.ids(stream);
 
