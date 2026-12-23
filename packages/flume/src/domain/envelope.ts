@@ -24,7 +24,11 @@ export class Envelope {
 	readonly dispatchedAt: Date;
 	readonly payload: Uint8Array;
 
-	constructor(props: { id: EventId; dispatchedAt: Date; payload: Uint8Array }) {
+	constructor(props: {
+		readonly id: EventId;
+		readonly dispatchedAt: Date;
+		readonly payload: Uint8Array;
+	}) {
 		if (Number.isNaN(props.dispatchedAt.getTime()))
 			throw new InvalidEnvelopeError("timestamp");
 

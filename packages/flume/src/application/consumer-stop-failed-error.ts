@@ -2,7 +2,11 @@ export class ConsumerStopFailedError extends Error {
 	readonly topic: string;
 	readonly subscription: string;
 
-	constructor(props: { topic: string; subscription: string; cause: unknown }) {
+	constructor(props: {
+		readonly topic: string;
+		readonly subscription: string;
+		readonly cause: unknown;
+	}) {
 		super(
 			`the consumer for topic "${props.topic}" and subscription "${props.subscription}" failed to stop`,
 			{ cause: props.cause },

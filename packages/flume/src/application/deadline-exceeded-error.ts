@@ -12,7 +12,10 @@ export class DeadlineExceededError extends Error {
 	readonly operation: DeadlineOperation;
 	readonly deadlineMs: number;
 
-	constructor(props: { operation: DeadlineOperation; deadlineMs: number }) {
+	constructor(props: {
+		readonly operation: DeadlineOperation;
+		readonly deadlineMs: number;
+	}) {
 		super(`${props.operation} did not finish within ${props.deadlineMs} ms`);
 		this.name = "DeadlineExceededError";
 		this.operation = props.operation;

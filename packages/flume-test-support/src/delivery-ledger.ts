@@ -61,9 +61,9 @@ export class DeliveryLedger {
 	private violation?: LedgerEvidenceError;
 
 	constructor(props: {
-		clock: Clock;
-		random: Random;
-		storedEvents: StoredEvents;
+		readonly clock: Clock;
+		readonly random: Random;
+		readonly storedEvents: StoredEvents;
 	}) {
 		this.clock = props.clock;
 		this.random = props.random;
@@ -72,9 +72,9 @@ export class DeliveryLedger {
 	}
 
 	instance(props: {
-		namespace: string;
-		broker: BrokerFactory;
-		codec: Codec;
+		readonly namespace: string;
+		readonly broker: BrokerFactory;
+		readonly codec: Codec;
 	}): LedgerInstance {
 		const flume = new Flume({
 			namespace: props.namespace,

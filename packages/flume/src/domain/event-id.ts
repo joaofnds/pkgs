@@ -8,7 +8,13 @@ export class EventId {
 	readonly producer: string;
 	readonly value: string;
 
-	constructor({ producer, value }: { producer: string; value: string }) {
+	constructor({
+		producer,
+		value,
+	}: {
+		readonly producer: string;
+		readonly value: string;
+	}) {
 		validateName(producer, "namespace");
 		EventId.validateId(value);
 

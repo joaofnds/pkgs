@@ -10,7 +10,7 @@ const JITTER_LOWER_FRACTION = 0.5;
 export class RetryPolicy {
 	readonly maxAttempts: number;
 
-	constructor({ maxAttempts }: { maxAttempts: number }) {
+	constructor({ maxAttempts }: { readonly maxAttempts: number }) {
 		if (!isMaxAttempts(maxAttempts))
 			throw new InvalidDeclarationError({
 				field: "subscription.maxAttempts",
@@ -44,9 +44,9 @@ export function retryDelayMs({
 	leaseMs,
 	jitter,
 }: {
-	deliveryCount: number;
-	leaseMs: number;
-	jitter: number;
+	readonly deliveryCount: number;
+	readonly leaseMs: number;
+	readonly jitter: number;
 }): number {
 	const nominal = Math.min(
 		leaseMs,

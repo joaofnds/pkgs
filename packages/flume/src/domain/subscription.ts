@@ -32,17 +32,17 @@ export class Subscription {
 	readonly slots: number;
 
 	constructor(props: {
-		topic: Topic;
-		namespace: string;
-		name: string;
-		handler: EventHandler;
-		retry: RetryPolicy;
-		delivery: DeliveryMode;
-		from?: SubscriptionStart;
-		slots?: number;
-		leaseMs?: number;
-		handlerDeadlineMs?: number;
-		parkingAgeMs?: number;
+		readonly topic: Topic;
+		readonly namespace: string;
+		readonly name: string;
+		readonly handler: EventHandler;
+		readonly retry: RetryPolicy;
+		readonly delivery: DeliveryMode;
+		readonly from?: SubscriptionStart;
+		readonly slots?: number;
+		readonly leaseMs?: number;
+		readonly handlerDeadlineMs?: number;
+		readonly parkingAgeMs?: number;
 	}) {
 		validateName(props.name, "subscription");
 		validateName(props.namespace, "namespace");

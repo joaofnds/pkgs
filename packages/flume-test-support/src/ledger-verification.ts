@@ -14,7 +14,7 @@ export class LedgerVerification {
 	constructor(
 		private readonly clock: Clock,
 		private readonly missing: () => MissingEvents,
-		bounds: { within: number; quietFor: number },
+		bounds: { readonly within: number; readonly quietFor: number },
 	) {
 		this.quietFor = bounds.quietFor;
 		this.cancelDeadline = clock.after(bounds.within, () => this.expire());

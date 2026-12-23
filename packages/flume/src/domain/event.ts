@@ -12,11 +12,11 @@ export class Event<T = unknown> {
 	readonly dispatchedAt: Date;
 
 	constructor(props: {
-		topic: Topic;
-		payload: T;
-		id: EventId;
-		deliveryCount: number;
-		dispatchedAt: Date;
+		readonly topic: Topic;
+		readonly payload: T;
+		readonly id: EventId;
+		readonly deliveryCount: number;
+		readonly dispatchedAt: Date;
 	}) {
 		requireDeliveryCount(props.deliveryCount);
 

@@ -4,7 +4,11 @@ import { route } from "./route";
 
 export function deliverPublished(
 	broker: FakeBroker,
-	options: { sub?: Subscription; from?: string; index?: number } = {},
+	options: {
+		readonly sub?: Subscription;
+		readonly from?: string;
+		readonly index?: number;
+	} = {},
 ) {
 	const sub = options.sub ?? route();
 	const { body } = broker.publishedTo(options.from ?? sub.topic)[

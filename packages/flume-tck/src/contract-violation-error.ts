@@ -5,7 +5,11 @@ export class ContractViolationError extends Error {
 	readonly actual: unknown;
 	readonly expected: unknown;
 
-	constructor(props: { claim: string; actual: unknown; expected: unknown }) {
+	constructor(props: {
+		readonly claim: string;
+		readonly actual: unknown;
+		readonly expected: unknown;
+	}) {
 		super(
 			`${props.claim}: expected ${inspect(props.expected)}, received ${inspect(props.actual)}`,
 		);

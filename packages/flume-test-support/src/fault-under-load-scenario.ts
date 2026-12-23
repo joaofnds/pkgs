@@ -143,9 +143,9 @@ class FaultUnderLoadRun {
 		delivery,
 		journal,
 	}: {
-		name: string;
-		delivery: DeliveryMode;
-		journal: EffectJournal;
+		readonly name: string;
+		readonly delivery: DeliveryMode;
+		readonly journal: EffectJournal;
 	}): LedgerDestination {
 		return subscribeEffects({
 			ledger: this.ledger,

@@ -10,10 +10,10 @@ import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "./test-support/throwing-broker-probe";
 
 const calls: {
-	call: string;
+	readonly call: string;
 	invoke: (probe: GuardedBrokerProbe) => void;
 	recorded: (delegate: RecordingBrokerProbe) => unknown;
-	expected: unknown;
+	readonly expected: unknown;
 }[] = [
 	{
 		call: "connected",

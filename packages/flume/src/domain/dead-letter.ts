@@ -174,7 +174,10 @@ export class DeadLetter {
 	readonly eventId?: EventId;
 	private readonly metadata: Uint8Array;
 
-	constructor(props: { body: Uint8Array; details: ParkingDetails }) {
+	constructor(props: {
+		readonly body: Uint8Array;
+		readonly details: ParkingDetails;
+	}) {
 		validateDetails(props.details);
 
 		if (readable(props.details.source))

@@ -1,8 +1,8 @@
 import { Server } from "@nats-io/transport-node";
 
 export function dialledServer(props: {
-	reconnects: number;
-	didConnect: boolean;
+	readonly reconnects: number;
+	readonly didConnect: boolean;
 }): Server {
 	return {
 		hostname: "127.0.0.1",

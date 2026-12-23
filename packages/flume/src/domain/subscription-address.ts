@@ -6,7 +6,11 @@ export class SubscriptionAddress {
 	readonly namespace: string;
 	readonly name: string;
 
-	constructor(props: { topic: Topic; namespace: string; name: string }) {
+	constructor(props: {
+		readonly topic: Topic;
+		readonly namespace: string;
+		readonly name: string;
+	}) {
 		const { topic, namespace, name } = props;
 
 		validateName(name, "subscription");

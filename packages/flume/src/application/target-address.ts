@@ -7,7 +7,7 @@ import { TopologyTarget } from "./topology-target";
 
 export function targetAddress(
 	target: TopologyTarget,
-	{ field, namespace }: { field: string; namespace: string },
+	{ field, namespace }: { readonly field: string; readonly namespace: string },
 ): TopologyEntryAddress {
 	const { topic: topicName, subscription, ...unsupported } = target;
 

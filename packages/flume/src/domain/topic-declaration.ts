@@ -16,10 +16,10 @@ export class TopicDeclaration {
 	readonly deduplicationWindowMs: number;
 
 	constructor(props: {
-		topic: Topic;
-		owner: string;
-		retention: Retention;
-		deduplicationWindowMs?: number;
+		readonly topic: Topic;
+		readonly owner: string;
+		readonly retention: Retention;
+		readonly deduplicationWindowMs?: number;
 	}) {
 		const { topic, owner, retention } = props;
 
