@@ -558,7 +558,7 @@ describe("NatsBroker", () => {
 			);
 		});
 
-		it("reports a connection that fails after its signal aborted to its broker probe", async () => {
+		it("reports a dial that fails after its signal aborted as a failed dial", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			proxy.holdNew();
 			const probe = new RecordingBrokerProbe();
@@ -583,11 +583,44 @@ describe("NatsBroker", () => {
 			proxy.close();
 
 			await pollUntil(
-				"the broker probe hears of the failed connection",
-				() => probe.abandonedConnectionFailures.length === 1,
+				"the broker probe hears of the failed dial",
+				() => probe.dialFailures.length === 1,
 				5_000,
 				systemClock,
 			);
+			expect(probe.abandonedConnectionFailures).toEqual([]);
+		});
+
+		it("reports a late connection it could not close", async () => {
+			const refusal = new Error("the close failed");
+			const probe = new RecordingBrokerProbe();
+			const broker = new NatsBroker(
+				createFlumeInstance({ clock: new SystemClock(), random }),
+				{ servers: [brokerUrl()], replicas: 1, probe },
+				async (options) => {
+					const connection = await connect(options);
+					const close = connection.close.bind(connection);
+					connection.close = async () => {
+						await close();
+						throw refusal;
+					};
+					return connection;
+				},
+			);
+			const dial = new AbortController();
+			const connecting = rejectionOf(broker.connect(dial.signal));
+
+			dial.abort();
+			await connecting;
+			await broker.close(new AbortController().signal);
+
+			expect({
+				abandoned: probe.abandonedConnectionFailures,
+				dials: probe.dialFailures,
+			}).toEqual({
+				abandoned: [expect.objectContaining({ message: refusal.message })],
+				dials: [],
+			});
 		});
 
 		it("rejects a connect overtaken by a close and closes its connection once it arrives", async () => {

@@ -318,8 +318,13 @@ export class NatsBroker implements Broker {
 
 	private closeOnArrival(dialled: Promise<Session>): void {
 		const closing = dialled
-			.then((late) => late.connection.close())
-			.catch((cause: unknown) => this.probe.abandonedConnectionFailed(cause))
+			.then(
+				(late) =>
+					late.connection
+						.close()
+						.catch((cause) => this.probe.abandonedConnectionFailed(cause)),
+				(cause) => this.probe.dialFailed(cause),
+			)
 			.finally(() => this.lateDials.delete(closing));
 		this.lateDials.add(closing);
 	}
