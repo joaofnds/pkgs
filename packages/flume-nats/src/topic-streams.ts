@@ -26,8 +26,7 @@ import {
 } from "./nats-names";
 import { RecordStream } from "./record-stream";
 import { SharedStreams } from "./shared-streams";
-
-const UNLIMITED = -1;
+import { UNLIMITED } from "./unlimited";
 
 const TOPIC_STREAM_FIELDS = [
 	"storage",

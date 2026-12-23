@@ -1,9 +1,9 @@
 import { BrokerSetting, PositionResource, Subscription } from "@joaofnds/flume";
 import { AckPolicy, ConsumerConfig, ConsumerInfo } from "@nats-io/jetstream";
 import { millis, nanos } from "@nats-io/transport-node";
+import { UNLIMITED } from "./unlimited";
 
 const UNSET = "unset";
-const UNLIMITED = -1;
 
 const POSITION_FIELDS = [
 	"ack_policy",
