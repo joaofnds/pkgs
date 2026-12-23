@@ -1,10 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import {
-	Flume,
-	PermanentFailure,
-	SystemClock,
-	SystemRandom,
-} from "@joaofnds/flume";
+import { describe, expect, it } from "bun:test";
+import { PermanentFailure, SystemClock, SystemRandom } from "@joaofnds/flume";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { failoverScenario, pollUntil } from "@joaofnds/flume-test-support";
 import { redisBroker } from "../src/index";
@@ -29,27 +24,9 @@ const MOVES_WITHIN_MS = CHECK_INTERVAL_MS + 5_000;
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 
-describe("RedisBroker across a failover", () => {
-	let servers: FailoverServers;
-	let flumes: Flume[] = [];
-
-	beforeEach(async () => {
-		servers = await FailoverServers.start(random, systemClock);
-	}, 120_000);
-
-	afterEach(async () => {
-		const stops = await Promise.allSettled(flumes.map((flume) => flume.stop()));
-		flumes = [];
-		await servers[Symbol.asyncDispose]();
-
-		const failures = stops.flatMap((stop) =>
-			stop.status === "rejected" ? [stop.reason] : [],
-		);
-		if (failures.length > 0)
-			throw new AggregateError(failures, "an instance failed to stop");
-	});
-
+describe.concurrent("RedisBroker across a failover", () => {
 	it("resumes consumption on the promoted replica, which delivers the held event again and fences its paused holder", async () => {
+		await using servers = await FailoverServers.start(random, systemClock);
 		const holderEndpoint = await servers.endpoint();
 		const claimantEndpoint = await servers.endpoint();
 
@@ -90,6 +67,8 @@ describe("RedisBroker across a failover", () => {
 	}, 180_000);
 
 	it("moves to the promoted replica when the primary it was connected to is demoted with its connections left open", async () => {
+		await using servers = await FailoverServers.start(random, systemClock);
+		await using running = new AsyncDisposableStack();
 		const endpoint = await servers.endpoint();
 		const topic = `orders.${random.id()}`;
 		const flume = billingInstance({
@@ -97,7 +76,7 @@ describe("RedisBroker across a failover", () => {
 			url: endpoint.url,
 			probe: new FakeProbe(),
 		});
-		flumes.push(flume);
+		running.defer(() => flume.stop());
 		const charge = new RecordingHandler();
 		flume.on(topic, "charge", charge);
 		await flume.start();
@@ -120,6 +99,8 @@ describe("RedisBroker across a failover", () => {
 	}, 120_000);
 
 	it("refuses every emit for memory across the failover, and accepts emits within a guard read of memory on the promoted replica falling below the threshold", async () => {
+		await using servers = await FailoverServers.start(random, systemClock);
+		await using running = new AsyncDisposableStack();
 		const endpoint = await servers.endpoint();
 		const topic = `orders.${random.id()}`;
 		const flume = billingInstance({
@@ -127,7 +108,7 @@ describe("RedisBroker across a failover", () => {
 			url: endpoint.url,
 			probe: new FakeProbe(),
 		});
-		flumes.push(flume);
+		running.defer(() => flume.stop());
 		await flume.start();
 		await flume.emit(topic, 1);
 		const promotedMaxmemory = await servers.fillMemory();
@@ -166,6 +147,8 @@ describe("RedisBroker across a failover", () => {
 	}, 120_000);
 
 	it("parks a failing delivery on the promoted replica while it refuses emits for memory", async () => {
+		await using servers = await FailoverServers.start(random, systemClock);
+		await using running = new AsyncDisposableStack();
 		const endpoint = await servers.endpoint();
 		const topic = `orders.${random.id()}`;
 		const flumeProbe = new FakeProbe();
@@ -174,7 +157,7 @@ describe("RedisBroker across a failover", () => {
 			url: endpoint.url,
 			probe: flumeProbe,
 		});
-		flumes.push(flume);
+		running.defer(() => flume.stop());
 		const charging = Promise.withResolvers<void>();
 		const fails = Promise.withResolvers<void>();
 		flume.on(topic, "charge", {
