@@ -91,7 +91,7 @@ describe(RedisBroker, () => {
 			}).toEqual({ states: ["running"], handled: [1] });
 		});
 
-		it("starts with the broadcast subscription whose position the server refuses waiting, runs the others, and runs it once memory falls", async () => {
+		it("starts with the broadcast subscription whose position the server refuses waiting, and runs the others", async () => {
 			const topic = `orders.${random.id()}`;
 			const deploy = instances.open();
 			deploy.topic(topic);
@@ -104,17 +104,16 @@ describe(RedisBroker, () => {
 				},
 			);
 			await deploy.declare();
-			await using memory = await server.faults.overMaxmemory();
+			await using _ = await server.faults.overMaxmemory();
 			const app = instances.open();
 			app.topic(topic);
 			const charge = app.on(
 				{ topic, subscription: "charge" },
 				new RecordingHandler(),
 			);
-			const refreshed = new RecordingHandler();
 			const refresh = app.on(
 				{ topic, subscription: "refresh-cache" },
-				refreshed,
+				new RecordingHandler(),
 				{
 					delivery: DeliveryMode.Broadcast,
 				},
@@ -127,7 +126,33 @@ describe(RedisBroker, () => {
 				5_000,
 				systemClock,
 			);
-			const whileRefused = refresh.state;
+
+			expect(refresh.state).toEqual({ status: "starting" });
+		});
+
+		it("runs the broadcast subscription whose position the server refused once memory falls", async () => {
+			const topic = `orders.${random.id()}`;
+			const deploy = instances.open();
+			deploy.topic(topic);
+			deploy.on(
+				{ topic, subscription: "refresh-cache" },
+				new RecordingHandler(),
+				{
+					delivery: DeliveryMode.Broadcast,
+				},
+			);
+			await deploy.declare();
+			await using memory = await server.faults.overMaxmemory();
+			const app = instances.open();
+			app.topic(topic);
+			const refreshed = new RecordingHandler();
+			const refresh = app.on(
+				{ topic, subscription: "refresh-cache" },
+				refreshed,
+				{ delivery: DeliveryMode.Broadcast },
+			);
+			await app.start();
+
 			await memory.end();
 			await pollUntil(
 				"the broadcast subscription runs",
@@ -143,13 +168,7 @@ describe(RedisBroker, () => {
 				systemClock,
 			);
 
-			expect({
-				whileRefused,
-				handled: refreshed.events.map((event) => event.payload),
-			}).toEqual({
-				whileRefused: { status: "starting" },
-				handled: [1],
-			});
+			expect(refreshed.events.map((event) => event.payload)).toEqual([1]);
 		});
 
 		it("refuses a first declaration with reason memory and writes nothing", async () => {

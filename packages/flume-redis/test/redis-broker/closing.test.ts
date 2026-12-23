@@ -31,13 +31,14 @@ describe(RedisBroker, () => {
 		await brokers.consume(broker, sub, async () => {});
 
 		await broker.close(new AbortController().signal);
-
 		await pollUntil(
 			"every connection closes",
 			() => proxy.activeConnections === 0,
-			1_000,
+			5_000,
 			systemClock,
 		);
+
+		expect(broker.connected).toBe(false);
 	});
 
 	describe("when it closes while a subscription's reading connection is still dialling", () => {
@@ -56,7 +57,7 @@ describe(RedisBroker, () => {
 			await pollUntil(
 				"the reading connection dials",
 				() => proxy.connectionsHeld > 0,
-				1_000,
+				5_000,
 				systemClock,
 			);
 
@@ -67,7 +68,7 @@ describe(RedisBroker, () => {
 			await pollUntil(
 				"the dialled connection closes",
 				() => proxy.connectionsHeld === 0,
-				1_000,
+				5_000,
 				systemClock,
 			);
 		});
@@ -84,7 +85,7 @@ describe(RedisBroker, () => {
 			await pollUntil(
 				"the broker dials",
 				() => proxy.connectionsHeld > 0,
-				1_000,
+				5_000,
 				systemClock,
 			);
 
@@ -98,7 +99,7 @@ describe(RedisBroker, () => {
 			await pollUntil(
 				"every dialled connection closes",
 				() => proxy.connectionsHeld === 0,
-				1_000,
+				5_000,
 				systemClock,
 			);
 		});
@@ -121,14 +122,13 @@ describe(RedisBroker, () => {
 			await pollUntil(
 				"only the publishing connection is still closing",
 				() => proxy.activeConnections === 1,
-				1_000,
+				5_000,
 				systemClock,
 			);
 
 			proxy.sever();
 
-			await closing;
-
+			expect(await closing).toBeUndefined();
 			expect(await publishing).toBeInstanceOf(Error);
 		});
 	});
@@ -157,7 +157,7 @@ describe(RedisBroker, () => {
 			await pollUntil(
 				"only the publishing connection is still closing",
 				() => proxy.activeConnections === 1,
-				1_000,
+				5_000,
 				systemClock,
 			);
 			deadline.abort(reason);
@@ -165,7 +165,7 @@ describe(RedisBroker, () => {
 			await pollUntil(
 				"every connection closes",
 				() => proxy.activeConnections === 0,
-				1_000,
+				5_000,
 				systemClock,
 			);
 

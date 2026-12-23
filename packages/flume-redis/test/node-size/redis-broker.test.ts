@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { observedFailure } from "@joaofnds/flume-test-support";
+import { observedFailure, rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { UnsupportedNodeSizeError } from "../../src/unsupported-node-size-error";
@@ -41,9 +41,9 @@ describe(RedisBroker, () => {
 		});
 		const broker = brokers.build({ probe: new RecordingBrokerProbe() });
 
-		const refusal = await broker
-			.connect(new AbortController().signal)
-			.catch((reason: unknown) => reason);
+		const refusal = await rejectionOf(
+			broker.connect(new AbortController().signal),
+		);
 
 		expect(refusal).toEqual(
 			expect.objectContaining({

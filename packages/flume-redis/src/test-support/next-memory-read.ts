@@ -1,11 +1,9 @@
 import { FakeClock } from "@joaofnds/flume/testing";
-import { MEMORY_READ_INTERVAL_MS } from "../redis-memory-guard";
+import { nextTurn } from "@joaofnds/flume-test-support";
 
-const MICROTASKS_A_READ_TAKES = 10;
+const SECOND_MS = 1_000;
 
 export async function nextMemoryRead(clock: FakeClock): Promise<void> {
-	clock.advance(MEMORY_READ_INTERVAL_MS);
-
-	for (let turn = 0; turn < MICROTASKS_A_READ_TAKES; turn += 1)
-		await Promise.resolve();
+	clock.advance(SECOND_MS);
+	await nextTurn();
 }

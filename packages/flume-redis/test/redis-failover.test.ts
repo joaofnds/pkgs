@@ -8,7 +8,6 @@ import {
 } from "@joaofnds/flume-test-support";
 import { RedisBroker, redisBroker } from "../src/redis-broker";
 import { CHECK_INTERVAL_MS } from "../src/redis-liveness";
-import { MEMORY_READ_INTERVAL_MS } from "../src/redis-memory-guard";
 import { BillingInstances } from "./support/billing-instances";
 import { EmitOutcomes } from "./support/emit-outcomes";
 import { FailoverServers } from "./support/failover-servers";
@@ -18,7 +17,7 @@ import { REFUSAL_WITHIN_MS, refusedWithin } from "./support/refused-within";
 import { deliveryCountIn, settledIn } from "./support/replica-reads";
 
 const LEASE_MS = 5_000;
-const OUTAGE_ACROSS_A_GUARD_READ_MS = 2 * MEMORY_READ_INTERVAL_MS;
+const OUTAGE_ACROSS_A_GUARD_READ_MS = 2_000;
 const GUARD_READS_PROMOTED_WITHIN_MS = 30_000;
 const MOVES_WITHIN_MS = CHECK_INTERVAL_MS + 5_000;
 
@@ -74,7 +73,7 @@ describe(RedisBroker, () => {
 			});
 		}, 180_000);
 
-		it("refuses every emit for memory across the failover, and accepts emits within a guard read of memory falling on the promoted replica", async () => {
+		it("refuses every emit for memory across the failover", async () => {
 			await using servers = await FailoverServers.start(random, systemClock);
 			await using instances = new BillingInstances();
 			const endpoint = await servers.endpoint();
@@ -105,6 +104,30 @@ describe(RedisBroker, () => {
 			await emits.emit();
 			const storedWhileRefused =
 				(await servers.storedOnReplica(topic)) - storedBefore;
+
+			expect({ outcomes: emits.outcomes, storedWhileRefused }).toEqual({
+				outcomes: new Set(["memory"]),
+				storedWhileRefused: 0,
+			});
+		}, 120_000);
+
+		it("accepts emits within a guard read of memory falling on the promoted replica", async () => {
+			await using servers = await FailoverServers.start(random, systemClock);
+			await using instances = new BillingInstances();
+			const endpoint = await servers.endpoint();
+			const topic = `orders.${random.id()}`;
+			const flume = instances.onTopic(topic, { url: endpoint.url });
+			await flume.start();
+			const promotedMaxmemory = await servers.fillMemory();
+			await servers.failOver({ outageMs: 0 });
+			await pollUntil(
+				"the guard reads the promoted replica's memory",
+				() => flume.status().memory?.maxBytes === promotedMaxmemory,
+				GUARD_READS_PROMOTED_WITHIN_MS,
+				systemClock,
+			);
+			await refusedWithin(flume, { topic, reason: "memory" }, systemClock);
+
 			await servers.freeMemory();
 			await untilStored(
 				() => flume.emit(topic, 1),
@@ -112,10 +135,7 @@ describe(RedisBroker, () => {
 				systemClock,
 			);
 
-			expect({ outcomes: emits.outcomes, storedWhileRefused }).toEqual({
-				outcomes: new Set(["memory"]),
-				storedWhileRefused: 0,
-			});
+			expect(await servers.storedOnReplica(topic)).toBe(1);
 		}, 120_000);
 
 		it("parks a failing delivery on the promoted replica while it refuses emits for memory", async () => {
@@ -145,13 +165,14 @@ describe(RedisBroker, () => {
 			await refusedWithin(flume, { topic, reason: "memory" }, systemClock);
 
 			handler.fail();
-
 			await pollUntil(
 				"the order is parked",
 				() => flumeProbe.parkedCalls.length > 0,
 				10_000,
 				systemClock,
 			);
+
+			expect(await servers.parkedOnReplica(topic, "charge")).toBe(1);
 		}, 120_000);
 
 		describe("when the primary it was connected to is demoted with its connections left open", () => {

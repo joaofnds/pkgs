@@ -102,22 +102,13 @@ describe(RedisBroker, () => {
 			expect(page).toEqual([]);
 		});
 
-		it.each([
-			["not a stream id", "next"],
-			["a stream id missing its sequence", "1"],
-			["a stream id with a leading zero", "01-0"],
-			["a stream id whose time is past the largest", "18446744073709551616-0"],
-			[
-				"a stream id whose sequence is past the largest",
-				"0-18446744073709551616",
-			],
-		])("refuses an after that is %s", async (_, after) => {
+		it("refuses an after that is not a stream id", async () => {
 			const broker = await brokers.connect();
 
 			const refusal = await rejectionOf(
 				parkingListed(broker, chargeOf(uniqueTopic()), {
 					limit: 10,
-					after,
+					after: "next",
 				}),
 			);
 

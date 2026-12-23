@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "bun:test";
 import {
 	DeadlineExceededError,
 	Flume,
@@ -8,6 +16,7 @@ import {
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
+import { FakeClock } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	FaultProxy,
@@ -32,9 +41,14 @@ describe(RedisBroker, () => {
 	let server: InspectedServer;
 	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	const instances = new BillingInstances();
+	let clock: FakeClock;
 
 	beforeAll(async () => {
 		server = await InspectedServer.connect();
+	});
+
+	beforeEach(() => {
+		clock = new FakeClock();
 	});
 
 	afterEach(async () => {
@@ -48,15 +62,17 @@ describe(RedisBroker, () => {
 		it("ends a start at its deadline and closes every connection it opened", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			proxy.holdNew();
-			const flume = instances.open({ url: proxy.url });
+			const flume = instances.open({ url: proxy.url }, { clock });
 
 			const starting = rejectionOf(flume.start({ deadlineMs: 1_000 }));
 			await pollUntil(
 				"the broker dials",
 				() => proxy.connectionsHeld > 0,
-				1_000,
+				5_000,
 				systemClock,
 			);
+
+			clock.advance(1_000);
 
 			expect(await starting).toEqual(
 				expect.objectContaining({
@@ -68,7 +84,7 @@ describe(RedisBroker, () => {
 			await pollUntil(
 				"every dialled connection closes",
 				() => proxy.connectionsHeld === 0,
-				1_000,
+				5_000,
 				systemClock,
 			);
 		});
@@ -96,11 +112,17 @@ describe(RedisBroker, () => {
 			async ({ name, call }) => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const topic = uniqueTopic();
-				const flume = instances.charging(topic.name, { url: proxy.url });
+				const flume = instances.charging(
+					topic.name,
+					{ url: proxy.url },
+					{ clock },
+				);
 				const held = proxy.stallOn(topic.name);
 
 				const ending = rejectionOf(call(flume, topic, { deadlineMs: 1_000 }));
 				await held;
+
+				clock.advance(1_000);
 
 				expect(await ending).toEqual(
 					expect.objectContaining({
@@ -113,7 +135,7 @@ describe(RedisBroker, () => {
 				await pollUntil(
 					"every connection it opened closes",
 					() => proxy.activeConnections === 0,
-					1_000,
+					5_000,
 					systemClock,
 				);
 			},
@@ -122,11 +144,17 @@ describe(RedisBroker, () => {
 		it("ends a start at its deadline and closes every connection it opened", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const topic = uniqueTopic();
-			const flume = instances.charging(topic.name, { url: proxy.url });
+			const flume = instances.charging(
+				topic.name,
+				{ url: proxy.url },
+				{ clock },
+			);
 			const held = proxy.stallOn(topic.name);
 
 			const starting = rejectionOf(flume.start({ deadlineMs: 1_000 }));
 			await held;
+
+			clock.advance(1_000);
 
 			expect(await starting).toEqual(
 				expect.objectContaining({
@@ -138,7 +166,7 @@ describe(RedisBroker, () => {
 			await pollUntil(
 				"every connection it opened closes",
 				() => proxy.activeConnections === 0,
-				1_000,
+				5_000,
 				systemClock,
 			);
 		});
@@ -149,7 +177,11 @@ describe(RedisBroker, () => {
 				async ({ call }) => {
 					using proxy = await FaultProxy.start(brokerUrl());
 					const topic = uniqueTopic();
-					const flume = instances.charging(topic.name, { url: proxy.url });
+					const flume = instances.charging(
+						topic.name,
+						{ url: proxy.url },
+						{ clock },
+					);
 					const held = proxy.stallOn(topic.name);
 					const caller = new AbortController();
 					const reason = new Error("deploy cancelled");
@@ -165,7 +197,7 @@ describe(RedisBroker, () => {
 					await pollUntil(
 						"every connection it opened closes",
 						() => proxy.activeConnections === 0,
-						1_000,
+						5_000,
 						systemClock,
 					);
 				},
@@ -193,7 +225,10 @@ describe(RedisBroker, () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const topic = uniqueTopic();
 				await instances.declare(topic.name, ["charge"]);
-				const operator = await instances.operator({ url: proxy.url });
+				const operator = await instances.operator(
+					{ url: proxy.url },
+					{ clock },
+				);
 				const held = proxy.stallOn(parkingStreamKey(chargeOf(topic)));
 
 				const ending = rejectionOf(
@@ -203,6 +238,8 @@ describe(RedisBroker, () => {
 					}),
 				);
 				await held;
+
+				clock.advance(1_000);
 
 				expect(await ending).toEqual(
 					expect.objectContaining({
@@ -220,20 +257,23 @@ describe(RedisBroker, () => {
 			const orders = new ParkedOrders(instances, server.streams);
 			await orders.park(topic, ["order-1", "order-2", "order-3"]);
 			const observer = await instances.operator();
-			const operator = await instances.operator({ url: proxy.url });
+			const operator = await instances.operator({ url: proxy.url }, { clock });
 			await operator.redrive(
 				{ topic: topic.name, subscription: "charge" },
 				{ limit: 1 },
 			);
 			const held = proxy.stallOn("EXEC");
 
-			const cut = await rejectionOf(
+			const redriving = rejectionOf(
 				operator.redrive(
 					{ topic: topic.name, subscription: "charge" },
 					{ limit: 2, deadlineMs: 1_000 },
 				),
 			);
 			await held;
+
+			clock.advance(1_000);
+			const cut = await redriving;
 			const afterCut = {
 				parked: await orders.parked(observer, topic),
 				redriven: await orders.redriven(topic),
@@ -270,7 +310,10 @@ describe(RedisBroker, () => {
 					using proxy = await FaultProxy.start(brokerUrl());
 					const topic = uniqueTopic();
 					await instances.declare(topic.name, ["charge"]);
-					const operator = await instances.operator({ url: proxy.url });
+					const operator = await instances.operator(
+						{ url: proxy.url },
+						{ clock },
+					);
 					const held = proxy.stallOn(parkingStreamKey(chargeOf(topic)));
 					const caller = new AbortController();
 					const reason = new Error("redrive cancelled");

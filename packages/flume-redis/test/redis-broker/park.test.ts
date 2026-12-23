@@ -83,11 +83,11 @@ describe(RedisBroker, () => {
 
 					const hold = await msg.park(FRAME, unbounded);
 
-					expect([
+					expect({
 						hold,
-						await server.parking.parkedFrames(sub),
-						await server.groupOf(sub).deliveryCounts(msg.id),
-					]).toEqual(["fenced", [], [2]]);
+						parked: await server.parking.parkedFrames(sub),
+						deliveryCounts: await server.groupOf(sub).deliveryCounts(msg.id),
+					}).toEqual({ hold: "fenced", parked: [], deliveryCounts: [2] });
 				});
 			});
 
@@ -96,23 +96,23 @@ describe(RedisBroker, () => {
 					const { sub, consumer, msg } = await brokers.hold();
 					await server.client.del(parkingStreamKey(sub));
 
-					const parked = await rejectionOf(msg.park(FRAME, unbounded));
+					const rejection = await rejectionOf(msg.park(FRAME, unbounded));
 
-					expect([
-						parked,
-						await server.client.exists(parkingStreamKey(sub)),
-						await server.groupOf(sub).deliveryCounts(msg.id),
-						await consumer.lifetime.terminal,
-					]).toEqual([
-						expect.any(TopologyLostError),
-						0,
-						[1],
-						expect.objectContaining({
+					expect({
+						rejection,
+						parkingStreams: await server.client.exists(parkingStreamKey(sub)),
+						deliveryCounts: await server.groupOf(sub).deliveryCounts(msg.id),
+						end: await consumer.lifetime.terminal,
+					}).toEqual({
+						rejection: expect.any(TopologyLostError),
+						parkingStreams: 0,
+						deliveryCounts: [1],
+						end: expect.objectContaining({
 							status: "terminal",
 							reason: "lost",
 							cause: expect.any(TopologyLostError),
 						}),
-					]);
+					});
 				});
 			});
 
@@ -122,23 +122,23 @@ describe(RedisBroker, () => {
 					await server.client.del(parkingStreamKey(sub));
 					await server.client.set(parkingStreamKey(sub), "not a stream");
 
-					const parked = await rejectionOf(msg.park(FRAME, unbounded));
+					const rejection = await rejectionOf(msg.park(FRAME, unbounded));
 
-					expect([
-						parked,
-						await server.client.get(parkingStreamKey(sub)),
-						await server.groupOf(sub).deliveryCounts(msg.id),
-						await consumer.lifetime.terminal,
-					]).toEqual([
-						expect.any(TopologyLostError),
-						"not a stream",
-						[1],
-						expect.objectContaining({
+					expect({
+						rejection,
+						parkingKey: await server.client.get(parkingStreamKey(sub)),
+						deliveryCounts: await server.groupOf(sub).deliveryCounts(msg.id),
+						end: await consumer.lifetime.terminal,
+					}).toEqual({
+						rejection: expect.any(TopologyLostError),
+						parkingKey: "not a stream",
+						deliveryCounts: [1],
+						end: expect.objectContaining({
 							status: "terminal",
 							reason: "lost",
 							cause: expect.any(TopologyLostError),
 						}),
-					]);
+					});
 				});
 			});
 
@@ -308,11 +308,15 @@ describe(RedisBroker, () => {
 						next: FRAME,
 					});
 
-					expect([
+					expect({
 						outcome,
-						await server.parking.parkedFrames(sub),
-						await server.groupOf(sub).deliveryCounts(msg.id),
-					]).toEqual([new ParkWaitExceededError(DEFAULT_LEASE_MS), [], [1]]);
+						parked: await server.parking.parkedFrames(sub),
+						deliveryCounts: await server.groupOf(sub).deliveryCounts(msg.id),
+					}).toEqual({
+						outcome: new ParkWaitExceededError(DEFAULT_LEASE_MS),
+						parked: [],
+						deliveryCounts: [1],
+					});
 				});
 
 				it("goes before the retry of a redrive whose transaction another redrive voided", async () => {

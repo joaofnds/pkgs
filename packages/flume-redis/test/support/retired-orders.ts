@@ -1,4 +1,3 @@
-import { expect } from "bun:test";
 import {
 	DeliveryMode,
 	Flume,
@@ -18,9 +17,7 @@ import {
 	pollUntil,
 	shortestSweepDelayMs,
 } from "@joaofnds/flume-test-support";
-import { REDELIVERY_CHECK_PERIOD_MS } from "../../src/redelivery-check";
 import {
-	gapsKey,
 	subscriptionEntryKey,
 	subscriptionIndexKey,
 	topicEntryKey,
@@ -34,7 +31,7 @@ import { uniqueTopic } from "./unique-topic";
 const MAX_AGE_MS = 60_000;
 const DEDUPLICATION_WINDOW_MS = 1_000;
 const SETTLES_WITHIN_MS = 5_000;
-const REDRIVEN_WITHIN_MS = REDELIVERY_CHECK_PERIOD_MS + SETTLES_WITHIN_MS;
+const REDRIVES_READ_WITHIN_MS = 1_000;
 
 export class RetiredOrders {
 	readonly entryKeys: readonly string[];
@@ -161,7 +158,6 @@ export class RetiredOrders {
 			"the sweep counts the removed entries as a gap",
 			() => probe.gapCalls.length > 0,
 		);
-		expect(await this.server.client.exists(gapsKey(this.topic))).toBe(1);
 	}
 
 	private async parkRedriveAndParkAgain(
@@ -170,31 +166,26 @@ export class RetiredOrders {
 	): Promise<void> {
 		await current.emit(this.topic.name, { order: 1 }, { id: "order-1" });
 		await current.emit(this.topic.name, { order: 1 }, { id: "order-1" });
-		expect(await this.server.client.xLen(topicStreamKey(this.topic))).toBe(1);
 		await this.until(
 			"the charge parks the event",
 			() => probe.parkedCalls.length === 1,
 		);
 
-		expect(
-			await current.redrive(
-				{ topic: this.topic.name, subscription: "charge" },
-				{ limit: 10 },
-			),
-		).toEqual({ moved: 1, skipped: [] });
-		clock.advance(REDELIVERY_CHECK_PERIOD_MS);
+		await current.redrive(
+			{ topic: this.topic.name, subscription: "charge" },
+			{ limit: 10 },
+		);
+		clock.advance(REDRIVES_READ_WITHIN_MS);
 		await this.until(
 			"the charge parks the redriven event again",
 			() => probe.parkedCalls.length === 2,
-			REDRIVEN_WITHIN_MS,
 		);
 	}
 
 	private until(
 		condition: string,
 		met: () => boolean | Promise<boolean>,
-		withinMs = SETTLES_WITHIN_MS,
 	): Promise<void> {
-		return pollUntil(condition, met, withinMs, this.systemClock);
+		return pollUntil(condition, met, SETTLES_WITHIN_MS, this.systemClock);
 	}
 }

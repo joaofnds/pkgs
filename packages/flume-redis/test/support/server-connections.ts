@@ -50,6 +50,24 @@ export class ServerConnections {
 			.map(({ id }) => id);
 	}
 
+	async untilDialledAgain(
+		name: string,
+		{
+			before,
+			withinMs,
+		}: { readonly before: readonly number[]; readonly withinMs: number },
+	): Promise<void> {
+		await pollUntil(
+			`${name} is dialled again`,
+			async () => {
+				const ids = await this.idsNamed(name);
+				return ids.length > 0 && ids.every((id) => !before.includes(id));
+			},
+			withinMs,
+			this.clock,
+		);
+	}
+
 	async untilReadWaits(
 		instance: FlumeInstance,
 		apartFrom: readonly number[] = [],

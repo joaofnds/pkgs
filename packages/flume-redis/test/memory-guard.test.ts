@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { SystemClock, SystemRandom } from "@joaofnds/flume";
+import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import {
 	outcomeOf,
@@ -10,6 +10,7 @@ import { RedisBroker } from "../src/redis-broker";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { UnsupportedEvictionPolicyError } from "../src/unsupported-eviction-policy-error";
 import { BillingInstances } from "./support/billing-instances";
+import { billingSubscription } from "./support/billing-subscription";
 import { EmitOutcomes } from "./support/emit-outcomes";
 import { GatedParkingHandler } from "./support/gated-parking-handler";
 import { InspectedServer } from "./support/inspected-server";
@@ -116,13 +117,16 @@ describe(RedisBroker, () => {
 			await refusedWithin(flume, { topic, reason: "memory" }, systemClock);
 
 			handler.fail();
-
 			await pollUntil(
 				"the order is parked",
 				() => flumeProbe.parkedCalls.length > 0,
 				10_000,
 				systemClock,
 			);
+
+			const charge = billingSubscription(new Topic(topic), "charge");
+
+			expect(await server.parking.parkedIds(charge)).not.toEqual([]);
 		});
 
 		it("warns at start that memory is unbounded on a server with no maxmemory", async () => {

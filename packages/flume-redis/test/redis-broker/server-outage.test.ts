@@ -76,8 +76,41 @@ describe(RedisBroker, () => {
 				reply: "LOADING",
 			},
 		])(
-			"keeps running while $situation, reports each failed read with the reply, and delivers again on the same connections after",
+			"keeps running while $situation, and reports each failed read with the reply",
 			async ({ start, reply }) => {
+				using subscription = await GatedSubscription.start(brokers, {
+					instance: createFlumeInstance({
+						clock: systemClock,
+						random: new FakeRandom(0.5),
+					}),
+				});
+				await subscription.holdFirst();
+				await using fault = await start();
+
+				subscription.open();
+				await subscription.untilReadFails();
+				const whileFailing = subscription.status;
+				await fault.end();
+
+				expect({
+					whileFailing,
+					replies: replyCodesOf(subscription.failures),
+				}).toEqual({ whileFailing: "running", replies: [reply] });
+			},
+		);
+
+		it.each([
+			{
+				situation: "a script kept it busy",
+				start: () => server.faults.busyScript(),
+			},
+			{
+				situation: "it reloaded its dataset",
+				start: () => server.faults.slowReload(),
+			},
+		])(
+			"delivers again on the same connections once $situation",
+			async ({ start }) => {
 				const instance = createFlumeInstance({
 					clock: systemClock,
 					random: new FakeRandom(0.5),
@@ -90,25 +123,18 @@ describe(RedisBroker, () => {
 				await using fault = await start();
 				subscription.open();
 				await subscription.untilReadFails();
-				const whileFailing = subscription.status;
 
 				await fault.end();
 				await subscription.publish(2);
 				await subscription.untilReceived(2);
 
-				expect([
-					whileFailing,
-					subscription.received,
-					subscription.status,
-					await server.connections.of(instance.id),
-					replyCodesOf(subscription.failures),
-				]).toEqual([
-					"running",
-					[new Uint8Array([1]), new Uint8Array([2])],
-					"running",
-					before,
-					[reply],
-				]);
+				expect({
+					received: subscription.received,
+					connections: await server.connections.of(instance.id),
+				}).toEqual({
+					received: [new Uint8Array([1]), new Uint8Array([2])],
+					connections: before,
+				});
 			},
 		);
 
@@ -133,15 +159,15 @@ describe(RedisBroker, () => {
 			await subscription.publish(2);
 			await subscription.untilReceived(2);
 
-			expect([
+			expect({
 				whileFailing,
-				subscription.received,
-				subscription.status,
-			]).toEqual([
-				"running",
-				[new Uint8Array([1]), new Uint8Array([2])],
-				"running",
-			]);
+				received: subscription.received,
+				after: subscription.status,
+			}).toEqual({
+				whileFailing: "running",
+				received: [new Uint8Array([1]), new Uint8Array([2])],
+				after: "running",
+			});
 		});
 
 		it.each([
@@ -165,7 +191,7 @@ describe(RedisBroker, () => {
 			async ({ start, reply }) => {
 				const { topic, broker } = await brokers.declare();
 				const eventId = new EventId({ producer: "billing", value: "e-1" });
-				const fault = await start();
+				await using fault = await start();
 
 				const refusal = await rejectionOf(publishNamed(broker, topic, eventId));
 
@@ -241,11 +267,15 @@ describe(RedisBroker, () => {
 					);
 					await deliveries.untilCount(1);
 
-					expect([
-						deliveries.messages[0].body,
-						consumer.lifetime.state.status,
-						await server.connections.namesOf(instance.id),
-					]).toEqual([new Uint8Array([2]), "running", before]);
+					expect({
+						received: deliveries.messages.map(({ body }) => body),
+						status: consumer.lifetime.state.status,
+						connections: await server.connections.namesOf(instance.id),
+					}).toEqual({
+						received: [new Uint8Array([2])],
+						status: "running",
+						connections: before,
+					});
 				},
 				30_000,
 			);
@@ -294,10 +324,24 @@ describe(RedisBroker, () => {
 				await subscription.untilReadFails();
 				await busyAgain.end();
 				await subscription.publish(3);
+				const pausing = clock.pendingTimers;
+				clock.advance(124);
+				const pausingBeforeTheDelay = clock.pendingTimers;
 
-				clock.advance(125);
-
+				clock.advance(1);
 				await subscription.untilReceived(3);
+
+				expect({
+					pausingBeforeTheDelay,
+					received: subscription.received,
+				}).toEqual({
+					pausingBeforeTheDelay: pausing,
+					received: [
+						new Uint8Array([1]),
+						new Uint8Array([2]),
+						new Uint8Array([3]),
+					],
+				});
 			});
 
 			it("reads again as soon as its reading connection is back instead of waiting out its pause", async () => {

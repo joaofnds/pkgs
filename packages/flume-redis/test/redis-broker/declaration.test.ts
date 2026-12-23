@@ -239,15 +239,13 @@ describe(RedisBroker, () => {
 
 			await retirer.retireTopic(topic, "billing");
 
+			const deleted = ["stream", "starts", "gaps", "intent", "sweep"].map(
+				(suffix) => `flume:{${topic.name}}:${suffix}`,
+			);
+
 			expect(
-				await server.client.exists([
-					`flume:{${topic.name}}:stream`,
-					`flume:{${topic.name}}:starts`,
-					`flume:{${topic.name}}:gaps`,
-					`flume:{${topic.name}}:intent`,
-					`flume:{${topic.name}}:sweep`,
-				]),
-			).toBe(0);
+				(await server.keysOf(topic)).filter((key) => deleted.includes(key)),
+			).toEqual([]);
 		});
 
 		describe("when the index holds a member no subscription's group name has", () => {

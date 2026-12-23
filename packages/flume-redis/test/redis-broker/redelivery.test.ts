@@ -6,7 +6,6 @@ import {
 	FakeClock,
 } from "@joaofnds/flume/testing";
 import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
-import { REDELIVERY_CHECK_PERIOD_MS } from "../../src/redelivery-check";
 import { RedisBroker } from "../../src/redis-broker";
 import { topicStreamKey } from "../../src/redis-keys";
 import { brokerUrl } from "../broker-url";
@@ -23,7 +22,7 @@ import { RecordingDeliveries } from "../support/recording-deliveries";
 
 const random = new SystemRandom();
 const RETRY_DELAY_MS = 1_000;
-const CLAIMED_WITHIN_MS = 2 * REDELIVERY_CHECK_PERIOD_MS;
+const CLAIMED_WITHIN_MS = 2_000;
 const systemClock = new SystemClock();
 
 describe(RedisBroker, () => {
@@ -84,6 +83,19 @@ describe(RedisBroker, () => {
 				expect(deliveries.ids.slice(0, 2)).toEqual(claimable);
 			});
 
+			it("claims no more of them than its free slots", async () => {
+				const { topic, broker, sub } = await brokers.declare({ slots: 1 });
+				const group = server.groupOf(sub);
+				await abandonDelivery(broker, topic, group);
+				const beyondItsSlots = await abandonDelivery(broker, topic, group);
+				using gate = new DeliveryGate();
+
+				await brokers.consume(broker, sub, gate.deliver);
+				await gate.deliveries.untilCount(1);
+
+				expect(await group.deliveryCounts(beyondItsSlots)).toEqual([1]);
+			});
+
 			it("claims it ahead of a backlog once a second has passed since it last asked", async () => {
 				const clock = new FakeClock();
 				const { topic, broker, sub } = await brokers.declare({
@@ -98,7 +110,7 @@ describe(RedisBroker, () => {
 				const claimable = await abandonDelivery(broker, topic, group);
 				await publishEach(broker, topic, ["fresh"]);
 
-				clock.advance(REDELIVERY_CHECK_PERIOD_MS);
+				clock.advance(1_000);
 				gate.open();
 				await gate.deliveries.untilCount(3);
 
@@ -118,40 +130,6 @@ describe(RedisBroker, () => {
 				expect(
 					deliveries.messages.map(({ deliveryCount }) => deliveryCount),
 				).toEqual([1, 2]);
-			});
-
-			it("lists only entries idle past the lease, no more than its free slots", async () => {
-				const { topic, broker, sub } = await brokers.declare({ slots: 1 });
-				const group = server.groupOf(sub);
-				await abandonDelivery(broker, topic, group);
-				await abandonDelivery(broker, topic, group);
-				const deliveries = new RecordingDeliveries();
-
-				const commands = await monitored(server.client, async () => {
-					await brokers.consume(broker, sub, deliveries.deliver);
-					await pollUntil(
-						"a claimed entry is delivered",
-						() => deliveries.messages.length > 0,
-						10_000,
-						systemClock,
-					);
-				});
-
-				expect(
-					commands.find(
-						({ args }) =>
-							args[0] === "XPENDING" && args[1] === topicStreamKey(topic),
-					)?.args,
-				).toEqual([
-					"XPENDING",
-					topicStreamKey(topic),
-					"shipping:label",
-					"IDLE",
-					String(DEFAULT_LEASE_MS),
-					"-",
-					"+",
-					"1",
-				]);
 			});
 
 			it("claims on the reading connection and acknowledges on the control connection", async () => {

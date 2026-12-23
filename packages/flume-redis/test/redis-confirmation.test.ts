@@ -97,17 +97,22 @@ describe(RedisBroker, () => {
 			const settledWhilePaused = isSettled();
 			await replicated.resumeReplica();
 
-			expect(first).toEqual(
-				expect.objectContaining({
+			expect({
+				first,
+				settledWhilePaused,
+				retried: await retry,
+				stored: await replicated.primary.client.xLen(
+					topicStreamKey(new Topic(topic)),
+				),
+			}).toEqual({
+				first: expect.objectContaining({
 					constructor: PublishUnknownError,
 					reason: "deadline",
 				}),
-			);
-			expect(settledWhilePaused).toBe(false);
-			expect(await retry).toBeUndefined();
-			expect(
-				await replicated.primary.client.xLen(topicStreamKey(new Topic(topic))),
-			).toBe(1);
+				settledWhilePaused: false,
+				retried: undefined,
+				stored: 1,
+			});
 		});
 
 		it("waits for the append-only file on the connection that wrote an emit under confirmation by the disk", async () => {

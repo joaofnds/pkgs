@@ -15,6 +15,10 @@ import {
 } from "../support/store-in-nodes";
 import { uniqueTopic } from "../support/unique-topic";
 
+const CHUNK_ENTRIES = 10_000;
+const PENDING_LISTED = 10_001;
+const OVER_A_CHUNK = CHUNK_ENTRIES + 50;
+
 describe(RedisRetentionSweep, () => {
 	let server: InspectedServer;
 	let sweep: OpenedSweep;
@@ -31,13 +35,15 @@ describe(RedisRetentionSweep, () => {
 
 	describe("when a chunk removes more pending entries than one reply lists", () => {
 		it("counts a gap of unknown size beside what the reply listed", async () => {
-			const charge = await pendingInNodes(server, ONE_NODE, 10_002);
+			const charge = await pendingInNodes(server, ONE_NODE, PENDING_LISTED + 1);
 
-			await sweep.runs.run(charge.topic, { cutoffServerMs: 10_003 });
+			await sweep.runs.run(charge.topic, {
+				cutoffServerMs: PENDING_LISTED + 2,
+			});
 
 			expect(await sweep.runs.totalsOf(charge)).toEqual({
 				...NO_GAPS,
-				removedWhilePending: exact(10_001),
+				removedWhilePending: exact(PENDING_LISTED),
 				unknown: 1,
 			});
 		});
@@ -45,26 +51,26 @@ describe(RedisRetentionSweep, () => {
 
 	describe("when one reply lists them all", () => {
 		it("counts each pending entry a chunk removed", async () => {
-			const charge = await pendingInNodes(server, ONE_NODE, 10_000);
+			const charge = await pendingInNodes(server, ONE_NODE, CHUNK_ENTRIES);
 
-			await sweep.runs.run(charge.topic, { cutoffServerMs: 10_001 });
+			await sweep.runs.run(charge.topic, { cutoffServerMs: CHUNK_ENTRIES + 1 });
 
 			expect(await sweep.runs.totalsOf(charge)).toEqual({
 				...NO_GAPS,
-				removedWhilePending: exact(10_000),
+				removedWhilePending: exact(CHUNK_ENTRIES),
 			});
 		});
 	});
 
 	describe("when the reply lists pending entries past what the chunk removed", () => {
 		it("counts exactly", async () => {
-			const charge = await pendingInNodes(server, DEFAULT_NODES, 10_050);
+			const charge = await pendingInNodes(server, DEFAULT_NODES, OVER_A_CHUNK);
 
-			await sweep.runs.run(charge.topic, { cutoffServerMs: 10_051 });
+			await sweep.runs.run(charge.topic, { cutoffServerMs: OVER_A_CHUNK + 1 });
 
 			expect(await sweep.runs.totalsOf(charge)).toEqual({
 				...NO_GAPS,
-				removedWhilePending: exact(10_050),
+				removedWhilePending: exact(OVER_A_CHUNK),
 			});
 		});
 	});
@@ -74,13 +80,13 @@ describe(RedisRetentionSweep, () => {
 			const charge = chargeOf(uniqueTopic());
 			await storeInNodes(server.client, ONE_NODE, {
 				stream: parkingStreamKey(charge),
-				count: 10_050,
+				count: OVER_A_CHUNK,
 			});
 			const expired: ParkedExpiry[] = [];
 
 			await sweep.runs.run(charge.topic, {
 				cutoffServerMs: 1,
-				parkings: [{ subscription: charge, cutoffServerMs: 10_051 }],
+				parkings: [{ subscription: charge, cutoffServerMs: OVER_A_CHUNK + 1 }],
 				expired: (expiry) => expired.push(expiry),
 			});
 
@@ -88,7 +94,9 @@ describe(RedisRetentionSweep, () => {
 				expired,
 				left: await server.client.xLen(parkingStreamKey(charge)),
 			}).toEqual({
-				expired: [{ subscription: charge, count: 10_050, bound: "exact" }],
+				expired: [
+					{ subscription: charge, count: OVER_A_CHUNK, bound: "exact" },
+				],
 				left: 0,
 			});
 		});

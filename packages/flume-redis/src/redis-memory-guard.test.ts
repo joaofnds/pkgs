@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { EventId } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { rejectionOf } from "@joaofnds/flume-test-support";
+import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { RedisMemoryGuard } from "./redis-memory-guard";
 import { infoMemory } from "./test-support/info-memory";
@@ -247,16 +247,29 @@ describe(RedisMemoryGuard, () => {
 		expect(probe.memoryUnknownCauses).toEqual([]);
 	});
 
-	it("reads once a second until it stops", async () => {
+	it("reads again a second after its last read", async () => {
 		await guard.start(new AbortController().signal);
-		await nextMemoryRead(clock);
-		await nextMemoryRead(clock);
+		clock.advance(999);
+		await nextTurn();
+		const withinTheSecond = info.reads;
+
+		clock.advance(1);
+		await nextTurn();
+
+		expect({ withinTheSecond, afterIt: info.reads }).toEqual({
+			withinTheSecond: 1,
+			afterIt: 2,
+		});
+	});
+
+	it("reads no more once it stops", async () => {
+		await guard.start(new AbortController().signal);
 
 		guard.stop();
 		await nextMemoryRead(clock);
 
 		expect({ reads: info.reads, pending: clock.pendingTimers }).toEqual({
-			reads: 3,
+			reads: 1,
 			pending: 0,
 		});
 	});

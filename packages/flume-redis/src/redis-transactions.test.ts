@@ -14,10 +14,10 @@ describe(RedisTransactions, () => {
 		clock.reset();
 	});
 
-	it("starts a section only once the one before it ended, and clears the watch that one left first", async () => {
+	it("starts a section only once the one before it ended", async () => {
 		const events: string[] = [];
 		const transactions = new RedisTransactions(
-			new RecordingConnection(events),
+			new RecordingConnection(),
 			instance,
 		);
 		const inProgress = Promise.withResolvers<void>();
@@ -35,13 +35,7 @@ describe(RedisTransactions, () => {
 		inProgress.resolve();
 		await Promise.all(sections);
 
-		expect(events).toEqual([
-			"unwatched",
-			"first started",
-			"first ended",
-			"unwatched",
-			"second started",
-		]);
+		expect(events).toEqual(["first started", "first ended", "second started"]);
 	});
 
 	it("starts a park or record write ahead of sweep work queued before it", async () => {

@@ -1,9 +1,9 @@
 import { Clock } from "@joaofnds/flume";
 import { pollUntil, rejectionOf } from "@joaofnds/flume-test-support";
-import { createClient } from "redis";
 import { isErrorCode } from "../src/reply-codes";
 
-type Client = ReturnType<typeof createClient>;
+import { RedisClient } from "./support/redis-client";
+import { serverConfig } from "./support/server-config";
 
 export interface ServerFault extends AsyncDisposable {
 	end(): Promise<void>;
@@ -11,101 +11,104 @@ export interface ServerFault extends AsyncDisposable {
 
 const FILLER_KEYS = 1_000;
 
-function fault(end: () => Promise<void>): ServerFault {
-	let ending: Promise<void> | undefined;
-	const once = () => {
-		ending ??= end();
-		return ending;
+function fault(undo: AsyncDisposableStack): ServerFault {
+	return {
+		end: () => undo.disposeAsync(),
+		[Symbol.asyncDispose]: () => undo.disposeAsync(),
 	};
-
-	return { end: once, [Symbol.asyncDispose]: once };
 }
 
 export class ServerFaults {
 	constructor(
-		private readonly inspector: Client,
+		private readonly inspector: RedisClient,
 		private readonly clock: Clock,
 	) {}
 
 	async busyScript(): Promise<ServerFault> {
-		const scripting = await this.connectedDuplicate();
-		const previous = await this.inspector.configGet("busy-reply-threshold");
+		await using starting = new AsyncDisposableStack();
+		const scripting = starting.adopt(this.duplicate(), (client) =>
+			client.destroy(),
+		);
 
-		await this.inspector.configSet("busy-reply-threshold", "100");
+		await scripting.connect();
+		starting.use(
+			await serverConfig(this.inspector, { "busy-reply-threshold": "100" }),
+		);
 
 		const running = rejectionOf(
 			scripting.eval("while true do end", { keys: [], arguments: [] }),
 		);
 
-		await this.answering("BUSY");
-
-		return fault(async () => {
+		starting.defer(async () => {
 			await this.inspector.sendCommand(["SCRIPT", "KILL"]);
 			await running;
-			await this.inspector.configSet(previous);
-			scripting.destroy();
 		});
+		await this.answering("BUSY");
+
+		return fault(starting.move());
 	}
 
 	async slowReload(
 		filled: () => Promise<void> = async () => {},
 	): Promise<ServerFault> {
-		const reloading = await this.connectedDuplicate();
+		await using starting = new AsyncDisposableStack();
+		const reloading = starting.adopt(this.duplicate(), (client) =>
+			client.destroy(),
+		);
 		const filler = Array.from(
 			{ length: FILLER_KEYS },
 			(_, i) => `flume:filler:${i}`,
 		);
 
+		await reloading.connect();
+		starting.defer(async () => {
+			await this.inspector.del(filler);
+		});
 		await this.inspector.mSet(
 			filler.map((key): [string, string] => [key, "x".repeat(512)]),
 		);
 		await filled();
-
-		const previous = await this.inspector.configGet([
-			"key-load-delay",
-			"loading-process-events-interval-bytes",
-		]);
-
-		await this.inspector.configSet({
-			"key-load-delay": "1000",
-			"loading-process-events-interval-bytes": "1024",
-		});
+		starting.use(
+			await serverConfig(this.inspector, {
+				"key-load-delay": "1000",
+				"loading-process-events-interval-bytes": "1024",
+			}),
+		);
 
 		const reload = reloading.sendCommand(["DEBUG", "RELOAD"]);
 
+		starting.defer(async () => {
+			await reload;
+		});
 		await this.answering("LOADING");
 
-		return fault(async () => {
-			await reload;
-			await this.inspector.configSet(previous);
-			await this.inspector.del(filler);
-			reloading.destroy();
-		});
+		return fault(starting.move());
 	}
 
 	async replicaOfMissingPrimary(): Promise<ServerFault> {
-		const previous = await this.inspector.configGet("replica-serve-stale-data");
+		await using starting = new AsyncDisposableStack();
 
-		await this.inspector.configSet("replica-serve-stale-data", "no");
+		starting.use(
+			await serverConfig(this.inspector, { "replica-serve-stale-data": "no" }),
+		);
+		starting.defer(async () => {
+			await this.inspector.sendCommand(["REPLICAOF", "NO", "ONE"]);
+		});
 		await this.inspector.sendCommand(["REPLICAOF", "127.0.0.1", "1"]);
 		await this.answering("MASTERDOWN");
 
-		return fault(async () => {
-			await this.inspector.sendCommand(["REPLICAOF", "NO", "ONE"]);
-			await this.inspector.configSet(previous);
-		});
+		return fault(starting.move());
 	}
 
 	async overMaxmemory(): Promise<ServerFault> {
-		const previous = await this.inspector.configGet([
-			"maxmemory",
-			"maxmemory-policy",
-		]);
+		await using starting = new AsyncDisposableStack();
 
-		await this.inspector.configSet({
-			maxmemory: "1",
-			"maxmemory-policy": "noeviction",
-		});
+		starting.use(
+			await serverConfig(this.inspector, {
+				maxmemory: "1",
+				"maxmemory-policy": "noeviction",
+			}),
+		);
 		await pollUntil(
 			"the server refuses a write with OOM",
 			() =>
@@ -117,16 +120,13 @@ export class ServerFaults {
 			this.clock,
 		);
 
-		return fault(async () => {
-			await this.inspector.configSet(previous);
-		});
+		return fault(starting.move());
 	}
 
-	private async connectedDuplicate(): Promise<Client> {
+	private duplicate(): RedisClient {
 		const client = this.inspector.duplicate();
 
 		client.on("error", () => {});
-		await client.connect();
 
 		return client;
 	}

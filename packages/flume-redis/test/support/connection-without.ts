@@ -11,15 +11,15 @@ export async function connectionWithout(
 	server: InspectedServer,
 	command: string,
 ): Promise<DeniedConnection> {
-	const user = await server.userWithout(command);
-	const connections = new OpenedConnections();
+	await using opening = new AsyncDisposableStack();
+	const user = opening.use(await server.userWithout(command));
+	const connections = opening.use(new OpenedConnections());
+	const connection = await connections.open(`without-${command}`, user.url);
+	const opened = opening.move();
 
 	return {
-		connection: await connections.open(`without-${command}`, user.url),
+		connection,
 		grant: user.grant,
-		[Symbol.asyncDispose]: async () => {
-			await connections.close();
-			await user[Symbol.asyncDispose]();
-		},
+		[Symbol.asyncDispose]: () => opened.disposeAsync(),
 	};
 }

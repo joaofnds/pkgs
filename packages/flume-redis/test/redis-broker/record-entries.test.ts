@@ -247,7 +247,7 @@ describe(RedisBroker, () => {
 	});
 
 	describe("when two instances create one entry at once", () => {
-		it("gives both the entry stored", async () => {
+		it("gives both the entry the record then holds", async () => {
 			const stores = [
 				(await brokers.connect()).topology,
 				(await brokers.connect()).topology,
@@ -260,22 +260,26 @@ describe(RedisBroker, () => {
 				),
 			);
 
-			expect(first).toEqual(second);
+			const held = await stores[0].readEntry(entry);
+
+			expect(held).toEqual({ kind: "present", bytes: first });
+			expect(second).toEqual(first);
 		});
 	});
 
 	describe("when two compare-and-sets replace one entry at once", () => {
 		it("lets only one of them replace it", async () => {
-			const broker = await brokers.connect();
+			const one = (await brokers.connect()).topology;
+			const other = (await brokers.connect()).topology;
 			const entry = { kind: "topic", topic: uniqueTopic() } as const;
 			const [current, first, second] = ["current", "first", "second"].map(
 				(text) => new TextEncoder().encode(text),
 			);
-			await broker.topology.createEntry(entry, () => current);
+			await one.createEntry(entry, () => current);
 
 			const replaced = await Promise.all([
-				broker.topology.replaceEntry(entry, { current, next: first }),
-				broker.topology.replaceEntry(entry, { current, next: second }),
+				one.replaceEntry(entry, { current, next: first }),
+				other.replaceEntry(entry, { current, next: second }),
 			]);
 
 			expect(replaced.filter(Boolean)).toHaveLength(1);

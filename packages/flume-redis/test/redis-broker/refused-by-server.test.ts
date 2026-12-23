@@ -15,7 +15,7 @@ import { denialsLogged } from "../support/denials-logged";
 import { failedWithReply } from "../support/failed-with-reply";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
-import { RefusedBesideHealthy } from "../support/refused-beside-healthy";
+import { SubscriptionPair } from "../support/subscription-pair";
 import { uniqueTopic } from "../support/unique-topic";
 
 const systemClock = new SystemClock();
@@ -43,95 +43,83 @@ describe(RedisBroker, () => {
 			reason: "lost",
 			cause: expect.any(TopologyLostError),
 		});
+		const healthy = { received: new Uint8Array([2]), status: "running" };
 
-		it("ends only the subscription whose group was deleted, as lost", async () => {
-			const pair = await RefusedBesideHealthy.start(brokers);
+		it.each([
+			{
+				refused: "whose group was deleted, as lost",
+				refuse: (pair: SubscriptionPair) =>
+					server.groupOf(pair.troubledSub).destroy(),
+				end: lost,
+			},
+			{
+				refused: "whose redrive group was deleted, as lost",
+				refuse: (pair: SubscriptionPair) =>
+					server.redriveGroupOf(pair.troubledSub).destroy(),
+				end: lost,
+			},
+			{
+				refused: "whose redrive stream was deleted, as lost",
+				refuse: (pair: SubscriptionPair) =>
+					server.client.del(redriveStreamKey(pair.troubledSub)),
+				end: lost,
+			},
+			{
+				refused: "whose topic stream was deleted, as lost",
+				refuse: (pair: SubscriptionPair) => server.client.del(pair.troubledKey),
+				end: lost,
+			},
+			{
+				refused: "whose stream key holds another type",
+				refuse: (pair: SubscriptionPair) =>
+					server.client
+						.multi()
+						.del(pair.troubledKey)
+						.set(pair.troubledKey, "not a stream")
+						.exec(),
+				end: failedWithReply("WRONGTYPE"),
+			},
+		])("ends only the subscription $refused", async ({ refuse, end }) => {
+			const pair = await SubscriptionPair.start(brokers);
 
-			await server.groupOf(pair.refusedSub).destroy();
+			await refuse(pair);
 
-			expect([await pair.refusedEnd, await pair.healthyReceives()]).toEqual([
-				lost,
-				[new Uint8Array([2]), "running"],
-			]);
-		});
-
-		it("ends only the subscription whose redrive group was deleted, as lost", async () => {
-			const pair = await RefusedBesideHealthy.start(brokers);
-
-			await server.redriveGroupOf(pair.refusedSub).destroy();
-
-			expect([await pair.refusedEnd, await pair.healthyReceives()]).toEqual([
-				lost,
-				[new Uint8Array([2]), "running"],
-			]);
-		});
-
-		it("ends only the subscription whose redrive stream was deleted, as lost", async () => {
-			const pair = await RefusedBesideHealthy.start(brokers);
-
-			await server.client.del(redriveStreamKey(pair.refusedSub));
-
-			expect([await pair.refusedEnd, await pair.healthyReceives()]).toEqual([
-				lost,
-				[new Uint8Array([2]), "running"],
-			]);
-		});
-
-		it("ends only the subscription whose topic stream was deleted, as lost", async () => {
-			const pair = await RefusedBesideHealthy.start(brokers);
-
-			await server.client.del(pair.refusedKey);
-
-			expect([await pair.refusedEnd, await pair.healthyReceives()]).toEqual([
-				lost,
-				[new Uint8Array([2]), "running"],
-			]);
-		});
-
-		it("ends only the subscription whose stream key holds another type", async () => {
-			const pair = await RefusedBesideHealthy.start(brokers);
-
-			await server.client
-				.multi()
-				.del(pair.refusedKey)
-				.set(pair.refusedKey, "not a stream")
-				.exec();
-
-			expect([await pair.refusedEnd, await pair.healthyReceives()]).toEqual([
-				failedWithReply("WRONGTYPE"),
-				[new Uint8Array([2]), "running"],
-			]);
+			expect(await pair.ends()).toEqual({ troubled: end, healthy });
 		});
 
 		it("ends only the subscription whose key permission was revoked", async () => {
 			await using user = await server.unrestrictedUser();
-			const pair = await RefusedBesideHealthy.start(brokers, user.url);
+			const pair = await SubscriptionPair.start(brokers, {
+				url: user.url,
+			});
 
 			await server.client.aclSetUser(user.name, [
 				"resetkeys",
 				...pair.healthyKeys.map((key) => `~${key}`),
 			]);
 
-			expect([await pair.refusedEnd, await pair.healthyReceives()]).toEqual([
-				failedWithReply("NOPERM"),
-				[new Uint8Array([2]), "running"],
-			]);
+			expect(await pair.ends()).toEqual({
+				troubled: failedWithReply("NOPERM"),
+				healthy,
+			});
 		});
 
 		it("ends only the subscription that may no longer acknowledge", async () => {
 			await using user = await server.unrestrictedUser();
-			const pair = await RefusedBesideHealthy.start(brokers, user.url);
+			const pair = await SubscriptionPair.start(brokers, {
+				url: user.url,
+			});
 			await server.client.aclSetUser(user.name, [
 				"-xack",
 				`(+xack ${pair.healthyKeys.map((key) => `~${key}`).join(" ")})`,
 			]);
 
-			await pair.publishToRefused();
+			await pair.publishToTroubled();
 
-			expect([await pair.refusedEnd, await pair.healthyReceives()]).toEqual([
-				failedWithReply("NOPERM"),
-				[new Uint8Array([2]), "running"],
-			]);
+			expect(await pair.ends()).toEqual({
+				troubled: failedWithReply("NOPERM"),
+				healthy,
+			});
 		});
 	});
 

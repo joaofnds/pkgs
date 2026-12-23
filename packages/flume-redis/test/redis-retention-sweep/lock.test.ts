@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { SHORTEST_PERIOD_SHARE } from "@joaofnds/flume";
+import { SHORTEST_PERIOD_SHARE, SystemClock } from "@joaofnds/flume";
 import { sweepLockKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { chargeOf } from "../support/charge-of";
 import { SWEEP_INSTANCE_ID, SweepHarness } from "../support/sweep-harness";
 import { PERIOD_MS } from "../support/sweep-runs";
 import { uniqueTopic } from "../support/unique-topic";
+
+const systemClock = new SystemClock();
+const NEXT_SWEEP_DUE_MS = SHORTEST_PERIOD_SHARE * PERIOD_MS;
 
 describe(RedisRetentionSweep, () => {
 	let harness: SweepHarness;
@@ -20,16 +23,15 @@ describe(RedisRetentionSweep, () => {
 		const topic = uniqueTopic();
 		await harness.topics.store(topic);
 
+		const startedAtMs = systemClock.monotonicNow();
 		await harness.sweeps.run(topic);
 		const lock = sweepLockKey(topic);
-
-		const nextSweepDueMs = SHORTEST_PERIOD_SHARE * PERIOD_MS;
+		const leftMs = await harness.server.client.pTTL(lock);
+		const elapsedMs = systemClock.monotonicNow() - startedAtMs;
 
 		expect(await harness.server.client.get(lock)).toBe(SWEEP_INSTANCE_ID);
-		expect(await harness.server.client.pTTL(lock)).toBeWithin(
-			nextSweepDueMs / 2,
-			nextSweepDueMs + 1,
-		);
+		expect(leftMs).toBeLessThanOrEqual(NEXT_SWEEP_DUE_MS);
+		expect(leftMs + elapsedMs).toBeGreaterThanOrEqual(NEXT_SWEEP_DUE_MS - 1);
 	});
 
 	describe("when another instance holds the topic's sweep lock", () => {

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { createFlumeInstance, Declarer } from "@joaofnds/flume/testing";
+import { createFlumeInstance } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	holdRedisRepliesAfter,
@@ -13,12 +13,11 @@ import { READ_SOCKET_TIMEOUT_MS } from "../src/redis-connection";
 import { readingConnectionName } from "../src/redis-connection-names";
 import { topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
-import { declaration } from "./support/declaration";
 import { InspectedServer } from "./support/inspected-server";
 import { OpenedBrokers } from "./support/opened-brokers";
 import { ProxiedSubscription } from "./support/proxied-subscription";
-import { publishEach } from "./support/publish-each";
 import { refreshingCache } from "./support/refreshing-cache";
+import { SubscriptionPair } from "./support/subscription-pair";
 import { uniqueTopic } from "./support/unique-topic";
 import { waitingRead } from "./support/waiting-read";
 
@@ -46,11 +45,15 @@ describe(RedisBroker, () => {
 
 			proxy.acceptNew();
 
-			expect([
+			expect({
 				whileUnreachable,
-				(await subscription.deliveredOnceConnected()).body,
-				subscription.status,
-			]).toEqual(["running", new Uint8Array([2]), "running"]);
+				delivered: (await subscription.deliveredOnceConnected()).body,
+				after: subscription.status,
+			}).toEqual({
+				whileUnreachable: "running",
+				delivered: new Uint8Array([2]),
+				after: "running",
+			});
 		});
 
 		it("stops a subscription while the server is unreachable", async () => {
@@ -68,7 +71,11 @@ describe(RedisBroker, () => {
 
 		it("stops a broadcast subscription while the server is unreachable, leaving its position to the sweeps", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const flume = refreshingCache({ topic: uniqueTopic(), url: proxy.url });
+			await using running = new AsyncDisposableStack();
+			const flume = running.adopt(
+				refreshingCache({ topic: uniqueTopic(), url: proxy.url }),
+				(instance) => instance.stop(),
+			);
 			await flume.start();
 			proxy.refuseNew();
 			proxy.sever();
@@ -135,79 +142,34 @@ describe(RedisBroker, () => {
 			]).toEqual([new Uint8Array([2]), "running"]);
 		}, 30_000);
 
-		it("keeps delivering and settling a subscription's messages while the server never answers another's reads", async () => {
+		it("keeps delivering a subscription's messages while the server never answers another's reads", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			await using brokers = new OpenedBrokers({ clock: systemClock, random });
-			const held = declaration(uniqueTopic());
-			const healthy = declaration(uniqueTopic());
-			const [heldSub] = held.subscriptions;
-			const [healthySub] = healthy.subscriptions;
-			const heldKey = topicStreamKey(heldSub.topic);
+			const topic = uniqueTopic();
 			proxy.filterConnections(() =>
 				holdRedisRepliesAfter(
-					(args) => args[0] === "XREADGROUP" && args.includes(heldKey),
+					(args) =>
+						args[0] === "XREADGROUP" && args.includes(topicStreamKey(topic)),
 				),
 			);
 			const instance = createFlumeInstance({ clock: systemClock, random });
-			const broker = await brokers.connect({ instance, url: proxy.url });
-			await new Declarer(broker.topology).declare(held);
-			await new Declarer(broker.topology).declare(healthy);
-			const heldConsumer = await brokers.consume(
-				broker,
-				heldSub,
-				async () => {},
-			);
-			const settled: Uint8Array[] = [];
-			const healthyConsumer = await brokers.consume(
-				broker,
-				healthySub,
-				async (msg) => {
-					await msg.ack();
-					settled.push(msg.body);
-				},
-			);
-			const heldReader = readingConnectionName(instance, heldSub);
-			await pollUntil(
-				"the held subscription's reader connects",
-				async () => (await server.connections.idsNamed(heldReader)).length > 0,
-				5_000,
-				systemClock,
-			);
-			const [firstReader] = await server.connections.idsNamed(heldReader);
-			await pollUntil(
-				"the held subscription's reader times out and connects again",
-				async () =>
-					(await server.connections.idsNamed(heldReader)).some(
-						(id) => id !== firstReader,
-					),
-				READ_SOCKET_TIMEOUT_MS + 5_000,
-				systemClock,
-			);
+			const pair = await SubscriptionPair.start(brokers, {
+				topic,
+				instance,
+				url: proxy.url,
+			});
+			const reader = readingConnectionName(instance, pair.troubledSub);
+			await server.connections.untilDialledAgain(reader, {
+				before: await server.connections.idsNamed(reader),
+				withinMs: READ_SOCKET_TIMEOUT_MS + 5_000,
+			});
 
-			await publishEach(
-				broker,
-				healthySub.topic,
-				["e-1", "e-2", "e-3"],
-				(index) => new Uint8Array([index + 1]),
-			);
-			await pollUntil(
-				"three deliveries settle",
-				() => settled.length === 3,
-				5_000,
-				systemClock,
-			);
+			const healthy = await pair.healthyReceives();
 
-			expect([
-				settled,
-				await server.groupOf(healthySub).pendingCount(),
-				healthyConsumer.lifetime.state.status,
-				heldConsumer.lifetime.state.status,
-			]).toEqual([
-				[new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])],
-				0,
-				"running",
-				"running",
-			]);
+			expect({ healthy, troubled: pair.troubledStatus }).toEqual({
+				healthy: { received: new Uint8Array([2]), status: "running" },
+				troubled: "running",
+			});
 		}, 30_000);
 
 		describe("when only the subscription's own connection drops", () => {

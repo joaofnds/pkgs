@@ -172,17 +172,10 @@ describe(RedisBroker, () => {
 					fault: async () => {
 						const name = halfOpen.silence(named);
 						const silenced = await server.connections.idsNamed(name);
-						await pollUntil(
-							`${name} is closed and dialled again`,
-							async () => {
-								const ids = await server.connections.idsNamed(name);
-								return (
-									ids.length > 0 && ids.every((id) => !silenced.includes(id))
-								);
-							},
-							socketTimeoutMs + CHECK_INTERVAL_MS + REDIAL_MS,
-							systemClock,
-						);
+						await server.connections.untilDialledAgain(name, {
+							before: silenced,
+							withinMs: socketTimeoutMs + CHECK_INTERVAL_MS + REDIAL_MS,
+						});
 					},
 				});
 
@@ -213,15 +206,10 @@ describe(RedisBroker, () => {
 				const name = halfOpen.silence((named) => named.endsWith(suffix));
 				const silenced = await server.connections.idsNamed(name);
 
-				await pollUntil(
-					`${name} is dialled again`,
-					async () => {
-						const ids = await server.connections.idsNamed(name);
-						return ids.length > 0 && ids.every((id) => !silenced.includes(id));
-					},
-					SOCKET_TIMEOUT_MS + CHECK_INTERVAL_MS + REDIAL_MS,
-					systemClock,
-				);
+				await server.connections.untilDialledAgain(name, {
+					before: silenced,
+					withinMs: SOCKET_TIMEOUT_MS + CHECK_INTERVAL_MS + REDIAL_MS,
+				});
 				await pollUntil(
 					"an emit is confirmed again",
 					() => emits.confirmedLast,

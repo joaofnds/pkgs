@@ -17,24 +17,24 @@ export async function sweepingUser(
 	rules: readonly string[],
 	clock: Clock,
 ): Promise<SweepingUser> {
-	const user = await serverUser(server.client, rules);
+	await using opening = new AsyncDisposableStack();
+	const user = opening.use(await serverUser(server.client, rules));
 	const { name, url } = user;
-	const connections = new OpenedConnections();
+	const connections = opening.use(new OpenedConnections());
+	const sweep = new RedisRetentionSweep(
+		await connections.open(`${name}-control`, url),
+		new RedisTransactions(await connections.open(`${name}-transaction`, url), {
+			clock,
+			random: new SystemRandom(),
+		}),
+		{ id: SWEEP_INSTANCE_ID, clock },
+	);
+	const opened = opening.move();
 
 	return {
 		name,
-		sweep: new RedisRetentionSweep(
-			await connections.open(`${name}-control`, url),
-			new RedisTransactions(
-				await connections.open(`${name}-transaction`, url),
-				{ clock, random: new SystemRandom() },
-			),
-			{ id: SWEEP_INSTANCE_ID, clock },
-		),
+		sweep,
 		grant: user.grant,
-		[Symbol.asyncDispose]: async () => {
-			await connections.close();
-			await user[Symbol.asyncDispose]();
-		},
+		[Symbol.asyncDispose]: () => opened.disposeAsync(),
 	};
 }

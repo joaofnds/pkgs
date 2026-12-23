@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { Flume, SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import { FaultProxy, outcomeOf, pollUntil } from "@joaofnds/flume-test-support";
-import { RedisBroker, redisBroker } from "../src/redis-broker";
+import { RedisBroker } from "../src/redis-broker";
 import { topicStreamKey } from "../src/redis-keys";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { BillingInstances } from "./support/billing-instances";
 import { EmitOutcomes } from "./support/emit-outcomes";
 import { keepMemoryNearMaxmemory } from "./support/keep-memory-near-maxmemory";
 import { RestartableRedis } from "./support/restartable-redis";
@@ -28,13 +28,9 @@ describe(RedisBroker, () => {
 			const topic = `orders.${random.id()}`;
 			const stream = topicStreamKey(new Topic(topic));
 			using proxy = await FaultProxy.start(await server.url());
+			await using instances = new BillingInstances();
 			const probe = new RecordingBrokerProbe();
-			const flume = new Flume({
-				namespace: "billing",
-				broker: redisBroker({ url: proxy.url, probe }),
-				probe: new FakeProbe(),
-			});
-			flume.topic(topic);
+			const flume = instances.onTopic(topic, { url: proxy.url, probe });
 			await flume.start();
 			await keepMemoryNearMaxmemory(server);
 			await pollUntil(

@@ -10,6 +10,8 @@ import { CUTOFF_MS, SHORT_PERIOD_MS } from "../support/sweep-runs";
 import { NODE_AND_A_HALF_MS } from "../support/swept-topics";
 import { uniqueTopic } from "../support/unique-topic";
 
+const PAST_THE_FIRST_NODE_MS = 141;
+
 describe(RedisRetentionSweep, () => {
 	let harness: SweepHarness;
 
@@ -208,7 +210,9 @@ describe(RedisRetentionSweep, () => {
 			await harness.topics.subscribe(chargeOf(topic));
 			await harness.server.client.xDel(topicStreamKey(topic), ids[50]);
 
-			await harness.sweeps.run(topic, { cutoffServerMs: 141 });
+			await harness.sweeps.run(topic, {
+				cutoffServerMs: PAST_THE_FIRST_NODE_MS,
+			});
 
 			expect((await harness.sweeps.totalsOf(chargeOf(topic)))?.unknown).toBe(1);
 		});
@@ -219,7 +223,9 @@ describe(RedisRetentionSweep, () => {
 			await harness.topics.subscribe(chargeOf(topic));
 			await harness.server.client.xDel(topicStreamKey(topic), ids[145]);
 
-			await harness.sweeps.run(topic, { cutoffServerMs: 141 });
+			await harness.sweeps.run(topic, {
+				cutoffServerMs: PAST_THE_FIRST_NODE_MS,
+			});
 
 			expect((await harness.sweeps.totalsOf(chargeOf(topic)))?.unknown).toBe(1);
 		});
@@ -230,7 +236,9 @@ describe(RedisRetentionSweep, () => {
 			await harness.topics.subscribe(chargeOf(topic));
 			await harness.server.client.xDel(topicStreamKey(topic), ids[20]);
 			await harness.server.client.xDel(topicStreamKey(topic), ids[145]);
-			await harness.sweeps.run(topic, { cutoffServerMs: 141 });
+			await harness.sweeps.run(topic, {
+				cutoffServerMs: PAST_THE_FIRST_NODE_MS,
+			});
 			await harness.topics.read(chargeOf(topic), {
 				read: 150,
 				acknowledged: 150,

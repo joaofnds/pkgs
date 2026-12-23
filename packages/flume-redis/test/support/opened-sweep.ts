@@ -9,13 +9,14 @@ export class OpenedSweep implements AsyncDisposable {
 
 	private constructor(
 		readonly retention: RedisRetentionSweep,
-		private readonly connections: OpenedConnections,
+		private readonly resources: AsyncDisposableStack,
 	) {
 		this.runs = new SweepRuns(retention);
 	}
 
 	static async open(instanceId: string): Promise<OpenedSweep> {
-		const connections = new OpenedConnections();
+		await using opening = new AsyncDisposableStack();
+		const connections = opening.use(new OpenedConnections());
 		const clock = new SystemClock();
 		const retention = new RedisRetentionSweep(
 			await connections.open(instanceId),
@@ -26,10 +27,10 @@ export class OpenedSweep implements AsyncDisposable {
 			{ id: instanceId, clock },
 		);
 
-		return new OpenedSweep(retention, connections);
+		return new OpenedSweep(retention, opening.move());
 	}
 
-	async [Symbol.asyncDispose](): Promise<void> {
-		await this.connections.close();
+	[Symbol.asyncDispose](): Promise<void> {
+		return this.resources.disposeAsync();
 	}
 }

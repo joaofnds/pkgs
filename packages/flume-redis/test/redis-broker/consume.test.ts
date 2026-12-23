@@ -23,7 +23,6 @@ import {
 	pollUntil,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
-import { ACKNOWLEDGED_TRIM_PERIOD_MS } from "../../src/acknowledged-trim";
 import { RedisBroker } from "../../src/redis-broker";
 import {
 	acknowledgedTrimKey,
@@ -127,8 +126,9 @@ describe(RedisBroker, () => {
 				await deliveries.deliver(msg);
 				await msg.ack();
 			});
-
 			await deliveries.untilCount(2);
+
+			expect(await server.groupOf(sub).lag()).toBe(0);
 		});
 
 		it("asks for claims and redrives once a second while its topic holds a backlog, and otherwise only for new entries", async () => {
@@ -154,38 +154,44 @@ describe(RedisBroker, () => {
 
 			const redrive = redriveStreamKey(sub);
 
-			expect(
-				commands
-					.filter(
-						({ args }) => args[0] === "XPENDING" || args.includes(redrive),
-					)
-					.map(({ args }) => [args[0], args.includes(redrive)]),
-			).toEqual([
-				["XPENDING", true],
-				["XPENDING", false],
-				["XREADGROUP", true],
-			]);
+			expect({
+				claimsAsked: commands.filter(
+					({ args }) => args[0] === "XPENDING" && !args.includes(redrive),
+				).length,
+				redriveClaimsAsked: commands.filter(
+					({ args }) => args[0] === "XPENDING" && args.includes(redrive),
+				).length,
+				redriveReads: commands.filter(
+					({ args }) => args[0] === "XREADGROUP" && args.includes(redrive),
+				).length,
+			}).toEqual({
+				claimsAsked: 1,
+				redriveClaimsAsked: 1,
+				redriveReads: 1,
+			});
 		});
 
 		describe("when its topic removes what every subscription acknowledged", () => {
 			it("removes an acknowledged entry from the topic stream", async () => {
-				const { topic, msg } = await brokers.hold({
+				const { topic, sub, msg } = await brokers.hold({
 					removesAcknowledged: true,
 				});
 
 				await msg.ack();
-
 				await server.streams.untilEmpty(topicStreamKey(topic));
+
+				expect(await server.groupOf(sub).pendingCount()).toBe(0);
 			});
 
 			it("removes a parked entry from the topic stream", async () => {
-				const { topic, msg } = await brokers.hold({
+				const { topic, sub, msg } = await brokers.hold({
 					removesAcknowledged: true,
 				});
 
 				await msg.park(new Uint8Array([7]), unbounded);
-
 				await server.streams.untilEmpty(topicStreamKey(topic));
+
+				expect(await server.groupOf(sub).pendingCount()).toBe(0);
 			});
 
 			it("runs the trim of a stream at most once a second across every instance", async () => {
@@ -232,7 +238,7 @@ describe(RedisBroker, () => {
 
 				expect(claims.length).toBeGreaterThanOrEqual(2);
 				expect(shortestGapMs(claims)).toBeGreaterThanOrEqual(
-					ACKNOWLEDGED_TRIM_PERIOD_MS - CLAIM_STAMP_SLACK_MS,
+					1_000 - CLAIM_STAMP_SLACK_MS,
 				);
 			});
 

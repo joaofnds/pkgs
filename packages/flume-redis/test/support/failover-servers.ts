@@ -7,7 +7,8 @@ import {
 	RedisReplication,
 } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
-import { topicStreamKey } from "../../src/redis-keys";
+import { parkingStreamKey, topicStreamKey } from "../../src/redis-keys";
+import { billingSubscription } from "./billing-subscription";
 import { maxmemoryNear } from "./maxmemory-near";
 import { RedisClient } from "./redis-client";
 import { usedMemory } from "./used-memory";
@@ -156,6 +157,12 @@ export class FailoverServers implements AsyncDisposable {
 
 	async storedOnReplica(topic: string): Promise<number> {
 		return this.replica.xLen(topicStreamKey(new Topic(topic)));
+	}
+
+	async parkedOnReplica(topic: string, subscription: string): Promise<number> {
+		return this.replica.xLen(
+			parkingStreamKey(billingSubscription(new Topic(topic), subscription)),
+		);
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {

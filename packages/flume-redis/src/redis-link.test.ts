@@ -40,7 +40,7 @@ describe(RedisLink, () => {
 	});
 
 	describe("connect", () => {
-		it("resolves once the server answers", async () => {
+		it("opens the connection", async () => {
 			await link.connect(unaborted);
 
 			expect(client.isReady).toBe(true);
@@ -62,11 +62,11 @@ describe(RedisLink, () => {
 
 			const rejection = await rejectionOf(link.connect(unaborted));
 
-			expect([rejection, client.dials, clock.pendingTimers]).toEqual([
-				wrongPassword,
-				1,
-				0,
-			]);
+			expect({
+				rejection,
+				dials: client.dials,
+				pendingTimers: clock.pendingTimers,
+			}).toEqual({ rejection: wrongPassword, dials: 1, pendingTimers: 0 });
 		});
 	});
 
@@ -110,11 +110,11 @@ describe(RedisLink, () => {
 
 				const rejection = await rejectionOf(link.connect(starting.signal));
 
-				expect([rejection, client.socketOpen, clock.pendingTimers]).toEqual([
-					reason,
-					false,
-					0,
-				]);
+				expect({
+					rejection,
+					socketOpen: client.socketOpen,
+					pendingTimers: clock.pendingTimers,
+				}).toEqual({ rejection: reason, socketOpen: false, pendingTimers: 0 });
 			});
 		});
 
@@ -191,11 +191,11 @@ describe(RedisLink, () => {
 
 			await passOn(clock, 1);
 
-			expect([dialsWhileWaiting, client.dials, client.isReady]).toEqual([
-				2,
-				3,
-				true,
-			]);
+			expect({
+				dialsWhileWaiting,
+				dials: client.dials,
+				isReady: client.isReady,
+			}).toEqual({ dialsWhileWaiting: 2, dials: 3, isReady: true });
 		});
 
 		it("dials no more once the link ends", async () => {
@@ -458,7 +458,7 @@ describe(RedisLink, () => {
 
 			await link.close();
 
-			expect(client.pings).toBe(0);
+			expect(client.socketOpen).toBe(false);
 		});
 	});
 
@@ -522,11 +522,11 @@ describe(RedisLink, () => {
 			dial.resolve();
 			await connected;
 
-			expect([dialsWhileHeld, client.dials, client.isReady]).toEqual([
-				1,
-				2,
-				true,
-			]);
+			expect({
+				dialsWhileHeld,
+				dials: client.dials,
+				isReady: client.isReady,
+			}).toEqual({ dialsWhileHeld: 1, dials: 2, isReady: true });
 		});
 
 		describe("when the end cut a close short", () => {

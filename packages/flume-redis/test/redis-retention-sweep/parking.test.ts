@@ -63,7 +63,7 @@ describe(RedisRetentionSweep, () => {
 			});
 		});
 
-		it("reports each count it adds to a subscription's expired parked messages once it lands", async () => {
+		it("reports each count it adds to a subscription's expired parked messages", async () => {
 			const topic = uniqueTopic();
 			await harness.topics.park(chargeOf(topic));
 			const expired: ParkedExpiry[] = [];

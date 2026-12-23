@@ -47,6 +47,10 @@ describe(StreamId, () => {
 		["5-3", true],
 		["18446744073709551615-18446744073709551615", true],
 		["18446744073709551616-0", false],
+		["0-18446744073709551616", false],
+		["next", false],
+		["1", false],
+		["01-0", false],
 	])("tells whether %p can be parsed", (id, parses) => {
 		expect(StreamId.canParse(id)).toBe(parses);
 	});

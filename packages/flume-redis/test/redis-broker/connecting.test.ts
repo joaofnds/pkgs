@@ -48,12 +48,14 @@ describe(RedisBroker, () => {
 			expect(broker.connected).toBe(false);
 		});
 
-		it("reads disconnected while the server is unreachable and connected once it returns", async () => {
+		it("reads connected again once an unreachable server returns", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ url: proxy.url });
 			await cutOff(proxy, () => broker.connected, systemClock);
 
 			await reconnected(proxy, () => broker.connected, systemClock);
+
+			expect(broker.connected).toBe(true);
 		});
 	});
 

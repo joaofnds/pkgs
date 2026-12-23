@@ -122,7 +122,7 @@ describe(RedisBroker, () => {
 				"the subscription's reading connection opens",
 				async () =>
 					(await server.connections.of(flume.instanceId)).length === 4,
-				1_000,
+				5_000,
 				systemClock,
 			);
 			const before = await server.connections.of(flume.instanceId);
@@ -154,7 +154,7 @@ describe(RedisBroker, () => {
 				"the subscription's reading connection opens",
 				async () =>
 					(await server.connections.of(flume.instanceId)).length === 4,
-				1_000,
+				5_000,
 				systemClock,
 			);
 			const before = await server.connections.of(flume.instanceId);

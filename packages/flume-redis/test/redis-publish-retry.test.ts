@@ -6,6 +6,7 @@ import {
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
+import { FakeClock } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	rejectionOf,
@@ -37,9 +38,10 @@ describe(RedisBroker, () => {
 		it("stores the event once with deduplication on", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const topic = `orders.${random.id()}`;
+			const clock = new FakeClock();
 			const flume = instances.open(
 				{ url: proxy.url, deduplication: true },
-				{ publishDeadlineMs: 1_000 },
+				{ clock, publishDeadlineMs: 1_000 },
 			);
 			flume.topic(topic, {
 				retention: Retention.window({ maxAgeMs: HOUR_MS }),
@@ -47,8 +49,10 @@ describe(RedisBroker, () => {
 			await flume.start();
 			const repliesDropped = proxy.dropRepliesAfter("XADD");
 
-			const first = await rejectionOf(flume.emit(topic, 1, { id: "order-1" }));
+			const emitting = rejectionOf(flume.emit(topic, 1, { id: "order-1" }));
 			await repliesDropped;
+			clock.advance(1_000);
+			const first = await emitting;
 			const storedBeforeRetry = await server.client.xLen(
 				topicStreamKey(new Topic(topic)),
 			);

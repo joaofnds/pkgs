@@ -1,10 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { SweepRefusedError, SystemClock } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
-import {
-	ACKNOWLEDGED_TRIM_PERIOD_MS,
-	AcknowledgedTrim,
-} from "../src/acknowledged-trim";
+import { AcknowledgedTrim } from "../src/acknowledged-trim";
 import { RedisConnection } from "../src/redis-connection";
 import { acknowledgedTrimKey, topicStreamKey } from "../src/redis-keys";
 import { CHUNK_ENTRIES } from "../src/sweep-chunk";
@@ -114,12 +111,13 @@ describe(AcknowledgedTrim, () => {
 		await server.streams.append(stream, 1);
 		const key = acknowledgedTrimKey(topic, stream);
 
+		const startedAtMs = systemClock.monotonicNow();
 		await trims.run({ control, topic, stream });
+		const leftMs = await control.pTTL(key);
+		const elapsedMs = systemClock.monotonicNow() - startedAtMs;
 
-		expect(await control.pTTL(key)).toBeWithin(
-			1,
-			ACKNOWLEDGED_TRIM_PERIOD_MS + 1,
-		);
+		expect(leftMs).toBeLessThanOrEqual(1_000);
+		expect(leftMs + elapsedMs).toBeGreaterThanOrEqual(999);
 	});
 
 	it("skips its run while another instance holds the stream's trim key", async () => {
@@ -157,7 +155,7 @@ describe(AcknowledgedTrim, () => {
 			await claimAndRunReplied(control);
 			const ranWithinTheSecond = (await control.exists(key)) === 1;
 			const scheduled = clock.pendingTimers;
-			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
+			clock.advance(1_000);
 			await trim.stop();
 
 			expect({
@@ -185,7 +183,7 @@ describe(AcknowledgedTrim, () => {
 				clock.advance(0.5);
 
 				trim.acknowledged();
-				clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
+				clock.advance(1_000);
 				await trim.stop();
 
 				expect(await server.streams.ids(stream)).toEqual([]);
@@ -212,7 +210,7 @@ describe(AcknowledgedTrim, () => {
 			);
 			await control.del(key);
 
-			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
+			clock.advance(1_000);
 			await pollUntil(
 				"the second run takes the key",
 				async () => (await control.exists(key)) === 1,
@@ -313,7 +311,7 @@ describe(AcknowledgedTrim, () => {
 			);
 			await control.del(key);
 
-			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
+			clock.advance(1_000);
 			trim.acknowledged();
 			await trim.stop();
 
@@ -373,7 +371,7 @@ describe(AcknowledgedTrim, () => {
 			trim.acknowledged();
 			await held.reached;
 			trim.acknowledged();
-			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
+			clock.advance(1_000);
 			await control.del(acknowledgedTrimKey(topic, stream));
 
 			held.release();

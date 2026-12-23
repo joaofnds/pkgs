@@ -3,14 +3,11 @@ import { Bytes, EventId, SystemClock, SystemRandom } from "@joaofnds/flume";
 import { DEFAULT_LEASE_MS } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
-import {
-	parkingStreamKey,
-	redriveStreamKey,
-	topicStreamKey,
-} from "../../src/redis-keys";
-import { monitored } from "../monitored-commands";
+import { parkingStreamKey, redriveStreamKey } from "../../src/redis-keys";
+import { DeliveryGate } from "../support/delivery-gate";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
+import { publishEach } from "../support/publish-each";
 import { RecordingDeliveries } from "../support/recording-deliveries";
 
 const random = new SystemRandom();
@@ -63,8 +60,9 @@ describe(RedisBroker, () => {
 				const msg = await brokers.firstDelivery(broker, sub);
 
 				await msg.ack();
-
 				await server.streams.untilEmpty(redriveStreamKey(sub));
+
+				expect(await server.redriveGroupOf(sub).pendingCount()).toBe(0);
 			});
 
 			it("delivers it before an entry the topic stream holds", async () => {
@@ -91,57 +89,19 @@ describe(RedisBroker, () => {
 				expect(delivered).toEqual([REDRIVEN, new Uint8Array([1])]);
 			});
 
-			it("reads it without blocking, then blocks on the topic stream for the slots left", async () => {
+			it("fills only the slots it leaves free from the topic stream", async () => {
 				const { topic, broker, sub } = await brokers.declare({ slots: 4 });
 				await server.parking.putOnRedrive(sub, REDRIVEN);
-				const delivered = Promise.withResolvers<void>();
+				await publishEach(broker, topic, ["e-1", "e-2", "e-3", "e-4"]);
+				using gate = new DeliveryGate();
 
-				const commands = await monitored(server.client, async () => {
-					await brokers.consume(broker, sub, async () => delivered.resolve());
-					await delivered.promise;
-					await pollUntil(
-						"the topic read blocks",
-						async () =>
-							(await server.client.clientList()).some(
-								({ name, flags }) =>
-									name.includes(`:read:${topic.name}:`) && flags.includes("b"),
-							),
-						10_000,
-						systemClock,
-					);
-				});
+				await brokers.consume(broker, sub, gate.deliver);
+				await gate.deliveries.untilCount(4);
 
-				expect(
-					commands
-						.filter(({ args }) => args[0] === "XREADGROUP")
-						.slice(0, 2)
-						.map(({ args }) => args),
-				).toEqual([
-					[
-						"XREADGROUP",
-						"GROUP",
-						"shipping:label",
-						"competing",
-						"COUNT",
-						"4",
-						"STREAMS",
-						redriveStreamKey(sub),
-						">",
-					],
-					[
-						"XREADGROUP",
-						"GROUP",
-						"shipping:label",
-						"competing",
-						"COUNT",
-						"3",
-						"BLOCK",
-						expect.stringMatching(/^\d+$/),
-						"STREAMS",
-						topicStreamKey(topic),
-						">",
-					],
-				]);
+				expect({
+					redriven: await server.redriveGroupOf(sub).pendingCount(),
+					fromTheTopic: await server.groupOf(sub).pendingCount(),
+				}).toEqual({ redriven: 1, fromTheTopic: 3 });
 			});
 
 			it("claims it as its next attempt once it idled past its lease", async () => {

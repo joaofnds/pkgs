@@ -45,7 +45,7 @@ describe(RedisBroker, () => {
 
 	afterAll(() => server.disconnect());
 
-	it("sends nothing to the server for an emit a byte over the payload bound", async () => {
+	it("appends nothing for an emit a byte over the payload bound", async () => {
 		const topic = uniqueTopic();
 		const flume = instances.open();
 		flume.topic(topic.name, {
@@ -77,13 +77,13 @@ describe(RedisBroker, () => {
 			const topic = uniqueTopic();
 			const broker = await brokers.connect();
 
-			const rejection = await broker
-				.publish(
+			const rejection = await rejectionOf(
+				broker.publish(
 					topic,
 					new Uint8Array([1]),
 					new EventId({ producer: "billing", value: "e-1" }),
-				)
-				.catch((reason: unknown) => reason);
+				),
+			);
 
 			expect(rejection).toBeInstanceOf(PublishRejectedError);
 			expect(rejection).toHaveProperty("reason", "lost");
@@ -147,13 +147,13 @@ describe(RedisBroker, () => {
 				const broker = await brokers.connect();
 				await server.client.set(topicStreamKey(topic), "not a stream");
 
-				const rejection = await broker
-					.publish(
+				const rejection = await rejectionOf(
+					broker.publish(
 						topic,
 						new Uint8Array([1]),
 						new EventId({ producer: "billing", value: "e-1" }),
-					)
-					.catch((reason: unknown) => reason);
+					),
+				);
 
 				expect(rejection).toEqual(
 					expect.objectContaining({

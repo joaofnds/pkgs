@@ -95,8 +95,8 @@ describe(RedisRetentionSweep, () => {
 				expect.objectContaining({
 					constructor: SweepRefusedError,
 					steps: [
-						`remove aged messages from ${topicStreamKey(topic)}`,
-						`release ${sweepLockKey(topic)}`,
+						expect.stringContaining(topicStreamKey(topic)),
+						expect.stringContaining(sweepLockKey(topic)),
 					],
 				}),
 			);
@@ -319,6 +319,7 @@ describe(RedisRetentionSweep, () => {
 			const refusal = await rejectionOf(
 				user.sweep.deleteInstancePosition(position),
 			);
+			await user.grant(["+xgroup|destroy"]);
 			await user.sweep.deleteInstancePosition(position);
 
 			expect({

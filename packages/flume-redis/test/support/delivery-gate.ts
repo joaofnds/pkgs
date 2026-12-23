@@ -1,7 +1,7 @@
 import { DeliveredMessage } from "@joaofnds/flume";
 import { RecordingDeliveries } from "./recording-deliveries";
 
-export class DeliveryGate {
+export class DeliveryGate implements Disposable {
 	readonly deliveries = new RecordingDeliveries();
 	private held = Promise.withResolvers<void>();
 	private opened = false;
@@ -21,5 +21,9 @@ export class DeliveryGate {
 	open(): void {
 		this.opened = true;
 		this.held.resolve();
+	}
+
+	[Symbol.dispose](): void {
+		this.open();
 	}
 }

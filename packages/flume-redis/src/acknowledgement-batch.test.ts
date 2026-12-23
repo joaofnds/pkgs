@@ -64,10 +64,15 @@ describe(AcknowledgementBatch, () => {
 		server.answer();
 		await first;
 		void batch.acknowledge("2-0");
+		await nextTurn();
+		const beforeItsEnd = [...server.sent];
 
 		turns.end();
 		await nextTurn();
 
-		expect(server.sent).toEqual([["1-0"], ["2-0"]]);
+		expect([beforeItsEnd, server.sent]).toEqual([
+			[["1-0"]],
+			[["1-0"], ["2-0"]],
+		]);
 	});
 });

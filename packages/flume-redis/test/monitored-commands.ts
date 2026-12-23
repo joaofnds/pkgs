@@ -29,10 +29,10 @@ export function parseMonitorLine(line: string): MonitorLine {
 	};
 }
 
-export async function monitored(
+export async function monitoredLines(
 	inspector: ReturnType<typeof createClient>,
 	act: () => Promise<void>,
-): Promise<MonitoredCommand[]> {
+): Promise<string[]> {
 	const recording = new MonitorRecording(inspector);
 
 	await recording.start();
@@ -40,15 +40,22 @@ export async function monitored(
 	try {
 		await act();
 
-		const lines = await recording.take();
-		const clients = await inspector.clientList();
-		const names = new Map(clients.map(({ addr, name }) => [addr, name]));
-
-		return lines.map((line) => {
-			const { atMs, address, args } = parseMonitorLine(line);
-			return { atMs, connection: names.get(address) ?? "", args };
-		});
+		return await recording.take();
 	} finally {
 		recording.stop();
 	}
+}
+
+export async function monitored(
+	inspector: ReturnType<typeof createClient>,
+	act: () => Promise<void>,
+): Promise<MonitoredCommand[]> {
+	const lines = await monitoredLines(inspector, act);
+	const clients = await inspector.clientList();
+	const names = new Map(clients.map(({ addr, name }) => [addr, name]));
+
+	return lines.map((line) => {
+		const { atMs, address, args } = parseMonitorLine(line);
+		return { atMs, connection: names.get(address) ?? "", args };
+	});
 }
