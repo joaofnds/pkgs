@@ -54,10 +54,10 @@ export class NatsConnectionState {
 	}
 
 	private observe(status: Status): void {
-		if (status.type === "disconnect") {
+		if (status.type === "disconnect" && this.connected) {
 			this.change("reconnecting");
 			this.probe.disconnected();
-		} else if (status.type === "reconnect") {
+		} else if (status.type === "reconnect" && this.reconnecting) {
 			this.change("connected");
 			this.probe.reconnected();
 		} else if (
