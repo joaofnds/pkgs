@@ -1,0 +1,240 @@
+import { beforeEach, describe, expect, it } from "bun:test";
+import {
+	EventId,
+	PublishRejectedError,
+	Topic,
+	TopologyLostError,
+} from "../index";
+import { billingSubscription } from "../test-support/billing-subscription";
+import { connectedBroker } from "../test-support/connected-broker";
+import { holds } from "../test-support/holds";
+import { ordersSubscription } from "../test-support/orders-subscription";
+import { publishOrders } from "../test-support/publish-orders";
+import { RecordingMember } from "../test-support/recording-member";
+import { rejectionOf } from "../test-support/rejection-of";
+import { windowSweep } from "../test-support/window-sweep";
+import { consume } from "./consume";
+import { FakeBroker } from "./fake-broker";
+import { FakeClock } from "./fake-clock";
+import { FakeServer } from "./fake-server";
+
+const orders = new Topic("orders");
+
+describe(FakeBroker, () => {
+	const sub = billingSubscription({
+		topic: "user.created",
+		name: "send-email",
+	});
+	const eventId = new EventId({ producer: "billing", value: "order-42" });
+	let clock: FakeClock;
+	let server: FakeServer;
+	let broker: FakeBroker;
+
+	beforeEach(async () => {
+		clock = new FakeClock();
+		server = new FakeServer();
+		broker = await connectedBroker(server, { clock });
+		await consume(broker, sub, async () => {});
+	});
+
+	describe("when flume deletes a topic", () => {
+		it("keeps no gap totals of its subscriptions", async () => {
+			const charge = ordersSubscription("charge");
+			broker.server.createTopic(orders);
+			broker.server.createPosition(charge, "new");
+			await publishOrders(broker, 1);
+			await broker.retention.sweep(
+				windowSweep(orders, clock.now().getTime() + 1),
+			);
+
+			await broker.topology.deleteTopic(orders);
+
+			expect(await broker.retention.gaps(orders)).toEqual([]);
+		});
+	});
+
+	describe("when a resource is deleted outside flume", () => {
+		const lost = {
+			status: "terminal",
+			reason: "lost",
+			cause: expect.any(TopologyLostError),
+		} as const;
+
+		it("ends each consumer of a deleted topic as lost", async () => {
+			const sibling = await consume(
+				broker,
+				billingSubscription({ topic: "user.created", name: "audit" }),
+				async () => {},
+			);
+
+			broker.server.deleteTopic(sub.topic);
+
+			expect(sibling.lifetime.state).toEqual(lost);
+		});
+
+		it("leaves the consumers of another topic running", async () => {
+			const other = await consume(
+				broker,
+				ordersSubscription("charge"),
+				async () => {},
+			);
+
+			broker.server.deleteTopic(sub.topic);
+
+			expect(other.lifetime.state).toEqual({ status: "running" });
+		});
+
+		it("removes a deleted topic and its positions", () => {
+			broker.server.createTopic(sub.topic);
+			broker.server.createPosition(sub, "new");
+
+			broker.server.deleteTopic(sub.topic);
+
+			expect({
+				topic: broker.server.inspectTopic(sub.topic),
+				position: broker.server.inspectPosition(sub),
+			}).toEqual({
+				topic: { kind: "absent" },
+				position: { kind: "absent", lost: ["messages"] },
+			});
+		});
+
+		it("refuses a position on a deleted topic as lost", async () => {
+			broker.server.deleteTopic(sub.topic);
+
+			const error = await rejectionOf(
+				broker.topology.createPosition(sub, "new"),
+			);
+
+			expect(error).toBeInstanceOf(TopologyLostError);
+		});
+
+		it("creates a position once a deleted topic is created again", async () => {
+			broker.server.deleteTopic(sub.topic);
+			broker.server.createTopic(sub.topic);
+
+			await broker.topology.createPosition(sub, "new");
+
+			expect(broker.server.inspectPosition(sub)).toEqual({
+				kind: "present",
+				settings: [],
+			});
+		});
+
+		it("rejects a publish to a deleted topic as lost, recording nothing", async () => {
+			broker.server.deleteTopic(orders);
+
+			const error = await rejectionOf(
+				broker.publish(orders, Uint8Array.of(1), eventId),
+			);
+
+			expect([error, broker.publishedTo(orders)]).toEqual([
+				new PublishRejectedError("lost", eventId),
+				[],
+			]);
+		});
+
+		it("accepts a publish to a deleted topic once it is created again", async () => {
+			broker.server.deleteTopic(orders);
+			broker.server.createTopic(orders);
+
+			await publishOrders(broker, 1);
+
+			expect(broker.publishedTo(orders)).toHaveLength(1);
+		});
+
+		it("ends the consumers of a deleted position as lost", async () => {
+			const lostConsumer = await consume(
+				broker,
+				billingSubscription({ topic: "user.created", name: "charge" }),
+				async () => {},
+			);
+
+			broker.server.deletePosition(
+				billingSubscription({ topic: "user.created", name: "charge" }),
+			);
+
+			expect(lostConsumer.lifetime.state).toEqual(lost);
+		});
+
+		it("leaves the consumers of a deleted position's siblings running", async () => {
+			const sibling = await consume(
+				broker,
+				billingSubscription({ topic: "user.created", name: "audit" }),
+				async () => {},
+			);
+			await consume(
+				broker,
+				billingSubscription({ topic: "user.created", name: "charge" }),
+				async () => {},
+			);
+
+			broker.server.deletePosition(
+				billingSubscription({ topic: "user.created", name: "charge" }),
+			);
+
+			expect(sibling.lifetime.state).toEqual({ status: "running" });
+		});
+
+		it("no longer consumes a deleted position", () => {
+			broker.server.deletePosition(sub);
+
+			expect(broker.isConsuming(sub)).toBe(false);
+		});
+
+		it("starts a recreated position without what the deleted one held", async () => {
+			const charge = billingSubscription({
+				topic: "user.created",
+				name: "charge",
+			});
+			const first = await consume(broker, charge, async () => {});
+			await first.stop();
+			await broker.publish(sub.topic, Uint8Array.of(1), eventId);
+			broker.server.deletePosition(charge);
+
+			const recreated = await RecordingMember.join(broker, charge, holds);
+
+			expect(recreated.seen).toEqual([]);
+		});
+
+		describe("when a position starts from what its topic retains", () => {
+			const charge = billingSubscription({
+				topic: "user.created",
+				name: "charge",
+			});
+
+			it("offers what the topic holds", async () => {
+				broker.server.createTopic(sub.topic);
+				await broker.publish(sub.topic, Uint8Array.of(1), eventId);
+				broker.server.createPosition(charge, "retained");
+
+				const late = await RecordingMember.join(broker, charge, holds);
+
+				expect(late.attempts()).toEqual([[1, 1]]);
+			});
+
+			it("offers nothing a deleted topic held once it is created again", async () => {
+				broker.server.createTopic(sub.topic);
+				await broker.publish(sub.topic, Uint8Array.of(1), eventId);
+				broker.server.deleteTopic(sub.topic);
+				broker.server.createTopic(sub.topic);
+				broker.server.createPosition(charge, "retained");
+
+				const late = await RecordingMember.join(broker, charge, holds);
+
+				expect(late.attempts()).toEqual([]);
+			});
+		});
+
+		it("removes a deleted position", () => {
+			broker.server.createPosition(sub, "new");
+
+			broker.server.deletePosition(sub);
+
+			expect(broker.server.inspectPosition(sub)).toEqual({
+				kind: "absent",
+				lost: ["messages"],
+			});
+		});
+	});
+});

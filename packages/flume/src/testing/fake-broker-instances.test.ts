@@ -1,0 +1,493 @@
+import { beforeEach, describe, expect, it } from "bun:test";
+import { Declarer } from "../application/declarer";
+import { DEFAULT_LEASE_MS } from "../domain/subscription";
+import { DeliveryMode, Topic, TopologyLostError } from "../index";
+import { anError } from "../test-support/an-error";
+import { connectedBroker } from "../test-support/connected-broker";
+import { holds } from "../test-support/holds";
+import { neverReturns } from "../test-support/never-returns";
+import { observedPositions } from "../test-support/observed-positions";
+import { ordersOwnedBy } from "../test-support/orders-owned-by";
+import { ordersSubscription } from "../test-support/orders-subscription";
+import { publishOrders } from "../test-support/publish-orders";
+import { RecordingMember } from "../test-support/recording-member";
+import { rejectionOf } from "../test-support/rejection-of";
+import { consume } from "./consume";
+import { FakeBroker } from "./fake-broker";
+import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
+import { FakeClock } from "./fake-clock";
+import { FakeRandom } from "./fake-random";
+import { FakeServer } from "./fake-server";
+
+const INSTANCE = "0000000000000001";
+const SECOND_INSTANCE = "0000000000000002";
+const orders = new Topic("orders");
+
+describe(FakeBroker, () => {
+	let clock: FakeClock;
+	let server: FakeServer;
+	let broker: FakeBroker;
+
+	beforeEach(async () => {
+		clock = new FakeClock();
+		server = new FakeServer();
+		broker = await connectedBroker(server, { clock });
+	});
+
+	describe("when connected for an instance", () => {
+		it("delivers a broadcast message with the instance id", async () => {
+			const fanout = ordersSubscription("evict", {
+				delivery: DeliveryMode.Broadcast,
+			});
+			const member = await RecordingMember.join(broker, fanout, holds);
+
+			await broker.deliverFresh(fanout, { id: "1", body: new Uint8Array() });
+
+			expect(member.seen[0].instanceId).toBe(INSTANCE);
+		});
+	});
+
+	describe("when two instances share a server", () => {
+		let second: FakeBroker;
+
+		beforeEach(async () => {
+			second = await connectedBroker(broker.server, {
+				clock,
+				id: SECOND_INSTANCE,
+			});
+		});
+
+		it("keeps the topic entry the first instance declared", async () => {
+			await new Declarer(broker.topology).declare(
+				ordersOwnedBy("billing", 60_000),
+			);
+			clock.advance(1_000);
+
+			await new Declarer(second.topology).declare(
+				ordersOwnedBy("shipping", 120_000),
+			);
+
+			expect(broker.server.topicEntry("orders")).toEqual({
+				version: 1,
+				owner: "billing",
+				declaredAt: 0,
+				state: "active",
+				settings: {
+					strategy: "untilAcknowledged",
+					maxAgeMs: 60_000,
+					deduplicationWindowMs: 60_000,
+				},
+			});
+		});
+
+		it("finds the broker it built for each instance", () => {
+			expect(broker.server.broker(SECOND_INSTANCE)).toBe(second);
+		});
+
+		it("refuses a second broker for an instance it already serves", () => {
+			expect(() =>
+				broker.server.connect({
+					id: INSTANCE,
+					clock,
+					random: new FakeRandom(),
+				}),
+			).toThrow(
+				anError(FakeBrokerMisuseError, {
+					misuse: "instance-connected",
+					subject: INSTANCE,
+				}),
+			);
+		});
+
+		it("refuses to find a broker for an instance it never served", () => {
+			expect(() => broker.server.broker("0000000000000003")).toThrow(
+				anError(FakeBrokerMisuseError, {
+					misuse: "instance-not-connected",
+					subject: "0000000000000003",
+				}),
+			);
+		});
+
+		it("hands each message of a competing subscription to one instance", async () => {
+			const competing = ordersSubscription("charge", {
+				delivery: DeliveryMode.Competing,
+			});
+			const atFirst = await RecordingMember.join(broker, competing);
+			const atSecond = await RecordingMember.join(second, competing);
+
+			await publishOrders(broker, 1);
+			await publishOrders(second, 2);
+			await Promise.all([broker.idle(), second.idle()]);
+
+			expect([...atFirst.bodies(), ...atSecond.bodies()].sort()).toEqual([
+				1, 2,
+			]);
+		});
+
+		describe("when an instance's connection is dropped", () => {
+			it("hands the messages of a competing subscription to the instance still connected", async () => {
+				const charge = ordersSubscription("charge");
+				const atFirst = await RecordingMember.join(broker, charge);
+				const atSecond = await RecordingMember.join(second, charge);
+				broker.dropConnection();
+
+				await publishOrders(second, 1);
+				await publishOrders(second, 2);
+				await Promise.all([broker.idle(), second.idle()]);
+
+				expect(atFirst.seen).toEqual([]);
+				expect(atSecond.bodies()).toEqual([1, 2]);
+			});
+
+			it("keeps a broadcast message for the instance until its connection is restored", async () => {
+				const atFirst = await RecordingMember.join(
+					broker,
+					ordersSubscription("charge", { delivery: DeliveryMode.Broadcast }),
+				);
+				broker.dropConnection();
+				await publishOrders(second, 1);
+				await broker.idle();
+				const whileDropped = atFirst.seen.length;
+
+				broker.restoreConnection();
+				await broker.idle();
+
+				expect(whileDropped).toBe(0);
+				expect(atFirst.attempts()).toEqual([[1, 1]]);
+			});
+
+			it("keeps the broadcast position of a consumer stopped since, and fails the stop", async () => {
+				const cache = ordersSubscription("cache", {
+					delivery: DeliveryMode.Broadcast,
+				});
+				const consumer = await consume(broker, cache, async () => {});
+				broker.dropConnection();
+
+				const rejection = await rejectionOf(consumer.stop());
+
+				expect([
+					rejection,
+					second.server.instancePositions(orders, 0),
+				]).toMatchObject([
+					new Error("the connection is down, so the position remains"),
+					[{ subscription: { name: "cache" } }],
+				]);
+			});
+
+			it("hands a consumer started since nothing until the connection is restored", async () => {
+				broker.dropConnection();
+				const atFirst = await RecordingMember.join(
+					broker,
+					ordersSubscription("charge"),
+				);
+				await publishOrders(second, 1);
+				await broker.idle();
+				const whileDropped = atFirst.seen.length;
+
+				broker.restoreConnection();
+				await broker.idle();
+
+				expect(whileDropped).toBe(0);
+				expect(atFirst.bodies()).toEqual([1]);
+			});
+
+			it("ends its consumer of a deleted position as lost only once the connection is restored", async () => {
+				const charge = ordersSubscription("charge");
+				const { lifetime } = await consume(broker, charge, async () => {});
+				broker.dropConnection();
+				second.server.deletePosition(charge);
+				const whileDropped = lifetime.state;
+
+				broker.restoreConnection();
+
+				expect([whileDropped, lifetime.state]).toEqual([
+					{ status: "running" },
+					{
+						status: "terminal",
+						reason: "lost",
+						cause: expect.any(TopologyLostError),
+					},
+				]);
+			});
+		});
+
+		it("delivers every message of a broadcast subscription to each instance under its id", async () => {
+			const broadcast = ordersSubscription("charge", {
+				delivery: DeliveryMode.Broadcast,
+			});
+			const atFirst = await RecordingMember.join(broker, broadcast);
+			const atSecond = await RecordingMember.join(second, broadcast);
+
+			await publishOrders(broker, 1);
+			await Promise.all([broker.idle(), second.idle()]);
+
+			expect(
+				[...atFirst.seen, ...atSecond.seen].map((msg) => [
+					msg.body[0],
+					msg.instanceId,
+				]),
+			).toEqual([
+				[1, INSTANCE],
+				[1, SECOND_INSTANCE],
+			]);
+		});
+
+		it("starts a restarted broadcast consumer at new messages", async () => {
+			const broadcast = ordersSubscription("charge", {
+				delivery: DeliveryMode.Broadcast,
+			});
+			const first = await consume(broker, broadcast, (msg) => msg.ack());
+			await first.stop();
+			await publishOrders(broker, 1);
+
+			const restarted = await RecordingMember.join(broker, broadcast);
+			await publishOrders(broker, 2);
+			await broker.idle();
+
+			expect(restarted.bodies()).toEqual([2]);
+		});
+
+		it("drops a stopped broadcast consumer's unsettled delivery", async () => {
+			const broadcast = ordersSubscription("charge", {
+				delivery: DeliveryMode.Broadcast,
+			});
+			const first = await consume(broker, broadcast, async () => {});
+			await publishOrders(broker, 1);
+			await first.stop();
+
+			const restarted = await RecordingMember.join(broker, broadcast);
+			clock.advance(DEFAULT_LEASE_MS);
+			await broker.idle();
+
+			expect(restarted.seen).toEqual([]);
+		});
+
+		describe("when counting the deliveries the server holds pending", () => {
+			const competing = ordersSubscription("charge", { slots: 1 });
+			const broadcast = ordersSubscription("refresh-cache", {
+				delivery: DeliveryMode.Broadcast,
+			});
+
+			it("counts what a subscription was delivered and not what waits for a slot", async () => {
+				await RecordingMember.join(broker, competing, neverReturns);
+				await publishOrders(broker, 1);
+				await publishOrders(broker, 2);
+
+				expect(server.pendingDeliveries(competing)).toBe(1);
+			});
+
+			it("stops counting an acknowledged delivery", async () => {
+				const held = await RecordingMember.join(
+					broker,
+					competing,
+					neverReturns,
+				);
+				await publishOrders(broker, 1);
+
+				await held.seen[0].ack();
+
+				expect(server.pendingDeliveries(competing)).toBe(0);
+			});
+
+			it("counts a delivery handed back that waits to come again", async () => {
+				const held = await RecordingMember.join(
+					broker,
+					competing,
+					neverReturns,
+				);
+				await publishOrders(broker, 1);
+
+				await held.seen[0].nack(1_000);
+
+				expect(server.pendingDeliveries(competing)).toBe(1);
+			});
+
+			it("counts each instance's broadcast deliveries apart", async () => {
+				await RecordingMember.join(broker, broadcast, neverReturns);
+				await RecordingMember.join(second, broadcast);
+				await publishOrders(broker, 1);
+				await second.idle();
+
+				expect([
+					server.pendingDeliveries(broadcast, INSTANCE),
+					server.pendingDeliveries(broadcast, SECOND_INSTANCE),
+				]).toEqual([1, 0]);
+			});
+		});
+
+		describe("when observing the broadcast positions of a topic", () => {
+			const broadcast = ordersSubscription("refresh-cache", {
+				delivery: DeliveryMode.Broadcast,
+				slots: 1,
+			});
+
+			it("shows a position whose deliveries fill its slots idle since its last delivery, and one with a free slot as reading", async () => {
+				await consume(broker, broadcast, neverReturns);
+				await RecordingMember.join(second, broadcast);
+				await publishOrders(broker, 1);
+				await second.idle();
+
+				clock.advance(7_000);
+
+				expect(await observedPositions(second, orders)).toEqual([
+					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 7_000 }],
+					[broadcast.key(), SECOND_INSTANCE, { kind: "idle", idleMs: 0 }],
+				]);
+			});
+
+			it("counts a position's idle time from the last extension of a delivery it holds", async () => {
+				const held = await RecordingMember.join(
+					broker,
+					broadcast,
+					neverReturns,
+				);
+				await publishOrders(broker, 1);
+				clock.advance(3_000);
+
+				await held.seen[0].extend();
+				clock.advance(2_000);
+
+				expect(await observedPositions(second, orders)).toEqual([
+					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 2_000 }],
+				]);
+			});
+
+			it("counts the idle time of a position with a free slot from when its connection is dropped", async () => {
+				await RecordingMember.join(broker, broadcast);
+				clock.advance(3_000);
+
+				broker.dropConnection();
+				clock.advance(2_000);
+
+				expect(await observedPositions(second, orders)).toEqual([
+					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 2_000 }],
+				]);
+			});
+
+			it("counts the idle time of a position whose deliveries fill its slots from its last delivery, though its connection is dropped since", async () => {
+				await consume(broker, broadcast, neverReturns);
+				await publishOrders(broker, 1);
+				clock.advance(3_000);
+
+				broker.dropConnection();
+				clock.advance(2_000);
+
+				expect(await observedPositions(second, orders)).toEqual([
+					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 5_000 }],
+				]);
+			});
+
+			it("shows a position with a free slot as reading once its connection is restored", async () => {
+				await RecordingMember.join(broker, broadcast);
+				broker.dropConnection();
+				clock.advance(2_000);
+
+				broker.restoreConnection();
+
+				expect(await observedPositions(second, orders)).toEqual([
+					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 0 }],
+				]);
+			});
+
+			it("names the same connection on each read while it stays connected", async () => {
+				const first = await second.retention.observePositions(orders);
+
+				const next = await second.retention.observePositions(orders);
+
+				expect(next.connection).toBe(first.connection);
+			});
+
+			it("names another connection once its connection is restored", async () => {
+				const first = await second.retention.observePositions(orders);
+				second.dropConnection();
+				second.restoreConnection();
+
+				const next = await second.retention.observePositions(orders);
+
+				expect(next.connection).not.toBe(first.connection);
+			});
+
+			it("shows no competing position", async () => {
+				await RecordingMember.join(broker, ordersSubscription("charge"));
+
+				expect(await observedPositions(second, orders)).toEqual([]);
+			});
+
+			it("ends only the consumer of the instance whose position it deletes as lost", async () => {
+				const first = await consume(broker, broadcast, async () => {});
+				const kept = await consume(second, broadcast, async () => {});
+
+				await second.retention.deleteInstancePosition({
+					subscription: broadcast,
+					instanceId: INSTANCE,
+				});
+
+				expect([
+					first.lifetime.state,
+					kept.lifetime.state,
+					await observedPositions(second, orders),
+				]).toEqual([
+					{
+						status: "terminal",
+						reason: "lost",
+						cause: expect.any(TopologyLostError),
+					},
+					{ status: "running" },
+					[[broadcast.key(), SECOND_INSTANCE, { kind: "idle", idleMs: 0 }]],
+				]);
+			});
+
+			it("remembers an instance's position as removed once deleted, though the instance creates it again", async () => {
+				await consume(broker, broadcast, async () => {});
+				await second.retention.deleteInstancePosition({
+					subscription: broadcast,
+					instanceId: INSTANCE,
+				});
+
+				await consume(broker, broadcast, async () => {});
+
+				expect(
+					broker.server.instancePositionRemoved({
+						subscription: broadcast,
+						instanceId: INSTANCE,
+					}),
+				).toBe(true);
+			});
+
+			it("shows a position no one deleted as not removed", async () => {
+				await consume(broker, broadcast, async () => {});
+
+				expect(
+					broker.server.instancePositionRemoved({
+						subscription: broadcast,
+						instanceId: INSTANCE,
+					}),
+				).toBe(false);
+			});
+
+			it("shows each instance's position as removed once flume deletes the subscription's position", async () => {
+				await consume(broker, broadcast, async () => {});
+				await consume(second, broadcast, async () => {});
+
+				await second.topology.deletePosition(broadcast);
+
+				expect(
+					[INSTANCE, SECOND_INSTANCE].map((instanceId) =>
+						broker.server.instancePositionRemoved({
+							subscription: broadcast,
+							instanceId,
+						}),
+					),
+				).toEqual([true, true]);
+			});
+		});
+
+		it("records what either instance publishes", async () => {
+			await publishOrders(second, 1);
+
+			expect(broker.publishedTo(orders).map((m) => m.body)).toEqual([
+				Uint8Array.of(1),
+			]);
+		});
+	});
+});

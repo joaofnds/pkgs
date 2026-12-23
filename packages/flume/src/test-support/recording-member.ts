@@ -1,0 +1,41 @@
+import {
+	type DeliveredMessage,
+	type RunningConsumer,
+	Subscription,
+} from "../index";
+import { consume } from "../testing/consume";
+import { FakeBroker } from "../testing/fake-broker";
+import { acks } from "./acks";
+
+export class RecordingMember {
+	private constructor(
+		private readonly running: RunningConsumer,
+		readonly seen: readonly DeliveredMessage[],
+	) {}
+
+	static async join(
+		broker: FakeBroker,
+		sub: Subscription,
+		settle: (msg: DeliveredMessage) => Promise<void> = acks,
+	): Promise<RecordingMember> {
+		const seen: DeliveredMessage[] = [];
+		const running = await consume(broker, sub, async (msg) => {
+			seen.push(msg);
+			await settle(msg);
+		});
+
+		return new RecordingMember(running, seen);
+	}
+
+	attempts(): number[][] {
+		return this.seen.map((msg) => [msg.body[0], msg.deliveryCount]);
+	}
+
+	bodies(): number[] {
+		return this.seen.map((msg) => msg.body[0]);
+	}
+
+	stop(): Promise<void> {
+		return this.running.stop();
+	}
+}
