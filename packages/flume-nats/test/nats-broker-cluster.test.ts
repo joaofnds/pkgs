@@ -8,7 +8,6 @@ import {
 	SystemClock,
 	SystemRandom,
 	Topic,
-	TopicSweep,
 } from "@joaofnds/flume";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import {
@@ -16,11 +15,7 @@ import {
 	NatsClusterServer,
 	outcomeOf,
 } from "@joaofnds/flume-test-support";
-import {
-	JetStreamManager,
-	jetstream,
-	jetstreamManager,
-} from "@nats-io/jetstream";
+import { jetstream, jetstreamManager } from "@nats-io/jetstream";
 import { connect, NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import {
@@ -31,49 +26,21 @@ import {
 	topicSubject,
 } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
-import {
-	JetStreamSession,
-	NatsTopologyStore,
-} from "../src/nats-topology-store";
+import { NatsTopologyStore } from "../src/nats-topology-store";
 import { rejectionOf } from "./rejection-of";
 import { clusterObserver } from "./support/cluster-observer";
+import { everythingOn } from "./support/everything-on";
+import { sessionThrough } from "./support/session-through";
 import { StreamLeaders } from "./support/stream-leaders";
 
 const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
 const HOUR_MS = 60 * 60 * 1000;
-const SWEEP_PERIOD_MS = 60_000;
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 interface ApiRequest {
 	readonly subject: string;
 	readonly body: string;
-}
-
-function sessionThrough(
-	connection: NatsConnection,
-	manager: JetStreamManager,
-): JetStreamSession {
-	return {
-		connection,
-		manager,
-		client: jetstream(connection),
-		state: { connected: true },
-	};
-}
-
-/** A sweep of the topic that takes every message it holds. */
-function everythingOn(topic: Topic): TopicSweep {
-	return {
-		topic,
-		strategy: "window",
-		cutoffMs: systemClock.now().getTime() + HOUR_MS,
-		periodMs: SWEEP_PERIOD_MS,
-		signal: new AbortController().signal,
-		counted: () => {},
-		parkings: [],
-		expired: () => {},
-	};
 }
 
 describe("NatsBroker on a three-server cluster", () => {

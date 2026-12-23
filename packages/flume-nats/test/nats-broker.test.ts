@@ -78,7 +78,6 @@ import {
 } from "@nats-io/jetstream";
 import {
 	AuthorizationError,
-	ConnectionOptions,
 	connect,
 	NatsConnection,
 	nanos,
@@ -110,45 +109,22 @@ import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
+import { asUser } from "./support/as-user";
+import { broadcastSubscription } from "./support/broadcast-subscription";
+import { declaration } from "./support/declaration";
+import { frameMover } from "./support/frame-mover";
 import { inProcessAnswers } from "./support/in-process-answers";
+import { labelPrintOf } from "./support/label-print-of";
+import { outBytesAcrossOutage } from "./support/out-bytes-across-outage";
+import { publishedEach } from "./support/published-each";
+import { RecordedDials } from "./support/recorded-dials";
 import { storedAtMs } from "./support/stored-at-ms";
+import { TestTopic } from "./support/test-topic";
+import { uniqueTestTopic } from "./support/unique-test-topic";
 
 const unbounded = new AbortController().signal;
 const HOUR_MS = 60 * 60 * 1000;
 const OUTAGE_SECONDS = 60;
-
-class RecordedDials {
-	readonly connections: NatsConnection[] = [];
-
-	readonly dial = async (options?: ConnectionOptions) => {
-		const connection = await connect(options);
-		this.connections.push(connection);
-		return connection;
-	};
-}
-
-interface OutageBytes {
-	readonly disconnected: Promise<number>;
-	readonly reconnected: Promise<number>;
-}
-
-function outBytesAcrossOutage(connection: NatsConnection): OutageBytes {
-	const disconnected = Promise.withResolvers<number>();
-	const reconnected = Promise.withResolvers<number>();
-	void (async () => {
-		for await (const status of connection.status()) {
-			if (status.type === "disconnect")
-				disconnected.resolve(connection.stats().outBytes);
-			if (status.type === "reconnect")
-				reconnected.resolve(connection.stats().outBytes);
-		}
-	})();
-
-	return {
-		disconnected: disconnected.promise,
-		reconnected: reconnected.promise,
-	};
-}
 
 const REPLICAS_NOT_SUPPORTED = 10074;
 const MAX_TOPIC_NAME_LENGTH = 128;
@@ -159,66 +135,6 @@ const random = new SystemRandom();
 interface StoredEntry {
 	readonly declaredAt: number;
 	readonly [field: string]: unknown;
-}
-
-interface TestTopic {
-	readonly topic: Topic;
-	readonly token: string;
-}
-
-function asUser(user: string) {
-	return usernamePasswordAuthenticator(user, user);
-}
-
-function declaration(
-	topic: Topic,
-	namespace = "shipping",
-	retention = Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
-) {
-	return {
-		topics: [new TopicDeclaration({ topic, owner: "billing", retention })],
-		subscriptions: [
-			new Subscription({
-				topic,
-				namespace,
-				name: "label.print",
-				handler: new RecordingHandler(),
-				retry: new RetryPolicy({ maxAttempts: 3 }),
-				delivery: DeliveryMode.Competing,
-			}),
-		],
-	};
-}
-
-function broadcastSubscription(topic: Topic, leaseMs?: number): Subscription {
-	return new Subscription({
-		topic,
-		namespace: "shipping",
-		name: "label.print",
-		handler: new RecordingHandler(),
-		retry: new RetryPolicy({ maxAttempts: 3 }),
-		delivery: DeliveryMode.Broadcast,
-		leaseMs,
-	});
-}
-
-function uniqueTopic(): TestTopic {
-	const id = random.id();
-	return { topic: new Topic(`orders.${id}`), token: `orders_${id}` };
-}
-
-/** Publishes one message per value, in order, holding the value under the event id `e-<value>`. */
-async function publishedEach(
-	broker: Broker,
-	topic: Topic,
-	values: readonly number[],
-): Promise<void> {
-	for (const value of values)
-		await broker.publish(
-			topic,
-			new Uint8Array([value]),
-			new EventId({ producer: "billing", value: `e-${value}` }),
-		);
 }
 
 describe("NatsBroker", () => {
@@ -743,7 +659,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("keeps serving on its first connection after refusing a second", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			await Promise.allSettled([broker.connect(new AbortController().signal)]);
 
@@ -816,7 +732,7 @@ describe("NatsBroker", () => {
 		}
 
 		it("leaves the server to remove the consumer of a gone instance once the threshold passes, after the ack wait of a delivery it held, and keeps the consumers of live quiet instances", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const probes = [new FakeProbe(), new FakeProbe()];
 			const live = probes.map((probe) => refreshingCache(topic, probe));
 			await Promise.all(live.map((flume) => flume.start()));
@@ -854,7 +770,7 @@ describe("NatsBroker", () => {
 		}, 90_000);
 
 		it("deletes the consumer of every instance of a retired broadcast subscription, a gone instance's included", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const live = refreshingCache(topic);
 			await live.start();
 			await leftBehind(topic, "00000000deadbeef");
@@ -877,7 +793,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("keeps the consumer of a live instance whose one slot stays busy until the gone instance's is deleted, and it delivers again once the slot frees", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const handler = new HeldHandler();
 			const probe = new FakeProbe();
 			const flume = new Flume({
@@ -936,7 +852,7 @@ describe("NatsBroker", () => {
 
 	describe("when the probes throw", () => {
 		it("keeps its connection while it delivers", async () => {
-			const { topic } = uniqueTopic();
+			const { topic } = uniqueTestTopic();
 			const secondHandled = Promise.withResolvers<void>();
 			const flume = new Flume({
 				namespace: "billing",
@@ -1015,7 +931,7 @@ describe("NatsBroker", () => {
 
 		it("ends a connection that stops answering without waiting on the server", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const { topic } = uniqueTopic();
+			const { topic } = uniqueTestTopic();
 			const broker = await connectedBroker(new SystemClock(), proxy.url);
 			await new Declarer(broker.topology).declare(declaration(topic));
 			proxy.silence();
@@ -1046,7 +962,7 @@ describe("NatsBroker", () => {
 	describe("when its connection drops while an acknowledgement waits for its reply", () => {
 		it("acknowledges the delivery once the connection is back, so it is handled once", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const probe = new FakeProbe();
 			const flume = new Flume({
 				namespace: "billing",
@@ -1085,7 +1001,7 @@ describe("NatsBroker", () => {
 
 	describe("when a hand-back lands after another instance claimed the delivery", () => {
 		it("delivers the message again at once, so the stale hand-back costs a duplicate run and never a loss", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			const subscription = new Subscription({
 				topic,
@@ -1148,7 +1064,7 @@ describe("NatsBroker", () => {
 
 		it("refuses every emit as disconnected, stores none and sends at most one extension per held slot", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const dials = new RecordedDials();
 			const handler = new HeldHandler();
 			const flume = new Flume({
@@ -1272,7 +1188,7 @@ describe("NatsBroker", () => {
 
 	describe("topic length", () => {
 		it("reads how many messages the topic's stream holds", async () => {
-			const { topic } = uniqueTopic();
+			const { topic } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			await new Declarer(broker.topology).declare(declaration(topic));
 			await publishedEach(broker, topic, [1, 2]);
@@ -1285,7 +1201,7 @@ describe("NatsBroker", () => {
 
 	describe("publish", () => {
 		it("stores an event published twice once, under the message ID of its namespace and event id, with deduplication on", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedDeduplicating();
 			await new Declarer(broker.topology).declare(declaration(topic));
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
@@ -1297,7 +1213,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("stores an event published twice twice, with no message ID, with deduplication off", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			await new Declarer(broker.topology).declare(declaration(topic));
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
@@ -1309,7 +1225,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("gives up a publish still in process once 10 s have passed since its first attempt, cutting short the wait of its last request", async () => {
-			const { topic } = uniqueTopic();
+			const { topic } = uniqueTestTopic();
 			const clock = new FakeClock();
 			const broker = await connectedDeduplicating(clock);
 			await using responder = await inProcessAnswers(topicSubject(topic));
@@ -1343,7 +1259,7 @@ describe("NatsBroker", () => {
 
 		it("refuses a publish still in process as disconnected once its connection drops, so its repeat does not queue", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const { topic } = uniqueTopic();
+			const { topic } = uniqueTestTopic();
 			const clock = new FakeClock();
 			const broker = await connectedDeduplicating(clock, proxy.url);
 			await using _ = await inProcessAnswers(topicSubject(topic));
@@ -1383,7 +1299,7 @@ describe("NatsBroker", () => {
 
 		it("refuses as disconnected at once while the server is unreachable, so nothing queues", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const { topic } = uniqueTopic();
+			const { topic } = uniqueTestTopic();
 			const broker = await connectedBroker(new SystemClock(), proxy.url);
 			await new Declarer(broker.topology).declare(declaration(topic));
 			proxy.refuseNew();
@@ -1411,7 +1327,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("rejects as permission when its user may not publish to the topic, keeping the server's error and storing nothing", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			await new Declarer((await connectedBroker()).topology).declare(
 				declaration(topic),
 			);
@@ -1440,7 +1356,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("rejects as lost once its topic stream was deleted, keeping the server's error and storing nothing", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			await new Declarer(broker.topology).declare(declaration(topic));
 			await manager.streams.delete(`flume__${token}`);
@@ -1530,7 +1446,7 @@ describe("NatsBroker", () => {
 			"ends a $name at the deadline set for the call and closes every connection it opened",
 			async ({ name, call }) => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { topic, token } = uniqueTopic();
+				const { topic, token } = uniqueTestTopic();
 				const flume = heldFlume(proxy, topic);
 				const held = proxy.stallOn(token);
 
@@ -1560,7 +1476,7 @@ describe("NatsBroker", () => {
 			"ends a $name with the caller's reason when the caller aborts mid-call, and closes every connection it opened",
 			async ({ call }) => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { topic, token } = uniqueTopic();
+				const { topic, token } = uniqueTestTopic();
 				const flume = heldFlume(proxy, topic);
 				const held = proxy.stallOn(token);
 				const caller = new AbortController();
@@ -1585,7 +1501,7 @@ describe("NatsBroker", () => {
 
 		it("ends a start at its deadline and closes every connection it opened", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const flume = heldFlume(proxy, topic);
 			const held = proxy.stallOn(token);
 
@@ -1711,7 +1627,7 @@ describe("NatsBroker", () => {
 			"ends a $name at the deadline set for the call",
 			async ({ name, call }) => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { topic, token } = uniqueTopic();
+				const { topic, token } = uniqueTestTopic();
 				await declared(topic);
 				const operator = await startedFlume(proxy.url);
 				const held = proxy.stallOn(`flume.p.${token}.billing.charge`);
@@ -1739,7 +1655,7 @@ describe("NatsBroker", () => {
 			"ends a $name with the caller's reason when the caller aborts mid-call",
 			async ({ call }) => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { topic, token } = uniqueTopic();
+				const { topic, token } = uniqueTestTopic();
 				await declared(topic);
 				const operator = await startedFlume(proxy.url);
 				const held = proxy.stallOn(`flume.p.${token}.billing.charge`);
@@ -1762,7 +1678,7 @@ describe("NatsBroker", () => {
 
 		it("leaves each message of a redrive cut after its first batch parked, redriven or both, and a rerun redrives the rest once each", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			await parkedOrders(topic, ["order-1", "order-2", "order-3"]);
 			const observer = await startedFlume(brokerUrl());
 			const operator = await startedFlume(proxy.url);
@@ -1858,7 +1774,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates the topic's parking stream with a duplicate window of four of the longest leases", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 
 			await new Declarer(broker.topology).declare(declaration(topic));
@@ -1874,7 +1790,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates the topic's redrive stream as a work queue with a duplicate window of four of the longest leases", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 
 			await new Declarer(broker.topology).declare(declaration(topic));
@@ -1896,7 +1812,7 @@ describe("NatsBroker", () => {
 			["parking", (token: string) => `flume__${token}__park`],
 			["redrive", (token: string) => `flume__${token}__redrive`],
 		])("creates the %s stream without direct reads", async (_, streamOf) => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			await deleteRecordStream();
 			const broker = await connectedBroker();
 
@@ -1908,7 +1824,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates the subscription's redrive consumer on its own redrive subject, from the start", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			const declared = declaration(topic);
 
@@ -1934,7 +1850,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("counts a topic stream another writer created first with other settings as created", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const { topics } = declaration(topic);
 			const broker = await connectedBroker();
 			await manager.streams.add({
@@ -1951,7 +1867,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("counts a position another writer created first with other settings as created", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const { topics, subscriptions } = declaration(topic);
 			const broker = await connectedBroker();
 			await broker.topology.createTopic(topics[0]);
@@ -1974,7 +1890,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates the topic stream with interest retention on its subject", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 
 			await new Declarer(broker.topology).declare(declaration(topic));
@@ -1988,7 +1904,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates a window topic's stream with limits retention and no age", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 
 			await new Declarer(broker.topology).declare(
@@ -2004,7 +1920,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates a topic's stream with its deduplication window as the duplicate window", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 
 			await new Declarer(broker.topology).declare({
@@ -2025,7 +1941,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("sets a reconciled deduplication window as the duplicate window of the topic's stream", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			await new Declarer(broker.topology).declare(declaration(topic));
 
@@ -2047,7 +1963,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("sets a reconciled lease as the ack wait of the subscription's consumers on the topic's and the redrive stream", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			const declared = declaration(topic);
 			await new Declarer(broker.topology).declare(declared);
@@ -2081,7 +1997,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates the competing consumer at new messages with the lease as its ack wait and no cap on unacknowledged deliveries", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 
 			await new Declarer(broker.topology).declare(declaration(topic));
@@ -2105,7 +2021,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates a retained start's consumer at the oldest message", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			const { topics, subscriptions } = declaration(
 				topic,
@@ -2127,7 +2043,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates every consumer with explicit acknowledgement, whatever its start", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			const window = Retention.window({ maxAgeMs: HOUR_MS });
 			const { topics, subscriptions } = declaration(topic, "shipping", window);
@@ -2147,7 +2063,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("writes each record entry at the server time of the first declaration", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker(new FakeClock());
 			await new Declarer(broker.topology).declare({
 				topics: [],
@@ -2190,7 +2106,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("keeps the entries a later declaration finds", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const first = await connectedBroker();
 			await new Declarer(first.topology).declare(declaration(topic));
 			const firstEntry = await entry(`flume_topology.topic.${token}`);
@@ -2299,7 +2215,7 @@ describe("NatsBroker", () => {
 		}
 
 		it("finds the position absent with its parking lost", async () => {
-			const { store, sub } = await parkingDeleted(uniqueTopic());
+			const { store, sub } = await parkingDeleted(uniqueTestTopic());
 
 			const position = await store.inspectPosition(sub);
 
@@ -2307,7 +2223,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("finds both its messages and its parking lost when its consumer went too", async () => {
-			const test = uniqueTopic();
+			const test = uniqueTestTopic();
 			const { store, sub } = await parkingDeleted(test);
 			await manager.consumers.delete(
 				`flume__${test.token}`,
@@ -2323,7 +2239,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates the parking stream again and keeps what the consumer has to deliver", async () => {
-			const test = uniqueTopic();
+			const test = uniqueTestTopic();
 			const { store, sub } = await parkingDeleted(test);
 			await jetstream(inspector).publish(
 				`flume.t.${test.token}`,
@@ -2355,7 +2271,7 @@ describe("NatsBroker", () => {
 		}
 
 		it("finds the position absent when its consumer was deleted", async () => {
-			const test = uniqueTopic();
+			const test = uniqueTestTopic();
 			const { store, sub } = await declared(test);
 			await manager.consumers.delete(
 				`flume__${test.token}__redrive`,
@@ -2368,7 +2284,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("finds the position absent when its stream was deleted", async () => {
-			const test = uniqueTopic();
+			const test = uniqueTestTopic();
 			const { store, sub } = await declared(test);
 			await manager.streams.delete(`flume__${test.token}__redrive`);
 
@@ -2378,7 +2294,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates the consumer again with what the route held while it was missing", async () => {
-			const test = uniqueTopic();
+			const test = uniqueTestTopic();
 			const { store, sub } = await declared(test);
 			await manager.consumers.delete(
 				`flume__${test.token}__redrive`,
@@ -2421,7 +2337,7 @@ describe("NatsBroker", () => {
 		}
 
 		it("purges a retired subscription's parked messages and keeps its siblings'", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const declarer = new Declarer((await connectedBroker()).topology);
 			await declarer.declare(declaration(topic));
 			await storedOn(token, "p", ["label_print", "label_void"]);
@@ -2443,7 +2359,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("deletes a retired subscription's redrive consumer and purges its redrive subject, keeping its siblings'", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const declarer = new Declarer((await connectedBroker()).topology);
 			await declarer.declare(declaration(topic));
 			await storedOn(token, "r", ["label_print", "label_void"]);
@@ -2469,7 +2385,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("deletes a retired topic's redrive stream", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const declarer = new Declarer((await connectedBroker()).topology);
 			await declarer.declare(declaration(topic));
 			await declarer.retire(
@@ -2492,7 +2408,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("deletes a retired topic's parking stream", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const declarer = new Declarer((await connectedBroker()).topology);
 			await declarer.declare(declaration(topic));
 			await declarer.retire(
@@ -2516,7 +2432,7 @@ describe("NatsBroker", () => {
 			["gap record", gapRecordSubject],
 			["losses", lossRecordSubject],
 		])("deletes a retired topic's %s", async (_, recordSubject) => {
-			const { topic } = uniqueTopic();
+			const { topic } = uniqueTestTopic();
 			const declarer = new Declarer((await connectedBroker()).topology);
 			await declarer.declare(declaration(topic));
 			await declarer.retire(
@@ -2546,7 +2462,7 @@ describe("NatsBroker", () => {
 			const broker = await connectedAs("noentry");
 
 			const refusal = await broker.topology
-				.readEntry({ kind: "topic", topic: uniqueTopic().topic })
+				.readEntry({ kind: "topic", topic: uniqueTestTopic().topic })
 				.then(
 					() => "read",
 					(error: unknown) => error,
@@ -2574,7 +2490,7 @@ describe("NatsBroker", () => {
 			);
 
 			const refusal = await broker.topology
-				.readEntry({ kind: "topic", topic: uniqueTopic().topic })
+				.readEntry({ kind: "topic", topic: uniqueTestTopic().topic })
 				.then(
 					() => "read",
 					(error: unknown) => error,
@@ -2590,14 +2506,6 @@ describe("NatsBroker", () => {
 	});
 
 	describe("parking listing", () => {
-		function labelPrintOf(topic: Topic): SubscriptionAddress {
-			return new SubscriptionAddress({
-				topic,
-				namespace: "shipping",
-				name: "label.print",
-			});
-		}
-
 		async function listing(
 			broker: Broker,
 			subscription: SubscriptionAddress,
@@ -2620,7 +2528,7 @@ describe("NatsBroker", () => {
 		}
 
 		it("lists a page of the subscription's entries oldest first after a listed position, each at its sequence, skipping a sibling's", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			await new Declarer(broker.topology).declare(declaration(topic));
 			const own = `flume.p.${token}.shipping.label_print`;
@@ -2654,15 +2562,19 @@ describe("NatsBroker", () => {
 		it("lists nothing for a topic with no parking stream", async () => {
 			const broker = await connectedBroker();
 
-			const page = await listing(broker, labelPrintOf(uniqueTopic().topic), {
-				limit: 10,
-			});
+			const page = await listing(
+				broker,
+				labelPrintOf(uniqueTestTopic().topic),
+				{
+					limit: 10,
+				},
+			);
 
 			expect(page).toEqual([]);
 		});
 
 		it("lists the entries of a parking stream another writer created without direct reads", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			await manager.streams.add({
 				name: `flume__${token}__park`,
 				subjects: [`flume.p.${token}.>`],
@@ -2686,7 +2598,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("rejects with its signal's reason once the signal aborts, reading no further", async () => {
-			const { topic } = uniqueTopic();
+			const { topic } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			await new Declarer(broker.topology).declare(declaration(topic));
 			const reason = new Error("the operator cancelled the listing");
@@ -2706,10 +2618,14 @@ describe("NatsBroker", () => {
 		])("refuses an after that is %s", async (_, after) => {
 			const broker = await connectedBroker();
 
-			const refusal = await listing(broker, labelPrintOf(uniqueTopic().topic), {
-				limit: 10,
-				after,
-			});
+			const refusal = await listing(
+				broker,
+				labelPrintOf(uniqueTestTopic().topic),
+				{
+					limit: 10,
+					after,
+				},
+			);
 
 			expect(refusal).toEqual(
 				new InvalidFlumeConfigurationError({
@@ -2720,7 +2636,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("refuses as permission when its user may not read the parking stream, keeping the server's error", async () => {
-			const { topic } = uniqueTopic();
+			const { topic } = uniqueTestTopic();
 			await new Declarer((await connectedBroker()).topology).declare(
 				declaration(topic),
 			);
@@ -2751,9 +2667,13 @@ describe("NatsBroker", () => {
 				systemClock,
 			);
 
-			const refusal = await listing(broker, labelPrintOf(uniqueTopic().topic), {
-				limit: 10,
-			});
+			const refusal = await listing(
+				broker,
+				labelPrintOf(uniqueTestTopic().topic),
+				{
+					limit: 10,
+				},
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
@@ -2765,26 +2685,10 @@ describe("NatsBroker", () => {
 	});
 
 	describe("parking redrive", () => {
-		const frameMover: RedriveRules = {
-			admit: () => {},
-			choose: (entry) =>
-				entry.kind === "frame"
-					? { kind: "move", envelope: entry.frame }
-					: { kind: "skip" },
-		};
-
-		function labelPrintOf(topic: Topic): SubscriptionAddress {
-			return new SubscriptionAddress({
-				topic,
-				namespace: "shipping",
-				name: "label.print",
-			});
-		}
-
 		async function declared(
 			clock: Clock = systemClock,
 		): Promise<TestTopic & { broker: Broker }> {
-			const test = uniqueTopic();
+			const test = uniqueTestTopic();
 			const broker = await connectedBroker(clock);
 			await new Declarer(broker.topology).declare(declaration(test.topic));
 			return { ...test, broker };
@@ -3231,7 +3135,7 @@ describe("NatsBroker", () => {
 		it("refuses an after that is not a sequence", async () => {
 			const broker = await connectedBroker();
 
-			const refusal = await redriving(broker, uniqueTopic().topic, {
+			const refusal = await redriving(broker, uniqueTestTopic().topic, {
 				limit: 10,
 				after: "next",
 			});
@@ -3271,7 +3175,7 @@ describe("NatsBroker", () => {
 				systemClock,
 			);
 
-			const refusal = await redriving(broker, uniqueTopic().topic, {
+			const refusal = await redriving(broker, uniqueTestTopic().topic, {
 				limit: 10,
 			});
 
@@ -3286,7 +3190,7 @@ describe("NatsBroker", () => {
 
 	describe("topology", () => {
 		it("reports the settings of a topic stream it created as declared", async () => {
-			const { topic } = uniqueTopic();
+			const { topic } = uniqueTestTopic();
 			const { topics } = declaration(topic);
 			const broker = await connectedBroker();
 			await new Declarer(broker.topology).declare(declaration(topic));
@@ -3312,7 +3216,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("reports a MaxAge set outside flume on a topic stream it created", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const { topics } = declaration(topic);
 			const broker = await connectedBroker();
 			await new Declarer(broker.topology).declare(declaration(topic));
@@ -3333,7 +3237,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("reports the settings a topic stream created elsewhere holds", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const { topics } = declaration(topic);
 			const broker = await connectedBroker();
 			await manager.streams.add({
@@ -3367,7 +3271,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("reports a topic stream created elsewhere with another replica count as drift", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const { topics } = declaration(topic);
 			const broker = await connectedBroker(new SystemClock(), brokerUrl(), 3);
 			await manager.streams.add({
@@ -3388,7 +3292,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("reports the ack wait a consumer created elsewhere holds as its setting and its lease", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const { subscriptions } = declaration(topic);
 			const broker = await connectedBroker();
 			await manager.streams.add({
@@ -3435,7 +3339,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("governs by the redrive consumer's ack wait when it is the shorter, reporting it as its setting", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const { topics, subscriptions } = declaration(topic);
 			const broker = await connectedBroker();
 			await broker.topology.createTopic(topics[0]);
@@ -3469,7 +3373,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates the instance's broadcast consumer at new messages, holding a delivery for a lease and kept for three leases once it stops reading", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const sub = broadcastSubscription(topic, 12_000);
 			const broker = await connectedBroker();
 			await broker.topology.createTopic(declaration(topic).topics[0]);
@@ -3489,7 +3393,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates no redrive route for a broadcast subscription", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const sub = broadcastSubscription(topic);
 			const broker = await connectedBroker();
 			await broker.topology.createTopic(declaration(topic).topics[0]);
@@ -3504,7 +3408,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("reports the ack wait the instance's broadcast consumer holds as its setting and its lease", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const { topics } = declaration(topic);
 			const sub = broadcastSubscription(topic);
 			const broker = await connectedBroker();
@@ -3528,7 +3432,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("creates the record stream and each topic stream with its replica count", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 
 			await new Declarer(broker.topology).declare(declaration(topic));
@@ -3559,7 +3463,7 @@ describe("NatsBroker", () => {
 		])(
 			"asks the server for its replica count when it creates $stream",
 			async ({ create }) => {
-				const { topic } = uniqueTopic();
+				const { topic } = uniqueTestTopic();
 				const broker = natsBroker({ servers: [brokerUrl()], replicas: 3 })(
 					createFlumeInstance({ clock: new SystemClock(), random }),
 				);
@@ -3583,7 +3487,7 @@ describe("NatsBroker", () => {
 
 	describe("consume", () => {
 		it("acknowledges a delivery on the server when it is acked", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			const declared = declaration(topic);
 			await new Declarer(broker.topology).declare(declared);
@@ -3607,7 +3511,7 @@ describe("NatsBroker", () => {
 		});
 
 		it("acknowledges all 20 deliveries settled within one round trip, refusing none", async () => {
-			const { topic, token } = uniqueTopic();
+			const { topic, token } = uniqueTestTopic();
 			const broker = await connectedBroker();
 			const { topics } = declaration(topic);
 			const subscription = new Subscription({
@@ -3650,7 +3554,7 @@ describe("NatsBroker", () => {
 
 		describe("when its redrive route holds a message", () => {
 			async function redriven() {
-				const { topic, token } = uniqueTopic();
+				const { topic, token } = uniqueTestTopic();
 				const broker = await connectedBroker();
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
@@ -3790,7 +3694,7 @@ describe("NatsBroker", () => {
 			const FRAME = new Uint8Array([0xff, 0xfe, 7]);
 
 			async function held(broker?: Broker) {
-				const { topic, token } = uniqueTopic();
+				const { topic, token } = uniqueTestTopic();
 				broker ??= await connectedBroker();
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
@@ -3955,7 +3859,7 @@ describe("NatsBroker", () => {
 		describe("when the server holds its reply to the consumer lookup", () => {
 			it("ends the preparation with the signal's reason once it aborts", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { topic, token } = uniqueTopic();
+				const { topic, token } = uniqueTestTopic();
 				const broker = await connectedBroker(new SystemClock(), proxy.url);
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
@@ -3987,7 +3891,7 @@ describe("NatsBroker", () => {
 		describe("when its topic consumer is deleted before its first pull", () => {
 			it("ends the subscription as lost", async () => {
 				const broker = await connectedBroker();
-				const { topic, token } = uniqueTopic();
+				const { topic, token } = uniqueTestTopic();
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
 				const sub = declared.subscriptions[0];
@@ -4013,8 +3917,8 @@ describe("NatsBroker", () => {
 
 		describe("when the server refuses one subscription for good", () => {
 			async function twoSubscriptions(broker: Broker) {
-				const refused = uniqueTopic();
-				const healthy = declaration(uniqueTopic().topic);
+				const refused = uniqueTestTopic();
+				const healthy = declaration(uniqueTestTopic().topic);
 				const refusedDeclaration = declaration(refused.topic, "refused");
 				await new Declarer(broker.topology).declare(refusedDeclaration);
 				await new Declarer(broker.topology).declare(healthy);
@@ -4135,7 +4039,7 @@ describe("NatsBroker", () => {
 		describe("when the server never answers one subscription's pulls", () => {
 			it("reports each failed pull of that subscription and delivers again once the server answers", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const held = uniqueTopic();
+				const held = uniqueTestTopic();
 				let dropping = true;
 				proxy.filterConnections(() =>
 					dropNatsPublishes(
@@ -4193,7 +4097,7 @@ describe("NatsBroker", () => {
 
 			it("reports each unanswered redrive pull as timed out and delivers again once the server answers", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const held = uniqueTopic();
+				const held = uniqueTestTopic();
 				let dropping = true;
 				proxy.filterConnections(() =>
 					dropNatsPublishes(
@@ -4251,8 +4155,8 @@ describe("NatsBroker", () => {
 
 			it("keeps delivering and settling the other subscription's messages", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const held = uniqueTopic();
-				const healthy = uniqueTopic();
+				const held = uniqueTestTopic();
+				const healthy = uniqueTestTopic();
 				proxy.filterConnections(() =>
 					dropNatsPublishes(
 						`$JS.API.CONSUMER.MSG.NEXT.flume__${held.token}.held__label_print`,
@@ -4312,7 +4216,7 @@ describe("NatsBroker", () => {
 
 		describe("when the connection fails", () => {
 			async function subscribedThrough(proxy: FaultProxy) {
-				const { topic } = uniqueTopic();
+				const { topic } = uniqueTestTopic();
 				const probe = new RecordingBrokerProbe();
 				const broker = natsBroker({ servers: [proxy.url], replicas: 1, probe })(
 					createFlumeInstance({ clock: new SystemClock(), random }),

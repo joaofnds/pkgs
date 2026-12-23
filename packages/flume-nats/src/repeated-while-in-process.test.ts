@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { SystemClock } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
 import { JetStreamApiError } from "@nats-io/jetstream";
 import { rejectionOf } from "../test/rejection-of";
 import {
@@ -10,6 +9,7 @@ import {
 	repeatedWhileInProcess,
 } from "./repeated-while-in-process";
 import { elapsed } from "./test-support/elapsed";
+import { sendingAgainOn } from "./test-support/sending-again-on";
 import { UnansweredRequests } from "./test-support/unanswered-requests";
 
 const DUPLICATE_IN_PROCESS = 10158;
@@ -20,15 +20,6 @@ const inProcess = new JetStreamApiError({
 	err_code: DUPLICATE_IN_PROCESS,
 	description: "duplicate message id is in process",
 });
-
-function repeatingOn(clock: FakeClock): Promise<void> {
-	return pollUntil(
-		"the publish waits to be repeated",
-		() => clock.pendingTimers === 1,
-		1_000,
-		systemClock,
-	);
-}
 
 describe(repeatedWhileInProcess, () => {
 	const random = new FakeRandom(0.5);
@@ -60,7 +51,7 @@ describe(repeatedWhileInProcess, () => {
 		});
 
 		const answer = repeatedWhileInProcess(publishes.send, { clock, random });
-		await repeatingOn(clock);
+		await sendingAgainOn(clock);
 		clock.advance(delayMs - 1);
 		await elapsed(0, systemClock);
 		const sentEarly = publishes.sentAt.length - 1;
@@ -90,7 +81,7 @@ describe(repeatedWhileInProcess, () => {
 			},
 			{ clock, random },
 		);
-		await repeatingOn(clock);
+		await sendingAgainOn(clock);
 		clock.advance(delayMs);
 		await answer;
 
@@ -113,7 +104,7 @@ describe(repeatedWhileInProcess, () => {
 			const rejection = rejectionOf(
 				repeatedWhileInProcess(publishes.send, { clock, random }),
 			);
-			await repeatingOn(clock);
+			await sendingAgainOn(clock);
 			clock.advance(delayMs);
 
 			expect({

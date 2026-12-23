@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
 	Clock,
-	GapCount,
 	GapTotals,
 	ParkedExpiry,
 	ParkingSweep,
@@ -22,8 +21,6 @@ import {
 	JetStreamManager,
 	jetstream,
 	jetstreamManager,
-	MsgRequest,
-	NextMsgRequest,
 	PurgeOpts,
 } from "@nats-io/jetstream";
 import {
@@ -59,7 +56,15 @@ import {
 import { replyOf } from "../src/test-support/paged-consumer-list";
 import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
+import { alwaysWrittenFirstByAnother } from "./support/always-written-first-by-another";
+import { atMost } from "./support/at-most";
+import { nextOnSubject } from "./support/next-on-subject";
+import { purgeRefused } from "./support/purge-refused";
+import { purgedBy } from "./support/purged-by";
+import { purgesRecorded } from "./support/purges-recorded";
 import { storedAtMs } from "./support/stored-at-ms";
+import { writesRefusedAfter } from "./support/writes-refused-after";
+import { writtenFirstByAnother } from "./support/written-first-by-another";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -81,115 +86,6 @@ const NOTHING: GapTotals = {
 	removedWhilePending: { count: 0, bound: "exact" },
 	unknown: 0,
 };
-
-/** The stream get answers `next_by_subj`, though @nats-io/jetstream types its query as `seq` or `last_by_subj`. */
-function nextOn(subject: string, seq: number): MsgRequest {
-	const query: NextMsgRequest = { seq, next_by_subj: subject };
-	return query as unknown as MsgRequest;
-}
-
-function atMost(count: number): GapCount {
-	return { count, bound: "atMost" };
-}
-
-/** Lets the first `allowed` writes through, and refuses every later one as a sweep that lost its connection would. */
-function writesRefusedAfter(
-	client: JetStreamClient,
-	allowed: number,
-): JetStreamClient {
-	let writes = 0;
-	return new Proxy(client, {
-		get(target, property) {
-			if (property === "publish")
-				return (...args: Parameters<JetStreamClient["publish"]>) => {
-					writes += 1;
-					return writes <= allowed
-						? target.publish(...args)
-						: Promise.reject(new Error("the sweep lost its connection"));
-				};
-			const value = Reflect.get(target, property, target);
-			return typeof value === "function" ? value.bind(target) : value;
-		},
-	});
-}
-
-/** Lets another instance write `record` to `subject` just before the first write through this client. */
-function writtenFirstByAnother(
-	client: JetStreamClient,
-	subject: string,
-	record: object,
-): JetStreamClient {
-	let writes = 0;
-	return new Proxy(client, {
-		get(target, property) {
-			if (property === "publish")
-				return async (...args: Parameters<JetStreamClient["publish"]>) => {
-					writes += 1;
-					if (writes === 1)
-						await target.publish(subject, JSON.stringify(record));
-					return target.publish(...args);
-				};
-			const value = Reflect.get(target, property, target);
-			return typeof value === "function" ? value.bind(target) : value;
-		},
-	});
-}
-
-/** Lets another instance write `subject` just before every write through this client, so each write finds the record changed. */
-function alwaysWrittenFirstByAnother(
-	client: JetStreamClient,
-	subject: string,
-): JetStreamClient {
-	return new Proxy(client, {
-		get(target, property) {
-			if (property === "publish")
-				return async (...args: Parameters<JetStreamClient["publish"]>) => {
-					await target.publish(subject, JSON.stringify({}));
-					return target.publish(...args);
-				};
-			const value = Reflect.get(target, property, target);
-			return typeof value === "function" ? value.bind(target) : value;
-		},
-	});
-}
-
-function purgeRefused(
-	manager: JetStreamManager,
-	failure = new Error("the sweep stopped"),
-): JetStreamManager {
-	return purgedBy(manager, () => Promise.reject(failure));
-}
-
-/** Records the options of each purge, then purges. */
-function purgesRecorded(
-	manager: JetStreamManager,
-	purges: (PurgeOpts | undefined)[],
-): JetStreamManager {
-	return purgedBy(manager, (stream, options) => {
-		purges.push(options);
-		return manager.streams.purge(stream, options);
-	});
-}
-
-function purgedBy(
-	manager: JetStreamManager,
-	purge: JetStreamManager["streams"]["purge"],
-): JetStreamManager {
-	const streams = new Proxy(manager.streams, {
-		get(target, property) {
-			if (property === "purge") return purge;
-			const value = Reflect.get(target, property, target);
-			return typeof value === "function" ? value.bind(target) : value;
-		},
-	});
-	return new Proxy(manager, {
-		get(target, property) {
-			if (property === "streams") return streams;
-			const value = Reflect.get(target, property, target);
-			return typeof value === "function" ? value.bind(target) : value;
-		},
-	});
-}
 
 interface SweepOptions {
 	readonly periodMs?: number;
@@ -450,7 +346,7 @@ describe(NatsRetentionSweep, () => {
 		for (let from = 1; ;) {
 			const message = await manager.streams.getMessage(
 				parkingStreamName(subscription.topic),
-				nextOn(parkingSubject(subscription), from),
+				nextOnSubject(parkingSubject(subscription), from),
 			);
 			if (message === null) return sequences;
 			sequences.push(message.seq);

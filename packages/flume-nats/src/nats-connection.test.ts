@@ -7,28 +7,14 @@ import {
 	PermissionViolationError,
 	ProtocolError,
 	RequestError,
-	Server,
 	ServerInfo,
 	TimeoutError,
 	UserAuthenticationExpiredError,
 } from "@nats-io/transport-node";
 import { connectionOptions, isPermanentDialError } from "./nats-connection";
+import { dialledServer } from "./test-support/dialled-server";
 
 const servers = ["nats://127.0.0.1:4222"];
-
-function server(props: { reconnects: number; didConnect: boolean }): Server {
-	return {
-		hostname: "127.0.0.1",
-		port: 4222,
-		listen: "127.0.0.1:4222",
-		src: "nats://127.0.0.1:4222",
-		tlsName: "",
-		reconnects: props.reconnects,
-		lastConnect: 0,
-		gossiped: false,
-		didConnect: props.didConnect,
-	};
-}
 
 const lastInfo: ServerInfo = {
 	client_id: 1,
@@ -90,7 +76,7 @@ describe(connectionOptions, () => {
 		"waits $delay ms and nothing more before redialling a server after $reconnects failed attempts",
 		({ reconnects, delay }) => {
 			const options = connectionOptions({ servers }, new FakeRandom(0.5));
-			const target = server({ reconnects, didConnect: true });
+			const target = dialledServer({ reconnects, didConnect: true });
 
 			expect([
 				options.reconnectDelayHandler?.(),
@@ -101,7 +87,7 @@ describe(connectionOptions, () => {
 
 	it("waits before redialling after a failed redial that left the client no server information", () => {
 		const options = connectionOptions({ servers }, new FakeRandom(0.5));
-		const target = server({ reconnects: 1, didConnect: true });
+		const target = dialledServer({ reconnects: 1, didConnect: true });
 
 		expect(options.reconnectToServer?.([target], null)).toEqual({
 			server: target,
@@ -114,7 +100,7 @@ describe(connectionOptions, () => {
 
 		expect(
 			options.reconnectToServer?.(
-				[server({ reconnects: 0, didConnect: false })],
+				[dialledServer({ reconnects: 0, didConnect: false })],
 				null,
 			),
 		).toBeNull();

@@ -9,9 +9,7 @@ import {
 } from "bun:test";
 import {
 	DeliveryMode,
-	EventHandler,
 	Flume,
-	PermanentFailure,
 	Retention,
 	SubscriptionHealth,
 	SystemClock,
@@ -40,6 +38,7 @@ import {
 	topicSubject,
 } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
+import { ParkingHandler } from "./support/parking-handler";
 
 const MAX_AGE_MS = 60_000;
 /** The delay of each sweep under `FakeRandom(0)`: the shortest share of the period, 80%, where the period is a tenth of the age. */
@@ -53,12 +52,6 @@ const REDRIVEN_WITHIN_MS = MAX_PULL_EXPIRY_MS + SETTLES_WITHIN_MS;
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
-
-class ParkingHandler implements EventHandler {
-	async handle(): Promise<void> {
-		throw new PermanentFailure("the order cannot be charged");
-	}
-}
 
 describe("NatsBroker", () => {
 	let inspector: NatsConnection;

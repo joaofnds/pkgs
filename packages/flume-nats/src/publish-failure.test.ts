@@ -12,10 +12,7 @@ import {
 	reachedStreamLimit,
 	streamIsMissing,
 } from "./publish-failure";
-
-function lookup(info: () => Promise<unknown>) {
-	return { info };
-}
+import { lookupAnswering } from "./test-support/lookup-answering";
 
 describe(foundNoStream, () => {
 	it("reads a publish no stream answered as having found no stream", () => {
@@ -102,7 +99,7 @@ describe(deniedPermission, () => {
 
 describe(streamIsMissing, () => {
 	it("reads a stream the server reports not found as missing", async () => {
-		const streams = lookup(() =>
+		const streams = lookupAnswering(() =>
 			Promise.reject(
 				new JetStreamApiError({
 					err_code: JetStreamApiCodes.StreamNotFound,
@@ -133,7 +130,9 @@ describe(streamIsMissing, () => {
 				),
 		},
 	])("reads a stream that $outcome as not missing", async ({ info }) => {
-		expect(await streamIsMissing(lookup(info), "flume__orders")).toBe(false);
+		expect(await streamIsMissing(lookupAnswering(info), "flume__orders")).toBe(
+			false,
+		);
 	});
 
 	it("looks up the stream it is given", async () => {

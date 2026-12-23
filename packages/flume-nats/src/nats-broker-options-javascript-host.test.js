@@ -6,6 +6,7 @@ import {
 	FakeRandom,
 } from "@joaofnds/flume/testing";
 import { natsBroker } from "./nats-broker";
+import { probeWith } from "./test-support/probe-with";
 
 describe(natsBroker, () => {
 	describe("under a JavaScript host", () => {
@@ -68,16 +69,3 @@ describe(natsBroker, () => {
 		});
 	});
 });
-
-function probeWith(members) {
-	const ignore = () => {};
-	return {
-		connected: ignore,
-		disconnected: ignore,
-		reconnected: ignore,
-		dialFailed: ignore,
-		statusWatchFailed: ignore,
-		abandonedConnectionFailed: ignore,
-		...members,
-	};
-}

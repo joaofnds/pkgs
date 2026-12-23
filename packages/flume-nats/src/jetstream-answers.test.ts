@@ -1,8 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { SystemClock } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
-import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
+import { JetStreamApiCodes } from "@nats-io/jetstream";
 import {
 	NoRespondersError,
 	RequestError,
@@ -17,41 +15,12 @@ import {
 	unlessMissing,
 	untilAnswered,
 } from "./jetstream-answers";
-import { elapsed } from "./test-support/elapsed";
+import { apiError } from "./test-support/api-error";
+import { sendingAgainOn } from "./test-support/sending-again-on";
+import { sentAgainAfter } from "./test-support/sent-again-after";
 import { UnansweredRequests } from "./test-support/unanswered-requests";
 
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
-const systemClock = new SystemClock();
-
-function apiError(code: number): JetStreamApiError {
-	return new JetStreamApiError({
-		code: 400,
-		err_code: code,
-		description: "refused",
-	});
-}
-
-/** Resolves once a request waits on the clock to be sent again. */
-function sendingAgainOn(clock: FakeClock): Promise<void> {
-	return pollUntil(
-		"the request waits to be sent again",
-		() => clock.pendingTimers === 1,
-		1_000,
-		systemClock,
-	);
-}
-
-/** Lets a waiting request be sent again after `delayMs`, giving one that waits any less the time to be sent early. */
-async function sentAgainAfter(
-	delayMs: number,
-	clock: FakeClock,
-): Promise<void> {
-	await sendingAgainOn(clock);
-	clock.advance(delayMs - 1);
-	await elapsed(0, systemClock);
-	clock.advance(1);
-	await elapsed(0, systemClock);
-}
 
 describe(untilAnswered, () => {
 	const random = new FakeRandom(0.5);

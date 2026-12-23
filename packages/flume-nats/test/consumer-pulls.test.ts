@@ -27,21 +27,14 @@ import {
 	TimeoutError,
 } from "@nats-io/transport-node";
 import { ConsumerPulls, PullKind } from "../src/consumer-pulls";
-import { Pull } from "../src/nats-consumer";
 import { pullSubject } from "../src/nats-names";
 import { PullStatusError } from "../src/pull-status-error";
 import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
+import { deliveredBodies } from "./support/delivered-bodies";
 
 const EXPIRES_MS = 3_000;
 const ANSWER_LATENESS_MS = 2_000;
-
-/** What a pull brings before it ends, each added to `bodies` as it arrives. */
-async function delivered(pull: Pull, bodies: string[] = []): Promise<string[]> {
-	for await (const delivery of pull)
-		bodies.push(new TextDecoder().decode(delivery.data));
-	return bodies;
-}
 
 describe(ConsumerPulls, () => {
 	const random = new SystemRandom();
@@ -96,7 +89,7 @@ describe(ConsumerPulls, () => {
 					expiresMs: EXPIRES_MS,
 				});
 
-				const bodies = await delivered(pull);
+				const bodies = await deliveredBodies(pull);
 
 				const { num_ack_pending, num_pending, num_waiting } =
 					await manager.consumers.info(stream, consumer);
@@ -127,7 +120,7 @@ describe(ConsumerPulls, () => {
 					expiresMs,
 				});
 
-				expect(await delivered(pull)).toEqual(["1", "2", "3"]);
+				expect(await deliveredBodies(pull)).toEqual(["1", "2", "3"]);
 			},
 		);
 
@@ -151,9 +144,11 @@ describe(ConsumerPulls, () => {
 				});
 				const arrived: string[] = [];
 				let ended = false;
-				const ending = rejectionOf(delivered(pull, arrived)).finally(() => {
-					ended = true;
-				});
+				const ending = rejectionOf(deliveredBodies(pull, arrived)).finally(
+					() => {
+						ended = true;
+					},
+				);
 				const arrival = (count: number) =>
 					pollUntil(
 						`message ${count} arrives`,
@@ -225,7 +220,7 @@ describe(ConsumerPulls, () => {
 			const { pull, request } = await sent("waiting");
 			request.respond("", { headers: headers(409, "Consumer Deleted") });
 
-			expect(await rejectionOf(delivered(pull))).toEqual(
+			expect(await rejectionOf(deliveredBodies(pull))).toEqual(
 				new PullStatusError(409, "Consumer Deleted"),
 			);
 		});
@@ -238,7 +233,7 @@ describe(ConsumerPulls, () => {
 			async ({ kind, withinMs }) => {
 				const { pull } = await sent(kind);
 				let ended = false;
-				const ending = rejectionOf(delivered(pull)).finally(() => {
+				const ending = rejectionOf(deliveredBodies(pull)).finally(() => {
 					ended = true;
 				});
 
@@ -256,7 +251,7 @@ describe(ConsumerPulls, () => {
 
 		it("ends without a failure when stopped", async () => {
 			const { pull } = await sent("waiting");
-			const bodies = delivered(pull);
+			const bodies = deliveredBodies(pull);
 
 			pull.stop();
 

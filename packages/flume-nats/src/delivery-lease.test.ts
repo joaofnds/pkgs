@@ -2,16 +2,15 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import {
 	extensionIntervalMs,
 	SettlementUnconfirmedError,
-	SystemClock,
 } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
 import {
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
 import { rejectionOf } from "../test/rejection-of";
 import { DeliveryLease } from "./delivery-lease";
+import { sendingAgainOn } from "./test-support/sending-again-on";
 import { UnansweredRequests } from "./test-support/unanswered-requests";
 import { UnfencedLease } from "./unfenced-lease";
 
@@ -20,16 +19,6 @@ const LEASE_MS = 6_000;
 const HELD_FOR_MS = LEASE_MS - extensionIntervalMs(LEASE_MS);
 /** Half again the shortest wait, as the fake random draws it. */
 const RETRY_DELAY_MS = 375;
-
-/** Resolves once a request waits on the clock to be sent again. */
-function sendingAgainOn(clock: FakeClock): Promise<void> {
-	return pollUntil(
-		"the request waits to be sent again",
-		() => clock.pendingTimers === 1,
-		1_000,
-		new SystemClock(),
-	);
-}
 
 describe(DeliveryLease, () => {
 	let clock: FakeClock;

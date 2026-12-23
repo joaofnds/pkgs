@@ -47,7 +47,9 @@ import { ArrivingPull } from "./test-support/arriving-pull";
 import { elapsed } from "./test-support/elapsed";
 import { EndedPull } from "./test-support/ended-pull";
 import { JoinedPull } from "./test-support/joined-pull";
+import { pullsSent } from "./test-support/pulls-sent";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
+import { redriveOf } from "./test-support/redrive-of";
 import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
 import { ScriptedPulls } from "./test-support/scripted-pulls";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
@@ -67,19 +69,6 @@ const consumerNotFound = new JetStreamApiError({
 	code: 404,
 	description: "consumer not found",
 });
-
-function pulled(source: ScriptedPulls, times: number): Promise<void> {
-	return pollUntil(
-		`${times} pulls are sent`,
-		() => source.sent === times,
-		1_000,
-		systemClock,
-	);
-}
-
-function redriveOf(script: Pull[] = [], log: string[] = []): ScriptedPulls {
-	return new ScriptedPulls(script, log, "redrive", () => new EndedPull());
-}
 
 const subscription = new Subscription({
 	topic: new Topic("orders"),
@@ -965,13 +954,13 @@ describe(NatsConsumer, () => {
 			const subject = consumerOf(topic, { redrive });
 			const failures = readFailuresOf(subject);
 			await subject.activate();
-			await pulled(topic, 3);
+			await pullsSent(topic, 3);
 			const sentWithinDelay = redrive.sent;
 
 			clock.advance(FIRST_DELAY_MS);
 			waiting.stop();
 
-			await pulled(redrive, 2);
+			await pullsSent(redrive, 2);
 			expect([sentWithinDelay, failures]).toEqual([
 				1,
 				[expect.any(TimeoutError)],
@@ -987,17 +976,17 @@ describe(NatsConsumer, () => {
 				new EndedPull(new TimeoutError()),
 			]);
 			await consumerOf(topic, { redrive }).activate();
-			await pulled(topic, 1);
+			await pullsSent(topic, 1);
 			clock.advance(FIRST_DELAY_MS);
 			waiting[0].stop();
-			await pulled(topic, 2);
+			await pullsSent(topic, 2);
 			waiting[1].stop();
-			await pulled(topic, 3);
+			await pullsSent(topic, 3);
 
 			clock.advance(FIRST_DELAY_MS);
 			waiting[2].stop();
 
-			await pulled(redrive, 4);
+			await pullsSent(redrive, 4);
 		});
 	});
 

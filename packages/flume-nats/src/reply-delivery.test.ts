@@ -1,65 +1,20 @@
 import { describe, expect, it } from "bun:test";
 import { SettlementUnconfirmedError } from "@joaofnds/flume";
 import {
-	Msg,
-	MsgHdrs,
-	NatsConnection,
 	NoRespondersError,
-	Payload,
 	RequestError,
-	RequestOptions,
 	TimeoutError,
 } from "@nats-io/transport-node";
 import { rejectionOf } from "../test/rejection-of";
 import { NotAJetStreamDeliveryError } from "./not-a-jetstream-delivery-error";
 import { ReplyDelivery, settlesDeliveryOf } from "./reply-delivery";
+import { ReplyMsg } from "./test-support/reply-msg";
+import { SpyRequests } from "./test-support/spy-requests";
 
 const ACK_SUBJECT =
 	"$JS.ACK.flume__orders__redrive.shipping__label_print.3.42.7.1700000000123456789.0";
 const DOMAIN_ACK_SUBJECT =
 	"$JS.ACK.hub.ACCOUNTHASH.flume__orders__redrive.shipping__label_print.3.42.7.1700000000123456789.0.token";
-
-class ReplyMsg implements Msg {
-	readonly subject = "_INBOX.pull";
-	readonly sid = 1;
-	readonly data = new Uint8Array([1, 2]);
-	readonly headers?: MsgHdrs;
-
-	constructor(readonly reply?: string) {}
-
-	respond(): boolean {
-		throw new Error("a delivery settles by request");
-	}
-
-	json<T>(): T {
-		throw new Error("not read by a delivery");
-	}
-
-	string(): string {
-		throw new Error("not read by a delivery");
-	}
-}
-
-class SpyRequests implements Pick<NatsConnection, "request"> {
-	readonly sent: { subject: string; payload: string; timeout: number }[] = [];
-
-	constructor(
-		private readonly answer: () => Promise<Msg> = async () => new ReplyMsg(),
-	) {}
-
-	async request(
-		subject: string,
-		payload?: Payload,
-		opts?: RequestOptions,
-	): Promise<Msg> {
-		this.sent.push({
-			subject,
-			payload: String(payload),
-			timeout: opts?.timeout ?? 0,
-		});
-		return this.answer();
-	}
-}
 
 describe(ReplyDelivery, () => {
 	it("reads its stream position, attempt and store time from the server's acknowledgement subject", () => {
