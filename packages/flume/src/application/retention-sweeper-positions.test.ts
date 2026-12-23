@@ -119,6 +119,16 @@ describe(RetentionSweeper, () => {
 			expect(store.deletedPositions).toEqual([]);
 		});
 
+		it("keeps a position its first observation shows idle for longer than its threshold", async () => {
+			broadcast.sweepWhile({
+				activity: () => ({ kind: "idle", idleMs: MINUTE_MS }),
+			});
+
+			await advanceInSteps(clock, { steps: 4, stepMs: PERIOD_MS });
+
+			expect(store.deletedPositions).toEqual([]);
+		});
+
 		it("keeps a position whose mark changes between observations", async () => {
 			let reads = 0;
 			broadcast.sweepWhile({
