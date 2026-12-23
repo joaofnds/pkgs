@@ -96,7 +96,7 @@ export class DeclaredTopics {
 			return TopologyEntry.decode(entry.bytes, "topic");
 		} catch (cause) {
 			if (cause instanceof UnreadableRecordEntryError)
-				throw new PublishRejectedError(cause.reason, eventId);
+				throw new PublishRejectedError(cause.reason, eventId, cause);
 
 			throw cause;
 		}

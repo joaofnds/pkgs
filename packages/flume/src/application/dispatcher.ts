@@ -148,7 +148,7 @@ export class Dispatcher {
 				error instanceof PayloadTooLargeError ||
 				error instanceof FrameTooLargeError
 			)
-				throw new PublishRejectedError("frame-too-large", id);
+				throw new PublishRejectedError("frame-too-large", id, error);
 
 			throw error;
 		}
