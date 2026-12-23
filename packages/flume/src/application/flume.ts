@@ -1,31 +1,24 @@
-import { SystemClock } from "../clock/system-clock";
-import { JsonCodec } from "../codec/json-codec";
 import { EventHandler } from "../domain/event-handler";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
-import { validateName } from "../domain/name";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { rejections } from "../mechanism/rejections";
 import { untilAborted } from "../mechanism/until-aborted";
 import { Clock } from "../ports/clock";
-import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Bytes } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { ParkingPage } from "../ports/parking-store";
-import { LoggingProbe } from "../probe/logging-probe";
-import { SystemRandom } from "../random/system-random";
+import { whileConnected } from "./broker-connection";
 import { createFlumeInstance } from "./create-flume-instance";
 import { DeclarationIncompleteError } from "./declaration-incomplete-error";
-import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
 import { DeclareOptions, parseDeclareOptions } from "./declare-options";
 import { DeclaredTopics } from "./declared-topics";
 import { Declarer } from "./declarer";
 import { Dispatcher, PublishOptions } from "./dispatcher";
 import { DriftRecord } from "./drift-record";
-import { FlumeOptions, validateFlumeOptions } from "./flume-options";
+import { FlumeOptions, parseFlumeOptions } from "./flume-options";
 import {
 	backlogStatus,
 	FlumeStatus,
@@ -33,6 +26,7 @@ import {
 	memoryStatus,
 } from "./flume-status";
 import { GuardedProbe } from "./guarded-probe";
+import { InstanceLifecycle } from "./instance-lifecycle";
 import { InstanceWork } from "./instance-work";
 import { LossCheckingConsumer } from "./loss-checking-consumer";
 import { ParkedMessage, parkedMessage } from "./parked-message";
@@ -42,15 +36,9 @@ import {
 	parseParkedOptions,
 } from "./parked-options";
 import { PositionRecreatingConsumer } from "./position-recreating-consumer";
-import { publishDeadline } from "./publish-deadline";
 import { Reconciler } from "./reconciler";
 import { Registrations } from "./registrations";
-import { requireTimerDelay } from "./require-timer-delay";
-import {
-	ReservedDeadline,
-	ReservedTimers,
-	startDeadline,
-} from "./reserved-deadline";
+import { ReservedDeadline, startDeadline } from "./reserved-deadline";
 import { RetentionSweeper } from "./retention-sweeper";
 import {
 	parseRetireOptions,
@@ -58,11 +46,8 @@ import {
 	RetireTarget,
 } from "./retire-options";
 import { Retirer } from "./retirer";
-import { RollbackFailedError } from "./rollback-failed-error";
 import { ServerClock } from "./server-clock";
 import { parseStartOptions, StartOptions } from "./start-options";
-import { StartSignals } from "./start-plan";
-import { StopFailedError } from "./stop-failed-error";
 import { parseSubscribeOptions, SubscribeOptions } from "./subscribe-options";
 import { SubscriptionParking } from "./subscription-parking";
 import { SubscriptionTarget } from "./subscription-target";
@@ -73,8 +58,6 @@ import { TopologyUpkeep } from "./topology-upkeep";
 import { undeclaredTargets } from "./undeclared-targets";
 import { Worker, WorkerOptions } from "./worker";
 import { SubscriptionHealth } from "./worker-subscription";
-
-const DEFAULT_STOP_DEADLINE_MS = 30_000;
 
 /** What a redrive did: how many parked messages went back, and those it left parked since they cannot run again. */
 export interface RedriveResult {
@@ -94,94 +77,97 @@ interface ConnectedOperation {
 	readonly signal?: AbortSignal;
 }
 
+type WorkerServices = Omit<WorkerOptions, "consumer" | "lost">;
+
 export class Flume {
 	readonly namespace: string;
 	readonly instanceId: string;
 	private readonly broker: Broker;
 	private readonly clock: Clock;
 	private readonly stopDeadline: ReservedDeadline;
-	private readonly serverClock: ServerClock;
 	private readonly drift: DriftRecord;
 	private readonly sweeper: RetentionSweeper;
 	private readonly declaredTopics: DeclaredTopics;
 	private readonly dispatcher: Dispatcher;
-	private readonly record: TopologyRecord;
 	private readonly declarer: Declarer;
 	private readonly reconciler: Reconciler;
 	private readonly retirer: Retirer;
 	private readonly worker: Worker;
 	private readonly parking: SubscriptionParking;
-	private readonly upkeep: TopologyUpkeep;
+	private readonly lifecycle: InstanceLifecycle;
 	private readonly registrations = new Registrations();
 	private readonly work = new InstanceWork();
 
-	constructor(props: FlumeOptions) {
-		validateFlumeOptions(props);
-		validateName(props.namespace, "namespace");
-
+	constructor(options: FlumeOptions) {
 		const {
 			namespace,
-			codec = new JsonCodec(),
-			clock = new SystemClock(),
-			random = new SystemRandom(),
-			probe = new LoggingProbe(),
-			stopDeadlineMs = DEFAULT_STOP_DEADLINE_MS,
-		} = props;
-		const publishDeadlineMs = publishDeadline(props.publishDeadlineMs);
-
-		requireTimerDelay("stopDeadlineMs", stopDeadlineMs);
-
+			broker: brokerFor,
+			codec,
+			clock,
+			random,
+			probe,
+			publishDeadlineMs,
+			stopDeadlineMs,
+		} = parseFlumeOptions(options);
 		const instance = createFlumeInstance({ clock, random });
-		const broker = props.broker(instance);
+		const broker = brokerFor(instance);
 		const { topology } = broker;
 		const guarded = new GuardedProbe(probe);
+		const services = {
+			codec,
+			clock,
+			random,
+			probe: guarded,
+			serverClock: new ServerClock(topology, clock),
+		};
 
 		this.namespace = namespace;
 		this.instanceId = instance.id;
 		this.broker = broker;
 		this.clock = clock;
 		this.stopDeadline = new ReservedDeadline("stop", stopDeadlineMs);
-		this.serverClock = new ServerClock(topology, clock);
 		this.drift = new DriftRecord((drift) => guarded.topologyDrift(drift));
 		this.sweeper = new RetentionSweeper({
+			...services,
 			instanceId: instance.id,
 			store: broker.retention,
-			clock,
-			random,
-			serverClock: this.serverClock,
-			failed: (topic, cause) => guarded.sweepFailed(topic, cause),
 			topology,
+			failed: (topic, cause) => guarded.sweepFailed(topic, cause),
 			counted: (gap) => guarded.gap(gap),
 			expired: (expiry) => guarded.parkedExpired(expiry),
 		});
 		this.declaredTopics = new DeclaredTopics(topology, clock, this.sweeper);
 		this.dispatcher = new Dispatcher({
+			...services,
 			publisher: broker,
 			topics: this.declaredTopics,
-			codec,
-			clock,
-			random,
-			probe: guarded,
 			producer: namespace,
 			publishDeadlineMs,
 		});
-		this.record = new TopologyRecord(topology);
 		this.declarer = new Declarer(topology);
 		this.reconciler = new Reconciler(topology);
 		this.retirer = new Retirer(topology);
-		this.worker = this.consumingWorker({ codec, clock, random, probe });
+		this.worker = this.consumingWorker(services);
 		this.parking = new SubscriptionParking(broker.parking, topology);
-		this.upkeep = new TopologyUpkeep({
-			clock,
-			random,
-			serverClock: this.serverClock,
-			probe: guarded,
+
+		const running = {
+			...services,
 			declarer: this.declarer,
-			observer: new TopologyObserver(topology),
 			registrations: this.registrations,
 			topics: this.declaredTopics,
 			worker: this.worker,
 			drift: this.drift,
+		};
+
+		this.lifecycle = new InstanceLifecycle({
+			...running,
+			broker,
+			work: this.work,
+			sweeper: this.sweeper,
+			upkeep: new TopologyUpkeep({
+				...running,
+				observer: new TopologyObserver(topology),
+			}),
 		});
 	}
 
@@ -267,13 +253,12 @@ export class Flume {
 		const { signal, deadlineMs, declare } = parseStartOptions(options);
 
 		this.registrations.close();
-		const timers = new ReservedDeadline("start", deadlineMs).start(this.clock);
 
-		return this.work.start(() =>
-			this.work.within(timers, signal, (bounded) =>
-				this.run(declare, bounded, timers),
-			),
-		);
+		return this.lifecycle.start({
+			mode: declare,
+			timers: new ReservedDeadline("start", deadlineMs).start(this.clock),
+			signal,
+		});
 	}
 
 	async declare(options: DeclareOptions = {}): Promise<void> {
@@ -353,25 +338,15 @@ export class Flume {
 
 		this.registrations.close();
 
-		try {
-			await this.work.stop(timers.deadline);
-			const windingDown = await this.windDown(timers);
-			const closing = await Promise.allSettled([
-				this.broker.close(timers.deadline),
-			]);
-
-			refuseFailed([...windingDown, ...closing]);
-		} finally {
-			timers.cancel();
-		}
+		return this.lifecycle.stop(timers);
 	}
 
-	private consumingWorker(
-		services: Pick<WorkerOptions, "codec" | "clock" | "random" | "probe">,
-	): Worker {
+	private consumingWorker(services: WorkerServices): Worker {
 		const { clock, random } = services;
+		const { topology } = this.broker;
+		const record = new TopologyRecord(topology);
 		const endingOf = (subscription: Subscription) =>
-			this.record.endingOf(subscription);
+			record.endingOf(subscription);
 
 		return new Worker({
 			...services,
@@ -380,7 +355,7 @@ export class Flume {
 					consumer: this.broker,
 					endingOf,
 					recreate: (subscription) =>
-						this.broker.topology.createPosition(subscription, "new"),
+						topology.createPosition(subscription, "new"),
 					lost: (subscription) => {
 						void this.sweeper.lost(subscription, "messages");
 					},
@@ -390,7 +365,6 @@ export class Flume {
 				endingOf,
 				clock,
 			),
-			serverClock: this.serverClock,
 			lost: (subscription, resource) => {
 				void this.sweeper.lost(subscription, resource);
 			},
@@ -437,24 +411,6 @@ export class Flume {
 		return new SubscriptionAddress({ topic, namespace: this.namespace, name });
 	}
 
-	private windDown(
-		timers: ReservedTimers,
-	): Promise<PromiseSettledResult<void>[]> {
-		const worker = untilAborted(
-			this.worker.stop(timers.cutoff),
-			timers.deadline,
-		);
-
-		this.upkeep.stop();
-		this.sweeper.stop();
-
-		return Promise.allSettled([
-			worker,
-			this.upkeep.drained(timers.deadline),
-			this.sweeper.drained(timers.deadline),
-		]);
-	}
-
 	private whileConnected(
 		{ operation, deadlineMs, signal }: ConnectedOperation,
 		work: () => Promise<void>,
@@ -463,30 +419,10 @@ export class Flume {
 		const timer = startDeadline(this.clock, operation, deadlineMs);
 
 		return this.work.occupy(() =>
-			this.work.within(timer, signal, async (bounded) => {
-				try {
-					await this.broker.connect(bounded);
-					await untilAborted(work(), bounded);
-				} catch (failure) {
-					await this.closeAfter(failure, bounded);
-				}
-
-				await this.broker.close(bounded);
-			}),
+			this.work.within(timer, signal, (bounded) =>
+				whileConnected(this.broker, bounded, work),
+			),
 		);
-	}
-
-	private async closeAfter(
-		failure: unknown,
-		signal: AbortSignal,
-	): Promise<never> {
-		await this.broker.close(signal).catch((rollback: unknown) => {
-			if (rollback instanceof CloseIncompleteError) return;
-
-			throw new RollbackFailedError({ failure, rollback });
-		});
-
-		throw failure;
 	}
 
 	private requireDeclared(outcome: DeclarationOutcome): void {
@@ -495,63 +431,4 @@ export class Flume {
 		const undeclared = undeclaredTargets(outcome);
 		if (undeclared.length > 0) throw new DeclarationIncompleteError(undeclared);
 	}
-
-	private async run(
-		mode: DeclarationMode,
-		signal: AbortSignal,
-		timers: ReservedTimers,
-	): Promise<void> {
-		try {
-			await this.broker.connect(signal);
-			await untilAborted(this.serverClock.sample(), signal);
-			const outcome = await untilAborted(this.settled(mode), signal);
-
-			this.drift.add(outcome.drift);
-			for (const { topic } of outcome.endedTopics)
-				this.declaredTopics.forget(topic);
-			this.declaredTopics.govern(outcome.retentions);
-
-			await this.consume(outcome, mode, {
-				cutoff: AbortSignal.any([signal, timers.cutoff]),
-				deadline: timers.deadline,
-			});
-		} catch (failure) {
-			if (this.work.stopped) throw failure;
-
-			await this.closeAfter(failure, signal);
-		}
-	}
-
-	private settled(mode: DeclarationMode): Promise<DeclarationOutcome> {
-		const declaration = this.registrations.declaration();
-
-		return mode === "verify"
-			? this.declarer.verify(declaration)
-			: this.declarer.declareToStart(declaration);
-	}
-
-	private async consume(
-		outcome: DeclarationOutcome,
-		mode: DeclarationMode,
-		signals: StartSignals,
-	): Promise<void> {
-		const { waiting, ended, terms, retentions } = outcome;
-		const refused = outcome.refusedPositions.map(
-			({ subscription }) => subscription,
-		);
-
-		await this.worker.start(
-			{ waiting: [...waiting, ...refused], ended, terms, retentions },
-			signals,
-		);
-		this.upkeep.start({ undeclared: waiting, refusedPosition: refused }, mode);
-		this.sweeper.start();
-	}
-}
-
-function refuseFailed(results: readonly PromiseSettledResult<void>[]): void {
-	const failures = [...new Set(rejections(results))];
-	if (failures.length > 1) throw new StopFailedError(failures);
-
-	if (failures.length === 1) throw failures[0];
 }

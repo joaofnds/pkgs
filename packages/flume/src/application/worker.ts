@@ -7,7 +7,6 @@ import { Clock } from "../ports/clock";
 import { Codec } from "../ports/codec";
 import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerFailure } from "../ports/consumer-observation";
-import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
 import { LostResource } from "../ports/retention-sweep";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
@@ -34,7 +33,7 @@ export interface WorkerOptions {
 	readonly clock: Clock;
 	readonly serverClock: ServerClock;
 	readonly random: Random;
-	readonly probe: Probe;
+	readonly probe: GuardedProbe;
 	readonly lost: (sub: Subscription, resource: LostResource) => void;
 }
 
@@ -55,25 +54,11 @@ export class Worker {
 	private open = false;
 	private failure?: WorkerFailure;
 
-	constructor({
-		consumer,
-		codec,
-		clock,
-		serverClock,
-		random,
-		probe,
-		lost,
-	}: WorkerOptions) {
+	constructor({ consumer, lost, ...services }: WorkerOptions) {
 		this.consumer = consumer;
-		this.probe = new GuardedProbe(probe);
+		this.probe = services.probe;
 		this.lost = lost;
-		this.services = {
-			codec,
-			clock,
-			serverClock,
-			random,
-			probe: this.probe,
-		};
+		this.services = services;
 	}
 
 	status() {

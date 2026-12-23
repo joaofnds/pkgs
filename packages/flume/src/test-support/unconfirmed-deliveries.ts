@@ -1,11 +1,11 @@
-import { Worker, WorkerOptions } from "../application/worker";
+import { Worker } from "../application/worker";
 import { DeliveryMode, type EventHandler, Subscription } from "../index";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 import { CapturingConsumer } from "./capturing-consumer";
 import { nextTurn } from "./event-loop-turn";
 import { jsonEnvelope } from "./json-envelope";
-import { RunningWorkers } from "./running-workers";
+import { ObservedWorkerOptions, RunningWorkers } from "./running-workers";
 import { sendEmail } from "./send-email";
 
 export interface UnconfirmedDelivery {
@@ -28,7 +28,7 @@ export class UnconfirmedDeliveries {
 	async deliver({
 		delivery = DeliveryMode.Competing,
 		...options
-	}: Partial<WorkerOptions> & {
+	}: Partial<ObservedWorkerOptions> & {
 		readonly delivery?: DeliveryMode;
 	} = {}): Promise<UnconfirmedDelivery> {
 		const { workers, broker, handler, refusal } = this.props;

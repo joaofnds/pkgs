@@ -1,11 +1,20 @@
+import { SystemClock } from "../clock/system-clock";
+import { JsonCodec } from "../codec/json-codec";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { validateName } from "../domain/name";
 import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
 import { Clock } from "../ports/clock";
 import { Codec } from "../ports/codec";
 import { BrokerFactory } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
+import { LoggingProbe } from "../probe/logging-probe";
+import { SystemRandom } from "../random/system-random";
+import { publishDeadline } from "./publish-deadline";
+import { requireTimerDelay } from "./require-timer-delay";
 import { PortContract, validatePort } from "./validate-port";
+
+const DEFAULT_STOP_DEADLINE_MS = 30_000;
 
 export interface FlumeOptions {
 	readonly namespace: string;
@@ -65,19 +74,17 @@ const PROBE_PORT: PortContract<Probe> = {
 	},
 };
 
-export function validateFlumeOptions(options: FlumeOptions): void {
-	const {
-		namespace,
-		broker,
-		codec,
-		clock,
-		random,
-		probe,
-		publishDeadlineMs,
-		stopDeadlineMs,
-		...unsupported
-	} = options;
-
+export function parseFlumeOptions({
+	namespace,
+	broker,
+	codec = new JsonCodec(),
+	clock = new SystemClock(),
+	random = new SystemRandom(),
+	probe = new LoggingProbe(),
+	publishDeadlineMs,
+	stopDeadlineMs = DEFAULT_STOP_DEADLINE_MS,
+	...unsupported
+}: FlumeOptions): Required<FlumeOptions> {
 	refuseUnsupportedOptions(unsupported);
 	if (typeof broker !== "function")
 		throw new InvalidFlumeConfigurationError({
@@ -85,8 +92,21 @@ export function validateFlumeOptions(options: FlumeOptions): void {
 			requirement: "a function that builds the broker for an instance",
 		});
 
-	if (codec !== undefined) validatePort("codec", codec, CODEC_PORT);
-	if (clock !== undefined) validatePort("clock", clock, CLOCK_PORT);
-	if (random !== undefined) validatePort("random", random, RANDOM_PORT);
-	if (probe !== undefined) validatePort("probe", probe, PROBE_PORT);
+	validatePort("codec", codec, CODEC_PORT);
+	validatePort("clock", clock, CLOCK_PORT);
+	validatePort("random", random, RANDOM_PORT);
+	validatePort("probe", probe, PROBE_PORT);
+	validateName(namespace, "namespace");
+	requireTimerDelay("stopDeadlineMs", stopDeadlineMs);
+
+	return {
+		namespace,
+		broker,
+		codec,
+		clock,
+		random,
+		probe,
+		publishDeadlineMs: publishDeadline(publishDeadlineMs),
+		stopDeadlineMs,
+	};
 }
