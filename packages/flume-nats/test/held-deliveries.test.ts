@@ -12,6 +12,8 @@ import {
 	DeliveredMessage,
 	Retention,
 	Subscription,
+	SystemClock,
+	SystemRandom,
 	TopicDeclaration,
 } from "@joaofnds/flume";
 import { Declarer } from "@joaofnds/flume/testing";
@@ -35,13 +37,15 @@ import { publishedEach } from "./support/published-each";
 import { RunningConsumers } from "./support/running-consumers";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 
+const systemClock = new SystemClock();
+const random = new SystemRandom();
 const HOUR_MS = 60 * 60 * 1000;
 const SLOTS = 4;
 const unbounded = new AbortController().signal;
 
 describe(NatsBroker, () => {
 	describe("holding deliveries", () => {
-		const brokers = new OpenedBrokers();
+		const brokers = new OpenedBrokers({ clock: systemClock, random });
 		const consumers = new RunningConsumers();
 		let inspector: JetStreamInspector;
 		let publisher: Broker;

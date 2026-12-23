@@ -1,19 +1,20 @@
 import {
 	Broker,
+	Clock,
 	DeliveredMessage,
 	EventId,
 	FlumeInstance,
+	Random,
 	RunningConsumer,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { Declarer } from "@joaofnds/flume/testing";
+import { createFlumeInstance, Declarer } from "@joaofnds/flume/testing";
 import { runThenCleanUp } from "@joaofnds/flume-test-support";
 import { redisBroker } from "../../src/redis-broker";
 import { RedisBrokerOptions } from "../../src/redis-broker-options";
 import { brokerUrl } from "../broker-url";
 import { declaration } from "./declaration";
-import { flumeInstance } from "./flume-instance";
 import { uniqueTopic } from "./unique-topic";
 
 export interface BrokerSetup extends Partial<RedisBrokerOptions> {
@@ -44,8 +45,15 @@ export class OpenedBrokers implements AsyncDisposable {
 	private readonly brokers: Broker[] = [];
 	private readonly consumers: RunningConsumer[] = [];
 
+	constructor(
+		private readonly sources: {
+			readonly clock: Clock;
+			readonly random: Random;
+		},
+	) {}
+
 	build({
-		instance = flumeInstance(),
+		instance = createFlumeInstance(this.sources),
 		url = brokerUrl(),
 		...options
 	}: BrokerSetup = {}): Broker {

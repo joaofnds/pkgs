@@ -8,6 +8,7 @@ import {
 	RetryPolicy,
 	Subscription,
 	SystemClock,
+	SystemRandom,
 	Topic,
 	TopicDeclaration,
 } from "@joaofnds/flume";
@@ -23,11 +24,13 @@ import { BrokerSettings, OpenedBrokers } from "./support/opened-brokers";
 import { ReloadableNats } from "./support/reloadable-nats";
 import { RunningConsumers } from "./support/running-consumers";
 
+const systemClock = new SystemClock();
+const random = new SystemRandom();
 const HOUR_MS = 60 * 60_000;
 const unbounded = new AbortController().signal;
 
 describe("a NATS server's maximum payload", () => {
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	const consumers = new RunningConsumers();
 	let server: ReloadableNats;
 	let settings: BrokerSettings;

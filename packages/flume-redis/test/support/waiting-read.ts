@@ -1,8 +1,17 @@
-import { FlumeInstance, RunningConsumer, Subscription } from "@joaofnds/flume";
+import {
+	FlumeInstance,
+	RunningConsumer,
+	Subscription,
+	SystemClock,
+	SystemRandom,
+} from "@joaofnds/flume";
+import { createFlumeInstance } from "@joaofnds/flume/testing";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
-import { flumeInstance } from "./flume-instance";
 import { InspectedServer } from "./inspected-server";
 import { OpenedBrokers } from "./opened-brokers";
+
+const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 export interface WaitingRead {
 	readonly sub: Subscription;
@@ -16,7 +25,7 @@ export async function waitingRead(
 	brokers: OpenedBrokers,
 	url: string,
 ): Promise<WaitingRead> {
-	const instance = flumeInstance();
+	const instance = createFlumeInstance({ clock: systemClock, random });
 	const probe = new RecordingBrokerProbe();
 	const { broker, sub } = await brokers.declare({
 		instance,

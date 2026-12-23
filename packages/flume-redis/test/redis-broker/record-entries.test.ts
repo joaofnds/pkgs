@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
 	SystemClock,
+	SystemRandom,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
@@ -21,10 +22,11 @@ import { publishEach } from "../support/publish-each";
 import { uniqueTopic } from "../support/unique-topic";
 
 const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	const instances = new BillingInstances();
 
 	beforeAll(async () => {

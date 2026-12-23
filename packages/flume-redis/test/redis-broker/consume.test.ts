@@ -6,8 +6,10 @@ import {
 	Subscription,
 	SweepRefusedError,
 	SystemClock,
+	SystemRandom,
 } from "@joaofnds/flume";
 import {
+	createFlumeInstance,
 	DEFAULT_LEASE_MS,
 	Declarer,
 	FakeClock,
@@ -37,7 +39,6 @@ import { claimsThatTrimmed } from "../support/claims-that-trimmed";
 import { ConsumerGroup } from "../support/consumer-group";
 import { declaration } from "../support/declaration";
 import { errorReply } from "../support/error-reply";
-import { flumeInstance } from "../support/flume-instance";
 import { foreignFrame } from "../support/foreign-frame";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
@@ -48,6 +49,7 @@ import { shortestGapMs } from "../support/shortest-gap-ms";
 import { TrimmingFleet } from "../support/trimming-fleet";
 import { uniqueTopic } from "../support/unique-topic";
 
+const random = new SystemRandom();
 const unbounded = new AbortController().signal;
 const systemClock = new SystemClock();
 
@@ -56,7 +58,7 @@ const CLAIM_STAMP_SLACK_MS = 10;
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	const instances = new BillingInstances();
 
 	beforeAll(async () => {
@@ -131,7 +133,7 @@ describe(RedisBroker, () => {
 
 		it("asks for claims and redrives once a second while its topic holds a backlog, and otherwise only for new entries", async () => {
 			const { topic, broker, sub } = await brokers.declare({
-				instance: flumeInstance(new FakeClock()),
+				instance: createFlumeInstance({ clock: new FakeClock(), random }),
 				slots: 1,
 			});
 			await publishEach(broker, topic, ["e-1", "e-2", "e-3", "e-4"]);

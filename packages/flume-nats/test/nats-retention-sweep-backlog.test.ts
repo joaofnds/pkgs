@@ -6,7 +6,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import { Topic } from "@joaofnds/flume";
+import { SystemClock, Topic } from "@joaofnds/flume";
 import { topicStreamName } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { ApiRequests } from "./support/api-requests";
@@ -15,6 +15,8 @@ import { JetStreamInspector } from "./support/jetstream-inspector";
 import { retentionSweepOver } from "./support/retention-sweep-over";
 import { SweptSubscription } from "./support/swept-subscription";
 import { SweptTopic } from "./support/swept-topic";
+
+const systemClock = new SystemClock();
 
 describe(NatsRetentionSweep, () => {
 	let inspector: JetStreamInspector;
@@ -26,7 +28,7 @@ describe(NatsRetentionSweep, () => {
 
 	beforeAll(async () => {
 		inspector = await JetStreamInspector.connect();
-		retention = retentionSweepOver(inspector);
+		retention = retentionSweepOver(inspector, systemClock);
 		await createRecordStream(inspector);
 	});
 

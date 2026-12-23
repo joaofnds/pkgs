@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { Flume, SystemClock } from "@joaofnds/flume";
+import { Flume, SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	Declarer,
 	FakeProbe,
@@ -35,6 +35,7 @@ import { RecordedDials } from "./support/recorded-dials";
 import { RunningConsumers } from "./support/running-consumers";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 
+const random = new SystemRandom();
 const OUTAGE_SECONDS = 60;
 
 const unbounded = new AbortController().signal;
@@ -123,7 +124,10 @@ describe(NatsBroker, () => {
 				"reports each failed pull of its $route stream and delivers again once the server answers",
 				async ({ streamName }) => {
 					using proxy = await FaultProxy.start(brokerUrl());
-					await using brokers = new OpenedBrokers();
+					await using brokers = new OpenedBrokers({
+						clock: systemClock,
+						random,
+					});
 					await using consumers = new RunningConsumers();
 					const { topic } = uniqueTestTopic();
 					const declared = declaration(topic);
@@ -178,7 +182,7 @@ describe(NatsBroker, () => {
 
 			it("keeps delivering and settling the other subscription's messages", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				await using brokers = new OpenedBrokers();
+				await using brokers = new OpenedBrokers({ clock: systemClock, random });
 				await using consumers = new RunningConsumers();
 				const held = uniqueTestTopic();
 				const healthy = uniqueTestTopic();

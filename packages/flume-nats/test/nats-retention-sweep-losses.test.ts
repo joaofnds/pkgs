@@ -36,7 +36,7 @@ describe(NatsRetentionSweep, () => {
 
 	beforeAll(async () => {
 		inspector = await JetStreamInspector.connect();
-		retention = retentionSweepOver(inspector);
+		retention = retentionSweepOver(inspector, systemClock);
 		await createRecordStream(inspector);
 	});
 
@@ -136,6 +136,7 @@ describe(NatsRetentionSweep, () => {
 						lossRecordSubject(topic),
 					),
 				}),
+				systemClock,
 			);
 
 			const failure = await rejectionOf(

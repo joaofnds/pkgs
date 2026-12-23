@@ -22,6 +22,8 @@ import {
 } from "@joaofnds/flume-test-support";
 import {
 	AuthorizationError,
+	PermissionViolationError,
+	RequestError,
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
@@ -41,11 +43,12 @@ import { uniqueTestTopic } from "./support/unique-test-topic";
 import { untilDialled } from "./support/until-dialled";
 import { UserConnections } from "./support/user-connections";
 
+const random = new SystemRandom();
 const unbounded = new AbortController().signal;
 const systemClock = new SystemClock();
 
 describe(NatsBroker, () => {
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	const flumes = new OpenedFlumes();
 	let inspector: JetStreamInspector;
 	let record: RecordStream;
@@ -78,7 +81,12 @@ describe(NatsBroker, () => {
 
 			const failure = await rejectionOf(broker.connect(unbounded));
 
-			expect(failure).toEqual(expect.any(Error));
+			expect(failure).toEqual(
+				expect.objectContaining({
+					constructor: RequestError,
+					cause: expect.any(PermissionViolationError),
+				}),
+			);
 
 			await refused.untilOneClosed();
 		});
@@ -125,7 +133,7 @@ describe(NatsBroker, () => {
 			expect(await connecting).toBe(reason);
 		});
 
-		it("dials again once a dial has gone unanswered for 5 seconds", async () => {
+		it("dials again once the server has left a dial unanswered", async () => {
 			let dials = 0;
 			using proxy = await FaultProxy.start(brokerUrl(), () => {
 				dials += 1;
@@ -151,17 +159,19 @@ describe(NatsBroker, () => {
 		});
 
 		it("dials nothing when its signal has already aborted", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			proxy.holdNew();
+			let dials = 0;
+			using proxy = await FaultProxy.start(brokerUrl(), () => {
+				dials += 1;
+			});
 			const broker = brokers.create({ servers: [proxy.url] });
 			const reason = new Error("gave up");
 
 			const rejection = await rejectionOf(
 				broker.connect(AbortSignal.abort(reason)),
 			);
-			await broker.close(AbortSignal.abort());
+			await broker.close(unbounded);
 
-			expect(rejection).toBe(reason);
+			expect({ rejection, dials }).toEqual({ rejection: reason, dials: 0 });
 		});
 
 		it("closes a connection that arrives after its signal aborted", async () => {

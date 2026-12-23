@@ -6,11 +6,12 @@ import {
 	ParkingLostError,
 	RedrivenEntries,
 	SystemClock,
+	SystemRandom,
 	TopologyLostError,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
-import { FakeRandom } from "@joaofnds/flume/testing";
+import { createFlumeInstance, FakeRandom } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	FaultProxy,
@@ -31,7 +32,6 @@ import { UnexpectedRedisTypeError } from "../../src/unexpected-redis-type-error"
 import { brokerUrl } from "../broker-url";
 import { chargeOf } from "../support/charge-of";
 import { errorReply } from "../support/error-reply";
-import { flumeInstance } from "../support/flume-instance";
 import { HeldCommands } from "../support/held-commands";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
@@ -40,10 +40,11 @@ import { redriving } from "../support/redriving";
 import { uniqueTopic } from "../support/unique-topic";
 
 const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 
 	beforeAll(async () => {
 		server = await InspectedServer.connect();
@@ -299,7 +300,10 @@ describe(RedisBroker, () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const charge = await server.parking.redrivable("1-0");
 			const broker = await brokers.connect({
-				instance: { ...flumeInstance(), random: new FakeRandom(0) },
+				instance: createFlumeInstance({
+					clock: systemClock,
+					random: new FakeRandom(0),
+				}),
 				url: proxy.url,
 			});
 
@@ -465,7 +469,7 @@ describe(RedisBroker, () => {
 
 		it("refuses as disconnected while its transaction connection is down", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const instance = flumeInstance();
+			const instance = createFlumeInstance({ clock: systemClock, random });
 			const broker = await brokers.connect({ instance, url: proxy.url });
 			proxy.refuseNew();
 			const transaction = (await server.connections.of(instance.id)).find(

@@ -5,6 +5,7 @@ import {
 	ParkedOptions,
 	RetireOptions,
 	SystemClock,
+	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
 import {
@@ -25,10 +26,11 @@ import { ParkedOrders } from "../support/parked-orders";
 import { uniqueTopic } from "../support/unique-topic";
 
 const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	const instances = new BillingInstances();
 
 	beforeAll(async () => {

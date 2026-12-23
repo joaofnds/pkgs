@@ -1,7 +1,10 @@
+import { SystemClock } from "@joaofnds/flume";
 import { NatsRetentionSweep } from "../../src/nats-retention-sweep";
 import { JetStreamInspector } from "./jetstream-inspector";
 import { retentionSweepOver } from "./retention-sweep-over";
 import { writesRefusedAfter } from "./writes-refused-after";
+
+const systemClock = new SystemClock();
 
 export function disconnectedAfter(
 	writes: number,
@@ -11,5 +14,6 @@ export function disconnectedAfter(
 		inspector.replacing({
 			client: writesRefusedAfter(inspector.client, writes),
 		}),
+		systemClock,
 	);
 }

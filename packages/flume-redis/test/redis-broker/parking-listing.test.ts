@@ -4,6 +4,7 @@ import {
 	InvalidFlumeConfigurationError,
 	ParkingLostError,
 	SystemClock,
+	SystemRandom,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import { cutOff, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
@@ -18,10 +19,11 @@ import { parkingListed } from "../support/parking-listed";
 import { uniqueTopic } from "../support/unique-topic";
 
 const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 
 	beforeAll(async () => {
 		server = await InspectedServer.connect();

@@ -12,6 +12,7 @@ import {
 	InvalidFlumeConfigurationError,
 	RedrivenEntries,
 	SystemClock,
+	SystemRandom,
 	Topic,
 	TopologyLostError,
 	TopologyReadRefusedError,
@@ -45,11 +46,12 @@ import { SubscriptionStreams } from "./support/subscription-streams";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 import { untilWaitingPast } from "./support/until-waiting-past";
 
+const random = new SystemRandom();
 const unbounded = new AbortController().signal;
 const systemClock = new SystemClock();
 
 describe(NatsBroker, () => {
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	let inspector: JetStreamInspector;
 
 	beforeAll(async () => {

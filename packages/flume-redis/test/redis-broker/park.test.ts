@@ -3,9 +3,14 @@ import {
 	DeliveredMessage,
 	Subscription,
 	SystemClock,
+	SystemRandom,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { DEFAULT_LEASE_MS, FakeClock } from "@joaofnds/flume/testing";
+import {
+	createFlumeInstance,
+	DEFAULT_LEASE_MS,
+	FakeClock,
+} from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	frameMover,
@@ -26,18 +31,18 @@ import {
 import { brokerUrl } from "../broker-url";
 import { BillingInstances } from "../support/billing-instances";
 import { chargeOf } from "../support/charge-of";
-import { flumeInstance } from "../support/flume-instance";
 import { GatedParkingHandler } from "../support/gated-parking-handler";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { uniqueTopic } from "../support/unique-topic";
 
+const random = new SystemRandom();
 const unbounded = new AbortController().signal;
 const systemClock = new SystemClock();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	const instances = new BillingInstances();
 
 	beforeAll(async () => {
@@ -260,7 +265,7 @@ describe(RedisBroker, () => {
 					using proxy = await FaultProxy.start(brokerUrl());
 					const clock = new FakeClock();
 					const { sub, msg } = await brokers.hold({
-						instance: flumeInstance(clock),
+						instance: createFlumeInstance({ clock, random }),
 						url: proxy.url,
 					});
 					const committing = proxy.stallOn("EXEC");
@@ -282,7 +287,7 @@ describe(RedisBroker, () => {
 					using proxy = await FaultProxy.start(brokerUrl());
 					const clock = new FakeClock();
 					const { broker, sub, msg } = await brokers.hold({
-						instance: flumeInstance(clock),
+						instance: createFlumeInstance({ clock, random }),
 						url: proxy.url,
 					});
 					const occupied = { kind: "topic", topic: uniqueTopic() } as const;

@@ -6,7 +6,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import { SweptGap, Topic } from "@joaofnds/flume";
+import { SweptGap, SystemClock, Topic } from "@joaofnds/flume";
 import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import { PurgeOpts } from "@nats-io/jetstream";
 import { GapRecordInvalidError } from "../src/gap-record-invalid-error";
@@ -30,6 +30,7 @@ import {
 } from "./support/topic-sweep";
 import { writtenFirstByAnother } from "./support/written-first-by-another";
 
+const systemClock = new SystemClock();
 const NO_LOSS = { neverDelivered: 0, removedWhilePending: 0, unknown: 0 };
 
 describe(NatsRetentionSweep, () => {
@@ -42,7 +43,7 @@ describe(NatsRetentionSweep, () => {
 
 	beforeAll(async () => {
 		inspector = await JetStreamInspector.connect();
-		retention = retentionSweepOver(inspector);
+		retention = retentionSweepOver(inspector, systemClock);
 		await createRecordStream(inspector);
 	});
 
@@ -314,6 +315,7 @@ describe(NatsRetentionSweep, () => {
 						},
 					),
 				}),
+				systemClock,
 			);
 
 			await raced.sweep(topicSweep(topic, cutoffServerMs));

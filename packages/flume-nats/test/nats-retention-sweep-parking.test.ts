@@ -44,7 +44,7 @@ describe(NatsRetentionSweep, () => {
 
 	beforeAll(async () => {
 		inspector = await JetStreamInspector.connect();
-		retention = retentionSweepOver(inspector);
+		retention = retentionSweepOver(inspector, systemClock);
 		await createRecordStream(inspector);
 	});
 
@@ -312,6 +312,7 @@ describe(NatsRetentionSweep, () => {
 						},
 					}),
 				}),
+				systemClock,
 			);
 			await cutShort.sweep(
 				topicSweep(topic, 0, { signal: period.signal, parkings }),

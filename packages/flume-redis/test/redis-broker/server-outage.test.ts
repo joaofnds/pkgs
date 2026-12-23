@@ -7,7 +7,12 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import { EventId, PublishRefusedError, SystemClock } from "@joaofnds/flume";
+import {
+	EventId,
+	PublishRefusedError,
+	SystemClock,
+	SystemRandom,
+} from "@joaofnds/flume";
 import {
 	createFlumeInstance,
 	FakeClock,
@@ -30,7 +35,6 @@ import { brokerUrl } from "../broker-url";
 import { BillingInstances } from "../support/billing-instances";
 import { emitEachSecond } from "../support/emit-each-second";
 import { errorReply } from "../support/error-reply";
-import { flumeInstance } from "../support/flume-instance";
 import { GatedSubscription } from "../support/gated-subscription";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
@@ -39,12 +43,13 @@ import { RecordingDeliveries } from "../support/recording-deliveries";
 import { replyCodesOf } from "../support/reply-codes-of";
 import { uniqueTopic } from "../support/unique-topic";
 
+const random = new SystemRandom();
 const OUTAGE_SECONDS = 60;
 const systemClock = new SystemClock();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	const instances = new BillingInstances();
 
 	beforeAll(async () => {
@@ -199,7 +204,7 @@ describe(RedisBroker, () => {
 				"keeps the subscription running while $situation and delivers again on connections of the same names once it can",
 				async ({ start }) => {
 					using proxy = await FaultProxy.start(brokerUrl());
-					const instance = flumeInstance();
+					const instance = createFlumeInstance({ clock: systemClock, random });
 					const probe = new RecordingBrokerProbe();
 					const { topic, broker, sub } = await brokers.declare({
 						instance,
@@ -324,7 +329,7 @@ describe(RedisBroker, () => {
 
 	describe("when the server ends a waiting read with an error", () => {
 		it("delivers again on the same subscription", async () => {
-			const instance = flumeInstance();
+			const instance = createFlumeInstance({ clock: systemClock, random });
 			const { topic, broker, sub } = await brokers.declare({ instance });
 			const deliveries = new RecordingDeliveries();
 			const consumer = await brokers.consume(broker, sub, deliveries.deliver);

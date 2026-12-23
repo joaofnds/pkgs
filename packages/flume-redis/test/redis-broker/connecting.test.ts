@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { SystemClock } from "@joaofnds/flume";
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	cutOff,
 	FaultProxy,
@@ -13,10 +13,11 @@ import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 
 const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 
 	beforeAll(async () => {
 		server = await InspectedServer.connect();

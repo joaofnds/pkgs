@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { EventId, SystemClock } from "@joaofnds/flume";
+import { EventId, SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
+	createFlumeInstance,
 	Declarer,
 	RecordingHandler,
 	ThrowingProbe,
@@ -11,7 +12,6 @@ import { monitored } from "../monitored-commands";
 import { BillingInstances } from "../support/billing-instances";
 import { connectionsRunning } from "../support/connections-running";
 import { declaration } from "../support/declaration";
-import { flumeInstance } from "../support/flume-instance";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { RecordingDeliveries } from "../support/recording-deliveries";
@@ -19,10 +19,11 @@ import { RefusingHandler } from "../support/refusing-handler";
 import { uniqueTopic } from "../support/unique-topic";
 
 const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	const instances = new BillingInstances();
 
 	beforeAll(async () => {
@@ -38,7 +39,7 @@ describe(RedisBroker, () => {
 
 	describe("connections", () => {
 		it("names a control, a publishing and a transaction connection, and one reading connection per subscription", async () => {
-			const instance = flumeInstance();
+			const instance = createFlumeInstance({ clock: systemClock, random });
 			const { topic, broker, sub } = await brokers.declare({ instance });
 
 			await brokers.consume(broker, sub, async () => {});
@@ -53,7 +54,7 @@ describe(RedisBroker, () => {
 
 		it("reads and publishes each on the connection of that role, and writes first record entries on the control one", async () => {
 			const topic = uniqueTopic();
-			const instance = flumeInstance();
+			const instance = createFlumeInstance({ clock: systemClock, random });
 			const broker = await brokers.connect({ instance });
 			const declared = declaration(topic);
 			const deliveries = new RecordingDeliveries();
@@ -90,7 +91,7 @@ describe(RedisBroker, () => {
 		});
 
 		it("reads each record entry on the control connection", async () => {
-			const instance = flumeInstance();
+			const instance = createFlumeInstance({ clock: systemClock, random });
 			const { topic, broker, sub } = await brokers.declare({ instance });
 
 			const commands = await monitored(server.client, async () => {

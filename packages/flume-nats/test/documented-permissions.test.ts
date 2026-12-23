@@ -196,7 +196,7 @@ describe(NatsBroker, () => {
 				await using service = await JetStreamInspector.connect({
 					authenticator: asUser(user),
 				});
-				const retention = retentionSweepOver(service);
+				const retention = retentionSweepOver(service, systemClock);
 
 				await retention.lost(subscription, "messages");
 
@@ -213,7 +213,7 @@ describe(NatsBroker, () => {
 			await operator.emit(ORDERS.name, "order");
 			await inspector.client.publish(parkingSubject(chargeCard), "parked");
 
-			await retentionSweepOver(service).sweep(
+			await retentionSweepOver(service, systemClock).sweep(
 				topicSweep(ORDERS, PAST_EVERY_EVENT_MS, {
 					parkings: [
 						{ subscription: chargeCard, cutoffServerMs: PAST_EVERY_EVENT_MS },

@@ -1,5 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { PublishUnknownError, SystemRandom, Topic } from "@joaofnds/flume";
+import {
+	PublishUnknownError,
+	SystemClock,
+	SystemRandom,
+	Topic,
+} from "@joaofnds/flume";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { AppendOnlyFileRequiredError } from "../src/append-only-file-required-error";
 import { RedisBroker } from "../src/redis-broker";
@@ -16,13 +21,14 @@ import { ReplicatedServer } from "./support/replicated-server";
 import { serverConfig } from "./support/server-config";
 import { settlementOf } from "./support/settlement-of";
 
+const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 describe(RedisBroker, () => {
 	describe("confirmation", () => {
 		let replicated: ReplicatedServer;
 		const instances = new BillingInstances();
-		const brokers = new OpenedBrokers();
+		const brokers = new OpenedBrokers({ clock: systemClock, random });
 
 		beforeAll(async () => {
 			replicated = await ReplicatedServer.start();

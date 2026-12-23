@@ -1,5 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { Retention, SystemClock, TopologyLostError } from "@joaofnds/flume";
+import {
+	Retention,
+	SystemClock,
+	SystemRandom,
+	TopologyLostError,
+} from "@joaofnds/flume";
 import { FakeClock, FakeProbe, FakeRandom } from "@joaofnds/flume/testing";
 import { pollUntil, shortestSweepDelayMs } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
@@ -14,10 +19,11 @@ import { RefusedBesideHealthy } from "../support/refused-beside-healthy";
 import { uniqueTopic } from "../support/unique-topic";
 
 const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	const instances = new BillingInstances();
 
 	beforeAll(async () => {

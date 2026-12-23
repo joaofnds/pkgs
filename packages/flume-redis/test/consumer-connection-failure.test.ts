@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { SystemClock } from "@joaofnds/flume";
-import { Declarer } from "@joaofnds/flume/testing";
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
+import { createFlumeInstance, Declarer } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	holdRedisRepliesAfter,
@@ -14,7 +14,6 @@ import { readingConnectionName } from "../src/redis-connection-names";
 import { topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
 import { declaration } from "./support/declaration";
-import { flumeInstance } from "./support/flume-instance";
 import { InspectedServer } from "./support/inspected-server";
 import { OpenedBrokers } from "./support/opened-brokers";
 import { ProxiedSubscription } from "./support/proxied-subscription";
@@ -24,6 +23,7 @@ import { uniqueTopic } from "./support/unique-topic";
 import { waitingRead } from "./support/waiting-read";
 
 const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 describe(RedisBroker, () => {
 	describe.concurrent("consuming when its connection fails", () => {
@@ -37,7 +37,7 @@ describe(RedisBroker, () => {
 
 		it("keeps the subscription running while the server is unreachable and delivers again once it returns", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using brokers = new OpenedBrokers();
+			await using brokers = new OpenedBrokers({ clock: systemClock, random });
 			const subscription = await ProxiedSubscription.start(brokers, proxy.url);
 			proxy.refuseNew();
 			proxy.sever();
@@ -55,7 +55,7 @@ describe(RedisBroker, () => {
 
 		it("stops a subscription while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using brokers = new OpenedBrokers();
+			await using brokers = new OpenedBrokers({ clock: systemClock, random });
 			const subscription = await ProxiedSubscription.start(brokers, proxy.url);
 			proxy.refuseNew();
 			proxy.sever();
@@ -88,7 +88,7 @@ describe(RedisBroker, () => {
 		});
 
 		it("reports a read failure when only the subscription's own connection drops", async () => {
-			await using brokers = new OpenedBrokers();
+			await using brokers = new OpenedBrokers({ clock: systemClock, random });
 			const { instance, consumer } = await waitingRead(
 				server,
 				brokers,
@@ -107,7 +107,7 @@ describe(RedisBroker, () => {
 
 		it("rejects an acknowledgement at once while its connection dials, so nothing queues", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using brokers = new OpenedBrokers();
+			await using brokers = new OpenedBrokers({ clock: systemClock, random });
 			const subscription = await ProxiedSubscription.start(brokers, proxy.url);
 			const msg = await subscription.deliveredOnceConnected();
 			const connections = proxy.activeConnections;
@@ -127,7 +127,7 @@ describe(RedisBroker, () => {
 
 		it("delivers again after the connection drops once", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using brokers = new OpenedBrokers();
+			await using brokers = new OpenedBrokers({ clock: systemClock, random });
 			const subscription = await ProxiedSubscription.start(brokers, proxy.url);
 
 			proxy.sever();
@@ -141,7 +141,7 @@ describe(RedisBroker, () => {
 
 		it("delivers again after the connection stops answering", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using brokers = new OpenedBrokers();
+			await using brokers = new OpenedBrokers({ clock: systemClock, random });
 			const subscription = await ProxiedSubscription.start(brokers, proxy.url);
 
 			proxy.silence();
@@ -155,7 +155,7 @@ describe(RedisBroker, () => {
 
 		it("keeps delivering and settling a subscription's messages while the server never answers another's reads", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using brokers = new OpenedBrokers();
+			await using brokers = new OpenedBrokers({ clock: systemClock, random });
 			const held = declaration(uniqueTopic());
 			const healthy = declaration(uniqueTopic());
 			const [heldSub] = held.subscriptions;
@@ -166,7 +166,7 @@ describe(RedisBroker, () => {
 					(args) => args[0] === "XREADGROUP" && args.includes(heldKey),
 				),
 			);
-			const instance = flumeInstance();
+			const instance = createFlumeInstance({ clock: systemClock, random });
 			const broker = await brokers.connect({ instance, url: proxy.url });
 			await new Declarer(broker.topology).declare(held);
 			await new Declarer(broker.topology).declare(healthy);

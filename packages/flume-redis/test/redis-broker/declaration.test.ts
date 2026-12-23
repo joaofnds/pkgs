@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { EventId } from "@joaofnds/flume";
+import { EventId, SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
+	createFlumeInstance,
 	DEFAULT_DEDUPLICATION_WINDOW_MS,
 	DEFAULT_PARKING_AGE_MS,
 	Declarer,
@@ -10,17 +11,18 @@ import { rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { UnexpectedRedisTypeError } from "../../src/unexpected-redis-type-error";
 import { declaration } from "../support/declaration";
-import { flumeInstance } from "../support/flume-instance";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { retiredLabel } from "../support/retired-label";
 import { uniqueTopic } from "../support/unique-topic";
 
+const systemClock = new SystemClock();
+const random = new SystemRandom();
 const HOUR_MS = 60 * 60 * 1000;
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 
 	beforeAll(async () => {
 		server = await InspectedServer.connect();
@@ -130,7 +132,7 @@ describe(RedisBroker, () => {
 		it("writes each record entry at the server time of the first declaration", async () => {
 			const topic = uniqueTopic();
 			const broker = await brokers.connect({
-				instance: flumeInstance(new FakeClock()),
+				instance: createFlumeInstance({ clock: new FakeClock(), random }),
 			});
 			const before = await server.timeMs();
 

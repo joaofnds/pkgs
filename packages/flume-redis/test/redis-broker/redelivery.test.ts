@@ -1,6 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { EventId, SystemClock } from "@joaofnds/flume";
-import { DEFAULT_LEASE_MS, FakeClock } from "@joaofnds/flume/testing";
+import { EventId, SystemClock, SystemRandom } from "@joaofnds/flume";
+import {
+	createFlumeInstance,
+	DEFAULT_LEASE_MS,
+	FakeClock,
+} from "@joaofnds/flume/testing";
 import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
 import { REDELIVERY_CHECK_PERIOD_MS } from "../../src/redelivery-check";
 import { RedisBroker } from "../../src/redis-broker";
@@ -12,19 +16,19 @@ import { ClaimedDelivery } from "../support/claimed-delivery";
 import { connectionsRunning } from "../support/connections-running";
 import { deliverOnFreshInstances } from "../support/deliver-on-fresh-instances";
 import { DeliveryGate } from "../support/delivery-gate";
-import { flumeInstance } from "../support/flume-instance";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { publishEach } from "../support/publish-each";
 import { RecordingDeliveries } from "../support/recording-deliveries";
 
+const random = new SystemRandom();
 const RETRY_DELAY_MS = 1_000;
 const CLAIMED_WITHIN_MS = 2 * REDELIVERY_CHECK_PERIOD_MS;
 const systemClock = new SystemClock();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 
 	beforeAll(async () => {
 		server = await InspectedServer.connect();
@@ -63,7 +67,7 @@ describe(RedisBroker, () => {
 
 			it("claims every such delivery before it reads a new entry, however few its slots", async () => {
 				const { topic, broker, sub } = await brokers.declare({
-					instance: flumeInstance(new FakeClock()),
+					instance: createFlumeInstance({ clock: new FakeClock(), random }),
 					slots: 1,
 				});
 				const group = server.groupOf(sub);
@@ -83,7 +87,7 @@ describe(RedisBroker, () => {
 			it("claims it ahead of a backlog once a second has passed since it last asked", async () => {
 				const clock = new FakeClock();
 				const { topic, broker, sub } = await brokers.declare({
-					instance: flumeInstance(clock),
+					instance: createFlumeInstance({ clock, random }),
 					slots: 1,
 				});
 				const group = server.groupOf(sub);
@@ -166,7 +170,7 @@ describe(RedisBroker, () => {
 			});
 
 			it("claims on the reading connection and acknowledges on the control connection", async () => {
-				const instance = flumeInstance();
+				const instance = createFlumeInstance({ clock: systemClock, random });
 				const { topic, broker, sub } = await brokers.declare({ instance });
 				const group = server.groupOf(sub);
 				await abandonDelivery(broker, topic, group);

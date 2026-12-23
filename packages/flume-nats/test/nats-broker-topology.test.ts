@@ -11,6 +11,7 @@ import {
 	Broker,
 	DeliveryMode,
 	SystemClock,
+	SystemRandom,
 	Topic,
 	TopologyLostError,
 	TopologyReadRefusedError,
@@ -45,12 +46,13 @@ import { RecordStream } from "./support/record-stream";
 import { SubscriptionStreams } from "./support/subscription-streams";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 
+const random = new SystemRandom();
 const REPLICAS_NOT_SUPPORTED = 10074;
 const HOUR_MS = 60 * 60 * 1000;
 const systemClock = new SystemClock();
 
 describe(NatsBroker, () => {
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	let inspector: JetStreamInspector;
 	let record: RecordStream;
 

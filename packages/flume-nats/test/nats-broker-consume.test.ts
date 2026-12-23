@@ -12,6 +12,7 @@ import {
 	DeliveredMessage,
 	Subscription,
 	SystemClock,
+	SystemRandom,
 	Topic,
 	TopologyLostError,
 } from "@joaofnds/flume";
@@ -48,13 +49,14 @@ import { RunningConsumers } from "./support/running-consumers";
 import { SubscriptionStreams } from "./support/subscription-streams";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 
+const random = new SystemRandom();
 const unbounded = new AbortController().signal;
 const systemClock = new SystemClock();
 const HOUR_MS = 60 * 60 * 1000;
 const FRAME = new Uint8Array([0xff, 0xfe, 7]);
 
 describe(NatsBroker, () => {
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	const consumers = new RunningConsumers();
 	const flumes = new OpenedFlumes();
 	let inspector: JetStreamInspector;

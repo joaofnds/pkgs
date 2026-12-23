@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { SweepRefusedError } from "@joaofnds/flume";
+import { SweepRefusedError, SystemClock } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import {
@@ -19,6 +19,7 @@ import { sweepingUser } from "../support/sweeping-user";
 import { trimOnly } from "../support/trim-only";
 import { uniqueTopic } from "../support/unique-topic";
 
+const systemClock = new SystemClock();
 const ANOTHER_INSTANCE_ID = "00000000000000bb";
 const FIVE_MINUTES_MS = 5 * 60_000;
 
@@ -36,12 +37,11 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 			const ids = await harness.topics.store(topic);
 			await harness.topics.subscribe(chargeOf(topic));
-			await using user = await sweepingUser(harness.server, [
-				"~*",
-				"&*",
-				"+@all",
-				"-xtrim",
-			]);
+			await using user = await sweepingUser(
+				harness.server,
+				["~*", "&*", "+@all", "-xtrim"],
+				systemClock,
+			);
 
 			const refusal = await rejectionOf(
 				harness.sweeps.run(topic, { by: user.sweep }),
@@ -67,12 +67,11 @@ describe(RedisRetentionSweep, () => {
 		it("leaves the topic's sweep lock to another instance", async () => {
 			const topic = uniqueTopic();
 			await harness.topics.store(topic);
-			await using user = await sweepingUser(harness.server, [
-				"~*",
-				"&*",
-				"+@all",
-				"-xtrim",
-			]);
+			await using user = await sweepingUser(
+				harness.server,
+				["~*", "&*", "+@all", "-xtrim"],
+				systemClock,
+			);
 
 			await rejectionOf(harness.sweeps.run(topic, { by: user.sweep }));
 
@@ -82,13 +81,11 @@ describe(RedisRetentionSweep, () => {
 		it("names the lock it may not release either among the refused steps", async () => {
 			const topic = uniqueTopic();
 			await harness.topics.store(topic);
-			await using user = await sweepingUser(harness.server, [
-				"~*",
-				"&*",
-				"+@all",
-				"-xtrim",
-				"-del",
-			]);
+			await using user = await sweepingUser(
+				harness.server,
+				["~*", "&*", "+@all", "-xtrim", "-del"],
+				systemClock,
+			);
 
 			const refusal = await rejectionOf(
 				harness.sweeps.run(topic, { by: user.sweep }),
@@ -112,6 +109,7 @@ describe(RedisRetentionSweep, () => {
 			await using user = await sweepingUser(
 				harness.server,
 				trimOnly(parkingStreamKey(chargeOf(topic))),
+				systemClock,
 			);
 
 			const refusal = await rejectionOf(
@@ -143,6 +141,7 @@ describe(RedisRetentionSweep, () => {
 			await using user = await sweepingUser(
 				harness.server,
 				trimOnly(parkingStreamKey(chargeOf(topic))),
+				systemClock,
 			);
 			await rejectionOf(harness.sweeps.run(topic, { by: user.sweep }));
 
@@ -162,6 +161,7 @@ describe(RedisRetentionSweep, () => {
 			await using user = await sweepingUser(
 				harness.server,
 				trimOnly(parkingStreamKey(chargeOf(topic))),
+				systemClock,
 			);
 			await rejectionOf(harness.sweeps.run(topic, { by: user.sweep }));
 
@@ -202,6 +202,7 @@ describe(RedisRetentionSweep, () => {
 			await using user = await sweepingUser(
 				harness.server,
 				readsIntentsOnly(topic),
+				systemClock,
 			);
 			await rejectionOf(
 				harness.sweeps.run(topic, {
@@ -228,6 +229,7 @@ describe(RedisRetentionSweep, () => {
 			await using user = await sweepingUser(
 				harness.server,
 				trimOnly(topicStreamKey(topic)),
+				systemClock,
 			);
 
 			const refusal = await rejectionOf(
@@ -261,7 +263,11 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 			await harness.topics.store(topic);
 			await harness.topics.subscribeInstance(topic, ANOTHER_INSTANCE_ID);
-			await using user = await sweepingUser(harness.server, DENIED);
+			await using user = await sweepingUser(
+				harness.server,
+				DENIED,
+				systemClock,
+			);
 
 			const refusal = await rejectionOf(user.sweep.observePositions(topic));
 			const later = await user.sweep.observePositions(topic);
@@ -279,7 +285,11 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 			await harness.topics.store(topic);
 			await harness.topics.subscribeInstance(topic, ANOTHER_INSTANCE_ID);
-			await using user = await sweepingUser(harness.server, DENIED);
+			await using user = await sweepingUser(
+				harness.server,
+				DENIED,
+				systemClock,
+			);
 			await rejectionOf(user.sweep.observePositions(topic));
 
 			await harness.sweeps.run(topic, { by: user.sweep });
@@ -296,12 +306,11 @@ describe(RedisRetentionSweep, () => {
 				topic,
 				ANOTHER_INSTANCE_ID,
 			);
-			await using user = await sweepingUser(harness.server, [
-				"~*",
-				"&*",
-				"+@all",
-				"-xgroup|destroy",
-			]);
+			await using user = await sweepingUser(
+				harness.server,
+				["~*", "&*", "+@all", "-xgroup|destroy"],
+				systemClock,
+			);
 			const position = {
 				subscription: chargeOf(topic),
 				instanceId: ANOTHER_INSTANCE_ID,

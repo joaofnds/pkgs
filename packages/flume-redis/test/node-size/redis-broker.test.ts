@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import { observedFailure } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
@@ -7,9 +8,12 @@ import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { serverConfig } from "../support/server-config";
 
+const systemClock = new SystemClock();
+const random = new SystemRandom();
+
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 
 	beforeAll(async () => {
 		server = await InspectedServer.connect();

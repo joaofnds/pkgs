@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { SystemClock } from "@joaofnds/flume";
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	FaultProxy,
 	pollUntil,
@@ -12,9 +12,10 @@ import { brokerUrl } from "../broker-url";
 import { OpenedBrokers } from "../support/opened-brokers";
 
 const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 describe(RedisBroker, () => {
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 
 	afterEach(() => brokers.close());
 

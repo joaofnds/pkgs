@@ -1,4 +1,4 @@
-import { Clock, SystemClock, SystemRandom } from "@joaofnds/flume";
+import { Clock, SystemRandom } from "@joaofnds/flume";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { RedisTransactions } from "../../src/redis-transactions";
 import { InspectedServer } from "./inspected-server";
@@ -15,7 +15,7 @@ export interface SweepingUser extends AsyncDisposable {
 export async function sweepingUser(
 	server: InspectedServer,
 	rules: readonly string[],
-	clock: Clock = new SystemClock(),
+	clock: Clock,
 ): Promise<SweepingUser> {
 	const user = await serverUser(server.client, rules);
 	const { name, url } = user;

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+	SystemClock,
 	SystemRandom,
 	Topic,
 	TopicDeclaration,
@@ -21,10 +22,12 @@ import { OpenedBrokers } from "./support/opened-brokers";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 import { untilWaitingPast } from "./support/until-waiting-past";
 
+const systemClock = new SystemClock();
+const random = new SystemRandom();
 const ANSWERED_WITHIN_MS = 200;
 
 describe(NatsTopologyStore, () => {
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	let topic: Topic;
 	let declared: TopicDeclaration;
 

@@ -5,8 +5,13 @@ import {
 	PublishRejectedError,
 	Retention,
 	SystemClock,
+	SystemRandom,
 } from "@joaofnds/flume";
-import { Declarer, MAX_PAYLOAD_BYTES } from "@joaofnds/flume/testing";
+import {
+	createFlumeInstance,
+	Declarer,
+	MAX_PAYLOAD_BYTES,
+} from "@joaofnds/flume/testing";
 import { cutOff, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { connectionName } from "../../src/redis-connection-names";
@@ -16,17 +21,17 @@ import { monitored } from "../monitored-commands";
 import { BillingInstances } from "../support/billing-instances";
 import { declaration } from "../support/declaration";
 import { errorReply } from "../support/error-reply";
-import { flumeInstance } from "../support/flume-instance";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { uniqueTopic } from "../support/unique-topic";
 
+const random = new SystemRandom();
 const HOUR_MS = 60 * 60 * 1000;
 const systemClock = new SystemClock();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	const instances = new BillingInstances();
 
 	beforeAll(async () => {
@@ -137,7 +142,7 @@ describe(RedisBroker, () => {
 
 		it("refuses as disconnected on a connection it reopened until the server has said it takes writes", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const instance = flumeInstance();
+			const instance = createFlumeInstance({ clock: systemClock, random });
 			const { topic, broker } = await brokers.declare({
 				instance,
 				url: proxy.url,

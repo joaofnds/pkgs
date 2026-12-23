@@ -4,7 +4,9 @@ import {
 	CloseIncompleteError,
 	EventId,
 	SystemClock,
+	SystemRandom,
 } from "@joaofnds/flume";
+import { createFlumeInstance } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	pollUntil,
@@ -12,14 +14,14 @@ import {
 } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { brokerUrl } from "../broker-url";
-import { flumeInstance } from "../support/flume-instance";
 import { holdPublishReplies } from "../support/hold-publish-replies";
 import { OpenedBrokers } from "../support/opened-brokers";
 
 const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 describe(RedisBroker, () => {
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 
 	afterEach(() => brokers.close());
 
@@ -135,7 +137,7 @@ describe(RedisBroker, () => {
 		it("ends the connection still closing and rejects naming it", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const publishSent = holdPublishReplies(proxy);
-			const instance = flumeInstance();
+			const instance = createFlumeInstance({ clock: systemClock, random });
 			const { topic, broker } = await brokers.declare({
 				instance,
 				url: proxy.url,

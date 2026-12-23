@@ -10,7 +10,11 @@ import {
 	Topic,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
-import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
+import {
+	createFlumeInstance,
+	FakeClock,
+	RecordingHandler,
+} from "@joaofnds/flume/testing";
 import {
 	pollUntil,
 	rejectionOf,
@@ -22,7 +26,6 @@ import { BillingInstances } from "../support/billing-instances";
 import { chargeOf } from "../support/charge-of";
 import { claimAndRunReplied } from "../support/claim-and-run-replied";
 import { errorReply } from "../support/error-reply";
-import { flumeInstance } from "../support/flume-instance";
 import { HeldFirstOrder } from "../support/held-first-order";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
@@ -42,7 +45,7 @@ const LONG_AGO_MS = 1_000;
 describe(RedisBroker, () => {
 	describe("over maxmemory", () => {
 		const instances = new BillingInstances();
-		const brokers = new OpenedBrokers();
+		const brokers = new OpenedBrokers({ clock: systemClock, random });
 		const trims = new OpenedTrims();
 		let server: InspectedServer;
 
@@ -484,7 +487,7 @@ describe(RedisBroker, () => {
 				const topic = `orders.${random.id()}`;
 				await instances.declare(topic, []);
 				const broker = await brokers.connect({
-					instance: flumeInstance(new FakeClock()),
+					instance: createFlumeInstance({ clock: new FakeClock(), random }),
 					deduplication,
 				});
 				await using _memory = await server.faults.overMaxmemory();

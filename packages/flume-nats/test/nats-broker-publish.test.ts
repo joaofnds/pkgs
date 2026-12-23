@@ -4,6 +4,7 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 	SystemClock,
+	SystemRandom,
 } from "@joaofnds/flume";
 import { Declarer, FakeClock } from "@joaofnds/flume/testing";
 import {
@@ -32,9 +33,10 @@ import { uniqueTestTopic } from "./support/unique-test-topic";
 import { untilWaitingPast } from "./support/until-waiting-past";
 
 const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 describe(NatsBroker, () => {
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	let inspector: JetStreamInspector;
 
 	beforeAll(async () => {

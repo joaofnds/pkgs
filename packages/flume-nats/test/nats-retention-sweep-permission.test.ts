@@ -6,7 +6,12 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import { SweepRefusedError, SystemRandom, Topic } from "@joaofnds/flume";
+import {
+	SweepRefusedError,
+	SystemClock,
+	SystemRandom,
+	Topic,
+} from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import {
@@ -26,6 +31,7 @@ import { STORED, SweptTopic } from "./support/swept-topic";
 import { topicSweep } from "./support/topic-sweep";
 import { totalsOf } from "./support/totals-of";
 
+const systemClock = new SystemClock();
 const FIVE_MINUTES_MS = 5 * 60_000;
 
 describe(NatsRetentionSweep, () => {
@@ -37,7 +43,7 @@ describe(NatsRetentionSweep, () => {
 
 	beforeAll(async () => {
 		inspector = await JetStreamInspector.connect();
-		retention = retentionSweepOver(inspector);
+		retention = retentionSweepOver(inspector, systemClock);
 		await createRecordStream(inspector);
 	});
 
@@ -57,7 +63,7 @@ describe(NatsRetentionSweep, () => {
 			unpermitted = await JetStreamInspector.connect({
 				authenticator: asUser("nopurge"),
 			});
-			refused = retentionSweepOver(unpermitted);
+			refused = retentionSweepOver(unpermitted, systemClock);
 		});
 
 		afterAll(() => unpermitted.close());
@@ -135,7 +141,7 @@ describe(NatsRetentionSweep, () => {
 			unpermitted = await JetStreamInspector.connect({
 				authenticator: asUser("nopurgeone"),
 			});
-			refused = retentionSweepOver(unpermitted);
+			refused = retentionSweepOver(unpermitted, systemClock);
 		});
 
 		afterAll(() => unpermitted.close());

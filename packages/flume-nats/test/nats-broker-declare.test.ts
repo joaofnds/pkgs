@@ -12,6 +12,8 @@ import {
 	MAX_LEASE_MS,
 	Retention,
 	Subscription,
+	SystemClock,
+	SystemRandom,
 	TopicDeclaration,
 	TopologyStore,
 } from "@joaofnds/flume";
@@ -40,11 +42,13 @@ import { OpenedBrokers } from "./support/opened-brokers";
 import { RecordStream } from "./support/record-stream";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 
+const systemClock = new SystemClock();
+const random = new SystemRandom();
 const HOUR_MS = 60 * 60 * 1000;
 const STREAM_CONFIG_REFUSED = 10052;
 
 describe(NatsBroker, () => {
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	let inspector: JetStreamInspector;
 	let record: RecordStream;
 

@@ -1,8 +1,9 @@
-import { Topic } from "@joaofnds/flume";
-import { FakeClock } from "@joaofnds/flume/testing";
+import { SystemRandom, Topic } from "@joaofnds/flume";
+import { createFlumeInstance, FakeClock } from "@joaofnds/flume/testing";
 import { AcknowledgedTrim } from "../../src/acknowledged-trim";
 import { RedisConnection } from "../../src/redis-connection";
-import { flumeInstance } from "./flume-instance";
+
+const random = new SystemRandom();
 
 export interface TrimSetup {
 	readonly control: RedisConnection;
@@ -26,7 +27,7 @@ export class OpenedTrims {
 		const trim = new AcknowledgedTrim({
 			...setup,
 			withoutGroups,
-			instance: flumeInstance(clock),
+			instance: createFlumeInstance({ clock, random }),
 			failed: (cause) => failures.push(cause),
 		});
 

@@ -4,8 +4,15 @@ import {
 	MAX_PUBLISH_DEADLINE_MS,
 	PublishRefusedError,
 	PublishRejectedError,
+	SystemClock,
+	SystemRandom,
 } from "@joaofnds/flume";
-import { Declarer, FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+import {
+	createFlumeInstance,
+	Declarer,
+	FakeClock,
+	FakeRandom,
+} from "@joaofnds/flume/testing";
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { deduplicationConnectionName } from "../../src/redis-connection-names";
@@ -21,17 +28,22 @@ import { monitored } from "../monitored-commands";
 import { connectionsWatchingTwice } from "../support/connections-watching-twice";
 import { declaration } from "../support/declaration";
 import { errorReply } from "../support/error-reply";
-import { flumeInstance } from "../support/flume-instance";
 import { HeldCommands } from "../support/held-commands";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { publishNamed } from "../support/publish-named";
 import { uniqueTopic } from "../support/unique-topic";
 
+const systemClock = new SystemClock();
+const random = new SystemRandom();
+
 describe(RedisBroker, () => {
 	let server: InspectedServer;
-	const brokers = new OpenedBrokers();
-	const retryingAtOnce = { ...flumeInstance(), random: new FakeRandom(0) };
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
+	const retryingAtOnce = createFlumeInstance({
+		clock: systemClock,
+		random: new FakeRandom(0),
+	});
 
 	beforeAll(async () => {
 		server = await InspectedServer.connect();
@@ -156,7 +168,7 @@ describe(RedisBroker, () => {
 		});
 
 		it("publishes over its deduplication connections in place of the publishing connection", async () => {
-			const instance = flumeInstance();
+			const instance = createFlumeInstance({ clock: systemClock, random });
 			await brokers.connect({
 				instance,
 				deduplication: true,
@@ -173,7 +185,7 @@ describe(RedisBroker, () => {
 		});
 
 		it("runs one deduplicated emit at a time on each deduplication connection under 32 concurrent emits", async () => {
-			const instance = flumeInstance();
+			const instance = createFlumeInstance({ clock: systemClock, random });
 			const { topic, broker } = await brokers.declare({
 				instance,
 				deduplication: true,
@@ -204,7 +216,7 @@ describe(RedisBroker, () => {
 		});
 
 		it("opens 16 deduplication connections when the options name no number", async () => {
-			const instance = flumeInstance();
+			const instance = createFlumeInstance({ clock: systemClock, random });
 			await brokers.connect({ instance, deduplication: true });
 
 			expect(
@@ -219,7 +231,7 @@ describe(RedisBroker, () => {
 			const clock = new FakeClock();
 			const topic = uniqueTopic();
 			const broker = await brokers.connect({
-				instance: flumeInstance(clock),
+				instance: createFlumeInstance({ clock, random }),
 				url: proxy.url,
 				deduplication: true,
 				deduplicationConnections: 1,
@@ -254,7 +266,7 @@ describe(RedisBroker, () => {
 
 		it("refuses as disconnected on a connection it reopened until the server has said it takes writes", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const instance = flumeInstance();
+			const instance = createFlumeInstance({ clock: systemClock, random });
 			const { topic, broker } = await brokers.declare({
 				instance,
 				url: proxy.url,

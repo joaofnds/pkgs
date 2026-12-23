@@ -258,7 +258,7 @@ describe(NatsBroker, () => {
 					await clusterUrls(cluster, serversOtherThan(paused)),
 				);
 				const leaders = new StreamLeaders(running, stream, systemClock);
-				const retention = retentionSweepOver(running);
+				const retention = retentionSweepOver(running, systemClock);
 				await using _ = await pausedServer(cluster, paused);
 
 				const failure = await rejectionOf(retention.sweep(everythingOn(topic)));

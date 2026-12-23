@@ -1,10 +1,4 @@
-import {
-	Broker,
-	Clock,
-	Random,
-	SystemClock,
-	SystemRandom,
-} from "@joaofnds/flume";
+import { Broker, Clock, Random } from "@joaofnds/flume";
 import { createFlumeInstance } from "@joaofnds/flume/testing";
 import { natsBroker } from "../../src/index";
 import { NatsBrokerOptions } from "../../src/nats-broker-options";
@@ -20,9 +14,16 @@ export interface BrokerSettings extends Partial<NatsBrokerOptions> {
 export class OpenedBrokers implements AsyncDisposable {
 	private readonly opened: Broker[] = [];
 
+	constructor(
+		private readonly sources: {
+			readonly clock: Clock;
+			readonly random: Random;
+		},
+	) {}
+
 	create({
-		clock = new SystemClock(),
-		random = new SystemRandom(),
+		clock = this.sources.clock,
+		random = this.sources.random,
 		...options
 	}: BrokerSettings = {}): Broker {
 		const broker = natsBroker({

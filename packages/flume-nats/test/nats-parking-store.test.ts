@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	SubscriptionAddress,
+	SystemClock,
 	SystemRandom,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
@@ -22,13 +23,15 @@ import { OpenedBrokers } from "./support/opened-brokers";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 import { untilWaitingPast } from "./support/until-waiting-past";
 
+const systemClock = new SystemClock();
+const random = new SystemRandom();
 const ANSWERED_WITHIN_MS = 200;
 const NEXT_TRY_WITHIN_MS = 1_000;
 
 const unbounded = new AbortController().signal;
 
 describe(NatsParkingStore, () => {
-	const brokers = new OpenedBrokers();
+	const brokers = new OpenedBrokers({ clock: systemClock, random });
 	let proxy: FaultProxy;
 	let proxied: JetStreamInspector;
 	let clock: FakeClock;

@@ -3,6 +3,7 @@ import {
 	EventId,
 	RunningConsumer,
 	SystemClock,
+	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
 import { consume, Declarer } from "@joaofnds/flume/testing";
@@ -14,6 +15,7 @@ import { OpenedBrokers } from "./opened-brokers";
 import { uniqueTestTopic } from "./unique-test-topic";
 
 const systemClock = new SystemClock();
+const random = new SystemRandom();
 
 export class ProxiedSubscription implements AsyncDisposable {
 	readonly broker: Broker;
@@ -45,7 +47,7 @@ export class ProxiedSubscription implements AsyncDisposable {
 	static async through(proxy: FaultProxy): Promise<ProxiedSubscription> {
 		const { topic } = uniqueTestTopic();
 		const declared = declaration(topic);
-		const brokers = new OpenedBrokers();
+		const brokers = new OpenedBrokers({ clock: systemClock, random });
 		const probe = new RecordingBrokerProbe();
 		const delivery = new ReceivedDelivery();
 		const publisher = await brokers.connect({
