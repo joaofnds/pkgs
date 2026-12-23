@@ -3,6 +3,7 @@ import { InvalidRecordEntryError } from "./invalid-record-entry-error";
 import {
 	isRetentionAge,
 	isRetentionLimit,
+	isRetentionStrategy,
 	RetentionStrategy,
 } from "./retention";
 import { TopicDeclaration } from "./topic-declaration";
@@ -78,9 +79,9 @@ function decodeSettings({
 	maxBytes,
 }: EntryFields): TopicSettings {
 	if (
-		(strategy === "untilAcknowledged" || strategy === "window") &&
+		isRetentionStrategy(strategy) &&
 		isRetentionAge(maxAgeMs) &&
-		isDeduplicationWindow(deduplicationWindowMs, maxAgeMs) &&
+		isDeduplicationWindow(deduplicationWindowMs, { maxAgeMs }) &&
 		isAbsentOrLimit(maxEntries) &&
 		isAbsentOrLimit(maxBytes)
 	)

@@ -9,7 +9,7 @@ export function defaultDeduplicationWindow(maxAgeMs: number): number {
 
 export function isDeduplicationWindow(
 	value: unknown,
-	maxAgeMs: number,
+	{ maxAgeMs }: { readonly maxAgeMs: number },
 ): value is number {
 	return (
 		typeof value === "number" &&

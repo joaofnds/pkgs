@@ -3,7 +3,7 @@ import { isRecord } from "./is-record";
 import { isName } from "./name";
 import { UnsupportedRecordVersionError } from "./unsupported-record-version-error";
 
-export const TOPOLOGY_ENTRY_VERSION = 1;
+const TOPOLOGY_ENTRY_VERSION = 1;
 
 export type TopologyEntryState = "active" | "retired";
 

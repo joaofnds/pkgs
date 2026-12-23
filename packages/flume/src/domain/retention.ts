@@ -1,8 +1,9 @@
 import { InvalidDeclarationError } from "./invalid-declaration-error";
+import { refuseUnsupportedOptions } from "./refuse-unsupported-options";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const MIN_RETENTION_AGE_MS = 60 * 1000;
-export const MAX_RETENTION_AGE_MS = 365 * DAY_MS;
+const MAX_RETENTION_AGE_MS = 365 * DAY_MS;
 export const DEFAULT_RETENTION_AGE_MS = 7 * DAY_MS;
 
 export type RetentionStrategy = "untilAcknowledged" | "window";
@@ -24,13 +25,15 @@ export class Retention {
 
 	private constructor(
 		readonly strategy: RetentionStrategy,
-		options: RetentionOptions,
+		{ maxAgeMs, maxEntries, maxBytes, ...unsupported }: RetentionOptions,
 	) {
-		this.maxAgeMs = validAge(options.maxAgeMs);
-		if (options.maxEntries !== undefined)
-			this.maxEntries = validLimit("maxEntries", options.maxEntries);
-		if (options.maxBytes !== undefined)
-			this.maxBytes = validLimit("maxBytes", options.maxBytes);
+		refuseUnsupportedOptions(unsupported, "retention", InvalidDeclarationError);
+
+		this.maxAgeMs = validAge(maxAgeMs);
+		if (maxEntries !== undefined)
+			this.maxEntries = validLimit("maxEntries", maxEntries);
+		if (maxBytes !== undefined)
+			this.maxBytes = validLimit("maxBytes", maxBytes);
 		Object.freeze(this);
 	}
 
@@ -41,6 +44,12 @@ export class Retention {
 	static window(options: RetentionOptions): Retention {
 		return new Retention("window", options);
 	}
+}
+
+export function isRetentionStrategy(
+	value: unknown,
+): value is RetentionStrategy {
+	return value === "untilAcknowledged" || value === "window";
 }
 
 function validAge(maxAgeMs: number): number {

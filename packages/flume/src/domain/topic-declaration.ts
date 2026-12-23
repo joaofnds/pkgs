@@ -47,7 +47,7 @@ function deduplicationWindow(
 ): number {
 	if (declared === undefined) return defaultDeduplicationWindow(maxAgeMs);
 
-	if (!isDeduplicationWindow(declared, maxAgeMs))
+	if (!isDeduplicationWindow(declared, { maxAgeMs }))
 		throw new InvalidDeclarationError({
 			field: "deduplicationWindowMs",
 			requirement: `an integer from ${MIN_DEDUPLICATION_WINDOW_MS} through ${MAX_DEDUPLICATION_WINDOW_MS} ms and at most the topic's retention.maxAgeMs`,

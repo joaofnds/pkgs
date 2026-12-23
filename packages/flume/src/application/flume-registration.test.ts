@@ -4,7 +4,6 @@ import {
 	DuplicateSubscriptionError,
 	Flume,
 	InvalidDeclarationError,
-	InvalidFlumeConfigurationError,
 	InvalidNameError,
 	Retention,
 } from "../index";
@@ -125,7 +124,7 @@ describe(Flume, () => {
 					{ retry },
 				),
 			).toThrow(
-				anError(InvalidFlumeConfigurationError, {
+				anError(InvalidDeclarationError, {
 					field: "subscription.retry.delayMs",
 				}),
 			);
@@ -184,7 +183,7 @@ describe(Flume, () => {
 					},
 				),
 			).toThrow(
-				anError(InvalidFlumeConfigurationError, {
+				anError(InvalidDeclarationError, {
 					field: "subscription.slots",
 					requirement: "an integer of at least 1",
 				}),
@@ -227,7 +226,7 @@ describe(Flume, () => {
 					callable,
 				),
 			).toThrow(
-				anError(InvalidFlumeConfigurationError, {
+				anError(InvalidDeclarationError, {
 					field: "subscription.handler",
 				}),
 			);

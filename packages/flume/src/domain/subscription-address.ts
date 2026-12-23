@@ -11,6 +11,7 @@ export class SubscriptionAddress {
 
 		validateName(name, "subscription");
 		validateName(namespace, "namespace");
+
 		this.topic = topic;
 		this.namespace = namespace;
 		this.name = name;

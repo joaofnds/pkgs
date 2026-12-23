@@ -32,6 +32,14 @@ describe(Retention, () => {
 			},
 		);
 
+		it("refuses an option it does not know", () => {
+			const misspelled = { maxAgeMs: DAY, maxEntry: 5 };
+
+			expect(() => retention(misspelled)).toThrow(
+				anError(InvalidDeclarationError, { field: "retention.maxEntry" }),
+			);
+		});
+
 		it.each(["maxEntries", "maxBytes"] as const)(
 			"keeps a %s of 1, the least it may be",
 			(limit) => {

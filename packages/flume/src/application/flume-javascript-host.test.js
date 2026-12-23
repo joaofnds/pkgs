@@ -51,7 +51,7 @@ describe(Flume, () => {
 					new RecordingHandler(),
 					options,
 				),
-			).toThrow(anError(InvalidFlumeConfigurationError, { field }));
+			).toThrow(anError(InvalidDeclarationError, { field }));
 		});
 
 		it.each([null, false, "5000"])(

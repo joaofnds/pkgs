@@ -1,5 +1,3 @@
-import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
-
 export const DeliveryMode = {
 	Competing: "competing",
 	Broadcast: "broadcast",
@@ -7,14 +5,6 @@ export const DeliveryMode = {
 
 export type DeliveryMode = (typeof DeliveryMode)[keyof typeof DeliveryMode];
 
-export function validateDeliveryMode(
-	mode: unknown,
-	field = "delivery",
-): asserts mode is DeliveryMode {
-	if (mode !== DeliveryMode.Competing && mode !== DeliveryMode.Broadcast) {
-		throw new InvalidFlumeConfigurationError({
-			field,
-			requirement: "competing or broadcast",
-		});
-	}
+export function isDeliveryMode(value: unknown): value is DeliveryMode {
+	return value === DeliveryMode.Competing || value === DeliveryMode.Broadcast;
 }

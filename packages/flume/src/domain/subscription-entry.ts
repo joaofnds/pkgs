@@ -1,4 +1,4 @@
-import { DeliveryMode } from "./delivery-mode";
+import { DeliveryMode, isDeliveryMode } from "./delivery-mode";
 import { InvalidRecordEntryError } from "./invalid-record-entry-error";
 import { isMaxAttempts } from "./retry-policy";
 import { isLeaseMs, isParkingAgeMs, Subscription } from "./subscription";
@@ -66,8 +66,7 @@ function decodeSettings({
 	parkingAgeMs,
 }: EntryFields): SubscriptionSettings {
 	if (
-		(delivery === DeliveryMode.Competing ||
-			delivery === DeliveryMode.Broadcast) &&
+		isDeliveryMode(delivery) &&
 		isLeaseMs(leaseMs) &&
 		isMaxAttempts(maxAttempts) &&
 		isParkingAgeMs(parkingAgeMs)

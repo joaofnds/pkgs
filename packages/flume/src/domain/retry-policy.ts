@@ -1,7 +1,7 @@
 import { InvalidDeclarationError } from "./invalid-declaration-error";
 
-export const MIN_MAX_ATTEMPTS = 1;
-export const MAX_MAX_ATTEMPTS = 20;
+const MIN_MAX_ATTEMPTS = 1;
+const MAX_MAX_ATTEMPTS = 20;
 export const DEFAULT_MAX_ATTEMPTS = 5;
 const RETRY_INITIAL_MS = 1_000;
 const RETRY_MULTIPLIER = 2;
@@ -18,6 +18,7 @@ export class RetryPolicy {
 			});
 
 		this.maxAttempts = maxAttempts;
+		Object.freeze(this);
 	}
 
 	exhaustedBy(deliveryCount: number): boolean {

@@ -2,7 +2,7 @@ import { InvalidNameError } from "./invalid-name-error";
 import { NameKind } from "./name-kind";
 
 const NAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
-export const MAX_NAME_LENGTH: Readonly<Record<NameKind, number>> = {
+const MAX_NAME_LENGTH: Readonly<Record<NameKind, number>> = {
 	topic: 128,
 	namespace: 64,
 	subscription: 64,

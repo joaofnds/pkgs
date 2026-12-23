@@ -58,6 +58,12 @@ describe(RetryPolicy, () => {
 		);
 	});
 
+	it("refuses a change to its attempts", () => {
+		const retry = new RetryPolicy({ maxAttempts: 3 });
+
+		expect(() => Object.assign(retry, { maxAttempts: 99 })).toThrow(TypeError);
+	});
+
 	describe(retryDelayMs, () => {
 		it.each([
 			{ deliveryCount: 1, leaseMs: 30_000, jitter: 0, delayMs: 500 },

@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 import {
 	DeliveryMode,
 	InvalidDeclarationError,
-	InvalidFlumeConfigurationError,
 	InvalidNameError,
 	NameKind,
 	RetryPolicy,
@@ -200,7 +199,7 @@ describe(Subscription, () => {
 			expect(() =>
 				billingSubscription({ topic: "orders", name: "charge", slots }),
 			).toThrow(
-				anError(InvalidFlumeConfigurationError, {
+				anError(InvalidDeclarationError, {
 					field: "subscription.slots",
 				}),
 			);

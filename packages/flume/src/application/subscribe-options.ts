@@ -1,5 +1,5 @@
 import { DeliveryMode } from "../domain/delivery-mode";
-import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
+import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
 import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { SubscriptionStart } from "../domain/subscription-start";
@@ -28,7 +28,11 @@ export function parseSubscribeOptions({
 	parkingAgeMs,
 	...unsupported
 }: SubscribeOptions) {
-	refuseUnsupportedOptions(unsupported, "subscription");
+	refuseUnsupportedOptions(
+		unsupported,
+		"subscription",
+		InvalidDeclarationError,
+	);
 
 	return {
 		retry: retryPolicy(retry),
@@ -43,14 +47,18 @@ export function parseSubscribeOptions({
 
 function retryPolicy(retry: RetryOptions): RetryPolicy {
 	if (typeof retry !== "object" || retry === null)
-		throw new InvalidFlumeConfigurationError({
+		throw new InvalidDeclarationError({
 			field: "subscription.retry",
 			requirement: "an object of retry options",
 		});
 
 	const { maxAttempts = DEFAULT_MAX_ATTEMPTS, ...unsupported } = retry;
 
-	refuseUnsupportedOptions(unsupported, "subscription.retry");
+	refuseUnsupportedOptions(
+		unsupported,
+		"subscription.retry",
+		InvalidDeclarationError,
+	);
 
 	return new RetryPolicy({ maxAttempts });
 }

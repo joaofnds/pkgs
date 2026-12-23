@@ -1,25 +1,21 @@
-import { DeliveryMode, validateDeliveryMode } from "./delivery-mode";
+import { DeliveryMode, isDeliveryMode } from "./delivery-mode";
 import { EventHandler } from "./event-handler";
 import { InvalidDeclarationError } from "./invalid-declaration-error";
-import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
 import { validateName } from "./name";
 import { RetryPolicy } from "./retry-policy";
 import { subscriptionKey } from "./subscription-address";
-import {
-	SubscriptionStart,
-	validateSubscriptionStart,
-} from "./subscription-start";
+import { isSubscriptionStart, SubscriptionStart } from "./subscription-start";
 import { Topic } from "./topic";
 
 export const MIN_LEASE_MS = 5_000;
 export const MAX_LEASE_MS = 300_000;
 export const DEFAULT_LEASE_MS = 30_000;
 export const DEFAULT_SLOTS = 4;
-export const MIN_HANDLER_DEADLINE_MS = 1;
-export const MAX_HANDLER_DEADLINE_MS = 3_600_000;
+const MIN_HANDLER_DEADLINE_MS = 1;
+const MAX_HANDLER_DEADLINE_MS = 3_600_000;
 export const DEFAULT_HANDLER_DEADLINE_MS = 300_000;
-export const MIN_PARKING_AGE_MS = 3_600_000;
-export const MAX_PARKING_AGE_MS = 365 * 24 * 3_600_000;
+const MIN_PARKING_AGE_MS = 3_600_000;
+const MAX_PARKING_AGE_MS = 365 * 24 * 3_600_000;
 export const DEFAULT_PARKING_AGE_MS = 14 * 24 * 3_600_000;
 
 export class Subscription {
@@ -50,12 +46,11 @@ export class Subscription {
 	}) {
 		validateName(props.name, "subscription");
 		validateName(props.namespace, "namespace");
-		validateDeliveryMode(props.delivery, "subscription.delivery");
 
 		this.topic = props.topic;
 		this.namespace = props.namespace;
 		this.name = props.name;
-		this.delivery = props.delivery;
+		this.delivery = validDelivery(props.delivery);
 		this.from = validStart(props.from ?? "new");
 		this.retry = validRetry(props.retry);
 		this.handler = validHandler(props.handler);
@@ -75,15 +70,29 @@ export class Subscription {
 	}
 }
 
+function validDelivery(delivery: DeliveryMode): DeliveryMode {
+	if (!isDeliveryMode(delivery))
+		throw new InvalidDeclarationError({
+			field: "subscription.delivery",
+			requirement: "competing or broadcast",
+		});
+
+	return delivery;
+}
+
 function validStart(from: SubscriptionStart): SubscriptionStart {
-	validateSubscriptionStart(from, "subscription.from");
+	if (!isSubscriptionStart(from))
+		throw new InvalidDeclarationError({
+			field: "subscription.from",
+			requirement: "new or retained",
+		});
 
 	return from;
 }
 
 function validRetry(retry: RetryPolicy): RetryPolicy {
 	if (!(retry instanceof RetryPolicy))
-		throw new InvalidFlumeConfigurationError({
+		throw new InvalidDeclarationError({
 			field: "subscription.retry",
 			requirement: "a RetryPolicy",
 		});
@@ -97,7 +106,7 @@ function validHandler(handler: EventHandler): EventHandler {
 		handler === null ||
 		typeof handler.handle !== "function"
 	)
-		throw new InvalidFlumeConfigurationError({
+		throw new InvalidDeclarationError({
 			field: "subscription.handler",
 			requirement: "an object with a handle method",
 		});
@@ -107,7 +116,7 @@ function validHandler(handler: EventHandler): EventHandler {
 
 function validSlots(slots: number): number {
 	if (!Number.isSafeInteger(slots) || slots < 1)
-		throw new InvalidFlumeConfigurationError({
+		throw new InvalidDeclarationError({
 			field: "subscription.slots",
 			requirement: "an integer of at least 1",
 		});
