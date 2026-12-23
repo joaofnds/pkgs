@@ -168,13 +168,7 @@ export class WorkerSubscription {
 	}
 
 	close(): Promise<void> {
-		if (this.closing) return this.closing;
-
-		const barrier = Promise.withResolvers<void>();
-
-		this.closing = barrier.promise;
-		this.lifetime.drain();
-		void this.dispose().then(barrier.resolve, barrier.reject);
+		this.closing ??= this.dispose();
 
 		return this.closing;
 	}
@@ -198,6 +192,8 @@ export class WorkerSubscription {
 	}
 
 	private async dispose(): Promise<void> {
+		this.lifetime.drain();
+
 		if (!this.attached) await Promise.allSettled([this.preparing]);
 
 		const disposed = await Promise.allSettled([
