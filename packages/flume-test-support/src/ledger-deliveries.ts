@@ -1,5 +1,5 @@
 import { DeliveredMessage } from "@joaofnds/flume";
-import { overridingSettlements } from "./overriding-settlements";
+import { altered } from "./altered";
 
 interface Delivery {
 	settled: boolean;
@@ -30,7 +30,7 @@ export class LedgerDeliveries {
 
 		this.all.push(delivery);
 
-		return overridingSettlements(message, {
+		return altered(message, {
 			ack: async () => {
 				await message.ack();
 				delivery.settled = true;

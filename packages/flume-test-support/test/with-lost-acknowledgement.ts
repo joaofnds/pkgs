@@ -1,11 +1,11 @@
 import { DeliveredMessage } from "@joaofnds/flume";
-import { overridingSettlements } from "../src/overriding-settlements";
+import { altered } from "../src/altered";
 
 export function withLostAcknowledgement(
 	message: DeliveredMessage,
 	lost: DeliveredMessage[],
 ): DeliveredMessage {
-	return overridingSettlements(message, {
+	return altered(message, {
 		ack: async () => {
 			lost.push(message);
 		},

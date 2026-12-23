@@ -1,26 +1,26 @@
 import { deliveryCases } from "../../src/cases/delivery-cases";
 import { Mutant } from "../mutant";
-import { CountsFreshAsRedelivery } from "../mutants/counts-fresh-as-redelivery";
-import { DecodesBodiesAsText } from "../mutants/decodes-bodies-as-text";
+import { countsFreshAsRedelivery } from "../mutants/counts-fresh-as-redelivery";
+import { decodesBodiesAsText } from "../mutants/decodes-bodies-as-text";
 import { DropsPublishes } from "../mutants/drops-publishes";
 import { ForgetsWhileOffline } from "../mutants/forgets-while-offline";
 import { IgnoresStop } from "../mutants/ignores-stop";
 import { PublishesTwice } from "../mutants/publishes-twice";
 import { ReplaysHistoryToNewSubscription } from "../mutants/replays-history-to-new-subscription";
-import { StampsAnHourLate } from "../mutants/stamps-an-hour-late";
+import { stampsAnHourLate } from "../mutants/stamps-an-hour-late";
 
 export const deliveryMutants: Record<keyof typeof deliveryCases, Mutant> = {
 	"delivers a freshly published event with delivery count 1": {
-		decorator: () => (healthy) => new CountsFreshAsRedelivery(healthy),
+		decorator: () => countsFreshAsRedelivery,
 		failsOn: "the fresh delivery counts as attempt 1",
 	},
 	"stamps a delivered message with the server time it was stored": {
-		decorator: () => (healthy) => new StampsAnHourLate(healthy),
+		decorator: () => stampsAnHourLate,
 		failsOn:
 			"the message's stored time falls between the server times read before and after its publish",
 	},
 	"delivers a body that is not UTF-8 byte for byte": {
-		decorator: () => (healthy) => new DecodesBodiesAsText(healthy),
+		decorator: () => decodesBodiesAsText,
 		failsOn: "the body arrives byte for byte",
 	},
 	"delivers nothing to a consumer once it is stopped": {

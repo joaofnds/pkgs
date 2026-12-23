@@ -1,5 +1,5 @@
 import { DeliveredMessage, Hold } from "@joaofnds/flume";
-import { overridingSettlements } from "./overriding-settlements";
+import { altered } from "./altered";
 
 export class RecordedSettlements {
 	private readonly answers: Hold[] = [];
@@ -27,7 +27,7 @@ export class RecordedSettlements {
 	}
 
 	record(message: DeliveredMessage): DeliveredMessage {
-		return overridingSettlements(message, {
+		return altered(message, {
 			nack: (delayMs) => {
 				this.nacks += 1;
 				return message.nack(delayMs);

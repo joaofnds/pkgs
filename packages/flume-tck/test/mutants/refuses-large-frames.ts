@@ -6,7 +6,7 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { MAX_PAYLOAD_BYTES } from "@joaofnds/flume/testing";
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { BrokerDecorator } from "@joaofnds/flume-test-support";
 
 export class RefusesLargeFrames extends BrokerDecorator {
 	constructor(inner: Broker) {

@@ -6,7 +6,7 @@ import {
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 
 function isLoss(state: ConsumerState): boolean {
 	return state.status === "terminal" && state.reason === "lost";

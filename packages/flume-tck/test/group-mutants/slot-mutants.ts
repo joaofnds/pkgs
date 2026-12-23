@@ -1,6 +1,6 @@
 import { slotCases } from "../../src/cases/slot-cases";
 import { Mutant } from "../mutant";
-import { CapsTheFleet } from "../mutants/caps-the-fleet";
+import { capsTheFleet } from "../mutants/caps-the-fleet";
 import { FleetSeats } from "../mutants/fleet-seats";
 import { RunsPastItsSlots } from "../mutants/runs-past-its-slots";
 
@@ -15,7 +15,7 @@ export const slotMutants: Record<keyof typeof slotCases, Mutant> = {
 		{
 			decorator: () => {
 				const seats = new FleetSeats(64);
-				return (healthy) => new CapsTheFleet(healthy, seats);
+				return (healthy) => capsTheFleet(healthy, seats);
 			},
 			failsOn: "every instance runs as many events as its slots",
 		},

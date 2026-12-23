@@ -1,5 +1,5 @@
 import { ParkingStore } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { BrokerDecorator } from "@joaofnds/flume-test-support";
 
 export class ListsFromTheStart extends BrokerDecorator {
 	override get parking(): ParkingStore {

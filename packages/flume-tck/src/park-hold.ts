@@ -1,7 +1,6 @@
 import { Broker } from "@joaofnds/flume";
-import { altered } from "./altered";
+import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 import { Collector } from "./collector";
-import { DeliveryAlteredBroker } from "./delivery-altered-broker";
 
 export class ParkHold {
 	private readonly released = Promise.withResolvers<void>();
@@ -13,15 +12,16 @@ export class ParkHold {
 	}
 
 	broker(inner: Broker): Broker {
-		return new DeliveryAlteredBroker(inner, (msg) =>
-			altered(msg, {
-				park: async (frame, signal) => {
-					this.held.add(msg.id);
-					await this.released.promise;
+		return new TappedBroker(inner, {
+			delivered: (_sub, msg) =>
+				altered(msg, {
+					park: async (frame, signal) => {
+						this.held.add(msg.id);
+						await this.released.promise;
 
-					return msg.park(frame, signal);
-				},
-			}),
-		);
+						return msg.park(frame, signal);
+					},
+				}),
+		});
 	}
 }

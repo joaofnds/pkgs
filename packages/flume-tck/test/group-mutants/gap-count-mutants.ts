@@ -5,7 +5,7 @@ import {
 	LastCount,
 } from "../mutants/counts-another-sweeps-removals";
 import { CountsEveryRemovalAsNeverDelivered } from "../mutants/counts-every-removal-as-never-delivered";
-import { RefusesEveryAck } from "../mutants/refuses-every-ack";
+import { refusesEveryAck } from "../mutants/refuses-every-ack";
 import { retentionMutant } from "../retention-mutant";
 
 export const gapCountMutants: Record<keyof typeof gapCountCases, Mutant> = {
@@ -43,7 +43,7 @@ export const gapCountMutants: Record<keyof typeof gapCountCases, Mutant> = {
 		},
 	"acknowledges a delivery whose message the sweep removed while its handler ran":
 		{
-			decorator: () => (healthy) => new RefusesEveryAck(healthy),
+			decorator: () => refusesEveryAck,
 			failsOn: "the held subscription settles its delivery",
 		},
 };

@@ -22,7 +22,7 @@ import { runThenCleanUp } from "./run-then-clean-up";
 import { RunningInstances } from "./running-instances";
 import { everythingSettled, nothingPending } from "./settled-deliveries";
 import { StoredEvents } from "./stored-events";
-import { tappedBroker } from "./tapped-broker";
+import { TappedBroker } from "./tapped-broker";
 
 export type PausedHolderRole = "paused" | "other";
 
@@ -166,7 +166,7 @@ class PausedHolderRun {
 			broker:
 				role === "paused"
 					? (instance) =>
-							tappedBroker(broker(instance), {
+							new TappedBroker(broker(instance), {
 								delivered: (_sub, message) => this.settlements.record(message),
 							})
 					: broker,

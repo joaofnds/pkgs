@@ -19,7 +19,7 @@ import { failingItsClose } from "./failing-its-close";
 import { FaultUnderLoadDrill } from "./fault-under-load-drill";
 import { LateDeliveries } from "./late-deliveries";
 import { losingAcknowledgements } from "./losing-acknowledgements";
-import { losingOnePublish } from "./losing-one-publish";
+import { LosingOnePublish } from "./losing-one-publish";
 import { PhasedReads } from "./phased-reads";
 import { publishingUnknownWhile } from "./publishing-unknown-while";
 import { RedeliveryCount } from "./redelivery-count";
@@ -186,11 +186,11 @@ describe(faultUnderLoadScenario, () => {
 	describe("when an emit that came back unknown reaches one subscription and the broker then lacks it", () => {
 		it("fails the run with the subscription it never reached", async () => {
 			const failure = await drill.failureOf({
-				broker: losingOnePublish(
-					drill.controls.broker,
-					server,
-					() => drill.faulted,
-				),
+				broker: (instance) =>
+					new LosingOnePublish(drill.controls.broker(instance), {
+						healthy: server.broker(instance.id),
+						losing: () => drill.faulted,
+					}),
 			});
 
 			expect(failure).toEqual(

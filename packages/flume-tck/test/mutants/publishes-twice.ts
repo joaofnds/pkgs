@@ -1,5 +1,5 @@
 import { Bytes, EventId, Topic } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { BrokerDecorator } from "@joaofnds/flume-test-support";
 
 export class PublishesTwice extends BrokerDecorator {
 	override async publish(

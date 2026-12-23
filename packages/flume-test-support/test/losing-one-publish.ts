@@ -1,37 +1,57 @@
 import {
-	BrokerFactory,
+	Broker,
+	Bytes,
+	ConsumerTerms,
 	DeliveryMode,
+	EventId,
+	PreparedConsumer,
 	PublishUnknownError,
 	Subscription,
+	Topic,
 } from "@joaofnds/flume";
-import { FakeServer } from "@joaofnds/flume/testing";
+import { FakeBroker } from "@joaofnds/flume/testing";
+import { BrokerDecorator, Deliver } from "../src/broker-decorator";
 
-export function losingOnePublish(
-	factory: BrokerFactory,
-	server: FakeServer,
-	losing: () => boolean,
-): BrokerFactory {
-	return (instance) => {
-		const broker = factory(instance);
-		const prepare = broker.prepare.bind(broker);
-		const publish = broker.publish.bind(broker);
-		let broadcast: Subscription | undefined;
-		let lost = false;
+export class LosingOnePublish extends BrokerDecorator {
+	private readonly healthy: FakeBroker;
+	private readonly losing: () => boolean;
+	private broadcast?: Subscription;
+	private lost = false;
 
-		broker.prepare = (sub, ...rest) => {
-			if (sub.delivery === DeliveryMode.Broadcast) broadcast = sub;
-			return prepare(sub, ...rest);
-		};
-		broker.publish = async (topic, body, eventId) => {
-			if (lost || !broadcast || !losing()) return publish(topic, body, eventId);
+	constructor(
+		inner: Broker,
+		{
+			healthy,
+			losing,
+		}: { readonly healthy: FakeBroker; readonly losing: () => boolean },
+	) {
+		super(inner);
+		this.healthy = healthy;
+		this.losing = losing;
+	}
 
-			lost = true;
-			await server
-				.broker(instance.id)
-				.deliverFresh(broadcast, { id: "lost", body });
-			throw new PublishUnknownError("deadline", eventId);
-		};
+	override prepare(
+		sub: Subscription,
+		terms: ConsumerTerms,
+		deliver: Deliver,
+		signal: AbortSignal,
+	): Promise<PreparedConsumer> {
+		if (sub.delivery === DeliveryMode.Broadcast) this.broadcast = sub;
 
-		return broker;
-	};
+		return this.inner.prepare(sub, terms, deliver, signal);
+	}
+
+	override async publish(
+		topic: Topic,
+		body: Bytes,
+		eventId: EventId,
+	): Promise<void> {
+		if (this.lost || !this.broadcast || !this.losing())
+			return this.inner.publish(topic, body, eventId);
+
+		this.lost = true;
+		await this.healthy.deliverFresh(this.broadcast, { id: "lost", body });
+
+		throw new PublishUnknownError("deadline", eventId);
+	}
 }

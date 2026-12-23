@@ -37,7 +37,7 @@ import { RunningInstances } from "./running-instances";
 import { everythingSettled } from "./settled-deliveries";
 import { SteadyProducer } from "./steady-producer";
 import { StoredEvents } from "./stored-events";
-import { tappedBroker } from "./tapped-broker";
+import { TappedBroker } from "./tapped-broker";
 import { UnreplicatedDeliveryError } from "./unreplicated-delivery-error";
 
 export type FailoverRole = "holder" | "claimant";
@@ -380,7 +380,7 @@ class FailoverRun {
 		const app = this.ledger.instance({
 			namespace: NAMESPACE,
 			broker: (instance) =>
-				tappedBroker(broker(instance), {
+				new TappedBroker(broker(instance), {
 					delivered: (_sub, message) => this.delivered(role, message),
 					observe: (read) => this.observed(role, read),
 				}),

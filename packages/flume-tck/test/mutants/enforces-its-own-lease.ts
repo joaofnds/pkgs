@@ -4,7 +4,7 @@ import {
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 
 export class EnforcesItsOwnLease extends BrokerDecorator {
 	constructor(

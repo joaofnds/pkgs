@@ -1,6 +1,6 @@
 import { BrokerFactory } from "@joaofnds/flume";
-import { overridingSettlements } from "../src/overriding-settlements";
-import { tappedBroker } from "../src/tapped-broker";
+import { altered } from "../src/altered";
+import { TappedBroker } from "../src/tapped-broker";
 
 export function acknowledgingOnceRedelivered(
 	factory: BrokerFactory,
@@ -15,7 +15,7 @@ export function acknowledgingOnceRedelivered(
 	},
 ): BrokerFactory {
 	return (instance) =>
-		tappedBroker(factory(instance), {
+		new TappedBroker(factory(instance), {
 			delivered: (sub, message) => {
 				if (sub.name !== subscription) return message;
 
@@ -23,7 +23,7 @@ export function acknowledgingOnceRedelivered(
 
 				if (message.id !== messageId) return message;
 
-				return overridingSettlements(message, {
+				return altered(message, {
 					ack: async () => {
 						await redelivered.promise;
 						await message.ack();

@@ -7,7 +7,7 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 
 export class ForgetsWhileOffline extends BrokerDecorator {
 	constructor(

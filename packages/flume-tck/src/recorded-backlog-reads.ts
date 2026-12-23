@@ -1,5 +1,5 @@
 import { RetentionSweep, SubscriptionBacklog, Topic } from "@joaofnds/flume";
-import { RetentionSweepDecorator } from "./retention-sweep-decorator";
+import { RetentionSweepDecorator } from "@joaofnds/flume-test-support";
 
 export class RecordedBacklogReads extends RetentionSweepDecorator {
 	constructor(

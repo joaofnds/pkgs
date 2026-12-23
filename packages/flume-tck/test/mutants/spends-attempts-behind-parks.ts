@@ -1,38 +1,25 @@
-import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
-import { altered } from "../../src/altered";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { Broker } from "@joaofnds/flume";
+import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 
-export class SpendsAttemptsBehindParks extends BrokerDecorator {
-	private parkedSinceLastDelivery = false;
+export function spendsAttemptsBehindParks(healthy: Broker): Broker {
+	let parkedSinceLastDelivery = false;
 
-	override prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: Deliver,
-		signal: AbortSignal,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(
-			sub,
-			terms,
-			(msg) => {
-				const spent = this.parkedSinceLastDelivery ? sub.retry.maxAttempts : 0;
+	return new TappedBroker(healthy, {
+		delivered: (sub, msg) => {
+			const spent = parkedSinceLastDelivery ? sub.retry.maxAttempts : 0;
 
-				this.parkedSinceLastDelivery = false;
+			parkedSinceLastDelivery = false;
 
-				return deliver(
-					altered(msg, {
-						deliveryCount: msg.deliveryCount + spent,
-						park: async (frame, signal) => {
-							const hold = await msg.park(frame, signal);
+			return altered(msg, {
+				deliveryCount: msg.deliveryCount + spent,
+				park: async (frame, signal) => {
+					const hold = await msg.park(frame, signal);
 
-							this.parkedSinceLastDelivery = true;
+					parkedSinceLastDelivery = true;
 
-							return hold;
-						},
-					}),
-				);
-			},
-			signal,
-		);
-	}
+					return hold;
+				},
+			});
+		},
+	});
 }

@@ -1,5 +1,5 @@
 import { SubscriptionBacklog, Topic } from "@joaofnds/flume";
-import { RetentionSweepDecorator } from "../../src/retention-sweep-decorator";
+import { RetentionSweepDecorator } from "@joaofnds/flume-test-support";
 
 export class SwapsLagAndParked extends RetentionSweepDecorator {
 	override async backlog(

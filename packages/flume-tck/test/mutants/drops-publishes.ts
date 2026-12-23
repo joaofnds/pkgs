@@ -1,4 +1,4 @@
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { BrokerDecorator } from "@joaofnds/flume-test-support";
 
 export class DropsPublishes extends BrokerDecorator {
 	override async publish(): Promise<void> {}

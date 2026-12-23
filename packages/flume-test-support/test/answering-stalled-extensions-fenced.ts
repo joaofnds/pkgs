@@ -1,6 +1,6 @@
+import { altered } from "../src/altered";
 import { FailoverControls } from "../src/failover-scenario";
-import { overridingSettlements } from "../src/overriding-settlements";
-import { tappedBroker } from "../src/tapped-broker";
+import { TappedBroker } from "../src/tapped-broker";
 
 export function answeringStalledExtensionsFenced(
 	controls: FailoverControls,
@@ -15,9 +15,9 @@ export function answeringStalledExtensionsFenced(
 
 			if (role === "claimant") return broker;
 
-			return tappedBroker(broker, {
+			return new TappedBroker(broker, {
 				delivered: (_sub, message) =>
-					overridingSettlements(message, {
+					altered(message, {
 						extend: async () => {
 							if (!stalled) return message.extend();
 

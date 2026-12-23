@@ -1,8 +1,8 @@
 import { Bytes, Topic } from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
-import { ForwardingBroker } from "./forwarding-broker";
+import { BrokerDecorator } from "../src/broker-decorator";
 
-export class StoringReplyLosingBroker extends ForwardingBroker {
+export class StoringReplyLosingBroker extends BrokerDecorator {
 	constructor(
 		inner: FakeBroker,
 		private readonly server: FakeServer,
@@ -11,7 +11,7 @@ export class StoringReplyLosingBroker extends ForwardingBroker {
 		super(inner);
 	}
 
-	async publish(topic: Topic, body: Bytes): Promise<void> {
+	override async publish(topic: Topic, body: Bytes): Promise<void> {
 		this.server.record(topic, body);
 		throw this.lostReply;
 	}

@@ -1,61 +1,63 @@
 import {
 	Broker,
+	Bytes,
+	ConsumerTerms,
 	DeliveredMessage,
-	LostResource,
-	PositionObservation,
+	EventId,
+	PreparedConsumer,
+	RetentionSweep,
 	Subscription,
-	SubscriptionAddress,
+	Topic,
 } from "@joaofnds/flume";
+import { BrokerDecorator, Deliver } from "./broker-decorator";
+import { RetentionTaps, TappedRetention } from "./tapped-retention";
 
-export interface BrokerTaps {
-	delivered(sub: Subscription, message: DeliveredMessage): DeliveredMessage;
-	lost?(subscription: SubscriptionAddress, resource: LostResource): void;
+export interface BrokerTaps extends RetentionTaps {
+	delivered?(sub: Subscription, message: DeliveredMessage): DeliveredMessage;
+	handling?(
+		message: DeliveredMessage,
+		handle: () => Promise<void>,
+	): Promise<void>;
 	publish?(send: () => Promise<void>): Promise<void>;
-	observe?(
-		read: () => Promise<PositionObservation>,
-	): Promise<PositionObservation>;
 }
 
-export function tappedBroker(broker: Broker, taps: BrokerTaps): Broker {
-	const prepare: Broker["prepare"] = (sub, lease, deliver, signal) =>
-		broker.prepare(
+export class TappedBroker extends BrokerDecorator {
+	private readonly tappedRetention: RetentionSweep;
+
+	constructor(
+		inner: Broker,
+		private readonly taps: BrokerTaps,
+	) {
+		super(inner);
+		this.tappedRetention = new TappedRetention(inner.retention, taps);
+	}
+
+	override get retention(): RetentionSweep {
+		return this.tappedRetention;
+	}
+
+	override publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		const send = () => super.publish(topic, body, eventId);
+
+		return this.taps.publish?.(send) ?? send();
+	}
+
+	override prepare(
+		sub: Subscription,
+		terms: ConsumerTerms,
+		deliver: Deliver,
+		signal: AbortSignal,
+	): Promise<PreparedConsumer> {
+		return super.prepare(
 			sub,
-			lease,
-			(message) => deliver(taps.delivered(sub, message)),
+			terms,
+			(message) => {
+				const tapped = this.taps.delivered?.(sub, message) ?? message;
+				const handle = () => deliver(tapped);
+
+				return this.taps.handling?.(tapped, handle) ?? handle();
+			},
 			signal,
 		);
-	const { retention } = broker;
-
-	return {
-		get connected() {
-			return broker.connected;
-		},
-		get memory() {
-			return broker.memory;
-		},
-		connect: (signal) => broker.connect(signal),
-		topology: broker.topology,
-		parking: broker.parking,
-		retention: {
-			sweep: (sweep) => retention.sweep(sweep),
-			gaps: (topic) => retention.gaps(topic),
-			backlog: (topic) => retention.backlog(topic),
-			lost: (subscription, resource) => {
-				taps.lost?.(subscription, resource);
-				return retention.lost(subscription, resource);
-			},
-			observePositions: (topic) => {
-				const read = () => retention.observePositions(topic);
-				return taps.observe?.(read) ?? read();
-			},
-			deleteInstancePosition: (position) =>
-				retention.deleteInstancePosition(position),
-		},
-		close: (signal) => broker.close(signal),
-		publish: (topic, body, eventId) => {
-			const send = () => broker.publish(topic, body, eventId);
-			return taps.publish?.(send) ?? send();
-		},
-		prepare,
-	};
+	}
 }

@@ -6,15 +6,14 @@ import {
 	FakeServer,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
+import { altered } from "../src/altered";
 import { DeliveryLedger } from "../src/delivery-ledger";
 import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LedgerInstance } from "../src/ledger-instance";
 import { nextTurn } from "../src/next-turn";
-import { overridingSettlements } from "../src/overriding-settlements";
 import { rejectionOf } from "../src/rejection-of";
-import { tappedBroker } from "../src/tapped-broker";
-import { AckOnReceiptBroker } from "./ack-on-receipt-broker";
+import { TappedBroker } from "../src/tapped-broker";
 import { anError } from "./an-error";
 import { CallbackHandler } from "./callback-handler";
 import { ChargedOrder, ORDER } from "./charged-order";
@@ -305,9 +304,9 @@ describe(DeliveryLedger, () => {
 			await order.app.flume.stop();
 			const fenced = harness.instance({
 				wrap: (inner) =>
-					tappedBroker(inner, {
+					new TappedBroker(inner, {
 						delivered: (_sub, message) =>
-							overridingSettlements(message, { park: async () => "fenced" }),
+							altered(message, { park: async () => "fenced" }),
 					}),
 			});
 			const charge = fenced.subscribe(
@@ -410,7 +409,13 @@ describe(DeliveryLedger, () => {
 		beforeEach(async () => {
 			handler = new GatedHandler();
 			first = harness.instance({
-				wrap: (inner) => new AckOnReceiptBroker(inner),
+				wrap: (inner) =>
+					new TappedBroker(inner, {
+						handling: async (message, handle) => {
+							await message.ack();
+							await handle();
+						},
+					}),
 			});
 			charge = first.subscribe({ topic: ORDERS, name: CHARGE }, { handler });
 			await harness.start(first);

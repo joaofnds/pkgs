@@ -1,24 +1,11 @@
-import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
-import { altered } from "../../src/altered";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { Broker } from "@joaofnds/flume";
+import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 
-export class DecodesBodiesAsText extends BrokerDecorator {
-	override prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: Deliver,
-		signal: AbortSignal,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(
-			sub,
-			terms,
-			(msg) =>
-				deliver(
-					altered(msg, {
-						body: new TextEncoder().encode(new TextDecoder().decode(msg.body)),
-					}),
-				),
-			signal,
-		);
-	}
+export function decodesBodiesAsText(healthy: Broker): Broker {
+	return new TappedBroker(healthy, {
+		delivered: (_sub, msg) =>
+			altered(msg, {
+				body: new TextEncoder().encode(new TextDecoder().decode(msg.body)),
+			}),
+	});
 }

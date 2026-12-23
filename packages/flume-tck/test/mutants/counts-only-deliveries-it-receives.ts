@@ -1,26 +1,16 @@
-import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
-import { altered } from "../../src/altered";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { Broker } from "@joaofnds/flume";
+import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 
-export class CountsOnlyDeliveriesItReceives extends BrokerDecorator {
-	override prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: Deliver,
-		signal: AbortSignal,
-	): Promise<PreparedConsumer> {
-		const received = new Map<string, number>();
-		return this.inner.prepare(
-			sub,
-			terms,
-			(msg) => {
-				const deliveryCount = (received.get(msg.id) ?? 0) + 1;
+export function countsOnlyDeliveriesItReceives(healthy: Broker): Broker {
+	const received = new Map<string, number>();
 
-				received.set(msg.id, deliveryCount);
+	return new TappedBroker(healthy, {
+		delivered: (_sub, msg) => {
+			const deliveryCount = (received.get(msg.id) ?? 0) + 1;
 
-				return deliver(altered(msg, { deliveryCount }));
-			},
-			signal,
-		);
-	}
+			received.set(msg.id, deliveryCount);
+
+			return altered(msg, { deliveryCount });
+		},
+	});
 }

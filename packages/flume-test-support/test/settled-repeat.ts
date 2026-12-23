@@ -1,7 +1,7 @@
 import { BrokerFactory } from "@joaofnds/flume";
 import { FakeServer } from "@joaofnds/flume/testing";
-import { overridingSettlements } from "../src/overriding-settlements";
-import { tappedBroker } from "../src/tapped-broker";
+import { altered } from "../src/altered";
+import { TappedBroker } from "../src/tapped-broker";
 
 interface Settled {
 	readonly id: string;
@@ -19,9 +19,9 @@ export class SettledRepeat {
 
 	watching(factory: BrokerFactory, subscription: string): BrokerFactory {
 		return (instance) =>
-			tappedBroker(factory(instance), {
+			new TappedBroker(factory(instance), {
 				delivered: (sub, message) =>
-					overridingSettlements(message, {
+					altered(message, {
 						ack: async () => {
 							await message.ack();
 

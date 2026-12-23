@@ -1,30 +1,17 @@
-import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
-import { altered } from "../../src/altered";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { Broker } from "@joaofnds/flume";
+import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 
-export class AcknowledgesRedeliveredParks extends BrokerDecorator {
-	override prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: Deliver,
-		signal: AbortSignal,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(
-			sub,
-			terms,
-			(msg) =>
-				deliver(
-					altered(msg, {
-						park: async (frame, signal) => {
-							if (msg.deliveryCount === 1) return msg.park(frame, signal);
+export function acknowledgesRedeliveredParks(healthy: Broker): Broker {
+	return new TappedBroker(healthy, {
+		delivered: (_sub, msg) =>
+			altered(msg, {
+				park: async (frame, signal) => {
+					if (msg.deliveryCount === 1) return msg.park(frame, signal);
 
-							await msg.ack();
+					await msg.ack();
 
-							return "held";
-						},
-					}),
-				),
-			signal,
-		);
-	}
+					return "held";
+				},
+			}),
+	});
 }

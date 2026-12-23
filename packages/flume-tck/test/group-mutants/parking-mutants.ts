@@ -1,10 +1,10 @@
 import { parkingCases } from "../../src/cases/parking-cases";
 import { Mutant } from "../mutant";
-import { AcknowledgesRefusedParks } from "../mutants/acknowledges-refused-parks";
+import { acknowledgesRefusedParks } from "../mutants/acknowledges-refused-parks";
 import { ListsFromTheStart } from "../mutants/lists-from-the-start";
 import { ListsOnlyDeadLetters } from "../mutants/lists-only-dead-letters";
 import { ListsUnderTheJoinedName } from "../mutants/lists-under-the-joined-name";
-import { ParksAsFenced } from "../mutants/parks-as-fenced";
+import { parksAsFenced } from "../mutants/parks-as-fenced";
 import { ParksWithoutDeduplication } from "../mutants/parks-without-deduplication";
 import { RedrivesToTheTopic } from "../mutants/redrives-to-the-topic";
 import { ReportsLostParkingAsLostPosition } from "../mutants/reports-lost-parking-as-lost-position";
@@ -14,12 +14,12 @@ import { topologyMutant } from "../topology-mutant";
 export const parkingMutants: Record<keyof typeof parkingCases, Mutant> = {
 	"parks a delivery whose handler throws PermanentFailure on its first delivery":
 		{
-			decorator: () => (healthy) => new ParksAsFenced(healthy),
+			decorator: () => parksAsFenced,
 			failsOn: "the delivery is parked",
 		},
 	"parks a delivery its codec refuses with PermanentFailure on its first delivery without running its handler":
 		{
-			decorator: () => (healthy) => new ParksAsFenced(healthy),
+			decorator: () => parksAsFenced,
 			failsOn: "the delivery is parked",
 		},
 	"lists a subscription's parked messages oldest first, a page at a time, each with its cause and delivery count, and none of a sibling subscription's":
@@ -36,7 +36,7 @@ export const parkingMutants: Record<keyof typeof parkingCases, Mutant> = {
 		},
 	"ends a subscription as lost when its park finds the parking deleted outside flume, and parks the delivery it left pending once a recreate makes the parking again":
 		{
-			decorator: () => (healthy) => new AcknowledgesRefusedParks(healthy),
+			decorator: () => acknowledgesRefusedParks,
 			failsOn: "the recreated subscription parks the delivery",
 		},
 	"counts an unknown number of expired parked messages for a subscription whose park finds its parking deleted, and no gap":

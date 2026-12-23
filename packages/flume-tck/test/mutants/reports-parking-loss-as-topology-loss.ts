@@ -7,7 +7,7 @@ import {
 	Subscription,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 import { withEndingsRelabelled } from "./with-endings-relabelled";
 
 function relabel<T extends ConsumerState | ConsumerOutcome>(state: T): T {

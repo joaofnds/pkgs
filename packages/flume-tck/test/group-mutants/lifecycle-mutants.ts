@@ -1,6 +1,6 @@
 import { lifecycleCases } from "../../src/cases/lifecycle-cases";
 import { Mutant } from "../mutant";
-import { AckSettlesNothing } from "../mutants/ack-settles-nothing";
+import { ackSettlesNothing } from "../mutants/ack-settles-nothing";
 import { ConnectsOnce } from "../mutants/connects-once";
 import { StoresWhileDisconnected } from "../mutants/stores-while-disconnected";
 
@@ -10,7 +10,7 @@ export const lifecycleMutants: Record<keyof typeof lifecycleCases, Mutant> = {
 		failsOn: "an emit outside a run is refused as disconnected",
 	},
 	"settles each delivery across successive consumer lifetimes on one broker": {
-		decorator: () => (healthy) => new AckSettlesNothing(healthy),
+		decorator: () => ackSettlesNothing,
 		failsOn: "the last consumer receives nothing an earlier one settled",
 	},
 	"runs a deploy step's declare and retire and then starts on one instance": {

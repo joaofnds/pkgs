@@ -1,6 +1,6 @@
 import { ParkedEntry, ParkingStore } from "@joaofnds/flume";
 import { DeadLetter } from "@joaofnds/flume/testing";
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { BrokerDecorator } from "@joaofnds/flume-test-support";
 
 function decodes(entry: ParkedEntry): boolean {
 	if (entry.kind === "unreadable") return false;

@@ -1,38 +1,16 @@
-import {
-	Broker,
-	ConsumerTerms,
-	PreparedConsumer,
-	Subscription,
-} from "@joaofnds/flume";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { Broker } from "@joaofnds/flume";
+import { TappedBroker } from "@joaofnds/flume-test-support";
 import { FleetSeats } from "./fleet-seats";
 
-export class CapsTheFleet extends BrokerDecorator {
-	constructor(
-		inner: Broker,
-		private readonly seats: FleetSeats,
-	) {
-		super(inner);
-	}
-
-	override prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: Deliver,
-		signal: AbortSignal,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(
-			sub,
-			terms,
-			async (msg) => {
-				await this.seats.take();
-				try {
-					await deliver(msg);
-				} finally {
-					this.seats.free();
-				}
-			},
-			signal,
-		);
-	}
+export function capsTheFleet(healthy: Broker, seats: FleetSeats): Broker {
+	return new TappedBroker(healthy, {
+		handling: async (_msg, handle) => {
+			await seats.take();
+			try {
+				await handle();
+			} finally {
+				seats.free();
+			}
+		},
+	});
 }

@@ -5,7 +5,7 @@ import {
 	FakeServer,
 } from "@joaofnds/flume/testing";
 import { PausedHolderControls } from "../src/paused-holder-scenario";
-import { tappedBroker } from "../src/tapped-broker";
+import { TappedBroker } from "../src/tapped-broker";
 import { serverPendingDeliveries } from "./server-pending-deliveries";
 
 const LEASE_MS = 5_000;
@@ -30,7 +30,7 @@ export function serverPausedHolderControls(
 
 			if (role === "other") return broker;
 
-			return tappedBroker(broker, {
+			return new TappedBroker(broker, {
 				delivered: (_sub, message) => {
 					if (message instanceof FakeDeliveredMessage) held.push(message);
 					return message;

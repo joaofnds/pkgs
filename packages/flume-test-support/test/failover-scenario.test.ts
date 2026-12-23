@@ -21,7 +21,7 @@ import { FailingOnMiss } from "./failing-on-miss";
 import { FailoverDrill } from "./failover-drill";
 import { keepingHolderDeliveries } from "./keeping-holder-deliveries";
 import { losingAcknowledgements } from "./losing-acknowledgements";
-import { losingOnePublish } from "./losing-one-publish";
+import { LosingOnePublish } from "./losing-one-publish";
 import { PhasedReads } from "./phased-reads";
 import { publishingAfterFailover } from "./publishing-after-failover";
 import { publishingUnknownWhile } from "./publishing-unknown-while";
@@ -251,12 +251,11 @@ describe(failoverScenario, () => {
 	describe("when an emit that was never confirmed reaches one subscription and dies with the old primary", () => {
 		it("owes it to no subscription", async () => {
 			const evidence = await drill.run({
-				broker: (role) =>
-					losingOnePublish(
-						drill.controls.broker(role),
-						server,
-						() => drill.stopsReplicating,
-					),
+				broker: (role) => (instance) =>
+					new LosingOnePublish(drill.controls.broker(role)(instance), {
+						healthy: server.broker(instance.id),
+						losing: () => drill.stopsReplicating,
+					}),
 			});
 
 			expect(evidence.held.effects).toBe(1);

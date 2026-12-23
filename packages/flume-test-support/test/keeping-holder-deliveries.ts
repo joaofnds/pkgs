@@ -1,5 +1,5 @@
 import { FailoverControls } from "../src/failover-scenario";
-import { tappedBroker } from "../src/tapped-broker";
+import { TappedBroker } from "../src/tapped-broker";
 
 export function keepingHolderDeliveries(
 	controls: FailoverControls,
@@ -12,7 +12,7 @@ export function keepingHolderDeliveries(
 
 			if (role === "claimant") return broker;
 
-			return tappedBroker(broker, {
+			return new TappedBroker(broker, {
 				delivered: (_sub, message) => {
 					ids.push(message.id);
 					return message;

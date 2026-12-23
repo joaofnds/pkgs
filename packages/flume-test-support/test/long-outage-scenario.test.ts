@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
+import { altered } from "../src/altered";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { elapsed } from "../src/elapsed";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { longOutageScenario } from "../src/long-outage-scenario";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { LostEventsError } from "../src/lost-events-error";
-import { overridingSettlements } from "../src/overriding-settlements";
 import { rejectionOf } from "../src/rejection-of";
 import { runOnClock } from "../src/run-on-clock";
-import { tappedBroker } from "../src/tapped-broker";
+import { TappedBroker } from "../src/tapped-broker";
 import { acknowledgingOnceRedelivered } from "./acknowledging-once-redelivered";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
@@ -190,9 +190,9 @@ describe(longOutageScenario, () => {
 				longOutageScenario({
 					...controls,
 					broker: (instance) =>
-						tappedBroker(controls.broker(instance), {
+						new TappedBroker(controls.broker(instance), {
 							delivered: (_sub, message) =>
-								overridingSettlements(message, {
+								altered(message, {
 									ack: async () => {
 										await elapsed(ACKNOWLEDGED_AFTER_MS, clock);
 										await message.ack();

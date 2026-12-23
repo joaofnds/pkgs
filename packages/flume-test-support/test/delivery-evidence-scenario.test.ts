@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
+import { altered } from "../src/altered";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import {
 	DeliveryEvidencePhase,
@@ -7,10 +8,9 @@ import {
 } from "../src/delivery-evidence-scenario";
 import { elapsed } from "../src/elapsed";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
-import { overridingSettlements } from "../src/overriding-settlements";
 import { rejectionOf } from "../src/rejection-of";
 import { runOnClock } from "../src/run-on-clock";
-import { tappedBroker } from "../src/tapped-broker";
+import { TappedBroker } from "../src/tapped-broker";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
 import { repeatingDeliveries } from "./repeating-deliveries";
@@ -105,9 +105,9 @@ describe(deliveryEvidenceScenario, () => {
 					...controls,
 					interruptBeforeAck: false,
 					broker: (phase) => (instance) =>
-						tappedBroker(controls.broker(phase)(instance), {
+						new TappedBroker(controls.broker(phase)(instance), {
 							delivered: (_sub, message) =>
-								overridingSettlements(message, {
+								altered(message, {
 									ack: async () => {
 										await elapsed(ACKNOWLEDGED_AFTER_MS, clock);
 										await message.ack();

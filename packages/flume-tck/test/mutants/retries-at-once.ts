@@ -1,19 +1,8 @@
-import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
-import { altered } from "../../src/altered";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { Broker } from "@joaofnds/flume";
+import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 
-export class RetriesAtOnce extends BrokerDecorator {
-	override prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: Deliver,
-		signal: AbortSignal,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(
-			sub,
-			terms,
-			(msg) => deliver(altered(msg, { nack: () => msg.nack() })),
-			signal,
-		);
-	}
+export function retriesAtOnce(healthy: Broker): Broker {
+	return new TappedBroker(healthy, {
+		delivered: (_sub, msg) => altered(msg, { nack: () => msg.nack() }),
+	});
 }

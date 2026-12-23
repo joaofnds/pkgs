@@ -6,7 +6,7 @@ import {
 	FakeServer,
 } from "@joaofnds/flume/testing";
 import { FailoverControls } from "../src/failover-scenario";
-import { tappedBroker } from "../src/tapped-broker";
+import { TappedBroker } from "../src/tapped-broker";
 import { keyOfMessage } from "./key-of-message";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 import { serverPendingDeliveries } from "./server-pending-deliveries";
@@ -42,7 +42,7 @@ export function serverFailoverControls(
 			const broker = server.connect(instance);
 
 			if (role === "claimant")
-				return tappedBroker(broker, {
+				return new TappedBroker(broker, {
 					delivered: (_sub, message) =>
 						!failedOver &&
 						message.deliveryCount > 1 &&
@@ -51,7 +51,7 @@ export function serverFailoverControls(
 							: message,
 				});
 
-			return tappedBroker(broker, {
+			return new TappedBroker(broker, {
 				delivered: (_sub, message) => {
 					if (message instanceof FakeDeliveredMessage) {
 						held.push(message);

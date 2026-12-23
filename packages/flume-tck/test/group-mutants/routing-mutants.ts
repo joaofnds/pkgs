@@ -1,4 +1,4 @@
-import { Deliver } from "../../src/broker-decorator";
+import { Deliver } from "@joaofnds/flume-test-support";
 import { routingCases } from "../../src/cases/routing-cases";
 import { Mutant } from "../mutant";
 import { AllToFirstConsumer } from "../mutants/all-to-first-consumer";

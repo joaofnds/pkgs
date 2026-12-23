@@ -1,6 +1,9 @@
 import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
-import { altered } from "../../src/altered";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import {
+	altered,
+	BrokerDecorator,
+	Deliver,
+} from "@joaofnds/flume-test-support";
 
 export class NackReachesSibling extends BrokerDecorator {
 	private readonly consumers: { sub: Subscription; deliver: Deliver }[] = [];

@@ -1,31 +1,13 @@
-import {
-	ConsumerTerms,
-	PreparedConsumer,
-	SettlementUnconfirmedError,
-	Subscription,
-} from "@joaofnds/flume";
-import { altered } from "../../src/altered";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { Broker, SettlementUnconfirmedError } from "@joaofnds/flume";
+import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 
-export class RefusesEveryAck extends BrokerDecorator {
-	override prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: Deliver,
-		signal: AbortSignal,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(
-			sub,
-			terms,
-			(msg) =>
-				deliver(
-					altered(msg, {
-						ack: async () => {
-							throw new SettlementUnconfirmedError();
-						},
-					}),
-				),
-			signal,
-		);
-	}
+export function refusesEveryAck(healthy: Broker): Broker {
+	return new TappedBroker(healthy, {
+		delivered: (_sub, msg) =>
+			altered(msg, {
+				ack: async () => {
+					throw new SettlementUnconfirmedError();
+				},
+			}),
+	});
 }

@@ -1,10 +1,14 @@
 import { Bytes, EventId, Topic } from "@joaofnds/flume";
-import { ForwardingBroker } from "./forwarding-broker";
+import { BrokerDecorator } from "../src/broker-decorator";
 
-export class HeldBroker extends ForwardingBroker {
+export class HeldBroker extends BrokerDecorator {
 	private readonly gate = Promise.withResolvers<void>();
 
-	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+	override async publish(
+		topic: Topic,
+		body: Bytes,
+		eventId: EventId,
+	): Promise<void> {
 		await this.gate.promise;
 		await this.inner.publish(topic, body, eventId);
 	}

@@ -45,7 +45,7 @@ import { LostEventsError } from "./lost-events-error";
 import { publishOutcomeOf } from "./publish-outcome-of";
 import { SilentProbe } from "./silent-probe";
 import { StoredEvent, StoredEvents } from "./stored-events";
-import { tappedBroker } from "./tapped-broker";
+import { TappedBroker } from "./tapped-broker";
 import { UnresolvedEnrollmentError } from "./unresolved-enrollment-error";
 import { UnwatchedTopicError } from "./unwatched-topic-error";
 
@@ -283,7 +283,7 @@ export class DeliveryLedger {
 		instanceId: string,
 		codec: Codec,
 	): Broker {
-		return tappedBroker(broker, {
+		return new TappedBroker(broker, {
 			delivered: (sub, message) =>
 				this.delivered(sub, instanceId, codec, message),
 			lost: (subscription, resource) => {

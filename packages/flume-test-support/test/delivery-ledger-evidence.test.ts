@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode, PublishRefusedError } from "@joaofnds/flume";
+import { altered } from "../src/altered";
 import { DeliveryLedger } from "../src/delivery-ledger";
 import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostEventsError } from "../src/lost-events-error";
 import { rejectionOf } from "../src/rejection-of";
+import { TappedBroker } from "../src/tapped-broker";
 import { anError } from "./an-error";
 import { BroadcastCopies } from "./broadcast-copies";
 import { ORDER } from "./charged-order";
@@ -14,7 +16,6 @@ import { LedgerHarness, ORDERS, REFUNDS } from "./ledger-harness";
 import { missingAt } from "./missing-at";
 import { parked } from "./parked";
 import { RefusingBroker } from "./refusing-broker";
-import { RelabellingBroker } from "./relabelling-broker";
 import { route } from "./route";
 
 const CHARGE = "charge";
@@ -245,7 +246,11 @@ describe(DeliveryLedger, () => {
 
 		it("reports a broadcast delivery labelled with another instance", async () => {
 			const app = harness.instance({
-				wrap: (inner) => new RelabellingBroker(inner, "0123456789abcdef"),
+				wrap: (inner) =>
+					new TappedBroker(inner, {
+						delivered: (_sub, message) =>
+							altered(message, { instanceId: "0123456789abcdef" }),
+					}),
 			});
 			const audit = app.subscribe(
 				{ topic: ORDERS, name: "audit" },

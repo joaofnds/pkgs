@@ -1,18 +1,8 @@
-import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { Broker } from "@joaofnds/flume";
+import { TappedBroker } from "@joaofnds/flume-test-support";
 
-export class RejectionAcknowledges extends BrokerDecorator {
-	override prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: Deliver,
-		signal: AbortSignal,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(
-			sub,
-			terms,
-			(msg) => deliver(msg).catch(() => msg.ack()),
-			signal,
-		);
-	}
+export function rejectionAcknowledges(healthy: Broker): Broker {
+	return new TappedBroker(healthy, {
+		handling: (msg, handle) => handle().catch(() => msg.ack()),
+	});
 }

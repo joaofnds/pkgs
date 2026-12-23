@@ -1,5 +1,6 @@
 import { BrokerFactory, Clock } from "@joaofnds/flume";
 import { elapsed } from "../src/elapsed";
+import { TappedBroker } from "../src/tapped-broker";
 
 const HELD_MS = 200;
 
@@ -15,28 +16,21 @@ export class LateDeliveries {
 		this.held = elapsed(HELD_MS, clock);
 	}
 
-	readonly broker: BrokerFactory = (instance) => {
-		const broker = this.factory(instance);
-		const prepare = broker.prepare.bind(broker);
+	readonly broker: BrokerFactory = (instance) =>
+		new TappedBroker(this.factory(instance), {
+			handling: (_message, handle) => this.late(handle),
+		});
 
-		broker.prepare = (sub, terms, deliver, signal) =>
-			prepare(
-				sub,
-				terms,
-				async (message) => {
-					this.delivered += 1;
-					if (this.delivered > 1) await this.held;
+	private async late(handle: () => Promise<void>): Promise<void> {
+		this.delivered += 1;
 
-					this.running += 1;
-					try {
-						await deliver(message);
-					} finally {
-						this.running -= 1;
-					}
-				},
-				signal,
-			);
+		if (this.delivered > 1) await this.held;
 
-		return broker;
-	};
+		this.running += 1;
+		try {
+			await handle();
+		} finally {
+			this.running -= 1;
+		}
+	}
 }

@@ -6,6 +6,7 @@ import {
 	JsonCodec,
 	Random,
 } from "@joaofnds/flume";
+import { altered } from "./altered";
 import { BroadcastPositions } from "./broadcast-positions";
 import { ConnectedWatch } from "./connected-watch";
 import { DeliveryLedger } from "./delivery-ledger";
@@ -15,7 +16,6 @@ import { elapsed } from "./elapsed";
 import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
 import { LedgerInstance } from "./ledger-instance";
-import { overridingSettlements } from "./overriding-settlements";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { ReportedGapError } from "./reported-gap-error";
@@ -24,7 +24,7 @@ import { runThenCleanUp } from "./run-then-clean-up";
 import { everythingSettled } from "./settled-deliveries";
 import { SteadyProducer } from "./steady-producer";
 import { StoredEvents } from "./stored-events";
-import { tappedBroker } from "./tapped-broker";
+import { TappedBroker } from "./tapped-broker";
 import { UnansweredRequests } from "./unanswered-requests";
 
 export interface FaultUnderLoadControls {
@@ -91,7 +91,7 @@ class FaultUnderLoadRun {
 		this.app = this.ledger.instance({
 			namespace: "fault-under-load",
 			broker: (instance) =>
-				tappedBroker(controls.broker(instance), {
+				new TappedBroker(controls.broker(instance), {
 					delivered: (_sub, message) => this.counted(message),
 					publish: (send) => this.requests.emit(send),
 				}),
@@ -158,7 +158,7 @@ class FaultUnderLoadRun {
 	}
 
 	private counted(message: DeliveredMessage): DeliveredMessage {
-		return overridingSettlements(message, {
+		return altered(message, {
 			ack: async () => {
 				await this.requests.acknowledge(() => message.ack());
 				this.settled += 1;

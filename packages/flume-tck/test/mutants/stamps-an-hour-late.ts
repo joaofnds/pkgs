@@ -1,23 +1,10 @@
-import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
-import { altered } from "../../src/altered";
-import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { Broker } from "@joaofnds/flume";
+import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 import { HOUR_MS } from "../../src/hour";
 
-export class StampsAnHourLate extends BrokerDecorator {
-	override prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: Deliver,
-		signal: AbortSignal,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(
-			sub,
-			terms,
-			(msg) =>
-				deliver(
-					altered(msg, { storedAtServerMs: msg.storedAtServerMs + HOUR_MS }),
-				),
-			signal,
-		);
-	}
+export function stampsAnHourLate(healthy: Broker): Broker {
+	return new TappedBroker(healthy, {
+		delivered: (_sub, msg) =>
+			altered(msg, { storedAtServerMs: msg.storedAtServerMs + HOUR_MS }),
+	});
 }

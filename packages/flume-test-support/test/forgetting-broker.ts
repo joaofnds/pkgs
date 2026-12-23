@@ -1,7 +1,7 @@
-import { ForwardingBroker } from "./forwarding-broker";
+import { BrokerDecorator } from "../src/broker-decorator";
 
-export class ForgettingBroker extends ForwardingBroker {
-	publish(): Promise<void> {
+export class ForgettingBroker extends BrokerDecorator {
+	override publish(): Promise<void> {
 		return Promise.resolve();
 	}
 }
