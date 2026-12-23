@@ -28,12 +28,10 @@ import {
 } from "./redis-keys";
 import { RedisTransactions } from "./redis-transactions";
 import { isErrorCode, refusedForMemory } from "./reply-codes";
+import { StreamId } from "./stream-id";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
 
 const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
-const STREAM_ID = /^(0|[1-9][0-9]*)-(0|[1-9][0-9]*)$/;
-const MAX_ID_PART = 2n ** 64n - 1n;
-const LAST_STREAM_ID = `${MAX_ID_PART}-${MAX_ID_PART}`;
 
 interface Move {
 	readonly position: string;
@@ -54,7 +52,7 @@ export class RedisParkingStore implements ParkingStore {
 		if (!this.control.isReady)
 			throw new TopologyReadRefusedError("disconnected");
 
-		if (page.after !== undefined) requireStreamId(page.after);
+		requireListedPosition(page);
 
 		return untilAborted(readPage(this.control, subscription, page), signal);
 	}
@@ -68,7 +66,7 @@ export class RedisParkingStore implements ParkingStore {
 		if (!this.transactions.isReady)
 			throw new TopologyReadRefusedError("disconnected");
 
-		if (page.after !== undefined) requireStreamId(page.after);
+		requireListedPosition(page);
 
 		// Only another removal from the parking or a write to a record entry
 		// aborts an attempt, so each retry follows work that committed.
@@ -144,9 +142,11 @@ async function readPage(
 	subscription: SubscriptionAddress,
 	page: ParkingPage,
 ): Promise<readonly ParkedEntry[]> {
-	if (page.after === LAST_STREAM_ID) return [];
+	const { after } = page;
+	// The server refuses to read past the last id a stream can hold.
+	if (after !== undefined && StreamId.parse(after).isLast) return [];
 
-	const start = page.after === undefined ? "-" : `(${page.after}`;
+	const start = after === undefined ? "-" : `(${after}`;
 	const entries = await connection
 		.withTypeMapping(BINARY_REPLIES)
 		.xRange(parkingStreamKey(subscription), start, "+", {
@@ -166,13 +166,8 @@ async function readPage(
 	);
 }
 
-function requireStreamId(position: string): void {
-	const parts = STREAM_ID.exec(position);
-	if (
-		parts === null ||
-		BigInt(parts[1]) > MAX_ID_PART ||
-		BigInt(parts[2]) > MAX_ID_PART
-	)
+function requireListedPosition({ after }: ParkingPage): void {
+	if (after !== undefined && !StreamId.canParse(after))
 		throw unlistedPosition();
 }
 

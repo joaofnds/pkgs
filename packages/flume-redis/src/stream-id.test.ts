@@ -31,7 +31,38 @@ describe(StreamId, () => {
 		]);
 	});
 
-	it.each(["", "5", "5-3-1", "x-1"])("refuses %p as an id", (id) => {
+	it.each([
+		"",
+		"5",
+		"5-3-1",
+		"x-1",
+		"05-3",
+		"18446744073709551616-0",
+		"0-18446744073709551616",
+	])("refuses %p as an id", (id) => {
 		expect(() => StreamId.parse(id)).toThrow(RangeError);
+	});
+
+	it.each([
+		["5-3", true],
+		["18446744073709551615-18446744073709551615", true],
+		["18446744073709551616-0", false],
+	])("tells whether %p can be parsed", (id, parses) => {
+		expect(StreamId.canParse(id)).toBe(parses);
+	});
+
+	it("starts a time between two milliseconds at the later one", () => {
+		expect(StreamId.firstAt(1700000000000.4).toString()).toBe(
+			"1700000000001-0",
+		);
+	});
+
+	it("knows the last id a stream can hold", () => {
+		const ids = [
+			"18446744073709551615-18446744073709551615",
+			"18446744073709551615-18446744073709551614",
+		].map(StreamId.parse);
+
+		expect(ids.map((id) => id.isLast)).toEqual([true, false]);
 	});
 });
