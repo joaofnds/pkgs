@@ -39,6 +39,10 @@ export class FakeClock implements Clock {
 		return () => this.timers.delete(timer);
 	}
 
+	turnEnd(): Promise<void> {
+		return Promise.resolve();
+	}
+
 	get pendingTimers(): number {
 		return this.timers.size;
 	}

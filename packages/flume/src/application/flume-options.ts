@@ -42,6 +42,7 @@ const CLOCK_PORT: PortContract<Clock> = {
 		now: "function",
 		monotonicNow: "function",
 		after: "function",
+		turnEnd: "function",
 	},
 };
 

@@ -17,4 +17,8 @@ export class ShiftedClock implements Clock {
 	after(delayMs: number, wake: () => void): CancelTimer {
 		return this.inner.after(delayMs, wake);
 	}
+
+	turnEnd(): Promise<void> {
+		return this.inner.turnEnd();
+	}
 }

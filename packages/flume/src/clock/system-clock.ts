@@ -15,4 +15,8 @@ export class SystemClock implements Clock {
 
 		return () => clearTimeout(timer);
 	}
+
+	turnEnd(): Promise<void> {
+		return new Promise((resolve) => setImmediate(resolve));
+	}
 }
