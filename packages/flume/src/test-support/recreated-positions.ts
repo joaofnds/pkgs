@@ -12,6 +12,7 @@ export class RecreatedPositions {
 	readonly delivered: string[] = [];
 	private ending: TopologyEndReason = "lost";
 	private refusal?: Error;
+	private endingRefusal?: Error;
 	recreate = async (sub: Subscription): Promise<void> => {
 		const refusal = this.refusal;
 
@@ -31,6 +32,10 @@ export class RecreatedPositions {
 		this.refusal = refusal;
 	}
 
+	failNextEndingRead(refusal: Error): void {
+		this.endingRefusal = refusal;
+	}
+
 	consumeThrough(
 		consumer: Consumer,
 		sub: Subscription,
@@ -38,7 +43,7 @@ export class RecreatedPositions {
 		return consume(
 			new PositionRecreatingConsumer({
 				consumer,
-				endingOf: async () => this.ending,
+				endingOf: () => this.readEnding(),
 				recreate: (recreated) => this.recreate(recreated),
 				lost: (subscription) => this.lost.push(subscription),
 				clock: this.clock,
@@ -47,6 +52,15 @@ export class RecreatedPositions {
 			sub,
 			(msg) => this.deliver(msg),
 		);
+	}
+
+	private async readEnding(): Promise<TopologyEndReason> {
+		const refusal = this.endingRefusal;
+
+		this.endingRefusal = undefined;
+		if (refusal !== undefined) throw refusal;
+
+		return this.ending;
 	}
 
 	private async deliver(msg: DeliveredMessage): Promise<void> {

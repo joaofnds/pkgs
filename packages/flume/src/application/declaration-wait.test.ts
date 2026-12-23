@@ -112,6 +112,28 @@ describe(DeclarationWait, () => {
 		});
 	});
 
+	describe("when the server denies the credentials the subscription's position", () => {
+		it("refuses the subscription, which no wait clears", async () => {
+			const denied = new TopologyWriteRefusedError("permission");
+			const refresh = ordersSubscription("refresh-cache", {
+				delivery: DeliveryMode.Broadcast,
+			});
+			wait.start([refresh], creating);
+			await owner.declare(ordersDeclaration);
+			server.failPositionCreatesWith(denied);
+
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+
+			expect({
+				refused: settled.refused,
+				pending: clock.pendingTimers,
+			}).toEqual({
+				refused: [{ subscription: refresh, cause: denied }],
+				pending: 0,
+			});
+		});
+	});
+
 	describe("when the entry a re-read finds records other settings", () => {
 		beforeEach(async () => {
 			wait.start([charge], creating);

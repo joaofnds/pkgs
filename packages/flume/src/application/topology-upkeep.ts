@@ -3,7 +3,7 @@ import { jitteredPeriodMs } from "../mechanism/jittered-period";
 import { reconnectDelayMs } from "../mechanism/reconnect-delay";
 import { Clock } from "../ports/clock";
 import { Random } from "../ports/random";
-import { refusedPermission } from "../ports/topology-read-refused-error";
+import { refusedPermission } from "../ports/refused-permission";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import {
 	DeclarationWait,

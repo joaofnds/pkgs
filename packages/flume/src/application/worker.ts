@@ -8,9 +8,9 @@ import { Codec } from "../ports/codec";
 import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerFailure } from "../ports/consumer-observation";
 import { Random } from "../ports/random";
+import { PermissionRefusal } from "../ports/refused-permission";
 import { LostResource } from "../ports/retention-sweep";
 import { RollbackFailedError } from "../ports/rollback-failed-error";
-import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { AttemptServices } from "./attempt-services";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
 import { subscriptionSource } from "./entry-source";
@@ -142,7 +142,7 @@ export class Worker {
 
 	refuse(
 		sub: Subscription,
-		cause: InvalidDeclarationError | TopologyReadRefusedError,
+		cause: InvalidDeclarationError | PermissionRefusal,
 	): void {
 		this.live(sub)?.reportFailure({
 			status: "terminal",

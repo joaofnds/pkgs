@@ -15,6 +15,7 @@ import {
 	ConsumerOutcome,
 } from "../ports/consumer-observation";
 import { Random } from "../ports/random";
+import { refusedPermission } from "../ports/refused-permission";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { isLoss } from "./terminal-failure";
 import { TopologyEndReason } from "./topology-end";
@@ -145,7 +146,8 @@ export class RecreatablePosition implements PreparedConsumer {
 
 		return retryUntilAborted({
 			attempt,
-			isPermanent: (cause) => cause instanceof TopologyLostError,
+			isPermanent: (cause) =>
+				cause instanceof TopologyLostError || refusedPermission(cause),
 			failed: (cause) => this.owner.readFailed(cause),
 			clock,
 			random,

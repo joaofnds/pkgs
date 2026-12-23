@@ -4,9 +4,9 @@ import { InFlightWork } from "../mechanism/in-flight-work";
 import { CancelTimer, Clock } from "../ports/clock";
 import { TopologyDriftObservation } from "../ports/probe";
 import {
+	PermissionRefusal,
 	refusedPermission,
-	TopologyReadRefusedError,
-} from "../ports/topology-read-refused-error";
+} from "../ports/refused-permission";
 import { PositionRefused, Waiting } from "./declaration-settlement";
 import { DeclarationSettler } from "./declaration-settler";
 import { GoverningSettings } from "./recorded-settings";
@@ -33,7 +33,7 @@ export interface DeclarationWaitOptions {
 	readonly end: (end: TopologyEnd) => void;
 	readonly refuse: (
 		subscription: Subscription,
-		cause: InvalidDeclarationError | TopologyReadRefusedError,
+		cause: InvalidDeclarationError | PermissionRefusal,
 	) => void;
 	readonly failed: (subscription: Subscription, cause: unknown) => void;
 	readonly drifted: (drift: readonly TopologyDriftObservation[]) => void;

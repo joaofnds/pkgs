@@ -4,6 +4,8 @@ import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
 import { Consumer } from "../ports/consumer";
 import { RollbackFailedError } from "../ports/rollback-failed-error";
 import { TopologyLostError } from "../ports/topology-lost-error";
+import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
+import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { AlteringLaterConsumers } from "../test-support/altering-later-consumers";
 import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";
@@ -150,6 +152,37 @@ describe(PositionRecreatingConsumer, () => {
 					reason: "lost",
 					cause: expect.any(TopologyLostError),
 				},
+				[],
+			]);
+		});
+	});
+
+	describe("when the credentials may not create the position again", () => {
+		it("ends as lost with the refusal", async () => {
+			const denied = new TopologyWriteRefusedError("permission");
+			positions.failNextRecreate(denied);
+			const handle = await positions.consumeThrough(consumer, refreshCache);
+
+			endAsLost(broker, refreshCache);
+
+			expect(await handle.lifetime.terminal).toEqual({
+				status: "terminal",
+				reason: "lost",
+				cause: denied,
+			});
+		});
+	});
+
+	describe("when the credentials may not read whether its subscription was retired", () => {
+		it("ends as lost with the refusal, and creates no position", async () => {
+			const denied = new TopologyReadRefusedError("permission");
+			positions.failNextEndingRead(denied);
+			const handle = await positions.consumeThrough(consumer, refreshCache);
+
+			endAsLost(broker, refreshCache);
+
+			expect([await handle.lifetime.terminal, positions.created]).toEqual([
+				{ status: "terminal", reason: "lost", cause: denied },
 				[],
 			]);
 		});

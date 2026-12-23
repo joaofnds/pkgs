@@ -10,6 +10,7 @@ import { TopicSettings } from "../domain/topic-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { SweepPermissions } from "../mechanism/sweep-permissions";
 import { Clock } from "../ports/clock";
+import { refusedPermission } from "../ports/refused-permission";
 import {
 	ParkedExpiry,
 	ParkingSweep,
@@ -17,7 +18,6 @@ import {
 	SweptGap,
 } from "../ports/retention-sweep";
 import { TopologyStore } from "../ports/topology-store";
-import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { DeadPositions } from "./dead-positions";
 import { subscriptionEntry, topicEntry } from "./entry-ref";
 import { ServerClock } from "./server-clock";
@@ -66,9 +66,7 @@ export class TopicCleanup {
 		this.record = new TopologyRecord(options.topology);
 		this.permissions = new SweepPermissions({
 			clock: options.clock,
-			deniedPermission: (cause) =>
-				cause instanceof TopologyWriteRefusedError &&
-				cause.reason === "permission",
+			deniedPermission: refusedPermission,
 		});
 	}
 

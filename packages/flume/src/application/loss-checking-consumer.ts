@@ -9,7 +9,7 @@ import {
 	PreparedConsumer,
 } from "../ports/consumer";
 import { Random } from "../ports/random";
-import { refusedPermission } from "../ports/topology-read-refused-error";
+import { refusedPermission } from "../ports/refused-permission";
 import { LossCheckedObservation } from "./loss-checked-observation";
 import { startDeadline } from "./reserved-deadline";
 import { TopologyEndReason } from "./topology-end";
