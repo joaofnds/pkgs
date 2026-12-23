@@ -109,11 +109,12 @@ export class RedisRetentionSweep implements RetentionSweep {
 		);
 	}
 
-	/** An instance that lacks the rights for a step leaves the lock alone, so an instance that holds them sweeps the topic each period. */
 	private async sweepPermitted(
 		steps: PermittedSteps,
 		sweep: TopicSweep,
 	): Promise<void> {
+		// Under the lock, it would keep an instance that holds the rights from
+		// sweeping the topic this period.
 		if (steps.lacksRights) return this.runSteps(steps, sweep);
 
 		const { topic, periodMs } = sweep;
@@ -159,7 +160,6 @@ export class RedisRetentionSweep implements RetentionSweep {
 			);
 	}
 
-	/** Uses no transaction, so it runs ahead of the steps that need one and frees memory where the server refuses them. */
 	private async trimRedriveStreams(
 		steps: PermittedSteps,
 		topic: Topic,

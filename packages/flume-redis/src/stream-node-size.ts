@@ -9,7 +9,6 @@ export const NODE_SIZE_SETTINGS: readonly NodeSizeSetting[] = [
 	"stream-node-max-bytes",
 ];
 
-/** One exact trim removes the rest of a node, so an unbounded node size leaves it unbounded. */
 export function requireBoundedNodeSize(
 	settings: Readonly<Record<string, string>>,
 ): void {

@@ -16,7 +16,6 @@ import { CHUNK_ENTRIES, PENDING_LISTED } from "./sweep-chunk";
 import { SweepIntents } from "./sweep-intents";
 import { runUntilCommitted, SweepTransactions } from "./sweep-transactions";
 
-/** No subscription's field can be this one, as each holds a colon. */
 const COUNTED_DELETION = "counted-deletion";
 const NOTHING_DELETED = "0-0";
 
@@ -78,7 +77,6 @@ export class TopicTrim {
 		}
 	}
 
-	/** A retire may delete the stream after a chunk finds it present. Nothing is left to trim then, and the sweep that finds the retire deletes what the chunk wrote. */
 	private async trimOnce(
 		topic: Topic,
 		bounds: TrimBounds,
@@ -98,7 +96,6 @@ export class TopicTrim {
 	}
 }
 
-/** A retained start or another sweep's intent written after this read aborts the chunk's transaction. */
 async function planChunk(
 	connection: RedisConnection,
 	topic: Topic,
@@ -188,7 +185,6 @@ async function trimChunk(
 	return { plan, removed, intent: String(intent), gaps };
 }
 
-/** A group destroyed after the chunk read the groups fails its `XPENDING` with `NOGROUP` and is missing from the transaction's `XINFO GROUPS`, so the chunk owes it no count, and the transaction's other replies still stand. */
 async function despiteDestroyedGroups<Replies>(
 	exec: Promise<Replies>,
 ): Promise<Replies> {

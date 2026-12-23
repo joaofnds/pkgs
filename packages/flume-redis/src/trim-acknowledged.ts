@@ -6,7 +6,6 @@ import { CHUNK_ENTRIES } from "./sweep-chunk";
 
 export type RemovedWithoutGroups = "everything" | "nothing";
 
-/** The last id is read before the groups, so a group created between the two reads starts at or after that id and loses nothing to the trim. */
 export async function trimAcknowledged(
 	control: RedisConnection,
 	stream: string,
@@ -36,6 +35,8 @@ async function acknowledgedBound(
 	stream: string,
 	withoutGroups: RemovedWithoutGroups,
 ): Promise<StreamId | undefined> {
+	// Read after the groups, it could pass one created in between, and the trim
+	// would take that group's entries.
 	const last = await lastGeneratedId(control, stream);
 	const groups = await groupsOf(control, stream);
 	if (groups.length === 0) {

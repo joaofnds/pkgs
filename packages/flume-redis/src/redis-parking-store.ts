@@ -71,8 +71,6 @@ export class RedisParkingStore implements ParkingStore {
 	): Promise<RedriveOutcome> {
 		requireListedPosition(page);
 
-		// Only another removal from the parking or a write to a record entry
-		// aborts an attempt, so each retry follows work that committed.
 		for (;;) {
 			try {
 				return await topologyRead(this.transactions, () =>
@@ -137,7 +135,7 @@ function choicesOf(
 	return { moves, skipped };
 }
 
-/** `MULTI` does not roll back: an `XADD` failing on a key of another type would still let the `XDEL` drop the batch from the parking. */
+/** Without it, an `XADD` that fails on a key of another type would still let the `XDEL` drop the batch from the parking. */
 async function requireRedriveStream(
 	connection: RedisConnection,
 	key: string,
@@ -176,7 +174,6 @@ async function readPage(
 	page: ParkingPage,
 ): Promise<readonly ParkedEntry[]> {
 	const { after } = page;
-	// The server refuses to read past the last id a stream can hold.
 	if (after !== undefined && StreamId.parse(after).isLast) return [];
 
 	const start = after === undefined ? "-" : `(${after}`;

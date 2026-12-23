@@ -152,12 +152,11 @@ export class RedisBroker implements Broker {
 		await this.memoryGuard.start(signal);
 	}
 
-	/** The driver sends `MULTI`, the writes and `EXEC` together, so a server that denies these credentials `MULTI` alone would run each write on its own. */
+	/** Without it, a server that denies these credentials `MULTI` alone would run each write of a transaction on its own. */
 	private async requireTransactions(): Promise<void> {
 		await this.control.multi().exec();
 	}
 
-	/** A server may refuse `CONFIG GET` to these credentials, as managed services do, and then only the sweep's own count bounds what an unchecked node size costs. */
 	private async requireBoundedNodeSize(): Promise<void> {
 		try {
 			requireBoundedNodeSize(

@@ -4,7 +4,6 @@ import { RedisConnection } from "./redis-connection";
 import { sweepLockKey } from "./redis-keys";
 import { SweepTransactions } from "./sweep-transactions";
 
-/** It saves duplicate work alone, since every step of a sweep is correct without it. */
 export class SweepLock {
 	constructor(
 		private readonly control: RedisConnection,
@@ -12,7 +11,6 @@ export class SweepLock {
 		private readonly instanceId: string,
 	) {}
 
-	/** The lock ends before its holder's next sweep is due, which would otherwise find it held and skip the period. */
 	claim(topic: Topic, periodMs: number): Promise<KeyClaim> {
 		return claimKey(this.control, {
 			key: sweepLockKey(topic),
@@ -32,7 +30,7 @@ export class SweepLock {
 				await connection.multi().del(lock).exec();
 			});
 		} catch {
-			// A failed release must not hide the sweep's failure, and the lock expires within the period.
+			// Thrown, it would hide the sweep's own failure, and the lock expires within the period.
 		}
 	}
 }

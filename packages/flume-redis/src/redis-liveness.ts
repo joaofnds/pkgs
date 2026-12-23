@@ -13,7 +13,6 @@ export interface RedisLivenessOptions {
 	readonly failed: (failure: Error) => void;
 }
 
-/** The driver's own socket timeout counts each write as life, so on its own it never closes a dead connection the service keeps writing to. */
 export class RedisLiveness {
 	private readonly connection: CheckedConnection;
 	private readonly clock: Clock;
@@ -56,8 +55,8 @@ export class RedisLiveness {
 				return;
 			}
 
-			// An error reply is an answer too, and only a broken connection gives none.
-			if (!(cause instanceof ErrorReply)) return;
+			const answered = cause instanceof ErrorReply;
+			if (!answered) return;
 		}
 
 		if (this.watching) this.rest();

@@ -114,7 +114,7 @@ export class RedisRoute {
 		);
 	}
 
-	/** Another instance may claim the entry after it was listed, so the count is read behind the claim. A transaction would corrupt the body, since the driver decodes its replies as text. */
+	/** In a transaction the driver would decode the body as text and corrupt it. */
 	private async claimEntry(id: string): Promise<RedisDeliveredMessage[]> {
 		const { reader, terms } = this.context;
 		const [[claimed], [pending]] = await Promise.all([

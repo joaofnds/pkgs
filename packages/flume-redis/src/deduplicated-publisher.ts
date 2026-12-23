@@ -173,7 +173,7 @@ async function appendedWithMarker(
 		[refusal] = cause.errors();
 	}
 
-	// The marker commits though the append did not, and would answer a retry as stored.
+	// Left in place, the marker would answer a retry as stored.
 	await connection.del(emit.marker);
 
 	throw new PublishRejectedError("lost", emit.eventId, refusal);

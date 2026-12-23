@@ -101,9 +101,8 @@ export class RedisConsumer implements PreparedConsumer {
 	async stop(): Promise<void> {
 		this.stopping = true;
 		this.stopped.resolve();
-		// Closing the socket alone leaves the read waiting on the server
-		// until it sees the close, and an entry added meanwhile is handed to
-		// this departed reader and waits out the lease.
+		// Without it the server hands an entry added before it sees the socket
+		// close to this departed reader, and the entry waits out the lease.
 		await this.unblockReader();
 		await this.reading.end();
 
@@ -156,7 +155,6 @@ export class RedisConsumer implements PreparedConsumer {
 		await this.pause(delayMs);
 	}
 
-	/** A read that skips the check waits only until the check is due, since a longer one would put it off. */
 	private async readOnce(free: number): Promise<void> {
 		const { dueInMs } = this.redeliveries;
 		if (dueInMs > 0) {

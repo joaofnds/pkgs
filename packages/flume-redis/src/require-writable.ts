@@ -7,7 +7,6 @@ export interface CheckedConnection {
 	info(section: string): Promise<{ toString(): string }>;
 }
 
-/** A failover can leave a connection open to the primary it demoted, which would refuse every write from then on. */
 export async function requireWritable(
 	connection: CheckedConnection,
 ): Promise<void> {
@@ -20,7 +19,6 @@ export async function requireWritable(
 		throw new ReadOnlyServerError();
 }
 
-/** The driver sets no such limit on a connection the service writes to, since it counts each write as life. */
 export async function requireWritableWithin(
 	answerWithinMs: number,
 	{

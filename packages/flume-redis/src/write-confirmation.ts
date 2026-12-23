@@ -8,7 +8,6 @@ export interface Confirmation {
 	confirmed(eventId: EventId): Promise<void>;
 }
 
-/** `WAIT` and `WAITAOF` confirm every write their connection sent before them, so the emits whose writes were answered while one is outstanding share the next. The connection sends one at a time, since each holds up everything sent after it, the check of its liveness included. */
 export class WriteConfirmation implements Confirmation {
 	private asked?: Promise<boolean>;
 	private next?: Promise<boolean>;
@@ -20,7 +19,6 @@ export class WriteConfirmation implements Confirmation {
 		if (!(await this.next)) throw new PublishUnknownError("deadline", eventId);
 	}
 
-	/** Fails with the question before it, since a connection that broke cannot confirm what it had written. */
 	private async round(): Promise<boolean> {
 		try {
 			await this.asked;

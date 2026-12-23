@@ -7,7 +7,6 @@ export interface StreamGroup {
 
 export type StreamGroups = Awaited<ReturnType<RedisConnection["xInfoGroups"]>>;
 
-/** The server's reply to a read of a deleted stream carries no code of its own. */
 export async function streamDeleted(
 	connection: RedisConnection,
 	stream: string,

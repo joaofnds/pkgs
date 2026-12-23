@@ -64,12 +64,13 @@ export class ParkingTrim {
 	}
 }
 
-/** `MULTI` does not roll back, so a trim that failed inside it on a key of another type would leave an intent that counts a message no one parked. */
 async function trimAged(
 	connection: RedisConnection,
 	subscription: SubscriptionAddress,
 	chunk: ChunkTrim,
 ): Promise<TrimmedChunk | undefined> {
+	// Without this read, a trim that fails on a key of another type would still
+	// commit an intent that counts a message no one parked.
 	const aged = await connection.xRange(
 		parkingStreamKey(subscription),
 		"-",

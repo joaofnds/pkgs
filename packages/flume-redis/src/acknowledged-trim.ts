@@ -84,12 +84,6 @@ export class AcknowledgedTrim {
 		);
 	}
 
-	/**
-	 * A held key counts as an acknowledgement after the last run, since its
-	 * holder may have read its bound before this instance's acknowledgements.
-	 * At maxmemory the server refuses the key, and the trim runs without it,
-	 * since freeing memory is what the server then needs.
-	 */
 	private async trim(): Promise<void> {
 		const claim = await claimKey(this.control, {
 			key: acknowledgedTrimKey(this.topic, this.stream),

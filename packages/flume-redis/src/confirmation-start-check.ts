@@ -8,7 +8,6 @@ export interface ControlConnection {
 	sendCommand(args: string[]): Promise<unknown>;
 }
 
-/** A replica still on its first sync is listed as connected, yet `WAIT` does not count it until it is online. Each mode also runs its confirmation command once with nothing to wait for, so a server that denies it to these credentials refuses the start rather than every confirmed emit after its write is stored. */
 export async function checkConfirmation(
 	control: ControlConnection,
 	confirm: RedisConfirmation,
@@ -21,7 +20,7 @@ export async function checkConfirmation(
 		if (new InfoReply(persistence).field("aof_enabled") !== "1")
 			throw new AppendOnlyFileRequiredError();
 
-		await control.sendCommand(["WAITAOF", "0", "0", "1"]);
+		await requirePermitted(control, ["WAITAOF", "0", "0", "1"]);
 
 		return;
 	}
@@ -33,5 +32,12 @@ export async function checkConfirmation(
 	if (connected < confirm.replicas)
 		probe.confirmUnreachable({ replicas: confirm.replicas, connected });
 
-	await control.sendCommand(["WAIT", "0", "1"]);
+	await requirePermitted(control, ["WAIT", "0", "1"]);
+}
+
+async function requirePermitted(
+	control: ControlConnection,
+	waitForNothing: string[],
+): Promise<void> {
+	await control.sendCommand(waitForNothing);
 }

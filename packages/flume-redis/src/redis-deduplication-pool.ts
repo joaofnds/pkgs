@@ -13,7 +13,6 @@ export interface RedisDeduplicationPoolOptions<Link> {
 	readonly waitLimitMs: number;
 }
 
-/** Redis keeps a `WATCH` per connection, and any `EXEC` or `UNWATCH` on it clears every key it watches, so no two emits share a link at once. */
 export class RedisDeduplicationPool<Link extends PooledLink> {
 	private readonly idle: Link[];
 	private readonly waiting = new Set<(link: Link) => void>();

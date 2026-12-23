@@ -3,7 +3,6 @@ import { WatchingConnection } from "./watching-connection";
 
 type Start = () => Promise<void>;
 
-/** Redis keeps a `WATCH` per connection, so sections run one at a time and each starts by clearing what an earlier one left. The driver also remembers a watch across a lost connection, and would refuse the next section's `EXEC` as a conflict. */
 export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 	private readonly queuedAheadOfSweepWork: Start[] = [];
 	private readonly queuedSweepWork: Start[] = [];
@@ -72,7 +71,10 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 	private async isolated<T>(
 		section: (connection: C) => Promise<T>,
 	): Promise<T> {
+		// A watch left by an earlier section, or kept by the driver over a lost
+		// connection, would abort this one.
 		await this.connection.unwatch();
+
 		return section(this.connection);
 	}
 }

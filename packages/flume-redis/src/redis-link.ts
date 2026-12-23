@@ -27,7 +27,6 @@ export interface RedisLinkOptions<Connection> {
 	readonly isPermanent: (cause: unknown) => boolean;
 }
 
-/** The driver's own redial loop can neither be ended nor awaited: a client destroyed while it dials connects all the same. */
 export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	readonly name: string;
 	readonly connection: Connection;
@@ -132,7 +131,6 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		for (const ready of this.readied) ready();
 	}
 
-	/** The driver reports a failed dial and an error of a ready connection as the same event, and neither is a loss. */
 	private lose(cause: unknown): void {
 		if (!this.established || this.connection.isReady) return;
 
@@ -183,7 +181,6 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		return connected;
 	}
 
-	/** `destroy()` does nothing to a dial whose socket is not open yet, so the dial closes its own once it opens. */
 	private async dial(ended: AbortSignal): Promise<void> {
 		const closeIfEnded = () => {
 			if (ended.aborted) this.connection.destroy();

@@ -141,20 +141,20 @@ export class RedisSettlement implements Settlement {
 
 		if ((await this.hold(entry, connection)) === "fenced") return "fenced";
 
-		// A key of another type fails the XADD without aborting the XACK.
+		// Without it, an XADD that fails on a key of another type would still let
+		// the XACK drop the message.
 		if ((await connection.type(parkingStream)) !== "stream")
 			throw this.lostParking();
 
-		// The XADD creates a stream deleted since that check. NOMKSTREAM would
-		// drop the dead letter while the XACK commits.
+		// NOMKSTREAM would drop the dead letter of a stream deleted since that
+		// check while the XACK commits.
 		const committed = await connection
 			.multi()
 			.xAdd(parkingStream, "*", { [DEAD_LETTER_FIELD]: asBuffer(frame) })
 			.xAck(stream, position.group, entry.id)
 			.set(mark, "", { PX: MARK_TTL_MS })
 			.exec()
-			.catch(unlessAborted);
-		// Only another park of this delivery writes the mark, and it settled the delivery.
+			.catch(unlessParkedMeanwhile);
 		if (committed === undefined) return "fenced";
 
 		acknowledged();
@@ -171,7 +171,7 @@ export class RedisSettlement implements Settlement {
 	}
 }
 
-function unlessAborted(cause: unknown): undefined {
+function unlessParkedMeanwhile(cause: unknown): undefined {
 	if (cause instanceof WatchError) return undefined;
 
 	throw cause;

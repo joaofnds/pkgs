@@ -46,7 +46,6 @@ export class SweepIntents {
 		private readonly transactions: SweepTransactions,
 	) {}
 
-	/** A write to the intent stream after the watch aborts the section, which then reads the intent again, so another sweep's intent costs no count. */
 	settle<Loss>(
 		{ topic, id }: SweepIntent,
 		{ find, increment }: IntentLosses<Loss>,
