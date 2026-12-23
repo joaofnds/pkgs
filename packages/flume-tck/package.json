@@ -14,7 +14,7 @@
   "scripts": {
     "typecheck": "bun check --no-script -p tsconfig.json",
     "pretest": "bun run typecheck",
-    "test": "bun test"
+    "test": "bun test --parallel=4"
   },
   "dependencies": {
     "@joaofnds/flume": "workspace:^",

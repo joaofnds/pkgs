@@ -6,6 +6,10 @@ const service =
 	command[0] === "--isolated" ? command.splice(0, 2)[1] : undefined;
 if (service !== undefined && service !== "redis" && service !== "nats")
 	throw new Error("Expected an isolated Redis or NATS service");
+const servers =
+	service && command[0] === "--servers" ? Number(command.splice(0, 2)[1]) : 1;
+if (!Number.isInteger(servers) || servers < 1)
+	throw new Error("--servers expects how many servers to start");
 const env = { ...process.env };
 const label = `pkgs.test-run=${randomUUID()}`;
 env.WORKSPACE_TEST_LABEL = label;
@@ -17,6 +21,31 @@ if (command.length === 0) {
 let exitCode = 1;
 let signalExitCode = 0;
 let child: Bun.Subprocess | undefined;
+
+async function publishedUrl(
+	service: keyof typeof ports,
+	index: number,
+): Promise<string> {
+	const port = Bun.spawn(
+		[
+			"docker",
+			"compose",
+			"port",
+			`--index=${index}`,
+			service,
+			String(ports[service]),
+		],
+		{ env, stdout: "pipe", stderr: "inherit", timeout: 5000 },
+	);
+	const [address, status] = await Promise.all([
+		new Response(port.stdout).text(),
+		port.exited,
+	]);
+	if (status !== 0 || !/^127\.0\.0\.1:\d+$/.test(address.trim()))
+		throw new Error("Each isolated server must publish one loopback port");
+
+	return `${service}://${address.trim()}`;
+}
 
 function interrupt(signal: "SIGINT" | "SIGTERM") {
 	signalExitCode = signal === "SIGINT" ? 130 : 143;
@@ -62,7 +91,16 @@ process.on("SIGTERM", () => interrupt("SIGTERM"));
 
 try {
 	child = Bun.spawn(
-		["docker", "compose", "up", "-d", "--wait", "--wait-timeout", "60"],
+		[
+			"docker",
+			"compose",
+			"up",
+			"-d",
+			"--wait",
+			"--wait-timeout",
+			"60",
+			...(service ? [`--scale=${service}=${servers}`] : []),
+		],
 		{
 			env,
 			stdout: "inherit",
@@ -73,24 +111,12 @@ try {
 	);
 	exitCode = await child.exited;
 	if (service && exitCode === 0 && signalExitCode === 0) {
-		child = Bun.spawn(
-			["docker", "compose", "port", service, String(ports[service])],
-			{
-				env,
-				stdout: "pipe",
-				stderr: "inherit",
-				timeout: 5000,
-			},
+		const urls = await Promise.all(
+			Array.from({ length: servers }, (_, i) => publishedUrl(service, i + 1)),
 		);
-		const [address, status] = await Promise.all([
-			new Response(child.stdout as ReadableStream).text(),
-			child.exited,
-		]);
-		if (status !== 0 || !/^127\.0\.0\.1:\d+$/.test(address.trim()))
-			throw new Error("The isolated broker must publish one loopback port");
-		env.WORKSPACE_TEST_BROKER_URL = `${service}://${address.trim()}`;
+		env.WORKSPACE_TEST_BROKER_URLS = urls.join(" ");
 		console.log(
-			`Test fixture ${env.COMPOSE_PROJECT_NAME} at ${env.WORKSPACE_TEST_BROKER_URL}`,
+			`Test fixture ${env.COMPOSE_PROJECT_NAME} at ${env.WORKSPACE_TEST_BROKER_URLS}`,
 		);
 	}
 	if (exitCode === 0 && signalExitCode === 0) {

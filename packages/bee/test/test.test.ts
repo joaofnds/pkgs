@@ -24,7 +24,7 @@ describe(BeeModule.name, () => {
 	let testing: BeeTesting;
 
 	beforeAll(async () => {
-		const redis = new URL(String(process.env.WORKSPACE_TEST_BROKER_URL));
+		const redis = new URL(String(process.env.WORKSPACE_TEST_BROKER_URLS));
 		const module = await Test.createTestingModule({
 			imports: [
 				EventEmitterModule.forRoot({ wildcard: true }),
