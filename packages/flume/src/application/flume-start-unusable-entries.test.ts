@@ -13,6 +13,7 @@ import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
+import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
 describe(Flume, () => {
 	let server: FakeServer;
@@ -145,7 +146,7 @@ describe(Flume, () => {
 					await flume.start();
 					retireSubscription(server, "charge");
 
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 					expect([charge.state, audit.state]).toEqual([
 						retired,
@@ -161,9 +162,9 @@ describe(Flume, () => {
 					);
 					await flume.start();
 					retireSubscription(server, "charge");
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 					expect(probe.subscriptionEndings).toHaveLength(1);
 				});
@@ -177,7 +178,7 @@ describe(Flume, () => {
 					await flume.start();
 					retireSubscription(server, "charge");
 
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 					expect({
 						gaps: probe.gapCalls,
@@ -198,7 +199,7 @@ describe(Flume, () => {
 					await flume.start();
 					retireTopic(server, "orders");
 
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 					expect([charge.state, audit.state]).toEqual([retired, retired]);
 				});
@@ -212,7 +213,7 @@ describe(Flume, () => {
 					await flume.start();
 					retireTopic(server, "orders");
 
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 					expect(charge.state).toEqual(retired);
 				});

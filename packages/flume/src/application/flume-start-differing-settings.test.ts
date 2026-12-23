@@ -23,6 +23,7 @@ import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
+import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
 describe(Flume, () => {
 	const SHORTEST_REREAD_MS = 48_000;
@@ -313,7 +314,7 @@ describe(Flume, () => {
 						ordersWith(["charge"], { retry: { maxAttempts: 7 } }),
 					);
 
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 					expect(flume.status().drift).toEqual([]);
 				});
@@ -329,7 +330,7 @@ describe(Flume, () => {
 					await deployment.reconciled(
 						ordersWith(["charge"], { retry: { maxAttempts: 2 } }),
 					);
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 					await flume.emit("orders", "one");
 					await broker.idle();
@@ -369,7 +370,7 @@ describe(Flume, () => {
 						ordersWith(["charge"], { retry: { maxAttempts: 3 } }),
 					);
 
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 					expect(flume.status().drift).toEqual([
 						chargeAttemptsDrift({ declared: 7, actual: 3 }),
@@ -385,8 +386,8 @@ describe(Flume, () => {
 						ordersWith(["charge"], { retry: { maxAttempts: 3 } }),
 					);
 
-					await elapse(clock, 60_000);
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 					expect(probe.topologyDrifts).toEqual([
 						chargeAttemptsDrift({ declared: 7, actual: 3 }),
@@ -404,7 +405,7 @@ describe(Flume, () => {
 							subscription: "charge",
 						});
 
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 						expect(probe.topologyRereadFailures).toEqual([
 							{
@@ -429,7 +430,7 @@ describe(Flume, () => {
 							subscription: "charge",
 						});
 
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 						expect(flume.status().drift).toEqual([
 							chargeAttemptsDrift({ declared: 7, actual: 3 }),
@@ -446,7 +447,7 @@ describe(Flume, () => {
 							subscription: "charge",
 						});
 
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 						expect(health.state).toEqual({ status: "running" });
 					});
@@ -463,7 +464,7 @@ describe(Flume, () => {
 							topic: "orders",
 						});
 
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 						expect(probe.topologyRereadFailures).toEqual([
 							{
@@ -488,7 +489,7 @@ describe(Flume, () => {
 							topic: "orders",
 						});
 
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 						expect(flume.status().drift).toEqual([]);
 					});
@@ -549,7 +550,7 @@ describe(Flume, () => {
 							subscription: "charge",
 						});
 
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 						expect(flume.status().drift).toEqual([
 							chargeAttemptsDrift({ declared: 7, actual: 3 }),
@@ -581,7 +582,7 @@ describe(Flume, () => {
 							subscription: "charge",
 						});
 
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 					});
 
 					it("ends that subscription with reason refused and the refusal", () => {
@@ -601,8 +602,8 @@ describe(Flume, () => {
 					});
 
 					it("reports the end once, however many re-reads are refused after it", async () => {
-						await elapse(clock, 60_000);
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 						expect(probe.subscriptionEndings).toHaveLength(1);
 					});
@@ -625,11 +626,11 @@ describe(Flume, () => {
 							new TopologyReadRefusedError("permission"),
 							{ topic: "orders", subscription: "charge" },
 						);
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 						broker.restoreEntryReads();
 						await deployment.startedOwnerOf("orders");
 
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 						expect(
 							server.inspectPosition(ordersSubscription("charge")).kind,
@@ -664,7 +665,7 @@ describe(Flume, () => {
 						await flume.start();
 						broker.failEntryReadsWith(refusal, { topic: "orders" });
 
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 					});
 
 					it("ends every subscription on that topic", () => {

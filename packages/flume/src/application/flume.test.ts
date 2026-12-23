@@ -15,6 +15,7 @@ import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
+import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
@@ -298,7 +299,7 @@ describe(Flume, () => {
 				(owner) => owner.topic("orders", { retention: AgedOrders.RETENTION }),
 				{ namespace: "orders" },
 			);
-			await elapse(clock, 60_000);
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 			aged.serverClock.set(new Date(startedAt.getTime() - nearAgeMs));
 
 			await aged.emitAndFail();

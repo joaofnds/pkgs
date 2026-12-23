@@ -26,6 +26,7 @@ import { RetentionSweeper } from "./retention-sweeper";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
+const SWEEP_DUE_MS = 4_800;
 const NONE_EXPIRED = { expired: 0, unknown: 0 };
 const NONE_LOST: GapTotals = {
 	neverDelivered: { count: 0, bound: "exact" },
@@ -78,13 +79,15 @@ describe(RetentionSweeper, () => {
 	});
 
 	it("sweeps the parking of each subscription the topic's index lists, at its recorded parking age before server time", async () => {
-		const charge = ordersSubscription("charge", { parkingAgeMs: HOUR_MS });
-		const refund = ordersSubscription("refund", { parkingAgeMs: 2 * HOUR_MS });
-		recordSubscription(server, charge);
-		recordSubscription(server, refund);
+		const charged = ordersSubscription("charge", { parkingAgeMs: HOUR_MS });
+		const refunded = ordersSubscription("refund", {
+			parkingAgeMs: 2 * HOUR_MS,
+		});
+		recordSubscription(server, charged);
+		recordSubscription(server, refunded);
 		sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-		await elapse(clock, 4_800);
+		await elapse(clock, SWEEP_DUE_MS);
 
 		const serverNowMs =
 			clock.now().getTime() + SweepingInstance.SERVER_AHEAD_MS;
@@ -92,11 +95,11 @@ describe(RetentionSweeper, () => {
 		expect(store.sweeps.map(({ parkings }) => parkings)).toEqual([
 			[
 				{
-					subscription: new SubscriptionAddress(charge),
+					subscription: new SubscriptionAddress(charged),
 					cutoffServerMs: serverNowMs - HOUR_MS,
 				},
 				{
-					subscription: new SubscriptionAddress(refund),
+					subscription: new SubscriptionAddress(refunded),
 					cutoffServerMs: serverNowMs - 2 * HOUR_MS,
 				},
 			],
@@ -120,7 +123,7 @@ describe(RetentionSweeper, () => {
 		server.createEntry({ kind: "subscription", subscription: charge }, entry);
 		sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-		await elapse(clock, 4_800);
+		await elapse(clock, SWEEP_DUE_MS);
 
 		expect(store.sweeps.map(({ parkings }) => parkings)).toEqual([[]]);
 	});
@@ -129,7 +132,7 @@ describe(RetentionSweeper, () => {
 		server.seedIndexMember(charge);
 		sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-		await elapse(clock, 4_800);
+		await elapse(clock, SWEEP_DUE_MS);
 
 		expect(store.sweeps.map(({ parkings }) => parkings)).toEqual([[]]);
 	});
@@ -142,7 +145,7 @@ describe(RetentionSweeper, () => {
 		store.expireOnSweep(expiries);
 		sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-		await elapse(clock, 4_800);
+		await elapse(clock, SWEEP_DUE_MS);
 
 		expect(sweeping.expired).toEqual(expiries);
 	});
@@ -153,7 +156,7 @@ describe(RetentionSweeper, () => {
 			draw: "at its shortest",
 			maxAgeMs: MINUTE_MS,
 			fraction: 0,
-			periodMs: 4_800,
+			periodMs: SWEEP_DUE_MS,
 		},
 		{
 			share: "a tenth of a short age",
@@ -197,8 +200,8 @@ describe(RetentionSweeper, () => {
 	it("sweeps again each period", async () => {
 		sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-		await elapse(clock, 4_800);
-		await elapse(clock, 4_800);
+		await elapse(clock, SWEEP_DUE_MS);
+		await elapse(clock, SWEEP_DUE_MS);
 
 		expect(store.sweeps).toHaveLength(2);
 	});
@@ -213,7 +216,7 @@ describe(RetentionSweeper, () => {
 		await nextTurn();
 		store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
 
-		await elapse(clock, 4_800);
+		await elapse(clock, SWEEP_DUE_MS);
 
 		expect(started.gaps()).toEqual([
 			{ subscription: charge, totals, parked: NONE_EXPIRED },
@@ -228,7 +231,7 @@ describe(RetentionSweeper, () => {
 		await nextTurn();
 		store.holdBacklog(backlog);
 
-		await elapse(clock, 4_800);
+		await elapse(clock, SWEEP_DUE_MS);
 
 		expect(started.backlog()).toEqual(backlog);
 	});
@@ -294,7 +297,7 @@ describe(RetentionSweeper, () => {
 		store.countOnSweep(swept);
 		sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-		await elapse(clock, 4_800);
+		await elapse(clock, SWEEP_DUE_MS);
 
 		expect(sweeping.counted).toEqual(swept);
 	});
@@ -303,7 +306,7 @@ describe(RetentionSweeper, () => {
 		const release = Promise.withResolvers<void>();
 		store.holdUntil(release.promise);
 		sweeping.sweepOrdersKeptFor(MINUTE_MS);
-		await elapse(clock, 4_800);
+		await elapse(clock, SWEEP_DUE_MS);
 		const [running] = store.sweeps;
 
 		await elapse(clock, 5_999);
@@ -320,7 +323,7 @@ describe(RetentionSweeper, () => {
 		const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
 		started.govern(windowSettings(MINUTE_MS));
-		await elapse(clock, 4_800);
+		await elapse(clock, SWEEP_DUE_MS);
 
 		expect(store.sweeps).toHaveLength(1);
 	});
@@ -329,10 +332,10 @@ describe(RetentionSweeper, () => {
 		const started = sweeping.sweeper(0);
 		started.start();
 		started.govern(windowSettings(MINUTE_MS, [orders]));
-		await elapse(clock, 4_800);
+		await elapse(clock, SWEEP_DUE_MS);
 
 		started.govern(windowSettings(MINUTE_MS, [refunds]));
-		await elapse(clock, 4_800);
+		await elapse(clock, SWEEP_DUE_MS);
 
 		expect(store.sweeps.map(({ topic }) => topic.name)).toEqual([
 			"orders",
@@ -374,7 +377,7 @@ describe(RetentionSweeper, () => {
 			await nextTurn();
 			store.failGapsWith(refused);
 
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(sweeping.failures).toEqual([{ topic: orders, cause: refused }]);
 		});
@@ -392,7 +395,7 @@ describe(RetentionSweeper, () => {
 			await nextTurn();
 			store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
 
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(started.gaps()).toEqual([
 				{ subscription: charge, totals, parked: NONE_EXPIRED },
@@ -404,8 +407,8 @@ describe(RetentionSweeper, () => {
 			store.failWith(refused);
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-			await elapse(clock, 4_800);
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect({
 				failures: sweeping.failures,
@@ -426,8 +429,8 @@ describe(RetentionSweeper, () => {
 			store.failWith(refused);
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-			await elapse(clock, 4_800);
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect({
 				failures: sweeping.failures,
@@ -449,10 +452,10 @@ describe(RetentionSweeper, () => {
 			};
 			store.failWith(new SweepRefusedError({ reason: "permission" }));
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(started.gaps()).toEqual([
 				{ subscription: charge, totals, parked: NONE_EXPIRED },
@@ -465,8 +468,8 @@ describe(RetentionSweeper, () => {
 			started.govern(windowSettings(MINUTE_MS, [orders, refunds]));
 			started.start();
 
-			await elapse(clock, 4_800);
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(store.sweeps.map(({ topic }) => topic.name)).toEqual([
 				"orders",
@@ -483,8 +486,8 @@ describe(RetentionSweeper, () => {
 			store.failWith(refused);
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-			await elapse(clock, 4_800);
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect({
 				failures: sweeping.failures,
@@ -556,7 +559,7 @@ describe(RetentionSweeper, () => {
 				await started.lost(charge, "messages");
 				store.restoreLosses();
 
-				await elapse(clock, 4_800);
+				await elapse(clock, SWEEP_DUE_MS);
 
 				expect({
 					losses: store.losses.length,
@@ -578,11 +581,11 @@ describe(RetentionSweeper, () => {
 				store.failLossesWith(refused);
 				const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 				await started.lost(charge, "messages");
-				await elapse(clock, 4_800);
+				await elapse(clock, SWEEP_DUE_MS);
 				store.restoreLosses();
 
-				await elapse(clock, 4_800);
-				await elapse(clock, 4_800);
+				await elapse(clock, SWEEP_DUE_MS);
+				await elapse(clock, SWEEP_DUE_MS);
 
 				expect({
 					losses: store.losses.length,
@@ -601,7 +604,7 @@ describe(RetentionSweeper, () => {
 			store.holdUntil(release.promise);
 			store.failWith(new Error("closed"));
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			started.stop();
 			release.resolve();
@@ -617,7 +620,7 @@ describe(RetentionSweeper, () => {
 			const release = Promise.withResolvers<void>();
 			store.holdUntil(release.promise);
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			started.stop();
 			const drained = started.drained(new AbortController().signal);
@@ -646,7 +649,7 @@ describe(RetentionSweeper, () => {
 		it("rejects with its signal's reason once the signal aborts while a sweep is in progress", async () => {
 			store.holdUntil(new Promise<void>(() => {}));
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 			const deadline = new AbortController();
 			const exceeded = new Error("stop deadline");
 
@@ -669,7 +672,7 @@ describe(RetentionSweeper, () => {
 
 		it("leaves no timer behind", async () => {
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			started.stop();
 
@@ -680,7 +683,7 @@ describe(RetentionSweeper, () => {
 			const release = Promise.withResolvers<void>();
 			store.holdUntil(release.promise);
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			started.stop();
 			release.resolve();

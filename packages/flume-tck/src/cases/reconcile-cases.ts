@@ -2,6 +2,7 @@ import { DeliveryMode, Retention, RetryPolicy } from "@joaofnds/flume";
 import {
 	DECLARATION_REREAD_PERIOD_MS,
 	DEFAULT_DEDUPLICATION_WINDOW_MS,
+	DEFAULT_LEASE_MS,
 	DEFAULT_MAX_ATTEMPTS,
 	DEFAULT_PARKING_AGE_MS,
 	FakeClock,
@@ -139,7 +140,7 @@ export const reconcileCases = {
 					...first,
 					settings: {
 						delivery: "competing",
-						leaseMs: 30_000,
+						leaseMs: DEFAULT_LEASE_MS,
 						maxAttempts: 8,
 						parkingAgeMs: DEFAULT_PARKING_AGE_MS,
 					},
@@ -291,7 +292,7 @@ export const reconcileCases = {
 					outcome: "TopologyMismatchError: delivery",
 					settings: {
 						delivery: "competing",
-						leaseMs: 30_000,
+						leaseMs: DEFAULT_LEASE_MS,
 						maxAttempts: DEFAULT_MAX_ATTEMPTS,
 						parkingAgeMs: DEFAULT_PARKING_AGE_MS,
 					},

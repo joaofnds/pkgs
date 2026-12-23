@@ -19,6 +19,7 @@ import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
+import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
 describe(Flume, () => {
 	const SHORTEST_REREAD_MS = 48_000;
@@ -80,7 +81,7 @@ describe(Flume, () => {
 				await flume.start();
 				await deployment.startedOwnerOf("orders");
 
-				await elapse(clock, 60_000);
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 				expect([
 					health.state,
@@ -108,10 +109,10 @@ describe(Flume, () => {
 					new RecordingHandler(),
 				);
 				await flume.start();
-				await elapse(clock, 60_000);
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 				await deployment.startedOwnerOf("orders");
 
-				await elapse(clock, 60_000);
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 				expect(health.state).toEqual({ status: "running" });
 			});
@@ -139,7 +140,7 @@ describe(Flume, () => {
 						topic: "orders",
 					});
 
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 					expect(probe.topologyRereadFailures).toEqual([
 						{
@@ -171,7 +172,7 @@ describe(Flume, () => {
 						topic: "orders",
 					});
 
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 					expect(health.state).toEqual({ status: "starting" });
 				});
@@ -228,7 +229,7 @@ describe(Flume, () => {
 					);
 					broker.failEntryReadsWith(refusal, { topic: "orders" });
 
-					await elapse(clock, 60_000);
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 					expect({
 						failures: probe.topologyRereadFailures,
@@ -335,7 +336,7 @@ describe(Flume, () => {
 						await flume.start();
 						await auditOwner(deployment, Retention.DEFAULT);
 
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 						expect(archiving.state).toEqual({
 							status: "terminal",
@@ -360,7 +361,7 @@ describe(Flume, () => {
 						await auditOwner(deployment, Retention.DEFAULT);
 						await deployment.startedOwnerOf("orders");
 
-						await elapse(clock, 60_000);
+						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 						expect(charging.state).toEqual({ status: "running" });
 					});
