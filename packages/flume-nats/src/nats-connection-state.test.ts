@@ -61,6 +61,7 @@ describe(NatsConnectionState, () => {
 	it("reports one outage once, though the driver reports a disconnect for each dial the server refused and a reconnect for each of those", async () => {
 		await feed.push(disconnect);
 		await feed.push(disconnect);
+
 		await feed.push(reconnect);
 		await feed.push(reconnect);
 

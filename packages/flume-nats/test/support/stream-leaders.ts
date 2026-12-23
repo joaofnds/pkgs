@@ -4,11 +4,11 @@ import {
 	NatsClusterServer,
 	pollUntil,
 } from "@joaofnds/flume-test-support";
-import { JetStreamManager } from "@nats-io/jetstream";
-import { NatsConnection, TimeoutError } from "@nats-io/transport-node";
+import { TimeoutError } from "@nats-io/transport-node";
 import { ConsumerListIncompleteError } from "../../src/consumer-list-incomplete-error";
 import { isApiError } from "../../src/jetstream-answers";
 import { listedConsumers } from "../../src/listed-consumers";
+import { JetStreamInspector } from "./jetstream-inspector";
 
 /** How long the cluster may take to elect new leaders, one of its servers missing. An election took 5 to 13 s on this cluster when measured. */
 const ELECTED_WITHIN_MS = 20_000;
@@ -21,25 +21,14 @@ interface StepDownReply {
 }
 
 export class StreamLeaders {
-	private readonly connection: NatsConnection;
-	private readonly manager: JetStreamManager;
-	private readonly stream: string;
-	private readonly clock: Clock;
-
-	constructor(props: {
-		readonly connection: NatsConnection;
-		readonly manager: JetStreamManager;
-		readonly stream: string;
-		readonly clock: Clock;
-	}) {
-		this.connection = props.connection;
-		this.manager = props.manager;
-		this.stream = props.stream;
-		this.clock = props.clock;
-	}
+	constructor(
+		private readonly inspector: JetStreamInspector,
+		private readonly stream: string,
+		private readonly clock: Clock,
+	) {}
 
 	async streamLeader(): Promise<NatsClusterServer> {
-		const info = await this.manager.streams.info(this.stream);
+		const info = await this.inspector.manager.streams.info(this.stream);
 		return clusterServer(info.cluster?.leader);
 	}
 
@@ -48,7 +37,7 @@ export class StreamLeaders {
 			api: `STREAM.LEADER.STEPDOWN.${this.stream}`,
 			server,
 			leader: async () => {
-				const info = await this.manager.streams.info(this.stream);
+				const info = await this.inspector.manager.streams.info(this.stream);
 				return info.cluster?.leader;
 			},
 		});
@@ -62,7 +51,10 @@ export class StreamLeaders {
 			api: `CONSUMER.LEADER.STEPDOWN.${this.stream}.${consumer}`,
 			server,
 			leader: async () => {
-				const info = await this.manager.consumers.info(this.stream, consumer);
+				const info = await this.inspector.manager.consumers.info(
+					this.stream,
+					consumer,
+				);
 				return info.cluster?.leader;
 			},
 		});
@@ -71,7 +63,10 @@ export class StreamLeaders {
 	async gather(): Promise<NatsClusterServer> {
 		const leader = await this.streamLeader();
 
-		for (const { name } of await listedConsumers(this.connection, this.stream))
+		for (const { name } of await listedConsumers(
+			this.inspector.connection,
+			this.stream,
+		))
 			await this.moveConsumer(name, leader);
 
 		return leader;
@@ -98,9 +93,11 @@ export class StreamLeaders {
 	}
 
 	private async current(): Promise<(string | undefined)[]> {
-		const info = await answered(() => this.manager.streams.info(this.stream));
+		const info = await answered(() =>
+			this.inspector.manager.streams.info(this.stream),
+		);
 		const consumers = await answered(() =>
-			listedConsumers(this.connection, this.stream),
+			listedConsumers(this.inspector.connection, this.stream),
 		);
 		if (consumers === undefined) return [undefined];
 
@@ -122,7 +119,7 @@ export class StreamLeaders {
 		if ((await leader()) === server) return;
 
 		const reply = (
-			await this.connection.request(
+			await this.inspector.connection.request(
 				`$JS.API.${api}`,
 				JSON.stringify({ placement: { preferred: server } }),
 			)

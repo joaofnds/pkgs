@@ -1,0 +1,695 @@
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "bun:test";
+import {
+	Broker,
+	InvalidFlumeConfigurationError,
+	RedrivenEntries,
+	Topic,
+	TopologyLostError,
+	TopologyReadRefusedError,
+	TopologyWriteRefusedError,
+} from "@joaofnds/flume";
+import { Declarer, FakeClock } from "@joaofnds/flume/testing";
+import { FaultProxy } from "@joaofnds/flume-test-support";
+import { NatsBroker } from "../src/nats-broker";
+import { TOPOLOGY_STREAM } from "../src/nats-names";
+import {
+	IN_PROCESS_RETRY_DELAY_MS,
+	PUBLISH_REQUEST_TIMEOUT_MS,
+} from "../src/repeated-while-in-process";
+import { brokerUrl } from "./broker-url";
+import { rejectionOf } from "./rejection-of";
+import { asUser } from "./support/as-user";
+import { cutOff } from "./support/cut-off";
+import { declaration } from "./support/declaration";
+import { frameMover } from "./support/frame-mover";
+import { inProcessAnswers } from "./support/in-process-answers";
+import { JetStreamInspector } from "./support/jetstream-inspector";
+import { labelPrintOf } from "./support/label-print-of";
+import { labelPrintStreams } from "./support/label-print-streams";
+import { movedUntilEmpty } from "./support/moved-until-empty";
+import { movingOnly } from "./support/moving-only";
+import { OpenedBrokers } from "./support/opened-brokers";
+import { storedAtMs } from "./support/stored-at-ms";
+import { SubscriptionStreams } from "./support/subscription-streams";
+import { uniqueTestTopic } from "./support/unique-test-topic";
+import { untilWaitingPast } from "./support/until-waiting-past";
+
+const unbounded = new AbortController().signal;
+
+describe(NatsBroker, () => {
+	const brokers = new OpenedBrokers();
+	let inspector: JetStreamInspector;
+
+	beforeAll(async () => {
+		inspector = await JetStreamInspector.connect();
+	});
+
+	afterAll(() => inspector.close());
+
+	afterEach(() => brokers.close());
+
+	describe("parking listing", () => {
+		it("lists a page of the subscription's entries oldest first after a listed position, each at its sequence, skipping a sibling's", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const broker = await brokers.connect();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const own = labelPrintStreams(inspector, token);
+			const sibling = new SubscriptionStreams(inspector, {
+				topic: token,
+				subscription: "shipping.label_void",
+			});
+			const [first] = await own.park("first");
+			await sibling.park("sibling");
+			const [second] = await own.park("second");
+			await sibling.park("sibling");
+			const [third] = await own.park("third", "fourth");
+
+			const page = await broker.parking.list(
+				labelPrintOf(topic),
+				{ limit: 2, after: first },
+				unbounded,
+			);
+
+			expect(page).toEqual([
+				{
+					kind: "frame",
+					position: second,
+					frame: new TextEncoder().encode("second"),
+				},
+				{
+					kind: "frame",
+					position: third,
+					frame: new TextEncoder().encode("third"),
+				},
+			]);
+		});
+
+		it("lists nothing for a topic with no parking stream", async () => {
+			const broker = await brokers.connect();
+
+			const page = await broker.parking.list(
+				labelPrintOf(uniqueTestTopic().topic),
+				{ limit: 10 },
+				unbounded,
+			);
+
+			expect(page).toEqual([]);
+		});
+
+		it("lists the entries of a parking stream another writer created without direct reads", async () => {
+			const { topic, token } = uniqueTestTopic();
+			await inspector.manager.streams.add({
+				name: `flume__${token}__park`,
+				subjects: [`flume.p.${token}.>`],
+				allow_direct: false,
+			});
+			const broker = await brokers.connect();
+			const [position] = await labelPrintStreams(inspector, token).park(
+				"parked",
+			);
+
+			const page = await broker.parking.list(
+				labelPrintOf(topic),
+				{ limit: 10 },
+				unbounded,
+			);
+
+			expect(page).toEqual([
+				{
+					kind: "frame",
+					position,
+					frame: new TextEncoder().encode("parked"),
+				},
+			]);
+		});
+
+		it("rejects with its signal's reason once the signal aborts, reading no further", async () => {
+			const { topic } = uniqueTestTopic();
+			const broker = await brokers.connect();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const reason = new Error("the operator cancelled the listing");
+
+			const refusal = await rejectionOf(
+				broker.parking.list(
+					labelPrintOf(topic),
+					{ limit: 10 },
+					AbortSignal.abort(reason),
+				),
+			);
+
+			expect(refusal).toBe(reason);
+		});
+
+		it.each([
+			["not a sequence", "next"],
+			["zero", "0"],
+			["a sequence with a leading zero", "01"],
+			["a sequence whose successor the client cannot read", "9007199254740991"],
+		])("refuses an after that is %s", async (_, after) => {
+			const broker = await brokers.connect();
+
+			const refusal = await rejectionOf(
+				broker.parking.list(
+					labelPrintOf(uniqueTestTopic().topic),
+					{ limit: 10, after },
+					unbounded,
+				),
+			);
+
+			expect(refusal).toEqual(
+				new InvalidFlumeConfigurationError({
+					field: "parked.after",
+					requirement: "a position a listing returned",
+				}),
+			);
+		});
+
+		it("refuses as permission when its user may not read the parking stream, keeping the server's error", async () => {
+			const { topic } = uniqueTestTopic();
+			await new Declarer((await brokers.connect()).topology).declare(
+				declaration(topic),
+			);
+			const broker = await brokers.connect({
+				authenticator: asUser("noparking"),
+			});
+
+			const refusal = await rejectionOf(
+				broker.parking.list(labelPrintOf(topic), { limit: 10 }, unbounded),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "permission",
+					cause: expect.any(Error),
+				}),
+			);
+		});
+
+		it("refuses as disconnected while the server is unreachable", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await brokers.connect({ servers: [proxy.url] });
+			await cutOff(broker, proxy);
+
+			const refusal = await rejectionOf(
+				broker.parking.list(
+					labelPrintOf(uniqueTestTopic().topic),
+					{ limit: 10 },
+					unbounded,
+				),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				}),
+			);
+		});
+	});
+
+	describe("parking redrive", () => {
+		let topic: Topic;
+		let token: string;
+		let broker: Broker;
+		let labelPrint: SubscriptionStreams;
+
+		beforeEach(async () => {
+			({ topic, token } = uniqueTestTopic());
+			broker = await brokers.connect();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			labelPrint = labelPrintStreams(inspector, token);
+		});
+
+		it("moves the page's chosen entries oldest first onto the subscription's redrive subject and deletes them from its parking", async () => {
+			await labelPrint.park("first", "second", "third");
+			const [, second] = await broker.parking.list(
+				labelPrintOf(topic),
+				{ limit: 2 },
+				unbounded,
+			);
+
+			const outcome = await broker.parking.redrive(
+				labelPrintOf(topic),
+				{ limit: 2 },
+				frameMover,
+				unbounded,
+			);
+
+			expect({
+				outcome,
+				redriven: await labelPrint.redriven(),
+				parked: await labelPrint.parked(),
+			}).toEqual({
+				outcome: { moved: 2, skipped: [], last: second.position },
+				redriven: ["first", "second"],
+				parked: ["third"],
+			});
+		});
+
+		it("leaves a sibling subscription's parked entries in place", async () => {
+			await labelPrint.park("first");
+			const labelVoid = new SubscriptionStreams(inspector, {
+				topic: token,
+				subscription: "shipping.label_void",
+			});
+			await labelVoid.park("sibling");
+
+			await broker.parking.redrive(
+				labelPrintOf(topic),
+				{ limit: 10 },
+				frameMover,
+				unbounded,
+			);
+
+			expect(await labelVoid.parked()).toEqual(["sibling"]);
+		});
+
+		it("leaves an entry its rules skip parked and returns it", async () => {
+			await labelPrint.park("poison", "healthy");
+			const [, healthy] = await broker.parking.list(
+				labelPrintOf(topic),
+				{ limit: 2 },
+				unbounded,
+			);
+
+			const outcome = await broker.parking.redrive(
+				labelPrintOf(topic),
+				{ limit: 10 },
+				movingOnly("healthy"),
+				unbounded,
+			);
+
+			expect({ outcome, parked: await labelPrint.parked() }).toEqual({
+				outcome: {
+					moved: 1,
+					skipped: [
+						expect.objectContaining({
+							kind: "frame",
+							frame: new TextEncoder().encode("poison"),
+						}),
+					],
+					last: healthy.position,
+				},
+				parked: ["poison"],
+			});
+		});
+
+		it("starts after the listed position it is given", async () => {
+			await labelPrint.park("first", "second", "third");
+			const [first] = await broker.parking.list(
+				labelPrintOf(topic),
+				{ limit: 1 },
+				unbounded,
+			);
+
+			await broker.parking.redrive(
+				labelPrintOf(topic),
+				{ limit: 1, after: first.position },
+				frameMover,
+				unbounded,
+			);
+
+			expect({
+				redriven: await labelPrint.redriven(),
+				parked: await labelPrint.parked(),
+			}).toEqual({ redriven: ["second"], parked: ["first", "third"] });
+		});
+
+		it("checks its rules against the subscription's record entries as the server holds them", async () => {
+			await labelPrint.park("first");
+			const checked: RedrivenEntries[] = [];
+
+			await broker.parking.redrive(
+				labelPrintOf(topic),
+				{ limit: 10 },
+				{
+					...frameMover,
+					admit: (entries) => {
+						checked.push(entries);
+					},
+				},
+				unbounded,
+			);
+
+			expect(checked).toEqual([
+				{
+					topic: await broker.topology.readEntry({ kind: "topic", topic }),
+					subscription: await broker.topology.readEntry({
+						kind: "subscription",
+						subscription: labelPrintOf(topic),
+					}),
+				},
+			]);
+		});
+
+		it("moves nothing when its rules refuse the entries, rejecting with their refusal", async () => {
+			await labelPrint.park("first");
+			const refused = new Error("retired");
+
+			const refusal = await rejectionOf(
+				broker.parking.redrive(
+					labelPrintOf(topic),
+					{ limit: 10 },
+					{
+						...frameMover,
+						admit: () => {
+							throw refused;
+						},
+					},
+					unbounded,
+				),
+			);
+
+			expect({
+				refusal,
+				redriven: await labelPrint.redriven(),
+				parked: await labelPrint.parked(),
+			}).toEqual({ refusal: refused, redriven: [], parked: ["first"] });
+		});
+
+		it("moves each entry once while other brokers redrive the same parking", async () => {
+			const frames = Array.from({ length: 30 }, (_, i) => `frame ${i}`);
+			await labelPrint.park(...frames);
+			const others = await Promise.all([
+				brokers.connect(),
+				brokers.connect(),
+				brokers.connect(),
+			]);
+
+			const moved = await Promise.all(
+				others.map((other) => movedUntilEmpty(other, labelPrintOf(topic))),
+			);
+
+			expect({
+				moved: moved.reduce((sum, count) => sum + count, 0),
+				redriven: (await labelPrint.redriven()).toSorted(),
+				parked: await labelPrint.parked(),
+			}).toEqual({
+				moved: frames.length,
+				redriven: frames.toSorted(),
+				parked: [],
+			});
+		});
+
+		it("deletes an entry an interrupted redrive already sent without sending it again", async () => {
+			await labelPrint.park("first");
+			const park = `flume__${token}__park`;
+			const [entry] = await broker.parking.list(
+				labelPrintOf(topic),
+				{ limit: 1 },
+				unbounded,
+			);
+			const parkedAt = await storedAtMs(
+				inspector.manager,
+				park,
+				Number(entry.position),
+			);
+			await labelPrint.redrive(
+				"first",
+				`redrive:${park}@${parkedAt}:${entry.position}`,
+			);
+
+			const outcome = await broker.parking.redrive(
+				labelPrintOf(topic),
+				{ limit: 10 },
+				frameMover,
+				unbounded,
+			);
+
+			expect({
+				outcome,
+				redriven: await labelPrint.redriven(),
+				parked: await labelPrint.parked(),
+			}).toEqual({
+				outcome: { moved: 0, skipped: [], last: entry.position },
+				redriven: ["first"],
+				parked: [],
+			});
+		});
+
+		it("moves an entry another redrive is still sending once the server has decided on it", async () => {
+			const clock = new FakeClock();
+			const redriver = await brokers.connect({ clock });
+			await labelPrint.park("first");
+			const config = await inspector.streamConfig(`flume__${token}__redrive`);
+			await inspector.manager.streams.delete(config.name);
+			const answers = await inProcessAnswers(
+				`flume.r.${token}.shipping.label_print`,
+			);
+			const idle = clock.pendingTimers;
+
+			const moving = redriver.parking.redrive(
+				labelPrintOf(topic),
+				{ limit: 10 },
+				frameMover,
+				unbounded,
+			);
+			await untilWaitingPast(idle, clock);
+			await answers[Symbol.asyncDispose]();
+			await inspector.manager.streams.add(config);
+			clock.advance(2 * IN_PROCESS_RETRY_DELAY_MS);
+
+			expect({
+				outcome: await moving,
+				redriven: await labelPrint.redriven(),
+				parked: await labelPrint.parked(),
+			}).toEqual({
+				outcome: { moved: 1, skipped: [], last: "1" },
+				redriven: ["first"],
+				parked: [],
+			});
+		});
+
+		it("refuses an entry another redrive is still sending after 10 s, leaving it parked", async () => {
+			const clock = new FakeClock();
+			const redriver = await brokers.connect({ clock });
+			await labelPrint.park("first");
+			await inspector.manager.streams.delete(`flume__${token}__redrive`);
+			await using _ = await inProcessAnswers(
+				`flume.r.${token}.shipping.label_print`,
+			);
+			const idle = clock.pendingTimers;
+
+			const refusal = rejectionOf(
+				redriver.parking.redrive(
+					labelPrintOf(topic),
+					{ limit: 10 },
+					frameMover,
+					unbounded,
+				),
+			);
+			await untilWaitingPast(idle, clock);
+			clock.advance(PUBLISH_REQUEST_TIMEOUT_MS);
+
+			expect({
+				refusal: await refusal,
+				parked: await labelPrint.parked(),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
+				}),
+				parked: ["first"],
+			});
+		});
+
+		it("refuses an entry whose repeated send the server never answers, leaving it parked", async () => {
+			const clock = new FakeClock();
+			const redriver = await brokers.connect({ clock });
+			await labelPrint.park("first");
+			await inspector.manager.streams.delete(`flume__${token}__redrive`);
+			await using answers = await inProcessAnswers(
+				`flume.r.${token}.shipping.label_print`,
+			);
+			const idle = clock.pendingTimers;
+			const refusal = rejectionOf(
+				redriver.parking.redrive(
+					labelPrintOf(topic),
+					{ limit: 10 },
+					frameMover,
+					unbounded,
+				),
+			);
+			await untilWaitingPast(idle, clock);
+
+			answers.silence();
+			clock.advance(PUBLISH_REQUEST_TIMEOUT_MS - 200);
+
+			expect({
+				refusal: await refusal,
+				parked: await labelPrint.parked(),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
+				}),
+				parked: ["first"],
+			});
+		});
+
+		it("refuses an entry while no server answers for the redrive stream, leaving it parked", async () => {
+			await labelPrint.park("first");
+			await inspector.manager.streams.delete(`flume__${token}__redrive`);
+			await inspector.manager.streams.add({
+				name: `flume__${token}__redrive`,
+				subjects: [`unanswered.${token}`],
+			});
+
+			const refusal = await rejectionOf(
+				broker.parking.redrive(
+					labelPrintOf(topic),
+					{ limit: 10 },
+					frameMover,
+					unbounded,
+				),
+			);
+
+			expect({ refusal, parked: await labelPrint.parked() }).toEqual({
+				refusal: expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
+				}),
+				parked: ["first"],
+			});
+		});
+
+		it("rejects as lost when the redrive stream was deleted outside flume, leaving the page parked", async () => {
+			await labelPrint.park("first");
+			await inspector.manager.streams.delete(`flume__${token}__redrive`);
+
+			const refusal = await rejectionOf(
+				broker.parking.redrive(
+					labelPrintOf(topic),
+					{ limit: 10 },
+					frameMover,
+					unbounded,
+				),
+			);
+
+			expect({ refusal, parked: await labelPrint.parked() }).toEqual({
+				refusal: expect.objectContaining({ constructor: TopologyLostError }),
+				parked: ["first"],
+			});
+		});
+
+		it("asks for the record entries no more once its signal aborts, when the server left the last read unanswered", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const clock = new FakeClock();
+			const broker = await brokers.connect({ clock, servers: [proxy.url] });
+			const idle = clock.pendingTimers;
+			const caller = new AbortController();
+			const reason = new Error("the operator cancelled the redrive");
+			const reading = proxy.stallOn(TOPOLOGY_STREAM);
+			const refusal = rejectionOf(
+				broker.parking.redrive(
+					labelPrintOf(topic),
+					{ limit: 10 },
+					frameMover,
+					caller.signal,
+				),
+			);
+			await reading;
+			await untilWaitingPast(idle, clock);
+
+			caller.abort(reason);
+
+			expect({
+				refusal: await refusal,
+				waiting: clock.pendingTimers - idle,
+			}).toEqual({ refusal: reason, waiting: 0 });
+		});
+
+		it("rejects with its signal's reason once the signal aborts, moving nothing", async () => {
+			await labelPrint.park("first");
+			const reason = new Error("the operator cancelled the redrive");
+
+			const refusal = await rejectionOf(
+				broker.parking.redrive(
+					labelPrintOf(topic),
+					{ limit: 10 },
+					frameMover,
+					AbortSignal.abort(reason),
+				),
+			);
+
+			expect({ refusal, parked: await labelPrint.parked() }).toEqual({
+				refusal: reason,
+				parked: ["first"],
+			});
+		});
+
+		it("refuses an after that is not a sequence", async () => {
+			const broker = await brokers.connect();
+
+			const refusal = await rejectionOf(
+				broker.parking.redrive(
+					labelPrintOf(uniqueTestTopic().topic),
+					{ limit: 10, after: "next" },
+					frameMover,
+					unbounded,
+				),
+			);
+
+			expect(refusal).toEqual(
+				new InvalidFlumeConfigurationError({
+					field: "parked.after",
+					requirement: "a position a listing returned",
+				}),
+			);
+		});
+
+		it("refuses as permission when its user may not read the parking stream, keeping the server's error", async () => {
+			const broker = await brokers.connect({
+				authenticator: asUser("noparking"),
+			});
+
+			const refusal = await rejectionOf(
+				broker.parking.redrive(
+					labelPrintOf(topic),
+					{ limit: 10 },
+					frameMover,
+					unbounded,
+				),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "permission",
+					cause: expect.any(Error),
+				}),
+			);
+		});
+
+		it("refuses as disconnected while the server is unreachable", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await brokers.connect({ servers: [proxy.url] });
+			await cutOff(broker, proxy);
+
+			const refusal = await rejectionOf(
+				broker.parking.redrive(
+					labelPrintOf(uniqueTestTopic().topic),
+					{ limit: 10 },
+					frameMover,
+					unbounded,
+				),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				}),
+			);
+		});
+	});
+});

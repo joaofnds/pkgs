@@ -1,0 +1,500 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import {
+	BrokerClosedError,
+	CloseIncompleteError,
+	EventId,
+	SystemClock,
+	SystemRandom,
+} from "@joaofnds/flume";
+import {
+	createFlumeInstance,
+	Declarer,
+	FakeRandom,
+	RecordingHandler,
+	ThrowingProbe,
+} from "@joaofnds/flume/testing";
+import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	AuthorizationError,
+	usernamePasswordAuthenticator,
+} from "@nats-io/transport-node";
+import { NatsBroker } from "../src/nats-broker";
+import { NatsBrokerAlreadyConnectedError } from "../src/nats-broker-already-connected-error";
+import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
+import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
+import { brokerUrl } from "./broker-url";
+import { rejectionOf } from "./rejection-of";
+import { asUser } from "./support/as-user";
+import { cutOff } from "./support/cut-off";
+import { declaration } from "./support/declaration";
+import { dialFailingToClose } from "./support/dial-failing-to-close";
+import { JetStreamInspector } from "./support/jetstream-inspector";
+import { OpenedBrokers } from "./support/opened-brokers";
+import { OpenedFlumes } from "./support/opened-flumes";
+import { RecordStream } from "./support/record-stream";
+import { uniqueTestTopic } from "./support/unique-test-topic";
+import { untilDialled } from "./support/until-dialled";
+import { UserConnections } from "./support/user-connections";
+
+const unbounded = new AbortController().signal;
+const systemClock = new SystemClock();
+
+describe(NatsBroker, () => {
+	const brokers = new OpenedBrokers();
+	const flumes = new OpenedFlumes();
+	let inspector: JetStreamInspector;
+	let record: RecordStream;
+
+	beforeAll(async () => {
+		inspector = await JetStreamInspector.connect();
+		record = new RecordStream(inspector.manager);
+	});
+
+	afterAll(() => inspector.close());
+
+	afterEach(async () => {
+		await flumes.stop();
+		await brokers.close();
+	});
+
+	describe("connect", () => {
+		it("authenticates with the authenticator it is given", async () => {
+			const broker = brokers.create({ authenticator: asUser("billing") });
+			const billing = await UserConnections.watch("billing");
+
+			await broker.connect(unbounded);
+
+			expect(await billing.open()).toBe(1);
+		});
+
+		it("closes its connection when its user may not use JetStream", async () => {
+			const broker = brokers.create({ authenticator: asUser("nojs") });
+			const refused = await UserConnections.watch("nojs");
+
+			const failure = await rejectionOf(broker.connect(unbounded));
+
+			expect(failure).toEqual(expect.any(Error));
+
+			await refused.untilOneClosed();
+		});
+
+		it("refuses a second connect without dialling again", async () => {
+			const broker = brokers.create({ authenticator: asUser("billing") });
+			await broker.connect(unbounded);
+			const billing = await UserConnections.watch("billing");
+
+			const failure = await rejectionOf(broker.connect(unbounded));
+
+			expect([failure, await billing.open()]).toEqual([
+				expect.any(NatsBrokerAlreadyConnectedError),
+				0,
+			]);
+		});
+
+		it("refuses a connect made while the first is still dialling", async () => {
+			const broker = brokers.create({ authenticator: asUser("billing") });
+			const billing = await UserConnections.watch("billing");
+
+			const outcomes = await Promise.allSettled([
+				broker.connect(unbounded),
+				broker.connect(unbounded),
+			]);
+
+			expect([
+				outcomes.map(({ status }) => status),
+				await billing.open(),
+			]).toEqual([["fulfilled", "rejected"], 1]);
+		});
+
+		it("rejects with its signal's reason while the server has not answered the handshake", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.holdNew();
+			const broker = brokers.create({ servers: [proxy.url] });
+			const dial = new AbortController();
+			const reason = new Error("gave up");
+			const connecting = rejectionOf(broker.connect(dial.signal));
+			await untilDialled(proxy);
+
+			dial.abort(reason);
+
+			expect(await connecting).toBe(reason);
+		});
+
+		it("dials again once a dial has gone unanswered for 5 seconds", async () => {
+			let dials = 0;
+			using proxy = await FaultProxy.start(brokerUrl(), () => {
+				dials += 1;
+			});
+			proxy.holdNew();
+			const broker = brokers.create({ servers: [proxy.url] });
+			const connecting = broker.connect(unbounded);
+			await untilDialled(proxy);
+
+			proxy.acceptNew();
+
+			await Promise.all([
+				connecting,
+				pollUntil(
+					"the broker connects",
+					() => broker.connected,
+					6_000,
+					systemClock,
+				),
+			]);
+
+			expect(dials).toBe(2);
+		});
+
+		it("dials nothing when its signal has already aborted", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.holdNew();
+			const broker = brokers.create({ servers: [proxy.url] });
+			const reason = new Error("gave up");
+
+			const connecting = await rejectionOf(
+				broker.connect(AbortSignal.abort(reason)),
+			);
+
+			const closing = await broker.close(AbortSignal.abort()).then(
+				() => "closed",
+				(error: unknown) => error,
+			);
+
+			expect([connecting, closing]).toEqual([reason, "closed"]);
+		});
+
+		it("closes a connection that arrives after its signal aborted", async () => {
+			const broker = brokers.create({ authenticator: asUser("billing") });
+			const billing = await UserConnections.watch("billing");
+			const dial = new AbortController();
+			const connecting = rejectionOf(broker.connect(dial.signal));
+
+			dial.abort();
+
+			await connecting;
+			await billing.untilOneClosed();
+		});
+
+		it("reports a dial that fails after its signal aborted as a failed dial", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.holdNew();
+			const probe = new RecordingBrokerProbe();
+			const broker = brokers.create({ servers: [proxy.url], probe });
+			const dial = new AbortController();
+			const connecting = rejectionOf(broker.connect(dial.signal));
+			await untilDialled(proxy);
+			dial.abort();
+			await connecting;
+
+			proxy.close();
+
+			await pollUntil(
+				"the broker probe hears of the failed dial",
+				() => probe.dialFailures.length === 1,
+				5_000,
+				systemClock,
+			);
+
+			expect(probe.abandonedConnectionFailures).toEqual([]);
+		});
+
+		it("reports a late connection it could not close", async () => {
+			const refusal = new Error("the close failed");
+			const probe = new RecordingBrokerProbe();
+			const broker = new NatsBroker(
+				createFlumeInstance({
+					clock: systemClock,
+					random: new SystemRandom(),
+				}),
+				{ servers: [brokerUrl()], replicas: 1, probe },
+				dialFailingToClose(refusal),
+			);
+			const dial = new AbortController();
+			const connecting = rejectionOf(broker.connect(dial.signal));
+
+			dial.abort();
+			await connecting;
+			await broker.close(unbounded);
+
+			expect({
+				abandoned: probe.abandonedConnectionFailures,
+				dials: probe.dialFailures,
+			}).toEqual({
+				abandoned: [expect.objectContaining({ message: refusal.message })],
+				dials: [],
+			});
+		});
+
+		it("rejects a connect overtaken by a close and closes its connection once it arrives", async () => {
+			const broker = brokers.create({ authenticator: asUser("billing") });
+			const billing = await UserConnections.watch("billing");
+			const connecting = rejectionOf(broker.connect(unbounded));
+
+			await broker.close(unbounded);
+
+			expect([await connecting, broker.connected]).toEqual([
+				expect.objectContaining({ constructor: BrokerClosedError }),
+				false,
+			]);
+
+			await billing.untilOneClosed();
+		});
+
+		it("keeps dialling while the server refuses connections and connects once it accepts", async () => {
+			let dials = 0;
+			using proxy = await FaultProxy.start(brokerUrl(), () => dials++);
+			proxy.refuseNew();
+			const broker = brokers.create({ servers: [proxy.url] });
+			const connecting = broker.connect(unbounded);
+			await pollUntil(
+				"the broker dials twice",
+				() => dials >= 2,
+				5_000,
+				systemClock,
+			);
+
+			proxy.acceptNew();
+
+			await connecting;
+
+			expect(broker.connected).toBe(true);
+		});
+
+		it("reports why each dial before the first connection failed", async () => {
+			const probe = new RecordingBrokerProbe();
+			const broker = brokers.create({ servers: ["nats://127.0.0.1:1"], probe });
+			const giveUp = new AbortController();
+			const connecting = rejectionOf(broker.connect(giveUp.signal));
+
+			await pollUntil(
+				"two failed dials are reported",
+				() => probe.dialFailures.length === 2,
+				5_000,
+				systemClock,
+			);
+			giveUp.abort();
+			await connecting;
+
+			expect(probe.dialFailures.map(({ name }) => name)).toEqual([
+				"ConnectionError",
+				"ConnectionError",
+			]);
+		});
+
+		it("never connects in the clear when given tls: servers", async () => {
+			let dials = 0;
+			using proxy = await FaultProxy.start(brokerUrl(), () => dials++);
+			const broker = brokers.create({
+				servers: [proxy.url.replace("nats:", "tls:")],
+			});
+			const deadline = new AbortController();
+			const reason = new Error("gave up");
+
+			const failure = rejectionOf(broker.connect(deadline.signal));
+			await pollUntil(
+				"the broker dials twice",
+				() => dials >= 2,
+				5_000,
+				systemClock,
+			);
+			deadline.abort(reason);
+
+			expect([await failure, broker.connected]).toEqual([reason, false]);
+		});
+
+		it("rejects at once when the server refuses its credentials", async () => {
+			const broker = brokers.create({
+				authenticator: usernamePasswordAuthenticator("billing", "wrong"),
+			});
+
+			const failure = await rejectionOf(broker.connect(unbounded));
+
+			expect(failure).toEqual(
+				expect.objectContaining({ constructor: AuthorizationError }),
+			);
+		});
+
+		it("keeps serving on its first connection after refusing a second", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const broker = await brokers.connect();
+			await Promise.allSettled([broker.connect(unbounded)]);
+
+			await new Declarer(broker.topology).declare(declaration(topic));
+
+			expect(await record.entry(`flume_topology.topic.${token}`)).toEqual(
+				expect.objectContaining({ seq: expect.any(Number) }),
+			);
+		});
+	});
+
+	describe("when the probes throw", () => {
+		it("keeps its connection while it delivers", async () => {
+			const { topic } = uniqueTestTopic();
+			const handler = new RecordingHandler();
+			const flume = flumes.open({
+				broker: {
+					authenticator: asUser("billing"),
+					probe: new ThrowingBrokerProbe(),
+				},
+				probe: new ThrowingProbe(),
+			});
+			flume.topic(topic.name);
+			flume.on(topic.name, "invoice", handler, { slots: 1 });
+			await flume.start();
+			const billing = await UserConnections.watch("billing");
+
+			await flume.emit(topic.name, "first");
+			await flume.emit(topic.name, "second");
+			await pollUntil(
+				"both events are handled",
+				() => handler.events.length === 2,
+				10_000,
+				systemClock,
+			);
+
+			expect([await billing.open(), await billing.closed()]).toEqual([0, 0]);
+		});
+	});
+
+	describe("close", () => {
+		it("rejects naming the connection still dialling when its signal aborts", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.holdNew();
+			const broker = brokers.create({
+				servers: [proxy.url],
+				probe: new RecordingBrokerProbe(),
+			});
+			const connecting = rejectionOf(broker.connect(unbounded));
+			await untilDialled(proxy);
+			const deadline = new AbortController();
+			const reason = new Error("close deadline");
+			const closing = rejectionOf(broker.close(deadline.signal));
+
+			deadline.abort(reason);
+
+			expect([await closing, await connecting]).toEqual([
+				expect.objectContaining({
+					constructor: CloseIncompleteError,
+					outstanding: [proxy.url],
+					cause: reason,
+				}),
+				expect.objectContaining({ constructor: BrokerClosedError }),
+			]);
+		});
+
+		it("ends a connection that stops answering without waiting on the server", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const { topic } = uniqueTestTopic();
+			const broker = await brokers.connect({ servers: [proxy.url] });
+			await new Declarer(broker.topology).declare(declaration(topic));
+			proxy.silence();
+			const publishing = broker
+				.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				)
+				.then(
+					() => "published",
+					() => "rejected",
+				);
+			let closed = false;
+
+			void broker.close(unbounded).then(() => {
+				closed = true;
+			});
+
+			await pollUntil("the close resolves", () => closed, 1_000, systemClock);
+
+			expect([await publishing, proxy.activeConnections]).toEqual([
+				"rejected",
+				0,
+			]);
+		});
+	});
+
+	describe("connected", () => {
+		it("reads connected once connected", async () => {
+			const broker = await brokers.connect();
+
+			expect(broker.connected).toBe(true);
+		});
+
+		it("reads disconnected once closed", async () => {
+			const broker = await brokers.connect();
+
+			await broker.close(unbounded);
+
+			expect(broker.connected).toBe(false);
+		});
+
+		it("reports connected to its broker probe once connected", async () => {
+			const probe = new RecordingBrokerProbe();
+			const broker = brokers.create({ probe });
+
+			await broker.connect(unbounded);
+
+			expect(probe.connectionEvents).toEqual(["connected"]);
+		});
+
+		it("reports a connect after a close as connected, with no outage", async () => {
+			const probe = new RecordingBrokerProbe();
+			const broker = brokers.create({ probe });
+			await broker.connect(unbounded);
+			await broker.close(unbounded);
+
+			await broker.connect(unbounded);
+
+			expect([probe.connectionEvents, broker.connected]).toEqual([
+				["connected", "connected"],
+				true,
+			]);
+		});
+
+		it("reads disconnected while the server is unreachable and connected once it returns", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await brokers.connect({ servers: [proxy.url] });
+			await cutOff(broker, proxy);
+
+			proxy.acceptNew();
+
+			await pollUntil(
+				"the broker reads connected",
+				() => broker.connected,
+				15_000,
+				systemClock,
+			);
+		});
+	});
+
+	describe("when the server refuses every redial", () => {
+		it("waits on the reconnect delay curve before each redial", async () => {
+			const dialledAt: number[] = [];
+			using proxy = await FaultProxy.start(brokerUrl(), () =>
+				dialledAt.push(systemClock.monotonicNow()),
+			);
+			const broker = brokers.create({
+				servers: [proxy.url],
+				random: new FakeRandom(0.5),
+			});
+			await broker.connect(unbounded);
+			proxy.refuseNew();
+
+			proxy.sever();
+			await pollUntil(
+				"four redials arrive",
+				() => dialledAt.length >= 5,
+				10_000,
+				systemClock,
+			);
+
+			const redials = dialledAt.slice(1, 5);
+			const curve = [250, 500, 1_000];
+			const tooSoon = curve.filter(
+				(delayMs, index) => redials[index + 1] - redials[index] < delayMs,
+			);
+
+			expect(tooSoon).toEqual([]);
+		});
+	});
+});

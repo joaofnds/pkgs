@@ -1,14 +1,9 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import {
-	Flume,
-	PermanentFailure,
-	SystemClock,
-	SystemRandom,
-} from "@joaofnds/flume";
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
-import { natsBroker } from "../../src/index";
-import { brokerUrl } from "../broker-url";
+import { OpenedFlumes } from "../support/opened-flumes";
 import { parkedExpired } from "../support/parked-expired";
+import { ParkingHandler } from "../support/parking-handler";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -17,32 +12,19 @@ const OBSERVED_FOR_MS = 65 * 60_000;
 const SUBSCRIPTION = "receipt";
 
 describe("NatsBroker parking expiry", () => {
-	const flumes: Flume[] = [];
+	const flumes = new OpenedFlumes();
 
-	afterEach(async () => {
-		await Promise.all(flumes.splice(0).map((flume) => flume.stop()));
-	});
+	afterEach(() => flumes.stop());
 
 	it(
 		"purges a parked message once its parking age passes and counts it as expired",
 		async () => {
 			const topic = `orders.${random.id()}`;
-			const flume = new Flume({
-				namespace: "parking-expiry",
-				broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),
-			});
-			flumes.push(flume);
+			const flume = flumes.open();
 			flume.topic(topic);
-			flume.on(
-				topic,
-				SUBSCRIPTION,
-				{
-					handle: async () => {
-						throw new PermanentFailure("the handler refuses every event");
-					},
-				},
-				{ parkingAgeMs: PARKING_AGE_MS },
-			);
+			flume.on(topic, SUBSCRIPTION, new ParkingHandler(), {
+				parkingAgeMs: PARKING_AGE_MS,
+			});
 			await flume.start();
 			const emittedAt = systemClock.monotonicNow();
 			await flume.emit(topic, { order: 1 });

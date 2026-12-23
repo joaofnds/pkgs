@@ -2,11 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/testing";
 import { FaultProxy, longOutageScenario } from "@joaofnds/flume-test-support";
-import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
-import { connect, NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../../src/index";
 import { brokerUrl } from "../broker-url";
 import { heapAfterCollection } from "../support/heap-after-collection";
+import { JetStreamInspector } from "../support/jetstream-inspector";
 import {
 	pendingIn,
 	positionsIn,
@@ -24,12 +23,10 @@ const SETTLE_WITHIN_MS = 30_000;
 const EVENT_ID_BYTES = 36;
 
 describe("NatsBroker across a long outage", () => {
-	let inspector: NatsConnection;
-	let manager: JetStreamManager;
+	let inspector: JetStreamInspector;
 
 	beforeAll(async () => {
-		inspector = await connect({ servers: brokerUrl() });
-		manager = await jetstreamManager(inspector);
+		inspector = await JetStreamInspector.connect();
 	});
 
 	afterAll(() => inspector.close());
@@ -48,9 +45,9 @@ describe("NatsBroker across a long outage", () => {
 				sampleEveryMs: SAMPLE_EVERY_MS,
 				settleWithinMs: SETTLE_WITHIN_MS,
 				broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
-				storedEvents: storedEventsIn((read) => read(manager)),
-				pending: pendingIn((read) => read(manager)),
-				positions: positionsIn((read) => read(manager)),
+				storedEvents: storedEventsIn((read) => read(inspector.manager)),
+				pending: pendingIn((read) => read(inspector.manager)),
+				positions: positionsIn((read) => read(inspector.manager)),
 				heapAfterCollection,
 				cut: () => {
 					proxy.refuseNew();

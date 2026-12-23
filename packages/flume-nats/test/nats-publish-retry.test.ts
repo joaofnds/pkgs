@@ -1,58 +1,33 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import {
-	Flume,
 	PublishUnknownError,
 	Retention,
 	SystemClock,
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
 import { FaultProxy, outcomeOf, pollUntil } from "@joaofnds/flume-test-support";
-import { jetstreamManager } from "@nats-io/jetstream";
-import { connect, NatsConnection } from "@nats-io/transport-node";
-import { natsBroker } from "../src/index";
 import { topicStreamName, topicSubject } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
+import { JetStreamInspector } from "./support/jetstream-inspector";
+import { OpenedFlumes } from "./support/opened-flumes";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 const HOUR_MS = 60 * 60 * 1000;
 
 describe("NatsBroker retry after an unknown emit", () => {
-	let flumes: Flume[] = [];
-	let inspector: NatsConnection | undefined;
-
-	afterEach(async () => {
-		await Promise.all(flumes.map((flume) => flume.stop()));
-		flumes = [];
-		await inspector?.close();
-		inspector = undefined;
-	});
-
-	async function stored(topic: string): Promise<number> {
-		inspector ??= await connect({ servers: brokerUrl() });
-		const manager = await jetstreamManager(inspector);
-		const info = await manager.streams.info(topicStreamName(new Topic(topic)));
-
-		return info.state.messages;
-	}
-
 	it("stores an event once when a retry after a reconnect repeats the id of an emit that went unknown with deduplication on", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
+		await using flumes = new OpenedFlumes();
+		await using inspector = await JetStreamInspector.connect();
 		const topic = `orders.${random.id()}`;
-		const flume = new Flume({
-			namespace: "billing",
-			broker: natsBroker({
-				servers: [proxy.url],
-				replicas: 1,
-				deduplication: true,
-			}),
-			probe: new FakeProbe(),
+		const stream = topicStreamName(new Topic(topic));
+		const flume = flumes.open({
+			broker: { servers: [proxy.url], deduplication: true },
 			publishDeadlineMs: 1_000,
 		});
-		flumes.push(flume);
 		flume.topic(topic, {
 			retention: Retention.window({ maxAgeMs: HOUR_MS }),
 		});
@@ -63,7 +38,7 @@ describe("NatsBroker retry after an unknown emit", () => {
 
 		const first = await rejectionOf(flume.emit(topic, 1, { id: "order-1" }));
 		await repliesDropped;
-		const storedBeforeRetry = await stored(topic);
+		const beforeRetry = await inspector.manager.streams.info(stream);
 		proxy.sever();
 		await pollUntil(
 			"a retry after the reconnect is stored",
@@ -73,7 +48,13 @@ describe("NatsBroker retry after an unknown emit", () => {
 			systemClock,
 		);
 
-		expect({ first, storedBeforeRetry, stored: await stored(topic) }).toEqual({
+		const afterRetry = await inspector.manager.streams.info(stream);
+
+		expect({
+			first,
+			storedBeforeRetry: beforeRetry.state.messages,
+			stored: afterRetry.state.messages,
+		}).toEqual({
 			first: expect.objectContaining({
 				constructor: PublishUnknownError,
 				reason: "deadline",

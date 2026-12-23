@@ -1,4 +1,7 @@
-import { DeliveredMessage } from "@joaofnds/flume";
+import { DeliveredMessage, SystemClock } from "@joaofnds/flume";
+import { pollUntil } from "@joaofnds/flume-test-support";
+
+const systemClock = new SystemClock();
 
 export class HeldDeliveries {
 	readonly messages: DeliveredMessage[] = [];
@@ -8,6 +11,15 @@ export class HeldDeliveries {
 		this.messages.push(msg);
 		await this.released.promise;
 	};
+
+	held(count: number): Promise<void> {
+		return pollUntil(
+			`${count} deliveries are held`,
+			() => this.messages.length >= count,
+			10_000,
+			systemClock,
+		);
+	}
 
 	release(): void {
 		this.released.resolve();

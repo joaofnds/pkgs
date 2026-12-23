@@ -33,6 +33,7 @@ describe(PullBackoff, () => {
 
 	it("doubles the delay with each failure and starts over after an answer", () => {
 		const delays = [backoff.failed(), backoff.failed()];
+
 		backoff.succeeded();
 		delays.push(backoff.failed());
 

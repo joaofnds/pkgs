@@ -7,84 +7,66 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import { SystemClock, SystemRandom } from "@joaofnds/flume";
+import { SystemRandom } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
-import {
-	AckPolicy,
-	JetStreamManager,
-	jetstream,
-	jetstreamManager,
-} from "@nats-io/jetstream";
-import {
-	connect,
-	createInbox,
-	headers,
-	Msg,
-	NatsConnection,
-	nanos,
-	Subscription,
-	TimeoutError,
-} from "@nats-io/transport-node";
-import { ConsumerPulls, PullKind } from "../src/consumer-pulls";
+import { AckPolicy } from "@nats-io/jetstream";
+import { headers, nanos, TimeoutError } from "@nats-io/transport-node";
+import { ConsumerPulls } from "../src/consumer-pulls";
 import { pullSubject } from "../src/nats-names";
 import { PullStatusError } from "../src/pull-status-error";
-import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
+import { consumerPullsOver } from "./support/consumer-pulls-over";
 import { deliveredBodies } from "./support/delivered-bodies";
+import { FailingPull } from "./support/failing-pull";
+import { HandAnsweredServer } from "./support/hand-answered-server";
+import { JetStreamInspector } from "./support/jetstream-inspector";
 
 const EXPIRES_MS = 3_000;
 const ANSWER_LATENESS_MS = 2_000;
 
 describe(ConsumerPulls, () => {
-	const random = new SystemRandom();
-	const systemClock = new SystemClock();
-	let connection: NatsConnection;
+	let inspector: JetStreamInspector;
 	let clock: FakeClock;
 
 	beforeAll(async () => {
-		connection = await connect({ servers: brokerUrl() });
+		inspector = await JetStreamInspector.connect();
 	});
 
-	afterAll(() => connection.close());
+	afterAll(() => inspector.close());
 
 	beforeEach(() => {
 		clock = new FakeClock(new Date(0));
 	});
 
-	function pulls(kind: PullKind, subject: string): ConsumerPulls {
-		return new ConsumerPulls({
-			connection,
-			subject,
-			kind,
-			clock,
-			lookup: async () => undefined,
-		});
-	}
-
 	describe("from a consumer holding three messages", () => {
 		const consumer = "shipping";
-		let manager: JetStreamManager;
 		let stream: string;
+		let subject: string;
 
 		beforeEach(async () => {
-			manager = await jetstreamManager(connection);
-			stream = `pulls-${random.id()}`;
-			await manager.streams.add({ name: stream, subjects: [stream] });
-			await manager.consumers.add(stream, {
+			const { streams, consumers } = inspector.manager;
+
+			stream = `pulls-${new SystemRandom().id()}`;
+			subject = pullSubject({ stream, consumer });
+			await streams.add({ name: stream, subjects: [stream] });
+			await consumers.add(stream, {
 				durable_name: consumer,
 				ack_policy: AckPolicy.Explicit,
 			});
 			for (const body of ["1", "2", "3"])
-				await jetstream(connection).publish(stream, body);
+				await inspector.client.publish(stream, body);
 		});
 
-		afterEach(() => manager.streams.delete(stream));
+		afterEach(() => inspector.manager.streams.delete(stream));
 
 		it.each([{ kind: "waiting" as const }, { kind: "ready" as const }])(
 			"takes no more than the batch of a $kind pull",
 			async ({ kind }) => {
-				const pull = pulls(kind, pullSubject({ stream, consumer })).pull({
+				const pull = consumerPullsOver(inspector.connection, {
+					kind,
+					subject,
+					clock,
+				}).pull({
 					batch: 2,
 					expiresMs: EXPIRES_MS,
 				});
@@ -92,7 +74,7 @@ describe(ConsumerPulls, () => {
 				const bodies = await deliveredBodies(pull);
 
 				const { num_ack_pending, num_pending, num_waiting } =
-					await manager.consumers.info(stream, consumer);
+					await inspector.manager.consumers.info(stream, consumer);
 
 				expect({
 					bodies,
@@ -116,7 +98,11 @@ describe(ConsumerPulls, () => {
 		])(
 			"ends a $kind pull $ends with the messages there are",
 			async ({ kind, expiresMs }) => {
-				const pull = pulls(kind, pullSubject({ stream, consumer })).pull({
+				const pull = consumerPullsOver(inspector.connection, {
+					kind,
+					subject,
+					clock,
+				}).pull({
 					batch: 5,
 					expiresMs,
 				});
@@ -139,35 +125,26 @@ describe(ConsumerPulls, () => {
 		])(
 			"fails a pull left silent for two seconds since $since, and no sooner",
 			async ({ lastAtMs, failsAtMs }) => {
-				const pull = pulls("waiting", pullSubject({ stream, consumer })).pull({
+				const pull = consumerPullsOver(inspector.connection, {
+					kind: "waiting",
+					subject,
+					clock,
+				}).pull({
 					batch: 5,
 					expiresMs: EXPIRES_MS,
 				});
-				const arrived: string[] = [];
-				let ended = false;
-				const ending = rejectionOf(deliveredBodies(pull, arrived)).finally(
-					() => {
-						ended = true;
-					},
-				);
-				const arrival = (count: number) =>
-					pollUntil(
-						`message ${count} arrives`,
-						() => arrived.length === count,
-						1_000,
-						systemClock,
-					);
-				await arrival(3);
+				const failing = new FailingPull(pull);
+				await failing.arrivedMessages(3);
 				clock.advance(lastAtMs);
-				await jetstream(connection).publish(stream, "4");
-				await arrival(4);
+				await inspector.client.publish(stream, "4");
+				await failing.arrivedMessages(4);
 
 				clock.advance(failsAtMs - lastAtMs - 1);
-				await connection.flush();
-				const endedEarly = ended;
+				await inspector.connection.flush();
+				const endedEarly = failing.ended;
 				clock.advance(1);
 
-				expect({ endedEarly, failure: await ending }).toEqual({
+				expect({ endedEarly, failure: await failing.failure }).toEqual({
 					endedEarly: false,
 					failure: expect.any(TimeoutError),
 				});
@@ -176,34 +153,13 @@ describe(ConsumerPulls, () => {
 	});
 
 	describe("from a server that answers by hand", () => {
-		let server: NatsConnection;
-		let subject: string;
-		let requests: Subscription;
-
-		beforeAll(async () => {
-			server = await connect({ servers: brokerUrl() });
-		});
-
-		afterAll(() => server.close());
+		let server: HandAnsweredServer;
 
 		beforeEach(async () => {
-			subject = createInbox();
-			requests = server.subscribe(subject);
-			await server.flush();
+			server = await HandAnsweredServer.start();
 		});
 
-		afterEach(() => requests.unsubscribe());
-
-		async function sent(kind: PullKind) {
-			const pull = pulls(kind, subject).pull({
-				batch: 3,
-				expiresMs: EXPIRES_MS,
-			});
-			const { value } = await requests[Symbol.asyncIterator]().next();
-			const request: Msg = value;
-
-			return { pull, request };
-		}
+		afterEach(() => server[Symbol.asyncDispose]());
 
 		it.each([
 			{
@@ -212,14 +168,26 @@ describe(ConsumerPulls, () => {
 			},
 			{ kind: "ready" as const, asks: { batch: 3, no_wait: true } },
 		])("asks a $kind pull's batch of the consumer", async ({ kind, asks }) => {
-			const { pull, request } = await sent(kind);
+			const pull = consumerPullsOver(inspector.connection, {
+				kind,
+				subject: server.subject,
+				clock,
+			}).pull({ batch: 3, expiresMs: EXPIRES_MS });
+
+			const request = await server.nextRequest();
 			pull.stop();
 
 			expect(request.json<unknown>()).toEqual(asks);
 		});
 
 		it("fails with the status the server refuses it with", async () => {
-			const { pull, request } = await sent("waiting");
+			const pull = consumerPullsOver(inspector.connection, {
+				kind: "waiting",
+				subject: server.subject,
+				clock,
+			}).pull({ batch: 3, expiresMs: EXPIRES_MS });
+			const request = await server.nextRequest();
+
 			request.respond("", { headers: headers(409, "Consumer Deleted") });
 
 			expect(await rejectionOf(deliveredBodies(pull))).toEqual(
@@ -233,18 +201,20 @@ describe(ConsumerPulls, () => {
 		])(
 			"fails a $kind pull the server left unanswered for $withinMs ms, and no sooner",
 			async ({ kind, withinMs }) => {
-				const { pull } = await sent(kind);
-				let ended = false;
-				const ending = rejectionOf(deliveredBodies(pull)).finally(() => {
-					ended = true;
-				});
+				const pull = consumerPullsOver(inspector.connection, {
+					kind,
+					subject: server.subject,
+					clock,
+				}).pull({ batch: 3, expiresMs: EXPIRES_MS });
+				await server.nextRequest();
+				const failing = new FailingPull(pull);
 
 				clock.advance(withinMs - 1);
-				await connection.flush();
-				const endedEarly = ended;
+				await inspector.connection.flush();
+				const endedEarly = failing.ended;
 				clock.advance(1);
 
-				expect({ endedEarly, failure: await ending }).toEqual({
+				expect({ endedEarly, failure: await failing.failure }).toEqual({
 					endedEarly: false,
 					failure: expect.any(TimeoutError),
 				});
@@ -252,7 +222,12 @@ describe(ConsumerPulls, () => {
 		);
 
 		it("ends without a failure when stopped", async () => {
-			const { pull } = await sent("waiting");
+			const pull = consumerPullsOver(inspector.connection, {
+				kind: "waiting",
+				subject: server.subject,
+				clock,
+			}).pull({ batch: 3, expiresMs: EXPIRES_MS });
+			await server.nextRequest();
 			const bodies = deliveredBodies(pull);
 
 			pull.stop();

@@ -1,0 +1,217 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import {
+	EventId,
+	PublishRefusedError,
+	PublishRejectedError,
+	SystemClock,
+} from "@joaofnds/flume";
+import { Declarer, FakeClock } from "@joaofnds/flume/testing";
+import { elapsed, FaultProxy } from "@joaofnds/flume-test-support";
+import { TimeoutError } from "@nats-io/transport-node";
+import { NatsBroker } from "../src/nats-broker";
+import { topicSubject } from "../src/nats-names";
+import {
+	IN_PROCESS_RETRY_DELAY_MS,
+	PUBLISH_REQUEST_TIMEOUT_MS,
+} from "../src/repeated-while-in-process";
+import { brokerUrl } from "./broker-url";
+import { rejectionOf } from "./rejection-of";
+import { asUser } from "./support/as-user";
+import { cutOff } from "./support/cut-off";
+import { declaration } from "./support/declaration";
+import { inProcessAnswers } from "./support/in-process-answers";
+import { JetStreamInspector } from "./support/jetstream-inspector";
+import { messageIds } from "./support/message-ids";
+import { OpenedBrokers } from "./support/opened-brokers";
+import { publishedEach } from "./support/published-each";
+import { uniqueTestTopic } from "./support/unique-test-topic";
+import { untilWaitingPast } from "./support/until-waiting-past";
+
+const systemClock = new SystemClock();
+
+describe(NatsBroker, () => {
+	const brokers = new OpenedBrokers();
+	let inspector: JetStreamInspector;
+
+	beforeAll(async () => {
+		inspector = await JetStreamInspector.connect();
+	});
+
+	afterAll(() => inspector.close());
+
+	afterEach(() => brokers.close());
+
+	describe("topic length", () => {
+		it("reads how many messages the topic's stream holds", async () => {
+			const { topic } = uniqueTestTopic();
+			const broker = await brokers.connect();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			await publishedEach(broker, topic, [1, 2]);
+
+			const length = await broker.topology.topicLength(topic);
+
+			expect(length).toBe(2);
+		});
+	});
+
+	describe("publish", () => {
+		it("stores an event published twice once, under the message ID of its namespace and event id, with deduplication on", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const broker = await brokers.connect({ deduplication: true });
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+
+			expect(await messageIds(inspector.manager, `flume__${token}`)).toEqual([
+				"billing:e-1",
+			]);
+		});
+
+		it("stores an event published twice twice, with no message ID, with deduplication off", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const broker = await brokers.connect();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+
+			expect(await messageIds(inspector.manager, `flume__${token}`)).toEqual([
+				"",
+				"",
+			]);
+		});
+
+		it("gives up a publish still in process once 10 s have passed since its first attempt, cutting short the wait of its last request", async () => {
+			const { topic } = uniqueTestTopic();
+			const clock = new FakeClock();
+			const broker = await brokers.connect({ clock, deduplication: true });
+			await using responder = await inProcessAnswers(topicSubject(topic));
+			const idle = clock.pendingTimers;
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+			const publishing = rejectionOf(
+				broker.publish(topic, new Uint8Array([1]), eventId),
+			);
+			await untilWaitingPast(idle, clock);
+			responder.silence();
+
+			clock.advance(PUBLISH_REQUEST_TIMEOUT_MS - IN_PROCESS_RETRY_DELAY_MS / 2);
+			const silencedAt = systemClock.monotonicNow();
+			const failure = await publishing;
+			const waitedMs = systemClock.monotonicNow() - silencedAt;
+
+			expect({
+				failure,
+				requests: responder.requests,
+				cutShort: waitedMs < 1_000,
+			}).toEqual({
+				failure: expect.any(TimeoutError),
+				requests: 2,
+				cutShort: true,
+			});
+		});
+
+		it("refuses a publish still in process as disconnected once its connection drops, so its repeat does not queue", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const { topic } = uniqueTestTopic();
+			const clock = new FakeClock();
+			const broker = await brokers.connect({
+				clock,
+				servers: [proxy.url],
+				deduplication: true,
+			});
+			await using _ = await inProcessAnswers(topicSubject(topic));
+			const idle = clock.pendingTimers;
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+			const publishing = rejectionOf(
+				broker.publish(topic, new Uint8Array([1]), eventId),
+			);
+			await untilWaitingPast(idle, clock);
+			await cutOff(broker, proxy);
+
+			clock.advance(2 * IN_PROCESS_RETRY_DELAY_MS);
+
+			expect(await publishing).toEqual(
+				expect.objectContaining({
+					constructor: PublishRefusedError,
+					reason: "disconnected",
+					eventId,
+				}),
+			);
+		});
+
+		it("refuses as disconnected at once while the server is unreachable, so nothing queues", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const { topic } = uniqueTestTopic();
+			const broker = await brokers.connect({ servers: [proxy.url] });
+			await new Declarer(broker.topology).declare(declaration(topic));
+			await cutOff(broker, proxy);
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			const refusal = await Promise.race([
+				rejectionOf(broker.publish(topic, new Uint8Array([1]), eventId)),
+				elapsed(0, systemClock).then(() => "still waiting"),
+			]);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: PublishRefusedError,
+					reason: "disconnected",
+					eventId,
+				}),
+			);
+		});
+
+		it("rejects as permission when its user may not publish to the topic, keeping the server's error and storing nothing", async () => {
+			const { topic, token } = uniqueTestTopic();
+			await new Declarer((await brokers.connect()).topology).declare(
+				declaration(topic),
+			);
+			const broker = await brokers.connect({
+				authenticator: asUser("nopublish"),
+			});
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			const rejection = await rejectionOf(
+				broker.publish(topic, new Uint8Array([1]), eventId),
+			);
+
+			expect({
+				rejection,
+				stored: (await inspector.manager.streams.info(`flume__${token}`)).state
+					.messages,
+			}).toEqual({
+				rejection: expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "permission",
+					eventId,
+					cause: expect.any(Error),
+				}),
+				stored: 0,
+			});
+		});
+
+		it("rejects as lost once its topic stream was deleted, keeping the server's error and storing nothing", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const broker = await brokers.connect();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			await inspector.manager.streams.delete(`flume__${token}`);
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			const rejection = await rejectionOf(
+				broker.publish(topic, new Uint8Array([1]), eventId),
+			);
+
+			expect(rejection).toEqual(
+				expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "lost",
+					eventId,
+					cause: expect.any(Error),
+				}),
+			);
+		});
+	});
+});

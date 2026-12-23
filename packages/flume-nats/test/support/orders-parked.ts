@@ -1,0 +1,14 @@
+import { Flume, Topic } from "@joaofnds/flume";
+import { orderIn } from "./order-in";
+
+export async function ordersParked(
+	observer: Flume,
+	topic: Topic,
+): Promise<unknown[]> {
+	const parked = await observer.parked(topic.name, "charge", { limit: 10 });
+	return parked
+		.map((message) =>
+			message.kind === "dead-letter" ? orderIn(message.body) : message,
+		)
+		.sort();
+}

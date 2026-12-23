@@ -1,7 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { join } from "node:path";
 import {
-	Flume,
 	PublishRefusedError,
 	PublishUnknownError,
 	Retention,
@@ -9,15 +7,9 @@ import {
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
-import {
-	NatsCluster,
-	NatsClusterServer,
-	outcomeOf,
-} from "@joaofnds/flume-test-support";
-import { jetstream, jetstreamManager } from "@nats-io/jetstream";
-import { connect, NatsConnection } from "@nats-io/transport-node";
-import { natsBroker } from "../src/index";
+import { createFlumeInstance } from "@joaofnds/flume/testing";
+import { NatsCluster, outcomeOf } from "@joaofnds/flume-test-support";
+import { NatsBrokerOptions } from "../src/nats-broker-options";
 import {
 	parkingStreamName,
 	redriveStreamName,
@@ -25,173 +17,69 @@ import {
 	topicStreamName,
 	topicSubject,
 } from "../src/nats-names";
-import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { NatsTopologyStore } from "../src/nats-topology-store";
 import { rejectionOf } from "./rejection-of";
-import { clusterObserver } from "./support/cluster-observer";
+import { ApiRequests } from "./support/api-requests";
+import { clusterInspector } from "./support/cluster-inspector";
+import { clusterUrls } from "./support/cluster-urls";
 import { everythingOn } from "./support/everything-on";
-import { sessionThrough } from "./support/session-through";
+import { listeningFor } from "./support/listening-for";
+import { OpenedFlumes } from "./support/opened-flumes";
+import { pausedServer } from "./support/paused-server";
+import { retentionSweepOver } from "./support/retention-sweep-over";
+import { serversOtherThan } from "./support/servers-other-than";
+import { startedCluster } from "./support/started-cluster";
 import { StreamLeaders } from "./support/stream-leaders";
+import { withCharge } from "./support/with-charge";
 
-const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
 const HOUR_MS = 60 * 60 * 1000;
+const HOURLY = { retention: Retention.window({ maxAgeMs: HOUR_MS }) };
+const DUPLICATE_IN_PROCESS = "duplicate message id is in process";
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 
-interface ApiRequest {
-	readonly subject: string;
-	readonly body: string;
-}
-
 describe("NatsBroker on a three-server cluster", () => {
+	const flumes = new OpenedFlumes();
 	let cluster: NatsCluster;
 	let urls: string[];
-	let flumes: Flume[] = [];
-	let connections: NatsConnection[] = [];
+	let broker: Partial<NatsBrokerOptions>;
 
 	beforeAll(async () => {
-		cluster = await NatsCluster.start(CLUSTER_FILE, random);
-		urls = await Promise.all(
-			NatsCluster.servers.map((server) => cluster.url(server)),
-		);
+		cluster = await startedCluster();
+		urls = await clusterUrls(cluster);
+		broker = { servers: urls, replicas: 3 };
 	}, 120_000);
 
 	afterAll(() => cluster[Symbol.asyncDispose]());
 
-	afterEach(async () => {
-		await Promise.all(flumes.map((flume) => flume.stop()));
-		flumes = [];
-		await Promise.all(connections.map((connection) => connection.close()));
-		connections = [];
-	});
-
-	function instance(topic: string): Flume {
-		const flume = new Flume({
-			namespace: "billing",
-			broker: natsBroker({ servers: urls, replicas: 3 }),
-			probe: new FakeProbe(),
-		});
-
-		flumes.push(flume);
-		flume.topic(topic, {
-			retention: Retention.window({ maxAgeMs: HOUR_MS }),
-		});
-		flume.on(topic, "charge", new RecordingHandler());
-
-		return flume;
-	}
-
-	/** An instance that publishes with deduplication on, through the one server named. */
-	function deduplicatingThrough({
-		server,
-		topic,
-		publishDeadlineMs,
-	}: {
-		readonly server: string;
-		readonly topic: string;
-		readonly publishDeadlineMs: number;
-	}): Flume {
-		const flume = new Flume({
-			namespace: "billing",
-			broker: natsBroker({
-				servers: [server],
-				replicas: 3,
-				deduplication: true,
-			}),
-			probe: new FakeProbe(),
-			publishDeadlineMs,
-		});
-
-		flumes.push(flume);
-		flume.topic(topic, {
-			retention: Retention.window({ maxAgeMs: HOUR_MS }),
-		});
-
-		return flume;
-	}
-
-	async function leadersOf(
-		stream: string,
-		connection: NatsConnection,
-	): Promise<StreamLeaders> {
-		return new StreamLeaders({
-			connection,
-			manager: await jetstreamManager(connection),
-			stream,
-			clock: systemClock,
-		});
-	}
-
-	function urlsWithout(excluded: NatsClusterServer): Promise<string[]> {
-		return Promise.all(
-			NatsCluster.servers
-				.filter((server) => server !== excluded)
-				.map((server) => cluster.url(server)),
-		);
-	}
-
-	async function pausing(server: NatsClusterServer): Promise<AsyncDisposable> {
-		await cluster.pause(server);
-		return { [Symbol.asyncDispose]: () => cluster.unpause(server) };
-	}
-
-	async function apiRequestsWhile(
-		act: () => Promise<void>,
-	): Promise<ApiRequest[]> {
-		const inspector = await clusterObserver(urls);
-		const requests: ApiRequest[] = [];
-		const subscription = inspector.subscribe("$JS.API.>", {
-			callback: (_, message) => {
-				requests.push({ subject: message.subject, body: message.string() });
-			},
-		});
-
-		await inspector.flush();
-		try {
-			await act();
-			await inspector.flush();
-		} finally {
-			subscription.unsubscribe();
-			await inspector.close();
-		}
-
-		return requests;
-	}
+	afterEach(() => flumes.stop());
 
 	it("reads every topology entry at start with a stream get of the last message on its subject, never a direct get", async () => {
 		const topic = `orders.${random.id()}`;
-		await instance(topic).declare();
+		await withCharge(flumes.open({ broker }), topic).declare();
+		await using requests = await ApiRequests.on("$JS.API.>", {
+			servers: urls,
+			ignoreClusterUpdates: true,
+		});
 
-		const requests = await apiRequestsWhile(() => instance(topic).start());
+		await withCharge(flumes.open({ broker }), topic).start();
 
-		const reads = requests.filter(
-			({ subject }) =>
-				subject.startsWith("$JS.API.DIRECT.GET.") ||
-				subject.startsWith("$JS.API.STREAM.MSG.GET."),
-		);
+		const reads = (await requests.heard())
+			.filter(({ subject }) => subject.includes(".GET."))
+			.map(({ subject, body }) => [subject, ...Object.keys(JSON.parse(body))]);
 
-		expect(reads.length).toBeGreaterThan(0);
-		expect(
-			reads.map(({ subject, body }) => ({
-				subject,
-				lastBySubject: "last_by_subj" in JSON.parse(body),
-			})),
-		).toEqual(
-			reads.map(() => ({
-				subject: `$JS.API.STREAM.MSG.GET.${TOPOLOGY_STREAM}`,
-				lastBySubject: true,
-			})),
-		);
+		expect([...new Set(reads.map((read) => read.join(" ")))]).toEqual([
+			`$JS.API.STREAM.MSG.GET.${TOPOLOGY_STREAM} last_by_subj`,
+		]);
 	});
 
 	it("starts every instance that declares the same new topics at once", async () => {
 		const topics = Array.from({ length: 12 }, () => `orders.${random.id()}`);
-		const instances = topics.flatMap((topic) => [
-			instance(topic),
-			instance(topic),
-			instance(topic),
-			instance(topic),
-		]);
+		const instances = topics.flatMap((topic) =>
+			Array.from({ length: 4 }, () =>
+				withCharge(flumes.open({ broker }), topic),
+			),
+		);
 
 		const starts = await Promise.allSettled(
 			instances.map((flume) => flume.start()),
@@ -203,20 +91,15 @@ describe("NatsBroker on a three-server cluster", () => {
 	}, 60_000);
 
 	it("creates an entry several instances write at once so that each reads it back, whoever wrote it", async () => {
+		await using opened = new AsyncDisposableStack();
 		const stores = await Promise.all(
 			urls.map(async (url) => {
-				const connection = await connect({ servers: url });
-
-				connections.push(connection);
-				const session = sessionThrough(
-					connection,
-					await jetstreamManager(connection),
-				);
+				const inspector = opened.use(await clusterInspector([url]));
 
 				return new NatsTopologyStore({
-					session: () => session,
+					session: () => inspector,
 					replicas: 3,
-					instance: { id: random.id(), clock: systemClock, random },
+					instance: createFlumeInstance({ clock: systemClock, random }),
 				});
 			}),
 		);
@@ -243,12 +126,17 @@ describe("NatsBroker on a three-server cluster", () => {
 	it.each(NatsCluster.servers.map((server) => ({ server })))(
 		"declares new topics while the cluster takes $server back, after the others elected leaders without it",
 		async ({ server }) => {
-			await instance(`orders.${random.id()}`).declare();
+			await withCharge(
+				flumes.open({ broker }),
+				`orders.${random.id()}`,
+			).declare();
 			const declaring = Array.from({ length: 6 }, () =>
-				instance(`orders.${random.id()}`),
+				withCharge(flumes.open({ broker }), `orders.${random.id()}`),
 			);
-			await using running = await clusterObserver(await urlsWithout(server));
-			const leaders = await leadersOf(TOPOLOGY_STREAM, running);
+			await using running = await clusterInspector(
+				await clusterUrls(cluster, serversOtherThan(server)),
+			);
+			const leaders = new StreamLeaders(running, TOPOLOGY_STREAM, systemClock);
 			await cluster.pause(server);
 			await leaders.electedWithout(server);
 			await cluster.unpause(server);
@@ -265,31 +153,34 @@ describe("NatsBroker on a three-server cluster", () => {
 	);
 
 	it("raises the replicas of every stream a reconcile finds short of them, each reported as drift until then", async () => {
-		const topic = `orders.${random.id()}`;
-		await instance(topic).declare();
-		await using inspector = await clusterObserver(urls);
-		const manager = await jetstreamManager(inspector);
-		const named = new Topic(topic);
+		const topic = new Topic(`orders.${random.id()}`);
 		const streams = [
-			topicStreamName(named),
-			parkingStreamName(named),
-			redriveStreamName(named),
+			topicStreamName(topic),
+			parkingStreamName(topic),
+			redriveStreamName(topic),
 			TOPOLOGY_STREAM,
 		];
-		for (const stream of streams)
-			await manager.streams.update(stream, { num_replicas: 1 });
-		const short = instance(topic);
+		await withCharge(flumes.open({ broker }), topic.name).declare();
+		await using inspector = await clusterInspector(urls);
+		await Promise.all(
+			streams.map((stream) =>
+				inspector.manager.streams.update(stream, { num_replicas: 1 }),
+			),
+		);
+		const short = withCharge(flumes.open({ broker }), topic.name);
 		await short.start();
 
-		await instance(topic).declare({ reconcile: true });
+		await withCharge(flumes.open({ broker }), topic.name).declare({
+			reconcile: true,
+		});
 
-		const infos = await Promise.all(
-			streams.map((stream) => manager.streams.info(stream)),
+		const configs = await Promise.all(
+			streams.map((stream) => inspector.streamConfig(stream)),
 		);
 
 		expect({
 			drift: short.status().drift.map(({ field }) => field),
-			replicas: infos.map(({ config }) => config.num_replicas),
+			replicas: configs.map(({ num_replicas }) => num_replicas),
 		}).toEqual({
 			drift: [
 				"num_replicas",
@@ -305,34 +196,37 @@ describe("NatsBroker on a three-server cluster", () => {
 		{ which: "first", index: 0 },
 		{ which: "second", index: 1 },
 	])(
-		"sweeps nothing from a topic while its stream's $which follower leads one of its consumers and does not answer, and counts that consumer's loss once another leads it",
+		"sweeps nothing while its stream's $which follower leads a consumer and does not answer, and counts the loss once another leads",
 		async ({ index }) => {
 			const topic = new Topic(`orders.${random.id()}`);
 			const stream = topicStreamName(topic);
-			await instance(topic.name).declare();
-			await using inspector = await clusterObserver(urls);
-			await jetstream(inspector).publish(topicSubject(topic), "");
-			const placement = await leadersOf(stream, inspector);
+			await withCharge(flumes.open({ broker }), topic.name).declare();
+			await using inspector = await clusterInspector(urls);
+			await inspector.client.publish(topicSubject(topic), "");
+			const placement = new StreamLeaders(inspector, stream, systemClock);
 			const leader = await placement.streamLeader();
-			const [paused] = NatsCluster.servers
-				.filter((server) => server !== leader)
-				.slice(index);
+			const paused = serversOtherThan(leader)[index];
 			await placement.moveConsumer("billing__charge", paused);
-			for (const read of [parkingStreamName(topic), TOPOLOGY_STREAM])
-				await (await leadersOf(read, inspector)).moveStream(leader);
-			await using running = await clusterObserver(await urlsWithout(paused));
-			const leaders = await leadersOf(stream, running);
-			const manager = await jetstreamManager(running);
-			const session = sessionThrough(running, manager);
-			const retention = new NatsRetentionSweep(() => session, {
-				clock: systemClock,
-				random,
-			});
-			await using _ = await pausing(paused);
+			await new StreamLeaders(
+				inspector,
+				parkingStreamName(topic),
+				systemClock,
+			).moveStream(leader);
+			await new StreamLeaders(
+				inspector,
+				TOPOLOGY_STREAM,
+				systemClock,
+			).moveStream(leader);
+			await using running = await clusterInspector(
+				await clusterUrls(cluster, serversOtherThan(paused)),
+			);
+			const leaders = new StreamLeaders(running, stream, systemClock);
+			const retention = retentionSweepOver(running);
+			await using _ = await pausedServer(cluster, paused);
 
 			const failure = await rejectionOf(retention.sweep(everythingOn(topic)));
 
-			const { state } = await manager.streams.info(stream);
+			const { state } = await running.manager.streams.info(stream);
 			await leaders.electedWithout(paused);
 			await retention.sweep(everythingOn(topic));
 			const [gap] = await retention.gaps(topic);
@@ -348,49 +242,47 @@ describe("NatsBroker on a three-server cluster", () => {
 
 	it("holds a retry of an emit still short of its quorum until the followers resume, and stores the event once", async () => {
 		const topic = `orders.${random.id()}`;
-		await instance(topic).declare();
-		await using inspector = await clusterObserver([await cluster.url("n1")]);
-		const manager = await jetstreamManager(inspector);
 		const stream = topicStreamName(new Topic(topic));
-		const { cluster: placement } = await manager.streams.info(stream);
-		const leader = NatsCluster.servers.find(
-			(server) => server === placement?.leader,
-		);
-		if (leader === undefined) throw new Error(`${stream} has no leader`);
-
-		const followers = NatsCluster.servers.filter((server) => server !== leader);
-		const leaderUrl = await cluster.url(leader);
-		const first = deduplicatingThrough({
-			server: leaderUrl,
-			topic,
+		await withCharge(flumes.open({ broker }), topic).declare();
+		await using inspector = await clusterInspector([await cluster.url("n1")]);
+		const leader = await new StreamLeaders(
+			inspector,
+			stream,
+			systemClock,
+		).streamLeader();
+		const followers = serversOtherThan(leader);
+		const throughLeader = {
+			servers: [await cluster.url(leader)],
+			replicas: 3,
+			deduplication: true,
+		};
+		const first = flumes.open({
+			broker: throughLeader,
 			publishDeadlineMs: 1_000,
 		});
-		const retrying = deduplicatingThrough({
-			server: leaderUrl,
-			topic,
+		const retrying = flumes.open({
+			broker: throughLeader,
 			publishDeadlineMs: 10_000,
 		});
+		first.topic(topic, HOURLY);
+		retrying.topic(topic, HOURLY);
 		await Promise.all([first.start(), retrying.start()]);
-		await using watcher = await clusterObserver([leaderUrl]);
-		const inProcess = Promise.withResolvers<void>();
-		watcher.subscribe("_INBOX.>", {
-			callback: (_, reply) => {
-				if (reply.string().includes("duplicate message id is in process"))
-					inProcess.resolve();
-			},
-		});
-		await watcher.flush();
+		await using watcher = await clusterInspector(throughLeader.servers);
+		const inProcess = await listeningFor(
+			DUPLICATE_IN_PROCESS,
+			watcher.connection,
+		);
 		await Promise.all(followers.map((server) => cluster.pause(server)));
 
 		const unknown = await rejectionOf(first.emit(topic, 1, { id: "order-1" }));
 		const retry = outcomeOf(retrying.emit(topic, 1, { id: "order-1" }));
-		await inProcess.promise;
+		await inProcess.heard;
 		await Promise.all(followers.map((server) => cluster.unpause(server)));
 
 		expect({
 			unknown,
 			retry: await retry,
-			stored: (await manager.streams.info(stream)).state.messages,
+			stored: (await inspector.manager.streams.info(stream)).state.messages,
 		}).toEqual({
 			unknown: expect.objectContaining({
 				constructor: PublishUnknownError,
@@ -403,51 +295,35 @@ describe("NatsBroker on a three-server cluster", () => {
 });
 
 describe("NatsBroker on a three-server cluster whose server holding a topic's only replica stops", () => {
+	const flumes = new OpenedFlumes();
 	let cluster: NatsCluster;
 
 	beforeAll(async () => {
-		cluster = await NatsCluster.start(CLUSTER_FILE, random);
+		cluster = await startedCluster();
 	}, 120_000);
 
 	afterAll(() => cluster[Symbol.asyncDispose]());
 
-	function singleReplicaInstance(servers: string[], topic: string): Flume {
-		const flume = new Flume({
-			namespace: "billing",
-			broker: natsBroker({ servers, replicas: 1 }),
-			probe: new FakeProbe(),
-		});
-
-		flume.topic(topic, {
-			retention: Retention.window({ maxAgeMs: HOUR_MS }),
-		});
-
-		return flume;
-	}
+	afterEach(() => flumes.stop());
 
 	it("refuses an emit as unavailable, and the stream holds nothing once the server is back", async () => {
 		const topic = `orders.${random.id()}`;
-		const urls = await Promise.all(
-			NatsCluster.servers.map((server) => cluster.url(server)),
-		);
-		const declaring = singleReplicaInstance(urls, topic);
-		await declaring.declare();
-		await declaring.stop();
-		await using inspector = await clusterObserver(urls);
-		const manager = await jetstreamManager(inspector);
 		const stream = topicStreamName(new Topic(topic));
-		const { cluster: placement } = await manager.streams.info(stream);
-		const holder = NatsCluster.servers.find(
-			(server) => server === placement?.leader,
-		);
-		const through = NatsCluster.servers.find((server) => server !== holder);
-		if (holder === undefined || through === undefined)
-			throw new Error(`${stream} has no server to publish through`);
-
-		const publishing = singleReplicaInstance(
-			[await cluster.url(through)],
-			topic,
-		);
+		const urls = await clusterUrls(cluster);
+		const declaring = flumes.open({ broker: { servers: urls } });
+		declaring.topic(topic, HOURLY);
+		await declaring.declare();
+		await using inspector = await clusterInspector(urls);
+		const holder = await new StreamLeaders(
+			inspector,
+			stream,
+			systemClock,
+		).streamLeader();
+		const [through] = serversOtherThan(holder);
+		const publishing = flumes.open({
+			broker: { servers: [await cluster.url(through)] },
+		});
+		publishing.topic(topic, HOURLY);
 		await publishing.start();
 		await cluster.stop(holder);
 
@@ -460,7 +336,7 @@ describe("NatsBroker on a three-server cluster whose server holding a topic's on
 
 		expect({
 			refusal,
-			stored: (await manager.streams.info(stream)).state.messages,
+			stored: (await inspector.manager.streams.info(stream)).state.messages,
 		}).toEqual({
 			refusal: expect.objectContaining({
 				constructor: PublishRefusedError,

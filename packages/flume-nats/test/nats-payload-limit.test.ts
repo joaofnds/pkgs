@@ -1,7 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
-	Broker,
-	DeliveredMessage,
 	DeliveryMode,
 	EventId,
 	MAX_LIVE_FRAME_BYTES,
@@ -10,61 +8,62 @@ import {
 	RetryPolicy,
 	Subscription,
 	SystemClock,
-	SystemRandom,
 	Topic,
 	TopicDeclaration,
 } from "@joaofnds/flume";
+import { RecordingHandler } from "@joaofnds/flume/testing";
 import {
-	consume,
-	createFlumeInstance,
-	RecordingHandler,
-} from "@joaofnds/flume/testing";
-import { usernamePasswordAuthenticator } from "@nats-io/transport-node";
-import { MaxPayloadTooSmallError, natsBroker } from "../src/index";
-import { MIN_MAX_PAYLOAD_BYTES } from "../src/max-payload-too-small-error";
+	MaxPayloadTooSmallError,
+	MIN_MAX_PAYLOAD_BYTES,
+} from "../src/max-payload-too-small-error";
+import { ReceivedDelivery } from "../src/test-support/received-delivery";
 import { rejectionOf } from "./rejection-of";
+import { asUser } from "./support/as-user";
+import { BrokerSettings, OpenedBrokers } from "./support/opened-brokers";
 import { ReloadableNats } from "./support/reloadable-nats";
+import { RunningConsumers } from "./support/running-consumers";
 
 const HOUR_MS = 60 * 60_000;
-const systemClock = new SystemClock();
 const unbounded = new AbortController().signal;
 
 describe("a NATS server's maximum payload", () => {
+	const brokers = new OpenedBrokers();
+	const consumers = new RunningConsumers();
 	let server: ReloadableNats;
+	let settings: BrokerSettings;
 
 	beforeAll(async () => {
-		server = await ReloadableNats.start(systemClock);
+		server = await ReloadableNats.start(new SystemClock());
+		settings = {
+			servers: [server.url],
+			authenticator: asUser(ReloadableNats.sharedUser),
+		};
 	});
 
 	afterAll(() => server[Symbol.asyncDispose]());
 
-	function broker(): Broker {
-		return natsBroker({
-			servers: [server.url],
-			replicas: 1,
-			authenticator: usernamePasswordAuthenticator(
-				ReloadableNats.sharedUser,
-				ReloadableNats.sharedUser,
-			),
-		})(createFlumeInstance({ clock: systemClock, random: new SystemRandom() }));
-	}
+	afterEach(async () => {
+		await consumers.stop();
+		await brokers.close();
+	});
 
 	it("refuses a connect to a server that cannot hold the largest dead letter", async () => {
 		await server.limitPayload(MIN_MAX_PAYLOAD_BYTES - 1);
 
-		const refusal = await rejectionOf(broker().connect(unbounded));
+		const refusal = await rejectionOf(brokers.connect(settings));
 
-		expect(refusal).toBeInstanceOf(MaxPayloadTooSmallError);
-		expect(refusal).toMatchObject({
-			maxPayload: MIN_MAX_PAYLOAD_BYTES - 1,
-			required: MIN_MAX_PAYLOAD_BYTES,
-		});
+		expect(refusal).toEqual(
+			expect.objectContaining({
+				constructor: MaxPayloadTooSmallError,
+				maxPayload: MIN_MAX_PAYLOAD_BYTES - 1,
+				required: MIN_MAX_PAYLOAD_BYTES,
+			}),
+		);
 	});
 
 	it("holds the largest frames under the longest names at the least it accepts", async () => {
 		await server.limitPayload(MIN_MAX_PAYLOAD_BYTES);
-		const connected = broker();
-		await connected.connect(unbounded);
+		const broker = await brokers.connect(settings);
 		const topic = new Topic("t".repeat(128));
 		const namespace = "n".repeat(64);
 		const sub = new Subscription({
@@ -75,24 +74,22 @@ describe("a NATS server's maximum payload", () => {
 			retry: new RetryPolicy({ maxAttempts: 1 }),
 			delivery: DeliveryMode.Competing,
 		});
-		await connected.topology.createTopic(
+		await broker.topology.createTopic(
 			new TopicDeclaration({
 				topic,
 				owner: namespace,
 				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
 			}),
 		);
-		await connected.topology.createPosition(sub, "new");
-		const delivered = Promise.withResolvers<DeliveredMessage>();
-		const consumer = await consume(connected, sub, async (msg) =>
-			delivered.resolve(msg),
-		);
-		await connected.publish(
+		await broker.topology.createPosition(sub, "new");
+		const delivery = new ReceivedDelivery();
+		await consumers.consume(broker, sub, delivery.receive);
+		await broker.publish(
 			topic,
 			new Uint8Array(MAX_LIVE_FRAME_BYTES),
 			new EventId({ producer: namespace, value: "e".repeat(128) }),
 		);
-		const msg = await delivered.promise;
+		const msg = await delivery.message;
 
 		const hold = await msg.park(
 			sub.parkingAddress(),
@@ -101,8 +98,5 @@ describe("a NATS server's maximum payload", () => {
 		);
 
 		expect(hold).toBe("held");
-
-		await consumer.stop();
-		await connected.close(unbounded);
 	});
 });

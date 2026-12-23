@@ -21,6 +21,11 @@ interface ServerSettings {
 	readonly maxPayload: number;
 }
 
+interface ServerContainer {
+	readonly container: string;
+	readonly directory: string;
+}
+
 const INITIAL_SETTINGS: ServerSettings = {
 	denied: { subject: [], operation: "subscribe" },
 	maxPayload: 1024 * 1024,
@@ -32,12 +37,19 @@ export class ReloadableNats implements AsyncDisposable {
 
 	private settings = INITIAL_SETTINGS;
 
+	readonly url: string;
+	readonly container: string;
+	private readonly directory: string;
+	private readonly clock: Clock;
+
 	private constructor(
-		readonly url: string,
-		readonly container: string,
-		private readonly directory: string,
-		private readonly clock: Clock,
-	) {}
+		props: ServerContainer & { readonly url: string; readonly clock: Clock },
+	) {
+		this.url = props.url;
+		this.container = props.container;
+		this.directory = props.directory;
+		this.clock = props.clock;
+	}
 
 	static async start(
 		clock: Clock,
@@ -74,12 +86,12 @@ export class ReloadableNats implements AsyncDisposable {
 
 			container = started.stdout;
 			const { stdout: address } = await docker("port", container, "4222/tcp");
-			const server = new ReloadableNats(
-				`nats://${address}`,
+			const server = new ReloadableNats({
+				url: `nats://${address}`,
 				container,
 				directory,
 				clock,
-			);
+			});
 
 			await pollUntil(
 				"the reloadable NATS server accepts a client",
@@ -121,7 +133,10 @@ export class ReloadableNats implements AsyncDisposable {
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {
-		await remove(this.container, this.directory);
+		await remove({
+			container: this.container,
+			directory: this.directory,
+		});
 	}
 
 	private async accepts(): Promise<boolean> {
@@ -148,7 +163,10 @@ export class ReloadableNats implements AsyncDisposable {
 	}
 }
 
-async function remove(container: string, directory: string): Promise<void> {
+async function remove({
+	container,
+	directory,
+}: ServerContainer): Promise<void> {
 	await docker("stop", "--timeout", "5", container);
 	await docker("rm", container);
 	await rm(directory, { recursive: true, force: true });
@@ -162,7 +180,7 @@ async function undoStart(
 	try {
 		if (container === undefined)
 			await rm(directory, { recursive: true, force: true });
-		else await remove(container, directory);
+		else await remove({ container, directory });
 	} catch (cleanupError) {
 		throw new AggregateError(
 			[error, cleanupError],

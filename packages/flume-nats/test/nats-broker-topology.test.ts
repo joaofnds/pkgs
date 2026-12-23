@@ -1,0 +1,502 @@
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "bun:test";
+import {
+	Broker,
+	DeliveryMode,
+	Topic,
+	TopologyReadRefusedError,
+} from "@joaofnds/flume";
+import { Declarer } from "@joaofnds/flume/testing";
+import { FaultProxy } from "@joaofnds/flume-test-support";
+import {
+	AckPolicy,
+	DeliverPolicy,
+	DiscardPolicy,
+	JetStreamApiError,
+	RetentionPolicy,
+} from "@nats-io/jetstream";
+import { nanos } from "@nats-io/transport-node";
+import { NatsBroker } from "../src/nats-broker";
+import {
+	gapRecordSubject,
+	lossRecordSubject,
+	TOPOLOGY_STREAM,
+} from "../src/nats-names";
+import { labelPrintSubscription } from "../src/test-support/label-print-subscription";
+import { brokerUrl } from "./broker-url";
+import { rejectionOf } from "./rejection-of";
+import { asUser } from "./support/as-user";
+import { cutOff } from "./support/cut-off";
+import { declaration } from "./support/declaration";
+import { JetStreamInspector } from "./support/jetstream-inspector";
+import { labelPrintOf } from "./support/label-print-of";
+import { labelPrintStreams } from "./support/label-print-streams";
+import { OpenedBrokers } from "./support/opened-brokers";
+import { RecordStream } from "./support/record-stream";
+import { SubscriptionStreams } from "./support/subscription-streams";
+import { uniqueTestTopic } from "./support/unique-test-topic";
+
+const REPLICAS_NOT_SUPPORTED = 10074;
+const HOUR_MS = 60 * 60 * 1000;
+
+describe(NatsBroker, () => {
+	const brokers = new OpenedBrokers();
+	let inspector: JetStreamInspector;
+	let record: RecordStream;
+
+	beforeAll(async () => {
+		inspector = await JetStreamInspector.connect();
+		record = new RecordStream(inspector.manager);
+	});
+
+	afterAll(() => inspector.close());
+
+	afterEach(() => brokers.close());
+
+	describe("retire", () => {
+		let topic: Topic;
+		let token: string;
+		let declarer: Declarer;
+		let labelPrint: SubscriptionStreams;
+		let labelVoid: SubscriptionStreams;
+
+		beforeEach(async () => {
+			({ topic, token } = uniqueTestTopic());
+			declarer = new Declarer((await brokers.connect()).topology);
+			await declarer.declare(declaration(topic));
+			labelPrint = labelPrintStreams(inspector, token);
+			labelVoid = new SubscriptionStreams(inspector, {
+				topic: token,
+				subscription: "shipping.label_void",
+			});
+		});
+
+		it("purges a retired subscription's parked messages and keeps its siblings'", async () => {
+			await labelPrint.park("parked");
+			await labelVoid.park("sibling");
+
+			await declarer.retire(labelPrintOf(topic));
+
+			const { state } = await inspector.manager.streams.info(
+				`flume__${token}__park`,
+				{ subjects_filter: ">" },
+			);
+
+			expect(state.subjects).toEqual({
+				[`flume.p.${token}.shipping.label_void`]: 1,
+			});
+		});
+
+		it("deletes a retired subscription's redrive consumer and purges its redrive subject, keeping its siblings'", async () => {
+			await labelPrint.redrive("redriven");
+			await labelVoid.redrive("sibling");
+
+			await declarer.retire(labelPrintOf(topic));
+
+			const { state } = await inspector.manager.streams.info(
+				`flume__${token}__redrive`,
+				{ subjects_filter: ">" },
+			);
+			const consumers = await inspector.consumers(`flume__${token}__redrive`);
+
+			expect([state.subjects, consumers]).toEqual([
+				{ [`flume.r.${token}.shipping.label_void`]: 1 },
+				[],
+			]);
+		});
+
+		it("deletes a retired topic's redrive stream", async () => {
+			await declarer.retire(labelPrintOf(topic));
+
+			await declarer.retireTopic(topic, "billing");
+
+			const missing = await rejectionOf(
+				inspector.manager.streams.info(`flume__${token}__redrive`),
+			);
+
+			expect(missing).toBeInstanceOf(JetStreamApiError);
+		});
+
+		it("deletes a retired topic's parking stream", async () => {
+			await declarer.retire(labelPrintOf(topic));
+
+			await declarer.retireTopic(topic, "billing");
+
+			const missing = await rejectionOf(
+				inspector.manager.streams.info(`flume__${token}__park`),
+			);
+
+			expect(missing).toBeInstanceOf(JetStreamApiError);
+		});
+
+		it.each([
+			["gap record", gapRecordSubject],
+			["losses", lossRecordSubject],
+		])("deletes a retired topic's %s", async (_, recordSubject) => {
+			await declarer.retire(labelPrintOf(topic));
+			await inspector.client.publish(recordSubject(topic), new Uint8Array([1]));
+
+			await declarer.retireTopic(topic, "billing");
+
+			expect(
+				await inspector.manager.streams.getMessage(TOPOLOGY_STREAM, {
+					last_by_subj: recordSubject(topic),
+				}),
+			).toBeNull();
+		});
+	});
+
+	describe("entry read", () => {
+		it("refuses as permission when its user may not read the entry, keeping the server's error", async () => {
+			const broker = await brokers.connect({
+				authenticator: asUser("noentry"),
+			});
+
+			const refusal = await rejectionOf(
+				broker.topology.readEntry({
+					kind: "topic",
+					topic: uniqueTestTopic().topic,
+				}),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "permission",
+					cause: expect.any(Error),
+				}),
+			);
+		});
+
+		it("refuses as disconnected while the server is unreachable", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await brokers.connect({ servers: [proxy.url] });
+			await cutOff(broker, proxy);
+
+			const refusal = await rejectionOf(
+				broker.topology.readEntry({
+					kind: "topic",
+					topic: uniqueTestTopic().topic,
+				}),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				}),
+			);
+		});
+	});
+
+	describe("topology", () => {
+		it("reports the settings of a topic stream it created as declared", async () => {
+			const { topic } = uniqueTestTopic();
+			const { topics } = declaration(topic);
+			const broker = await brokers.connect();
+			await new Declarer(broker.topology).declare(declaration(topic));
+
+			const resource = await broker.topology.inspectTopic(topics[0]);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: [
+					{ field: "retention", declared: "interest", actual: "interest" },
+					{ field: "discard", declared: "new", actual: "new" },
+					{ field: "max_msgs", declared: -1, actual: -1 },
+					{ field: "max_bytes", declared: -1, actual: -1 },
+					{ field: "max_age", declared: 0, actual: 0 },
+					{ field: "num_replicas", declared: 1, actual: 1 },
+					{
+						field: "duplicate_window",
+						declared: nanos(120_000),
+						actual: nanos(120_000),
+					},
+				],
+			});
+		});
+
+		it("reports a MaxAge set outside flume on a topic stream it created", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const { topics } = declaration(topic);
+			const broker = await brokers.connect();
+			await new Declarer(broker.topology).declare(declaration(topic));
+			await inspector.manager.streams.update(`flume__${token}`, {
+				...(await inspector.streamConfig(`flume__${token}`)),
+				max_age: nanos(HOUR_MS),
+			});
+
+			const resource = await broker.topology.inspectTopic(topics[0]);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: expect.arrayContaining([
+					{ field: "max_age", declared: 0, actual: nanos(HOUR_MS) },
+				]),
+			});
+		});
+
+		it("reports the settings a topic stream created elsewhere holds", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const { topics } = declaration(topic);
+			const broker = await brokers.connect();
+			await inspector.manager.streams.add({
+				name: `flume__${token}`,
+				subjects: [`flume.t.${token}`],
+				retention: RetentionPolicy.Limits,
+				discard: DiscardPolicy.Old,
+				max_msgs: 10,
+				max_bytes: 1_000_000,
+				max_age: nanos(HOUR_MS),
+			});
+
+			const resource = await broker.topology.inspectTopic(topics[0]);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: [
+					{ field: "retention", declared: "interest", actual: "limits" },
+					{ field: "discard", declared: "new", actual: "old" },
+					{ field: "max_msgs", declared: -1, actual: 10 },
+					{ field: "max_bytes", declared: -1, actual: 1_000_000 },
+					{ field: "max_age", declared: 0, actual: nanos(HOUR_MS) },
+					{ field: "num_replicas", declared: 1, actual: 1 },
+					{
+						field: "duplicate_window",
+						declared: nanos(120_000),
+						actual: nanos(120_000),
+					},
+				],
+			});
+		});
+
+		it("reports a topic stream created elsewhere with another replica count as drift", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const { topics } = declaration(topic);
+			const broker = await brokers.connect({ replicas: 3 });
+			await inspector.manager.streams.add({
+				name: `flume__${token}`,
+				subjects: [`flume.t.${token}`],
+				retention: RetentionPolicy.Interest,
+				num_replicas: 1,
+			});
+
+			const resource = await broker.topology.inspectTopic(topics[0]);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: expect.arrayContaining([
+					{ field: "num_replicas", declared: 3, actual: 1 },
+				]),
+			});
+		});
+
+		it("reports the ack wait a consumer created elsewhere holds as its setting and its lease", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const { subscriptions } = declaration(topic);
+			const broker = await brokers.connect();
+			await inspector.manager.streams.add({
+				name: `flume__${token}`,
+				subjects: [`flume.t.${token}`],
+				retention: RetentionPolicy.Interest,
+			});
+			await inspector.manager.consumers.add(`flume__${token}`, {
+				durable_name: "shipping__label_print",
+				ack_policy: AckPolicy.Explicit,
+				ack_wait: nanos(5_000),
+			});
+			await inspector.manager.streams.add({
+				name: `flume__${token}__park`,
+				subjects: [`flume.p.${token}.>`],
+			});
+			await inspector.manager.streams.add({
+				name: `flume__${token}__redrive`,
+				subjects: [`flume.r.${token}.>`],
+				retention: RetentionPolicy.Workqueue,
+			});
+			await inspector.manager.consumers.add(`flume__${token}__redrive`, {
+				durable_name: "shipping__label_print",
+				filter_subject: `flume.r.${token}.shipping.label_print`,
+				ack_policy: AckPolicy.Explicit,
+			});
+
+			const resource = await broker.topology.inspectPosition(subscriptions[0]);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: [
+					{ field: "ack_wait", declared: nanos(30_000), actual: nanos(5_000) },
+					{ field: "max_ack_pending", declared: -1, actual: 1_000 },
+					{
+						field: "redrive.ack_wait",
+						declared: nanos(30_000),
+						actual: nanos(30_000),
+					},
+					{ field: "redrive.max_ack_pending", declared: -1, actual: 1_000 },
+				],
+				leaseMs: 5_000,
+			});
+		});
+
+		it("governs by the redrive consumer's ack wait when it is the shorter, reporting it as its setting", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const { topics, subscriptions } = declaration(topic);
+			const broker = await brokers.connect();
+			await broker.topology.createTopic(topics[0]);
+			await inspector.manager.streams.add({
+				name: `flume__${token}__redrive`,
+				subjects: [`flume.r.${token}.>`],
+				retention: RetentionPolicy.Workqueue,
+			});
+			await inspector.manager.consumers.add(`flume__${token}__redrive`, {
+				durable_name: "shipping__label_print",
+				filter_subject: `flume.r.${token}.shipping.label_print`,
+				ack_policy: AckPolicy.Explicit,
+				ack_wait: nanos(5_000),
+				max_ack_pending: -1,
+			});
+			await broker.topology.createPosition(subscriptions[0], "new");
+
+			const resource = await broker.topology.inspectPosition(subscriptions[0]);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: expect.arrayContaining([
+					{
+						field: "redrive.ack_wait",
+						declared: nanos(30_000),
+						actual: nanos(5_000),
+					},
+				]),
+				leaseMs: 5_000,
+			});
+		});
+
+		it("creates the instance's broadcast consumer at new messages, holding a delivery for a lease and kept idle for three", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const sub = labelPrintSubscription({
+				topic,
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: 12_000,
+			});
+			const broker = await brokers.connect();
+			await broker.topology.createTopic(declaration(topic).topics[0]);
+
+			await broker.topology.createPosition(sub, "new");
+
+			const [position] = await inspector.consumers(`flume__${token}`);
+
+			expect({
+				deliverPolicy: position.config.deliver_policy,
+				ackWait: position.config.ack_wait,
+				inactiveThreshold: position.config.inactive_threshold,
+			}).toEqual({
+				deliverPolicy: DeliverPolicy.New,
+				ackWait: nanos(sub.leaseMs),
+				inactiveThreshold: nanos(3 * sub.leaseMs),
+			});
+		});
+
+		it("creates no redrive route for a broadcast subscription", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const sub = labelPrintSubscription({
+				topic,
+				delivery: DeliveryMode.Broadcast,
+			});
+			const broker = await brokers.connect();
+			await broker.topology.createTopic(declaration(topic).topics[0]);
+
+			await broker.topology.createPosition(sub, "new");
+
+			expect(
+				await inspector.manager.streams
+					.info(`flume__${token}__redrive`)
+					.catch(() => undefined),
+			).toBeUndefined();
+		});
+
+		it("reports the ack wait the instance's broadcast consumer holds as its setting and its lease", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const { topics } = declaration(topic);
+			const sub = labelPrintSubscription({
+				topic,
+				delivery: DeliveryMode.Broadcast,
+			});
+			const broker = await brokers.connect();
+			await broker.topology.createTopic(topics[0]);
+			await broker.topology.createPosition(sub, "new");
+			const [position] = await inspector.consumers(`flume__${token}`);
+			await inspector.manager.consumers.update(
+				`flume__${token}`,
+				position.name,
+				{
+					ack_wait: nanos(5_000),
+				},
+			);
+
+			const resource = await broker.topology.inspectPosition(sub);
+
+			expect(resource).toEqual({
+				kind: "present",
+				settings: [
+					{ field: "ack_wait", declared: nanos(30_000), actual: nanos(5_000) },
+					{ field: "max_ack_pending", declared: -1, actual: -1 },
+				],
+				leaseMs: 5_000,
+			});
+		});
+
+		it("creates the record stream and each topic stream with its replica count", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const broker = await brokers.connect();
+
+			await new Declarer(broker.topology).declare(declaration(topic));
+
+			expect(
+				await Promise.all(
+					["flume_topology", `flume__${token}`].map(
+						async (stream) =>
+							(await inspector.streamConfig(stream)).num_replicas,
+					),
+				),
+			).toEqual([1, 1]);
+		});
+
+		it.each([
+			{
+				stream: "the record stream",
+				create: async (broker: Broker, _topic: Topic) => {
+					await record.delete();
+					return broker.topology.serverTime();
+				},
+			},
+			{
+				stream: "a topic stream",
+				create: (broker: Broker, topic: Topic) =>
+					broker.topology.createTopic(declaration(topic).topics[0]),
+			},
+		])(
+			"asks the server for its replica count when it creates $stream",
+			async ({ create }) => {
+				const { topic } = uniqueTestTopic();
+				const broker = await brokers.connect({ replicas: 3 });
+
+				const creating = await rejectionOf(create(broker, topic));
+
+				expect(creating).toEqual(
+					expect.objectContaining({
+						constructor: JetStreamApiError,
+						code: REPLICAS_NOT_SUPPORTED,
+					}),
+				);
+			},
+		);
+	});
+});

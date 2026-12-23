@@ -214,13 +214,11 @@ describe(NatsDeliveredMessage, () => {
 	describe("when the server refuses to store its dead letter", () => {
 		it("fails the park with the refusal and leaves the delivery unacknowledged", async () => {
 			const refusal = new Error("parking refused");
-			const park = msg.park(destination, FRAME, unbounded);
+			const park = rejectionOf(msg.park(destination, FRAME, unbounded));
+
 			parking.refuse(refusal);
 
-			expect([
-				await park.catch((error) => error),
-				delivery.acknowledgements,
-			]).toEqual([refusal, 0]);
+			expect([await park, delivery.acknowledgements]).toEqual([refusal, 0]);
 		});
 	});
 

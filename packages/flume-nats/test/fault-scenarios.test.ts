@@ -19,16 +19,12 @@ import {
 	severInFlight,
 	untilInFlight,
 } from "@joaofnds/flume-test-support";
-import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
-import {
-	connect,
-	NatsConnection,
-	PermissionViolationError,
-	usernamePasswordAuthenticator,
-} from "@nats-io/transport-node";
+import { PermissionViolationError } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import { topicStreamName } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
+import { asUser } from "./support/as-user";
+import { JetStreamInspector } from "./support/jetstream-inspector";
 import {
 	pendingIn,
 	positionsIn,
@@ -49,19 +45,17 @@ const REDIAL_MS = 1_000;
 const POSITION_REMOVED_WITHIN_MS = broadcastThresholdMs(LEASE_MS) + 20_000;
 
 describe.concurrent("NatsBroker under the fault scenarios", () => {
-	let inspector: NatsConnection;
-	let manager: JetStreamManager;
+	let inspector: JetStreamInspector;
 
 	beforeAll(async () => {
-		inspector = await connect({ servers: brokerUrl() });
-		manager = await jetstreamManager(inspector);
+		inspector = await JetStreamInspector.connect();
 	});
 
 	afterAll(() => inspector.close());
 
-	const storedEvents = storedEventsIn((read) => read(manager));
-	const pending = pendingIn((read) => read(manager));
-	const positions = positionsIn((read) => read(manager));
+	const storedEvents = storedEventsIn((read) => read(inspector.manager));
+	const pending = pendingIn((read) => read(inspector.manager));
+	const positions = positionsIn((read) => read(inspector.manager));
 
 	it.each([
 		{ interruptBeforeAck: false, interrupted: 0 },
@@ -70,6 +64,7 @@ describe.concurrent("NatsBroker under the fault scenarios", () => {
 		"reports each event settled once across a cut and a restart, interrupting a handler: $interruptBeforeAck",
 		async ({ interruptBeforeAck, interrupted }) => {
 			using proxy = await FaultProxy.start(brokerUrl());
+			const servers = { initial: proxy.url, restart: brokerUrl() };
 
 			const evidence = await deliveryEvidenceScenario({
 				clock: systemClock,
@@ -82,7 +77,7 @@ describe.concurrent("NatsBroker under the fault scenarios", () => {
 				pending,
 				broker: (phase) =>
 					natsBroker({
-						servers: [phase === "initial" ? proxy.url : brokerUrl()],
+						servers: [servers[phase]],
 						replicas: 1,
 					}),
 				cut: async () => {
@@ -207,8 +202,9 @@ describe.concurrent("NatsBroker under the fault scenarios", () => {
 		);
 	}, 120_000);
 
-	it("hands a delivery its holder kept while paused past the lease to another instance, and the holder finds it fenced, extends it no more and acknowledges it", async () => {
+	it("hands a delivery kept past its lease by a paused holder to another instance, and the holder finds it fenced and acknowledges it", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
+		const servers = { paused: proxy.url, other: brokerUrl() };
 
 		const evidence = await pausedHolderScenario({
 			clock: systemClock,
@@ -220,7 +216,7 @@ describe.concurrent("NatsBroker under the fault scenarios", () => {
 			pending,
 			broker: (role) =>
 				natsBroker({
-					servers: [role === "paused" ? proxy.url : brokerUrl()],
+					servers: [servers[role]],
 					replicas: 1,
 				}),
 			pause: async () => proxy.stall(),
@@ -237,6 +233,7 @@ describe.concurrent("NatsBroker under the fault scenarios", () => {
 
 	it("recreates a broadcast position removed while its instance was paused, reports the gap, and delivers to it again", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
+		const servers = { paused: proxy.url, other: brokerUrl() };
 
 		const evidence = await pausedBroadcastScenario({
 			clock: systemClock,
@@ -249,7 +246,7 @@ describe.concurrent("NatsBroker under the fault scenarios", () => {
 			positions,
 			broker: (role) =>
 				natsBroker({
-					servers: [role === "paused" ? proxy.url : brokerUrl()],
+					servers: [servers[role]],
 					replicas: 1,
 				}),
 			pause: async () => proxy.stall(),
@@ -271,58 +268,49 @@ describe.concurrent("NatsBroker under the fault scenarios", () => {
 
 	it("ends only the subscription the server stops letting pull, with the server's refusal, and the other keeps taking events", async () => {
 		await using server = await ReloadableNats.start(systemClock);
-		const reader = await connect({
+		await using reader = await JetStreamInspector.connect({
 			servers: server.url,
-			user: ReloadableNats.sharedUser,
-			pass: ReloadableNats.sharedUser,
+			authenticator: asUser(ReloadableNats.sharedUser),
 		});
-		const readerManager = await jetstreamManager(reader);
 		const topics = {
 			revoked: `orders.${random.id()}`,
 			kept: `invoices.${random.id()}`,
 		};
 
-		try {
-			const evidence = await revokedSubscriptionScenario({
-				clock: systemClock,
-				random,
-				topics,
-				settleWithinMs: 15_000,
-				storedEvents: storedEventsIn((read) => read(readerManager)),
-				pending: pendingIn((read) => read(readerManager)),
-				broker: natsBroker({
-					servers: [server.url],
-					replicas: 1,
-					authenticator: usernamePasswordAuthenticator(
-						ReloadableNats.runtimeUser,
-						ReloadableNats.runtimeUser,
-					),
-				}),
-				revoke: () =>
-					server.deny(
-						`$JS.API.CONSUMER.MSG.NEXT.${topicStreamName(new Topic(topics.revoked))}.>`,
-						"publish",
-					),
-			});
+		const evidence = await revokedSubscriptionScenario({
+			clock: systemClock,
+			random,
+			topics,
+			settleWithinMs: 15_000,
+			storedEvents: storedEventsIn((read) => read(reader.manager)),
+			pending: pendingIn((read) => read(reader.manager)),
+			broker: natsBroker({
+				servers: [server.url],
+				replicas: 1,
+				authenticator: asUser(ReloadableNats.runtimeUser),
+			}),
+			revoke: () =>
+				server.deny(
+					`$JS.API.CONSUMER.MSG.NEXT.${topicStreamName(new Topic(topics.revoked))}.>`,
+					"publish",
+				),
+		});
 
-			expect(evidence).toEqual({
-				revoked: {
-					state: {
-						status: "terminal",
-						reason: "failed",
-						cause: expect.any(PermissionViolationError),
-					},
-					before: { deliveries: 1, effects: 1, parking: 0 },
+		expect(evidence).toEqual({
+			revoked: {
+				state: {
+					status: "terminal",
+					reason: "failed",
+					cause: expect.any(PermissionViolationError),
 				},
-				kept: {
-					state: { status: "running" },
-					before: { deliveries: 1, effects: 1, parking: 0 },
-					after: { deliveries: 1, effects: 1, parking: 0 },
-				},
-			});
-		} finally {
-			await reader.close();
-		}
+				before: { deliveries: 1, effects: 1, parking: 0 },
+			},
+			kept: {
+				state: { status: "running" },
+				before: { deliveries: 1, effects: 1, parking: 0 },
+				after: { deliveries: 1, effects: 1, parking: 0 },
+			},
+		});
 	}, 60_000);
 
 	it("ends the subscription as lost with a gap of unknown size once its topic's stream and consumer are deleted outside flume", async () => {
@@ -336,7 +324,9 @@ describe.concurrent("NatsBroker under the fault scenarios", () => {
 			storedEvents,
 			broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),
 			deleteTopology: async () => {
-				await manager.streams.delete(topicStreamName(new Topic(topic)));
+				await inspector.manager.streams.delete(
+					topicStreamName(new Topic(topic)),
+				);
 			},
 		});
 

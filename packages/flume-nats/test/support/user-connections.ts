@@ -1,0 +1,75 @@
+import { SystemClock } from "@joaofnds/flume";
+import { pollUntil } from "@joaofnds/flume-test-support";
+import { connect, NatsConnection } from "@nats-io/transport-node";
+import { brokerUrl } from "../broker-url";
+import { asUser } from "./as-user";
+
+const systemClock = new SystemClock();
+const CONNECTION_STATE = { open: 0, closed: 1 } as const;
+
+interface ListedConnections {
+	readonly data: { readonly connections: readonly { readonly cid: number }[] };
+}
+
+export class UserConnections {
+	private constructor(
+		private readonly user: string,
+		private readonly lastSeenId: number,
+	) {}
+
+	static watch(user: string): Promise<UserConnections> {
+		return UserConnections.asSystem(async (system) => {
+			if (!system.info) throw new Error("the system connection has no info");
+
+			return new UserConnections(user, system.info.client_id);
+		});
+	}
+
+	open(): Promise<number> {
+		return this.count("open");
+	}
+
+	closed(): Promise<number> {
+		return this.count("closed");
+	}
+
+	untilOneClosed(): Promise<void> {
+		return pollUntil(
+			`the one connection of ${this.user} closes`,
+			async () => (await this.closed()) === 1 && (await this.open()) === 0,
+			5_000,
+			systemClock,
+		);
+	}
+
+	private count(state: keyof typeof CONNECTION_STATE): Promise<number> {
+		return UserConnections.asSystem(async (system) => {
+			const reply = await system.request(
+				"$SYS.REQ.SERVER.PING.CONNZ",
+				JSON.stringify({
+					auth: true,
+					user: this.user,
+					state: CONNECTION_STATE[state],
+				}),
+			);
+			const { connections } = reply.json<ListedConnections>().data;
+
+			return connections.filter(({ cid }) => cid > this.lastSeenId).length;
+		});
+	}
+
+	private static async asSystem<T>(
+		query: (system: NatsConnection) => Promise<T>,
+	): Promise<T> {
+		const system = await connect({
+			servers: brokerUrl(),
+			authenticator: asUser("sys"),
+		});
+
+		try {
+			return await query(system);
+		} finally {
+			await system.close();
+		}
+	}
+}

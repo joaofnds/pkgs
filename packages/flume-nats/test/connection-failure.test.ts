@@ -1,124 +1,73 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { Flume, SystemClock } from "@joaofnds/flume";
 import {
-	Broker,
-	DeliveredMessage,
-	EventId,
-	Flume,
-	SystemClock,
-	SystemRandom,
-	Topic,
-} from "@joaofnds/flume";
-import {
-	consume,
-	createFlumeInstance,
 	Declarer,
 	FakeProbe,
 	PUBLISH_WINDOW_MAX_COUNT,
 } from "@joaofnds/flume/testing";
 import {
 	dropNatsPublishes,
-	elapsed,
 	FaultProxy,
 	HeldHandler,
-	outcomeOf,
 	pollUntil,
 	tally,
 } from "@joaofnds/flume-test-support";
-import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
-import {
-	connect,
-	NatsConnection,
-	RequestError,
-	TimeoutError,
-} from "@nats-io/transport-node";
-import { natsBroker } from "../src/index";
+import { RequestError, TimeoutError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
 import {
 	consumerName,
 	redriveStreamName,
 	topicStreamName,
 } from "../src/nats-names";
+import { ReadFailures } from "../src/test-support/read-failures";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { brokerUrl } from "./broker-url";
 import { declaration } from "./support/declaration";
+import { emittedEachSecond } from "./support/emitted-each-second";
+import { JetStreamInspector } from "./support/jetstream-inspector";
+import { OpenedBrokers } from "./support/opened-brokers";
+import { OpenedFlumes } from "./support/opened-flumes";
 import { outBytesAcrossOutage } from "./support/out-bytes-across-outage";
+import { PositionInspector } from "./support/position-inspector";
+import { ProxiedSubscription } from "./support/proxied-subscription";
 import { publishedEach } from "./support/published-each";
 import { RecordedDials } from "./support/recorded-dials";
+import { RunningConsumers } from "./support/running-consumers";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 
 const OUTAGE_SECONDS = 60;
 
 const unbounded = new AbortController().signal;
 const systemClock = new SystemClock();
-const random = new SystemRandom();
 
 describe.concurrent("NatsBroker when its connection fails", () => {
-	let inspector: NatsConnection;
-	let manager: JetStreamManager;
+	let inspector: JetStreamInspector;
 
 	beforeAll(async () => {
-		inspector = await connect({ servers: brokerUrl() });
-		manager = await jetstreamManager(inspector);
+		inspector = await JetStreamInspector.connect();
 	});
 
 	afterAll(() => inspector.close());
 
-	async function connectedBroker(
-		running: AsyncDisposableStack,
-		{
-			url = brokerUrl(),
-			probe = new RecordingBrokerProbe(),
-		}: {
-			readonly url?: string;
-			readonly probe?: RecordingBrokerProbe;
-		} = {},
-	): Promise<Broker> {
-		const broker = natsBroker({ servers: [url], replicas: 1, probe })(
-			createFlumeInstance({ clock: systemClock, random }),
-		);
-
-		running.defer(() => broker.close(unbounded));
-		await broker.connect(unbounded);
-
-		return broker;
-	}
-
 	describe("when the server is unreachable for a minute under publish load", () => {
-		async function emitEachSecond(
-			flume: Flume,
-			topic: Topic,
-		): Promise<string[]> {
-			const emits: Promise<string>[] = [];
-
-			for (let second = 0; second < OUTAGE_SECONDS; second++) {
-				emits.push(
-					...Array.from({ length: PUBLISH_WINDOW_MAX_COUNT }, (_, order) =>
-						outcomeOf(flume.emit(topic.name, { second, order })),
-					),
-				);
-				await elapsed(1_000, systemClock);
-			}
-
-			return Promise.all(emits);
-		}
-
 		it("refuses every emit as disconnected, stores none and sends at most one extension per held slot", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using running = new AsyncDisposableStack();
+			await using flumes = new OpenedFlumes();
 			const { topic } = uniqueTestTopic();
 			const dials = new RecordedDials();
 			const handler = new HeldHandler();
-			const flume = new Flume({
-				namespace: "billing",
-				broker: (instance) =>
-					new NatsBroker(
-						instance,
-						{ servers: [proxy.url], replicas: 1 },
-						dials.dial,
-					),
-				probe: new FakeProbe(),
-			});
-			running.defer(() => flume.stop());
+			const flume = flumes.adopt(
+				new Flume({
+					namespace: "billing",
+					broker: (instance) =>
+						new NatsBroker(
+							instance,
+							{ servers: [proxy.url], replicas: 1 },
+							dials.dial,
+						),
+					probe: new FakeProbe(),
+				}),
+			);
 			flume.topic(topic.name);
 			flume.on(topic.name, "charge", handler);
 			await flume.start();
@@ -139,10 +88,12 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 			proxy.refuseNew();
 			proxy.sever();
 			const bytesAtDisconnect = await outage.disconnected;
-			const outcomes = await emitEachSecond(flume, topic);
+			const outcomes = await emittedEachSecond(flume, topic, OUTAGE_SECONDS);
 			proxy.acceptNew();
 			const bytesAtReconnect = await outage.reconnected;
-			const { state } = await manager.streams.info(topicStreamName(topic));
+			const { state } = await inspector.manager.streams.info(
+				topicStreamName(topic),
+			);
 			handler.release();
 			await flume.stop();
 
@@ -167,7 +118,8 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 			"reports each failed pull of its $route stream and delivers again once the server answers",
 			async ({ streamName }) => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				await using running = new AsyncDisposableStack();
+				await using brokers = new OpenedBrokers();
+				await using consumers = new RunningConsumers();
 				const { topic } = uniqueTestTopic();
 				const declared = declaration(topic);
 				const [subscription] = declared.subscriptions;
@@ -178,21 +130,21 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 						() => dropping,
 					),
 				);
-				const broker = await connectedBroker(running, { url: proxy.url });
+				const broker = await brokers.connect({
+					servers: [proxy.url],
+					probe: new RecordingBrokerProbe(),
+				});
 				await new Declarer(broker.topology).declare(declared);
 				const received: Uint8Array[] = [];
-				const consumer = await consume(broker, subscription, async (msg) => {
-					received.push(msg.body);
-				});
-				running.defer(() => consumer.stop());
-				const failures: unknown[] = [];
-				consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
-				await pollUntil(
-					"a failed pull is reported",
-					() => failures.length > 0,
-					20_000,
-					systemClock,
+				const consumer = await consumers.consume(
+					broker,
+					subscription,
+					async (msg) => {
+						received.push(msg.body);
+					},
 				);
+				const failures = new ReadFailures(consumer);
+				await failures.first(20_000);
 				const whileUnanswered = consumer.lifetime.state.status;
 
 				dropping = false;
@@ -205,7 +157,7 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 				);
 
 				expect([
-					failures[0],
+					failures.causes[0],
 					whileUnanswered,
 					received,
 					consumer.lifetime.state.status,
@@ -221,7 +173,8 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 
 		it("keeps delivering and settling the other subscription's messages", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using running = new AsyncDisposableStack();
+			await using brokers = new OpenedBrokers();
+			await using consumers = new RunningConsumers();
 			const held = uniqueTestTopic();
 			const healthy = uniqueTestTopic();
 			const heldDeclaration = declaration(held.topic);
@@ -233,21 +186,24 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 					`$JS.API.CONSUMER.MSG.NEXT.${topicStreamName(held.topic)}.${consumerName(heldSubscription)}`,
 				),
 			);
-			const broker = await connectedBroker(running, { url: proxy.url });
+			const position = new PositionInspector(inspector.manager, {
+				stream: topicStreamName(healthy.topic),
+				consumer: consumerName(healthySubscription),
+			});
+			const broker = await brokers.connect({
+				servers: [proxy.url],
+				probe: new RecordingBrokerProbe(),
+			});
 			await new Declarer(broker.topology).declare(heldDeclaration);
 			await new Declarer(broker.topology).declare(healthyDeclaration);
-			const heldConsumer = await consume(
+			const heldConsumer = await consumers.consume(
 				broker,
 				heldSubscription,
 				async () => {},
 			);
-			running.defer(() => heldConsumer.stop());
-			const heldFailures: unknown[] = [];
-			heldConsumer.lifetime.observeReadFailures((cause) =>
-				heldFailures.push(cause),
-			);
+			const heldFailures = new ReadFailures(heldConsumer);
 			const settled: Uint8Array[] = [];
-			const healthyConsumer = await consume(
+			const healthyConsumer = await consumers.consume(
 				broker,
 				healthySubscription,
 				async (msg) => {
@@ -255,24 +211,12 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 					settled.push(msg.body);
 				},
 			);
-			running.defer(() => healthyConsumer.stop());
-			await pollUntil(
-				"a failed pull of the held subscription is reported",
-				() => heldFailures.length > 0,
-				20_000,
-				systemClock,
-			);
+			await heldFailures.first(20_000);
 
 			await publishedEach(broker, healthy.topic, [1, 2, 3]);
 			await pollUntil(
 				"three deliveries settle on the server",
-				async () => {
-					const consumer = await manager.consumers.info(
-						topicStreamName(healthy.topic),
-						consumerName(healthySubscription),
-					);
-					return settled.length === 3 && consumer.num_ack_pending === 0;
-				},
+				async () => settled.length === 3 && (await position.ackPending()) === 0,
 				5_000,
 				systemClock,
 			);
@@ -290,141 +234,86 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 	});
 
 	describe("when it consumes through the failing connection", () => {
-		async function subscribedThrough(
-			proxy: FaultProxy,
-			running: AsyncDisposableStack,
-		) {
-			const { topic } = uniqueTestTopic();
-			const probe = new RecordingBrokerProbe();
-			const publisher = await connectedBroker(running);
-			const broker = await connectedBroker(running, { url: proxy.url, probe });
-			const declared = declaration(topic);
-
-			await new Declarer(broker.topology).declare(declared);
-			const delivered = Promise.withResolvers<DeliveredMessage>();
-			const consumer = await consume(
-				broker,
-				declared.subscriptions[0],
-				async (msg) => delivered.resolve(msg),
-			);
-
-			running.defer(() => consumer.stop());
-
-			return {
-				broker,
-				consumer,
-				async untilDisconnected(withinMs: number): Promise<void> {
-					await pollUntil(
-						"the broker reports a disconnect",
-						() => probe.connectionEvents.includes("disconnected"),
-						withinMs,
-						systemClock,
-					);
-				},
-				async publishAndReceive(): Promise<Uint8Array> {
-					await publisher.publish(
-						topic,
-						new Uint8Array([2]),
-						new EventId({ producer: "billing", value: "e-2" }),
-					);
-					return (await delivered.promise).body;
-				},
-			};
-		}
-
 		it("keeps the subscription running while the server is unreachable and delivers again once it returns", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using running = new AsyncDisposableStack();
-			const { consumer, untilDisconnected, publishAndReceive } =
-				await subscribedThrough(proxy, running);
+			await using subscription = await ProxiedSubscription.through(proxy);
 			proxy.refuseNew();
 			proxy.sever();
-			await untilDisconnected(5_000);
-			const whileUnreachable = consumer.lifetime.state.status;
+			await subscription.untilDisconnected(5_000);
+			const whileUnreachable = subscription.consumer.lifetime.state.status;
 
 			proxy.acceptNew();
 
 			expect([
 				whileUnreachable,
-				await publishAndReceive(),
-				consumer.lifetime.state.status,
+				await subscription.publishAndReceive(),
+				subscription.consumer.lifetime.state.status,
 			]).toEqual(["running", new Uint8Array([2]), "running"]);
 		});
 
 		it("stops a subscription while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using running = new AsyncDisposableStack();
-			const { consumer, untilDisconnected } = await subscribedThrough(
-				proxy,
-				running,
-			);
+			await using subscription = await ProxiedSubscription.through(proxy);
 			proxy.refuseNew();
 			proxy.sever();
-			await untilDisconnected(5_000);
+			await subscription.untilDisconnected(5_000);
 
-			await consumer.stop();
+			await subscription.consumer.stop();
 
-			expect(consumer.lifetime.state.status).toBe("stopped");
+			expect(subscription.consumer.lifetime.state.status).toBe("stopped");
 		});
 
 		it("reports the server's failure to confirm the end of its pull when it stops", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using running = new AsyncDisposableStack();
-			const { consumer } = await subscribedThrough(proxy, running);
-			const failures: unknown[] = [];
-			consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
+			await using subscription = await ProxiedSubscription.through(proxy);
+			const failures = new ReadFailures(subscription.consumer);
 			const confirming = proxy.stallOn("PING");
 
-			const stopping = consumer.stop();
+			const stopping = subscription.consumer.stop();
 			await confirming;
 			proxy.refuseNew();
 			proxy.sever();
 			await stopping;
 
-			expect(failures).toEqual([expect.any(RequestError)]);
+			expect(failures.causes).toEqual([expect.any(RequestError)]);
 		});
 
 		it("ends a stop still waiting for the end of its pull when the broker closes", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using running = new AsyncDisposableStack();
-			const { broker, consumer } = await subscribedThrough(proxy, running);
+			await using subscription = await ProxiedSubscription.through(proxy);
 			const confirming = proxy.stallOn("PING");
-			const stopping = consumer.stop();
+			const stopping = subscription.consumer.stop();
 			await confirming;
 
-			await broker.close(unbounded);
+			await subscription.broker.close(unbounded);
 			await stopping;
 
-			expect(consumer.lifetime.state.status).toBe("stopped");
+			expect(subscription.consumer.lifetime.state.status).toBe("stopped");
 		});
 
 		it("delivers again after the connection drops once", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using running = new AsyncDisposableStack();
-			const { consumer, untilDisconnected, publishAndReceive } =
-				await subscribedThrough(proxy, running);
+			await using subscription = await ProxiedSubscription.through(proxy);
 
 			proxy.sever();
-			await untilDisconnected(5_000);
+			await subscription.untilDisconnected(5_000);
 
 			expect([
-				await publishAndReceive(),
-				consumer.lifetime.state.status,
+				await subscription.publishAndReceive(),
+				subscription.consumer.lifetime.state.status,
 			]).toEqual([new Uint8Array([2]), "running"]);
 		});
 
 		it("delivers again after the connection stops answering", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			await using running = new AsyncDisposableStack();
-			const { consumer, untilDisconnected, publishAndReceive } =
-				await subscribedThrough(proxy, running);
+			await using subscription = await ProxiedSubscription.through(proxy);
 
 			proxy.silence();
-			await untilDisconnected(40_000);
+			await subscription.untilDisconnected(40_000);
 
 			expect([
-				await publishAndReceive(),
-				consumer.lifetime.state.status,
+				await subscription.publishAndReceive(),
+				subscription.consumer.lifetime.state.status,
 			]).toEqual([new Uint8Array([2]), "running"]);
 		}, 60_000);
 	});
