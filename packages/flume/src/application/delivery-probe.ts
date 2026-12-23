@@ -13,7 +13,6 @@ export interface ObservedDelivery {
 	readonly msg: DeliveredMessage;
 }
 
-/** Reports what becomes of one delivery, each report saying whether its handler has run by then. */
 export class DeliveryProbe {
 	private readonly sub: Subscription;
 	private readonly msg: DeliveredMessage;

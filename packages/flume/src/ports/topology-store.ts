@@ -43,7 +43,6 @@ export type PositionResource =
 	| {
 			readonly kind: "present";
 			readonly settings: readonly BrokerSetting[];
-			/** The lease of the position's deliveries, on a broker that enforces one. */
 			readonly leaseMs?: number;
 	  };
 
@@ -52,9 +51,7 @@ export type PositionResource =
  * broker refuses the write for a cause that clears by itself.
  */
 export interface TopologyStore {
-	/** Whether the broker can refuse publishes past a topic's `maxBytes`. */
 	readonly capsTopicBytes: boolean;
-	/** Whether the broker refuses publishes past a topic's `maxEntries` itself, so flume need not read the topic's length. */
 	readonly capsTopicEntries: boolean;
 	/** How many messages the topic's stream holds, zero when the stream is gone. Rejects with `TopologyReadRefusedError` when the broker refuses the read. */
 	topicLength(topic: Topic): Promise<number>;
@@ -78,9 +75,9 @@ export interface TopologyStore {
 	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource>;
 	/** A topic another writer created first counts as created. */
 	createTopic(declaration: TopicDeclaration): Promise<void>;
-	/** Changes in place each setting of the topic the broker enforces to the declared one, and leaves a topic whose stream is gone as it is. */
+	/** Leaves a topic whose stream is gone as it is. */
 	reconcileTopic(declaration: TopicDeclaration): Promise<void>;
-	/** Changes in place each setting of the subscription's position the broker enforces to the declared one, and leaves a position that is gone, or that this instance never had, as it is. */
+	/** Leaves a position that is gone, or that this instance never had, as it is. */
 	reconcilePosition(subscription: Subscription): Promise<void>;
 	/** Inspects a broadcast subscription's position of this instance alone. */
 	inspectPosition(subscription: Subscription): Promise<PositionResource>;
@@ -101,10 +98,7 @@ export interface TopologyStore {
 	 * position that is missing, or whose stream is, counts as deleted.
 	 */
 	deletePosition(subscription: SubscriptionAddress): Promise<void>;
-	/**
-	 * Lists the subscriptions the topic's index holds. A subscription can be
-	 * listed whose entry was never written.
-	 */
+	/** A subscription can be listed whose entry was never written. */
 	listSubscriptions(topic: Topic): Promise<readonly SubscriptionAddress[]>;
 	/**
 	 * Deletes the topic's stream, its gap totals and sweep intents, and its

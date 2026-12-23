@@ -8,14 +8,11 @@ import { ParkedEntry } from "../ports/parking-store";
 
 export interface ParkedDeadLetter {
 	readonly kind: "dead-letter";
-	/** Where the broker stores it; a later page can start after it. */
 	readonly position: string;
 	readonly cause: ParkingCause;
 	readonly deliveryCount: number;
 	readonly parkedAt: Date;
-	/** Absent when the cause is that the original could not be read. */
 	readonly eventId?: EventId;
-	/** The original message as the broker delivered it. */
 	readonly body: Bytes;
 }
 

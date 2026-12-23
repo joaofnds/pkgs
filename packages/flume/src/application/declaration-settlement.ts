@@ -20,7 +20,6 @@ export interface PositionRefused {
 	readonly cause: TopologyWriteRefusedError;
 }
 
-/** What came of declaring or verifying one topic or subscription. */
 export type DeclarationSettlement =
 	DeclaredEntry | EndedEntry | PositionRefused | { readonly kind: "waiting" };
 
@@ -50,7 +49,6 @@ export function endedWith(reason: TopologyEndReason): EndedEntry {
 	return { kind: "ended", reason };
 }
 
-/** Runs `settle`, and ends the topic or subscription whose record entry it cannot read. */
 export async function endingUnreadable<T>(
 	settle: () => Promise<T>,
 ): Promise<T | EndedEntry> {

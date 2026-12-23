@@ -13,12 +13,6 @@ interface LengthRead {
 	readonly length: Promise<number>;
 }
 
-/**
- * Refuses an emit to a topic at its recorded `maxEntries` on a broker that
- * cannot cap a topic's entries itself. It reads each topic's length at most
- * once a second, so concurrent publishers can pass the limit by up to a
- * second of their rate.
- */
 export class TopicCapacity {
 	private readonly limits = new Map<string, number>();
 	private readonly reads = new Map<string, LengthRead>();
@@ -35,7 +29,6 @@ export class TopicCapacity {
 		}
 	}
 
-	/** Whether an emit to the topic waits on a read of its length. */
 	caps(topic: Topic): boolean {
 		return this.limit(topic) !== undefined;
 	}

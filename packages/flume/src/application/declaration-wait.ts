@@ -12,16 +12,12 @@ import { DeclarationOutcome } from "./declaration-outcome";
 import { Declarer } from "./declarer";
 import { TopologyEnd } from "./topology-end";
 
-/** What a subscription still waits for after a settle: its declaration, or a position the server refused to create. */
 export type WaitReason = "declaration" | "position";
 
 export interface DeclarationWaitOptions {
 	readonly clock: Clock;
-	/** The reason this wait settles its subscriptions again for. */
 	readonly keeps: WaitReason;
-	/** Takes a subscription that came to wait for the other reason. */
 	readonly handOff: (subscription: Subscription, mode: DeclarationMode) => void;
-	/** How long to wait before the declaration's next settle, after `failedSettles` settles that left a subscription waiting. */
 	readonly delayMs: (failedSettles: number) => number;
 	readonly declarer: Declarer;
 	readonly waits: (subscription: Subscription) => boolean;

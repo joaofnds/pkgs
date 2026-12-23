@@ -12,14 +12,7 @@ export interface AcknowledgementTerms {
 	readonly signals: readonly AbortSignal[];
 }
 
-/**
- * Sends the acknowledgement of `lastCopy` until the broker confirms it, since
- * one lost with its connection runs the event again. A lease after the first
- * try the broker gives the event out again, and a copy that has arrived by then
- * is acknowledged instead, for one lease more. It rejects with the last failure
- * once that has passed, since a broker that refuses every acknowledgement
- * otherwise holds the slot for good.
- */
+/** An acknowledgement lost with its connection runs the event again, and one the broker always refuses would hold its slot for good. */
 export async function acknowledge(
 	lastCopy: () => DeliveredMessage,
 	terms: AcknowledgementTerms,

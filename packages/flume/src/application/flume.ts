@@ -59,7 +59,6 @@ import { undeclaredTargets } from "./undeclared-targets";
 import { Worker, WorkerOptions } from "./worker";
 import { SubscriptionHealth } from "./worker-subscription";
 
-/** What a redrive did: how many parked messages went back, and those it left parked since they cannot run again. */
 export interface RedriveResult {
 	readonly moved: number;
 	readonly skipped: readonly ParkedMessage[];
@@ -297,11 +296,6 @@ export class Flume {
 		);
 	}
 
-	/**
-	 * Lists the subscription's parked messages, oldest first, through the
-	 * connected broker. Rejects with `ParkingRejectedError` unless the topic
-	 * and the subscription are active and the subscription is competing.
-	 */
 	async parked(
 		target: SubscriptionTarget,
 		options: ParkedOptions,
@@ -314,13 +308,6 @@ export class Flume {
 		return entries.map(parkedMessage);
 	}
 
-	/**
-	 * Sends up to `limit` of the subscription's oldest parked messages back
-	 * to it alone, each as a first attempt, reading past those that cannot
-	 * run again, which stay parked and come back as skipped.
-	 * Rejects with `ParkingRejectedError` unless the topic and the
-	 * subscription are active and the subscription is competing.
-	 */
 	async redrive(
 		target: SubscriptionTarget,
 		options: ParkedOptions,

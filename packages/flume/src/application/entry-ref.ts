@@ -6,7 +6,6 @@ import { TopologyEntry } from "../domain/topology-entry";
 import { Bytes } from "../ports/codec";
 import { TopologyEntryAddress } from "../ports/topology-store";
 
-/** Where the record holds an entry, and how to read what it holds there. */
 export interface EntryRef<E extends TopologyEntry> {
 	readonly address: TopologyEntryAddress;
 	readonly decode: (bytes: Bytes) => E;

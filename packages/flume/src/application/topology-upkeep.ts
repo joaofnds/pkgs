@@ -35,7 +35,6 @@ interface WaitingSubscriptions {
 	readonly refusedPosition: readonly Subscription[];
 }
 
-/** Keeps a started instance in step with the record: admits its waiting subscriptions once they can read, and applies what each reread of the entries finds. */
 export class TopologyUpkeep {
 	private readonly declarationWait: DeclarationWait;
 	private readonly positionWait: DeclarationWait;

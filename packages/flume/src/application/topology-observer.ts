@@ -27,7 +27,6 @@ interface ObservedEntry {
 	readonly read: () => Promise<EntryReading>;
 }
 
-/** Reads what the record and the broker hold now for an instance that runs, and changes neither. */
 export class TopologyObserver {
 	private readonly record: TopologyRecord;
 
@@ -35,7 +34,6 @@ export class TopologyObserver {
 		this.record = new TopologyRecord(store);
 	}
 
-	/** Reads the entries of `declaration`, and of each topic it subscribes to or `emitted` names but does not declare for their retention and retirement alone. */
 	async observe(
 		declaration: Declaration,
 		emitted: readonly Topic[],

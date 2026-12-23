@@ -8,7 +8,6 @@ import { RedrivenEntries } from "../ports/parking-store";
 import { StoredEntry } from "../ports/topology-store";
 import { ParkingRejectedError } from "./parking-rejected-error";
 
-/** Throws `ParkingRejectedError` unless the entries hold the subscription active, competing and readable. */
 export function admitParking({ topic, subscription }: RedrivenEntries): void {
 	active(topic, TopicEntry.decode);
 

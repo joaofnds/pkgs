@@ -37,7 +37,6 @@ export interface SubscriptionDeclaring {
 	readonly startsInstance: boolean;
 }
 
-/** Declares or verifies one subscription: its position and its record entry. */
 export class SubscriptionDeclarer {
 	constructor(
 		private readonly store: TopologyStore,
@@ -95,7 +94,6 @@ export class SubscriptionDeclarer {
 		return declared(position, { address: ref.address, recorded, own });
 	}
 
-	/** The position the subscription reads from, created where it may be missing: a competing one is lost once it was declared, while a broadcast one is new for each instance. */
 	private async declaredPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,

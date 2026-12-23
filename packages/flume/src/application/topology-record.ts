@@ -9,7 +9,6 @@ import { TopologyEndReason } from "./topology-end";
 
 export interface RecordedEntry<E extends TopologyEntry> {
 	readonly entry: E;
-	/** The entry as stored, which a replacement names as the one it replaces. */
 	readonly bytes: Bytes;
 }
 
@@ -18,7 +17,6 @@ interface EntryChange {
 	readonly next: TopologyEntry;
 }
 
-/** The namespace's topology record, each entry decoded as it is read. */
 export class TopologyRecord {
 	constructor(private readonly store: TopologyStore) {}
 
@@ -38,7 +36,6 @@ export class TopologyRecord {
 		return (await this.read(ref))?.entry;
 	}
 
-	/** The entry, or undefined where the record holds none or one this version cannot read. */
 	async readable<E extends TopologyEntry>(
 		ref: EntryRef<E>,
 	): Promise<E | undefined> {
@@ -48,14 +45,12 @@ export class TopologyRecord {
 		return readableEntry(ref, stored.bytes);
 	}
 
-	/** Writes `own` where the record holds no entry, and answers the entry it then holds. */
 	async write<E extends TopologyEntry>(ref: EntryRef<E>, own: E): Promise<E> {
 		await this.store.createEntry(ref.address, own.encode());
 
 		return (await this.entry(ref)) ?? own;
 	}
 
-	/** Replaces `current` with `next`, and answers false when another writer changed or removed it first. */
 	replace(
 		{ address }: EntryRef<TopologyEntry>,
 		{ current, next }: EntryChange,
@@ -66,7 +61,6 @@ export class TopologyRecord {
 		});
 	}
 
-	/** Replaces a retired entry with `own`, and answers whether the record then holds an active one, from this call or from another instance's. */
 	async reactivate<E extends TopologyEntry>(
 		ref: EntryRef<E>,
 		retired: RecordedEntry<E>,
@@ -77,7 +71,6 @@ export class TopologyRecord {
 		return !(await this.isRetired(ref));
 	}
 
-	/** Why the record says a subscription whose position is gone has ended. */
 	async endingOf(subscription: Subscription): Promise<TopologyEndReason> {
 		const ending = await endingUnreadable(async () => {
 			if (await this.isRetired(subscriptionEntry(subscription))) return RETIRED;

@@ -28,7 +28,7 @@ export function startDeadline(
 	return { deadline: deadline.signal, cancel };
 }
 
-/** The deadline an operation ends by, and the earlier cutoff at which it stops its work, keeping the time between, its reserve, to undo or release what that work holds and to close. */
+/** The cutoff comes before the deadline, and the time between them is kept to undo or release what the stopped work holds. */
 export class ReservedDeadline {
 	private readonly cutoffMs: number;
 

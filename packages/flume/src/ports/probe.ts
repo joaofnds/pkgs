@@ -96,17 +96,12 @@ export interface ParkedExpiryObservation {
 }
 
 export interface Probe {
-	/** The subscription ended without a stop request. Once the instance has started, the others keep running; an end during `start()` fails the start, which stops the others. The event carries a cause when the end had one, and `status()` shows it ended with the same cause. */
 	subscriptionEnded?(event: SubscriptionEndObservation): void;
 	topologyDrift?(drift: TopologyDriftObservation): void;
 	topologyRereadFailed?(failure: TopologyRereadFailureObservation): void;
-	/** A read of the subscription failed without ending it, or the broker refused to end a waiting read as the consumer stopped. */
 	readFailed?(sub: SubscriptionObservation, error: FailureObservation): void;
-	/** A step of the retention sweep on the topic failed, and runs again at its next turn, except a step refused for permission, which this instance skips until it restarts. */
 	sweepFailed?(topic: TopicObservation, error: SweepFailureObservation): void;
-	/** A sweep added the count to the subscription's gap totals. The totals `status()` reports are authoritative, and this report is best-effort. */
 	gap?(gap: GapObservation): void;
-	/** A sweep removed the subscription's parked messages past its parking age and added them to its expired parked totals, which `status()` reports authoritatively. */
 	parkedExpired?(expiry: ParkedExpiryObservation): void;
 	published(topic: TopicObservation): void;
 	publishFailed(
@@ -134,13 +129,11 @@ export interface Probe {
 		msg: DeliveryObservation,
 		cause: ParkingCause,
 	): void;
-	/** A broadcast delivery that cannot run again was acknowledged without running further, since broadcast has no parking. `status()` counts it. */
 	dropped?(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
 		cause: DropCause,
 	): void;
-	/** The delivery stays pending, and a later delivery of it parks it. */
 	parkFailed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,

@@ -1,6 +1,5 @@
 import { observeFailure } from "./observe-failure";
 
-/** An error whose message names what caused it, where something did. */
 export class CausedError extends Error {
 	constructor(message: string, cause?: unknown) {
 		super(

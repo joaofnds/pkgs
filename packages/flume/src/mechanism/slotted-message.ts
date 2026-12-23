@@ -3,7 +3,6 @@ import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import { DeliveredMessage, DeliveryRoute, Hold } from "../ports/consumer";
 
-/** A delivery that says when flume acknowledges it, before the broker confirms that. */
 export class SlottedMessage implements DeliveredMessage {
 	readonly topic: Topic;
 	readonly route: DeliveryRoute;

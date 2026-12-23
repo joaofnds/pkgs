@@ -13,7 +13,6 @@ interface ComparedEntry<S extends EntrySettings> {
 	readonly own: TopologyEntry<S>;
 }
 
-/** How the broker's resource and the record's entry each differ from what the instance declares. */
 export function driftFrom<S extends EntrySettings>(
 	resource: BrokerResource,
 	{ address, recorded, own }: ComparedEntry<S>,

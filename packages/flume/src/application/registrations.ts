@@ -8,7 +8,6 @@ import { RecreateTarget } from "./declare-options";
 import { Recreation } from "./recreation";
 import { RegistrationClosedError } from "./registration-closed-error";
 
-/** The topics and subscriptions an instance registers before its first start, declaration, retirement or stop. */
 export class Registrations {
 	private readonly topics = new Map<string, TopicDeclaration>();
 	private readonly subscriptions: Subscription[] = [];

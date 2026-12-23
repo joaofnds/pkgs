@@ -8,7 +8,6 @@ import { AttemptServices } from "./attempt-services";
 import { DeliveryProbe } from "./delivery-probe";
 import { LeaseExtender } from "./lease-extender";
 
-/** Settles one delivery with its broker, and reports each settlement. */
 export class DeliverySettlement {
 	constructor(
 		private readonly delivery: AttemptDelivery,
@@ -17,7 +16,6 @@ export class DeliverySettlement {
 		private readonly probe: DeliveryProbe,
 	) {}
 
-	/** Whether the broker confirmed the acknowledgement. */
 	async acknowledge(): Promise<boolean> {
 		const { lastCopy, terms, signal, cutoff } = this.delivery;
 		const { clock, random } = this.services;
@@ -49,7 +47,6 @@ export class DeliverySettlement {
 		}
 	}
 
-	/** Parks a delivery that runs no more, or drops a broadcast one, which has no parking. */
 	async parkOrDrop(source: ParkingSource): Promise<void> {
 		if (this.delivery.sub.delivery === DeliveryMode.Broadcast)
 			return this.drop(source.cause);

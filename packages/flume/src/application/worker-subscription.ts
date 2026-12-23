@@ -126,7 +126,6 @@ export class WorkerSubscription {
 		this.terms?.govern(recorded);
 	}
 
-	/** Resolves once the subscription can deliver, with what starts its pulling. */
 	async prepare(
 		consumer: Consumer,
 		terms: GoverningTerms,

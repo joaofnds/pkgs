@@ -4,12 +4,10 @@ import { DeadlineExceededError } from "./deadline-exceeded-error";
 import { UnhandledEvent } from "./handler-outcome";
 import { LeaseExtender } from "./lease-extender";
 
-/** The time a handler has for one event, whose lease is held for as long as its signal has not aborted. */
 export class HandlerRun {
 	private readonly aborting = new AbortController();
 	readonly signal: AbortSignal = this.aborting.signal;
 	private readonly cutting = Promise.withResolvers<UnhandledEvent>();
-	/** Resolves at the worker's stop deadline, whether or not the handler has returned. */
 	readonly cut = this.cutting.promise;
 	private readonly cancelDeadline: CancelTimer;
 	private exceeded?: DeadlineExceededError;

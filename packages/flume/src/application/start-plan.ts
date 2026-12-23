@@ -8,8 +8,6 @@ export interface StartPlan extends RecordedSettings {
 }
 
 export interface StartSignals {
-	/** Ends the start's preparations. */
 	readonly cutoff: AbortSignal;
-	/** Ends the wait for the stops of a failed start. */
 	readonly deadline: AbortSignal;
 }

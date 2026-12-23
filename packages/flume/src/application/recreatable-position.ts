@@ -24,17 +24,13 @@ export interface PositionRecreation {
 	readonly sub: Subscription;
 	readonly terms: ConsumerTerms;
 	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
-	/** Re-reads the record entries of the subscription and its topic, and rejects when it cannot read them. */
 	readonly endingOf: (sub: Subscription) => Promise<TopologyEndReason>;
-	/** Creates the subscription's position at new messages, or rejects with `TopologyLostError` when its topic is gone. */
 	readonly recreate: (sub: Subscription) => Promise<void>;
-	/** Records that the subscription lost an unknown number of messages. */
 	readonly lost: (sub: Subscription) => void;
 	readonly clock: Clock;
 	readonly random: Random;
 }
 
-/** A broadcast consumer that, when the broker deletes its position while it reads, re-reads its record entries and, unless its subscription was retired, creates the position again at new messages and goes on reading. */
 export class RecreatablePosition implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime();
 	private readonly stopping = new AbortController();

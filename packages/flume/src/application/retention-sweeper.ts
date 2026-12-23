@@ -18,7 +18,6 @@ export interface RetentionSweeperOptions extends TopicCleanupOptions {
 	readonly random: Random;
 }
 
-/** Sweeps each topic the instance uses once a period, drawn per sweep so instances drift apart. */
 export class RetentionSweeper {
 	private readonly topics = new Map<string, Topic>();
 	private readonly retentions = new Map<string, TopicSettings>();
@@ -46,7 +45,6 @@ export class RetentionSweeper {
 		this.begin(topic.key());
 	}
 
-	/** Takes each topic's retention as its record entry holds it. */
 	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
 		for (const [key, retention] of retentions) {
 			this.retentions.set(key, retention);
@@ -78,7 +76,6 @@ export class RetentionSweeper {
 		return [...this.backlogs.values()].flat();
 	}
 
-	/** Records what a subscription lost with a resource deleted outside flume as a count of unknown size, and reports it once it lands. A record that fails is made again at the topic's next turn. */
 	lost(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
@@ -101,7 +98,6 @@ export class RetentionSweeper {
 		}
 	}
 
-	/** Starts a topic's turns once the sweeper runs and knows both the topic and its retention, and reads the totals the broker already holds rather than show none until the first turn. */
 	private begin(key: string): void {
 		const topic = this.topics.get(key);
 

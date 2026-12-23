@@ -6,7 +6,7 @@ import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
 import { RetiredName, RetireRejectedError } from "./retire-rejected-error";
 import { TopologyRecord } from "./topology-record";
 
-/** Retires a topic or a subscription: its record entry first, so no instance declares it again, and then what the broker holds for it. */
+/** The record entry goes first, so no instance declares again what this deletes. */
 export class Retirer {
 	private readonly record: TopologyRecord;
 

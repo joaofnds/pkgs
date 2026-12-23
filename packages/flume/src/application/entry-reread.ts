@@ -11,7 +11,6 @@ export interface EntryRereadOptions {
 	readonly serverClock: ServerClock;
 	readonly observer: TopologyObserver;
 	readonly declaration: () => Declaration;
-	/** The topics the instance emits to without declaring them. */
 	readonly emitted: () => readonly Topic[];
 	readonly read: (observation: TopologyObservation) => void;
 	readonly failed: (cause: unknown) => void;

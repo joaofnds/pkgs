@@ -14,7 +14,6 @@ export interface TopicEnd {
 	readonly reason: TopologyEndReason;
 }
 
-/** Why a subscription ended, and what it lost when it ended as lost. */
 export type SubscriptionEnding =
 	| { readonly reason: "lost"; readonly lost: LostResources }
 	| { readonly reason: Exclude<TopologyEndReason, "lost"> };

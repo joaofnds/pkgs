@@ -4,7 +4,6 @@ import { FlumeBusyError } from "./flume-busy-error";
 import { FlumeStoppedError } from "./flume-stopped-error";
 import { DeadlineTimer } from "./reserved-deadline";
 
-/** The one start, declaration or retirement an instance runs at a time, and the stop that interrupts it. */
 export class InstanceWork {
 	private readonly stopping = new AbortController();
 	private started = false;
@@ -22,7 +21,6 @@ export class InstanceWork {
 		this.stopping.signal.throwIfAborted();
 	}
 
-	/** Runs the one start an instance has, after which it is never idle again. */
 	start(work: () => Promise<void>): Promise<void> {
 		this.started = true;
 
@@ -39,7 +37,6 @@ export class InstanceWork {
 		return running;
 	}
 
-	/** Hands `work` a signal that aborts at the timer's deadline, at the stop, or when the caller aborts. */
 	async within<T>(
 		timer: DeadlineTimer,
 		caller: AbortSignal | undefined,
@@ -56,7 +53,6 @@ export class InstanceWork {
 		}
 	}
 
-	/** Interrupts the running work and waits until it has ended or `deadline` aborts. */
 	async stop(deadline: AbortSignal): Promise<void> {
 		this.stopping.abort(new FlumeStoppedError());
 

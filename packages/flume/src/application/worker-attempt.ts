@@ -15,7 +15,6 @@ import { HandlerCall } from "./handler-call";
 import { LeaseExtender } from "./lease-extender";
 import { requireRoute } from "./require-route";
 
-/** Runs one delivery's handler and settles the delivery by how that went. */
 export class WorkerAttempt {
 	private readonly probe: DeliveryProbe;
 	private readonly extension: LeaseExtender;
@@ -137,7 +136,6 @@ export class WorkerAttempt {
 		return this.runAgainAfter(delayMs, envelope, attempt + 1);
 	}
 
-	/** The time the message has left before its topic's age removes it, which a redriven message no longer has. */
 	private remainingMs(): number {
 		const { msg, terms } = this.delivery;
 
@@ -146,7 +144,6 @@ export class WorkerAttempt {
 		return msg.storedAtMs + terms.maxAgeMs - this.services.serverClock.nowMs();
 	}
 
-	/** Runs a broadcast event again in place, since no other instance reads its delivery. */
 	private async runAgainAfter(
 		delayMs: number,
 		envelope: Envelope,

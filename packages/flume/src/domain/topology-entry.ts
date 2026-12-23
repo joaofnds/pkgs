@@ -35,7 +35,6 @@ const NO_LIMIT = "none";
 
 const NOTHING_UNKNOWN = Object.freeze({ entry: {}, settings: {} });
 
-/** What the topology record holds for one topic or subscription. */
 export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 	readonly owner: string;
 	readonly declaredAt: number;
@@ -59,7 +58,6 @@ export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 
 	abstract retire(): TopologyEntry<S>;
 
-	/** This entry with the declared settings, or `TopologyMismatchError` where one of them cannot change in place. */
 	abstract reconciledTo(declared: TopologyEntry<S>): TopologyEntry<S>;
 
 	differencesFrom(declared: TopologyEntry<S>): readonly SettingDifference[] {

@@ -6,9 +6,7 @@ export const MAX_PARKED_LIMIT = 100;
 const DEFAULT_PARKED_DEADLINE_MS = 30_000;
 
 export interface ParkedOptions {
-	/** How many parked messages to list or redrive, from 1 through `MAX_PARKED_LIMIT`. */
 	readonly limit: number;
-	/** The position of a message an earlier call returned; the call starts after it. */
 	readonly after?: string;
 	readonly signal?: AbortSignal;
 	readonly deadlineMs?: number;

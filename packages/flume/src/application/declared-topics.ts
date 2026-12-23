@@ -41,7 +41,6 @@ export class DeclaredTopics {
 		return [...this.known.values()];
 	}
 
-	/** Takes each topic's retention as its record entry holds it. */
 	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
 		this.capacity.govern(retentions);
 		this.sweeper.govern(retentions);
@@ -59,17 +58,14 @@ export class DeclaredTopics {
 		this.add(topic);
 	}
 
-	/** Whether flume, not the broker, refuses an emit past the topic's `maxEntries`. */
 	caps(topic: Topic): boolean {
 		return this.capacity.caps(topic);
 	}
 
-	/** Refuses the emit as `full` while the topic is at its recorded `maxEntries` on a broker that cannot cap it. */
 	admit(topic: Topic, eventId: EventId): Promise<void> {
 		return this.capacity.admit(topic, eventId);
 	}
 
-	/** Answers `retired` for a loss a retire explains, and the loss itself for any other or where the topic's entry cannot be read. */
 	async explainLoss(
 		topic: Topic,
 		loss: PublishRejectedError,

@@ -1,10 +1,6 @@
 import { Clock } from "../ports/clock";
 import { TopologyStore } from "../ports/topology-store";
 
-/**
- * The broker's clock as this instance estimates it: the instance's wall
- * clock plus the offset between the two at the last sample.
- */
 export class ServerClock {
 	private offsetMs = 0;
 

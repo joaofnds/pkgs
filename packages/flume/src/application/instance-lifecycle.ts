@@ -36,7 +36,6 @@ interface InstanceStart {
 	readonly signal?: AbortSignal;
 }
 
-/** Takes an instance from its connection to consuming, and back to closed. */
 export class InstanceLifecycle {
 	constructor(private readonly options: InstanceLifecycleOptions) {}
 

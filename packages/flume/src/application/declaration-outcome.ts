@@ -7,7 +7,6 @@ import { TopicEnd, TopologyEnd } from "./topology-end";
 export interface DeclarationOutcome extends RecordedSettings {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly waiting: readonly Subscription[];
-	/** Broadcast subscriptions whose instance position the server refused to create. */
 	readonly refusedPositions: readonly PositionRefusal[];
 	readonly ended: readonly TopologyEnd[];
 	readonly endedTopics: readonly TopicEnd[];

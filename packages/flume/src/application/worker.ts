@@ -37,7 +37,6 @@ export interface WorkerOptions {
 	readonly lost: (sub: Subscription, resource: LostResource) => void;
 }
 
-/** Runs the handlers of an instance's subscriptions, from their joint start to their joint stop. */
 export class Worker {
 	private readonly consumer: Consumer;
 	private readonly services: AttemptServices;
@@ -111,7 +110,6 @@ export class Worker {
 		}
 	}
 
-	/** Starts a subscription the start left waiting, now that the record holds its settings. */
 	async admit(sub: Subscription, recorded: RecordedSettings): Promise<void> {
 		const binding = this.liveBinding(sub);
 		if (!binding) return;
@@ -254,7 +252,6 @@ export class Worker {
 		);
 	}
 
-	/** Releases a delivery that arrives once the subscription takes no more to the instances still running, which would otherwise wait out its lease. No other instance reads a broadcast delivery. */
 	private async handBackUnrun(
 		sub: Subscription,
 		msg: DeliveredMessage,

@@ -12,7 +12,6 @@ import { LeaseExtender } from "./lease-extender";
 
 type HandlerEnding = { readonly status: "returned" } | UnhandledEvent;
 
-/** Runs a subscription's handler on an event, and tells how the run ended instead of rejecting. */
 export class HandlerCall {
 	constructor(
 		private readonly delivery: AttemptDelivery,

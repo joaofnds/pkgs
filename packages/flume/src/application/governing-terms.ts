@@ -4,7 +4,6 @@ import { TopicSettings } from "../domain/topic-entry";
 import { ConsumerTerms } from "../ports/consumer";
 import { RecordedSettings, SubscriptionTerms } from "./recorded-settings";
 
-/** The recorded settings a subscription's deliveries run under, as the last read of the record found them. */
 export class GoverningTerms implements ConsumerTerms {
 	private readonly leaseChanges = new Set<() => void>();
 	private terms: SubscriptionTerms;
@@ -46,7 +45,6 @@ export class GoverningTerms implements ConsumerTerms {
 		return this.retention.strategy === "untilAcknowledged";
 	}
 
-	/** Takes what a later read of the record found, which holds nothing for an entry it could not read. */
 	govern({ terms, retentions }: RecordedSettings): void {
 		const { leaseMs } = this.terms;
 

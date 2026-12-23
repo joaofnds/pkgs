@@ -50,7 +50,7 @@ interface EntryPlan<S extends EntrySettings> {
 	readonly step: ReconcileStep;
 }
 
-/** Brings the topics and subscriptions the namespace owns to the settings it declares now, once every entry has a plan, so one that cannot change stops the rest before any does. */
+/** Every entry has a plan before any changes, so one that cannot change stops the rest. */
 export class Reconciler {
 	private readonly record: TopologyRecord;
 	private readonly topics: TopicDeclarer;

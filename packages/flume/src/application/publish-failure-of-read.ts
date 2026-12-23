@@ -3,7 +3,6 @@ import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 
-/** The publish failure for a read an emit makes before it sends anything, so the event is never stored. */
 export function publishFailureOfRead(
 	cause: unknown,
 	eventId: EventId,

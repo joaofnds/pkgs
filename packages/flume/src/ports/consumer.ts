@@ -15,7 +15,6 @@ import { TopologyStore } from "./topology-store";
  */
 export type Hold = "held" | "fenced";
 
-/** Where a competing subscription read a delivery: its topic, or its redrive route, which only that subscription reads. */
 export type DeliveryRoute = "topic" | "redrive";
 
 export interface DeliveredMessage {
@@ -27,7 +26,7 @@ export interface DeliveredMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
-	/** When the broker stored the message, in server time. */
+	/** In server time. */
 	readonly storedAtMs: number;
 	readonly instanceId?: string;
 	/**
@@ -66,7 +65,6 @@ export interface PreparedConsumer extends RunningConsumer {
 	activate(): Promise<void>;
 }
 
-/** The recorded terms a consumer holds a subscription's deliveries under. */
 export interface ConsumerTerms {
 	/**
 	 * The lease the broker enforces on the position where it enforces one, and
@@ -74,11 +72,7 @@ export interface ConsumerTerms {
 	 * consumer runs, so a consumer reads it at each use.
 	 */
 	readonly leaseMs: number;
-	/**
-	 * Whether the topic's recorded strategy removes a message once every
-	 * subscription acknowledged it, `untilAcknowledged`. A topic's strategy
-	 * never changes, so neither does this.
-	 */
+	/** A topic's strategy never changes, so neither does this. */
 	readonly removesAcknowledged: boolean;
 }
 
@@ -96,7 +90,6 @@ export interface Consumer {
 	): Promise<PreparedConsumer>;
 }
 
-/** The memory a broker's server holds and the most it may hold, `"unbounded"` when the server sets no most. */
 export interface MemoryUse {
 	readonly usedBytes: number;
 	readonly maxBytes: number | "unbounded";
@@ -104,7 +97,6 @@ export interface MemoryUse {
 
 export interface Broker extends Publisher, Consumer {
 	readonly connected: boolean;
-	/** The memory use the broker last read, on a broker whose server reports it. */
 	readonly memory?: MemoryUse;
 	readonly topology: TopologyStore;
 	readonly parking: ParkingStore;
@@ -124,5 +116,4 @@ export interface Broker extends Publisher, Consumer {
 	close(signal: AbortSignal): Promise<void>;
 }
 
-/** Called once, by the Flume's constructor, for the broker that serves it. */
 export type BrokerFactory = (instance: FlumeInstance) => Broker;

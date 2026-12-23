@@ -12,12 +12,7 @@ export interface Dialling<Connection> {
 	readonly signal: AbortSignal;
 }
 
-/**
- * Dials until the server answers, waiting a longer delay after each failure.
- * Rejects with a permanent failure. Once the signal aborts it dials no more: it
- * resolves with the connection a dial in flight still opens, for the caller to
- * close, and otherwise rejects with the signal's reason.
- */
+/** Once the signal aborts it resolves with the connection a dial in flight still opens, for the caller to close, and otherwise rejects with the signal's reason. */
 export async function dialUntilConnected<Connection>(
 	dialling: Dialling<Connection>,
 ): Promise<Connection> {

@@ -11,19 +11,10 @@ interface Sighting {
 	readonly activity: PositionActivity;
 }
 
-/**
- * Judges a topic's broadcast positions from this instance's observations. A
- * position is dead once two observations at least its threshold apart, on
- * the monotonic clock and on one connection, show no activity between them,
- * since one reading cannot tell a dead position from a live one the broker
- * restarted or failed over under. A dead position keeps its first sighting
- * until it is deleted, so a failed delete is tried again at the next
- * observation that still shows it quiet.
- */
+/** One quiet reading also shows a live position whose broker restarted or failed over, so only two readings a threshold apart on one connection show it dead. */
 export class DeadPositions {
 	private readonly sightings = new Map<string, Map<string, Sighting>>();
 
-	/** Takes an observation made at `atMs`, and returns the positions it shows dead. A position with no threshold is never judged. */
 	judge(
 		topic: Topic,
 		observation: PositionObservation,
@@ -63,7 +54,6 @@ export class DeadPositions {
 		return dead;
 	}
 
-	/** Forgets a position deleted after it was judged dead, so a position created again under its name is judged from its own first sighting. */
 	deleted(topic: Topic, position: InstancePosition): void {
 		this.sightings.get(topic.key())?.delete(keyOf(position));
 	}

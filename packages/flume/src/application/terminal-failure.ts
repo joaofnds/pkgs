@@ -19,7 +19,6 @@ export function endedBy(ending: SubscriptionEnding): ConsumerFailure {
 	};
 }
 
-/** What a subscription that ended as lost has lost. */
 export function lostWith({ cause }: ConsumerFailure): LostResources {
 	if (cause instanceof TopologyLostError) return cause.lost;
 

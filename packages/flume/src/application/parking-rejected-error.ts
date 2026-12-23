@@ -7,7 +7,6 @@ export type ParkingRejectedReason =
 	| "unsupported-record-version"
 	| "invalid-record";
 
-/** The subscription's record entries leave its parked messages nothing a call can act on. */
 export class ParkingRejectedError extends CausedError {
 	constructor(
 		readonly reason: ParkingRejectedReason,

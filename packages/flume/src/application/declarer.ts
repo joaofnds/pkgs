@@ -46,7 +46,6 @@ export class Declarer {
 		this.subscriptions = new SubscriptionDeclarer(store, this.record);
 	}
 
-	/** Declares for a deploy step, which reads no subscription: writes the entries and creates the shared resources, and no broadcast position. */
 	declare(
 		declaration: Declaration,
 		{ recreate = NO_RECREATION }: { readonly recreate?: Recreation } = {},
@@ -58,7 +57,6 @@ export class Declarer {
 		});
 	}
 
-	/** Declares for a start: as `declare`, and also creates this instance's broadcast positions, which it goes on to read. */
 	declareToStart(declaration: Declaration): Promise<DeclarationOutcome> {
 		return this.settle(declaration, {
 			mode: "create",

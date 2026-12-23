@@ -3,12 +3,6 @@ import { CancelTimer, Clock } from "../ports/clock";
 import { DeliveredMessage } from "../ports/consumer";
 import { GoverningTerms } from "./governing-terms";
 
-/**
- * Extends the lease of one delivery while it is held: every third of the
- * governing lease counted across the stretches it is held for, one extension
- * at a time, through the copy the broker gave out last, and none of a copy once
- * an extension finds it fenced.
- */
 export class LeaseExtender {
 	private dueAtMs: number;
 	private extending = false;

@@ -30,7 +30,6 @@ export class SubscriptionParking {
 		return this.parking.list(address, page, signal);
 	}
 
-	/** Redrives page after page, each starting after the last entry the one before it read, until `page.limit` messages moved or the parking has nothing left to read, so entries it skips never hold back the ones behind them. */
 	async redrive(
 		address: SubscriptionAddress,
 		page: ParkingPage,

@@ -5,7 +5,6 @@ import { DEFAULT_MAX_ATTEMPTS, RetryPolicy } from "../domain/retry-policy";
 import { SubscriptionStart } from "../domain/subscription-start";
 
 export interface RetryOptions {
-	/** How many times a message is run before it is parked or dropped: 1 to 20, 5 by default. */
 	readonly maxAttempts?: number;
 }
 
@@ -16,7 +15,6 @@ export interface SubscribeOptions {
 	readonly slots?: number;
 	readonly leaseMs?: number;
 	readonly handlerDeadlineMs?: number;
-	/** How long a parked message is kept before the sweep removes it: 1 hour to 365 days, 14 days by default. */
 	readonly parkingAgeMs?: number;
 }
 

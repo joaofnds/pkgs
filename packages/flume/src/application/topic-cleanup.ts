@@ -22,7 +22,6 @@ import { ServerClock } from "./server-clock";
 import { TopologyRecord } from "./topology-record";
 
 export interface TopicCleanupOptions {
-	/** The instance that cleans, whose own broadcast positions it never judges. */
 	readonly instanceId: string;
 	readonly store: RetentionSweep;
 	readonly clock: Clock;
@@ -50,7 +49,6 @@ interface ActiveSubscription {
 	readonly settings: SubscriptionSettings;
 }
 
-/** Deletes from the broker what a topic no longer needs: what a retire left, the positions of dead instances, and what retention no longer keeps. */
 export class TopicCleanup {
 	private readonly record: TopologyRecord;
 	private readonly deadPositions = new DeadPositions();
@@ -59,7 +57,6 @@ export class TopicCleanup {
 		this.record = new TopologyRecord(options.topology);
 	}
 
-	/** Cleans the topic once. A topic whose entry this version cannot read is left whole to an instance that can. */
 	async clean(turn: SweepTurn): Promise<void> {
 		const { topic } = turn;
 		const ref = topicEntry(topic);
@@ -89,7 +86,6 @@ export class TopicCleanup {
 		await topology.deleteTopic(topic);
 	}
 
-	/** Each subscription the topic's index lists, with its entry where this version can read one. */
 	private async listed(topic: Topic): Promise<readonly ListedSubscription[]> {
 		const listed: ListedSubscription[] = [];
 
@@ -115,7 +111,6 @@ export class TopicCleanup {
 		}
 	}
 
-	/** Observes the topic's broadcast positions, and deletes each one two observations a threshold apart show dead. */
 	private async removeDeadPositions(
 		topic: Topic,
 		listed: readonly ListedSubscription[],
@@ -171,7 +166,6 @@ export class TopicCleanup {
 	}
 }
 
-/** Each listed subscription whose active entry says it parks, with its recorded parking age before `nowMs`. */
 function parkings(
 	listed: readonly ListedSubscription[],
 	nowMs: number,
@@ -184,7 +178,6 @@ function parkings(
 	);
 }
 
-/** The broadcast threshold of each listed subscription whose active entry says it broadcasts, by subscription key. */
 function broadcastThresholds(
 	listed: readonly ListedSubscription[],
 ): ReadonlyMap<string, number> {

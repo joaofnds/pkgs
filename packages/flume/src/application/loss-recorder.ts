@@ -19,13 +19,11 @@ export interface LossRecorderOptions {
 	readonly expired: (expiry: ParkedExpiry) => void;
 }
 
-/** Records what subscriptions lost with resources deleted outside flume, and reports each loss once its record lands. */
 export class LossRecorder {
 	private readonly unrecorded = new Map<string, Loss[]>();
 
 	constructor(private readonly options: LossRecorderOptions) {}
 
-	/** Records the loss, or keeps it for `recordPending` when the broker fails, and answers whether it landed. */
 	async record(loss: Loss): Promise<boolean> {
 		const { topic } = loss.subscription;
 
@@ -43,7 +41,6 @@ export class LossRecorder {
 		return true;
 	}
 
-	/** Records the topic's kept losses in order, up to the first the broker fails. */
 	async recordPending(topic: Topic): Promise<void> {
 		const pending = this.pending(topic);
 

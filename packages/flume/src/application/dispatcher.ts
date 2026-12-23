@@ -175,7 +175,6 @@ export class Dispatcher {
 		}
 	}
 
-	/** The failure to report, which for a lost topic is `retired` when its record entry says a retire removed it. */
 	private async explained(
 		topic: Topic,
 		failure: PublishFailure,

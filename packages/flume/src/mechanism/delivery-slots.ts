@@ -1,14 +1,9 @@
 import { DeliveredMessage } from "../ports/consumer";
 import { SlottedMessage } from "./slotted-message";
 
-/** How many deliveries one slot may leave waiting for the broker's confirmation, its own next one included. */
 const UNSETTLED_PER_SLOT = 2;
 
-/**
- * Bounds what a consumer reads. Flume acknowledges a delivery once its handler
- * has finished, so the delivery gives its slot up then, and the consumer reads
- * the next one while the broker confirms the last.
- */
+/** A delivery gives its slot up when flume acknowledges it, before the broker confirms that, so a slow confirmation holds no handler back. */
 export class DeliverySlots {
 	private readonly held = new Set<DeliveredMessage>();
 	private readonly unsettled = new Set<Promise<void>>();
@@ -16,7 +11,6 @@ export class DeliverySlots {
 
 	constructor(private readonly slots: number) {}
 
-	/** How many deliveries the consumer may read now. */
 	get free(): number {
 		return Math.min(
 			this.slots - this.held.size,
@@ -24,7 +18,6 @@ export class DeliverySlots {
 		);
 	}
 
-	/** Resolves once a slot is free. */
 	freed(): Promise<void> {
 		if (this.free > 0) return Promise.resolve();
 
@@ -33,7 +26,6 @@ export class DeliverySlots {
 		return this.waiting.promise;
 	}
 
-	/** Resolves once every delivery has settled. */
 	async settled(): Promise<void> {
 		await Promise.all(this.unsettled);
 	}

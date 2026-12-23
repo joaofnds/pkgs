@@ -3,7 +3,6 @@ import { INSTANCE_ID_FORM, isInstanceId } from "../domain/instance-id";
 import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
 import { ObservedDelivery } from "./delivery-probe";
 
-/** Refuses a delivery its broker routed to the wrong subscription. */
 export function requireRoute({ sub, msg }: ObservedDelivery): void {
 	const { instanceId } = msg;
 	const broadcast = sub.delivery === DeliveryMode.Broadcast;

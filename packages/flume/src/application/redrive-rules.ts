@@ -6,7 +6,6 @@ import {
 import { parkedMessage } from "./parked-message";
 import { admitParking } from "./parking-admission";
 
-/** Moves a subscription's parked originals while its entries hold it active, and keeps back what cannot run again. */
 export const redriveRules: RedriveRules = {
 	admit: admitParking,
 

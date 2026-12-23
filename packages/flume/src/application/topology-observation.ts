@@ -12,6 +12,5 @@ export interface UnreadEntry {
 export interface TopologyObservation extends RecordedSettings {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly unread: readonly UnreadEntry[];
-	/** The entries it read as retired. */
 	readonly retired: readonly TopologyEntryAddress[];
 }

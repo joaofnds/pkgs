@@ -17,7 +17,6 @@ import { topicEntry } from "./entry-ref";
 import { driftFrom } from "./topology-drift";
 import { TopologyRecord } from "./topology-record";
 
-/** Declares or verifies one topic: its stream and its record entry. */
 export class TopicDeclarer {
 	constructor(
 		private readonly store: TopologyStore,
