@@ -23,6 +23,54 @@ describe(RedisBroker, () => {
 
 	afterEach(() => brokers.close());
 
+	it("closes the reading connection of a subscription still running", async () => {
+		using proxy = await FaultProxy.start(brokerUrl());
+		const { broker, sub } = await brokers.declare({ url: proxy.url });
+		await brokers.consume(broker, sub, async () => {});
+
+		await broker.close(new AbortController().signal);
+
+		await pollUntil(
+			"every connection closes",
+			() => proxy.activeConnections === 0,
+			1_000,
+			systemClock,
+		);
+	});
+
+	describe("when it closes while a subscription's reading connection is still dialling", () => {
+		it("rejects the preparation and leaves no connection open", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const { broker, sub } = await brokers.declare({ url: proxy.url });
+			proxy.holdNew();
+			const preparing = rejectionOf(
+				broker.prepare(
+					sub,
+					{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+					async () => {},
+					new AbortController().signal,
+				),
+			);
+			await pollUntil(
+				"the reading connection dials",
+				() => proxy.connectionsHeld > 0,
+				1_000,
+				systemClock,
+			);
+
+			await broker.close(new AbortController().signal);
+
+			expect(await preparing).toBeInstanceOf(BrokerClosedError);
+
+			await pollUntil(
+				"the dialled connection closes",
+				() => proxy.connectionsHeld === 0,
+				1_000,
+				systemClock,
+			);
+		});
+	});
+
 	describe("when it closes while a connect is still dialling", () => {
 		it("rejects the connect and leaves no connection open", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());

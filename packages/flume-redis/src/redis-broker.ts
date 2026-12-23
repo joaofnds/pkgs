@@ -39,6 +39,7 @@ import {
 	createLink,
 	createReadingLink,
 	RedisConnection,
+	RedisReadingConnection,
 } from "./redis-connection";
 import {
 	connectionName,
@@ -73,6 +74,7 @@ export class RedisBroker implements Broker {
 	readonly parking: ParkingStore;
 	readonly retention: RetentionSweep;
 	private readonly links: readonly RedisLink<RedisConnection>[];
+	private readonly readings = new Set<RedisLink<RedisReadingConnection>>();
 	private readonly probe: GuardedBrokerProbe;
 	private readonly state: RedisConnectionState;
 	private readonly memoryGuard: RedisMemoryGuard;
@@ -174,11 +176,14 @@ export class RedisBroker implements Broker {
 		this.state.unfollow();
 		this.memoryGuard.stop();
 
-		const outstanding = new Set(this.links);
-		const closed = this.links.map(async (link) => {
-			await link.close();
-			outstanding.delete(link);
-		});
+		const outstanding = new Set<RedisLink>([...this.links, ...this.readings]);
+		const closed = [
+			...this.links.map((link) => ({ link, done: link.close() })),
+			...Array.from(this.readings, (link) => ({
+				link,
+				done: this.endReading(link),
+			})),
+		].map(({ link, done }) => done.then(() => outstanding.delete(link)));
 
 		try {
 			await untilAborted(Promise.all(closed), signal);
@@ -215,10 +220,17 @@ export class RedisBroker implements Broker {
 			random: this.instance.random,
 		});
 
+		this.readings.add(reading);
 		this.state.reportDials(reading);
-		await reading.connect(signal);
 
-		return new RedisConsumer({
+		try {
+			await reading.connect(signal);
+		} catch (cause) {
+			void this.endReading(reading);
+			throw cause;
+		}
+
+		const consumer = new RedisConsumer({
 			sub,
 			terms,
 			deliver,
@@ -227,6 +239,17 @@ export class RedisBroker implements Broker {
 			transactions: this.transactions,
 			instance: this.instance,
 		});
+
+		void consumer.lifetime.terminal.then(() => this.endReading(reading));
+
+		return consumer;
+	}
+
+	private async endReading(
+		reading: RedisLink<RedisReadingConnection>,
+	): Promise<void> {
+		await reading.end();
+		this.readings.delete(reading);
 	}
 
 	private publishing(options: RedisBrokerOptions): {
