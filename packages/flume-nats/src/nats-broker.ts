@@ -197,7 +197,7 @@ export class NatsBroker implements Broker {
 			return new PublishRefusedError("unavailable", eventId, cause);
 		}
 
-		await outboundSettled(session.connection);
+		await flushed(session.connection).catch(() => {});
 		return cause;
 	}
 
@@ -219,7 +219,7 @@ export class NatsBroker implements Broker {
 			routes,
 			connection: session.state,
 			instance: this.instance,
-			flush: () => session.connection.flush(),
+			flush: () => flushed(session.connection),
 			parking: new NatsParkingPublisher(
 				session.client,
 				session.manager.streams,
@@ -331,12 +331,11 @@ export class NatsBroker implements Broker {
 }
 
 /**
- * Waits until a publish whose outcome is unknown has left the client: a
- * flush round trip completes once the server has read everything sent
- * before it, and the client discards its outbound buffer, failing the
- * flush, when it dials again. A close settles nothing, so it ends the
- * wait too.
+ * Resolves once the server has read everything sent before the call, or the
+ * connection has closed, which leaves a flush the driver still waits on
+ * unsettled. Rejects when the client dials again, since it then discards
+ * what it had not sent.
  */
-async function outboundSettled(connection: NatsConnection): Promise<void> {
-	await Promise.race([connection.flush(), connection.closed()]).catch(() => {});
+async function flushed(connection: NatsConnection): Promise<void> {
+	await Promise.race([connection.flush(), connection.closed()]);
 }

@@ -4256,6 +4256,7 @@ describe("NatsBroker", () => {
 				const publisher = await connectedBroker();
 
 				return {
+					broker,
 					consumer,
 					disconnected: () => probe.connectionEvents.includes("disconnected"),
 					async publishAndReceive() {
@@ -4323,6 +4324,19 @@ describe("NatsBroker", () => {
 				await stopping;
 
 				expect(failures).toEqual([expect.any(RequestError)]);
+			});
+
+			it("ends a stop still waiting for the end of its pull when the broker closes", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { broker, consumer } = await subscribedThrough(proxy);
+				const confirming = proxy.stallOn("PING");
+				const stopping = consumer.stop();
+				await confirming;
+
+				await broker.close(new AbortController().signal);
+				await stopping;
+
+				expect(consumer.lifetime.state.status).toBe("stopped");
 			});
 
 			it("delivers again after the connection drops once", async () => {
