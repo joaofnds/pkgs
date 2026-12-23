@@ -395,17 +395,21 @@ describe(Flume, () => {
 					limit: 100,
 				});
 
-				expect([
-					redriven.moved,
-					redriven.skipped.map(
-						(message) => message.kind === "dead-letter" && message.cause,
-					),
-					await parkedPositions(flume, "charge"),
-				]).toEqual([
-					3,
-					["invalid-envelope"],
-					redriven.skipped.map((message) => message.position),
-				]);
+				expect({
+					redriven,
+					parked: await parkedPositions(flume, "charge"),
+				}).toEqual({
+					redriven: {
+						moved: 3,
+						skipped: [
+							expect.objectContaining({
+								kind: "dead-letter",
+								cause: "invalid-envelope",
+							}),
+						],
+					},
+					parked: redriven.skipped.map((message) => message.position),
+				});
 			});
 		});
 
@@ -430,11 +434,16 @@ describe(Flume, () => {
 			it("looks at no more messages than its limit, those it skips included", async () => {
 				const redriven = await flume.redrive(target, { limit: 2 });
 
-				expect([
-					redriven.moved,
-					redriven.skipped.map((message) => message.kind),
-					(await parkedPositions(flume, "charge")).length,
-				]).toEqual([1, ["undecodable"], 3]);
+				expect({
+					redriven,
+					stillParked: (await parkedPositions(flume, "charge")).length,
+				}).toEqual({
+					redriven: {
+						moved: 1,
+						skipped: [expect.objectContaining({ kind: "undecodable" })],
+					},
+					stillParked: 3,
+				});
 			});
 
 			describe("when it starts after the last one it skipped", () => {

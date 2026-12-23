@@ -148,17 +148,17 @@ describe(Flume, () => {
 
 					await flume.start({ declare: "verify" });
 
-					expect([
-						server.inspectTopic(new Topic("orders")),
-						server.inspectPosition(charge),
-						server.topicEntry("orders"),
-						chargeEntry(server),
-					]).toEqual([
-						{ kind: "absent" },
-						{ kind: "absent", lost: ["messages"] },
-						undefined,
-						undefined,
-					]);
+					expect({
+						topic: server.inspectTopic(new Topic("orders")),
+						position: server.inspectPosition(charge),
+						topicEntry: server.topicEntry("orders"),
+						positionEntry: chargeEntry(server),
+					}).toEqual({
+						topic: { kind: "absent" },
+						position: { kind: "absent", lost: ["messages"] },
+						topicEntry: undefined,
+						positionEntry: undefined,
+					});
 				});
 
 				it("reports the end to the probe", async () => {

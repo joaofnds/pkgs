@@ -209,28 +209,32 @@ describe(FakeBroker, () => {
 		});
 
 		describe("when the subscription's parking was deleted", () => {
-			it("reads the position as absent until a create makes the parking again, without what it held", async () => {
+			it("reads the position as absent, its parking lost", () => {
 				const charge = ordersSubscription("charge");
 				server.createPosition(charge, "new");
-				await RecordingMember.join(broker, charge, async (msg) => {
-					await msg.park(msg.body, unbounded);
-				});
-				await publishOrders(broker, 1);
-				await broker.idle();
+
 				server.deleteParking(charge);
-				const absent = server.inspectPosition(charge);
 
-				server.createPosition(charge, "new");
+				expect(server.inspectPosition(charge)).toEqual({
+					kind: "absent",
+					lost: ["parking"],
+				});
+			});
 
-				expect([
-					absent,
-					server.inspectPosition(charge).kind,
-					await broker.parking.list(
-						charge,
-						{ limit: 100 },
-						new AbortController().signal,
-					),
-				]).toEqual([{ kind: "absent", lost: ["parking"] }, "present", []]);
+			describe("when the position is created again", () => {
+				it("holds nothing the deleted parking held", async () => {
+					const charge = ordersSubscription("charge");
+					server.createPosition(charge, "new");
+					server.recordParked(charge, Uint8Array.of(5));
+					server.deleteParking(charge);
+
+					server.createPosition(charge, "new");
+
+					expect({
+						position: server.inspectPosition(charge).kind,
+						parked: server.parkedBy(charge),
+					}).toEqual({ position: "present", parked: [] });
+				});
 			});
 
 			describe("when a delivery is parked", () => {

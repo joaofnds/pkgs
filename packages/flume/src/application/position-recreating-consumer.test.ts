@@ -100,19 +100,19 @@ describe(PositionRecreatingConsumer, () => {
 
 			await handle.stop();
 
-			expect([
-				await handle.lifetime.terminal,
-				positions.created,
-				positions.lost,
-			]).toEqual([
-				{
+			expect({
+				terminal: await handle.lifetime.terminal,
+				created: positions.created,
+				lost: positions.lost,
+			}).toEqual({
+				terminal: {
 					status: "terminal",
 					reason: "lost",
 					cause: anError(TopologyLostError),
 				},
-				[],
-				[],
-			]);
+				created: [],
+				lost: [],
+			});
 		});
 	});
 
@@ -123,11 +123,15 @@ describe(PositionRecreatingConsumer, () => {
 
 			endAsLost(broker, refreshCache);
 
-			expect([
-				await handle.lifetime.terminal,
-				positions.created,
-				positions.lost,
-			]).toEqual([{ status: "terminal", reason: "retired" }, [], []]);
+			expect({
+				terminal: await handle.lifetime.terminal,
+				created: positions.created,
+				lost: positions.lost,
+			}).toEqual({
+				terminal: { status: "terminal", reason: "retired" },
+				created: [],
+				lost: [],
+			});
 		});
 	});
 
@@ -305,11 +309,15 @@ describe(PositionRecreatingConsumer, () => {
 			endAsLost(broker, refreshCache);
 			await nextTurn();
 
-			expect([handle.lifetime.state, failures, positions.created]).toEqual([
-				{ status: "running" },
-				[new Error("connection reset")],
-				[],
-			]);
+			expect({
+				state: handle.lifetime.state,
+				failures,
+				created: positions.created,
+			}).toEqual({
+				state: { status: "running" },
+				failures: [new Error("connection reset")],
+				created: [],
+			});
 		});
 
 		it("creates it again once the first reconnect delay, 125 ms at a mid-range draw, passes", async () => {

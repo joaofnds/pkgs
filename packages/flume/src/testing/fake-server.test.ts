@@ -50,12 +50,17 @@ describe(FakeServer, () => {
 		it("forgets what was declared", () => {
 			server.reset();
 
-			expect([
-				server.inspectTopic(orders).kind,
-				server.inspectPosition(charge).kind,
-				server.readEntry(record).kind,
-				server.listSubscriptions(orders),
-			]).toEqual(["absent", "absent", "absent", []]);
+			expect({
+				topic: server.inspectTopic(orders).kind,
+				position: server.inspectPosition(charge).kind,
+				entry: server.readEntry(record).kind,
+				subscriptions: server.listSubscriptions(orders),
+			}).toEqual({
+				topic: "absent",
+				position: "absent",
+				entry: "absent",
+				subscriptions: [],
+			});
 		});
 
 		it("forgets the events it counted as missed", () => {

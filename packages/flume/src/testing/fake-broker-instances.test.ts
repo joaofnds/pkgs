@@ -489,19 +489,21 @@ describe(FakeBroker, () => {
 					instanceId: INSTANCE,
 				});
 
-				expect([
-					first.lifetime.state,
-					kept.lifetime.state,
-					await observedPositions(second, orders),
-				]).toEqual([
-					{
+				expect({
+					deleted: first.lifetime.state,
+					kept: kept.lifetime.state,
+					positions: await observedPositions(second, orders),
+				}).toEqual({
+					deleted: {
 						status: "terminal",
 						reason: "lost",
 						cause: expect.any(TopologyLostError),
 					},
-					{ status: "running" },
-					[[broadcast.key(), SECOND_INSTANCE, { kind: "idle", idleMs: 0 }]],
-				]);
+					kept: { status: "running" },
+					positions: [
+						[broadcast.key(), SECOND_INSTANCE, { kind: "idle", idleMs: 0 }],
+					],
+				});
 			});
 
 			it("remembers an instance's position as removed once deleted, though the instance creates it again", async () => {
