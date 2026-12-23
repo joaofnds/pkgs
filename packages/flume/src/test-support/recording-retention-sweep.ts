@@ -37,6 +37,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	readonly deletedPositions: InstancePosition[] = [];
 
 	failWith(cause: unknown): void {
+		this.failingTopic = undefined;
 		this.failure = cause;
 	}
 
@@ -51,6 +52,10 @@ export class RecordingRetentionSweep implements RetentionSweep {
 
 	failLossesWith(cause: unknown): void {
 		this.lossFailure = cause;
+	}
+
+	restoreLosses(): void {
+		this.lossFailure = undefined;
 	}
 
 	holdUntil(release: Promise<void>): void {

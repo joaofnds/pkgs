@@ -1,22 +1,39 @@
 import { FlumeOptions } from "../application/flume-options";
 import { Flume } from "../index";
+import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
+import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 
 type Registration = (instance: Flume) => void;
 
+const LOWEST_JITTER = 0;
+
 export class Deployment {
 	private readonly instances: Flume[] = [];
+	private readonly random: FakeRandom;
 
-	constructor(private readonly server: FakeServer) {}
+	constructor(
+		private readonly server: FakeServer,
+		private readonly clock: FakeClock,
+		jitter = LOWEST_JITTER,
+	) {
+		this.random = new FakeRandom(jitter);
+	}
 
-	instance(options: Partial<FlumeOptions> = {}): Flume {
-		const instance = new Flume({
+	unmanaged(options: Partial<FlumeOptions> = {}): Flume {
+		return new Flume({
 			namespace: "billing",
 			broker: this.server.connect,
+			clock: this.clock,
+			random: this.random,
 			probe: new FakeProbe(),
 			...options,
 		});
+	}
+
+	instance(options: Partial<FlumeOptions> = {}): Flume {
+		const instance = this.unmanaged(options);
 
 		this.instances.push(instance);
 

@@ -12,13 +12,11 @@ import { passRetryDelays } from "../test-support/pass-retry-delays";
 import { publishedEnvelope } from "../test-support/published-envelope";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
-	const lowestJitter = 0;
 	const lowestFirstRetryDelayMs = 500;
 	let server: FakeServer;
 	let clock: FakeClock;
@@ -28,12 +26,9 @@ describe(Flume, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		deployment = new Deployment(server);
 		clock = new FakeClock(startedAt);
-		flume = deployment.instance({
-			clock,
-			random: new FakeRandom(lowestJitter),
-		});
+		deployment = new Deployment(server, clock);
+		flume = deployment.instance();
 		broker = server.broker(flume.instanceId);
 	});
 

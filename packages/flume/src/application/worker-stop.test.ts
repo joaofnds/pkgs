@@ -10,8 +10,6 @@ import {
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { CallbackConsumer } from "../test-support/callback-consumer";
-import { CapturingConsumer } from "../test-support/capturing-consumer";
-import { caught } from "../test-support/caught";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumerStopFailure } from "../test-support/consumer-stop-failure";
 import { DeclaredWorker } from "../test-support/declared-worker";
@@ -20,6 +18,7 @@ import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { HeldHandler } from "../test-support/held-handler";
 import { jsonEnvelope } from "../test-support/json-envelope";
 import { LifetimeOverridingConsumer } from "../test-support/lifetime-overriding-consumer";
+import { outcomeOf } from "../test-support/outcome-of";
 import { RefusingConsumer } from "../test-support/refusing-consumer";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
@@ -58,14 +57,11 @@ describe(Worker, () => {
 
 	describe("when decoding synchronously stops the worker", () => {
 		let sub: Subscription;
-		let consumer: CapturingConsumer;
 		let w: DeclaredWorker;
 
 		beforeEach(async () => {
 			sub = sendEmail({ handler });
-			consumer = new CapturingConsumer(broker);
 			w = workers.create({
-				consumer,
 				codec: new DecodingCodec(() => {
 					void w.stop(AbortSignal.abort());
 					return "decoded";
@@ -87,19 +83,19 @@ describe(Worker, () => {
 		});
 
 		it("keeps the original pending", async () => {
-			await caught(
+			await outcomeOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 
 			await w.ended;
 
-			expect(consumer.delivered).toMatchObject([
+			expect(broker.deliveries).toMatchObject([
 				{ acked: false, nacked: false, parked: undefined },
 			]);
 		});
 
 		it("never invokes the handler", async () => {
-			await caught(
+			await outcomeOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 
@@ -110,7 +106,7 @@ describe(Worker, () => {
 		});
 
 		it("reports an admission failure", async () => {
-			await caught(
+			await outcomeOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 
@@ -153,7 +149,7 @@ describe(Worker, () => {
 		});
 
 		it("refuses handler entry", async () => {
-			await caught(
+			await outcomeOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 
@@ -161,7 +157,7 @@ describe(Worker, () => {
 		});
 
 		it("reports an admission failure", async () => {
-			await caught(
+			await outcomeOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 
@@ -451,7 +447,7 @@ describe(Worker, () => {
 			const w = await workers.running(sub);
 			await w.stop(AbortSignal.abort());
 
-			await caught(w.startDeclared());
+			await outcomeOf(w.startDeclared());
 
 			expect(broker.isConsuming(sub)).toBe(false);
 		});
@@ -495,7 +491,7 @@ describe(Worker, () => {
 				w = workers.create({ consumer });
 				w.register(sendEmail({ handler, name: "sibling" }));
 				w.register(sendEmail({ handler, name: "failing" }));
-				await caught(w.startDeclared());
+				await outcomeOf(w.startDeclared());
 			});
 
 			it("rejects a retry", async () => {
@@ -588,7 +584,7 @@ describe(Worker, () => {
 			});
 
 			it("still stops every other consumer", async () => {
-				await caught(w.stop(AbortSignal.abort()));
+				await outcomeOf(w.stop(AbortSignal.abort()));
 
 				expect(broker.isConsuming(second)).toBe(false);
 			});

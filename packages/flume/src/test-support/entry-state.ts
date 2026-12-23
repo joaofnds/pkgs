@@ -1,3 +1,6 @@
 export function entryState(entry: unknown): unknown {
-	return entry === undefined ? undefined : Object(entry).state;
+	if (typeof entry !== "object" || entry === null || !("state" in entry))
+		return undefined;
+
+	return entry.state;
 }

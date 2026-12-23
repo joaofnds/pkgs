@@ -10,7 +10,7 @@ export async function publishOrders(
 			broker.publish(
 				new Topic("orders"),
 				Uint8Array.of(body),
-				new EventId({ producer: "billing", value: "order-42" }),
+				new EventId({ producer: "billing", value: `order-${body}` }),
 			),
 		),
 	);

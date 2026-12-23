@@ -2,14 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { PermanentFailure } from "../domain/permanent-failure";
 import { AbortObeyingHandler } from "../test-support/abort-obeying-handler";
 import { anError } from "../test-support/an-error";
-import { CapturingConsumer } from "../test-support/capturing-consumer";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { connectedBroker } from "../test-support/connected-broker";
 import { elapse } from "../test-support/elapse";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
-import { FailingHandler } from "../test-support/failing-handler";
 import { HeldHandler } from "../test-support/held-handler";
 import { jsonEnvelope } from "../test-support/json-envelope";
+import { RejectingHandler } from "../test-support/rejecting-handler";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
 import { FakeBroker } from "../testing/fake-broker";
@@ -50,12 +49,10 @@ describe(Worker, () => {
 				leaseMs: 5_000,
 				handler: held,
 			});
-			const consumer = new CapturingConsumer(broker);
-
-			await workers.running(sub, { consumer });
+			await workers.running(sub);
 			pending = broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
 			await held.entered;
-			delivered = consumer.delivered[0];
+			delivered = broker.deliveries[0];
 		});
 
 		afterEach(async () => {
@@ -218,15 +215,13 @@ describe(Worker, () => {
 		beforeEach(async () => {
 			const sub = sendEmail({
 				leaseMs: 5_000,
-				handler: new FailingHandler(new PermanentFailure("account closed")),
+				handler: new RejectingHandler(new PermanentFailure("account closed")),
 			});
-			const consumer = new CapturingConsumer(broker);
-
-			await workers.running(sub, { consumer });
+			await workers.running(sub);
 			releasePark = broker.holdParks();
 			pending = broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
 			await nextTurn();
-			delivered = consumer.delivered[0];
+			delivered = broker.deliveries[0];
 		});
 
 		afterEach(async () => {
@@ -298,12 +293,10 @@ describe(Worker, () => {
 				handlerDeadlineMs: 10_000,
 				handler: held,
 			});
-			const consumer = new CapturingConsumer(broker);
-
-			await workers.running(sub, { consumer });
+			await workers.running(sub);
 			pending = broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
 			signal = await held.entered;
-			delivered = consumer.delivered[0];
+			delivered = broker.deliveries[0];
 		});
 
 		afterEach(async () => {

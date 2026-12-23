@@ -1,29 +1,22 @@
-import { Flume } from "../index";
-import { FakeClock } from "../testing/fake-clock";
-import { FakeProbe } from "../testing/fake-probe";
-import { FakeServer } from "../testing/fake-server";
 import { AbortAwaitingHandler } from "./abort-awaiting-handler";
+import { Deployment } from "./deployment";
 
 export async function stopWhileHandling(
-	server: FakeServer,
-	clock: FakeClock,
+	deployment: Deployment,
 	stopDeadlineMs: number,
 ): Promise<{
 	readonly signal: AbortSignal;
 	readonly stopping: Promise<void>;
 }> {
 	const handler = new AbortAwaitingHandler();
-	const flume = new Flume({
-		namespace: "billing",
-		broker: server.connect,
-		clock,
-		probe: new FakeProbe(),
-		stopDeadlineMs,
-	});
+	const flume = await deployment.started(
+		(instance) => {
+			instance.topic("orders");
+			instance.on({ topic: "orders", subscription: "charge" }, handler);
+		},
+		{ stopDeadlineMs },
+	);
 
-	flume.topic("orders");
-	flume.on({ topic: "orders", subscription: "charge" }, handler);
-	await flume.start();
 	await flume.emit("orders", "one");
 
 	const signal = await handler.signalOfRun(1);

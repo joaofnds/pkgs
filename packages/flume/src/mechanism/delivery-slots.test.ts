@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { acknowledgeDelivery } from "../test-support/acknowledge-delivery";
+import { acks } from "../test-support/acks";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { heldOrdersDelivery } from "../test-support/held-orders-delivery";
 import { neverReturns } from "../test-support/never-returns";
@@ -23,7 +23,7 @@ describe(DeliverySlots, () => {
 	it("frees the slot of a delivery whose acknowledgement the broker has yet to confirm", () => {
 		const slots = new DeliverySlots(4);
 
-		slots.run(heldOrdersDelivery(), acknowledgeDelivery);
+		slots.run(heldOrdersDelivery(), acks);
 
 		expect(slots.free).toBe(4);
 	});
@@ -42,8 +42,8 @@ describe(DeliverySlots, () => {
 	it("frees no slot while twice its slots wait for the broker's confirmation", () => {
 		const slots = new DeliverySlots(1);
 
-		slots.run(heldOrdersDelivery(), acknowledgeDelivery);
-		slots.run(heldOrdersDelivery(), acknowledgeDelivery);
+		slots.run(heldOrdersDelivery(), acks);
+		slots.run(heldOrdersDelivery(), acks);
 
 		expect(slots.free).toBe(0);
 	});
@@ -51,8 +51,8 @@ describe(DeliverySlots, () => {
 	it("frees a slot once the broker confirms one of twice its slots", async () => {
 		const slots = new DeliverySlots(1);
 		const confirmed = heldOrdersDelivery();
-		slots.run(confirmed, acknowledgeDelivery);
-		slots.run(heldOrdersDelivery(), acknowledgeDelivery);
+		slots.run(confirmed, acks);
+		slots.run(heldOrdersDelivery(), acks);
 
 		confirmed.confirm();
 		await nextTurn();
@@ -99,7 +99,7 @@ describe(DeliverySlots, () => {
 
 	it("has not settled while an acknowledgement is unconfirmed", async () => {
 		const slots = new DeliverySlots(1);
-		slots.run(heldOrdersDelivery(), acknowledgeDelivery);
+		slots.run(heldOrdersDelivery(), acks);
 
 		const settled = slots.settled();
 
@@ -109,7 +109,7 @@ describe(DeliverySlots, () => {
 	it("has settled once the broker confirms the last acknowledgement", async () => {
 		const slots = new DeliverySlots(1);
 		const delivery = heldOrdersDelivery();
-		slots.run(delivery, acknowledgeDelivery);
+		slots.run(delivery, acks);
 		const settled = slots.settled();
 
 		delivery.confirm();

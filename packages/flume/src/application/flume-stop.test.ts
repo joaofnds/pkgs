@@ -21,13 +21,11 @@ import { StoppingProbe } from "../test-support/stopping-probe";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
 describe(Flume, () => {
-	const lowestJitter = 0;
 	const permissionRefused = new Error(
 		"NOPERM this user has no permissions to run XGROUP",
 	);
@@ -40,12 +38,10 @@ describe(Flume, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		deployment = new Deployment(server);
 		clock = new FakeClock();
+		deployment = new Deployment(server, clock);
 		probe = new FakeProbe();
 		flume = deployment.instance({
-			clock,
-			random: new FakeRandom(lowestJitter),
 			probe,
 		});
 		broker = server.broker(flume.instanceId);
@@ -83,16 +79,11 @@ describe(Flume, () => {
 		});
 
 		it("leaves no timer behind when its probe stops it as its start ends a subscription", async () => {
-			const earlier = chargingAndRefunding(server, clock);
+			const earlier = chargingAndRefunding(deployment);
 			await earlier.declare();
 			retireSubscription(server, "charge");
 			const stoppingProbe = new StoppingProbe();
-			const stoppedByProbe = new Flume({
-				namespace: "billing",
-				broker: server.connect,
-				clock,
-				probe: stoppingProbe,
-			});
+			const stoppedByProbe = deployment.unmanaged({ probe: stoppingProbe });
 			stoppedByProbe.topic("orders");
 			stoppedByProbe.on(
 				{ topic: "orders", subscription: "charge" },
@@ -229,8 +220,7 @@ describe(Flume, () => {
 				"cuts the handler off at $cutoffMs ms of a $stopDeadlineMs ms stop deadline, keeping the rest to release its delivery",
 				async ({ stopDeadlineMs, cutoffMs }) => {
 					const { signal, stopping } = await stopWhileHandling(
-						server,
-						clock,
+						deployment,
 						stopDeadlineMs,
 					);
 
@@ -245,11 +235,7 @@ describe(Flume, () => {
 			);
 
 			it("cuts the handler off with the stop deadline as its reason", async () => {
-				const { signal, stopping } = await stopWhileHandling(
-					server,
-					clock,
-					5_000,
-				);
+				const { signal, stopping } = await stopWhileHandling(deployment, 5_000);
 
 				clock.advance(4_000);
 				await stopping;
@@ -317,13 +303,7 @@ describe(Flume, () => {
 			});
 
 			it("rejects at the stop deadline it was built with", async () => {
-				const bounded = new Flume({
-					namespace: "billing",
-					broker: server.connect,
-					clock,
-					probe: new FakeProbe(),
-					stopDeadlineMs: 5_000,
-				});
+				const bounded = deployment.unmanaged({ stopDeadlineMs: 5_000 });
 				server.broker(bounded.instanceId).holdCloses();
 				await bounded.start();
 				const stopping = rejectionOf(bounded.stop());
@@ -344,12 +324,7 @@ describe(Flume, () => {
 			let stopping: Promise<unknown>;
 
 			beforeEach(async () => {
-				const held = new Flume({
-					namespace: "billing",
-					broker: server.connect,
-					clock,
-					probe: new FakeProbe(),
-				});
+				const held = deployment.unmanaged();
 
 				heldBroker = server.broker(held.instanceId);
 				held.topic("orders");
@@ -392,7 +367,7 @@ describe(Flume, () => {
 			let stopping: Promise<unknown>;
 
 			beforeEach(async () => {
-				const failed = chargingAndRefunding(server, clock);
+				const failed = chargingAndRefunding(deployment);
 				const failedBroker = server.broker(failed.instanceId);
 
 				failedBroker.failPrepares(
@@ -425,11 +400,7 @@ describe(Flume, () => {
 
 		describe("when a consumer fails to stop", () => {
 			it("rejects naming the stop failure", async () => {
-				const failing = new Flume({
-					namespace: "billing",
-					broker: server.connect,
-					probe: new FakeProbe(),
-				});
+				const failing = deployment.unmanaged();
 				const failingBroker = server.broker(failing.instanceId);
 				failing.topic("orders");
 				failing.on(
@@ -445,11 +416,7 @@ describe(Flume, () => {
 			});
 
 			it("still closes the broker", async () => {
-				const failing = new Flume({
-					namespace: "billing",
-					broker: server.connect,
-					probe: new FakeProbe(),
-				});
+				const failing = deployment.unmanaged();
 				const failingBroker = server.broker(failing.instanceId);
 				failing.topic("orders");
 				failing.on(
@@ -465,11 +432,7 @@ describe(Flume, () => {
 			});
 
 			it("rejects with both failures when the broker's close fails too", async () => {
-				const failing = new Flume({
-					namespace: "billing",
-					broker: server.connect,
-					probe: new FakeProbe(),
-				});
+				const failing = deployment.unmanaged();
 				const failingBroker = server.broker(failing.instanceId);
 				failing.topic("orders");
 				failing.on(
@@ -491,15 +454,8 @@ describe(Flume, () => {
 			});
 
 			it("rejects with both failures when a sweep is still in progress at its deadline", async () => {
-				const failingServer = new FakeServer();
-				const failing = new Flume({
-					namespace: "billing",
-					broker: failingServer.connect,
-					clock,
-					random: new FakeRandom(lowestJitter),
-					probe: new FakeProbe(),
-				});
-				const failingBroker = failingServer.broker(failing.instanceId);
+				const failing = deployment.unmanaged();
+				const failingBroker = server.broker(failing.instanceId);
 				failing.topic("orders", {
 					retention: Retention.window({ maxAgeMs: 60_000 }),
 				});

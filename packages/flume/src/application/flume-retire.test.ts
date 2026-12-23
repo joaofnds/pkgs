@@ -19,13 +19,10 @@ import { ordersWith } from "../test-support/orders-with";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeProbe } from "../testing/fake-probe";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
-	const lowestJitter = 0;
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -34,12 +31,9 @@ describe(Flume, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		deployment = new Deployment(server);
 		clock = new FakeClock();
-		flume = deployment.instance({
-			clock,
-			random: new FakeRandom(lowestJitter),
-		});
+		deployment = new Deployment(server, clock);
+		flume = deployment.instance();
 		broker = server.broker(flume.instanceId);
 	});
 
@@ -49,7 +43,7 @@ describe(Flume, () => {
 		const charge = { topic: "orders", subscription: "charge" };
 
 		it("writes the subscription's entry as retired and deletes its position", async () => {
-			await deployment.declared(ordersWith(["charge"]), { clock });
+			await deployment.declared(ordersWith(["charge"]));
 
 			await flume.retire([charge]);
 
@@ -66,7 +60,7 @@ describe(Flume, () => {
 		});
 
 		it("keeps the entry's settings, owner and first declaration time", async () => {
-			await deployment.declared(ordersWith(["charge"]), { clock });
+			await deployment.declared(ordersWith(["charge"]));
 			const first = server.subscriptionEntry({
 				topic: "orders",
 				namespace: "billing",
@@ -88,7 +82,7 @@ describe(Flume, () => {
 		});
 
 		it("ends a later start of the subscription as retired", async () => {
-			await deployment.declared(ordersWith(["charge"]), { clock });
+			await deployment.declared(ordersWith(["charge"]));
 			await flume.retire([charge]);
 			const later = deployment.instance();
 			later.topic("orders");
@@ -121,7 +115,7 @@ describe(Flume, () => {
 		});
 
 		it("closes the broker once retired", async () => {
-			await deployment.declared(ordersWith(["charge"]), { clock });
+			await deployment.declared(ordersWith(["charge"]));
 
 			await flume.retire([charge]);
 
@@ -129,7 +123,7 @@ describe(Flume, () => {
 		});
 
 		it("lets a later start run", async () => {
-			await deployment.declared(ordersWith(["charge"]), { clock });
+			await deployment.declared(ordersWith(["charge"]));
 			await flume.retire([charge]);
 
 			await flume.start();
@@ -161,7 +155,7 @@ describe(Flume, () => {
 			const orders = { topic: "orders" };
 
 			it("writes the topic's entry as retired and deletes its stream once its subscriptions are retired", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 
 				await flume.retire([charge, orders]);
 
@@ -175,7 +169,7 @@ describe(Flume, () => {
 			});
 
 			it("rejects an emit to it with reason retired", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				await flume.retire([charge, orders]);
 				const emitter = deployment.instance();
 				await emitter.start();
@@ -190,7 +184,7 @@ describe(Flume, () => {
 			});
 
 			it("skips a subscription the index lists with no entry", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				server.seedIndexMember(ordersSubscription("refund"));
 
 				await flume.retire([charge, orders]);
@@ -200,7 +194,7 @@ describe(Flume, () => {
 
 			describe("while a subscription of the topic is active", () => {
 				it("rejects with reason active-subscriptions and changes nothing", async () => {
-					await deployment.declared(ordersWith(["charge"]), { clock });
+					await deployment.declared(ordersWith(["charge"]));
 
 					const rejection = await rejectionOf(flume.retire([orders]));
 
@@ -248,7 +242,7 @@ describe(Flume, () => {
 
 			describe("when the stream delete fails after the tombstone", () => {
 				it("leaves the entry retired", async () => {
-					await deployment.declared(ordersWith(["charge"]), { clock });
+					await deployment.declared(ordersWith(["charge"]));
 					server.failTopicDeletesWith(new Error("connection reset"));
 
 					await rejectionOf(flume.retire([charge, orders]));
@@ -257,15 +251,13 @@ describe(Flume, () => {
 				});
 
 				it("deletes the stream on a rerun", async () => {
-					await deployment.declared(ordersWith(["charge"]), { clock });
-					server.failTopicDeletesWith(new Error("connection reset"));
+					await deployment.declared(ordersWith(["charge"]));
+					const restore = server.failTopicDeletesWith(
+						new Error("connection reset"),
+					);
 					await rejectionOf(flume.retire([charge, orders]));
-					server.failTopicDeletesWith(undefined);
-					const rerun = new Flume({
-						namespace: "billing",
-						broker: server.connect,
-						probe: new FakeProbe(),
-					});
+					restore();
+					const rerun = deployment.instance();
 
 					await rerun.retire([orders]);
 
@@ -282,7 +274,7 @@ describe(Flume, () => {
 
 		describe("when another writer replaces the entry first", () => {
 			it("reads it again and writes it as retired", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				server.loseNextEntryReplacement();
 
 				await flume.retire([charge]);
@@ -301,7 +293,7 @@ describe(Flume, () => {
 
 		describe("when the position delete fails after the tombstone", () => {
 			it("leaves the entry retired", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				server.failPositionDeletesWith(new Error("connection reset"));
 
 				await rejectionOf(flume.retire([charge]));
@@ -318,15 +310,13 @@ describe(Flume, () => {
 			});
 
 			it("deletes the position on a rerun", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
-				server.failPositionDeletesWith(new Error("connection reset"));
+				await deployment.declared(ordersWith(["charge"]));
+				const restore = server.failPositionDeletesWith(
+					new Error("connection reset"),
+				);
 				await rejectionOf(flume.retire([charge]));
-				server.failPositionDeletesWith(undefined);
-				const rerun = new Flume({
-					namespace: "billing",
-					broker: server.connect,
-					probe: new FakeProbe(),
-				});
+				restore();
+				const rerun = deployment.instance();
 
 				await rerun.retire([charge]);
 
@@ -354,7 +344,7 @@ describe(Flume, () => {
 
 		describe("when the broker holds its replies", () => {
 			beforeEach(async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				broker.holdTopologyCalls();
 			});
 
@@ -432,10 +422,10 @@ describe(Flume, () => {
 			const refused = new Error("retire refused");
 			const closing = new Error("close failed");
 
-			afterEach(() => broker.failClosesWith(undefined));
+			afterEach(() => broker.restoreCloses());
 
 			it("rejects naming both errors", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				broker.failTopologyCallsWith(refused);
 				broker.failClosesWith(closing);
 
@@ -467,7 +457,7 @@ describe(Flume, () => {
 			});
 
 			it("retires none of the targets", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 
 				await rejectionOf(flume.retire([charge, target]));
 

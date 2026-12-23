@@ -15,13 +15,11 @@ import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
-	const lowestJitter = 0;
 	let server: FakeServer;
 	let clock: FakeClock;
 	let flume: Flume;
@@ -29,12 +27,9 @@ describe(Flume, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		deployment = new Deployment(server);
 		clock = new FakeClock(startedAt);
-		flume = deployment.instance({
-			clock,
-			random: new FakeRandom(lowestJitter),
-		});
+		deployment = new Deployment(server, clock);
+		flume = deployment.instance();
 	});
 
 	afterEach(() => deployment.stop());
@@ -46,9 +41,8 @@ describe(Flume, () => {
 			const orders = new Topic("orders");
 
 			it("writes an owned topic's changed settings to its entry, keeping its owner and first declaration time", async () => {
-				await deployment.started(
-					(earlier) => earlier.topic("orders", { retention: hourly }),
-					{ clock },
+				await deployment.started((earlier) =>
+					earlier.topic("orders", { retention: hourly }),
 				);
 				clock.advance(1_000);
 				flume.topic("orders", { retention: daily });
@@ -69,7 +63,7 @@ describe(Flume, () => {
 			});
 
 			it("writes a subscription's changed maximum attempts to its entry, keeping its first declaration time", async () => {
-				await deployment.started(ordersWith(["charge"]), { clock });
+				await deployment.started(ordersWith(["charge"]));
 				clock.advance(1_000);
 				flume.topic("orders");
 				flume.on(
@@ -103,15 +97,13 @@ describe(Flume, () => {
 			});
 
 			it("changes the limits the broker holds for an owned topic in place", async () => {
-				await deployment.started(
-					(earlier) =>
-						earlier.topic("orders", {
-							retention: Retention.window({
-								maxAgeMs: 3_600_000,
-								maxEntries: 1,
-							}),
+				await deployment.started((earlier) =>
+					earlier.topic("orders", {
+						retention: Retention.window({
+							maxAgeMs: 3_600_000,
+							maxEntries: 1,
 						}),
-					{ clock },
+					}),
 				);
 				server.append(orders, new Uint8Array([1]), 0);
 				flume.topic("orders", {
@@ -124,7 +116,7 @@ describe(Flume, () => {
 			});
 
 			it("changes the settings the broker holds for a subscription's position in place", async () => {
-				await deployment.started(ordersWith(["charge"]), { clock });
+				await deployment.started(ordersWith(["charge"]));
 				const charge = ordersSubscription("charge");
 				server.seedPosition(charge, [
 					{ field: "ack_wait", declared: 60_000, actual: 30_000 },
@@ -144,19 +136,16 @@ describe(Flume, () => {
 			});
 
 			it("writes a broadcast subscription's changed settings to its entry, which has no position in a deploy step", async () => {
-				const earlier = await deployment.started(
-					(earlier) => {
-						earlier.topic("orders");
-						earlier.on(
-							{ topic: "orders", subscription: "refresh" },
-							new RecordingHandler(),
-							{
-								delivery: DeliveryMode.Broadcast,
-							},
-						);
-					},
-					{ clock },
-				);
+				const earlier = await deployment.started((earlier) => {
+					earlier.topic("orders");
+					earlier.on(
+						{ topic: "orders", subscription: "refresh" },
+						new RecordingHandler(),
+						{
+							delivery: DeliveryMode.Broadcast,
+						},
+					);
+				});
 				await earlier.stop();
 				server.deletePosition(ordersSubscription("refresh"));
 				flume.topic("orders");
@@ -200,9 +189,8 @@ describe(Flume, () => {
 
 			describe("when another writer wins its first write", () => {
 				it("writes the declared settings on a later attempt", async () => {
-					await deployment.started(
-						(earlier) => earlier.topic("orders", { retention: hourly }),
-						{ clock },
+					await deployment.started((earlier) =>
+						earlier.topic("orders", { retention: hourly }),
 					);
 					server.loseNextEntryReplacement();
 					flume.topic("orders", { retention: daily });
@@ -223,9 +211,8 @@ describe(Flume, () => {
 				const hourlyWindow = Retention.window({ maxAgeMs: 3_600_000 });
 
 				it("refuses the reconcile with a topology mismatch naming the strategy", async () => {
-					await deployment.started(
-						(earlier) => earlier.topic("orders", { retention: hourly }),
-						{ clock },
+					await deployment.started((earlier) =>
+						earlier.topic("orders", { retention: hourly }),
 					);
 					flume.topic("orders", { retention: hourlyWindow });
 
@@ -236,13 +223,10 @@ describe(Flume, () => {
 				});
 
 				it("writes no entry of the declaration", async () => {
-					await deployment.started(
-						(earlier) => {
-							earlier.topic("invoices", { retention: hourly });
-							earlier.topic("orders", { retention: hourly });
-						},
-						{ clock },
-					);
+					await deployment.started((earlier) => {
+						earlier.topic("invoices", { retention: hourly });
+						earlier.topic("orders", { retention: hourly });
+					});
 					const invoices = server.topicEntry("invoices");
 					flume.topic("invoices", { retention: daily });
 					flume.topic("orders", { retention: hourlyWindow });
@@ -268,9 +252,8 @@ describe(Flume, () => {
 				});
 
 				it("writes no entry of the declaration", async () => {
-					await deployment.started(
-						(earlier) => earlier.topic("orders", { retention: hourly }),
-						{ clock },
+					await deployment.started((earlier) =>
+						earlier.topic("orders", { retention: hourly }),
 					);
 					const recorded = server.topicEntry("orders");
 					flume.topic("orders", { retention: daily });
@@ -284,7 +267,7 @@ describe(Flume, () => {
 
 			describe("when a subscription's delivery changes", () => {
 				it("refuses the reconcile with a topology mismatch naming the delivery", async () => {
-					await deployment.started(ordersWith(["charge"]), { clock });
+					await deployment.started(ordersWith(["charge"]));
 					flume.topic("orders");
 					flume.on(
 						{ topic: "orders", subscription: "charge" },
@@ -301,20 +284,17 @@ describe(Flume, () => {
 				});
 
 				it("writes no entry of the declaration", async () => {
-					await deployment.started(
-						(earlier) => {
-							earlier.topic("orders");
-							earlier.on(
-								{ topic: "orders", subscription: "audit" },
-								new RecordingHandler(),
-							);
-							earlier.on(
-								{ topic: "orders", subscription: "charge" },
-								new RecordingHandler(),
-							);
-						},
-						{ clock },
-					);
+					await deployment.started((earlier) => {
+						earlier.topic("orders");
+						earlier.on(
+							{ topic: "orders", subscription: "audit" },
+							new RecordingHandler(),
+						);
+						earlier.on(
+							{ topic: "orders", subscription: "charge" },
+							new RecordingHandler(),
+						);
+					});
 					const audit = server.subscriptionEntry({
 						topic: "orders",
 						namespace: "billing",

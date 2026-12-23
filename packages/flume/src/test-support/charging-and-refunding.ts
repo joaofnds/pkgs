@@ -1,22 +1,13 @@
 import { FlumeOptions } from "../application/flume-options";
 import { Flume } from "../index";
-import { FakeClock } from "../testing/fake-clock";
-import { FakeProbe } from "../testing/fake-probe";
-import { FakeServer } from "../testing/fake-server";
+import { Deployment } from "./deployment";
 import { ordersWith } from "./orders-with";
 
 export function chargingAndRefunding(
-	server: FakeServer,
-	clock: FakeClock,
+	deployment: Deployment,
 	options: Partial<FlumeOptions> = {},
 ): Flume {
-	const instance = new Flume({
-		namespace: "billing",
-		broker: server.connect,
-		clock,
-		probe: new FakeProbe(),
-		...options,
-	});
+	const instance = deployment.unmanaged(options);
 
 	ordersWith(["charge", "refund"])(instance);
 

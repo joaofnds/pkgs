@@ -24,13 +24,11 @@ import { rewrittenEntry } from "../test-support/rewritten-entry";
 import { topicAddress } from "../test-support/topic-address";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
-	const lowestJitter = 0;
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -39,12 +37,9 @@ describe(Flume, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		deployment = new Deployment(server);
 		clock = new FakeClock(startedAt);
-		flume = deployment.instance({
-			clock,
-			random: new FakeRandom(lowestJitter),
-		});
+		deployment = new Deployment(server, clock);
+		flume = deployment.instance();
 		broker = server.broker(flume.instanceId);
 	});
 
@@ -194,7 +189,7 @@ describe(Flume, () => {
 			const charge = ordersSubscription("charge");
 
 			it("rejects naming a subscription whose position is gone as lost", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				server.deletePosition(charge);
 				flume.topic("orders");
 				flume.on(
@@ -212,7 +207,7 @@ describe(Flume, () => {
 			});
 
 			it("declares every other target before it rejects", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				server.deletePosition(charge);
 				flume.topic("orders");
 				flume.on(
@@ -232,7 +227,7 @@ describe(Flume, () => {
 			});
 
 			it("rejects naming a retired subscription as retired", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				retireSubscription(server, "charge");
 				flume.topic("orders");
 				flume.on(
@@ -269,7 +264,7 @@ describe(Flume, () => {
 			});
 
 			it("rejects naming a topic whose stream is gone, and its subscriptions, as lost", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				server.deleteTopic(new Topic("orders"));
 				flume.topic("orders");
 				flume.on(
@@ -288,7 +283,7 @@ describe(Flume, () => {
 			});
 
 			it("reports the drift it found before it rejects", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				server.deletePosition(charge);
 				rewrittenEntry(server, topicAddress("orders"), {
 					settings: { maxAgeMs: 3_600_000 },
@@ -307,7 +302,7 @@ describe(Flume, () => {
 			});
 
 			it("rejects a reconcile naming a topic whose stream is gone, and its subscriptions, as lost", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				server.deleteTopic(new Topic("orders"));
 				flume.topic("orders");
 				flume.on(
@@ -326,7 +321,7 @@ describe(Flume, () => {
 			});
 
 			it("rejects a reconcile naming a subscription whose position is gone as lost, leaving its entry as it was", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				server.deletePosition(charge);
 				const names = { topic: "orders", namespace: "billing", name: "charge" };
 				const recorded = server.subscriptionEntry(names);
@@ -352,7 +347,7 @@ describe(Flume, () => {
 			});
 
 			it("rejects a reconcile naming a topic whose entry it cannot decode, and reconciles the others", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				rewrittenEntry(server, topicAddress("orders"), { version: 0 });
 				flume.topic("orders");
 				flume.on(
@@ -382,7 +377,7 @@ describe(Flume, () => {
 			});
 
 			it("rejects a reconcile naming a first subscription on another namespace's topic whose entry it cannot decode", async () => {
-				await deployment.declared(ordersWith(["charge"]), { clock });
+				await deployment.declared(ordersWith(["charge"]));
 				rewrittenEntry(server, topicAddress("orders"), { version: 0 });
 				flume.on(
 					{ topic: "orders", subscription: "refund" },
@@ -516,7 +511,7 @@ describe(Flume, () => {
 			const refused = new Error("declaration refused");
 			const closing = new Error("close failed");
 
-			afterEach(() => broker.failClosesWith(undefined));
+			afterEach(() => broker.restoreCloses());
 
 			it("rejects naming both errors", async () => {
 				flume.topic("orders");

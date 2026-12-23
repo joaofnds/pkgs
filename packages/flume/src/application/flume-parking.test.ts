@@ -17,10 +17,10 @@ import {
 } from "../index";
 import { DecliningUntilFixed } from "../test-support/declining-until-fixed";
 import { Deployment } from "../test-support/deployment";
-import { FailingHandler } from "../test-support/failing-handler";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { parkedPositions } from "../test-support/parked-positions";
 import { parkedSummary } from "../test-support/parked-summary";
+import { RejectingHandler } from "../test-support/rejecting-handler";
 import { rejectionOf } from "../test-support/rejection-of";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { retireTopic } from "../test-support/retire-topic";
@@ -29,7 +29,6 @@ import { subscriptionAddress } from "../test-support/subscription-address";
 import { topicAddress } from "../test-support/topic-address";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 
 const PARKING_REFUSALS: [
@@ -73,7 +72,6 @@ const PARKING_REFUSALS: [
 
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
-	const lowestJitter = 0;
 	const lowestFirstRetryDelayMs = 500;
 	let server: FakeServer;
 	let clock: FakeClock;
@@ -83,19 +81,16 @@ describe(Flume, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		deployment = new Deployment(server);
 		clock = new FakeClock(startedAt);
-		flume = deployment.instance({
-			clock,
-			random: new FakeRandom(lowestJitter),
-		});
+		deployment = new Deployment(server, clock);
+		flume = deployment.instance();
 		broker = server.broker(flume.instanceId);
 	});
 
 	afterEach(() => deployment.stop());
 
 	describe("parked", () => {
-		const declines = new FailingHandler(
+		const declines = new RejectingHandler(
 			new PermanentFailure("the card is declined"),
 		);
 
@@ -306,8 +301,8 @@ describe(Flume, () => {
 			await broker.idle();
 			clock.advance(lowestFirstRetryDelayMs);
 			await broker.idle();
-			charge.fixed = true;
-			refund.fixed = true;
+			charge.fix();
+			refund.fix();
 		});
 
 		it("sends the oldest parked messages back to the subscription as first attempts, up to its limit", async () => {

@@ -10,7 +10,7 @@ export class RecreatedPositions {
 	readonly created: Subscription[] = [];
 	readonly lost: Subscription[] = [];
 	readonly delivered: string[] = [];
-	ending: TopologyEndReason = "lost";
+	private ending: TopologyEndReason = "lost";
 	private refusal?: Error;
 	recreate = async (sub: Subscription): Promise<void> => {
 		const refusal = this.refusal;
@@ -22,6 +22,10 @@ export class RecreatedPositions {
 	};
 
 	constructor(private readonly clock: FakeClock) {}
+
+	retireEach(): void {
+		this.ending = "retired";
+	}
 
 	failNextRecreate(refusal: Error): void {
 		this.refusal = refusal;

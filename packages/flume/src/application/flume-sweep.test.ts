@@ -11,17 +11,15 @@ import { advanceInSteps } from "../test-support/clock-steps";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
-import { FailingHandler } from "../test-support/failing-handler";
+import { RejectingHandler } from "../test-support/rejecting-handler";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
-	const lowestJitter = 0;
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -31,12 +29,10 @@ describe(Flume, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		deployment = new Deployment(server);
 		clock = new FakeClock();
+		deployment = new Deployment(server, clock);
 		probe = new FakeProbe();
 		flume = deployment.instance({
-			clock,
-			random: new FakeRandom(lowestJitter),
 			probe,
 		});
 		broker = server.broker(flume.instanceId);
@@ -54,7 +50,7 @@ describe(Flume, () => {
 			flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
 			await flume.start();
 			await flume.emit("orders", "one");
-			const late = deployment.instance({ namespace: "audit", clock });
+			const late = deployment.instance({ namespace: "audit" });
 			late.on(
 				{ topic: "orders", subscription: "record" },
 				new RecordingHandler(),
@@ -83,7 +79,7 @@ describe(Flume, () => {
 		it("reports in its status the backlog the broker last read for each subscription", async () => {
 			flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
 			await flume.start();
-			const idle = deployment.instance({ namespace: "audit", clock });
+			const idle = deployment.instance({ namespace: "audit" });
 			idle.on(
 				{ topic: "orders", subscription: "record" },
 				new RecordingHandler(),
@@ -109,7 +105,7 @@ describe(Flume, () => {
 			flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
 			await flume.start();
 			await flume.emit("orders", "one");
-			const late = deployment.instance({ namespace: "audit", clock });
+			const late = deployment.instance({ namespace: "audit" });
 			late.on(
 				{ topic: "orders", subscription: "record" },
 				new RecordingHandler(),
@@ -156,7 +152,7 @@ describe(Flume, () => {
 				flume.topic("orders");
 				flume.on(
 					{ topic: "orders", subscription: "charge" },
-					new FailingHandler(new PermanentFailure("the card is declined")),
+					new RejectingHandler(new PermanentFailure("the card is declined")),
 					{ parkingAgeMs },
 				);
 				await flume.start();

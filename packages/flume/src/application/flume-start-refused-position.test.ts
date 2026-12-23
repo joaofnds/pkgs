@@ -8,13 +8,13 @@ import { rejectionOf } from "../test-support/rejection-of";
 import { startOverMemory } from "../test-support/start-over-memory";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
+const MIDDLE_JITTER = 0.5;
+
 describe(Flume, () => {
-	const lowestJitter = 0;
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -23,12 +23,9 @@ describe(Flume, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		deployment = new Deployment(server);
 		clock = new FakeClock();
-		flume = deployment.instance({
-			clock,
-			random: new FakeRandom(lowestJitter),
-		});
+		deployment = new Deployment(server, clock);
+		flume = deployment.instance();
 		broker = server.broker(flume.instanceId);
 	});
 
@@ -97,8 +94,8 @@ describe(Flume, () => {
 
 			it("retries at the first reconnect delay, 125 ms at a mid-range draw", async () => {
 				server = new FakeServer();
-				deployment = new Deployment(server);
-				flume = deployment.instance({ clock, random: new FakeRandom(0.5) });
+				deployment = new Deployment(server, clock, MIDDLE_JITTER);
+				flume = deployment.instance();
 				const { refresh, memoryFalls } = await startOverMemory({
 					server,
 					deployment,

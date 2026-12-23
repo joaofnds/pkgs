@@ -15,12 +15,10 @@ import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
-	const lowestJitter = 0;
 	const permissionRefused = new Error(
 		"NOPERM this user has no permissions to run XGROUP",
 	);
@@ -32,12 +30,9 @@ describe(Flume, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		deployment = new Deployment(server);
 		clock = new FakeClock();
-		flume = deployment.instance({
-			clock,
-			random: new FakeRandom(lowestJitter),
-		});
+		deployment = new Deployment(server, clock);
+		flume = deployment.instance();
 		broker = server.broker(flume.instanceId);
 	});
 
@@ -306,7 +301,7 @@ describe(Flume, () => {
 			let starting: Promise<unknown>;
 
 			beforeEach(async () => {
-				const failed = chargingAndRefunding(server, clock);
+				const failed = chargingAndRefunding(deployment);
 
 				rollingBack = server.broker(failed.instanceId);
 				rollingBack.failPrepares(
@@ -359,7 +354,7 @@ describe(Flume, () => {
 
 			beforeEach(async () => {
 				const caller = new AbortController();
-				const failed = chargingAndRefunding(server, clock);
+				const failed = chargingAndRefunding(deployment);
 
 				abandoned = server.broker(failed.instanceId);
 				abandoned.holdPrepares((sub) => sub.name === "refund");
@@ -406,7 +401,7 @@ describe(Flume, () => {
 			let stopping: Promise<unknown>;
 
 			beforeEach(async () => {
-				const failed = chargingAndRefunding(server, clock, {
+				const failed = chargingAndRefunding(deployment, {
 					stopDeadlineMs: 10_000,
 				});
 

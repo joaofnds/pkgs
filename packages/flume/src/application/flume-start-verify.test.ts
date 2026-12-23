@@ -18,12 +18,10 @@ import { retireSubscription } from "../test-support/retire-subscription";
 import { retireTopic } from "../test-support/retire-topic";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
-	const lowestJitter = 0;
 	let server: FakeServer;
 	let clock: FakeClock;
 	let probe: FakeProbe;
@@ -32,12 +30,10 @@ describe(Flume, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		deployment = new Deployment(server);
 		clock = new FakeClock();
+		deployment = new Deployment(server, clock);
 		probe = new FakeProbe();
 		flume = deployment.instance({
-			clock,
-			random: new FakeRandom(lowestJitter),
 			probe,
 		});
 	});

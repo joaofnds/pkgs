@@ -2,7 +2,6 @@ import { DeadLetter } from "../domain/dead-letter";
 import { Flume, Retention } from "../index";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { Deployment } from "./deployment";
@@ -21,11 +20,8 @@ export class AgedOrders {
 
 		const server = new FakeServer({ clock: this.serverClock });
 
-		this.deployment = new Deployment(server);
-		this.flume = this.deployment.instance({
-			clock,
-			random: new FakeRandom(0),
-		});
+		this.deployment = new Deployment(server, clock);
+		this.flume = this.deployment.instance();
 		this.broker = server.broker(this.flume.instanceId);
 		this.handler.fail();
 		this.flume.on({ topic: "orders", subscription: "charge" }, this.handler, {

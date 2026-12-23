@@ -20,14 +20,12 @@ import { rewrittenEntry } from "../test-support/rewritten-entry";
 import { topicAddress } from "../test-support/topic-address";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { LENGTH_READ_PERIOD_MS } from "./topic-capacity";
 
 describe(Flume, () => {
-	const lowestJitter = 0;
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -36,12 +34,9 @@ describe(Flume, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		deployment = new Deployment(server);
 		clock = new FakeClock();
-		flume = deployment.instance({
-			clock,
-			random: new FakeRandom(lowestJitter),
-		});
+		deployment = new Deployment(server, clock);
+		flume = deployment.instance();
 		broker = server.broker(flume.instanceId);
 	});
 
@@ -362,13 +357,14 @@ describe(Flume, () => {
 			beforeEach(() => {
 				onUncapped = new Deployment(
 					new FakeServer({ capsTopicEntries: false }),
+					clock,
 				);
 			});
 
 			afterEach(() => onUncapped.stop());
 
 			it("refuses an emit as full to its topic holding maxEntries messages", async () => {
-				const owner = onUncapped.instance({ namespace: "billing", clock });
+				const owner = onUncapped.instance({ namespace: "billing" });
 				owner.topic("orders", { retention: limited });
 				await owner.start();
 				await owner.emit("orders", "one");
@@ -382,11 +378,11 @@ describe(Flume, () => {
 			});
 
 			it("refuses an emit as full to another namespace's topic holding maxEntries messages", async () => {
-				const owner = onUncapped.instance({ namespace: "orders", clock });
+				const owner = onUncapped.instance({ namespace: "orders" });
 				owner.topic("orders", { retention: limited });
 				await owner.start();
 				await owner.emit("orders", "one");
-				const producer = onUncapped.instance({ namespace: "billing", clock });
+				const producer = onUncapped.instance({ namespace: "billing" });
 				await producer.start();
 
 				const refusal = await rejectionOf(producer.emit("orders", "two"));
@@ -397,11 +393,11 @@ describe(Flume, () => {
 			});
 
 			it("takes the maxEntries a reconcile records from the next re-read", async () => {
-				const owner = onUncapped.instance({ namespace: "billing", clock });
+				const owner = onUncapped.instance({ namespace: "billing" });
 				owner.topic("orders", { retention: limited });
 				await owner.start();
 				await owner.emit("orders", "one");
-				const reconciler = onUncapped.instance({ namespace: "billing", clock });
+				const reconciler = onUncapped.instance({ namespace: "billing" });
 				reconciler.topic("orders", {
 					retention: Retention.window({ maxAgeMs: 3_600_000 }),
 				});
@@ -414,14 +410,14 @@ describe(Flume, () => {
 			});
 
 			it("takes the maxEntries a reconcile records from the next re-read on an instance that only emits to the topic", async () => {
-				const owner = onUncapped.instance({ namespace: "orders", clock });
+				const owner = onUncapped.instance({ namespace: "orders" });
 				owner.topic("orders", { retention: limited });
 				await owner.start();
 				await owner.emit("orders", "one");
-				const producer = onUncapped.instance({ namespace: "billing", clock });
+				const producer = onUncapped.instance({ namespace: "billing" });
 				await producer.start();
 				await producer.emit("orders", "two").catch(() => {});
-				const reconciler = onUncapped.instance({ namespace: "orders", clock });
+				const reconciler = onUncapped.instance({ namespace: "orders" });
 				reconciler.topic("orders", {
 					retention: Retention.window({ maxAgeMs: 3_600_000 }),
 				});

@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { type Bytes, Subscription } from "../index";
-import { AlteringDeliveries } from "../test-support/altering-deliveries";
-import { caught } from "../test-support/caught";
 import { connectedBroker } from "../test-support/connected-broker";
-import { FailingHandler } from "../test-support/failing-handler";
 import { JSON_EVENT_ID, jsonEnvelope } from "../test-support/json-envelope";
+import { outcomeOf } from "../test-support/outcome-of";
 import { parkedRecord } from "../test-support/parked-record";
+import { RejectingHandler } from "../test-support/rejecting-handler";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
@@ -43,14 +42,11 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			sub = sendEmail({
-				handler: new FailingHandler(new Error("retryable failure")),
+				handler: new RejectingHandler(new Error("retryable failure")),
 			});
 
-			const consumer = new AlteringDeliveries(broker, {
-				nack: () => Promise.reject(refusal),
-			});
-
-			await workers.running(sub, { consumer });
+			broker.failHandBacksWith(refusal);
+			await workers.running(sub);
 		});
 
 		it("propagates the refusal to the consumer", async () => {
@@ -63,7 +59,7 @@ describe(Worker, () => {
 		});
 
 		it("attributes the refusal separately from the handler error that triggered it", async () => {
-			await caught(
+			await outcomeOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 

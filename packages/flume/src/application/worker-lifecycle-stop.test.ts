@@ -7,7 +7,6 @@ import {
 	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
-import { caught } from "../test-support/caught";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
 import { DeclaredWorker } from "../test-support/declared-worker";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
@@ -15,6 +14,7 @@ import { FailingUnsubscribes } from "../test-support/failing-unsubscribes";
 import { HeldPreparation } from "../test-support/held-preparation";
 import { jobsSubscription } from "../test-support/jobs-subscription";
 import { LateCleanup } from "../test-support/late-cleanup";
+import { outcomeOf } from "../test-support/outcome-of";
 import { preparedHandle } from "../test-support/prepared-handle";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
@@ -60,7 +60,7 @@ describe(Worker, () => {
 				run = workers.create({ consumer: preparation, probe });
 				first = run.register(jobsSubscription("first"));
 				second = run.register(jobsSubscription("second"));
-				started = caught(run.startDeclared());
+				started = outcomeOf(run.startDeclared());
 				await preparation.entered;
 			});
 
@@ -234,7 +234,7 @@ describe(Worker, () => {
 
 				const other = run.stop(AbortSignal.abort());
 				held.finish();
-				await caught(stop);
+				await outcomeOf(stop);
 
 				expect(other).toBe(stop);
 			});
@@ -243,7 +243,7 @@ describe(Worker, () => {
 				const stop = run.stop(AbortSignal.abort());
 
 				held.finish();
-				await caught(stop);
+				await outcomeOf(stop);
 
 				expect(await run.ended).toEqual({
 					status: "stopped",
@@ -400,13 +400,13 @@ describe(Worker, () => {
 			});
 
 			it("disposes every native handle", async () => {
-				await caught(run.stop(AbortSignal.abort()));
+				await outcomeOf(run.stop(AbortSignal.abort()));
 
 				expect(consumer.released).toEqual(["a", "b"]);
 			});
 
 			it("ends stopped, naming every unsubscribe fault among its cleanup errors", async () => {
-				await caught(run.stop(AbortSignal.abort()));
+				await outcomeOf(run.stop(AbortSignal.abort()));
 
 				expect(await run.ended).toEqual({
 					status: "stopped",

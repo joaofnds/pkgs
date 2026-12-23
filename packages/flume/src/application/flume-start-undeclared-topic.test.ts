@@ -16,12 +16,10 @@ import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
-	const lowestJitter = 0;
 	const SHORTEST_REREAD_MS = 48_000;
 	let server: FakeServer;
 	let clock: FakeClock;
@@ -32,12 +30,10 @@ describe(Flume, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		deployment = new Deployment(server);
 		clock = new FakeClock();
+		deployment = new Deployment(server, clock);
 		probe = new FakeProbe();
 		flume = deployment.instance({
-			clock,
-			random: new FakeRandom(lowestJitter),
 			probe,
 		});
 		broker = server.broker(flume.instanceId);

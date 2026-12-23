@@ -555,7 +555,7 @@ describe(RetentionSweeper, () => {
 				store.failLossesWith(refused);
 				const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 				await started.lost(charge, "messages");
-				store.failLossesWith(undefined);
+				store.restoreLosses();
 
 				await elapse(clock, 4_800);
 
@@ -580,7 +580,7 @@ describe(RetentionSweeper, () => {
 				const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 				await started.lost(charge, "messages");
 				await elapse(clock, 4_800);
-				store.failLossesWith(undefined);
+				store.restoreLosses();
 
 				await elapse(clock, 4_800);
 				await elapse(clock, 4_800);

@@ -9,15 +9,14 @@ import {
 	Subscription,
 	TopologyReadRefusedError,
 } from "../index";
-import { AlteringDeliveries } from "../test-support/altering-deliveries";
 import { connectedBroker } from "../test-support/connected-broker";
 import { DecodingCodec } from "../test-support/decoding-codec";
 import { envelopeBytes } from "../test-support/envelope-bytes";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
-import { FailingHandler } from "../test-support/failing-handler";
 import { JSON_EVENT_ID, jsonEnvelope } from "../test-support/json-envelope";
 import { oversizedFrame } from "../test-support/oversized-frame";
 import { parkedRecord } from "../test-support/parked-record";
+import { RejectingHandler } from "../test-support/rejecting-handler";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
@@ -92,16 +91,16 @@ describe(Worker, () => {
 		beforeEach(async () => {
 			sub = sendEmail({ handler });
 
-			const consumer = new AlteringDeliveries(broker, {
+			body = jsonEnvelope({ x: 1 });
+			await workers.running(sub);
+
+			delivery = await broker.deliverFresh(sub, {
+				id: "619",
+				body,
 				invalidFrame: {
 					cause: new Error("native message exceeds live frame limit"),
 				},
 			});
-
-			await workers.running(sub, { consumer });
-			body = jsonEnvelope({ x: 1 });
-
-			delivery = await broker.deliverFresh(sub, { id: "619", body });
 		});
 
 		it("parks its native bytes under its broker id", () => {
@@ -346,7 +345,7 @@ describe(Worker, () => {
 	});
 
 	it.each<[string, EventHandler]>([
-		["rejected", new FailingHandler(new PermanentFailure("account closed"))],
+		["rejected", new RejectingHandler(new PermanentFailure("account closed"))],
 		[
 			"thrown before the handler returns",
 			new ThrowingHandler(new PermanentFailure("account closed")),
@@ -378,7 +377,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			sub = sendEmail({
-				handler: new FailingHandler(new PermanentFailure("account closed")),
+				handler: new RejectingHandler(new PermanentFailure("account closed")),
 			});
 			w = await workers.running(sub);
 			broker.loseParkAcknowledgements();

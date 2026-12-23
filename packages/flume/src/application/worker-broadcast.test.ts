@@ -7,14 +7,13 @@ import {
 	TopologyReadRefusedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
-import { CapturingConsumer } from "../test-support/capturing-consumer";
-import { caught } from "../test-support/caught";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { connectedBroker } from "../test-support/connected-broker";
 import { elapse } from "../test-support/elapse";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { HeldHandler } from "../test-support/held-handler";
 import { jsonEnvelope } from "../test-support/json-envelope";
+import { outcomeOf } from "../test-support/outcome-of";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
@@ -156,7 +155,7 @@ describe(Worker, () => {
 			});
 			await workers.running(sub);
 			handler.fail();
-			void caught(
+			void outcomeOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 			await nextTurn();
@@ -173,10 +172,9 @@ describe(Worker, () => {
 				delivery: DeliveryMode.Broadcast,
 				leaseMs: 6_000,
 			});
-			const capture = new CapturingConsumer(broker);
-			await workers.running(sub, { consumer: capture });
+			await workers.running(sub);
 			handler.fail();
-			void caught(
+			void outcomeOf(
 				broker.redeliver(sub, { id: "1", body: jsonEnvelope({}), count: 3 }),
 			);
 			await nextTurn();
@@ -185,7 +183,7 @@ describe(Worker, () => {
 
 			expect({
 				attempts: handler.events.length,
-				extensions: capture.delivered.map((msg) => msg.extensions),
+				extensions: broker.deliveries.map((msg) => msg.extensions),
 			}).toEqual({ attempts: 1, extensions: [1] });
 		});
 
@@ -196,10 +194,9 @@ describe(Worker, () => {
 				delivery: DeliveryMode.Broadcast,
 				leaseMs: 6_000,
 			});
-			const capture = new CapturingConsumer(broker);
-			await workers.running(sub, { consumer: capture });
+			await workers.running(sub);
 			handler.fail();
-			void caught(
+			void outcomeOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 			await nextTurn();
@@ -208,7 +205,7 @@ describe(Worker, () => {
 
 			expect({
 				attempts: handler.events.length,
-				extensions: capture.delivered.map((msg) => msg.extensions),
+				extensions: broker.deliveries.map((msg) => msg.extensions),
 			}).toEqual({ attempts: 3, extensions: [1] });
 		});
 
@@ -220,9 +217,8 @@ describe(Worker, () => {
 				handlerDeadlineMs: 1_000,
 				handler: { handle: () => overran.promise },
 			});
-			const capture = new CapturingConsumer(broker);
-			await workers.running(sub, { consumer: capture });
-			void caught(
+			await workers.running(sub);
+			void outcomeOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 			await advanceInSteps(clock, { steps: 5, stepMs: 1_000 });
@@ -231,7 +227,7 @@ describe(Worker, () => {
 			await nextTurn();
 			await elapse(clock, 0);
 
-			expect(capture.delivered.map((msg) => msg.extensions)).toEqual([1]);
+			expect(broker.deliveries.map((msg) => msg.extensions)).toEqual([1]);
 		});
 
 		it("runs it no more once the worker stops during the retry delay", async () => {
@@ -249,7 +245,7 @@ describe(Worker, () => {
 			await nextTurn();
 
 			await w.stop(AbortSignal.abort());
-			await caught(delivering);
+			await outcomeOf(delivering);
 			await elapse(clock, FIRST_DELAY_MS);
 
 			expect(handler.events).toHaveLength(1);
@@ -293,7 +289,7 @@ describe(Worker, () => {
 			});
 			const w = await workers.running(sub);
 			handler.fail();
-			const delivering = caught(
+			const delivering = outcomeOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 			await nextTurn();
@@ -462,12 +458,10 @@ describe(Worker, () => {
 				handler: held,
 			});
 
-			const consumer = new CapturingConsumer(broker);
-
-			await workers.running(sub, { consumer });
+			await workers.running(sub);
 			pending = broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
 			await held.entered;
-			delivered = consumer.delivered[0];
+			delivered = broker.deliveries[0];
 			delivered.fence();
 		});
 

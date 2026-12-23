@@ -124,7 +124,7 @@ describe(PositionRecreatingConsumer, () => {
 
 	describe("when its subscription was retired", () => {
 		it("ends as retired without creating the position or recording a loss", async () => {
-			positions.ending = "retired";
+			positions.retireEach();
 			const handle = await positions.consumeThrough(consumer, refreshCache);
 
 			endAsLost(broker, refreshCache);

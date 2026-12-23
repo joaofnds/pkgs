@@ -6,10 +6,10 @@ import {
 	type SubscriptionHealth,
 	TopologyLostError,
 } from "../index";
-import { caught } from "../test-support/caught";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
 import { declaredSettings } from "../test-support/declared-settings";
 import { jobsSubscription } from "../test-support/jobs-subscription";
+import { outcomeOf } from "../test-support/outcome-of";
 import { preparedHandle } from "../test-support/prepared-handle";
 import { RunningWorkers } from "../test-support/running-workers";
 import { FakeClock, FakeProbe, FakeRandom } from "../testing";
@@ -61,7 +61,9 @@ describe(Worker, () => {
 				failed = run.register(waiting);
 				await run.startDeclared(waiting);
 
-				admission = await caught(run.admit(waiting, declaredSettings(waiting)));
+				admission = await outcomeOf(
+					run.admit(waiting, declaredSettings(waiting)),
+				);
 			});
 
 			it("settles the admission", () => {

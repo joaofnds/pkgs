@@ -80,7 +80,7 @@ describe(Worker, () => {
 		it("sends the acknowledgement again until the broker confirms it, and runs the handler once", async () => {
 			const { pending, msg } = await unconfirmed.deliver();
 			await elapse(clock, LONGEST_RETRY_DELAY_MS);
-			msg.failAckWith(undefined);
+			msg.restoreAck();
 
 			clock.advance(LONGEST_RETRY_DELAY_MS);
 			await pending;
@@ -107,7 +107,7 @@ describe(Worker, () => {
 				const { pending, msg } = await unconfirmed.deliver({
 					random: new FakeRandom(fraction),
 				});
-				msg.failAckWith(undefined);
+				msg.restoreAck();
 
 				await elapse(clock, delayMs - 1);
 				const early = msg.acked;
@@ -136,7 +136,7 @@ describe(Worker, () => {
 			const { sub, pending } = await unconfirmed.deliver({
 				delivery: DeliveryMode.Broadcast,
 			});
-			broker.failAcksWith(undefined);
+			broker.restoreAcks();
 			const redelivery = await broker.redeliver(sub, {
 				id: "1",
 				body: jsonEnvelope({ x: 1 }),

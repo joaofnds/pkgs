@@ -2,7 +2,6 @@ import { Worker } from "../application/worker";
 import { DeliveryMode, type EventHandler, Subscription } from "../index";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
-import { CapturingConsumer } from "./capturing-consumer";
 import { nextTurn } from "./event-loop-turn";
 import { jsonEnvelope } from "./json-envelope";
 import { ObservedWorkerOptions, RunningWorkers } from "./running-workers";
@@ -32,9 +31,8 @@ export class UnconfirmedDeliveries {
 		readonly delivery?: DeliveryMode;
 	} = {}): Promise<UnconfirmedDelivery> {
 		const { workers, broker, handler, refusal } = this.props;
-		const consumer = new CapturingConsumer(broker);
 		const sub = sendEmail({ handler, delivery });
-		const worker = await workers.running(sub, { ...options, consumer });
+		const worker = await workers.running(sub, options);
 
 		broker.failAcksWith(refusal);
 
@@ -45,6 +43,6 @@ export class UnconfirmedDeliveries {
 
 		await nextTurn();
 
-		return { sub, worker, pending, msg: consumer.delivered[0] };
+		return { sub, worker, pending, msg: broker.deliveries[0] };
 	}
 }

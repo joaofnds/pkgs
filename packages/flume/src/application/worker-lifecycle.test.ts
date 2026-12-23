@@ -12,12 +12,12 @@ import {
 	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
-import { caught } from "../test-support/caught";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
 import { DeclaredWorker } from "../test-support/declared-worker";
 import { DeliveringOnActivation } from "../test-support/delivering-on-activation";
 import { jobsSubscription } from "../test-support/jobs-subscription";
 import { jsonBytes } from "../test-support/json-bytes";
+import { outcomeOf } from "../test-support/outcome-of";
 import { preparedHandle } from "../test-support/prepared-handle";
 import { RecordingReader } from "../test-support/recording-reader";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -87,7 +87,7 @@ describe(Worker, () => {
 				});
 				run.register(jobsSubscription("first"));
 				refused = run.register(jobsSubscription("second"));
-				started = caught(run.startDeclared());
+				started = outcomeOf(run.startDeclared());
 				await preparingSecond.promise;
 			});
 
@@ -162,7 +162,7 @@ describe(Worker, () => {
 				});
 				run.register(jobsSubscription("first"));
 				run.register(jobsSubscription("second"));
-				started = caught(run.startDeclared());
+				started = outcomeOf(run.startDeclared());
 				await installing.promise;
 			});
 
