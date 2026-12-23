@@ -7,6 +7,7 @@ import {
 } from "@joaofnds/flume";
 import { Declarer, FakeClock } from "@joaofnds/flume/testing";
 import {
+	disposeInTurn,
 	FaultProxy,
 	frameMover,
 	rejectionOf,
@@ -65,9 +66,8 @@ describe(NatsParkingStore, () => {
 
 	afterEach(async () => {
 		proxy.resume();
-		await proxied.close();
+		await disposeInTurn(proxied, brokers);
 		proxy.close();
-		await brokers.close();
 	});
 
 	it("asks again for an entry the server left unanswered", async () => {

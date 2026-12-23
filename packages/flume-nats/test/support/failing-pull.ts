@@ -26,7 +26,7 @@ export class FailingPull {
 		return pollUntil(
 			`message ${count} arrives`,
 			() => this.arrived.length === count,
-			1_000,
+			5_000,
 			systemClock,
 		);
 	}

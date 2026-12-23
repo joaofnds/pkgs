@@ -7,7 +7,7 @@ export interface PublishedDeadLetter {
 	readonly messageId: string;
 }
 
-export class ScriptedParkingPublisher implements ParkingPublisher {
+export class SpyParkingPublisher implements ParkingPublisher {
 	readonly published: PublishedDeadLetter[] = [];
 	private readonly stores: PromiseWithResolvers<void>[] = [];
 

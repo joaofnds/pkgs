@@ -2,7 +2,7 @@ import { JetStreamClient } from "@nats-io/jetstream";
 
 export function writesRefusedAfter(
 	client: JetStreamClient,
-	allowed: number,
+	{ allowed, failure }: { readonly allowed: number; readonly failure: Error },
 ): JetStreamClient {
 	let writes = 0;
 	return new Proxy(client, {
@@ -12,7 +12,7 @@ export function writesRefusedAfter(
 					writes += 1;
 					return writes <= allowed
 						? target.publish(...args)
-						: Promise.reject(new Error("the sweep lost its connection"));
+						: Promise.reject(failure);
 				};
 
 			const value = Reflect.get(target, property, target);

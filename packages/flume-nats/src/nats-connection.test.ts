@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { FakeRandom } from "@joaofnds/flume/testing";
 import {
-	Authenticator,
 	AuthorizationError,
 	ConnectionError,
 	NoRespondersError,
@@ -14,9 +13,6 @@ import {
 } from "@nats-io/transport-node";
 import { connectionOptions, isPermanentDialError } from "./nats-connection";
 import { dialledServer } from "./test-support/dialled-server";
-
-const servers = ["nats://127.0.0.1:4222"];
-const authenticators: readonly Authenticator[] = [];
 
 const lastInfo: ServerInfo = {
 	client_id: 1,
@@ -31,66 +27,41 @@ const lastInfo: ServerInfo = {
 };
 
 describe(connectionOptions, () => {
-	it("keeps reconnecting without a limit", () => {
-		const options = connectionOptions(
-			{ servers, authenticators },
-			new FakeRandom(),
-		);
+	const options = connectionOptions(
+		{ servers: ["nats://127.0.0.1:4222"], authenticators: [] },
+		new FakeRandom(0.5),
+	);
 
+	it("keeps reconnecting without a limit", () => {
 		expect(options.maxReconnectAttempts).toBe(-1);
 	});
 
 	it("keeps reconnecting after repeated authorization errors", () => {
-		const options = connectionOptions(
-			{ servers, authenticators },
-			new FakeRandom(),
-		);
-
 		expect(options.ignoreAuthErrorAbort).toBe(true);
 	});
 
 	it("records no stack trace of each request it sends", () => {
-		const options = connectionOptions(
-			{ servers, authenticators },
-			new FakeRandom(),
-		);
-
 		expect(options.noAsyncTraces).toBe(true);
 	});
 
 	it("requires TLS of tls: servers", () => {
-		const options = connectionOptions(
-			{ servers: ["tls://127.0.0.1:4222"], authenticators },
-			new FakeRandom(),
+		const { tls } = connectionOptions(
+			{ servers: ["tls://127.0.0.1:4222"], authenticators: [] },
+			new FakeRandom(0.5),
 		);
 
-		expect(options.tls).toEqual({});
+		expect(tls).toEqual({});
 	});
 
 	it("leaves TLS to the offer of nats: servers", () => {
-		const options = connectionOptions(
-			{ servers, authenticators },
-			new FakeRandom(),
-		);
-
 		expect(options.tls).toBeUndefined();
 	});
 
 	it("pings every 10 seconds and gives the server two unanswered pings", () => {
-		const options = connectionOptions(
-			{ servers, authenticators },
-			new FakeRandom(),
-		);
-
 		expect(options).toMatchObject({ pingInterval: 10_000, maxPingOut: 2 });
 	});
 
 	it("gives a server 5 seconds to answer a dial", () => {
-		const options = connectionOptions(
-			{ servers, authenticators },
-			new FakeRandom(),
-		);
-
 		expect(options.timeout).toBe(5_000);
 	});
 
@@ -101,24 +72,16 @@ describe(connectionOptions, () => {
 	])(
 		"waits $delay ms and nothing more before redialling a server after $reconnects failed attempts",
 		({ reconnects, delay }) => {
-			const options = connectionOptions(
-				{ servers, authenticators },
-				new FakeRandom(0.5),
-			);
 			const target = dialledServer({ reconnects, didConnect: true });
 
-			expect([
-				options.reconnectDelayHandler?.(),
-				options.reconnectToServer?.([target], lastInfo),
-			]).toEqual([0, { server: target, delay }]);
+			expect({
+				beforeAny: options.reconnectDelayHandler?.(),
+				beforeTarget: options.reconnectToServer?.([target], lastInfo),
+			}).toEqual({ beforeAny: 0, beforeTarget: { server: target, delay } });
 		},
 	);
 
 	it("waits before redialling after a failed redial that left the client no server information", () => {
-		const options = connectionOptions(
-			{ servers, authenticators },
-			new FakeRandom(0.5),
-		);
 		const target = dialledServer({ reconnects: 1, didConnect: true });
 
 		expect(options.reconnectToServer?.([target], null)).toEqual({
@@ -128,11 +91,6 @@ describe(connectionOptions, () => {
 	});
 
 	it("dials the first connection without waiting", () => {
-		const options = connectionOptions(
-			{ servers, authenticators },
-			new FakeRandom(0.5),
-		);
-
 		expect(
 			options.reconnectToServer?.(
 				[dialledServer({ reconnects: 0, didConnect: false })],

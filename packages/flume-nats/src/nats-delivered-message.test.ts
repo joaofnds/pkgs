@@ -9,8 +9,8 @@ import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";
 import { DeliveryLease } from "./delivery-lease";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
-import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
+import { SpyParkingPublisher } from "./test-support/spy-parking-publisher";
 
 const unbounded = new AbortController().signal;
 const LEASE_MS = 6_000;
@@ -26,7 +26,7 @@ const labelPrint = new SubscriptionAddress({
 describe(NatsDeliveredMessage, () => {
 	let clock: FakeClock;
 	let delivery: SpyJetStreamDelivery;
-	let parking: ScriptedParkingPublisher;
+	let parking: SpyParkingPublisher;
 	let unsettled: number;
 	let connection: { reconnecting: boolean };
 	let msg: NatsDeliveredMessage;
@@ -34,7 +34,7 @@ describe(NatsDeliveredMessage, () => {
 	beforeEach(() => {
 		clock = new FakeClock();
 		delivery = new SpyJetStreamDelivery();
-		parking = new ScriptedParkingPublisher();
+		parking = new SpyParkingPublisher();
 		unsettled = 0;
 		connection = { reconnecting: false };
 		msg = new NatsDeliveredMessage({
@@ -97,27 +97,6 @@ describe(NatsDeliveredMessage, () => {
 		});
 	});
 
-	it("extends a delivery no more once it has handed it back, since an extension that lands later takes it again", async () => {
-		await msg.nack();
-
-		await msg.extend();
-
-		expect(delivery.extensions).toBe(0);
-	});
-
-	it("measures two thirds of the lease again from an extension the server confirmed", async () => {
-		clock.advance(3_000);
-		await msg.extend();
-		clock.advance(TWO_THIRDS_MS);
-
-		const hold = await msg.extend();
-
-		expect({ hold, extensions: delivery.extensions }).toEqual({
-			hold: "held",
-			extensions: 2,
-		});
-	});
-
 	it("acknowledges a delivery it finds fenced, since its work is done", async () => {
 		clock.advance(TWO_THIRDS_MS + 1);
 
@@ -130,14 +109,16 @@ describe(NatsDeliveredMessage, () => {
 		const park = msg.park(FRAME, unbounded);
 		parking.confirm();
 
-		expect(await park).toBe("held");
-		expect(parking.published).toEqual([
-			{
-				subscription: labelPrint,
-				frame: FRAME,
-				messageId: `park:shipping:label.print:flume__orders@${STORED_AT_MS}:7`,
-			},
-		]);
+		expect({ hold: await park, published: parking.published }).toEqual({
+			hold: "held",
+			published: [
+				{
+					subscription: labelPrint,
+					frame: FRAME,
+					messageId: `park:shipping:label.print:flume__orders@${STORED_AT_MS}:7`,
+				},
+			],
+		});
 	});
 
 	it("acknowledges a delivery it parks only once the server confirmed its dead letter stored", async () => {
@@ -243,8 +224,15 @@ describe(NatsDeliveredMessage, () => {
 
 			const holds = [await msg.extend(), await msg.nack()];
 
-			expect(holds).toEqual(["fenced", "fenced"]);
-			expect([delivery.extensions, delivery.handBacks]).toEqual([0, []]);
+			expect({
+				holds,
+				extensions: delivery.extensions,
+				handBacks: delivery.handBacks,
+			}).toEqual({
+				holds: ["fenced", "fenced"],
+				extensions: 0,
+				handBacks: [],
+			});
 		});
 
 		it("parks nothing and leaves the delivery unacknowledged", async () => {
@@ -252,11 +240,11 @@ describe(NatsDeliveredMessage, () => {
 
 			const hold = await msg.park(FRAME, unbounded);
 
-			expect([hold, parking.published, delivery.acknowledgements]).toEqual([
-				"fenced",
-				[],
-				0,
-			]);
+			expect({
+				hold,
+				published: parking.published,
+				acknowledgements: delivery.acknowledgements,
+			}).toEqual({ hold: "fenced", published: [], acknowledgements: 0 });
 		});
 
 		it("finds it fenced once that long passed since a confirmed extension was sent, however late it was confirmed", async () => {

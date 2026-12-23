@@ -23,11 +23,15 @@ describe(ReplyDelivery, () => {
 			new SpyRequests(),
 		);
 
-		expect([
-			delivery.seq,
-			delivery.info.deliveryCount,
-			delivery.timestampNanos,
-		]).toEqual([42, 3, 1700000000123456789n]);
+		expect({
+			seq: delivery.seq,
+			deliveryCount: delivery.info.deliveryCount,
+			timestampNanos: delivery.timestampNanos,
+		}).toEqual({
+			seq: 42,
+			deliveryCount: 3,
+			timestampNanos: 1700000000123456789n,
+		});
 	});
 
 	it("reads them from an acknowledgement subject that names a domain and an account", () => {
@@ -36,11 +40,15 @@ describe(ReplyDelivery, () => {
 			new SpyRequests(),
 		);
 
-		expect([
-			delivery.seq,
-			delivery.info.deliveryCount,
-			delivery.timestampNanos,
-		]).toEqual([42, 3, 1700000000123456789n]);
+		expect({
+			seq: delivery.seq,
+			deliveryCount: delivery.info.deliveryCount,
+			timestampNanos: delivery.timestampNanos,
+		}).toEqual({
+			seq: 42,
+			deliveryCount: 3,
+			timestampNanos: 1700000000123456789n,
+		});
 	});
 
 	it.each([
@@ -65,7 +73,7 @@ describe(ReplyDelivery, () => {
 			payload: '-NAK {"delay":1500000000}',
 		},
 	])(
-		"waits up to a second for the server to confirm $settlement",
+		"asks the server to confirm $settlement within a second",
 		async ({ settle, payload }) => {
 			const requests = new SpyRequests();
 

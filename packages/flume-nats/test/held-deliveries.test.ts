@@ -17,7 +17,11 @@ import {
 	TopicDeclaration,
 } from "@joaofnds/flume";
 import { Declarer } from "@joaofnds/flume/testing";
-import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
+import {
+	disposeInTurn,
+	FaultProxy,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import {
 	PermissionViolationError,
 	RequestError,
@@ -90,8 +94,7 @@ describe(NatsBroker, () => {
 
 		afterEach(async () => {
 			deliveries.release();
-			await consumers.stop();
-			await brokers.close();
+			await disposeInTurn(consumers, brokers);
 		});
 
 		it("still extends a delivery it held as its connection dropped once it is back", async () => {
@@ -143,8 +146,14 @@ describe(NatsBroker, () => {
 
 			expect({
 				sequences: [deliveries.messages[0].id, created.id],
-				parked: parked.map((entry) => entry.kind === "frame" && entry.frame),
-			}).toEqual({ sequences: ["1", "1"], parked: [before, after] });
+				parked,
+			}).toEqual({
+				sequences: ["1", "1"],
+				parked: [
+					expect.objectContaining({ kind: "frame", frame: before }),
+					expect.objectContaining({ kind: "frame", frame: after }),
+				],
+			});
 		});
 
 		it.each([

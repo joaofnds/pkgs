@@ -28,10 +28,10 @@ import { NatsConsumerHarness } from "./test-support/nats-consumer-harness";
 import { ReadFailures } from "./test-support/read-failures";
 import { ReceivedDelivery } from "./test-support/received-delivery";
 import { redriveOf } from "./test-support/redrive-of";
-import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
-import { ScriptedPulls } from "./test-support/scripted-pulls";
 import { SettlingDelivery } from "./test-support/settling-delivery";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
+import { SpyParkingPublisher } from "./test-support/spy-parking-publisher";
+import { SpyPulls } from "./test-support/spy-pulls";
 import { StubArrivingPull } from "./test-support/stub-arriving-pull";
 import { StubEndedPull } from "./test-support/stub-ended-pull";
 import { StubJoinedPull } from "./test-support/stub-joined-pull";
@@ -70,10 +70,7 @@ describe(NatsConsumer, () => {
 	it("reports a pull the server turned away as a failed read and keeps the subscription running", async () => {
 		const turnedAway = new PullStatusError(409, "Exceeded MaxWaiting");
 		const subject = consumers.open({
-			topic: new ScriptedPulls([
-				new StubEndedPull(turnedAway),
-				new StubEndedPull(),
-			]),
+			topic: new SpyPulls([new StubEndedPull(turnedAway), new StubEndedPull()]),
 		});
 		const failures = new ReadFailures(subject);
 
@@ -88,7 +85,7 @@ describe(NatsConsumer, () => {
 
 	it("pulls again as soon as the connection is back instead of waiting out its pause", async () => {
 		const statuses = new FakeStatusFeed();
-		const pulls = new ScriptedPulls([new StubEndedPull(new TimeoutError())]);
+		const pulls = new SpyPulls([new StubEndedPull(new TimeoutError())]);
 		await consumers.open({ topic: pulls, statuses }).activate();
 		await nextTurn();
 		await statuses.push(DISCONNECT);
@@ -102,7 +99,7 @@ describe(NatsConsumer, () => {
 		const confirmed = Promise.withResolvers<void>();
 		const delivery = new SpyJetStreamDelivery();
 		delivery.answerWith(() => confirmed.promise);
-		const pulls = new ScriptedPulls([arrivedPull(delivery)]);
+		const pulls = new SpyPulls([arrivedPull(delivery)]);
 		const subject = consumers.open({
 			topic: pulls,
 			sub: labelPrintSubscription({ slots: 1 }),
@@ -119,7 +116,7 @@ describe(NatsConsumer, () => {
 
 	it("stops while it pauses after a failed pull", async () => {
 		const subject = consumers.open({
-			topic: new ScriptedPulls([turnedAwayPull()]),
+			topic: new SpyPulls([turnedAwayPull()]),
 		});
 		await subject.activate();
 		await nextTurn();
@@ -129,22 +126,8 @@ describe(NatsConsumer, () => {
 		expect(subject.lifetime.state.status).toBe("stopped");
 	});
 
-	it("reads on, and stops, while the server has yet to say whether its consumer is gone", async () => {
-		const pulls = new ScriptedPulls([new StubEndedPull(new TimeoutError())]);
-		pulls.holdLookupsUntil(new Promise(() => {}));
-		const subject = consumers.open({ topic: pulls });
-		await subject.activate();
-		await nextTurn();
-
-		clock.advance(FIRST_DELAY_MS);
-		await nextTurn();
-		await subject.stop();
-
-		expect([pulls.sent, subject.lifetime.state.status]).toEqual([2, "stopped"]);
-	});
-
 	it("reports no failed read once it has stopped", async () => {
-		const pulls = new ScriptedPulls([new StubEndedPull(new TimeoutError())]);
+		const pulls = new SpyPulls([new StubEndedPull(new TimeoutError())]);
 		const lookup = Promise.withResolvers<void>();
 		pulls.holdLookupsUntil(lookup.promise);
 		const subject = consumers.open({ topic: pulls });
@@ -160,7 +143,7 @@ describe(NatsConsumer, () => {
 	});
 
 	it("pauses for the first delay again after a completed pull ends a run of failures", async () => {
-		const pulls = new ScriptedPulls([
+		const pulls = new SpyPulls([
 			turnedAwayPull(),
 			turnedAwayPull(),
 			new StubEndedPull(),
@@ -203,11 +186,37 @@ describe(NatsConsumer, () => {
 		},
 	);
 
+	describe("when the server has yet to say whether its consumer is gone", () => {
+		let pulls: SpyPulls;
+		let subject: NatsConsumer;
+
+		beforeEach(async () => {
+			pulls = new SpyPulls([new StubEndedPull(new TimeoutError())]);
+			pulls.holdLookupsUntil(new Promise(() => {}));
+			subject = consumers.open({ topic: pulls });
+			await subject.activate();
+			await nextTurn();
+		});
+
+		it("reads on once its pause has passed", async () => {
+			clock.advance(FIRST_DELAY_MS);
+			await nextTurn();
+
+			expect(pulls.sent).toBe(2);
+		});
+
+		it("stops", async () => {
+			await subject.stop();
+
+			expect(subject.lifetime.state.status).toBe("stopped");
+		});
+	});
+
 	describe("when the connection drops while a pull waits", () => {
 		it("ends the pull, and sends no other until the connection is back", async () => {
 			const statuses = new FakeStatusFeed();
 			const log: string[] = [];
-			const pulls = new ScriptedPulls(
+			const pulls = new SpyPulls(
 				[new StubWaitingPull(() => log.push("stopped"))],
 				log,
 			);
@@ -227,7 +236,7 @@ describe(NatsConsumer, () => {
 			const statuses = new FakeStatusFeed();
 			const log: string[] = [];
 			const redrive = redriveOf([new StubWaitingPull()], log);
-			const topic = new ScriptedPulls([], log);
+			const topic = new SpyPulls([], log);
 			await consumers.open({ topic, statuses, redrive }).activate();
 			await nextTurn();
 
@@ -242,7 +251,7 @@ describe(NatsConsumer, () => {
 		it("reports no failed read for a pull that fails with it", async () => {
 			const statuses = new FakeStatusFeed();
 			const arrival = Promise.withResolvers<JetStreamDelivery>();
-			const pulls = new ScriptedPulls([new StubArrivingPull(arrival.promise)]);
+			const pulls = new SpyPulls([new StubArrivingPull(arrival.promise)]);
 			const subject = consumers.open({ topic: pulls, statuses });
 			const failures = new ReadFailures(subject);
 			await subject.activate();
@@ -261,7 +270,7 @@ describe(NatsConsumer, () => {
 		it("resolves once the server has dropped its pull", async () => {
 			const events: string[] = [];
 			const confirmed = Promise.withResolvers<void>();
-			const pulls = new ScriptedPulls([
+			const pulls = new SpyPulls([
 				new StubWaitingPull(() => events.push("pull stopped")),
 			]);
 			const subject = consumers.open({
@@ -291,7 +300,7 @@ describe(NatsConsumer, () => {
 		it("resolves without a flush while disconnected, since the server dropped the pull with the connection", async () => {
 			const statuses = new FakeStatusFeed();
 			const subject = consumers.open({
-				topic: new ScriptedPulls([new StubWaitingPull()]),
+				topic: new SpyPulls([new StubWaitingPull()]),
 				statuses,
 			});
 			await subject.activate();
@@ -305,7 +314,7 @@ describe(NatsConsumer, () => {
 		describe("when the connection drops before the server confirms", () => {
 			it("stops", async () => {
 				const subject = consumers.open({
-					topic: new ScriptedPulls([new StubWaitingPull()]),
+					topic: new SpyPulls([new StubWaitingPull()]),
 					flush: async () => {
 						throw new RequestError("connection disconnected");
 					},
@@ -320,17 +329,17 @@ describe(NatsConsumer, () => {
 	});
 
 	describe("when a park of a delivery fails", () => {
-		let parking: ScriptedParkingPublisher;
+		let parking: SpyParkingPublisher;
 		let park: SettlingDelivery;
 		let subject: NatsConsumer;
 
 		beforeEach(async () => {
-			parking = new ScriptedParkingPublisher();
+			parking = new SpyParkingPublisher();
 			park = new SettlingDelivery((msg) =>
 				rejectionOf(msg.park(FRAME, unbounded)),
 			);
 			subject = consumers.open({
-				topic: new ScriptedPulls([arrivedPull()]),
+				topic: new SpyPulls([arrivedPull()]),
 				parking,
 				deliver: park.deliver,
 			});
@@ -369,7 +378,7 @@ describe(NatsConsumer, () => {
 			const redrive = redriveOf([arrivedPull()], log);
 			const handling = Promise.withResolvers<void>();
 			const subject = consumers.open({
-				topic: new ScriptedPulls([], log),
+				topic: new SpyPulls([], log),
 				redrive,
 				deliver: () => handling.promise,
 			});
@@ -389,7 +398,7 @@ describe(NatsConsumer, () => {
 			);
 			const handling = Promise.withResolvers<void>();
 			const subject = consumers.open({
-				topic: new ScriptedPulls([], log),
+				topic: new SpyPulls([], log),
 				redrive: redriveOf([new StubJoinedPull(redriven)], log),
 				deliver: () => handling.promise,
 			});
@@ -407,7 +416,7 @@ describe(NatsConsumer, () => {
 
 			await consumers
 				.open({
-					topic: new ScriptedPulls([new StubEndedPull()], log),
+					topic: new SpyPulls([new StubEndedPull()], log),
 					redrive: redriveOf([arrivedPull()], log),
 				})
 				.activate();
@@ -417,7 +426,7 @@ describe(NatsConsumer, () => {
 		});
 
 		it("parks a redriven delivery under the redrive stream's position", async () => {
-			const parking = new ScriptedParkingPublisher();
+			const parking = new SpyParkingPublisher();
 			const park = new SettlingDelivery((msg) => msg.park(FRAME, unbounded));
 			const subject = consumers.open({
 				redrive: redriveOf([arrivedPull()]),
@@ -467,7 +476,7 @@ describe(NatsConsumer, () => {
 		it("delivers each message as the instance's own", async () => {
 			const delivery = new ReceivedDelivery();
 			const subject = consumers.open({
-				topic: new ScriptedPulls([arrivedPull()]),
+				topic: new SpyPulls([arrivedPull()]),
 				sub: broadcast,
 				deliver: delivery.receive,
 			});
@@ -480,7 +489,7 @@ describe(NatsConsumer, () => {
 		it("holds a delivery past the point a competing one is fenced", async () => {
 			const delivery = new ReceivedDelivery();
 			const subject = consumers.open({
-				topic: new ScriptedPulls([arrivedPull()]),
+				topic: new SpyPulls([arrivedPull()]),
 				sub: broadcast,
 				deliver: delivery.receive,
 			});
@@ -497,7 +506,7 @@ describe(NatsConsumer, () => {
 			const handling = Promise.withResolvers<void>();
 			const started = Promise.withResolvers<void>();
 			const subject = consumers.open({
-				topic: new ScriptedPulls([arrivedPull()]),
+				topic: new SpyPulls([arrivedPull()]),
 				sub: broadcast,
 				deliver: async () => {
 					started.resolve();
@@ -572,7 +581,7 @@ describe(NatsConsumer, () => {
 
 	describe("when a topic pull fails with no word of why", () => {
 		it("ends the subscription as lost once a lookup finds its consumer gone", async () => {
-			const topic = new ScriptedPulls([
+			const topic = new SpyPulls([
 				new StubEndedPull(new PullStatusError(503, "")),
 			]);
 			topic.failLookups(consumerNotFound);
@@ -590,7 +599,7 @@ describe(NatsConsumer, () => {
 
 		describe("when its consumer lookup fails for another cause", () => {
 			it("reports a failed read and keeps the subscription running", async () => {
-				const topic = new ScriptedPulls([
+				const topic = new SpyPulls([
 					new StubEndedPull(new PullStatusError(503, "")),
 				]);
 				topic.failLookups(new RequestError("the lookup timed out"));
@@ -610,7 +619,7 @@ describe(NatsConsumer, () => {
 
 	describe("when nobody confirms the settlement of its deliveries", () => {
 		it("ends the subscription as lost once a lookup finds its consumer gone", async () => {
-			const topic = new ScriptedPulls([arrivedPull(unconfirmedDelivery())]);
+			const topic = new SpyPulls([arrivedPull(unconfirmedDelivery())]);
 			topic.failLookups(consumerNotFound);
 			const settlement = new SettlingDelivery((msg) => rejectionOf(msg.ack()));
 			const subject = consumers.open({ topic, deliver: settlement.deliver });
@@ -625,7 +634,7 @@ describe(NatsConsumer, () => {
 		});
 
 		it("looks its consumer up once for those that fail together, and stays running while it is there", async () => {
-			const topic = new ScriptedPulls([arrivedPull(unconfirmedDelivery())]);
+			const topic = new SpyPulls([arrivedPull(unconfirmedDelivery())]);
 			const settlement = new SettlingDelivery((msg) =>
 				Promise.all([rejectionOf(msg.ack()), rejectionOf(msg.ack())]),
 			);
@@ -641,7 +650,7 @@ describe(NatsConsumer, () => {
 		});
 
 		it("looks nothing up while the connection is down", async () => {
-			const topic = new ScriptedPulls([arrivedPull(unconfirmedDelivery())]);
+			const topic = new SpyPulls([arrivedPull(unconfirmedDelivery())]);
 			const statuses = new FakeStatusFeed();
 			const settlement = new SettlingDelivery(async (msg) => {
 				await statuses.push(DISCONNECT);
@@ -660,7 +669,7 @@ describe(NatsConsumer, () => {
 		});
 
 		it("looks nothing up once it has stopped", async () => {
-			const topic = new ScriptedPulls([arrivedPull(unconfirmedDelivery())]);
+			const topic = new SpyPulls([arrivedPull(unconfirmedDelivery())]);
 			const delivery = new ReceivedDelivery();
 			const subject = consumers.open({ topic, deliver: delivery.receive });
 			await subject.activate();
@@ -674,7 +683,7 @@ describe(NatsConsumer, () => {
 
 		describe("when its consumer went after an earlier one failed", () => {
 			it("ends the subscription as lost", async () => {
-				const topic = new ScriptedPulls([arrivedPull(unconfirmedDelivery())]);
+				const topic = new SpyPulls([arrivedPull(unconfirmedDelivery())]);
 				const settlement = new SettlingDelivery(async (msg) => {
 					await rejectionOf(msg.ack());
 					topic.failLookups(consumerNotFound);
@@ -684,9 +693,11 @@ describe(NatsConsumer, () => {
 
 				await subject.activate();
 
-				expect(await subject.lifetime.terminal).toEqual(
-					expect.objectContaining({ reason: "lost" }),
-				);
+				expect(await subject.lifetime.terminal).toEqual({
+					status: "terminal",
+					reason: "lost",
+					cause: expect.any(TopologyLostError),
+				});
 			});
 		});
 
@@ -704,9 +715,11 @@ describe(NatsConsumer, () => {
 
 				await subject.activate();
 
-				expect(await subject.lifetime.terminal).toEqual(
-					expect.objectContaining({ reason: "lost" }),
-				);
+				expect(await subject.lifetime.terminal).toEqual({
+					status: "terminal",
+					reason: "lost",
+					cause: expect.any(TopologyLostError),
+				});
 			});
 		});
 	});
@@ -730,7 +743,7 @@ describe(NatsConsumer, () => {
 	describe("when its redrive route is empty", () => {
 		it("goes on reading the topic, and pulls the redrive route again once a second has passed", async () => {
 			const waiting = new StubWaitingPull();
-			const topic = new ScriptedPulls([
+			const topic = new SpyPulls([
 				new StubEndedPull(),
 				new StubEndedPull(),
 				waiting,
@@ -752,7 +765,7 @@ describe(NatsConsumer, () => {
 		it("goes on reading the topic, and pulls the redrive route again once its delay has passed", async () => {
 			const redrive = redriveOf([new StubEndedPull(new TimeoutError())]);
 			const waiting = new StubWaitingPull();
-			const topic = new ScriptedPulls([
+			const topic = new SpyPulls([
 				new StubEndedPull(),
 				new StubEndedPull(),
 				waiting,
@@ -784,7 +797,7 @@ describe(NatsConsumer, () => {
 			const terms = { leaseMs: 6_000, removesAcknowledged: false };
 			const delivery = new ReceivedDelivery();
 			const subject = consumers.open({
-				topic: new ScriptedPulls([arrivedPull()]),
+				topic: new SpyPulls([arrivedPull()]),
 				terms,
 				deliver: delivery.receive,
 			});
@@ -825,7 +838,7 @@ describe(NatsConsumer, () => {
 	describe("when its pull fails as it stops", () => {
 		it("stops at once", async () => {
 			const arrival = Promise.withResolvers<JetStreamDelivery>();
-			const pulls = new ScriptedPulls([new StubArrivingPull(arrival.promise)]);
+			const pulls = new SpyPulls([new StubArrivingPull(arrival.promise)]);
 			const subject = consumers.open({ topic: pulls });
 			await subject.activate();
 			await nextTurn();
@@ -841,9 +854,7 @@ describe(NatsConsumer, () => {
 	describe("when the connection closed", () => {
 		it("ends the subscription as failed", async () => {
 			const subject = consumers.open({
-				topic: new ScriptedPulls([
-					new StubEndedPull(new ClosedConnectionError()),
-				]),
+				topic: new SpyPulls([new StubEndedPull(new ClosedConnectionError())]),
 			});
 
 			await subject.activate();

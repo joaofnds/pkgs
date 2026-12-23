@@ -176,43 +176,6 @@ describe(NatsRetentionSweep, () => {
 			]);
 		});
 
-		it("purges no parking of a subscription that parked nothing before its cutoff", async () => {
-			await orders.store();
-			const sequences = await charge.park();
-			const cutoffServerMs = await charge.parkedAt(sequences[3]);
-			const purges: (PurgeOpts | undefined)[] = [];
-
-			await recordingPurges(inspector, purges).sweep(
-				topicSweep(topic, 0, {
-					parkings: [
-						{ subscription: charge.address, cutoffServerMs },
-						{ subscription: audit.address, cutoffServerMs },
-					],
-				}),
-			);
-
-			expect(purges.flatMap((purge) => purge?.filter ?? [])).toEqual([
-				charge.parkingSubject,
-			]);
-		});
-
-		it("sweeps a subscription with no parking without failing", async () => {
-			await orders.store();
-
-			await retention.sweep(
-				topicSweep(topic, 0, {
-					parkings: [
-						{
-							subscription: charge.address,
-							cutoffServerMs: systemClock.now().getTime(),
-						},
-					],
-				}),
-			);
-
-			expect(await retention.gaps(topic)).toEqual([]);
-		});
-
 		it("purges no further subscription's parking once its period has passed, and counts what it purged", async () => {
 			await orders.store();
 			const charged = await charge.park();
@@ -327,6 +290,45 @@ describe(NatsRetentionSweep, () => {
 		});
 	});
 
+	describe("when a subscription's parking holds nothing past its parking age", () => {
+		it("purges nothing from it", async () => {
+			await orders.store();
+			const sequences = await charge.park();
+			const cutoffServerMs = await charge.parkedAt(sequences[3]);
+			const purges: (PurgeOpts | undefined)[] = [];
+
+			await recordingPurges(inspector, purges).sweep(
+				topicSweep(topic, 0, {
+					parkings: [
+						{ subscription: charge.address, cutoffServerMs },
+						{ subscription: audit.address, cutoffServerMs },
+					],
+				}),
+			);
+
+			expect(purges.flatMap((purge) => purge?.filter ?? [])).toEqual([
+				charge.parkingSubject,
+			]);
+		});
+
+		it("sweeps a subscription with no parking without failing", async () => {
+			await orders.store();
+
+			await retention.sweep(
+				topicSweep(topic, 0, {
+					parkings: [
+						{
+							subscription: charge.address,
+							cutoffServerMs: systemClock.now().getTime(),
+						},
+					],
+				}),
+			);
+
+			expect(await retention.gaps(topic)).toEqual([]);
+		});
+	});
+
 	describe("when an earlier sweep died between recording a parking purge and its count", () => {
 		it("completes that purge and records an unknown number of expired parked messages once twice the period has passed", async () => {
 			await orders.store();
@@ -434,9 +436,10 @@ describe(NatsRetentionSweep, () => {
 				await rejectionOf(died.sweep(topicSweep(topic, 0, { parkings })));
 				await gaps.untilOlderThan(LIVE_INTENT_MS);
 				const expired: ParkedExpiry[] = [];
+				const disconnected = new Error("the connection is lost");
 
 				const failure = await rejectionOf(
-					disconnectedAfter(0, inspector).sweep(
+					disconnectedAfter(0, { inspector, failure: disconnected }).sweep(
 						topicSweep(topic, 0, {
 							periodMs: SHORT_PERIOD_MS,
 							parkings,
@@ -450,7 +453,7 @@ describe(NatsRetentionSweep, () => {
 					parked: await charge.stillParked(),
 					expired,
 				}).toEqual({
-					failure: new Error("the sweep lost its connection"),
+					failure: disconnected,
 					parked: sequences.slice(3),
 					expired: [],
 				});
@@ -464,9 +467,10 @@ describe(NatsRetentionSweep, () => {
 			const sequences = await charge.park();
 			const cutoffServerMs = await charge.parkedAt(sequences[3]);
 			const expired: ParkedExpiry[] = [];
+			const disconnected = new Error("the connection is lost");
 
 			const failure = await rejectionOf(
-				disconnectedAfter(1, inspector).sweep(
+				disconnectedAfter(1, { inspector, failure: disconnected }).sweep(
 					topicSweep(topic, 0, {
 						parkings: [{ subscription: charge.address, cutoffServerMs }],
 						expired: (expiry) => expired.push(expiry),
@@ -479,7 +483,7 @@ describe(NatsRetentionSweep, () => {
 				parked: await charge.stillParked(),
 				expired,
 			}).toEqual({
-				failure: new Error("the sweep lost its connection"),
+				failure: disconnected,
 				parked: sequences.slice(3),
 				expired: [],
 			});

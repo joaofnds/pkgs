@@ -1,14 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { Flume, SystemClock, SystemRandom } from "@joaofnds/flume";
-import {
-	Declarer,
-	FakeProbe,
-	PUBLISH_WINDOW_MAX_COUNT,
-} from "@joaofnds/flume/testing";
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
+import { Declarer, PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/testing";
 import {
 	dropNatsPublishes,
 	FaultProxy,
-	HeldHandler,
 	pollUntil,
 	tally,
 } from "@joaofnds/flume-test-support";
@@ -23,20 +18,16 @@ import { ReadFailures } from "../src/test-support/read-failures";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { brokerUrl } from "./broker-url";
 import { declaration } from "./support/declaration";
-import { emittedEachSecond } from "./support/emitted-each-second";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedBrokers } from "./support/opened-brokers";
-import { OpenedFlumes } from "./support/opened-flumes";
-import { outBytesAcrossOutage } from "./support/out-bytes-across-outage";
+import { outageUnderLoad } from "./support/outage-under-load";
 import { PositionInspector } from "./support/position-inspector";
 import { ProxiedSubscription } from "./support/proxied-subscription";
 import { publishedEach } from "./support/published-each";
-import { RecordedDials } from "./support/recorded-dials";
 import { RunningConsumers } from "./support/running-consumers";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 
 const random = new SystemRandom();
-const OUTAGE_SECONDS = 60;
 
 const unbounded = new AbortController().signal;
 const systemClock = new SystemClock();
@@ -52,68 +43,26 @@ describe(NatsBroker, () => {
 		afterAll(() => inspector.close());
 
 		describe("when the server is unreachable for a minute under publish load", () => {
-			it("refuses every emit as disconnected, stores none and sends at most one extension per held slot", async () => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				await using flumes = new OpenedFlumes();
-				const { topic } = uniqueTestTopic();
-				const dials = new RecordedDials();
-				const handler = new HeldHandler();
-				const flume = flumes.adopt(
-					new Flume({
-						namespace: "billing",
-						broker: (instance) =>
-							new NatsBroker(
-								instance,
-								{
-									servers: [proxy.url],
-									replicas: 1,
-									probe: new RecordingBrokerProbe(),
-								},
-								dials.dial,
-							),
-						probe: new FakeProbe(),
-					}),
+			it("refuses every emit as disconnected and stores none", async () => {
+				const { outcomes, storedDuringOutage } = await outageUnderLoad(
+					inspector,
+					{ slots: 4, seconds: 60 },
 				);
-				flume.topic(topic.name);
-				flume.on({ topic: topic.name, subscription: "charge" }, handler);
-				await flume.start();
-				const slots = 4;
-				await Promise.all(
-					Array.from({ length: slots }, (_, order) =>
-						flume.emit(topic.name, { order }),
-					),
-				);
-				await pollUntil(
-					"every slot is held",
-					() => handler.running === slots,
-					5_000,
-					systemClock,
-				);
-				const outage = outBytesAcrossOutage(dials.connections[0]);
 
-				proxy.refuseNew();
-				proxy.sever();
-				const bytesAtDisconnect = await outage.disconnected;
-				const outcomes = await emittedEachSecond(flume, topic, OUTAGE_SECONDS);
-				proxy.acceptNew();
-				const bytesAtReconnect = await outage.reconnected;
-				const { state } = await inspector.manager.streams.info(
-					topicStreamName(topic),
-				);
-				handler.release();
-				await flume.stop();
-
-				expect({
-					outcomes: tally(outcomes),
-					storedDuringOutage: state.messages - slots,
-				}).toEqual({
-					outcomes: { disconnected: OUTAGE_SECONDS * PUBLISH_WINDOW_MAX_COUNT },
+				expect({ outcomes: tally(outcomes), storedDuringOutage }).toEqual({
+					outcomes: { disconnected: 60 * PUBLISH_WINDOW_MAX_COUNT },
 					storedDuringOutage: 0,
 				});
-				expect(bytesAtReconnect - bytesAtDisconnect).toBeLessThanOrEqual(
-					slots * "+WPI".length,
-				);
-			}, 120_000);
+			});
+
+			it("sends at most one extension per held slot", async () => {
+				const { bytesSentDuringOutage } = await outageUnderLoad(inspector, {
+					slots: 4,
+					seconds: 60,
+				});
+
+				expect(bytesSentDuringOutage).toBeLessThanOrEqual(4 * "+WPI".length);
+			});
 		});
 
 		describe("when the server never answers one subscription's pulls", () => {
@@ -165,17 +114,17 @@ describe(NatsBroker, () => {
 						systemClock,
 					);
 
-					expect([
-						failures.causes[0],
+					expect({
+						failure: failures.causes[0],
 						whileUnanswered,
 						received,
-						consumer.lifetime.state.status,
-					]).toEqual([
-						expect.any(TimeoutError),
-						"running",
-						[new Uint8Array([1])],
-						"running",
-					]);
+						onceAnswered: consumer.lifetime.state.status,
+					}).toEqual({
+						failure: expect.any(TimeoutError),
+						whileUnanswered: "running",
+						received: [new Uint8Array([1])],
+						onceAnswered: "running",
+					});
 				},
 				45_000,
 			);
@@ -231,15 +180,19 @@ describe(NatsBroker, () => {
 					systemClock,
 				);
 
-				expect([
+				expect({
 					settled,
-					healthyConsumer.lifetime.state.status,
-					heldConsumer.lifetime.state.status,
-				]).toEqual([
-					[new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])],
-					"running",
-					"running",
-				]);
+					healthy: healthyConsumer.lifetime.state.status,
+					held: heldConsumer.lifetime.state.status,
+				}).toEqual({
+					settled: [
+						new Uint8Array([1]),
+						new Uint8Array([2]),
+						new Uint8Array([3]),
+					],
+					healthy: "running",
+					held: "running",
+				});
 			}, 30_000);
 		});
 
@@ -254,11 +207,15 @@ describe(NatsBroker, () => {
 
 				proxy.acceptNew();
 
-				expect([
+				expect({
 					whileUnreachable,
-					await subscription.publishAndReceive(),
-					subscription.consumer.lifetime.state.status,
-				]).toEqual(["running", new Uint8Array([2]), "running"]);
+					received: await subscription.publishAndReceive(),
+					onceBack: subscription.consumer.lifetime.state.status,
+				}).toEqual({
+					whileUnreachable: "running",
+					received: new Uint8Array([2]),
+					onceBack: "running",
+				});
 			});
 
 			it("stops a subscription while the server is unreachable", async () => {

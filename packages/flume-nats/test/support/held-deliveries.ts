@@ -3,7 +3,7 @@ import { pollUntil } from "@joaofnds/flume-test-support";
 
 const systemClock = new SystemClock();
 
-export class HeldDeliveries {
+export class HeldDeliveries implements Disposable {
 	readonly messages: DeliveredMessage[] = [];
 	private readonly released = Promise.withResolvers<void>();
 
@@ -23,5 +23,9 @@ export class HeldDeliveries {
 
 	release(): void {
 		this.released.resolve();
+	}
+
+	[Symbol.dispose](): void {
+		this.release();
 	}
 }

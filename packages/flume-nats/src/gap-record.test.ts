@@ -3,20 +3,19 @@ import { gapRecordOf, lossRecordOf } from "./gap-record";
 import { GapRecordInvalidError } from "./gap-record-invalid-error";
 import { StubRecordMessage } from "./test-support/stub-record-message";
 
-describe.each([
-	["gap record", gapRecordOf],
-	["loss record", lossRecordOf],
-])("a %s that is not JSON", (_, read) => {
-	it("is refused with the parser's error as the cause", () => {
-		const message = new StubRecordMessage("{");
+describe(lossRecordOf, () => {
+	describe("when it is not JSON", () => {
+		it("refuses it with the parser's error as the cause", () => {
+			const message = new StubRecordMessage("{");
 
-		expect(() => read(message)).toThrow(
-			expect.objectContaining({
-				name: "GapRecordInvalidError",
-				subject: message.subject,
-				cause: expect.any(SyntaxError),
-			}),
-		);
+			expect(() => lossRecordOf(message)).toThrow(
+				expect.objectContaining({
+					name: "GapRecordInvalidError",
+					subject: message.subject,
+					cause: expect.any(SyntaxError),
+				}),
+			);
+		});
 	});
 });
 
@@ -35,5 +34,19 @@ describe(gapRecordOf, () => {
 		);
 
 		expect(() => gapRecordOf(message)).toThrow(GapRecordInvalidError);
+	});
+
+	describe("when it is not JSON", () => {
+		it("refuses it with the parser's error as the cause", () => {
+			const message = new StubRecordMessage("{");
+
+			expect(() => gapRecordOf(message)).toThrow(
+				expect.objectContaining({
+					name: "GapRecordInvalidError",
+					subject: message.subject,
+					cause: expect.any(SyntaxError),
+				}),
+			);
+		});
 	});
 });

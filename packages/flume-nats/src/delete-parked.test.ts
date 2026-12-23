@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { deleteParked } from "./delete-parked";
 import { streamsFailingDeletes } from "./test-support/streams-failing-deletes";
 
@@ -9,7 +10,7 @@ describe(deleteParked, () => {
 		it("resolves", async () => {
 			const parking = streamsFailingDeletes(deleteFailure, async () => null);
 
-			await deleteParked(parking, "parking", 7);
+			expect(await deleteParked(parking, "parking", 7)).toBeUndefined();
 		});
 	});
 
@@ -19,11 +20,9 @@ describe(deleteParked, () => {
 				throw new Error("the check timed out");
 			});
 
-			const rejection = await deleteParked(parking, "parking", 7).catch(
-				(error) => error,
+			expect(await rejectionOf(deleteParked(parking, "parking", 7))).toBe(
+				deleteFailure,
 			);
-
-			expect(rejection).toBe(deleteFailure);
 		});
 	});
 });

@@ -167,9 +167,10 @@ describe(NatsRetentionSweep, () => {
 				);
 				await gaps.untilOlderThan(LIVE_INTENT_MS);
 				const counted: SweptGap[] = [];
+				const disconnected = new Error("the connection is lost");
 
 				const failure = await rejectionOf(
-					disconnectedAfter(0, inspector).sweep(
+					disconnectedAfter(0, { inspector, failure: disconnected }).sweep(
 						topicSweep(topic, cutoffServerMs, {
 							periodMs: SHORT_PERIOD_MS,
 							counted: (gap) => counted.push(gap),
@@ -182,7 +183,7 @@ describe(NatsRetentionSweep, () => {
 					remaining: await orders.remaining(),
 					counted,
 				}).toEqual({
-					failure: new Error("the sweep lost its connection"),
+					failure: disconnected,
 					remaining: [4, 5],
 					counted: [],
 				});
@@ -218,7 +219,9 @@ describe(NatsRetentionSweep, () => {
 				parked: await charge.stillParked(),
 			}).toEqual({ remaining: [4, 5], parked: sequences.slice(3) });
 		});
+	});
 
+	describe("when it cannot read the topic's record", () => {
 		it.each([
 			[
 				"intent",
@@ -226,7 +229,7 @@ describe(NatsRetentionSweep, () => {
 			],
 			["last sweep time", { totals: {}, topicSweptAtMs: "yesterday" }],
 		])(
-			"rejects a record whose %s it cannot read, and removes nothing",
+			"rejects a record with an unreadable %s, and removes nothing",
 			async (_, record) => {
 				const cutoffServerMs = await orders.store();
 				await gaps.write(record);

@@ -1,7 +1,7 @@
 import { Pull, PullRequest, PullSource } from "../pull-source";
 import { StubWaitingPull } from "./stub-waiting-pull";
 
-export class ScriptedPulls implements PullSource {
+export class SpyPulls implements PullSource {
 	sent = 0;
 	lookups = 0;
 	private lookupFailure: unknown;

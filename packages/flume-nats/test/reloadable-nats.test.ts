@@ -59,7 +59,7 @@ describe(ReloadableNats, () => {
 	});
 
 	describe("asyncDispose", () => {
-		it("removes its container and then its configuration", async () => {
+		it("removes its container and its configuration", async () => {
 			const server = await ReloadableNats.start(systemClock);
 			const { stdout: configuration } = await docker(
 				"inspect",
@@ -78,7 +78,10 @@ describe(ReloadableNats, () => {
 				`id=${server.container}`,
 			);
 
-			expect([left.stdout, existsSync(configuration)]).toEqual(["", false]);
+			expect({
+				container: left.stdout,
+				configured: existsSync(configuration),
+			}).toEqual({ container: "", configured: false });
 		});
 	});
 

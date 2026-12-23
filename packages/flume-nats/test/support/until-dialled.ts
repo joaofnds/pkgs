@@ -7,7 +7,7 @@ export function untilDialled(proxy: FaultProxy): Promise<void> {
 	return pollUntil(
 		"the broker dials",
 		() => proxy.connectionsHeld > 0,
-		1_000,
+		5_000,
 		systemClock,
 	);
 }

@@ -18,16 +18,18 @@ import {
 } from "@joaofnds/flume";
 import {
 	Declarer,
+	FakeClock,
 	FakeProbe,
 	MIN_LEASE_MS,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
 import {
+	disposeInTurn,
 	FaultProxy,
 	pollUntil,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
-import { JetStreamManager } from "@nats-io/jetstream";
+import { JetStreamApiError, JetStreamManager } from "@nats-io/jetstream";
 import { PermissionViolationError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
 import { labelPrintSubscription } from "../src/test-support/label-print-subscription";
@@ -36,6 +38,7 @@ import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
 import { declaration } from "./support/declaration";
 import { handBackRedriven } from "./support/hand-back-redriven";
+import { HeldDeliveries } from "./support/held-deliveries";
 import { HeldDelivery } from "./support/held-delivery";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { labelPrintParkId } from "./support/label-print-park-id";
@@ -54,6 +57,7 @@ const unbounded = new AbortController().signal;
 const systemClock = new SystemClock();
 const HOUR_MS = 60 * 60 * 1000;
 const FRAME = new Uint8Array([0xff, 0xfe, 7]);
+const EXPECTED_ANOTHER_STREAM = 10060;
 
 describe(NatsBroker, () => {
 	const brokers = new OpenedBrokers({ clock: systemClock, random });
@@ -67,11 +71,7 @@ describe(NatsBroker, () => {
 
 	afterAll(() => inspector.close());
 
-	afterEach(async () => {
-		await flumes.stop();
-		await consumers.stop();
-		await brokers.close();
-	});
+	afterEach(() => disposeInTurn(flumes, consumers, brokers));
 
 	describe("consume", () => {
 		it("acknowledges an acked delivery on the server", async () => {
@@ -201,9 +201,15 @@ describe(NatsBroker, () => {
 				await pollUntil(
 					"both topic messages are delivered",
 					() => delivered.length === 3,
-					3_000,
+					10_000,
 					systemClock,
 				);
+
+				expect(delivered).toEqual([
+					new Uint8Array([9]),
+					new Uint8Array([1]),
+					new Uint8Array([2]),
+				]);
 			});
 
 			it("parks it under the redrive stream's position and acknowledges it there", async () => {
@@ -311,7 +317,14 @@ describe(NatsBroker, () => {
 						failure,
 						stored: state.messages,
 						pending: await labelPrint.topicPosition.ackPending(),
-					}).toEqual({ failure: expect.any(Error), stored: 0, pending: 1 });
+					}).toEqual({
+						failure: expect.objectContaining({
+							constructor: JetStreamApiError,
+							code: EXPECTED_ANOTHER_STREAM,
+						}),
+						stored: 0,
+						pending: 1,
+					});
 				});
 			});
 
@@ -323,19 +336,19 @@ describe(NatsBroker, () => {
 						held.message.park(FRAME, unbounded),
 					);
 
-					expect([
+					expect({
 						failure,
-						await labelPrint.topicPosition.ackPending(),
-						await held.consumer.lifetime.terminal,
-					]).toEqual([
-						expect.any(TopologyLostError),
-						1,
-						expect.objectContaining({
+						pending: await labelPrint.topicPosition.ackPending(),
+						ending: await held.consumer.lifetime.terminal,
+					}).toEqual({
+						failure: expect.any(TopologyLostError),
+						pending: 1,
+						ending: expect.objectContaining({
 							status: "terminal",
 							reason: "lost",
 							cause: expect.any(TopologyLostError),
 						}),
-					]);
+					});
 				});
 			});
 		});
@@ -503,35 +516,46 @@ describe(NatsBroker, () => {
 
 	describe("when a hand-back lands after another instance claimed the delivery", () => {
 		it("delivers the message again at once, so the stale hand-back costs a duplicate run and never a loss", async () => {
-			const { topic, token } = uniqueTestTopic();
-			const broker = await brokers.connect();
-			await new Declarer(broker.topology).declare({
-				topics: declaration(topic).topics,
-				subscriptions: [
-					labelPrintSubscription({ topic, leaseMs: MIN_LEASE_MS }),
-				],
+			const { topic } = uniqueTestTopic();
+			const { topics } = declaration(topic);
+			const stalled = await brokers.connect({ clock: new FakeClock() });
+			const claiming = await brokers.connect();
+			const oneSlot = labelPrintSubscription({
+				topic,
+				leaseMs: MIN_LEASE_MS,
+				slots: 1,
 			});
-			await publishedEach(broker, topic, [1]);
-			const consumer = await inspector.client.consumers.get(
-				`flume__${token}`,
-				"shipping__label_print",
-			);
-			const first = await consumer.next({ expires: MIN_LEASE_MS });
-			const second = await consumer.next({ expires: 2 * MIN_LEASE_MS });
+			const twoSlots = labelPrintSubscription({
+				topic,
+				leaseMs: MIN_LEASE_MS,
+				slots: 2,
+			});
+			await new Declarer(stalled.topology).declare({
+				topics,
+				subscriptions: [oneSlot],
+			});
+			using held = new HeldDeliveries();
+			using claimed = new HeldDeliveries();
+			await consumers.consume(stalled, oneSlot, held.hold);
+			await publishedEach(stalled, topic, [1]);
+			await held.held(1);
+			await consumers.consume(claiming, twoSlots, claimed.hold);
+			await claimed.held(1);
+			const handedBackAtMs = systemClock.monotonicNow();
 
-			first?.nak();
-			const third = await consumer.next({ expires: 1_000 });
+			const hold = await held.messages[0].nack();
+			await claimed.held(2);
 
-			expect(
-				[first, second, third].map((msg) => [
-					msg?.seq,
-					msg?.info.deliveryCount,
-				]),
-			).toEqual([
-				[1, 1],
-				[1, 2],
-				[1, 3],
-			]);
+			expect({
+				hold,
+				deliveryCounts: claimed.messages.map((msg) => msg.deliveryCount),
+				beforeTheLeaseEnded:
+					systemClock.monotonicNow() - handedBackAtMs < MIN_LEASE_MS / 2,
+			}).toEqual({
+				hold: "held",
+				deliveryCounts: [2, 3],
+				beforeTheLeaseEnded: true,
+			});
 		});
 	});
 });

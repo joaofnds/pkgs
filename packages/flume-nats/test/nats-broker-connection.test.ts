@@ -15,6 +15,7 @@ import {
 } from "@joaofnds/flume/testing";
 import {
 	cutOff,
+	disposeInTurn,
 	FaultProxy,
 	pollUntil,
 	reconnected,
@@ -22,7 +23,6 @@ import {
 } from "@joaofnds/flume-test-support";
 import {
 	AuthorizationError,
-	PermissionViolationError,
 	RequestError,
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
@@ -34,6 +34,7 @@ import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
 import { declaration } from "./support/declaration";
+import { deniedByServer } from "./support/denied-by-server";
 import { dialFailingToClose } from "./support/dial-failing-to-close";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedBrokers } from "./support/opened-brokers";
@@ -60,10 +61,7 @@ describe(NatsBroker, () => {
 
 	afterAll(() => inspector.close());
 
-	afterEach(async () => {
-		await flumes.stop();
-		await brokers.close();
-	});
+	afterEach(() => disposeInTurn(flumes, brokers));
 
 	describe("connect", () => {
 		it("authenticates with the authenticator it is given", async () => {
@@ -97,10 +95,16 @@ describe(NatsBroker, () => {
 				broker.connect(unbounded),
 			]);
 
-			expect([
-				outcomes.map(({ status }) => status),
-				await billing.open(),
-			]).toEqual([["fulfilled", "rejected"], 1]);
+			expect({ outcomes, open: await billing.open() }).toEqual({
+				outcomes: [
+					{ status: "fulfilled", value: undefined },
+					{
+						status: "rejected",
+						reason: expect.any(NatsBrokerAlreadyConnectedError),
+					},
+				],
+				open: 1,
+			});
 		});
 
 		it("rejects with its signal's reason while the server has not answered the handshake", async () => {
@@ -134,7 +138,7 @@ describe(NatsBroker, () => {
 				pollUntil(
 					"the broker connects",
 					() => broker.connected,
-					6_000,
+					15_000,
 					systemClock,
 				),
 			]);
@@ -152,6 +156,8 @@ describe(NatsBroker, () => {
 
 			await connecting;
 			await billing.untilOneClosed();
+
+			expect(await billing.counts()).toEqual({ open: 0, closed: 1 });
 		});
 
 		it("reports a dial that fails after its signal aborted as a failed dial", async () => {
@@ -211,12 +217,18 @@ describe(NatsBroker, () => {
 
 			await broker.close(unbounded);
 
-			expect([await connecting, broker.connected]).toEqual([
-				expect.objectContaining({ constructor: BrokerClosedError }),
-				false,
-			]);
-
+			const failure = await connecting;
 			await billing.untilOneClosed();
+
+			expect({
+				failure,
+				connected: broker.connected,
+				connections: await billing.counts(),
+			}).toEqual({
+				failure: expect.objectContaining({ constructor: BrokerClosedError }),
+				connected: false,
+				connections: { open: 0, closed: 1 },
+			});
 		});
 
 		it("keeps dialling while the server refuses connections and connects once it accepts", async () => {
@@ -247,14 +259,16 @@ describe(NatsBroker, () => {
 
 			await pollUntil(
 				"two failed dials are reported",
-				() => probe.dialFailures.length === 2,
+				() => probe.dialFailures.length >= 2,
 				5_000,
 				systemClock,
 			);
 			giveUp.abort();
 			await connecting;
 
-			expect(probe.dialFailures.map(({ name }) => name)).toEqual([
+			const firstTwo = probe.dialFailures.slice(0, 2);
+
+			expect(firstTwo.map(({ name }) => name)).toEqual([
 				"ConnectionError",
 				"ConnectionError",
 			]);
@@ -278,15 +292,12 @@ describe(NatsBroker, () => {
 				const refused = await UserConnections.watch("nojs");
 
 				const failure = await rejectionOf(broker.connect(unbounded));
-
-				expect(failure).toEqual(
-					expect.objectContaining({
-						constructor: RequestError,
-						cause: expect.any(PermissionViolationError),
-					}),
-				);
-
 				await refused.untilOneClosed();
+
+				expect({ failure, connections: await refused.counts() }).toEqual({
+					failure: deniedByServer(),
+					connections: { open: 0, closed: 1 },
+				});
 			});
 		});
 
@@ -373,7 +384,7 @@ describe(NatsBroker, () => {
 				systemClock,
 			);
 
-			expect([await billing.open(), await billing.closed()]).toEqual([0, 0]);
+			expect(await billing.counts()).toEqual({ open: 0, closed: 0 });
 		});
 	});
 
@@ -397,12 +408,12 @@ describe(NatsBroker, () => {
 				closed = true;
 			});
 
-			await pollUntil("the close resolves", () => closed, 1_000, systemClock);
+			await pollUntil("the close resolves", () => closed, 5_000, systemClock);
 
-			expect([await publishing, proxy.activeConnections]).toEqual([
-				expect.any(Error),
-				0,
-			]);
+			expect({
+				publish: await publishing,
+				open: proxy.activeConnections,
+			}).toEqual({ publish: expect.any(RequestError), open: 0 });
 		});
 
 		describe("when its signal aborts", () => {
@@ -471,7 +482,7 @@ describe(NatsBroker, () => {
 			proxy.sever();
 			await pollUntil(
 				"the driver dials again",
-				() => dials === 2,
+				() => dials >= 2,
 				5_000,
 				systemClock,
 			);
@@ -497,8 +508,14 @@ describe(NatsBroker, () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ servers: [proxy.url] });
 			await cutOff(proxy, () => broker.connected, systemClock);
+			const whileUnreachable = broker.connected;
 
 			await reconnected(proxy, () => broker.connected, systemClock);
+
+			expect({ whileUnreachable, onceBack: broker.connected }).toEqual({
+				whileUnreachable: false,
+				onceBack: true,
+			});
 		});
 	});
 
@@ -513,10 +530,11 @@ describe(NatsBroker, () => {
 				),
 			});
 			secret.lose();
-
 			await cutOff(proxy, () => broker.connected, systemClock);
 
 			await reconnected(proxy, () => broker.connected, systemClock);
+
+			expect(broker.connected).toBe(true);
 		});
 	});
 

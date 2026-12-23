@@ -34,11 +34,12 @@ import { retentionSweepOver } from "./support/retention-sweep-over";
 import { serversOtherThan } from "./support/servers-other-than";
 import { startedCluster } from "./support/started-cluster";
 import { StreamLeaders } from "./support/stream-leaders";
+import { whileDown } from "./support/while-down";
 import { withCharge } from "./support/with-charge";
 
 const HOUR_MS = 60 * 60 * 1000;
 const HOURLY = { retention: Retention.window({ maxAgeMs: HOUR_MS }) };
-const DUPLICATE_IN_PROCESS = "duplicate message id is in process";
+const DUPLICATE_IN_PROCESS = '"err_code":10158';
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 
@@ -150,9 +151,13 @@ describe(NatsBroker, () => {
 					TOPOLOGY_STREAM,
 					systemClock,
 				);
-				await cluster.pause(server);
-				await leaders.electedWithout(server);
-				await cluster.unpause(server);
+				await whileDown(
+					{
+						takeDown: () => cluster.pause(server),
+						bringBack: () => cluster.unpause(server),
+					},
+					() => leaders.electedWithout(server),
+				);
 
 				const declarations = await Promise.allSettled(
 					declaring.map((flume) => flume.declare()),
@@ -309,14 +314,25 @@ describe(NatsBroker, () => {
 				DUPLICATE_IN_PROCESS,
 				watcher.connection,
 			);
-			await Promise.all(followers.map((server) => cluster.pause(server)));
 
-			const unknown = await rejectionOf(
-				first.emit(topic, 1, { id: "order-1" }),
+			const { unknown, retry } = await whileDown(
+				{
+					takeDown: () =>
+						Promise.all(followers.map((server) => cluster.pause(server))),
+					bringBack: () =>
+						Promise.all(followers.map((server) => cluster.unpause(server))),
+				},
+				async () => {
+					const unknown = await rejectionOf(
+						first.emit(topic, 1, { id: "order-1" }),
+					);
+					const retry = outcomeOf(retrying.emit(topic, 1, { id: "order-1" }));
+
+					await inProcess.heard;
+
+					return { unknown, retry };
+				},
 			);
-			const retry = outcomeOf(retrying.emit(topic, 1, { id: "order-1" }));
-			await inProcess.heard;
-			await Promise.all(followers.map((server) => cluster.unpause(server)));
 
 			expect({
 				unknown,

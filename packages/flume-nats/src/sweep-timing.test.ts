@@ -1,43 +1,56 @@
 import { describe, expect, it } from "bun:test";
 import { finishedRecently, intentMayStillRun } from "./sweep-timing";
 
-const NOW_MS = 10_000;
-const PERIOD_MS = 1_000;
-
 describe(intentMayStillRun, () => {
 	it.each([
-		["just now", NOW_MS, true],
-		["exactly two periods ago", NOW_MS - 2 * PERIOD_MS, true],
-		["just over two periods ago", NOW_MS - 2 * PERIOD_MS - 1, false],
-		["long ago", 0, false],
-	])("judges an intent written %s", (_, writtenAtMs, mayStillRun) => {
+		{ written: "just now", writtenAtMs: 10_000 },
+		{ written: "exactly two periods ago", writtenAtMs: 8_000 },
+	])("holds for an intent written $written", ({ writtenAtMs }) => {
 		expect(
-			intentMayStillRun(writtenAtMs, { nowMs: NOW_MS, periodMs: PERIOD_MS }),
-		).toBe(mayStillRun);
+			intentMayStillRun(writtenAtMs, { nowMs: 10_000, periodMs: 1_000 }),
+		).toBe(true);
 	});
 
 	it.each([
-		["at the same moment", NOW_MS, true],
-		["a moment earlier", NOW_MS - 1, false],
-	])(
-		"judges an intent written %s under a period of zero",
-		(_, writtenAtMs, mayStillRun) => {
-			expect(
-				intentMayStillRun(writtenAtMs, { nowMs: NOW_MS, periodMs: 0 }),
-			).toBe(mayStillRun);
-		},
-	);
+		{ written: "just over two periods ago", writtenAtMs: 7_999 },
+		{ written: "long ago", writtenAtMs: 0 },
+	])("does not hold for an intent written $written", ({ writtenAtMs }) => {
+		expect(
+			intentMayStillRun(writtenAtMs, { nowMs: 10_000, periodMs: 1_000 }),
+		).toBe(false);
+	});
+
+	describe("when the period is zero", () => {
+		it("holds for an intent written at the same moment", () => {
+			expect(intentMayStillRun(10_000, { nowMs: 10_000, periodMs: 0 })).toBe(
+				true,
+			);
+		});
+
+		it("does not hold for an intent written a moment earlier", () => {
+			expect(intentMayStillRun(9_999, { nowMs: 10_000, periodMs: 0 })).toBe(
+				false,
+			);
+		});
+	});
 });
 
 describe(finishedRecently, () => {
 	it.each([
-		["just now", NOW_MS, true],
-		["just under 80% of a period ago", NOW_MS - 0.8 * PERIOD_MS + 1, true],
-		["exactly 80% of a period ago", NOW_MS - 0.8 * PERIOD_MS, false],
-		["long ago", 0, false],
-	])("judges a sweep that finished %s", (_, sweptAtMs, recent) => {
+		{ finished: "just now", sweptAtMs: 10_000 },
+		{ finished: "just under 80% of a period ago", sweptAtMs: 9_201 },
+	])("holds for a sweep that finished $finished", ({ sweptAtMs }) => {
 		expect(
-			finishedRecently(sweptAtMs, { nowMs: NOW_MS, periodMs: PERIOD_MS }),
-		).toBe(recent);
+			finishedRecently(sweptAtMs, { nowMs: 10_000, periodMs: 1_000 }),
+		).toBe(true);
+	});
+
+	it.each([
+		{ finished: "exactly 80% of a period ago", sweptAtMs: 9_200 },
+		{ finished: "long ago", sweptAtMs: 0 },
+	])("does not hold for a sweep that finished $finished", ({ sweptAtMs }) => {
+		expect(
+			finishedRecently(sweptAtMs, { nowMs: 10_000, periodMs: 1_000 }),
+		).toBe(false);
 	});
 });

@@ -11,6 +11,11 @@ interface ListedConnections {
 	readonly data: { readonly connections: readonly { readonly cid: number }[] };
 }
 
+export interface ConnectionCounts {
+	readonly open: number;
+	readonly closed: number;
+}
+
 export class UserConnections {
 	private constructor(
 		private readonly user: string,
@@ -31,6 +36,10 @@ export class UserConnections {
 
 	closed(): Promise<number> {
 		return this.count("closed");
+	}
+
+	async counts(): Promise<ConnectionCounts> {
+		return { open: await this.open(), closed: await this.closed() };
 	}
 
 	untilOneClosed(): Promise<void> {

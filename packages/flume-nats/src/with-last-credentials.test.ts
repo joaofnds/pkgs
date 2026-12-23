@@ -54,10 +54,7 @@ describe(withLastCredentials, () => {
 			authenticate();
 
 			expect(probe.authenticatorFailures).toEqual([
-				observedFailure({
-					name: "Error",
-					message: "the secret cannot be read",
-				}),
+				observedFailure(secret.failure),
 			]);
 		});
 
@@ -65,7 +62,7 @@ describe(withLastCredentials, () => {
 			it("throws the failure", () => {
 				secret.lose();
 
-				expect(() => authenticate()).toThrow("the secret cannot be read");
+				expect(() => authenticate()).toThrow(secret.failure);
 			});
 		});
 	});

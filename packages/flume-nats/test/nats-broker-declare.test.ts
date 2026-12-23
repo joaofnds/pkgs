@@ -476,8 +476,8 @@ describe(NatsBroker, () => {
 		});
 
 		describe("when every name is as long as its limit allows", () => {
-			it("creates the topic stream and the competing consumer on the file store", async () => {
-				const { topic, token, subscription, consumer } = longestNames();
+			it("creates the topic's streams on the file store, the longest a redrive stream of 144 characters", async () => {
+				const { topic, token, subscription } = longestNames();
 				const broker = await brokers.connect();
 
 				await new Declarer(broker.topology).declare({
@@ -485,19 +485,42 @@ describe(NatsBroker, () => {
 					subscriptions: [subscription],
 				});
 
-				const stream = await inspector.manager.streams.info(`flume__${token}`);
-				const position = await inspector.manager.consumers.info(
-					`flume__${token}`,
-					consumer,
+				const configs = await Promise.all(
+					["", "__park", "__redrive"].map((suffix) =>
+						inspector.streamConfig(`flume__${token}${suffix}`),
+					),
 				);
 
-				expect({
-					stream: [stream.config.name.length, stream.config.storage],
-					consumer: [position.name.length, position.config.ack_policy],
-				}).toEqual({
-					stream: [135, StorageType.File],
-					consumer: [130, AckPolicy.Explicit],
+				expect(
+					configs.map(({ name, storage }) => ({
+						length: name.length,
+						storage,
+					})),
+				).toEqual([
+					{ length: 135, storage: StorageType.File },
+					{ length: 141, storage: StorageType.File },
+					{ length: 144, storage: StorageType.File },
+				]);
+			});
+
+			it("creates the subscription's 130-character consumer on its topic and redrive streams", async () => {
+				const { topic, token, subscription } = longestNames();
+				const broker = await brokers.connect();
+
+				await new Declarer(broker.topology).declare({
+					topics: declaration(topic).topics,
+					subscriptions: [subscription],
 				});
+
+				const consumers = await Promise.all(
+					["", "__redrive"].map((suffix) =>
+						inspector.consumers(`flume__${token}${suffix}`),
+					),
+				);
+
+				expect(
+					consumers.map((ofStream) => ofStream.map(({ name }) => name.length)),
+				).toEqual([[130], [130]]);
 			});
 
 			it("creates the 151-character broadcast consumer of one instance", async () => {
@@ -514,29 +537,6 @@ describe(NatsBroker, () => {
 				expect(consumers.map((consumer) => consumer.name.length)).toEqual([
 					151,
 				]);
-			});
-
-			it("leaves the file store room for the 144-character redrive stream and its consumer", async () => {
-				const { token, consumer } = longestNames();
-				const redrive = `flume__${token}__redrive`;
-
-				await inspector.manager.streams.add({
-					name: redrive,
-					subjects: [`flume.r.${token}.>`],
-					storage: StorageType.File,
-				});
-				await inspector.manager.consumers.add(redrive, {
-					durable_name: consumer,
-					ack_policy: AckPolicy.Explicit,
-				});
-
-				const stream = await inspector.manager.streams.info(redrive);
-
-				expect([
-					stream.config.name.length,
-					stream.config.storage,
-					stream.state.consumer_count,
-				]).toEqual([144, StorageType.File, 1]);
 			});
 		});
 

@@ -5,6 +5,7 @@ import {
 	FakeRandom,
 } from "@joaofnds/flume/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
+import { JetStreamApiError } from "@nats-io/jetstream";
 import { parkingSubject } from "../src/nats-names";
 import { NatsParkingPublisher } from "../src/nats-parking-publisher";
 import { IN_PROCESS_RETRY_DELAY_MS } from "../src/repeated-while-in-process";
@@ -17,6 +18,8 @@ import { untilWaitingPast } from "./support/until-waiting-past";
 
 const FRAME = new Uint8Array([7]);
 const unbounded = new AbortController().signal;
+
+const DUPLICATE_IN_PROCESS = 10158;
 
 describe(NatsParkingPublisher, () => {
 	let session: JetStreamInspector;
@@ -64,6 +67,14 @@ describe(NatsParkingPublisher, () => {
 		expect({
 			rejection: await parking,
 			requests: server.requests,
-		}).toEqual({ rejection: undecided(expect.any(Error)), requests: 1 });
+		}).toEqual({
+			rejection: undecided(
+				expect.objectContaining({
+					constructor: JetStreamApiError,
+					code: DUPLICATE_IN_PROCESS,
+				}),
+			),
+			requests: 1,
+		});
 	});
 });

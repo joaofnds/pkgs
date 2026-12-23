@@ -13,7 +13,8 @@ import {
 	FaultProxy,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
-import { TimeoutError } from "@nats-io/transport-node";
+import { JetStreamApiError } from "@nats-io/jetstream";
+import { RequestError, TimeoutError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
 import { topicSubject } from "../src/nats-names";
 import {
@@ -24,6 +25,7 @@ import { undecided } from "../src/test-support/undecided";
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
 import { declaration } from "./support/declaration";
+import { deniedByServer } from "./support/denied-by-server";
 import { inProcessAnswers } from "./support/in-process-answers";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { messageIds } from "./support/message-ids";
@@ -34,6 +36,7 @@ import { untilWaitingPast } from "./support/until-waiting-past";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
+const DUPLICATE_IN_PROCESS = 10158;
 
 describe(NatsBroker, () => {
 	const brokers = new OpenedBrokers({ clock: systemClock, random });
@@ -139,7 +142,14 @@ describe(NatsBroker, () => {
 
 			clock.advance(2 * IN_PROCESS_RETRY_DELAY_MS);
 
-			expect(await publishing).toEqual(undecided(expect.any(Error)));
+			expect(await publishing).toEqual(
+				undecided(
+					expect.objectContaining({
+						constructor: JetStreamApiError,
+						code: DUPLICATE_IN_PROCESS,
+					}),
+				),
+			);
 		});
 
 		it("refuses as disconnected at once while the server is unreachable, so nothing queues", async () => {
@@ -164,7 +174,7 @@ describe(NatsBroker, () => {
 			);
 		});
 
-		it("rejects as lost once its topic stream was deleted, keeping the server's error and storing nothing", async () => {
+		it("rejects as lost once its topic stream was deleted, keeping the server's error", async () => {
 			const { topic, token } = uniqueTestTopic();
 			const broker = await brokers.connect();
 			await new Declarer(broker.topology).declare(declaration(topic));
@@ -180,7 +190,7 @@ describe(NatsBroker, () => {
 					constructor: PublishRejectedError,
 					reason: "lost",
 					eventId,
-					cause: expect.any(Error),
+					cause: expect.objectContaining({ cause: expect.any(RequestError) }),
 				}),
 			);
 		});
@@ -209,7 +219,7 @@ describe(NatsBroker, () => {
 						constructor: PublishRejectedError,
 						reason: "permission",
 						eventId,
-						cause: expect.any(Error),
+						cause: deniedByServer(),
 					}),
 					stored: 0,
 				});

@@ -91,7 +91,7 @@ describe(NatsBroker, () => {
 				await using flumes = new OpenedFlumes();
 				const { topic } = uniqueTestTopic();
 				const consumers = new BroadcastConsumers(inspector, topic);
-				const handler = new HeldHandler();
+				using handler = new HeldHandler();
 				const probe = new FakeProbe();
 				const busy = refreshingCache(flumes, {
 					topic,

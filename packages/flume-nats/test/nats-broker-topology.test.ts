@@ -37,6 +37,7 @@ import { labelPrintSubscription } from "../src/test-support/label-print-subscrip
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
 import { declaration } from "./support/declaration";
+import { deniedByServer } from "./support/denied-by-server";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { labelPrintOf } from "./support/label-print-of";
 import { labelPrintStreams } from "./support/label-print-streams";
@@ -148,11 +149,9 @@ describe(NatsBroker, () => {
 
 			await retirer.retireTopic(topic, "billing");
 
-			const missing = await rejectionOf(
-				inspector.manager.streams.info(`flume__${token}__redrive`),
+			expect(await inspector.streamNames()).not.toContain(
+				`flume__${token}__redrive`,
 			);
-
-			expect(missing).toBeInstanceOf(JetStreamApiError);
 		});
 
 		it("deletes a retired topic's parking stream", async () => {
@@ -160,11 +159,9 @@ describe(NatsBroker, () => {
 
 			await retirer.retireTopic(topic, "billing");
 
-			const missing = await rejectionOf(
-				inspector.manager.streams.info(`flume__${token}__park`),
+			expect(await inspector.streamNames()).not.toContain(
+				`flume__${token}__park`,
 			);
-
-			expect(missing).toBeInstanceOf(JetStreamApiError);
 		});
 
 		it.each([
@@ -222,7 +219,7 @@ describe(NatsBroker, () => {
 					expect.objectContaining({
 						constructor: TopologyReadRefusedError,
 						reason: "permission",
-						cause: expect.any(Error),
+						cause: deniedByServer(),
 					}),
 				);
 			});
@@ -456,11 +453,9 @@ describe(NatsBroker, () => {
 
 			await broker.topology.createPosition(sub, "new");
 
-			expect(
-				await inspector.manager.streams
-					.info(`flume__${token}__redrive`)
-					.catch(() => undefined),
-			).toBeUndefined();
+			expect(await inspector.streamNames()).not.toContain(
+				`flume__${token}__redrive`,
+			);
 		});
 
 		it("reports the ack wait the instance's broadcast consumer holds as its setting and its lease", async () => {

@@ -99,8 +99,10 @@ describe(NatsConnectionState, () => {
 	});
 
 	it("tells each denial listener about a publish the server denied", async () => {
-		const denied: PermissionViolationError[] = [];
-		state.onPublishDenied((denial) => denied.push(denial));
+		const first: PermissionViolationError[] = [];
+		const second: PermissionViolationError[] = [];
+		state.onPublishDenied((denial) => first.push(denial));
+		state.onPublishDenied((denial) => second.push(denial));
 		const denial = new PermissionViolationError(
 			'Permissions Violation for Publish to "orders"',
 			"publish",
@@ -109,7 +111,7 @@ describe(NatsConnectionState, () => {
 
 		await feed.push({ type: "error", error: denial });
 
-		expect(denied).toEqual([denial]);
+		expect({ first, second }).toEqual({ first: [denial], second: [denial] });
 	});
 
 	it("keeps a subscription the server denied from the denial listeners", async () => {

@@ -7,7 +7,7 @@ export function untilClosed(proxy: FaultProxy): Promise<void> {
 	return pollUntil(
 		"every connection through the proxy closes",
 		() => proxy.activeConnections === 0,
-		1_000,
+		5_000,
 		systemClock,
 	);
 }

@@ -15,7 +15,7 @@ import {
 	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
-import { RecordingHandler } from "@joaofnds/flume/testing";
+import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	FaultProxy,
@@ -68,6 +68,7 @@ describe(NatsBroker, () => {
 		let proxy: FaultProxy;
 		let topic: Topic;
 		let flume: Flume;
+		let clock: FakeClock;
 		let held: Promise<void>;
 
 		beforeEach(async () => {
@@ -76,7 +77,8 @@ describe(NatsBroker, () => {
 			topic = test.topic;
 			proxy = await FaultProxy.start(brokerUrl());
 			held = proxy.stallOn(test.token);
-			flume = flumes.open({ broker: { servers: [proxy.url] } });
+			clock = new FakeClock();
+			flume = flumes.open({ clock, broker: { servers: [proxy.url] } });
 			flume.topic(topic.name);
 			flume.on(
 				{ topic: topic.name, subscription: "charge" },
@@ -92,15 +94,19 @@ describe(NatsBroker, () => {
 				const ending = rejectionOf(call(flume, topic, { deadlineMs: 1_000 }));
 				await held;
 
-				expect(await ending).toEqual(
-					expect.objectContaining({
+				clock.advance(1_000);
+
+				const failure = await ending;
+				await untilClosed(proxy);
+
+				expect({ failure, open: proxy.activeConnections }).toEqual({
+					failure: expect.objectContaining({
 						constructor: DeadlineExceededError,
 						operation: name,
 						deadlineMs: 1_000,
 					}),
-				);
-
-				await untilClosed(proxy);
+					open: 0,
+				});
 			},
 		);
 
@@ -108,14 +114,18 @@ describe(NatsBroker, () => {
 			const starting = rejectionOf(flume.start({ deadlineMs: 1_000 }));
 			await held;
 
-			expect(await starting).toEqual(
-				expect.objectContaining({
+			clock.advance(1_000);
+
+			const failure = await starting;
+			await untilClosed(proxy);
+
+			expect({ failure, open: proxy.activeConnections }).toEqual({
+				failure: expect.objectContaining({
 					constructor: DeadlineExceededError,
 					operation: "start",
 				}),
-			);
-
-			await untilClosed(proxy);
+				open: 0,
+			});
 		});
 
 		describe("when the caller aborts mid-call", () => {
@@ -131,9 +141,13 @@ describe(NatsBroker, () => {
 
 					caller.abort(reason);
 
-					expect(await ending).toBe(reason);
-
+					const failure = await ending;
 					await untilClosed(proxy);
+
+					expect({ failure, open: proxy.activeConnections }).toEqual({
+						failure: reason,
+						open: 0,
+					});
 				},
 			);
 		});
@@ -156,6 +170,7 @@ describe(NatsBroker, () => {
 		let proxy: FaultProxy;
 		let topic: Topic;
 		let operator: Flume;
+		let clock: FakeClock;
 		let held: Promise<void>;
 
 		beforeEach(async () => {
@@ -164,7 +179,8 @@ describe(NatsBroker, () => {
 			topic = test.topic;
 			await declaredCharge(topic);
 			proxy = await FaultProxy.start(brokerUrl());
-			operator = flumes.open({ broker: { servers: [proxy.url] } });
+			clock = new FakeClock();
+			operator = flumes.open({ clock, broker: { servers: [proxy.url] } });
 			await operator.start();
 			held = proxy.stallOn(`flume.p.${test.token}.billing.charge`);
 		});
@@ -178,6 +194,8 @@ describe(NatsBroker, () => {
 					call(operator, topic, { limit: 10, deadlineMs: 1_000 }),
 				);
 				await held;
+
+				clock.advance(1_000);
 
 				expect(await ending).toEqual(
 					expect.objectContaining({

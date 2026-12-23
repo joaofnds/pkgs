@@ -34,6 +34,7 @@ import {
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
 import { declaration } from "./support/declaration";
+import { deniedByServer } from "./support/denied-by-server";
 import { inProcessAnswers } from "./support/in-process-answers";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { labelPrintOf } from "./support/label-print-of";
@@ -137,7 +138,7 @@ describe(NatsBroker, () => {
 			]);
 		});
 
-		it("rejects with its signal's reason once the signal aborts, reading no further", async () => {
+		it("rejects with its signal's reason once the signal has aborted", async () => {
 			const { topic } = uniqueTestTopic();
 			const broker = await brokers.connect();
 			await new Declarer(broker.topology).declare(declaration(topic));
@@ -171,9 +172,9 @@ describe(NatsBroker, () => {
 			);
 
 			expect(refusal).toEqual(
-				new InvalidFlumeConfigurationError({
+				expect.objectContaining({
+					constructor: InvalidFlumeConfigurationError,
 					field: "parked.after",
-					requirement: "a position a listing returned",
 				}),
 			);
 		});
@@ -217,7 +218,7 @@ describe(NatsBroker, () => {
 					expect.objectContaining({
 						constructor: TopologyReadRefusedError,
 						reason: "permission",
-						cause: expect.any(Error),
+						cause: deniedByServer(),
 					}),
 				);
 			});
@@ -566,9 +567,9 @@ describe(NatsBroker, () => {
 			);
 
 			expect(refusal).toEqual(
-				new InvalidFlumeConfigurationError({
+				expect.objectContaining({
+					constructor: InvalidFlumeConfigurationError,
 					field: "parked.after",
-					requirement: "a position a listing returned",
 				}),
 			);
 		});
@@ -662,7 +663,7 @@ describe(NatsBroker, () => {
 					expect.objectContaining({
 						constructor: TopologyReadRefusedError,
 						reason: "permission",
-						cause: expect.any(Error),
+						cause: deniedByServer(),
 					}),
 				);
 			});

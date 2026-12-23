@@ -3,25 +3,45 @@ import { positionGaps, removedOutside } from "./position-gaps";
 
 describe(positionGaps, () => {
 	it.each([
-		["read nothing", { delivered: 0, ackFloor: 0, pending: 0 }, 9, 0],
-		["read part of what goes", { delivered: 4, ackFloor: 4, pending: 0 }, 5, 0],
-		[
-			"read everything that goes",
-			{ delivered: 9, ackFloor: 9, pending: 0 },
-			0,
-			0,
-		],
-		["read past what goes", { delivered: 15, ackFloor: 12, pending: 3 }, 0, 0],
-		["hold part of what goes", { delivered: 6, ackFloor: 2, pending: 3 }, 3, 3],
-		[
-			"hold more past what goes",
-			{ delivered: 15, ackFloor: 5, pending: 6 },
-			0,
-			4,
-		],
+		{
+			progress: "read nothing",
+			position: { delivered: 0, ackFloor: 0, pending: 0 },
+			neverDelivered: 9,
+			removedWhilePending: 0,
+		},
+		{
+			progress: "read part of what goes",
+			position: { delivered: 4, ackFloor: 4, pending: 0 },
+			neverDelivered: 5,
+			removedWhilePending: 0,
+		},
+		{
+			progress: "read everything that goes",
+			position: { delivered: 9, ackFloor: 9, pending: 0 },
+			neverDelivered: 0,
+			removedWhilePending: 0,
+		},
+		{
+			progress: "read past what goes",
+			position: { delivered: 15, ackFloor: 12, pending: 3 },
+			neverDelivered: 0,
+			removedWhilePending: 0,
+		},
+		{
+			progress: "held part of what goes",
+			position: { delivered: 6, ackFloor: 2, pending: 3 },
+			neverDelivered: 3,
+			removedWhilePending: 3,
+		},
+		{
+			progress: "held more past what goes",
+			position: { delivered: 15, ackFloor: 5, pending: 6 },
+			neverDelivered: 0,
+			removedWhilePending: 4,
+		},
 	])(
-		"counts a consumer that has %s below the purge",
-		(_, position, neverDelivered, removedWhilePending) => {
+		"counts $neverDelivered never delivered and $removedWhilePending removed while pending for a consumer that has $progress",
+		({ position, neverDelivered, removedWhilePending }) => {
 			expect(positionGaps(position, { first: 1, purgeBelow: 10 })).toEqual({
 				neverDelivered,
 				removedWhilePending,

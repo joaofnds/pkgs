@@ -1,10 +1,11 @@
 export class FakeSecret {
+	readonly failure = new Error("the secret cannot be read");
 	private lost = false;
 
 	constructor(private value: string) {}
 
 	read(): string {
-		if (this.lost) throw new Error("the secret cannot be read");
+		if (this.lost) throw this.failure;
 
 		return this.value;
 	}

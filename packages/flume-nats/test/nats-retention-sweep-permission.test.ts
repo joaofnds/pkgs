@@ -232,7 +232,7 @@ describe(NatsRetentionSweep, () => {
 			expect(await orders.remaining()).toEqual([4, 5]);
 		});
 
-		it("skips the refused purge on its later sweeps and reports no refusal again", async () => {
+		it("reports the refusal once over its later sweeps, and removes nothing", async () => {
 			const orders = new SweptTopic(inspector, new Topic("denied.again"));
 			const { topic } = orders;
 			const cutoffServerMs = await orders.store();

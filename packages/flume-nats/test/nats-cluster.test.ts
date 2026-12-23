@@ -7,6 +7,7 @@ import {
 } from "@nats-io/transport-node";
 import { clusterInspector } from "./support/cluster-inspector";
 import { startedCluster } from "./support/started-cluster";
+import { whileDown } from "./support/while-down";
 
 const SIGKILL_EXIT_CODE = 137;
 
@@ -45,12 +46,17 @@ describe(NatsCluster, () => {
 		});
 		await n1.client.publish("restarted.kept", "kept");
 		const stoppedUrl = await cluster.url("n3");
-		await cluster.stop("n3");
-		const whileStopped = await rejectionOf(
-			connect({ servers: stoppedUrl, reconnect: false, timeout: 1_000 }),
-		);
 
-		await cluster.start("n3");
+		const whileStopped = await whileDown(
+			{
+				takeDown: () => cluster.stop("n3"),
+				bringBack: () => cluster.start("n3"),
+			},
+			() =>
+				rejectionOf(
+					connect({ servers: stoppedUrl, reconnect: false, timeout: 1_000 }),
+				),
+		);
 
 		await using n3 = await clusterInspector([await cluster.url("n3")]);
 		const kept = await n3.manager.streams.getMessage("restarted", { seq: 1 });
@@ -75,25 +81,32 @@ describe(NatsCluster, () => {
 		});
 		await n1.client.publish("killed.kept", "kept");
 		const killedUrl = await cluster.url("n2");
-		await cluster.kill("n2");
-		const whileKilled = await rejectionOf(
-			connect({ servers: killedUrl, reconnect: false, timeout: 1_000 }),
-		);
-		const exitCode = await cluster.exitCode("n2");
 
-		await cluster.start("n2");
+		const whileKilled = await whileDown(
+			{
+				takeDown: () => cluster.kill("n2"),
+				bringBack: () => cluster.start("n2"),
+			},
+			async () => ({
+				refusal: await rejectionOf(
+					connect({ servers: killedUrl, reconnect: false, timeout: 1_000 }),
+				),
+				exitCode: await cluster.exitCode("n2"),
+			}),
+		);
 
 		await using n2 = await clusterInspector([await cluster.url("n2")]);
 		const kept = await n2.manager.streams.getMessage("killed", { seq: 1 });
 
 		expect({
 			whileKilled,
-			exitCode,
 			server: n2.connection.info?.server_name,
 			kept: kept?.string(),
 		}).toEqual({
-			whileKilled: expect.any(ConnectionError),
-			exitCode: SIGKILL_EXIT_CODE,
+			whileKilled: {
+				refusal: expect.any(ConnectionError),
+				exitCode: SIGKILL_EXIT_CODE,
+			},
 			server: "n2",
 			kept: "kept",
 		});
@@ -101,12 +114,17 @@ describe(NatsCluster, () => {
 
 	it("holds a paused server's replies until it unpauses", async () => {
 		await using n2 = await clusterInspector([await cluster.url("n2")]);
-		await cluster.pause("n2");
 
-		const whilePaused = await rejectionOf(
-			n2.connection.request("$JS.API.INFO", "", { timeout: 500 }),
+		const whilePaused = await whileDown(
+			{
+				takeDown: () => cluster.pause("n2"),
+				bringBack: () => cluster.unpause("n2"),
+			},
+			() =>
+				rejectionOf(
+					n2.connection.request("$JS.API.INFO", "", { timeout: 500 }),
+				),
 		);
-		await cluster.unpause("n2");
 
 		expect({
 			whilePaused,

@@ -10,12 +10,13 @@ import {
 import { FakeClock } from "@joaofnds/flume/testing";
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { jetstreamManager } from "@nats-io/jetstream";
-import { connect } from "@nats-io/transport-node";
+import { connect, TimeoutError } from "@nats-io/transport-node";
 import { UNANSWERED_FOR_MS } from "../src/jetstream-answers";
 import { NatsTopologyStore } from "../src/nats-topology-store";
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
 import { declaration } from "./support/declaration";
+import { deniedByServer } from "./support/denied-by-server";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { labelPrintOf } from "./support/label-print-of";
 import { OpenedBrokers } from "./support/opened-brokers";
@@ -45,7 +46,7 @@ describe(NatsTopologyStore, () => {
 			expect.objectContaining({
 				constructor: TopologyReadRefusedError,
 				reason: "permission",
-				cause: expect.any(Error),
+				cause: deniedByServer(),
 			}),
 		);
 	});
@@ -59,7 +60,7 @@ describe(NatsTopologyStore, () => {
 			expect.objectContaining({
 				constructor: TopologyWriteRefusedError,
 				reason: "permission",
-				cause: expect.any(Error),
+				cause: deniedByServer(),
 			}),
 		);
 	});
@@ -105,7 +106,7 @@ describe(NatsTopologyStore, () => {
 				expect.objectContaining({
 					constructor: TopologyReadRefusedError,
 					reason: "unavailable",
-					cause: expect.any(Error),
+					cause: expect.any(TimeoutError),
 				}),
 			);
 		});
@@ -122,7 +123,7 @@ describe(NatsTopologyStore, () => {
 				expect.objectContaining({
 					constructor: TopologyWriteRefusedError,
 					reason: "unavailable",
-					cause: expect.any(Error),
+					cause: expect.any(TimeoutError),
 				}),
 			);
 		});

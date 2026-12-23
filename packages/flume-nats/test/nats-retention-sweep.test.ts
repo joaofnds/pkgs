@@ -422,8 +422,10 @@ describe(NatsRetentionSweep, () => {
 
 			expect(await orders.remaining()).toEqual([2, 3, 4, 5]);
 		});
+	});
 
-		it("removes what the topic stored before the cutoff once 80% of the period has passed", async () => {
+	describe("when 80% of a period has passed since a sweep of the topic finished", () => {
+		it("removes what the topic stored before the cutoff", async () => {
 			const cutoffServerMs = await orders.store();
 			await retention.sweep(topicSweep(topic, await orders.storedAt(2)));
 
@@ -500,9 +502,10 @@ describe(NatsRetentionSweep, () => {
 			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
 			const counted: SweptGap[] = [];
+			const disconnected = new Error("the connection is lost");
 
 			const failure = await rejectionOf(
-				disconnectedAfter(1, inspector).sweep(
+				disconnectedAfter(1, { inspector, failure: disconnected }).sweep(
 					topicSweep(topic, cutoffServerMs, {
 						counted: (gap) => counted.push(gap),
 					}),
@@ -511,7 +514,7 @@ describe(NatsRetentionSweep, () => {
 
 			expect({ failure, remaining: await orders.remaining(), counted }).toEqual(
 				{
-					failure: new Error("the sweep lost its connection"),
+					failure: disconnected,
 					remaining: [4, 5],
 					counted: [],
 				},

@@ -7,12 +7,15 @@ import { writesRefusedAfter } from "./writes-refused-after";
 const systemClock = new SystemClock();
 
 export function disconnectedAfter(
-	writes: number,
-	inspector: JetStreamInspector,
+	allowed: number,
+	{
+		inspector,
+		failure,
+	}: { readonly inspector: JetStreamInspector; readonly failure: Error },
 ): NatsRetentionSweep {
 	return retentionSweepOver(
 		inspector.replacing({
-			client: writesRefusedAfter(inspector.client, writes),
+			client: writesRefusedAfter(inspector.client, { allowed, failure }),
 		}),
 		systemClock,
 	);
