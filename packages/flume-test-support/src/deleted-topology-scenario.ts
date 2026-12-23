@@ -5,6 +5,7 @@ import {
 	JsonCodec,
 	Random,
 } from "@joaofnds/flume";
+import { consumerStateOf } from "./consumer-state-of";
 import { DeliveryLedger } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
@@ -80,7 +81,7 @@ class DeletedTopologyRun {
 		await this.controls.deleteTopology();
 		await pollUntil(
 			"the subscription ends",
-			() => this.stateOf(app).status === "terminal",
+			() => consumerStateOf(app, destination).status === "terminal",
 			settleWithinMs,
 			this.controls.clock,
 		);
@@ -93,19 +94,10 @@ class DeletedTopologyRun {
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
 
 		return {
-			state: this.stateOf(app),
+			state: consumerStateOf(app, destination),
 			unknownGaps: unknownGapsOf(app, destination),
 			before: this.ledger.counts(destination, BEFORE),
 		};
-	}
-
-	private stateOf(app: LedgerInstance): ConsumerState {
-		const found = app.flume
-			.status()
-			.subscriptions.find(({ subscription }) => subscription === SUBSCRIPTION);
-		if (!found) throw new Error(`no subscription named ${SUBSCRIPTION}`);
-
-		return found.state;
 	}
 
 	private subscribe(app: LedgerInstance): LedgerDestination {

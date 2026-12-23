@@ -121,10 +121,9 @@ export class FaultProxy implements Disposable {
 	}
 
 	silence(): void {
-		for (const pair of this.pairs) pair.silenced = true;
+		for (const pair of this.pairs) pair.silence();
 	}
 
-	/** Closing the listener would free the port for anything else to bind. */
 	refuseNew(): void {
 		this.arrival = "refuse";
 	}
@@ -141,7 +140,6 @@ export class FaultProxy implements Disposable {
 		this.filterFor = create;
 	}
 
-	/** A server that has not yet seen a client leave still serves what that client was waiting on. */
 	lingerUpstreams(): void {
 		this.lingering = true;
 	}
@@ -223,10 +221,10 @@ export class FaultProxy implements Disposable {
 
 	private armOn(pair: ConnectionPair, chunk: Buffer): void {
 		const fault = this.replyFault;
-		if (fault && !fault.connection && fault.marker.matches(pair, chunk))
+		if (fault && !fault.connection && fault.marker.completedBy(pair, chunk))
 			fault.connection = pair;
 
-		if (this.stallTrigger?.marker.matches(pair, chunk)) {
+		if (this.stallTrigger?.marker.completedBy(pair, chunk)) {
 			this.stalled = true;
 			this.stallTrigger.held();
 		}
@@ -244,7 +242,6 @@ export class FaultProxy implements Disposable {
 	}
 }
 
-/** A write onto a destroyed socket is an uncaught exception that ends the test process, unless something listens for it. */
 function outliveErrors(socket: net.Socket): void {
 	socket.on("error", () => {});
 }

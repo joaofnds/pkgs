@@ -19,20 +19,18 @@ export class EmissionRecord implements LedgerEmission {
 	readonly order: number;
 	private current: LedgerPublishOutcome = "pending";
 	private delivered = 0;
-	private mayBeLost: boolean;
+	private mayBeLost = false;
 
 	constructor(props: {
 		readonly topic: string;
 		readonly key: string;
 		readonly eventId: string;
 		readonly order: number;
-		readonly mayBeLost: boolean;
 	}) {
 		this.topic = props.topic;
 		this.key = props.key;
 		this.eventId = props.eventId;
 		this.order = props.order;
-		this.mayBeLost = props.mayBeLost;
 	}
 
 	get outcome(): LedgerPublishOutcome {
@@ -63,7 +61,6 @@ export class EmissionRecord implements LedgerEmission {
 		this.mayBeLost = true;
 	}
 
-	/** The write may still land after a read that finds nothing, so such a read stands only when no delivery came while it ran. */
 	async settleBy(stored: StoredEvents): Promise<void> {
 		let deliveredBefore: number;
 		do {

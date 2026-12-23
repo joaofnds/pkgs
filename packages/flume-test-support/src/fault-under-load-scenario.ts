@@ -32,7 +32,6 @@ export interface FaultUnderLoadControls {
 	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
-	/** It must exceed the lease, since a delivery in flight at the fault comes again only once its lease ends. */
 	readonly deliverWithinMs: number;
 	readonly confirmAgainWithinMs: number;
 	readonly broker: BrokerFactory;
@@ -51,7 +50,6 @@ export interface FaultUnderLoadEvidence {
 	readonly connectedStates: readonly boolean[];
 }
 
-/** How long each handler runs: long enough that several run at any moment of the load, and short enough that a subscription keeps up with it. */
 const HANDLER_MS = 50;
 
 export async function faultUnderLoadScenario(

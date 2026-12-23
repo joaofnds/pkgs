@@ -2,7 +2,6 @@ import { ConnectionFilter } from "./fault-proxy";
 import { FrameReader } from "./frame-reader";
 import { commandAt } from "./redis-command";
 
-/** Redis pairs replies with commands by order, so holding the replies leaves the client waiting where dropping a command would hand it the next command's reply. */
 export function holdRedisRepliesAfter(
 	matches: (args: readonly string[]) => boolean,
 ): ConnectionFilter {

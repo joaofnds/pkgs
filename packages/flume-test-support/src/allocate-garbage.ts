@@ -1,6 +1,6 @@
 const CHUNK_BYTES = 1024;
 
-/** It empties the array before it returns, since the collector reads any pointer left on the stack as a reference, and one to the full array would hold every byte. */
+/** Without the emptied array, a pointer left on the stack keeps every byte from the collector. */
 export function allocateGarbage(bytes: number): void {
 	const chunks = Array.from({ length: bytes / CHUNK_BYTES }, (_, index) =>
 		`${index}`.padEnd(CHUNK_BYTES, "x"),

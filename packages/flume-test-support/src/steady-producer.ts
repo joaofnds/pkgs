@@ -5,7 +5,6 @@ const EMIT_INTERVAL_MS = 20;
 
 export class SteadyProducer {
 	private readonly emitted: string[] = [];
-	/** Handled as the emit starts, so a refusal never goes unhandled. */
 	private readonly failures: Promise<readonly unknown[]>[] = [];
 	private readonly stopped = Promise.withResolvers<void>();
 	private readonly running: Promise<void>;

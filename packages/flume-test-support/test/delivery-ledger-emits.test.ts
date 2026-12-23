@@ -106,7 +106,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge));
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 	});
 
@@ -151,7 +151,7 @@ describe(DeliveryLedger, () => {
 			});
 
 			it("expects no evidence for the event", async () => {
-				expect(await ledger.verify({ within: 0 })).toBeUndefined();
+				expect(await ledger.verifyNow()).toBeUndefined();
 			});
 		},
 	);
@@ -276,7 +276,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("counts the pending event as lost", async () => {
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				missingAt(CHARGE_LABEL, [ORDER]),
 			);
 		});

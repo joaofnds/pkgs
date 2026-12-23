@@ -18,10 +18,10 @@ import {
 } from "./ledger-destination";
 import {
 	EmissionRecord,
-	emissionId,
 	LedgerEmission,
 	LedgerPublishOutcome,
 } from "./ledger-emission";
+import { LedgerEmissions } from "./ledger-emissions";
 import {
 	LedgerCounts,
 	LedgerObservation,
@@ -43,7 +43,6 @@ import { LedgerVerification } from "./ledger-verification";
 import { LedgerWatch } from "./ledger-watch";
 import { LostEventsError } from "./lost-events-error";
 import { publishOutcomeOf } from "./publish-outcome-of";
-import { ReusedKeyError } from "./reused-key-error";
 import { SilentProbe } from "./silent-probe";
 import { StoredEvent, StoredEvents } from "./stored-events";
 import { tappedBroker } from "./tapped-broker";
@@ -51,7 +50,7 @@ import { UnresolvedEnrollmentError } from "./unresolved-enrollment-error";
 import { UnwatchedTopicError } from "./unwatched-topic-error";
 
 export class DeliveryLedger {
-	private readonly emissions = new Map<string, EmissionRecord>();
+	private readonly emissions: LedgerEmissions;
 	private readonly watches = new Map<string, LedgerWatch>();
 	private readonly verifications = new Set<LedgerVerification>();
 	private readonly losses = new Map<string, number>();
@@ -68,6 +67,7 @@ export class DeliveryLedger {
 	}) {
 		this.clock = props.clock;
 		this.random = props.random;
+		this.emissions = new LedgerEmissions(props.random);
 		this.storedEvents = props.storedEvents;
 	}
 
@@ -99,28 +99,19 @@ export class DeliveryLedger {
 	}
 
 	outcome(emission: LedgerEmission): LedgerPublishOutcome | undefined {
-		return this.emissions.get(emissionId(emission))?.outcome;
+		return this.emissions.find(emission)?.outcome;
 	}
 
 	confirmedEvents(
 		emissions: readonly LedgerEmission[],
 	): ReadonlyMap<string, StoredEvent> {
-		const confirmed = emissions
-			.map((emission) => this.emissions.get(emissionId(emission)))
-			.filter((recorded) => recorded !== undefined)
-			.filter(({ outcome }) => outcome === "confirmed");
-
-		return new Map(
-			confirmed.map(({ key, topic, eventId }) => [key, { topic, eventId }]),
-		);
+		return this.emissions.confirmed(emissions);
 	}
 
-	/** An event the broker holds unsettled at any moment of the fault may be delivered again, and once more after it. */
 	async duringFault<T>(fault: LedgerFault, run: () => Promise<T>): Promise<T> {
 		this.fault = fault;
 		this.interruptEveryUnsettled(fault);
-		if (fault.losesUnconfirmed)
-			for (const emission of this.emissions.values()) emission.exposeToLoss();
+		if (fault.losesUnconfirmed) this.emissions.exposeToLoss();
 
 		try {
 			return await run();
@@ -131,9 +122,11 @@ export class DeliveryLedger {
 	}
 
 	observe({ destination, key, kind, recordId }: LedgerObservation): void {
-		this.entitled(destination, key)
-			?.watch.evidenceOf(key)
-			.record({ kind, recordId });
+		const entitled = this.entitled(destination, key);
+
+		if (entitled) entitled.watch.evidenceOf(key).record({ kind, recordId });
+		else this.fail({ destination, key, problem: "no-entitlement" });
+
 		this.changed();
 	}
 
@@ -142,7 +135,11 @@ export class DeliveryLedger {
 		return watch?.counts(key) ?? NO_EVIDENCE;
 	}
 
-	/** With `within` 0 it judges the evidence as it stands, without reading the broker again about an emit still unknown. */
+	async verifyNow(): Promise<void> {
+		const missing = this.missing();
+		if (missing.size > 0) throw new LostEventsError(missing);
+	}
+
 	async verify(options: {
 		readonly within: number;
 		readonly quietFor?: number;
@@ -154,13 +151,6 @@ export class DeliveryLedger {
 			throw new RangeError(
 				"a positive quiet window must fit inside the verification deadline",
 			);
-
-		if (within === 0) {
-			const missing = this.missing();
-			if (missing.size > 0) throw new LostEventsError(missing);
-
-			return;
-		}
 
 		this.settleUnknownAgain();
 
@@ -195,7 +185,7 @@ export class DeliveryLedger {
 		const id = destinationId(destination);
 		const watched = this.watches.has(id);
 
-		if (!watched && this.awaitsOutcomeOn(topic))
+		if (!watched && this.emissions.hasPendingOutcomeOn(topic))
 			throw new UnresolvedEnrollmentError(destination);
 
 		flume.on({ topic, subscription: name }, handler, options);
@@ -203,12 +193,6 @@ export class DeliveryLedger {
 			this.watches.set(id, new LedgerWatch(destination, this.emissions.size));
 
 		return Object.freeze(destination);
-	}
-
-	private awaitsOutcomeOn(topic: string): boolean {
-		return [...this.emissions.values()].some(
-			(emission) => emission.topic === topic && emission.unresolved,
-		);
 	}
 
 	private async emit(
@@ -238,18 +222,10 @@ export class DeliveryLedger {
 		);
 		if (!watched) throw new UnwatchedTopicError(topic);
 
-		const id = emissionId({ topic, key });
-		if (this.emissions.has(id)) throw new ReusedKeyError({ topic, key });
+		const emission = this.emissions.record({ topic, key });
 
-		const emission = new EmissionRecord({
-			topic,
-			key,
-			eventId: this.random.id(),
-			order: this.emissions.size,
-			mayBeLost: this.fault?.losesUnconfirmed ?? false,
-		});
+		if (this.fault?.losesUnconfirmed) emission.exposeToLoss();
 
-		this.emissions.set(id, emission);
 		this.changed();
 
 		return emission;
@@ -278,7 +254,6 @@ export class DeliveryLedger {
 		}
 	}
 
-	/** An emit's write may land after the read that did not find it. */
 	private async settleAgain(
 		emission: EmissionRecord,
 		destination: LedgerDestination,
@@ -298,7 +273,7 @@ export class DeliveryLedger {
 
 	private settleUnknownAgain(): void {
 		for (const watch of this.watches.values())
-			for (const emission of this.emissions.values())
+			for (const emission of this.emissions.all)
 				if (emission.outcome === "unknown" && watch.owed(emission))
 					void this.settleAgain(emission, watch.destination);
 	}
@@ -374,7 +349,10 @@ export class DeliveryLedger {
 		message: DeliveredMessage,
 	): DeliveredMessage {
 		const entitled = this.entitled(destination, key);
-		if (!entitled) return message;
+		if (!entitled) {
+			this.fail({ destination, key, problem: "no-entitlement" });
+			return message;
+		}
 
 		const { watch, emission } = entitled;
 		const { deliveries } = watch.evidenceOf(key);
@@ -397,24 +375,20 @@ export class DeliveryLedger {
 		| { readonly watch: LedgerWatch; readonly emission: EmissionRecord }
 		| undefined {
 		const watch = this.watches.get(destinationId(destination));
-		const emission = this.emissions.get(
-			emissionId({ topic: destination.topic, key }),
-		);
-		if (watch && emission && watch.owed(emission)) return { watch, emission };
+		const emission = this.emissions.find({ topic: destination.topic, key });
 
-		this.fail({ destination, key, problem: "no-entitlement" });
-
-		return undefined;
+		return watch && emission && watch.owed(emission)
+			? { watch, emission }
+			: undefined;
 	}
 
 	private missing(): ReadonlyMap<string, readonly string[]> {
 		if (this.violation) throw this.violation;
 
-		const emissions = [...this.emissions.values()];
 		const missing = new Map<string, readonly string[]>();
 
 		for (const watch of this.watches.values()) {
-			const keys = watch.missing(emissions);
+			const keys = watch.missing(this.emissions.all);
 			if (keys.length > 0)
 				missing.set(destinationLabel(watch.destination), keys);
 		}

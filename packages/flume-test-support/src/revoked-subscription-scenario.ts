@@ -5,6 +5,7 @@ import {
 	JsonCodec,
 	Random,
 } from "@joaofnds/flume";
+import { consumerStateOf } from "./consumer-state-of";
 import { DeliveryLedger } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
@@ -89,7 +90,7 @@ class RevokedSubscriptionRun {
 		await this.controls.revoke();
 		await pollUntil(
 			"the revoked subscription ends",
-			() => this.stateOf(app, revoked).status === "terminal",
+			() => consumerStateOf(app, revoked.destination).status === "terminal",
 			settleWithinMs,
 			this.controls.clock,
 		);
@@ -98,11 +99,11 @@ class RevokedSubscriptionRun {
 
 		return {
 			revoked: {
-				state: this.stateOf(app, revoked),
+				state: consumerStateOf(app, revoked.destination),
 				before: this.ledger.counts(revoked.destination, BEFORE),
 			},
 			kept: {
-				state: this.stateOf(app, kept),
+				state: consumerStateOf(app, kept.destination),
 				before: this.ledger.counts(kept.destination, BEFORE),
 				after: this.ledger.counts(kept.destination, AFTER),
 			},
@@ -121,18 +122,6 @@ class RevokedSubscriptionRun {
 			this.controls.settleWithinMs,
 			this.controls.clock,
 		);
-	}
-
-	private stateOf(app: LedgerInstance, { topic }: Subscribed): ConsumerState {
-		const found = app.flume
-			.status()
-			.subscriptions.find(
-				(status) =>
-					status.topic === topic && status.subscription === SUBSCRIPTION,
-			);
-		if (!found) throw new Error(`no subscription on ${topic}`);
-
-		return found.state;
 	}
 
 	private subscribe(app: LedgerInstance, topic: string): Subscribed {

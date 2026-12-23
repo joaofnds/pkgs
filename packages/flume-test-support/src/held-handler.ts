@@ -1,11 +1,15 @@
 import { EventHandler } from "@joaofnds/flume";
 
 export class HeldHandler implements EventHandler {
-	running = 0;
 	private readonly released = Promise.withResolvers<void>();
+	private started = 0;
+
+	get running(): number {
+		return this.started;
+	}
 
 	async handle(): Promise<void> {
-		this.running++;
+		this.started += 1;
 		await this.released.promise;
 	}
 

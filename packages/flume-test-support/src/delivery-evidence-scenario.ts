@@ -26,7 +26,6 @@ export interface DeliveryEvidenceControls {
 	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
-	/** When the run interrupts a handler, this must exceed the lease, since the interrupted event comes again only once its lease ends. */
 	readonly settleWithinMs: number;
 	readonly interruptBeforeAck: boolean;
 	readonly storedEvents: StoredEvents;
@@ -102,7 +101,7 @@ class DeliveryEvidenceRun {
 		await this.observeParking(restart);
 		await everythingSettled(this.ledger, this.controls, [restart.destination]);
 		await this.observeParking(restart);
-		await this.ledger.verify({ within: 0 });
+		await this.ledger.verifyNow();
 
 		return {
 			normal: this.ledger.counts(restart.destination, NORMAL),

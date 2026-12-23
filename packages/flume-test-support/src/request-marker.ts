@@ -16,7 +16,7 @@ export class RequestMarker {
 		this.needle = Buffer.from(text.toUpperCase());
 	}
 
-	matches(pair: ConnectionPair, chunk: Buffer): boolean {
+	completedBy(pair: ConnectionPair, chunk: Buffer): boolean {
 		const stream = this.streamOf(pair);
 		const wholeCodePoints = stream.decoder.write(chunk);
 		const request = Buffer.concat([

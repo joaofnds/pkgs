@@ -18,7 +18,6 @@ export function positionOf(
 	};
 }
 
-/** The subscription's gaps cannot tell whether this instance kept its position, since they sum every instance's losses. */
 export async function requireBroadcastPositionKept(
 	positions: BroadcastPositions,
 	app: LedgerInstance,

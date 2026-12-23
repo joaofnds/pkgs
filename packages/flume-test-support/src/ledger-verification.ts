@@ -2,7 +2,7 @@ import { CancelTimer, Clock } from "@joaofnds/flume";
 import { LostEventsError } from "./lost-events-error";
 import { UnquietLedgerError } from "./unquiet-ledger-error";
 
-export type MissingEvents = () => ReadonlyMap<string, readonly string[]>;
+type MissingEvents = ReadonlyMap<string, readonly string[]>;
 
 export class LedgerVerification {
 	private readonly outcome = Promise.withResolvers<void>();
@@ -13,7 +13,7 @@ export class LedgerVerification {
 
 	constructor(
 		private readonly clock: Clock,
-		private readonly missing: MissingEvents,
+		private readonly missing: () => MissingEvents,
 		bounds: { within: number; quietFor: number },
 	) {
 		this.quietFor = bounds.quietFor;
@@ -28,9 +28,10 @@ export class LedgerVerification {
 	check(): void {
 		if (this.settled) return;
 
-		const missing = this.unhandled();
-		if (missing === undefined) return;
+		this.judge((missing) => this.awaitQuiet(missing));
+	}
 
+	private awaitQuiet(missing: MissingEvents): void {
 		if (missing.size > 0) {
 			this.interruptQuiet();
 			return;
@@ -50,9 +51,10 @@ export class LedgerVerification {
 	}
 
 	private expire(): void {
-		const missing = this.unhandled();
-		if (missing === undefined) return;
+		this.judge((missing) => this.conclude(missing));
+	}
 
+	private conclude(missing: MissingEvents): void {
 		if (missing.size > 0) {
 			this.settle(() => this.outcome.reject(new LostEventsError(missing)));
 			return;
@@ -75,12 +77,11 @@ export class LedgerVerification {
 		);
 	}
 
-	private unhandled(): ReadonlyMap<string, readonly string[]> | undefined {
+	private judge(verdict: (missing: MissingEvents) => void): void {
 		try {
-			return this.missing();
+			verdict(this.missing());
 		} catch (violation) {
 			this.settle(() => this.outcome.reject(violation));
-			return undefined;
 		}
 	}
 

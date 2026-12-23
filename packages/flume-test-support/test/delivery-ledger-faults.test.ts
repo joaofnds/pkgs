@@ -75,7 +75,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("verifies an effect committed before the restart", async () => {
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("counts a reread effect once", () => {
@@ -129,7 +129,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("verifies the successor's receipt", async () => {
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("counts both deliveries and one effect", () => {
@@ -173,7 +173,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("counts the event lost until its parked records are observed", async () => {
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				missingAt(CHARGE_LABEL, [ORDER]),
 			);
 		});
@@ -183,7 +183,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(parked(charge, "parked-2"));
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("counts the handled delivery, the redelivery its park settled and both parked records", () => {
@@ -203,7 +203,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge, ORDER, "commit-2"));
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				anError(LedgerEvidenceError, {
 					destination: charge,
 					key: ORDER,
@@ -226,9 +226,7 @@ describe(DeliveryLedger, () => {
 
 			await order.deliverAgain();
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
-				order.repeat,
-			);
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(order.repeat);
 		});
 
 		it("accepts a repeat of an event whose settlement at that destination the broker lost in the fault", async () => {
@@ -243,7 +241,7 @@ describe(DeliveryLedger, () => {
 
 			await order.deliverAgain();
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("reports a repeat of a delivery parked before the fault", async () => {
@@ -262,7 +260,7 @@ describe(DeliveryLedger, () => {
 
 			await deliverPublished(parking.broker);
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				anError(LedgerEvidenceError, {
 					destination: charge,
 					key: ORDER,
@@ -278,7 +276,7 @@ describe(DeliveryLedger, () => {
 
 			await order.deliverAgain();
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("accepts one repeat of a delivery unsettled as the fault began that the broker settled while it ran", async () => {
@@ -300,7 +298,7 @@ describe(DeliveryLedger, () => {
 
 			await deliverPublished(holding.broker);
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("accepts one repeat of a delivery whose park found it fenced", async () => {
@@ -326,7 +324,7 @@ describe(DeliveryLedger, () => {
 
 			await deliverPublished(fenced.broker);
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("reports a repeat of a delivery whose settlement went unconfirmed when the broker holds the event settled", async () => {
@@ -336,9 +334,7 @@ describe(DeliveryLedger, () => {
 
 			await order.deliverAgain();
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
-				order.repeat,
-			);
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(order.repeat);
 		});
 
 		it("accepts one repeat after each of two faults that lost its settlement", async () => {
@@ -350,7 +346,7 @@ describe(DeliveryLedger, () => {
 
 			await order.deliverAgain();
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("reports a repeat of a delivery made and settled while the fault ran", async () => {
@@ -358,9 +354,7 @@ describe(DeliveryLedger, () => {
 
 			await order.deliverAgain();
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
-				order.repeat,
-			);
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(order.repeat);
 		});
 
 		it("accepts each repeat made while the fault runs of a delivery left unsettled", async () => {
@@ -372,7 +366,7 @@ describe(DeliveryLedger, () => {
 				await order.deliverAgain();
 			});
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("accepts one repeat of a delivery left unsettled as the fault ended", async () => {
@@ -381,7 +375,7 @@ describe(DeliveryLedger, () => {
 
 			await order.deliverAgain();
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("reports a second repeat once the fault is over, though none was settled", async () => {
@@ -391,9 +385,7 @@ describe(DeliveryLedger, () => {
 
 			await order.deliverAgain();
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
-				order.repeat,
-			);
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(order.repeat);
 		});
 
 		it("reports it once the fault has failed the run it covers", async () => {
@@ -406,9 +398,7 @@ describe(DeliveryLedger, () => {
 
 			await order.deliverAgain();
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
-				order.repeat,
-			);
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(order.repeat);
 		});
 	});
 

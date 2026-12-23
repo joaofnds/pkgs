@@ -117,7 +117,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("counts the event as lost", async () => {
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				missingAt(CHARGE_LABEL, [ORDER]),
 			);
 		});
@@ -153,7 +153,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("names the subscriber whose effect is unobserved", async () => {
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				missingAt(AUDIT_LABEL, [ORDER]),
 			);
 		});
@@ -161,7 +161,7 @@ describe(DeliveryLedger, () => {
 		it("verifies once every subscriber's effect is observed", async () => {
 			ledger.observe(committed(audit));
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("records the publish as found once a broker read finds its event", () => {
@@ -187,7 +187,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("names every subscriber the stored event never reached", async () => {
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				anError(LostEventsError, {
 					missing: new Map([
 						[CHARGE_LABEL, [ORDER]],
@@ -224,7 +224,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge));
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				missingAt(AUDIT_LABEL, [ORDER]),
 			);
 		});
@@ -237,7 +237,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge));
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("expects no evidence from the other subscriber when a fault that began before the emit settled could lose the event", async () => {
@@ -249,7 +249,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge));
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("names the subscriber whose effect is unobserved when the fault that began before the emit settled loses nothing", async () => {
@@ -261,7 +261,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge));
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				missingAt(AUDIT_LABEL, [ORDER]),
 			);
 		});
@@ -274,7 +274,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge));
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				missingAt(AUDIT_LABEL, [ORDER]),
 			);
 		});
@@ -286,7 +286,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge));
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				missingAt(AUDIT_LABEL, [ORDER]),
 			);
 		});
@@ -372,7 +372,7 @@ describe(DeliveryLedger, () => {
 		it("names the subscriber whose effect is unobserved", async () => {
 			ledger.observe(committed(charge));
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				missingAt(AUDIT_LABEL, [ORDER]),
 			);
 		});
@@ -487,7 +487,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge));
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				missingAt(CHARGE_LABEL, [ORDER]),
 			);
 
@@ -529,7 +529,7 @@ describe(DeliveryLedger, () => {
 
 			await landHeldPublish(app.broker);
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				anError(LedgerEvidenceError, {
 					key: ORDER,
 					problem: "unsettled-outcome",

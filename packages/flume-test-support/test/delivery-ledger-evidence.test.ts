@@ -54,7 +54,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("counts the event lost until its effect is observed", async () => {
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				missingAt(CHARGE_LABEL, [ORDER]),
 			);
 		});
@@ -62,7 +62,7 @@ describe(DeliveryLedger, () => {
 		it("verifies once the effect is observed", async () => {
 			ledger.observe(committed(charge));
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("counts one delivery and one effect", () => {
@@ -89,7 +89,7 @@ describe(DeliveryLedger, () => {
 			from: ORDERS,
 		});
 
-		expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+		expect(await rejectionOf(ledger.verifyNow())).toEqual(
 			anError(LedgerEvidenceError, {
 				destination: notify,
 				key: ORDER,
@@ -112,7 +112,7 @@ describe(DeliveryLedger, () => {
 		ledger.observe(committed(charge, SECOND_ORDER));
 		ledger.observe(committed(audit, SECOND_ORDER));
 
-		expect(await ledger.verify({ within: 0 })).toBeUndefined();
+		expect(await ledger.verifyNow()).toBeUndefined();
 	});
 
 	it("reports separately missing destinations with similar labels", async () => {
@@ -131,7 +131,7 @@ describe(DeliveryLedger, () => {
 		});
 		await app.emit({ topic: ORDERS, key: "broadcast-lost" });
 
-		const verifying = ledger.verify({ within: 0 });
+		const verifying = ledger.verifyNow();
 
 		expect(await rejectionOf(verifying)).toEqual(
 			anError(LostEventsError, {
@@ -164,7 +164,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge));
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				anError(LedgerEvidenceError, {
 					destination: charge,
 					key: ORDER,
@@ -182,7 +182,7 @@ describe(DeliveryLedger, () => {
 			ledger.observe(committed(charge));
 			ledger.observe(parked(charge));
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				anError(LedgerEvidenceError, {
 					destination: charge,
 					key: ORDER,
@@ -200,7 +200,7 @@ describe(DeliveryLedger, () => {
 			ledger.observe(parked(charge));
 			ledger.observe(parked(charge, "parked-2"));
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				anError(LedgerEvidenceError, {
 					destination: charge,
 					key: ORDER,
@@ -215,7 +215,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge));
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				anError(LedgerEvidenceError, {
 					destination: charge,
 					key: ORDER,
@@ -234,7 +234,7 @@ describe(DeliveryLedger, () => {
 				body: Uint8Array.of(0),
 			});
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				anError(LedgerEvidenceError, {
 					destination: charge,
 					key: "record-x",
@@ -260,7 +260,7 @@ describe(DeliveryLedger, () => {
 				sub: route(ORDERS, "audit", DeliveryMode.Broadcast),
 			});
 
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				anError(LedgerEvidenceError, {
 					destination: audit,
 					key: ORDER,
@@ -282,7 +282,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("names the instance whose copy is unobserved", async () => {
-			expect(await rejectionOf(ledger.verify({ within: 0 }))).toEqual(
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				missingAt(
 					`"audit" on "orders" in "ns" at instance "${copies.second.flume.instanceId}"`,
 					[ORDER],
@@ -295,7 +295,7 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(copies.secondCopy));
 
-			expect(await ledger.verify({ within: 0 })).toBeUndefined();
+			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
 		it("counts each instance's delivery separately", async () => {

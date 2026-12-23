@@ -39,7 +39,6 @@ export interface LongOutageControls {
 }
 
 export interface LongOutageEvidence {
-	/** How much the heap grew for each emit refused between the second sample and the last. The first sample is left out, since what the outage runs for the first time still grows the heap until then. */
 	readonly keptPerRefusedEmitBytes: number;
 	readonly outageOutcomes: Readonly<Record<string, number>>;
 	readonly heldSlots: number;
@@ -208,7 +207,7 @@ class LongOutageRun {
 		return (last - second) / (seconds * PUBLISH_WINDOW_MAX_COUNT);
 	}
 
-	/** Emits around the ledger, which keeps a record of every emit and would grow the heap the run samples. A stored emit still fails the run, since its delivery carries a key the ledger never recorded. */
+	/** An emit through the ledger leaves a record that grows the heap this run samples. */
 	private emitWindow(second: number): Promise<string[]> {
 		const { topic } = this.controls;
 

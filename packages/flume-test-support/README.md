@@ -31,6 +31,7 @@ const broker = redisBroker({ url: proxy.url });
 | `sever()` | closes the open connections |
 | `refuseNew()`, `holdNew()`, `acceptNew()` | what a new connection gets |
 | `retarget(url)` | sends new connections to another server |
+| `lingerUpstreams()` | keeps the server's side open after a client leaves, as a server that has not noticed yet |
 | `close()` | ends the proxy |
 
 The proxy acts on its own connections, so several tests can share one server. To keep
@@ -124,6 +125,9 @@ so a fault that must keep one has to end sooner.
 `faultUnderLoadScenario` hands its fault the emits and acknowledgements that await an
 answer, because a cut between two requests loses nothing and proves nothing.
 `severInFlight` waits for some of both before it cuts.
+
+`longOutageScenario` measures heap growth from its second sample on, because code that
+runs for the first time in the outage grows the heap too.
 
 All but the paused-broadcast and deleted-topology scenarios end only when the broker
 itself shows no delivery pending. A client can report an acknowledgement the broker never
