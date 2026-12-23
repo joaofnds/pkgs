@@ -96,7 +96,7 @@ describe(RedisBroker, () => {
 			60_000,
 		);
 
-		it("takes every confirmed emit to its effect once across a blip, reporting the broker disconnected and back", async () => {
+		it("takes every confirmed emit to its effect across a blip, reporting the broker disconnected and back", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 
 			const evidence = await faultUnderLoadScenario({
@@ -152,7 +152,7 @@ describe(RedisBroker, () => {
 				socketTimeoutMs: SOCKET_TIMEOUT_MS,
 			},
 		])(
-			"closes a half-open $role connection and dials again within its socket timeout and takes every confirmed emit to its effect once",
+			"closes a half-open $role connection and dials again within its socket timeout and takes every confirmed emit to its effect",
 			async ({ named, socketTimeoutMs }) => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const halfOpen = new HalfOpenRedisConnections();
@@ -238,7 +238,7 @@ describe(RedisBroker, () => {
 			60_000,
 		);
 
-		it("dials again on every socket timeout while its handshakes go unanswered, then takes every confirmed emit to its effect once", async () => {
+		it("dials again on every socket timeout while its handshakes go unanswered, then takes every confirmed emit to its effect", async () => {
 			let dials = 0;
 			using proxy = await FaultProxy.start(brokerUrl(), () => {
 				dials += 1;

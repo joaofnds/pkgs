@@ -30,7 +30,7 @@ describe(NatsBroker, () => {
 			await server[Symbol.asyncDispose]();
 		});
 
-		it("resumes consuming and takes every confirmed emit to its effect once, keeping the live instance's broadcast position", async () => {
+		it("resumes consuming and takes every confirmed emit to its effect, keeping the live instance's broadcast position", async () => {
 			using proxy = await FaultProxy.start(await server.url());
 
 			const evidence = await faultUnderLoadScenario({

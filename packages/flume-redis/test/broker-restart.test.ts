@@ -26,7 +26,7 @@ describe(RedisBroker, () => {
 			await server[Symbol.asyncDispose]();
 		});
 
-		it("resumes consuming and takes every confirmed emit to its effect once", async () => {
+		it("resumes consuming and takes every confirmed emit to its effect", async () => {
 			using proxy = await FaultProxy.start(await server.url());
 
 			const evidence = await faultUnderLoadScenario({

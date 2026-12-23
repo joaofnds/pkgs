@@ -101,7 +101,7 @@ describe(NatsBroker, () => {
 			60_000,
 		);
 
-		it("takes every confirmed emit to its effect once across a blip, reporting the broker disconnected and back", async () => {
+		it("takes every confirmed emit to its effect across a blip, reporting the broker disconnected and back", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 
 			const evidence = await faultUnderLoadScenario({
@@ -134,7 +134,7 @@ describe(NatsBroker, () => {
 			});
 		}, 60_000);
 
-		it("closes a half-open connection and dials again within two missed pings and takes every confirmed emit to its effect once", async () => {
+		it("closes a half-open connection and dials again within two missed pings and takes every confirmed emit to its effect", async () => {
 			let dials = 0;
 			using proxy = await FaultProxy.start(brokerUrl(), () => {
 				dials += 1;
@@ -172,7 +172,7 @@ describe(NatsBroker, () => {
 			);
 		}, 120_000);
 
-		it("takes every confirmed emit to its effect once after its connections hang", async () => {
+		it("takes every confirmed emit to its effect after its connections hang", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 
 			const evidence = await faultUnderLoadScenario({
