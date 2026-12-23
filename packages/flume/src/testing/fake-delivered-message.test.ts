@@ -5,6 +5,7 @@ import { anError } from "../test-support/an-error";
 import { rejectionOf } from "../test-support/rejection-of";
 import { unsettlingBinding } from "../test-support/unsettling-binding";
 import { FakeDeliveredMessage } from "./fake-delivered-message";
+import { SettlementFaults } from "./settlement-faults";
 
 describe(FakeDeliveredMessage, () => {
 	it("records no park whose connection drops once the dead letter is stored", async () => {
@@ -16,6 +17,7 @@ describe(FakeDeliveredMessage, () => {
 			storedAtServerMs: 0,
 			route: "topic",
 			binding: unsettlingBinding,
+			faults: new SettlementFaults(),
 		});
 
 		const failure = await rejectionOf(

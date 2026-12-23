@@ -96,9 +96,9 @@ export class FakeDeliveries {
 					? this.options.instance.id
 					: undefined,
 			binding: this.binding(sub, entry, session),
+			faults: this.options.settlements.copy(),
 		});
 
-		this.options.settlements.applyTo(message);
 		this.delivered.push(message);
 
 		return message;
@@ -142,7 +142,7 @@ export class FakeDeliveries {
 		try {
 			server.park(sub, frame, {
 				delivery: `${route}:${id}`,
-				parkedAtMs: server.clockFrom(instance.clock).now().getTime(),
+				parkedAtMs: server.adoptClock(instance.clock).now().getTime(),
 			});
 		} catch (cause) {
 			if (cause instanceof TopologyLostError) lost(sub, cause);

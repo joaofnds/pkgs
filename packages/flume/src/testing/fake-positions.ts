@@ -11,9 +11,13 @@ interface Position {
 	readonly settings: readonly BrokerSetting[];
 }
 
-export interface PositionAddress {
-	readonly subscription: Subscription;
+interface HolderAddress {
+	readonly subscription: SubscriptionAddress;
 	readonly instanceId?: string;
+}
+
+export interface PositionAddress extends HolderAddress {
+	readonly subscription: Subscription;
 }
 
 export class FakePositions {
@@ -123,13 +127,8 @@ export class FakePositions {
 		);
 	}
 
-	pending(subscription: SubscriptionAddress, instanceId?: string): number {
-		const key =
-			instanceId === undefined
-				? subscription.key()
-				: instanceKey({ subscription, instanceId });
-
-		return this.positions.get(key)?.group.pending ?? 0;
+	pending(address: HolderAddress): number {
+		return this.positions.get(holderKey(address))?.group.pending ?? 0;
 	}
 
 	leave(position: InstancePosition): void {
@@ -163,9 +162,15 @@ function isBroadcast(subscription: Subscription): boolean {
 }
 
 function positionKey({ subscription, instanceId }: PositionAddress): string {
-	if (!isBroadcast(subscription)) return subscription.key();
+	return isBroadcast(subscription)
+		? holderKey({ subscription, instanceId })
+		: subscription.key();
+}
 
-	return JSON.stringify([subscription.key(), instanceId]);
+function holderKey({ subscription, instanceId }: HolderAddress): string {
+	return instanceId === undefined
+		? subscription.key()
+		: instanceKey({ subscription, instanceId });
 }
 
 function instanceKey({ subscription, instanceId }: InstancePosition): string {

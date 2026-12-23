@@ -97,7 +97,7 @@ export class FakeServerState {
 		this.topicDeleteError = undefined;
 	}
 
-	clockFrom(instanceClock: Clock): Clock {
+	adoptClock(instanceClock: Clock): Clock {
 		this.clock ??= instanceClock;
 
 		return this.clock;
@@ -410,7 +410,7 @@ export class FakeServerState {
 		subscription: SubscriptionAddress,
 		instanceId?: string,
 	): number {
-		return this.positions.pending(subscription, instanceId);
+		return this.positions.pending({ subscription, instanceId });
 	}
 
 	redrive(

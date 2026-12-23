@@ -125,7 +125,7 @@ describe(FakeServer, () => {
 			server.reset();
 			await connectedBroker(server, { clock });
 
-			expect(server.clockFrom(new FakeClock())).toBe(clock);
+			expect(server.adoptClock(new FakeClock())).toBe(clock);
 		});
 	});
 });

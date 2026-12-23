@@ -84,7 +84,7 @@ export class FakeBroker implements Broker {
 		readonly server: FakeServerState,
 	) {
 		const { id } = instance;
-		const clock = server.clockFrom(instance.clock);
+		const clock = server.adoptClock(instance.clock);
 
 		this.clock = clock;
 		this.connection = new FakeConnection(id);

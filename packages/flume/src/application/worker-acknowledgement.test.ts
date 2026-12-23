@@ -18,6 +18,7 @@ import { FakeProbe } from "../testing/fake-probe";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
+import { SettlementFaults } from "../testing/settlement-faults";
 import { ThrowingProbe } from "../testing/throwing-probe";
 import { Worker } from "./worker";
 
@@ -49,6 +50,7 @@ describe(Worker, () => {
 			deliveryCount: 1,
 			storedAtServerMs: clock.now().getTime(),
 			route: "topic",
+			faults: new SettlementFaults(),
 		});
 		const handled = consumer.receive(delivery);
 

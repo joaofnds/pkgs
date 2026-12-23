@@ -1,4 +1,5 @@
 import { Topic } from "../index";
+import { SettlementFaults } from "../testing/settlement-faults";
 import { HeldAcknowledgement } from "./held-acknowledgement";
 
 export function heldOrdersDelivery(): HeldAcknowledgement {
@@ -9,5 +10,6 @@ export function heldOrdersDelivery(): HeldAcknowledgement {
 		deliveryCount: 1,
 		storedAtServerMs: 0,
 		route: "topic",
+		faults: new SettlementFaults(),
 	});
 }

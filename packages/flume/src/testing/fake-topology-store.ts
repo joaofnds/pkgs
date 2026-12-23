@@ -143,6 +143,6 @@ export class FakeTopologyStore implements TopologyStore {
 	}
 
 	private nowMs(): number {
-		return this.server.clockFrom(this.instance.clock).now().getTime();
+		return this.server.adoptClock(this.instance.clock).now().getTime();
 	}
 }

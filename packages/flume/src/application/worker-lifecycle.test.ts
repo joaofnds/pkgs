@@ -27,6 +27,7 @@ import {
 	FakeDeliveredMessage,
 	FakeProbe,
 	FakeRandom,
+	SettlementFaults,
 } from "../testing";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 import { ServerClock } from "./server-clock";
@@ -127,6 +128,7 @@ describe(Worker, () => {
 				deliveryCount: 1,
 				storedAtServerMs: frame.dispatchedAt.getTime(),
 				route: "topic",
+				faults: new SettlementFaults(),
 			});
 			const consumer = new DeliveringOnActivation(message);
 			const run = workers.create({ consumer });

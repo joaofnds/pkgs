@@ -4,6 +4,7 @@ import {
 	FakeDeliveredMessage,
 	type FakeDelivery,
 } from "../testing/fake-delivered-message";
+import { SettlementFaults } from "../testing/settlement-faults";
 import { jsonEnvelope } from "./json-envelope";
 
 export function userCreatedDelivery(
@@ -17,6 +18,7 @@ export function userCreatedDelivery(
 		deliveryCount: 1,
 		storedAtServerMs: clock.now().getTime(),
 		route: "topic",
+		faults: new SettlementFaults(),
 		...overrides,
 	});
 }

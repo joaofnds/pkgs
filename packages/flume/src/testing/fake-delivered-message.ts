@@ -1,8 +1,7 @@
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import { DeliveredMessage, DeliveryRoute, Hold } from "../ports/consumer";
-import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
-import { pendingUntil } from "./pending-until";
+import { SettlementFaults } from "./settlement-faults";
 
 export interface DeliverySession {
 	isCurrent(): boolean;
@@ -25,6 +24,7 @@ export interface FakeDelivery {
 	readonly instanceId?: string;
 	readonly invalidFrame?: DeliveredMessage["invalidFrame"];
 	readonly binding?: DeliveryBinding;
+	readonly faults: SettlementFaults;
 }
 
 export class FakeDeliveredMessage implements DeliveredMessage {
@@ -43,14 +43,9 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	fencedExtensions = 0;
 	retryDelayMs?: number;
 	parked?: Bytes;
-	private ackError: unknown;
-	private handBackError: unknown;
-	private parkError: unknown;
-	private parkAcknowledgementError: unknown;
-	private losesParkAcknowledgements = false;
+	private readonly faults: SettlementFaults;
 	private extensionError: unknown;
 	private extensionRelease: Promise<void> = Promise.resolve();
-	private parkRelease: Promise<void> = Promise.resolve();
 	private claimedElsewhere = false;
 
 	constructor(delivery: FakeDelivery) {
@@ -63,6 +58,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.instanceId = delivery.instanceId;
 		this.invalidFrame = delivery.invalidFrame;
 		this.binding = delivery.binding;
+		this.faults = delivery.faults;
 	}
 
 	fence(): void {
@@ -70,18 +66,13 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	}
 
 	async park(frame: Bytes, signal: AbortSignal): Promise<Hold> {
-		await this.parkRelease;
+		await this.faults.parksReleased();
 
 		if (this.fenced()) return "fenced";
 
-		if (this.parkError !== undefined) throw this.parkError;
-
+		this.faults.throwIfParkFails();
 		await this.binding?.park(frame);
-
-		if (this.parkAcknowledgementError !== undefined)
-			throw this.parkAcknowledgementError;
-
-		if (this.losesParkAcknowledgements) await acknowledgedUnheardUntil(signal);
+		await this.faults.parkAcknowledged(signal);
 
 		this.binding?.settle();
 		this.parked = frame;
@@ -97,47 +88,22 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		return () => released.resolve();
 	}
 
-	holdParksUntil(released: Promise<void>): void {
-		this.parkRelease = released;
-	}
-
 	failExtensionsWith(error: unknown): void {
 		this.extensionError = error;
 	}
 
-	failParkWith(error: unknown): void {
-		this.parkError = error;
-	}
-
-	failParkAcknowledgementWith(error: unknown): void {
-		this.parkAcknowledgementError = error;
-	}
-
-	loseParkAcknowledgements(): void {
-		this.losesParkAcknowledgements = true;
-	}
-
-	failAckWith(error: unknown): void {
-		this.ackError = error;
-	}
-
 	restoreAck(): void {
-		this.ackError = undefined;
-	}
-
-	failHandBackWith(error: unknown): void {
-		this.handBackError = error;
+		this.faults.restoreAcks();
 	}
 
 	async ack(): Promise<void> {
-		if (this.ackError !== undefined) throw this.ackError;
-
+		this.faults.throwIfAckFails();
 		this.binding?.settle();
 		this.acked = true;
 	}
 
 	async nack(delayMs?: number): Promise<Hold> {
-		if (this.handBackError !== undefined) throw this.handBackError;
+		this.faults.throwIfHandBackFails();
 
 		if (this.fenced()) return "fenced";
 
@@ -168,13 +134,5 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 	private fenced(): boolean {
 		return this.claimedElsewhere || this.binding?.isCurrent() === false;
-	}
-}
-
-async function acknowledgedUnheardUntil(signal: AbortSignal): Promise<void> {
-	try {
-		await pendingUntil(signal);
-	} catch (cause) {
-		throw new SettlementUnconfirmedError(cause);
 	}
 }

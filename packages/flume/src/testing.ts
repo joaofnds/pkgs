@@ -36,4 +36,5 @@ export * from "./testing/fake-server-state";
 export * from "./testing/held-publish";
 export * from "./testing/published-message";
 export * from "./testing/recording-handler";
+export * from "./testing/settlement-faults";
 export * from "./testing/throwing-probe";
