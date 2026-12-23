@@ -69,7 +69,7 @@ export class WorkerAttempt {
 		this.retention = services.retention;
 		this.attempt = delivery.msg.deliveryCount;
 		this.extension = new LeaseExtender({
-			msg: this.msg,
+			lastCopy: this.lastCopy,
 			lease: this.terms,
 			clock: this.clock,
 			refused: (error) =>

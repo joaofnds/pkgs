@@ -1602,6 +1602,64 @@ describe(Worker, () => {
 		});
 	});
 
+	describe("when a broadcast delivery outlives its lease while its handler runs", () => {
+		let release: PromiseWithResolvers<void>;
+		let sub: Subscription;
+		let pending: Promise<FakeDeliveredMessage>;
+		let delivered: FakeDeliveredMessage;
+
+		beforeEach(async () => {
+			const entered = Promise.withResolvers<void>();
+			release = Promise.withResolvers<void>();
+			release.promise.catch(() => {});
+			sub = subscription({
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: 5_000,
+				handler: {
+					async handle() {
+						entered.resolve();
+						await release.promise;
+					},
+				},
+			});
+			const consumer = new CapturingConsumer(broker);
+			await running(sub, { consumer });
+			pending = broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
+			await entered.promise;
+			delivered = consumer.delivered[0];
+			delivered.fence();
+		});
+
+		afterEach(async () => {
+			release.resolve();
+			await advanceInSteps(clock, { steps: 12, stepMs: 1_666 });
+			await pending;
+		});
+
+		it("extends the copy the broker gave out last", async () => {
+			const redelivered = await broker.redeliver(sub, {
+				id: "1",
+				body: envelopeBytes({}),
+				count: 2,
+			});
+
+			await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
+
+			expect([delivered.fencedExtensions, redelivered.extensions]).toEqual([
+				0, 3,
+			]);
+		});
+
+		it("extends a copy found fenced no more when the handler runs again", async () => {
+			await advanceInSteps(clock, { steps: 1, stepMs: 1_666 });
+			release.reject(new Error("cache unavailable"));
+
+			await advanceInSteps(clock, { steps: 6, stepMs: 1_666 });
+
+			expect(delivered.fencedExtensions).toBe(1);
+		});
+	});
+
 	describe("while a park waits past its lease", () => {
 		let releasePark: () => void;
 		let pending: Promise<FakeDeliveredMessage>;
@@ -2538,6 +2596,24 @@ describe(Worker, () => {
 			});
 		});
 
+		it("reports ackFailed once a broadcast redelivery has had its own lease, though the broker has given out another", async () => {
+			await unconfirmed({ delivery: DeliveryMode.Broadcast });
+			const redelivered = (count: number) =>
+				broker.redeliver(sub, {
+					id: "1",
+					body: envelopeBytes({ x: 1 }),
+					count,
+				});
+			await redelivered(2);
+			await leasePasses();
+			await redelivered(3);
+
+			await leasePasses();
+			await pending;
+
+			expect(probe.ackFailedCalls).toHaveLength(1);
+		});
+
 		it("leaves the delivery unacknowledged for the broker to deliver again once a lease has passed", async () => {
 			await unconfirmed();
 
@@ -2596,24 +2672,6 @@ describe(Worker, () => {
 		let sub: Subscription;
 
 		beforeEach(async () => {
-		it("reports ackFailed once a broadcast redelivery has had its own lease, though the broker has given out another", async () => {
-			await unconfirmed({ delivery: DeliveryMode.Broadcast });
-			const redelivered = (count: number) =>
-				broker.redeliver(sub, {
-					id: "1",
-					body: envelopeBytes({ x: 1 }),
-					count,
-				});
-			await redelivered(2);
-			await leasePasses();
-			await redelivered(3);
-
-			await leasePasses();
-			await pending;
-
-			expect(probe.ackFailedCalls).toHaveLength(1);
-		});
-
 			handler.shouldFail = true;
 			sub = subscription({ maxAttempts: 1 });
 			await running(sub);

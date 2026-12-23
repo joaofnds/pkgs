@@ -6,17 +6,19 @@ import { GoverningTerms } from "./governing-terms";
 /**
  * Extends the lease of one delivery while it is held: every third of the
  * governing lease counted across the stretches it is held for, one extension
- * at a time, and none once an extension finds the delivery fenced.
+ * at a time, through the copy the broker gave out last, and none of a copy once
+ * an extension finds it fenced.
  */
 export class LeaseExtender {
 	private dueAtMs: number;
 	private extending = false;
+	private fenced?: DeliveredMessage;
 	private cancelExtension: CancelTimer = () => {};
 	private unwatchLease: () => void = () => {};
 
 	constructor(
 		private readonly props: {
-			readonly msg: DeliveredMessage;
+			readonly lastCopy: () => DeliveredMessage;
 			readonly lease: GoverningTerms;
 			readonly clock: Clock;
 			readonly refused: (error: unknown) => void;
@@ -57,9 +59,12 @@ export class LeaseExtender {
 	}
 
 	private async extend(): Promise<void> {
+		const copy = this.props.lastCopy();
+		if (copy === this.fenced) return;
+
 		this.extending = true;
 		try {
-			if ((await this.props.msg.extend()) === "fenced") this.release();
+			if ((await copy.extend()) === "fenced") this.fenced = copy;
 		} catch (error) {
 			this.props.refused(error);
 		} finally {
