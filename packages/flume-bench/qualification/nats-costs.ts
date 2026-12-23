@@ -18,25 +18,26 @@ const PUBLISHED = { name: "COSTS", subject: "costs.rtt" };
 const PULLED = { name: "COSTS_PULL", subject: "costs.pull" };
 const PULLS = { warmup: 500, count: 1000 };
 const WAITING = 3500;
+const UNINTERRUPTED = new AbortController().signal;
 
-export async function natsCosts(interrupted: AbortSignal) {
+export async function natsCosts() {
 	const connection = await connect({ ...natsAdmin, timeout: 2000 });
 
 	try {
 		const manager = await eventually(
 			() => jetstreamManager(connection, { timeout: 2000 }),
-			interrupted,
+			UNINTERRUPTED,
 		);
 		const client = jetstream(connection);
 
 		for (const stream of [PUBLISHED, PULLED])
-			await eventually(() => addStream(manager, stream), interrupted);
+			await eventually(() => addStream(manager, stream), UNINTERRUPTED);
 
 		return {
 			version: connection.info?.version,
 			publish: await bySize((size) => publishCost(client, manager, size)),
 			fetchOneWaiting: await fetchCost(client, () =>
-				eventually(() => addPuller(manager), interrupted),
+				eventually(() => addPuller(manager), UNINTERRUPTED),
 			),
 		};
 	} finally {
