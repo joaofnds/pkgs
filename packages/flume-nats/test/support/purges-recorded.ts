@@ -1,7 +1,6 @@
 import { JetStreamManager, PurgeOpts } from "@nats-io/jetstream";
 import { purgedBy } from "./purged-by";
 
-/** Records the options of each purge, then purges. */
 export function purgesRecorded(
 	manager: JetStreamManager,
 	purges: (PurgeOpts | undefined)[],

@@ -1,0 +1,167 @@
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "bun:test";
+import { SystemClock, Topic } from "@joaofnds/flume";
+import { FakeClock } from "@joaofnds/flume/testing";
+import { pollUntil } from "@joaofnds/flume-test-support";
+import { LossRecordContendedError } from "../src/loss-record-contended-error";
+import { lossRecordSubject } from "../src/nats-names";
+import {
+	LOSS_RETRY_DELAY_MS,
+	NatsRetentionSweep,
+} from "../src/nats-retention-sweep";
+import { rejectionOf } from "./rejection-of";
+import { alwaysWrittenFirstByAnother } from "./support/always-written-first-by-another";
+import { atMost } from "./support/at-most";
+import { createRecordStream } from "./support/create-record-stream";
+import { expiredOf } from "./support/expired-of";
+import { JetStreamInspector } from "./support/jetstream-inspector";
+import { NOTHING } from "./support/nothing-lost";
+import { retentionSweepOver } from "./support/retention-sweep-over";
+import { SweptSubscription } from "./support/swept-subscription";
+import { SweptTopic } from "./support/swept-topic";
+import { topicSweep } from "./support/topic-sweep";
+import { totalsOf } from "./support/totals-of";
+import { writtenFirstByAnother } from "./support/written-first-by-another";
+
+const systemClock = new SystemClock();
+
+describe(NatsRetentionSweep, () => {
+	let inspector: JetStreamInspector;
+	let retention: NatsRetentionSweep;
+	let topic: Topic;
+	let orders: SweptTopic;
+	let charge: SweptSubscription;
+
+	beforeAll(async () => {
+		inspector = await JetStreamInspector.connect();
+		retention = retentionSweepOver(inspector);
+		await createRecordStream(inspector);
+	});
+
+	afterAll(() => inspector.close());
+
+	beforeEach(() => {
+		orders = new SweptTopic(inspector);
+		topic = orders.topic;
+		charge = new SweptSubscription(inspector, orders, "charge");
+	});
+
+	describe("when a subscription loses messages or its parking outside flume", () => {
+		it("adds a gap of unknown size to the subscription's totals for each loss of its messages", async () => {
+			await retention.lost(charge.address, "messages");
+			await retention.lost(charge.address, "messages");
+
+			expect(await totalsOf(retention, charge.address)).toEqual({
+				...NOTHING,
+				unknown: 2,
+			});
+		});
+
+		it("adds an unknown count to the subscription's expired parked messages for each loss of its parking", async () => {
+			await retention.lost(charge.address, "parking");
+
+			expect(await expiredOf(retention, charge.address)).toEqual({
+				expired: 0,
+				unknown: 1,
+			});
+		});
+
+		it("counts every loss when several are recorded at once", async () => {
+			await Promise.all(
+				Array.from({ length: 5 }, () =>
+					retention.lost(charge.address, "messages"),
+				),
+			);
+
+			expect(await totalsOf(retention, charge.address)).toEqual({
+				...NOTHING,
+				unknown: 5,
+			});
+		});
+
+		it("keeps the losses beside the counts of a sweep", async () => {
+			const cutoffMs = await orders.store();
+			await charge.consume({ read: 0, acknowledged: [] });
+			await retention.sweep(topicSweep(topic, cutoffMs));
+
+			await retention.lost(charge.address, "messages");
+
+			expect(await totalsOf(retention, charge.address)).toEqual({
+				...NOTHING,
+				neverDelivered: atMost(3),
+				unknown: 1,
+			});
+		});
+
+		it("waits before it writes a loss again when another instance wrote the record first", async () => {
+			const clock = new FakeClock();
+			const beaten = retentionSweepOver(
+				inspector.replacing({
+					client: writtenFirstByAnother(
+						inspector.client,
+						lossRecordSubject(topic),
+						{},
+					),
+				}),
+				clock,
+			);
+
+			const recorded = beaten.lost(charge.address, "messages");
+			await pollUntil(
+				"the loss waits",
+				() => clock.pendingTimers === 1,
+				2_000,
+				systemClock,
+			);
+			const beforeTheWait = await totalsOf(retention, charge.address);
+			clock.advance(2 * LOSS_RETRY_DELAY_MS);
+			await recorded;
+
+			expect({
+				beforeTheWait,
+				afterIt: await totalsOf(retention, charge.address),
+			}).toEqual({
+				beforeTheWait: undefined,
+				afterIt: { ...NOTHING, unknown: 1 },
+			});
+		});
+
+		it("gives up, counting nothing, when another instance writes the record first every time", async () => {
+			const contended = retentionSweepOver(
+				inspector.replacing({
+					client: alwaysWrittenFirstByAnother(
+						inspector.client,
+						lossRecordSubject(topic),
+					),
+				}),
+			);
+
+			const failure = await rejectionOf(
+				contended.lost(charge.address, "messages"),
+			);
+
+			expect({
+				failure,
+				totals: await totalsOf(retention, charge.address),
+			}).toEqual({
+				failure: new LossRecordContendedError(lossRecordSubject(topic)),
+				totals: undefined,
+			});
+		});
+
+		it("sweeps the topic as if no loss had been recorded", async () => {
+			const cutoffMs = await orders.store();
+			await retention.lost(charge.address, "messages");
+
+			await retention.sweep(topicSweep(topic, cutoffMs));
+
+			expect(await orders.remaining()).toEqual([4, 5]);
+		});
+	});
+});
