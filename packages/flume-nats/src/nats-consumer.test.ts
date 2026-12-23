@@ -38,17 +38,20 @@ import {
 	MIN_PULL_EXPIRY_MS,
 	NatsConsumer,
 	Pull,
-	PullRequest,
-	PullSource,
 	pullExpiryMs,
 } from "./nats-consumer";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { parkMessageId } from "./nats-names";
 import { PullStatusError } from "./pull-status-error";
+import { ArrivingPull } from "./test-support/arriving-pull";
+import { EndedPull } from "./test-support/ended-pull";
+import { JoinedPull } from "./test-support/joined-pull";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
+import { ScriptedPulls } from "./test-support/scripted-pulls";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
 import { StatusFeed } from "./test-support/status-feed";
+import { WaitingPull } from "./test-support/waiting-pull";
 
 const systemClock = new SystemClock();
 const DISCONNECT: Status = { type: "disconnect", server: "127.0.0.1:4222" };
@@ -63,89 +66,6 @@ const consumerNotFound = new JetStreamApiError({
 	code: 404,
 	description: "consumer not found",
 });
-
-class EndedPull implements Pull {
-	constructor(private readonly failure?: unknown) {}
-
-	[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {
-		return {
-			next: async () => {
-				if (this.failure !== undefined) throw this.failure;
-				return { done: true, value: undefined };
-			},
-		};
-	}
-
-	stop(): void {}
-}
-
-class WaitingPull implements Pull {
-	private readonly stopped = Promise.withResolvers<void>();
-
-	constructor(private readonly onStop: () => void = () => {}) {}
-
-	[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {
-		return {
-			next: async () => {
-				await this.stopped.promise;
-				return { done: true, value: undefined };
-			},
-		};
-	}
-
-	stop(): void {
-		this.onStop();
-		this.stopped.resolve();
-	}
-}
-
-class ArrivingPull implements Pull {
-	constructor(private readonly arrival: Promise<JetStreamDelivery>) {}
-
-	async *[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {
-		yield await this.arrival;
-	}
-
-	stop(): void {}
-}
-
-/** The messages of each of its pulls, one after the other. */
-class JoinedPull implements Pull {
-	constructor(private readonly pulls: readonly Pull[]) {}
-
-	async *[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {
-		for (const pull of this.pulls) yield* pull;
-	}
-
-	stop(): void {}
-}
-
-class ScriptedPulls implements PullSource {
-	sent = 0;
-	lookupFailure: unknown;
-	lookups = 0;
-	beforeLookup = Promise.resolve();
-
-	constructor(
-		readonly script: Pull[] = [],
-		private readonly log: string[] = [],
-		private readonly route = "topic",
-		private readonly exhausted: () => Pull = () => new WaitingPull(),
-	) {}
-
-	pull({ batch }: PullRequest): Pull {
-		this.sent++;
-		this.log.push(`${this.route} ${batch}`);
-		return this.script.shift() ?? this.exhausted();
-	}
-
-	async lookup(): Promise<unknown> {
-		this.lookups++;
-		await this.beforeLookup;
-		if (this.lookupFailure !== undefined) throw this.lookupFailure;
-		return {};
-	}
-}
 
 function pulled(source: ScriptedPulls, times: number): Promise<void> {
 	return pollUntil(
